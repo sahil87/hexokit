@@ -10,7 +10,10 @@ import { TMUX_SERVER } from "./_tmux";
  * restored verbatim after the test (or residue is removed when none existed),
  * protecting both the harness's temporary config and an interactive just-pw
  * rig. The test starts at desktop size and resizes the same page to 375×812 to
- * verify the responsive grid without creating host-global state.
+ * verify the responsive grid without creating host-global state. The clash
+ * test alone injects a minimal desktop-shell bridge (`window.runkitShell` with
+ * a `servers` group) through an init script so the picker sees other connected
+ * hosts; its `accent` reports are no-ops and nothing outside the page changes.
  */
 let snapshot: Buffer | undefined;
 let existed = false;
@@ -92,4 +95,54 @@ test("fixed host palette selects by pointer and keyboard, clears, and fits mobil
   }));
   expect(overflow.document).toBeLessThanOrEqual(0);
   expect(overflow.body).toBeLessThanOrEqual(0);
+});
+
+/**
+ * Proves: inside the desktop shell, a cell another connected host already uses
+ * shows that host's strip number, picking that exact cell warns about the
+ * clash, and a different lightness step of the same hue does not; a host whose
+ * cached color is short-form hex never marks an unrelated cell as used.
+ *
+ * Steps:
+ * 1. Inject a shell bridge listing this host, "lab" (blue mid-light) at strip
+ *    position 2, and "edge" (cached as short hex #fff) at position 3.
+ * 2. Open Settings → Appearance; blue mid-light is announced as used by lab
+ *    and shows the number 2; red light is not marked used.
+ * 3. Select blue mid-light: blue-2 persists and the clash notice names lab.
+ * 4. Select blue mid-dark: blue-3 persists and the clash notice disappears.
+ */
+test("used cells show other hosts' numbers and only an exact cell clashes", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.runkitShell = {
+      version: "1",
+      platform: "linux",
+      servers: {
+        list: async () => ({
+          ok: true,
+          servers: [
+            { id: "self", name: "this", url: location.origin, active: true, current: true },
+            { id: "lab", name: "lab", url: "http://lab.invalid", active: false, accentColor: "#61b0fe" },
+            { id: "edge", name: "edge", url: "http://edge.invalid", active: false, accentColor: "#fff" },
+          ],
+        }),
+        switch: async () => ({ ok: true }),
+      },
+      accent: { set: async () => ({ ok: true }) },
+    };
+  });
+  await gotoServerReady(page, TMUX_SERVER);
+  await openAppearance(page);
+
+  const grid = page.getByTestId("host-color-grid");
+  const used = grid.getByRole("radio", { name: "blue, mid-light, used by lab" });
+  await expect(used).toHaveText("2");
+  await expect(grid.getByRole("radio", { name: "red, light" })).toHaveText("");
+
+  await used.click();
+  await expect.poll(() => storedColor(page)).toBe("blue-2");
+  await expect(page.getByRole("status").filter({ hasText: "Same color as lab." })).toBeVisible();
+
+  await grid.getByRole("radio", { name: "blue, mid-dark" }).click();
+  await expect.poll(() => storedColor(page)).toBe("blue-3");
+  await expect(page.getByText(/Same color as/)).toHaveCount(0);
 });

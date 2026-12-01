@@ -1,7 +1,7 @@
 import { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useTheme } from "@/contexts/theme-context";
 import { useToast } from "@/components/toast";
-import { getInstanceColor, setInstanceColor as setInstanceColorApi } from "@/api/client";
+import { getInstanceColor, initInstanceColor, setInstanceColor as setInstanceColorApi } from "@/api/client";
 import { useStripPrefs } from "@/hooks/use-strip-prefs";
 import { isShell } from "@/lib/shell";
 import { randomHostColorValue } from "@/lib/host-colors";
@@ -58,14 +58,19 @@ export function InstanceAccentProvider({ children }: { children: React.ReactNode
   const readFailedRef = useRef(false);
   const autoAssignedRef = useRef(false);
   const userSetRef = useRef(false);
+  const writeQueueRef = useRef<Promise<void>>(Promise.resolve());
   useEffect(() => {
     if (didFetchRef.current) return;
     didFetchRef.current = true;
+    // A pick or clear made before the read lands wins: the stale read must not
+    // repaint over it (the write queue already carries the user's value).
     getInstanceColor()
-      .then((color) => setExplicit(color))
+      .then((color) => {
+        if (!userSetRef.current) setExplicit(color);
+      })
       .catch(() => {
         readFailedRef.current = true;
-        setExplicit(null);
+        if (!userSetRef.current) setExplicit(null);
       });
   }, []);
 
@@ -110,7 +115,8 @@ export function InstanceAccentProvider({ children }: { children: React.ReactNode
     (color: string | null) => {
       userSetRef.current = true;
       setExplicit(color);
-      setInstanceColorApi(color).catch((err: unknown) => {
+      const write = writeQueueRef.current.then(() => setInstanceColorApi(color));
+      writeQueueRef.current = write.catch((err: unknown) => {
         addToast(err instanceof Error && err.message ? err.message : "Failed to save instance color");
       });
     },
@@ -120,8 +126,16 @@ export function InstanceAccentProvider({ children }: { children: React.ReactNode
   useEffect(() => {
     if (!isShell() || explicit !== null || autoAssignedRef.current || userSetRef.current || readFailedRef.current) return;
     autoAssignedRef.current = true;
-    setColor(randomHostColorValue());
-  }, [explicit, setColor]);
+    const candidate = randomHostColorValue();
+    setExplicit(candidate);
+    const write = writeQueueRef.current.then(async () => {
+      const stored = await initInstanceColor(candidate);
+      if (!userSetRef.current) setExplicit(stored);
+    });
+    writeQueueRef.current = write.catch((err: unknown) => {
+      addToast(err instanceof Error && err.message ? err.message : "Failed to save instance color");
+    });
+  }, [explicit, addToast]);
 
   const value = useMemo<InstanceAccent>(
     () => ({

@@ -16,6 +16,16 @@ describe("HostColorGrid", () => {
     });
   });
 
+  it("keeps both the low-contrast inset and an independent selection outline", () => {
+    render(<HostColorGrid selected={hostColorCell("slate-1")} onSelect={vi.fn()} chrome="#ffffff" />);
+    const selected = screen.getByRole("radio", { name: "slate, light" });
+    expect(selected).toHaveStyle({
+      boxShadow: "inset 0 0 0 1px rgba(0,0,0,.35)",
+      outline: "2px solid var(--color-text-primary)",
+      outlineOffset: "1px",
+    });
+  });
+
   it("moves roving focus by hue and step and emits canonical cells", () => {
     const onSelect = vi.fn();
     render(<HostColorGrid selected={hostColorCell("blue-2")} onSelect={onSelect} chrome="#1a1b20" />);
@@ -28,6 +38,21 @@ describe("HostColorGrid", () => {
     expect(onSelect).toHaveBeenCalledWith(hostColorCell("blue-3"));
     fireEvent.click(screen.getByRole("radio", { name: "None" }));
     expect(onSelect).toHaveBeenCalledWith(null);
+  });
+
+  it("clamps horizontal movement within a row and keeps None on vertical navigation", () => {
+    render(<HostColorGrid selected={hostColorCell("slate-1")} onSelect={vi.fn()} chrome="#1a1b20" />);
+    const slate = screen.getByRole("radio", { name: "slate, light" });
+    fireEvent.keyDown(slate, { key: "ArrowRight" });
+    expect(slate).toHaveFocus();
+    fireEvent.keyDown(slate, { key: "ArrowLeft" });
+    expect(screen.getByRole("radio", { name: "rose, light" })).toHaveFocus();
+
+    const none = screen.getByRole("radio", { name: "None" });
+    fireEvent.keyDown(none, { key: "ArrowUp" });
+    expect(screen.getByRole("radio", { name: "red, dark" })).toHaveFocus();
+    fireEvent.keyDown(screen.getByRole("radio", { name: "red, dark" }), { key: "ArrowDown" });
+    expect(none).toHaveFocus();
   });
 
   it("shows other hosts' strip digits and names on exact used cells only", () => {

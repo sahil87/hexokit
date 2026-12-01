@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useMemo, useRef } from "react";
 import { HostColorGrid } from "@/components/host-color-grid";
 import { useTheme } from "@/contexts/theme-context";
 import { useOccludes } from "@/hooks/use-occludes";
+import { usePopoverDismiss } from "@/hooks/use-popover-dismiss";
 import { useShellServers } from "@/hooks/use-shell-servers";
 import { hostCellValue, resolveHostColor, usedShellHostCells } from "@/lib/host-colors";
 import { isShell } from "@/lib/shell";
@@ -27,24 +28,7 @@ export function HostSwatchPopover({
     [shellServers],
   );
 
-  useEffect(() => {
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      onClose();
-    };
-    const outside = (event: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) onClose();
-    };
-    document.addEventListener("keydown", escape, true);
-    const timer = setTimeout(() => document.addEventListener("mousedown", outside), 0);
-    return () => {
-      clearTimeout(timer);
-      document.removeEventListener("keydown", escape, true);
-      document.removeEventListener("mousedown", outside);
-    };
-  }, [onClose]);
+  usePopoverDismiss(containerRef, onClose);
 
   return (
     <div

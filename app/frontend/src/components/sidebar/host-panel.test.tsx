@@ -180,7 +180,7 @@ describe("HostPanel instance accent (1etw)", () => {
     expect(screen.queryByRole("radio", { name: "None" })).not.toBeInTheDocument();
   });
 
-  it("Clear sends null (restores the hash default)", async () => {
+  it("Clear sends null (clears the host accent)", async () => {
     const setColor = vi.fn();
     renderPanel({
       server: snapshot("h"),

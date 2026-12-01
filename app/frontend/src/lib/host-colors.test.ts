@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   classifyHostCellHex,
+  normalizeHostHex,
   HOST_COLOR_CELLS,
   HOST_COLOR_HUES,
   HOST_COLOR_STEPS,
@@ -110,6 +111,29 @@ describe("lightness-aware host usage", () => {
   it("uses full OKLab distance for stale projected hexes", () => {
     const expected = hostColorCell("blue-2")!;
     expect(classifyHostCellHex("#619ffe")?.value).toBe(expected.value);
+  });
+
+  it("expands #RGB and drops alpha before classifying, and skips malformed values", () => {
+    expect(normalizeHostHex("#ABC")).toBe("#aabbcc");
+    expect(normalizeHostHex("#11223344")).toBe("#112233");
+    expect(normalizeHostHex("blue")).toBeNull();
+    expect(normalizeHostHex("#12345")).toBeNull();
+    const white = classifyHostCellHex("#fff");
+    expect(white).toEqual(classifyHostCellHex("#ffffff"));
+    expect(white?.value).not.toBe("red-1");
+    expect(classifyHostCellHex("not-a-color")).toBeNull();
+    const used = usedHostCells([
+      { name: "bad", accentColor: "#zzz", digit: "1" },
+      { name: "short", accentColor: "#fff", digit: "2" },
+    ]);
+    expect(used.has("red-1")).toBe(false);
+    expect([...used.values()].flatMap((entry) => entry.names)).toEqual(["short"]);
+  });
+
+  it("gives short-hex squares the same outline and ink as their long form", () => {
+    expect(hostColorOutline("#fff", "#fff")).toBe(hostColorOutline("#ffffff", "#ffffff"));
+    expect(hostColorInk("#fff")).toBe("#000000");
+    expect(hostColorOutline("garbage", "#ffffff")).toBeNull();
   });
 
   it("groups only exact cells and assigns strip digits", () => {

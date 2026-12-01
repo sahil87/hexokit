@@ -49,8 +49,11 @@ export function HostColorGrid({
 
   const onKeyDown = (event: React.KeyboardEvent, index: number) => {
     let next: number | null = null;
-    if (event.key === "ArrowRight" && index < NONE_INDEX) next = index + 1;
-    if (event.key === "ArrowLeft" && index > 0) next = index - 1;
+    if (index < NONE_INDEX) {
+      const rowStart = Math.floor(index / HOST_COLOR_HUES.length) * HOST_COLOR_HUES.length;
+      if (event.key === "ArrowRight") next = Math.min(index + 1, rowStart + HOST_COLOR_HUES.length - 1);
+      if (event.key === "ArrowLeft") next = Math.max(index - 1, rowStart);
+    }
     if (event.key === "ArrowUp") next = Math.max(0, index - HOST_COLOR_HUES.length);
     if (event.key === "ArrowDown") next = Math.min(NONE_INDEX, index + HOST_COLOR_HUES.length);
     if (event.key === "Home") next = 0;
@@ -85,11 +88,15 @@ export function HostColorGrid({
         }}
         className={`${cellHeight} ${cell === null ? "w-auto px-1.5" : cellWidth} flex shrink-0 items-center justify-center text-[9px] font-bold leading-none ${
           cell === null ? "border border-border text-[10px] font-normal text-text-secondary" : ""
-        } ${isSelected ? "ring-2 ring-text-primary ring-offset-1 ring-offset-bg-primary" : ""}`}
-        style={cell === null ? undefined : {
-          backgroundColor: cell.hex,
-          color: hostColorInk(cell.hex),
-          boxShadow: hostColorOutline(cell.hex, chrome) ?? undefined,
+        }`}
+        style={{
+          ...(cell === null ? {} : {
+            backgroundColor: cell.hex,
+            color: hostColorInk(cell.hex),
+            boxShadow: hostColorOutline(cell.hex, chrome) ?? undefined,
+          }),
+          outline: isSelected ? "2px solid var(--color-text-primary)" : undefined,
+          outlineOffset: isSelected ? "1px" : undefined,
         }}
       >
         {cell === null ? "None" : digit}

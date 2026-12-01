@@ -85,23 +85,46 @@ export function randomHostColorValue(random: () => number = Math.random): string
 
 export const HOST_SQUARE_MIN_CONTRAST = 2;
 
+const HOST_HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/;
+
+/**
+ * Canonical `#rrggbb` for a host color, or null when the value is not a hex
+ * the shell bridge accepts (`#RGB` / `#RRGGBB` / `#RRGGBBAA`). Short form is
+ * expanded and alpha is dropped, so every color comparison below reads exactly
+ * three two-digit channels.
+ */
+export function normalizeHostHex(hex: string | null | undefined): string | null {
+  if (hex == null) return null;
+  const value = hex.trim().toLowerCase();
+  if (!HOST_HEX.test(value)) return null;
+  if (value.length === 4) return `#${value[1]}${value[1]}${value[2]}${value[2]}${value[3]}${value[3]}`;
+  return value.slice(0, 7);
+}
+
 export function hostColorOutline(hex: string, chrome: string): string | null {
-  if (contrastRatio(hex, chrome) >= HOST_SQUARE_MIN_CONTRAST) return null;
-  return relativeLuminance(chrome) < 0.2
+  const fill = normalizeHostHex(hex);
+  const bg = normalizeHostHex(chrome);
+  if (fill === null || bg === null) return null;
+  if (contrastRatio(fill, bg) >= HOST_SQUARE_MIN_CONTRAST) return null;
+  return relativeLuminance(bg) < 0.2
     ? "inset 0 0 0 1px rgba(255,255,255,.45)"
     : "inset 0 0 0 1px rgba(0,0,0,.35)";
 }
 
 export function hostColorInk(hex: string): "#000000" | "#ffffff" {
-  return contrastRatio(hex, "#ffffff") >= contrastRatio(hex, "#000000") ? "#ffffff" : "#000000";
+  const fill = normalizeHostHex(hex);
+  if (fill === null) return "#ffffff";
+  return contrastRatio(fill, "#ffffff") >= contrastRatio(fill, "#000000") ? "#ffffff" : "#000000";
 }
 
 const HOST_CELL_BY_HEX: ReadonlyMap<string, HostColorCell> = new Map(
   HOST_COLOR_CELLS.map((cell) => [cell.hex, cell]),
 );
 
-export function classifyHostCellHex(hex: string): HostColorCell {
-  const normalized = hex.toLowerCase();
+/** The fixed cell a cached host hex belongs to; null for a malformed value. */
+export function classifyHostCellHex(hex: string): HostColorCell | null {
+  const normalized = normalizeHostHex(hex);
+  if (normalized === null) return null;
   const exact = HOST_CELL_BY_HEX.get(normalized);
   if (exact) return exact;
   const target = hexToOklab(normalized);
@@ -131,6 +154,7 @@ export function usedHostCells(
   for (const host of others) {
     if (host.accentColor === undefined) continue;
     const cell = classifyHostCellHex(host.accentColor);
+    if (cell === null) continue;
     const entry = used.get(cell.value) ?? { cell, names: [], digits: [] };
     entry.names.push(host.name);
     entry.digits.push(host.digit ?? null);

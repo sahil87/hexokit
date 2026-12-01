@@ -2037,6 +2037,17 @@ export async function setInstanceColor(color: string | null): Promise<void> {
   await postSettings({ instance_color: color });
 }
 
+export async function initInstanceColor(color: string): Promise<string> {
+  const res = await fetch("/api/settings/instance-color/init", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ value: color }),
+  });
+  if (!res.ok) await throwOnError(res);
+  const body: { value: string } = await res.json();
+  return body.value;
+}
+
 // --- SSH host + instance name (host-scoped scalar settings) ---
 
 /** The stored SSH destination SETTING (alias or user@host), or null when

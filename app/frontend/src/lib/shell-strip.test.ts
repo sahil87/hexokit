@@ -6,7 +6,6 @@ import {
   dragTarget,
   effectiveMotion,
   hostAcceleratorHint,
-  hostMonogram,
   hostReach,
   isHintChord,
   keyHintLabel,
@@ -202,22 +201,6 @@ describe("hostReach (kind + link from the origin)", () => {
 
   it("degrades a malformed url to a network host", () => {
     expect(hostReach("not a url")).toEqual({ kind: "net", link: "lan" });
-  });
-});
-
-describe("hostMonogram", () => {
-  it("combines the first letter with the trailing number", () => {
-    expect(hostMonogram("ws-01")).toBe("W1");
-    expect(hostMonogram("loom_box.12")).toBe("L12");
-  });
-
-  it("takes the first letters of two name tokens", () => {
-    expect(hostMonogram("mac-mini")).toBe("MM");
-  });
-
-  it("takes the first two characters of a single token", () => {
-    expect(hostMonogram("laptop")).toBe("LA");
-    expect(hostMonogram("")).toBe("");
   });
 });
 

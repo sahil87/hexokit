@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useTheme } from "@/contexts/theme-context";
 import { useOccludes } from "@/hooks/use-occludes";
+import { usePopoverDismiss } from "@/hooks/use-popover-dismiss";
 import { Tip, TipGroup } from "@/components/tip";
 import { FlairOverlay } from "@/components/flair-overlay";
 import {
@@ -25,16 +26,19 @@ export type SwatchPopoverProps = {
   /** Currently-selected color value — a family/shade name ("orange" /
    *  "orange-dark") or a legacy numeric/blend descriptor ("4" / "1+3");
    *  undefined when uncolored. Legacy values are normalized to their family
-   *  (normal shade) so the correct swatch highlights. */
+   *  (normal shade) so the correct swatch highlights. In host mode
+   *  (`hostColorSet`) it is a fixed host cell ("blue-2") or an alias that
+   *  resolves to one. */
   selectedColor?: string;
   /** Called with the value to STORE — the single write seam every
-   *  color-picking surface (window/session/server rows + the palette "Set
+   *  row-color surface (window/session/server rows + the palette "Set
    *  Color" actions) funnels through. A picked NORMAL-shade family name is
    *  mapped to its legacy numeric/blend descriptor (familyToLegacy) first, so
    *  pre-existing stored values stay in the legacy vocabulary (zero
    *  migration); DARK-shade picks ("orange-dark") have no legacy form and
    *  pass through verbatim — the backend validators accept both
-   *  vocabularies. `null` clears the color. */
+   *  vocabularies. `null` clears the color. Host mode (`hostColorSet`)
+   *  bypasses familyToLegacy and emits canonical `{hue}-{step}` cells. */
   onSelect: (color: string | null) => void;
   /** Dismissal model: selection NEVER dismisses — the picker stays open so
    *  color + flair combos can be previewed live against the row. It
@@ -351,18 +355,8 @@ function LabelSwatchPopover({
     [onSelectFlair],
   );
 
-  // Close on Escape
-  useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        onClose();
-      }
-    }
-    document.addEventListener("keydown", handleKeyDown, true);
-    return () => document.removeEventListener("keydown", handleKeyDown, true);
-  }, [onClose]);
+  // Close on Escape or an outside click.
+  usePopoverDismiss(containerRef, onClose);
 
   // Autofocus the listbox on mount — the `Tab: Label` palette action is
   // the only keyboard path to the bands, and arrow keys are dead until the
@@ -370,23 +364,6 @@ function LabelSwatchPopover({
   useEffect(() => {
     containerRef.current?.focus();
   }, []);
-
-  // Close on outside click
-  useEffect(() => {
-    function handleClick(e: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        onClose();
-      }
-    }
-    // Use setTimeout to avoid immediately closing from the click that opened it
-    const timer = setTimeout(() => {
-      document.addEventListener("mousedown", handleClick);
-    }, 0);
-    return () => {
-      clearTimeout(timer);
-      document.removeEventListener("mousedown", handleClick);
-    };
-  }, [onClose]);
 
   // Arrow-key movement over the logical row stack: Left/Right operate on the
   // CLAMPED column of the current row (resetting the goal column to the row's

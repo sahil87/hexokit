@@ -975,6 +975,23 @@ describe("SettingsDialog", () => {
       await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "true"));
     });
 
+    it("the instance_color control is the fixed host grid: shows the stored cell and commits canonical cells", async () => {
+      vi.mocked(getSettingsEntries).mockResolvedValue(
+        allSettingsFixture().map((e) => (e.key === "instance_color" ? { ...e, value: "blue-2" } : e)),
+      );
+      vi.mocked(NULL_ACCENT.setColor).mockClear();
+      renderDialog(makeInstanceName(), "all");
+      const row = await screen.findByTestId("setting-row-instance_color");
+
+      fireEvent.click(within(row).getByRole("button", { name: "Set instance_color" }));
+      const grid = await screen.findByRole("radiogroup");
+      expect(within(grid).getAllByRole("radio")).toHaveLength(53);
+      expect(within(grid).getByRole("radio", { name: "blue, mid-light" })).toHaveAttribute("aria-checked", "true");
+
+      fireEvent.click(within(grid).getByRole("radio", { name: "teal, dark" }));
+      await waitFor(() => expect(NULL_ACCENT.setColor).toHaveBeenCalledWith("teal-4"));
+    });
+
     it("the enum control offers the entry's options and commits the pick", async () => {
       vi.mocked(getSettingsEntries).mockResolvedValue(allSettingsFixture());
       renderDialog(makeInstanceName(), "all");

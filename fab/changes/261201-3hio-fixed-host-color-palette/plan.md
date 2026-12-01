@@ -113,20 +113,21 @@ When the desktop shell's SPA authoritatively finds no `instance_color`, it MUST 
 
 ### Phase 2: Core Implementation
 
-- [x] T002 Implement descriptor aliases, canonical writes, exact/nearest OKLab hex classification, per-cell host usage and clash helpers in `app/frontend/src/lib/host-colors.ts` with tests in `app/frontend/src/lib/host-colors.test.ts`. <!-- R2 -->
+- [x] T002 Implement descriptor aliases, canonical writes, exact/nearest OKLab hex classification, per-cell host usage and clash helpers in `app/frontend/src/lib/host-colors.ts` with tests in `app/frontend/src/lib/host-colors.test.ts`. <!-- R2 --> <!-- rework: manual — #RGB cached hexes misread as red-1; normalize #RGB/#RRGGBBAA to #rrggbb and skip malformed values before classification, outline and ink -->
 - [x] T003 Add host-only validation/normalization in `app/backend/internal/validate/validate.go`, wire `instance_color` in `app/backend/internal/settings/settings.go`, mirror the fixed palette in `app/backend/internal/icontint/icontint.go`, and add validator/settings/icon parity tests including `configs/host-colors.json`. <!-- R3 -->
 - [x] T004 Resolve fixed host accents in `app/frontend/src/instance-accent.ts` and `app/frontend/src/contexts/instance-accent-context.tsx`, remove hostname tint in `app/frontend/src/components/sidebar/host-panel.tsx`, and update affected unit tests. <!-- R4 -->
-- [x] T005 Add shared contrast-outline/fixed-ink helpers and apply them to `app/frontend/src/components/desktop-shell/host-squares.tsx`, `app/frontend/src/globals.css`, and any square-swatch consumers, preserving active/drag shadows and digit timing with unit tests. <!-- R5 -->
+- [x] T005 Add shared contrast-outline/fixed-ink helpers and apply them to `app/frontend/src/components/desktop-shell/host-squares.tsx`, `app/frontend/src/globals.css`, and any square-swatch consumers, preserving active/drag shadows and digit timing with unit tests. <!-- R5 --> <!-- rework: manual — Settings strip-effect preview's active square lacked --rk-sq-outline; apply hostColorOutline there with a unit test -->
 
 ### Phase 3: Integration & Edge Cases
 
-- [x] T006 Build a reusable radio grid in `app/frontend/src/components/host-color-grid.tsx`; use it for the Settings control in `app/frontend/src/components/settings-host-color.tsx` with whole-strip preview, host numbers, None, per-cell advisory, keyboard navigation, contained mobile overflow, unit tests, and `app/frontend/tests/e2e/host-color-picker.spec.ts` with required intent comments. <!-- R6 -->
-- [x] T007 Integrate the same compact host grid into host mode in `app/frontend/src/components/swatch-popover.tsx` and its HOST-panel mount without changing non-host modes; add selection/keyboard/regression tests. <!-- R7 -->
-- [x] T008 Add guarded uniform-random initial assignment for colorless shell hosts in `app/frontend/src/contexts/instance-accent-context.tsx` and test shell/browser, existing-color, single-write, and user-selection cases. <!-- R8 -->
+- [x] T006 Build a reusable radio grid in `app/frontend/src/components/host-color-grid.tsx`; use it for the Settings control in `app/frontend/src/components/settings-host-color.tsx` with whole-strip preview, host numbers, None, per-cell advisory, keyboard navigation, contained mobile overflow, unit tests, and `app/frontend/tests/e2e/host-color-picker.spec.ts` with required intent comments. <!-- R6 --> <!-- rework: ArrowRight/ArrowLeft wrap across rows; clamp horizontal movement within each 13-cell row --> <!-- rework: cycle 3 — inline boxShadow outline overrides the ring-2 selection shadow; selected low-contrast cells show no selection --> <!-- rework: manual — Playwright lacked clash coverage; add a shell-bridge test for used-cell numbers and same-cell vs different-step advisory -->
+- [x] T007 Integrate the same compact host grid into host mode in `app/frontend/src/components/swatch-popover.tsx` and its HOST-panel mount without changing non-host modes; add selection/keyboard/regression tests. <!-- R7 --> <!-- rework: manual — the All settings instance_color row still mounted the theme-adapted label picker; mount host mode there with a dialog regression test --> <!-- rework: manual — host popover duplicated the swatch popover's Escape/outside-click dismissal; extract hooks/use-popover-dismiss.ts and use it in both -->
+- [x] T008 Add guarded uniform-random initial assignment for colorless shell hosts in `app/frontend/src/contexts/instance-accent-context.tsx` and test shell/browser, existing-color, single-write, and user-selection cases. <!-- R8 --> <!-- rework: auto-assign POST races a user pick; the random save can land last and overwrite the user value — sequence/guard so a user pick always wins --> <!-- rework: manual — the initial read's success/failure handlers still overwrote an early user pick/clear; guard both with userSetRef, regression tests for a stale read and a failed read -->
 
 ### Phase 4: Polish
 
 - [x] T009 Update `docs/specs/themes.md` with the fixed host palette, descriptor/alias contract, fixed rendering, per-cell usage, and outline behavior. <!-- R9 -->
+- [x] T010 Make automatic host-color initialization conditional on the SERVER: add a backend write that sets `instance_color` ONLY when it is currently unset, checked and written atomically under the settings lock (POST only per Constitution IX — e.g. a documented `if_unset`/init body contract on the existing settings route or a dedicated POST route; validated by the host-only validator), returning the resulting stored value. The frontend auto-assignment uses it instead of the plain setColor path and adopts the returned value (so a concurrent window, a user pick, or an external writer that got there first always wins). User picks keep the plain write. Backend tests: unset → writes; already set → no write, returns existing; concurrent calls → exactly one value persists. Frontend tests: two providers / external write between read and init → the existing value wins. <!-- rework: cycle 2 revise plan — cross-window/external-writer race; a client-side guard cannot fix it, the existing-color-wins check must be server-side and atomic -->
 
 ## Execution Order
 
@@ -140,54 +141,58 @@ When the desktop shell's SPA authoritatively finds no `instance_color`, it MUST 
 
 ### Functional Completeness
 
-- [ ] A-001 R1: Exactly 52 fixed cells resolve identically across themes, light-step neighbors meet ΔE×100 ≥4.0, and tests report each step's minimum.
-- [ ] A-002 R2: All legacy aliases select exact cells, new picks are canonical, cached hexes classify lightness-aware, and clashes are same-cell only.
-- [ ] A-003 R3: Host-only backend validation accepts the enumerated superset without widening shared colors, and icon tint matches every fixed cell.
-- [ ] A-004 R4: Browser and shell stripes use exact fixed fills, chrome blends remain theme-dependent, and HOST hostname is plain text.
-- [ ] A-005 R5: Low-contrast squares/cells get the specified inset outline with exact fills, and strip digits retain timing with fixed-hex ink.
-- [ ] A-006 R6: Settings provides the complete accessible grid, preview, numbers, None, non-blocking same-cell advisory, and 375px containment.
-- [ ] A-007 R7: HOST-panel host mode uses the same compact 52-cell grid and semantics while non-host popovers are unchanged.
-- [ ] A-008 R8: A colorless host opened in the shell receives one uniformly random persisted cell and no existing/browser/user value is overwritten.
-- [ ] A-009 R9: The theme specification accurately separates fixed host colors from theme-adapted owned families.
+- [x] A-001 R1: Exactly 52 fixed cells resolve identically across themes, light-step neighbors meet ΔE×100 ≥4.0, and tests report each step's minimum.
+- [x] A-002 R2: All legacy aliases select exact cells, new picks are canonical, cached hexes classify lightness-aware, and clashes are same-cell only.
+- [x] A-003 R3: Host-only backend validation accepts the enumerated superset without widening shared colors, and icon tint matches every fixed cell.
+- [x] A-004 R4: Browser and shell stripes use exact fixed fills, chrome blends remain theme-dependent, and HOST hostname is plain text.
+- [x] A-005 R5: Low-contrast squares/cells get the specified inset outline with exact fills, and strip digits retain timing with fixed-hex ink.
+- [x] A-006 R6: Settings provides the complete accessible grid, preview, numbers, None, non-blocking same-cell advisory, and 375px containment.
+- [x] A-007 R7: HOST-panel host mode uses the same compact 52-cell grid and semantics while non-host popovers are unchanged.
+- [x] A-008 R8: A colorless host opened in the shell receives one uniformly random persisted cell and no existing/browser/user value is overwritten.
+- [x] A-009 R9: The theme specification accurately separates fixed host colors from theme-adapted owned families.
 
 ### Behavioral Correctness
 
-- [ ] A-010 R2: `blue-light`/`blue`/`blue-dark` select steps 2/3/4, `olive` maps to lime, and unowned numeric descriptors remain colorless.
-- [ ] A-011 R4: Changing themes never changes `stripeHex` or the square's reported `accentColor` for the same descriptor.
-- [ ] A-012 R6: Same-hue different-step selection produces no clash, while same-cell selection advises and still saves.
+- [x] A-010 R2: `blue-light`/`blue`/`blue-dark` select steps 2/3/4, `olive` maps to lime, and unowned numeric descriptors remain colorless.
+- [x] A-011 R4: Changing themes never changes `stripeHex` or the square's reported `accentColor` for the same descriptor.
+- [x] A-012 R6: Same-hue different-step selection produces no clash, while same-cell selection advises and still saves.
 
 ### Removal Verification
 
-- [ ] A-013 R4: Theme mean-L/C derivation, host contrast nudging, nearest-hue snapping, and hostname tint are absent from host rendering.
-- [ ] A-014 R6: The nine-swatch/monogram picker is fully replaced by numbered exact-cell usage.
+- [x] A-013 R4: Theme mean-L/C derivation, host contrast nudging, nearest-hue snapping, and hostname tint are absent from host rendering.
+- [x] A-014 R6: The nine-swatch/monogram picker is fully replaced by numbered exact-cell usage.
 
 ### Scenario Coverage
 
-- [ ] A-015 R6: Unit and Playwright coverage exercises grid arrows, selection, None, preview, clash behavior, and no 375px page overflow with compliant intent comments.
-- [ ] A-016 R8: Provider tests prove one automatic write only for authoritative colorless shell loads.
+- [x] A-015 R6: Unit and Playwright coverage exercises grid arrows, selection, None, preview, clash behavior, and no 375px page overflow with compliant intent comments.
+- [x] A-016 R8: Provider tests prove one automatic write only for authoritative colorless shell loads.
 
 ### Edge Cases & Error Handling
 
-- [ ] A-017 R2: Older/stale projected hexes fall back to the nearest full-OKLab cell without throwing or blocking selection.
-- [ ] A-018 R3: Invalid cell names and unowned legacy descriptors fail closed for settings writes and icon tint.
-- [ ] A-019 R5: Active, focus, uncolored, add, and dragged squares keep their existing geometry and non-inset shadow behavior.
+- [x] A-017 R2: Older/stale projected hexes fall back to the nearest full-OKLab cell without throwing or blocking selection.
+- [x] A-018 R3: Invalid cell names and unowned legacy descriptors fail closed for settings writes and icon tint.
+- [x] A-019 R5: Active, focus, uncolored, add, and dragged squares keep their existing geometry and non-inset shadow behavior.
 
 ### Code Quality
 
-- [ ] A-020 Pattern consistency: New TypeScript and Go code follows neighboring naming, error handling, module, and test conventions.
-- [ ] A-021 No unnecessary duplication: Palette data, color math, grid behavior, outline/ink logic, and settings writes are reused rather than reimplemented.
-- [ ] A-022 Focused implementation: Components and helpers remain focused, type-narrowed, and free of narration-only comments or magic descriptors.
-- [ ] A-023 Test coverage: New and changed behavior has colocated Vitest/Go tests and affected user workflows have Playwright coverage.
-- [ ] A-024 Keyboard and persistence: Every picker action is keyboard reachable, settings writes use the existing durable API, and no new settings surface or polling is introduced.
+- [x] A-020 Pattern consistency: New TypeScript and Go code follows neighboring naming, error handling, module, and test conventions.
+- [x] A-021 No unnecessary duplication: Palette data, color math, grid behavior, outline/ink logic, and settings writes are reused rather than reimplemented.
+- [x] A-022 Focused implementation: Components and helpers remain focused, type-narrowed, and free of narration-only comments or magic descriptors.
+- [x] A-023 Test coverage: New and changed behavior has colocated Vitest/Go tests and affected user workflows have Playwright coverage.
+- [x] A-024 Keyboard and persistence: Every picker action is keyboard reachable, settings writes use the existing durable API, and no new settings surface or polling is introduced.
 
 ### Security
 
-- [ ] A-025 R3: The backend host palette remains an enumerated closed set; arbitrary color strings cannot reach the settings file.
+- [x] A-025 R3: The backend host palette remains an enumerated closed set; arbitrary color strings cannot reach the settings file.
 
 ## Notes
 
 - Apply owns task checkboxes only; review owns Acceptance checkboxes.
 - Run tests only through the project `just` recipes, with TypeScript checking via `cd app/frontend && npx tsc --noEmit`.
+
+## Deletion Candidates
+
+- None — this change adds new functionality without leaving existing code redundant or unused.
 
 ## Assumptions
 

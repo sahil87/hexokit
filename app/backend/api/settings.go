@@ -7,6 +7,7 @@ import (
 
 	"rk/internal/settings"
 	"rk/internal/tmux"
+	"rk/internal/validate"
 )
 
 // settingEntry is one registry row in the GET /api/settings payload: the
@@ -103,16 +104,11 @@ func (s *Server) handlePostSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Validate the whole body before any write (all-or-nothing). Values are
-	// applied to an in-memory copy, so a mid-patch failure leaves both the
-	// loaded settings and the file untouched.
-	current := settings.Load()
 	_, hasBoardOrder := patch["board_order"]
 	_, hasAutoName := patch["auto_name"]
 	_, hasGUIEnabled := patch["gui.enabled"]
 	_, hasGUIGeometry := patch["gui.geometry"]
 	_, hasOpenAIMCPEnabled := patch["openai_mcp.enabled"]
-	prevOpenAIMCPTunnelID := current.OpenAIMCPTunnelID
 	// Sorted keys, not map order: which validation error a multi-key invalid
 	// patch reports must be deterministic across runs.
 	keys := make([]string, 0, len(patch))
@@ -120,21 +116,32 @@ func (s *Server) handlePostSettings(w http.ResponseWriter, r *http.Request) {
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
-	for _, key := range keys {
-		raw := patch[key]
-		if key == "board_order" {
-			if msg := validateBoardOrderPatch(raw); msg != "" {
-				writeError(w, http.StatusBadRequest, msg)
-				return
+	var current settings.Settings
+	prevOpenAIMCPTunnelID := ""
+	validationMessage := ""
+	err := settings.Update(func(next *settings.Settings) (bool, error) {
+		prevOpenAIMCPTunnelID = next.OpenAIMCPTunnelID
+		for _, key := range keys {
+			raw := patch[key]
+			if key == "board_order" {
+				if msg := validateBoardOrderPatch(raw); msg != "" {
+					validationMessage = msg
+					return false, nil
+				}
+			}
+			if err := settings.ApplyValue(next, key, raw); err != nil {
+				validationMessage = key + ": " + err.Error()
+				return false, nil
 			}
 		}
-		if err := settings.ApplyValue(&current, key, raw); err != nil {
-			writeError(w, http.StatusBadRequest, key+": "+err.Error())
-			return
-		}
+		current = *next
+		return true, nil
+	})
+	if validationMessage != "" {
+		writeError(w, http.StatusBadRequest, validationMessage)
+		return
 	}
-
-	if err := settings.Save(current); err != nil {
+	if err != nil {
 		s.logger.Error("failed to save settings", "error", err)
 		writeError(w, http.StatusInternalServerError, "failed to save settings")
 		return
@@ -188,6 +195,30 @@ func (s *Server) handlePostSettings(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// handleInitInstanceColor atomically sets a host color only when none exists.
+// POST /api/settings/instance-color/init ← {"value":"blue-2"} → {"value":"blue-2"}
+// An existing value is returned without a write; invalid candidates are 400.
+func (s *Server) handleInitInstanceColor(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Value string `json:"value"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid JSON body")
+		return
+	}
+	if msg := validate.ValidateHostColorValue(input.Value); msg != "" {
+		writeError(w, http.StatusBadRequest, msg)
+		return
+	}
+	value, err := settings.SetInstanceColorIfUnset(input.Value)
+	if err != nil {
+		s.logger.Error("failed to initialize instance color", "error", err)
+		writeError(w, http.StatusInternalServerError, "failed to save settings")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"value": value})
 }
 
 // validateBoardOrderPatch checks a board_order patch value's entry names and

@@ -7,9 +7,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -803,5 +805,106 @@ func TestPostSettings_guiGeometryAutoSkipsResize(t *testing.T) {
 	}
 	if got := settings.Load().GUIGeometry; got != "auto" {
 		t.Errorf("GUIGeometry = %q, want auto persisted", got)
+	}
+}
+
+func TestInitInstanceColor(t *testing.T) {
+	isolateSettings(t)
+	router := newTestRouter(&mockSessionFetcher{}, &mockTmuxOps{})
+
+	rec := postJSON(t, router, "/api/settings/instance-color/init", `{"value":"blue-2"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("unset init status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var response struct {
+		Value string `json:"value"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.Value != "blue-2" || settings.Load().InstanceColor != "blue-2" {
+		t.Fatalf("unset init = response %q, stored %q; want blue-2", response.Value, settings.Load().InstanceColor)
+	}
+
+	dir, err := settings.Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "config.yaml")
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec = postJSON(t, router, "/api/settings/instance-color/init", `{"value":"red-4"}`)
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &response) != nil {
+		t.Fatalf("existing init status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	if response.Value != "blue-2" {
+		t.Errorf("existing init returned %q, want blue-2", response.Value)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(before, after) {
+		t.Error("existing init rewrote config.yaml")
+	}
+
+	rec = postJSON(t, router, "/api/settings/instance-color/init", `{"value":"blue-9"}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("invalid init status = %d, want 400", rec.Code)
+	}
+	if settings.Load().InstanceColor != "blue-2" {
+		t.Error("invalid init changed the stored color")
+	}
+}
+
+func TestInitInstanceColorConcurrent(t *testing.T) {
+	isolateSettings(t)
+	router := newTestRouter(&mockSessionFetcher{}, &mockTmuxOps{})
+	const callers = 20
+	results := make(chan string, callers)
+	errs := make(chan error, callers)
+	var wg sync.WaitGroup
+	for i := 0; i < callers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			candidate := fmt.Sprintf("blue-%d", i%4+1)
+			rec := postJSON(t, router, "/api/settings/instance-color/init", fmt.Sprintf(`{"value":%q}`, candidate))
+			if rec.Code != http.StatusOK {
+				errs <- fmt.Errorf("%s status = %d: %s", candidate, rec.Code, rec.Body.String())
+				return
+			}
+			var response struct {
+				Value string `json:"value"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+				errs <- err
+				return
+			}
+			results <- response.Value
+		}(i)
+	}
+	wg.Wait()
+	close(results)
+	close(errs)
+	for err := range errs {
+		t.Error(err)
+	}
+	want := ""
+	for result := range results {
+		if want == "" {
+			want = result
+		}
+		if result != want {
+			t.Errorf("concurrent result = %q, want the first stored value %q", result, want)
+		}
+	}
+	if want == "" {
+		t.Fatal("no concurrent init succeeded")
+	}
+	if got := settings.Load().InstanceColor; got != want {
+		t.Errorf("stored color = %q, want shared result %q", got, want)
 	}
 }
