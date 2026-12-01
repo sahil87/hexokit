@@ -9,6 +9,12 @@ import { hostCellClashMessage, hostCellValue, resolveHostColor, usedShellHostCel
 import { isShell } from "@/lib/shell";
 import { deriveUIColors } from "@/themes";
 
+/** Fine-pointer panel width: the compact 13 × 18px grid on 3px gaps (270px)
+ *  plus padding and border, so every hue shows without scrolling. Mirrors the
+ *  `w-[284px]` literal below (Tailwind scans literals only). Coarse pointers
+ *  widen to `coarse:w-[414px]`; both cap at the viewport. */
+export const HOST_SWATCH_POPOVER_WIDTH = 284;
+
 export function HostSwatchPopover({
   selectedColor,
   onSelect,
@@ -46,7 +52,7 @@ export function HostSwatchPopover({
       ref={containerRef}
       role="group"
       aria-label={ariaLabel}
-      className="z-50 w-[190px] border border-border bg-bg-primary p-1.5"
+      className="z-50 w-[284px] max-w-[calc(100vw-16px)] border border-border bg-bg-primary p-1.5 coarse:w-[414px]"
       style={{ boxShadow: "3px 3px 0 rgba(0,0,0,.35)" }}
     >
       <div className="mb-1 flex items-center justify-between">

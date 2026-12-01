@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { act, render, screen, fireEvent, cleanup, within } from "@testing-library/react";
 import { SwatchPopover } from "./swatch-popover";
-import { HostSwatchPopover } from "./host-swatch-popover";
+import { HOST_SWATCH_POPOVER_WIDTH, HostSwatchPopover } from "./host-swatch-popover";
 import {
   PICKER_COLOR_VALUES,
   FLAIR_STATES,
@@ -714,6 +714,13 @@ describe("SwatchPopover hostColorSet", () => {
     expect(screen.getAllByRole("radio")).toHaveLength(53);
     expect(screen.getByRole("radio", { name: "None" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Close picker" })).toBeInTheDocument();
+  });
+
+  it("sizes the host panel to the full 13-hue compact grid, capped at the viewport", () => {
+    renderWithTheme(<SwatchPopover hostColorSet onSelect={vi.fn()} onClose={vi.fn()} />);
+    const panel = screen.getByRole("group", { name: "Host color picker" });
+    expect(panel.className).toContain(`w-[${HOST_SWATCH_POPOVER_WIDTH}px]`);
+    expect(panel.className).toContain("max-w-[calc(100vw-16px)]");
   });
 
   it("supports an accessible-label override and a footer below the grid", () => {
