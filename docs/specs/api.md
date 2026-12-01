@@ -549,6 +549,34 @@ failures):
 
 ---
 
+### Settings
+
+#### `GET /api/settings`
+
+Returns the settings registry in declaration order, with metadata and current values: `{"settings":[...]}`.
+
+#### `POST /api/settings`
+
+Applies a partial merge: present keys set, absent keys stay untouched, and `null` unsets to the registry default. The whole patch is validated before saving. Successful writes answer `200 {"status":"ok"}`; validation failures answer `400` without writing.
+
+#### `POST /api/settings/instance-color/init`
+
+Atomically initializes `instance_color` only when it is currently unset. The server validates `value` with the host-only closed set, then checks and writes under the registry mutation lock. Durable persistence completes before the response. If another window, user pick, or external writer has already supplied a color, that existing value wins and no save occurs.
+
+**Request**:
+```json
+{ "value": "blue-2" }
+```
+
+**Response** `200` — the resulting stored value, either the newly written candidate or the existing winner:
+```json
+{ "value": "blue-2" }
+```
+
+Invalid candidates or malformed JSON return `400`; persistence failures return `500`. User color picks continue through the ordinary unconditional `POST /api/settings` path.
+
+---
+
 ### Fab Config (Settings > Agents)
 
 fab-kit's machine-wide config (`~/.fab-kit/config.yaml`) behind the Settings dialog's Agents tab. HexoKit never parses or rewrites that file: every read re-runs the `fab` CLI (`Dir = $HOME`, so only env, system and default tiers show) and every write is a `fab config set|unset <key> [<value>] --system` argv, validated before any exec and run sequentially under one package mutex. Writes are `POST` (Constitution IX); the read of one preset's resolution is `GET`. Errors map `400` validation (nothing ran), `503` fab not installed, `502` a fab (or tmux) step failed, carrying fab's own stderr.
@@ -934,6 +962,9 @@ omit `Origin`.
 | `POST` | `/api/sessions/:session/windows/:index/keys` | `windows.go` | Send keystrokes |
 | `POST` | `/api/sessions/:session/upload` | `upload.go` | File upload |
 | `GET` | `/api/directories` | `directories.go` | Directory autocomplete |
+| `GET` | `/api/settings` | `settings.go` | Settings registry and current values |
+| `POST` | `/api/settings` | `settings.go` | Validated partial-merge settings write |
+| `POST` | `/api/settings/instance-color/init` | `settings.go` | Atomically initialize host color only when unset; returns the stored winner |
 | `GET` | `/api/fab-config` | `fab_config.go` | fab-kit machine-wide config document (Settings > Agents) |
 | `POST` | `/api/fab-config` | `fab_config.go` | Partial-merge write via `fab config set|unset --system`, incl. `agent_presets.<name>.*` leaves and whole-preset removal |
 | `POST` | `/api/fab-config/presets/duplicate` | `fab_config.go` | Copy a preset (`{from, to, description?}`) |

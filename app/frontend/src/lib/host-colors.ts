@@ -1,131 +1,180 @@
-import { familyToLegacy, HUE_FAMILIES, hexToOklch, resolveFamily } from "@/themes";
-import type { HueFamily } from "@/themes";
-import { hostMonogram } from "@/lib/shell-strip";
+import palette from "@configs/host-colors.json";
+import { contrastRatio, hexToOklab, parseColorValue, relativeLuminance } from "@/themes";
+import type { ShellServer } from "@/lib/shell";
+import { isSelfHost, squareDigit } from "@/lib/shell-strip";
 
-/**
- * Host color: the host-owned identity color shown on the desktop strip's
- * square and light, picked from a small set of well-separated hues. The set
- * is a subset of the shared owned hue families (themes.ts) so a host color is
- * the same vocabulary the sidebar uses; values persist through
- * `familyToLegacy` (the instance accent's write seam) and anything stored
- * outside the set only SNAPS for display — the stored value is never
- * rewritten until the user picks again.
- */
-
-/** The Host color set, in swatch order. */
-export const HOST_COLOR_FAMILIES = [
-  "purple",
-  "violet",
-  "blue",
+export const HOST_COLOR_HUES = [
   "red",
+  "orange",
+  "amber",
+  "lime",
   "green",
   "teal",
+  "cyan",
+  "blue",
+  "violet",
+  "purple",
   "magenta",
+  "rose",
   "slate",
-  "amber",
 ] as const;
 
-export type HostColorFamily = (typeof HOST_COLOR_FAMILIES)[number];
+export type HostHue = (typeof HOST_COLOR_HUES)[number];
+export type HostColorStep = 1 | 2 | 3 | 4;
 
-function isHostColorFamily(name: string): name is HostColorFamily {
-  return HOST_COLOR_FAMILIES.some((f) => f === name);
+export const HOST_COLOR_STEPS = [
+  { step: 1, name: "light" },
+  { step: 2, name: "mid-light" },
+  { step: 3, name: "mid-dark" },
+  { step: 4, name: "dark" },
+] as const satisfies readonly { step: HostColorStep; name: string }[];
+
+export interface HostColorCell {
+  hue: HostHue;
+  step: HostColorStep;
+  stepName: string;
+  value: string;
+  hex: string;
 }
 
-/** Below this OKLCH chroma a color reads as gray, whatever its hue angle. */
-const NEUTRAL_CHROMA_MAX = 0.06;
+export const HOST_COLOR_CELLS: readonly HostColorCell[] = HOST_COLOR_HUES.flatMap((hue) => {
+  const definition = palette.hues.find((entry) => entry.name === hue);
+  if (!definition) throw new Error(`Missing host color hue: ${hue}`);
+  return HOST_COLOR_STEPS.map(({ step, name }, index) => ({
+    hue,
+    step,
+    stepName: name,
+    value: `${hue}-${step}`,
+    hex: definition.cells[index],
+  }));
+});
 
-const HUE_CIRCLE_DEG = 360;
+export const HOST_CELL_BY_VALUE: ReadonlyMap<string, HostColorCell> = new Map(
+  HOST_COLOR_CELLS.map((cell) => [cell.value, cell]),
+);
 
-function hueDistance(a: number, b: number): number {
-  const d = Math.abs(a - b) % HUE_CIRCLE_DEG;
-  return d > HUE_CIRCLE_DEG / 2 ? HUE_CIRCLE_DEG - d : d;
+export function hostColorCell(value: string | null | undefined): HostColorCell | null {
+  return value == null ? null : (HOST_CELL_BY_VALUE.get(value) ?? null);
 }
 
-function chromaticSetFamilies(): HueFamily[] {
-  return HUE_FAMILIES.filter((f) => isHostColorFamily(f.name) && f.neutral !== true);
+function isHostHue(name: string): name is HostHue {
+  return HOST_COLOR_HUES.some((hue) => hue === name);
 }
 
-/** The set member nearest a hue angle (degrees) among the chromatic families. */
-function nearestByHue(hueDeg: number): HostColorFamily {
-  const normalized = ((hueDeg % HUE_CIRCLE_DEG) + HUE_CIRCLE_DEG) % HUE_CIRCLE_DEG;
-  let best: HostColorFamily = "blue";
-  let bestDistance = Infinity;
-  for (const f of chromaticSetFamilies()) {
-    const d = hueDistance(f.hue, normalized);
-    if (d < bestDistance && isHostColorFamily(f.name)) {
-      bestDistance = d;
-      best = f.name;
+export function resolveHostColor(value: string | null | undefined): HostColorCell | null {
+  if (value == null) return null;
+  const trimmed = value.trim();
+  const direct = hostColorCell(trimmed);
+  if (direct) return direct;
+  if (isHostHue(trimmed)) return hostColorCell(`${trimmed}-3`);
+  const parsed = parseColorValue(trimmed);
+  if (!parsed) return null;
+  const hue = parsed.family.name === "olive" ? "lime" : parsed.family.name;
+  if (!isHostHue(hue)) return null;
+  const step = parsed.shade === "light" ? 2 : parsed.shade === "dark" ? 4 : 3;
+  return hostColorCell(`${hue}-${step}`);
+}
+
+export function hostCellValue(cell: HostColorCell): string {
+  return cell.value;
+}
+
+export function randomHostColorValue(random: () => number = Math.random): string {
+  return HOST_COLOR_CELLS[Math.floor(random() * HOST_COLOR_CELLS.length)].value;
+}
+
+export const HOST_SQUARE_MIN_CONTRAST = 2;
+
+const HOST_HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/;
+
+/**
+ * Canonical `#rrggbb` for a host color, or null when the value is not a hex
+ * the shell bridge accepts (`#RGB` / `#RRGGBB` / `#RRGGBBAA`). Short form is
+ * expanded and alpha is dropped, so every color comparison below reads exactly
+ * three two-digit channels.
+ */
+export function normalizeHostHex(hex: string | null | undefined): string | null {
+  if (hex == null) return null;
+  const value = hex.trim().toLowerCase();
+  if (!HOST_HEX.test(value)) return null;
+  if (value.length === 4) return `#${value[1]}${value[1]}${value[2]}${value[2]}${value[3]}${value[3]}`;
+  return value.slice(0, 7);
+}
+
+export function hostColorOutline(hex: string, chrome: string): string | null {
+  const fill = normalizeHostHex(hex);
+  const bg = normalizeHostHex(chrome);
+  if (fill === null || bg === null) return null;
+  if (contrastRatio(fill, bg) >= HOST_SQUARE_MIN_CONTRAST) return null;
+  return relativeLuminance(bg) < 0.2
+    ? "inset 0 0 0 1px rgba(255,255,255,.45)"
+    : "inset 0 0 0 1px rgba(0,0,0,.35)";
+}
+
+export function hostColorInk(hex: string): "#000000" | "#ffffff" {
+  const fill = normalizeHostHex(hex);
+  if (fill === null) return "#ffffff";
+  return contrastRatio(fill, "#ffffff") >= contrastRatio(fill, "#000000") ? "#ffffff" : "#000000";
+}
+
+const HOST_CELL_BY_HEX: ReadonlyMap<string, HostColorCell> = new Map(
+  HOST_COLOR_CELLS.map((cell) => [cell.hex, cell]),
+);
+
+/** The fixed cell a cached host hex belongs to; null for a malformed value. */
+export function classifyHostCellHex(hex: string): HostColorCell | null {
+  const normalized = normalizeHostHex(hex);
+  if (normalized === null) return null;
+  const exact = HOST_CELL_BY_HEX.get(normalized);
+  if (exact) return exact;
+  const target = hexToOklab(normalized);
+  let nearest = HOST_COLOR_CELLS[0];
+  let nearestDistance = Infinity;
+  for (const cell of HOST_COLOR_CELLS) {
+    const candidate = hexToOklab(cell.hex);
+    const distance = Math.hypot(target.L - candidate.L, target.a - candidate.a, target.b - candidate.b);
+    if (distance < nearestDistance) {
+      nearest = cell;
+      nearestDistance = distance;
     }
   }
-  return best;
+  return nearest;
 }
 
-/**
- * The Host color family a stored `instance_color` displays as: a member of
- * the set maps to itself, a neutral family (or none) to slate, any other
- * owned family (orange, olive, shades, legacy blends) to the nearest set
- * member by hue. Null for no color or a value no owned family recognises.
- */
-export function snapHostColor(value: string | null | undefined): HostColorFamily | null {
-  const family = resolveFamily(value);
-  if (family === null) return null;
-  if (isHostColorFamily(family.name)) return family.name;
-  if (family.neutral === true) return "slate";
-  return nearestByHue(family.hue);
-}
-
-/** The descriptor to persist for a set member (the legacy write seam). */
-export function hostColorValue(family: HostColorFamily): string {
-  return familyToLegacy(family) ?? family;
-}
-
-/**
- * Classify a projected host-color hex into the set: low chroma reads as slate,
- * everything else as the nearest set member by OKLCH hue. Hexes in the
- * projection are theme-derived renderings, so this is the cheapest faithful
- * way back to a family without a descriptor channel.
- */
-export function classifyHostHex(hex: string): HostColorFamily {
-  const { C, hueDeg } = hexToOklch(hex);
-  if (C < NEUTRAL_CHROMA_MAX) return "slate";
-  return nearestByHue(hueDeg);
-}
-
-/** The other hosts using each set member. */
-export interface HostHueUse {
-  family: HostColorFamily;
-  /** Names of the other hosts using this hue, in list order. */
+export interface HostCellUse {
+  cell: HostColorCell;
   names: string[];
-  /** Their monograms, in the same order. */
-  monograms: string[];
+  digits: (string | null)[];
 }
 
-/**
- * Which hues the OTHER connected hosts already use. `others` carries each
- * other host's name and projected color hex (hosts with no color are skipped).
- */
-export function usedHostHues(
-  others: readonly { name: string; accentColor?: string }[],
-): Map<HostColorFamily, HostHueUse> {
-  const used = new Map<HostColorFamily, HostHueUse>();
+export function usedHostCells(
+  others: readonly { name: string; accentColor?: string; digit?: string | null }[],
+): Map<string, HostCellUse> {
+  const used = new Map<string, HostCellUse>();
   for (const host of others) {
     if (host.accentColor === undefined) continue;
-    const family = classifyHostHex(host.accentColor);
-    const entry = used.get(family) ?? { family, names: [], monograms: [] };
+    const cell = classifyHostCellHex(host.accentColor);
+    if (cell === null) continue;
+    const entry = used.get(cell.value) ?? { cell, names: [], digits: [] };
     entry.names.push(host.name);
-    entry.monograms.push(hostMonogram(host.name));
-    used.set(family, entry);
+    entry.digits.push(host.digit ?? null);
+    used.set(cell.value, entry);
   }
   return used;
 }
 
-/** Advisory copy when the pick clashes; null when it does not. */
-export function hostColorClashMessage(
-  pick: HostColorFamily | null,
-  used: ReadonlyMap<HostColorFamily, HostHueUse>,
+export function usedShellHostCells(servers: readonly ShellServer[]): Map<string, HostCellUse> {
+  return usedHostCells(servers.flatMap((server, index) => isSelfHost(server)
+    ? []
+    : [{ name: server.name, accentColor: server.accentColor, digit: String(squareDigit(index) ?? "") }]));
+}
+
+export function hostCellClashMessage(
+  pick: HostColorCell | null,
+  used: ReadonlyMap<string, HostCellUse>,
 ): string | null {
   if (pick === null) return null;
-  const entry = used.get(pick);
+  const entry = used.get(pick.value);
   if (!entry) return null;
   return `Same color as ${entry.names.join(", ")}. Pick another so the squares stay distinct.`;
 }

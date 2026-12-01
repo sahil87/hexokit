@@ -2026,9 +2026,8 @@ export async function setServerFlair(server: string, flair: string | null): Prom
 
 // --- Instance accent color (per-instance "host color", scalar) ---
 
-/** The explicit instance accent color descriptor ("4" / "1+3"), or null when
- *  unset (no accent — there is no derived default; resolution is explicit
- *  setting → localStorage paint echo → none, see instance-accent.ts). */
+/** The explicit fixed cell or legacy host-color alias, or null when unset.
+ *  Shell-only initial assignment is handled by InstanceAccentProvider. */
 export async function getInstanceColor(): Promise<string | null> {
   const entries = await getSettingsEntries();
   return nullableStringSetting(settingValue(entries, "instance_color"));
@@ -2036,6 +2035,17 @@ export async function getInstanceColor(): Promise<string | null> {
 
 export async function setInstanceColor(color: string | null): Promise<void> {
   await postSettings({ instance_color: color });
+}
+
+export async function initInstanceColor(color: string): Promise<string> {
+  const res = await fetch("/api/settings/instance-color/init", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ value: color }),
+  });
+  if (!res.ok) await throwOnError(res);
+  const body: { value: string } = await res.json();
+  return body.value;
 }
 
 // --- SSH host + instance name (host-scoped scalar settings) ---

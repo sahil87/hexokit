@@ -6,6 +6,7 @@ import { useInstanceAccent } from "@/contexts/instance-accent-context";
 import { useTheme } from "@/contexts/theme-context";
 import { useStripPrefs } from "@/hooks/use-strip-prefs";
 import { isShell } from "@/lib/shell";
+import { hostColorOutline } from "@/lib/host-colors";
 import { STRIP_EFFECTS, STRIP_MOTIONS, stripLabelColor } from "@/lib/shell-strip";
 import type { CssVarStyle, StripEffect, StripMotion } from "@/lib/shell-strip";
 import { deriveUIColors } from "@/themes";
@@ -95,13 +96,22 @@ function EffectCard({
       >
         <span className="rk-strip-layer" />
         <span className="rk-strip-row flex items-center gap-[5px] px-2">
-          {Array.from({ length: PREVIEW_SQUARE_COUNT }, (_, i) => (
-            <i
-              key={i}
-              className={`rk-strip-sq ${i === PREVIEW_ACTIVE_INDEX ? "rk-strip-sq-on" : ""}`}
-              style={{ width: 10, height: 10, backgroundColor: i === PREVIEW_ACTIVE_INDEX ? color : undefined }}
-            />
-          ))}
+          {Array.from({ length: PREVIEW_SQUARE_COUNT }, (_, i) => {
+            const active = i === PREVIEW_ACTIVE_INDEX;
+            const squareStyle: CssVarStyle = { width: 10, height: 10 };
+            if (active) {
+              squareStyle.backgroundColor = color;
+              const outline = hostColorOutline(color, chrome);
+              if (outline !== null) squareStyle["--rk-sq-outline"] = outline;
+            }
+            return (
+              <i
+                key={i}
+                className={`rk-strip-sq ${active ? "rk-strip-sq-on" : ""}`}
+                style={squareStyle}
+              />
+            );
+          })}
           <b className="rk-strip-nameplate ml-2 text-[9px]">host</b>
         </span>
       </span>

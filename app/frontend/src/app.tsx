@@ -461,9 +461,9 @@ function AppLayoutContent() {
 
   // Instance accent (1etw): a 2px stripe across the top of the persistent top
   // bar plus a subtle wash behind it — the "which run-kit instance is this"
-  // color channel (server colors own the sidebar). Both hexes are theme-derived
-  // (contrast-guarded stripe, ~6.5% background blend wash); nothing renders
-  // until an accent is resolved.
+  // color channel (server colors own the sidebar). The stripe is the fixed cell
+  // hex and the ~6.5% wash blends it into theme chrome; nothing renders until
+  // an accent is resolved.
   const { stripeHex, washHex } = useInstanceAccent();
 
   // The shortcuts surface lives in the settings dialog's Shortcuts tab now

@@ -693,8 +693,8 @@ function accentBridge(): ShellAccentBridge | null {
 }
 
 /**
- * Report the instance's raw accent (the full-strength contrast-guarded
- * stripe hex) for the shell to persist per host — the host-switcher's edge
+ * Report the instance's fixed host-cell hex for the shell to persist per
+ * host — the host-switcher's edge
  * bars read it; the theme-color meta carries only a 35% titlebar blend.
  * Resolves `false` in a plain browser, on an older shell without the
  * `accent` group, or when the shell rejects/denies the call. Never throws.

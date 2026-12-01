@@ -33,6 +33,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"rk/internal/apphome"
 	"rk/internal/gui"
@@ -47,12 +48,15 @@ type Settings struct {
 	Theme      string
 	ThemeDark  string
 	ThemeLight string
-	// InstanceColor is the per-instance accent color ("host color") — a color
-	// value descriptor ("4" for a single ANSI index, "1+3" for a two-hue
-	// blend). Scalar (one color per instance), unlike the ServerColors map.
-	// Empty means "no explicit color set" — the frontend falls back to a
-	// hostname-hash default. Stored as a string so a blend can round-trip;
-	// reads tolerate a legacy bare integer (normalized on load).
+	// InstanceColor is the per-instance accent color ("host color") — one of
+	// the fixed, theme-independent palette cells written as "{hue}-{step}"
+	// (e.g. "blue-2", configs/host-colors.json), or a legacy alias kept
+	// readable (family names with -light/-dark shades, numeric ANSI or "1+3"
+	// blend descriptors) that the frontend maps onto a cell. Scalar (one color
+	// per instance), unlike the ServerColors map. Empty means "no explicit
+	// color set": a browser shows no accent, and the desktop app assigns one
+	// random cell through the set-if-unset init write. Reads tolerate a legacy
+	// bare integer (normalized on load).
 	InstanceColor string
 	// SSHHost is the verbatim SSH destination remote clients use to reach this
 	// host — an alias from the client's ~/.ssh/config or a `user@host` form.
@@ -334,6 +338,21 @@ func stampString(path string, fi os.FileInfo) string {
 	return fmt.Sprintf("%s:%d:%d", path, fi.ModTime().UnixNano(), fi.Size())
 }
 
+var writeMu sync.Mutex
+
+// Update serializes a read-modify-write against every other registry writer.
+// The callback re-reads durable state under the lock; false skips the save.
+func Update(mutate func(*Settings) (bool, error)) error {
+	writeMu.Lock()
+	defer writeMu.Unlock()
+	current := Load()
+	write, err := mutate(&current)
+	if err != nil || !write {
+		return err
+	}
+	return Save(current)
+}
+
 // Save writes the settings to config.yaml under the config root (see Dir),
 // creating the root if absent. After a successful write, a still-present
 // legacy ~/.rk/settings.yaml is renamed to settings.yaml.migrated —
@@ -462,20 +481,20 @@ var registry = []registryEntry{
 	},
 	{
 		key: "instance_color", kind: "color", def: "",
-		desc:     "Per-instance accent color descriptor (\"4\" for one ANSI index, \"1+3\" for a two-hue blend).",
+		desc:     "Fixed host color cell (for example \"blue-2\") or a legacy family/index alias.",
 		category: "appearance", ui: true, live: true,
 		// Tolerant read: accept a legacy bare integer OR the quoted string
 		// descriptor ("1+3"); normalize and drop anything malformed.
 		parse: func(s *Settings, value string) {
 			colorStr := strings.Trim(value, "\"")
-			if normalized, ok := validate.NormalizeColorValue(colorStr); ok {
+			if normalized, ok := validate.NormalizeHostColorValue(colorStr); ok {
 				s.InstanceColor = normalized
 			}
 		},
 		// Always quoted so a blend ("1+3") round-trips unambiguously.
 		serialize: quotedScalar("instance_color", func(s *Settings) *string { return &s.InstanceColor }),
 		read:      emptyableString(func(s *Settings) *string { return &s.InstanceColor }),
-		apply:     validatedScalar(func(s *Settings) *string { return &s.InstanceColor }, validate.ValidateColorValue, ""),
+		apply:     validatedScalar(func(s *Settings) *string { return &s.InstanceColor }, validate.ValidateHostColorValue, ""),
 	},
 	{
 		key: "ssh_host", kind: "string", def: "",
@@ -1389,15 +1408,36 @@ func GetInstanceColor() *string {
 }
 
 // SetInstanceColor sets or clears the instance accent color-value descriptor
-// (nil clears). Mirrors SetServerColor (load-then-save).
+// (nil clears). User picks intentionally overwrite the current value.
 func SetInstanceColor(color *string) error {
-	s := Load()
-	if color == nil {
-		s.InstanceColor = ""
-	} else {
-		s.InstanceColor = *color
+	return Update(func(s *Settings) (bool, error) {
+		if color == nil {
+			s.InstanceColor = ""
+		} else {
+			s.InstanceColor = *color
+		}
+		return true, nil
+	})
+}
+
+// SetInstanceColorIfUnset atomically initializes the fixed host color and
+// returns the resulting stored value. An existing external value wins without
+// a save; candidates use the host-only closed set.
+func SetInstanceColorIfUnset(candidate string) (string, error) {
+	if msg := validate.ValidateHostColorValue(candidate); msg != "" {
+		return "", errors.New(msg)
 	}
-	return Save(s)
+	normalized, _ := validate.NormalizeHostColorValue(candidate)
+	result := normalized
+	err := Update(func(s *Settings) (bool, error) {
+		if s.InstanceColor != "" {
+			result = s.InstanceColor
+			return false, nil
+		}
+		s.InstanceColor = normalized
+		return true, nil
+	})
+	return result, err
 }
 
 // GetSSHHost returns the stored SSH destination, or nil when unset. Mirrors

@@ -7,7 +7,8 @@ import {
   setAccentThemeColor,
   INSTANCE_COLOR_STORAGE_KEY,
 } from "./instance-accent";
-import { DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME, blendHex, colorValueToHex, deriveUIColors } from "./themes";
+import { DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME, blendHex, deriveUIColors } from "./themes";
+import { resolveHostColor } from "@/lib/host-colors";
 
 beforeEach(() => {
   localStorage.clear();
@@ -51,21 +52,17 @@ describe("instance color echo", () => {
 });
 
 describe("deriveAccentHexes", () => {
-  it("derives stripe, wash, and titlebar hexes for single and blend descriptors, per theme", () => {
-    for (const value of ["4", "1+3"]) {
-      for (const theme of [DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME]) {
-        const hexes = deriveAccentHexes(value, theme);
-        expect(hexes).not.toBeNull();
-        expect(hexes?.stripeHex).toMatch(/^#[0-9a-f]{6}$/i);
-        expect(hexes?.washHex).toMatch(/^#[0-9a-f]{6}$/i);
-        expect(hexes?.titlebarHex).toMatch(/^#[0-9a-f]{6}$/i);
-        // The wash is a near-background blend, never the raw accent.
-        expect(hexes?.washHex).not.toBe(hexes?.stripeHex);
-        // The titlebar tint is its own blend — stronger than the wash,
-        // far dimmer than the full-hue stripe.
-        expect(hexes?.titlebarHex).not.toBe(hexes?.stripeHex);
-        expect(hexes?.titlebarHex).not.toBe(hexes?.washHex);
-      }
+  it("pins the stripe to the exact cell in every theme and retains chrome blends", () => {
+    for (const value of ["4", "1+3", "blue-1"]) {
+      const dark = deriveAccentHexes(value, DEFAULT_DARK_THEME);
+      const light = deriveAccentHexes(value, DEFAULT_LIGHT_THEME);
+      expect(dark?.stripeHex).toBe(resolveHostColor(value)?.hex);
+      expect(light?.stripeHex).toBe(resolveHostColor(value)?.hex);
+      expect(dark?.washHex).not.toBe(dark?.stripeHex);
+      expect(dark?.titlebarHex).not.toBe(dark?.stripeHex);
+      expect(dark?.titlebarHex).not.toBe(dark?.washHex);
+      expect(dark?.washHex).not.toBe(light?.washHex);
+      expect(dark?.titlebarHex).not.toBe(light?.titlebarHex);
     }
   });
 
@@ -83,7 +80,7 @@ describe("deriveAccentHexes", () => {
   it("blends wash/titlebar into the CHROME hex (the surface the top bar paints), not the terminal background", () => {
     for (const theme of [DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME]) {
       const chrome = deriveUIColors(theme.palette, theme.category).bgChrome;
-      const src = colorValueToHex("4", theme.palette)!;
+      const src = resolveHostColor("4")!.hex;
       const hexes = deriveAccentHexes("4", theme)!;
       expect(hexes.washHex).toBe(blendHex(src, chrome, 0.065));
       expect(hexes.titlebarHex).toBe(blendHex(src, chrome, 0.35));

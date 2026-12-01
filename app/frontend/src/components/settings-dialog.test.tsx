@@ -7,7 +7,7 @@ import { ChromeProvider } from "@/contexts/chrome-context";
 import { InstanceAccentValueProvider, type InstanceAccent } from "@/contexts/instance-accent-context";
 import { InstanceNameValueProvider, type InstanceName } from "@/contexts/instance-name-context";
 import { SettingsDialogProvider, useSettingsDialog } from "@/contexts/settings-dialog-context";
-import { colorValueToHex, DEFAULT_DARK_THEME } from "@/themes";
+import { hostColorCell } from "@/lib/host-colors";
 import { SettingsDialog } from "./settings-dialog";
 
 // Mock the API client module so no real HTTP calls happen in tests. Includes
@@ -668,36 +668,40 @@ describe("SettingsDialog", () => {
       );
     }
 
-    it("offers the nine spaced hues (violet included) plus None, as an inline swatch row", () => {
+    it("offers the fixed 52-cell grid plus None", () => {
       renderDialog(undefined, "appearance");
       const group = screen.getByRole("radiogroup", { name: "Host color" });
       const names = within(group)
         .getAllByRole("radio")
         .map((el) => el.getAttribute("data-color-value"));
-      expect(names).toEqual(["purple", "violet", "blue", "red", "green", "teal", "magenta", "slate", "amber"]);
-      expect(within(group).getByRole("button", { name: "No host color" })).toBeInTheDocument();
+      expect(names).toHaveLength(53);
+      expect(names.slice(0, 13)).toEqual([
+        "red-1", "orange-1", "amber-1", "lime-1", "green-1", "teal-1", "cyan-1",
+        "blue-1", "violet-1", "purple-1", "magenta-1", "rose-1", "slate-1",
+      ]);
+      expect(names.at(-1)).toBe("");
     });
 
-    it("a pick writes the legacy descriptor through setColor; None clears", () => {
+    it("a pick writes the canonical cell through setColor; None clears", () => {
       const setColor = vi.fn();
       renderWithAccent({ setColor });
-      fireEvent.click(screen.getByRole("radio", { name: "Color violet" }));
-      expect(setColor).toHaveBeenLastCalledWith("4+5");
-      fireEvent.click(screen.getByRole("radio", { name: "Color blue" }));
-      expect(setColor).toHaveBeenLastCalledWith("4");
-      fireEvent.click(screen.getByRole("button", { name: "No host color" }));
+      fireEvent.click(screen.getByRole("radio", { name: "violet, mid-dark" }));
+      expect(setColor).toHaveBeenLastCalledWith("violet-3");
+      fireEvent.click(screen.getByRole("radio", { name: "blue, mid-light" }));
+      expect(setColor).toHaveBeenLastCalledWith("blue-2");
+      fireEvent.click(screen.getByRole("radio", { name: "None" }));
       expect(setColor).toHaveBeenLastCalledWith(null);
     });
 
-    it("an out-of-set stored value (orange, 1+3) displays as its nearest member without being rewritten", () => {
+    it("a legacy stored value (orange, 1+3) selects its exact cell without being rewritten", () => {
       const setColor = vi.fn();
       renderWithAccent({ color: "1+3", isExplicit: true, setColor });
-      expect(screen.getByRole("radio", { name: "Color red" })).toHaveAttribute("aria-checked", "true");
+      expect(screen.getByRole("radio", { name: "orange, mid-dark" })).toHaveAttribute("aria-checked", "true");
       expect(setColor).not.toHaveBeenCalled();
     });
 
-    it("in the shell, a hue another host uses is labelled with its monogram and a clashing pick shows an advisory (never blocking)", async () => {
-      const blueHex = colorValueToHex("blue", DEFAULT_DARK_THEME.palette) ?? "#4fa5f8";
+    it("in the shell, an exact cell another host uses carries its strip number and a non-blocking advisory", async () => {
+      const blueHex = hostColorCell("blue-3")!.hex;
       window.runkitShell = {
         version: "1.0.0",
         platform: "linux",
@@ -715,13 +719,13 @@ describe("SettingsDialog", () => {
       };
       const setColor = vi.fn();
       renderWithAccent({ color: "4", isExplicit: true, setColor });
-      const blue = await screen.findByRole("radio", { name: "Color blue, used by ws-01" });
-      expect(blue).toHaveTextContent("W1");
+      const blue = await screen.findByRole("radio", { name: "blue, mid-dark, used by ws-01" });
+      expect(blue).toHaveTextContent("2");
       expect(screen.getByRole("status")).toHaveTextContent(
         "Same color as ws-01. Pick another so the squares stay distinct.",
       );
       fireEvent.click(blue);
-      expect(setColor).toHaveBeenLastCalledWith("4");
+      expect(setColor).toHaveBeenLastCalledWith("blue-3");
     });
   });
 
@@ -969,6 +973,23 @@ describe("SettingsDialog", () => {
       await waitFor(() => expect(postSettings).toHaveBeenCalledWith({ auto_name: true }));
       // The row updates optimistically from the seam state.
       await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "true"));
+    });
+
+    it("the instance_color control is the fixed host grid: shows the stored cell and commits canonical cells", async () => {
+      vi.mocked(getSettingsEntries).mockResolvedValue(
+        allSettingsFixture().map((e) => (e.key === "instance_color" ? { ...e, value: "blue-2" } : e)),
+      );
+      vi.mocked(NULL_ACCENT.setColor).mockClear();
+      renderDialog(makeInstanceName(), "all");
+      const row = await screen.findByTestId("setting-row-instance_color");
+
+      fireEvent.click(within(row).getByRole("button", { name: "Set instance_color" }));
+      const grid = await screen.findByRole("radiogroup");
+      expect(within(grid).getAllByRole("radio")).toHaveLength(53);
+      expect(within(grid).getByRole("radio", { name: "blue, mid-light" })).toHaveAttribute("aria-checked", "true");
+
+      fireEvent.click(within(grid).getByRole("radio", { name: "teal, dark" }));
+      await waitFor(() => expect(NULL_ACCENT.setColor).toHaveBeenCalledWith("teal-4"));
     });
 
     it("the enum control offers the entry's options and commits the pick", async () => {

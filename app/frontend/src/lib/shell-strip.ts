@@ -316,22 +316,6 @@ export function osLabel(os: string): string {
   return os === "darwin" ? "macOS" : os;
 }
 
-/**
- * Short host monogram: multi-token names (split on `-`, `_`, `.`) take the
- * first letter of the first token plus the last token's number when numeric,
- * else its first letter; single-token names take their first two characters.
- * Uppercased — `ws-01` → `W1`, `mac-mini` → `MM`, `laptop` → `LA`.
- */
-export function hostMonogram(name: string): string {
-  const tokens = name.split(/[-_.]/).filter((t) => t !== "");
-  if (tokens.length === 0) return "";
-  if (tokens.length === 1) return tokens[0].slice(0, 2).toUpperCase();
-  const first = tokens[0][0];
-  const last = tokens[tokens.length - 1];
-  const tail = /^\d+$/.test(last) ? String(Number(last)) : last[0];
-  return (first + tail).toUpperCase();
-}
-
 // ── Nameplate ────────────────────────────────────────────────────────────────
 
 /** The nameplate's data, whichever host it describes. */

@@ -1214,6 +1214,7 @@ func (s *Server) buildRouter() chi.Router {
 	// (present keys set, null unsets) per Constitution IX.
 	r.Get("/api/settings", s.handleGetSettings)
 	r.Post("/api/settings", s.handlePostSettings)
+	r.Post("/api/settings/instance-color/init", s.handleInitInstanceColor)
 
 	// fab-kit's machine-wide config (~/.fab-kit/config.yaml) — the curated
 	// Agents tab inside the same settings surface. Wraps the `fab config` CLI;

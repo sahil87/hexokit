@@ -180,7 +180,7 @@ export function TextEntryControl({
   );
 }
 
-/** The color kind: the descriptor-model SwatchPopover control (a pick writes
+/** The color kind: the SwatchPopover control (a pick writes
  *  through the seam — the accent-context route repaints the top-bar stripe
  *  optimistically; the popover's Clear row clears). */
 function ColorEntryControl({
@@ -210,6 +210,9 @@ function ColorEntryControl({
         <div className="absolute left-0 top-full mt-1 z-50">
           <SwatchPopover
             selectedColor={value || undefined}
+            // instance_color is a host color: the fixed hue × step grid writing
+            // canonical cell values, the same picker as Settings → Appearance.
+            hostColorSet={entry.key === "instance_color"}
             // Selection does NOT close (the picker's dismissal contract).
             onSelect={(c) => void commit(c)}
             onClose={() => setShowPicker(false)}

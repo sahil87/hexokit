@@ -203,6 +203,22 @@ func TestApplyValue_scalars(t *testing.T) {
 	}
 }
 
+func TestApplyValue_hostColorCells(t *testing.T) {
+	s := Default()
+	if err := ApplyValue(&s, "instance_color", json.RawMessage(`"cyan-1"`)); err != nil {
+		t.Fatalf("apply host cell: %v", err)
+	}
+	if s.InstanceColor != "cyan-1" {
+		t.Errorf("InstanceColor = %q, want cyan-1", s.InstanceColor)
+	}
+	if err := ApplyValue(&s, "instance_color", json.RawMessage(`"cyan-light"`)); err == nil {
+		t.Error("apply non-enumerated host shade succeeded, want error")
+	}
+	if s.InstanceColor != "cyan-1" {
+		t.Errorf("InstanceColor after rejected write = %q, want cyan-1", s.InstanceColor)
+	}
+}
+
 func TestApplyValue_perEntryMapMerge(t *testing.T) {
 	s := Default()
 	s.ServerColors = map[string]string{"dev": "4", "prod": "2"}

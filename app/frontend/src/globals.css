@@ -441,6 +441,7 @@ html[data-theme="light"] .rk-strip-sweep {
   border: 0;
   border-radius: 4px;
   background: var(--rk-sq, color-mix(in srgb, var(--color-text-secondary) 35%, transparent));
+  box-shadow: var(--rk-sq-outline, none);
   cursor: pointer;
   font: inherit;
   font-size: 10.5px;
@@ -460,6 +461,7 @@ html[data-theme="light"] .rk-strip-sweep {
 }
 .rk-strip-sq-on {
   box-shadow:
+    var(--rk-sq-outline, inset 0 0 0 0 transparent),
     0 0 0 2px var(--rk-strip-bg),
     0 0 0 3.5px var(--rk-strip-ring);
 }
@@ -472,6 +474,7 @@ html[data-theme="light"] .rk-strip-sweep {
   z-index: 3;
   cursor: grabbing;
   box-shadow:
+    var(--rk-sq-outline, inset 0 0 0 0 transparent),
     0 0 0 2px var(--rk-strip-bg),
     0 0 0 3.5px var(--rk-strip-ring),
     0 4px 10px rgba(0, 0, 0, 0.45);
@@ -503,6 +506,7 @@ html[data-theme="light"] .rk-strip-sweep {
   align-items: center;
   justify-content: center;
 }
+.rk-strip-sq:hover .rk-strip-digit,
 .rk-strip[data-hints="on"] .rk-strip-digit,
 .rk-strip[data-dragging="true"] .rk-strip-digit {
   visibility: visible;

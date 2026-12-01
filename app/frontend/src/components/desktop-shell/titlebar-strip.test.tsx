@@ -1387,6 +1387,16 @@ describe("ShellTitlebarStrip host squares", () => {
     expect(b.className).not.toContain("rk-strip-sq-on");
   });
 
+  it("keeps the active ring and low-contrast inset on independent style paths", async () => {
+    await renderSquares({
+      servers: [{ ...threeHosts[0], accentColor: "#1a1b1f" }, ...threeHosts.slice(1)],
+    });
+    const [active] = squareEls();
+    expect(active.className).toContain("rk-strip-sq-on");
+    expect(active.style.getPropertyValue("--rk-sq-outline")).toBe("inset 0 0 0 1px rgba(255,255,255,.45)");
+    expect(active.style.boxShadow).toBe("");
+  });
+
   it("never draws monogram letters in a square (digits only, revealed on demand)", async () => {
     await renderSquares();
     for (const el of squareEls()) {

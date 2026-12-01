@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup, waitFor, fireEvent } from "@testing-library/react";
+import { act, render, screen, cleanup, waitFor, fireEvent } from "@testing-library/react";
 import { ThemeProvider } from "@/contexts/theme-context";
 import { ToastProvider } from "@/components/toast";
 import { InstanceAccentProvider, useInstanceAccent } from "./instance-accent-context";
@@ -11,9 +11,10 @@ vi.mock("@/api/client", () => ({
   getThemePreference: vi.fn().mockRejectedValue(new Error("no API in test")),
   setThemePreference: vi.fn().mockResolvedValue(undefined),
   getInstanceColor: vi.fn(),
+  initInstanceColor: vi.fn(),
   setInstanceColor: vi.fn().mockResolvedValue(undefined),
 }));
-import { getInstanceColor, setInstanceColor } from "@/api/client";
+import { getInstanceColor, initInstanceColor, setInstanceColor } from "@/api/client";
 
 function mockMatchMedia() {
   vi.stubGlobal(
@@ -31,14 +32,14 @@ function mockMatchMedia() {
   );
 }
 
-function Probe() {
+function Probe({ prefix = "" }: { prefix?: string }) {
   const a = useInstanceAccent();
   return (
     <div>
-      <span data-testid="color">{String(a.color)}</span>
-      <span data-testid="explicit">{String(a.isExplicit)}</span>
-      <span data-testid="stripe">{String(a.stripeHex)}</span>
-      <span data-testid="wash">{String(a.washHex)}</span>
+      <span data-testid={`${prefix}color`}>{String(a.color)}</span>
+      <span data-testid={`${prefix}explicit`}>{String(a.isExplicit)}</span>
+      <span data-testid={`${prefix}stripe`}>{String(a.stripeHex)}</span>
+      <span data-testid={`${prefix}wash`}>{String(a.washHex)}</span>
       <button onClick={() => a.setColor("5")}>pick5</button>
       <button onClick={() => a.setColor(null)}>clear</button>
     </div>
@@ -62,6 +63,8 @@ beforeEach(() => {
   mockMatchMedia();
   document.head.innerHTML = '<meta name="theme-color" content="#0f1117" />';
   vi.mocked(getInstanceColor).mockReset();
+  vi.mocked(initInstanceColor).mockReset();
+  vi.mocked(initInstanceColor).mockImplementation(async (color) => color);
   vi.mocked(setInstanceColor).mockClear();
   vi.mocked(setInstanceColor).mockResolvedValue(undefined);
 });
@@ -69,6 +72,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   localStorage.clear();
   document.head.innerHTML = "";
 });
@@ -93,7 +97,7 @@ describe("InstanceAccentProvider resolution chain", () => {
     expect(readInstanceColorEcho()?.hex).toBe(meta?.getAttribute("content"));
   });
 
-  it("defaults to no accent when no explicit color is set (no derived default)", async () => {
+  it("keeps a colorless browser host unset when no explicit color is set", async () => {
     vi.mocked(getInstanceColor).mockResolvedValue(null);
 
     renderProvider();
@@ -133,7 +137,34 @@ describe("InstanceAccentProvider setColor", () => {
     fireEvent.click(screen.getByText("pick5"));
     expect(screen.getByTestId("color").textContent).toBe("5");
     expect(screen.getByTestId("explicit").textContent).toBe("true");
+    await waitFor(() => expect(setInstanceColor).toHaveBeenCalledWith("5"));
+  });
+
+  it("keeps a pick made before a slow initial read resolves to a stale value", async () => {
+    let resolveRead: (color: string | null) => void = () => {};
+    vi.mocked(getInstanceColor).mockReturnValue(new Promise((resolve) => { resolveRead = resolve; }));
+
+    renderProvider();
+    fireEvent.click(screen.getByText("pick5"));
+    expect(screen.getByTestId("color").textContent).toBe("5");
+    await act(async () => resolveRead("4"));
+
+    expect(screen.getByTestId("color").textContent).toBe("5");
+    expect(screen.getByTestId("explicit").textContent).toBe("true");
+    await waitFor(() => expect(readInstanceColorEcho()?.value).toBe("5"));
     expect(setInstanceColor).toHaveBeenCalledWith("5");
+  });
+
+  it("keeps a pick made before the initial read fails", async () => {
+    let rejectRead: (error: Error) => void = () => {};
+    vi.mocked(getInstanceColor).mockReturnValue(new Promise((_, reject) => { rejectRead = reject; }));
+
+    renderProvider();
+    fireEvent.click(screen.getByText("pick5"));
+    await act(async () => rejectRead(new Error("offline")));
+
+    expect(screen.getByTestId("color").textContent).toBe("5");
+    expect(screen.getByTestId("explicit").textContent).toBe("true");
   });
 
   it("clearing removes the accent entirely without reload", async () => {
@@ -151,10 +182,8 @@ describe("InstanceAccentProvider setColor", () => {
   });
 });
 
-// In the desktop shell the host color displays as the nearest Host color set
-// member (the stored value is untouched), and the theme-color meta — which
-// paints the Windows/Linux window-controls overlay — stays neutral chrome
-// under any light effect but Flat.
+// Fixed cells render identically in the shell; the theme-color meta stays
+// neutral chrome under any strip effect but Flat.
 describe("InstanceAccentProvider in the desktop shell", () => {
   afterEach(() => {
     delete window.runkitShell;
@@ -173,21 +202,116 @@ describe("InstanceAccentProvider in the desktop shell", () => {
 
   const meta = () => document.querySelector('meta[name="theme-color"]')?.getAttribute("content");
 
-  it("snaps an out-of-set stored color to its nearest member for display, never rewriting it", async () => {
+  it("resolves an alias to its exact fixed cell without rewriting it", async () => {
     window.runkitShell = { version: "1.0.0", platform: "linux" };
-    vi.mocked(getInstanceColor).mockResolvedValue("1+3"); // orange → red
-    renderProvider();
-    const red = deriveAccentHexes("red", DEFAULT_DARK_THEME)?.stripeHex;
-    await waitFor(() => expect(screen.getByTestId("stripe").textContent).toBe(red));
-    expect(screen.getByTestId("color").textContent).toBe("1+3");
-    expect(setInstanceColor).not.toHaveBeenCalled();
-  });
-
-  it("outside the shell the stored value renders as stored (no snapping)", async () => {
     vi.mocked(getInstanceColor).mockResolvedValue("1+3");
     renderProvider();
     const orange = deriveAccentHexes("1+3", DEFAULT_DARK_THEME)?.stripeHex;
     await waitFor(() => expect(screen.getByTestId("stripe").textContent).toBe(orange));
+    expect(orange).toBe("#ca6800");
+    expect(screen.getByTestId("color").textContent).toBe("1+3");
+    expect(setInstanceColor).not.toHaveBeenCalled();
+  });
+
+  it("outside the shell resolves the same fixed cell", async () => {
+    vi.mocked(getInstanceColor).mockResolvedValue("1+3");
+    renderProvider();
+    const orange = deriveAccentHexes("1+3", DEFAULT_DARK_THEME)?.stripeHex;
+    await waitFor(() => expect(screen.getByTestId("stripe").textContent).toBe(orange));
+  });
+
+  it("assigns one random fixed cell after an authoritative colorless read", async () => {
+    window.runkitShell = { version: "1.0.0", platform: "linux" };
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    vi.mocked(getInstanceColor).mockResolvedValue(null);
+    renderProvider();
+    await waitFor(() => expect(screen.getByTestId("color").textContent).toBe("cyan-3"));
+    expect(initInstanceColor).toHaveBeenCalledTimes(1);
+    expect(initInstanceColor).toHaveBeenCalledWith("cyan-3");
+    expect(setInstanceColor).not.toHaveBeenCalled();
+  });
+
+  it("issues a user pick after an in-flight automatic write so the user value persists", async () => {
+    window.runkitShell = { version: "1.0.0", platform: "linux" };
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    vi.mocked(getInstanceColor).mockResolvedValue(null);
+    let releaseAuto!: () => void;
+    const autoGate = new Promise<void>((resolve) => { releaseAuto = resolve; });
+    let persisted: string | null = null;
+    vi.mocked(initInstanceColor).mockImplementation(async (color) => {
+      await autoGate;
+      persisted = color;
+      return color;
+    });
+    vi.mocked(setInstanceColor).mockImplementation(async (color) => {
+      persisted = color;
+    });
+    renderProvider();
+    await waitFor(() => expect(initInstanceColor).toHaveBeenCalledWith("cyan-3"));
+
+    fireEvent.click(screen.getByText("pick5"));
+    expect(screen.getByTestId("color").textContent).toBe("5");
+    expect(setInstanceColor).not.toHaveBeenCalled();
+    releaseAuto();
+    await waitFor(() => expect(persisted).toBe("5"));
+    expect(vi.mocked(setInstanceColor).mock.calls.map(([color]) => color)).toEqual(["5"]);
+  });
+
+  it("adopts one existing value across two providers with different random candidates", async () => {
+    window.runkitShell = { version: "1.0.0", platform: "linux" };
+    vi.spyOn(Math, "random").mockReturnValueOnce(0).mockReturnValueOnce(0.999999);
+    vi.mocked(getInstanceColor).mockResolvedValue(null);
+    let stored: string | null = null;
+    vi.mocked(initInstanceColor).mockImplementation(async (candidate) => {
+      stored ??= candidate;
+      return stored;
+    });
+    render(
+      <ThemeProvider>
+        <ToastProvider>
+          <InstanceAccentProvider><Probe prefix="one-" /></InstanceAccentProvider>
+          <InstanceAccentProvider><Probe prefix="two-" /></InstanceAccentProvider>
+        </ToastProvider>
+      </ThemeProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId("one-color").textContent).toBe("red-1"));
+    await waitFor(() => expect(screen.getByTestId("two-color").textContent).toBe("red-1"));
+    expect(vi.mocked(initInstanceColor).mock.calls.map(([color]) => color)).toEqual(["red-1", "slate-4"]);
+    expect(setInstanceColor).not.toHaveBeenCalled();
+  });
+
+  it("adopts an external value written between the empty read and initialization", async () => {
+    window.runkitShell = { version: "1.0.0", platform: "linux" };
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    vi.mocked(getInstanceColor).mockResolvedValue(null);
+    vi.mocked(initInstanceColor).mockResolvedValue("blue-4");
+    renderProvider();
+    await waitFor(() => expect(screen.getByTestId("color").textContent).toBe("blue-4"));
+    expect(initInstanceColor).toHaveBeenCalledWith("cyan-3");
+    expect(setInstanceColor).not.toHaveBeenCalled();
+  });
+
+  it("does not auto-assign after a failed settings read", async () => {
+    window.runkitShell = { version: "1.0.0", platform: "linux" };
+    vi.mocked(getInstanceColor).mockRejectedValue(new Error("offline"));
+    renderProvider();
+    await waitFor(() => expect(screen.getByTestId("explicit").textContent).toBe("false"));
+    expect(screen.getByTestId("stripe").textContent).toBe("null");
+    expect(initInstanceColor).not.toHaveBeenCalled();
+    expect(setInstanceColor).not.toHaveBeenCalled();
+  });
+
+  it("never auto-assigns over a user's later clear", async () => {
+    window.runkitShell = { version: "1.0.0", platform: "linux" };
+    const random = vi.spyOn(Math, "random");
+    vi.mocked(getInstanceColor).mockResolvedValue("4");
+    renderProvider();
+    await waitFor(() => expect(screen.getByTestId("color").textContent).toBe("4"));
+    fireEvent.click(screen.getByText("clear"));
+    await waitFor(() => expect(screen.getByTestId("color").textContent).toBe("null"));
+    expect(setInstanceColor).toHaveBeenCalledTimes(1);
+    expect(setInstanceColor).toHaveBeenCalledWith(null);
+    expect(random).not.toHaveBeenCalled();
   });
 
   it("keeps the theme-color meta neutral under a non-Flat effect", async () => {

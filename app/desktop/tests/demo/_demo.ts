@@ -207,7 +207,7 @@ function recordingPath(): string | null {
 export const test = base.extend<{
   /** Hosts seeded after the two default ones (a spec opts in with
    *  `test.use`; the default is the plain two-host shape). */
-  extraHosts: { id: string; name: string; url: string }[];
+  extraHosts: { id: string; name: string; url: string; accentColor?: string }[];
   /** Extra shell launch inputs (switches, preloads, env) for a spec's rig. */
   launchExtras: LaunchExtras;
   configHome: string;
