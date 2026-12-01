@@ -1,30 +1,21 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
-import { Dialog } from "@/components/dialog";
-import { controlClass } from "@/components/control";
-import { HostFormDialog, INVALID_HOST_URL_MESSAGE, reduceOrigin } from "@/components/host-form-dialog";
+import { HostFormDialog } from "@/components/host-form-dialog";
 import { Tip } from "@/components/tip";
 import { useToast } from "@/components/toast";
 import {
   addShellHost,
   canAddShellHost,
   canAddShellHostDirect,
-  canConfirmedRemoveShellHost,
-  canRemoveShellHost,
-  canRenameShellHost,
   canReorderShellHosts,
-  canSetShellHostUrl,
-  confirmedRemoveShellHost,
-  removeShellHost,
-  renameShellHost,
   reorderShellHosts,
-  setShellHostUrl,
   switchShellServer,
 } from "@/lib/shell";
 import type { ShellServer } from "@/lib/shell";
 import { moveInList, shellHostMenuRows } from "@/lib/shell-strip";
 import type { ShellHostMenuRow } from "@/lib/shell-strip";
 import { useOccludes } from "@/hooks/use-occludes";
+import { HostEditRemoveDialogs, useHostEditRemove } from "./use-host-edit-remove";
 
 /**
  * The host-management dropdown of the desktop-shell titlebar strip. The strip
@@ -32,9 +23,8 @@ import { useOccludes } from "@/hooks/use-occludes";
  * square cannot carry — rows with the origin and accelerator hint, the accent
  * bar, the waiting chip, per-row Edit / Remove / drag-grip, the `+ Add Host…`
  * footer, the Remove confirm, and the HostFormDialog in edit and add modes —
- * and opens from the `+` square, a right-click (or Shift+F10 / ContextMenu) on
- * a square, or the palette's `Host: Switcher`. It is mounted only while open:
- * its dialog state dies with it.
+ * and opens from the `+` square or the palette's `Host: Switcher`. It is
+ * mounted only while open: its dialog state dies with it.
  *
  * Add Host rides EITHER add path: the additive `servers.addDirect` invoker
  * (the shared HostFormDialog in add mode, in place) or the older
@@ -62,9 +52,7 @@ const HOST_REORDER_MIME = "application/x-shell-host-reorder";
 const HOST_MENU_ANCHOR_SELECTOR = "[data-host-menu-anchor]";
 
 /** Where focus lands when the menu opens. */
-export type HostMenuFocus =
-  | { kind: "add" } // the `+ Add Host…` footer when an add path exists, else the active row
-  | { kind: "host"; id: string };
+export type HostMenuFocus = { kind: "add" };
 
 export interface HostMenuProps {
   servers: ShellServer[];
@@ -73,7 +61,6 @@ export interface HostMenuProps {
   platform: string;
   /** Left edge of the menu, in px from the strip's left edge. */
   anchorLeft: number;
-  initialFocus: HostMenuFocus;
   /** Close the menu; `restoreFocus` returns focus to the element that opened it. */
   onClose: (restoreFocus: boolean) => void;
 }
@@ -84,7 +71,6 @@ export function HostMenu({
   fetchServers,
   platform,
   anchorLeft,
-  initialFocus,
   onClose,
 }: HostMenuProps) {
   const { addToast } = useToast();
@@ -104,14 +90,7 @@ export function HostMenu({
   // The reorder affordances (drag grip, ⌥↑/⌥↓) ride the optional
   // `servers.reorder` invoker — an older shell renders plain rows.
   const canReorder = canReorderShellHosts();
-  // removeConfirmed decides WHERE Remove confirms: themed SPA dialog when
-  // present, the shell's native dialog otherwise — exactly one either way.
-  const canRemoveNative = canRemoveShellHost();
-  const canRemoveConfirmed = canConfirmedRemoveShellHost();
-  const canRemove = canRemoveNative || canRemoveConfirmed;
-  const canRename = canRenameShellHost();
-  const canSetUrl = canSetShellHostUrl();
-  const affordanceCount = (canReorder ? 1 : 0) + (canRemove ? 1 : 0) + (canRename ? 1 : 0);
+
 
   // Hand off to the shell's single switch seam. The whole page navigates
   // (lastPath capture/restore is shell-side), so there is nothing to update
@@ -159,30 +138,6 @@ export function HostMenu({
     [addToast, fetchServers],
   );
 
-  const [confirmTarget, setConfirmTarget] = useState<ShellHostMenuRow | null>(null);
-
-  // One removal tail for both confirm surfaces — `confirmed` picks the
-  // channel: the SPA's themed dialog already confirmed (removeConfirmed) vs
-  // the shell's own native Cancel-default dialog (remove).
-  const finishRemove = useCallback(
-    (id: string, confirmed: boolean) => {
-      const invoke = confirmed ? confirmedRemoveShellHost : removeShellHost;
-      void invoke(id).then((ok) => {
-        if (!ok) addToast("Shell host remove failed", "error");
-        fetchServers();
-      });
-    },
-    [addToast, fetchServers],
-  );
-
-  const requestRemove = useCallback(
-    (row: ShellHostMenuRow) => {
-      if (canRemoveConfirmed) setConfirmTarget(row);
-      else finishRemove(row.id, false);
-    },
-    [canRemoveConfirmed, finishRemove],
-  );
-
   // Closing a dialog re-seats the roving focus on its target's row —
   // key-driven round-trips (Delete → Escape, F2 → Save/Escape) must not
   // strand document focus on <body> while the menu stays open.
@@ -191,95 +146,18 @@ export function HostMenu({
     if (idx >= 0) requestAnimationFrame(() => itemRefs.current[idx]?.focus());
   }, []);
 
-  const confirmRemove = useCallback(() => {
-    const target = confirmTarget;
-    setConfirmTarget(null);
-    if (target) finishRemove(target.id, true);
-  }, [confirmTarget, finishRemove]);
+  const editRemove = useHostEditRemove({
+    servers,
+    setServers,
+    fetchServers,
+    platform,
+    refocus: refocusRow,
+  });
+  const { canRename, canRemove, openEdit, requestRemove } = editRemove;
+  const affordanceCount = (canReorder ? 1 : 0) + (canRemove ? 1 : 0) + (canRename ? 1 : 0);
 
-  const cancelRemove = useCallback(() => {
-    const target = confirmTarget;
-    setConfirmTarget(null);
-    if (target) refocusRow(target.id);
-  }, [confirmTarget, refocusRow]);
-
-  // Edit Host (pencil / F2): the shared HostFormDialog in edit mode — it owns
-  // the fields and error slot; the save semantics below stay caller-owned.
-  const [editTarget, setEditTarget] = useState<ShellHostMenuRow | null>(null);
   // Add Host (footer, addDirect-capable shells): the same dialog in add mode.
   const [addOpen, setAddOpen] = useState(false);
-
-  const openEdit = useCallback((row: ShellHostMenuRow) => {
-    setEditTarget(row);
-  }, []);
-
-  const cancelEdit = useCallback(() => {
-    const target = editTarget;
-    setEditTarget(null);
-    if (target) refocusRow(target.id);
-  }, [editTarget, refocusRow]);
-
-  // Save commits only what changed; the shell re-normalizes the URL
-  // authoritatively and owns the page swap for a displayed host. "Changed"
-  // is judged against the dialog's own prefill first (an untouched field is
-  // never a change — and never parsed, so a name-only edit cannot be blocked
-  // by a malformed stored URL), then against the LIVE row (a background
-  // refetch may have reconciled while the dialog sat open). Returns the
-  // inline error the dialog shows (it stays open), or null once the save
-  // proceeds.
-  const saveEdit = useCallback(
-    ({ name: nameValue, url: urlValue }: { name: string; url: string }): string | null => {
-      const target = editTarget;
-      if (!target) return null;
-      const live = rowsRef.current.find((r) => r.id === target.id) ?? target;
-      const name = nameValue.trim();
-      const urlRaw = urlValue.trim();
-      let origin = live.origin;
-      if (canSetUrl && urlRaw !== "" && urlRaw !== target.origin) {
-        const reduced = reduceOrigin(urlRaw);
-        if (reduced === null) return INVALID_HOST_URL_MESSAGE;
-        origin = reduced;
-      }
-      setEditTarget(null);
-      refocusRow(target.id);
-      const nameChanged = name !== "" && name !== target.name && name !== live.name;
-      const urlChanged = canSetUrl && origin !== live.origin;
-      if (!nameChanged && !urlChanged) return null;
-      if (nameChanged) {
-        setServers((prev) =>
-          prev ? prev.map((s) => (s.id === target.id ? { ...s, name } : s)) : prev,
-        );
-      }
-      const ops: Promise<unknown>[] = [];
-      if (nameChanged) {
-        ops.push(
-          renameShellHost(target.id, name).then((ok) => {
-            if (!ok) addToast("Shell host rename failed", "error");
-          }),
-        );
-      }
-      if (urlChanged) {
-        ops.push(
-          setShellHostUrl(target.id, origin).then((ok) => {
-            if (!ok) addToast("Shell host URL update failed", "error");
-          }),
-        );
-      }
-      void Promise.all(ops).then(() => fetchServers());
-      return null;
-    },
-    [editTarget, canSetUrl, addToast, fetchServers, refocusRow],
-  );
-
-  // Menu-scoped dialog state dies with the menu — close paths bypass the
-  // dialogs' own handlers, and stale state would wedge the next open.
-  useEffect(() => {
-    if (!open) {
-      setConfirmTarget(null);
-      setEditTarget(null);
-      setAddOpen(false);
-    }
-  }, [open]);
 
   // Shared move commit (⌥↑/⌥↓ per keypress): the local list reorders
   // OPTIMISTICALLY so the accelerator hints re-number immediately, and the
@@ -381,7 +259,7 @@ export function HostMenu({
   // reorder capability, ⌥↑/⌥↓ instead MOVES the focused host row. Enter
   // needs no handler — the focused row is a native <button>. Delete/Backspace
   // opens the focused row's remove confirm and F2 its Edit Host dialog.
-  const dialogOpen = confirmTarget !== null || editTarget !== null || addOpen;
+  const dialogOpen = editRemove.dialogOpen || addOpen;
   useEffect(() => {
     function handleKey(e: KeyboardEvent) {
       // While either dialog is up its focus trap owns every key.
@@ -482,21 +360,15 @@ export function HostMenu({
     return () => document.removeEventListener("keydown", handleKey, { capture: true });
   }, [rows.length, canAdd, canReorder, canRemove, canRename, dialogOpen, moveHostRow, requestRemove, openEdit, selectHost, onClose]);
 
-  // Focus lands on the requested row on open: the right-clicked host's row,
-  // the `+ Add Host…` footer for the `+` square (when an add path exists), else
-  // the active row.
+  // Focus lands on the `+ Add Host…` footer when an add path exists, else the
+  // active row.
   useEffect(() => {
     const activeIdx = Math.max(
       rows.findIndex((r) => r.active),
       0,
     );
     let idx = activeIdx;
-    if (initialFocus.kind === "host") {
-      const hostIdx = rows.findIndex((r) => r.id === initialFocus.id);
-      if (hostIdx >= 0) idx = hostIdx;
-    } else if (canAdd) {
-      idx = rows.length;
-    }
+    if (canAdd) idx = rows.length;
     setFocusedIndex(idx);
     requestAnimationFrame(() => {
       itemRefs.current[idx]?.focus();
@@ -733,47 +605,9 @@ export function HostMenu({
                 </button>
               )}
             </div>
-          {/* Both dialogs render inside the container so their backdrop
-              mousedown never trips the menu's outside-click close. */}
-          {confirmTarget !== null && (
-            // The z-[60] wrapper lifts the dialog ABOVE the z-50 menu popover
-            // (same stacking context): without it the menu paints over the
-            // backdrop and stays clickable while the "modal" confirm is up.
-            <div className="relative z-[60]">
-              <Dialog title="Remove host" onClose={cancelRemove}>
-                <p className="text-sm text-text-secondary mb-3">
-                  Are you sure you want to remove <strong>{confirmTarget.name}</strong> (
-                  {confirmTarget.origin})?
-                </p>
-                <div className="flex gap-2">
-                  <button
-                    onClick={cancelRemove}
-                    className={`flex-1 ${controlClass({ variant: "confirm" })}`}
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    onClick={confirmRemove}
-                    className={`flex-1 ${controlClass({ variant: "confirm", danger: true })}`}
-                  >
-                    Remove
-                  </button>
-                </div>
-              </Dialog>
-            </div>
-          )}
-          {editTarget !== null && (
-            <HostFormDialog
-              mode="edit"
-              title="Edit host"
-              initialName={editTarget.name}
-              initialUrl={editTarget.origin}
-              urlEnabled={canSetUrl}
-              submitLabel="Save"
-              onSubmit={saveEdit}
-              onCancel={cancelEdit}
-            />
-          )}
+          {/* Dialogs stay inside the container so their backdrop mousedown
+              never trips the menu's outside-click close. */}
+          <HostEditRemoveDialogs flow={editRemove} />
           {addOpen && (
             <HostFormDialog
               mode="add"

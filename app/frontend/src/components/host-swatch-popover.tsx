@@ -1,10 +1,11 @@
 import { useMemo, useRef } from "react";
+import type { ReactNode } from "react";
 import { HostColorGrid } from "@/components/host-color-grid";
 import { useTheme } from "@/contexts/theme-context";
 import { useOccludes } from "@/hooks/use-occludes";
 import { usePopoverDismiss } from "@/hooks/use-popover-dismiss";
 import { useShellServers } from "@/hooks/use-shell-servers";
-import { hostCellValue, resolveHostColor, usedShellHostCells } from "@/lib/host-colors";
+import { hostCellClashMessage, hostCellValue, resolveHostColor, usedShellHostCells } from "@/lib/host-colors";
 import { isShell } from "@/lib/shell";
 import { deriveUIColors } from "@/themes";
 
@@ -12,10 +13,16 @@ export function HostSwatchPopover({
   selectedColor,
   onSelect,
   onClose,
+  children,
+  ariaLabel = "Host color picker",
+  dismissDisabled = false,
 }: {
   selectedColor?: string;
   onSelect: (color: string | null) => void;
   onClose: () => void;
+  children?: ReactNode;
+  ariaLabel?: string;
+  dismissDisabled?: boolean;
 }) {
   useOccludes("transient", true);
   const { theme } = useTheme();
@@ -28,13 +35,15 @@ export function HostSwatchPopover({
     [shellServers],
   );
 
-  usePopoverDismiss(containerRef, onClose);
+  const clash = hostCellClashMessage(selected, used);
+
+  usePopoverDismiss(containerRef, onClose, "[data-host-actions-anchor]", dismissDisabled);
 
   return (
     <div
       ref={containerRef}
       role="group"
-      aria-label="Host color picker"
+      aria-label={ariaLabel}
       className="z-50 w-[190px] border border-border bg-bg-primary p-1.5"
       style={{ boxShadow: "3px 3px 0 rgba(0,0,0,.35)" }}
     >
@@ -57,6 +66,12 @@ export function HostSwatchPopover({
         chrome={chrome}
         onSelect={(cell) => onSelect(cell === null ? null : hostCellValue(cell))}
       />
+      {clash && (
+        <p role="status" className="mt-1.5 text-[10px] text-amber-600">
+          {clash}
+        </p>
+      )}
+      {children}
     </div>
   );
 }

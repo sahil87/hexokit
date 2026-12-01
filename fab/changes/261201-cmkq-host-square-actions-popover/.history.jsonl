@@ -1,0 +1,6 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-01T14:41:28Z"}
+{"args":"Host square actions in the desktop titlebar strip — click the selected square for this host's color/edit/remove popover; remove right-click menu on squares","cmd":"fab-new","event":"command","ts":"2026-12-01T14:41:28Z"}
+{"delta":"+0.0","event":"confidence","score":4.5,"trigger":"calc-score","ts":"2026-12-01T14:42:44Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-01T14:43:03Z"}
+{"cmd":"fab-continue","event":"command","ts":"2026-12-01T14:44:40Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-01T15:03:51Z"}

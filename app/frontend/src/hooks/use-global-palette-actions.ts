@@ -15,9 +15,9 @@ import type { PaletteAction } from "@/components/command-palette";
 import { HELP_URL } from "@/components/global-chrome";
 import { HELP_TOPICS, helpTopicActionId, helpTopicPaletteLabel, openHelpTopic } from "@/lib/help-topics";
 import { withShortcutHints } from "@/lib/keybindings";
-import { canCloseShellWindow, canNewShellWindow, closeShellWindow, listShellServers, newShellWindow, switchShellServer } from "@/lib/shell";
+import { canCloseShellWindow, canConfirmedRemoveShellHost, canNewShellWindow, canRemoveShellHost, canRenameShellHost, closeShellWindow, listShellServers, newShellWindow, switchShellServer } from "@/lib/shell";
 import { focusSidebarCurrentRow } from "@/lib/sidebar-events";
-import { adjacentShellServer, HOST_MENU_OPEN_EVENT, HOST_STRIP_FOCUS_EVENT } from "@/lib/shell-strip";
+import { adjacentShellServer, HOST_ACTIONS_OPEN_EVENT, HOST_EDIT_OPEN_EVENT, HOST_MENU_OPEN_EVENT, HOST_REMOVE_OPEN_EVENT, HOST_STRIP_FOCUS_EVENT } from "@/lib/shell-strip";
 import { buildNavActions, type NavMode } from "@/lib/palette/nav";
 import { buildShellHostCycleActions } from "@/lib/palette/shell";
 import { buildOperatorCheckNowAction, buildQuakeTerminalAction, buildQuakeTerminalActivityAction, buildQuakeTerminalCronAction, buildQuakeTerminalOpenAsTabAction, buildQuakeTerminalPinAction, buildQuakeTerminalResetSizeAction, buildQuakeTerminalTasksAction, buildOperatorStartAction } from "@/lib/palette/quake-terminal";
@@ -501,6 +501,25 @@ export function useGlobalPaletteActions(): PaletteAction[] {
               label: "Host: Switcher",
               onSelect: () => document.dispatchEvent(new CustomEvent(HOST_MENU_OPEN_EVENT)),
             },
+            {
+              id: "host-change-color",
+              label: "Host: Change Color…",
+              onSelect: () => document.dispatchEvent(new CustomEvent(HOST_ACTIONS_OPEN_EVENT)),
+            },
+            ...(canRenameShellHost()
+              ? [{
+                  id: "host-edit",
+                  label: "Host: Edit…",
+                  onSelect: () => document.dispatchEvent(new CustomEvent(HOST_EDIT_OPEN_EVENT)),
+                }]
+              : []),
+            ...(canRemoveShellHost() || canConfirmedRemoveShellHost()
+              ? [{
+                  id: "host-remove",
+                  label: "Host: Remove…",
+                  onSelect: () => document.dispatchEvent(new CustomEvent(HOST_REMOVE_OPEN_EVENT)),
+                }]
+              : []),
           ]
         : [],
     [shellServers],

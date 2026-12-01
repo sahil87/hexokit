@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
-import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup, within } from "@testing-library/react";
 import { SwatchPopover } from "./swatch-popover";
+import { HostSwatchPopover } from "./host-swatch-popover";
 import {
   PICKER_COLOR_VALUES,
   FLAIR_STATES,
@@ -713,6 +714,21 @@ describe("SwatchPopover hostColorSet", () => {
     expect(screen.getAllByRole("radio")).toHaveLength(53);
     expect(screen.getByRole("radio", { name: "None" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Close picker" })).toBeInTheDocument();
+  });
+
+  it("supports an accessible-label override and a footer below the grid", () => {
+    renderWithTheme(
+      <HostSwatchPopover
+        ariaLabel="Current host actions"
+        onSelect={vi.fn()}
+        onClose={vi.fn()}
+      >
+        <button type="button">Edit host…</button>
+      </HostSwatchPopover>,
+    );
+    const popover = screen.getByRole("group", { name: "Current host actions" });
+    expect(within(popover).getByRole("radiogroup", { name: "Host color" })).toBeInTheDocument();
+    expect(within(popover).getByRole("button", { name: "Edit host…" })).toBeInTheDocument();
   });
 
   it("writes the canonical cell descriptor", () => {

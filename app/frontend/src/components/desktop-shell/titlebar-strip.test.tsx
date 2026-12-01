@@ -8,7 +8,7 @@ import {
 import { ThemeProvider } from "@/contexts/theme-context";
 import { ToastProvider } from "@/components/toast";
 import { deriveUIColors, DEFAULT_DARK_THEME } from "@/themes";
-import { HOST_MENU_OPEN_EVENT, HOST_STRIP_FOCUS_EVENT, SHELL_STRIP_MARKER_CLASS } from "@/lib/shell-strip";
+import { HOST_ACTIONS_OPEN_EVENT, HOST_EDIT_OPEN_EVENT, HOST_MENU_OPEN_EVENT, HOST_REMOVE_OPEN_EVENT, HOST_STRIP_FOCUS_EVENT, SHELL_STRIP_MARKER_CLASS } from "@/lib/shell-strip";
 
 // ThemeProvider makes no real HTTP calls in tests.
 vi.mock("@/api/client", () => ({
@@ -705,12 +705,12 @@ describe("ShellTitlebarStrip host menu — accent bars, waiting counts, reorder 
 
   it("⌥↑/⌥↓ on the Add-Host footer falls through to the roving cycle (footer not movable)", async () => {
     const bridge = await renderInteractive(hosts, "darwin", true, true);
-    fireEvent.contextMenu(screen.getAllByTestId("shell-host-square")[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Host menu" }));
     const rows = screen.getAllByRole("menuitemradio");
     const footer = screen.getByRole("menuitem", { name: "Add Host…" });
-    await waitFor(() => {
-      expect(document.activeElement).toBe(rows[0]);
-    });
+    await waitFor(() => expect(document.activeElement).toBe(footer));
+    fireEvent.keyDown(document, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(rows[0]);
     fireEvent.keyDown(document, { key: "ArrowUp" }); // wrap to footer
     expect(document.activeElement).toBe(footer);
     fireEvent.keyDown(document, { key: "ArrowDown", altKey: true }); // roves, never moves
@@ -846,27 +846,36 @@ describe("ShellTitlebarStrip host menu — Remove + Edit Host dialog", () => {
   const renderFull = (list: unknown[] = hosts) =>
     renderInteractive(list, "darwin", true, true, true, true);
 
-  // Right-click the first square: the menu opens with that host's row focused
-  // (the `+` opener seats the Add Host footer first on a shell with an add path).
-  const openMenu = () => fireEvent.contextMenu(screen.getAllByTestId("shell-host-square")[0]);
+  // Open through `+`; on add-capable shells, arrow once from the footer to the
+  // active host row so the existing row-keyboard tests keep their focus setup.
+  const openMenu = async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Host menu" }));
+    const add = screen.queryByRole("menuitem", { name: "Add Host…" });
+    if (add) {
+      await waitFor(() => expect(document.activeElement).toBe(add));
+      fireEvent.keyDown(document, { key: "ArrowDown" });
+    } else {
+      await waitFor(() => expect(document.activeElement).toBe(screen.getAllByRole("menuitemradio")[0]));
+    }
+  };
 
   it("renders the Edit and Remove icons per row when the bridge carries both invokers", async () => {
     await renderFull();
-    openMenu();
+    await openMenu();
     expect(screen.getAllByRole("button", { name: "Remove" })).toHaveLength(2);
     expect(screen.getAllByRole("button", { name: "Edit" })).toHaveLength(2);
   });
 
   it("gates each icon on its own capability (remove without rename renders only Remove)", async () => {
     await renderInteractive(hosts, "darwin", false, false, true, false);
-    openMenu();
+    await openMenu();
     expect(screen.getAllByRole("button", { name: "Remove" })).toHaveLength(2);
     expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
   });
 
   it("renders plain rows on an older shell — no icons, and the keys fall through unswallowed", async () => {
     await renderInteractive(hosts); // list/switch only
-    openMenu();
+    await openMenu();
     expect(screen.queryByRole("button", { name: "Remove" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
     const rows = screen.getAllByRole("menuitemradio");
@@ -878,7 +887,7 @@ describe("ShellTitlebarStrip host menu — Remove + Edit Host dialog", () => {
 
   it("Remove icon opens the themed confirm; confirming invokes removeConfirmed (menu stays open)", async () => {
     const bridge = await renderFull();
-    openMenu();
+    await openMenu();
     expect(bridge.list).toHaveBeenCalledTimes(2); // mount + open refetch
     fireEvent.click(screen.getAllByRole("button", { name: "Remove" })[1]);
     const dialog = screen.getByRole("dialog", { name: "Remove host" });
@@ -896,7 +905,7 @@ describe("ShellTitlebarStrip host menu — Remove + Edit Host dialog", () => {
 
   it("cancelling the remove confirm invokes nothing and keeps the menu open", async () => {
     const bridge = await renderFull();
-    openMenu();
+    await openMenu();
     fireEvent.click(screen.getAllByRole("button", { name: "Remove" })[0]);
     const dialog = screen.getByRole("dialog", { name: "Remove host" });
     // Focus trap seats on Cancel — the Cancel-default contract.
@@ -911,7 +920,7 @@ describe("ShellTitlebarStrip host menu — Remove + Edit Host dialog", () => {
 
   it("falls back to the native-confirm channel on a shell without removeConfirmed (no SPA dialog)", async () => {
     const bridge = await renderInteractive(hosts, "darwin", false, false, true, false, false);
-    openMenu();
+    await openMenu();
     fireEvent.click(screen.getAllByRole("button", { name: "Remove" })[1]);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(bridge.remove).toHaveBeenCalledTimes(1);
@@ -928,7 +937,7 @@ describe("ShellTitlebarStrip host menu — Remove + Edit Host dialog", () => {
   it("a failed remove surfaces the toast and refetches", async () => {
     const bridge = await renderFull();
     bridge.removeConfirmed.mockResolvedValue({ ok: false });
-    openMenu();
+    await openMenu();
     fireEvent.click(screen.getAllByRole("button", { name: "Remove" })[0]);
     fireEvent.click(
       within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" }),
@@ -941,7 +950,7 @@ describe("ShellTitlebarStrip host menu — Remove + Edit Host dialog", () => {
 
   it("Delete/Backspace opens the focused row's remove confirm; keys suspend while it is up; the footer is not bound", async () => {
     const bridge = await renderFull();
-    openMenu();
+    await openMenu();
     const rows = screen.getAllByRole("menuitemradio");
     await waitFor(() => expect(document.activeElement).toBe(rows[0]));
     expect(fireEvent.keyDown(document, { key: "Backspace" })).toBe(false); // swallowed
@@ -969,7 +978,7 @@ describe("ShellTitlebarStrip host menu — Remove + Edit Host dialog", () => {
 
   it("the Edit icon opens the Edit Host dialog with name and URL prefilled", async () => {
     await renderFull();
-    openMenu();
+    await openMenu();
     fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[1]);
     const dialog = screen.getByRole("dialog", { name: "Edit host" });
     expect(within(dialog).getByRole("textbox", { name: "Name" })).toHaveValue("lab");
@@ -978,7 +987,7 @@ describe("ShellTitlebarStrip host menu — Remove + Edit Host dialog", () => {
 
   it("F2 on a focused row opens its Edit Host dialog", async () => {
     await renderFull();
-    openMenu();
+    await openMenu();
     const rows = screen.getAllByRole("menuitemradio");
     await waitFor(() => expect(document.activeElement).toBe(rows[0]));
     expect(fireEvent.keyDown(document, { key: "F2" })).toBe(false);
@@ -988,7 +997,7 @@ describe("ShellTitlebarStrip host menu — Remove + Edit Host dialog", () => {
 
   it("Save commits a changed name: trimmed rename invoke, optimistic update, refetch, menu open", async () => {
     const bridge = await renderFull();
-    openMenu();
+    await openMenu();
     fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[0]);
     const dialog = screen.getByRole("dialog", { name: "Edit host" });
     fireEvent.change(within(dialog).getByRole("textbox", { name: "Name" }), {
@@ -1006,7 +1015,7 @@ describe("ShellTitlebarStrip host menu — Remove + Edit Host dialog", () => {
 
   it("Save commits a changed URL through setUrl (normalized to the origin)", async () => {
     const bridge = await renderFull();
-    openMenu();
+    await openMenu();
     fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[0]);
     const dialog = screen.getByRole("dialog", { name: "Edit host" });
     fireEvent.change(within(dialog).getByRole("textbox", { name: "URL" }), {
@@ -1020,7 +1029,7 @@ describe("ShellTitlebarStrip host menu — Remove + Edit Host dialog", () => {
 
   it("an invalid URL keeps the dialog open with an inline error and no invoke", async () => {
     const bridge = await renderFull();
-    openMenu();
+    await openMenu();
     fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[0]);
     const dialog = screen.getByRole("dialog", { name: "Edit host" });
     fireEvent.change(within(dialog).getByRole("textbox", { name: "URL" }), {
@@ -1035,7 +1044,7 @@ describe("ShellTitlebarStrip host menu — Remove + Edit Host dialog", () => {
 
   it("Save with nothing changed (or an emptied name) invokes nothing", async () => {
     const bridge = await renderFull();
-    openMenu();
+    await openMenu();
     fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[0]);
     let dialog = screen.getByRole("dialog", { name: "Edit host" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
@@ -1052,7 +1061,7 @@ describe("ShellTitlebarStrip host menu — Remove + Edit Host dialog", () => {
 
   it("Save returns focus to the edited row (F2 → Enter round-trip)", async () => {
     await renderFull();
-    openMenu();
+    await openMenu();
     const rows = screen.getAllByRole("menuitemradio");
     await waitFor(() => expect(document.activeElement).toBe(rows[0]));
     fireEvent.keyDown(document, { key: "F2" });
@@ -1075,7 +1084,7 @@ describe("ShellTitlebarStrip host menu — Remove + Edit Host dialog", () => {
       true,
       true,
     );
-    openMenu();
+    await openMenu();
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     const dialog = screen.getByRole("dialog", { name: "Edit host" });
     // The origin column falls back to the raw string for a malformed url.
@@ -1091,7 +1100,7 @@ describe("ShellTitlebarStrip host menu — Remove + Edit Host dialog", () => {
 
   it("without setUrl the URL field is disabled and Save edits the name only", async () => {
     const bridge = await renderInteractive(hosts, "darwin", true, true, true, true, true, false);
-    openMenu();
+    await openMenu();
     fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[0]);
     const dialog = screen.getByRole("dialog", { name: "Edit host" });
     expect(within(dialog).getByRole("textbox", { name: "URL" })).toBeDisabled();
@@ -1107,7 +1116,7 @@ describe("ShellTitlebarStrip host menu — Remove + Edit Host dialog", () => {
   it("a failed rename surfaces the toast and refetches", async () => {
     const bridge = await renderFull();
     bridge.rename.mockResolvedValue({ ok: false });
-    openMenu();
+    await openMenu();
     fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[0]);
     const dialog = screen.getByRole("dialog", { name: "Edit host" });
     fireEvent.change(within(dialog).getByRole("textbox", { name: "Name" }), {
@@ -1122,12 +1131,12 @@ describe("ShellTitlebarStrip host menu — Remove + Edit Host dialog", () => {
 
   it("closing the menu cancels an open Edit dialog — the row is whole again on reopen", async () => {
     const bridge = await renderFull();
-    openMenu();
+    await openMenu();
     fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[0]);
     expect(screen.getByRole("dialog", { name: "Edit host" })).toBeInTheDocument();
     fireEvent.mouseDown(document.body); // outside close while the dialog is up
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
-    openMenu();
+    await openMenu();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getAllByRole("menuitemradio")).toHaveLength(2);
     expect(bridge.rename).not.toHaveBeenCalled();
@@ -1149,7 +1158,7 @@ describe("ShellTitlebarStrip host menu — Remove + Edit Host dialog", () => {
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Host menu" })).toBeInTheDocument();
     });
-    openMenu();
+    await openMenu();
     let rows = screen.getAllByRole("menuitemradio");
     await waitFor(() => expect(document.activeElement).toBe(rows[0]));
     fireEvent.keyDown(document, { key: "ArrowDown" }); // seat on row 1 (out of bounds post-shrink)
@@ -1184,7 +1193,7 @@ describe("ShellTitlebarStrip host menu — Remove + Edit Host dialog", () => {
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Host menu" })).toBeInTheDocument();
     });
-    openMenu();
+    await openMenu();
     fireEvent.click(screen.getAllByRole("button", { name: "Remove" })[0]);
     fireEvent.click(
       within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" }),
@@ -1211,7 +1220,7 @@ describe("ShellTitlebarStrip host-menu seams + digit select inside the menu", ()
     expect(screen.getByRole("menu")).toBeInTheDocument();
   });
 
-  it("the HOST_MENU_OPEN_EVENT seam is inert while the switcher is not interactive", async () => {
+  it("host-menu and host-actions event seams are inert while the switcher is not interactive", async () => {
     shellBridge([]);
     renderStrip();
     await waitFor(() => {
@@ -1219,13 +1228,15 @@ describe("ShellTitlebarStrip host-menu seams + digit select inside the menu", ()
     });
     act(() => {
       document.dispatchEvent(new CustomEvent(HOST_MENU_OPEN_EVENT));
+      document.dispatchEvent(new CustomEvent(HOST_ACTIONS_OPEN_EVENT));
     });
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("shell-host-actions")).not.toBeInTheDocument();
   });
 
   it("a plain digit selects the Nth rendered host (accelerator order) and closes the menu", async () => {
     const bridge = await renderInteractive();
-    openMenu();
+    await openMenu();
     fireEvent.keyDown(document, { key: "2", code: "Digit2" });
     expect(bridge.switch).toHaveBeenCalledWith("b");
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
@@ -1233,7 +1244,7 @@ describe("ShellTitlebarStrip host-menu seams + digit select inside the menu", ()
 
   it("a digit past the host count is a no-op that releases the key", async () => {
     const bridge = await renderInteractive();
-    openMenu();
+    await openMenu();
     expect(fireEvent.keyDown(document, { key: "7", code: "Digit7" })).toBe(true);
     expect(bridge.switch).not.toHaveBeenCalled();
     expect(screen.getByRole("menu")).toBeInTheDocument();
@@ -1241,7 +1252,7 @@ describe("ShellTitlebarStrip host-menu seams + digit select inside the menu", ()
 
   it("modified digits are not treated as select (the shell's own accelerators stay untouched)", async () => {
     const bridge = await renderInteractive();
-    openMenu();
+    await openMenu();
     fireEvent.keyDown(document, { key: "2", code: "Digit2", altKey: true, metaKey: true });
     fireEvent.keyDown(document, { key: "2", code: "Digit2", shiftKey: true, ctrlKey: true });
     expect(bridge.switch).not.toHaveBeenCalled();
@@ -1251,7 +1262,7 @@ describe("ShellTitlebarStrip host-menu seams + digit select inside the menu", ()
   it("digits reach an open Edit dialog untouched (the dialogOpen guard)", async () => {
     // (list, platform, withAdd, withReorder, withRemove, withRename)
     const bridge = await renderInteractive(hosts, "darwin", false, false, false, true);
-    openMenu();
+    await openMenu();
     const rows = screen.getAllByRole("menuitemradio");
     await waitFor(() => {
       expect(document.activeElement).toBe(rows[0]);
@@ -1265,7 +1276,7 @@ describe("ShellTitlebarStrip host-menu seams + digit select inside the menu", ()
 
   it("the action cluster reveals on hover + :focus-visible, never plain focus-within (issue 3)", async () => {
     await renderInteractive(hosts, "darwin", false, false, true, true);
-    openMenu();
+    await openMenu();
     // The cluster chip reveals via the has(:focus-visible) variant, so the
     // programmatic focus a pointer open places on the active row shows the
     // ⌥⌘n hint, not the pencil/minus cluster; keyboard focus still reveals.
@@ -1357,6 +1368,7 @@ async function renderSquares(opts: SquaresBridgeOptions = {}, accent: InstanceAc
 
 const squareEls = () => screen.getAllByTestId("shell-host-square");
 const labels = () => squareEls().map((el) => el.getAttribute("aria-label"));
+const ACTIVE_LABEL = "studio-mac, current host — color and host options";
 
 /** jsdom's matchMedia with an explicit reduced-motion answer. */
 function stubReducedMotion(reduced: boolean) {
@@ -1379,7 +1391,7 @@ describe("ShellTitlebarStrip host squares", () => {
   it("renders one square per host in list order inside a labelled toolbar, the active one ringed", async () => {
     await renderSquares();
     expect(screen.getByRole("toolbar", { name: "Hosts" })).toBeInTheDocument();
-    expect(labels()).toEqual(["studio-mac", "lab", "ws-01"]);
+    expect(labels()).toEqual([ACTIVE_LABEL, "lab", "ws-01"]);
     const [a, b] = squareEls();
     expect(a).toHaveAttribute("aria-current", "true");
     expect(a.className).toContain("rk-strip-sq-on");
@@ -1452,7 +1464,7 @@ describe("ShellTitlebarStrip host squares", () => {
     const dots = screen.getAllByTestId("shell-host-waiting-dot");
     expect(dots).toHaveLength(1);
     expect(squareEls()[1]).toContainElement(dots[0]);
-    expect(labels()).toEqual(["studio-mac", "lab, 3 waiting", "ws-01"]);
+    expect(labels()).toEqual([ACTIVE_LABEL, "lab, 3 waiting", "ws-01"]);
   });
 
   it("makes the squares and `+` no-drag islands while the nameplate stays part of the drag band", async () => {
@@ -1660,59 +1672,91 @@ describe("ShellTitlebarStrip focus-the-squares chord and keys", () => {
     expect(bridge.switch).not.toHaveBeenCalled();
   });
 
-  it("Enter/Space activate natively: a click on the focused square switches", async () => {
+  it("native activation opens actions on the selected square and switches on another", async () => {
     const bridge = await renderSquares();
+    fireEvent.click(squareEls()[0]);
+    expect(screen.getByTestId("shell-host-actions")).toBeInTheDocument();
+    expect(bridge.switch).not.toHaveBeenCalled();
     fireEvent.click(squareEls()[2]);
-    expect(bridge.switch).toHaveBeenCalledWith("c");
+    expect(bridge.switch).toHaveBeenCalledExactlyOnceWith("c");
+    expect(screen.queryByTestId("shell-host-actions")).not.toBeInTheDocument();
   });
 
-  it("Shift+F10 and ContextMenu open the host menu with the focused host's row focused", async () => {
+  it("Shift+F10 and ContextMenu open actions only on the selected square", async () => {
     await renderSquares();
-    squareEls()[1].focus();
     fireEvent.keyDown(squareEls()[1], { key: "F10", shiftKey: true });
-    const rows = await screen.findAllByRole("menuitemradio");
-    await waitFor(() => {
-      expect(document.activeElement).toBe(rows[1]);
-    });
+    expect(screen.queryByTestId("shell-host-actions")).not.toBeInTheDocument();
+    squareEls()[0].focus();
+    fireEvent.keyDown(squareEls()[0], { key: "F10", shiftKey: true });
+    expect(screen.getByTestId("shell-host-actions")).toBeInTheDocument();
     fireEvent.keyDown(document, { key: "Escape" });
-    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
-    expect(document.activeElement).toBe(squareEls()[1]);
-    fireEvent.keyDown(squareEls()[1], { key: "ContextMenu" });
-    expect(await screen.findByRole("menu")).toBeInTheDocument();
+    expect(screen.queryByTestId("shell-host-actions")).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(squareEls()[0]);
+    fireEvent.keyDown(squareEls()[0], { key: "ContextMenu" });
+    expect(screen.getByTestId("shell-host-actions")).toBeInTheDocument();
   });
 });
 
-describe("ShellTitlebarStrip host menu anchors", () => {
-  it("right-clicking a square opens the menu focused on that host's row", async () => {
-    await renderSquares({ add: true });
-    fireEvent.contextMenu(squareEls()[2]);
-    const rows = await screen.findAllByRole("menuitemradio");
-    await waitFor(() => {
-      expect(document.activeElement).toBe(rows[2]);
-    });
+describe("ShellTitlebarStrip host actions and menu anchors", () => {
+  it("right-clicking any square prevents the native menu and opens nothing", async () => {
+    const bridge = await renderSquares({ add: true });
+    for (const square of squareEls()) {
+      expect(fireEvent.contextMenu(square)).toBe(false);
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("shell-host-actions")).not.toBeInTheDocument();
+    }
+    expect(bridge.switch).not.toHaveBeenCalled();
   });
 
-  it("right-clicking another square re-anchors the open menu on that row", async () => {
+  it("a second selected-square click toggles actions closed", async () => {
     await renderSquares();
-    fireEvent.contextMenu(squareEls()[0]);
-    await screen.findByRole("menu");
-    fireEvent.contextMenu(squareEls()[1]);
-    const rows = await screen.findAllByRole("menuitemradio");
-    await waitFor(() => {
-      expect(document.activeElement).toBe(rows[1]);
-    });
-    expect(screen.getAllByRole("menu")).toHaveLength(1);
+    fireEvent.click(squareEls()[0]);
+    expect(screen.getByTestId("shell-host-actions")).toBeInTheDocument();
+    fireEvent.mouseDown(squareEls()[0]);
+    fireEvent.click(squareEls()[0]);
+    expect(screen.queryByTestId("shell-host-actions")).not.toBeInTheDocument();
   });
 
-  it("the `+` square toggles the menu, and an outside mousedown on a square does not double-close it", async () => {
+  it("the selected square advertises its color and host-options action", async () => {
+    vi.stubGlobal("matchMedia", vi.fn((query: string) => ({
+      matches: !query.includes("pointer: coarse"),
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      onchange: null,
+      dispatchEvent: vi.fn(),
+    })));
+    await renderSquares();
+    expect(squareEls()[0]).toHaveAttribute("aria-label", ACTIVE_LABEL);
+    fireEvent.focus(squareEls()[0]);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Color & host options");
+  });
+
+  it("the `+` square closes actions and toggles the full host menu", async () => {
     await renderSquares();
     const plus = screen.getByRole("button", { name: "Host menu" });
+    fireEvent.click(squareEls()[0]);
+    expect(screen.getByTestId("shell-host-actions")).toBeInTheDocument();
+    fireEvent.mouseDown(plus);
     fireEvent.click(plus);
+    expect(screen.queryByTestId("shell-host-actions")).not.toBeInTheDocument();
     expect(screen.getByRole("menu")).toBeInTheDocument();
-    fireEvent.mouseDown(plus); // an anchor: not an "outside" click
-    expect(screen.getByRole("menu")).toBeInTheDocument();
+    fireEvent.mouseDown(plus);
     fireEvent.click(plus);
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("palette events open color, edit, and remove for the current host", async () => {
+    await renderInteractive(hosts, "darwin", false, false, true, true);
+    act(() => document.dispatchEvent(new CustomEvent(HOST_ACTIONS_OPEN_EVENT)));
+    expect(screen.getByTestId("shell-host-actions")).toBeInTheDocument();
+    act(() => document.dispatchEvent(new CustomEvent(HOST_EDIT_OPEN_EVENT)));
+    expect(screen.getByRole("dialog", { name: "Edit host" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    act(() => document.dispatchEvent(new CustomEvent(HOST_REMOVE_OPEN_EVENT)));
+    expect(screen.getByRole("dialog", { name: "Remove host" })).toBeInTheDocument();
   });
 });
 
@@ -1723,7 +1767,7 @@ describe("ShellTitlebarStrip reorder (squares)", () => {
     fireEvent.keyDown(squareEls()[0], { key: "ArrowRight", altKey: true });
     expect(bridge.reorder).toHaveBeenCalledTimes(1);
     expect(bridge.reorder).toHaveBeenCalledWith("a", 1);
-    expect(labels()).toEqual(["lab", "studio-mac", "ws-01"]);
+    expect(labels()).toEqual(["lab", ACTIVE_LABEL, "ws-01"]);
     expect(squareEls().map((el) => el.textContent)).toEqual(["1", "2", "3"]);
     await waitFor(() => {
       expect(document.activeElement).toBe(squareEls()[1]);
@@ -1736,7 +1780,7 @@ describe("ShellTitlebarStrip reorder (squares)", () => {
     expect(fireEvent.keyDown(squareEls()[1], { key: "ArrowRight", altKey: true, metaKey: true })).toBe(true);
     expect(fireEvent.keyDown(squareEls()[1], { key: "ArrowLeft", altKey: true, metaKey: true })).toBe(true);
     expect(bridge.reorder).not.toHaveBeenCalled();
-    expect(labels()).toEqual(["studio-mac", "lab", "ws-01"]);
+    expect(labels()).toEqual([ACTIVE_LABEL, "lab", "ws-01"]);
     expect(document.activeElement).toBe(squareEls()[1]);
   });
 
@@ -1745,7 +1789,7 @@ describe("ShellTitlebarStrip reorder (squares)", () => {
     fireEvent.keyDown(squareEls()[0], { key: "ArrowLeft", altKey: true });
     fireEvent.keyDown(squareEls()[2], { key: "ArrowRight", altKey: true });
     expect(bridge.reorder).not.toHaveBeenCalled();
-    expect(labels()).toEqual(["studio-mac", "lab", "ws-01"]);
+    expect(labels()).toEqual([ACTIVE_LABEL, "lab", "ws-01"]);
   });
 
   it("a pointer drag past the 4px threshold commits exactly ONE reorder at drop and suppresses the trailing click", async () => {
@@ -1765,9 +1809,10 @@ describe("ShellTitlebarStrip reorder (squares)", () => {
     expect(bridge.reorder).toHaveBeenCalledTimes(1);
     expect(bridge.reorder).toHaveBeenCalledWith("a", 2);
     expect(strip).toHaveAttribute("data-dragging", "false");
-    expect(labels()).toEqual(["lab", "ws-01", "studio-mac"]);
+    expect(labels()).toEqual(["lab", "ws-01", ACTIVE_LABEL]);
     fireEvent.click(squareEls()[2]); // the click that ends a drag is swallowed
     expect(bridge.switch).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("shell-host-actions")).not.toBeInTheDocument();
   });
 
   it("a press-release under the threshold is a click: it switches and never reorders", async () => {
@@ -1801,7 +1846,7 @@ describe("ShellTitlebarStrip reorder (squares)", () => {
     fireEvent.pointerUp(a, { clientX: 160, pointerId: 1 });
     expect(strip).toHaveAttribute("data-dragging", "false");
     fireEvent.keyDown(a, { key: "ArrowRight", altKey: true });
-    expect(labels()).toEqual(["studio-mac", "lab", "ws-01"]);
+    expect(labels()).toEqual([ACTIVE_LABEL, "lab", "ws-01"]);
     fireEvent.click(squareEls()[1]);
     expect(bridge.switch).toHaveBeenCalledWith("b");
   });

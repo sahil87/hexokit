@@ -7,7 +7,7 @@ import { SettingsDialogProvider, useSettingsDialog } from "@/contexts/settings-d
 import { NewSheetProvider, useNewSheet } from "@/contexts/new-sheet-context";
 import { ToastProvider } from "@/components/toast";
 import { registerSidebarRowFocuser } from "@/lib/sidebar-events";
-import { HOST_MENU_OPEN_EVENT, HOST_STRIP_FOCUS_EVENT } from "@/lib/shell-strip";
+import { HOST_ACTIONS_OPEN_EVENT, HOST_EDIT_OPEN_EVENT, HOST_MENU_OPEN_EVENT, HOST_REMOVE_OPEN_EVENT, HOST_STRIP_FOCUS_EVENT } from "@/lib/shell-strip";
 import { HELP_TOPICS, openHelpTopic } from "@/lib/help-topics";
 
 /**
@@ -437,6 +437,9 @@ describe("useGlobalPaletteActions — Host strip actions", () => {
     renderHook();
     expect(ids()).not.toContain("host-menu-open");
     expect(ids()).not.toContain("host-strip-focus");
+    expect(ids()).not.toContain("host-change-color");
+    expect(ids()).not.toContain("host-edit");
+    expect(ids()).not.toContain("host-remove");
   });
 
   it("registers Host: Switcher when the bridge lists hosts, dispatching the open-event seam", async () => {
@@ -459,6 +462,9 @@ describe("useGlobalPaletteActions — Host strip actions", () => {
     });
     const entry = captured.find((a) => a.id === "host-menu-open");
     expect(entry?.label).toBe("Host: Switcher");
+    expect(captured.find((a) => a.id === "host-change-color")?.label).toBe("Host: Change Color…");
+    expect(ids()).not.toContain("host-edit");
+    expect(ids()).not.toContain("host-remove");
     const seen = vi.fn();
     document.addEventListener(HOST_MENU_OPEN_EVENT, seen);
     act(() => entry?.onSelect());
@@ -491,6 +497,38 @@ describe("useGlobalPaletteActions — Host strip actions", () => {
     act(() => entry?.onSelect());
     expect(seen).toHaveBeenCalledOnce();
     document.removeEventListener(HOST_STRIP_FOCUS_EVENT, seen);
+  });
+
+  it("dispatches current-host color, edit, and remove events with capability gating", async () => {
+    window.runkitShell = {
+      version: "1.2.3",
+      platform: "darwin",
+      servers: {
+        list: vi.fn(() => Promise.resolve({
+          ok: true,
+          servers: [{ id: "a", name: "studio", url: "http://a:3000", active: true }],
+        })),
+        switch: vi.fn(() => Promise.resolve({ ok: true })),
+        rename: vi.fn(() => Promise.resolve({ ok: true })),
+        removeConfirmed: vi.fn(() => Promise.resolve({ ok: true })),
+      },
+    };
+    renderHook();
+    await waitFor(() => expect(ids()).toContain("host-remove"));
+    const cases = [
+      ["host-change-color", "Host: Change Color…", HOST_ACTIONS_OPEN_EVENT],
+      ["host-edit", "Host: Edit…", HOST_EDIT_OPEN_EVENT],
+      ["host-remove", "Host: Remove…", HOST_REMOVE_OPEN_EVENT],
+    ] as const;
+    for (const [id, label, eventName] of cases) {
+      const entry = captured.find((action) => action.id === id);
+      expect(entry?.label).toBe(label);
+      const seen = vi.fn();
+      document.addEventListener(eventName, seen);
+      act(() => entry?.onSelect());
+      expect(seen).toHaveBeenCalledOnce();
+      document.removeEventListener(eventName, seen);
+    }
   });
 
   const shellWith = (
