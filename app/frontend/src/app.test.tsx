@@ -1006,10 +1006,16 @@ function buildFixTabNameActions(opts: {
   hasOperator: boolean;
   agentProvider?: string;
   agentState?: string;
+  agentPaneAvailable?: boolean;
   currentRole?: string;
   onFix: () => void;
 }): PaletteAction[] {
-  const win = { agentProvider: opts.agentProvider, agentState: opts.agentState, role: opts.currentRole };
+  const win = {
+    agentProvider: opts.agentProvider,
+    agentState: opts.agentState,
+    agentPaneAvailable: opts.agentPaneAvailable,
+    role: opts.currentRole,
+  };
   if (!canFixTabName(win, opts.hasOperator)) return [];
   return [{ id: "window-fix-name-operator", label: "Tab: Fix name (ask operator)", onSelect: opts.onFix }];
 }
@@ -1042,6 +1048,15 @@ describe("CmdK Fix Tab Name Action (operator-request gate)", () => {
 
   it("is listed when only agent lifecycle is available", () => {
     const actions = buildFixTabNameActions({ hasOperator: true, agentState: "idle", onFix: vi.fn() });
+
+    render(<CommandPalette actions={actions} />);
+    openPalette();
+
+    expect(screen.getByText("Tab: Fix name (ask operator)")).toBeInTheDocument();
+  });
+
+  it("is listed when only the agent pane is available", () => {
+    const actions = buildFixTabNameActions({ hasOperator: true, agentPaneAvailable: true, onFix: vi.fn() });
 
     render(<CommandPalette actions={actions} />);
     openPalette();

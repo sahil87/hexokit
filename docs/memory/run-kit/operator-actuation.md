@@ -933,8 +933,10 @@ quake terminal's lane fork, subject resolution, and context chip are documented 
 ### Requirement: Frontend availability — degrade to ABSENT, never disabled
 The flyout’s Fix tab name and the palette’s `Tab: Fix name (ask operator)`
 use `canFixTabName(win, hasOperator)`. Both require an operator window on
-the server and a subject with a reconciled agent provider or lifecycle
-state. The subject must be a different window from the operator.
+the server and a different subject window with a recognized agent pane.
+The server derives `agentPaneAvailable` from reconciled session identity,
+lifecycle state, or a distinctive foreground agent command such as `codex`.
+The request uses the same pane selection when it needs visible output.
 
 The palette’s `Operator: Annotate tab` uses
 `canRequestWindowOperatorAction(win, hasOperator)` and requires a readable
@@ -988,13 +990,13 @@ outcome keeps its existing copy. No new UI surface — no queue badge, no
 inspect/cancel affordance (Constitution IV) — and no SSE payload change.
 
 #### Scenario: Gating and single-flight
-- **GIVEN** a window row on a server with an operator and a subject whose
-  agent session identity or lifecycle is known
+- **GIVEN** a window row on a server with an operator and a subject
+  with a recognized agent pane
 - **WHEN** the flyout opens and "Fix tab name" is clicked
 - **THEN** exactly one `sendOperatorRequest` fires (re-clicks during flight are
   no-ops) and a success toast appears.
-- **AND GIVEN** no operator on the server, OR a subject whose
-  agent session identity and lifecycle are both unknown, OR the operator’s
+- **AND GIVEN** no operator on the server, OR a subject without a
+  recognized agent pane, OR the operator’s
   own row, **THEN** the row and the palette entry are absent.
 - **AND GIVEN** no operator on the server, **THEN** neither
   update-annotations fire surface renders (omitted, not disabled).

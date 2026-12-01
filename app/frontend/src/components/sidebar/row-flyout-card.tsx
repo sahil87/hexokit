@@ -427,8 +427,11 @@ export function canRequestWindowOperatorAction(win: WindowInfo, hasOperator: boo
 }
 
 /** Fix tab name can use the agent pane when its transcript is unavailable. */
-export function canFixTabName(win: Pick<WindowInfo, "agentProvider" | "agentState" | "role">, hasOperator: boolean): boolean {
-  return hasOperator && win.role !== "operator" && Boolean(win.agentProvider || win.agentState);
+export function canFixTabName(
+  win: Pick<WindowInfo, "agentProvider" | "agentState" | "agentPaneAvailable" | "role">,
+  hasOperator: boolean,
+): boolean {
+  return hasOperator && win.role !== "operator" && Boolean(win.agentPaneAvailable || win.agentProvider || win.agentState);
 }
 
 /** Shared geometry for the card's sectioned action rows: full-bleed inside

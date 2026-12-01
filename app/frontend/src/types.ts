@@ -274,6 +274,8 @@ export type WindowInfo = {
    *  window. */
   agentProvider?: string;
   agentSessionRef?: string;
+  /** A recognized agent pane can supply visible output for Fix tab name. */
+  agentPaneAvailable?: boolean;
   /** Server-derived conversation-access capability (deriveConversationAvailable,
    *  internal/sessions): true when the window's reconciled agent identity
    *  resolves to a readable conversation — the provider has a transcript

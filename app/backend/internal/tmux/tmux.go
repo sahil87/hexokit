@@ -966,6 +966,9 @@ type WindowInfo struct {
 	// transcript-backed action that predictably fails for an identity-only
 	// provider. False whenever the identity is absent or unresolvable.
 	ConversationAvailable bool `json:"conversationAvailable,omitempty"`
+	// AgentPaneAvailable indicates that an identified agent pane or known
+	// foreground agent command can supply visible output for Fix tab name.
+	AgentPaneAvailable bool `json:"agentPaneAvailable,omitempty"`
 	// AltScreen is the window-level rollup of the ACTIVE pane's AltScreen (the
 	// same active-pane rule CaptureWindowHistoryCtx targets), computed rk-side
 	// in FetchSessions. True means tmux holds no scrollback for the window's

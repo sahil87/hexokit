@@ -504,6 +504,42 @@ func ResolveAgentPane(panes []tmux.PaneInfo) (provider, ref, paneID string) {
 	return "", "", ""
 }
 
+// ResolveAgentContextPane finds a pane whose output can provide naming context.
+// Session identity and lifecycle are stronger signals than a foreground command.
+func ResolveAgentContextPane(panes []tmux.PaneInfo) string {
+	_, _, id := ResolveAgentPane(panes)
+	if tmux.ValidPaneID(id) {
+		return id
+	}
+
+	var lifecyclePane, commandPane string
+	for _, pane := range panes {
+		if !tmux.ValidPaneID(pane.PaneID) {
+			continue
+		}
+		if pane.AgentState != "" {
+			if pane.IsActive {
+				return pane.PaneID
+			}
+			if lifecyclePane == "" {
+				lifecyclePane = pane.PaneID
+			}
+		}
+		// Use distinctive CLI names. A shared runtime such as node or a
+		// shell wrapper needs a stronger signal from the agent integration.
+		switch pane.Command {
+		case "claude", "codex", "gemini", "copilot", "kimi", "kimi-code", "opencode", "agy":
+			if pane.IsActive || commandPane == "" {
+				commandPane = pane.PaneID
+			}
+		}
+	}
+	if lifecyclePane != "" {
+		return lifecyclePane
+	}
+	return commandPane
+}
+
 // rollupAgentSession derives the window-level agent session identity from the
 // window's panes, discarding the resolved pane id (the SSE/read path rolls up
 // to the window and re-resolves the pane server-side per request). Delegates
@@ -934,6 +970,7 @@ func FetchSessions(ctx context.Context, server string, provider ActiveWindowProv
 			// entries; both ride the existing ProjectSession marshal to
 			// GET /api/sessions and SSE event: sessions.
 			sd.windows[j].AgentProvider, sd.windows[j].AgentSessionRef = rollupAgentSession(sd.windows[j].Panes)
+			sd.windows[j].AgentPaneAvailable = ResolveAgentContextPane(sd.windows[j].Panes) != ""
 			// Conversation-access tier: whether the rolled-up identity resolves
 			// to a readable conversation — the provider has a registered
 			// transcript adapter AND the bounded lookup succeeds. Derived ONCE

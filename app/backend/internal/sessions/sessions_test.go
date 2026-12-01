@@ -467,6 +467,28 @@ func TestResolveAgentPane(t *testing.T) {
 	})
 }
 
+func TestResolveAgentContextPane(t *testing.T) {
+	panes := []tmux.PaneInfo{
+		{PaneID: "%1", Command: "node"},
+		{PaneID: "%2", Command: "zsh"},
+		{PaneID: "%3", Command: "codex", IsActive: true},
+	}
+	if got := ResolveAgentContextPane(panes); got != "%3" {
+		t.Errorf("recognized command resolved to %q, want %%3", got)
+	}
+	if got := ResolveAgentContextPane(panes[:2]); got != "" {
+		t.Errorf("unrecognized commands resolved to %q", got)
+	}
+	panes[0].AgentState = tmux.AgentStateIdle
+	if got := ResolveAgentContextPane(panes); got != "%1" {
+		t.Errorf("lifecycle context resolved to %q, want %%1", got)
+	}
+	panes[1].AgentProvider = "claude"
+	if got := ResolveAgentContextPane(panes); got != "%2" {
+		t.Errorf("session identity resolved to %q, want %%2", got)
+	}
+}
+
 // TestOperatorSessionHidden pins the content-conditional hidden rule: the
 // operator session is hidden only while it holds ≥1 window AND every window
 // carries role == "operator"; a mixed/stray population (any non-operator
