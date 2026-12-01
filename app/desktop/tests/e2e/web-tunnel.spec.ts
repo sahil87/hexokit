@@ -68,6 +68,7 @@ import {
   launchShell,
   pageByOrigin,
   findPage,
+  userDataDir,
   viewTree,
 } from "./_shell";
 
@@ -93,10 +94,6 @@ function lanIPv4(): string | undefined {
 }
 
 const LAN_HOST = lanIPv4();
-
-/** The shell's appData directory name — package.json `name` (the _shell.ts
- *  seeding mechanism). */
-const APP_DATA_DIR = "hexokit-desktop";
 
 interface ReverseProxy {
   server: http.Server;
@@ -232,7 +229,7 @@ function startStubB(): Promise<{ server: http.Server; port: number }> {
  *  proxy — deliberately no `remote` field, so no SSH heal/interstitial. */
 function seedHostsWithTunnel(configHome: string, tunnelOrigin: string): void {
   const origins = hostOrigins();
-  const dir = join(configHome, APP_DATA_DIR);
+  const dir = userDataDir(configHome);
   mkdirSync(dir, { recursive: true });
   writeFileSync(
     join(dir, "hosts.json"),

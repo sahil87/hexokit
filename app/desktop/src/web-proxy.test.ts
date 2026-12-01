@@ -42,7 +42,7 @@ test("a loopback origin with NO local-daemon answer is direct", () => {
   assert.equal(webProxyModeFor({ url: "http://[::1]:3000" }, null, false, "linux"), "direct");
 });
 
-test("on Windows a loopback origin is never assumed local (mirrors interstitialKindFor)", () => {
+test("on Windows a loopback origin is never assumed local (mirrors recoverKindFor)", () => {
   assert.equal(webProxyModeFor({ url: "http://127.0.0.1:3000" }, null, true, "win32"), "proxy");
   assert.equal(webProxyModeFor({ url: "http://127.0.0.1:3000" }, null, false, "win32"), "legacy");
 });

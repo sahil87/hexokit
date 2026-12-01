@@ -81,6 +81,110 @@
         border-radius: 8px;
         background: var(--bg-card);
       }
+      body.recover {
+        display: block;
+        padding: 28px 24px 40px;
+      }
+      body.recover main.card {
+        width: min(520px, 100%);
+        margin: 40px auto 0;
+      }
+      .recover-section {
+        margin-top: 24px;
+        padding-top: 18px;
+        border-top: 1px solid var(--border);
+      }
+      .recover-section h2 {
+        margin-bottom: 8px;
+      }
+      #recover-headline {
+        margin: 0;
+        font-size: 17px;
+        line-height: 1.4;
+      }
+      #recover-detail {
+        margin: 12px 0 0;
+        color: var(--text-secondary);
+        line-height: 1.5;
+      }
+      #recover-primary {
+        margin-top: 18px;
+      }
+      #recover-secondary {
+        margin-top: 8px;
+      }
+      #recover-autostart {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 12px;
+        color: var(--text-secondary);
+        font-size: 12px;
+        text-transform: none;
+        letter-spacing: normal;
+      }
+      #recover-autostart input {
+        width: auto;
+        margin: 0;
+      }
+      #recover-install {
+        display: block;
+        margin-top: 14px;
+        overflow-x: auto;
+        padding: 10px 12px;
+      }
+      #recover-checking,
+      #recover-cycle {
+        margin: 12px 0 0;
+        color: var(--text-secondary);
+        font-size: 12px;
+      }
+      .reachability-dot {
+        flex: none;
+        width: 8px;
+        height: 8px;
+        border: 1px solid var(--text-secondary);
+        border-radius: 50%;
+        background: transparent;
+      }
+      .reachability-dot.answering {
+        border-color: var(--accent-green);
+        background: var(--accent-green);
+      }
+      .reachability-dot.unreachable {
+        border-color: var(--text-secondary);
+        background: var(--text-secondary);
+        opacity: 0.6;
+      }
+      button.text-button {
+        display: inline-block;
+        width: auto;
+        margin: 8px 14px 0 0;
+        padding: 0;
+        border: none;
+        color: var(--accent);
+        background: none;
+      }
+      button.text-button:hover:not(:disabled) {
+        color: var(--accent);
+        background: none;
+        text-decoration: underline;
+      }
+      button.text-button.danger {
+        color: var(--signal-red);
+      }
+      #recover-edit-form {
+        margin-top: 12px;
+      }
+      #recover-edit-form button {
+        margin-top: 12px;
+      }
+      #recover-confirm-remove {
+        margin-top: 12px;
+      }
+      #recover-confirm-remove button {
+        margin-top: 8px;
+      }
       h1 {
         margin: 0 0 4px;
         font-size: 18px;
@@ -295,8 +399,45 @@
   <body>
     <div class="titlebar-strip" aria-hidden="true"></div>
     <main class="card">
-      <h1>HexoKit</h1>
+      <h1 id="welcome-title">HexoKit</h1>
       <p id="tagline" class="tagline">Connect to a running <span>rk serve</span> instance.</p>
+      <section id="recover-fix" hidden>
+        <h2>Fix it</h2>
+        <h3 id="recover-headline"></h3>
+        <p id="recover-detail"></p>
+        <code id="recover-install" hidden></code>
+        <button id="recover-primary" type="button"></button>
+        <button id="recover-secondary" class="ghost" type="button" hidden></button>
+        <label id="recover-autostart" hidden>
+          <input id="recover-autostart-input" type="checkbox" />
+          Also start at login
+        </label>
+        <p id="recover-checking" hidden>Checking again every 3 s</p>
+        <p id="recover-error" class="error" hidden></p>
+      </section>
+      <section id="recover-other" class="recover-section" hidden>
+        <h2 id="recover-other-heading">Or open another host</h2>
+        <div id="recover-hosts-list" role="listbox" aria-label="Other hosts"></div>
+        <button id="recover-add-toggle" class="text-button" type="button">+ Add a host…</button>
+      </section>
+      <section id="recover-this" class="recover-section" hidden>
+        <h2>This host</h2>
+        <div id="recover-this-actions">
+          <button id="recover-edit-toggle" class="text-button" type="button">Edit address</button>
+          <button id="recover-remove-toggle" class="text-button danger" type="button"></button>
+        </div>
+        <form id="recover-edit-form" hidden>
+          <label for="recover-edit-url">URL</label>
+          <input id="recover-edit-url" type="text" required spellcheck="false" autocomplete="off" />
+          <button id="recover-edit-save" type="submit">Save and retry</button>
+          <button id="recover-edit-cancel" class="text-button" type="button">Cancel</button>
+        </form>
+        <div id="recover-confirm-remove" hidden>
+          <p id="recover-remove-question"></p>
+          <button id="recover-remove-confirm" class="danger" type="button">Remove host</button>
+          <button id="recover-remove-cancel" class="text-button" type="button">Cancel</button>
+        </div>
+      </section>
       <!-- "Your Hosts" top rung — registered hosts from `servers:list` (the
            page is already a privileged servers:* sender, so no new IPC);
            hidden until welcome.js populates it, and stays hidden on an
@@ -369,6 +510,7 @@
         <button id="connect" type="submit">Connect</button>
         <a id="cancel" href="#" hidden>Cancel</a>
       </form>
+      <p id="recover-cycle" hidden></p>
     </main>
     <script src="./welcome.js"></script>
   </body>

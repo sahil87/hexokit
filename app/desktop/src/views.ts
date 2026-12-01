@@ -364,7 +364,7 @@ export const ERR_ABORTED = -3;
 /** The main-frame load lifecycle events that drive the failure flag. */
 export type LoadFlagEvent =
   | { kind: "did-fail-load"; isMainFrame: boolean; errorCode: number }
-  | { kind: "did-navigate"; isInterstitial: boolean }
+  | { kind: "did-navigate"; isRecover: boolean }
   | { kind: "did-finish-load" };
 
 /**
@@ -374,7 +374,7 @@ export type LoadFlagEvent =
  *
  * Set by a real main-frame `did-fail-load` (ERR_ABORTED excluded — a
  * superseded navigation is not a failure). Cleared ONLY by a `did-navigate`
- * commit to the real host; a commit to the shell-owned interstitial preserves
+ * commit to the real host; a commit to the shell-owned recover page preserves
  * the failed state so the next successful heal still reloads the host.
  * `did-finish-load` NEVER clears: Chromium fires it for its own error page
  * immediately after `did-fail-load`, so clearing there would wipe the flag
@@ -385,8 +385,45 @@ export function nextLoadFailed(prev: boolean, event: LoadFlagEvent): boolean {
     case "did-fail-load":
       return event.isMainFrame && event.errorCode !== ERR_ABORTED ? true : prev;
     case "did-navigate":
-      return event.isInterstitial ? prev : false;
+      return event.isRecover ? prev : false;
     case "did-finish-load":
       return prev;
+  }
+}
+
+// ─── Host load watchdog (black-holed hosts) ──────────────────────────────────
+
+/**
+ * How long a host view's main-frame navigation may go without committing
+ * before the shell abandons it for the recover page. A host that silently
+ * drops packets (powered off, firewalled) otherwise leaves the window blank
+ * until Chromium's own TCP connect timeout — 30–60 s. A live server commits
+ * on its first response headers, far inside this budget.
+ */
+export const HOST_LOAD_TIMEOUT_MS = 8000;
+
+/** Chromium's ERR_TIMED_OUT — the code recorded for a watchdog-abandoned load. */
+export const ERR_TIMED_OUT = -7;
+
+/** The `did-start-navigation` fields the watchdog arms on. */
+export interface NavigationStart {
+  url: string;
+  isMainFrame: boolean;
+  isSameDocument: boolean;
+}
+
+/**
+ * Whether a host view's navigation start arms the load watchdog: a
+ * cross-document main-frame navigation to an http(s) origin. Same-document
+ * (SPA history) navigations, subframes and the shell's own file:// recover
+ * page never arm it.
+ */
+export function watchesHostLoad(nav: NavigationStart): boolean {
+  if (!nav.isMainFrame || nav.isSameDocument) return false;
+  try {
+    const protocol = new URL(nav.url).protocol;
+    return protocol === "http:" || protocol === "https:";
+  } catch {
+    return false;
   }
 }
