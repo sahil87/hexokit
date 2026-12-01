@@ -35,6 +35,14 @@ test.describe("Multi-server sidebar", () => {
     killServer(TMUX_SERVER_B);
   });
 
+  // The sessions-pane scope defaults to `current` (only the current server's
+  // group renders); these tests need every server's group, so seed `all`.
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem("hexokit-panel-sessions-scope", "all");
+    });
+  });
+
   /**
    * Proves: the unified sidebar enumerates every server returned by
    * `/api/servers` and renders a per-server collapsible group, with the
