@@ -198,9 +198,10 @@ export function ShellTitlebarStrip({ title }: { title?: string } = {}) {
 
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
-  const openActions = useCallback((anchor: HTMLElement, initialAction?: HostInitialAction) => {
+  const openActions = useCallback((anchor: HTMLElement, initialAction?: HostInitialAction, toggle = true) => {
     if (!interactiveRef.current) return;
     if (actionsRef.current !== null && initialAction === undefined) {
+      if (!toggle) return;
       setActions(null);
       return;
     }
@@ -269,11 +270,11 @@ export function ShellTitlebarStrip({ title }: { title?: string } = {}) {
   }, [openMenu]);
 
   useEffect(() => {
-    function openSelected(initialAction?: HostInitialAction) {
+    function openSelected(initialAction?: HostInitialAction, toggle = true) {
       const selected = rootRef.current?.querySelector<HTMLElement>('[data-host-id][aria-current="true"]');
-      if (selected) openActions(selected, initialAction);
+      if (selected) openActions(selected, initialAction, toggle);
     }
-    const onOpenRequest = () => openSelected();
+    const onOpenRequest = () => openSelected(undefined, false);
     const onEditRequest = () => openSelected("edit");
     const onRemoveRequest = () => openSelected("remove");
     document.addEventListener(HOST_ACTIONS_OPEN_EVENT, onOpenRequest);

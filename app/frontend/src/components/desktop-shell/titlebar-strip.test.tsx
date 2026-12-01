@@ -1717,6 +1717,17 @@ describe("ShellTitlebarStrip host actions and menu anchors", () => {
     expect(screen.queryByTestId("shell-host-actions")).not.toBeInTheDocument();
   });
 
+  it("the palette color event is open-only while square clicks still toggle", async () => {
+    await renderSquares();
+    fireEvent.click(squareEls()[0]);
+    const popover = screen.getByTestId("shell-host-actions");
+    act(() => document.dispatchEvent(new CustomEvent(HOST_ACTIONS_OPEN_EVENT)));
+    expect(screen.getByTestId("shell-host-actions")).toBe(popover);
+    fireEvent.mouseDown(squareEls()[0]);
+    fireEvent.click(squareEls()[0]);
+    expect(screen.queryByTestId("shell-host-actions")).not.toBeInTheDocument();
+  });
+
   it("the selected square advertises its color and host-options action", async () => {
     vi.stubGlobal("matchMedia", vi.fn((query: string) => ({
       matches: !query.includes("pointer: coarse"),

@@ -16,6 +16,7 @@ export function HostSwatchPopover({
   children,
   ariaLabel = "Host color picker",
   dismissDisabled = false,
+  dismissIgnoreSelector,
 }: {
   selectedColor?: string;
   onSelect: (color: string | null) => void;
@@ -23,6 +24,7 @@ export function HostSwatchPopover({
   children?: ReactNode;
   ariaLabel?: string;
   dismissDisabled?: boolean;
+  dismissIgnoreSelector?: string;
 }) {
   useOccludes("transient", true);
   const { theme } = useTheme();
@@ -37,7 +39,7 @@ export function HostSwatchPopover({
 
   const clash = hostCellClashMessage(selected, used);
 
-  usePopoverDismiss(containerRef, onClose, "[data-host-actions-anchor]", dismissDisabled);
+  usePopoverDismiss(containerRef, onClose, dismissIgnoreSelector, dismissDisabled);
 
   return (
     <div

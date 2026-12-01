@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
-import { render, screen, fireEvent, cleanup, within } from "@testing-library/react";
+import { act, render, screen, fireEvent, cleanup, within } from "@testing-library/react";
 import { SwatchPopover } from "./swatch-popover";
 import { HostSwatchPopover } from "./host-swatch-popover";
 import {
@@ -729,6 +729,19 @@ describe("SwatchPopover hostColorSet", () => {
     const popover = screen.getByRole("group", { name: "Current host actions" });
     expect(within(popover).getByRole("radiogroup", { name: "Host color" })).toBeInTheDocument();
     expect(within(popover).getByRole("button", { name: "Edit host…" })).toBeInTheDocument();
+  });
+
+  it("keeps titlebar-anchor clicks outside the HOST-panel picker dismissal exemption", async () => {
+    const onClose = vi.fn();
+    renderWithTheme(
+      <>
+        <button type="button" data-host-actions-anchor>Selected host</button>
+        <HostSwatchPopover onSelect={vi.fn()} onClose={onClose} />
+      </>,
+    );
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    fireEvent.mouseDown(screen.getByRole("button", { name: "Selected host" }));
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
   it("writes the canonical cell descriptor", () => {

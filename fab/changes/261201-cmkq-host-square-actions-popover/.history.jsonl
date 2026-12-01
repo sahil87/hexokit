@@ -4,3 +4,10 @@
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-01T14:43:03Z"}
 {"cmd":"fab-continue","event":"command","ts":"2026-12-01T14:44:40Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-01T15:03:51Z"}
+{"cmd":"fab-continue","event":"command","ts":"2026-12-01T15:04:57Z"}
+{"event":"review","result":"failed","ts":"2026-12-01T15:10:08Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-01T15:10:08Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-01T15:13:11Z"}
+{"cmd":"fab-continue","event":"command","ts":"2026-12-01T15:13:34Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-01T15:17:18Z"}
+{"event":"review","result":"passed","ts":"2026-12-01T15:17:18Z"}

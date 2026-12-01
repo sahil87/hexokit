@@ -82,7 +82,7 @@ The command palette MUST register, shell-only and gated on a non-empty shell hos
 ### Phase 1: Setup
 
 - [x] T001 Extract the edit/remove state machine from `app/frontend/src/components/desktop-shell/host-menu.tsx` (confirm target, `finishRemove`, `requestRemove`, edit target, `saveEdit`, the `HostFormDialog` edit render and the themed remove confirm `Dialog`) into a shared hook + dialogs component (e.g. `app/frontend/src/components/desktop-shell/use-host-edit-remove.tsx`) parameterized by `servers`, `setServers`, `fetchServers`, and a `refocus(id)` callback; refactor `HostMenu` onto it with no behavior change (existing `titlebar-strip.test.tsx` host-menu assertions stay green). <!-- R5 -->
-- [x] T002 [P] Give `app/frontend/src/components/host-swatch-popover.tsx` an optional footer slot (children) rendered below the grid/advisory, and an optional accessible label override, without changing the HOST-panel mount's behavior; extend `host-swatch-popover` / `swatch-popover` tests for the slot. <!-- R4 -->
+- [x] T002 [P] Give `app/frontend/src/components/host-swatch-popover.tsx` an optional footer slot (children) rendered below the grid/advisory, and an optional accessible label override, without changing the HOST-panel mount's behavior; extend `host-swatch-popover` / `swatch-popover` tests for the slot. <!-- R4 --> <!-- rework: cycle 1 — the [data-host-actions-anchor] outside-click exemption applies to every HostSwatchPopover mount; scope it to the titlebar actions instance (prop from HostActionsPopover) and add a regression test that the HOST-panel picker still dismisses on a mousedown on the selected square -->
 
 ### Phase 2: Core Implementation
 
@@ -92,7 +92,7 @@ The command palette MUST register, shell-only and gated on a non-empty shell hos
 
 ### Phase 3: Integration & Edge Cases
 
-- [x] T006 Add `HOST_ACTIONS_OPEN_EVENT` (and edit/remove event constants if the palette needs them) to `app/frontend/src/lib/shell-strip.ts`; register `Host: Change Color…`, `Host: Edit…`, `Host: Remove…` in `app/frontend/src/hooks/use-global-palette-actions.ts`, shell-only and capability-gated like `Host: Switcher`; handle the edit/remove events in the strip via the T001 shared flows; add palette tests. <!-- R7 -->
+- [x] T006 Add `HOST_ACTIONS_OPEN_EVENT` (and edit/remove event constants if the palette needs them) to `app/frontend/src/lib/shell-strip.ts`; register `Host: Change Color…`, `Host: Edit…`, `Host: Remove…` in `app/frontend/src/hooks/use-global-palette-actions.ts`, shell-only and capability-gated like `Host: Switcher`; handle the edit/remove events in the strip via the T001 shared flows; add palette tests. <!-- R7 --> <!-- rework: cycle 1 — HOST_ACTIONS_OPEN_EVENT reuses the square's toggle, so Host: Change Color… closes an open popover; make the palette event open-only like HOST_MENU_OPEN_EVENT (keep the square's second-click toggle) with a test -->
 - [x] T007 Update `app/frontend/src/components/desktop-shell/titlebar-strip.test.tsx`: active-square click opens the popover with no switch; other squares still switch; right-click opens nothing on any square; Shift+F10/ContextMenu opens on the selected square and no-ops elsewhere; a drag of the selected square reorders without opening; `+` closes the popover and opens the menu; a switch closes it; Escape returns focus; the palette events open it; replace the old "right-click opens the host menu" assertions. Check `app/desktop/tests/e2e/` for any right-click-on-square assertion and update it. <!-- R1 --> <!-- R2 --> <!-- R6 --> <!-- R7 -->
 
 ### Phase 4: Polish
@@ -107,28 +107,28 @@ The command palette MUST register, shell-only and gated on a non-empty shell hos
 
 ### Functional Completeness
 
-- [ ] A-001 R1: Clicking (or Enter/Space on) the selected square opens the actions popover without switching; other squares still switch with one invoke.
-- [ ] A-002 R2: Right-click opens nothing on any square; Shift+F10/ContextMenu opens the popover only on the selected square; `+` and `Host: Switcher` still open the full host menu.
-- [ ] A-003 R3: The selected square's accessible name and tooltip advertise color and host options.
-- [ ] A-004 R4: The popover's grid writes canonical cells, None clears, used cells show other hosts' numbers, the same-cell advisory shows, and picking keeps it open.
-- [ ] A-005 R5: Edit host… and Remove host… appear per capability and drive the same rename/setUrl/remove flows as the host menu for the current host only.
-- [ ] A-006 R6: Popover and host menu are mutually exclusive, a switch closes both, dismissal returns focus to the selected square, and the popover registers transient occlusion.
-- [ ] A-007 R7: `Host: Change Color…`, `Host: Edit…`, `Host: Remove…` are registered shell-only with capability gating and open the right surfaces.
+- [x] A-001 R1: Clicking (or Enter/Space on) the selected square opens the actions popover without switching; other squares still switch with one invoke.
+- [x] A-002 R2: Right-click opens nothing on any square; Shift+F10/ContextMenu opens the popover only on the selected square; `+` and `Host: Switcher` still open the full host menu.
+- [x] A-003 R3: The selected square's accessible name and tooltip advertise color and host options.
+- [x] A-004 R4: The popover's grid writes canonical cells, None clears, used cells show other hosts' numbers, the same-cell advisory shows, and picking keeps it open.
+- [x] A-005 R5: Edit host… and Remove host… appear per capability and drive the same rename/setUrl/remove flows as the host menu for the current host only.
+- [x] A-006 R6: Popover and host menu are mutually exclusive, a switch closes both, dismissal returns focus to the selected square, and the popover registers transient occlusion.
+- [x] A-007 R7: `Host: Change Color…`, `Host: Edit…`, `Host: Remove…` are registered shell-only with capability gating and open the right surfaces.
 
 ### Scenario Coverage
 
-- [ ] A-008 R1: A drag of the selected square past the threshold reorders and does not open the popover.
-- [ ] A-009 R6: The popover never opens where the strip is non-interactive (popout / older shell).
+- [x] A-008 R1: A drag of the selected square past the threshold reorders and does not open the popover.
+- [x] A-009 R6: The popover never opens where the strip is non-interactive (popout / older shell).
 
 ### Edge Cases & Error Handling
 
-- [ ] A-010 R5: Rename/remove failures toast and refetch exactly as from the host menu; removing the current host follows the shell's existing active-host fallback.
+- [x] A-010 R5: Rename/remove failures toast and refetch exactly as from the host menu; removing the current host follows the shell's existing active-host fallback.
 
 ### Code Quality
 
-- [ ] A-011 Pattern consistency: New code follows the strip's existing component, hook, event-constant, and test conventions.
-- [ ] A-012 No unnecessary duplication: The edit/remove flow and the color grid/header are shared with `HostMenu` / `HostSwatchPopover`, not copied.
-- [ ] A-013 Test coverage: Changed gestures, the popover, and palette entries have vitest coverage; the shell demo spec carries a compliant intent comment.
+- [x] A-011 Pattern consistency: New code follows the strip's existing component, hook, event-constant, and test conventions.
+- [x] A-012 No unnecessary duplication: The edit/remove flow and the color grid/header are shared with `HostMenu` / `HostSwatchPopover`, not copied.
+- [x] A-013 Test coverage: Changed gestures, the popover, and palette entries have vitest coverage; the shell demo spec carries a compliant intent comment.
 
 ## Notes
 
@@ -137,7 +137,7 @@ The command palette MUST register, shell-only and gated on a non-empty shell hos
 
 ## Deletion Candidates
 
-- The `{ kind: "host"; id }` `HostMenuFocus` variant and its right-click / Shift+F10 openers, if no opener remains after T005.
+None — the obsolete `{ kind: "host"; id }` `HostMenuFocus` variant and its right-click / Shift+F10 openers were removed; no additional redundant code was found.
 
 ## Assumptions
 

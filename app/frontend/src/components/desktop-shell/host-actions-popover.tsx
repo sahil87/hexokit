@@ -71,6 +71,7 @@ export function HostActionsPopover({
         onSelect={setColor}
         onClose={closePicker}
         dismissDisabled={editRemove.dialogOpen}
+        dismissIgnoreSelector="[data-host-actions-anchor]"
       >
         {current && (editRemove.canRename || editRemove.canRemove) && (
           <div className="mt-1.5 border-t border-border pt-1">
