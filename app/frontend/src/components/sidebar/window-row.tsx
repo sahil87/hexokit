@@ -28,7 +28,7 @@ import {
   parseMarker,
   type Marker,
 } from "@/marker";
-import { SwatchPopover } from "@/components/swatch-popover";
+import { AnchoredSwatchPopover } from "./anchored-popover";
 import { FlairOverlay } from "@/components/flair-overlay";
 import { StatusDot } from "@/components/status-dot";
 import { prOwnsGlyph, prGlyphColor } from "@/components/pr-status-model";
@@ -436,6 +436,17 @@ function WindowRowInner({
     ),
   });
 
+  // The row root is both the flyout card's reference and the label picker's
+  // anchor.
+  const rowAnchorRef = useRef<HTMLElement | null>(null);
+  const setRowRefs = useCallback(
+    (node: HTMLElement | null) => {
+      flyout.setReference(node);
+      rowAnchorRef.current = node;
+    },
+    [flyout.setReference],
+  );
+
   // Slide-to-scrub (coarse pointers): pointerdown on the right-edge rail opens
   // this row's flyout card and captures the pointer; while the scrub is active,
   // pointermove hit-tests the finger
@@ -767,7 +778,7 @@ function WindowRowInner({
       // `relative` anchors the absolute gutter + status dot + scanline overlay.
       // The scanline/CRT-band overlay is a dedicated inner element (below), NOT
       // classes on this root: the root must stay free to OVERFLOW so the row's
-      // `top-full` pin/color popovers aren't clipped on a selected+double row
+      // `top-full` pin popover isn't clipped on a selected+double row
       // (must-fix 4). The `--rk-marker-color` custom property is set here (the
       // overlay's pseudos read it via inheritance). See globals.css § scanlines
       // and docs/specs/themes.md.
@@ -777,7 +788,7 @@ function WindowRowInner({
       // edge), and the reference props wire hover (mouseOnly + safePolygon),
       // keyboard focus (the roving treeitem), and dismiss. Spread FIRST so the
       // row's own handlers below are never overridden.
-      ref={flyout.setReference}
+      ref={setRowRefs}
       {...flyout.referenceProps}
       // Not draggable while renaming: a pointer drag inside an input under a
       // `draggable` ancestor starts the ancestor's HTML5 drag instead of
@@ -1178,27 +1189,26 @@ function WindowRowInner({
         />
       )}
       {showLabelPicker && onColorChange && (
-        // Color + flair picker anchored at the row's
-        // BOTTOM-LEFT (twin of the shipped right-anchored color popover). The
-        // row root stays overflow-free so this `top-full` popover is not
-        // clipped.
-        <div className="absolute left-0 top-full z-50">
-          <SwatchPopover
-            selectedColor={color}
-            rowName={win.name}
-            // Selection does NOT close (the picker's dismissal contract) — the
-            // user can adjust both axes and watch the row update
-            // live. Dismissal is the picker's ✕ / outside click / Escape.
-            onSelect={(c) => onColorChange(srv, session, win.windowId, c)}
-            selectedFlair={win.flair}
-            onSelectFlair={
-              onFlairChange
-                ? (f) => onFlairChange(srv, session, win.windowId, f === "" ? null : f)
-                : undefined
-            }
-            onClose={() => setShowLabelPicker(false)}
-          />
-        </div>
+        // Color + flair picker anchored at the row's BOTTOM-LEFT (twin of the
+        // group row's right-anchored picker), portalled so the tree's
+        // scroller cannot clip it in a narrow sidebar.
+        <AnchoredSwatchPopover
+          anchorRef={rowAnchorRef}
+          align="start"
+          selectedColor={color}
+          rowName={win.name}
+          // Selection does NOT close (the picker's dismissal contract) — the
+          // user can adjust both axes and watch the row update
+          // live. Dismissal is the picker's ✕ / outside click / Escape.
+          onSelect={(c) => onColorChange(srv, session, win.windowId, c)}
+          selectedFlair={win.flair}
+          onSelectFlair={
+            onFlairChange
+              ? (f) => onFlairChange(srv, session, win.windowId, f === "" ? null : f)
+              : undefined
+          }
+          onClose={() => setShowLabelPicker(false)}
+        />
       )}
       {/* Row-hover register flyout card (93dy) — portalled to document.body,
           mounted ONLY while open (perf contract). */}

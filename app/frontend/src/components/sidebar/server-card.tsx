@@ -1,4 +1,3 @@
-import { useLayoutEffect, useState, type RefObject } from "react";
 import { DAEMON_SERVER } from "@/api/client";
 import { CloseIcon, PaletteIcon, PlusIcon } from "./icons";
 import { PopupTitleBar, PopupTitleBarSecondary } from "./popup-title-bar";
@@ -131,34 +130,4 @@ export function ServerCardContent({
       </CardActionList>
     </>
   );
-}
-
-/**
- * Fixed-position anchor resolver for a portalled SwatchPopover: below the
- * anchor element, flipping above it when the popover wouldn't fit. The portal
- * escapes the sidebar lists' overflow clip. Shared by the server group
- * header's and the server tile's picker mounts so both anchor at their
- * header/tile element with the one flip heuristic.
- */
-export function useAnchoredPopoverPos(
-  open: boolean,
-  anchorRef: RefObject<HTMLElement | null>,
-  approxPopoverHeight = 100,
-): { top: number; right: number } | null {
-  const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
-  useLayoutEffect(() => {
-    const anchor = anchorRef.current;
-    if (!open || !anchor) {
-      setPos(null);
-      return;
-    }
-    const rect = anchor.getBoundingClientRect();
-    const below = rect.bottom + 4;
-    const fitsBelow = below + approxPopoverHeight <= window.innerHeight;
-    setPos({
-      top: fitsBelow ? below : Math.max(4, rect.top - approxPopoverHeight - 4),
-      right: Math.max(4, window.innerWidth - rect.right),
-    });
-  }, [open, anchorRef, approxPopoverHeight]);
-  return pos;
 }

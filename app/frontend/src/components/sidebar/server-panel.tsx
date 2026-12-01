@@ -1,5 +1,4 @@
 import { useState, useCallback, useRef, useEffect } from "react";
-import { createPortal } from "react-dom";
 import { CollapsiblePanel } from "./collapsible-panel";
 import { LogoSpinner } from "@/components/logo-spinner";
 import { UNCOLORED_SELECTED_KEY, type RowTint } from "@/themes";
@@ -11,9 +10,9 @@ import { useServerReorder, type ServerTileDragProps } from "@/hooks/use-server-r
 import { useToast } from "@/components/toast";
 import { WaitingBadge } from "@/components/waiting-badge";
 import { FlairOverlay } from "@/components/flair-overlay";
-import { SwatchPopover } from "@/components/swatch-popover";
 import { useRowFlyout } from "./row-flyout-card";
-import { ServerCardContent, useAnchoredPopoverPos } from "./server-card";
+import { ServerCardContent } from "./server-card";
+import { AnchoredSwatchPopover } from "./anchored-popover";
 import { AgentPresetMarker } from "./agent-preset-card";
 import { AnchoredAgentPresetChooser } from "./agent-preset-chooser";
 
@@ -307,7 +306,6 @@ function ServerTile({
   const [showColorPicker, setShowColorPicker] = useState(false);
   const [showPresetChooser, setShowPresetChooser] = useState(false);
   const tileAnchorRef = useRef<HTMLElement | null>(null);
-  const popoverPos = useAnchoredPopoverPos(showColorPicker, tileAnchorRef);
   const flyout = useRowFlyout({
     suppressed: coarse || showColorPicker || showPresetChooser,
     // Tiles sit in a multi-column grid, not full-bleed like rows: without the
@@ -451,24 +449,15 @@ function ServerTile({
       {/* The tile-anchored color popover — portalled to body so it escapes
           the panel's overflow clip, positioned by the shared flip heuristic.
           Opened ONLY from the card's Change color… row. */}
-      {showColorPicker && onServerColorChange && popoverPos && createPortal(
-        <div
-          style={{
-            position: "fixed",
-            top: popoverPos.top,
-            right: popoverPos.right,
-            zIndex: 100,
-          }}
-        >
-          <SwatchPopover
-            selectedColor={color}
-            rowName={name}
-            // Selection does NOT close (the picker's dismissal contract).
-            onSelect={(c) => onServerColorChange(name, c)}
-            onClose={() => setShowColorPicker(false)}
-          />
-        </div>,
-        document.body,
+      {showColorPicker && onServerColorChange && (
+        <AnchoredSwatchPopover
+          anchorRef={tileAnchorRef}
+          selectedColor={color}
+          rowName={name}
+          // Selection does NOT close (the picker's dismissal contract).
+          onSelect={(c) => onServerColorChange(name, c)}
+          onClose={() => setShowColorPicker(false)}
+        />
       )}
       <AnchoredAgentPresetChooser
         open={showPresetChooser && Boolean(onSetServerAgentPreset)}

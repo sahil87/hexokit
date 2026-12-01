@@ -1,5 +1,4 @@
 import { useState, useCallback, useRef, useEffect, useMemo, useReducer, memo } from "react";
-import { createPortal } from "react-dom";
 import { useNavigate } from "@tanstack/react-router";
 import { NewSplitButton } from "@/components/new-split-button";
 import { useTopBarMode } from "@/hooks/use-top-bar-mode";
@@ -17,7 +16,6 @@ import { useToast } from "@/components/toast";
 import { TypedLabel } from "@/components/typed-label";
 import { LogoSpinner, useBrandLogoSweep } from "@/components/logo-spinner";
 import { Tip, TipGroup } from "@/components/tip";
-import { SwatchPopover } from "@/components/swatch-popover";
 import { FlairOverlay } from "@/components/flair-overlay";
 import { ExternalGlyph, ShieldGlyph } from "@/components/top-bar-icons";
 import { useTheme } from "@/contexts/theme-context";
@@ -61,7 +59,8 @@ import { SessionRow } from "./session-row";
 import { WindowPanel } from "./status-panel";
 import { WindowRow } from "./window-row";
 import { HeadsetIcon } from "./icons";
-import { ServerCardContent, useAnchoredPopoverPos } from "./server-card";
+import { ServerCardContent } from "./server-card";
+import { AnchoredSwatchPopover } from "./anchored-popover";
 import {
   useRowFlyout,
   useRailScrub,
@@ -2863,7 +2862,6 @@ function ServerGroupInner(props: ServerGroupProps) {
   const [showColorPicker, setShowColorPicker] = useState(false);
   const [showPresetChooser, setShowPresetChooser] = useState(false);
   const headerRef = useRef<HTMLElement | null>(null);
-  const popoverPos = useAnchoredPopoverPos(showColorPicker, headerRef);
 
   // The server card: the SAME shared card shell as the window flyout (one
   // placement/containment/held implementation), on BOTH pointer classes —
@@ -3058,27 +3056,18 @@ function ServerGroupInner(props: ServerGroupProps) {
         {/* Color picker portalled to body so it escapes the sessions list's
             overflow-y: auto clip, anchored at the header element on every
             pointer class (the shared flip heuristic). */}
-        {showColorPicker && popoverPos && createPortal(
-          <div
-            style={{
-              position: "fixed",
-              top: popoverPos.top,
-              right: popoverPos.right,
-              zIndex: 100,
-            }}
-          >
-            <SwatchPopover
-              selectedColor={serverColor}
-              // Selection does NOT close (the picker's dismissal contract).
-              onSelect={(c) => onServerColorChange(server, c)}
-              // Supplying onSelectFlair renders the picker's flair band;
-              // "" (the header − clear cell) clears.
-              selectedFlair={serverFlair ?? ""}
-              onSelectFlair={(f) => onServerFlairChange(server, f === "" ? null : f)}
-              onClose={() => setShowColorPicker(false)}
-            />
-          </div>,
-          document.body,
+        {showColorPicker && (
+          <AnchoredSwatchPopover
+            anchorRef={headerRef}
+            selectedColor={serverColor}
+            // Selection does NOT close (the picker's dismissal contract).
+            onSelect={(c) => onServerColorChange(server, c)}
+            // Supplying onSelectFlair renders the picker's flair band;
+            // "" (the header − clear cell) clears.
+            selectedFlair={serverFlair ?? ""}
+            onSelectFlair={(f) => onServerFlairChange(server, f === "" ? null : f)}
+            onClose={() => setShowColorPicker(false)}
+          />
         )}
         <AnchoredAgentPresetChooser
           open={showPresetChooser && agentPresetControls}
