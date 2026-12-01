@@ -11,7 +11,7 @@
  * Playwright; persistence assertions read only the fixture's own hosts.json.
  */
 import { test, expect, type ElectronApplication, type Page } from "@playwright/test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import { tmpdir } from "node:os";
@@ -69,6 +69,39 @@ async function reserveDeadOrigin(): Promise<string> {
   return `http://127.0.0.1:${port}`;
 }
 
+/** Ids in the fixture's own hosts.json (the shell may rewrite its formatting). */
+function storedHostIds(): string[] {
+  const stored = JSON.parse(readFileSync(join(userDataDir(configHome), "hosts.json"), "utf8")) as {
+    hosts: { id: string }[];
+  };
+  return stored.hosts.map((host) => host.id);
+}
+
+/**
+ * A minimal `rk` on PATH for runners without the real CLI (CI's desktop lane
+ * has none, so the shell would report "not installed"): `--version` and
+ * `url` — all the running-daemon path calls — with `rk url` naming the rig's
+ * 127.0.0.1 origin. The shell resolves fixed brew locations FIRST, so a
+ * machine with rk installed uses the real binary (same answers under the
+ * harness RK_PORT).
+ */
+function writeRkStub(dir: string): string {
+  const binDir = join(dir, "rk-stub-bin");
+  mkdirSync(binDir, { recursive: true });
+  const stub = join(binDir, "rk");
+  writeFileSync(stub, [
+    "#!/bin/sh",
+    'case "$1" in',
+    '  --version) echo "hexokit version v0.0.0-e2e" ;;',
+    `  url) echo "${hostOrigins().a}" ;;`,
+    '  *) echo "rk e2e stub: unsupported: $*" >&2; exit 2 ;;',
+    "esac",
+    "",
+  ].join("\n"));
+  chmodSync(stub, 0o755);
+  return binDir;
+}
+
 async function recoverPage(timeout = READY_TIMEOUT): Promise<Page> {
   const page = await findPage(app, (url) => url.includes("welcome.html?recover=1"), timeout);
   await expect(page.getByRole("heading", { name: "Fix it", exact: true })).toBeVisible({
@@ -113,7 +146,9 @@ test.beforeEach(async ({}, testInfo) => {
       windows: [{ hostId: "dead", route: "", bounds: { width: 1000, height: 760 } }],
     }));
   }
-  app = await launchShell(configHome);
+  app = await launchShell(configHome, stalePrimaryFixture
+    ? { env: { PATH: `${writeRkStub(configHome)}:${process.env.PATH ?? ""}` } }
+    : {});
 });
 
 test.afterEach(async () => {
@@ -218,7 +253,8 @@ test.describe(STALE_PORT_DESCRIBE, () => {
    *
    * Steps:
    * 1. Seed (before launch, via the outer hook's title-path check) a healthy
-   *    cosmetic-active host and a restored window on the failed host; assert
+   *    cosmetic-active host, a restored window on the failed host, and an
+   *    `rk` stub on PATH for runners without the CLI; assert
    *    the failed window's recover page lists the healthy alternate, then
    *    open an independent failed view through the shell:new-window bridge.
    * 2. Switch the first window to the healthy alternate through its
@@ -364,12 +400,12 @@ test.describe(UNRESPONSIVE_DESCRIBE, () => {
  * 2. Call servers.list, then each servers mutator against the healthy host's
  *    id through the page's real runkitShell bridge.
  * 3. Assert list succeeds, every mutator returns Not allowed, and hosts.json
- *    is byte-for-byte unchanged.
+ *    is unchanged (parsed — the shell may rewrite its formatting).
  */
 test("recover page cannot mutate other hosts through the servers bridge", async () => {
   const page = await recoverPage();
   const storePath = join(userDataDir(configHome), "hosts.json");
-  const before = readFileSync(storePath, "utf8");
+  const before: unknown = JSON.parse(readFileSync(storePath, "utf8"));
   const results = await page.evaluate(async () => {
     type Servers = {
       list: () => Promise<unknown>;
@@ -397,7 +433,7 @@ test("recover page cannot mutate other hosts through the servers bridge", async 
   expect(results.setUrl).toEqual(refused);
   expect(results.rename).toEqual(refused);
   expect(results.reorder).toEqual(refused);
-  expect(readFileSync(storePath, "utf8")).toBe(before);
+  expect(JSON.parse(readFileSync(storePath, "utf8"))).toEqual(before);
 });
 
 /**
@@ -413,9 +449,8 @@ test("confirmed removal deletes the failed host and falls back", async () => {
   const page = await recoverPage();
   await page.locator("#recover-remove-toggle").click();
   await expect(page.locator("#recover-confirm-remove")).toBeVisible();
-  const storePath = join(userDataDir(configHome), "hosts.json");
-  expect(readFileSync(storePath, "utf8")).toContain('"id":"dead"');
+  expect(storedHostIds()).toContain("dead");
   await page.locator("#recover-remove-confirm").click();
   await expect.poll(() => attachedOrigin(app), { timeout: READY_TIMEOUT }).toBe(hostOrigins().b);
-  expect(readFileSync(storePath, "utf8")).not.toContain('"id":"dead"');
+  expect(storedHostIds()).not.toContain("dead");
 });
