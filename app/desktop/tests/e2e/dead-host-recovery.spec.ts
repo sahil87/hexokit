@@ -16,7 +16,7 @@ import http from "node:http";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { attachedOrigin, findPage, hostOrigins, launchShell, userDataDir } from "./_shell";
+import { attachedOrigin, findPage, hostOrigins, launchShell, userDataDir, viewTree } from "./_shell";
 
 const READY_TIMEOUT = process.env.CI ? 20_000 : 10_000;
 let app: ElectronApplication;
@@ -322,22 +322,33 @@ test.describe(STALE_PORT_DESCRIBE, () => {
 test.describe(UNRESPONSIVE_DESCRIBE, () => {
   /**
    * Proves: a host that accepts the connection but never answers (the
-   * black-holed-host case) gets the recover page from the shell's load
-   * watchdog within seconds, instead of a blank window until Chromium's own
-   * multi-minute timeout.
+   * black-holed-host case) shows the "Connecting to <host>…" overlay on top
+   * of the window while it waits, then gets the recover page from the shell's
+   * load watchdog within seconds — instead of a blank window until Chromium's
+   * own multi-minute timeout — and the overlay leaves with the handover.
    *
    * Steps:
    * 1. Seed (via the outer hook's title-path check) the failed active host at
    *    a loopback server that accepts and never responds, then launch.
-   * 2. Wait for the real recover page with a budget well under Chromium's
-   *    connect/response timeouts.
-   * 3. Assert the page renders with the healthy alternate listed and the
+   * 2. Assert the topmost visible view becomes the connecting overlay naming
+   *    the failed host.
+   * 3. Wait for the real recover page with a budget well under Chromium's
+   *    connect/response timeouts; assert the overlay is gone from the tree.
+   * 4. Assert the page renders with the healthy alternate listed and the
    *    failed host excluded.
    */
-  test("an unresponsive host falls to the recover page within the watchdog budget", async () => {
+  test("an unresponsive host shows the connecting overlay, then the recover page", async () => {
     const started = Date.now();
+    const topmost = async (): Promise<string> => {
+      const tree = await viewTree(app);
+      const top = [...tree].reverse().find((view) => view.visible);
+      return top ? decodeURIComponent(top.url) : "";
+    };
+    await expect.poll(topmost, { timeout: READY_TIMEOUT }).toContain("Connecting to Dead local…");
     const page = await recoverPage(25_000);
     expect(Date.now() - started).toBeLessThan(25_000);
+    await expect.poll(async () => (await viewTree(app)).filter((view) => view.url.startsWith("data:")))
+      .toHaveLength(0);
     await expect(page.locator("#recover-hosts-list")).not.toContainText("Dead local");
     await expect(page.locator('[data-host-id="healthy"]')).toHaveClass(/answering/, { timeout: READY_TIMEOUT });
   });

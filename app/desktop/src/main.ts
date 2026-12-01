@@ -207,6 +207,7 @@ import {
   WindowRecord,
 } from "./windows";
 import { carryForwardLegacyUserData, retireLegacyUserData } from "./user-data-migration";
+import { connectingAction, connectingPageUrl } from "./connecting";
 import {
   captureWindowRecord,
   hostRemovedFallback,
@@ -308,6 +309,23 @@ interface RecoverHealthPoll {
 
 /** Per-view read-only health polls; entries exist only while a recovery page is visible. */
 const recoverHealthPolls = new Map<string, RecoverHealthPoll>();
+
+/** Per-(window, host) start time of the view's pending main-frame http(s)
+ *  load; absent once it commits, fails, or stops. Feeds the connecting overlay. */
+const loadPendingSince = new Map<string, number>();
+
+interface ConnectingOverlay {
+  view: WebContentsView;
+  /** The host whose page the overlay currently holds (null before the first load). */
+  hostId: string | null;
+  attached: boolean;
+}
+
+/** Per-window "Connecting to <host>…" overlay, created on first SHOW (a
+ *  load that commits inside the delay never spawns its renderer). */
+const connectingOverlays = new Map<number, ConnectingOverlay>();
+/** Per-window pending show timers (the delay before the overlay appears). */
+const connectingTimers = new Map<number, NodeJS.Timeout>();
 
 /**
  * Reload a view stranded on a failed main-frame load, clearing its flag — the
@@ -560,6 +578,7 @@ function showWelcome(win: BrowserWindow, query?: Record<string, string>): void {
     win.contentView.removeChildView(current.handle);
   }
   views = deactivateViews(views, win.id);
+  syncConnectingOverlay(win); // no active host — hides it
   repaintBadge(); // this window's host leaves the displayed set (caches kept)
   applyOverlayColor(welcomeStripColor(nativeTheme.shouldUseDarkColors), win); // welcome's static strip color
   void win.loadFile(WELCOME_PATH, query ? { query } : undefined);
@@ -890,6 +909,8 @@ function syncViewBounds(win: BrowserWindow, view: WebContentsView): void {
 function syncActiveViewBounds(win: BrowserWindow): void {
   const entry = activeView(views, win.id);
   if (entry) syncViewBounds(win, entry.handle);
+  const overlay = connectingOverlays.get(win.id);
+  if (overlay?.attached) syncViewBounds(win, overlay.view);
 }
 
 interface ViewHost {
@@ -1009,6 +1030,70 @@ async function showDeadHostRecover(
 }
 
 /**
+ * Show, hide, or schedule the window's connecting overlay from its ACTIVE
+ * host view's pending-load state (./connecting connectingAction). The overlay
+ * is a script-free shell page stacked above the host view and its guests; it
+ * appears only after CONNECTING_DELAY_MS so a healthy host never flashes it,
+ * and leaves when the load commits, fails into the recover page, or stops.
+ */
+function syncConnectingOverlay(win: BrowserWindow): void {
+  if (win.isDestroyed()) return;
+  const timer = connectingTimers.get(win.id);
+  if (timer) {
+    clearTimeout(timer);
+    connectingTimers.delete(win.id);
+  }
+  const overlay = connectingOverlays.get(win.id);
+  const hostId = activeHostForWindow(views, win.id);
+  const since = hostId === null ? undefined : loadPendingSince.get(viewKey(win.id, hostId));
+  const action = hostId === null ? { kind: "hide" as const } : connectingAction(since ?? null, Date.now());
+  if (action.kind !== "show" || hostId === null) {
+    if (overlay?.attached) {
+      win.contentView.removeChildView(overlay.view);
+      overlay.attached = false;
+      // A click on the overlay took focus; hand it back to the page.
+      if (win.isFocused()) activeView(views, win.id)?.handle.webContents.focus();
+    }
+    if (action.kind === "wait") {
+      connectingTimers.set(win.id, setTimeout(() => {
+        connectingTimers.delete(win.id);
+        syncConnectingOverlay(win);
+      }, action.ms));
+    }
+    return;
+  }
+  const shown = overlay ?? createConnectingOverlay(win.id);
+  if (shown.hostId !== hostId) {
+    const host = hostForView(hostId);
+    shown.hostId = hostId;
+    void shown.view.webContents.loadURL(connectingPageUrl(host?.name ?? "host", host?.url ?? ""));
+  }
+  win.contentView.addChildView(shown.view); // (re-)adding raises it above guests
+  syncViewBounds(win, shown.view);
+  shown.attached = true;
+}
+
+function createConnectingOverlay(windowId: number): ConnectingOverlay {
+  const view = new WebContentsView({
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false },
+  });
+  view.setBackgroundColor("#0f1117");
+  const overlay: ConnectingOverlay = { view, hostId: null, attached: false };
+  connectingOverlays.set(windowId, overlay);
+  return overlay;
+}
+
+function destroyConnectingOverlay(windowId: number): void {
+  const timer = connectingTimers.get(windowId);
+  if (timer) clearTimeout(timer);
+  connectingTimers.delete(windowId);
+  const overlay = connectingOverlays.get(windowId);
+  if (!overlay) return;
+  connectingOverlays.delete(windowId);
+  if (!overlay.view.webContents.isDestroyed()) overlay.view.webContents.close();
+}
+
+/**
  * Create + wire a host view for one window. Security wiring beyond
  * webPreferences needs no per-view work: the app-level `web-contents-created`
  * handler (window-open policy + navigation guard, which branches guest views
@@ -1043,8 +1128,18 @@ function createHostView(win: BrowserWindow, hostId: string): WebContentsView {
     if (loadWatchdog !== null) clearTimeout(loadWatchdog);
     loadWatchdog = null;
   };
+  // Pending-load tracking for the connecting overlay: set at a watched start
+  // (kept across a superseding watched start), cleared by a commit, a real
+  // main-frame failure, or the view going idle.
+  const settleLoad = (): void => {
+    if (!loadPendingSince.delete(key)) return;
+    if (!win.isDestroyed()) syncConnectingOverlay(win);
+  };
+  contents.on("did-stop-loading", settleLoad);
+  contents.once("destroyed", () => { loadPendingSince.delete(key); });
   contents.on("did-fail-load", (_event, errorCode, _desc, _url, isMainFrame) => {
     if (isMainFrame) disarmLoadWatchdog();
+    if (isMainFrame && errorCode !== ERR_ABORTED) settleLoad();
     applyLoadFlag({ kind: "did-fail-load", isMainFrame, errorCode });
     if (isMainFrame && errorCode !== ERR_ABORTED) {
       void showDeadHostRecover(windowId, hostId, contents);
@@ -1060,6 +1155,10 @@ function createHostView(win: BrowserWindow, hostId: string): WebContentsView {
     if (!details.isMainFrame || details.isSameDocument) return;
     disarmLoadWatchdog();
     if (!watchesHostLoad(details)) return;
+    if (!loadPendingSince.has(key)) {
+      loadPendingSince.set(key, Date.now());
+      if (!win.isDestroyed()) syncConnectingOverlay(win);
+    }
     loadWatchdog = setTimeout(() => {
       loadWatchdog = null;
       if (contents.isDestroyed()) return;
@@ -1093,6 +1192,7 @@ function createHostView(win: BrowserWindow, hostId: string): WebContentsView {
   // load-failure flag (it never fires for Chromium's error page).
   contents.on("did-navigate", (_event, url) => {
     disarmLoadWatchdog(); // committed: the server answered
+    settleLoad();
     fallbackCssKey = null;
     // A host-page navigation discards the SPA renderer that owned this
     // webContents' tabKeys (a reload, the recover-page commit) — its guests
@@ -1235,6 +1335,7 @@ function attachHostView(
     void entry.handle.webContents.loadURL(host.url + (route ?? host.lastPath ?? ""));
   }
   entry.handle.webContents.focus();
+  syncConnectingOverlay(win); // the incoming view may itself be mid-load
   blankWelcomeUnderlay(win);
   setWindowTitle(win);
   // A warm flip shows a view whose SPA is already running: tell it which host
@@ -1280,6 +1381,7 @@ function destroyHostViews(hostId: string): void {
     stopRecoverHealthPoll(entry.windowId, entry.hostId);
     viewLoadFailed.delete(viewKey(entry.windowId, entry.hostId));
     rawAccentReported.delete(viewKey(entry.windowId, entry.hostId));
+    loadPendingSince.delete(viewKey(entry.windowId, entry.hostId));
     if (!entry.handle.webContents.isDestroyed()) entry.handle.webContents.close();
   }
   // Per-window fallback: first remaining host, or welcome when none remain.
@@ -1310,6 +1412,7 @@ function destroyWindowViews(windowId: number): void {
   for (const guest of guests) destroyWebView(guest);
   const { state, removed } = removeWindowViews(views, windowId);
   views = state;
+  destroyConnectingOverlay(windowId);
   for (const entry of removed) {
     stopRecoverHealthPoll(entry.windowId, entry.hostId);
     viewLoadFailed.delete(viewKey(entry.windowId, entry.hostId));
