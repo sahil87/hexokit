@@ -30,3 +30,4 @@
 {"action":"enter","driver":"fab-continue","event":"stage-transition","stage":"hydrate","ts":"2026-12-01T12:30:57Z"}
 {"event":"review","result":"passed","ts":"2026-12-01T12:30:57Z"}
 {"action":"enter","driver":"fab-continue","event":"stage-transition","stage":"ship","ts":"2026-12-01T12:38:26Z"}
+{"cmd":"git-pr","event":"command","ts":"2026-12-01T12:39:29Z"}
