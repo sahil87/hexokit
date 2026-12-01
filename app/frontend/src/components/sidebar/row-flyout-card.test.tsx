@@ -692,6 +692,12 @@ describe("Fix tab name action row (260822-fih1)", () => {
     expect(screen.getByTestId("row-flyout-fix-name-action")).toBeInTheDocument();
   });
 
+  it("renders for a recognized agent pane with no hook metadata", () => {
+    render(<Row win={makeWindow({ agentPaneAvailable: true })} hasOperator onFixTabName={fixNameResolved()} />);
+    hoverOpen();
+    expect(screen.getByTestId("row-flyout-fix-name-action")).toBeInTheDocument();
+  });
+
   it("is absent on the operator's own row", () => {
     render(
       <Row

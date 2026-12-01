@@ -129,7 +129,7 @@ func (t *autoNameTracker) decide(server string, wins []*tmux.WindowInfo) *autoNa
 			continue
 		}
 		// busy→idle transition. Eligibility, all derivable from this snapshot.
-		if operator == nil || w.Role == "operator" || (w.AgentSessionRef == "" && fixTabNamePane(w.Panes) == "") {
+		if operator == nil || w.Role == "operator" || (w.AgentSessionRef == "" && sessions.ResolveAgentContextPane(w.Panes) == "") {
 			continue
 		}
 		if last, ok := t.attempted[key]; ok && now.Sub(last) < t.cooldown {

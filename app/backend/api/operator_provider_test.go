@@ -102,6 +102,28 @@ func TestOperatorRequestCopilotSubjectUsesAgentPane(t *testing.T) {
 	}
 }
 
+func TestOperatorRequestCodexSubjectWithNoHookMetadata(t *testing.T) {
+	fastAgentSendProbe(t)
+	all := codexOperatorSessions()
+	subject := &all[0].Windows[0]
+	subject.AgentProvider, subject.AgentSessionRef = "", ""
+	subject.Panes = []tmux.PaneInfo{
+		{PaneID: "%2", Command: "zsh", IsActive: true},
+		{PaneID: "%1", Command: "codex"},
+	}
+	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "working"}}
+	router := NewTestRouter(slog.Default(), &mockSessionFetcher{result: all}, ops, "host")
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, operatorReq(`{"template":"fix-tab-name"}`))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(ops.setAgentBufferText, "tmux capture-pane -p -t %1 -S -30") {
+		t.Errorf("prompt did not target the Codex pane: %s", ops.setAgentBufferText)
+	}
+}
+
 // TestServerFactsCodexCorpus: a codex window with a resolvable rollout joins
 // the server-scoped transcript corpus exactly like a claude window.
 func TestServerFactsCodexCorpus(t *testing.T) {

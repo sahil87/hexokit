@@ -868,28 +868,6 @@ func (s *Server) writeOperatorQueueResponse(w http.ResponseWriter, server string
 	return true
 }
 
-// fixTabNamePane prefers the pane that supplied the window's session identity.
-// For agents reporting lifecycle alone, prefer the active agent pane.
-func fixTabNamePane(panes []tmux.PaneInfo) string {
-	_, _, id := sessions.ResolveAgentPane(panes)
-	if tmux.ValidPaneID(id) {
-		return id
-	}
-	id = ""
-	for _, pane := range panes {
-		if pane.AgentState == "" || !tmux.ValidPaneID(pane.PaneID) {
-			continue
-		}
-		if pane.IsActive {
-			return pane.PaneID
-		}
-		if id == "" {
-			id = pane.PaneID
-		}
-	}
-	return id
-}
-
 // deliverOperatorRequest is the post-parse core of handleOperatorRequest,
 // shared with the auto-name-on-idle tracker: fact derivation,
 // the busy gate, operator pane resolution, and injection through the agent-send
@@ -935,7 +913,7 @@ func (s *Server) deliverOperatorRequest(ctx context.Context, server string, subj
 		}
 	}
 	if tmpl.requiresAgentContext && facts.TranscriptPath == "" {
-		facts.SubjectPaneID = fixTabNamePane(subject.Panes)
+		facts.SubjectPaneID = sessions.ResolveAgentContextPane(subject.Panes)
 		if facts.SubjectPaneID == "" {
 			return &operatorReject{http.StatusNotFound, "no agent pane or transcript for this window"}
 		}
