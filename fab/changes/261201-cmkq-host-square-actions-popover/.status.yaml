@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-01T14:41:28Z", driver: fab-new, iterations: 1, completed_at: "2026-12-01T14:43:03Z"}
     apply: {started_at: "2026-12-01T15:10:08Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-01T15:13:11Z"}
     review: {started_at: "2026-12-01T15:13:11Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-01T15:17:18Z"}
-    hydrate: {started_at: "2026-12-01T15:17:18Z", driver: fab-fff, iterations: 1}
+    hydrate: {started_at: "2026-12-01T15:17:18Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-01T15:21:41Z"}
+    ship: {started_at: "2026-12-01T15:21:41Z", driver: fab-fff, iterations: 1}
 prs: []
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 1277
+    added: 1313
     deleted: 299
-    net: 978
+    net: 1014
     excluding:
-        added: 957
+        added: 985
         deleted: 299
-        net: 658
+        net: 686
     tests:
         added: 0
         deleted: 0
         net: 0
-    computed_at: "2026-12-01T15:13:11Z"
-    computed_at_stage: apply
+    computed_at: "2026-12-01T15:21:41Z"
+    computed_at_stage: hydrate
+summary: Selected host squares now open a current-host color, edit, and remove popover with shared flows and palette parity.
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-01T15:17:18Z
+last_updated: 2026-12-01T15:21:41Z
