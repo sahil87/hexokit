@@ -3,7 +3,7 @@ import type { ProjectSession } from "@/types";
 import type { MergedSession } from "@/contexts/optimistic-context";
 import type { RowTint } from "@/themes";
 import { UNCOLORED_SELECTED_KEY } from "@/themes";
-import { SwatchPopover } from "@/components/swatch-popover";
+import { AnchoredSwatchPopover } from "./anchored-popover";
 import { FlairOverlay } from "@/components/flair-overlay";
 import { WaitingBadge } from "@/components/waiting-badge";
 import { countWaitingWindows } from "@/lib/waiting";
@@ -556,21 +556,23 @@ function SessionRowInner({
         </span>
       )}
       {showColorPicker && onColorChange && (
-        <div className="absolute right-0 top-full z-50">
-          <SwatchPopover
-            selectedColor={sessionColor}
-            rowName={name}
-            // Selection does NOT close (the picker's dismissal contract).
-            onSelect={(c) => onColorChange(server, name, c)}
-            selectedFlair={session.flair}
-            onSelectFlair={
-              onFlairChange
-                ? (f) => onFlairChange(server, name, f === "" ? null : f)
-                : undefined
-            }
-            onClose={() => setShowColorPicker(false)}
-          />
-        </div>
+        // Portalled and anchored at the row's bottom-right: the picker is
+        // wider than a row in a narrow sidebar, and the tree's scroller
+        // would clip an in-row popover.
+        <AnchoredSwatchPopover
+          anchorRef={rowAnchorRef}
+          selectedColor={sessionColor}
+          rowName={name}
+          // Selection does NOT close (the picker's dismissal contract).
+          onSelect={(c) => onColorChange(server, name, c)}
+          selectedFlair={session.flair}
+          onSelectFlair={
+            onFlairChange
+              ? (f) => onFlairChange(server, name, f === "" ? null : f)
+              : undefined
+          }
+          onClose={() => setShowColorPicker(false)}
+        />
       )}
       <AnchoredAgentPresetChooser
         open={showPresetChooser && Boolean(onSetAgentPreset)}

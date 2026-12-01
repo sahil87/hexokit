@@ -17,7 +17,11 @@ import {
 } from "@/themes";
 import { HOST_COLOR_FAMILIES, snapHostColor } from "@/lib/host-colors";
 
-type SwatchPopoverProps = {
+/** The popover's fixed width — must match the container's `w-[190px]` class.
+ *  Anchored mounts clamp their placement with it. */
+export const SWATCH_POPOVER_WIDTH = 190;
+
+export type SwatchPopoverProps = {
   /** Currently-selected color value — a family/shade name ("orange" /
    *  "orange-dark") or a legacy numeric/blend descriptor ("4" / "1+3");
    *  undefined when uncolored. Legacy values are normalized to their family

@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { CollapsiblePanel } from "./collapsible-panel";
 import { PaletteIcon } from "./icons";
 import { HostMetrics } from "../host-metrics";
-import { SwatchPopover } from "@/components/swatch-popover";
+import { SWATCH_POPOVER_WIDTH, SwatchPopover } from "@/components/swatch-popover";
 import { useHostMetrics, useMetrics } from "@/contexts/session-context";
 import { useInstanceAccent } from "@/contexts/instance-accent-context";
 import { useInstanceName } from "@/contexts/instance-name-context";
@@ -42,10 +42,9 @@ export function HostPanel() {
     }
     const rect = paletteBtnRef.current.getBoundingClientRect();
     const approxPopoverHeight = 110; // color-only grid — used ONLY to pick the branch
-    const approxPopoverWidth = 170; // 4 swatch columns + padding
     const below = rect.bottom + 4;
     const fitsBelow = below + approxPopoverHeight <= window.innerHeight;
-    const left = Math.max(4, Math.min(rect.left, window.innerWidth - approxPopoverWidth - 4));
+    const left = Math.max(4, Math.min(rect.left, window.innerWidth - SWATCH_POPOVER_WIDTH - 4));
     // Below-placement anchors the popover's top under the button (exact).
     // Flip-above anchors its BOTTOM edge just over the button via CSS `bottom`,
     // so the placement is exact regardless of the popover's real height — an
