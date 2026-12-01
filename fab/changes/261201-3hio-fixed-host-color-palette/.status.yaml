@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-01T12:09:09Z", driver: fab-continue, iterations: 5, completed_at: "2026-12-01T12:27:01Z"}
     review: {started_at: "2026-12-01T12:27:01Z", driver: fab-continue, iterations: 5, completed_at: "2026-12-01T12:30:57Z"}
     hydrate: {started_at: "2026-12-01T12:30:57Z", driver: fab-continue, iterations: 1, completed_at: "2026-12-01T12:38:26Z"}
-    ship: {started_at: "2026-12-01T12:38:26Z", driver: fab-continue, iterations: 1}
-prs: []
+    ship: {started_at: "2026-12-01T12:38:26Z", driver: fab-continue, iterations: 1, completed_at: "2026-12-01T12:40:30Z"}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1211
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 2579
-    deleted: 613
-    net: 1966
+    added: 2637
+    deleted: 659
+    net: 1978
     excluding:
         added: 1716
         deleted: 610
@@ -49,9 +50,9 @@ true_impact:
         added: 510
         deleted: 168
         net: 342
-    computed_at: "2026-12-01T12:38:26Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-01T12:40:30Z"
+    computed_at_stage: ship
 summary: Fixed host identity colors on a 52-cell hue × lightness palette with shared pickers, aliases, contrast outlines, and atomic shell-only random initialization.
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-01T12:38:26Z
+last_updated: 2026-12-01T12:40:30Z
