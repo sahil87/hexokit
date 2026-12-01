@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-01T05:28:12Z", driver: fab-new, iterations: 1, completed_at: "2026-12-01T06:20:36Z"}
     apply: {started_at: "2026-12-01T12:09:09Z", driver: fab-continue, iterations: 5, completed_at: "2026-12-01T12:27:01Z"}
     review: {started_at: "2026-12-01T12:27:01Z", driver: fab-continue, iterations: 5, completed_at: "2026-12-01T12:30:57Z"}
-    hydrate: {started_at: "2026-12-01T12:30:57Z", driver: fab-continue, iterations: 1}
+    hydrate: {started_at: "2026-12-01T12:30:57Z", driver: fab-continue, iterations: 1, completed_at: "2026-12-01T12:38:26Z"}
+    ship: {started_at: "2026-12-01T12:38:26Z", driver: fab-continue, iterations: 1}
 prs: []
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 1927
-    deleted: 502
-    net: 1425
+    added: 2579
+    deleted: 613
+    net: 1966
     excluding:
-        added: 1121
-        deleted: 499
-        net: 622
+        added: 1716
+        deleted: 610
+        net: 1106
     tests:
-        added: 330
-        deleted: 151
-        net: 179
-    computed_at: "2026-12-01T12:27:01Z"
-    computed_at_stage: apply
+        added: 510
+        deleted: 168
+        net: 342
+    computed_at: "2026-12-01T12:38:26Z"
+    computed_at_stage: hydrate
+summary: Fixed host identity colors on a 52-cell hue × lightness palette with shared pickers, aliases, contrast outlines, and atomic shell-only random initialization.
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-01T12:30:57Z
+last_updated: 2026-12-01T12:38:26Z
