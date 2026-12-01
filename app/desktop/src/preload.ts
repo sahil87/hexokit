@@ -57,9 +57,9 @@
  *     welcome and dead-host pages — exposed everywhere but privileged only
  *     for those shell-owned pages by main-side sender-frame checks. Every
  *     daemon action is explicit; the shell never auto-starts anything.
- *   - `__interstitial`: the dead-host page's argument-less Retry invoker.
- *     Main resolves its host and kind from the sender view, never renderer
- *     query parameters.
+ *   - `__recover`: recover-mode state, one-shot host health, and this-host
+ *     actions. Main resolves the host and kind from the sender view, never
+ *     renderer query parameters or a renderer-supplied host id.
  *   - `__remote`: the welcome page's "or over SSH" rung — `connect` invokes
  *     the main-side `rk remote add` + `rk remote connect` flow (gated
  *     exactly like `__welcome`), `onProgress` subscribes to the streamed
@@ -205,8 +205,14 @@ contextBridge.exposeInMainWorld("runkitShell", {
     restart: (): Promise<unknown> => ipcRenderer.invoke("daemon:restart"),
     stop: (): Promise<unknown> => ipcRenderer.invoke("daemon:stop"),
   },
-  __interstitial: {
-    retry: (): Promise<unknown> => ipcRenderer.invoke("interstitial:retry"),
+  __recover: {
+    state: (): Promise<unknown> => ipcRenderer.invoke("recover:state"),
+    hostHealth: (): Promise<unknown> => ipcRenderer.invoke("recover:host-health"),
+    retry: (): Promise<unknown> => ipcRenderer.invoke("recover:retry"),
+    useLocal: (autostart: boolean): Promise<unknown> =>
+      ipcRenderer.invoke("recover:use-local", autostart),
+    setUrl: (url: string): Promise<unknown> => ipcRenderer.invoke("recover:set-url", url),
+    remove: (): Promise<unknown> => ipcRenderer.invoke("recover:remove"),
   },
   __remote: {
     connect: (target: string): Promise<unknown> =>

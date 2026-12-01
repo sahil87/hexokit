@@ -364,7 +364,7 @@ export const ERR_ABORTED = -3;
 /** The main-frame load lifecycle events that drive the failure flag. */
 export type LoadFlagEvent =
   | { kind: "did-fail-load"; isMainFrame: boolean; errorCode: number }
-  | { kind: "did-navigate"; isInterstitial: boolean }
+  | { kind: "did-navigate"; isRecover: boolean }
   | { kind: "did-finish-load" };
 
 /**
@@ -374,7 +374,7 @@ export type LoadFlagEvent =
  *
  * Set by a real main-frame `did-fail-load` (ERR_ABORTED excluded — a
  * superseded navigation is not a failure). Cleared ONLY by a `did-navigate`
- * commit to the real host; a commit to the shell-owned interstitial preserves
+ * commit to the real host; a commit to the shell-owned recover page preserves
  * the failed state so the next successful heal still reloads the host.
  * `did-finish-load` NEVER clears: Chromium fires it for its own error page
  * immediately after `did-fail-load`, so clearing there would wipe the flag
@@ -385,7 +385,7 @@ export function nextLoadFailed(prev: boolean, event: LoadFlagEvent): boolean {
     case "did-fail-load":
       return event.isMainFrame && event.errorCode !== ERR_ABORTED ? true : prev;
     case "did-navigate":
-      return event.isInterstitial ? prev : false;
+      return event.isRecover ? prev : false;
     case "did-finish-load":
       return prev;
   }

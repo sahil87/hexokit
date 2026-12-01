@@ -110,6 +110,13 @@ import {
   parseRemoteAddOutput,
 } from "./remote-host";
 import { adjacentHostId } from "./host-cycle";
+import {
+  recoverCopy,
+  recoverCycleHint,
+  recoverFacts,
+  shortOrigin,
+  type RecoverKind,
+} from "./recover";
 import { availableUpdateVersion, isUpdateCheckDue } from "./update-check";
 import { guestNavigationAction, isEditorDeeplink, isHttpUrl, windowOpenAction } from "./window-open";
 import {
@@ -209,13 +216,12 @@ import {
 
 const WELCOME_PATH = join(__dirname, "welcome", "welcome.html");
 const WELCOME_URL = pathToFileURL(WELCOME_PATH).toString();
-const INTERSTITIAL_PATH = join(__dirname, "interstitial", "interstitial.html");
-const INTERSTITIAL_URL = pathToFileURL(INTERSTITIAL_PATH).toString();
+const RECOVER_HOST_HEALTH_TIMEOUT_MS = 2000;
+const RECOVER_HEALTH_POLL_MS = 3000;
 const HEALTH_TIMEOUT_MS = 5000;
-const INTERSTITIAL_HEALTH_POLL_MS = 3000;
 /** Read-only rk queries (`rk url`, `rk --version`) — quick, config-derived. */
 const RK_QUERY_TIMEOUT_MS = 5000;
-/** Avoid re-running `rk url` for every 3s interstitial status IPC gate. */
+/** Avoid re-running `rk url` for every recovery classification and status gate. */
 const LOCAL_DAEMON_ORIGIN_CACHE_TTL_MS = 15_000;
 /** `rk desktop status` — read-only, but round-trips the GitHub releases API. */
 const RK_STATUS_TIMEOUT_MS = 10_000;
@@ -292,13 +298,13 @@ function viewKey(windowId: number, hostId: string): string {
  *  renderer state. Entries die with their view. */
 const viewLoadFailed = new Map<string, boolean>();
 
-interface InterstitialHealthPoll {
+interface RecoverHealthPoll {
   timer: ReturnType<typeof setInterval>;
   inFlight: boolean;
 }
 
 /** Per-view read-only health polls; entries exist only while a recovery page is visible. */
-const interstitialHealthPolls = new Map<string, InterstitialHealthPoll>();
+const recoverHealthPolls = new Map<string, RecoverHealthPoll>();
 
 /**
  * Reload a view stranded on a failed main-frame load, clearing its flag — the
@@ -394,6 +400,24 @@ type PopoutResult =
 
 type DaemonStatusResult =
   | { ok: true; status: DaemonStatus }
+  | { ok: false; error: string };
+
+type RecoverStateResult =
+  | {
+      ok: true;
+      state: {
+        host: { name: string; origin: string; shortOrigin: string; remote: boolean; stored: boolean };
+        variant: ReturnType<typeof recoverFacts>["variant"];
+        kind: RecoverKind;
+        copy: ReturnType<typeof recoverCopy>;
+        cycleHint: string;
+        canAutostart: boolean;
+      };
+    }
+  | { ok: false; error: string };
+
+type RecoverHealthResult =
+  | { ok: true; health: Record<string, boolean> }
   | { ok: false; error: string };
 
 // ─── URL helpers ────────────────────────────────────────────────────────────
@@ -769,7 +793,7 @@ const hostProxyPending = new Map<string, HostProxyPending>();
  * Settle a host's web-proxy mode and APPLY it to the host's guest session
  * before any guest loads: `session.setProxy` is awaited here, and
  * `web:create` awaits this before `createWebView`, so no guest ever loads
- * unproxied. Local hosts (the interstitialKindFor ordering, via
+ * unproxied. Local hosts (the recoverKindFor ordering, via
  * webProxyModeFor) skip the probe entirely — `direct`.
  */
 async function ensureHostProxy(host: ViewHost): Promise<WebProxyMode> {
@@ -865,8 +889,6 @@ function syncActiveViewBounds(win: BrowserWindow): void {
   if (entry) syncViewBounds(win, entry.handle);
 }
 
-type InterstitialKind = "local" | "remote" | "url";
-
 interface ViewHost {
   id: string;
   name: string;
@@ -882,8 +904,13 @@ function hostForView(hostId: string): ViewHost | null {
   return loadHosts(userDataDir()).hosts.find((host) => host.id === hostId) ?? null;
 }
 
-function isInterstitialUrl(url: string): boolean {
-  return url.startsWith(INTERSTITIAL_URL);
+function isRecoverUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.href.startsWith(WELCOME_URL) && parsed.searchParams.get("recover") === "1";
+  } catch {
+    return false;
+  }
 }
 
 let localDaemonOriginCache: { value: string | null; expiresAt: number } | undefined;
@@ -913,83 +940,66 @@ async function localDaemonOrigin(): Promise<string | null> {
   }
 }
 
-function isLoopbackOrigin(origin: string): boolean {
-  try {
-    const hostname = new URL(origin).hostname;
-    return hostname === "localhost" || hostname.startsWith("127.") || hostname === "[::1]";
-  } catch {
-    return false;
-  }
-}
-
-async function interstitialKindFor(host: ViewHost): Promise<InterstitialKind> {
-  if (host.remote !== undefined && host.remote !== "") return "remote";
+async function recoverKindFor(host: ViewHost): Promise<RecoverKind> {
   const localOrigin = await localDaemonOrigin();
-  if (localOrigin !== null && host.url === localOrigin) return "local";
-  if (localOrigin === null && process.platform !== "win32" && isLoopbackOrigin(host.url)) {
-    return "local";
-  }
-  return "url";
+  return recoverFacts(host, process.platform, localOrigin, null).kind;
 }
 
-function interstitialPageUrl(host: ViewHost, kind: InterstitialKind): string {
-  const url = new URL(INTERSTITIAL_URL);
-  url.searchParams.set("host", host.id);
-  url.searchParams.set("kind", kind);
-  url.searchParams.set("name", host.name);
-  url.searchParams.set("origin", host.url);
+function recoverPageUrl(): string {
+  const url = new URL(WELCOME_URL);
+  url.searchParams.set("recover", "1");
   return url.toString();
 }
 
-function stopInterstitialHealthPoll(windowId: number, hostId: string): void {
+function stopRecoverHealthPoll(windowId: number, hostId: string): void {
   const key = viewKey(windowId, hostId);
-  const poll = interstitialHealthPolls.get(key);
+  const poll = recoverHealthPolls.get(key);
   if (!poll) return;
   clearInterval(poll.timer);
-  interstitialHealthPolls.delete(key);
+  recoverHealthPolls.delete(key);
 }
 
-function startInterstitialHealthPoll(
+function startRecoverHealthPoll(
   windowId: number,
   host: ViewHost,
   contents: WebContents,
 ): void {
-  stopInterstitialHealthPoll(windowId, host.id);
+  stopRecoverHealthPoll(windowId, host.id);
   const key = viewKey(windowId, host.id);
   const tick = async (): Promise<void> => {
-    const poll = interstitialHealthPolls.get(key);
+    const poll = recoverHealthPolls.get(key);
     if (!poll || poll.inFlight || contents.isDestroyed()) return;
-    if (!isInterstitialUrl(contents.getURL())) {
-      stopInterstitialHealthPoll(windowId, host.id);
+    if (!isRecoverUrl(contents.getURL())) {
+      stopRecoverHealthPoll(windowId, host.id);
       return;
     }
     poll.inFlight = true;
     try {
       const ping = await pingServer(host.url);
-      if (interstitialHealthPolls.get(key) !== poll || contents.isDestroyed()) return;
-      if (!isInterstitialUrl(contents.getURL()) || !ping.ok) return;
-      stopInterstitialHealthPoll(windowId, host.id);
+      if (recoverHealthPolls.get(key) !== poll || contents.isDestroyed()) return;
+      if (!isRecoverUrl(contents.getURL()) || !ping.ok) return;
+      stopRecoverHealthPoll(windowId, host.id);
       void contents.loadURL(host.url + (host.lastPath ?? ""));
     } finally {
-      if (interstitialHealthPolls.get(key) === poll) poll.inFlight = false;
+      if (recoverHealthPolls.get(key) === poll) poll.inFlight = false;
     }
   };
-  const timer = setInterval(() => { void tick(); }, INTERSTITIAL_HEALTH_POLL_MS);
-  interstitialHealthPolls.set(key, { timer, inFlight: false });
+  const timer = setInterval(() => { void tick(); }, RECOVER_HEALTH_POLL_MS);
+  recoverHealthPolls.set(key, { timer, inFlight: false });
 }
 
-async function showDeadHostInterstitial(
+async function showDeadHostRecover(
   windowId: number,
   hostId: string,
   contents: WebContents,
 ): Promise<void> {
   const host = hostForView(hostId);
   if (!host || contents.isDestroyed()) return;
-  const kind = await interstitialKindFor(host);
+  const kind = await recoverKindFor(host);
   if (contents.isDestroyed() || viewLoadFailed.get(viewKey(windowId, hostId)) !== true) return;
   try {
-    await contents.loadURL(interstitialPageUrl(host, kind));
-    if (kind !== "remote") startInterstitialHealthPoll(windowId, host, contents);
+    await contents.loadURL(recoverPageUrl());
+    if (kind !== "remote") startRecoverHealthPoll(windowId, host, contents);
   } catch {
     // A concurrent heal may have navigated the view before this page loaded.
   }
@@ -1027,7 +1037,7 @@ function createHostView(win: BrowserWindow, hostId: string): WebContentsView {
   contents.on("did-fail-load", (_event, errorCode, _desc, _url, isMainFrame) => {
     applyLoadFlag({ kind: "did-fail-load", isMainFrame, errorCode });
     if (isMainFrame && errorCode !== ERR_ABORTED) {
-      void showDeadHostInterstitial(windowId, hostId, contents);
+      void showDeadHostRecover(windowId, hostId, contents);
     }
   });
 
@@ -1056,16 +1066,16 @@ function createHostView(win: BrowserWindow, hostId: string): WebContentsView {
   contents.on("did-navigate", (_event, url) => {
     fallbackCssKey = null;
     // A host-page navigation discards the SPA renderer that owned this
-    // webContents' tabKeys (a reload, the interstitial commit) — its guests
+    // webContents' tabKeys (a reload, the recover-page commit) — its guests
     // die with it, parked ones included (the frames that would adopt them are
     // gone); the fresh SPA re-creates what it mounts. The initial load fires
     // this with zero guests (a no-op).
     const { state: afterGuests, removed: guests } = removeHostWebViews(webViews, contents.id);
     webViews = afterGuests;
     for (const guest of guests) destroyWebView(guest);
-    const isInterstitial = isInterstitialUrl(url);
-    applyLoadFlag({ kind: "did-navigate", isInterstitial });
-    if (!isInterstitial) stopInterstitialHealthPoll(windowId, hostId);
+    const isRecover = isRecoverUrl(url);
+    applyLoadFlag({ kind: "did-navigate", isRecover });
+    if (!isRecover) stopRecoverHealthPoll(windowId, hostId);
     if (!win.isDestroyed()) setWindowTitle(win); // full navigations change the route leaf
   });
   // The SPA is a history-API router — in-page navigations change the route
@@ -1214,6 +1224,12 @@ function attachHostView(
  * entry dies with the views.
  */
 function destroyHostViews(hostId: string): void {
+  const displayedByWindow = new Map(
+    [...windows.keys()].map((windowId) => [
+      windowId,
+      activeHostForWindow(views, windowId) === hostId,
+    ]),
+  );
   // A removed host's popout windows CLOSE — a popout is pinned to its host
   // and never degrades to welcome or another host. (Their guests die with
   // them below via the window teardown; the opener-side return move finds no
@@ -1232,7 +1248,7 @@ function destroyHostViews(hostId: string): void {
   for (const entry of removed) {
     const win = windows.get(entry.windowId);
     if (win && !win.isDestroyed()) win.contentView.removeChildView(entry.handle);
-    stopInterstitialHealthPoll(entry.windowId, entry.hostId);
+    stopRecoverHealthPoll(entry.windowId, entry.hostId);
     viewLoadFailed.delete(viewKey(entry.windowId, entry.hostId));
     rawAccentReported.delete(viewKey(entry.windowId, entry.hostId));
     if (!entry.handle.webContents.isDestroyed()) entry.handle.webContents.close();
@@ -1244,7 +1260,7 @@ function destroyHostViews(hostId: string): void {
     const fallback = hostRemovedFallback(
       listAfter,
       hostId,
-      activeHostForWindow(views, win.id),
+      displayedByWindow.get(win.id) === true ? hostId : activeHostForWindow(views, win.id),
     );
     if (fallback.kind === "host") attachHostView(win, fallback.host);
     else if (fallback.kind === "welcome") showWelcome(win);
@@ -1266,7 +1282,7 @@ function destroyWindowViews(windowId: number): void {
   const { state, removed } = removeWindowViews(views, windowId);
   views = state;
   for (const entry of removed) {
-    stopInterstitialHealthPoll(entry.windowId, entry.hostId);
+    stopRecoverHealthPoll(entry.windowId, entry.hostId);
     viewLoadFailed.delete(viewKey(entry.windowId, entry.hostId));
     rawAccentReported.delete(viewKey(entry.windowId, entry.hostId));
     if (!entry.handle.webContents.isDestroyed()) entry.handle.webContents.close();
@@ -1689,14 +1705,17 @@ function parseHealthBody(body: unknown): { hostname: string } | null {
   return { hostname };
 }
 
-async function pingServer(origin: string): Promise<PingResult> {
+async function pingServer(
+  origin: string,
+  timeoutMs: number = HEALTH_TIMEOUT_MS,
+): Promise<PingResult> {
   let res: Response;
   try {
     res = await net.fetch(`${origin}/api/health`, {
-      signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch {
-    return { ok: false, error: `No response from ${origin} within 5s` };
+    return { ok: false, error: `No response from ${origin} within ${Math.round(timeoutMs / 1000)}s` };
   }
   if (!res.ok) {
     return { ok: false, error: `HTTP ${res.status} from ${origin}/api/health` };
@@ -1869,7 +1888,7 @@ async function showWedgedDaemonDialog(
     buttons: ["Restart Daemon", "Cancel"],
     defaultId: 1,
     cancelId: 1,
-    message: `HexoKit reports running but isn't answering on ${origin}`,
+    message: `The HexoKit daemon reports running but isn't answering on ${origin}`,
     detail: "Restarting briefly interrupts local SSH tunnels; they reconnect automatically.",
   });
   if (response !== 0) return { ok: true, outcome: "declined" };
@@ -1901,12 +1920,16 @@ async function runDaemonAction(
   }
 }
 
-async function startAndConnectLocal(win: BrowserWindow): Promise<DaemonActionResult> {
+async function startAndConnectLocal(
+  win: BrowserWindow,
+  connect: (origin: string, hostname: string) => IpcResult | Promise<IpcResult> = (origin, hostname) =>
+    connectLocalHost(win, origin, hostname),
+): Promise<DaemonActionResult> {
   return runDaemonAction("start", async () => {
     const probe = await probeDaemonStatus();
     if (!probe.ok) return probe;
     const status = probe.status;
-    if (!status.installed) return { ok: false, error: "HexoKit is not installed" };
+    if (!status.installed) return { ok: false, error: "The HexoKit daemon is not installed" };
     if (status.state === "wedged") return showWedgedDaemonDialog(win, status.origin);
     let hostname: string;
     if (status.state === "running") {
@@ -1922,7 +1945,7 @@ async function startAndConnectLocal(win: BrowserWindow): Promise<DaemonActionRes
       }
       hostname = ping.hostname;
     }
-    return connectLocalHost(win, status.origin, hostname);
+    return await connect(status.origin, hostname);
   });
 }
 
@@ -1930,8 +1953,8 @@ async function startAndConnectLocal(win: BrowserWindow): Promise<DaemonActionRes
  * Restart followed by the same health/connect tail as Start. `full` runs
  * `rk daemon restart --full` — the whole rk-daemon tmux server dies (sibling
  * sessions included) and previously-up remote tunnels are reconnected by the
- * CLI. The renderer recovery paths (wedged welcome card, dead-host
- * interstitial) and the not-responding dialog stay full; the menu's plain
+ * CLI. The renderer recovery paths (wedged welcome card, dead-host recover
+ * page) and the not-responding dialog stay full; the menu's plain
  * Restart is the non-full daemon-only bounce.
  */
 async function restartAndConnectLocal(
@@ -1942,7 +1965,7 @@ async function restartAndConnectLocal(
   return runDaemonAction(full ? "restart-full" : "restart", async () => {
     const probe = await probeDaemonStatus();
     if (!probe.ok) return probe;
-    if (!probe.status.installed) return { ok: false, error: "HexoKit is not installed" };
+    if (!probe.status.installed) return { ok: false, error: "The HexoKit daemon is not installed" };
     const restarted = await runRk(
       full ? ["daemon", "restart", "--full"] : ["daemon", "restart"],
       RK_DAEMON_RESTART_TIMEOUT_MS,
@@ -2054,7 +2077,7 @@ async function connectRemoteHost(
   const added = await runRk(["remote", "add", target], RK_REMOTE_ADD_TIMEOUT_MS);
   if (!added.ok) {
     if (added.notInstalled) {
-      return { ok: false, error: "HexoKit is not installed on this machine" };
+      return { ok: false, error: "The HexoKit daemon is not installed on this machine" };
     }
     return { ok: false, error: remoteErrorMessage(added.error) };
   }
@@ -2277,19 +2300,33 @@ function isWelcomeSender(event: IpcMainInvokeEvent): boolean {
   return event.senderFrame?.url.startsWith(WELCOME_URL) ?? false;
 }
 
-function isInterstitialSender(event: IpcMainInvokeEvent): boolean {
-  return event.senderFrame?.url.startsWith(INTERSTITIAL_URL) ?? false;
+function isRecoverSender(event: IpcMainInvokeEvent): boolean {
+  const url = event.senderFrame?.url;
+  return url !== undefined && isRecoverUrl(url);
 }
 
-/** Welcome is window-owned; an interstitial must resolve to its local host view. */
-async function isDaemonSender(event: IpcMainInvokeEvent): Promise<boolean> {
-  if (isWelcomeSender(event)) return true;
-  if (!isInterstitialSender(event)) return false;
+interface RecoverSender {
+  entry: ViewEntry<WebContentsView>;
+  win: BrowserWindow;
+  host: ViewHost;
+}
+
+function recoverSender(event: IpcMainInvokeEvent): RecoverSender | null {
+  if (!isRecoverSender(event)) return null;
   const entry = findViewByWebContentsId(views, event.sender.id);
-  if (!entry) return false;
+  if (!entry) return null;
+  const win = windows.get(entry.windowId);
   const host = hostForView(entry.hostId);
-  if (!host) return false;
-  return await interstitialKindFor(host) === "local";
+  if (!win || win.isDestroyed() || !host) return null;
+  return { entry, win, host };
+}
+
+/** A recover view may drive the daemon only when main classifies its host local. */
+async function isDaemonSender(event: IpcMainInvokeEvent): Promise<boolean> {
+  const sender = recoverSender(event);
+  if (sender) return await recoverKindFor(sender.host) === "local";
+  if (!isWelcomeSender(event)) return false;
+  return findViewByWebContentsId(views, event.sender.id) === null;
 }
 
 /**
@@ -2519,7 +2556,7 @@ function registerIpcHandlers(): void {
     const win = senderWindow(event);
     if (!win) return { ok: false, error: "No window" };
     // The renderer restart is only reached from recovery surfaces (wedged
-    // welcome card, dead-host interstitial) — those want the full bounce.
+    // welcome card, dead-host recover page) — those want the full bounce.
     return restartAndConnectLocal(win, true);
   });
 
@@ -2530,19 +2567,132 @@ function registerIpcHandlers(): void {
     return confirmAndStopDaemon(win);
   });
 
-  ipcMain.handle("interstitial:retry", async (event): Promise<IpcResult> => {
-    if (!isInterstitialSender(event)) return { ok: false, error: "Not allowed" };
-    const entry = findViewByWebContentsId(views, event.sender.id);
-    if (!entry) return { ok: false, error: "Not allowed" };
-    const win = windows.get(entry.windowId);
-    const host = hostForView(entry.hostId);
-    if (!win || win.isDestroyed() || !host) return { ok: false, error: "Unknown host" };
-    const kind = await interstitialKindFor(host);
-    if (kind === "remote") {
+  ipcMain.handle("recover:retry", async (event): Promise<IpcResult> => {
+    const sender = recoverSender(event);
+    if (!sender) return { ok: false, error: "Not allowed" };
+    const { entry, win, host } = sender;
+    if (host.remote !== undefined && host.remote !== "") {
       return ensureRemoteConnected(win, host, { showError: false, bypassSuppression: true });
     }
-    if (kind !== "url") return { ok: false, error: "Use the daemon action shown above" };
     void entry.handle.webContents.loadURL(host.url + (host.lastPath ?? ""));
+    return { ok: true };
+  });
+
+  ipcMain.handle("recover:state", async (event): Promise<RecoverStateResult> => {
+    const sender = recoverSender(event);
+    if (!sender) return { ok: false, error: "Not allowed" };
+    const { host } = sender;
+    const localOrigin = await localDaemonOrigin();
+    let status: DaemonStatus | null = null;
+    if (process.platform !== "win32" && (host.remote === undefined || host.remote === "")) {
+      const probe = await probeDaemonStatus();
+      if (probe.ok) status = probe.status;
+    }
+    const facts = recoverFacts(host, process.platform, localOrigin, status);
+    return {
+      ok: true,
+      state: {
+        host: {
+          name: host.name,
+          origin: host.url,
+          shortOrigin: shortOrigin(host.url),
+          remote: host.remote !== undefined && host.remote !== "",
+          stored: host.id !== DEV_HOST_ID,
+        },
+        variant: facts.variant,
+        kind: facts.kind,
+        copy: recoverCopy(host, facts),
+        cycleHint: recoverCycleHint(process.platform),
+        canAutostart: process.platform === "darwin" || process.platform === "linux",
+      },
+    };
+  });
+
+  ipcMain.handle("recover:host-health", async (event): Promise<RecoverHealthResult> => {
+    const sender = recoverSender(event);
+    if (!sender) return { ok: false, error: "Not allowed" };
+    const alternates = loadHosts(userDataDir()).hosts.filter((host) => host.id !== sender.host.id);
+    const probes = await Promise.all(alternates.map(async (host) => {
+      const ping = await pingServer(host.url, RECOVER_HOST_HEALTH_TIMEOUT_MS);
+      return [host.id, ping.ok] as const;
+    }));
+    return { ok: true, health: Object.fromEntries(probes) };
+  });
+
+  ipcMain.handle("recover:use-local", async (event, autostart: unknown): Promise<DaemonActionResult> => {
+    const sender = recoverSender(event);
+    if (!sender || await recoverKindFor(sender.host) !== "local") {
+      return { ok: false, error: "Not allowed" };
+    }
+    const { win, host } = sender;
+    const started = await startAndConnectLocal(win, async (origin, _hostname) => {
+      if (autostart === true) {
+        const registered = await runRk(["daemon", "autostart", "on"], RK_DAEMON_TIMEOUT_MS);
+        if (!registered.ok) {
+          return {
+            ok: false,
+            error: `The daemon started, but start at login could not be enabled: ${registered.error}`,
+          };
+        }
+      }
+      const existing = findHostByOrigin(loadHosts(userDataDir()), origin);
+      const target = existing && existing.id !== host.id ? existing : host;
+      if (target.id !== host.id) {
+        const switched = switchToHost(win, target.id);
+        if (switched.ok) reloadFailedView(win.id, target);
+        return switched;
+      }
+      if (host.id === DEV_HOST_ID) {
+        attachHostView(win, host, origin);
+        return { ok: true };
+      }
+      if (target.url !== origin) {
+        setHostUrl(userDataDir(), host.id, origin);
+        hostProxyStates.delete(host.id);
+        closeHostProxyListener(host.id);
+        destroyHostViews(host.id);
+        rebuildMenu();
+        attachHostView(win, host);
+        return { ok: true };
+      }
+      const switched = switchToHost(win, host.id);
+      if (switched.ok) reloadFailedView(win.id, host);
+      return switched;
+    });
+    return started;
+  });
+
+  ipcMain.handle("recover:set-url", (event, rawUrl: unknown): IpcResult => {
+    const sender = recoverSender(event);
+    if (!sender || sender.host.id === DEV_HOST_ID) return { ok: false, error: "Not allowed" };
+    const { win, host } = sender;
+    if (host.remote !== undefined && host.remote !== "") {
+      return { ok: false, error: "This host's URL is managed by its SSH connection" };
+    }
+    if (typeof rawUrl !== "string") return { ok: false, error: "Invalid request" };
+    const normalized = normalizeOrigin(rawUrl);
+    if (!normalized.ok) return normalized;
+    if (host.url !== normalized.origin) {
+      setHostUrl(userDataDir(), host.id, normalized.origin);
+      hostProxyStates.delete(host.id);
+      closeHostProxyListener(host.id);
+      destroyHostViews(host.id);
+      rebuildMenu();
+    }
+    const updated = hostForView(host.id);
+    if (!updated) return { ok: false, error: "Unknown host" };
+    if (host.url === normalized.origin) {
+      void sender.entry.handle.webContents.loadURL(updated.url + (updated.lastPath ?? ""));
+      return { ok: true };
+    }
+    attachHostView(win, updated);
+    return { ok: true };
+  });
+
+  ipcMain.handle("recover:remove", (event): IpcResult => {
+    const sender = recoverSender(event);
+    if (!sender || sender.host.id === DEV_HOST_ID) return { ok: false, error: "Not allowed" };
+    removeHostEverywhere(sender.host.id);
     return { ok: true };
   });
 

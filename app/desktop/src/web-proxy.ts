@@ -22,6 +22,7 @@
  * - `legacy` — a remote host whose probe failed (an older rk server, or a
  *   front end that refuses the tunnel upgrade): the `/proxy/{port}` path.
  */
+import { isLoopbackOrigin } from "./recover";
 
 export type WebProxyMode = "direct" | "proxy" | "legacy";
 
@@ -32,20 +33,8 @@ export function guestPartitionName(hostId: string): string {
   return `persist:rk-web:${hostId}`;
 }
 
-/** Local mirror of main.ts's `isLoopbackOrigin` (it is not exported, and
- *  this module must stay electron-free — duplicating the three-line check
- *  is the accepted cost). */
-function isLoopbackOrigin(origin: string): boolean {
-  try {
-    const hostname = new URL(origin).hostname;
-    return hostname === "localhost" || hostname.startsWith("127.") || hostname === "[::1]";
-  } catch {
-    return false;
-  }
-}
-
 /**
- * The mode derivation. The ordering MUST mirror `interstitialKindFor` in
+ * The mode derivation. The ordering MUST mirror `recoverKindFor` in
  * main.ts: a non-empty `remote` field marks the host REMOTE FIRST — an SSH
  * host's origin IS loopback (`http://127.0.0.1:<L>`, the tunnel's local
  * end), so any loopback test ahead of the remote check would misclassify

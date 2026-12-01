@@ -1,16 +1,17 @@
 /**
  * Desktop-lane fixture module: launches the Electron shell per test against
- * this worktree's derived e2e rig, with state isolation through
- * XDG_CONFIG_HOME and no test seam in the app.
+ * this worktree's derived e2e rig, with state isolation through a per-test
+ * userData directory and no test seam in the app.
  *
  * Constraints the code cannot show:
  *
- * - On Linux Electron derives `appData` from `XDG_CONFIG_HOME`, so
- *   `app.getPath("userData")` becomes `<configHome>/hexokit-desktop/` (the
- *   package name). Seeding a two-host `hosts.json` there gives a real host
- *   switch against ONE rig (two origins: `localhost` and `127.0.0.1` on the
- *   same port) and keeps the developer's real `~/.config/hexokit-desktop/`
- *   — and the single-instance lock a running shell holds on it — untouched.
+ * - Linux honors XDG_CONFIG_HOME for appData; macOS does not, so the launcher
+ *   also passes `--user-data-dir=<configHome>` explicitly on every platform.
+ *   `app.getPath("userData")` then becomes `<configHome>/hexokit-desktop/` on
+ *   Linux and `<configHome>` itself on macOS. Seeding a two-host `hosts.json`
+ *   there gives a real host switch against ONE rig (two origins: `localhost`
+ *   and `127.0.0.1` on the same port) and keeps the developer's real userData
+ *   — and the single-instance lock a running installed shell holds — untouched.
  *   `RK_DESKTOP_URL` is never set: its sentinel host is single-host and
  *   cannot exercise a switch.
  * - `--no-sandbox` is required on userns-restricted runners (CI's
@@ -77,16 +78,21 @@ export function hostOrigins(): { a: string; b: string } {
   };
 }
 
-/** Seed `<configHome>/hexokit-desktop/hosts.json` with the two-host list
- *  (activeId e2e-a). With no windows.json beside it, the shell's cold start
- *  opens exactly one window on e2e-a. An extra host may carry a cached
- *  `accentColor`, so its square paints without the host ever being opened. */
+/** The store directory under the isolated launch's userData path. */
+export function userDataDir(configHome: string): string {
+  return process.platform === "darwin" ? configHome : join(configHome, APP_DATA_DIR);
+}
+
+/** Seed the isolated userData store with the two-host list (activeId e2e-a).
+ *  With no windows.json beside it, the shell's cold start opens exactly one
+ *  window on e2e-a. An extra host may carry a cached `accentColor`, so its
+ *  square paints without the host ever being opened. */
 export function seedHosts(
   configHome: string,
   extraHosts: { id: string; name: string; url: string; accentColor?: string }[] = [],
 ): void {
   const origins = hostOrigins();
-  const dir = join(configHome, APP_DATA_DIR);
+  const dir = userDataDir(configHome);
   mkdirSync(dir, { recursive: true });
   writeFileSync(
     join(dir, "hosts.json"),
@@ -154,10 +160,11 @@ export function launchShell(
   opts: { appDir?: string } & LaunchExtras = {},
 ): Promise<ElectronApplication> {
   const preloads = (opts.preloads ?? []).flatMap((file) => ["-r", file]);
+  const userData = `--user-data-dir=${configHome}`;
   const env = { ...process.env, ...opts.env, XDG_CONFIG_HOME: configHome };
   if (!opts.appDir) {
     return _electron.launch({
-      args: [...preloads, ".", "--no-sandbox", ...(opts.args ?? [])],
+      args: [...preloads, ".", "--no-sandbox", userData, ...(opts.args ?? [])],
       cwd: DESKTOP_DIR,
       env,
     });
@@ -176,7 +183,7 @@ export function launchShell(
     "loader.js",
   );
   return _electron.launch({
-    args: ["-r", loader, ...preloads, ".", "--no-sandbox", ...(opts.args ?? [])],
+    args: ["-r", loader, ...preloads, ".", "--no-sandbox", userData, ...(opts.args ?? [])],
     cwd: opts.appDir,
     executablePath: requireFromAppDir("electron"),
     env,

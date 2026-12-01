@@ -330,15 +330,15 @@ test("the error page's did-finish-load does NOT clear a set failure flag", () =>
 test("only a host did-navigate commit clears the flag; finish then keeps it clear", () => {
   // The successful-load sequence: did-navigate (real response committed —
   // never fired for an error page) then did-finish-load.
-  let failed = nextLoadFailed(true, { kind: "did-navigate", isInterstitial: false });
+  let failed = nextLoadFailed(true, { kind: "did-navigate", isRecover: false });
   assert.equal(failed, false);
   failed = nextLoadFailed(failed, { kind: "did-finish-load" });
   assert.equal(failed, false);
 });
 
-test("an interstitial did-navigate commit preserves a set failure flag", () => {
+test("a recover-page did-navigate commit preserves a set failure flag", () => {
   assert.equal(
-    nextLoadFailed(true, { kind: "did-navigate", isInterstitial: true }),
+    nextLoadFailed(true, { kind: "did-navigate", isRecover: true }),
     true,
   );
 });
@@ -362,7 +362,7 @@ test("a heal-retry that fails again keeps the flag through the full event cycle"
     failed = nextLoadFailed(failed, event);
     assert.equal(failed, true);
   }
-  failed = nextLoadFailed(failed, { kind: "did-navigate", isInterstitial: false });
+  failed = nextLoadFailed(failed, { kind: "did-navigate", isRecover: false });
   assert.equal(failed, false);
 });
 
