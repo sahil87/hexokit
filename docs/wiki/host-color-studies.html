@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fixed Host Colors</title>
+<style>
+:root {
+  --bg: #f6f6f4; --fg: #1d1d1b; --muted: #6b6b66; --line: #d9d9d4; --card: #ffffff; --accent: #2f7d4f;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #15161a; --fg: #e6e6e2; --muted: #9a9a94; --line: #2c2e35; --card: #1c1e23; --accent: #6fcf8f; }
+}
+:root[data-theme="dark"] { --bg: #15161a; --fg: #e6e6e2; --muted: #9a9a94; --line: #2c2e35; --card: #1c1e23; --accent: #6fcf8f; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 64px; }
+h1 { font-size: 18px; margin: 0 0 4px; }
+h2 { font-size: 15px; margin: 0 0 4px; }
+h3 { font-size: 12px; margin: 14px 0 6px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+p { margin: 4px 0 10px; color: var(--muted); max-width: 75ch; }
+.bar { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); margin: 14px 0 22px; }
+.bar label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+.seg button { font: inherit; background: none; color: var(--fg); border: 0; padding: 3px 9px; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+.opts { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+@media (max-width: 820px) { .opts { grid-template-columns: 1fr; } }
+.opt { border: 1px solid var(--line); border-radius: 8px; background: var(--card); padding: 14px; min-width: 0; }
+.tag { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 3px; border: 1px solid var(--line); color: var(--muted); margin-left: 6px; vertical-align: 2px; }
+.gridwrap { overflow-x: auto; padding: 8px; border-radius: 6px; }
+table.grid { border-collapse: separate; border-spacing: 5px; }
+table.grid th { font-weight: 400; font-size: 10px; color: var(--cm, var(--muted)); text-align: center; padding: 0; }
+table.grid th.row { text-align: right; padding-right: 4px; white-space: nowrap; }
+.cell { width: 22px; height: 22px; border-radius: 3px; border: 0; padding: 0; cursor: pointer; display: block; position: relative; }
+.cell.used::after { content: attr(data-n); position: absolute; inset: 0; display: grid; place-items: center; font: 700 9px/1 ui-monospace, monospace; color: var(--lbl); }
+.cell:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ol { box-shadow: inset 0 0 0 1px var(--olc); }
+.strip { display: flex; align-items: center; gap: 7px; padding: 10px 12px; border-radius: 6px; flex-wrap: wrap; }
+.sq { width: 16px; height: 16px; border-radius: 3px; border: 0; padding: 0; cursor: pointer; position: relative; }
+.sq.sel { outline: 2px solid var(--cfg); outline-offset: 2px; }
+.strip.big .sq { width: 30px; height: 30px; border-radius: 5px; }
+.strip.big { gap: 10px; }
+.groups { display: flex; gap: 14px; flex-wrap: wrap; font-size: 11px; color: var(--muted); margin-top: 6px; }
+.stats { font-size: 11px; color: var(--muted); margin-top: 8px; }
+.stats b { color: var(--fg); font-weight: 600; }
+.warn { color: #c0623a; }
+.note { border-left: 3px solid var(--line); padding: 2px 10px; margin: 18px 0 0; color: var(--muted); }
+.chrome { --cfg: #e6e6e2; }
+code { font-size: 12px; }
+table.dec { border-collapse: collapse; width: 100%; font-size: 12px; }
+table.dec th, table.dec td { text-align: left; vertical-align: top; padding: 6px 8px; border-top: 1px solid var(--line); }
+table.dec td:first-child { color: var(--muted); width: 2ch; }
+table.dec td:nth-child(3) { color: var(--muted); }
+.decisions { overflow-x: auto; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Fixed host colors: two ways to grow the set</h1>
+  <p>Design study (261201 discussion). Option A was chosen; see Decisions at the end.</p>
+  <p>Every square below is a fixed value: the same on every theme, with no contrast adjustment. Option A adds lightness steps to each hue. Option B adds a muted version of each hue at the same lightness. Each option has a sample strip of 12 hosts (4 types × 3 hosts). Click a square in a strip, then click a color in that option's grid to assign it.</p>
+
+  <div class="bar">
+    <span>Chrome:</span>
+    <span class="seg" id="chromeSeg"></span>
+    <label><input type="checkbox" id="outline" checked> Outline when contrast is low (&lt; 2:1)</label>
+    <label><input type="checkbox" id="big"> Zoom strip ×2</label>
+  </div>
+
+  <div class="opts">
+    <section class="opt" id="optA">
+      <h2>A · Lightness steps<span class="tag">12 hues × 4 = 48</span></h2>
+      <p>Each type gets a hue. Hosts within a type are told apart by how light or dark the square is.</p>
+    </section>
+    <section class="opt" id="optB">
+      <h2>B · Muted vs vivid<span class="tag">12 hues × 2 = 24</span></h2>
+      <p>Each type gets a hue. Within a type, a host is either vivid or muted at the same lightness, so there are only two per hue. A third host in a type needs a neighboring hue.</p>
+    </section>
+  </div>
+
+  <p class="note">Distance is OKLab ΔE (×100). Below ~6 is hard to tell apart on a 16px square, and below ~10 needs a side-by-side look. "Closest pair" checks the whole grid. "Strip" checks only the 12 assigned hosts.</p>
+
+  <section class="decisions">
+    <h2 style="margin-top:28px">Decisions</h2>
+    <table class="dec">
+      <tr><th>#</th><th>Decision</th><th>Why</th></tr>
+      <tr><td>1</td><td><b>Host colors are fixed values, independent of the theme.</b> No theme-mean lightness or chroma, no contrast nudge. Each host color resolves to one hex everywhere.</td><td>Today each host renders its color through its own theme and the desktop app caches that hex, so the same color differs across hosts, and the contrast nudge can merge a dark shade into normal. Telling 12+ hosts apart needs stable values.</td></tr>
+      <tr><td>2</td><td><b>Scope: host colors only.</b> Sidebar row, group and workspace colors stay theme-adapted.</td><td>Row colors are tints blended into a surface, where following the theme helps. The host square is an identity marker. The host palette keeps accepting the shared names (<code>blue</code>, <code>blue-dark</code>, <code>"4"</code>) as aliases, so stored values keep working.</td></tr>
+      <tr><td>3</td><td><b>Option A: lightness steps.</b> Hue = host type, lightness step = host within the type. 12 hues about 30° apart plus slate, 4 steps (L 0.86 / 0.74 / 0.62 / 0.50, chroma up to 0.17, reduced to fit sRGB).</td><td>The sample strip of 12 hosts keeps a minimum ΔE of 12.0, against 6.3 for option B, where a third host in a type has to borrow a neighboring hue that reads as another type.</td></tr>
+      <tr><td>4</td><td><b>Low contrast gets an outline, never a color shift.</b> A square below 2:1 against the chrome gets a 1px inset outline.</td><td>Keeps the color exact. None of option A's colors need it on dark chrome; 21 of 52 do on light chrome, mostly the light step.</td></tr>
+      <tr><th colspan="3" style="text-align:left;padding-top:10px">Open</th></tr>
+      <tr><td>5</td><td>The light step can't hold much chroma, so neighbors there nearly match (red/rose 2.8, blue/violet 3.4).</td><td>Tune the hue angles or chroma per cell, or advise against light shades of neighboring hues for different types.</td></tr>
+      <tr><td>6</td><td>Picker UX: a hue × step grid, a real-size preview of the whole strip, and host monograms on colors in use.</td><td>Today's control is one row of 9 swatches.</td></tr>
+      <tr><td>7</td><td>The "same color as another host" warning and the selected-swatch highlight work out the hue from the cached hex and ignore lightness.</td><td>With fixed values the hex maps back to an exact cell. Or each host reports its color descriptor along with the hex.</td></tr>
+    </table>
+  </section>
+</main>
+
+<script>
+// ── OKLCH ↔ sRGB ──────────────────────────────────────────────
+function oklabToLinear(L, a, b) {
+  const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+  const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+  const s_ = L - 0.0894841775 * a - 1.2914855480 * b;
+  const l = l_ ** 3, m = m_ ** 3, s = s_ ** 3;
+  return [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s,
+  ];
+}
+const enc = (x) => (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055);
+const dec = (x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);
+function inGamut(rgb) { return rgb.every((c) => c >= -1e-4 && c <= 1 + 1e-4); }
+function oklch(L, C, h) {
+  const r = (h * Math.PI) / 180;
+  let c = C;
+  for (let i = 0; i < 40; i++) {
+    const lin = oklabToLinear(L, c * Math.cos(r), c * Math.sin(r));
+    if (inGamut(lin)) return { hex: toHex(lin), L, C: c, h, a: c * Math.cos(r), b: c * Math.sin(r) };
+    c *= 0.95;
+  }
+  const lin = oklabToLinear(L, 0, 0);
+  return { hex: toHex(lin), L, C: 0, h, a: 0, b: 0 };
+}
+function toHex(lin) {
+  return "#" + lin.map((x) => Math.round(Math.min(1, Math.max(0, enc(x))) * 255).toString(16).padStart(2, "0")).join("");
+}
+function hexToLab(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => dec(v / 255));
+  const l = Math.cbrt(0.4122214708 * r + 0.5363015652 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return {
+    L: 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+    a: 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+    b: 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+  };
+}
+function lum(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => dec(v / 255));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+function contrast(x, y) { const a = lum(x), b = lum(y); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); }
+function dE(x, y) { const p = hexToLab(x), q = hexToLab(y); return Math.hypot(p.L - q.L, p.a - q.a, p.b - q.b) * 100; }
+const labelOn = (hex) => (lum(hex) > 0.25 ? "#111" : "#fff");
+
+// ── Palette definitions ───────────────────────────────────────
+const HUES = [
+  ["red", 25], ["orange", 55], ["amber", 85], ["lime", 120], ["green", 150], ["teal", 185],
+  ["cyan", 215], ["blue", 250], ["violet", 278], ["purple", 305], ["magenta", 335], ["rose", 5],
+];
+const NEUTRAL = ["slate", 250];
+
+const OPTIONS = {
+  A: {
+    rows: [["light", 0.86], ["mid-light", 0.74], ["mid-dark", 0.62], ["dark", 0.50]],
+    color: (h, row, neutral) => oklch(row[1], neutral ? 0.02 : 0.17, h),
+    // 4 types × 3 hosts: hue = type, rows 0..2 = host within type
+    sample: [[7, 0], [7, 1], [7, 3], [4, 0], [4, 1], [4, 3], [10, 0], [10, 1], [10, 3], [2, 0], [2, 1], [2, 3]],
+  },
+  B: {
+    rows: [["vivid", 0.72, 0.17], ["muted", 0.72, 0.065]],
+    color: (h, row, neutral) => (neutral ? oklch(row[2] > 0.1 ? 0.72 : 0.56, 0.02, h) : oklch(row[1], row[2], h)),
+    // 4 types; third host borrows the neighbouring hue's vivid
+    sample: [[7, 0], [7, 1], [6, 0], [4, 0], [4, 1], [5, 0], [10, 0], [10, 1], [9, 0], [2, 0], [2, 1], [1, 0]],
+  },
+};
+const TYPE_NAMES = ["cloud dev", "home lab", "GPU", "laptops"];
+
+const CHROMES = [
+  ["dark", "#1a1b20"], ["dim", "#2b2d33"], ["light", "#eceae4"], ["white", "#ffffff"],
+];
+let chrome = CHROMES[0][1];
+let showOutline = true;
+
+// ── Rendering ────────────────────────────────────────────────
+const state = {};
+function cols(opt) {
+  return [...HUES.map(([n, h]) => ({ n, h, neutral: false })), { n: NEUTRAL[0], h: NEUTRAL[1], neutral: true }];
+}
+function grid(opt) {
+  const o = OPTIONS[opt];
+  return o.rows.map((row) => cols(opt).map((c) => o.color(c.h, row, c.neutral).hex));
+}
+function outlineStyle(hex) {
+  if (!showOutline || contrast(hex, chrome) >= 2) return "";
+  const dark = lum(chrome) < 0.2;
+  return `box-shadow: inset 0 0 0 1px ${dark ? "rgba(255,255,255,.45)" : "rgba(0,0,0,.35)"};`;
+}
+
+function render(opt) {
+  const sec = document.getElementById("opt" + opt);
+  sec.querySelectorAll(".dyn").forEach((n) => n.remove());
+  const o = OPTIONS[opt];
+  const g = grid(opt);
+  const s = state[opt];
+  const fg = lum(chrome) < 0.2 ? "#e6e6e2" : "#1d1d1b";
+  const mut = lum(chrome) < 0.2 ? "#8d8d88" : "#77776f";
+
+  // strip
+  const h3a = document.createElement("h3"); h3a.className = "dyn"; h3a.textContent = "Sample strip · 12 hosts";
+  const strip = document.createElement("div");
+  strip.className = "strip dyn chrome" + (document.getElementById("big").checked ? " big" : "");
+  strip.style.background = chrome;
+  strip.style.setProperty("--cfg", fg);
+  s.hosts.forEach(([ci, ri], i) => {
+    const hex = g[ri][ci];
+    const b = document.createElement("button");
+    b.className = "sq" + (s.sel === i ? " sel" : "");
+    b.style.cssText = `background:${hex};` + outlineStyle(hex);
+    b.title = `host ${i + 1} · ${cols(opt)[ci].n} ${o.rows[ri][0]} · ${hex}`;
+    b.setAttribute("aria-label", b.title);
+    b.onclick = () => { s.sel = i; render(opt); };
+    strip.append(b);
+  });
+  const groups = document.createElement("div"); groups.className = "groups dyn";
+  groups.textContent = "Default grouping: " + TYPE_NAMES.map((t, i) => `${t} (${i * 3 + 1}–${i * 3 + 3})`).join(" · ");
+
+  // grid
+  const h3b = document.createElement("h3"); h3b.className = "dyn"; h3b.textContent = "Palette";
+  const wrap = document.createElement("div"); wrap.className = "gridwrap dyn"; wrap.style.background = chrome;
+  const t = document.createElement("table"); t.className = "grid"; t.style.setProperty("--cm", mut);
+  const head = document.createElement("tr"); head.append(document.createElement("th"));
+  cols(opt).forEach((c) => { const th = document.createElement("th"); th.textContent = c.n.slice(0, 3); th.title = `${c.n} · ${c.h}°`; head.append(th); });
+  t.append(head);
+  o.rows.forEach((row, ri) => {
+    const tr = document.createElement("tr");
+    const th = document.createElement("th"); th.className = "row"; th.textContent = row[0]; tr.append(th);
+    cols(opt).forEach((c, ci) => {
+      const hex = g[ri][ci];
+      const td = document.createElement("td");
+      const b = document.createElement("button");
+      const users = s.hosts.map((hc, i) => (hc[0] === ci && hc[1] === ri ? i + 1 : 0)).filter(Boolean);
+      b.className = "cell" + (users.length ? " used" : "");
+      b.dataset.n = users.join(",");
+      b.style.cssText = `background:${hex};--lbl:${labelOn(hex)};` + outlineStyle(hex);
+      b.title = `${c.n} ${row[0]} · ${hex} · contrast ${contrast(hex, chrome).toFixed(1)}:1`;
+      b.setAttribute("aria-label", b.title);
+      b.onclick = () => { if (s.sel != null) { s.hosts[s.sel] = [ci, ri]; render(opt); } };
+      td.append(b); tr.append(td);
+    });
+    t.append(tr);
+  });
+  wrap.append(t);
+
+  // stats
+  const flat = g.flat();
+  let gmin = Infinity, gpair = "";
+  const names = o.rows.flatMap((r) => cols(opt).map((c) => `${c.n} ${r[0]}`));
+  for (let i = 0; i < flat.length; i++) for (let j = i + 1; j < flat.length; j++) {
+    const d = dE(flat[i], flat[j]); if (d < gmin) { gmin = d; gpair = `${names[i]} / ${names[j]}`; }
+  }
+  const hx = s.hosts.map(([ci, ri]) => g[ri][ci]);
+  let smin = Infinity, spair = "";
+  for (let i = 0; i < hx.length; i++) for (let j = i + 1; j < hx.length; j++) {
+    const d = dE(hx[i], hx[j]); if (d < smin) { smin = d; spair = `hosts ${i + 1} & ${j + 1}`; }
+  }
+  const low = flat.filter((h) => contrast(h, chrome) < 2).length;
+  const stats = document.createElement("div"); stats.className = "stats dyn";
+  const cls = (d) => (d < 6 ? "warn" : "");
+  stats.innerHTML =
+    `Closest pair in grid: <b class="${cls(gmin)}">${gmin.toFixed(1)}</b> (${gpair})<br>` +
+    `Closest pair in strip: <b class="${cls(smin)}">${smin.toFixed(1)}</b> (${spair})<br>` +
+    `Low contrast on this chrome: <b>${low}</b> of ${flat.length}` + (low && showOutline ? " (outlined)" : "");
+
+  sec.append(h3a, strip, groups, h3b, wrap, stats);
+}
+
+function renderAll() { render("A"); render("B"); }
+for (const k of Object.keys(OPTIONS)) state[k] = { sel: 0, hosts: OPTIONS[k].sample.map((x) => [...x]) };
+
+const seg = document.getElementById("chromeSeg");
+CHROMES.forEach(([n, hex], i) => {
+  const b = document.createElement("button"); b.textContent = n; b.setAttribute("aria-pressed", i === 0);
+  b.onclick = () => { chrome = hex; seg.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b)); renderAll(); };
+  seg.append(b);
+});
+document.getElementById("outline").onchange = (e) => { showOutline = e.target.checked; renderAll(); };
+document.getElementById("big").onchange = renderAll;
+renderAll();
+</script>
+</body>
+</html>
