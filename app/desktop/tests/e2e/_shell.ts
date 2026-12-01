@@ -79,10 +79,11 @@ export function hostOrigins(): { a: string; b: string } {
 
 /** Seed `<configHome>/hexokit-desktop/hosts.json` with the two-host list
  *  (activeId e2e-a). With no windows.json beside it, the shell's cold start
- *  opens exactly one window on e2e-a. */
+ *  opens exactly one window on e2e-a. An extra host may carry a cached
+ *  `accentColor`, so its square paints without the host ever being opened. */
 export function seedHosts(
   configHome: string,
-  extraHosts: { id: string; name: string; url: string }[] = [],
+  extraHosts: { id: string; name: string; url: string; accentColor?: string }[] = [],
 ): void {
   const origins = hostOrigins();
   const dir = join(configHome, APP_DATA_DIR);
