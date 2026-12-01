@@ -6,9 +6,9 @@
  * Constraints the code cannot show:
  *
  * - Linux honors XDG_CONFIG_HOME for appData; macOS does not, so the launcher
- *   also passes `--user-data-dir=<configHome>` explicitly on every platform.
- *   `app.getPath("userData")` then becomes `<configHome>/hexokit-desktop/` on
- *   Linux and `<configHome>` itself on macOS. Seeding a two-host `hosts.json`
+ *   passes `--user-data-dir=<configHome>` explicitly. That switch sets
+ *   `app.getPath("userData")` to `<configHome>` itself on EVERY platform (it
+ *   overrides the `<appData>/hexokit-desktop/` derivation). Seeding a two-host `hosts.json`
  *   there gives a real host switch against ONE rig (two origins: `localhost`
  *   and `127.0.0.1` on the same port) and keeps the developer's real userData
  *   — and the single-instance lock a running installed shell holds — untouched.
@@ -59,9 +59,6 @@ import { harnessPort } from "../../../frontend/tests/e2e/_harness";
  *  module-level capture here is safe. */
 export const E2E_PORT = harnessPort();
 
-/** The shell's appData directory name — package.json `name`. */
-const APP_DATA_DIR = "hexokit-desktop";
-
 const DESKTOP_DIR = join(__dirname, "..", "..");
 
 /** The two host origins the seeded hosts.json registers — same rig, two
@@ -78,9 +75,10 @@ export function hostOrigins(): { a: string; b: string } {
   };
 }
 
-/** The store directory under the isolated launch's userData path. */
+/** The isolated launch's userData directory — where hosts.json lives.
+ *  `--user-data-dir` makes it `configHome` itself on every platform. */
 export function userDataDir(configHome: string): string {
-  return process.platform === "darwin" ? configHome : join(configHome, APP_DATA_DIR);
+  return configHome;
 }
 
 /** Seed the isolated userData store with the two-host list (activeId e2e-a).
