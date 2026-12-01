@@ -57,6 +57,24 @@ test("remote and non-loopback classification precede local detection", () => {
     recoverFacts({ name: "public", url: "https://rk.example.com" }, "darwin", null, stopped).variant,
     "url",
   );
+  // DNS names that merely start with "127." are not loopback.
+  for (const url of ["http://127.example.com:6123", "http://127.0.0.1.nip.io:3000"]) {
+    assert.equal(recoverFacts({ name: "dns", url }, "darwin", null, stopped).kind, "url", url);
+  }
+  // Every IPv4 spelling of 127/8 still is (URL canonicalizes it).
+  assert.equal(recoverFacts({ name: "short", url: "http://127.1:3000" }, "darwin", null, stopped).kind, "local");
+});
+
+test("dev sentinel always uses URL recovery instead of local daemon actions", () => {
+  for (const platform of ["darwin", "linux", "win32"]) {
+    for (const [localOrigin, status] of [[stopped.origin, stopped], ["http://127.0.0.1:3000", running]] as const) {
+      const host = { name: "dev rig", url: "http://127.0.0.1:3000", devSentinel: true };
+      const facts = recoverFacts(host, platform, localOrigin, status);
+      assert.equal(facts.kind, "url");
+      assert.equal(facts.variant, "url");
+      assert.equal(recoverCopy(host, facts).primary, "Retry now");
+    }
+  }
 });
 
 test("win32 always uses URL recovery, including loopback and missing rk", () => {
@@ -87,6 +105,9 @@ test("stale copy selects start-or-use from the probed daemon state", () => {
   const staleRunning = recoverFacts(host, "darwin", running.origin, running);
   assert.equal(recoverCopy(host, staleRunning).primary, "Use :6123");
   assert.match(recoverCopy(host, staleRunning).detail, /and is running/);
+  // Busy copy follows the action: only a stopped daemon is "started".
+  assert.equal(recoverCopy(host, staleStopped).busy, "Starting the daemon…");
+  assert.equal(recoverCopy(host, staleRunning).busy, "Connecting…");
 });
 
 test("approved stopped, wedged, missing, SSH and URL copy is preserved", () => {

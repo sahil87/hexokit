@@ -23,6 +23,9 @@ let configHome: string;
 let deadOrigin: string;
 let secondDeadOrigin: string;
 
+/** The describe whose tests seed the stale-port primary fixture. */
+const STALE_PORT_DESCRIBE = "stale-port recovery";
+
 async function reserveDeadOrigin(): Promise<string> {
   const server = http.createServer();
   const port = await new Promise<number>((resolve, reject) => {
@@ -46,21 +49,35 @@ async function recoverPage(): Promise<Page> {
   return page;
 }
 
-test.beforeEach(async () => {
+test.beforeEach(async ({}, testInfo) => {
+  // Decided from the title path, not a describe-scoped hook: Playwright runs
+  // this outer hook FIRST, so a flag set by an inner hook would be too late.
+  const stalePrimaryFixture = testInfo.titlePath.includes(STALE_PORT_DESCRIBE);
   deadOrigin = await reserveDeadOrigin();
   secondDeadOrigin = await reserveDeadOrigin();
   configHome = mkdtempSync(join(tmpdir(), "rk-desktop-recover-"));
   const dir = userDataDir(configHome);
   mkdirSync(dir, { recursive: true });
+  const healthyHost = {
+    id: "healthy",
+    name: "Healthy alternate",
+    url: hostOrigins().b,
+  };
+  const otherDeadHost = { id: "other-dead", name: "Other dead", url: secondDeadOrigin };
+  const failedHost = { id: "dead", name: "Dead local", url: deadOrigin, accentColor: "#5b8af0" };
   writeFileSync(join(dir, "hosts.json"), JSON.stringify({
     version: 1,
-    activeId: "dead",
-    hosts: [
-      { id: "dead", name: "Dead local", url: deadOrigin, accentColor: "#5b8af0" },
-      { id: "healthy", name: "Healthy alternate", url: hostOrigins().b },
-      { id: "other-dead", name: "Other dead", url: secondDeadOrigin },
-    ],
+    activeId: stalePrimaryFixture ? "healthy" : "dead",
+    hosts: stalePrimaryFixture
+      ? [failedHost, otherDeadHost, healthyHost]
+      : [failedHost, healthyHost, otherDeadHost],
   }));
+  if (stalePrimaryFixture) {
+    writeFileSync(join(dir, "windows.json"), JSON.stringify({
+      version: 1,
+      windows: [{ hostId: "dead", route: "", bounds: { width: 1000, height: 760 } }],
+    }));
+  }
   app = await launchShell(configHome);
 });
 
@@ -93,22 +110,28 @@ test("recover mode lists alternate hosts with one-shot reachability", async () =
 });
 
 /**
- * Proves: the folded add-host control unfolds the shared URL and SSH forms,
- * and Escape folds them again without navigating away from recovery.
+ * Proves: the folded add-host control unfolds the shared URL and SSH forms in
+ * the Other-host section before This host, and Escape folds BOTH sections
+ * without navigating away from recovery.
  *
  * Steps:
- * 1. Open recover mode and assert the add form starts hidden.
- * 2. Activate + Add a host… and assert the URL and SSH controls appear.
- * 3. Press Escape and assert the form folds while recover mode remains.
+ * 1. Open recover mode and assert both add sections start hidden.
+ * 2. Activate + Add a host… and assert the URL and SSH controls appear before This host.
+ * 3. Press Escape and assert both sections fold while recover mode remains.
  */
 test("add host unfolds and Escape folds the shared forms", async () => {
   const page = await recoverPage();
+  await expect(page.locator("#connect-form")).toBeHidden();
+  await expect(page.locator("#ssh")).toBeHidden();
   await page.locator("#recover-add-toggle").click();
   await expect(page.locator("#connect-form")).toBeVisible();
   await expect(page.locator("#url")).toBeFocused();
   await expect(page.locator("#ssh-target")).toBeVisible();
+  await expect(page.locator("#recover-other #ssh")).toBeVisible();
+  await expect(page.locator("#recover-other #connect-form")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator("#connect-form")).toBeHidden();
+  await expect(page.locator("#ssh")).toBeHidden();
   await expect(page.locator("#recover-add-toggle")).toBeFocused();
 });
 
@@ -147,6 +170,162 @@ test("edit address saves and retries the failed host", async () => {
     hosts: { id: string; url: string }[];
   };
   expect(stored.hosts.find((host) => host.id === "dead")?.url).toBe(hostOrigins().b);
+});
+
+test.describe(STALE_PORT_DESCRIBE, () => {
+  /**
+   * Proves: the stale-port primary re-points the failed registration to the
+   * already-running configured daemon and attaches the UPDATED origin when a
+   * different healthy host is the cosmetic active/fallback host. The healthy
+   * cosmetic-active alternate remains listed because exclusion uses `current`.
+   *
+   * Steps:
+   * 1. Seed (before launch, via the outer hook's title-path check) a healthy
+   *    cosmetic-active host and a restored window on the failed host; assert
+   *    the failed window's recover page lists the healthy alternate, then
+   *    open an independent failed view through the shell:new-window bridge.
+   * 2. Switch the first window to the healthy alternate through its
+   *    servers.switch bridge and record its focus event, then click the
+   *    second window's real recover primary button (at-login unchecked).
+   * 3. Assert no replacement load requests the stale origin, the failed ID is
+   *    re-pointed, and a configured-origin SPA attaches without a duplicate
+   *    registration.
+   */
+  test("stale-port primary attaches the updated configured origin", async () => {
+    const page = await recoverPage();
+    await expect(page.locator("#recover-headline")).toContainText("Nothing answers at");
+    await expect(page.locator("#recover-primary")).toHaveText(`Use :${new URL(hostOrigins().a).port}`);
+    await expect(page.locator('[data-host-id="healthy"]')).toHaveClass(/answering/, { timeout: READY_TIMEOUT });
+    const failedWindowId = await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows().find((win) =>
+        win.contentView.children.some((view) =>
+          "webContents" in view && view.webContents.getURL().includes("welcome.html?recover=1")))?.id ?? null);
+    expect(failedWindowId).not.toBeNull();
+    await page.evaluate(async () => {
+      const shell = (window as unknown as { runkitShell?: { windows?: { newWindow?: () => Promise<unknown> } } }).runkitShell;
+      const newWindow = shell?.windows?.newWindow;
+      if (!newWindow) throw new Error("shell:new-window bridge missing");
+      const result = await newWindow();
+      if (typeof result === "object" && result !== null && "ok" in result && result.ok !== true) {
+        throw new Error(JSON.stringify(result));
+      }
+    });
+    await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length),
+    { timeout: READY_TIMEOUT }).toBe(2);
+    const secondWindowId = await app.evaluate(({ BrowserWindow }, id) =>
+      BrowserWindow.getAllWindows().find((win) => win.id !== id)?.id ?? null, failedWindowId);
+    expect(secondWindowId).not.toBeNull();
+    await expect.poll(() => app.evaluate(({ BrowserWindow }, id) =>
+      BrowserWindow.fromId(id)?.contentView.children.map((view) =>
+        "webContents" in view ? view.webContents.getURL() : "plain"), secondWindowId),
+    { timeout: READY_TIMEOUT }).toContainEqual(expect.stringContaining("welcome.html?recover=1"));
+    const switched = await page.evaluate(async () => {
+      const shell = (window as unknown as { runkitShell?: { servers?: { switch?: (id: string) => Promise<unknown> } } }).runkitShell;
+      const switchHost = shell?.servers?.switch;
+      if (!switchHost) throw new Error("servers.switch bridge missing");
+      return await switchHost("healthy");
+    });
+    expect(switched).toEqual({ ok: true });
+    await app.evaluate(({ BrowserWindow }, id) => BrowserWindow.fromId(id)?.emit("focus"), failedWindowId);
+    await expect.poll(() => JSON.parse(readFileSync(join(userDataDir(configHome), "hosts.json"), "utf8")).activeId)
+      .toBe("healthy");
+    await expect.poll(() => app.evaluate(({ BrowserWindow }, id) =>
+      BrowserWindow.fromId(id)?.contentView.children.some((view) =>
+        "webContents" in view && view.getVisible() && view.webContents.getURL().startsWith("http://localhost:")),
+    failedWindowId), { timeout: READY_TIMEOUT }).toBe(true);
+    await app.evaluate(({ webContents }) => {
+      const history: string[] = [];
+      Reflect.set(globalThis, "__recoverLoadUrls", history);
+      const first = webContents.getAllWebContents()[0];
+      const prototype = Object.getPrototypeOf(first) as { loadURL: (url: string, options?: Electron.LoadURLOptions) => Promise<void> };
+      const original = prototype.loadURL;
+      Reflect.set(prototype, "loadURL", function (this: Electron.WebContents, url: string, options?: Electron.LoadURLOptions) {
+        history.push(url);
+        return original.call(this, url, options);
+      });
+    });
+    // Both windows hold a recover view at the same URL; mark the second
+    // window's view so its Playwright page can be told apart, then click its
+    // real primary button.
+    await app.evaluate(async ({ BrowserWindow }, id) => {
+      const view = BrowserWindow.fromId(id)?.contentView.children.find((child) =>
+        "webContents" in child && child.webContents.getURL().includes("welcome.html?recover=1"));
+      if (!view || !("webContents" in view)) throw new Error("second recover view missing");
+      await view.webContents.executeJavaScript("window.__e2eSecondRecover = true");
+    }, secondWindowId);
+    let secondPage: Page | undefined;
+    for (const candidate of app.windows()) {
+      if (!candidate.url().includes("welcome.html?recover=1")) continue;
+      if (await candidate.evaluate(() => Reflect.get(window, "__e2eSecondRecover") === true)) {
+        secondPage = candidate;
+      }
+    }
+    if (!secondPage) throw new Error("second recover page not found");
+    await expect(secondPage.locator("#recover-autostart-input")).not.toBeChecked();
+    await secondPage.locator("#recover-primary").click();
+    await expect.poll(() => app.evaluate(({ BrowserWindow }, id) =>
+      BrowserWindow.fromId(id)?.contentView.children.map((view) => ({
+        url: "webContents" in view ? view.webContents.getURL() : "",
+        visible: view.getVisible(),
+      })), secondWindowId), { timeout: READY_TIMEOUT }).toContainEqual({
+        url: hostOrigins().a + "/", visible: true,
+      });
+    const history = await app.evaluate(() =>
+      Reflect.get(globalThis, "__recoverLoadUrls") as string[] | undefined);
+    expect(history, JSON.stringify(history)).toContain(hostOrigins().a);
+    expect(history).not.toContain(deadOrigin);
+    const stored = JSON.parse(readFileSync(join(userDataDir(configHome), "hosts.json"), "utf8")) as {
+      hosts: { id: string; url: string }[];
+    };
+    expect(stored.hosts.find((host) => host.id === "dead")?.url).toBe(hostOrigins().a);
+    expect(stored.hosts.filter((host) => host.url === hostOrigins().a)).toHaveLength(1);
+  });
+});
+
+/**
+ * Proves: a recover page cannot mutate OTHER registrations through the SPA
+ * servers bridge — remove (both variants), set-url, rename and reorder are
+ * refused for a recover sender, while the read-side list stays allowed.
+ *
+ * Steps:
+ * 1. Open recover mode on the dead host.
+ * 2. Call servers.list, then each servers mutator against the healthy host's
+ *    id through the page's real runkitShell bridge.
+ * 3. Assert list succeeds, every mutator returns Not allowed, and hosts.json
+ *    is byte-for-byte unchanged.
+ */
+test("recover page cannot mutate other hosts through the servers bridge", async () => {
+  const page = await recoverPage();
+  const storePath = join(userDataDir(configHome), "hosts.json");
+  const before = readFileSync(storePath, "utf8");
+  const results = await page.evaluate(async () => {
+    type Servers = {
+      list: () => Promise<unknown>;
+      remove: (id: string) => Promise<unknown>;
+      removeConfirmed: (id: string) => Promise<unknown>;
+      setUrl: (id: string, url: string) => Promise<unknown>;
+      rename: (id: string, name: string) => Promise<unknown>;
+      reorder: (id: string, toIndex: number) => Promise<unknown>;
+    };
+    const servers = (window as unknown as { runkitShell?: { servers?: Servers } }).runkitShell?.servers;
+    if (!servers) throw new Error("servers bridge missing");
+    return {
+      list: await servers.list(),
+      remove: await servers.remove("healthy"),
+      removeConfirmed: await servers.removeConfirmed("healthy"),
+      setUrl: await servers.setUrl("healthy", "http://127.0.0.1:9"),
+      rename: await servers.rename("healthy", "Renamed"),
+      reorder: await servers.reorder("healthy", 0),
+    };
+  });
+  expect(results.list).toMatchObject({ ok: true });
+  const refused = { ok: false, error: "Not allowed" };
+  expect(results.remove).toEqual(refused);
+  expect(results.removeConfirmed).toEqual(refused);
+  expect(results.setUrl).toEqual(refused);
+  expect(results.rename).toEqual(refused);
+  expect(results.reorder).toEqual(refused);
+  expect(readFileSync(storePath, "utf8")).toBe(before);
 });
 
 /**

@@ -8,6 +8,7 @@ export interface RecoverHost {
   name: string;
   url: string;
   remote?: string;
+  devSentinel?: boolean;
 }
 
 export interface RecoverFacts {
@@ -25,12 +26,21 @@ export interface RecoverCopy {
   secondary: string | null;
   installCommand: string | null;
   checking: boolean;
+  /** The primary button's in-flight label; null when the primary has no busy state. */
+  busy: string | null;
 }
+
+/**
+ * WHATWG URL canonicalizes every IPv4 spelling (`127.1`, `0x7f.1`) to dotted
+ * quad, so the 127/8 check matches the canonical form only — a DNS name that
+ * merely starts with `127.` (`127.example.com`) is not loopback.
+ */
+const IPV4_LOOPBACK = /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/;
 
 export function isLoopbackOrigin(origin: string): boolean {
   try {
     const hostname = new URL(origin).hostname;
-    return hostname === "localhost" || hostname.startsWith("127.") || hostname === "[::1]";
+    return hostname === "localhost" || IPV4_LOOPBACK.test(hostname) || hostname === "[::1]";
   } catch {
     return false;
   }
@@ -46,7 +56,7 @@ export function recoverFacts(
   if (host.remote !== undefined && host.remote !== "") {
     return { variant: "ssh", kind: "remote", machineName, localOrigin, daemonRunning: false };
   }
-  if (platform === "win32" || !isLoopbackOrigin(host.url)) {
+  if (host.devSentinel === true || platform === "win32" || !isLoopbackOrigin(host.url)) {
     return { variant: "url", kind: "url", machineName, localOrigin, daemonRunning: false };
   }
   const daemonRunning = status?.installed === true && status.state === "running";
@@ -92,6 +102,7 @@ export function recoverCopy(host: RecoverHost, facts: RecoverFacts): RecoverCopy
         secondary: null,
         installCommand: null,
         checking: false,
+        busy: "Starting the daemon…",
       };
     case "stale-port": {
       const port = configured?.match(/:(\d+)$/)?.[1];
@@ -103,6 +114,7 @@ export function recoverCopy(host: RecoverHost, facts: RecoverFacts): RecoverCopy
         secondary: `Keep ${saved.match(/:(\d+)$/)?.[0] ?? saved} and retry`,
         installCommand: null,
         checking: false,
+        busy: facts.daemonRunning ? "Connecting…" : "Starting the daemon…",
       };
     }
     case "wedged":
@@ -113,6 +125,7 @@ export function recoverCopy(host: RecoverHost, facts: RecoverFacts): RecoverCopy
         secondary: null,
         installCommand: null,
         checking: false,
+        busy: "Restarting the daemon…",
       };
     case "not-installed":
       return {
@@ -122,6 +135,7 @@ export function recoverCopy(host: RecoverHost, facts: RecoverFacts): RecoverCopy
         secondary: null,
         installCommand: "brew install sahil87/tap/hexokit",
         checking: true,
+        busy: null,
       };
     case "ssh":
       return {
@@ -131,6 +145,7 @@ export function recoverCopy(host: RecoverHost, facts: RecoverFacts): RecoverCopy
         secondary: null,
         installCommand: null,
         checking: false,
+        busy: "Reconnecting…",
       };
     case "url":
       return {
@@ -140,6 +155,7 @@ export function recoverCopy(host: RecoverHost, facts: RecoverFacts): RecoverCopy
         secondary: null,
         installCommand: null,
         checking: true,
+        busy: "Retrying…",
       };
   }
 }

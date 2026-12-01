@@ -793,8 +793,8 @@ const hostProxyPending = new Map<string, HostProxyPending>();
  * Settle a host's web-proxy mode and APPLY it to the host's guest session
  * before any guest loads: `session.setProxy` is awaited here, and
  * `web:create` awaits this before `createWebView`, so no guest ever loads
- * unproxied. Local hosts (the recoverKindFor ordering, via
- * webProxyModeFor) skip the probe entirely — `direct`.
+ * unproxied. The exact configured daemon origin (and loopback with no
+ * configured answer off Windows) skips the probe entirely — `direct`.
  */
 async function ensureHostProxy(host: ViewHost): Promise<WebProxyMode> {
   const cached = hostProxyStates.get(host.id);
@@ -942,7 +942,7 @@ async function localDaemonOrigin(): Promise<string | null> {
 
 async function recoverKindFor(host: ViewHost): Promise<RecoverKind> {
   const localOrigin = await localDaemonOrigin();
-  return recoverFacts(host, process.platform, localOrigin, null).kind;
+  return recoverFacts({ ...host, devSentinel: host.id === DEV_HOST_ID }, process.platform, localOrigin, null).kind;
 }
 
 function recoverPageUrl(): string {
@@ -1675,8 +1675,13 @@ function removeHostEverywhere(id: string): void {
   rebuildMenu();
 }
 
-async function confirmAndRemoveHost(id: string): Promise<void> {
-  const win = focusedWindow() ?? [...windows.values()][0];
+/**
+ * Native-dialog removal. `parent` is the IPC sender's window for
+ * `servers:remove`; the native menu omits it and parents on the focused
+ * window.
+ */
+async function confirmAndRemoveHost(id: string, parent?: BrowserWindow | null): Promise<void> {
+  const win = parent ?? focusedWindow() ?? [...windows.values()][0];
   if (!win) return;
   const list = loadHosts(userDataDir());
   const entry = list.hosts.find((h) => h.id === id);
@@ -2321,10 +2326,17 @@ function recoverSender(event: IpcMainInvokeEvent): RecoverSender | null {
   return { entry, win, host };
 }
 
-/** A recover view may drive the daemon only when main classifies its host local. */
+/**
+ * A recover view may drive the daemon only when main classifies its host
+ * local. A recover-URL sender that no longer resolves to a registered view
+ * (mid-teardown) is rejected outright — it never falls through to the
+ * normal-window welcome rule.
+ */
 async function isDaemonSender(event: IpcMainInvokeEvent): Promise<boolean> {
-  const sender = recoverSender(event);
-  if (sender) return await recoverKindFor(sender.host) === "local";
+  if (isRecoverSender(event)) {
+    const sender = recoverSender(event);
+    return sender !== null && await recoverKindFor(sender.host) === "local";
+  }
   if (!isWelcomeSender(event)) return false;
   return findViewByWebContentsId(views, event.sender.id) === null;
 }
@@ -2339,6 +2351,16 @@ async function isDaemonSender(event: IpcMainInvokeEvent): Promise<boolean> {
 function isHostsSender(event: IpcMainInvokeEvent): boolean {
   const url = event.senderFrame?.url;
   return url !== undefined && isAllowedNavigation(url);
+}
+
+/**
+ * `servers:*` mutators of OTHER registrations (reorder/remove/rename/set-url):
+ * the hosts allowlist minus recover mode. A recover page acts on its own
+ * failed host only through the sender-resolved `recover:*` bridge (with its
+ * in-page confirmation); it keeps list/switch/add.
+ */
+function isHostsMutationSender(event: IpcMainInvokeEvent): boolean {
+  return isHostsSender(event) && !isRecoverSender(event);
 }
 
 function parseAddPayload(value: unknown): { name: string; url: string } | null {
@@ -2530,8 +2552,10 @@ function registerIpcHandlers(): void {
     return switchToHost(win, result.host.id); // attaches the fresh view + rebuilds the menu
   });
 
+  // Normal-window add mode only: recover mode has no Cancel (its add form
+  // folds in place), so an in-view recover sender is refused.
   ipcMain.handle("welcome:cancel", (event): IpcResult => {
-    if (!isWelcomeSender(event)) return { ok: false, error: "Not allowed" };
+    if (!isWelcomeSender(event) || isRecoverSender(event)) return { ok: false, error: "Not allowed" };
     const win = senderWindow(event);
     if (win) showActive(win);
     return { ok: true };
@@ -2584,11 +2608,11 @@ function registerIpcHandlers(): void {
     const { host } = sender;
     const localOrigin = await localDaemonOrigin();
     let status: DaemonStatus | null = null;
-    if (process.platform !== "win32" && (host.remote === undefined || host.remote === "")) {
+    if (host.id !== DEV_HOST_ID && process.platform !== "win32" && (host.remote === undefined || host.remote === "")) {
       const probe = await probeDaemonStatus();
       if (probe.ok) status = probe.status;
     }
-    const facts = recoverFacts(host, process.platform, localOrigin, status);
+    const facts = recoverFacts({ ...host, devSentinel: host.id === DEV_HOST_ID }, process.platform, localOrigin, status);
     return {
       ok: true,
       state: {
@@ -2625,15 +2649,11 @@ function registerIpcHandlers(): void {
       return { ok: false, error: "Not allowed" };
     }
     const { win, host } = sender;
+    let autostartError: string | null = null;
     const started = await startAndConnectLocal(win, async (origin, _hostname) => {
       if (autostart === true) {
         const registered = await runRk(["daemon", "autostart", "on"], RK_DAEMON_TIMEOUT_MS);
-        if (!registered.ok) {
-          return {
-            ok: false,
-            error: `The daemon started, but start at login could not be enabled: ${registered.error}`,
-          };
-        }
+        if (!registered.ok) autostartError = registered.error;
       }
       const existing = findHostByOrigin(loadHosts(userDataDir()), origin);
       const target = existing && existing.id !== host.id ? existing : host;
@@ -2642,23 +2662,33 @@ function registerIpcHandlers(): void {
         if (switched.ok) reloadFailedView(win.id, target);
         return switched;
       }
-      if (host.id === DEV_HOST_ID) {
-        attachHostView(win, host, origin);
-        return { ok: true };
-      }
       if (target.url !== origin) {
         setHostUrl(userDataDir(), host.id, origin);
         hostProxyStates.delete(host.id);
         closeHostProxyListener(host.id);
         destroyHostViews(host.id);
         rebuildMenu();
-        attachHostView(win, host);
+        const updated = hostForView(host.id);
+        if (!updated) return { ok: false, error: "Unknown host" };
+        attachHostView(win, updated);
         return { ok: true };
       }
       const switched = switchToHost(win, host.id);
       if (switched.ok) reloadFailedView(win.id, host);
       return switched;
     });
+    // The daemon is healthy, so the page connects (and the health poll would
+    // navigate it away regardless) — an on-page error would be erased. The
+    // at-login failure is reported in a window-parented dialog instead,
+    // without undoing the successful start/connect.
+    if (started.ok && autostartError !== null && !win.isDestroyed()) {
+      void dialog.showMessageBox(win, {
+        type: "warning",
+        buttons: ["OK"],
+        message: "The daemon started, but start at login could not be enabled",
+        detail: autostartError,
+      });
+    }
     return started;
   });
 
@@ -2789,7 +2819,7 @@ function registerIpcHandlers(): void {
   // bindings. An unknown id is the store's no-op convention (still ok — the
   // rebuild is harmless), not an error.
   ipcMain.handle("servers:reorder", (event, payload: unknown): IpcResult => {
-    if (!isHostsSender(event)) return { ok: false, error: "Not allowed" };
+    if (!isHostsMutationSender(event)) return { ok: false, error: "Not allowed" };
     const parsed = parseReorderPayload(payload);
     if (!parsed) return { ok: false, error: "Invalid request" };
     moveHost(userDataDir(), parsed.id, parsed.toIndex);
@@ -2805,9 +2835,9 @@ function registerIpcHandlers(): void {
   // dialog here is that page's ONLY confirmation. User-cancel and an unknown
   // id both resolve ok — cancel is a successful no-op, matching reorder.
   ipcMain.handle("servers:remove", async (event, id: unknown): Promise<IpcResult> => {
-    if (!isHostsSender(event)) return { ok: false, error: "Not allowed" };
+    if (!isHostsMutationSender(event)) return { ok: false, error: "Not allowed" };
     if (typeof id !== "string") return { ok: false, error: "Invalid request" };
-    await confirmAndRemoveHost(id);
+    await confirmAndRemoveHost(id, senderWindow(event));
     return { ok: true };
   });
 
@@ -2818,7 +2848,7 @@ function registerIpcHandlers(): void {
   // strip a released page of its only confirmation — the two-sided skew
   // contract is why this is a new channel, not new semantics.
   ipcMain.handle("servers:remove-confirmed", (event, id: unknown): IpcResult => {
-    if (!isHostsSender(event)) return { ok: false, error: "Not allowed" };
+    if (!isHostsMutationSender(event)) return { ok: false, error: "Not allowed" };
     if (typeof id !== "string") return { ok: false, error: "Invalid request" };
     removeHostEverywhere(id);
     return { ok: true };
@@ -2829,7 +2859,7 @@ function registerIpcHandlers(): void {
   // committed rename rebuilds the menu unconditionally (unknown id and no-op
   // values included — the rebuild is harmless, the store no-ops).
   ipcMain.handle("servers:rename", (event, payload: unknown): IpcResult => {
-    if (!isHostsSender(event)) return { ok: false, error: "Not allowed" };
+    if (!isHostsMutationSender(event)) return { ok: false, error: "Not allowed" };
     const parsed = parseRenamePayload(payload);
     if (!parsed) return { ok: false, error: "Invalid request" };
     setHostName(userDataDir(), parsed.id, parsed.name);
@@ -2845,7 +2875,7 @@ function registerIpcHandlers(): void {
   // window re-attaches immediately so it never sits on a destroyed view. The
   // menu rebuild refreshes registered-origin-derived state everywhere.
   ipcMain.handle("servers:set-url", (event, payload: unknown): IpcResult => {
-    if (!isHostsSender(event)) return { ok: false, error: "Not allowed" };
+    if (!isHostsMutationSender(event)) return { ok: false, error: "Not allowed" };
     const parsed = parseSetUrlPayload(payload);
     if (!parsed) return { ok: false, error: "Invalid request" };
     const normalized = normalizeOrigin(parsed.url);

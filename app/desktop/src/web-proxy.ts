@@ -34,13 +34,13 @@ export function guestPartitionName(hostId: string): string {
 }
 
 /**
- * The mode derivation. The ordering MUST mirror `recoverKindFor` in
- * main.ts: a non-empty `remote` field marks the host REMOTE FIRST — an SSH
- * host's origin IS loopback (`http://127.0.0.1:<L>`, the tunnel's local
- * end), so any loopback test ahead of the remote check would misclassify
- * it `direct`. Only then does an exact `localDaemonOrigin()` match — or,
- * when the local origin is unavailable off Windows, a loopback origin —
- * classify local.
+ * The mode derivation deliberately differs from recovery's locality rule.
+ * Both classify a non-empty `remote` field REMOTE FIRST because an SSH host's
+ * origin IS loopback (`http://127.0.0.1:<L>`, the tunnel's local end). But
+ * guests are direct only for the exact configured daemon origin, or for a
+ * loopback origin when no configured answer exists off Windows; a loopback
+ * host on another port is probe-gated. Recovery instead treats every
+ * non-Windows loopback origin as this machine so stale ports get local help.
  */
 export function webProxyModeFor(
   host: { url: string; remote?: string },

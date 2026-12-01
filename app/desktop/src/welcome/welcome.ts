@@ -75,6 +75,7 @@ interface RecoverState {
     secondary: string | null;
     installCommand: string | null;
     checking: boolean;
+    busy: string | null;
   };
   cycleHint: string;
   canAutostart: boolean;
@@ -151,6 +152,7 @@ interface HostRow {
   name: string;
   origin: string;
   active: boolean;
+  current: boolean;
   accentColor: string | null;
   hint: string | null;
 }
@@ -472,6 +474,7 @@ function recoverStateOf(value: unknown): RecoverState | null {
     !("secondary" in copy) || !(copy.secondary === null || typeof copy.secondary === "string") ||
     !("installCommand" in copy) || !(copy.installCommand === null || typeof copy.installCommand === "string") ||
     !("checking" in copy) || typeof copy.checking !== "boolean" ||
+    !("busy" in copy) || !(copy.busy === null || typeof copy.busy === "string") ||
     !("cycleHint" in state) || typeof state.cycleHint !== "string" ||
     !("canAutostart" in state) || typeof state.canAutostart !== "boolean"
   ) return null;
@@ -496,6 +499,7 @@ function recoverStateOf(value: unknown): RecoverState | null {
       secondary: copy.secondary,
       installCommand: copy.installCommand,
       checking: copy.checking,
+      busy: copy.busy,
     },
     cycleHint: state.cycleHint,
     canAutostart: state.canAutostart,
@@ -621,6 +625,7 @@ function hostRowOf(value: unknown, index: number, platform: string): HostRow | n
     name: value.name,
     origin: hostOriginOf(value.url),
     active: "current" in value && value.current === true ? true : value.active,
+    current: "current" in value && value.current === true,
     accentColor: accent !== null && HOST_ACCENT_HEX.test(accent) ? accent : null,
     hint: hostAcceleratorHint(platform, index),
   };
@@ -773,7 +778,7 @@ function wireHostsSection(
       return; // a rejected invoke degrades to a hidden section
     }
     const listedRows = hostRowsOf(result, platform);
-    const hostRows = listedRows?.filter((row) => options.excludeCurrent !== true || !row.active) ?? null;
+    const hostRows = listedRows?.filter((row) => options.excludeCurrent !== true || !row.current) ?? null;
     if (hostRows === null) return;
     options.onCount?.(hostRows.length);
     for (const row of hostRows) {
@@ -959,8 +964,12 @@ function wireLocalSection(els: WelcomeElements, daemon: DaemonBridge, heading: s
  * (`connecting to buildbox… → opening tunnel on :3100…`). Success means main
  * is navigating this window away (switchToHost) — the rung stays busy.
  */
-function wireSshSection(els: WelcomeElements, remote: RemoteBridge): void {
-  els.sshSection.hidden = false;
+function wireSshSection(
+  els: WelcomeElements,
+  remote: RemoteBridge,
+  initiallyVisible: boolean = true,
+): void {
+  els.sshSection.hidden = !initiallyVisible;
 
   let busy = false;
   const chain: string[] = [];
@@ -1091,6 +1100,7 @@ function wireRecoverPage(
   state: RecoverState,
 ): void {
   document.body.classList.add("recover");
+  recover.other.append(els.sshSection, els.form);
   recover.welcomeTitle.hidden = true;
   recover.tagline.hidden = true;
   els.hostsSection.hidden = true;
@@ -1157,7 +1167,7 @@ function wireRecoverPage(
       return;
     }
     if (state.variant === "stopped" || state.variant === "stale-port") {
-      setBusy(true, "Starting the daemon…");
+      setBusy(true, state.copy.busy ?? undefined);
       finish(await bridge.useLocal(recover.autostartInput.checked));
       return;
     }
@@ -1166,11 +1176,11 @@ function wireRecoverPage(
         showError("Shell bridge unavailable");
         return;
       }
-      setBusy(true, "Restarting the daemon…");
+      setBusy(true, state.copy.busy ?? undefined);
       finish(await daemon.restart());
       return;
     }
-    setBusy(true, state.variant === "ssh" ? "Reconnecting…" : "Retrying…");
+    setBusy(true, state.copy.busy ?? undefined);
     finish(await bridge.retry());
   };
   recover.primary.addEventListener("click", () => { void runPrimary(); });
@@ -1180,15 +1190,17 @@ function wireRecoverPage(
     void bridge.retry().then((result) => finish(result));
   });
 
+  let addOpen = false;
   const setAddOpen = (open: boolean): void => {
-    if (getShellPlatform() === "win32") els.sshSection.hidden = true;
+    addOpen = open;
+    els.sshSection.hidden = getShellPlatform() === "win32" || !open;
     els.form.hidden = !open;
     recover.addToggle.textContent = open ? "− Fold add host" : "+ Add a host…";
     recover.addToggle.setAttribute("aria-expanded", String(open));
     if (open) els.urlInput.focus();
   };
   recover.addToggle.setAttribute("aria-expanded", "false");
-  recover.addToggle.addEventListener("click", () => setAddOpen(els.form.hidden === true));
+  recover.addToggle.addEventListener("click", () => setAddOpen(!addOpen));
 
   const setEditOpen = (open: boolean): void => {
     recover.editForm.hidden = !open;
@@ -1282,7 +1294,7 @@ function wireRecoverHealth(recover: RecoverElements, health: Record<string, bool
         wireRecoverPage(els, els.recover, recoverBridge, getDaemonBridge(), state);
         const remoteBridge = getRemoteBridge();
         if ((platform === "darwin" || platform === "linux") && remoteBridge) {
-          wireSshSection(els, remoteBridge);
+          wireSshSection(els, remoteBridge, false);
         }
         wireHostsSection(els, getServersBridge(), platform, {
           list: els.recover.otherList,
