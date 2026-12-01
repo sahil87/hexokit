@@ -105,6 +105,26 @@ var colorFamilyNames = func() map[string]bool {
 	return m
 }()
 
+// hostColorNames adds only the host-owned fixed cells and the three bare hues
+// absent from the shared palette. The numeric and shared-family aliases remain
+// valid for instance_color; other color settings keep using colorFamilyNames.
+var hostColorNames = func() map[string]bool {
+	m := make(map[string]bool, len(colorFamilyNames)+55)
+	for name := range colorFamilyNames {
+		m[name] = true
+	}
+	families := []string{"red", "orange", "amber", "lime", "green", "teal", "cyan", "blue", "violet", "purple", "magenta", "rose", "slate"}
+	for _, family := range families {
+		for step := 1; step <= 4; step++ {
+			m[fmt.Sprintf("%s-%d", family, step)] = true
+		}
+	}
+	for _, family := range []string{"cyan", "lime", "rose"} {
+		m[family] = true
+	}
+	return m
+}()
+
 // ValidateColorValue validates a swatch color value: an owned-palette family
 // name ("blue", optionally "-dark"-/"-light"-suffixed for the dark/light
 // shade) OR a legacy numeric descriptor — a single ANSI index ("4") or a
@@ -115,7 +135,17 @@ var colorFamilyNames = func() map[string]bool {
 // color handlers (constitution §I — input validated before it ever reaches
 // `tmux set-option` or the settings file).
 func ValidateColorValue(value string) string {
-	if colorFamilyNames[strings.TrimSpace(value)] {
+	return validateColorValue(value, colorFamilyNames)
+}
+
+// ValidateHostColorValue validates instance_color against the shared aliases
+// plus the enumerated fixed host cells. It never pattern-accepts cell names.
+func ValidateHostColorValue(value string) string {
+	return validateColorValue(value, hostColorNames)
+}
+
+func validateColorValue(value string, names map[string]bool) string {
+	if names[strings.TrimSpace(value)] {
 		return ""
 	}
 	_, msg := parseColorIndices(value)
@@ -162,7 +192,17 @@ func parseColorIndices(value string) ([]int, string) {
 // ~/.config/hexokit/config.yaml) and the tmux option readers to accept any
 // stored vocabulary on read and always normalize to the canonical string.
 func NormalizeColorValue(value string) (string, bool) {
-	if name := strings.TrimSpace(value); colorFamilyNames[name] {
+	return normalizeColorValue(value, colorFamilyNames)
+}
+
+// NormalizeHostColorValue is the tolerant instance_color read counterpart to
+// ValidateHostColorValue. Aliases keep their stored representation.
+func NormalizeHostColorValue(value string) (string, bool) {
+	return normalizeColorValue(value, hostColorNames)
+}
+
+func normalizeColorValue(value string, names map[string]bool) (string, bool) {
+	if name := strings.TrimSpace(value); names[name] {
 		return name, true
 	}
 	indices, msg := parseColorIndices(value)

@@ -16,54 +16,68 @@ import (
 	"rk/internal/validate"
 )
 
-// familyHexByValue maps every canonical color value that resolves to an owned
-// hue family/shade to its default-dark hex: the LEGACY numeric descriptors and
-// the family NAMES (both the normal-shade vocabulary — the frontend write seam
-// stores normal picks as legacy, but names are valid stored values too), plus
-// the "-dark"/"-light" shade variants (which have no legacy form and are
-// stored as names verbatim — see themes.ts HUE_FAMILIES / SHADE_DARK_SUFFIX /
-// SHADE_LIGHT_SUFFIX). A Dock icon is theme-independent, so the hexes are
-// frozen from the default-dark palette rather than derived per active theme:
-// each value is colorValueToHex(value, DEFAULT_DARK_THEME.palette) from
-// app/frontend/src/themes.ts — the OKLCH owned-family rendering at the
-// default-dark theme's mean L/C (L≈0.7059, C≈0.1470 over ansi[1..6]) in the
-// family's own hue (dark shade at mean-L − 0.14, light shade at mean-L +
-// 0.14 — the symmetric mirror), brought into the sRGB gamut by chroma
-// reduction.
-//
-// Descriptors that validate but map to no owned family (e.g. "7", "2+5")
-// deliberately resolve to nothing — mirroring the frontend's resolveFamily,
-// which renders no accent for values outside the 11 owned families.
-var familyHexByValue = map[string]string{
-	"1": "#ee7871", "red": "#ee7871", "red-dark": "#bd4c48", "red-light": "#feb8b2", // hue 25
-	"1+3": "#e58439", "orange": "#e58439", "orange-dark": "#b15c0e", "orange-light": "#febc8f", // hue 55
-	"3": "#c19b22", "amber": "#c19b22", "amber-dark": "#907204", "amber-light": "#f2c74a", // hue 90
-	"1+2": "#95ad33", "olive": "#95ad33", "olive-dark": "#6d8019", "olive-light": "#c0da64", // hue 120
-	"2": "#51b96d", "green": "#51b96d", "green-dark": "#198d44", "green-light": "#80e798", // hue 150
-	"6": "#00b9aa", "teal": "#00b9aa", "teal-dark": "#0f887e", "teal-light": "#16ebd9", // hue 185
-	"4": "#4fa5f8", "blue": "#4fa5f8", "blue-dark": "#1d79c8", "blue-light": "#a7d1fd", // hue 250
-	"4+5": "#7d9afb", "violet": "#7d9afb", "violet-dark": "#556ecc", "violet-light": "#b9cbff", // hue 270
-	"1+4": "#a08ef5", "purple": "#a08ef5", "purple-dark": "#7763c5", "purple-light": "#cbc4ff", // hue 290
-	"5": "#d37ccb", "magenta": "#d37ccb", "magenta-dark": "#a5519f", "magenta-light": "#feabf6", // hue 330
-	"3+4": "#95a2b0", "slate": "#95a2b0", "slate-dark": "#6b7885", "slate-light": "#c1cedd", // hue 250, near-neutral chroma
+// hostHexByCell mirrors configs/host-colors.json. Host identity colors are
+// fixed values: the Dock icon and favicon use the same hex as every square.
+var hostHexByCell = map[string]string{
+	"red-1": "#fdc2a5", "red-2": "#fd8079", "red-3": "#da534f", "red-4": "#b02a2d",
+	"orange-1": "#fec674", "orange-2": "#fa8927", "orange-3": "#ca6800", "orange-4": "#954d0c",
+	"amber-1": "#e4d530", "amber-2": "#d5a21b", "amber-3": "#a87f09", "amber-4": "#7e5e02",
+	"lime-1": "#90ec7e", "lime-2": "#9eb919", "lime-3": "#7c9206", "lime-4": "#5b6c00",
+	"green-1": "#40f3b0", "green-2": "#47c86e", "green-3": "#03a14a", "green-4": "#107737",
+	"teal-1": "#02f1d9", "teal-2": "#22c4b5", "teal-3": "#0e9b8f", "teal-4": "#04736a",
+	"cyan-1": "#0fecff", "cyan-2": "#23bedc", "cyan-3": "#0f96ae", "cyan-4": "#056f82",
+	"blue-1": "#92ddfe", "blue-2": "#61b0fe", "blue-3": "#1289e7", "blue-4": "#0765ae",
+	"violet-1": "#bcd1fe", "violet-2": "#98a2fd", "violet-3": "#7177ea", "violet-4": "#5152c1",
+	"purple-1": "#dfc3ff", "purple-2": "#c38efc", "purple-3": "#9e66d7", "purple-4": "#7a41af",
+	"magenta-1": "#feb6eb", "magenta-2": "#ea7dd5", "magenta-3": "#c158ae", "magenta-4": "#9a3289",
+	"rose-1": "#ffbcc9", "rose-2": "#fc7a9d", "rose-3": "#d55078", "rose-4": "#ac2856",
+	"slate-1": "#c7d2de", "slate-2": "#a2acb7", "slate-3": "#7d8792", "slate-4": "#5b646f",
 }
 
-// Resolve maps an instance-accent color-value descriptor to its owned-family
-// default-dark hex. The descriptor is normalized via
-// validate.NormalizeColorValue first (so "04" and " 1 + 3 " resolve like "4"
-// and "1+3", and family names trim to their verbatim form). Returns the
-// family/shade hex, the canonical descriptor (stable cache/URL key), and
-// ok=false when the value is malformed or owned by no family.
+var hostAliasHue = map[string]string{
+	"1": "red", "red": "red",
+	"1+3": "orange", "orange": "orange",
+	"3": "amber", "amber": "amber",
+	"1+2": "lime", "olive": "lime", "lime": "lime",
+	"2": "green", "green": "green",
+	"6": "teal", "teal": "teal",
+	"cyan": "cyan",
+	"4":    "blue", "blue": "blue",
+	"4+5": "violet", "violet": "violet",
+	"1+4": "purple", "purple": "purple",
+	"5": "magenta", "magenta": "magenta",
+	"rose": "rose",
+	"3+4":  "slate", "slate": "slate",
+}
+
+// Resolve maps a fixed cell or legacy alias to its pinned hex. The canonical
+// return preserves the normalized stored descriptor for stable cache keys.
 func Resolve(descriptor string) (hex string, canonical string, ok bool) {
-	normalized, valid := validate.NormalizeColorValue(descriptor)
+	normalized, valid := validate.NormalizeHostColorValue(descriptor)
 	if !valid {
 		return "", "", false
 	}
-	h, owned := familyHexByValue[normalized]
+	if hex, owned := hostHexByCell[normalized]; owned {
+		return hex, normalized, true
+	}
+	alias := normalized
+	step := 3
+	if strings.HasSuffix(alias, "-light") {
+		alias = strings.TrimSuffix(alias, "-light")
+		step = 2
+	} else if strings.HasSuffix(alias, "-dark") {
+		alias = strings.TrimSuffix(alias, "-dark")
+		step = 4
+	}
+	hue, owned := hostAliasHue[alias]
 	if !owned {
 		return "", "", false
 	}
-	return h, normalized, true
+	hex, owned = hostHexByCell[fmt.Sprintf("%s-%d", hue, step)]
+	if !owned {
+		return "", "", false
+	}
+	return hex, normalized, true
 }
 
 // Colorize ramp ("A — colorized logo"): each pixel's luminance picks a point

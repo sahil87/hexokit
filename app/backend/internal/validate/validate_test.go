@@ -1,6 +1,7 @@
 package validate
 
 import (
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -626,16 +627,51 @@ func TestNormalizeColorValue(t *testing.T) {
 		"bluish-light":  {"", false},
 		"blue-lite":     {"", false},
 		"Blue":          {"", false},
-		"":             {"", false},
-		"  ":           {"", false},
-		"99":           {"", false},
-		"1+2+3":        {"", false},
-		"x":            {"", false},
+		"":              {"", false},
+		"  ":            {"", false},
+		"99":            {"", false},
+		"1+2+3":         {"", false},
+		"x":             {"", false},
 	}
 	for in, exp := range cases {
 		got, ok := NormalizeColorValue(in)
 		if got != exp.want || ok != exp.ok {
 			t.Errorf("NormalizeColorValue(%q) = (%q, %v), want (%q, %v)", in, got, ok, exp.want, exp.ok)
+		}
+	}
+}
+
+func TestHostColorValue(t *testing.T) {
+	families := []string{"red", "orange", "amber", "lime", "green", "teal", "cyan", "blue", "violet", "purple", "magenta", "rose", "slate"}
+	for _, family := range families {
+		if msg := ValidateHostColorValue(family); msg != "" {
+			t.Errorf("ValidateHostColorValue(%q) = %q, want valid bare hue", family, msg)
+		}
+		for step := 1; step <= 4; step++ {
+			value := fmt.Sprintf("%s-%d", family, step)
+			if msg := ValidateHostColorValue(value); msg != "" {
+				t.Errorf("ValidateHostColorValue(%q) = %q, want valid", value, msg)
+			}
+			normalized, ok := NormalizeHostColorValue(" " + value + " ")
+			if !ok || normalized != value {
+				t.Errorf("NormalizeHostColorValue(%q) = (%q, %v), want (%q, true)", value, normalized, ok, value)
+			}
+			if msg := ValidateColorValue(value); msg == "" {
+				t.Errorf("ValidateColorValue(%q) accepted a host-only cell", value)
+			}
+		}
+	}
+	for _, value := range []string{"blue-0", "blue-5", "blue-light-2", "cyan-light", "rose-dark", "bluish-2", "Blue-2"} {
+		if msg := ValidateHostColorValue(value); msg == "" {
+			t.Errorf("ValidateHostColorValue(%q) = valid, want error", value)
+		}
+		if _, ok := NormalizeHostColorValue(value); ok {
+			t.Errorf("NormalizeHostColorValue(%q) = valid, want false", value)
+		}
+	}
+	for _, value := range []string{"4", "1+3", "olive-light", "slate-dark"} {
+		if msg := ValidateHostColorValue(value); msg != "" {
+			t.Errorf("ValidateHostColorValue(%q) rejected legacy alias: %q", value, msg)
 		}
 	}
 }

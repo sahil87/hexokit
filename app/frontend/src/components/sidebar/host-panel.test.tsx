@@ -134,14 +134,15 @@ describe("HostPanel metrics fallback (260720-zx4i)", () => {
 });
 
 describe("HostPanel instance accent (1etw)", () => {
-  it("tints the hostname with the accent stripe hex", () => {
+  it("keeps the hostname in plain primary text even with an accent", () => {
     renderPanel({
-      server: snapshot("tinted-host"),
+      server: snapshot("plain-host"),
       host: null,
       accent: accentValue({ color: "4", stripeHex: "#3355aa", washHex: "#111318" }),
     });
-    const name = screen.getByText("tinted-host");
-    expect(name).toHaveStyle({ color: "#3355aa" });
+    const name = screen.getByText("plain-host");
+    expect(name.className).toContain("text-text-primary");
+    expect(name.style.color).toBe("");
   });
 
   it("renders the hostname untinted when no accent is resolved", () => {
@@ -158,7 +159,7 @@ describe("HostPanel instance accent (1etw)", () => {
       accent: accentValue({ color: "4", stripeHex: "#3355aa", washHex: "#111318" }),
     });
     fireEvent.click(screen.getByLabelText("Set instance color"));
-    expect(screen.getByRole("option", { name: "Clear color" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "None" })).toBeInTheDocument();
   });
 
   it("a swatch pick writes through setColor and keeps the popover open (live toggling)", async () => {
@@ -169,17 +170,14 @@ describe("HostPanel instance accent (1etw)", () => {
       accent: accentValue({ color: "4", isExplicit: true, stripeHex: "#3355aa", setColor }),
     });
     fireEvent.click(screen.getByLabelText("Set instance color"));
-    // Pick the first color swatch (family/shade names are the option labels —
-    // exact match, since "Color red-dark" also exists in the 20-value grid).
-    fireEvent.click(screen.getByRole("option", { name: "Color red" }));
+    fireEvent.click(screen.getByRole("radio", { name: "red, mid-dark" }));
     expect(setColor).toHaveBeenCalledTimes(1);
-    // The popover maps family → legacy descriptor at its write seam ("red" → "1").
-    expect(setColor).toHaveBeenCalledWith("1");
+    expect(setColor).toHaveBeenCalledWith("red-3");
     // Selection does NOT dismiss (the picker's dismissal contract) — the ✕
     // cell is the explicit close.
-    expect(screen.getByRole("option", { name: "Clear color" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "None" })).toBeInTheDocument();
     fireEvent.click(screen.getByLabelText("Close picker"));
-    expect(screen.queryByRole("option", { name: "Clear color" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: "None" })).not.toBeInTheDocument();
   });
 
   it("Clear sends null (restores the hash default)", async () => {
@@ -190,7 +188,7 @@ describe("HostPanel instance accent (1etw)", () => {
       accent: accentValue({ color: "4", isExplicit: true, stripeHex: "#3355aa", setColor }),
     });
     fireEvent.click(screen.getByLabelText("Set instance color"));
-    fireEvent.click(screen.getByRole("option", { name: "Clear color" }));
+    fireEvent.click(screen.getByRole("radio", { name: "None" }));
     expect(setColor).toHaveBeenCalledWith(null);
   });
 

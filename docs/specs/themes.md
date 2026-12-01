@@ -72,12 +72,12 @@ The 11 CSS custom properties are derived, not stored:
 Sidebar rows and server tiles carry a user-assignable color. Rather than deriving
 that color from the active theme's ANSI palette (which made a "orange" label read
 tan-gray on one theme and brownish-pink on another, and capped the set at what
-ANSI offers), HexoKit owns **10 fixed hue families** and *adapts* them to the
+ANSI offers), HexoKit owns **11 fixed hue families** and *adapts* them to the
 theme so hue identity stays stable while the colors still feel native.
 
 ### Owned hue families
 
-Ten families are defined by fixed **OKLCH hue angle**, placed non-uniformly —
+Eleven families are defined by fixed **OKLCH hue angle**, placed non-uniformly —
 tight through the discriminable red→amber region, with the large gap parked in
 teal→blue where human hue discrimination is weakest:
 
@@ -90,6 +90,7 @@ teal→blue where human hue discrimination is weakest:
 | green | 150° | anchor: done/good | `2` |
 | teal | 185° | quiet | `6` |
 | blue | 250° | anchor: default/info | `4` |
+| violet | 270° | quiet | `4+5` |
 | purple | 290° | quiet | `1+4` |
 | magenta | 330° | quiet | `5` |
 | slate | 250° (chroma-floored) | neutral: parked/archived | `3+4` |
@@ -142,7 +143,45 @@ axis above), so non-normal shade picks store verbatim. Family names
 (`"orange"`) are frontend-side read aliases. No storage, API, or migration
 change for pre-existing colors.
 
-### Axis split
+## Host Color System — Fixed Identity Palette
+
+Host identity colors are separate from the row/group/workspace colors above. A host color identifies one HexoKit instance in the desktop titlebar strip, browser top-bar stripe/wash, HOST-panel picker, and PWA icon tint. It is **fixed and theme-independent**: the active theme never changes its lightness, chroma, hue, or contrast. Row, group, and workspace colors remain theme-adapted.
+
+### Cells and stored values
+
+`configs/host-colors.json` pins 13 hue columns × four lightness steps = **52 cells**. New selections store `{hue}-{step}` (for example `blue-2`), with step 1 lightest and step 4 darkest. The canonical hexes are:
+
+| Hue | 1 · light (L 0.86) | 2 · mid-light (L 0.74) | 3 · mid-dark (L 0.62) | 4 · dark (L 0.50) |
+|-----|--------------------|------------------------|-----------------------|-------------------|
+| red | `#fdc2a5` | `#fd8079` | `#da534f` | `#b02a2d` |
+| orange | `#fec674` | `#fa8927` | `#ca6800` | `#954d0c` |
+| amber | `#e4d530` | `#d5a21b` | `#a87f09` | `#7e5e02` |
+| lime | `#90ec7e` | `#9eb919` | `#7c9206` | `#5b6c00` |
+| green | `#40f3b0` | `#47c86e` | `#03a14a` | `#107737` |
+| teal | `#02f1d9` | `#22c4b5` | `#0e9b8f` | `#04736a` |
+| cyan | `#0fecff` | `#23bedc` | `#0f96ae` | `#056f82` |
+| blue | `#92ddfe` | `#61b0fe` | `#1289e7` | `#0765ae` |
+| violet | `#bcd1fe` | `#98a2fd` | `#7177ea` | `#5152c1` |
+| purple | `#dfc3ff` | `#c38efc` | `#9e66d7` | `#7a41af` |
+| magenta | `#feb6eb` | `#ea7dd5` | `#c158ae` | `#9a3289` |
+| rose | `#ffbcc9` | `#fc7a9d` | `#d55078` | `#ac2856` |
+| slate | `#c7d2de` | `#a2acb7` | `#7d8792` | `#5b646f` |
+
+The light row's hue angles are tuned to keep adjacent chromatic hues separated; the unit test reports the minimum OKLab ΔE×100 per step and requires at least 4.0 for the light row. Other rows retain the design-study values.
+
+Existing `instance_color` values need no migration and are never rewritten until the user picks again. Bare family names and owned legacy indices/blends map to step 3, `-light` maps to step 2, `-dark` maps to step 4, and `olive` maps to `lime`. For example, `blue`, `4`, and `blue-dark` resolve to `blue-3` and `blue-4` respectively; `1+2` resolves to `lime-3`. Legacy descriptors owned by no family, such as `7` or `2+5`, remain colorless. Backend acceptance uses a host-only enumerated superset, leaving window/session/server color validation unchanged.
+
+### Rendering and picker behavior
+
+`stripeHex` is the exact pinned cell hex in both browser and shell. The top-bar wash and titlebar tint still blend that fixed hex into theme chrome; only those backgrounds vary with the theme. The PWA icon uses the same hex through the mirrored Go palette. The HOST-panel hostname remains normal primary text—host color is never a text color.
+
+A colored square or picker cell whose WCAG contrast against current chrome is below **2:1** gets a **1px inset outline**: `rgba(255,255,255,.45)` on dark chrome or `rgba(0,0,0,.35)` on light chrome. The fill never changes. Strip digits retain hover/key-hint/drag-only visibility and choose black or white ink from the fixed fill.
+
+Settings → Appearance → Host color and the HOST-panel popover share the hue × step radio grid, exact alias selection, canonical writes, and None. Settings also shows a real-size whole-strip preview. In the desktop shell, cells used by other connected hosts carry their strip numbers; choosing the exact same cell shows a non-blocking clash advisory. Same hue at a different step is intentional and is not a clash. Cached hexes map to exact cells first, then to the nearest cell by full OKLab distance. Narrow layouts contain grid scrolling without page-level horizontal overflow.
+
+A host opened in the desktop shell with an authoritative empty `instance_color` receives one uniformly random cell through the existing settings API. This blind assignment never overwrites an existing or user-selected value. Browser-only hosts remain colorless until the user picks a color.
+
+## Row Color Axis Split
 
 The row's visual axes are split so labeling and selection never share a channel:
 
@@ -235,6 +274,8 @@ combination.
 
 ```
 configs/themes.json                          # Theme palette definitions (data only)
+configs/host-colors.json                     # Fixed host identity cells (data only)
+app/frontend/src/lib/host-colors.ts          # Host descriptors, fixed cells, clash and square helpers
 app/frontend/src/themes.ts                   # Types, derivation functions, re-exports THEMES
 app/frontend/scripts/import-theme.ts         # Import script for adding themes
 app/frontend/src/contexts/theme-context.tsx   # React context (state, preview, persistence)

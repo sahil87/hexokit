@@ -8,8 +8,8 @@ import { setShellAccent } from "@/lib/shell";
  * persisted per host for the host-switcher's edge bars. Renders nothing;
  * callers gate the mount on `isShell()` (no-op in browsers).
  *
- * Reports `stripeHex` — the contrast-guarded hex the top-bar stripe and HOST
- * hostname tint already use — NOT `titlebarHex`: the theme-color meta the
+ * Reports `stripeHex` — the exact fixed host-cell hex — NOT `titlebarHex`:
+ * the theme-color meta the
  * shell also observes carries only a 35% background blend, which is exactly
  * the muted-edge-bar defect this reporter fixes. The shell demotes its
  * theme-color capture to an older-SPA fallback once this report arrives.

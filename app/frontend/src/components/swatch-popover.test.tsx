@@ -699,8 +699,6 @@ describe("SwatchPopover", () => {
   });
 });
 
-// The instance-accent ("Host color") pickers narrow the color band to the
-// well-separated hue set: one row of normal shades, nothing else changes.
 describe("SwatchPopover hostColorSet", () => {
   beforeEach(() => {
     mockMatchMedia();
@@ -710,36 +708,35 @@ describe("SwatchPopover hostColorSet", () => {
     vi.unstubAllGlobals();
   });
 
-  it("offers only the nine Host color hues (normal shade), plus the clear cells and ✕", () => {
+  it("offers the compact 52-cell grid plus None and ✕", () => {
     renderWithTheme(<SwatchPopover hostColorSet onSelect={vi.fn()} onClose={vi.fn()} />);
-    const swatches = screen
-      .getAllByRole("option")
-      .map((el) => el.getAttribute("data-color-value"))
-      .filter((v): v is string => v !== null);
-    expect(swatches).toEqual(["purple", "violet", "blue", "red", "green", "teal", "magenta", "slate", "amber"]);
-    // 9 swatches + color header − + panel − + ✕.
-    expect(screen.getAllByRole("option")).toHaveLength(12);
+    expect(screen.getAllByRole("radio")).toHaveLength(53);
+    expect(screen.getByRole("radio", { name: "None" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Close picker" })).toBeInTheDocument();
   });
 
-  it("writes the legacy descriptor — violet is 4+5", () => {
+  it("writes the canonical cell descriptor", () => {
     const onSelect = vi.fn();
     renderWithTheme(<SwatchPopover hostColorSet onSelect={onSelect} onClose={vi.fn()} />);
-    fireEvent.click(screen.getByRole("option", { name: "Color violet" }));
-    expect(onSelect).toHaveBeenCalledWith("4+5");
+    fireEvent.click(screen.getByRole("radio", { name: "violet, mid-dark" }));
+    expect(onSelect).toHaveBeenCalledWith("violet-3");
   });
 
-  it("highlights the nearest member for an out-of-set stored value", () => {
+  it("highlights the exact cell for a legacy stored value", () => {
     renderWithTheme(<SwatchPopover hostColorSet selectedColor="1+3" onSelect={vi.fn()} onClose={vi.fn()} />);
-    expect(screen.getByRole("option", { name: "Color red" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("radio", { name: "orange, mid-dark" })).toHaveAttribute("aria-checked", "true");
   });
 
-  it("arrow keys walk the single color row", () => {
+  it("arrow keys walk hue and step cells from the focused selection", () => {
     const onSelect = vi.fn();
-    renderWithTheme(<SwatchPopover hostColorSet onSelect={onSelect} onClose={vi.fn()} />);
-    const listbox = screen.getByRole("listbox");
-    fireEvent.keyDown(listbox, { key: "ArrowDown" });
-    fireEvent.keyDown(listbox, { key: "ArrowRight" });
-    fireEvent.keyDown(listbox, { key: "Enter" });
-    expect(onSelect).toHaveBeenLastCalledWith("4+5");
+    renderWithTheme(<SwatchPopover hostColorSet selectedColor="red-1" onSelect={onSelect} onClose={vi.fn()} />);
+    const red = screen.getByRole("radio", { name: "red, light" });
+    fireEvent.keyDown(red, { key: "ArrowRight" });
+    const orange = screen.getByRole("radio", { name: "orange, light" });
+    fireEvent.keyDown(orange, { key: "ArrowDown" });
+    const next = screen.getByRole("radio", { name: "orange, mid-light" });
+    expect(next).toHaveFocus();
+    fireEvent.click(next);
+    expect(onSelect).toHaveBeenLastCalledWith("orange-2");
   });
 });

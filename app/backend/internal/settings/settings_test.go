@@ -305,6 +305,8 @@ func TestParseOptionalSettings(t *testing.T) {
 			{"instance_color: \"1+3\"\n", "1+3"},
 			{"instance_color: 4\n", "4"},
 			{"instance_color: \"01\"\n", "1"},
+			{"instance_color: \"cyan-1\"\n", "cyan-1"},
+			{"instance_color: \"blue-5\"\n", ""},
 			{"instance_color: \"99\"\n", ""},
 			{"instance_color: \"1+2+3\"\n", ""},
 			{"theme: system\n", ""},

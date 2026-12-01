@@ -1,6 +1,10 @@
 import { forwardRef, useCallback, useImperativeHandle, useRef, useState } from "react";
-import type { CSSProperties, KeyboardEvent, PointerEvent } from "react";
+import type { KeyboardEvent, PointerEvent } from "react";
 import type { ShellServer } from "@/lib/shell";
+import { useTheme } from "@/contexts/theme-context";
+import { hostColorInk, hostColorOutline } from "@/lib/host-colors";
+import { deriveUIColors } from "@/themes";
+import type { CssVarStyle } from "@/lib/shell-strip";
 import {
   DRAG_THRESHOLD_PX,
   dragTarget,
@@ -67,6 +71,8 @@ export const HostSquares = forwardRef<HostSquaresHandle, HostSquaresProps>(funct
   ref,
 ) {
   const rows = shellHostMenuRows(servers, platform);
+  const { theme } = useTheme();
+  const chrome = deriveUIColors(theme.palette, theme.category).bgChrome;
   const containerRef = useRef<HTMLDivElement>(null);
   const [seatId, setSeatId] = useState<string | null>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
@@ -223,8 +229,13 @@ export const HostSquares = forwardRef<HostSquaresHandle, HostSquaresProps>(funct
         const slot = drag ? slotWhileDragging(i, drag.from, drag.to) : i;
         const digit = squareDigit(slot);
         const color = row.active ? (selfColor ?? row.accentColor) : row.accentColor;
-        const style: CSSProperties = {};
-        if (color !== null) style.backgroundColor = color;
+        const style: CssVarStyle = {};
+        if (color !== null) {
+          style.backgroundColor = color;
+          style.color = hostColorInk(color);
+          const outline = hostColorOutline(color, chrome);
+          if (outline !== null) style["--rk-sq-outline"] = outline;
+        }
         if (drag) {
           style.transform = dragging
             ? `translateX(${drag.offset}px)`

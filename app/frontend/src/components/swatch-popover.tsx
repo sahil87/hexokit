@@ -15,7 +15,7 @@ import {
   formatColorValue,
   familyToLegacy,
 } from "@/themes";
-import { HOST_COLOR_FAMILIES, snapHostColor } from "@/lib/host-colors";
+import { HostSwatchPopover } from "@/components/host-swatch-popover";
 
 /** The popover's fixed width — must match the container's `w-[190px]` class.
  *  Anchored mounts clamp their placement with it. */
@@ -53,14 +53,9 @@ export type SwatchPopoverProps = {
    *  itself has no picker affordance). */
   selectedFlair?: string;
   onSelectFlair?: (flair: string) => void;
-  /** Host color mode (the instance accent pickers): the color band narrows to
-   *  the well-separated Host color hue set, normal shade only, in one row; a
-   *  stored value outside the set highlights its nearest member. */
+  /** Host mode uses the fixed 52-cell grid instead of theme-adapted row tints. */
   hostColorSet?: boolean;
 };
-
-/** The Host color band: the set's hues in one row (normal shades only). */
-const HOST_COLOR_ROW: readonly string[] = HOST_COLOR_FAMILIES;
 
 /** Cell geometry: every band cell is an 18px square on a 3px gap on fine
  *  pointers — a documented dense-picker exception to the 24px fine tappable
@@ -152,14 +147,26 @@ function BandHeader({
   );
 }
 
-export function SwatchPopover({
+export function SwatchPopover(props: SwatchPopoverProps) {
+  if (props.hostColorSet) {
+    return (
+      <HostSwatchPopover
+        selectedColor={props.selectedColor}
+        onSelect={props.onSelect}
+        onClose={props.onClose}
+      />
+    );
+  }
+  return <LabelSwatchPopover {...props} />;
+}
+
+function LabelSwatchPopover({
   selectedColor,
   onSelect,
   onClose,
   rowName,
   selectedFlair,
   onSelectFlair,
-  hostColorSet = false,
 }: SwatchPopoverProps) {
   const { theme } = useTheme();
   // Mounts only while open, so the registration is unconditional — popovers
@@ -184,13 +191,10 @@ export function SwatchPopover({
   // Normalize the selection to its canonical display value so a legacy-stored
   // value ("1+3") highlights its family swatch and a dark-stored value
   // highlights the DARK swatch (not its normal sibling).
-  const parsedSelected = parseColorValue(hostColorSet ? snapHostColor(selectedColor) : selectedColor);
+  const parsedSelected = parseColorValue(selectedColor);
   const selectedValue = parsedSelected ? formatColorValue(parsedSelected) : undefined;
-  // The color band's rows (light/normal/dark, or the single Host color row).
-  const colorRows: readonly (readonly string[])[] = hostColorSet
-    ? [HOST_COLOR_ROW]
-    : [COLOR_ROW_LIGHT, COLOR_ROW_NORMAL, COLOR_ROW_DARK];
-  const colorValues: readonly string[] = hostColorSet ? HOST_COLOR_ROW : PICKER_COLOR_VALUES;
+  const colorRows: readonly (readonly string[])[] = [COLOR_ROW_LIGHT, COLOR_ROW_NORMAL, COLOR_ROW_DARK];
+  const colorValues: readonly string[] = PICKER_COLOR_VALUES;
 
   // Preview state for the band cells + composite preview row. A pick updates
   // the local override so the previews repaint immediately regardless of
@@ -250,11 +254,9 @@ export function SwatchPopover({
     const rows: string[][] = [
       [cellId("clear-all"), cellId("close")],
       [cellId("clear-color")],
-      ...(hostColorSet
-        ? [HOST_COLOR_ROW.map((v) => cellId("color", v))]
-        : [COLOR_ROW_LIGHT, COLOR_ROW_NORMAL, COLOR_ROW_DARK].map((row) =>
-            row.map((v) => cellId("color", v)),
-          )),
+      ...[COLOR_ROW_LIGHT, COLOR_ROW_NORMAL, COLOR_ROW_DARK].map((row) =>
+        row.map((v) => cellId("color", v)),
+      ),
     ];
     if (showFlair) {
       rows.push(
@@ -264,7 +266,7 @@ export function SwatchPopover({
       );
     }
     return rows;
-  }, [showFlair, hostColorSet]);
+  }, [showFlair]);
 
   // Initial focus FOLLOWS SELECTION: the selected swatch, or the color band's
   // header − clear cell when uncolored — never an arbitrary swatch, whose focus ring
@@ -514,11 +516,7 @@ export function SwatchPopover({
       <div className="rk-band-fade">
         <div className="rk-band-scroll">
           <div
-            className={`grid grid-flow-col ${
-              hostColorSet
-                ? "grid-rows-[18px] coarse:grid-rows-[28px]"
-                : "grid-rows-[18px_18px_18px] coarse:grid-rows-[28px_28px_28px]"
-            } auto-cols-[18px] coarse:auto-cols-[28px] gap-[3px] w-max`}
+            className="grid grid-flow-col grid-rows-[18px_18px_18px] coarse:grid-rows-[28px_28px_28px] auto-cols-[18px] coarse:auto-cols-[28px] gap-[3px] w-max"
           >
             {colorValues.map((value) => {
               const tint = rowTints.get(value);

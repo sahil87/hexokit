@@ -1,11 +1,6 @@
-import {
-  adjustBorderForContrast,
-  blendHex,
-  colorValueToHex,
-  deriveUIColors,
-  BORDER_MIN_CONTRAST,
-} from "@/themes";
+import { blendHex, deriveUIColors } from "@/themes";
 import type { Theme } from "@/themes";
+import { resolveHostColor } from "@/lib/host-colors";
 
 /**
  * Instance accent ("host color") primitives — pure helpers shared by the
@@ -15,11 +10,9 @@ import type { Theme } from "@/themes";
  *
  * The accent is a property of the INSTANCE (stored on its host in
  * ~/.config/hexokit/config.yaml `instance_color`), not the viewer — every
- * device viewing
- * the instance sees the same accent. Resolution order: explicit setting →
- * localStorage echo (paint cache only, never authoritative) → none. There is
- * no derived default: a fresh instance starts with no accent until the user
- * picks one.
+ * device viewing the instance sees the same accent. Resolution order: explicit
+ * setting → localStorage echo (paint cache only) → none in a browser, or one
+ * random fixed cell after an authoritative empty read in the desktop shell.
  */
 
 /** localStorage key echoing the resolved accent (paint cache only). The value
@@ -71,27 +64,19 @@ export function writeInstanceColorEcho(echo: InstanceColorEcho | null): void {
   }
 }
 
-/** Theme-derived hexes for the accent surfaces: `stripeHex` is the
- *  contrast-guarded family hex (top-bar stripe and HOST hostname tint),
- *  `washHex` the subtle top-bar background blend, and `titlebarHex` the
- *  slightly stronger blend that becomes the theme-color meta content (the
- *  installed-PWA titlebar tint — subtle wash above, full-brightness stripe
- *  below). All three blend/guard against the CHROME hex, not the terminal
- *  background: every accent surface (wash, titlebar band, stripe) renders on
- *  the chrome material, so the chrome is their truthful neighbor. Accepts
- *  family names and legacy descriptors incl. blends ("1+3") via the
- *  owned-family mapping. Null when the value maps to no owned family. */
+/** Fixed host cell for the stripe; theme chrome only affects the two blends.
+ *  Aliases resolve to their exact cell and unknown descriptors yield null. */
 export function deriveAccentHexes(
   value: string,
   theme: Theme,
 ): { stripeHex: string; washHex: string; titlebarHex: string } | null {
-  const src = colorValueToHex(value, theme.palette);
-  if (src == null) return null;
+  const cell = resolveHostColor(value);
+  if (cell == null) return null;
   const bg = deriveUIColors(theme.palette, theme.category).bgChrome;
   return {
-    stripeHex: adjustBorderForContrast(src, bg, theme.category === "dark", BORDER_MIN_CONTRAST),
-    washHex: blendHex(src, bg, INSTANCE_WASH_RATIO),
-    titlebarHex: blendHex(src, bg, INSTANCE_TITLEBAR_RATIO),
+    stripeHex: cell.hex,
+    washHex: blendHex(cell.hex, bg, INSTANCE_WASH_RATIO),
+    titlebarHex: blendHex(cell.hex, bg, INSTANCE_TITLEBAR_RATIO),
   };
 }
 

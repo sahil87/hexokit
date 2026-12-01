@@ -462,20 +462,20 @@ var registry = []registryEntry{
 	},
 	{
 		key: "instance_color", kind: "color", def: "",
-		desc:     "Per-instance accent color descriptor (\"4\" for one ANSI index, \"1+3\" for a two-hue blend).",
+		desc:     "Fixed host color cell (for example \"blue-2\") or a legacy family/index alias.",
 		category: "appearance", ui: true, live: true,
 		// Tolerant read: accept a legacy bare integer OR the quoted string
 		// descriptor ("1+3"); normalize and drop anything malformed.
 		parse: func(s *Settings, value string) {
 			colorStr := strings.Trim(value, "\"")
-			if normalized, ok := validate.NormalizeColorValue(colorStr); ok {
+			if normalized, ok := validate.NormalizeHostColorValue(colorStr); ok {
 				s.InstanceColor = normalized
 			}
 		},
 		// Always quoted so a blend ("1+3") round-trips unambiguously.
 		serialize: quotedScalar("instance_color", func(s *Settings) *string { return &s.InstanceColor }),
 		read:      emptyableString(func(s *Settings) *string { return &s.InstanceColor }),
-		apply:     validatedScalar(func(s *Settings) *string { return &s.InstanceColor }, validate.ValidateColorValue, ""),
+		apply:     validatedScalar(func(s *Settings) *string { return &s.InstanceColor }, validate.ValidateHostColorValue, ""),
 	},
 	{
 		key: "ssh_host", kind: "string", def: "",

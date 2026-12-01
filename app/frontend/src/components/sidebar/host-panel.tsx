@@ -18,10 +18,8 @@ export function HostPanel() {
   const hostMetrics = useHostMetrics();
   const metrics = serverMetrics ?? hostMetrics;
 
-  // Instance accent (1etw): the hostname carries the instance's accent color
-  // and the header hosts the accent picker — the HOST panel is the "which
-  // run-kit instance is this" surface (server colors own the sidebar rows).
-  const { color, isExplicit, stripeHex, setColor } = useInstanceAccent();
+  // The header hosts the host-color picker; the hostname stays plain text.
+  const { color, isExplicit, setColor } = useInstanceAccent();
 
   // Instance display name (o7q8): the header line prefers the settings
   // override over the metrics-reported hostname. The accent hash + SSH
@@ -41,7 +39,7 @@ export function HostPanel() {
       return;
     }
     const rect = paletteBtnRef.current.getBoundingClientRect();
-    const approxPopoverHeight = 110; // color-only grid — used ONLY to pick the branch
+    const approxPopoverHeight = 160; // compact four-step grid — used ONLY to pick the branch
     const below = rect.bottom + 4;
     const fitsBelow = below + approxPopoverHeight <= window.innerHeight;
     const left = Math.max(4, Math.min(rect.left, window.innerWidth - SWATCH_POPOVER_WIDTH - 4));
@@ -61,10 +59,7 @@ export function HostPanel() {
   // `setChromeConnected(slice.isConnected)`), and the old "SSE" wording
   // predated the /ws/state socket.
   const hostnameHeader = metrics ? (
-    <span
-      className={`truncate font-mono ${stripeHex ? "" : "text-text-primary"}`}
-      style={stripeHex ? { color: stripeHex } : undefined}
-    >
+    <span className="truncate font-mono text-text-primary">
       {instanceName ?? metrics.hostname}
     </span>
   ) : null;
