@@ -259,6 +259,9 @@ function getServerGroupHeader(name: string): HTMLElement | null {
 
 beforeEach(() => {
   localStorage.clear();
+  // Fixtures exercise the multi-server tree, so seed scope `all`; the
+  // sessions-scope tests clear or override this to cover the `current` default.
+  localStorage.setItem("hexokit-panel-sessions-scope", "all");
   resetAgentPresetCache();
   vi.mocked(getFabConfig).mockResolvedValue({ installed: false });
   vi.mocked(setServerAgentPreset).mockResolvedValue({ ok: true });
@@ -299,8 +302,18 @@ describe("Sidebar — sessions-pane scope (hexokit-panel-sessions-scope)", () =>
     expect(screen.queryByTestId("marker-strip")).toBeNull();
   });
 
-  it("renders all ServerGroups by default (scope `all`, no stored value)", () => {
-    renderSidebar();
+  it("renders only the current server's ServerGroup by default (scope `current`, no stored value)", () => {
+    localStorage.removeItem("hexokit-panel-sessions-scope");
+    renderSidebar({ currentServer: "primary" });
+
+    expect(getServerGroupHeader("primary")).toBeInTheDocument();
+    expect(getServerGroupHeader("alpha")).not.toBeInTheDocument();
+    expect(getServerGroupHeader("beta")).not.toBeInTheDocument();
+    expect(getScopeChip()).toHaveTextContent("CUR");
+  });
+
+  it("renders all ServerGroups in `all` scope", () => {
+    renderSidebar({ currentServer: "primary" });
 
     expect(getServerGroupHeader("primary")).toBeInTheDocument();
     expect(getServerGroupHeader("alpha")).toBeInTheDocument();
@@ -344,13 +357,13 @@ describe("Sidebar — sessions-pane scope (hexokit-panel-sessions-scope)", () =>
     expect(getServerGroupHeader("beta")).toBeInTheDocument();
   });
 
-  it("treats an unrecognized stored scope value as `all`", () => {
+  it("treats an unrecognized stored scope value as `current`", () => {
     localStorage.setItem("hexokit-panel-sessions-scope", "bogus");
     renderSidebar({ currentServer: "primary" });
 
     expect(getServerGroupHeader("primary")).toBeInTheDocument();
-    expect(getServerGroupHeader("alpha")).toBeInTheDocument();
-    expect(getScopeChip()).toHaveTextContent("ALL");
+    expect(getServerGroupHeader("alpha")).not.toBeInTheDocument();
+    expect(getScopeChip()).toHaveTextContent("CUR");
   });
 
   it("does not overwrite persisted per-server collapse keys when force-opening the current group", () => {

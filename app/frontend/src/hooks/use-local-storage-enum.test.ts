@@ -70,17 +70,17 @@ describe("useLocalStorageEnum", () => {
 });
 
 describe("useSessionsScope", () => {
-  it("defaults to 'all' and persists under hexokit-panel-sessions-scope", () => {
+  it("defaults to 'current' and persists under hexokit-panel-sessions-scope", () => {
     const { result } = renderHook(() => useSessionsScope());
-    expect(result.current[0]).toBe("all");
+    expect(result.current[0]).toBe("current");
 
-    act(() => result.current[1]("current"));
-    expect(localStorage.getItem(SESSIONS_SCOPE_KEY)).toBe("current");
+    act(() => result.current[1]("all"));
+    expect(localStorage.getItem(SESSIONS_SCOPE_KEY)).toBe("all");
   });
 
-  it("treats an unrecognized stored scope as 'all'", () => {
+  it("treats an unrecognized stored scope as 'current'", () => {
     localStorage.setItem(SESSIONS_SCOPE_KEY, "everything");
     const { result } = renderHook(() => useSessionsScope());
-    expect(result.current[0]).toBe("all");
+    expect(result.current[0]).toBe("current");
   });
 });
