@@ -390,3 +390,40 @@ export function nextLoadFailed(prev: boolean, event: LoadFlagEvent): boolean {
       return prev;
   }
 }
+
+// ─── Host load watchdog (black-holed hosts) ──────────────────────────────────
+
+/**
+ * How long a host view's main-frame navigation may go without committing
+ * before the shell abandons it for the recover page. A host that silently
+ * drops packets (powered off, firewalled) otherwise leaves the window blank
+ * until Chromium's own TCP connect timeout — 30–60 s. A live server commits
+ * on its first response headers, far inside this budget.
+ */
+export const HOST_LOAD_TIMEOUT_MS = 8000;
+
+/** Chromium's ERR_TIMED_OUT — the code recorded for a watchdog-abandoned load. */
+export const ERR_TIMED_OUT = -7;
+
+/** The `did-start-navigation` fields the watchdog arms on. */
+export interface NavigationStart {
+  url: string;
+  isMainFrame: boolean;
+  isSameDocument: boolean;
+}
+
+/**
+ * Whether a host view's navigation start arms the load watchdog: a
+ * cross-document main-frame navigation to an http(s) origin. Same-document
+ * (SPA history) navigations, subframes and the shell's own file:// recover
+ * page never arm it.
+ */
+export function watchesHostLoad(nav: NavigationStart): boolean {
+  if (!nav.isMainFrame || nav.isSameDocument) return false;
+  try {
+    const protocol = new URL(nav.url).protocol;
+    return protocol === "http:" || protocol === "https:";
+  } catch {
+    return false;
+  }
+}

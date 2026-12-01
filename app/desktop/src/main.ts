@@ -145,8 +145,10 @@ import {
   deactivateViews,
   emptyViews,
   ERR_ABORTED,
+  ERR_TIMED_OUT,
   findViewByWebContentsId,
   getView,
+  HOST_LOAD_TIMEOUT_MS,
   hostNameplate,
   LoadFlagEvent,
   nextLoadFailed,
@@ -159,6 +161,7 @@ import {
   switchPaint,
   ViewEntry,
   ViewsState,
+  watchesHostLoad,
 } from "./views";
 import { loadPrefs, setPref } from "./prefs";
 import {
@@ -1034,12 +1037,37 @@ function createHostView(win: BrowserWindow, hostId: string): WebContentsView {
   const applyLoadFlag = (event: LoadFlagEvent): void => {
     viewLoadFailed.set(key, nextLoadFailed(viewLoadFailed.get(key) === true, event));
   };
+  // The pending main-frame load's watchdog timer (see did-start-navigation).
+  let loadWatchdog: NodeJS.Timeout | null = null;
+  const disarmLoadWatchdog = (): void => {
+    if (loadWatchdog !== null) clearTimeout(loadWatchdog);
+    loadWatchdog = null;
+  };
   contents.on("did-fail-load", (_event, errorCode, _desc, _url, isMainFrame) => {
+    if (isMainFrame) disarmLoadWatchdog();
     applyLoadFlag({ kind: "did-fail-load", isMainFrame, errorCode });
     if (isMainFrame && errorCode !== ERR_ABORTED) {
       void showDeadHostRecover(windowId, hostId, contents);
     }
   });
+
+  // Load watchdog: a black-holed host never refuses the connection, so no
+  // did-fail-load arrives until Chromium's 30–60 s TCP timeout and the window
+  // sits blank. A main-frame navigation that has not committed within
+  // HOST_LOAD_TIMEOUT_MS is treated as failed. Loading the recover page
+  // supersedes the pending navigation (its ERR_ABORTED is ignored above).
+  contents.on("did-start-navigation", (details) => {
+    if (!details.isMainFrame || details.isSameDocument) return;
+    disarmLoadWatchdog();
+    if (!watchesHostLoad(details)) return;
+    loadWatchdog = setTimeout(() => {
+      loadWatchdog = null;
+      if (contents.isDestroyed()) return;
+      applyLoadFlag({ kind: "did-fail-load", isMainFrame: true, errorCode: ERR_TIMED_OUT });
+      void showDeadHostRecover(windowId, hostId, contents);
+    }, HOST_LOAD_TIMEOUT_MS);
+  });
+  contents.once("destroyed", disarmLoadWatchdog);
 
   // Key of the fallback strip CSS injected into this view's CURRENT page load
   // (null when none). Tracked so a theme-color report landing AFTER the
@@ -1064,6 +1092,7 @@ function createHostView(win: BrowserWindow, hostId: string): WebContentsView {
   // A did-navigate commit is also the ONE success signal that clears the
   // load-failure flag (it never fires for Chromium's error page).
   contents.on("did-navigate", (_event, url) => {
+    disarmLoadWatchdog(); // committed: the server answered
     fallbackCssKey = null;
     // A host-page navigation discards the SPA renderer that owned this
     // webContents' tabKeys (a reload, the recover-page commit) — its guests

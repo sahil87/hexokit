@@ -13,6 +13,7 @@
 import { test, expect, type ElectronApplication, type Page } from "@playwright/test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import http from "node:http";
+import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { attachedOrigin, findPage, hostOrigins, launchShell, userDataDir } from "./_shell";
@@ -25,6 +26,34 @@ let secondDeadOrigin: string;
 
 /** The describe whose tests seed the stale-port primary fixture. */
 const STALE_PORT_DESCRIBE = "stale-port recovery";
+/** The describe whose failed host accepts connections but never answers. */
+const UNRESPONSIVE_DESCRIBE = "unresponsive host";
+let hungServer: { close: () => Promise<void> } | null = null;
+
+/** A loopback server that accepts every connection and never responds — the
+ *  stand-in for a black-holed host: Chromium alone would wait minutes. */
+async function startHungServer(): Promise<{ origin: string; close: () => Promise<void> }> {
+  const sockets = new Set<net.Socket>();
+  const server = net.createServer((socket) => {
+    sockets.add(socket);
+    socket.on("close", () => sockets.delete(socket));
+  });
+  const port = await new Promise<number>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      if (address === null || typeof address === "string") reject(new Error("no hung-server address"));
+      else resolve(address.port);
+    });
+  });
+  return {
+    origin: `http://127.0.0.1:${port}`,
+    close: () => new Promise<void>((resolve) => {
+      for (const socket of sockets) socket.destroy();
+      server.close(() => resolve());
+    }),
+  };
+}
 
 async function reserveDeadOrigin(): Promise<string> {
   const server = http.createServer();
@@ -40,8 +69,8 @@ async function reserveDeadOrigin(): Promise<string> {
   return `http://127.0.0.1:${port}`;
 }
 
-async function recoverPage(): Promise<Page> {
-  const page = await findPage(app, (url) => url.includes("welcome.html?recover=1"), READY_TIMEOUT);
+async function recoverPage(timeout = READY_TIMEOUT): Promise<Page> {
+  const page = await findPage(app, (url) => url.includes("welcome.html?recover=1"), timeout);
   await expect(page.getByRole("heading", { name: "Fix it", exact: true })).toBeVisible({
     timeout: READY_TIMEOUT,
   });
@@ -53,7 +82,13 @@ test.beforeEach(async ({}, testInfo) => {
   // Decided from the title path, not a describe-scoped hook: Playwright runs
   // this outer hook FIRST, so a flag set by an inner hook would be too late.
   const stalePrimaryFixture = testInfo.titlePath.includes(STALE_PORT_DESCRIBE);
-  deadOrigin = await reserveDeadOrigin();
+  if (testInfo.titlePath.includes(UNRESPONSIVE_DESCRIBE)) {
+    const hung = await startHungServer();
+    hungServer = hung;
+    deadOrigin = hung.origin;
+  } else {
+    deadOrigin = await reserveDeadOrigin();
+  }
   secondDeadOrigin = await reserveDeadOrigin();
   configHome = mkdtempSync(join(tmpdir(), "rk-desktop-recover-"));
   const dir = userDataDir(configHome);
@@ -83,6 +118,8 @@ test.beforeEach(async ({}, testInfo) => {
 
 test.afterEach(async () => {
   await app?.close();
+  await hungServer?.close();
+  hungServer = null;
   rmSync(configHome, { recursive: true, force: true });
 });
 
@@ -279,6 +316,30 @@ test.describe(STALE_PORT_DESCRIBE, () => {
     };
     expect(stored.hosts.find((host) => host.id === "dead")?.url).toBe(hostOrigins().a);
     expect(stored.hosts.filter((host) => host.url === hostOrigins().a)).toHaveLength(1);
+  });
+});
+
+test.describe(UNRESPONSIVE_DESCRIBE, () => {
+  /**
+   * Proves: a host that accepts the connection but never answers (the
+   * black-holed-host case) gets the recover page from the shell's load
+   * watchdog within seconds, instead of a blank window until Chromium's own
+   * multi-minute timeout.
+   *
+   * Steps:
+   * 1. Seed (via the outer hook's title-path check) the failed active host at
+   *    a loopback server that accepts and never responds, then launch.
+   * 2. Wait for the real recover page with a budget well under Chromium's
+   *    connect/response timeouts.
+   * 3. Assert the page renders with the healthy alternate listed and the
+   *    failed host excluded.
+   */
+  test("an unresponsive host falls to the recover page within the watchdog budget", async () => {
+    const started = Date.now();
+    const page = await recoverPage(25_000);
+    expect(Date.now() - started).toBeLessThan(25_000);
+    await expect(page.locator("#recover-hosts-list")).not.toContainText("Dead local");
+    await expect(page.locator('[data-host-id="healthy"]')).toHaveClass(/answering/, { timeout: READY_TIMEOUT });
   });
 });
 
