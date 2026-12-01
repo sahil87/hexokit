@@ -101,6 +101,11 @@ export function adjacentShellServer(
  *  `ShellTitlebarStrip` listens and opens. No detail payload. */
 export const HOST_MENU_OPEN_EVENT = "host-menu:open";
 
+/** Open the current host's color and actions popover at the selected square. */
+export const HOST_ACTIONS_OPEN_EVENT = "host-actions:open";
+export const HOST_EDIT_OPEN_EVENT = "host-edit:open";
+export const HOST_REMOVE_OPEN_EVENT = "host-remove:open";
+
 /** Document CustomEvent name moving focus to the strip's host squares — the
  *  palette's `Host: Focus Squares` body dispatches it (the same seam shape as
  *  HOST_MENU_OPEN_EVENT); the ⇧⌘H chord is a component-local listener. */

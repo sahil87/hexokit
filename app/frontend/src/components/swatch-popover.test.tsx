@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
-import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import { act, render, screen, fireEvent, cleanup, within } from "@testing-library/react";
 import { SwatchPopover } from "./swatch-popover";
+import { HOST_SWATCH_POPOVER_WIDTH, HostSwatchPopover } from "./host-swatch-popover";
 import {
   PICKER_COLOR_VALUES,
   FLAIR_STATES,
@@ -713,6 +714,41 @@ describe("SwatchPopover hostColorSet", () => {
     expect(screen.getAllByRole("radio")).toHaveLength(53);
     expect(screen.getByRole("radio", { name: "None" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Close picker" })).toBeInTheDocument();
+  });
+
+  it("sizes the host panel to the full 13-hue compact grid, capped at the viewport", () => {
+    renderWithTheme(<SwatchPopover hostColorSet onSelect={vi.fn()} onClose={vi.fn()} />);
+    const panel = screen.getByRole("group", { name: "Host color picker" });
+    expect(panel.className).toContain(`w-[${HOST_SWATCH_POPOVER_WIDTH}px]`);
+    expect(panel.className).toContain("max-w-[calc(100vw-16px)]");
+  });
+
+  it("supports an accessible-label override and a footer below the grid", () => {
+    renderWithTheme(
+      <HostSwatchPopover
+        ariaLabel="Current host actions"
+        onSelect={vi.fn()}
+        onClose={vi.fn()}
+      >
+        <button type="button">Edit host…</button>
+      </HostSwatchPopover>,
+    );
+    const popover = screen.getByRole("group", { name: "Current host actions" });
+    expect(within(popover).getByRole("radiogroup", { name: "Host color" })).toBeInTheDocument();
+    expect(within(popover).getByRole("button", { name: "Edit host…" })).toBeInTheDocument();
+  });
+
+  it("keeps titlebar-anchor clicks outside the HOST-panel picker dismissal exemption", async () => {
+    const onClose = vi.fn();
+    renderWithTheme(
+      <>
+        <button type="button" data-host-actions-anchor>Selected host</button>
+        <HostSwatchPopover onSelect={vi.fn()} onClose={onClose} />
+      </>,
+    );
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    fireEvent.mouseDown(screen.getByRole("button", { name: "Selected host" }));
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
   it("writes the canonical cell descriptor", () => {

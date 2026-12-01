@@ -16,7 +16,10 @@ import {
 import type { ShellServer } from "@/lib/shell";
 import {
   activeShellHostName,
+  HOST_ACTIONS_OPEN_EVENT,
+  HOST_EDIT_OPEN_EVENT,
   HOST_MENU_OPEN_EVENT,
+  HOST_REMOVE_OPEN_EVENT,
   HOST_STRIP_FOCUS_EVENT,
   hostReach,
   isHintChord,
@@ -35,6 +38,8 @@ import type { CssVarStyle, NameplateData } from "@/lib/shell-strip";
 import { matchesCombo, shouldSuppressChord } from "@/lib/keybindings";
 import { useKeybindings } from "@/hooks/use-keybindings";
 import { useStripPrefs } from "@/hooks/use-strip-prefs";
+import { HostActionsPopover } from "./host-actions-popover";
+import type { HostInitialAction } from "./host-actions-popover";
 import { HostMenu } from "./host-menu";
 import type { HostMenuFocus } from "./host-menu";
 import { HostSquares } from "./host-squares";
@@ -78,14 +83,20 @@ import { useHostNameplate } from "./use-host-nameplate";
  * list) it shows the static host name with no squares or pill. Both keep
  * today's flat accent tint of the band.
  *
- * The host-management dropdown (HostMenu) opens from the `+` square, a
- * right-click on a square, or the palette's `Host: Switcher`. ⇧⌘H/⇧Ctrl+H
- * (`host-strip-focus`) moves focus to the squares.
+ * The host-management dropdown (HostMenu) opens from the `+` square or the
+ * palette's `Host: Switcher`. The selected square toggles a current-host color
+ * and actions popover. ⇧⌘H/⇧Ctrl+H (`host-strip-focus`) focuses the squares.
  */
 
 interface MenuState {
   anchorLeft: number;
   focus: HostMenuFocus;
+}
+
+interface ActionsState {
+  anchorLeft: number;
+  initialAction?: HostInitialAction;
+  requestId: number;
 }
 
 export function ShellTitlebarStrip({ title }: { title?: string } = {}) {
@@ -97,6 +108,7 @@ export function ShellTitlebarStrip({ title }: { title?: string } = {}) {
   const { byAction } = useKeybindings();
   const [servers, setServers] = useState<ShellServer[] | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
+  const [actions, setActions] = useState<ActionsState | null>(null);
   const [hoverId, setHoverId] = useState<string | null>(null);
   const [holdHints, setHoldHints] = useState(false);
   const [pillHover, setPillHover] = useState(false);
@@ -105,6 +117,8 @@ export function ShellTitlebarStrip({ title }: { title?: string } = {}) {
   const sweepRef = useRef<HTMLDivElement>(null);
   const squaresRef = useRef<HostSquaresHandle>(null);
   const menuReturnRef = useRef<HTMLElement | null>(null);
+  const actionsReturnRef = useRef<HTMLElement | null>(null);
+  const actionRequestRef = useRef(0);
   const focusReturnRef = useRef<HTMLElement | null>(null);
 
   const platform = shellInfo()?.platform ?? "";
@@ -156,6 +170,7 @@ export function ShellTitlebarStrip({ title }: { title?: string } = {}) {
   const selectHost = useCallback(
     (id: string) => {
       setMenu(null);
+      setActions(null);
       void switchShellServer(id).then((ok) => {
         if (!ok) addToast("Host switch failed", "error");
       });
@@ -179,7 +194,32 @@ export function ShellTitlebarStrip({ title }: { title?: string } = {}) {
     [addToast, fetchServers],
   );
 
-  // ── Host menu ──────────────────────────────────────────────────────────────
+  // ── Host menu and current-host actions ─────────────────────────────────────
+
+  const actionsRef = useRef(actions);
+  actionsRef.current = actions;
+  const openActions = useCallback((anchor: HTMLElement, initialAction?: HostInitialAction, toggle = true) => {
+    if (!interactiveRef.current) return;
+    if (actionsRef.current !== null && initialAction === undefined) {
+      if (!toggle) return;
+      setActions(null);
+      return;
+    }
+    const root = rootRef.current;
+    const rootLeft = root ? root.getBoundingClientRect().left : 0;
+    actionsReturnRef.current = anchor;
+    setMenu(null);
+    setActions({
+      anchorLeft: anchor.getBoundingClientRect().left - rootLeft,
+      initialAction,
+      requestId: ++actionRequestRef.current,
+    });
+  }, []);
+
+  const closeActions = useCallback(() => {
+    setActions(null);
+    actionsReturnRef.current?.focus();
+  }, []);
 
   // Refetch on every open: the native `Hosts → Remove "<name>"…` menu mutates
   // the list without a push on shells that predate `servers:changed`.
@@ -187,7 +227,8 @@ export function ShellTitlebarStrip({ title }: { title?: string } = {}) {
   menuRef.current = menu;
   const openMenu = useCallback(
     (focus: HostMenuFocus, anchor: HTMLElement) => {
-      // The `+` square toggles; any other opener (re)anchors the menu.
+      setActions(null);
+      // The `+` square toggles the full host menu.
       const prev = menuRef.current;
       if (prev !== null && focus.kind === "add" && prev.focus.kind === "add") {
         setMenu(null);
@@ -210,7 +251,10 @@ export function ShellTitlebarStrip({ title }: { title?: string } = {}) {
   // An emptied list (a refetch after the last host was removed) unmounts the
   // squares: release the menu state with them.
   useEffect(() => {
-    if (!interactive) setMenu(null);
+    if (!interactive) {
+      setMenu(null);
+      setActions(null);
+    }
   }, [interactive]);
 
   // The palette's `Host: Switcher` body reaches this menu through the
@@ -225,6 +269,24 @@ export function ShellTitlebarStrip({ title }: { title?: string } = {}) {
     return () => document.removeEventListener(HOST_MENU_OPEN_EVENT, onOpenRequest);
   }, [openMenu]);
 
+  useEffect(() => {
+    function openSelected(initialAction?: HostInitialAction, toggle = true) {
+      const selected = rootRef.current?.querySelector<HTMLElement>('[data-host-id][aria-current="true"]');
+      if (selected) openActions(selected, initialAction, toggle);
+    }
+    const onOpenRequest = () => openSelected(undefined, false);
+    const onEditRequest = () => openSelected("edit");
+    const onRemoveRequest = () => openSelected("remove");
+    document.addEventListener(HOST_ACTIONS_OPEN_EVENT, onOpenRequest);
+    document.addEventListener(HOST_EDIT_OPEN_EVENT, onEditRequest);
+    document.addEventListener(HOST_REMOVE_OPEN_EVENT, onRemoveRequest);
+    return () => {
+      document.removeEventListener(HOST_ACTIONS_OPEN_EVENT, onOpenRequest);
+      document.removeEventListener(HOST_EDIT_OPEN_EVENT, onEditRequest);
+      document.removeEventListener(HOST_REMOVE_OPEN_EVENT, onRemoveRequest);
+    };
+  }, [openActions]);
+
   // ── Focus the squares (⇧⌘H / ⇧Ctrl+H, palette) ─────────────────────────────
 
   const focusSquares = useCallback(() => {
@@ -233,6 +295,7 @@ export function ShellTitlebarStrip({ title }: { title?: string } = {}) {
       focusReturnRef.current = active;
     }
     setMenu(null);
+    setActions(null);
     squaresRef.current?.focusActive();
   }, []);
 
@@ -453,6 +516,7 @@ export function ShellTitlebarStrip({ title }: { title?: string } = {}) {
           onHover={setHoverId}
           onReorder={reorderHost}
           onOpenMenu={openMenu}
+          onOpenActions={openActions}
           onDraggingChange={setDragging}
           onRelease={releaseSquares}
         />
@@ -464,16 +528,24 @@ export function ShellTitlebarStrip({ title }: { title?: string } = {}) {
       </div>
       {menu !== null && (
         <HostMenu
-          // A re-anchor (right-click on another square) remounts so the new
-          // initial focus applies.
-          key={menu.focus.kind === "host" ? menu.focus.id : "add"}
           servers={servers}
           setServers={setServers}
           fetchServers={fetchServers}
           platform={platform}
           anchorLeft={menu.anchorLeft}
-          initialFocus={menu.focus}
           onClose={closeMenu}
+        />
+      )}
+      {actions !== null && (
+        <HostActionsPopover
+          key={actions.requestId}
+          servers={servers}
+          setServers={setServers}
+          fetchServers={fetchServers}
+          platform={platform}
+          anchorLeft={actions.anchorLeft}
+          initialAction={actions.initialAction}
+          onClose={closeActions}
         />
       )}
     </div>

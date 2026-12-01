@@ -1,21 +1,36 @@
 import { useMemo, useRef } from "react";
+import type { ReactNode } from "react";
 import { HostColorGrid } from "@/components/host-color-grid";
 import { useTheme } from "@/contexts/theme-context";
 import { useOccludes } from "@/hooks/use-occludes";
 import { usePopoverDismiss } from "@/hooks/use-popover-dismiss";
 import { useShellServers } from "@/hooks/use-shell-servers";
-import { hostCellValue, resolveHostColor, usedShellHostCells } from "@/lib/host-colors";
+import { hostCellClashMessage, hostCellValue, resolveHostColor, usedShellHostCells } from "@/lib/host-colors";
 import { isShell } from "@/lib/shell";
 import { deriveUIColors } from "@/themes";
+
+/** Fine-pointer panel width: the compact 13 × 18px grid on 3px gaps (270px)
+ *  plus padding and border, so every hue shows without scrolling. Mirrors the
+ *  `w-[284px]` literal below (Tailwind scans literals only). Coarse pointers
+ *  widen to `coarse:w-[414px]`; both cap at the viewport. */
+export const HOST_SWATCH_POPOVER_WIDTH = 284;
 
 export function HostSwatchPopover({
   selectedColor,
   onSelect,
   onClose,
+  children,
+  ariaLabel = "Host color picker",
+  dismissDisabled = false,
+  dismissIgnoreSelector,
 }: {
   selectedColor?: string;
   onSelect: (color: string | null) => void;
   onClose: () => void;
+  children?: ReactNode;
+  ariaLabel?: string;
+  dismissDisabled?: boolean;
+  dismissIgnoreSelector?: string;
 }) {
   useOccludes("transient", true);
   const { theme } = useTheme();
@@ -28,14 +43,16 @@ export function HostSwatchPopover({
     [shellServers],
   );
 
-  usePopoverDismiss(containerRef, onClose);
+  const clash = hostCellClashMessage(selected, used);
+
+  usePopoverDismiss(containerRef, onClose, dismissIgnoreSelector, dismissDisabled);
 
   return (
     <div
       ref={containerRef}
       role="group"
-      aria-label="Host color picker"
-      className="z-50 w-[190px] border border-border bg-bg-primary p-1.5"
+      aria-label={ariaLabel}
+      className="z-50 w-[284px] max-w-[calc(100vw-16px)] border border-border bg-bg-primary p-1.5 coarse:w-[414px]"
       style={{ boxShadow: "3px 3px 0 rgba(0,0,0,.35)" }}
     >
       <div className="mb-1 flex items-center justify-between">
@@ -57,6 +74,12 @@ export function HostSwatchPopover({
         chrome={chrome}
         onSelect={(cell) => onSelect(cell === null ? null : hostCellValue(cell))}
       />
+      {clash && (
+        <p role="status" className="mt-1.5 text-[10px] text-amber-600">
+          {clash}
+        </p>
+      )}
+      {children}
     </div>
   );
 }

@@ -1,0 +1,110 @@
+import { useCallback, useEffect, useRef } from "react";
+import type { Dispatch, SetStateAction } from "react";
+import { controlClass } from "@/components/control";
+import { HostSwatchPopover } from "@/components/host-swatch-popover";
+import { useInstanceAccent } from "@/contexts/instance-accent-context";
+import { shellHostMenuRows } from "@/lib/shell-strip";
+import type { ShellServer } from "@/lib/shell";
+import { HostEditRemoveDialogs, useHostEditRemove } from "./use-host-edit-remove";
+
+export type HostInitialAction = "edit" | "remove";
+
+export function HostActionsPopover({
+  servers,
+  setServers,
+  fetchServers,
+  platform,
+  anchorLeft,
+  initialAction,
+  onClose,
+}: {
+  servers: ShellServer[];
+  setServers: Dispatch<SetStateAction<ShellServer[] | null>>;
+  fetchServers: () => void;
+  platform: string;
+  anchorLeft: number;
+  initialAction?: HostInitialAction;
+  onClose: () => void;
+}) {
+  const { color, setColor } = useInstanceAccent();
+  const current = shellHostMenuRows(servers, platform).find((row) => row.active) ?? null;
+  const editRef = useRef<HTMLButtonElement>(null);
+  const removeRef = useRef<HTMLButtonElement>(null);
+  const lastActionRef = useRef<HostInitialAction>("edit");
+  const refocus = useCallback(() => {
+    requestAnimationFrame(() => {
+      const target = lastActionRef.current === "edit" ? editRef.current : removeRef.current;
+      target?.focus();
+    });
+  }, []);
+  const editRemove = useHostEditRemove({
+    servers,
+    setServers,
+    fetchServers,
+    platform,
+    refocus,
+  });
+
+  useEffect(() => {
+    if (!current || !initialAction) return;
+    lastActionRef.current = initialAction;
+    if (initialAction === "edit" && editRemove.canRename) editRemove.openEdit(current);
+    if (initialAction === "remove" && editRemove.canRemove) editRemove.requestRemove(current);
+    // A palette request is consumed once, when this popover mount opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const closePicker = useCallback(() => {
+    // The dialog's focus trap owns Escape while it is open.
+    if (!editRemove.dialogOpen) onClose();
+  }, [editRemove.dialogOpen, onClose]);
+
+  return (
+    <div
+      data-testid="shell-host-actions"
+      className="rk-shell-no-drag absolute top-full z-50 mt-1"
+      style={{ left: anchorLeft }}
+    >
+      <HostSwatchPopover
+        ariaLabel="Current host actions"
+        selectedColor={color ?? undefined}
+        onSelect={setColor}
+        onClose={closePicker}
+        dismissDisabled={editRemove.dialogOpen}
+        dismissIgnoreSelector="[data-host-actions-anchor]"
+      >
+        {current && (editRemove.canRename || editRemove.canRemove) && (
+          <div className="mt-1.5 border-t border-border pt-1">
+            {editRemove.canRename && (
+              <button
+                ref={editRef}
+                type="button"
+                className={controlClass({ variant: "menu-row" })}
+                onClick={() => {
+                  lastActionRef.current = "edit";
+                  editRemove.openEdit(current);
+                }}
+              >
+                Edit host…
+              </button>
+            )}
+            {editRemove.canRemove && (
+              <button
+                ref={removeRef}
+                type="button"
+                className={controlClass({ variant: "menu-row" })}
+                onClick={() => {
+                  lastActionRef.current = "remove";
+                  editRemove.requestRemove(current);
+                }}
+              >
+                Remove host…
+              </button>
+            )}
+          </div>
+        )}
+        <HostEditRemoveDialogs flow={editRemove} />
+      </HostSwatchPopover>
+    </div>
+  );
+}
