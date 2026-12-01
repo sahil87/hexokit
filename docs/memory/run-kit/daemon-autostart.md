@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Daemon autostart: `rk daemon autostart on|off|status` registers the daemon with the OS per-user service manager (systemd user unit / LaunchAgent) to start once at boot or login via the login shell — never supervised; shared Backend interface + GOOS registry in internal/daemon/autostart, one self-registering file per OS; Status.Summary() is the shared state line shown by status, rk doctor and a read-only Host system-card row."
+description: "Daemon autostart: `rk daemon autostart on|off|status` registers the daemon with the OS per-user service manager (systemd user unit / LaunchAgent) to start once at boot or login via the login shell — never supervised; shared Backend + GOOS registry; Status.Summary() feeds status, doctor and a read-only Host row; desktop recover mode offers an unchecked Also start at login checkbox on darwin/linux."
 ---
 # Daemon Autostart
 
@@ -35,7 +35,7 @@ Three read-only surfaces print it verbatim:
 - **`rk doctor`**: a `daemon autostart` row, always OK-shaped, with note fragments (stale, non-zero last exit, a remediation pointer) or `unavailable — <err>`. See [cli](/run-kit/architecture/cli.md) § `doctor`.
 - **Host page**: `GET /api/daemon/autostart` (`api/autostart.go`) returns `{supported, summary, status | error}` and feeds a read-only `autostart` row on the HexoKit system card (mount-time fetch; off reads `off — rk daemon autostart on`; unavailable reads `unavailable — <err>` inline; the row is hidden when the fetch fails). See [api-and-sockets](/run-kit/api-and-sockets.md) and [sidebar](/run-kit/ui/sidebar.md) § HOST HEALTH Zone.
 
-Surfaces never change autostart: enabling or disabling stays `rk daemon autostart on|off`.
+The CLI, doctor, API, and Host system-card status surfaces are read-only. Desktop recover mode provides a separate explicit opt-in for enabling autostart (§ Desktop recovery opt-in); disabling stays `rk daemon autostart off`.
 
 ## Linux (systemd)
 
@@ -108,7 +108,6 @@ Surfaces never change autostart: enabling or disabling stays `rk daemon autostar
   - A foreign plist reports `registered: false` with a hint to remove it.
   - Hints cover: disabled, stale, a failed last start (naming the log), and for zsh/bash the profile-vs-rc caveat (`~/.zprofile` but not `~/.zshrc`; `~/.bash_profile` but not `~/.bashrc`). fish gets no caveat because it reads `config.fish` for login shells.
 - **Seams**: one `run(ctx, name, args…) → (out, exitCode, err)` (production: `exec.CommandContext`, 10 s timeout), plus `homeDir`, `uid`, `username`, `rkPath` and `logsDir` fields. Tests drive every verb on Linux with a recording fake and `t.TempDir()` homes.
-- **Desktop app**: it does not expose the switch. Starting from both the app and launchd ends with one daemon: `rk daemon start` refuses a second one and the agent's `--if-not-running` reads that as success. A start race between the two can still record a non-zero `last exit code` while the daemon ends up running.
 - **Verified on macOS 27.2** (A5, a Parallels VM with auto-login):
   - a reboot starts the daemon at login (job exits 0; the tmux server reparents to PID 1 and outlives it, with `AbandonProcessGroup`);
   - `off` boots the job out and leaves the daemon running;
@@ -117,13 +116,25 @@ Surfaces never change autostart: enabling or disabling stays `rk daemon autostar
   - the daemon's environment matches an interactive login start (same PATH and Homebrew variables, plus launchd's `TMPDIR` and `SSH_AUTH_SOCK`, which a Terminal has too); the tmux socket is `/private/tmp/tmux-<uid>/` either way, since tmux ignores `TMPDIR`.
 - **Unverified on a real Mac**: the tmux server outliving the job without `AbandonProcessGroup`; a real logout and second login; `launchctl enable` failing in an SSH-only session that has no `gui/<uid>` domain.
 
+## Desktop recovery opt-in
+
+The desktop shell's stopped local recover page on darwin/linux shows the unchecked **Also start at login** checkbox beside **Start the daemon**. When checked, main runs `rk daemon autostart on` through `runRk` with an argument slice and timeout after the daemon starts and answers health. The OS service manager starts the daemon at login; the app never starts it on its own initiative. Registration failure appears in a warning dialog parented on the sender window after the successful connect and does not undo that start/connect. Recover mode offers no Off control; `rk daemon autostart off` remains the disable path. See [desktop shell](/run-kit/desktop-shell.md) § Local Daemon Control.
+
+Starting from both the app and launchd ends with one daemon: `rk daemon start` refuses a second one and the agent's `--if-not-running` reads that as success. A start race between the two can still record a non-zero `last exit code` while the daemon ends up running.
+
 ## Design Decisions
 
-#### Autostart is surfaced as a read-only status line, not a settings toggle
+#### Host health autostart is read-only, not a settings toggle
 **Decision**: The UI shows autostart as a read-only row on the HexoKit system card fed by `GET /api/daemon/autostart`; there is no settings-registry key, toggle, POST route, or palette action.
-**Why**: Autostart state lives in the OS service manager, not `config.yaml` — a registry key would be a drifting second copy; the HOST HEALTH zone is read-only by contract; turning autostart on is a deliberate CLI opt-in (off by default; lingering needs a privileged step a toggle cannot take).
+**Why**: Autostart state lives in the OS service manager, not `config.yaml` — a registry key would be a drifting second copy; the HOST HEALTH zone is read-only by contract. Enabling is a deliberate CLI or local recover-page opt-in, and lingering needs a privileged step a toggle cannot take.
 **Rejected**: A `daemon_autostart` settings-registry entry with an apply hook (second source of truth, mutates host state from a read-only zone, remote one-click enable); a card toggle + palette action (same remote-enable concern).
 *Introduced by*: 261111-whzt-daemon-autostart-visibility
+
+#### Desktop recover Start carries an explicit autostart opt-in
+**Decision**: The stopped local recover page on darwin/linux offers an unchecked **Also start at login** checkbox; a checked, successful Start invokes `rk daemon autostart on`, and registration failure is shown in a sender-window-parented warning dialog without undoing the connection.
+**Why**: The checkbox addresses reboot recovery while keeping daemon startup user-initiated and OS-owned. A healthy daemon is the primary result, so a secondary registration error must remain visible without rolling it back.
+**Rejected**: A Host system-card mutation or settings-registry toggle (remote state mutation and a second source of truth); app-initiated login startup; hiding the option behind a status probe; reporting registration failure only on a page that successful healing navigates away.
+*Introduced by*: 261201-l2uq-desktop-dead-host-recovery-page
 
 #### One `Status.Summary()` feeds CLI, doctor and UI
 **Decision**: The state vocabulary is a method on `autostart.Status`; the CLI status text, the doctor row and the API's `summary` all call it.

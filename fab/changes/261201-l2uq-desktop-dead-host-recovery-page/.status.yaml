@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-01T05:00:46Z", driver: fab-new, iterations: 1, completed_at: "2026-12-01T05:06:25Z"}
     apply: {started_at: "2026-12-01T07:52:10Z", driver: fab-fff, iterations: 4, completed_at: "2026-12-01T07:57:22Z"}
     review: {started_at: "2026-12-01T12:14:14Z", driver: fab-fff, iterations: 5, completed_at: "2026-12-01T12:27:23Z"}
-    hydrate: {started_at: "2026-12-01T12:27:23Z", driver: fab-fff, iterations: 1}
+    hydrate: {started_at: "2026-12-01T12:27:23Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-01T12:35:13Z"}
+    ship: {started_at: "2026-12-01T12:35:13Z", driver: fab-fff, iterations: 1}
 prs: []
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 2264
-    deleted: 571
-    net: 1693
+    added: 2567
+    deleted: 589
+    net: 1978
     excluding:
-        added: 1450
-        deleted: 571
-        net: 879
+        added: 1726
+        deleted: 589
+        net: 1137
     tests:
-        added: 300
+        added: 500
         deleted: 5
-        net: 295
-    computed_at: "2026-12-01T07:57:22Z"
-    computed_at_stage: apply
+        net: 495
+    computed_at: "2026-12-01T12:35:13Z"
+    computed_at_stage: hydrate
+summary: Desktop dead-host recovery becomes welcome recover mode with sender-scoped actions, explicit stale-port repair, and opt-in login autostart
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-01T12:27:23Z
+last_updated: 2026-12-01T12:35:13Z
