@@ -46,7 +46,7 @@ test.describe("host square actions demo", () => {
   test("selected square color picks, host actions, and inert right-click", async ({ hostPage }) => {
     const squares = hostPage.getByTestId("shell-host-square");
     await expect(squares).toHaveCount(2 + SEEDED.length, { timeout: READY_TIMEOUT });
-    const selected = squares.locator('[aria-current="true"]');
+    const selected = hostPage.locator('[data-testid="shell-host-square"][aria-current="true"]');
     await expect(selected).toHaveCount(1);
     await beat(hostPage, 1_500);
 
