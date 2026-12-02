@@ -1,6 +1,6 @@
-import { getFabConfig, getRiffPresets, type FabAgentPreset } from "@/api/client";
+import { getGigPresets, getRiffPresets, type FabAgentPreset } from "@/api/client";
 
-/** fab's reserved agent-preset name: "no preset here, even the machine default". */
+/** The reserved agent-preset name: "no preset here, even the machine default". */
 export const NO_AGENT_PRESET = "none";
 
 export type MachineAgentPresetInfo = {
@@ -8,7 +8,7 @@ export type MachineAgentPresetInfo = {
   machineDefault?: string;
 };
 
-export type AgentPresetSource = "set here" | "from workspace" | "machine default" | "fab's defaults";
+export type AgentPresetSource = "set here" | "from group" | "from workspace" | "machine default" | "gig's defaults";
 
 export type ResolvedAgentPreset = {
   name: string | undefined;
@@ -22,28 +22,25 @@ export type AgentPresetChoice = {
   checked: boolean;
 };
 
-/** How long the machine-wide preset info is reused before the next read. The
- *  config only changes when fab or its config does, so a short window keeps a
- *  card-open storm to one request without pinning stale values. */
+/** How long the machine-wide preset info is reused before the next read. gig's
+ *  files only change when gig or the Settings tab writes them, so a short window
+ *  keeps a card-open storm to one request without pinning stale values. */
 const MACHINE_LIST_TTL_MS = 30_000;
 
 let machineInfo: { at: number; promise: Promise<MachineAgentPresetInfo> } | null = null;
 
-/** The machine-wide presets and default from one `GET /api/fab-config` read.
- *  Never rejects — unreadable config reads as no preset information. */
+/** The machine-wide presets and default from one `GET /api/gig/presets` read.
+ *  Never rejects — a missing gig or an unreadable list reads as no preset
+ *  information, which hides every chooser. */
 export function loadMachineAgentPresetInfo(): Promise<MachineAgentPresetInfo> {
   const now = Date.now();
   if (machineInfo && now - machineInfo.at < MACHINE_LIST_TTL_MS) return machineInfo.promise;
-  const promise = getFabConfig()
+  const promise = getGigPresets()
     .then((doc): MachineAgentPresetInfo => {
       if (!doc.installed) return {};
-      const configuredDefault = doc.fields?.["agent.preset"]?.value;
       return {
-        presets: doc.agent_presets,
-        machineDefault:
-          typeof configuredDefault === "string" && configuredDefault.length > 0
-            ? configuredDefault
-            : undefined,
+        presets: doc.presets.map((p) => ({ name: p.name, description: p.description, source: p.source })),
+        machineDefault: doc.machine_default.length > 0 ? doc.machine_default : undefined,
       };
     })
     .catch((): MachineAgentPresetInfo => ({}));
@@ -57,15 +54,15 @@ export function invalidateMachineAgentPresets(): void {
   machineInfo = null;
 }
 
-/** The machine-wide agent presets (`GET /api/fab-config`'s `agent_presets`);
- *  resolves undefined when fab is absent or too old to list presets. */
+/** The machine-wide agent presets (`GET /api/gig/presets`); resolves undefined
+ *  when gig is absent or cannot list. */
 export async function loadMachineAgentPresets(): Promise<FabAgentPreset[] | undefined> {
   return (await loadMachineAgentPresetInfo()).presets;
 }
 
 // Repo-scoped lists the spawn dialog already fetched, keyed by `server/session`.
 // A group's preset is judged against its own repo's list when one was loaded —
-// a project-defined preset is absent from the machine list.
+// a repo-defined preset is absent from the machine list.
 const repoLists = new Map<string, FabAgentPreset[]>();
 
 const repoKey = (server: string, session: string) => `${server}/${session}`;
@@ -121,19 +118,24 @@ export function displayAgentPresetName(
   return name ? describeAgentPreset(name, list).label : "none";
 }
 
+/** The nearest rung that names a preset: own (tab, group or workspace), then the
+ *  group's (under a tab), the workspace's, gig's machine default, gig's built-in. */
 export function resolveAgentPreset({
   own,
+  group,
   workspace,
   machineDefault,
 }: {
   own?: string;
+  group?: string;
   workspace?: string;
   machineDefault?: string;
 }): ResolvedAgentPreset {
   if (own) return { name: own, source: "set here" };
+  if (group) return { name: group, source: "from group" };
   if (workspace) return { name: workspace, source: "from workspace" };
   if (machineDefault) return { name: machineDefault, source: "machine default" };
-  return { name: undefined, source: "fab's defaults" };
+  return { name: undefined, source: "gig's defaults" };
 }
 
 export function buildAgentPresetChoices({

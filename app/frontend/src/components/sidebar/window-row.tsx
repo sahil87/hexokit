@@ -8,6 +8,8 @@ import {
   memo,
 } from "react";
 import { isGhostWindow } from "@/contexts/optimistic-context";
+import { AgentPresetActionRow, AgentPresetClearRow, AgentPresetLine, AgentPresetMarker } from "./agent-preset-card";
+import { AnchoredAgentPresetChooser } from "./agent-preset-chooser";
 import type { ProjectSession } from "@/types";
 import type { ForkWhere } from "@/api/client";
 import type { MergedSession } from "@/contexts/optimistic-context";
@@ -133,6 +135,15 @@ type WindowRowProps = {
   onDrop?: (e: React.DragEvent, server: string, session: string, index: number) => void;
   onDragEnd?: () => void;
   onColorChange?: (server: string, session: string, windowId: string, color: string | null) => void;
+  /** The group's and workspace's own agent presets — the rungs the tab inherits
+   *  through. */
+  groupAgentPreset?: string;
+  workspaceAgentPreset?: string;
+  /** Set (or, with null, clear) this tab's own agent preset. Omitted on ghost
+   *  rows and where the sidebar has no agent-preset controls: the card then
+   *  shows its line but offers no chooser. */
+  onSetAgentPreset?: (server: string, session: string, windowId: string, name: string | null) => void;
+  onClearAgentPreset?: (server: string, session: string, windowId: string) => void;
   /** Persist a marker for this window as `<mode>[:<stage>]`, or clear it with null. */
   onMarkerChange?: (server: string, session: string, windowId: string, marker: string | null) => void;
   /** Persist a flair state for this window. The Label picker's flair section
@@ -259,6 +270,10 @@ function WindowRowInner({
   onDrop,
   onDragEnd,
   onColorChange,
+  groupAgentPreset,
+  workspaceAgentPreset,
+  onSetAgentPreset,
+  onClearAgentPreset,
   onMarkerChange,
   onFlairChange,
   onForkWindow,
@@ -290,6 +305,7 @@ function WindowRowInner({
   // The color + flair picker opens from the row card or the label palette action.
   const [showLabelPicker, setShowLabelPicker] = useState(false);
   const [showPinPopover, setShowPinPopover] = useState(false);
+  const [showPresetChooser, setShowPresetChooser] = useState(false);
   const markerWired = !ghost && !!onMarkerChange && !!server;
   const [showMarkerPad, setShowMarkerPad] = useState(false);
   const [markerPreview, setMarkerPreview] = useState<Marker | null | undefined>(undefined);
@@ -368,7 +384,7 @@ function WindowRowInner({
   const poppedOut =
     popoutLeaf !== undefined && (tabPopout?.poppedLeaves(srv, win.windowId)?.has(popoutLeaf) ?? false);
   const flyout = useRowFlyout({
-    suppressed: ghost || showPinPopover || showLabelPicker || showMarkerPad,
+    suppressed: ghost || showPinPopover || showLabelPicker || showMarkerPad || showPresetChooser,
     content: ({ close }) => (
       <WindowFlyoutContent
         win={win}
@@ -388,6 +404,44 @@ function WindowRowInner({
                 setShowLabelPicker(true);
               }
             : undefined
+        }
+        agentPresetScope={server ? { server, session } : undefined}
+        agentPresetLine={
+          <AgentPresetLine
+            own={win.agentPreset}
+            group={groupAgentPreset}
+            workspace={workspaceAgentPreset}
+            server={server}
+            session={session}
+          />
+        }
+        agentPresetRows={
+          <>
+            <AgentPresetActionRow
+              own={win.agentPreset}
+              group={groupAgentPreset}
+              workspace={workspaceAgentPreset}
+              server={server}
+              session={session}
+              onAction={
+                onSetAgentPreset
+                  ? () => {
+                      close();
+                      setShowPresetChooser(true);
+                    }
+                  : undefined
+              }
+            />
+            {win.agentPreset && onClearAgentPreset && (
+              <AgentPresetClearRow
+                name={win.agentPreset}
+                server={server}
+                session={session}
+                always
+                onClear={() => onClearAgentPreset(srv, session, win.windowId)}
+              />
+            )}
+          </>
         }
         onFork={handleFork}
         onForkWorktree={handleForkWorktree}
@@ -987,6 +1041,7 @@ function WindowRowInner({
           ) : (
             <span className="truncate">{win.name}</span>
           )}
+          {!ghost && <AgentPresetMarker name={win.agentPreset} />}
         </span>
         {/* Row Minimalism, partially reversed (260706-y1ar → 93dy;
             status-pyramid.md § Row Minimalism): the trailing STATUS cluster —
@@ -1208,6 +1263,23 @@ function WindowRowInner({
               : undefined
           }
           onClose={() => setShowLabelPicker(false)}
+        />
+      )}
+      {server && onSetAgentPreset && (
+        // Anchored at the row (close-then-open, as the group and workspace rows
+        // do); the list is the group's repo-scoped one, loaded on open.
+        <AnchoredAgentPresetChooser
+          open={showPresetChooser}
+          kind="Tab"
+          entityName={win.name}
+          own={win.agentPreset}
+          group={groupAgentPreset}
+          workspace={workspaceAgentPreset}
+          server={server}
+          session={session}
+          anchorRef={rowAnchorRef}
+          onPick={(value) => onSetAgentPreset(srv, session, win.windowId, value)}
+          onClose={() => setShowPresetChooser(false)}
         />
       )}
       {/* Row-hover register flyout card (93dy) — portalled to document.body,

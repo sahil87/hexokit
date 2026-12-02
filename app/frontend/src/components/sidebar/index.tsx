@@ -2,7 +2,7 @@ import { useState, useCallback, useRef, useEffect, useMemo, useReducer, memo } f
 import { useNavigate } from "@tanstack/react-router";
 import { NewSplitButton } from "@/components/new-split-button";
 import { useTopBarMode } from "@/hooks/use-top-bar-mode";
-import { killSession as killSessionApi, killWindow as killWindowApi, renameSession, moveWindow, moveWindowsBefore, moveWindowToSession, setSessionColor as setSessionColorApi, setWindowColor as setWindowColorApi, setWindowFlair as setWindowFlairApi, setSessionFlair as setSessionFlairApi, setSessionAgentPreset as setSessionAgentPresetApi, setServerAgentPreset as setServerAgentPresetApi, getAllServerColors, setServerColor as setServerColorApi, getAllServerFlairs, setServerFlair as setServerFlairApi, setSessionOrder, setServerProtected, isExternalServer, DAEMON_SERVER, type ForkWhere, type ServerInfo } from "@/api/client";
+import { killSession as killSessionApi, killWindow as killWindowApi, renameSession, moveWindow, moveWindowsBefore, moveWindowToSession, setSessionColor as setSessionColorApi, setWindowColor as setWindowColorApi, setWindowFlair as setWindowFlairApi, setSessionFlair as setSessionFlairApi, setSessionAgentPreset as setSessionAgentPresetApi, setServerAgentPreset as setServerAgentPresetApi, setWindowAgentPreset as setWindowAgentPresetApi, getAllServerColors, setServerColor as setServerColorApi, getAllServerFlairs, setServerFlair as setServerFlairApi, setSessionOrder, setServerProtected, isExternalServer, DAEMON_SERVER, type ForkWhere, type ServerInfo } from "@/api/client";
 import { useSessionContext, useUpdateNotification } from "@/contexts/session-context";
 import { useFocusedPane } from "@/contexts/focused-pane-context";
 import { thinWindowFromFocusedPane } from "@/lib/focused-pane-window";
@@ -1787,6 +1787,18 @@ export function Sidebar({
     handleSessionAgentPresetSet(server, name, null);
   }, [handleSessionAgentPresetSet]);
 
+  // Same for a tab (its card's Agent preset… chooser and Clear agent preset row):
+  // the POST wakes the SSE hub backend-side and the window carries the value.
+  const handleWindowAgentPresetSet = useCallback((server: string, _session: string, windowId: string, preset: string | null) => {
+    setWindowAgentPresetApi(server, windowId, preset).catch((err) =>
+      addToast(err.message || `Failed to ${preset === null ? "clear" : "set"} tab agent preset`),
+    );
+  }, [addToast]);
+
+  const handleWindowAgentPresetClear = useCallback((server: string, session: string, windowId: string) => {
+    handleWindowAgentPresetSet(server, session, windowId, null);
+  }, [handleWindowAgentPresetSet]);
+
   // Same for a workspace (the server card's Clear agent preset row); the list
   // refresh is belt-and-braces for the one-time-fetched servers list.
   const handleServerAgentPresetSet = useCallback((targetServer: string, preset: string | null) => {
@@ -2045,6 +2057,8 @@ export function Sidebar({
                 onSessionFlairChange={handleSessionFlairChange}
                 onSessionAgentPresetClear={handleSessionAgentPresetClear}
                 onSessionAgentPresetSet={agentPresetControls ? handleSessionAgentPresetSet : undefined}
+                onWindowAgentPresetSet={agentPresetControls ? handleWindowAgentPresetSet : undefined}
+                onWindowAgentPresetClear={agentPresetControls ? handleWindowAgentPresetClear : undefined}
                 onWindowFlairChange={handleWindowFlairChange}
                 onWindowMarkerChange={onWindowMarkerChange}
                 onForkWindow={onForkWindow}
@@ -2496,6 +2510,8 @@ type ServerGroupProps = {
   onSessionFlairChange: (server: string, name: string, flair: string | null) => void;
   onSessionAgentPresetClear: (server: string, name: string) => void;
   onSessionAgentPresetSet?: (server: string, name: string, preset: string | null) => void;
+  onWindowAgentPresetSet?: (server: string, session: string, windowId: string, preset: string | null) => void;
+  onWindowAgentPresetClear?: (server: string, session: string, windowId: string) => void;
   onWindowFlairChange: (server: string, session: string, windowId: string, flair: string | null) => void;
   /** Forwarded to each `WindowRow` → its row flyout's fork affordance. Optional
    *  (the board-route sidebar passes none) — see `SidebarProps.onForkWindow`. */
@@ -2592,6 +2608,8 @@ function ServerGroupInner(props: ServerGroupProps) {
     onSessionFlairChange,
     onSessionAgentPresetClear,
     onSessionAgentPresetSet,
+    onWindowAgentPresetSet,
+    onWindowAgentPresetClear,
     onWindowFlairChange,
     onForkWindow,
     onFixTabName,
@@ -3335,6 +3353,10 @@ function ServerGroupInner(props: ServerGroupProps) {
                             isDragSetMember={dragSource?.keys?.includes(winRowKey) ?? false}
                             color={win.color}
                             marker={win.marker}
+                            groupAgentPreset={session.agent_preset}
+                            workspaceAgentPreset={serverInfo?.agent_preset}
+                            onSetAgentPreset={onWindowAgentPresetSet}
+                            onClearAgentPreset={onWindowAgentPresetClear}
                             rowTints={rowTints}
                             rowBorders={rowBorders}
                             editingWindow={editingWindow}

@@ -1,19 +1,21 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  deleteAgentPreset,
-  duplicateAgentPreset,
-  renameAgentPreset,
-  type FabAgentPreset,
-  type FabConfigDocument,
+  deleteGigPreset,
+  duplicateGigPreset,
+  getGigModels,
+  putGigPreset,
+  renameGigPreset,
+  type GigModel,
+  type GigPresetRow,
+  type GigPresetsDocument,
   type ServerInfo,
 } from "@/api/client";
 import { DeleteConfirm, NameForm } from "@/components/settings-agent-preset-forms";
-import { PresetEditor, isReadOnlyPreset } from "@/components/settings-agent-preset-editor";
-import { SettingsSection, smallButtonClass, stringValue, type Document, type Write } from "@/components/settings-agents-shared";
+import { PresetEditor } from "@/components/settings-agent-preset-editor";
+import { SettingsSection, smallButtonClass, type GigDocument } from "@/components/settings-agents-shared";
 import {
   duplicateName,
-  isBuiltIn,
-  presetKey,
+  isReadOnlyPreset,
   presetUsage,
   usageLabels,
 } from "@/lib/agent-presets-editor";
@@ -25,17 +27,37 @@ import type { ProjectSession } from "@/types";
  *  the delete confirm. Nothing here changes which preset is in use. */
 
 const SECTION_JOB = "Create, edit and delete presets. Nothing here changes which preset is in use.";
-const RENAME_IN_USE_NOTE = "they follow the new name. Tabs already running under the old name fall back to the default.";
+const RENAME_IN_USE_NOTE = "they follow the new name.";
+const SOURCE_SHIPPED = "shipped";
 
 type FormState = { kind: "new" } | { kind: "duplicate" } | { kind: "rename" } | null;
 
-/** Runs one multi-write request through the panel's write queue; on success the
- *  panel shows the fresh document, on failure it re-reads fab and rethrows. */
-export type RunOp = (op: () => Promise<FabConfigDocument>) => Promise<void>;
+/** Runs one gig write through the panel's queue; on success the panel shows the
+ *  fresh document, on failure it re-reads gig and rethrows. */
+export type RunOp = (op: () => Promise<GigPresetsDocument>) => Promise<void>;
 
-function presetTag(preset: FabAgentPreset): string {
-  if (isBuiltIn(preset)) return "built-in";
-  return isReadOnlyPreset(preset) ? "env" : "yours";
+function presetTag(preset: GigPresetRow): string {
+  if (!isReadOnlyPreset(preset)) return "yours";
+  return preset.source === SOURCE_SHIPPED ? SOURCE_SHIPPED : preset.source;
+}
+
+/** gig's models grouped by the CLI that offers them. Read once, never
+ *  refreshed from here; an unreadable list leaves every model cell on its
+ *  inherit / custom options. */
+function useModelsByCli(): ReadonlyMap<string, readonly GigModel[]> {
+  const [models, setModels] = useState<ReadonlyMap<string, readonly GigModel[]>>(() => new Map());
+  useEffect(() => {
+    let cancelled = false;
+    getGigModels()
+      .then((doc) => {
+        if (!cancelled) setModels(new Map(doc.models.map((entry) => [entry.cli, entry.models])));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return models;
 }
 
 function PresetList({
@@ -45,7 +67,7 @@ function PresetList({
   onSelect,
   listRef,
 }: {
-  presets: FabAgentPreset[];
+  presets: GigPresetRow[];
   selected: string;
   machineDefault: string;
   onSelect: (name: string) => void;
@@ -71,6 +93,8 @@ function PresetList({
             type="button"
             role="option"
             data-preset={p.name}
+            // Spoken as "<name> default shipped": the tags are separate spans.
+            aria-label={[p.name, ...(p.name === machineDefault ? ["default"] : []), presetTag(p)].join(" ")}
             aria-selected={p.name === selected}
             tabIndex={p.name === active ? 0 : -1}
             onClick={() => onSelect(p.name)}
@@ -100,15 +124,14 @@ function PresetList({
 
 export function PresetsSection({
   doc,
-  presets,
-  write,
+  revision,
   runOp,
   servers,
   sessionsByServer,
 }: {
-  doc: Document;
-  presets: FabAgentPreset[];
-  write: Write;
+  doc: GigDocument;
+  /** Changes whenever the panel shows a new gig document. */
+  revision: number;
   runOp: RunOp;
   servers: readonly ServerInfo[];
   sessionsByServer: ReadonlyMap<string, readonly ProjectSession[]>;
@@ -119,9 +142,11 @@ export function PresetsSection({
   const sectionRef = useRef<HTMLElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
 
+  const modelsByCli = useModelsByCli();
+  const presets = doc.presets;
   const current = presets.find((p) => p.name === selected) ?? presets[0];
-  const names = presets.map((p) => p.name);
-  const machineDefault = stringValue(doc.fields["agent.preset"]);
+  const names = useMemo(() => presets.map((p) => p.name), [presets]);
+  const machineDefault = doc.machine_default;
   const usedBy = current ? usageLabels(presetUsage(current.name, machineDefault, servers, sessionsByServer)) : [];
 
   const choose = (name: string) => {
@@ -148,30 +173,33 @@ export function PresetsSection({
   );
   const applyRef = useRef(applyIntent);
   applyRef.current = applyIntent;
-  useEffect(() => {
+  // A layout effect: the intent must be applied in the commit that mounts the
+  // section, so the form it opens is already there when that commit paints.
+  useLayoutEffect(() => {
     const take = () => {
       const intent = takePresetsIntent();
       if (intent) applyRef.current(intent);
     };
     take();
-    return onPresetsIntent(take);
+    const off = onPresetsIntent(take);
+    return off;
   }, []);
 
   if (!current) return null;
   const submitNew = async ({ name, description }: { name: string; description: string }) => {
-    await write({ [presetKey(name, "description")]: description });
+    await runOp(() => putGigPreset(name, { description }));
     choose(name);
   };
   const submitDuplicate = async ({ name, description }: { name: string; description: string }) => {
-    await runOp(() => duplicateAgentPreset(current.name, name, description));
+    await runOp(() => duplicateGigPreset(current.name, name, description));
     choose(name);
   };
   const submitRename = async ({ name }: { name: string }) => {
-    await runOp(() => renameAgentPreset(current.name, name));
+    await runOp(() => renameGigPreset(current.name, name));
     choose(name);
   };
   const confirmDelete = async () => {
-    await runOp(() => deleteAgentPreset(current.name));
+    await runOp(() => deleteGigPreset(current.name));
     choose("");
   };
 
@@ -219,10 +247,14 @@ export function PresetsSection({
           <PresetList presets={presets} selected={current.name} machineDefault={machineDefault} onSelect={choose} listRef={listRef} />
           <PresetEditor
             key={current.name}
-            doc={doc}
             preset={current}
+            presets={presets}
+            roles={doc.roles}
+            clis={doc.clis}
+            modelsByCli={modelsByCli}
+            version={revision}
             usedBy={usedBy}
-            write={write}
+            write={(name, body) => runOp(() => putGigPreset(name, body))}
             onRename={() => { setForm({ kind: "rename" }); setDeleting(false); }}
             onDuplicate={() => { setForm({ kind: "duplicate" }); setDeleting(false); }}
             onDelete={() => { setForm(null); setDeleting(true); }}

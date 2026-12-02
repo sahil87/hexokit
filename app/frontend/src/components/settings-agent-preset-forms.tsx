@@ -5,8 +5,8 @@ import { dangerButtonClass, errorMessage, smallButtonClass } from "@/components/
 import { MSG_DESCRIPTION_REQUIRED, PRESET_NAME_MAX, presetNameError } from "@/lib/agent-presets-editor";
 
 /** The inline forms of the Presets section: one name form serves New,
- *  Duplicate, Rename and the leftover move; the delete confirm asks before a
- *  preset goes. Escape closes either without closing the dialog. */
+ *  Duplicate and Rename; the delete confirm asks before a preset goes. Escape
+ *  closes either without closing the dialog. */
 
 const NAME_PLACEHOLDER = "name, e.g. night-shift";
 const DESCRIPTION_PLACEHOLDER = "one-line description (required)";
@@ -29,9 +29,9 @@ export function NameForm({
   verb: string;
   initialName: string;
   initialDescription?: string;
-  /** New, Duplicate and the leftover move require a description. */
+  /** New and Duplicate require a description. */
   askDescription: boolean;
-  /** Every listed preset name (built-in or yours). */
+  /** Every listed preset name (shipped or yours). */
   takenNames: readonly string[];
   /** Submitting this exact name just closes the form (a no-op rename). */
   sameName?: string;
@@ -215,7 +215,7 @@ export function DeleteConfirm({
         <>
           Delete <b>{name}</b>?
           {usedBy.length > 0 &&
-            ` It is used by ${usedBy.join(", ")}. Their choice is cleared, and tabs already running with it fall back to the default.`}
+            ` It is used by ${usedBy.join(", ")}. Each is cleared and falls back to what it inherits.`}
         </>
       }
       onConfirm={onConfirm}

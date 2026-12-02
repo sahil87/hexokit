@@ -9,6 +9,7 @@
  */
 import type { PaletteAction } from "@/components/command-palette";
 import type { FabAgentPreset } from "@/api/client";
+import { isReadOnlyPreset } from "@/lib/agent-presets-editor";
 import type { PresetsIntent } from "@/lib/agent-presets-intent";
 
 type NamedAction = "duplicate" | "rename" | "delete";
@@ -22,12 +23,16 @@ const NAMED: { action: NamedAction; label: string; placeholder: string; changeab
 export function buildPresetSettingsActions({
   open,
   load,
+  available,
 }: {
   /** Opens Settings on the Agents tab and records the intent for the section. */
   open: (intent: PresetsIntent) => void;
-  /** The machine-wide preset list (undefined when fab cannot list presets). */
+  /** The machine-wide preset list (undefined when gig cannot list presets). */
   load: () => Promise<FabAgentPreset[] | undefined>;
+  /** False while gig is missing: the Presets section does not render, so no entry is offered. */
+  available: boolean;
 }): PaletteAction[] {
+  if (!available) return [];
   return [
     { id: "settings-agent-presets", label: "Settings: Agent presets", onSelect: () => open({ action: "focus" }) },
     { id: "settings-new-agent-preset", label: "Settings: New agent preset…", onSelect: () => open({ action: "new" }) },
@@ -38,7 +43,7 @@ export function buildPresetSettingsActions({
         placeholder,
         rows: async () =>
           ((await load()) ?? [])
-            .filter((p) => !changeableOnly || p.source === "system")
+            .filter((p) => !changeableOnly || !isReadOnlyPreset(p))
             .map((p) => ({
               id: `settings-${action}-agent-preset-${p.name}`,
               label: p.name,

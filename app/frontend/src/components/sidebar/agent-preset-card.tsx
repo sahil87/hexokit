@@ -4,10 +4,14 @@ import { useMachineAgentPresetInfo } from "@/hooks/use-machine-agent-preset-info
 import { CloseIcon, GearIcon } from "./icons";
 import { CardActionRow } from "./row-flyout-card";
 
-function useCardAgentPreset(own?: string, workspace?: string, server?: string, session?: string) {
+/** The rungs a card resolves its line through: its own preset, the group's
+ *  (a tab's card), the workspace's, then gig's machine default. */
+type CardRungs = { own?: string; group?: string; workspace?: string };
+
+function useCardAgentPreset({ own, group, workspace }: CardRungs, server?: string, session?: string) {
   const list = useAgentPresetList(server, session);
   const machine = useMachineAgentPresetInfo();
-  const effective = resolveAgentPreset({ own, workspace, machineDefault: machine?.machineDefault });
+  const effective = resolveAgentPreset({ own, group, workspace, machineDefault: machine?.machineDefault });
   return {
     list,
     effective,
@@ -18,16 +22,15 @@ function useCardAgentPreset(own?: string, workspace?: string, server?: string, s
 
 export function AgentPresetLine({
   own,
+  group,
   workspace,
   server,
   session,
-}: {
-  own?: string;
-  workspace?: string;
+}: CardRungs & {
   server?: string;
   session?: string;
 }) {
-  const { effective, displayName, available } = useCardAgentPreset(own, workspace, server, session);
+  const { effective, displayName, available } = useCardAgentPreset({ own, group, workspace }, server, session);
   if (!available) return null;
   return (
     <span data-testid="row-flyout-agent-preset" className="text-text-secondary break-words">
@@ -38,18 +41,17 @@ export function AgentPresetLine({
 
 export function AgentPresetActionRow({
   own,
+  group,
   workspace,
   server,
   session,
   onAction,
-}: {
-  own?: string;
-  workspace?: string;
+}: CardRungs & {
   server?: string;
   session?: string;
   onAction?: () => void;
 }) {
-  const { displayName, available } = useCardAgentPreset(own, workspace, server, session);
+  const { displayName, available } = useCardAgentPreset({ own, group, workspace }, server, session);
   if (!available || !onAction) return null;
   return (
     <CardActionRow
@@ -79,21 +81,25 @@ export function AgentPresetMarker({ name, tile = false }: { name?: string; tile?
   );
 }
 
-/** The `Clear agent preset` action row, offered only for a name the known list
- *  lacks (a stale or hand-set value). Renders nothing otherwise. */
+/** The `Clear agent preset` action row. A group or workspace offers it only for
+ *  a name the known list lacks (a stale or hand-set value), since its chooser
+ *  already has an inherit entry; a tab (`always`) offers it whenever it has its
+ *  own preset. Renders nothing while gig lists no presets. */
 export function AgentPresetClearRow({
   name,
   server,
   session,
+  always = false,
   onClear,
 }: {
   name: string;
   server?: string;
   session?: string;
+  always?: boolean;
   onClear: () => void;
 }) {
   const list = useAgentPresetList(server, session);
-  if (!describeAgentPreset(name, list).unknown) return null;
+  if (always ? !list : !describeAgentPreset(name, list).unknown) return null;
   return (
     <CardActionRow
       icon={<CloseIcon />}

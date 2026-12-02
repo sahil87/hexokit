@@ -1,20 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   getFabConfig,
+  getGigPresets,
   postFabConfig,
-  type FabAgentPreset,
+  useGigPreset,
   type FabConfigDocument,
   type FabField,
+  type GigPresetsDocument,
   type ServerInfo,
 } from "@/api/client";
 import { AGENT_PRESET_SELECT_ID } from "@/lib/agent-preset-focus";
 import { invalidateMachineAgentPresets } from "@/lib/agent-presets";
 import { controlClass } from "@/components/control";
 import { INPUT_FOCUS } from "@/components/controls";
-import { BoolToggle, CopyValueButton } from "@/components/settings-all-panel";
-import { LeftoverSettings } from "@/components/settings-agent-leftovers";
+import { BoolToggle } from "@/components/settings-all-panel";
 import { PresetsSection, type RunOp } from "@/components/settings-agent-presets";
-import { RoleTable, machineRoleKey } from "@/components/settings-agent-roles";
 import {
   ProvenanceChip,
   ResetLink,
@@ -23,7 +23,8 @@ import {
   roleSelectBase,
   stringValue,
   useRowWrite,
-  type Document,
+  type FabDocument,
+  type GigDocument,
   type Patch,
   type Write,
 } from "@/components/settings-agents-shared";
@@ -36,44 +37,33 @@ import {
 import type { ProjectSession } from "@/types";
 
 /**
- * The Agents tab — a curated surface over fab-kit's machine-wide config
- * (`~/.fab-kit/config.yaml`), read and written exclusively through the daemon's
- * `/api/fab-config` wrapper of the `fab config` CLI. It never holds a cache:
- * the document is fetched on every mount (opening the dialog on Agents, or
- * switching to the tab) and replaced by whatever each POST returns, so an
- * external edit (the user's shell, `fab config upgrade`) always wins.
- *
- * With presets available the tab is four boxed sections: Leftover settings
- * (only while loose machine-wide values exist), Use a preset (the machine
- * default), Presets (list + editor) and Dispatch. A fab that cannot list
- * presets keeps the plain CLI knobs and role table.
+ * The Agents tab. Two curated surfaces under one heading, each read and
+ * written exclusively through the daemon's wrapper of its CLI and never cached:
+ * agent presets (Use a preset, Presets) over gig's machine-wide files via
+ * `/api/gig/*`, and Dispatch over fab-kit's machine config via
+ * `/api/fab-config`. Each document is fetched on every mount (opening the
+ * dialog on Agents, or switching to the tab) and replaced by whatever each POST
+ * returns, so an external edit (the user's shell, `gig preset set`, `fab
+ * config upgrade`) always wins. A missing gig replaces the two preset sections
+ * with its install line; a missing fab replaces Dispatch's rows with its own.
  */
 
-const KEY_PRESET = "agent.preset";
-const KEY_SESSION = "agent.session";
-const KEY_WORKERS = "agent.workers";
 const KEY_MODE = "dispatch.mode";
 const KEY_COLUMN_WIDTH = "dispatch.column_width";
 const KEY_MIN_COLS = "dispatch.min_cols";
 const KEY_MIN_ROWS = "dispatch.min_rows";
 const KEY_REAP_DONE = "dispatch.reap_done";
 const DISPATCH_MODES = ["pane", "native", "headless"];
-// fab's reserved preset name: select no preset, even one a project defines.
-const PRESET_NONE = "none";
-const PRESET_NONE_OPTION_LABEL = "none (opts out of project presets)";
-const PRESET_UNSET_LABEL = "None — fab's defaults";
-const SYSTEM_CONFIG_FALLBACK_PATH = "~/.fab-kit/config.yaml";
+const PRESET_UNSET_LABEL = "None — gig's built-in default (claude)";
+const GIG_CONFIG_HINT = "~/.config/gig/ · machine-wide";
 
-const NOT_INSTALLED_MESSAGE =
-  "fab isn't installed on this host. Install fab-kit to manage agent defaults here.";
+const GIG_NOT_INSTALLED_MESSAGE =
+  "gig isn't installed on this host. Install it with `shll install gig` to manage agent presets here.";
+const FAB_NOT_INSTALLED_MESSAGE =
+  "fab isn't installed on this host. Install fab-kit to manage dispatch settings here.";
 
-/** A preset-supplied value is inherited from the preset, never an override. */
 function hasSystemOverride(field: FabField | undefined): boolean {
-  return (
-    field !== undefined &&
-    field.preset === undefined &&
-    (field.origin === "system" || field.systemValue !== undefined)
-  );
+  return field !== undefined && (field.origin === "system" || field.systemValue !== undefined);
 }
 
 function ModifiedDot({ modified }: { modified: boolean }) {
@@ -165,11 +155,11 @@ function FabRow({
       <PreferenceRow label={label} sublabel={sublabel} meta={fieldKey}>
         <div className="flex flex-wrap items-center gap-2">
           {children}
-          {field && <ProvenanceChip origin={field.origin} detail={field.originDetail} preset={field.preset} />}
+          {field && <ProvenanceChip origin={field.origin} detail={field.originDetail} />}
           <ModifiedDot modified={modified} />
           {modified && <ResetLink label={`Reset ${fieldKey}`} onReset={onReset} busy={busy} />}
         </div>
-        {field?.origin === "env" && field.preset === undefined && (
+        {field?.origin === "env" && (
           <EnvShadowWarning detail={field.originDetail} systemValue={field.systemValue} />
         )}
         <TextSettingError error={error} />
@@ -360,29 +350,15 @@ function ReapDoneRow({ field, write }: { field: FabField | undefined; write: Wri
   );
 }
 
-/** The machine default dropdown. None unsets `agent.preset`; a `none` set from a
- *  shell and a name fab no longer lists stay visible so they remain clearable. */
-function AgentPresetRow({
-  field,
-  presets,
-  write,
-}: {
-  field: FabField | undefined;
-  presets: FabAgentPreset[];
-  write: Write;
-}) {
-  const { busy, error, run } = useRowWrite(write);
-  const current = stringValue(field);
-  const listed = presets.some((p) => p.name === current);
+/** The machine default dropdown. None clears gig's default; a name gig no
+ *  longer lists stays visible so it remains clearable. */
+function MachineDefaultRow({ doc, run, error, busy }: { doc: GigDocument; run: (name: string | null) => void; error: string; busy: boolean }) {
+  const current = doc.machine_default;
+  const listed = doc.presets.some((p) => p.name === current);
   return (
-    <FabRow
-      fieldKey={KEY_PRESET}
+    <PreferenceRow
       label="Machine default"
-      sublabel="used when a workspace or group does not pick its own"
-      field={field}
-      busy={busy}
-      error={error}
-      onReset={() => void run({ [KEY_PRESET]: null })}
+      sublabel="used when a workspace, group or tab does not pick its own"
     >
       <select
         id={AGENT_PRESET_SELECT_ID}
@@ -390,21 +366,19 @@ function AgentPresetRow({
         aria-label="Agent preset"
         value={current}
         disabled={busy}
-        onChange={(e) => void run({ [KEY_PRESET]: e.target.value === "" ? null : e.target.value })}
+        onChange={(e) => run(e.target.value === "" ? null : e.target.value)}
         className={`${roleSelectBase} max-w-[16rem] ${current === "" ? "text-text-secondary" : ""}`}
       >
         <option value="">{PRESET_UNSET_LABEL}</option>
-        {current === PRESET_NONE && <option value={PRESET_NONE}>{PRESET_NONE_OPTION_LABEL}</option>}
-        {current !== "" && current !== PRESET_NONE && !listed && (
-          <option value={current}>{current} (unknown)</option>
-        )}
-        {presets.map((p) => (
+        {current !== "" && !listed && <option value={current}>{current} (unknown)</option>}
+        {doc.presets.map((p) => (
           <option key={p.name} value={p.name}>
             {p.description ? `${p.name} — ${p.description}` : p.name}
           </option>
         ))}
       </select>
-    </FabRow>
+      <TextSettingError error={error} />
+    </PreferenceRow>
   );
 }
 
@@ -413,143 +387,84 @@ type Context = {
   sessionsByServer: ReadonlyMap<string, readonly ProjectSession[]>;
 };
 
-/** The CLI knobs and role table over the loose machine-wide keys — kept only
- *  for a fab that cannot list presets, where there is no preset to move them
- *  into. */
-function PlainKnobs({ doc, write }: { doc: Document; write: Write }) {
-  const f = doc.fields;
+function UsePresetSection({ doc, runOp }: { doc: GigDocument; runOp: RunOp }) {
+  const { error, busy, run } = useRowWrite((name: string | null) => runOp(() => useGigPreset(name)));
   return (
-    <div className="divide-y divide-border/40">
-      <ChipRow
-        fieldKey={KEY_SESSION}
-        label="Session CLI"
-        sublabel="What you talk to: fab agent, operator, batch"
-        options={doc.tools}
-        field={f[KEY_SESSION]}
-        write={write}
-      />
-      <ChipRow
-        fieldKey={KEY_WORKERS}
-        label="Worker CLI"
-        sublabel="What pipeline stages dispatch to"
-        options={doc.tools}
-        field={f[KEY_WORKERS]}
-        write={write}
-      />
-      <RoleTable
-        doc={doc}
-        roles={doc.roles}
-        write={write}
-        keyOf={machineRoleKey}
-        title="Per-role overrides"
-        hint={
-          <>
-            Optional. Change one role without moving the whole tier.{" "}
-            <span className="font-mono text-text-secondary/70">agent.profiles.&lt;role&gt;</span>
-          </>
-        }
-      />
-    </div>
-  );
-}
-
-function DispatchSection({ doc, write }: { doc: Document; write: Write }) {
-  const f = doc.fields;
-  return (
-    <SettingsSection title="Dispatch" job="How worker stages are launched." testId="dispatch-section">
-      <div className="divide-y divide-border/40">
-        <ChipRow
-          fieldKey={KEY_MODE}
-          label="Dispatch mode"
-          sublabel="Preference ceiling: pane → native → headless"
-          options={DISPATCH_MODES}
-          field={f[KEY_MODE]}
-          write={write}
-        />
-        <ColumnWidthRow field={f[KEY_COLUMN_WIDTH]} write={write} />
-        <SplitFloorRow colsField={f[KEY_MIN_COLS]} rowsField={f[KEY_MIN_ROWS]} write={write} />
-        <ReapDoneRow field={f[KEY_REAP_DONE]} write={write} />
-      </div>
+    <SettingsSection
+      title="Use a preset"
+      job="Pick which preset this machine uses. Nothing here changes what a preset contains."
+      testId="use-preset-section"
+    >
+      <MachineDefaultRow doc={doc} run={(name) => void run(name)} error={error} busy={busy} />
+      <p className="text-[10px] text-text-secondary leading-relaxed">
+        Workspaces, groups and tabs pick theirs from their sidebar card. A single new tab can pick one in the spawn dialog.
+      </p>
     </SettingsSection>
   );
 }
 
-function AgentsContent({
-  doc,
-  write,
-  runOp,
-  warnings,
-  context,
-}: {
-  doc: Document;
-  write: Write;
-  runOp: RunOp;
-  warnings: string[];
-  context: Context;
-}) {
-  const presets = doc.agent_presets;
+function DispatchSection({ state, write }: { state: FabState; write: Write }) {
+  const body = (() => {
+    if (state.status === "error") {
+      return (
+        <p role="alert" className="text-xs text-signal-red">
+          {state.message}
+        </p>
+      );
+    }
+    if (state.status === "ready" && !state.doc.installed) {
+      return (
+        <p data-testid="fab-not-installed" className="text-xs text-text-secondary py-1">
+          {FAB_NOT_INSTALLED_MESSAGE}
+        </p>
+      );
+    }
+    if (state.status === "ready" && state.doc.installed) return <DispatchRows doc={state.doc} write={write} />;
+    return null;
+  })();
   return (
-    <>
-      <ScopeHeading
-        label="Agents"
-        hint={`${doc.systemPath || SYSTEM_CONFIG_FALLBACK_PATH} · machine-wide, outranks project files`}
-      />
-      <div className="flex flex-col gap-3 mt-2">
-        {presets ? (
-          <>
-            <LeftoverSettings doc={doc} presets={presets} runOp={runOp} {...context} />
-            <SettingsSection
-              title="Use a preset"
-              job="Pick which preset this machine uses. Nothing here changes what a preset contains."
-              testId="use-preset-section"
-            >
-              <AgentPresetRow field={doc.fields[KEY_PRESET]} presets={presets} write={write} />
-              <p className="text-[10px] text-text-secondary leading-relaxed">
-                Workspaces and groups pick theirs from their sidebar card. A single new tab can pick one in the spawn dialog.
-              </p>
-            </SettingsSection>
-            <PresetsSection doc={doc} presets={presets} write={write} runOp={runOp} {...context} />
-          </>
-        ) : (
-          <section aria-label="Agent CLIs">
-            <PlainKnobs doc={doc} write={write} />
-          </section>
-        )}
-        <DispatchSection doc={doc} write={write} />
-      </div>
-
-      {warnings.length > 0 && (
-        <div data-testid="fab-warnings" role="status" className="mt-3 text-[10px] text-signal-yellow space-y-0.5">
-          {warnings.map((w) => (
-            <p key={w}>{w}</p>
-          ))}
-        </div>
-      )}
-
-      <footer className="mt-4 pt-2 border-t border-border/40 text-[10px] text-text-secondary space-y-1">
-        <p>
-          The CLI table (<code>providers:</code> / <code>clis:</code>) and other list/map keys can&apos;t be set
-          from the command line.
-        </p>
-        <p className="flex items-center gap-2 flex-wrap">
-          <span>Edit them in</span>
-          <code data-testid="fab-system-path" className="text-text-primary break-all">
-            {doc.systemPath || SYSTEM_CONFIG_FALLBACK_PATH}
-          </code>
-          <CopyValueButton value={doc.systemPath || SYSTEM_CONFIG_FALLBACK_PATH} label="Copy fab system config path" />
-        </p>
-        <p>Project-only keys (fab/project/config.yaml) aren&apos;t shown here.</p>
-      </footer>
-    </>
+    <SettingsSection title="Dispatch" job="How worker stages are launched." testId="dispatch-section">
+      {body}
+    </SettingsSection>
   );
+}
+
+function DispatchRows({ doc, write }: { doc: FabDocument; write: Write }) {
+  const f = doc.fields;
+  return (
+    <div className="divide-y divide-border/40">
+      <ChipRow
+        fieldKey={KEY_MODE}
+        label="Dispatch mode"
+        sublabel="Preference ceiling: pane → native → headless"
+        options={DISPATCH_MODES}
+        field={f[KEY_MODE]}
+        write={write}
+      />
+      <ColumnWidthRow field={f[KEY_COLUMN_WIDTH]} write={write} />
+      <SplitFloorRow colsField={f[KEY_MIN_COLS]} rowsField={f[KEY_MIN_ROWS]} write={write} />
+      <ReapDoneRow field={f[KEY_REAP_DONE]} write={write} />
+    </div>
+  );
+}
+
+/** One document's load state: it arrives, fails to arrive, or is still on its way. */
+type LoadState<T> = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; doc: T };
+/** `revision` counts every gig document shown, so the editor re-reads its
+ *  preset after a refused write even when the re-read document looks the same. */
+type GigState = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; doc: GigPresetsDocument; revision: number };
+type FabState = LoadState<FabConfigDocument>;
+
+function warningsOf(doc: { installed: boolean; warnings?: string[] }): string[] {
+  return doc.installed ? (doc.warnings ?? []) : [];
 }
 
 const NO_SERVERS: readonly ServerInfo[] = [];
 const NO_SESSIONS: ReadonlyMap<string, readonly ProjectSession[]> = new Map();
 
-/** `servers` and `sessionsByServer` are the streamed state the usage notes and
- *  the leftover disclosure read; without them (a bare mount) no preset shows as
- *  used by a group or workspace. */
+/** `servers` and `sessionsByServer` are the streamed state the usage notes
+ *  read; without them (a bare mount) no preset shows as used by a group,
+ *  workspace or tab. */
 export function SettingsAgentsPanel({
   servers = NO_SERVERS,
   sessionsByServer = NO_SESSIONS,
@@ -557,86 +472,162 @@ export function SettingsAgentsPanel({
   servers?: readonly ServerInfo[];
   sessionsByServer?: ReadonlyMap<string, readonly ProjectSession[]>;
 }) {
-  const [doc, setDoc] = useState<FabConfigDocument | null>(null);
-  const [loadError, setLoadError] = useState("");
-  const [warnings, setWarnings] = useState<string[]>([]);
+  const [gig, setGig] = useState<GigState>({ status: "loading" });
+  const [fab, setFab] = useState<FabState>({ status: "loading" });
+  const [gigWarnings, setGigWarnings] = useState<string[]>([]);
+  const [fabWarnings, setFabWarnings] = useState<string[]>([]);
 
-  // Every document — GET or POST — carries the warnings to show with it, and
-  // makes the cached machine preset list (card choosers, palette) stale.
-  const show = useCallback((d: FabConfigDocument) => {
+  // Every gig document — GET or write response — carries the warnings to show
+  // with it, and makes the cached machine preset list (card choosers, palette)
+  // stale.
+  const showGig = useCallback((doc: GigPresetsDocument) => {
     invalidateMachineAgentPresets();
-    setDoc(d);
-    setWarnings(d.installed ? (d.warnings ?? []) : []);
+    setGig((prev) => ({ status: "ready", doc, revision: prev.status === "ready" ? prev.revision + 1 : 0 }));
+    setGigWarnings(warningsOf(doc));
+  }, []);
+  const showFab = useCallback((doc: FabConfigDocument) => {
+    setFab({ status: "ready", doc });
+    setFabWarnings(warningsOf(doc));
   }, []);
 
   // Fetched on every mount — the panel only mounts while the tab is visible,
-  // so each visit re-reads fab.
+  // so each visit re-reads gig and fab.
   useEffect(() => {
     let cancelled = false;
-    getFabConfig()
-      .then((d) => {
-        if (!cancelled) show(d);
+    getGigPresets()
+      .then((doc) => {
+        if (!cancelled) showGig(doc);
       })
       .catch((err: unknown) => {
-        if (!cancelled) setLoadError(errorMessage(err));
+        if (!cancelled) setGig({ status: "error", message: errorMessage(err) });
+      });
+    getFabConfig()
+      .then((doc) => {
+        if (!cancelled) showFab(doc);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setFab({ status: "error", message: errorMessage(err) });
       });
     return () => {
       cancelled = true;
     };
-  }, [show]);
+  }, [showGig, showFab]);
 
   // Rejects on failure (the calling row shows the message); on success the
-  // whole panel re-renders from the fresh document the request returns.
-  const apply = useCallback(async (op: () => Promise<FabConfigDocument>) => {
-    setWarnings([]);
-    let next: FabConfigDocument;
-    try {
-      next = await op();
-    } catch (err) {
-      // A multi-key or multi-step write can fail after earlier steps landed,
-      // so re-read fab instead of keeping the pre-write document.
-      await getFabConfig()
-        .then(show)
-        .catch(() => {});
-      throw err;
-    }
-    show(next);
-  }, [show]);
+  // whole panel re-renders from the fresh document the request returns. A
+  // failed write can have landed part-way (a rename repoints several options),
+  // so the source is re-read rather than trusting the pre-write document.
+  const applyGig = useCallback(
+    async (op: () => Promise<GigPresetsDocument>) => {
+      setGigWarnings([]);
+      let next: GigPresetsDocument;
+      try {
+        next = await op();
+      } catch (err) {
+        await getGigPresets()
+          .then(showGig)
+          .catch(() => {});
+        throw err;
+      }
+      showGig(next);
+    },
+    [showGig],
+  );
+  const applyFab = useCallback(
+    async (op: () => Promise<FabConfigDocument>) => {
+      setFabWarnings([]);
+      let next: FabConfigDocument;
+      try {
+        next = await op();
+      } catch (err) {
+        await getFabConfig()
+          .then(showFab)
+          .catch(() => {});
+        throw err;
+      }
+      showFab(next);
+    },
+    [showFab],
+  );
 
-  // Writes run one at a time: every response is a whole document, so an
-  // overlapping older response could otherwise land after a newer one.
-  const queue = useRef<Promise<void>>(Promise.resolve());
-  const runOp = useCallback<RunOp>(
+  // Writes run one at a time per source: every response is a whole document,
+  // so an overlapping older response could otherwise land after a newer one.
+  const gigQueue = useRef<Promise<void>>(Promise.resolve());
+  const runGigOp = useCallback<RunOp>(
     (op) => {
-      const run = queue.current.then(() => apply(op));
-      queue.current = run.catch(() => {});
+      const run = gigQueue.current.then(() => applyGig(op));
+      gigQueue.current = run.catch(() => {});
       return run;
     },
-    [apply],
+    [applyGig],
   );
-  const write = useCallback<Write>((patch: Patch) => runOp(() => postFabConfig(patch)), [runOp]);
+  const fabQueue = useRef<Promise<void>>(Promise.resolve());
+  const write = useCallback<Write>(
+    (patch: Patch) => {
+      const run = fabQueue.current.then(() => applyFab(() => postFabConfig(patch)));
+      fabQueue.current = run.catch(() => {});
+      return run;
+    },
+    [applyFab],
+  );
 
-  if (loadError) {
+  if (gig.status === "loading" || fab.status === "loading") {
+    return <p className="text-xs text-text-secondary">Loading…</p>;
+  }
+  return (
+    <>
+      <ScopeHeading label="Agents" hint={GIG_CONFIG_HINT} />
+      <div className="flex flex-col gap-3 mt-2">
+        <GigSections gig={gig} runOp={runGigOp} warnings={gigWarnings} context={{ servers, sessionsByServer }} />
+        <DispatchSection state={fab} write={write} />
+      </div>
+      {fabWarnings.length > 0 && (
+        <div data-testid="fab-warnings" role="status" className="mt-3 text-[10px] text-signal-yellow space-y-0.5">
+          {fabWarnings.map((w) => (
+            <p key={w}>{w}</p>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+function GigSections({
+  gig,
+  runOp,
+  warnings,
+  context,
+}: {
+  gig: Exclude<GigState, { status: "loading" }>;
+  runOp: RunOp;
+  warnings: string[];
+  context: Context;
+}) {
+  if (gig.status === "error") {
     return (
       <p role="alert" className="text-xs text-signal-red">
-        {loadError}
+        {gig.message}
       </p>
     );
   }
-  if (doc === null) {
-    return <p className="text-xs text-text-secondary">Loading…</p>;
-  }
-  if (!doc.installed) {
+  if (!gig.doc.installed) {
     return (
-      <section aria-label="fab-kit">
-        <ScopeHeading label="fab-kit · this machine" hint={SYSTEM_CONFIG_FALLBACK_PATH} />
-        <p data-testid="fab-not-installed" className="text-xs text-text-secondary py-2.5">
-          {NOT_INSTALLED_MESSAGE}
-        </p>
-      </section>
+      <p data-testid="gig-not-installed" className="text-xs text-text-secondary py-2.5">
+        {GIG_NOT_INSTALLED_MESSAGE}
+      </p>
     );
   }
   return (
-    <AgentsContent doc={doc} write={write} runOp={runOp} warnings={warnings} context={{ servers, sessionsByServer }} />
+    <>
+      <UsePresetSection doc={gig.doc} runOp={runOp} />
+      <PresetsSection doc={gig.doc} revision={gig.revision} runOp={runOp} {...context} />
+      {warnings.length > 0 && (
+        <div data-testid="gig-warnings" role="status" className="text-[10px] text-signal-yellow space-y-0.5">
+          {warnings.map((w) => (
+            <p key={w}>{w}</p>
+          ))}
+        </div>
+      )}
+    </>
   );
 }

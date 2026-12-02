@@ -73,7 +73,7 @@ async function mockBindings(page: Page, preset: string) {
 const editor = (page: Page) => page.getByTestId("preset-editor");
 // The machine default's native <option>s share the role, so scope to the list.
 const option = (page: Page, name: string) =>
-  page.getByRole("listbox", { name: "Presets" }).getByRole("option", { name: new RegExp(`^${name}`) });
+  page.getByRole("listbox", { name: "Presets" }).getByRole("option", { name: new RegExp(`^${name}\\b(?!-)`) });
 const nameForm = (page: Page) => page.getByTestId("preset-name-form");
 
 test.describe("Settings dialog — Agents tab", () => {

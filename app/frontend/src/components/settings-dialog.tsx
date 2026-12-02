@@ -47,7 +47,7 @@ import { OpenAIMCPSettingsRows } from "@/components/settings-openai-mcp";
  *
  * Four topic tabs — **General** (instance name, SSH host, MCP endpoint, notifications),
  * **Appearance** (theme pair, host color, desktop-app strip prefs, terminal font size), **Agents**
- * (fab-kit's machine-wide config via the fab CLI, `SettingsAgentsPanel`),
+ * (gig's agent presets via the gig CLI and fab-kit's dispatch settings via the fab CLI, `SettingsAgentsPanel`),
  * **Shortcuts** (the ported shortcuts-overlay body, `SettingsShortcutsPanel`) — each keeping
  * the persistence-scope `ScopeHeading` groups inside the tab (both General and
  * Appearance mix This host / This app / This device). The tab list is ONE
@@ -578,7 +578,7 @@ function AppearancePanel() {
 }
 
 /** The Agents tab, fed the streamed servers and sessions its preset usage notes
- *  and leftover-settings disclosure read. */
+ *  read. */
 function AgentsTabPanel() {
   const { servers, sessionsByServer } = useSessionContext();
   return <SettingsAgentsPanel servers={servers} sessionsByServer={sessionsByServer} />;

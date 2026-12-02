@@ -1,22 +1,22 @@
 /**
  * Pure builder for the command-palette agent-preset actions — the keyboard path
- * for the group and workspace agent presets (Constitution V). Follows the
+ * for the tab, group and workspace agent presets (Constitution V). Follows the
  * lib/palette/server-protect.ts convention: dependency-free and unit-testable;
  * the caller wires the four callbacks to the API (app.tsx).
  *
  * `Set` opens the palette's single-select sub-step (PaletteAction.subList) with
  * one row per preset plus `none`; the rows load lazily on entry, so the
  * group's repo-scoped list can be fetched only when the user actually opens
- * the chooser. `Clear` exists only while the entity has a preset. Both `Set`
- * actions are hidden when fab reports no presets (`presetsAvailable` false).
+ * the chooser. `Clear` exists only while the entity has a preset. Every `Set`
+ * action is hidden when gig lists no presets (`presetsAvailable` false).
  */
 import type { PaletteAction } from "@/components/command-palette";
 import type { FabAgentPreset } from "@/api/client";
 import { NO_AGENT_PRESET } from "@/lib/agent-presets";
 
 type Scope = {
-  /** `Group` or `Workspace` — the label prefix. */
-  noun: "Group" | "Workspace";
+  /** `Group`, `Workspace` or `Tab` — the label prefix. */
+  noun: "Group" | "Workspace" | "Tab";
   /** The entity's current preset name; absent/empty when unset. */
   current: string | undefined;
   /** False hides the entity's actions entirely (no group / no server). */
@@ -31,14 +31,17 @@ export function buildAgentPresetActions({
   presetsAvailable,
   group,
   workspace,
+  tab,
 }: {
   presetsAvailable: boolean;
   group: Omit<Scope, "noun">;
   workspace: Omit<Scope, "noun">;
+  tab: Omit<Scope, "noun">;
 }): PaletteAction[] {
   return [
     ...scopeActions(presetsAvailable, { noun: "Group", ...group }),
     ...scopeActions(presetsAvailable, { noun: "Workspace", ...workspace }),
+    ...scopeActions(presetsAvailable, { noun: "Tab", ...tab }),
   ];
 }
 

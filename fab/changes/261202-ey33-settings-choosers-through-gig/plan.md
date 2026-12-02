@@ -189,15 +189,15 @@ Failing tests covering R1–R16 SHALL be committed first in a commit whose messa
 
 ### Phase 3: Frontend
 
-- [ ] T011 Add API client functions and types in `app/frontend/src/api/client.ts` (`getGigPresets`, `showGigPreset`, `getGigModels`, `putGigPreset`, `duplicateGigPreset`, `renameGigPreset`, `deleteGigPreset`, `useGigPreset`, `setWindowAgentPreset`); shrink `FabConfigDocument`; remove fab preset/leftover client functions <!-- R4 R5 R6 -->
-- [ ] T012 Rebuild Settings > Agents on gig: `settings-agents-panel.tsx`, `settings-agent-presets.tsx`, `settings-agent-preset-editor.tsx`, `settings-agent-preset-forms.tsx`, `settings-agent-roles.tsx`, `settings-agents-shared.tsx`, `lib/agent-presets-editor.ts`; delete `settings-agent-leftovers.tsx` and dead fab-only code <!-- R9 R10 R11 -->
-- [ ] T013 Switch the machine preset hooks (`hooks/use-machine-agent-presets.ts`, `use-machine-agent-preset-info.ts`, `use-agent-preset-list.ts`) to gig's list/default; extend `lib/agent-presets.ts` with the tab/group rung; update `lib/palette/agent-presets-settings.ts` + `lib/agent-presets-intent.ts` <!-- R12 R14 R16 -->
-- [ ] T014 Tab-level UI: `components/sidebar/window-row.tsx` (+ `row-flyout-card.tsx` as needed) card line/row/clear/marker and the anchored chooser; `lib/palette/agent-preset.ts` tab scope; compose in `app.tsx`; hide everything without gig <!-- R13 R14 R15 R16 -->
+- [x] T011 Add API client functions and types in `app/frontend/src/api/client.ts` (`getGigPresets`, `showGigPreset`, `getGigModels`, `putGigPreset`, `duplicateGigPreset`, `renameGigPreset`, `deleteGigPreset`, `useGigPreset`, `setWindowAgentPreset`); shrink `FabConfigDocument`; remove fab preset/leftover client functions <!-- R4 R5 R6 -->
+- [x] T012 Rebuild Settings > Agents on gig: `settings-agents-panel.tsx`, `settings-agent-presets.tsx`, `settings-agent-preset-editor.tsx`, `settings-agent-preset-forms.tsx`, `settings-agent-roles.tsx`, `settings-agents-shared.tsx`, `lib/agent-presets-editor.ts`; delete `settings-agent-leftovers.tsx` and dead fab-only code <!-- R9 R10 R11 -->
+- [x] T013 Switch the machine preset hooks (`hooks/use-machine-agent-presets.ts`, `use-machine-agent-preset-info.ts`, `use-agent-preset-list.ts`) to gig's list/default; extend `lib/agent-presets.ts` with the tab/group rung; update `lib/palette/agent-presets-settings.ts` + `lib/agent-presets-intent.ts` <!-- R12 R14 R16 -->
+- [x] T014 Tab-level UI: `components/sidebar/window-row.tsx` (+ `row-flyout-card.tsx` as needed) card line/row/clear/marker and the anchored chooser; `lib/palette/agent-preset.ts` tab scope; compose in `app.tsx`; hide everything without gig <!-- R13 R14 R15 R16 -->
 
 ### Phase 4: Polish
 
-- [ ] T015 Add demo specs `app/frontend/tests/demo/settings-agents-gig.demo.ts` and `tab-agent-preset.demo.ts` (browser-stubbed gig); update `docs/site/` / `app/backend/cmd/rk/skill/` / `README.md` mentions of Settings > Agents and preset choosers, run the skill-sync recipe if present; verify help-dump unchanged <!-- R17 -->
-- [ ] T016 Run the verification gates via `just`: `just test-backend`, `just test-frontend`, `cd app/frontend && npx tsc --noEmit`, `just test-e2e` for the touched specs, `just build`; fix failures <!-- R17 -->
+- [x] T015 Add demo specs `app/frontend/tests/demo/settings-agents-gig.demo.ts` and `tab-agent-preset.demo.ts` (browser-stubbed gig); update `docs/site/` / `app/backend/cmd/rk/skill/` / `README.md` mentions of Settings > Agents and preset choosers, run the skill-sync recipe if present; verify help-dump unchanged <!-- R17 -->
+- [x] T016 Run the verification gates via `just`: `just test-backend`, `just test-frontend`, `cd app/frontend && npx tsc --noEmit`, `just test-e2e` for the touched specs, `just build`; fix failures <!-- R17 -->
 
 ## Execution Order
 
@@ -271,5 +271,12 @@ Failing tests covering R1–R16 SHALL be committed first in a commit whose messa
 | 3 | Confident | e2e stubs `/api/gig/*` at the browser with a stateful `_gig-stub.ts`, mirroring `_fab-config-stub.ts` | Resolves the intake's open question: the existing Agents e2e stubs at the browser, so no fake gig binary on the rig is needed | S:65 R:85 A:80 D:70 |
 | 4 | Confident | If `gig preset put` refuses registered (non-shipped) role keys, the editor still lists them and surfaces gig's refusal inline | Intake open question; gig is the validator | S:50 R:85 A:70 D:65 |
 | 5 | Confident | `applies` comes from one `gig who <role> --preset <name> --json` per listed role, run concurrently in the show handler | Brief names `gig who <role> --preset <name> --json`; concurrency keeps latency to one call's worth | S:65 R:85 A:80 D:70 |
+| 6 | Confident | The group rung's source label reads `from group` (beside `from workspace`), so a tab inheriting its group's preset shows `agent preset: <name> · from group`, not the plan's bare `· group` | One label grammar for every rung; the plan's wording in R13 is illustrative | S:60 R:90 A:75 D:60 |
+| 7 | Certain | `gig preset put` accepts registered (non-shipped) role keys; the editor lists registered roles and gig's refusal, if any, still shows inline | Verified against installed gig v0.2.0 with a scratch `$HOME`: `put` with `roles.triage` after `gig role add triage --by …` succeeded | S:90 R:85 A:90 D:90 |
+| 8 | Confident | The tab clear row shows whenever the tab has its own preset (a group's clear row shows only for an unknown name) | A tab's own preset is its only way back to inherit besides the chooser; the chooser's `inherit` entry still works too | S:55 R:90 A:70 D:60 |
+| 9 | Confident | `gig` models, `who` and `show` failures degrade the editor (no model list / no dimmed values), never the panel; editor controls stay disabled while a write is in flight or the definition is being re-read | A second edit built from a stale definition would silently undo the first whole-preset put | S:60 R:90 A:75 D:65 |
+| 10 | Confident | A tab seen through several grouped sessions is bound once when rename/delete list bindings; binding listing order is workspace, then each group followed by its tabs | `ListWindows` repeats a window across grouped sessions; one write per tab keeps the partial-write report exact | S:55 R:90 A:80 D:65 |
+| 11 | Confident | Duplicate runs `cp`, reads the copy with `show`, and `put`s only when the new description differs | Matches "put with the new description when it differs"; avoids a redundant write | S:60 R:90 A:80 D:70 |
+| 12 | Confident | Model and effort values must not start with `-` (a flag once gig substitutes them), in addition to the single-line, ≤128-character rule | Mirrors fab-era hardening of subprocess-bound free text; `#` is allowed because gig marshals the YAML | S:50 R:90 A:75 D:65 |
 
-5 assumptions (0 certain, 5 confident, 0 tentative).
+12 assumptions (1 certain, 11 confident, 0 tentative).
