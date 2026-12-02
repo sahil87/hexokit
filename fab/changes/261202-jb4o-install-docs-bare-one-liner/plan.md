@@ -84,36 +84,40 @@ The PR SHALL state `No recording: <reason>` per Constitution § PR Evidence's li
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `docs/site/install.md` § Install shows `curl -fsSL https://hexokit.com/install | sh` and says it installs the whole toolkit; no "then run `shll install`" step remains in `README.md` or `docs/site/`
-- [ ] A-002 R1: `sh -s -- hexokit` appears exactly once across `README.md` + `docs/site/install.md`, framed as the minimal option
-- [ ] A-003 R2: the § Desktop app Linux block is the bare one-liner followed by `rk desktop install`
-- [ ] A-004 R3: the Prerequisites `wt` bullet and README "wt not found" entry address a minimal install and keep a shll.ai/hexokit.com link
-- [ ] A-005 R4: the agent-CLI / `rk agent setup` sentence is present in both `docs/site/install.md` and `README.md`
-- [ ] A-006 R5: `recoverCopy` not-installed `installCommand` is `curl -fsSL https://hexokit.com/install | sh` and `recover.test.ts` asserts it
-- [ ] A-007 R6: `welcome.html` `#local-hint` shows the one-liner
-- [ ] A-008 R7: the PR body's evidence section states `No recording:` with the three blockers, names the missing Before/After, and cites `recover.test.ts` as the substitute validation; no half-built demo spec is added
+- [x] A-001 R1: `docs/site/install.md` § Install shows `curl -fsSL https://hexokit.com/install | sh` and says it installs the whole toolkit; no "then run `shll install`" step remains in `README.md` or `docs/site/`
+- [x] A-002 R1: `sh -s -- hexokit` appears exactly once across `README.md` + `docs/site/install.md`, framed as the minimal option
+- [x] A-003 R2: the § Desktop app Linux block is the bare one-liner followed by `rk desktop install`
+- [x] A-004 R3: the Prerequisites `wt` bullet and README "wt not found" entry address a minimal install and keep a shll.ai/hexokit.com link
+- [x] A-005 R4: the agent-CLI / `rk agent setup` sentence is present in both `docs/site/install.md` and `README.md`
+- [x] A-006 R5: `recoverCopy` not-installed `installCommand` is `curl -fsSL https://hexokit.com/install | sh` and `recover.test.ts` asserts it
+- [x] A-007 R6: `welcome.html` `#local-hint` shows the one-liner
+- [x] A-008 R7: the PR body's evidence section states `No recording:` with the three blockers, names the missing Before/After, and cites `recover.test.ts` as the substitute validation; no half-built demo spec is added
 
 ### Scenario Coverage
 
-- [ ] A-009 R5: desktop unit tests (`recover.test.ts`) pass
+- [x] A-009 R5: desktop unit tests (`recover.test.ts`) pass
 
 ### Edge Cases & Error Handling
 
-- [ ] A-010 R5: the longer command does not overflow the recover page horizontally (wraps or fits)
-- [ ] A-011 R1: `## Install`, `## Desktop app`, `## Prerequisites` heading names in `docs/site/install.md` are unchanged
+- [x] A-010 R5: the longer command does not overflow the recover page horizontally (wraps or fits)
+- [x] A-011 R1: `## Install`, `## Desktop app`, `## Prerequisites` heading names in `docs/site/install.md` are unchanged
 
 ### Code Quality
 
-- [ ] A-012 Pattern consistency: doc prose matches the surrounding voice; desktop strings follow existing `recoverCopy` shape
-- [ ] A-013 No unnecessary duplication: the one-liner literal isn't duplicated across new TS constants beyond the existing single `installCommand` site
-- [ ] A-014 Toolkit Standards: `grep -rn -iE 'brew install|sahil87/tap' README.md docs/site/` hits only the formula-rename note and the `brew install tmux` lines (install-composition Policy B)
-- [ ] A-015 Comment discipline: no narration comments or change IDs added in code/specs
+- [x] A-012 Pattern consistency: doc prose matches the surrounding voice; desktop strings follow existing `recoverCopy` shape
+- [x] A-013 No unnecessary duplication: the one-liner literal isn't duplicated across new TS constants beyond the existing single `installCommand` site
+- [x] A-014 Toolkit Standards: `grep -rn -iE 'brew install|sahil87/tap' README.md docs/site/` hits only the formula-rename note and the `brew install tmux` lines (install-composition Policy B)
+- [x] A-015 Comment discipline: no narration comments or change IDs added in code/specs
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — the change replaces install strings and documentation in place and makes no additional code redundant.
 
 ## Assumptions
 
