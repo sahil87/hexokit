@@ -319,7 +319,10 @@ func riffTargetFixture(t *testing.T) (repoRoot, tmuxLog, wtLog string) {
 	tmuxLog = filepath.Join(dir, "tmux.log")
 	wtLog = filepath.Join(dir, "wt.log")
 	testutil.WriteStub(t, dir, "wt", wtReceiptStub(worktree, `printf '%s\n' "$PWD" >> `+wtLog))
-	testutil.WriteStub(t, dir, "tmux", "#!/bin/sh\nprintf '%s\n' \"$*\" >> "+tmuxLog+"\n"+
+	// One call per log line: pane commands carry a newline (shellq.Interactive's
+	// trailing exit), so it is folded to a space before logging. tr is named by
+	// absolute path because PATH holds only the stub dir.
+	testutil.WriteStub(t, dir, "tmux", "#!/bin/sh\nprintf '%s\n' \"$(printf '%s' \"$*\" | /usr/bin/tr '\\n' ' ')\" >> "+tmuxLog+"\n"+
 		"last=\"${!#}\"\n"+
 		"case \" $* \" in\n"+
 		"  *\" list-windows \"*) exit 0 ;;\n"+

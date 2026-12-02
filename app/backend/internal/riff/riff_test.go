@@ -31,25 +31,25 @@ func TestBuildSkillShellString(t *testing.T) {
 			name:     "launcher with skill arg",
 			launcher: "claude --dangerously-skip-permissions",
 			cmdArg:   "/fab-discuss",
-			want:     `${SHELL:-/bin/sh} -i -c 'claude --dangerously-skip-permissions '\''/fab-discuss'\'''; exec "${SHELL:-/bin/sh}"`,
+			want:     `${SHELL:-/bin/sh} -i -c 'claude --dangerously-skip-permissions '\''/fab-discuss'\''` + "\nexit'; exec \"${SHELL:-/bin/sh}\"",
 		},
 		{
 			name:     "cmdArg with single quote",
 			launcher: "claude",
 			cmdArg:   "it's a test",
-			want:     `${SHELL:-/bin/sh} -i -c 'claude '\''it'\''\'\'''\''s a test'\'''; exec "${SHELL:-/bin/sh}"`,
+			want:     `${SHELL:-/bin/sh} -i -c 'claude '\''it'\''\'\'''\''s a test'\''` + "\nexit'; exec \"${SHELL:-/bin/sh}\"",
 		},
 		{
 			name:     "empty launcher tolerated",
 			launcher: "",
 			cmdArg:   "/x",
-			want:     `${SHELL:-/bin/sh} -i -c ' '\''/x'\'''; exec "${SHELL:-/bin/sh}"`,
+			want:     `${SHELL:-/bin/sh} -i -c ' '\''/x'\''` + "\nexit'; exec \"${SHELL:-/bin/sh}\"",
 		},
 		{
 			name:     "bare skill (empty cmdArg) — no quoted positional",
 			launcher: "claude",
 			cmdArg:   "",
-			want:     `${SHELL:-/bin/sh} -i -c 'claude'; exec "${SHELL:-/bin/sh}"`,
+			want:     `${SHELL:-/bin/sh} -i -c 'claude` + "\nexit'; exec \"${SHELL:-/bin/sh}\"",
 		},
 	}
 
@@ -1269,7 +1269,7 @@ func TestBuildSpawnArgvs(t *testing.T) {
 			t.Errorf("pane 0 bare-cmd shell string = %q", pane0)
 		}
 		pane3 := got[3][len(got[3])-1]
-		if !strings.Contains(pane3, "${SHELL:-/bin/sh} -i -c 'claude'") {
+		if !strings.Contains(pane3, "${SHELL:-/bin/sh} -i -c 'claude\nexit'") {
 			t.Errorf("pane 3 bare-skill shell missing interactive wrap around bare launcher: %q", pane3)
 		}
 	})
@@ -1434,7 +1434,7 @@ func TestSpawn_PresetFromSettings(t *testing.T) {
 		if readErr != nil {
 			t.Fatalf("read new-window log: %v", readErr)
 		}
-		if !strings.Contains(string(logged), "-i -c 'claude'") {
+		if !strings.Contains(string(logged), "-i -c 'claude\nexit'") {
 			t.Errorf("blank shell string = %q, want the bare launcher wrap", string(logged))
 		}
 		if strings.Contains(string(logged), "claude '\\''") {
@@ -1523,7 +1523,7 @@ func TestParsePaneID(t *testing.T) {
 // TestBuildNewWindowCaptureArgs asserts the argv shape passed to
 // `tmux new-window -P -F '#{pane_id}' …` for the first-pane capture step. Pure.
 func TestBuildNewWindowCaptureArgs(t *testing.T) {
-	shell := `${SHELL:-/bin/sh} -i -c 'claude '\''/fab-discuss'\'''; exec "${SHELL:-/bin/sh}"`
+	shell := `${SHELL:-/bin/sh} -i -c 'claude '\''/fab-discuss'\''` + "\nexit'; exec \"${SHELL:-/bin/sh}\""
 
 	t.Run("CLI path (empty session → no -t target)", func(t *testing.T) {
 		spec := EffectiveSpec{

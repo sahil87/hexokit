@@ -212,7 +212,7 @@ func TestTutorialLauncherRepoRoot(t *testing.T) {
 // provider-opaque).
 func TestTutorialBareLauncherComposition(t *testing.T) {
 	got := riff.SkillPaneCommand(riff.DefaultLauncher, "")
-	want := `${SHELL:-/bin/sh} -i -c 'claude --dangerously-skip-permissions'; exec "${SHELL:-/bin/sh}"`
+	want := `${SHELL:-/bin/sh} -i -c 'claude --dangerously-skip-permissions` + "\nexit'; exec \"${SHELL:-/bin/sh}\""
 	if got != want {
 		t.Errorf("SkillPaneCommand(DefaultLauncher, \"\") =\n  %q\nwant\n  %q", got, want)
 	}
@@ -309,7 +309,7 @@ func TestTutorialOpensNewWindowAndDeliversKickoff(t *testing.T) {
 	}
 	wantNewWindow := []string{
 		"new-window", "-P", "-F", "#{pane_id}", "-c", cwd, "-n", "tutorial",
-		`${SHELL:-/bin/sh} -i -c 'claude --dangerously-skip-permissions'; exec "${SHELL:-/bin/sh}"`,
+		`${SHELL:-/bin/sh} -i -c 'claude --dangerously-skip-permissions` + "\nexit'; exec \"${SHELL:-/bin/sh}\"",
 	}
 	if strings.Join(newWindow, " ") != strings.Join(wantNewWindow, " ") {
 		t.Errorf("new-window argv =\n  %v\nwant\n  %v", newWindow, wantNewWindow)

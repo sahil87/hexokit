@@ -1,0 +1,6 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-02T09:45:55Z"}
+{"args":"Fix the frozen/spinning fallback shell in rk pane commands (backlog hak2, widened to the root cause)","cmd":"fab-new","event":"command","ts":"2026-12-02T09:45:55Z"}
+{"delta":"+0.0","event":"confidence","score":4.8,"trigger":"calc-score","ts":"2026-12-02T09:47:10Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-02T09:49:04Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-02T09:49:11Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-02T10:10:37Z"}

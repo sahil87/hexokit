@@ -494,7 +494,7 @@ func TestOperatorCreatesStampsAndDelivers(t *testing.T) {
 	}
 	wantNewWindow := []string{
 		"new-window", "-P", "-F", "#{pane_id}", "-c", windowDir, "-n", "operator",
-		`${SHELL:-/bin/sh} -i -c 'claude --dangerously-skip-permissions'; exec "${SHELL:-/bin/sh}"`,
+		`${SHELL:-/bin/sh} -i -c 'claude --dangerously-skip-permissions` + "\nexit'; exec \"${SHELL:-/bin/sh}\"",
 	}
 	if strings.Join(newWindow, " ") != strings.Join(wantNewWindow, " ") {
 		t.Errorf("new-window argv =\n  %v\nwant\n  %v", newWindow, wantNewWindow)
@@ -595,7 +595,7 @@ func TestOperatorWorkersPrefixComposition(t *testing.T) {
 			newWindow = c.args
 		}
 	}
-	want := `${SHELL:-/bin/sh} -i -c 'FAB_AGENT_WORKERS=kimi claude --dangerously-skip-permissions'; exec "${SHELL:-/bin/sh}"`
+	want := `${SHELL:-/bin/sh} -i -c 'FAB_AGENT_WORKERS=kimi claude --dangerously-skip-permissions` + "\nexit'; exec \"${SHELL:-/bin/sh}\""
 	if got := newWindow[len(newWindow)-1]; got != want {
 		t.Errorf("new-window shell string =\n  %q\nwant\n  %q", got, want)
 	}
@@ -610,7 +610,7 @@ func TestOperatorShellCommand(t *testing.T) {
 		t.Errorf("operatorShellCommand(unset) =\n  %q\nwant byte-identical\n  %q", bare, want)
 	}
 	got := operatorShellCommand(riff.DefaultLauncher, "kimi")
-	want := `${SHELL:-/bin/sh} -i -c 'FAB_AGENT_WORKERS=kimi claude --dangerously-skip-permissions'; exec "${SHELL:-/bin/sh}"`
+	want := `${SHELL:-/bin/sh} -i -c 'FAB_AGENT_WORKERS=kimi claude --dangerously-skip-permissions` + "\nexit'; exec \"${SHELL:-/bin/sh}\""
 	if got != want {
 		t.Errorf("operatorShellCommand(kimi) =\n  %q\nwant\n  %q", got, want)
 	}
@@ -810,7 +810,7 @@ func TestOperatorServerFlagCreatesWithoutTMUX(t *testing.T) {
 	}
 	wantNewWindow := []string{
 		"-L", "runKit", "new-window", "-P", "-F", "#{pane_id}", "-c", home, "-n", "operator",
-		`${SHELL:-/bin/sh} -i -c 'claude --dangerously-skip-permissions'; exec "${SHELL:-/bin/sh}"`,
+		`${SHELL:-/bin/sh} -i -c 'claude --dangerously-skip-permissions` + "\nexit'; exec \"${SHELL:-/bin/sh}\"",
 	}
 	if strings.Join(newWindow, " ") != strings.Join(wantNewWindow, " ") {
 		t.Errorf("new-window argv =\n  %v\nwant\n  %v", newWindow, wantNewWindow)

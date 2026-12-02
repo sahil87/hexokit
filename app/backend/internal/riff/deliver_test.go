@@ -48,7 +48,7 @@ func TestTaskPaneShellString(t *testing.T) {
 	taskPane := PaneSpec{Kind: PaneKindSkill, Value: "do X"}
 
 	t.Run("claude task composition is byte-identical to the positional form", func(t *testing.T) {
-		want := `${SHELL:-/bin/sh} -i -c 'claude --dangerously-skip-permissions '\''do X'\'''; exec "${SHELL:-/bin/sh}"`
+		want := `${SHELL:-/bin/sh} -i -c 'claude --dangerously-skip-permissions '\''do X'\''` + "\nexit'; exec \"${SHELL:-/bin/sh}\""
 		if got := taskPaneShellString(claude, taskPane); got != want {
 			t.Errorf("taskPaneShellString(claude, do X) =\n  %q\nwant\n  %q", got, want)
 		}
