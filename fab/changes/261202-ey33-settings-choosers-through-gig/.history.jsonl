@@ -4,3 +4,4 @@
 {"delta":"+1.0","event":"confidence","score":3.6,"trigger":"calc-score","ts":"2026-12-02T08:56:42Z"}
 {"cmd":"fab-fff","event":"command","ts":"2026-12-02T09:01:51Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-02T09:01:59Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-02T10:01:51Z"}

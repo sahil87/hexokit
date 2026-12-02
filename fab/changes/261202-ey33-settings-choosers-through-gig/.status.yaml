@@ -6,15 +6,15 @@ change_type: feat
 issues: []
 progress:
     intake: done
-    apply: active
-    review: pending
+    apply: done
+    review: active
     hydrate: pending
     ship: pending
     review-pr: pending
 plan:
-    generated: false
-    task_count: 0
-    acceptance_count: 0
+    generated: true
+    task_count: 16
+    acceptance_count: 27
     acceptance_completed: 0
 confidence:
     certain: 9
@@ -30,10 +30,25 @@ confidence:
         disambiguation: 76.4
 stage_metrics:
     intake: {started_at: "2026-12-02T08:53:29Z", driver: fab-new, iterations: 1, completed_at: "2026-12-02T09:01:59Z"}
-    apply: {started_at: "2026-12-02T09:01:59Z", driver: fab-fff, iterations: 1}
+    apply: {started_at: "2026-12-02T09:01:59Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T10:01:51Z"}
+    review: {started_at: "2026-12-02T10:01:51Z", driver: fab-fff, iterations: 1}
 prs: []
 change_type_source: explicit
 base_branch: main
+true_impact:
+    added: 7694
+    deleted: 8736
+    net: -1042
+    excluding:
+        added: 7120
+        deleted: 8705
+        net: -1585
+    tests:
+        added: 2639
+        deleted: 3045
+        net: -406
+    computed_at: "2026-12-02T10:01:51Z"
+    computed_at_stage: apply
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-02T09:04:07Z
+last_updated: 2026-12-02T10:01:51Z
