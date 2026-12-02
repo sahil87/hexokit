@@ -23,10 +23,6 @@ const (
 	prTrackedClosed = "closed"
 )
 
-// prTrackFields are the probe fields. mergeStateStatus is the one scalar that
-// moves when required checks turn green; state, mergeable and isDraft do not.
-var prTrackFields = []string{"state", "mergedAt", operator.PRFieldMergeable, "isDraft", operator.PRFieldMergeStateStatus}
-
 // nameWithOwner resolves the repo's owner/name through the engine runner,
 // once per repo.
 func (e *engine) nameWithOwner(ctx context.Context, repo string) (string, error) {
@@ -63,17 +59,22 @@ func (e *engine) trackPR(ctx context.Context, d Decision) error {
 	repo, branch := cleanRepo(operator.ScopeString(it.Scope, "repo")), itemBranch(st, it)
 	switch {
 	case repo == "":
-		e.escalate(d.Item, "cannot track PR: no repo recorded")
+		e.escalatePRTracking(it, "cannot track PR: no repo recorded")
 		return nil
 	case branch == "":
-		e.escalate(d.Item, "cannot track PR: no branch recorded")
+		e.escalatePRTracking(it, "cannot track PR: no branch recorded")
 		return nil
 	}
-	v, err := e.viewPR(ctx, repo, branch, "number,url,state")
+	v, err := e.viewPR(ctx, repo, branch, "number,url,state,headRefName")
 	if err != nil {
 		if !noPRFound(err) {
-			e.escalate(d.Item, "PR lookup failed: "+stderrOf(err))
+			e.escalatePRTracking(it, "PR lookup failed: "+stderrOf(err))
 		}
+		return nil
+	}
+	// gh treats an all-digit ref as a PR number, which can resolve another branch.
+	if v.HeadRefName != branch {
+		e.escalatePRTracking(it, fmt.Sprintf("PR lookup failed: PR #%d has head branch %q, expected %q", v.Number, v.HeadRefName, branch))
 		return nil
 	}
 	switch strings.ToUpper(v.State) {
@@ -87,17 +88,26 @@ func (e *engine) trackPR(ctx context.Context, d Decision) error {
 	return nil
 }
 
+// The pass lock protects the freshly loaded item's dedupe keys through
+// escalation. Repeated lookup failures would otherwise wake judgment again.
+func (e *engine) escalatePRTracking(it operator.TrackedItem, reason string) {
+	key := escalationKey(reason)
+	if !escalatedSeen(it, key) {
+		e.escalateAs(it.ID, key, reason)
+	}
+}
+
 // projectPR adds the open PR as a ledger item, then marks the queue item. The
 // marker is written only after the ledger write succeeded.
 func (e *engine) projectPR(ctx context.Context, it operator.TrackedItem, v prView) error {
 	repo := operator.ScopeString(it.Scope, "repo")
 	if v.Number <= 0 {
-		e.escalate(it.ID, "PR lookup failed: no PR number")
+		e.escalatePRTracking(it, "PR lookup failed: no PR number")
 		return nil
 	}
 	nwo, err := e.nameWithOwner(ctx, cleanRepo(repo))
 	if err != nil {
-		e.escalate(it.ID, "PR repo lookup failed: "+err.Error())
+		e.escalatePRTracking(it, "PR repo lookup failed: "+err.Error())
 		return nil
 	}
 	id, err := e.addPRProjection(it, v.Number, nwo)
@@ -150,7 +160,9 @@ func newPRTrackItem(id string, src operator.TrackedItem, number int, nwo string)
 		"repo": operator.ScopeString(src.Scope, "repo"), "pr": number,
 		"change": operator.ScopeString(src.Scope, "change"), operator.ScopeSourceItem: src.ID,
 	}
-	it, err := operator.NewGitHubPRItem(id, nil, scope, nwo)
+	// mergeStateStatus can change when required checks turn green.
+	it, err := operator.NewGitHubPRItemWithExtraFields(id, nil, scope, nwo,
+		operator.PRFieldIsDraft, operator.PRFieldMergeStateStatus)
 	if err != nil {
 		return it, err
 	}
@@ -158,8 +170,6 @@ func newPRTrackItem(id string, src operator.TrackedItem, number int, nwo string)
 	if modeOf(src) == operator.MergeModeMergeAuto {
 		then = prTrackThen
 	}
-	it.Probe.Argv = []string{"gh", "pr", "view", strconv.Itoa(number), "--repo", nwo, "--json", strings.Join(prTrackFields, ",")}
-	it.Probe.Fields = append([]string(nil), prTrackFields...)
 	it.CheckEvery = &every
 	it.Then = &then
 	return it, nil

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -203,8 +204,11 @@ func (g *ghSim) add(number int, branch string) *simPR {
 }
 
 func (g *ghSim) find(ref string) *simPR {
+	if number, err := strconv.ParseUint(ref, 10, strconv.IntSize-1); err == nil {
+		return g.prs[int(number)]
+	}
 	for _, p := range g.prs {
-		if fmt.Sprint(p.Number) == ref || p.Branch == ref {
+		if p.Branch == ref {
 			return p
 		}
 	}
@@ -230,7 +234,7 @@ func (g *ghSim) handle(dir string, argv []string) (string, error) {
 		if p == nil {
 			return "", ghErr(argv, "no pull requests found for "+args[2])
 		}
-		b, _ := json.Marshal(map[string]interface{}{"number": p.Number, "url": p.URL, "state": p.State})
+		b, _ := json.Marshal(map[string]interface{}{"number": p.Number, "url": p.URL, "state": p.State, "headRefName": p.Branch})
 		return string(b), nil
 	case len(args) >= 3 && args[0] == "pr" && args[1] == "checks":
 		p := g.find(args[2])

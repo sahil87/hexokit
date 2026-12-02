@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os/exec"
 	"reflect"
 	"strings"
@@ -424,37 +425,49 @@ func Observe(path string, spec ObserveSpec) error {
 		}
 		now := nowRFC3339()
 		it.CheckedAt = &now
-		it.UpdatedAt = now
 		if spec.Failed {
+			it.UpdatedAt = now
 			it.Failures++
 			if it.Failures >= failurePauseCap {
 				it.Paused = true
 			}
 		} else {
-			newLast := spec.Fields
-			if len(it.Probe.Fields) > 0 {
-				newLast = extractProbeFields(spec.Fields, it.Probe.Fields)
-			}
-			normalizeJSONNumbers(newLast)
-			if reflect.DeepEqual(newLast, it.Last) {
-				it.Unchanged++
-			} else {
-				it.Unchanged = 0
-				it.Last = newLast
-			}
-			it.Failures = 0
-			for _, s := range spec.Seen {
-				if !containsString(it.Seen, s) {
-					it.Seen = append(it.Seen, s)
-				}
-			}
-			if len(it.Seen) > seenCap {
-				it.Seen = it.Seen[len(it.Seen)-seenCap:]
-			}
+			observeSuccess(&it, spec, now)
 		}
 		st.Tracked[idx] = it
 		return nil
 	})
+}
+
+func observeSuccess(it *TrackedItem, spec ObserveSpec, now string) {
+	var newLast map[string]interface{}
+	if len(it.Probe.Fields) > 0 {
+		newLast = extractProbeFields(spec.Fields, it.Probe.Fields)
+	} else {
+		newLast = maps.Clone(spec.Fields)
+	}
+	normalizeJSONNumbers(newLast)
+	retained := retainUnknownMergeability(it.Last, newLast)
+	unchanged := reflect.DeepEqual(newLast, it.Last)
+	if unchanged {
+		it.Unchanged++
+	} else {
+		it.Unchanged = 0
+		it.Last = newLast
+	}
+	it.Failures = 0
+	seenCount := len(it.Seen)
+	for _, s := range spec.Seen {
+		if !containsString(it.Seen, s) {
+			it.Seen = append(it.Seen, s)
+		}
+	}
+	if !retained || !unchanged || len(it.Seen) != seenCount {
+		it.UpdatedAt = now
+	}
+	if len(it.Seen) > seenCap {
+		it.Seen = it.Seen[len(it.Seen)-seenCap:]
+	}
 }
 
 // extractProbeFields pulls the declared fields (top-level keys, or dotted

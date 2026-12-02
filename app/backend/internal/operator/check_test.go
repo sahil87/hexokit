@@ -306,6 +306,8 @@ func TestCheckDelta_MarshalPinsKeysPerKind(t *testing.T) {
 		{CheckDelta{Kind: DeltaFailed, ID: "a", At: "2026-11-11T12:00:00Z"}, `{"kind":"failed","id":"a","at":"2026-11-11T12:00:00Z"}`},
 		{CheckDelta{Kind: DeltaChanged, ID: "a", Fields: map[string]FieldChange{"state": {From: "OPEN", To: "MERGED"}, "n": {To: 1}}},
 			`{"kind":"changed","id":"a","fields":{"n":{"from":null,"to":1},"state":{"from":"OPEN","to":"MERGED"}}}`},
+		{CheckDelta{Kind: DeltaChanged, ID: "a", First: true, Fields: map[string]FieldChange{"state": {To: "OPEN"}}},
+			`{"kind":"changed","id":"a","fields":{"state":{"from":null,"to":"OPEN"}},"first":true}`},
 	}
 	for _, tc := range cases {
 		b, err := json.Marshal(tc.d)

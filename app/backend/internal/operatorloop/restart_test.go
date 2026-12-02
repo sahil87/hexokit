@@ -399,7 +399,7 @@ func installIsolatedGH(t *testing.T) {
 	script := `#!/bin/sh
 case "$*" in
   *"pr view a1-branch"*)
-    printf '%s\n' '{"number":41,"url":"https://example.test/pull/41","state":"OPEN","isDraft":false,"mergedAt":null,"mergeable":"MERGEABLE","headRefOid":"abc","autoMergeRequest":null}'
+    printf '%s\n' '{"number":41,"url":"https://example.test/pull/41","state":"OPEN","headRefName":"a1-branch","isDraft":false,"mergedAt":null,"mergeable":"MERGEABLE","headRefOid":"abc","autoMergeRequest":null}'
     ;;
   *"repo view"*"nameWithOwner"*)
     printf '%s\n' 'o/a1'

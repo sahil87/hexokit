@@ -1,0 +1,58 @@
+id: 4lv2
+name: 261202-4lv2-conflict-sweep-review-followups
+created: 2026-12-02T21:09:13Z
+created_by: sahil-noon
+change_type: fix
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 17
+    acceptance_count: 25
+    acceptance_completed: 25
+confidence:
+    certain: 3
+    confident: 4
+    tentative: 0
+    unresolved: 0
+    score: 4.7
+    fuzzy: true
+    dimensions:
+        signal: 72.1
+        reversibility: 84.3
+        competence: 79.3
+        disambiguation: 77.1
+stage_metrics:
+    intake: {started_at: "2026-12-02T21:09:13Z", driver: fab-new, iterations: 1, completed_at: "2026-12-02T21:10:07Z"}
+    apply: {started_at: "2026-12-02T21:56:47Z", driver: fab-fff, iterations: 4, completed_at: "2026-12-02T22:01:36Z"}
+    review: {started_at: "2026-12-02T22:01:36Z", driver: fab-fff, iterations: 4, completed_at: "2026-12-02T22:05:08Z"}
+    hydrate: {started_at: "2026-12-02T22:05:08Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T22:14:20Z"}
+    ship: {started_at: "2026-12-02T22:14:20Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T22:15:59Z"}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1238
+change_type_source: explicit
+base_branch: main
+true_impact:
+    added: 1286
+    deleted: 238
+    net: 1048
+    excluding:
+        added: 381
+        deleted: 132
+        net: 249
+    tests:
+        added: 213
+        deleted: 60
+        net: 153
+    computed_at: "2026-12-02T22:15:59Z"
+    computed_at_stage: ship
+summary: Documents PR tracking in every merge mode, actionable PR transitions, mergeability retention, and live conflict routing
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-02T22:15:59Z

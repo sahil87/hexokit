@@ -200,9 +200,12 @@ func TestReadCheckRecordRoundTrip(t *testing.T) {
 	want := newCheckRecord("2026-11-12T10:15:00Z", "trigger:manual", operator.CheckResult{
 		CheckedAt: "2026-11-12T10:15:01Z",
 		Changed:   true,
-		Changes:   []operator.CheckDelta{{Kind: operator.DeltaAgentState, ID: "pr-7", Pane: "%3", To: &to}},
-		Open:      []operator.CheckDelta{{Kind: operator.DeltaStale, ID: "pr-41", Age: age}},
-		Notices:   []operator.CheckNotice{{ID: "pr-9", Kind: "paused", Error: "boom", Failures: 2}},
+		Changes: []operator.CheckDelta{
+			{Kind: operator.DeltaAgentState, ID: "pr-7", Pane: "%3", To: &to},
+			{Kind: operator.DeltaChanged, ID: "pr-41", First: true, Fields: map[string]operator.FieldChange{"state": {To: "OPEN"}}},
+		},
+		Open:    []operator.CheckDelta{{Kind: operator.DeltaStale, ID: "pr-41", Age: age}},
+		Notices: []operator.CheckNotice{{ID: "pr-9", Kind: "paused", Error: "boom", Failures: 2}},
 	}, runA)
 	if err := WriteCheckRecord(dir, runA, want); err != nil {
 		t.Fatal(err)
@@ -215,9 +218,16 @@ func TestReadCheckRecordRoundTrip(t *testing.T) {
 	if !got.Changed || got.Reason != "trigger:manual" || got.Run != runA || got.CheckedAt != want.CheckedAt {
 		t.Errorf("record = %+v", got)
 	}
-	if len(got.Changes) != 1 || got.Changes[0].Kind != operator.DeltaAgentState || got.Changes[0].ID != "pr-7" ||
+	if len(got.Changes) != 2 {
+		t.Fatalf("changes = %+v, want two events", got.Changes)
+	}
+	if got.Changes[0].Kind != operator.DeltaAgentState || got.Changes[0].ID != "pr-7" ||
 		got.Changes[0].Pane != "%3" || got.Changes[0].To == nil || *got.Changes[0].To != to {
-		t.Errorf("changes = %+v", got.Changes)
+		t.Errorf("agent change = %+v", got.Changes[0])
+	}
+	if got.Changes[1].Kind != operator.DeltaChanged || !got.Changes[1].First ||
+		got.Changes[1].Fields["state"].To != "OPEN" {
+		t.Errorf("first probe change = %+v", got.Changes[1])
 	}
 	if len(got.Open) != 1 || got.Open[0].Age != age {
 		t.Errorf("open = %+v", got.Open)

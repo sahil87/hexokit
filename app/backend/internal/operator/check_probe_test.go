@@ -18,6 +18,9 @@ func TestCheck_ProbeSuccessUnchangedAndChanged(t *testing.T) {
 	// First observation: last moves from {} to the declared fields.
 	res := e.run()
 	wantKinds(t, "first", res.Changes, "s:changed")
+	if !res.Changes[0].First {
+		t.Error("a probe change from empty last must be marked first")
+	}
 	if f := res.Changes[0].Fields["state"]; f.From != nil || f.To != "OPEN" {
 		t.Errorf("state change = %+v", f)
 	}
@@ -48,6 +51,9 @@ func TestCheck_ProbeSuccessUnchangedAndChanged(t *testing.T) {
 	e.probeJSON(`{"state":"CLOSED","n":1}`)
 	res = e.run()
 	wantKinds(t, "changed", res.Changes, "s:changed")
+	if res.Changes[0].First {
+		t.Error("a change after the first observation must not be marked first")
+	}
 	if len(res.Changes[0].Fields) != 1 {
 		t.Errorf("fields = %v, want only the differing one", res.Changes[0].Fields)
 	}
@@ -112,6 +118,28 @@ func TestCheck_UnknownMergeabilityKeepsTheLastObservation(t *testing.T) {
 	}
 }
 
+func TestCheck_FirstProbeStoresUnknownMergeability(t *testing.T) {
+	e := newCheckEnv(t)
+	it := ghItem("pr")
+	it.Probe.Fields = []string{PRFieldMergeable, PRFieldMergeStateStatus}
+	e.seed(it)
+	e.probeJSON(`{"mergeable":"UNKNOWN","mergeStateStatus":"UNKNOWN"}`)
+
+	res := e.run()
+	wantKinds(t, "first probe", res.Changes, "pr:changed")
+	delta := res.Changes[0]
+	if !delta.First {
+		t.Fatal("probe from an empty last must be marked first")
+	}
+	last := e.item(it.ID).Last
+	for _, field := range it.Probe.Fields {
+		change := delta.Fields[field]
+		if last[field] != prMergeabilityUnknown || change.From != nil || change.To != prMergeabilityUnknown {
+			t.Errorf("%s stored as %v with change %+v, want UNKNOWN from an empty last", field, last[field], change)
+		}
+	}
+}
+
 func TestCheck_UnknownMergeabilityWithoutAnEarlierValue(t *testing.T) {
 	e := newCheckEnv(t)
 	it := ghItem("pr")
@@ -120,7 +148,10 @@ func TestCheck_UnknownMergeabilityWithoutAnEarlierValue(t *testing.T) {
 	e.seed(it)
 	e.probeJSON(`{"mergeable":"UNKNOWN","mergeStateStatus":"UNKNOWN"}`)
 	first := e.run()
-	wantKinds(t, "first probe", first.Changes, "pr:changed")
+	wantKinds(t, "first mergeability values", first.Changes, "pr:changed")
+	if first.Changes[0].First {
+		t.Error("prior last containing a null field is nonempty")
+	}
 	for _, field := range it.Probe.Fields {
 		delta := first.Changes[0].Fields[field]
 		if e.item("pr").Last[field] != "UNKNOWN" || delta.From != nil || delta.To != "UNKNOWN" {

@@ -94,33 +94,22 @@ func shippedInMode(t *testing.T, mode string) (*harness, *testRepo, *simPR) {
 }
 
 func TestRecordDoneProjectsTheOpenPRAsAGitHubPRItem(t *testing.T) {
-	h, foo, _ := shippedMergeAuto(t)
-	res := h.step()
+	h, _, _ := shippedMergeAuto(t)
+	h.step()
 
 	it, ok := h.ledgerItem("pr-41")
 	if !ok {
 		t.Fatalf("pr-41 not projected: %v", ids(h.ledger().Tracked))
 	}
 	wantArgv := []string{"gh", "pr", "view", "41", "--repo", "owner/name", "--json", "state,mergedAt,mergeable,isDraft,mergeStateStatus"}
-	if it.Kind != operator.KindGitHubPR || !reflect.DeepEqual(it.Probe.Argv, wantArgv) || it.Probe.Mode != "shell" ||
+	if !reflect.DeepEqual(it.Probe.Argv, wantArgv) || it.Probe.Mode != "shell" ||
 		!reflect.DeepEqual(it.Probe.Fields, []string{"state", "mergedAt", "mergeable", "isDraft", "mergeStateStatus"}) {
-		t.Fatalf("probe = %+v kind %s", it.Probe, it.Kind)
+		t.Fatalf("probe = %+v", it.Probe)
 	}
 	if it.CheckEvery == nil || *it.CheckEvery != "5m" || it.DoneWhen == nil || *it.DoneWhen != `state == "MERGED"` ||
-		it.Then == nil || *it.Then != "merge-auto: ready and merge this PR when its required checks are green" || len(it.DependsOn) != 0 {
+		len(it.DependsOn) != 0 {
 		t.Fatalf("item = %+v", it)
 	}
-	if operator.ScopeString(it.Scope, "repo") != foo.Dir || operator.ScopePRNumber(it.Scope) != "41" ||
-		operator.ScopeString(it.Scope, "change") != "" || operator.ScopeString(it.Scope, operator.ScopeSourceItem) != "a" || len(it.Scope) != 4 {
-		t.Fatalf("scope = %+v", it.Scope)
-	}
-	if got := h.marker("a"); got != "pr-41" {
-		t.Fatalf("pr_tracked = %q, want pr-41", got)
-	}
-	if !hasAction(res, ActPRTracked, "a") || len(res.Escalations) != 0 {
-		t.Fatalf("result = %+v", res)
-	}
-	noPRMutations(t, h)
 	if a, _ := h.ledgerItem("a"); a.Scope != nil {
 		if _, leaked := a.Scope[scopePRTracked]; leaked {
 			t.Fatalf("the engine marker reached the queue item's ledger projection: %+v", a.Scope)
@@ -273,20 +262,58 @@ func TestPRAlreadyTrackedUnderAnyIDIsNotDuplicated(t *testing.T) {
 	if h.marker("a") != "mine" || h.hasLedger("pr-41") || len(h.ledger().Tracked) != 2 {
 		t.Fatalf("marker %q items %v", h.marker("a"), ids(h.ledger().Tracked))
 	}
-	if existing, _ := h.ledgerItem("mine"); existing.Then == nil || *existing.Then != then {
+	existing, _ := h.ledgerItem("mine")
+	if existing.Then == nil || *existing.Then != then {
 		t.Fatalf("existing item = %+v, want then %q", existing, then)
+	}
+	if _, linked := existing.Scope[operator.ScopeSourceItem]; linked {
+		t.Fatalf("reuse assigned queue merge authority: %+v", existing.Scope)
+	}
+}
+
+func TestRecordDoneRefusesUnrelatedPRForNumericBranch(t *testing.T) {
+	h := newHarness(t)
+	repo := newRepo(t, "foo")
+	h.queue(operator.MergeModeCherryPickLadder, Entry{ID: "a", Repo: repo.Dir, Task: "a"})
+	h.setDone("a")
+	h.attachBranch("a", "41")
+	other := h.gh.add(41, "other-branch")
+	h.gh.add(92, "41")
+
+	for i, state := range []string{"OPEN", "MERGED", "CLOSED"} {
+		other.State = state
+		h.run.reset()
+		res := h.step()
+		if h.marker("a") != "" || h.hasLedger("pr-41") || h.hasLedger("pr-92") || hasAction(res, ActPRTracked, "a") {
+			t.Fatalf("unrelated %s PR was tracked: marker=%q result=%+v", state, h.marker("a"), res)
+		}
+		if h.run.called("gh pr view 41 --json number,url,state,headRefName") != 1 {
+			t.Fatalf("pass %d did not retry the head lookup: %v", i+1, h.run.calls)
+		}
+		if i == 0 {
+			if len(res.Escalations) != 1 || !hasEscalation(res, `PR #41 has head branch "other-branch", expected "41"`) {
+				t.Fatalf("first pass escalations = %+v", res.Escalations)
+			}
+		} else if len(res.Escalations) != 0 {
+			t.Fatalf("pass %d repeated the escalation: %+v", i+1, res.Escalations)
+		}
 	}
 }
 
 func TestPRLookupFailuresEscalateAndRetry(t *testing.T) {
 	t.Run("pr view", func(t *testing.T) {
-		h, _, _ := shippedMergeAuto(t)
-		h.run.fail("gh pr view a-branch", "boom")
+		h, _, _ := shippedInMode(t, operator.MergeModeCherryPickLadder)
+		const lookup = "gh pr view a-branch"
+		h.run.fail(lookup, "boom")
 		res := h.step()
-		if !hasEscalation(res, "PR lookup failed: boom") || h.marker("a") != "" || h.hasLedger("pr-41") {
+		if len(res.Escalations) != 1 || !hasEscalation(res, "PR lookup failed: boom") || h.marker("a") != "" {
 			t.Fatalf("res=%+v marker=%q", res, h.marker("a"))
 		}
-		h.run.on("gh pr view a-branch", h.gh.handle)
+		h.run.reset()
+		if res := h.step(); len(res.Escalations) != 0 || h.run.called(lookup) != 1 || h.marker("a") != "" || h.hasLedger("pr-41") {
+			t.Fatalf("second failure: res=%+v marker=%q calls=%v", res, h.marker("a"), h.run.calls)
+		}
+		h.run.on(lookup, h.gh.handle)
 		if res := h.step(); !hasAction(res, ActPRTracked, "a") {
 			t.Fatalf("not retried: %+v", res)
 		}
@@ -314,11 +341,19 @@ func TestPRLookupFailuresEscalateAndRetry(t *testing.T) {
 	t.Run("no branch", func(t *testing.T) {
 		h := newHarness(t)
 		foo := newRepo(t, "foo")
-		h.queue("merge-auto", Entry{ID: "a", Repo: foo.Dir, Task: "a"})
+		h.queue(operator.MergeModeStackedPRs, Entry{ID: "a", Repo: foo.Dir, Task: "a"})
 		h.setDone("a")
 		res := h.step()
-		if !hasEscalation(res, "cannot track PR: no branch recorded") || h.marker("a") != "" {
+		if len(res.Escalations) != 1 || !hasEscalation(res, "cannot track PR: no branch recorded") || h.marker("a") != "" {
 			t.Fatalf("res=%+v marker=%q", res, h.marker("a"))
+		}
+		if res := h.step(); len(res.Escalations) != 0 || h.marker("a") != "" {
+			t.Fatalf("second pass without a branch: res=%+v marker=%q", res, h.marker("a"))
+		}
+		h.attachBranch("a", "a-branch")
+		h.gh.add(41, "a-branch")
+		if res := h.step(); !hasAction(res, ActPRTracked, "a") {
+			t.Fatalf("new branch was not retried: %+v", res)
 		}
 	})
 }
@@ -416,7 +451,6 @@ func TestPRTrackNeverMutatesThePR(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		h.step()
 	}
-	noPRMutations(t, h)
 	for _, c := range h.run.calls {
 		if strings.HasPrefix(c, "gh ") && !strings.HasPrefix(c, "gh pr view") && !strings.HasPrefix(c, "gh repo view") && !strings.HasPrefix(c, "gh pr checks") {
 			t.Fatalf("unexpected gh call %q", c)

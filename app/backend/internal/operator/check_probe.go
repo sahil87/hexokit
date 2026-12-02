@@ -19,11 +19,16 @@ import (
 // missing or unparsable.
 var checkEveryDefault, _ = time.ParseDuration(checkEveryDefaultText)
 
+// GitHub PR fields shared by the probes and transition rules.
 const (
+	PRFieldState            = "state"
+	PRFieldMergedAt         = "mergedAt"
 	PRFieldMergeable        = "mergeable"
+	PRFieldIsDraft          = "isDraft"
 	PRFieldMergeStateStatus = "mergeStateStatus"
-	prMergeabilityUnknown   = "UNKNOWN"
 )
+
+const prMergeabilityUnknown = "UNKNOWN"
 
 // probeOutcome is one phase-1 probe result, applied in phase 2 only while the
 // item's argv and checked_at still equal the values observed here.
@@ -153,7 +158,10 @@ func applyProbeOutcome(it *TrackedItem, obs observation) ([]CheckDelta, *CheckNo
 		it.Unchanged++
 		return nil, nil
 	}
-	delta := CheckDelta{Kind: DeltaChanged, ID: it.ID, Fields: fieldChanges(it.Last, newLast, it.Probe.Fields)}
+	delta := CheckDelta{
+		Kind: DeltaChanged, ID: it.ID, Fields: fieldChanges(it.Last, newLast, it.Probe.Fields),
+		First: len(it.Last) == 0,
+	}
 	it.Unchanged = 0
 	it.Last = newLast
 	it.UpdatedAt = out.at
@@ -161,12 +169,16 @@ func applyProbeOutcome(it *TrackedItem, obs observation) ([]CheckDelta, *CheckNo
 }
 
 // A lazy mergeability recomputation carries no new value for either field.
-func retainUnknownMergeability(oldLast, newLast map[string]interface{}) {
+// The return value reports whether the observation contained a retained field.
+func retainUnknownMergeability(oldLast, newLast map[string]interface{}) bool {
+	retained := false
 	for _, field := range [...]string{PRFieldMergeable, PRFieldMergeStateStatus} {
 		if previous := oldLast[field]; previous != nil && newLast[field] == prMergeabilityUnknown {
 			newLast[field] = previous
+			retained = true
 		}
 	}
+	return retained
 }
 
 // parseProbeOutput returns the probe's JSON object, or a one-line failure.

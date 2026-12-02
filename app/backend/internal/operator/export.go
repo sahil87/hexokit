@@ -2,6 +2,8 @@ package operator
 
 import (
 	"context"
+	"slices"
+	"strings"
 
 	"rk/internal/validate"
 )
@@ -73,6 +75,12 @@ func NewPaneItem(id string, deps []string, scope map[string]interface{}) (Tracke
 // NewGitHubPRItem builds a github-pr item probing `gh pr view <n> --repo
 // <nwo>` with the kind defaults. nwo is the repo's owner/name.
 func NewGitHubPRItem(id string, deps []string, scope map[string]interface{}, nwo string) (TrackedItem, error) {
+	return NewGitHubPRItemWithExtraFields(id, deps, scope, nwo)
+}
+
+// NewGitHubPRItemWithExtraFields appends the requested fields to the kind's
+// default probe fields.
+func NewGitHubPRItemWithExtraFields(id string, deps []string, scope map[string]interface{}, nwo string, extraFields ...string) (TrackedItem, error) {
 	if id == "" {
 		return TrackedItem{}, invalidf("tracked item id must not be empty")
 	}
@@ -88,13 +96,13 @@ func NewGitHubPRItem(id string, deps []string, scope map[string]interface{}, nwo
 	if deps == nil {
 		deps = []string{}
 	}
-	argv := []string{"gh", "pr", "view", pr, "--repo", nwo}
-	argv = append(argv, "--json", "state,mergedAt,mergeable")
+	fields := slices.Concat(githubPRProbeFields, extraFields)
+	argv := []string{"gh", "pr", "view", pr, "--repo", nwo, "--json", strings.Join(fields, ",")}
 	now := nowRFC3339()
 	it := TrackedItem{
 		ID:         id,
 		Kind:       KindGitHubPR,
-		Probe:      ProbeSpec{Mode: probeShell, Argv: argv, Fields: append([]string(nil), githubPRProbeFields...)},
+		Probe:      ProbeSpec{Mode: probeShell, Argv: argv, Fields: fields},
 		CheckEvery: &every,
 		DoneWhen:   &done,
 		DependsOn:  deps,
