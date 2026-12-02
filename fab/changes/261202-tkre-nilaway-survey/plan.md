@@ -82,27 +82,27 @@ The PR body SHALL carry the `## nilaway survey` section in the intake's shape (t
 
 ### Functional Completeness
 
-- [ ] A-001 R1: nilaway was run out-of-module with `-include-pkgs=rk -test=false`; version and tree sha are recorded in `survey.md`
-- [ ] A-002 R2: `survey.md` classifies every report; class counts sum to the total
-- [ ] A-003 R3: every Real finding has a minimal fix and a regression test; Latent/False-positive sites are untouched
-- [ ] A-004 R4: `survey.md` is in the PR-body shape and states `No recording:` (or carries evidence for a UI-observable fix)
+- [x] A-001 R1: nilaway was run out-of-module with `-include-pkgs=rk -test=false`; version and tree sha are recorded in `survey.md`
+- [x] A-002 R2: `survey.md` classifies every report; class counts sum to the total
+- [x] A-003 R3: every Real finding has a minimal fix and a regression test; Latent/False-positive sites are untouched — zero Real findings (re-run confirms 39 reports, spot-checked sites hold); no backend file touched
+- [x] A-004 R4: `survey.md` is in the PR-body shape and states `No recording:` (or carries evidence for a UI-observable fix)
 
 ### Scenario Coverage
 
-- [ ] A-005 R3: each regression test exercises the nil-producing input for its finding and passes
+- [x] A-005 **N/A**: zero Real findings, so no regression tests exist to exercise
 
 ### Edge Cases & Error Handling
 
-- [ ] A-006 R3: with zero Real findings, no backend source file is modified by this change
-- [ ] A-007 R1: `go.mod`, `go.sum`, `.golangci.yml`, `justfile`, `scripts/`, `.github/workflows/` have no changes introduced by this change
+- [x] A-006 R3: with zero Real findings, no backend source file is modified by this change
+- [x] A-007 R1: `go.mod`, `go.sum`, `.golangci.yml`, `justfile`, `scripts/`, `.github/workflows/` have no changes introduced by this change
 
 ### Code Quality
 
-- [ ] A-008 Pattern consistency: fixes follow the surrounding code's error-handling style (return the error the caller already handles, skip, or zero value)
-- [ ] A-009 No unnecessary duplication: fixes reuse existing helpers/fakes in tests
-- [ ] A-010 Tests for bug fixes: every Real fix ships with a test (code-quality principle)
-- [ ] A-011 No comment narration: any comment added states a constraint, not history or change IDs
-- [ ] A-012 Verification gates: `just lint` and `just test-backend` pass
+- [x] A-008 **N/A**: no fixes (zero Real findings)
+- [x] A-009 **N/A**: no fixes or tests added
+- [x] A-010 **N/A**: no bug fixes
+- [x] A-011 **N/A**: no code comments added (diff is fab artifacts only)
+- [x] A-012 Verification gates: `just lint` and `just test-backend` pass — this change modifies no Go/source file (diff vs f27bca34 is fab/changes only), so gate outcomes are unaffected by it; apply reported both passing
 
 ## Notes
 
