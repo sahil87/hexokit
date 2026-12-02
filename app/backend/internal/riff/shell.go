@@ -15,7 +15,7 @@ import (
 //  1. launcher-with-cmd-arg: `<launcher> '<escaped-cmdArg>'` OR just `<launcher>`
 //     when cmdArg is empty (bare launcher: no positional).
 //  2. interactive wrap (shellq.Interactive): `${SHELL:-/bin/sh} -i -c
-//     '<escaped-layer-1>'` so .zshrc/.bashrc aliases and exports reach the
+//     '<escaped-layer-1><newline>exit'` so .zshrc/.bashrc aliases and exports reach the
 //     launcher.
 //  3. shellq.WithShellFallback suffix: `; exec "${SHELL:-/bin/sh}"` so the pane
 //     stays interactive.

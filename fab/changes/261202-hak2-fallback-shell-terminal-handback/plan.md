@@ -68,28 +68,28 @@
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `shellq.Interactive` renders `${SHELL:-/bin/sh} -i -c '<cmd>` + newline + `exit'`; `WithShellFallback` is unchanged; no caller builds the string itself
-- [ ] A-002 R2: `TestTabNewShellFallbackKeepsPaneAlive` asserts the fallback shell answers a typed command, and fails on the pre-fix composition
-- [ ] A-003 R3: `withTabTestServer` cleanup SIGKILLs pane pids and groups before `kill-server`, with timeouts
+- [x] A-001 R1: `shellq.Interactive` renders `${SHELL:-/bin/sh} -i -c '<cmd>` + newline + `exit'`; `WithShellFallback` is unchanged; no caller builds the string itself
+- [x] A-002 R2: `TestTabNewShellFallbackKeepsPaneAlive` asserts the fallback shell answers a typed command, and fails on the pre-fix composition
+- [x] A-003 R3: `withTabTestServer` cleanup SIGKILLs pane pids and groups before `kill-server`, with timeouts
 
 ### Behavioral Correctness
 
-- [ ] A-004 R1: The inner shell's exit status equals the command's (tested: `exit 3` → 3, `false` → 1)
-- [ ] A-005 R1: The argv round trip still delivers every token literally, including one with an embedded newline
+- [x] A-004 R1: The inner shell's exit status equals the command's (tested: `exit 3` → 3, `false` → 1)
+- [x] A-005 R1: The argv round trip still delivers every token literally, including one with an embedded newline
 
 ### Scenario Coverage
 
-- [ ] A-006 R1: Under `SHELL=/bin/sh` a `go test ./cmd/rk` run leaves no new PPID-1 `/bin/sh` process
+- [x] A-006 R1: Under `SHELL=/bin/sh` a `go test ./cmd/rk` run leaves no new PPID-1 `/bin/sh` process
 
 ### Edge Cases & Error Handling
 
-- [ ] A-007 R1: Stopped or background jobs before `exit` and fish are verified or explicitly recorded as untested
+- [x] A-007 R1: Stopped or background jobs before `exit` and fish are verified or explicitly recorded as untested
 
 ### Code Quality
 
-- [ ] A-008 Pattern consistency: Tests follow the existing `tab_test.go` helpers (`tabTmuxOut`, `tabPollUntil`), and every subprocess uses `exec.CommandContext` with a timeout
-- [ ] A-009 No unnecessary duplication: Fixtures reuse `shellq.Interactive` where they aren't pinning the literal shape
-- [ ] A-010 Comment narration: New comments state the constraint (why the `exit` is there), with no history or change IDs
+- [x] A-008 Pattern consistency: Tests follow the existing `tab_test.go` helpers (`tabTmuxOut`, `tabPollUntil`), and every subprocess uses `exec.CommandContext` with a timeout
+- [x] A-009 No unnecessary duplication: Fixtures reuse `shellq.Interactive` where they aren't pinning the literal shape (the updated fixtures are existing byte-identical composition pins, so literals are intended)
+- [x] A-010 Comment narration: New comments state the constraint (why the `exit` is there), with no history or change IDs
 
 ## Assumptions
 
@@ -108,3 +108,7 @@
 - T005 edge results (pane run directly in tmux, then `echo X$((40+2))X` typed): a background job (`sleep 30 &`) and a stopped job (C-z during `sleep 30`) before `exit` both leave a responsive fallback under /bin/sh (bash 3.2), zsh and dash. bash and zsh refuse the first `exit` ("There are stopped jobs" / "you have suspended jobs"), then the `-c` string ends and the shell exits anyway.
 - Old composition + new test: `TestTabNewShellFallbackKeepsPaneAlive` fails ("never ran a typed command"). New composition with the old cleanup: 0 orphans after `go test ./cmd/rk -run TestTabNew`. Old composition with the old cleanup: 3 orphans.
 - `TestGui*` and `TestPortPinRowRealPolicyValues` fail on macOS on unmodified `main` too (same 80 failures), so this change didn't cause them.
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant

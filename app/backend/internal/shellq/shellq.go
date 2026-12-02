@@ -56,7 +56,7 @@ func QuoteArgvBare(argv []string) string {
 }
 
 // Interactive wraps cmd for the user's interactive shell:
-// `${SHELL:-/bin/sh} -i -c <Quote(cmd)>`. tmux runs a window's shell-command
+// `${SHELL:-/bin/sh} -i -c <Quote(cmd + "\nexit")>`. tmux runs a window's shell-command
 // under a NON-interactive `default-shell -c`, which never sources the rc file
 // (.zshrc/.bashrc) — so anything exported only there (auth tokens such as
 // CLAUDE_CODE_OAUTH_TOKEN) is missing whenever the tmux server itself was not
