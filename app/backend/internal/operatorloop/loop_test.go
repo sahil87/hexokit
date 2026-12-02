@@ -31,7 +31,7 @@ func newRig(t *testing.T) *rig {
 		now       func() time.Time
 		windows   func(context.Context, string) ([]tmux.RunWindow, error)
 		check     func(context.Context, string, operator.CheckOptions) (operator.CheckResult, error)
-		launch    func(context.Context, string, string, string, string, string, []string) (tmux.WindowBirth, error)
+		launch    func(context.Context, string, string, string, string, string) (tmux.WindowBirth, error)
 		root      func(context.Context, string) (string, error)
 		resolve   func(context.Context, string, string, string) string
 		preset    func(context.Context, string, string, string, string) string

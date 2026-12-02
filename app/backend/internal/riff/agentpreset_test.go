@@ -86,7 +86,6 @@ func TestSpawnAgentPreset(t *testing.T) {
 	}
 }
 
-
 // stubTmuxLogAll logs every tmux call (`$*`, one per line) and answers the
 // handful a checkout spawn makes. set-option exits setOptionExit.
 func stubTmuxLogAll(log string, setOptionExit int) string {

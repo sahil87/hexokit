@@ -47,10 +47,10 @@ func (w GigWho) JSON() string {
 	doc := map[string]any{
 		"schema": 1,
 		"result": map[string]any{
-			"cli":         "claude",
-			"command":     map[string]any{"start": start, "run": run, "prompt": prompt},
-			"env":         env,
-			"can":         map[string]any{"run": !w.NoRun},
+			"cli":          "claude",
+			"command":      map[string]any{"start": start, "run": run, "prompt": prompt},
+			"env":          env,
+			"can":          map[string]any{"run": !w.NoRun},
 			"skill_prefix": prefix,
 		},
 		"sources":  []any{},
@@ -94,22 +94,14 @@ var gigRecordedEnv = []string{"TMUX_PANE", "TMUX", "FAB_AGENT_PRESET"}
 
 // WriteGig writes an executable fake `gig` into dir and returns the path of
 // the log it appends one block per invocation to (read it with ReadGigCalls).
-// The script never touches the real ~/.config/gig.
+// The script uses only shell builtins, so it runs with PATH holding nothing but
+// its own directory, and never touches the real ~/.config/gig.
 func WriteGig(t *testing.T, dir string, g GigStub) string {
 	t.Helper()
-	write := func(name, content string) {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
-			t.Fatalf("write %s: %v", name, err)
-		}
-	}
 	log := filepath.Join(dir, "gig-calls.log")
-	write("gig-who.json", g.Who.JSON())
-	write("gig-role-ls.json", g.RoleLs)
-	write("gig-hook-ls.json", g.HookLs)
 
 	var b strings.Builder
 	b.WriteString("#!/bin/sh\n")
-	b.WriteString("D=" + shQuote(dir) + "\n")
 	b.WriteString("{\n  echo '--CALL--'\n  for a in \"$@\"; do printf 'A:%s\\n' \"$a\"; done\n  printf 'CWD:%s\\n' \"$(pwd)\"\n")
 	for _, name := range gigRecordedEnv {
 		b.WriteString("  [ -n \"${" + name + "+x}\" ] && printf 'E:" + name + "=%s\\n' \"$" + name + "\"\n")
@@ -124,19 +116,19 @@ func WriteGig(t *testing.T, dir string, g GigStub) string {
 	if g.WhoExit != 0 {
 		b.WriteString("    echo 'gig: who failed' >&2; exit " + itoa(g.WhoExit) + " ;;\n")
 	} else {
-		b.WriteString("    cat \"$D/gig-who.json\"; echo; exit 0 ;;\n")
+		b.WriteString("    printf '%s\\n' " + shQuote(g.Who.JSON()) + "; exit 0 ;;\n")
 	}
 	b.WriteString("  role)\n")
 	if g.RoleLsExit != 0 {
 		b.WriteString("    echo 'gig: role ls failed' >&2; exit " + itoa(g.RoleLsExit) + " ;;\n")
 	} else {
-		b.WriteString("    cat \"$D/gig-role-ls.json\"; echo; exit 0 ;;\n")
+		b.WriteString("    printf '%s\\n' " + shQuote(g.RoleLs) + "; exit 0 ;;\n")
 	}
 	b.WriteString("  hook)\n    case \"$2\" in\n")
 	if g.HookLsExit != 0 {
 		b.WriteString("      ls) echo 'gig: hook ls failed' >&2; exit " + itoa(g.HookLsExit) + " ;;\n")
 	} else {
-		b.WriteString("      ls) cat \"$D/gig-hook-ls.json\"; echo; exit 0 ;;\n")
+		b.WriteString("      ls) printf '%s\\n' " + shQuote(g.HookLs) + "; exit 0 ;;\n")
 	}
 	b.WriteString("      add) echo 'gig: hook add refused' >&2; exit " + itoa(g.HookAddExit) + " ;;\n")
 	b.WriteString("      rm) echo 'gig: hook rm refused' >&2; exit " + itoa(g.HookRmExit) + " ;;\n")

@@ -20,7 +20,7 @@ import (
 const confidenceGate = 3.0
 
 // resolveAgentFn resolves the target repo's agent (launcher and skill prefix);
-// a var so tests do not reach a real fab.
+// a var so tests do not reach a real gig.
 var resolveAgentFn = riff.ResolveAgent
 
 // resolvePresetFn runs the agent-preset ladder (group, then workspace option);
@@ -419,7 +419,7 @@ func (e *engine) buildPrompt(ctx context.Context, it operator.TrackedItem, repo,
 				// The prefix follows the preset the spawn itself will resolve
 				// (same ladder, same group session), so a Codex preset gets `$`.
 				preset := resolvePresetFn(ctx, "", e.env.Server, session, "")
-				prefix := resolveAgentFn(ctx, repo, "", preset).SkillPrefix
+				prefix := resolveAgentFn(ctx, repo, riff.DefaultRole, preset).SkillPrefix
 				p += fmt.Sprintf("\n\nAfter %s creates the change, run `fab status set-base-branch <new-change> %s`.",
 					riff.RenderSkillRef(prefix, "/fab-new"), recorded)
 			}

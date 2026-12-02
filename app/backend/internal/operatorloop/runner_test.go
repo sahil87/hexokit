@@ -17,16 +17,15 @@ import (
 type launchCall struct {
 	server, name, cwd, shellCmd, runID string
 	recordExisted, briefExisted        bool
-	env                                []string
 }
 
 func stubLaunch(t *testing.T, r *rig, err error) *[]launchCall {
 	t.Helper()
 	var calls []launchCall
-	launchWindowFn = func(ctx context.Context, server, name, cwd, shellCmd, runID string, env []string) (tmux.WindowBirth, error) {
+	launchWindowFn = func(ctx context.Context, server, name, cwd, shellCmd, runID string) (tmux.WindowBirth, error) {
 		recPath := mustRecordPath(t, r, runID)
 		briefPath, _ := BriefPath(r.runsDir(), runID)
-		calls = append(calls, launchCall{server, name, cwd, shellCmd, runID, exists(t, recPath), exists(t, briefPath), env})
+		calls = append(calls, launchCall{server, name, cwd, shellCmd, runID, exists(t, recPath), exists(t, briefPath)})
 		if err != nil {
 			return tmux.WindowBirth{}, err
 		}
@@ -357,8 +356,8 @@ func TestRunCarriesTheWorkspaceAgentPreset(t *testing.T) {
 			if gotRole != "quick" {
 				t.Errorf("headless resolver role = %q, want quick", gotRole)
 			}
-			if got := (*calls)[0].env; len(got) != 0 {
-				t.Errorf("run window env = %v, want none (no FAB_AGENT_PRESET)", got)
+			if joined := (*calls)[0].shellCmd; strings.Contains(joined, "FAB_AGENT_PRESET") {
+				t.Errorf("run window command %q carries FAB_AGENT_PRESET", joined)
 			}
 		})
 	}

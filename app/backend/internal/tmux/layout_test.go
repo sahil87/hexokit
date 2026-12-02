@@ -94,7 +94,7 @@ func layoutLine(session, id, index, name, active, layout, color, rkLayout, webAc
 	for _, r := range slotRoots {
 		fields = append(fields, r)
 	}
-	fields = append(fields, webActive, codeRoot, marker, role, flair, owner, note)
+	fields = append(fields, webActive, codeRoot, marker, role, flair, owner, note, "" /* @rk_win_agent_preset */)
 	return strings.Join(fields, listDelim) + listDelim + legacyNote
 }
 

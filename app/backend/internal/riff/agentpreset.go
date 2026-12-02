@@ -8,12 +8,6 @@ import (
 	"rk/internal/validate"
 )
 
-// AgentPresetEnv is the env var fab reads as "the agent preset for this
-// resolution" — set on the `fab agent` exec that resolves the launcher and on
-// every pane of the spawned tab, so the agent's own fab calls (including `fab
-// dispatch start`) resolve the same preset as its launcher.
-const AgentPresetEnv = "FAB_AGENT_PRESET"
-
 // Where an inherited agent preset came from.
 const (
 	AgentPresetFromGroup     = "group"
@@ -21,15 +15,12 @@ const (
 	agentPresetFromExplicit  = "explicit"
 )
 
-// AgentPresetEnvEntry is the `FAB_AGENT_PRESET=<name>` env entry for a name.
-func AgentPresetEnvEntry(name string) string { return AgentPresetEnv + "=" + name }
-
 // PickAgentPreset is the spawn-time ladder: the explicit pick, else the
 // group's option, else the workspace's, else nothing. It returns the name and
 // where it came from ("" and "" when nothing is set). A group or workspace
 // value failing the identifier allowlist (a hand-set tmux option) is skipped
 // with a warning and the ladder continues; membership is deliberately not
-// checked — a stale name still spawns and fab warns and ignores it. The
+// checked — a stale name still spawns and gig's lookup falls through. The
 // explicit pick is the caller's, already validated.
 func PickAgentPreset(explicit, sessionOpt, serverOpt string) (name, from string) {
 	if explicit != "" {

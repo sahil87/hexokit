@@ -19,14 +19,14 @@
 //     target session and calls the engine with a NON-EMPTY server label —
 //     meaning "target that tmux server via a `-L <server>` argv prefix" (the
 //     daemon's cwd is not the target repo, so RepoRoot is passed explicitly and
-//     `wt create` / `fab agent -o yaml` run with their Dir set to it).
+//     `wt create` / `gig who` run with their Dir set to it).
 //
 // Security (constitution §I): every subprocess is an argv-slice
 // exec.CommandContext with an explicit timeout — no shell strings. The only
 // argv element subject to user input is the trailing tmux shell string, whose
 // task/skill component is single-quote-escaped via internal/shellq; the
-// launcher itself (resolved from fab-kit's committed fab/project/config.yaml) is
-// the documented shell-expansion exception.
+// launcher itself (resolved from gig's `who` answer) is the documented
+// shell-expansion exception.
 package riff
 
 import (
@@ -35,6 +35,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -48,17 +49,16 @@ import (
 )
 
 // Subprocess timeouts — `wt create` is the slowest step (matches constitution
-// §Process Execution's 30s build-op guidance); tmux and fab operations are
-// cheap. FabTimeout bounds each `fab agent` launcher-resolution call.
+// §Process Execution's 30s build-op guidance); tmux operations are cheap
+// (gig's own bound is GigTimeout).
 const (
 	WtTimeout        = 30 * time.Second
 	TmuxTimeout      = 10 * time.Second
-	FabTimeout       = 10 * time.Second
 	DefaultRiffSkill = settings.RiffDiscussSkill // the built-in `discuss` preset's value — one source for the bare `rk riff` default
 	DefaultLauncher  = "claude --dangerously-skip-permissions"
 	// DefaultHeadlessLauncher is the non-interactive floor for a scheduled
-	// run: it reads the prompt from stdin, acts, and exits. Used when fab's
-	// `agent <tier> --headless` resolution is unavailable.
+	// run: it reads the prompt from stdin, acts, and exits. Used when gig's
+	// headless launcher is unavailable.
 	DefaultHeadlessLauncher = "claude -p --dangerously-skip-permissions"
 )
 
@@ -124,9 +124,10 @@ type EffectiveSpec struct {
 	Count         int      // number of parallel worktree/window pairs (≥ 1)
 	Passthrough   []string // forwarded to wt create
 	Launcher      string
-	// AgentPreset is the agent preset resolved for this spawn ("" = none): when
-	// set, every pane of the tab is created with `-e FAB_AGENT_PRESET=<name>`.
-	// It never changes the argv or the env when empty.
+	// AgentPreset is the explicit one-off preset pick for this spawn ("" = none):
+	// when set it is stamped on the new window's @rk_win_agent_preset. Group and
+	// workspace names are never stamped — a later change to them still flows to
+	// the tab.
 	AgentPreset string
 	Server      string // tmux server label; "" → target current server via OriginalTMUX
 	// Session is the tmux session the window is created in (daemon path). When
@@ -136,7 +137,7 @@ type EffectiveSpec struct {
 	// leaves every call unscoped so the ambient/attached session is targeted —
 	// byte-identical to pre-session behavior.
 	Session      string
-	RepoRoot     string // working dir for `wt create` / `fab agent -o yaml`; may be "" for the CLI (process cwd)
+	RepoRoot     string // working dir for `wt create` / `gig who`; may be "" for the CLI (process cwd)
 	OriginalTMUX string // restored into child env when Server == "" (CLI path)
 	// SkillPrefix is the resolved agent's skill-invocation prefix (`/` or `$`),
 	// consumed exactly once by ApplySkillPrefix at the spec-finalization seam —
@@ -184,7 +185,7 @@ type EffectiveSpec struct {
 	// There is deliberately NO ResumeSessionRef/ResumePlain here: the fork ref is
 	// consumed at the launcher seam in Spawn (folded into Launcher via
 	// resumeForkLauncher) and nothing downstream of the spec reads it, so a spec
-	// copy would be write-only provenance — the same reason Tier lives on Options
+	// copy would be write-only provenance — the same reason Role lives on Options
 	// only.
 	WindowNameBase string
 }
@@ -258,11 +259,10 @@ type Options struct {
 	// absent from the new checkout falls back to the worktree root. Ignored in
 	// checkout mode.
 	WorktreeSubdir string
-	// Tier is the fab agent tier resolved for the launcher (`fab agent <tier>
-	// -o yaml`). Empty = the default tier (`fab agent -o yaml`, today's path).
-	Tier string
+	// Role is the gig role the launcher resolves (`gig who <role>`). Empty =
+	// DefaultRole.
 	Role string
-	// AgentPreset is the explicit agent-preset pick (a name fab lists, or the
+	// AgentPreset is the explicit agent-preset pick (a name gig lists, or the
 	// reserved "none"), validated by the caller. Empty falls through to the
 	// target session's, then the server's, agent-preset option. Ignored when
 	// ResumeSessionRef is set: a resumed or forked conversation keeps its own
@@ -318,7 +318,7 @@ var loadRiffPresets = settings.LoadRiffPresets
 //   - "checkout"                  → NO wt call; a tmux window rooted at
 //     opts.RepoRoot (base riff-<repoRoot-basename>).
 //
-// The launcher is resolved for opts.Tier (empty = default tier). An unknown
+// The launcher is resolved for opts.Role (empty = the session role). An unknown
 // preset returns an ExitCodeError{Code: ExitValidation} the handler maps to 400.
 // All subprocess failures return ExitCodeError{Code: ExitSubprocess}.
 func Spawn(ctx context.Context, opts Options) (Result, error) {
@@ -353,7 +353,7 @@ func SpawnObserved(ctx context.Context, opts Options, prepare func(context.Conte
 
 	// Preserve configured launcher options when they match the source provider.
 	// A fork must never hand a source session ID to another provider.
-	agent := ResolveAgent(ctx, opts.RepoRoot, opts.Tier, presetName)
+	agent := ResolveAgent(ctx, opts.RepoRoot, opts.Role, presetName)
 	if opts.ForkProvider != "" {
 		if opts.ResumePlain || !sessionUUIDRe.MatchString(opts.ResumeSessionRef) {
 			return Result{}, ValidationErr("run-kit riff: fork requires a valid session UUID and fork mode")
@@ -400,7 +400,9 @@ func SpawnObserved(ctx context.Context, opts Options, prepare func(context.Conte
 		return Result{}, err
 	}
 	spec.Launcher = launcher
-	spec.AgentPreset = presetName
+	if opts.ResumeSessionRef == "" {
+		spec.AgentPreset = opts.AgentPreset
+	}
 	spec.Server = opts.Server
 	spec.Session = opts.Session
 	spec.RepoRoot = opts.RepoRoot
@@ -581,184 +583,6 @@ func collectPaneIDs(parent context.Context, spec EffectiveSpec, windowID, paneID
 		return []string{paneID}
 	}
 	return ids
-}
-
-// ResolvedAgent is fab's fully-resolved agent for a tier: the launcher shell
-// command plus the provider's skill-invocation prefix (`/` for claude-syntax
-// providers, `$` for codex) as exposed on `fab agent [tier] -o yaml`'s
-// `command` / `skill_prefix` keys.
-type ResolvedAgent struct {
-	Launcher    string
-	SkillPrefix string
-}
-
-// defaultResolvedAgent is the never-errors floor: the claude default launcher
-// with the claude-syntax prefix.
-var defaultResolvedAgent = ResolvedAgent{Launcher: DefaultLauncher, SkillPrefix: "/"}
-
-// ResolveLauncher resolves the agent launcher by shelling out to fab (see
-// ResolveAgent). Best-effort and never errors: on ANY failure (fab absent,
-// non-zero exit, timeout, empty / whitespace-only / multi-line stdout) it
-// falls back silently to DefaultLauncher.
-func ResolveLauncher(parent context.Context, repoRoot, tier, preset string) string {
-	return ResolveAgent(parent, repoRoot, tier, preset).Launcher
-}
-
-// ResolveAgent resolves the launcher AND the provider's skill-invocation prefix
-// by shelling out to `fab agent [tier] -o yaml`, which prints fab-kit's
-// fully-resolved agent for the named tier (empty tier → the default tier).
-// Delegating to fab means rk never parses fab-kit's tier→provider schema and
-// can't drift from it (constitution §III); the prefix rule lives in fab
-// (agent.SkillPrefix) so there is a single owner toolkit-wide. The subprocess
-// Dir is set to repoRoot so fab's cwd-based repo discovery resolves the TARGET
-// project (the daemon's own cwd is not the target repo); the CLI passes its
-// process cwd + an empty tier.
-//
-// Best-effort and never errors. The fallback ladder:
-//  1. `-o yaml` parses with a `command` key → {command, skill_prefix}
-//     (skill_prefix absent — an older fab — reads as "/").
-//  2. `-o yaml` fails or carries no command → retry legacy
-//     `fab agent [tier] --print` (fabs predating -o yaml resolved launchers
-//     fine; degrading them to the default would be an unrelated regression) →
-//     {printed, "/"}.
-//  3. both fail → {DefaultLauncher, "/"}.
-func ResolveAgent(parent context.Context, repoRoot, tier, preset string) ResolvedAgent {
-	out, err := runFabAgent(parent, repoRoot, fabAgentYAMLArgs(tier), preset)
-	if agent, ok := parseFabAgentYAML(string(out), err); ok {
-		return agent
-	}
-	out, err = runFabAgent(parent, repoRoot, fabAgentArgs(tier), preset)
-	if launcher, ok := parseFabAgentOutput(string(out), err); ok {
-		return ResolvedAgent{Launcher: launcher, SkillPrefix: "/"}
-	}
-	return defaultResolvedAgent
-}
-
-// ResolveHeadlessAgent resolves the non-interactive launcher for a tier via
-// `fab agent <tier> --headless -o yaml` (Dir = repoRoot), taking the same
-// tolerant top-level `command` extraction as ResolveAgent. Best-effort and
-// never errors: any failure (fab absent, non-zero exit, timeout, no command)
-// returns DefaultHeadlessLauncher. There is no legacy `--print` retry — fabs
-// predating --headless have no headless launcher to retry for. The result is
-// provider-opaque and meant to run as `sh -c '<launcher>'` with the prompt on
-// stdin.
-func ResolveHeadlessAgent(parent context.Context, repoRoot, tier, preset string) string {
-	out, err := runFabAgent(parent, repoRoot, fabAgentHeadlessArgs(tier), preset)
-	if agent, ok := parseFabAgentYAML(string(out), err); ok {
-		return agent.Launcher
-	}
-	return DefaultHeadlessLauncher
-}
-
-// fabAgentHeadlessArgs builds the `fab` argv for headless resolution:
-// `agent [<tier>] --headless -o yaml`. Pure.
-func fabAgentHeadlessArgs(tier string) []string {
-	args := []string{"agent"}
-	if tier != "" {
-		args = append(args, tier)
-	}
-	return append(args, "--headless", "-o", "yaml")
-}
-
-// runFabAgent runs one `fab` argv with the FabTimeout bound and Dir=repoRoot
-// (when non-empty). Output() (not CombinedOutput()) so stderr can't pollute
-// the parsed fields. A non-empty preset is appended to the inherited env as
-// FAB_AGENT_PRESET (a later duplicate wins, so it beats an ambient value); an
-// empty one leaves cmd.Env nil, i.e. the exec is exactly as it was before
-// presets existed.
-func runFabAgent(parent context.Context, repoRoot string, argv []string, preset string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(parent, FabTimeout)
-	defer cancel()
-	return fabAgentCmd(ctx, repoRoot, argv, preset).Output()
-}
-
-// fabAgentCmd builds the `fab` exec for runFabAgent. Pure (nothing runs).
-func fabAgentCmd(ctx context.Context, repoRoot string, argv []string, preset string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, "fab", argv...)
-	if repoRoot != "" {
-		cmd.Dir = repoRoot
-	}
-	if preset != "" {
-		cmd.Env = append(os.Environ(), AgentPresetEnvEntry(preset))
-	}
-	return cmd
-}
-
-// fabAgentYAMLArgs builds the `fab` argv for agent resolution: `agent -o yaml`
-// for an empty tier (today's default-tier path) or `agent <tier> -o yaml` for a
-// named tier (the positional-tier form). Pure.
-func fabAgentYAMLArgs(tier string) []string {
-	if tier == "" {
-		return []string{"agent", "-o", "yaml"}
-	}
-	return []string{"agent", tier, "-o", "yaml"}
-}
-
-// fabAgentArgs builds the `fab` argv for legacy launcher resolution: `agent
-// --print` for an empty tier (today's default-tier path) or `agent <tier>
-// --print` for a named tier (the positional-tier form). Pure.
-func fabAgentArgs(tier string) []string {
-	if tier == "" {
-		return []string{"agent", "--print"}
-	}
-	return []string{"agent", tier, "--print"}
-}
-
-// parseFabAgentYAML is the pure post-processing seam for ResolveAgent's
-// `fab agent -o yaml` call: a tolerant line-based extraction of the two
-// top-level scalar keys `command` and `skill_prefix` (the output is
-// fab-controlled; nested keys like `dispatch.command` carry leading whitespace
-// and are ignored). Each value is everything after the first ": ",
-// unquoted-verbatim — `command` legitimately contains `"` and `$(...)`.
-// Returns (agent, true) only when err is nil and a non-empty top-level
-// `command` parsed; a missing `skill_prefix` (older fab) reads as "/" — the
-// only prefix a pre-skill_prefix fab can need. Pure — no I/O — so the
-// fallback rules are testable in isolation.
-func parseFabAgentYAML(stdout string, err error) (ResolvedAgent, bool) {
-	if err != nil {
-		return ResolvedAgent{}, false
-	}
-	agent := ResolvedAgent{SkillPrefix: "/"}
-	for _, line := range strings.Split(stdout, "\n") {
-		if line == "" || line[0] == ' ' || line[0] == '\t' {
-			continue
-		}
-		key, value, found := strings.Cut(line, ": ")
-		if !found {
-			continue
-		}
-		switch key {
-		case "command":
-			agent.Launcher = strings.TrimSpace(value)
-		case "skill_prefix":
-			if v := strings.TrimSpace(value); v != "" {
-				agent.SkillPrefix = v
-			}
-		}
-	}
-	if agent.Launcher == "" {
-		return ResolvedAgent{}, false
-	}
-	return agent, true
-}
-
-// parseFabAgentOutput is the pure post-processing seam for ResolveAgent's
-// legacy `--print` retry. Returns (trimmed launcher, true) only when err is nil
-// and stdout trims to a single non-empty line; otherwise ("", false). A trimmed
-// multi-line result is malformed. Pure — no I/O — so the fallback rules are
-// testable in isolation.
-func parseFabAgentOutput(stdout string, err error) (string, bool) {
-	if err != nil {
-		return "", false
-	}
-	launcher := strings.TrimSpace(stdout)
-	if launcher == "" {
-		return "", false
-	}
-	if strings.ContainsRune(launcher, '\n') {
-		return "", false
-	}
-	return launcher, true
 }
 
 // buildWtCreateArgs returns the argv (after "wt") for worktree creation:
@@ -988,6 +812,7 @@ func spawnRiffReturningName(ctx context.Context, worktreePath string, spec Effec
 	if err != nil {
 		return resolvedName, "", "", err
 	}
+	stampAgentPreset(ctx, spec, paneID)
 
 	if spec.windowCreated != nil {
 		windowID := resolveWindowIDFromPane(ctx, spec, paneID)
@@ -1021,6 +846,18 @@ func spawnRiffReturningName(ctx context.Context, worktreePath string, spec Effec
 	// already exists and will surface via SSE regardless.
 	windowID := resolveWindowIDFromPane(ctx, spec, paneID)
 	return resolvedName, windowID, paneID, nil
+}
+
+// stampAgentPreset records an explicit one-off preset pick on the new window's
+// tab option, right after creation and before the agent can make its first gig
+// call. Best-effort: the window exists either way, so a failure only warns.
+func stampAgentPreset(ctx context.Context, spec EffectiveSpec, paneID string) {
+	if spec.AgentPreset == "" {
+		return
+	}
+	if err := runTmuxArgv(ctx, spec, tmux.SetWindowAgentPresetArgv(paneID, spec.AgentPreset)); err != nil {
+		slog.Warn("could not record the agent preset on the new tab", "preset", spec.AgentPreset, "err", err)
+	}
 }
 
 // resolveWindowIDFromPane resolves the @N window id owning paneID via
@@ -1322,6 +1159,3 @@ func rollbackWorktree(spec EffectiveSpec, worktreePath string) error {
 	}
 	return nil
 }
-
-// ListRoles is a compile-only stub until the gig role lister lands.
-func ListRoles(ctx context.Context, repoRoot string) []string { return nil }

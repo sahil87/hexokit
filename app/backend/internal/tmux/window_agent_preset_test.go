@@ -44,9 +44,10 @@ func TestWindowInfoAgentPresetJSON(t *testing.T) {
 // stays the last field.
 func TestParseWindowsAgentPreset(t *testing.T) {
 	base := strings.Split(windowLineFullRoots("", "", "", "", "", "", "", "", "", "", "", nil, nil), listDelim)
-	// base ends with the (empty) legacy-note slot; the agent preset sits before it.
+	// base ends with the (empty) agent-preset and legacy-note slots; the preset
+	// sits just before the legacy note.
 	withPreset := func(preset, legacyNote string) string {
-		fields := append([]string{}, base[:len(base)-1]...)
+		fields := append([]string{}, base[:len(base)-2]...)
 		fields = append(fields, preset, legacyNote)
 		return strings.Join(fields, listDelim)
 	}
@@ -67,7 +68,7 @@ func TestParseWindowsAgentPreset(t *testing.T) {
 
 func TestParseLayoutWindowsAgentPreset(t *testing.T) {
 	base := strings.Split(layoutLine("s", "@1", "0", "w", "1", "l", "", "", "", "", "", "", "", "", "", "", nil, nil), listDelim)
-	fields := append([]string{}, base[:len(base)-1]...)
+	fields := append([]string{}, base[:len(base)-2]...)
 	fields = append(fields, "codex", "")
 	got := parseLayoutWindows([]string{strings.Join(fields, listDelim)})
 	if len(got) != 1 || got[0].AgentPreset != "codex" {

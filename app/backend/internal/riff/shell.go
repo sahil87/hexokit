@@ -98,20 +98,27 @@ func RenderSkillRef(prefix, value string) string {
 	return prefix + value[1:]
 }
 
-// LauncherCommandName returns the basename of a launcher string's first
-// whitespace-separated word — `claude` for both `claude --foo` and
-// `/opt/homebrew/bin/claude --foo`. An empty launcher yields "". Pure.
+// LauncherCommandName returns the basename of a launcher string's command word —
+// `claude` for both `claude --foo` and `/opt/homebrew/bin/claude --foo` —
+// skipping the leading `NAME=value` assignments gig's `env` entries render as
+// (`OPENAI_API_KEY="$KEY" kimi --auto` reads as `kimi`). An empty launcher, or
+// one of assignments only, yields "". Pure.
 //
 // A word-level split is deliberately naive about shell grammar (a launcher
 // prefixed with `env FOO=1` reads as `env`): it is a gate, not a parser, so it
 // errs toward rejecting a launcher it cannot positively identify as claude.
 func LauncherCommandName(launcher string) string {
-	fields := strings.Fields(launcher)
-	if len(fields) == 0 {
-		return ""
+	for _, field := range strings.Fields(launcher) {
+		if launcherAssignmentRe.MatchString(field) {
+			continue
+		}
+		return path.Base(field)
 	}
-	return path.Base(fields[0])
+	return ""
 }
+
+// launcherAssignmentRe matches a leading shell assignment word (`NAME=value`).
+var launcherAssignmentRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
 
 // buildCmdShellString composes the shell string for a cmd-type pane. cmd panes
 // get NO interactive `sh -i -c` wrap (the user's command is self-sufficient and
@@ -196,7 +203,6 @@ func buildSpawnArgvs(worktreePath, resolvedName string, spec EffectiveSpec) [][]
 		newWindow = append(newWindow, "-t", t)
 	}
 	newWindow = append(newWindow, "-n", resolvedName, "-c", worktreePath)
-	newWindow = append(newWindow, presetEnvArgs(spec)...)
 	newWindow = append(newWindow, taskPaneShellString(spec.Launcher, spec.Panes[0]))
 	argvs = append(argvs, newWindow)
 	for _, pane := range spec.Panes[1:] {
@@ -206,7 +212,6 @@ func buildSpawnArgvs(worktreePath, resolvedName string, spec EffectiveSpec) [][]
 			"-t", windowTarget(spec, resolvedName),
 			"-c", worktreePath,
 		}
-		split = append(split, presetEnvArgs(spec)...)
 		argvs = append(argvs, append(split, paneShellString(spec.Launcher, pane)))
 	}
 	if spec.Layout != "" {
@@ -232,20 +237,7 @@ func buildNewWindowCaptureArgs(worktreePath, resolvedName string, spec Effective
 		argv = append(argv, "-t", t)
 	}
 	argv = append(argv, "-n", resolvedName, "-c", worktreePath)
-	argv = append(argv, presetEnvArgs(spec)...)
 	return append(argv, taskPaneShellString(spec.Launcher, spec.Panes[0]))
-}
-
-// presetEnvArgs is the `-e FAB_AGENT_PRESET=<name>` pair every pane of the tab
-// is created with, so a fab command the agent runs there (including `fab
-// dispatch start`) resolves the same preset as its launcher. Nil when no preset
-// resolved — the argv is then byte-identical to a spawn that never heard of
-// presets.
-func presetEnvArgs(spec EffectiveSpec) []string {
-	if spec.AgentPreset == "" {
-		return nil
-	}
-	return []string{"-e", AgentPresetEnvEntry(spec.AgentPreset)}
 }
 
 // parsePaneID parses the stdout of `tmux new-window -P -F '#{pane_id}'` (a single

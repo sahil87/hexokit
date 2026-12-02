@@ -78,7 +78,7 @@ Prerequisites:
   - You must be inside a git repository (or pass --repo <path>).
   - 'wt' must be on your PATH (https://github.com/sahil87/wt).
   - The resolved launcher command (default: claude --dangerously-skip-permissions) must be available.
-  - 'fab' on PATH is optional: it is used to resolve the launcher (see below);
+  - 'gig' on PATH is optional: it is used to resolve the launcher (see below);
     when absent, the default launcher is used.
 
 Flags before -- are parsed by run-kit; flags after -- are forwarded verbatim to
@@ -92,18 +92,19 @@ Pane array model:
   --cmd drops into $SHELL (fallback /bin/sh).
 
 Launcher resolution:
-  The launcher is resolved by running 'fab agent -o yaml', which prints
-  fab-kit's fully-resolved default-tier agent (command + skill prefix). If
-  'fab' is not on PATH or the call fails, falls back to
+  The launcher is resolved by running 'gig who session --json', which names
+  the agent CLI, model and effort gig assigns the session role (command +
+  skill prefix). If 'gig' is not on PATH or the call fails, falls back to
   'claude --dangerously-skip-permissions' with the '/' skill prefix.
 
 Agent presets:
-  --agent-preset <name> picks the fab agent preset (a name from 'fab agent
-  presets', or 'none' for no preset) the new window's agent resolves under;
-  every pane of the window runs with FAB_AGENT_PRESET set to it. Without the
-  flag the current session's @rk_ses_agent_preset applies, then the server's
-  @rk_srv_agent_preset, then fab's own configuration. Needs fab with agent
-  presets; an unknown name exits 2 before anything is created.
+  --agent-preset <name> picks the gig preset (or 'none' for gig's built-in
+  default) the new window's agent resolves under, and records it on the new
+  tab as its own preset (@rk_win_agent_preset), so a later 'gig' lookup in
+  that tab follows it. Without the flag the current session's
+  @rk_ses_agent_preset applies, then the server's @rk_srv_agent_preset, then
+  gig's own configuration; an inherited name is not recorded on the tab. An
+  unknown name exits 2 before anything is created.
 
 Riff presets:
   Named invocations like 'run-kit riff incognito' or 'run-kit riff
@@ -173,7 +174,7 @@ func init() {
 	riffCmd.Flags().StringVar(&riffLayoutFlag, "layout", "auto", layoutFlagUsage())
 	riffCmd.Flags().IntVarP(&riffCountFlag, "count", "N", 1, "Spawn N worktree/window pairs in parallel (N >= 1)")
 	riffCmd.Flags().StringVar(&riffRiffPresetFlag, "riff-preset", "", "Named riff preset from run-kit's riff_presets (built-ins: discuss, incognito, blank)")
-	riffCmd.Flags().StringVar(&riffAgentPresetFlag, "agent-preset", "", "Fab agent preset for this spawn (a name from 'fab agent presets', or 'none'); default: the session's, then the server's agent preset")
+	riffCmd.Flags().StringVar(&riffAgentPresetFlag, "agent-preset", "", "Agent preset for this spawn (a gig preset name, or 'none'); recorded on the new tab; default: the session's, then the server's agent preset")
 	riffCmd.Flags().BoolVar(&riffListRiffPresetsFlag, "list-riff-presets", false, "List defined riff presets and exit")
 	riffCmd.Flags().StringVar(&riffLegacyPresetFlag, "preset", "", "Deprecated spelling of --riff-preset")
 	riffCmd.Flags().BoolVar(&riffLegacyListPresetsFlag, "list-presets", false, "Deprecated spelling of --list-riff-presets")
@@ -377,14 +378,13 @@ func runRiff(cmd *cobra.Command, args, wtArgs []string) error {
 	}
 
 	// Step 5: agent resolution via the engine helper (rooted at the repo root
-	// so fab resolves this repo). An empty tier = the default tier (`fab
-	// agent -o yaml`), preserving today's CLI behavior — the per-tier picker is
-	// a web-UI-only affordance. The agent preset is resolved once — explicit
-	// pick, else the current session's option, else the server's — and rides
-	// both the fab exec and the window's panes. Never errors — falls back to
-	// the default.
+	// so gig names the session after this repo). The role is `session` — the
+	// per-role picker is a web-UI-only affordance. The agent preset is resolved
+	// once — explicit pick, else the current session's option, else the
+	// server's — and reaches gig as --preset. Never errors — falls back to the
+	// default.
 	agentPreset := riffResolveAgentPresetFn(ctx, riffAgentPresetFlag, riffServerFlag, session, tmux.OriginalTMUX)
-	agent := riff.ResolveAgent(ctx, repoRoot, "", agentPreset)
+	agent := riff.ResolveAgent(ctx, repoRoot, riff.DefaultRole, agentPreset)
 
 	// Step 6: riff-preset resolution against run-kit's riff_presets (built-ins +
 	// user) — not repo-scoped.
@@ -407,7 +407,7 @@ func runRiff(cmd *cobra.Command, args, wtArgs []string) error {
 		return err
 	}
 	spec.Launcher = agent.Launcher
-	spec.AgentPreset = agentPreset
+	spec.AgentPreset = riffAgentPresetFlag
 	// Empty server label → target the user's current tmux server via the
 	// restored $TMUX (captured before internal/tmux's init() stripped it); an
 	// explicit -L targets that server with the -L argv prefix.
@@ -432,8 +432,8 @@ func runRiff(cmd *cobra.Command, args, wtArgs []string) error {
 	return nil
 }
 
-// riffListAgentPresetsFn and riffResolveAgentPresetFn are the fab and tmux
-// seams behind --agent-preset (tests stub both).
+// riffListAgentPresetsFn and riffResolveAgentPresetFn are the preset-list and
+// tmux seams behind --agent-preset (tests stub both).
 var (
 	riffListAgentPresetsFn   = fabsysconfig.ListAgentPresets
 	riffResolveAgentPresetFn = riff.ResolveAgentPreset

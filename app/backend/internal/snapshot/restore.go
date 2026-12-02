@@ -388,5 +388,6 @@ func WindowOptionOps(win Window) []tmux.WindowOptionOp {
 	}
 	add(tmux.OwnerOption, win.Owner)
 	add(tmux.NoteOption, win.Note)
+	add(tmux.WindowAgentPresetOption, win.AgentPreset)
 	return ops
 }

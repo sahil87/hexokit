@@ -167,7 +167,7 @@ func TestResolveAgent_FailingPresetRetriesThenDefaults(t *testing.T) {
 func TestResolveAgent_TimeoutFallsBack(t *testing.T) {
 	dir := t.TempDir()
 	testutil.WriteStub(t, dir, "gig", "#!/bin/sh\nexec sleep 5\n")
-	t.Setenv("PATH", dir)
+	t.Setenv("PATH", dir+":/usr/bin:/bin")
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
 	start := time.Now()
@@ -224,14 +224,14 @@ func TestResolveHeadlessAgent_StalePresetRetries(t *testing.T) {
 
 func TestLauncherCommandNameSkipsEnvAssignments(t *testing.T) {
 	cases := map[string]string{
-		"claude --foo":                                   "claude",
-		"/opt/bin/claude --foo":                          "claude",
-		`OPENAI_API_KEY="$MOONSHOT_KEY" kimi --auto`:     "kimi",
-		`A="$B" C="$D" /usr/bin/codex -m x`:              "codex",
-		`ALPHA=1 claude`:                                 "claude",
-		"":                                               "",
-		`ONLY="$ASSIGNMENTS"`:                            "",
-		"env FOO=1 claude":                               "env",
+		"claude --foo":          "claude",
+		"/opt/bin/claude --foo": "claude",
+		`OPENAI_API_KEY="$MOONSHOT_KEY" kimi --auto`: "kimi",
+		`A="$B" C="$D" /usr/bin/codex -m x`:          "codex",
+		`ALPHA=1 claude`:                             "claude",
+		"":                                           "",
+		`ONLY="$ASSIGNMENTS"`:                        "",
+		"env FOO=1 claude":                           "env",
 	}
 	for in, want := range cases {
 		if got := LauncherCommandName(in); got != want {

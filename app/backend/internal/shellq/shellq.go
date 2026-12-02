@@ -9,6 +9,7 @@ package shellq
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -30,6 +31,28 @@ func QuoteArgv(argv []string) string {
 		quoted = append(quoted, Quote(tok))
 	}
 	return strings.Join(quoted, " ")
+}
+
+// bareWordRe is the alphabet a word may use and still reach the shell as one
+// literal word without quotes: no whitespace, no expansion, glob, redirection
+// or quote characters.
+var bareWordRe = regexp.MustCompile(`^[A-Za-z0-9_./:@%+,-]+$`)
+
+// QuoteArgvBare is QuoteArgv with the quotes dropped from words that are safe
+// bare (flags, paths, model ids), so a launcher built from an agent's argv reads
+// as the command it is. Every other word is single-quoted exactly as Quote
+// does, and the first word is always safe-or-quoted so it can never read as a
+// leading `NAME=value` assignment. Pure.
+func QuoteArgvBare(argv []string) string {
+	words := make([]string, 0, len(argv))
+	for _, tok := range argv {
+		if bareWordRe.MatchString(tok) {
+			words = append(words, tok)
+		} else {
+			words = append(words, Quote(tok))
+		}
+	}
+	return strings.Join(words, " ")
 }
 
 // Interactive wraps cmd for the user's interactive shell:

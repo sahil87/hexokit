@@ -277,14 +277,11 @@ const SessionAgentPresetOption = "@rk_ses_agent_preset"
 // workspace's agent preset (one preset name, "" when unset).
 const ServerAgentPresetOption = "@rk_srv_agent_preset"
 
-// WindowAgentPresetOption is a compile-only stub until the tab-level preset lands.
+// WindowAgentPresetOption is the window-scoped user option naming a tab's own
+// agent preset — a one-off pick made when the tab was spawned. It is the first
+// scope the `gig-context` hook consults, ahead of the group's and the
+// workspace's.
 const WindowAgentPresetOption = "@rk_win_agent_preset"
-
-// SetWindowAgentPreset is a compile-only stub.
-func SetWindowAgentPreset(ctx context.Context, server, windowID, name string) error { return nil }
-
-// UnsetWindowAgentPreset is a compile-only stub.
-func UnsetWindowAgentPreset(ctx context.Context, server, windowID string) error { return nil }
 
 // OriginalTMUX captures the TMUX env var before init() strips it.
 // Package-level var init runs before init(), so this sees the original value.
@@ -1088,7 +1085,10 @@ type WindowInfo struct {
 	Note string `json:"note,omitempty"`
 	// NoteEpoch is the unix-seconds write time from the note's epoch prefix;
 	// 0 for tolerant-parse notes (text-only, no age shown).
-	NoteEpoch   int64      `json:"noteEpoch,omitempty"`
+	NoteEpoch int64 `json:"noteEpoch,omitempty"`
+	// AgentPreset is the tab's own agent preset, sourced from the
+	// WindowAgentPresetOption window user option; omitted when unset. The group's
+	// and the workspace's presets are separate scopes.
 	AgentPreset string     `json:"agentPreset,omitempty"`
 	Panes       []PaneInfo `json:"panes,omitempty"`
 }
@@ -1712,7 +1712,10 @@ const (
 	// listWindowsLegacyPresentRootField is the retired @rk_win_present_root —
 	// the slot-1 root fallback, mirroring the /present/ route's dual-read.
 	listWindowsLegacyPresentRootField = listWindowsWebActiveField + 9
-	listWindowsLegacyNoteField        = listWindowsWebActiveField + 10
+	// listWindowsAgentPresetField is the tab's @rk_win_agent_preset, placed
+	// just before the legacy note (which stays LAST).
+	listWindowsAgentPresetField = listWindowsWebActiveField + 10
+	listWindowsLegacyNoteField  = listWindowsWebActiveField + 11
 	// listWindowsFullFields is the field count of a complete current-format
 	// line; a shorter line is a pre-16-slot capture (see legacyWebTabSlots)
 	// that carries neither the root block nor the legacy present-root field.
@@ -1730,8 +1733,8 @@ const (
 // @rk_win_flair, @rk_win_owner, then @rk_win_note as a STRICT SINGLE FIELD,
 // then the retired @rk_win_url (dual-read web_1 fallback), the retired
 // @rk_win_lens (dual-read web-leaf layout fallback), the retired
-// @rk_win_present_root (dual-read slot-1 root fallback), then the legacy note
-// LAST. Lines with fewer than 8 fields are skipped; fields 8+ are optional
+// @rk_win_present_root (dual-read slot-1 root fallback), then
+// @rk_win_agent_preset, then the legacy note LAST. Lines with fewer than 8 fields are skipped; fields 8+ are optional
 // (empty string if absent). A line shorter than a full current-format line
 // (listWindowsFullFields) is a pre-16-slot capture and parses with the
 // 8-slot-era offsets (legacyWebTabSlots) and no root block. The web-tab slots read dense (walk
@@ -1795,7 +1798,8 @@ func parseWindows(lines []string, nowUnix int64) []WindowInfo {
 		legacyURLField := webActiveField + 7
 		legacyLensField := webActiveField + 8
 		legacyPresentRootField := webActiveField + 9
-		legacyNoteField := webActiveField + 9 + extra
+		agentPresetField := webActiveField + 10
+		legacyNoteField := webActiveField + 9 + 2*extra
 		if len(parts) > listWindowsFixedPrefix {
 			end := min(rootsField, len(parts))
 			webTabs = denseWebTabs(parts[listWindowsFixedPrefix:end])
@@ -1892,6 +1896,12 @@ func parseWindows(lines []string, nowUnix int64) []WindowInfo {
 				layout = layoutspecSingleWeb
 			}
 		}
+		// A pre-16-slot line (extra == 0) carries neither the present-root nor
+		// the agent-preset field, so only full lines read the tab's preset.
+		var agentPreset string
+		if extra > 0 && len(parts) > agentPresetField {
+			agentPreset = strings.TrimSpace(parts[agentPresetField])
+		}
 		if rawNote == "" && len(parts) > legacyNoteField {
 			rawNote = strings.Join(parts[legacyNoteField:], listDelim)
 		}
@@ -1920,6 +1930,7 @@ func parseWindows(lines []string, nowUnix int64) []WindowInfo {
 			Owner:             owner,
 			Note:              note,
 			NoteEpoch:         noteEpoch,
+			AgentPreset:       agentPreset,
 		})
 	}
 	return windows
@@ -2023,6 +2034,7 @@ func listWindows(ctx context.Context, session string, server string, strict bool
 		"#{"+legacyWinURLOption+"}",
 		"#{"+legacyWinLensOption+"}",
 		"#{"+LegacyWinPresentRootOption+"}",
+		"#{"+WindowAgentPresetOption+"}",
 		"#{"+legacyNoteOption+"}",
 	)
 	format := strings.Join(fields, listDelim)
@@ -3199,36 +3211,16 @@ type WindowBirth struct {
 // shellCmd is one opaque argv element — the caller composes it from quoted
 // tokens; this builder never touches a shell itself (§I). Pure.
 func buildCreateWindowWithCommandArgs(session, name, cwd, shellCmd string, ops []WindowOptionOp) []string {
-	return buildCreateWindowWithEnvArgs(session, name, cwd, shellCmd, nil, ops)
-}
-
-// buildCreateWindowWithEnvArgs is buildCreateWindowWithCommandArgs plus
-// `-e KEY=VALUE` pairs (one per env entry) placed before the shell-command
-// positional. An empty env adds nothing — the argv is then byte-identical to
-// the env-less builder's. Pure.
-func buildCreateWindowWithEnvArgs(session, name, cwd, shellCmd string, env []string, ops []WindowOptionOp) []string {
 	args := []string{"new-window", "-P", "-F",
 		"#{session_name}" + listDelim + "#{window_id}" + listDelim + "#{pane_id}",
 		"-a", "-t", ExactSessionTarget(session), "-n", name}
 	if cwd != "" {
 		args = append(args, "-c", cwd)
 	}
-	args = append(args, NewWindowEnvArgs(env)...)
 	if shellCmd != "" {
 		args = append(args, shellCmd)
 	}
 	return appendOptionOps(args, "", ops)
-}
-
-// NewWindowEnvArgs renders `KEY=VALUE` entries as the `-e KEY=VALUE` pairs
-// new-window/split-window take (placed before the shell command so the pane's
-// process sees them). Nil for no entries. Pure.
-func NewWindowEnvArgs(env []string) []string {
-	var args []string
-	for _, e := range env {
-		args = append(args, "-e", e)
-	}
-	return args
 }
 
 // parseWindowBirth parses the single tab-separated line `new-window -P`
@@ -3433,6 +3425,39 @@ func UnsetSessionFlair(session string, server string) error {
 	defer cancel()
 
 	return unsetSessionOption(ctx, server, session, SessionFlairOption)
+}
+
+// SetWindowAgentPresetArgv is the tmux argv (server prefix not included) that
+// records a tab's agent preset: `set-option -w -t <target> @rk_win_agent_preset
+// <name>`. target is a window id (@N) or any pane id (%N) of the window. The
+// name is validated by the caller. Pure.
+func SetWindowAgentPresetArgv(target, name string) []string {
+	return []string{"set-option", "-w", "-t", target, WindowAgentPresetOption, name}
+}
+
+// SetWindowAgentPreset sets a tab's own agent preset. The name must pass the
+// identifier allowlist (validate.ValidateAgentPresetName); an invalid name
+// errors before any tmux call.
+func SetWindowAgentPreset(ctx context.Context, server, windowID, name string) error {
+	if msg := validate.ValidateAgentPresetName(name); msg != "" {
+		return errors.New(msg)
+	}
+	ctx, cancel := context.WithTimeout(ctx, TmuxTimeout)
+	defer cancel()
+	_, err := tmuxExecRawServer(ctx, server, SetWindowAgentPresetArgv(windowID, name)...)
+	return err
+}
+
+// UnsetWindowAgentPreset removes a tab's own agent preset so the group's, then
+// the workspace's, applies again. Already-unset is success.
+func UnsetWindowAgentPreset(ctx context.Context, server, windowID string) error {
+	ctx, cancel := context.WithTimeout(ctx, TmuxTimeout)
+	defer cancel()
+	_, err := tmuxExecRawServer(ctx, server, "set-option", "-w", "-u", "-t", windowID, WindowAgentPresetOption)
+	if err != nil && !isUnsetOptionErr(err) {
+		return fmt.Errorf("unset %s: %w", WindowAgentPresetOption, err)
+	}
+	return nil
 }
 
 // SetSessionAgentPreset sets the SessionAgentPresetOption user option on a

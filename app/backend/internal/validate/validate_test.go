@@ -241,7 +241,7 @@ func containsStr(s, sub string) bool {
 	return false
 }
 
-func TestValidateTier(t *testing.T) {
+func TestValidateRole(t *testing.T) {
 	tests := []struct {
 		name     string
 		input    string
@@ -250,9 +250,9 @@ func TestValidateTier(t *testing.T) {
 	}{
 		{"valid simple", "doing", false, ""},
 		{"valid alphanumeric", "review2", false, ""},
-		{"valid with hyphen", "my-tier", false, ""},
+		{"valid with hyphen", "my-role", false, ""},
 		{"valid with underscore", "my_tier", false, ""},
-		{"valid leading underscore", "_tier", false, ""},
+		{"valid leading underscore", "_role", false, ""},
 		{"valid single char", "d", false, ""},
 		{"empty is rejected by the pattern", "", true, "alphanumeric"},
 		{"leading hyphen rejected", "-doing", true, "must not start with a hyphen"},
@@ -268,14 +268,14 @@ func TestValidateTier(t *testing.T) {
 	// bound, not the pattern, is the failing rule).
 	for i := range tests {
 		if tests[i].name == "at max length" {
-			b := make([]byte, MaxTierNameLength)
+			b := make([]byte, MaxIdentifierLength)
 			for j := range b {
 				b[j] = 'a'
 			}
 			tests[i].input = string(b)
 		}
 		if tests[i].name == "exceeds max length" {
-			b := make([]byte, MaxTierNameLength+1)
+			b := make([]byte, MaxIdentifierLength+1)
 			for j := range b {
 				b[j] = 'a'
 			}
@@ -285,15 +285,15 @@ func TestValidateTier(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := ValidateTier(tt.input)
+			result := ValidateRole(tt.input)
 			if tt.wantErr && result == "" {
-				t.Errorf("ValidateTier(%q) = valid, want error", tt.input)
+				t.Errorf("ValidateRole(%q) = valid, want error", tt.input)
 			}
 			if !tt.wantErr && result != "" {
-				t.Errorf("ValidateTier(%q) = %q, want valid", tt.input, result)
+				t.Errorf("ValidateRole(%q) = %q, want valid", tt.input, result)
 			}
 			if tt.contains != "" && result != "" && !contains(result, tt.contains) {
-				t.Errorf("ValidateTier(%q) = %q, want error containing %q", tt.input, result, tt.contains)
+				t.Errorf("ValidateRole(%q) = %q, want error containing %q", tt.input, result, tt.contains)
 			}
 		})
 	}
@@ -969,7 +969,7 @@ func TestValidateAgentPresetName(t *testing.T) {
 		{"semicolon", "a;b", true, "alphanumeric"},
 		{"space", "a b", true, "alphanumeric"},
 		{"equals would split an env entry", "a=b", true, "alphanumeric"},
-		{"over max length", strings.Repeat("a", MaxTierNameLength+1), true, "maximum length"},
+		{"over max length", strings.Repeat("a", MaxIdentifierLength+1), true, "maximum length"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
