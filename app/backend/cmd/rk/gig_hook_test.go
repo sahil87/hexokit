@@ -153,3 +153,16 @@ func TestDoctorGigContextHookRow(t *testing.T) {
 		})
 	}
 }
+
+// The package's default test setup keeps the doctor's gig seam off the real
+// gig: a runDoctorChecks() in an unrelated test never runs a gig process.
+func TestDoctorChecksDoNotRunGigByDefault(t *testing.T) {
+	dir := t.TempDir()
+	log := testutil.WriteGig(t, dir, testutil.GigStub{})
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	runDoctorChecks()
+	if calls := testutil.ReadGigCalls(t, log); len(calls) != 0 {
+		t.Errorf("runDoctorChecks ran gig %d time(s): %+v", len(calls), calls)
+	}
+}

@@ -2,6 +2,7 @@ package riff
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -282,4 +283,60 @@ func TestNoFabAgentExecAnywhere(t *testing.T) {
 	if data, _ := os.ReadFile(log); strings.TrimSpace(string(data)) != "" {
 		t.Errorf("fab was invoked: %q", data)
 	}
+}
+
+func TestListPresetsFromGig(t *testing.T) {
+	t.Setenv("TMUX_PANE", "%9")
+	t.Setenv("TMUX", "/tmp/x,1,0")
+	calls := withGig(t, testutil.GigStub{PresetLs: `{"schema":1,"result":[{"name":"claude","source":"shipped","description":"Claude","default":false},{"name":"claude-codex","source":"shipped","description":"Session on Claude","extends":"claude","default":true},{"name":"mine","source":"user","default":false}]}`})
+	repo := t.TempDir()
+	got, err := ListPresets(context.Background(), repo)
+	if err != nil {
+		t.Fatalf("ListPresets: %v", err)
+	}
+	want := []GigPreset{
+		{Name: "claude", Description: "Claude", Source: "shipped"},
+		{Name: "claude-codex", Description: "Session on Claude", Source: "shipped"},
+		{Name: "mine", Source: "user"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("ListPresets = %+v, want %+v (gig's order)", got, want)
+	}
+	cs := calls()
+	if len(cs) != 1 || !reflect.DeepEqual(cs[0].Argv, []string{"preset", "ls", "--json"}) {
+		t.Fatalf("gig calls = %+v, want one `preset ls --json`", cs)
+	}
+	if _, ok := cs[0].Env["TMUX_PANE"]; ok {
+		t.Error("gig saw TMUX_PANE")
+	}
+	if _, ok := cs[0].Env["TMUX"]; ok {
+		t.Error("gig saw TMUX")
+	}
+}
+
+func TestListPresetsErrors(t *testing.T) {
+	t.Run("gig absent", func(t *testing.T) {
+		t.Setenv("PATH", t.TempDir())
+		if _, err := ListPresets(context.Background(), ""); !errors.Is(err, ErrGigMissing) {
+			t.Errorf("err = %v, want ErrGigMissing", err)
+		}
+	})
+	t.Run("gig fails", func(t *testing.T) {
+		withGig(t, testutil.GigStub{PresetLsExit: 1})
+		if _, err := ListPresets(context.Background(), ""); err == nil || errors.Is(err, ErrGigMissing) {
+			t.Errorf("err = %v, want gig's failure", err)
+		}
+	})
+	t.Run("malformed", func(t *testing.T) {
+		withGig(t, testutil.GigStub{PresetLs: "nope"})
+		if _, err := ListPresets(context.Background(), ""); err == nil {
+			t.Error("want an error for unreadable output")
+		}
+	})
+	t.Run("unsupported schema", func(t *testing.T) {
+		withGig(t, testutil.GigStub{PresetLs: `{"schema":2,"result":[]}`})
+		if _, err := ListPresets(context.Background(), ""); err == nil {
+			t.Error("want an error for schema 2")
+		}
+	})
 }

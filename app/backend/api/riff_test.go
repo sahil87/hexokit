@@ -617,8 +617,8 @@ func TestRiffSpawnAgentPreset(t *testing.T) {
 		if engine.gotOpts.AgentPreset != "codex-review" {
 			t.Errorf("Options.AgentPreset = %q, want codex-review", engine.gotOpts.AgentPreset)
 		}
-		if len(*dirs) != 1 || (*dirs)[0] != repo {
-			t.Errorf("membership read in %v, want the repo root %q", *dirs, repo)
+		if len(dirs()) != 1 || dirs()[0] != repo {
+			t.Errorf("membership read in %v, want the repo root %q", dirs(), repo)
 		}
 	})
 
@@ -640,8 +640,29 @@ func TestRiffSpawnAgentPreset(t *testing.T) {
 		if rec := postRiff(t, ops, engine, `{"session":"s"}`); rec.Code != http.StatusOK {
 			t.Fatalf("status = %d", rec.Code)
 		}
-		if engine.gotOpts.AgentPreset != "" || len(*dirs) != 0 {
-			t.Errorf("preset %q, fab reads %v; want none", engine.gotOpts.AgentPreset, *dirs)
+		if engine.gotOpts.AgentPreset != "" || len(dirs()) != 0 {
+			t.Errorf("preset %q, fab reads %v; want none", engine.gotOpts.AgentPreset, dirs())
+		}
+	})
+
+	t.Run("gig unable to list: the pick is accepted unchecked and the engine runs", func(t *testing.T) {
+		repo := gitRepoDir(t)
+		stubAgentPresets(t, nil, errors.New("gig preset ls failed"))
+		ops := &mockTmuxOps{listWindowsResult: windowsWithActivePaneCwd(repo)}
+		engine := &mockRiffEngine{result: riff.Result{Server: "work", Session: "s", WindowName: "riff-x", WindowID: "@1"}}
+		if rec := postRiff(t, ops, engine, `{"session":"s","agent_preset":"claude-codex"}`); rec.Code != http.StatusOK || engine.gotOpts.AgentPreset != "claude-codex" {
+			t.Fatalf("status %d preset %q, want 200 and claude-codex", rec.Code, engine.gotOpts.AgentPreset)
+		}
+	})
+
+	t.Run("unknown pick names the known gig presets", func(t *testing.T) {
+		repo := gitRepoDir(t)
+		stubAgentPresets(t, []fabsysconfig.AgentPreset{{Name: "claude"}, {Name: "claude-codex"}}, nil)
+		ops := &mockTmuxOps{listWindowsResult: windowsWithActivePaneCwd(repo)}
+		engine := &mockRiffEngine{}
+		rec := postRiff(t, ops, engine, `{"session":"s","agent_preset":"nope"}`)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "claude, claude-codex") || engine.called {
+			t.Fatalf("status %d body %s called=%v, want 400 naming the known presets", rec.Code, rec.Body.String(), engine.called)
 		}
 	})
 
@@ -656,7 +677,6 @@ func TestRiffSpawnAgentPreset(t *testing.T) {
 		{"bad charset (no fab read)", testAgentPresets, nil, `{"session":"s","agent_preset":"a;b"}`, "alphanumeric", 0},
 		{"leading hyphen (no fab read)", testAgentPresets, nil, `{"session":"s","agent_preset":"--x"}`, "must not start with a hyphen", 0},
 		{"unknown", testAgentPresets, nil, `{"session":"s","agent_preset":"bogus"}`, "unknown agent preset", 1},
-		{"older fab", nil, fabsysconfig.ErrPresetsUnsupported, `{"session":"s","agent_preset":"claude"}`, "not supported by the installed fab", 1},
 	}
 	for _, tc := range rejects {
 		t.Run("400 "+tc.name+": nothing created", func(t *testing.T) {
@@ -671,8 +691,8 @@ func TestRiffSpawnAgentPreset(t *testing.T) {
 			if engine.called {
 				t.Error("the engine ran on a 400 — a worktree/window would have been created")
 			}
-			if len(*dirs) != tc.fabRuns {
-				t.Errorf("fab consulted %d times, want %d", len(*dirs), tc.fabRuns)
+			if len(dirs()) != tc.fabRuns {
+				t.Errorf("fab consulted %d times, want %d", len(dirs()), tc.fabRuns)
 			}
 		})
 	}
@@ -709,8 +729,8 @@ func TestRiffPresetsAgentPresetFields(t *testing.T) {
 		if err := json.Unmarshal(keys["agent_presets"], &presets); err != nil || len(presets) != 2 || presets[0].Name != "claude" {
 			t.Errorf("agent_presets = %s (%v)", keys["agent_presets"], err)
 		}
-		if len(*dirs) != 1 || (*dirs)[0] != repo {
-			t.Errorf("list read in %v, want the repo root %q", *dirs, repo)
+		if len(dirs()) != 1 || dirs()[0] != repo {
+			t.Errorf("list read in %v, want the repo root %q", dirs(), repo)
 		}
 	})
 
@@ -727,9 +747,9 @@ func TestRiffPresetsAgentPresetFields(t *testing.T) {
 		}
 	})
 
-	t.Run("nothing set and an older fab: both keys omitted", func(t *testing.T) {
+	t.Run("nothing set and gig unable to list: both keys omitted", func(t *testing.T) {
 		repo := gitRepoDir(t)
-		stubAgentPresets(t, nil, fabsysconfig.ErrPresetsUnsupported)
+		stubAgentPresets(t, nil, errors.New("gig preset ls failed"))
 		ops := &mockTmuxOps{listWindowsResult: windowsWithActivePaneCwd(repo)}
 		keys := decode(t, getRiffPresets(t, ops, "proj"))
 		for _, k := range []string{"agent_presets", "agent_preset_inherited"} {

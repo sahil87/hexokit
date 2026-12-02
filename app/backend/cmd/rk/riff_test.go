@@ -839,11 +839,21 @@ func agentPresetRiffRun(t *testing.T, pick string, presets []fabsysconfig.AgentP
 	repoRoot, tmuxLog, _ := riffTargetFixture(t)
 	gigLog = filepath.Join(filepath.Dir(tmuxLog), "gig-calls.log")
 
-	origList, origLadder, origPick := riffListAgentPresetsFn, riffResolveAgentPresetFn, riffAgentPresetFlag
-	riffListAgentPresetsFn = func(context.Context, string) ([]fabsysconfig.AgentPreset, error) { return presets, listErr }
+	g := testutil.GigStub{PresetLs: testutil.GigPresets(presetNames(presets)...)}
+	if listErr != nil {
+		g = testutil.GigStub{PresetLsExit: 1}
+	}
+	testutil.WriteGig(t, filepath.Dir(tmuxLog), g)
+	// A fab that fails the test when invoked: the spawn path never calls it.
+	fabLog := filepath.Join(filepath.Dir(tmuxLog), "fab-called.log")
+	testutil.WriteStub(t, filepath.Dir(tmuxLog), "fab", "#!/bin/sh\necho \"$*\" >> "+fabLog+"\nexit 1\n")
 	t.Cleanup(func() {
-		riffListAgentPresetsFn, riffResolveAgentPresetFn, riffAgentPresetFlag = origList, origLadder, origPick
+		if data, err := os.ReadFile(fabLog); err == nil {
+			t.Errorf("the spawn path invoked fab: %q", data)
+		}
 	})
+	origLadder, origPick := riffResolveAgentPresetFn, riffAgentPresetFlag
+	t.Cleanup(func() { riffResolveAgentPresetFn, riffAgentPresetFlag = origLadder, origPick })
 	riffServerFlag, riffRepoFlag, riffAgentPresetFlag = "scratch", repoRoot, pick
 	riffPaneSpecs, riffLayoutFlag, riffCountFlag = nil, "auto", 1
 
@@ -856,6 +866,14 @@ func agentPresetRiffRun(t *testing.T, pick string, presets []fabsysconfig.AgentP
 
 // gigPresetArgs returns the --preset values the fake gig was asked for, and
 // whether any call carried FAB_AGENT_PRESET.
+func presetNames(presets []fabsysconfig.AgentPreset) []string {
+	names := make([]string, 0, len(presets))
+	for _, p := range presets {
+		names = append(names, p.Name)
+	}
+	return names
+}
+
 func gigPresetArgs(t *testing.T, gigLog string) (presets []string, sawEnv bool) {
 	t.Helper()
 	for _, c := range testutil.ReadGigCalls(t, gigLog) {
@@ -884,7 +902,6 @@ func TestRiffAgentPresetValidation(t *testing.T) {
 		{"bad charset", "a;b", listed, nil, exitUsage, "--agent-preset"},
 		{"leading hyphen", "--x", listed, nil, exitUsage, "must not start with a hyphen"},
 		{"unknown name", "bogus", listed, nil, riff.ExitValidation, `unknown agent preset "bogus" (available: claude, codex-review)`},
-		{"older fab", "claude", nil, fabsysconfig.ErrPresetsUnsupported, riff.ExitValidation, "not supported by the installed fab"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -900,9 +917,12 @@ func TestRiffAgentPresetValidation(t *testing.T) {
 			if got != tc.wantCode {
 				t.Errorf("exit code = %d, want %d", got, tc.wantCode)
 			}
-			for _, log := range []string{tmuxLog, gigLog} {
-				if data, readErr := os.ReadFile(log); readErr == nil {
-					t.Errorf("a subprocess ran despite the rejection: %q", data)
+			if data, readErr := os.ReadFile(tmuxLog); readErr == nil {
+				t.Errorf("tmux ran despite the rejection: %q", data)
+			}
+			for _, c := range testutil.ReadGigCalls(t, gigLog) {
+				if len(c.Argv) < 2 || c.Argv[0] != "preset" || c.Argv[1] != "ls" {
+					t.Errorf("gig ran %v despite the rejection; only the preset list may", c.Argv)
 				}
 			}
 		})
@@ -988,6 +1008,32 @@ func TestRiffAgentPresetPassThrough(t *testing.T) {
 			t.Errorf("tmux log carries an env or a stamp for a spawn with no pick:\n%s", data)
 		}
 	})
+}
+
+// With gig unable to list presets the membership check is skipped: the pick is
+// stamped and gig's stale-preset retry covers a name it refuses.
+func TestRiffAgentPresetWithoutAGigListSkipsTheCheck(t *testing.T) {
+	err, tmuxLog, gigLog := agentPresetRiffRun(t, "claude-codex", nil, errors.New("gig preset ls failed"))
+	if err != nil {
+		t.Fatalf("runRiff: %v", err)
+	}
+	if presets, _ := gigPresetArgs(t, gigLog); !reflect.DeepEqual(presets, []string{"claude-codex"}) {
+		t.Errorf("gig --preset = %v, want [claude-codex]", presets)
+	}
+	if data, _ := os.ReadFile(tmuxLog); !strings.Contains(string(data), "@rk_win_agent_preset claude-codex") {
+		t.Errorf("tmux log lacks the tab-option stamp:\n%s", data)
+	}
+}
+
+// none is always accepted, even when gig lists no preset by that name.
+func TestRiffAgentPresetNoneIsAlwaysAccepted(t *testing.T) {
+	err, _, gigLog := agentPresetRiffRun(t, "none", []fabsysconfig.AgentPreset{{Name: "claude"}}, nil)
+	if err != nil {
+		t.Fatalf("runRiff: %v", err)
+	}
+	if presets, _ := gigPresetArgs(t, gigLog); !reflect.DeepEqual(presets, []string{"claude"}) {
+		t.Errorf("gig --preset = %v, want none mapped to [claude]", presets)
+	}
 }
 
 func TestRiffAgentPresetFlagRegistered(t *testing.T) {

@@ -72,6 +72,9 @@ type GigStub struct {
 	// RoleLs is the stdout of `gig role ls`; RoleLsExit makes it fail.
 	RoleLs     string
 	RoleLsExit int
+	// PresetLs is the stdout of `gig preset ls`; PresetLsExit makes it fail.
+	PresetLs     string
+	PresetLsExit int
 	// HookLs is the stdout of `gig hook ls`; HookLsExit makes it fail.
 	HookLs     string
 	HookLsExit int
@@ -98,6 +101,24 @@ var gigRecordedEnv = []string{"TMUX_PANE", "TMUX", "FAB_AGENT_PRESET"}
 // its own directory, and never touches the real ~/.config/gig.
 func WriteGig(t *testing.T, dir string, g GigStub) string {
 	t.Helper()
+	log, err := writeGig(dir, g)
+	if err != nil {
+		t.Fatalf("write gig stub: %v", err)
+	}
+	return log
+}
+
+// WriteGigMain is WriteGig for a TestMain, where there is no *testing.T. It
+// panics on a write failure.
+func WriteGigMain(dir string, g GigStub) string {
+	log, err := writeGig(dir, g)
+	if err != nil {
+		panic(err)
+	}
+	return log
+}
+
+func writeGig(dir string, g GigStub) (string, error) {
 	log := filepath.Join(dir, "gig-calls.log")
 
 	var b strings.Builder
@@ -124,6 +145,12 @@ func WriteGig(t *testing.T, dir string, g GigStub) string {
 	} else {
 		b.WriteString("    printf '%s\\n' " + shQuote(g.RoleLs) + "; exit 0 ;;\n")
 	}
+	b.WriteString("  preset)\n")
+	if g.PresetLsExit != 0 {
+		b.WriteString("    echo 'gig: preset ls failed' >&2; exit " + itoa(g.PresetLsExit) + " ;;\n")
+	} else {
+		b.WriteString("    printf '%s\\n' " + shQuote(g.PresetLs) + "; exit 0 ;;\n")
+	}
 	b.WriteString("  hook)\n    case \"$2\" in\n")
 	if g.HookLsExit != 0 {
 		b.WriteString("      ls) echo 'gig: hook ls failed' >&2; exit " + itoa(g.HookLsExit) + " ;;\n")
@@ -134,8 +161,7 @@ func WriteGig(t *testing.T, dir string, g GigStub) string {
 	b.WriteString("      rm) echo 'gig: hook rm refused' >&2; exit " + itoa(g.HookRmExit) + " ;;\n")
 	b.WriteString("    esac ;;\n")
 	b.WriteString("esac\nexit 0\n")
-	WriteStub(t, dir, "gig", b.String())
-	return log
+	return log, os.WriteFile(filepath.Join(dir, "gig"), []byte(b.String()), 0o755)
 }
 
 // ReadGigCalls parses the log WriteGig returned, in call order. A missing log
@@ -185,4 +211,15 @@ func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) 
 func itoa(n int) string {
 	b, _ := json.Marshal(n)
 	return string(b)
+}
+
+// GigPresets renders a `gig preset ls --json` document for the given preset
+// names, each shaped like gig's rows (`source` shipped, `default` false).
+func GigPresets(names ...string) string {
+	rows := make([]map[string]any, 0, len(names))
+	for _, n := range names {
+		rows = append(rows, map[string]any{"name": n, "source": "shipped", "description": n + " preset", "default": false})
+	}
+	out, _ := json.Marshal(map[string]any{"schema": 1, "result": rows})
+	return string(out)
 }

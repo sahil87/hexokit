@@ -342,3 +342,15 @@ func GigHookRemove(parent context.Context) error {
 	_, err := runGig(parent, "", "hook", "rm", GigHookName)
 	return err
 }
+
+// GigPreset is one preset as the spawn dialog and the membership checks see it.
+type GigPreset struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Source      string `json:"source"`
+}
+
+// ListPresets is a compile-only stub until the gig preset lister lands.
+func ListPresets(parent context.Context, dir string) ([]GigPreset, error) {
+	return nil, ErrGigMissing
+}

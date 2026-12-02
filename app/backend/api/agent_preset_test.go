@@ -2,12 +2,15 @@ package api
 
 import (
 	"context"
+	"errors"
+	"os"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"rk/internal/fabsysconfig"
+	"rk/internal/testutil"
 )
 
 var testAgentPresets = []fabsysconfig.AgentPreset{
@@ -15,17 +18,32 @@ var testAgentPresets = []fabsysconfig.AgentPreset{
 	{Name: "codex-review", Source: "built-in"},
 }
 
-// stubAgentPresets installs a fixed preset table and records the dirs asked.
-func stubAgentPresets(t *testing.T, presets []fabsysconfig.AgentPreset, err error) *[]string {
+// stubAgentPresets puts a fake gig on PATH whose `preset ls` lists the table
+// (or fails when err is set), and returns a reader of the directories gig was
+// run in — one per preset list the code under test asked for.
+func stubAgentPresets(t *testing.T, presets []fabsysconfig.AgentPreset, err error) func() []string {
 	t.Helper()
-	orig := listAgentPresets
-	var dirs []string
-	listAgentPresets = func(_ context.Context, dir string) ([]fabsysconfig.AgentPreset, error) {
-		dirs = append(dirs, dir)
-		return presets, err
+	names := make([]string, 0, len(presets))
+	for _, p := range presets {
+		names = append(names, p.Name)
 	}
-	t.Cleanup(func() { listAgentPresets = orig })
-	return &dirs
+	g := testutil.GigStub{PresetLs: testutil.GigPresets(names...)}
+	if err != nil {
+		g = testutil.GigStub{PresetLsExit: 1}
+	}
+	t.Setenv("HOME", t.TempDir())
+	dir := t.TempDir()
+	log := testutil.WriteGig(t, dir, g)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return func() []string {
+		var out []string
+		for _, c := range testutil.ReadGigCalls(t, log) {
+			if len(c.Argv) >= 2 && c.Argv[0] == "preset" && c.Argv[1] == "ls" {
+				out = append(out, c.Cwd)
+			}
+		}
+		return out
+	}
 }
 
 func postAgentPreset(t *testing.T, ops TmuxOps, path, body string) *httptest.ResponseRecorder {
@@ -46,8 +64,8 @@ func TestSessionAgentPreset_setAndClear(t *testing.T) {
 	if rec := postAgentPreset(t, ops, "/api/sessions/proj/agent-preset?server=s1", `{"agent_preset":"codex-review"}`); rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != `{"ok":true}` {
 		t.Fatalf("set: status %d body %s", rec.Code, rec.Body.String())
 	}
-	if len(*dirs) != 1 || (*dirs)[0] != repo {
-		t.Errorf("membership read in %v, want the session's repo root %q", *dirs, repo)
+	if len(dirs()) != 1 || dirs()[0] != repo {
+		t.Errorf("membership read in %v, want the session's repo root %q", dirs(), repo)
 	}
 	if rec := postAgentPreset(t, ops, "/api/sessions/proj/agent-preset?server=s1", `{"agent_preset":null}`); rec.Code != 200 {
 		t.Fatalf("clear null: status %d", rec.Code)
@@ -59,8 +77,8 @@ func TestSessionAgentPreset_setAndClear(t *testing.T) {
 	if strings.Join(ops.agentPresetCalls, "|") != strings.Join(want, "|") {
 		t.Errorf("tmux calls = %v, want %v", ops.agentPresetCalls, want)
 	}
-	if len(*dirs) != 1 {
-		t.Errorf("clearing consulted fab (%v), want only the set to", *dirs)
+	if len(dirs()) != 1 {
+		t.Errorf("clearing consulted fab (%v), want only the set to", dirs())
 	}
 }
 
@@ -71,8 +89,8 @@ func TestSessionAgentPreset_noneAndMachineFallback(t *testing.T) {
 	if rec := postAgentPreset(t, ops, "/api/sessions/proj/agent-preset", `{"agent_preset":"none"}`); rec.Code != 200 {
 		t.Fatalf("none: status %d body %s", rec.Code, rec.Body.String())
 	}
-	if len(*dirs) != 1 || (*dirs)[0] != machinePresetDir() {
-		t.Errorf("membership read in %v, want machine dir %q", *dirs, machinePresetDir())
+	if len(dirs()) != 1 || dirs()[0] != machinePresetDir() {
+		t.Errorf("membership read in %v, want machine dir %q", dirs(), machinePresetDir())
 	}
 }
 
@@ -88,7 +106,6 @@ func TestSessionAgentPreset_rejectsWithoutWriting(t *testing.T) {
 		{"bad charset", testAgentPresets, nil, `{"agent_preset":"--x"}`, "must not start with a hyphen", 0},
 		{"semicolon", testAgentPresets, nil, `{"agent_preset":"a;b"}`, "alphanumeric", 0},
 		{"unknown", testAgentPresets, nil, `{"agent_preset":"nope"}`, `unknown agent preset "nope" (available: claude, codex-review)`, 1},
-		{"unsupported fab", nil, fabsysconfig.ErrPresetsUnsupported, `{"agent_preset":"claude"}`, "agent presets are not supported by the installed fab", 1},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -102,15 +119,15 @@ func TestSessionAgentPreset_rejectsWithoutWriting(t *testing.T) {
 			if len(ops.agentPresetCalls) != 0 {
 				t.Errorf("tmux written on a 400: %v", ops.agentPresetCalls)
 			}
-			if len(*dirs) != tc.fabRuns {
-				t.Errorf("fab consulted %d times, want %d", len(*dirs), tc.fabRuns)
+			if len(dirs()) != tc.fabRuns {
+				t.Errorf("fab consulted %d times, want %d", len(dirs()), tc.fabRuns)
 			}
 		})
 	}
 }
 
 func TestSessionAgentPreset_clearWorksOnOlderFab(t *testing.T) {
-	stubAgentPresets(t, nil, fabsysconfig.ErrPresetsUnsupported)
+	stubAgentPresets(t, nil, errors.New("gig preset ls failed"))
 	ops := &mockTmuxOps{}
 	if rec := postAgentPreset(t, ops, "/api/sessions/proj/agent-preset", `{"agent_preset":null}`); rec.Code != 200 {
 		t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
@@ -137,7 +154,7 @@ func TestServerAgentPreset_setClearAndReject(t *testing.T) {
 	if got := strings.Join(ops.agentPresetCalls, "|"); got != want {
 		t.Errorf("calls = %q, want %q", got, want)
 	}
-	for _, d := range *dirs {
+	for _, d := range dirs() {
 		if d != machinePresetDir() {
 			t.Errorf("membership read in %q, want the machine dir", d)
 		}
@@ -159,15 +176,15 @@ func TestServerAgentPreset_setClearAndReject(t *testing.T) {
 	}
 }
 
-func TestServerAgentPreset_unsupportedAndWriteFailure(t *testing.T) {
-	stubAgentPresets(t, nil, fabsysconfig.ErrPresetsUnsupported)
+func TestServerAgentPreset_gigUnavailableSkipsTheCheckAndWriteFailure(t *testing.T) {
+	stubAgentPresets(t, nil, errors.New("gig preset ls failed"))
 	ops := &mockTmuxOps{}
 	rec := postAgentPreset(t, ops, "/api/servers/agent-preset", `{"name":"s1","agent_preset":"claude"}`)
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "not supported by the installed fab") {
-		t.Fatalf("status %d body %s, want 400 unsupported", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d body %s, want 200 (no list, no membership check)", rec.Code, rec.Body.String())
 	}
 	if rec := postAgentPreset(t, ops, "/api/servers/agent-preset", `{"name":"s1","agent_preset":null}`); rec.Code != 200 {
-		t.Fatalf("clear on older fab: status %d", rec.Code)
+		t.Fatalf("clear without a gig list: status %d", rec.Code)
 	}
 
 	stubAgentPresets(t, testAgentPresets, nil)
