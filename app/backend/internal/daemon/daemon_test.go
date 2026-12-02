@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"os"
 	"os/exec"
@@ -1094,9 +1095,8 @@ func TestStart_RefusesWhenPortInUse(t *testing.T) {
 }
 
 // TestReapStaleDaemonSocket_NoOp asserts that reaping when no server is
-// running on the daemon socket does not panic, block, or otherwise misbehave.
-// Each per-session `kill-session` returns "no server running on …" which the
-// reap suppresses to slog.Debug — the caller observes no signal at all.
+// running on the daemon socket does not panic, block, or otherwise misbehave:
+// the has-session probe reports each session absent, so nothing is killed.
 func TestReapStaleDaemonSocket_NoOp(t *testing.T) {
 	if !hasTmux() {
 		t.Skip("tmux not in PATH")
@@ -1151,6 +1151,76 @@ func TestReapStaleDaemonSocket_SparesSiblings(t *testing.T) {
 		if hasSessionOn(testSocket, session) {
 			t.Errorf("stale daemon session %q survived the reap; want it killed", session)
 		}
+	}
+}
+
+// captureSlog routes the default slog logger into a buffer for the test's
+// duration (Debug level, so suppressed reap errors are visible too).
+func captureSlog(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	return &buf
+}
+
+// TestReapStaleDaemonSocket_ColdStartIsQuiet asserts a fresh machine's first
+// start logs no teardown WARN: with no server on the daemon socket there is
+// nothing to kill, so nothing is audited.
+func TestReapStaleDaemonSocket_ColdStartIsQuiet(t *testing.T) {
+	if !hasTmux() {
+		t.Skip("tmux not in PATH")
+	}
+	useTestSocket(t)
+	withServerSocket(t, testSocket)
+	logs := captureSlog(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), cmdTimeout)
+	defer cancel()
+	reapStaleDaemonSocket(ctx)
+
+	if strings.Contains(logs.String(), "tmux teardown") || strings.Contains(logs.String(), "level=WARN") {
+		t.Errorf("cold-start reap logged a WARN; want silence:\n%s", logs.String())
+	}
+}
+
+// TestReapStaleDaemonSocket_AuditsOnlyExistingSessions asserts the audit line
+// fires once per session actually killed: a stale current-name session is
+// audited and killed, the absent legacy name is neither, and a sibling on the
+// same socket survives.
+func TestReapStaleDaemonSocket_AuditsOnlyExistingSessions(t *testing.T) {
+	if !hasTmux() {
+		t.Skip("tmux not in PATH")
+	}
+	useTestSocket(t)
+	withServerSocket(t, testSocket)
+	for _, session := range []string{"rk-jobs", SessionName} {
+		if err := startOn(testSocket, session); err != nil {
+			t.Fatalf("startOn(%q): %v", session, err)
+		}
+	}
+	logs := captureSlog(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), cmdTimeout)
+	defer cancel()
+	reapStaleDaemonSocket(ctx)
+
+	out := logs.String()
+	if n := strings.Count(out, "tmux teardown"); n != 1 {
+		t.Errorf("teardown audit lines = %d, want 1:\n%s", n, out)
+	}
+	if !strings.Contains(out, "target="+SessionName) {
+		t.Errorf("audit line does not target %q:\n%s", SessionName, out)
+	}
+	if strings.Contains(out, "target="+LegacySessionName+" ") {
+		t.Errorf("absent legacy session %q was audited:\n%s", LegacySessionName, out)
+	}
+	if hasSessionOn(testSocket, SessionName) {
+		t.Errorf("stale daemon session %q survived the reap", SessionName)
+	}
+	if !hasSessionOn(testSocket, "rk-jobs") {
+		t.Error("sibling session rk-jobs was killed by the reap; want it spared")
 	}
 }
 

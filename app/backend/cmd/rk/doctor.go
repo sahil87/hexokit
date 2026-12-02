@@ -148,10 +148,11 @@ func runDoctorChecks() doctorReport {
 	report.Checks = append(report.Checks, ephemeralServersCheck())
 
 	// Agent hooks — the rk-owned settings.json hook entries' install state:
-	// stale generations still write the retired option names, and a gen-3 hook
-	// whose embedded rk path dangles writes nothing at all.
+	// stale generations still write the retired option names, a gen-3 hook
+	// whose embedded rk path dangles writes nothing at all, and an agent CLI on
+	// PATH without hooks never reports pane state (WARN-shaped, never a FAIL).
 	if home != "" {
-		c := agentHooksCheck(home, os.ReadFile, os.Stat)
+		c := agentHooksCheck(home, os.ReadFile, os.Stat, agentBinaryOnPath)
 		report.Checks = append(report.Checks, c)
 		if !c.OK {
 			report.OK = false
@@ -1277,16 +1278,21 @@ func hookRkPaths(cmd string) []string {
 // agent in the registry: which hook generations are installed per agent and
 // whether a gen-3 entry's embedded rk path still resolves to an executable.
 // The hooks are OPTIONAL — agents with no rk artifacts are a passing check with
-// an informational note. The check fails when any gen-1/gen-2 entry survives
-// (those write the retired option names — the dual-read window absorbs them,
-// but the stale entries are what keep the window open), when a gen-3 entry's
-// embedded rk path dangles (the hook fires and writes nothing, silently), or
-// when an rk-owned artifact is unreadable/malformed. Pure over an injected
-// (home, readFile, stat) triple in the tmuxGuardShimCheck style so tests never
-// depend on the host.
-func agentHooksCheck(home string, readFile func(string) ([]byte, error), stat func(string) (os.FileInfo, error)) doctorCheck {
+// an informational note, but an agent whose CLI is on PATH (onPath, the same
+// predicate `rk agent setup` gates installs on) and has no hooks is a
+// WARN-shaped note: its pane state will never arrive, and the usual cause is
+// installing the agent CLI after running setup. The check fails when any
+// gen-1/gen-2 entry survives (those write the retired option names — the
+// dual-read window absorbs them, but the stale entries are what keep the
+// window open), when a gen-3 entry's embedded rk path dangles (the hook fires
+// and writes nothing, silently), or when an rk-owned artifact is
+// unreadable/malformed; failures take precedence over the warning. Pure over
+// an injected (home, readFile, stat, onPath) set in the tmuxGuardShimCheck
+// style so tests never depend on the host.
+func agentHooksCheck(home string, readFile func(string) ([]byte, error), stat func(string) (os.FileInfo, error), onPath func(provider string) bool) doctorCheck {
 	check := doctorCheck{Name: "agent hooks", failLabel: "agent hooks", OK: true}
 	var installed []string
+	var unhooked []string
 	var notes []string
 	for _, agent := range agentRegistry(home) {
 		st, failHint, note := agentHooksStatus(agent, readFile, stat)
@@ -1297,18 +1303,31 @@ func agentHooksCheck(home string, readFile func(string) ([]byte, error), stat fu
 		}
 		if st {
 			installed = append(installed, agent.provider)
+		} else if onPath(agent.provider) {
+			unhooked = append(unhooked, fmt.Sprintf("%s (%s)", agent.name, agent.providerBinary()))
 		}
 		if note != "" {
 			notes = append(notes, fmt.Sprintf("%s: %s", agent.name, note))
 		}
 	}
+	var warning string
+	if len(unhooked) > 0 {
+		warning = fmt.Sprintf("WARNING: %s on PATH without hooks — run `rk agent setup`", strings.Join(unhooked, ", "))
+	}
 	if len(installed) == 0 {
-		check.Note = "not installed (optional — install with `rk agent setup`)"
+		if warning != "" {
+			check.Note = warning
+		} else {
+			check.Note = "not installed (optional — install with `rk agent setup`)"
+		}
 		return check
 	}
 	check.Note = fmt.Sprintf("installed (generation 3): %s; writes %s + %s", strings.Join(installed, ", "), tmux.AgentStateOption, tmux.LegacyAgentStateOption)
 	if len(notes) > 0 {
 		check.Note += " — " + strings.Join(notes, "; ")
+	}
+	if warning != "" {
+		check.Note = warning + "; " + check.Note
 	}
 	return check
 }

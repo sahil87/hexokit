@@ -226,22 +226,27 @@ func guardPortAvailable() error {
 // reapStaleDaemonSocket kills any leftover daemon session (current and legacy
 // names, exact-match) on the rk-daemon socket. It is a race-window safety net:
 // Start/StartWithBinary call it only after IsRunning() returned false, so in
-// the common path both kills are no-ops against sessions that are already
-// absent. It MUST target sessions, never the server — the rk-daemon socket is
-// multi-tenant (rk-jobs, rk-code-server, rk-remotes are sibling sessions that
-// deliberately outlive the daemon), and the historical `kill-server` here
-// destroyed all of them on every restart: the rk-jobs update window SIGHUPed
-// itself mid-`shll update` and ensureCodeServer never ran, so code-server was
-// absent after every auto-update (the 260813 bug). Goes through runTmux so it
-// inherits the existing exec.CommandContext + timeout enforcement and stays
-// scoped to serverSocket (never touches the agent-session `runkit` server).
-// Idempotent — `kill-session` against a missing session or dead server errors
-// ("can't find session", "no server running on …"), which we suppress to
-// slog.Debug because it is the common happy-path case. Real failures are also
-// logged at Debug and never block startup; if anything is genuinely broken,
-// the subsequent startSession call will surface it.
+// the common path neither session exists. Each session is probed with
+// has-session first, and the teardown audit line and kill run only for one
+// that exists — a fresh machine's first start must log no WARN, and the audit
+// line must mean a kill actually happened. It MUST target sessions, never the
+// server — the rk-daemon socket is multi-tenant (rk-jobs, rk-code-server,
+// rk-remotes are sibling sessions that deliberately outlive the daemon), and
+// the historical `kill-server` here destroyed all of them on every restart:
+// the rk-jobs update window SIGHUPed itself mid-`shll update` and
+// ensureCodeServer never ran, so code-server was absent after every
+// auto-update. Goes through runTmux so it inherits the existing
+// exec.CommandContext + timeout enforcement and stays scoped to serverSocket
+// (never touches the agent-session `runkit` server). A session that vanishes
+// between the probe and the kill errors ("can't find session"), which is
+// suppressed to slog.Debug; real failures are also logged at Debug and never
+// block startup — if anything is genuinely broken, the subsequent
+// startSession call will surface it.
 func reapStaleDaemonSocket(ctx context.Context) {
 	for _, session := range []string{SessionName, LegacySessionName} {
+		if !sessionExistsCtx(ctx, session) {
+			continue
+		}
 		slog.Warn("tmux teardown", "audit", "kill", "op", "kill-session", "server", serverSocket, "target", session, "callers", "daemon.reapStaleDaemonSocket")
 		if err := runTmux(ctx, "kill-session", "-t", "="+session); err != nil {
 			slog.Debug("daemon session reap finished with error", "session", session, "err", err)
