@@ -360,14 +360,16 @@ func (e *Engine) Send(ctx context.Context, t Tmux, server, paneID, text string, 
 	if err != nil {
 		return SubmitUnverified{Err: err}
 	}
+	//exhaustive:enforce
 	switch verdict {
 	case observationNoClaim:
 		return nil
 	case observationInconclusive:
 		return SubmitUnverified{}
-	default:
-		return e.retrySubmit(ctx, t, server, paneID, text, needle, collapsible, imageish, baseline)
+	case observationNonSubmission:
+		// Retried below the switch.
 	}
+	return e.retrySubmit(ctx, t, server, paneID, text, needle, collapsible, imageish, baseline)
 }
 
 func (e *Engine) retrySubmit(ctx context.Context, t Tmux, server, paneID, text, needle string, collapsible, imageish bool, baseline string) error {

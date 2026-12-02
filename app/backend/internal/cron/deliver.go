@@ -55,7 +55,7 @@ type EngineDeliverer struct {
 	engine *inject.Engine
 	// readState reads the target pane's agent state at delivery time (fresher
 	// than the eval-time facts) for the when-idle and skip-if-busy gates.
-	readState func(ctx context.Context, paneID, server string) (string, error)
+	readState func(ctx context.Context, paneID, server string) (tmux.AgentState, error)
 	// now is the hold-bound clock.
 	now  func() time.Time
 	send func(ctx context.Context, t inject.Tmux, server, paneID, text string, submit bool) error
@@ -102,9 +102,9 @@ func (d *EngineDeliverer) Deliver(ctx context.Context, fire Fire) Outcome {
 		}
 		if state == tmux.AgentStateActive || state == tmux.AgentStateWaiting {
 			if d.now().Sub(fire.DueAt) > DefaultHoldWindow {
-				return Outcome{Status: "held-expired", Detail: state}
+				return Outcome{Status: "held-expired", Detail: state.String()}
 			}
-			return Outcome{Status: "held-busy", Detail: state, Held: true}
+			return Outcome{Status: "held-busy", Detail: state.String(), Held: true}
 		}
 	}
 	if fire.Entry.Deliver == DeliverSkipIfBusy {
@@ -115,7 +115,7 @@ func (d *EngineDeliverer) Deliver(ctx context.Context, fire Fire) Outcome {
 		if state == tmux.AgentStateActive || state == tmux.AgentStateWaiting {
 			// Held deliberately UNSET: the skip is logged so the anchor
 			// advances to this due point.
-			return Outcome{Status: "skipped-busy", Detail: state}
+			return Outcome{Status: "skipped-busy", Detail: state.String()}
 		}
 	}
 	if err := d.send(ctx, cronInjectTmux{}, fire.Server, fire.PaneID, inject.Sanitize(fire.Entry.Payload), true); err != nil {

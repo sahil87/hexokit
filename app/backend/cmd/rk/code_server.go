@@ -373,6 +373,7 @@ func runCodeServerStart(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
+	//exhaustive:enforce
 	switch outcome {
 	case daemon.EnsureAlreadyRunning:
 		sink.Dataf("code-server is already running (%s session).\n", daemon.CodeServerSessionName)
@@ -394,12 +395,13 @@ func runCodeServerRestart(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
+	//exhaustive:enforce
 	switch outcome {
 	case daemon.EnsureExternallyManaged:
 		sink.Dataf("code-server port already serving; respecting the externally managed instance.\n")
 	case daemon.EnsureInstallJobSpawned:
 		sink.Dataf("code-server binary not found; spawned the %s job in rk-jobs.\n", daemon.CodeServerInstallJobWindow)
-	default:
+	case daemon.EnsureStarted, daemon.EnsureAlreadyRunning, daemon.EnsureNoPort:
 		sink.Dataf("Restarted code-server (%s session).\n", daemon.CodeServerSessionName)
 	}
 	return nil

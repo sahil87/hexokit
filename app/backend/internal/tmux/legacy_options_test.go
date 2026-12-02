@@ -341,7 +341,7 @@ func TestMigrateLegacyOptions_scopePrefixRename(t *testing.T) {
 		{legacyTypeOption, "iframe", LayoutOption, "web", []string{"-w", "-t", id}},
 		{legacyURLOption, "https://example.test/app", legacyWinURLOption, "https://example.test/app", []string{"-w", "-t", id}},
 		{"@rk_present_root", "/srv/root", WebTabRootOption(1), "/srv/root", []string{"-w", "-t", id}},
-		{"@rk_marker", "solid", MarkerOption, "solid", []string{"-w", "-t", id}},
+		{"@rk_marker", "solid", MarkerOption, "manual:1", []string{"-w", "-t", id}},
 		{"@rk_flair", "nyan", FlairOption, "nyan", []string{"-w", "-t", id}},
 		// Spaced value: the copy must carry the raw text, not the quoted
 		// enumeration form (`"1756036800:old note"`) tmux prints without -v.
@@ -724,6 +724,60 @@ func TestMigrateLegacyOptions_doublyLegacyConvergesInOneSweep(t *testing.T) {
 	for _, old := range []string{legacyURLOption, legacyTypeOption, legacyWinLensOption} {
 		if v, ok := legacyHeld(t, server, "-w", "-t", id, old); ok {
 			t.Errorf("legacy %s still held after one sweep: %q", old, v)
+		}
+	}
+}
+
+// TestLegacyClosedSetTransforms: the closed-set migration rows parse the copied
+// value — legacy markers map forward, unparseable flair/role/marker values are a
+// miss (nothing copied).
+func TestLegacyClosedSetTransforms(t *testing.T) {
+	cases := []struct {
+		name   string
+		fn     func(string) (string, bool)
+		in     string
+		want   string
+		wantOK bool
+	}{
+		{"marker legacy thick", legacyMarkerValue, "thick", "manual:3", true},
+		{"marker current", legacyMarkerValue, "auto:2", "auto:2", true},
+		{"marker unknown", legacyMarkerValue, "wavy", "", false},
+		{"marker empty", legacyMarkerValue, "", "", false},
+		{"flair valid", legacyFlairValue, "nyan", "nyan", true},
+		{"flair unknown", legacyFlairValue, "bogus", "", false},
+		{"role operator", legacyRoleValue, "operator", "operator", true},
+		{"role operator-run", legacyRoleValue, "operator-run", "operator-run", true},
+		{"role unknown", legacyRoleValue, "manager", "", false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got, ok := c.fn(c.in); got != c.want || ok != c.wantOK {
+				t.Errorf("transform(%q) = (%q, %v), want (%q, %v)", c.in, got, ok, c.want, c.wantOK)
+			}
+		})
+	}
+}
+
+// TestMigrateLegacyOptions_closedSetValuesParsed: a legacy @rk_marker=thick
+// lands on @rk_win_marker as manual:3, and an unparseable legacy flair copies
+// nothing while the retired name is still unset.
+func TestMigrateLegacyOptions_closedSetValuesParsed(t *testing.T) {
+	server := withSessionOrderTmux(t)
+	id := windowID(t, server, "boot:0")
+	legacyTmuxDo(t, server, "set-option", "-w", "-t", id, "@rk_marker", "thick")
+	legacyTmuxDo(t, server, "set-option", "-w", "-t", id, "@rk_flair", "bogus")
+	if err := MigrateLegacyOptions(context.Background(), server); err != nil {
+		t.Fatalf("MigrateLegacyOptions: %v", err)
+	}
+	if v, ok := legacyHeld(t, server, "-w", "-t", id, MarkerOption); !ok || v != "manual:3" {
+		t.Errorf("%s = (%q, %v), want manual:3", MarkerOption, v, ok)
+	}
+	if v, ok := legacyHeld(t, server, "-w", "-t", id, FlairOption); ok {
+		t.Errorf("%s = %q, want unset (unparseable legacy flair is a miss)", FlairOption, v)
+	}
+	for _, old := range []string{"@rk_marker", "@rk_flair"} {
+		if v, ok := legacyHeld(t, server, "-w", "-t", id, old); ok {
+			t.Errorf("%s still held: %q", old, v)
 		}
 	}
 }

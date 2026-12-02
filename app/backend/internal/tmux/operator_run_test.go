@@ -16,10 +16,10 @@ func TestParseRunWindows(t *testing.T) {
 	}
 	lines := []string{
 		line("@1", OperatorSessionName, "chat", "operator", "", "%1", "0"),
-		line("@2", OperatorSessionName, "run-ab12", RoleOperatorRun, "20261112T101500-ab12", "%2", "0"),
-		line("@2", OperatorSessionName, "run-ab12", RoleOperatorRun, "20261112T101500-ab12", "%5", "1"),
+		line("@2", OperatorSessionName, "run-ab12", RoleOperatorRun.String(), "20261112T101500-ab12", "%2", "0"),
+		line("@2", OperatorSessionName, "run-ab12", RoleOperatorRun.String(), "20261112T101500-ab12", "%5", "1"),
 		line("@3", "work", "main", "", "", "%3", "0"),
-		line("@4", OperatorSessionName, "run-cd34", RoleOperatorRun, "20261112T102000-cd34", "%4", "0"),
+		line("@4", OperatorSessionName, "run-cd34", RoleOperatorRun.String(), "20261112T102000-cd34", "%4", "0"),
 		"malformed",
 	}
 	got := parseRunWindows(lines)
@@ -40,7 +40,7 @@ func TestParseRunWindows(t *testing.T) {
 func TestParseRunWindowsCountsOnlyLiveStampedWindows(t *testing.T) {
 	d := listDelim
 	line := func(win, run, pane, dead string) string {
-		return strings.Join([]string{win, OperatorSessionName, "run-x", RoleOperatorRun, run, pane, dead}, d)
+		return strings.Join([]string{win, OperatorSessionName, "run-x", RoleOperatorRun.String(), run, pane, dead}, d)
 	}
 	const id = "20261112T101500-ab12"
 	for name, lines := range map[string][]string{
@@ -82,7 +82,7 @@ func TestBuildRunWindowArgs(t *testing.T) {
 	target := "=" + OperatorSessionName + ":=run-ab12"
 	for _, want := range []string{
 		"-n run-ab12", "-c /home/u", "=" + OperatorSessionName + ":",
-		"set-option -w -t " + target + " " + RoleOption + " " + RoleOperatorRun,
+		"set-option -w -t " + target + " " + RoleOption + " " + RoleOperatorRun.String(),
 		"set-option -w -t " + target + " " + OperatorRunOption + " 20261112T101500-ab12",
 		"set-option -w -t " + target + " remain-on-exit off",
 	} {
@@ -124,7 +124,7 @@ func windowRoles(t *testing.T, server string) []string {
 	}
 	var roles []string
 	for _, w := range wins {
-		roles = append(roles, w.Role)
+		roles = append(roles, w.Role.String())
 	}
 	return roles
 }
@@ -140,7 +140,7 @@ func TestLaunchOperatorRunWindowCreatesSessionWithOnlyTheRunWindow(t *testing.T)
 	if err != nil {
 		t.Fatalf("LaunchOperatorRunWindow: %v", err)
 	}
-	if roles := windowRoles(t, server); len(roles) != 1 || roles[0] != RoleOperatorRun {
+	if roles := windowRoles(t, server); len(roles) != 1 || roles[0] != RoleOperatorRun.String() {
 		t.Fatalf("operator session roles = %v, want exactly one operator-run window", roles)
 	}
 	wins, err := ListOperatorRunWindows(ctx, server)
@@ -235,12 +235,11 @@ func TestListOperatorRunWindowsIgnoresRoleOnlyAndDeadWindows(t *testing.T) {
 	if err := EnsureOperatorSession(ctx, serverArgs(server)); err != nil {
 		t.Fatal(err)
 	}
-	role := RoleOperatorRun
 	roleOnly, err := CreateWindowWithOptionsID(OperatorSessionName, "role-only", t.TempDir(), server, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := SetWindowOptions(ctx, roleOnly, server, []WindowOptionOp{{Key: RoleOption, Value: &role}}); err != nil {
+	if err := SetWindowOptions(ctx, roleOnly, server, []WindowOptionOp{RoleOp(RoleOperatorRun)}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -252,7 +251,7 @@ func TestListOperatorRunWindowsIgnoresRoleOnlyAndDeadWindows(t *testing.T) {
 	}
 	run, on := id, "on"
 	if err := SetWindowOptions(ctx, dead, server, []WindowOptionOp{
-		{Key: RoleOption, Value: &role}, {Key: OperatorRunOption, Value: &run}, {Key: "remain-on-exit", Value: &on},
+		RoleOp(RoleOperatorRun), {Key: OperatorRunOption, Value: &run}, {Key: "remain-on-exit", Value: &on},
 	}); err != nil {
 		t.Fatal(err)
 	}

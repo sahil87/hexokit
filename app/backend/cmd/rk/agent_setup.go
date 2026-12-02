@@ -335,11 +335,13 @@ type agentConfig struct {
 
 // The three agent states are the canonical tokens from internal/tmux — imported,
 // not re-declared, so the cross-repo @rk_agent_state convention has ONE source of
-// truth per binary (A-021).
+// truth per binary (A-021). They stay plain strings here: they are the hook CLI's
+// argv tokens (alongside agentHookStampToken, which is not a state), not parsed
+// state values.
 const (
-	agentStateActive  = tmux.AgentStateActive
-	agentStateWaiting = tmux.AgentStateWaiting
-	agentStateIdle    = tmux.AgentStateIdle
+	agentStateActive  = string(tmux.AgentStateActive)
+	agentStateWaiting = string(tmux.AgentStateWaiting)
+	agentStateIdle    = string(tmux.AgentStateIdle)
 )
 
 // claudeSettingsRelPath is the user-global Claude Code settings file, relative to
@@ -764,12 +766,13 @@ func runAgentSetup(sink outputSink, in io.Reader, uninstall bool, cons consent) 
 // written-but-inactive hook is never represented as operational.
 func applyAgentConfig(sink outputSink, reader *bufio.Reader, ac agentConfig, launcherPath, rkPath string, uninstall bool, cons consent) error {
 	var err error
+	//exhaustive:enforce
 	switch ac.kind {
 	case kindMarkerFile:
 		err = applyAgentMarkerFile(sink, reader, ac, launcherPath, rkPath, uninstall, cons)
 	case kindMarkerBlock:
 		err = applyAgentMarkerBlock(sink, reader, ac, launcherPath, rkPath, uninstall, cons)
-	default:
+	case kindJSONHooksMerge:
 		err = applyAgentHooks(sink, reader, ac, launcherPath, rkPath, uninstall, cons)
 	}
 	if err != nil {
@@ -1736,16 +1739,17 @@ func applyGuiDisplayBlocks(sink outputSink, reader *bufio.Reader, home, zdotdir 
 		}
 		return removeLauncherPointer(sink, reader, home, cons)
 	}
+	//exhaustive:enforce
 	switch pointerState {
 	case guiPointerInPlace:
 		return applyGuiDisplayStartupBlocks(sink, reader, home, zdotdir, false, cons)
 	case guiPointerForeign:
 		sink.Notef("gui display: skipping the startup-file block (the pointer is not in place).\n")
 		return applyGuiDisplayStartupBlocks(sink, reader, home, zdotdir, true, cons)
-	default:
+	case guiPointerDeclined:
 		sink.Notef("gui display: skipping the startup-file block (the pointer is not in place).\n")
-		return nil
 	}
+	return nil
 }
 
 // guiPointerState is installLauncherPointer's verdict on the pointer path,

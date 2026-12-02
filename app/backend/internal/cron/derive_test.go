@@ -3,6 +3,8 @@ package cron
 import (
 	"testing"
 	"time"
+
+	"rk/internal/tmux"
 )
 
 func backoffEntry() Entry {
@@ -200,8 +202,8 @@ func TestDeriveEntryOrphaned(t *testing.T) {
 
 	// A resolved target carrying no agent-state epoch is not orphaned but
 	// still cannot anchor a backoff ladder.
-	for _, state := range []string{"unknown", "idle"} {
-		t.Run(state, func(t *testing.T) {
+	for _, state := range []tmux.AgentState{"unknown", "idle"} {
+		t.Run(state.String(), func(t *testing.T) {
 			d := DeriveEntry(e, log, TargetFacts{PaneID: "%5", AgentState: state}, T)
 			if d.Orphaned {
 				t.Error("Orphaned = true for a resolved target, want false")

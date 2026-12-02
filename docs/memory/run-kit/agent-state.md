@@ -47,7 +47,16 @@ the pure `formatAgentStateValue(state, epoch, pid)` in `cmd/rk/agent_hook.go`. T
 option name and public state constants live in
 `app/backend/internal/tmux/tmux.go` (`AgentStateOption`,
 `AgentStateActive`/`Waiting`/`Idle`); `cmd/rk/agent_setup.go` and
-`cmd/rk/agent_hook.go` alias them. The leaf `internal/codexstate` package carries
+`cmd/rk/agent_hook.go` alias them. `AgentState` is a named string type
+(`type AgentState string`, with `String()`) whose zero value is
+`AgentStateUnknown = ""`; `tmux.ParseAgentState(token) AgentState` maps any token
+outside `active|waiting|idle` (including `""`) to `AgentStateUnknown`. The
+`PaneInfo`/`WindowInfo` fields, `PaneAgentState`, `rollupAgentState` and the
+operator pane snapshot all carry `tmux.AgentState`; "unknown" is compared against
+`tmux.AgentStateUnknown`, never a bare `""`. The JSON wire is the plain string.
+Same-spelled tokens in other domains (`WindowActivity*`, `FabDisplayState`, the
+codex/fab status packages, the JS hook templates) are different sets and stay
+untyped. The leaf `internal/codexstate` package carries
 three private constants with the same wire tokens and does not import tmux.
 
 **State semantics**: `active` = a turn is in progress without a known pending
@@ -74,7 +83,7 @@ applies to the agent-session fields: `agentSessionRaw` = field 10
 (`#{@rk_pane_agent_session}`) when non-empty else field 9 (`#{@rk_pane_chat}`,
 the fallback name carried for one release). (260904-bf1l-agent-session-identity-rename)
 
-`PaneInfo` carries two serialized agent-state fields: `AgentState string`
+`PaneInfo` carries two serialized agent-state fields: `AgentState tmux.AgentState`
 (`json:"agentState,omitempty"`, `active|waiting|idle`, empty = unknown) and
 `AgentStateEpoch int64` (`json:"agentStateEpoch,omitempty"`, 0 = unknown), plus
 the unserialized `AgentPID int` (`json:"-"` — the reconciled pid segment, 0 when
@@ -82,12 +91,12 @@ absent or stale, zeroed together with `AgentState`; the `rk mux panes`
 liveness-walk cross-check pid). All are parsed and reconciled in `parsePanes`
 (which skips a line with fewer than 12 fields):
 
-- **`parseAgentState(raw string) (string, int64)`** — pure helper. Trims, splits
+- **`parseAgentState(raw string) (AgentState, int64, int)`** — pure helper. Trims, splits
   on the **last** `:` (defensive; state tokens never contain a colon so it equals
-  a first-colon split for valid input), validates the state via `isAgentState`
+  a first-colon split for valid input), validates the state via `ParseAgentState`
   and the epoch via `strconv.ParseInt(base 10, 64)`. An empty value, a value
   lacking the colon, an unknown state token, or a non-integer epoch all yield
-  `("", 0)` — degrades to unknown, never panics.
+  `(AgentStateUnknown, 0, 0)` — degrades to unknown, never panics.
 - **Shell-command reconciler** — applied in `parsePanes` right after parse: if
   `tmux.IsShellCommand(command)` (the pane's `#{pane_current_command}` is one of
   the set `shellCommands = {sh, bash, zsh, fish, dash, ksh, tcsh, csh, nu}`,
@@ -103,7 +112,7 @@ liveness-walk cross-check pid). All are parsed and reconciled in `parsePanes`
   falls back to the shell-command heuristic.
 
 **Single-pane read for the `rk mux` verbs** — `PaneAgentState(ctx, paneID,
-server)` (`internal/tmux/pane_target.go`) reads ONE pane's
+server) (AgentState, error)` (`internal/tmux/pane_target.go`) reads ONE pane's
 `#{pane_current_command}` + `#{@rk_agent_state}` + `#{@rk_pane_agent_state}` via
 `display-message -pt` (requesting both names), prefers the new name when
 non-empty (`parsePaneFacts` field 4 over field 3 — the same new-wins rule
@@ -158,7 +167,7 @@ or client polling loop. (a24w)
 `agentIdleDuration`) are a window-level rollup over the window's panes
 (post-reconciler) computed rk-side in `FetchSessions`.
 
-- **`rollupAgentState(panes []tmux.PaneInfo, nowUnix int64) (state, duration string)`**
+- **`rollupAgentState(panes []tmux.PaneInfo, nowUnix int64) (state tmux.AgentState, duration string)`**
   — pure helper (mirrors the `parseWindows`/`parsePanes`/`applyActiveWindow`
   split). Precedence `waiting > active > idle` via `agentStatePrecedence`
   (`waiting`=3, `active`=2, `idle`=1, unknown/empty=0) — the highest-ranked pane

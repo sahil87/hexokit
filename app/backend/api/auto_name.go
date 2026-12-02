@@ -9,6 +9,7 @@ import (
 
 	"rk/internal/sessions"
 	"rk/internal/tmux"
+	"rk/internal/validate"
 )
 
 // Auto-name on idle (260822-q675; operator-session.md Phase 3 item 9). Window
@@ -58,9 +59,9 @@ const (
 // outside any hub critical section).
 type autoNameTracker struct {
 	mu        sync.Mutex
-	prev      map[string]string    // waitingKey(server, windowID) → last observed rollup AgentState
-	attempted map[string]time.Time // waitingKey → last auto-request attempt (stamps even on busy-skip)
-	lastSent  map[string]time.Time // server → last emitted auto-delivery candidate
+	prev      map[string]tmux.AgentState // waitingKey(server, windowID) → last observed rollup AgentState
+	attempted map[string]time.Time       // waitingKey → last auto-request attempt (stamps even on busy-skip)
+	lastSent  map[string]time.Time       // server → last emitted auto-delivery candidate
 	cooldown  time.Duration
 	minGap    time.Duration
 	now       func() time.Time // clock seam for tests
@@ -72,7 +73,7 @@ type autoNameTracker struct {
 
 func newAutoNameTracker() *autoNameTracker {
 	return &autoNameTracker{
-		prev:      make(map[string]string),
+		prev:      make(map[string]tmux.AgentState),
 		attempted: make(map[string]time.Time),
 		lastSent:  make(map[string]time.Time),
 		cooldown:  autoNameCooldown,
@@ -110,7 +111,7 @@ func (t *autoNameTracker) decide(server string, wins []*tmux.WindowInfo) *autoNa
 	// The operator window comes from the same tick's snapshot — no fetch.
 	var operator *tmux.WindowInfo
 	for _, w := range wins {
-		if w.Role == "operator" {
+		if w.Role == validate.RoleOperator {
 			operator = w
 			break
 		}
@@ -129,7 +130,7 @@ func (t *autoNameTracker) decide(server string, wins []*tmux.WindowInfo) *autoNa
 			continue
 		}
 		// busy→idle transition. Eligibility, all derivable from this snapshot.
-		if operator == nil || w.Role == "operator" || (w.AgentSessionRef == "" && sessions.ResolveAgentContextPane(w.Panes) == "") {
+		if operator == nil || w.Role == validate.RoleOperator || (w.AgentSessionRef == "" && sessions.ResolveAgentContextPane(w.Panes) == "") {
 			continue
 		}
 		if last, ok := t.attempted[key]; ok && now.Sub(last) < t.cooldown {

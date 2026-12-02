@@ -36,7 +36,7 @@ type paneRow struct {
 	Command      string
 	PanePID      int
 	AgentPID     int
-	AgentState   string
+	AgentState   tmux.AgentState
 	AgentEpoch   int64
 	Change       string
 	Stage        string
@@ -148,7 +148,7 @@ func resolveExited(ctx context.Context, items []TrackedItem, panes map[string]pa
 		if !ok || exited[id] || !tmux.IsShellCommand(row.Command) {
 			continue
 		}
-		if (row.AgentState == "" || row.AgentPID == 0) && row.PanePID > 0 && !agentAliveFn(ctx, row.PanePID, row.AgentPID) {
+		if (row.AgentState == tmux.AgentStateUnknown || row.AgentPID == 0) && row.PanePID > 0 && !agentAliveFn(ctx, row.PanePID, row.AgentPID) {
 			exited[id] = true
 		}
 	}
@@ -369,16 +369,19 @@ func trackStage(it *TrackedItem, row paneRow, nowStr string) (CheckDelta, bool) 
 func trackAgent(it *TrackedItem, row paneRow, panes map[string]paneRow, now time.Time, ignoreFloor bool) []condDelta {
 	prev := scopeString(it.Scope, "agent")
 	it.Scope["agent"] = nil
-	if row.AgentState != "" {
-		it.Scope["agent"] = row.AgentState
+	if row.AgentState != tmux.AgentStateUnknown {
+		it.Scope["agent"] = row.AgentState.String()
 	}
 	var key, agedKey string
+	//exhaustive:enforce
 	switch row.AgentState {
 	case tmux.AgentStateWaiting:
 		key, agedKey = condAgentWaiting, condAgentWaitingAged
 	case tmux.AgentStateIdle:
 		key, agedKey = condAgentIdle, condAgentIdleAged
-	default:
+	case tmux.AgentStateActive, tmux.AgentStateUnknown:
+		// Neither state is a condition worth reporting: active is the agent
+		// working, unknown carries no signal.
 		return nil
 	}
 	var duration string
@@ -387,7 +390,7 @@ func trackAgent(it *TrackedItem, row paneRow, panes map[string]paneRow, now time
 		held = now.Sub(time.Unix(row.AgentEpoch, 0))
 		duration = tmux.FormatAgentDuration(now.Unix() - row.AgentEpoch)
 	}
-	to := row.AgentState
+	to := row.AgentState.String()
 	// A baseline already at the observed state was moved by an earlier check
 	// that reported nothing, so "idle → idle" would name a transition no
 	// report ever carried.

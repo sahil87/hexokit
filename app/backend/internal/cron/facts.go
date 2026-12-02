@@ -109,8 +109,8 @@ func GatherFacts(ctx context.Context, server string, entries []Entry, seam TmuxS
 	states := map[string]string{}
 	for _, wf := range windows {
 		for _, p := range wf.window.Panes {
-			if p.AgentState != "" {
-				states[p.PaneID] = p.AgentState
+			if p.AgentState != tmux.AgentStateUnknown {
+				states[p.PaneID] = p.AgentState.String()
 			}
 		}
 	}
@@ -149,7 +149,7 @@ func GatherFacts(ctx context.Context, server string, entries []Entry, seam TmuxS
 			// -t _rk-operator.
 			var carrier *tmux.WindowInfo
 			for i := range windows {
-				if windows[i].window.Role == e.Target.Role {
+				if windows[i].window.Role.String() == e.Target.Role {
 					c := windows[i].window
 					carrier = &c
 					break

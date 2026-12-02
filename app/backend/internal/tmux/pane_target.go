@@ -86,7 +86,7 @@ func badPaneTarget(s string) error {
 // Returns "" (unknown) for an absent, unparseable, or
 // reconciled-away value — never partial trust. A tmux failure (e.g. the pane
 // does not exist) is returned as the error.
-func PaneAgentState(ctx context.Context, paneID, server string) (string, error) {
+func PaneAgentState(ctx context.Context, paneID, server string) (AgentState, error) {
 	facts, err := PaneFactsCtx(ctx, paneID, server)
 	return facts.AgentState, err
 }
@@ -102,7 +102,7 @@ func PaneAgentState(ctx context.Context, paneID, server string) (string, error) 
 type PaneFacts struct {
 	CWD             string
 	Command         string
-	AgentState      string
+	AgentState      AgentState
 	AgentStateEpoch int64
 	AgentPID        int
 	AgentProvider   string
@@ -154,7 +154,7 @@ func parsePaneFacts(raw string) PaneFacts {
 		stateRaw = strings.TrimSpace(parts[2])
 	}
 	state, epoch, pid := parseAgentState(stateRaw)
-	if state == "" {
+	if state == AgentStateUnknown {
 		return facts
 	}
 	// The same reconcile the sessions path applies (parsePanes) — one shared
@@ -351,11 +351,11 @@ func SelectAgentPane(panes []PaneInfo) string {
 	for _, p := range panes {
 		if p.IsActive {
 			activeID = p.PaneID
-			if p.AgentState != "" {
+			if p.AgentState != AgentStateUnknown {
 				return p.PaneID
 			}
 		}
-		if firstStateID == "" && p.AgentState != "" {
+		if firstStateID == "" && p.AgentState != AgentStateUnknown {
 			firstStateID = p.PaneID
 		}
 	}

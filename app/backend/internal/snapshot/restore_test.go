@@ -467,10 +467,34 @@ func TestRestoreNeverStampsRunRole(t *testing.T) {
 	if _, err := restore(context.Background(), "kit", snap, f.ops()); err != nil {
 		t.Fatalf("restore: %v\ntrace:\n%s", err, f.trace())
 	}
-	if strings.Contains(f.trace(), tmux.RoleOption) || strings.Contains(f.trace(), tmux.RoleOperatorRun) {
+	if strings.Contains(f.trace(), tmux.RoleOption) || strings.Contains(f.trace(), tmux.RoleOperatorRun.String()) {
 		t.Errorf("restore re-stamped the run role:\n%s", f.trace())
 	}
 	if !strings.Contains(f.trace(), "@rk_win_color=2") {
 		t.Errorf("other window options were dropped:\n%s", f.trace())
+	}
+}
+
+// TestWindowOptionOpsClosedSetsReparsed: captured closed-set values are
+// re-parsed on restore — legacy markers map forward, unparseable values drop
+// out, and an empty value is omitted (a restore never unsets).
+func TestWindowOptionOpsClosedSetsReparsed(t *testing.T) {
+	ops := WindowOptionOps(Window{Marker: "thick", Flair: "bogus", Role: "operator", Owner: "operator"})
+	if v, ok := opValue(ops, tmux.MarkerOption); !ok || v != "manual:3" {
+		t.Errorf("marker op = (%q, %v), want manual:3", v, ok)
+	}
+	if _, ok := opValue(ops, tmux.FlairOption); ok {
+		t.Error("unparseable flair was restored, want dropped")
+	}
+	if v, ok := opValue(ops, tmux.RoleOption); !ok || v != "operator" {
+		t.Errorf("role op = (%q, %v), want operator", v, ok)
+	}
+	if v, ok := opValue(ops, tmux.OwnerOption); !ok || v != "operator" {
+		t.Errorf("owner op = (%q, %v), want operator", v, ok)
+	}
+	for _, op := range WindowOptionOps(Window{}) {
+		if op.Value == nil {
+			t.Errorf("empty window produced an unset op for %s", op.Key)
+		}
 	}
 }

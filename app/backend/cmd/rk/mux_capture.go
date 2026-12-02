@@ -208,7 +208,7 @@ func runMuxCapture(cmd *cobra.Command, target string) error {
 	// state with epoch > 0, active included — a lost write on a live agent is
 	// otherwise invisible downstream.
 	var duration string
-	if facts.AgentState != "" && facts.AgentStateEpoch > 0 {
+	if facts.AgentState != tmux.AgentStateUnknown && facts.AgentStateEpoch > 0 {
 		duration = tmux.FormatAgentDuration(muxCaptureNowFn().Unix() - facts.AgentStateEpoch)
 	}
 
@@ -230,8 +230,9 @@ func runMuxCapture(cmd *cobra.Command, target string) error {
 			Content: content,
 			CWD:     facts.CWD,
 		}
-		if facts.AgentState != "" {
-			out.AgentState = &facts.AgentState
+		if facts.AgentState != tmux.AgentStateUnknown {
+			state := facts.AgentState.String()
+			out.AgentState = &state
 		}
 		if duration != "" {
 			out.AgentStateDuration = &duration
@@ -248,8 +249,8 @@ func runMuxCapture(cmd *cobra.Command, target string) error {
 	if facts.CWD != "" {
 		parts = append(parts, "cwd: "+facts.CWD)
 	}
-	if facts.AgentState != "" {
-		state := facts.AgentState
+	if facts.AgentState != tmux.AgentStateUnknown {
+		state := facts.AgentState.String()
 		if duration != "" {
 			state += " (" + duration + ")"
 		}

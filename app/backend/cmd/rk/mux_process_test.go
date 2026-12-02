@@ -57,7 +57,7 @@ func TestMuxProcessHumanOutput(t *testing.T) {
 // TestMuxProcessNoAgent: without an agent node the trailing notice is absent.
 func TestMuxProcessNoAgent(t *testing.T) {
 	f := &muxFake{
-		states: map[string]string{"%5": ""},
+		states: map[string]tmux.AgentState{"%5": ""},
 		discoverTree: []processNode{{
 			PID: 1234, Comm: "zsh", Classification: "other",
 			Children: []processNode{{PID: 1300, PPID: 1234, Comm: "git", Classification: "git", Children: []processNode{}}},

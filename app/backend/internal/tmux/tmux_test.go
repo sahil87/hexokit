@@ -17,6 +17,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"rk/internal/validate"
 )
 
 // Helper to build a tab-delimited tmux line.
@@ -721,7 +723,7 @@ func TestParseWindowsMarker(t *testing.T) {
 	tests := []struct {
 		name       string
 		line       string
-		wantMarker string
+		wantMarker validate.Marker
 	}{
 		{"current marker", windowLineMarker("@0", 0, "a", "/p", fakeNow, 1, "zsh", "manual:3"), "manual:3"},
 		{"legacy marker", windowLineMarker("@0", 0, "a", "/p", fakeNow, 1, "zsh", "hatch"), "blocked:2"},
@@ -747,7 +749,7 @@ func TestParseWindowsMarker(t *testing.T) {
 func TestNormalizeMarker(t *testing.T) {
 	// Flat tokens map forward onto the mode × stage model; current tokens and
 	// the unset empty string pass through; anything else drops to unset.
-	tests := map[string]string{
+	tests := map[string]validate.Marker{
 		"pipe":   "manual:1",
 		"dotted": "manual:1",
 		"dashed": "manual:1",
@@ -790,7 +792,7 @@ func TestNormalizeMarker(t *testing.T) {
 	// on, and one an input/output table alone would not catch if the two arms
 	// were ever swapped.
 	for raw := range tests {
-		if _, isLegacy := legacyMarkerValues[NormalizeMarker(raw)]; isLegacy {
+		if _, isLegacy := legacyMarkerValues[NormalizeMarker(raw).String()]; isLegacy {
 			t.Errorf("NormalizeMarker(%q) = %q, want a current-vocabulary token", raw, NormalizeMarker(raw))
 		}
 	}
@@ -821,10 +823,10 @@ func TestParseWindowsRole(t *testing.T) {
 	tests := []struct {
 		name     string
 		line     string
-		wantRole string
+		wantRole validate.Role
 	}{
 		{"operator role", windowLineRole("@0", 0, "a", "/p", fakeNow, 1, "zsh", "operator"), "operator"},
-		{"operator-run role is surfaced", windowLineRole("@0", 0, "a", "/p", fakeNow, 1, "zsh", RoleOperatorRun), RoleOperatorRun},
+		{"operator-run role is surfaced", windowLineRole("@0", 0, "a", "/p", fakeNow, 1, "zsh", RoleOperatorRun.String()), RoleOperatorRun},
 		{"empty role", windowLineRole("@0", 0, "a", "/p", fakeNow, 1, "zsh", ""), ""},
 		{"unknown role dropped to empty", windowLineRole("@0", 0, "a", "/p", fakeNow, 1, "zsh", "manager"), ""},
 		{"line without a role field has empty role", windowLineMarker("@0", 0, "a", "/p", fakeNow, 1, "zsh", "solid"), ""},
@@ -870,7 +872,7 @@ func TestParseWindowsFlair(t *testing.T) {
 	tests := []struct {
 		name      string
 		line      string
-		wantFlair string
+		wantFlair validate.Flair
 	}{
 		{"nyan flair", windowLineFlair("@0", 0, "a", "/p", fakeNow, 1, "zsh", "nyan"), "nyan"},
 		{"naruto flair", windowLineFlair("@0", 0, "a", "/p", fakeNow, 1, "zsh", "naruto"), "naruto"},
@@ -919,7 +921,7 @@ func TestParseWindowsOwner(t *testing.T) {
 	tests := []struct {
 		name      string
 		line      string
-		wantOwner string
+		wantOwner validate.Owner
 	}{
 		{"operator owner", windowLineOwner("@0", 0, "a", "/p", fakeNow, 1, "zsh", "operator"), "operator"},
 		{"empty owner", windowLineOwner("@0", 0, "a", "/p", fakeNow, 1, "zsh", ""), ""},
@@ -1420,7 +1422,7 @@ func TestParseSessionsFlair(t *testing.T) {
 	tests := []struct {
 		name      string
 		line      string
-		wantFlair string
+		wantFlair validate.Flair
 	}{
 		{"nyan flair", sessionLineFlair("alpha", "0", "alpha", "nyan"), "nyan"},
 		{"empty flair", sessionLineFlair("alpha", "0", "alpha", ""), ""},
@@ -1567,7 +1569,7 @@ func TestRoleCarriersToClear(t *testing.T) {
 		},
 		{
 			"operator-run windows sit outside the radio and are never cleared",
-			[]string{"@3" + listDelim + "operator", "@4" + listDelim + RoleOperatorRun},
+			[]string{"@3" + listDelim + "operator", "@4" + listDelim + RoleOperatorRun.String()},
 			"@9",
 			[]string{"@3"},
 		},
@@ -1776,7 +1778,7 @@ func TestParsePanes(t *testing.T) {
 	t.Run("agent state parsed from field 6", func(t *testing.T) {
 		cases := []struct {
 			raw       string
-			wantState string
+			wantState AgentState
 			wantEpoch int64
 		}{
 			{"active:1751790000", "active", 1751790000},
@@ -2107,7 +2109,7 @@ func TestValidAgentSessionRef(t *testing.T) {
 func TestParseAgentState(t *testing.T) {
 	cases := []struct {
 		raw       string
-		wantState string
+		wantState AgentState
 		wantEpoch int64
 		wantPID   int
 	}{
@@ -5061,4 +5063,65 @@ func TestEnsureSessionOnServer(t *testing.T) {
 			t.Fatalf("windows before %d after %d (%v)", len(before), len(after), err)
 		}
 	})
+}
+
+// TestTypedOptionOps pins the closed-set op constructors: a set value builds a
+// set op on the option's key, and the None value builds an unset op (nil
+// Value) — the "empty clears" contract.
+func TestTypedOptionOps(t *testing.T) {
+	cases := []struct {
+		name    string
+		op      WindowOptionOp
+		wantKey string
+		want    *string
+	}{
+		{"marker set", MarkerOp(validate.MarkerAuto3), MarkerOption, ptr("auto:3")},
+		{"marker none", MarkerOp(validate.MarkerNone), MarkerOption, nil},
+		{"role set", RoleOp(validate.RoleOperator), RoleOption, ptr("operator")},
+		{"role operator-run", RoleOp(validate.RoleOperatorRun), RoleOption, ptr("operator-run")},
+		{"role none", RoleOp(validate.RoleNone), RoleOption, nil},
+		{"flair set", FlairOp(validate.FlairNoon), FlairOption, ptr("noon")},
+		{"flair none", FlairOp(validate.FlairNone), FlairOption, nil},
+		{"owner set", OwnerOp(validate.OwnerOperator), OwnerOption, ptr("operator")},
+		{"owner none", OwnerOp(validate.OwnerNone), OwnerOption, nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if c.op.Key != c.wantKey {
+				t.Errorf("Key = %q, want %q", c.op.Key, c.wantKey)
+			}
+			switch {
+			case c.want == nil && c.op.Value != nil:
+				t.Errorf("Value = %q, want nil (unset)", *c.op.Value)
+			case c.want != nil && (c.op.Value == nil || *c.op.Value != *c.want):
+				t.Errorf("Value = %v, want %q", c.op.Value, *c.want)
+			}
+		})
+	}
+}
+
+func ptr(s string) *string { return &s }
+
+// TestWindowOptionOpsArgv pins the in-pane argv for typed ops: a set op is the
+// exact `set-option -w -t <target> <key> <value>` chain, an unset adds -u.
+func TestWindowOptionOpsArgv(t *testing.T) {
+	got := strings.Join(WindowOptionOpsArgv("@7", []WindowOptionOp{RoleOp(validate.RoleOperator), MarkerOp(validate.MarkerNone)}), " ")
+	want := "set-option -w -t @7 @rk_win_role operator ; set-option -w -u -t @7 @rk_win_marker"
+	if got != want {
+		t.Errorf("WindowOptionOpsArgv = %q, want %q", got, want)
+	}
+}
+
+// TestParseAgentStateToken: the three known tokens map to their constants;
+// anything else, including "", is AgentStateUnknown.
+func TestParseAgentStateToken(t *testing.T) {
+	cases := map[string]AgentState{
+		"active": AgentStateActive, "waiting": AgentStateWaiting, "idle": AgentStateIdle,
+		"": AgentStateUnknown, "Active": AgentStateUnknown, "bogus": AgentStateUnknown, " idle": AgentStateUnknown,
+	}
+	for raw, want := range cases {
+		if got := ParseAgentState(raw); got != want {
+			t.Errorf("ParseAgentState(%q) = %q, want %q", raw, got, want)
+		}
+	}
 }

@@ -101,6 +101,7 @@ func BuildArgv(row Row, args map[string]any) []string {
 				}
 				continue
 			}
+			//exhaustive:enforce
 			switch arg.Type {
 			case ArgBoolean:
 				if b, _ := v.(bool); b {
@@ -112,7 +113,7 @@ func BuildArgv(row Row, args map[string]any) []string {
 				for _, item := range v.([]any) {
 					argv = append(argv, arg.Flag, item.(string))
 				}
-			default:
+			case ArgString:
 				argv = append(argv, arg.Flag, v.(string))
 			}
 		case arg.Positional > 0:
@@ -126,6 +127,7 @@ func BuildArgv(row Row, args map[string]any) []string {
 			if !ok {
 				continue
 			}
+			//exhaustive:enforce
 			switch arg.Type {
 			case ArgStringArray:
 				for _, item := range v.([]any) {
@@ -133,8 +135,10 @@ func BuildArgv(row Row, args map[string]any) []string {
 				}
 			case ArgInteger:
 				argv = append(argv, strconv.Itoa(int(v.(float64))))
-			default:
+			case ArgString:
 				argv = append(argv, v.(string))
+			case ArgBoolean:
+				// Boolean inputs are flags only; no policy row declares a positional boolean.
 			}
 		case arg.Literal != "":
 			if arg.When != "" {

@@ -16,6 +16,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"rk/internal/validate"
 )
 
 // LayoutSession is one user-facing session in a layout snapshot read.
@@ -54,12 +56,12 @@ type LayoutWindow struct {
 	WebRoots  []string
 	WebActive int
 	CodeRoot  string
-	Marker    string
-	Role      string
-	Flair     string
-	// Owner is the raw @rk_win_owner value ("operator") — the operator-touched
-	// trail, restored verbatim.
-	Owner string
+	Marker    validate.Marker
+	Role      validate.Role
+	Flair     validate.Flair
+	// Owner is the @rk_win_owner value ("operator") — the operator-touched
+	// trail, restored as captured.
+	Owner validate.Owner
 	// Note is the raw @rk_win_note value ("<unix-epoch>:<text>") — restored
 	// verbatim so the note's age stays honest across a restore.
 	Note string
@@ -344,15 +346,21 @@ func parseLayoutWindows(lines []string) []LayoutWindow {
 		}
 		// @rk_win_role is optional — absent on older captures.
 		if len(parts) > webActiveField+3 {
-			win.Role = strings.TrimSpace(parts[webActiveField+3])
+			if r, err := validate.ParseStoredRole(strings.TrimSpace(parts[webActiveField+3])); err == nil {
+				win.Role = r
+			}
 		}
 		// @rk_win_flair is optional — absent on older captures.
 		if len(parts) > webActiveField+4 {
-			win.Flair = strings.TrimSpace(parts[webActiveField+4])
+			if f, err := validate.ParseFlair(strings.TrimSpace(parts[webActiveField+4])); err == nil {
+				win.Flair = f
+			}
 		}
 		// @rk_win_owner is optional — absent on older captures.
 		if len(parts) > webActiveField+5 {
-			win.Owner = strings.TrimSpace(parts[webActiveField+5])
+			if o, err := validate.ParseOwner(strings.TrimSpace(parts[webActiveField+5])); err == nil {
+				win.Owner = o
+			}
 		}
 		// @rk_win_note is optional — absent on older captures. A strict single
 		// field (write-side validation strips control chars).

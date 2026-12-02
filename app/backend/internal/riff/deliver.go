@@ -117,7 +117,10 @@ func (riffInjectTmux) PaneSize(ctx context.Context, paneID, server string) (int,
 // tests substitute a recorder so the spawn paths run without a live tmux.
 var deliverTaskFn = func(ctx context.Context, server, paneID, task string) error {
 	_, err := inject.DeliverWhenReady(ctx, riffInjectTmux{}, server, paneID, inject.Sanitize(task), true, taskEngine, inject.ReadyOpts{
-		State: tmux.PaneAgentState,
+		State: func(ctx context.Context, paneID, server string) (string, error) {
+			state, err := tmux.PaneAgentState(ctx, paneID, server)
+			return state.String(), err
+		},
 	})
 	return err
 }

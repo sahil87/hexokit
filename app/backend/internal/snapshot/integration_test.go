@@ -315,7 +315,7 @@ func TestOperatorPromotionRoundTripLiveTmux(t *testing.T) {
 		foundAfter = true
 		for _, w := range sess.Windows {
 			if w.Name == "operator" {
-				restoredRole = w.Role
+				restoredRole = w.Role.String()
 			}
 		}
 	}

@@ -95,28 +95,29 @@ func (s *Server) handleSessionRename(w http.ResponseWriter, r *http.Request) {
 // sessionStringOption describes one session-scoped string-option channel for
 // handleSessionStringOption. Adding a channel is a new descriptor plus a
 // route registration — not a new handler.
-type sessionStringOption struct {
+type sessionStringOption[T any] struct {
 	// decode extracts the channel's value pointer via a per-channel struct
 	// decode, deliberately preserving encoding/json's field-matching semantics
 	// (unknown keys ignored, case-insensitive key fold).
 	decode func(r *http.Request) (*string, error)
-	// validate is the channel's value rule (empty return = valid). It also
-	// decides whether an explicit "" is settable: a closed set admitting ""
-	// (flair) falls through to the unset arm, while one rejecting it (color)
-	// 400s — so null is color's only clear form.
-	validate func(value string) string
+	// parse is the channel's value rule: the typed value plus a message ("" =
+	// valid). It also decides whether an explicit "" is settable: a closed set
+	// admitting "" (flair) falls through to the unset arm, while one rejecting
+	// it (color) 400s — so null is color's only clear form. set receives the
+	// parsed value, never the raw string.
+	parse func(value string) (T, string)
 	// check is an optional extra rule run before a non-empty value is set
 	// (membership against an external list); it returns the HTTP status and
 	// message of a rejection, or (0, "") to proceed. Nothing is written on one.
 	check func(ctx context.Context, session, value, server string) (status int, msg string)
-	set   func(session, value, server string) error
+	set   func(session string, value T, server string) error
 	unset func(session, server string) error
 }
 
 // handleSessionStringOption is the shared handler behind the session-scoped
 // string-option endpoints (color, flair): decode {"<field>": <string|null>}
 // (an absent field reads as null), then set (non-empty) or unset (null/empty).
-func (s *Server) handleSessionStringOption(w http.ResponseWriter, r *http.Request, opt sessionStringOption) {
+func handleSessionStringOption[T any](s *Server, w http.ResponseWriter, r *http.Request, opt sessionStringOption[T]) {
 	session := chi.URLParam(r, "session")
 	if errMsg := validate.ValidateName(session, "Session name"); errMsg != "" {
 		writeError(w, http.StatusBadRequest, errMsg)
@@ -129,8 +130,10 @@ func (s *Server) handleSessionStringOption(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	var parsed T
 	if value != nil {
-		if errMsg := opt.validate(*value); errMsg != "" {
+		var errMsg string
+		if parsed, errMsg = opt.parse(*value); errMsg != "" {
 			writeError(w, http.StatusBadRequest, errMsg)
 			return
 		}
@@ -146,7 +149,7 @@ func (s *Server) handleSessionStringOption(w http.ResponseWriter, r *http.Reques
 	}
 
 	if value != nil && *value != "" {
-		err = opt.set(session, *value, server)
+		err = opt.set(session, parsed, server)
 	} else {
 		err = opt.unset(session, server)
 	}
@@ -167,7 +170,7 @@ func (s *Server) handleSessionStringOption(w http.ResponseWriter, r *http.Reques
 // handleSessionColor sets or clears the @rk_ses_color session option.
 // POST /api/sessions/{session}/color ← {"color": "1+3"} sets; null clears.
 func (s *Server) handleSessionColor(w http.ResponseWriter, r *http.Request) {
-	s.handleSessionStringOption(w, r, sessionStringOption{
+	handleSessionStringOption(s, w, r, sessionStringOption[string]{
 		decode: func(r *http.Request) (*string, error) {
 			var body struct {
 				Color *string `json:"color"`
@@ -175,9 +178,9 @@ func (s *Server) handleSessionColor(w http.ResponseWriter, r *http.Request) {
 			err := json.NewDecoder(r.Body).Decode(&body)
 			return body.Color, err
 		},
-		validate: validate.ValidateColorValue,
-		set:      s.tmux.SetSessionColor,
-		unset:    s.tmux.UnsetSessionColor,
+		parse: func(value string) (string, string) { return value, validate.ValidateColorValue(value) },
+		set:   s.tmux.SetSessionColor,
+		unset: s.tmux.UnsetSessionColor,
 	})
 }
 
@@ -185,7 +188,7 @@ func (s *Server) handleSessionColor(w http.ResponseWriter, r *http.Request) {
 // (scope-split from the window @rk_win_flair — see tmux.SetSessionFlair).
 // POST /api/sessions/{session}/flair ← {"flair": "onepiece"} sets; null/"" clears.
 func (s *Server) handleSessionFlair(w http.ResponseWriter, r *http.Request) {
-	s.handleSessionStringOption(w, r, sessionStringOption{
+	handleSessionStringOption(s, w, r, sessionStringOption[validate.Flair]{
 		decode: func(r *http.Request) (*string, error) {
 			var body struct {
 				Flair *string `json:"flair"`
@@ -193,9 +196,9 @@ func (s *Server) handleSessionFlair(w http.ResponseWriter, r *http.Request) {
 			err := json.NewDecoder(r.Body).Decode(&body)
 			return body.Flair, err
 		},
-		validate: validate.ValidateFlairValue,
-		set:      s.tmux.SetSessionFlair,
-		unset:    s.tmux.UnsetSessionFlair,
+		parse: validate.FlairOrMessage,
+		set:   s.tmux.SetSessionFlair,
+		unset: s.tmux.UnsetSessionFlair,
 	})
 }
 

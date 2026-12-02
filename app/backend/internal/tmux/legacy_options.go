@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+
+	"rk/internal/validate"
 )
 
 // optionScope selects the set-option flag and the carrier enumeration for a
@@ -72,12 +74,12 @@ var legacyOptions = []legacyOption{
 	// cannot both hold @rk_win_url (legacy-scope-sweep) and converge to web_1.
 	{Old: LegacyWinPresentRootOption, New: WebTabRootOption(1), Scope: scopeWindow},
 	{Old: legacyWinLensOption, New: LayoutOption, Scope: scopeWindow, Transform: legacyLensToLayout},
-	{Old: "@rk_marker", New: MarkerOption, Scope: scopeWindow},
-	{Old: "@rk_flair", New: FlairOption, Scope: scopeWindow},
+	{Old: "@rk_marker", New: MarkerOption, Scope: scopeWindow, Transform: legacyMarkerValue},
+	{Old: "@rk_flair", New: FlairOption, Scope: scopeWindow, Transform: legacyFlairValue},
 	{Old: legacyNoteOption, New: NoteOption, Scope: scopeWindow},
-	{Old: "@rk_role", New: RoleOption, Scope: scopeWindow},
+	{Old: "@rk_role", New: RoleOption, Scope: scopeWindow, Transform: legacyRoleValue},
 	// Session rows:
-	{Old: "@rk_session_flair", New: SessionFlairOption, Scope: scopeSession},
+	{Old: "@rk_session_flair", New: SessionFlairOption, Scope: scopeSession, Transform: legacyFlairValue},
 	{Old: "@rk_board", New: BoardOption, Scope: scopeSession},
 	{Old: "@rk_home", New: HomeOption, Scope: scopeSession},
 	{Old: "@rk_board_order", New: BoardOrderOption, Scope: scopeSession},
@@ -196,6 +198,26 @@ func legacyLensToLayout(v string) (string, bool) {
 		return layoutspecSingleWeb, true
 	}
 	return "", false
+}
+
+// legacyMarkerValue, legacyFlairValue, and legacyRoleValue are the Transforms of
+// the closed-set rows: the copied value is parsed (a legacy flat marker maps
+// forward via NormalizeMarker) so no migration writes an unparsed value onto a
+// closed-set key. A value that does not parse is a miss (ok=false — Old is still
+// unset), as is the empty marker/role, which has nothing to copy.
+func legacyMarkerValue(v string) (string, bool) {
+	m := NormalizeMarker(strings.TrimSpace(v))
+	return m.String(), m != validate.MarkerNone
+}
+
+func legacyFlairValue(v string) (string, bool) {
+	f, err := validate.ParseFlair(strings.TrimSpace(v))
+	return f.String(), err == nil && f != validate.FlairNone
+}
+
+func legacyRoleValue(v string) (string, bool) {
+	r, err := validate.ParseStoredRole(strings.TrimSpace(v))
+	return r.String(), err == nil && r != validate.RoleNone
 }
 
 // moveLegacyAt performs the right-scope move for one carrier: when Old is

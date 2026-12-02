@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"rk/internal/tmux"
+	"rk/internal/validate"
 )
 
 // restoreOps is the tmux mutation surface the restore engine drives.
@@ -367,6 +368,13 @@ func WindowOptionOps(win Window) []tmux.WindowOptionOp {
 			ops = append(ops, tmux.WindowOptionOp{Key: key, Value: &v})
 		}
 	}
+	// addOp keeps only set ops: a restore reapplies what was captured and never
+	// unsets, so an empty typed value (which builds an unset op) is dropped.
+	addOp := func(op tmux.WindowOptionOp) {
+		if op.Value != nil {
+			ops = append(ops, op)
+		}
+	}
 	add(tmux.ColorOption, win.Color)
 	add(tmux.LayoutOption, win.RkLayout)
 	for i, tab := range win.WebTabs {
@@ -379,14 +387,21 @@ func WindowOptionOps(win Window) []tmux.WindowOptionOp {
 		add(tmux.WebActiveOption, strconv.Itoa(win.WebActive))
 	}
 	add(tmux.CodeRootOption, win.CodeRoot)
-	add(tmux.MarkerOption, tmux.NormalizeMarker(win.Marker))
-	add(tmux.FlairOption, win.Flair)
-	if win.Role != tmux.RoleOperatorRun {
-		// A run window is an ephemeral process: restoring its role onto a
-		// fresh shell would read as a run in flight forever.
-		add(tmux.RoleOption, win.Role)
+	// Captured closed-set values are re-parsed before they reach tmux (the
+	// snapshot is untrusted disk input); an unparseable value restores as unset.
+	addOp(tmux.MarkerOp(tmux.NormalizeMarker(win.Marker.String())))
+	if f, err := validate.ParseFlair(win.Flair.String()); err == nil {
+		addOp(tmux.FlairOp(f))
 	}
-	add(tmux.OwnerOption, win.Owner)
+	// A run window is an ephemeral process: restoring its role onto a fresh
+	// shell would read as a run in flight forever, so ParseRole (which rejects
+	// operator-run) gates the role.
+	if r, err := validate.ParseRole(win.Role.String()); err == nil {
+		addOp(tmux.RoleOp(r))
+	}
+	if o, err := validate.ParseOwner(win.Owner.String()); err == nil {
+		addOp(tmux.OwnerOp(o))
+	}
 	add(tmux.NoteOption, win.Note)
 	add(tmux.WindowAgentPresetOption, win.AgentPreset)
 	return ops

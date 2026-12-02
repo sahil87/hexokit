@@ -794,7 +794,7 @@ accents, color the primary channel) and the unset form
 the twelve `manual`/`auto`/`blocked` mode × stage tokens accepted for writes.
 The marker and flair token runs are **literals in the prompt template**, kept
 honest by a set-equality invariant in `api/operator_test.go`
-(`promptVocab("@rk_win_marker") == closedSetTokens(validate.MarkerValues)`, and
+(`promptVocab("@rk_win_marker") == closedSetTokens(validate.MarkerTokens())`, and
 the same for flair): the prompt cannot enumerate a vocabulary the server would
 reject, so any change to `validate.markerTokens` / `flairTokens` fails
 `go test ./api` until the literal follows;

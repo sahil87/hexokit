@@ -38,8 +38,9 @@ func codexThread(t *testing.T, path, status string) codexstatus.Thread {
 func TestReconcileCodexWaiting(t *testing.T) {
 	const stateEpoch int64 = 1700000000
 	for _, tc := range []struct {
-		name, status, want string
-		records            []string
+		name, status string
+		want         AgentState
+		records      []string
 	}{
 		{"approved tool still running", `{"type":"active","activeFlags":[]}`, AgentStateActive, nil},
 		{"completed", `{"type":"idle"}`, AgentStateIdle, nil},
@@ -129,8 +130,9 @@ func TestReconcileCodexWaitingRequiresTranscriptOwnership(t *testing.T) {
 
 func TestCodexWaitingReadPathsAgree(t *testing.T) {
 	for _, tc := range []struct {
-		name, status, want string
-		wantEpoch          int64
+		name, status string
+		want         AgentState
+		wantEpoch    int64
 	}{
 		{"resumed", `{"type":"active","activeFlags":[]}`, AgentStateActive, 0},
 		{"completed", `{"type":"idle"}`, AgentStateIdle, 0},

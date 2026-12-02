@@ -45,7 +45,7 @@ func parseRunWindows(lines []string) []RunWindow {
 	byWindow := map[string]int{}
 	for _, line := range lines {
 		parts := strings.Split(line, listDelim)
-		if len(parts) < runWindowsFields || strings.TrimSpace(parts[3]) != RoleOperatorRun {
+		if len(parts) < runWindowsFields || strings.TrimSpace(parts[3]) != RoleOperatorRun.String() {
 			continue
 		}
 		runID := strings.TrimSpace(parts[4])
@@ -137,9 +137,9 @@ func runWindowTarget(name string) string {
 func buildRunWindowArgs(name, cwd, shellCmd, runID string) []string {
 	args := buildCreateWindowWithCommandArgs(OperatorSessionName, name, cwd, shellCmd, nil)
 	args = append([]string{args[0], "-d"}, args[1:]...)
-	role, run, off := RoleOperatorRun, runID, "off"
+	run, off := runID, "off"
 	return appendOptionOps(args, runWindowTarget(name), []WindowOptionOp{
-		{Key: RoleOption, Value: &role},
+		RoleOp(RoleOperatorRun),
 		{Key: OperatorRunOption, Value: &run},
 		{Key: remainOnExitOption, Value: &off},
 	})

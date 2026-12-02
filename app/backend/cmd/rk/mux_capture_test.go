@@ -50,7 +50,7 @@ func TestMuxCaptureRawByteIdentical(t *testing.T) {
 // TestMuxCaptureJSONShape: --json wraps the documented shape in the standard
 // envelope (R8), with nulls for uninstrumented fields (R2/R3).
 func TestMuxCaptureJSONShape(t *testing.T) {
-	f := &muxFake{states: map[string]string{"%5": ""}} // uninstrumented
+	f := &muxFake{states: map[string]tmux.AgentState{"%5": ""}} // uninstrumented
 	installMuxFakes(t, f)
 
 	stdout, _, err := runMuxCmd(t, "capture", "%5", "--json", "--lines", "200")
@@ -226,7 +226,7 @@ func TestMuxCaptureClassifyJSON(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			f := &muxFake{states: map[string]string{"%5": ""}, captureContent: map[string]string{"%5": tc.content}}
+			f := &muxFake{states: map[string]tmux.AgentState{"%5": ""}, captureContent: map[string]string{"%5": tc.content}}
 			installMuxFakes(t, f)
 
 			stdout, _, err := runMuxCmd(t, append([]string{"capture", "%5"}, tc.args...)...)
@@ -331,7 +331,7 @@ func TestMuxCaptureClassifyComposer(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			f := &muxFake{states: map[string]string{"%5": "idle"}, captureContent: map[string]string{"%5": plain}, captureEscaped: map[string]string{"%5": tc.escaped}}
+			f := &muxFake{states: map[string]tmux.AgentState{"%5": "idle"}, captureContent: map[string]string{"%5": plain}, captureEscaped: map[string]string{"%5": tc.escaped}}
 			installMuxFakes(t, f)
 			stdout, _, err := runMuxCmd(t, "capture", "%5", "--json", "--classify")
 			if err != nil || !strings.Contains(stdout, tc.wantJSON) {
@@ -357,7 +357,7 @@ func TestMuxCaptureClassifyComposer(t *testing.T) {
 // (null), never as empty: `rk mux send` pastes after whatever the composer
 // holds, so "unknown" must not read as "nothing typed".
 func TestMuxCaptureClassifyComposerCaptureFailure(t *testing.T) {
-	f := &muxFake{states: map[string]string{"%5": "idle"}, captureContent: map[string]string{"%5": "❯ typed\n"}, captureEscapedErr: errors.New("capture-pane: pane gone")}
+	f := &muxFake{states: map[string]tmux.AgentState{"%5": "idle"}, captureContent: map[string]string{"%5": "❯ typed\n"}, captureEscapedErr: errors.New("capture-pane: pane gone")}
 	installMuxFakes(t, f)
 	stdout, _, err := runMuxCmd(t, "capture", "%5", "--json", "--classify")
 	if err != nil || !strings.Contains(stdout, "    \"composer\": null\n") {
@@ -368,7 +368,7 @@ func TestMuxCaptureClassifyComposerCaptureFailure(t *testing.T) {
 // A select menu classifies with its input mode and highlighted option.
 func TestMuxCaptureClassifySelectMenuJSON(t *testing.T) {
 	menu := "Pick one\n❯ 1. Yes (Recommended)\n  2. No\nEnter to select · ↑/↓ to navigate\n"
-	f := &muxFake{states: map[string]string{"%5": "waiting"}, captureContent: map[string]string{"%5": menu}}
+	f := &muxFake{states: map[string]tmux.AgentState{"%5": "waiting"}, captureContent: map[string]string{"%5": menu}}
 	installMuxFakes(t, f)
 	stdout, _, err := runMuxCmd(t, "capture", "%5", "--json", "--classify")
 	want := "    \"questions\": {\n      \"indicator\": \"select_menu\",\n      \"snippet\": \"❯ 1. Yes (Recommended)\",\n      \"reason\": null,\n      \"input\": \"keys\",\n      \"highlighted\": 1\n    },\n"

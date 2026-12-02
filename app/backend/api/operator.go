@@ -13,6 +13,7 @@ import (
 	"rk/internal/sessions"
 	"rk/internal/tmux"
 	"rk/internal/transcript"
+	"rk/internal/validate"
 )
 
 // operatorTextLimit caps the client-supplied text an acceptsText template will
@@ -45,7 +46,7 @@ type operatorWindowFact struct {
 	WindowID     string // @N
 	Name         string
 	WorktreePath string
-	AgentState   string
+	AgentState   tmux.AgentState
 	// AgentIdleDuration is the rolled-up duration string beside AgentState
 	// (empty when unknown) — the digest templates render it.
 	AgentIdleDuration string
@@ -61,8 +62,8 @@ type operatorWindowFact struct {
 	// dereferenced in the builder). Only the color-tabs template renders them;
 	// the digest row writer deliberately ignores them.
 	Color  string
-	Marker string
-	Flair  string
+	Marker validate.Marker
+	Flair  validate.Flair
 	// TranscriptPath is the chat-JSONL absolute path resolved by the SAME
 	// transcript.Path call that fills the Corpus row — resolved once per
 	// window, empty when the window has no chat ref OR the ref fails to
@@ -328,21 +329,23 @@ Bounds: read-only — take no action on any other window.`)
 
 // digestStateRank orders the digest fact rows: waiting first, then active,
 // then idle/unknown.
-func digestStateRank(state string) int {
+func digestStateRank(state tmux.AgentState) int {
+	//exhaustive:enforce
 	switch state {
 	case tmux.AgentStateWaiting:
 		return 0
 	case tmux.AgentStateActive:
 		return 1
-	default:
+	case tmux.AgentStateIdle, tmux.AgentStateUnknown:
 		return 2
 	}
+	return 2
 }
 
 // digestState renders a row's agent state with its rolled-up duration ("waiting
 // 3m"); an empty state reads "unknown".
 func digestState(w operatorWindowFact) string {
-	state := w.AgentState
+	state := w.AgentState.String()
 	if state == "" {
 		state = "unknown"
 	}
@@ -479,7 +482,7 @@ func writeColorTabsRow(b *strings.Builder, w operatorWindowFact) {
 		}
 		return v
 	}
-	fmt.Fprintf(b, " labels: color=%s marker=%s flair=%s", label(w.Color), label(w.Marker), label(w.Flair))
+	fmt.Fprintf(b, " labels: color=%s marker=%s flair=%s", label(w.Color), label(w.Marker.String()), label(w.Flair.String()))
 	if w.TranscriptPath != "" {
 		fmt.Fprintf(b, "\n    transcript: %s", w.TranscriptPath)
 	} else {
@@ -674,12 +677,12 @@ func validateOperatorText(tmpl operatorTemplate, id, text string) (string, bool)
 	return "", true
 }
 
-// findOperatorWindow returns the server's operator window (Role == "operator")
+// findOperatorWindow returns the server's operator window (Role == validate.RoleOperator)
 // from an already-fetched sessions slice — never a second fetch.
 func findOperatorWindow(sess []sessions.ProjectSession) *tmux.WindowInfo {
 	for si := range sess {
 		for wi := range sess[si].Windows {
-			if sess[si].Windows[wi].Role == "operator" {
+			if sess[si].Windows[wi].Role == validate.RoleOperator {
 				return &sess[si].Windows[wi]
 			}
 		}
@@ -717,9 +720,13 @@ func (s *Server) deliverOperatorPrompt(ctx context.Context, server string, opera
 	// blind-typing hazard the probe exists for); idle or empty state proceeds
 	// (unknown must pass or a hookless operator could never receive requests).
 	if !chatDelivery {
+		//exhaustive:enforce
 		switch operator.AgentState {
 		case tmux.AgentStateActive, tmux.AgentStateWaiting:
 			return &operatorReject{http.StatusConflict, fmt.Sprintf("operator is busy (%s) — request not delivered; try again when it is idle", operator.AgentState)}
+		case tmux.AgentStateIdle, tmux.AgentStateUnknown:
+			// Idle proceeds; unknown must pass or a hookless operator could
+			// never receive requests.
 		}
 	}
 
@@ -750,7 +757,7 @@ func buildServerOperatorFacts(sess []sessions.ProjectSession, text string) serve
 	for si := range sess {
 		for wi := range sess[si].Windows {
 			win := &sess[si].Windows[wi]
-			if win.Role == "operator" {
+			if win.Role == validate.RoleOperator {
 				continue
 			}
 			row := operatorWindowFact{

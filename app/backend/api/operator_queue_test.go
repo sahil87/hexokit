@@ -48,7 +48,7 @@ func (f *operatorQueueSessionFetcher) setResult(result []sessions.ProjectSession
 	f.err = err
 }
 
-func operatorQueueSnapshot(state string) []sessions.ProjectSession {
+func operatorQueueSnapshot(state tmux.AgentState) []sessions.ProjectSession {
 	return []sessions.ProjectSession{
 		{Name: "work", Windows: []tmux.WindowInfo{
 			{WindowID: "@1", Name: "one", AgentState: tmux.AgentStateIdle},
@@ -140,7 +140,7 @@ func TestOperatorQueueAdvanceIsFIFOLevelTriggeredAndPaced(t *testing.T) {
 	}
 	waitForOperatorQueueSettled(t, tracker, "srv")
 
-	for _, state := range []string{tmux.AgentStateActive, tmux.AgentStateWaiting, ""} {
+	for _, state := range []tmux.AgentState{tmux.AgentStateActive, tmux.AgentStateWaiting, tmux.AgentStateUnknown} {
 		if err := tracker.enqueue("blocked", queuedOperatorRequest{template: "fix-tab-name", windowID: "@1"}); err != nil {
 			t.Fatal(err)
 		}

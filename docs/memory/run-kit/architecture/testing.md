@@ -1,5 +1,5 @@
 ---
-description: "Testing layers — Go unit tests + internal/testutil, the backend lint gate (just lint, golangci-lint v2) and whole-suite race run (just test-backend-race), frontend Vitest/MSW with src/test-utils fixtures, Playwright e2e (_tmux/_ready/_ports/_harness fixtures, RK_E2E_WORKERS multi-rig, @perf tier), the desktop Electron e2e lane, the just demo PR-evidence lanes, the just test chain, the Proves/Steps rule, and just perf-idle-cpu."
+description: "Testing layers — Go unit tests + internal/testutil, the backend lint gate (just lint, golangci-lint v2, the //exhaustive:enforce guard test) and whole-suite race run (just test-backend-race), frontend Vitest/MSW with src/test-utils fixtures, Playwright e2e (_tmux/_ready/_ports/_harness fixtures, RK_E2E_WORKERS multi-rig, @perf tier), the desktop Electron e2e lane, the just demo PR-evidence lanes, the just test chain, the Proves/Steps rule, and just perf-idle-cpu."
 type: memory
 ---
 # run-kit Architecture — Testing
@@ -34,10 +34,12 @@ The config is `app/backend/.golangci.yml` (v2 format, `linters.default: none`) e
 
 - `govet`, `unused`, `ineffassign`;
 - `staticcheck` with `checks: ["all", "-ST*", "-S1*", "-QF*"]` — correctness (SA) checks only, style families off;
-- `exhaustive` with `default-signifies-exhaustive: true` — a `switch` over a typed enum passes when it lists every value or has a `default`; a missing value with no `default` is a finding. A newly-listed value that is a no-op is an explicit empty case with a one-line comment, never a `default` added to silence the check;
+- `exhaustive` with `default-signifies-exhaustive: true` — a `switch` over a typed enum passes when it lists every value or has a `default`; a missing value with no `default` is a finding. A newly-listed value that is a no-op is an explicit empty case with a one-line comment, never a `default` added to silence the check. Every enum switch is checked already, so a default-less switch fails lint when a constant is added to its enum;
 - `errcheck` via the `std-error-handling` exclusion preset plus `exclude-functions` for the remainder (`(*os.Process).Kill`, `bytes.Buffer` writes, the `Set*Deadline` methods). errcheck does not run on `_test.go` files (an `exclusions.rules` entry); every other linter does. `max-issues-per-linter` and `max-same-issues` are `0`, so no finding is hidden.
 
 `//nolint` and `//exhaustive:ignore` carry a stated reason.
+
+`//exhaustive:enforce` on the line directly above a `switch` is a reviewer marker: this switch must never be silently absorbed, so it lists every value and has **no `default`**. The directive changes nothing under `default-signifies-exhaustive: true` (a `default` satisfies `exhaustive` with or without it); lint bites only because the switch is default-less. The no-`default` half is enforced mechanically by `internal/exhaustiveguard` (`doc.go` + `guard_test.go`), a `go/parser`/`go/ast` test in `go test ./...` that walks every non-generated `.go` file under `app/backend`, fails with `file:line` on an enforced switch (expression or type switch) that has a `default` clause or on a directive not directly followed by a switch, and asserts a non-zero enforced-switch count so a broken walker cannot pass vacuously. An enforced switch's empty case carries a one-line comment saying why (e.g. the value's behavior is the post-switch code). Enforced today: the `cmd/rk` `Ensure*Outcome` switches (`daemon.EnsureOutcome`, `GUIEnsureOutcome`, `OpenAIMCPEnsureOutcome`), every switch over a typed closed set (`Marker`/`Role`/`Owner`/`Flair`/`AgentState`), and the default-only switches classified as must-not-absorb (installer kinds, the GUI pointer state, the doctor config state, the inject observation verdict, MCP `ArgType` argv/schema, the present target kind, the server probe result). Genuine catch-alls stay `default` (`api/terminals_da.go`'s DA matcher, `cmd/rk/reaper.go`'s display label, `internal/mcp/result.go`'s text rendering).
 
 `just test-backend-race` runs the whole backend suite under the race detector (`cd app/backend && go test -race ./...`); `just test-backend` stays plain `go test ./...` for fast local iteration. CI's `backend` job runs the `Lint` step, then one `Run backend tests under -race` step (`just test-backend-race`) — the plain suite is not run separately. The job id `backend` is what `ci-gate` depends on. `just verify` and `scripts/test-all.sh` do not include `lint`.
 
@@ -145,9 +147,15 @@ Output lands at `.demo/<name>[-before|-after]-<desktop|mobile|shell>.webm` (`.de
 
 ### Lint runner and exhaustiveness rule
 **Decision**: golangci-lint v2 at a pinned version, one config at `app/backend/.golangci.yml`, `exhaustive` with `default-signifies-exhaustive: true`, run by `just lint` → `scripts/lint.sh` and a CI step in the `backend` job.
-**Why**: one runner, one config, one version for every analyzer; a `default` counting as exhaustive matches Rust's `match` + `_ =>` and avoids churning working switches — strictness is added per-enum via `//exhaustive:enforce`.
+**Why**: one runner, one config, one version for every analyzer; a `default` counting as exhaustive matches Rust's `match` + `_ =>` and avoids churning working switches — strictness is added per switch by leaving it default-less and marking it `//exhaustive:enforce`.
 **Rejected**: standalone staticcheck/errcheck invocations (several versions and configs to keep in step); global strict exhaustiveness (churn with no bug payoff).
 *Introduced by*: 261202-whgl-ci-lint-race-gates
+
+### Enforced switches are default-less, kept so by a go/ast guard test
+**Decision**: a switch that must never silently absorb a new enum value carries `//exhaustive:enforce`, lists every value and has no `default`; `internal/exhaustiveguard` fails `go test ./...` when such a switch gains a `default`.
+**Why**: under `default-signifies-exhaustive: true` the directive does not change what `exhaustive` reports, so the marker alone cannot stop a later `default` from silencing the check; the guard makes the marker mechanical without touching the global config.
+**Rejected**: `default-signifies-exhaustive: false` globally (rewrites every genuine catch-all); `explicit-exhaustive-switch: true` (checks only annotated switches, dropping the whole-tree coverage that makes default-less switches bite); trusting the comment alone.
+*Introduced by*: 261202-6shg-typed-closed-sets-exhaustive
 
 ### The pinned linter is built from source with the module's toolchain
 **Decision**: `scripts/lint.sh` installs the pinned version via `go install …/v2/cmd/golangci-lint@<pin>` into the repo-local gitignored `.cache/bin` and always runs that binary.

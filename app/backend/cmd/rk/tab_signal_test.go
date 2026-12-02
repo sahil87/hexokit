@@ -255,3 +255,36 @@ func TestTabHelpNamesSignalVerbs(t *testing.T) {
 		}
 	}
 }
+
+// TestTabSignalEmptyPositionalUnsets pins the closed-set verbs' behavior for an
+// explicitly empty value: it builds the typed None op, so the option is unset
+// and nothing prints (the same end state as --off).
+func TestTabSignalEmptyPositionalUnsets(t *testing.T) {
+	env := withTabTestServer(t)
+	for _, c := range []struct {
+		verb, seed, option string
+	}{
+		{"mark", "auto:1", tmux.MarkerOption},
+		{"flair", "nyan", tmux.FlairOption},
+		{"owner", "operator", tmux.OwnerOption},
+	} {
+		t.Run(c.verb, func(t *testing.T) {
+			if _, _, err := runTabCmd(t, c.verb, env.bootID, c.seed); err != nil {
+				t.Fatalf("%s %s: %v", c.verb, c.seed, err)
+			}
+			if got := tabWindowOption(t, env.server, env.bootID, c.option); got != c.seed {
+				t.Fatalf("%s = %q, want %q after set", c.option, got, c.seed)
+			}
+			stdout, _, err := runTabCmd(t, c.verb, env.bootID, "")
+			if err != nil {
+				t.Fatalf("%s \"\": %v", c.verb, err)
+			}
+			if stdout != "" {
+				t.Errorf("stdout = %q, want empty", stdout)
+			}
+			if got := tabWindowOption(t, env.server, env.bootID, c.option); got != "" {
+				t.Errorf("%s = %q, want unset", c.option, got)
+			}
+		})
+	}
+}

@@ -17,6 +17,7 @@ import (
 	"rk/internal/prstatus"
 	"rk/internal/tmux"
 	"rk/internal/transcript"
+	"rk/internal/validate"
 )
 
 // Viewer is one size-arbitrating client attached to a session — the
@@ -64,10 +65,10 @@ type ProjectSession struct {
 	// derived state; display abbreviation is the frontend's concern.
 	SessionPath string `json:"sessionPath,omitempty"`
 	// Flair is the session's per-row flair decoration ("" = unset; one of the
-	// validate.FlairValues closed set), sourced from the @rk_ses_flair tmux
+	// validate.Flair closed set), sourced from the @rk_ses_flair tmux
 	// session option (scope-split from the window @rk_win_flair — see
 	// tmux.SetSessionFlair).
-	Flair string `json:"flair,omitempty"`
+	Flair validate.Flair `json:"flair,omitempty"`
 	// AgentPreset is the group's agent preset ("" = unset), sourced from the
 	// @rk_ses_agent_preset tmux session option (tmux.SetSessionAgentPreset).
 	AgentPreset string            `json:"agent_preset,omitempty"`
@@ -215,7 +216,7 @@ func operatorSessionHidden(name string, windows []tmux.WindowInfo) bool {
 		return false
 	}
 	for _, w := range windows {
-		if w.Role != "operator" && w.Role != tmux.RoleOperatorRun {
+		if w.Role != validate.RoleOperator && w.Role != validate.RoleOperatorRun {
 			return false
 		}
 	}
@@ -425,7 +426,8 @@ func resolveCwdMissing(cwds []string) map[string]bool {
 // waiting > active > idle. A higher number wins. An unknown/empty state ranks 0
 // (contributes nothing). waiting is the attention state, so it must win the
 // rollup — a split window with one waiting pane is a waiting window.
-func agentStatePrecedence(state string) int {
+func agentStatePrecedence(state tmux.AgentState) int {
+	//exhaustive:enforce
 	switch state {
 	case tmux.AgentStateWaiting:
 		return 3
@@ -433,9 +435,10 @@ func agentStatePrecedence(state string) int {
 		return 2
 	case tmux.AgentStateIdle:
 		return 1
-	default:
+	case tmux.AgentStateUnknown:
 		return 0
 	}
+	return 0
 }
 
 // rollupAgentState derives the window-level agent state and duration from the
@@ -446,11 +449,11 @@ func agentStatePrecedence(state string) int {
 // indefinitely — the age is the only downstream staleness signal.
 // Pure function (no I/O) so the rollup is unit-testable, mirroring the
 // parseWindows/parsePanes/applyActiveWindow split.
-func rollupAgentState(panes []tmux.PaneInfo, nowUnix int64) (state string, duration string) {
+func rollupAgentState(panes []tmux.PaneInfo, nowUnix int64) (state tmux.AgentState, duration string) {
 	best := -1
 	var bestEpoch int64
 	for _, p := range panes {
-		if p.AgentState == "" {
+		if p.AgentState == tmux.AgentStateUnknown {
 			continue
 		}
 		rank := agentStatePrecedence(p.AgentState)
@@ -465,8 +468,8 @@ func rollupAgentState(panes []tmux.PaneInfo, nowUnix int64) (state string, durat
 			bestEpoch = p.AgentStateEpoch
 		}
 	}
-	if state == "" {
-		return "", ""
+	if state == tmux.AgentStateUnknown {
+		return tmux.AgentStateUnknown, ""
 	}
 	// Duration is emitted for any known state with epoch > 0 — active carries
 	// its age too, so a lost write on a live agent is not stale forever
@@ -517,7 +520,7 @@ func ResolveAgentContextPane(panes []tmux.PaneInfo) string {
 		if !tmux.ValidPaneID(pane.PaneID) {
 			continue
 		}
-		if pane.AgentState != "" {
+		if pane.AgentState != tmux.AgentStateUnknown {
 			if pane.IsActive {
 				return pane.PaneID
 			}
