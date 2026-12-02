@@ -4217,28 +4217,19 @@ describe("Sidebar — workspace tile click", () => {
   });
 
   describe("on mobile", () => {
-    function matchMedia(mobile: boolean) {
-      return vi.fn().mockImplementation((query: string) => ({
-        matches:
-          query.includes("prefers-color-scheme: dark") ||
-          (mobile && (query.includes("max-width") || query.includes("pointer: coarse"))),
-        media: query,
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-        dispatchEvent: vi.fn(),
-        addListener: vi.fn(),
-        removeListener: vi.fn(),
-        onchange: null,
-      }));
-    }
-
     beforeEach(() => {
-      vi.stubGlobal("matchMedia", matchMedia(true));
+      stubMatchMedia(
+        (q) =>
+          q.includes("prefers-color-scheme: dark") ||
+          q.includes("max-width") ||
+          q.includes("pointer: coarse"),
+      );
       localStorage.setItem("hexokit-sidebar-open", "true");
     });
 
+    // Restore the file-default stub so the mobile override never leaks.
     afterEach(() => {
-      vi.stubGlobal("matchMedia", matchMedia(false));
+      stubMatchMedia((q) => q.includes("prefers-color-scheme: dark"));
     });
 
     it("closes the drawer when the current tile opens the overview", () => {

@@ -85,39 +85,43 @@ Clicking (or keyboard-activating) the sidebar WORKSPACES tile whose name equals 
 
 ### Functional Completeness
 
-- [ ] A-001 R1: On desktop `/$server`, the content wrapper carries `rounded-md border rk-card-border bg-bg-primary overflow-hidden` with `fixedWidth` off
-- [ ] A-002 R3: Clicking the current workspace's sidebar tile from a tab navigates to `/$server` (push)
-- [ ] A-003 R2: The card edge was checked and is clearly visible in dark and light themes (default dark, default light, a near-black dark, a tinted light)
+- [x] A-001 R1: On desktop `/$server`, the content wrapper carries `rounded-md border rk-card-border bg-bg-primary overflow-hidden` with `fixedWidth` off
+- [x] A-002 R3: Clicking the current workspace's sidebar tile from a tab navigates to `/$server` (push)
+- [x] A-003 R2: The card edge was checked and is clearly visible in dark and light themes (default dark, default light, a near-black dark, a tinted light)
 
 ### Behavioral Correctness
 
-- [ ] A-004 R1: Terminal routes, the board route, and mobile render the wrapper exactly as before; the fixedWidth 900px column is unchanged
-- [ ] A-005 R3: Clicking a different workspace's tile still resolves the landing window via `resolveServerLandingWindow`
+- [x] A-004 R1: Terminal routes, the board route, and mobile render the wrapper exactly as before; the fixedWidth 900px column is unchanged
+- [x] A-005 R3: Clicking a different workspace's tile still resolves the landing window via `resolveServerLandingWindow`
 
 ### Scenario Coverage
 
-- [ ] A-006 R3: A vitest test covers current-tile → overview, the already-on-overview no-op, and the other-tile resolver path
-- [ ] A-007 R1: A Playwright test covers current-tile → overview → Back, and asserts the overview card on desktop
+- [x] A-006 R3: A vitest test covers current-tile → overview, the already-on-overview no-op, and the other-tile resolver path
+- [x] A-007 R1: A Playwright test covers current-tile → overview → Back, and asserts the overview card on desktop
 
 ### Edge Cases & Error Handling
 
-- [ ] A-008 R3: Clicking the current tile while already on its overview pushes no history entry
-- [ ] A-015 R3: On mobile the current-tile click closes the drawer; another workspace's tile leaves it open
-- [ ] A-009 R1: The WATCHED footer zone and the overview scroll area are not clipped by the card's `overflow-hidden`
+- [x] A-008 R3: Clicking the current tile while already on its overview pushes no history entry
+- [x] A-015 R3: On mobile the current-tile click closes the drawer; another workspace's tile leaves it open
+- [x] A-009 R1: The WATCHED footer zone and the overview scroll area are not clipped by the card's `overflow-hidden`
 
 ### Code Quality
 
-- [ ] A-010 Pattern consistency: New code follows the naming and structural patterns of the surrounding code
-- [ ] A-011 No unnecessary duplication: The card class string and navigation calls reuse existing patterns; no new utilities duplicate existing ones
-- [ ] A-012 Type narrowing: No new `as` casts
-- [ ] A-013 Comment discipline: Comments state constraints, not narration, and cite no change IDs
-- [ ] A-014 Test intent: Every new Playwright `test()` carries a Proves/Steps JSDoc block
+- [x] A-010 Pattern consistency: New code follows the naming and structural patterns of the surrounding code
+- [x] A-011 No unnecessary duplication: The card class string and navigation calls reuse existing patterns; no new utilities duplicate existing ones
+- [x] A-012 Type narrowing: No new `as` casts
+- [x] A-013 Comment discipline: Comments state constraints, not narration, and cite no change IDs
+- [x] A-014 Test intent: Every new Playwright `test()` carries a Proves/Steps JSDoc block
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant (the old `fixedWidth`-only card gate is widened in place, and the switch-path resolver is still used for non-current tiles).
 
 ## Assumptions
 

@@ -5865,6 +5865,9 @@ function AppShell() {
     />
   );
 
+  // The content surface floats as a card on the stage ground (see <main>).
+  const contentIsCard = fixedWidth || (!windowParam && !isMobile);
+
   return (
     <Shell
       // The popout posture is chrome-less: no sidebar, no status bar, no
@@ -5965,7 +5968,7 @@ function AppShell() {
             mean no layout change, so the terminal's ResizeObserver/fitAndSync
             never fires and tmux sees no resize churn. */}
         <div
-          className={`relative flex-1 min-h-0 flex flex-col ${fixedWidth || (!windowParam && !isMobile) ? "rounded-md border rk-card-border bg-bg-primary overflow-hidden" : ""}`}
+          className={`relative flex-1 min-h-0 flex flex-col ${contentIsCard ? "rounded-md border rk-card-border bg-bg-primary overflow-hidden" : ""}`}
           style={{
             viewTransitionName: "terminal-surface",
             ...(fixedWidth ? { maxWidth: 900, width: "100%", marginInline: "auto" } : {}),
