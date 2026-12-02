@@ -49,7 +49,7 @@ function presetOptionLabel(p: FabAgentPreset): string {
  *   Worktree  — editable name, blank = auto-named; hidden when "this checkout"
  *   Agent     — role dropdown (`gig role ls`), default = "session"; hidden when gig lists none
  *   Agent preset — dropdown: inherit (labelled with the group/workspace default),
- *                  one row per fab preset, `none`; hidden when fab lists none
+ *                  one row per gig preset, `none`; hidden when gig lists none
  *
  * The title carries the target session (`Spawn agent in {session}`). Enter
  * submits from any field. While the synchronous spawn runs it shows an
@@ -296,7 +296,7 @@ export function SpawnAgentDialog({ server, session, onSpawned, onClose }: SpawnA
         </div>
       )}
 
-      {/* Agent preset — hidden when no presets are listed (older fab / failure). */}
+      {/* Agent preset — hidden when no presets are listed (gig missing / failure). */}
       {agentPresets && (
         <div className="mb-3">
           <p className="text-xs text-text-secondary mb-1.5">Agent preset:</p>

@@ -35,7 +35,7 @@ import { mockStateSocket } from "./_state-socket-mock";
 // card, then clicks the card's `Spawn agent…` action row.
 // The Agent preset field rides the same presets response: `agent_presets` /
 // `agent_preset_inherited` are added only when a test sets them on the RiffMock
-// (absent = an older fab, which hides the field).
+// (absent = gig missing or failing, which hides the field).
 // OK_SPAWN is the success mock: POST /api/riff → 200
 // {server, session:"dev", window:"riff-swift-fox", windowId:"@7"}.
 
@@ -71,7 +71,7 @@ type RiffMock = {
   riffPresets: unknown[];
   // Roles returned by GET /api/riff/presets (defaults to the gig shipped roles).
   roles?: string[];
-  // fab's agent presets and the inherited pick, returned when set.
+  // gig's presets and the inherited pick, returned when set.
   agentPresets?: unknown[];
   agentPresetInherited?: { name: string; from: "group" | "workspace" };
 };
@@ -517,7 +517,7 @@ test.describe("Web-UI Spawn Agent", () => {
   });
 
   /**
-   * Proves: when fab reports no agent presets (an older fab omits the key), the
+   * Proves: when gig lists no presets (the backend omits the key), the
    * Agent preset field is absent while the rest of the dialog works.
    *
    * Steps:
@@ -526,7 +526,7 @@ test.describe("Web-UI Spawn Agent", () => {
    * 2. Assert the Task field is visible and the `Agent preset` control has
    *    count 0.
    */
-  test("hides the Agent preset field when fab lists no presets", async ({ page }) => {
+  test("hides the Agent preset field when gig lists no presets", async ({ page }) => {
     await mockBackend(page, OK_SPAWN);
     await gotoTerminal(page);
 

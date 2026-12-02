@@ -162,6 +162,31 @@ Help text (`rk riff --agent-preset`, `rk agent setup`, `rk tutorial --role`), he
 - **WHEN** grepping non-test, non-fab, non-memory sources for `FAB_AGENT_PRESET`
 - **THEN** only `internal/fabsysconfig` (H2-owned) matches
 
+#### R16: Spawn-path preset list and membership through gig
+The spawn path SHALL list presets with `gig preset ls --json` (`result[]` of `{name, source, description, extends?, default}`), through a helper in `internal/riff/gig.go` beside `ListRoles` that strips `TMUX_PANE`/`TMUX` in the same way. It is used in three places:
+
+- The spawn dialog preflight's `agent_presets`, emitted in the existing `{name, description, source}` shape. The field is omitted when gig is missing or fails, as it is today.
+- The explicit-pick membership check in `api/riff.go` (`checkPresetMembership`).
+- The explicit-pick membership check in `cmd/rk/riff.go` (`checkRiffAgentPreset`).
+
+`none` is always accepted. When gig is missing or the list fails, the membership check SHALL be skipped and the stale-preset retry (R3) covers the spawn. The spawn path SHALL NOT call `fab agent presets` (or any `fab agent` subcommand). `internal/fabsysconfig` stays only for Settings > Agents (H2).
+
+- **GIVEN** a fake gig whose `preset ls --json` lists `claude` and `claude-codex`
+- **WHEN** `rk riff --agent-preset claude-codex` runs, or POST /api/riff carries `agent_preset: claude-codex`
+- **THEN** the pick is accepted, the spawn proceeds, and the new window gets `@rk_win_agent_preset=claude-codex`
+- **AND** a pick of `nope` is rejected with the existing validation error, naming the known presets
+
+- **GIVEN** no gig on `PATH`
+- **WHEN** a pick is made
+- **THEN** no membership check runs and the spawn proceeds
+
+#### R17: Doctor tests stay off the real gig
+The package test setup SHALL stub the doctor's gig seam (`gigHooksFn`), so that `runDoctorChecks()` in existing tests never runs the real `gig` or reads the real `~/.config/gig/`. The gig-hook tests keep exercising the real seam against the fake gig.
+
+- **GIVEN** `cmd/rk` tests run on a machine with gig installed and no hook registered
+- **WHEN** the existing doctor tests call `runDoctorChecks()`
+- **THEN** no real `gig` process runs and their verdicts do not depend on the machine
+
 ### Non-Goals
 
 - Settings > Agents, the preset choosers, the tab-level preset UI (flyout, palette, tab row), and rename or delete repointing are H2.
@@ -217,6 +242,15 @@ Help text (`rk riff --agent-preset`, `rk agent setup`, `rk tutorial --role`), he
 
 - [x] T020 Update help text (`cmd/rk/riff.go` `--agent-preset`, `agent_setup.go`, `tutorial.go`), help-dump expectations (`cmd/rk/help_dump_test.go` or its goldens), the skill bundle (`app/backend/cmd/rk/skill/`, `docs/site/skill.md`, `docs/site/skill/`, run the repo's skill-sync recipe if present) and `README.md` to drop `FAB_AGENT_PRESET`/`fab agent` launcher wording and describe gig resolution. <!-- R15 -->
 
+### Phase 5: Rework (cycle 1)
+
+<!-- rework: review must-fix — spawn path still used `fab agent presets --json` (now gig-enveloped, undecodable), so every one-off pick was rejected; doctor tests ran the real gig -->
+- [x] T021 Write failing tests first and commit them alone with a `test:` message. Cover: `riff.ListPresets` (or similar) parsing `gig preset ls --json` with env stripping; `api/riff.go` preflight `agent_presets` from a fake gig (omitted without gig); `checkPresetMembership` and `checkRiffAgentPreset` accept a gig-listed name, reject an unknown one naming the known presets, accept `none`, and skip the check without gig; an end-to-end CLI `rk riff --agent-preset claude-codex` with a fake gig that stamps `@rk_win_agent_preset` with no `fab` call (a fake `fab` that fails if invoked); `TestMain` stubbing `gigHooksFn`. <!-- R16 R17 -->
+- [x] T022 Implement the gig preset lister in `app/backend/internal/riff/gig.go`. Switch `api/riff.go` (`addAgentPresetFields`, `checkPresetMembership`) and `cmd/rk/riff.go` (`checkRiffAgentPreset`) from `fabsysconfig.ListAgentPresets` to it. Remove the now-unused spawn-path fab preset plumbing, leaving `internal/fabsysconfig` for Settings. <!-- R16 -->
+- [x] T023 Stub `gigHooksFn` in `app/backend/cmd/rk/main_test.go` `TestMain`, as `autostartStatusFn` is (return `ErrGigMissing`). <!-- R17 -->
+- [x] T024 [P] Fix the stale inline comment in `app/frontend/tests/e2e/spawn-agent.spec.ts` (~240), which says the role defaults to "default" when the assertion expects "session". Make `riff.GigHookArgv` a function returning a fresh slice (`internal/riff/gig.go:44` and its callers in doctor and setup). Add a one-line comment at `internal/riff/gig.go:195` tying the `%q` env rendering to `gigEnvValueRe`'s `$NAME`-only rule. Recheck that `docs/site/skill.md`, `cmd/rk/skill/skill.md` and `rk riff --help` match the gig preset check. <!-- R15 R16 -->
+- [x] T025 Run `just test-backend`, `just test-frontend` and `just test-e2e spawn-agent`, and grep that no `fab agent` exec remains in the spawn path (`api/riff.go`, `cmd/rk/riff.go`, `internal/riff`). Commit the implementation (`fix: …`). <!-- R16 R17 -->
+
 ## Execution Order
 
 - T001–T006 are written first; T007 commits them alone before any Phase 2 work.
@@ -227,47 +261,49 @@ Help text (`rk riff --agent-preset`, `rk agent setup`, `rk tutorial --role`), he
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `ResolveAgent` runs `gig who <role> [--preset P] --json` (cwd = repo) and builds the launcher from `command.start` with env assignments and `skill_prefix`; no `fab agent` exec remains in hexokit.
-- [ ] A-002 R2: `ResolveHeadlessAgent` builds from `command.run` per prompt mode (stdin, argument, flag), with `can.run=false` → `DefaultHeadlessLauncher`.
-- [ ] A-003 R3: The ladder name is passed as `--preset` (`none`→`claude`); a non-zero exit with `--preset` retries once without it; the gig exec env lacks `TMUX_PANE`/`TMUX`.
-- [ ] A-004 R4: gig missing, malformed, timed out or failing yields `DefaultLauncher`/`/` and `DefaultHeadlessLauncher`.
-- [ ] A-005 R6: Spawn, CLI riff, autopilot and operator chat resolve `session`; operator run and tutorial resolve `quick`; auto-naming is unchanged.
-- [ ] A-006 R7: The preflight returns `roles` from `gig role ls` (`[]` without gig); the API accepts `role`; the dialog shows "Agent Role:", defaults to `session`, and sends `role`.
-- [ ] A-007 R8: `@rk_win_agent_preset` has a constant, setters, a list-format field, a `WindowInfo.AgentPreset` JSON field, a frontend type and a registry row.
-- [ ] A-008 R9: An explicit pick is stamped on the new window's option; inherited names are not; resume/fork stamp nothing.
-- [ ] A-009 R10: Snapshot capture and restore round-trip `agentPreset`; a legacy snapshot restores without it.
-- [ ] A-010 R11: `gig-context` answers tab > group > workspace with the specified source text and stays silent outside tmux, when unset, or on error, without calling the daemon.
-- [ ] A-011 R12: `rk agent setup` registers (or under `--uninstall` removes) the `hexokit` hook through gig, honors `--dry-run`, and degrades with a note when gig is missing.
-- [ ] A-012 R13: The doctor row reports the five states with the specified OK/FAIL and hints.
+- [x] A-001 R1: `ResolveAgent` runs `gig who <role> [--preset P] --json` (cwd = repo) and builds the launcher from `command.start` with env assignments and `skill_prefix`; no `fab agent` exec remains in hexokit. (The spawn path's list and checks now run `gig preset ls --json` via `riff.ListPresets`/`riff.CheckPickedPreset`; the only `fab agent` exec left is `internal/fabsysconfig`, which serves Settings > Agents and is H2/F2-owned by R16.)
+- [x] A-002 R2: `ResolveHeadlessAgent` builds from `command.run` per prompt mode (stdin, argument, flag), with `can.run=false` → `DefaultHeadlessLauncher`.
+- [x] A-003 R3: The ladder name is passed as `--preset` (`none`→`claude`); a non-zero exit with `--preset` retries once without it; the gig exec env lacks `TMUX_PANE`/`TMUX`.
+- [x] A-004 R4: gig missing, malformed, timed out or failing yields `DefaultLauncher`/`/` and `DefaultHeadlessLauncher`.
+- [x] A-005 R6: Spawn, CLI riff, autopilot and operator chat resolve `session`; operator run and tutorial resolve `quick`; auto-naming is unchanged.
+- [x] A-006 R7: The preflight returns `roles` from `gig role ls` (`[]` without gig); the API accepts `role`; the dialog shows "Agent Role:", defaults to `session`, and sends `role`.
+- [x] A-007 R8: `@rk_win_agent_preset` has a constant, setters, a list-format field, a `WindowInfo.AgentPreset` JSON field, a frontend type and a registry row.
+- [x] A-008 R9: An explicit pick is stamped on the new window's option; inherited names are not; resume/fork stamp nothing. (End to end: `TestRiffAgentPresetPassThrough/explicit_pick` lists presets through a fake gig, stamps `@rk_win_agent_preset`, and a fake `fab` fails the test if invoked; `TestRiffAgentPresetWithoutAGigListSkipsTheCheck` covers the no-list case.)
+- [x] A-009 R10: Snapshot capture and restore round-trip `agentPreset`; a legacy snapshot restores without it.
+- [x] A-010 R11: `gig-context` answers tab > group > workspace with the specified source text and stays silent outside tmux, when unset, or on error, without calling the daemon.
+- [x] A-011 R12: `rk agent setup` registers (or under `--uninstall` removes) the `hexokit` hook through gig, honors `--dry-run`, and degrades with a note when gig is missing.
+- [x] A-012 R13: The doctor row reports the five states with the specified OK/FAIL and hints.
 
 ### Removal Verification
 
-- [ ] A-013 R5: No non-test code outside `internal/fabsysconfig` sets or mentions `FAB_AGENT_PRESET`; `AgentPresetEnv*` and `presetEnvArgs` are deleted; spawn, operator and run tmux argvs carry no `-e`.
-- [ ] A-014 R7: The `tier` request field, the `tiers` preflight field and the `fabconfig` tier reading are gone (or tier reading remains only with a live caller).
+- [x] A-013 R5: No non-test code outside `internal/fabsysconfig` sets or mentions `FAB_AGENT_PRESET`; `AgentPresetEnv*` and `presetEnvArgs` are deleted; spawn, operator and run tmux argvs carry no `-e`.
+- [x] A-014 R7: The `tier` request field, the `tiers` preflight field and the `fabconfig` tier reading are gone (or tier reading remains only with a live caller).
 
 ### Scenario Coverage
 
-- [ ] A-015 R14: The branch history shows a `test:` commit containing the failing tests that precedes all implementation commits; every Brief "Behavior to test" item (hook order and silence, one-off pick stamps with no env var, each role mapping, gig-missing fallback, snapshot round trip, doctor states) has a test.
-- [ ] A-016 R11: The hook test proves latency-bounded failure (a timeout or unreachable tmux prints nothing, exit 0).
+- [x] A-015 R14: The branch history shows a `test:` commit containing the failing tests that precedes all implementation commits; every Brief "Behavior to test" item (hook order and silence, one-off pick stamps with no env var, each role mapping, gig-missing fallback, snapshot round trip, doctor states) has a test. (d6451cc1 carries tests plus compile-only stubs; later commits only adapt test signatures, except `shellq_bare_test.go`, which came with its new helper. Rework cycle 1 repeats the order: 7be655e4 `test:` (tests, `testutil` gig stub support, and a compile-only `riff.ListPresets` stub) precedes 905440a5 `fix:`, which touches tests only to restore the real gig seam inside `setupSandbox` and to gofmt an import block.)
+- [x] A-016 R11: The hook test proves latency-bounded failure (a timeout or unreachable tmux prints nothing, exit 0).
 
 ### Edge Cases & Error Handling
 
-- [ ] A-017 R3: A stale preset name (e.g. old `codex-review`) still spawns an agent via the retry.
-- [ ] A-018 R9: A tab-option stamp failure logs a warning and the spawn succeeds.
-- [ ] A-019 R12: A gig failure during `rk agent setup` does not abort the other setup artifacts.
+- [x] A-017 R3: A stale preset name (e.g. old `codex-review`) still spawns an agent via the retry.
+- [x] A-018 R9: A tab-option stamp failure logs a warning and the spawn succeeds.
+- [x] A-019 R12: A gig failure during `rk agent setup` does not abort the other setup artifacts.
+- [x] A-027 R16: The spawn-path preset list and the explicit-pick membership checks (API and CLI) come from `gig preset ls --json`. A gig-listed pick spawns and stamps `@rk_win_agent_preset`, and without gig the check is skipped. The spawn path makes no `fab agent` call. (`internal/riff/gig.go` `ListPresets`/`CheckPresetMember`/`CheckPickedPreset`; `api/riff.go` `addAgentPresetFields`, `api/agent_preset.go` `checkPresetMembership`, `cmd/rk/riff.go` `checkRiffAgentPreset`; tests in `internal/riff/gig_test.go`, `api/riff_test.go`, `api/agent_preset_test.go`, `cmd/rk/riff_test.go`.)
+- [x] A-028 R17: `cmd/rk` tests never run the real `gig`, because `gigHooksFn` is stubbed in `TestMain`. (`cmd/rk/main_test.go`; proven by `TestDoctorChecksDoNotRunGigByDefault`; `setupSandbox` restores `riff.GigHooks` for the gig-hook tests.)
 
 ### Code Quality
 
-- [ ] A-020 Pattern consistency: New code follows the naming and structural patterns of surrounding code (`internal/tmux` setters, doctor check shape, hidden cobra commands).
-- [ ] A-021 No unnecessary duplication: `shellq`, `testutil.WriteStub`, `validate`, the existing tmux option helpers and the socket-arg helpers are reused.
-- [ ] A-022: Every subprocess uses `exec.CommandContext` with a timeout and argument slices, with no shell strings (constitution I).
-- [ ] A-023: All tmux interaction goes through `internal/tmux`, with no inline tmux argv in `cmd/` or `api/`.
-- [ ] A-024: No god functions (>50 lines without reason); named constants for gig argv, the hook name and timeouts; no comment narration or change-ID citations.
-- [ ] A-025: The Playwright tests touched carry Proves/Steps intent comments.
+- [x] A-020 Pattern consistency: New code follows the naming and structural patterns of surrounding code (`internal/tmux` setters, doctor check shape, hidden cobra commands).
+- [x] A-021 No unnecessary duplication: `shellq`, `testutil.WriteStub`, `validate`, the existing tmux option helpers and the socket-arg helpers are reused.
+- [x] A-022: Every subprocess uses `exec.CommandContext` with a timeout and argument slices, with no shell strings (constitution I).
+- [x] A-023: All tmux interaction goes through `internal/tmux`, with no inline tmux argv in `cmd/` or `api/`.
+- [x] A-024: No god functions (>50 lines without reason); named constants for gig argv, the hook name and timeouts; no comment narration or change-ID citations.
+- [x] A-025: The Playwright tests touched carry Proves/Steps intent comments.
 
 ### Security
 
-- [ ] A-026 R11: Preset names read from tmux options or gig output pass the identifier allowlist before use; the hook never shells out.
+- [x] A-026 R11: Preset names read from tmux options or gig output pass the identifier allowlist before use; the hook never shells out.
 
 ## Notes
 
@@ -275,6 +311,13 @@ Help text (`rk riff --agent-preset`, `rk agent setup`, `rk tutorial --role`), he
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
 - PR evidence (Constitution § PR Evidence, plan Rule 9): before/after `just demo spawn-agent-role --before` on desktop and mobile; the PR notes the auto-naming mismatch and the renamed shipped presets (`codex-review`/`codex-workers` gone).
+
+## Deletion Candidates
+
+- `app/backend/internal/tmux/tmux.go` `SetWindowAgentPreset` / `UnsetWindowAgentPreset` — nothing in production calls them (the spawn stamp uses `SetWindowAgentPresetArgv` through `riff.runTmuxArgv`). R8 requires them and H2's tab UI is their intended consumer, so keep them for now.
+- `app/backend/internal/fabsysconfig/fabsysconfig.go:683-711` `ListAgentPresets` / `runPresetsIn` and `PresetNone` (`:715`) — no production caller remains after the spawn path moved to `riff.ListPresets`; only `fabsysconfig_test.go` uses them. Drop with H2/F2 (Settings keeps its own `fab agent presets` read through `Client.Read`).
+- `app/backend/internal/fabsysconfig/fabsysconfig.go:717` `CheckPresetMember` — duplicated by `internal/riff/gig.go:379` `CheckPresetMember` (same rule and message, over `GigPreset`); the fab copy now serves only the Settings `agent.preset` write, which H2 moves to gig.
+- `app/backend/internal/testutil/gig.go` `gigRecordedEnv` entry `FAB_AGENT_PRESET` — only used to assert the variable is absent. Drop it with F2, once nothing could set it.
 
 ## Assumptions
 

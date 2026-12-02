@@ -2122,8 +2122,8 @@ export type RiffWhere = "worktree" | "checkout";
 export type RiffPreflight = {
   riffPresets: RiffPreset[];
   roles: string[];
-  /** fab's agent presets resolved in the session's repo; absent when fab cannot
-   *  list presets (older fab / failure) — the dialog then hides its field. */
+  /** The presets `gig preset ls` lists; absent when gig is missing or fails —
+   *  the dialog then hides its field. */
   agentPresets?: FabAgentPreset[];
   /** The preset a spawn would use with no explicit pick, and which option it
    *  comes from; absent when neither the group nor the workspace sets one. */
