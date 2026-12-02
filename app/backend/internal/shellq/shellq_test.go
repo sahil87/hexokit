@@ -2,6 +2,7 @@ package shellq
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"testing"
@@ -106,20 +107,20 @@ func TestWithShellFallback(t *testing.T) {
 	}
 }
 
-// TestInteractive pins the interactive wrap: the whole command is re-quoted as
-// one -c word behind the fixed `${SHELL:-/bin/sh} -i -c ` literal, and it
-// composes with the fallback tail.
+// TestInteractive pins the interactive wrap: the whole command plus a
+// newline-separated `exit` is re-quoted as one -c word behind the fixed
+// `${SHELL:-/bin/sh} -i -c ` literal, and it composes with the fallback tail.
 func TestInteractive(t *testing.T) {
 	cases := []struct {
 		name string
 		in   string
 		want string
 	}{
-		{"bare launcher", "claude", `${SHELL:-/bin/sh} -i -c 'claude'`},
+		{"bare launcher", "claude", "${SHELL:-/bin/sh} -i -c 'claude\nexit'"},
 		{
 			"QuoteArgv output re-quoted as one word",
 			QuoteArgv([]string{"claude", "--model", "opus"}),
-			`${SHELL:-/bin/sh} -i -c ''\''claude'\'' '\''--model'\'' '\''opus'\'''`,
+			`${SHELL:-/bin/sh} -i -c ''\''claude'\'' '\''--model'\'' '\''opus'\''` + "\nexit'",
 		},
 	}
 	for _, tc := range cases {
@@ -129,7 +130,7 @@ func TestInteractive(t *testing.T) {
 			}
 		})
 	}
-	if got, want := WithShellFallback(Interactive("x")), `${SHELL:-/bin/sh} -i -c 'x'; exec "${SHELL:-/bin/sh}"`; got != want {
+	if got, want := WithShellFallback(Interactive("x")), "${SHELL:-/bin/sh} -i -c 'x\nexit'; exec \"${SHELL:-/bin/sh}\""; got != want {
 		t.Errorf("WithShellFallback(Interactive) = %q, want %q", got, want)
 	}
 }
@@ -150,5 +151,37 @@ func TestInteractiveRoundTripKeepsTokensLiteral(t *testing.T) {
 	}
 	if want := "$(echo pwned)|it's|a b|`id`|x\ny|"; string(out) != want {
 		t.Errorf("output = %q, want %q", string(out), want)
+	}
+}
+
+// TestInteractiveKeepsExitStatus runs the wrap through a real POSIX shell and
+// checks the trailing `exit` passes the command's own status through.
+func TestInteractiveKeepsExitStatus(t *testing.T) {
+	cases := []struct {
+		cmd  string
+		want int
+	}{
+		{"true", 0},
+		{"false", 1},
+		{"exit 3", 3},
+		{QuoteArgv([]string{"sh", "-c", "exit 7"}), 7},
+	}
+	for _, tc := range cases {
+		t.Run(tc.cmd, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, "/bin/sh", "-c", Interactive(tc.cmd))
+			cmd.Env = append(os.Environ(), "SHELL=/bin/sh", "ENV=")
+			got := 0
+			var exitErr *exec.ExitError
+			if err := cmd.Run(); errors.As(err, &exitErr) {
+				got = exitErr.ExitCode()
+			} else if err != nil {
+				t.Fatalf("run: %v", err)
+			}
+			if got != tc.want {
+				t.Errorf("exit status = %d, want %d", got, tc.want)
+			}
+		})
 	}
 }

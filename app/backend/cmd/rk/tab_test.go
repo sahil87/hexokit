@@ -8,7 +8,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -52,11 +54,7 @@ func withTabTestServer(t *testing.T) *tabTestEnv {
 	if out, err := exec.CommandContext(ctx, "tmux", "-L", server, "new-session", "-d", "-s", "boot").CombinedOutput(); err != nil {
 		t.Skipf("could not start isolated tmux server %q: %v\n%s", server, err, string(out))
 	}
-	t.Cleanup(func() {
-		killCtx, cancelKill := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancelKill()
-		_ = exec.CommandContext(killCtx, "tmux", "-L", server, "kill-server").Run()
-	})
+	t.Cleanup(func() { killTabTestServer(server) })
 
 	// Ask tmux for its own socket path rather than deriving it: -L sockets live
 	// under TMUX_TMPDIR or /tmp (not os.TempDir(), which differs on macOS).
@@ -78,6 +76,23 @@ func withTabTestServer(t *testing.T) *tabTestEnv {
 		tabWakeFn = wakeTabHub
 	})
 	return env
+}
+
+// killTabTestServer SIGKILLs every pane process group before kill-server. An
+// interactive pane shell that has lost its terminal ignores the SIGHUP
+// kill-server sends and outlives the server as a CPU-spinning orphan, so the
+// panes are killed first rather than trusted to exit.
+func killTabTestServer(server string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, _ := exec.CommandContext(ctx, "tmux", "-L", server, "list-panes", "-a", "-F", "#{pane_pid}").Output()
+	for _, field := range strings.Fields(string(out)) {
+		if pid, err := strconv.Atoi(field); err == nil && pid > 1 {
+			_ = syscall.Kill(-pid, syscall.SIGKILL)
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+	}
+	_ = exec.CommandContext(ctx, "tmux", "-L", server, "kill-server").Run()
 }
 
 // tabTestRCMarker is exported only by the test server's rc file — present in a
@@ -350,6 +365,16 @@ func TestTabNewShellFallbackKeepsPaneAlive(t *testing.T) {
 	}
 	if got := tabTmuxOut(t, env.server, "display-message", "-pt", id, "#{pane_dead}"); got != "0" {
 		t.Errorf("pane_dead = %q, want 0 (fallback shell running)", got)
+	}
+	// Alive is not enough: a fallback shell left without the terminal spins in
+	// job-control init and never reads input. The typed text differs from the
+	// expected output, so only a shell that ran the line can match.
+	tabTmuxDo(t, env.server, "send-keys", "-t", id, "echo X$((40+2))X", "Enter")
+	if !tabPollUntil(5*time.Second, func() bool {
+		return strings.Contains(tabTmuxOut(t, env.server, "capture-pane", "-p", "-t", id), "X42X")
+	}) {
+		t.Errorf("fallback shell in %s never ran a typed command; pane shows:\n%s",
+			id, tabTmuxOut(t, env.server, "capture-pane", "-p", "-t", id))
 	}
 }
 

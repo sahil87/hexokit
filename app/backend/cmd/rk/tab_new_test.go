@@ -450,9 +450,9 @@ func TestTabNewCommandComposition(t *testing.T) {
 		want  string
 	}{
 		{"default", nil,
-			`${SHELL:-/bin/sh} -i -c ''\''claude'\'' '\''--model'\'' '\''opus'\'''; exec "${SHELL:-/bin/sh}"`},
+			`${SHELL:-/bin/sh} -i -c ''\''claude'\'' '\''--model'\'' '\''opus'\''` + "\nexit'; exec \"${SHELL:-/bin/sh}\""},
 		{"--no-shell-fallback", []string{"--no-shell-fallback"},
-			`${SHELL:-/bin/sh} -i -c ''\''claude'\'' '\''--model'\'' '\''opus'\'''`},
+			`${SHELL:-/bin/sh} -i -c ''\''claude'\'' '\''--model'\'' '\''opus'\''` + "\nexit'"},
 		{"--no-shell-profile", []string{"--no-shell-profile"},
 			`'claude' '--model' 'opus'; exec "${SHELL:-/bin/sh}"`},
 		{"--no-shell-profile --no-shell-fallback", []string{"--no-shell-profile", "--no-shell-fallback"},

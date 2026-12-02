@@ -1,0 +1,57 @@
+id: hak2
+name: 261202-hak2-fallback-shell-terminal-handback
+created: 2026-12-02T09:45:55Z
+created_by: sahil87
+change_type: fix
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 5
+    acceptance_count: 10
+    acceptance_completed: 10
+confidence:
+    certain: 5
+    confident: 1
+    tentative: 0
+    unresolved: 0
+    score: 4.8
+    fuzzy: true
+    dimensions:
+        signal: 75.8
+        reversibility: 86.7
+        competence: 81.7
+        disambiguation: 79.2
+stage_metrics:
+    intake: {started_at: "2026-12-02T09:45:55Z", driver: fab-new, iterations: 1, completed_at: "2026-12-02T09:49:11Z"}
+    apply: {started_at: "2026-12-02T09:49:11Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T10:10:37Z"}
+    review: {started_at: "2026-12-02T10:10:37Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T10:18:02Z"}
+    hydrate: {started_at: "2026-12-02T10:18:02Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T10:18:46Z"}
+    ship: {started_at: "2026-12-02T10:18:46Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T10:19:21Z"}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1224
+base_branch: main
+true_impact:
+    added: 468
+    deleted: 36
+    net: 432
+    excluding:
+        added: 102
+        deleted: 32
+        net: 70
+    tests:
+        added: 89
+        deleted: 28
+        net: 61
+    computed_at: "2026-12-02T10:19:21Z"
+    computed_at_stage: ship
+summary: The interactive pane wrap ends in an explicit exit, so the fallback shell no longer freezes under bash 3.2 and dash
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-02T10:19:21Z

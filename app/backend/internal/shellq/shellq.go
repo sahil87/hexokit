@@ -56,15 +56,24 @@ func QuoteArgvBare(argv []string) string {
 }
 
 // Interactive wraps cmd for the user's interactive shell:
-// `${SHELL:-/bin/sh} -i -c <Quote(cmd)>`. tmux runs a window's shell-command
+// `${SHELL:-/bin/sh} -i -c <Quote(cmd + "\nexit")>`. tmux runs a window's shell-command
 // under a NON-interactive `default-shell -c`, which never sources the rc file
 // (.zshrc/.bashrc) — so anything exported only there (auth tokens such as
 // CLAUDE_CODE_OAUTH_TOKEN) is missing whenever the tmux server itself was not
 // started from an interactive terminal. The -i re-reads the rc file on every
 // launch. cmd is re-quoted as ONE word for -c, so its own quoting survives
-// verbatim. Pure.
+// verbatim.
+//
+// The trailing `exit` (after a newline, so a cmd ending in `&` or a comment
+// can't swallow it) keeps the terminal with the pane. A job-control shell
+// (bash 3.2, dash) would otherwise exec a lone external cmd in its own
+// foreground process group, leaving the terminal owned by a dead group when
+// it exits; the WithShellFallback shell then spins forever in job-control
+// init (SIGTTIN is discarded for the pane's orphaned process group) and
+// never reads input. Run as a child instead, the shell reclaims the terminal
+// and hands it back on `exit`. A bare `exit` keeps cmd's exit status. Pure.
 func Interactive(cmd string) string {
-	return "${SHELL:-/bin/sh} -i -c " + Quote(cmd)
+	return "${SHELL:-/bin/sh} -i -c " + Quote(cmd+"\nexit")
 }
 
 // WithShellFallback appends `; exec "${SHELL:-/bin/sh}"` to cmd so the pane
