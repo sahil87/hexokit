@@ -1,0 +1,9 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-02T18:56:11Z"}
+{"args":"Execute step S1 (Condition lifecycle: answered instructions, waiting reminder ladder, quiet-run streak suppression, in-run rk notify dedupe) of the plan at /home/sahil/code/sahil87/hexokit/fab/plans/sahil/26-12-02-operator-quiet-runs.md","cmd":"fab-new","event":"command","ts":"2026-12-02T18:56:11Z"}
+{"delta":"+0.0","event":"confidence","score":3.4,"trigger":"calc-score","ts":"2026-12-02T18:58:30Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-02T19:09:00Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-02T19:09:04Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-02T19:27:35Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-02T19:32:51Z"}
+{"event":"review","result":"passed","ts":"2026-12-02T19:32:51Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-02T19:36:55Z"}

@@ -361,11 +361,11 @@ func trackStage(it *TrackedItem, row paneRow, nowStr string) (CheckDelta, bool) 
 // stopped (idleStopped); until then it too only moves the baseline, so the
 // first idle past the gate is the edge. A waiting or idle state held for
 // agentAgedAfter adds a second condition, agent_aged. For waiting it is keyed
-// by the 30-minute bucket, so an unanswered prompt is a change again every
-// half hour until it moves; for idle it fires once per stretch — the check
-// cannot tell finished work from stuck work, and a finished agent must not
-// cost a run every half hour. The keys drop out when the state changes, so
-// each new stretch starts over.
+// by the reminder-ladder index (30 m, 1 h, 2 h, 4 h, then every 4 h), so an
+// unanswered prompt is a change again at each rung until it moves; for idle it
+// fires once per stretch — the check cannot tell finished work from stuck
+// work, and a finished agent must not cost a run every half hour. The keys
+// drop out when the state changes, so each new stretch starts over.
 func trackAgent(it *TrackedItem, row paneRow, panes map[string]paneRow, now time.Time, ignoreFloor bool) []condDelta {
 	prev := scopeString(it.Scope, "agent")
 	it.Scope["agent"] = nil
@@ -406,7 +406,7 @@ func trackAgent(it *TrackedItem, row paneRow, panes map[string]paneRow, now time
 	}
 	if held >= agentAgedAfter {
 		if row.AgentState == tmux.AgentStateWaiting {
-			agedKey = fmt.Sprintf("%s:%d", agedKey, int(held/agentAgedAfter))
+			agedKey = fmt.Sprintf("%s:%d", agedKey, waitingLadderIndex(held))
 		}
 		conds = append(conds, condDelta{agedKey, CheckDelta{
 			Kind: DeltaAgentAged, ID: it.ID, Pane: row.PaneID, To: &to, Duration: nullable(duration),

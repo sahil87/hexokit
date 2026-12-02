@@ -146,10 +146,11 @@ type activityBody struct {
 			Pass *struct {
 				Actions int `json:"actions"`
 			} `json:"pass"`
-			Outcome   string `json:"outcome"`
-			DurationS int64  `json:"duration_s"`
-			HasBrief  bool   `json:"has_brief"`
-			HasLog    bool   `json:"has_log"`
+			Suppressed []operatorloop.Suppression `json:"suppressed"`
+			Outcome    string                     `json:"outcome"`
+			DurationS  int64                      `json:"duration_s"`
+			HasBrief   bool                       `json:"has_brief"`
+			HasLog     bool                       `json:"has_log"`
 		} `json:"run"`
 	} `json:"rows"`
 }
@@ -490,5 +491,28 @@ func TestOperatorActivityRoutesAreReadOnly(t *testing.T) {
 		if rec.Code != http.StatusMethodNotAllowed && rec.Code != http.StatusNotFound {
 			t.Errorf("POST %s: status = %d, want 404/405", target, rec.Code)
 		}
+	}
+}
+
+// TestOperatorActivity_PassesSuppressedThrough: a fire whose reasons were all
+// dropped as quiet keeps its mechanical outcome and carries the suppressions.
+func TestOperatorActivity_PassesSuppressedThrough(t *testing.T) {
+	r := newActivityRig(t)
+	r.appendLine(t, cron.LogLine{TS: 300, Entry: "lp01", Reason: "schedule", Outcome: cron.OutcomeRan("mechanical · 0 actions", time.Second), Run: actRunC})
+	r.writeRun(t, operatorloop.Record{
+		ID: actRunC, Server: actServer, Entry: "lp01", Pass: &operatorloop.PassRecord{},
+		StartedAt: "2026-11-12T10:21:00Z", EndedAt: "2026-11-12T10:21:01Z", Outcome: "mechanical · 0 actions", Logged: true,
+		Suppressed: []operatorloop.Suppression{{ID: "a", Kind: "agent_aged", Reason: "agent_aged waiting 2h", Quiet: 3}},
+	})
+	body := decodeActivity(t, r.get(activityURL()))
+	if len(body.Rows) != 1 || body.Rows[0].Run == nil {
+		t.Fatalf("rows = %+v", body.Rows)
+	}
+	run := body.Rows[0].Run
+	if run.Outcome != "mechanical · 0 actions" || len(run.Suppressed) != 1 || run.Suppressed[0].Kind != "agent_aged" || run.Suppressed[0].Quiet != 3 || run.Suppressed[0].ID != "a" {
+		t.Errorf("run = %+v", run)
+	}
+	if strings.Contains(r.get(activityURL()).Body.String(), `"judgment"`) {
+		t.Error("the activity API must not carry the judgment set")
 	}
 }

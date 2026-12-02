@@ -2443,11 +2443,21 @@ export interface OperatorActivityCheck {
   items: number;
 }
 
+/** A reason the fire's judgment set dropped because its kind had gone quiet on
+ *  the item; `quiet` is the consecutive quiet-run count that tripped it. */
+export interface OperatorSuppression {
+  id: string;
+  kind: string;
+  reason: string;
+  quiet: number;
+}
+
 /** The run record joined to an Activity row. `pass.actions` > 0 with no
  *  `outcome` is a mechanical-only pass. */
 export interface OperatorActivityRun {
   id: string;
   pass?: { actions: number; escalations?: string[]; busy?: boolean; error?: string };
+  suppressed?: OperatorSuppression[];
   outcome?: string;
   lost?: string;
   exit_code?: number;

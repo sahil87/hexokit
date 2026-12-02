@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
-import { OperatorActivity, triggerLabel, checkSummary, runSummary } from "./operator-activity";
+import { OperatorActivity, triggerLabel, checkSummary, runSummary, suppressedSummaries } from "./operator-activity";
 import { StandaloneSessionContextProvider } from "@/contexts/session-context";
 import type { OperatorActivityResponse, OperatorActivityRow } from "@/api/client";
 
@@ -137,6 +137,67 @@ describe("row labels and summaries", () => {
     expect(runSummary({ ...base, outcome: "no change", check: check() })).toBe("");
     // Without a check record the outcome already shows in the check slot.
     expect(runSummary({ ...base, outcome: "skipped-busy: x" })).toBe("");
+  });
+});
+
+describe("suppressed summaries", () => {
+  const base = { ts: NOW, entry: "e", reason: "schedule", outcome: "ran · mechanical · 0 actions", rung: 0 };
+  const run = (suppressed: { id: string; kind: string; reason: string; quiet: number }[]) => ({
+    id: RUN,
+    outcome: "mechanical · 0 actions",
+    duration_s: 1,
+    has_brief: false,
+    has_log: false,
+    suppressed,
+  });
+
+  it("names each distinct dropped kind once", () => {
+    const row = {
+      ...base,
+      run: run([
+        { id: "a", kind: "agent_aged", reason: "agent_aged waiting 2h", quiet: 3 },
+        { id: "b", kind: "agent_aged", reason: "agent_aged waiting 1h", quiet: 4 },
+        { id: "a", kind: "due", reason: "due 5m", quiet: 3 },
+      ]),
+    };
+    expect(suppressedSummaries(row)).toEqual([
+      "suppressed: agent_aged after 3 quiet runs",
+      "suppressed: due after 3 quiet runs",
+    ]);
+  });
+
+  it("is empty without a run or without suppressions", () => {
+    expect(suppressedSummaries(base)).toEqual([]);
+    expect(suppressedSummaries({ ...base, run: run([]) })).toEqual([]);
+    expect(suppressedSummaries({ ...base, run: { id: RUN, duration_s: 0, has_brief: false, has_log: false } })).toEqual([]);
+  });
+
+  it("renders on the fire's row and keeps the mechanical outcome", async () => {
+    installFetch({
+      activityFor: () =>
+        activity({
+          rows: [
+            {
+              ts: NOW - 60,
+              entry: "lp01",
+              reason: "schedule",
+              outcome: "ran · mechanical · 0 actions · 1s",
+              rung: 0,
+              fire: RUN,
+              check: check({ items: 1 }),
+              run: run([{ id: "a", kind: "agent_aged", reason: "agent_aged waiting 2h", quiet: 3 }]),
+            },
+            ...ROWS,
+          ],
+        }),
+    });
+    renderActivity();
+    const rows = await screen.findAllByTestId("operator-activity-row");
+    expect(within(rows[0]).getByTestId("operator-activity-suppressed")).toHaveTextContent(
+      "suppressed: agent_aged after 3 quiet runs",
+    );
+    expect(within(rows[0]).getByTestId("operator-activity-run")).toHaveTextContent("ran · mechanical · 0 actions · 1s");
+    expect(within(rows[1]).queryByTestId("operator-activity-suppressed")).toBeNull();
   });
 });
 

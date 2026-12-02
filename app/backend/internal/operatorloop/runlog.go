@@ -20,6 +20,11 @@ const (
 	// launcher. Unset, empty or relative disables self-logging.
 	RunLogEnv = "RK_OPERATOR_RUN_LOG"
 
+	// RunEnv and ServerEnv name the run id and tmux server label the wrapper
+	// hands the launcher; `rk notify` dedupes only when both are set.
+	RunEnv    = "RK_OPERATOR_RUN"
+	ServerEnv = "RK_OPERATOR_SERVER"
+
 	// RunLogStderrCap and RunLogStdoutCap bound the stream tails one record
 	// keeps.
 	RunLogStderrCap = 4 << 10
@@ -86,6 +91,12 @@ func RunLogPath() (string, bool) {
 // write. It is fail-silent: a relative path, or one that cannot be opened or
 // written, does nothing.
 func AppendInvocation(path string, inv Invocation) {
+	appendRunLog(path, formatInvocation(inv))
+}
+
+// appendRunLog appends text to the run log in one write; a relative path, or
+// one that cannot be opened or written, does nothing.
+func appendRunLog(path, text string) {
 	if !filepath.IsAbs(path) {
 		return
 	}
@@ -94,7 +105,7 @@ func AppendInvocation(path string, inv Invocation) {
 		return
 	}
 	defer f.Close()
-	_, _ = f.WriteString(formatInvocation(inv))
+	_, _ = f.WriteString(text)
 }
 
 func formatInvocation(inv Invocation) string {

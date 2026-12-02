@@ -82,9 +82,19 @@ type PassRecord struct {
 	Error       string   `json:"error,omitempty"`
 }
 
+// Suppression is one reason the judgment set dropped because its kind had
+// gone quiet: Quiet is the consecutive quiet-run count that tripped it.
+type Suppression struct {
+	ID     string `json:"id"`
+	Kind   string `json:"kind"`
+	Reason string `json:"reason"`
+	Quiet  int    `json:"quiet"`
+}
+
 // Record is one run's durable record. Reason is the fire's reason (schedule,
 // wake, trigger:<why>); a record written without one reads as a schedule fire.
-// Timestamps are RFC3339 UTC with zero
+// Judgment is the item set (with reasons) the run's brief was rendered for and
+// Suppressed the reasons dropped from it. Timestamps are RFC3339 UTC with zero
 // values omitted; ExitCode is a pointer because 0 is a real exit status. Lost
 // carries the reason a run never produced an exit status (the launch failed,
 // or its window vanished) — transcribed as `run-lost: <reason>`.
@@ -97,6 +107,8 @@ type Record struct {
 	Changed    []string       `json:"changed,omitempty"`
 	Changes    []ChangeRecord `json:"changes,omitempty"`
 	Pass       *PassRecord    `json:"pass,omitempty"`
+	Judgment   []ChangeRecord `json:"judgment,omitempty"`
+	Suppressed []Suppression  `json:"suppressed,omitempty"`
 	Window     string         `json:"window,omitempty"`
 	StartedAt  string         `json:"started_at,omitempty"`
 	EndedAt    string         `json:"ended_at,omitempty"`
