@@ -201,6 +201,8 @@ Prefer wiring just this tool by hand? `rk shell-init <shell>` emits the eval-saf
 eval "$(rk shell-init zsh)"   # in ~/.zshrc — also: bash, fish, powershell
 ```
 
+For zsh and bash the block also keeps the tmux guard shim (`~/.local/share/rk/shims`, installed by `rk agent setup`) first on `PATH`. See [the tmux guard and your dotfiles](docs/site/customizing-tmux.md#the-tmux-guard-and-your-dotfiles).
+
 ## Command reference
 
 | Command | What it does |

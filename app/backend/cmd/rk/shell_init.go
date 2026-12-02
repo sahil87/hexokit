@@ -16,12 +16,20 @@ import (
 // hexokit does NOT define a shell function wrapper (unlike hop/wt) because it
 // has no bare-name dispatch, no tool-form sugar, and no verb dispatch — every
 // subcommand is reached the regular way via `hexokit <subcommand>` (or the
-// `rk`/`xk`/`run-kit` invocation names). The shell-init output is therefore
-// completion-only.
+// `rk`/`xk`/`run-kit` invocation names). Besides completion, the zsh/bash
+// output carries only shimPathReassert.
 func shellInitBanner(shell string) string {
 	installRC := "~/.zshrc"
 	if shell == "bash" {
 		installRC = "~/.bashrc"
+	}
+	reassert := ""
+	if emitsShimPathReassert(shell) {
+		reassert = `
+#
+# It also re-asserts the rk tmux guard shim (~/.local/share/rk/shims) at the
+# front of PATH when that directory exists, so a PATH prepend that ran earlier
+# in startup (e.g. ` + "`brew shellenv`" + ` in ~/.zprofile) cannot shadow it.`
 	}
 	return fmt.Sprintf(`# hexokit(1) %[1]s completion
 # Install:
@@ -31,8 +39,46 @@ func shellInitBanner(shell string) string {
 # the cobra-generated _hexokit completion function and registers it with the shell's
 # completion system, for the canonical `+"`hexokit`"+` command name and the installed
 # invocation names `+"`rk`"+`, `+"`xk`"+`, and `+"`run-kit`"+`. hexokit has no shell function wrapper — every
-# subcommand is reached via `+"`hexokit <subcommand>`"+` (or `+"`rk <subcommand>`"+`), so this snippet is completion-only.
-`, shell, installRC)
+# subcommand is reached via `+"`hexokit <subcommand>`"+` (or `+"`rk <subcommand>`"+`).%[3]s
+`, shell, installRC, reassert)
+}
+
+// shimPathReassert keeps the tmux guard shims dir first on PATH. `rk agent
+// setup` prepends it in .zshenv/.bashrc, but zsh reads .zprofile afterwards,
+// where `brew shellenv` re-prepends Homebrew's bin ahead of it. shell-init is
+// eval'd from .zshrc/.bashrc, after those prepends, so it is the later of the
+// two assertions.
+//
+// Constraints: POSIX sh source valid in both zsh and bash (and under set -eu);
+// the dir test runs at eval time so a cached copy of this output stays correct;
+// "$HOME/" + rkShimsRelDir must match the agent-setup block's path exactly
+// (pinned by a test); the quoted "$_rk_shims" inside the patterns makes the
+// match literal; every temporary is _rk_-prefixed and unset; repeated evals
+// converge on the same PATH.
+const shimPathReassert = `
+# Keep the rk tmux guard shim first on PATH (idempotent: drops every
+# occurrence, then prepends it once).
+if [ -d "$HOME/.local/share/rk/shims" ]; then
+  _rk_shims="$HOME/.local/share/rk/shims"
+  _rk_path=":$PATH:"
+  while :; do
+    case "$_rk_path" in
+      *":$_rk_shims:"*) _rk_path="${_rk_path%%:"$_rk_shims":*}:${_rk_path#*:"$_rk_shims":}" ;;
+      *) break ;;
+    esac
+  done
+  _rk_path="${_rk_path#:}"
+  _rk_path="${_rk_path%:}"
+  export PATH="$_rk_shims${_rk_path:+:$_rk_path}"
+  unset _rk_shims _rk_path
+fi
+`
+
+// emitsShimPathReassert reports whether shell-init output for shell carries
+// shimPathReassert. Only zsh and bash: those are the shells whose startup files
+// `rk agent setup` wires the shim into.
+func emitsShimPathReassert(shell string) bool {
+	return shell == "zsh" || shell == "bash"
 }
 
 // zshCompinitShim is prepended to the cobra-generated zsh completion so that
@@ -96,21 +142,26 @@ fi
 func newShellInitCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "shell-init <shell>",
-		Short: "emit shell integration (completion) for zsh or bash",
+		Short: "emit shell integration (completion, tmux guard PATH) for zsh or bash",
 		// Hidden: sourced from shell rc at eval time (machine-invoked), never
 		// typed by a human after installation — it stays fully functional but
 		// drops out of `rk -h` and the help-dump.
 		Hidden: true,
-		Long: `Emit a shell-eval-safe completion script for the given shell.
+		Long: `Emit shell-eval-safe integration code for the given shell.
 
 The output is intended to be sourced via:
 
   eval "$(rk shell-init zsh)"
 
-hexokit has no shell function wrapper — the snippet only registers the
+hexokit has no shell function wrapper — the snippet registers the
 cobra-generated completion function for the hexokit command and the rk, xk,
 and run-kit invocation names. compinit is lazy-loaded for zsh so the snippet is
-safe to eval from a shell that hasn't yet run compinit.`,
+safe to eval from a shell that hasn't yet run compinit.
+
+For zsh and bash it also moves the tmux guard shim directory
+(~/.local/share/rk/shims, installed by rk agent setup) to the front of PATH
+when that directory exists, undoing any earlier prepend that shadowed it. The
+step is idempotent and safe to eval more than once.`,
 		Args:          cobra.MaximumNArgs(1),
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -189,6 +240,11 @@ func runShellInit(cmd *cobra.Command, args []string) error {
 	case "powershell":
 		if err := rootCmd.GenPowerShellCompletionWithDesc(out); err != nil {
 			return fmt.Errorf("run-kit shell-init: powershell completion: %w", err)
+		}
+	}
+	if emitsShimPathReassert(shell) {
+		if _, err := io.WriteString(out, shimPathReassert); err != nil {
+			return fmt.Errorf("run-kit shell-init: write tmux guard PATH re-assert: %w", err)
 		}
 	}
 	return nil
