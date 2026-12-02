@@ -293,3 +293,101 @@ plus a recommendation, in a docs PR.
 - With the user: on each fleet machine that V1 found without lingering, run `rk daemon autostart on`.
 - Update `hexokit_todo.md`: delete the fixed items (1, 4, 6, 10, 12 and every item shipped here), and
   leave only what's left (item 13's macOS half, if H5 recommended a follow-up).
+
+---
+
+## Verification results (V1)
+
+Run 2026-12-02 against hexokit v3.24.2 as served by `https://hexokit.com/install` (product-first
+epilogue, pre-S1). Both VMs were switched to their single snapshot first. Neither snapshot was deleted or
+retaken, and both VMs are shut down. Nothing was changed on the host or the fleet.
+
+**Harness setup in the Ubuntu VM** (needed before any check could run, not product findings): the snapshot
+has no sshd, so `openssh-server` was installed as root via `prlctl exec`. The `parallels` user's password
+was marked expired, which blocks every ssh login ("Password change required but no TTY available"), so
+its aging was reset with `chage`. A throwaway ed25519 key was used, not a personal one. `prlctl exec` runs
+as root, so it was used for checks that must not open a user session.
+
+### Ubuntu 26.04 ARM64 (snapshot `1ce77717`)
+
+| # | Check | What ran | What was seen | Verdict |
+|---|---|---|---|---|
+| U1 | Fresh-image prerequisites | `prlctl exec` as root: `dpkg -l`, `command -v` | `build-essential`, `procps`, `file`, `curl` present. **`git` and `tmux` missing** | Of Homebrew's prerequisites, only git is missing on this image (item 2) |
+| U2 | One-liner, sudo needs a password | `ssh vm 'curl -fsSL https://hexokit.com/install \| sh'` (no TTY) | Stops in **preflight** and never reaches Homebrew: `git — fix: sudo apt-get install -y git`, plus the tmux line suggesting `apt-get install tmux`. Exit 1 | Fails fast, no stall. Preflight exits before the sudo step (item 3) |
+| U3 | Same, after `apt-get install git` | same command | Preflight passes (tmux is warn-only), then Homebrew's own `==> Checking for sudo access...` → `Insufficient permissions to install Homebrew to "/home/linuxbrew/.linuxbrew".` Exit 1, about 0s | **No stall, but no guidance**: Homebrew's terse error only. Nothing names passwordless sudo or pre-creating the prefix (X2) |
+| U4 | Same, with passwordless sudo (`/etc/sudoers.d`, VM only) | same command | Completes in 39s, exit 0. Installs shll + hexokit only and ends with the `shll install  # fab-kit, wt, idea, tu, hop` hint | Works. Confirms item 1 (no `wt`/`fab`) |
+| U5 | rc files written | `grep` over dotfiles | `.bashrc` (login shell is bash): `# >>> homebrew >>>` `brew shellenv` → `# >>> shll >>>` → `# >>> rk tmux guard >>>` → gui display block, all appended **after** Ubuntu's `case $- in *i*) ;; *) return;; esac` guard. `.zshenv` gets the guard and gui blocks. **Nothing in `.profile`**, and there is no `.bash_profile` | `persist_shellenv` (shll #107/#108) writes into `.bashrc` only. See U12 for why that matters |
+| U6 | New shell finds `rk` / `shll` | `bash -lic 'command -v rk shll'` | Both resolve from `/home/linuxbrew/.linuxbrew/bin` | Pass for interactive login shells (todo item 1) |
+| U7 | Non-interactive login shell | `bash -lc 'command -v rk shll tmux'` | **Nothing resolves**. PATH is the stock system PATH | Fail: the `.bashrc` guard returns before the brew block. This is the shell the systemd unit uses (U12) |
+| U8 | tmux on PATH | `bash -lic 'type -a tmux; tmux -V'` | `~/.local/share/rk/shims/tmux` first, then `/home/linuxbrew/.linuxbrew/bin/tmux`. `tmux 3.8` (brew) | Pass here. Rc order is brew → guard, so the shim wins. The item-4 failure needs `brew shellenv` to run after the guard, which this fresh install doesn't do |
+| U9 | `rk doctor` | `bash -lic 'rk doctor'` | All 20 rows OK, including `tmux-guard shim — installed; PATH resolves tmux to the shim`, `agent hooks — not installed (optional …)`, `daemon autostart — off` | Pass |
+| U10 | `autostart on` without lingering | `rk daemon autostart on`, then `status` | Exit 0. `Autostart: on (login only — enable lingering for boot)`, `Linger: off`, plus hints for `loginctl enable-linger parallels` and the `bash -l` / `.profile` rule. Unit enabled | Reports "on" while lingering is off (the H4 decision) |
+| U11 | Reboot, nobody logged in | `systemctl reboot` via `prlctl exec`; checked only as root afterwards | `0 users`, `User ID 1000 is not logged in or lingering`, no `parallels` processes, :6123 not listening | **Daemon down after boot** without lingering. Caveat: a transient boot-time session `c1` for `parallels` (source not identified, likely Parallels Tools) briefly started `user@1000` for about 10s. The unit ran and failed (U12), then the manager stopped |
+| U12 | Unit at login / boot | `journalctl -b` | Every start, at boot (with lingering) and at login (ssh, GDM auto-login), fails: `Error: tmux not found on PATH — … install with: sudo apt-get install tmux`, `status=1/FAILURE` | **New finding:** on a bash user installed by the one-liner, the unit can't start even with lingering. `bash -lc` reads `.profile`, which doesn't put brew on PATH (U5/U7). The error text also suggests apt tmux |
+| U13 | `loginctl enable-linger` without sudo, over ssh | `ssh vm 'loginctl enable-linger; loginctl enable-linger $USER'`, sudo needing a password | Both exit 0, `Linger=yes`. polkit `org.freedesktop.login1.set-self-linger` is `implicit any/inactive/active: yes` (systemd 259, no local rules) | **Succeeds** |
+| U14 | Same, from the desktop session | Disabled lingering as root. Enabled GDM auto-login for `parallels`, with a `~/.config/autostart` entry running `loginctl enable-linger`. Rebooted | Ran in session 2 (`seat0`, `tty2`, `State: active`, `Service: gdm-autologin`): exit 0, `Linger=no` → `Linger=yes` | **Succeeds** |
+| U15 | Reboot with lingering on (auto-login off again) | reboot, check as root | `State=lingering`, the unit runs at boot, fails with the U12 tmux error, and :6123 isn't listening | Lingering alone is not enough (U12) |
+| U16 | Reboot with lingering + `brew shellenv` in `~/.profile` | appended `eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"` to `.profile`, rebooted, checked as root | `Finished hexokit-daemon.service` at boot, :6123 listening, `tmux -L rk-daemon` + `hexokit serve` + code-server running, 0 users logged in | **Daemon up at boot with nobody logged in.** Lingering plus a login-shell PATH that has brew is the whole fix |
+
+### macOS 27.2.1 (snapshot `64cc4d63`)
+
+**Deviation from Rule 3:** the second run (M3 onward) did **not** start from the snapshot. The user
+installed the Command Line Tools in the running VM by hand after M2's download stalled, so switching back
+to the snapshot would have erased them. That state also carries M0's harness changes and the
+`/opt/homebrew` prefix left over from M2. The snapshot itself was not touched.
+
+**hexokit.com changed mid-run:** S1 was deployed between M2 and M3. M3 ran the new served script (shll's
+raw `install.sh`, no product-first epilogue), so it shows **post-S1** behavior. The Ubuntu rows are
+pre-S1.
+
+| # | Check | What ran | What was seen | Verdict |
+|---|---|---|---|---|
+| M0 | Access | `prlctl exec` (root) | The VM boots to the login window (user `parallels`, password unknown, no auto-login, FileVault off). `prlctl exec` was intermittent, then failed every call with `PRL_ERR_IO_STOPPED`. After a restart, sshd, a throwaway key and VM-only passwordless sudo were set up in one exec | Harness only |
+| M1 | Fresh-image state | ssh, `zsh` user | No CLT (`xcode-select -p` errors), `/usr/bin/git` is the CLT stub, no `/opt/homebrew` | — |
+| M2 | One-liner in zsh, no CLT | `ssh mac 'zsh -lc "curl -fsSL https://hexokit.com/install \| sh"'` | Preflight passes. Homebrew creates `/opt/homebrew` and starts `softwareupdate` for "Command Line Tools for Xcode 27.2". The download ran at about 40 KB/s, about 187 MB in about 80 min | Not completed. The CLT download is the bottleneck on a fresh Mac |
+| M3 | One-liner in zsh, CLT installed by hand (CLT 27.2.0), post-S1 | same command | Exit 0 in 127s. Homebrew bootstrapped, then `shll install` with no args installed the **full roster**: tmux 3.8 (formula dependency), hexokit 3.24.2, fab-kit, gig, wt, idea and the rest. "Done — 7 of 7", then the update pass "8 of 8" | **S1 works**: the bare one-liner installs the whole toolkit (item 1) |
+| M4 | rc files written | `grep` over dotfiles | `.zprofile`: `# >>> homebrew >>>` `brew shellenv`. `.zshenv`: rk tmux guard + gui display. `.bashrc`: same rk blocks. **No `.zshrc`**, and `shll setup shell: /Users/parallels/.zshrc does not exist. shll won't create rc files.` → fell back to the `shll setup shell` nudge | **The shll shell integration is not wired on a fresh Mac** (no `.zshrc` by default). X3's `ShellInit` path depends on this block |
+| M5 | New shell finds `rk` / `shll` (shll #108) | `zsh -lic 'command -v rk shll wt fab tmux'`; `zsh -lc …` | All resolve from `/opt/homebrew/bin` in both interactive and non-interactive login shells | Pass: `.zprofile` is read by login shells |
+| M6 | tmux on PATH / `rk doctor` | `zsh -lic 'rk doctor'` | `[FAIL] tmux-guard shim — shim installed … but PATH resolves tmux to /opt/homebrew/bin/tmux`. Exit non-zero | **Item 4 reproduces on a fresh install.** zsh reads `.zshenv` (guard prepends the shim) before `.zprofile` (`brew shellenv` prepends brew again), so brew wins. H6 + X3 fix this, but only once a shll block that runs after `.zprofile` exists (M4) |
+| M7 | `autostart on` | `zsh -lc 'rk daemon autostart on; rk daemon autostart status'` over ssh, user also logged in at the console | Exit 0. `Autostart on: ai.shll.hexokit.daemon (~/Library/LaunchAgents/…plist)`, `Hint: starts at your next login; add --now`. Status `on (login)`, `Last: not loaded` | Reports "on" for a login-only agent (the H4/H5 decision) |
+| M8 | Reboot, no auto-login | `sudo shutdown -r now`, then checks over ssh (an ssh login doesn't load Aqua LaunchAgents) | Login window on screen, `0 users`, no hexokit process, :6123 not listening, `gui/501` domain doesn't exist | **Daemon down after boot** without a GUI login |
+| M9 | Reboot with auto-login | — | — | **Not run** (needs the VM user's password; the user chose to skip it) |
+
+H5's operator should pre-install CLT (the in-VM download is very slow) and will need the VM user's
+password for an auto-login test.
+
+### Fleet (read-only)
+
+`loginctl show-user $USER -p Linger` and `rk daemon autostart status` over ssh. No autostart, linger or
+reboot commands were run.
+
+| Host | Linger | `rk daemon autostart status` | Version | Note |
+|---|---|---|---|---|
+| ws-01 | yes | `on (boot)`, unit enabled, last `exit 0 (success)` | v3.24.2 | — |
+| ws-02 | yes | `on (boot)`, unit enabled, last `unknown` | v3.24.2 | — |
+| ws-03 | yes | `on (boot)`, unit enabled, last `unknown` | v3.24.2 | Host key wasn't in `~/.ssh/known_hosts`. Read with a throwaway known_hosts file (`accept-new`), so the user's file is unchanged. Key: ED25519 `SHA256:V3hqwWNjTt44pFx5Zekx0iPmuWXlgaU2pDuF9cFfEsw` |
+| agent1 | yes | `on (boot)`, unit enabled, last `unknown` | v3.24.2 | — |
+
+All four already have lingering on and log in with zsh (the units run `zsh -lc`), so the U12 bash problem
+doesn't apply to them. **Z1 has no fleet machine to switch over.**
+
+### What this means for later steps
+
+1. **H4:** unprivileged `loginctl enable-linger` works over ssh and in a desktop session on Ubuntu 26.04
+   (polkit `set-self-linger` allows it). Try it first. The sudo fallback stays for distros whose polkit
+   policy is stricter. Debian 12 (systemd 252) was not tested. H4 also has to deal with U12: `on` should
+   check that the login shell it uses (`$SHELL -lc`) resolves tmux, and fail or warn if it doesn't.
+   Otherwise "on" with lingering still never starts the daemon on a bash box set up by the one-liner.
+2. **X2:** preflight's git check fires before the sudo problem on a fresh Ubuntu image. The no-TTY
+   Homebrew step already fails fast instead of stalling, so the job is the message (name passwordless
+   sudo or pre-creating `/home/linuxbrew/.linuxbrew`), not stall-prevention. The daemon's own
+   `tmux not found` error also suggests `apt-get install tmux`.
+3. **shll `persist_shellenv` (follow-up, not in this plan):** for bash it should write `brew shellenv`
+   to `~/.profile` (or `~/.bash_profile`), not only below `.bashrc`'s interactive guard. Otherwise
+   non-interactive login shells, including the autostart unit, have no brew on PATH (U7, U12, U16).
+4. **Z1:** no fleet switch-over is needed (all four have lingering on). The macOS auto-login reboot (M9)
+   is still open for H5/Z1.
+5. **H6 / X3:** on a fresh Mac the tmux guard loses to `.zprofile`'s `brew shellenv` (M6), and shll's
+   shell integration isn't wired at all because there is no `~/.zshrc` (M4). X3 adds `rk shell-init` to
+   that block, so it only fixes M6 once the block exists. Either shll creates `.zshrc` (or writes the
+   block to `.zprofile` after brew), or the rk guard moves out of `.zshenv`. X2/X3 should decide which.
