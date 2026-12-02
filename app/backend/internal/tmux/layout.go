@@ -62,7 +62,8 @@ type LayoutWindow struct {
 	Owner string
 	// Note is the raw @rk_win_note value ("<unix-epoch>:<text>") — restored
 	// verbatim so the note's age stays honest across a restore.
-	Note string
+	Note        string
+	AgentPreset string
 }
 
 // LayoutPane is one pane in a layout snapshot read.

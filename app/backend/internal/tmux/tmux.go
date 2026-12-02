@@ -277,6 +277,15 @@ const SessionAgentPresetOption = "@rk_ses_agent_preset"
 // workspace's agent preset (one preset name, "" when unset).
 const ServerAgentPresetOption = "@rk_srv_agent_preset"
 
+// WindowAgentPresetOption is a compile-only stub until the tab-level preset lands.
+const WindowAgentPresetOption = "@rk_win_agent_preset"
+
+// SetWindowAgentPreset is a compile-only stub.
+func SetWindowAgentPreset(ctx context.Context, server, windowID, name string) error { return nil }
+
+// UnsetWindowAgentPreset is a compile-only stub.
+func UnsetWindowAgentPreset(ctx context.Context, server, windowID string) error { return nil }
+
 // OriginalTMUX captures the TMUX env var before init() strips it.
 // Package-level var init runs before init(), so this sees the original value.
 // Used by cmd/rk/context.go to restore TMUX in child process environments
@@ -1079,8 +1088,9 @@ type WindowInfo struct {
 	Note string `json:"note,omitempty"`
 	// NoteEpoch is the unix-seconds write time from the note's epoch prefix;
 	// 0 for tolerant-parse notes (text-only, no age shown).
-	NoteEpoch int64      `json:"noteEpoch,omitempty"`
-	Panes     []PaneInfo `json:"panes,omitempty"`
+	NoteEpoch   int64      `json:"noteEpoch,omitempty"`
+	AgentPreset string     `json:"agentPreset,omitempty"`
+	Panes       []PaneInfo `json:"panes,omitempty"`
 }
 
 // tmuxExecServer runs a tmux command targeting the specified server and returns stdout lines (empty lines filtered).

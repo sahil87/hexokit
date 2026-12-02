@@ -29,7 +29,7 @@ func TestRiffSpawnerAsksWtToFetchAndSkipUpstream(t *testing.T) {
 		"esac\n")
 	testutil.WriteStub(t, dir, "tmux", "#!/bin/sh\ncase \"$1\" in\n  -L) shift 2;;\nesac\ncase \"$1\" in\n"+
 		"  new-window) echo '%1';;\n  display-message) echo '@7';;\n  *) exit 0;;\nesac\n")
-	testutil.WriteStub(t, dir, "fab", "#!/bin/sh\nprintf 'command: claude\\nskill_prefix: /\\n'\n")
+	testutil.WriteGig(t, dir, testutil.GigStub{Who: testutil.GigWho{Start: []string{"claude"}}})
 	t.Setenv("PATH", dir)
 
 	s := RiffSpawner{Server: "srv", Run: ExecRunner{}}

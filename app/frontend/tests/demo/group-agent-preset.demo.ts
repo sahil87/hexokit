@@ -85,7 +85,7 @@ test.describe("group-agent-preset demo", () => {
             { name: "discuss", layout: "", paneCount: 1 },
             { name: "blank", layout: "", paneCount: 1 },
           ],
-          tiers: ["default", "doing", "fast", "operator", "review"],
+          roles: ["session", "worker", "review", "quick"],
           agent_presets: PRESETS,
           ...(groupPreset ? { agent_preset_inherited: { name: groupPreset, from: "group" } } : {}),
         },

@@ -261,6 +261,7 @@ type Options struct {
 	// Tier is the fab agent tier resolved for the launcher (`fab agent <tier>
 	// -o yaml`). Empty = the default tier (`fab agent -o yaml`, today's path).
 	Tier string
+	Role string
 	// AgentPreset is the explicit agent-preset pick (a name fab lists, or the
 	// reserved "none"), validated by the caller. Empty falls through to the
 	// target session's, then the server's, agent-preset option. Ignored when
@@ -1321,3 +1322,6 @@ func rollbackWorktree(spec EffectiveSpec, worktreePath string) error {
 	}
 	return nil
 }
+
+// ListRoles is a compile-only stub until the gig role lister lands.
+func ListRoles(ctx context.Context, repoRoot string) []string { return nil }

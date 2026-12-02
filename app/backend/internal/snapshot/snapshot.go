@@ -81,8 +81,9 @@ type Window struct {
 	Owner     string   `json:"owner,omitempty"`
 	// Note is the raw @rk_win_note value ("<unix-epoch>:<text>") — the epoch rides
 	// along so the note's age stays honest across a restore.
-	Note  string `json:"note,omitempty"`
-	Panes []Pane `json:"panes"`
+	Note        string `json:"note,omitempty"`
+	AgentPreset string `json:"agentPreset,omitempty"`
+	Panes       []Pane `json:"panes"`
 }
 
 // Pane is one tmux pane in a snapshot. Command is informational only —

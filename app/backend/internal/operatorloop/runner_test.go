@@ -3,7 +3,6 @@ package operatorloop
 import (
 	"context"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -189,7 +188,7 @@ func TestRunLauncherAndRootResolution(t *testing.T) {
 	calls := stubLaunch(t, r, nil)
 	Run(context.Background(), fire())
 	c := (*calls)[0]
-	if c.cwd != rootDir || gotRoot != rootDir || gotTier != "operator" {
+	if c.cwd != rootDir || gotRoot != rootDir || gotTier != "quick" {
 		t.Errorf("cwd=%q root=%q tier=%q", c.cwd, gotRoot, gotTier)
 	}
 	if !strings.HasSuffix(c.shellCmd, `'sh' '-c' 'fab-resolved -p'`) {
@@ -322,21 +321,20 @@ func TestDefaultWrapperBinaryIsTheRunningExecutable(t *testing.T) {
 }
 
 // TestRunCarriesTheWorkspaceAgentPreset: the ladder runs for the hidden
-// operator session on the fired server, and its name reaches the headless
-// resolver and the run window's env; with no name the window gets no env.
+// operator session on the fired server and its name reaches the headless
+// resolver as the gig preset; the run window itself carries no environment.
 func TestRunCarriesTheWorkspaceAgentPreset(t *testing.T) {
 	for _, tc := range []struct {
 		name, preset string
-		wantEnv      []string
 	}{
-		{"preset set", "codex-review", []string{"FAB_AGENT_PRESET=codex-review"}},
-		{"none resolved", "", nil},
+		{"preset set", "codex-review"},
+		{"none resolved", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newRig(t)
 			r.addNoteItem("a")
 			checkFn = changedCheck("a")
-			var ladderServer, ladderSession, gotPreset string
+			var ladderServer, ladderSession, gotPreset, gotRole string
 			resolvePresetFn = func(_ context.Context, explicit, server, session, _ string) string {
 				if explicit != "" {
 					t.Errorf("explicit pick = %q, want none", explicit)
@@ -344,9 +342,9 @@ func TestRunCarriesTheWorkspaceAgentPreset(t *testing.T) {
 				ladderServer, ladderSession = server, session
 				return tc.preset
 			}
-			resolveLauncherFn = func(_ context.Context, _, _, preset string) string {
-				gotPreset = preset
-				return "fab-resolved -p"
+			resolveLauncherFn = func(_ context.Context, _, role, preset string) string {
+				gotRole, gotPreset = role, preset
+				return "gig-resolved -p"
 			}
 			calls := stubLaunch(t, r, nil)
 			Run(context.Background(), fire())
@@ -356,8 +354,11 @@ func TestRunCarriesTheWorkspaceAgentPreset(t *testing.T) {
 			if gotPreset != tc.preset {
 				t.Errorf("headless resolver preset = %q, want %q", gotPreset, tc.preset)
 			}
-			if got := (*calls)[0].env; !reflect.DeepEqual(got, tc.wantEnv) {
-				t.Errorf("run window env = %v, want %v", got, tc.wantEnv)
+			if gotRole != "quick" {
+				t.Errorf("headless resolver role = %q, want quick", gotRole)
+			}
+			if got := (*calls)[0].env; len(got) != 0 {
+				t.Errorf("run window env = %v, want none (no FAB_AGENT_PRESET)", got)
 			}
 		})
 	}

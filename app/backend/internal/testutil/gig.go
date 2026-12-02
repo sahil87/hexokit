@@ -1,0 +1,196 @@
+package testutil
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// GigWho describes the `result` of a canned `gig who --json` envelope.
+// Zero values give a plain Claude session: start `claude`, run `claude -p`,
+// stdin prompt, skill prefix "/", headless capable.
+type GigWho struct {
+	Start       []string
+	Run         []string
+	NoRun       bool
+	Prompt      string
+	Env         map[string]string
+	SkillPrefix string
+	// Raw replaces the whole stdout when non-empty (malformed-envelope cases).
+	Raw string
+}
+
+// JSON renders the schema-1 envelope `gig who --json` prints.
+func (w GigWho) JSON() string {
+	if w.Raw != "" {
+		return w.Raw
+	}
+	start, run, prompt, prefix := w.Start, w.Run, w.Prompt, w.SkillPrefix
+	if start == nil {
+		start = []string{"claude", "--dangerously-skip-permissions"}
+	}
+	if run == nil && !w.NoRun {
+		run = []string{"claude", "-p", "--dangerously-skip-permissions"}
+	}
+	if prompt == "" {
+		prompt = "stdin"
+	}
+	if prefix == "" {
+		prefix = "/"
+	}
+	env := w.Env
+	if env == nil {
+		env = map[string]string{}
+	}
+	doc := map[string]any{
+		"schema": 1,
+		"result": map[string]any{
+			"cli":         "claude",
+			"command":     map[string]any{"start": start, "run": run, "prompt": prompt},
+			"env":         env,
+			"can":         map[string]any{"run": !w.NoRun},
+			"skill_prefix": prefix,
+		},
+		"sources":  []any{},
+		"warnings": []any{},
+	}
+	out, _ := json.Marshal(doc)
+	return string(out)
+}
+
+// GigStub configures the fake `gig` binary WriteGig installs.
+type GigStub struct {
+	// Who is the stdout of `gig who`; a zero GigWho prints a plain Claude session.
+	Who GigWho
+	// WhoExit makes `gig who` exit with this code (stdout empty) when non-zero.
+	WhoExit int
+	// FailPreset makes `gig who` exit 1 with gig's error envelope whenever
+	// `--preset <FailPreset>` is among its arguments.
+	FailPreset string
+	// RoleLs is the stdout of `gig role ls`; RoleLsExit makes it fail.
+	RoleLs     string
+	RoleLsExit int
+	// HookLs is the stdout of `gig hook ls`; HookLsExit makes it fail.
+	HookLs     string
+	HookLsExit int
+	// HookAddExit and HookRmExit make `gig hook add` / `gig hook rm` fail with a
+	// message on stderr.
+	HookAddExit int
+	HookRmExit  int
+}
+
+// GigCall is one recorded invocation of the fake gig.
+type GigCall struct {
+	Argv []string
+	Cwd  string
+	// Env holds TMUX_PANE, TMUX and FAB_AGENT_PRESET as the process saw them;
+	// a variable that was unset is absent.
+	Env map[string]string
+}
+
+var gigRecordedEnv = []string{"TMUX_PANE", "TMUX", "FAB_AGENT_PRESET"}
+
+// WriteGig writes an executable fake `gig` into dir and returns the path of
+// the log it appends one block per invocation to (read it with ReadGigCalls).
+// The script never touches the real ~/.config/gig.
+func WriteGig(t *testing.T, dir string, g GigStub) string {
+	t.Helper()
+	write := func(name, content string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+	}
+	log := filepath.Join(dir, "gig-calls.log")
+	write("gig-who.json", g.Who.JSON())
+	write("gig-role-ls.json", g.RoleLs)
+	write("gig-hook-ls.json", g.HookLs)
+
+	var b strings.Builder
+	b.WriteString("#!/bin/sh\n")
+	b.WriteString("D=" + shQuote(dir) + "\n")
+	b.WriteString("{\n  echo '--CALL--'\n  for a in \"$@\"; do printf 'A:%s\\n' \"$a\"; done\n  printf 'CWD:%s\\n' \"$(pwd)\"\n")
+	for _, name := range gigRecordedEnv {
+		b.WriteString("  [ -n \"${" + name + "+x}\" ] && printf 'E:" + name + "=%s\\n' \"$" + name + "\"\n")
+	}
+	b.WriteString("} >> " + shQuote(log) + "\n")
+	b.WriteString("case \"$1\" in\n")
+	b.WriteString("  who)\n")
+	if g.FailPreset != "" {
+		b.WriteString("    prev=''; for a in \"$@\"; do if [ \"$prev\" = '--preset' ] && [ \"$a\" = " + shQuote(g.FailPreset) + " ]; then\n")
+		b.WriteString("      printf '%s\\n' '{\"schema\":1,\"error\":{\"code\":\"operational\",\"message\":\"unknown preset\"}}'; echo 'unknown preset' >&2; exit 1; fi; prev=\"$a\"; done\n")
+	}
+	if g.WhoExit != 0 {
+		b.WriteString("    echo 'gig: who failed' >&2; exit " + itoa(g.WhoExit) + " ;;\n")
+	} else {
+		b.WriteString("    cat \"$D/gig-who.json\"; echo; exit 0 ;;\n")
+	}
+	b.WriteString("  role)\n")
+	if g.RoleLsExit != 0 {
+		b.WriteString("    echo 'gig: role ls failed' >&2; exit " + itoa(g.RoleLsExit) + " ;;\n")
+	} else {
+		b.WriteString("    cat \"$D/gig-role-ls.json\"; echo; exit 0 ;;\n")
+	}
+	b.WriteString("  hook)\n    case \"$2\" in\n")
+	if g.HookLsExit != 0 {
+		b.WriteString("      ls) echo 'gig: hook ls failed' >&2; exit " + itoa(g.HookLsExit) + " ;;\n")
+	} else {
+		b.WriteString("      ls) cat \"$D/gig-hook-ls.json\"; echo; exit 0 ;;\n")
+	}
+	b.WriteString("      add) echo 'gig: hook add refused' >&2; exit " + itoa(g.HookAddExit) + " ;;\n")
+	b.WriteString("      rm) echo 'gig: hook rm refused' >&2; exit " + itoa(g.HookRmExit) + " ;;\n")
+	b.WriteString("    esac ;;\n")
+	b.WriteString("esac\nexit 0\n")
+	WriteStub(t, dir, "gig", b.String())
+	return log
+}
+
+// ReadGigCalls parses the log WriteGig returned, in call order. A missing log
+// is zero calls.
+func ReadGigCalls(t *testing.T, log string) []GigCall {
+	t.Helper()
+	data, err := os.ReadFile(log)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		t.Fatalf("read gig log: %v", err)
+	}
+	var calls []GigCall
+	var cur *GigCall
+	for _, line := range strings.Split(string(data), "\n") {
+		switch {
+		case line == "--CALL--":
+			calls = append(calls, GigCall{Env: map[string]string{}})
+			cur = &calls[len(calls)-1]
+		case cur == nil:
+		case strings.HasPrefix(line, "A:"):
+			cur.Argv = append(cur.Argv, strings.TrimPrefix(line, "A:"))
+		case strings.HasPrefix(line, "CWD:"):
+			cur.Cwd = strings.TrimPrefix(line, "CWD:")
+		case strings.HasPrefix(line, "E:"):
+			k, v, _ := strings.Cut(strings.TrimPrefix(line, "E:"), "=")
+			cur.Env[k] = v
+		}
+	}
+	return calls
+}
+
+// GigOnPath installs the fake gig in a fresh temp dir that REPLACES PATH, so
+// nothing else (including a real gig) is reachable, and returns its call log.
+// Callers that also need tmux or wt stubs write them into the returned dir.
+func GigOnPath(t *testing.T, g GigStub) (dir, log string) {
+	t.Helper()
+	dir = t.TempDir()
+	log = WriteGig(t, dir, g)
+	t.Setenv("PATH", dir)
+	return dir, log
+}
+
+func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+
+func itoa(n int) string {
+	b, _ := json.Marshal(n)
+	return string(b)
+}

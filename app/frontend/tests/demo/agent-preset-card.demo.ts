@@ -90,7 +90,7 @@ test.describe("agent-preset-card demo", () => {
       }),
     );
     await page.route("**/api/riff/presets*", (route) =>
-      route.fulfill({ json: { riff_presets: [], tiers: [], agent_presets: PRESETS } }),
+      route.fulfill({ json: { riff_presets: [], roles: [], agent_presets: PRESETS } }),
     );
     await page.route("**/api/sessions/dev/agent-preset*", async (route) => {
       const body = route.request().postDataJSON() as { agent_preset: string | null };

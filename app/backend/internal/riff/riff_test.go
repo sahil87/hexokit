@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 
@@ -172,332 +171,6 @@ func TestResolveWindowName(t *testing.T) {
 	}
 }
 
-// TestParseFabAgentOutput covers the pure post-processing seam for the legacy
-// `fab agent --print` retry inside ResolveAgent's fallback ladder. Pure — no
-// subprocess. A trimmed multi-line result is malformed (a valid session command
-// is one line).
-func TestParseFabAgentOutput(t *testing.T) {
-	cases := []struct {
-		name   string
-		stdout string
-		err    error
-		want   string
-		wantOK bool
-	}{
-		{
-			name:   "single line returns launcher",
-			stdout: "claude --dangerously-skip-permissions --effort xhigh\n",
-			err:    nil,
-			want:   "claude --dangerously-skip-permissions --effort xhigh",
-			wantOK: true,
-		},
-		{
-			name:   "leading and trailing whitespace trimmed",
-			stdout: "   claude --model x   \n\n",
-			err:    nil,
-			want:   "claude --model x",
-			wantOK: true,
-		},
-		{
-			name:   "shell substitution preserved",
-			stdout: "claude --dangerously-skip-permissions -n \"$(basename \"$(pwd)\")\"\n",
-			err:    nil,
-			want:   `claude --dangerously-skip-permissions -n "$(basename "$(pwd)")"`,
-			wantOK: true,
-		},
-		{
-			name:   "exec error falls back",
-			stdout: "some output",
-			err:    errTestFail,
-			want:   "",
-			wantOK: false,
-		},
-		{
-			name:   "empty stdout falls back",
-			stdout: "",
-			err:    nil,
-			want:   "",
-			wantOK: false,
-		},
-		{
-			name:   "whitespace-only stdout falls back",
-			stdout: "   \n\t\n",
-			err:    nil,
-			want:   "",
-			wantOK: false,
-		},
-		{
-			name:   "multi-line stdout is malformed and falls back",
-			stdout: "claude --flag\nextra noise line\n",
-			err:    nil,
-			want:   "",
-			wantOK: false,
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got, ok := parseFabAgentOutput(tc.stdout, tc.err)
-			if ok != tc.wantOK {
-				t.Fatalf("parseFabAgentOutput(%q, %v) ok = %v, want %v", tc.stdout, tc.err, ok, tc.wantOK)
-			}
-			if got != tc.want {
-				t.Errorf("parseFabAgentOutput(%q, %v) = %q, want %q", tc.stdout, tc.err, got, tc.want)
-			}
-		})
-	}
-}
-
-// TestFabAgentArgs covers the pure argv seam: an empty tier drops the positional
-// (today's default-tier path), a named tier inserts it before --print.
-func TestFabAgentArgs(t *testing.T) {
-	cases := []struct {
-		name string
-		tier string
-		want []string
-	}{
-		{name: "empty tier → no positional", tier: "", want: []string{"agent", "--print"}},
-		{name: "named tier → positional", tier: "doing", want: []string{"agent", "doing", "--print"}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := fabAgentArgs(tc.tier); !reflect.DeepEqual(got, tc.want) {
-				t.Errorf("fabAgentArgs(%q) = %#v, want %#v", tc.tier, got, tc.want)
-			}
-		})
-	}
-}
-
-// TestFabAgentYAMLArgs covers the `-o yaml` argv seam: same positional-tier
-// rule as fabAgentArgs, with the output-format flag pair appended.
-func TestFabAgentYAMLArgs(t *testing.T) {
-	cases := []struct {
-		name string
-		tier string
-		want []string
-	}{
-		{name: "empty tier → no positional", tier: "", want: []string{"agent", "-o", "yaml"}},
-		{name: "named tier → positional", tier: "doing", want: []string{"agent", "doing", "-o", "yaml"}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := fabAgentYAMLArgs(tc.tier); !reflect.DeepEqual(got, tc.want) {
-				t.Errorf("fabAgentYAMLArgs(%q) = %#v, want %#v", tc.tier, got, tc.want)
-			}
-		})
-	}
-}
-
-// TestParseFabAgentYAML covers the pure post-processing seam for ResolveAgent's
-// `fab agent -o yaml` call: top-level `command`/`skill_prefix` extraction with
-// nested keys ignored and the missing-prefix → "/" default. Pure — no
-// subprocess.
-func TestParseFabAgentYAML(t *testing.T) {
-	cases := []struct {
-		name   string
-		stdout string
-		err    error
-		want   ResolvedAgent
-		wantOK bool
-	}{
-		{
-			name:   "command and skill_prefix parse",
-			stdout: "selector: default\nprovider: codex\ncommand: codex --yolo\nskill_prefix: $\n",
-			want:   ResolvedAgent{Launcher: "codex --yolo", SkillPrefix: "$"},
-			wantOK: true,
-		},
-		{
-			name:   "skill_prefix absent reads as slash (older fab)",
-			stdout: "provider: claude\ncommand: claude --model x\n",
-			want:   ResolvedAgent{Launcher: "claude --model x", SkillPrefix: "/"},
-			wantOK: true,
-		},
-		{
-			name:   "command value is verbatim — quotes and substitution preserved",
-			stdout: `command: claude -n "$(basename "$(pwd)")" --model x --effort high` + "\nskill_prefix: /\n",
-			want:   ResolvedAgent{Launcher: `claude -n "$(basename "$(pwd)")" --model x --effort high`, SkillPrefix: "/"},
-			wantOK: true,
-		},
-		{
-			name: "nested keys are ignored (dispatch.command cannot shadow the top level)",
-			stdout: "command: claude --model x\n" +
-				"dispatch:\n" +
-				"    rung: pane\n" +
-				"    command: nested-must-not-win\n" +
-				"skill_prefix: /\n",
-			want:   ResolvedAgent{Launcher: "claude --model x", SkillPrefix: "/"},
-			wantOK: true,
-		},
-		{
-			name:   "exec error falls back",
-			stdout: "command: claude\n",
-			err:    errTestFail,
-			wantOK: false,
-		},
-		{
-			name:   "empty stdout falls back",
-			stdout: "",
-			wantOK: false,
-		},
-		{
-			name:   "no command key falls back",
-			stdout: "provider: claude\nskill_prefix: /\n",
-			wantOK: false,
-		},
-		{
-			name:   "empty command value falls back",
-			stdout: "command: \nskill_prefix: /\n",
-			wantOK: false,
-		},
-		{
-			name:   "key without a value separator is not a match",
-			stdout: "command:\nskill_prefix: /\n",
-			wantOK: false,
-		},
-		{
-			name:   "empty skill_prefix value keeps the slash default",
-			stdout: "command: claude\nskill_prefix: \n",
-			want:   ResolvedAgent{Launcher: "claude", SkillPrefix: "/"},
-			wantOK: true,
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got, ok := parseFabAgentYAML(tc.stdout, tc.err)
-			if ok != tc.wantOK {
-				t.Fatalf("parseFabAgentYAML(%q, %v) ok = %v, want %v", tc.stdout, tc.err, ok, tc.wantOK)
-			}
-			if got != tc.want {
-				t.Errorf("parseFabAgentYAML(%q, %v) = %+v, want %+v", tc.stdout, tc.err, got, tc.want)
-			}
-		})
-	}
-}
-
-// TestResolveLauncher_StubFab exercises ResolveAgent/ResolveLauncher end-to-end
-// by staging a stub `fab` executable on a temp-dir PATH. Covers the `-o yaml`
-// success path (default AND named tier, with and without skill_prefix), the
-// legacy `--print` retry for a fab that rejects `-o`, the non-zero exit
-// fallback, and the fab-absent fallback. repoRoot is passed as "" so no Dir is
-// set (the stub ignores cwd).
-func TestResolveLauncher_StubFab(t *testing.T) {
-	t.Run("stub fab prints YAML (default tier)", func(t *testing.T) {
-		dir := stubFab(t, "#!/bin/sh\nprintf 'command: %s\\nskill_prefix: %s\\n' 'stub-launcher --effort xhigh' '/'\n")
-		t.Setenv("PATH", dir)
-		want := ResolvedAgent{Launcher: "stub-launcher --effort xhigh", SkillPrefix: "/"}
-		if got := ResolveAgent(context.Background(), "", "", ""); got != want {
-			t.Errorf("ResolveAgent() = %+v, want %+v", got, want)
-		}
-		if got := ResolveLauncher(context.Background(), "", "", ""); got != want.Launcher {
-			t.Errorf("ResolveLauncher() = %q, want %q", got, want.Launcher)
-		}
-	})
-
-	t.Run("codex YAML carries the $ skill prefix", func(t *testing.T) {
-		dir := stubFab(t, "#!/bin/sh\nprintf 'command: %s\\nskill_prefix: %s\\n' 'codex --yolo' '$'\n")
-		t.Setenv("PATH", dir)
-		want := ResolvedAgent{Launcher: "codex --yolo", SkillPrefix: "$"}
-		if got := ResolveAgent(context.Background(), "", "", ""); got != want {
-			t.Errorf("ResolveAgent() = %+v, want %+v", got, want)
-		}
-	})
-
-	t.Run("YAML without skill_prefix reads as slash", func(t *testing.T) {
-		dir := stubFab(t, "#!/bin/sh\nprintf 'command: %s\\n' 'claude --model x'\n")
-		t.Setenv("PATH", dir)
-		want := ResolvedAgent{Launcher: "claude --model x", SkillPrefix: "/"}
-		if got := ResolveAgent(context.Background(), "", "", ""); got != want {
-			t.Errorf("ResolveAgent() = %+v, want %+v", got, want)
-		}
-	})
-
-	t.Run("named tier passes the positional to fab", func(t *testing.T) {
-		// The stub echoes its args as the YAML command so we can assert the tier
-		// positional reaches fab as `agent <tier> -o yaml`.
-		dir := stubFab(t, "#!/bin/sh\nprintf 'command: args: %s\\nskill_prefix: /\\n' \"$*\"\n")
-		t.Setenv("PATH", dir)
-		got := ResolveAgent(context.Background(), "", "doing", "")
-		if want := "args: agent doing -o yaml"; got.Launcher != want {
-			t.Errorf("ResolveAgent(tier=doing).Launcher = %q, want %q", got.Launcher, want)
-		}
-	})
-
-	t.Run("legacy fab rejecting -o retries --print", func(t *testing.T) {
-		// A fab predating `-o yaml`: non-zero on any -o argv, the resolved
-		// launcher on --print. The ladder must retry --print and keep the
-		// configured launcher rather than degrading to DefaultLauncher.
-		dir := stubFab(t, "#!/bin/sh\nfor a in \"$@\"; do if [ \"$a\" = \"-o\" ]; then exit 1; fi; done\nprintf '%s\\n' 'legacy-launcher --print'\n")
-		t.Setenv("PATH", dir)
-		want := ResolvedAgent{Launcher: "legacy-launcher --print", SkillPrefix: "/"}
-		if got := ResolveAgent(context.Background(), "", "doing", ""); got != want {
-			t.Errorf("ResolveAgent() = %+v, want %+v", got, want)
-		}
-	})
-
-	t.Run("stub fab exits non-zero falls back", func(t *testing.T) {
-		dir := stubFab(t, "#!/bin/sh\necho boom >&2\nexit 1\n")
-		t.Setenv("PATH", dir)
-		if got := ResolveAgent(context.Background(), "", "", ""); got != defaultResolvedAgent {
-			t.Errorf("ResolveAgent() = %+v, want %+v (fallback)", got, defaultResolvedAgent)
-		}
-	})
-
-	t.Run("fab absent from PATH falls back", func(t *testing.T) {
-		t.Setenv("PATH", t.TempDir())
-		if got := ResolveAgent(context.Background(), "", "doing", ""); got != defaultResolvedAgent {
-			t.Errorf("ResolveAgent() = %+v, want %+v (fallback)", got, defaultResolvedAgent)
-		}
-		if got := ResolveLauncher(context.Background(), "", "doing", ""); got != DefaultLauncher {
-			t.Errorf("ResolveLauncher() = %q, want %q (fallback)", got, DefaultLauncher)
-		}
-	})
-}
-
-// TestResolveHeadlessAgent_StubFab: `fab agent <tier> --headless -o yaml`
-// resolves the launcher; every failure falls back to DefaultHeadlessLauncher.
-func TestResolveHeadlessAgent_StubFab(t *testing.T) {
-	t.Run("stub fab prints YAML", func(t *testing.T) {
-		dir := stubFab(t, "#!/bin/sh\nprintf 'selector: operator\\ncommand: %s\\ndispatch:\\n    command: %s\\n' 'claude -p --model x' 'pane-launcher'\n")
-		t.Setenv("PATH", dir)
-		if got := ResolveHeadlessAgent(context.Background(), "", "operator", ""); got != "claude -p --model x" {
-			t.Errorf("ResolveHeadlessAgent() = %q", got)
-		}
-	})
-
-	t.Run("tier and --headless reach fab", func(t *testing.T) {
-		dir := stubFab(t, "#!/bin/sh\nprintf 'command: args: %s\\n' \"$*\"\n")
-		t.Setenv("PATH", dir)
-		if got, want := ResolveHeadlessAgent(context.Background(), "", "operator", ""), "args: agent operator --headless -o yaml"; got != want {
-			t.Errorf("ResolveHeadlessAgent() = %q, want %q", got, want)
-		}
-	})
-
-	t.Run("non-zero exit falls back", func(t *testing.T) {
-		dir := stubFab(t, "#!/bin/sh\nexit 1\n")
-		t.Setenv("PATH", dir)
-		if got := ResolveHeadlessAgent(context.Background(), "", "operator", ""); got != DefaultHeadlessLauncher {
-			t.Errorf("ResolveHeadlessAgent() = %q, want default", got)
-		}
-	})
-
-	t.Run("no command key falls back", func(t *testing.T) {
-		dir := stubFab(t, "#!/bin/sh\nprintf 'provider: claude\\n'\n")
-		t.Setenv("PATH", dir)
-		if got := ResolveHeadlessAgent(context.Background(), "", "operator", ""); got != DefaultHeadlessLauncher {
-			t.Errorf("ResolveHeadlessAgent() = %q, want default", got)
-		}
-	})
-
-	t.Run("fab absent falls back", func(t *testing.T) {
-		t.Setenv("PATH", t.TempDir())
-		if got := ResolveHeadlessAgent(context.Background(), "", "", ""); got != DefaultHeadlessLauncher {
-			t.Errorf("ResolveHeadlessAgent() = %q, want default", got)
-		}
-		if DefaultHeadlessLauncher != "claude -p --dangerously-skip-permissions" {
-			t.Errorf("DefaultHeadlessLauncher = %q", DefaultHeadlessLauncher)
-		}
-	})
-}
-
 // TestBuildWtCreateArgs covers the worktree argv: every create carries `--json`;
 // an empty name yields the plain `create --json --non-interactive --open skip` argv; a name in worktree mode
 // prepends `--name <name>`; a name in checkout mode is defensively ignored
@@ -622,15 +295,6 @@ func TestBuildWtCreateArgs(t *testing.T) {
 	}
 }
 
-// stubFab writes an executable `fab` script into a fresh temp dir and returns
-// that dir (suitable as a PATH override).
-func stubFab(t *testing.T, script string) string {
-	t.Helper()
-	dir := t.TempDir()
-	testutil.WriteStub(t, dir, "fab", script)
-	return dir
-}
-
 // TestSpawn_WhereModes exercises the Spawn isolation branch end-to-end against
 // stub `wt`/`tmux`/`fab` executables on a temp-dir PATH. It asserts the two facts
 // the checkout branch (T003/T010) is responsible for:
@@ -662,7 +326,7 @@ func TestSpawn_WhereModes(t *testing.T) {
 		testutil.WriteStub(t, dir, "wt", "#!/bin/sh\n: > "+wtCalled+"\necho 'wt should not be called in checkout mode' >&2\nexit 1\n")
 		testutil.WriteStub(t, dir, "tmux", stubTmuxScript(newWindowLog))
 		// fab resolves the launcher; a plain single-line print keeps ResolveLauncher happy.
-		testutil.WriteStub(t, dir, "fab", "#!/bin/sh\necho 'claude'\n")
+		testutil.WriteGig(t, dir, testutil.GigStub{Who: testutil.GigWho{Start: strings.Fields("claude")}})
 		t.Setenv("PATH", dir)
 
 		res, err := Spawn(context.Background(), Options{
@@ -703,7 +367,7 @@ func TestSpawn_WhereModes(t *testing.T) {
 		// The marker uses shell redirection (not `touch`) — PATH is stub-only.
 		testutil.WriteStub(t, dir, "wt", wtStubScript(worktree, ": > "+wtCalled, ""))
 		testutil.WriteStub(t, dir, "tmux", stubTmuxScript(newWindowLog))
-		testutil.WriteStub(t, dir, "fab", "#!/bin/sh\necho 'claude'\n")
+		testutil.WriteGig(t, dir, testutil.GigStub{Who: testutil.GigWho{Start: strings.Fields("claude")}})
 		t.Setenv("PATH", dir)
 
 		res, err := Spawn(context.Background(), Options{
@@ -740,7 +404,7 @@ func TestSpawn_PrepareWorktreeFailureRollsBack(t *testing.T) {
 	deleteLog := filepath.Join(dir, "wt-delete.log")
 	testutil.WriteStub(t, dir, "wt", wtStubScript(worktree, "", `echo "$*" >> `+deleteLog))
 	testutil.WriteStub(t, dir, "tmux", stubTmuxScript(newWindowLog))
-	testutil.WriteStub(t, dir, "fab", "#!/bin/sh\necho 'claude'\n")
+	testutil.WriteGig(t, dir, testutil.GigStub{Who: testutil.GigWho{Start: strings.Fields("claude")}})
 	t.Setenv("PATH", dir)
 
 	var gotPath string
@@ -948,7 +612,7 @@ func TestSpawn_ResumeForkNonClaudeLauncher(t *testing.T) {
 	testutil.WriteStub(t, dir, "wt", "#!/bin/sh\n: > "+wtCalled+"\nexit 1\n")
 	testutil.WriteStub(t, dir, "tmux", "#!/bin/sh\n: > "+tmuxCalled+"\nexit 1\n")
 	// The repo's default tier resolves a NON-claude launcher.
-	testutil.WriteStub(t, dir, "fab", "#!/bin/sh\necho 'codex --yolo'\n")
+	testutil.WriteGig(t, dir, testutil.GigStub{Who: testutil.GigWho{Start: strings.Fields("codex --yolo")}})
 	t.Setenv("PATH", dir)
 
 	_, err := Spawn(context.Background(), Options{
@@ -1019,7 +683,7 @@ func TestSpawn_ResumeFork(t *testing.T) {
 	wtCalled := filepath.Join(dir, "wt-called")
 	testutil.WriteStub(t, dir, "wt", "#!/bin/sh\n: > "+wtCalled+"\nexit 1\n")
 	testutil.WriteStub(t, dir, "tmux", stubTmuxScript(newWindowLog))
-	testutil.WriteStub(t, dir, "fab", "#!/bin/sh\necho 'claude --dangerously-skip-permissions'\n")
+	testutil.WriteGig(t, dir, testutil.GigStub{Who: testutil.GigWho{Start: strings.Fields("claude --dangerously-skip-permissions")}})
 	t.Setenv("PATH", dir)
 
 	res, err := Spawn(context.Background(), Options{
@@ -1074,7 +738,7 @@ func TestSpawn_ResumePlain(t *testing.T) {
 	newWindowLog := filepath.Join(dir, "new-window.log")
 
 	testutil.WriteStub(t, dir, "tmux", stubTmuxScript(newWindowLog))
-	testutil.WriteStub(t, dir, "fab", "#!/bin/sh\necho 'claude --dangerously-skip-permissions'\n")
+	testutil.WriteGig(t, dir, testutil.GigStub{Who: testutil.GigWho{Start: strings.Fields("claude --dangerously-skip-permissions")}})
 	t.Setenv("PATH", dir)
 
 	_, err := Spawn(context.Background(), Options{
@@ -1754,7 +1418,7 @@ func TestSpawn_PresetFromSettings(t *testing.T) {
 		}
 		newWindowLog = filepath.Join(dir, "new-window.log")
 		testutil.WriteStub(t, dir, "tmux", stubTmuxScript(newWindowLog))
-		testutil.WriteStub(t, dir, "fab", "#!/bin/sh\necho 'claude'\n")
+		testutil.WriteGig(t, dir, testutil.GigStub{Who: testutil.GigWho{Start: strings.Fields("claude")}})
 		t.Setenv("PATH", dir)
 		stubLoadRiffPresets(t, userPresets)
 		return repoRoot, newWindowLog
@@ -1853,61 +1517,6 @@ func TestParsePaneID(t *testing.T) {
 				t.Errorf("parsePaneID(%q) = %q, want %q", tc.in, got, tc.want)
 			}
 		})
-	}
-}
-
-// With a preset every pane of the tab is created with `-e FAB_AGENT_PRESET=…`
-// placed before the shell command; without one the argv carries no `-e` at all
-// (the unchanged-when-unset goldens are the sibling subtests above).
-func TestBuildSpawnArgvsAgentPreset(t *testing.T) {
-	worktree, name := "/tmp/wt/alpha", "riff-alpha"
-	spec := EffectiveSpec{
-		Panes:       []PaneSpec{{Kind: PaneKindSkill, Value: "/a"}, {Kind: PaneKindCmd, Value: "just dev"}},
-		Layout:      "even-horizontal",
-		Launcher:    "claude",
-		Session:     "work",
-		AgentPreset: "codex-workers",
-	}
-	got := buildSpawnArgvs(worktree, name, spec)
-	if len(got) != 3 {
-		t.Fatalf("got %d argvs, want new-window + split-window + select-layout", len(got))
-	}
-	wantNew := []string{"new-window", "-t", "=work:", "-n", name, "-c", worktree,
-		"-e", "FAB_AGENT_PRESET=codex-workers", taskPaneShellString(spec.Launcher, spec.Panes[0])}
-	if !reflect.DeepEqual(got[0], wantNew) {
-		t.Errorf("new-window =\n  %#v\nwant\n  %#v", got[0], wantNew)
-	}
-	wantSplit := []string{"split-window", "-h", "-t", "=work:" + name, "-c", worktree,
-		"-e", "FAB_AGENT_PRESET=codex-workers", paneShellString(spec.Launcher, spec.Panes[1])}
-	if !reflect.DeepEqual(got[1], wantSplit) {
-		t.Errorf("split-window =\n  %#v\nwant\n  %#v", got[1], wantSplit)
-	}
-	for _, argv := range got[2:] {
-		if argv[0] != "select-layout" || slices.Contains(argv, "-e") {
-			t.Errorf("select-layout argv = %v, want no env", argv)
-		}
-	}
-
-	spec.AgentPreset = ""
-	for _, argv := range buildSpawnArgvs(worktree, name, spec) {
-		if slices.Contains(argv, "-e") {
-			t.Errorf("no preset, but argv carries -e: %v", argv)
-		}
-	}
-}
-
-func TestBuildNewWindowCaptureArgsAgentPreset(t *testing.T) {
-	spec := EffectiveSpec{
-		Panes:       []PaneSpec{{Kind: PaneKindSkill, Value: "/fab-discuss"}},
-		Launcher:    "claude",
-		Session:     "work",
-		AgentPreset: "codex-review",
-	}
-	got := buildNewWindowCaptureArgs("/tmp/wt/alpha", "riff-alpha", spec)
-	want := []string{"new-window", "-P", "-F", "#{pane_id}", "-t", "=work:", "-n", "riff-alpha", "-c", "/tmp/wt/alpha",
-		"-e", "FAB_AGENT_PRESET=codex-review", taskPaneShellString("claude", spec.Panes[0])}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("buildNewWindowCaptureArgs =\n  %#v\nwant\n  %#v", got, want)
 	}
 }
 
@@ -2144,7 +1753,7 @@ func TestSpawn_ProviderFork(t *testing.T) {
 			wtCalled := filepath.Join(dir, "wt-called")
 			testutil.WriteStub(t, dir, "wt", "#!/bin/sh\n: > "+wtCalled+"\nexit 1\n")
 			testutil.WriteStub(t, dir, "tmux", stubTmuxScript(newWindowLog))
-			testutil.WriteStub(t, dir, "fab", "#!/bin/sh\necho '"+tc.launcher+"'\n")
+			testutil.WriteGig(t, dir, testutil.GigStub{Who: testutil.GigWho{Start: strings.Fields(tc.launcher)}})
 			t.Setenv("PATH", dir)
 
 			res, err := Spawn(context.Background(), Options{
@@ -2225,7 +1834,7 @@ func TestSpawnObservedRecordsPaneBeforeLaterFailure(t *testing.T) {
 			log := filepath.Join(dir, "new-window.log")
 			script := strings.Replace(stubTmuxScript(log), "select-pane) exit 0", "select-pane) exit 1", 1)
 			testutil.WriteStub(t, dir, "tmux", script)
-			testutil.WriteStub(t, dir, "fab", "#!/bin/sh\necho 'claude'\n")
+			testutil.WriteGig(t, dir, testutil.GigStub{Who: testutil.GigWho{Start: strings.Fields("claude")}})
 			t.Setenv("PATH", dir)
 			calls := 0
 			_, err := SpawnObserved(context.Background(), Options{RepoRoot: root, Where: "checkout"}, nil, func(_ context.Context, w OpenedWindow) error {
@@ -2260,7 +1869,7 @@ func TestSpawn_PrepareFailureReportsRollbackFailure(t *testing.T) {
 	newWindowLog := filepath.Join(dir, "new-window.log")
 	testutil.WriteStub(t, dir, "wt", wtStubScript(worktree, "", `echo 'cannot delete worktree' >&2; exit 1`))
 	testutil.WriteStub(t, dir, "tmux", stubTmuxScript(newWindowLog))
-	testutil.WriteStub(t, dir, "fab", "#!/bin/sh\necho 'claude'\n")
+	testutil.WriteGig(t, dir, testutil.GigStub{Who: testutil.GigWho{Start: strings.Fields("claude")}})
 	t.Setenv("PATH", dir)
 	_, err := SpawnPrepared(context.Background(), Options{RepoRoot: t.TempDir()}, func(context.Context, string) error { return fmt.Errorf("prepare failed") })
 	if err == nil || !strings.Contains(err.Error(), "prepare failed") || !strings.Contains(err.Error(), "worktree rollback failed") {

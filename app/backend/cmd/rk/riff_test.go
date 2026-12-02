@@ -335,7 +335,7 @@ func riffTargetFixture(t *testing.T) (repoRoot, tmuxLog, wtLog string) {
 		"  list-panes) printf '%s\n' '%20' '%21' ;;\n"+
 		"  *) exit 0 ;;\n"+
 		"esac\n")
-	testutil.WriteStub(t, dir, "fab", "#!/bin/sh\nprintf 'command: claude --dangerously-skip-permissions\\nskill_prefix: /\\n'\n")
+	testutil.WriteGig(t, dir, testutil.GigStub{})
 	t.Setenv("PATH", dir)
 
 	origServer, origSession, origRepo, origJSON := riffServerFlag, riffSessionFlag, riffRepoFlag, riffJSONFlag
@@ -499,7 +499,7 @@ func riffNonGitFixture(t *testing.T) (cwd, binDir, invokedLog string) {
 	}
 	binDir = t.TempDir()
 	invokedLog = filepath.Join(binDir, "invoked.log")
-	for _, name := range []string{"wt", "tmux", "fab"} {
+	for _, name := range []string{"wt", "tmux", "gig"} {
 		testutil.WriteStub(t, binDir, name, "#!/bin/sh\necho "+name+" >> "+invokedLog+"\nexit 1\n")
 	}
 	return cwd, binDir, invokedLog
@@ -655,7 +655,7 @@ func TestRiffPassthroughBoundary(t *testing.T) {
 		"  list-panes) printf '%s\n' '%20' ;;\n"+
 		"  *) exit 0 ;;\n"+
 		"esac\n")
-	testutil.WriteStub(t, dir, "fab", "#!/bin/sh\nprintf 'command: claude --dangerously-skip-permissions\\nskill_prefix: /\\n'\n")
+	testutil.WriteGig(t, dir, testutil.GigStub{})
 	t.Setenv("PATH", dir)
 
 	// -L waives the $TMUX precondition so the test is independent of whether the
@@ -832,15 +832,12 @@ func TestRiffPresetDeprecatedAliases(t *testing.T) {
 }
 
 // agentPresetRiffRun drives runRiff against the stub-binaries fixture with an
-// explicit --agent-preset value and the fab/tmux seams stubbed, returning the
-// run's error plus the tmux and fab-env logs.
-func agentPresetRiffRun(t *testing.T, pick string, presets []fabsysconfig.AgentPreset, listErr error) (err error, tmuxLog, fabEnvLog string) {
+// explicit --agent-preset value and the preset-list/tmux seams stubbed,
+// returning the run's error plus the tmux and gig logs.
+func agentPresetRiffRun(t *testing.T, pick string, presets []fabsysconfig.AgentPreset, listErr error) (err error, tmuxLog, gigLog string) {
 	t.Helper()
 	repoRoot, tmuxLog, _ := riffTargetFixture(t)
-	stubDir := filepath.Dir(tmuxLog)
-	fabEnvLog = filepath.Join(stubDir, "fab-env.log")
-	testutil.WriteStub(t, stubDir, "fab", "#!/bin/sh\nprintf '%s\\n' \"${FAB_AGENT_PRESET-unset}\" >> "+fabEnvLog+"\n"+
-		"printf 'command: claude --dangerously-skip-permissions\\nskill_prefix: /\\n'\n")
+	gigLog = filepath.Join(filepath.Dir(tmuxLog), "gig-calls.log")
 
 	origList, origLadder, origPick := riffListAgentPresetsFn, riffResolveAgentPresetFn, riffAgentPresetFlag
 	riffListAgentPresetsFn = func(context.Context, string) ([]fabsysconfig.AgentPreset, error) { return presets, listErr }
@@ -854,7 +851,24 @@ func agentPresetRiffRun(t *testing.T, pick string, presets []fabsysconfig.AgentP
 	cmd.SetOut(&bytes.Buffer{})
 	cmd.SetErr(&bytes.Buffer{})
 	cmd.SetContext(context.Background())
-	return runRiff(cmd, nil, nil), tmuxLog, fabEnvLog
+	return runRiff(cmd, nil, nil), tmuxLog, gigLog
+}
+
+// gigPresetArgs returns the --preset values the fake gig was asked for, and
+// whether any call carried FAB_AGENT_PRESET.
+func gigPresetArgs(t *testing.T, gigLog string) (presets []string, sawEnv bool) {
+	t.Helper()
+	for _, c := range testutil.ReadGigCalls(t, gigLog) {
+		for i, a := range c.Argv {
+			if a == "--preset" && i+1 < len(c.Argv) {
+				presets = append(presets, c.Argv[i+1])
+			}
+		}
+		if _, ok := c.Env["FAB_AGENT_PRESET"]; ok {
+			sawEnv = true
+		}
+	}
+	return presets, sawEnv
 }
 
 func TestRiffAgentPresetValidation(t *testing.T) {
@@ -874,7 +888,7 @@ func TestRiffAgentPresetValidation(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			err, tmuxLog, fabEnvLog := agentPresetRiffRun(t, tc.pick, tc.presets, tc.listErr)
+			err, tmuxLog, gigLog := agentPresetRiffRun(t, tc.pick, tc.presets, tc.listErr)
 			if err == nil || !strings.Contains(err.Error(), tc.wantMsg) {
 				t.Fatalf("err = %v, want it to contain %q", err, tc.wantMsg)
 			}
@@ -886,7 +900,7 @@ func TestRiffAgentPresetValidation(t *testing.T) {
 			if got != tc.wantCode {
 				t.Errorf("exit code = %d, want %d", got, tc.wantCode)
 			}
-			for _, log := range []string{tmuxLog, fabEnvLog} {
+			for _, log := range []string{tmuxLog, gigLog} {
 				if data, readErr := os.ReadFile(log); readErr == nil {
 					t.Errorf("a subprocess ran despite the rejection: %q", data)
 				}
@@ -895,29 +909,34 @@ func TestRiffAgentPresetValidation(t *testing.T) {
 	}
 }
 
-// A valid pick rides the fab exec env and `-e` on the new window; with neither
-// a pick nor an option the window argv has no `-e` and fab's env is untouched.
+// A valid explicit pick reaches gig as --preset and is stamped on the new tab's
+// option; an inherited name reaches gig but is never stamped; no spawn carries
+// an environment variable.
 func TestRiffAgentPresetPassThrough(t *testing.T) {
 	listed := []fabsysconfig.AgentPreset{{Name: "claude"}, {Name: "codex-review"}}
 
 	t.Run("explicit pick", func(t *testing.T) {
-		err, tmuxLog, fabEnvLog := agentPresetRiffRun(t, "codex-review", listed, nil)
+		err, tmuxLog, gigLog := agentPresetRiffRun(t, "codex-review", listed, nil)
 		if err != nil {
 			t.Fatalf("runRiff: %v", err)
 		}
-		fabEnv, _ := os.ReadFile(fabEnvLog)
-		if got := strings.TrimSpace(string(fabEnv)); got != "codex-review" {
-			t.Errorf("fab saw FAB_AGENT_PRESET=%q, want codex-review", got)
+		presets, sawEnv := gigPresetArgs(t, gigLog)
+		if !reflect.DeepEqual(presets, []string{"codex-review"}) || sawEnv {
+			t.Errorf("gig --preset = %v (env seen: %v), want [codex-review] and no env", presets, sawEnv)
 		}
 		tmuxData, _ := os.ReadFile(tmuxLog)
-		if !strings.Contains(string(tmuxData), "-e FAB_AGENT_PRESET=codex-review ") {
-			t.Errorf("tmux log lacks -e FAB_AGENT_PRESET=codex-review:\n%s", tmuxData)
+		if !strings.Contains(string(tmuxData), "@rk_win_agent_preset codex-review") {
+			t.Errorf("tmux log lacks the tab-option stamp:\n%s", tmuxData)
+		}
+		if strings.Contains(string(tmuxData), "FAB_AGENT_PRESET") || strings.Contains(string(tmuxData), " -e ") {
+			t.Errorf("tmux log carries an env:\n%s", tmuxData)
 		}
 	})
 
-	t.Run("ladder from the caller's session and server", func(t *testing.T) {
+	t.Run("ladder from the caller's session and server is not stamped", func(t *testing.T) {
 		var gotExplicit, gotServer, gotSession string
 		repoRoot, tmuxLog, _ := riffTargetFixture(t)
+		gigLog := filepath.Join(filepath.Dir(tmuxLog), "gig-calls.log")
 		riffResolveAgentPresetFn = func(_ context.Context, explicit, server, session, _ string) string {
 			gotExplicit, gotServer, gotSession = explicit, server, session
 			return "claude"
@@ -937,17 +956,17 @@ func TestRiffAgentPresetPassThrough(t *testing.T) {
 		if gotExplicit != "" || gotServer != "scratch" || (gotSession != "boot" && gotSession != "") {
 			t.Errorf("ladder ran for (%q, %q, %q), want no pick on server scratch and the caller's session", gotExplicit, gotServer, gotSession)
 		}
-		if data, _ := os.ReadFile(tmuxLog); !strings.Contains(string(data), "-e FAB_AGENT_PRESET=claude ") {
-			t.Errorf("tmux log lacks the ladder's -e FAB_AGENT_PRESET=claude:\n%s", data)
+		if presets, _ := gigPresetArgs(t, gigLog); !reflect.DeepEqual(presets, []string{"claude"}) {
+			t.Errorf("gig --preset = %v, want the ladder's [claude]", presets)
+		}
+		if data, _ := os.ReadFile(tmuxLog); strings.Contains(string(data), "@rk_win_agent_preset") {
+			t.Errorf("an inherited name was stamped on the tab:\n%s", data)
 		}
 	})
 
-	t.Run("nothing resolved leaves the argv and fab env unchanged", func(t *testing.T) {
+	t.Run("nothing resolved leaves gig's own chain and the argv unchanged", func(t *testing.T) {
 		repoRoot, tmuxLog, _ := riffTargetFixture(t)
-		stubDir := filepath.Dir(tmuxLog)
-		fabEnvLog := filepath.Join(stubDir, "fab-env.log")
-		testutil.WriteStub(t, stubDir, "fab", "#!/bin/sh\nprintf '%s\\n' \"${FAB_AGENT_PRESET-unset}\" >> "+fabEnvLog+"\n"+
-			"printf 'command: claude --dangerously-skip-permissions\\nskill_prefix: /\\n'\n")
+		gigLog := filepath.Join(filepath.Dir(tmuxLog), "gig-calls.log")
 		riffResolveAgentPresetFn = func(context.Context, string, string, string, string) string { return "" }
 		t.Cleanup(func() { riffResolveAgentPresetFn = riff.ResolveAgentPreset })
 		riffServerFlag, riffRepoFlag, riffAgentPresetFlag = "scratch", repoRoot, ""
@@ -961,11 +980,12 @@ func TestRiffAgentPresetPassThrough(t *testing.T) {
 		if err := runRiff(cmd, nil, nil); err != nil {
 			t.Fatalf("runRiff: %v", err)
 		}
-		if data, _ := os.ReadFile(fabEnvLog); strings.TrimSpace(string(data)) != "unset" {
-			t.Errorf("fab env = %q, want FAB_AGENT_PRESET untouched (unset)", data)
+		calls := testutil.ReadGigCalls(t, gigLog)
+		if len(calls) != 1 || !reflect.DeepEqual(calls[0].Argv, []string{"who", "session", "--json"}) {
+			t.Errorf("gig calls = %+v, want one `who session --json`", calls)
 		}
-		if data, _ := os.ReadFile(tmuxLog); strings.Contains(string(data), "FAB_AGENT_PRESET") || strings.Contains(string(data), " -e ") {
-			t.Errorf("tmux log carries an env for a spawn with no preset:\n%s", data)
+		if data, _ := os.ReadFile(tmuxLog); strings.Contains(string(data), "FAB_AGENT_PRESET") || strings.Contains(string(data), " -e ") || strings.Contains(string(data), "@rk_win_agent_preset") {
+			t.Errorf("tmux log carries an env or a stamp for a spawn with no pick:\n%s", data)
 		}
 	})
 }

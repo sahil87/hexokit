@@ -1096,7 +1096,7 @@ func TestPromptPrefixFollowsTheGroupAgentPreset(t *testing.T) {
 	fabRepo := newRepo(t, "fabbed")
 	commitFile(t, fabRepo.Dir, "fab/project/config.yaml", "x: 1\n", "fab")
 	h.env.Server = "ws"
-	var ladderServer, ladderSession, agentPreset string
+	var ladderServer, ladderSession, agentPreset, agentRole string
 	resolvePresetFn = func(_ context.Context, explicit, server, session, _ string) string {
 		if explicit != "" {
 			t.Errorf("explicit pick = %q, want none", explicit)
@@ -1104,8 +1104,8 @@ func TestPromptPrefixFollowsTheGroupAgentPreset(t *testing.T) {
 		ladderServer, ladderSession = server, session
 		return "codex-workers"
 	}
-	resolveAgentFn = func(_ context.Context, _, _, preset string) riff.ResolvedAgent {
-		agentPreset = preset
+	resolveAgentFn = func(_ context.Context, _, role, preset string) riff.ResolvedAgent {
+		agentRole, agentPreset = role, preset
 		return riff.ResolvedAgent{Launcher: "codex", SkillPrefix: "$"}
 	}
 	it, err := operator.NewPaneItem("x", nil, map[string]interface{}{"repo": fabRepo.Dir, scopeTask: "fix it", scopeBase: "eng-v2"})
@@ -1118,6 +1118,9 @@ func TestPromptPrefixFollowsTheGroupAgentPreset(t *testing.T) {
 	}
 	if ladderServer != "ws" || ladderSession != "grp" || agentPreset != "codex-workers" {
 		t.Errorf("ladder %q/%q, agent preset %q; want ws/grp and codex-workers", ladderServer, ladderSession, agentPreset)
+	}
+	if agentRole != "session" {
+		t.Errorf("skill prefix resolved for role %q, want session", agentRole)
 	}
 	if !strings.Contains(got, "After $fab-new creates the change") {
 		t.Errorf("prompt = %q, want the codex `$` skill prefix", got)
