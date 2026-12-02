@@ -84,6 +84,8 @@ export async function getHealth(): Promise<HealthResponse> {
 /** The backend's autostart report (`autostart.Status`, snake_case JSON tags),
  *  narrowed to the fields clients read. */
 export interface DaemonAutostartStatus {
+  /** `linux` / `darwin` — the backend that answered. */
+  platform?: string;
   registered: boolean;
   enabled: boolean;
   starts_at: string;

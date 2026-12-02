@@ -4,6 +4,7 @@ import { Dialog } from "@/components/dialog";
 import { Tip, TipGroup } from "@/components/tip";
 import { HostColorControl } from "@/components/settings-host-color";
 import { SettingsStripPrefs } from "@/components/settings-strip-prefs";
+import { DaemonAutostartRow } from "@/components/settings-autostart-row";
 import {
   SettingsShortcutsPanel,
   type MacroPaletteTarget,
@@ -513,6 +514,7 @@ function GeneralPanel({
             commit={(trimmed) => registry.commitSetting("ssh_host", trimmed === "" ? null : trimmed)}
           />
           <McpEndpointRow />
+          <DaemonAutostartRow />
           <OpenAIMCPSettingsRows registry={registry} />
           <PreferenceRow
             label="Auto-name tabs"

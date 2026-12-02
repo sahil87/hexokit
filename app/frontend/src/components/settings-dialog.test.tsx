@@ -23,6 +23,11 @@ vi.mock("@/api/client", () => ({
   postFabConfig: vi.fn().mockResolvedValue({ installed: false }),
   saveOpenAIMCPKey: vi.fn().mockResolvedValue({ keySet: false }),
   restartOpenAIMCP: vi.fn().mockResolvedValue({ ok: true }),
+  getDaemonAutostart: vi.fn().mockResolvedValue({
+    supported: true,
+    summary: "off",
+    status: { platform: "linux", registered: false, enabled: false, starts_at: "", stale: false },
+  }),
 }));
 import { getFabConfig, getSettingsEntries, postSettings, setThemePreference, getThemePreference, type SettingsEntry } from "@/api/client";
 
@@ -585,6 +590,16 @@ describe("SettingsDialog", () => {
     fireEvent.click(button);
     await waitFor(() => expect(copyToClipboard).toHaveBeenCalledWith(expected));
     await waitFor(() => expect(button).toHaveTextContent("Copied"));
+  });
+
+  it("General → This host shows the read-only daemon autostart row with the on/off commands", async () => {
+    renderDialog();
+    const hostSection = screen.getByRole("region", { name: "This host settings" });
+    expect(await within(hostSection).findByTestId("settings-daemon-autostart-state")).toHaveTextContent("off");
+    const button = within(hostSection).getByRole("button", { name: "Copy rk daemon autostart on" });
+    fireEvent.click(button);
+    await waitFor(() => expect(copyToClipboard).toHaveBeenCalledWith("rk daemon autostart on"));
+    expect(within(hostSection).getByRole("button", { name: "Copy rk daemon autostart off" })).toBeInTheDocument();
   });
 
   it("commits the instance name through the context (empty clears)", async () => {
