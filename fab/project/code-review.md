@@ -34,3 +34,5 @@
 - Terminal relay code must handle connection drops gracefully (no orphaned panes)
 - SSE endpoints must handle client disconnection without throwing
 - A new Go `switch` over a typed enum must pass `exhaustive` (`just lint`): list every case — a no-op case carries a one-line comment saying why — or add a `default`; an `//exhaustive:ignore` or `//nolint` needs a stated reason
+- A switch over a closed set that must never be silently absorbed (an enum whose new value should force a decision at that site) carries `//exhaustive:enforce` on the line directly above `switch` and no `default`: list every value explicitly, a no-op case with a one-line comment saying why
+- A raw conversion to a closed-set type (e.g. `validate.Marker(s)`) outside its defining package is a finding — values enter through the type's `Parse*` function; setters and op constructors take the type

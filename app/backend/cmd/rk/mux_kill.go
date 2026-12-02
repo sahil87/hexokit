@@ -64,7 +64,7 @@ func init() {
 // live tmux server (the mux_send.go pattern); the defaults delegate to
 // internal/tmux.
 var (
-	muxKillAgentStateFn = func(ctx context.Context, paneID, server string) (string, error) {
+	muxKillAgentStateFn = func(ctx context.Context, paneID, server string) (tmux.AgentState, error) {
 		return tmux.PaneAgentState(ctx, paneID, server)
 	}
 	muxKillPaneExistsFn = func(ctx context.Context, paneID, server string) (bool, error) {
@@ -122,9 +122,12 @@ func runMuxKill(cmd *cobra.Command, target string) error {
 		if err != nil {
 			return fmt.Errorf("read agent state: %w", err)
 		}
+		//exhaustive:enforce
 		switch state {
 		case tmux.AgentStateActive, tmux.AgentStateWaiting:
 			return fmt.Errorf("refusing to kill pane %s: agent is %s (use --force to kill anyway)", paneID, state)
+		case tmux.AgentStateIdle, tmux.AgentStateUnknown:
+			// An idle or unreadable agent state does not block the kill.
 		}
 	}
 

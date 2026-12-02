@@ -1,6 +1,7 @@
 package validate
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -281,105 +282,166 @@ func ValidateInstanceName(value string) string {
 	return ""
 }
 
-// markerTokens, roleTokens, and flairTokens are the ordered closed sets of
-// accepted named values for their channels (the empty string — "unset" — is
-// implied and always a member). Slice order is the presentation order in the
-// derived validator error message. Each channel's exported membership map and
-// its error message are both derived from this single slice, so adding a token
-// cannot drift the map and the message out of sync.
-var (
-	markerTokens = []string{
-		"manual", "manual:1", "manual:2", "manual:3",
-		"auto", "auto:1", "auto:2", "auto:3",
-		"blocked", "blocked:1", "blocked:2", "blocked:3",
-	}
-	roleTokens  = []string{"operator"}
-	flairTokens = []string{"rain", "scan", "nyan", "naruto", "onepiece", "pacman", "matrix", "aquarium", "nemo", "roadrunner", "invaders", "cube", "warp", "spidey", "ironman", "noon"}
-	ownerTokens = []string{"operator"}
+// Marker is an @rk_win_marker value: "" (unset) or a `<mode>[:<stage>]` token
+// — mode ∈ manual/auto/blocked (the categorical shape axis) × stage ∈ 1/2/3
+// (the ordinal width/count axis; a bare mode means stage 1). The backend never
+// interprets mode or stage, so the type is a flat string.
+type Marker string
+
+// Marker values.
+const (
+	MarkerNone     Marker = ""
+	MarkerManual   Marker = "manual"
+	MarkerManual1  Marker = "manual:1"
+	MarkerManual2  Marker = "manual:2"
+	MarkerManual3  Marker = "manual:3"
+	MarkerAuto     Marker = "auto"
+	MarkerAuto1    Marker = "auto:1"
+	MarkerAuto2    Marker = "auto:2"
+	MarkerAuto3    Marker = "auto:3"
+	MarkerBlocked  Marker = "blocked"
+	MarkerBlocked1 Marker = "blocked:1"
+	MarkerBlocked2 Marker = "blocked:2"
+	MarkerBlocked3 Marker = "blocked:3"
 )
 
-// closedSet builds the membership map for an ordered token slice, including
-// the implied empty string ("unset"). A closed set bounds the injection/abuse
-// surface (constitution §I) exactly as the color-value rule does — every one
-// of these values flows into `tmux set-option`.
-func closedSet(tokens []string) map[string]bool {
-	m := make(map[string]bool, len(tokens)+1)
-	m[""] = true
-	for _, t := range tokens {
-		m[t] = true
+// String returns the stored option value.
+func (m Marker) String() string { return string(m) }
+
+// Role is an @rk_win_role value: "" (unset) or the window's role.
+type Role string
+
+// Role values. RoleOperatorRun is a stored-only role (an ephemeral
+// operator-loop run window): ParseRole rejects it, but tolerant reads of the
+// stored option accept it.
+const (
+	RoleNone        Role = ""
+	RoleOperator    Role = "operator"
+	RoleOperatorRun Role = "operator-run"
+)
+
+// String returns the stored option value.
+func (r Role) String() string { return string(r) }
+
+// Owner is an @rk_win_owner value: "" (unset) or "operator", recording that an
+// operator has taken responsibility for the window at least once.
+type Owner string
+
+// Owner values.
+const (
+	OwnerNone     Owner = ""
+	OwnerOperator Owner = "operator"
+)
+
+// String returns the stored option value.
+func (o Owner) String() string { return string(o) }
+
+// Flair is an @rk_win_flair / @rk_ses_flair value (window and session user
+// options, and the server_flairs setting): "" (unset) or the per-row flair
+// animation the UI renders.
+type Flair string
+
+// Flair values.
+const (
+	FlairNone       Flair = ""
+	FlairRain       Flair = "rain"
+	FlairScan       Flair = "scan"
+	FlairNyan       Flair = "nyan"
+	FlairNaruto     Flair = "naruto"
+	FlairOnepiece   Flair = "onepiece"
+	FlairPacman     Flair = "pacman"
+	FlairMatrix     Flair = "matrix"
+	FlairAquarium   Flair = "aquarium"
+	FlairNemo       Flair = "nemo"
+	FlairRoadrunner Flair = "roadrunner"
+	FlairInvaders   Flair = "invaders"
+	FlairCube       Flair = "cube"
+	FlairWarp       Flair = "warp"
+	FlairSpidey     Flair = "spidey"
+	FlairIronman    Flair = "ironman"
+	FlairNoon       Flair = "noon"
+)
+
+// String returns the stored option value.
+func (f Flair) String() string { return string(f) }
+
+// markerTokens, roleTokens, flairTokens, and ownerTokens are the ordered
+// user-settable named values of each closed set (the empty string — "unset" —
+// is implied and always a member). Slice order is the presentation order in the
+// Parse* error message; each Parse* derives membership and its message from
+// the one slice, so a token cannot drift from its message.
+var (
+	markerTokens = []Marker{
+		MarkerManual, MarkerManual1, MarkerManual2, MarkerManual3,
+		MarkerAuto, MarkerAuto1, MarkerAuto2, MarkerAuto3,
+		MarkerBlocked, MarkerBlocked1, MarkerBlocked2, MarkerBlocked3,
 	}
-	return m
-}
-
-// validateClosedSet validates value against a channel's closed set, deriving
-// the error message from the ordered token slice ("{label} must be one of:
-// a, b, c (or empty to clear)"). An empty value is always valid (it means
-// unset). Returns an empty string if valid, the error message otherwise. The
-// single shared closed-set rule behind ValidateMarkerValue / ValidateRoleValue
-// / ValidateFlairValue.
-func validateClosedSet(value, label string, set map[string]bool, tokens []string) string {
-	if set[value] {
-		return ""
+	roleTokens  = []Role{RoleOperator}
+	flairTokens = []Flair{
+		FlairRain, FlairScan, FlairNyan, FlairNaruto, FlairOnepiece, FlairPacman,
+		FlairMatrix, FlairAquarium, FlairNemo, FlairRoadrunner, FlairInvaders,
+		FlairCube, FlairWarp, FlairSpidey, FlairIronman, FlairNoon,
 	}
-	return label + " must be one of: " + strings.Join(tokens, ", ") + " (or empty to clear)"
+	ownerTokens = []Owner{OwnerOperator}
+)
+
+// parseClosedSet parses s against a channel's ordered token slice. The empty
+// string is always valid (unset) and yields the zero value; an unknown token
+// yields the zero value and an error naming the set ("{label} must be one of:
+// a, b, c (or empty to clear)"). A closed set bounds the injection/abuse
+// surface (constitution §I): every value flows into `tmux set-option`.
+func parseClosedSet[T ~string](s, label string, tokens []T) (T, error) {
+	var zero T
+	if s == "" {
+		return zero, nil
+	}
+	names := make([]string, len(tokens))
+	for i, t := range tokens {
+		if string(t) == s {
+			return t, nil
+		}
+		names[i] = string(t)
+	}
+	return zero, errors.New(label + " must be one of: " + strings.Join(names, ", ") + " (or empty to clear)")
 }
 
-// MarkerValues is the closed set of accepted @rk_win_marker window-option values,
-// derived from markerTokens. The empty string means "unset" (no marker). The
-// current value schema is `<mode>[:<stage>]` — mode ∈ manual/auto/blocked (the
-// categorical shape axis) × stage ∈ 1/2/3 (the ordinal width/count axis; a
-// bare mode means stage 1) — all fully static.
-var MarkerValues = closedSet(markerTokens)
-
-// ValidateMarkerValue validates an @rk_win_marker value: "" or one of the
-// twelve `<mode>[:<stage>]` tokens (manual/manual:1…blocked:3). Returns an
-// empty string if valid, an error message otherwise. This is the shared
-// marker-value rule used by the window-option handler.
-func ValidateMarkerValue(value string) string {
-	return validateClosedSet(value, "Marker", MarkerValues, markerTokens)
+// ParseMarker parses a raw @rk_win_marker value: "" or one of the twelve
+// `<mode>[:<stage>]` tokens (manual/manual:1…blocked:3).
+func ParseMarker(s string) (Marker, error) {
+	return parseClosedSet(s, "Marker", markerTokens)
 }
 
-// RoleValues is the closed set of accepted @rk_win_role window-option values,
-// derived from roleTokens. The empty string means "unset" (no role);
-// "operator" marks the window as the server's operator (the orchestrator
-// window, pinned below the SESSIONS header in the sidebar).
-var RoleValues = closedSet(roleTokens)
-
-// ValidateRoleValue validates an @rk_win_role value: one of ""/operator. Returns
-// an empty string if valid, an error message otherwise. The single shared
-// role-value rule reused by the window-option handler and the rk role CLI.
-func ValidateRoleValue(value string) string {
-	return validateClosedSet(value, "Role", RoleValues, roleTokens)
+// ParseRole parses a raw user-settable @rk_win_role value: ""/operator.
+// "operator-run" is stored-only and rejected.
+func ParseRole(s string) (Role, error) {
+	return parseClosedSet(s, "Role", roleTokens)
 }
 
-// FlairValues is the closed set of accepted @rk_win_flair values (window and
-// session user options), derived from flairTokens. The empty string means
-// "unset" (no flair); the named states select the per-row flair animation in
-// the UI.
-var FlairValues = closedSet(flairTokens)
-
-// ValidateFlairValue validates an @rk_win_flair value against flairTokens (one of
-// ""/rain/scan/nyan/naruto/onepiece/pacman/matrix/aquarium/nemo/roadrunner/
-// invaders/cube/warp/spidey/ironman/noon). Returns an empty string if valid, an
-// error message otherwise. The single shared flair-value rule reused by the
-// window-option and session-flair handlers.
-func ValidateFlairValue(value string) string {
-	return validateClosedSet(value, "Flair", FlairValues, flairTokens)
+// ParseStoredRole parses a raw @rk_win_role value read back from tmux: the
+// user-settable set plus the stored-only RoleOperatorRun.
+func ParseStoredRole(s string) (Role, error) {
+	if s == string(RoleOperatorRun) {
+		return RoleOperatorRun, nil
+	}
+	return ParseRole(s)
 }
 
-// OwnerValues is the closed set of accepted @rk_win_owner window-option values,
-// derived from ownerTokens. The empty string means "unset" (no owner);
-// "operator" records that an operator has taken responsibility for the window
-// at least once.
-var OwnerValues = closedSet(ownerTokens)
-
-// ValidateOwnerValue validates an @rk_win_owner value: one of ""/operator.
-// Returns an empty string if valid, an error message otherwise. The single
-// shared owner-value rule reused by the window-option handler and the rk tab
-// owner CLI.
-func ValidateOwnerValue(value string) string {
-	return validateClosedSet(value, "Owner", OwnerValues, ownerTokens)
+// ParseFlair parses a raw @rk_win_flair / @rk_ses_flair value against
+// flairTokens (""/rain/scan/…/noon).
+func ParseFlair(s string) (Flair, error) {
+	return parseClosedSet(s, "Flair", flairTokens)
 }
+
+// ParseOwner parses a raw @rk_win_owner value: ""/operator.
+func ParseOwner(s string) (Owner, error) {
+	return parseClosedSet(s, "Owner", ownerTokens)
+}
+
+// FlairTokens returns the ordered non-empty flair tokens.
+func FlairTokens() []Flair { return append([]Flair(nil), flairTokens...) }
+
+// MarkerTokens returns the ordered non-empty marker tokens.
+func MarkerTokens() []Marker { return append([]Marker(nil), markerTokens...) }
 
 // NoteTextMaxLength caps the free-text @rk_win_note value (the tab's one-line
 // status note). The bound lives server-side (Constitution §I) and protects the

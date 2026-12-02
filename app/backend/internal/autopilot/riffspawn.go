@@ -8,9 +8,8 @@ import (
 
 	"rk/internal/riff"
 	"rk/internal/tmux"
+	"rk/internal/validate"
 )
-
-const windowMarkerAuto = "auto"
 
 // RiffSpawner is the production Spawner: the wt + tmux window + launcher engine
 // of internal/riff, in-process, targeting an explicit tmux server and session.
@@ -122,8 +121,7 @@ func (s RiffSpawner) mark(ctx context.Context, windowID, note string) error {
 	if windowID == "" {
 		return nil
 	}
-	auto := windowMarkerAuto
-	ops := []tmux.WindowOptionOp{{Key: tmux.MarkerOption, Value: &auto}}
+	ops := []tmux.WindowOptionOp{tmux.MarkerOp(validate.MarkerAuto)}
 	if note != "" {
 		v := fmt.Sprintf("%d:%s", nowUnix(), note)
 		ops = append(ops, tmux.WindowOptionOp{Key: tmux.NoteOption, Value: &v})

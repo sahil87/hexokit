@@ -418,6 +418,7 @@ func runGuiOn(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
+	//exhaustive:enforce
 	switch outcome {
 	case daemon.GUIEnsureStarted:
 		if bin, display, wm, ok := guiAwaitStamps(cmd); ok {
@@ -432,7 +433,7 @@ func runGuiOn(cmd *cobra.Command, _ []string) error {
 		sink.Dataf("already running\n")
 	case daemon.GUIEnsureNoBackend:
 		sink.Dataf("enabled — no VNC backend installed: %s\n", gui.InstallHint(guiLookPathFn))
-	default:
+	case daemon.GUIEnsureDisabled, daemon.GUIEnsureStateDirFailed:
 		sink.Dataf("enabled\n")
 	}
 	return nil

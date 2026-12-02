@@ -3,6 +3,7 @@ package validate
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -485,25 +486,26 @@ func TestValidateColorValue(t *testing.T) {
 	}
 }
 
-func TestValidateMarkerValue(t *testing.T) {
+func TestParseMarker(t *testing.T) {
 	// The empty string is valid — it means "unset" (no marker). The closed set
 	// is the twelve `<mode>[:<stage>]` tokens (display order manual/auto/blocked
 	// × bare/1/2/3).
-	valid := []string{
-		"",
-		"manual", "manual:1", "manual:2", "manual:3",
-		"auto", "auto:1", "auto:2", "auto:3",
-		"blocked", "blocked:1", "blocked:2", "blocked:3",
+	valid := []Marker{
+		MarkerNone,
+		MarkerManual, MarkerManual1, MarkerManual2, MarkerManual3,
+		MarkerAuto, MarkerAuto1, MarkerAuto2, MarkerAuto3,
+		MarkerBlocked, MarkerBlocked1, MarkerBlocked2, MarkerBlocked3,
 	}
 	for _, v := range valid {
-		if msg := ValidateMarkerValue(v); msg != "" {
-			t.Errorf("ValidateMarkerValue(%q) = %q, want valid", v, msg)
+		got, err := ParseMarker(string(v))
+		if err != nil || got != v {
+			t.Errorf("ParseMarker(%q) = (%q, %v), want (%q, nil)", v, got, err, v)
 		}
 	}
 	// Anything outside the closed set is rejected (case-sensitive, no whitespace
-	// tolerance — the frontend only ever writes the canonical tokens). The
-	// Flat tokens and mode:stage near-misses all reject. The closed set
-	// never falls back to pattern matching, and flair tokens are not markers.
+	// tolerance — the frontend only ever writes the canonical tokens). Flat
+	// legacy tokens and mode:stage near-misses all reject, and flair tokens are
+	// not markers.
 	invalid := []string{
 		"pipe", "dotted", "dashed", "solid", "double", "thick", "hatch", "block",
 		"Dotted", "Dashed", "DASHED", "THICK", "Hatch", "dot", "dash", " solid ", " thick ",
@@ -511,72 +513,117 @@ func TestValidateMarkerValue(t *testing.T) {
 		"manual:0", "manual:4", "manual:", "manual:1:2", "MANUAL", " manual ", "auto:01", "mode:stage",
 	}
 	for _, v := range invalid {
-		if msg := ValidateMarkerValue(v); msg == "" {
-			t.Errorf("ValidateMarkerValue(%q) = valid, want error", v)
+		got, err := ParseMarker(v)
+		if err == nil || got != MarkerNone {
+			t.Errorf("ParseMarker(%q) = (%q, %v), want (MarkerNone, error)", v, got, err)
 		}
+	}
+	_, err := ParseMarker("bogus")
+	want := "Marker must be one of: manual, manual:1, manual:2, manual:3, auto, auto:1, auto:2, auto:3, blocked, blocked:1, blocked:2, blocked:3 (or empty to clear)"
+	if err == nil || err.Error() != want {
+		t.Errorf("ParseMarker(bogus) error = %v, want %q", err, want)
 	}
 }
 
-func TestValidateRoleValue(t *testing.T) {
-	// The empty string is valid — it means "unset" (no role). The closed set is
-	// the single "operator" role.
-	valid := []string{"", "operator"}
-	for _, v := range valid {
-		if msg := ValidateRoleValue(v); msg != "" {
-			t.Errorf("ValidateRoleValue(%q) = %q, want valid", v, msg)
+func TestParseRole(t *testing.T) {
+	// The empty string is valid — it means "unset" (no role). The user-settable
+	// closed set is the single "operator" role.
+	for _, v := range []Role{RoleNone, RoleOperator} {
+		got, err := ParseRole(string(v))
+		if err != nil || got != v {
+			t.Errorf("ParseRole(%q) = (%q, %v), want (%q, nil)", v, got, err, v)
 		}
 	}
 	// Anything outside the closed set is rejected (case-sensitive, no whitespace
-	// tolerance — writers only ever send the canonical token).
-	invalid := []string{"Operator", "OPERATOR", " operator ", "op", "manager", "worker", "4", "none", "true"}
+	// tolerance). "operator-run" is stored-only and not user-settable.
+	invalid := []string{string(RoleOperatorRun), "Operator", "OPERATOR", " operator ", "op", "manager", "worker", "4", "none", "true"}
 	for _, v := range invalid {
-		if msg := ValidateRoleValue(v); msg == "" {
-			t.Errorf("ValidateRoleValue(%q) = valid, want error", v)
+		got, err := ParseRole(v)
+		if err == nil || got != RoleNone {
+			t.Errorf("ParseRole(%q) = (%q, %v), want (RoleNone, error)", v, got, err)
 		}
+	}
+	_, err := ParseRole("bogus")
+	if want := "Role must be one of: operator (or empty to clear)"; err == nil || err.Error() != want {
+		t.Errorf("ParseRole(bogus) error = %v, want %q", err, want)
 	}
 }
 
-func TestValidateFlairValue(t *testing.T) {
+func TestParseFlair(t *testing.T) {
 	// The empty string is valid — it means "unset" (no flair). The closed set
 	// is the 16 named states (the frontend's FLAIR_STATES minus "").
-	valid := []string{"", "rain", "scan", "nyan", "naruto", "onepiece", "pacman", "matrix", "aquarium", "nemo", "roadrunner", "invaders", "cube", "warp", "spidey", "ironman", "noon"}
+	valid := []Flair{FlairNone, FlairRain, FlairScan, FlairNyan, FlairNaruto, FlairOnepiece, FlairPacman, FlairMatrix, FlairAquarium, FlairNemo, FlairRoadrunner, FlairInvaders, FlairCube, FlairWarp, FlairSpidey, FlairIronman, FlairNoon}
 	for _, v := range valid {
-		if msg := ValidateFlairValue(v); msg != "" {
-			t.Errorf("ValidateFlairValue(%q) = %q, want valid", v, msg)
+		got, err := ParseFlair(string(v))
+		if err != nil || got != v {
+			t.Errorf("ParseFlair(%q) = (%q, %v), want (%q, nil)", v, got, err, v)
 		}
 	}
 	// Anything outside the closed set is rejected (case-sensitive, no whitespace
-	// tolerance — the frontend only ever writes the canonical tokens). The
-	// rejected-in-review train/dvd/tetris tokens stay OUT, and marker tokens
-	// are NOT flairs — the axes are independent closed sets.
+	// tolerance). The rejected-in-review train/dvd/tetris tokens stay OUT, and
+	// marker tokens are NOT flairs — the axes are independent closed sets.
 	invalid := []string{"Nyan", "NYAN", "Naruto", "ONEPIECE", "Nemo", "NEMO", "Spidey", "SPIDEY", "Ironman", "IRONMAN", "IronMan", "Noon", "NOON", " spidey ", " ironman ", " nyan ", " onepiece ", " noon ", "pikachu", "one-piece", "iron-man", "midday", "4", "1+3", "none", "true", "train", "dvd", "tetris", "hatch", "pipe", "block", "dashed"}
 	for _, v := range invalid {
-		if msg := ValidateFlairValue(v); msg == "" {
-			t.Errorf("ValidateFlairValue(%q) = valid, want error", v)
+		got, err := ParseFlair(v)
+		if err == nil || got != FlairNone {
+			t.Errorf("ParseFlair(%q) = (%q, %v), want (FlairNone, error)", v, got, err)
 		}
+	}
+	_, err := ParseFlair("bogus")
+	want := "Flair must be one of: rain, scan, nyan, naruto, onepiece, pacman, matrix, aquarium, nemo, roadrunner, invaders, cube, warp, spidey, ironman, noon (or empty to clear)"
+	if err == nil || err.Error() != want {
+		t.Errorf("ParseFlair(bogus) error = %v, want %q", err, want)
 	}
 }
 
-func TestValidateOwnerValue(t *testing.T) {
+func TestParseOwner(t *testing.T) {
 	// The empty string is valid — it means "unset" (no owner). The closed set
 	// is the single "operator" token.
-	valid := []string{"", "operator"}
-	for _, v := range valid {
-		if msg := ValidateOwnerValue(v); msg != "" {
-			t.Errorf("ValidateOwnerValue(%q) = %q, want valid", v, msg)
+	for _, v := range []Owner{OwnerNone, OwnerOperator} {
+		got, err := ParseOwner(string(v))
+		if err != nil || got != v {
+			t.Errorf("ParseOwner(%q) = (%q, %v), want (%q, nil)", v, got, err, v)
 		}
 	}
 	// Anything outside the closed set is rejected (case-sensitive, no
 	// whitespace tolerance); the message lists the accepted token.
 	invalid := []string{"Operator", "OPERATOR", " operator ", "done", "op", "none", "true"}
 	for _, v := range invalid {
-		msg := ValidateOwnerValue(v)
-		if msg == "" {
-			t.Errorf("ValidateOwnerValue(%q) = valid, want error", v)
-		} else if !strings.Contains(msg, "operator") {
-			t.Errorf("ValidateOwnerValue(%q) = %q, want the closed set named", v, msg)
+		got, err := ParseOwner(v)
+		if err == nil || got != OwnerNone {
+			t.Errorf("ParseOwner(%q) = (%q, %v), want (OwnerNone, error)", v, got, err)
+		} else if !strings.Contains(err.Error(), "operator") {
+			t.Errorf("ParseOwner(%q) error = %q, want the closed set named", v, err)
 		}
 	}
+	_, err := ParseOwner("bogus")
+	if want := "Owner must be one of: operator (or empty to clear)"; err == nil || err.Error() != want {
+		t.Errorf("ParseOwner(bogus) error = %v, want %q", err, want)
+	}
+}
+
+func asStrings[T ~string](vs []T) []string {
+	out := make([]string, len(vs))
+	for i, v := range vs {
+		out[i] = string(v)
+	}
+	return out
+}
+
+// TestClosedSetConstantsMatchTokens pins each type's exported constants to its
+// ordered token slice: no constant missing from the slice, no slice entry
+// without a constant.
+func TestClosedSetConstantsMatchTokens(t *testing.T) {
+	check := func(name string, consts, tokens []string) {
+		t.Helper()
+		if !slices.Equal(consts, tokens) {
+			t.Errorf("%s: constants %v != token slice %v", name, consts, tokens)
+		}
+	}
+	check("Marker", asStrings([]Marker{MarkerManual, MarkerManual1, MarkerManual2, MarkerManual3, MarkerAuto, MarkerAuto1, MarkerAuto2, MarkerAuto3, MarkerBlocked, MarkerBlocked1, MarkerBlocked2, MarkerBlocked3}), asStrings(markerTokens))
+	check("Role", asStrings([]Role{RoleOperator}), asStrings(roleTokens))
+	check("Owner", asStrings([]Owner{OwnerOperator}), asStrings(ownerTokens))
+	check("Flair", asStrings([]Flair{FlairRain, FlairScan, FlairNyan, FlairNaruto, FlairOnepiece, FlairPacman, FlairMatrix, FlairAquarium, FlairNemo, FlairRoadrunner, FlairInvaders, FlairCube, FlairWarp, FlairSpidey, FlairIronman, FlairNoon}), asStrings(flairTokens))
 }
 
 func TestValidateNoteText(t *testing.T) {

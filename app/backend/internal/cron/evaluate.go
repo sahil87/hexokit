@@ -3,6 +3,8 @@ package cron
 import (
 	"fmt"
 	"time"
+
+	"rk/internal/tmux"
 )
 
 // Diagnostic is a structured skip/suppression note — never an error. Ticks and
@@ -39,7 +41,7 @@ type TargetFacts struct {
 	// AgentState and StateEpoch are the target pane's reconciled
 	// @rk_pane_agent_state read — StateEpoch is the backoff anchor input (the
 	// raw idle epoch joined against the delivery log).
-	AgentState string
+	AgentState tmux.AgentState
 	StateEpoch int64
 	Unresolved string
 }

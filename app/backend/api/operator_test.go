@@ -25,7 +25,7 @@ func operatorReq(body string) *http.Request {
 // reconciled claude chat session plus worktree/fab facts, and the operator
 // window @9 (Role "operator", rollup AgentState as given) with its chat on
 // pane %9 — the only pane delivery may target.
-func operatorSessions(agentState string) []sessions.ProjectSession {
+func operatorSessions(agentState tmux.AgentState) []sessions.ProjectSession {
 	return []sessions.ProjectSession{
 		{Name: "s", Windows: []tmux.WindowInfo{
 			{WindowID: "@1", Name: "zsh", WorktreePath: "/wt/project",
@@ -211,8 +211,8 @@ func TestOperatorRequestOperatorNoAgentPane(t *testing.T) {
 // A busy operator queues the validated window request without running any
 // injection subprocesses.
 func TestOperatorRequestBusyGate(t *testing.T) {
-	for _, state := range []string{"active", "waiting"} {
-		t.Run(state, func(t *testing.T) {
+	for _, state := range []tmux.AgentState{tmux.AgentStateActive, tmux.AgentStateWaiting} {
+		t.Run(state.String(), func(t *testing.T) {
 			stageFixtureTranscript(t, testTranscriptRef)
 			sf := &mockSessionFetcher{result: operatorSessions(state)}
 			ops := &mockTmuxOps{}
@@ -407,8 +407,8 @@ func TestOperatorRequestFetchError(t *testing.T) {
 // the subject's %1), and the rendered prompt carries the server-derived facts
 // and NO client-supplied text (the body's extra field never reaches it).
 func TestOperatorRequestSuccess(t *testing.T) {
-	for _, state := range []string{"idle", ""} {
-		t.Run("state="+state, func(t *testing.T) {
+	for _, state := range []tmux.AgentState{tmux.AgentStateIdle, tmux.AgentStateUnknown} {
+		t.Run("state="+state.String(), func(t *testing.T) {
 			fastAgentSendProbe(t)
 			stageFixtureTranscript(t, testTranscriptRef)
 			sf := &mockSessionFetcher{result: operatorSessions(state)}
@@ -580,8 +580,8 @@ func TestServerOperatorRequestNoOperator(t *testing.T) {
 
 // The server-scoped route maps the same busy rejection to a queued outcome.
 func TestServerOperatorRequestBusyGate(t *testing.T) {
-	for _, state := range []string{"active", "waiting"} {
-		t.Run(state, func(t *testing.T) {
+	for _, state := range []tmux.AgentState{tmux.AgentStateActive, tmux.AgentStateWaiting} {
+		t.Run(state.String(), func(t *testing.T) {
 			sf := &mockSessionFetcher{result: operatorSessions(state)}
 			ops := &mockTmuxOps{}
 			server := &Server{logger: slog.Default(), sessions: sf, tmux: ops, hostname: "host"}
@@ -1103,20 +1103,25 @@ func TestRenderColorTabs(t *testing.T) {
 		}
 		return vocab
 	}
-	closedSetTokens := func(set map[string]bool) map[string]bool {
-		tokens := make(map[string]bool)
-		for token := range set {
-			if token != "" {
-				tokens[token] = true
-			}
+	closedSetTokens := func(tokens []string) map[string]bool {
+		set := make(map[string]bool, len(tokens))
+		for _, token := range tokens {
+			set[token] = true
 		}
-		return tokens
+		return set
 	}
-	if got, want := promptVocab("@rk_win_marker"), closedSetTokens(validate.MarkerValues); !maps.Equal(got, want) {
-		t.Errorf("prompt marker vocabulary = %v, want validate.MarkerValues %v", got, want)
+	markers, flairs := make([]string, 0), make([]string, 0)
+	for _, m := range validate.MarkerTokens() {
+		markers = append(markers, m.String())
 	}
-	if got, want := promptVocab("@rk_win_flair"), closedSetTokens(validate.FlairValues); !maps.Equal(got, want) {
-		t.Errorf("prompt flair vocabulary = %v, want validate.FlairValues %v", got, want)
+	for _, f := range validate.FlairTokens() {
+		flairs = append(flairs, f.String())
+	}
+	if got, want := promptVocab("@rk_win_marker"), closedSetTokens(markers); !maps.Equal(got, want) {
+		t.Errorf("prompt marker vocabulary = %v, want validate.MarkerTokens %v", got, want)
+	}
+	if got, want := promptVocab("@rk_win_flair"), closedSetTokens(flairs); !maps.Equal(got, want) {
+		t.Errorf("prompt flair vocabulary = %v, want validate.FlairTokens %v", got, want)
 	}
 
 	empty := renderColorTabs(serverOperatorFacts{})
@@ -1530,8 +1535,8 @@ func TestUserMessageScopeGuard(t *testing.T) {
 // on engine success, and nothing enqueues. A request template on the same busy
 // operator still enqueues (202) — the existing posture is byte-identical.
 func TestUserMessageBusyOperatorDelivers(t *testing.T) {
-	for _, state := range []string{"active", "waiting"} {
-		t.Run(state, func(t *testing.T) {
+	for _, state := range []tmux.AgentState{tmux.AgentStateActive, tmux.AgentStateWaiting} {
+		t.Run(state.String(), func(t *testing.T) {
 			fastAgentSendProbe(t)
 			stageFixtureTranscript(t, testTranscriptRef)
 			sf := &mockSessionFetcher{result: operatorSessions(state)}

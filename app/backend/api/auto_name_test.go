@@ -25,12 +25,12 @@ func newTestAutoNameTracker() (*autoNameTracker, *time.Time) {
 
 // autoWin builds a subject window with an agent session ref (eligible) in the
 // given rollup state.
-func autoWin(id, state string) *tmux.WindowInfo {
+func autoWin(id string, state tmux.AgentState) *tmux.WindowInfo {
 	return &tmux.WindowInfo{WindowID: id, Name: "w" + id, AgentState: state, AgentSessionRef: "ref"}
 }
 
 // autoOp builds the server operator window in the given rollup state.
-func autoOp(state string) *tmux.WindowInfo {
+func autoOp(state tmux.AgentState) *tmux.WindowInfo {
 	return &tmux.WindowInfo{WindowID: "@9", Name: "operator", Role: "operator", AgentState: state}
 }
 
@@ -40,8 +40,8 @@ func autoOp(state string) *tmux.WindowInfo {
 func TestAutoName_TransitionMatrix(t *testing.T) {
 	cases := []struct {
 		name  string
-		prev  string // "" with seen=false means first observation
-		cur   string
+		prev  tmux.AgentState // "" with seen=false means first observation
+		cur   tmux.AgentState
 		fires bool
 	}{
 		{"active→idle", "active", "idle", true},

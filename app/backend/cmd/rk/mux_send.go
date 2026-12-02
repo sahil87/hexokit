@@ -318,7 +318,7 @@ func runMuxSend(cmd *cobra.Command, args []string) error {
 	if muxSendTimeoutFlag < 0 {
 		return fail(usageError(fmt.Errorf("--timeout must be >= 0 (0 = indefinite)")))
 	}
-	awaitStates := []string{tmux.AgentStateIdle, tmux.AgentStateWaiting}
+	awaitStates := []string{tmux.AgentStateIdle.String(), tmux.AgentStateWaiting.String()}
 	if awaitRequested && muxSendAwaitFlag != sendFlagAuto {
 		if awaitStates, err = parseUntilStates(muxSendAwaitFlag); err != nil {
 			return fail(usageError(err))
@@ -359,8 +359,9 @@ func runMuxSend(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return fail(fmt.Errorf("read pane facts: %w", err))
 		}
+		//exhaustive:enforce
 		switch facts.AgentState {
-		case "":
+		case tmux.AgentStateUnknown:
 			if facts.Command != "" && !tmux.IsShellCommand(facts.Command) {
 				sink.Notef("warning: pane %s has no readable agent state — foreground process `%s` running; sending ungated\n", paneID, facts.Command)
 			} else {
@@ -513,7 +514,7 @@ func muxSendAwaitPeer(ctx context.Context, cmd *cobra.Command, server, paneID st
 	// --await stays single-target (non-goal): the fired-pane return is dropped,
 	// and the report word printed by send stays the bare await report.
 	graceReport, _, err := muxAwaitObserveFn(ctx, deps, []string{paneID}, awaitParams{
-		until:   []string{tmux.AgentStateActive},
+		until:   []string{tmux.AgentStateActive.String()},
 		timeout: sendAwaitActiveGrace,
 	})
 	if err != nil && !errors.Is(err, errUnobservable) {

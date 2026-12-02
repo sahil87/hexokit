@@ -6,6 +6,7 @@
 - Follow existing project patterns unless there's compelling reason to deviate
 - Prefer composition over inheritance
 - **Go backend**: Use `exec.CommandContext` with timeouts for all subprocess calls — never shell strings
+- **Go backend**: A new closed set is a named type with constants and a `Parse` function, never a bare string; setters take the type.
 - **Frontend**: Type narrowing over type assertions — prefer `if` guards and discriminated unions over `as` casts
 - Disposable daemon (Constitution II) — in-memory state MAY serve reads, but writes are durable (tmux/filesystem) before acknowledgement and the in-memory copy yields to external changes; never write-behind
 - User-visible UI changes ship with a `just demo` recording attached to the PR (Constitution § PR Evidence) — a shell recording (spec under `app/desktop/tests/demo/`) for desktop-shell changes

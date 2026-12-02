@@ -675,6 +675,7 @@ func tmuxConfigCheck() doctorCheck {
 		check.Note = fmt.Sprintf("state unreadable: %v", err)
 		return check
 	}
+	//exhaustive:enforce
 	switch state {
 	case tmux.ConfManagedCurrent:
 		check.Note = "managed, current"
@@ -682,7 +683,7 @@ func tmuxConfigCheck() doctorCheck {
 		check.Note = "managed, stale — refreshes on next daemon start (history-limit-class options apply only to panes created after the reload)"
 	case tmux.ConfMissing:
 		check.Note = "not written yet — scaffolds on next daemon start or via `rk mux init-conf`"
-	default: // hand-edited
+	case tmux.ConfHandEdited:
 		check.Note = "hand-edited — rk leaves it untouched; " + recipe
 	}
 	return check
@@ -1348,14 +1349,15 @@ func agentHooksCheck(home string, readFile func(string) ([]byte, error), stat fu
 // caveat (a partially dangling two-path wrapper, a single-path gen-3 wrapper).
 // Absent artifacts are (false, "", "") — the hooks are optional.
 func agentHooksStatus(agent agentConfig, readFile func(string) ([]byte, error), stat func(string) (os.FileInfo, error)) (installed bool, failHint, note string) {
+	//exhaustive:enforce
 	switch agent.kind {
 	case kindMarkerFile:
 		return markerFileHooksStatus(agent, readFile, stat)
 	case kindMarkerBlock:
 		return markerBlockHooksStatus(agent, readFile, stat)
-	default:
-		return jsonHooksStatus(agent, readFile, stat)
+	case kindJSONHooksMerge:
 	}
+	return jsonHooksStatus(agent, readFile, stat)
 }
 
 // jsonHooksStatus classifies the rk-owned entries of a kindJSONHooksMerge

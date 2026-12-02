@@ -15,6 +15,7 @@ import (
 
 	"rk/internal/sessions"
 	"rk/internal/tmux"
+	"rk/internal/validate"
 )
 
 // mockSessionFetcher returns canned session data.
@@ -149,7 +150,7 @@ type mockTmuxOps struct {
 
 	setSessionFlairCalled    bool
 	setSessionFlairSession   string
-	setSessionFlairFlair     string
+	setSessionFlairFlair     validate.Flair
 	setSessionFlairErr       error
 	unsetSessionFlairCalled  bool
 	unsetSessionFlairSession string
@@ -513,7 +514,7 @@ func (m *mockTmuxOps) UnsetSessionColor(session string, server string) error {
 	}
 	return m.err
 }
-func (m *mockTmuxOps) SetSessionFlair(session string, flair string, server string) error {
+func (m *mockTmuxOps) SetSessionFlair(session string, flair validate.Flair, server string) error {
 	m.setSessionFlairCalled = true
 	m.setSessionFlairSession = session
 	m.setSessionFlairFlair = flair

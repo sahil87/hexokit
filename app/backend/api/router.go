@@ -94,7 +94,7 @@ type TmuxOps interface {
 	KillActivePane(windowID, server string) error
 	SetSessionColor(session string, colorValue string, server string) error
 	UnsetSessionColor(session string, server string) error
-	SetSessionFlair(session string, flair string, server string) error
+	SetSessionFlair(session string, flair validate.Flair, server string) error
 	UnsetSessionFlair(session string, server string) error
 	// Group/workspace agent presets (@rk_ses_agent_preset / @rk_srv_agent_preset).
 	// The Get* readers back the spawn dialog's inherited value; unset reads "".
@@ -612,7 +612,7 @@ func (p *prodTmuxOps) SetSessionColor(session string, colorValue string, server 
 func (p *prodTmuxOps) UnsetSessionColor(session string, server string) error {
 	return tmux.UnsetSessionColor(session, server)
 }
-func (p *prodTmuxOps) SetSessionFlair(session string, flair string, server string) error {
+func (p *prodTmuxOps) SetSessionFlair(session string, flair validate.Flair, server string) error {
 	return tmux.SetSessionFlair(session, flair, server)
 }
 func (p *prodTmuxOps) UnsetSessionFlair(session string, server string) error {

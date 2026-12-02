@@ -1,0 +1,54 @@
+id: 6shg
+name: 261202-6shg-typed-closed-sets-exhaustive
+created: 2026-12-02T18:01:54Z
+created_by: sahil-noon
+change_type: refactor
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: active
+    hydrate: pending
+    ship: pending
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 13
+    acceptance_count: 21
+    acceptance_completed: 0
+confidence:
+    certain: 7
+    confident: 5
+    tentative: 0
+    unresolved: 0
+    score: 4.3
+    fuzzy: true
+    dimensions:
+        signal: 77.9
+        reversibility: 81.7
+        competence: 80.8
+        disambiguation: 76.7
+stage_metrics:
+    intake: {started_at: "2026-12-02T18:01:54Z", driver: fab-new, iterations: 1, completed_at: "2026-12-02T18:14:18Z"}
+    apply: {started_at: "2026-12-02T18:14:18Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T18:33:28Z"}
+    review: {started_at: "2026-12-02T18:33:28Z", driver: fab-fff, iterations: 1}
+prs: []
+change_type_source: explicit
+base_branch: 261202-whgl-ci-lint-race-gates
+true_impact:
+    added: 763
+    deleted: 111
+    net: 652
+    excluding:
+        added: 155
+        deleted: 108
+        net: 47
+    tests:
+        added: 20
+        deleted: 81
+        net: -61
+    computed_at: "2026-12-02T18:33:28Z"
+    computed_at_stage: apply
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-02T18:34:12Z

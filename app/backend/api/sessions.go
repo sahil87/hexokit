@@ -193,9 +193,22 @@ func (s *Server) handleSessionFlair(w http.ResponseWriter, r *http.Request) {
 			err := json.NewDecoder(r.Body).Decode(&body)
 			return body.Flair, err
 		},
-		validate: validate.ValidateFlairValue,
-		set:      s.tmux.SetSessionFlair,
-		unset:    s.tmux.UnsetSessionFlair,
+		validate: func(value string) string {
+			if _, err := validate.ParseFlair(value); err != nil {
+				return err.Error()
+			}
+			return ""
+		},
+		// set re-parses so only a validate.Flair reaches tmux; the handler has
+		// already run validate, so the error arm is unreachable in practice.
+		set: func(session, value, server string) error {
+			flair, err := validate.ParseFlair(value)
+			if err != nil {
+				return err
+			}
+			return s.tmux.SetSessionFlair(session, flair, server)
+		},
+		unset: s.tmux.UnsetSessionFlair,
 	})
 }
 

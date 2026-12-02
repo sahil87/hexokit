@@ -24,11 +24,12 @@ var tabMarkCmd = &cobra.Command{
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runTabOptionSet(cmd, args, tmux.MarkerOption, tabMarkOffFlag,
-			func(v string) (string, string) {
-				if msg := validate.ValidateMarkerValue(v); msg != "" {
-					return "", msg
+			func(v string) (tmux.WindowOptionOp, string) {
+				parsed, err := validate.ParseMarker(v)
+				if err != nil {
+					return tmux.WindowOptionOp{}, err.Error()
 				}
-				return v, ""
+				return tmux.MarkerOp(parsed), ""
 			})
 	},
 }

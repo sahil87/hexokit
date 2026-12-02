@@ -106,16 +106,16 @@ const ManagedOption = "@rk_srv_managed"
 // server-scoped radio — at most one window per tmux server carries it, enforced
 // by every rk write path (ClearWindowRoleExcept) — and the sidebar pins that
 // window's row directly below the SESSIONS header. Mirrors the MarkerOption
-// option family (validate.MarkerValues / ValidateRoleValue).
+// option family (validate.Marker / validate.Role).
 const RoleOption = "@rk_win_role"
 
 // RoleOperatorRun is the RoleOption value of an ephemeral operator-loop run
-// window. It is NOT user-settable (validate.RoleValues stays closed) and NOT
+// window. It is NOT user-settable (validate.ParseRole rejects it) and NOT
 // part of the "operator" radio: ClearWindowRoleExcept never clears it, so a
 // chat window taking the operator role cannot erase a live run's busy signal.
 // parseWindows surfaces it so the cron evaluator and the sessions projection
 // can recognize run windows.
-const RoleOperatorRun = "operator-run"
+const RoleOperatorRun = validate.RoleOperatorRun
 
 // OperatorRunOption is the window-scoped user option carrying a run window's
 // run id (the key into the operator run records). Stamped together with
@@ -196,45 +196,66 @@ var ErrWebTabsFull = errors.New("web tabs full")
 var ErrWebTabRange = errors.New("web tab index out of range")
 
 // MarkerOption is the tmux window user option carrying the left-gutter marker:
-// a closed-set `<mode>[:<stage>]` token (validate.MarkerValues), "" when unset.
+// a closed-set `<mode>[:<stage>]` token (validate.Marker), "" when unset.
 // Modes are manual/auto/blocked, stages are 1/2/3, and a bare mode is stage 1.
 const MarkerOption = "@rk_win_marker"
 
 // legacyMarkerValues is the forward map from the flat pre-mode:stage marker
 // tokens onto the mode × stage model. Stripe tokens carry manual stages; the
 // two texture tokens carry blocked stages.
-var legacyMarkerValues = map[string]string{
-	"pipe": "manual:1", "dotted": "manual:1", "dashed": "manual:1", "solid": "manual:1",
-	"double": "manual:2", "thick": "manual:3",
-	"hatch": "blocked:2", "block": "blocked:3",
+var legacyMarkerValues = map[string]validate.Marker{
+	"pipe": validate.MarkerManual1, "dotted": validate.MarkerManual1, "dashed": validate.MarkerManual1, "solid": validate.MarkerManual1,
+	"double": validate.MarkerManual2, "thick": validate.MarkerManual3,
+	"hatch": validate.MarkerBlocked2, "block": validate.MarkerBlocked3,
 }
 
 // NormalizeMarker maps a raw @rk_win_marker value onto the mode × stage model:
 // flat tokens map forward per legacyMarkerValues, `<mode>[:<stage>]` tokens
 // (and "") pass through, anything else normalizes to the empty unset state.
 // The table lookup runs FIRST, so a flat token can never reach the membership
-// check and never survives as itself — an invariant that holds whether
-// MarkerValues spans both vocabularies or only the current one.
+// parse and never survives as itself — an invariant that holds whether
+// validate.ParseMarker spans both vocabularies or only the current one.
 //
 // It belongs at the read and restore seams rather than in legacy_options.go
 // because that table maps option names and this is a same-name value remap.
-func NormalizeMarker(raw string) string {
+func NormalizeMarker(raw string) validate.Marker {
 	if v, ok := legacyMarkerValues[raw]; ok {
 		return v
 	}
-	if validate.MarkerValues[raw] {
-		return raw
+	if m, err := validate.ParseMarker(raw); err == nil {
+		return m
 	}
-	return ""
+	return validate.MarkerNone
 }
 
+// optionOp builds the set op for key, or the unset op (Value nil) when value
+// is empty — the "empty clears" contract of the closed-set window options.
+func optionOp(key, value string) WindowOptionOp {
+	if value == "" {
+		return WindowOptionOp{Key: key}
+	}
+	return WindowOptionOp{Key: key, Value: &value}
+}
+
+// MarkerOp is the window-option op for MarkerOption; MarkerNone unsets.
+func MarkerOp(m validate.Marker) WindowOptionOp { return optionOp(MarkerOption, m.String()) }
+
+// RoleOp is the window-option op for RoleOption; RoleNone unsets.
+func RoleOp(r validate.Role) WindowOptionOp { return optionOp(RoleOption, r.String()) }
+
+// FlairOp is the window-option op for FlairOption; FlairNone unsets.
+func FlairOp(f validate.Flair) WindowOptionOp { return optionOp(FlairOption, f.String()) }
+
+// OwnerOp is the window-option op for OwnerOption; OwnerNone unsets.
+func OwnerOp(o validate.Owner) WindowOptionOp { return optionOp(OwnerOption, o.String()) }
+
 // FlairOption is the tmux window user option carrying the per-row flair
-// decoration: a closed-set token (validate.FlairValues), "" when unset.
+// decoration: a closed-set token (validate.Flair), "" when unset.
 const FlairOption = "@rk_win_flair"
 
 // OwnerOption is the tmux window user option recording that an operator has
 // taken responsibility for the window at least once: a closed-set token
-// (validate.OwnerValues), "" when unset. The intended writer is the operator
+// (validate.Owner), "" when unset. The intended writer is the operator
 // at enrollment; the persisted value is the operator-touched trail after
 // monitoring ends.
 const OwnerOption = "@rk_win_owner"
@@ -264,7 +285,7 @@ const ColorOption = "@rk_win_color"
 const SessionColorOption = "@rk_ses_color"
 
 // SessionFlairOption is the session-scoped user option carrying a session's
-// per-row flair decoration (a validate.FlairValues token, "" when unset).
+// per-row flair decoration (a validate.Flair token, "" when unset).
 // Scope-split from FlairOption for the same reason SessionColorOption is
 // split from ColorOption — see SetSessionFlair.
 const SessionFlairOption = "@rk_ses_flair"
@@ -650,12 +671,19 @@ const AgentStateOption = "@rk_pane_agent_state"
 // dual-read for the deprecation window and removed by the follow-up change.
 const LegacyAgentStateOption = "@rk_agent_state"
 
-// Agent lifecycle states carried by @rk_pane_agent_state. Any other token parses as
-// unknown (empty state, zero epoch).
+// AgentState is an agent lifecycle state carried by @rk_pane_agent_state.
+type AgentState string
+
+// String returns the stored state token.
+func (s AgentState) String() string { return string(s) }
+
+// Agent lifecycle states. Any other token parses as AgentStateUnknown (empty
+// state, zero epoch).
 const (
-	AgentStateActive  = "active"
-	AgentStateWaiting = "waiting"
-	AgentStateIdle    = "idle"
+	AgentStateUnknown AgentState = ""
+	AgentStateActive  AgentState = "active"
+	AgentStateWaiting AgentState = "waiting"
+	AgentStateIdle    AgentState = "idle"
 )
 
 // AgentSessionOption is the tmux PANE-scoped user option that ties a pane to
@@ -758,9 +786,18 @@ func IsShellCommand(cmd string) bool {
 	return shellCommands[cmd]
 }
 
-// isAgentState reports whether s is one of the three known agent states.
-func isAgentState(s string) bool {
-	return s == AgentStateActive || s == AgentStateWaiting || s == AgentStateIdle
+// ParseAgentState maps a raw state token onto its AgentState, AgentStateUnknown
+// when s is not one of the three known states.
+func ParseAgentState(s string) AgentState {
+	//exhaustive:enforce
+	switch st := AgentState(s); st {
+	case AgentStateActive, AgentStateWaiting, AgentStateIdle:
+		return st
+	case AgentStateUnknown:
+		// The empty token is the unset state, not a known one.
+		return AgentStateUnknown
+	}
+	return AgentStateUnknown
 }
 
 // agentProcessAlive reports whether the agent process with the given pid is
@@ -796,28 +833,28 @@ func agentStateStale(pid int, command string) bool {
 // that is empty, has the wrong segment count, carries an unknown state token,
 // a non-integer epoch, or a malformed/non-positive pid yields ("", 0, 0) —
 // unknown (malformed values are never partially trusted).
-func parseAgentState(raw string) (string, int64, int) {
+func parseAgentState(raw string) (AgentState, int64, int) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return "", 0, 0
+		return AgentStateUnknown, 0, 0
 	}
 	parts := strings.Split(raw, ":")
 	if len(parts) < 2 || len(parts) > 3 {
-		return "", 0, 0
+		return AgentStateUnknown, 0, 0
 	}
-	state := parts[0]
-	if !isAgentState(state) {
-		return "", 0, 0
+	state := ParseAgentState(parts[0])
+	if state == AgentStateUnknown {
+		return AgentStateUnknown, 0, 0
 	}
 	epoch, err := strconv.ParseInt(parts[1], 10, 64)
 	if err != nil {
-		return "", 0, 0
+		return AgentStateUnknown, 0, 0
 	}
 	pid := 0
 	if len(parts) == 3 {
 		pid, err = strconv.Atoi(parts[2])
 		if err != nil || pid <= 0 {
-			return "", 0, 0
+			return AgentStateUnknown, 0, 0
 		}
 	}
 	return state, epoch, pid
@@ -929,8 +966,8 @@ type PaneInfo struct {
 	// for legacy two-segment values). AgentStateEpoch is the option's
 	// epoch-seconds segment (0 = unknown), from which idle/waiting duration is
 	// computed rk-side.
-	AgentState      string `json:"agentState,omitempty"`
-	AgentStateEpoch int64  `json:"agentStateEpoch,omitempty"`
+	AgentState      AgentState `json:"agentState,omitempty"`
+	AgentStateEpoch int64      `json:"agentStateEpoch,omitempty"`
 	// AgentProvider / AgentSessionRef are the pre-parsed halves of the pane's
 	// agent-session option (provider = the agent setup registry name, ref = the
 	// provider-defined session reference; both empty = no agent session), after
@@ -949,17 +986,17 @@ type PaneInfo struct {
 
 // WindowInfo describes a single tmux window within a session.
 type WindowInfo struct {
-	Index             int     `json:"index"`
-	WindowID          string  `json:"windowId"`
-	Name              string  `json:"name"`
-	WorktreePath      string  `json:"worktreePath"`
-	Activity          string  `json:"activity"` // "active" or "idle"
-	IsActiveWindow    bool    `json:"isActiveWindow"`
-	PaneCommand       string  `json:"paneCommand,omitempty"`
-	ActivityTimestamp int64   `json:"activityTimestamp"`
-	Color             *string `json:"color,omitempty"`
-	AgentState        string  `json:"agentState,omitempty"`
-	AgentIdleDuration string  `json:"agentIdleDuration,omitempty"`
+	Index             int        `json:"index"`
+	WindowID          string     `json:"windowId"`
+	Name              string     `json:"name"`
+	WorktreePath      string     `json:"worktreePath"`
+	Activity          string     `json:"activity"` // "active" or "idle"
+	IsActiveWindow    bool       `json:"isActiveWindow"`
+	PaneCommand       string     `json:"paneCommand,omitempty"`
+	ActivityTimestamp int64      `json:"activityTimestamp"`
+	Color             *string    `json:"color,omitempty"`
+	AgentState        AgentState `json:"agentState,omitempty"`
+	AgentIdleDuration string     `json:"agentIdleDuration,omitempty"`
 	// AgentProvider / AgentSessionRef are the window-level rollup of the panes'
 	// reconciled agent-session identity (the active pane's session if set, else
 	// the first pane carrying one), computed rk-side in FetchSessions by
@@ -1063,23 +1100,23 @@ type WindowInfo struct {
 	// @rk_win_marker window user option as a `<mode>[:<stage>]` token. It is an
 	// independent label axis from Color. Legacy flat tokens normalize forward
 	// and unknown tokens are dropped to "" by parseWindows.
-	Marker string `json:"marker,omitempty"`
+	Marker validate.Marker `json:"marker,omitempty"`
 	// Role is the window's orchestration role, sourced from the @rk_win_role window
 	// user option: "" (unset)/"operator". "operator" is a server-scoped radio —
 	// at most one window per server carries it — and the sidebar pins that
 	// window's row below the SESSIONS header. Unknown tokens are dropped to ""
 	// by parseWindows (the Marker idiom).
-	Role string `json:"role,omitempty"`
+	Role validate.Role `json:"role,omitempty"`
 	// Flair is the window's per-row flair decoration, sourced from the
 	// @rk_win_flair window user option: "" (unset)/"nyan"/"naruto"/"onepiece".
 	// Pure decoration — an independent axis from Color and Marker. Unknown
 	// tokens are dropped to "" by parseWindows (the Marker idiom).
-	Flair string `json:"flair,omitempty"`
+	Flair validate.Flair `json:"flair,omitempty"`
 	// Owner records that an operator has taken responsibility for the window at
 	// least once, sourced from the @rk_win_owner window user option: ""
 	// (unset)/"operator". Unknown tokens are dropped to "" by parseWindows (the
 	// Marker idiom).
-	Owner string `json:"owner,omitempty"`
+	Owner validate.Owner `json:"owner,omitempty"`
 	// Note is the window's free-text one-line status note, sourced from the
 	// NoteOption window user option ("<unix-epoch>:<text>" — the epoch lands in
 	// NoteEpoch). Free text, NOT a closed set: no value validation on read; a
@@ -1190,7 +1227,7 @@ type SessionInfo struct {
 	// FlairOption — see SetSessionFlair): "" (unset)/"nyan"/"naruto"/"onepiece".
 	// Unknown tokens are dropped to "" by parseSessions (the window-Marker
 	// closed-set idiom).
-	Flair string `json:"flair,omitempty"`
+	Flair validate.Flair `json:"flair,omitempty"`
 	// AgentPreset is the group's agent preset, sourced from the
 	// SessionAgentPresetOption session user option; omitted when unset.
 	AgentPreset string `json:"agent_preset,omitempty"`
@@ -1212,7 +1249,7 @@ func parseSessions(lines []string) []SessionInfo {
 		groupSize int
 		colorStr  string
 		windows   int
-		flair     string
+		flair     validate.Flair
 		id        string
 		preset    string
 		path      string
@@ -1263,7 +1300,7 @@ func parseSessions(lines []string) []SessionInfo {
 		if len(parts) >= 7 {
 			// Flair is a closed-set token; drop any value outside the set
 			// (including "") to the empty unset state — the window-Marker idiom.
-			if f := strings.TrimSpace(parts[6]); validate.FlairValues[f] {
+			if f, err := validate.ParseFlair(strings.TrimSpace(parts[6])); err == nil {
 				e.flair = f
 			}
 		}
@@ -1827,16 +1864,16 @@ func parseWindows(lines []string, nowUnix int64) []WindowInfo {
 
 		// Marker is a closed-set `<mode>[:<stage>]` token. Legacy flat tokens
 		// normalize forward on read; anything unknown drops to the unset state.
-		var marker string
+		var marker validate.Marker
 		if len(parts) > markerField {
 			marker = NormalizeMarker(strings.TrimSpace(parts[markerField]))
 		}
 
 		// Role is a closed-set token ("operator"); drop any value outside the
 		// set (including "") to the empty unset state. Same idiom as Marker.
-		var role string
+		var role validate.Role
 		if len(parts) > roleField {
-			if r := strings.TrimSpace(parts[roleField]); validate.RoleValues[r] || r == RoleOperatorRun {
+			if r, err := validate.ParseStoredRole(strings.TrimSpace(parts[roleField])); err == nil {
 				role = r
 			}
 		}
@@ -1844,18 +1881,18 @@ func parseWindows(lines []string, nowUnix int64) []WindowInfo {
 		// Flair is a closed-set token ("nyan"/"naruto"/"onepiece"); drop any
 		// value outside the set (including "") to the empty unset state. Same
 		// idiom as Marker.
-		var flair string
+		var flair validate.Flair
 		if len(parts) > flairField {
-			if f := strings.TrimSpace(parts[flairField]); validate.FlairValues[f] {
+			if f, err := validate.ParseFlair(strings.TrimSpace(parts[flairField])); err == nil {
 				flair = f
 			}
 		}
 
 		// Owner is a closed-set token ("operator"); unknown non-empty tokens
 		// drop to the empty unset state. Same idiom as Marker.
-		var owner string
+		var owner validate.Owner
 		if len(parts) > ownerField {
-			if o := strings.TrimSpace(parts[ownerField]); validate.OwnerValues[o] {
+			if o, err := validate.ParseOwner(strings.TrimSpace(parts[ownerField])); err == nil {
 				owner = o
 			}
 		}
@@ -2847,7 +2884,7 @@ func roleCarriersToClear(lines []string, keepWindowID string) []string {
 		}
 		id := strings.TrimSpace(parts[0])
 		role := strings.TrimSpace(parts[1])
-		if id == "" || id == keepWindowID || role == "" || role == RoleOperatorRun {
+		if id == "" || id == keepWindowID || role == "" || role == RoleOperatorRun.String() {
 			continue
 		}
 		out = append(out, id)
@@ -3121,6 +3158,13 @@ func appendOptionOps(args []string, target string, ops []WindowOptionOp) []strin
 		}
 	}
 	return args
+}
+
+// WindowOptionOpsArgv is the tmux argv (server prefix not included) that applies
+// ops to target — the exact chain SetWindowOptions runs — for in-pane callers
+// that supply their own server prefix. Pure.
+func WindowOptionOpsArgv(target string, ops []WindowOptionOp) []string {
+	return appendOptionOps(nil, target, ops)
 }
 
 // SetWindowOptions applies a batch of window-option set/unset operations to the
@@ -3404,8 +3448,9 @@ func UnsetSessionColor(session string, server string) error {
 }
 
 // SetSessionFlair sets the SessionFlairOption user option on a session. The
-// value is a closed-set flair token ("nyan" / "naruto" / "onepiece"),
-// validated by the caller. Mirrors SetSessionColor.
+// value is a parsed closed-set flair token ("nyan" / "naruto" / "onepiece");
+// the empty flair is the caller's cue to use UnsetSessionFlair. Mirrors
+// SetSessionColor.
 //
 // SCOPE-SPLIT NAMING (@rk_ses_flair, NOT @rk_win_flair): tmux user-option
 // lookup is hierarchical and format expansion leaks a shared name across
@@ -3414,11 +3459,11 @@ func UnsetSessionColor(session string, server string) error {
 // option ahead of the session option. Distinct per-scope names sever both
 // fallbacks — the exact same reason window color is @rk_win_color while
 // session color is @rk_ses_color.
-func SetSessionFlair(session string, flair string, server string) error {
+func SetSessionFlair(session string, flair validate.Flair, server string) error {
 	ctx, cancel := withTimeout()
 	defer cancel()
 
-	return setSessionOption(ctx, server, session, SessionFlairOption, flair)
+	return setSessionOption(ctx, server, session, SessionFlairOption, flair.String())
 }
 
 // UnsetSessionFlair removes the SessionFlairOption user option from a session.
@@ -3773,14 +3818,16 @@ func probeServerAlive(ctx context.Context, name string) bool {
 // healthy server from /api/servers. Pure so the full matrix is unit-testable
 // without live servers.
 func keepFromProbes(first, retry probeResult) bool {
+	//exhaustive:enforce
 	switch first {
 	case probeAlive:
 		return true
 	case probeDead:
 		return false
-	default: // probeTimeout: a retry that refuses instantly proves dead
-		return retry != probeDead
+	case probeTimeout:
+		// A retry that refuses instantly proves dead.
 	}
+	return retry != probeDead
 }
 
 // keepServerForListing is ListServers' per-candidate liveness policy: probe

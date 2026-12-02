@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"rk/internal/tmux"
+	"rk/internal/validate"
 )
 
 // Snapshot is one server's persisted layout at a point in time. The capture
@@ -71,14 +72,14 @@ type Window struct {
 	// WebRoots is parallel to WebTabs ("" = no root); WebActive is the 1-based
 	// active index (0 = unset). /present/ URLs are stored and restored VERBATIM
 	// — a restore never rewrites them to the new window's @N id.
-	WebTabs   []string `json:"webTabs,omitempty"`
-	WebRoots  []string `json:"webRoots,omitempty"`
-	WebActive int      `json:"webActive,omitempty"`
-	CodeRoot  string   `json:"codeRoot,omitempty"`
-	Marker    string   `json:"marker,omitempty"`
-	Flair     string   `json:"flair,omitempty"`
-	Role      string   `json:"role,omitempty"`
-	Owner     string   `json:"owner,omitempty"`
+	WebTabs   []string        `json:"webTabs,omitempty"`
+	WebRoots  []string        `json:"webRoots,omitempty"`
+	WebActive int             `json:"webActive,omitempty"`
+	CodeRoot  string          `json:"codeRoot,omitempty"`
+	Marker    validate.Marker `json:"marker,omitempty"`
+	Flair     validate.Flair  `json:"flair,omitempty"`
+	Role      validate.Role   `json:"role,omitempty"`
+	Owner     validate.Owner  `json:"owner,omitempty"`
 	// Note is the raw @rk_win_note value ("<unix-epoch>:<text>") — the epoch rides
 	// along so the note's age stays honest across a restore.
 	Note string `json:"note,omitempty"`

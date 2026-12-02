@@ -558,28 +558,28 @@ func validateWindowOption(key string, value *string, fam tmux.WebTabFamily, appe
 		// Left-gutter marker: a `<mode>[:<stage>]` token (manual/auto/blocked ×
 		// 1/2/3, bare mode = stage 1). An empty string is valid and treated as
 		// unset below (mirroring @rk_win_lens).
-		if errMsg := validate.ValidateMarkerValue(*value); errMsg != "" {
-			return errMsg
+		if _, err := validate.ParseMarker(*value); err != nil {
+			return err.Error()
 		}
 	case optKeyRole:
 		// Orchestration role: "operator" (or empty to clear). An empty string
 		// is valid and treated as unset below (mirroring @rk_win_marker).
-		if errMsg := validate.ValidateRoleValue(*value); errMsg != "" {
-			return errMsg
+		if _, err := validate.ParseRole(*value); err != nil {
+			return err.Error()
 		}
 	case optKeyFlair:
 		// Per-row flair decoration: one of nyan/naruto/onepiece (or empty to
 		// clear). An empty string is valid and treated as unset below
 		// (mirroring @rk_win_marker).
-		if errMsg := validate.ValidateFlairValue(*value); errMsg != "" {
-			return errMsg
+		if _, err := validate.ParseFlair(*value); err != nil {
+			return err.Error()
 		}
 	case optKeyOwner:
 		// Operator-ownership trail: "operator" (or empty to clear). An empty
 		// string is valid and treated as unset below (mirroring
 		// @rk_win_marker).
-		if errMsg := validate.ValidateOwnerValue(*value); errMsg != "" {
-			return errMsg
+		if _, err := validate.ParseOwner(*value); err != nil {
+			return err.Error()
 		}
 	case optKeyNote:
 		// Free-text one-line status note: trimmed, length-capped, and free of
@@ -592,6 +592,32 @@ func validateWindowOption(key string, value *string, fam tmux.WebTabFamily, appe
 		}
 	}
 	return ""
+}
+
+// closedSetOp builds the typed op for a closed-set window option (marker, role,
+// flair, owner) from its raw request value. isClosed reports whether key is one
+// of the four; ok is false when the value does not parse. A nil or empty value
+// parses to the None value, which the typed constructors turn into an unset.
+func closedSetOp(key string, value *string) (op tmux.WindowOptionOp, isClosed, ok bool) {
+	raw := ""
+	if value != nil {
+		raw = *value
+	}
+	switch key {
+	case optKeyMarker:
+		m, err := validate.ParseMarker(raw)
+		return tmux.MarkerOp(m), true, err == nil
+	case optKeyRole:
+		r, err := validate.ParseRole(raw)
+		return tmux.RoleOp(r), true, err == nil
+	case optKeyFlair:
+		f, err := validate.ParseFlair(raw)
+		return tmux.FlairOp(f), true, err == nil
+	case optKeyOwner:
+		o, err := validate.ParseOwner(raw)
+		return tmux.OwnerOp(o), true, err == nil
+	}
+	return tmux.WindowOptionOp{}, false, false
 }
 
 // buildWindowOptionOps turns a validated batch into the chained SetWindowOptions
@@ -611,13 +637,23 @@ func buildWindowOptionOps(options map[string]*string, armActive bool) (ops []tmu
 			continue
 		}
 		op := tmux.WindowOptionOp{Key: key, Value: value}
+		// The closed-set keys (marker, role, flair, owner) are built from a
+		// parsed typed value; the typed constructors map the empty value to an
+		// unset.
+		if typed, isClosed, ok := closedSetOp(key, value); isClosed {
+			if !ok {
+				// validateWindowOption rejected this value upstream; never write
+				// an unparsed value.
+				continue
+			}
+			op = typed
+		}
 		// An empty string means unset for @rk_win_layout (revert to the
-		// bare-tty render), @rk_win_marker, @rk_win_role, @rk_win_flair,
-		// @rk_win_owner, @rk_win_note, and @rk_win_code_root — the same
+		// bare-tty render), @rk_win_note, and @rk_win_code_root — the same
 		// "empty clears" contract the retired @rk_win_lens carried.
 		if value != nil && *value == "" {
 			switch key {
-			case optKeyLayout, optKeyMarker, optKeyRole, optKeyFlair, optKeyOwner, optKeyNote, optKeyCodeRoot:
+			case optKeyLayout, optKeyNote, optKeyCodeRoot:
 				op.Value = nil
 			}
 		}

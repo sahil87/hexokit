@@ -206,7 +206,7 @@ func collectMuxPanesWith(ctx context.Context, server string, nowUnix int64, wind
 				// any known state with epoch > 0, active included — a lost
 				// write on a live agent is otherwise invisible downstream.
 				if p.AgentState != "" {
-					state := p.AgentState
+					state := p.AgentState.String()
 					row.AgentState = &state
 					if p.AgentStateEpoch > 0 {
 						if d := tmux.FormatAgentDuration(nowUnix - p.AgentStateEpoch); d != "" {

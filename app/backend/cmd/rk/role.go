@@ -79,9 +79,9 @@ var (
 )
 
 // roleActions maps the CLI token to the @rk_win_role value it writes ("" = unset).
-var roleActions = map[string]string{
-	"operator": "operator",
-	"clear":    "",
+var roleActions = map[string]validate.Role{
+	"operator": validate.RoleOperator,
+	"clear":    validate.RoleNone,
 }
 
 // runRole is the testable core: guard on $TMUX_PANE, resolve the token to a
@@ -92,10 +92,11 @@ func runRole(cmd *cobra.Command, token string) error {
 	if !ok {
 		return fmt.Errorf("unknown role action %q: want operator|clear", token)
 	}
-	// Validate the value before any tmux call (R1) — by construction here, but
-	// the closed set is the single rule every writer routes through.
-	if errMsg := validate.ValidateRoleValue(value); errMsg != "" {
-		return fmt.Errorf("%s", errMsg)
+	// Route the value through the closed-set parse before any tmux call — typed
+	// by construction here, but ParseRole is the single rule every writer
+	// shares.
+	if _, err := validate.ParseRole(value.String()); err != nil {
+		return err
 	}
 
 	pane := os.Getenv("TMUX_PANE")
@@ -133,7 +134,7 @@ func runRole(cmd *cobra.Command, token string) error {
 		return fmt.Errorf("resolve current window: %s", errMsg)
 	}
 
-	if value != "" {
+	if value != validate.RoleNone {
 		if err := stampOperatorRole(ctx, prefix, windowID); err != nil {
 			return err
 		}
@@ -149,7 +150,7 @@ func runRole(cmd *cobra.Command, token string) error {
 	}
 
 	sink := newSink(cmd)
-	if value != "" {
+	if value != validate.RoleNone {
 		sink.Dataf("%s role=%s\n", windowID, value)
 	} else {
 		sink.Dataf("%s role cleared\n", windowID)
@@ -171,7 +172,7 @@ func stampOperatorRole(ctx context.Context, prefix []string, windowID string) er
 	if err != nil {
 		return fmt.Errorf("clear prior operator: %w", err)
 	}
-	if err := roleRunFn(ctx, append(prefix, "set-option", "-w", "-t", windowID, tmux.RoleOption, roleActions["operator"])); err != nil {
+	if err := roleRunFn(ctx, append(prefix, tmux.WindowOptionOpsArgv(windowID, []tmux.WindowOptionOp{tmux.RoleOp(roleActions["operator"])})...)); err != nil {
 		return fmt.Errorf("set %s: %w", tmux.RoleOption, err)
 	}
 	for _, id := range displaced {

@@ -84,7 +84,7 @@ type Settings struct {
 	ServerColors map[string]string
 	// ServerFlairs is server name → flair token — the flair decoration on the
 	// server's sidebar surfaces (group header, SERVER tile). A closed set
-	// (validate.FlairValues, the single universal vocabulary); reads drop
+	// (validate.Flair, the single universal vocabulary); reads drop
 	// anything outside it.
 	ServerFlairs map[string]string
 	// BoardOrder is the user-defined display order of board names; rank = slice
@@ -760,14 +760,14 @@ var registry = []registryEntry{
 	},
 	{
 		key: "server_flairs", kind: "map", def: "{}",
-		desc:     "Server name → flair token (a closed set: validate.FlairValues) for the server's sidebar surfaces.",
+		desc:     "Server name → flair token (a closed set: validate.Flair) for the server's sidebar surfaces.",
 		category: "appearance", ui: true, live: true,
 		// Tolerant flair read: accept only non-empty tokens in the universal
 		// set; no canonicalization needed — flair tokens round-trip as-is.
 		section: mapSection("server_flairs", func(s *Settings) *map[string]string { return &s.ServerFlairs }, normalizeFlairValue),
 		read:    func(s *Settings) any { return s.ServerFlairs },
 		apply: mapValue(func(s *Settings) *map[string]string { return &s.ServerFlairs },
-			validate.ValidateFlairValue, normalizeFlairValue),
+			validateFlairValue, normalizeFlairValue),
 	},
 	{
 		key: "board_order", kind: "list", def: "[]",
@@ -961,10 +961,20 @@ func validatedListSection(key string, target func(s *Settings) *[]string, valida
 // flair set. Unlike colors, flair tokens need no canonical form — pass/fail
 // only.
 func normalizeFlairValue(value string) (string, bool) {
-	if value != "" && validate.FlairValues[value] {
-		return value, true
+	if f, err := validate.ParseFlair(value); err == nil && f != validate.FlairNone {
+		return f.String(), true
 	}
 	return "", false
+}
+
+// validateFlairValue adapts validate.ParseFlair to the message-returning
+// validator signature the map-section registry takes: "" when valid, the
+// parse error text otherwise.
+func validateFlairValue(value string) string {
+	if _, err := validate.ParseFlair(value); err != nil {
+		return err.Error()
+	}
+	return ""
 }
 
 // validateRiffPresetName is the name gate for the riff_presets section: the

@@ -16,7 +16,7 @@ import (
 func TestMuxKillGateMatrix(t *testing.T) {
 	cases := []struct {
 		name      string
-		state     string
+		state     tmux.AgentState
 		wantKill  bool
 		wantState string // state named in the refusal ("" = no refusal)
 	}{
@@ -27,7 +27,7 @@ func TestMuxKillGateMatrix(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			f := &muxFake{states: map[string]string{"%5": tc.state}}
+			f := &muxFake{states: map[string]tmux.AgentState{"%5": tc.state}}
 			installMuxFakes(t, f)
 
 			stdout, _, err := runMuxCmd(t, "kill", "%5")
@@ -66,7 +66,7 @@ func TestMuxKillGateMatrix(t *testing.T) {
 // read mattering) but still validates existence — a missing pane is exit 1 (R4).
 func TestMuxKillForce(t *testing.T) {
 	f := &muxFake{
-		states:     map[string]string{"%5": tmux.AgentStateActive}, // would refuse unforced
+		states:     map[string]tmux.AgentState{"%5": tmux.AgentStateActive}, // would refuse unforced
 		paneExists: map[string]bool{"%5": true},
 	}
 	installMuxFakes(t, f)
@@ -169,7 +169,7 @@ func TestMuxKillTargetAndErrors(t *testing.T) {
 // TestMuxKillJSONReceipt: --json prints exactly one envelope document carrying
 // the report word and resolved pane id, and nothing else reaches stdout.
 func TestMuxKillJSONReceipt(t *testing.T) {
-	f := &muxFake{states: map[string]string{"%5": tmux.AgentStateIdle}}
+	f := &muxFake{states: map[string]tmux.AgentState{"%5": tmux.AgentStateIdle}}
 	installMuxFakes(t, f)
 
 	stdout, _, err := runMuxCmd(t, "kill", "%5", "--json")
@@ -185,7 +185,7 @@ func TestMuxKillJSONReceipt(t *testing.T) {
 // TestMuxKillJSONRefusal: a refusal under --json emits the operational error
 // envelope on stdout and keeps the exit-1 refusal.
 func TestMuxKillJSONRefusal(t *testing.T) {
-	f := &muxFake{states: map[string]string{"%5": tmux.AgentStateActive}}
+	f := &muxFake{states: map[string]tmux.AgentState{"%5": tmux.AgentStateActive}}
 	installMuxFakes(t, f)
 
 	stdout, _, err := runMuxCmd(t, "kill", "%5", "--json")

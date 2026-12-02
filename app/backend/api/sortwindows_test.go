@@ -22,7 +22,7 @@ func sortWin(index int, id string, mutate ...func(*tmux.WindowInfo)) tmux.Window
 	return w
 }
 
-func withAgent(state string) func(*tmux.WindowInfo) {
+func withAgent(state tmux.AgentState) func(*tmux.WindowInfo) {
 	return func(w *tmux.WindowInfo) { w.AgentState = state }
 }
 

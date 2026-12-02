@@ -25,11 +25,12 @@ var tabFlairCmd = &cobra.Command{
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runTabOptionSet(cmd, args, tmux.FlairOption, tabFlairOffFlag,
-			func(v string) (string, string) {
-				if msg := validate.ValidateFlairValue(v); msg != "" {
-					return "", msg
+			func(v string) (tmux.WindowOptionOp, string) {
+				parsed, err := validate.ParseFlair(v)
+				if err != nil {
+					return tmux.WindowOptionOp{}, err.Error()
 				}
-				return v, ""
+				return tmux.FlairOp(parsed), ""
 			})
 	},
 }

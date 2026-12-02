@@ -28,10 +28,10 @@ func reconcileCodexWaiting(ctx context.Context, groups ...[]PaneInfo) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, codexstatus.Timeout)
 	defer cancel()
-	states := make(map[string]string)
+	states := make(map[string]AgentState)
 	for id, thread := range readCodexStatus(ctx, ids) {
-		state := thread.ResumedState()
-		if state == "" || ctx.Err() != nil {
+		state := ParseAgentState(thread.ResumedState())
+		if state == AgentStateUnknown || ctx.Err() != nil {
 			continue
 		}
 		projection := codexstate.ReadContext(ctx, thread.Path, id, "")
@@ -42,7 +42,7 @@ func reconcileCodexWaiting(ctx context.Context, groups ...[]PaneInfo) {
 	for _, panes := range groups {
 		for i := range panes {
 			pane := &panes[i]
-			if pane.AgentState == AgentStateWaiting && pane.AgentProvider == "codex" && states[pane.AgentSessionRef] != "" {
+			if pane.AgentState == AgentStateWaiting && pane.AgentProvider == "codex" && states[pane.AgentSessionRef] != AgentStateUnknown {
 				pane.AgentState = states[pane.AgentSessionRef]
 				// The runtime summary has no transition timestamp; the previous
 				// waiting epoch cannot date this active or idle state.

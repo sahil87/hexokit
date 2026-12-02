@@ -5,9 +5,11 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"rk/internal/tmux"
 )
 
-func resolvedFacts(state string, epoch int64) TargetFacts {
+func resolvedFacts(state tmux.AgentState, epoch int64) TargetFacts {
 	return TargetFacts{PaneID: "%12", AgentState: state, StateEpoch: epoch}
 }
 

@@ -163,7 +163,7 @@ var muxAwaitCmd = &cobra.Command{
 }
 
 func init() {
-	muxAwaitCmd.Flags().StringVar(&awaitUntilFlag, "until", tmux.AgentStateIdle,
+	muxAwaitCmd.Flags().StringVar(&awaitUntilFlag, "until", tmux.AgentStateIdle.String(),
 		"Comma-separated agent states to wake on (active|waiting|idle)")
 	muxAwaitCmd.Flags().StringVar(&awaitFileFlag, "file", "",
 		"Also wake when this path appears (OR-composed with the state signal)")
@@ -226,11 +226,11 @@ func prodAwaitDeps(server string) awaitDeps {
 // "can't find pane" failure to gone=true (the pane died mid-wait), and the
 // reconciled @rk_pane_agent_state otherwise ("" = unknown/uninstrumented).
 func muxReadPaneState(ctx context.Context, paneID, server string) (state string, gone bool, err error) {
-	state, err = tmux.PaneAgentState(ctx, paneID, server)
+	agentState, err := tmux.PaneAgentState(ctx, paneID, server)
 	if err != nil && strings.Contains(err.Error(), "can't find pane") {
 		return "", true, nil
 	}
-	return state, false, err
+	return agentState.String(), false, err
 }
 
 // awaitPollTick is the observer's internal poll cadence (~2s, matching the
@@ -417,7 +417,8 @@ var muxReadyBufferNameFn = func() string { return fmt.Sprintf("rk-ready-%d", os.
 func boundedPaneAgentState(ctx context.Context, paneID, server string) (string, error) {
 	rctx, cancel := context.WithTimeout(ctx, awaitCmdTimeout)
 	defer cancel()
-	return tmux.PaneAgentState(rctx, paneID, server)
+	state, err := tmux.PaneAgentState(rctx, paneID, server)
+	return state.String(), err
 }
 
 // awaitReadyTmux bounds each readiness capture AND sentinel-probe primitive
@@ -635,7 +636,7 @@ func awaitObserve(ctx context.Context, deps awaitDeps, panes []string, p awaitPa
 				// to wait on — error immediately rather than polling forever.
 				return "", "", fmt.Errorf("%w: pane %s carries no %s and no --file was given", errUnobservable, paneID, tmux.AgentStateOption)
 			}
-			if state == tmux.AgentStateActive {
+			if state == tmux.AgentStateActive.String() {
 				seenActive[paneID] = true
 			}
 			if until[state] && (!p.afterActive || seenActive[paneID]) {
@@ -673,16 +674,14 @@ func parseUntilStates(s string) ([]string, error) {
 	var out []string
 	for _, tok := range strings.Split(s, ",") {
 		tok = strings.TrimSpace(tok)
-		switch tok {
-		case tmux.AgentStateActive, tmux.AgentStateWaiting, tmux.AgentStateIdle:
-			if seen[tok] {
-				return nil, fmt.Errorf("--until lists %q twice", tok)
-			}
-			seen[tok] = true
-			out = append(out, tok)
-		default:
+		if tmux.ParseAgentState(tok) == tmux.AgentStateUnknown {
 			return nil, fmt.Errorf("unknown --until state %q (valid: active, waiting, idle)", tok)
 		}
+		if seen[tok] {
+			return nil, fmt.Errorf("--until lists %q twice", tok)
+		}
+		seen[tok] = true
+		out = append(out, tok)
 	}
 	if len(out) == 0 {
 		return nil, fmt.Errorf("--until must name at least one state")

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"rk/internal/proctree"
+	"rk/internal/tmux"
 )
 
 func scopeOf(e *checkEnv, id, key string) interface{} { return e.item(id).Scope[key] }
@@ -287,10 +288,10 @@ func TestCheck_StageAdvanceReviewFailAndBaselineSeed(t *testing.T) {
 func TestCheck_IdleNeedsTheFloorAndNoActiveSibling(t *testing.T) {
 	now := time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC)
 	ago := func(d time.Duration) int64 { return now.Add(-d).Unix() }
-	tracked := func(state string, epoch int64) paneRow {
+	tracked := func(state tmux.AgentState, epoch int64) paneRow {
 		return paneRow{PaneID: "%1", WindowID: "@1", Command: "claude", PanePID: 5, AgentState: state, AgentEpoch: epoch}
 	}
-	sibling := func(id, window, state string) paneRow {
+	sibling := func(id, window string, state tmux.AgentState) paneRow {
 		return paneRow{PaneID: id, WindowID: window, Command: "claude", PanePID: 6, AgentState: state}
 	}
 	cases := []struct {
@@ -326,7 +327,7 @@ func TestCheck_IdleNeedsTheFloorAndNoActiveSibling(t *testing.T) {
 					t.Errorf("duration = %v, want %q", d, tc.duration)
 				}
 			}
-			if got := scopeOf(e, "p", "agent"); got != tc.rows[0].AgentState {
+			if got := scopeOf(e, "p", "agent"); got != tc.rows[0].AgentState.String() {
 				t.Errorf("scope.agent = %v, want %s", got, tc.rows[0].AgentState)
 			}
 		})
@@ -390,7 +391,7 @@ func TestCheck_AgentStateFiresOnlyIntoWaitingOrIdle(t *testing.T) {
 	e := newCheckEnv(t)
 	e.now = time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC)
 	e.seed(paneItem("p", map[string]interface{}{"pane": "%1", "agent": "active"}))
-	row := func(state string, epoch int64) paneRow {
+	row := func(state tmux.AgentState, epoch int64) paneRow {
 		return paneRow{PaneID: "%1", Command: "claude", PanePID: 5, AgentState: state, AgentEpoch: epoch}
 	}
 
@@ -439,7 +440,7 @@ func TestCheck_AgentAged(t *testing.T) {
 	e := newCheckEnv(t)
 	e.now = time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC)
 	e.seed(paneItem("p", map[string]interface{}{"pane": "%1", "agent": "active"}))
-	row := func(state string, epoch int64) paneRow {
+	row := func(state tmux.AgentState, epoch int64) paneRow {
 		return paneRow{PaneID: "%1", Command: "claude", PanePID: 5, AgentState: state, AgentEpoch: epoch}
 	}
 	epoch := e.now.Add(-idleFloor).Unix()

@@ -139,12 +139,13 @@ func runOpenAIMCPStart(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
+	//exhaustive:enforce
 	switch outcome {
 	case daemon.OpenAIMCPEnsureDisabled:
 		sink.Dataf("The ChatGPT connector is off; turn it on in Settings → ChatGPT connector.\n")
 	case daemon.OpenAIMCPEnsureAlreadyRunning:
 		sink.Dataf("The ChatGPT connector is already running (%s session).\n", daemon.OpenAIMCPSessionName)
-	default:
+	case daemon.OpenAIMCPEnsureStarted, daemon.OpenAIMCPEnsureUnconfigured, daemon.OpenAIMCPEnsureInstallJobSpawned:
 		sink.Dataf("Started the ChatGPT connector (%s session).\n", daemon.OpenAIMCPSessionName)
 	}
 	return nil

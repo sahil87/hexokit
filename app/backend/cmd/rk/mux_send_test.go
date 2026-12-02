@@ -19,7 +19,7 @@ import (
 // server "default" (no $TMUX), pane %5 idle, window targets resolve to %7.
 type muxFake struct {
 	server      string
-	states      map[string]string // pane → gate state ("" = unknown)
+	states      map[string]tmux.AgentState // pane → gate state ("" = unknown)
 	paneExists  map[string]bool
 	windowPanes map[string]string // window target → resolved pane
 
@@ -122,7 +122,7 @@ func installMuxFakes(t *testing.T, f *muxFake) {
 	})
 
 	if f.states == nil {
-		f.states = map[string]string{"%5": tmux.AgentStateIdle}
+		f.states = map[string]tmux.AgentState{"%5": tmux.AgentStateIdle}
 	}
 	if f.windowPanes == nil {
 		f.windowPanes = map[string]string{"@3": "%7", "=work:editor": "%7"}
@@ -220,7 +220,7 @@ func installMuxFakes(t *testing.T, f *muxFake) {
 		return factsFor(paneID), f.factsErr
 	}
 
-	muxKillAgentStateFn = func(_ context.Context, paneID, _ string) (string, error) {
+	muxKillAgentStateFn = func(_ context.Context, paneID, _ string) (tmux.AgentState, error) {
 		return f.states[paneID], nil
 	}
 	muxKillPaneExistsFn = func(_ context.Context, paneID, _ string) (bool, error) {
@@ -310,7 +310,7 @@ func resetMuxFlags() {
 	muxSendAnswerFlag, muxSendForceFlag, muxSendNoEnterFlag = false, false, false
 	muxSendAwaitFlag, muxSendTimeoutFlag = "", awaitDefaultTimeoutSec
 	muxSendJSONFlag = false
-	awaitUntilFlag, awaitFileFlag = tmux.AgentStateIdle, ""
+	awaitUntilFlag, awaitFileFlag = tmux.AgentStateIdle.String(), ""
 	awaitAfterActiveFlag = false
 	awaitTimeoutFlag = awaitDefaultTimeoutSec
 	awaitNotifyFlag = ""
@@ -398,7 +398,7 @@ func runMuxCmd(t *testing.T, args ...string) (string, string, error) {
 func TestMuxSendGateMatrix(t *testing.T) {
 	cases := []struct {
 		name        string
-		state       string
+		state       tmux.AgentState
 		args        []string
 		wantDeliver bool
 		wantErr     bool
@@ -414,7 +414,7 @@ func TestMuxSendGateMatrix(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			f := &muxFake{states: map[string]string{"%5": tc.state}}
+			f := &muxFake{states: map[string]tmux.AgentState{"%5": tc.state}}
 			installMuxFakes(t, f)
 
 			stdout, stderr, err := runMuxCmd(t, append([]string{"send"}, tc.args...)...)
@@ -708,7 +708,7 @@ func TestMuxSendUnknownStateWarning(t *testing.T) {
 // validates target existence (R4).
 func TestMuxSendForceSkipsGate(t *testing.T) {
 	f := &muxFake{
-		states:     map[string]string{"%5": tmux.AgentStateActive}, // would refuse unforced
+		states:     map[string]tmux.AgentState{"%5": tmux.AgentStateActive}, // would refuse unforced
 		paneExists: map[string]bool{"%5": true},
 	}
 	installMuxFakes(t, f)
@@ -747,7 +747,7 @@ func TestMuxSendAwaitComposition(t *testing.T) {
 		t.Fatalf("await runs = %d, want 2 (grace flip-watch + await)", len(f.awaitRuns))
 	}
 	grace, main := f.awaitRuns[0], f.awaitRuns[1]
-	if len(grace.until) != 1 || grace.until[0] != tmux.AgentStateActive {
+	if len(grace.until) != 1 || grace.until[0] != tmux.AgentStateActive.String() {
 		t.Errorf("grace until = %v, want [active]", grace.until)
 	}
 	if grace.timeout != sendAwaitActiveGrace {
@@ -807,7 +807,7 @@ func TestMuxSendAwaitPeerGone(t *testing.T) {
 // TestMuxSendQuietKeepsReport: --quiet drops the unknown-state warning (chatter)
 // but never the stdout report line (Toolkit Principle 9, R11).
 func TestMuxSendQuietKeepsReport(t *testing.T) {
-	f := &muxFake{states: map[string]string{"%5": ""}}
+	f := &muxFake{states: map[string]tmux.AgentState{"%5": ""}}
 	installMuxFakes(t, f)
 
 	stdout, stderr, err := runMuxCmd(t, "send", "%5", "hi", "--quiet")
@@ -829,7 +829,7 @@ func TestMuxSendQuietKeepsReport(t *testing.T) {
 // completes normally).
 func TestMuxSendAwaitUninstrumentedFallsThrough(t *testing.T) {
 	f := &muxFake{
-		states:       map[string]string{"%5": ""}, // gate: unknown → warn + send
+		states:       map[string]tmux.AgentState{"%5": ""}, // gate: unknown → warn + send
 		awaitReports: []string{"", "idle"},
 		awaitErrs:    []error{errUnobservable, nil},
 	}
@@ -852,7 +852,7 @@ func TestMuxSendAwaitUninstrumentedFallsThrough(t *testing.T) {
 // succeeded) and the nothing-observable error exits 1.
 func TestMuxSendAwaitUninstrumentedStillErrors(t *testing.T) {
 	f := &muxFake{
-		states:       map[string]string{"%5": ""},
+		states:       map[string]tmux.AgentState{"%5": ""},
 		awaitReports: []string{"", ""},
 		awaitErrs:    []error{errUnobservable, errUnobservable},
 	}
@@ -890,7 +890,7 @@ func TestMuxSendJSONSuccessReceipts(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := &muxFake{}
 			if tc.name == "answer message" {
-				f.states = map[string]string{"%5": tmux.AgentStateWaiting}
+				f.states = map[string]tmux.AgentState{"%5": tmux.AgentStateWaiting}
 			}
 			installMuxFakes(t, f)
 
@@ -992,7 +992,7 @@ func TestMuxSendJSONSubmitUnverifiedSuppressesLine(t *testing.T) {
 // an active refusal carries no hint; both are operational, exit 1.
 func TestMuxSendJSONGateRefusals(t *testing.T) {
 	t.Run("waiting refusal hints --answer", func(t *testing.T) {
-		f := &muxFake{states: map[string]string{"%5": tmux.AgentStateWaiting}}
+		f := &muxFake{states: map[string]tmux.AgentState{"%5": tmux.AgentStateWaiting}}
 		installMuxFakes(t, f)
 
 		stdout, _, err := runMuxCmd(t, "send", "%5", "hi", "--json")
@@ -1012,7 +1012,7 @@ func TestMuxSendJSONGateRefusals(t *testing.T) {
 	})
 
 	t.Run("active refusal has no hint", func(t *testing.T) {
-		f := &muxFake{states: map[string]string{"%5": tmux.AgentStateActive}}
+		f := &muxFake{states: map[string]tmux.AgentState{"%5": tmux.AgentStateActive}}
 		installMuxFakes(t, f)
 
 		stdout, _, err := runMuxCmd(t, "send", "%5", "hi", "--json")
@@ -1137,7 +1137,7 @@ func TestMuxSendJSONAwaitGone(t *testing.T) {
 // fact in the hint, exit 1.
 func TestMuxSendJSONAwaitCannotStart(t *testing.T) {
 	f := &muxFake{
-		states:       map[string]string{"%5": ""},
+		states:       map[string]tmux.AgentState{"%5": ""},
 		awaitReports: []string{"", ""},
 		awaitErrs:    []error{errUnobservable, errUnobservable},
 	}
@@ -1189,7 +1189,7 @@ func TestMuxSendJSONAwaitRunningNestsCallAgain(t *testing.T) {
 // and --force are unaffected.
 func TestMuxSendRefusesTextIntoSelectMenu(t *testing.T) {
 	menu := "How should I handle the spec?\n❯ 1. Repoint (Recommended)\n  2. Drop\nEnter to select · ↑/↓ to navigate · Esc to cancel\n"
-	f := &muxFake{states: map[string]string{"%5": "waiting"}, paneExists: map[string]bool{"%5": true}, captureContent: map[string]string{"%5": menu}}
+	f := &muxFake{states: map[string]tmux.AgentState{"%5": "waiting"}, paneExists: map[string]bool{"%5": true}, captureContent: map[string]string{"%5": menu}}
 	installMuxFakes(t, f)
 
 	_, stderr, err := runMuxCmd(t, "send", "%5", "1", "--answer")

@@ -135,7 +135,7 @@ func actionableTransition(prev, cur string) bool {
 	if prev == cur {
 		return false
 	}
-	return cur != tmux.AgentStateActive
+	return cur != tmux.AgentStateActive.String()
 }
 
 // classifyDiff reports whether any pane in the union of two fingerprints

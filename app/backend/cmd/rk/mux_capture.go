@@ -230,8 +230,9 @@ func runMuxCapture(cmd *cobra.Command, target string) error {
 			Content: content,
 			CWD:     facts.CWD,
 		}
-		if facts.AgentState != "" {
-			out.AgentState = &facts.AgentState
+		if facts.AgentState != tmux.AgentStateUnknown {
+			state := facts.AgentState.String()
+			out.AgentState = &state
 		}
 		if duration != "" {
 			out.AgentStateDuration = &duration
@@ -249,7 +250,7 @@ func runMuxCapture(cmd *cobra.Command, target string) error {
 		parts = append(parts, "cwd: "+facts.CWD)
 	}
 	if facts.AgentState != "" {
-		state := facts.AgentState
+		state := facts.AgentState.String()
 		if duration != "" {
 			state += " (" + duration + ")"
 		}

@@ -258,6 +258,7 @@ func BumpVersion(raw string, now func() int64) string {
 // kinds ignore it. now supplies the unix-seconds cache-buster for /present/
 // URLs only; port/URL targets re-set verbatim with no buster.
 func (t Target) URL(server, root string, now func() int64) string {
+	//exhaustive:enforce
 	switch t.Kind {
 	case KindFile:
 		return PresentURL(t.Name, root, server, now)
@@ -277,9 +278,9 @@ func (t Target) URL(server, root string, now func() int64) string {
 			pq = "/" + pq
 		}
 		return fmt.Sprintf("/proxy/%d%s", t.Port, pq)
-	default: // KindExternalURL
-		return t.Verbatim
+	case KindExternalURL:
 	}
+	return t.Verbatim
 }
 
 // NeedsRoot reports whether the target carries a serve root
