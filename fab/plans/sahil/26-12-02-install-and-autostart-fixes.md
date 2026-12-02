@@ -329,18 +329,32 @@ as root, so it was used for checks that must not open a user session.
 | U15 | Reboot with lingering on (auto-login off again) | reboot, check as root | `State=lingering`, the unit runs at boot, fails with the U12 tmux error, and :6123 isn't listening | Lingering alone is not enough (U12) |
 | U16 | Reboot with lingering + `brew shellenv` in `~/.profile` | appended `eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"` to `.profile`, rebooted, checked as root | `Finished hexokit-daemon.service` at boot, :6123 listening, `tmux -L rk-daemon` + `hexokit serve` + code-server running, 0 users logged in | **Daemon up at boot with nobody logged in.** Lingering plus a login-shell PATH that has brew is the whole fix |
 
-### macOS 27.2.1 (snapshot `64cc4d63`) — **not completed**
+### macOS 27.2.1 (snapshot `64cc4d63`)
+
+**Deviation from Rule 3:** the second run (M3 onward) did **not** start from the snapshot. The user
+installed the Command Line Tools in the running VM by hand after M2's download stalled, so switching back
+to the snapshot would have erased them. That state also carries M0's harness changes and the
+`/opt/homebrew` prefix left over from M2. The snapshot itself was not touched.
+
+**hexokit.com changed mid-run:** S1 was deployed between M2 and M3. M3 ran the new served script (shll's
+raw `install.sh`, no product-first epilogue), so it shows **post-S1** behavior. The Ubuntu rows are
+pre-S1.
 
 | # | Check | What ran | What was seen | Verdict |
 |---|---|---|---|---|
 | M0 | Access | `prlctl exec` (root) | The VM boots to the login window (user `parallels`, password unknown, no auto-login, FileVault off). `prlctl exec` was intermittent, then failed every call with `PRL_ERR_IO_STOPPED`. After a restart, sshd, a throwaway key and VM-only passwordless sudo were set up in one exec | Harness only |
 | M1 | Fresh-image state | ssh, `zsh` user | No CLT (`xcode-select -p` errors), `/usr/bin/git` is the CLT stub, no `/opt/homebrew` | — |
-| M2 | One-liner in zsh | `ssh mac 'zsh -lc "curl -fsSL https://hexokit.com/install \| sh"'` | Preflight passes. Homebrew creates `/opt/homebrew` and starts `softwareupdate` for "Command Line Tools for Xcode 27.2". The download ran at about 40 KB/s: about 187 MB in about 80 min. Stopped at the user's call, and the VM was shut down mid-download | **Not completed** (CLT download too slow) |
-| M3 | `rk`/`shll` in a new zsh (shll #108) | — | — | Not run |
-| M4 | Autostart, reboot with and without auto-login | — | — | Not run. The auto-login leg also needs the VM user's password (or a reset inside the VM) |
+| M2 | One-liner in zsh, no CLT | `ssh mac 'zsh -lc "curl -fsSL https://hexokit.com/install \| sh"'` | Preflight passes. Homebrew creates `/opt/homebrew` and starts `softwareupdate` for "Command Line Tools for Xcode 27.2". The download ran at about 40 KB/s, about 187 MB in about 80 min | Not completed. The CLT download is the bottleneck on a fresh Mac |
+| M3 | One-liner in zsh, CLT installed by hand (CLT 27.2.0), post-S1 | same command | Exit 0 in 127s. Homebrew bootstrapped, then `shll install` with no args installed the **full roster**: tmux 3.8 (formula dependency), hexokit 3.24.2, fab-kit, gig, wt, idea and the rest. "Done — 7 of 7", then the update pass "8 of 8" | **S1 works**: the bare one-liner installs the whole toolkit (item 1) |
+| M4 | rc files written | `grep` over dotfiles | `.zprofile`: `# >>> homebrew >>>` `brew shellenv`. `.zshenv`: rk tmux guard + gui display. `.bashrc`: same rk blocks. **No `.zshrc`**, and `shll setup shell: /Users/parallels/.zshrc does not exist. shll won't create rc files.` → fell back to the `shll setup shell` nudge | **The shll shell integration is not wired on a fresh Mac** (no `.zshrc` by default). X3's `ShellInit` path depends on this block |
+| M5 | New shell finds `rk` / `shll` (shll #108) | `zsh -lic 'command -v rk shll wt fab tmux'`; `zsh -lc …` | All resolve from `/opt/homebrew/bin` in both interactive and non-interactive login shells | Pass: `.zprofile` is read by login shells |
+| M6 | tmux on PATH / `rk doctor` | `zsh -lic 'rk doctor'` | `[FAIL] tmux-guard shim — shim installed … but PATH resolves tmux to /opt/homebrew/bin/tmux`. Exit non-zero | **Item 4 reproduces on a fresh install.** zsh reads `.zshenv` (guard prepends the shim) before `.zprofile` (`brew shellenv` prepends brew again), so brew wins. H6 + X3 fix this, but only once a shll block that runs after `.zprofile` exists (M4) |
+| M7 | `autostart on` | `zsh -lc 'rk daemon autostart on; rk daemon autostart status'` over ssh, user also logged in at the console | Exit 0. `Autostart on: ai.shll.hexokit.daemon (~/Library/LaunchAgents/…plist)`, `Hint: starts at your next login; add --now`. Status `on (login)`, `Last: not loaded` | Reports "on" for a login-only agent (the H4/H5 decision) |
+| M8 | Reboot, no auto-login | `sudo shutdown -r now`, then checks over ssh (an ssh login doesn't load Aqua LaunchAgents) | Login window on screen, `0 users`, no hexokit process, :6123 not listening, `gui/501` domain doesn't exist | **Daemon down after boot** without a GUI login |
+| M9 | Reboot with auto-login | — | — | **Not run** (needs the VM user's password; the user chose to skip it) |
 
-H5 runs in this VM anyway. Its operator should budget for the CLT download, or pre-install CLT, and will
-need the VM user's password for an auto-login test.
+H5's operator should pre-install CLT (the in-VM download is very slow) and will need the VM user's
+password for an auto-login test.
 
 ### Fleet (read-only)
 
@@ -371,5 +385,9 @@ doesn't apply to them. **Z1 has no fleet machine to switch over.**
 3. **shll `persist_shellenv` (follow-up, not in this plan):** for bash it should write `brew shellenv`
    to `~/.profile` (or `~/.bash_profile`), not only below `.bashrc`'s interactive guard. Otherwise
    non-interactive login shells, including the autostart unit, have no brew on PATH (U7, U12, U16).
-4. **Z1:** no fleet switch-over is needed (all four have lingering on). The macOS checks (M3, M4) are
-   still open for H5/Z1.
+4. **Z1:** no fleet switch-over is needed (all four have lingering on). The macOS auto-login reboot (M9)
+   is still open for H5/Z1.
+5. **H6 / X3:** on a fresh Mac the tmux guard loses to `.zprofile`'s `brew shellenv` (M6), and shll's
+   shell integration isn't wired at all because there is no `~/.zshrc` (M4). X3 adds `rk shell-init` to
+   that block, so it only fixes M6 once the block exists. Either shll creates `.zshrc` (or writes the
+   block to `.zprofile` after brew), or the rk guard moves out of `.zshenv`. X2/X3 should decide which.
