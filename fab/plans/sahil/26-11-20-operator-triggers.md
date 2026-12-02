@@ -12,9 +12,9 @@
 > not admin) · T6 #1171 · T7 #1172 · **R1** 2026-11-20 as v3.23.10 (installed binary now v3.23.11). Direct fixes since: #1176
 > (a manual trigger waives the idle floor), #1177 (same-repo `depends_on` in `merge-auto` is the barrier, not a misfit).
 > **Done (2026-11-24)** — **T8** #1179 (plain spawn + `base`).
-> **Pending** — **T9** adopt `wt` v0.1.8 receipt (spawned) · **T10** `--temp`/`--pr` in the run rules (held) · **T11** merge-auto
-> projects the shipped PR (not queued) · **T12** retry after a failed run (not queued) · **T13** one group per plan (not queued) · **R2** roll-out
-> (cron entry `rjs7` armed, waits for T8–T13).
+> **Done (by 2026-12-02)** — **T9** #1185 · **T10** #1188 · **T11** #1184 · **T12** #1181 · **T13** #1186 · **R2** in effect: the
+> installed `v3.24.2` contains T8–T13 (CI tags each merge; `rk update` picked it up).
+> **Follow-up** — the M1 findings are addressed by `26-12-02-operator-quiet-runs.md`.
 > **Done (2026-12-02)** — **M1**, run by hand: cron entry `qd4p` fired 2026-11-27 but its delivery failed (agent input
 > not ready, Enter withheld), and the entry has been removed. 77 % of model runs were no-ops against the < 20 % target, because
 > pending notes never clear; see § M1 — Result.
@@ -171,12 +171,12 @@ decided mechanically. Everything the Go side still does is cheap, deterministic,
 | **T7** | ✓ done #1172 · run-kit | Tasks Needs-you band + note composer calls wake; Cron List + Cron Log merge into one Cron tab; mobile `?tab=` | T6 | M | — |
 | **R1** | ✓ done 2026-11-20 (v3.23.10) · — | Release and roll out: `just release patch`, wait for CI, `rk update`, restart each live daemon, verify one trigger → check → run cycle, notify | T5 (re-landed as #1169), T7 | S | operator chat, cron-woken |
 | **T8** | ✓ done #1179 · run-kit | Plain spawn in a fab repo: `plain: true` queue entries run a task as a plain agent (no `/fab-new`); `base: <branch>` picks the start point and PR base; the chat skill's spawn table gains both; scratch tabs via `rk riff` are allowed when asked | — (added 2026-11-20 after R1) | M | — |
-| **T9** | ○ pending · run-kit | Adopt `wt` v0.1.8 in riff and the engine: `wt create --fetch --json`, the receipt replaces `Path:` parsing and the engine's own fetch/`rev-parse`/branch copy; respawn unchanged | T8 | M | — |
-| **T10** | ○ pending · run-kit | Run rules and chat skill use `wt create --temp <sha>` / `--pr <n>` for restacks and conflict work, and `rk riff -- --base origin/<b> --fetch` for hand spawns; `wt list --json` `base` is the recorded PR base | T9 | S | — |
-| **T11** | ○ pending · run-kit | merge-auto: when a queue item is recorded done, the engine projects its branch's PR as a `github-pr` ledger item (`pr-<n>`, `then: merge under merge-auto`), so the check polls it, a run merges it when green, and its merge re-triggers the successor's barrier | — | S | — |
-| **T12** | ○ pending · run-kit | Retry after a failed run: a `failed@<at>` condition (an item whose newest run note is a failure note) is a judgment reason, cleared by a later successful run note; the failure ladder bounds the rate | — | S | — |
-| **T13** | ○ pending · run-kit | One group per plan: `queue --group <name>` stamps the queue; spawn and respawn land in tmux session `<name>`; `status` shows it; the chat's Plans rule names the group after the plan | — | S | — |
-| **R2** | ○ pending · — | Roll-out after T8–T13 merge: `rk update`, `rk daemon restart`, verify one plain spawn with a base, notify (CI auto-tags) | T10, T11, T12, T13 | S | operator chat, cron-woken |
+| **T9** | ✓ done #1185 · run-kit | Adopt `wt` v0.1.8 in riff and the engine: `wt create --fetch --json`, the receipt replaces `Path:` parsing and the engine's own fetch/`rev-parse`/branch copy; respawn unchanged | T8 | M | — |
+| **T10** | ✓ done #1188 · run-kit | Run rules and chat skill use `wt create --temp <sha>` / `--pr <n>` for restacks and conflict work, and `rk riff -- --base origin/<b> --fetch` for hand spawns; `wt list --json` `base` is the recorded PR base | T9 | S | — |
+| **T11** | ✓ done #1184 · run-kit | merge-auto: when a queue item is recorded done, the engine projects its branch's PR as a `github-pr` ledger item (`pr-<n>`, `then: merge under merge-auto`), so the check polls it, a run merges it when green, and its merge re-triggers the successor's barrier | — | S | — |
+| **T12** | ✓ done #1181 · run-kit | Retry after a failed run: a `failed@<at>` condition (an item whose newest run note is a failure note) is a judgment reason, cleared by a later successful run note; the failure ladder bounds the rate | — | S | — |
+| **T13** | ✓ done #1186 · run-kit | One group per plan: `queue --group <name>` stamps the queue; spawn and respawn land in tmux session `<name>`; `status` shows it; the chat's Plans rule names the group after the plan | — | S | — |
+| **R2** | ✓ in effect (v3.24.2) · — | Roll-out after T8–T13 merge: `rk update`, `rk daemon restart`, verify one plain spawn with a base, notify (CI auto-tags) | T10, T11, T12, T13 | S | operator chat, cron-woken |
 | **M1** | ✓ done 2026-12-02 · — | Report one week after R1: model runs/day, no-op share, tokens/run, failure streaks, PR-trigger latency; one note + notify | R1 | S | operator chat, cron-woken |
 
 ```
