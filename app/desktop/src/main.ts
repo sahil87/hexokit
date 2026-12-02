@@ -111,6 +111,7 @@ import {
 } from "./remote-host";
 import { adjacentHostId } from "./host-cycle";
 import {
+  canAutostartAtBoot,
   recoverCopy,
   recoverCycleHint,
   recoverFacts,
@@ -2759,7 +2760,7 @@ function registerIpcHandlers(): void {
         kind: facts.kind,
         copy: recoverCopy(host, facts),
         cycleHint: recoverCycleHint(process.platform),
-        canAutostart: process.platform === "linux",
+        canAutostart: canAutostartAtBoot(process.platform),
       },
     };
   });

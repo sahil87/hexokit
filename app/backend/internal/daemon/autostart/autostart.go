@@ -1,6 +1,6 @@
 // Package autostart registers the rk daemon with the OS's per-user service
-// manager so it starts once at boot or login — never supervised, never
-// restarted (fab/plans/sahil/26-11-11-rk-daemon-autostart.md).
+// manager so it starts once at boot (login only on macOS) — never supervised,
+// never restarted (fab/plans/sahil/26-11-11-rk-daemon-autostart.md).
 //
 // This file is the platform-neutral surface shared by every backend. Each
 // backend lives in its own file and self-registers from init() through

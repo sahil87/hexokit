@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { DaemonStatus } from "./local-daemon";
 import {
+  canAutostartAtBoot,
   isLoopbackOrigin,
   recoverCopy,
   recoverCycleHint,
@@ -29,6 +30,12 @@ const wedged: DaemonStatus = {
   version: "1.0.0",
   origin: "http://127.0.0.1:6123",
 };
+
+test("boot autostart is Linux-only, so macOS hides the recover checkbox", () => {
+  assert.equal(canAutostartAtBoot("linux"), true);
+  assert.equal(canAutostartAtBoot("darwin"), false);
+  assert.equal(canAutostartAtBoot("win32"), false);
+});
 
 test("loopback forms classify as local on unix regardless of port", () => {
   for (const platform of ["darwin", "linux"]) {

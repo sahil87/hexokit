@@ -15,7 +15,8 @@ import { mockStateSocket } from "./_state-socket-mock";
 // `GET /api/daemon/autostart` is always stubbed (default: the daemon reports
 // autostart `off`) so no run depends on the rig host's service manager; a test
 // passes its own payload to assert another state, or `null` for a 404 (an
-// older daemon).
+// older daemon). The summary matrix runs at the default desktop viewport and
+// at 375×812 with touch/mobile emulation.
 const STARTED = Math.floor(Date.now() / 1000) - 3600;
 
 const DAEMON_SESSIONS = JSON.stringify([
@@ -231,6 +232,41 @@ test.describe("HexoKit system card (HOST HEALTH zone)", () => {
     await expect(row).toContainText("off (lingering is off) — rk daemon autostart on");
     await expect(row.locator("button, a")).toHaveCount(0);
   });
+
+  for (const mobile of [false, true]) {
+    test.describe(mobile ? "mobile" : "desktop", () => {
+      if (mobile) test.use({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true });
+      for (const scenario of [
+        { summary: "on (boot)", remediation: false },
+        { summary: "off (lingering unknown)", remediation: true },
+        { summary: "off (registered but disabled)", remediation: true },
+      ]) {
+        /**
+         * Proves: the current boot and off-reason summaries render correctly on
+         * this viewport, with the CLI remediation appended to every off state
+         * and never to the boot-ready state.
+         *
+         * Steps:
+         * 1. Stub the autostart endpoint with this scenario's summary and open `/`.
+         * 2. Assert the row is visible and carries the expected exact text.
+         * 3. Assert the row stays read-only.
+         */
+        test(`${mobile ? "mobile" : "desktop"}: renders ${scenario.summary}`, async ({ page }) => {
+          await mockBackend(page, { supported: true, summary: scenario.summary });
+          await page.goto("/");
+
+          const row = page.getByTestId("system-card-autostart");
+          await expect(row).toBeVisible({ timeout: 10_000 });
+          const expected = scenario.remediation
+            ? `${scenario.summary} — rk daemon autostart on`
+            : scenario.summary;
+          await expect(row).toContainText(expected);
+          if (!scenario.remediation) await expect(row).not.toContainText("rk daemon autostart on");
+          await expect(row.locator("button, a")).toHaveCount(0);
+        });
+      }
+    });
+  }
 
   /**
    * Proves: an older daemon that 404s the autostart route leaves the card

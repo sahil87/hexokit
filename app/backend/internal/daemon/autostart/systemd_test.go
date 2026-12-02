@@ -311,6 +311,11 @@ func TestSystemdOnFirstRunThenNoop(t *testing.T) {
 	if got := f.mutating(); len(got) != 0 {
 		t.Errorf("second on mutated systemd: %v", got)
 	}
+	for _, call := range f.calls {
+		if call == "loginctl enable-linger sahil" {
+			t.Errorf("second on invoked enable-linger despite Linger=yes: %v", f.calls)
+		}
+	}
 }
 
 func TestSystemdOnRewritesStaleUnit(t *testing.T) {
@@ -432,9 +437,17 @@ func TestSystemdOnTmuxProbeFailureInstallsNothing(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newSystemdFakeRun()
 			f.out["getent passwd sahil"] = "sahil:x:1000:1000::/home/sahil:" + tc.shell + "\n"
+			s, path := newSystemdTestBackend(t, f)
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(systemdGoldenUnit), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			f.setEnabled(true)
+			f.out["loginctl show-user sahil -p Linger --value"] = "no\n"
 			probe := tc.shell + " -lc command -v tmux"
 			f.failWith[probe] = tc.err
-			s, path := newSystemdTestBackend(t, f)
 			_, err := s.On(context.Background(), OnOptions{Now: true})
 			if err == nil {
 				t.Fatal("on succeeded despite the failed tmux probe")
@@ -444,8 +457,16 @@ func TestSystemdOnTmuxProbeFailureInstallsNothing(t *testing.T) {
 					t.Errorf("error %q does not contain %q", err, want)
 				}
 			}
-			if _, statErr := os.Stat(path); !errors.Is(statErr, os.ErrNotExist) {
-				t.Errorf("unit exists after probe failure: %v", statErr)
+			data, readErr := os.ReadFile(path)
+			if readErr != nil || string(data) != systemdGoldenUnit {
+				t.Errorf("existing unit changed after probe failure: %q, %v", data, readErr)
+			}
+			enabledKey := "systemctl --user is-enabled " + systemdUnitName
+			if f.out[enabledKey] != "enabled\n" || f.fail[enabledKey] {
+				t.Errorf("existing enabled state changed after probe failure: out=%q fail=%v", f.out[enabledKey], f.fail[enabledKey])
+			}
+			if got := f.out["loginctl show-user sahil -p Linger --value"]; got != "no\n" {
+				t.Errorf("existing linger state changed after probe failure: %q", got)
 			}
 			if got := f.mutating(); len(got) != 0 {
 				t.Errorf("mutated systemd after probe failure: %v", got)

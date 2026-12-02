@@ -87,6 +87,7 @@ test.describe("dead-host recovery demo", () => {
     const page = await findPage(app, (url) =>
       url.includes("interstitial.html") || url.includes("welcome.html?recover=1"), READY_TIMEOUT);
     await page.waitForLoadState("load");
+    await page.bringToFront();
     await beat(page);
 
     if (page.url().includes("interstitial.html")) {

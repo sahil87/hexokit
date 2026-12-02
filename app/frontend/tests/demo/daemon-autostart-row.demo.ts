@@ -8,16 +8,17 @@
  *
  * Shared setup: fully mocked, mirroring `tests/e2e/host-system-card.spec.ts` —
  * `/api/servers` lists `rk-daemon`, the state socket carries a version slot
- * and a jobs session, and `/api/daemon/autostart` is stubbed to a fixed
- * login-only payload so the recording never depends on (or touches) the host's
- * service manager. The payload varies with DEMO_VARIANT so before and after
- * show the retired and current summary vocabulary under the same conditions.
+ * and a jobs session. `/api/daemon/autostart` is stubbed to the current
+ * scenario's payload so the recording never depends on (or touches) the host's
+ * service manager. Before shows the retired login-only summary; after cycles
+ * through boot readiness and every off-reason remediation.
  */
 import type { Page } from "@playwright/test";
 import { test, expect, beat } from "./_demo";
 import { mockStateSocket } from "../e2e/_state-socket-mock";
 
 const STARTED = Math.floor(Date.now() / 1000) - 3 * 86_400;
+let autostartSummary = "off (lingering is off)";
 
 const DAEMON_SESSIONS = JSON.stringify([
   {
@@ -37,6 +38,9 @@ const DAEMON_SESSIONS = JSON.stringify([
 ]);
 
 async function mockBackend(page: Page): Promise<void> {
+  autostartSummary = process.env.DEMO_VARIANT === "before"
+    ? "on (login only — enable lingering for boot)"
+    : "off (lingering is off)";
   await page.routeWebSocket(/\/ws\/terminals/, () => {});
   await page.route("**/api/servers", (route) =>
     route.fulfill({
@@ -51,9 +55,7 @@ async function mockBackend(page: Page): Promise<void> {
       contentType: "application/json",
       body: JSON.stringify({
         supported: true,
-        summary: process.env.DEMO_VARIANT === "before"
-          ? "on (login only — enable lingering for boot)"
-          : "off (lingering is off)",
+        summary: autostartSummary,
       }),
     }),
   );
@@ -74,6 +76,8 @@ test.describe("daemon-autostart-row demo", () => {
    * 2. `beat()` on the card so the daemon line and service rows register.
    * 3. Assert the autostart row reads the variant's summary; after also shows
    *    the off-prefix remediation. `beat()` on it.
+   * 4. After only: reload through `on (boot)`, `off (lingering unknown)`, and
+   *    `off (registered but disabled)`, asserting and dwelling on each state.
    */
   test("the system card shows the daemon's autostart state", async ({ page }) => {
     await mockBackend(page);
@@ -91,5 +95,20 @@ test.describe("daemon-autostart-row demo", () => {
     }
     await row.scrollIntoViewIfNeeded();
     await beat(page, 3_000);
+
+    if (process.env.DEMO_VARIANT !== "before") {
+      for (const scenario of [
+        { summary: "on (boot)", expected: "on (boot)" },
+        { summary: "off (lingering unknown)", expected: "off (lingering unknown) — rk daemon autostart on" },
+        { summary: "off (registered but disabled)", expected: "off (registered but disabled) — rk daemon autostart on" },
+      ]) {
+        autostartSummary = scenario.summary;
+        await page.reload();
+        const nextRow = card.getByTestId("system-card-autostart");
+        await expect(nextRow).toContainText(scenario.expected);
+        await nextRow.scrollIntoViewIfNeeded();
+        await beat(page, 1_500);
+      }
+    }
   });
 });

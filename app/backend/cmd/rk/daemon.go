@@ -17,7 +17,7 @@ Subcommands:
   restart    Stop and start the daemon
   status     Show daemon state and current port owner
   run        Run a command in a managed job window (rk-jobs session)
-  autostart  Start the daemon once at boot or login (on | off | status)
+  autostart  Start the daemon once at boot (on | off | status)
 
 See 'run-kit daemon <subcommand> --help' for flags on each.`,
 }

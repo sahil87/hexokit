@@ -156,25 +156,25 @@ Scoped and full Go tests, frontend type and Vitest checks, desktop unit and type
 ### Phase 2: Core Implementation
 
 - [x] T001 Replace the summary vocabulary and platform-field tests in `app/backend/internal/daemon/autostart/autostart.go` and `autostart_test.go`. <!-- R1 -->
-- [x] T002 Add the minimal-environment login-shell tmux preflight, actionable profile error, and fake-runner tests in `app/backend/internal/daemon/autostart/systemd.go` and `systemd_test.go`. <!-- R2 -->
-- [x] T003 Implement verified lingering, TTY-aware sudo seams, rollback, idempotence, `--now` ordering, and tests in `app/backend/internal/daemon/autostart/systemd.go` and `systemd_test.go`. <!-- R3 -->
+- [x] T002 Add the minimal-environment login-shell tmux preflight, actionable profile error, and fake-runner tests in `app/backend/internal/daemon/autostart/systemd.go` and `systemd_test.go`. <!-- R2 --> <!-- rework: probe-failure tests must seed an existing managed unit + linger state and assert bytes/enabled/linger unchanged (A-026) -->
+- [x] T003 Implement verified lingering, TTY-aware sudo seams, rollback, idempotence, `--now` ordering, and tests in `app/backend/internal/daemon/autostart/systemd.go` and `systemd_test.go`. <!-- R3 --> <!-- rework: idempotent second-On test must assert f.calls has no `loginctl enable-linger` invocation, not just f.mutating() -->
 - [x] T004 Update Linux status/off hints and state tests in `app/backend/internal/daemon/autostart/systemd.go` and `systemd_test.go`. <!-- R4 -->
 - [x] T005 Update macOS login-only reporting and hints in `app/backend/internal/daemon/autostart/launchd.go` and `launchd_test.go` without changing registration behavior. <!-- R5 -->
 - [x] T006 Update help and text tests in `app/backend/cmd/rk/daemon_autostart.go` and `daemon_autostart_test.go`. <!-- R6 -->
 - [x] T007 Update doctor summary remediation and cases in `app/backend/cmd/rk/doctor.go` and `doctor_test.go`. <!-- R7 -->
 - [x] T008 Update API summary fixtures and the enum/example in `app/backend/api/autostart_test.go` and `docs/specs/api.md`. <!-- R8 -->
-- [x] T009 Implement off-prefix remediation and update `app/frontend/src/components/system-card.tsx`, `system-card.test.tsx`, `app/frontend/tests/e2e/host-system-card.spec.ts`, and `app/frontend/tests/demo/daemon-autostart-row.demo.ts`. <!-- R9 -->
-- [x] T010 Implement the Linux-only recover opt-in and update `app/desktop/src/main.ts`, `app/desktop/src/welcome/welcome.html`, affected unit/e2e tests, and `app/desktop/tests/demo/dead-host-recovery.demo.ts`. <!-- R10 -->
+- [x] T009 Implement off-prefix remediation and update `app/frontend/src/components/system-card.tsx`, `system-card.test.tsx`, `app/frontend/tests/e2e/host-system-card.spec.ts`, and `app/frontend/tests/demo/daemon-autostart-row.demo.ts`. <!-- R9 --> <!-- rework: add Host card Playwright scenarios for `on (boot)`, `off (lingering unknown)`, `off (registered but disabled)` on desktop+mobile, and cover them in the after demo (A-024) -->
+- [x] T010 Implement the Linux-only recover opt-in and update `app/desktop/src/main.ts`, `app/desktop/src/welcome/welcome.html`, affected unit/e2e tests, and `app/desktop/tests/demo/dead-host-recovery.demo.ts`. <!-- R10 --> <!-- rework: add recover coverage for macOS canAutostart:false (checkbox hidden), the start-at-boot warning dialog with rk error detail, and preserved connection after a failed registration (A-010/A-019/A-021); fix the demo so the dead-host recover window is in front (the recorder window occludes it) -->
 
 ### Phase 3: Integration & Edge Cases
 
-- [x] T011 Run the scoped backend/frontend/desktop tests and full Go tests; fix all change-related failures. <!-- R13 -->
-- [x] T012 Run frontend and desktop type checks, the touched Vitest and Playwright specs through repository recipes, and `just build`; fix all change-related failures. <!-- R13 -->
+- [x] T011 Run the scoped backend/frontend/desktop tests and full Go tests; fix all change-related failures. <!-- R13 --> <!-- rework: re-run scoped tests after the rework -->
+- [x] T012 Run frontend and desktop type checks, the touched Vitest and Playwright specs through repository recipes, and `just build`; fix all change-related failures. <!-- R13 --> <!-- rework: re-run type checks, touched specs and just build after the rework -->
 
 ### Phase 4: Polish and Evidence
 
 - [x] T013 Rewrite `docs/site/install.md`, `docs/site/skill.md`, and `app/backend/cmd/rk/skill/skill.md`; verify toolkit standards and skill drift tests. <!-- R11 -->
-- [x] T014 Produce uncommitted before/after media with `just demo dead-host-recovery --before` and `just demo daemon-autostart-row --before`, covering shell, desktop web, and mobile web. <!-- R14 -->
+- [x] T014 Produce uncommitted before/after media with `just demo dead-host-recovery --before` and `just demo daemon-autostart-row --before`, covering shell, desktop web, and mobile web. <!-- R14 --> <!-- rework: re-record the shell before/after in the Ubuntu VM so the recover page and checkbox are visibly on screen; re-record the Host card after demo with the new scenarios; verify frames with ffmpeg before reporting -->
 - [x] T015 Build linux/arm64 `rk`, perform and record all five VM checks in `fab/changes/261202-h8s5-autostart-on-means-boot/vm-verification.md`, and stop the VM. <!-- R12 -->
 
 ## Execution Order
@@ -188,64 +188,64 @@ Scoped and full Go tests, frontend type and Vitest checks, desktop unit and type
 
 ### Functional Completeness
 
-- [ ] A-001 R1: All six summary states are implemented from `Status` fields and both retired summary constants are absent.
-- [ ] A-002 R2: Linux `on` rejects a login shell that cannot resolve tmux before any mutation, with the correct profile and Homebrew remediation.
-- [ ] A-003 R3: Linux `on` verifies lingering through the required attempt order, supports TTY and no-TTY sudo, rolls back total failure, and remains idempotent.
-- [ ] A-004 R4: Linux status never reports on without verified boot readiness, and off never alters lingering.
-- [ ] A-005 R5: macOS registration behavior is unchanged and enabled LaunchAgents report `login only (not boot)`.
-- [ ] A-006 R6: Parent, on, and off help accurately document the new platform behavior.
-- [ ] A-007 R7: Doctor handles every new summary with the specified note and remains OK-shaped.
-- [ ] A-008 R8: The autostart API schema is unchanged and its documentation and fixtures contain only the new enum.
-- [ ] A-009 R9: Host card unit, e2e, and demo coverage prove off-prefix remediation and verbatim non-off summaries.
-- [ ] A-010 R10: Recover behavior and tests prove the new Linux-only checkbox and warning semantics.
-- [ ] A-011 R11: Install and skill documentation match the shipped behavior, and embedded skill copies are byte-identical.
-- [ ] A-012 R12: The VM report contains honest outcomes for all five designated checks and the VM is stopped.
-- [ ] A-013 R13: Every required automated gate passes on the final deliverable or has an explicit recorded external blockage.
-- [ ] A-014 R14: Uncommitted before/after shell, desktop-web, and mobile-web evidence exists and its paths are reported.
+- [x] A-001 R1: All six summary states are implemented from `Status` fields and both retired summary constants are absent.
+- [x] A-002 R2: Linux `on` rejects a login shell that cannot resolve tmux before any mutation, with the correct profile and Homebrew remediation.
+- [x] A-003 R3: Linux `on` verifies lingering through the required attempt order, supports TTY and no-TTY sudo, rolls back total failure, and remains idempotent.
+- [x] A-004 R4: Linux status never reports on without verified boot readiness, and off never alters lingering.
+- [x] A-005 R5: macOS registration behavior is unchanged and enabled LaunchAgents report `login only (not boot)`.
+- [x] A-006 R6: Parent, on, and off help accurately document the new platform behavior.
+- [x] A-007 R7: Doctor handles every new summary with the specified note and remains OK-shaped.
+- [x] A-008 R8: The autostart API schema is unchanged and its documentation and fixtures contain only the new enum.
+- [x] A-009 R9: Host card unit, e2e, and demo coverage prove off-prefix remediation and verbatim non-off summaries.
+- [x] A-010 R10: Recover behavior and tests prove the new Linux-only checkbox and warning semantics.
+- [x] A-011 R11: Install and skill documentation match the shipped behavior, and embedded skill copies are byte-identical.
+- [x] A-012 R12: The VM report contains honest outcomes for all five designated checks and the VM is stopped.
+- [x] A-013 R13: Every required automated gate passes on the final deliverable or has an explicit recorded external blockage. Autostart, API autostart, CLI autostart/doctor, skill drift, system-card Vitest and desktop recover unit tests pass; remaining full-suite Go failures are unrelated macOS host-environment cases (`/var` vs `/private/var`, gui/preset tests) in untouched files, and the desktop e2e lane is recorded as passing on Linux only.
+- [x] A-014 R14: Uncommitted before/after shell, desktop-web, and mobile-web evidence exists and its paths are reported. Review frame extraction confirms "Also start at login" (before) and "Start at boot" (after) on screen, and the Host card after pass shows lingering-off, on (boot), lingering-unknown and registered-disabled.
 
 ### Behavioral Correctness
 
-- [ ] A-015 R3: A zero-exit enable-linger attempt that leaves `Linger` unset or `no` is treated as failure and triggers the next fallback or rollback.
-- [ ] A-016 R3: `systemctl --user restart` never runs before lingering succeeds, including failure after unit installation.
-- [ ] A-017 R4: Enabled plus lingering-off and enabled plus lingering-unknown states start with `off` and point to both re-running `on` and the manual sudo command.
-- [ ] A-018 R5: macOS `On --now` retains its existing bootstrap/kickstart behavior and changes only user-facing reporting.
-- [ ] A-019 R10: A recover autostart failure leaves the successfully started daemon connected and includes the rk error detail in the warning.
+- [x] A-015 R3: A zero-exit enable-linger attempt that leaves `Linger` unset or `no` is treated as failure and triggers the next fallback or rollback.
+- [x] A-016 R3: `systemctl --user restart` never runs before lingering succeeds, including failure after unit installation.
+- [x] A-017 R4: Enabled plus lingering-off and enabled plus lingering-unknown states start with `off` and point to both re-running `on` and the manual sudo command.
+- [x] A-018 R5: macOS `On --now` retains its existing bootstrap/kickstart behavior and changes only user-facing reporting.
+- [x] A-019 R10: A recover autostart failure leaves the successfully started daemon connected and includes the rk error detail in the warning.
 
 ### Removal Verification
 
-- [ ] A-020 R1: No production source, current fixture, API spec, install doc, or skill text contains `SummaryLoginOnly`, `SummaryOnLogin`, `on (login)`, or `on (login only`; explicitly labeled Before evidence may retain the retired text for comparison.
-- [ ] A-021 R10: macOS recover pages no longer offer an autostart checkbox.
+- [x] A-020 R1: No production source, current fixture, API spec, install doc, or skill text contains `SummaryLoginOnly`, `SummaryOnLogin`, `on (login)`, or `on (login only`; explicitly labeled Before evidence may retain the retired text for comparison.
+- [x] A-021 R10: macOS recover pages no longer offer an autostart checkbox.
 
 ### Scenario Coverage
 
-- [ ] A-022 R2: Tests prove the probe uses the exact minimal environment and a bounded context rather than inheriting rk's PATH.
-- [ ] A-023 R3: Tests cover already lingering, unprivileged success, sudo success, total failure with rollback, no-TTY `sudo -n`, and idempotent re-run.
-- [ ] A-024 R9: Host card scenarios cover every new summary on both required web viewports.
-- [ ] A-025 R12: VM scenarios cover the fresh `.profile` failure and fix, unattended real reboot, forced polkit/no-TTY failure, and off preserving lingering.
+- [x] A-022 R2: Tests prove the probe uses the exact minimal environment and a bounded context rather than inheriting rk's PATH.
+- [x] A-023 R3: Tests cover already lingering, unprivileged success, sudo success, total failure with rollback, no-TTY `sudo -n`, and idempotent re-run.
+- [x] A-024 R9: Host card scenarios cover every new summary on both required web viewports.
+- [x] A-025 R12: VM scenarios cover the fresh `.profile` failure and fix, unattended real reboot, forced polkit/no-TTY failure, and off preserving lingering.
 
 ### Edge Cases & Error Handling
 
-- [ ] A-026 R2: Probe non-zero exit and timeout both fail without touching an existing unit or lingering state.
-- [ ] A-027 R3: Rollback targets only the managed unit and its error does not hide the original lingering failure and manual remediation.
-- [ ] A-028 R4: Unreadable lingering yields `off (lingering unknown)`, not an on summary or a failed status verb.
-- [ ] A-029 R13: Tests use fake runner seams and never execute real systemctl, loginctl, sudo, launchctl, getent, or login shells.
+- [x] A-026 R2: Probe non-zero exit and timeout both fail without touching an existing unit or lingering state.
+- [x] A-027 R3: Rollback targets only the managed unit and its error does not hide the original lingering failure and manual remediation.
+- [x] A-028 R4: Unreadable lingering yields `off (lingering unknown)`, not an on summary or a failed status verb.
+- [x] A-029 R13: Tests use fake runner seams and never execute real systemctl, loginctl, sudo, launchctl, getent, or login shells.
 
 ### Code Quality
 
-- [ ] A-030 Pattern consistency: New code follows the existing backend seam, CLI renderer, React fixture, and desktop pure-logic patterns.
-- [ ] A-031 No unnecessary duplication: Existing profile-hint, subprocess, output, and test helpers are reused.
-- [ ] A-032 Readability: New helpers remain focused and avoid god functions or clever control flow.
-- [ ] A-033 Process safety: Every new Go subprocess uses `exec.CommandContext`, explicit argv, and a timeout; every new desktop subprocess has a timeout.
-- [ ] A-034 Test integrity: Tests implement the intake contract and run alongside each behavior change.
-- [ ] A-035 UI verification: Observable UI behavior has Playwright coverage and required before/after recordings.
-- [ ] A-036 Frontend narrowing: TypeScript changes use narrowing and existing response types rather than unsafe assertions.
-- [ ] A-037 Comment hygiene: New and edited comments state only non-obvious constraints and carry no change-ID narration.
-- [ ] A-038 Documentation standards: CLI help, docs/site, and skill changes satisfy the applicable `shll standards` contracts.
+- [x] A-030 Pattern consistency: New code follows the existing backend seam, CLI renderer, React fixture, and desktop pure-logic patterns.
+- [x] A-031 No unnecessary duplication: Existing profile-hint, subprocess, output, and test helpers are reused.
+- [x] A-032 Readability: New helpers remain focused and avoid god functions or clever control flow.
+- [x] A-033 Process safety: Every new Go subprocess uses `exec.CommandContext`, explicit argv, and a timeout; every new desktop subprocess has a timeout.
+- [x] A-034 Test integrity: Tests implement the intake contract and run alongside each behavior change.
+- [x] A-035 UI verification: Observable UI behavior has Playwright coverage and required before/after recordings.
+- [x] A-036 Frontend narrowing: TypeScript changes use narrowing and existing response types rather than unsafe assertions.
+- [x] A-037 Comment hygiene: New and edited comments state only non-obvious constraints and carry no change-ID narration.
+- [x] A-038 Documentation standards: CLI help, docs/site, and skill changes satisfy the applicable `shll standards` contracts.
 
 ### Security
 
-- [ ] A-039 R2: The login-shell probe uses a fixed argv and fixed command string with a clean environment; no user input is interpolated into shell text.
-- [ ] A-040 R3: The sudo argv is fixed apart from the validated current username, no-TTY mode always uses `sudo -n`, and tests execute no real privilege command.
+- [x] A-039 R2: The login-shell probe uses a fixed argv and fixed command string with a clean environment; no user input is interpolated into shell text.
+- [x] A-040 R3: The sudo argv is fixed apart from the validated current username, no-TTY mode always uses `sudo -n`, and tests execute no real privilege command.
 
 ## Notes
 
@@ -264,3 +264,7 @@ Scoped and full Go tests, frontend type and Vitest checks, desktop unit and type
 | 5 | Confident | Desktop e2e changes are limited to existing recover specs unless a missing assertion requires a focused addition | Intake names affected unit/e2e tests but no new surface | S:70 R:80 A:75 D:70 |
 
 5 assumptions (4 certain, 1 confident, 0 tentative).
+
+## Deletion Candidates
+
+None — this change adds new behavior without making existing code redundant.

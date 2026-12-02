@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"rk/internal/fsatomic"
@@ -30,7 +31,10 @@ const (
 	systemdLookupTimeout  = 5 * time.Second
 	systemdProbeTimeout   = 30 * time.Second
 	systemdSudoTimeout    = 2 * time.Minute
-	systemdServicePath    = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+	// systemdWaitDelay bounds Wait after a timeout: a login profile that
+	// backgrounds a process still holding stdout would otherwise block Wait.
+	systemdWaitDelay   = 3 * time.Second
+	systemdServicePath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 	// systemdBootedPath exists exactly when systemd is PID 1 (sd_booted(3)).
 	systemdBootedPath    = "/run/systemd/system"
@@ -131,6 +135,10 @@ func systemdExec(ctx context.Context, timeout time.Duration, env []string, termi
 	defer cancel()
 	var stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, name, args...)
+	// SIGTERM, not the default SIGKILL: sudo restores the terminal's echo
+	// mode on SIGTERM, and a SIGKILL mid-password-prompt leaves it off.
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = systemdWaitDelay
 	cmd.Env = env
 	if terminal {
 		cmd.Stdin = os.Stdin
@@ -433,7 +441,7 @@ func (s *systemd) probeTmux(ctx context.Context, username, shell string) error {
 		"PATH=" + systemdServicePath,
 	}
 	if _, err := s.runEnv(ctx, systemdProbeTimeout, env, shell, "-lc", "command -v tmux"); err != nil {
-		return fmt.Errorf("daemon autostart: login shell %s cannot find tmux on PATH, so the daemon would fail at boot; nothing was installed. %s. For Homebrew on Linux, add `eval \"$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)\"` to that login profile: %w", shell, systemdProfileHint(shell), err)
+		return fmt.Errorf("daemon autostart: login shell %s cannot find tmux on PATH, so the daemon would fail at boot; nothing was installed (%s). For Homebrew on Linux, add `eval \"$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)\"` to that login profile: %w", shell, systemdProfileHint(shell), err)
 	}
 	return nil
 }
