@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,14 +32,15 @@ stage_metrics:
     intake: {started_at: "2026-12-02T19:00:23Z", driver: fab-new, iterations: 1, completed_at: "2026-12-02T19:07:57Z"}
     apply: {started_at: "2026-12-02T19:07:57Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T19:13:23Z"}
     review: {started_at: "2026-12-02T19:13:23Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T19:16:27Z"}
-    hydrate: {started_at: "2026-12-02T19:16:27Z", driver: fab-fff, iterations: 1}
+    hydrate: {started_at: "2026-12-02T19:16:27Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T19:17:01Z"}
+    ship: {started_at: "2026-12-02T19:17:01Z", driver: fab-fff, iterations: 1}
 prs: []
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 1952
+    added: 2360
     deleted: 571
-    net: 1381
+    net: 1789
     excluding:
         added: 1282
         deleted: 535
@@ -48,8 +49,9 @@ true_impact:
         added: 632
         deleted: 151
         net: 481
-    computed_at: "2026-12-02T19:13:23Z"
-    computed_at_stage: apply
+    computed_at: "2026-12-02T19:17:01Z"
+    computed_at_stage: hydrate
+summary: 'One-off nilaway survey of non-test backend code: 39 reports, 0 real nil paths, 1 latent, 38 false positives; no code changes'
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-02T19:16:27Z
+last_updated: 2026-12-02T19:17:01Z
