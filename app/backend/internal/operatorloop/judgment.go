@@ -194,7 +194,7 @@ var prTransitions = map[string][]prTransition{
 
 func prChangeNeedsJudgment(change ChangeRecord, sourceMode string) bool {
 	// Older run records may carry only reason strings.
-	if change.First || len(change.Fields) == 0 {
+	if len(change.Fields) == 0 || isFirstPRProbe(change) {
 		return true
 	}
 	for field, delta := range change.Fields {
@@ -213,4 +213,17 @@ func prChangeNeedsJudgment(change ChangeRecord, sourceMode string) bool {
 		}
 	}
 	return false
+}
+
+func isFirstPRProbe(change ChangeRecord) bool {
+	if change.First != nil {
+		return *change.First
+	}
+	// Records written without the flag inferred a first probe from null prior values.
+	for _, delta := range change.Fields {
+		if delta.From != nil {
+			return false
+		}
+	}
+	return true
 }

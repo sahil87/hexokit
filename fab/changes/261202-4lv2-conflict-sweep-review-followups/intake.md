@@ -1,4 +1,4 @@
-# Intake: Conflict Sweep Review Follow-ups (land the rework, branch-exact PR lookup, S2 memory)
+# Intake: Conflict Sweep Review Follow-ups (land the rework, head-branch guard, S2 memory)
 
 **Change**: 261202-4lv2-conflict-sweep-review-followups
 **Created**: 2026-12-02
@@ -61,8 +61,9 @@ The user's answer: M1 is on `main`. What `main` has is the M1 **result** (`#1228
 `fab/plans/sahil/26-11-20-operator-triggers.md`): 278 model runs, 215 no-ops, of which 158 carried
 only `new user or chat note` reasons and 9 only `agent_state` reasons. It has no breakdown by PR
 transition, and the raw cron logs and check records are not in the repository. So the count S2's brief
-asks for can only be bounded: **at most 48 of the 215 no-op runs** (215 − 158 − 9) could have had only
-a `changed` reason on a `pr-*` item, and the transitions behind them are unknown. The transition table
+asks for can only be bounded: **at most 111 of the 278 runs** could have had only a `changed` reason
+on a `pr-*` item — at most 48 of the 215 no-op runs (215 − 158 − 9) plus, at the extreme, all 63 acting
+runs — and the transitions behind them are unknown. The transition table
 therefore stays the plan's. M2 reports conflict events, which is where a missing row would show.
 
 ## What Changes
@@ -94,7 +95,14 @@ this base, and review covers them as part of this change's diff.
 - `fab/changes/261202-dt2l-operator-conflict-sweep/` — `plan.md`, `.status.yaml`, `.history.jsonl` as
   that change actually ended (tasks T015–T025, both triage notes, `review: failed`). Kept as the record.
 
-### 2. Branch-exact PR lookup (the third review's open findings)
+### 2. Branch-exact PR lookup — WITHDRAWN during review
+
+> **Superseded.** This section describes a design that was built, reviewed twice and then withdrawn
+> from this change (plan.md R1–R3 withdrawn, R6 in force). The engine's PR lookup is `main`'s positional
+> `gh pr view <branch>`; the only addition is the head-branch guard in `trackPR` named in § 1. PR
+> ownership is a separate, later change, by the user's decision. The text below is kept as the record
+> of what was tried — **hydrate must not document it as behavior.**
+
 
 The engine resolves "the PR of this item's branch" in five places, all through `viewPR(ctx, repo,
 <branch>, fields)` = `gh pr view <branch> --json …`, plus `requiredChecks` (`gh pr checks <branch>`):
@@ -151,9 +159,10 @@ it stands after this change, not only for the follow-ups.
 ## Affected Memory
 
 - `run-kit/operator-autopilot`: (modify) PR projection for every merge mode and the `watch:` `then`;
-  Q1's guard; once-only PR-tracking escalations; the branch-exact PR resolver and every place it is used
+  Q1's guard; once-only PR-tracking escalations; the head-branch guard in `trackPR` (the lookup itself
+  is unchanged — no resolver)
 - `run-kit/operator-loop`: (modify) actionable PR transitions (table, `fields` and `first` on the run
-  record, the no-field-data fallback, the `BEHIND` mode lookup), the quiet-streak exemption
+  record, the legacy-record rule for a missing `first`, the no-field-data fallback, the `BEHIND` mode lookup), the quiet-streak exemption
 - `run-kit/operator-state`: (modify) `UNKNOWN` retention on the probe and `Observe` paths, the
   merged-PR case, `first` on the `changed` delta
 - `run-kit/operator-brief`: (modify) the Conflicts subsection, `watch:` authority
@@ -161,8 +170,8 @@ it stands after this change, not only for the follow-ups.
 ## Impact
 
 - `app/backend/internal/autopilot/`: `gate.go`, `observe.go`, `prtrack.go`, `step.go`, `rules.go`,
-  `queue.go`, the test harness's `gh` fake and tests. **The resolver changes how the existing
-  `merge-auto` barrier and plain-item completion find a PR** — the user approved fixing it here.
+  `queue.go` and tests. The dependency barrier, plain-item completion and the summary row look PRs up
+  exactly as on `main`.
 - `app/backend/internal/operator/` and `internal/operatorloop/`: the re-applied rework only, plus one
   test.
 - `docs/site/skill/operator.md`, `app/backend/cmd/rk/skill/operator.md` (re-applied).
@@ -188,10 +197,10 @@ it stands after this change, not only for the follow-ups.
 |---|-------|----------|-----------|--------|
 | 1 | Certain | Work starts from latest `main` (`0cf63872`) on a new branch and a new change; `dt2l` is not continued | User instruction; `/git-pr` refuses a branch whose PR is merged | S:90 R:85 A:95 D:90 |
 | 2 | Confident | The saved rework is re-applied here rather than dropped | It fixes findings three reviews raised and `main` still has; the user asked to keep working, from a fresh base | S:65 R:85 A:80 D:75 |
-| 3 | Confident | The PR lookup is fixed in this change, for all five callers and `requiredChecks`, including the existing `merge-auto` barrier | The user answered the "fix here or split" question with "PR lookup" and a base to work from; one resolver is the only way all five agree | S:65 R:75 A:80 D:70 |
-| 4 | Confident | The resolver is `gh pr list --head` filtered to same-repo PRs with an exact head branch, preferring `OPEN`, else newest | It removes both ambiguities the review reproduced; the exact `gh` shape may change at apply if a better one exists | S:55 R:85 A:75 D:65 |
-| 5 | Confident | The M1 result on `main` is treated as the available evidence; the transition table is unchanged | The user pointed at it; it bounds the count (≤ 48 of 215) but has no per-transition data | S:60 R:85 A:65 D:70 |
+| 3 | Confident | Superseded: the PR lookup is NOT changed in this change beyond the `trackPR` head-branch guard; PR ownership is a separate change | Two reviews showed the resolver deciding ownership worse than `main`; the user then decided to keep it separate | S:85 R:75 A:80 D:80 |
+| 4 | Certain | Superseded: no resolver is shipped; its code remains in this branch's first commit for the later change | Withdrawn in rework cycle 2 | S:85 R:85 A:80 D:80 |
+| 5 | Confident | The M1 result on `main` is treated as the available evidence; the transition table is unchanged | The user pointed at it; it bounds the count (≤ 111 of 278 runs; ≤ 48 of the 215 no-ops) but has no per-transition data | S:60 R:85 A:65 D:70 |
 | 6 | Certain | This change's hydrate covers all of S2 | `dt2l` merged without hydrate, so no other change will write that memory | S:70 R:85 A:85 D:80 |
 | 7 | Confident | `dt2l`'s change folder is updated to how that change actually ended and left unarchived | It is the honest record; archiving is the user's call | S:50 R:90 A:70 D:65 |
 
-7 assumptions (2 certain, 5 confident, 0 tentative, 0 unresolved).
+7 assumptions (3 certain, 4 confident, 0 tentative, 0 unresolved).

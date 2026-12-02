@@ -81,11 +81,19 @@ Record each merge, retarget, rebase and fix request in a note on the item.
 ### Conflicts
 
 In any mode, when a PR item's `mergeable` is `CONFLICTING` or its `mergeStateStatus` is `DIRTY`, check
-the current PR before acting. Run `gh pr view <n> --json baseRefName,state,mergeable` in the item's
-`scope.repo`, or pass `--repo <owner/name>` for that repository. If `mergeable` is `UNKNOWN`, repeat
-the lookup once. Continue only if the live lookup confirms both `state` is `OPEN` and `mergeable`
-is `CONFLICTING`. Otherwise, note what the lookup returned or why it failed and stop on the item.
-Use the returned `baseRefName` for `<base>`.
+the current PR before acting. Read the item with `rk operator track show -L <server> <id> --json`.
+Take `<owner/name>` from the `--repo` argument in its `probe.argv` and use it for every lookup.
+Run `gh pr view <n> --repo <owner/name> --json baseRefName,state,mergeable`.
+
+On each successful lookup, check `state` first. If the PR is `CLOSED` or `MERGED`, stop quietly.
+For an `OPEN` PR with `mergeable: UNKNOWN`, repeat the lookup once.
+If the probe lacks an explicit repository, either lookup fails, or the `OPEN` PR still reports
+`mergeable: UNKNOWN` after the re-read, write a note explaining why the conflict could not be
+confirmed, send `rk notify`, and stop on the item.
+
+Continue only if the live lookup confirms both `state` is `OPEN` and `mergeable` is `CONFLICTING`.
+Use the returned `baseRefName` for `<base>`. For any other result, note what the lookup returned
+and stop on the item.
 
 The authoring pane belongs to the queue item named by `scope.item`. If `scope.item` is missing,
 including for a reused hand-tracked PR, go to step 2.

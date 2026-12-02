@@ -4,12 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"math"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"time"
 
 	"rk/internal/operator"
 )
@@ -45,58 +42,25 @@ func isPlainAgent(st *operator.State, it operator.TrackedItem) (bool, error) {
 	return !fab, err
 }
 
-const (
-	branchPRFields = "number,url,state,headRefName,isCrossRepository,createdAt"
-	// A long history or many forks can otherwise hide an eligible PR past gh's default page.
-	maxBranchPRResults = math.MaxInt32
-	prStateOpen        = "OPEN"
-	prStateMerged      = "MERGED"
-	prStateClosed      = "CLOSED"
-)
-
-// prView is the subset of `gh pr list` the engine reads to identify a branch's PR.
+// prView is the subset of `gh pr view` the engine reads.
 type prView struct {
-	Number            int       `json:"number"`
-	URL               string    `json:"url"`
-	State             string    `json:"state"`
-	HeadRefName       string    `json:"headRefName"`
-	IsCrossRepository *bool     `json:"isCrossRepository"`
-	CreatedAt         time.Time `json:"createdAt"`
+	Number      int    `json:"number"`
+	URL         string `json:"url"`
+	State       string `json:"state"`
+	HeadRefName string `json:"headRefName"`
 }
 
-// branchPR returns nil without an error when the branch has no same-repo PR.
-func (e *engine) branchPR(ctx context.Context, repo, branch string) (*prView, error) {
-	out, err := e.gh(ctx, repo, "pr", "list", "--head", branch, "--state", "all",
-		"--json", branchPRFields, "--limit", strconv.Itoa(maxBranchPRResults))
+// viewPR runs `gh pr view <ref> --json <fields>` in the repo.
+func (e *engine) viewPR(ctx context.Context, repo, ref, fields string) (prView, error) {
+	out, err := e.gh(ctx, repo, "pr", "view", ref, "--json", fields)
 	if err != nil {
-		return nil, err
+		return prView{}, err
 	}
-	var prs []prView
-	if err := json.Unmarshal([]byte(out), &prs); err != nil {
-		return nil, fmt.Errorf("gh pr list --head %s: %w", branch, err)
+	var v prView
+	if err := json.Unmarshal([]byte(out), &v); err != nil {
+		return prView{}, fmt.Errorf("gh pr view %s: %w", ref, err)
 	}
-	var best *prView
-	for i := range prs {
-		pr := &prs[i]
-		if pr.HeadRefName != branch || pr.IsCrossRepository == nil || *pr.IsCrossRepository {
-			continue
-		}
-		if best == nil || branchPRPreferred(pr, best) {
-			best = pr
-		}
-	}
-	return best, nil
-}
-
-func branchPRPreferred(pr, best *prView) bool {
-	open, bestOpen := strings.EqualFold(pr.State, prStateOpen), strings.EqualFold(best.State, prStateOpen)
-	if open != bestOpen {
-		return open
-	}
-	if pr.CreatedAt.Equal(best.CreatedAt) {
-		return pr.Number > best.Number
-	}
-	return pr.CreatedAt.After(best.CreatedAt)
+	return v, nil
 }
 
 // plainAgentDone reads the agent's branch PR: merged, or open with required
@@ -107,20 +71,18 @@ func (e *engine) plainAgentDone(ctx context.Context, st *operator.State, it oper
 		e.escalate(it.ID, "cannot observe completion: no branch recorded")
 		return false
 	}
-	repo := operator.ScopeString(it.Scope, "repo")
-	pr, err := e.branchPR(ctx, repo, branch)
+	v, err := e.viewPR(ctx, operator.ScopeString(it.Scope, "repo"), branch, "url,state")
 	if err != nil {
-		e.escalate(it.ID, "completion PR lookup failed: "+stderrOf(err))
+		if !e.readOnly || !noPRFound(err) {
+			e.escalate(it.ID, "completion PR lookup failed: "+stderrOf(err))
+		}
 		return false
 	}
-	if pr == nil {
-		return false
-	}
-	switch strings.ToUpper(pr.State) {
-	case prStateMerged:
+	switch strings.ToUpper(v.State) {
+	case "MERGED":
 		return true
-	case prStateOpen:
-		runs, err := e.requiredChecks(ctx, repo, pr.Number)
+	case "OPEN":
+		runs, err := e.requiredChecks(ctx, operator.ScopeString(it.Scope, "repo"), branch)
 		if err != nil {
 			e.escalate(it.ID, "completion checks lookup failed: "+stderrOf(err))
 			return false
@@ -137,12 +99,13 @@ func (e *engine) depPRExists(ctx context.Context, it, dep operator.TrackedItem, 
 		e.escalate(it.ID, "dependency "+dep.ID+" has no branch recorded")
 		return false
 	}
-	pr, err := e.branchPR(ctx, repo, branch)
-	if err != nil {
-		e.escalate(it.ID, "dependency "+dep.ID+" PR lookup failed: "+stderrOf(err))
+	if _, err := e.viewPR(ctx, repo, branch, "url"); err != nil {
+		if !e.readOnly || !noPRFound(err) {
+			e.escalate(it.ID, "dependency "+dep.ID+" PR lookup failed: "+stderrOf(err))
+		}
 		return false
 	}
-	return pr != nil
+	return true
 }
 
 // depMerged reports whether a merge-auto dependency's branch PR reads MERGED. A
@@ -152,10 +115,18 @@ func (e *engine) depMerged(ctx context.Context, it, dep operator.TrackedItem, re
 		e.escalate(it.ID, "dependency "+dep.ID+" has no branch recorded")
 		return false
 	}
-	pr, err := e.branchPR(ctx, repo, branch)
+	v, err := e.viewPR(ctx, repo, branch, "url,state")
 	if err != nil {
-		e.escalate(it.ID, "dependency "+dep.ID+" PR lookup failed: "+stderrOf(err))
+		if !noPRFound(err) {
+			e.escalate(it.ID, "dependency "+dep.ID+" PR lookup failed: "+stderrOf(err))
+		}
 		return false
 	}
-	return pr != nil && strings.EqualFold(pr.State, prStateMerged)
+	return strings.EqualFold(v.State, "MERGED")
+}
+
+// noPRFound reports gh's answer for a branch that has no PR yet: a normal
+// state of an unfinished item, not a failure, in the read-only status view.
+func noPRFound(err error) bool {
+	return strings.Contains(strings.ToLower(stderrOf(err)), "no pull requests found")
 }

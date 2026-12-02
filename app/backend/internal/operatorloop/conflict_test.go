@@ -86,8 +86,8 @@ func installConflictProbe(t *testing.T, probePath string) {
 	testutil.StubOnPath(t, "gh", `#!/bin/sh
 case "$*" in
   "auth status") exit 0 ;;
-  "pr list --head a-branch --state all --json number,url,state,headRefName,isCrossRepository,createdAt --limit "*)
-    printf '%s\n' '[{"number":41,"url":"https://example.test/pull/41","state":"OPEN","headRefName":"a-branch","isCrossRepository":false,"createdAt":"2026-11-12T09:00:00Z"}]' ;;
+  "pr view a-branch --json number,url,state,headRefName")
+    printf '%s\n' '{"number":41,"url":"https://example.test/pull/41","state":"OPEN","headRefName":"a-branch"}' ;;
   "repo view --json nameWithOwner -q .nameWithOwner") printf '%s\n' owner/name ;;
   "pr view 41 --repo owner/name --json state,mergedAt,mergeable,isDraft,mergeStateStatus")
     cat "$RK_TEST_PR_PROBE_FILE" ;;

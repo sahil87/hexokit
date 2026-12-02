@@ -147,7 +147,7 @@ func TestRecordDoneWithNoPRWritesNothingThenProjectsWhenOneOpens(t *testing.T) {
 		before := h.ledgerBytes()
 		res := h.step()
 		if len(res.Escalations) != 0 || hasAction(res, ActPRTracked, "") || h.marker("a") != "" ||
-			h.ledgerBytes() != before || h.run.called("gh pr list --head a-branch ") != 1 {
+			h.ledgerBytes() != before || h.run.called("gh pr view a-branch") != 1 {
 			t.Fatalf("pass %d with no PR: %+v marker=%q calls=%q", i, res, h.marker("a"), h.run.calls)
 		}
 	}
@@ -271,43 +271,39 @@ func TestPRAlreadyTrackedUnderAnyIDIsNotDuplicated(t *testing.T) {
 	}
 }
 
-func TestRecordDoneProjectsTheNumericBranchPROnTheFirstPass(t *testing.T) {
-	for _, tc := range []struct {
-		name, branch, otherHead string
-		fork                    bool
-	}{
-		{name: "no PR with the branch number", branch: "941"},
-		{name: "same number on another branch", branch: "41", otherHead: "other-branch"},
-		{name: "same number and branch from a fork", branch: "41", otherHead: "41", fork: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			h := newHarness(t)
-			repo := newRepo(t, "foo")
-			h.queue(operator.MergeModeCherryPickLadder, Entry{ID: "a", Repo: repo.Dir, Task: "a"})
-			h.setDone("a")
-			h.attachBranch("a", tc.branch)
-			h.gh.add(92, tc.branch)
-			if tc.otherHead != "" {
-				h.gh.add(41, tc.otherHead).IsCrossRepository = tc.fork
-			}
+func TestRecordDoneRefusesUnrelatedPRForNumericBranch(t *testing.T) {
+	h := newHarness(t)
+	repo := newRepo(t, "foo")
+	h.queue(operator.MergeModeCherryPickLadder, Entry{ID: "a", Repo: repo.Dir, Task: "a"})
+	h.setDone("a")
+	h.attachBranch("a", "41")
+	other := h.gh.add(41, "other-branch")
+	h.gh.add(92, "41")
 
-			res := h.step()
-			pr, ok := h.ledgerItem("pr-92")
-			if h.marker("a") != "pr-92" || h.hasLedger("pr-41") || !ok ||
-				!hasAction(res, ActPRTracked, "a") || len(res.Escalations) != 0 {
-				t.Fatalf("numeric branch projection: marker=%q result=%+v", h.marker("a"), res)
+	for i, state := range []string{"OPEN", "MERGED", "CLOSED"} {
+		other.State = state
+		h.run.reset()
+		res := h.step()
+		if h.marker("a") != "" || h.hasLedger("pr-41") || h.hasLedger("pr-92") || hasAction(res, ActPRTracked, "a") {
+			t.Fatalf("unrelated %s PR was tracked: marker=%q result=%+v", state, h.marker("a"), res)
+		}
+		if h.run.called("gh pr view 41 --json number,url,state,headRefName") != 1 {
+			t.Fatalf("pass %d did not retry the head lookup: %v", i+1, h.run.calls)
+		}
+		if i == 0 {
+			if len(res.Escalations) != 1 || !hasEscalation(res, `PR #41 has head branch "other-branch", expected "41"`) {
+				t.Fatalf("first pass escalations = %+v", res.Escalations)
 			}
-			if pr.Then == nil || *pr.Then != prWatchThen || operator.ScopePRNumber(pr.Scope) != "92" {
-				t.Fatalf("projected PR = %+v, want watch instructions for #92", pr)
-			}
-		})
+		} else if len(res.Escalations) != 0 {
+			t.Fatalf("pass %d repeated the escalation: %+v", i+1, res.Escalations)
+		}
 	}
 }
 
 func TestPRLookupFailuresEscalateAndRetry(t *testing.T) {
-	t.Run("pr list", func(t *testing.T) {
+	t.Run("pr view", func(t *testing.T) {
 		h, _, _ := shippedInMode(t, operator.MergeModeCherryPickLadder)
-		const lookup = "gh pr list --head a-branch "
+		const lookup = "gh pr view a-branch"
 		h.run.fail(lookup, "boom")
 		res := h.step()
 		if len(res.Escalations) != 1 || !hasEscalation(res, "PR lookup failed: boom") || h.marker("a") != "" {
@@ -384,7 +380,7 @@ func TestAProjectedPRItemRemovedByTheUserIsNotReAdded(t *testing.T) {
 	}
 	h.run.reset()
 	h.step()
-	if h.hasLedger("pr-41") || h.run.called("gh pr list") != 0 {
+	if h.hasLedger("pr-41") || h.run.called("gh pr view") != 0 {
 		t.Fatalf("the removed item came back: calls %q", h.run.calls)
 	}
 }
@@ -456,7 +452,7 @@ func TestPRTrackNeverMutatesThePR(t *testing.T) {
 		h.step()
 	}
 	for _, c := range h.run.calls {
-		if strings.HasPrefix(c, "gh ") && !strings.HasPrefix(c, "gh pr list ") && !strings.HasPrefix(c, "gh repo view ") && !strings.HasPrefix(c, "gh pr checks ") {
+		if strings.HasPrefix(c, "gh ") && !strings.HasPrefix(c, "gh pr view") && !strings.HasPrefix(c, "gh repo view") && !strings.HasPrefix(c, "gh pr checks") {
 			t.Fatalf("unexpected gh call %q", c)
 		}
 	}

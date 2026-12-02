@@ -1,6 +1,7 @@
 package operatorloop
 
 import (
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"strings"
@@ -60,6 +61,7 @@ func TestJudgmentSetReasonKinds(t *testing.T) {
 func TestJudgmentSetPRTransitions(t *testing.T) {
 	const prID = "pr-41"
 	state := &operator.State{Tracked: []operator.TrackedItem{{ID: prID, Kind: operator.KindGitHubPR}}}
+	first := false
 	for _, tc := range []struct {
 		field    string
 		from, to interface{}
@@ -90,7 +92,7 @@ func TestJudgmentSetPRTransitions(t *testing.T) {
 		t.Run(fmt.Sprintf("%s %v → %v", tc.field, tc.from, tc.to), func(t *testing.T) {
 			reason := "changed " + tc.field
 			fields := map[string]operator.FieldChange{tc.field: {From: tc.from, To: tc.to}}
-			got, suppressed := judgmentSet([]ChangeRecord{{ID: prID, Reasons: []string{reason}, Fields: fields}}, nil, state, nil, nil)
+			got, suppressed := judgmentSet([]ChangeRecord{{ID: prID, Reasons: []string{reason}, Fields: fields, First: &first}}, nil, state, nil, nil)
 			var want []operator.ChangedItem
 			if tc.want {
 				want = []operator.ChangedItem{{ID: prID, Reasons: []string{reason}}}
@@ -99,6 +101,20 @@ func TestJudgmentSetPRTransitions(t *testing.T) {
 				t.Fatalf("judgment = %+v, want %+v, suppressed = %+v", got, want, suppressed)
 			}
 		})
+	}
+}
+
+func TestJudgmentSetPRLegacyFirstProbe(t *testing.T) {
+	const prID = "pr-41"
+	state := &operator.State{Tracked: []operator.TrackedItem{{ID: prID, Kind: operator.KindGitHubPR}}}
+	var change ChangeRecord
+	if err := json.Unmarshal([]byte(`{"id":"pr-41","reasons":["changed mergeable"],"fields":{"mergeable":{"from":null,"to":"MERGEABLE"}}}`), &change); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := judgmentSet([]ChangeRecord{change}, nil, state, nil, nil)
+	want := []operator.ChangedItem{{ID: prID, Reasons: []string{"changed mergeable"}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("judgment = %+v, want %+v", got, want)
 	}
 }
 
@@ -112,12 +128,12 @@ func TestJudgmentSetPRFieldDataAndQuietStreak(t *testing.T) {
 		fields       map[string]operator.FieldChange
 		want         bool
 	}{
-		{"legacy record", "changed mergeable", nil, true},
+		{"no field data", "changed mergeable", nil, true},
 		{"conflict", "changed mergeable", map[string]operator.FieldChange{"mergeable": {From: "MERGEABLE", To: "CONFLICTING"}}, true},
 		{"ordinary change", "changed mergeable", map[string]operator.FieldChange{"mergeable": {From: "UNKNOWN", To: "MERGEABLE"}}, false},
 		{"all from null", "changed mergeStateStatus,mergeable", map[string]operator.FieldChange{
 			"mergeable": {To: "MERGEABLE"}, "mergeStateStatus": {To: "BLOCKED"},
-		}, false},
+		}, true},
 		{"mixed from null", "changed mergeStateStatus,mergeable", map[string]operator.FieldChange{
 			"mergeable": {To: "MERGEABLE"}, "mergeStateStatus": {From: "DRAFT", To: "BLOCKED"},
 		}, false},
@@ -160,7 +176,7 @@ func TestJudgmentSetPRBehindUsesSourceQueueMode(t *testing.T) {
 				pr.Scope = map[string]interface{}{operator.ScopeSourceItem: tc.sourceID}
 			}
 			state := &operator.State{Tracked: []operator.TrackedItem{pr}}
-			change := ChangeRecord{ID: prID, Reasons: []string{"changed mergeStateStatus"}, First: tc.first,
+			change := ChangeRecord{ID: prID, Reasons: []string{"changed mergeStateStatus"}, First: &tc.first,
 				Fields: map[string]operator.FieldChange{"mergeStateStatus": {From: tc.from, To: "BEHIND"}}}
 			got, _ := judgmentSet([]ChangeRecord{change}, nil, state, nil, tc.queue)
 			if (len(got) == 1) != tc.want {

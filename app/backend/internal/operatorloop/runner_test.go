@@ -150,7 +150,7 @@ func TestRunChangedPersistsThenLaunches(t *testing.T) {
 	}
 	if rec.Entry != "lp01" || rec.Server != testServer || rec.Window != "run-aaaa" || rec.FiredAt != "2026-11-12T10:15:00Z" ||
 		len(rec.Changed) != 1 || rec.Changed[0] != "pr-41" || len(rec.Changes) != 1 || rec.Changes[0].Reasons[0] != "done" ||
-		rec.Changes[0].Fields != nil || rec.Changes[0].First || rec.Ended() {
+		rec.Changes[0].Fields != nil || rec.Changes[0].First != nil || rec.Ended() {
 		t.Errorf("record = %+v", rec)
 	}
 	briefPath, _ := BriefPath(r.runsDir(), runA)
@@ -159,14 +159,25 @@ func TestRunChangedPersistsThenLaunches(t *testing.T) {
 	}
 }
 
-func TestRunPersistsFirstProbeWithChangedFieldValues(t *testing.T) {
+func TestRunPersistsFirstMarkerWithChangedFieldValues(t *testing.T) {
 	r := newRig(t)
-	r.addNoteItem("pr-41")
-	want := operator.FieldChange{To: "MERGEABLE"}
+	const firstPR, observedPR = "pr-41", "pr-42"
+	observations := []struct {
+		id    string
+		field operator.FieldChange
+		first bool
+	}{
+		{firstPR, operator.FieldChange{To: "MERGEABLE"}, true},
+		{observedPR, operator.FieldChange{From: "CONFLICTING", To: "MERGEABLE"}, false},
+	}
+	var deltas []operator.CheckDelta
+	for _, obs := range observations {
+		r.addNoteItem(obs.id)
+		deltas = append(deltas, operator.CheckDelta{Kind: operator.DeltaChanged, ID: obs.id, First: obs.first,
+			Fields: map[string]operator.FieldChange{operator.PRFieldMergeable: obs.field}})
+	}
 	checkFn = func(context.Context, string, operator.CheckOptions) (operator.CheckResult, error) {
-		return operator.CheckResult{Changed: true, Changes: []operator.CheckDelta{
-			{Kind: operator.DeltaChanged, ID: "pr-41", First: true, Fields: map[string]operator.FieldChange{"mergeable": want}},
-		}}, nil
+		return operator.CheckResult{Changed: true, Changes: deltas}, nil
 	}
 	newRunIDFn = func() (string, error) { return runA, nil }
 	stubLaunch(t, r, nil)
@@ -177,12 +188,17 @@ func TestRunPersistsFirstProbeWithChangedFieldValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rec.Changes) != 1 {
+	if len(rec.Changes) != len(observations) {
 		t.Fatalf("changes = %+v", rec.Changes)
 	}
-	change := rec.Changes[0]
-	if change.ID != "pr-41" || strings.Join(change.Reasons, ",") != "changed mergeable" || change.Fields["mergeable"] != want || !change.First {
-		t.Fatalf("change = %+v, want mergeable %+v", change, want)
+	for i, want := range observations {
+		change := rec.Changes[i]
+		if change.ID != want.id || strings.Join(change.Reasons, ",") != "changed "+operator.PRFieldMergeable || change.Fields[operator.PRFieldMergeable] != want.field {
+			t.Errorf("change = %+v, want %s with mergeable %+v", change, want.id, want.field)
+		}
+		if change.First == nil || *change.First != want.first {
+			t.Errorf("%s: expected explicit first=%t in the persisted record", want.id, want.first)
+		}
 	}
 }
 

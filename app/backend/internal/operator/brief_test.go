@@ -500,10 +500,15 @@ func TestBriefRules_ConflictsRouteToTheAuthoringPane(t *testing.T) {
 	rule := strings.Join(strings.Fields(conflicts), " ")
 	for _, want := range []string{
 		"In any mode, when a PR item's `mergeable` is `CONFLICTING` or its `mergeStateStatus` is `DIRTY`",
-		"Run `gh pr view <n> --json baseRefName,state,mergeable` in the item's `scope.repo`, or pass `--repo <owner/name>` for that repository",
-		"If `mergeable` is `UNKNOWN`, repeat the lookup once.",
+		"Read the item with `rk operator track show -L <server> <id> --json`.",
+		"Take `<owner/name>` from the `--repo` argument in its `probe.argv` and use it for every lookup.",
+		"Run `gh pr view <n> --repo <owner/name> --json baseRefName,state,mergeable`.",
+		"On each successful lookup, check `state` first. If the PR is `CLOSED` or `MERGED`, stop quietly. " +
+			"For an `OPEN` PR with `mergeable: UNKNOWN`, repeat the lookup once.",
+		"If the probe lacks an explicit repository, either lookup fails, or the `OPEN` PR still reports `mergeable: UNKNOWN` after the re-read, " +
+			"write a note explaining why the conflict could not be confirmed, send `rk notify`, and stop on the item.",
 		"Continue only if the live lookup confirms both `state` is `OPEN` and `mergeable` is `CONFLICTING`.",
-		"Otherwise, note what the lookup returned or why it failed and stop on the item.",
+		"For any other result, note what the lookup returned and stop on the item.",
 		"Use the returned `baseRefName` for `<base>`.", "queue item named by `scope.item`",
 		"If `scope.item` is missing, including for a reused hand-tracked PR, go to step 2.",
 		"1. If the authoring pane is alive and idle, use Pre-send validation to send the fix request.",

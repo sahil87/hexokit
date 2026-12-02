@@ -4,3 +4,15 @@
 {"cmd":"fab-fff","event":"command","ts":"2026-12-02T21:10:07Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-02T21:10:07Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-02T21:22:43Z"}
+{"event":"review","result":"failed","ts":"2026-12-02T21:31:30Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-02T21:31:30Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-02T21:36:39Z"}
+{"event":"review","result":"failed","ts":"2026-12-02T21:45:43Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-02T21:45:43Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-02T21:50:20Z"}
+{"event":"review","result":"failed","ts":"2026-12-02T21:56:04Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-02T21:56:47Z"}
+{"delta":"+0.3","event":"confidence","score":4.7,"trigger":"calc-score","ts":"2026-12-02T21:57:30Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-02T22:01:36Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-02T22:05:08Z"}
+{"event":"review","result":"passed","ts":"2026-12-02T22:05:08Z"}
