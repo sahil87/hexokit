@@ -117,35 +117,35 @@ one non-`rk-test-*` tmux server (e.g. `tmux -L h7demo`, started with the same `T
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `internal/tmux` exports one resolver returning `<TMUX_TMPDIR or /tmp>/tmux-<os.Getuid()>`; `socketDirPath` is gone and `scanSocketDir` and the reaper use the resolver
-- [ ] A-002 R2: the supervisor's watch folder comes from the `internal/tmux` resolver; no `Geteuid` and no bare-`TMUX_TMPDIR` rule remains; `watchDirOverride` still wins
-- [ ] A-003 R3: `Start`'s scan and the fsnotify `Create` path both reject non-socket entries before `openSocket`, via one exported predicate that `filterSocketEntries` also uses
-- [ ] A-004 R4: `scripts/test-e2e.sh` and `global-teardown.ts` derive the socket folder from `TMUX_TMPDIR` with a `/tmp` fallback
-- [ ] A-005 R5: the listed comments and the `rk mux reap` help text state the new rule
+- [x] A-001 R1: `internal/tmux` exports one resolver returning `<TMUX_TMPDIR or /tmp>/tmux-<os.Getuid()>`; `socketDirPath` is gone and `scanSocketDir` and the reaper use the resolver
+- [x] A-002 R2: the supervisor's watch folder comes from the `internal/tmux` resolver; no `Geteuid` and no bare-`TMUX_TMPDIR` rule remains; `watchDirOverride` still wins
+- [x] A-003 R3: `Start`'s scan and the fsnotify `Create` path both reject non-socket entries before `openSocket`, via one exported predicate that `filterSocketEntries` also uses
+- [x] A-004 R4: `scripts/test-e2e.sh` and `global-teardown.ts` derive the socket folder from `TMUX_TMPDIR` with a `/tmp` fallback
+- [x] A-005 R5: the listed comments and the `rk mux reap` help text state the new rule
 
 ### Behavioral Correctness
 
-- [ ] A-006 R2: with `TMUX_TMPDIR=/tmp` the supervisor watches `/tmp/tmux-<uid>`, not `/tmp`
-- [ ] A-007 R1: with `TMUX_TMPDIR=/other`, `ListServers`/`ScanSocketDir` read `/other/tmux-<uid>`
+- [x] A-006 R2: with `TMUX_TMPDIR=/tmp` the supervisor watches `/tmp/tmux-<uid>`, not `/tmp`
+- [x] A-007 R1: with `TMUX_TMPDIR=/other`, `ListServers`/`ScanSocketDir` read `/other/tmux-<uid>`
 
 ### Scenario Coverage
 
-- [ ] A-008 R1: a resolver test covers unset, empty, `/tmp`, trailing-slash and another folder
-- [ ] A-009 R3: supervisor tests prove a regular file and a `.lock` beside a real socket are ignored at start-up and on Create, and existing tests use real unix sockets
-- [ ] A-010 R6: before/after evidence exists (log grep, pane options, `/api/servers`, screenshots) and Notes record commands and results, including any blocked coverage
+- [x] A-008 R1: a resolver test covers unset, empty, `/tmp`, trailing-slash and another folder
+- [x] A-009 R3: supervisor tests prove a regular file and a `.lock` beside a real socket are ignored at start-up and on Create, and existing tests use real unix sockets
+- [x] A-010 R6: before/after evidence exists (log grep, pane options, `/api/servers`, screenshots) and Notes record commands and results, including any blocked coverage
 
 ### Edge Cases & Error Handling
 
-- [ ] A-011 R3: an entry whose `Info()`/`Lstat` fails is skipped, not opened; `Remove` of a never-opened name is harmless
-- [ ] A-012 R1: an empty `TMUX_TMPDIR` behaves as unset in Go and in both teardown scripts
+- [x] A-011 R3: an entry whose `Info()`/`Lstat` fails is skipped, not opened; `Remove` of a never-opened name is harmless
+- [x] A-012 R1: an empty `TMUX_TMPDIR` behaves as unset in Go and in both teardown scripts
 
 ### Code Quality
 
-- [ ] A-013 Pattern consistency: new code follows naming and structure of `internal/tmux` / `internal/tmuxctl`
-- [ ] A-014 No unnecessary duplication: one resolver and one socket-mode predicate; no second copy of either rule
-- [ ] A-015 Comments state constraints, never narrate history or cite change IDs (code-quality anti-pattern)
-- [ ] A-016 Tests: changed behavior is covered by Go tests; `just lint` and the affected Go packages pass
-- [ ] A-017 Test Integrity: supervisor tests were updated to the new spec (real sockets) — the implementation was not bent to fit regular-file fixtures
+- [x] A-013 Pattern consistency: new code follows naming and structure of `internal/tmux` / `internal/tmuxctl`
+- [x] A-014 No unnecessary duplication: one resolver and one socket-mode predicate; no second copy of either rule
+- [x] A-015 Comments state constraints, never narrate history or cite change IDs (code-quality anti-pattern)
+- [x] A-016 Tests: changed behavior is covered by Go tests; `just lint` and the affected Go packages pass
+- [x] A-017 Test Integrity: supervisor tests were updated to the new spec (real sockets) — the implementation was not bent to fit regular-file fixtures
 
 ## Notes
 
@@ -186,6 +186,10 @@ Limitations / blocked coverage (not reported as passing):
 - `go test ./internal/tmux/ ./internal/tmuxctl/ -count=1` → ok; `go test ./internal/tmuxctl/ -race -count=5 -run 'Supervisor|IsUnix'` → ok.
 - New/changed tests: `internal/tmux/socketdir_test.go` (`TestSocketDir` unset/empty/`/tmp`/`/tmp/`/other, `TestScanSocketDir_HonorsTmuxTmpdir`, `TestIsSocketMode`); `internal/tmuxctl/supervisor_test.go` (real unix sockets in short `os.MkdirTemp("", "rk")` folders via `newSocketDir`/`makeSocket`; new `TestSupervisor_IgnoresNonSocketEntries`, `_WatchDirHonorsTmuxTmpdir`, `_CloseSocket`, `TestIsUnixSocket`).
 - **macOS fsnotify caveat (found while converting fixtures to real sockets).** fsnotify's kqueue backend (macOS) never watches unix-socket files (`backend_kqueue.go`: "Don't watch sockets or named pipes"), so on macOS it (a) re-announces every existing socket as `Create` on any directory change — `openSocket` close-then-reopens each live Client — and (b) never delivers `Remove` for a socket. Linux inotify is unaffected. The regular-file fixtures had hidden this. Test consequences: event-driven assertions compare name *sets* (`distinct`), and `TestSupervisor_RemoveEvent` / `_OnSocketRemovedCallback` call `skipIfNoSocketRemoveEvents` (skip on darwin, run on Linux/CI); the platform-neutral `TestSupervisor_CloseSocket` covers the name-only close path directly. The production macOS behavior is pre-existing and unchanged by this change; flagged as a possible follow-up (not in H7 scope).
+
+## Deletion Candidates
+
+- `app/backend/internal/tmuxctl/supervisor.go:35` (`.lock` suffix branch of `isTmuxSocketCandidate`) — on both open paths the new `tmux.IsSocketMode` gate already rejects tmux's `.lock` files (they are regular files), so the name rule is now defense in depth only; keep or drop is a human call
 
 ## Assumptions
 
