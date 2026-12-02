@@ -13,12 +13,13 @@ afterEach(() => {
 });
 
 describe("HELP_TOPICS registry", () => {
-  it("lists the six curated topics in display order", () => {
+  it("lists the seven curated topics in display order", () => {
     expect(HELP_TOPICS.map((t) => t.id)).toEqual([
       "status-dot",
       "cron-schedule-kinds",
       "boards",
       "notifications",
+      "gui",
       "merge-topologies",
       "fkf",
     ]);
@@ -29,9 +30,9 @@ describe("HELP_TOPICS registry", () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it("points every topic at an absolute shll.ai page", () => {
+  it("points every topic at an absolute hexokit.com page", () => {
     for (const t of HELP_TOPICS) {
-      expect(t.url.startsWith("https://shll.ai/")).toBe(true);
+      expect(t.url.startsWith("https://hexokit.com/")).toBe(true);
     }
   });
 
@@ -41,12 +42,12 @@ describe("HELP_TOPICS registry", () => {
     }
   });
 
-  it("tags the two fab-kit pages and the four run-kit pages by tool", () => {
+  it("tags the two fab-kit pages and the five run-kit pages by tool", () => {
     expect(HELP_TOPICS.filter((t) => t.tool === "fab-kit").map((t) => t.id)).toEqual([
       "merge-topologies",
       "fkf",
     ]);
-    expect(HELP_TOPICS.filter((t) => t.tool === "run-kit")).toHaveLength(4);
+    expect(HELP_TOPICS.filter((t) => t.tool === "run-kit")).toHaveLength(5);
   });
 });
 

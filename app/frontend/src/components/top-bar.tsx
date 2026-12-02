@@ -1,14 +1,16 @@
-import { useCallback, useState, useRef, useEffect, useLayoutEffect, type ReactNode } from "react";
+import { useCallback, useState, useRef, useEffect, useLayoutEffect, type ReactNode, type RefObject } from "react";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { BreadcrumbDropdown } from "@/components/breadcrumb-dropdown";
 import { LogoSpinner, useBrandLogoSweep } from "@/components/logo-spinner";
 import { useChromeState, useChromeDispatch, TERMINAL_FONT_BOUNDS } from "@/contexts/chrome-context";
+import { STAGE_COLUMN_GAP_PX, STAGE_PADDING_PX } from "@/components/shell/shell";
 import { useOptimisticAction } from "@/hooks/use-optimistic-action";
+import { useSplitPane } from "@/hooks/use-split-pane";
 import { useToast } from "@/components/toast";
 import { useUpdateClick } from "@/hooks/use-update-click";
 import { useUpdateNotification } from "@/contexts/session-context";
 import { updateChipToolSummary } from "@/lib/palette/update";
-import { splitWindow, closePane } from "@/api/client";
+import { closePane } from "@/api/client";
 import { useWindowRename } from "@/hooks/use-window-rename";
 import { finalizeSafeName, toSafeWindowName } from "@/lib/names";
 import { prefersReducedMotion } from "@/lib/motion";
@@ -16,6 +18,8 @@ import { isShell } from "@/lib/shell";
 import { WaitingBadge } from "@/components/waiting-badge";
 import { Tip, TipGroup } from "@/components/tip";
 import { OpenButton, OpenMenuRows } from "@/components/open-button";
+import { NewSplitButton } from "@/components/new-split-button";
+import { newSplitPrimary, nextHeadRung, type HeadRung } from "@/lib/new-split";
 import { useOpenTargets } from "@/hooks/use-open-targets";
 import { activePaneCwd, buildOpenTargets } from "@/lib/open-in-app";
 import {
@@ -23,7 +27,7 @@ import {
   HelpMenuRow,
   HelpTopicsMenuRow,
   KeyboardMenuRow,
-  OperatorConsoleMenuRow,
+  QuakeTerminalMenuRow,
   type OverflowMenuRow,
   type MenuGroup,
 } from "@/components/top-bar-overflow-menu";
@@ -45,15 +49,19 @@ import {
   TerminalFontGlyph,
 } from "@/components/top-bar-icons";
 import { LayoutChip, LayoutMenuRows } from "@/components/layout-chip";
-import { OperatorOmnibox } from "@/components/operator-omnibox";
-import { useConsoleMachineState } from "@/lib/operator-console";
+import { QuakeLauncher, QuakeLauncherFocusCapture } from "@/components/quake-launcher";
 import { useIsMobile } from "@/hooks/use-is-mobile";
-import { computeVisibleCount } from "@/lib/top-bar-overflow";
+import { useMediaQuery } from "@/hooks/use-media-query";
+import { computeFit, orderForFit, type FitItem } from "@/lib/top-bar-overflow";
+import type { GuiPaletteAction } from "@/lib/palette/gui";
+import type { GuiQuality } from "@/lib/gui-posture";
+import { GuiToolbarMobileOverflow } from "@/components/gui-toolbar";
 import { deriveCrumbsCollapsed } from "@/lib/crumb-collapse";
 import { useKeybindings } from "@/hooks/use-keybindings";
+import { useOccludes } from "@/hooks/use-occludes";
 import { formatCombo } from "@/lib/keybindings";
-import type { Layout, SurfaceKind } from "@/lib/surface-layout";
-import { SURFACE_GLYPH, SURFACE_LABEL } from "@/lib/surface-layout";
+import type { Layout, SurfaceKind, TemplateName } from "@/lib/surface-layout";
+import { applyTemplate, SURFACE_GLYPH, SURFACE_LABEL } from "@/lib/surface-layout";
 import type { ProjectSession, WindowInfo } from "@/types";
 import type { BreadcrumbDropdownItem } from "@/contexts/chrome-context";
 
@@ -80,7 +88,16 @@ export type TopBarMode = "terminal" | "board" | "server" | "host";
  *                  (260731-oiho: View / Window / App, fixed order) — the menu
  *                  partitions rows by group, preserving registry order within
  *                  each section.
- *  - `barRender` — the in-bar icon-button form (may return null).
+ *  - `barRender` — the in-bar icon-button form (may return null). `probe` is
+ *                  true for the inert measurement copy, so a control can drop
+ *                  ids the live copy must own alone.
+ *  - `compactBarRenders` — optional narrower bar forms, widest first. The probe
+ *                  measures every form; the fit steps every compact-capable
+ *                  entry down one form at a time BEFORE any candidate overflows
+ *                  (lib/top-bar-overflow.ts `computeFit`).
+ *  - `dividerAfter` — a hairline divider follows the entry in the bar when
+ *                  another fit candidate renders after it. The probe always
+ *                  includes it, so the measured width is the worst case.
  *  - `menuRender`— the labeled menu-row form (may return null; the update chip
  *                  returns null because its function merges into the version row).
  */
@@ -98,9 +115,17 @@ type RegistryEntry = {
    *  chevron block. The mobile surface-switch group uses this: it is the
    *  primary mobile tile-switch affordance, so other chips drop first. */
   pinned?: boolean;
+  /** When true the entry is the LAST fit candidate to overflow, regardless of
+   *  its bar position: the fit consumes the pyramid from its L1 head, but a
+   *  `dropLast` entry is moved to the tail of the fit ORDER while keeping its
+   *  registry slot in the bar. The desktop surface-toggle group uses this — it
+   *  sits leftmost in the cluster yet is the cluster's most important control. */
+  dropLast?: boolean;
   /** Chevron-menu section (260731-oiho) — Tiles / View / Window / App. */
   menuGroup: MenuGroup;
-  barRender: () => ReactNode;
+  barRender: (probe?: boolean) => ReactNode;
+  compactBarRenders?: ((probe?: boolean) => ReactNode)[];
+  dividerAfter?: boolean;
   menuRender: () => ReactNode;
 };
 
@@ -154,6 +179,19 @@ type TopBarProps = {
         available: SurfaceKind[];
         open: SurfaceKind[];
         onToggle: (surface: SurfaceKind) => void;
+        /** The size-floor add gate (replaces the retired 3-tile count cap):
+         *  false ⇒ no further split fits the floor and the unlit buttons
+         *  render disabled instead of no-oping silently. */
+        canAdd: boolean;
+        /** Per-surface "away" predicate: the surface's slot is live in
+         *  another tab (the route window's `awayIn`) — the button carries an
+         *  away marker. Absent → no markers (legacy). */
+        away?: (surface: SurfaceKind) => boolean;
+        /** Per-surface "popped" predicate: the surface's close-target leaf is
+         *  popped out for this viewer — the button carries a popped marker
+         *  (`surface-popped-<surface>`) and the `<Label> — popped out`
+         *  tooltip. Absent → no markers (legacy). */
+        popped?: (surface: SurfaceKind) => boolean;
         /** Per-surface corner-dot predicate (260821-zqlq): the dot means
          *  "has content" for web (`hasWebUrl`); every other surface stays
          *  always-on. Absent → the dot renders unconditionally (legacy). */
@@ -165,18 +203,22 @@ type TopBarProps = {
         active: SurfaceKind;
         onSwitch: (surface: SurfaceKind) => void;
         /** Per-surface disabled predicate (switch mode): a not-open surface
-         *  whose growth the shared layout cannot host (3 tiles already)
-         *  renders disabled instead of no-oping silently — the toggle mode's
-         *  full-layout affordance. */
+         *  whose growth breaks the size floor renders disabled instead of
+         *  no-oping silently — the toggle mode's canAdd affordance. */
         disabled?: (surface: SurfaceKind) => boolean;
         /** Same contract as the toggle-mode `showDot`. */
         showDot?: (surface: SurfaceKind) => boolean;
       };
-  onCreateWindow: (session: string) => void;
-  /** Open the spawn-agent dialog for a session (260713-sbk1). When present, the
-   *  terminal-mode window-switcher dropdown shows a `+ New Agent` item beside
-   *  `+ New Tab`. Absent → no `+ New Agent` (e.g. before AppShell registers). */
-  onSpawnAgent?: (session: string) => void;
+  /** The gui header fold's mobile bottom rung: the `⚙` panel block pinned
+   *  beside the mobile switch group, rendered only when switch mode shows the
+   *  gui surface (the gate is at the render site). Carries the palette list
+   *  the panel mirrors by row id and the `rk-gui-toolbar` open state. */
+  guiToolbar?: {
+    actions: GuiPaletteAction[];
+    quality: GuiQuality;
+    visible: boolean;
+    onVisibleChange: (visible: boolean) => void;
+  };
   /** Board-mode metadata. Required when `mode === "board"`. */
   boardName?: string;
   paneCount?: number;
@@ -207,11 +249,16 @@ type TopBarProps = {
   onToggleAutofit?: () => void;
   /** Surface-layout machinery (260812-ab5v R9), registered by AppShell on the
    *  terminal route via the slot context: the RESOLVED layout + the shared
-   *  user-mutation path (`applyLayout`). Feed the L1 ▦ Layout chip (preset
-   *  popover, current shape marked, direct jump). Absent → no chip, no menu
+   *  user-mutation path (`applyLayout`). Feed the L1 ▦ Layout chip (template
+   *  popover, current template marked, direct jump). Absent → no chip, no menu
    *  rows. */
   layout?: Layout;
   onApplyLayout?: (next: Layout) => void;
+  /** While true (this viewer has a tile popped out) the ▦ template cycle
+   *  renders disabled — chip, chord, and menu rows (spec surface-layout.md §
+   *  Verbs → Pop out: a template resolved on the reduced render would drop
+   *  the popped leaf from the shared layout). */
+  layoutTemplatesDisabled?: boolean;
 };
 
 function HamburgerIcon({ isOpen }: { isOpen: boolean }) {
@@ -252,6 +299,128 @@ function HamburgerIcon({ isOpen }: { isOpen: boolean }) {
       {/* Internal divider — separates the panel slot from the content area */}
       <line x1={dividerX} y1="3.5" x2={dividerX} y2="14.5" />
     </svg>
+  );
+}
+
+/**
+ * The sidebar column's head, painted OVER the top bar's left end while the
+ * desktop sidebar is open: the brand anchor (home affordance) and the sidebar
+ * toggle, aligned over the sidebar column below.
+ *
+ * Why paint over the bar rather than restructure the DOM: the top bar mounts
+ * once in the persistent root layout above `<Shell>`, and Shell owns the
+ * sidebar per route (drag-resize, zen override and the mobile drawer hang off
+ * its stage), so a real root-grid column spanning the bar row would be a large
+ * refactor. Since the header wash, the stage ground and the sidebar aside all
+ * paint the same `bg-bg-chrome` material, an absolutely positioned head is
+ * visually identical to that column — and the header's `border-b-[3px]` stays
+ * on ONE full-width element, so the bottom seam reads as a single continuous
+ * line (the head carries no border of its own). The illusion holds only while
+ * those surfaces share the chrome material.
+ *
+ * `width` is the sidebar track plus the stage padding and column gap
+ * (`STAGE_PADDING_PX` / `STAGE_COLUMN_GAP_PX`, imported from shell.tsx by the
+ * caller), so the head's right edge lands exactly on the content column's
+ * left edge.
+ */
+/** Minimum bar width the head must leave beside itself. The bar's own
+ *  degradation (crumb collapse, the right cluster's overflow fit) was tuned
+ *  for a bar at least as wide as the desktop breakpoint; below that the head
+ *  yields and the classic bar returns, so the breadcrumb never spills into the
+ *  centered heading. */
+const HEAD_MIN_BAR_PX = 600;
+
+/** Flex gap between the head's three items (brand, split, toggle) and the
+ *  head's horizontal padding — the fold measures against these. */
+const HEAD_GAP_PX = 8;
+const HEAD_PAD_X_PX = 12;
+
+function SidebarHead({
+  width,
+  mode,
+  onToggleSidebar,
+  hamburgerOpen,
+  brandSweep,
+  toggleRef,
+}: {
+  width: number;
+  mode: TopBarMode;
+  onToggleSidebar: () => void;
+  hamburgerOpen: boolean;
+  brandSweep: ReturnType<typeof useBrandLogoSweep>;
+  toggleRef: RefObject<HTMLButtonElement | null>;
+}) {
+  // The measured fold (lib/new-split.ts `nextHeadRung`): the rungs are
+  // measured by rendering them — R1 full, R2 wordmark hidden, R3 icon-only
+  // split. The recorded widths are per primary label, so a route whose label
+  // is longer (`+ Group`) re-measures from R1.
+  const label = newSplitPrimary(mode).label;
+  const [rung, setRung] = useState<HeadRung>(1);
+  const headRef = useRef<HTMLDivElement>(null);
+  const brandRef = useRef<HTMLAnchorElement>(null);
+  const splitRef = useRef<HTMLSpanElement>(null);
+  const widthsRef = useRef<{ label: string; needed: Partial<Record<HeadRung, number>> }>({
+    label,
+    needed: {},
+  });
+  useLayoutEffect(() => {
+    const head = headRef.current;
+    const brand = brandRef.current;
+    const split = splitRef.current;
+    const toggle = toggleRef.current;
+    if (!head || !brand || !split || !toggle) return;
+    const rec = widthsRef.current;
+    if (rec.label !== label) {
+      rec.label = label;
+      rec.needed = {};
+      if (rung !== 1) {
+        setRung(1);
+        return;
+      }
+    }
+    const measure = () => {
+      const content = brand.offsetWidth + split.offsetWidth + toggle.offsetWidth + 2 * HEAD_GAP_PX;
+      if (content > 0) rec.needed[rung] = content;
+      const next = nextHeadRung(rung, head.clientWidth - 2 * HEAD_PAD_X_PX, rec.needed);
+      if (next !== rung) setRung(next);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(head);
+    return () => ro.disconnect();
+  }, [rung, label, width, toggleRef]);
+
+  return (
+    <div
+      ref={headRef}
+      className="absolute inset-y-0 left-0 flex items-center gap-2 pl-3 pr-3"
+      style={{ width }}
+    >
+      <Tip label="Host">
+        <a
+          ref={brandRef}
+          href="/"
+          aria-label="HexoKit home"
+          className="rk-brand-glitch flex items-center gap-2 text-text-secondary hover:text-text-primary transition-colors"
+          onMouseEnter={brandSweep.onMouseEnter}
+        >
+          <LogoSpinner size={20} loading={false} svgRef={brandSweep.svgRef} />
+          {rung === 1 && <span className="text-xs font-bold tracking-wide">HexoKit</span>}
+        </a>
+      </Tip>
+      <span ref={splitRef} className="ml-auto flex">
+        <NewSplitButton mode={mode} iconOnly={rung === 3} />
+      </span>
+      <button
+        ref={toggleRef}
+        onClick={onToggleSidebar}
+        aria-label="Toggle navigation"
+        className={controlClass({ variant: "icon", rest: "border-border hover:border-text-secondary text-text-primary" })}
+      >
+        <HamburgerIcon isOpen={hamburgerOpen} />
+      </button>
+    </div>
   );
 }
 
@@ -375,29 +544,35 @@ type SurfaceTogglesToggle = Extract<SurfaceToggles, { mode: "toggle" }>;
  * glyphs from `SURFACE_GLYPH`, LIT (`aria-pressed`, accent-green text on a
  * green wash), the corner dot driven by the
  * caller's per-surface `showDot` predicate (web = has-content; others
- * always-on):
+ * always-on), and the live-elsewhere markers: an away marker (amber ↩,
+ * top-left) when the caller's `away` predicate says the surface's slot is
+ * live in another tab, a popped marker (amber ↗, bottom-left) when the
+ * caller's `popped` predicate says the surface's close-target leaf is popped
+ * out for this viewer:
  *
- * - TOGGLE (desktop): lit = an open tile; at 3 open tiles the unlit buttons
- *   render DISABLED with a "Close a tile first" tooltip (Tip wraps a span so
- *   the disabled button still tips — disabled controls swallow pointer
- *   events). Clicking routes through the caller's shared `togglePanel`
- *   mutation semantics (unlit → `addSurface` 1→2 `split-h` / 2→3 `main-left`,
- *   lit → `closeSurface`, closing the last tile is a null no-op there).
+ * - TOGGLE (desktop): lit = an open tile; while the caller's floor-derived
+ *   `canAdd` is false the unlit buttons render DISABLED with a "No room for
+ *   another tile" tooltip — except a POPPED surface, whose toggle reveals or
+ *   hides the placeholder (never an add) and so stays actionable at the floor
+ *   (Tip wraps a span so the disabled button still
+ *   tips — disabled controls swallow pointer events). Clicking routes through
+ *   the caller's shared `togglePanel` mutation semantics (unlit →
+ *   `addSurface`, lit → `closeSurface`, closing the last tile is a null no-op
+ *   there).
  * - SWITCH (mobile): RADIO semantics — lit = the VISIBLE tile (exactly one);
  *   tapping an unlit button runs the caller's switch-to-tile verb, tapping the
- *   lit one is a no-op. The disabled-at-3 state does not apply (switching
- *   never adds a fourth tile).
+ *   lit one is a no-op. The floor-disabled state rides the caller's
+ *   per-surface `disabled` predicate.
  *
  * Buttons are flush segments inside the group's neutral border. Non-first
  * segments carry a neutral divider, only the outer corners round, and the
  * wash-only latch changes no border geometry when state flips.
  */
 function SurfaceToggleGroup({ toggles }: { toggles: SurfaceToggles }) {
-  // Max 3 tiles (Constitution IV): at 3, further adds are disallowed — the
-  // unlit buttons render disabled instead of no-oping silently. Toggle mode
-  // checks the open-tile count; switch mode asks the caller's per-surface
-  // predicate (a not-open target whose growth is disallowed disables).
-  const full = toggles.mode === "toggle" && toggles.open.length >= 3;
+  // The add gate is the per-viewport size floor (the caller's `canAdd`), no
+  // longer a tile count. Toggle mode reads the shared flag; switch mode asks
+  // the caller's per-surface predicate.
+  const full = toggles.mode === "toggle" && !toggles.canAdd;
   const shown = toggles.available;
   return (
     <span data-testid="surface-toggles" className="flex items-center gap-1.5">
@@ -409,14 +584,32 @@ function SurfaceToggleGroup({ toggles }: { toggles: SurfaceToggles }) {
             toggles.mode === "toggle"
               ? toggles.open.includes(surface)
               : toggles.active === surface;
+          const away =
+            toggles.mode === "toggle" && (toggles.away?.(surface) ?? false);
+          const popped =
+            toggles.mode === "toggle" && (toggles.popped?.(surface) ?? false);
+          // The floor gate exempts a popped surface: its toggle reveals/hides
+          // the placeholder — it never adds a tile or writes the layout.
           const disabled =
             !pressed &&
+            !popped &&
             (toggles.mode === "toggle"
               ? full
               : (toggles.disabled?.(surface) ?? false));
           const label = SURFACE_LABEL[surface];
           return (
-            <Tip key={surface} label={disabled ? "Close a tile first" : label}>
+            <Tip
+              key={surface}
+              label={
+                disabled
+                  ? "No room for another tile"
+                  : popped
+                    ? `${label} — popped out`
+                    : away
+                      ? `${label} — in another tab`
+                      : label
+              }
+            >
               {/* The span wrapper keeps the tooltip alive on the DISABLED button
                   (disabled controls swallow the pointer events Tip listens for). */}
               <span className="inline-flex">
@@ -435,6 +628,29 @@ function SurfaceToggleGroup({ toggles }: { toggles: SurfaceToggles }) {
                   className={`rk-glint relative w-[26px] flex items-center justify-center text-[11px] font-mono transition-colors focus-visible:outline-2 focus-visible:outline-accent-green disabled:opacity-40 disabled:cursor-not-allowed ${index > 0 ? "border-l border-border" : ""} ${index === 0 ? "rounded-l-[3px]" : ""} ${index === shown.length - 1 ? "rounded-r-[3px]" : ""} ${controlClass({ variant: "segment", flush: true, pressed, rest: "text-text-secondary hover:text-text-primary" })}`}
                 >
                   <span aria-hidden="true">{SURFACE_GLYPH[surface]}</span>
+                  {/* Away marker: the surface's slot is live in another tab.
+                      The corner dot's top-right stays the content channel. */}
+                  {away && (
+                    <span
+                      aria-hidden="true"
+                      data-testid={`surface-away-${surface}`}
+                      className="absolute top-0 left-0.5 text-[9px] leading-none text-signal-yellow"
+                    >
+                      ↩
+                    </span>
+                  )}
+                  {/* Popped marker: the surface's close-target leaf is popped
+                      out for this viewer (the away marker's bottom-left
+                      sibling corner). */}
+                  {popped && (
+                    <span
+                      aria-hidden="true"
+                      data-testid={`surface-popped-${surface}`}
+                      className="absolute bottom-0 left-0.5 text-[9px] leading-none text-signal-yellow"
+                    >
+                      ↗
+                    </span>
+                  )}
                   {/* Availability/content dot — a collapsed tile may hide
                       content, never state that wants a human. The caller's
                       per-surface predicate decides (web = hasWebUrl, others
@@ -460,17 +676,23 @@ function SurfaceToggleGroup({ toggles }: { toggles: SurfaceToggles }) {
  * The group's overflow-menu form (Tiles section): one `menuitemcheckbox` row
  * per shown surface — checked = tile open (the one checked treatment: primary
  * ink + trailing green ✓ on `aria-checked`), leading `SURFACE_GLYPH` glyph (the
- * leading-glyph parity rule), disabled-at-3 like the bar buttons. Clicking a
- * row runs the same shared toggle mutation as the bar group.
+ * leading-glyph parity rule), a muted "away"/"popped" suffix when the caller
+ * marks the surface away/popped, floor-disabled like the bar buttons (with
+ * the same popped-surface exemption). Clicking
+ * a row runs the same shared toggle mutation as the bar group.
  */
 function SurfaceToggleMenuRows({ toggles }: { toggles: SurfaceTogglesToggle }) {
-  const full = toggles.open.length >= 3;
+  const full = !toggles.canAdd;
   const shown = toggles.available;
   return (
     <>
       {shown.map((surface) => {
         const isOpen = toggles.open.includes(surface);
-        const disabled = !isOpen && full;
+        const away = toggles.away?.(surface) ?? false;
+        const popped = toggles.popped?.(surface) ?? false;
+        // The floor gate exempts a popped surface — its toggle reveals/hides
+        // the placeholder, never an add.
+        const disabled = !isOpen && full && !popped;
         return (
           <button
             key={surface}
@@ -487,6 +709,22 @@ function SurfaceToggleMenuRows({ toggles }: { toggles: SurfaceTogglesToggle }) {
               {SURFACE_GLYPH[surface]}
             </span>
             <span className="flex-1">{`${SURFACE_LABEL[surface]} tile`}</span>
+            {away && (
+              <span
+                data-testid={`surface-away-${surface}`}
+                className="text-[10px] text-signal-yellow"
+              >
+                away
+              </span>
+            )}
+            {popped && (
+              <span
+                data-testid={`surface-popped-${surface}`}
+                className="text-[10px] text-signal-yellow"
+              >
+                popped
+              </span>
+            )}
             {isOpen && (
               <span aria-hidden="true" className={MENU_ROW_CHECK_MARK}>
                 ✓
@@ -510,8 +748,7 @@ export function TopBar({
   onNavigate,
   onToggleSidebar,
   surfaceToggles,
-  onCreateWindow,
-  onSpawnAgent,
+  guiToolbar,
   boardName,
   paneCount,
   serverCount,
@@ -523,20 +760,24 @@ export function TopBar({
   onToggleAutofit,
   layout,
   onApplyLayout,
+  layoutTemplatesDisabled = false,
 }: TopBarProps) {
+  // The ▦ chip emits a template NAME; the jump rebuilds the template's tree
+  // from the current slot order and rides the one mutation path (R16/R3).
+  const applyLayoutTemplate = useCallback(
+    (name: TemplateName) => {
+      if (!layout || !onApplyLayout) return;
+      const next = applyTemplate(layout, name);
+      if (next) onApplyLayout(next);
+    },
+    [layout, onApplyLayout],
+  );
   // `showChip` tells us whether the UpdateChip WOULD render in the bar (a
   // qualifying, undismissed, non-dev update). When it does but the chip's
   // registry entry is overflowed into the menu, the version row becomes the
   // update surface and the chevron shows an attention badge (change areas 2–3).
   const { showChip, key: updateKey } = useUpdateNotification();
   const isMobile = useIsMobile();
-  // The ⌘J machine, read for the md–lg morph rung: while the machine is
-  // engaged (omnibox focused or drawer open) below lg, the center heading
-  // yields its cell to the morphed omnibox (hidden via CSS, never unmounted —
-  // an in-progress rename edit survives the morph). ≥ lg keeps the compact
-  // heading beside the standing box; mobile renders no omnibox at all.
-  const consoleMachine = useConsoleMachineState();
-  const omniboxMorphed = !isMobile && consoleMachine !== "rest";
 
   // Brand-crumb logo hover: the white glow "detach, orbit, land" sweep over
   // the ring segments (JS-driven, logo-spinner.tsx). Triggered from the whole
@@ -577,6 +818,50 @@ export function TopBar({
   // The Host page (`/`) has no sidebar, so it renders no hamburger. Every other mode
   // (terminal / server / board) has a Shell sidebar and shows the toggle.
   const hasSidebar = mode !== "host";
+  const { sidebarWidth } = useChromeState();
+  // The sidebar head covers the stage's sidebar track plus the stage padding
+  // and column gap, so its right edge lands on the content column's left edge.
+  // The numbers come from Shell's exported stage constants — the head and the
+  // stage cannot drift apart. Zen mode hides the whole bar upstream, so a
+  // zen-hidden sidebar with the preference still `open` never draws a head.
+  // The head is a layout decision, not just a color one: it takes its width
+  // out of the bar, and the bar's breakpoint-gated content (history arrows,
+  // crumb floors, the heading anchor) is sized for the VIEWPORT, not for what
+  // is left of the bar. So the head shows only while the bar keeps at least
+  // HEAD_MIN_BAR_PX beside it; narrower, the bar reclaims its full width and
+  // the toggle and brand return to the left cluster.
+  const headTrack = sidebarWidth + STAGE_PADDING_PX + STAGE_COLUMN_GAP_PX;
+  const barKeepsRoom = useMediaQuery(`(min-width: ${headTrack + HEAD_MIN_BAR_PX}px)`);
+  const sidebarHeadWidth = !isMobile && hasSidebar && sidebarOpen && barKeepsRoom ? headTrack : 0;
+  const headShown = sidebarHeadWidth > 0;
+  // The head-less New fallback (icon-only `+▾` after the hamburger). Its ~46px
+  // comes out of the nav's floor below, so the rigid left cluster never
+  // outgrows its `1fr` track against the centered heading.
+  const fallbackSplitShown = hasSidebar && !headShown && !isMobile;
+
+  // Focus handoff across the toggle's node swap: the head's toggle and the
+  // cluster's toggle are different buttons, and clicking either one unmounts
+  // it (the head appears/disappears with the sidebar), so focus would fall
+  // to the document body. The click records the replacement node; the effect
+  // focuses it once the swap commits. On mobile the head never shows and the
+  // cluster toggle stays mounted — no swap, no handoff.
+  const headToggleRef = useRef<HTMLButtonElement>(null);
+  const clusterToggleRef = useRef<HTMLButtonElement>(null);
+  const toggleFocusTargetRef = useRef<"head" | "cluster" | null>(null);
+  const handleHeadToggle = () => {
+    toggleFocusTargetRef.current = "cluster";
+    onToggleSidebar();
+  };
+  const handleClusterToggle = () => {
+    if (!isMobile) toggleFocusTargetRef.current = "head";
+    onToggleSidebar();
+  };
+  useLayoutEffect(() => {
+    const target = toggleFocusTargetRef.current;
+    toggleFocusTargetRef.current = null;
+    if (!target) return;
+    (target === "head" ? headToggleRef : clusterToggleRef).current?.focus();
+  }, [headShown]);
 
   // Move-don't-copy (260704-pr0p): the left breadcrumb always ends at the
   // PARENT; the current-page leaf is the centered heading. So the server crumb
@@ -585,6 +870,12 @@ export function TopBar({
   // the leaf and moves to the center heading, leaving the left breadcrumb at
   // brand + hamburger. The Host page and board have no left server crumb.
   const showServerCrumb = mode === "terminal" && !!server;
+  // The `›` before the first crumb belongs to the brand root crumb; with the
+  // brand in the sidebar head the nav's first crumb has nothing to its left.
+  const rootSeparator = !headShown;
+  // The session crumb follows the server crumb when there is one, else it is
+  // the nav's first crumb.
+  const sessionSeparator = showServerCrumb || rootSeparator;
   const serverHref = `/${encodeURIComponent(server)}`;
   const navigate = useNavigate();
 
@@ -705,9 +996,39 @@ export function TopBar({
   // + the `Board: Unpin Focused Pane` palette action. The split is absent when
   // the board is empty (no `focusedPane`); the Kill row is disabled then.
   const rightItems: RegistryEntry[] = [
-    // Surface-toggle group — terminal-only, at the registry's L1 HEAD (first
-    // fit candidate to drop, leftmost in the bar): the retired right rail's
-    // open-tile toggles relocated as ONE bordered sub-group. One entry (not
+    // Operator launcher — the quake terminal's button, at the registry head
+    // (leftmost in the bar, before the tile toggles) on every mode. `dropLast`
+    // with the toggle group after it, so the fit tail is
+    // `[…, operator, surface-toggles]`: it overflows only after everything
+    // else, then the toggles. Under width pressure it first folds to the
+    // keycap-less label form, then to the glyph-only form (`compactBarRenders`,
+    // widest first). A hairline divider keeps it from reading
+    // as a fifth tile toggle (the drawer is a viewer-level overlay, not a
+    // tile). Overflowed, its row is the "Operator" menu row. On mobile the
+    // entry is `menuOnly`: the row always shows and navigates to the operator
+    // window's terminal route (no bar form there).
+    {
+      id: "quake-terminal",
+      modes: ["terminal", "board", "server", "host"],
+      menuGroup: "app",
+      menuOnly: isMobile,
+      dropLast: true,
+      dividerAfter: true,
+      barRender: (probe) => (
+        <QuakeLauncher routeServer={server || null} routeWindow={currentWindow?.windowId ?? null} probe={probe} />
+      ),
+      compactBarRenders: (["label", "glyph"] as const).map((form) => (probe?: boolean) => (
+        <QuakeLauncher routeServer={server || null} routeWindow={currentWindow?.windowId ?? null} form={form} probe={probe} />
+      )),
+      menuRender: () => (
+        <QuakeTerminalMenuRow routeServer={server || null} routeWindow={currentWindow?.windowId ?? null} />
+      ),
+    },
+    // Surface-toggle group — terminal-only, right after the operator
+    // launcher (leftmost in the bar after it) and `dropLast`: it is the cluster's most
+    // important control, so it overflows only after every other fit
+    // candidate has. The retired right rail's open-tile toggles relocated as
+    // ONE bordered sub-group. One entry (not
     // three) so the probe measures the whole group once and the bar/menu
     // renderings share one slot-data source. Overflowed, it renders one
     // checkbox row per shown surface under the Tiles menu section. Hidden
@@ -724,6 +1045,7 @@ export function TopBar({
       menuGroup: "tiles",
       hidden: !(mode === "terminal" && currentWindow && surfaceToggles),
       pinned: surfaceToggles?.mode === "switch",
+      dropLast: true,
       barRender: () =>
         surfaceToggles ? <SurfaceToggleGroup toggles={surfaceToggles} /> : null,
       menuRender: () =>
@@ -787,12 +1109,12 @@ export function TopBar({
         ) : null,
     },
     // ▦ Layout chip (260812-ab5v R9) — terminal-only, L1 tier: click opens a
-    // popover of the preset-shape glyphs valid for the CURRENT tile count
-    // (current marked, direct jump via `setShape` → `onApplyLayout`); the
-    // same-arity cycle chord is the registry's `layout-cycle` binding with
-    // palette parity (`Layout: Cycle Shape`). Overflowed, its rows are one
-    // `Layout: …` radio row per arity-valid shape (LayoutMenuRows). Hidden
-    // until AppShell registers the layout slot (or off the window route).
+    // popover of the template glyphs for the CURRENT tile count (current
+    // marked, direct jump via `applyTemplate` → `onApplyLayout`); the template
+    // cycle chord is the registry's `layout-cycle` binding with palette parity
+    // (`Layout: Cycle Template`). Overflowed, its rows are one `Layout: …`
+    // radio row per template (LayoutMenuRows). Hidden until AppShell registers
+    // the layout slot (or off the window route).
     {
       id: "layout",
       modes: ["terminal"],
@@ -800,11 +1122,11 @@ export function TopBar({
       hidden: !(mode === "terminal" && currentWindow && layout && onApplyLayout),
       barRender: () =>
         layout && onApplyLayout ? (
-          <LayoutChip layout={layout} onApply={onApplyLayout} />
+          <LayoutChip layout={layout} onApply={applyLayoutTemplate} disabled={layoutTemplatesDisabled} />
         ) : null,
       menuRender: () =>
         layout && onApplyLayout ? (
-          <LayoutMenuRows layout={layout} onApply={onApplyLayout} />
+          <LayoutMenuRows layout={layout} onApply={applyLayoutTemplate} disabled={layoutTemplatesDisabled} />
         ) : null,
     },
     // Fixed-width toggle — MENU-ONLY as of 260731-oiho: a sticky per-device
@@ -947,17 +1269,6 @@ export function TopBar({
       barRender: () => null,
       menuRender: () => <KeyboardMenuRow />,
     },
-    // Operator console — the mobile path to the pull-down operator overlay
-    // (a phone has no keyboard for the chord; the palette carries desktop).
-    // MENU-ONLY on every mode, in the App section with Help/Keyboard.
-    {
-      id: "operator-console",
-      modes: ["terminal", "board", "server", "host"],
-      menuOnly: true,
-      menuGroup: "app",
-      barRender: () => null,
-      menuRender: () => <OperatorConsoleMenuRow />,
-    },
   ];
 
   // Candidate (non-exempt) entries for the current mode, minus any `hidden` ones.
@@ -975,6 +1286,12 @@ export function TopBar({
   // probe's children must stay index-aligned with the widths array the fit
   // reads, so the probe renders exactly this list.
   const fitCandidates = candidates.filter((e) => !e.menuOnly && !e.pinned);
+  // Fit ORDER: the pyramid (registry order) with `dropLast` entries moved to
+  // the tail, so they are the last to overflow. Bar RENDER order stays the
+  // registry order — a `dropLast` entry keeps its screen slot. The probe
+  // renders in fit order so its measured widths stay index-aligned with what
+  // `computeVisibleCount` consumes.
+  const fitOrder = orderForFit(fitCandidates);
 
   // Measurement: one ResizeObserver on the right cell + a hidden probe row that
   // renders every FIT candidate's BAR form so we always know each real width
@@ -986,6 +1303,11 @@ export function TopBar({
   // before paint, so no flash of overflowing buttons is shown.
   const rightCellRef = useRef<HTMLDivElement>(null);
   const probeRef = useRef<HTMLDivElement>(null);
+  // One extra probe row per compact rung: that rung's form of every
+  // compact-capable fit candidate (one span per fit-order entry, empty for
+  // entries without one), so the fit knows every width without any control
+  // measuring itself.
+  const compactProbeRef = useRef<HTMLDivElement>(null);
   // Exempt-block ref whose measured width is RESERVED before fitting candidates:
   // the trailing chevron block (always present; the connection dot moved to the
   // sidebar footer, 260724-6j1v). Nothing is hardcoded — every reserved pixel
@@ -995,18 +1317,24 @@ export function TopBar({
   // (the mobile surface-switch group — pinned in-bar, never overflowed).
   const pinnedRef = useRef<HTMLDivElement>(null);
   const [visibleCount, setVisibleCount] = useState(0);
+  // The rung the compact-capable entries render at (0 = full). The ref carries
+  // the previous verdict into the fit's expand-edge hysteresis.
+  const [rung, setRung] = useState(0);
+  const rungRef = useRef(0);
+  const compactDepth = Math.max(0, ...fitOrder.map((e) => e.compactBarRenders?.length ?? 0));
   // Serialize the FIT-candidate ids into a dependency key so the measure effect
   // re-runs when the probed SET changes (mode switch, a control appearing/
   // disappearing) — not on every render. `menuOnly` entries never affect the
   // fit, so they are deliberately absent from this key; the PINNED set rides
   // along (a pinned entry appearing/disappearing changes the reserved width).
   const candidateKey =
-    fitCandidates.map((c) => c.id).join(",") + "|" + pinnedItems.map((c) => c.id).join(",");
+    fitOrder.map((c) => c.id).join(",") + "|" + pinnedItems.map((c) => c.id).join(",");
 
   useLayoutEffect(() => {
     const cell = rightCellRef.current;
     const probe = probeRef.current;
-    if (!cell || !probe) return;
+    const compactProbe = compactProbeRef.current;
+    if (!cell || !probe || !compactProbe) return;
 
     const RIGHT_GAP_PX = 12; // the cluster's `gap-3` (0.75rem)
 
@@ -1027,9 +1355,21 @@ export function TopBar({
       // order. Reverse the widths (L3-end first) so `computeVisibleCount` greedily
       // fits from the tail; the returned N is how many trailing candidates fit.
       const widths = Array.from(probe.children).map((c) => (c as HTMLElement).offsetWidth);
-      const reversed = [...widths].reverse();
-      const n = computeVisibleCount(available, reversed, reserved, RIGHT_GAP_PX);
-      setVisibleCount(n);
+      const compactRows = Array.from(compactProbe.children).map((row) =>
+        Array.from(row.children).map((c) => (c as HTMLElement).offsetWidth),
+      );
+      const items: FitItem[] = fitOrder
+        .map((e, i) => ({
+          width: widths[i] ?? 0,
+          ...(e.compactBarRenders
+            ? { compactWidths: e.compactBarRenders.map((_, r) => compactRows[r]?.[i] ?? 0) }
+            : {}),
+        }))
+        .reverse();
+      const fit = computeFit(available, items, reserved, RIGHT_GAP_PX, rungRef.current);
+      rungRef.current = fit.rung;
+      setRung(fit.rung);
+      setVisibleCount(fit.count);
     };
 
     measure();
@@ -1045,25 +1385,52 @@ export function TopBar({
     const ro = new ResizeObserver(measure);
     ro.observe(cell);
     ro.observe(probe);
+    ro.observe(compactProbe);
     if (trailingRef.current) ro.observe(trailingRef.current);
     if (pinnedRef.current) ro.observe(pinnedRef.current);
     return () => ro.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [candidateKey, mode, updateKey, showChip]);
+  }, [candidateKey, compactDepth, mode, updateKey, showChip]);
 
-  // Keep the LAST `visibleCount` fit candidates in-bar (the L3-end suffix); the
-  // rest (L1-end prefix) overflow. Surviving buttons keep their screen positions
-  // — dropping L1 leftward never shifts the L2/L3 tail. Menu rows list the
+  // Keep the LAST `visibleCount` entries of the fit ORDER in-bar (the L3-end
+  // suffix plus any `dropLast` entries); the rest (L1-end prefix) overflow.
+  // Surviving buttons keep their screen positions — dropping L1 leftward never
+  // shifts the L2/L3 tail, and a surviving `dropLast` entry stays in its slot. Menu rows list the
   // menuOnly entries (260731-oiho) plus the overflowed controls in pyramid order
   // (registry order = L1 → L2 → L3): deriving the overflow list by filtering the
   // FULL candidate list against the visible set keeps registry order for free.
-  const splitAt = fitCandidates.length - visibleCount;
-  const visibleItems = fitCandidates.slice(splitAt);
-  const visibleIds = new Set(visibleItems.map((e) => e.id));
+  const splitAt = fitOrder.length - visibleCount;
+  const visibleIds = new Set(fitOrder.slice(splitAt).map((e) => e.id));
+  const visibleItems = fitCandidates.filter((e) => visibleIds.has(e.id));
   const overflowItems = candidates.filter((e) => !visibleIds.has(e.id) && !e.pinned);
   const overflowRows: OverflowMenuRow[] = overflowItems
     .map((e) => ({ id: e.id, group: e.menuGroup, node: e.menuRender() }))
     .filter((r) => r.node != null);
+  // One entry's bar slot, shared by the visible row and both probe rows so the
+  // measured widths are the widths that render. `rung` picks the entry's
+  // compact form for that rung when it has one (an entry with fewer forms
+  // stays on its last); `empty` renders no content (a compact probe row's
+  // placeholder for entries without compact forms, keeping every probe row
+  // index-aligned).
+  const barSlot = (
+    e: RegistryEntry,
+    o: { rung: number; divider: boolean; probe?: boolean; empty?: boolean },
+  ) => {
+    const forms = e.compactBarRenders;
+    const render = o.rung > 0 && forms?.length ? forms[Math.min(o.rung, forms.length) - 1] : e.barRender;
+    return (
+    <span key={e.id} className="flex items-center shrink-0 gap-3">
+      {!o.empty && render(o.probe)}
+      {!o.empty && e.dividerAfter && o.divider && (
+        <span
+          aria-hidden="true"
+          data-testid={o.probe ? undefined : `${e.id}-divider`}
+          className="w-px h-4 bg-border"
+        />
+      )}
+    </span>
+    );
+  };
   // True when the undismissed chip's entry is currently overflowed into the
   // menu — drives the chevron attention badge, and is one of the menu's two
   // update-surface derivations (the other, dismissed-pending, is computed
@@ -1081,8 +1448,24 @@ export function TopBar({
     // window.runkitShell before any SPA script runs, so it is stable for the
     // page's lifetime.
     <header
-      className={`px-3 ${isShell() ? "" : "pt-[env(safe-area-inset-top)]"} border-b-[3px] border-border`}
+      className={`relative px-3 ${isShell() ? "" : "pt-[env(safe-area-inset-top)]"} border-b-[3px] border-border`}
+      // While the head shows, shift the bar's own grid right of the content
+      // column's left edge; the +12 restores the `px-3` offset relative to that
+      // edge (the grid otherwise starts 12px in from the window edge). Hidden:
+      // no inline padding — `px-3` alone.
+      style={headShown ? { paddingLeft: sidebarHeadWidth + 12 } : undefined}
     >
+      <QuakeLauncherFocusCapture />
+      {headShown && (
+        <SidebarHead
+          width={sidebarHeadWidth}
+          mode={mode}
+          onToggleSidebar={handleHeadToggle}
+          hamburgerOpen={hamburgerOpen}
+          brandSweep={brandSweep}
+          toggleRef={headToggleRef}
+        />
+      )}
       {/* 3-column grid. At ≥ sm it is `1fr auto 1fr`: the center cell is truly
           centered regardless of asymmetric left/right widths. Left = left
           cluster (hamburger + breadcrumb nav, 260720-ap63), center = the
@@ -1099,27 +1482,33 @@ export function TopBar({
           comment below). */}
       <div className="grid grid-cols-[auto_auto_minmax(0,1fr)] sm:grid-cols-[1fr_auto_1fr] items-center gap-2 py-2">
         {/* Left cluster (260720-ap63): a flex wrapper so the hamburger — a
-            drawer toggle, NOT a breadcrumb item — sits FIRST, outside the
-            breadcrumb nav landmark, with the nav beside it inside the `1fr`
-            left cell (the center heading's true centering is untouched).
-            `min-w-0` lets the nav shrink below its content inside `1fr`. */}
+            drawer toggle, NOT a breadcrumb item — sits outside the breadcrumb
+            nav landmark, with the nav beside it inside the `1fr` left cell
+            (the center heading's true centering is untouched). The hamburger
+            leads the cluster only while the sidebar head is not shown; with
+            the head up (desktop, sidebar open) the toggle and brand live in
+            the head and the history arrows lead. `min-w-0` lets the nav
+            shrink below its content inside `1fr`. */}
         {/* One warm-tip cluster per chrome region (260722-73al): the left
             breadcrumb cluster shares a TipGroup so sweeping across crumbs
             opens sibling tips instantly (macOS-menu behavior). */}
         <TipGroup>
         <div className="flex items-center gap-1.5 min-w-0">
           {/* Hamburger icon — toggles sidebarOpen (one boolean covers both
-              desktop grid column and mobile overlay). First element of the left
-              cluster (standard drawer-toggle position). Not rendered on the
+              desktop grid column and mobile overlay). Renders as the left
+              cluster's first element (standard drawer-toggle position) EXCEPT
+              while the sidebar head is shown — the toggle lives in the head
+              then and the history arrows lead the cluster. Not rendered on the
               Host page, which has no sidebar — the history arrows lead there
               (no ghost slot reserved). Uses the shared fixed-size button token
               (260731-oiho — 28px fine / 30px coarse) so it renders the SAME box
               as its siblings (HistoryNav arrows / the right cluster); rk-glint
               flips the border green on hover. Keeps its primary text color
               (the toggle carries page-level chrome weight). */}
-          {hasSidebar && (
+          {hasSidebar && !headShown && (
             <button
-              onClick={onToggleSidebar}
+              ref={clusterToggleRef}
+              onClick={handleClusterToggle}
               aria-label="Toggle navigation"
               className={controlClass({ variant: "icon", rest: "border-border hover:border-text-secondary text-text-primary" })}
             >
@@ -1127,11 +1516,19 @@ export function TopBar({
             </button>
           )}
 
+          {/* Head-less fallback for the New control: the sidebar head carries
+              it while shown; with the head gone (sidebar closed, or a bar too
+              narrow to leave room beside it) an icon-only `+▾` follows the
+              hamburger. Below `sm` it lives in the drawer's brand row, and the
+              Host page's `+ Workspace` follows its brand crumb instead (from `lg` up —
+              the Host body carries its own `+ New workspace` door below that). */}
+          {fallbackSplitShown && <NewSplitButton mode={mode} iconOnly />}
+
           {/* Browser-history ◀ ▶ arrows — LEFT cluster as of 260731-oiho
               (macOS convention: sidebar toggle → back → forward → brand
-              crumb; the pair leads the cluster on the Host page). Global
-              chrome on all four modes; moving them here deleted the center
-              box's width-compensation hack. */}
+              crumb; the pair leads the cluster on the Host page and while the
+              sidebar head shows). Global chrome on all four modes; moving them
+              here deleted the center box's width-compensation hack. */}
           <HistoryNav />
 
           {/* Breadcrumb nav (260715-q8ey overlap fixes): `overflow-hidden`
@@ -1142,7 +1539,11 @@ export function TopBar({
               breakpoint-hidden there (brand, server, session, the collapse
               rung), so the nav renders empty and a floor would only push the
               left-aligned heading right (the mobile grid content-sizes this
-              column). `flex-1` makes the nav claim the left cell's leftover
+              column). While the sidebar head shows the floor is OFF too
+              (`min-w-0`): the head takes its width out of the bar, and a
+              rigid floor in the `1fr` left track would spill the nav into
+              the centered heading — the crumb collapse (`… ▾`) absorbs the
+              squeeze instead. `flex-1` makes the nav claim the left cell's leftover
               width at `sm+` regardless of content size, so the crumb section's
               clientWidth stays the available-space signal even while collapsed
               (a content-sized nav would shrink to the `… ▾` trigger and the
@@ -1155,23 +1556,26 @@ export function TopBar({
               nav clips at its floor. */}
           <nav
             aria-label="Breadcrumb"
-            className="flex items-center gap-1.5 text-sm overflow-hidden sm:min-w-[150px] flex-1"
+            className={`flex items-center gap-1.5 text-sm overflow-hidden flex-1 ${headShown ? "min-w-0" : fallbackSplitShown ? "sm:min-w-[96px]" : "sm:min-w-[150px]"}`}
           >
             {/* Brand root crumb — logo + wordmark, links to `/`. The nav's
                 first child (the breadcrumb's root — the `›` separator starts
                 after it); IS the home affordance ON ≥sm (no separate "Host"
-                crumb). Below `sm` the whole crumb is gone (the `hidden
-                sm:contents` wrapper — a wrapper, not classes on the anchor,
-                because `hidden` and CRUMB_BOX's `inline-flex` are conflicting
-                display utilities whose winner would depend on stylesheet
-                order): on phones the brand + home affordance live in the
-                sidebar's brand row instead (SidebarBrand), so the left cluster
-                spends its scarce 375px width on crumbs that navigate. */}
+                crumb). Not rendered while the sidebar head is shown — the head
+                carries the brand anchor then, and `HexoKit home` must stay
+                unique in the document. Below `sm` the whole crumb is gone (the
+                `hidden sm:contents` wrapper — a wrapper, not classes on the
+                anchor, because `hidden` and CRUMB_BOX's `inline-flex` are
+                conflicting display utilities whose winner would depend on
+                stylesheet order): on phones the brand + home affordance live
+                in the sidebar's brand row instead (SidebarBrand), so the left
+                cluster spends its scarce 375px width on crumbs that navigate. */}
+            {!headShown && (
             <span className="hidden sm:contents">
             <Tip label="Host">
             <a
               href="/"
-              aria-label="RunKit home"
+              aria-label="HexoKit home"
               className={`gap-2 shrink-0 rk-brand-glitch ${LINK_CRUMB_CLASS}`}
               onMouseEnter={brandSweep.onMouseEnter}
             >
@@ -1183,10 +1587,19 @@ export function TopBar({
                   text-decoration does not propagate into flex items, so an
                   underline-based LINK_CRUMB_CLASS would silently skip the
                   wordmark without it. No-op for non-underline variants. */}
-              <span className="text-xs [text-decoration:inherit]">RunKit</span>
+              <span className="text-xs [text-decoration:inherit]">HexoKit</span>
             </a>
             </Tip>
             </span>
+            )}
+
+            {/* Host page: no sidebar and no hamburger, so the New control is a
+                plain `+ Workspace` button right after the brand crumb. */}
+            {mode === "host" && !isMobile && (
+              <span className="hidden lg:flex shrink-0">
+                <NewSplitButton mode="host" />
+              </span>
+            )}
 
             {mode === "board" ? (
               // Board mode keeps ONLY the counts/hint on the left (move-don't-copy,
@@ -1216,7 +1629,7 @@ export function TopBar({
                   // mobile load never renders. The CSS gate keeps the
                   // breakpoint hides as the unconditional outer rungs.
                   <span className="hidden sm:contents">
-                    <BreadcrumbSeparator />
+                    {rootSeparator && <BreadcrumbSeparator />}
                     {/* The collapse rung's rendering: ONE crumb-styled trigger
                         whose menu carries both levels (server → its route;
                         session → the current window's route, current) so each
@@ -1251,8 +1664,8 @@ export function TopBar({
                     fragment or hard-clip without its `…`. */}
                 {showServerCrumb && (
                   <span className="hidden md:flex items-center gap-1.5 min-w-0">
-                    <BreadcrumbSeparator />
-                    <Tip label="tmux Server">
+                    {rootSeparator && <BreadcrumbSeparator />}
+                    <Tip label="Workspace">
                       <a
                         href={serverHref}
                         className={`rk-glint ${LINK_CRUMB_CLASS} min-w-[calc(6ch+0.875rem)]`}
@@ -1278,7 +1691,22 @@ export function TopBar({
                   // the siblings' box styling with no hover affordance or caret.
                   // Same 6ch ellipsis-reserve floor as the server crumb.
                   <span className="hidden sm:flex items-center gap-1.5 min-w-0">
-                    <BreadcrumbSeparator />
+                    {/* The `›` ties the session crumb to the crumb on its
+                        LEFT. With the head up (`!rootSeparator`) that left
+                        crumb is the server crumb, which is itself hidden
+                        below `md` — gate the separator on the same
+                        breakpoint or the session crumb opens with an orphan
+                        `›` in the sm–md band. With the brand in the nav
+                        (`rootSeparator`) a left crumb always exists at
+                        `sm+`, so no gate. */}
+                    {sessionSeparator &&
+                      (showServerCrumb && !rootSeparator ? (
+                        <span className="hidden md:contents">
+                          <BreadcrumbSeparator />
+                        </span>
+                      ) : (
+                        <BreadcrumbSeparator />
+                      ))}
                     <span className={`${CRUMB_BOX_CLASS} min-w-[calc(6ch+0.875rem)]`}>
                       <span className="truncate max-w-[16ch]">{sessionName}</span>
                     </span>
@@ -1305,7 +1733,7 @@ export function TopBar({
                 >
                   {showServerCrumb && (
                     <span className="hidden md:flex items-center gap-1.5">
-                      <BreadcrumbSeparator />
+                      {rootSeparator && <BreadcrumbSeparator />}
                       <span className={CRUMB_BOX_CLASS}>
                         <span className="truncate max-w-[6ch]">{server}</span>
                       </span>
@@ -1313,7 +1741,14 @@ export function TopBar({
                   )}
                   {sessionName && (
                     <span className="hidden sm:flex items-center gap-1.5">
-                      <BreadcrumbSeparator />
+                      {sessionSeparator &&
+                        (showServerCrumb && !rootSeparator ? (
+                          <span className="hidden md:contents">
+                            <BreadcrumbSeparator />
+                          </span>
+                        ) : (
+                          <BreadcrumbSeparator />
+                        ))}
                       <span className={CRUMB_BOX_CLASS}>
                         <span className="truncate max-w-[6ch]">{sessionName}</span>
                       </span>
@@ -1336,8 +1771,7 @@ export function TopBar({
             LEFT-ALIGNS beside the hamburger — its column is content-sized and
             the leftover width goes to the button-heavy right cluster (see the
             grid comment above). At ≥ lg the heading compacts (the prefix span
-            hides) and the standing operator omnibox sits beside it; at md–lg
-            the engaged ⌘J machine morphs the box in place of the heading. */}
+            hides). */}
         {/* No flex `gap` here: the single separator between the page-type prefix
             and the instance name is the boot sweep's own `sp` space cell (the
             cursor visibly crosses it) — a `gap-1` on top of it double-spaced
@@ -1362,9 +1796,7 @@ export function TopBar({
               ride the left cluster's group now, 260731-oiho). */}
           <TipGroup>
           <div
-            className={`${
-              omniboxMorphed ? "hidden lg:flex" : "flex"
-            } items-center justify-start min-w-0 sm:min-w-[28ch]`}
+            className="flex items-center justify-start min-w-0 sm:min-w-[28ch]"
           >
             {/* The history ◀ ▶ arrows moved to the LEFT cluster (260731-oiho) —
                 the anchored box now carries only the heading furniture
@@ -1397,15 +1829,6 @@ export function TopBar({
                   label="tab"
                   title="Tabs"
                   onNavigate={handleDropdownNavigate}
-                  action={{ label: "+ New Tab", onAction: () => onCreateWindow(sessionName) }}
-                  // + New Agent — the second window-switcher entry point for the
-                  // web-UI spawn flow (260713-sbk1). Rendered only when AppShell
-                  // published an onSpawnAgent handler (terminal route with a session).
-                  secondaryAction={
-                    onSpawnAgent
-                      ? { label: "+ New Agent", onAction: () => onSpawnAgent(sessionName) }
-                      : undefined
-                  }
                   triggerClassName="ml-1 text-text-secondary hover:text-text-primary transition-colors shrink-0"
                 />
               </>
@@ -1431,7 +1854,7 @@ export function TopBar({
               <PageHeadingDisplay
                 prefix={TMUX_SERVER_PREFIX}
                 name={server}
-                ariaLabel={`tmux Server ${server}`}
+                ariaLabel={`Workspace ${server}`}
               />
             )}
 
@@ -1447,12 +1870,6 @@ export function TopBar({
             )}
           </div>
           </TipGroup>
-          {/* The operator omnibox — the console's compose relocated into the
-              center cell on desktop (standing at ≥ lg beside the compact
-              heading, ghost + in-place morph at md–lg). Renders on every mode;
-              self-gates to null on mobile. The route server arrives as a prop
-              so this center-cell component does not pull router hooks. */}
-          <OperatorOmnibox routeServer={server || null} />
         </div>
 
         {/* Right cluster — registry-driven overflow (260715-h1ck). The ordered
@@ -1504,7 +1921,9 @@ export function TopBar({
           {/* Pinned entries — always in-bar, never overflowed, never probed
               (the mobile surface-switch group; its measured width is reserved
               from the fit budget). Rendered at the head: the only pinned entry
-              is the registry head, so registry order is preserved. */}
+              is the mobile surface-switch group, and on mobile the launcher
+              entry is menuOnly, so the pinned group is the first in-bar
+              entry and registry order is preserved. */}
           {pinnedItems.length > 0 && (
             <div ref={pinnedRef} className="flex items-center gap-3 shrink-0">
               {pinnedItems.map((e) => (
@@ -1512,15 +1931,27 @@ export function TopBar({
                   {e.barRender()}
                 </span>
               ))}
+              {/* The gui fold's mobile bottom rung: with the gui surface
+                  visible, the `⚙` panel block pins beside the switch group
+                  (mobile has no tile header). Inside the pinned container its
+                  width is reserved from the fit budget like the group's. */}
+              {guiToolbar &&
+              surfaceToggles?.mode === "switch" &&
+              surfaceToggles.active === "gui" ? (
+                <GuiToolbarMobileOverflow
+                  actions={guiToolbar.actions}
+                  quality={guiToolbar.quality}
+                  visible={guiToolbar.visible}
+                  onVisibleChange={guiToolbar.onVisibleChange}
+                />
+              ) : null}
             </div>
           )}
 
           {/* Visible fit candidates — the leading N that fit, as icon buttons. */}
-          {visibleItems.map((e) => (
-            <span key={e.id} className="flex items-center shrink-0">
-              {e.barRender()}
-            </span>
-          ))}
+          {visibleItems.map((e, i) =>
+            barSlot(e, { rung, divider: i < visibleItems.length - 1 }),
+          )}
 
           {/* Hidden measurement probe — renders every FIT candidate's bar form
               (menuOnly entries are excluded, 260722-n2n4 — the probe's children
@@ -1539,10 +1970,23 @@ export function TopBar({
             inert
             className="absolute -left-[9999px] top-0 flex items-center gap-3 pointer-events-none"
           >
-            {fitCandidates.map((e) => (
-              <span key={e.id} className="flex items-center shrink-0">
-                {e.barRender()}
-              </span>
+            {fitOrder.map((e) => barSlot(e, { rung: 0, divider: true, probe: true }))}
+          </div>
+          {/* Compact-form probes — same contract as the row above: one row per
+              compact rung, one span per fit-order entry so every row stays
+              index-aligned. */}
+          <div
+            ref={compactProbeRef}
+            aria-hidden="true"
+            inert
+            className="absolute -left-[9999px] top-0 flex flex-col pointer-events-none"
+          >
+            {Array.from({ length: compactDepth }, (_, r) => (
+              <div key={r} className="flex items-center gap-3">
+                {fitOrder.map((e) =>
+                  barSlot(e, { rung: r + 1, divider: true, probe: true, empty: !e.compactBarRenders }),
+                )}
+              </div>
             ))}
           </div>
 
@@ -1758,7 +2202,7 @@ function SweepCells({
 // `terminalHeadingPrefix()` + `WEB_PREFIX`/`CHAT_PREFIX` were removed with it.
 const WINDOW_PREFIX = "Tab:";
 const BOARD_PREFIX = "Board:";
-const TMUX_SERVER_PREFIX = "tmux Server:";
+const TMUX_SERVER_PREFIX = "Workspace:";
 const HOST_SOLO = "Host";
 
 /**
@@ -1799,7 +2243,7 @@ function HeadingPrefix({
   // owns the separation — do not swap it for a margin/gap on the name).
   // The wide-desktop rung (≥ lg) renders the compact heading — the page-type
   // prefix span hides there too, extending the below-`sm` hiding, so the
-  // standing omnibox fits beside `{name} ▾` (rename and ▾ untouched).
+  // freed width goes to the breadcrumbs (rename and ▾ untouched).
   return (
     <span className="hidden sm:inline lg:hidden text-sm text-text-secondary whitespace-pre shrink-0 -mr-1">
       <SweepCells cells={cells} scrambling={scrambling} />
@@ -2255,7 +2699,7 @@ function BoardSwitcher({
       label="board"
       title="Board"
       onNavigate={handleNavigate}
-      action={{ label: "← Sessions", onAction: () => navigate({ to: "/" }) }}
+      action={{ label: "← Workspaces", onAction: () => navigate({ to: "/" }) }}
       triggerClassName="ml-1 text-text-secondary hover:text-text-primary transition-colors shrink-0"
     />
   );
@@ -2302,14 +2746,12 @@ function SplitControl({
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const chevronRef = useRef<HTMLButtonElement>(null);
-  const { addToast } = useToast();
 
-  const { execute, isPending } = useOptimisticAction<[boolean]>({
-    action: (horizontal) => splitWindow(server, windowId, horizontal, cwd),
-    onError: (err) => {
-      addToast(err.message || "Failed to split pane");
-    },
-  });
+  // Menus register `transient` (overlay-presence): while open, a native guest
+  // composited above the DOM hides so the menu never paints underneath it.
+  useOccludes("transient", open);
+
+  const { split, isPending } = useSplitPane();
 
   // Outside-click + Escape close (the OpenButton popover pattern).
   useEffect(() => {
@@ -2336,7 +2778,7 @@ function SplitControl({
 
   const run = (horizontal: boolean) => {
     setOpen(false);
-    execute(horizontal);
+    split(server, windowId, horizontal, cwd);
   };
 
   // Host-effective split chords for the primary tip's kbd slot and the
@@ -2515,7 +2957,7 @@ function RefreshButton() {
  * button hover vocabulary). Clicking the chip body triggers POST /api/update and
  * enters a disabled `updating…` state; the daemon restart then drops SSE, and
  * the reconnect's differing `version` drives the reload guard (session-context).
- * A small `✕` dismisses per-version (localStorage `runkit-update-dismissed`).
+ * A small `✕` dismisses per-version (localStorage `hexokit-update-dismissed`).
  * Renders nothing unless a qualifying, un-dismissed update is pending and the
  * daemon is not the `dev` version.
  */
@@ -2535,7 +2977,7 @@ function UpdateChip() {
   const visibleLabel = singleRunKit ? `⬆ v${latest}` : `⬆ updates (${tools.length})`;
   const restLabel =
     singleRunKit && current
-      ? `Update run-kit: v${current} → v${latest}`
+      ? `Update HexoKit: v${current} → v${latest}`
       : `Update: ${updateChipToolSummary(tools)}`;
 
   // No `hidden sm:flex` (review M2 / R14): responsive gating is 100%
@@ -2550,7 +2992,7 @@ function UpdateChip() {
         type="button"
         onClick={triggerUpdate}
         disabled={updating}
-        aria-label={updating ? "Updating run-kit" : restLabel}
+        aria-label={updating ? "Updating HexoKit" : restLabel}
         className={`flex items-center gap-1 px-1.5 rounded transition-colors text-xs disabled:opacity-60 disabled:cursor-not-allowed ${controlClass({ variant: "icon", box: "height", rest: "border border-accent-green text-accent-green hover:border-accent-green" })}`}
       >
         {updating ? (
@@ -2638,11 +3080,7 @@ function SplitMenuRow({
   cwd?: string;
 }) {
   const label = horizontal ? "Split horizontal" : "Split vertical";
-  const { addToast } = useToast();
-  const { execute, isPending } = useOptimisticAction<[]>({
-    action: () => splitWindow(server, windowId, !!horizontal, cwd),
-    onError: (err) => addToast(err.message || "Failed to split pane"),
-  });
+  const { split, isPending } = useSplitPane();
   // Trailing keycap (260811-0f3d): the effective chord for this direction,
   // registry-derived and omitted when unbound — the SplitControl popover-row
   // treatment applied to the overflow menu's split rows.
@@ -2652,7 +3090,7 @@ function SplitMenuRow({
     ? formatCombo({ code: binding.code, tier: binding.tier }, keybindingHost.platform)
     : undefined;
   return (
-    <button type="button" role="menuitem" tabIndex={-1} disabled={isPending} onClick={() => execute()} className={controlClass({ variant: "menu-row" })}>
+    <button type="button" role="menuitem" tabIndex={-1} disabled={isPending} onClick={() => split(server, windowId, !!horizontal, cwd)} className={controlClass({ variant: "menu-row" })}>
       {horizontal ? <SplitHorizontalGlyph /> : <SplitVerticalGlyph />}
       {label}
       {chord && (

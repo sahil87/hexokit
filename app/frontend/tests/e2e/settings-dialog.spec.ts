@@ -22,6 +22,9 @@ import { TMUX_SERVER, createSession, killSession, listWindows } from "./_tmux";
  *   4. a host-scoped edit (instance name) persists through the API.
  *   5. 375px: the horizontal tab strip fits, and the tall Shortcuts panel
  *      scrolls INSIDE the fixed-height xl dialog.
+ *   6. General shows the read-only daemon autostart row with the CLI
+ *      commands that turn it on and off (route stubbed, never the host's
+ *      service manager).
  *
  * Shared setup: SETTINGS_PATH (from ./_settings) derives from RK_CONFIG_DIR
  * when set — under `just test-e2e` the harness points backend and specs at
@@ -30,7 +33,7 @@ import { TMUX_SERVER, createSession, killSession, listWindows } from "./_tmux";
  * snapshot / `afterAll` verbatim-restore (or delete-if-absent) pattern is
  * KEPT as the fallback for the interactive `just pw` lane, which runs
  * against a `just dev` rig with no RK_CONFIG_DIR — there SETTINGS_PATH is
- * the REAL ~/.config/run-kit/config.yaml and the snapshot still protects
+ * the REAL ~/.config/hexokit/config.yaml and the snapshot still protects
  * it; under the harness the same snapshot/restore is a harmless no-op on
  * the temp file — the board-list-reorder.spec.ts pattern. `beforeAll` also
  * creates an `e2e-settings-<timestamp>` tmux session on `rk-test-e2e` with
@@ -135,8 +138,8 @@ test.describe("Settings dialog", () => {
    *    `aria-selected`.
    * 4. Assert "This host" and "This device" section labels render, plus the
    *    Instance name input, SSH host input, and the `Notifications` label.
-   * 5. Click the Appearance tab; assert the `Set instance color` button and
-   *    the theme trigger render while the Themes listbox stays hidden
+   * 5. Click the Appearance tab; assert the `Host color` swatch radiogroup
+   *    and the theme trigger render while the Themes listbox stays hidden
    *    (collapsed at rest); click the trigger and assert the search combobox
    *    and listbox open with exactly two `Current theme` checks (the dark and
    *    light preferred slots); assert the `Increase terminal font` button
@@ -152,8 +155,7 @@ test.describe("Settings dialog", () => {
 
     // General (the tab-less default): instance name + SSH host under This
     // host, notifications under This device. Scope to the dialog: the
-    // sidebar HOST panel carries its own accent-picker button with the same
-    // accessible name.
+    // sidebar HOST panel carries its own host-color picker.
     const dialog = page.getByRole("dialog", { name: "Settings" });
     await expect(dialog.getByRole("tab", { name: "General" })).toHaveAttribute(
       "aria-selected",
@@ -170,7 +172,7 @@ test.describe("Settings dialog", () => {
     // ACTIVE theme; clicking it opens the search field with the list in a
     // popover, where both preferred slots (dark + light) carry a check.
     await dialog.getByRole("tab", { name: "Appearance" }).click();
-    await expect(dialog.getByRole("button", { name: "Set instance color" })).toBeVisible();
+    await expect(dialog.getByRole("radiogroup", { name: "Host color" })).toBeVisible();
     const themeTrigger = dialog.getByTestId("theme-picker-trigger");
     await expect(themeTrigger).toBeVisible();
     await expect(dialog.getByRole("listbox", { name: "Themes" })).not.toBeVisible();
@@ -345,7 +347,7 @@ test.describe("Settings dialog", () => {
    * `shortcuts-overlay` chord handler resolves the same layout-global entry:
    * ⇧Ctrl+/ switches the open dialog to the Shortcuts tab and re-firing
    * closes it. On the sessionless board route the macro add flow stays gated
-   * off and the TMUX section renders its "No tmux server running" empty
+   * off and the TMUX section renders its "No workspace running" empty
    * state.
    *
    * Steps:
@@ -397,7 +399,7 @@ test.describe("Settings dialog", () => {
       await expect(
         page.getByText("+ bind a key to a palette action or riff preset…"),
       ).toHaveCount(0);
-      await expect(page.getByTestId("tmux-section").getByText("No tmux server running")).toBeVisible();
+      await expect(page.getByTestId("tmux-section").getByText("No workspace running")).toBeVisible();
       await page.keyboard.press("Shift+Control+Slash");
       await expect(dialog).toHaveCount(0);
     } finally {
@@ -573,5 +575,98 @@ test.describe("Settings dialog", () => {
     await expect
       .poll(() => pollSetting(page, "auto_name"), { timeout: 5_000 })
       .toBe(initial);
+  });
+
+  /**
+   * Proves: the General tab's curated `Easter eggs` switch (This host,
+   * directly after Auto-name tabs) persists through the live API: clicking it
+   * POSTs the negation of its current value which `GET /api/settings` then
+   * serves back, and clicking again round-trips to the initial value. The
+   * initial `aria-checked` is read, not assumed — interactive `just pw` runs
+   * against the developer's real config, which may already carry
+   * `easter_eggs: false`. The restore runs in a `finally` so the per-run
+   * config root is left as found even on failure.
+   *
+   * Steps:
+   * 1. Navigate to `/rk-test-e2e` and wait for the Connected indicator.
+   * 2. Open the dialog via the top-bar gear; assert the General tab is
+   *    selected and read the `Easter eggs` switch's `aria-checked` as the
+   *    initial value.
+   * 3. Click the switch; poll `GET /api/settings` until its `easter_eggs`
+   *    entry reads the negation.
+   * 4. Finally: if the switch moved, click it back and poll
+   *    `GET /api/settings` until the entry reads the initial value again.
+   */
+  test("the General tab's Easter eggs switch persists through the live API (and restores)", async ({ page }) => {
+    await gotoServerReady(page, TMUX_SERVER);
+
+    await page.getByRole("button", { name: "Open settings" }).click();
+    await expectDialogOpen(page);
+    const dialog = page.getByRole("dialog", { name: "Settings" });
+    await expect(dialog.getByRole("tab", { name: "General" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    const toggle = dialog.locator("#settings-easter-eggs");
+    const initial = (await toggle.getAttribute("aria-checked")) === "true";
+
+    try {
+      await toggle.click();
+      await expect
+        .poll(() => pollSetting(page, "easter_eggs"), { timeout: 5_000 })
+        .toBe(!initial);
+    } finally {
+      // Restore the prior value so the run leaves the config root as found.
+      if ((await toggle.getAttribute("aria-checked")) === (initial ? "false" : "true")) {
+        await toggle.click();
+        await expect
+          .poll(() => pollSetting(page, "easter_eggs"), { timeout: 5_000 })
+          .toBe(initial);
+      }
+    }
+  });
+
+  /**
+   * Proves: Settings → General → This host shows the daemon autostart state
+   * read-only, with the exact commands to turn it on and off and the
+   * platform note, and offers no control that would change it.
+   * `/api/daemon/autostart` is stubbed via `page.route` so the test never
+   * depends on (or touches) the host's systemd/launchd state.
+   *
+   * Steps:
+   * 1. Stub `/api/daemon/autostart` with a Linux `off (lingering is off)`
+   *    payload; navigate to `/rk-test-e2e` and wait for Connected.
+   * 2. Open Settings via the top-bar gear; assert the General tab is
+   *    selected.
+   * 3. Assert the row shows the summary, both commands with Copy buttons,
+   *    and the lingering/sudo note; assert the row holds no switch or
+   *    checkbox.
+   */
+  test("General shows the read-only daemon autostart row with on/off commands", async ({ page }) => {
+    await page.route("**/api/daemon/autostart", (route) =>
+      route.fulfill({
+        json: {
+          supported: true,
+          summary: "off (lingering is off)",
+          status: { platform: "linux", registered: true, enabled: true, starts_at: "login", linger: false, stale: false },
+        },
+      }),
+    );
+    await gotoServerReady(page, TMUX_SERVER);
+    await page.getByRole("button", { name: "Open settings" }).click();
+    await expectDialogOpen(page);
+    const dialog = page.getByRole("dialog", { name: "Settings" });
+    await expect(dialog.getByRole("tab", { name: "General" })).toHaveAttribute("aria-selected", "true");
+
+    const row = dialog.getByTestId("settings-daemon-autostart");
+    await expect(dialog.getByTestId("settings-daemon-autostart-state")).toHaveText("off (lingering is off)");
+    await expect(row).toContainText("rk daemon autostart on");
+    await expect(row).toContainText("rk daemon autostart off");
+    await expect(row.getByRole("button", { name: "Copy rk daemon autostart on" })).toBeVisible();
+    await expect(row.getByRole("button", { name: "Copy rk daemon autostart off" })).toBeVisible();
+    await expect(dialog.getByText(/enables lingering for your user/)).toBeVisible();
+    await expect(row.getByRole("switch")).toHaveCount(0);
+    await expect(row.getByRole("checkbox")).toHaveCount(0);
   });
 });

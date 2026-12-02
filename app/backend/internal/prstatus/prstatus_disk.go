@@ -31,7 +31,7 @@ package prstatus
 //     SeedCache.collectorRefreshed).
 //
 // Constitution §II legitimizes this class of file explicitly (the
-// `$XDG_STATE_HOME/run-kit/` carve-out: write-only recovery backups and never-
+// `$XDG_STATE_HOME/hexokit/` carve-out: write-only recovery backups and never-
 // authoritative startup seed caches). Constitution §I is untouched — no new
 // subprocess, no shell string; file IO uses os + fsatomic.
 
@@ -46,6 +46,7 @@ import (
 	"sync"
 	"time"
 
+	"rk/internal/apphome"
 	"rk/internal/fsatomic"
 )
 
@@ -69,22 +70,19 @@ const (
 	cacheDirMode  = 0o700
 )
 
-// DefaultCachePath resolves the PR-status cache file: $XDG_STATE_HOME/run-kit/prstatus.json
-// when the env var is set, else ~/.local/state/run-kit/prstatus.json. Mirrors
-// snapshot.DefaultDir() minus the per-server subdirectory — state dir, not cache
-// dir, because it shares a root with the recovery artifacts and the path stays
-// uniform across platforms. The legacy <state-root>/rk/prstatus.json is left
-// behind, unmoved: a seed cache regenerates on the next refresh, so a move
-// would buy at most one cold-start latency hit.
+// DefaultCachePath resolves the PR-status cache file: <state home>/prstatus.json,
+// where the state home is apphome.StateDir. Mirrors snapshot.DefaultDir() minus
+// the per-server subdirectory — state dir, not cache dir, because it shares a
+// root with the recovery artifacts and the path stays uniform across platforms.
+// The legacy <state-root>/rk/prstatus.json is left behind, unmoved: a seed
+// cache regenerates on the next refresh, so a move would buy at most one
+// cold-start latency hit.
 func DefaultCachePath() (string, error) {
-	if v := os.Getenv("XDG_STATE_HOME"); v != "" {
-		return filepath.Join(v, "run-kit", cacheFileName), nil
-	}
-	home, err := os.UserHomeDir()
+	root, err := apphome.StateDir()
 	if err != nil {
 		return "", fmt.Errorf("resolving prstatus cache path: %w", err)
 	}
-	return filepath.Join(home, ".local", "state", "run-kit", cacheFileName), nil
+	return filepath.Join(root, cacheFileName), nil
 }
 
 // SeedState is the in-memory shape of one cache generation: everything a fresh
@@ -147,12 +145,13 @@ type diskPRStatus struct {
 }
 
 type diskViewerPR struct {
-	Number    int       `json:"number"`
-	URL       string    `json:"url"`
-	State     string    `json:"state"`
-	HeadRepo  string    `json:"headRepo"`
-	HeadRef   string    `json:"headRef"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	Number     int       `json:"number"`
+	URL        string    `json:"url"`
+	State      string    `json:"state"`
+	HeadRepo   string    `json:"headRepo"`
+	HeadRef    string    `json:"headRef"`
+	HeadRefOid string    `json:"headRefOid,omitempty"`
+	UpdatedAt  time.Time `json:"updatedAt"`
 }
 
 type diskBranchEntry struct {
@@ -162,11 +161,12 @@ type diskBranchEntry struct {
 }
 
 type diskBranchPR struct {
-	Number    int       `json:"number"`
-	URL       string    `json:"url"`
-	State     string    `json:"state"`
-	UpdatedAt time.Time `json:"updatedAt"`
-	IsDraft   bool      `json:"isDraft"`
+	Number     int       `json:"number"`
+	URL        string    `json:"url"`
+	State      string    `json:"state"`
+	UpdatedAt  time.Time `json:"updatedAt"`
+	IsDraft    bool      `json:"isDraft"`
+	HeadRefOid string    `json:"headRefOid,omitempty"`
 }
 
 // diskStateFrom projects a SeedState onto the persistence DTOs, leaving SavedAt
@@ -194,12 +194,13 @@ func diskStateFrom(st SeedState) diskState {
 
 	for _, v := range st.ViewerPRs {
 		doc.ViewerPRs = append(doc.ViewerPRs, diskViewerPR{
-			Number:    v.Number,
-			URL:       v.URL,
-			State:     v.State,
-			HeadRepo:  v.HeadRepo,
-			HeadRef:   v.HeadRef,
-			UpdatedAt: v.UpdatedAt,
+			Number:     v.Number,
+			URL:        v.URL,
+			State:      v.State,
+			HeadRepo:   v.HeadRepo,
+			HeadRef:    v.HeadRef,
+			HeadRefOid: v.HeadOid,
+			UpdatedAt:  v.UpdatedAt,
 		})
 	}
 
@@ -208,11 +209,12 @@ func diskStateFrom(st SeedState) diskState {
 			RepoDir: b.RepoDir,
 			Branch:  b.Branch,
 			PR: diskBranchPR{
-				Number:    b.PR.Number,
-				URL:       b.PR.URL,
-				State:     b.PR.State,
-				UpdatedAt: b.PR.UpdatedAt,
-				IsDraft:   b.PR.IsDraft,
+				Number:     b.PR.Number,
+				URL:        b.PR.URL,
+				State:      b.PR.State,
+				UpdatedAt:  b.PR.UpdatedAt,
+				IsDraft:    b.PR.IsDraft,
+				HeadRefOid: b.PR.HeadRefOid,
 			},
 		})
 	}
@@ -254,6 +256,7 @@ func (d diskState) seedState() SeedState {
 			State:     v.State,
 			HeadRepo:  v.HeadRepo,
 			HeadRef:   v.HeadRef,
+			HeadOid:   v.HeadRefOid,
 			UpdatedAt: v.UpdatedAt,
 		})
 	}
@@ -265,11 +268,12 @@ func (d diskState) seedState() SeedState {
 			RepoDir: b.RepoDir,
 			Branch:  b.Branch,
 			PR: BranchPR{
-				Number:    b.PR.Number,
-				URL:       b.PR.URL,
-				State:     b.PR.State,
-				UpdatedAt: b.PR.UpdatedAt,
-				IsDraft:   b.PR.IsDraft,
+				Number:     b.PR.Number,
+				URL:        b.PR.URL,
+				State:      b.PR.State,
+				UpdatedAt:  b.PR.UpdatedAt,
+				IsDraft:    b.PR.IsDraft,
+				HeadRefOid: b.PR.HeadRefOid,
 			},
 		})
 	}

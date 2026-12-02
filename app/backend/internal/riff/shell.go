@@ -14,8 +14,9 @@ import (
 // three layers:
 //  1. launcher-with-cmd-arg: `<launcher> '<escaped-cmdArg>'` OR just `<launcher>`
 //     when cmdArg is empty (bare launcher: no positional).
-//  2. interactive wrap: `${SHELL:-/bin/sh} -i -c '<escaped-layer-1>'` so
-//     .zshrc/.bashrc aliases reach the launcher.
+//  2. interactive wrap (shellq.Interactive): `${SHELL:-/bin/sh} -i -c
+//     '<escaped-layer-1><newline>exit'` so .zshrc/.bashrc aliases and exports reach the
+//     launcher.
 //  3. shellq.WithShellFallback suffix: `; exec "${SHELL:-/bin/sh}"` so the pane
 //     stays interactive.
 //
@@ -28,8 +29,7 @@ func buildSkillShellString(launcher, cmdArg string) string {
 	} else {
 		layer1 = fmt.Sprintf("%s %s", launcher, shellq.Quote(cmdArg))
 	}
-	interactive := fmt.Sprintf(`${SHELL:-/bin/sh} -i -c %s`, shellq.Quote(layer1))
-	return shellq.WithShellFallback(interactive)
+	return shellq.WithShellFallback(shellq.Interactive(layer1))
 }
 
 // SkillPaneCommand exposes the skill-pane shell composition to cmd/rk (rk
@@ -49,40 +49,22 @@ func SkillPaneCommand(launcher, prompt string) string {
 // makes the property local to the composition.
 var sessionUUIDRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
-// forkLauncherCommand is the only launcher a conversation fork can attach to:
-// `--resume <id> --fork-session` are Claude Code flags, so a resolved launcher
-// running anything else must not receive them.
+// forkLauncherCommand is the launcher supporting Claude resume flags.
 const forkLauncherCommand = "claude"
 
-// resumeForkLauncher appends the resume flags to launcher so the spawned agent
-// resumes the conversation named by ref instead of starting fresh (260806-s4av).
-// plain=false composes the fork form `--resume <ref> --fork-session` — a copy of
-// the conversation under a fresh session id; plain=true composes the plain form
-// `--resume <ref>` — the conversation itself, re-attached under the SAME session
-// id (a fork would mint a new id). The flags ride the LAUNCHER half of
-// buildSkillShellString — the one deliberately-unescaped element (see §
-// Single-Quote Escaping) — because they must reach the agent binary as flags,
-// not as a quoted positional argument.
-//
-// An empty ref returns launcher unchanged (the ordinary-spawn path, byte-identical
-// to pre-fork behavior). A ref failing the strict UUID shape ALSO returns
-// launcher unchanged: the shape check is the guard that keeps shell-significant
-// characters out of the unescaped launcher, so a malformed ref must degrade to a
-// plain spawn rather than compose anything. Both gates apply to BOTH modes —
-// the mode only selects the suffix shape.
-//
-// A well-formed ref whose launcher is NOT a claude invocation is a
-// ValidationErr (→ 400): ResolveLauncher returns whatever the repo's default fab
-// tier resolves to, which in a mixed-provider repo can be codex/gemini, and the
-// source window's claude gate says nothing about that. Failing loudly beats the
-// two silent alternatives — handing claude-only flags to another binary, or
-// dropping the suffix and spawning an unresumed agent that looks resumed.
-// Pure apart from the error value.
+// resumeForkLauncher composes Claude fork/resume flags or Codex's fork
+// subcommand into the launcher, never into the quoted prompt argument.
+// Plain resume remains Claude-only. Empty or malformed refs leave the launcher
+// unchanged so shell-significant input cannot enter the command string.
+// Spawn additionally validates explicit fork providers and their session UUIDs.
 func resumeForkLauncher(launcher, ref string, plain bool) (string, error) {
 	if ref == "" || !sessionUUIDRe.MatchString(ref) {
 		return launcher, nil
 	}
-	if cmd := launcherCommandName(launcher); cmd != forkLauncherCommand {
+	if LauncherCommandName(launcher) == "codex" && !plain {
+		return fmt.Sprintf("%s fork %s", launcher, ref), nil
+	}
+	if cmd := LauncherCommandName(launcher); cmd != forkLauncherCommand {
 		return "", ValidationErr("run-kit riff: cannot resume a conversation with launcher %q — --resume modes (plain and --fork-session) require %s", launcher, forkLauncherCommand)
 	}
 	if plain {
@@ -95,8 +77,9 @@ func resumeForkLauncher(launcher, ref string, plain bool) (string, error) {
 // an optional argument tail (everything after the first space, verbatim).
 // Anything else — free prose, an already-`$`-prefixed invocation, a path like
 // `/tmp/x` (the second `/` is outside the name charset and is not a space) —
-// is free text, not an invocation.
-var skillRefRe = regexp.MustCompile(`^/[a-z0-9][a-z0-9_-]*( .*)?$`)
+// is free text, not an invocation. The argument tail may span lines (a
+// prompt with a trailing instruction is still one invocation).
+var skillRefRe = regexp.MustCompile(`(?s)^/[a-z0-9][a-z0-9_-]*( .*)?$`)
 
 // RenderSkillRef re-renders a skill invocation for the receiving provider: a
 // value matching the skill-invocation shape gets its leading "/" swapped for
@@ -115,20 +98,27 @@ func RenderSkillRef(prefix, value string) string {
 	return prefix + value[1:]
 }
 
-// launcherCommandName returns the basename of a launcher string's first
-// whitespace-separated word — `claude` for both `claude --foo` and
-// `/opt/homebrew/bin/claude --foo`. An empty launcher yields "". Pure.
+// LauncherCommandName returns the basename of a launcher string's command word —
+// `claude` for both `claude --foo` and `/opt/homebrew/bin/claude --foo` —
+// skipping the leading `NAME=value` assignments gig's `env` entries render as
+// (`OPENAI_API_KEY="$KEY" kimi --auto` reads as `kimi`). An empty launcher, or
+// one of assignments only, yields "". Pure.
 //
 // A word-level split is deliberately naive about shell grammar (a launcher
 // prefixed with `env FOO=1` reads as `env`): it is a gate, not a parser, so it
 // errs toward rejecting a launcher it cannot positively identify as claude.
-func launcherCommandName(launcher string) string {
-	fields := strings.Fields(launcher)
-	if len(fields) == 0 {
-		return ""
+func LauncherCommandName(launcher string) string {
+	for _, field := range strings.Fields(launcher) {
+		if launcherAssignmentRe.MatchString(field) {
+			continue
+		}
+		return path.Base(field)
 	}
-	return path.Base(fields[0])
+	return ""
 }
+
+// launcherAssignmentRe matches a leading shell assignment word (`NAME=value`).
+var launcherAssignmentRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
 
 // buildCmdShellString composes the shell string for a cmd-type pane. cmd panes
 // get NO interactive `sh -i -c` wrap (the user's command is self-sufficient and
@@ -212,20 +202,17 @@ func buildSpawnArgvs(worktreePath, resolvedName string, spec EffectiveSpec) [][]
 	if t := sessionTarget(spec); t != "" {
 		newWindow = append(newWindow, "-t", t)
 	}
-	newWindow = append(newWindow,
-		"-n", resolvedName,
-		"-c", worktreePath,
-		taskPaneShellString(spec.Launcher, spec.Panes[0]),
-	)
+	newWindow = append(newWindow, "-n", resolvedName, "-c", worktreePath)
+	newWindow = append(newWindow, taskPaneShellString(spec.Launcher, spec.Panes[0]))
 	argvs = append(argvs, newWindow)
 	for _, pane := range spec.Panes[1:] {
-		argvs = append(argvs, []string{
+		split := []string{
 			"split-window",
 			"-h",
 			"-t", windowTarget(spec, resolvedName),
 			"-c", worktreePath,
-			paneShellString(spec.Launcher, pane),
-		})
+		}
+		argvs = append(argvs, append(split, paneShellString(spec.Launcher, pane)))
 	}
 	if spec.Layout != "" {
 		argvs = append(argvs, []string{"select-layout", "-t", windowTarget(spec, resolvedName), spec.Layout})
@@ -249,12 +236,8 @@ func buildNewWindowCaptureArgs(worktreePath, resolvedName string, spec Effective
 	if t := sessionTarget(spec); t != "" {
 		argv = append(argv, "-t", t)
 	}
-	argv = append(argv,
-		"-n", resolvedName,
-		"-c", worktreePath,
-		taskPaneShellString(spec.Launcher, spec.Panes[0]),
-	)
-	return argv
+	argv = append(argv, "-n", resolvedName, "-c", worktreePath)
+	return append(argv, taskPaneShellString(spec.Launcher, spec.Panes[0]))
 }
 
 // parsePaneID parses the stdout of `tmux new-window -P -F '#{pane_id}'` (a single

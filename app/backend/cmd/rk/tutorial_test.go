@@ -88,7 +88,7 @@ func stubTutorialSeams(t *testing.T, listOutput string) *tutorialStub {
 		s.tier = tr
 		return riff.DefaultLauncher
 	}
-	tutorialDeliverFn = func(_ context.Context, _ *inject.Engine, _ inject.Tmux, server, paneID, text string) (inject.Readiness, error) {
+	tutorialDeliverFn = func(_ context.Context, _ *inject.Engine, _ inject.Tmux, server, paneID, text string, _ inject.ReadyOpts) (inject.Readiness, error) {
 		s.deliverCalls = append(s.deliverCalls, tutorialDelivery{server: server, paneID: paneID, text: text})
 		return inject.ReadyByEcho, s.deliverErr
 	}
@@ -109,12 +109,16 @@ func tutorialTestCmd() (*cobra.Command, *bytes.Buffer, *bytes.Buffer) {
 	return cmd, outBuf, errBuf
 }
 
-// resetTutorialTier restores the --tier package var to its default after a
-// test mutates it.
-func resetTutorialTier(t *testing.T) {
+// resetTutorialRole restores the --role flag to its default after a test
+// mutates it.
+func resetTutorialRole(t *testing.T) {
 	t.Helper()
-	orig := tutorialTierFlag
-	t.Cleanup(func() { tutorialTierFlag = orig })
+	f := tutorialCmd.Flags().Lookup("role")
+	if f == nil {
+		return
+	}
+	orig := f.Value.String()
+	t.Cleanup(func() { _ = tutorialCmd.Flags().Set("role", orig) })
 }
 
 // Outside tmux the command fails as an operational error (exit 1) with
@@ -145,34 +149,39 @@ func TestTutorialOutsideTmuxErrors(t *testing.T) {
 	}
 }
 
-// The --tier flag's declared default is "fast".
-func TestTutorialTierFlagDefault(t *testing.T) {
-	f := tutorialCmd.Flags().Lookup("tier")
+// The --role flag's declared default is "quick"; the fab-era --tier flag is gone.
+func TestTutorialRoleFlagDefault(t *testing.T) {
+	f := tutorialCmd.Flags().Lookup("role")
 	if f == nil {
-		t.Fatal("tutorialCmd has no --tier flag")
+		t.Fatal("tutorialCmd has no --role flag")
 	}
-	if f.DefValue != "fast" {
-		t.Errorf("--tier default = %q, want %q", f.DefValue, "fast")
+	if f.DefValue != "quick" {
+		t.Errorf("--role default = %q, want %q", f.DefValue, "quick")
+	}
+	if tutorialCmd.Flags().Lookup("tier") != nil {
+		t.Error("tutorialCmd still has the --tier flag")
 	}
 }
 
-// The --tier value reaches launcher resolution verbatim — default "fast" when
+// The --role value reaches launcher resolution verbatim — default "quick" when
 // the flag is omitted, the override when set.
-func TestTutorialTierPlumbing(t *testing.T) {
-	resetTutorialTier(t)
+func TestTutorialRolePlumbing(t *testing.T) {
+	resetTutorialRole(t)
 	for _, tc := range []struct{ name, flagValue, want string }{
-		{"default fast", "fast", "fast"},
+		{"default quick", "quick", "quick"},
 		{"override", "review", "review"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			tutorialTierFlag = tc.flagValue
+			if err := tutorialCmd.Flags().Set("role", tc.flagValue); err != nil {
+				t.Fatalf("set --role: %v", err)
+			}
 			s := stubTutorialSeams(t, "@3\tother\n")
 			cmd, _, _ := tutorialTestCmd()
 			if err := runTutorial(cmd); err != nil {
 				t.Fatalf("runTutorial() = %v", err)
 			}
 			if s.tier != tc.want {
-				t.Errorf("ResolveLauncher tier = %q, want %q", s.tier, tc.want)
+				t.Errorf("ResolveLauncher role = %q, want %q", s.tier, tc.want)
 			}
 		})
 	}
@@ -181,7 +190,7 @@ func TestTutorialTierPlumbing(t *testing.T) {
 // The launcher resolution is rooted at the git root of the process cwd (the
 // riff CLI's own derivation; empty tolerated outside a repo).
 func TestTutorialLauncherRepoRoot(t *testing.T) {
-	resetTutorialTier(t)
+	resetTutorialRole(t)
 	s := stubTutorialSeams(t, "@3\tother\n")
 	cmd, _, _ := tutorialTestCmd()
 	if err := runTutorial(cmd); err != nil {
@@ -203,7 +212,7 @@ func TestTutorialLauncherRepoRoot(t *testing.T) {
 // provider-opaque).
 func TestTutorialBareLauncherComposition(t *testing.T) {
 	got := riff.SkillPaneCommand(riff.DefaultLauncher, "")
-	want := `${SHELL:-/bin/sh} -i -c 'claude --dangerously-skip-permissions'; exec "${SHELL:-/bin/sh}"`
+	want := `${SHELL:-/bin/sh} -i -c 'claude --dangerously-skip-permissions` + "\nexit'; exec \"${SHELL:-/bin/sh}\""
 	if got != want {
 		t.Errorf("SkillPaneCommand(DefaultLauncher, \"\") =\n  %q\nwant\n  %q", got, want)
 	}
@@ -243,7 +252,7 @@ func TestFindTutorialWindowID(t *testing.T) {
 // its @N id — no new window is created, no delivery runs, and the switch is
 // reported.
 func TestTutorialSelectsExistingWindow(t *testing.T) {
-	resetTutorialTier(t)
+	resetTutorialRole(t)
 	s := stubTutorialSeams(t, "@3\tother\n@7\ttutorial\n")
 	cmd, outBuf, _ := tutorialTestCmd()
 	if err := runTutorial(cmd); err != nil {
@@ -277,8 +286,8 @@ func TestTutorialSelectsExistingWindow(t *testing.T) {
 // kickoff is delivered through the inject composite targeting that pane on the
 // caller's server. No degrade note is printed on the happy path.
 func TestTutorialOpensNewWindowAndDeliversKickoff(t *testing.T) {
-	resetTutorialTier(t)
-	tutorialTierFlag = "fast"
+	resetTutorialRole(t)
+	_ = tutorialCmd.Flags().Set("role", "quick")
 	s := stubTutorialSeams(t, "@3\tother\n")
 	cmd, outBuf, errBuf := tutorialTestCmd()
 	if err := runTutorial(cmd); err != nil {
@@ -300,7 +309,7 @@ func TestTutorialOpensNewWindowAndDeliversKickoff(t *testing.T) {
 	}
 	wantNewWindow := []string{
 		"new-window", "-P", "-F", "#{pane_id}", "-c", cwd, "-n", "tutorial",
-		`${SHELL:-/bin/sh} -i -c 'claude --dangerously-skip-permissions'; exec "${SHELL:-/bin/sh}"`,
+		`${SHELL:-/bin/sh} -i -c 'claude --dangerously-skip-permissions` + "\nexit'; exec \"${SHELL:-/bin/sh}\"",
 	}
 	if strings.Join(newWindow, " ") != strings.Join(wantNewWindow, " ") {
 		t.Errorf("new-window argv =\n  %v\nwant\n  %v", newWindow, wantNewWindow)
@@ -318,8 +327,8 @@ func TestTutorialOpensNewWindowAndDeliversKickoff(t *testing.T) {
 	}
 
 	out := outBuf.String()
-	if !strings.Contains(out, "tutorial") || !strings.Contains(out, "fast") {
-		t.Errorf("stdout = %q, want a launch report naming the window and tier", out)
+	if !strings.Contains(out, "tutorial") || !strings.Contains(out, "quick") {
+		t.Errorf("stdout = %q, want a launch report naming the window and role", out)
 	}
 	if errBuf.Len() != 0 {
 		t.Errorf("stderr = %q, want empty on a verified delivery", errBuf.String())
@@ -330,7 +339,7 @@ func TestTutorialOpensNewWindowAndDeliversKickoff(t *testing.T) {
 // still succeeds — the window exists — and stderr carries the
 // paste-it-yourself note with the exact kickoff text.
 func TestTutorialDeliveryDegradesToPasteNote(t *testing.T) {
-	resetTutorialTier(t)
+	resetTutorialRole(t)
 	s := stubTutorialSeams(t, "@3\tother\n")
 	s.deliverErr = inject.ErrNotReady
 

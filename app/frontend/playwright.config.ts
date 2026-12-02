@@ -1,29 +1,44 @@
 import { defineConfig, devices } from "@playwright/test";
+import { harnessPort } from "./tests/e2e/_harness";
+import { applyWorkerRig, rigCount } from "./tests/e2e/_rig";
 
-// E2E_PORT is set only by the harness (scripts/test-e2e.sh, scripts/pw.sh).
-// Never read the ambient RK_PORT here: direnv exports it into every shell, so
-// consulting it would point a bare `playwright test` at a live dev server —
-// 3333 is the fail-closed connect-to-nothing fallback.
-const port = Number(process.env.E2E_PORT ?? "3333");
+// Multi-rig lane: inside a worker process this re-points the harness env
+// vars at the worker's own rig. It MUST run before the first env read below
+// (and before any spec module loads) — see _rig.ts for the ordering contract.
+applyWorkerRig();
+
+// The harness-port read lives in _harness.ts (harness-set E2E_PORT, else the
+// policy's fail-closed sentinel; never the ambient RK_PORT) and MUST be
+// called after applyWorkerRig() so the worker's rewrite is already applied.
+const port = harnessPort();
+
+// Worker pool size = the number of rigs the harness actually started
+// (E2E_RIGS rows), never RK_E2E_WORKERS by itself: a worker with no rig of
+// its own would share rig 0 and reintroduce the SSE cross-talk race. No rig
+// table (bare `playwright test`, `just pw`) means one worker.
+const workers = Math.max(1, rigCount());
 
 export default defineConfig({
   testDir: "./tests/e2e",
   grepInvert: process.env.RK_E2E_PERF === "1" ? undefined : /@perf/,
   // Per-test timeout. Wider on CI: the SSE-driven UI updates that most specs
-  // assert on are noticeably slower on a 2-vCPU shared runner where air, Vite,
-  // Chromium and tmux all contend for the box. Specs gate on real readiness
+  // assert on are noticeably slower on a 4-vCPU shared runner where two rigs'
+  // Go, Vite, Chromium and tmux all contend for the box. Specs gate on real readiness
   // signals (see _ready.ts); this is the outer budget those gates live within.
   timeout: process.env.CI ? 30_000 : 10_000,
   retries: 1,
-  // Serial everywhere: every spec targets one shared tmux server (the
-  // worktree's derived e2e primary, rk-test-e2e-<token>-0)
-  // and one dev server, and the SSE stream broadcasts session changes to ALL
-  // connected clients. Running workers in parallel therefore lets one worker's
-  // sessions appear in another's sidebar — a correctness race, not just load.
-  // CI gets its speed from sharding across containers (each a fresh tmux +
-  // dev server) instead, see .github/workflows/ci.yml.
+  // Serial within a rig: every spec targets its rig's one tmux server (the
+  // worktree's derived e2e primary, rk-test-e2e-<token>-0, in the single-rig
+  // lane) and one dev server, and the SSE stream broadcasts session changes to
+  // ALL connected clients. Two workers on ONE rig would therefore see each
+  // other's sessions in their sidebars — a correctness race, not just load —
+  // so the pool is only ever as wide as the number of rigs the harness
+  // started (RK_E2E_WORKERS, one rig per worker; default one). Tests inside a
+  // file stay serial either way (fullyParallel off): a file's beforeAll seeds
+  // tmux state the file's tests share. CI adds sharding across runners on top,
+  // see .github/workflows/ci.yml.
   fullyParallel: false,
-  workers: 1,
+  workers,
   globalTeardown: "./tests/e2e/global-teardown.ts",
   use: {
     baseURL: `http://localhost:${port}`,

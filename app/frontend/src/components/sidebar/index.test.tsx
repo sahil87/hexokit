@@ -13,14 +13,16 @@ import { SettingsDialogProvider } from "@/contexts/settings-dialog-context";
 import { ToastProvider } from "@/components/toast";
 import { useWindowStore } from "@/store/window-store";
 import { useSelectionStore } from "@/store/selection-store";
-import { getAllServerColors, setServerColor, getAllServerFlairs, setServerFlair, setServerProtected, DAEMON_SERVER } from "@/api/client";
+import { getAllServerColors, setServerColor, getAllServerFlairs, setServerFlair, setServerProtected, setServerAgentPreset, setWindowAgentPreset, getGigPresets, moveWindowToSession, moveWindowsBefore, DAEMON_SERVER } from "@/api/client";
+import { resetAgentPresetCache } from "@/lib/agent-presets";
 import { stubMatchMedia } from "@/test-utils/match-media";
 import { resetFlyoutWarmState } from "./row-flyout-card";
 import { focusSidebarCurrentRow, registerWindowFocusRestorer } from "@/lib/sidebar-events";
-import { OPERATOR_CONSOLE_EVENT } from "@/lib/operator-console";
+import { QUAKE_TERMINAL_EVENT } from "@/lib/quake-terminal";
 import {
   computeRowTints,
   computeRowBorders,
+  deriveUIColors,
   UNCOLORED_SELECTED_KEY,
   DEFAULT_DARK_THEME,
 } from "@/themes";
@@ -49,6 +51,18 @@ const NULL_NAME: InstanceName = {
 
 
 const mockNavigate = vi.fn();
+// The New split button has its own suite (new-split-button.test.tsx) and needs
+// the palette/session/slot providers; the sidebar tests only assert WHERE the
+// mobile brand row places it.
+vi.mock("@/components/new-split-button", () => ({
+  NewSplitButton: ({ mode, align }: { mode: string; align?: string }) => (
+    <div data-testid="new-split" data-mode={mode} data-align={align} />
+  ),
+}));
+vi.mock("@/hooks/use-top-bar-mode", () => ({
+  useTopBarMode: () => ({ mode: "terminal", serverParam: undefined, boardName: undefined }),
+}));
+
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => mockNavigate,
   useRouterState: ({ select }: { select: (s: { location: { pathname: string } }) => unknown }) =>
@@ -64,8 +78,17 @@ vi.mock("@/api/client", async (importOriginal) => {
     getAllServerFlairs: vi.fn().mockResolvedValue({}),
     setServerFlair: vi.fn().mockResolvedValue({ ok: true }),
     setServerProtected: vi.fn().mockResolvedValue({ ok: true }),
+    setServerAgentPreset: vi.fn(),
+    setWindowAgentPreset: vi.fn(),
+    getGigPresets: vi.fn(),
+    getRiffPresets: vi.fn().mockRejectedValue(new Error("no repo list")),
+    moveWindowToSession: vi.fn().mockResolvedValue({ ok: true }),
+    moveWindowsBefore: vi.fn().mockResolvedValue({ ok: true }),
   };
 });
+
+const moveWindowToSessionMock = vi.mocked(moveWindowToSession);
+const moveWindowsBeforeMock = vi.mocked(moveWindowsBefore);
 
 // Footer version click-to-copy (260724-6j1v) — deterministic clipboard seam
 // (jsdom has no navigator.clipboard).
@@ -110,7 +133,7 @@ type RenderOpts = {
    *  expanded regardless of its collapsed exception (derived expand). */
   currentSession?: string | null;
   currentWindowId?: string | null;
-  servers?: { name: string; sessionCount: number; protected?: boolean; managed?: boolean }[];
+  servers?: { name: string; sessionCount: number; protected?: boolean; managed?: boolean; agent_preset?: string }[];
   /** Wrap the tree in <StrictMode> to surface impure state updaters (the
    *  double-invocation the real app gets via main.tsx). Off by default so the
    *  coupling tests keep their single-pass render. */
@@ -133,8 +156,9 @@ type RenderOpts = {
   /** Override the Sidebar's onKillServer prop (x4sf) — the header ✕ routes
    *  through it; tests assert the invocation, never a direct kill call. */
   onKillServer?: (name: string) => void;
+  agentPresetControls?: boolean;
   /** Override the Sidebar's onCreateSession prop — the header + and the
-   *  server card's New session row route through it. */
+   *  server card's New group row route through it. */
   onCreateSession?: (server: string) => void;
   onWindowMarkerChange?: (
     server: string,
@@ -144,6 +168,11 @@ type RenderOpts = {
   ) => void;
   /** Override the Sidebar's onSelectWindow prop — tests assert the invocation. */
   onSelectWindow?: (server: string, session: string, windowId: string) => void;
+  /** Override the Sidebar's onCreateWindow prop. */
+  onCreateWindow?: (server: string, session: string) => void;
+  /** Wire the operator placeholder row's activation handler (the shell's
+   *  drawer opener) — absent ⇒ no placeholder renders (the board route). */
+  onOperatorPlaceholder?: (server: string) => void;
 };
 
 /** Mounts BoardPage's registration seam inside the provider (260720-zx4i). */
@@ -191,11 +220,12 @@ function sidebarTree(opts: RenderOpts = {}) {
                         currentWindowId={opts.currentWindowId !== undefined ? opts.currentWindowId : currentServer ? "@0" : null}
                         isConnected={opts.isConnected ?? false}
                         onSelectWindow={opts.onSelectWindow ?? vi.fn()}
-                        onCreateWindow={vi.fn()}
+                        onCreateWindow={opts.onCreateWindow ?? vi.fn()}
                         onCreateSession={opts.onCreateSession ?? vi.fn()}
                         onWindowMarkerChange={opts.onWindowMarkerChange}
-                        onCreateServer={vi.fn()}
                         onKillServer={opts.onKillServer ?? vi.fn()}
+                        agentPresetControls={opts.agentPresetControls}
+                        onOperatorPlaceholder={opts.onOperatorPlaceholder}
                       />
                     </SettingsDialogProvider>
                   </ChromeProvider>
@@ -226,11 +256,17 @@ function rerenderSidebar(
 }
 
 function getServerGroupHeader(name: string): HTMLElement | null {
-  return screen.queryByRole("button", { name: new RegExp(`Collapse ${name} sessions|Expand ${name} sessions`) });
+  return screen.queryByRole("button", { name: new RegExp(`Collapse ${name} groups|Expand ${name} groups`) });
 }
 
 beforeEach(() => {
   localStorage.clear();
+  // Fixtures exercise the multi-server tree, so seed scope `all`; the
+  // sessions-scope tests clear or override this to cover the `current` default.
+  localStorage.setItem("hexokit-panel-sessions-scope", "all");
+  resetAgentPresetCache();
+  vi.mocked(getGigPresets).mockResolvedValue({ installed: false });
+  vi.mocked(setServerAgentPreset).mockResolvedValue({ ok: true });
 });
 
 afterEach(() => {
@@ -239,10 +275,10 @@ afterEach(() => {
 });
 
 function getScopeChip(): HTMLElement {
-  return screen.getByRole("button", { name: "Toggle sessions scope" });
+  return screen.getByRole("button", { name: "Toggle groups scope" });
 }
 
-describe("Sidebar — sessions-pane scope (runkit-panel-sessions-scope)", () => {
+describe("Sidebar — sessions-pane scope (hexokit-panel-sessions-scope)", () => {
   it("marks the tree as the row-discoverable sidebar scroll container", () => {
     renderSidebar();
     expect(screen.getByRole("tree")).toHaveAttribute("data-sidebar-scroll", "");
@@ -264,12 +300,22 @@ describe("Sidebar — sessions-pane scope (runkit-panel-sessions-scope)", () => 
         ["beta", []],
       ]),
     });
-    fireEvent.click(screen.getByRole("button", { name: /Expand primary sessions/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Expand primary groups/ }));
     expect(screen.queryByTestId("marker-strip")).toBeNull();
   });
 
-  it("renders all ServerGroups by default (scope `all`, no stored value)", () => {
-    renderSidebar();
+  it("renders only the current server's ServerGroup by default (scope `current`, no stored value)", () => {
+    localStorage.removeItem("hexokit-panel-sessions-scope");
+    renderSidebar({ currentServer: "primary" });
+
+    expect(getServerGroupHeader("primary")).toBeInTheDocument();
+    expect(getServerGroupHeader("alpha")).not.toBeInTheDocument();
+    expect(getServerGroupHeader("beta")).not.toBeInTheDocument();
+    expect(getScopeChip()).toHaveTextContent("CUR");
+  });
+
+  it("renders all ServerGroups in `all` scope", () => {
+    renderSidebar({ currentServer: "primary" });
 
     expect(getServerGroupHeader("primary")).toBeInTheDocument();
     expect(getServerGroupHeader("alpha")).toBeInTheDocument();
@@ -278,7 +324,7 @@ describe("Sidebar — sessions-pane scope (runkit-panel-sessions-scope)", () => 
   });
 
   it("renders only the current server's ServerGroup in `current` scope, force-opened", () => {
-    localStorage.setItem("runkit-panel-sessions-scope", "current");
+    localStorage.setItem("hexokit-panel-sessions-scope", "current");
     renderSidebar({ currentServer: "primary" });
 
     expect(getServerGroupHeader("primary")).toBeInTheDocument();
@@ -287,12 +333,12 @@ describe("Sidebar — sessions-pane scope (runkit-panel-sessions-scope)", () => 
     expect(getScopeChip()).toHaveTextContent("CUR");
 
     // Force-open: primary's group header reads "Collapse" (chevron points down).
-    const primaryHeader = screen.getByRole("button", { name: /Collapse primary sessions/ });
+    const primaryHeader = screen.getByRole("button", { name: /Collapse primary groups/ });
     expect(primaryHeader).toHaveAttribute("aria-expanded", "true");
   });
 
   it("falls back to all servers in `current` scope when currentServer is null (board route) — no hint", () => {
-    localStorage.setItem("runkit-panel-sessions-scope", "current");
+    localStorage.setItem("hexokit-panel-sessions-scope", "current");
     renderSidebar({ currentServer: null });
 
     expect(getServerGroupHeader("primary")).toBeInTheDocument();
@@ -304,7 +350,7 @@ describe("Sidebar — sessions-pane scope (runkit-panel-sessions-scope)", () => 
   });
 
   it("falls back to all servers in `current` scope when currentServer is missing from the list", () => {
-    localStorage.setItem("runkit-panel-sessions-scope", "current");
+    localStorage.setItem("hexokit-panel-sessions-scope", "current");
     // Stale/deleted route param: currentServer names a server not in `servers`.
     renderSidebar({ currentServer: "gone" });
 
@@ -313,26 +359,26 @@ describe("Sidebar — sessions-pane scope (runkit-panel-sessions-scope)", () => 
     expect(getServerGroupHeader("beta")).toBeInTheDocument();
   });
 
-  it("treats an unrecognized stored scope value as `all`", () => {
-    localStorage.setItem("runkit-panel-sessions-scope", "bogus");
+  it("treats an unrecognized stored scope value as `current`", () => {
+    localStorage.setItem("hexokit-panel-sessions-scope", "bogus");
     renderSidebar({ currentServer: "primary" });
 
     expect(getServerGroupHeader("primary")).toBeInTheDocument();
-    expect(getServerGroupHeader("alpha")).toBeInTheDocument();
-    expect(getScopeChip()).toHaveTextContent("ALL");
+    expect(getServerGroupHeader("alpha")).not.toBeInTheDocument();
+    expect(getScopeChip()).toHaveTextContent("CUR");
   });
 
   it("does not overwrite persisted per-server collapse keys when force-opening the current group", () => {
     // User has the primary group collapsed in the multi-server tree.
-    localStorage.setItem("runkit-panel-sessions-primary", "false");
-    localStorage.setItem("runkit-panel-sessions-scope", "current");
+    localStorage.setItem("hexokit-panel-sessions-primary", "false");
+    localStorage.setItem("hexokit-panel-sessions-scope", "current");
     renderSidebar({ currentServer: "primary" });
 
     // The persisted value is unchanged after rendering with force-open in effect.
-    expect(localStorage.getItem("runkit-panel-sessions-primary")).toBe("false");
+    expect(localStorage.getItem("hexokit-panel-sessions-primary")).toBe("false");
 
     // And the rendered state is open (force-open dominates).
-    const primaryHeader = screen.getByRole("button", { name: /Collapse primary sessions/ });
+    const primaryHeader = screen.getByRole("button", { name: /Collapse primary groups/ });
     expect(primaryHeader).toHaveAttribute("aria-expanded", "true");
   });
 
@@ -346,7 +392,7 @@ describe("Sidebar — sessions-pane scope (runkit-panel-sessions-scope)", () => 
     fireEvent.click(getScopeChip());
 
     // Narrowed to the current server; value persisted; chip reflects state.
-    expect(localStorage.getItem("runkit-panel-sessions-scope")).toBe("current");
+    expect(localStorage.getItem("hexokit-panel-sessions-scope")).toBe("current");
     expect(getScopeChip()).toHaveTextContent("CUR");
     expect(getServerGroupHeader("primary")).toBeInTheDocument();
     expect(getServerGroupHeader("alpha")).not.toBeInTheDocument();
@@ -355,7 +401,7 @@ describe("Sidebar — sessions-pane scope (runkit-panel-sessions-scope)", () => 
     fireEvent.click(getScopeChip());
 
     // Restored: all groups return, value persisted back to `all`.
-    expect(localStorage.getItem("runkit-panel-sessions-scope")).toBe("all");
+    expect(localStorage.getItem("hexokit-panel-sessions-scope")).toBe("all");
     expect(getScopeChip()).toHaveTextContent("ALL");
     expect(getServerGroupHeader("alpha")).toBeInTheDocument();
     expect(getServerGroupHeader("beta")).toBeInTheDocument();
@@ -364,7 +410,7 @@ describe("Sidebar — sessions-pane scope (runkit-panel-sessions-scope)", () => 
   it("SERVER panel expansion no longer affects the sessions tree (delink regression)", () => {
     // The old coupling filtered the tree when the SERVER panel was open. The
     // scope state is now the only filter input — the panel key must be inert.
-    localStorage.setItem("runkit-panel-server", "true");
+    localStorage.setItem("hexokit-panel-server", "true");
     renderSidebar({ currentServer: "primary" });
 
     expect(getServerGroupHeader("primary")).toBeInTheDocument();
@@ -372,21 +418,21 @@ describe("Sidebar — sessions-pane scope (runkit-panel-sessions-scope)", () => 
     expect(getServerGroupHeader("beta")).toBeInTheDocument();
 
     // Toggling the SERVER panel live changes nothing in the tree either.
-    const serverPaneToggle = screen.getByRole("button", { name: /^Server/ });
+    const serverPaneToggle = screen.getByRole("button", { name: /^Workspaces/ });
     fireEvent.click(serverPaneToggle);
     expect(getServerGroupHeader("alpha")).toBeInTheDocument();
     fireEvent.click(serverPaneToggle);
     expect(getServerGroupHeader("alpha")).toBeInTheDocument();
   });
 
-  it("falls back to 'No servers' when the server list is empty regardless of scope", () => {
-    localStorage.setItem("runkit-panel-sessions-scope", "current");
+  it("falls back to 'No workspaces' when the server list is empty regardless of scope", () => {
+    localStorage.setItem("hexokit-panel-sessions-scope", "current");
     renderSidebar({ servers: [], currentServer: null });
 
-    // Two "No servers" empty-states render: ServerPanel's tile grid and the
+    // Two "No workspaces" empty-states render: ServerPanel's tile grid and the
     // Sessions Pane's group list. The Sessions Pane variant has the centered
     // `py-4 text-center` classes; the ServerPanel variant uses `py-1`.
-    const sessionsEmpty = screen.getAllByText("No servers").find(
+    const sessionsEmpty = screen.getAllByText("No workspaces").find(
       (el) => el.className.includes("py-4") && el.className.includes("text-center"),
     );
     expect(sessionsEmpty).toBeDefined();
@@ -434,11 +480,11 @@ describe("Sidebar — selection pruning on ServerGroup unmount (260807-nf9f)", (
   });
 
   it("prunes a departed group's keys when the sessions-scope narrows ALL→CURRENT", async () => {
-    renderSidebar({ currentServer: "primary", sessionsByServer: MULTI_SESSIONS });
+    renderSidebar({ currentServer: "primary", sessionsByServer: MULTI_SESSIONS, currentWindowId: null });
 
     // Open alpha's group so its window row paints (non-current groups start
     // collapsed), then Cmd-click that row into the selection.
-    fireEvent.click(screen.getByRole("button", { name: /Expand alpha sessions/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Expand alpha groups/ }));
     const alphaRow = await screen.findByText("feature");
     fireEvent.click(alphaRow, { metaKey: true });
 
@@ -456,10 +502,10 @@ describe("Sidebar — selection pruning on ServerGroup unmount (260807-nf9f)", (
   });
 
   it("keeps a surviving group's keys selected across the same unmount", async () => {
-    renderSidebar({ currentServer: "primary", sessionsByServer: MULTI_SESSIONS });
+    renderSidebar({ currentServer: "primary", sessionsByServer: MULTI_SESSIONS, currentWindowId: null });
 
     // Select one row on alpha (departs) and one on primary (survives).
-    fireEvent.click(screen.getByRole("button", { name: /Expand alpha sessions/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Expand alpha groups/ }));
     fireEvent.click(await screen.findByText("feature"), { metaKey: true });
     // Scope to the tree — the window name also appears outside it (board/pin
     // surfaces), so a bare getByText is ambiguous. The click seam is the row's
@@ -483,9 +529,9 @@ describe("Sidebar — selection pruning on ServerGroup unmount (260807-nf9f)", (
   });
 
   it("drops the anchor with the departed group so a later shift-click cannot use it", async () => {
-    renderSidebar({ currentServer: "primary", sessionsByServer: MULTI_SESSIONS });
+    renderSidebar({ currentServer: "primary", sessionsByServer: MULTI_SESSIONS, currentWindowId: null });
 
-    fireEvent.click(screen.getByRole("button", { name: /Expand alpha sessions/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Expand alpha groups/ }));
     fireEvent.click(await screen.findByText("feature"), { metaKey: true });
     // The Cmd-click parked the range anchor on the alpha row.
     expect(useSelectionStore.getState().anchor).toBe("alpha:@7");
@@ -666,23 +712,23 @@ describe("Sidebar — per-server group toggle under StrictMode (mss7)", () => {
     // non-current groups (alpha) start collapsed (aria-expanded="false").
     renderSidebar({ currentServer: "primary", strict: true });
 
-    const alphaToggle = screen.getByRole("button", { name: /Expand alpha sessions/ });
+    const alphaToggle = screen.getByRole("button", { name: /Expand alpha groups/ });
     expect(alphaToggle).toHaveAttribute("aria-expanded", "false");
 
     // First click: the group must open (the no-op bug manifested here).
     fireEvent.click(alphaToggle);
     expect(
-      screen.getByRole("button", { name: /Collapse alpha sessions/ }),
+      screen.getByRole("button", { name: /Collapse alpha groups/ }),
     ).toHaveAttribute("aria-expanded", "true");
     // Side-effect ran exactly once and agrees with the rendered state.
-    expect(localStorage.getItem("runkit-panel-sessions-alpha")).toBe("true");
+    expect(localStorage.getItem("hexokit-panel-sessions-alpha")).toBe("true");
 
     // Second click: the group must collapse again (full toggle cycle).
-    fireEvent.click(screen.getByRole("button", { name: /Collapse alpha sessions/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Collapse alpha groups/ }));
     expect(
-      screen.getByRole("button", { name: /Expand alpha sessions/ }),
+      screen.getByRole("button", { name: /Expand alpha groups/ }),
     ).toHaveAttribute("aria-expanded", "false");
-    expect(localStorage.getItem("runkit-panel-sessions-alpha")).toBe("false");
+    expect(localStorage.getItem("hexokit-panel-sessions-alpha")).toBe("false");
   });
 });
 
@@ -694,7 +740,7 @@ describe("Sidebar — per-session collapse persistence (kddk)", () => {
 
   /** The chevron on the SESSION row (`Collapse main` / `Expand main`) — the
    *  `$` anchor keeps it distinct from the server group header's
-   *  `Collapse primary sessions`. */
+   *  `Collapse primary groups`. */
   function collapseChipFor(session: string): HTMLElement {
     return screen.getByRole("button", { name: new RegExp(`(Collapse|Expand) ${session}$`) });
   }
@@ -880,7 +926,7 @@ describe("Sidebar — mobile drawer current-row focus bonus (R9 / T007)", () => 
   it("scroll+focuses the [aria-current=\"page\"] window row when the drawer is open on mobile", () => {
     stubMobileMatchMedia();
     // ChromeProvider seeds sidebarOpen from this key — open the drawer.
-    localStorage.setItem("runkit-sidebar-open", "true");
+    localStorage.setItem("hexokit-sidebar-open", "true");
     // Run the deferred focus synchronously instead of waiting a real frame.
     const rafSpy = vi
       .spyOn(window, "requestAnimationFrame")
@@ -967,7 +1013,6 @@ describe("Sidebar — tree ARIA + roving keyboard navigation (wt1v)", () => {
                         onSelectWindow={onSelectWindow}
                         onCreateWindow={vi.fn()}
                         onCreateSession={vi.fn()}
-                        onCreateServer={vi.fn()}
                         onKillServer={vi.fn()}
                       />
                       </SettingsDialogProvider>
@@ -1022,10 +1067,10 @@ describe("Sidebar — tree ARIA + roving keyboard navigation (wt1v)", () => {
 
   it("renders a role=tree inside the Sessions nav landmark", () => {
     renderTree();
-    const nav = screen.getByRole("navigation", { name: "Sessions" });
+    const nav = screen.getByRole("navigation", { name: "Groups" });
     const treeEl = within(nav).getByRole("tree");
     expect(treeEl).toBeInTheDocument();
-    expect(treeEl).toHaveAttribute("aria-label", "Session tree");
+    expect(treeEl).toHaveAttribute("aria-label", "Workspace tree");
   });
 
   it("marks each per-server section wrapper role=presentation with no aria-labelledby", () => {
@@ -1157,7 +1202,7 @@ describe("Sidebar — tree ARIA + roving keyboard navigation (wt1v)", () => {
     // Enter rename mode on the "main" session via double-click on its name.
     const nameBtn = screen.getByRole("button", { name: "Navigate to main" });
     act(() => { fireEvent.doubleClick(nameBtn); });
-    const input = screen.getByLabelText("Rename session") as HTMLInputElement;
+    const input = screen.getByLabelText("Rename group") as HTMLInputElement;
     // An ArrowDown whose target is the input must NOT move the roving cursor.
     act(() => { fireEvent.keyDown(input, { key: "ArrowDown" }); });
     expect(rovingKeyNow()).toBe(before);
@@ -1387,6 +1432,227 @@ describe("Sidebar — window drag-to-pin marker MIME (g0t1)", () => {
   });
 });
 
+describe("Sidebar — multi-selected window drag", () => {
+  function dragWindow(index: number, windowId: string): ProjectSession["windows"][number] {
+    return {
+      index,
+      windowId,
+      name: `tab-${windowId}`,
+      worktreePath: "~/code/run-kit",
+      activity: "idle",
+      isActiveWindow: windowId === "@1",
+      paneCommand: "zsh",
+      activityTimestamp: 0,
+    };
+  }
+
+  const dragSessions = new Map<string, ProjectSession[]>([
+    ["primary", [
+      { name: "main", windows: [dragWindow(0, "@1"), dragWindow(1, "@2")] },
+      { name: "other", windows: [dragWindow(0, "@3")] },
+      { name: "hidden", windows: [dragWindow(0, "@4")] },
+      { name: "archive", windows: [dragWindow(0, "@5")] },
+    ]],
+    ["alpha", [{ name: "foreign", windows: [dragWindow(0, "@6")] }]],
+  ]);
+
+  function makeDataTransfer() {
+    const store = new Map<string, string>();
+    const types: string[] = [];
+    return {
+      setData: (type: string, data: string) => {
+        store.set(type, data);
+        if (!types.includes(type)) types.push(type);
+      },
+      getData: (type: string) => store.get(type) ?? "",
+      get types() {
+        return types;
+      },
+      dropEffect: "none",
+      effectAllowed: "none",
+    };
+  }
+
+  function renderDragSidebar() {
+    const { selected, anchor } = useSelectionStore.getState();
+    localStorage.setItem(SESSION_COLLAPSED_STORAGE_KEY, JSON.stringify({ "primary:hidden": true }));
+    renderSidebar({
+      currentServer: "primary",
+      currentSession: "main",
+      currentWindowId: "@1",
+      sessionsByServer: dragSessions,
+    });
+    act(() => useSelectionStore.setState({ selected, anchor }));
+  }
+
+  function windowRow(windowId: string): HTMLElement {
+    const row = document.querySelector(`[role="tree"] [data-row-key="primary:${windowId}"]`);
+    expect(row).not.toBeNull();
+    return row as HTMLElement;
+  }
+
+  function sessionRow(session: string): HTMLElement {
+    const row = document.querySelector(`[data-session-row="primary:${session}"]`);
+    expect(row).not.toBeNull();
+    return row as HTMLElement;
+  }
+
+  function startDrag(windowId: string) {
+    const dataTransfer = makeDataTransfer();
+    act(() => {
+      fireEvent.dragStart(windowRow(windowId), { dataTransfer });
+    });
+    return dataTransfer;
+  }
+
+  beforeEach(() => {
+    useSelectionStore.setState({ selected: new Set(), anchor: null });
+    moveWindowToSessionMock.mockReset().mockResolvedValue({ ok: true });
+    moveWindowsBeforeMock.mockReset().mockResolvedValue({ ok: true });
+  });
+
+  afterEach(() => {
+    useSelectionStore.setState({ selected: new Set(), anchor: null });
+  });
+
+  it("carries selected keys in visible-row order, appends collapsed members, and dims the set", () => {
+    useSelectionStore.setState({
+      selected: new Set(["primary:@4", "primary:@2", "primary:@3"]),
+      anchor: "primary:@2",
+    });
+    renderDragSidebar();
+    expect([...useSelectionStore.getState().selected]).toEqual(["primary:@4", "primary:@2", "primary:@3"]);
+
+    const dataTransfer = startDrag("@2");
+    const payload = JSON.parse(dataTransfer.getData("application/json"));
+    expect(payload).toEqual({
+      server: "primary",
+      session: "main",
+      index: 1,
+      windowId: "@2",
+      name: "tab-@2",
+      keys: ["primary:@2", "primary:@3", "primary:@4"],
+    });
+    expect(windowRow("@2")).toHaveClass("opacity-50");
+    expect(windowRow("@3")).toHaveClass("opacity-50");
+    expect(windowRow("@1")).not.toHaveClass("opacity-50");
+  });
+
+  it("keeps a non-member drag single and leaves the selection untouched", () => {
+    useSelectionStore.setState({
+      selected: new Set(["primary:@2", "primary:@4"]),
+      anchor: "primary:@2",
+    });
+    renderDragSidebar();
+
+    const dataTransfer = startDrag("@3");
+    const payload = JSON.parse(dataTransfer.getData("application/json"));
+    expect(payload).not.toHaveProperty("keys");
+    expect(payload.windowId).toBe("@3");
+    expect([...useSelectionStore.getState().selected]).toEqual(["primary:@2", "primary:@4"]);
+  });
+
+  it("moves non-resident members to a group sequentially with one toast and keeps selection", async () => {
+    useSelectionStore.setState({
+      selected: new Set(["primary:@2", "primary:@4"]),
+      anchor: "primary:@2",
+    });
+    renderDragSidebar();
+    const resolvers: Array<(value: { ok: boolean }) => void> = [];
+    moveWindowToSessionMock.mockImplementation(() => new Promise((resolve) => resolvers.push(resolve)));
+
+    const dataTransfer = startDrag("@2");
+    act(() => {
+      fireEvent.drop(sessionRow("archive"), { dataTransfer });
+    });
+
+    await waitFor(() => expect(moveWindowToSessionMock).toHaveBeenCalledTimes(1));
+    expect(moveWindowToSessionMock).toHaveBeenLastCalledWith("primary", "@2", "archive");
+    act(() => resolvers[0]({ ok: true }));
+    await waitFor(() => expect(moveWindowToSessionMock).toHaveBeenCalledTimes(2));
+    expect(moveWindowToSessionMock).toHaveBeenLastCalledWith("primary", "@4", "archive");
+    act(() => resolvers[1]({ ok: true }));
+
+    expect(await screen.findByText("Moved 2 tabs to archive")).toBeInTheDocument();
+    expect(screen.getAllByText("Moved 2 tabs to archive")).toHaveLength(1);
+    expect([...useSelectionStore.getState().selected]).toEqual(["primary:@2", "primary:@4"]);
+  });
+
+  it("refuses a cross-server group drop without moving anything", async () => {
+    useSelectionStore.setState({
+      selected: new Set(["primary:@2", "alpha:@6"]),
+      anchor: "primary:@2",
+    });
+    renderDragSidebar();
+
+    const dataTransfer = startDrag("@2");
+    const target = sessionRow("archive");
+    let cancelled = false;
+    act(() => {
+      cancelled = fireEvent.dragOver(target, { dataTransfer }) === false;
+    });
+    expect(cancelled).toBe(true);
+    expect(dataTransfer.dropEffect).toBe("move");
+    expect(target.style.boxShadow).toBe("");
+    act(() => {
+      fireEvent.drop(target, { dataTransfer });
+    });
+
+    expect(await screen.findByText("Moving tabs across workspaces isn't supported yet")).toBeInTheDocument();
+    expect(moveWindowToSessionMock).not.toHaveBeenCalled();
+  });
+
+  it("sends one block request for a row drop and no-ops on a member target", async () => {
+    useSelectionStore.setState({
+      selected: new Set(["primary:@2", "primary:@4"]),
+      anchor: "primary:@2",
+    });
+    renderDragSidebar();
+
+    const dataTransfer = startDrag("@2");
+    act(() => {
+      fireEvent.drop(windowRow("@1"), { dataTransfer });
+    });
+    await waitFor(() =>
+      expect(moveWindowsBeforeMock).toHaveBeenCalledExactlyOnceWith("primary", ["@2", "@4"], "@1"),
+    );
+
+    const memberDrop = startDrag("@2");
+    act(() => {
+      fireEvent.dragOver(windowRow("@2"), { dataTransfer: memberDrop });
+    });
+    expect(windowRow("@2").style.boxShadow).toBe("");
+    act(() => {
+      fireEvent.drop(windowRow("@2"), { dataTransfer: memberDrop });
+    });
+    expect(moveWindowsBeforeMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a cross-server row drop without sending a block request", async () => {
+    useSelectionStore.setState({
+      selected: new Set(["primary:@2", "alpha:@6"]),
+      anchor: "primary:@2",
+    });
+    renderDragSidebar();
+
+    const dataTransfer = startDrag("@2");
+    const target = windowRow("@1");
+    let cancelled = false;
+    act(() => {
+      cancelled = fireEvent.dragOver(target, { dataTransfer }) === false;
+    });
+    expect(cancelled).toBe(true);
+    expect(dataTransfer.dropEffect).toBe("move");
+    expect(target.style.boxShadow).toBe("");
+    act(() => {
+      fireEvent.drop(target, { dataTransfer });
+    });
+
+    expect(await screen.findByText("Moving tabs across workspaces isn't supported yet")).toBeInTheDocument();
+    expect(moveWindowsBeforeMock).not.toHaveBeenCalled();
+  });
+});
+
 describe("BottomPanels — board-route focused-pane fallback + HOST dot (zx4i)", () => {
   // Sessions live on server "boardsrv" (NOT the current server — the board
   // route has currentServer=null). The enriched window @9 carries fab data the
@@ -1455,8 +1721,8 @@ describe("BottomPanels — board-route focused-pane fallback + HOST dot (zx4i)",
   }
   beforeEach(() => {
     stubMobilePanels();
-    localStorage.setItem("runkit-sidebar-section-pane", "true");
-    localStorage.setItem("runkit-sidebar-section-host", "true");
+    localStorage.setItem("hexokit-sidebar-section-pane", "true");
+    localStorage.setItem("hexokit-sidebar-section-host", "true");
   });
   afterEach(() => {
     vi.stubGlobal(
@@ -1478,8 +1744,8 @@ describe("BottomPanels — board-route focused-pane fallback + HOST dot (zx4i)",
     // Drop this block's opt-in seeds to exercise the defaults: with nothing
     // stored, neither panel mounts even in the mobile drawer (the drawer's
     // default is pure nav + footer).
-    localStorage.removeItem("runkit-sidebar-section-pane");
-    localStorage.removeItem("runkit-sidebar-section-host");
+    localStorage.removeItem("hexokit-sidebar-section-pane");
+    localStorage.removeItem("hexokit-sidebar-section-host");
     renderSidebar({
       currentServer: null,
       servers: boardServers,
@@ -1509,11 +1775,17 @@ describe("BottomPanels — board-route focused-pane fallback + HOST dot (zx4i)",
     expect(screen.queryByText("No tab selected")).not.toBeInTheDocument();
     // The fab register renders — only the enriched SSE copy carries fabChange,
     // so this proves the windowId lookup (not the thin fallback) supplied it.
-    expect(screen.getByText(/zx4i board-route-pane-host-panels · apply/)).toBeInTheDocument();
+    // The key line carries the decisive tokens; the slug rides the
+    // continuation line (the enriched copy's branch does not carry it).
+    expect(screen.getByText("zx4i · apply")).toBeInTheDocument();
+    expect(screen.getByTestId("fab-line-cont")).toHaveTextContent("board-route-pane-host-panels");
     // Identity from the enriched copy, not the thin panes (cwd differs:
-    // /home/u/code/live shortens to ~/code/live; the thin pane cwd is /tmp/thin).
-    expect(screen.getByText("~/code/live")).toBeInTheDocument();
-    expect(screen.queryByText("/tmp/thin")).not.toBeInTheDocument();
+    // /home/u/code/live vs the thin pane's /tmp/thin). The cwd row renders its
+    // value as two spans (dim parent + basename), so assert on the row's
+    // `title`, which carries the full path, and on the basename span.
+    expect(screen.getByTitle("/home/u/code/live")).toBeInTheDocument();
+    expect(screen.getByText("live")).toBeInTheDocument();
+    expect(screen.queryByTitle("/tmp/thin")).not.toBeInTheDocument();
   });
 
   it("thin-renders from the board entry's panes when the lookup misses (pin-only window)", () => {
@@ -1637,7 +1909,7 @@ describe("BottomPanels — opr register owning-session lookup", () => {
   });
 
   it("server route: the route session's stale/tick facts land on the opr register", () => {
-    localStorage.setItem("runkit-sidebar-section-pane", "true");
+    localStorage.setItem("hexokit-sidebar-section-pane", "true");
     const sessions: ProjectSession[] = [
       {
         name: "main",
@@ -1669,7 +1941,7 @@ describe("BottomPanels — opr register owning-session lookup", () => {
 
   it("board route: the focused pane's home session supplies fresh tick facts (no stale mark)", () => {
     stubMobilePanels();
-    localStorage.setItem("runkit-sidebar-section-pane", "true");
+    localStorage.setItem("hexokit-sidebar-section-pane", "true");
     const sessions: ProjectSession[] = [
       {
         name: "home",
@@ -1712,7 +1984,7 @@ describe("BottomPanels — opr register owning-session lookup", () => {
   });
 
   it("omits the register's tick segment when the owning session never ticked", () => {
-    localStorage.setItem("runkit-sidebar-section-pane", "true");
+    localStorage.setItem("hexokit-sidebar-section-pane", "true");
     const sessions: ProjectSession[] = [
       {
         name: "main",
@@ -1746,7 +2018,7 @@ describe("Sidebar — section-visibility rail + gating (iha5)", () => {
   const paneHeader = () => screen.queryByRole("button", { name: /^Pane/ });
   const hostHeader = () => screen.queryByRole("button", { name: /^Host/ });
   const boardsHeader = () => screen.queryByRole("button", { name: /^Boards/ });
-  const serverHeader = () => screen.queryByRole("button", { name: /^Server/ });
+  const serverHeader = () => screen.queryByRole("button", { name: /^Workspaces/ });
 
   function stubMobileViewport() {
     vi.stubGlobal(
@@ -1789,7 +2061,7 @@ describe("Sidebar — section-visibility rail + gating (iha5)", () => {
     renderSidebar();
     expect(screen.getByTestId("section-rail")).toBeInTheDocument();
     expect(railToggle("Boards").getAttribute("aria-pressed")).toBe("true");
-    expect(railToggle("Servers").getAttribute("aria-pressed")).toBe("true");
+    expect(railToggle("Workspaces").getAttribute("aria-pressed")).toBe("true");
     expect(railToggle("Pane").getAttribute("aria-pressed")).toBe("false");
     expect(railToggle("Host").getAttribute("aria-pressed")).toBe("false");
     expect(boardsHeader()).toBeInTheDocument();
@@ -1808,8 +2080,8 @@ describe("Sidebar — section-visibility rail + gating (iha5)", () => {
   });
 
   it("mounts PANE + HOST on the DESKTOP sidebar when their sections are toggled on (opt-in return of the ldbs panels)", () => {
-    localStorage.setItem("runkit-sidebar-section-pane", "true");
-    localStorage.setItem("runkit-sidebar-section-host", "true");
+    localStorage.setItem("hexokit-sidebar-section-pane", "true");
+    localStorage.setItem("hexokit-sidebar-section-host", "true");
     renderSidebar();
     expect(paneHeader()).toBeInTheDocument();
     expect(hostHeader()).toBeInTheDocument();
@@ -1819,32 +2091,32 @@ describe("Sidebar — section-visibility rail + gating (iha5)", () => {
     renderSidebar();
     fireEvent.click(railToggle("Boards"));
     expect(boardsHeader()).not.toBeInTheDocument();
-    expect(localStorage.getItem("runkit-sidebar-section-boards")).toBe("false");
+    expect(localStorage.getItem("hexokit-sidebar-section-boards")).toBe("false");
     fireEvent.click(railToggle("Boards"));
     expect(boardsHeader()).toBeInTheDocument();
   });
 
   it("collapse state survives a visibility round-trip untouched", () => {
-    localStorage.setItem("runkit-sidebar-section-pane", "true");
+    localStorage.setItem("hexokit-sidebar-section-pane", "true");
     renderSidebar();
     const header = paneHeader()!;
     expect(header.getAttribute("aria-expanded")).toBe("true");
 
     fireEvent.click(header); // collapse via the chevron
-    expect(localStorage.getItem("runkit-panel-window")).toBe("false");
+    expect(localStorage.getItem("hexokit-panel-window")).toBe("false");
 
     const toggle = railToggle("Pane");
     fireEvent.click(toggle); // section off — fully unmounts
     expect(paneHeader()).not.toBeInTheDocument();
     // The collapse storage key is NOT touched by visibility toggling.
-    expect(localStorage.getItem("runkit-panel-window")).toBe("false");
+    expect(localStorage.getItem("hexokit-panel-window")).toBe("false");
 
     fireEvent.click(toggle); // section on — remounts exactly as left
     expect(paneHeader()!.getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("ignores a stored runkit-sidebar-section-clock value (retired section — no panel, no rail toggle, no error)", () => {
-    localStorage.setItem("runkit-sidebar-section-clock", "true");
+  it("ignores a stored hexokit-sidebar-section-clock value (retired section — no panel, no rail toggle, no error)", () => {
+    localStorage.setItem("hexokit-sidebar-section-clock", "true");
     renderSidebar();
     expect(screen.queryByRole("button", { name: /^Clock/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Toggle Clock section" })).not.toBeInTheDocument();
@@ -1859,7 +2131,7 @@ describe("Sidebar — tinted server-group header fill (t1ca)", () => {
   // the default dark theme (the theme the jsdom matchMedia stub resolves), so
   // no hex is hardcoded here either.
   const palette = DEFAULT_DARK_THEME.palette;
-  const tints = computeRowTints(palette);
+  const tints = computeRowTints(palette, deriveUIColors(palette, DEFAULT_DARK_THEME.category).bgChrome);
   const borders = computeRowBorders(palette, DEFAULT_DARK_THEME.category);
 
   /** jsdom normalizes inline style colors to `rgb(r, g, b)`. */
@@ -1876,7 +2148,7 @@ describe("Sidebar — tinted server-group header fill (t1ca)", () => {
 
   function toggleButton(server: string): HTMLElement {
     return within(headerContainer(server)).getByRole("button", {
-      name: new RegExp(`(Collapse|Expand) ${server} sessions`),
+      name: new RegExp(`(Collapse|Expand) ${server} groups`),
     });
   }
 
@@ -1965,15 +2237,15 @@ describe("Sidebar — tinted server-group header fill (t1ca)", () => {
     await renderWithColors({ alpha: "4" });
 
     // Toggle still works on the tinted header.
-    const toggle = screen.getByRole("button", { name: /Expand alpha sessions/ });
+    const toggle = screen.getByRole("button", { name: /Expand alpha groups/ });
     fireEvent.click(toggle);
     expect(
-      screen.getByRole("button", { name: /Collapse alpha sessions/ }),
+      screen.getByRole("button", { name: /Collapse alpha groups/ }),
     ).toHaveAttribute("aria-expanded", "true");
 
-    // New session lives on the header's flyout card now — no in-header + button.
+    // New group lives on the header's flyout card now — no in-header + button.
     expect(
-      within(headerContainer("alpha")).queryByRole("button", { name: "New session on alpha" }),
+      within(headerContainer("alpha")).queryByRole("button", { name: "New group on alpha" }),
     ).toBeNull();
   });
 });
@@ -1981,12 +2253,12 @@ describe("Sidebar — tinted server-group header fill (t1ca)", () => {
 describe("Sidebar — server-group header card + color picker (x4sf)", () => {
   // The header's server actions live in the shared flyout card (fine-pointer
   // hover/focus + coarse rail): Change color… opens the portalled
-  // SwatchPopover on the shared onServerColorChange seam, Kill server rides
+  // SwatchPopover on the shared onServerColorChange seam, Kill workspace rides
   // the lifted onKillServer confirmation flow. Queries are scoped WITHIN the
   // header container ([data-server]) because the SERVER-panel tiles carry the
   // same aria wording for the same actions.
   const palette = DEFAULT_DARK_THEME.palette;
-  const tints = computeRowTints(palette);
+  const tints = computeRowTints(palette, deriveUIColors(palette, DEFAULT_DARK_THEME.category).bgChrome);
 
   /** jsdom normalizes inline style colors to `rgb(r, g, b)`. */
   function rgb(hex: string): string {
@@ -2035,12 +2307,12 @@ describe("Sidebar — server-group header card + color picker (x4sf)", () => {
     const container = headerContainer("alpha");
     const buttons = within(container).getAllByRole("button");
     expect(buttons).toHaveLength(1);
-    expect(buttons[0]).toHaveAccessibleName(/(Expand|Collapse) alpha sessions/);
+    expect(buttons[0]).toHaveAccessibleName(/(Expand|Collapse) alpha groups/);
     // The palette/plus/close cluster is retired on every pointer class — its
     // actions are card rows now.
     expect(within(container).queryByRole("button", { name: "Set color for server alpha" })).toBeNull();
-    expect(within(container).queryByRole("button", { name: "New session on alpha" })).toBeNull();
-    expect(within(container).queryByRole("button", { name: "Kill server alpha" })).toBeNull();
+    expect(within(container).queryByRole("button", { name: "New group on alpha" })).toBeNull();
+    expect(within(container).queryByRole("button", { name: "Kill workspace alpha" })).toBeNull();
   });
 
   it("header focus opens the server card on a fine pointer — title, facts, action rows; the group never toggles", async () => {
@@ -2050,15 +2322,15 @@ describe("Sidebar — server-group header card + color picker (x4sf)", () => {
       fireEvent.focus(headerContainer("alpha"));
     });
     const card = screen.getByTestId("row-flyout-card");
-    expect(screen.getByTestId("popup-title-bar")).toHaveTextContent("Server alpha");
+    expect(screen.getByTestId("popup-title-bar")).toHaveTextContent("Workspace alpha");
     // alpha has no sessions in the default map.
-    expect(card).toHaveTextContent("tmux -L alpha · 0 sessions");
+    expect(card).toHaveTextContent("tmux -L alpha · 0 groups");
     expect(screen.getByTestId("row-flyout-color-action")).toHaveTextContent("Change color…");
-    expect(screen.getByTestId("row-flyout-create-action")).toHaveTextContent("New session");
-    expect(screen.getByTestId("row-flyout-kill-action")).toHaveTextContent("Kill server");
+    expect(screen.getByTestId("row-flyout-create-action")).toHaveTextContent("New group");
+    expect(screen.getByTestId("row-flyout-kill-action")).toHaveTextContent("Kill workspace");
     // Opening the card does not toggle the group.
     expect(
-      within(headerContainer("alpha")).getByRole("button", { name: /Expand alpha sessions/ }),
+      within(headerContainer("alpha")).getByRole("button", { name: /Expand alpha groups/ }),
     ).toHaveAttribute("aria-expanded", "false");
   });
 
@@ -2117,7 +2389,7 @@ describe("Sidebar — server-group header card + color picker (x4sf)", () => {
     expect(container.style.backgroundColor).toBe(rgb(tints.get(UNCOLORED_SELECTED_KEY)!.base));
   });
 
-  it("the card's Kill server row invokes the lifted onKillServer prop (confirmation is the parent's)", async () => {
+  it("the card's Kill workspace row invokes the lifted onKillServer prop (confirmation is the parent's)", async () => {
     const onKillServer = vi.fn();
     await renderWithColors({ alpha: "4" }, { onKillServer });
 
@@ -2139,11 +2411,11 @@ describe("Sidebar — server-group header card + color picker (x4sf)", () => {
     await renderWithColors({ alpha: "4" });
 
     const container = headerContainer("alpha");
-    const toggle = within(container).getByRole("button", { name: /Expand alpha sessions/ });
+    const toggle = within(container).getByRole("button", { name: /Expand alpha groups/ });
     expect(toggle.className).toContain("flex-1");
     fireEvent.click(toggle);
     expect(
-      within(container).getByRole("button", { name: /Collapse alpha sessions/ }),
+      within(container).getByRole("button", { name: /Collapse alpha groups/ }),
     ).toHaveAttribute("aria-expanded", "true");
   });
 });
@@ -2202,15 +2474,15 @@ describe("Sidebar — server flair (group header + picker band)", () => {
     expect(flair.style.getPropertyValue("--rk-flair-color")).not.toBe("");
   });
 
-  it("the server picker renders the flair band (15 live cells) and a flair pick POSTs + mounts the overlay optimistically", async () => {
+  it("the server picker renders the flair band (16 live cells) and a flair pick POSTs + mounts the overlay optimistically", async () => {
     await renderWithFlairs({}); // alpha starts unflaired
 
     openPickerViaCard("alpha");
     const popover = screen.getByRole("listbox", { name: "Label picker" });
 
-    // The flair band is present — the 15 named states as data-flair-value cells.
+    // The flair band is present — the 16 named states as data-flair-value cells.
     const cells = popover.querySelectorAll("[data-flair-value]");
-    expect(cells).toHaveLength(15);
+    expect(cells).toHaveLength(16);
     expect(popover.querySelector("[data-flair-value='ironman']")).not.toBeNull();
 
     fireEvent.click(within(popover).getByRole("option", { name: "Flair cube" }));
@@ -2312,10 +2584,10 @@ describe("Sidebar — server-group rail + server card (260817-ve5m)", () => {
       expect(container).toHaveAttribute("data-rail-row");
       // Render-gated, not CSS-hidden: no cluster buttons exist on coarse.
       expect(within(container).queryByRole("button", { name: "Set color for server alpha" })).toBeNull();
-      expect(within(container).queryByRole("button", { name: "New session on alpha" })).toBeNull();
-      expect(within(container).queryByRole("button", { name: "Kill server alpha" })).toBeNull();
+      expect(within(container).queryByRole("button", { name: "New group on alpha" })).toBeNull();
+      expect(within(container).queryByRole("button", { name: "Kill workspace alpha" })).toBeNull();
       // The collapse toggle remains.
-      expect(within(container).getByRole("button", { name: /Expand alpha sessions/ })).toBeInTheDocument();
+      expect(within(container).getByRole("button", { name: /Expand alpha groups/ })).toBeInTheDocument();
     } finally {
       vi.mocked(getAllServerColors).mockResolvedValue({});
     }
@@ -2328,8 +2600,8 @@ describe("Sidebar — server-group rail + server card (260817-ve5m)", () => {
     const container = headerContainer("alpha");
     expect(within(container).queryByTestId("status-rail")).toBeNull();
     expect(within(container).queryByRole("button", { name: "Set color for server alpha" })).toBeNull();
-    expect(within(container).queryByRole("button", { name: "New session on alpha" })).toBeNull();
-    expect(within(container).queryByRole("button", { name: "Kill server alpha" })).toBeNull();
+    expect(within(container).queryByRole("button", { name: "New group on alpha" })).toBeNull();
+    expect(within(container).queryByRole("button", { name: "Kill workspace alpha" })).toBeNull();
   });
 
   it("rail tap opens the server card — title, facts, action rows in fixed order; actions route; the header never toggles", async () => {
@@ -2340,16 +2612,16 @@ describe("Sidebar — server-group rail + server card (260817-ve5m)", () => {
 
     tapRail("alpha");
     const card = screen.getByTestId("row-flyout-card");
-    expect(screen.getByTestId("popup-title-bar")).toHaveTextContent("Server alpha");
+    expect(screen.getByTestId("popup-title-bar")).toHaveTextContent("Workspace alpha");
     // Server names ARE socket names; the count derives from the group's data
     // (alpha has no sessions in the default map).
-    expect(card).toHaveTextContent("tmux -L alpha · 0 sessions");
+    expect(card).toHaveTextContent("tmux -L alpha · 0 groups");
     const color = screen.getByTestId("row-flyout-color-action");
     const create = screen.getByTestId("row-flyout-create-action");
     const kill = screen.getByTestId("row-flyout-kill-action");
     expect(color).toHaveTextContent("Change color…");
-    expect(create).toHaveTextContent("New session");
-    expect(kill).toHaveTextContent("Kill server");
+    expect(create).toHaveTextContent("New group");
+    expect(kill).toHaveTextContent("Kill workspace");
     expect(kill).toHaveTextContent("confirms first");
     expect(kill.className).toContain("hover:text-signal-red");
     expect(color.compareDocumentPosition(create) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -2363,7 +2635,7 @@ describe("Sidebar — server-group rail + server card (260817-ve5m)", () => {
     expect(onKillServer).toHaveBeenCalledExactlyOnceWith("alpha");
     // Card interactions never toggled the group.
     expect(
-      within(headerContainer("alpha")).getByRole("button", { name: /Expand alpha sessions/ }),
+      within(headerContainer("alpha")).getByRole("button", { name: /Expand alpha groups/ }),
     ).toHaveAttribute("aria-expanded", "false");
   });
 
@@ -2485,6 +2757,108 @@ describe("Sidebar — server-group rail + server card (260817-ve5m)", () => {
     }
   });
 
+  it("keeps the header preset chip case-sensitive and exposes it in the toggle's accessible name", async () => {
+    renderSidebar({ servers: [{ name: "primary", sessionCount: 1, agent_preset: "Codex-Review" }] });
+    await act(async () => {});
+
+    const marker = within(getServerGroupHeader("primary")!).getByTestId("agent-preset-marker");
+    expect(marker).toHaveTextContent("Codex-Review");
+    expect(marker).toHaveClass("normal-case", "tracking-normal", "font-normal");
+    expect(getServerGroupHeader("primary")).toHaveAccessibleName(
+      "Collapse primary groups, agent preset: Codex-Review",
+    );
+  });
+
+  it("toasts a failed workspace preset write", async () => {
+    resetAgentPresetCache();
+    vi.mocked(getGigPresets).mockResolvedValue({
+      installed: true,
+      presets: [{ name: "claude", source: "shipped", default: true }],
+      machine_default: "claude",
+      roles: [],
+      clis: [],
+    });
+    vi.mocked(setServerAgentPreset).mockRejectedValue(new Error("gig write failed"));
+    renderSidebar({ agentPresetControls: true });
+    await act(async () => {});
+
+    tapRail("primary");
+    fireEvent.click(await screen.findByTestId("row-flyout-agent-preset-action"));
+    fireEvent.click(await screen.findByRole("radio", { name: /^claude/ }));
+    expect(await screen.findByText("gig write failed")).toBeInTheDocument();
+    expect(setServerAgentPreset).toHaveBeenCalledWith("primary", "claude");
+  });
+
+  describe("tab agent preset", () => {
+    function tapWindowRail(name: string) {
+      const row = screen.getByText(name).closest('[role="treeitem"]') as HTMLElement;
+      act(() => {
+        fireEvent.pointerDown(within(row).getByTestId("status-rail"), { pointerId: 1, pointerType: "touch" });
+      });
+    }
+
+    function installGig() {
+      vi.mocked(getGigPresets).mockResolvedValue({
+        installed: true,
+        presets: [{ name: "claude", source: "shipped", default: true }, { name: "codex", source: "shipped", default: false }],
+        machine_default: "claude",
+        roles: [],
+        clis: [],
+      });
+    }
+
+    it("picks a preset for a tab through the card chooser and posts it for that window", async () => {
+      resetAgentPresetCache();
+      installGig();
+      vi.mocked(setWindowAgentPreset).mockResolvedValue({ ok: true });
+      renderSidebar({ agentPresetControls: true });
+      await act(async () => {});
+
+      tapWindowRail("shell");
+      expect(await screen.findByTestId("row-flyout-agent-preset")).toHaveTextContent("agent preset: claude · machine default");
+      fireEvent.click(screen.getByTestId("row-flyout-agent-preset-action"));
+      fireEvent.click(await screen.findByRole("radio", { name: /^codex/ }));
+      expect(setWindowAgentPreset).toHaveBeenCalledWith("primary", "@0", "codex");
+    });
+
+    it("toasts a failed tab preset write", async () => {
+      resetAgentPresetCache();
+      installGig();
+      vi.mocked(setWindowAgentPreset).mockRejectedValue(new Error("gig write failed"));
+      renderSidebar({ agentPresetControls: true });
+      await act(async () => {});
+
+      tapWindowRail("shell");
+      fireEvent.click(await screen.findByTestId("row-flyout-agent-preset-action"));
+      fireEvent.click(await screen.findByRole("radio", { name: /^claude/ }));
+      expect(await screen.findByText("gig write failed")).toBeInTheDocument();
+    });
+
+    it("offers no tab preset row when gig is not installed", async () => {
+      resetAgentPresetCache();
+      vi.mocked(getGigPresets).mockResolvedValue({ installed: false });
+      renderSidebar({ agentPresetControls: true });
+      await act(async () => {});
+
+      tapWindowRail("shell");
+      await screen.findByTestId("row-flyout-card");
+      expect(screen.queryByTestId("row-flyout-agent-preset")).toBeNull();
+      expect(screen.queryByTestId("row-flyout-agent-preset-action")).toBeNull();
+    });
+
+    it("shows the marker only on a tab that carries its own preset", async () => {
+      resetAgentPresetCache();
+      installGig();
+      const sessions = new Map([
+        ["primary", [{ ...PRIMARY_SESSIONS[0], windows: [{ ...PRIMARY_SESSIONS[0].windows[0], agentPreset: "codex" }] }]],
+      ]);
+      renderSidebar({ agentPresetControls: true, sessionsByServer: sessions });
+      await act(async () => {});
+      const row = screen.getByText("shell").closest('[role="treeitem"]') as HTMLElement;
+      expect(within(row).getByTestId("agent-preset-marker")).toHaveTextContent("codex");
+    });
+  });
+
   it("renders both glyphs shield-first when an external server is also protected; nested session rows untouched", async () => {
     // CURRENT server is the external one — its session rows render expanded.
     renderSidebar({
@@ -2567,7 +2941,7 @@ describe("sidebar footer status row (260812-d1at — readouts + quiet status slo
 
   it("renders NO action buttons — Help/Keyboard/Theme/Gear relocated to the top bar (260812-d1at)", () => {
     renderSidebar();
-    expect(screen.queryByLabelText("Help — run-kit docs")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Help — HexoKit docs")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Keyboard shortcuts" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: / theme$/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Open settings" })).not.toBeInTheDocument();
@@ -2593,7 +2967,7 @@ describe("sidebar footer status row (260812-d1at — readouts + quiet status slo
 
   it("renders the version readout beside the dot and copies the displayed form on click", async () => {
     renderSidebar({ daemonVersion: "0.9.3" });
-    const version = screen.getByRole("button", { name: "RunKit v0.9.3 (copy)" });
+    const version = screen.getByRole("button", { name: "HexoKit v0.9.3 (copy)" });
     expect(version).toHaveTextContent("v0.9.3");
     fireEvent.click(version);
     await waitFor(() => expect(vi.mocked(copyToClipboard)).toHaveBeenCalledWith("v0.9.3"));
@@ -2608,7 +2982,7 @@ describe("sidebar footer status row (260812-d1at — readouts + quiet status slo
   it("lays the footer out readouts-left with no action cluster (dot → version)", () => {
     renderSidebar({ isConnected: true, daemonVersion: "0.9.3" });
     const dot = screen.getByLabelText("Connected");
-    const version = screen.getByRole("button", { name: "RunKit v0.9.3 (copy)" });
+    const version = screen.getByRole("button", { name: "HexoKit v0.9.3 (copy)" });
     const follows = (a: Element, b: Element) =>
       Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
     expect(follows(dot, version)).toBe(true);
@@ -2656,6 +3030,49 @@ describe("sidebar footer status row (260812-d1at — readouts + quiet status slo
   it("renders NO status-slot content when no update qualifies (quiet at rest)", () => {
     renderSidebar({ daemonVersion: "0.9.3", updateAvailable: null });
     expect(screen.queryByText(/available/)).not.toBeInTheDocument();
+  });
+});
+
+describe("Sidebar — brand row (mobile-only)", () => {
+  // The brand row renders ONLY on phones: on desktop the brand lives in the
+  // top bar (the sidebar head while the sidebar is open, the left root crumb
+  // while closed), so the section rail is the sidebar's first row there.
+  // Mirrors the footer block's re-stub/restore pattern.
+  afterEach(() => {
+    stubMatchMedia((q) => q.includes("prefers-color-scheme: dark"));
+  });
+
+  it("renders the HexoKit wordmark anchor to / as the nav's first row on mobile", () => {
+    stubMatchMedia((q) => q.includes("max-width") || q.includes("prefers-color-scheme: dark"));
+    renderSidebar();
+    const nav = screen.getByRole("navigation", { name: "Groups" });
+    // The accessible name is the wordmark text — deliberately NOT the top
+    // bar's "HexoKit home" aria-label, which e2e selects by label and must
+    // stay unique on desktop.
+    const brand = within(nav).getByRole("link", { name: "HexoKit" });
+    expect(brand).toHaveAttribute("href", "/");
+    expect(nav.firstElementChild).toContainElement(brand);
+  });
+
+  it("carries the New split at the brand row's right end on mobile", () => {
+    stubMatchMedia((q) => q.includes("max-width") || q.includes("prefers-color-scheme: dark"));
+    renderSidebar();
+    const nav = screen.getByRole("navigation", { name: "Groups" });
+    const brand = within(nav).getByRole("link", { name: "HexoKit" });
+    const split = within(nav).getByTestId("new-split");
+    const row = nav.firstElementChild!;
+    expect(row).toContainElement(split);
+    expect(brand.nextElementSibling).toBe(split);
+    // At the row's right edge the menu must open leftward (not clipped).
+    expect(split).toHaveAttribute("data-align", "end");
+  });
+
+  it("renders NO brand row on desktop", () => {
+    // File-default stub: desktop (no max-width / coarse match).
+    renderSidebar();
+    const nav = screen.getByRole("navigation", { name: "Groups" });
+    expect(within(nav).queryByRole("link", { name: "HexoKit" })).not.toBeInTheDocument();
+    expect(within(nav).queryByTestId("new-split")).not.toBeInTheDocument();
   });
 });
 
@@ -2737,7 +3154,6 @@ describe("Sidebar — desktop selected-row autoscroll (nris)", () => {
                           onSelectWindow={onSelectWindow}
                           onCreateWindow={vi.fn()}
                           onCreateSession={vi.fn()}
-                          onCreateServer={vi.fn()}
                           onKillServer={vi.fn()}
                         />
                       </SettingsDialogProvider>
@@ -3120,16 +3536,16 @@ describe("Sidebar — operator pinned row (260813-ifya)", () => {
   it("hides the pinned row when its server group is collapsed (no floating orphan)", () => {
     // Collapse the primary group via its persisted key (scope defaults to ALL,
     // so per-server collapse applies — the current server is not force-open).
-    localStorage.setItem("runkit-panel-sessions-primary", "false");
+    localStorage.setItem("hexokit-panel-sessions-primary", "false");
     renderOperatorSidebar();
 
     expect(
-      screen.getByRole("button", { name: /Expand primary sessions/ }),
+      screen.getByRole("button", { name: /Expand primary groups/ }),
     ).toHaveAttribute("aria-expanded", "false");
     expect(rowByKey("primary:@1")).toBeNull();
 
     // Expanding the group brings the pinned row back.
-    fireEvent.click(screen.getByRole("button", { name: /Expand primary sessions/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Expand primary groups/ }));
     expect(rowByKey("primary:@1")).not.toBeNull();
   });
 
@@ -3169,7 +3585,7 @@ describe("Sidebar — operator pinned row (260813-ifya)", () => {
     });
 
     // Alpha's group starts collapsed on the ALL tree; open it.
-    fireEvent.click(screen.getByRole("button", { name: /Expand alpha sessions/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Expand alpha groups/ }));
 
     const rows = document.querySelectorAll('[role="tree"] [data-row-key="alpha:@1"]');
     expect(rows).toHaveLength(1);
@@ -3184,24 +3600,24 @@ describe("Sidebar — operator pinned row (260813-ifya)", () => {
     expect(inGroup).toEqual(["alpha:@0"]);
   });
 
-  it("clicking the pinned row selects its operator window without dispatching the console", () => {
+  it("clicking the pinned row selects its operator window without dispatching the quake terminal", () => {
     const onSelectWindow = vi.fn();
-    const onConsoleRequest = vi.fn();
+    const onQuakeRequest = vi.fn();
     renderOperatorSidebar({ onSelectWindow });
-    document.addEventListener(OPERATOR_CONSOLE_EVENT, onConsoleRequest);
+    document.addEventListener(QUAKE_TERMINAL_EVENT, onQuakeRequest);
 
     fireEvent.click(rowByKey("primary:@1")!.querySelector("button")!);
-    document.removeEventListener(OPERATOR_CONSOLE_EVENT, onConsoleRequest);
+    document.removeEventListener(QUAKE_TERMINAL_EVENT, onQuakeRequest);
 
     expect(onSelectWindow).toHaveBeenCalledWith("primary", "main", "@1");
-    expect(onConsoleRequest).not.toHaveBeenCalled();
+    expect(onQuakeRequest).not.toHaveBeenCalled();
   });
 
-  it("Enter/Space on the pinned row selects its operator window without dispatching the console", () => {
+  it("Enter/Space on the pinned row selects its operator window without dispatching the quake terminal", () => {
     const onSelectWindow = vi.fn();
-    const onConsoleRequest = vi.fn();
+    const onQuakeRequest = vi.fn();
     renderOperatorSidebar({ onSelectWindow });
-    document.addEventListener(OPERATOR_CONSOLE_EVENT, onConsoleRequest);
+    document.addEventListener(QUAKE_TERMINAL_EVENT, onQuakeRequest);
 
     // Walk the roving cursor onto the pinned row (it leads the group's rows,
     // one ArrowUp from the session row).
@@ -3211,14 +3627,14 @@ describe("Sidebar — operator pinned row (260813-ifya)", () => {
 
     act(() => { fireEvent.keyDown(tree, { key: "Enter" }); });
     expect(onSelectWindow).toHaveBeenCalledWith("primary", "main", "@1");
-    expect(onConsoleRequest).not.toHaveBeenCalled();
+    expect(onQuakeRequest).not.toHaveBeenCalled();
 
     onSelectWindow.mockClear();
     act(() => { fireEvent.keyDown(tree, { key: " " }); });
-    document.removeEventListener(OPERATOR_CONSOLE_EVENT, onConsoleRequest);
+    document.removeEventListener(QUAKE_TERMINAL_EVENT, onQuakeRequest);
 
     expect(onSelectWindow).toHaveBeenCalledWith("primary", "main", "@1");
-    expect(onConsoleRequest).not.toHaveBeenCalled();
+    expect(onQuakeRequest).not.toHaveBeenCalled();
   });
 
   it("renders the note pulse line under the pinned row when @rk_win_note is set", () => {
@@ -3250,6 +3666,118 @@ describe("Sidebar — operator pinned row (260813-ifya)", () => {
   it("renders no pulse line (and reserves no space) when no note is set", () => {
     renderOperatorSidebar();
     expect(screen.queryByTestId("operator-note-pulse")).toBeNull();
+  });
+});
+
+describe("Sidebar — operator placeholder row", () => {
+  // No window on the server carries `role: "operator"` (PRIMARY_SESSIONS has
+  // no role field): the pinned slot renders the placeholder — but only when
+  // the shell wired `onOperatorPlaceholder`.
+  const OPERATOR_CARRIER: ProjectSession[] = [
+    {
+      name: "main",
+      windows: [
+        { index: 0, windowId: "@0", name: "shell", worktreePath: "~/a", activity: "idle", isActiveWindow: true, activityTimestamp: 0 },
+        { index: 1, windowId: "@1", name: "operator", worktreePath: "~/a", activity: "idle", isActiveWindow: false, activityTimestamp: 0, role: "operator" },
+      ],
+    },
+  ];
+
+  it("renders the placeholder in the pinned slot when wired, nothing when not", () => {
+    renderSidebar({ onOperatorPlaceholder: vi.fn() });
+
+    const placeholder = screen.getByTestId("operator-placeholder-row");
+    expect(placeholder).toHaveTextContent("operator");
+    expect(placeholder).toHaveTextContent("not running");
+    expect(placeholder).toHaveAttribute("role", "treeitem");
+    expect(placeholder).toHaveAttribute("aria-selected", "false");
+    expect(placeholder).toHaveAttribute("draggable", "false");
+    // It paints BEFORE the first session group wrapper — the pinned slot.
+    const sessionGroup = document.querySelector('[data-session-group="main"]')!;
+    expect(
+      placeholder.compareDocumentPosition(sessionGroup) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    cleanup();
+    renderSidebar();
+    expect(screen.queryByTestId("operator-placeholder-row")).toBeNull();
+  });
+
+  it("calls the handler with the server on pointer click", () => {
+    const onOperatorPlaceholder = vi.fn();
+    renderSidebar({ onOperatorPlaceholder });
+
+    fireEvent.click(screen.getByTestId("operator-placeholder-row"));
+
+    expect(onOperatorPlaceholder).toHaveBeenCalledWith("primary");
+  });
+
+  it("leads the group's roving order and activates on Enter through the tree path", () => {
+    const onOperatorPlaceholder = vi.fn();
+    renderSidebar({ onOperatorPlaceholder });
+
+    // The placeholder is the group's first tab stop.
+    const tabbable = Array.from(
+      document.querySelectorAll('[role="tree"] [role="treeitem"][tabindex="0"]'),
+    );
+    expect(tabbable).toHaveLength(1);
+    expect(tabbable[0]).toBe(screen.getByTestId("operator-placeholder-row"));
+
+    // Enter on the roving row activates the handler — not window navigation.
+    const tree = screen.getByRole("tree");
+    act(() => { fireEvent.keyDown(tree, { key: "Enter" }); });
+    expect(onOperatorPlaceholder).toHaveBeenCalledWith("primary");
+
+    // ArrowDown walks past it into the session row, like any other row.
+    act(() => { fireEvent.keyDown(tree, { key: "ArrowDown" }); });
+    expect(screen.getByTestId("operator-placeholder-row")).toHaveAttribute("tabindex", "-1");
+  });
+
+  it("is excluded from the multi-select registry (x is a no-op on it)", () => {
+    renderSidebar({ onOperatorPlaceholder: vi.fn() });
+
+    const tree = screen.getByRole("tree");
+    act(() => { fireEvent.keyDown(tree, { key: "x" }); });
+
+    expect(screen.queryByTestId("selection-bar")).toBeNull();
+  });
+
+  it("ArrowRight treats the placeholder as a leaf — no phantom collapse entry", () => {
+    renderSidebar({ onOperatorPlaceholder: vi.fn() });
+
+    const tree = screen.getByRole("tree");
+    act(() => { fireEvent.keyDown(tree, { key: "ArrowRight" }); });
+
+    // A session-shaped ArrowRight would persist "primary:operator-placeholder".
+    expect(localStorage.getItem(SESSION_COLLAPSED_STORAGE_KEY)).toBeNull();
+    // Focus never moved off the placeholder.
+    expect(screen.getByTestId("operator-placeholder-row")).toHaveAttribute("tabindex", "0");
+  });
+
+  it("swaps to the ordinary pinned row once a carrier appears (no animation, no overlap)", () => {
+    const view = renderSidebar({ onOperatorPlaceholder: vi.fn() });
+    expect(screen.getByTestId("operator-placeholder-row")).toBeInTheDocument();
+
+    rerenderSidebar(view.rerender, {
+      onOperatorPlaceholder: vi.fn(),
+      sessionsByServer: new Map([
+        ["primary", OPERATOR_CARRIER],
+        ["alpha", []],
+        ["beta", []],
+      ]),
+    });
+
+    expect(screen.queryByTestId("operator-placeholder-row")).toBeNull();
+    expect(
+      document.querySelectorAll('[role="tree"] [data-row-key="primary:@1"]'),
+    ).toHaveLength(1);
+  });
+
+  it("hides with its server group when the group is collapsed", () => {
+    localStorage.setItem("hexokit-panel-sessions-primary", "false");
+    renderSidebar({ onOperatorPlaceholder: vi.fn() });
+
+    expect(screen.queryByTestId("operator-placeholder-row")).toBeNull();
   });
 });
 
@@ -3374,7 +3902,7 @@ describe("Sidebar — ⌘B row-focuser registry + Escape return (260819-qwr7 R5)
     unregisterRestorer = undefined;
   });
 
-  const sessionsNav = () => screen.getByRole("navigation", { name: "Sessions" });
+  const sessionsNav = () => screen.getByRole("navigation", { name: "Groups" });
 
   it("focusSidebarCurrentRow focuses the aria-current window row and syncs the roving tab stop", () => {
     // Default fixture: currentServer "primary", currentWindowId "@0" — that
@@ -3407,7 +3935,7 @@ describe("Sidebar — ⌘B row-focuser registry + Escape return (260819-qwr7 R5)
     // all render collapsed by default — expand one to have visible rows. The
     // harness's default sessions map keys its fixture rows on the current
     // server, so the sessions must be passed explicitly here.
-    localStorage.setItem("runkit-panel-sessions-primary", "true");
+    localStorage.setItem("hexokit-panel-sessions-primary", "true");
     renderSidebar({
       currentServer: null,
       sessionsByServer: new Map([["primary", PRIMARY_SESSIONS]]),
@@ -3481,5 +4009,244 @@ describe("Sidebar — ⌘B row-focuser registry + Escape return (260819-qwr7 R5)
 
     expect(restore).not.toHaveBeenCalled();
     input.remove();
+  });
+});
+
+describe("Sidebar — keyboard activation of controls inside tree rows", () => {
+  // The tree's Enter/Space handler activates the ROW; a focused control inside
+  // the row (the per-group `+`, the chevron) must keep its native activation,
+  // so the handler must neither preventDefault nor navigate for it.
+  it("Enter and Space on the per-group + are left to the button (not prevented, no row activation)", () => {
+    const onSelectWindow = vi.fn();
+    const onCreateWindow = vi.fn();
+    renderSidebar({ currentServer: "primary", onSelectWindow, onCreateWindow });
+    const plus = screen.getByLabelText("New tab in main");
+    for (const key of ["Enter", " "]) {
+      // fireEvent returns false when a handler called preventDefault — that
+      // would cancel the browser's synthesized click.
+      expect(fireEvent.keyDown(plus, { key })).toBe(true);
+    }
+    expect(onSelectWindow).not.toHaveBeenCalled();
+    // The browser turns an unprevented Enter/Space into this click.
+    fireEvent.click(plus);
+    expect(onCreateWindow).toHaveBeenCalledTimes(1);
+    expect(onCreateWindow).toHaveBeenCalledWith("primary", "main");
+  });
+
+  it("Enter on the chevron is likewise left to the button", () => {
+    const onSelectWindow = vi.fn();
+    renderSidebar({ currentServer: "primary", onSelectWindow });
+    const chevron = screen.getByLabelText("Collapse main");
+    expect(fireEvent.keyDown(chevron, { key: "Enter" })).toBe(true);
+    expect(onSelectWindow).not.toHaveBeenCalled();
+  });
+
+  it("Enter on the focused treeitem itself still activates the group's first window", () => {
+    const onSelectWindow = vi.fn();
+    renderSidebar({ currentServer: "primary", onSelectWindow });
+    const row = document.querySelector('[data-session-row="primary:main"]') as HTMLElement;
+    fireEvent.keyDown(row, { key: "Enter" });
+    expect(onSelectWindow).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Sidebar — the open tab seeds the selection", () => {
+  // Single select is a selection of one: the first selection gesture while the
+  // store is empty starts from the open tab (primary:@0 here).
+  const THREE_WINDOWS: ProjectSession[] = [
+    {
+      name: "main",
+      windows: [
+        { index: 0, windowId: "@0", name: "shell", worktreePath: "~/a", activity: "idle", isActiveWindow: true, activityTimestamp: 0 },
+        { index: 1, windowId: "@1", name: "second", worktreePath: "~/a", activity: "idle", isActiveWindow: false, activityTimestamp: 0 },
+        { index: 2, windowId: "@2", name: "third", worktreePath: "~/a", activity: "idle", isActiveWindow: false, activityTimestamp: 0 },
+      ],
+    },
+  ];
+  const SESSIONS = new Map<string, ProjectSession[]>([
+    ["primary", THREE_WINDOWS],
+    ["alpha", []],
+    ["beta", []],
+  ]);
+
+  function rowButton(windowId: string): HTMLElement {
+    const el = document.querySelector<HTMLElement>(
+      `[role="tree"] [data-row-key="primary:${windowId}"] button`,
+    );
+    expect(el).not.toBeNull();
+    return el!;
+  }
+
+  function selected(): string[] {
+    return [...useSelectionStore.getState().selected].sort();
+  }
+
+  beforeEach(() => {
+    useSelectionStore.setState({ selected: new Set(), anchor: null });
+  });
+
+  afterEach(() => {
+    useSelectionStore.setState({ selected: new Set(), anchor: null });
+  });
+
+  it("Cmd-click on another row selects the open tab too", () => {
+    renderSidebar({ sessionsByServer: SESSIONS });
+
+    fireEvent.click(rowButton("@1"), { metaKey: true });
+
+    expect(selected()).toEqual(["primary:@0", "primary:@1"]);
+    expect(useSelectionStore.getState().anchor).toBe("primary:@1");
+    expect(screen.getByTestId("selection-indicator")).toHaveTextContent("2 selected");
+  });
+
+  it("Shift-click ranges from the open tab and keeps the anchor on it", () => {
+    renderSidebar({ sessionsByServer: SESSIONS });
+
+    fireEvent.click(rowButton("@2"), { shiftKey: true });
+
+    expect(selected()).toEqual(["primary:@0", "primary:@1", "primary:@2"]);
+    expect(useSelectionStore.getState().anchor).toBe("primary:@0");
+  });
+
+  it("Cmd-click on the open tab itself is a consumed no-op", () => {
+    const onSelectWindow = vi.fn();
+    renderSidebar({ sessionsByServer: SESSIONS, onSelectWindow });
+
+    fireEvent.click(rowButton("@0"), { metaKey: true });
+
+    expect(selected()).toEqual([]);
+    expect(onSelectWindow).not.toHaveBeenCalled();
+  });
+
+  it("x on another focused row seeds the open tab", () => {
+    renderSidebar({ sessionsByServer: SESSIONS });
+
+    const tree = screen.getByRole("tree");
+    act(() => { fireEvent.keyDown(tree, { key: "ArrowDown" }); });
+    act(() => { fireEvent.keyDown(tree, { key: "ArrowDown" }); });
+    expect(
+      document.querySelector('[role="tree"] [data-row-key="primary:@1"]'),
+    ).toHaveAttribute("tabindex", "0");
+    act(() => { fireEvent.keyDown(tree, { key: "x" }); });
+
+    expect(selected()).toEqual(["primary:@0", "primary:@1"]);
+  });
+
+  it("does not seed without an open tab", () => {
+    renderSidebar({ sessionsByServer: SESSIONS, currentSession: null, currentWindowId: null });
+
+    fireEvent.click(rowButton("@1"), { metaKey: true });
+
+    expect(selected()).toEqual(["primary:@1"]);
+  });
+
+  it("does not re-seed once a selection is live: Cmd-click removes the open tab", () => {
+    renderSidebar({ sessionsByServer: SESSIONS });
+
+    fireEvent.click(rowButton("@1"), { metaKey: true });
+    fireEvent.click(rowButton("@0"), { metaKey: true });
+
+    expect(selected()).toEqual(["primary:@1"]);
+  });
+
+  it("paints set members, not the open tab, while a selection is live — and no ring", () => {
+    renderSidebar({ sessionsByServer: SESSIONS });
+    const weight = (id: string) => rowButton(id).className.includes("font-medium");
+
+    // At rest only the open tab carries the selected weight.
+    expect(weight("@0")).toBe(true);
+    expect(weight("@1")).toBe(false);
+
+    fireEvent.click(rowButton("@1"), { metaKey: true });
+    fireEvent.click(rowButton("@0"), { metaKey: true });
+
+    expect(weight("@0")).toBe(false);
+    expect(weight("@1")).toBe(true);
+    // The open tab is still the open page.
+    expect(rowButton("@0")).toHaveAttribute("aria-current", "page");
+    for (const item of document.querySelectorAll<HTMLElement>('[role="tree"] [data-window-id]')) {
+      expect(item.style.boxShadow).not.toContain("inset");
+    }
+  });
+});
+
+describe("Sidebar — workspace tile click", () => {
+  function workspaceTile(name: string): HTMLElement {
+    const grid = screen.getByRole("listbox", { name: /Workspaces/ });
+    return within(grid).getByRole("option", { name: new RegExp(name) });
+  }
+
+  beforeEach(() => {
+    mockNavigate.mockClear();
+  });
+
+  it("opens the current workspace's overview from a tab", () => {
+    renderSidebar({ currentServer: "primary" });
+
+    fireEvent.click(workspaceTile("primary"));
+
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
+    expect(mockNavigate).toHaveBeenCalledWith({ to: "/$server", params: { server: "primary" } });
+  });
+
+  it("does nothing when already on the current workspace's overview", () => {
+    renderSidebar({ currentServer: "primary", currentSession: null, currentWindowId: null });
+
+    fireEvent.click(workspaceTile("primary"));
+
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it("resumes another workspace's landing tab", () => {
+    renderSidebar({
+      currentServer: "primary",
+      sessionsByServer: new Map([
+        ["primary", PRIMARY_SESSIONS],
+        ["alpha", PRIMARY_SESSIONS],
+        ["beta", []],
+      ]),
+    });
+
+    fireEvent.click(workspaceTile("alpha"));
+
+    expect(mockNavigate).toHaveBeenCalledWith({
+      to: "/$server/$window",
+      params: { server: "alpha", window: "@0" },
+      search: {},
+    });
+  });
+
+  describe("on mobile", () => {
+    beforeEach(() => {
+      stubMatchMedia(
+        (q) =>
+          q.includes("prefers-color-scheme: dark") ||
+          q.includes("max-width") ||
+          q.includes("pointer: coarse"),
+      );
+      localStorage.setItem("hexokit-sidebar-open", "true");
+    });
+
+    // Restore the file-default stub so the mobile override never leaks.
+    afterEach(() => {
+      stubMatchMedia((q) => q.includes("prefers-color-scheme: dark"));
+    });
+
+    it("closes the drawer when the current tile opens the overview", () => {
+      renderSidebar({ currentServer: "primary" });
+
+      fireEvent.click(workspaceTile("primary"));
+
+      expect(mockNavigate).toHaveBeenCalledWith({ to: "/$server", params: { server: "primary" } });
+      expect(localStorage.getItem("hexokit-sidebar-open")).toBe("false");
+    });
+
+    it("keeps the drawer open when switching to another workspace", () => {
+      renderSidebar({ currentServer: "primary" });
+
+      fireEvent.click(workspaceTile("alpha"));
+
+      expect(localStorage.getItem("hexokit-sidebar-open")).toBe("true");
+    });
   });
 });

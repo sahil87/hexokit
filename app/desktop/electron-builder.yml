@@ -2,8 +2,10 @@
 # Version is NOT read from package.json (0.0.0 placeholder) — it is injected at
 # build time: electron-builder --config.extraMetadata.version=$VERSION
 # (see scripts/build-desktop.sh; CI passes the release tag the same way).
+# appId stays ai.shll.run-kit so installed apps keep their OS identity across
+# the product rename (a new appId would orphan existing installs).
 appId: ai.shll.run-kit
-productName: Run Kit
+productName: HexoKit
 directories:
   buildResources: build
   output: release
@@ -35,22 +37,18 @@ win:
         - x64
 linux:
   category: Development
-  # deb requires a maintainer; package.json deliberately carries no author
-  # field, so it is set here (noreply address — no personal email in the repo).
-  maintainer: sahil87 <sahil87@users.noreply.github.com>
-  # AppImage is the zero-install default; deb covers Debian/Ubuntu installs.
-  # Linux needs no signing. Icon comes straight from build/icon.png.
+  # AppImage is the sole Linux format — deb/rpm/snap/Flatpak are rejected (see
+  # docs/memory/run-kit/desktop-shell.md § Design Decisions): every native
+  # format multiplies manual, un-updatable install paths, and the CLI
+  # (rk desktop install/update) drives the AppImage. Linux needs no signing.
+  # Icon comes straight from build/icon.png.
   target:
     - target: AppImage
-      arch:
-        - x64
-        - arm64
-    - target: deb
       arch:
         - x64
         - arm64
 # Mac-only in effect: the hook itself guards on electronPlatformName and
 # returns immediately for win/linux packs (no codesign on those hosts).
 afterPack: ./after-pack.js
-artifactName: "run-kit-desktop-${version}-${arch}.${ext}"
+artifactName: "hexokit-desktop-${version}-${arch}.${ext}"
 npmRebuild: false

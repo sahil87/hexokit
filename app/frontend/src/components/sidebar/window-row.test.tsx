@@ -1,16 +1,35 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { useState } from "react";
-import { render, screen, cleanup, act, fireEvent } from "@testing-library/react";
+import { render, screen, cleanup, act, fireEvent, waitFor, within } from "@testing-library/react";
 import { WindowRow } from "./window-row";
 import { resetMarkerPadRegistry } from "./marker-pad";
 import { FLYOUT_OPEN_DELAY_MS, resetFlyoutWarmState } from "./row-flyout-card";
 import { ToastProvider } from "@/components/toast";
 import { ThemeProvider } from "@/contexts/theme-context";
 import * as optimisticContext from "@/contexts/optimistic-context";
-import { computeRowTints, computeRowBorders, DEFAULT_DARK_THEME } from "@/themes";
+import { computeRowTints, computeRowBorders, deriveUIColors, DEFAULT_DARK_THEME } from "@/themes";
 import type { WindowInfo } from "@/types";
 import type { MergedWindow } from "@/store/window-store";
 import { makeWindow } from "@/test-utils/fixtures";
+import { getRiffPresets } from "@/api/client";
+import { loadMachineAgentPresetInfo, loadMachineAgentPresets, resetAgentPresetCache } from "@/lib/agent-presets";
+
+vi.mock("@/api/client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/client")>();
+  return { ...actual, getRiffPresets: vi.fn() };
+});
+
+// The card reads gig's machine preset list lazily. Stubbed to "gig missing" so
+// every other test in this file never reaches fetch; the tab-preset describe
+// below installs a list.
+vi.mock("@/lib/agent-presets", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/agent-presets")>();
+  return {
+    ...actual,
+    loadMachineAgentPresets: vi.fn(() => Promise.resolve(undefined)),
+    loadMachineAgentPresetInfo: vi.fn(() => Promise.resolve({})),
+  };
+});
 
 afterEach(() => {
   cleanup();
@@ -194,13 +213,6 @@ describe("WindowRow", () => {
     const kill = screen.getByLabelText("Kill tab my-shell");
     expect(kill.querySelector("svg")).not.toBeNull();
     expect(kill.textContent).toBe("");
-  });
-
-  it("does not render tooltip (removed in favor of status panel)", () => {
-    const win = makeWindow({ windowId: "@0", index: 0 });
-    const { container } = renderRow(win);
-    const tooltip = container.querySelector(".top-full.opacity-0.group-hover\\:opacity-100");
-    expect(tooltip).toBeNull();
   });
 
   it("renders ghost window with reduced opacity", () => {
@@ -843,7 +855,7 @@ describe("WindowRow", () => {
   // Selection remains tint + typography, while markers occupy a fixed,
   // display-only well at the physical left edge.
   describe("axis split + display-only marker well", () => {
-    const rowTints = computeRowTints(DEFAULT_DARK_THEME.palette);
+    const rowTints = computeRowTints(DEFAULT_DARK_THEME.palette, deriveUIColors(DEFAULT_DARK_THEME.palette, "dark").bgChrome);
     const rowBorders = computeRowBorders(DEFAULT_DARK_THEME.palette, DEFAULT_DARK_THEME.category);
 
     beforeEach(() => {
@@ -898,6 +910,37 @@ describe("WindowRow", () => {
       // Bold + brightened text.
       expect(button.className).toContain("font-medium");
       expect(button.className).toContain("text-text-primary");
+    });
+
+    it("a bulk-selected row paints exactly like the open row while a selection is live", () => {
+      const win = makeWindow({ windowId: "@1", index: 1, name: "member", color: "orange" });
+      const onRowClick = () => false;
+      const open = renderAxis(win, { isSelected: true, onRowClick });
+      const openButton = open.container.querySelector("button[aria-current]") as HTMLElement;
+      const openTreatment = { bg: openButton.style.backgroundColor, cls: openButton.className };
+      open.unmount();
+
+      const { container } = renderAxis(win, { isBulkSelected: true, selectionActive: true, onRowClick });
+      const item = container.querySelector('[role="treeitem"]') as HTMLElement;
+      const button = item.querySelector("button") as HTMLElement;
+      expect(item).toHaveAttribute("aria-selected", "true");
+      expect(button.style.backgroundColor).toBe(openTreatment.bg);
+      expect(button.className).toBe(openTreatment.cls);
+      expect(item.style.boxShadow).toBe("");
+      // Not the open page — only the visual is shared.
+      expect(button).not.toHaveAttribute("aria-current");
+    });
+
+    it("the open row drops its treatment while a selection it is not part of is live", () => {
+      const win = makeWindow({ windowId: "@0", index: 0, name: "open", color: "orange" });
+      const { container } = renderAxis(win, {
+        isSelected: true,
+        isBulkSelected: false,
+        selectionActive: true,
+        onRowClick: () => false,
+      });
+      const button = container.querySelector('button[aria-current="page"]') as HTMLElement;
+      expect(button.className).not.toContain("font-medium");
     });
 
     it("an unselected colored row shows no left border either", () => {
@@ -1240,7 +1283,7 @@ describe("held-row continuity while the flyout is open (E1)", () => {
     // At rest the shade/brightening exist only as hover: variants — no bare
     // tokens (the regexes reject the `hover:`-prefixed copies via the
     // preceding-space requirement).
-    expect(button.className).not.toMatch(/(?:^| )bg-bg-card\/50/);
+    expect(button.className).not.toMatch(/(?:^| )bg-bg-chrome-raised/);
     expect(button.className).not.toMatch(/(?:^| )text-text-primary/);
 
     act(() => {
@@ -1252,7 +1295,7 @@ describe("held-row continuity while the flyout is open (E1)", () => {
     // Open card ⇒ the held-row cue: the shade + brightening become
     // UNCONDITIONAL classes, so they survive the pointer traveling onto the
     // card (where CSS :hover on the row is lost).
-    expect(button.className).toMatch(/(?:^| )bg-bg-card\/50/);
+    expect(button.className).toMatch(/(?:^| )bg-bg-chrome-raised/);
     expect(button.className).toMatch(/(?:^| )text-text-primary/);
   });
 });
@@ -1392,7 +1435,7 @@ describe("coarse pointer: rest glyph, rail target, and plain status dot", () => 
 
     it("deepens to the selected-tint variant on the selected row (derived from the tint system, no new token)", () => {
       mockCoarsePointer();
-      const rowTints = computeRowTints(DEFAULT_DARK_THEME.palette);
+      const rowTints = computeRowTints(DEFAULT_DARK_THEME.palette, deriveUIColors(DEFAULT_DARK_THEME.palette, "dark").bgChrome);
       const win = makeWindow({ windowId: "@0", index: 0, name: "sel", color: "orange" });
       const props = {
         win,
@@ -1603,7 +1646,7 @@ describe("coarse pointer: rest glyph, rail target, and plain status dot", () => 
             onColorChange={noop}
             onMarkerChange={noop}
             onFlairChange={noop}
-            rowTints={computeRowTints(DEFAULT_DARK_THEME.palette)}
+            rowTints={computeRowTints(DEFAULT_DARK_THEME.palette, deriveUIColors(DEFAULT_DARK_THEME.palette, "dark").bgChrome)}
             rowBorders={computeRowBorders(DEFAULT_DARK_THEME.palette, DEFAULT_DARK_THEME.category)}
             server="srv"
             {...extra}
@@ -1801,5 +1844,184 @@ describe("Watched underbar (the dot carries the flag)", () => {
     cleanup();
     renderRowWithStaleness(makeWindow({ monitored: true }), false);
     expect(screen.getByTestId("status-dot-watched-bar").className).not.toContain("opacity-50");
+  });
+});
+
+
+// A tab's card resolves tab > group > workspace > machine default > gig's
+// built-in and opens the shared chooser; the row marker reflects only a
+// preset set on the tab itself.
+describe("tab card agent preset", () => {
+  const list = [
+    { name: "claude", description: "All on Claude", source: "shipped" },
+    { name: "codex", description: "All on Codex", source: "shipped" },
+    { name: "codex-review", description: "Review on Codex", source: "user" },
+  ];
+
+  beforeEach(() => {
+    resetFlyoutWarmState();
+    resetAgentPresetCache();
+    vi.mocked(loadMachineAgentPresets).mockResolvedValue(list);
+    vi.mocked(loadMachineAgentPresetInfo).mockResolvedValue({ presets: list, machineDefault: "claude" });
+    vi.mocked(getRiffPresets).mockResolvedValue({ riffPresets: [], roles: [], agentPresets: list });
+  });
+  afterEach(() => {
+    resetFlyoutWarmState();
+    vi.unstubAllGlobals();
+  });
+
+  function mockCoarseDarkScheme() {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn().mockImplementation((q: string) => ({
+        matches: ["(pointer: coarse)", "(any-pointer: coarse)"].includes(q) || q === "(prefers-color-scheme: dark)",
+        media: q,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        onchange: null,
+      })),
+    );
+  }
+
+  function renderTabRow(win: WindowInfo, extra: Partial<React.ComponentProps<typeof WindowRow>> = {}) {
+    mockCoarseDarkScheme();
+    return render(
+      <ThemeProvider>
+        <WindowRow
+          win={win}
+          session="alpha"
+          isSelected={false}
+          isDragOver={false}
+          editingWindow={null}
+          editingName=""
+          inputRef={{ current: null }}
+          onSelectWindow={noop}
+          onStartEditing={noop}
+          onWindowNameChange={noop}
+          onRenameKeyDown={noop as React.KeyboardEventHandler<HTMLInputElement>}
+          onRenameBlur={noop}
+          onKillClick={noop}
+          onColorChange={noop}
+          onMarkerChange={noop}
+          onFlairChange={noop}
+          rowTints={computeRowTints(DEFAULT_DARK_THEME.palette, deriveUIColors(DEFAULT_DARK_THEME.palette, "dark").bgChrome)}
+          rowBorders={computeRowBorders(DEFAULT_DARK_THEME.palette, DEFAULT_DARK_THEME.category)}
+          server="srv"
+          onSetAgentPreset={noop}
+          onClearAgentPreset={noop}
+          {...extra}
+        />
+      </ThemeProvider>,
+    );
+  }
+
+  async function openCard(win: WindowInfo, extra: Partial<React.ComponentProps<typeof WindowRow>> = {}) {
+    renderTabRow(win, extra);
+    act(() => {
+      fireEvent.pointerDown(screen.getByTestId("status-rail"), { pointerId: 1, pointerType: "touch" });
+    });
+    await act(async () => {});
+    return screen.getByTestId("row-flyout-card");
+  }
+
+  const tab = (over: Partial<WindowInfo> = {}) => makeWindow({ windowId: "@3", index: 0, name: "build", ...over });
+
+  it("reads the group rung when the tab has none: `codex · from group`, action row present, no clear row", async () => {
+    await openCard(tab(), { groupAgentPreset: "codex", workspaceAgentPreset: "claude" });
+    expect(screen.getByTestId("row-flyout-agent-preset")).toHaveTextContent("agent preset: codex · from group");
+    expect(screen.getByTestId("row-flyout-agent-preset-action")).toHaveTextContent("Agent preset…");
+    expect(screen.queryByTestId("row-flyout-clear-agent-preset-action")).toBeNull();
+  });
+
+  it("falls to the workspace, then gig's machine default, then gig's defaults", async () => {
+    await openCard(tab(), { workspaceAgentPreset: "codex" });
+    expect(screen.getByTestId("row-flyout-agent-preset")).toHaveTextContent("agent preset: codex · from workspace");
+    cleanup();
+    resetFlyoutWarmState();
+    await openCard(tab());
+    expect(screen.getByTestId("row-flyout-agent-preset")).toHaveTextContent("agent preset: claude · machine default");
+    cleanup();
+    resetFlyoutWarmState();
+    vi.mocked(loadMachineAgentPresetInfo).mockResolvedValue({ presets: list });
+    resetAgentPresetCache();
+    await openCard(tab());
+    expect(screen.getByTestId("row-flyout-agent-preset")).toHaveTextContent("agent preset: none · gig's defaults");
+  });
+
+  it("shows the tab's own preset as `set here` and offers the clear row, which clears that tab", async () => {
+    const onClear = vi.fn();
+    await openCard(tab({ agentPreset: "codex-review" }), { groupAgentPreset: "codex", onClearAgentPreset: onClear });
+    expect(screen.getByTestId("row-flyout-agent-preset")).toHaveTextContent("agent preset: codex-review · set here");
+    const clear = screen.getByTestId("row-flyout-clear-agent-preset-action");
+    expect(clear).toHaveTextContent("Clear agent preset");
+    fireEvent.click(clear);
+    expect(onClear).toHaveBeenCalledWith("srv", "alpha", "@3");
+  });
+
+  it("labels an own name gig does not list as unknown and still offers the clear row", async () => {
+    await openCard(tab({ agentPreset: "old-preset" }));
+    expect(screen.getByTestId("row-flyout-agent-preset")).toHaveTextContent("agent preset: old-preset (unknown) · set here");
+    expect(screen.getByTestId("row-flyout-clear-agent-preset-action")).toBeInTheDocument();
+  });
+
+  it("renders none (no preset) for the reserved opt-out", async () => {
+    await openCard(tab({ agentPreset: "none" }), { groupAgentPreset: "codex" });
+    expect(screen.getByTestId("row-flyout-agent-preset")).toHaveTextContent("agent preset: none (no preset) · set here");
+  });
+
+  it("places Agent preset… immediately after Change color…", async () => {
+    await openCard(tab({ agentPreset: "codex-review" }));
+    const actions = screen.getByTestId("row-flyout-actions");
+    expect(actions.children[0]).toHaveTextContent("Change color…");
+    expect(actions.children[1]).toHaveTextContent("Agent preset…codex-review");
+  });
+
+  it("hides the line, the action row and the clear row when gig is not installed", async () => {
+    vi.mocked(loadMachineAgentPresets).mockResolvedValue(undefined);
+    vi.mocked(loadMachineAgentPresetInfo).mockResolvedValue({});
+    await openCard(tab({ agentPreset: "codex-review" }), { groupAgentPreset: "codex" });
+    expect(screen.queryByTestId("row-flyout-agent-preset")).toBeNull();
+    expect(screen.queryByTestId("row-flyout-agent-preset-action")).toBeNull();
+    expect(screen.queryByTestId("row-flyout-clear-agent-preset-action")).toBeNull();
+  });
+
+  it("closes the card, opens the tab chooser with the group-first inherit text, and sends the picked value", async () => {
+    const onSet = vi.fn();
+    await openCard(tab(), { groupAgentPreset: "codex", workspaceAgentPreset: "claude", onSetAgentPreset: onSet });
+    fireEvent.click(screen.getByTestId("row-flyout-agent-preset-action"));
+    expect(screen.queryByTestId("row-flyout-card")).toBeNull();
+    const group = await screen.findByRole("radiogroup", { name: "Agent preset for build" });
+    expect(within(group).getByText("uses codex (from group)")).toBeInTheDocument();
+    await waitFor(() => expect(within(group).getAllByRole("radio")).toHaveLength(5));
+    expect(getRiffPresets).toHaveBeenCalledWith("srv", "alpha");
+    fireEvent.click(within(group).getByRole("radio", { name: /codex-review/ }));
+    expect(onSet).toHaveBeenCalledWith("srv", "alpha", "@3", "codex-review");
+  });
+
+  it("sends null for inherit and `none` for the opt-out", async () => {
+    const onSet = vi.fn();
+    await openCard(tab({ agentPreset: "codex-review" }), { onSetAgentPreset: onSet });
+    fireEvent.click(screen.getByTestId("row-flyout-agent-preset-action"));
+    const group = await screen.findByRole("radiogroup", { name: "Agent preset for build" });
+    await waitFor(() => expect(within(group).getAllByRole("radio")).toHaveLength(5));
+    expect(within(group).getByRole("radio", { name: /codex-review/ })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(within(group).getByRole("radio", { name: /inherit/ }));
+    expect(onSet).toHaveBeenLastCalledWith("srv", "alpha", "@3", null);
+  });
+
+  it("marks the row only when the tab has its own preset", () => {
+    const { unmount } = renderTabRow(tab());
+    expect(screen.queryByTestId("agent-preset-marker")).toBeNull();
+    unmount();
+    renderTabRow(tab({ agentPreset: "codex-review" }), { groupAgentPreset: "codex" });
+    expect(screen.getByTestId("agent-preset-marker")).toHaveTextContent("codex-review");
+  });
+
+  it("does not mark the row for a preset the group or workspace set", () => {
+    renderTabRow(tab(), { groupAgentPreset: "codex", workspaceAgentPreset: "claude" });
+    expect(screen.queryByTestId("agent-preset-marker")).toBeNull();
   });
 });

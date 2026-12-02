@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { LayoutShape } from "@/lib/surface-layout";
+import { layoutRects, type LayoutNode } from "@/lib/surface-layout";
 
 /**
  * Shared top-bar control glyphs (260801-3q1z) — one definition per mirrored
@@ -146,29 +146,6 @@ export function ZoomGlyph() {
   );
 }
 
-/** Promote — square with a left-half divider (lucide panel-left shape): "make
- *  this tile slot A", the ◧ semantics. */
-export function PromoteGlyph() {
-  return (
-    <ControlGlyph name="promote">
-      <rect width="18" height="18" x="3" y="3" rx="2" />
-      <path d="M9 3v18" />
-    </ControlGlyph>
-  );
-}
-
-/** Swap — lucide arrow-left-right, the swap-with-next tile verb. */
-export function SwapGlyph() {
-  return (
-    <ControlGlyph name="swap">
-      <path d="M8 3 4 7l4 4" />
-      <path d="M4 7h16" />
-      <path d="m16 21 4-4-4-4" />
-      <path d="M20 17H4" />
-    </ControlGlyph>
-  );
-}
-
 /** Tile close — bare crossed lines. Deliberately NOT boxed: the boxed
  *  square-x is Close Pane's shape (`ClosePaneBoxedGlyph`), and the two
  *  destructive closes in one header never share a shape (the close-distinction
@@ -214,6 +191,31 @@ export function OpenExternalGlyph() {
   );
 }
 
+/** Web page — lucide file (a page outline with a folded corner), the tab
+ *  strip's neutral fallback when a tab has neither a spinner nor a favicon.
+ *  Hue is the caller's (`text-text-secondary`, or the kind hue in a
+ *  mixed-kind family). */
+export function WebPageGlyph() {
+  return (
+    <ControlGlyph name="web-page">
+      <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+      <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+    </ControlGlyph>
+  );
+}
+
+/** More — lucide ellipsis (three dots), the web tile URL row's ⋯ overflow
+ *  menu trigger. */
+export function MoreGlyph() {
+  return (
+    <ControlGlyph name="more">
+      <circle cx="12" cy="12" r="1" />
+      <circle cx="19" cy="12" r="1" />
+      <circle cx="5" cy="12" r="1" />
+    </ControlGlyph>
+  );
+}
+
 /** Refresh — lucide rotate-cw (circular arrow with a top-right arrowhead),
  *  the in-bar RefreshButton glyph. */
 export function RefreshGlyph() {
@@ -221,6 +223,45 @@ export function RefreshGlyph() {
     <ControlGlyph name="refresh">
       <path d="M21 12a9 9 0 1 1-3-6.7L21 8" />
       <path d="M21 3v5h-5" />
+    </ControlGlyph>
+  );
+}
+
+/** Follow terminal (the code tile header's Follow terminal verb) — a terminal
+ *  prompt whose baseline is a rightward arrow: the editor follows the
+ *  terminal's folder. Placeholder drawing pending a design pass — one-file
+ *  swap. */
+export function FollowTerminalGlyph() {
+  return (
+    <ControlGlyph name="follow-terminal">
+      <path d="m4 7 4 4-4 4" />
+      <path d="M11 19h7" />
+      <path d="m15 16 3 3-3 3" />
+    </ControlGlyph>
+  );
+}
+
+/** Send home — lucide undo-2 (the curving return arrow), a foreign tile's ↩
+ *  verb: the borrowed surface returns to its home tab. */
+export function SendHomeGlyph() {
+  return (
+    <ControlGlyph name="send-home">
+      <path d="M9 14 4 9l5-5" />
+      <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+    </ControlGlyph>
+  );
+}
+
+/** Pop out — a box with an arrow leaving its top-right corner ("the tile
+ *  leaves the layout into its own window"), the tile header's Pop out verb.
+ *  Distinct from OpenExternalGlyph's bare diagonal arrow: the box anchors the
+ *  source tile. */
+export function PopOutGlyph() {
+  return (
+    <ControlGlyph name="pop-out">
+      <path d="M15 3h6v6" />
+      <path d="m21 3-9 9" />
+      <path d="M21 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h6" />
     </ControlGlyph>
   );
 }
@@ -321,49 +362,137 @@ export function ExternalGlyph() {
 }
 
 /**
- * Per-shape preset glyphs (260812-ab5v R9) — the ▦ chip popover's rows and the
- * overflow menu's `Layout: …` rows, one miniaturized arrangement pictogram per
- * preset (spec § Shape presets ASCII, reduced to strokes): dividers split the
- * frame the way the shape splits the center — `split-h` one vertical divider,
- * `row` two, the `main-*` shapes an off-center A boundary plus the B/C divider
- * on A's far side. `single` is the bare frame.
+ * Mini tree glyph (the ▦ chip popover's rows and the overflow menu's
+ * `Layout: …` rows): the layout tree drawn as a tiny rect diagram — one
+ * bordered rect per leaf, positioned from `layoutRects` at the template's own
+ * default sizes (absent override ⇒ the tree's carried sizes, then equal
+ * shares), so the `main-*` templates keep their off-center main split. One
+ * renderer serves every template, plus the chip's single/custom current-state
+ * row (the live tree drawn as-is). `name` keys the kebab-case `data-icon`
+ * test seam (`layout-row`, `layout-main-left`, …).
  */
-export function LayoutShapeGlyph({ shape }: { shape: LayoutShape }) {
+const TREE_GLYPH_BOX = { x: 0, y: 0, w: 14, h: 14 };
+const TREE_GLYPH_GAP_PX = 1;
+
+export function LayoutTreeGlyph({ name, tree }: { name: string; tree: LayoutNode }) {
+  const rects = [...layoutRects(tree, TREE_GLYPH_BOX, undefined, TREE_GLYPH_GAP_PX).values()];
   return (
-    <ControlGlyph name={`layout-${shape}`} viewBox="0 0 14 14" strokeWidth={1.5}>
-      <rect x="1" y="2.5" width="12" height="9" rx="1" />
-      {shape === "split-h" && <line x1="7" y1="2.5" x2="7" y2="11.5" />}
-      {shape === "split-v" && <line x1="1" y1="7" x2="13" y2="7" />}
-      {shape === "row" && (
-        <>
-          <line x1="5" y1="2.5" x2="5" y2="11.5" />
-          <line x1="9" y1="2.5" x2="9" y2="11.5" />
-        </>
-      )}
-      {shape === "col" && (
-        <>
-          <line x1="1" y1="5.5" x2="13" y2="5.5" />
-          <line x1="1" y1="8.5" x2="13" y2="8.5" />
-        </>
-      )}
-      {shape === "main-left" && (
-        <>
-          <line x1="8.5" y1="2.5" x2="8.5" y2="11.5" />
-          <line x1="8.5" y1="7" x2="13" y2="7" />
-        </>
-      )}
-      {shape === "main-right" && (
-        <>
-          <line x1="5.5" y1="2.5" x2="5.5" y2="11.5" />
-          <line x1="1" y1="7" x2="5.5" y2="7" />
-        </>
-      )}
-      {shape === "main-top" && (
-        <>
-          <line x1="1" y1="5.5" x2="13" y2="5.5" />
-          <line x1="7" y1="5.5" x2="7" y2="11.5" />
-        </>
-      )}
+    <span
+      data-icon={`layout-${name}`}
+      aria-hidden="true"
+      className="relative inline-block w-[14px] h-[14px] shrink-0"
+    >
+      {rects.map((r) => (
+        <span
+          key={`${r.x}:${r.y}`}
+          className="absolute rounded-[1px] border border-current"
+          style={{ left: r.x, top: r.y, width: r.w, height: r.h }}
+        />
+      ))}
+    </span>
+  );
+}
+
+/** Paste clipboard (gui header fold) — the lucide clipboard. */
+export function PasteGlyph() {
+  return (
+    <ControlGlyph name="paste">
+      <rect width="8" height="4" x="8" y="2" rx="1" ry="1" />
+      <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+    </ControlGlyph>
+  );
+}
+
+/** Send key… (gui header fold) — the lucide keyboard. */
+export function SendKeyGlyph() {
+  return (
+    <ControlGlyph name="send-key">
+      {/* The ⌥ option symbol the pill carried here — a modifier chord, not a
+          keyboard. A keyboard silhouette is indistinguishable from
+          KeyboardGlyph (capture) at the rendered 14px. */}
+      <path d="M4 17 12 7h8" />
+      <path d="M4 7h4" />
+    </ControlGlyph>
+  );
+}
+
+/** Open terminal (gui header fold) — the lucide terminal (`>_`). */
+export function TerminalGlyph() {
+  return (
+    <ControlGlyph name="terminal">
+      <path d="m4 17 6-6-6-6" />
+      <path d="M12 19h8" />
+    </ControlGlyph>
+  );
+}
+
+/** Open browser (gui header fold) — the lucide globe. */
+export function BrowserGlyph() {
+  return (
+    <ControlGlyph name="browser">
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+      <path d="M2 12h20" />
+    </ControlGlyph>
+  );
+}
+
+/** Toggle stats (gui header fold) — the lucide activity waveform. */
+export function StatsGlyph() {
+  return (
+    <ControlGlyph name="stats">
+      <path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" />
+    </ControlGlyph>
+  );
+}
+
+/** Reconnect (gui header fold) — the lucide rotate-cw. */
+export function ReconnectGlyph() {
+  return (
+    <ControlGlyph name="reconnect">
+      <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+      <path d="M21 3v5h-5" />
+    </ControlGlyph>
+  );
+}
+
+/** More controls (the gui fold's ⚙ pinned block) — the lucide settings gear. */
+export function GearGlyph() {
+  return (
+    <ControlGlyph name="gear">
+      <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+      <circle cx="12" cy="12" r="3" />
+    </ControlGlyph>
+  );
+}
+
+/** Fullscreen (the gui header's ⤢ rail verb) — diagonal outward arrows
+ *  (lucide maximize-2), distinct from the tile-expand ZoomGlyph's corner
+ *  brackets. */
+export function FullscreenGlyph() {
+  return (
+    <ControlGlyph name="fullscreen">
+      <path d="M15 3h6v6" />
+      <path d="M9 21H3v-6" />
+      <path d="m21 3-7 7" />
+      <path d="m3 21 7-7" />
+    </ControlGlyph>
+  );
+}
+
+/** Keyboard (the gui header's capture verb) — a rounded case with two dot
+ *  key rows and a dot · spacebar · dot bottom row symmetric about x=12, all
+ *  three rows on one grid (the dots sit under the outer keys of the first
+ *  row). */
+export function KeyboardGlyph() {
+  return (
+    <ControlGlyph name="keyboard">
+      <rect x="2" y="4" width="20" height="16" rx="2" />
+      <path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01" />
+      <path d="M8 12h.01M12 12h.01M16 12h.01" />
+      <path d="M6 16h.01" />
+      <path d="M9 16h6" />
+      <path d="M18 16h.01" />
     </ControlGlyph>
   );
 }

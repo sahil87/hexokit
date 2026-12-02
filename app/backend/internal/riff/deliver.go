@@ -32,14 +32,14 @@ const (
 )
 
 // taskDeliveryMode decides the delivery mode for a (launcher, task) pair at the
-// composition seam. The gate is launcherCommandName — deliberately naive about
+// composition seam. The gate is LauncherCommandName — deliberately naive about
 // shell grammar (a launcher it cannot positively identify as claude gets typed
 // delivery, the provider-agnostic path).
 func taskDeliveryMode(launcher, task string) deliveryMode {
 	if task == "" {
 		return deliveryNone
 	}
-	if launcherCommandName(launcher) == forkLauncherCommand {
+	if LauncherCommandName(launcher) == forkLauncherCommand {
 		return deliveryPositional
 	}
 	return deliveryTyped
@@ -117,7 +117,10 @@ func (riffInjectTmux) PaneSize(ctx context.Context, paneID, server string) (int,
 // tests substitute a recorder so the spawn paths run without a live tmux.
 var deliverTaskFn = func(ctx context.Context, server, paneID, task string) error {
 	_, err := inject.DeliverWhenReady(ctx, riffInjectTmux{}, server, paneID, inject.Sanitize(task), true, taskEngine, inject.ReadyOpts{
-		State: tmux.PaneAgentState,
+		State: func(ctx context.Context, paneID, server string) (string, error) {
+			state, err := tmux.PaneAgentState(ctx, paneID, server)
+			return state.String(), err
+		},
 	})
 	return err
 }

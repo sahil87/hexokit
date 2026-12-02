@@ -1,22 +1,24 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { Shell } from "./shell";
+import { Shell, STAGE_PADDING_PX, STAGE_COLUMN_GAP_PX } from "./shell";
 import { ChromeProvider } from "@/contexts/chrome-context";
 import { stubMatchMedia } from "@/test-utils/match-media";
+import { _resetForTests as resetOverlayPresence, count as overlayCount } from "@/lib/overlay-presence";
 
-function renderShell(opts: { open?: boolean; mobile?: boolean; sidebarChildren?: ReactNode } = {}) {
+function renderShell(opts: { open?: boolean; mobile?: boolean; sidebarChildren?: ReactNode; sidebarResizeHandle?: ReactNode } = {}) {
   const {
     open = true,
     mobile = false,
     sidebarChildren = <div data-testid="sidebar">SIDEBAR</div>,
+    sidebarResizeHandle,
   } = opts;
   // ChromeProvider initialises sidebarOpen from localStorage. Seed an EXPLICIT
   // preference for both states: with no stored value the default is
   // viewport-dependent (collapsed on mobile), so relying on "absent ⇒ open"
   // would make the mobile-open scenario unreachable. An explicit value pins the
   // state regardless of the mocked viewport.
-  localStorage.setItem("runkit-sidebar-open", open ? "true" : "false");
+  localStorage.setItem("hexokit-sidebar-open", open ? "true" : "false");
   stubMatchMedia((q) =>
     mobile
       ? q.includes("max-width") // mobile width matches
@@ -26,6 +28,7 @@ function renderShell(opts: { open?: boolean; mobile?: boolean; sidebarChildren?:
     <ChromeProvider>
       <Shell
         sidebarChildren={sidebarChildren}
+        sidebarResizeHandle={sidebarResizeHandle}
         bottomBarChildren={<div data-testid="bottombar">BOTTOM</div>}
         statusBarChildren={<div data-testid="statusbar">STATUS</div>}
       >
@@ -83,13 +86,13 @@ describe("Shell", () => {
     expect(stage().style.gridArea).toBe("stage");
     expect(stage().style.gridTemplateAreas).toContain('"sidebar content"');
     expect(stage().style.gridTemplateAreas).toContain('"sidebar bottombar"');
-    expect(stage().style.padding).toBe("6px");
+    expect(stage().style.padding).toBe(`${STAGE_PADDING_PX}px`);
     // No row-gap: grid gaps charge between tracks even at zero track height,
     // so a stage row-gap would sink the content column below the row-spanning
     // sidebar whenever the bottombar row is empty. The footer owns the seam,
     // content-gated (`:has(>*)`), asserted on its class below.
     expect(stage().style.rowGap).toBe("");
-    expect(stage().className).toContain("bg-bg-inset");
+    expect(stage().className).toContain("bg-bg-chrome");
     // The Shell-owned placements: bottom bar in its footer (inside the stage),
     // status bar in the outer row — desktop only.
     const footer = screen.getByTestId("bottombar").parentElement!;
@@ -120,7 +123,49 @@ describe("Shell", () => {
     renderShell({ open: true, mobile: false });
     // Default sidebar width is 220px (from chrome-context).
     expect(stage().style.gridTemplateColumns).toBe("220px 1fr");
-    expect(stage().style.columnGap).toBe("6px");
+    expect(stage().style.columnGap).toBe(`${STAGE_COLUMN_GAP_PX}px`);
+  });
+
+  describe("no sidebar children (the popout posture)", () => {
+    it("collapses the stage to '0 1fr' with no column gap and mounts no aside or resize handle, even with the open preference", () => {
+      renderShell({
+        open: true,
+        mobile: false,
+        sidebarChildren: null,
+        sidebarResizeHandle: <div data-testid="resize-handle">HANDLE</div>,
+      });
+      expect(stage().style.gridTemplateColumns).toBe("0 1fr");
+      expect(stage().style.columnGap).toBe("0px");
+      expect(screen.queryByRole("complementary", { name: "Sidebar" })).not.toBeInTheDocument();
+      expect(screen.queryByTestId("resize-handle")).not.toBeInTheDocument();
+    });
+
+    it("the sidebar chord leaves hexokit-sidebar-open untouched without sidebar children", () => {
+      // jsdom's UA resolves to platform "other", so the registry default for
+      // `sidebar-toggle` is the shifted tier: Shift+Ctrl+KeyB.
+      const pressSidebarChord = () =>
+        fireEvent.keyDown(document.body, { key: "B", code: "KeyB", ctrlKey: true, shiftKey: true });
+
+      renderShell({ open: true, mobile: false, sidebarChildren: null });
+      pressSidebarChord();
+      expect(localStorage.getItem("hexokit-sidebar-open")).toBe("true");
+
+      // The closed-preference posture is the destructive one: an unguarded
+      // chord would flip the shared preference open from the popout.
+      cleanup();
+      localStorage.clear();
+      renderShell({ open: false, mobile: false, sidebarChildren: null });
+      pressSidebarChord();
+      expect(localStorage.getItem("hexokit-sidebar-open")).toBe("false");
+
+      // Control: with sidebar children the same chord writes the preference
+      // (proving the chord matched above and the no-op is the children gate).
+      cleanup();
+      localStorage.clear();
+      renderShell({ open: false, mobile: false });
+      pressSidebarChord();
+      expect(localStorage.getItem("hexokit-sidebar-open")).toBe("true");
+    });
   });
 
   describe("desktop sidebar aside (Shell-owned, 260719-rwqf)", () => {
@@ -132,11 +177,11 @@ describe("Shell", () => {
       expect(aside).toContainElement(screen.getByTestId("sidebar"));
       // It is placed in the stage's `sidebar` grid area.
       expect(aside.style.gridArea).toBe("sidebar");
-      // Card family: rounded, dimmed card border, primary ground — no attached
-      // border-r seam.
-      expect(aside.className).toContain("rounded-md");
-      expect(aside.className).toContain("rk-card-border");
-      expect(aside.className).toContain("bg-bg-primary");
+      // Flush stage: the aside is a flat column of the chrome ground — no
+      // card radius, no card border, no attached border-r seam.
+      expect(aside.className).toContain("bg-bg-chrome");
+      expect(aside.className).not.toContain("rounded-md");
+      expect(aside.className).not.toContain("rk-card-border");
       expect(aside.className).not.toContain("border-r");
     });
 
@@ -148,7 +193,7 @@ describe("Shell", () => {
     });
 
     it("renders a passed sidebarResizeHandle beside the aside, straddling the stage gap", () => {
-      localStorage.setItem("runkit-sidebar-open", "true");
+      localStorage.setItem("hexokit-sidebar-open", "true");
       stubMatchMedia(() => false); // desktop
       render(
         <ChromeProvider>
@@ -172,9 +217,31 @@ describe("Shell", () => {
       expect(handleSlot.parentElement).toBe(stage());
     });
 
+    it("drops the stage column transition while sidebarResizing, restoring it after", () => {
+      localStorage.setItem("hexokit-sidebar-open", "true");
+      stubMatchMedia(() => false); // desktop
+      const tree = (resizing: boolean) => (
+        <ChromeProvider>
+          <Shell
+            sidebarChildren={<div data-testid="sidebar">SIDEBAR</div>}
+            sidebarResizeHandle={<div data-testid="resize-handle">HANDLE</div>}
+            sidebarResizing={resizing}
+          >
+            <main style={{ gridArea: "content" }} data-testid="content">CONTENT</main>
+          </Shell>
+        </ChromeProvider>
+      );
+      const { rerender } = render(tree(true));
+      // A drag writes a width per pointermove; a 150ms tween restarted on each
+      // write would trail the pointer, so the stage snaps for the gesture.
+      expect(stage().style.transition).toBe("none");
+      rerender(tree(false));
+      expect(stage().style.transition).toContain("grid-template-columns 150ms");
+    });
+
     it("does not render sidebarResizeHandle in the mobile overlay", () => {
       // ChromeProvider reads the stored preference; pin open, mock mobile viewport.
-      localStorage.setItem("runkit-sidebar-open", "true");
+      localStorage.setItem("hexokit-sidebar-open", "true");
       stubMatchMedia((q) => q.includes("max-width"));
       render(
         <ChromeProvider>
@@ -211,11 +278,27 @@ describe("Shell", () => {
     const overlay = screen.getByRole("dialog");
     expect(overlay).toBeInTheDocument();
     expect(overlay.getAttribute("aria-modal")).toBe("true");
+    // The drawer paints the chrome material (same surface contract as the
+    // desktop aside), keeping its attached border-r seam.
+    expect(overlay.className).toContain("bg-bg-chrome");
+    expect(overlay.className).not.toContain("bg-bg-primary");
   });
 
   it("does not render the mobile overlay when sidebarOpen is false", () => {
     renderShell({ open: false, mobile: true });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("the mobile drawer registers as a modal overlay while open; the desktop sidebar never does", () => {
+    resetOverlayPresence();
+    const mobile = renderShell({ open: true, mobile: true });
+    expect(overlayCount("modal")).toBe(1);
+    mobile.unmount();
+    expect(overlayCount("modal")).toBe(0);
+
+    renderShell({ open: true, mobile: false });
+    expect(screen.getByRole("complementary", { name: "Sidebar" })).toBeInTheDocument();
+    expect(overlayCount("modal")).toBe(0);
   });
 
   describe("mobile drawer focus trap", () => {

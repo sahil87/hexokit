@@ -13,6 +13,7 @@ func TestSessionRole(t *testing.T) {
 	}{
 		{"fabKit", SessionRoleUser},
 		{"_rk-pin-42", SessionRolePin},
+		{"_rk-iso-5", SessionRoleIso},
 		{"_rk-ctl", SessionRoleControl},
 		{"_rk-operator", SessionRoleOperator},
 		{"_rk-future-thing", SessionRoleReserved},
@@ -28,9 +29,41 @@ func TestSessionRole(t *testing.T) {
 }
 
 // factsLine builds one sessionListFormat line: name, grouped, group,
-// group_size, color, windows, flair, id, path.
+// group_size, color, windows, flair, id, agent preset, path.
 func factsLine(name, grouped, group, groupSize, windows, id, path string) string {
-	return strings.Join([]string{name, grouped, group, groupSize, "", windows, "", id, path}, listDelim)
+	return strings.Join([]string{name, grouped, group, groupSize, "", windows, "", id, "", path}, listDelim)
+}
+
+// TestSessionListFormatFields pins the shared 10-field shape: the agent preset
+// precedes the free-form session_path, which stays last.
+func TestSessionListFormatFields(t *testing.T) {
+	fields := strings.Split(sessionListFormat(), listDelim)
+	if len(fields) != 10 {
+		t.Fatalf("sessionListFormat has %d fields, want 10", len(fields))
+	}
+	if fields[8] != "#{"+SessionAgentPresetOption+"}" || fields[9] != "#{session_path}" {
+		t.Errorf("fields[8:] = %q, want agent preset then session_path", fields[8:])
+	}
+}
+
+func TestParseSessions_agentPreset(t *testing.T) {
+	line := strings.Join([]string{"proj", "0", "", "0", "", "2", "", "$1", "codex-review", "/p"}, listDelim)
+	got := parseSessions([]string{line})
+	if len(got) != 1 || got[0].AgentPreset != "codex-review" || got[0].Path != "/p" {
+		t.Fatalf("parseSessions = %+v, want agent preset codex-review and path /p", got)
+	}
+	unset := strings.Join([]string{"proj", "0", "", "0", "", "2", "", "$1", "", "/p"}, listDelim)
+	if got := parseSessions([]string{unset}); got[0].AgentPreset != "" {
+		t.Errorf("unset option = %q, want empty", got[0].AgentPreset)
+	}
+}
+
+func TestBuildSessionFacts_pathWithPreset(t *testing.T) {
+	line := strings.Join([]string{"proj", "0", "", "0", "", "2", "", "$1", "claude", "/p"}, listDelim)
+	got := buildSessionFacts([]string{line}, nil)
+	if len(got) != 1 || got[0].Path != "/p" {
+		t.Fatalf("buildSessionFacts = %+v, want path /p", got)
+	}
 }
 
 // TestBuildSessionFacts covers the fold in one fixture: user rows follow the
@@ -45,6 +78,7 @@ func TestBuildSessionFacts(t *testing.T) {
 		factsLine("devshell", "1", "devshell", "2", "3", "$3", "/home/y"),
 		factsLine("devshell-82", "1", "devshell", "2", "3", "$4", "/home/y"),
 		factsLine("_rk-pin-42", "0", "", "0", "1", "$5", "/home/x"),
+		factsLine("_rk-iso-7", "0", "", "0", "1", "$8", "/home/x"),
 		factsLine("_rk-operator", "0", "", "0", "1", "$6", "/home/x"),
 		factsLine("_rk-future", "0", "", "0", "1", "$7", "/home/x"),
 	}
@@ -60,6 +94,7 @@ func TestBuildSessionFacts(t *testing.T) {
 		{Name: "_rk-ctl", Role: SessionRoleControl, Attached: 0, Windows: 15, Path: "/home/x", Grouped: true},
 		{Name: "devshell", Role: SessionRoleUser, Attached: 1, Windows: 3, Path: "/home/y", Grouped: true},
 		{Name: "_rk-pin-42", Role: SessionRolePin, Attached: 0, Windows: 1, Path: "/home/x", Grouped: false},
+		{Name: "_rk-iso-7", Role: SessionRoleIso, Attached: 0, Windows: 1, Path: "/home/x", Grouped: false},
 		{Name: "_rk-operator", Role: SessionRoleOperator, Attached: 0, Windows: 1, Path: "/home/x", Grouped: false},
 		{Name: "_rk-future", Role: SessionRoleReserved, Attached: 0, Windows: 1, Path: "/home/x", Grouped: false},
 	}

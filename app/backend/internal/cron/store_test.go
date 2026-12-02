@@ -267,133 +267,6 @@ func TestAddEntryCap(t *testing.T) {
 	}
 }
 
-// roleTickSpec is the EnsureRoleEntry test fixture: a role-target entry in the
-// operator-tick shape (the production caller's spec).
-func roleTickSpec() Entry {
-	return Entry{
-		Name:     "operator tick",
-		Schedule: Schedule{Kind: ScheduleBackoff, Min: Duration{time.Minute}, Max: Duration{30 * time.Minute}},
-		Target:   Target{Kind: TargetRole, Role: RoleOperator},
-		Payload:  "operator tick",
-		Deliver:  DeliverImmediate,
-		IfAbsent: IfAbsentRespawn,
-		Respawn:  []string{"rk", "operator", "-L", "{server}"},
-		Pinned:   true,
-	}
-}
-
-// TestEnsureRoleEntryRejectsNonRoleSpec: a spec that does not target a
-// concrete role is an error and plants nothing — the (kind, role) pair is the
-// idempotency key, so a caller bug must surface at the call, not as a silent
-// seed the scan can never match.
-func TestEnsureRoleEntryRejectsNonRoleSpec(t *testing.T) {
-	dir := t.TempDir()
-	for _, spec := range []Entry{
-		{Target: Target{Kind: TargetSession, Session: "s1"}},
-		{Target: Target{Kind: TargetRole}},
-	} {
-		if _, _, err := EnsureRoleEntry(dir, "dev", spec); err == nil {
-			t.Errorf("EnsureRoleEntry(%+v) err = nil, want a role-target validation error", spec.Target)
-		}
-	}
-	entries, diags := LoadEntries(filepath.Join(dir, "dev.yaml"))
-	if len(entries) != 0 || len(diags) != 0 {
-		t.Errorf("entries=%v diags=%v, want nothing planted by a rejected spec", entries, diags)
-	}
-}
-
-// TestEnsureRoleEntrySeedsOnEmpty: an absent entry file gains exactly one
-// entry with the spec's fields and created=true.
-func TestEnsureRoleEntrySeedsOnEmpty(t *testing.T) {
-	dir := t.TempDir()
-	entry, created, err := EnsureRoleEntry(dir, "dev", roleTickSpec())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !created {
-		t.Error("created = false, want true on an empty file")
-	}
-	if len(entry.ID) != 4 {
-		t.Errorf("id = %q, want an Add-assigned 4-char id", entry.ID)
-	}
-	entries, diags := LoadEntries(filepath.Join(dir, "dev.yaml"))
-	if len(diags) != 0 || len(entries) != 1 {
-		t.Fatalf("reload: entries=%v diags=%v, want exactly one entry", entries, diags)
-	}
-	if !reflect.DeepEqual(entries[0], entry) {
-		t.Errorf("round trip mismatch:\n got %+v\nwant %+v", entries[0], entry)
-	}
-}
-
-// TestEnsureRoleEntryIdempotentAndNeverMutates: a second call returns the
-// existing entry unmodified with created=false — including after the user has
-// edited it (muted, renamed, payload changed). The role target is the whole
-// idempotency key; no field value is reconciled.
-func TestEnsureRoleEntryIdempotentAndNeverMutates(t *testing.T) {
-	dir := t.TempDir()
-	first, created, err := EnsureRoleEntry(dir, "dev", roleTickSpec())
-	if err != nil || !created {
-		t.Fatalf("seed: entry=%+v created=%v err=%v", first, created, err)
-	}
-
-	// The user edits the seeded entry (mute + rename + new payload).
-	if ok, err := SetMuted(dir, "dev", first.ID, true); err != nil || !ok {
-		t.Fatalf("SetMuted: ok=%v err=%v", ok, err)
-	}
-	path := filepath.Join(dir, "dev.yaml")
-	before, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	edited := strings.Replace(string(before), "operator tick", "user renamed tick", 1)
-	if err := os.WriteFile(path, []byte(edited), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	before, _ = os.ReadFile(path)
-
-	second, created, err := EnsureRoleEntry(dir, "dev", roleTickSpec())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if created {
-		t.Error("created = true on re-seed, want false")
-	}
-	if second.ID != first.ID || !second.Muted || second.Name != "user renamed tick" {
-		t.Errorf("returned entry = %+v, want the user's edited entry as-is", second)
-	}
-	after, _ := os.ReadFile(path)
-	if string(before) != string(after) {
-		t.Error("re-seed rewrote the entry file — a user's edit must never be reconciled away")
-	}
-}
-
-// TestEnsureRoleEntryRoleScoped: the match keys on the role VALUE, not the
-// target kind — an entry targeting a different role does not count as seeded
-// (generality pin: only RoleOperator is defined today, so this uses a
-// synthetic second role to prove the key is (kind, role), never kind alone).
-func TestEnsureRoleEntryRoleScoped(t *testing.T) {
-	dir := t.TempDir()
-	other := roleTickSpec()
-	other.Target.Role = "sentinel"
-	if _, err := Add(dir, "dev", other); err != nil {
-		t.Fatal(err)
-	}
-	entry, created, err := EnsureRoleEntry(dir, "dev", roleTickSpec())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !created {
-		t.Error("created = false with only a sentinel-role entry present, want true")
-	}
-	if entry.Target.Role != RoleOperator {
-		t.Errorf("seeded role = %q, want %q", entry.Target.Role, RoleOperator)
-	}
-	entries, _ := LoadEntries(filepath.Join(dir, "dev.yaml"))
-	if len(entries) != 2 {
-		t.Errorf("entries = %d, want both the sentinel and the seeded operator entry", len(entries))
-	}
-}
-
 // TestMuteWriteRules is the lease write matrix: a lease replaces an indefinite
 // flag; an indefinite mute replaces a lease; unmuting clears both; all through
 // the atomic read-modify-write, and a corrupt file refuses to mutate.
@@ -470,145 +343,6 @@ func TestMuteWriteRules(t *testing.T) {
 			t.Fatal("SetMuteLease over a corrupt file succeeded")
 		}
 	})
-}
-
-// TestEnsureRoleEntryNarrowUpgrade: an old-shape seeded entry (retired keys,
-// no respawn argv, user-tuned max and muted) gains ONLY the spec's respawn
-// argv on re-seed — tuning stays, retired keys drop out on the marshal, and
-// the call reports created=false.
-func TestEnsureRoleEntryNarrowUpgrade(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "dev.yaml")
-	oldShape := `
-entries:
-  - id: a3f9
-    name: operator tick
-    schedule: { kind: backoff, anchor: idle, min: 60s, max: 45m }
-    target: { kind: role, role: operator }
-    payload: "operator tick"
-    deliver: immediate
-    if_absent: respawn
-    suppress_while: [operator-loop-fresh, nothing-tracked]
-    muted: true
-    pinned: true
-`
-	if err := os.WriteFile(path, []byte(oldShape), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	entry, created, err := EnsureRoleEntry(dir, "dev", roleTickSpec())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if created {
-		t.Error("created = true on an upgrade, want false")
-	}
-	if !reflect.DeepEqual(entry.Respawn, []string{"rk", "operator", "-L", "{server}"}) {
-		t.Errorf("returned respawn = %v", entry.Respawn)
-	}
-
-	entries, diags := LoadEntries(path)
-	if len(diags) != 0 || len(entries) != 1 {
-		t.Fatalf("reload: entries=%v diags=%v", entries, diags)
-	}
-	got := entries[0]
-	if !reflect.DeepEqual(got.Respawn, []string{"rk", "operator", "-L", "{server}"}) {
-		t.Errorf("respawn = %v, want the spec argv", got.Respawn)
-	}
-	// User tuning survives: max 45m, muted true, and nothing else was touched.
-	if got.Schedule.Max.Duration != 45*time.Minute || !got.Muted || !got.Pinned || got.Name != "operator tick" {
-		t.Errorf("tuning lost: %+v", got)
-	}
-	data, _ := os.ReadFile(path)
-	for _, retired := range []string{"anchor", "suppress_while"} {
-		if strings.Contains(string(data), retired) {
-			t.Errorf("file still carries retired key %q:\n%s", retired, data)
-		}
-	}
-}
-
-// TestEnsureRoleEntryNoUpgradeWhenRespawnPresent: a matched entry that already
-// carries a respawn argv is a pure no-op — the file is byte-identical after
-// the call.
-func TestEnsureRoleEntryNoUpgradeWhenRespawnPresent(t *testing.T) {
-	dir := t.TempDir()
-	if _, created, err := EnsureRoleEntry(dir, "dev", roleTickSpec()); err != nil || !created {
-		t.Fatalf("seed: created=%v err=%v", created, err)
-	}
-	path := filepath.Join(dir, "dev.yaml")
-	before, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, created, err := EnsureRoleEntry(dir, "dev", roleTickSpec()); err != nil || created {
-		t.Fatalf("re-seed: created=%v err=%v", created, err)
-	}
-	after, _ := os.ReadFile(path)
-	if string(before) != string(after) {
-		t.Error("re-seed rewrote a file whose entry already carries respawn")
-	}
-}
-
-// roleTickSpecWithDebounce is roleTickSpec carrying a wake_on debounce, the
-// shape the operator seed has.
-func roleTickSpecWithDebounce(d time.Duration) Entry {
-	spec := roleTickSpec()
-	spec.WakeOn = &WakeOn{Event: WakeAgentStateChange, Scope: WakeScopeServer, Debounce: Duration{d}}
-	return spec
-}
-
-// TestEnsureRoleEntryDebounceBackfill: a matched entry whose wake_on debounce
-// is below the spec's is raised to it in one save; every other field survives.
-func TestEnsureRoleEntryDebounceBackfill(t *testing.T) {
-	dir := t.TempDir()
-	if _, created, err := EnsureRoleEntry(dir, "dev", roleTickSpecWithDebounce(10*time.Second)); err != nil || !created {
-		t.Fatalf("seed: created=%v err=%v", created, err)
-	}
-	path := filepath.Join(dir, "dev.yaml")
-	if ok, err := SetMuted(dir, "dev", mustOnlyEntry(t, path).ID, true); err != nil || !ok {
-		t.Fatal("mute the seeded entry (user tuning to survive)")
-	}
-
-	entry, created, err := EnsureRoleEntry(dir, "dev", roleTickSpecWithDebounce(60*time.Second))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if created {
-		t.Error("created = true on an upgrade, want false")
-	}
-	if entry.WakeOn == nil || entry.WakeOn.Debounce.Duration != 60*time.Second {
-		t.Errorf("returned debounce = %+v, want 60s", entry.WakeOn)
-	}
-	got := mustOnlyEntry(t, path)
-	if got.WakeOn == nil || got.WakeOn.Debounce.Duration != 60*time.Second {
-		t.Errorf("persisted debounce = %+v, want 60s", got.WakeOn)
-	}
-	if !got.Muted || got.WakeOn.Event != WakeAgentStateChange || got.WakeOn.Scope != WakeScopeServer || !got.Pinned {
-		t.Errorf("tuning lost: %+v", got)
-	}
-}
-
-// TestEnsureRoleEntryNoDebounceDowngrade: a debounce at or above the spec's is
-// the user's — the file is byte-identical after the call.
-func TestEnsureRoleEntryNoDebounceDowngrade(t *testing.T) {
-	dir := t.TempDir()
-	if _, created, err := EnsureRoleEntry(dir, "dev", roleTickSpecWithDebounce(5*time.Minute)); err != nil || !created {
-		t.Fatalf("seed: created=%v err=%v", created, err)
-	}
-	path := filepath.Join(dir, "dev.yaml")
-	before, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, d := range []time.Duration{60 * time.Second, 5 * time.Minute} {
-		if _, created, err := EnsureRoleEntry(dir, "dev", roleTickSpecWithDebounce(d)); err != nil || created {
-			t.Fatalf("re-seed(%v): created=%v err=%v", d, created, err)
-		}
-		after, _ := os.ReadFile(path)
-		if string(before) != string(after) {
-			t.Errorf("re-seed(%v) rewrote a file whose debounce is already ≥ spec", d)
-		}
-	}
 }
 
 // TestUpdateMergesFields: an apply that sets Schedule and Deliver leaves every
@@ -758,4 +492,81 @@ func mustOnlyEntry(t *testing.T, path string) Entry {
 		t.Fatalf("reload: entries=%v diags=%v", entries, diags)
 	}
 	return entries[0]
+}
+
+func TestLoadEntriesMixedLoopFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "dev.yaml")
+	content := `
+entries:
+  - id: lp01
+    run: operator-loop
+    payload: "should not be here"
+    schedule: { kind: backoff, min: 3m, max: 24m }
+  - id: lp02
+    run: operator-loop
+    schedule: { kind: backoff, min: 3m, max: 24m }
+  - id: a3f9
+    schedule: { kind: every, interval: 1h }
+    target: { kind: pane, pane: "%12" }
+    payload: "tick"
+`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	entries, diags := LoadEntries(path)
+	if len(entries) != 2 || entries[0].ID != "lp02" || entries[1].ID != "a3f9" {
+		t.Fatalf("entries = %+v", entries)
+	}
+	if len(diags) != 1 || diags[0].Reason != "entry-invalid" || diags[0].EntryID != "lp01" {
+		t.Fatalf("diags = %+v", diags)
+	}
+}
+
+func TestAddLoopEntryOnePerServer(t *testing.T) {
+	dir := t.TempDir()
+	loop := Entry{Run: RunOperatorLoop, Name: "operator loop", Pinned: true,
+		Schedule:  Schedule{Kind: ScheduleBackoff, Min: Duration{3 * time.Minute}, Max: Duration{24 * time.Minute}},
+		CreatedBy: CreatedBy{At: 1}}
+	first, err := Add(dir, "dev", loop)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Add(dir, "dev", loop); err == nil || !strings.Contains(err.Error(), first.ID) {
+		t.Fatalf("second loop Add err = %v, want refusal naming %s", err, first.ID)
+	}
+	// A typed entry still adds beside it, and a loop entry on another server.
+	if _, err := Add(dir, "dev", Entry{Schedule: Schedule{Kind: ScheduleEvery, Interval: Duration{time.Hour}},
+		Target: Target{Kind: TargetPane, Pane: "%1"}, Payload: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Add(dir, "other", loop); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLoopEntryMutationsWork(t *testing.T) {
+	dir := t.TempDir()
+	e, err := Add(dir, "dev", Entry{Run: RunOperatorLoop,
+		Schedule: Schedule{Kind: ScheduleBackoff, Min: Duration{3 * time.Minute}, Max: Duration{24 * time.Minute}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := SetMuted(dir, "dev", e.ID, true); err != nil || !ok {
+		t.Fatalf("mute: %v %v", ok, err)
+	}
+	if ok, err := SetPinned(dir, "dev", e.ID, true); err != nil || !ok {
+		t.Fatalf("pin: %v %v", ok, err)
+	}
+	got, ok, err := Update(dir, "dev", e.ID, func(m *Entry) {
+		m.Schedule = Schedule{Kind: ScheduleBackoff, Min: Duration{time.Minute}, Max: Duration{10 * time.Minute}}
+	})
+	if err != nil || !ok || got.Schedule.Min.Duration != time.Minute || !got.IsLoop() {
+		t.Fatalf("edit: %+v %v %v", got, ok, err)
+	}
+	if _, _, err := Update(dir, "dev", e.ID, func(m *Entry) { m.Payload = "x" }); err == nil {
+		t.Error("edit adding a payload to a loop entry must fail validation")
+	}
+	if ok, err := Remove(dir, "dev", e.ID); err != nil || !ok {
+		t.Fatalf("rm: %v %v", ok, err)
+	}
 }

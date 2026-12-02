@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ProjectSession, WindowInfo } from "@/types";
 import type { Layout, SurfaceKind } from "@/lib/surface-layout";
+import type { GuiPaletteAction } from "@/lib/palette/gui";
+import type { GuiQuality } from "@/lib/gui-posture";
 
 /**
  * TopBar slot context — the prop-delivery channel for the single persistent
@@ -37,11 +39,6 @@ export type TopBarSlot = {
   server: string;
   onNavigate: (windowId: string) => void;
   onToggleSidebar: () => void;
-  onCreateWindow: (session: string) => void;
-  /** Open the spawn-agent dialog for a session (260713-sbk1). Registered by
-   *  `AppShell` on terminal/root routes; the window-switcher `+ New Agent` item
-   *  calls it. Absent (undefined) → the dropdown renders no `+ New Agent`. */
-  onSpawnAgent?: (session: string) => void;
   /** Board-mode metadata (registered by `BoardPage`; absent otherwise). */
   paneCount?: number;
   serverCount?: number;
@@ -69,7 +66,7 @@ export type TopBarSlot = {
   onToggleAutofit?: () => void;
   /** Terminal-mode surface-toggle group data: the tile surfaces the current
    *  window offers (`tty` first) plus a mode discriminant — TOGGLE (desktop:
-   *  the OPEN tiles (the resolved layout's `order`) and the shared toggle
+   *  the OPEN tiles (the resolved layout's leaves) and the shared toggle
    *  mutation (unlit → `addSurface`, lit → `closeSurface`)) or SWITCH (mobile:
    *  the VISIBLE tile and the switch-to-tile verb). Registered by `AppShell`
    *  on terminal routes (switch mode additionally gated on ≥2 shown surfaces);
@@ -80,6 +77,15 @@ export type TopBarSlot = {
         available: SurfaceKind[];
         open: SurfaceKind[];
         onToggle: (surface: SurfaceKind) => void;
+        /** The size-floor add gate — false disables the unlit buttons. */
+        canAdd: boolean;
+        /** Away predicate: the surface's slot is live in another tab. */
+        away?: (surface: SurfaceKind) => boolean;
+        /** Popped predicate: the surface's close-target leaf is popped out
+         *  for this viewer — the button carries a popped marker, and the
+         *  toggle reveals/hides the popped placeholder instead of closing
+         *  the tile. */
+        popped?: (surface: SurfaceKind) => boolean;
       }
     | {
         mode: "switch";
@@ -87,12 +93,28 @@ export type TopBarSlot = {
         active: SurfaceKind;
         onSwitch: (surface: SurfaceKind) => void;
       };
+  /** The gui header fold's mobile bottom rung: the top bar pins the `⚙` block
+   *  beside the mobile switch group while the visible mobile surface is gui
+   *  (the gate lives in TopBar). Registered by `AppShell` on terminal routes;
+   *  absent → no block. */
+  guiToolbar?: {
+    actions: GuiPaletteAction[];
+    quality: GuiQuality;
+    visible: boolean;
+    onVisibleChange: (visible: boolean) => void;
+  };
   /** Surface-layout machinery (260812-ab5v R9), registered by `AppShell` on the
    *  terminal route: the RESOLVED layout + the single user-mutation path
    *  (`applyLayout`). Feed the top bar's ▦ Layout chip. Absent on non-terminal
    *  routes (BoardPage does not register them) → no chip. */
   layout?: Layout;
   onApplyLayout?: (next: Layout) => void;
+  /** True while this viewer has a tile of the layout popped out: the ▦
+   *  template cycle (chip + menu rows) renders DISABLED — a template rebuilds
+   *  from the current slot order, and running one over the viewer's reduced
+   *  render would strand the popped leaf (spec surface-layout.md § Verbs →
+   *  Pop out). */
+  layoutTemplatesDisabled?: boolean;
 } | null;
 
 type TopBarSlotContextValue = {
@@ -106,6 +128,25 @@ type TopBarSlotContextValue = {
    */
   notFound: boolean;
   setNotFound: (notFound: boolean) => void;
+  /**
+   * The popout chrome mode (spec surface-layout.md § Verbs → Pop out): set by
+   * `AppShell` while the terminal route renders the `?pop=` popout posture —
+   * the root layout drops the persistent TopBar, the quake terminal, and the
+   * command palette for a chrome-less one-tile window. A bare boolean like
+   * `notFound`: the payload-dependent validity/ever-seen decision lives in
+   * AppShell, and the chrome must not flip back when the popout's window dies
+   * (the ended "Window closed" state is chrome-less too).
+   */
+  popout: boolean;
+  setPopout: (popout: boolean) => void;
+  /**
+   * The popout window's title (tab name + number, session, server — set by
+   * `AppShell` beside `popout`). The desktop shell hides its native titlebar,
+   * so the shell titlebar strip is the visible title bar: in a popout it
+   * shows this instead of the host name. Null outside the posture.
+   */
+  popoutTitle: string | null;
+  setPopoutTitle: (title: string | null) => void;
 };
 
 const TopBarSlotContext = createContext<TopBarSlotContextValue | null>(null);
@@ -118,6 +159,8 @@ const TopBarSlotContext = createContext<TopBarSlotContextValue | null>(null);
 export function TopBarSlotProvider({ children }: { children: React.ReactNode }) {
   const [slot, setSlotState] = useState<TopBarSlot>(null);
   const [notFound, setNotFoundState] = useState(false);
+  const [popout, setPopoutState] = useState(false);
+  const [popoutTitle, setPopoutTitleState] = useState<string | null>(null);
 
   // Keep the dispatchers referentially stable so registering pages can pass
   // them straight into a `useEffect` dep list without retriggering every
@@ -130,6 +173,14 @@ export function TopBarSlotProvider({ children }: { children: React.ReactNode }) 
   if (!setNotFoundRef.current) {
     setNotFoundRef.current = (next: boolean) => setNotFoundState(next);
   }
+  const setPopoutRef = useRef<((popout: boolean) => void) | null>(null);
+  if (!setPopoutRef.current) {
+    setPopoutRef.current = (next: boolean) => setPopoutState(next);
+  }
+  const setPopoutTitleRef = useRef<((title: string | null) => void) | null>(null);
+  if (!setPopoutTitleRef.current) {
+    setPopoutTitleRef.current = (next: string | null) => setPopoutTitleState(next);
+  }
 
   const value = useMemo<TopBarSlotContextValue>(
     () => ({
@@ -137,8 +188,12 @@ export function TopBarSlotProvider({ children }: { children: React.ReactNode }) 
       setSlot: setSlotRef.current!,
       notFound,
       setNotFound: setNotFoundRef.current!,
+      popout,
+      setPopout: setPopoutRef.current!,
+      popoutTitle,
+      setPopoutTitle: setPopoutTitleRef.current!,
     }),
-    [slot, notFound],
+    [slot, notFound, popout, popoutTitle],
   );
 
   return (
@@ -192,6 +247,32 @@ export function useSignalTopBarNotFound(): void {
   }, [setNotFound]);
 }
 
+/** Read whether the terminal route is rendering the chrome-less popout
+ *  posture — the root layout drops the persistent TopBar, the quake terminal,
+ *  and the command palette while set. Throws outside a provider. */
+export function useTopBarPopout(): boolean {
+  const ctx = useContext(TopBarSlotContext);
+  if (!ctx) {
+    throw new Error("useTopBarPopout must be used within TopBarSlotProvider");
+  }
+  return ctx.popout;
+}
+
+/** Publish the popout chrome mode (AppShell, on the terminal route) — the
+ *  `useSignalTopBarNotFound` pattern: set on every posture flip, cleared on
+ *  unmount. */
+export function useRegisterTopBarPopout(popout: boolean): void {
+  const ctx = useContext(TopBarSlotContext);
+  if (!ctx) {
+    throw new Error("useRegisterTopBarPopout must be used within TopBarSlotProvider");
+  }
+  const { setPopout } = ctx;
+  useEffect(() => {
+    setPopout(popout);
+    return () => setPopout(false);
+  }, [setPopout, popout]);
+}
+
 /**
  * Register a page's TopBar props into the slot (last-writer-wins) and clear
  * them on unmount. Call once per page from its render body — the effect
@@ -213,4 +294,28 @@ export function useRegisterTopBarSlot(slot: NonNullable<TopBarSlot>): void {
     setSlot(slot);
     return () => setSlot(null);
   }, [setSlot, slot]);
+}
+
+/** Read the popout window's title (null outside the popout posture) — the
+ *  shell titlebar strip's label in a popout. Throws outside a provider. */
+export function useTopBarPopoutTitle(): string | null {
+  const ctx = useContext(TopBarSlotContext);
+  if (!ctx) {
+    throw new Error("useTopBarPopoutTitle must be used within TopBarSlotProvider");
+  }
+  return ctx.popoutTitle;
+}
+
+/** Publish the popout window's title (AppShell, beside
+ *  `useRegisterTopBarPopout`): set on every change, cleared on unmount. */
+export function useRegisterTopBarPopoutTitle(title: string | undefined): void {
+  const ctx = useContext(TopBarSlotContext);
+  if (!ctx) {
+    throw new Error("useRegisterTopBarPopoutTitle must be used within TopBarSlotProvider");
+  }
+  const { setPopoutTitle } = ctx;
+  useEffect(() => {
+    setPopoutTitle(title ?? null);
+    return () => setPopoutTitle(null);
+  }, [setPopoutTitle, title]);
 }

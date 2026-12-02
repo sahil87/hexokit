@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"os"
 	"os/user"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -19,9 +21,14 @@ import (
 	"rk/internal/config"
 	"rk/internal/cron"
 	"rk/internal/daemon"
+	"rk/internal/daemon/autostart"
+	"rk/internal/fabsysconfig"
+	"rk/internal/gigsettings"
 	"rk/internal/gui"
 	"rk/internal/mcp"
 	"rk/internal/metrics"
+	"rk/internal/openaimcp"
+	"rk/internal/operatorloop"
 	"rk/internal/ports"
 	"rk/internal/prstatus"
 	"rk/internal/riff"
@@ -70,6 +77,13 @@ type TmuxOps interface {
 	SelectWindowInSession(session, windowID, server string) error
 	ListWindows(ctx context.Context, session, server string) ([]tmux.WindowInfo, error)
 	ResolveWindowSession(ctx context.Context, server, windowID string) (string, error)
+	// EnsureIsoSession returns (creating on demand) the window's single-window
+	// isolated relay session `_rk-iso-<id>` for an `open` op with isolate:true
+	// (see tmux.EnsureIsoSession); SessionClientCount backs the attach-failure
+	// rollback, which kills a freshly ensured iso session only when no other
+	// isolated viewer is attached to it.
+	EnsureIsoSession(ctx context.Context, server, windowID string) (string, error)
+	SessionClientCount(ctx context.Context, server, session string) (int, error)
 	// ActiveWindowID reads the session's post-select active window id (@N);
 	// handleWindowSelect composes its response body from it, falling back to
 	// the requested id when the read fails.
@@ -80,8 +94,19 @@ type TmuxOps interface {
 	KillActivePane(windowID, server string) error
 	SetSessionColor(session string, colorValue string, server string) error
 	UnsetSessionColor(session string, server string) error
-	SetSessionFlair(session string, flair string, server string) error
+	SetSessionFlair(session string, flair validate.Flair, server string) error
 	UnsetSessionFlair(session string, server string) error
+	// Group/workspace agent presets (@rk_ses_agent_preset / @rk_srv_agent_preset).
+	// The Get* readers back the spawn dialog's inherited value; unset reads "".
+	SetSessionAgentPreset(session string, name string, server string) error
+	UnsetSessionAgentPreset(session string, server string) error
+	GetSessionAgentPreset(ctx context.Context, server, session string) (string, error)
+	SetServerAgentPreset(ctx context.Context, server, name string) error
+	UnsetServerAgentPreset(ctx context.Context, server string) error
+	GetServerAgentPreset(ctx context.Context, server string) (string, error)
+	// Tab agent preset (@rk_win_agent_preset).
+	SetWindowAgentPreset(ctx context.Context, server, windowID, name string) error
+	UnsetWindowAgentPreset(ctx context.Context, server, windowID string) error
 	SetWindowColor(windowID string, colorValue string, server string) error
 	UnsetWindowColor(windowID, server string) error
 	ListServers(ctx context.Context) ([]string, error)
@@ -91,6 +116,10 @@ type TmuxOps interface {
 	SetWindowOption(ctx context.Context, windowID, server, option, value string) error
 	UnsetWindowOption(ctx context.Context, windowID, server, option string) error
 	SetWindowOptions(ctx context.Context, windowID, server string, ops []tmux.WindowOptionOp) error
+	// SetWindowLayouts writes several windows' @rk_win_layout in ONE
+	// \;-chained invocation — the borrow/return two-tab write (pairs apply in
+	// slice order; the holder's removal comes first).
+	SetWindowLayouts(ctx context.Context, server string, pairs []tmux.WindowLayoutWrite) error
 	// ClearWindowRoleExceptOnServer is the server-scoped @rk_win_role radio clear:
 	// it unsets the role option on every window of the server except
 	// keepWindowID (see tmux.ClearWindowRoleExcept) and returns the cleared
@@ -198,6 +227,13 @@ type Server struct {
 	riff     RiffEngine
 	wt       WtOps
 	hostname string
+	// fabSys wraps the fab CLI for /api/fab-config. Nil means "the real fab
+	// binary" (fabSysClient builds it lazily); tests inject a Client over a
+	// fake runner so no fab write can reach the developer's real config.
+	fabSys *fabsysconfig.Client
+	// gigSettings wraps the gig CLI for /api/gig/*. Nil means "the real gig
+	// binary" (gigSettingsClient builds it lazily).
+	gigSettings *gigsettings.Client
 	// sshUser is the username the daemon runs as (os/user.Current at startup,
 	// or SetSSHUser in tests), surfaced on GET /api/health so remote clients
 	// can derive an SSH destination (`user@location.hostname`) when the
@@ -210,6 +246,14 @@ type Server struct {
 	// broadcasts the host-level {"reachable"} signal. Never leaves the server
 	// — the frontend embeds via the stable /code/ route.
 	codeServerPort int
+	// listenPort is the RESOLVED daemon listen port (code default <
+	// config.yaml `port` < RK_PORT), seeded from the same startup
+	// config.Load() as codeServerPort. handleHealth advertises it as the
+	// `tunnel` capability signal. Startup-fixed on purpose: the listener is
+	// bound at startup, so a mid-run config.yaml edit must not move the
+	// advertised port away from it (the change takes effect on the next
+	// daemon restart — the registry key's `live: false` contract).
+	listenPort int
 	// autoNameEnabled arms the auto-name-on-idle trigger (the `auto_name` key
 	// in the settings store, default off — the trigger injects prompts into
 	// the operator on its own, so it is strictly opt-in). Seeded from
@@ -224,6 +268,12 @@ type Server struct {
 	updateChecker   *updatecheck.Checker
 	sseHub          *sseHub
 	sseOnce         sync.Once
+	// sseHubRef mirrors sseHub for goroutines that must NOT create the hub
+	// just to read it — the PR change detector's wake path. Written inside
+	// sseOnce.Do (so the store happens-before any load that observes it), nil
+	// until the first client-driven init; a nil load means no SSE client has
+	// ever connected, so there is nobody to wake.
+	sseHubRef atomic.Pointer[sseHub]
 	// attachReloaded guards the pre-attach managed-conf reload: at most one
 	// attempt per tmux server (keys are server names) per daemon lifetime.
 	// The entry is released on a managed-check read failure so a transient
@@ -239,6 +289,13 @@ type Server struct {
 	// air process). In-memory only (Constitution II) — same lifetime as the
 	// SSE version slot.
 	version string
+
+	// layoutWriteMu serializes the borrow/return endpoints' read-modify-write
+	// (api/layout_borrow.go): holder lookup and the live-in-one-place check
+	// run from one fetched window snapshot, so a concurrent request must not
+	// interleave between fetchServerWindows and SetWindowLayouts and commit
+	// from a stale read.
+	layoutWriteMu sync.Mutex
 
 	// Manual status-refresh (POST /api/status/refresh) — the single frequency
 	// choke point for forced refreshes of BOTH PR pollers.
@@ -278,11 +335,45 @@ type Server struct {
 	// backoff next-fire.
 	cronFactsFn func(ctx context.Context, server string, entries []cron.Entry) cron.ServerFacts
 
+	// cronRunsDirFn resolves a server's operator-loop runs directory so GET
+	// /api/cron can join a delivery's run id to its record (run log and
+	// transcript paths). Nil (the test router) joins nothing.
+	cronRunsDirFn func(ctx context.Context, server string) (string, error)
+
+	// cronDirFn resolves the cron state dir POST /api/operator/wake writes its
+	// trigger marker under. Nil selects cron.DefaultDir; tests point it at a
+	// temp dir.
+	cronDirFn func() (string, error)
+
+	// listRunWindowsFn lists a server's live operator run windows for GET
+	// /api/operator/activity's in-flight run. Nil falls back to
+	// tmux.ListOperatorRunWindows; tests inject a fixed list or an error.
+	listRunWindowsFn func(ctx context.Context, server string) ([]tmux.RunWindow, error)
+
+	// operatorStateFn reads one server's operator state for GET
+	// /api/operator/notes. Nil falls back to sessions.ReadOperatorStateForServer
+	// (a live tmux socket-path query); tests inject a fixed state.
+	operatorStateFn func(ctx context.Context, server string) (cron.OperatorState, bool)
+
+	// operatorStatePathFn resolves rk's operator state file for POST
+	// /api/operator/notes. Nil falls back to operator.StatePathForServer (a
+	// live tmux socket-path query); tests point it at a temp file.
+	operatorStatePathFn func(ctx context.Context, server string) (string, error)
+
 	// The gui*Fn group is the injectable seam layer behind GET /api/gui/{id},
 	// POST /api/gui/{id}/restart, POST /api/gui/{id}/launch,
 	// POST /api/gui/{id}/resize, and the gui.enabled/gui.geometry settings POST
 	// side effects (see api/gui.go and settings.go). Nil falls back to the
 	// production daemon/gui calls, mirroring the hub's gui seams in sse.go.
+	// The openAIMCP*Fn group is the seam layer behind POST
+	// /api/openai-mcp/{key,restart} and the openai_mcp.* settings POST side
+	// effects (see api/openaimcp.go). Nil falls back to the production
+	// daemon/openaimcp calls.
+	openAIMCPEnsureFn  func() (daemon.OpenAIMCPEnsureOutcome, error)
+	openAIMCPKillFn    func() (bool, error)
+	openAIMCPRestartFn func() error
+	openAIMCPLayoutFn  func() (openaimcp.Layout, error)
+
 	guiEnsureFn         func() (daemon.GUIEnsureOutcome, error)
 	guiKillFn           func() (bool, error)
 	guiRestartFn        func() error
@@ -297,6 +388,12 @@ type Server struct {
 	guiStatFn           func(path string) (os.FileInfo, error)
 	guiLaunchFn         func(argv, env []string) (int, error)
 	guiXrandrRunFn      gui.DisplayRunner
+
+	// autostartStatusFn is the seam behind GET /api/daemon/autostart (see
+	// api/autostart.go). Nil falls back to the production autostart backend
+	// for runtime.GOOS; tests inject a fake so no request reaches a real
+	// service manager.
+	autostartStatusFn func(ctx context.Context) (autostart.Status, error)
 
 	// tintCacheMu guards tintCache.
 	tintCacheMu sync.Mutex
@@ -336,7 +433,21 @@ func (s *Server) initSSEHub() {
 		s.sseHub.codeServerPort = s.codeServerPort
 		s.sseHub.getOperatorQueue().deliver = s.operatorQueueDeliver()
 		s.sseHub.setAutoName(s.autoNameEnabled, s.autoNameDeliver())
+		s.sseHubRef.Store(s.sseHub)
 	})
+}
+
+// wakeAllSSE wakes every server the SSE hub is polling, so a
+// detector-triggered PR refresh reaches clients immediately instead of waiting
+// out the safety tick. Nil-guarded through sseHubRef: a daemon whose hub was
+// never created has nobody to wake, and this path must not create the hub just
+// to wake it.
+func (s *Server) wakeAllSSE() {
+	h := s.sseHubRef.Load()
+	if h == nil {
+		return
+	}
+	h.wakeAll()
 }
 
 // operatorQueueDeliver fetches fresh sessions inside the detached delivery
@@ -474,6 +585,12 @@ func (p *prodTmuxOps) ListWindows(ctx context.Context, session, server string) (
 func (p *prodTmuxOps) ResolveWindowSession(ctx context.Context, server, windowID string) (string, error) {
 	return tmux.ResolveWindowSession(ctx, server, windowID)
 }
+func (p *prodTmuxOps) EnsureIsoSession(ctx context.Context, server, windowID string) (string, error) {
+	return tmux.EnsureIsoSession(ctx, server, windowID)
+}
+func (p *prodTmuxOps) SessionClientCount(ctx context.Context, server, session string) (int, error) {
+	return tmux.SessionClientCount(ctx, server, session)
+}
 func (p *prodTmuxOps) ActiveWindowID(ctx context.Context, server, session string) (string, error) {
 	return tmux.ActiveWindowID(ctx, server, session)
 }
@@ -495,11 +612,35 @@ func (p *prodTmuxOps) SetSessionColor(session string, colorValue string, server 
 func (p *prodTmuxOps) UnsetSessionColor(session string, server string) error {
 	return tmux.UnsetSessionColor(session, server)
 }
-func (p *prodTmuxOps) SetSessionFlair(session string, flair string, server string) error {
+func (p *prodTmuxOps) SetSessionFlair(session string, flair validate.Flair, server string) error {
 	return tmux.SetSessionFlair(session, flair, server)
 }
 func (p *prodTmuxOps) UnsetSessionFlair(session string, server string) error {
 	return tmux.UnsetSessionFlair(session, server)
+}
+func (p *prodTmuxOps) SetSessionAgentPreset(session string, name string, server string) error {
+	return tmux.SetSessionAgentPreset(session, name, server)
+}
+func (p *prodTmuxOps) UnsetSessionAgentPreset(session string, server string) error {
+	return tmux.UnsetSessionAgentPreset(session, server)
+}
+func (p *prodTmuxOps) GetSessionAgentPreset(ctx context.Context, server, session string) (string, error) {
+	return tmux.GetSessionAgentPreset(ctx, server, session)
+}
+func (p *prodTmuxOps) SetServerAgentPreset(ctx context.Context, server, name string) error {
+	return tmux.SetServerAgentPreset(ctx, server, name)
+}
+func (p *prodTmuxOps) UnsetServerAgentPreset(ctx context.Context, server string) error {
+	return tmux.UnsetServerAgentPreset(ctx, server)
+}
+func (p *prodTmuxOps) GetServerAgentPreset(ctx context.Context, server string) (string, error) {
+	return tmux.GetServerAgentPreset(ctx, server)
+}
+func (p *prodTmuxOps) SetWindowAgentPreset(ctx context.Context, server, windowID, name string) error {
+	return tmux.SetWindowAgentPreset(ctx, server, windowID, name)
+}
+func (p *prodTmuxOps) UnsetWindowAgentPreset(ctx context.Context, server, windowID string) error {
+	return tmux.UnsetWindowAgentPreset(ctx, server, windowID)
 }
 func (p *prodTmuxOps) SetWindowColor(windowID string, colorValue string, server string) error {
 	return tmux.SetWindowColor(windowID, colorValue, server)
@@ -527,6 +668,9 @@ func (p *prodTmuxOps) UnsetWindowOption(ctx context.Context, windowID, server, o
 }
 func (p *prodTmuxOps) SetWindowOptions(ctx context.Context, windowID, server string, ops []tmux.WindowOptionOp) error {
 	return tmux.SetWindowOptions(ctx, windowID, server, ops)
+}
+func (p *prodTmuxOps) SetWindowLayouts(ctx context.Context, server string, pairs []tmux.WindowLayoutWrite) error {
+	return tmux.SetWindowLayouts(ctx, server, pairs)
 }
 func (p *prodTmuxOps) ClearWindowRoleExceptOnServer(ctx context.Context, server, keepWindowID string) ([]string, error) {
 	return tmux.ClearWindowRoleExceptOnServer(ctx, server, keepWindowID)
@@ -705,15 +849,47 @@ func (neighbourNotFoundError) Error() string { return "neighbour window not foun
 // NewRouter creates the chi router with all middleware and routes.
 // Uses production dependencies (live tmux, real session fetcher).
 // The ctx controls the lifecycle of background goroutines (e.g., metrics collector).
-func NewRouter(ctx context.Context, logger *slog.Logger) chi.Router {
-	router, _ := NewRouterAndServer(ctx, logger)
+// cfg is the caller's single startup-resolved config snapshot — the Server
+// never re-loads config, so the bound listener, /api/health's advertised
+// tunnel port, and the /code/ proxy target can never diverge.
+func NewRouter(ctx context.Context, logger *slog.Logger, cfg config.Config) chi.Router {
+	router, _ := NewRouterAndServer(ctx, logger, cfg)
 	return router
+}
+
+// prDetectorSource merges branch- and fab-derived candidates by canonical URL,
+// keeping only OPEN PRs. Collector state overrides the refresher's fallback state.
+func prDetectorSource(branchEntries []prstatus.SeedBranchPR, urlEntries []prstatus.BranchPR, snapshot map[string]prstatus.PRStatus) []string {
+	candidates := make([]prstatus.BranchPR, 0, len(branchEntries)+len(urlEntries))
+	for _, entry := range branchEntries {
+		candidates = append(candidates, entry.PR)
+	}
+	candidates = append(candidates, urlEntries...)
+
+	seen := make(map[string]bool, len(candidates))
+	urls := make([]string, 0, len(candidates))
+	for _, pr := range candidates {
+		if pr.URL == "" || seen[pr.URL] {
+			continue
+		}
+		state := pr.State
+		if st, ok := snapshot[pr.URL]; ok {
+			state = st.State
+		}
+		if !strings.EqualFold(state, "open") {
+			continue
+		}
+		seen[pr.URL] = true
+		urls = append(urls, pr.URL)
+	}
+	return urls
 }
 
 // NewRouterAndServer is the variant of NewRouter that also returns the
 // underlying *Server, so callers (`rk serve`) can wire in additional hooks
 // such as the tmuxctl WindowChangeSubscriber once their Supervisor is up.
-func NewRouterAndServer(ctx context.Context, logger *slog.Logger) (chi.Router, *Server) {
+// cfg is the caller's startup-resolved config snapshot (see NewRouter).
+func NewRouterAndServer(ctx context.Context, logger *slog.Logger, cfg config.Config) (chi.Router, *Server) {
 	hostname, _ := os.Hostname()
 
 	// The daemon's own username, for the frontend's derived SSH destination
@@ -747,7 +923,7 @@ func NewRouterAndServer(ctx context.Context, logger *slog.Logger) (chi.Router, *
 	pc.SetViewerPRSink(prstatus.DefaultBranchRefresher.StoreViewerIndex)
 
 	// Disk seed: pre-fill both pollers' last-good state from
-	// $XDG_STATE_HOME/run-kit/prstatus.json and attach the write hooks, BEFORE either
+	// $XDG_STATE_HOME/hexokit/prstatus.json and attach the write hooks, BEFORE either
 	// Start — the cold-start machinery above is network-gated, so a restart while
 	// gh is slow/offline/rate-limited would otherwise start blank. The seed is
 	// never authoritative (the immediate first fetch replaces it wholesale,
@@ -764,8 +940,6 @@ func NewRouterAndServer(ctx context.Context, logger *slog.Logger) (chi.Router, *
 	// viewer-wide collector; both exit on ctx cancellation.
 	prstatus.DefaultBranchRefresher.Start(ctx)
 
-	cfg := config.Load()
-
 	registry := &attachRegistry{byPID: map[int]sessions.AttachMeta{}}
 	s := &Server{
 		logger:          logger,
@@ -776,11 +950,13 @@ func NewRouterAndServer(ctx context.Context, logger *slog.Logger) (chi.Router, *
 		hostname:        hostname,
 		sshUser:         sshUser,
 		codeServerPort:  cfg.ResolvedCodeServerPort(), // 0 = degenerate config (probe off)
+		listenPort:      cfg.Port,
 		autoNameEnabled: settings.Load().AutoName,
 		metrics:         mc,
 		services:        svc,
 		prStatus:        pc,
 		cronFactsFn:     cron.GatherFactsLive,
+		cronRunsDirFn:   operatorloop.Dir,
 		attachRegistry:  registry,
 	}
 	// Wire the two on-demand PR-refresh kicks for POST /api/status/refresh. The
@@ -793,6 +969,34 @@ func NewRouterAndServer(ctx context.Context, logger *slog.Logger) (chi.Router, *
 		}
 	}
 	s.refreshBranchFn = prstatus.DefaultBranchRefresher.RefreshNow
+
+	// Conditional-REST change detector: polls the live OPEN PRs' REST
+	// endpoints with ETag/If-None-Match at a tight cadence (304s are free
+	// against the primary rate limit) and, on a flip, drives the existing
+	// re-derivation chain — one batched collector refresh, a TARGETED branch
+	// re-resolve of the changed URLs (never a full RefreshNow: that is one
+	// `gh pr list` per registered pair), and a hub wake so clients see the new snapshot
+	// without waiting out the SSE safety tick. The detector writes no PR
+	// state itself; the timed pollers stay the reconciliation safety net.
+	// NewTestRouter leaves this unwired — unit tests never touch the network.
+	det := prstatus.NewDetector(prChangeDetectInterval)
+	det.SetSource(func() []string {
+		return prDetectorSource(
+			prstatus.DefaultBranchRefresher.ObservedEntries(),
+			prstatus.DefaultBranchRefresher.ObservedURLEntries(),
+			pc.Snapshot(),
+		)
+	})
+	det.SetOnChange(func(ctx context.Context, changed []prstatus.DetectedChange) {
+		urls := make([]string, 0, len(changed))
+		for _, ch := range changed {
+			urls = append(urls, ch.URL)
+		}
+		pc.RefreshNow(ctx)
+		prstatus.DefaultBranchRefresher.RefreshURLs(ctx, urls)
+		s.wakeAllSSE()
+	})
+	det.Start(ctx)
 	return s.buildRouter(), s
 }
 
@@ -806,7 +1010,18 @@ func NewTestRouter(logger *slog.Logger, sf SessionFetcher, ops TmuxOps, hostname
 		tmux:     ops,
 		hostname: hostname,
 	}
+	seedTestPorts(s)
 	return s.buildRouter()
+}
+
+// seedTestPorts seeds the startup-resolved ports the way NewRouterAndServer
+// does, so test routers resolve them exactly once at construction — a later
+// env/config change inside the test must not move /code/ or `tunnel`, just
+// like a mid-run edit cannot move them in production.
+func seedTestPorts(s *Server) {
+	cfg := config.Load()
+	s.listenPort = cfg.Port
+	s.codeServerPort = cfg.ResolvedCodeServerPort()
 }
 
 // NewTestRouterAndServer is NewTestRouter plus the *Server, so tests can
@@ -818,6 +1033,7 @@ func NewTestRouterAndServer(logger *slog.Logger, sf SessionFetcher, ops TmuxOps,
 		tmux:     ops,
 		hostname: hostname,
 	}
+	seedTestPorts(s)
 	return s.buildRouter(), s
 }
 
@@ -832,6 +1048,7 @@ func NewTestRouterWithRiff(logger *slog.Logger, sf SessionFetcher, ops TmuxOps, 
 		riff:     engine,
 		hostname: hostname,
 	}
+	seedTestPorts(s)
 	return s.buildRouter()
 }
 
@@ -845,6 +1062,7 @@ func NewTestRouterWithWt(logger *slog.Logger, sf SessionFetcher, ops TmuxOps, wt
 		wt:       wtOps,
 		hostname: hostname,
 	}
+	seedTestPorts(s)
 	return s.buildRouter()
 }
 
@@ -878,6 +1096,7 @@ func (s *Server) buildRouter() chi.Router {
 
 	// API routes
 	r.Get("/api/health", s.handleHealth)
+	r.Get("/api/daemon/autostart", s.handleDaemonAutostart)
 	r.Get("/api/sessions", s.handleSessionsList)
 	r.Post("/api/sessions", s.handleSessionCreate)
 	r.Get("/api/sessions/order", s.handleSessionOrderGet)
@@ -896,17 +1115,32 @@ func (s *Server) buildRouter() chi.Router {
 	r.Post("/api/cron/mute", s.handleCronMute)
 	r.Post("/api/cron/pin", s.handleCronPin)
 	r.Post("/api/cron/edit", s.handleCronEdit)
+	r.Get("/api/operator/notes", s.handleOperatorNotes)
+	r.Post("/api/operator/notes", s.handleOperatorNoteAdd)
+	// Activity rows (loop lines joined with check and run records) and a run's
+	// brief / log contents — read-only. See api/operator_activity.go.
+	r.Get("/api/operator/activity", s.handleOperatorActivity)
+	r.Get("/api/operator/runs/{server}/{id}/brief", s.handleOperatorRunFile(operatorloop.BriefPath, false))
+	r.Get("/api/operator/runs/{server}/{id}/log", s.handleOperatorRunFile(operatorloop.LogPath, true))
 	r.Post("/api/sessions/{session}/color", s.handleSessionColor)
 	r.Post("/api/sessions/{session}/flair", s.handleSessionFlair)
+	r.Post("/api/sessions/{session}/agent-preset", s.handleSessionAgentPreset)
 	r.Post("/api/sessions/{session}/kill", s.handleSessionKill)
 	r.Post("/api/sessions/{session}/rename", s.handleSessionRename)
 	r.Post("/api/sessions/{session}/sort-windows", s.handleSessionSortWindows)
 	r.Post("/api/sessions/{session}/windows", s.handleWindowCreate)
 	r.Post("/api/windows/{windowId}/kill", s.handleWindowKill)
+	r.Post("/api/windows/move-block", s.handleWindowMoveBlock)
 	r.Post("/api/windows/{windowId}/move", s.handleWindowMove)
 	r.Post("/api/windows/{windowId}/move-to-session", s.handleWindowMoveToSession)
 	r.Post("/api/windows/{windowId}/rename", s.handleWindowRename)
 	r.Post("/api/windows/{windowId}/options", s.handleWindowOptions)
+	r.Post("/api/windows/{windowId}/agent-preset", s.handleWindowAgentPreset)
+	// Cross-tab layout verbs — a surface is live in one tab; moving it is a
+	// server-recomputed two-window write chained in one tmux invocation. See
+	// api/layout_borrow.go.
+	r.Post("/api/layout/borrow", s.handleLayoutBorrow)
+	r.Post("/api/layout/return", s.handleLayoutReturn)
 	// Web-tab verbs (POST only, §IX) — see api/windows_web.go.
 	r.Post("/api/windows/{windowId}/web", s.handleWindowWebAdd)
 	r.Post("/api/windows/{windowId}/web/{n}/remove", s.handleWindowWebRemove)
@@ -924,6 +1158,13 @@ func (s *Server) buildRouter() chi.Router {
 	// Server-scoped half of the seam — templates with no subject window. See
 	// api/operator.go.
 	r.Post("/api/operator-request", s.handleServerOperatorRequest)
+	// Start the server's operator window — execs this daemon's own binary as
+	// `rk operator -L <server> --json` and answers on the JSON receipt. See
+	// api/operator_start.go.
+	r.Post("/api/operator/start", s.handleOperatorStart)
+	// The trigger door's HTTP half — writes the server's wake marker the cron
+	// tick consumes. See api/operator_wake.go.
+	r.Post("/api/operator/wake", s.handleOperatorWake)
 	r.Get("/api/windows/{windowId}/history", s.handleWindowHistory)
 	// Derived per-tab .code-workspace file — read-shaped ensure (GET, §IX); the
 	// ONLY daemon-side writer of workspace files. See api/codeworkspace.go.
@@ -942,6 +1183,7 @@ func (s *Server) buildRouter() chi.Router {
 	r.Post("/api/windows/closed/{id}/dismiss", s.handleClosedDismiss)
 	r.Post("/api/windows/closed/{id}/resume", s.handleClosedResume)
 	r.Get("/api/directories", s.handleDirectories)
+	r.Get("/api/worktrees", s.handleWorktrees)
 	r.Post("/api/sessions/{session}/upload", s.handleUpload)
 	r.Post("/api/preview-scope", s.handlePreviewScope)
 	r.Post("/api/tmux/reload-config", s.handleTmuxReloadConfig)
@@ -950,6 +1192,7 @@ func (s *Server) buildRouter() chi.Router {
 	r.Post("/api/update", s.handleUpdate)
 	r.Post("/api/updates/check", s.handleUpdatesCheck)
 	r.Post("/api/restart", s.handleRestart)
+	r.Post("/api/code-server/restart", s.handleCodeServerRestart)
 
 	// Riff — web-UI agent spawn (POST) + preset list (GET). See api/riff.go.
 	r.Post("/api/riff", s.handleRiffSpawn)
@@ -966,6 +1209,7 @@ func (s *Server) buildRouter() chi.Router {
 	r.Post("/api/servers/order", s.handleServerOrderPost)
 	r.Post("/api/servers/kill", s.handleServerKill)
 	r.Post("/api/servers/protect", s.handleServerProtect)
+	r.Post("/api/servers/agent-preset", s.handleServerAgentPreset)
 	r.Post("/api/servers/adopt", s.handleServerAdopt)
 	r.Post("/api/servers/wake", s.handleServerWake)
 
@@ -984,6 +1228,22 @@ func (s *Server) buildRouter() chi.Router {
 	// (present keys set, null unsets) per Constitution IX.
 	r.Get("/api/settings", s.handleGetSettings)
 	r.Post("/api/settings", s.handlePostSettings)
+	r.Post("/api/settings/instance-color/init", s.handleInitInstanceColor)
+
+	// fab-kit's machine-wide config (~/.fab-kit/config.yaml) — the Dispatch
+	// section of the Agents tab. Wraps the `fab config` CLI; GET re-reads fab
+	// every time, POST is a partial merge (null unsets). Agent presets live in
+	// gig: the routes below wrap its CLI the same way.
+	r.Get("/api/fab-config", s.handleGetFabConfig)
+	r.Post("/api/fab-config", s.handlePostFabConfig)
+	r.Get("/api/gig/presets", s.handleGetGigPresets)
+	r.Get("/api/gig/presets/show", s.handleShowGigPreset)
+	r.Get("/api/gig/models", s.handleGetGigModels)
+	r.Post("/api/gig/presets/put", s.handlePutGigPreset)
+	r.Post("/api/gig/presets/duplicate", s.handleDuplicateGigPreset)
+	r.Post("/api/gig/presets/rename", s.handleRenameGigPreset)
+	r.Post("/api/gig/presets/delete", s.handleDeleteGigPreset)
+	r.Post("/api/gig/presets/use", s.handleUseGigPreset)
 
 	// GUI surface — the status document (GET, incl. the apps list the
 	// off-confirm renders), the supervisor restart, the allowlisted
@@ -995,6 +1255,11 @@ func (s *Server) buildRouter() chi.Router {
 	r.Post("/api/gui/{id}/launch", s.handleGuiLaunch)
 	r.Post("/api/gui/{id}/resize", s.handleGuiResize)
 	r.Post("/api/gui/{id}/ping", s.handleGuiPing)
+	// ChatGPT connector: the write-only runtime key and the restart verb (POST
+	// per §IX). On/off and the tunnel ID ride POST /api/settings. See
+	// api/openaimcp.go and docs/specs/openai-mcp.md.
+	r.Post("/api/openai-mcp/key", s.handleOpenAIMCPKey)
+	r.Post("/api/openai-mcp/restart", s.handleOpenAIMCPRestart)
 
 	// Web Push: VAPID key (read), subscribe + notify (mutations, POST per §IX)
 	r.Get("/api/push/vapid-public-key", s.handlePushVAPIDPublicKey)
@@ -1040,6 +1305,10 @@ func (s *Server) buildRouter() chi.Router {
 	// frames only; the backend never listens on TCP itself). See api/gui_ws.go.
 	r.Get("/ws/gui/{id}", s.handleGuiWS)
 
+	// Web-tile tunnel — dials target TCP from this host and pipes bytes over
+	// the socket (Origin-less clients only). See api/tunnel_ws.go.
+	r.Get("/ws/tunnel", s.handleTunnelWS)
+
 	// MCP streamable-HTTP transport — POST (client→server), GET (SSE stream),
 	// DELETE (session end) on ONE path, the single recorded Constitution IX
 	// exception (docs/specs/api.md § MCP). chi's Handle matches every method;
@@ -1068,7 +1337,8 @@ func (s *Server) buildRouter() chi.Router {
 func writeJSON(w http.ResponseWriter, status int, v interface{}) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(v)
+	// The status line is already sent; an encode failure is a dropped client with no recourse.
+	_ = json.NewEncoder(w).Encode(v)
 }
 
 // writeError writes a JSON error response.

@@ -105,8 +105,8 @@ func TestManifest_ownedAccentAddsCacheBuster(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &m); err != nil {
 		t.Fatalf("tinted manifest is not valid JSON: %v", err)
 	}
-	if m.Name != "RunKit" || len(m.Icons) != 3 {
-		t.Errorf("manifest identity = (%q, %d icons), want (RunKit, 3)", m.Name, len(m.Icons))
+	if m.Name != "HexoKit" || len(m.Icons) != 3 {
+		t.Errorf("manifest identity = (%q, %d icons), want (HexoKit, 3)", m.Name, len(m.Icons))
 	}
 }
 
@@ -199,8 +199,8 @@ func TestGeneratedIcon_tintGoldenPixels(t *testing.T) {
 	}
 	tinted := decodePNG(t, rec.Body.Bytes())
 
-	if got := color.NRGBAModel.Convert(tinted.At(px, py)).(color.NRGBA); got != (color.NRGBA{R: 79, G: 165, B: 248, A: 255}) {
-		t.Errorf("peak-gray pixel (%d,%d) = %+v, want the blue family hex rgb(79,165,248)", px, py, got)
+	if got := color.NRGBAModel.Convert(tinted.At(px, py)).(color.NRGBA); got != (color.NRGBA{R: 18, G: 137, B: 231, A: 255}) {
+		t.Errorf("peak-gray pixel (%d,%d) = %+v, want the fixed blue-3 hex rgb(18,137,231)", px, py, got)
 	}
 	if got := color.NRGBAModel.Convert(tinted.At(0, 0)).(color.NRGBA); got != (color.NRGBA{R: 15, G: 17, B: 23, A: 255}) {
 		t.Errorf("background corner = %+v, want #0f1117 unchanged", got)
@@ -287,8 +287,8 @@ func TestFavicon_ownedAccentTints(t *testing.T) {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
 	}
 	body := rec.Body.String()
-	if !strings.Contains(body, "#4fa5f8") {
-		t.Error("tinted favicon missing the blue family hex #4fa5f8 for the peak gray")
+	if !strings.Contains(body, "#1289e7") {
+		t.Error("tinted favicon missing the fixed blue-3 hex #1289e7 for the peak gray")
 	}
 	for _, gray := range []string{"#b4b4b4", "#2a2a2a", "#888888", "#737373", "#545454"} {
 		if strings.Contains(body, gray) {

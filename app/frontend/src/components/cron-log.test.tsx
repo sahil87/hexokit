@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, act } from "@testing-library/react";
 import { CronLog } from "./cron-log";
+import { resetDataTableViewState } from "@/components/data-table";
 import { StandaloneSessionContextProvider } from "@/contexts/session-context";
 import type { CronEntry, CronListResponse } from "@/api/client";
 
@@ -68,6 +69,8 @@ function rowOrder(): (string | null)[] {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  // Per-viewer table state persists in localStorage across tests in this file.
+  localStorage.clear();
 });
 
 describe("CronLog", () => {
@@ -103,8 +106,34 @@ describe("CronLog", () => {
     renderLog(SERVER);
     const gone = await screen.findByTestId("cron-delivery-row-gone");
     expect(gone.tagName).not.toBe("BUTTON");
+    // Inert history: no button role, no keyboard targeting, marked disabled.
+    expect(gone).not.toHaveAttribute("role", "button");
+    expect(gone).not.toHaveAttribute("tabindex");
+    expect(gone).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(gone);
+    fireEvent.keyDown(gone, { key: "Enter" });
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("clicking `when` sorts oldest-first then newest-first; reset returns to API order", async () => {
+    installFetch();
+    renderLog(SERVER);
+    await screen.findByTestId("cron-delivery-row-soon");
+
+    const whenHeader = screen.getByText("when").closest("th");
+    expect(whenHeader).toHaveAttribute("aria-sort", "none");
+
+    fireEvent.click(screen.getByLabelText("Sort by when"));
+    expect(whenHeader).toHaveAttribute("aria-sort", "ascending");
+    expect(rowOrder()).toEqual(["cron-delivery-row-gone", "cron-delivery-row-soon"]);
+
+    fireEvent.click(screen.getByLabelText("Sort by when"));
+    expect(whenHeader).toHaveAttribute("aria-sort", "descending");
+    expect(rowOrder()).toEqual(["cron-delivery-row-soon", "cron-delivery-row-gone"]);
+
+    act(() => resetDataTableViewState("cron-log"));
+    expect(whenHeader).toHaveAttribute("aria-sort", "none");
+    expect(rowOrder()).toEqual(["cron-delivery-row-soon", "cron-delivery-row-gone"]);
   });
 
   it("renders the single empty line when there are no deliveries", async () => {
@@ -122,7 +151,7 @@ describe("CronLog", () => {
         <CronLog server="" />
       </StandaloneSessionContextProvider>,
     );
-    expect(screen.getByTestId("cron-log-unresolved")).toHaveTextContent("no server resolved");
+    expect(screen.getByTestId("cron-log-unresolved")).toHaveTextContent("no workspace resolved");
     expect(calls).toHaveLength(0);
   });
 
@@ -131,5 +160,143 @@ describe("CronLog", () => {
     renderLog(SERVER, true);
     const log = await screen.findByTestId("cron-log");
     expect(log.className).toContain("relative");
+  });
+});
+
+describe("CronLog operator-loop runs", () => {
+  it("opens a run delivery's sheet with the run id, outcome and run log path", async () => {
+    const loop: CronEntry = {
+      id: "lp01",
+      name: "operator loop",
+      run: "operator-loop",
+      schedule: { kind: "backoff", min: "3m", max: "24m" },
+      target: { kind: "" },
+      payload: "",
+      lastFired: NOW_SEC - 60,
+    };
+    installFetch({
+      entries: [loop],
+      deliveries: [
+        {
+          ts: NOW_SEC - 60,
+          entry: "lp01",
+          name: "operator loop",
+          target: "",
+          reason: "schedule",
+          outcome: "ran · stub acted · 20s",
+          run: "20261112T101500-ab12",
+          runLog: "/state/operator/runs/s/20261112T101500-ab12.log",
+        },
+        { ts: NOW_SEC - 300, entry: "lp01", name: "operator loop", target: "", reason: "schedule", outcome: "no change" },
+      ],
+    });
+    renderLog(SERVER);
+    fireEvent.click(await screen.findByTestId("cron-log-show-loop"));
+    const rows = await screen.findAllByTestId("cron-delivery-row-lp01");
+    expect(rows[0]).toHaveTextContent("ran · stub acted · 20s");
+    fireEvent.click(rows[0]);
+    expect(await screen.findByTestId("cron-entry-run-log")).toHaveTextContent(
+      "/state/operator/runs/s/20261112T101500-ab12.log",
+    );
+    expect(screen.getByTestId("cron-entry-run-id")).toHaveTextContent("20261112T101500-ab12");
+    cleanup();
+
+    installFetch({
+      entries: [loop],
+      deliveries: [
+        { ts: NOW_SEC - 300, entry: "lp01", name: "operator loop", target: "", reason: "schedule", outcome: "no change" },
+      ],
+    });
+    renderLog(SERVER);
+    fireEvent.click(await screen.findByTestId("cron-log-show-loop"));
+    fireEvent.click(await screen.findByTestId("cron-delivery-row-lp01"));
+    await screen.findByRole("dialog", { name: "Cron entry operator loop" });
+    expect(screen.queryByTestId("cron-entry-run")).toBeNull();
+  });
+});
+
+
+describe("CronLog mechanical runs", () => {
+  it("renders the mechanical outcome verbatim in the row and detail sheet", async () => {
+    const loop: CronEntry = {
+      id: "lp01",
+      name: "operator loop",
+      run: "operator-loop",
+      schedule: { kind: "backoff", min: "3m", max: "24m" },
+      target: { kind: "" },
+      payload: "",
+      lastFired: NOW_SEC - 60,
+    };
+    installFetch({
+      entries: [loop],
+      deliveries: [{
+        ts: NOW_SEC - 60,
+        entry: "lp01",
+        name: "operator loop",
+        target: "",
+        reason: "schedule",
+        outcome: "ran · mechanical · 2 actions · 20s",
+        run: "20261112T101500-ab12",
+      }],
+    });
+    renderLog(SERVER);
+    fireEvent.click(await screen.findByTestId("cron-log-show-loop"));
+    const row = await screen.findByTestId("cron-delivery-row-lp01");
+    expect(row).toHaveTextContent("ran · mechanical · 2 actions · 20s");
+    fireEvent.click(row);
+    expect(await screen.findByTestId("cron-entry-run-outcome")).toHaveTextContent(
+      "ran · mechanical · 2 actions · 20s",
+    );
+  });
+});
+
+describe("CronLog show loop toggle", () => {
+  const loop: CronEntry = {
+    id: "lp01",
+    name: "operator loop",
+    run: "operator-loop",
+    schedule: { kind: "backoff", min: "3m", max: "24m" },
+    target: { kind: "" },
+    payload: "",
+    lastFired: NOW_SEC - 60,
+  };
+  const MIXED: CronListResponse = {
+    entries: [...ENTRIES, loop],
+    deliveries: [
+      { ts: NOW_SEC - 60, entry: "lp01", name: "operator loop", target: "", reason: "schedule", outcome: "no change" },
+      { ts: NOW_SEC - 540, entry: "soon", name: "soon job", target: "%1", reason: "schedule", outcome: "delivered" },
+    ],
+  };
+
+  it("hides operator-loop rows by default and reveals them with the toggle", async () => {
+    installFetch(MIXED);
+    renderLog(SERVER);
+    await screen.findByTestId("cron-delivery-row-soon");
+    expect(screen.queryByTestId("cron-delivery-row-lp01")).toBeNull();
+    const toggle = screen.getByTestId("cron-log-show-loop");
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(rowOrder()).toEqual(["cron-delivery-row-lp01", "cron-delivery-row-soon"]);
+
+    fireEvent.click(toggle);
+    expect(screen.queryByTestId("cron-delivery-row-lp01")).toBeNull();
+  });
+
+  it("says so when every delivery is a loop row and the toggle is off", async () => {
+    installFetch({ entries: [loop], deliveries: [MIXED.deliveries[0]] });
+    renderLog(SERVER);
+    expect(await screen.findByTestId("cron-log-empty")).toHaveTextContent("besides the operator loop");
+  });
+
+  it("keeps a since-deleted entry's row visible", async () => {
+    installFetch(MIXED);
+    renderLog(SERVER);
+    await screen.findByTestId("cron-delivery-row-soon");
+    cleanup();
+    installFetch({ entries: ENTRIES, deliveries: CRON_RESPONSE.deliveries });
+    renderLog(SERVER);
+    expect(await screen.findByTestId("cron-delivery-row-gone")).toBeInTheDocument();
   });
 });

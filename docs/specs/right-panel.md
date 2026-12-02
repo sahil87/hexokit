@@ -88,8 +88,8 @@ Both needs share one substrate: a collapsed-by-default right panel.
 
 | Surface | Substrate | Lens | Available when |
 |---------|-----------|------|----------------|
-| `web` | current window | `web` | always — the lens exists on every window (like `tty`); `@rk_win_url` selects the CONTENT (empty/whitespace → the tile's onboarding state, non-empty → the live iframe), never availability — the `code` row's availability-vs-content split (amended 2026-08-21, change `260821-zqlq`) |
-| `code` | current window | `code` (new lens, below) | the window's code folder is **LATCHED, or** a folder is derivable from the active pane's cwd — the git toplevel when inside a repo, else the raw cwd itself (the same "toplevel, else cwd" fallback `rk code`'s CLI resolution uses), so a non-git window stays code-capable (since `260811-a2bo` the code-server endpoint always resolves by convention: preset `RK_CODE_SERVER_PORT`, else `RK_PORT+2`). The latch is what makes availability STABLE: it lives in the `@rk_win_code_root` window option, seeded from the derived folder the first time the code surface renders and moved afterwards only by code-server's own folder navigation, so a window that has ever opened the code surface keeps offering it even after its active pane leaves the repo — the rail button, the switcher segment, and `?view=code`/`?layout=` deep links no longer strobe with the terminal's cwd (see § The `code` lens). **Availability is the STABLE capability signal only** — code-server *reachability* never gates the button/segment (it would strobe the rail); reachability selects the surface's CONTENT instead: live iframe when up, the portless "code-server not running — check rk doctor" empty state when down (amended 2026-08-11, change `260811-k3vp`; port dropped by `260811-a2bo`; latch added 2026-08-13, change `260813-if5d`) |
+| `web` | current window | `web` | always — the lens exists on every window (like `tty`); `@rk_win_url` selects the CONTENT (empty/whitespace → the tile's onboarding state, non-empty → the live page, through the tile's engine — window-views.md § Engines), never availability — the `code` row's availability-vs-content split (amended 2026-08-21, change `260821-zqlq`) |
+| `code` | current window | `code` (new lens, below) | the window's code folder is **LATCHED, or** a folder is derivable from the active pane's cwd — the git toplevel when inside a repo, else the raw cwd itself (the same "toplevel, else cwd" fallback `rk code`'s CLI resolution uses), so a non-git window stays code-capable (since `260811-a2bo` the code-server endpoint always resolves by convention: preset `RK_CODE_SERVER_PORT`, else `RK_PORT+2`). The latch is what makes availability STABLE: it lives in the `@rk_win_code_root` window option, seeded from the derived folder the first time the code surface renders and moved afterwards only by code-server's own folder navigation, so a window that has ever opened the code surface keeps offering it even after its active pane leaves the repo — the rail button, the switcher segment, and `?view=code`/`?layout=` deep links no longer strobe with the terminal's cwd (see § The `code` lens). **Availability is the STABLE capability signal only** — code-server *reachability* never gates the button/segment (it would strobe the rail); reachability selects the surface's CONTENT instead: live iframe when up, the portless "code-server not running — check rk doctor" empty state when down, carrying a **Restart code-server** button (`POST /api/code-server/restart`: kill the `rk-code-server` session, re-run the ensure ladder so the binary and `RK_BIN` are re-resolved, wait up to 15s for the port; a missing binary spawns the install job; 409 on dev builds) (amended 2026-08-11, change `260811-k3vp`; port dropped by `260811-a2bo`; latch added 2026-08-13, change `260813-if5d`) |
 | `agents` | companion window | `tty` | a companion window owned by this window exists |
 
 ### The `code` lens (new view-registry row)
@@ -149,7 +149,7 @@ the shared switcher; the panel is merely its natural home.
   across restarts, or users silently get a blank workspace that reads as data
   loss. The dedicated `/code/` route (`260811-a2bo`) makes the pathname a
   constant — immune to port changes by construction.
-- **Topology**: one code-server instance per host, **run-kit-managed**
+- **Topology**: one code-server instance per host, **rk-managed**
   (`260811-a2bo`): the daemon starts it as a sibling tmux session
   (`rk-code-server`) on the rk-daemon socket, bound to the convention port
   (`RK_PORT+2`; a preset `RK_CODE_SERVER_PORT` overrides — e.g. an externally
@@ -226,8 +226,21 @@ window-views R3's spirit extends to placement.
 
 Collapsing the panel or switching surfaces hides the surface's
 iframe/terminal (`display`-level), preserving in-memory state (editor
-selection, undo stack, scroll). Eviction beyond that is a small LRU decision
-deferred until latency data exists.
+selection, undo stack, scroll). The code surface extends this across
+same-server window switches: the tile renderer keeps a bounded LRU of live
+code frames keyed by the window's workspace src — the active window's frame
+visible, the retained ones display-hidden — capped at 3 frames on desktop and
+1 on mobile (the cap counts the active window's frame). Eviction (= unmount,
+which lets code-server dispose the workbench) fires on LRU overflow at a
+switch, on the frame's window leaving the live set (killed/closed), on a
+non-follow code-root change, and on a code-server reachability `true→false`
+flip (all frames drop). A follow (the editor's own File > Open Folder)
+updates the frame's record in place and never evicts. The bound exists
+because each live frame holds a ~250–320 MB extension-host process on the
+server plus a browser renderer; the retention exists because a remount is a
+full workbench reboot (measured 1.4 s to the workbench chrome, ~2 s to
+explorer rows, ~2.9 s to the SCM status item on a warm cache) while a
+display-hidden frame re-shows in ~16 ms.
 
 ### P4 — Attention must escape the panel
 

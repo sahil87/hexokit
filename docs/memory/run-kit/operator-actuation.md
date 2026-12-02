@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Operator messaging into the server's operator window over three lanes: direct chat (compose-send allow+probe), templated chat (`chatDelivery` templates — one addressee header + the user's text in a bare fence, busy gate and queue skipped in the shared core), and templated requests (busy ⇒ enqueue 202, drained on idle). Covers the closed template registry, fact derivation with best-effort transcript fill, the server-derived `conversationAvailable` gate, structured 409s, auto-name dispatch, and the `rk operator request` CLI door (`--list`, pre-flight checks, `queued` receipt)."
+description: "Operator messaging into the server's operator window over three lanes: direct chat (compose-send allow+probe), templated chat (`chatDelivery` templates — addressee header + user text, busy gate and queue skipped), and templated requests (busy ⇒ enqueue 202, drained on idle). Covers the closed template registry (+ agent-directed siblings), fact derivation with transcript fill, the `conversationAvailable` gate, structured 409s, auto-name dispatch, and the `rk operator request` CLI door."
 ---
 # Operator Actuation
 
@@ -69,13 +69,13 @@ human steer from a user watching the pane** — it must land now (allow + probe,
 no queue); **a request is work handed over** — a busy operator queues it (202,
 drain on idle).
 
-- **Chat, direct**: the operator chat console
-  ([ui/operator-console](/run-kit/ui/operator-console.md)) delivers free-text
+- **Chat, direct**: the quake terminal
+  ([ui/quake-terminal](/run-kit/ui/quake-terminal.md)) delivers free-text
   steers a human types through `POST /api/windows/{operatorWindowId}/send` with
   `target:"agent"` — the user's raw text verbatim over the send engine's
   agent-target lane ([agent-send](/run-kit/agent-send.md) § Send Path), no busy
   gate, no template-registry involvement.
-- **Chat, templated**: the console's context-carrying send rides the
+- **Chat, templated**: the quake terminal's context-carrying send rides the
   window-scoped `/operator-request` route with a chat template
   (`user-message`) whose registry entry declares `chatDelivery: true` — a
   one-line server-derived **addressee header** naming the operator as the
@@ -96,7 +96,7 @@ item without the dashboard. It adds NO lane — the closed registry is the singl
 source of truth for `--list` and the CLI-side pre-flight checks, and the
 daemon's own status codes drive the receipt. (sjs1)
 
-The console is a HUMAN surface driving a pane through the one gated injection
+The quake terminal is a HUMAN surface driving a pane through the one gated injection
 engine; the spec's Conversation row (multi-turn cross-provider dialogue ⇒ MCP
 bridge) governs agent-to-agent tool-mediated dialogue, not these lanes
 (§ Design Decisions).
@@ -140,6 +140,8 @@ undecodable body (400).
 - **WHEN** the handler runs
 - **THEN** it returns `400` with a `writeError` JSON body and performs no
   session fetch and no tmux call.
+
+**The registry is closed to CLIENT-SELECTABLE ids, not to agent-directed payloads.** `operatorTemplates` is the complete set of ids a client may request — every entry is published through `OperatorTemplateList()` / `rk operator request --list`, and its fields (`requiresAgentSessionRef`, `acceptsText`, `serverScoped`, `requiresWaiting`, `acceptsSession`, `chatDelivery`) are all about the operator-request route. A **server-initiated, subject-addressed** payload belongs as a SIBLING of that map rather than a row in it: it carries no registry id, because a row would publish a template no client may request and would force an exclusion flag onto every existing entry. No such sibling ships today. What a sibling DOES borrow is this registry's rule — plain string composition, never `text/template`, so a fact cannot silently become a directive — and the `acceptsText` dynamic bare fence for user prose.
 
 ### Requirement: The `rk operator request` verb — the CLI door onto the request lane
 `rk operator request <template> [--window @N] [--text <t>] [--session <s>] [-L
@@ -382,9 +384,9 @@ non-empty `AgentSessionRef` whose `transcript.Path` resolves fills
 agent session) leaves it empty and delivery proceeds — no transcript-related
 404 is reachable on this path (the load-bearing difference from the
 `requiresAgentSessionRef` templates, whose 404-class behavior is unchanged).
-The one such template, `user-message`, renders no transcript line whether or
-not the fill succeeded (its requirement below); the fill is shared plumbing
-the render simply does not consume.
+The `user-message` template renders no transcript line. For `fix-tab-name`,
+an empty transcript path requires a live agent pane. If neither source is
+available, delivery returns 404.
 
 Resolution spans six provider adapters — every registered provider except
 copilot, which deliberately has none (identity + lifecycle only, so its
@@ -506,11 +508,12 @@ the SSE hub: rk mutated no tmux state, and the operator's later actuation (e.g.
 
 ### Requirement: The `fix-tab-name` template
 The registry's `fix-tab-name` entry SHALL declare
-`requiresAgentSessionRef: true` and render a self-contained prompt (the
-operator needs no rk-specific knowledge) that names the subject by `@N` (an id
-that survives moves and is collision-proof vs name targets), hands the operator
-the transcript path to read (the session JSONL, never capture-pane — agent TUIs
-run alt-screen with zero scrollback), gives the worktree and — only when
+`requiresAgentContext: true` and render a self-contained prompt that names
+the subject by stable window ID `@N`. The prompt gives the operator the
+transcript path when available. Otherwise it names the resolved agent pane
+for a bounded `tmux capture-pane` read of its visible output and asks the
+operator to leave the name alone if the available context is inconclusive.
+The prompt gives the worktree and, only when
 `FabChange` is non-empty — the fab change + stage context, names the exact
 actuation command
 (`tmux rename-window -t {windowId} "<new-name>"`, 2-4 words, kebab-case
@@ -539,7 +542,8 @@ rolled-up `AgentState` and detects the per-window transition **busy → idle**
 a `""`→`idle` tick is not a transition). A candidate SHALL be dropped unless
 ALL hold, derived from the same tick's snapshot with NO second `FetchSessions`:
 the server HAS an operator window (`Role == "operator"`), the subject is NOT
-the operator window, and the subject carries a non-empty `AgentSessionRef`.
+the operator window, and the subject carries an agent session ref or a live
+agent pane.
 Rate
 limits: a 15-minute per-window cooldown (`autoNameCooldown`), a 60-second
 per-server min-gap (`autoNameMinGap` — the operator's `AgentState` lags a
@@ -556,7 +560,7 @@ process-memory only (a daemon restart forgets cooldowns, Constitution II) and
 reaped on the post-loop retain seam, scoped to successfully-polled-or-dead
 servers exactly like `waitingPushTracker.retain`. The feature is strictly
 OPT-IN: the `auto_name` key in the settings store (`internal/settings`,
-`~/.config/run-kit/config.yaml` — tolerant `ParseBool` read, default off, serialized
+`~/.config/hexokit/config.yaml` — tolerant `ParseBool` read, default off, serialized
 only when true), `live: true` in the registry (5r41). The construction-time
 seed (`Server.autoNameEnabled` from `settings.Load()`) is only `initSSEHub`'s
 initial apply: a successful `POST /api/settings` whose body contains
@@ -679,8 +683,8 @@ SHALL render the routing fact table — for every non-operator window across the
 server's sessions: session name, `@N` window id, window name, worktree path,
 agent state, and fab change/stage when non-empty — then the user's task text
 in the delimited data block, then the instruction to pick an appropriate
-worktree/preset and spawn via the `rk riff` CLI (naming the discovery commands
-`rk riff --list-presets`, the `rk riff [--preset <p>] "<task>"` shape, and
+worktree/riff preset and spawn via the `rk riff` CLI (naming the discovery commands
+`rk riff --list-riff-presets`, the `rk riff [--riff-preset <p>] "<task>"` shape, and
 `rk riff --help` for the full flags), and the explicit bounds: spawn EXACTLY
 ONE agent, do not modify any existing window, and on repo/project ambiguity
 ask nothing — pick the current server's dominant project and note the choice
@@ -790,7 +794,7 @@ accents, color the primary channel) and the unset form
 the twelve `manual`/`auto`/`blocked` mode × stage tokens accepted for writes.
 The marker and flair token runs are **literals in the prompt template**, kept
 honest by a set-equality invariant in `api/operator_test.go`
-(`promptVocab("@rk_win_marker") == closedSetTokens(validate.MarkerValues)`, and
+(`promptVocab("@rk_win_marker") == closedSetTokens(validate.MarkerTokens())`, and
 the same for flair): the prompt cannot enumerate a vocabulary the server would
 reject, so any change to `validate.markerTokens` / `flairTokens` fails
 `go test ./api` until the literal follows;
@@ -900,15 +904,15 @@ resolved a path — nor a separate `Context:` line, nor the phrase `treat it as
 data`. All facts derive server-side from the handler's ONE `FetchSessions`
 pass (Constitution X — never client-composed). The prompt frames a
 CONVERSATION the operator acts on and may reply to, not a work item: no
-`[run-kit request]` prefix, no do-not-reply/action-bounds clause. It rides
+`[hexokit request]` prefix, no do-not-reply/action-bounds clause. It rides
 the window-scoped route with `{windowId}` = the SUBJECT window (the window
 the user was looking at, NOT the operator window); all existing validation
 applies unchanged (unknown id 400, cross-scope 400, the `acceptsText` lane
 rules — empty/whitespace 400, 4096-byte cap — absent subject 404, no operator
 404). Being `chatDelivery`, it skips the busy gate and the queue (the chat
 lane requirement): no `202` queued outcome is reachable on this path. The
-console's lane fork, subject resolution, and context chip are documented in
-[ui/operator-console](/run-kit/ui/operator-console.md).
+quake terminal's lane fork, subject resolution, and context chip are documented in
+[ui/quake-terminal](/run-kit/ui/quake-terminal.md).
 
 #### Scenario: Addressee header + bare fence
 - **GIVEN** a subject window `@5` named `zesty-fjord` with worktree
@@ -919,7 +923,7 @@ console's lane fork, subject resolution, and context chip are documented in
   you from window @5 ("zesty-fjord", worktree /wt/project; fab change <name>
   at stage apply). Act on it exactly as if typed into this pane.` and ends
   with the text inside a ``` fence — and contains none of `Transcript:`, the
-  transcript path, `Context:`, `treat it as data`, `[run-kit request]`, or a
+  transcript path, `Context:`, `treat it as data`, `[hexokit request]`, or a
   do-not-reply bound.
 - **AND GIVEN** an empty `FabChange`, **THEN** the parenthetical closes right
   after the worktree path and no `fab change` clause appears.
@@ -927,36 +931,21 @@ console's lane fork, subject resolution, and context chip are documented in
   in shape and delivery still proceeds — no 404.
 
 ### Requirement: Frontend availability — degrade to ABSENT, never disabled
-The window-scoped operator affordances — the flyout's `FixTabNameActionRow`
-([ui/status-signals](/run-kit/ui/status-signals.md) § Row-hover register flyout
-card) and the palette's `Tab: Fix name (ask operator)` / `Operator: Annotate
-tab` entries
-([ui/keyboard-and-palette](/run-kit/ui/keyboard-and-palette.md) § Command
-Palette Actions) — SHALL render only when (a) the server has an operator window
-(`role === "operator"` present in the sessions payload), (b) the subject
-window's server-derived `conversationAvailable` capability is `true` — a
-`WindowInfo` field derived once per identified window per fetch (the window
-rollup seam, never per-pane): the window's rolled-up reconciled agent identity
-is present AND its provider has a registered transcript adapter AND the
-provider's bounded availability check succeeds (opencode answers through a
-cheap `ConversationChecker` probe — a well-formed native ref plus `opencode`
-on PATH; every other provider resolves for real via its bounded glob/index
-lookup; every failure class — absent identity, unregistered provider, invalid
-ref, missing transcript — degrades to `false`, and the derive tick never
-spawns a subprocess) (nnqu),
-and (c) the subject is not itself the operator window (the pure
-`canRequestWindowOperatorAction(win, hasOperator)` rule in
-`row-flyout-card.tsx`, ONE predicate serving both actions). All
-three facts already ride the sessions payload; an unavailable action is
-OMITTED, never disabled. An identity-only provider (copilot — identity +
-lifecycle, no transcript adapter) never advertises Fix tab name / Annotate
-tab, and a direct POST against such a subject still surfaces the
-`ErrNoAdapter` 404 naming the provider (the fact pre-derivation requirement
-above); request-time revalidation in the POST handler and fresh-`FetchSessions`
-revalidation at queue drain are the backstops behind the gate (nnqu). The window flyout card carries NO annotate row — the
-`annotate-tab` verb is palette-only (the palette is the action registry of
-record, Constitution V); the card keeps only the note DISPLAY line
-(`NoteLine`). The fix-name and annotate client call is
+The flyout’s Fix tab name and the palette’s `Tab: Fix name (ask operator)`
+use `canFixTabName(win, hasOperator)`. Both require an operator window on
+the server and a different subject window with a recognized agent pane.
+The server derives `agentPaneAvailable` from reconciled session identity,
+lifecycle state, or a distinctive foreground agent command such as `codex`.
+The request uses the same pane selection when it needs visible output.
+
+The palette’s `Operator: Annotate tab` uses
+`canRequestWindowOperatorAction(win, hasOperator)` and requires a readable
+conversation. The server derives `conversationAvailable` once per identified
+window per fetch using the provider’s bounded transcript lookup or its cheap
+`ConversationChecker` probe. Delivery checks the required context again at
+request time and when draining the queue. The flyout displays the note through
+`NoteLine`.
+The fix-name and annotate client call is
 `sendOperatorRequest(server, windowId, template)` (`api/client.ts` — the
 `withServer` + `throwOnError` shape, so the structured 409/404 messages surface
 as the thrown Error's message), fired once per click cycle behind the row's
@@ -1001,15 +990,14 @@ outcome keeps its existing copy. No new UI surface — no queue badge, no
 inspect/cancel affordance (Constitution IV) — and no SSE payload change.
 
 #### Scenario: Gating and single-flight
-- **GIVEN** a window row on a server with an operator and a subject whose
-  `conversationAvailable` is `true`
+- **GIVEN** a window row on a server with an operator and a subject
+  with a recognized agent pane
 - **WHEN** the flyout opens and "Fix tab name" is clicked
 - **THEN** exactly one `sendOperatorRequest` fires (re-clicks during flight are
   no-ops) and a success toast appears.
-- **AND GIVEN** no operator on the server, OR a subject whose
-  `conversationAvailable` is `false` (no reconciled identity, no registered
-  adapter, or a failed availability check), OR the operator's own row, **THEN**
-  the row and the palette entry are absent (not disabled).
+- **AND GIVEN** no operator on the server, OR a subject without a
+  recognized agent pane, OR the operator’s
+  own row, **THEN** the row and the palette entry are absent.
 - **AND GIVEN** no operator on the server, **THEN** neither
   update-annotations fire surface renders (omitted, not disabled).
 - **AND GIVEN** a busy operator and a tap on "Fix tab name", **WHEN** the
@@ -1268,14 +1256,14 @@ minutes; a queued prompt would deliver stale facts as instructions.
 *Introduced by*: 260902-4km4-operator-request-queue-drain-on-idle
 
 ### Human surface vs the agent-messaging Conversation row
-**Decision**: the operator chat console is documented as a HUMAN surface driving
+**Decision**: the quake terminal is documented as a HUMAN surface driving
 a pane through the one gated injection engine (an HTTP door per
 `docs/specs/agent-messaging.md`), distinct from the spec's Conversation row
 (multi-turn cross-provider agent dialogue ⇒ MCP bridge).
-**Why**: the single-engine invariant is satisfied — the console adds no typing
+**Why**: the single-engine invariant is satisfied — the quake terminal adds no typing
 path of its own; the MCP row governs agent-to-agent tool-mediated dialogue,
 not humans.
-**Rejected**: treating the console as an agent-conversation consumer requiring
+**Rejected**: treating the quake terminal as an agent-conversation consumer requiring
 MCP (wrong layer — no agent is conversing).
 *Introduced by*: 260904-qa85-operator-chat-console
 
@@ -1287,7 +1275,7 @@ parallel chat-delivery core.
 drift across callers (the shared core above); a parallel core would duplicate
 pane resolution + deadline + injection wiring for one conditional.
 **Rejected**: a second `deliverOperatorChat` core (drift risk, duplicated
-mechanics); routing console chat through `handleSendToWindow` with server-side
+mechanics); routing quake terminal chat through `handleSendToWindow` with server-side
 envelope enrichment (muddies the generic send lane with operator-specific fact
 rendering).
 *Introduced by*: 260905-4xu7-operator-templated-chat-lane

@@ -35,6 +35,9 @@ type Outcome struct {
 	// counter-example: a busy-pane outcome that MUST be logged because
 	// advancing the anchor is its purpose.
 	Held bool
+	// Fire is the operator-loop fire id a `no change` outcome's check record
+	// was written under; the loop line carries it as LogLine.Fire.
+	Fire string
 }
 
 func (o Outcome) String() string {
@@ -76,6 +79,31 @@ type Deps struct {
 	// returned Outcome is logged as the disposition (respawned /
 	// respawn-failed), and the absent-fire rate cap applies as before.
 	SessionRespawner func(ctx context.Context, fire Fire) Outcome
+	// LoopRunner handles a due `run: operator-loop` fire (probe-and-diff, then
+	// a run window) instead of the Deliverer. Nil logs `no-deliverer`, leaving
+	// a daemon built without it unchanged. A Held outcome is not logged: the
+	// run's single line is written later by transcription.
+	LoopRunner func(ctx context.Context, fire Fire) Outcome
+	// LoopTranscribe returns, once per swept server per tick before
+	// evaluation, the log lines for finished run records not yet logged. The
+	// tick appends them — it is the log's only writer — then reports each back
+	// through LoopLogged. Nil disables transcription.
+	LoopTranscribe func(ctx context.Context, server string) []LogLine
+	// LoopLogged marks a transcribed run id as logged once its line is on
+	// disk. Nil leaves records unmarked (they transcribe again).
+	LoopLogged func(ctx context.Context, server, runID string)
+	// LoopSeed reports whether rk's operator state file exists for the
+	// server — the switch for seeding the loop entry (SeedOperatorLoop). Nil
+	// disables seeding.
+	LoopSeed func(ctx context.Context, server string) bool
+}
+
+// loopSeams groups the operator-loop seams handed to tickServer.
+type loopSeams struct {
+	run        func(context.Context, Fire) Outcome
+	transcribe func(context.Context, string) []LogLine
+	logged     func(context.Context, string, string)
+	seed       func(context.Context, string) bool
 }
 
 // notifyDefault is the production Notifier: the daemon-side push fan-out.
@@ -129,7 +157,9 @@ const rateWindow = time.Hour
 // classes count (delivered/failed/notified/respawned); suppressions and
 // recorded misses do not — and neither do skipped-busy (a dropped fire, not a
 // delivery attempt) or rescheduled (schedule history, not delivery). Held
-// outcomes never reach the log at all, so they are inherently excluded.
+// outcomes never reach the log at all, so they are inherently excluded. The
+// operator-loop classes that cost a run or a probe failure count; `no change`
+// does not.
 func countsTowardRate(outcome string) bool {
 	switch {
 	case outcome == "delivered":
@@ -138,10 +168,10 @@ func countsTowardRate(outcome string) bool {
 		return true
 	case outcome == "notified-absent":
 		return true
-	case outcome == "respawned", strings.HasPrefix(outcome, "respawn-failed"):
+	case strings.HasPrefix(outcome, "respawned"), strings.HasPrefix(outcome, "respawn-failed"):
 		return true
 	}
-	return false
+	return isLoopRateOutcome(outcome)
 }
 
 // rateCount counts trailing-window log lines for one cap key. Resolved fires
@@ -228,6 +258,8 @@ func Tick(ctx context.Context, deps Deps) (TickResult, error) {
 	if err != nil {
 		return res, err
 	}
+	loop := loopSeams{run: deps.LoopRunner, transcribe: deps.LoopTranscribe, logged: deps.LoopLogged, seed: deps.LoopSeed}
+	slugs = withSeedableServers(ctx, slugs, liveServers, loop.seed)
 	for _, slug := range slugs {
 		if !live[slug] {
 			// Dead server: skip entirely — diagnostic only, ZERO tmux commands.
@@ -235,7 +267,7 @@ func Tick(ctx context.Context, deps Deps) (TickResult, error) {
 				Detail: "entry file skipped: server not in the live set"})
 			continue
 		}
-		fires, diags := tickServer(ctx, slug, dir, now(), seam, deps.Deliverer, notifier, runRespawn, deps.SessionRespawner)
+		fires, diags := tickServer(ctx, slug, dir, now(), seam, deps.Deliverer, notifier, runRespawn, deps.SessionRespawner, loop)
 		res.Servers++
 		res.Fires += fires
 		res.Diags = append(res.Diags, diags...)
@@ -246,13 +278,48 @@ func Tick(ctx context.Context, deps Deps) (TickResult, error) {
 	return res, nil
 }
 
+// pendingTrigger reads the server's trigger marker. An unreadable marker is a
+// diagnostic and reads as no trigger.
+func pendingTrigger(dir, slug string) (WakeMarker, []Diagnostic) {
+	m, ok, err := ReadWakeMarker(dir, slug)
+	if err != nil {
+		return WakeMarker{}, []Diagnostic{{Server: slug, Reason: "wake-marker-read-failed", Detail: err.Error()}}
+	}
+	if !ok {
+		return WakeMarker{}, nil
+	}
+	return m, nil
+}
+
+// consumeTrigger deletes the marker exactly when a loop fire carrying its
+// reason was emitted. It runs before any fire is delivered, so a crash
+// mid-run cannot fire the trigger twice, and a rate-capped fire still consumes
+// it. A failed delete is a diagnostic: the marker fires again next tick.
+func consumeTrigger(dir, slug string, trigger WakeMarker, fires []Fire) []Diagnostic {
+	if trigger.Reason == "" {
+		return nil
+	}
+	want := TriggerFireReason(trigger.Reason)
+	for _, f := range fires {
+		if f.Entry.IsLoop() && f.Reason == want {
+			if err := RemoveWakeMarker(dir, slug); err != nil {
+				return []Diagnostic{{Server: slug, EntryID: f.Entry.ID, Reason: "wake-marker-remove-failed", Detail: err.Error()}}
+			}
+			return nil
+		}
+	}
+	return nil
+}
+
 // tickServer runs the per-server pipeline: load → facts → Evaluate → deliver →
 // log → GC → cursor. A per-file failure is a diagnostic, never an aborted tick.
-func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxSeam, deliverer Deliverer, notifier func(context.Context, string, string, string) error, runRespawn RunRespawnFunc, sessionRespawner func(context.Context, Fire) Outcome) (fires int, diags []Diagnostic) {
+func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxSeam, deliverer Deliverer, notifier func(context.Context, string, string, string) error, runRespawn RunRespawnFunc, sessionRespawner func(context.Context, Fire) Outcome, loop loopSeams) (fires int, diags []Diagnostic) {
 	entriesPath, err := EntriesPath(dir, slug)
 	if err != nil {
 		return 0, []Diagnostic{{Server: slug, Reason: "path-invalid", Detail: err.Error()}}
 	}
+	sweptLegacy, seedDiags := seedLoop(ctx, slug, dir, now, loop.seed)
+	diags = append(diags, seedDiags...)
 	entries, loadDiags := LoadEntries(entriesPath)
 	for _, d := range loadDiags {
 		d.Server = slug
@@ -271,8 +338,51 @@ func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxS
 		return fires, append(diags, Diagnostic{Server: slug, Reason: "path-invalid", Detail: err.Error()})
 	}
 	cursor, _ := ReadWakeCursor(cursorPath) // absent/corrupt = cold start
+	trigger, triggerDiags := pendingTrigger(dir, slug)
+	diags = append(diags, triggerDiags...)
 
 	logLines := ReadLog(logPath)
+
+	// appendLine mirrors every on-disk append into logLines so the rate cap
+	// (and the evaluation below) sees lines written earlier in this same tick.
+	// It reports whether the line is on disk.
+	appendLine := func(entryID string, line LogLine) bool {
+		if err := AppendLog(logPath, line); err != nil {
+			diags = append(diags, Diagnostic{Server: slug, EntryID: entryID, Reason: "log-append-failed", Detail: err.Error()})
+			return false
+		}
+		logLines = append(logLines, line)
+		fires++
+		return true
+	}
+
+	// Swept legacy entries are the audit trail of the sweep — expiry is never
+	// silent.
+	for _, id := range sweptLegacy {
+		slog.Info("legacy operator tick entry swept", "server", slug, "entry", id)
+		appendLine(id, LogLine{TS: now.Unix(), Entry: id, Outcome: OutcomeExpiredLegacy})
+	}
+
+	// Finished operator-loop runs go first, before evaluation: the tick is the
+	// cron log's only writer, so run outcomes reach it only here, and a run's
+	// line must already be in the log the evaluator reads (it re-anchors the
+	// loop's ladder, so the entry is not due again in this same tick). A run is
+	// marked logged only once its line is on disk: either appended just now or
+	// already present (a crash between append and mark) — a failed append
+	// leaves the record unmarked so the next tick retries it.
+	if loop.transcribe != nil {
+		for _, line := range loop.transcribe(ctx, slug) {
+			onDisk := runLogged(logLines, line.Run)
+			if !onDisk {
+				line.TS = now.Unix()
+				onDisk = appendLine(line.Entry, line)
+			}
+			if onDisk && loop.logged != nil && line.Run != "" {
+				loop.logged(ctx, slug, line.Run)
+			}
+		}
+	}
+
 	// gcLog is the pre-disposition log view the orphan-GC pass derives from.
 	// The capped full-slice keeps the appendLine mirror from writing into it.
 	gcLog := logLines[:len(logLines):len(logLines)]
@@ -284,19 +394,13 @@ func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxS
 		States:  facts.States,
 		Log:     logLines,
 		Cursor:  cursor,
+
+		RunPanes:      facts.RunPanes,
+		RunInFlight:   facts.RunInFlight,
+		TriggerReason: trigger.Reason,
 	})
 	diags = append(diags, eval.Diags...)
-
-	// appendLine mirrors every on-disk append into logLines so the rate cap
-	// sees lines written earlier in this same tick.
-	appendLine := func(entryID string, line LogLine) {
-		if err := AppendLog(logPath, line); err != nil {
-			diags = append(diags, Diagnostic{Server: slug, EntryID: entryID, Reason: "log-append-failed", Detail: err.Error()})
-			return
-		}
-		logLines = append(logLines, line)
-		fires++
-	}
+	diags = append(diags, consumeTrigger(dir, slug, trigger, eval.Fires)...)
 
 	// rateCapped reports (and records) a suppression when the target is at or
 	// past the per-target cap. The rate-capped line IS appended: it is the
@@ -331,11 +435,23 @@ func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxS
 	}
 
 	for _, fire := range eval.Fires {
-		if rateCapped(fire, fire.PaneID, true) {
+		// A loop fire keys the rate cap on its entry id (it has no target
+		// pane) and routes to the LoopRunner seam instead of the Deliverer.
+		isLoop := fire.Entry.IsLoop()
+		capKey, byPane := fire.PaneID, true
+		if isLoop {
+			capKey, byPane = fire.Entry.ID, false
+		}
+		if rateCapped(fire, capKey, byPane) {
 			continue
 		}
 		outcome := Outcome{Status: "no-deliverer"}
-		if deliverer != nil {
+		switch {
+		case isLoop:
+			if loop.run != nil {
+				outcome = loop.run(ctx, fire)
+			}
+		case deliverer != nil:
 			outcome = deliverer.Deliver(ctx, fire)
 		}
 		if outcome.Held {
@@ -351,6 +467,7 @@ func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxS
 			Target:  fire.PaneID,
 			Reason:  string(fire.Reason),
 			Outcome: outcome.String(),
+			Fire:    outcome.Fire,
 		})
 	}
 
@@ -391,7 +508,7 @@ func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxS
 			if err != nil {
 				line.Outcome = "respawn-failed: " + respawnDetail(err, out)
 			} else {
-				line.Outcome = "respawned"
+				line.Outcome = respawnSuccessOutcome(out)
 			}
 		case isRespawn && fire.Entry.Target.Kind == TargetSession && sessionRespawner != nil:
 			// Session-target respawn without a respawn command routes to the
@@ -432,8 +549,8 @@ func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxS
 	// trailing run both views agree — this tick's lines only extend the run's
 	// newest end, and OrphanedSince takes the run's OLDEST timestamp.
 	for _, e := range entries {
-		if e.Pinned || (e.Target.Kind != TargetSession && e.Target.Kind != TargetPane) {
-			continue // pinned never expires; role targets never orphan
+		if e.Pinned || e.IsLoop() || (e.Target.Kind != TargetSession && e.Target.Kind != TargetPane) {
+			continue // pinned never expires; role targets never orphan; loop entries have no target
 		}
 		if tf, ok := facts.Targets[e.ID]; !ok || tf.Resolved() {
 			continue // resolved this tick is never expired, whatever the history

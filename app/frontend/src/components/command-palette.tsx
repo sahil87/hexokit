@@ -1,16 +1,20 @@
 import {
   useState,
   useEffect,
+  useMemo,
   useRef,
   useCallback,
   useId,
   type ReactNode,
 } from "react";
 import { useFocusTrap } from "@/hooks/use-focus-trap";
+import { useOccludes } from "@/hooks/use-occludes";
 import { INPUT_FOCUS } from "@/components/controls";
 import { useKeybindings } from "@/hooks/use-keybindings";
 import { matchesCombo, type EffectiveBinding } from "@/lib/keybindings";
-import { shouldShowAskOperatorRow } from "@/lib/operator-console";
+import { shouldShowAskOperatorRow } from "@/lib/quake-terminal";
+import { rankActions } from "@/lib/palette/rank";
+import { readPaletteMru, recordPaletteUse } from "@/lib/palette/mru";
 
 export type PaletteOptionPicker = {
   options: { key: string; label: string }[];
@@ -61,7 +65,7 @@ type CommandPaletteProps = {
   /** The Ask-operator free-text on-ramp: when the query matches NO action and
    *  the resolved server has an operator window, a standing last row offers
    *  `Ask operator: "{query}"`; selecting it closes the palette and hands the
-   *  query to the operator console (open + immediate send). Omitted entirely
+   *  query to the quake terminal (open + immediate send). Omitted entirely
    *  (never disabled) when the gate fails. */
   askOperator?: { hasOperator: boolean; onAsk: (query: string) => void };
 };
@@ -80,6 +84,9 @@ export function CommandPalette({ actions, askOperator }: CommandPaletteProps) {
   // Bumped on every sub-list entry/exit so a loader resolving after a cancel
   // (or after a second entry) can never resurrect stale rows.
   const subListGenRef = useRef(0);
+  // Seeded lazily so the first keystroke is already ranked; a recorded use
+  // threads the returned list back into state without a re-read.
+  const [mru, setMru] = useState<string[]>(() => readPaletteMru());
   const paletteRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -100,6 +107,7 @@ export function CommandPalette({ actions, askOperator }: CommandPaletteProps) {
   // element inside the palette has focus), Tab containment, and initial focus
   // (the input is the container's first — and only — focusable element).
   useFocusTrap(paletteRef, open, closePalette);
+  useOccludes("modal", open);
 
   // Rows are non-focusable divs: a mouse click on one blurs the input to
   // <body>, which would eat the next Space/Enter of a mixed mouse+keyboard
@@ -108,6 +116,11 @@ export function CommandPalette({ actions, askOperator }: CommandPaletteProps) {
   useEffect(() => {
     if (confirming || picking || subListing) inputRef.current?.focus();
   }, [confirming, picking, pickedKeys, subListing]);
+
+  const rankedActions = useMemo(
+    () => rankActions(actions, query, mru),
+    [actions, query, mru],
+  );
 
   const baseFiltered = confirming
     ? [
@@ -154,13 +167,7 @@ export function CommandPalette({ actions, askOperator }: CommandPaletteProps) {
                 disabled: row.disabled,
                 onSelect: row.onSelect,
               }))
-        : actions.filter((a) => {
-            const q = query.toLowerCase();
-            return (
-              a.label.toLowerCase().includes(q) ||
-              (a.description?.toLowerCase().includes(q) ?? false)
-            );
-          });
+        : rankedActions;
 
   // The Ask-operator fallback row rides the ordinary row machinery (selection,
   // Enter, scroll-into-view) as a synthesized last row — present ONLY at zero
@@ -245,6 +252,14 @@ export function CommandPalette({ actions, askOperator }: CommandPaletteProps) {
     }
   }, [selectedIndex, open]);
 
+  // Records only real invocations: entering a sub-step, picking a disabled
+  // row, or cancelling records nothing. The confirm row carries a synthetic
+  // `${id}-confirm` id that matches no registered action, so the ORIGINATING
+  // action's id is recorded — never the row's.
+  const recordUse = useCallback((id: string) => {
+    setMru(recordPaletteUse(id));
+  }, []);
+
   const handleSelect = useCallback(
     (action: PaletteAction) => {
       if (action.disabled) return;
@@ -285,9 +300,15 @@ export function CommandPalette({ actions, askOperator }: CommandPaletteProps) {
         return;
       }
       closePalette();
+      // Sub-step and fallback rows carry ids that match no registered action
+      // (`${id}-confirm`, `${id}-sub-${row}`, `ask-operator`), so the MRU takes
+      // the ORIGINATING action's id — and nothing when there is no such action.
+      const originatingId =
+        confirming?.id ?? subListing?.id ?? (showAskRow ? null : action.id);
+      if (originatingId) recordUse(originatingId);
       action.onSelect();
     },
-    [closePalette],
+    [closePalette, confirming, subListing, showAskRow, recordUse],
   );
 
   const togglePick = useCallback((key: string) => {
@@ -315,6 +336,7 @@ export function CommandPalette({ actions, askOperator }: CommandPaletteProps) {
         if (pickedKeys.length === 0) return;
         const { onApply } = picking.optionPicker;
         const keys = pickedKeys;
+        recordUse(picking.id);
         closePalette();
         onApply(keys);
         return;

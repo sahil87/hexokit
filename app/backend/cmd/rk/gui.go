@@ -229,6 +229,9 @@ hint) and refuse while a human drove the display in the last 3s (retry, or
 --force to override). Coordinates are display pixels; 'shot' reports its
 source geometry and scale on stderr.
 
+Guide (desktops, resolution, phone controls, troubleshooting):
+  https://shll.ai/run-kit/gui/
+
 See 'run-kit gui <subcommand> --help' for details.`,
 }
 
@@ -415,6 +418,7 @@ func runGuiOn(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
+	//exhaustive:enforce
 	switch outcome {
 	case daemon.GUIEnsureStarted:
 		if bin, display, wm, ok := guiAwaitStamps(cmd); ok {
@@ -429,7 +433,7 @@ func runGuiOn(cmd *cobra.Command, _ []string) error {
 		sink.Dataf("already running\n")
 	case daemon.GUIEnsureNoBackend:
 		sink.Dataf("enabled — no VNC backend installed: %s\n", gui.InstallHint(guiLookPathFn))
-	default:
+	case daemon.GUIEnsureDisabled, daemon.GUIEnsureStateDirFailed:
 		sink.Dataf("enabled\n")
 	}
 	return nil

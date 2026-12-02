@@ -18,7 +18,7 @@ import (
 
 // rk tutorial — the human-typable entry to the guided tour (`rk skill
 // tutorial`). Opens a window named 'tutorial' in the CURRENT tmux session
-// running the --tier-resolved launcher BARE, then TYPES the kickoff prompt
+// running the --role-resolved launcher BARE, then TYPES the kickoff prompt
 // into the booted agent and submits it. The kickoff is typed — never a
 // launcher positional argument — because the launcher string is
 // provider-opaque: only claude's CLI accepts a positional prompt (kimi parses
@@ -33,7 +33,7 @@ import (
 // machinery is the wrong shape for select-or-create in the current session.
 // Every tmux call is an argv-slice exec with a bounded context via the
 // internal/tmux Run core (constitution §I); launcher resolution is
-// riff.ResolveLauncher's own bounded exec of `fab`; the launcher string stays
+// riff.ResolveLauncher's own bounded exec of `gig`; the launcher string stays
 // riff's one documented shell-expansion exception. The kickoff delivery goes
 // through the shared inject composite (inject.DeliverWhenReady — boot-readiness
 // wait, then the engine's named-buffer bracketed paste + echo probe +
@@ -49,7 +49,7 @@ const (
 	tutorialWindowName = "tutorial"
 	// tutorialCmdTimeout bounds every individual subprocess the command spawns
 	// (constitution §I: 5-10s for short-lived tmux helpers) — each tmux call,
-	// and launcher resolution as the parent of riff.FabTimeout.
+	// and launcher resolution as the parent of riff.GigTimeout.
 	tutorialCmdTimeout = 10 * time.Second
 )
 
@@ -60,17 +60,17 @@ const (
 // it; the default tolerates a slow agent boot.
 var tutorialDeliverDeadline = 25 * time.Second
 
-var tutorialTierFlag string
+var tutorialRoleFlag string
 
 var tutorialCmd = &cobra.Command{
-	Use:   "tutorial [--tier <role>]",
+	Use:   "tutorial [--role <role>]",
 	Short: "Open the guided tour — an agent-run tutorial tab in this session",
 	Long: `Open the run-kit guided tour: a window named 'tutorial' in the current
 tmux session, running an agent that walks you through run-kit chapter by chapter.
 
-The agent launcher is resolved for the --tier fab role via 'fab agent <tier>
---print'; when fab is absent or resolution fails, the plain default launcher
-(claude --dangerously-skip-permissions) is used. The default fast tier keeps
+The agent launcher is resolved for the --role gig role via 'gig who <role>
+--json'; when gig is absent or resolution fails, the plain default launcher
+(claude --dangerously-skip-permissions) is used. The default quick role keeps
 the tour's short narration beats snappy. Once the agent has booted, the
 kickoff prompt is typed into it and submitted; if that delivery cannot be
 verified (an unusually slow boot, a first-run dialog), the command says
@@ -85,8 +85,8 @@ Prerequisites:
     run-kit dashboard, create a session/window, and run this inside it.
 
 Examples:
-  run-kit tutorial              # open (or return to) the tour on the fast tier
-  run-kit tutorial --tier doing # run the tour on another fab role
+  run-kit tutorial               # open (or return to) the tour on the quick role
+  run-kit tutorial --role worker # run the tour on another gig role
 
 Exit codes:
   0  success (including a window opened with an undeliverable kickoff)
@@ -97,11 +97,11 @@ Exit codes:
 }
 
 func init() {
-	tutorialCmd.Flags().StringVar(&tutorialTierFlag, "tier", "fast", "fab role tier the tour agent's launcher resolves from")
+	tutorialCmd.Flags().StringVar(&tutorialRoleFlag, "role", riff.RoleQuick, "gig role the tour agent's launcher resolves from")
 }
 
 // tutorial*Fn are package-level seams so runTutorial can be tested without a
-// live tmux server or fab (the role.go pattern); the defaults delegate to
+// live tmux server or gig (the role.go pattern); the defaults delegate to
 // internal/tmux / internal/riff. tutorialOriginalTMUXFn is the $TMUX seam:
 // internal/tmux's init() strips $TMUX from the process, so the captured
 // OriginalTMUX is fixed at package-init time and cannot be varied with
@@ -114,7 +114,10 @@ var (
 	tutorialRunOutputFn = func(ctx context.Context, args, env []string) ([]byte, error) {
 		return tmux.RunOutput(ctx, args, tmux.RunOpts{Env: env})
 	}
-	tutorialResolveLauncherFn = riff.ResolveLauncher
+	// rk tutorial is not a group/workspace spawn: it resolves under no preset.
+	tutorialResolveLauncherFn = func(ctx context.Context, repoRoot, role string) string {
+		return riff.ResolveLauncher(ctx, repoRoot, role, "")
+	}
 )
 
 // runTutorialWithExitCode is the cobra RunE. The riff ExitCodeError discipline
@@ -129,7 +132,7 @@ func runTutorialWithExitCode(cmd *cobra.Command, _ []string) error {
 	var ece *riff.ExitCodeError
 	if errors.As(err, &ece) {
 		fmt.Fprintln(cmd.ErrOrStderr(), ece.Msg)
-		os.Exit(ece.Code)
+		exitRecorded(err, ece.Code)
 	}
 	return err
 }
@@ -149,7 +152,7 @@ func runTutorial(cmd *cobra.Command) error {
 	ctx, cancel := context.WithTimeout(parent, tutorialCmdTimeout)
 	defer cancel()
 
-	env := cliChildEnv(tutorialOriginalTMUXFn())
+	env := tmux.ChildEnv(tutorialOriginalTMUXFn())
 
 	// Singleton probe: list-windows with $TMUX restored enumerates only the
 	// current session's windows. The @N id is the select target — window-id
@@ -171,9 +174,9 @@ func runTutorial(cmd *cobra.Command) error {
 		return fmt.Errorf("run-kit tutorial: resolve working directory: %w", err)
 	}
 
-	// Launcher resolution never errors — any failure (fab absent, non-zero,
+	// Launcher resolution never errors — any failure (gig absent, non-zero,
 	// timeout, malformed output) degrades silently to riff.DefaultLauncher.
-	launcher := tutorialResolveLauncherFn(ctx, config.FindGitRoot(cwd), tutorialTierFlag)
+	launcher := tutorialResolveLauncherFn(ctx, config.FindGitRoot(cwd), tutorialRoleFlag)
 	// Bare launcher (empty prompt): the kickoff is typed after boot, below.
 	shellCmd := riff.SkillPaneCommand(launcher, "")
 
@@ -184,14 +187,14 @@ func runTutorial(cmd *cobra.Command) error {
 	if err != nil {
 		return &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: fmt.Sprintf("run-kit tutorial: tmux new-window failed: %v", err)}
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "Opened tutorial tab (window %q, tier %q).\n", tutorialWindowName, tutorialTierFlag)
+	fmt.Fprintf(cmd.OutOrStdout(), "Opened tutorial tab (window %q, role %q).\n", tutorialWindowName, tutorialRoleFlag)
 
 	// Typed-kickoff delivery is best-effort: the window and its agent exist
 	// either way, so a delivery miss degrades to telling the user exactly what
 	// to paste — never a non-zero exit.
 	deliverErr := errors.New("tmux new-window printed no pane id")
 	if paneID := strings.TrimSpace(string(paneOut)); paneID != "" {
-		deliverErr = deliverAgentKickoff(parent, tutorialDeliverFn, cliServerLabel(tutorialOriginalTMUXFn()), paneID, tutorialKickoffPrompt, tutorialDeliverDeadline, tutorialCmdTimeout)
+		deliverErr = deliverAgentKickoff(parent, tutorialDeliverFn, cliServerLabel(tutorialOriginalTMUXFn()), paneID, tutorialKickoffPrompt, inject.ReadyOpts{Deadline: tutorialDeliverDeadline}, tutorialCmdTimeout)
 	}
 	if deliverErr != nil {
 		fmt.Fprintf(cmd.ErrOrStderr(), "run-kit tutorial: could not deliver the kickoff prompt (%v) — paste this into the tour agent yourself:\n  %s\n", deliverErr, tutorialKickoffPrompt)
@@ -202,11 +205,9 @@ func runTutorial(cmd *cobra.Command) error {
 // tutorialDeliverFn is the delivery seam (the tutorialRunFn pattern):
 // production drives inject.DeliverWhenReady with the reconciled state reader;
 // tests substitute a recorder so the command path runs tmux-free.
-var tutorialDeliverFn = func(ctx context.Context, engine *inject.Engine, t inject.Tmux, server, paneID, text string) (inject.Readiness, error) {
-	return inject.DeliverWhenReady(ctx, t, server, paneID, inject.Sanitize(text), true, engine, inject.ReadyOpts{
-		State:    boundedPaneAgentState,
-		Deadline: tutorialDeliverDeadline,
-	})
+var tutorialDeliverFn = func(ctx context.Context, engine *inject.Engine, t inject.Tmux, server, paneID, text string, opts inject.ReadyOpts) (inject.Readiness, error) {
+	opts.State = boundedPaneAgentState
+	return inject.DeliverWhenReady(ctx, t, server, paneID, inject.Sanitize(text), true, engine, opts)
 }
 
 // findTutorialWindowID scans `tmux list-windows -F '#{window_id}\t#{window_name}'`

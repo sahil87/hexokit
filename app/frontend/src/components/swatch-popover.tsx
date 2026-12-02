@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useTheme } from "@/contexts/theme-context";
+import { useOccludes } from "@/hooks/use-occludes";
+import { usePopoverDismiss } from "@/hooks/use-popover-dismiss";
 import { Tip, TipGroup } from "@/components/tip";
 import { FlairOverlay } from "@/components/flair-overlay";
 import {
@@ -9,25 +11,34 @@ import {
   computeRowTints,
   computeRowBorders,
   colorValueToHex,
+  deriveUIColors,
   parseColorValue,
   formatColorValue,
   familyToLegacy,
 } from "@/themes";
+import { HostSwatchPopover } from "@/components/host-swatch-popover";
 
-type SwatchPopoverProps = {
+/** The popover's fixed width — must match the container's `w-[190px]` class.
+ *  Anchored mounts clamp their placement with it. */
+export const SWATCH_POPOVER_WIDTH = 190;
+
+export type SwatchPopoverProps = {
   /** Currently-selected color value — a family/shade name ("orange" /
    *  "orange-dark") or a legacy numeric/blend descriptor ("4" / "1+3");
    *  undefined when uncolored. Legacy values are normalized to their family
-   *  (normal shade) so the correct swatch highlights. */
+   *  (normal shade) so the correct swatch highlights. In host mode
+   *  (`hostColorSet`) it is a fixed host cell ("blue-2") or an alias that
+   *  resolves to one. */
   selectedColor?: string;
   /** Called with the value to STORE — the single write seam every
-   *  color-picking surface (window/session/server rows + the palette "Set
+   *  row-color surface (window/session/server rows + the palette "Set
    *  Color" actions) funnels through. A picked NORMAL-shade family name is
    *  mapped to its legacy numeric/blend descriptor (familyToLegacy) first, so
    *  pre-existing stored values stay in the legacy vocabulary (zero
    *  migration); DARK-shade picks ("orange-dark") have no legacy form and
    *  pass through verbatim — the backend validators accept both
-   *  vocabularies. `null` clears the color. */
+   *  vocabularies. `null` clears the color. Host mode (`hostColorSet`)
+   *  bypasses familyToLegacy and emits canonical `{hue}-{step}` cells. */
   onSelect: (color: string | null) => void;
   /** Dismissal model: selection NEVER dismisses — the picker stays open so
    *  color + flair combos can be previewed live against the row. It
@@ -38,7 +49,7 @@ type SwatchPopoverProps = {
    *  callers without a row get a neutral sample name. */
   rowName?: string;
   /** When `onSelectFlair` is supplied, a `[ flair ]` band renders below the
-   *  color band — a 2-row column-flow strip of the 14 named FLAIR_STATES
+   *  color band — a 2-row column-flow strip of the 16 named FLAIR_STATES
    *  (rain/scan leading), each cell carrying its always-on rk-flair-* overlay.
    *  Selection calls `onSelectFlair` DIRECTLY — `""` clears (via the header
    *  − clear cell). Offered at all three flair-capable call sites: window
@@ -46,6 +57,8 @@ type SwatchPopoverProps = {
    *  itself has no picker affordance). */
   selectedFlair?: string;
   onSelectFlair?: (flair: string) => void;
+  /** Host mode uses the fixed 52-cell grid instead of theme-adapted row tints. */
+  hostColorSet?: boolean;
 };
 
 /** Cell geometry: every band cell is an 18px square on a 3px gap on fine
@@ -71,7 +84,7 @@ const COLOR_ROW_LIGHT = PICKER_COLOR_VALUES.filter((_, i) => i % 3 === 0);
 const COLOR_ROW_NORMAL = PICKER_COLOR_VALUES.filter((_, i) => i % 3 === 1);
 const COLOR_ROW_DARK = PICKER_COLOR_VALUES.filter((_, i) => i % 3 === 2);
 
-/** The flair band's two rows in column-flow order over the 15 named states
+/** The flair band's two rows in column-flow order over the 16 named states
  *  (grid-flow-col + two fixed rows fills DOWN each column first): row 1 takes
  *  the even indices, row 2 the odd. */
 const FLAIR_NAMED = FLAIR_STATES.slice(1);
@@ -138,7 +151,20 @@ function BandHeader({
   );
 }
 
-export function SwatchPopover({
+export function SwatchPopover(props: SwatchPopoverProps) {
+  if (props.hostColorSet) {
+    return (
+      <HostSwatchPopover
+        selectedColor={props.selectedColor}
+        onSelect={props.onSelect}
+        onClose={props.onClose}
+      />
+    );
+  }
+  return <LabelSwatchPopover {...props} />;
+}
+
+function LabelSwatchPopover({
   selectedColor,
   onSelect,
   onClose,
@@ -147,7 +173,18 @@ export function SwatchPopover({
   onSelectFlair,
 }: SwatchPopoverProps) {
   const { theme } = useTheme();
-  const rowTints = useMemo(() => computeRowTints(theme.palette), [theme.palette]);
+  // Mounts only while open, so the registration is unconditional — popovers
+  // hold `transient` (overlay-presence) so a native guest composited above
+  // the DOM hides and the picker never paints underneath it. (The app-shell
+  // modal mount ALSO counts `modal` through its own registration; the count
+  // signal tolerates both.)
+  useOccludes("transient", true);
+  // Rows render on the sidebar chrome, so tints blend into the chrome hex —
+  // a terminal-colored base would leave a halo around every tinted band.
+  const rowTints = useMemo(
+    () => computeRowTints(theme.palette, deriveUIColors(theme.palette, theme.category).bgChrome),
+    [theme.palette, theme.category],
+  );
   const rowBorders = useMemo(
     () => computeRowBorders(theme.palette, theme.category),
     [theme.palette, theme.category],
@@ -160,6 +197,8 @@ export function SwatchPopover({
   // highlights the DARK swatch (not its normal sibling).
   const parsedSelected = parseColorValue(selectedColor);
   const selectedValue = parsedSelected ? formatColorValue(parsedSelected) : undefined;
+  const colorRows: readonly (readonly string[])[] = [COLOR_ROW_LIGHT, COLOR_ROW_NORMAL, COLOR_ROW_DARK];
+  const colorValues: readonly string[] = PICKER_COLOR_VALUES;
 
   // Preview state for the band cells + composite preview row. A pick updates
   // the local override so the previews repaint immediately regardless of
@@ -219,9 +258,9 @@ export function SwatchPopover({
     const rows: string[][] = [
       [cellId("clear-all"), cellId("close")],
       [cellId("clear-color")],
-      COLOR_ROW_LIGHT.map((v) => cellId("color", v)),
-      COLOR_ROW_NORMAL.map((v) => cellId("color", v)),
-      COLOR_ROW_DARK.map((v) => cellId("color", v)),
+      ...[COLOR_ROW_LIGHT, COLOR_ROW_NORMAL, COLOR_ROW_DARK].map((row) =>
+        row.map((v) => cellId("color", v)),
+      ),
     ];
     if (showFlair) {
       rows.push(
@@ -237,12 +276,10 @@ export function SwatchPopover({
   // header − clear cell when uncolored — never an arbitrary swatch, whose focus ring
   // would read as a phantom selection.
   const [focus, setFocus] = useState<GridPos>(() => {
-    const light = COLOR_ROW_LIGHT.indexOf(selectedValue ?? "");
-    if (light >= 0) return { row: 2, col: light };
-    const normal = COLOR_ROW_NORMAL.indexOf(selectedValue ?? "");
-    if (normal >= 0) return { row: 3, col: normal };
-    const dark = COLOR_ROW_DARK.indexOf(selectedValue ?? "");
-    if (dark >= 0) return { row: 4, col: dark };
+    for (let i = 0; i < colorRows.length; i++) {
+      const col = colorRows[i].indexOf(selectedValue ?? "");
+      if (col >= 0) return { row: 2 + i, col };
+    }
     return { row: 1, col: 0 };
   });
   // The focus ring renders only after the first arrow key: the listbox
@@ -318,18 +355,8 @@ export function SwatchPopover({
     [onSelectFlair],
   );
 
-  // Close on Escape
-  useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        onClose();
-      }
-    }
-    document.addEventListener("keydown", handleKeyDown, true);
-    return () => document.removeEventListener("keydown", handleKeyDown, true);
-  }, [onClose]);
+  // Close on Escape or an outside click.
+  usePopoverDismiss(containerRef, onClose);
 
   // Autofocus the listbox on mount — the `Tab: Label` palette action is
   // the only keyboard path to the bands, and arrow keys are dead until the
@@ -337,23 +364,6 @@ export function SwatchPopover({
   useEffect(() => {
     containerRef.current?.focus();
   }, []);
-
-  // Close on outside click
-  useEffect(() => {
-    function handleClick(e: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        onClose();
-      }
-    }
-    // Use setTimeout to avoid immediately closing from the click that opened it
-    const timer = setTimeout(() => {
-      document.addEventListener("mousedown", handleClick);
-    }, 0);
-    return () => {
-      clearTimeout(timer);
-      document.removeEventListener("mousedown", handleClick);
-    };
-  }, [onClose]);
 
   // Arrow-key movement over the logical row stack: Left/Right operate on the
   // CLAMPED column of the current row (resetting the goal column to the row's
@@ -482,8 +492,10 @@ export function SwatchPopover({
       />
       <div className="rk-band-fade">
         <div className="rk-band-scroll">
-          <div className="grid grid-flow-col grid-rows-[18px_18px_18px] coarse:grid-rows-[28px_28px_28px] auto-cols-[18px] coarse:auto-cols-[28px] gap-[3px] w-max">
-            {PICKER_COLOR_VALUES.map((value) => {
+          <div
+            className="grid grid-flow-col grid-rows-[18px_18px_18px] coarse:grid-rows-[28px_28px_28px] auto-cols-[18px] coarse:auto-cols-[28px] gap-[3px] w-max"
+          >
+            {colorValues.map((value) => {
               const tint = rowTints.get(value);
               const fallback = colorValueToHex(value, theme.palette) ?? theme.palette.foreground;
               // One solid fill (the value's selected-tint blend); the ring + ✓
@@ -518,7 +530,7 @@ export function SwatchPopover({
         </div>
       </div>
 
-      {/* ── [ flair ] band — 2-row column-flow strip of the 14 named states
+      {/* ── [ flair ] band — 2-row column-flow strip of the 16 named states
              (rain/scan leading); motion IS the flair identity, so the cells
              stay live. The − clear cell lives in the band header. ── */}
       {showFlair && (

@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"rk/internal/apphome"
 	"rk/internal/settings"
 	"rk/internal/validate"
 )
@@ -30,6 +31,13 @@ const SessionOrderOption = "@rk_srv_session_order"
 // tmux servers. Order data rides each server so a killed server takes only its
 // own rank — no cross-server merge rule is needed. Mirrors SessionOrderOption.
 const ServerRankOption = "@rk_srv_rank"
+
+// OperatorRootOption is the tmux server-scoped user option that stores the
+// directory of this server's last operator launch. `rk operator` stamps it on
+// every successful create and reads it back on a `-L <server>` launch without
+// `--dir` (the cron respawn argv), so a respawn lands where the operator last
+// started. Its lifetime is the server's — the same as the operator window's.
+const OperatorRootOption = "@rk_srv_operator_root"
 
 // OriginOption is the tmux server-scoped user option that stores the full
 // origin string (e.g. "http://127.0.0.1:3001") of the run-kit deployment
@@ -98,8 +106,21 @@ const ManagedOption = "@rk_srv_managed"
 // server-scoped radio — at most one window per tmux server carries it, enforced
 // by every rk write path (ClearWindowRoleExcept) — and the sidebar pins that
 // window's row directly below the SESSIONS header. Mirrors the MarkerOption
-// option family (validate.MarkerValues / ValidateRoleValue).
+// option family (validate.Marker / validate.Role).
 const RoleOption = "@rk_win_role"
+
+// RoleOperatorRun is the RoleOption value of an ephemeral operator-loop run
+// window. It is NOT user-settable (validate.ParseRole rejects it) and NOT
+// part of the "operator" radio: ClearWindowRoleExcept never clears it, so a
+// chat window taking the operator role cannot erase a live run's busy signal.
+// parseWindows surfaces it so the cron evaluator and the sessions projection
+// can recognize run windows.
+const RoleOperatorRun = validate.RoleOperatorRun
+
+// OperatorRunOption is the window-scoped user option carrying a run window's
+// run id (the key into the operator run records). Stamped together with
+// RoleOption=RoleOperatorRun at window creation.
+const OperatorRunOption = "@rk_win_operator_run"
 
 // NoteOption is the tmux window user option carrying a free-text one-line
 // status note — user/agent-authored annotation (the MarkerOption/FlairOption
@@ -110,18 +131,31 @@ const RoleOption = "@rk_win_role"
 // dropped. Empty/absent = no note (degrade-to-absent everywhere).
 const NoteOption = "@rk_win_note"
 
-// LayoutOption carries the tab's surface layout: "<shape>:<surface>[,<surface>…]",
-// e.g. "main-left:tty,code,web". Unset renders single:tty.
+// LayoutOption carries the tab's surface layout: a canonical split tree,
+// e.g. "h(tty,v(code,web))" (legacy "<shape>:<surface>[,<surface>…]" preset
+// strings still parse). Unset renders the bare tty leaf.
 const LayoutOption = "@rk_win_layout"
 
 // layoutspecSingleWeb is the @rk_win_layout value a retired @rk_win_lens=iframe
-// reads as (and the value MigrateLegacyOptions writes for it).
-const layoutspecSingleWeb = "single:web"
+// reads as (and the value MigrateLegacyOptions writes for it) — the tree form
+// of the lone-web-tile layout.
+const layoutspecSingleWeb = "web"
 
 // MaxWebTabs bounds the indexed @rk_win_web_<n> family: ListWindows reads
 // options through one fixed tmux format string, which cannot enumerate a
-// family, so the URL slots are spelled out 1..MaxWebTabs.
-const MaxWebTabs = 8
+// family, so the URL slots are spelled out 1..MaxWebTabs. Every positional
+// field offset after the slots derives from this constant (the
+// listWindows*Field / layoutWindow*Field constants beside the two fixed-format
+// parsers), so raising the cap stays a one-line change.
+const MaxWebTabs = 16
+
+// legacyWebTabSlots is the URL-slot count of the pre-16 fixed formats (the
+// ListWindows and layoutWindowFormat layouts before the 8→16 cap raise). A
+// capture line shorter than the current format's full length came from the
+// 8-slot era and parses with offsets derived from this count — sparse legacy
+// lines read tolerantly either way, but a fully-populated legacy line's root
+// block otherwise misreads as extra URL slots and its trailing fields shift.
+const legacyWebTabSlots = 8
 
 // WebTabOption returns "@rk_win_web_<n>" (1 ≤ n ≤ MaxWebTabs); panics outside
 // the range — callers validate first, the bound is a programming contract, not
@@ -135,8 +169,9 @@ func WebTabOption(n int) string {
 
 // WebTabRootOption returns "@rk_win_web_<n>_root" — the absolute serve root for
 // a file/dir present target held in slot n, read at request time by the
-// /present/ route and never enumerated into ListWindows. Same range contract
-// as WebTabOption.
+// /present/ route and enumerated into ListWindows (WindowInfo.WebRoots) so
+// FetchSessions can derive the repo-relative display prefix; the raw root is
+// never serialized to clients. Same range contract as WebTabOption.
 func WebTabRootOption(n int) string {
 	if n < 1 || n > MaxWebTabs {
 		panic(fmt.Sprintf("WebTabRootOption(%d): out of range 1..%d", n, MaxWebTabs))
@@ -161,45 +196,66 @@ var ErrWebTabsFull = errors.New("web tabs full")
 var ErrWebTabRange = errors.New("web tab index out of range")
 
 // MarkerOption is the tmux window user option carrying the left-gutter marker:
-// a closed-set `<mode>[:<stage>]` token (validate.MarkerValues), "" when unset.
+// a closed-set `<mode>[:<stage>]` token (validate.Marker), "" when unset.
 // Modes are manual/auto/blocked, stages are 1/2/3, and a bare mode is stage 1.
 const MarkerOption = "@rk_win_marker"
 
 // legacyMarkerValues is the forward map from the flat pre-mode:stage marker
 // tokens onto the mode × stage model. Stripe tokens carry manual stages; the
 // two texture tokens carry blocked stages.
-var legacyMarkerValues = map[string]string{
-	"pipe": "manual:1", "dotted": "manual:1", "dashed": "manual:1", "solid": "manual:1",
-	"double": "manual:2", "thick": "manual:3",
-	"hatch": "blocked:2", "block": "blocked:3",
+var legacyMarkerValues = map[string]validate.Marker{
+	"pipe": validate.MarkerManual1, "dotted": validate.MarkerManual1, "dashed": validate.MarkerManual1, "solid": validate.MarkerManual1,
+	"double": validate.MarkerManual2, "thick": validate.MarkerManual3,
+	"hatch": validate.MarkerBlocked2, "block": validate.MarkerBlocked3,
 }
 
 // NormalizeMarker maps a raw @rk_win_marker value onto the mode × stage model:
 // flat tokens map forward per legacyMarkerValues, `<mode>[:<stage>]` tokens
 // (and "") pass through, anything else normalizes to the empty unset state.
 // The table lookup runs FIRST, so a flat token can never reach the membership
-// check and never survives as itself — an invariant that holds whether
-// MarkerValues spans both vocabularies or only the current one.
+// parse and never survives as itself — an invariant that holds whether
+// validate.ParseMarker spans both vocabularies or only the current one.
 //
 // It belongs at the read and restore seams rather than in legacy_options.go
 // because that table maps option names and this is a same-name value remap.
-func NormalizeMarker(raw string) string {
+func NormalizeMarker(raw string) validate.Marker {
 	if v, ok := legacyMarkerValues[raw]; ok {
 		return v
 	}
-	if validate.MarkerValues[raw] {
-		return raw
+	if m, err := validate.ParseMarker(raw); err == nil {
+		return m
 	}
-	return ""
+	return validate.MarkerNone
 }
 
+// optionOp builds the set op for key, or the unset op (Value nil) when value
+// is empty — the "empty clears" contract of the closed-set window options.
+func optionOp(key, value string) WindowOptionOp {
+	if value == "" {
+		return WindowOptionOp{Key: key}
+	}
+	return WindowOptionOp{Key: key, Value: &value}
+}
+
+// MarkerOp is the window-option op for MarkerOption; MarkerNone unsets.
+func MarkerOp(m validate.Marker) WindowOptionOp { return optionOp(MarkerOption, m.String()) }
+
+// RoleOp is the window-option op for RoleOption; RoleNone unsets.
+func RoleOp(r validate.Role) WindowOptionOp { return optionOp(RoleOption, r.String()) }
+
+// FlairOp is the window-option op for FlairOption; FlairNone unsets.
+func FlairOp(f validate.Flair) WindowOptionOp { return optionOp(FlairOption, f.String()) }
+
+// OwnerOp is the window-option op for OwnerOption; OwnerNone unsets.
+func OwnerOp(o validate.Owner) WindowOptionOp { return optionOp(OwnerOption, o.String()) }
+
 // FlairOption is the tmux window user option carrying the per-row flair
-// decoration: a closed-set token (validate.FlairValues), "" when unset.
+// decoration: a closed-set token (validate.Flair), "" when unset.
 const FlairOption = "@rk_win_flair"
 
 // OwnerOption is the tmux window user option recording that an operator has
 // taken responsibility for the window at least once: a closed-set token
-// (validate.OwnerValues), "" when unset. The intended writer is the operator
+// (validate.Owner), "" when unset. The intended writer is the operator
 // at enrollment; the persisted value is the operator-touched trail after
 // monitoring ends.
 const OwnerOption = "@rk_win_owner"
@@ -229,16 +285,41 @@ const ColorOption = "@rk_win_color"
 const SessionColorOption = "@rk_ses_color"
 
 // SessionFlairOption is the session-scoped user option carrying a session's
-// per-row flair decoration (a validate.FlairValues token, "" when unset).
+// per-row flair decoration (a validate.Flair token, "" when unset).
 // Scope-split from FlairOption for the same reason SessionColorOption is
 // split from ColorOption — see SetSessionFlair.
 const SessionFlairOption = "@rk_ses_flair"
+
+// SessionAgentPresetOption is the session-scoped user option naming a group's
+// agent preset (one preset name, "" when unset).
+const SessionAgentPresetOption = "@rk_ses_agent_preset"
+
+// ServerAgentPresetOption is the server-scoped (set -s) user option naming a
+// workspace's agent preset (one preset name, "" when unset).
+const ServerAgentPresetOption = "@rk_srv_agent_preset"
+
+// WindowAgentPresetOption is the window-scoped user option naming a tab's own
+// agent preset — a one-off pick made when the tab was spawned. It is the first
+// scope the `gig-context` hook consults, ahead of the group's and the
+// workspace's.
+const WindowAgentPresetOption = "@rk_win_agent_preset"
 
 // OriginalTMUX captures the TMUX env var before init() strips it.
 // Package-level var init runs before init(), so this sees the original value.
 // Used by cmd/rk/context.go to restore TMUX in child process environments
 // when querying the pane's own tmux server.
 var OriginalTMUX = os.Getenv("TMUX")
+
+// ChildEnv returns the process environment with a captured $TMUX restored, so
+// a child's bare tmux (and rk) calls reach the caller's current server after
+// init() stripped it from this process.
+func ChildEnv(originalTMUX string) []string {
+	env := os.Environ()
+	if originalTMUX != "" {
+		env = append(env, "TMUX="+originalTMUX)
+	}
+	return env
+}
 
 // DefaultConfigPath is the default location for the tmux config file.
 var DefaultConfigPath string
@@ -265,13 +346,12 @@ func init() {
 	// instead of the default socket without this.
 	os.Unsetenv("TMUX")
 
-	home, err := os.UserHomeDir()
-	if err == nil {
-		// Fixed root under $HOME only (no XDG env) — the same construction
-		// rule as settings.Dir()'s default, computed independently: the
-		// RK_CONFIG_DIR test override deliberately does not move this path
-		// (only the settings file needs per-run isolation).
-		DefaultConfigPath = filepath.Join(home, ".config", "run-kit", "tmux.conf")
+	if dir, err := apphome.ConfigDir(); err == nil {
+		// The resolved config home (apphome's dual-read rule) — the same root
+		// as settings.Dir()'s default: the RK_CONFIG_DIR test override
+		// deliberately does not move this path (only the settings file needs
+		// per-run isolation).
+		DefaultConfigPath = filepath.Join(dir, "tmux.conf")
 	}
 
 	configPath = resolveConfigPath()
@@ -281,6 +361,28 @@ func init() {
 		}
 	}
 	managedConfigPath = configPath == DefaultConfigPath
+}
+
+// RefreshDefaultConfigPath re-resolves DefaultConfigPath against the current
+// config home. The init-time resolution runs before the serve-time home
+// migration can publish the new home, so the first post-migration boot would
+// otherwise keep managing (and force-refreshing) the LEGACY tmux.conf while
+// every other resolver has moved on. When the resolved config path is the
+// managed default (no tmux_conf key, no RK_TMUX_CONF), configPath follows; in
+// "you own everything" mode only the default moves.
+func RefreshDefaultConfigPath() {
+	dir, err := apphome.ConfigDir()
+	if err != nil {
+		return
+	}
+	resolved := filepath.Join(dir, "tmux.conf")
+	if resolved == DefaultConfigPath {
+		return
+	}
+	DefaultConfigPath = resolved
+	if managedConfigPath {
+		configPath = resolved
+	}
 }
 
 // resolveConfigPath resolves the tmux config path once at package init:
@@ -345,6 +447,10 @@ func EnsureConfig() (refreshed bool, err error) {
 			return false, err
 		}
 		refreshed = true
+	case ConfManagedCurrent:
+		// Already the current managed content; nothing to rewrite.
+	case ConfHandEdited:
+		// A hand-edited conf is never clobbered.
 	}
 	if err := ensureDropInDir(); err != nil {
 		return false, err
@@ -389,7 +495,7 @@ func ensureDropInDir() error {
 // Returns an error if no config path is set or the source-file command fails.
 func ReloadConfig(server string) error {
 	if configPath == "" {
-		return fmt.Errorf("no tmux config path (run 'rk mux init-conf' or set the tmux_conf key in ~/.config/run-kit/config.yaml)")
+		return fmt.Errorf("no tmux config path (run 'rk mux init-conf' or set the tmux_conf key in ~/.config/hexokit/config.yaml)")
 	}
 	ctx, cancel := withTimeout()
 	defer cancel()
@@ -445,6 +551,10 @@ const (
 	TmuxTimeout = 10 * time.Second
 	// ActivityThresholdSeconds is how recently a window must have had activity to be "active".
 	ActivityThresholdSeconds = 10
+	// WindowActivityActive / WindowActivityIdle are the WindowInfo.Activity
+	// states, derived from ActivityTimestamp against ActivityThresholdSeconds.
+	WindowActivityActive = "active"
+	WindowActivityIdle   = "idle"
 	// listDelim is the tab delimiter used in tmux format strings.
 	listDelim = "\t"
 	// PinSessionPrefix is the reserved name prefix for run-kit's single-window
@@ -456,6 +566,17 @@ const (
 	// sharing an `@rk_ses_pin_board` value, not a session itself. Pin-sessions are
 	// persistent across rk restarts (Constitution VI); there is no startup sweep.
 	PinSessionPrefix = "_rk-pin-"
+	// IsoSessionPrefix is the reserved name prefix for run-kit's single-window
+	// isolated relay sessions: `_rk-iso-<windowDigits>` (the window's `@N` id
+	// with the `@` stripped, since tmux session names disallow `@`). An
+	// `open` op with `isolate: true` attaches through the window's iso session
+	// (created on demand, the window LINKED in — it stays a member of its home
+	// session too) so the stream gets an independent active-window pointer
+	// without touching home's. Sessions matching this prefix are filtered out
+	// of user-facing session lists exactly like pin-sessions. Lifecycle is
+	// tmux-side: the attach argv chains `destroy-unattached on`, so tmux reaps
+	// the session when its last client leaves.
+	IsoSessionPrefix = "_rk-iso-"
 	// ControlAnchorSessionName is the literal name of the hidden anchor session
 	// created by the tmuxctl package on tmux servers that have zero user
 	// sessions (a `tmux -CC attach` requires an attached session). It is
@@ -498,6 +619,42 @@ func WindowIDFromPinSession(name string) (string, bool) {
 	return id, true
 }
 
+// IsoSessionName derives the single-window isolated relay session name for a
+// window id by stripping the leading `@` (tmux session names disallow `@`):
+// `@42` → `_rk-iso-42`. Returns ("", false) for an invalid window id. The
+// mapping is pure and reversible (see WindowIDFromIsoSession), so membership
+// needs no name→id lookup table.
+func IsoSessionName(windowID string) (string, bool) {
+	if !ValidWindowID(windowID) {
+		return "", false
+	}
+	return IsoSessionPrefix + windowID[1:], true
+}
+
+// WindowIDFromIsoSession is the inverse of IsoSessionName: `_rk-iso-42` → `@42`.
+// Returns ("", false) when name lacks the prefix or the recovered id is not a
+// valid `@<digits>` window id.
+func WindowIDFromIsoSession(name string) (string, bool) {
+	if !strings.HasPrefix(name, IsoSessionPrefix) {
+		return "", false
+	}
+	id := "@" + strings.TrimPrefix(name, IsoSessionPrefix)
+	if !ValidWindowID(id) {
+		return "", false
+	}
+	return id, true
+}
+
+// IsHiddenLinkSession reports whether name is one of run-kit's single-window
+// link-target sessions (a board pin-session or an isolated relay session) —
+// rk-internal attach targets that are never user-facing session owners. Every
+// site that treats pin-sessions as "not a user-facing owner" (session lists,
+// layout snapshots, home-session resolution) keys on this one predicate so the
+// two kinds can never drift apart.
+func IsHiddenLinkSession(name string) bool {
+	return strings.HasPrefix(name, PinSessionPrefix) || strings.HasPrefix(name, IsoSessionPrefix)
+}
+
 // AgentStateOption is the tmux PANE-scoped user option that carries the generic
 // agent-lifecycle state written by agent-harness hooks (installed via
 // `rk agent setup`). Value schema: "<state>:<epoch_seconds>", state ∈
@@ -514,12 +671,19 @@ const AgentStateOption = "@rk_pane_agent_state"
 // dual-read for the deprecation window and removed by the follow-up change.
 const LegacyAgentStateOption = "@rk_agent_state"
 
-// Agent lifecycle states carried by @rk_pane_agent_state. Any other token parses as
-// unknown (empty state, zero epoch).
+// AgentState is an agent lifecycle state carried by @rk_pane_agent_state.
+type AgentState string
+
+// String returns the stored state token.
+func (s AgentState) String() string { return string(s) }
+
+// Agent lifecycle states. Any other token parses as AgentStateUnknown (empty
+// state, zero epoch).
 const (
-	AgentStateActive  = "active"
-	AgentStateWaiting = "waiting"
-	AgentStateIdle    = "idle"
+	AgentStateUnknown AgentState = ""
+	AgentStateActive  AgentState = "active"
+	AgentStateWaiting AgentState = "waiting"
+	AgentStateIdle    AgentState = "idle"
 )
 
 // AgentSessionOption is the tmux PANE-scoped user option that ties a pane to
@@ -622,9 +786,18 @@ func IsShellCommand(cmd string) bool {
 	return shellCommands[cmd]
 }
 
-// isAgentState reports whether s is one of the three known agent states.
-func isAgentState(s string) bool {
-	return s == AgentStateActive || s == AgentStateWaiting || s == AgentStateIdle
+// ParseAgentState maps a raw state token onto its AgentState, AgentStateUnknown
+// when s is not one of the three known states.
+func ParseAgentState(s string) AgentState {
+	//exhaustive:enforce
+	switch st := AgentState(s); st {
+	case AgentStateActive, AgentStateWaiting, AgentStateIdle:
+		return st
+	case AgentStateUnknown:
+		// The empty token is the unset state, not a known one.
+		return AgentStateUnknown
+	}
+	return AgentStateUnknown
 }
 
 // agentProcessAlive reports whether the agent process with the given pid is
@@ -660,28 +833,28 @@ func agentStateStale(pid int, command string) bool {
 // that is empty, has the wrong segment count, carries an unknown state token,
 // a non-integer epoch, or a malformed/non-positive pid yields ("", 0, 0) —
 // unknown (malformed values are never partially trusted).
-func parseAgentState(raw string) (string, int64, int) {
+func parseAgentState(raw string) (AgentState, int64, int) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return "", 0, 0
+		return AgentStateUnknown, 0, 0
 	}
 	parts := strings.Split(raw, ":")
 	if len(parts) < 2 || len(parts) > 3 {
-		return "", 0, 0
+		return AgentStateUnknown, 0, 0
 	}
-	state := parts[0]
-	if !isAgentState(state) {
-		return "", 0, 0
+	state := ParseAgentState(parts[0])
+	if state == AgentStateUnknown {
+		return AgentStateUnknown, 0, 0
 	}
 	epoch, err := strconv.ParseInt(parts[1], 10, 64)
 	if err != nil {
-		return "", 0, 0
+		return AgentStateUnknown, 0, 0
 	}
 	pid := 0
 	if len(parts) == 3 {
 		pid, err = strconv.Atoi(parts[2])
 		if err != nil || pid <= 0 {
-			return "", 0, 0
+			return AgentStateUnknown, 0, 0
 		}
 	}
 	return state, epoch, pid
@@ -793,8 +966,8 @@ type PaneInfo struct {
 	// for legacy two-segment values). AgentStateEpoch is the option's
 	// epoch-seconds segment (0 = unknown), from which idle/waiting duration is
 	// computed rk-side.
-	AgentState      string `json:"agentState,omitempty"`
-	AgentStateEpoch int64  `json:"agentStateEpoch,omitempty"`
+	AgentState      AgentState `json:"agentState,omitempty"`
+	AgentStateEpoch int64      `json:"agentStateEpoch,omitempty"`
 	// AgentProvider / AgentSessionRef are the pre-parsed halves of the pane's
 	// agent-session option (provider = the agent setup registry name, ref = the
 	// provider-defined session reference; both empty = no agent session), after
@@ -813,17 +986,17 @@ type PaneInfo struct {
 
 // WindowInfo describes a single tmux window within a session.
 type WindowInfo struct {
-	Index             int     `json:"index"`
-	WindowID          string  `json:"windowId"`
-	Name              string  `json:"name"`
-	WorktreePath      string  `json:"worktreePath"`
-	Activity          string  `json:"activity"` // "active" or "idle"
-	IsActiveWindow    bool    `json:"isActiveWindow"`
-	PaneCommand       string  `json:"paneCommand,omitempty"`
-	ActivityTimestamp int64   `json:"activityTimestamp"`
-	Color             *string `json:"color,omitempty"`
-	AgentState        string  `json:"agentState,omitempty"`
-	AgentIdleDuration string  `json:"agentIdleDuration,omitempty"`
+	Index             int        `json:"index"`
+	WindowID          string     `json:"windowId"`
+	Name              string     `json:"name"`
+	WorktreePath      string     `json:"worktreePath"`
+	Activity          string     `json:"activity"` // "active" or "idle"
+	IsActiveWindow    bool       `json:"isActiveWindow"`
+	PaneCommand       string     `json:"paneCommand,omitempty"`
+	ActivityTimestamp int64      `json:"activityTimestamp"`
+	Color             *string    `json:"color,omitempty"`
+	AgentState        AgentState `json:"agentState,omitempty"`
+	AgentIdleDuration string     `json:"agentIdleDuration,omitempty"`
 	// AgentProvider / AgentSessionRef are the window-level rollup of the panes'
 	// reconciled agent-session identity (the active pane's session if set, else
 	// the first pane carrying one), computed rk-side in FetchSessions by
@@ -840,6 +1013,9 @@ type WindowInfo struct {
 	// transcript-backed action that predictably fails for an identity-only
 	// provider. False whenever the identity is absent or unresolvable.
 	ConversationAvailable bool `json:"conversationAvailable,omitempty"`
+	// AgentPaneAvailable indicates that an identified agent pane or known
+	// foreground agent command can supply visible output for Fix tab name.
+	AgentPaneAvailable bool `json:"agentPaneAvailable,omitempty"`
 	// AltScreen is the window-level rollup of the ACTIVE pane's AltScreen (the
 	// same active-pane rule CaptureWindowHistoryCtx targets), computed rk-side
 	// in FetchSessions. True means tmux holds no scrollback for the window's
@@ -880,14 +1056,31 @@ type WindowInfo struct {
 	// line; a manual refresh visibly resets it.
 	PrFetchedAt *time.Time `json:"prFetchedAt,omitempty"`
 	// Layout is the tab's surface layout, sourced from the LayoutOption window
-	// user option ("<shape>:<surface>[,<surface>…]"). "" (unset) renders
-	// single:tty. Read-side is tolerant: the raw value rides through unvalidated
-	// (validation is write-side; consumers parse).
+	// user option (a split tree, e.g. "h(tty,v(code,web))"; legacy preset
+	// strings still parse). "" (unset) renders the bare tty leaf. Read-side is
+	// tolerant: the raw value rides through unvalidated (validation is
+	// write-side; consumers parse).
 	Layout string `json:"layout,omitempty"`
+	// AwayIn maps a surface kind to the id of the window currently holding it
+	// as a foreign leaf ("@12/tty" in that window's layout) — the home window's
+	// view of a borrow, derived across ALL of the server's windows in
+	// FetchSessions via DeriveAwayIn (nothing stored, Constitution II). Absent
+	// kinds are not away. Dead homes and self-naming leaves never appear.
+	AwayIn map[string]string `json:"awayIn,omitempty"`
 	// WebTabs is the dense @rk_win_web_<n> family: slots 1..MaxWebTabs walked in
 	// order, stopping at the first empty (a hand-written gap degrades to the
 	// prefix — the write paths never produce gaps). Index 0 is tmux slot 1.
 	WebTabs []string `json:"webTabs,omitempty"`
+	// WebRoots is the absolute serve root of each WebTabs entry ("" where the
+	// slot has no root — port/URL targets), parallel to WebTabs. Server-internal:
+	// absolute host paths never reach the client (json:"-"); WebPaths carries
+	// the derived display form.
+	WebRoots []string `json:"-"`
+	// WebPaths is the repo-relative display prefix of each WebTabs entry,
+	// derived rk-side in FetchSessions from WebRoots (see deriveWebPath): ""
+	// = no prefix, "docs/wiki" in-repo, "loom:docs/wiki" for a repo other than
+	// the window's. Index-aligned with WebTabs; omitted when no slot has one.
+	WebPaths []string `json:"webPaths,omitempty"`
 	// WebActive is the 1-based index into WebTabs the web surface shows, sourced
 	// from WebActiveOption. 0 when no tabs; a non-numeric or out-of-range stored
 	// value clamps to 1 when tabs exist (degrade, never error).
@@ -907,23 +1100,23 @@ type WindowInfo struct {
 	// @rk_win_marker window user option as a `<mode>[:<stage>]` token. It is an
 	// independent label axis from Color. Legacy flat tokens normalize forward
 	// and unknown tokens are dropped to "" by parseWindows.
-	Marker string `json:"marker,omitempty"`
+	Marker validate.Marker `json:"marker,omitempty"`
 	// Role is the window's orchestration role, sourced from the @rk_win_role window
 	// user option: "" (unset)/"operator". "operator" is a server-scoped radio —
 	// at most one window per server carries it — and the sidebar pins that
 	// window's row below the SESSIONS header. Unknown tokens are dropped to ""
 	// by parseWindows (the Marker idiom).
-	Role string `json:"role,omitempty"`
+	Role validate.Role `json:"role,omitempty"`
 	// Flair is the window's per-row flair decoration, sourced from the
 	// @rk_win_flair window user option: "" (unset)/"nyan"/"naruto"/"onepiece".
 	// Pure decoration — an independent axis from Color and Marker. Unknown
 	// tokens are dropped to "" by parseWindows (the Marker idiom).
-	Flair string `json:"flair,omitempty"`
+	Flair validate.Flair `json:"flair,omitempty"`
 	// Owner records that an operator has taken responsibility for the window at
 	// least once, sourced from the @rk_win_owner window user option: ""
 	// (unset)/"operator". Unknown tokens are dropped to "" by parseWindows (the
 	// Marker idiom).
-	Owner string `json:"owner,omitempty"`
+	Owner validate.Owner `json:"owner,omitempty"`
 	// Note is the window's free-text one-line status note, sourced from the
 	// NoteOption window user option ("<unix-epoch>:<text>" — the epoch lands in
 	// NoteEpoch). Free text, NOT a closed set: no value validation on read; a
@@ -933,8 +1126,12 @@ type WindowInfo struct {
 	Note string `json:"note,omitempty"`
 	// NoteEpoch is the unix-seconds write time from the note's epoch prefix;
 	// 0 for tolerant-parse notes (text-only, no age shown).
-	NoteEpoch int64      `json:"noteEpoch,omitempty"`
-	Panes     []PaneInfo `json:"panes,omitempty"`
+	NoteEpoch int64 `json:"noteEpoch,omitempty"`
+	// AgentPreset is the tab's own agent preset, sourced from the
+	// WindowAgentPresetOption window user option; omitted when unset. The group's
+	// and the workspace's presets are separate scopes.
+	AgentPreset string     `json:"agentPreset,omitempty"`
+	Panes       []PaneInfo `json:"panes,omitempty"`
 }
 
 // tmuxExecServer runs a tmux command targeting the specified server and returns stdout lines (empty lines filtered).
@@ -956,6 +1153,45 @@ func tmuxExecServer(ctx context.Context, server string, args ...string) ([]strin
 		}
 	}
 	return result, nil
+}
+
+// ErrNoFieldDelimiter reports a successful -F read whose lines carry no
+// listDelim. tmux ≥ 3.7 rewrites C0 characters — the tab delimiter included —
+// to '_' for a client without a UTF-8 locale, output that would otherwise
+// parse as an empty (not failed) enumeration.
+var ErrNoFieldDelimiter = errors.New("tmux -F output has no field delimiter — non-UTF-8 client locale?")
+
+// checkDelimited guards the list read paths against sanitized -F output.
+// Every list format here has at least two fields, so a healthy line always
+// contains listDelim; nil for empty output (a genuinely empty enumeration).
+func checkDelimited(lines []string) error {
+	if len(lines) == 0 {
+		return nil
+	}
+	for _, line := range lines {
+		if strings.Contains(line, listDelim) {
+			return nil
+		}
+	}
+	return ErrNoFieldDelimiter
+}
+
+// tmuxExecList is tmuxExecServer for tab-delimited `-F` list reads: the same
+// exec and line split, plus the checkDelimited guard, so a routed list reader
+// cannot map sanitized output to an empty enumeration. Precondition: the -F
+// format has at least two fields — a single-field format would trip the
+// guard on healthy output. Exec errors pass through unchanged (callers keep
+// their own gone-server handling); the guard's failure is
+// ErrNoFieldDelimiter, distinguishable via errors.Is.
+func tmuxExecList(ctx context.Context, server string, args ...string) ([]string, error) {
+	lines, err := tmuxExecServer(ctx, server, args...)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkDelimited(lines); err != nil {
+		return nil, err
+	}
+	return lines, nil
 }
 
 // tmuxExecRawServer runs a tmux command targeting the specified server and
@@ -991,7 +1227,10 @@ type SessionInfo struct {
 	// FlairOption — see SetSessionFlair): "" (unset)/"nyan"/"naruto"/"onepiece".
 	// Unknown tokens are dropped to "" by parseSessions (the window-Marker
 	// closed-set idiom).
-	Flair string `json:"flair,omitempty"`
+	Flair validate.Flair `json:"flair,omitempty"`
+	// AgentPreset is the group's agent preset, sourced from the
+	// SessionAgentPresetOption session user option; omitted when unset.
+	AgentPreset string `json:"agent_preset,omitempty"`
 	// Windows is the session's window count (#{session_windows}), used for
 	// the per-server rollup on GET /api/servers. Additive JSON key.
 	Windows int `json:"windows"`
@@ -1000,7 +1239,7 @@ type SessionInfo struct {
 // parseSessions parses tmux list-sessions output lines into SessionInfo structs,
 // filtering out session-group copies.
 // Format: name, grouped, group, group_size, @rk_ses_color, windows, @rk_ses_flair,
-// session_id, session_path (9 fields).
+// session_id, @rk_ses_agent_preset, session_path (10 fields).
 // Exported for testing.
 func parseSessions(lines []string) []SessionInfo {
 	type rawEntry struct {
@@ -1010,8 +1249,9 @@ func parseSessions(lines []string) []SessionInfo {
 		groupSize int
 		colorStr  string
 		windows   int
-		flair     string
+		flair     validate.Flair
 		id        string
+		preset    string
 		path      string
 	}
 
@@ -1022,17 +1262,19 @@ func parseSessions(lines []string) []SessionInfo {
 		if len(parts) < 2 {
 			continue
 		}
-		// Filter run-kit's single-window board pin-sessions from every
-		// user-facing session list. A pinned window is LINKED into its
-		// `_rk-pin-*` session (it stays a member of its home session too, so it
+		// Filter run-kit's single-window hidden link-target sessions (board
+		// pin-sessions and isolated relay sessions) from every user-facing
+		// session list. A pinned/isolated window is LINKED into its hidden
+		// session (it stays a member of its home session too, so it
 		// still appears in the sidebar natively via its home membership); the
-		// pin-session ITSELF is never a user-facing SESSIONS entry (it is
-		// rendered only as a BOARDS pane). This is the single chokepoint — every
+		// link-target session ITSELF is never a user-facing SESSIONS entry (a
+		// pin-session is rendered only as a BOARDS pane; an iso session is a
+		// relay attach target). This is the single chokepoint — every
 		// consumer (REST, SSE, board derivation, server-aggregate) flows
 		// through ListSessions/parseSessions, so a single early-skip here
-		// guarantees no pin-session leaks into the SESSIONS UI while the pinned
-		// window is still shown under its home session.
-		if strings.HasPrefix(parts[0], PinSessionPrefix) {
+		// guarantees no link-target session leaks into the SESSIONS UI while
+		// the window is still shown under its home session.
+		if IsHiddenLinkSession(parts[0]) {
 			continue
 		}
 		// Filter the tmuxctl control-mode anchor session — owned by the
@@ -1058,7 +1300,7 @@ func parseSessions(lines []string) []SessionInfo {
 		if len(parts) >= 7 {
 			// Flair is a closed-set token; drop any value outside the set
 			// (including "") to the empty unset state — the window-Marker idiom.
-			if f := strings.TrimSpace(parts[6]); validate.FlairValues[f] {
+			if f, err := validate.ParseFlair(strings.TrimSpace(parts[6])); err == nil {
 				e.flair = f
 			}
 		}
@@ -1066,7 +1308,12 @@ func parseSessions(lines []string) []SessionInfo {
 			e.id = parts[7]
 		}
 		if len(parts) >= 9 {
-			e.path = parts[8]
+			// Reported verbatim (trimmed): a hand-set stale or garbage name
+			// must stay visible so the UI can offer to clear it.
+			e.preset = strings.TrimSpace(parts[8])
+		}
+		if len(parts) >= 10 {
+			e.path = parts[9]
 		}
 		entries = append(entries, e)
 	}
@@ -1099,7 +1346,7 @@ func parseSessions(lines []string) []SessionInfo {
 			keep = true
 		}
 		if keep {
-			si := SessionInfo{Name: e.name, Windows: e.windows, Flair: e.flair, ID: e.id, Path: e.path}
+			si := SessionInfo{Name: e.name, Windows: e.windows, Flair: e.flair, ID: e.id, AgentPreset: e.preset, Path: e.path}
 			// Color is a value descriptor ("4" / "1+3"); normalize the raw
 			// option token, dropping anything malformed.
 			if normalized, ok := validate.NormalizeColorValue(e.colorStr); ok {
@@ -1136,21 +1383,23 @@ func ListPinSessionNames(ctx context.Context, server string) ([]string, error) {
 }
 
 // ListSessions returns sessions from the specified tmux server,
-// filtering out session-group copies and run-kit's board pin-sessions
-// (PinSessionPrefix). Returns nil if no server is running.
-// sessionListFormat is the 9-field list-sessions format string consumed by
+// filtering out session-group copies and run-kit's hidden link-target
+// sessions (pin/iso — see IsHiddenLinkSession). Returns nil if no server is running.
+// sessionListFormat is the 10-field list-sessions format string consumed by
 // parseSessions AND buildSessionFacts (session_facts.go) — shared so the two
 // enumerations can never read differently-shaped lines: name, grouped, group,
-// group_size, @rk_ses_color, windows, @rk_ses_flair, session_id, session_path.
+// group_size, @rk_ses_color, windows, @rk_ses_flair, session_id,
+// @rk_ses_agent_preset, session_path. session_path stays last: it is free-form
+// text, safest as the trailing field.
 func sessionListFormat() string {
-	return fmt.Sprintf("#{session_name}%s#{session_grouped}%s#{session_group}%s#{session_group_size}%s#{%s}%s#{session_windows}%s#{%s}%s#{session_id}%s#{session_path}", listDelim, listDelim, listDelim, listDelim, SessionColorOption, listDelim, listDelim, SessionFlairOption, listDelim, listDelim)
+	return fmt.Sprintf("#{session_name}%s#{session_grouped}%s#{session_group}%s#{session_group_size}%s#{%s}%s#{session_windows}%s#{%s}%s#{session_id}%s#{%s}%s#{session_path}", listDelim, listDelim, listDelim, listDelim, SessionColorOption, listDelim, listDelim, SessionFlairOption, listDelim, listDelim, SessionAgentPresetOption, listDelim)
 }
 
 func ListSessions(ctx context.Context, server string) ([]SessionInfo, error) {
 	ctx, cancel := context.WithTimeout(ctx, TmuxTimeout)
 	defer cancel()
 
-	lines, err := tmuxExecServer(ctx, server, "list-sessions", "-F", sessionListFormat())
+	lines, err := tmuxExecList(ctx, server, "list-sessions", "-F", sessionListFormat())
 	if err != nil {
 		if containsServerGoneText(err.Error()) {
 			return nil, nil
@@ -1483,23 +1732,58 @@ func clampWebActive(raw string, tabs int) int {
 	return n
 }
 
+// Positional field indices (0-based) of the ListWindows format string,
+// derived from MaxWebTabs so a cap raise stays a one-line change. The format
+// builder (ListWindows) spells the same order: listWindowsFixedPrefix fixed
+// fields, the MaxWebTabs URL slots, the MaxWebTabs parallel root slots, then
+// the trailing fields below, with the legacy note always LAST (its free-text
+// tail is rejoined by parseWindows).
+const (
+	listWindowsFixedPrefix     = 9
+	listWindowsRootsField      = listWindowsFixedPrefix + MaxWebTabs
+	listWindowsWebActiveField  = listWindowsFixedPrefix + 2*MaxWebTabs
+	listWindowsCodeRootField   = listWindowsWebActiveField + 1
+	listWindowsMarkerField     = listWindowsWebActiveField + 2
+	listWindowsRoleField       = listWindowsWebActiveField + 3
+	listWindowsFlairField      = listWindowsWebActiveField + 4
+	listWindowsOwnerField      = listWindowsWebActiveField + 5
+	listWindowsNoteField       = listWindowsWebActiveField + 6
+	listWindowsLegacyURLField  = listWindowsWebActiveField + 7
+	listWindowsLegacyLensField = listWindowsWebActiveField + 8
+	// Offset +9 is the retired @rk_win_present_root (the slot-1 root fallback);
+	// parseWindows reads it through its own offset, so no constant names it.
+	// listWindowsAgentPresetField is the tab's @rk_win_agent_preset, placed
+	// just before the legacy note (which stays LAST).
+	listWindowsAgentPresetField = listWindowsWebActiveField + 10
+	listWindowsLegacyNoteField  = listWindowsWebActiveField + 11
+	// listWindowsFullFields is the field count of a complete current-format
+	// line; a shorter line is a pre-16-slot capture (see legacyWebTabSlots)
+	// that carries neither the root block nor the legacy present-root field.
+	listWindowsFullFields = listWindowsLegacyNoteField + 1
+)
+
 // parseWindows parses tmux list-windows output lines into WindowInfo structs.
 // nowUnix is the current Unix timestamp for activity threshold computation.
-// Lines have 25 tab-delimited fields plus the legacy-note tail: window_id,
-// window_index, window_name, pane_current_path, window_activity,
-// window_active, pane_current_command, @rk_win_color, @rk_win_layout,
-// @rk_win_web_1 .. @rk_win_web_8, @rk_win_web_active, @rk_win_code_root,
-// @rk_win_marker, @rk_win_role, @rk_win_flair, @rk_win_owner, then
-// @rk_win_note as a STRICT SINGLE FIELD, then the retired @rk_win_url
-// (dual-read web_1 fallback), the retired @rk_win_lens (dual-read single:web
-// layout fallback), then the legacy note LAST. Lines with fewer than 8 fields
-// are skipped; fields 8+ are optional (empty string if absent). The web-tab
-// slots read dense (walk 1..8, stop at the first empty) and web_active
-// degrades (non-numeric/out-of-range clamps per clampWebActive, never an
-// error). The note is dual-read: the new field wins when non-empty, else the
-// legacy note, whose free-text tail is rejoined (tabs inside it would
-// otherwise shift sibling columns); the new note rides one field because
-// write-side validation strips control chars.
+// Lines carry listWindowsFixedPrefix + 2*MaxWebTabs + 10 tab-delimited fields
+// plus the legacy-note tail: window_id, window_index, window_name,
+// pane_current_path, window_activity, window_active, pane_current_command,
+// @rk_win_color, @rk_win_layout, @rk_win_web_1 .. @rk_win_web_<MaxWebTabs>,
+// @rk_win_web_1_root .. @rk_win_web_<MaxWebTabs>_root,
+// @rk_win_web_active, @rk_win_code_root, @rk_win_marker, @rk_win_role,
+// @rk_win_flair, @rk_win_owner, then @rk_win_note as a STRICT SINGLE FIELD,
+// then the retired @rk_win_url (dual-read web_1 fallback), the retired
+// @rk_win_lens (dual-read web-leaf layout fallback), the retired
+// @rk_win_present_root (dual-read slot-1 root fallback), then
+// @rk_win_agent_preset, then the legacy note LAST. Lines with fewer than 8 fields are skipped; fields 8+ are optional
+// (empty string if absent). A line shorter than a full current-format line
+// (listWindowsFullFields) is a pre-16-slot capture and parses with the
+// 8-slot-era offsets (legacyWebTabSlots) and no root block. The web-tab slots read dense (walk
+// 1..MaxWebTabs, stop at the first empty) and web_active degrades
+// (non-numeric/out-of-range clamps per clampWebActive, never an error). The
+// note is dual-read: the new field wins when non-empty, else the legacy note,
+// whose free-text tail is rejoined (tabs inside it would otherwise shift
+// sibling columns); the new note rides one field because write-side
+// validation strips control chars.
 // Exported for testing.
 func parseWindows(lines []string, nowUnix int64) []WindowInfo {
 	var windows []WindowInfo
@@ -1528,39 +1812,68 @@ func parseWindows(lines []string, nowUnix int64) []WindowInfo {
 		}
 
 		var layout string
-		var webTabs []string
+		var webTabs, webRoots []string
 		var webActive int
 		var codeRoot string
-		if len(parts) >= 9 {
-			layout = strings.TrimSpace(parts[8])
+		if len(parts) >= listWindowsFixedPrefix {
+			layout = strings.TrimSpace(parts[listWindowsFixedPrefix-1])
 		}
 		// The web slots are positional: a shorter line carries only its leading
 		// slots — walk what is present (denseWebTabs stops at the first empty).
-		if len(parts) > 9 {
-			end := min(17, len(parts))
-			webTabs = denseWebTabs(parts[9:end])
+		// A line shorter than a full current-format line is a pre-16-slot
+		// capture: parse it with the 8-slot-era offsets (legacyWebTabSlots) so
+		// its trailing fields land where that format put them.
+		slots, rootSlots, extra := MaxWebTabs, MaxWebTabs, 1
+		if len(parts) < listWindowsFullFields {
+			slots, rootSlots, extra = legacyWebTabSlots, 0, 0
+		}
+		rootsField := listWindowsFixedPrefix + slots
+		webActiveField := rootsField + rootSlots
+		codeRootField := webActiveField + 1
+		markerField := webActiveField + 2
+		roleField := webActiveField + 3
+		flairField := webActiveField + 4
+		ownerField := webActiveField + 5
+		noteField := webActiveField + 6
+		legacyURLField := webActiveField + 7
+		legacyLensField := webActiveField + 8
+		legacyPresentRootField := webActiveField + 9
+		agentPresetField := webActiveField + 10
+		legacyNoteField := webActiveField + 9 + 2*extra
+		if len(parts) > listWindowsFixedPrefix {
+			end := min(rootsField, len(parts))
+			webTabs = denseWebTabs(parts[listWindowsFixedPrefix:end])
+		}
+		if rootSlots > 0 {
+			for i := range webTabs {
+				if len(parts) > rootsField+i {
+					webRoots = append(webRoots, strings.TrimSpace(parts[rootsField+i]))
+				} else {
+					webRoots = append(webRoots, "")
+				}
+			}
 		}
 		var activeRaw string
-		if len(parts) >= 18 {
-			activeRaw = parts[17]
+		if len(parts) > webActiveField {
+			activeRaw = parts[webActiveField]
 		}
 		webActive = clampWebActive(activeRaw, len(webTabs))
-		if len(parts) >= 19 {
-			codeRoot = strings.TrimSpace(parts[18])
+		if len(parts) > codeRootField {
+			codeRoot = strings.TrimSpace(parts[codeRootField])
 		}
 
 		// Marker is a closed-set `<mode>[:<stage>]` token. Legacy flat tokens
 		// normalize forward on read; anything unknown drops to the unset state.
-		var marker string
-		if len(parts) >= 20 {
-			marker = NormalizeMarker(strings.TrimSpace(parts[19]))
+		var marker validate.Marker
+		if len(parts) > markerField {
+			marker = NormalizeMarker(strings.TrimSpace(parts[markerField]))
 		}
 
 		// Role is a closed-set token ("operator"); drop any value outside the
 		// set (including "") to the empty unset state. Same idiom as Marker.
-		var role string
-		if len(parts) >= 21 {
-			if r := strings.TrimSpace(parts[20]); validate.RoleValues[r] {
+		var role validate.Role
+		if len(parts) > roleField {
+			if r, err := validate.ParseStoredRole(strings.TrimSpace(parts[roleField])); err == nil {
 				role = r
 			}
 		}
@@ -1568,55 +1881,69 @@ func parseWindows(lines []string, nowUnix int64) []WindowInfo {
 		// Flair is a closed-set token ("nyan"/"naruto"/"onepiece"); drop any
 		// value outside the set (including "") to the empty unset state. Same
 		// idiom as Marker.
-		var flair string
-		if len(parts) >= 22 {
-			if f := strings.TrimSpace(parts[21]); validate.FlairValues[f] {
+		var flair validate.Flair
+		if len(parts) > flairField {
+			if f, err := validate.ParseFlair(strings.TrimSpace(parts[flairField])); err == nil {
 				flair = f
 			}
 		}
 
 		// Owner is a closed-set token ("operator"); unknown non-empty tokens
 		// drop to the empty unset state. Same idiom as Marker.
-		var owner string
-		if len(parts) >= 23 {
-			if o := strings.TrimSpace(parts[22]); validate.OwnerValues[o] {
+		var owner validate.Owner
+		if len(parts) > ownerField {
+			if o, err := validate.ParseOwner(strings.TrimSpace(parts[ownerField])); err == nil {
 				owner = o
 			}
 		}
 
 		// Note is free text ("<epoch>:<text>"), NOT a closed set — no value
-		// validation. Dual-read: the new note is a strict single field (idx
-		// 23 — joining is WRONG for it) and wins when non-empty; the legacy
-		// note is the format's last column, so its tail is rejoined to survive
-		// tabs inside the text. Tolerant epoch split: a non-numeric prefix
-		// keeps the whole value as text with epoch 0.
+		// validation. Dual-read: the new note is a strict single field (joining
+		// is WRONG for it) and wins when non-empty; the legacy note is the
+		// format's last column, so its tail is rejoined to survive tabs inside
+		// the text. Tolerant epoch split: a non-numeric prefix keeps the whole
+		// value as text with epoch 0.
 		var note string
 		var noteEpoch int64
 		var rawNote string
-		if len(parts) >= 24 {
-			rawNote = parts[23]
+		if len(parts) > noteField {
+			rawNote = parts[noteField]
 		}
-		// Retired @rk_win_url (idx 24) is the dual-read fallback for an empty
-		// slot 1: external writers may still stamp it live, where the
-		// once-per-server sweep cannot see it, so the family surfaces it as web_1
-		// with the active pointer defaulted — the same shape a first WebAdd
-		// produces. Compat until the cleanup change removes the fallback.
-		if len(webTabs) == 0 && len(parts) >= 25 {
-			if legacyURL := strings.TrimSpace(parts[24]); legacyURL != "" {
+		// Retired @rk_win_url is the dual-read fallback for an empty slot 1:
+		// external writers may still stamp it live, where the once-per-server
+		// sweep cannot see it, so the family surfaces it as web_1 with the
+		// active pointer defaulted — the same shape a first WebAdd produces.
+		// Compat until the cleanup change removes the fallback.
+		if len(webTabs) == 0 && len(parts) > legacyURLField {
+			if legacyURL := strings.TrimSpace(parts[legacyURLField]); legacyURL != "" {
 				webTabs = []string{legacyURL}
+				webRoots = []string{""}
 				webActive = 1
 			}
 		}
-		// Retired @rk_win_lens (idx 25): "iframe" was the web default-view hint;
-		// with @rk_win_layout unset it reads as the single:web layout the
-		// migration row would write — the same live-stamp dual-read as web_1.
-		if layout == "" && len(parts) >= 26 {
-			if legacyLens := strings.TrimSpace(parts[25]); legacyLens == "iframe" {
+		// Slot 1 dual-reads the retired @rk_win_present_root when web_1_root is
+		// empty — the same fallback the /present/ route applies.
+		// A pre-16-slot line carries no present-root field (extra == 0 puts
+		// legacyPresentRootField on the legacy note), so only full lines dual-read.
+		if extra > 0 && len(webRoots) > 0 && webRoots[0] == "" && len(parts) > legacyPresentRootField {
+			webRoots[0] = strings.TrimSpace(parts[legacyPresentRootField])
+		}
+		// Retired @rk_win_lens: "iframe" was the web default-view hint; with
+		// @rk_win_layout unset it reads as the web-leaf layout the migration row
+		// would write — the same live-stamp dual-read as web_1.
+		if layout == "" && len(parts) > legacyLensField {
+			if legacyLens := strings.TrimSpace(parts[legacyLensField]); legacyLens == "iframe" {
 				layout = layoutspecSingleWeb
 			}
 		}
-		if rawNote == "" && len(parts) >= 27 {
-			rawNote = strings.Join(parts[26:], listDelim)
+		// A pre-16-slot line (extra == 0) carries neither the present-root nor
+		// the agent-preset field, so only full lines read the tab's preset.
+		var agentPreset string
+		if extra > 0 && len(parts) > agentPresetField {
+			agentPreset = strings.TrimSpace(parts[agentPresetField])
+		}
+		if rawNote == "" && len(parts) > legacyNoteField {
+			rawNote = strings.Join(parts[legacyNoteField:], listDelim)
 		}
 		if rawNote != "" {
 			note, noteEpoch = parseNoteValue(rawNote)
@@ -1634,6 +1961,7 @@ func parseWindows(lines []string, nowUnix int64) []WindowInfo {
 			Color:             color,
 			Layout:            layout,
 			WebTabs:           webTabs,
+			WebRoots:          webRoots,
 			WebActive:         webActive,
 			CodeRoot:          codeRoot,
 			Marker:            marker,
@@ -1642,6 +1970,7 @@ func parseWindows(lines []string, nowUnix int64) []WindowInfo {
 			Owner:             owner,
 			Note:              note,
 			NoteEpoch:         noteEpoch,
+			AgentPreset:       agentPreset,
 		})
 	}
 	return windows
@@ -1694,6 +2023,16 @@ var paneFormat = strings.Join([]string{
 // Pane data is populated from a separate list-panes call; failure of that call
 // is non-fatal — windows are returned with empty Panes fields.
 func ListWindows(ctx context.Context, session string, server string) ([]WindowInfo, error) {
+	return listWindows(ctx, session, server, false)
+}
+
+// ListWindowsStrict preserves list-windows/list-panes errors for live CLI
+// inventories. Dashboard callers keep ListWindows' session-disappeared tolerance.
+func ListWindowsStrict(ctx context.Context, session string, server string) ([]WindowInfo, error) {
+	return listWindows(ctx, session, server, true)
+}
+
+func listWindows(ctx context.Context, session string, server string, strict bool) ([]WindowInfo, error) {
 	ctx, cancel := context.WithTimeout(ctx, TmuxTimeout)
 	defer cancel()
 
@@ -1713,6 +2052,9 @@ func ListWindows(ctx context.Context, session string, server string) ([]WindowIn
 	for n := 1; n <= MaxWebTabs; n++ {
 		fields = append(fields, "#{"+WebTabOption(n)+"}")
 	}
+	for n := 1; n <= MaxWebTabs; n++ {
+		fields = append(fields, "#{"+WebTabRootOption(n)+"}")
+	}
 	fields = append(fields,
 		"#{"+WebActiveOption+"}",
 		"#{"+CodeRootOption+"}",
@@ -1723,7 +2065,7 @@ func ListWindows(ctx context.Context, session string, server string) ([]WindowIn
 		// The new note is a strict single field (write-side validation strips
 		// control chars). legacyWinURLOption is the retired @rk_win_url, dual-read
 		// as a web_1 fallback and legacyWinLensOption the retired @rk_win_lens,
-		// dual-read as a single:web layout fallback (both are stamped live by
+		// dual-read as a web-leaf layout fallback (both are stamped live by
 		// external writers mid-session — the once-per-server sweep cannot see
 		// them). The legacy note is free text in a tab-delimited format — it MUST
 		// stay the last field so parseWindows can rejoin the tail (tabs inside the
@@ -1731,12 +2073,20 @@ func ListWindows(ctx context.Context, session string, server string) ([]WindowIn
 		"#{"+NoteOption+"}",
 		"#{"+legacyWinURLOption+"}",
 		"#{"+legacyWinLensOption+"}",
+		"#{"+LegacyWinPresentRootOption+"}",
+		"#{"+WindowAgentPresetOption+"}",
 		"#{"+legacyNoteOption+"}",
 	)
 	format := strings.Join(fields, listDelim)
 
-	lines, err := tmuxExecServer(ctx, server, "list-windows", "-t", ExactSessionTarget(session), "-F", format)
+	lines, err := tmuxExecList(ctx, server, "list-windows", "-t", ExactSessionTarget(session), "-F", format)
 	if err != nil {
+		// Undelimited output is present but unparseable and must not read as
+		// a window-less session; every other error is the session-gone-mid-tick
+		// tolerance.
+		if strict || errors.Is(err, ErrNoFieldDelimiter) {
+			return nil, err
+		}
 		return nil, nil
 	}
 
@@ -1744,12 +2094,21 @@ func ListWindows(ctx context.Context, session string, server string) ([]WindowIn
 
 	// Fetch pane data — non-fatal if list-panes fails (e.g., session disappears mid-tick).
 	paneLines, paneErr := tmuxExecServer(ctx, server, "list-panes", "-s", "-t", ExactSessionTarget(session), "-F", paneFormat)
+	if strict && paneErr == nil {
+		paneErr = checkDelimited(paneLines)
+	}
+	if strict && paneErr != nil {
+		return nil, fmt.Errorf("list panes: %w", paneErr)
+	}
 	if paneErr == nil {
 		byWindow := parsePanes(paneLines)
 		if byWindow != nil {
+			var paneGroups [][]PaneInfo
 			for i := range windows {
 				windows[i].Panes = byWindow[windows[i].WindowID]
+				paneGroups = append(paneGroups, windows[i].Panes)
 			}
+			reconcileCodexWaiting(ctx, paneGroups...)
 		}
 	}
 
@@ -2039,6 +2398,9 @@ func CleanEnvForServer() []string {
 //     from-home shell has none.
 //  4. As a last-resort guard, inject PATH=cleanPATH only if no PATH survives,
 //     so the tmux server never starts with an empty PATH.
+//  5. Re-apply tmux's UTF-8 client rule (applyUTF8Locale): step 1 can remove a
+//     locale variable direnv had set, or restore a non-UTF-8 one, and a server
+//     born locale-less hands that env to every pane it ever opens.
 func sanitizeEnv(environ []string) []string {
 	reversed, err := reverseDirenvDiff(environ)
 	if err != nil {
@@ -2062,7 +2424,7 @@ func sanitizeEnv(environ []string) []string {
 	if !pathSeen {
 		env = append(env, "PATH="+cleanPATH)
 	}
-	return env
+	return applyUTF8Locale(env)
 }
 
 // buildCreateWindowArgs builds the argv slice (after the "tmux" binary and any
@@ -2162,16 +2524,17 @@ func KillSessionCtx(ctx context.Context, server, session string) error {
 	return err
 }
 
-// ResolveWindowSession returns the window's HOME (non-pin) session on the given
-// server. A board-pinned window is a member of TWO sessions at once — its home
-// session AND its single-window `_rk-pin-*` pin-session (Pin uses link-window,
-// not move-window) — so a naive `display-message -t <windowID> -p
-// "#{session_name}"` may report EITHER link (tmux's pick across links is
-// order-unspecified). When the naive result is a pin-session name, this
-// re-resolves deterministically to the non-pin owner by enumerating
-// `list-windows -a` and choosing the session for @N that is not a `_rk-pin-*`
-// name. A window whose ONLY link is its pin-session (its home session died while
-// pinned, or a legacy move-based pin) legitimately resolves to the pin-session.
+// ResolveWindowSession returns the window's HOME (non-pin, non-iso) session on
+// the given server. A pinned or isolated window is a member of TWO sessions at
+// once — its home session AND its single-window `_rk-pin-*`/`_rk-iso-*` session
+// (both Pin and EnsureIsoSession use link-window, not move-window) — so a naive
+// `display-message -t <windowID> -p "#{session_name}"` may report EITHER link
+// (tmux's pick across links is order-unspecified). When the naive result is a
+// hidden link-target name, this re-resolves deterministically to the non-hidden
+// owner by enumerating `list-windows -a` and choosing the session for @N that
+// is not a `_rk-pin-*`/`_rk-iso-*` name. A window whose ONLY link is its
+// pin/iso session (its home session died while pinned/isolated, or a legacy
+// move-based pin) legitimately resolves to that link-target session.
 // The relay layers its own pin-session-first attach preference ABOVE this (see
 // api/terminals_ws.go); this function's job is to name the home session for
 // callers that need it (the REST /select handler, ProjectRoot).
@@ -2198,10 +2561,10 @@ func ResolveWindowSession(ctx context.Context, server, windowID string) (string,
 	if session == "" {
 		return "", fmt.Errorf("window %q not found", windowID)
 	}
-	// Dual membership: if tmux named the pin-session, re-resolve to the home
-	// (non-pin) session. A window whose only link is its pin-session keeps the
-	// pin-session (home is gone).
-	if strings.HasPrefix(session, PinSessionPrefix) {
+	// Dual membership: if tmux named a hidden link-target session (pin or
+	// iso), re-resolve to the home (non-pin, non-iso) session. A window whose
+	// only link is its pin/iso session keeps it (home is gone).
+	if IsHiddenLinkSession(session) {
 		if home, ok, herr := resolveHomeSession(ctx, server, windowID); herr != nil {
 			return "", herr
 		} else if ok {
@@ -2212,10 +2575,10 @@ func ResolveWindowSession(ctx context.Context, server, windowID string) (string,
 }
 
 // resolveHomeSession enumerates every session the window identified by windowID
-// is linked into (via `list-windows -a`) and returns the first non-pin
-// (non-`_rk-pin-*`) session. ok is false when the window is linked ONLY into
-// pin-session(s) — i.e. it has no live home session — in which case the caller
-// keeps the pin-session as the resolved owner. Read-only.
+// is linked into (via `list-windows -a`) and returns the first non-hidden
+// (non-pin, non-iso) session. ok is false when the window is linked ONLY into
+// hidden link-target sessions — i.e. it has no live home session — in which
+// case the caller keeps the pin/iso session as the resolved owner. Read-only.
 func resolveHomeSession(ctx context.Context, server, windowID string) (string, bool, error) {
 	lines, err := tmuxExecServer(ctx, server, "list-windows", "-a", "-F", "#{session_name}\t#{window_id}")
 	if err != nil {
@@ -2231,7 +2594,7 @@ func resolveHomeSession(ctx context.Context, server, windowID string) (string, b
 		if wid != windowID {
 			continue
 		}
-		if strings.HasPrefix(name, PinSessionPrefix) {
+		if IsHiddenLinkSession(name) {
 			continue
 		}
 		return name, true, nil
@@ -2510,7 +2873,8 @@ var roleCarriersFormat = strings.Join([]string{"#{window_id}", "#{" + RoleOption
 
 // roleCarriersToClear parses roleCarriersFormat lines into the window IDs whose
 // RoleOption must be unset: every window carrying a non-empty role except
-// keepWindowID. Pure so the radio rule is unit-testable without a live server.
+// keepWindowID, except operator-run windows (outside the radio). Pure so the
+// radio rule is unit-testable without a live server.
 func roleCarriersToClear(lines []string, keepWindowID string) []string {
 	var out []string
 	for _, line := range lines {
@@ -2519,7 +2883,8 @@ func roleCarriersToClear(lines []string, keepWindowID string) []string {
 			continue
 		}
 		id := strings.TrimSpace(parts[0])
-		if id == "" || id == keepWindowID || strings.TrimSpace(parts[1]) == "" {
+		role := strings.TrimSpace(parts[1])
+		if id == "" || id == keepWindowID || role == "" || role == RoleOperatorRun.String() {
 			continue
 		}
 		out = append(out, id)
@@ -2593,6 +2958,26 @@ func hasSessionPrefix(ctx context.Context, prefix []string, session string) bool
 	return Run(ctx, hasSessionArgv(prefix, session), RunOpts{}) == nil
 }
 
+// ensureSessionCapturingPlaceholder guarantees session exists, creating it
+// detached when absent. It returns the id of the placeholder window tmux put
+// in the session it just created ("" when the session already existed — an
+// adopted session keeps its windows — or the id could not be read; a stray
+// placeholder is cosmetic). Callers kill the placeholder once the window they
+// are placing exists, so the session ends holding exactly that window.
+func ensureSessionCapturingPlaceholder(ctx context.Context, prefix []string, session string) (string, error) {
+	if hasSessionPrefix(ctx, prefix, session) {
+		return "", nil
+	}
+	if err := Run(ctx, newDetachedSessionArgv(prefix, session, ServerBirthDir()), RunOpts{}); err != nil {
+		return "", err
+	}
+	out, err := RunOutput(ctx, append(append([]string{}, prefix...), "list-windows", "-t", ExactSessionTarget(session), "-F", "#{window_id}"), RunOpts{})
+	if err != nil {
+		return "", nil
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
 // ensureDetachedSession creates session detached when missing (idempotent),
 // anchored to ServerBirthDir for session_path hygiene.
 func ensureDetachedSession(ctx context.Context, prefix []string, session string) error {
@@ -2600,6 +2985,18 @@ func ensureDetachedSession(ctx context.Context, prefix []string, session string)
 		return nil
 	}
 	return Run(ctx, newDetachedSessionArgv(prefix, session, ServerBirthDir()), RunOpts{})
+}
+
+// EnsureSessionOnServer guarantees session exists on the named server,
+// creating it detached when absent. It returns the id of the placeholder window
+// tmux put in a session it just created, and "" when the session already
+// existed (an adopted session keeps all its windows). The caller kills a
+// non-empty placeholder once the window it is placing exists, so the session
+// ends holding only that window.
+func EnsureSessionOnServer(ctx context.Context, server, session string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, TmuxTimeout)
+	defer cancel()
+	return ensureSessionCapturingPlaceholder(ctx, serverArgs(server), session)
 }
 
 // EnsureOperatorSession guarantees OperatorSessionName exists on the target
@@ -2642,17 +3039,9 @@ func MoveWindowIntoOperatorSession(ctx context.Context, prefix []string, windowI
 	if session == OperatorSessionName {
 		return nil
 	}
-	// Capture the placeholder only when WE create the session (it did not exist
-	// before this call); an adopted session keeps its windows.
-	var placeholder string
-	if !hasSessionPrefix(ctx, prefix, OperatorSessionName) {
-		if err := Run(ctx, newDetachedSessionArgv(prefix, OperatorSessionName, ServerBirthDir()), RunOpts{}); err != nil {
-			return err
-		}
-		out, err := RunOutput(ctx, append(append([]string{}, prefix...), "list-windows", "-t", ExactSessionTarget(OperatorSessionName), "-F", "#{window_id}"), RunOpts{})
-		if err == nil {
-			placeholder = strings.TrimSpace(string(out))
-		}
+	placeholder, err := ensureSessionCapturingPlaceholder(ctx, prefix, OperatorSessionName)
+	if err != nil {
+		return err
 	}
 	if err := Run(ctx, append(append([]string{}, prefix...), "move-window", "-s", windowID, "-t", ExactSessionTarget(OperatorSessionName)), RunOpts{}); err != nil {
 		return err
@@ -2716,17 +3105,9 @@ func DemoteWindowFromOperatorSession(ctx context.Context, prefix []string, windo
 		// name — moving out to itself is meaningless; leave the window in place.
 		return nil
 	}
-	// Capture the placeholder only when WE create the destination; an existing
-	// destination keeps its windows.
-	var placeholder string
-	if !hasSessionPrefix(ctx, prefix, dest) {
-		if err := Run(ctx, newDetachedSessionArgv(prefix, dest, ServerBirthDir()), RunOpts{}); err != nil {
-			return err
-		}
-		out, err := RunOutput(ctx, append(append([]string{}, prefix...), "list-windows", "-t", ExactSessionTarget(dest), "-F", "#{window_id}"), RunOpts{})
-		if err == nil {
-			placeholder = strings.TrimSpace(string(out))
-		}
+	placeholder, err := ensureSessionCapturingPlaceholder(ctx, prefix, dest)
+	if err != nil {
+		return err
 	}
 	if err := Run(ctx, append(append([]string{}, prefix...), "move-window", "-s", windowID, "-t", ExactSessionTarget(dest)), RunOpts{}); err != nil {
 		return err
@@ -2779,10 +3160,18 @@ func appendOptionOps(args []string, target string, ops []WindowOptionOp) []strin
 	return args
 }
 
+// WindowOptionOpsArgv is the tmux argv (server prefix not included) that applies
+// ops to target — the exact chain SetWindowOptions runs — for in-pane callers
+// that supply their own server prefix. Pure.
+func WindowOptionOpsArgv(target string, ops []WindowOptionOp) []string {
+	return appendOptionOps(nil, target, ops)
+}
+
 // SetWindowOptions applies a batch of window-option set/unset operations to the
-// window identified by windowID as a single \;-chained tmux invocation. Chaining
-// makes the whole merge atomic — the SSE poll never observes a half-applied
-// state — and reuses the same pattern CreateWindowWithOptions uses. A non-nil
+// window identified by windowID as a single \;-chained tmux invocation. The
+// chain is ordered, not atomic — ops apply in slice order, but a reader polling
+// mid-chain can observe a half-applied state — and reuses the same pattern
+// CreateWindowWithOptions uses. A non-nil
 // op.Value sets via `set-option -w -t <windowID> <key> <value>`; a nil Value
 // unsets via `set-option -w -u -t <windowID> <key>`. All arguments are passed as
 // an argv slice — no shell strings (constitution §I). A no-op (empty ops) issues
@@ -2793,6 +3182,43 @@ func SetWindowOptions(ctx context.Context, windowID, server string, ops []Window
 	}
 	args := appendOptionOps(nil, windowID, ops)
 	_, err := tmuxExecServer(ctx, server, args...)
+	return err
+}
+
+// WindowLayoutWrite is one window's new @rk_win_layout value, consumed by
+// SetWindowLayouts. Ordering is the caller's: pairs apply in slice order
+// within the one chained invocation.
+type WindowLayoutWrite struct {
+	WindowID string
+	Layout   string
+}
+
+// buildSetWindowLayoutsArgv composes the `set-option -w -t <id> @rk_win_layout
+// <value>` ops for several windows into one \;-chained argv via the shared
+// appendOptionOps chaining primitive (the SetWindowOptions pattern, one target
+// per pair). Pure.
+func buildSetWindowLayoutsArgv(pairs []WindowLayoutWrite) []string {
+	var args []string
+	for _, p := range pairs {
+		value := p.Layout
+		args = appendOptionOps(args, p.WindowID, []WindowOptionOp{{Key: LayoutOption, Value: &value}})
+	}
+	return args
+}
+
+// SetWindowLayouts writes several windows' @rk_win_layout values as a single
+// \;-chained tmux invocation — the borrow/return write contract. The chain is
+// ordered, not atomic: pairs apply in slice order (the caller puts the
+// holder's removal first, so the leaf is never added to the target while the
+// holder still shows it), and the api endpoints serialize the requests behind
+// a per-server lock (layoutWriteMu in api/layout_borrow.go), but a reader
+// polling between the chained writes can transiently observe the intermediate
+// state. A no-op (empty pairs) issues no tmux call.
+func SetWindowLayouts(ctx context.Context, server string, pairs []WindowLayoutWrite) error {
+	if len(pairs) == 0 {
+		return nil
+	}
+	_, err := tmuxExecServer(ctx, server, buildSetWindowLayoutsArgv(pairs)...)
 	return err
 }
 
@@ -3022,8 +3448,9 @@ func UnsetSessionColor(session string, server string) error {
 }
 
 // SetSessionFlair sets the SessionFlairOption user option on a session. The
-// value is a closed-set flair token ("nyan" / "naruto" / "onepiece"),
-// validated by the caller. Mirrors SetSessionColor.
+// value is a parsed closed-set flair token ("nyan" / "naruto" / "onepiece");
+// the empty flair is the caller's cue to use UnsetSessionFlair. Mirrors
+// SetSessionColor.
 //
 // SCOPE-SPLIT NAMING (@rk_ses_flair, NOT @rk_win_flair): tmux user-option
 // lookup is hierarchical and format expansion leaks a shared name across
@@ -3032,11 +3459,11 @@ func UnsetSessionColor(session string, server string) error {
 // option ahead of the session option. Distinct per-scope names sever both
 // fallbacks — the exact same reason window color is @rk_win_color while
 // session color is @rk_ses_color.
-func SetSessionFlair(session string, flair string, server string) error {
+func SetSessionFlair(session string, flair validate.Flair, server string) error {
 	ctx, cancel := withTimeout()
 	defer cancel()
 
-	return setSessionOption(ctx, server, session, SessionFlairOption, flair)
+	return setSessionOption(ctx, server, session, SessionFlairOption, flair.String())
 }
 
 // UnsetSessionFlair removes the SessionFlairOption user option from a session.
@@ -3046,6 +3473,71 @@ func UnsetSessionFlair(session string, server string) error {
 	defer cancel()
 
 	return unsetSessionOption(ctx, server, session, SessionFlairOption)
+}
+
+// SetWindowAgentPresetArgv is the tmux argv (server prefix not included) that
+// records a tab's agent preset: `set-option -w -t <target> @rk_win_agent_preset
+// <name>`. target is a window id (@N) or any pane id (%N) of the window. The
+// name is validated by the caller. Pure.
+func SetWindowAgentPresetArgv(target, name string) []string {
+	return []string{"set-option", "-w", "-t", target, WindowAgentPresetOption, name}
+}
+
+// SetWindowAgentPreset sets a tab's own agent preset. The name must pass the
+// identifier allowlist (validate.ValidateAgentPresetName); an invalid name
+// errors before any tmux call.
+func SetWindowAgentPreset(ctx context.Context, server, windowID, name string) error {
+	if msg := validate.ValidateAgentPresetName(name); msg != "" {
+		return errors.New(msg)
+	}
+	ctx, cancel := context.WithTimeout(ctx, TmuxTimeout)
+	defer cancel()
+	_, err := tmuxExecRawServer(ctx, server, SetWindowAgentPresetArgv(windowID, name)...)
+	return err
+}
+
+// UnsetWindowAgentPreset removes a tab's own agent preset so the group's, then
+// the workspace's, applies again. Already-unset is success.
+func UnsetWindowAgentPreset(ctx context.Context, server, windowID string) error {
+	ctx, cancel := context.WithTimeout(ctx, TmuxTimeout)
+	defer cancel()
+	_, err := tmuxExecRawServer(ctx, server, "set-option", "-w", "-u", "-t", windowID, WindowAgentPresetOption)
+	if err != nil && !isUnsetOptionErr(err) {
+		return fmt.Errorf("unset %s: %w", WindowAgentPresetOption, err)
+	}
+	return nil
+}
+
+// SetSessionAgentPreset sets the SessionAgentPresetOption user option on a
+// session. The name is validated by the caller (validate.ValidateAgentPresetName)
+// and passed as a discrete arg. Mirrors SetSessionColor.
+func SetSessionAgentPreset(session, name, server string) error {
+	ctx, cancel := withTimeout()
+	defer cancel()
+
+	return setSessionOption(ctx, server, session, SessionAgentPresetOption, name)
+}
+
+// UnsetSessionAgentPreset removes the SessionAgentPresetOption user option from
+// a session. Mirrors UnsetSessionColor.
+func UnsetSessionAgentPreset(session, server string) error {
+	ctx, cancel := withTimeout()
+	defer cancel()
+
+	return unsetSessionOption(ctx, server, session, SessionAgentPresetOption)
+}
+
+// GetSessionAgentPreset reads a session's agent-preset option. An unset
+// option or a dead/absent server reads as ("", nil); other failures propagate.
+func GetSessionAgentPreset(ctx context.Context, server, session string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, TmuxTimeout)
+	defer cancel()
+
+	out, err := showSessionOption(ctx, server, session, SessionAgentPresetOption)
+	if err != nil && IsServerGone(err) {
+		return "", nil
+	}
+	return out, err
 }
 
 // SetWindowColor sets the ColorOption user option on a window by its window
@@ -3222,9 +3714,20 @@ const LockSocketSuffix = ".lock"
 // socket-dir candidate-collection convention, shared by ListServers (which
 // skips the `.lock` entries — see ListServers) and the reaper.
 func ScanSocketDir(ctx context.Context) ([]string, error) {
+	return scanSocketDir(ctx, false)
+}
+
+func scanSocketDir(ctx context.Context, strict bool) ([]string, error) {
+	if err := ctx.Err(); strict && err != nil {
+		return nil, err
+	}
 	entries, err := os.ReadDir(socketDirPath())
 	if err != nil {
-		// Directory doesn't exist or can't be read — no servers running
+		// Missing directory means no servers; strict inventory must distinguish
+		// an unreadable directory from an empty estate.
+		if strict && !os.IsNotExist(err) {
+			return nil, err
+		}
 		return nil, nil
 	}
 	return filterSocketEntries(entries), nil
@@ -3315,14 +3818,16 @@ func probeServerAlive(ctx context.Context, name string) bool {
 // healthy server from /api/servers. Pure so the full matrix is unit-testable
 // without live servers.
 func keepFromProbes(first, retry probeResult) bool {
+	//exhaustive:enforce
 	switch first {
 	case probeAlive:
 		return true
 	case probeDead:
 		return false
-	default: // probeTimeout: a retry that refuses instantly proves dead
-		return retry != probeDead
+	case probeTimeout:
+		// A retry that refuses instantly proves dead.
 	}
+	return retry != probeDead
 }
 
 // keepServerForListing is ListServers' per-candidate liveness policy: probe
@@ -3412,7 +3917,23 @@ func ServerAllowed(name string) bool {
 // var UNSET, so this branch is a no-op there and the "surface every server"
 // contract (see IsTestServerName / tmux.go:1332) is preserved byte-for-byte.
 func ListServers(ctx context.Context) ([]string, error) {
-	candidates, err := ScanSocketDir(ctx)
+	return listServers(ctx, false)
+}
+
+// ListServersStrict discovers live sockets without treating an unreadable
+// socket directory or cancelled discovery as an empty fleet.
+func ListServersStrict(ctx context.Context) ([]string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if _, err := exec.LookPath("tmux"); err != nil {
+		return nil, fmt.Errorf("discover tmux servers: %w", err)
+	}
+	return listServers(ctx, true)
+}
+
+func listServers(ctx context.Context, strict bool) ([]string, error) {
+	candidates, err := scanSocketDir(ctx, strict)
 	if err != nil {
 		return nil, err
 	}
@@ -3443,6 +3964,9 @@ func ListServers(ctx context.Context) ([]string, error) {
 		}(name)
 	}
 	wg.Wait()
+	if strict && ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 
 	// Env-gated test-isolation filter (via the shared ServerAllowed predicate).
 	// Applied AFTER the liveness probe so only matching LIVE servers survive.
@@ -3714,6 +4238,45 @@ func SetServerOrigin(ctx context.Context, server, origin string) error {
 	return err
 }
 
+// GetOperatorRoot reads this server's last operator launch directory from the
+// server-scoped user option @rk_srv_operator_root.
+//
+// Returns ("", nil) when the option is unset. "Unset" is detected by tmux's
+// stderr ("invalid option"/"unknown option") OR by the dead/absent socket
+// cases (IsServerGone) — all normal first-use states (fresh server, no
+// operator ever launched) that must NOT bubble as errors, exactly mirroring
+// GetServerOrigin's taxonomy. Other subprocess failures propagate as wrapped
+// errors. The stored value is returned verbatim — validation for use as a
+// launch directory (absolute, exists, is a directory) is the caller's job.
+func GetOperatorRoot(ctx context.Context, server string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, TmuxTimeout)
+	defer cancel()
+
+	out, err := tmuxExecRawServer(ctx, server, "show-option", "-sv", OperatorRootOption)
+	if err != nil {
+		errMsg := err.Error()
+		if strings.Contains(errMsg, "invalid option") ||
+			strings.Contains(errMsg, "unknown option") ||
+			IsServerGone(err) {
+			return "", nil
+		}
+		return "", fmt.Errorf("read %s: %w", OperatorRootOption, err)
+	}
+	// Strip only tmux's line terminator — the value is a directory path, so
+	// leading/trailing whitespace in it is significant and kept verbatim.
+	return strings.TrimSuffix(out, "\n"), nil
+}
+
+// SetOperatorRoot writes this server's last operator launch directory to the
+// server-scoped user option @rk_srv_operator_root. Mirrors SetServerOrigin.
+func SetOperatorRoot(ctx context.Context, server, dir string) error {
+	ctx, cancel := context.WithTimeout(ctx, TmuxTimeout)
+	defer cancel()
+
+	_, err := tmuxExecRawServer(ctx, server, "set-option", "-s", OperatorRootOption, dir)
+	return err
+}
+
 // isUnsetOptionErr reports whether a tmux subprocess error is the "option is
 // not set" diagnostic (show-option/set-option -u against an absent user
 // option) — distinct from a dead server (IsServerGone) and from real failures.
@@ -3755,6 +4318,8 @@ type ServerMarks struct {
 	Ephemeral bool // @rk_srv_ephemeral, legacy @rk_ephemeral
 	Protected bool // @rk_srv_protected, legacy @rk_protected
 	Managed   bool // @rk_srv_managed (no legacy name)
+	// AgentPreset is @rk_srv_agent_preset; "" when unset.
+	AgentPreset string
 }
 
 // ReadServerMarks reads all of a server's rk marks in ONE `show-options -s`
@@ -3806,6 +4371,7 @@ func parseServerMarks(dump string) (ServerMarks, error) {
 	marks.Ephemeral = dumpMarkDual(values, EphemeralOption, LegacyEphemeralOption)
 	marks.Protected = dumpMarkDual(values, ProtectedOption, LegacyProtectedOption)
 	marks.Managed = strings.TrimSpace(values[ManagedOption]) != ""
+	marks.AgentPreset = values[ServerAgentPresetOption]
 	return marks, nil
 }
 
@@ -3887,6 +4453,85 @@ func UnmarkServerProtected(ctx context.Context, server string) error {
 	return nil
 }
 
+// ReadAgentPresetOptions reads a spawn target's group and workspace agent
+// presets in two bounded execs. A non-empty server addresses that socket with
+// -L (the daemon path, session named explicitly); an empty server is the CLI
+// path: no -L, with callerTMUX restored into the child env so the caller's own
+// server is targeted, and an empty session then means the caller's current
+// session. Any read failure (unset option, gone server, tmux absent) reads as
+// "" — a spawn never fails on a preset lookup — and is logged at debug.
+func ReadAgentPresetOptions(ctx context.Context, server, session, callerTMUX string) (sessionPreset, serverPreset string) {
+	var prefix []string
+	var env []string
+	if server != "" {
+		prefix = serverArgs(server)
+	} else {
+		if callerTMUX == "" {
+			return "", ""
+		}
+		env = append(os.Environ(), "TMUX="+callerTMUX)
+	}
+	read := func(args ...string) string {
+		ctx, cancel := context.WithTimeout(ctx, TmuxTimeout)
+		defer cancel()
+		out, err := RunOutput(ctx, append(append([]string(nil), prefix...), args...), RunOpts{Env: env})
+		if err != nil {
+			slog.Debug("agent preset option read failed", "args", args, "err", err)
+			return ""
+		}
+		return strings.TrimSpace(string(out))
+	}
+	sessionArgs := []string{"show-options", "-v"}
+	if session != "" {
+		sessionArgs = append(sessionArgs, "-t", ExactSessionTarget(session))
+	}
+	sessionPreset = read(append(sessionArgs, SessionAgentPresetOption)...)
+	serverPreset = read("show-option", "-sv", ServerAgentPresetOption)
+	return sessionPreset, serverPreset
+}
+
+// SetServerAgentPreset writes the ServerAgentPresetOption server-scoped on the
+// named server. The name is validated by the caller. Requires a live server —
+// server-scoped options need a running tmux process.
+func SetServerAgentPreset(ctx context.Context, server, name string) error {
+	ctx, cancel := context.WithTimeout(ctx, TmuxTimeout)
+	defer cancel()
+
+	_, err := tmuxExecRawServer(ctx, server, "set-option", "-s", ServerAgentPresetOption, name)
+	return err
+}
+
+// UnsetServerAgentPreset removes the ServerAgentPresetOption from the named
+// server (set-option -s -u). Already-unset is success.
+func UnsetServerAgentPreset(ctx context.Context, server string) error {
+	ctx, cancel := context.WithTimeout(ctx, TmuxTimeout)
+	defer cancel()
+
+	if _, err := tmuxExecRawServer(ctx, server, "set-option", "-s", "-u", ServerAgentPresetOption); err != nil {
+		if isUnsetOptionErr(err) {
+			return nil
+		}
+		return fmt.Errorf("unset %s: %w", ServerAgentPresetOption, err)
+	}
+	return nil
+}
+
+// GetServerAgentPreset reads the workspace's agent-preset option. An unset
+// option or a dead/absent server reads as ("", nil); other failures propagate.
+func GetServerAgentPreset(ctx context.Context, server string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, TmuxTimeout)
+	defer cancel()
+
+	out, err := tmuxExecRawServer(ctx, server, "show-option", "-sv", ServerAgentPresetOption)
+	if err != nil {
+		if isUnsetOptionErr(err) || IsServerGone(err) {
+			return "", nil
+		}
+		return "", fmt.Errorf("read %s: %w", ServerAgentPresetOption, err)
+	}
+	return strings.TrimSpace(out), nil
+}
+
 // IsGuardedServer is the combined kill-guard predicate: true when name is the
 // rk-daemon production server (protected by derivation from its constant
 // socket name — the derived state is not togglable and an option write on it
@@ -3965,5 +4610,23 @@ func stampManagedOnBirth(ctx context.Context, server string, birthsServer bool) 
 	if err := MarkServerManaged(ctx, server); err != nil {
 		slog.Warn("managed stamp failed; server reads external until adopted",
 			"server", server, "err", err)
+	}
+}
+
+// FormatAgentDuration formats an elapsed-seconds value in the Ns/Nm/Nh style
+// fab produced (floor division), so the frontend duration surface is
+// byte-compatible with the previous fab-formatted string. A non-positive
+// elapsed yields "".
+func FormatAgentDuration(elapsedSeconds int64) string {
+	if elapsedSeconds <= 0 {
+		return ""
+	}
+	switch {
+	case elapsedSeconds < 60:
+		return fmt.Sprintf("%ds", elapsedSeconds)
+	case elapsedSeconds < 3600:
+		return fmt.Sprintf("%dm", elapsedSeconds/60)
+	default:
+		return fmt.Sprintf("%dh", elapsedSeconds/3600)
 	}
 }

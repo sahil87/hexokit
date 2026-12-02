@@ -1,5 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { DAEMON_SERVER } from "@/api/client";
+import { useDaemonAutostart } from "@/hooks/use-daemon-autostart";
 import { useSessionContext } from "@/contexts/session-context";
 import { formatUptime } from "@/components/host-metrics";
 import { Tip } from "@/components/tip";
@@ -19,6 +20,10 @@ type ServiceRow = {
   /** The session's active (or first) window — the View deep-link target. */
   window: WindowInfo | null;
 };
+
+/** Every off-prefixed autostart summary gets the command that registers or
+ *  repairs it; login-only and on summaries render verbatim. */
+const AUTOSTART_OFF_PREFIX = "off";
 
 function activeOrFirstWindow(session: ProjectSession): WindowInfo | null {
   return (
@@ -57,7 +62,7 @@ function deriveServiceRows(sessions: ProjectSession[]): ServiceRow[] {
 }
 
 /**
- * The run-kit system card — the daemon read as a SYSTEM surface (mounted inside
+ * The HexoKit system card — the daemon read as a SYSTEM surface (mounted inside
  * the host page's HOST HEALTH zone): a daemon line (version / uptime / port)
  * with the Restart service verb, and one row per daemon-hosted sibling service
  * (jobs, code-server, remotes) with live status + a View deep-link to that
@@ -70,8 +75,14 @@ function deriveServiceRows(sessions: ProjectSession[]): ServiceRow[] {
  * the fields) — no NaN/0 fallbacks. Uptime is computed at render (coarse
  * "3d 4h" granularity needs no ticking interval).
  *
+ * The autostart row is a read-only, mount-time read of GET
+ * /api/daemon/autostart (autostart changes out-of-band through the CLI, so no
+ * live refresh). It renders nothing when the fetch rejects — an older daemon
+ * 404s the route — and carries no control: turning autostart on stays a CLI
+ * act.
+ *
  * Restart fires immediately via the context's restartNow() — the same seam the
- * kill dialog's Restart primary and the palette's `run-kit: Restart Daemon`
+ * kill dialog's Restart primary and the palette's `HexoKit: Restart Daemon`
  * entry use (no second restart implementation, no new palette entry). The
  * socket drop + reconnect drives the reload guard; a rejection (the backend
  * 409s a dev build) surfaces as a toast — the kill dialog's Restart precedent.
@@ -81,6 +92,7 @@ export function SystemCard() {
     useSessionContext();
   const navigate = useNavigate();
   const { addToast } = useToast();
+  const autostart = useDaemonAutostart();
   const rows = deriveServiceRows(sessionsByServer.get(DAEMON_SERVER) ?? []);
   const uptime =
     daemonStarted !== null
@@ -89,12 +101,12 @@ export function SystemCard() {
 
   return (
     <div
-      aria-label="run-kit system"
+      aria-label="HexoKit system"
       className="bg-bg-card border border-border rounded p-3 mb-2 text-xs font-mono flex flex-col gap-1"
     >
       {/* Daemon line: version / uptime / port + the Restart service verb. */}
       <div className="flex items-center gap-[1ch]">
-        <span className="text-text-primary shrink-0">run-kit</span>
+        <span className="text-text-primary shrink-0">HexoKit</span>
         <span className="text-text-secondary truncate">
           {daemonVersion ? `v${daemonVersion}` : "v…"}
           {uptime !== null && ` · up ${uptime}`}
@@ -104,7 +116,7 @@ export function SystemCard() {
           type="button"
           onClick={() =>
             void restartNow().catch((err: unknown) => {
-              addToast(err instanceof Error ? err.message : "Failed to restart run-kit");
+              addToast(err instanceof Error ? err.message : "Failed to restart HexoKit");
             })
           }
           className="ml-auto shrink-0 border border-border rounded px-1.5 text-text-secondary hover:text-text-primary hover:border-text-secondary transition-colors"
@@ -112,6 +124,25 @@ export function SystemCard() {
           Restart
         </button>
       </div>
+      {autostart && (
+        <div
+          data-testid="system-card-autostart"
+          className="flex items-baseline gap-[1ch]"
+        >
+          <span className="text-text-secondary shrink-0">autostart</span>
+          {/* The unavailable reason renders inline: a Tip on non-focusable
+              text is unreachable by keyboard and on coarse pointers. */}
+          <span className="text-text-secondary min-w-0 break-words">
+            {!autostart.supported
+              ? autostart.error
+                ? `unavailable — ${autostart.error}`
+                : "unavailable"
+              : autostart.summary.startsWith(AUTOSTART_OFF_PREFIX)
+                ? `${autostart.summary} — rk daemon autostart on`
+                : autostart.summary}
+          </span>
+        </div>
+      )}
       {/* Service rows: live status + View deep-links. Absent sibling sessions
           render not-running with no link. */}
       {rows.map((row) => {

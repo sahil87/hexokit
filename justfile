@@ -31,16 +31,17 @@ dev *args:
     scripts/dev.sh {{args}}
 
 # Run any rk CLI command from source (just dev-rk serve -d)
+# Port default comes from ports.env (the one source of truth).
 dev-rk *args:
-    cd app/backend && RK_PORT=$(( ${RK_PORT:-3000} + 1 )) go run ./cmd/rk {{args}}
+    . app/backend/internal/portpolicy/ports.env && cd app/backend && RK_PORT=$(( ${RK_PORT:-$PORTPOLICY_DAEMON_DEFAULT} + 1 )) go run ./cmd/rk {{args}}
 
-# Start only the Go backend with live-reload (port RK_PORT+1, default 3001)
+# Start only the Go backend with live-reload (port RK_PORT+1, default 6124)
 dev-backend:
-    cd app/backend && LOG_LEVEL=debug RK_PORT=$(( ${RK_PORT:-3000} + 1 )) air
+    . app/backend/internal/portpolicy/ports.env && cd app/backend && LOG_LEVEL=debug RK_PORT=$(( ${RK_PORT:-$PORTPOLICY_DAEMON_DEFAULT} + 1 )) air
 
-# Start only the Vite dev server (port RK_PORT, default 3000)
+# Start only the Vite dev server (port RK_PORT, default 6123)
 dev-frontend:
-    cd app/frontend && pnpm dev --port "${RK_PORT:-3000}"
+    . app/backend/internal/portpolicy/ports.env && cd app/frontend && pnpm dev --port "${RK_PORT:-$PORTPOLICY_DAEMON_DEFAULT}"
 
 # ─── Prod & Daemon mode ────────────────────────────────────────────────────
 
@@ -91,18 +92,24 @@ test:
 test-backend: _ensure-tmux-conf
     cd app/backend && go test ./...
 
-# Run Go tests for the api package under the race detector
+# Run the whole Go suite under the race detector (CI's backend test step)
 test-backend-race: _ensure-tmux-conf
-    cd app/backend && go test -race ./api/...
+    cd app/backend && go test -race ./...
 
 # Run Vitest unit tests
 test-frontend:
     cd app/frontend && pnpm test
 
-# Run Playwright e2e tests on this worktree's derived port triple (3400–3699
-# block; see scripts/e2e-env.sh) with an isolated per-worktree tmux server
+# Run Playwright e2e tests on this worktree's derived port triple (rig block
+# 21000–21299, app/backend/internal/portpolicy/ports.env; see
+# scripts/e2e-env.sh) with an isolated per-worktree tmux server,
+# serialized per worktree by a flock (a second run in the same worktree waits)
 test-e2e *args:
     scripts/test-e2e.sh {{args}}
+
+# Run the desktop shell's Playwright Electron e2e lane against this worktree's derived rig (xvfb-run when headless)
+test-desktop-e2e *args:
+    scripts/test-desktop-e2e.sh {{args}}
 
 # Run ad-hoc Playwright commands (just pw test, just pw test mobile-layout, just pw test --ui)
 # Targets this worktree's derived rig — the same identity `just dev` and
@@ -111,6 +118,18 @@ test-e2e *args:
 pw *args:
     scripts/pw.sh {{args}}
 
+# Record a demo spec (app/frontend/tests/demo/<name>.demo.ts = web lane, app/desktop/tests/demo/<name>.demo.ts = shell lane, both = both lanes) on this worktree's throwaway rig → .demo/<name>[-before|-after]-<desktop|mobile|shell>.webm
+demo *args:
+    scripts/demo.sh {{args}}
+
+# Idle-CPU probe against a LIVE daemon (just perf-idle-cpu /runKit 30, just perf-idle-cpu /runKit/@99 --reduced-motion)
+# Loads one rk route, idles N seconds, prints per-process CPU %, renderer
+# main-thread breakdown, running animations, per-socket msg/s + kB/s by event
+# type, and the top JS self-time entries. Base URL from `rk url` (--url
+# overrides). Not a test — it asserts nothing; one instance at a time.
+perf-idle-cpu *args:
+    scripts/perf-idle-cpu.sh {{args}}
+
 # ─── Assets ──────────────────────────────────────────────────
 
 # Generate icon variants from canonical icon.svg
@@ -118,6 +137,10 @@ icons:
     scripts/generate-icons.sh
 
 # ─── Quality ─────────────────────────────────────────────────
+
+# Lint the Go backend (golangci-lint, pinned in scripts/lint.sh)
+lint: _ensure-tmux-conf
+    scripts/lint.sh
 
 # Type-check frontend without emitting
 check:

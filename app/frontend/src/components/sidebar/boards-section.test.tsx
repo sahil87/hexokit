@@ -104,7 +104,7 @@ describe("BoardsSection — reorder wiring", () => {
 
   it("shows the pin-to-start hint (no draggable rows) when no boards exist", () => {
     render(<BoardsSection />);
-    expect(screen.getByText("Pin a window to start a board")).toBeInTheDocument();
+    expect(screen.getByText("Pin a tab to start a board")).toBeInTheDocument();
   });
 });
 
@@ -123,7 +123,7 @@ describe("BoardsSection — default-open + header PinIcon", () => {
 
   it("respects a stored collapse preference over the board-count default", () => {
     // User explicitly collapsed → stored 'false' wins even with boards present.
-    localStorage.setItem("runkit-panel-boards", "false");
+    localStorage.setItem("hexokit-panel-boards", "false");
     mockBoards = [{ name: "deploys", pinCount: 2 }];
     render(<BoardsSection />);
     expect(screen.getByRole("button", { expanded: false })).toBeInTheDocument();
@@ -211,6 +211,34 @@ describe("BoardsSection — window drag-to-pin (g0t1)", () => {
     expect(setBoardOrderMock).not.toHaveBeenCalled();
     // Ring cleared on drop.
     expect(row.getAttribute("style") ?? "").not.toContain("box-shadow");
+  });
+
+  it("drops a selected set against each key's own server with one aggregate toast", async () => {
+    mockBoards = TWO_BOARDS;
+    render(<BoardsSection />);
+    const row = boardRow("review");
+
+    const dataTransfer = makeDataTransfer([WINDOW_DRAG_MIME]);
+    dataTransfer.setData(
+      "application/json",
+      JSON.stringify({
+        server: "primary",
+        session: "main",
+        index: 0,
+        windowId: "@5",
+        name: "editor",
+        keys: ["primary:@5", "alpha:@6"],
+      }),
+    );
+    fireEvent.drop(row, { dataTransfer });
+
+    await waitFor(() => expect(pinWindowMock).toHaveBeenCalledTimes(2));
+    expect(pinWindowMock.mock.calls).toEqual([
+      ["primary", "@5", "review"],
+      ["alpha", "@6", "review"],
+    ]);
+    expect(addToastMock).toHaveBeenCalledExactlyOnceWith("Pinned 2 tabs to review", undefined);
+    expect(setBoardOrderMock).not.toHaveBeenCalled();
   });
 
   it("ignores a drop whose JSON payload is malformed (no pin, no throw)", () => {

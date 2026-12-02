@@ -23,6 +23,12 @@ import (
 //go:embed skill/skill.md
 var skillBundle []byte
 
+// skillChangeTopic is the operator-led large-change workflow, versioned with
+// the MCP tools and CLI it uses.
+//
+//go:embed skill/change.md
+var skillChangeTopic []byte
+
 // skillCronTopic holds the `cron` topic page, canonical at
 // docs/site/skill/cron.md and synced into skill/cron.md alongside the core
 // bundle. Same embed + drift-guard mechanism as the display topic, same
@@ -75,6 +81,25 @@ var skillMessagingTopic []byte
 //go:embed skill/mux.md
 var skillMuxTopic []byte
 
+// skillRestoreTopic holds the `restore` topic page, canonical at
+// docs/site/skill/restore.md and synced into skill/restore.md alongside the
+// core bundle. Same embed + drift-guard mechanism as the display topic, same
+// static-only rules, independently bounded at ≤150 lines. It is the
+// user-initiated procedure for bringing tmux servers and their agent sessions
+// back after an update or restart killed them: snapshot restore recreates the
+// layout, and the page covers resuming each agent in it.
+//
+//go:embed skill/restore.md
+var skillRestoreTopic []byte
+// skillOperatorTopic holds the `operator` topic page, canonical at
+// docs/site/skill/operator.md and synced into skill/operator.md alongside the
+// core bundle. Same embed + drift-guard mechanism as the display topic, same
+// static-only rules, exempt from the ≤150-line budget (skillTopicsOverBudget in skill_test.go). It is the operator
+// chat's skill: the ledger verbs, spawn rules and queue recipe.
+//
+//go:embed skill/operator.md
+var skillOperatorTopic []byte
+
 // skillTutorialTopic holds the guided first-run tour, canonical at
 // docs/site/skill/tutorial.md and synced beside the other topic pages.
 //
@@ -88,12 +113,15 @@ const tutorialTopicName = "tutorial"
 // here; an unknown topic fails fast (usage error naming the valid topics). Add a
 // row per topic page shipped.
 var skillTopics = map[string][]byte{
+	"change":          skillChangeTopic,
 	"code":            skillCodeTopic,
 	"cron":            skillCronTopic,
 	"display":         skillDisplayTopic,
 	"gui":             skillGuiTopic,
 	"messaging":       skillMessagingTopic,
 	"mux":             skillMuxTopic,
+	"restore":         skillRestoreTopic,
+	"operator":        skillOperatorTopic,
 	tutorialTopicName: skillTutorialTopic,
 }
 

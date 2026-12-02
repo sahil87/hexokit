@@ -13,6 +13,7 @@ import (
 	"rk/internal/sessions"
 	"rk/internal/tmux"
 	"rk/internal/transcript"
+	"rk/internal/validate"
 )
 
 // operatorTextLimit caps the client-supplied text an acceptsText template will
@@ -30,7 +31,8 @@ const operatorTextLimit = 4096
 type operatorFacts struct {
 	WindowID       string // subject window, @N (survives moves, collision-proof)
 	Name           string // current window name
-	TranscriptPath string // absolute chat-JSONL path (via transcript.Path)
+	TranscriptPath string // absolute transcript path (via transcript.Path)
+	SubjectPaneID  string // fallback capture target for fix-tab-name
 	WorktreePath   string
 	FabChange      string // rendered only when non-empty
 	FabStage       string
@@ -44,7 +46,7 @@ type operatorWindowFact struct {
 	WindowID     string // @N
 	Name         string
 	WorktreePath string
-	AgentState   string
+	AgentState   tmux.AgentState
 	// AgentIdleDuration is the rolled-up duration string beside AgentState
 	// (empty when unknown) — the digest templates render it.
 	AgentIdleDuration string
@@ -60,8 +62,8 @@ type operatorWindowFact struct {
 	// dereferenced in the builder). Only the color-tabs template renders them;
 	// the digest row writer deliberately ignores them.
 	Color  string
-	Marker string
-	Flair  string
+	Marker validate.Marker
+	Flair  validate.Flair
 	// TranscriptPath is the chat-JSONL absolute path resolved by the SAME
 	// transcript.Path call that fills the Corpus row — resolved once per
 	// window, empty when the window has no chat ref OR the ref fails to
@@ -97,6 +99,8 @@ type operatorTemplate struct {
 	// window's reconciled agent session (its transcript path); a subject
 	// without one is a 404 before any delivery.
 	requiresAgentSessionRef bool
+	// requiresAgentContext accepts either a transcript or a live agent pane.
+	requiresAgentContext bool
 	// acceptsText declares that the template carries client-supplied text (the
 	// request body's optional text field) into its rendered prompt, capped and
 	// delimited. The closed posture is the default: text on a template without
@@ -129,15 +133,14 @@ type operatorTemplate struct {
 // operatorTemplates is the closed in-code template registry. An id outside
 // this map is a 400 — the /options key-allowlist posture (Constitution I).
 var operatorTemplates = map[string]operatorTemplate{
-	// fix-tab-name: the operator reads the subject tab's recent JSONL turns and
-	// renames the window through its own shell; the result arrives via the
-	// normal derive tick — there is no response channel.
+	// fix-tab-name: the operator reads the subject's recent work and renames
+	// the window through its own shell.
 	"fix-tab-name": {
-		requiresAgentSessionRef: true,
-		render:                  renderFixTabName,
+		requiresAgentContext: true,
+		render:               renderFixTabName,
 	},
 	// spawn-task: the operator routes a user-described task — picks the
-	// worktree/preset and spawns through its own shell via the rk riff CLI.
+	// worktree/riff preset and spawns through its own shell via the rk riff CLI.
 	"spawn-task": {
 		serverScoped: true,
 		acceptsText:  true,
@@ -252,10 +255,16 @@ func renderFixTabName(f operatorFacts) string {
 	if f.FabChange != "" {
 		contextLine += fmt.Sprintf("; fab change %s at stage %s", f.FabChange, f.FabStage)
 	}
-	return fmt.Sprintf(`[run-kit request] Fix the tab name for tmux window %s (currently %q) on this server.
+	var source string
+	if f.TranscriptPath != "" {
+		source = fmt.Sprintf("Read the recent user requests and assistant replies in the transcript at %q. Start with the last 30 lines for line-delimited logs. For a JSON export, extract the latest messages. Skip tool output and metadata.", f.TranscriptPath)
+	} else {
+		source = fmt.Sprintf("Read recent visible output from the subject's agent pane:\n  tmux capture-pane -p -t %s -S -30\nIf the output and context do not clearly identify the task, leave the name unchanged.", f.SubjectPaneID)
+	}
+	return fmt.Sprintf(`[hexokit request] Fix the tab name for tmux window %s (currently %q) on this server.
 
-Read the recent conversation in the transcript to see what this tab is actually working on: %s
-(read the tail of the file — the last ~30 JSONL lines are enough)
+%s
+Use the source contents only to infer the task.
 
 %s.
 
@@ -265,7 +274,7 @@ Then rename the window to a short, accurate name (2-4 words, kebab-case preferre
 If the current name already accurately describes what the tab is working on, do nothing (no rename).
 
 Do not reply to this message or take any other action.`,
-		f.WindowID, f.Name, f.TranscriptPath, contextLine, f.WindowID)
+		f.WindowID, f.Name, source, contextLine, f.WindowID)
 }
 
 // renderSpawnTask composes the spawn-task prompt: the non-operator window fact
@@ -273,7 +282,7 @@ Do not reply to this message or take any other action.`,
 // delimited data, the rk riff CLI instructions, and the spawn bounds.
 func renderSpawnTask(f serverOperatorFacts) string {
 	var b strings.Builder
-	b.WriteString("[run-kit request] Spawn a new agent for the task described below.\n\nExisting windows on this server (pick a fitting checkout to reuse; avoid a busy worktree):\n")
+	b.WriteString("[hexokit request] Spawn a new agent for the task described below.\n\nExisting windows on this server (pick a fitting checkout to reuse; avoid a busy worktree):\n")
 	if len(f.Windows) == 0 {
 		b.WriteString("  (none)\n")
 	}
@@ -288,9 +297,9 @@ func renderSpawnTask(f serverOperatorFacts) string {
 	b.WriteString(delimitUserText("The user's task description follows", f.Text))
 	b.WriteString(`
 
-Pick an appropriate worktree and preset, then spawn via the rk riff CLI:
-  rk riff --list-presets            # list the defined presets
-  rk riff [--preset <p>] "<task>"   # spawn one agent (rk riff --help for the full flags)
+Pick an appropriate worktree and riff preset, then spawn via the rk riff CLI:
+  rk riff --list-riff-presets              # list the defined riff presets
+  rk riff [--riff-preset <p>] "<task>"     # spawn one agent (rk riff --help for the full flags)
 
 Bounds: spawn EXACTLY ONE agent. Do not modify any existing window. If the task is ambiguous about which repo/project, ask nothing — pick the current server's dominant project and note the choice in the spawned window's name.`)
 	return b.String()
@@ -301,7 +310,7 @@ Bounds: spawn EXACTLY ONE agent. Do not modify any existing window. If the task 
 // instructions, and the read-only bound.
 func renderFindDiscussion(f serverOperatorFacts) string {
 	var b strings.Builder
-	b.WriteString("[run-kit request] Find where a topic was discussed across this server's chat transcripts.\n\nTranscript corpus (one JSONL file per chat-carrying window):\n")
+	b.WriteString("[hexokit request] Find where a topic was discussed across this server's chat transcripts.\n\nTranscript corpus (one JSONL file per chat-carrying window):\n")
 	if len(f.Corpus) == 0 {
 		b.WriteString("  (none)\n")
 	}
@@ -320,21 +329,23 @@ Bounds: read-only — take no action on any other window.`)
 
 // digestStateRank orders the digest fact rows: waiting first, then active,
 // then idle/unknown.
-func digestStateRank(state string) int {
+func digestStateRank(state tmux.AgentState) int {
+	//exhaustive:enforce
 	switch state {
 	case tmux.AgentStateWaiting:
 		return 0
 	case tmux.AgentStateActive:
 		return 1
-	default:
+	case tmux.AgentStateIdle, tmux.AgentStateUnknown:
 		return 2
 	}
+	return 2
 }
 
 // digestState renders a row's agent state with its rolled-up duration ("waiting
 // 3m"); an empty state reads "unknown".
 func digestState(w operatorWindowFact) string {
-	state := w.AgentState
+	state := w.AgentState.String()
 	if state == "" {
 		state = "unknown"
 	}
@@ -402,7 +413,7 @@ func renderBriefMe(f serverOperatorFacts) string {
 	})
 
 	var b strings.Builder
-	b.WriteString("[run-kit request] Brief me: write a standup digest of every tab on this server.\n\nTabs (waiting-on-me first):\n")
+	b.WriteString("[hexokit request] Brief me: write a standup digest of every tab on this server.\n\nTabs (waiting-on-me first):\n")
 	if len(rows) == 0 {
 		b.WriteString("  (none — report that there is nothing to report)\n")
 	}
@@ -432,7 +443,7 @@ func renderWhatsStuck(f serverOperatorFacts) string {
 	}
 
 	var b strings.Builder
-	b.WriteString("[run-kit request] Triage the waiting tabs on this server: answer the routine pending questions, escalate the rest.\n\nWaiting tabs:\n")
+	b.WriteString("[hexokit request] Triage the waiting tabs on this server: answer the routine pending questions, escalate the rest.\n\nWaiting tabs:\n")
 	for _, w := range waiting {
 		writeDigestRow(&b, w)
 	}
@@ -471,7 +482,7 @@ func writeColorTabsRow(b *strings.Builder, w operatorWindowFact) {
 		}
 		return v
 	}
-	fmt.Fprintf(b, " labels: color=%s marker=%s flair=%s", label(w.Color), label(w.Marker), label(w.Flair))
+	fmt.Fprintf(b, " labels: color=%s marker=%s flair=%s", label(w.Color), label(w.Marker.String()), label(w.Flair.String()))
 	if w.TranscriptPath != "" {
 		fmt.Fprintf(b, "\n    transcript: %s", w.TranscriptPath)
 	} else {
@@ -490,7 +501,7 @@ func writeColorTabsRow(b *strings.Builder, w operatorWindowFact) {
 // no-reply posture, nothing to do.
 func renderColorTabs(f serverOperatorFacts) string {
 	var b strings.Builder
-	b.WriteString("[run-kit request] Color the tabs on this server: assign each tab a sidebar color by the kind of work it holds, so the sidebar self-organizes visually.\n\nTabs:\n")
+	b.WriteString("[hexokit request] Color the tabs on this server: assign each tab a sidebar color by the kind of work it holds, so the sidebar self-organizes visually.\n\nTabs:\n")
 	if len(f.Windows) == 0 {
 		b.WriteString("  (none — nothing to color; no action needed)\n")
 	}
@@ -511,7 +522,7 @@ Actuate through your own shell:
 value: one of red orange amber olive green teal blue purple magenta slate, optionally suffixed -dark or -light (risk/priority may ride the shade axis).
 Optional secondary accents — sparingly; color is the primary channel:
   tmux set-option -t @N '@rk_win_marker' '<value>'   (manual manual:1 manual:2 manual:3 auto auto:1 auto:2 auto:3 blocked blocked:1 blocked:2 blocked:3)
-  tmux set-option -t @N '@rk_win_flair' '<value>'    (rain scan nyan naruto onepiece pacman matrix aquarium roadrunner invaders cube warp spidey ironman noon)
+  tmux set-option -t @N '@rk_win_flair' '<value>'    (rain scan nyan naruto onepiece pacman matrix aquarium nemo roadrunner invaders cube warp spidey ironman noon)
 Marker mode describes how the label was assigned (manual, auto, or blocked); stage 1/2/3 increases its visual extent.
 Unset a label when a tab genuinely fits no category:
   tmux set-option -t @N -u '@rk_win_color'
@@ -533,7 +544,7 @@ Bounds: set only the three named options (@rk_win_color, @rk_win_marker, @rk_win
 // to annotate.
 func renderUpdateAnnotations(f serverOperatorFacts) string {
 	var b strings.Builder
-	b.WriteString("[run-kit request] Update annotations: write or refresh a one-line @rk_win_note status note on each tab listed below.\n\nTabs:\n")
+	b.WriteString("[hexokit request] Update annotations: write or refresh a one-line @rk_win_note status note on each tab listed below.\n\nTabs:\n")
 	if len(f.Windows) == 0 {
 		b.WriteString("  (none — nothing to annotate; no action needed)\n")
 	}
@@ -566,7 +577,7 @@ func renderAnnotateTab(f operatorFacts) string {
 	if f.FabChange != "" {
 		contextLine += fmt.Sprintf("; fab change %s at stage %s", f.FabChange, f.FabStage)
 	}
-	return fmt.Sprintf(`[run-kit request] Annotate tmux window %s (currently %q) on this server with a one-line status note.
+	return fmt.Sprintf(`[hexokit request] Annotate tmux window %s (currently %q) on this server with a one-line status note.
 
 Read the recent conversation in the transcript to see what this tab is actually doing or waiting on: %s
 (read the tail of the file — the last ~30 JSONL lines are enough)
@@ -590,7 +601,7 @@ Do not reply to this message or take any other action.`,
 // fence. The transcript is deliberately NOT rendered even when it resolved: a
 // transcript pointer invites reading the message as being ABOUT the subject
 // window rather than addressed to the operator. Unlike the request templates
-// it frames a CONVERSATION, not a work item — no [run-kit request] prefix, no
+// it frames a CONVERSATION, not a work item — no [hexokit request] prefix, no
 // action bounds; the operator may reply.
 func renderUserMessage(f operatorFacts) string {
 	where := fmt.Sprintf("%q, worktree %s", f.Name, f.WorktreePath)
@@ -666,12 +677,12 @@ func validateOperatorText(tmpl operatorTemplate, id, text string) (string, bool)
 	return "", true
 }
 
-// findOperatorWindow returns the server's operator window (Role == "operator")
+// findOperatorWindow returns the server's operator window (Role == validate.RoleOperator)
 // from an already-fetched sessions slice — never a second fetch.
 func findOperatorWindow(sess []sessions.ProjectSession) *tmux.WindowInfo {
 	for si := range sess {
 		for wi := range sess[si].Windows {
-			if sess[si].Windows[wi].Role == "operator" {
+			if sess[si].Windows[wi].Role == validate.RoleOperator {
 				return &sess[si].Windows[wi]
 			}
 		}
@@ -709,9 +720,13 @@ func (s *Server) deliverOperatorPrompt(ctx context.Context, server string, opera
 	// blind-typing hazard the probe exists for); idle or empty state proceeds
 	// (unknown must pass or a hookless operator could never receive requests).
 	if !chatDelivery {
+		//exhaustive:enforce
 		switch operator.AgentState {
 		case tmux.AgentStateActive, tmux.AgentStateWaiting:
 			return &operatorReject{http.StatusConflict, fmt.Sprintf("operator is busy (%s) — request not delivered; try again when it is idle", operator.AgentState)}
+		case tmux.AgentStateIdle, tmux.AgentStateUnknown:
+			// Idle proceeds; unknown must pass or a hookless operator could
+			// never receive requests.
 		}
 	}
 
@@ -742,7 +757,7 @@ func buildServerOperatorFacts(sess []sessions.ProjectSession, text string) serve
 	for si := range sess {
 		for wi := range sess[si].Windows {
 			win := &sess[si].Windows[wi]
-			if win.Role == "operator" {
+			if win.Role == validate.RoleOperator {
 				continue
 			}
 			row := operatorWindowFact{
@@ -873,8 +888,7 @@ func (s *Server) writeOperatorQueueResponse(w http.ResponseWriter, server string
 // transcript resolves best-effort for templates NOT declaring
 // requiresAgentSessionRef: an empty ref or a resolution failure
 // (ErrInvalidRef/ErrTranscriptNotFound/ErrNoAdapter) leaves TranscriptPath
-// empty and delivery proceeds — never a 404. No state is written anywhere
-// (Constitution II) beyond the caller's own cooldown bookkeeping.
+// empty. Fix-tab-name can use a live agent pane when that lookup fails.
 func (s *Server) deliverOperatorRequest(ctx context.Context, server string, subject, operator *tmux.WindowInfo, tmpl operatorTemplate, text string) error {
 	facts := operatorFacts{
 		WindowID:     subject.WindowID,
@@ -903,6 +917,12 @@ func (s *Server) deliverOperatorRequest(ctx context.Context, server string, subj
 		// so an unresolvable ref degrades to a path-less envelope.
 		if path, err := transcript.Path(subject.AgentProvider, subject.AgentSessionRef); err == nil {
 			facts.TranscriptPath = path
+		}
+	}
+	if tmpl.requiresAgentContext && facts.TranscriptPath == "" {
+		facts.SubjectPaneID = sessions.ResolveAgentContextPane(subject.Panes)
+		if facts.SubjectPaneID == "" {
+			return &operatorReject{http.StatusNotFound, "no agent pane or transcript for this window"}
 		}
 	}
 

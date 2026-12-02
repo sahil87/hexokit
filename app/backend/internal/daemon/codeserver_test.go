@@ -17,21 +17,24 @@ import (
 
 // withCodeServerSeams substitutes the session-exists, spawn, home-dir,
 // job-spawn, and self-path seams for one test, returning recorders for the
-// spawn argv and job argv plus the temp home the profile paths resolve under.
-// Stubbing home here — for every test, not only the profile-focused ones —
-// guarantees no test can ever write to the real ~/.rk. Restores via
-// t.Cleanup.
+// spawn argv and job argv plus the temp home the managed-install paths resolve
+// under. HOME and XDG_STATE_HOME are also redirected so the apphome-resolved
+// profile dir lands in the temp home; stubbing every path source — for every
+// test, not only the profile-focused ones — guarantees no test can ever write
+// to the real ~/.rk or state home. Restores via t.Cleanup.
 func withCodeServerSeams(t *testing.T, sessionExists bool) (spawned *[][]string, jobs *[][]string, home string) {
 	t.Helper()
 	spawned = &[][]string{}
 	jobs = &[][]string{}
 	home = t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_STATE_HOME", "") // force the ~/.local/state fallback under the temp home
 
 	origExists, origSpawn, origHome := codeServerSessionExists, codeServerSpawn, codeServerUserHomeDir
-	origJob, origSelf := codeServerRunJob, codeServerSelfPath
+	origJob, origSelf, origInstallSelf := codeServerRunJob, codeServerSelfPath, codeServerInstallSelfPath
 	t.Cleanup(func() {
 		codeServerSessionExists, codeServerSpawn, codeServerUserHomeDir = origExists, origSpawn, origHome
-		codeServerRunJob, codeServerSelfPath = origJob, origSelf
+		codeServerRunJob, codeServerSelfPath, codeServerInstallSelfPath = origJob, origSelf, origInstallSelf
 	})
 
 	codeServerSessionExists = func(context.Context) bool { return sessionExists }
@@ -45,6 +48,7 @@ func withCodeServerSeams(t *testing.T, sessionExists bool) (spawned *[][]string,
 		return JobTarget{Session: JobsSessionName, Window: window, WindowID: "@1"}, true, nil
 	}
 	codeServerSelfPath = func() (string, error) { return "/usr/local/bin/rk", nil }
+	codeServerInstallSelfPath = func() (string, error) { return "/usr/local/bin/rk", nil }
 	return spawned, jobs, home
 }
 
@@ -60,9 +64,16 @@ func freeLoopbackPort(t *testing.T) int {
 	return port
 }
 
+// profileDirFor is the profile dir a test home resolves to:
+// <home>/.local/state/hexokit/code-server/profile (the apphome state home with
+// the XDG fallback and neither dual-read dir present).
+func profileDirFor(home string) string {
+	return filepath.Join(home, ".local", "state", "hexokit", "code-server", "profile")
+}
+
 // seededSettingsPath is the profile settings file under a test home.
 func seededSettingsPath(home string) string {
-	return filepath.Join(home, ".rk", "code-server-profile", "User", "settings.json")
+	return filepath.Join(profileDirFor(home), "User", "settings.json")
 }
 
 func TestEnsureCodeServerSpawnsSiblingSession(t *testing.T) {
@@ -82,7 +93,7 @@ func TestEnsureCodeServerSpawnsSiblingSession(t *testing.T) {
 		"new-session -d -s rk-code-server -n code-server env -u VSCODE_IPC_HOOK_CLI RK_BIN=/usr/local/bin/rk %s --bind-addr 127.0.0.1:%d --auth none --disable-telemetry --disable-update-check --disable-workspace-trust --disable-getting-started-override --app-name run-kit --user-data-dir %s --extensions-dir %s",
 		filepath.Join(stubDir, "code-server"), // the ladder's PATH rung resolves absolute
 		port,
-		filepath.Join(home, ".rk", "code-server-profile"),
+		profileDirFor(home),
 		filepath.Join(home, ".local", "share", "code-server", "extensions"),
 	)
 	if got != want {
@@ -123,14 +134,15 @@ func TestEnsureCodeServerSpawnCarriesRkBin(t *testing.T) {
 	}
 }
 
-func TestEnsureCodeServerSpawnCarriesStableRkBinOnBrew(t *testing.T) {
+func TestEnsureCodeServerSpawnCarriesLauncherRkBinOnBrew(t *testing.T) {
 	testutil.StubOnPath(t, "code-server", "#!/bin/sh\nexit 0\n")
 	t.Setenv("RK_CODE_SERVER_PORT", fmt.Sprint(freeLoopbackPort(t)))
 	spawned, _, _ := withCodeServerSeams(t, false)
-	// The default seam is selfpath.Stable; compose the same derivation over a
-	// synthetic Cellar path so the assertion pins the brew-prefix symlink.
+	// The default seam is selfpath.LauncherOrStable; stub the launcher-half
+	// derivation over a synthetic home so the assertion pins the rk-owned
+	// launcher symlink.
 	codeServerSelfPath = func() (string, error) {
-		return selfpath.StableFor("/opt/homebrew/Cellar/run-kit/1.2.3/bin/run-kit"), nil
+		return selfpath.LauncherFor("/h"), nil
 	}
 
 	ensureCodeServer()
@@ -148,8 +160,8 @@ func TestEnsureCodeServerSpawnCarriesStableRkBinOnBrew(t *testing.T) {
 	if i < 0 || i+1 >= len(args) {
 		t.Fatalf("spawn argv = %v, want `-u VSCODE_IPC_HOOK_CLI RK_BIN=… <binary>`", args)
 	}
-	if args[i+1] != "RK_BIN=/opt/homebrew/bin/run-kit" {
-		t.Errorf("element after VSCODE_IPC_HOOK_CLI = %q, want RK_BIN=/opt/homebrew/bin/run-kit", args[i+1])
+	if args[i+1] != "RK_BIN=/h/.local/share/rk/bin/run-kit" {
+		t.Errorf("element after VSCODE_IPC_HOOK_CLI = %q, want RK_BIN=/h/.local/share/rk/bin/run-kit", args[i+1])
 	}
 	for _, a := range args {
 		if strings.Contains(a, "/Cellar/") {
@@ -163,7 +175,14 @@ func TestEnsureCodeServerInstallJobCarriesStableRkPathOnBrew(t *testing.T) {
 	t.Setenv("PATH", dir)
 	t.Setenv("RK_CODE_SERVER_PORT", fmt.Sprint(freeLoopbackPort(t)))
 	_, jobs, _ := withCodeServerSeams(t, false)
+	// The install chain resolves through its own stable-path seam — never the
+	// launcher, which may not exist (setup is optional) and whose Cellar target
+	// a mid-download brew upgrade can delete. The launcher stubbed on the
+	// RK_BIN seam must NOT leak into the job argv.
 	codeServerSelfPath = func() (string, error) {
+		return selfpath.LauncherFor("/h"), nil
+	}
+	codeServerInstallSelfPath = func() (string, error) {
 		return selfpath.StableFor("/opt/homebrew/Cellar/run-kit/1.2.3/bin/run-kit"), nil
 	}
 
@@ -174,7 +193,7 @@ func TestEnsureCodeServerInstallJobCarriesStableRkPathOnBrew(t *testing.T) {
 	}
 	want := `'/opt/homebrew/bin/run-kit' code-server install && '/opt/homebrew/bin/run-kit' code-server start`
 	if got := (*jobs)[0][1]; got != want {
-		t.Errorf("job argv = %q, want the brew-prefix chain %q", got, want)
+		t.Errorf("job argv = %q, want the stable-path chain %q", got, want)
 	}
 }
 
@@ -271,10 +290,14 @@ func TestEnsureCodeServerSeedFailureKeepsProfileFlags(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", "") // deterministic extensions-dir fallback
 	spawned, _, home := withCodeServerSeams(t, false)
 
-	// A FILE at ~/.rk makes MkdirAll under it fail — the seed errors, but the
-	// spawn must still carry both profile flags (code-server creates its own
-	// user-data-dir; the only degradation is an unseeded profile).
-	if err := os.WriteFile(filepath.Join(home, ".rk"), []byte("not a dir"), 0o644); err != nil {
+	// A FILE at <home>/.local/state makes MkdirAll under it fail — the seed
+	// errors, but the spawn must still carry both profile flags (code-server
+	// creates its own user-data-dir; the only degradation is an unseeded
+	// profile).
+	if err := os.MkdirAll(filepath.Join(home, ".local"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".local", "state"), []byte("not a dir"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -284,7 +307,7 @@ func TestEnsureCodeServerSeedFailureKeepsProfileFlags(t *testing.T) {
 		t.Fatalf("spawn calls = %d, want 1", len(*spawned))
 	}
 	got := strings.Join((*spawned)[0], " ")
-	if !strings.Contains(got, "--user-data-dir "+filepath.Join(home, ".rk", "code-server-profile")) {
+	if !strings.Contains(got, "--user-data-dir "+profileDirFor(home)) {
 		t.Errorf("spawn argv = %q, want --user-data-dir despite the failed seed", got)
 	}
 	if !strings.Contains(got, "--extensions-dir "+filepath.Join(home, ".local", "share", "code-server", "extensions")) {
@@ -383,7 +406,7 @@ func TestEnsureCodeServerSpawnFailureNeverPropagates(t *testing.T) {
 // --- R6: the two-rung resolution ladder ---
 
 // installManagedBinary materializes a managed install under the test home:
-// <home>/.rk/code-server-bin/<version>/bin/code-server (executable) with the
+// <state>/code-server/bin/<version>/bin/code-server (executable) with the
 // current symlink flipped to it. Returns the SPAWNED path — the ladder hands
 // back the current-symlink path (a flipped symlink + respawn picks up the new
 // version), not the version dir.
@@ -451,59 +474,46 @@ func TestEnsureCodeServerSpawnsManagedAbsolutePath(t *testing.T) {
 	}
 }
 
-// --- R7: one-shot profile migration ---
+// --- profile dir resolution through the apphome state home ---
 
-func TestMigrateCodeServerProfileRenames(t *testing.T) {
-	_, _, home := withCodeServerSeams(t, false)
-	oldDir := codeServerLegacyProfileDir(home)
-	marker := filepath.Join(oldDir, "User", "settings.json")
-	if err := os.MkdirAll(filepath.Dir(marker), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(marker, []byte("{}"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+func TestEnsureCodeServerProfileDirHonorsXDGStateHome(t *testing.T) {
+	testutil.StubOnPath(t, "code-server", "#!/bin/sh\nexit 0\n")
+	t.Setenv("RK_CODE_SERVER_PORT", fmt.Sprint(freeLoopbackPort(t)))
+	spawned, _, _ := withCodeServerSeams(t, false)
+	xdg := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", xdg)
 
-	if err := migrateCodeServerProfile(home); err != nil {
-		t.Fatal(err)
-	}
+	ensureCodeServer()
 
-	if _, err := os.Stat(oldDir); !os.IsNotExist(err) {
-		t.Error("legacy dir still present after migration")
+	if len(*spawned) != 1 {
+		t.Fatalf("spawn calls = %d, want 1", len(*spawned))
 	}
-	if _, err := os.Stat(filepath.Join(codeServerProfileDir(home), "User", "settings.json")); err != nil {
-		t.Errorf("settings.json did not survive the rename: %v", err)
+	profileDir := filepath.Join(xdg, "hexokit", "code-server", "profile")
+	got := strings.Join((*spawned)[0], " ")
+	if !strings.Contains(got, "--user-data-dir "+profileDir) {
+		t.Errorf("spawn argv = %q, want --user-data-dir %q", got, profileDir)
+	}
+	if _, err := os.Stat(filepath.Join(profileDir, "User", "settings.json")); err != nil {
+		t.Errorf("settings.json not seeded under the XDG state home: %v", err)
 	}
 }
 
-func TestMigrateCodeServerProfileBothExistLeavesBoth(t *testing.T) {
-	_, _, home := withCodeServerSeams(t, false)
-	for _, dir := range []string{codeServerLegacyProfileDir(home), codeServerProfileDir(home)} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
+func TestEnsureCodeServerProfileDirFallsBackToLocalState(t *testing.T) {
+	testutil.StubOnPath(t, "code-server", "#!/bin/sh\nexit 0\n")
+	t.Setenv("RK_CODE_SERVER_PORT", fmt.Sprint(freeLoopbackPort(t)))
+	spawned, _, home := withCodeServerSeams(t, false) // XDG_STATE_HOME cleared by the seam helper
 
-	if err := migrateCodeServerProfile(home); err != nil {
-		t.Fatal(err)
-	}
+	ensureCodeServer()
 
-	// New wins; the legacy dir is left untouched (never destroyed).
-	for _, dir := range []string{codeServerLegacyProfileDir(home), codeServerProfileDir(home)} {
-		if _, err := os.Stat(dir); err != nil {
-			t.Errorf("%s missing after the both-exist no-op: %v", dir, err)
-		}
+	if len(*spawned) != 1 {
+		t.Fatalf("spawn calls = %d, want 1", len(*spawned))
 	}
-}
-
-func TestMigrateCodeServerProfileFreshHostNoOp(t *testing.T) {
-	_, _, home := withCodeServerSeams(t, false)
-
-	if err := migrateCodeServerProfile(home); err != nil {
-		t.Fatal(err)
+	got := strings.Join((*spawned)[0], " ")
+	if !strings.Contains(got, "--user-data-dir "+profileDirFor(home)) {
+		t.Errorf("spawn argv = %q, want --user-data-dir %q", got, profileDirFor(home))
 	}
-	if _, err := os.Stat(codeServerProfileDir(home)); !os.IsNotExist(err) {
-		t.Error("profile dir created by migration — the seed owns creation on a fresh host")
+	if _, err := os.Stat(seededSettingsPath(home)); err != nil {
+		t.Errorf("settings.json not seeded under the ~/.local/state fallback: %v", err)
 	}
 }
 
@@ -541,7 +551,7 @@ func TestEnsureCodeServerInstallJobQuotesExePath(t *testing.T) {
 	t.Setenv("PATH", dir)
 	t.Setenv("RK_CODE_SERVER_PORT", fmt.Sprint(freeLoopbackPort(t)))
 	_, jobs, _ := withCodeServerSeams(t, false)
-	codeServerSelfPath = func() (string, error) { return "/Users/Jane Doe/bin/rk", nil }
+	codeServerInstallSelfPath = func() (string, error) { return "/Users/Jane Doe/bin/rk", nil }
 
 	ensureCodeServer()
 
@@ -833,5 +843,97 @@ func TestCodeServerSessionCommandQueryErrorIsUncertain(t *testing.T) {
 	_, exists, err := CodeServerSessionCommand()
 	if !exists || err == nil {
 		t.Fatalf("got (exists=%v, err=%v), want (true, non-nil) — existing but uninspectable is uncertain evidence", exists, err)
+	}
+}
+
+// --- RestartCodeServer (the lens empty state's restart action) ---
+
+func TestRestartCodeServerMissingBinarySpawnsInstallJob(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("RK_CODE_SERVER_PORT", fmt.Sprint(freeLoopbackPort(t)))
+	withDaemonGate(t, true)
+	_, jobs, _ := withCodeServerSeams(t, false)
+
+	outcome, err := RestartCodeServer()
+	if err != nil || outcome != EnsureInstallJobSpawned {
+		t.Fatalf("got (%v, %v), want (EnsureInstallJobSpawned, nil)", outcome, err)
+	}
+	if len(*jobs) != 1 {
+		t.Errorf("job spawns = %d, want 1", len(*jobs))
+	}
+}
+
+func TestRestartCodeServerWaitsForPortUp(t *testing.T) {
+	testutil.StubOnPath(t, "code-server", "#!/bin/sh\nexit 0\n")
+	t.Setenv("RK_CODE_SERVER_PORT", fmt.Sprint(freeLoopbackPort(t)))
+	withDaemonGate(t, true)
+	spawned, _, _ := withCodeServerSeams(t, false)
+	shrinkPortFreeWait(t)
+	probes := stubCodeServerPortBusy(t, func(p int) bool { return p >= 3 }) // down, down, up
+
+	outcome, err := RestartCodeServer()
+	if err != nil || outcome != EnsureStarted {
+		t.Fatalf("got (%v, %v), want (EnsureStarted, nil)", outcome, err)
+	}
+	if len(*spawned) != 1 || *probes < 3 {
+		t.Errorf("spawns = %d, probes = %d; want 1 spawn and a wait past the down reports", len(*spawned), *probes)
+	}
+}
+
+func TestRestartCodeServerNeverComesUpIsError(t *testing.T) {
+	testutil.StubOnPath(t, "code-server", "#!/bin/sh\nexit 0\n")
+	t.Setenv("RK_CODE_SERVER_PORT", fmt.Sprint(freeLoopbackPort(t)))
+	withDaemonGate(t, true)
+	withCodeServerSeams(t, false)
+	shrinkPortFreeWait(t)
+	orig := codeServerPortUpTimeout
+	t.Cleanup(func() { codeServerPortUpTimeout = orig })
+	codeServerPortUpTimeout = 20 * time.Millisecond
+	stubCodeServerPortBusy(t, func(int) bool { return false })
+
+	if _, err := RestartCodeServer(); err == nil || !strings.Contains(err.Error(), "did not come up") {
+		t.Errorf("err = %v, want a did-not-come-up error", err)
+	}
+}
+
+// A kill that spends most of the shared cmdTimeout (a hung session's
+// port-free wait) must not starve the install-job spawn that follows.
+func TestRestartCodeServerInstallJobGetsFreshBudget(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("RK_CODE_SERVER_PORT", fmt.Sprint(freeLoopbackPort(t)))
+	withDaemonGate(t, true)
+	withCodeServerSeams(t, false)
+	exists := 0
+	codeServerSessionExists = func(context.Context) bool { exists++; return exists == 1 } // live for the kill only
+	origKill := codeServerKillRun
+	t.Cleanup(func() { codeServerKillRun = origKill })
+	codeServerKillRun = func(context.Context, ...string) error { time.Sleep(1500 * time.Millisecond); return nil }
+	stubCodeServerPortBusy(t, func(int) bool { return false })
+	var remaining time.Duration
+	codeServerRunJob = func(ctx context.Context, window string, _ []string) (JobTarget, bool, error) {
+		dl, _ := ctx.Deadline()
+		remaining = time.Until(dl)
+		return JobTarget{Window: window}, true, nil
+	}
+
+	if outcome, err := RestartCodeServer(); err != nil || outcome != EnsureInstallJobSpawned {
+		t.Fatalf("got (%v, %v), want (EnsureInstallJobSpawned, nil)", outcome, err)
+	}
+	if remaining < cmdTimeout-time.Second {
+		t.Errorf("install job ctx had %v left, want a fresh ~%v budget", remaining, cmdTimeout)
+	}
+}
+
+func TestRestartCodeServerInstallJobFailureIsError(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("RK_CODE_SERVER_PORT", fmt.Sprint(freeLoopbackPort(t)))
+	withDaemonGate(t, true)
+	withCodeServerSeams(t, false)
+	codeServerRunJob = func(context.Context, string, []string) (JobTarget, bool, error) {
+		return JobTarget{}, false, context.DeadlineExceeded
+	}
+
+	if _, err := RestartCodeServer(); err == nil || !strings.Contains(err.Error(), "install job failed to start") {
+		t.Errorf("err = %v, want the install-job failure surfaced", err)
 	}
 }

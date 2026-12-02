@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import type { ProjectSession } from "@/types";
 import type { SessionContextType } from "@/contexts/session-context";
 import { StandaloneSessionContextProvider } from "@/contexts/session-context";
@@ -9,6 +9,14 @@ import { ToastProvider } from "@/components/toast";
 const navigateMock = vi.fn();
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => navigateMock,
+}));
+
+// Partial mock: only the autostart getter is replaced so DAEMON_SERVER and the
+// rest of the client keep their real values.
+const getDaemonAutostartMock = vi.fn();
+vi.mock("@/api/client", async (importActual) => ({
+  ...(await importActual<typeof import("@/api/client")>()),
+  getDaemonAutostart: () => getDaemonAutostartMock(),
 }));
 
 import { SystemCard } from "./system-card";
@@ -45,6 +53,7 @@ function renderCard(overrides: Partial<SessionContextType> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  getDaemonAutostartMock.mockRejectedValue(new Error("404"));
 });
 
 afterEach(() => {
@@ -54,7 +63,7 @@ afterEach(() => {
 describe("SystemCard — daemon line", () => {
   it("renders version, uptime, and port from the context fields", () => {
     renderCard();
-    const card = screen.getByLabelText("run-kit system");
+    const card = screen.getByLabelText("HexoKit system");
     expect(card).toHaveTextContent("v3.9.1");
     expect(card).toHaveTextContent("up 1d 1h");
     expect(card).toHaveTextContent(":3000");
@@ -62,7 +71,7 @@ describe("SystemCard — daemon line", () => {
 
   it("omits the uptime and port segments when the fields are null (older daemon) — no NaN/0 garbage", () => {
     renderCard({ daemonStarted: null, daemonPort: null });
-    const card = screen.getByLabelText("run-kit system");
+    const card = screen.getByLabelText("HexoKit system");
     expect(card).toHaveTextContent("v3.9.1");
     expect(card).not.toHaveTextContent("up");
     expect(card).not.toHaveTextContent(":3000");
@@ -155,5 +164,88 @@ describe("SystemCard — service rows", () => {
     expect(screen.getByText("1 job")).toBeInTheDocument();
     expect(screen.getAllByText("not running")).toHaveLength(2);
     expect(screen.getAllByRole("button", { name: "View" })).toHaveLength(1);
+  });
+});
+
+describe("SystemCard — autostart row", () => {
+  it("renders the daemon's summary for an on (boot) state", async () => {
+    getDaemonAutostartMock.mockResolvedValue({ supported: true, summary: "on (boot)" });
+    renderCard();
+    const row = await screen.findByTestId("system-card-autostart");
+    expect(row).toHaveTextContent("autostart");
+    expect(row).toHaveTextContent("on (boot)");
+  });
+
+  it("renders the macOS login-only summary verbatim", async () => {
+    getDaemonAutostartMock.mockResolvedValue({
+      supported: true,
+      summary: "login only (not boot)",
+    });
+    renderCard();
+    const row = await screen.findByTestId("system-card-autostart");
+    expect(row).toHaveTextContent("autostart");
+    expect(row).toHaveTextContent("login only (not boot)");
+    expect(row).not.toHaveTextContent("rk daemon autostart on");
+  });
+
+  it.each([
+    "off",
+    "off (lingering is off)",
+    "off (lingering unknown)",
+    "off (registered but disabled)",
+  ])("appends the enable command to %s", async (summary) => {
+    getDaemonAutostartMock.mockResolvedValue({ supported: true, summary });
+    renderCard();
+    expect(await screen.findByTestId("system-card-autostart")).toHaveTextContent(
+      `${summary} — rk daemon autostart on`,
+    );
+  });
+
+  it("renders 'unavailable' with the reason inline when the platform has no backend", async () => {
+    getDaemonAutostartMock.mockResolvedValue({
+      supported: false,
+      summary: "unavailable",
+      error: "daemon autostart is not supported on darwin (supported: linux)",
+    });
+    renderCard();
+    expect(await screen.findByTestId("system-card-autostart")).toHaveTextContent(
+      "unavailable — daemon autostart is not supported on darwin (supported: linux)",
+    );
+  });
+
+  it("renders bare 'unavailable' when the daemon sent no reason", async () => {
+    getDaemonAutostartMock.mockResolvedValue({ supported: false, summary: "unavailable" });
+    renderCard();
+    const row = await screen.findByTestId("system-card-autostart");
+    expect(row).toHaveTextContent(/autostart\s*unavailable$/);
+  });
+
+  it("has no control: no button or link inside the row", async () => {
+    getDaemonAutostartMock.mockResolvedValue({ supported: true, summary: "off" });
+    renderCard();
+    const row = await screen.findByTestId("system-card-autostart");
+    expect(row.querySelector("button, a")).toBeNull();
+  });
+
+  it("hides the row when the fetch rejects and leaves the rest of the card intact", async () => {
+    renderCard({ sessionsByServer: new Map([["rk-daemon", []]]) });
+    await waitFor(() => expect(getDaemonAutostartMock).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId("system-card-autostart")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("HexoKit system")).toHaveTextContent("v3.9.1");
+    expect(screen.getAllByText("not running")).toHaveLength(3);
+  });
+
+  it("fetches the autostart state exactly once on mount, with no polling", async () => {
+    getDaemonAutostartMock.mockResolvedValue({ supported: true, summary: "on (boot)" });
+    const { rerender } = renderCard();
+    await screen.findByTestId("system-card-autostart");
+    rerender(
+      <ToastProvider>
+        <StandaloneSessionContextProvider value={{ daemonVersion: "3.9.1", sessionsByServer: new Map() }}>
+          <SystemCard />
+        </StandaloneSessionContextProvider>
+      </ToastProvider>,
+    );
+    expect(getDaemonAutostartMock).toHaveBeenCalledTimes(1);
   });
 });

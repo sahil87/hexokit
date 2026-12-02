@@ -20,11 +20,11 @@ type sendCall struct {
 // newTestDeliverer builds an EngineDeliverer over scripted state reads and a
 // recording send seam. The hold-bound clock pins now at backoffBase, and
 // deliverFire anchors DueAt there too — override d.now to age a hold.
-func newTestDeliverer(states map[string]string, stateErr error) (*EngineDeliverer, *[]sendCall) {
+func newTestDeliverer(states map[string]tmux.AgentState, stateErr error) (*EngineDeliverer, *[]sendCall) {
 	calls := &[]sendCall{}
 	d := NewEngineDeliverer()
 	d.now = func() time.Time { return backoffBase }
-	d.readState = func(ctx context.Context, paneID, server string) (string, error) {
+	d.readState = func(ctx context.Context, paneID, server string) (tmux.AgentState, error) {
 		return states[paneID], stateErr
 	}
 	d.send = func(ctx context.Context, t inject.Tmux, server, paneID, text string, submit bool) error {
@@ -81,7 +81,7 @@ func TestEngineDelivererSanitizesPayload(t *testing.T) {
 // waiting hold (Held, held-busy, nothing sent); idle and unknown deliver.
 func TestEngineDelivererWhenIdleBusyPredicate(t *testing.T) {
 	cases := []struct {
-		state     string
+		state     tmux.AgentState
 		wantHeld  bool
 		wantState string
 	}{
@@ -91,8 +91,8 @@ func TestEngineDelivererWhenIdleBusyPredicate(t *testing.T) {
 		{"", false, "delivered"},
 	}
 	for _, tc := range cases {
-		t.Run("state="+tc.state, func(t *testing.T) {
-			d, calls := newTestDeliverer(map[string]string{"%42": tc.state}, nil)
+		t.Run("state="+tc.state.String(), func(t *testing.T) {
+			d, calls := newTestDeliverer(map[string]tmux.AgentState{"%42": tc.state}, nil)
 			outcome := d.Deliver(context.Background(), deliverFire(DeliverWhenIdle, "sweep"))
 			if outcome.Held != tc.wantHeld || outcome.Status != tc.wantState {
 				t.Errorf("outcome = %+v, want held=%v status=%q", outcome, tc.wantHeld, tc.wantState)
@@ -113,7 +113,7 @@ func TestEngineDelivererWhenIdleBusyPredicate(t *testing.T) {
 // Within the window the hold is held-busy as before, and a catch-up late fire
 // (DueAt = now) can never expire.
 func TestEngineDelivererHoldBound(t *testing.T) {
-	busy := map[string]string{"%42": tmux.AgentStateActive}
+	busy := map[string]tmux.AgentState{"%42": tmux.AgentStateActive}
 
 	t.Run("past the window the hold expires", func(t *testing.T) {
 		d, calls := newTestDeliverer(busy, nil)
@@ -122,7 +122,7 @@ func TestEngineDelivererHoldBound(t *testing.T) {
 		if outcome.Held || outcome.Status != "held-expired" {
 			t.Errorf("outcome = %+v, want held-expired with Held unset", outcome)
 		}
-		if outcome.Detail != tmux.AgentStateActive {
+		if outcome.Detail != tmux.AgentStateActive.String() {
 			t.Errorf("detail = %q, want the busy state", outcome.Detail)
 		}
 		if len(*calls) != 0 {
@@ -171,7 +171,7 @@ func TestEngineDelivererHoldBound(t *testing.T) {
 // is failed with the agent-state read prefix, byte-identical to when-idle.
 func TestEngineDelivererSkipIfBusy(t *testing.T) {
 	cases := []struct {
-		state      string
+		state      tmux.AgentState
 		wantStatus string
 		wantSends  int
 	}{
@@ -181,13 +181,13 @@ func TestEngineDelivererSkipIfBusy(t *testing.T) {
 		{"", "delivered", 1},
 	}
 	for _, tc := range cases {
-		t.Run("state="+tc.state, func(t *testing.T) {
-			d, calls := newTestDeliverer(map[string]string{"%42": tc.state}, nil)
+		t.Run("state="+tc.state.String(), func(t *testing.T) {
+			d, calls := newTestDeliverer(map[string]tmux.AgentState{"%42": tc.state}, nil)
 			outcome := d.Deliver(context.Background(), deliverFire(DeliverSkipIfBusy, "sweep"))
 			if outcome.Held || outcome.Status != tc.wantStatus {
 				t.Errorf("outcome = %+v, want status %q with Held unset", outcome, tc.wantStatus)
 			}
-			if tc.wantStatus == "skipped-busy" && outcome.Detail != tc.state {
+			if tc.wantStatus == "skipped-busy" && outcome.Detail != tc.state.String() {
 				t.Errorf("detail = %q, want the busy state %q", outcome.Detail, tc.state)
 			}
 			if len(*calls) != tc.wantSends {
@@ -197,7 +197,7 @@ func TestEngineDelivererSkipIfBusy(t *testing.T) {
 	}
 
 	t.Run("no hold bound applies", func(t *testing.T) {
-		d, calls := newTestDeliverer(map[string]string{"%42": tmux.AgentStateActive}, nil)
+		d, calls := newTestDeliverer(map[string]tmux.AgentState{"%42": tmux.AgentStateActive}, nil)
 		d.now = func() time.Time { return backoffBase.Add(DefaultHoldWindow + time.Minute) }
 		outcome := d.Deliver(context.Background(), deliverFire(DeliverSkipIfBusy, "sweep"))
 		if outcome.Held || outcome.Status != "skipped-busy" {

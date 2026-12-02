@@ -21,7 +21,7 @@
  * Local flow ("This Mac" section, darwin/linux only — suppressed on win32):
  * polls `daemon:status` every 3s while the page is visible and renders the
  * five states — running (green dot, Connect + Stop), stopped (grey dot,
- * single "Start & connect"), wedged (amber, Restart), starting/restarting…
+ * single "Start the daemon"), wedged (amber, Restart), starting/restarting…
  * (amber, buttons disabled), and not-installed (brew-install hint). Start,
  * Connect, and Restart each keep the main-side connect tail; Stop invokes
  * `daemon:stop` (main shows the tmux-sessions-survive confirm).
@@ -56,6 +56,31 @@ interface ServersBridge {
   switch(id: string): Promise<unknown>;
 }
 
+interface RecoverBridge {
+  state(): Promise<unknown>;
+  hostHealth(): Promise<unknown>;
+  retry(): Promise<unknown>;
+  useLocal(autostart: boolean): Promise<unknown>;
+  setUrl(url: string): Promise<unknown>;
+  remove(): Promise<unknown>;
+}
+
+interface RecoverState {
+  host: { name: string; origin: string; shortOrigin: string; remote: boolean; stored: boolean };
+  variant: "stopped" | "stale-port" | "wedged" | "not-installed" | "ssh" | "url";
+  copy: {
+    headline: string;
+    detail: string;
+    primary: string;
+    secondary: string | null;
+    installCommand: string | null;
+    checking: boolean;
+    busy: string | null;
+  };
+  cycleHint: string;
+  canAutostart: boolean;
+}
+
 interface WelcomeElements {
   form: HTMLFormElement;
   urlInput: HTMLInputElement;
@@ -80,6 +105,39 @@ interface WelcomeElements {
   sshConnect: HTMLButtonElement;
   sshProgress: HTMLElement;
   sshError: HTMLElement;
+  recover: RecoverElements | null;
+}
+
+interface RecoverElements {
+  welcomeTitle: HTMLElement;
+  tagline: HTMLElement;
+  fix: HTMLElement;
+  other: HTMLElement;
+  otherHeading: HTMLElement;
+  otherList: HTMLElement;
+  addToggle: HTMLButtonElement;
+  thisSection: HTMLElement;
+  thisActions: HTMLElement;
+  headline: HTMLElement;
+  detail: HTMLElement;
+  install: HTMLElement;
+  primary: HTMLButtonElement;
+  secondary: HTMLButtonElement;
+  autostart: HTMLElement;
+  autostartInput: HTMLInputElement;
+  checking: HTMLElement;
+  error: HTMLElement;
+  cycle: HTMLElement;
+  editToggle: HTMLButtonElement;
+  editForm: HTMLFormElement;
+  editUrl: HTMLInputElement;
+  editSave: HTMLButtonElement;
+  editCancel: HTMLButtonElement;
+  removeToggle: HTMLButtonElement;
+  confirmRemove: HTMLElement;
+  removeQuestion: HTMLElement;
+  removeConfirm: HTMLButtonElement;
+  removeCancel: HTMLButtonElement;
 }
 
 interface PingOk {
@@ -94,6 +152,7 @@ interface HostRow {
   name: string;
   origin: string;
   active: boolean;
+  current: boolean;
   accentColor: string | null;
   hint: string | null;
 }
@@ -197,11 +256,123 @@ function getServersBridge(): ServersBridge | null {
   };
 }
 
+function getRecoverBridge(): RecoverBridge | null {
+  const shell: unknown = Reflect.get(window, "runkitShell");
+  if (typeof shell !== "object" || shell === null || !("__recover" in shell)) return null;
+  const candidate = shell.__recover;
+  if (typeof candidate !== "object" || candidate === null) return null;
+  if (
+    !("state" in candidate) || !("hostHealth" in candidate) || !("retry" in candidate) ||
+    !("useLocal" in candidate) || !("setUrl" in candidate) || !("remove" in candidate)
+  ) return null;
+  const { state, hostHealth, retry, useLocal, setUrl, remove } = candidate;
+  if (
+    typeof state !== "function" || typeof hostHealth !== "function" ||
+    typeof retry !== "function" || typeof useLocal !== "function" ||
+    typeof setUrl !== "function" || typeof remove !== "function"
+  ) return null;
+  return {
+    state: (): Promise<unknown> => Promise.resolve(state()),
+    hostHealth: (): Promise<unknown> => Promise.resolve(hostHealth()),
+    retry: (): Promise<unknown> => Promise.resolve(retry()),
+    useLocal: (autostart: boolean): Promise<unknown> => Promise.resolve(useLocal(autostart)),
+    setUrl: (url: string): Promise<unknown> => Promise.resolve(setUrl(url)),
+    remove: (): Promise<unknown> => Promise.resolve(remove()),
+  };
+}
+
 /** Narrow `window.runkitShell.platform` (drives the local-section heading). */
 function getShellPlatform(): string | null {
   const shell: unknown = Reflect.get(window, "runkitShell");
   if (typeof shell !== "object" || shell === null || !("platform" in shell)) return null;
   return typeof shell.platform === "string" ? shell.platform : null;
+}
+
+function getRecoverElements(): RecoverElements | null {
+  const html = (id: string): HTMLElement | null => document.getElementById(id);
+  const input = (id: string): HTMLInputElement | null => {
+    const el = html(id);
+    return el instanceof HTMLInputElement ? el : null;
+  };
+  const button = (id: string): HTMLButtonElement | null => {
+    const el = html(id);
+    return el instanceof HTMLButtonElement ? el : null;
+  };
+  const editForm = html("recover-edit-form");
+  if (!(editForm instanceof HTMLFormElement)) return null;
+  const elements = {
+    welcomeTitle: html("welcome-title"),
+    tagline: html("tagline"),
+    fix: html("recover-fix"),
+    other: html("recover-other"),
+    otherHeading: html("recover-other-heading"),
+    otherList: html("recover-hosts-list"),
+    addToggle: button("recover-add-toggle"),
+    thisSection: html("recover-this"),
+    thisActions: html("recover-this-actions"),
+    headline: html("recover-headline"),
+    detail: html("recover-detail"),
+    install: html("recover-install"),
+    primary: button("recover-primary"),
+    secondary: button("recover-secondary"),
+    autostart: html("recover-autostart"),
+    autostartInput: input("recover-autostart-input"),
+    checking: html("recover-checking"),
+    error: html("recover-error"),
+    cycle: html("recover-cycle"),
+    editToggle: button("recover-edit-toggle"),
+    editUrl: input("recover-edit-url"),
+    editSave: button("recover-edit-save"),
+    editCancel: button("recover-edit-cancel"),
+    removeToggle: button("recover-remove-toggle"),
+    confirmRemove: html("recover-confirm-remove"),
+    removeQuestion: html("recover-remove-question"),
+    removeConfirm: button("recover-remove-confirm"),
+    removeCancel: button("recover-remove-cancel"),
+  };
+  if (
+    elements.welcomeTitle === null || elements.tagline === null || elements.fix === null ||
+    elements.other === null || elements.otherHeading === null || elements.otherList === null ||
+    elements.addToggle === null || elements.thisSection === null || elements.thisActions === null ||
+    elements.headline === null || elements.detail === null || elements.install === null ||
+    elements.primary === null || elements.secondary === null || elements.autostart === null ||
+    elements.autostartInput === null || elements.checking === null || elements.error === null ||
+    elements.cycle === null || elements.editToggle === null || elements.editUrl === null ||
+    elements.editSave === null || elements.editCancel === null || elements.removeToggle === null ||
+    elements.confirmRemove === null || elements.removeQuestion === null ||
+    elements.removeConfirm === null || elements.removeCancel === null
+  ) return null;
+  return {
+    welcomeTitle: elements.welcomeTitle,
+    tagline: elements.tagline,
+    fix: elements.fix,
+    other: elements.other,
+    otherHeading: elements.otherHeading,
+    otherList: elements.otherList,
+    addToggle: elements.addToggle,
+    thisSection: elements.thisSection,
+    thisActions: elements.thisActions,
+    headline: elements.headline,
+    detail: elements.detail,
+    install: elements.install,
+    primary: elements.primary,
+    secondary: elements.secondary,
+    autostart: elements.autostart,
+    autostartInput: elements.autostartInput,
+    checking: elements.checking,
+    error: elements.error,
+    cycle: elements.cycle,
+    editToggle: elements.editToggle,
+    editForm,
+    editUrl: elements.editUrl,
+    editSave: elements.editSave,
+    editCancel: elements.editCancel,
+    removeToggle: elements.removeToggle,
+    confirmRemove: elements.confirmRemove,
+    removeQuestion: elements.removeQuestion,
+    removeConfirm: elements.removeConfirm,
+    removeCancel: elements.removeCancel,
+  };
 }
 
 function getWelcomeElements(): WelcomeElements | null {
@@ -279,7 +450,71 @@ function getWelcomeElements(): WelcomeElements | null {
     sshConnect,
     sshProgress,
     sshError,
+    recover: getRecoverElements(),
   };
+}
+
+function recoverStateOf(value: unknown): RecoverState | null {
+  if (typeof value !== "object" || value === null || !("ok" in value) || value.ok !== true) return null;
+  if (!("state" in value)) return null;
+  const state = value.state;
+  if (typeof state !== "object" || state === null) return null;
+  if (!("host" in state) || !("copy" in state) || !("variant" in state)) return null;
+  const { host, copy } = state;
+  if (typeof host !== "object" || host === null || typeof copy !== "object" || copy === null) return null;
+  if (
+    !("name" in host) || typeof host.name !== "string" ||
+    !("origin" in host) || typeof host.origin !== "string" ||
+    !("shortOrigin" in host) || typeof host.shortOrigin !== "string" ||
+    !("remote" in host) || typeof host.remote !== "boolean" ||
+    !("stored" in host) || typeof host.stored !== "boolean" ||
+    !("headline" in copy) || typeof copy.headline !== "string" ||
+    !("detail" in copy) || typeof copy.detail !== "string" ||
+    !("primary" in copy) || typeof copy.primary !== "string" ||
+    !("secondary" in copy) || !(copy.secondary === null || typeof copy.secondary === "string") ||
+    !("installCommand" in copy) || !(copy.installCommand === null || typeof copy.installCommand === "string") ||
+    !("checking" in copy) || typeof copy.checking !== "boolean" ||
+    !("busy" in copy) || !(copy.busy === null || typeof copy.busy === "string") ||
+    !("cycleHint" in state) || typeof state.cycleHint !== "string" ||
+    !("canAutostart" in state) || typeof state.canAutostart !== "boolean"
+  ) return null;
+  const variant = state.variant;
+  if (
+    variant !== "stopped" && variant !== "stale-port" && variant !== "wedged" &&
+    variant !== "not-installed" && variant !== "ssh" && variant !== "url"
+  ) return null;
+  return {
+    host: {
+      name: host.name,
+      origin: host.origin,
+      shortOrigin: host.shortOrigin,
+      remote: host.remote,
+      stored: host.stored,
+    },
+    variant,
+    copy: {
+      headline: copy.headline,
+      detail: copy.detail,
+      primary: copy.primary,
+      secondary: copy.secondary,
+      installCommand: copy.installCommand,
+      checking: copy.checking,
+      busy: copy.busy,
+    },
+    cycleHint: state.cycleHint,
+    canAutostart: state.canAutostart,
+  };
+}
+
+function recoverHealthOf(value: unknown): Record<string, boolean> | null {
+  if (typeof value !== "object" || value === null || !("ok" in value) || value.ok !== true) return null;
+  if (!("health" in value) || typeof value.health !== "object" || value.health === null) return null;
+  const health: Record<string, boolean> = {};
+  for (const [id, answering] of Object.entries(value.health)) {
+    if (typeof answering !== "boolean") return null;
+    health[id] = answering;
+  }
+  return health;
 }
 
 /** Narrow an IPC result to the ping success shape. */
@@ -340,7 +575,7 @@ function daemonStatusOf(value: unknown): LocalDaemonStatus | null {
   return narrowDaemonStatus(value.status);
 }
 
-/** `http://127.0.0.1:3000` → `127.0.0.1:3000` (the mock's `{host}:{port}`). */
+/** `http://127.0.0.1:6123` → `127.0.0.1:6123` (the mock's `{host}:{port}`). */
 function hostPortOf(origin: string): string {
   try {
     return new URL(origin).host;
@@ -389,7 +624,8 @@ function hostRowOf(value: unknown, index: number, platform: string): HostRow | n
     id: value.id,
     name: value.name,
     origin: hostOriginOf(value.url),
-    active: value.active,
+    active: "current" in value && value.current === true ? true : value.active,
+    current: "current" in value && value.current === true,
     accentColor: accent !== null && HOST_ACCENT_HEX.test(accent) ? accent : null,
     hint: hostAcceleratorHint(platform, index),
   };
@@ -432,7 +668,16 @@ function wireHostsSection(
   els: WelcomeElements,
   servers: ServersBridge | null,
   platform: string,
+  options: {
+    list?: HTMLElement;
+    section?: HTMLElement;
+    excludeCurrent?: boolean;
+    reachability?: boolean;
+    onCount?: (count: number) => void;
+  } = {},
 ): HostListHandle {
+  const hostList = options.list ?? els.hostsList;
+  const hostSection = options.section ?? els.hostsSection;
   const rows: HostRow[] = [];
   const buttons: HTMLButtonElement[] = [];
   let seat = 0;
@@ -476,7 +721,13 @@ function wireHostsSection(
     origin.className = "host-origin";
     origin.textContent = row.origin;
     button.appendChild(origin);
-    if (row.hint !== null) {
+    if (options.reachability === true) {
+      const dot = document.createElement("span");
+      dot.className = "reachability-dot";
+      dot.dataset.hostId = row.id;
+      dot.setAttribute("aria-label", "checking reachability");
+      button.appendChild(dot);
+    } else if (row.hint !== null) {
       const hint = document.createElement("span");
       hint.className = "host-hint";
       hint.textContent = row.hint;
@@ -493,7 +744,7 @@ function wireHostsSection(
   // unmodified digits 1–9 select the Nth row. The listener lives on the list
   // container, so digits only fire while focus is inside the list — never
   // while typing in the form inputs.
-  els.hostsList.addEventListener("keydown", (event) => {
+  hostList.addEventListener("keydown", (event) => {
     if (buttons.length === 0) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
@@ -526,15 +777,17 @@ function wireHostsSection(
     } catch {
       return; // a rejected invoke degrades to a hidden section
     }
-    const hostRows = hostRowsOf(result, platform);
-    if (hostRows === null || hostRows.length === 0) return;
+    const listedRows = hostRowsOf(result, platform);
+    const hostRows = listedRows?.filter((row) => options.excludeCurrent !== true || !row.current) ?? null;
+    if (hostRows === null) return;
+    options.onCount?.(hostRows.length);
     for (const row of hostRows) {
       rows.push(row);
       buttons.push(buildRow(row));
     }
     setSeat(0);
-    els.hostsList.replaceChildren(...buttons);
-    els.hostsSection.hidden = false;
+    hostList.replaceChildren(...buttons);
+    hostSection.hidden = false;
   };
 
   void populate();
@@ -598,15 +851,15 @@ function wireLocalSection(els: WelcomeElements, daemon: DaemonBridge, heading: s
     } else if (status.state === "wedged") {
       els.localDot.className = "dot wedged";
       els.localStatus.textContent = `not responding${versionSuffix}`;
-      els.localDetail.textContent = `run-kit is running but isn't answering on ${status.origin}`;
-      els.localConnect.textContent = "Restart run-kit";
+      els.localDetail.textContent = `The HexoKit daemon is running but isn't answering on ${status.origin}`;
+      els.localConnect.textContent = "Restart the daemon";
       els.localStop.hidden = true;
     } else {
       els.localDot.className = "dot";
       els.localStatus.textContent = "stopped";
       const installedAs = status.version !== null ? `rk v${status.version}` : "rk";
       els.localDetail.textContent = `${installedAs} installed · runs \`rk daemon start\``;
-      els.localConnect.textContent = "Start & connect";
+      els.localConnect.textContent = "Start the daemon";
       els.localStop.hidden = true;
     }
   };
@@ -711,8 +964,12 @@ function wireLocalSection(els: WelcomeElements, daemon: DaemonBridge, heading: s
  * (`connecting to buildbox… → opening tunnel on :3100…`). Success means main
  * is navigating this window away (switchToHost) — the rung stays busy.
  */
-function wireSshSection(els: WelcomeElements, remote: RemoteBridge): void {
-  els.sshSection.hidden = false;
+function wireSshSection(
+  els: WelcomeElements,
+  remote: RemoteBridge,
+  initiallyVisible: boolean = true,
+): void {
+  els.sshSection.hidden = !initiallyVisible;
 
   let busy = false;
   const chain: string[] = [];
@@ -802,7 +1059,7 @@ function wireWelcomePage(els: WelcomeElements, bridge: WelcomeBridge): void {
       parsed = null;
     }
     if (parsed === null || (parsed.protocol !== "http:" && parsed.protocol !== "https:")) {
-      showError("Enter a full http(s) URL, e.g. http://host:3000");
+      showError("Enter a full http(s) URL, e.g. http://host:6123");
       return;
     }
 
@@ -835,13 +1092,190 @@ function wireWelcomePage(els: WelcomeElements, bridge: WelcomeBridge): void {
   });
 }
 
+function wireRecoverPage(
+  els: WelcomeElements,
+  recover: RecoverElements,
+  bridge: RecoverBridge,
+  daemon: DaemonBridge | null,
+  state: RecoverState,
+): void {
+  document.body.classList.add("recover");
+  recover.other.append(els.sshSection, els.form);
+  recover.welcomeTitle.hidden = true;
+  recover.tagline.hidden = true;
+  els.hostsSection.hidden = true;
+  els.localSection.hidden = true;
+  recover.fix.hidden = false;
+  recover.other.hidden = false;
+  recover.cycle.hidden = false;
+  recover.cycle.textContent = state.cycleHint;
+  recover.headline.textContent = state.copy.headline;
+  recover.detail.textContent = state.copy.detail;
+  recover.primary.textContent = state.copy.primary;
+  recover.secondary.textContent = state.copy.secondary;
+  recover.secondary.hidden = state.copy.secondary === null;
+  recover.install.textContent = state.copy.installCommand;
+  recover.install.hidden = state.copy.installCommand === null;
+  recover.checking.hidden = !state.copy.checking;
+  recover.autostart.hidden = !state.canAutostart || state.variant !== "stopped";
+  recover.autostartInput.checked = false;
+  if (state.variant === "not-installed" && daemon !== null) {
+    window.setInterval(() => {
+      void daemon.status().then((result) => {
+        const status = daemonStatusOf(result);
+        if (status?.installed) void bridge.retry();
+      });
+    }, LOCAL_STATUS_POLL_MS);
+  }
+  recover.thisSection.hidden = !state.host.stored;
+  recover.editToggle.hidden = state.host.remote;
+  recover.editUrl.value = state.host.origin;
+  recover.removeToggle.textContent = `Remove ${state.host.name}`;
+  recover.removeQuestion.textContent = `Remove ${state.host.name}? This removes its saved address from HexoKit.`;
+
+  let busy = false;
+  const showError = (message: string): void => {
+    recover.error.textContent = message;
+    recover.error.hidden = false;
+  };
+  const setBusy = (active: boolean, label?: string): void => {
+    busy = active;
+    recover.primary.disabled = active;
+    recover.secondary.disabled = active;
+    recover.editToggle.disabled = active;
+    recover.removeToggle.disabled = active;
+    if (typeof label === "string") recover.primary.textContent = label;
+    if (!active) recover.primary.textContent = state.copy.primary;
+  };
+  const finish = (result: unknown, failureLabel?: string): void => {
+    if (isAckOk(result)) return;
+    setBusy(false);
+    showError(failureLabel ?? errorOf(result));
+  };
+  const runPrimary = async (): Promise<void> => {
+    if (busy) return;
+    recover.error.hidden = true;
+    if (state.variant === "not-installed") {
+      if (state.copy.installCommand !== null) {
+        try {
+          await navigator.clipboard.writeText(state.copy.installCommand);
+          recover.primary.textContent = "Copied";
+        } catch {
+          showError("Select and copy the command above");
+        }
+      }
+      return;
+    }
+    if (state.variant === "stopped" || state.variant === "stale-port") {
+      setBusy(true, state.copy.busy ?? undefined);
+      finish(await bridge.useLocal(recover.autostartInput.checked));
+      return;
+    }
+    if (state.variant === "wedged") {
+      if (daemon === null) {
+        showError("Shell bridge unavailable");
+        return;
+      }
+      setBusy(true, state.copy.busy ?? undefined);
+      finish(await daemon.restart());
+      return;
+    }
+    setBusy(true, state.copy.busy ?? undefined);
+    finish(await bridge.retry());
+  };
+  recover.primary.addEventListener("click", () => { void runPrimary(); });
+  recover.secondary.addEventListener("click", () => {
+    if (busy) return;
+    setBusy(true, "Retrying…");
+    void bridge.retry().then((result) => finish(result));
+  });
+
+  let addOpen = false;
+  const setAddOpen = (open: boolean): void => {
+    addOpen = open;
+    els.sshSection.hidden = getShellPlatform() === "win32" || !open;
+    els.form.hidden = !open;
+    recover.addToggle.textContent = open ? "− Fold add host" : "+ Add a host…";
+    recover.addToggle.setAttribute("aria-expanded", String(open));
+    if (open) els.urlInput.focus();
+  };
+  recover.addToggle.setAttribute("aria-expanded", "false");
+  recover.addToggle.addEventListener("click", () => setAddOpen(!addOpen));
+
+  const setEditOpen = (open: boolean): void => {
+    recover.editForm.hidden = !open;
+    recover.thisActions.hidden = open;
+    if (open) {
+      recover.editUrl.value = state.host.origin;
+      recover.editUrl.focus();
+      recover.editUrl.select();
+    } else {
+      recover.thisActions.hidden = false;
+      recover.editToggle.focus();
+    }
+  };
+  recover.editToggle.addEventListener("click", () => setEditOpen(true));
+  recover.editCancel.addEventListener("click", () => setEditOpen(false));
+  recover.editForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (busy) return;
+    recover.error.hidden = true;
+    recover.editSave.disabled = true;
+    void bridge.setUrl(recover.editUrl.value.trim()).then((result) => {
+      recover.editSave.disabled = false;
+      finish(result);
+    });
+  });
+
+  const setRemoveOpen = (open: boolean): void => {
+    recover.confirmRemove.hidden = !open;
+    recover.thisActions.hidden = open;
+    if (open) recover.removeConfirm.focus();
+    else recover.removeToggle.focus();
+  };
+  recover.removeToggle.addEventListener("click", () => setRemoveOpen(true));
+  recover.removeCancel.addEventListener("click", () => setRemoveOpen(false));
+  recover.removeConfirm.addEventListener("click", () => {
+    recover.removeConfirm.disabled = true;
+    void bridge.remove().then((result) => {
+      recover.removeConfirm.disabled = false;
+      finish(result);
+    });
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    if (!recover.editForm.hidden) {
+      event.preventDefault();
+      setEditOpen(false);
+    } else if (!recover.confirmRemove.hidden) {
+      event.preventDefault();
+      setRemoveOpen(false);
+    } else if (!els.form.hidden) {
+      event.preventDefault();
+      setAddOpen(false);
+      recover.addToggle.focus();
+    }
+  });
+  recover.primary.focus();
+}
+
+function wireRecoverHealth(recover: RecoverElements, health: Record<string, boolean>): void {
+  for (const dot of recover.otherList.querySelectorAll(".reachability-dot")) {
+    if (!(dot instanceof HTMLElement)) continue;
+    const answering = dot.dataset.hostId === undefined ? false : health[dot.dataset.hostId] === true;
+    dot.classList.add(answering ? "answering" : "unreachable");
+    dot.setAttribute("aria-label", answering ? "answering" : "not answering");
+  }
+}
+
 (() => {
   const els = getWelcomeElements();
   if (!els) return;
   const bridge = getWelcomeBridge();
   if (!bridge) {
     els.errorEl.textContent =
-      "Shell bridge unavailable — this page only works inside the Run Kit desktop app";
+      "Shell bridge unavailable — this page only works inside the HexoKit desktop app";
     els.errorEl.hidden = false;
     els.connectButton.disabled = true;
     return;
@@ -849,37 +1283,55 @@ function wireWelcomePage(els: WelcomeElements, bridge: WelcomeBridge): void {
   wireWelcomePage(els, bridge);
 
   const platform = getShellPlatform() ?? "";
-
-  // "Your Hosts" top rung: the page is already a privileged servers:* sender,
-  // so the existing SPA switcher group covers list + switch. An absent group
-  // (older preload) or a failed/empty list leaves the section hidden.
-  const hostsHandle = wireHostsSection(els, getServersBridge(), platform);
-
-  // The host-menu chord, handled locally: focuses the Your Hosts list, or
-  // the add form's URL field when no hosts are listed. Shell-owned — no IPC,
-  // no accelerator, no coordination with the SPA's binding (the two surfaces
-  // never coexist on screen).
-  document.addEventListener("keydown", (event) => {
-    if (!isHostMenuChord(event, platform)) return;
-    event.preventDefault();
-    if (!hostsHandle.focusFirst()) els.urlInput.focus();
-  });
-
-  // "This Mac" section: darwin and linux only — rk daemon/tmux is not a
-  // Windows concept, so the section (and its brew hint) is suppressed
-  // entirely on win32.
-  const heading =
-    platform === "darwin" ? "This Mac" : platform === "linux" ? "This Machine" : null;
-  const daemonBridge = getDaemonBridge();
-  if (heading !== null && daemonBridge !== null) {
-    wireLocalSection(els, daemonBridge, heading);
+  const recovering = new URLSearchParams(location.search).get("recover") === "1";
+  if (recovering) {
+    els.form.hidden = true;
+    const recoverBridge = getRecoverBridge();
+    if (els.recover && recoverBridge) {
+      void recoverBridge.state().then((result) => {
+        const state = recoverStateOf(result);
+        if (!state || !els.recover) return;
+        wireRecoverPage(els, els.recover, recoverBridge, getDaemonBridge(), state);
+        const remoteBridge = getRemoteBridge();
+        if ((platform === "darwin" || platform === "linux") && remoteBridge) {
+          wireSshSection(els, remoteBridge, false);
+        }
+        wireHostsSection(els, getServersBridge(), platform, {
+          list: els.recover.otherList,
+          section: els.recover.other,
+          excludeCurrent: true,
+          reachability: true,
+          onCount: (count) => {
+            if (count === 0 && els.recover) els.recover.otherHeading.textContent = "Or add a host";
+          },
+        });
+        void recoverBridge.hostHealth().then((healthResult) => {
+          const health = recoverHealthOf(healthResult);
+          if (health && els.recover) wireRecoverHealth(els.recover, health);
+        });
+      });
+    }
   }
 
-  // "or over SSH" rung: same platform gate — the tunnel runs through the
-  // LOCAL rk + tmux, which do not exist on win32 (the URL form then stands
-  // alone, both dividers hidden with the section).
-  const remoteBridge = getRemoteBridge();
-  if (heading !== null && remoteBridge !== null) {
-    wireSshSection(els, remoteBridge);
+  if (!recovering) {
+    // "Your Hosts" top rung: the page is already a privileged servers:* sender,
+    // so the existing SPA switcher group covers list + switch.
+    const hostsHandle = wireHostsSection(els, getServersBridge(), platform);
+    document.addEventListener("keydown", (event) => {
+      if (!isHostMenuChord(event, platform)) return;
+      event.preventDefault();
+      if (!hostsHandle.focusFirst()) els.urlInput.focus();
+    });
+
+    const heading =
+      platform === "darwin" ? "This Mac" : platform === "linux" ? "This Machine" : null;
+    const daemonBridge = getDaemonBridge();
+    if (heading !== null && daemonBridge !== null) {
+      wireLocalSection(els, daemonBridge, heading);
+    }
+    const remoteBridge = getRemoteBridge();
+    if (heading !== null && remoteBridge !== null) {
+      wireSshSection(els, remoteBridge);
+    }
   }
 })();

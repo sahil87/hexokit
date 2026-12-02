@@ -15,6 +15,7 @@ import (
 
 	"rk/internal/sessions"
 	"rk/internal/tmux"
+	"rk/internal/validate"
 )
 
 // mockSessionFetcher returns canned session data.
@@ -48,6 +49,7 @@ type mockTmuxOps struct {
 	createSessionCalled  bool
 	createSessionName    string
 	createSessionCwd     string
+	createSessionServer  string
 	killMu               sync.Mutex
 	killSessionCalled    bool
 	killSessionName      string
@@ -83,6 +85,7 @@ type mockTmuxOps struct {
 	selectWindowInSessionCalled   bool
 	selectWindowInSessionSession  string
 	selectWindowInSessionWindowID string
+	selectWindowInSessionErr      error
 
 	listWindowsResult []tmux.WindowInfo
 	listWindowsErr    error
@@ -100,6 +103,18 @@ type mockTmuxOps struct {
 	resolveWindowSessionResult string
 	resolveWindowSessionErr    error
 	resolveWindowSessionID     string
+
+	// Relay isolation: the ensure call record plus canned results, and the
+	// client-count probe result the attach-failure rollback reads. isoMu guards
+	// the ensure fields — the relay's attachStream writes them off the test
+	// goroutine (socket-driven opens).
+	isoMu                    sync.Mutex
+	ensureIsoSessionCalled   bool
+	ensureIsoSessionWindowID string
+	ensureIsoSessionResult   string
+	ensureIsoSessionErr      error
+	sessionClientCountResult int
+	sessionClientCountErr    error
 
 	activeWindowIDResult  string
 	activeWindowIDErr     error
@@ -135,11 +150,19 @@ type mockTmuxOps struct {
 
 	setSessionFlairCalled    bool
 	setSessionFlairSession   string
-	setSessionFlairFlair     string
+	setSessionFlairFlair     validate.Flair
 	setSessionFlairErr       error
 	unsetSessionFlairCalled  bool
 	unsetSessionFlairSession string
 	unsetSessionFlairErr     error
+
+	// agentPresetCalls records the agent-preset writes in order
+	// ("set-session proj codex-review srv", "unset-server srv", …);
+	// agentPresetOptions seeds the reads, keyed "session:<server>/<name>" and
+	// "server:<server>".
+	agentPresetCalls   []string
+	agentPresetOptions map[string]string
+	agentPresetErr     error
 
 	setWindowColorCalled     bool
 	setWindowColorWindowID   string
@@ -161,9 +184,14 @@ type mockTmuxOps struct {
 	setWindowOptionsCalled   bool
 	setWindowOptionsWindowID string
 	setWindowOptionsOps      []tmux.WindowOptionOp
-	clearWindowRoleCalled    bool
-	clearWindowRoleKeepID    string
-	clearWindowRoleResult    []string
+	// setWindowLayoutsPairs records every chained multi-window layout write
+	// (the borrow/return handlers) in call order.
+	setWindowLayoutsCalled bool
+	setWindowLayoutsPairs  []tmux.WindowLayoutWrite
+	setWindowLayoutsErr    error
+	clearWindowRoleCalled  bool
+	clearWindowRoleKeepID  string
+	clearWindowRoleResult  []string
 
 	moveInOperatorCalled   bool
 	moveInOperatorWindowID string
@@ -307,6 +335,7 @@ func (m *mockTmuxOps) CreateSession(name, cwd, server string) error {
 	m.createSessionCalled = true
 	m.createSessionName = name
 	m.createSessionCwd = cwd
+	m.createSessionServer = server
 	return m.err
 }
 func (m *mockTmuxOps) KillSession(session, server string) error {
@@ -401,6 +430,33 @@ func (m *mockTmuxOps) ResolveWindowSession(ctx context.Context, server, windowID
 	}
 	return m.resolveWindowSessionResult, nil
 }
+func (m *mockTmuxOps) EnsureIsoSession(ctx context.Context, server, windowID string) (string, error) {
+	m.isoMu.Lock()
+	m.ensureIsoSessionCalled = true
+	m.ensureIsoSessionWindowID = windowID
+	result, err := m.ensureIsoSessionResult, m.ensureIsoSessionErr
+	m.isoMu.Unlock()
+	if err != nil {
+		return "", err
+	}
+	if result != "" {
+		return result, nil
+	}
+	name, _ := tmux.IsoSessionName(windowID)
+	return name, nil
+}
+
+// EnsureIsoSessionWasCalled returns the recorded ensure state under isoMu (the
+// relay's attachStream writes it off the test goroutine — the KillSessionWasCalled
+// pattern).
+func (m *mockTmuxOps) EnsureIsoSessionWasCalled() (bool, string) {
+	m.isoMu.Lock()
+	defer m.isoMu.Unlock()
+	return m.ensureIsoSessionCalled, m.ensureIsoSessionWindowID
+}
+func (m *mockTmuxOps) SessionClientCount(ctx context.Context, server, session string) (int, error) {
+	return m.sessionClientCountResult, m.sessionClientCountErr
+}
 func (m *mockTmuxOps) ActiveWindowID(ctx context.Context, server, session string) (string, error) {
 	m.activeWindowIDServer = server
 	m.activeWindowIDSession = session
@@ -431,6 +487,9 @@ func (m *mockTmuxOps) SelectWindowInSession(session, windowID, server string) er
 	m.selectWindowInSessionCalled = true
 	m.selectWindowInSessionSession = session
 	m.selectWindowInSessionWindowID = windowID
+	if m.selectWindowInSessionErr != nil {
+		return m.selectWindowInSessionErr
+	}
 	return m.err
 }
 func (m *mockTmuxOps) KillActivePane(windowID, server string) error {
@@ -455,7 +514,7 @@ func (m *mockTmuxOps) UnsetSessionColor(session string, server string) error {
 	}
 	return m.err
 }
-func (m *mockTmuxOps) SetSessionFlair(session string, flair string, server string) error {
+func (m *mockTmuxOps) SetSessionFlair(session string, flair validate.Flair, server string) error {
 	m.setSessionFlairCalled = true
 	m.setSessionFlairSession = session
 	m.setSessionFlairFlair = flair
@@ -471,6 +530,36 @@ func (m *mockTmuxOps) UnsetSessionFlair(session string, server string) error {
 		return m.unsetSessionFlairErr
 	}
 	return m.err
+}
+func (m *mockTmuxOps) SetSessionAgentPreset(session string, name string, server string) error {
+	m.agentPresetCalls = append(m.agentPresetCalls, "set-session "+session+" "+name+" "+server)
+	return m.agentPresetErr
+}
+func (m *mockTmuxOps) UnsetSessionAgentPreset(session string, server string) error {
+	m.agentPresetCalls = append(m.agentPresetCalls, "unset-session "+session+" "+server)
+	return m.agentPresetErr
+}
+func (m *mockTmuxOps) GetSessionAgentPreset(ctx context.Context, server, session string) (string, error) {
+	return m.agentPresetOptions["session:"+server+"/"+session], nil
+}
+func (m *mockTmuxOps) SetServerAgentPreset(ctx context.Context, server, name string) error {
+	m.agentPresetCalls = append(m.agentPresetCalls, "set-server "+server+" "+name)
+	return m.agentPresetErr
+}
+func (m *mockTmuxOps) UnsetServerAgentPreset(ctx context.Context, server string) error {
+	m.agentPresetCalls = append(m.agentPresetCalls, "unset-server "+server)
+	return m.agentPresetErr
+}
+func (m *mockTmuxOps) GetServerAgentPreset(ctx context.Context, server string) (string, error) {
+	return m.agentPresetOptions["server:"+server], nil
+}
+func (m *mockTmuxOps) SetWindowAgentPreset(ctx context.Context, server, windowID, name string) error {
+	m.agentPresetCalls = append(m.agentPresetCalls, "set-window "+windowID+" "+name+" "+server)
+	return m.agentPresetErr
+}
+func (m *mockTmuxOps) UnsetWindowAgentPreset(ctx context.Context, server, windowID string) error {
+	m.agentPresetCalls = append(m.agentPresetCalls, "unset-window "+windowID+" "+server)
+	return m.agentPresetErr
 }
 func (m *mockTmuxOps) SetWindowColor(windowID string, color string, server string) error {
 	m.setWindowColorCalled = true
@@ -522,6 +611,11 @@ func (m *mockTmuxOps) SetWindowOptions(ctx context.Context, windowID, server str
 	m.setWindowOptionsWindowID = windowID
 	m.setWindowOptionsOps = ops
 	return m.err
+}
+func (m *mockTmuxOps) SetWindowLayouts(ctx context.Context, server string, pairs []tmux.WindowLayoutWrite) error {
+	m.setWindowLayoutsCalled = true
+	m.setWindowLayoutsPairs = pairs
+	return m.setWindowLayoutsErr
 }
 func (m *mockTmuxOps) ClearWindowRoleExceptOnServer(ctx context.Context, server, keepWindowID string) ([]string, error) {
 	m.clearWindowRoleCalled = true
@@ -1629,8 +1723,16 @@ func newWakeSeamServer(t *testing.T, ops TmuxOps) (*Server, *fetchTracker) {
 		// never-closed buffered channel would just leak, blocking forever.
 		server.sseHub.removeClient(client)
 	})
-	// Let the bootstrap poll pass complete and the loop settle into waitForNext.
-	time.Sleep(100 * time.Millisecond)
+	// Wait for the bootstrap poll pass (a fixed sleep is too short on a loaded
+	// CI runner), then let the loop settle into waitForNext.
+	deadline := time.Now().Add(2 * time.Second)
+	for tracker.count.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if tracker.count.Load() == 0 {
+		t.Fatal("bootstrap poll pass did not run")
+	}
+	time.Sleep(50 * time.Millisecond)
 	return server, tracker
 }
 

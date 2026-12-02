@@ -6,7 +6,6 @@ import GuiSurface from "./gui-surface";
 import RFB from "@novnc/novnc";
 import { fetchGuiStatus, pingGui } from "@/api/client";
 import { copyToClipboard } from "@/lib/clipboard";
-import { buildGuiActions } from "@/lib/palette/gui";
 
 // Fake RFB: settable plain props, an event registry tests can fire, and vi.fn
 // seams for the verbs. `emit` delivers to every registered listener with a
@@ -168,55 +167,14 @@ function guiProps(overrides: Partial<Parameters<typeof GuiSurface>[0]> = {}) {
     onKeyBarVisibleChange: vi.fn(),
     onQualityChange: vi.fn(),
     onStatsVisibleChange: vi.fn(),
-    onFullscreen: vi.fn(),
+    onFullscreenChange: vi.fn(),
     resizeLocked: false,
     onConnectionChange: vi.fn(),
     onRestart: vi.fn().mockResolvedValue({ ok: true }),
     onOpenLogs: vi.fn(),
     ...overrides,
   };
-  // The pill mirrors the palette: the same build app.tsx would produce,
-  // with the pill-consumed rows routed to the seam mocks above.
-  const guiActions =
-    overrides.guiActions ??
-    buildGuiActions({
-      enabled: props.gui?.enabled === true,
-      reachable: props.gui?.reachable === true,
-      backend: props.gui?.backend ?? "",
-      tileOpen: true,
-      connected: true,
-      coarsePointer: props.coarsePointer,
-      zoom: props.zoom,
-      pointerMode: props.pointerMode,
-      resizeLocked: props.resizeLocked,
-      locked: props.gui?.locked ?? false,
-      quality: props.quality,
-      statsVisible: props.statsVisible,
-      hidpi: props.hidpi,
-      keyBarVisible: props.keyBarVisible,
-      geometry: props.gui?.geometry ?? "",
-      supervisorAvailable: true,
-      onTurnOn: vi.fn(),
-      onTurnOff: vi.fn(),
-      loadDesktopRows: vi.fn().mockResolvedValue([]),
-      onLaunch: vi.fn(),
-      onResize: vi.fn(),
-      onResizeCustom: vi.fn(),
-      onMatchTile: vi.fn(),
-      onFullscreen: props.onFullscreen,
-      onPaste: vi.fn(),
-      onZoom: props.onZoomChange,
-      onPointerMode: props.onPointerModeChange,
-      onLockChange: vi.fn(),
-      onQuality: props.onQualityChange,
-      onStatsVisible: props.onStatsVisibleChange,
-      onHidpiChange: vi.fn(),
-      onKeyBarVisibleChange: props.onKeyBarVisibleChange,
-      onSendKey: vi.fn(),
-      onOpenLogs: vi.fn(),
-      onReconnect: vi.fn(),
-    });
-  return { ...props, guiActions };
+  return props;
 }
 
 function guiEl(overrides: Partial<Parameters<typeof GuiSurface>[0]> = {}) {
@@ -444,7 +402,7 @@ describe("GuiSurface — the bare-WM strip", () => {
     await screen.findByTestId("gui-wm-strip");
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(screen.queryByTestId("gui-wm-strip")).toBeNull();
-    expect(localStorage.getItem("runkit-gui-wm-strip-dismissed")).toBe("1");
+    expect(localStorage.getItem("hexokit-gui-wm-strip-dismissed")).toBe("1");
     first.unmount();
 
     renderGui({ gui: GUI_BARE });
@@ -454,14 +412,14 @@ describe("GuiSurface — the bare-WM strip", () => {
   });
 
   it("a wm flip to non-empty removes the dismissal key (a later bare state shows the strip again)", async () => {
-    localStorage.setItem("runkit-gui-wm-strip-dismissed", "1");
+    localStorage.setItem("hexokit-gui-wm-strip-dismissed", "1");
     mockBareStatus();
     const { rerender } = renderGui({ gui: GUI_BARE });
     expect(screen.queryByTestId("gui-wm-strip")).toBeNull();
 
     rerender(guiEl());
     await act(async () => {});
-    expect(localStorage.getItem("runkit-gui-wm-strip-dismissed")).toBeNull();
+    expect(localStorage.getItem("hexokit-gui-wm-strip-dismissed")).toBeNull();
 
     rerender(guiEl({ gui: GUI_BARE }));
     expect(await screen.findByTestId("gui-wm-strip")).toBeInTheDocument();
@@ -1267,70 +1225,41 @@ describe("GuiSurface — the stats seam and overlay", () => {
   });
 });
 
-describe("GuiSurface — toolbar pill contexts", () => {
-  it("a fine-pointer, non-fullscreen viewer gets the pill mounted but hidden; a top-edge hover reveals it", () => {
-    renderGui();
-    expect(screen.queryByTestId("gui-toolbar")).toBeNull();
-    const wrapper = screen.getByTestId("gui-surface-canvas");
-    // jsdom rects are 0: a move at clientY 10 lands inside the 24px top edge.
-    fireEvent.pointerMove(wrapper, { clientY: 10 });
-    expect(screen.getByTestId("gui-toolbar")).toBeInTheDocument();
-  });
-
-  it("a coarse-pointer viewer gets the pill in the canvas state", () => {
-    renderGui({ coarsePointer: true });
-    expect(screen.getByTestId("gui-toolbar")).toBeInTheDocument();
-  });
-
-  it("a fine-pointer viewer in fullscreen gets the pill", () => {
-    renderGui();
-    const wrapper = screen.getByTestId("gui-surface-canvas");
+describe("GuiSurface — fullscreen report", () => {
+  /** Stub document.fullscreenElement for the duration of `fn`. */
+  function withFullscreenElement(el: Element | null, fn: () => void) {
     const original = Object.getOwnPropertyDescriptor(Document.prototype, "fullscreenElement");
-    Object.defineProperty(document, "fullscreenElement", {
-      configurable: true,
-      get: () => wrapper,
-    });
+    Object.defineProperty(document, "fullscreenElement", { configurable: true, get: () => el });
     try {
-      act(() => {
-        document.dispatchEvent(new Event("fullscreenchange"));
-      });
-      expect(screen.getByTestId("gui-toolbar")).toBeInTheDocument();
+      fn();
     } finally {
       if (original) Object.defineProperty(document, "fullscreenElement", original);
       else Reflect.deleteProperty(document, "fullscreenElement");
     }
+  }
+
+  it("reports true when an ANCESTOR (the tile) is the fullscreen element — containment, not identity", () => {
+    const onFullscreenChange = vi.fn();
+    renderGui({ onFullscreenChange });
+    const wrapper = screen.getByTestId("gui-surface-canvas");
+    const tile = wrapper.parentElement!;
+    withFullscreenElement(tile, () => {
+      act(() => {
+        document.dispatchEvent(new Event("fullscreenchange"));
+      });
+    });
+    expect(onFullscreenChange).toHaveBeenCalledWith(true);
   });
 
-  it("the credentials prompt suppresses the pill", () => {
-    renderGui({ coarsePointer: true, gui: { ...GUI_ON, backend: "screen-sharing" } });
-    expect(screen.getByTestId("gui-toolbar")).toBeInTheDocument();
-    act(() => latestRfb().emit("credentialsrequired"));
-    expect(screen.getByTestId("gui-surface-credentials")).toBeInTheDocument();
-    expect(screen.queryByTestId("gui-toolbar")).toBeNull();
-  });
-});
-
-describe("GuiSurface — the pill's quality and stats slots", () => {
-  it("◐ cycles the quality preset and ∿ toggles the overlay through the app.tsx seams", () => {
-    // The inline ◐/∿ chips need the wide pill — jsdom's zeroed rects would
-    // fold them into the ⋯ menu (wrapperWidth seeds from the wrapper rect).
-    const wide = {
-      width: 1280, height: 800, top: 0, left: 0, right: 1280, bottom: 800, x: 0, y: 0,
-      toJSON: () => ({}),
-    } as DOMRect;
-    const rectSpy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(wide);
-    try {
-      const onQualityChange = vi.fn();
-      const onStatsVisibleChange = vi.fn();
-      renderGui({ coarsePointer: true, quality: "balanced", statsVisible: false, onQualityChange, onStatsVisibleChange });
-      expect(screen.getByLabelText("Quality")).toHaveTextContent("◐ Balanced");
-      fireEvent.click(screen.getByLabelText("Quality"));
-      fireEvent.click(screen.getByLabelText("Toggle stats"));
-      expect(onQualityChange).toHaveBeenCalledWith("smooth");
-      expect(onStatsVisibleChange).toHaveBeenCalledWith(true);
-    } finally {
-      rectSpy.mockRestore();
-    }
+  it("reports false on exit and when a FOREIGN element is fullscreen", () => {
+    const onFullscreenChange = vi.fn();
+    renderGui({ onFullscreenChange });
+    withFullscreenElement(document.createElement("div"), () => {
+      act(() => {
+        document.dispatchEvent(new Event("fullscreenchange"));
+      });
+    });
+    expect(onFullscreenChange).toHaveBeenCalledWith(false);
   });
 });
 
@@ -1340,12 +1269,9 @@ describe("GuiSurface — key bar visibility posture", () => {
     expect(screen.getByTestId("gui-keybar")).toBeInTheDocument();
   });
 
-  it("keyBarVisible=false hides the bar; the pill's ⌨ chip flips it", () => {
-    const onKeyBarVisibleChange = vi.fn();
-    renderGui({ coarsePointer: true, keyBarVisible: false, onKeyBarVisibleChange });
+  it("keyBarVisible=false hides the bar", () => {
+    renderGui({ coarsePointer: true, keyBarVisible: false });
     expect(screen.queryByTestId("gui-keybar")).toBeNull();
-    fireEvent.click(screen.getByLabelText("Toggle key bar"));
-    expect(onKeyBarVisibleChange).toHaveBeenCalledWith(true);
   });
 });
 
@@ -1400,5 +1326,315 @@ describe("GuiSurface — sendKey command seam", () => {
     expect(latestRfb().sendKey).toHaveBeenCalledWith(0xffe9, "AltLeft", true);
     unmount();
     expect(commandsRef.current).toBeNull();
+  });
+});
+
+describe("GuiSurface — captured Cmd is Control_L on a Mac", () => {
+  let platform: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  });
+  afterEach(() => {
+    platform.mockRestore();
+  });
+
+  function canvasChild(): HTMLElement {
+    const host = screen.getByTestId("gui-surface-canvas").firstElementChild;
+    if (!(host instanceof HTMLElement)) throw new Error("no canvas host");
+    return host;
+  }
+
+  function spyInner(type: "keydown" | "keyup") {
+    const spy = vi.fn();
+    canvasChild().addEventListener(type, spy);
+    return spy;
+  }
+
+  it("⌘ down/up become Control_L down/up and never reach noVNC; the letter in between still does", () => {
+    renderGui({ capture: true, shouldReclaimChord: () => false });
+    const down = spyInner("keydown");
+    const up = spyInner("keyup");
+    const inner = canvasChild();
+    fireEvent.keyDown(inner, { key: "Meta", code: "MetaLeft", metaKey: true });
+    fireEvent.keyDown(inner, { key: "c", code: "KeyC", metaKey: true });
+    fireEvent.keyUp(inner, { key: "Meta", code: "MetaLeft" });
+    expect(latestRfb().sendKey.mock.calls).toEqual([
+      [0xffe3, "ControlLeft", true],
+      [0xffe3, "ControlLeft", false],
+    ]);
+    expect(down.mock.calls.map(([e]) => e.code)).toEqual(["KeyC"]);
+    expect(up).not.toHaveBeenCalled();
+  });
+
+  it("⌘V hands the host clipboard to the guest before the V, which never reaches noVNC", async () => {
+    const readText = vi.fn().mockResolvedValue("from the mac");
+    Object.defineProperty(navigator, "clipboard", { value: { readText }, configurable: true });
+    try {
+      renderGui({ capture: true });
+      const down = spyInner("keydown");
+      const inner = canvasChild();
+      fireEvent.keyDown(inner, { key: "Meta", code: "MetaLeft", metaKey: true });
+      fireEvent.keyDown(inner, { key: "v", code: "KeyV", metaKey: true });
+      const rfb = latestRfb();
+      await vi.waitFor(() => expect(rfb.sendKey).toHaveBeenCalledWith(0x76, "KeyV"));
+      expect(rfb.clipboardPasteFrom).toHaveBeenCalledWith("from the mac");
+      expect(rfb.clipboardPasteFrom.mock.invocationCallOrder[0]).toBeLessThan(
+        rfb.sendKey.mock.invocationCallOrder[1],
+      );
+      expect(down).not.toHaveBeenCalled();
+    } finally {
+      Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
+  it("a Shift pressed after ⌘ is held in the guest (⌘⇧C is Ctrl+Shift+C), not tapped by noVNC", () => {
+    renderGui({ capture: true });
+    const down = spyInner("keydown");
+    const up = spyInner("keyup");
+    const inner = canvasChild();
+    fireEvent.keyDown(inner, { key: "Meta", code: "MetaLeft", metaKey: true });
+    fireEvent.keyDown(inner, { key: "Shift", code: "ShiftLeft", metaKey: true, shiftKey: true });
+    fireEvent.keyDown(inner, { key: "c", code: "KeyC", metaKey: true, shiftKey: true });
+    fireEvent.keyUp(inner, { key: "Shift", code: "ShiftLeft", metaKey: true });
+    fireEvent.keyUp(inner, { key: "Meta", code: "MetaLeft" });
+    expect(latestRfb().sendKey.mock.calls).toEqual([
+      [0xffe3, "ControlLeft", true],
+      [0xffe1, "ShiftLeft", true],
+      [0xffe1, "ShiftLeft", false],
+      [0xffe3, "ControlLeft", false],
+    ]);
+    expect(down.mock.calls.map(([e]) => e.code)).toEqual(["KeyC"]);
+    expect(up).not.toHaveBeenCalled();
+  });
+
+  it("a Shift pressed before ⌘ stays noVNC's own key", () => {
+    renderGui({ capture: true });
+    const down = spyInner("keydown");
+    fireEvent.keyDown(canvasChild(), { key: "Shift", code: "ShiftLeft", shiftKey: true });
+    expect(down).toHaveBeenCalledOnce();
+    expect(latestRfb().sendKey).not.toHaveBeenCalled();
+  });
+
+  it("focus leaving the canvas releases every held key", () => {
+    renderGui({ capture: true });
+    const inner = canvasChild();
+    fireEvent.keyDown(inner, { key: "Meta", code: "MetaLeft", metaKey: true });
+    fireEvent.keyDown(inner, { key: "Shift", code: "ShiftRight", metaKey: true, shiftKey: true });
+    fireEvent.focusOut(inner, { relatedTarget: null });
+    expect(latestRfb().sendKey.mock.calls.slice(2)).toEqual([
+      [0xffe3, "ControlLeft", false],
+      [0xffe1, "ShiftRight", false],
+    ]);
+  });
+
+  it("auto-repeat of ⌘ sends no further Control_L presses", () => {
+    renderGui({ capture: true });
+    const inner = canvasChild();
+    fireEvent.keyDown(inner, { key: "Meta", code: "MetaRight", metaKey: true });
+    fireEvent.keyDown(inner, { key: "Meta", code: "MetaRight", metaKey: true, repeat: true });
+    expect(latestRfb().sendKey).toHaveBeenCalledTimes(1);
+  });
+
+  it("focus leaving the canvas releases a held Control_L once; the late ⌘ keyup sends nothing", () => {
+    renderGui({ capture: true });
+    const inner = canvasChild();
+    fireEvent.keyDown(inner, { key: "Meta", code: "MetaLeft", metaKey: true });
+    fireEvent.focusOut(inner, { relatedTarget: null });
+    fireEvent.keyUp(inner, { key: "Meta", code: "MetaLeft" });
+    expect(latestRfb().sendKey.mock.calls).toEqual([
+      [0xffe3, "ControlLeft", true],
+      [0xffe3, "ControlLeft", false],
+    ]);
+  });
+
+  it("turning capture off releases a held Control_L", () => {
+    const { rerender, props } = renderGui({ capture: true });
+    fireEvent.keyDown(canvasChild(), { key: "Meta", code: "MetaLeft", metaKey: true });
+    rerender(<GuiSurface {...props} capture={false} />);
+    expect(latestRfb().sendKey).toHaveBeenLastCalledWith(0xffe3, "ControlLeft", false);
+  });
+
+  it("tearing the RFB down releases a held Control_L before disconnecting", () => {
+    const { unmount } = renderGui({ capture: true });
+    fireEvent.keyDown(canvasChild(), { key: "Meta", code: "MetaLeft", metaKey: true });
+    const rfb = latestRfb();
+    unmount();
+    expect(rfb.sendKey).toHaveBeenLastCalledWith(0xffe3, "ControlLeft", false);
+    expect(rfb.sendKey.mock.invocationCallOrder[1]).toBeLessThan(rfb.disconnect.mock.invocationCallOrder[0]);
+  });
+
+  it("uncaptured, ⌘ reaches noVNC untouched", () => {
+    renderGui({ capture: false });
+    const down = spyInner("keydown");
+    fireEvent.keyDown(canvasChild(), { key: "Meta", code: "MetaLeft", metaKey: true });
+    expect(down).toHaveBeenCalledOnce();
+    expect(latestRfb().sendKey).not.toHaveBeenCalled();
+  });
+
+  it("off a Mac, captured ⌘ reaches noVNC untouched", () => {
+    platform.mockReturnValue("Linux x86_64");
+    const ua = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (X11; Linux x86_64)");
+    try {
+      renderGui({ capture: true });
+      const down = spyInner("keydown");
+      fireEvent.keyDown(canvasChild(), { key: "Meta", code: "MetaLeft", metaKey: true });
+      expect(down).toHaveBeenCalledOnce();
+      expect(latestRfb().sendKey).not.toHaveBeenCalled();
+    } finally {
+      ua.mockRestore();
+    }
+  });
+
+  it("the reclaim check still wins: the release chord is re-dispatched, never remapped", () => {
+    const shouldReclaimChord = vi.fn((e: KeyboardEvent) => e.code === "KeyG");
+    renderGui({ capture: true, shouldReclaimChord });
+    const down = spyInner("keydown");
+    const docSpy = vi.fn();
+    document.addEventListener("keydown", docSpy);
+    try {
+      fireEvent.keyDown(canvasChild(), { key: "G", code: "KeyG", metaKey: true, shiftKey: true });
+      expect(docSpy).toHaveBeenCalledOnce();
+      expect(down).not.toHaveBeenCalled();
+      expect(latestRfb().sendKey).not.toHaveBeenCalled();
+    } finally {
+      document.removeEventListener("keydown", docSpy);
+    }
+  });
+});
+
+describe("GuiSurface — pinch under capture is the guest's Ctrl+scroll", () => {
+  const CTRL_DOWN = [0xffe3, "ControlLeft", true];
+  const CTRL_UP = [0xffe3, "ControlLeft", false];
+  const host = () => screen.getByTestId("gui-novnc-host");
+  const pinch = (deltaY = -4) => fireEvent.wheel(host(), { deltaY, ctrlKey: true });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("passes the ctrl-wheel to noVNC, never steps the viewer zoom, and holds Control_L once", () => {
+    const { props } = renderGui({ capture: true, zoom: 100 });
+    const wheelSpy = vi.fn();
+    host().addEventListener("wheel", wheelSpy);
+    // Default-prevented (no browser page zoom) yet still delivered to noVNC.
+    expect(pinch()).toBe(false);
+    pinch();
+    pinch(-120);
+    expect(wheelSpy).toHaveBeenCalledTimes(3);
+    expect(props.onZoomChange).not.toHaveBeenCalled();
+    expect(latestRfb().sendKey.mock.calls).toEqual([CTRL_DOWN]);
+  });
+
+  it("releases Control_L once the gesture has been idle for 150 ms", () => {
+    renderGui({ capture: true });
+    pinch();
+    act(() => vi.advanceTimersByTime(100));
+    pinch();
+    act(() => vi.advanceTimersByTime(149));
+    expect(latestRfb().sendKey.mock.calls).toEqual([CTRL_DOWN]);
+    act(() => vi.advanceTimersByTime(1));
+    expect(latestRfb().sendKey.mock.calls).toEqual([CTRL_DOWN, CTRL_UP]);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(latestRfb().sendKey).toHaveBeenCalledTimes(2);
+  });
+
+  it("focus leaving the canvas releases it at once; the timer sends nothing later", () => {
+    renderGui({ capture: true });
+    pinch();
+    fireEvent.focusOut(host(), { relatedTarget: null });
+    expect(latestRfb().sendKey.mock.calls).toEqual([CTRL_DOWN, CTRL_UP]);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(latestRfb().sendKey).toHaveBeenCalledTimes(2);
+  });
+
+  it("turning capture off mid-pinch releases it at once", () => {
+    const { rerender, props } = renderGui({ capture: true });
+    pinch();
+    rerender(<GuiSurface {...props} capture={false} />);
+    expect(latestRfb().sendKey.mock.calls).toEqual([CTRL_DOWN, CTRL_UP]);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(latestRfb().sendKey).toHaveBeenCalledTimes(2);
+  });
+
+  it("unmounting mid-pinch releases it before disconnecting", () => {
+    const { unmount } = renderGui({ capture: true });
+    pinch();
+    const rfb = latestRfb();
+    unmount();
+    expect(rfb.sendKey.mock.calls).toEqual([CTRL_DOWN, CTRL_UP]);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(rfb.sendKey).toHaveBeenCalledTimes(2);
+  });
+
+  it("a physical Control held by the user is left alone", () => {
+    renderGui({ capture: true });
+    const inner = screen.getByTestId("gui-surface-canvas");
+    fireEvent.keyDown(inner, { key: "Control", code: "ControlLeft", ctrlKey: true });
+    pinch();
+    act(() => vi.advanceTimersByTime(1000));
+    fireEvent.keyUp(inner, { key: "Control", code: "ControlLeft" });
+    expect(latestRfb().sendKey).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["ControlLeft", "Control"],
+    ["ControlRight", "Control"],
+    ["KeyA", "a"],
+  ])("%s pressed mid-pinch releases the pinch's Control_L first, once", (code, key) => {
+    renderGui({ capture: true, shouldReclaimChord: () => false });
+    const inner = vi.fn();
+    host().addEventListener("keydown", inner);
+    pinch();
+    fireEvent.keyDown(host(), { key, code, ctrlKey: true });
+    expect(latestRfb().sendKey.mock.calls).toEqual([CTRL_DOWN, CTRL_UP]);
+    // The key itself still reaches noVNC, after the release.
+    expect(inner).toHaveBeenCalledOnce();
+    act(() => vi.advanceTimersByTime(1000));
+    expect(latestRfb().sendKey).toHaveBeenCalledTimes(2);
+  });
+
+  it("uncaptured, a pinch still steps the viewer zoom and never reaches noVNC", () => {
+    const { props } = renderGui({ capture: false, zoom: 100 });
+    const wheelSpy = vi.fn();
+    host().addEventListener("wheel", wheelSpy);
+    expect(pinch(-60)).toBe(false);
+    expect(props.onZoomChange).toHaveBeenCalledWith(125);
+    expect(wheelSpy).not.toHaveBeenCalled();
+    expect(latestRfb().sendKey).not.toHaveBeenCalled();
+  });
+
+  describe("on a Mac", () => {
+    let platform: ReturnType<typeof vi.spyOn>;
+    beforeEach(() => {
+      platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+    });
+    afterEach(() => {
+      platform.mockRestore();
+    });
+
+    it("⌘ already held as Control_L: the pinch adds no press or release", () => {
+      renderGui({ capture: true, shouldReclaimChord: () => false });
+      const inner = screen.getByTestId("gui-surface-canvas");
+      fireEvent.keyDown(inner, { key: "Meta", code: "MetaLeft", metaKey: true });
+      pinch();
+      act(() => vi.advanceTimersByTime(1000));
+      expect(latestRfb().sendKey.mock.calls).toEqual([CTRL_DOWN]);
+      fireEvent.keyUp(inner, { key: "Meta", code: "MetaLeft" });
+      expect(latestRfb().sendKey.mock.calls).toEqual([CTRL_DOWN, CTRL_UP]);
+    });
+
+    it("⌘ pressed mid-pinch takes over the Control_L; its keyup releases it once", () => {
+      renderGui({ capture: true, shouldReclaimChord: () => false });
+      const inner = screen.getByTestId("gui-surface-canvas");
+      pinch();
+      fireEvent.keyDown(inner, { key: "Meta", code: "MetaLeft", metaKey: true });
+      act(() => vi.advanceTimersByTime(1000));
+      expect(latestRfb().sendKey.mock.calls).toEqual([CTRL_DOWN]);
+      fireEvent.keyUp(inner, { key: "Meta", code: "MetaLeft" });
+      expect(latestRfb().sendKey.mock.calls).toEqual([CTRL_DOWN, CTRL_UP]);
+    });
   });
 });

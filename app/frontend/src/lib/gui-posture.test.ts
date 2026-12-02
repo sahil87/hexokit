@@ -22,6 +22,10 @@ import {
   writeGuiHidpi,
   readGuiKeyBarVisible,
   writeGuiKeyBarVisible,
+  readGuiToolbarVisible,
+  writeGuiToolbarVisible,
+  readGuiCapture,
+  writeGuiCapture,
   zoomedHostSize,
 } from "./gui-posture";
 
@@ -251,7 +255,7 @@ describe("gui stats overlay visibility (rk-gui-stats-visible)", () => {
   });
 });
 
-describe("gui bare-WM strip dismissal (runkit-gui-wm-strip-dismissed)", () => {
+describe("gui bare-WM strip dismissal (hexokit-gui-wm-strip-dismissed)", () => {
   it("defaults to not dismissed when absent", () => {
     expect(readGuiWmStripDismissed()).toBe(false);
   });
@@ -259,10 +263,10 @@ describe("gui bare-WM strip dismissal (runkit-gui-wm-strip-dismissed)", () => {
   it("round-trips the dismissal; clearing removes the key", () => {
     writeGuiWmStripDismissed(true);
     expect(readGuiWmStripDismissed()).toBe(true);
-    expect(localStorage.getItem("runkit-gui-wm-strip-dismissed")).toBe("1");
+    expect(localStorage.getItem("hexokit-gui-wm-strip-dismissed")).toBe("1");
     writeGuiWmStripDismissed(false);
     expect(readGuiWmStripDismissed()).toBe(false);
-    expect(localStorage.getItem("runkit-gui-wm-strip-dismissed")).toBeNull();
+    expect(localStorage.getItem("hexokit-gui-wm-strip-dismissed")).toBeNull();
   });
 
   it("swallows a localStorage read failure, returning not dismissed", () => {
@@ -339,6 +343,39 @@ describe("gui key-bar visibility posture (rk-gui-keybar)", () => {
   });
 });
 
+describe("gui toolbar panel posture (rk-gui-toolbar)", () => {
+  it("defaults to closed when absent or invalid", () => {
+    expect(readGuiToolbarVisible()).toBe(false);
+    localStorage.setItem("rk-gui-toolbar", "open");
+    expect(readGuiToolbarVisible()).toBe(false);
+    localStorage.setItem("rk-gui-toolbar", "1");
+    expect(readGuiToolbarVisible()).toBe(true);
+  });
+
+  it("round-trips; closed removes the key", () => {
+    writeGuiToolbarVisible(true);
+    expect(readGuiToolbarVisible()).toBe(true);
+    expect(localStorage.getItem("rk-gui-toolbar")).toBe("1");
+    writeGuiToolbarVisible(false);
+    expect(readGuiToolbarVisible()).toBe(false);
+    expect(localStorage.getItem("rk-gui-toolbar")).toBeNull();
+  });
+
+  it("swallows a localStorage read failure, returning closed", () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("SecurityError");
+    });
+    expect(readGuiToolbarVisible()).toBe(false);
+  });
+
+  it("swallows a localStorage write failure silently", () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("SecurityError");
+    });
+    expect(() => writeGuiToolbarVisible(true)).not.toThrow();
+  });
+});
+
 describe("zoomedHostSize", () => {
   it("sizes the host to fb × zoom/100 at dpr 1", () => {
     expect(zoomedHostSize(1920, 1080, 100, 1)).toEqual({ width: 1920, height: 1080 });
@@ -365,7 +402,7 @@ describe("zoomedHostSize", () => {
   });
 });
 
-describe("nextGuiQuality (the pill's ◐ cycle)", () => {
+describe("nextGuiQuality (the ◐ quality cycle)", () => {
   it("cycles Sharp → Balanced → Smooth → Sharp over the palette order", () => {
     expect(GUI_QUALITY_ORDER).toEqual(["sharp", "balanced", "smooth"]);
     expect(nextGuiQuality("sharp")).toBe("balanced");
@@ -375,5 +412,39 @@ describe("nextGuiQuality (the pill's ◐ cycle)", () => {
 
   it("labels every preset", () => {
     for (const q of GUI_QUALITY_ORDER) expect(GUI_QUALITY_LABELS[q]).toMatch(/^[A-Z]/);
+  });
+});
+
+describe("gui keyboard capture latch (rk-gui-capture)", () => {
+  it("defaults to released when absent", () => {
+    expect(readGuiCapture()).toBe(false);
+  });
+
+  it("round-trips the flag; releasing removes the key", () => {
+    writeGuiCapture(true);
+    expect(readGuiCapture()).toBe(true);
+    expect(localStorage.getItem("rk-gui-capture")).toBe("1");
+    writeGuiCapture(false);
+    expect(readGuiCapture()).toBe(false);
+    expect(localStorage.getItem("rk-gui-capture")).toBeNull();
+  });
+
+  it("reads a stray non-'1' value as released", () => {
+    localStorage.setItem("rk-gui-capture", "yes");
+    expect(readGuiCapture()).toBe(false);
+  });
+
+  it("swallows a localStorage read failure, returning released", () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("SecurityError");
+    });
+    expect(readGuiCapture()).toBe(false);
+  });
+
+  it("swallows a localStorage write failure silently", () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("SecurityError");
+    });
+    expect(() => writeGuiCapture(true)).not.toThrow();
   });
 });

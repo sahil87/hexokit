@@ -1,0 +1,802 @@
+import { test, expect, type Page } from "@playwright/test";
+import { openPalette } from "./_ready";
+import { stubFabConfig } from "./_fab-config-stub";
+import { stubGig, type StubGigPreset } from "./_gig-stub";
+import { mockStateSocket } from "./_state-socket-mock";
+
+/**
+ * Settings dialog — the Agents tab. Agent presets, the machine default, roles,
+ * CLIs and models come from gig through the daemon's `/api/gig/*` routes; the
+ * Dispatch section still reads and writes fab's machine config through
+ * `/api/fab-config`. Both endpoints are stubbed at the browser with the
+ * stateful `_gig-stub` and `_fab-config-stub` helpers, so no run can read or
+ * write the developer's real `~/.config/gig/` or `~/.fab-kit/config.yaml`; the
+ * daemon's wrappers have their own Go tests.
+ *
+ * Shared setup: every test installs the stubs BEFORE navigating (the Settings
+ * dialog is mounted once at AppLayout, so the host page `/` is enough — no
+ * tmux session is needed) and opens the dialog through the palette's
+ * `Settings: Agents` entry. The tests that need workspace, group and tab
+ * bindings navigate to a terminal route instead and mock `/api/servers`,
+ * `/api/boards`, the terminals mux WebSocket and the state socket (a session
+ * `dev` with one window `main`), because bindings are read from the streamed
+ * state. The phone tests run at 375px. The editor tests use one user preset,
+ * `mine` (extends claude, review on codex), seeded into the gig stub.
+ */
+
+const SERVER = "default";
+const MINE: StubGigPreset = {
+  description: "My preset",
+  extends: "claude",
+  roles: { review: { cli: "codex" } },
+};
+
+async function openAgentsTab(page: Page, path = "/") {
+  await page.goto(path);
+  const palette = await openPalette(page);
+  await palette.fill("Settings: Agents");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("tab", { name: "Agents" })).toHaveAttribute("aria-selected", "true");
+}
+
+/** A workspace, a group and a tab that all use `preset`, delivered the way the
+ *  daemon streams them. */
+async function mockBindings(page: Page, preset: string) {
+  await page.routeWebSocket(/\/ws\/terminals/, () => {});
+  await page.route("**/api/boards", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/servers", (route) =>
+    route.fulfill({ json: [{ name: SERVER, sessionCount: 1, agent_preset: preset }] }),
+  );
+  await mockStateSocket(page, {
+    sessions: JSON.stringify([
+      {
+        name: "dev",
+        agent_preset: preset,
+        windows: [
+          {
+            windowId: "@1",
+            index: 0,
+            name: "main",
+            worktreePath: "/tmp/repo",
+            activity: "active",
+            isActiveWindow: true,
+            activityTimestamp: 0,
+            agentPreset: preset,
+          },
+        ],
+      },
+    ]),
+  });
+}
+
+const editor = (page: Page) => page.getByTestId("preset-editor");
+// The machine default's native <option>s share the role, so scope to the list.
+const option = (page: Page, name: string) =>
+  page.getByRole("listbox", { name: "Presets" }).getByRole("option", { name: new RegExp(`^${name}\\b(?!-)`) });
+const nameForm = (page: Page) => page.getByTestId("preset-name-form");
+
+test.describe("Settings dialog — Agents tab", () => {
+  /**
+   * Proves: the palette's `Settings: Agents` entry opens the dialog on the
+   * Agents tab, the rail reads General, Appearance, Agents, Shortcuts, All
+   * settings, and the tab is gig's Use a preset and Presets sections plus
+   * Dispatch — the editor shows gig's four roles and none of fab's agent
+   * controls (no Leftover settings box, no Session or Worker CLI knobs).
+   *
+   * Steps:
+   * 1. Stub gig and fab, load `/`, open the palette and run `Settings: Agents`.
+   * 2. Assert the dialog is open with Agents selected and the rail order.
+   * 3. Assert the heading hint names gig's config home, and the section
+   *    headings read Use a preset, Presets, Dispatch.
+   * 4. Assert the editor lists gig's four role rows.
+   * 5. Assert there is no leftover box, no Session/Worker CLI group and no
+   *    `tool-default` option anywhere.
+   */
+  test("palette deep-links the Agents tab with gig's sections and no fab agent controls", async ({ page }) => {
+    await stubGig(page);
+    await stubFabConfig(page);
+    await openAgentsTab(page);
+
+    const tabs = page.getByRole("tablist", { name: "Settings sections" }).getByRole("tab");
+    await expect(tabs).toHaveText(["General", "Appearance", "Agents", "Shortcuts", "All settings"]);
+    await expect(page.getByText("~/.config/gig/ · machine-wide")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 3 })).toHaveText(["Use a preset", "Presets", "Dispatch"]);
+    await expect(editor(page).getByTestId(/^role-row-/)).toHaveCount(4);
+    for (const role of ["session", "worker", "review", "quick"]) {
+      await expect(editor(page).getByTestId(`role-row-${role}`)).toBeVisible();
+    }
+    await expect(page.getByTestId("leftover-settings")).toHaveCount(0);
+    await expect(page.getByRole("group", { name: "Session CLI" })).toHaveCount(0);
+    await expect(page.getByRole("group", { name: "Worker CLI" })).toHaveCount(0);
+    await expect(page.locator("option", { hasText: "tool default" })).toHaveCount(0);
+  });
+
+  /**
+   * Proves: Machine default is one select that writes gig's machine default —
+   * choosing a preset sends `use` with its name and tags it `default`, None
+   * (gig's built-in default) sends `use` with null and removes the tag.
+   *
+   * Steps:
+   * 1. Stub gig (no machine default) and fab; open the Agents tab.
+   * 2. Assert the select reads None and its first option is `None — gig's
+   *    built-in default (claude)`, and the others read `name — description`.
+   * 3. Choose `claude-codex`; assert the `presets/use` op and that the list
+   *    tags it `default`.
+   * 4. Choose None; assert the op with a null name and no `default` tag left.
+   */
+  test("the machine default selects through gig's use and clear", async ({ page }) => {
+    const gig = await stubGig(page);
+    await stubFabConfig(page);
+    await openAgentsTab(page);
+
+    const preset = page.getByTestId("agent-preset-select");
+    await expect(preset).toHaveValue("");
+    await expect(preset.locator("option").first()).toHaveText("None — gig's built-in default (claude)");
+    await expect(preset.locator("option", { hasText: /^claude-codex — / })).toHaveCount(1);
+
+    await preset.selectOption("claude-codex");
+    await expect(preset).toHaveValue("claude-codex");
+    expect(gig.ops).toEqual([{ path: "presets/use", body: { name: "claude-codex" } }]);
+    await expect(option(page, "claude-codex")).toContainText("default");
+
+    await preset.selectOption("");
+    await expect.poll(() => gig.ops.length).toBe(2);
+    expect(gig.ops[1]).toEqual({ path: "presets/use", body: { name: null } });
+    await expect(page.getByRole("listbox", { name: "Presets" }).getByText("default", { exact: true })).toHaveCount(0);
+  });
+
+  /**
+   * Proves: the machine default select shows a default gig no longer lists as
+   * `<name> (unknown)` so it can still be cleared, and the list tags shipped
+   * and user presets.
+   *
+   * Steps:
+   * 1. Stub gig with a machine default `ghost` that is not listed.
+   * 2. Open the Agents tab.
+   * 3. Assert the select reads `ghost (unknown)`.
+   * 4. Assert the list tags claude `shipped` and the user preset `yours`.
+   */
+  test("an unlisted machine default reads unknown and the list tags shipped and yours", async ({ page }) => {
+    await stubGig(page, { userPresets: { mine: MINE }, machineDefault: "ghost" });
+    await stubFabConfig(page);
+    await openAgentsTab(page);
+
+    const preset = page.getByTestId("agent-preset-select");
+    await expect(preset.locator("option:checked")).toHaveText("ghost (unknown)");
+    await expect(option(page, "claude")).toContainText("shipped");
+    await expect(option(page, "mine")).toContainText("yours");
+  });
+
+  /**
+   * Proves: an editor field change is one whole-preset write — picking a
+   * review effort sends the full definition (description, extends, every role)
+   * with only that field changed, an unset cell shows what applies dimmed with
+   * `↳`, and the role's reset drops its own settings in one more write.
+   *
+   * Steps:
+   * 1. Stub gig with `mine` (extends claude, review on codex); open Agents and
+   *    select `mine`.
+   * 2. Assert the review model's first option reads `↳ inherit
+   *    (gpt-5.6-sol)` and the effort select offers codex's efforts.
+   * 3. Pick effort `medium`; assert the put carries description, extends and
+   *    review {cli: codex, effort: medium}.
+   * 4. Click Reset review; assert a put whose review role is gone and that the
+   *    effort select is unset again.
+   */
+  test("editing a role puts the whole preset and shows what applies", async ({ page }) => {
+    const gig = await stubGig(page, { userPresets: { mine: MINE } });
+    await stubFabConfig(page);
+    await openAgentsTab(page);
+    await option(page, "mine").click();
+    await expect(editor(page)).toContainText("Editing mine");
+
+    await expect(editor(page).getByLabel("review model").locator("option").first()).toHaveText(/↳ inherit \(gpt-5\.6-sol\)/);
+    const effort = editor(page).getByLabel("review effort");
+    await expect(effort.locator("option")).toHaveText(["↳ xhigh", "low", "medium", "high", "xhigh"]);
+
+    await effort.selectOption("medium");
+    await expect(effort).toHaveValue("medium");
+    expect(gig.ops).toEqual([
+      {
+        path: "presets/put",
+        body: {
+          name: "mine",
+          preset: { description: "My preset", extends: "claude", roles: { review: { cli: "codex", effort: "medium" } } },
+        },
+      },
+    ]);
+
+    await editor(page).getByRole("button", { name: "Reset review", exact: true }).click();
+    await expect.poll(() => gig.ops.length).toBe(2);
+    const reset = gig.ops[1].body.preset as StubGigPreset;
+    expect(reset.description).toBe("My preset");
+    expect(reset.extends).toBe("claude");
+    expect(reset.roles?.review).toBeUndefined();
+    await expect(effort).toHaveValue("");
+  });
+
+  /**
+   * Proves: the model list offers the effective CLI's models as `label · id`,
+   * picking one writes it, and the effort options then narrow to that model's
+   * own efforts.
+   *
+   * Steps:
+   * 1. Stub gig with `mine`; open Agents and select `mine`.
+   * 2. Assert the review model list offers gpt-5.6-sol and gpt-5.6-luna as
+   *    `label · id` and a Custom… entry.
+   * 3. Pick gpt-5.6-luna; assert the put carries review.model.
+   * 4. Assert the effort select now offers only luna's efforts.
+   */
+  test("a model pick writes and narrows the effort options to that model", async ({ page }) => {
+    const gig = await stubGig(page, { userPresets: { mine: MINE } });
+    await stubFabConfig(page);
+    await openAgentsTab(page);
+    await option(page, "mine").click();
+
+    const model = editor(page).getByLabel("review model");
+    await expect(model.locator("option", { hasText: "GPT-5.6 Sol · gpt-5.6-sol" })).toHaveCount(1);
+    await expect(model.locator("option", { hasText: "Custom…" })).toHaveCount(1);
+    await model.selectOption("gpt-5.6-luna");
+    await expect.poll(() => gig.ops.length).toBe(1);
+    const sent = gig.ops[0].body.preset as StubGigPreset;
+    expect(sent.roles?.review).toEqual({ cli: "codex", model: "gpt-5.6-luna" });
+    await expect(editor(page).getByLabel("review effort").locator("option")).toHaveText(["↳ xhigh", "low", "medium"]);
+  });
+
+  /**
+   * Proves: a CLI that lists no efforts disables the role's effort select.
+   *
+   * Steps:
+   * 1. Stub gig with `mine`; open Agents and select `mine`.
+   * 2. Set the worker CLI to kimi.
+   * 3. Assert the worker effort select is disabled and explains why.
+   */
+  test("a CLI without efforts disables the effort select", async ({ page }) => {
+    const gig = await stubGig(page, { userPresets: { mine: MINE } });
+    await stubFabConfig(page);
+    await openAgentsTab(page);
+    await option(page, "mine").click();
+
+    await editor(page).getByLabel("worker CLI").selectOption("kimi");
+    await expect.poll(() => gig.ops.length).toBe(1);
+    const effort = editor(page).getByLabel("worker effort");
+    await expect(effort).toBeDisabled();
+    await expect(
+      editor(page).getByTitle("this CLI takes no effort setting").or(editor(page).getByText("this CLI takes no effort setting")).first(),
+    ).toBeAttached();
+  });
+
+  /**
+   * Proves: Extends is a select of the other listed presets plus (none), and
+   * choosing one puts the whole preset with the new `extends`.
+   *
+   * Steps:
+   * 1. Stub gig with `mine`; open Agents and select `mine`.
+   * 2. Assert Extends reads claude and offers (none), claude-codex, … but not
+   *    `mine` itself.
+   * 3. Choose claude-codex; assert the put keeps description and roles and
+   *    carries `extends: "claude-codex"`.
+   * 4. Choose (none); assert the put has no `extends`.
+   */
+  test("Extends puts the whole preset with the new parent", async ({ page }) => {
+    const gig = await stubGig(page, { userPresets: { mine: MINE } });
+    await stubFabConfig(page);
+    await openAgentsTab(page);
+    await option(page, "mine").click();
+
+    const extendsSelect = editor(page).getByLabel("Extends");
+    await expect(extendsSelect).toHaveValue("claude");
+    await expect(extendsSelect.locator("option", { hasText: /^mine$/ })).toHaveCount(0);
+    await expect(extendsSelect.locator("option").first()).toHaveText("(none)");
+
+    await extendsSelect.selectOption("claude-codex");
+    await expect.poll(() => gig.ops.length).toBe(1);
+    expect(gig.ops[0].body).toEqual({
+      name: "mine",
+      preset: { description: "My preset", extends: "claude-codex", roles: { review: { cli: "codex" } } },
+    });
+
+    await extendsSelect.selectOption("");
+    await expect.poll(() => gig.ops.length).toBe(2);
+    const cleared = gig.ops[1].body.preset as StubGigPreset;
+    expect(cleared.extends).toBeUndefined();
+    expect(cleared.roles).toEqual({ review: { cli: "codex" } });
+  });
+
+  /**
+   * Proves: a write gig refuses shows gig's message verbatim inline in the
+   * editor, changes nothing in gig, and the panel re-reads gig afterwards.
+   *
+   * Steps:
+   * 1. Stub gig with `mine`; count `GET /api/gig/presets` requests; open
+   *    Agents and select `mine`.
+   * 2. Arm the stub to refuse the next write with gig's unsupported-effort
+   *    message; pick the review effort `high`.
+   * 3. Assert the editor shows the message in an alert, the stored preset is
+   *    unchanged and the effort select is back to unset.
+   * 4. Assert the list was read again after the refusal.
+   */
+  test("a refused write shows gig's message inline and re-reads", async ({ page }) => {
+    const gig = await stubGig(page, { userPresets: { mine: MINE } });
+    await stubFabConfig(page);
+    let reads = 0;
+    page.on("request", (req) => {
+      if (req.method() === "GET" && new URL(req.url()).pathname === "/api/gig/presets") reads += 1;
+    });
+    await openAgentsTab(page);
+    await option(page, "mine").click();
+    await expect(editor(page)).toContainText("Editing mine");
+    const before = reads;
+
+    const message = 'roles.review.effort: CLI "codex" does not offer effort "bogus" (offers: low, medium, high, xhigh)';
+    gig.refuseNext(message);
+    await editor(page).getByLabel("review effort").selectOption("high");
+
+    await expect(editor(page).getByRole("alert")).toHaveText(message);
+    expect(gig.userPreset("mine")).toEqual(MINE);
+    await expect(editor(page).getByLabel("review effort")).toHaveValue("");
+    await expect.poll(() => reads).toBeGreaterThan(before);
+  });
+
+  for (const viewport of [
+    { name: "desktop", size: { width: 1280, height: 800 } },
+    { name: "phone", size: { width: 375, height: 812 } },
+  ]) {
+    /**
+     * Proves: a preset can be created, edited, duplicated, renamed and deleted
+     * from the Presets section, each step one gig request (a put, or one
+     * duplicate / rename / delete), with the editor following the result.
+     *
+     * The flow runs at a desktop (1280x800) and a phone (375x812) viewport.
+     *
+     * Steps:
+     * 1. Stub gig; set the viewport; open the Agents tab; click `+ New
+     *    preset`.
+     * 2. Type `night-shift` and a description; press Enter. Assert the single
+     *    put holds only the description and that the editor reads `Editing
+     *    night-shift` tagged `yours`.
+     * 3. Set the review CLI to codex; assert the put carries the description
+     *    and review {cli: codex}.
+     * 4. Click Duplicate and press Enter on the prefilled `night-shift-copy`;
+     *    assert the duplicate request and that the copy keeps the review CLI.
+     * 5. Click Rename, type `late-shift`, press Enter; assert the rename
+     *    request and the list.
+     * 6. Click Delete, confirm; assert the delete request, that `late-shift`
+     *    is gone and the first preset is open.
+     */
+    test(`creates, edits, duplicates, renames and deletes a preset (${viewport.name})`, async ({ page }) => {
+      const gig = await stubGig(page);
+      await stubFabConfig(page);
+      await page.setViewportSize(viewport.size);
+      await openAgentsTab(page);
+
+      await page.getByRole("button", { name: "+ New preset" }).click();
+      await expect(page.getByLabel("Preset name")).toBeFocused();
+      await page.getByLabel("Preset name").fill("night-shift");
+      await page.getByLabel("Preset description").fill("Overnight runs");
+      await page.keyboard.press("Enter");
+      await expect(editor(page)).toContainText("Editing night-shift");
+      await expect(editor(page)).toContainText("yours");
+      expect(gig.ops).toEqual([{ path: "presets/put", body: { name: "night-shift", preset: { description: "Overnight runs" } } }]);
+
+      await editor(page).getByLabel("review CLI").selectOption("codex");
+      await expect(editor(page).getByLabel("review CLI")).toHaveValue("codex");
+      expect(gig.ops.at(-1)).toEqual({
+        path: "presets/put",
+        body: { name: "night-shift", preset: { description: "Overnight runs", roles: { review: { cli: "codex" } } } },
+      });
+
+      await editor(page).getByRole("button", { name: "Duplicate" }).click();
+      await expect(page.getByLabel("Preset name")).toHaveValue("night-shift-copy");
+      await page.keyboard.press("Enter");
+      await expect(editor(page)).toContainText("Editing night-shift-copy");
+      await expect(editor(page).getByLabel("review CLI")).toHaveValue("codex");
+      expect(gig.ops.at(-1)).toEqual({
+        path: "presets/duplicate",
+        body: { from: "night-shift", to: "night-shift-copy", description: "Overnight runs" },
+      });
+
+      await editor(page).getByRole("button", { name: "Rename" }).click();
+      await page.getByLabel("Preset name").fill("late-shift");
+      await page.keyboard.press("Enter");
+      await expect(editor(page)).toContainText("Editing late-shift");
+      expect(gig.ops.at(-1)).toEqual({ path: "presets/rename", body: { from: "night-shift-copy", to: "late-shift" } });
+      await expect(page.getByRole("listbox", { name: "Presets" }).getByRole("option")).toHaveCount(6);
+
+      await editor(page).getByRole("button", { name: "Delete" }).click();
+      await page.getByRole("alertdialog", { name: "Delete preset" }).getByRole("button", { name: "Delete" }).click();
+      await expect.poll(() => gig.ops.at(-1)?.path).toBe("presets/delete");
+      expect(gig.ops.at(-1)).toEqual({ path: "presets/delete", body: { name: "late-shift" } });
+      await expect(option(page, "late-shift")).toHaveCount(0);
+      await expect(editor(page)).toContainText("Editing claude");
+    });
+  }
+
+  /**
+   * Proves: a shipped preset renders read-only with only Duplicate enabled,
+   * and Duplicate is the way to change one: the copy is editable and keeps the
+   * shipped preset's extends and roles.
+   *
+   * Steps:
+   * 1. Stub gig; open the Agents tab; open `claude-codex`.
+   * 2. Assert the read-only tag and note, the disabled description, Extends
+   *    and role controls, and disabled Rename / Delete.
+   * 3. Click Duplicate, press Enter on the prefilled name; assert the
+   *    duplicate request carries the shipped description.
+   * 4. Assert the copy is `yours`, its description is editable, Extends reads
+   *    claude and its worker CLI reads codex.
+   */
+  test("a shipped preset is read-only until it is duplicated", async ({ page }) => {
+    const gig = await stubGig(page);
+    await stubFabConfig(page);
+    await openAgentsTab(page);
+
+    await option(page, "claude-codex").click();
+    await expect(editor(page)).toContainText("shipped · read-only");
+    await expect(editor(page).getByTestId("preset-editor-note")).toHaveText(
+      "Shipped presets are read-only. Duplicate this one to change it.",
+    );
+    await expect(editor(page).getByLabel("Description")).toBeDisabled();
+    await expect(editor(page).getByLabel("Extends")).toBeDisabled();
+    await expect(editor(page).getByLabel("worker CLI")).toBeDisabled();
+    await expect(editor(page).getByRole("button", { name: "Rename" })).toBeDisabled();
+    await expect(editor(page).getByRole("button", { name: "Delete" })).toBeDisabled();
+
+    await editor(page).getByRole("button", { name: "Duplicate" }).click();
+    await expect(page.getByLabel("Preset name")).toHaveValue("claude-codex-copy");
+    await page.keyboard.press("Enter");
+    await expect(editor(page)).toContainText("Editing claude-codex-copy");
+    expect(gig.ops[0]).toEqual({
+      path: "presets/duplicate",
+      body: { from: "claude-codex", to: "claude-codex-copy", description: "Session on Claude; workers on Codex" },
+    });
+    await expect(editor(page)).toContainText("yours");
+    await expect(editor(page).getByLabel("Description")).toBeEnabled();
+    await expect(editor(page).getByLabel("Extends")).toHaveValue("claude");
+    await expect(editor(page).getByLabel("worker CLI")).toHaveValue("codex");
+  });
+
+  /**
+   * Proves: the name form refuses a bad name, a reserved or taken one and an
+   * empty description inline without sending anything, and Escape closes it.
+   *
+   * Steps:
+   * 1. Stub gig; open the Agents tab; click `+ New preset`.
+   * 2. Submit `night shift`, `none` and `claude` (each with a description);
+   *    assert each message.
+   * 3. Submit a valid name with no description; assert the description
+   *    message.
+   * 4. Press Escape; assert the form is gone and nothing was sent.
+   */
+  test("the name form refuses bad input inline and Escape closes it", async ({ page }) => {
+    const gig = await stubGig(page);
+    await stubFabConfig(page);
+    await openAgentsTab(page);
+
+    await page.getByRole("button", { name: "+ New preset" }).click();
+    await page.getByLabel("Preset description").fill("A description");
+    for (const [name, message] of [
+      ["night shift", "Use letters, digits, - and _ only; no spaces."],
+      ["none", '"none" is reserved; it means no preset.'],
+      ["claude", "A preset named claude already exists."],
+    ]) {
+      await page.getByLabel("Preset name").fill(name);
+      await page.keyboard.press("Enter");
+      await expect(nameForm(page).getByRole("alert")).toHaveText(message);
+    }
+    await page.getByLabel("Preset name").fill("late-shift");
+    await page.getByLabel("Preset description").fill("");
+    await page.keyboard.press("Enter");
+    await expect(nameForm(page).getByRole("alert")).toHaveText(
+      "Add a one-line description; it is shown wherever the preset is picked.",
+    );
+
+    await page.keyboard.press("Escape");
+    await expect(nameForm(page)).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+    expect(gig.ops).toEqual([]);
+  });
+
+  /**
+   * Proves: the usage note and the Rename form name every binding of a preset
+   * — the machine default, a workspace, a group and a tab — and rename is
+   * gig's one `mv` request, after which the machine default follows the new
+   * name.
+   *
+   * Steps:
+   * 1. Stub gig with `mine` as the machine default; mock a workspace, a group
+   *    `dev` and a tab `main` that all use `mine`; open Agents on a terminal
+   *    route and select `mine`.
+   * 2. Assert the usage note reads the machine default, workspace default,
+   *    group dev and tab main.
+   * 3. Click Rename; assert the form's note names the same four bindings and
+   *    says they follow the new name; submit `mine-2`.
+   * 4. Assert the rename request, the editor on `mine-2` and the machine
+   *    default select following it.
+   */
+  test("rename names the workspace, group and tab bindings", async ({ page }) => {
+    const gig = await stubGig(page, { userPresets: { mine: MINE }, machineDefault: "mine" });
+    await stubFabConfig(page);
+    await mockBindings(page, "mine");
+    await openAgentsTab(page, `/${SERVER}/1`);
+    await option(page, "mine").click();
+
+    const bindings = ["the machine default", "workspace default", "group dev", "tab main"];
+    const usage = page.getByTestId("preset-usage-note");
+    for (const binding of bindings) await expect(usage).toContainText(binding);
+
+    await editor(page).getByRole("button", { name: "Rename" }).click();
+    for (const binding of bindings) await expect(nameForm(page)).toContainText(binding);
+    await expect(nameForm(page)).toContainText("follow the new name");
+    await page.getByLabel("Preset name").fill("mine-2");
+    await page.keyboard.press("Enter");
+    await expect(editor(page)).toContainText("Editing mine-2");
+    expect(gig.ops.at(-1)).toEqual({ path: "presets/rename", body: { from: "mine", to: "mine-2" } });
+    await expect(page.getByTestId("agent-preset-select")).toHaveValue("mine-2");
+  });
+
+  /**
+   * Proves: the Delete confirm names every binding of a preset (machine
+   * default, workspace, group, tab) and says they are cleared, and confirming
+   * is gig's one `rm` request, after which the machine default is None.
+   *
+   * Steps:
+   * 1. Stub gig with `mine` as the machine default; mock a workspace, a group
+   *    `dev` and a tab `main` that all use `mine`; open Agents on a terminal
+   *    route and select `mine`.
+   * 2. Click Delete; assert the confirm names the four bindings and says they
+   *    are cleared.
+   * 3. Confirm; assert the delete request, that `mine` is gone from the list
+   *    and that the machine default select reads None.
+   */
+  test("delete names the workspace, group and tab bindings and clears the machine default", async ({ page }) => {
+    const gig = await stubGig(page, { userPresets: { mine: MINE }, machineDefault: "mine" });
+    await stubFabConfig(page);
+    await mockBindings(page, "mine");
+    await openAgentsTab(page, `/${SERVER}/1`);
+    await option(page, "mine").click();
+
+    await editor(page).getByRole("button", { name: "Delete" }).click();
+    const confirm = page.getByRole("alertdialog", { name: "Delete preset" });
+    for (const binding of ["the machine default", "workspace default", "group dev", "tab main"]) {
+      await expect(confirm).toContainText(binding);
+    }
+    await expect(confirm).toContainText("cleared");
+    await confirm.getByRole("button", { name: "Delete" }).click();
+    await expect.poll(() => gig.ops.at(-1)?.path).toBe("presets/delete");
+    expect(gig.ops.at(-1)).toEqual({ path: "presets/delete", body: { name: "mine" } });
+    await expect(option(page, "mine")).toHaveCount(0);
+    await expect(page.getByTestId("agent-preset-select")).toHaveValue("");
+  });
+
+  /**
+   * Proves: with gig missing the tab says so and how to install it, offers no
+   * preset controls, and still renders the Dispatch section (fab is
+   * installed).
+   *
+   * Steps:
+   * 1. Stub gig as not installed and fab as installed; open the Agents tab.
+   * 2. Assert the install line is shown verbatim.
+   * 3. Assert there is no Use a preset or Presets section.
+   * 4. Assert the Dispatch section renders its dispatch mode row.
+   */
+  test("gig missing shows the install line and Dispatch still renders", async ({ page }) => {
+    await stubGig(page, { installed: false });
+    await stubFabConfig(page);
+    await openAgentsTab(page);
+
+    await expect(page.getByTestId("gig-not-installed")).toHaveText(
+      "gig isn't installed on this host. Install it with `shll install gig` to manage agent presets here.",
+    );
+    await expect(page.getByTestId("use-preset-section")).toHaveCount(0);
+    await expect(page.getByTestId("presets-section")).toHaveCount(0);
+    await expect(page.getByTestId("agent-preset-select")).toHaveCount(0);
+    await expect(page.getByTestId("dispatch-section")).toBeVisible();
+    await expect(page.getByTestId("fab-row-dispatch.mode")).toBeVisible();
+  });
+
+  /**
+   * Proves: with fab missing the Dispatch section shows fab's not-installed
+   * line while the gig sections still render and work.
+   *
+   * Steps:
+   * 1. Stub gig as installed and fab as not installed; open the Agents tab.
+   * 2. Assert Use a preset and Presets render.
+   * 3. Assert the Dispatch section holds fab's not-installed message.
+   */
+  test("fab missing shows fab's line in Dispatch and the gig sections still render", async ({ page }) => {
+    await stubGig(page);
+    await stubFabConfig(page, { installed: false });
+    await openAgentsTab(page);
+
+    await expect(page.getByTestId("use-preset-section")).toBeVisible();
+    await expect(page.getByTestId("presets-section")).toBeVisible();
+    await expect(page.getByTestId("dispatch-section").getByTestId("fab-not-installed")).toContainText(
+      "fab isn't installed on this host",
+    );
+    await expect(page.getByTestId("gig-not-installed")).toHaveCount(0);
+  });
+
+  /**
+   * Proves: the Dispatch section keeps writing fab's `dispatch.*` keys through
+   * `/api/fab-config` — choosing a mode sets it with a system provenance chip
+   * and a reset link, and reset unsets it — independent of gig.
+   *
+   * Steps:
+   * 1. Stub gig and fab; open the Agents tab.
+   * 2. Assert the mode row shows `default` and no reset link.
+   * 3. Click the `headless` chip; assert the POST `{"dispatch.mode":
+   *    "headless"}`, the chip reads `system` and a reset link appears.
+   * 4. Click reset; assert the POST nulls the key and the row is `default`.
+   */
+  test("Dispatch round-trips dispatch.mode through the fab config", async ({ page }) => {
+    await stubGig(page);
+    const posts = await stubFabConfig(page);
+    await openAgentsTab(page);
+
+    const row = page.getByTestId("fab-row-dispatch.mode");
+    await expect(row.getByTestId("provenance-chip")).toHaveText("default");
+    await expect(row.getByRole("button", { name: "Reset dispatch.mode" })).toHaveCount(0);
+
+    await row.getByRole("button", { name: "headless" }).click();
+    await expect(row.getByRole("button", { name: "headless" })).toHaveAttribute("aria-pressed", "true");
+    await expect(row.getByTestId("provenance-chip")).toHaveText("system");
+    expect(posts).toEqual([{ "dispatch.mode": "headless" }]);
+
+    await row.getByRole("button", { name: "Reset dispatch.mode" }).click();
+    await expect(row.getByTestId("provenance-chip")).toHaveText("default");
+    expect(posts[1]).toEqual({ "dispatch.mode": null });
+  });
+
+  /**
+   * Proves: a registered role gig lists beyond the four shipped ones gets its
+   * own row in the editor, in gig's order after the shipped roles.
+   *
+   * Steps:
+   * 1. Stub gig with a registered role `triage`; open the Agents tab.
+   * 2. Assert the editor has five role rows, `triage` last.
+   */
+  test("a registered role appears after the shipped roles", async ({ page }) => {
+    await stubGig(page, { registeredRoles: ["triage"] });
+    await stubFabConfig(page);
+    await openAgentsTab(page);
+
+    const rows = editor(page).getByTestId(/^role-row-/);
+    await expect(rows).toHaveCount(5);
+    await expect(rows.last()).toHaveAttribute("data-testid", "role-row-triage");
+  });
+
+  /**
+   * Proves: at 375px the tab fits — the dialog's page never scrolls
+   * horizontally and the role table scrolls inside its own wrapper.
+   *
+   * Steps:
+   * 1. Set a 375×812 viewport, stub gig and fab, open the Agents tab.
+   * 2. Assert the document has no horizontal overflow.
+   * 3. Assert the role table wrapper scrolls horizontally (its scrollWidth
+   *    exceeds its clientWidth).
+   */
+  test("phone width keeps the role table scrolling inside its wrapper", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await stubGig(page);
+    await stubFabConfig(page);
+    await openAgentsTab(page);
+
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+    const wrap = page.getByTestId("role-table-wrap");
+    await wrap.scrollIntoViewIfNeeded();
+    const scrolls = await wrap.evaluate((el) => el.scrollWidth > el.clientWidth);
+    expect(scrolls).toBe(true);
+  });
+
+  /**
+   * Proves: the list sits beside the editor on a desktop viewport and stacks
+   * above it on a phone, with no horizontal page scroll.
+   *
+   * Steps:
+   * 1. Stub gig and fab; open the Agents tab at 1280px.
+   * 2. Assert the editor starts to the right of the list.
+   * 3. Resize to 375px; assert the editor sits below the list, at the list's
+   *    left edge, and the page has no horizontal overflow.
+   */
+  test("the list stacks above the editor on a phone", async ({ page }) => {
+    await stubGig(page);
+    await stubFabConfig(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openAgentsTab(page);
+
+    const list = page.getByRole("listbox", { name: "Presets" });
+    const side = async () => ({ list: (await list.boundingBox())!, editor: (await editor(page).boundingBox())! });
+    const wide = await side();
+    expect(wide.editor.x).toBeGreaterThan(wide.list.x + wide.list.width - 1);
+
+    await page.setViewportSize({ width: 375, height: 812 });
+    const narrow = await side();
+    expect(narrow.editor.y).toBeGreaterThan(narrow.list.y + narrow.list.height - 1);
+    expect(Math.abs(narrow.editor.x - narrow.list.x)).toBeLessThanOrEqual(12);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+  });
+
+  /**
+   * Proves: the palette reaches the Presets section: `Settings: New agent
+   * preset…` opens the New form focused, and `Settings: Rename agent preset…`
+   * offers only your presets (never a shipped one) and opens Rename for the
+   * one picked.
+   *
+   * Steps:
+   * 1. Stub gig with one user preset; load `/`; run `Settings: New agent
+   *    preset…`.
+   * 2. Assert the dialog is on Agents and the name input is focused.
+   * 3. Close the dialog; run `Settings: Rename agent preset…`.
+   * 4. Assert the sub-step lists `night-shift` but no shipped preset; pick it.
+   * 5. Assert the Rename form opens for it and nothing was written.
+   */
+  test("palette entries open the New form and a preset's Rename form", async ({ page }) => {
+    const gig = await stubGig(page, { userPresets: { "night-shift": { description: "Overnight runs" } } });
+    await stubFabConfig(page);
+    await page.goto("/");
+    let palette = await openPalette(page);
+    await palette.fill("Settings: New agent preset");
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("tab", { name: "Agents" })).toHaveAttribute("aria-selected", "true", { timeout: 10_000 });
+    await expect(page.getByLabel("Preset name")).toBeFocused();
+
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
+
+    palette = await openPalette(page);
+    await palette.fill("Settings: Rename agent preset");
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("option", { name: /^night-shift/ })).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByRole("option", { name: /^claude/ })).toHaveCount(0);
+    await page.getByRole("option", { name: /^night-shift/ }).click();
+    await expect(page.getByText("Rename night-shift to")).toBeVisible({ timeout: 10_000 });
+    expect(gig.ops).toEqual([]);
+  });
+
+  /**
+   * Proves: the palette action opens Agents with the Machine default select
+   * focused once the panel has loaded.
+   *
+   * Steps:
+   * 1. Stub gig and fab; load `/`; run `Settings: Agent preset…`.
+   * 2. Assert the dialog is open on the Agents tab.
+   * 3. Assert the Machine default select is visible and focused.
+   */
+  test("the palette action opens Agents with the machine default focused", async ({ page }) => {
+    await stubGig(page);
+    await stubFabConfig(page);
+    await page.goto("/");
+    const palette = await openPalette(page);
+    await palette.fill("Settings: Agent preset…");
+    await page.keyboard.press("Enter");
+
+    await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole("tab", { name: "Agents" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByTestId("agent-preset-select")).toBeFocused();
+  });
+
+  /**
+   * Proves: without gig every Settings agent-preset palette entry is hidden,
+   * while the `Settings: Agents` tab entry itself stays.
+   *
+   * Steps:
+   * 1. Stub gig as not installed and fab as installed; load `/`.
+   * 2. Open the palette and search `Settings: `.
+   * 3. Assert `Settings: Agents` is offered.
+   * 4. Assert no `Settings:` entry mentions an agent preset.
+   */
+  test("the Settings agent-preset palette entries are hidden without gig", async ({ page }) => {
+    await stubGig(page, { installed: false });
+    await stubFabConfig(page);
+    await page.goto("/");
+    const palette = await openPalette(page);
+    await palette.fill("Settings: ");
+    await expect(page.getByRole("option", { name: "Settings: Agents" })).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByRole("option", { name: /^Settings: .*agent preset/i })).toHaveCount(0);
+  });
+});

@@ -18,18 +18,19 @@ var tabFlairCmd = &cobra.Command{
 	Short: "Set or clear the tab's per-row flair",
 	Long: "Write @rk_win_flair — the per-row flair animation the sidebar renders.\n" +
 		"Accepted values: rain, scan, nyan, naruto, onepiece, pacman, matrix,\n" +
-		"aquarium, roadrunner, invaders, cube, warp, spidey, ironman, noon.\n" +
+		"aquarium, nemo, roadrunner, invaders, cube, warp, spidey, ironman, noon.\n" +
 		"Prints the stored token on stdout; --off clears the option and prints\n" +
 		"nothing (also when already unset). Reads go through 'rk tab show'.",
 	Args:         cobra.RangeArgs(0, 2),
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runTabOptionSet(cmd, args, tmux.FlairOption, tabFlairOffFlag,
-			func(v string) (string, string) {
-				if msg := validate.ValidateFlairValue(v); msg != "" {
-					return "", msg
+			func(v string) (tmux.WindowOptionOp, string) {
+				parsed, err := validate.ParseFlair(v)
+				if err != nil {
+					return tmux.WindowOptionOp{}, err.Error()
 				}
-				return v, ""
+				return tmux.FlairOp(parsed), ""
 			})
 	},
 }

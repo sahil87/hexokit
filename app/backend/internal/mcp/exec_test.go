@@ -41,6 +41,64 @@ func TestBuildArgvSeededNewRows(t *testing.T) {
 	}
 }
 
+// Server labels and directory paths remain literal argv tokens; a valid
+// dash-prefixed label cannot become a CLI flag.
+func TestChangeBootstrapArgs(t *testing.T) {
+	for _, tc := range []struct {
+		tool  string
+		input string
+		argv  []string
+	}{
+		{"new_server", `{"name":"change-payments"}`, []string{"mux", "new", "--json", "--", "change-payments"}},
+		{"new_server", `{"name":"scratch","ephemeral":true}`, []string{"mux", "new", "--ephemeral", "--json", "--", "scratch"}},
+		{"new_server", `{"name":"--json"}`, []string{"mux", "new", "--json", "--", "--json"}},
+		{"operator", `{"server":"change-payments","dir":"/tmp/repo with spaces","workers":"codex"}`, []string{"operator", "-L", "change-payments", "--workers", "codex", "--dir", "/tmp/repo with spaces", "--json"}},
+	} {
+		row := findRow(t, tc.tool)
+		args, err := ValidateArgs(row, json.RawMessage(tc.input))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := BuildArgv(row, args); !reflect.DeepEqual(got, tc.argv) {
+			t.Errorf("%s argv=%v want=%v", tc.tool, got, tc.argv)
+		}
+	}
+	for _, input := range []string{`{}`, `{"name":""}`, `{"name":"bad/name"}`, `{"name":"x; touch /tmp/sentinel"}`, `{"name":"` + strings.Repeat("a", 65) + `"}`} {
+		if _, err := ValidateArgs(findRow(t, "new_server"), json.RawMessage(input)); err == nil {
+			t.Errorf("new_server accepted %s", input)
+		}
+	}
+	if _, err := ValidateArgs(findRow(t, "operator"), json.RawMessage(`{"server":"change-payments","dir":"relative/repo"}`)); err == nil {
+		t.Error("operator accepted relative dir")
+	}
+}
+
+// Fleet discovery must omit -L rather than inherit the default-server scope;
+// all input validation happens before the one CLI child is started.
+func TestInventoryArgvAndBounds(t *testing.T) {
+	row := findRow(t, "inventory")
+	for _, tc := range []struct {
+		input string
+		argv  []string
+	}{
+		{`{}`, []string{"mux", "inventory", "--limit", "500", "--json"}},
+		{`{"server":"work","agents_only":true,"limit":25}`, []string{"mux", "inventory", "-L", "work", "--agents-only", "--limit", "25", "--json"}},
+	} {
+		args, err := ValidateArgs(row, json.RawMessage(tc.input))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := BuildArgv(row, args); !reflect.DeepEqual(got, tc.argv) {
+			t.Errorf("argv=%v want=%v", got, tc.argv)
+		}
+	}
+	for _, input := range []string{`{"server":""}`, `{"server":"bad/name"}`, `{"limit":0}`, `{"limit":5001}`, `{"limit":1.5}`} {
+		if _, err := ValidateArgs(row, json.RawMessage(input)); err == nil {
+			t.Errorf("accepted %s", input)
+		}
+	}
+}
+
 // TestValidateArgsSnapshotListServer: the positional server filter rejects
 // anything ValidateServerName would, before exec.
 func TestValidateArgsSnapshotListServer(t *testing.T) {
@@ -343,7 +401,7 @@ func TestBuildArgvW2cRows(t *testing.T) {
 		},
 		{
 			"riff", "riff",
-			map[string]any{"server": "s", "repo": "/r", "session": "=boot", "preset": "ship", "skill": []any{"/a", "/b"}},
+			map[string]any{"server": "s", "repo": "/r", "session": "=boot", "riff_preset": "ship", "skill": []any{"/a", "/b"}},
 			[]string{"riff", "-L", "s", "--repo", "/r", "--session", "=boot", "ship", "--skill", "/a", "--skill", "/b", "--json"},
 		},
 		{
@@ -359,5 +417,27 @@ func TestBuildArgvW2cRows(t *testing.T) {
 				t.Errorf("argv = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+// TestRiffPresetArgRenamed: the riff row names its positional-1 argument
+// riff_preset; the old `preset` spelling is not aliased, so the strict schema
+// rejects it before anything execs.
+func TestRiffPresetArgRenamed(t *testing.T) {
+	row := findRow(t, "riff")
+	base := `"server":"s","repo":"/r"`
+
+	args, err := ValidateArgs(row, json.RawMessage(`{`+base+`,"riff_preset":"discuss"}`))
+	if err != nil {
+		t.Fatalf("riff_preset rejected: %v", err)
+	}
+	want := []string{"riff", "-L", "s", "--repo", "/r", "discuss", "--json"}
+	if got := BuildArgv(row, args); !reflect.DeepEqual(got, want) {
+		t.Errorf("argv = %v, want %v", got, want)
+	}
+
+	_, err = ValidateArgs(row, json.RawMessage(`{`+base+`,"preset":"discuss"}`))
+	if err == nil || !strings.Contains(err.Error(), `unknown argument "preset"`) {
+		t.Errorf("legacy preset argument: err = %v, want unknown argument \"preset\"", err)
 	}
 }

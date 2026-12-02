@@ -34,7 +34,7 @@ lands in a verb, so every pane agent gets it for free.
    never a special tool.
 2. **Allowlist, default-excluded.** A verb is exposed if and only if it has a row in
    the compiled-in policy table (§ Policy table). New verbs ship unexposed. The budget
-   is **≤ 40 tools** (clients degrade above that); v1 ships 29.
+   is **≤ 40 tools** (clients degrade above that); v1 ships 34.
 3. **Flat tools.** One tool per verb, named in `snake_case` from the verb path with the
    family prefix dropped where unambiguous (`mux sessions` → `sessions`, `cron list`
    → `cron_list`, `tab web ls` → `tab_web_ls`). Exactly two tools take an action enum
@@ -79,14 +79,19 @@ The MCP server has no pane, no `$TMUX`, no `$TMUX_PANE`. Therefore:
   verb's own defaults are unsatisfiable under the executor (no `$TMUX`, no repo
   cwd): `riff` marks `server` **and** `repo` required (an absolute git-toplevel
   path the verb validates), and `operator` marks `server` required. Absent ⇒ the
-  verb's own rule applies, which with no `$TMUX` resolves to `default`. The
-  `sessions` tool's result carries server names, so a model can discover what
-  to pass.
+  verb's own rule applies, which with no `$TMUX` resolves to `default`, except
+  `inventory`: omitted `server` discovers all live tmux servers. Start with
+  `inventory` and pass each returned server name alongside its pane/window ids
+  on later calls; ids are scoped to their server. Recovery snapshots do not
+  establish live server state.
+- **Change bootstrap.** `new_server` takes a required positional `name`, not an inherited `server`/`-L`. Names match `^[A-Za-z0-9_-]{1,64}$`; `ephemeral` is optional and defaults to false in the CLI. Durable change servers stay persistent. `operator.dir` is an optional absolute existing directory validated by the CLI, selecting repo-local agent configuration for a new operator. Omission uses the recorded server directory then home; an existing singleton is never relocated. `rk skill change` defines the operator-led integration workflow, and the core MCP instructions carry its bootstrap.
 - No tool takes a shell string, a raw tmux target expression beyond the three forms
   above, or a filesystem path beyond what the verb already validates. `riff`'s
   `--cmd` (a pane shell command; its bare form drops into `$SHELL`) is therefore
   **excluded** from the `riff` tool's inputs — the tool exposes `server`, `repo`,
-  `session`, `preset`, `skill`, `layout`, and `count` only.
+  `session`, `riff_preset`, `skill`, `layout`, and `count` only. The
+  pre-rename argument `preset` is not aliased: the strict input schema rejects it
+  as an unknown argument, and clients pick up the new name when they re-list tools.
 
 ## Envelope (`--json`)
 
@@ -136,9 +141,9 @@ below are the contract; a verb MAY add fields, never rename these.
 | Talk | `notify` | `{"delivered":bool}` — `true` on a 2xx from `/api/notify`; `false` when the send was swallowed. Exit stays 0 either way (the fail-silent contract); the receipt is where the truth goes |
 | Talk | `operator request` | `{"template":"<id>","window":"@N"?,"queued":bool}` — `queued:true` ⇔ the daemon answered `202` |
 | Spawn | `riff` | `{"windows":[{"id":"@N","name":"…","server":"…","panes":["%N",…],"worktree":"/abs/path","branch":"…"}]}` — one element per spawned window (`--count N` ⇒ N elements, in index order); `panes[0]` is the task pane. The verb gains `-L`/`--session =S`/`--repo` targeting flags so the tool is satisfiable with `$TMUX` stripped |
-| Spawn | `tab new` | `{"session":"<name>","window_id":"@N","pane_id":"%N"[,"ready":…]}` — the shipped document, verbatim inside `result` (the envelope wraps, never reshapes) |
-| Spawn | `mux new` | `{"report":"created","server":"<name>","ephemeral":bool}` |
-| Spawn | `operator` | `{"window":"@N","server":"…","created":bool}` — idempotent; `created:false` when the operator tab already existed |
+| Spawn | `tab new` | `{"session":"<name>","session_rung":"explicit"\|"caller"\|"server"\|"sole-user"\|"cwd-root"\|"most-attached","window_id":"@N","pane_id":"%N"[,"ready":…]}` — the shipped document, verbatim inside `result` (the envelope wraps, never reshapes); `session_rung` (always present) says why the landing session was chosen (ui-state.md § `rk tab`) |
+| Spawn | `mux new` | `{"report":"created","server":"…","ephemeral":bool}` — not idempotent; a live collision fails without mutation |
+| Spawn | `operator` | `{"window":"@N","server":"…","created":bool,"dir":"/abs/path"?,"dir_rung":"explicit\|stored\|home"?}` — idempotent; existing operators return `created:false` and omit directory fields |
 | Spawn | `cron add` | `{"id":"<entry id>","name":"…","schedule":"…","target":"…"}` (the four fields the human line already prints, as the same strings) |
 | Steer UI | `tab layout` | `{"window":"@N","layout":"<shape>:<surfaces>"}` — read and mutate forms alike |
 | Steer UI | `tab web *` | `{"window":"@N","index":n,"url":"<resolved>"?,"tabs":[{"index","url","root"?},…]}` — `index` is the affected slot (mv: the destination), `url` is add's resolved target, `tabs` is the post-mutation family in the `tab web ls --json` entry shape; a failed read-back is a stderr note with `tabs` omitted, never an error |
@@ -231,7 +236,7 @@ Rules:
   required); every tool's `annotations` are declared here, so a client can drive its
   confirmation UX from `destructiveHint` without reading a verb.
 
-### Allowlist v1 (29 tools)
+### Allowlist v1 (34 tools)
 
 Annotations: **ro** = `readOnlyHint`, **destr** = `destructiveHint`, **idem** =
 `idempotentHint`. **Structured today** = the verb emits machine output at the time of
@@ -243,10 +248,13 @@ not this spec's.
 |--------|------|-----------|------|------------------|
 | See | `sessions` | `mux sessions --json` | ro | yes |
 | See | `panes` | `mux panes --json` | ro | yes |
+| See | `inventory` | `mux inventory [--agents-only] [--limit N] --json` | ro | yes |
 | See | `capture` | `mux capture <target> --json` | ro | yes |
 | See | `process` | `mux process <target> --json` | ro | yes |
 | See | `status` | `status --json` | ro | yes |
 | See | `snapshot_list` | `mux snapshot list [server] --json` | ro | yes |
+| See | `snapshot_show` | `mux snapshot show <server> [--at <unix>]` | ro | no (text) |
+| See | `skill_topic` | `skill <topic>` (required closed enum) | ro | no (text: a markdown page) |
 | See | `cron_list` | `cron list --json` | ro | yes |
 | See | `gui_status` | `gui status --json` | ro | yes |
 | See | `gui_shot` | `gui shot --json` → image block | ro | yes |
@@ -257,9 +265,11 @@ not this spec's.
 | Talk | `await` | `mux await <target> --until … --timeout ≤40` | ro | yes (envelope) |
 | Talk | `notify` | `notify <message> [--title]` | — | yes (`--json`) |
 | Talk | `operator_request` | `operator request <template> [--window @N] [--text] [--session]` | — | yes |
-| Spawn | `riff` | `riff [preset] [--skill…] [--layout] [--count]` (no `--cmd`) | — | yes (`--json`; plus `-L`/`--session`/`--repo` targeting flags) |
+| Spawn | `riff` | `riff [riff-preset] [--skill…] [--layout] [--count]` (no `--cmd`) | — | yes (`--json`; plus `-L`/`--session`/`--repo` targeting flags) |
+| Spawn | `new_server` | `mux new <name> [--ephemeral] --json` | — | yes (envelope; live collision refuses) |
 | Spawn | `new_window` | `tab new [--session =S] [--cwd] [--name] [--layout]` | — | yes (`--json`; a bare document until the envelope lands) |
-| Spawn | `operator` | `operator [--workers] [-L]` | idem | yes (`--json`) |
+| Spawn | `operator` | `operator [--workers] [--dir /abs/path] [-L]` | idem | yes (`--json`) |
+| Spawn | `snapshot_restore` | `mux snapshot restore <server> [--at <unix>]` | — | no (text report) |
 | Spawn | `cron_add` | `cron add <prompt> (--every\|--backoff\|--cron) (--pane\|--session\|--role)` | — | yes (`--json`) |
 | Steer UI | `tab_layout` | `tab layout @N [L \| --add S \| --rm S \| --promote S \| --cycle]` | — | yes (`--json`) |
 | Steer UI | `tab_web` | `tab web add\|rm\|select\|mv` (action enum) | — | yes (`--json`) |
@@ -272,6 +282,20 @@ not this spec's.
 | See/Steer | `board` | `board show [name]` / `pin` / `unpin` / `reorder` (action enum) | — | yes |
 
 Row-level rules:
+
+- `inventory` is a read-only live fleet query, with optional `server` (one named
+  server), `agents_only` (agent evidence only), and `limit` (1–5000 returned
+  panes per server, default 500). One CLI invocation returns
+  `{observed_at, partial, servers:[{server, sessions, panes, pane_count, truncated, error}]}`.
+  Sessions include name-derived infrastructure roles; panes retain the `panes`
+  visibility and liveness rules. `pane_count` counts observed panes before
+  filtering; `truncated` signals omitted matching panes. Servers are sorted,
+  ids stay nested under their server, and uninstrumented agent state stays null.
+  `partial:true` and per-server errors preserve healthy and already observed
+  rows on exit 0; discovery failures exit 1, invalid inputs exit 2. Reads fan
+  out at most four servers with 5s per-server and 30s overall budgets. A bounded
+  walk is not atomic. Task text, transcripts, git and PR readiness are separate
+  drill-downs; recovery snapshots never answer this query.
 
 - `send` takes its body on **stdin** (`-`), never as an argv element — no escaping or
   length hazard, and no message text ever reaches a shell.
@@ -293,13 +317,24 @@ Row-level rules:
 - `kill` and `cron_rm` carry `destructiveHint`; `operator` and `cron_mute` carry
   `idempotentHint`; every See row carries `readOnlyHint`; `await` is read-only even
   though it blocks.
+- `snapshot_show` and `snapshot_restore` take the server as a required positional
+  (the snapshot family rejects an inherited `-L`) and an optional `at` unix
+  timestamp. `snapshot_restore` carries no hints: it refuses a server alive with
+  sessions, so it never destroys, and a repeat call refuses rather than
+  converging. Restore stays user-initiated (Constitution §VI): the tool is how a
+  model acts on the user's request, never a trigger the daemon fires. Its
+  description overrides the verb's Long, which suggests `claude -c` per agent
+  window, and points at the agent procedure (`skill_topic`, topic `restore`).
+- `skill_topic`'s topic enum mirrors the shipped pages; internal/mcp cannot import
+  the `cmd/rk` package that embeds them, so a `cmd/rk` test pins the mirror. The
+  reserved `topics` enumeration is not a page and stays out.
 
 ### Tier two
 
 Added only when usage asks for it; each needs a policy row like any other tool:
 `present` (today the own-tab alias of `tab web add --show` — needs an explicit
 `--tab @N` contract before it can satisfy the target rule; `tab_web add` carries the
-capability meanwhile), `mux snapshot show|restore`, `mux adopt`, `mux reap`,
+capability meanwhile), `mux adopt`, `mux reap`,
 `gui on|off|launch|open|windows|wait|click|type|key`, `doctor --json`,
 `code-server start`, `daemon status --json`, `code hosts`, `code commands`.
 
@@ -307,8 +342,9 @@ capability meanwhile), `mux snapshot show|restore`, `mux adopt`, `mux reap`,
 
 These MUST NOT gain a policy row: `serve`, `daemon *` (except `status`, tier two),
 `remote *`, `desktop *`, `update`, `agent setup|hook`, `mux guard|init-conf`,
-`completion`, `shell-init`, `help-dump`, `skill` (served as the server's instructions,
-§ Instructions and discovery), `role`, `tutorial`, `cron tick`, `gui supervise|env`,
+`completion`, `shell-init`, `help-dump`, bare `skill` (the core bundle is served as the
+server's instructions, § Instructions and discovery; `skill <topic>` is the
+`skill_topic` tool), `role`, `tutorial`, `cron tick`, `gui supervise|env`,
 and `mcp` itself.
 
 ## New verb families
@@ -342,7 +378,12 @@ family (like `tab`, with which it shares the `@N` grammar). Over `GET /api/board
 ## Instructions and discovery
 
 - The server's MCP `instructions` field is the output of `rk skill` (the full
-  bundle), captured at startup. Topic pages are content, not tools.
+  bundle), captured at startup. Topic pages are reached through one read-only
+  tool, `skill_topic`, whose `topic` is a required closed enum of the shipped
+  pages. The bundle's Topics index names `rk skill <topic>`, which an MCP-only
+  client cannot run, so it also names `skill_topic`. One tool rather than a tool
+  per page keeps the budget flat, and a tool rather than MCP resources reaches
+  clients that surface only tools.
 - A tool's `description` defaults to the verb's Cobra `Short` + `Long`; a policy row
   MAY override it.
 - The tool list is **static** for the life of a server process: no `listChanged`
@@ -363,35 +404,58 @@ The SDK's streamable-HTTP handler, mounted on the daemon router and sharing
 `internal/mcp`'s policy table and executor with the stdio server. Stance:
 
 - **Tailnet-only, no auth of its own** — the same posture as every other daemon
-  route. `/mcp` is never exposed publicly. Claude Desktop's remote connector requires
-  a public hostname and is therefore *not* this route's client; its clients are
-  Claude Code and other MCP clients already on the tailnet.
+  route. `/mcp` is never served on a public listener. Claude Desktop's remote
+  connector requires a public hostname and is therefore *not* this route's client;
+  its clients are Claude Code and other MCP clients already on the tailnet.
+- **One opt-in outward relay.** With `openai_mcp.enabled`, the daemon runs OpenAI's
+  `tunnel-client`, which dials out to OpenAI and forwards ChatGPT's requests to
+  `/mcp` over loopback ([`openai-mcp.md`](openai-mcp.md)). No inbound port opens.
+  OpenAI's workspace association and Tunnels permissions gate who can call it;
+  HexoKit adds no auth of its own, and every tool in the table is reachable.
+  Turning the switch on is the user's acceptance of that exposure.
 - **Origin validation.** When a request carries an `Origin` header, the handler MUST
   reject it unless the origin's scheme, host, and port match an entry in an
   **allowlist derived from the daemon's own bind configuration** — the configured
-  `RK_HOST`:`RK_PORT` origin and the host's tailnet hostname and IP at that port —
-  with an explicit loopback exception. The request's `Host` header is **never** the
-  reference: under DNS rebinding an attacker-controlled name resolves to the daemon
-  and both headers carry the attacker's name, so `Origin == Host` defends nothing.
-  This is the MCP transport's DNS-rebinding guard (Constitution I). The root router's
+  `RK_HOST`:`RK_PORT` origin and the host's tailnet hostname and IP at that port,
+  plus `https://<tailnet DNS name>:443` (the origin a browser sends through
+  `tailscale serve`) — with an explicit loopback exception. The request's `Host`
+  header is **never** the reference: under DNS rebinding an attacker-controlled name
+  resolves to the daemon and both headers carry the attacker's name, so
+  `Origin == Host` defends nothing. This is the MCP transport's DNS-rebinding guard
+  (Constitution I). The SDK's own Host-keyed checks are therefore off — its
+  cross-origin protection and its localhost protection (which 403s a loopback
+  arrival carrying a non-loopback `Host`, i.e. every request through a reverse proxy
+  such as `tailscale serve` in front of a `127.0.0.1` bind). The root router's
   CORS allowlist `[GET, POST, OPTIONS]` is **unchanged**: MCP clients are not browsers,
   and CORS governs only browser preflights.
-- **Verb-shape exception.** The transport requires `POST` (client→server messages),
+- **Verb-shape exception.** The transport defines `POST` (client→server messages),
   `GET` (the server→client SSE stream), and `DELETE` (session termination) on one
-  path. This is a documented exception to Constitution IX, recorded in
-  [`api.md`](api.md) § MCP. It is transport-mandated, scoped to `/mcp` alone, and
+  path. All three stay bound to the handler; the stateless handler answers `GET`
+  and `DELETE` with `405` itself, and binding them keeps a `GET /mcp` from falling
+  to the SPA catch-all. This is a documented exception to Constitution IX, recorded
+  in [`api.md`](api.md) § MCP. It is transport-defined, scoped to `/mcp` alone, and
   grants nothing to `/api/*`.
 - `rk url --mcp` prints the `/mcp` URL for the resolved daemon origin (a new flag on
   the existing `url` verb); `rk doctor` gains a row for the route.
-- The handler holds per-connection SDK session state in memory for the connection's
-  life only; nothing persists (Constitution II).
+- The dashboard shows the endpoint read-only in Settings → General (**This host**)
+  with a copy button, plus a `Copy: MCP Endpoint` palette entry. Its value is the
+  page's own origin + `/mcp` — the address that reached the daemon from that device,
+  through any proxy — not the daemon's bind address `rk url --mcp` reports.
+- **Stateless.** The handler issues no `Mcp-Session-Id` and holds nothing between
+  requests (Constitution II), so every request is answered alone, whatever proxy or
+  tunnel carried it. MCP `2026-07-28` clients (ChatGPT through OpenAI's
+  `tunnel-client`) send `tools/call` with no `initialize`, and the SDK accepts that
+  version only in stateless mode. Older clients' `initialize` handshake still
+  works, sessionless. Nothing is lost: the tool list is static (no `listChanged`),
+  so the server never has anything to push over a `GET` stream.
 
 ## Security mapping
 
 - **I Security First** — allowlist default-excluded; every tool call is an argv exec
   through `exec.CommandContext`, never a shell string; destructive rows carry
   `destructiveHint` so clients confirm; `send` bodies travel on stdin; `/mcp` is
-  tailnet-only with Origin validation and no public exposure.
+  tailnet-only with Origin validation and no public listener. The only outward path
+  is the opt-in ChatGPT connector, which dials out ([`openai-mcp.md`](openai-mcp.md)).
 - **II No Database** — the policy table is compiled in; the server holds no state
   beyond the live transport; nothing is persisted.
 - **III Wrap, Don't Reinvent** — the official SDK owns the protocol; the tools are
@@ -410,7 +474,8 @@ The SDK's streamable-HTTP handler, mounted on the daemon router and sharing
   is a separate plan if ever.
 - Any tool that bypasses an `rk` verb, or any verb exposed without a policy row.
 - Changing any verb's default (non-`--json`) output.
-- An auth layer on `/mcp`, or public exposure of it.
+- An auth layer on `/mcp`, or serving it on a public listener (the opt-in
+  outward relay in § Transports is the one exception, and it opens no listener).
 - Action-enum tools beyond `tab_web` and `board`.
 - Exposing `mux kill --force`, `mux reap`, `cron tick`, or any never-tool.
 - MCP resources or prompts in v1 — tools only.
@@ -420,4 +485,6 @@ The SDK's streamable-HTTP handler, mounted on the daemon router and sharing
 - **MCP resources for pane captures** — a read model without a call; worth it only
   if clients start polling `capture`.
 - **`listChanged`** — only if the policy table ever becomes configurable.
-- **Remote (public) exposure** — would need the auth surface this spec declines.
+- **Public listener exposure** — would need the auth surface this spec declines.
+  The ChatGPT connector ([`openai-mcp.md`](openai-mcp.md)) reaches `/mcp` without
+  one: it relays outward over loopback.

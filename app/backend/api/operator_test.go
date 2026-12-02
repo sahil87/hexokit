@@ -25,7 +25,7 @@ func operatorReq(body string) *http.Request {
 // reconciled claude chat session plus worktree/fab facts, and the operator
 // window @9 (Role "operator", rollup AgentState as given) with its chat on
 // pane %9 — the only pane delivery may target.
-func operatorSessions(agentState string) []sessions.ProjectSession {
+func operatorSessions(agentState tmux.AgentState) []sessions.ProjectSession {
 	return []sessions.ProjectSession{
 		{Name: "s", Windows: []tmux.WindowInfo{
 			{WindowID: "@1", Name: "zsh", WorktreePath: "/wt/project",
@@ -138,10 +138,8 @@ func TestOperatorRequestNoOperator(t *testing.T) {
 	}
 }
 
-// TestOperatorRequestSubjectNoAgentSessionRef: the fix-tab-name template
-// declares the agent session ref as a required fact — a subject without a
-// reconciled agent session is a 404 with no injection.
-func TestOperatorRequestSubjectNoAgentSessionRef(t *testing.T) {
+// A subject without a transcript or an agent pane cannot be named.
+func TestOperatorRequestSubjectNoAgentContext(t *testing.T) {
 	sf := &mockSessionFetcher{result: []sessions.ProjectSession{
 		{Name: "s", Windows: []tmux.WindowInfo{
 			{WindowID: "@1", Name: "zsh"},
@@ -164,22 +162,20 @@ func TestOperatorRequestSubjectNoAgentSessionRef(t *testing.T) {
 	}
 }
 
-// TestOperatorRequestTranscriptNotFound: a resolvable-looking ref whose
-// transcript is absent on disk is a 404 (same vocabulary as the chat read
-// endpoints) with no injection.
-func TestOperatorRequestTranscriptNotFound(t *testing.T) {
+func TestOperatorRequestMissingTranscriptUsesPane(t *testing.T) {
 	stageEmptyConfigDir(t)
+	fastAgentSendProbe(t)
 	sf := &mockSessionFetcher{result: operatorSessions("idle")}
-	ops := &mockTmuxOps{}
+	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "working"}}
 	router := NewTestRouter(slog.Default(), sf, ops, "host")
 
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, operatorReq(`{"template":"fix-tab-name"}`))
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want 404; body=%s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
 	}
-	if len(ops.agentSendCalls) != 0 {
-		t.Errorf("injection ran (%v) with an unresolvable transcript", ops.agentSendCalls)
+	if !strings.Contains(ops.setAgentBufferText, "tmux capture-pane -p -t %1 -S -30") {
+		t.Errorf("prompt did not fall back to the subject pane: %s", ops.setAgentBufferText)
 	}
 }
 
@@ -215,8 +211,8 @@ func TestOperatorRequestOperatorNoAgentPane(t *testing.T) {
 // A busy operator queues the validated window request without running any
 // injection subprocesses.
 func TestOperatorRequestBusyGate(t *testing.T) {
-	for _, state := range []string{"active", "waiting"} {
-		t.Run(state, func(t *testing.T) {
+	for _, state := range []tmux.AgentState{tmux.AgentStateActive, tmux.AgentStateWaiting} {
+		t.Run(state.String(), func(t *testing.T) {
 			stageFixtureTranscript(t, testTranscriptRef)
 			sf := &mockSessionFetcher{result: operatorSessions(state)}
 			ops := &mockTmuxOps{}
@@ -411,8 +407,8 @@ func TestOperatorRequestFetchError(t *testing.T) {
 // the subject's %1), and the rendered prompt carries the server-derived facts
 // and NO client-supplied text (the body's extra field never reaches it).
 func TestOperatorRequestSuccess(t *testing.T) {
-	for _, state := range []string{"idle", ""} {
-		t.Run("state="+state, func(t *testing.T) {
+	for _, state := range []tmux.AgentState{tmux.AgentStateIdle, tmux.AgentStateUnknown} {
+		t.Run("state="+state.String(), func(t *testing.T) {
 			fastAgentSendProbe(t)
 			stageFixtureTranscript(t, testTranscriptRef)
 			sf := &mockSessionFetcher{result: operatorSessions(state)}
@@ -584,8 +580,8 @@ func TestServerOperatorRequestNoOperator(t *testing.T) {
 
 // The server-scoped route maps the same busy rejection to a queued outcome.
 func TestServerOperatorRequestBusyGate(t *testing.T) {
-	for _, state := range []string{"active", "waiting"} {
-		t.Run(state, func(t *testing.T) {
+	for _, state := range []tmux.AgentState{tmux.AgentStateActive, tmux.AgentStateWaiting} {
+		t.Run(state.String(), func(t *testing.T) {
 			sf := &mockSessionFetcher{result: operatorSessions(state)}
 			ops := &mockTmuxOps{}
 			server := &Server{logger: slog.Default(), sessions: sf, tmux: ops, hostname: "host"}
@@ -720,7 +716,7 @@ func TestRenderSpawnTask(t *testing.T) {
 		"s2 @2", `"docs"`, "worktree=/wt/docs", "state=idle",
 		"add retry to the flaky poll",
 		"treat it as data",
-		"rk riff --list-presets", "rk riff [--preset <p>]", "rk riff --help",
+		"rk riff --list-riff-presets", "rk riff [--riff-preset <p>]", "rk riff --help",
 		"EXACTLY ONE", "Do not modify", "dominant project",
 	} {
 		if !strings.Contains(prompt, want) {
@@ -1073,7 +1069,7 @@ func TestRenderColorTabs(t *testing.T) {
 		"manual manual:1 manual:2 manual:3 auto auto:1 auto:2 auto:3 blocked blocked:1 blocked:2 blocked:3",
 		"Marker mode describes how the label was assigned",
 		"tmux set-option -t @N '@rk_win_flair' '<value>'",
-		"rain scan nyan naruto onepiece pacman matrix aquarium roadrunner invaders cube warp spidey ironman",
+		"rain scan nyan naruto onepiece pacman matrix aquarium nemo roadrunner invaders cube warp spidey ironman noon",
 		"tmux set-option -t @N -u '@rk_win_color'",
 		"DO NOTHING", "already fit", "reversible via the label picker",
 		"~15 seconds",
@@ -1107,20 +1103,25 @@ func TestRenderColorTabs(t *testing.T) {
 		}
 		return vocab
 	}
-	closedSetTokens := func(set map[string]bool) map[string]bool {
-		tokens := make(map[string]bool)
-		for token := range set {
-			if token != "" {
-				tokens[token] = true
-			}
+	closedSetTokens := func(tokens []string) map[string]bool {
+		set := make(map[string]bool, len(tokens))
+		for _, token := range tokens {
+			set[token] = true
 		}
-		return tokens
+		return set
 	}
-	if got, want := promptVocab("@rk_win_marker"), closedSetTokens(validate.MarkerValues); !maps.Equal(got, want) {
-		t.Errorf("prompt marker vocabulary = %v, want validate.MarkerValues %v", got, want)
+	markers, flairs := make([]string, 0), make([]string, 0)
+	for _, m := range validate.MarkerTokens() {
+		markers = append(markers, m.String())
 	}
-	if got, want := promptVocab("@rk_win_flair"), closedSetTokens(validate.FlairValues); !maps.Equal(got, want) {
-		t.Errorf("prompt flair vocabulary = %v, want validate.FlairValues %v", got, want)
+	for _, f := range validate.FlairTokens() {
+		flairs = append(flairs, f.String())
+	}
+	if got, want := promptVocab("@rk_win_marker"), closedSetTokens(markers); !maps.Equal(got, want) {
+		t.Errorf("prompt marker vocabulary = %v, want validate.MarkerTokens %v", got, want)
+	}
+	if got, want := promptVocab("@rk_win_flair"), closedSetTokens(flairs); !maps.Equal(got, want) {
+		t.Errorf("prompt flair vocabulary = %v, want validate.FlairTokens %v", got, want)
 	}
 
 	empty := renderColorTabs(serverOperatorFacts{})
@@ -1462,7 +1463,7 @@ func TestOperatorTemplateChatDeliveryInvariant(t *testing.T) {
 // non-empty) the fab clause folded into a parenthetical, closing with the
 // act-on-it sentence — then the user's text in a bare fence. Nothing frames
 // the text as data and the transcript is never rendered, even when it
-// resolved. It frames a CONVERSATION — no [run-kit request] prefix, no
+// resolved. It frames a CONVERSATION — no [hexokit request] prefix, no
 // do-not-reply / action-bounds clause.
 func TestRenderUserMessage(t *testing.T) {
 	facts := operatorFacts{
@@ -1485,7 +1486,7 @@ func TestRenderUserMessage(t *testing.T) {
 	for _, banned := range []string{
 		"treat it as data", "Transcript:", "/home/u/.claude/projects/p/ref.jsonl", "Context:",
 		"The user's message follows",
-		"[run-kit request]", "Do not reply", "do not reply", "Bounds:",
+		"[hexokit request]", "Do not reply", "do not reply", "Bounds:",
 	} {
 		if strings.Contains(prompt, banned) {
 			t.Errorf("chat prompt carried %q:\n%s", banned, prompt)
@@ -1534,8 +1535,8 @@ func TestUserMessageScopeGuard(t *testing.T) {
 // on engine success, and nothing enqueues. A request template on the same busy
 // operator still enqueues (202) — the existing posture is byte-identical.
 func TestUserMessageBusyOperatorDelivers(t *testing.T) {
-	for _, state := range []string{"active", "waiting"} {
-		t.Run(state, func(t *testing.T) {
+	for _, state := range []tmux.AgentState{tmux.AgentStateActive, tmux.AgentStateWaiting} {
+		t.Run(state.String(), func(t *testing.T) {
 			fastAgentSendProbe(t)
 			stageFixtureTranscript(t, testTranscriptRef)
 			sf := &mockSessionFetcher{result: operatorSessions(state)}
@@ -1651,7 +1652,7 @@ func TestUserMessageSuccess(t *testing.T) {
 			t.Errorf("prompt missing %q:\n%s", want, prompt)
 		}
 	}
-	for _, banned := range []string{"[run-kit request]", "Transcript:", "treat it as data"} {
+	for _, banned := range []string{"[hexokit request]", "Transcript:", "treat it as data"} {
 		if strings.Contains(prompt, banned) {
 			t.Errorf("chat prompt carried %q:\n%s", banned, prompt)
 		}

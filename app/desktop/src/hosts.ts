@@ -67,7 +67,7 @@ export function normalizeOrigin(input: string): NormalizeResult {
   try {
     url = new URL(input.trim());
   } catch {
-    return { ok: false, error: "Not a valid URL — include the scheme, e.g. http://host:3000" };
+    return { ok: false, error: "Not a valid URL — include the scheme, e.g. http://host:6123" };
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") {
     return { ok: false, error: `Unsupported scheme "${url.protocol}" — only http and https work` };
@@ -340,6 +340,14 @@ export interface HostInfo {
    *  (this module is store-pure); the `servers:list` handler in main.ts
    *  joins it in. */
   waiting?: number;
+  /** Nameplate preview fields a host's own SPA reported (view registry,
+   *  in-memory) — joined by main.ts like `waiting`, never filled here. */
+  machine?: string;
+  os?: string;
+  agents?: number;
+  /** True on the entry for the host the ASKING view shows — resolved by the
+   *  `servers:list` handler from the sender's view, never filled here. */
+  current?: boolean;
 }
 
 /**

@@ -9,6 +9,7 @@ import (
 
 	"rk/internal/sessions"
 	"rk/internal/tmux"
+	"rk/internal/validate"
 )
 
 // Auto-name on idle (260822-q675; operator-session.md Phase 3 item 9). Window
@@ -28,8 +29,7 @@ import (
 // rename judgment (the actuation-loop razor). Eligibility is derived entirely
 // from the tick's already-fetched snapshot (no second FetchSessions): the
 // server must HAVE an operator window, the subject must not BE the operator,
-// and the subject must carry an AgentSessionRef (the template's
-// requiresAgentSessionRef).
+// and the subject must carry a session ref or an agent pane.
 // No operator ⇒ the feature degrades to absent: nothing fires, nothing logs at
 // error level.
 //
@@ -59,9 +59,9 @@ const (
 // outside any hub critical section).
 type autoNameTracker struct {
 	mu        sync.Mutex
-	prev      map[string]string    // waitingKey(server, windowID) → last observed rollup AgentState
-	attempted map[string]time.Time // waitingKey → last auto-request attempt (stamps even on busy-skip)
-	lastSent  map[string]time.Time // server → last emitted auto-delivery candidate
+	prev      map[string]tmux.AgentState // waitingKey(server, windowID) → last observed rollup AgentState
+	attempted map[string]time.Time       // waitingKey → last auto-request attempt (stamps even on busy-skip)
+	lastSent  map[string]time.Time       // server → last emitted auto-delivery candidate
 	cooldown  time.Duration
 	minGap    time.Duration
 	now       func() time.Time // clock seam for tests
@@ -73,7 +73,7 @@ type autoNameTracker struct {
 
 func newAutoNameTracker() *autoNameTracker {
 	return &autoNameTracker{
-		prev:      make(map[string]string),
+		prev:      make(map[string]tmux.AgentState),
 		attempted: make(map[string]time.Time),
 		lastSent:  make(map[string]time.Time),
 		cooldown:  autoNameCooldown,
@@ -97,7 +97,7 @@ type autoNameCandidate struct {
 //   - first observation, idle→idle, ""→idle, busy→busy, →active/→waiting →
 //     record state, no candidate.
 //   - busy→idle, ineligible (no operator on the server / subject IS the
-//     operator / no AgentSessionRef) → transition consumed silently, no stamp.
+//     operator / no agent session or pane) → consumed silently, no stamp.
 //   - busy→idle, eligible, inside the per-window cooldown or per-server min-gap
 //     → suppressed, no stamp.
 //   - busy→idle, eligible, limits clear, no candidate yet this tick → stamp
@@ -111,7 +111,7 @@ func (t *autoNameTracker) decide(server string, wins []*tmux.WindowInfo) *autoNa
 	// The operator window comes from the same tick's snapshot — no fetch.
 	var operator *tmux.WindowInfo
 	for _, w := range wins {
-		if w.Role == "operator" {
+		if w.Role == validate.RoleOperator {
 			operator = w
 			break
 		}
@@ -130,7 +130,7 @@ func (t *autoNameTracker) decide(server string, wins []*tmux.WindowInfo) *autoNa
 			continue
 		}
 		// busy→idle transition. Eligibility, all derivable from this snapshot.
-		if operator == nil || w.Role == "operator" || w.AgentSessionRef == "" {
+		if operator == nil || w.Role == validate.RoleOperator || (w.AgentSessionRef == "" && sessions.ResolveAgentContextPane(w.Panes) == "") {
 			continue
 		}
 		if last, ok := t.attempted[key]; ok && now.Sub(last) < t.cooldown {

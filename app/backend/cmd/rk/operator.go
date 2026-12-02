@@ -5,13 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
 
 	"rk/internal/config"
-	"rk/internal/cron"
 	"rk/internal/inject"
 	"rk/internal/riff"
 	"rk/internal/tmux"
@@ -21,26 +20,31 @@ import (
 )
 
 // rk operator — open (or switch to) the server's operator: a per-tmux-server
-// singleton window named 'operator' running the operator-tier launcher BARE,
-// with the /fab-operator kickoff TYPED into the booted agent. The launcher and
-// the provider's skill-invocation prefix are resolved by fab (`fab agent
-// operator -o yaml`) — rk never parses fab config (constitution §III) — and the
-// kickoff (rendered through riff.RenderSkillRef with the resolved prefix, so a
-// codex operator gets `$fab-operator`) is typed, never a positional argument,
+// singleton window named 'operator' running the session-role launcher BARE,
+// with the operator kickoff TYPED into the booted agent. The launcher and the
+// provider's skill-invocation prefix are resolved by gig when it is installed
+// (`gig who session --json`) — rk never parses agent-launch config (constitution
+// §III) — and degrade to the default launcher when it is not. The kickoff is
+// the rk-placed /operator skill (rendered through riff.RenderSkillRef with the
+// resolved prefix, so a codex operator gets `$operator`) when the copy the
+// agent's harness reads is rk-owned, else the plain instruction to load `rk
+// skill operator` (operatorKickoff). It is typed, never a positional argument,
 // because the launcher string is provider-opaque: only claude's CLI accepts a
 // positional prompt (the tutorial.go rationale). Creation is atomic with the
 // role mark: the new window is immediately stamped @rk_win_role=operator via
 // the full rk role write-path (stampOperatorRole), so no window can exist
 // unmarked.
 //
-// Both preconditions are HARD (exit 1): fab on PATH always; inside tmux unless
-// -L/--server names the server explicitly (the daemon-invocable form: no $TMUX,
-// every tmux call addressed with -L <name>, the window opened in the home
-// directory, and a singleton hit reported without any switch-client — there is
-// no client to switch). Unlike tutorial's fail-open posture there is no
-// default-launcher degrade for a missing fab — an operator without fab-kit is
-// meaningless (the /fab-operator skill would not exist). No tmux subprocess
-// runs before both pass.
+// The one precondition is HARD (exit 1): inside tmux unless -L/--server names
+// the server explicitly (the daemon-invocable form: no $TMUX, every tmux call
+// addressed with -L <name>, and a singleton hit reported without any
+// switch-client — there is no client to switch). The window's
+// directory is deterministic: an explicit --dir wins in both modes; server
+// mode without --dir reuses the server's last operator launch directory
+// (@rk_srv_operator_root, stamped on every successful create) and falls back
+// to $HOME when none is recorded or the recorded directory is gone; the
+// interactive path keeps the git-root-of-cwd rule. No tmux subprocess runs
+// before the precondition passes.
 //
 // The singleton probe is server-WIDE (unlike tutorial's session scope):
 // `list-windows -a` on the current server, matching @rk_win_role=operator first
@@ -54,25 +58,29 @@ import (
 // buffer; the typed text never passes through a shell.
 
 const (
-	// operatorKickoffPrompt is the canonical kickoff typed into the operator
-	// agent after it boots — slash form; riff.RenderSkillRef translates it for
-	// the resolved provider before delivery.
-	operatorKickoffPrompt = "/fab-operator"
+	// operatorKickoffPrompt is the kickoff typed into the operator agent after
+	// it boots when the rk-placed /operator skill is there — slash form;
+	// riff.RenderSkillRef translates it for the resolved provider before
+	// delivery.
+	operatorKickoffPrompt = "/" + operatorSkillName
+	// operatorKickoffFallback is typed instead when that skill is absent or
+	// not rk-owned: the instruction the placed skill itself carries.
+	operatorKickoffFallback = "Run `rk skill operator` and follow its output as your operator skill for this session."
 	// operatorWindowName is the created window's name and the exact-name
 	// singleton fallback — no prefix/substring.
 	operatorWindowName = "operator"
 	// operatorRoleValue is the @rk_win_role value the singleton probe matches
 	// first and the create path stamps.
 	operatorRoleValue = "operator"
-	// operatorTier is the fab role tier the launcher resolves from.
-	operatorTier = "operator"
+	// operatorRole is the gig role the chat launcher resolves.
+	operatorRole = riff.DefaultRole
 	// operatorListFormat is the list-windows format the singleton probe parses:
 	// window id, role option, window name (the name LAST so tab-containing
 	// names stay intact and can never exact-match).
 	operatorListFormat = "#{window_id}\t#{" + tmux.RoleOption + "}\t#{window_name}"
 	// operatorCmdTimeout bounds every individual subprocess the command spawns
 	// (constitution §I: 5-10s for short-lived tmux helpers) — each tmux call,
-	// and launcher resolution as the parent of riff.FabTimeout.
+	// and launcher resolution as the parent of riff.GigTimeout.
 	operatorCmdTimeout = 10 * time.Second
 )
 
@@ -83,6 +91,13 @@ const (
 // it; the default tolerates a slow agent boot.
 var operatorDeliverDeadline = 25 * time.Second
 
+// operatorServerDeliverDeadline is the server-mode (-L/--server) delivery
+// budget, paired with WaitThroughWalls: with nobody watching the pane the wait
+// rides out a wall the user clears from the drawer. 60s + operatorCmdTimeout
+// (10s) stays under both callers' 90s bounds (operatorStartProcessTimeout and
+// cron.DefaultRespawnTimeout). A var, the operatorDeliverDeadline precedent.
+var operatorServerDeliverDeadline = 60 * time.Second
+
 // operatorWorkersRe is the charset gate for --workers: the value enters the
 // deliberately-unescaped launcher shell string (constitution §I), so only this
 // alphabet may pass — anything else is a usage error before any subprocess.
@@ -90,35 +105,52 @@ var operatorWorkersRe = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
 var operatorWorkersFlag string
 var operatorServerFlag string
+var operatorDirFlag string
 var operatorJSONFlag bool
+
+// dirRung* are the closed set of dir_rung tokens the --json created receipt
+// reports — the reason the operator window's directory was chosen (the
+// sessionRung* precedent: the key set is stable, so the token set is too).
+const (
+	dirRungExplicit = "explicit"
+	dirRungStored   = "stored"
+	dirRungHome     = "home"
+)
 
 // operatorReceipt is the --json success document: the window id, the server
 // label (the -L value in server mode, else the caller's socket basename), and
-// created:false on both singleton hits — the verb is idempotent.
+// created:false on both singleton hits — the verb is idempotent. Dir/DirRung
+// name the chosen window directory and why; they are set only when a
+// directory decision was made (server mode or --dir), so a singleton hit and
+// the interactive default omit both.
 type operatorReceipt struct {
 	Window  string `json:"window"`
 	Server  string `json:"server"`
 	Created bool   `json:"created"`
+	Dir     string `json:"dir,omitempty"`
+	DirRung string `json:"dir_rung,omitempty"`
 }
 
 var operatorCmd = &cobra.Command{
-	Use:   "operator [--workers <provider>] [-L <server>]",
+	Use:   "operator [--workers <provider>] [-L <server>] [--dir <path>]",
 	Short: "Open the operator — the server-wide orchestrator agent tab (singleton)",
 	Long: `Open (or switch to) the run-kit operator: a per-tmux-server singleton
-window named 'operator' running the fab operator-tier agent, role-marked so
-the dashboard pins it as the server's orchestrator.
+window named 'operator' running the session-role agent, role-marked so the
+dashboard pins it as the server's orchestrator.
 
 The operator is SERVER-wide: re-running from any session on the same tmux
 server switches to the existing operator window instead of opening a
 duplicate. A window carrying the @rk_win_role=operator marker wins over one
 merely named 'operator'.
 
-The agent launcher is resolved via 'fab agent operator -o yaml'; when
-resolution fails, the plain default launcher is used. Once the agent has
-booted, the kickoff (/fab-operator, re-prefixed for the resolved provider) is
-typed into it and submitted — never passed as a positional argument, so any
-provider's CLI works. If that delivery cannot be verified, the command says
-exactly what to paste instead. A newly
+The agent launcher is resolved via 'gig who session --json' when gig is
+installed; without gig, or when resolution fails, the plain default launcher is
+used. Once the agent has booted, the kickoff is typed into it and submitted —
+never passed as a positional argument, so any provider's CLI works. The kickoff
+is /operator (re-prefixed for the resolved provider) when 'rk agent setup' has
+placed the operator skill the agent's harness reads, else an instruction to
+run 'rk skill operator' and follow it. If that delivery cannot be verified, the
+command says exactly what to paste instead. A newly
 created window is marked @rk_win_role=operator and promoted into the server's
 operator session atomically — the same end state 'rk role operator' produces.
 The pane drops to an interactive shell when the agent exits.
@@ -129,19 +161,25 @@ string), and an invalid value is a usage error before anything runs.
 
 -L/--server <name> addresses a NAMED tmux server instead of the caller's own:
 the inside-tmux precondition is waived (this is how the cron daemon invokes
-it), every tmux call runs against -L <name>, the window opens in your home
-directory, and an already-present operator tab is reported without switching
-any client.
+it), every tmux call runs against -L <name>, and an already-present operator
+tab is reported without switching any client. Without --dir the window's
+working directory is the one recorded by the server's last operator launch
+(the server-scoped @rk_srv_operator_root option, stamped on every successful
+create); when none is recorded — or the recorded directory no longer exists —
+the window opens in your home directory.
+
+--dir <path> pins the window's working directory outright (both modes): the
+value must be an absolute path to an existing directory, and its git root
+drives agent resolution. The recorded-directory lookup above does not run when
+--dir is given. Every created operator records its directory for later
+respawns.
 
 To hand the operator a templated work item (fix-tab-name, brief-me,
 spawn-task, …) from the shell, use 'rk operator request' — see
 'rk operator request --help'.
 
-Prerequisites (both hard — the command refuses without either):
+Prerequisite (hard — the command refuses without it):
   - You must be inside a tmux session ($TMUX set), unless -L/--server is given.
-  - fab must be on PATH. The operator is meaningless without fab-kit — the
-    companion toolkit that provides the /fab-operator skill and the agent
-    profiles — so there is no degraded fallback when it is missing.
 
 Examples:
   run-kit operator                  # open (or return to) the server operator
@@ -150,8 +188,8 @@ Examples:
 
 Exit codes:
   0  success (including a window opened with an undeliverable kickoff)
-  1  precondition failure ($TMUX unset without -L, fab not on PATH)
-  2  usage error (invalid --workers value)
+  1  precondition failure ($TMUX unset without -L)
+  2  usage error (invalid --workers or --dir value)
   3  subprocess failure (tmux non-zero exit, timeout)`,
 	Args: cobra.NoArgs,
 	RunE: runOperatorWithExitCode,
@@ -161,7 +199,9 @@ func init() {
 	operatorCmd.Flags().StringVar(&operatorWorkersFlag, "workers", "",
 		"set FAB_AGENT_WORKERS for the launched operator agent (letters, digits, '_' and '-' only)")
 	operatorCmd.Flags().StringVarP(&operatorServerFlag, "server", "L", "",
-		"address the named tmux server (no $TMUX required; the window opens in the home directory; an existing operator tab is reported, not switched to)")
+		"address the named tmux server (no $TMUX required; without --dir the window opens in the server's last recorded operator directory, else the home directory; an existing operator tab is reported, not switched to)")
+	operatorCmd.Flags().StringVar(&operatorDirFlag, "dir", "",
+		"pin the operator window's working directory (absolute path to an existing directory; also drives agent resolution)")
 	operatorCmd.Flags().BoolVar(&operatorJSONFlag, "json", false,
 		"emit the machine-readable envelope (exactly one JSON document on stdout)")
 	operatorCmd.AddCommand(operatorRequestCmd)
@@ -184,7 +224,6 @@ type operatorRunOutputFunc func(ctx context.Context, args, env []string) ([]byte
 
 var (
 	operatorOriginalTMUXFn = func() string { return tmux.OriginalTMUX }
-	operatorLookPathFn     = func(file string) (string, error) { return exec.LookPath(file) }
 	operatorRunFn          = operatorRunFunc(func(ctx context.Context, args, env []string) error {
 		return tmux.Run(ctx, args, tmux.RunOpts{Env: env})
 	})
@@ -192,6 +231,23 @@ var (
 		return tmux.RunOutput(ctx, args, tmux.RunOpts{Env: env})
 	})
 	operatorResolveAgentFn = riff.ResolveAgent
+	// operatorResolvePresetFn runs the agent-preset ladder for the chat window.
+	operatorResolvePresetFn = riff.ResolveAgentPreset
+	// operatorGetRootFn reads the server's recorded operator launch directory
+	// (@rk_srv_operator_root) for the -L path's stored rung; tests stub it to
+	// drive the stored/home rungs tmux-free. An unset option or a read error
+	// degrades to the home fallback — the window is still worth opening.
+	operatorGetRootFn = func(ctx context.Context, server string) (string, error) {
+		return tmux.GetOperatorRoot(ctx, server)
+	}
+	// operatorStampRootFn records a created window's directory as the server's
+	// operator root for later -L launches. server is the -L value in server
+	// mode and the caller's socket-basename label interactively (the
+	// cliServerLabel derivation the kickoff delivery already targets). Tests
+	// stub it.
+	operatorStampRootFn = func(ctx context.Context, server, dir string) error {
+		return tmux.SetOperatorRoot(ctx, server, dir)
+	}
 )
 
 // runOperatorWithExitCode is the cobra RunE (execute()'s central writer covers plain --json errors; the
@@ -216,21 +272,31 @@ func runOperatorWithExitCode(cmd *cobra.Command, _ []string) error {
 			newSink(cmd).JSONError(envelopeError{Code: code, Message: ece.Msg})
 		}
 		fmt.Fprintln(cmd.ErrOrStderr(), ece.Msg)
-		os.Exit(ece.Code)
+		exitRecorded(err, ece.Code)
 	}
 	return err
 }
 
-// runOperator is the testable core: --workers validation → hard preconditions
-// (fab on PATH always; $TMUX unless -L/--server names the server) →
+// runOperator is the testable core: --workers validation → hard precondition
+// ($TMUX unless -L/--server names the server) →
 // server-wide singleton probe → create-and-mark → typed kickoff delivery. No
-// subprocess runs before the preconditions pass.
+// subprocess runs before the precondition passes.
 func runOperator(cmd *cobra.Command) error {
 	// The charset gate is pure validation — it runs before ANY subprocess, so a
 	// rejected value never reaches a shell string (constitution §I). An empty
 	// value is the unset case: byte-identical bare composition.
 	if operatorWorkersFlag != "" && !operatorWorkersRe.MatchString(operatorWorkersFlag) {
 		return usageError(fmt.Errorf("invalid --workers value %q: must match %s", operatorWorkersFlag, operatorWorkersRe))
+	}
+	// --dir validation is likewise pure (absolute, exists, is a directory) and
+	// runs before ANY subprocess: the value becomes the window's -c argument
+	// and the agent-resolution root, so a rejected value never reaches tmux.
+	// An explicitly supplied empty value (--dir= / --dir "") is rejected too,
+	// never silently treated as unset.
+	if operatorDirFlag != "" || cmd.Flags().Changed("dir") {
+		if err := validateOperatorDir(operatorDirFlag); err != nil {
+			return usageError(err)
+		}
 	}
 	// -L/--server is the daemon-invocable form: it addresses a named server
 	// outright, so the inside-tmux precondition is waived and no client is
@@ -240,24 +306,14 @@ func runOperator(cmd *cobra.Command) error {
 	if !serverMode && originalTMUX == "" {
 		return &riff.ExitCodeError{Code: riff.ExitPrecondition, Msg: "run-kit operator: not inside a tmux session ($TMUX unset) — open the run-kit dashboard, create a session/window for this directory, then run `rk operator` inside it (or pass -L <server> to address a server by name)"}
 	}
-	if _, err := operatorLookPathFn("fab"); err != nil {
-		return &riff.ExitCodeError{Code: riff.ExitPrecondition, Msg: "run-kit operator: fab not found on PATH — the operator requires fab-kit (the companion toolkit that provides the /fab-operator skill and agent profiles); install it first"}
-	}
 
-	// The server label keys both the cron seed's entry file and the kickoff
-	// delivery's tmux addressing: the -L value in server mode, else the
+	// The server label keys the kickoff delivery's tmux addressing and the
+	// --json receipt's server field: the -L value in server mode, else the
 	// caller's socket basename.
 	serverLabel := operatorServerFlag
 	if !serverMode {
 		serverLabel = cliServerLabel(originalTMUX)
 	}
-
-	// Idempotent operator-tick seeding: disk-only and independent of tmux
-	// window state, so it runs BEFORE the singleton probe (both probe branches
-	// return early) and is best-effort — a seed failure warns on stderr and
-	// never changes the exit code or skips the window open (the
-	// snapshotter/ticker posture).
-	seedOperatorTick(cmd, serverLabel)
 
 	parent := cmd.Context()
 	if parent == nil {
@@ -273,7 +329,7 @@ func runOperator(cmd *cobra.Command) error {
 	if serverMode {
 		serverPrefix = operatorServerPrefix(operatorServerFlag)
 	} else {
-		env = cliChildEnv(originalTMUX)
+		env = tmux.ChildEnv(originalTMUX)
 	}
 
 	// Server-wide singleton probe: list-windows -a enumerates every session's
@@ -310,17 +366,39 @@ func runOperator(cmd *cobra.Command) error {
 		return nil
 	}
 
-	// Server mode opens the window in the home directory (the invoker — a cron
-	// daemon — has no project cwd); the interactive path keeps the
-	// git-root-of-cwd rule.
-	var windowDir, root string
-	if serverMode {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return fmt.Errorf("run-kit operator: resolve home directory: %w", err)
+	// Directory selection is deterministic: an explicit --dir wins in both
+	// modes (used verbatim; its git root — falling back to the path itself —
+	// drives agent resolution). Server mode without --dir reuses the server's
+	// recorded operator root (@rk_srv_operator_root) when it still validates;
+	// nothing recorded (or an unreadable/gone record) falls back to the home
+	// directory, rung home, with the agent root left empty. The interactive
+	// default keeps the git-root-of-cwd rule.
+	var windowDir, root, rung string
+	switch {
+	case operatorDirFlag != "":
+		windowDir = operatorDirFlag
+		rung = dirRungExplicit
+		root = config.FindGitRoot(operatorDirFlag)
+		if root == "" {
+			root = operatorDirFlag
 		}
-		windowDir = home
-	} else {
+	case serverMode:
+		stored, serr := operatorGetRootFn(ctx, operatorServerFlag)
+		if serr == nil && stored != "" && validateOperatorDir(stored) == nil {
+			windowDir = stored
+			rung = dirRungStored
+			root = config.FindGitRoot(stored)
+			if root == "" {
+				root = stored
+			}
+		} else {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return fmt.Errorf("run-kit operator: resolve home directory: %w", err)
+			}
+			windowDir, rung = home, dirRungHome
+		}
+	default:
 		cwd, err := os.Getwd()
 		if err != nil {
 			return fmt.Errorf("run-kit operator: resolve working directory: %w", err)
@@ -332,10 +410,14 @@ func runOperator(cmd *cobra.Command) error {
 		}
 	}
 
-	// Agent resolution never errors — any failure (non-zero, timeout,
-	// malformed output) degrades silently to the default launcher with the
-	// claude-syntax prefix.
-	agent := operatorResolveAgentFn(ctx, root, operatorTier)
+	// Agent resolution never errors — any failure (gig absent, non-zero,
+	// timeout, malformed output) degrades silently to the default launcher
+	// with the claude-syntax prefix.
+	// The agent preset follows the same ladder as any spawn, aimed at the hidden
+	// operator session (in practice the workspace's option); the name reaches
+	// gig as --preset.
+	agentPreset := operatorResolvePresetFn(ctx, "", operatorServerFlag, tmux.OperatorSessionName, originalTMUX)
+	agent := operatorResolveAgentFn(ctx, root, operatorRole, agentPreset)
 	// Bare launcher (empty prompt): the kickoff is typed after boot, below.
 	shellCmd := operatorShellCommand(agent.Launcher, operatorWorkersFlag)
 
@@ -357,88 +439,82 @@ func runOperator(cmd *cobra.Command) error {
 		return &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: "run-kit operator: " + err.Error()}
 	}
 
+	// Record the launch directory on the server for later -L respawns (the
+	// cron argv carries no --dir). Best-effort: the window and agent already
+	// exist, so a failed stamp is a stderr note — never an exit-code or
+	// receipt change. Singleton hits returned above and never stamp. The
+	// interactive path addresses its server by the same socket-basename label
+	// the kickoff delivery uses (cliServerLabel).
+	stampServer := operatorServerFlag
+	if !serverMode {
+		stampServer = cliServerLabel(originalTMUX)
+	}
+	if err := operatorStampRootFn(ctx, stampServer, windowDir); err != nil {
+		fmt.Fprintf(cmd.ErrOrStderr(), "run-kit operator: could not record the launch directory on the server (%v)\n", err)
+	}
+
 	if operatorJSONFlag {
 		// The receipt names the created window's @N, resolved from the new pane
-		// through the same (server-prefixed in server mode) seam.
+		// through the same (server-prefixed in server mode) seam. dir/dir_rung
+		// ride along only when a directory decision was made (server mode or
+		// --dir) — the interactive default leaves both empty (omitempty).
 		winOut, werr := runOutput(ctx, []string{"display-message", "-p", "-t", paneID, "#{window_id}"}, env)
 		if werr != nil {
 			return fmt.Errorf("run-kit operator: resolve new window id: %w", werr)
 		}
-		newSink(cmd).JSONResult(operatorReceipt{Window: strings.TrimSpace(string(winOut)), Server: serverLabel, Created: true})
+		receipt := operatorReceipt{Window: strings.TrimSpace(string(winOut)), Server: serverLabel, Created: true}
+		if rung != "" {
+			receipt.Dir = windowDir
+			receipt.DirRung = rung
+		}
+		newSink(cmd).JSONResult(receipt)
 	} else {
 		fmt.Fprintf(cmd.OutOrStdout(), "Opened operator tab (window %q).\n", operatorWindowName)
 	}
 
-	// The kickoff rides the provider's invocation syntax — a codex operator
-	// gets `$fab-operator`, claude gets the canonical `/fab-operator`.
-	kickoff := riff.RenderSkillRef(agent.SkillPrefix, operatorKickoffPrompt)
+	kickoff := operatorKickoff(agent)
 
 	// Typed-kickoff delivery is best-effort: the window and its agent exist
 	// either way, so a delivery miss degrades to telling the user exactly what
-	// to paste — never a non-zero exit.
-	if deliverErr := deliverAgentKickoff(parent, operatorDeliverFn, serverLabel, paneID, kickoff, operatorDeliverDeadline, operatorCmdTimeout); deliverErr != nil {
+	// to paste — never a non-zero exit. Server mode waits through walls (the
+	// invoker is not watching the pane; a trust dialog the user clears from the
+	// drawer should not end the wait) under the longer deadline; the
+	// interactive path stays fail-fast — the human is looking at the pane.
+	// IsGone lets a pane that dies mid-wait end the wait promptly instead of
+	// riding out the full deadline as a stale parked/timeout result.
+	deliverOpts := inject.ReadyOpts{Deadline: operatorDeliverDeadline, IsGone: isPaneGoneErr}
+	if serverMode {
+		deliverOpts = inject.ReadyOpts{Deadline: operatorServerDeliverDeadline, WaitThroughWalls: true, IsGone: isPaneGoneErr}
+	}
+	if deliverErr := deliverAgentKickoff(parent, operatorDeliverFn, serverLabel, paneID, kickoff, deliverOpts, operatorCmdTimeout); deliverErr != nil {
 		fmt.Fprintf(cmd.ErrOrStderr(), "run-kit operator: could not deliver the kickoff prompt (%v) — paste this into the operator agent yourself:\n  %s\n", deliverErr, kickoff)
+		// The machine-readable form of the miss is one stderr kickoff: line in
+		// EVERY mode — the cron respawn argv carries no --json and reads it
+		// from the combined-output tail, and the daemon's post-receipt log
+		// parses the --json run's stderr; stdout stays exactly one JSON
+		// document under --json. prompt and dir are Go-quoted (%q) so a
+		// path or prompt containing spaces or " dir=" stays one field.
+		fmt.Fprintf(cmd.ErrOrStderr(), "kickoff: undelivered reason=%s prompt=%q dir=%q\n", kickoffReason(deliverErr), kickoff, windowDir)
 	}
 	return nil
 }
 
-// seedOperatorTick idempotently seeds the server's operator-tick cron entry
-// (docs/specs/cron.md § Cron State's operator-tick example) so the cron
-// backstop exists on every server that has ever opened an operator. The
-// idempotency key is the role target — re-seeding after a user's edit (mute,
-// renamed, hand-tuned bounds) leaves the entry untouched apart from the
-// EnsureRoleEntry narrow upgrade (an empty respawn argv is filled from the
-// spec). Best-effort: any failure is one stderr warning, never a non-zero exit
-// — opening the operator tab is the command's job.
-func seedOperatorTick(cmd *cobra.Command, slug string) {
-	warn := func(err error) {
-		fmt.Fprintf(cmd.ErrOrStderr(), "run-kit operator: could not seed the operator-tick cron entry: %v\n", err)
-	}
-	if !cron.ValidSlug(slug) {
-		warn(fmt.Errorf("invalid server slug %q", slug))
-		return
-	}
-	dir, err := cronDir()
+// operatorKickoff picks the text typed into the booted operator agent. When
+// the operator skill copy the agent's harness reads is rk-owned (the claude
+// copy for a claude launcher, the harness-neutral ~/.agents copy otherwise),
+// it is the /operator invocation in the provider's syntax — a codex operator
+// gets `$operator`. Otherwise (never set up, a user's own `operator` skill at
+// that path, or no home directory) it is operatorKickoffFallback, which loads
+// the same chat skill without the placed file.
+func operatorKickoff(agent riff.ResolvedAgent) string {
+	home, err := os.UserHomeDir()
 	if err != nil {
-		warn(err)
-		return
+		return operatorKickoffFallback
 	}
-	if _, _, err := cron.EnsureRoleEntry(dir, slug, operatorTickEntrySpec()); err != nil {
-		warn(err)
+	if !operatorSkillOwned(operatorSkillPath(home, riff.LauncherCommandName(agent.Launcher) == "claude")) {
+		return operatorKickoffFallback
 	}
-}
-
-// operatorTickEntrySpec builds the seeded entry with the spec's fixed
-// operator-tick field values (backoff 60s→30m, wake on server-scoped
-// agent-state-change held 60s after the entry's own delivery — an edge that
-// lands right after a tick waits for the poll after next, never lost —
-// role:operator target, immediate delivery,
-// if_absent respawn with the caller-supplied argv `rk operator -L {server}` —
-// the {server} placeholder resolves to the stamped server at fire time —
-// pinned). created_by auto-captures the caller's pane + now, the same inputs
-// `rk cron add` uses inside a pane (session stays empty — agent-session
-// capture is a later wave).
-func operatorTickEntrySpec() cron.Entry {
-	return cron.Entry{
-		Name: "operator tick",
-		Schedule: cron.Schedule{
-			Kind: cron.ScheduleBackoff,
-			Min:  cron.Duration{Duration: 60 * time.Second},
-			Max:  cron.Duration{Duration: 30 * time.Minute},
-		},
-		WakeOn: &cron.WakeOn{
-			Event:    cron.WakeAgentStateChange,
-			Scope:    cron.WakeScopeServer,
-			Debounce: cron.Duration{Duration: 60 * time.Second},
-		},
-		Target:    cron.Target{Kind: cron.TargetRole, Role: cron.RoleOperator},
-		Payload:   "operator tick",
-		Deliver:   cron.DeliverImmediate,
-		IfAbsent:  cron.IfAbsentRespawn,
-		Respawn:   []string{"rk", "operator", "-L", "{server}"},
-		Pinned:    true,
-		CreatedBy: cron.CreatedBy{Pane: cronTmuxPaneFn(), At: cronNowFn().Unix()},
-	}
+	return riff.RenderSkillRef(agent.SkillPrefix, operatorKickoffPrompt)
 }
 
 // operatorServerPrefix addresses tmux calls at a named server: bare for
@@ -465,7 +541,8 @@ func createMarkedOperatorWindow(ctx context.Context, runOutput operatorRunOutput
 	// -P -F captures the new pane's id — the typed delivery's send/capture
 	// target (pane-id targeting, like window-id, is exempt from name
 	// resolution).
-	paneOut, err := runOutput(ctx, []string{"new-window", "-P", "-F", "#{pane_id}", "-c", windowDir, "-n", operatorWindowName, shellCmd}, env)
+	newWindow := []string{"new-window", "-P", "-F", "#{pane_id}", "-c", windowDir, "-n", operatorWindowName}
+	paneOut, err := runOutput(ctx, append(newWindow, shellCmd), env)
 	if err != nil {
 		return "", fmt.Errorf("tmux new-window failed: %w", err)
 	}
@@ -492,13 +569,12 @@ func createMarkedOperatorWindow(ctx context.Context, runOutput operatorRunOutput
 }
 
 // operatorDeliverFn is the delivery seam (the tutorialDeliverFn pattern):
-// production drives inject.DeliverWhenReady with the reconciled state reader;
-// tests substitute a recorder so the command path runs tmux-free.
-var operatorDeliverFn = func(ctx context.Context, engine *inject.Engine, t inject.Tmux, server, paneID, text string) (inject.Readiness, error) {
-	return inject.DeliverWhenReady(ctx, t, server, paneID, inject.Sanitize(text), true, engine, inject.ReadyOpts{
-		State:    boundedPaneAgentState,
-		Deadline: operatorDeliverDeadline,
-	})
+// production drives inject.DeliverWhenReady with the reconciled state reader
+// merged into the caller's opts (deadline and wall posture are the caller's
+// decision); tests substitute a recorder so the command path runs tmux-free.
+var operatorDeliverFn = func(ctx context.Context, engine *inject.Engine, t inject.Tmux, server, paneID, text string, opts inject.ReadyOpts) (inject.Readiness, error) {
+	opts.State = boundedPaneAgentState
+	return inject.DeliverWhenReady(ctx, t, server, paneID, inject.Sanitize(text), true, engine, opts)
 }
 
 // findOperatorWindowID scans `tmux list-windows -a -F '<id>\t<role>\t<name>'`
@@ -539,4 +615,40 @@ func operatorShellCommand(launcher, workers string) string {
 		launcher = "FAB_AGENT_WORKERS=" + workers + " " + launcher
 	}
 	return riff.SkillPaneCommand(launcher, "")
+}
+
+// validateOperatorDir gates --dir before any subprocess: the value must be an
+// absolute path to an existing directory, and the error names the failed
+// check. Pure.
+func validateOperatorDir(dir string) error {
+	if !filepath.IsAbs(dir) {
+		return fmt.Errorf("invalid --dir value %q: must be an absolute path", dir)
+	}
+	st, err := os.Stat(dir)
+	if err != nil {
+		return fmt.Errorf("invalid --dir value %q: path does not exist: %v", dir, err)
+	}
+	if !st.IsDir() {
+		return fmt.Errorf("invalid --dir value %q: not a directory", dir)
+	}
+	return nil
+}
+
+// kickoffReason maps a kickoff delivery failure to the closed reason token
+// the kickoff: stderr line carries; both deadline-shaped errors (the wait
+// expiring and the delivery context timing out) read as timeout, and anything
+// unrecognized is a send error. Pure.
+func kickoffReason(err error) string {
+	switch {
+	case errors.Is(err, inject.ErrParked):
+		return "parked"
+	case errors.Is(err, inject.ErrNarrow):
+		return "narrow"
+	case errors.Is(err, inject.ErrGone):
+		return "gone"
+	case errors.Is(err, inject.ErrNotReady), errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	default:
+		return "send-error"
+	}
 }

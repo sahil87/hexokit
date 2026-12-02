@@ -1,9 +1,9 @@
-import { useState, useMemo, memo } from "react";
+import { useState, useMemo, useCallback, useRef, memo } from "react";
 import type { ProjectSession } from "@/types";
 import type { MergedSession } from "@/contexts/optimistic-context";
 import type { RowTint } from "@/themes";
 import { UNCOLORED_SELECTED_KEY } from "@/themes";
-import { SwatchPopover } from "@/components/swatch-popover";
+import { AnchoredSwatchPopover } from "./anchored-popover";
 import { FlairOverlay } from "@/components/flair-overlay";
 import { WaitingBadge } from "@/components/waiting-badge";
 import { countWaitingWindows } from "@/lib/waiting";
@@ -11,6 +11,8 @@ import { toSafeSessionName } from "@/lib/names";
 import { abbreviateHomePath, formatDuration } from "@/lib/format";
 import { PaletteIcon, BotIcon, PlusIcon, CloseIcon, NotePencilIcon, PlugIcon } from "./icons";
 import { PopupTitleBar, PopupTitleBarSecondary } from "./popup-title-bar";
+import { AgentPresetActionRow, AgentPresetClearRow, AgentPresetLine, AgentPresetMarker } from "./agent-preset-card";
+import { AnchoredAgentPresetChooser } from "./agent-preset-chooser";
 import {
   useRowFlyout,
   useRailScrub,
@@ -79,6 +81,12 @@ type SessionRowProps = {
    *  when supplied — the consumer also gates on the server having an operator
    *  window, so no operator ⇒ no row (degrade to absent, never disabled). */
   onUpdateAnnotations?: (server: string, session: string) => void;
+  /** Clear THIS row's group agent preset. Optional (mirrors `onSpawnAgent`): the
+   *  card's Clear agent preset row renders only when supplied AND the stored
+   *  name is unknown to the preset list the UI holds. */
+  onClearAgentPreset?: (server: string, session: string) => void;
+  workspaceAgentPreset?: string;
+  onSetAgentPreset?: (server: string, session: string, name: string | null) => void;
   /** Roving-tabindex value: `0` for the single roving-focused tree row, `-1`
    *  otherwise. Defaults to `-1`. Only the two affected rows change this per
    *  arrow keypress, preserving the Wave-2 memo tree. */
@@ -130,6 +138,9 @@ function SessionRowInner({
   onWaitingBadgeClick,
   onSpawnAgent,
   onUpdateAnnotations,
+  onClearAgentPreset,
+  workspaceAgentPreset,
+  onSetAgentPreset,
   tabIndex = -1,
   ariaSetSize,
   ariaPosInSet,
@@ -138,6 +149,8 @@ function SessionRowInner({
 }: SessionRowProps) {
   const name = session.name;
   const [showColorPicker, setShowColorPicker] = useState(false);
+  const [showPresetChooser, setShowPresetChooser] = useState(false);
+  const rowAnchorRef = useRef<HTMLElement | null>(null);
   const coarse = useCoarsePointer();
   // Ghost (optimistic, mid-create) sessions get no rail and a suppressed card
   // — the window row's ghost-row rule.
@@ -192,14 +205,20 @@ function SessionRowInner({
   // fine-pointer hover/focus at the sidebar's right edge, and the coarse
   // rail's tap/scrub (`openNow`). Title + one facts line + the action rows.
   const flyout = useRowFlyout({
-    suppressed: ghost || showColorPicker,
+    suppressed: ghost || showColorPicker || showPresetChooser,
     content: ({ close }) => (
       <>
         <PopupTitleBar>
-          <PopupTitleBarSecondary>Session </PopupTitleBarSecondary>
+          <PopupTitleBarSecondary>Group </PopupTitleBarSecondary>
           {name}
         </PopupTitleBar>
         {factsLine && <span className="text-text-secondary break-words">{factsLine}</span>}
+        <AgentPresetLine
+          own={session.agent_preset}
+          workspace={workspaceAgentPreset}
+          server={server}
+          session={name}
+        />
         {showViewers && (
           <span data-testid="row-flyout-viewers" className="text-text-secondary break-words flex flex-col">
             <span>{viewers.length} viewers</span>
@@ -225,12 +244,30 @@ function SessionRowInner({
               }}
             />
           )}
+          <AgentPresetActionRow
+            own={session.agent_preset}
+            workspace={workspaceAgentPreset}
+            server={server}
+            session={name}
+            onAction={onSetAgentPreset ? () => {
+              close();
+              setShowPresetChooser(true);
+            } : undefined}
+          />
           {onSpawnAgent && (
             <CardActionRow
               icon={<BotIcon />}
               label="Spawn agent…"
               testid="row-flyout-spawn-action"
               onClick={() => onSpawnAgent(server, name)}
+            />
+          )}
+          {session.agent_preset && onClearAgentPreset && (
+            <AgentPresetClearRow
+              name={session.agent_preset}
+              server={server}
+              session={name}
+              onClear={() => onClearAgentPreset(server, name)}
             />
           )}
           {onUpdateAnnotations && (
@@ -250,7 +287,7 @@ function SessionRowInner({
           />
           <CardActionRow
             icon={<CloseIcon />}
-            label="Kill session"
+            label="Kill group"
             hint="confirms first"
             danger
             testid="row-flyout-kill-action"
@@ -303,6 +340,14 @@ function SessionRowInner({
     return undefined;
   }, [isSessionDropTarget, tint]);
 
+  const setRowRefs = useCallback(
+    (node: HTMLElement | null) => {
+      flyout.setReference(node);
+      rowAnchorRef.current = node;
+    },
+    [flyout.setReference],
+  );
+
   return (
     <div
       // W3C-APG tree node (level 1). `aria-expanded` mirrors the chevron's own
@@ -330,8 +375,10 @@ function SessionRowInner({
       // The row carries NO left padding: the collapse chevron is the gutter,
       // occupying the same left column as the window row's marker well (see
       // the chevron below).
-      className={`flex items-center justify-between group${ghost ? "" : " coarse:pr-[56px]"} relative${tint ? "" : " hover:bg-bg-card/50"} transition-colors${isDragSource ? " opacity-50" : ""}`}
-      draggable={draggable}
+      className={`flex items-center justify-between group${ghost ? "" : " coarse:pr-[56px]"} relative${tint ? "" : " hover:bg-bg-chrome-raised"} transition-colors${isDragSource ? " opacity-50" : ""}`}
+      // Suspended while renaming so a pointer drag in the input selects text
+      // instead of dragging the row (the window row's guard).
+      draggable={draggable && editingSession !== session.name}
       onDragStart={
         onDragStart
           ? (e) => {
@@ -359,7 +406,7 @@ function SessionRowInner({
       // placement "right" → the sidebar's right edge; the coarse card's
       // bottom-start. getReferenceProps CHAINS the card's hover/focus wiring
       // with the row's own tint mouse-enter/leave (floating-ui merges them).
-      ref={flyout.setReference}
+      ref={setRowRefs}
       {...flyout.getReferenceProps({
         onMouseEnter: tint ? (e) => { (e.currentTarget as HTMLElement).style.backgroundColor = tint.hover; } : undefined,
         onMouseLeave: tint ? (e) => { (e.currentTarget as HTMLElement).style.backgroundColor = tint.base; } : undefined,
@@ -421,7 +468,7 @@ function SessionRowInner({
               onClick={(e) => e.stopPropagation()}
               onMouseDown={(e) => e.stopPropagation()}
               className="text-xs font-medium bg-transparent border border-accent-green rounded px-0.5 outline-none truncate w-full"
-              aria-label="Rename session"
+              aria-label="Rename group"
             />
           ) : (
             <span className="font-medium truncate">
@@ -429,6 +476,7 @@ function SessionRowInner({
             </span>
           )}
         </button>
+        <AgentPresetMarker name={session.agent_preset} />
         {/* Attached-viewer count chip (informational, neutral — the muted
             sibling of WaitingBadge's geometry WITHOUT the signal-yellow
             attention treatment): shown only at ≥2 sized viewers. Display-only
@@ -458,6 +506,25 @@ function SessionRowInner({
               : undefined
           }
         />
+        {/* Per-group `+` — visible at rest (creation is a primary action, so
+            this control deliberately skips the hover-reveal contract): ~70%
+            ink on fine pointers, full ink on coarse. The 22/36px box is the
+            chevron's, the shared row-icon geometry. Instant create-tab into
+            THIS group; ghost rows have no group to create into yet. */}
+        {!ghost && (
+          <button
+            type="button"
+            data-testid="session-row-create"
+            aria-label={`New tab in ${name}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onCreateWindow(server, name);
+            }}
+            className="shrink-0 flex items-center justify-center min-w-[22px] min-h-[24px] coarse:min-w-[36px] coarse:min-h-[36px] text-text-secondary opacity-70 hover:opacity-100 hover:text-text-primary coarse:opacity-100 transition-colors"
+          >
+            <PlusIcon />
+          </button>
+        )}
       </div>
       {/* Right-edge status rail — COARSE pointers, non-ghost rows only
           (260817-ve5m): the SAME 56px recessed inset band the window row
@@ -489,22 +556,36 @@ function SessionRowInner({
         </span>
       )}
       {showColorPicker && onColorChange && (
-        <div className="absolute right-0 top-full z-50">
-          <SwatchPopover
-            selectedColor={sessionColor}
-            rowName={name}
-            // Selection does NOT close (the picker's dismissal contract).
-            onSelect={(c) => onColorChange(server, name, c)}
-            selectedFlair={session.flair}
-            onSelectFlair={
-              onFlairChange
-                ? (f) => onFlairChange(server, name, f === "" ? null : f)
-                : undefined
-            }
-            onClose={() => setShowColorPicker(false)}
-          />
-        </div>
+        // Portalled and anchored at the row's bottom-right: the picker is
+        // wider than a row in a narrow sidebar, and the tree's scroller
+        // would clip an in-row popover.
+        <AnchoredSwatchPopover
+          anchorRef={rowAnchorRef}
+          selectedColor={sessionColor}
+          rowName={name}
+          // Selection does NOT close (the picker's dismissal contract).
+          onSelect={(c) => onColorChange(server, name, c)}
+          selectedFlair={session.flair}
+          onSelectFlair={
+            onFlairChange
+              ? (f) => onFlairChange(server, name, f === "" ? null : f)
+              : undefined
+          }
+          onClose={() => setShowColorPicker(false)}
+        />
       )}
+      <AnchoredAgentPresetChooser
+        open={showPresetChooser && Boolean(onSetAgentPreset)}
+        kind="Group"
+        entityName={name}
+        own={session.agent_preset}
+        workspace={workspaceAgentPreset}
+        server={server}
+        session={name}
+        anchorRef={rowAnchorRef}
+        onPick={(value) => onSetAgentPreset?.(server, name, value)}
+        onClose={() => setShowPresetChooser(false)}
+      />
       {/* The session card — portalled to document.body, mounted ONLY while
           open (the shared shell's perf contract). */}
       {flyout.card}

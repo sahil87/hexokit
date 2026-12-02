@@ -26,13 +26,13 @@ var tabColorCmd = &cobra.Command{
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runTabOptionSet(cmd, args, tmux.ColorOption, tabColorOffFlag,
-			func(v string) (string, string) {
+			storedOptionOp(tmux.ColorOption, func(v string) (string, string) {
 				if msg := validate.ValidateColorValue(v); msg != "" {
 					return "", msg
 				}
 				normalized, _ := validate.NormalizeColorValue(v)
 				return normalized, ""
-			})
+			}))
 	},
 }
 

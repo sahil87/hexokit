@@ -6,6 +6,7 @@ import {
   readStoredView,
   windowViewStorageKey,
   type ViewName,
+  type ViewWindow,
 } from "@/lib/window-view";
 import {
   availableSurfaces,
@@ -14,29 +15,48 @@ import {
   type SurfaceName,
 } from "@/lib/right-panel";
 import {
+  codeRootFollowTarget,
   codeRootFor,
   codeRootSeed,
 } from "@/lib/code-folder-latch";
 import {
   addSurface,
+  applyTemplate,
+  availableTiles,
+  bareLeaves,
   closeSurface,
+  cycleTemplate,
   effectiveLayout,
+  leafIds,
+  leaves,
   legacyTranslationDecision,
+  openTileKinds,
+  parseLayoutTree,
   promote,
+  readStoredSizes,
   readStoredZoom,
-  serializeLayout,
-  swapWithNext,
+  serializeLayoutTree,
+  slotOrder,
+  swapDirectional,
+  toggleSurface,
   translateLegacyParams,
   writeStoredZoom,
+  zoomLeafKind,
   type Layout,
+  type Rect,
   type SurfaceKind,
+  type SwapDirection,
+  type TemplateName,
 } from "@/lib/surface-layout";
-import { hasReclaimableMatch, shouldSuppressChord, withShortcutHints, formatCombo } from "@/lib/keybindings";
-import { requestOperatorConsole, findOperatorWindow, resolveConsoleServer } from "@/lib/operator-console";
+import { parseLeafAddress, pruneDeadLeaves } from "@/lib/layout-tree";
+import { parsePopLeaf, popoutTitle, popoutToggleAction, popoutToggleTarget, readPopped, reducePopped, writePopped, type TabPopoutSeam } from "@/lib/popout";
+import { focusPopoutWindow, openPopoutWindow, popoutFailureMessage, usePoppedSet, usePopoutPresence, usePopoutRegistry } from "@/hooks/use-popout";
+import { focusIsEngaged, hasReclaimableMatch, shouldSuppressChord, withShortcutHints, formatCombo } from "@/lib/keybindings";
+import { requestQuakeTerminal, findOperatorWindow, resolveQuakeServer } from "@/lib/quake-terminal";
 import { WEB_FIND_OPEN_EVENT } from "@/lib/find-in-page";
 import { TERMINAL_FIND_OPEN_EVENT } from "@/lib/terminal-find";
 import { EXPORT_EVENT, type ExportAction } from "@/lib/terminal-export";
-import { WEB_ADDRESS_FOCUS_EVENT, WEB_OPEN_EXTERNAL_EVENT } from "@/lib/web-url";
+import { WEB_ADDRESS_FOCUS_EVENT, WEB_INSPECT_EVENT, WEB_OPEN_EXTERNAL_EVENT } from "@/lib/web-url";
 import { WEB_ZOOM_EVENT } from "@/lib/web-zoom";
 import { isMacroActionId, type MacroAction } from "@/lib/macros";
 import { useKeybindings } from "@/hooks/use-keybindings";
@@ -45,7 +65,7 @@ import { useMacros } from "@/hooks/use-macros";
 import { ChromeProvider, useChromeState, useChromeDispatch, SIDEBAR_WIDTH_BOUNDS } from "@/contexts/chrome-context";
 import { ZenProvider, useZenState, useZenDispatch, zenApplies } from "@/contexts/zen-context";
 import { FocusedTerminalProvider } from "@/contexts/focused-terminal-context";
-import { TopBarSlotProvider, useTopBarSlot, useTopBarNotFound, useRegisterTopBarSlot } from "@/contexts/top-bar-slot-context";
+import { TopBarSlotProvider, useTopBarSlot, useTopBarPopout, useTopBarPopoutTitle, useRegisterTopBarSlot, useRegisterTopBarPopout, useRegisterTopBarPopoutTitle } from "@/contexts/top-bar-slot-context";
 import { FocusedPaneProvider } from "@/contexts/focused-pane-context";
 import { computeKillRedirect } from "@/lib/navigation";
 import {
@@ -55,7 +75,7 @@ import {
 } from "@/lib/last-window-per-server";
 import { deriveEffectiveSessionOrder, computeMoveOrder, computeWindowMoveTarget } from "@/lib/palette/move";
 import { buildViewActions } from "@/lib/palette/view";
-import { buildLayoutActions, buildTileSwitchActions } from "@/lib/palette/layout";
+import { buildLayoutActions, buildTileSwitchActions, type BringWindow } from "@/lib/palette/layout";
 import { buildGuiActions, type GuiPaletteAction } from "@/lib/palette/gui";
 import { closestAspectPreset } from "@/lib/gui-geometry";
 import { buildDesktopPaletteRows } from "@/lib/gui-desktop";
@@ -68,6 +88,8 @@ import {
   readGuiZoom,
   readGuiHidpi,
   readGuiKeyBarVisible,
+  readGuiToolbarVisible,
+  readGuiCapture,
   stepGuiZoom,
   writeGuiPointerMode,
   writeGuiQuality,
@@ -76,12 +98,16 @@ import {
   writeGuiZoom,
   writeGuiHidpi,
   writeGuiKeyBarVisible,
+  writeGuiToolbarVisible,
+  writeGuiCapture,
   type GuiPointerMode,
   type GuiQuality,
   type GuiZoom,
 } from "@/lib/gui-posture";
+import { readWebCapture, writeWebCapture } from "@/lib/web-capture";
 import { GUI_SEND_KEY_MIRROR_REFUSAL, sendKeyChord, type KeyChord } from "@/lib/gui-send-key";
 import { buildZenActions } from "@/lib/palette/zen";
+import { buildCodeActions } from "@/lib/palette/code";
 import { resolveZenToggle } from "@/lib/zen-mode";
 import { buildStatusRefreshAction } from "@/lib/palette/status-refresh";
 import { buildPinActions } from "@/lib/palette/pin";
@@ -92,6 +118,7 @@ import {
   buildSelectionSendPromptAction,
   batchToast,
   executeSelectionBatch,
+  executeSelectionMove,
 } from "@/lib/palette/selection";
 import { singleSelectedServer } from "@/lib/selection";
 import { useSelectionStore } from "@/store/selection-store";
@@ -99,11 +126,17 @@ import { buildServerKillActions } from "@/lib/palette/server-kill";
 import { buildServerProtectActions } from "@/lib/palette/server-protect";
 import { buildServerAdoptActions } from "@/lib/palette/server-adopt";
 import { buildServerSetColorAction } from "@/lib/palette/server-color";
+import { buildAgentPresetActions } from "@/lib/palette/agent-preset";
+import { loadGroupAgentPresets, loadMachineAgentPresets } from "@/lib/agent-presets";
+import { useMachineAgentPresets } from "@/hooks/use-machine-agent-presets";
 import { buildShellServerActions } from "@/lib/palette/shell";
-import { canCloseShellWindow, canNewShellWindow, closeShellWindow, isShell, newShellWindow, switchShellServer } from "@/lib/shell";
+import { buildWebEngineActions, buildWebInspectActions } from "@/lib/palette/web-engine";
+import { canCloseShellWindow, canNewShellWindow, canShellPopout, canShellWeb, closeShellWindow, isShell, newShellWindow, switchShellServer } from "@/lib/shell";
+import { WEB_NATIVE_ENGINE_DEFAULT, WEB_NATIVE_ENGINE_PREF_KEY, selectWebEngineKind } from "@/lib/web-engine-pref";
 import { ShellTitlebarStrip } from "@/components/desktop-shell/titlebar-strip";
 import { ShellAccentReporter } from "@/components/desktop-shell/accent-reporter";
 import { ShellBadgeReporter } from "@/components/desktop-shell/badge-reporter";
+import { ShellNameplateReporter } from "@/components/desktop-shell/nameplate-reporter";
 import { useShellServers } from "@/hooks/use-shell-servers";
 import { readLastPinnedBoard } from "@/lib/last-pinned-board";
 import { buildOpenActions, buildOpenLastUsedAction, buildOpenPrAction } from "@/lib/palette/open";
@@ -131,13 +164,19 @@ import {
   getMaskState,
   isMaskExemptKey,
   isRedundantSwitch,
-  isSamePendingTarget,
-  postConfirmsSwitch,
-  resolvePendingSwitchPost,
-  resolvePendingSwitchVerdict,
-  type SwitchPostOutcome,
-  type PendingSwitchTarget,
 } from "@/lib/window-transition";
+import {
+  CONFIRMATION_WINDOW_MS,
+  onDeadline,
+  onPostSettled,
+  onSnapshot,
+  overlayTargets,
+  startOverlay,
+  type OverlayEndReason,
+  type OverlayTransition,
+  type SwitchOverlay,
+  type SwitchPostOutcome,
+} from "@/lib/switch-overlay";
 import { ThemeProvider, useTheme, useThemeActions } from "@/contexts/theme-context";
 import { InstanceAccentProvider, useInstanceAccent } from "@/contexts/instance-accent-context";
 import { InstanceNameProvider, useInstanceName } from "@/contexts/instance-name-context";
@@ -149,27 +188,40 @@ import { GuiRestartDialog } from "@/components/gui-restart-dialog";
 import type { GuiSurfaceCommands } from "@/components/gui-surface";
 import { windowIdToUrlSegment } from "@/lib/router-url";
 import { ServerDialogsProvider, useServerDialogs } from "@/contexts/server-dialogs-context";
+import { NewSheetProvider, useNewSheet } from "@/contexts/new-sheet-context";
 import { PaletteActionsProvider, usePaletteActions, usePaletteActionsApi, usePaletteGlobals, useRegisterPaletteActions } from "@/contexts/palette-actions-context";
 import { ServerDialogs } from "@/components/server-dialogs";
+import { NewSheetHost } from "@/components/new-sheet-host";
 import { useGlobalPaletteActions } from "@/hooks/use-global-palette-actions";
+import { useTopBarMode } from "@/hooks/use-top-bar-mode";
+import { ScreenBreakController } from "@/components/screen-break";
+import { registerGlass } from "@/lib/screen-break-store";
 import { SessionProvider } from "@/contexts/session-context";
 import { ToastProvider } from "@/components/toast";
 import { OptimisticProvider } from "@/contexts/optimistic-context";
 import { useDialogState } from "@/hooks/use-dialog-state";
+import { useOccludes } from "@/hooks/use-occludes";
+import { useSplitPane } from "@/hooks/use-split-pane";
 import { useRecentlyClosed, buildReopenWindowAction, pushRecentlyClosed, popRecentlyClosed } from "@/hooks/use-recently-closed";
 import { useSessionsScope } from "@/hooks/use-sessions-scope";
 import { useIsMobile } from "@/hooks/use-is-mobile";
+import { useSidebarSectionVisible } from "@/hooks/use-sidebar-sections";
+import { useLocalStorageBoolean } from "@/hooks/use-local-storage-boolean";
 import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { TopBar, type TopBarMode } from "@/components/top-bar";
 import { useVisualViewport } from "@/hooks/use-visual-viewport";
 import { Shell } from "@/components/shell/shell";
 import { Sidebar } from "@/components/sidebar";
 import { HeadsetIcon } from "@/components/sidebar/icons";
-import { canRequestWindowOperatorAction } from "@/components/sidebar/row-flyout-card";
+import { PANE_PANEL_OPEN_STORAGE_KEY, PANE_PANEL_DEFAULT_OPEN } from "@/components/sidebar/status-panel";
+import { canFixTabName, canRequestWindowOperatorAction } from "@/components/sidebar/row-flyout-card";
+import { buildForkWindowActions } from "@/lib/palette/fork";
 import { SurfaceLayout } from "@/components/surface-layout";
-import { CronList } from "@/components/cron-list";
-import { CronLog } from "@/components/cron-log";
+import { PoppedOutPlaceholder, PopoutEnded, type PoppedLeafRow } from "@/components/popout-states";
+import type { CodeTileCommands } from "@/components/surface-layout";
+import { CronConsole } from "@/components/cron-console";
 import { CronStaleBanner } from "@/components/cron-stale-banner";
+import { OperatorActivity } from "@/components/operator-activity";
 import { WatchedTasks } from "@/components/watched-tasks";
 import { TerminalActivityTabs } from "@/components/terminal-activity-tabs";
 import { BottomBar } from "@/components/bottom-bar";
@@ -185,6 +237,7 @@ import {
   focusMemoryKey,
   isGuardArmed,
   recallFocus,
+  type FocusKind,
 } from "@/lib/focus-memory";
 import type { PaletteAction } from "@/components/command-palette";
 import { Dialog } from "@/components/dialog";
@@ -194,10 +247,13 @@ import { SessionTiles } from "@/components/session-tiles/session-tiles";
 import { TmuxCommandsDialog } from "@/components/tmux-commands-dialog";
 import { LogoSpinner } from "@/components/logo-spinner";
 import type { ServerInfo, SelectWindowResult } from "@/api/client";
+import type { ProjectSession, WindowInfo } from "@/types";
 
-import { selectWindow, createSession, createWindow, splitWindow, closePane, killWindow, moveWindow, moveWindowToSession, reloadTmuxConfig, initTmuxConf, setWindowColor as setWindowColorApi, setWindowMarker as setWindowMarkerApi, setWindowRole, setWindowNote, setWindowOptions, setSessionColor as setSessionColorApi, setSessionOrder, setServerOrder, setServerColor as setServerColorApi, setServerProtected, sendToWindow, sendOperatorRequest, sendServerOperatorRequest, refreshStatus, isInfraServer, spawnRiff, forkWindow, sortSessionWindows, addWebTab, selectWebTab, removeWebTab, moveWebTab, reopenClosedWindow, dismissClosedWindow, resumeClosedWindow, muteCron, pinCron, deleteCron, postSettings, restartGui, launchGuiApp, getSettingsEntries, fetchGuiStatus, resizeGui, fetchCodeBridge, DAEMON_SERVER, ApiError, HttpError, type SortWindowsBy, type CronEntry } from "@/api/client";
+import { selectWindow, createWindow, closePane, killWindow, moveWindow, moveWindowToSession, reloadTmuxConfig, initTmuxConf, setWindowColor as setWindowColorApi, setWindowMarker as setWindowMarkerApi, setWindowRole, setWindowNote, setWindowOptions, borrowLayout, returnLayout, setSessionColor as setSessionColorApi, setSessionOrder, setServerOrder, setServerColor as setServerColorApi, setServerProtected, setSessionAgentPreset as setSessionAgentPresetApi, setServerAgentPreset as setServerAgentPresetApi, setWindowAgentPreset as setWindowAgentPresetApi, sendToWindow, sendOperatorRequest, sendServerOperatorRequest, refreshStatus, isInfraServer, spawnRiff, sortSessionWindows, addWebTab, selectWebTab, removeWebTab, moveWebTab, reopenClosedWindow, dismissClosedWindow, resumeClosedWindow, muteCron, pinCron, deleteCron, postSettings, restartGui, launchGuiApp, getSettingsEntries, fetchGuiStatus, resizeGui, fetchCodeBridge, restartCodeServer, DAEMON_SERVER, ApiError, HttpError, type SortWindowsBy, type CronEntry } from "@/api/client";
 import { useCronData } from "@/hooks/use-cron";
 import { buildCronActions, type CronActionHandlers } from "@/lib/palette/cron";
+import { buildDataTableActions } from "@/lib/palette/data-table";
+import { useMountedDataTables } from "@/components/data-table";
 import { ServerWatchedZone } from "@/components/server-watched-zone";
 import { CronCreateDialog } from "@/components/cron-create-dialog";
 import { buildWebTabActions } from "@/lib/palette/web-tabs";
@@ -206,14 +262,16 @@ import { buildSessionSortActions } from "@/lib/palette/sort";
 import { useBoards } from "@/hooks/use-boards";
 import { useWindowPins } from "@/hooks/use-window-pins";
 import { usePinActions } from "@/hooks/use-pin-actions";
+import { useCreateGroup } from "@/hooks/use-create-group";
+import { deriveSheetName } from "@/lib/new-sheet";
+import { useCreateTab } from "@/hooks/use-create-tab";
 import {
-  deriveNameFromPath,
   finalizeSafeName,
   toSafeSessionName,
   toSafeWindowName,
 } from "@/lib/names";
 import { useSessionContext, useCodeServer, useCurrentServerFromRoute, useGui } from "@/contexts/session-context";
-import { useOptimisticContext, useMergedSessions } from "@/contexts/optimistic-context";
+import { useMergedSessions } from "@/contexts/optimistic-context";
 import { useOptimisticAction } from "@/hooks/use-optimistic-action";
 import { useCodeWorkspace } from "@/hooks/use-code-workspace";
 import { useToast } from "@/components/toast";
@@ -222,10 +280,10 @@ import { useBrowserTitle } from "@/hooks/use-browser-title";
 import { usePushSubscription } from "@/hooks/use-push-subscription";
 import { useShellNotifications } from "@/hooks/use-shell-notifications";
 import { useWindowStore } from "@/store/window-store";
+import { useForkWindow } from "@/hooks/use-fork-window";
 
 const CommandPalette = lazy(() => import("@/components/command-palette").then(m => ({ default: m.CommandPalette })));
 const ThemeSelector = lazy(() => import("@/components/theme-selector").then(m => ({ default: m.ThemeSelector })));
-const CreateSessionDialog = lazy(() => import("@/components/create-session-dialog").then(m => ({ default: m.CreateSessionDialog })));
 const SessionNamePrompt = lazy(() => import("@/components/session-name-prompt").then(m => ({ default: m.SessionNamePrompt })));
 const GuiGeometryPrompt = lazy(() => import("@/components/gui-geometry-prompt").then(m => ({ default: m.GuiGeometryPrompt })));
 const GuiSendKeyPrompt = lazy(() => import("@/components/gui-send-key-prompt").then(m => ({ default: m.GuiSendKeyPrompt })));
@@ -234,8 +292,8 @@ const SpawnAgentDialog = lazy(() => import("@/components/spawn-agent-dialog").th
 const OperatorComposeDialog = lazy(() => import("@/components/operator-compose-dialog").then(m => ({ default: m.OperatorComposeDialog })));
 const SwatchPopover = lazy(() => import("@/components/swatch-popover").then(m => ({ default: m.SwatchPopover })));
 const SettingsDialog = lazy(() => import("@/components/settings-dialog").then(m => ({ default: m.SettingsDialog })));
-const OperatorConsole = lazy(() => import("@/components/operator-console").then(m => ({ default: m.OperatorConsole })));
-const OperatorConsoleTongue = lazy(() => import("@/components/operator-console").then(m => ({ default: m.OperatorConsoleTongue })));
+const QuakeTerminal = lazy(() => import("@/components/quake-terminal").then(m => ({ default: m.QuakeTerminal })));
+const QuakeTerminalTongue = lazy(() => import("@/components/quake-terminal").then(m => ({ default: m.QuakeTerminalTongue })));
 
 const { min: SIDEBAR_MIN_WIDTH, max: SIDEBAR_MAX_WIDTH } = SIDEBAR_WIDTH_BOUNDS;
 
@@ -254,29 +312,7 @@ function keyboardLock(): { lock(): Promise<void>; unlock(): void } | undefined {
  * -2 through -10; beyond that appends -11 (best-effort).
  */
 function deriveInstantSessionName(cwd: string | undefined, existingNames: string[]): string {
-  const base = (cwd ? deriveNameFromPath(cwd) : "") || "session";
-  const nameSet = new Set(existingNames);
-  if (!nameSet.has(base)) return base;
-  for (let i = 2; i <= 10; i++) {
-    const candidate = `${base}-${i}`;
-    if (!nameSet.has(candidate)) return candidate;
-  }
-  return `${base}-11`;
-}
-
-/**
- * Raw (unsanitized) basename of a filesystem path — the last non-empty path
- * segment. Used as the optimistic ghost-window label so it matches what tmux
- * will name an unnamed window (tmux's `#{b:pane_current_path}` uses the raw
- * basename, NOT the tmux-safe sanitization `deriveNameFromPath` applies).
- * Falls back to "window" when no basename is derivable.
- */
-function rawBasename(cwd: string | undefined): string {
-  if (!cwd) return "window";
-  const trimmed = cwd.replace(/\/+$/, "");
-  if (trimmed === "") return "window";
-  const segment = trimmed.split("/").pop() ?? "";
-  return segment || "window";
+  return deriveSheetName("group", cwd ?? "", existingNames);
 }
 
 /** Root wrapper — provides theme, chrome, session, focused-terminal, and
@@ -367,7 +403,9 @@ export function AppLayout() {
     // `ServerDialogs` reads `SessionContext` (RootWrapper, above all of this).
     <SettingsDialogProvider>
       <ServerDialogsProvider>
-        <AppLayoutContent />
+        <NewSheetProvider>
+          <AppLayoutContent />
+        </NewSheetProvider>
       </ServerDialogsProvider>
     </SettingsDialogProvider>
   );
@@ -423,9 +461,9 @@ function AppLayoutContent() {
 
   // Instance accent (1etw): a 2px stripe across the top of the persistent top
   // bar plus a subtle wash behind it — the "which run-kit instance is this"
-  // color channel (server colors own the sidebar). Both hexes are theme-derived
-  // (contrast-guarded stripe, ~6.5% background blend wash); nothing renders
-  // until an accent is resolved.
+  // color channel (server colors own the sidebar). The stripe is the fixed cell
+  // hex and the ~6.5% wash blends it into theme chrome; nothing renders until
+  // an accent is resolved.
   const { stripeHex, washHex } = useInstanceAccent();
 
   // The shortcuts surface lives in the settings dialog's Shortcuts tab now
@@ -443,12 +481,12 @@ function AppLayoutContent() {
   useKeybindingDispatch({
     "new-app-window": canNewShellWindow() ? () => void newShellWindow() : undefined,
     "close-app-window": canCloseShellWindow() ? () => void closeShellWindow() : undefined,
-    // The operator console chord works from everywhere the SPA runs (Host,
+    // The quake terminal chord works from everywhere the SPA runs (Host,
     // Server, Terminal, Board) — same every-route reasoning as the app-window
     // pair. On desktop the machine steps rest→focused→open→rest; on mobile
     // the seam navigates to the operator window's terminal route. The
-    // layout-mounted console owns the fork, this only dispatches.
-    "operator-console": () => requestOperatorConsole({ action: "toggle" }),
+    // layout-mounted quake terminal owns the fork, this only dispatches.
+    "quake-terminal": () => requestQuakeTerminal({ action: "toggle" }),
   });
 
   // Zen hide seam (260820-o8cr R2): the zen flag crosses the root-layout
@@ -469,7 +507,13 @@ function AppLayoutContent() {
       break;
     }
   }
-  const hideTopBar = zenActive && zenWindowParam !== undefined;
+  // The popout posture (AppShell publishes it through the slot context): the
+  // `?pop=` terminal-route window renders chrome-less — no top bar, no quake
+  // drawer/tongue, no command palette (spec surface-layout.md § Verbs → Pop
+  // out; the popout's keyboard exit is closing the window).
+  const popoutChromeless = useTopBarPopout();
+  const popoutTitle = useTopBarPopoutTitle();
+  const hideTopBar = (zenActive && zenWindowParam !== undefined) || popoutChromeless;
 
   return (
     <GuiOffRequestProvider value={guiOff}>
@@ -478,6 +522,9 @@ function AppLayoutContent() {
     <div
       className="app-root flex flex-col"
       style={{ height: "var(--app-height, 100vh)" }}
+      // The glass of the screen-break eggs — the layer (a sibling below) clips
+      // and shakes this element, never a DOM-queried one.
+      ref={registerGlass}
     >
       {/* Desktop-shell chrome (260731-ofws), shell-only by `isShell()` gating
           (false in every browser and in Playwright): the titlebar strip is the
@@ -485,20 +532,25 @@ function AppLayoutContent() {
           the badge reporter mirrors the waiting-agent count to the OS dock/
           taskbar badge. The top bar below is untouched — the strip is a new
           sibling ABOVE it, not a merge. */}
-      {isShell() && <ShellTitlebarStrip />}
+      {isShell() && <ShellTitlebarStrip title={popoutChromeless ? (popoutTitle ?? undefined) : undefined} />}
       {isShell() && <ShellBadgeReporter />}
       {isShell() && <ShellAccentReporter />}
+      {isShell() && <ShellNameplateReporter />}
       {/* Plain `div`, not `header`: `TopBar` already renders its own `<header>`
           (the banner landmark), so wrapping it in a second `<header>` would
-          nest two `role="banner"` landmarks. This wrapper only owns the
+          nest two `role="banner"` landmarks. This wrapper owns the
           `shrink-0` sizing that keeps the bar at its natural height above the
-          `flex-1` content region (plus the instance-accent stripe/wash — the
-          TopBar header has no background of its own, so the wash on this
-          wrapper shows through). While zen mode applies the BAR is not
+          `flex-1` content region AND the top bar's surface paint: the
+          `bg-bg-chrome` class is the base, and the inline `washHex` (when an
+          instance accent is set) overrides it — the TopBar header has no
+          background of its own, so one element carrying class + inline wash
+          keeps the wash on top. While zen mode applies the BAR is not
           rendered (the wrapper collapses to zero height — the stripe/wash
-          above are chrome identity and stay). */}
-      <div className="shrink-0" style={washHex ? { backgroundColor: washHex } : undefined}>
-        {stripeHex && (
+          above are chrome identity and stay). In the desktop shell the strip
+          above is the identity surface, so the wash and stripe render only in
+          a browser. */}
+      <div className="shrink-0 bg-bg-chrome" style={!isShell() && washHex ? { backgroundColor: washHex } : undefined}>
+        {!isShell() && stripeHex && (
           <div aria-hidden="true" style={{ height: "2px", backgroundColor: stripeHex }} />
         )}
         {!hideTopBar && <RootTopBar />}
@@ -507,20 +559,25 @@ function AppLayoutContent() {
         <Suspense fallback={null}>
           <Outlet />
         </Suspense>
-        {/* The ONE operator-console mount — a top-bar-anchored overlay living
+        {/* The ONE quake-terminal mount — a top-bar-anchored overlay living
             inside the main area (absolute, so pages below keep their layout);
-            every entry point reaches it via the OPERATOR_CONSOLE_EVENT seam. */}
-        <Suspense fallback={null}>
-          <OperatorConsole />
-        </Suspense>
+            every entry point reaches it via the QUAKE_TERMINAL_EVENT seam.
+            Unmounted in the chrome-less popout posture. */}
+        {!popoutChromeless && (
+          <Suspense fallback={null}>
+            <QuakeTerminal />
+          </Suspense>
+        )}
         {/* The mobile standing affordance — the tongue hanging under the top
-            bar on every route (desktop's standing affordance is the omnibox).
+            bar on every route (desktop's standing affordance is the quake launcher).
             Self-gates on isMobile, hides on operator-less servers
             and on the operator window's own route; renders nothing on
             desktop. */}
-        <Suspense fallback={null}>
-          <OperatorConsoleTongue />
-        </Suspense>
+        {!popoutChromeless && (
+          <Suspense fallback={null}>
+            <QuakeTerminalTongue />
+          </Suspense>
+        )}
       </div>
       {/* The ONE settings-dialog mount (o7q8) — never duplicated per page. */}
       <Suspense fallback={null}>
@@ -530,10 +587,18 @@ function AppLayoutContent() {
     {/* The ONE server create/kill dialog mount (260811-239r) — every route's
         sidebar/palette triggers funnel through `server-dialogs-context`. */}
     <ServerDialogs />
+    {/* The ONE New-sheet mount — palette/split-button openers funnel through
+        `new-sheet-context`, like the server dialogs above. */}
+    <NewSheetHost />
     {/* The ONE (lazy) command-palette mount (260811-239r) — renders the merged
         list: the active route's registered actions first, then the global
-        groups built above. The per-route palette mounts are gone. */}
-    <LayoutCommandPalette />
+        groups built above. The per-route palette mounts are gone. Unmounted
+        in the chrome-less popout posture. */}
+    {!popoutChromeless && <LayoutCommandPalette />}
+    {/* The ONE screen-break mount — a sibling of the `.app-root` glass, never
+        inside it: a clipped/transformed ancestor would clip or re-anchor the
+        layer's fixed fragments. Renders null while idle. */}
+    <ScreenBreakController />
     {/* The ONE GUI off-confirm mount — the palette's `GUI: Turn off` and the
         settings seam's interception share it via the gui-off context. */}
     {guiOffOpen && (
@@ -568,33 +633,33 @@ function AppLayoutContent() {
  *  `PaletteActionsProvider` and read back via `usePaletteActions()`. */
 function LayoutCommandPalette() {
   const allActions = usePaletteActions();
-  // The Ask-operator fallback row's availability gate: resolve the console's
+  // The Ask-operator fallback row's availability gate: resolve the quake terminal's
   // server context (route server, else sole/last-viewed/first listed) and
   // check its sessions payload for an operator window. Servers with no
   // attached sessions slice resolve operator-less — the row is omitted, not
   // disabled.
   const { servers, sessionsByServer } = useSessionContext();
   const routeServer = useCurrentServerFromRoute();
-  // Most-recently-viewed server — the same ephemeral rule the console itself
-  // applies (operator-console.tsx); passing null here would resolve the FIRST
-  // listed server on Host/Board while the console opens on the last-viewed.
+  // Most-recently-viewed server — the same ephemeral rule the quake terminal itself
+  // applies (quake-terminal.tsx); passing null here would resolve the FIRST
+  // listed server on Host/Board while the quake terminal opens on the last-viewed.
   const lastViewedRef = useRef<string | null>(null);
   if (routeServer) lastViewedRef.current = routeServer;
-  const consoleServer = resolveConsoleServer(routeServer, servers.map((s) => s.name), lastViewedRef.current);
+  const quakeServer = resolveQuakeServer(routeServer, servers.map((s) => s.name), lastViewedRef.current);
   const hasOperator =
-    consoleServer !== null &&
-    findOperatorWindow(sessionsByServer.get(consoleServer) ?? []) !== undefined;
+    quakeServer !== null &&
+    findOperatorWindow(sessionsByServer.get(quakeServer) ?? []) !== undefined;
   const askOperator = useMemo(
     () => ({
       hasOperator,
       onAsk: (query: string) =>
-        requestOperatorConsole({
+        requestQuakeTerminal({
           action: "open",
-          server: consoleServer ?? undefined,
+          server: quakeServer ?? undefined,
           send: query,
         }),
     }),
-    [hasOperator, consoleServer],
+    [hasOperator, quakeServer],
   );
   return (
     <Suspense fallback={null}>
@@ -617,51 +682,16 @@ function LayoutCommandPalette() {
  *     already supports.
  */
 function RootTopBar() {
-  const matches = useMatches();
-  // The not-found page signals its render via context (`useSignalTopBarNotFound`
-  // in `NotFoundPage`). This MUST win over the route-param walk below: TanStack
-  // Router's fuzzy not-found handling RETAINS the partially-matched params in
-  // `useMatches()` — e.g. `/board/x/y` keeps `name=x`, so the param walk alone
-  // would derive `board` mode ("Board: x") over the not-found body. When the
-  // not-found page is what actually renders, force the minimal `host`
-  // fallback (R3/R10). (The `/$server/$window`+extra shape — `/a/b/c` — is a
-  // different arm: it renders AppShell's `ServerNotFound`, not `NotFoundPage`,
-  // so `notFound` is false there and the `server`/`terminal` mode below is kept.)
-  const notFound = useTopBarNotFound();
-
-  // Walk matches deepest-first for route params. Param NAMES are unique across
-  // the route tree (`window` only on the terminal route, `server` on the server
-  // layout, `name` on the board route), so their presence fully determines the
-  // mode — the same deepest-first param walk `SessionContext` uses for
-  // `currentServer`. The host (`/`) carries no params and resolves to the
-  // minimal `host` mode.
-  let serverParam: string | undefined;
-  let windowParam: string | undefined;
-  let boardParam: string | undefined;
-  for (let i = matches.length - 1; i >= 0; i--) {
-    const p = (matches[i]?.params ?? {}) as {
-      server?: string;
-      window?: string;
-      name?: string;
-    };
-    if (serverParam === undefined && typeof p.server === "string") serverParam = p.server;
-    if (windowParam === undefined && typeof p.window === "string") windowParam = p.window;
-    if (boardParam === undefined && typeof p.name === "string") boardParam = p.name;
-  }
-
-  let mode: TopBarMode;
-  if (notFound) mode = "host";
-  else if (boardParam !== undefined) mode = "board";
-  else if (windowParam !== undefined) mode = "terminal";
-  else if (serverParam !== undefined) mode = "server";
-  else mode = "host";
+  // Route-derived mode/params (hooks/use-top-bar-mode.ts — the one derivation
+  // shared with the New split button in the mobile drawer).
+  const { mode, serverParam, boardName } = useTopBarMode();
 
   const slot = useTopBarSlot();
 
   return (
     <TopBar
       mode={mode}
-      boardName={notFound ? undefined : boardParam}
+      boardName={boardName}
       sessions={slot?.sessions ?? []}
       currentSession={slot?.currentSession ?? null}
       currentWindow={slot?.currentWindow ?? null}
@@ -678,8 +708,6 @@ function RootTopBar() {
       server={slot?.server ?? serverParam ?? ""}
       onNavigate={slot?.onNavigate ?? (() => {})}
       onToggleSidebar={slot?.onToggleSidebar ?? (() => {})}
-      onCreateWindow={slot?.onCreateWindow ?? (() => {})}
-      onSpawnAgent={slot?.onSpawnAgent}
       paneCount={slot?.paneCount}
       serverCount={slot?.serverCount}
       waitingPaneCount={slot?.waitingPaneCount}
@@ -689,8 +717,10 @@ function RootTopBar() {
       autofit={slot?.autofit}
       onToggleAutofit={slot?.onToggleAutofit}
       surfaceToggles={slot?.surfaceToggles}
+      guiToolbar={slot?.guiToolbar}
       layout={slot?.layout}
       onApplyLayout={slot?.onApplyLayout}
+      layoutTemplatesDisabled={slot?.layoutTemplatesDisabled ?? false}
     />
   );
 }
@@ -706,15 +736,15 @@ export function ServerShell() {
 function ServerNotFound({ serverName }: { serverName: string }) {
   return (
     <div className="flex flex-col items-center justify-center h-full gap-4 bg-bg-primary">
-      <h1 className="text-xl text-text-primary">Server not found</h1>
+      <h1 className="text-xl text-text-primary">Workspace not found</h1>
       <p className="text-text-secondary">
-        No tmux server named <strong>{serverName}</strong> was found.
+        No workspace named <strong>{serverName}</strong> was found.
       </p>
       <a
         href="/"
         className="px-4 py-2 bg-bg-card border border-border rounded hover:border-text-secondary transition-colors text-text-primary"
       >
-        Go to server list
+        Go to workspace list
       </a>
     </div>
   );
@@ -729,7 +759,7 @@ function ServerWaiting({ serverName }: { serverName: string }) {
   return (
     <div className="flex flex-col items-center justify-center h-full gap-4 bg-bg-primary">
       <LogoSpinner size={48} />
-      <h1 className="text-xl text-text-primary">Creating server…</h1>
+      <h1 className="text-xl text-text-primary">Creating workspace…</h1>
       <p className="text-text-secondary">
         Waiting for <strong>{serverName}</strong>.
       </p>
@@ -841,17 +871,6 @@ function removeStorageKey(key: string): void {
 }
 
 /**
- * How long a pending window switch may stay unconfirmed before the failure
- * bounce-back fires (260715-38kg). If neither an explicit `selectWindow` POST
- * rejection nor an SSE confirmation arrives within this window, the pending
- * intent is cleared so the URL/heading bounce back to tmux's actual active
- * window (un-sticking the silent-failure limbo). A named tunable — a "few
- * seconds" per the design; trivially adjusted. This is a SINGLE per-switch
- * timer, not a polling loop (SSE remains the confirmation source).
- */
-const CONFIRMATION_WINDOW_MS = 5000;
-
-/**
  * How long the focus-restore rAF retry waits for `focusTerminalRef` to
  * register (the ref lands late in TerminalClient init, after the restore
  * effect has already run). Named tunable: 2s proved too tight under a loaded
@@ -860,6 +879,14 @@ const CONFIRMATION_WINDOW_MS = 5000;
  * stops; any user interaction abandons it earlier.
  */
 const FOCUS_RESTORE_RETRY_MS = 5000;
+
+/** Fallback sessions array for a server the snapshot map has no entry for
+ *  (e.g. an absent server on a not-found route). Module-level so every render
+ *  sees the SAME reference — a per-render `?? []` would re-key every memo and
+ *  effect downstream (`useMergedSessions` → the top-bar slot →
+ *  `useRegisterTopBarSlot`'s `setSlot` effect → provider state → re-render),
+ *  closing a render loop on missing-server routes. */
+const NO_SESSIONS: ProjectSession[] = [];
 
 function AppShell() {
   const ctx = useSessionContext();
@@ -870,13 +897,19 @@ function AppShell() {
   // here in practice. Fall back to URL params during the brief window between
   // navigation and the provider's next render with `currentServer` set.
   const server = ctx.currentServer ?? params.server ?? "";
-  const rawSessions = ctx.sessionsByServer.get(server) ?? [];
+  const rawSessions = ctx.sessionsByServer.get(server) ?? NO_SESSIONS;
   const isConnected = ctx.isConnectedByServer.get(server) ?? false;
   const servers = ctx.servers;
   const serversLoaded = ctx.serversLoaded;
   const pendingServer = ctx.pendingServer;
   const sessions = useMergedSessions(rawSessions, server);
   const { sidebarOpen, sidebarWidth, fixedWidth, composeStripEnabled, scrollLocked } = useChromeState();
+  // The restore router's `restoreFocus` is a stable callback that reads refs
+  // and module state only, so the compose preference reaches its first-visit
+  // resolver through a ref rather than a dependency that would re-key the
+  // per-window restore effect on every toggle.
+  const composeStripEnabledRef = useRef(composeStripEnabled);
+  composeStripEnabledRef.current = composeStripEnabled;
   const { setCurrentSession, setCurrentWindow, setSidebarOpen, setSidebarWidth, persistSidebarWidth, toggleFixedWidth, toggleComposeStrip } = useChromeDispatch();
   const navigate = useNavigate();
   const { addToast } = useToast();
@@ -924,7 +957,7 @@ function AppShell() {
   const effectiveWindow = currentWindow;
 
   // Surface-layout state (spec surface-layout.md): the terminal route's center
-  // is a LAYOUT of 1–3 surface tiles. The (shape, order) half is shared tab
+  // is a LAYOUT of 1–N surface tiles (offers gated by the size floor). The tree itself is shared tab
   // state — the `@rk_win_layout` window option, read from the payload via
   // `effectiveLayout` (parse + degrade, never a rewrite); every verb POSTs the
   // new value and the SSE tick repaints. The retired `?layout=`/`?view=`/
@@ -936,38 +969,17 @@ function AppShell() {
   // lib/router-url.ts) types `.view`/`.panel`/`.layout`, so no casts are
   // needed.
   const search = useSearch({ strict: false });
-  // The mobile operator route's segment gate: the segmented
-  // header and the content swap mount ONLY on a mobile viewport on the operator
-  // window's own terminal route. `tab` absent/"terminal" (or the gate false)
-  // renders the pre-existing tree byte-identically; the role is known only
-  // once the sessions payload resolves the window, so a cold `?tab=` deep link
-  // swaps in a beat after mount. The legacy `tab=activity` token is
-  // normalized to `log` by validateTerminalSearch before this read.
-  const operatorConsoleTabs = isMobile && windowParam != null && currentWindow?.role === "operator";
-  const consoleTab = operatorConsoleTabs ? (search.tab ?? "terminal") : "terminal";
-  const cronTabActive = consoleTab === "list" || consoleTab === "log";
-  const tasksTabActive = consoleTab === "tasks";
-  // Any non-terminal tab hides (never unmounts) the terminal column.
-  const terminalHidden = cronTabActive || tasksTabActive;
-  // Desktop `?tab=` handoff (the notify deep-link): the segment param
-  // is inert on desktop — the tabs above are mobile-only and the route itself
-  // has no non-terminal view — so on the operator window's terminal route the
-  // console drawer opens on that segment instead. Fires once per
-  // arrival: the param is stripped immediately so a reload does not re-open.
-  useEffect(() => {
-    if (isMobile || !windowParam || currentWindow?.role !== "operator") {
-      return;
-    }
-    if (search.tab !== "tasks" && search.tab !== "list" && search.tab !== "log") {
-      return;
-    }
-    requestOperatorConsole({ action: "open", segment: search.tab });
-    void navigate({
-      to: ".",
-      search: (prev) => ({ ...prev, tab: undefined }),
-      replace: true,
-    });
-  }, [isMobile, windowParam, currentWindow?.role, search.tab, navigate]);
+  // Popout posture (spec surface-layout.md § Verbs → Pop out): `?pop=` names
+  // the leaf a popout window renders chrome-less. This first half is
+  // grammar-only (parsePopLeaf); window existence resolves against the
+  // payload below, after windowsById.
+  const popLeaf = useMemo(
+    () =>
+      windowParam != null && search.pop !== undefined
+        ? parsePopLeaf(search.pop, windowParam)
+        : null,
+    [windowParam, search.pop],
+  );
   // The host-level code-server signal (260811-k3vp; portless since
   // 260811-a2bo) — `reachable` gates only the surface CONTENT (passed to
   // CodeSurface below); availability is gitRoot-derived (hasCode). `null` = no
@@ -983,37 +995,231 @@ function AppShell() {
     [effectiveWindow, gui],
   );
 
+  // The route server's window map (payload-derived): the read-time dead-leaf
+  // prune's live set, the palette's Bring candidates and Send Back name
+  // resolution, the borrow helper's held check, the workspace hook's
+  // cross-window root resolution, and SurfaceLayout's foreign-leaf home
+  // resolution all read from it. `@N` is unique per server.
+  const windowsById = useMemo(() => {
+    const map = new Map<string, WindowInfo>();
+    for (const s of sessions) {
+      for (const w of s.windows) map.set(w.windowId, w);
+    }
+    return map;
+  }, [sessions]);
+  // The owning session name per window — a foreign tile's TerminalClient
+  // connects under its home session and registers focus with it.
+  const sessionNameByWindowId = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const s of sessions) {
+      for (const w of s.windows) map.set(w.windowId, s.name);
+    }
+    return map;
+  }, [sessions]);
+  const liveWindowIds = useMemo<ReadonlySet<string>>(
+    () => new Set(windowsById.keys()),
+    [windowsById],
+  );
+
+  // Popout posture, payload half: the popout renders while its surface's
+  // window is LIVE (the leaf's home for a foreign leaf, else the route
+  // window), optimistically until the first payload arrives, and — once seen
+  // live — keeps its posture into the ended "Window closed" state when the
+  // window dies (it never navigates, and it never follows the opener's
+  // navigation). A grammar-valid `pop` whose window is KNOWN-absent once the
+  // payload has arrived degrades to the ordinary terminal render (the
+  // validateTerminalSearch drop-don't-error posture). "Arrived" is the first
+  // REAL sessions snapshot, never the empty slice seeded on subscribe: reading
+  // that seed as known-absent drops the posture for a render, which mounts the
+  // shared layout's tty tile (kept by hide-never-unmount) whose hidden 80×24
+  // isolated attach clamps the window for every viewer. Liveness reads the RAW
+  // snapshot for the same reason: the merged `windowsById` takes its windows
+  // from the window store, which the SSE-sync effect fills one render after
+  // the snapshot lands, so it reads a live window as absent for that render.
+  const payloadArrived = ctx.sessionsReceivedByServer.get(server) === true;
+  const rawWindowIds = useMemo(
+    () => new Set(rawSessions.flatMap((s) => s.windows.map((w) => w.windowId))),
+    [rawSessions],
+  );
+  const popWindowLive = popLeaf !== null && rawWindowIds.has(popLeaf.windowId);
+  const popKey = popLeaf !== null ? `${server}:${windowParam ?? ""}:${popLeaf.leafId}` : "";
+  const [popWindowSeen, setPopWindowSeen] = useState(false);
+  useEffect(() => {
+    setPopWindowSeen(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [popKey]);
+  useEffect(() => {
+    if (popWindowLive) setPopWindowSeen(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [popKey, popWindowLive]);
+  const popoutPosture =
+    popLeaf !== null && (popWindowLive || popWindowSeen || !payloadArrived);
+  // The ended state: the popout outlived its surface's window — the surface
+  // unmounts, the window stays open, and nothing navigates.
+  const popoutEnded = popLeaf !== null && popWindowSeen && !popWindowLive;
+  // Publish the chrome-less mode to the root layout (top bar, quake drawer,
+  // command palette drop out for the popout's lifetime).
+  useRegisterTopBarPopout(popoutPosture);
+  // The popout's presence on the rk-popout channel: `opened`/`alive`
+  // announcements, the `pagehide` sign-off, and the pop-in/close handling.
+  const popoutPresence = usePopoutPresence(
+    server,
+    windowParam ?? "",
+    popLeaf?.leafId ?? "",
+    popoutPosture,
+  );
+
+  // The operator page: the operator window's own terminal route wears the
+  // quake surface on EVERY form factor — the segmented header and the
+  // content swap mount whenever the resolved window's role is `operator`.
+  // `tab` absent/"terminal" (or the gate false) renders the pre-existing
+  // tree byte-identically; the role is known only once the sessions payload
+  // resolves the window, so a cold `?tab=` deep link swaps in a beat after
+  // mount. Never in the popout posture —
+  // the popout renders one tile chrome-less.
+  const operatorPage =
+    !popoutPosture && windowParam != null && currentWindow?.role === "operator";
+  const quakeTab = operatorPage ? (search.tab ?? "terminal") : "terminal";
+  const cronTabActive = quakeTab === "cron";
+  const tasksTabActive = quakeTab === "tasks";
+  const activityTabActive = quakeTab === "activity";
+  // Any non-terminal tab hides (never unmounts) the terminal column.
+  const terminalHidden = cronTabActive || tasksTabActive || activityTabActive;
+
   // The layout the window renders: the payload's `@rk_win_layout` value,
   // parsed and degraded (`effectiveLayout`), overlaid by the optimistic
   // `pendingLayout` while a verb's POST is in flight. `pendingLayout` is keyed
   // to the route so a window switch drops a pending write to the old window,
   // and cleared the moment the SSE record carries the written value (the
   // options handler wakes the hub, so confirmation lands in the same tick) or
-  // when the POST rejects (see `applyLayout`).
+  // when the POST rejects (see `applyLayout`). Writers always emit the TREE
+  // form, but the payload may still carry a LEGACY preset string (an
+  // agent's hand-written `set-option`), so the compare parses + serializes:
+  // the pending write settles when the payload parses to the pending tree.
   const [pendingLayout, setPendingLayout] = useState<{
     key: string;
     value: string;
   } | null>(null);
   const baseLayout = useMemo(() => effectiveLayout(effectiveWindow, gui), [effectiveWindow, gui]);
+  // True when the payload's layout parses to the pending tree (a legacy
+  // string serializes to the same tree form). An unparseable payload never
+  // settles the pending write.
+  const pendingLayoutSettled =
+    pendingLayout !== null &&
+    (() => {
+      const parsed = parseLayoutTree(effectiveWindow?.layout);
+      return parsed !== null && serializeLayoutTree(parsed) === pendingLayout.value;
+    })();
   const layout: Layout = useMemo(() => {
-    if (
+    const resolved =
       pendingLayout !== null &&
-      pendingLayout.key === `${server}:${windowParam ?? ""}` &&
-      pendingLayout.value !== effectiveWindow?.layout
-    ) {
-      return effectiveLayout({ ...effectiveWindow, layout: pendingLayout.value }, gui);
-    }
-    return baseLayout;
-  }, [pendingLayout, server, windowParam, effectiveWindow, baseLayout, gui]);
+      !pendingLayoutSettled &&
+      pendingLayout.key === `${server}:${windowParam ?? ""}`
+        ? effectiveLayout({ ...effectiveWindow, layout: pendingLayout.value }, gui)
+        : baseLayout;
+    // Dead foreign leaves drop out at READ time; the pruned tree is persisted
+    // only by the next layout write (no background writer), and the tty
+    // fallback inside pruneDeadLeaves keeps a layout from rendering empty.
+    return pruneDeadLeaves(resolved, liveWindowIds);
+  }, [pendingLayout, pendingLayoutSettled, server, windowParam, effectiveWindow, baseLayout, gui, liveWindowIds]);
   useEffect(() => {
-    if (pendingLayout !== null && pendingLayout.value === effectiveWindow?.layout) {
+    if (pendingLayoutSettled) {
       setPendingLayout(null);
     }
-  }, [pendingLayout, effectiveWindow]);
-  // The lens model's consumers (the palette `View:` actions) key off slot A:
-  // a multi-tile layout reflects slot A's surface; selecting a view collapses
-  // to `single:<view>` (see `switchView`).
-  const resolvedView: ViewName = layout.order[0];
+  }, [pendingLayoutSettled]);
+
+  // The viewer's popped set (spec surface-layout.md § Verbs → Pop out): the
+  // opener hides popped leaves for THIS viewer only (viewer localStorage +
+  // the rk-popout BroadcastChannel) and reflows over the rest; the shared
+  // `@rk_win_layout` is never written by pop-out/pop-in. Disabled in the
+  // popout window itself — it is not an opener (its sweep would otherwise
+  // judge marks against its own presence announcements). The tree argument
+  // is the FULL shared tree so marks whose leaf left the layout are pruned.
+  const { popped, popOut, popIn, focusPopout } = usePoppedSet(
+    server,
+    windowParam ?? "",
+    windowParam != null && !popoutPosture,
+    leafIds(layout),
+  );
+  // The revealed set (spec surface-layout.md § Verbs → Pop out): the popped
+  // leaf ids THIS viewer asked to see — their slots render the popped
+  // placeholder instead of being hidden. Ephemeral React state keyed per
+  // (server, @N) by the key stamp, never persisted (a reload returns to the
+  // reflowed default). An id leaves the set when its popped mark clears
+  // (pop-in, `closed`, the stale sweep, the tree prune — all flow through
+  // `popped`): the read filters to `popped` so the set is always a subset of
+  // it, and the prune effect drops the cleared ids from the stored state so a
+  // later re-pop of the same leaf never resurrects a reveal.
+  const revealedKey = `${server}:${windowParam ?? ""}`;
+  const [revealedState, setRevealedState] = useState<{ key: string; ids: string[] }>({
+    key: revealedKey,
+    ids: [],
+  });
+  const revealed = useMemo(
+    () =>
+      revealedState.key === revealedKey
+        ? revealedState.ids.filter((id) => popped.includes(id))
+        : [],
+    [revealedState, revealedKey, popped],
+  );
+  useEffect(() => {
+    setRevealedState((prev) => {
+      // A window switch resets the set outright (per (server, @N) state).
+      if (prev.key !== revealedKey) {
+        return { key: revealedKey, ids: [] };
+      }
+      return prev.ids.some((id) => !popped.includes(id))
+        ? { key: prev.key, ids: prev.ids.filter((id) => popped.includes(id)) }
+        : prev;
+    });
+  }, [revealedKey, popped]);
+  // The popped placeholder's ✕: removes the leaf from the revealed set only —
+  // never a layout close.
+  const hideRevealedPopped = useCallback((leafId: string) => {
+    setRevealedState((prev) => ({
+      key: prev.key,
+      ids: prev.ids.filter((id) => id !== leafId),
+    }));
+  }, []);
+  // The tree SurfaceLayout RENDERS: the popout's single leaf in the popout
+  // posture (keyed to the URL, never the shared layout — the popout keeps
+  // rendering its surface while the surface's window lives, even if the leaf
+  // leaves `@rk_win_layout`); the reduced tree in the opener posture (popped
+  // minus revealed — a revealed leaf stays in the tree and renders the popped
+  // placeholder in its slot); the
+  // full tree otherwise (and under the all-popped placeholder, where every
+  // tile renders hidden through the `popped` prop so their streams survive).
+  // Every shared-layout MUTATION below still computes from the full `layout`.
+  const popTree = useMemo<Layout | null>(
+    () =>
+      popLeaf !== null
+        ? { leaf: popLeaf.kind, ...(popLeaf.home !== undefined ? { home: popLeaf.home } : {}) }
+        : null,
+    [popLeaf],
+  );
+  const reducedLayout = useMemo<{ tree: Layout | null; present: string[] }>(() => {
+    if (popped.length === 0) return { tree: layout, present: [] };
+    const hidden =
+      revealed.length > 0 ? popped.filter((id) => !revealed.includes(id)) : popped;
+    return hidden.length > 0 ? reducePopped(layout, hidden) : { tree: layout, present: [] };
+  }, [layout, popped, revealed]);
+  const allPopped = popped.length > 0 && reducedLayout.tree === null;
+  const renderLayout: Layout =
+    popoutPosture && popTree !== null
+      ? popTree
+      : allPopped
+        ? layout
+        : (reducedLayout.tree ?? layout);
+  // The layoutRects seam into the mounted SurfaceLayout (the
+  // `codeCommandsRef` pattern): the desktop add/directional-swap verbs read
+  // the leaves' REAL rects through it; mobile and CLI callers use the
+  // nominal box (an absent getter ⇒ undefined ⇒ nominal).
+  const layoutRectsRef = useRef<(() => Map<string, Rect>) | null>(null);
+  // The lens model's consumers (the palette `View:` actions) key off slot A —
+  // the template's main tile (`slotOrder`), the first leaf in reading order
+  // for a custom tree: a multi-tile layout reflects slot A's surface;
+  // selecting a view collapses to the bare `<view>` leaf (see `switchView`).
+  const resolvedView: ViewName = slotOrder(layout)[0];
 
   // An external `@rk_win_layout` write (an agent's `set-option -w`, a snapshot
   // restore) repaints on the next option tick — the layout write IS the expand
@@ -1074,7 +1280,10 @@ function AppShell() {
       navigate({
         to: "/$server/$window",
         params: { server, window: windowParam },
-        search: {},
+        // `?pop=` is LIVE state (the chrome-less popout render), never a
+        // retired-param translation input — it survives the bare-route
+        // rewrite.
+        search: search.pop !== undefined ? { pop: search.pop } : {},
         replace: true,
       });
     }
@@ -1087,17 +1296,34 @@ function AppShell() {
     if (!effectiveWindow.codeRoot && codeFolder && codeFolder.trim() !== "") {
       setWindowOptions(server, windowParam, { "@rk_win_code_root": codeFolder }).catch(() => {});
     }
-  }, [server, windowParam, effectiveWindow, search.layout, search.view, search.panel, navigate]);
+  }, [server, windowParam, effectiveWindow, search.layout, search.view, search.panel, search.pop, navigate]);
 
   // Per-server last-window memory: record the viewed window against its server
   // on EVERY arrival path (sidebar click, palette, deep link, board hop, tmux
   // writeback), so a later server switch can reopen it. Write-only — no
   // navigation, and independent of the alignment guard (`hasAlignedToUrlRef`)
-  // and click-suppression window (`pendingClickRef`). No write on bare
+  // and the switch overlay. No write on bare
   // `/$server` — a stored value stays intact there.
   useEffect(() => {
     if (server && windowParam) writeLastWindow(server, windowParam);
   }, [server, windowParam]);
+
+  // The code TILE's window: the bare `code` leaf resolves to the route
+  // window; a foreign `@N/code` leaf's tile reads and writes its HOME
+  // window's `@rk_win_code_root` and workspace — the seed effect, the
+  // workspace hook, and the follow writes below all target it (R19). The
+  // derivations read the RENDERED tree (`renderLayout`): a popped code leaf
+  // is not rendered in the opener (its retained frame is evicted), so it
+  // seeds/fetches nothing there, while the popout's one-leaf tree drives its
+  // own seed + workspace derivation.
+  const codeTileHome = useMemo(() => {
+    const ids = leafIds(renderLayout);
+    const i = leaves(renderLayout).indexOf("code");
+    return i >= 0 ? (parseLeafAddress(ids[i])?.home ?? null) : null;
+  }, [renderLayout]);
+  const codeTileWindowId = codeTileHome ?? windowParam;
+  const codeTileWindow: ViewWindow | null =
+    codeTileHome === null ? effectiveWindow : (windowsById.get(codeTileHome) ?? null);
 
   // Code-root seed (spec right-panel.md § The code lens): the first time the
   // code tile actually renders for a window whose `@rk_win_code_root` is still
@@ -1117,14 +1343,14 @@ function AppShell() {
   const codeRootSeedInFlightRef = useRef(new Set<string>());
   const [codeSeedRejections, setCodeSeedRejections] = useState<Set<string>>(new Set());
   useEffect(() => {
-    if (!windowParam || !effectiveWindow) return;
-    const seed = codeRootSeed(effectiveWindow, layout);
+    if (!codeTileWindowId || !codeTileWindow) return;
+    const seed = codeRootSeed(codeTileWindow, renderLayout);
     if (seed === null) return;
-    const key = `${server}:${windowParam}`;
+    const key = `${server}:${codeTileWindowId}`;
     if (codeRootSeedInFlightRef.current.has(key)) return;
     if (codeSeedRejections.has(`${key}:${seed}`)) return;
     codeRootSeedInFlightRef.current.add(key);
-    setWindowOptions(server, windowParam, { "@rk_win_code_root": seed }).catch((err: unknown) => {
+    setWindowOptions(server, codeTileWindowId, { "@rk_win_code_root": seed }).catch((err: unknown) => {
       // A deterministic refusal (the backend's 400 path validation) records a
       // rejection so the identical value never re-POSTs; anything transient
       // (network, 5xx) only releases the in-flight mark so a later tick can
@@ -1137,17 +1363,17 @@ function AppShell() {
         );
       }
     });
-  }, [server, windowParam, effectiveWindow, layout, codeSeedRejections]);
+  }, [server, codeTileWindowId, codeTileWindow, renderLayout, codeSeedRejections]);
 
   // The degrade signal for the workspace hook: the CURRENT seed value has
   // already been refused by the backend, so the substrate root will never
   // arrive for it. Flips back to false the moment the root changes (a fresh
   // attempt) or the payload carries a codeRoot (a retry landed).
-  const pendingCodeRootSeed = codeRootSeed(effectiveWindow, layout);
+  const pendingCodeRootSeed = codeRootSeed(codeTileWindow, renderLayout);
   const codeSeedRejected =
-    windowParam != null &&
+    codeTileWindowId != null &&
     pendingCodeRootSeed !== null &&
-    codeSeedRejections.has(`${server}:${windowParam}:${pendingCodeRootSeed}`);
+    codeSeedRejections.has(`${server}:${codeTileWindowId}:${pendingCodeRootSeed}`);
 
   // Workspace mount gating (spec right-panel.md § The code lens): the seed
   // effect above is the only WRITE here; this hook only READS — once the
@@ -1155,59 +1381,104 @@ function AppShell() {
   // workspace file and the code tile mounts at the `?workspace=` URL (pending
   // until then, `?folder=` degrade on a non-409 failure or a refused seed).
   // `followFolder` is the follow rule's re-derivation half for the handler
-  // below.
-  const { codeSrc, followSrc, followFolder } = useCodeWorkspace(
+  // below. The hook's window is the code TILE's window (a foreign code tile's
+  // home), so a borrowed editor derives and follows against its own tab.
+  //
+  // The resolved srcs live in a per-window MAP that survives window switches
+  // (a revisit resolves synchronously — no pending flash — and a retained
+  // frame's src outlives its window's active period). The map's cross-window
+  // inputs: `windowsById` (the lookup's per-window root resolution) and
+  // `liveWindowIds` (pruning dead windows' entries alongside their frames).
+  const { codeSrc, codeSrcFor, followSrc, followFolder } = useCodeWorkspace(
     server,
-    windowParam,
-    effectiveWindow,
-    layout.order.includes("code"),
+    codeTileWindowId,
+    codeTileWindow,
+    leaves(renderLayout).includes("code"),
     codeSeedRejected,
+    { windowsById, liveWindowIds },
   );
 
-  // The first-boot rescue's status-read seam (the code tile's two
-  // decision-point GETs): CodeSurface owns the mount generation and the
-  // load-event seam, so the fetcher is injected rather than the server/window
-  // pair. Without a window route there is no code tile — the unavailable
-  // answer keeps the rescue fail-closed. useCallback-stable so CodeSurface's
-  // ref mirror never churns.
-  const fetchBridgeStatus = useCallback(
-    () =>
-      windowParam
-        ? fetchCodeBridge(server, windowParam)
-        : Promise.resolve({ status: "unavailable" as const }),
-    [server, windowParam],
+  // The first-boot rescue's status-read seam, as a PER-WINDOW factory: a
+  // retained frame's baseline/verdict reads can fire after its window stopped
+  // being active, so each frame's fetcher binds the FRAME's window. CodeSurface
+  // owns the mount generation and the load-event seam, so the fetcher is
+  // injected rather than the server/window pair. The factory is
+  // useCallback-stable; the per-frame closures it returns are created per
+  // render, which is inert — CodeSurface mirrors the prop into a ref read only
+  // at verdict time, and the rescue effect keys on `[reachable, src]`.
+  const fetchBridgeStatusFor = useCallback(
+    (windowId: string) => () => fetchCodeBridge(server, windowId),
+    [server],
+  );
+
+  // The root-divergence eviction's comparison input: a live window's CURRENT
+  // code root (`""` when the window is gone or unresolvable — never an
+  // eviction input).
+  const codeRootForWindow = useCallback(
+    (windowId: string) => codeRootFor(windowsById.get(windowId) ?? null),
+    [windowsById],
   );
 
   // Follow write (spec right-panel.md § The code lens): after the seed, the
-  // editor's OWN navigation (CodeSurface's load-event seam) is the only writer
-  // of `@rk_win_code_root`. The terminal never moves the code root. The editor
-  // already navigated itself to the bare `?folder=` URL, so after latching,
-  // the workspace is re-derived and the frame is landed on the `?workspace=`
-  // URL — the one sanctioned parent re-navigation, nonce-gated in CodeSurface.
+  // writers of `@rk_win_code_root` are the editor's OWN navigation
+  // (CodeSurface's load-event seam) and the explicit Follow terminal verb —
+  // the terminal never moves the code root on its own. The editor already
+  // navigated itself to the bare `?folder=` URL, so after latching, the
+  // workspace is re-derived and the frame is landed on the `?workspace=`
+  // URL — a sanctioned parent re-navigation, nonce-gated in CodeSurface.
   const handleCodeFolderNavigated = useCallback(
-    (folder: string) => {
-      if (!windowParam || !effectiveWindow || folder === codeRootFor(effectiveWindow)) return;
-      setWindowOptions(server, windowParam, { "@rk_win_code_root": folder })
+    (folder: string): Promise<void> => {
+      if (!codeTileWindowId || !codeTileWindow || folder === codeRootFor(codeTileWindow)) {
+        return Promise.resolve();
+      }
+      return setWindowOptions(server, codeTileWindowId, { "@rk_win_code_root": folder })
         .then(() => followFolder(folder))
-        .catch((err: Error) =>
-          addToast(err.message || "Failed to set code folder", "error"),
-        );
+        .catch((err: Error) => {
+          addToast(err.message || "Failed to set code folder", "error");
+          // SurfaceLayout clears its pending follow target on this rejection —
+          // a swallowed failure would leave the stale target to be inherited
+          // by a later same-folder update.
+          throw err;
+        });
     },
-    [server, windowParam, effectiveWindow, addToast, followFolder],
+    [server, codeTileWindowId, codeTileWindow, addToast, followFolder],
+  );
+
+  // The Follow terminal verb's write half: the SAME latch POST + follow as
+  // the editor-initiated path, but with the degrade posture — the verb's
+  // frame still sits on the OLD folder, so a failed workspace re-derivation
+  // lands it on `?folder=<folder>` (one console warning in the hook) instead
+  // of leaving the option moved and the editor visibly unchanged. Drift
+  // (the verb's render gate) means the folder always differs from the
+  // current root, so the no-op guard never fires here — kept for symmetry
+  // with the editor-initiated contract.
+  const handleCodeFollowTerminal = useCallback(
+    (folder: string): Promise<void> => {
+      if (!codeTileWindowId || !codeTileWindow || folder === codeRootFor(codeTileWindow)) {
+        return Promise.resolve();
+      }
+      return setWindowOptions(server, codeTileWindowId, { "@rk_win_code_root": folder })
+        .then(() => followFolder(folder, { degradeToFolder: true }))
+        .catch((err: Error) => {
+          addToast(err.message || "Failed to set code folder", "error");
+          throw err;
+        });
+    },
+    [server, codeTileWindowId, codeTileWindow, addToast, followFolder],
   );
 
   // The ONE layout mutation path (write discipline — user-initiated mutations
-  // only): POST the serialized layout to `@rk_win_layout` through the unified
-  // /options seam; the SSE tick repaints. `pendingLayout` renders the new
-  // arrangement optimistically until the payload confirms; a rejection reverts
-  // to the payload's layout with the same toast other option writes use. Tile
-  // verbs, surface toggles, and the palette `View:`/`Tile:` actions all funnel
-  // through this. Stable across SSE ticks.
+  // only): POST the serialized TREE form to `@rk_win_layout` through the
+  // unified /options seam; the SSE tick repaints. `pendingLayout` renders the
+  // new arrangement optimistically until the payload confirms; a rejection
+  // reverts to the payload's layout with the same toast other option writes
+  // use. Tile verbs, surface toggles, and the palette `View:`/`Tile:` actions
+  // all funnel through this. Stable across SSE ticks.
   const applyLayout = useCallback(
     (next: Layout) => {
       if (!windowParam) return;
       const key = `${server}:${windowParam}`;
-      const value = serializeLayout(next);
+      const value = serializeLayoutTree(next);
       setPendingLayout({ key, value });
       setWindowOptions(server, windowParam, { "@rk_win_layout": value }).catch(
         (err: Error) => {
@@ -1221,32 +1492,56 @@ function AppShell() {
     [server, windowParam, addToast],
   );
 
-  // Switch the current window's lens (window-view spec R2/R7) — R12's shim:
-  // selecting a view sets the layout to `single:<view>` through the shared
-  // mutation path (an `@rk_win_layout` write — the choice is shared tab
-  // state). Never mutates `@rk_win_lens` (the retired write-compat key).
-  const switchView = useCallback(
-    (view: ViewName) => applyLayout({ shape: "single", order: [view] }),
-    [applyLayout],
+  // Bring a foreign surface into this layout (palette `Tile: Bring … here`,
+  // and later the sidebar row-drag drop): when the address is unheld — or
+  // already held by THIS window — the write is a plain applyLayout; when a
+  // third window holds it, the borrow endpoint unholds it there and writes
+  // this window's tree in one chained server-side write, so no viewer ever
+  // observes the surface in two tabs. The borrow path mirrors applyLayout's
+  // optimistic overlay and its rejection posture (revert + toast).
+  const borrowInto = useCallback(
+    (leafAddr: string, tree: Layout) => {
+      if (!windowParam) return;
+      const parsed = parseLeafAddress(leafAddr);
+      if (!parsed) return;
+      const holder = windowsById.get(parsed.home)?.awayIn?.[parsed.kind];
+      if (holder === undefined || holder === windowParam) {
+        applyLayout(tree);
+        return;
+      }
+      const key = `${server}:${windowParam}`;
+      const value = serializeLayoutTree(tree);
+      setPendingLayout({ key, value });
+      borrowLayout(server, { to: windowParam, leaf: leafAddr, tree: value }).catch(
+        (err: Error) => {
+          setPendingLayout((p) => (p?.key === key && p.value === value ? null : p));
+          addToast(err.message || "Failed to apply layout", "error");
+        },
+      );
+    },
+    [server, windowParam, windowsById, applyLayout, addToast],
   );
 
-  // Surface toggle (right-panel P1/P6, retargeted to tiles in 260812-ab5v):
-  // an OPEN surface closes its tile (closeSurface — arity
-  // collapses), a closed one appends a tile (addSurface — 1→2 `split-h`,
-  // 2→3 `main-left`). A disallowed mutation (closing the last tile, adding a
-  // fourth) is a null no-op; the boolean return reports whether the mutation
-  // applied (focus-hop's open-then-focus flag depends on it). Stable across
-  // SSE ticks. Shared by the top-bar surface-toggle group, the tile verbs,
-  // and the palette.
-  const togglePanel = useCallback(
-    (surface: SurfaceName) => {
-      const next = layout.order.includes(surface)
-        ? closeSurface(layout, surface)
-        : addSurface(layout, surface);
-      if (next) applyLayout(next);
-      return next !== null;
+  // Send a held surface back to its home window (palette `Tile: Send Back`,
+  // the tile header's ↩, the placeholder's bring back): the return endpoint
+  // recomputes both trees from current tmux state, so the client sends no
+  // tree; the SSE tick repaints both tabs.
+  const sendHome = useCallback(
+    (from: string, leafAddr: string) => {
+      returnLayout(server, { from, leaf: leafAddr }).catch((err: Error) => {
+        addToast(err.message || "Failed to send tile home", "error");
+      });
     },
-    [layout, applyLayout],
+    [server, addToast],
+  );
+
+  // Switch the current window's lens (window-view spec R2/R7) — R12's shim:
+  // selecting a view sets the layout to the bare `<view>` leaf through the
+  // shared mutation path (an `@rk_win_layout` write — the choice is shared
+  // tab state). Never mutates `@rk_win_lens` (the retired write-compat key).
+  const switchView = useCallback(
+    (view: ViewName) => applyLayout({ leaf: view }),
+    [applyLayout],
   );
 
   // The surfaces the current window can tile (shortcut order, tty/code/web —
@@ -1257,12 +1552,31 @@ function AppShell() {
     [effectiveWindow, gui],
   );
 
+  // The palette's `Tile: Bring … here` candidates: every OTHER window on the
+  // route server with its lendable surfaces (per-window availability minus
+  // gui, which is never lendable — one desktop per host). Already-in-layout
+  // and size-floor gating happen in the builder (addSurface's refusal).
+  const bringWindows = useMemo<BringWindow[]>(() => {
+    if (!windowParam) return [];
+    const out: BringWindow[] = [];
+    for (const w of windowsById.values()) {
+      if (w.windowId === windowParam) continue;
+      out.push({
+        id: w.windowId,
+        name: w.name,
+        surfaces: availableTiles(w, gui).filter((kind) => kind !== "gui"),
+      });
+    }
+    return out;
+  }, [windowsById, windowParam, gui]);
+
   // ── gui tile state ───────────────────────────────────────────────────────
   // The tile's RFB connection report (the R11 seam) — the top-bar toggle dot
   // for gui. Reset per window/route so a stale "connected" never leaks
   // across a switch.
   const [guiConnected, setGuiConnected] = useState(false);
   useEffect(() => setGuiConnected(false), [server, windowParam]);
+
   const coarsePointer = useCoarsePointer();
   // Per-viewer render postures (lib/gui-posture.ts — validated localStorage
   // reads, try/catch-noop writes): the zoom, the pointer mode (defaulting to
@@ -1304,6 +1618,31 @@ function AppShell() {
     setGuiKeyBarVisible(visible);
     writeGuiKeyBarVisible(visible);
   }, []);
+  // The header fold's ⚙ panel open state (`rk-gui-toolbar`) — the same
+  // seed-from-storage + write-through grammar as the key-bar posture.
+  const [guiToolbarVisible, setGuiToolbarVisible] = useState(() => readGuiToolbarVisible());
+  const handleGuiToolbarVisibleChange = useCallback((visible: boolean) => {
+    setGuiToolbarVisible(visible);
+    writeGuiToolbarVisible(visible);
+  }, []);
+  // The keyboard-capture latch (`rk-gui-capture`) — the same seed-from-storage
+  // + write-through grammar. While latched the gui chord gate hands every
+  // chord but the release binding to the guest desktop.
+  const [guiCapture, setGuiCapture] = useState(() => readGuiCapture());
+  const handleGuiCaptureChange = useCallback((on: boolean) => {
+    setGuiCapture(on);
+    writeGuiCapture(on);
+  }, []);
+  // The web tile's keyboard-capture latch (`rk-web-capture`) — the gui latch's
+  // mirror, same grammar. While latched BOTH web engines hand every chord but
+  // the release binding (⌘⇧G) to the page: the iframe engine via the narrowed
+  // reclaim predicate below, the native engine via the narrowed chord table
+  // (IframeWindow → buildWebChordTable).
+  const [webCapture, setWebCapture] = useState(() => readWebCapture());
+  const handleWebCaptureChange = useCallback((on: boolean) => {
+    setWebCapture(on);
+    writeWebCapture(on);
+  }, []);
   // The Send key prompt's open state (the palette's `GUI: Send key…` row opens
   // it; the prompt owns parsing/validation).
   const [guiSendKeyOpen, setGuiSendKeyOpen] = useState(false);
@@ -1313,6 +1652,10 @@ function AppShell() {
   // The palette seams into the live RFB (GUI: Paste clipboard / GUI:
   // Reconnect / GUI: Send key…) — GuiSurface fills it while mounted.
   const guiCommandsRef = useRef<GuiSurfaceCommands | null>(null);
+  // The palette seams into the code tile's header verbs (Code: Follow
+  // Terminal / Code: Reload Editor) — SurfaceLayout fills it while the active
+  // window's code tile is open.
+  const codeCommandsRef = useRef<CodeTileCommands | null>(null);
 
   // Send key (spec gui.md § The tile): viewer-side through noVNC's sendKey —
   // no server round trip. The macOS view-only mirror refuses with the
@@ -1358,6 +1701,21 @@ function AppShell() {
   }, [windowParam, zenActive, setZenActive]);
   const zenOn = zenApplies(zenActive, windowParam, isMobile);
 
+  // The register view has ONE desktop home at a time. The status bar's window
+  // cluster exists because the desktop PANE panel is opt-in; while that panel
+  // is actually on screen — its section toggled on, the panel EXPANDED (a
+  // collapsed header shows no registers), AND the sidebar rendered (Shell
+  // composes `sidebarOpen && !zenActive`, so zen hides the sidebar without
+  // touching the preference) — the bar yields the cluster and keeps only its
+  // host segments. All three booleans are existing persisted state — the
+  // section and panel-open flags ride `useLocalStorageBoolean`'s pub/sub (the
+  // latter is CollapsiblePanel's own key), `sidebarOpen` is ChromeContext
+  // state — so the bar flips live with the rail toggle, `Panel: Toggle Pane`,
+  // the panel's header chevron, and the sidebar chord — no new state.
+  const [paneSectionVisible] = useSidebarSectionVisible("pane");
+  const [panePanelOpen] = useLocalStorageBoolean(PANE_PANEL_OPEN_STORAGE_KEY, PANE_PANEL_DEFAULT_OPEN);
+  const paneRegistersVisible = paneSectionVisible && panePanelOpen && sidebarOpen && !zenOn;
+
   // Enter/exit body — the `zen-toggle` chord, the palette's `View: Enter/Exit
   // Zen Mode` entries, and the status-bar exit button all resolve here (one
   // seam). The decision itself is the pure `resolveZenToggle` (lib/zen-mode):
@@ -1368,11 +1726,11 @@ function AppShell() {
   // toggled back into a zoom. Plain zoom verbs (⛶, `Layout: Expand`/`Restore`)
   // drive the seam directly and never touch zen state.
   const toggleZen = useCallback(() => {
-    const decision = resolveZenToggle({ zenActive, zenZoomed, layoutZoomed }, layout.order.length);
+    const decision = resolveZenToggle({ zenActive, zenZoomed, layoutZoomed }, leaves(layout).length);
     setZenActive(decision.zenActive);
     setZenZoomed(decision.zenZoomed);
     if (decision.fireZoomToggle) layoutZoomToggleRef.current?.();
-  }, [zenActive, zenZoomed, layoutZoomed, layout.order.length, setZenActive, setZenZoomed]);
+  }, [zenActive, zenZoomed, layoutZoomed, layout, setZenActive, setZenZoomed]);
 
   // ── gui verbs (spec gui.md) ──────────────────────────────────────────────
   // Supervisor logs: the rk-gui session's `host` window on the rk-daemon
@@ -1406,9 +1764,17 @@ function AppShell() {
   // exits both. Where element fullscreen is absent (iPhone Safari) the verb
   // runs the zen toggle instead — the palette row's description says so.
   const guiFullscreen = useCallback(() => {
-    const tile =
+    // The fullscreen element is the gui TILE (not the canvas wrapper), so the
+    // tile header — the session controls — travels into fullscreen and serves
+    // it. `.closest` from the canvas/empty node keeps the duplicate-suffix
+    // testid form matching.
+    const surface =
       document.querySelector('[data-testid="gui-surface-canvas"]') ??
       document.querySelector('[data-testid="gui-surface-empty"]');
+    const tile =
+      surface instanceof HTMLElement
+        ? surface.closest('[data-testid^="surface-tile-gui"]')
+        : null;
     if (!(tile instanceof HTMLElement) || typeof tile.requestFullscreen !== "function") {
       toggleZen();
       return;
@@ -1489,7 +1855,7 @@ function AppShell() {
       enabled: gui?.enabled === true,
       reachable: gui?.reachable === true,
       backend: gui?.backend ?? "",
-      tileOpen: layout.order.includes("gui"),
+      tileOpen: leaves(layout).includes("gui"),
       connected: guiConnected,
       coarsePointer,
       zoom: guiZoom,
@@ -1500,6 +1866,8 @@ function AppShell() {
       statsVisible: guiStatsVisible,
       hidpi: guiHidpi,
       keyBarVisible: guiKeyBarVisible,
+      toolbarVisible: guiToolbarVisible,
+      capture: guiCapture,
       geometry: gui?.geometry ?? "",
       supervisorAvailable: rkGuiWindow !== null,
       onTurnOn: () => {
@@ -1543,6 +1911,8 @@ function AppShell() {
       },
       onHidpiChange: handleGuiHidpiChange,
       onKeyBarVisibleChange: handleGuiKeyBarVisibleChange,
+      onToolbarVisibleChange: handleGuiToolbarVisibleChange,
+      onCaptureChange: handleGuiCaptureChange,
       onSendKey: () => setGuiSendKeyOpen(true),
       onOpenLogs: openGuiLogs,
       onReconnect: () => guiCommandsRef.current?.reconnect(),
@@ -1558,7 +1928,7 @@ function AppShell() {
   }, [
     windowParam,
     gui,
-    layout.order,
+    layout,
     guiConnected,
     coarsePointer,
     guiZoom,
@@ -1574,6 +1944,10 @@ function AppShell() {
     handleGuiHidpiChange,
     guiKeyBarVisible,
     handleGuiKeyBarVisibleChange,
+    guiToolbarVisible,
+    handleGuiToolbarVisibleChange,
+    guiCapture,
+    handleGuiCaptureChange,
     rkGuiWindow,
     guiOffRequest,
     loadDesktopRows,
@@ -1587,15 +1961,19 @@ function AppShell() {
   // Mobile active tile (spec surface-layout.md § Mobile): below
   // `isMobileViewport()` the center renders ONE tile; the top-bar switch group
   // swaps WHICH surface that is. The choice is the per-viewer zoom key
-  // (`rk-layout-zoom:{server}:{@N}` — a surface kind, the same key desktop
-  // zoom persists): a stored kind still in the layout wins, else slot A. The
-  // epoch re-reads the key after each `switchToTile` write — localStorage
-  // writes don't re-render.
+  // (`rk-layout-zoom:{server}:{@N}` — a leaf id, the same key desktop zoom
+  // persists): a stored id whose KIND is still in the layout wins, else slot
+  // A (the template's main tile — `slotOrder` — so a main-right phone shows
+  // its main tile). The epoch re-reads the key after each `switchToTile`
+  // write — localStorage writes don't re-render.
   const [mobileZoomEpoch, setMobileZoomEpoch] = useState(0);
   const mobileActiveTile: SurfaceName = useMemo(() => {
     void mobileZoomEpoch;
     const stored = windowParam ? readStoredZoom(server, windowParam) : undefined;
-    return stored && layout.order.includes(stored) ? stored : layout.order[0];
+    const storedKind = stored ? zoomLeafKind(stored) : undefined;
+    return storedKind && leaves(layout).includes(storedKind)
+      ? storedKind
+      : slotOrder(layout)[0];
   }, [server, windowParam, layout, mobileZoomEpoch]);
 
   // Switch-to-tile (mobile-primary): an ALREADY-OPEN surface writes only the
@@ -1603,14 +1981,16 @@ function AppShell() {
   // reading `web` leaves a desktop viewer's arrangement alone. An
   // available-but-not-open surface grows the SHARED layout through
   // `addSurface` → `applyLayout` (the same add mutation every entry point
-  // uses — a phone posture must not destroy shared tab state) AND writes the
-  // zoom key so the phone shows it. A `null` growth (3 tiles already) is a
-  // no-op — the switch-group button and the `Tile: Switch to` palette row
-  // render disabled instead (`switchTargetDisabled`).
+  // uses — a phone posture must not destroy shared tab state; no rects here,
+  // so the split resolves against the nominal box) AND writes the zoom key so
+  // the phone shows it. A `null` growth (no split fits the nominal-box size
+  // floor) is a no-op — the
+  // switch-group button and the `Tile: Switch to` palette row render disabled
+  // instead (`switchTargetDisabled`).
   const switchToTile = useCallback(
     (surface: SurfaceName) => {
       if (!windowParam) return;
-      if (!layout.order.includes(surface)) {
+      if (!leaves(layout).includes(surface)) {
         const next = addSurface(layout, surface);
         if (!next) return;
         applyLayout(next);
@@ -1629,7 +2009,8 @@ function AppShell() {
   // work then mirrors `rk present` (add the tab → ensure a web surface →
   // select the tab). The server dedupes an identical stored address, so a
   // re-open selects the existing tab instead of growing the family. A layout
-  // that cannot grow (three tiles, no web) still keeps the added tab for
+  // that cannot grow (no split fits the size floor, no web tile) still keeps
+  // the added tab for
   // later but opens a browser tab now rather than no-oping — decided and
   // opened BEFORE the first await: `window.open` rides the click's transient
   // user activation, which browsers revoke once the handler yields, so a
@@ -1642,8 +2023,14 @@ function AppShell() {
       if (!(event instanceof CustomEvent) || !isHelpTopic(event.detail)) return;
       const topic = event.detail;
       event.preventDefault();
-      const hasWeb = layout.order.includes("web");
-      const grown = hasWeb ? null : addSurface(layout, "web");
+      const hasWeb = leaves(layout).includes("web");
+      const grown = hasWeb
+        ? null
+        : addSurface(
+            layout,
+            "web",
+            isMobile ? undefined : (layoutRectsRef.current?.() ?? undefined),
+          );
       const fullLayout = !hasWeb && grown === null;
       if (fullLayout) window.open(topic.url, "_blank", "noopener,noreferrer");
       void (async () => {
@@ -1661,63 +2048,155 @@ function AppShell() {
   }, [server, windowParam, isMobile, layout, applyLayout, switchToTile, addToast]);
 
   // Switch-group/palette gating: a not-open surface whose growth is
-  // disallowed (`addSurface` → null, e.g. 3 tiles already) renders disabled
+  // disallowed (`addSurface` → null — no split fits the nominal-box floor)
+  // renders disabled
   // instead of no-oping silently (the toggle group's full-layout disabled
   // affordance, extended to switch mode).
   const switchTargetDisabled = useCallback(
     (surface: SurfaceName) =>
-      !layout.order.includes(surface) && addSurface(layout, surface) === null,
+      !leaves(layout).includes(surface) && addSurface(layout, surface) === null,
     [layout],
   );
 
-  // Focused tile (260812-wfic R2/R8): SurfaceLayout owns the focused SLOT as
+  // Focused tile (260812-wfic R2/R8): SurfaceLayout owns the focused LEAF as
   // transient state (the zoom precedent — the per-window reset comes from its
   // `[server, windowId]` reset effect) and reports the focused KIND up via
-  // `onFocusedKindChange`; the shell mirrors only the kind — it's all the
-  // `ttyOnly` dispatcher gate and the `Tile: Focus <Surface>` palette
-  // entries need. On mobile the single VISIBLE slot counts as focused (the
-  // switch-group selection), so the split chords fire only when the shown tile
-  // is tty. `focusTileRef` is the palette's focus-by-kind seam (the
-  // `zoomToggleRef` pattern). Until the component reports (first render,
-  // window switch), slot A is the fallback — never a hardcoded tty guess, so
-  // a persisted layout with a non-tty slot A can't briefly enable the split
-  // chords. Resets on a window switch.
-  const [reportedFocusedKind, setReportedFocusedKind] = useState<SurfaceKind | null>(null);
-  useEffect(() => setReportedFocusedKind(null), [server, windowParam]);
+  // `onFocusedKindChange` plus the leaf id via `onFocusedLeafChange`; the
+  // shell mirrors both — the kind feeds the `ttyOnly` dispatcher gate and the
+  // `Tile: Focus <Surface>` palette entries, the leaf id the palette's
+  // directional `Tile: Swap …` rows. On mobile the single VISIBLE leaf counts
+  // as focused (the switch-group selection), so the split chords fire only
+  // when the shown tile is tty. `focusTileRef` is the palette's focus-by-kind
+  // seam (the `zoomToggleRef` pattern). Until the component reports (first
+  // render, window switch), slot A is the fallback — never a hardcoded tty
+  // guess, so a persisted layout with a non-tty slot A can't briefly enable
+  // the split chords. Each report is STAMPED with its window key and counts
+  // only for that window: a window switch invalidates the mirror by key
+  // mismatch (no clearing effect — a child effect's fresh report would land
+  // BEFORE a parent's same-render clearing effect and be wiped).
+  const focusWindowKey = `${server}:${windowParam ?? ""}`;
+  const [reportedFocusedKind, setReportedFocusedKind] = useState<{
+    key: string;
+    kind: SurfaceKind;
+  } | null>(null);
+  const [reportedFocusedLeafId, setReportedFocusedLeafId] = useState<{
+    key: string;
+    leafId: string;
+  } | null>(null);
   const focusedTileKind: SurfaceKind = isMobile
     ? mobileActiveTile
-    : (reportedFocusedKind ?? layout.order[0]);
+    : ((reportedFocusedKind?.key === focusWindowKey ? reportedFocusedKind.kind : null) ??
+      slotOrder(layout)[0]);
+  // The palette's directional swaps act on the FOCUSED leaf (desktop
+  // multi-tile only — mobile renders one tile, nothing to swap with).
+  const focusedLeafId =
+    !isMobile && leaves(layout).length > 1
+      ? reportedFocusedLeafId !== null &&
+        reportedFocusedLeafId.key === focusWindowKey &&
+        leafIds(layout).includes(reportedFocusedLeafId.leafId)
+        ? reportedFocusedLeafId.leafId
+        : leafIds(layout)[0]
+      : undefined;
   const layoutFocusTileRef = useRef<((kind: SurfaceKind) => void) | null>(null);
+
+  // Surface toggle (right-panel P1/P6, retargeted to tiles in 260812-ab5v):
+  // an OPEN surface — one with a BARE leaf; a kind present only as foreign
+  // leaves reads as closed — closes its first bare tile (closeSurface; the
+  // neighbours absorb its share; a foreign leaf is never the close target), a
+  // closed one appends a tile
+  // (addSurface splits the FOCUSED tile — `focusedLeafId`, the last leaf in
+  // reading order by default — along its longer axis, gated by the
+  // per-viewport size floor, using the leaves' REAL rects from the
+  // layoutRects seam on desktop and the nominal box on mobile, with the
+  // viewer's stored divider sizes threaded so the floor check matches the
+  // rendered sizes). A disallowed mutation (closing the last tile, an
+  // add no split fits the floor for) is a null no-op; the boolean return
+  // reports whether the mutation applied (focus-hop's open-then-focus flag
+  // depends on it). Stable
+  // across SSE ticks. Shared by the top-bar surface-toggle group, the tile
+  // verbs, and the palette. Defined BELOW the focusedLeafId mirror — the
+  // deps array needs it. The popped guard comes first: when the kind's
+  // close target — its first bare leaf — is in this viewer's popped set, the
+  // toggle NEVER writes the shared layout; it flips the leaf's membership in
+  // the revealed set (reveal shows the popped placeholder, hide returns to
+  // the reflowed render), reporting true on reveal / false on hide so
+  // focus-hop's open-then-focus flag stays truthful.
+  const togglePanel = useCallback(
+    (surface: SurfaceName) => {
+      const action = popoutToggleAction(layout, surface, popped, revealed);
+      if (action !== null) {
+        setRevealedState((prev) => {
+          const ids = prev.key === revealedKey ? prev.ids : [];
+          return {
+            key: revealedKey,
+            ids:
+              action.kind === "reveal"
+                ? [...ids, action.leafId]
+                : ids.filter((id) => id !== action.leafId),
+          };
+        });
+        return action.kind === "reveal";
+      }
+      const next = toggleSurface(
+        layout,
+        surface,
+        isMobile ? undefined : (layoutRectsRef.current?.() ?? undefined),
+        focusedLeafId,
+        windowParam ? readStoredSizes(server, windowParam, layout) : undefined,
+      );
+      if (next) applyLayout(next);
+      return next !== null;
+    },
+    [layout, popped, revealed, revealedKey, applyLayout, isMobile, focusedLeafId, server, windowParam],
+  );
+
+  // The focused tile's OWN window (a foreign leaf's home, the route window
+  // for a bare leaf): the compose strip's focus-memory gate and the tty
+  // tile's split/close verbs target it. Desktop multi-tile reads the reported
+  // focused leaf; single-tile and mobile renders have exactly one candidate.
+  const focusedTileWindowId = useMemo(() => {
+    if (!windowParam) return undefined;
+    const ids = leafIds(layout);
+    const leafId =
+      focusedLeafId ??
+      (isMobile ? ids[leaves(layout).indexOf(mobileActiveTile)] : ids[0]);
+    return (leafId ? parseLeafAddress(leafId)?.home : undefined) ?? windowParam;
+  }, [windowParam, layout, focusedLeafId, isMobile, mobileActiveTile]);
 
   // Open-then-focus landing flag: when a chord (focus-hop, or a tile chord's
   // hidden arm) opened a CLOSED tile, this per-kind flag makes the effect
-  // below focus it once the tile lands in the layout (SurfaceLayout's
-  // focusTileRef closure re-registers with the new order — child effects run
-  // before this parent one).
+  // below focus it once the tile lands in the RENDERED tree (SurfaceLayout's
+  // focusTileRef closure re-registers with the new tree — child effects run
+  // before this parent one). The trigger reads the rendered tree, not the
+  // shared layout: a popped leaf's reveal writes no layout — the tile lands
+  // when the reveal re-adds it to the render.
   const focusOnLandingRef = useRef<SurfaceKind | null>(null);
   useEffect(() => {
     const kind = focusOnLandingRef.current;
-    if (kind !== null && layout.order.includes(kind)) {
+    if (kind !== null && leaves(renderLayout).includes(kind)) {
       focusOnLandingRef.current = null;
       layoutFocusTileRef.current?.(kind);
     }
-  }, [layout]);
+  }, [renderLayout]);
 
-  // Focus restore + steal guard (spec right-panel.md § The code lens): the
-  // tile grid REMOUNTS on every window switch (the `${server}:${windowId}`
-  // key below) and nothing would otherwise reclaim DOM focus — worse, the
-  // code tile's iframe reloads and the workbench's one-shot load-time grab
-  // would win by default. `restoreFocus` routes to the window's RECORDED
-  // focus kind (`undefined` ⇒ `tty`, the keyboard-first default): tty via
+  // Focus restore + steal guard (spec right-panel.md § The code lens): a
+  // window switch re-renders the server-keyed tile grid and nothing would
+  // otherwise reclaim DOM focus — and when the code tile does boot a fresh
+  // workbench (first visit, post-eviction re-show, reachability recovery)
+  // its one-shot load-time grab would win by default. `restoreFocus` routes
+  // to the window's RECORDED focus kind (`undefined` ⇒ the first-visit
+  // resolver: compose while the strip is on, else tty): tty via
   // `focusTerminalRef` with a rAF retry (the ref registers late in
   // TerminalClient init), compose via the registered strip focuser with a tty
-  // fallback when it declines (disabled/unmounted), code as a no-op (the
-  // workbench's own grab restores it). Reads only refs + module state, so a
-  // stable identity is safe. Returns a cancel that abandons any pending
-  // retry. `exclude` (a chord hide passes the just-closed kind) resolves
-  // memory pointing at the hidden tile to the tty default — a tile that just
-  // left the layout is never a return target, and `code`'s no-op arm would
-  // otherwise strand focus (its workbench grab never fires on a chord hide).
+  // fallback when it declines (disabled/unmounted), code by focusing the
+  // visible active-window frame's contentWindow with the same rAF retry (a
+  // RETAINED frame fires no grab on the return, so the restore cannot ride
+  // it). Reads only refs + module state, so a stable identity is safe.
+  // Returns a cancel that abandons any pending retry. `exclude` (a chord hide
+  // passes the just-closed kind) resolves memory pointing at the hidden tile
+  // to the tty default — a tile that just left the layout is never a return
+  // target, and a hidden code tile fails the arm's `:not(.hidden)` selector,
+  // which would otherwise strand focus until the retry deadline.
   const restoreFocus = useCallback((key: string, exclude?: SurfaceKind): (() => void) => {
     let cancelled = false;
     let rafId = 0;
@@ -1735,13 +2214,74 @@ function AppShell() {
       }
       if (Date.now() < deadline) rafId = requestAnimationFrame(focusTty);
     };
-    const recalled = recallFocus(key) ?? "tty";
-    const kind = recalled === exclude ? "tty" : recalled;
-    if (kind === "code") return cancel; // the workbench's own grab restores it
-    if (kind === "compose" && focusComposeStrip()) return cancel;
+    const recalled = recallFocus(key);
+    const resolved = recalled ?? firstVisitKind();
+    const kind = resolved === exclude ? "tty" : resolved;
+    if (kind === "code") {
+      // A RETAINED code frame fires no load-time grab on the return (the
+      // frame LRU keeps it mounted), so the restore can no longer ride the
+      // workbench's grab — focus the frame explicitly (the recorded
+      // fallback). A fresh boot (post-eviction, reachability recovery) still
+      // grabs on load and lands in the same place. Retry like the tty arm:
+      // on a re-show after eviction the iframe element takes a beat to
+      // mount. The active window's tile only — retained frames of OTHER
+      // windows carry a distinct testid, and a hidden frame must never be
+      // focused. The deadline CHAINS to the tty retry: with no visible code
+      // frame (a closed tile, an unreachable host, a frame still mounting)
+      // the retry would otherwise expire silently and strand keyboard focus,
+      // disabling the `ttyOnly` chords.
+      const focusCode = () => {
+        if (cancelled) return;
+        const frame = document.querySelector<HTMLIFrameElement>(
+          '[data-testid="surface-tile-code"]:not(.hidden) iframe[title="Code editor"]',
+        );
+        if (frame) {
+          frame.contentWindow?.focus();
+          return;
+        }
+        rafId = requestAnimationFrame(Date.now() < deadline ? focusCode : focusTty);
+      };
+      rafId = requestAnimationFrame(focusCode);
+      return cancel;
+    }
+    if (kind === "compose") {
+      // A RECORDED compose (a return to a window the user composed in) finds
+      // the body already mounted: one attempt, decline ⇒ tty.
+      if (recalled === "compose") {
+        if (focusComposeStrip()) return cancel;
+        rafId = requestAnimationFrame(focusTty);
+        return cancel;
+      }
+      // FIRST VISIT with the strip on: the expanded body mounts only after
+      // the terminal registers into FocusedTerminalContext, so a one-shot
+      // attempt at effect time would always decline. Retry on the same rAF
+      // loop and deadline the tty arm uses; fall to tty on the deadline. Each
+      // attempt re-checks the active element — an engaged focus (xterm, an
+      // editable, a dialog, an open menu, an iframe) means the user or another
+      // surface got there first (this effect can arm late, after a slow
+      // session payload), and the restore ABANDONS outright: falling to the
+      // tty arm would steal from that surface just the same.
+      const tryCompose = () => {
+        if (cancelled) return;
+        if (focusIsEngaged(document.activeElement)) return;
+        if (focusComposeStrip()) return;
+        rafId = requestAnimationFrame(Date.now() < deadline ? tryCompose : focusTty);
+      };
+      rafId = requestAnimationFrame(tryCompose);
+      return cancel;
+    }
     rafId = requestAnimationFrame(focusTty);
     return cancel;
   }, []);
+
+  // The first-visit default for a window with no recorded focus kind: the
+  // compose strip when the preference is on (the strip is the keyboard; the
+  // terminal is the control surface reached by Escape or a click), else tty.
+  // Consulted ONLY when `recallFocus` is undefined — a recorded kind always
+  // wins, which is what keeps remounts and returns from ever stealing.
+  function firstVisitKind(): FocusKind {
+    return composeStripEnabledRef.current ? "compose" : "tty";
+  }
 
   // The restore effect, keyed per window and DESKTOP-ONLY — auto-focus pops
   // the mobile keyboard. It arms the
@@ -1772,7 +2312,7 @@ function AppShell() {
   // Sidebar focus-return seam (R5): the stateful ⌘B hide arm and the
   // sidebar's Escape return focus through THIS route's restore router, via
   // the module registry (`lib/sidebar-events.ts`) — no origin storage; the
-  // router's `recallFocus(key) ?? "tty"` IS the return target. Routes without
+  // router's `recallFocus(key) ?? firstVisitKind()` IS the return target. Routes without
   // a window (and the board/host mounts) register nothing; their return path
   // is a blur.
   useEffect(() => {
@@ -1793,7 +2333,7 @@ function AppShell() {
     if (!windowParam) return false;
     const key = focusMemoryKey(server, windowParam);
     if (!isGuardArmed(key)) return false;
-    if ((recallFocus(key) ?? "tty") === "code") return false;
+    if ((recallFocus(key) ?? firstVisitKind()) === "code") return false;
     restoreFocus(key);
     return true;
   }, [server, windowParam, restoreFocus]);
@@ -1817,8 +2357,15 @@ function AppShell() {
   // only inside the WEB tile's frame (code-server keeps its own find).
   const reclaimChordForKind = useCallback(
     (kind: SurfaceKind) => (e: KeyboardEvent) =>
-      hasReclaimableMatch(e, keybindings.bindings, kind),
-    [keybindings.bindings],
+      // The capture latches narrow the GUI / web reclaim to that kind's
+      // release binding alone; the code iframe path never sees a flag.
+      hasReclaimableMatch(
+        e,
+        keybindings.bindings,
+        kind,
+        (kind === "gui" && guiCapture) || (kind === "web" && webCapture),
+      ),
+    [keybindings.bindings, guiCapture, webCapture],
   );
 
   // The docked compose strip is a single global surface (260718-dhdj) rendered
@@ -1826,35 +2373,36 @@ function AppShell() {
   // terminal route, else the shell footer above `<BottomBar>`; the dock
   // predicate lives beside the mount sites below); its enablement is the
   // persisted `composeStripEnabled` chrome preference, toggled by the `>_` chip
-  // and the `View: Text Input` palette action. No per-terminal compose-open
+  // and the `Compose: Toggle` palette action. No per-terminal compose-open
   // state. Scroll-lock is likewise a persisted chrome preference (read via
   // `scrollLocked` above) — BottomBar owns the toggle, this shell only threads
   // the value down to the terminal surfaces.
   // Server create/kill dialogs + the merged palette list (260811-239r): both
   // dialogs mount ONCE in AppLayout (`ServerDialogs`); this route shell only
   // consumes the triggers (sidebar/palette call sites) and the open-state (the
-  // dialogOpenRef gating predicate below). For id-resolution seams the route
+  // `dialogOpen` writeback gate below). For id-resolution seams the route
   // subscribes to the GLOBALS-ONLY channel (`usePaletteGlobals`) and resolves
   // against `[...paletteActions, ...paletteGlobals]` — both sides fresh THIS
   // render, no slot lag — while macro invocation uses the imperative
   // `getAllActions` at call time. Routes never subscribe to the merged route
   // state they publish into (render-loop guard; see palette-actions-context).
   const {
-    openCreateServer,
     requestKillServer,
     requestAdoptServer,
-    createServerOpen,
     killServerTarget,
     adoptServerTarget,
   } = useServerDialogs();
+  const { openNewSheet, newSheetOpen } = useNewSheet();
   const { getAllActions } = usePaletteActionsApi();
   const paletteGlobals = usePaletteGlobals();
   const [showTmuxCommands, setShowTmuxCommands] = useState(false);
-  const [showCreateWindowAtFolderDialog, setShowCreateWindowAtFolderDialog] = useState(false);
   // Save-as-style name prompt behind `Session: Create` (chord + palette). The
   // prefill is captured at OPEN time so it can't churn under the user's edit.
   const [sessionNamePrompt, setSessionNamePrompt] = useState<{ defaultName: string } | null>(null);
   const [showColorPicker, setShowColorPicker] = useState<"session" | "window" | "server" | null>(null);
+  // The color picker's mount below is a bespoke modal shell (full backdrop),
+  // so it registers here; the inline SwatchPopover mounts elsewhere do not.
+  useOccludes("modal", showColorPicker !== null);
   const [showCreateIframeDialog, setShowCreateIframeDialog] = useState(false);
   // The spawn-agent dialog's target is explicit `{server, session}` state (not a
   // boolean): the sidebar bot button can target ANY listed session on ANY server
@@ -1872,13 +2420,8 @@ function AppShell() {
   const [iframeWindowName, setIframeWindowName] = useState("");
   const [iframeWindowUrl, setIframeWindowUrl] = useState("");
 
-  const { removeGhost, addGhostSession } = useOptimisticContext();
-  const addGhostWindowStore = useWindowStore((s) => s.addGhostWindow);
-  const removeWindowGhost = useWindowStore((s) => s.removeGhost);
   const setWindowsForSession = useWindowStore((s) => s.setWindowsForSession);
   const clearSession = useWindowStore((s) => s.clearSession);
-  const ghostWindowIdRef = useRef<string | null>(null);
-  const ghostSessionIdRef = useRef<string | null>(null);
 
   // SSE sync: keep window store in sync with real session data for the
   // current server. windowIds are unique per server only — pass `server`
@@ -1890,10 +2433,7 @@ function AppShell() {
   }, [server, rawSessions, setWindowsForSession]);
 
   // Palette split/close actions (button loading not visible since palette closes, but we need error toasts)
-  const { execute: executeSplit } = useOptimisticAction<[string, string, boolean, string | undefined]>({
-    action: (srv, windowId, horizontal, cwd) => splitWindow(srv, windowId, horizontal, cwd),
-    onError: (err) => addToast(err.message || "Failed to split pane"),
-  });
+  const { split: executeSplit } = useSplitPane();
   const { execute: executeClosePane } = useOptimisticAction<[string, string]>({
     action: (srv, windowId) => closePane(srv, windowId),
     onError: (err) => addToast(err.message || "Failed to close pane"),
@@ -1904,7 +2444,23 @@ function AppShell() {
   // the provider owns the one-shot health fetch, and a settings-dialog rename
   // retitles the tab live (o7q8).
   const { displayName: instanceDisplayName } = useInstanceName();
-  useBrowserTitle(sessionName, windowParam, instanceDisplayName);
+  // The popout's title names the tab, its session and its server (the leaf's
+  // HOME window for a foreign leaf — the surface's owner); see popoutTitle.
+  const popoutWindowTitle =
+    popoutPosture && popLeaf !== null
+      ? popoutTitle({
+          kind: popLeaf.kind,
+          windowId: popLeaf.windowId,
+          tab: windowsById.get(popLeaf.windowId),
+          session: sessionNameByWindowId.get(popLeaf.windowId),
+          server,
+          host: window.location.hostname,
+        })
+      : undefined;
+  useBrowserTitle(sessionName, windowParam, instanceDisplayName, popoutWindowTitle);
+  // The desktop shell's visible title bar is the SPA's titlebar strip, which
+  // reads the same title from the slot context in the popout posture.
+  useRegisterTopBarPopoutTitle(popoutWindowTitle);
 
   // Sidebar drag-resize handler (desktop only). Width state lives in
   // `ChromeContext` (lifted from per-route local state) so AppShell and
@@ -1966,18 +2522,13 @@ function AppShell() {
     [handleDragStart],
   );
 
-  // tmux is the source of truth for "current window". The URL is a
-  // resumable bookmark used only on initial mount to align tmux with a
-  // deep-linked window; after that the URL is treated as derived state and
-  // re-written whenever the SSE-driven `isActiveWindow` changes. The 3s
-  // `userNavTimestampRef` debounce was removed in this change — there is
-  // no client-side window state worth protecting from server overrides.
-  //
-  // We retain `dialogOpenRef` so that the URL-write effect can skip
-  // navigation while a dialog is open (preventing focus-stealing re-renders
-  // mid-dialog). The dialog-open suppression applies to the URL writeback
-  // only, not to the underlying SSE-derived selection state.
-  const dialogOpenRef = useRef(false);
+  // tmux owns the viewed window on the home-tab route: the URL `$window`,
+  // heading, sidebar selection and Compose target project the SSE-derived
+  // `activeWindow`. A UI switch is a `selectWindow` request held by a bounded
+  // overlay (lib/switch-overlay.ts), never a second source of truth. The
+  // writeback below is suppressed while any dialog is open to avoid
+  // focus-stealing re-renders; the open-state is a dependency, so closing the
+  // dialog re-projects.
   // hasAlignedToUrlRef gates mount-time alignment of tmux to the URL. On
   // the first `currentSession` value received after the route mounts, if
   // the URL's `$window` differs from tmux's current `isActiveWindow`, fire
@@ -1988,23 +2539,6 @@ function AppShell() {
   // Reset alignment guard whenever the route's session changes (this is
   // effectively a fresh "mount" for the alignment contract).
   const lastAlignedSessionRef = useRef<string | null>(null);
-  // Pending click intent. A sidebar/palette click optimistically navigates
-  // the URL to the clicked window id (@N) AND fires `selectWindow`. Until
-  // the SSE snapshot confirms tmux switched (the clicked window reports
-  // `isActiveWindow`), the writeback below would see the still-stale
-  // `activeWindow` and bounce the URL back to the previously-active window.
-  // We record the intent here keyed on `{server, windowId}` (rework H1: `@N`
-  // ids are only unique PER SERVER and AppShell persists across `$server`
-  // changes, so the server is part of identity — but never the session name:
-  // a rename/cross-session move with `@N` preserved keeps the intent alive)
-  // and suppress the writeback while the URL still matches BOTH fields.
-  // CONFIRMATION is event-driven: the intent clears the instant SSE confirms
-  // it (this is NOT the removed 3s wall-clock debounce). FAILURE detection is
-  // the one timer in the design (260715-38kg): each pending switch also arms a
-  // single CONFIRMATION_WINDOW_MS bounce timer (`beginPendingSwitch`) so a
-  // silent selectWindow failure can't park the intent in limbo forever.
-  const pendingClickRef = useRef<PendingSwitchTarget | null>(null);
-
   // Latest flattened window order + current window id, for the window-switch
   // slide transition (260703-l4nf). Held in a ref (synced at render time,
   // below) so `navigateToWindow` can read the current order WITHOUT taking
@@ -2043,8 +2577,11 @@ function AppShell() {
     if (currentWindow) currentWindowEverSeenRef.current = true;
   }, [server, sessionName, windowParam, currentWindow]);
 
-  // Redirect when the current session/window no longer exists (e.g. window/session killed)
+  // Redirect when the current session/window no longer exists (e.g. window/session killed).
+  // Never in the popout posture: the popout does not navigate — a dead window
+  // renders the ended "Window closed" state instead.
   useEffect(() => {
+    if (popoutPosture) return;
     const target = computeKillRedirect({
       sessionName,
       windowId: windowParam,
@@ -2067,7 +2604,7 @@ function AppShell() {
     } else {
       navigate({ to: "/$server", params: { server }, replace: true });
     }
-  }, [sessionName, windowParam, sessions, currentSession, currentWindow, isConnected, navigate, server]);
+  }, [sessionName, windowParam, sessions, currentSession, currentWindow, isConnected, navigate, server, popoutPosture]);
 
   // Active window sync (truth = tmux). The SSE-derived `activeWindow`
   // drives the sidebar selection (see `WindowRow.isSelected`) and the URL
@@ -2078,325 +2615,202 @@ function AppShell() {
   }, [currentSession]);
 
   // Live refs to tmux's actual active window, the URL's window param, and the
-  // route's server, read by the failure bounce-back (260715-38kg) inside the
-  // confirmation-timer callback without stale closures. The server ref is part
-  // of the H1 cross-server identity guard: a timer armed on serverA must
-  // recognize that the route has moved to serverB even when the window-id
-  // STRING coincides (`@N` is only unique per server).
+  // route's server, read by the switch overlay's async callbacks without stale
+  // closures. `@N` ids are only unique per server, so the overlay's server must
+  // be compared against the live route server.
   const activeWindowRef = useRef(activeWindow);
   activeWindowRef.current = activeWindow;
   const windowParamRef = useRef(windowParam);
   windowParamRef.current = windowParam;
-  // The console `?tab=` param, read on click by `navigateToWindow`'s
+  // The quake tab `?tab=` param, read on click by `navigateToWindow`'s
   // same-window early return without a stale closure (that path decides
   // whether the no-op tmux switch must still navigate back to the terminal).
   const searchTabRef = useRef(search.tab);
   searchTabRef.current = search.tab;
   const serverRef = useRef(server);
   serverRef.current = server;
-  // Live isConnected + receipt-tick reads for the freshness-gated bounce
-  // verdict (260823-ke9i): the timer callback must not capture a stale
-  // render-scope connection flag, and the tick read stays imperative
-  // (ref-backed) so it never subscribes to re-renders.
-  const isConnectedRef = useRef(isConnected);
-  isConnectedRef.current = isConnected;
-  const getServerReceiptTickRef = useRef(ctx.getServerReceiptTick);
-  getServerReceiptTickRef.current = ctx.getServerReceiptTick;
 
-  // Pending-switch tracking (260715-38kg): the confirmation timer + the grace
-  // mask's cancel fn, so both tear down together when the switch confirms,
-  // supersedes, or fails. A single `setTimeout` per pending switch (NOT a poll).
-  // 260823-ke9i adds the freshness evidence for the verdict: `tickAtClick`
-  // (the server receipt tick at switch start — a snapshot/event arriving later
-  // is post-click evidence) and `postContradiction` (the POST 200 reported a
-  // different active window — fresh post-click evidence even with a dead
-  // socket).
-  const pendingSwitchRef = useRef<{
-    timer: ReturnType<typeof setTimeout>;
-    cancelMask: (() => void) | null;
-    tickAtClick: number;
-    postContradiction: boolean;
-    // Set by the confirmation-on-200 path (260823-ke9i): the POST proved tmux
-    // switched, so the failure detector is disarmed. A straggler timer fire
-    // (a timer created before the POST resolved) is a silent no-op.
-    bounceDisarmed: boolean;
-  } | null>(null);
+  // Switch overlay state. The ref is the synchronous source for imperative
+  // readers (alignment skip, POST settlement, timers); the state mirrors it so
+  // ending the overlay re-runs the URL writeback in the same commit.
+  const [switchOverlay, setSwitchOverlay] = useState<SwitchOverlay | null>(null);
+  const overlayRef = useRef<SwitchOverlay | null>(null);
+  const overlaySeqRef = useRef(0);
+  const switchStartedAtRef = useRef(0);
+  // Cleared only when the overlay ends or is superseded/torn down — never on
+  // POST success (`selectWindow` has no client timeout).
+  const deadlineTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Paint-only backstop for a confirm that lands before any byte is counted: the
+  // input-blocking mask must not outlive the deadline.
+  const paintRescueTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The raw snapshot array's identity is the "a new snapshot arrived" token; it
+  // changes only when a sessions snapshot is received for this server.
+  const snapshotTokenRef = useRef<unknown>(rawSessions);
+  snapshotTokenRef.current = rawSessions;
 
-  // Clear the confirmation timer + grace-mask cancel for the current pending
-  // switch (called on SSE-confirm, supersession, or bounce). Does NOT itself
-  // clear `pendingClickRef` — the writeback owns that on confirm; the bounce
-  // clears it explicitly.
-  const clearPendingSwitchTracking = useCallback(() => {
-    const tracked = pendingSwitchRef.current;
-    if (!tracked) return;
-    clearTimeout(tracked.timer);
-    tracked.cancelMask?.();
-    pendingSwitchRef.current = null;
+  const commitOverlay = useCallback((next: SwitchOverlay | null) => {
+    overlayRef.current = next;
+    setSwitchOverlay(next);
   }, []);
 
-  // Failure bounce-back (260715-38kg): the switch never confirmed (explicit POST
-  // rejection or the confirmation-window timeout). Un-stick the limbo — clear
-  // the pending intent so the URL/heading follow tmux truth, tear down any mask,
-  // surface a lightweight toast, and (since a stale `activeWindow` won't retrigger
-  // the writeback effect) navigate explicitly to tmux's actual active window.
-  // Guarded on the intent STILL targeting `windowId`: a newer navigation that
-  // already superseded this switch must not be bounced.
-  const bouncePendingSwitch = useCallback(
-    (target: PendingSwitchTarget) => {
-      // Identity is `{server, windowId}` (rework H1): the intent must still
-      // record exactly this switch — a windowId-only match false-positives on
-      // cross-server `@N` collisions.
-      if (!isSamePendingTarget(pendingClickRef.current, target.server, target.windowId))
-        return;
-      // Recorded-server mismatch (rework H1): the route has moved to a DIFFERENT
-      // server since this switch was armed (AppShell does not remount across
-      // `$server` changes, so a stale timer can survive in principle). The
-      // server-change teardown effect normally clears this first — defense-in-
-      // depth: drop the stale intent and its feedback silently. NEVER toast or
-      // navigate for a switch on a server the user has left.
-      if (serverRef.current !== target.server) {
-        pendingClickRef.current = null;
-        clearPendingSwitchTracking();
-        abandonSwitchFeedback();
-        return;
-      }
-      // The bounce only applies while the URL still shows the failed target
-      // (rework F1). If the user has left the terminal route (Cockpit/board/
-      // windowless /$server) or moved to another window, the teardown effects
-      // below clear this timer — this guard is defense-in-depth so a straggler
-      // callback can never navigate the user back off their chosen route or
-      // toast about a switch they abandoned.
-      if (windowParamRef.current !== target.windowId) return;
-      // SSE already reports the target ACTIVE — the switch DID confirm, but the
-      // writeback (the normal event-driven clearer) can be suppressed for the
-      // whole confirmation window (`dialogOpenRef` — e.g. a dialog held open
-      // >5s over a confirmed switch; rework SF7), or deliberately held the
-      // intent because no incoming byte had been counted yet. Not a failure:
-      // clear the intent silently — no toast, no navigation. The teardown here
-      // is UNCONDITIONAL (`forceSwitchArrived`, not the byte-gated
-      // `confirmSwitchArrived`): after the confirmation window has elapsed with
-      // the target active, a mask whose byte-driven lift path never fired must
-      // never stay up — a stuck input-blocking mask is the worst outcome the
-      // design forbids. This rescue runs BEFORE the `bounceDisarmed` check
-      // below: a POST-200 disarms the BOUNCE, never the rescue.
-      if (activeWindowRef.current?.windowId === target.windowId) {
-        pendingClickRef.current = null;
-        clearPendingSwitchTracking();
+  const clearSwitchTimers = useCallback(() => {
+    if (deadlineTimerRef.current !== null) {
+      clearTimeout(deadlineTimerRef.current);
+      deadlineTimerRef.current = null;
+    }
+    if (paintRescueTimerRef.current !== null) {
+      clearTimeout(paintRescueTimerRef.current);
+      paintRescueTimerRef.current = null;
+    }
+  }, []);
+
+  // Paint feedback stays byte-driven and never decides the URL. A confirm with
+  // no counted byte leaves the gate's timeout / grace mask to the first write,
+  // with a rescue at the overlay deadline so the mask cannot stay up.
+  const settleSwitchPaint = useCallback((ended: OverlayEndReason, windowId: string) => {
+    if (ended === "confirm") {
+      confirmSwitchArrived();
+      if (hasCountedIncomingBytes()) return;
+      const remaining = Math.max(
+        0,
+        CONFIRMATION_WINDOW_MS - (Date.now() - switchStartedAtRef.current),
+      );
+      paintRescueTimerRef.current = setTimeout(() => {
+        paintRescueTimerRef.current = null;
         forceSwitchArrived();
-        return;
-      }
-      // Freshness-gate the verdict (260823-ke9i): a failure is only rendered
-      // from evidence that POST-DATES the click. A frozen pre-click snapshot
-      // (post-sleep half-open socket) or a disconnected socket re-arms the
-      // timer instead — extend-until-evidence, no toast, no navigation. The
-      // re-armed timer replaces the tracked entry's (clearPendingSwitchTracking
-      // reads the current entry, so every existing clear path cancels it).
-      const tracked = pendingSwitchRef.current;
-      if (tracked) {
-        // A POST-200 already confirmed this switch — the failure detector is
-        // disarmed; a straggler fire is a silent no-op (the intent still
-        // clears via SSE).
-        if (tracked.bounceDisarmed) return;
-        const verdict = resolvePendingSwitchVerdict({
-          isConnected: isConnectedRef.current,
-          tickAtClick: tracked.tickAtClick,
-          currentTick: getServerReceiptTickRef.current(target.server),
-          postContradiction: tracked.postContradiction,
-          activeWindowId: activeWindowRef.current?.windowId,
-          targetWindowId: target.windowId,
-        });
-        if (verdict === "rearm") {
-          tracked.timer = setTimeout(() => bouncePendingSwitch(target), CONFIRMATION_WINDOW_MS);
-          return;
-        }
-      }
-      clearPendingSwitchTracking();
-      pendingClickRef.current = null;
-      // Abandon, don't just unmask (rework G2): a fast POST rejection can land
-      // INSIDE the 300ms budget with the gate still pending — a bare
-      // tearDownMask would let that gate's timer fire moments later and re-arm
-      // the mask over the bounced-back window with no lift path (the POST
-      // rejected, so liftAccepting never opens). Settling the gate too makes
-      // the bounce final.
+      }, remaining);
+      return;
+    }
+    if (ended === "deadline" && activeWindowRef.current?.windowId === windowId) {
+      forceSwitchArrived();
+    } else {
       abandonSwitchFeedback();
+    }
+  }, []);
+
+  const applyOverlayTransition = useCallback(
+    (prev: SwitchOverlay, next: OverlayTransition) => {
+      if (next.overlay === prev) return;
+      commitOverlay(next.overlay);
+      if (next.ended === null) return;
+      if (deadlineTimerRef.current !== null) {
+        clearTimeout(deadlineTimerRef.current);
+        deadlineTimerRef.current = null;
+      }
+      settleSwitchPaint(next.ended, prev.windowId);
+      if (next.ended !== "rejected" || serverRef.current !== prev.server) return;
       const active = activeWindowRef.current;
       if (active) {
-        // `target.server` — verified equal to the CURRENT route server above,
-        // so the callback needs no `server` closure dep (H1: no stale-server
-        // navigation is expressible from here).
         navigate({
           to: "/$server/$window",
-          params: { server: target.server, window: active.windowId },
+          params: { server: prev.server, window: active.windowId },
           search: {},
           replace: true,
         });
       }
       addToast("Tab switch didn't confirm — back to the active tab", "error");
     },
-    [navigate, addToast, clearPendingSwitchTracking],
+    [commitOverlay, settleSwitchPaint, navigate, addToast],
   );
 
-  // Begin tracking a pending switch: record the `{server, windowId}` intent
-  // (rework H1 — window ids are only unique per server), arm the confirmation
-  // timer, and (for a gated tty target on the instant-switch path) arm the grace
-  // mask. Bounces on explicit POST rejection OR the confirmation-window timeout —
-  // NEVER merely because SSE still reports the old window (normal mid-switch).
-  const beginPendingSwitch = useCallback(
+  // Start a UI-initiated switch overlay for `{server, windowId}` (`@N` ids are
+  // only unique per server) and route the `selectWindow` POST settlement into
+  // it. A fresh switch owns ALL feedback: the bare mask teardown (not
+  // `abandonSwitchFeedback`) so the animated path's own just-opened gate is
+  // never settled — that would skip the earned slide. `graceMask` arms the
+  // ~300ms grace mask on the instant-switch path only; the animated path's gate
+  // timeout arms the mask instead.
+  const beginSwitch = useCallback(
     (
-      target: PendingSwitchTarget,
-      opts: { posted?: Promise<unknown>; graceMask?: boolean } = {},
+      target: { server: string; windowId: string },
+      opts: { posted: Promise<SelectWindowResult>; graceMask?: boolean },
     ) => {
-      pendingClickRef.current = { server: target.server, windowId: target.windowId };
-      // Supersede any prior pending switch's tracking (its timer/mask).
-      clearPendingSwitchTracking();
-      // A fresh switch owns ALL feedback: proactively clear a mask/grace timer a
-      // prior TIMED-OUT switch left showing (module state — the
-      // clearPendingSwitchTracking above only cancels the tracked entry's own
-      // timer/handle, never the module mask). The gated paths get this via armGraceMask/
-      // beginWindowSwitchGate; the two gateless paths (mount-time cold deep-link
-      // alignment, waiting-target navigation) otherwise leave the stale mask up
-      // until SSE confirmation. Deliberately the BARE teardown, NOT
-      // abandonSwitchFeedback: on the animated path this runs (via
-      // beginWindowSwitchGate → startViewTransition → runSwitch) while the
-      // switch's OWN just-opened gate is current, and settling it would skip the
-      // earned slide (260715-38kg R8). Idempotent no-op when nothing is showing.
+      clearSwitchTimers();
       tearDownMask();
+      const seq = ++overlaySeqRef.current;
+      commitOverlay(startOverlay(target.server, target.windowId, seq));
+      switchStartedAtRef.current = Date.now();
+      deadlineTimerRef.current = setTimeout(() => {
+        deadlineTimerRef.current = null;
+        const cur = overlayRef.current;
+        if (cur) applyOverlayTransition(cur, onDeadline(cur, seq));
+      }, CONFIRMATION_WINDOW_MS);
       const grace = opts.graceMask ? armGraceMask() : null;
-      if (grace) {
-        // Post-POST lift filter (rework F3): only once the switch's selectWindow
-        // POST resolves may incoming bytes cancel the grace timer / lift the
-        // mask — a busy OUTGOING window's bytes ride the same socket and must
-        // not un-mask stale content. Mirrors the gate's chained openForNotify.
-        void opts.posted?.then(() => grace.openForLift()).catch(() => {});
-      }
-      // The timer closure carries the full `{server, windowId}` identity so the
-      // bounce can verify BOTH fields against the live route (H1).
-      const timer = setTimeout(() => bouncePendingSwitch(target), CONFIRMATION_WINDOW_MS);
-      const tracked = {
-        timer,
-        cancelMask: grace ? grace.cancel : null,
-        // Freshness evidence for the bounce verdict (260823-ke9i): the receipt
-        // tick at click time (a later tick is post-click evidence) and the
-        // POST-contradiction flag (set by the .then chain below).
-        tickAtClick: getServerReceiptTickRef.current(target.server),
-        postContradiction: false,
-        bounceDisarmed: false,
-      };
-      pendingSwitchRef.current = tracked;
-      // POST settlement handling (260823-ke9i) — decision logic in
-      // `resolvePendingSwitchPost`; the identity guards are load-bearing: the
-      // tracked entry must still be current (a superseded switch's late
-      // settlement is a no-op) and the intent must still record this target.
-      //
-      // - "confirm": the 200 is synchronous proof tmux executed the select —
-      //   cancel THIS switch's bounce timer so a dead state socket can never
-      //   false-bounce it. It cancels ONLY the timer: pendingClickRef stays set
-      //   until SSE confirms (the intent is the writeback suppression), and the
-      //   gate/mask machinery is untouched (paint feedback stays byte-driven).
-      // - "contradiction": fresh post-click evidence — a mismatched
-      //   `activeWindow` (an external switch won) or an explicit rejection. The
-      //   rejection counts as fresh evidence (it post-dates the click) so the
-      //   freshness-gated verdict bounces immediately rather than re-arming
-      //   into the failure limbo (SF8). The timer's own expiry handles the
-      //   mismatched-200 case.
-      const handlePostSettlement = (outcome: SwitchPostOutcome) => {
-        const effect = resolvePendingSwitchPost({
-          outcome,
-          targetWindowId: target.windowId,
-          isCurrent: pendingSwitchRef.current === tracked,
-          intentMatches: isSamePendingTarget(pendingClickRef.current, target.server, target.windowId),
-        });
-        if (effect === "confirm") {
-          clearTimeout(tracked.timer);
-          tracked.bounceDisarmed = true;
-        } else if (effect === "contradiction") {
-          tracked.postContradiction = true;
-          if (outcome.kind === "rejected") bouncePendingSwitch(target);
+      const settle = (outcome: SwitchPostOutcome) => {
+        const cur = overlayRef.current;
+        if (cur) {
+          applyOverlayTransition(
+            cur,
+            onPostSettled(cur, seq, outcome, snapshotTokenRef.current),
+          );
         }
       };
-      opts.posted?.then(
+      opts.posted.then(
         (resp) => {
-          const isResult = (
-            r: unknown,
-          ): r is SelectWindowResult =>
-            typeof r === "object" &&
-            r !== null &&
-            "ok" in r &&
-            typeof r.ok === "boolean";
-          handlePostSettlement(
-            isResult(resp)
-              ? { kind: "resolved", resp }
-              : { kind: "resolved", resp: { ok: false } },
-          );
+          // Only lift the grace mask once the POST resolved: a busy OUTGOING
+          // window's bytes ride the same socket and must not un-mask stale
+          // content.
+          grace?.openForLift();
+          settle({ kind: "resolved", resp });
         },
-        () => handlePostSettlement({ kind: "rejected" }),
+        () => settle({ kind: "rejected" }),
       );
     },
-    [clearPendingSwitchTracking, bouncePendingSwitch],
+    [clearSwitchTimers, commitOverlay, applyOverlayTransition],
   );
 
-  // Route-leave teardown (rework F1, must-fix): leaving the terminal leaf while
-  // a switch is pending must abandon the switch, not park a live 5s bounce. On
-  // the windowless `/$server` (SessionTiles) the writeback effect can early-
-  // return (`!activeWindow || !sessionName`), so without this the timer would
-  // fire with frozen refs and navigate the user BACK to a stale terminal route
-  // with a spurious failure toast — even when the switch actually succeeded.
-  // `abandonSwitchFeedback` (not a bare tearDownMask — rework G2) also settles
-  // a still-pending gate, whose timer could otherwise re-mask up to 300ms
-  // after the leave.
+  // A snapshot for the route's server is the confirm / post-settle-snapshot
+  // signal. The switch state is a dependency so a freshly started overlay is
+  // checked against the snapshot already held.
+  useEffect(() => {
+    const cur = overlayRef.current;
+    if (!cur) return;
+    applyOverlayTransition(
+      cur,
+      onSnapshot(cur, { server, activeWindowId: activeWindow?.windowId, token: rawSessions }),
+    );
+  }, [rawSessions, activeWindow, switchOverlay, server, applyOverlayTransition]);
+
+  // End the overlay and abandon its paint feedback (route leave, `$server`
+  // change, unmount). `abandonSwitchFeedback` (not a bare mask teardown) also
+  // settles a still-pending gate whose timer would otherwise re-mask later.
+  const teardownSwitch = useCallback(() => {
+    clearSwitchTimers();
+    commitOverlay(null);
+    abandonSwitchFeedback();
+  }, [clearSwitchTimers, commitOverlay]);
+
   useEffect(() => {
     if (windowParam) return;
-    pendingClickRef.current = null;
-    clearPendingSwitchTracking();
-    abandonSwitchFeedback();
-  }, [windowParam, clearPendingSwitchTracking]);
+    teardownSwitch();
+  }, [windowParam, teardownSwitch]);
 
-  // Unmount teardown (rework F1): navigating to the Cockpit `/` or a board
-  // route unmounts AppShell, but the confirmation timer (a setTimeout closure)
-  // and the module-level mask state + pending gate outlive the component
-  // instance. Abandon both (rework G2: a bare tearDownMask would leak a
-  // re-masking gate timer into the next mount) so no straggler bounce or
-  // leftover mask greets it. `clearPendingSwitchTracking` is a stable
-  // useCallback, so this cleanup runs only at actual unmount.
-  useEffect(
-    () => () => {
-      clearPendingSwitchTracking();
-      abandonSwitchFeedback();
-    },
-    [clearPendingSwitchTracking],
-  );
+  useEffect(() => teardownSwitch, [teardownSwitch]);
 
-  // Server-change teardown (rework H1, must-fix): window ids (`@N`) are only
-  // unique PER SERVER, and AppShell persists across `$server` route changes
-  // WITHOUT remounting — a cross-server navigation to a colliding id (serverA
-  // pending @5 → serverB's @5) keeps `windowParam` the same string, so neither
-  // the route-leave nor the unmount teardown fires. Abandon the previous
-  // server's pending switch here: its timer closure, gate, and mask all
-  // describe a window that no longer means the same thing. DECLARED BEFORE the
+  // Window ids are only unique per server and AppShell persists across
+  // `$server` changes without remounting, so a same-string `@N` on another
+  // server must not inherit the previous server's overlay. DECLARED BEFORE the
   // alignment effect (effects run in declaration order within a commit) so the
-  // alignment skip sees a cleared intent and serverB's tmux alignment fires.
-  // A prev-ref makes this a no-op on mount and fires it only on actual change.
+  // alignment skip sees a cleared overlay and the new server's tmux aligns.
   const prevServerRef = useRef(server);
   useEffect(() => {
     if (prevServerRef.current === server) return;
     prevServerRef.current = server;
-    pendingClickRef.current = null;
-    clearPendingSwitchTracking();
-    abandonSwitchFeedback();
-  }, [server, clearPendingSwitchTracking]);
+    teardownSwitch();
+  }, [server, teardownSwitch]);
 
-  // Mount-time alignment: if a deep-linked URL points at a window that is
-  // not the current tmux-active window for its (derived) session, fire exactly
-  // one `selectWindow` to align tmux to the URL. The comparison is window-id
-  // only, so a deep link to `/$server/@N` aligns to `@N` regardless of which
-  // session the snapshot reports it under. Guarded by `hasAlignedToUrlRef`,
-  // re-armed per window-route so subsequent navigations within the same window
-  // don't replay the alignment (which would clobber user clicks).
+  // Mount-time alignment: if a deep-linked (or history-navigated) URL points at
+  // a window that is not tmux's active window, request the switch once and hold
+  // the URL with an overlay. The comparison is window-id only, so a deep link to
+  // `/$server/@N` aligns to `@N` regardless of which session the snapshot
+  // reports it under. Re-armed per window route.
   useEffect(() => {
+    // The popout never aligns tmux to its URL: its window id is fixed at
+    // open, and selecting it would yank every other viewer of the server.
+    if (popoutPosture) return;
     if (!windowParam || !currentSession) return;
     const windowKey = `${server}|${windowParam}`;
     if (lastAlignedSessionRef.current !== windowKey) {
-      // Fresh window route — re-arm the guard.
       hasAlignedToUrlRef.current = false;
       lastAlignedSessionRef.current = windowKey;
     }
@@ -2407,104 +2821,23 @@ function AppShell() {
     if (activeId === null) return;
     hasAlignedToUrlRef.current = true;
     if (activeId !== windowParam) {
-      // A click-driven switch already recorded THIS exact intent (rework G1,
-      // must-fix): every optimistic click navigation re-fires this effect with
-      // SSE still stale (`activeId !== windowParam` one commit after a click),
-      // and re-tracking here would fire a DUPLICATE selectWindow POST and —
-      // worse — `beginPendingSwitch`'s supersession would cancel the click's
-      // just-armed grace mask, making the instant-path mask dead in the live
-      // app. This effect's tracking is for the COLD deep-link only, where no
-      // click recorded an intent. The match is server-scoped (rework H1): a
-      // stale intent from ANOTHER server with a colliding `@N` must not
-      // suppress THIS server's alignment (the server-change teardown above
-      // normally clears it first; this comparison is the correctness seam).
-      if (isSamePendingTarget(pendingClickRef.current, server, windowParam)) return;
-      // Deep-link to a window that is NOT tmux's current active window: record
-      // a pending intent on `@N` (same mechanism as a sidebar click) so the URL
-      // writeback below does NOT bounce us back to the currently-active window
-      // before tmux confirms the alignment. Without this, a cold deep-link to
-      // `/$server/@N` would flicker to the active window and unmount the
-      // terminal. The intent clears the instant SSE reports `@N` active.
-      // The confirmation timer + rejection bounce (260715-38kg) un-stick a
-      // silent-failure limbo where the alignment POST fails or never confirms;
-      // no grace mask here — a cold deep-link mounts a fresh terminal (a
-      // connecting pane, not stale bytes).
+      // A click already started this exact overlay: every optimistic click
+      // navigation re-fires this effect with the snapshot still stale, and a
+      // second start would POST a duplicate select and cancel the click's
+      // instant-path grace mask.
+      if (overlayTargets(overlayRef.current, server, windowParam)) return;
       const posted = selectWindow(server, windowParam);
       posted.catch(() => {});
-      beginPendingSwitch({ server, windowId: windowParam }, { posted });
+      beginSwitch({ server, windowId: windowParam }, { posted });
     }
-  }, [server, windowParam, currentSession, activeWindow, beginPendingSwitch]);
-
-  // URL writeback: whenever the SSE snapshot says a different window is
-  // active than what the URL reflects, write the URL via `replace`. No
-  // debounce — tmux truth wins always. Dialogs suppress the writeback to
-  // keep focus-stealing re-renders from interrupting user input.
-  useEffect(() => {
-    if (!activeWindow || !sessionName) return;
-    if (dialogOpenRef.current) return;
-    // Honor a pending click: while the URL still points at the optimistically
-    // navigated window the user just clicked, suppress the writeback so a
-    // stale snapshot can't bounce us back to the previously-active window.
-    // Clear the intent the moment SSE confirms it (active matches the click)
-    // or the URL has moved on (a newer navigation superseded it).
-    const pending = pendingClickRef.current;
-    if (pending) {
-      // Match on `{server, windowId}` — never the session name (a rename or
-      // cross-session move that preserves `@N` must NOT release the suppression
-      // early), and never the window id alone (rework H1: `@N` is only unique
-      // per server, so a stale intent from another server with a colliding id
-      // must neither suppress the writeback nor read as confirmed — it falls
-      // into the `!urlMatchesPending` clear-and-abandon branch below).
-      const urlMatchesPending = isSamePendingTarget(pending, server, windowParam);
-      const sseConfirmed = isSamePendingTarget(pending, server, activeWindow.windowId);
-      // SSE confirmation is authoritative for INTENT, but paint feedback stays
-      // byte-driven: until a byte has been counted as the incoming window's,
-      // `confirmSwitchArrived` is a no-op on the gate and the mask (the gate's
-      // 300ms timeout arms the spinner; the first counted write lifts it), and
-      // the tracked confirmation timer is the ONLY path to the unconditional
-      // `forceSwitchArrived` rescue. So a confirmation that lands before the
-      // byte keeps BOTH the intent and its tracking: clearing them here would
-      // leave a timeout-armed mask with no lift when bytes never come. The
-      // next SSE tick after the byte (or the timer itself) resolves it.
-      if (sseConfirmed && urlMatchesPending && !hasCountedIncomingBytes()) return;
-      if (sseConfirmed || !urlMatchesPending) {
-        pendingClickRef.current = null;
-        // The switch resolved (confirmed with a counted byte, or superseded by
-        // a newer nav): stop tracking so the confirmation timer never fires a
-        // spurious late bounce and any grace mask's cancel is released.
-        clearPendingSwitchTracking();
-        // A same-session switch whose tmux redraw completed BEFORE
-        // `openForNotify` counts that receipt at the POST's resolution (the
-        // in-flight receipt), so the confirmation here lands after the counted
-        // byte in the landed-fast case.
-        //
-        // UNCONFIRMED clear (`!urlMatchesPending` — browser Back/Forward away
-        // from a pending target; rework SF5): abandon the switch's feedback —
-        // if its POST failed, an armed mask has no other lift path, and a
-        // still-pending gate must not re-mask the destination.
-        if (sseConfirmed) confirmSwitchArrived();
-        else abandonSwitchFeedback();
-      } else {
-        return; // intent outstanding — let the URL stand
-      }
-    }
-    if (activeWindow.windowId === windowParam) return;
-    navigate({
-      to: "/$server/$window",
-      params: { server, window: activeWindow.windowId },
-      // Window switch driven by tmux (SSE writeback): empty search so the
-      // newly-active window resolves its own stored layout.
-      search: {},
-      replace: true,
-    });
-  }, [activeWindow, sessionName, windowParam, navigate, server, clearPendingSwitchTracking]);
+  }, [server, windowParam, currentSession, activeWindow, beginSwitch, popoutPosture]);
 
   // Navigation callback for sidebar/breadcrumbs. tmux is the source of truth,
   // but a click is explicit user intent: we navigate the URL optimistically
   // (so the terminal renders immediately, including the first click from the
   // Dashboard and cross-session clicks the SSE writeback alone can't express)
-  // AND fire `selectWindow` to bring tmux into agreement. `pendingClickRef`
-  // suppresses the writeback's bounce-back until SSE confirms the switch.
+  // AND fire `selectWindow` to bring tmux into agreement. The switch overlay
+  // suppresses the writeback's bounce-back until tmux's truth catches up.
   //
   // On mobile, close the overlay sidebar after a destination tap.
   const navigateToWindow = useCallback(
@@ -2512,16 +2845,16 @@ function AppShell() {
       // Same-window no-op click (rework G3, must-fix): the target is BOTH the
       // URL window AND tmux's active window (a mobile drawer dismissal tap, the
       // palette's "(current)" entry). Nothing will change — tmux emits no bytes
-      // and the event-driven SSE snapshot never re-confirms — so arming the
-      // pending-switch machinery would guarantee a spurious spinner mask at
+      // and the event-driven SSE snapshot never re-confirms — so starting a
+      // switch overlay would guarantee a spurious spinner mask at
       // 300ms over the very terminal the user is on, plus a false failure
       // toast at the confirmation window. Keep the ergonomic drawer close;
       // arm nothing tmux-side. The one navigation the no-op still owes is
-      // leaving a mobile console tab (below).
+      // leaving a mobile quake tab (below).
       if (
         isRedundantSwitch(windowId, windowParamRef.current, activeWindowRef.current?.windowId)
       ) {
-        // Same-window tap from a mobile console tab (R3): a watched row can BE
+        // Same-window tap from a mobile quake tab (R3): a watched row can BE
         // the active window (the backend joins `monitored` onto all windows),
         // so the no-op tmux switch above must still leave the tab content slot
         // — replace the route with a cleared search (dropping `?tab=`) while
@@ -2572,10 +2905,7 @@ function AppShell() {
         });
         const posted = selectWindow(server, windowId);
         posted.catch(() => {}); // ignore errors (fire-and-forget)
-        // Record the pending intent + arm the confirmation timer (and, on the
-        // instant path, the grace mask). Bounces on explicit POST rejection or
-        // the confirmation-window timeout — un-sticking the silent-failure limbo.
-        beginPendingSwitch({ server, windowId }, { posted, graceMask });
+        beginSwitch({ server, windowId }, { posted, graceMask });
         if (isMobile) setSidebarOpen(false);
         return posted;
       };
@@ -2610,10 +2940,9 @@ function AppShell() {
         // — non-tty (web/chat) targets stay mask-less, matching the gated path.
         const { ungatedIds } = switchTransitionRef.current;
         const targetUngated = ungatedIds.has(windowId);
-        // A fresh switch owns ALL feedback. A leftover ARMED mask is now
-        // cleared by `beginPendingSwitch`'s fresh-switch teardown (via
-        // `runSwitch` below — 260719-h0x4); this call's remaining unique value
-        // is settling a still-PENDING prior gate as "superseded" so its later
+        // A fresh switch owns ALL feedback. A leftover ARMED mask is cleared
+        // by `beginSwitch`'s fresh-switch teardown (via `runSwitch` below);
+        // this call's remaining unique value is settling a still-PENDING prior gate as "superseded" so its later
         // timeout cannot re-mask the new non-tty view (the bare teardown
         // deliberately never touches the gate — the animated path reaches it
         // with its OWN gate current). Without this, an animated switch
@@ -2715,7 +3044,7 @@ function AppShell() {
         })
         .catch(() => {});
     },
-    [server, navigate, isMobile, setSidebarOpen, beginPendingSwitch],
+    [server, navigate, isMobile, setSidebarOpen, beginSwitch],
   );
 
   // Dialog state management. The two option callbacks are useCallback-stable:
@@ -2742,12 +3071,36 @@ function AppShell() {
     onSessionRenamed: handleDialogSessionRenamed,
   });
 
-  // Keep dialogOpenRef in sync so the activeWindow effect can check it without deps.
   // The server create/kill open-state comes from the layout-owned
-  // `server-dialogs-context` (260811-239r) — the dialogs mount in AppLayout now,
-  // but gating this route's URL writeback while one is up is unchanged.
-  dialogOpenRef.current =
-    dialogs.showRenameSessionDialog || dialogs.showKillConfirm || dialogs.showKillSessionConfirm || createServerOpen || killServerTarget != null || adoptServerTarget != null || showTmuxCommands || showCreateWindowAtFolderDialog || showCreateIframeDialog || spawnAgentTarget != null || sessionNamePrompt != null || operatorComposeMode != null || noteTarget != null;
+  // `server-dialogs-context` — the dialogs mount in AppLayout, but this route's
+  // URL writeback is still suppressed while one is up.
+  const dialogOpen =
+    dialogs.showRenameSessionDialog || dialogs.showKillConfirm || dialogs.showKillSessionConfirm || killServerTarget != null || adoptServerTarget != null || newSheetOpen || showTmuxCommands || showCreateIframeDialog || spawnAgentTarget != null || sessionNamePrompt != null || operatorComposeMode != null || noteTarget != null;
+
+  // URL writeback: the URL projects tmux's active window. Suppressed while a
+  // same-server switch overlay is live (bounded) and while a dialog is open;
+  // both are dependencies, so ending the overlay or closing the dialog
+  // re-projects.
+  useEffect(() => {
+    // The popout's route is fixed for its lifetime — it never follows the
+    // opener's (or tmux's) navigation.
+    if (popoutPosture) return;
+    if (!activeWindow || !sessionName) return;
+    // The ref, not the state: an overlay started by the alignment effect in this
+    // same commit is not yet in `switchOverlay`. The state stays a dependency so
+    // ending the overlay re-runs the projection.
+    if (overlayRef.current?.server === server) return;
+    if (dialogOpen) return;
+    if (activeWindow.windowId === windowParam) return;
+    navigate({
+      to: "/$server/$window",
+      params: { server, window: activeWindow.windowId },
+      // Window switch driven by tmux (SSE writeback): empty search so the
+      // newly-active window resolves its own stored layout.
+      search: {},
+      replace: true,
+    });
+  }, [activeWindow, sessionName, windowParam, switchOverlay, dialogOpen, navigate, server, popoutPosture]);
 
   // Flat window list for palette actions
   const flatWindows = useMemo(() => {
@@ -2775,65 +3128,15 @@ function AppShell() {
     // (ui-patterns.md § Window-Switch Slide Transition).
     ungatedIds: new Set(
       flatWindows
-        .filter((fw) => effectiveLayout(fw.window, gui).order[0] !== "tty")
+        .filter((fw) => slotOrder(effectiveLayout(fw.window, gui))[0] !== "tty")
         .map((fw) => fw.window.windowId),
     ),
     currentWindowId: windowParam ?? "",
   };
 
-  // Create a new window in a session (from sidebar "+" button)
-  const { execute: executeCreateWindow } = useOptimisticAction<[string, string]>({
-    action: (srv, session) => {
-      const targetSession = sessions.find((s) => s.name === session);
-      const activeWin = targetSession?.windows.find((w) => w.isActiveWindow);
-      // No name — tmux auto-names the window to its folder basename via
-      // automatic-rename-format (the -c cwd on create makes this immediate).
-      return createWindow(srv, session, undefined, activeWin?.worktreePath);
-    },
-    onOptimistic: (srv, session) => {
-      // Label the optimistic ghost with the raw basename of the creation cwd so
-      // it matches what tmux will name the window (was hardcoded "zsh").
-      const targetSession = sessions.find((s) => s.name === session);
-      const activeWin = targetSession?.windows.find((w) => w.isActiveWindow);
-      ghostWindowIdRef.current = addGhostWindowStore(srv, session, rawBasename(activeWin?.worktreePath));
-    },
-    onRollback: () => {
-      if (ghostWindowIdRef.current) {
-        removeWindowGhost(ghostWindowIdRef.current);
-        ghostWindowIdRef.current = null;
-      }
-    },
-    onError: (err) => {
-      addToast(err.message || "Failed to create tab");
-    },
-    onSettled: () => {
-      ghostWindowIdRef.current = null;
-    },
-  });
-
-  // Instant session creation — derives name from active window's CWD, deduplicates, no dialog
-  const { execute: executeCreateSessionInstant, isPending: isSessionCreatePending } = useOptimisticAction<[string, string, string | undefined]>({
-    action: (srv, name, cwd) => createSession(srv, name, cwd),
-    onOptimistic: (srv, name) => {
-      ghostSessionIdRef.current = addGhostSession(srv, name);
-    },
-    onRollback: () => {
-      if (ghostSessionIdRef.current) {
-        removeGhost(ghostSessionIdRef.current);
-        ghostSessionIdRef.current = null;
-      }
-    },
-    onError: (err) => {
-      addToast(err.message || "Failed to create session");
-    },
-    onSettled: () => {
-      ghostSessionIdRef.current = null;
-    },
-  });
-
-  // Freshest-value refs for the instant-create path. `sessions`/`currentWindow`/
-  // `isSessionCreatePending` all churn on every SSE tick; reading them via
-  // render-time-mutated refs (the same pattern as `dialogOpenRef` above) keeps
+  // Freshest-value refs for the instant-create path. `sessions`/`currentWindow`
+  // churn on every SSE tick; reading them via
+  // render-time-mutated refs (the same pattern as `windowParamRef` above) keeps
   // `handleCreateSessionInstant` referentially stable across ticks, so it (and
   // the Sidebar/palette consumers that receive it) don't defeat the
   // memoization downstream. The values read are always the latest committed
@@ -2842,23 +3145,36 @@ function AppShell() {
   sessionsRef.current = sessions;
   const currentWindowRef = useRef(currentWindow);
   currentWindowRef.current = currentWindow;
-  const isSessionCreatePendingRef = useRef(isSessionCreatePending);
-  isSessionCreatePendingRef.current = isSessionCreatePending;
   // `ctx.sessionsByServer` is a fresh Map every SSE tick; the cross-server
   // create branch reads it at click time via this ref so the stable
   // `onCreateSession` callback below doesn't have to depend on it.
   const sessionsByServerRef = useRef(ctx.sessionsByServer);
   sessionsByServerRef.current = ctx.sessionsByServer;
 
+  // Create a new window in a session (from sidebar "+" button): starts in the
+  // session's active tab's folder. No name — tmux auto-names the window to its
+  // folder basename via automatic-rename-format (the -c cwd on create makes
+  // this immediate). Reads `sessions` through the freshest-value ref so the
+  // callback stays stable across SSE ticks.
+  const createTab = useCreateTab();
+  const { createGroup, isCreatingGroup } = useCreateGroup();
+  const executeCreateWindow = useCallback(
+    (srv: string, session: string) => {
+      const activeWin = sessionsRef.current.find((s) => s.name === session)?.windows.find((w) => w.isActiveWindow);
+      createTab(srv, session, activeWin?.worktreePath);
+    },
+    [createTab],
+  );
+
   const handleCreateSessionInstant = useCallback(() => {
-    // Guard against concurrent creates: a second click before the first request
-    // settles would overwrite ghostSessionIdRef, causing ghost tracking to break.
-    if (isSessionCreatePendingRef.current) return;
+    // Skip while a create is in flight (`createGroup` refuses it too; this also
+    // avoids computing a name for nothing).
+    if (isCreatingGroup()) return;
     const cwd = currentWindowRef.current?.worktreePath;
     const existingNames = sessionsRef.current.map((s) => s.name);
     const name = deriveInstantSessionName(cwd, existingNames);
-    executeCreateSessionInstant(server, name, cwd || undefined);
-  }, [server, executeCreateSessionInstant]);
+    createGroup(server, name, cwd || undefined);
+  }, [server, createGroup, isCreatingGroup]);
 
   // `Session: Create` (palette body, and the chord via fromPalette) opens the
   // save-as-style name prompt instead of creating instantly. The prefill is
@@ -2866,20 +3182,19 @@ function AppShell() {
   // freshest-value refs at open time — Enter on the untouched default
   // reproduces today's outcome. Sidebar/tiles/board `+` stay instant.
   const handleOpenSessionNamePrompt = useCallback(() => {
-    if (isSessionCreatePendingRef.current) return;
+    if (isCreatingGroup()) return;
     const cwd = currentWindowRef.current?.worktreePath;
     const existingNames = sessionsRef.current.map((s) => s.name);
     setSessionNamePrompt({ defaultName: deriveInstantSessionName(cwd, existingNames) });
-  }, []);
+  }, [isCreatingGroup]);
 
   const handleSessionNamePromptSubmit = useCallback(
     (name: string) => {
       setSessionNamePrompt(null);
-      if (isSessionCreatePendingRef.current) return;
       const cwd = currentWindowRef.current?.worktreePath;
-      executeCreateSessionInstant(server, name, cwd || undefined);
+      createGroup(server, name, cwd || undefined);
     },
-    [server, executeCreateSessionInstant],
+    [server, createGroup],
   );
 
   const handleCreateWindow = useCallback(
@@ -2890,8 +3205,8 @@ function AppShell() {
   );
 
   // Open the spawn-agent dialog for an explicit `{server, session}` target
-  // (260713-sbk1; explicit target since gsmu). The palette `Agent: Spawn` action
-  // and the window-switcher `+ New Agent` pass the CURRENT `{server, sessionName}`;
+  // The palette `Agent: Spawn` action (also the New split button's `Agent tab…`
+  // row, which invokes it by id) passes the CURRENT `{server, sessionName}`;
   // the sidebar bot button passes the ROW's `{server, session}` (any server →
   // cross-server spawn). Gated on a resolvable session at the call sites.
   const handleOpenSpawnAgent = useCallback((srv: string, sess: string) => {
@@ -2905,6 +3220,14 @@ function AppShell() {
   // server's operator.
   const handleOperatorCompose = useCallback((_srv: string, mode: "spawn" | "find" = "spawn") => {
     setOperatorComposeMode(mode);
+  }, []);
+
+  // The sidebar's operator placeholder row (no operator window on the server)
+  // opens the quake terminal drawer on the Terminal segment, where
+  // the Start operator button sits. Identity-arg []-dep callback — the
+  // memoized ServerGroup prop contract.
+  const handleOperatorPlaceholder = useCallback((srv: string) => {
+    requestQuakeTerminal({ action: "open", server: srv, segment: "terminal" });
   }, []);
 
   // Navigate to a freshly-created agent window on `srv`. When `srv` IS the
@@ -2978,25 +3301,52 @@ function AppShell() {
     [recentlyClosedStack, reopenClosed],
   );
 
-  // Fork a window's agent conversation (260806-s4av): a NEW window in the SAME
-  // session and directory, resuming that agent's session with --fork-session. The
-  // backend derives everything from the windowId, so the client sends nothing but
-  // the identity. On success navigate to the fork; a best-effort empty windowId
-  // (the backend's display-message resolve failed) skips navigation and lets SSE
-  // surface the row, matching the spawn dialog's rule.
-  //
-  // RETURNS the settle promise (already error-handled here, so it never rejects):
-  // the flyout's fork button awaits it to hold its in-flight disabled state, so
-  // repeated clicks cannot fire multiple mutating POSTs and create N forks.
-  const handleForkWindow = useCallback(
-    (srv: string, windowId: string): Promise<void> =>
-      forkWindow(srv, windowId)
-        .then((res) => {
-          if (res.windowId) navigateToSpawnedWindow(srv, res.windowId);
-        })
-        .catch((err: Error) => addToast(err.message || "Failed to fork conversation", "error")),
-    [navigateToSpawnedWindow, addToast],
-  );
+  // Fork a window's agent conversation (260806-s4av) — lifecycle, placeholder
+  // row and in-flight contract live in useForkWindow.
+  const handleForkWindow = useForkWindow(navigateToSpawnedWindow);
+
+  // The sidebar's tab-popout seam (spec surface-layout.md § Verbs → Pop out,
+  // sidebar entry point): a window row's card pops the tab's terminal into
+  // its own window, and Focus window / Bring back act on a live one. The
+  // route window goes through this opener's popped set (its render reflows
+  // in the same gesture); any other tab gets its per-viewer mark written
+  // directly, which that tab's opener render reads on the next visit. The
+  // rows' popped state comes from the viewer-wide registry, so a popout
+  // opened from a tile header shows there too. Same availability gate as the
+  // tile header's Pop out; the popout window itself has no sidebar.
+  const popoutRegistry = usePopoutRegistry(!popoutPosture);
+  const tabPopoutAvailable = !popoutPosture && !isMobile && (!isShell() || canShellPopout());
+  const tabPopout = useMemo<TabPopoutSeam | undefined>(() => {
+    if (!tabPopoutAvailable) return undefined;
+    const isRouteWindow = (srv: string, windowId: string) =>
+      srv === server && windowId === windowParam;
+    return {
+      poppedLeaves: popoutRegistry.poppedLeaves,
+      open: (srv, windowId, leafId) => {
+        if (isRouteWindow(srv, windowId)) {
+          popOut(leafId, layoutRectsRef.current?.().get(leafId));
+          return;
+        }
+        const marks = readPopped(srv, windowId);
+        if (!marks.includes(leafId)) writePopped(srv, windowId, [...marks, leafId]);
+        popoutRegistry.noteOpened(srv, windowId, leafId);
+        openPopoutWindow(srv, windowId, leafId, undefined, (reason) => {
+          writePopped(srv, windowId, readPopped(srv, windowId).filter((id) => id !== leafId));
+          popoutRegistry.forget(srv, windowId, leafId);
+          addToast(popoutFailureMessage(reason), "error");
+        });
+      },
+      focus: focusPopoutWindow,
+      bringBack: (srv, windowId, leafId) => {
+        if (isRouteWindow(srv, windowId)) {
+          popIn(leafId);
+          popoutRegistry.forget(srv, windowId, leafId);
+          return;
+        }
+        popoutRegistry.popIn(srv, windowId, leafId);
+      },
+    };
+  }, [tabPopoutAvailable, server, windowParam, popoutRegistry, popOut, popIn, addToast]);
 
   const handleWindowMarkerChange = useCallback(
     (srv: string, _session: string, windowId: string, marker: string | null) => {
@@ -3165,7 +3515,7 @@ function AppShell() {
   // The create/kill server flows (useOptimisticAction wrappers, pending/killed
   // markers, post-create/kill navigation) live in the layout-mounted
   // `ServerDialogs` component now (260811-239r) — this shell only triggers
-  // them via `openCreateServer`/`requestKillServer` from the context above.
+  // them via `requestKillServer` from the context above.
 
   // File upload ref for palette
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -3194,7 +3544,7 @@ function AppShell() {
       const next = computeMoveOrder(effectiveSessionOrder, currentSessionOrderIdx, delta);
       if (!next) return; // boundary / invalid index: no-op
       setSessionOrder(server, next).catch((err) =>
-        addToast(err.message || "Failed to move session"),
+        addToast(err.message || "Failed to move group"),
       );
     },
     [sessionName, currentSessionOrderIdx, effectiveSessionOrder, server, addToast],
@@ -3204,20 +3554,35 @@ function AppShell() {
     () => [
       {
         id: "create-session",
-        label: "Session: Create",
-        description: "a new group of tabs",
+        label: "Group: Create",
+        description: "holds related tabs",
         onSelect: handleOpenSessionNamePrompt,
+      },
+      {
+        // The instant create the New split button's `+ Group` runs on the
+        // server route: unnamed, no prompt (the name-prompted `create-session`
+        // above stays the chord's body).
+        id: "create-session-instant",
+        label: "Group: Create Instantly",
+        description: "unnamed, no prompt",
+        onSelect: handleCreateSessionInstant,
+      },
+      {
+        id: "create-session-at-folder",
+        label: "Group: Create at Folder",
+        description: "pick the folder first",
+        onSelect: () => openNewSheet({ level: "group", server }),
       },
       ...(sessionName
         ? [
             {
               id: "session-set-color",
-              label: "Session: Set Color",
+              label: "Group: Set Color",
               onSelect: () => setShowColorPicker("session"),
             },
             {
               id: "rename-session",
-              label: "Session: Rename",
+              label: "Group: Rename",
               onSelect: () => {
                 if (sessionName) {
                   dialogs.openRenameSessionDialog(sessionName);
@@ -3231,7 +3596,7 @@ function AppShell() {
               ? [
                   {
                     id: "session-move-up",
-                    label: "Session: Move up",
+                    label: "Group: Move up",
                     onSelect: () => moveCurrentSession(-1),
                   },
                 ]
@@ -3241,14 +3606,14 @@ function AppShell() {
               ? [
                   {
                     id: "session-move-down",
-                    label: "Session: Move down",
+                    label: "Group: Move down",
                     onSelect: () => moveCurrentSession(1),
                   },
                 ]
               : []),
             {
               id: "kill-session",
-              label: "Session: Kill",
+              label: "Group: Kill",
               onSelect: dialogs.openKillSessionConfirm,
             },
             // Sort windows by an ordered list of deterministic keys (status
@@ -3257,13 +3622,13 @@ function AppShell() {
             // No success toast: the reorder shows via the SSE derive tick.
             ...buildSessionSortActions(sessionName, (by: SortWindowsBy[]) => {
               sortSessionWindows(server, sessionName, by).catch((err: Error) =>
-                addToast(err.message || "Failed to sort windows", "error"),
+                addToast(err.message || "Failed to sort tabs", "error"),
               );
             }),
           ]
         : []),
     ],
-    [sessionName, dialogs, handleOpenSessionNamePrompt, currentSessionOrderIdx, effectiveSessionOrder, moveCurrentSession, server, addToast],
+    [sessionName, dialogs, handleOpenSessionNamePrompt, handleCreateSessionInstant, currentSessionOrderIdx, effectiveSessionOrder, moveCurrentSession, server, addToast, openNewSheet],
   );
 
   // Compute min/max window indices for current session (for move boundary checks)
@@ -3306,7 +3671,7 @@ function AppShell() {
             {
               id: "create-window-at-folder",
               label: "Tab: Create at Folder",
-              onSelect: () => setShowCreateWindowAtFolderDialog(true),
+              onSelect: () => openNewSheet({ level: "tab", server, group: sessionName }),
             },
             {
               id: "create-iframe-window",
@@ -3424,7 +3789,7 @@ function AppShell() {
                             navigate({ to: "/$server", params: { server } });
                           })
                           .catch((err) => {
-                            addToast(err.message || "Failed to move tab to session");
+                            addToast(err.message || "Failed to move tab to group");
                           });
                       }
                     },
@@ -3448,18 +3813,12 @@ function AppShell() {
             // current note; an empty submit clears it.
             {
               id: "window-set-note",
-              label: "Window: Set note…",
+              label: "Tab: Set note…",
               onSelect: () => {
                 setNoteTarget({ server, windowId: currentWindow.windowId, note: currentWindow.note ?? "" });
               },
             },
-            // Fix tab name (260822-fih1) — the palette arm of the operator
-            // actuation seam, gated by the SAME server-derived capability rule
-            // as the flyout row (canRequestWindowOperatorAction —
-            // omit-not-disable): an operator on the server, the subject's
-            // identity resolving to a readable conversation, and the subject
-            // not being the operator itself.
-            ...(canRequestWindowOperatorAction(currentWindow, hasOperatorWindow)
+            ...(canFixTabName(currentWindow, hasOperatorWindow)
               ? [
                   {
                     id: "window-fix-name-operator",
@@ -3468,9 +3827,10 @@ function AppShell() {
                       void handleFixTabName(server, currentWindow.windowId);
                     },
                   },
-                  // Annotate tab (260824-bb5n) — the palette arm of the
-                  // annotate-tab operator template, gated by the SAME
-                  // availability triple as fix-name.
+                ]
+              : []),
+            ...(canRequestWindowOperatorAction(currentWindow, hasOperatorWindow)
+              ? [
                   {
                     id: "window-annotate-operator",
                     label: "Operator: Annotate tab",
@@ -3480,6 +3840,11 @@ function AppShell() {
                   },
                 ]
               : []),
+            // Fork pair — palette arm of the flyout's fork rows and the
+            // `+ Tab` caret menu's Fork rows (lib/palette/fork.ts).
+            ...buildForkWindowActions(currentWindow, (where) => {
+              void handleForkWindow(server, currentWindow.windowId, where);
+            }),
             {
               id: "kill-window",
               label: "Tab: Kill",
@@ -3541,7 +3906,7 @@ function AppShell() {
           ]
         : []),
     ],
-    [sessionName, currentWindow, sessions, hasOperatorWindow, handleCreateWindow, handleFixTabName, handleAnnotateTab, dialogs, executeSplit, executeClosePane, minWindowIndex, maxWindowIndex, navigate, server, addToast, setShowCreateWindowAtFolderDialog, copyPaletteEntry],
+    [sessionName, currentWindow, sessions, hasOperatorWindow, handleCreateWindow, handleFixTabName, handleAnnotateTab, handleForkWindow, dialogs, executeSplit, executeClosePane, minWindowIndex, maxWindowIndex, navigate, server, addToast, openNewSheet, copyPaletteEntry],
   );
 
   // Boards palette block (server-route variant). AppShell only mounts under
@@ -3678,20 +4043,7 @@ function AppShell() {
       // Move stays SINGLE-SERVER gated (`singleSelectedServer` omits the
       // entries otherwise), so it deliberately ignores the per-key server and
       // moves every window on `srv` — only the control flow is shared.
-      const result = await executeSelectionBatch(keys, ({ windowId }) =>
-        moveWindowToSession(srv, windowId, targetSession),
-      );
-      const { message, failed } = batchToast(
-        {
-          success: "Moved",
-          failure: "Moved",
-          noun: "tab",
-          qualifier: ` to ${targetSession}`,
-        },
-        keys.length,
-        result,
-      );
-      addToast(message, failed ? "error" : undefined);
+      const result = await executeSelectionMove(srv, keys, targetSession, addToast);
       settleBatchSelection(keys, result.failedKeys);
     },
     [addToast, settleBatchSelection],
@@ -3840,25 +4192,47 @@ function AppShell() {
   // single:code). One shared element serves both docks: one component, one
   // module draft store, so a dock flip (broadcast on/off, layout gaining or
   // losing its tty tile) loses no draft.
+  // The compose SURFACE mounts on every Shell route: the preference no longer
+  // decides whether it mounts, only which form the strip module renders —
+  // the expanded strip or the one-row collapsed tongue that keeps the show
+  // affordance in place. The seam keeps its name so a future route-level
+  // gate has one place to hang off.
+  const composeStripVisible = true;
+  // The operator page keeps its input in the footer dock even under a
+  // non-terminal tab (the in-tile dock would hide with the terminal column),
+  // so `operatorPage` is excluded from the in-tile predicate. The dock is a
+  // property of the route/layout, never of the preference — the tongue lives
+  // at the same dock the expanded strip would. The popout posture is
+  // chrome-less: no compose strip at all (no in-tile dock, and the Shell
+  // bottombar slot renders null below).
   const inTileDock =
-    composeStripEnabled &&
+    !popoutPosture &&
+    !operatorPage &&
     !isMobile &&
     !!windowParam &&
     !selectionBroadcastKeys &&
-    layout.order.includes("tty");
+    leaves(renderLayout).includes("tty");
   const composeStripElement = (
     <ComposeStrip
+      // The operator page's footer input is forced on regardless of the
+      // preference (and stays the expanded body even target-less under a
+      // non-terminal tab); only this shared element ever passes it.
+      forceExpanded={operatorPage}
+      // Escape's hand-off target: the route's registered terminal focuser.
+      onEscapeToTerminal={() => focusTerminalRef.current?.()}
       // Dock identity: the strip's fine-pointer header fold keys on this —
       // in-tile the tile frame already names the target. One shared element
       // serves both docks, so the prop simply tracks the dock predicate.
       dockedInTile={inTileDock}
-      // Focus-memory write gate: the terminal route's window identity. The
-      // strip records `compose` only when its live target IS this window —
-      // the focused-terminal context lags a window switch by a commit, and a
-      // restore-driven focus in that gap would otherwise cross-write the
-      // previous window's key.
+      // Focus-memory write gate: the terminal route's tile-window identity.
+      // The strip records `compose` only when its live target IS the focused
+      // tile's window — a foreign tty tile's home window counts (the focused
+      // terminal registers with it), so composing into a borrowed terminal
+      // records under the tile's own window key. The focused-terminal context
+      // lags a window switch by a commit, and a restore-driven focus in that
+      // gap would otherwise cross-write the previous window's key.
       focusMemoryWindow={
-        windowParam ? { server, windowId: windowParam } : undefined
+        focusedTileWindowId ? { server, windowId: focusedTileWindowId } : undefined
       }
       selectionTarget={
         selectionBroadcastKeys
@@ -3891,7 +4265,7 @@ function AppShell() {
         ? [
             {
               id: "text-input",
-              label: "View: Text Input",
+              label: "Compose: Toggle",
               onSelect: toggleComposeStrip,
             },
             {
@@ -3951,25 +4325,67 @@ function AppShell() {
           ? buildTileSwitchActions(panelSurfaces, mobileActiveTile, switchToTile, switchTargetDisabled)
           : []
         : buildViewActions(currentViews, resolvedView, switchView)),
-      // Layout entries (260812-ab5v R11, T012) — Constitution V palette parity
+      // Layout entries — Constitution V palette parity
       // for the surface toggles, tile verbs, and ▦ chip: `Tile: Show/Hide
       // <Surface>` (the top-bar toggle group's actions), `Layout: Expand`/`Restore` (the
-      // transient slot-A zoom), `Layout: Promote/Swap <Surface>` (the tile
-      // verbs), per-shape jumps for the current arity, and `Layout: Cycle
-      // Shape` (the `layout-cycle` chord's body — its id IS the registry
+      // transient focused-leaf zoom), `Layout: Promote <Surface>` (swap with
+      // slot A), template jumps for the current tile count, `Layout: Cycle
+      // Template` (the `layout-cycle` chord's body — its id IS the registry
       // actionId, so `withShortcutHints` decorates it with the effective ⌘;
-      // combo). These REPLACE the retired `Panel: Web`/`Panel: Code` entries —
-      // the layout model subsumes the panel. The gating + labels live in the
-      // pure `buildLayoutActions` (lib/palette/layout.ts), the
-      // `buildViewActions` precedent. The `code-toggle` chord (⌘2 /
+      // combo), and the directional `Tile: Swap …` rows for the focused leaf
+      // (desktop multi-tile only — the swap needs the leaves' real rects from
+      // the layoutRects seam). These REPLACE the retired `Panel: Web`/`Panel:
+      // Code` entries — the layout model subsumes the panel. The gating +
+      // labels live in the pure `buildLayoutActions` (lib/palette/layout.ts),
+      // the `buildViewActions` precedent. The `code-toggle` chord (⌘2 /
       // ⇧Ctrl+2) is documented via the code surface's Show/Hide entry hint
       // (the `toggleTarget`/`toggleShortcut` seam; enabled-else-undefined).
       ...(windowParam
         ? buildLayoutActions(layout, panelSurfaces, {
             zoomed: layoutZoomed,
-            zoomEnabled: !isMobile && layout.order.length > 1,
+            zoomEnabled: !isMobile && leaves(layout).length > 1,
             onApply: applyLayout,
+            // Show/Hide delegate to the guarded shared toggle: a popped
+            // close target reveals/hides the popped placeholder instead of
+            // writing the shared layout.
+            onToggleSurface: togglePanel,
             onZoomToggle: () => layoutZoomToggleRef.current?.(),
+            // Template jumps + the cycle chord body (⌘;).
+            onApplyTemplate: (name: TemplateName) => {
+              const next = applyTemplate(layout, name);
+              if (next) applyLayout(next);
+            },
+            onCycleTemplate: () => {
+              const next = cycleTemplate(layout);
+              if (next !== layout) applyLayout(next);
+            },
+            // The tile verbs' palette twins, by leaf id.
+            onPromoteLeaf: (leafId: string) => {
+              const next = promote(layout, leafId);
+              if (next !== layout) applyLayout(next);
+            },
+            // Directional swap of the FOCUSED leaf with its geometric
+            // neighbour, resolved against the leaves' live rects.
+            onSwapDirection: (direction: SwapDirection) => {
+              if (!focusedLeafId) return;
+              const next = swapDirectional(
+                layout,
+                focusedLeafId,
+                direction,
+                layoutRectsRef.current?.() ?? undefined,
+              );
+              if (next !== layout) applyLayout(next);
+            },
+            focusedLeafId,
+            leafRects:
+              !isMobile && leaves(layout).length > 1
+                ? () => layoutRectsRef.current?.() ?? new Map<string, Rect>()
+                : undefined,
+            // The viewer's stored divider sizes for the current structure —
+            // the Show/Bring floor check estimates candidate rects from them.
+            layoutSizes: windowParam
+              ? () => readStoredSizes(server, windowParam, layout)
+              : undefined,
             // `Tile: Focus <Surface>` (260812-wfic R10) — keyboard parity
             // for click-to-focus; desktop only (mobile's switcher is the
             // top-bar switch group), routed through SurfaceLayout's focus seam.
@@ -3990,6 +4406,38 @@ function AppShell() {
                 return b?.enabled ? formatCombo(b, bindingHost.platform) : "";
               })(),
             },
+            // `Tile: Bring … here` / `Tile: Send Back to …` — the borrow and
+            // return write seams; the builder gates candidates on the floor.
+            bringWindows,
+            onBring: borrowInto,
+            onSendBack: (leafAddr: string) => {
+              if (windowParam) sendHome(windowParam, leafAddr);
+            },
+            windowNameFor: (windowId: string) => windowsById.get(windowId)?.name,
+            // `Tile: Bring Back <Surface>` — the home tab's half of the
+            // return verb (the placeholder's bring back, palette form); the
+            // write is the same sendHome return.
+            awayIn: effectiveWindow?.awayIn,
+            routeWindowId: windowParam,
+            onBringBack: sendHome,
+            // `Tile: Pop Out <Surface>` / `Tile: Pop Back In <Surface>` — the
+            // popout verbs (Constitution V parity for the tile header's Pop
+            // out button). Pop Out rides the same body as the header verb (no
+            // measured rect here → the popup's fallback size); mobile and a
+            // shell without the `windows.popout` channel gate at the caller
+            // (the shell's window.open policy sends everything to the system
+            // browser, which shares neither localStorage nor the
+            // BroadcastChannel with the opener — the channel keeps the marks
+            // and liveness on the same origin and session). Every mutation
+            // above keeps computing from the FULL shared tree while tiles are
+            // popped — only this viewer's render is reduced.
+            poppedIds: popped,
+            revealedIds: revealed,
+            onPopOut:
+              !isMobile && (!isShell() || canShellPopout())
+                ? (leafId: string) => popOut(leafId, layoutRectsRef.current?.().get(leafId))
+                : undefined,
+            onPopIn: popIn,
           })
         : []),
       // `View: Enter/Exit Zen Mode` (260820-o8cr R7) — the `zen-toggle`
@@ -4009,6 +4457,37 @@ function AppShell() {
             })(),
           })
         : []),
+      // `Code: Follow Terminal` / `Code: Reload Editor` — Constitution V
+      // palette parity for the code tile's header verbs (the
+      // `guiCommandsRef`/`zoomToggleRef` seam pattern): both rows route
+      // through `codeCommandsRef`, which SurfaceLayout fills while the active
+      // window's code tile is open, so a row and its header button run the
+      // same body. Gating mirrors the header: Follow only under drift
+      // (`codeRootFollowTarget`), Reload only with a mounted frame
+      // (reachable + a resolved src). No chords. Offered on both form
+      // factors (mobile renders no tile header).
+      ...(windowParam
+        ? buildCodeActions({
+            codeTileOpen: leaves(layout).includes("code"),
+            followTarget: codeRootFollowTarget(effectiveWindow),
+            frameMounted: (codeServer?.reachable ?? false) && codeSrc !== null,
+            onFollowTerminal: () => codeCommandsRef.current?.followTerminal(),
+            onReload: () => codeCommandsRef.current?.reload(),
+            // The empty state's Restart button twin — same client call; the
+            // outcome surfaces as a toast since the row runs outside the tile.
+            unreachable: !(codeServer?.reachable ?? false),
+            onRestartServer: () => {
+              restartCodeServer()
+                .then((r) => {
+                  if (r.status === "installing")
+                    addToast("installing code-server — the editor appears when the download finishes");
+                  else if (r.status === "external")
+                    addToast("port already serving an externally managed code-server");
+                })
+                .catch((err: Error) => addToast(err.message || "code-server restart failed", "error"));
+            },
+          })
+        : []),
       {
         id: "toggle-fixed-width",
         label: fixedWidth ? "View: Full Width" : "View: Fixed Width (900px)",
@@ -4021,7 +4500,7 @@ function AppShell() {
       // combo for free; the body dispatches the `terminal-find:open`
       // CustomEvent the chord's gated handler resolves to — one seam for all
       // three entry points, SurfaceLayout its single receiver.
-      ...(windowParam && layout.order.includes("tty")
+      ...(windowParam && leaves(layout).includes("tty")
         ? [
             {
               id: "terminal-find",
@@ -4039,7 +4518,7 @@ function AppShell() {
       // one seam for all entry points. CONTENT-gated on hasWebUrl
       // (260821-zqlq): an onboarding tile has no searchable content, so the
       // entry is absent there (not disabled — the availability idiom).
-      ...(windowParam && layout.order.includes("web")
+      ...(windowParam && leaves(layout).includes("web")
         ? [
             // Onboarding gate (260821-zqlq): the web tile is now always
             // open-able, so find is gated on CONTENT (hasWebUrl), not tile
@@ -4062,6 +4541,15 @@ function AppShell() {
                   // mounted web tile answers `web-zoom` (detail.direction).
                   // No chord: Cmd/Ctrl+Plus/Minus/0 stay shell-owned (intake
                   // exclusion; gestures cover the muscle-memory path).
+                  // `Web: Capture/Release keyboard` — palette parity
+                  // (Constitution V) for the URL-bar capture toggle and ⌘⇧G;
+                  // the gui row's label-flip vocabulary. Content-gated like
+                  // web-find (an onboarding tile has no page to hand keys to).
+                  {
+                    id: "web-capture-toggle",
+                    label: webCapture ? "Web: Release keyboard" : "Web: Capture keyboard",
+                    onSelect: () => handleWebCaptureChange(!webCapture),
+                  },
                   ...(["in", "out", "reset"] as const).map((direction) => ({
                     id: `web-zoom-${direction}`,
                     label:
@@ -4119,7 +4607,7 @@ function AppShell() {
       // the single receiver (the `web-find:open` precedent — one terminal
       // route mount). No shortcut hints — no bindings exist (intake: menu +
       // palette only).
-      ...(windowParam && layout.order.includes("tty")
+      ...(windowParam && leaves(layout).includes("tty")
         ? (
             [
               ["terminal-export-snapshot", "Terminal: Download snapshot (HTML)", "snapshot"],
@@ -4140,7 +4628,7 @@ function AppShell() {
           }))
         : []),
     ],
-    [sessionName, fixedWidth, toggleFixedWidth, toggleComposeStrip, composeStripEnabled, currentViews, resolvedView, switchView, bindingByAction, bindingHost, windowParam, isMobile, layout, panelSurfaces, applyLayout, layoutZoomed, focusedTileKind, mobileActiveTile, switchToTile, switchTargetDisabled, currentAltScreen, zenOn, toggleZen, server, effectiveWindow, addToast],
+    [sessionName, fixedWidth, toggleFixedWidth, toggleComposeStrip, composeStripEnabled, currentViews, resolvedView, switchView, bindingByAction, bindingHost, windowParam, isMobile, layout, panelSurfaces, applyLayout, togglePanel, layoutZoomed, focusedTileKind, focusedLeafId, mobileActiveTile, switchToTile, switchTargetDisabled, currentAltScreen, zenOn, toggleZen, server, effectiveWindow, addToast, codeServer, codeSrc, bringWindows, borrowInto, sendHome, windowsById, popped, revealed, popOut, popIn, webCapture, handleWebCaptureChange],
   );
 
   // Navigation actions (`Go: Back` / `Go: Forward` / ancestor entries,
@@ -4265,7 +4753,7 @@ function AppShell() {
     (delta: -1 | 1) => {
       const next = computeMoveOrder(regularOrder, currentRegularIdx, delta);
       if (!next) return; // boundary / infra (idx -1): no-op
-      setServerOrder(next).catch((err) => addToast(err.message || "Failed to move server"));
+      setServerOrder(next).catch((err) => addToast(err.message || "Failed to move workspace"));
     },
     [currentRegularIdx, regularOrder, server, addToast],
   );
@@ -4280,31 +4768,18 @@ function AppShell() {
         id: "sessions-scope-toggle",
         label:
           sessionsScope === "all"
-            ? "Sessions: Show current server only"
-            : "Sessions: Show all servers",
+            ? "Groups: Show current workspace only"
+            : "Groups: Show all workspaces",
         onSelect: () => setSessionsScope(sessionsScope === "all" ? "current" : "all"),
       },
     ],
     [sessionsScope, setSessionsScope],
   );
 
+  // Home navigation is `Go: Host` from the nav builder
+  // (lib/palette/nav.ts) — one entry on every palette-bearing mode.
   const serverActions: PaletteAction[] = useMemo(
     () => [
-      {
-        // Keyboard home path (Constitution V): below `sm` the top-bar brand
-        // crumb is gone and the pointer home affordance is the sidebar brand
-        // row, so the palette must carry the route too. Full navigation
-        // (location.assign, not router navigate) — home is a deliberate
-        // reload boundary, matching the brand crumb/sidebar anchors.
-        id: "go-host",
-        label: "Host: Overview",
-        onSelect: () => window.location.assign("/"),
-      },
-      {
-        id: "create-server",
-        label: "Server: Create",
-        onSelect: openCreateServer,
-      },
       // The server tier's keyboard color path (mirrors `Session: Set Color`'s
       // shape): opens the modal SwatchPopover's "server" arm below.
       ...buildServerSetColorAction(server, () => setShowColorPicker("server")),
@@ -4312,7 +4787,7 @@ function AppShell() {
       // else the health hostname) — the status bar's
       // `instanceName ?? metrics.hostname` equivalent WITHOUT subscribing
       // AppShell to the ~2.5s metrics stream (the leaf-subscription rule).
-      ...(server ? [copyPaletteEntry("copy-server-name", "Copy: Server Name", "Server name", server)] : []),
+      ...(server ? [copyPaletteEntry("copy-server-name", "Copy: Workspace Name", "Workspace name", server)] : []),
       ...(instanceDisplayName
         ? [copyPaletteEntry("copy-host-name", "Copy: Host Name", "Host name", instanceDisplayName)]
         : []),
@@ -4336,7 +4811,7 @@ function AppShell() {
         void setServerProtected(name, next)
           .then(() => ctx.refreshServers())
           .catch((err: unknown) => {
-            addToast(err instanceof Error ? err.message : "Failed to update server protection");
+            addToast(err instanceof Error ? err.message : "Failed to update workspace protection");
           });
       }),
       // Per-server adopt entries (EXTERNAL servers only — managed servers and
@@ -4351,7 +4826,7 @@ function AppShell() {
         ? [
             {
               id: "server-move-up",
-              label: "Server: Move up",
+              label: "Workspace: Move up",
               onSelect: () => moveCurrentServer(-1),
             },
           ]
@@ -4360,18 +4835,100 @@ function AppShell() {
         ? [
             {
               id: "server-move-down",
-              label: "Server: Move down",
+              label: "Workspace: Move down",
               onSelect: () => moveCurrentServer(1),
             },
           ]
         : []),
       ...servers.map(({ name }) => ({
         id: `switch-server-${name}`,
-        label: `Server: Switch to ${name}${name === server ? " (current)" : ""}`,
+        label: `Workspace: Switch to ${name}${name === server ? " (current)" : ""}`,
         onSelect: () => handleSwitchServer(name),
       })),
     ],
-    [servers, server, handleSwitchServer, currentRegularIdx, regularOrder, moveCurrentServer, openCreateServer, requestKillServer, requestAdoptServer, copyPaletteEntry, instanceDisplayName, windowParam, navigate],
+    [servers, server, handleSwitchServer, currentRegularIdx, regularOrder, moveCurrentServer, requestKillServer, requestAdoptServer, copyPaletteEntry, instanceDisplayName, windowParam, navigate],
+  );
+
+  // Agent-preset palette actions (Constitution V): set/clear the current tab's,
+  // group's and workspace's agent preset. gig's machine list is the availability
+  // signal (one cached read, no polling): without it — gig missing or unreadable
+  // — no tab, group or workspace action is offered. The writes wake the SSE hub
+  // backend-side, so the card lines repaint from the stream; the servers refresh
+  // covers the one-time-fetched list. A 400 (unknown preset) surfaces as a toast.
+  const machineAgentPresets = useMachineAgentPresets();
+  const currentServerInfo = servers.find((s) => s.name === server);
+  const refreshServers = ctx.refreshServers;
+  const groupAgentPreset = currentSession?.agent_preset;
+  const workspaceAgentPreset = currentServerInfo?.agent_preset;
+  const tabAgentPreset = currentWindow?.agentPreset;
+  const tabWindowId = currentWindow?.windowId;
+  const gigListed = machineAgentPresets !== undefined;
+  const agentPresetActions: PaletteAction[] = useMemo(
+    () =>
+      buildAgentPresetActions({
+        presetsAvailable: (machineAgentPresets?.length ?? 0) > 0,
+        group: {
+          present: gigListed && Boolean(server && sessionName),
+          current: groupAgentPreset,
+          // The group's own repo can define presets the machine list lacks, so
+          // the chooser loads that list on entry (falling back to the machine's).
+          load: async () => {
+            if (server && sessionName) return loadGroupAgentPresets(server, sessionName);
+            return loadMachineAgentPresets();
+          },
+          onSet: (name) => {
+            if (!server || !sessionName) return;
+            setSessionAgentPresetApi(server, sessionName, name).catch((err: Error) =>
+              addToast(err.message || "Failed to set group agent preset", "error"),
+            );
+          },
+          onClear: () => {
+            if (!server || !sessionName) return;
+            setSessionAgentPresetApi(server, sessionName, null).catch((err: Error) =>
+              addToast(err.message || "Failed to clear group agent preset", "error"),
+            );
+          },
+        },
+        workspace: {
+          present: gigListed && Boolean(server),
+          current: workspaceAgentPreset,
+          load: loadMachineAgentPresets,
+          onSet: (name) => {
+            if (!server) return;
+            setServerAgentPresetApi(server, name)
+              .then(() => refreshServers())
+              .catch((err: Error) => addToast(err.message || "Failed to set workspace agent preset", "error"));
+          },
+          onClear: () => {
+            if (!server) return;
+            setServerAgentPresetApi(server, null)
+              .then(() => refreshServers())
+              .catch((err: Error) => addToast(err.message || "Failed to clear workspace agent preset", "error"));
+          },
+        },
+        tab: {
+          present: gigListed && Boolean(server && tabWindowId),
+          current: tabAgentPreset,
+          // A tab judges its pick against its group's repo-scoped list.
+          load: async () => {
+            if (server && sessionName) return loadGroupAgentPresets(server, sessionName);
+            return loadMachineAgentPresets();
+          },
+          onSet: (name) => {
+            if (!server || !tabWindowId) return;
+            setWindowAgentPresetApi(server, tabWindowId, name).catch((err: Error) =>
+              addToast(err.message || "Failed to set tab agent preset", "error"),
+            );
+          },
+          onClear: () => {
+            if (!server || !tabWindowId) return;
+            setWindowAgentPresetApi(server, tabWindowId, null).catch((err: Error) =>
+              addToast(err.message || "Failed to clear tab agent preset", "error"),
+            );
+          },
+        },
+      }),
+    [machineAgentPresets, gigListed, server, sessionName, groupAgentPreset, workspaceAgentPreset, tabAgentPreset, tabWindowId, refreshServers, addToast],
   );
 
   // Desktop-shell server switching (Constitution V): `Server: Switch to
@@ -4389,32 +4946,65 @@ function AppShell() {
     () =>
       buildShellServerActions(shellServers, (id) => {
         void switchShellServer(id).then((ok) => {
-          if (!ok) addToast("Shell server switch failed", "error");
+          if (!ok) addToast("Host switch failed", "error");
         });
       }),
     [shellServers, addToast],
   );
 
+  // The web tile's engine opt-out (Constitution V): `Web: Use embedded
+  // browser` flips the per-viewer localStorage preference between the native
+  // and iframe engines. Gated on the `web` bridge group's own presence
+  // (canShellWeb() — the canNewShellWindow() truthful-signal precedent), not
+  // on isShell() and not on a web tile being open: a viewer may pre-toggle.
+  // The same useLocalStorageBoolean key the chrome reads keeps both in sync.
+  const [nativeEngineEnabled, setNativeEngineEnabled] = useLocalStorageBoolean(
+    WEB_NATIVE_ENGINE_PREF_KEY,
+    WEB_NATIVE_ENGINE_DEFAULT,
+  );
+  const webEngineActions: PaletteAction[] = useMemo(
+    () =>
+      buildWebEngineActions({
+        available: canShellWeb(),
+        enabled: nativeEngineEnabled,
+        onToggle: setNativeEngineEnabled,
+      }),
+    [nativeEngineEnabled, setNativeEngineEnabled],
+  );
+
+  // `Web: Inspect page` (Constitution V — the palette is the keyboard path
+  // for the URL bar's Inspect button; deliberately no chord): opens DevTools on the active
+  // web tab through the chrome's `web-inspect` document seam. Present only
+  // when the NATIVE engine is selected (the iframe engine has no devtools
+  // capability) AND the window has web content (the `web-find` content gate —
+  // an onboarding tile has nothing to inspect).
+  const webInspectActions: PaletteAction[] = useMemo(
+    () =>
+      buildWebInspectActions({
+        available:
+          selectWebEngineKind(canShellWeb(), nativeEngineEnabled) === "native" &&
+          hasWebUrl(effectiveWindow),
+        onSelect: () => document.dispatchEvent(new CustomEvent(WEB_INSPECT_EVENT)),
+      }),
+    [nativeEngineEnabled, effectiveWindow],
+  );
+
   // Navigate to a waiting target on the bare terminal route (empty search —
   // the target window resolves its own stored layout; the compose strip is
   // where the user answers the agent). A SAME-SERVER target needs the tmux
-  // alignment the sidebar/palette path provides: fire `selectWindow` + track
-  // the pending switch so the URL writeback (app.tsx:663) doesn't bounce back
-  // to the previously-active window before SSE confirms the switch.
-  // Cross-server targets navigate plainly — identity is window-id-only on the
-  // 2-segment route and the destination's mount-time alignment (app.tsx:633)
-  // handles tmux there.
+  // alignment the sidebar/palette path provides: fire `selectWindow` + start
+  // the switch overlay so the URL writeback doesn't bounce back to the
+  // previously-active window before SSE confirms the switch. Cross-server
+  // targets navigate plainly — identity is window-id-only on the 2-segment
+  // route and the destination's mount-time alignment handles tmux there.
   const navigateToWaitingTarget = useCallback(
     (targetServer: string, targetWindowId: string) => {
       if (targetServer === server) {
-        // Same-server: tmux-align + track the pending switch so the failure
-        // bounce-back (260715-38kg) un-sticks a limbo if the POST fails or never
-        // confirms. No grace mask — the target may remount on layout change.
-        // Cross-server navigates plainly (destination handles its own
-        // mount-time alignment + tracking).
+        // Same-server: tmux-align + start the switch overlay. No grace mask —
+        // the target may remount on layout change.
         const posted = selectWindow(server, targetWindowId);
         posted.catch(() => {});
-        beginPendingSwitch({ server, windowId: targetWindowId }, { posted });
+        beginSwitch({ server, windowId: targetWindowId }, { posted });
       }
       navigate({
         to: "/$server/$window",
@@ -4423,13 +5013,13 @@ function AppShell() {
       });
       if (isMobile) setSidebarOpen(false);
     },
-    [server, navigate, isMobile, setSidebarOpen, beginPendingSwitch],
+    [server, navigate, isMobile, setSidebarOpen, beginSwitch],
   );
 
   // Per-window switch entries — one per window across every session. Grouped
   // under the "Tab:" family (user-facing copy calls tmux windows "tabs") to
   // surface the keyboard switch path (constitution V). Reuses navigateToWindow
-  // (URL nav + selectWindow + mobile-close + pendingClickRef writeback
+  // (URL nav + selectWindow + mobile-close + switch-overlay writeback
   // suppression); the `(current)` suffix marks the URL-active window, mirroring
   // `Server: Switch to <name> (current)`.
   const windowSwitchActions: PaletteAction[] = useMemo(
@@ -4497,10 +5087,10 @@ function AppShell() {
   // Macro execution. Palette targets dispatch the existing palette action
   // body in-place (id lookup — the `fromPalette` convention; `macro:` ids are
   // never resolved as targets, so no macro→macro recursion). Riff targets
-  // POST the existing validated spawn seam with the PRESET NAME only (no
+  // POST the existing validated spawn seam with the RIFF PRESET NAME only (no
   // shell text, no new exec surface — Constitution I): success toasts and
   // navigates to the spawned window (the spawn dialog's falsy-windowId guard
-  // preserved); failure — incl. a 400 for a preset gone from fabconfig —
+  // preserved); failure — incl. a 400 for a riff preset gone from settings —
   // surfaces as an error toast. No fire-and-forget. The imperative
   // `getAllActions` resolves targets against the MERGED list (route actions +
   // the layout-level globals, 260811-239r) at call time, breaking the
@@ -4515,7 +5105,7 @@ function AppShell() {
         return;
       }
       if (!sessionName) return;
-      spawnRiff(server, sessionName, { preset: macro.target.preset })
+      spawnRiff(server, sessionName, { riffPreset: macro.target.riff_preset })
         .then((res) => {
           addToast(`Spawned ${res.window}`, "info");
           if (res.windowId) navigateToWindow(res.windowId);
@@ -4635,6 +5225,7 @@ function AppShell() {
     () => (server ? buildCronActions(cronData.entries, cronHandlers) : []),
     [server, cronData.entries, cronHandlers],
   );
+  const mountedDataTables = useMountedDataTables();
 
   const { actions: pushActions } = usePushSubscription();
 
@@ -4672,8 +5263,8 @@ function AppShell() {
       if (target) navigateToWindow(target);
     };
     return [
-      { id: "session-prev", label: "Session: Previous", onSelect: jumpSession(-1) },
-      { id: "session-next", label: "Session: Next", onSelect: jumpSession(1) },
+      { id: "session-prev", label: "Group: Previous", onSelect: jumpSession(-1) },
+      { id: "session-next", label: "Group: Next", onSelect: jumpSession(1) },
     ];
   }, [sessions, windowParam, navigateToWindow]);
 
@@ -4685,16 +5276,22 @@ function AppShell() {
   // groups in their prior relative order (R11).
   const paletteActions: PaletteAction[] = useMemo(
     () =>
-      // Every registered action with a palette entry renders its EFFECTIVE
-      // combo as the `shortcut` hint (actionId doubles as the palette id),
-      // formatted per platform and reflecting overrides; disabled bindings
-      // (user-disabled or browser-reserved) render no hint (260730-g40a).
-      withShortcutHints(
-        [...sessionActions, ...sessionsScopeActions, ...windowActions, ...reopenActions, ...windowCycleActions, ...sessionJumpActions, ...boardActions, ...selectionActions, ...viewActions, ...guiActions, ...openActions, ...themeActions, ...configActions, ...statusRefreshActions, ...serverActions, ...shellServerActions, ...pushActions, ...windowSwitchActions, ...agentActions, ...agentSpawnActions, ...operatorComposeActions, ...cronActions, ...macroPaletteActions],
-        bindingByAction,
-        bindingHost.platform,
-      ),
-    [sessionActions, sessionsScopeActions, windowActions, reopenActions, windowCycleActions, sessionJumpActions, boardActions, selectionActions, viewActions, guiActions, openActions, themeActions, configActions, statusRefreshActions, serverActions, shellServerActions, pushActions, windowSwitchActions, agentActions, agentSpawnActions, operatorComposeActions, cronActions, macroPaletteActions, bindingByAction, bindingHost],
+      // The popout posture is chrome-less (no palette mount, no shared-layout
+      // verbs): registering nothing also disarms every chord whose handler
+      // resolves through these palette bodies (the `layout-cycle` hazard —
+      // ⌘; in a popout must not rewrite the shared layout).
+      popoutPosture
+        ? []
+        : // Every registered action with a palette entry renders its EFFECTIVE
+          // combo as the `shortcut` hint (actionId doubles as the palette id),
+          // formatted per platform and reflecting overrides; disabled bindings
+          // (user-disabled or browser-reserved) render no hint.
+          withShortcutHints(
+            [...sessionActions, ...agentPresetActions, ...sessionsScopeActions, ...windowActions, ...reopenActions, ...windowCycleActions, ...sessionJumpActions, ...boardActions, ...selectionActions, ...viewActions, ...guiActions, ...openActions, ...themeActions, ...configActions, ...statusRefreshActions, ...serverActions, ...shellServerActions, ...webEngineActions, ...webInspectActions, ...pushActions, ...windowSwitchActions, ...agentActions, ...agentSpawnActions, ...operatorComposeActions, ...cronActions, ...buildDataTableActions(mountedDataTables), ...macroPaletteActions],
+            bindingByAction,
+            bindingHost.platform,
+          ),
+    [popoutPosture, sessionActions, agentPresetActions, sessionsScopeActions, windowActions, reopenActions, windowCycleActions, sessionJumpActions, boardActions, selectionActions, viewActions, guiActions, openActions, themeActions, configActions, statusRefreshActions, serverActions, shellServerActions, webEngineActions, webInspectActions, pushActions, windowSwitchActions, agentActions, agentSpawnActions, operatorComposeActions, cronActions, mountedDataTables, macroPaletteActions, bindingByAction, bindingHost],
   );
   // Publish this route's (already shortcut-decorated) list into the
   // palette-actions slot — the single layout-mounted CommandPalette renders
@@ -4777,7 +5374,7 @@ function AppShell() {
         windowParam,
         isMobile,
         panelSurfaces,
-        order: layout.order,
+        order: slotOrder(layout),
         focusedTileKind,
         togglePanel,
         focusTile: (k) => layoutFocusTileRef.current?.(k),
@@ -4871,6 +5468,18 @@ function AppShell() {
       "gui-zoom-in": guiGated("gui-zoom-in", () => handleGuiZoomChange(stepGuiZoom(guiZoom, 1))),
       "gui-zoom-out": guiGated("gui-zoom-out", () => handleGuiZoomChange(stepGuiZoom(guiZoom, -1))),
       "gui-zoom-fit": guiGated("gui-zoom-fit", () => handleGuiZoomChange("fit")),
+      // ⌘⇧G/Ctrl+Shift+G keyboard capture — the chord gate's escape hatch.
+      // Present only while the gui tile owns focus (the guiOnly gate); the
+      // narrowed reclaim predicate is what delivers the chord here while
+      // every other chord passes to the guest.
+      "gui-capture-toggle": guiGated("gui-capture-toggle", () => handleGuiCaptureChange(!guiCapture)),
+      // ⌘⇧G/Ctrl+Shift+G web keyboard capture — the SAME chord, gated to the
+      // web tile (webOnly), so exactly one of the two capture handlers is
+      // present at a time (the dispatcher runs the first present handler).
+      // While latched it is the only chord the web engines still reclaim.
+      // The palette body carries the hasWebUrl content gate: an onboarding
+      // tile has no page to capture for.
+      "web-capture-toggle": webGated("web-capture-toggle"),
       // ⌘1/⌘2/⌘3 tile chords (R4) — see `tileChord` above for the three-state
       // rule, gating, and the recording constraint. A window without the
       // surface (`availableTiles`) mounts no handler and the chord falls
@@ -4894,13 +5503,16 @@ function AppShell() {
       // focus memory (the recording asymmetry — only in-frame `onInteract`
       // records `code`). A closed-but-available code tile opens first
       // (open-then-focus), focused once the layout lands. Same gate as
-      // code-toggle.
+      // code-toggle. Visibility is judged against the RENDERED tree: a
+      // popped, unrevealed code leaf is absent from it (the shared layout
+      // still holds the leaf), so the hop falls to `togglePanel`, whose
+      // popped guard reveals the placeholder instead of writing the layout.
       "focus-hop":
         windowParam && !isMobile && panelSurfaces.includes("code")
           ? () => {
               if (focusedTileKind === "code") {
                 layoutFocusTileRef.current?.("tty");
-              } else if (layout.order.includes("code")) {
+              } else if (leaves(renderLayout).includes("code")) {
                 layoutFocusTileRef.current?.("code");
               } else if (togglePanel("code")) {
                 // Flag only an APPLIED open: a full 3-tile layout refuses the
@@ -4910,13 +5522,13 @@ function AppShell() {
               }
             }
           : undefined,
-      // ⌘; layout-shape cycle (260812-ab5v R9) — the ▦ chip's chord: the next
-      // same-arity preset, order kept. Reuses the `Layout: Cycle Shape`
-      // palette body, whose gating (window route + a non-degenerate arity
-      // ring) gates the chord for free.
+      // ⌘; layout-template cycle — the ▦ chip's chord: the next template for
+      // the current tile count, slot order kept. Reuses the `Layout: Cycle
+      // Template` palette body, whose gating (window route + a non-degenerate
+      // template ring) gates the chord for free.
       "layout-cycle": fromPalette("layout-cycle"),
     };
-  }, [paletteActions, paletteGlobals, server, windowParam, macros, sessionName, executeMacro, toggleComposeStrip, composeStripEnabled, addToast, isMobile, panelSurfaces, togglePanel, restoreFocus, bindingByAction, focusedTileKind, layout, toggleZen, guiZoom, handleGuiZoomChange]);
+  }, [paletteActions, paletteGlobals, server, windowParam, macros, sessionName, executeMacro, toggleComposeStrip, composeStripEnabled, addToast, isMobile, panelSurfaces, togglePanel, restoreFocus, bindingByAction, focusedTileKind, layout, renderLayout, toggleZen, guiZoom, handleGuiZoomChange, guiCapture, handleGuiCaptureChange]);
   useKeybindingDispatch(keybindingHandlers);
 
   const displayName = currentWindow?.name ?? windowParam ?? "";
@@ -4969,10 +5581,10 @@ function AppShell() {
         // time so this callback stays stable across SSE ticks.
         const existingNames = (sessionsByServerRef.current.get(srv) ?? []).map((s) => s.name);
         const name = deriveInstantSessionName(undefined, existingNames);
-        executeCreateSessionInstant(srv, name, undefined);
+        createGroup(srv, name, undefined);
       }
     },
-    [server, handleCreateSessionInstant, executeCreateSessionInstant],
+    [server, handleCreateSessionInstant, createGroup],
   );
   // Stable kill-server handler (260721-x4sf): `onKillServer` threads into the
   // memoized `ServerGroup` header cluster, so an inline arrow here would hand
@@ -5012,7 +5624,7 @@ function AppShell() {
       // lands on the session's first waiting window.
       const target = nextWaitingTarget(ordered, server, windowParam);
       if (!target) return;
-      // Same-server targets tmux-align (selectWindow + pendingClickRef) so the
+      // Same-server targets tmux-align (selectWindow + switch overlay) so the
       // URL writeback can't bounce back; cross-server navigates plainly. See
       // `navigateToWaitingTarget`.
       navigateToWaitingTarget(target.server, target.windowId);
@@ -5037,14 +5649,6 @@ function AppShell() {
   // health ("per-page live-data health"). The dot renders in the SIDEBAR FOOTER
   // (260724-6j1v — it left the top bar), so this feeds the Sidebar prop below.
   const dotConnected = isConnected;
-  // The window-switcher `+ New Agent` (TopBar `onSpawnAgent(session)`) targets
-  // the CURRENT server; bind `server` here so the slot handler keeps the
-  // one-arg TopBar signature while feeding the explicit `{server, session}`
-  // target. Cross-server spawn comes from the sidebar, not this entry point.
-  const handleSlotSpawnAgent = useCallback(
-    (sess: string) => handleOpenSpawnAgent(server, sess),
-    [server, handleOpenSpawnAgent],
-  );
   // The web toggle's corner dot means "has content" (hasWebUrl), not "exists"
   // — web availability is unconditional (260821-zqlq), so the dot is what
   // carries the content signal. The gui toggle's dot is VNC health: the
@@ -5054,12 +5658,58 @@ function AppShell() {
   const surfaceDot = useCallback(
     (surface: SurfaceKind) => {
       if (surface === "gui") {
-        return layout.order.includes("gui") ? guiConnected : gui?.reachable === true;
+        return leaves(layout).includes("gui") ? guiConnected : gui?.reachable === true;
       }
       return surface !== "web" || hasWebUrl(effectiveWindow);
     },
-    [effectiveWindow, gui, guiConnected, layout.order],
+    [effectiveWindow, gui, guiConnected, layout],
   );
+  // The toggle group's away marker: a kind the route window's server-derived
+  // `awayIn` names (its slot is live in another tab). Toggling the kind on
+  // re-adds the slot, which renders as the placeholder while away.
+  const surfaceAway = useCallback(
+    (surface: SurfaceKind) => effectiveWindow?.awayIn?.[surface] !== undefined,
+    [effectiveWindow],
+  );
+  // The toggle group's popped marker: the kind's close target (its first bare
+  // leaf) is in this viewer's popped set — the toggle reveals/hides the popped
+  // placeholder instead of closing the tile.
+  const surfacePopped = useCallback(
+    (surface: SurfaceKind) => {
+      const target = popoutToggleTarget(layout, surface);
+      return target !== undefined && popped.includes(target);
+    },
+    [layout, popped],
+  );
+  // The toggle group's open state: a popped kind reads open only while
+  // revealed — its slot is on screen (as the popped placeholder) only then.
+  const openToggleKinds = useMemo(
+    () =>
+      openTileKinds(layout).filter((surface) => {
+        const target = popoutToggleTarget(layout, surface);
+        return target === undefined || !popped.includes(target) || revealed.includes(target);
+      }),
+    [layout, popped, revealed],
+  );
+  // The toggle group's add gate: the per-viewport size floor (an addSurface
+  // dry run over SOME closed surface), not a tile count. Desktop checks the
+  // leaves' real rects through the layoutRects seam; mobile reads the nominal
+  // box. The stored divider sizes thread in so the verdict matches
+  // togglePanel's. Computed per render of the slot — a resize that changes
+  // the verdict repaints with the next layout/SSE render.
+  const canAddTile = useMemo(() => {
+    const closed = panelSurfaces.filter((surface) => !bareLeaves(layout).includes(surface));
+    if (closed.length === 0) return false;
+    return (
+      addSurface(
+        layout,
+        closed[0],
+        isMobile ? undefined : (layoutRectsRef.current?.() ?? undefined),
+        undefined,
+        windowParam ? readStoredSizes(server, windowParam, layout) : undefined,
+      ) !== null
+    );
+  }, [layout, panelSurfaces, isMobile, server, windowParam]);
   const topBarSlot = useMemo(
     () => ({
       sessions,
@@ -5071,8 +5721,6 @@ function AppShell() {
       server,
       onNavigate: navigateToWindow,
       onToggleSidebar,
-      onCreateWindow: handleCreateWindow,
-      onSpawnAgent: handleSlotSpawnAgent,
       // Top-bar surface-toggle group: the tile surfaces the current window
       // offers (shortcut order) plus the mode discriminant — desktop registers
       // TOGGLE mode (the open tiles + the shared toggle mutation); mobile
@@ -5084,8 +5732,11 @@ function AppShell() {
           ? {
               mode: "toggle" as const,
               available: panelSurfaces,
-              open: layout.order,
+              open: openToggleKinds,
               onToggle: togglePanel,
+              canAdd: canAddTile,
+              away: surfaceAway,
+              popped: surfacePopped,
               showDot: surfaceDot,
             }
           : windowParam && panelSurfaces.length >= 2
@@ -5094,17 +5745,32 @@ function AppShell() {
                 available: panelSurfaces,
                 active: mobileActiveTile,
                 onSwitch: switchToTile,
-                // A not-open surface whose growth is disallowed (3 tiles
-                // already) renders disabled instead of no-oping silently.
+                // A not-open surface whose growth is disallowed (no split
+                // fits the size floor) renders disabled instead of no-oping silently.
                 disabled: switchTargetDisabled,
                 showDot: surfaceDot,
               }
             : undefined,
+      // The gui header fold's mobile bottom rung: the top bar pins the ⚙
+      // block beside the switch group when the visible mobile surface is gui
+      // (TopBar owns that gate). The panel mirrors `guiActions` by row id and
+      // its open state is the `rk-gui-toolbar` posture.
+      guiToolbar: windowParam
+        ? {
+            actions: guiActions,
+            quality: guiQuality,
+            visible: guiToolbarVisible,
+            onVisibleChange: handleGuiToolbarVisibleChange,
+          }
+        : undefined,
       // ▦ Layout chip machinery (260812-ab5v R9): the on-screen layout + the
       // single mutation path. The top bar's chip/rows jump presets through
-      // `applyLayout` like every other mutation.
+      // `applyLayout` like every other mutation. Disabled while this viewer
+      // has a tile popped out (a template resolved on the reduced render
+      // would strand the popped leaf).
       layout,
       onApplyLayout: applyLayout,
+      layoutTemplatesDisabled: popped.length > 0,
     }),
     [
       sessions,
@@ -5116,18 +5782,25 @@ function AppShell() {
       server,
       navigateToWindow,
       onToggleSidebar,
-      handleCreateWindow,
-      handleSlotSpawnAgent,
       windowParam,
       isMobile,
       panelSurfaces,
       togglePanel,
+      canAddTile,
+      surfaceAway,
+      surfacePopped,
+      openToggleKinds,
       surfaceDot,
       mobileActiveTile,
       switchToTile,
       switchTargetDisabled,
+      guiActions,
+      guiQuality,
+      guiToolbarVisible,
+      handleGuiToolbarVisibleChange,
       layout,
       applyLayout,
+      popped,
     ],
   );
   useRegisterTopBarSlot(topBarSlot);
@@ -5152,6 +5825,20 @@ function AppShell() {
     return <ServerNotFound serverName={server} />;
   }
 
+  // The all-popped placeholder's rows: one per popped leaf still in the
+  // shared tree, foreign leaves disambiguated by their home window's name
+  // (the `Tile: Bring … here` labeling convention).
+  const poppedRows: PoppedLeafRow[] = popped
+    .filter((id) => leafIds(layout).includes(id))
+    .map((id) => {
+      const home = parseLeafAddress(id)?.home;
+      return {
+        leafId: id,
+        kind: zoomLeafKind(id) ?? "tty",
+        homeName: home !== undefined ? (windowsById.get(home)?.name ?? home) : undefined,
+      };
+    });
+
   // Sidebar element — shared between the desktop grid placement and the
   // mobile overlay (the Shell component renders one or the other).
   const sidebarElement = (
@@ -5165,20 +5852,27 @@ function AppShell() {
       onCreateWindow={handleSidebarCreateWindow}
       onCreateSession={handleSidebarCreateSession}
       onSpawnAgent={handleOpenSpawnAgent}
+      agentPresetControls
       onUpdateAnnotations={hasOperatorWindow ? handleUpdateAnnotations : undefined}
       onWindowMarkerChange={handleWindowMarkerChange}
       onForkWindow={handleForkWindow}
       onFixTabName={handleFixTabName}
+      tabPopout={tabPopout}
       onOperatorCompose={hasOperatorWindow ? handleOperatorCompose : undefined}
-      onCreateServer={openCreateServer}
+      onOperatorPlaceholder={handleOperatorPlaceholder}
       onKillServer={requestKillServer}
       onSidebarResizeStart={isMobile ? undefined : (e) => handleDragStart(e.clientX)}
     />
   );
 
+  // The content surface floats as a card on the stage ground (see <main>).
+  const contentIsCard = fixedWidth || (!windowParam && !isMobile);
+
   return (
     <Shell
-      sidebarChildren={sidebarElement}
+      // The popout posture is chrome-less: no sidebar, no status bar, no
+      // bottom bar / compose strip — one tile fills the window.
+      sidebarChildren={popoutPosture ? null : sidebarElement}
       // Zen mode (260820-o8cr R3): the render-time sidebar hide — Shell
       // composes `sidebarOpen && !zenActive`; the persisted preference is
       // never touched on a zen path.
@@ -5188,16 +5882,20 @@ function AppShell() {
       // mobile). The window cluster mirrors the CURRENT window's registers
       // (terminal route only — `currentWindow` is null without a window
       // param); the host cluster renders on every route this shell mounts.
+      // The cluster yields (`window={null}`, the board mount's contract) while
+      // the PANE panel is on screen — see `paneRegistersVisible`.
       // Zen keeps the bar VISIBLE and adds its exit affordance there (R5/R8).
       statusBarChildren={
+        popoutPosture ? null : (
         <StatusBar
-          window={currentWindow ?? null}
+          window={paneRegistersVisible ? null : currentWindow ?? null}
           server={server}
           isConnected={dotConnected}
           onOpenCompose={toggleComposeStrip}
           zenActive={zenOn}
           onExitZen={zenOn ? toggleZen : undefined}
         />
+        )
       }
       // Bottom-bar row: Shell owns the `<footer
       // gridArea:"bottombar">` placement — inside the stage's content column
@@ -5206,14 +5904,17 @@ function AppShell() {
       // relocated to the status bar), so the `auto` row collapses to zero
       // height there (the 260814-ink6 no-reserved-height property).
       bottomBarChildren={
+        popoutPosture ? null : (
         <>
-          {composeStripEnabled && !inTileDock && composeStripElement}
+          {composeStripVisible && !inTileDock && composeStripElement}
           <BottomBar
             onOpenCompose={toggleComposeStrip}
             onFocusTerminal={() => focusTerminalRef.current?.()}
           />
         </>
+        )
       }
+      sidebarResizing={isDragging}
       sidebarResizeHandle={
         // Drag handle — Shell places it in a zero-width grid item pinned to
         // the sidebar card's right edge, so the 14px hit zone straddles the
@@ -5249,11 +5950,13 @@ function AppShell() {
           (see the `useRegisterTopBarSlot` effect above). The `terminal` vs
           `root` mode distinction is derived at root from the route params. */}
 
-      {/* Content grid area. The stage ground (`bg-bg-inset`) is universal now,
-          so the main carries no ground color of its own. In `fixedWidth` mode
-          the centered 900px column is a card on that ground (`rounded-md` +
-          the dimmed `rk-card-border` + `bg-bg-primary`) — this is also what
-          frames the server route's SessionTiles column. */}
+      {/* Content grid area. The stage ground is universal, so the main
+          carries no ground color of its own. The content surface is a card on
+          that ground (`rounded-md` + the dimmed `rk-card-border` +
+          `bg-bg-primary`) in `fixedWidth` mode (the centered 900px column) and
+          always on the desktop server route: the flat sidebar's edge is only
+          visible against a floating card, and terminal routes get theirs from
+          the SurfaceLayout tiles. Mobile has no stage ground, so no card. */}
       <main
         style={{ gridArea: "content" }}
         className="min-w-0 flex flex-col overflow-hidden"
@@ -5265,25 +5968,25 @@ function AppShell() {
             mean no layout change, so the terminal's ResizeObserver/fitAndSync
             never fires and tmux sees no resize churn. */}
         <div
-          className={`relative flex-1 min-h-0 flex flex-col ${fixedWidth ? "rounded-md border rk-card-border bg-bg-primary overflow-hidden" : ""}`}
+          className={`relative flex-1 min-h-0 flex flex-col ${contentIsCard ? "rounded-md border rk-card-border bg-bg-primary overflow-hidden" : ""}`}
           style={{
             viewTransitionName: "terminal-surface",
             ...(fixedWidth ? { maxWidth: 900, width: "100%", marginInline: "auto" } : {}),
           }}
           // Block keyboard input to the OLD window while the pending-switch mask
-          // is up (260715-38kg): the hazard being fixed is typing into the window
+          // is up: the hazard being fixed is typing into the window
           // you THINK you left. Capture-phase intercept runs before xterm's
           // hidden-textarea handler; keystrokes are DROPPED, not buffered/replayed
           // (assumption 10). Pointer input is blocked by the overlay's own
           // `pointer-events` below. Global chords survive the swallow (rework F2
           // — constitution V: Cmd+K is the primary discovery mechanism): Escape,
-          // meta chords, and the Ctrl-bound global chords pass through per
-          // `isMaskExemptKey`; terminal-bound input (plain typing, Ctrl+C) stays
+          // meta chords, the Ctrl-bound global chords, and every registry chord
+          // the terminal refuses pass through per `isMaskExemptKey`; terminal-bound input (plain typing, Ctrl+C) stays
           // dropped.
           onKeyDownCapture={
             showSwitchMask
               ? (e) => {
-                  if (isMaskExemptKey(e)) return;
+                  if (isMaskExemptKey(e, keybindings.bindings, bindingHost.platform)) return;
                   e.preventDefault();
                   e.stopPropagation();
                 }
@@ -5307,25 +6010,27 @@ function AppShell() {
               <LogoSpinner size={48} />
             </div>
           )}
-          {/* The mobile operator route's segmented header —
-              mounts only under the `operatorConsoleTabs` gate, so every other
-              route/form factor renders nothing here. */}
-          {operatorConsoleTabs && <TerminalActivityTabs />}
+          {/* The operator page's segmented header —
+              mounts only under the `operatorPage` gate, so every other
+              route/form factor renders nothing here. The tongue clearance is
+              mobile-only (the tongue never renders on desktop). */}
+          {operatorPage && <TerminalActivityTabs clearTongue={isMobile} />}
           {/* Surface-layout column (260812-ab5v-surface-layout-core, spec
               surface-layout.md): the tile grid (SurfaceLayout) renders the
-              RESOLVED layout as 1–3 tiles mounting the existing renderers
+              RESOLVED layout as 1–N tiles (offers gated by the size floor)
+              mounting the existing renderers
               unchanged — it SUBSUMES both the legacy exclusive-lens branch
               (the palette `View:` actions drive `single:<view>` through
               applyLayout — R12) and the right-panel surface mount (the panel
               slot is a
               tile now — R6). Open-tile toggles (R10) live in the top bar's
-              surface-toggle group. On a non-terminal tab (Operator Tasks,
-              Cron List, Cron Log) this column stays
+              surface-toggle group. On a non-terminal tab (Tasks, Activity,
+              Cron) this column stays
               MOUNTED-but-hidden (the `hidden` class — the same
               hide-never-unmount posture SurfaceLayout applies to its own
               hidden tiles), so the terminal stream survives the tab swap and
               switching back needs no reconnect. */}
-          <div className={terminalHidden ? "flex-1 min-w-0 min-h-0 flex-col hidden" : "flex-1 min-w-0 min-h-0 flex flex-col"}>
+          <div className={terminalHidden || allPopped ? "flex-1 min-w-0 min-h-0 flex-col hidden" : "flex-1 min-w-0 min-h-0 flex flex-col"}>
           {/* Render gate keys on `windowParam` (the URL's @N) ALONE, not the
               SSE-derived `sessionName`. The session name is only needed for the
               breadcrumb/title and resolves a beat after the first snapshot; the
@@ -5333,41 +6038,96 @@ function AppShell() {
               session would needlessly delay the mount on a cold deep-link (and
               briefly flash the Dashboard). */}
           {windowParam ? (
+            // The ended popout (its surface's window left the payload):
+            // chrome-less, no navigation, the surface unmounted.
+            popoutEnded ? (
+              <PopoutEnded />
+            ) : (
             <SurfaceLayout
               // Keyed by SERVER only: a same-server window switch re-renders
               // the mounted grid with a new `windowId` prop — the tty tile's
               // TerminalClient (xterm instance + relay stream) must survive so
               // the relay's same-session ride and deferred-reset/clear designs
-              // apply. Per-window transient state (zoom, focused slot, the
+              // apply, and the code tile's frame survives via the component's
+              // per-server frame LRU (keyed by the frame record's
+              // windowId + creation src, stable across window switches).
+              // Per-window transient state (zoom, focused slot, the
               // hide-never-unmount set, find, page title, progress) resets by
-              // a `[server, windowId]` effect inside the component; non-tty
+              // a `[server, windowId]` effect inside the component; web/gui
               // tiles remount via `windowId` in their own keys.
               key={server}
               // The rendered layout: the payload's `@rk_win_layout` value,
               // overlaid by the optimistic `pendingLayout` while a verb's
-              // POST is in flight.
-              layout={layout}
+              // POST is in flight, REDUCED by this viewer's popped set (the
+              // opener hides popped tiles for itself only) — or the popout's
+              // single-leaf tree in the popout posture. Mutations keep
+              // computing from the full shared tree.
+              layout={renderLayout}
               server={server}
               windowId={windowParam}
               sessionName={sessionName ?? ""}
-              // A UI-initiated switch records its intent (`pendingClickRef`)
-              // in the same tick as the navigate, before this render: only then
-              // may the tty tile arm its deferred buffer clear. A tmux/SSE-
-              // driven URL writeback carries no intent — the attached client
-              // already redrew, so the clear must stay off.
-              clearOnWindowChange={isSamePendingTarget(pendingClickRef.current, server, windowParam)}
+              // A UI-initiated switch starts its overlay in the same tick as
+              // the navigate, before this render: only then may the tty tile
+              // arm its deferred buffer clear. A tmux/SSE-driven URL writeback
+              // carries no overlay — the attached client already redrew, so the
+              // clear must stay off.
+              clearOnWindowChange={overlayTargets(switchOverlay, server, windowParam)}
               // The payload's window record: the code tile reads the shared
               // code root (`codeRootFor`), the web tile the active web tab.
               window={effectiveWindow}
-              isMobile={isMobile}
-              // On mobile the top-bar switch group picks which slot renders
+              // The route server's window map — a foreign leaf's tile resolves
+              // its HOME window's record (name, status, code root, web tabs)
+              // from it; the session map feeds the foreign tile's relay
+              // connection identity and focus registration.
+              windowsById={windowsById}
+              sessionNameByWindowId={sessionNameByWindowId}
+              isMobile={
+                // The popout is a desktop-only posture and its window is
+                // sized from the tile's rect — often under the 640px mobile
+                // breakpoint. Force the desktop branch: the mobile branch
+                // renders no tile header, and the header carries the popout's
+                // Pop back in verb.
+                popoutPosture ? false : isMobile
+              }
+              // On mobile the top-bar switch group picks which leaf renders
               // (per-viewer — the zoom key; the layout itself is untouched
-              // for an already-open surface).
-              mobileActiveSlot={layout.order.indexOf(mobileActiveTile)}
+              // for an already-open surface). Reading-order index.
+              mobileActiveSlot={leaves(renderLayout).indexOf(mobileActiveTile)}
               wsRef={wsRef}
               focusRef={focusTerminalRef}
               scrollLocked={scrollLocked}
-              onSessionNotFound={() => navigate({ to: "/$server", params: { server }, replace: true })}
+              onSessionNotFound={
+                // The popout never navigates: a dead stream leaves the ended
+                // state to the payload-driven `popoutEnded` render.
+                popoutPosture
+                  ? () => {}
+                  : () => navigate({ to: "/$server", params: { server }, replace: true })
+              }
+              // Popout posture: the chrome-less single-tile render — the
+              // header's Pop back in verb closes this window (the opener
+              // clears its mark on the `closed` channel message). Opener
+              // posture: this viewer's popped set (hidden tiles, disarmed
+              // header drag, evicted popped code frames) and the header's
+              // Pop out verb (absent on mobile and in a shell without the
+              // `windows.popout` channel — the shell's window.open policy
+              // sends everything to the system browser, which shares neither
+              // localStorage nor the channel with the opener).
+              popoutLeafId={popoutPosture && popLeaf !== null ? popLeaf.leafId : undefined}
+              onPopBackIn={popoutPosture ? popoutPresence.closeSelf : undefined}
+              popped={popped.length > 0 ? popped : undefined}
+              onPopOut={
+                !isMobile && (!isShell() || canShellPopout())
+                  ? (leafId, rect) => popOut(leafId, rect)
+                  : undefined
+              }
+              // The revealed subset of `popped`: those leaves stayed in the
+              // rendered tree (the reduction above kept them) and mount the
+              // popped placeholder — bring back pops in, go to window focuses
+              // the live popout, ✕ hides the placeholder (per viewer only).
+              revealedPoppedIds={revealed.length > 0 ? revealed : undefined}
+              onPopIn={popIn}
+              onFocusPopout={focusPopout}
+              onHidePopped={hideRevealedPopped}
               codeReachable={codeServer?.reachable ?? false}
               // The gui tile: the host signal (content selection), the
               // per-viewer postures, the RFB connection report (the toggle
@@ -5380,7 +6140,11 @@ function AppShell() {
               guiHidpi={guiHidpi}
               guiKeyBarVisible={guiKeyBarVisible}
               onGuiKeyBarVisibleChange={handleGuiKeyBarVisibleChange}
-              onGuiFullscreen={guiFullscreen}
+              guiToolbarVisible={guiToolbarVisible}
+              onGuiToolbarVisibleChange={handleGuiToolbarVisibleChange}
+              guiCapture={guiCapture}
+              webCapture={webCapture}
+              onWebCaptureChange={handleWebCaptureChange}
               guiResizeLocked={guiResizeLocked}
               guiQuality={guiQuality}
               guiStatsVisible={guiStatsVisible}
@@ -5388,37 +6152,71 @@ function AppShell() {
               onGuiStatsVisibleChange={handleGuiStatsVisibleChange}
               onGuiConnection={setGuiConnected}
               onGuiRestart={restartGui}
+              onCodeServerRestart={restartCodeServer}
               onGuiOpenLogs={openGuiLogs}
               guiCommandsRef={guiCommandsRef}
-              // The toolbar pill mirrors this exact palette list by row id.
+              // The header toolbar mirrors this exact palette list by row id.
               guiActions={guiActions}
-              // Follow rule: after the seed, the editor's own navigation is
-              // the ONLY writer of `@rk_win_code_root`.
+              // Follow rule: after the seed, the writers of
+              // `@rk_win_code_root` are the editor's own navigation AND the
+              // explicit Follow terminal verb (the code tile's header) —
+              // never the terminal on its own.
               onCodeFolderNavigated={handleCodeFolderNavigated}
+              onCodeFollowTerminal={handleCodeFollowTerminal}
+              codeCommandsRef={codeCommandsRef}
               // Mount gating (the derivation GET lives in this component's
-              // layout-state block): null ⇒ the code tile renders its pending
-              // state until the workspace path resolves.
-              codeWorkspaceSrc={codeSrc}
+              // layout-state block): `codeSrcFor` is the per-window lookup
+              // over the hook's resolved-src map — a null read for the active
+              // window renders the code tile's pending state until the
+              // workspace path resolves, and a revisit resolves
+              // synchronously. `liveWindowIds`/`codeRootForWindow` feed the
+              // kill and root-divergence evictions.
+              codeSrcFor={codeSrcFor}
+              liveWindowIds={liveWindowIds}
+              codeRootForWindow={codeRootForWindow}
               // The follow rule's re-navigation: nonce-keyed, so only an
               // editor-initiated folder navigation ever moves a live frame.
               codeFollowSrc={followSrc}
-              // The first-boot rescue's two status reads (baseline + verdict)
-              // per code-tile mount generation.
-              fetchBridgeStatus={fetchBridgeStatus}
+              // The first-boot rescue's status reads (baseline + verdict) per
+              // code-tile mount generation — a per-window factory because a
+              // retained frame's verdict can fire after its window stopped
+              // being active.
+              fetchBridgeStatusFor={fetchBridgeStatusFor}
               shouldReclaimChord={reclaimChordForKind}
-              onPromote={(surface) => applyLayout(promote(layout, surface))}
-              onSwap={(surface) => applyLayout(swapWithNext(layout, surface))}
-              onClose={(surface) => {
-                const next = closeSurface(layout, surface);
+              // Leaf-rect seam: the desktop add/directional-swap verbs read
+              // the leaves' real geometry through this getter.
+              layoutRectsRef={layoutRectsRef}
+              // Tile verbs address their leaf by ID (duplicate tty tiles are
+              // distinct leaves); a disallowed close is null. The header
+              // drag-to-snap commit rides the ONE layout mutation path with
+              // the drop's resolved result tree.
+              onApplyLayout={applyLayout}
+              onClose={(leafId) => {
+                const next = closeSurface(layout, leafId);
                 if (next) applyLayout(next);
               }}
+              // Cross-tab move verbs: the placeholder's bring back (from =
+              // the holder) and the foreign tile header's ↩ (from = the route
+              // window) ride the return endpoint; the placeholder's "go to"
+              // navigates to the holder's route; the sidebar row-drag's drop
+              // rides the borrow helper (plain apply when unheld).
+              onSendHome={sendHome}
+              onGoToWindow={navigateToWindow}
+              onBorrowDrop={borrowInto}
               // tty pane-segment verbs (260813-w1lf): the tile header's
               // Split H / Split V / Close Pane buttons ride the same
-              // optimistic actions the palette split/close entries use.
-              onSplitPane={(horizontal) =>
-                executeSplit(server, windowParam, horizontal, currentWindow?.worktreePath)
+              // optimistic actions the palette split/close entries use,
+              // targeted at the TILE's own window (a foreign tty tile's home)
+              // and that window's worktree.
+              onSplitPane={(horizontal, tileWindowId) =>
+                executeSplit(
+                  server,
+                  tileWindowId,
+                  horizontal,
+                  windowsById.get(tileWindowId)?.worktreePath,
+                )
               }
-              onClosePane={() => executeClosePane(server, windowParam)}
+              onClosePane={(tileWindowId) => executeClosePane(server, tileWindowId)}
               // ⏶ Zoom palette seam (T012/R11): the component owns the
               // transient zoom state and registers its focused-slot toggle
               // here (260819-qwr7 R7); flips report back so the
@@ -5426,10 +6224,16 @@ function AppShell() {
               zoomToggleRef={layoutZoomToggleRef}
               onZoomChange={setLayoutZoomed}
               // Focused tile (260812-wfic R2/R10): the component owns the
-              // focused SLOT and reports the focused KIND for the ttyOnly
-              // chord gate; the palette's `Tile: Focus <Surface>` entries
-              // drive focus through the ref seam.
-              onFocusedKindChange={setReportedFocusedKind}
+              // focused LEAF and reports the focused KIND (the ttyOnly chord
+              // gate) plus the leaf id (the palette's directional swaps); the
+              // palette's `Tile: Focus <Surface>` entries drive focus through
+              // the ref seam.
+              onFocusedKindChange={(kind) =>
+                setReportedFocusedKind({ key: focusWindowKey, kind })
+              }
+              onFocusedLeafChange={(leafId) =>
+                setReportedFocusedLeafId({ key: focusWindowKey, leafId })
+              }
               focusTileRef={layoutFocusTileRef}
               // Steal guard (spec right-panel.md § The code lens): the code
               // tile's iframe-element focus events route here — armed guard +
@@ -5446,6 +6250,7 @@ function AppShell() {
               // theme (the addon requires concrete #RRGGBB colors).
               themePalette={activeTheme.palette}
             />
+            )
           ) : (
             <SessionTiles
               server={server}
@@ -5455,6 +6260,7 @@ function AppShell() {
               onCreateWindow={handleCreateWindow}
               footer={
                 <ServerWatchedZone
+                  server={server}
                   sessions={sessions}
                   onNavigate={navigateToWindow}
                 />
@@ -5462,23 +6268,28 @@ function AppShell() {
             />
           )}
           </div>
+          {/* The all-popped placeholder (spec surface-layout.md § Verbs → Pop
+              out): when this viewer has EVERY leaf popped, the reduced tree
+              is empty and a layout never renders empty — the placeholder
+              takes the area while the tiles stay mounted-hidden above (their
+              streams survive). */}
+          {allPopped && windowParam && (
+            <PoppedOutPlaceholder leaves={poppedRows} onPopIn={popIn} />
+          )}
           {/* The non-terminal tabs' content swap: the watchlist / cron body
               takes the slot the SurfaceLayout column vacates (hidden, not
-              unmounted, above). The cron tabs pin the stale banner above
-              the body. */}
+              unmounted, above). Activity pins the stale banner above its
+              body. */}
           {tasksTabActive && (
             <WatchedTasks server={server} sessions={sessions} onNavigate={navigateToWindow} />
           )}
-          {cronTabActive && (
+          {activityTabActive && (
             <div className="flex-1 min-w-0 min-h-0 flex flex-col">
               <CronStaleBanner server={server} />
-              {consoleTab === "list" ? (
-                <CronList server={server} />
-              ) : (
-                <CronLog server={server} />
-              )}
+              <OperatorActivity server={server} />
             </div>
           )}
+          {cronTabActive && <CronConsole server={server} />}
         </div>
       </main>
 
@@ -5520,17 +6331,6 @@ function AppShell() {
           <GuiSendKeyPrompt
             onSubmit={submitGuiSendKey}
             onClose={() => setGuiSendKeyOpen(false)}
-          />
-        </Suspense>
-      )}
-
-      {showCreateWindowAtFolderDialog && sessionName && (
-        <Suspense fallback={null}>
-          <CreateSessionDialog
-            sessions={sessions}
-            session={sessionName}
-            defaultPath={currentWindow?.worktreePath}
-            onClose={() => setShowCreateWindowAtFolderDialog(false)}
           />
         </Suspense>
       )}
@@ -5641,7 +6441,7 @@ function AppShell() {
 
 
       {dialogs.showRenameSessionDialog && (
-        <Dialog title="Rename session" onClose={dialogs.closeRenameSessionDialog}>
+        <Dialog title="Rename group" onClose={dialogs.closeRenameSessionDialog}>
           <input
             autoFocus
             type="text"
@@ -5649,8 +6449,8 @@ function AppShell() {
             onChange={(e) => dialogs.setRenameSessionName(toSafeSessionName(e.target.value))}
             onKeyDown={(e) => e.key === "Enter" && dialogs.handleRenameSession()}
             onFocus={(e) => e.target.select()}
-            aria-label="Session name"
-            placeholder="Session name..."
+            aria-label="Group name"
+            placeholder="Group name..."
             className={`w-full bg-transparent text-text-primary p-2 border border-border rounded ${INPUT_FOCUS} ${INPUT_COARSE} placeholder:text-text-secondary`}
           />
           <button
@@ -5685,9 +6485,9 @@ function AppShell() {
       )}
 
       {dialogs.showKillSessionConfirm && (
-        <Dialog title="Kill session?" onClose={dialogs.closeKillSessionConfirm}>
+        <Dialog title="Kill group?" onClose={dialogs.closeKillSessionConfirm}>
           <p className="text-text-secondary mb-2.5">
-            Kill session <strong>{displaySession}</strong> and all its tabs? This cannot be undone.
+            Kill group <strong>{displaySession}</strong> and all its tabs? This cannot be undone.
           </p>
           <div className="flex gap-2">
             <button
@@ -5747,7 +6547,7 @@ function AppShell() {
                 onSelect={(c) => {
                   if (showColorPicker === "session" && sessionName) {
                     setSessionColorApi(server, sessionName, c).catch((err) =>
-                      addToast(err.message || "Failed to set session color"),
+                      addToast(err.message || "Failed to set group color"),
                     );
                   } else if (showColorPicker === "window" && sessionName && currentWindow) {
                     setWindowColorApi(server, currentWindow.windowId, c).catch((err) =>
@@ -5755,7 +6555,7 @@ function AppShell() {
                     );
                   } else if (showColorPicker === "server") {
                     setServerColorApi(server, c).catch((err) =>
-                      addToast(err.message || "Failed to set server color"),
+                      addToast(err.message || "Failed to set workspace color"),
                     );
                   }
                 }}

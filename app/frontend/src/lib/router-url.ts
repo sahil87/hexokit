@@ -35,18 +35,23 @@ export function urlSegmentToWindowId(segment: string): string {
 // values are DROPPED here (treated as absent), never errored, so a
 // stale/garbage deep link degrades to the default layout rather than a route
 // error. `layout` passes through as a raw string — validation lives in
-// `lib/surface-layout.ts`'s `parseLayout` (this module is a deliberately
+// `lib/surface-layout.ts`'s `parseLayoutTree` (this module is a deliberately
 // dependency-free leaf, so the parse helpers can't be imported here).
-// `from` is live state: the operator console's mobile navigation stamps the
+// `from` is live state: the quake terminal's mobile navigation stamps the
 // origin window id here so the operator window's route can attach it as the
 // chat subject. It passes through as a raw string like `layout` — the
 // consumer validates it against the sessions payload, so an unknown or
-// foreign id degrades to absent rather than a route error. `tab` is the
-// operator route's segment selector (the notify deep-link carrier; Operator
-// Terminal | Operator Tasks | Cron List | Cron Log). Unknown values drop to
-// absent, which reads as "terminal" — the default segment. The legacy
-// `activity` value (the token already-sent push notifications carry) is
-// accepted inbound and normalized to `log`. The union is
+// foreign id degrades to absent rather than a route error. `pop` is live
+// state too: it names the popped-out leaf (`tty`, `tty#2`, `@12/tty`) a
+// popout window renders chrome-less. It passes through as a raw string — this
+// module stays a dependency-free leaf, so the leaf-grammar validation lives
+// in the consumer (`lib/popout.ts`), and an invalid value degrades to the
+// ordinary terminal render, never a route error. Unlike the retired params
+// above, the route-entry translation effect MUST NOT strip it. `tab` is the
+// operator route's segment selector (the notify deep-link carrier; Terminal |
+// Tasks | Activity | Cron; the legacy `log` and `list` tokens normalize to
+// `cron`). Unknown values drop to absent,
+// which reads as "terminal" — the default segment. The union is
 // spelled out as literals here (NOT imported from terminal-activity-tabs.tsx)
 // because this module is a deliberately dependency-free leaf — importing the
 // component module would drag the router (and transitively xterm) into its
@@ -56,7 +61,8 @@ export type TerminalSearch = {
   panel?: "web" | "code";
   layout?: string;
   from?: string;
-  tab?: "terminal" | "tasks" | "list" | "log";
+  pop?: string;
+  tab?: "terminal" | "tasks" | "activity" | "cron";
 };
 
 // Exported as a pure function so the unknown-value drop is unit-testable.
@@ -74,15 +80,20 @@ export function validateTerminalSearch(
   if (typeof search.from === "string" && search.from.length > 0) {
     out.from = search.from;
   }
+  if (typeof search.pop === "string" && search.pop.length > 0) {
+    out.pop = search.pop;
+  }
   if (
     search.tab === "terminal" ||
     search.tab === "tasks" ||
-    search.tab === "list" ||
-    search.tab === "log"
+    search.tab === "activity" ||
+    search.tab === "cron"
   ) {
     out.tab = search.tab;
-  } else if (search.tab === "activity") {
-    out.tab = "log";
+  } else if (search.tab === "log" || search.tab === "list") {
+    // Legacy tokens: cron-delivery pushes already in the wild deep-link
+    // `?tab=log`. Remove after the next release.
+    out.tab = "cron";
   }
   return out;
 }

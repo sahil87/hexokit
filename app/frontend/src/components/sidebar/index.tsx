@@ -1,12 +1,14 @@
 import { useState, useCallback, useRef, useEffect, useMemo, useReducer, memo } from "react";
-import { createPortal } from "react-dom";
 import { useNavigate } from "@tanstack/react-router";
-import { killSession as killSessionApi, killWindow as killWindowApi, renameSession, moveWindow, moveWindowToSession, setSessionColor as setSessionColorApi, setWindowColor as setWindowColorApi, setWindowFlair as setWindowFlairApi, setSessionFlair as setSessionFlairApi, getAllServerColors, setServerColor as setServerColorApi, getAllServerFlairs, setServerFlair as setServerFlairApi, setSessionOrder, setServerProtected, isExternalServer, DAEMON_SERVER, type ServerInfo } from "@/api/client";
+import { NewSplitButton } from "@/components/new-split-button";
+import { useTopBarMode } from "@/hooks/use-top-bar-mode";
+import { killSession as killSessionApi, killWindow as killWindowApi, renameSession, moveWindow, moveWindowsBefore, moveWindowToSession, setSessionColor as setSessionColorApi, setWindowColor as setWindowColorApi, setWindowFlair as setWindowFlairApi, setSessionFlair as setSessionFlairApi, setSessionAgentPreset as setSessionAgentPresetApi, setServerAgentPreset as setServerAgentPresetApi, setWindowAgentPreset as setWindowAgentPresetApi, getAllServerColors, setServerColor as setServerColorApi, getAllServerFlairs, setServerFlair as setServerFlairApi, setSessionOrder, setServerProtected, isExternalServer, DAEMON_SERVER, type ForkWhere, type ServerInfo } from "@/api/client";
 import { useSessionContext, useUpdateNotification } from "@/contexts/session-context";
 import { useFocusedPane } from "@/contexts/focused-pane-context";
 import { thinWindowFromFocusedPane } from "@/lib/focused-pane-window";
 import { finalizeSafeName } from "@/lib/names";
-import { pinDragImage } from "@/lib/drag-image";
+import { pinDragImage, pinTabsDragImage } from "@/lib/drag-image";
+import type { TabPopoutSeam } from "@/lib/popout";
 import { useOptimisticAction } from "@/hooks/use-optimistic-action";
 import { pushRecentlyClosed } from "@/hooks/use-recently-closed";
 import { useOptimisticContext } from "@/contexts/optimistic-context";
@@ -14,7 +16,6 @@ import { useToast } from "@/components/toast";
 import { TypedLabel } from "@/components/typed-label";
 import { LogoSpinner, useBrandLogoSweep } from "@/components/logo-spinner";
 import { Tip, TipGroup } from "@/components/tip";
-import { SwatchPopover } from "@/components/swatch-popover";
 import { FlairOverlay } from "@/components/flair-overlay";
 import { ExternalGlyph, ShieldGlyph } from "@/components/top-bar-icons";
 import { useTheme } from "@/contexts/theme-context";
@@ -22,7 +23,7 @@ import { displayVersion } from "@/lib/palette/version";
 import { copyToClipboard } from "@/lib/clipboard";
 import { formatCombo } from "@/lib/keybindings";
 import { useKeybindings } from "@/hooks/use-keybindings";
-import { computeRowTints, computeRowBorders, UNCOLORED_SELECTED_KEY } from "@/themes";
+import { computeRowTints, computeRowBorders, deriveUIColors, UNCOLORED_SELECTED_KEY } from "@/themes";
 import type { ProjectSession } from "@/types";
 import { isGhostWindow } from "@/contexts/optimistic-context";
 import type { MergedSession } from "@/contexts/optimistic-context";
@@ -31,7 +32,8 @@ import { useSelectionStore } from "@/store/selection-store";
 // Aliased: `selectionKey` is already taken in this file by the autoscroll
 // effect's URL-selection identity (`${currentServer}:${currentWindowId}`) — a
 // different concept from the multi-select's composite row key.
-import { rangeBetween, selectionKey as windowSelectionKey } from "@/lib/selection";
+import { openTabSeed, parseDragSelectionKeys, rangeBetween, selectionKey as windowSelectionKey, singleSelectedServer, splitSelectionKey } from "@/lib/selection";
+import { executeSelectionMove } from "@/lib/palette/selection";
 import { useWindowRename } from "@/hooks/use-window-rename";
 import { useWindowPins } from "@/hooks/use-window-pins";
 import { useSessionsScope } from "@/hooks/use-sessions-scope";
@@ -40,7 +42,7 @@ import { useIsMobile } from "@/hooks/use-is-mobile";
 import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { useScrollEdgeFade } from "@/hooks/use-scroll-edge-fade";
 import { registerSidebarRowFocuser, restoreWindowFocus } from "@/lib/sidebar-events";
-import { useChromeState } from "@/contexts/chrome-context";
+import { useChromeDispatch, useChromeState } from "@/contexts/chrome-context";
 import { useActiveBoardName } from "@/hooks/use-active-board";
 import { useMergedSessions } from "@/contexts/optimistic-context";
 import { countWaitingInSessions } from "@/lib/waiting";
@@ -51,10 +53,14 @@ import { SectionRail } from "./section-rail";
 import { HostPanel } from "./host-panel";
 import { KillDialog } from "./kill-dialog";
 import { ServerPanel } from "./server-panel";
+import { AgentPresetMarker } from "./agent-preset-card";
+import { AnchoredAgentPresetChooser } from "./agent-preset-chooser";
 import { SessionRow } from "./session-row";
 import { WindowPanel } from "./status-panel";
 import { WindowRow } from "./window-row";
-import { ServerCardContent, useAnchoredPopoverPos } from "./server-card";
+import { HeadsetIcon } from "./icons";
+import { ServerCardContent } from "./server-card";
+import { AnchoredSwatchPopover } from "./anchored-popover";
 import {
   useRowFlyout,
   useRailScrub,
@@ -84,9 +90,9 @@ function arraysEqual(a: string[], b: string[]): boolean {
  *
  *  One map key rather than one key per session: per-session keys would sprawl
  *  unboundedly across killed sessions and could not be enumerated for cleanup.
- *  The sibling per-SERVER section keys (`runkit-panel-sessions-{server}`) are
+ *  The sibling per-SERVER section keys (`hexokit-panel-sessions-{server}`) are
  *  scalars only because their value is a single boolean per server. */
-export const SESSION_COLLAPSED_STORAGE_KEY = "runkit-session-collapsed";
+export const SESSION_COLLAPSED_STORAGE_KEY = "hexokit-session-collapsed";
 
 /** Tolerant read of the persisted collapse map. Malformed JSON, a non-object
  *  root (an array included), a throwing `localStorage` (privacy mode,
@@ -135,7 +141,8 @@ function writeCollapsedSessions(map: Record<string, boolean>): void {
  *  Space activation derives the right handler + args with no type assertions. */
 type RowIdentity =
   | { kind: "window"; server: string; session: string; windowId: string; ghost: boolean }
-  | { kind: "session"; server: string; session: string; firstWindowId: string };
+  | { kind: "session"; server: string; session: string; firstWindowId: string }
+  | { kind: "operator-placeholder"; server: string };
 
 export type SidebarProps = {
   /** Identifies the "active" server for visual treatment + default expanded
@@ -161,6 +168,9 @@ export type SidebarProps = {
    *  Optional (mirrors `SessionRow.onSpawnAgent`): when omitted (e.g. the
    *  board-route sidebar) the per-row bot button is hidden. */
   onSpawnAgent?: (server: string, session: string) => void;
+  /** Enables the card-based preset setters. Board routes leave this off; the
+   *  command palette remains their preset-control path. */
+  agentPresetControls?: boolean;
   /** Ask the server's operator window to write/refresh one-line @rk_win_note
    *  annotations for the session's tabs (the update-annotations template's
    *  session scope — 260827-8n6k). Optional (mirrors `onSpawnAgent`): when
@@ -179,17 +189,26 @@ export type SidebarProps = {
    *  and directory (260806-s4av). Optional (mirrors `onSpawnAgent`): when
    *  omitted — e.g. the board-route sidebar — the row flyout's fork affordance is
    *  hidden. The flyout additionally gates on `agentProvider === "claude"`. */
-  onForkWindow?: (server: string, windowId: string) => Promise<void>;
+  onForkWindow?: (server: string, windowId: string, where?: ForkWhere) => Promise<void>;
   /** Ask the server's operator window to fix a subject window's tab name
    *  (260822-fih1-operator-request-fix-tab-name). Optional (mirrors
    *  `onForkWindow`): when omitted — e.g. the board-route sidebar — the row
    *  flyout's Fix tab name affordance is hidden. */
   onFixTabName?: (server: string, windowId: string) => Promise<void>;
+  /** The tab-popout seam — each window row's flyout card Open in new window /
+   *  Focus window / Bring back rows and its popped marker. Optional (mirrors
+   *  `onForkWindow`): when omitted — e.g. the board-route sidebar — no row
+   *  offers a popout. */
+  tabPopout?: TabPopoutSeam;
   /** Open the operator compose dialog from the pinned operator row
    *  (260822-wyn3). Optional (mirrors `onForkWindow`): when omitted — e.g. the
    *  board-route sidebar — the pinned row renders no compose icon. */
   onOperatorCompose?: (server: string) => void;
-  onCreateServer: () => void;
+  /** Activate the operator PLACEHOLDER row (the pinned slot's operator-less
+   *  form — the shell's drawer opener). Optional (mirrors
+   *  `onOperatorCompose`): when omitted — e.g. the board-route sidebar — no
+   *  placeholder renders. */
+  onOperatorPlaceholder?: (server: string) => void;
   onKillServer: (name: string) => void;
   /** Optional waiting-badge click (260714-r7rq): navigate to the next waiting
    *  window in a session (the target renders its own stored layout). Passed
@@ -211,12 +230,14 @@ export function Sidebar({
   onCreateWindow,
   onCreateSession,
   onSpawnAgent,
+  agentPresetControls = false,
   onUpdateAnnotations,
   onWindowMarkerChange,
   onForkWindow,
   onFixTabName,
+  tabPopout,
   onOperatorCompose,
-  onCreateServer,
+  onOperatorPlaceholder,
   onKillServer,
   onWaitingBadgeClick,
   onSidebarResizeStart,
@@ -224,8 +245,13 @@ export function Sidebar({
   const ctx = useSessionContext();
   const { servers, sessionsByServer, isConnectedByServer, refreshServers, attachServer } = ctx;
   // Pre-compute row tints + contrast-adjusted borders from the active theme.
+  // Tints blend into the chrome hex the sidebar rows render on, not the
+  // terminal background — blending into `bgPrimary` would halo on the chrome.
   const { theme } = useTheme();
-  const rowTints = useMemo(() => computeRowTints(theme.palette), [theme.palette]);
+  const rowTints = useMemo(
+    () => computeRowTints(theme.palette, deriveUIColors(theme.palette, theme.category).bgChrome),
+    [theme.palette, theme.category],
+  );
   const rowBorders = useMemo(
     () => computeRowBorders(theme.palette, theme.category),
     [theme.palette, theme.category],
@@ -244,8 +270,10 @@ export function Sidebar({
   }, [sessionsByServer]);
   const navigate = useNavigate();
   const { addToast } = useToast();
+  const isMobile = useIsMobile();
+  const { setSidebarOpen } = useChromeDispatch();
 
-  // Sessions-pane scope — explicit persisted state (`runkit-panel-sessions-scope`),
+  // Sessions-pane scope — explicit persisted state (`hexokit-panel-sessions-scope`),
   // fully decoupled from the SERVER panel's expansion. `current` filters the
   // tree to the resolved current server (falling back to all servers when none
   // resolves); `all` (default) lists every server's group. The header chip,
@@ -271,9 +299,20 @@ export function Sidebar({
   // (remembered → derived from the effective session order) and navigates to
   // it, falling back to bare `/$server` (the session-tiles overview) when the
   // resolver finds nothing. The route param drives `currentServer` via the
-  // provider's `useMatches()` lookup.
+  // provider's `useMatches()` lookup. The CURRENT server's tile is not a
+  // switch: it opens that server's overview (a no-op when already there, so
+  // no duplicate history entry), since resuming would land on the tab you are
+  // already on.
   const handleSwitchServer = useCallback(
     (name: string) => {
+      if (name === currentServer) {
+        if (currentWindowId !== null) {
+          navigate({ to: "/$server", params: { server: name } });
+        }
+        // The drawer covers the page on mobile; the overview is the point.
+        if (isMobile) setSidebarOpen(false);
+        return;
+      }
       const targetSessions = sessionsByServer.get(name) ?? [];
       const windowId = resolveServerLandingWindow({
         sessions: targetSessions,
@@ -295,11 +334,11 @@ export function Sidebar({
         navigate({ to: "/$server", params: { server: name } });
       }
     },
-    [navigate, sessionsByServer, ctx.sessionOrderByServer],
+    [navigate, sessionsByServer, ctx.sessionOrderByServer, currentServer, currentWindowId, isMobile, setSidebarOpen],
   );
 
   // Sessions section collapse state — per-server, persisted in localStorage
-  // under `runkit-panel-sessions-{server}`. Default-open for `currentServer`,
+  // under `hexokit-panel-sessions-{server}`. Default-open for `currentServer`,
   // collapsed for everyone else. Includes a one-time migration of the legacy
   // `runkit-panel-sessions` key to the current server's namespaced key.
   const [serverSectionsOpen, setServerSectionsOpen] = useState<Record<string, boolean>>(() => {
@@ -311,7 +350,7 @@ export function Sidebar({
       try {
         const legacy = localStorage.getItem("runkit-panel-sessions");
         if (legacy != null) {
-          const k = `runkit-panel-sessions-${currentServer}`;
+          const k = `hexokit-panel-sessions-${currentServer}`;
           if (localStorage.getItem(k) == null) {
             localStorage.setItem(k, legacy);
           }
@@ -332,7 +371,7 @@ export function Sidebar({
       const cached = serverSectionsOpen[server];
       if (cached !== undefined) return cached;
       try {
-        const v = localStorage.getItem(`runkit-panel-sessions-${server}`);
+        const v = localStorage.getItem(`hexokit-panel-sessions-${server}`);
         if (v === "false") return false;
         if (v === "true") return true;
       } catch {
@@ -368,7 +407,7 @@ export function Sidebar({
     const current = readServerOpen(server);
     const next = !current;
     try {
-      localStorage.setItem(`runkit-panel-sessions-${server}`, String(next));
+      localStorage.setItem(`hexokit-panel-sessions-${server}`, String(next));
     } catch {
       // localStorage unavailable
     }
@@ -390,7 +429,7 @@ export function Sidebar({
   }, [currentServer, attachServer, readServerOpen]);
 
   // Per-session window-list collapse, keyed by `${server}:${session.name}` and
-  // persisted as collapsed exceptions in `runkit-session-collapsed` (kddk).
+  // persisted as collapsed exceptions in `hexokit-session-collapsed` (kddk).
   // Seeded lazily from storage so a collapsed session paints collapsed on the
   // first frame; read sites keep their `?? false` default, so an unknown key
   // (a new session, a cleared browser) stays expanded exactly as before.
@@ -444,9 +483,11 @@ export function Sidebar({
 
   // Drag-and-drop state for window reordering. `dragSource.server` is the
   // source's server, used to reject cross-server drops with a toast.
-  const [dragSource, setDragSource] = useState<{ server: string; session: string; index: number } | null>(null);
+  const [dragSource, setDragSource] = useState<{ server: string; session: string; index: number; keys: string[] | null } | null>(null);
   const [dropTarget, setDropTarget] = useState<{ server: string; session: string; index: number } | null>(null);
   const [sessionDropTarget, setSessionDropTarget] = useState<{ server: string; session: string } | null>(null);
+  const sessionsByServerRef = useRef(sessionsByServer);
+  sessionsByServerRef.current = sessionsByServer;
 
   // Session reorder per server. The persisted order arrives via SSE
   // (`sessionOrderByServer`). The displayed order is DERIVED at render time:
@@ -520,7 +561,7 @@ export function Sidebar({
       lastKillSessionRef.current = null;
     },
     onError: (err) => {
-      addToast(err.message || "Failed to kill session");
+      addToast(err.message || "Failed to kill group");
     },
   });
 
@@ -615,7 +656,7 @@ export function Sidebar({
       }
     },
     onError: (err) => {
-      addToast(err.message || "Failed to rename session");
+      addToast(err.message || "Failed to rename group");
     },
     onSettled: () => {
       lastRenameSessionRef.current = null;
@@ -689,7 +730,7 @@ export function Sidebar({
       lastMoveToSessionRef.current = null;
     },
     onError: (err) => {
-      addToast(err.message || "Failed to move tab to session");
+      addToast(err.message || "Failed to move tab to group");
     },
   });
 
@@ -795,11 +836,29 @@ export function Sidebar({
   }, [handleRenameCommit]);
 
   const handleDragStart = useCallback((e: React.DragEvent, server: string, sessionName: string, windowIndex: number, windowId: string, windowName: string) => {
-    pinDragImage(e);
-    setDragSource({ server, session: sessionName, index: windowIndex });
+    const selected = useSelectionStore.getState().selected;
+    const grabbedKey = windowSelectionKey(server, windowId);
+    let keys: string[] | null = null;
+    if (selected.size >= 2 && selected.has(grabbedKey)) {
+      keys = getVisibleWindowKeys().filter((key) => selected.has(key));
+      for (const key of selected) {
+        if (!keys.includes(key)) keys.push(key);
+      }
+    }
+
+    if (keys === null) pinDragImage(e);
+    else pinTabsDragImage(e, keys.length);
+    setDragSource({ server, session: sessionName, index: windowIndex, keys });
     e.dataTransfer.setData(
       "application/json",
-      JSON.stringify({ server, session: sessionName, index: windowIndex, windowId, name: windowName }),
+      JSON.stringify({
+        server,
+        session: sessionName,
+        index: windowIndex,
+        windowId,
+        name: windowName,
+        ...(keys === null ? {} : { keys }),
+      }),
     );
     // Marker for foreign drop targets (sidebar board rows — drag-to-pin):
     // dragover can only inspect types (payload is sealed until drop) and
@@ -813,9 +872,19 @@ export function Sidebar({
 
   const handleDragOver = useCallback((e: React.DragEvent, server: string, sessionName: string, windowIndex: number) => {
     if (!dragSource) return;
-    // Allow dragover only within the same server + same session (existing
-    // within-session reorder semantics). Cross-server is rejected at drop.
-    if (dragSource.server !== server || dragSource.session !== sessionName) return;
+    if (dragSource.keys !== null) {
+      if (singleSelectedServer(dragSource.keys) !== server) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        return;
+      }
+      const target = sessionsByServerRef.current.get(server)
+        ?.find((session) => session.name === sessionName)
+        ?.windows.find((win) => win.index === windowIndex);
+      if (!target) return;
+    } else if (dragSource.server !== server || dragSource.session !== sessionName) {
+      return;
+    }
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
     setDropTarget((prev) => {
@@ -829,16 +898,38 @@ export function Sidebar({
     setDropTarget(null);
     setDragSource(null);
 
-    let data: { server?: string; session: string; index: number; windowId: string; name: string };
+    let data: { server?: string; session: string; index: number; windowId: string; name: string; keys?: unknown };
     try {
       data = JSON.parse(e.dataTransfer.getData("application/json"));
     } catch {
       return;
     }
 
+    const keys = parseDragSelectionKeys(data.keys);
+    if (keys !== null) {
+      if (singleSelectedServer(keys) !== server) {
+        addToast("Moving tabs across workspaces isn't supported yet");
+        return;
+      }
+      const beforeWindowId = sessionsByServerRef.current.get(server)
+        ?.find((session) => session.name === sessionName)
+        ?.windows.find((win) => win.index === windowIndex)?.windowId;
+      if (!beforeWindowId || keys.includes(windowSelectionKey(server, beforeWindowId))) return;
+      const windowIds: string[] = [];
+      for (const key of keys) {
+        const target = splitSelectionKey(key);
+        if (!target) return;
+        windowIds.push(target.windowId);
+      }
+      void moveWindowsBefore(server, windowIds, beforeWindowId).catch((err: unknown) => {
+        addToast(err instanceof Error && err.message ? err.message : "Failed to move tabs");
+      });
+      return;
+    }
+
     // Cross-server drop rejection.
     if (data.server && data.server !== server) {
-      addToast("Moving tabs across tmux servers isn't supported yet");
+      addToast("Moving tabs across workspaces isn't supported yet");
       return;
     }
     if (data.session !== sessionName || data.index === windowIndex) return;
@@ -855,9 +946,22 @@ export function Sidebar({
 
   const handleSessionDragOver = useCallback((e: React.DragEvent, server: string, sessionName: string) => {
     if (!dragSource) return;
-    // Allow within-server cross-session drag-over preview.
-    if (dragSource.server !== server) return;
-    if (dragSource.session === sessionName) return;
+    if (dragSource.keys !== null) {
+      if (singleSelectedServer(dragSource.keys) !== server) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        return;
+      }
+      const targetKeys = new Set(
+        sessionsByServerRef.current.get(server)
+          ?.find((session) => session.name === sessionName)
+          ?.windows.map((win) => windowSelectionKey(server, win.windowId)) ?? [],
+      );
+      if (dragSource.keys.every((key) => targetKeys.has(key))) return;
+    } else {
+      if (dragSource.server !== server) return;
+      if (dragSource.session === sessionName) return;
+    }
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
     setSessionDropTarget({ server, session: sessionName });
@@ -875,16 +979,33 @@ export function Sidebar({
     setDropTarget(null);
     setDragSource(null);
 
-    let data: { server?: string; session: string; index: number; windowId: string; name: string };
+    let data: { server?: string; session: string; index: number; windowId: string; name: string; keys?: unknown };
     try {
       data = JSON.parse(e.dataTransfer.getData("application/json"));
     } catch {
       return;
     }
 
+    const keys = parseDragSelectionKeys(data.keys);
+    if (keys !== null) {
+      if (singleSelectedServer(keys) !== server) {
+        addToast("Moving tabs across workspaces isn't supported yet");
+        return;
+      }
+      const targetKeys = new Set(
+        sessionsByServerRef.current.get(server)
+          ?.find((session) => session.name === sessionName)
+          ?.windows.map((win) => windowSelectionKey(server, win.windowId)) ?? [],
+      );
+      const moveKeys = keys.filter((key) => !targetKeys.has(key));
+      if (moveKeys.length === 0) return;
+      void executeSelectionMove(server, moveKeys, sessionName, addToast);
+      return;
+    }
+
     // Cross-server drop rejection.
     if (data.server && data.server !== server) {
-      addToast("Moving tabs across tmux servers isn't supported yet");
+      addToast("Moving tabs across workspaces isn't supported yet");
       return;
     }
     if (data.session === sessionName) return;
@@ -928,7 +1049,7 @@ export function Sidebar({
     orderPutTimerRef.current = setTimeout(() => {
       orderPutTimerRef.current = null;
       setSessionOrder(server, orderToPut).catch((err) => {
-        addToast(err.message || "Failed to save session order");
+        addToast(err.message || "Failed to save group order");
       });
     }, SESSION_ORDER_DEBOUNCE_MS);
 
@@ -982,7 +1103,6 @@ export function Sidebar({
   // ServerPanel mount-scroll pattern (server-panel.tsx:77-82). The focus is
   // deferred to the next frame so it runs AFTER the trap's mount-focus
   // (committed in Shell's effect) and wins the same-tick race.
-  const isMobile = useIsMobile();
   // Section-visibility rail (iha5): the shared per-section booleans gate the
   // optional sections. Read locally here — nothing threads through the memoized
   // ServerGroup/SessionRow/WindowRow tree (R6a untouched).
@@ -1301,11 +1421,25 @@ export function Sidebar({
   // this subtree, so a shared store (not local state) is the seam. Keys are the
   // composite `${server}:${windowId}` — the same handle as `data-row-key`.
   const selectedWindows = useSelectionStore((s) => s.selected);
-  const selectionAnchor = useSelectionStore((s) => s.anchor);
   const toggleSelection = useSelectionStore((s) => s.toggle);
   const selectSelection = useSelectionStore((s) => s.select);
+  const seedSelection = useSelectionStore((s) => s.seed);
   const clearSelection = useSelectionStore((s) => s.clear);
   const pruneSelectionStore = useSelectionStore((s) => s.prune);
+
+  /** Every window key the SSE snapshot knows for the currently-rendered server
+   *  groups, expanded or collapsed. This — NOT the visible-row walk — is the
+   *  selection's liveness source: a DOM walk equates "not rendered" with "gone",
+   *  so collapsing a session would silently destroy the selection of its still-
+   *  live windows, and `Select all merged` (which deliberately selects windows
+   *  inside collapsed sessions) would lose them on the next signature change. */
+  const getLiveWindowKeys = useCallback((): Set<string> => {
+    const live = new Set<string>();
+    for (const keys of groupDataKeysRef.current.values()) {
+      for (const key of keys) live.add(key);
+    }
+    return live;
+  }, []);
 
   /** The visible WINDOW rows' selection keys, in DOM (visible-row) order — the
    *  same enumeration the roving navigation walks. Read at gesture time so the
@@ -1335,9 +1469,12 @@ export function Sidebar({
 
   /** Extend the selection from the anchor to `key` in visible-row order. With no
    *  (or a stale, no-longer-visible) anchor there is no range to extend, so this
-   *  degrades to a plain toggle — the standard list-multiselect fallback. */
+   *  degrades to a plain toggle — the standard list-multiselect fallback. The
+   *  anchor is read from the store at call time: a seed written earlier in the
+   *  same gesture is not yet visible through a render-time subscription. */
   const extendSelectionTo = useCallback(
     (key: string) => {
+      const selectionAnchor = useSelectionStore.getState().anchor;
       if (selectionAnchor === null) {
         toggleSelection(key);
         return;
@@ -1352,7 +1489,32 @@ export function Sidebar({
       // touching the anchor, so there is nothing to restore here.
       selectSelection(range);
     },
-    [selectionAnchor, getVisibleWindowKeys, toggleSelection, selectSelection],
+    [getVisibleWindowKeys, toggleSelection, selectSelection],
+  );
+
+  // The open tab's key, read at gesture time through a ref so the row-click
+  // handler keeps a stable identity across navigation (the memo contract).
+  const openTabKeyRef = useRef(selectionKey);
+  openTabKeyRef.current = selectionKey;
+
+  /** Single select is a selection of one: before a selection gesture on `key`
+   *  lands on an empty store, seed the store with the open tab. Returns `true`
+   *  when the gesture targets the open tab itself with nothing selected — it is
+   *  already the implicit selection, so the caller consumes the gesture as a
+   *  no-op. */
+  const seedFromOpenTab = useCallback(
+    (key: string): boolean => {
+      const openKey = openTabKeyRef.current;
+      const seed = openTabSeed(
+        useSelectionStore.getState().selected.size,
+        openKey,
+        key,
+        getLiveWindowKeys(),
+      );
+      if (seed === "seed" && openKey !== null) seedSelection(openKey);
+      return seed === "noop";
+    },
+    [getLiveWindowKeys, seedSelection],
   );
 
   /** Modifier-aware row click, passed to every WindowRow as a single stable
@@ -1369,34 +1531,18 @@ export function Sidebar({
     ): boolean => {
       if (windowId === "") return false; // ghost row — never selectable
       const key = windowSelectionKey(server, windowId);
-      if (mods.shift) {
-        extendSelectionTo(key);
-        return true;
-      }
-      if (mods.meta || mods.ctrl) {
-        toggleSelection(key);
+      if (mods.shift || mods.meta || mods.ctrl) {
+        if (seedFromOpenTab(key)) return true;
+        if (mods.shift) extendSelectionTo(key);
+        else toggleSelection(key);
         return true;
       }
       // Plain click: navigate (not consumed) and drop any live selection.
       clearSelection();
       return false;
     },
-    [extendSelectionTo, toggleSelection, clearSelection],
+    [seedFromOpenTab, extendSelectionTo, toggleSelection, clearSelection],
   );
-
-  /** Every window key the SSE snapshot knows for the currently-rendered server
-   *  groups, expanded or collapsed. This — NOT the visible-row walk — is the
-   *  selection's liveness source: a DOM walk equates "not rendered" with "gone",
-   *  so collapsing a session would silently destroy the selection of its still-
-   *  live windows, and `Select all merged` (which deliberately selects windows
-   *  inside collapsed sessions) would lose them on the next signature change. */
-  const getLiveWindowKeys = useCallback((): Set<string> => {
-    const live = new Set<string>();
-    for (const keys of groupDataKeysRef.current.values()) {
-      for (const key of keys) live.add(key);
-    }
-    return live;
-  }, []);
 
   // Prune selected keys whose windows have genuinely left the SSE data (killed,
   // or their whole server group unmounted). Gated on `dataKeysVersion` — bumped
@@ -1458,12 +1604,15 @@ export function Sidebar({
       case "ArrowRight": {
         e.preventDefault();
         if (isWindow) break; // leaf — no-op
+        const rightKey = currentEl ? rowKeyOf(currentEl) : null;
+        // The operator placeholder is also a leaf (no aria-expanded) — never
+        // treat it as a collapsible session.
+        if (rightKey != null && identityForKey(rightKey)?.kind === "operator-placeholder") break;
         const expanded = currentEl?.getAttribute("aria-expanded") === "true";
         if (!expanded) {
           // collapsed session → expand (focus stays on the session row)
-          const key = currentEl ? rowKeyOf(currentEl) : null;
-          const sep = key?.indexOf(":") ?? -1;
-          if (key && sep > -1) toggleSession(key.slice(0, sep), key.slice(sep + 1));
+          const sep = rightKey?.indexOf(":") ?? -1;
+          if (rightKey && sep > -1) toggleSession(rightKey.slice(0, sep), rightKey.slice(sep + 1));
         } else {
           // expanded session → move to first window child (next visible row,
           // which is this session's first window when expanded)
@@ -1496,6 +1645,12 @@ export function Sidebar({
       }
       case "Enter":
       case " ": { // Space
+        // A focused control INSIDE the row (chevron, per-group `+`, name
+        // button) activates natively: preventing default here would cancel its
+        // click and activate the row instead. Only the treeitem itself —
+        // focused directly — activates through the typed identity below.
+        const innerButton = target.closest("button");
+        if (innerButton && innerButton !== anchorRow) break;
         e.preventDefault();
         if (!currentEl) break;
         const key = rowKeyOf(currentEl);
@@ -1509,6 +1664,10 @@ export function Sidebar({
           // SF-2: call the handler DIRECTLY with the typed identity — no brittle
           // DOM `.click()` synthesis or magic-string aria-label coupling.
           onSelectWindow(identity.server, identity.session, identity.windowId);
+        } else if (identity.kind === "operator-placeholder") {
+          // The operator-less pinned-slot row: activation is the shell-wired
+          // drawer opener, never window navigation (there is no window).
+          onOperatorPlaceholder?.(identity.server);
         } else {
           // Session row: select its first window (no-op if the session is empty,
           // i.e. no first window to activate).
@@ -1530,13 +1689,14 @@ export function Sidebar({
         // Session rows and ghost/optimistic rows are not selectable (SF-3).
         if (!isSelectableWindow(identity) || identity?.kind !== "window") break;
         e.preventDefault();
+        if (seedFromOpenTab(windowSelectionKey(identity.server, identity.windowId))) break;
         toggleWindowSelection(identity.server, identity.windowId);
         break;
       }
       default:
         break;
     }
-  }, [getVisibleRows, rowKeyOf, rovingKey, moveRovingTo, toggleSession, identityForKey, onSelectWindow, isSelectableWindow, toggleWindowSelection]);
+  }, [getVisibleRows, rowKeyOf, rovingKey, moveRovingTo, toggleSession, identityForKey, onSelectWindow, onOperatorPlaceholder, isSelectableWindow, seedFromOpenTab, toggleWindowSelection]);
 
   /**
    * Escape-to-clear (260807-nf9f) — a CAPTURE-phase handler, deliberately
@@ -1601,7 +1761,7 @@ export function Sidebar({
 
   const handleSessionColorChange = useCallback((server: string, name: string, c: string | null) => {
     setSessionColorApi(server, name, c).catch((err) =>
-      addToast(err.message || "Failed to set session color"),
+      addToast(err.message || "Failed to set group color"),
     );
   }, [addToast]);
 
@@ -1622,9 +1782,48 @@ export function Sidebar({
   // Persist a session's flair state. Mirrors handleSessionColorChange.
   const handleSessionFlairChange = useCallback((server: string, name: string, flair: string | null) => {
     setSessionFlairApi(server, name, flair).catch((err) =>
-      addToast(err.message || "Failed to set session flair"),
+      addToast(err.message || "Failed to set group flair"),
     );
   }, [addToast]);
+
+  // Clear a stale group agent preset (the session card's Clear agent preset
+  // row). The POST wakes the SSE hub backend-side, so the card repaints from the
+  // stream.
+  const handleSessionAgentPresetSet = useCallback((server: string, name: string, preset: string | null) => {
+    setSessionAgentPresetApi(server, name, preset).catch((err) =>
+      addToast(err.message || `Failed to ${preset === null ? "clear" : "set"} group agent preset`),
+    );
+  }, [addToast]);
+
+  const handleSessionAgentPresetClear = useCallback((server: string, name: string) => {
+    handleSessionAgentPresetSet(server, name, null);
+  }, [handleSessionAgentPresetSet]);
+
+  // Same for a tab (its card's Agent preset… chooser and Clear agent preset row):
+  // the POST wakes the SSE hub backend-side and the window carries the value.
+  const handleWindowAgentPresetSet = useCallback((server: string, _session: string, windowId: string, preset: string | null) => {
+    setWindowAgentPresetApi(server, windowId, preset).catch((err) =>
+      addToast(err.message || `Failed to ${preset === null ? "clear" : "set"} tab agent preset`),
+    );
+  }, [addToast]);
+
+  const handleWindowAgentPresetClear = useCallback((server: string, session: string, windowId: string) => {
+    handleWindowAgentPresetSet(server, session, windowId, null);
+  }, [handleWindowAgentPresetSet]);
+
+  // Same for a workspace (the server card's Clear agent preset row); the list
+  // refresh is belt-and-braces for the one-time-fetched servers list.
+  const handleServerAgentPresetSet = useCallback((targetServer: string, preset: string | null) => {
+    setServerAgentPresetApi(targetServer, preset)
+      .then(() => refreshServers())
+      .catch((err: unknown) => {
+        addToast(err instanceof Error ? err.message : `Failed to ${preset === null ? "clear" : "set"} workspace agent preset`);
+      });
+  }, [refreshServers, addToast]);
+
+  const handleServerAgentPresetClear = useCallback((targetServer: string) => {
+    handleServerAgentPresetSet(targetServer, null);
+  }, [handleServerAgentPresetSet]);
 
   // Server color write seam — the SINGLE implementation both the SERVER-panel
   // tiles and the session-tree group headers funnel through (x4sf): optimistic
@@ -1639,7 +1838,7 @@ export function Sidebar({
       return next;
     });
     setServerColorApi(targetServer, c).catch((err) =>
-      addToast(err.message || "Failed to set server color"),
+      addToast(err.message || "Failed to set workspace color"),
     );
   }, [addToast]);
 
@@ -1653,7 +1852,7 @@ export function Sidebar({
       return next;
     });
     setServerFlairApi(targetServer, f == null || f === "" ? null : f).catch((err) =>
-      addToast(err.message || "Failed to set server flair"),
+      addToast(err.message || "Failed to set workspace flair"),
     );
   }, [addToast]);
 
@@ -1665,7 +1864,7 @@ export function Sidebar({
     void setServerProtected(targetServer, next)
       .then(() => refreshServers())
       .catch((err: unknown) => {
-        addToast(err instanceof Error ? err.message : "Failed to update server protection");
+        addToast(err instanceof Error ? err.message : "Failed to update workspace protection");
       });
   }, [refreshServers, addToast]);
 
@@ -1684,20 +1883,22 @@ export function Sidebar({
     // across its tipped controls (scope chip, PANE refresh, waiting badges)
     // opens sibling tips instantly.
     <TipGroup>
-    <nav ref={navRef} aria-label="Sessions" className="flex flex-col h-full">
-      {/* Brand row — logo + wordmark linking home (`/`). On phones this is the
-          brand's ONLY surface (the top-bar brand crumb hides below `sm`) and
-          the sole pointer home affordance there; on desktop it is a second,
-          deliberate appearance beside the top-bar crumb. Carries the same
-          glitch + ring-sweep hover treatments. Accessible name comes from the
-          wordmark text ("RunKit") — deliberately NOT the top-bar crumb's
-          "RunKit home" aria-label, which e2e selects by label and must stay
-          unique on desktop. */}
-      <SidebarBrand />
+    <nav ref={navRef} aria-label="Groups" className="flex flex-col h-full">
+      {/* Brand row — logo + wordmark linking home (`/`). MOBILE-ONLY: on
+          phones this is the brand's ONLY surface (the top-bar brand crumb
+          hides below `sm`) and the sole pointer home affordance there; on
+          desktop the brand lives in the top bar's sidebar head while the
+          sidebar is open (and in the bar's left crumb while it is closed), so
+          the row is not rendered and the section rail is the sidebar's first
+          row. Carries the same glitch + ring-sweep hover treatments.
+          Accessible name comes from the wordmark text ("HexoKit") —
+          deliberately NOT the top-bar's "HexoKit home" aria-label, which e2e
+          selects by label and must stay unique on desktop. */}
+      {isMobile && <SidebarBrand />}
 
-      {/* Section-visibility rail (iha5) — first child below the brand row;
-          toggles the optional sections below. Not self-hideable; Sessions has
-          no toggle. */}
+      {/* Section-visibility rail (iha5) — the sidebar's first row on desktop,
+          first below the brand row on mobile; toggles the optional sections
+          below. Not self-hideable; Sessions has no toggle. */}
       <SectionRail />
 
       {/* Boards — cross-server section, visibility-gated (default on; renders
@@ -1719,12 +1920,13 @@ export function Sidebar({
         rowTints={rowTints}
         rowBorders={rowBorders}
         onSwitchServer={handleSwitchServer}
-        onCreateServer={onCreateServer}
         onRefreshServers={refreshServers}
         onServerColorChange={handleServerColorChange}
         onCreateSession={onCreateSession}
         onKillServer={onKillServer}
         onToggleServerProtect={handleServerProtectToggle}
+        onClearServerAgentPreset={handleServerAgentPresetClear}
+        onSetServerAgentPreset={agentPresetControls ? handleServerAgentPresetSet : undefined}
         onSidebarResizeStart={onSidebarResizeStart}
       />
       )}
@@ -1732,7 +1934,7 @@ export function Sidebar({
       {/* Sessions — flex-grows to fill remaining space; per-server groups inside */}
       <div className="border-t-[3px] border-border flex flex-col flex-1 min-h-0">
         <div className="flex items-center gap-1.5 w-full pl-1.5 pr-1.5 sm:pr-2 py-1 text-xs text-text-secondary shrink-0 border-b border-border">
-          <TypedLabel text="Sessions" className="font-bold uppercase tracking-wide" />
+          <TypedLabel text="Groups" className="font-bold uppercase tracking-wide" />
           <span className="ml-auto flex items-center gap-1.5 min-w-0">
             {currentServer && currentSession && (
               <span className="truncate text-text-primary font-mono">{currentSession}</span>
@@ -1745,13 +1947,13 @@ export function Sidebar({
                 what a CLICK does, the chip text (ALL/CUR) shows the state. */}
             <Tip
               label={
-                sessionsScope === "all" ? "Show current server only" : "Show all servers"
+                sessionsScope === "all" ? "Show current workspace only" : "Show all workspaces"
               }
             >
               <button
                 type="button"
                 onClick={() => setSessionsScope(sessionsScope === "all" ? "current" : "all")}
-                aria-label="Toggle sessions scope"
+                aria-label="Toggle groups scope"
                 aria-pressed={sessionsScope === "current"}
                 className="shrink-0 font-mono text-[10px] leading-none tracking-wide px-1 py-0.5 border border-border rounded-sm text-text-secondary hover:text-text-primary hover:border-text-secondary transition-colors"
               >
@@ -1764,7 +1966,7 @@ export function Sidebar({
           ref={treeRef}
           role="tree"
           data-sidebar-scroll=""
-          aria-label="Session tree"
+          aria-label="Workspace tree"
           // W3C-APG multiselect tree (260807-nf9f): window rows can be selected
           // as a set (cmd/ctrl-click, shift-click range, `x`) for the palette's
           // bulk move-to-session. Session/server rows stay unselectable.
@@ -1775,7 +1977,7 @@ export function Sidebar({
         >
           {(() => {
             if (servers.length === 0) {
-              return <div className="text-text-secondary text-xs py-4 text-center">No servers</div>;
+              return <div className="text-text-secondary text-xs py-4 text-center">No workspaces</div>;
             }
             // `currentOnly` (hoisted above the JSX) narrows to the resolved
             // current server, with the no-current-server fallback to all.
@@ -1847,6 +2049,7 @@ export function Sidebar({
                 onCreateWindow={onCreateWindow}
                 onCreateSession={onCreateSession}
                 onSpawnAgent={onSpawnAgent}
+                agentPresetControls={agentPresetControls}
                 onUpdateAnnotations={onUpdateAnnotations}
                 onSessionRowKill={handleSessionRowKill}
                 onWindowRowKill={handleWindowRowKill}
@@ -1864,11 +2067,17 @@ export function Sidebar({
                 onKillServer={onKillServer}
                 onWindowColorChange={handleWindowColorChange}
                 onSessionFlairChange={handleSessionFlairChange}
+                onSessionAgentPresetClear={handleSessionAgentPresetClear}
+                onSessionAgentPresetSet={agentPresetControls ? handleSessionAgentPresetSet : undefined}
+                onWindowAgentPresetSet={agentPresetControls ? handleWindowAgentPresetSet : undefined}
+                onWindowAgentPresetClear={agentPresetControls ? handleWindowAgentPresetClear : undefined}
                 onWindowFlairChange={handleWindowFlairChange}
                 onWindowMarkerChange={onWindowMarkerChange}
                 onForkWindow={onForkWindow}
                 onFixTabName={onFixTabName}
+                tabPopout={tabPopout}
                 onOperatorCompose={onOperatorCompose}
+                onOperatorPlaceholder={onOperatorPlaceholder}
                 onWindowDragStart={handleDragStart}
                 onWindowDragOver={handleDragOver}
                 onWindowDrop={handleDrop}
@@ -2030,20 +2239,29 @@ function SelectionIndicator({
  * palette entries stay the always-available keyboard path (Constitution V).
  * Tips use `placement="top"` since the row hugs the viewport bottom.
  */
-/** Brand row at the sidebar's top — see the render-site comment for the
- *  phone-vs-desktop role split. A plain anchor (full navigation), matching the
- *  top-bar brand crumb's reload-boundary behavior. */
+/** Brand row at the sidebar's top — mobile-only; see the render-site comment
+ *  for the phone-vs-desktop role split (on desktop the brand lives in the top
+ *  bar's sidebar head). The brand is a plain anchor (full navigation),
+ *  matching the top-bar brand crumb's reload-boundary behavior; the New split
+ *  button sits at the row's right end — the mobile home of the control, since
+ *  the 375px top bar has no room for it. */
 function SidebarBrand() {
   const sweep = useBrandLogoSweep();
+  const { mode } = useTopBarMode();
   return (
-    <a
-      href="/"
-      className="rk-brand-glitch flex items-center gap-2 px-1.5 py-1 min-h-[28px] coarse:min-h-[40px] shrink-0 border-b border-border text-text-secondary hover:text-text-primary transition-colors"
-      onMouseEnter={sweep.onMouseEnter}
-    >
-      <LogoSpinner size={18} loading={false} svgRef={sweep.svgRef} />
-      <span className="text-xs font-bold tracking-wide">RunKit</span>
-    </a>
+    <div className="flex items-center gap-2 pr-1.5 shrink-0 border-b border-border">
+      <a
+        href="/"
+        className="rk-brand-glitch flex items-center gap-2 px-1.5 py-1 min-h-[28px] coarse:min-h-[40px] min-w-0 flex-1 text-text-secondary hover:text-text-primary transition-colors"
+        onMouseEnter={sweep.onMouseEnter}
+      >
+        <LogoSpinner size={18} loading={false} svgRef={sweep.svgRef} />
+        <span className="text-xs font-bold tracking-wide">HexoKit</span>
+      </a>
+      {/* Not on the Host page: it has no sidebar drawer, and its own tile grid
+          carries the create-workspace door. */}
+      {mode !== "host" && <NewSplitButton mode={mode} align="end" />}
+    </div>
   );
 }
 
@@ -2057,7 +2275,7 @@ function SidebarFooter({ isConnected }: { isConnected: boolean }) {
   const dotTitle = !isConnected
     ? "Disconnected"
     : daemonVersion
-      ? `Connected — run-kit ${displayVersion(daemonVersion)}`
+      ? `Connected — HexoKit ${displayVersion(daemonVersion)}`
       : "Connected";
 
   const versionText = daemonVersion ? displayVersion(daemonVersion) : null;
@@ -2099,7 +2317,7 @@ function SidebarFooter({ isConnected }: { isConnected: boolean }) {
             <button
               type="button"
               onClick={handleCopyVersion}
-              aria-label={`RunKit ${versionText} (copy)`}
+              aria-label={`HexoKit ${versionText} (copy)`}
               className="text-[10px] text-text-secondary hover:text-text-primary transition-colors truncate"
             >
               {versionText}
@@ -2232,7 +2450,7 @@ type ServerGroupProps = {
   editingSessionName: string;
   sessionInputRef: React.RefObject<HTMLInputElement | null>;
   sessionDragSource: string | null;
-  dragSource: { server: string; session: string; index: number } | null;
+  dragSource: { server: string; session: string; index: number; keys: string[] | null } | null;
   dropTarget: { server: string; session: string; index: number } | null;
   sessionDropTarget: string | null;
 
@@ -2267,6 +2485,7 @@ type ServerGroupProps = {
   onCreateWindow: (server: string, session: string) => void;
   onCreateSession: (server: string) => void;
   onSpawnAgent?: (server: string, session: string) => void;
+  agentPresetControls: boolean;
   /** Forwarded to each `SessionRow` → its coarse session card's Update
    *  annotations row. Optional (the board-route sidebar passes none) — see
    *  `SidebarProps.onUpdateAnnotations`. */
@@ -2301,17 +2520,28 @@ type ServerGroupProps = {
   /** Flair write seams — the picker's flair section funnels through these.
    *  Both are stable identity-argument callbacks. */
   onSessionFlairChange: (server: string, name: string, flair: string | null) => void;
+  onSessionAgentPresetClear: (server: string, name: string) => void;
+  onSessionAgentPresetSet?: (server: string, name: string, preset: string | null) => void;
+  onWindowAgentPresetSet?: (server: string, session: string, windowId: string, preset: string | null) => void;
+  onWindowAgentPresetClear?: (server: string, session: string, windowId: string) => void;
   onWindowFlairChange: (server: string, session: string, windowId: string, flair: string | null) => void;
   /** Forwarded to each `WindowRow` → its row flyout's fork affordance. Optional
    *  (the board-route sidebar passes none) — see `SidebarProps.onForkWindow`. */
-  onForkWindow?: (server: string, windowId: string) => Promise<void>;
+  onForkWindow?: (server: string, windowId: string, where?: ForkWhere) => Promise<void>;
   /** Forwarded to each `WindowRow` → its row flyout's Fix tab name affordance.
    *  Optional (the board-route sidebar passes none) — see
    *  `SidebarProps.onFixTabName`. */
   onFixTabName?: (server: string, windowId: string) => Promise<void>;
+  /** Forwarded to each `WindowRow` → its popout card rows + popped marker.
+   *  Optional — see `SidebarProps.tabPopout`. */
+  tabPopout?: TabPopoutSeam;
   /** Forwarded ONLY to the pinned operator row's `WindowRow` → its trailing
    *  compose icon (260822-wyn3). Optional — see `SidebarProps.onOperatorCompose`. */
   onOperatorCompose?: (server: string) => void;
+  /** The operator-less pinned slot's activation (the placeholder row).
+   *  Optional — see `SidebarProps.onOperatorPlaceholder`; when omitted no
+   *  placeholder renders. */
+  onOperatorPlaceholder?: (server: string) => void;
   onWindowDragStart: (e: React.DragEvent, server: string, session: string, index: number, windowId: string, name: string) => void;
   onWindowDragOver: (e: React.DragEvent, server: string, session: string, index: number) => void;
   onWindowDrop: (e: React.DragEvent, server: string, session: string, index: number) => void;
@@ -2369,6 +2599,7 @@ function ServerGroupInner(props: ServerGroupProps) {
     onCreateWindow,
     onCreateSession,
     onSpawnAgent,
+    agentPresetControls,
     onUpdateAnnotations,
     onSessionRowKill,
     onWindowRowKill,
@@ -2387,10 +2618,16 @@ function ServerGroupInner(props: ServerGroupProps) {
     onWindowColorChange,
     onWindowMarkerChange,
     onSessionFlairChange,
+    onSessionAgentPresetClear,
+    onSessionAgentPresetSet,
+    onWindowAgentPresetSet,
+    onWindowAgentPresetClear,
     onWindowFlairChange,
     onForkWindow,
     onFixTabName,
+    tabPopout,
     onOperatorCompose,
+    onOperatorPlaceholder,
     onWindowDragStart,
     onWindowDragOver,
     onWindowDrop,
@@ -2449,9 +2686,21 @@ function ServerGroupInner(props: ServerGroupProps) {
     void setServerProtected(server, !serverProtected)
       .then(() => refreshServers())
       .catch((err: unknown) => {
-        addGroupToast(err instanceof Error ? err.message : "Failed to update server protection");
+        addGroupToast(err instanceof Error ? err.message : "Failed to update workspace protection");
       });
   }, [server, serverProtected, refreshServers, addGroupToast]);
+
+  const handleAgentPresetSet = useCallback((preset: string | null) => {
+    void setServerAgentPresetApi(server, preset)
+      .then(() => refreshServers())
+      .catch((err: unknown) => {
+        addGroupToast(err instanceof Error ? err.message : `Failed to ${preset === null ? "clear" : "set"} workspace agent preset`);
+      });
+  }, [server, refreshServers, addGroupToast]);
+
+  const handleAgentPresetClear = useCallback(() => {
+    handleAgentPresetSet(null);
+  }, [handleAgentPresetSet]);
 
   const orderedSessions = useMemo(() => {
     const effectiveOrder = localOrder ?? sessionOrder;
@@ -2485,8 +2734,10 @@ function ServerGroupInner(props: ServerGroupProps) {
   // (excluded from that group's window rows below), never copied. The backend
   // enforces server-scoped radio (at most one carrier per server); the first
   // carrier wins defensively here. Ghost rows are never carriers (no real
-  // windowId / no options). No operator ⇒ null ⇒ nothing renders — no
-  // placeholder, no wrapper, the DOM is identical to before.
+  // windowId / no options). No operator ⇒ null ⇒ the pinned slot renders the
+  // PLACEHOLDER row instead, but only when the shell wired
+  // `onOperatorPlaceholder` (an unwired sidebar — the board route — renders
+  // nothing, the DOM identical to before).
   const operatorEntry = useMemo(() => {
     for (const session of orderedSessions) {
       for (const win of session.windows) {
@@ -2517,7 +2768,8 @@ function ServerGroupInner(props: ServerGroupProps) {
     if (isOpen) {
       // The pinned operator row renders ABOVE all session groups, so its key
       // leads the visible-row order regardless of its home session's collapse
-      // state (it is no longer painted inside that group).
+      // state (it is no longer painted inside that group). The operator-less
+      // placeholder takes the same leading slot when wired.
       if (operatorEntry) {
         const opRowKey = `${server}:${operatorEntry.win.windowId}`;
         slice.set(opRowKey, {
@@ -2528,6 +2780,10 @@ function ServerGroupInner(props: ServerGroupProps) {
           ghost: false,
         });
         sigParts.push(opRowKey);
+      } else if (onOperatorPlaceholder) {
+        const placeholderRowKey = `${server}:operator-placeholder`;
+        slice.set(placeholderRowKey, { kind: "operator-placeholder", server });
+        sigParts.push(placeholderRowKey);
       }
       for (const session of visibleSessions) {
         const sessionRowKey = `${server}:${session.name}`;
@@ -2562,7 +2818,7 @@ function ServerGroupInner(props: ServerGroupProps) {
       }
     }
     return { rowSlice: slice, rowSignature: sigParts.join("|") };
-  }, [isOpen, visibleSessions, collapsed, server, operatorEntry, currentSessionName]);
+  }, [isOpen, visibleSessions, collapsed, server, operatorEntry, onOperatorPlaceholder, currentSessionName]);
 
   // This group's DATA window keys — every real window the SSE snapshot knows for
   // this server, whether or not its session is expanded and whether or not the
@@ -2634,8 +2890,8 @@ function ServerGroupInner(props: ServerGroupProps) {
   // document.body with fixed coordinates anchored at the header element,
   // escaping the session list's overflow-y clip (the shared flip heuristic).
   const [showColorPicker, setShowColorPicker] = useState(false);
+  const [showPresetChooser, setShowPresetChooser] = useState(false);
   const headerRef = useRef<HTMLElement | null>(null);
-  const popoverPos = useAnchoredPopoverPos(showColorPicker, headerRef);
 
   // The server card: the SAME shared card shell as the window flyout (one
   // placement/containment/held implementation), on BOTH pointer classes —
@@ -2643,15 +2899,21 @@ function ServerGroupInner(props: ServerGroupProps) {
   // (`openNow`) on coarse. The content is the shared ServerCardContent (the
   // SERVER-panel tile mounts the same implementation), bound to the EXISTING
   // stable identity-arg seams (`onServerColorChange`/`onCreateSession`/
-  // `onKillServer` — no new props, so the R6a memo contract is untouched; all
-  // card state is group-local).
+  // `onKillServer`). Preset inputs are stable primitives or identity-arg
+  // callbacks too, so the R6a memo contract holds; all card state is local.
   const flyout = useRowFlyout({
-    suppressed: showColorPicker,
+    suppressed: showColorPicker || showPresetChooser,
     content: ({ close }) => (
       <ServerCardContent
         server={server}
         sessionCount={sessions.length}
         serverProtected={serverProtected}
+        agentPreset={serverInfo?.agent_preset}
+        onClearAgentPreset={handleAgentPresetClear}
+        onAgentPresetAction={agentPresetControls ? () => {
+          close();
+          setShowPresetChooser(true);
+        } : undefined}
         onToggleProtect={handleProtectToggle}
         // Close-then-open (the Pin-row idiom): the card closes BEFORE the
         // group's color popover opens; `suppressed` includes
@@ -2747,7 +3009,7 @@ function ServerGroupInner(props: ServerGroupProps) {
           type="button"
           onClick={() => onToggleOpen(server)}
           aria-expanded={isOpen}
-          aria-label={isOpen ? `Collapse ${server} sessions` : `Expand ${server} sessions`}
+          aria-label={`${isOpen ? `Collapse ${server} groups` : `Expand ${server} groups`}${serverInfo?.agent_preset ? `, agent preset: ${serverInfo.agent_preset}` : ""}`}
           className={`flex-1 min-w-0 flex items-center gap-1.5 pl-2 pr-1.5 text-left text-[10px] uppercase tracking-wider font-semibold min-h-[26px] coarse:min-h-[28px] transition-colors ${
             isCurrent ? "text-text-primary" : ""
           }`}
@@ -2762,7 +3024,8 @@ function ServerGroupInner(props: ServerGroupProps) {
           </span>
           {/* Server-name span — de-emphasized (grey) when the server is
               external; the truncate keeps the class composition stable. */}
-          <span className={`truncate ${serverExternal ? "text-text-secondary" : ""}`}>{server}</span>
+          <span className={`min-w-0 truncate ${serverExternal ? "text-text-secondary" : ""}`}>{server}</span>
+          <AgentPresetMarker name={serverInfo?.agent_preset} />
           {/* Protected-class marker: rk-daemon derives protected client-side
               (the same ∨ the flyout toggle computes above); unmarked servers
               render nothing — no layout shift. */}
@@ -2823,28 +3086,29 @@ function ServerGroupInner(props: ServerGroupProps) {
         {/* Color picker portalled to body so it escapes the sessions list's
             overflow-y: auto clip, anchored at the header element on every
             pointer class (the shared flip heuristic). */}
-        {showColorPicker && popoverPos && createPortal(
-          <div
-            style={{
-              position: "fixed",
-              top: popoverPos.top,
-              right: popoverPos.right,
-              zIndex: 100,
-            }}
-          >
-            <SwatchPopover
-              selectedColor={serverColor}
-              // Selection does NOT close (the picker's dismissal contract).
-              onSelect={(c) => onServerColorChange(server, c)}
-              // Supplying onSelectFlair renders the picker's flair band;
-              // "" (the header − clear cell) clears.
-              selectedFlair={serverFlair ?? ""}
-              onSelectFlair={(f) => onServerFlairChange(server, f === "" ? null : f)}
-              onClose={() => setShowColorPicker(false)}
-            />
-          </div>,
-          document.body,
+        {showColorPicker && (
+          <AnchoredSwatchPopover
+            anchorRef={headerRef}
+            selectedColor={serverColor}
+            // Selection does NOT close (the picker's dismissal contract).
+            onSelect={(c) => onServerColorChange(server, c)}
+            // Supplying onSelectFlair renders the picker's flair band;
+            // "" (the header − clear cell) clears.
+            selectedFlair={serverFlair ?? ""}
+            onSelectFlair={(f) => onServerFlairChange(server, f === "" ? null : f)}
+            onClose={() => setShowColorPicker(false)}
+          />
         )}
+        <AnchoredAgentPresetChooser
+          open={showPresetChooser && agentPresetControls}
+          kind="Workspace"
+          entityName={server}
+          own={serverInfo?.agent_preset}
+          server={server}
+          anchorRef={headerRef}
+          onPick={handleAgentPresetSet}
+          onClose={() => setShowPresetChooser(false)}
+        />
         {/* The server card — portalled to document.body, mounted ONLY while
             open (the shared shell's perf contract). */}
         {flyout.card}
@@ -2877,6 +3141,8 @@ function ServerGroupInner(props: ServerGroupProps) {
                   : operatorEntry.win.isActiveWindow)
               }
               isDragOver={false}
+              isDragSource={dragSource?.keys?.includes(`${server}:${operatorEntry.win.windowId}`) ?? false}
+              isDragSetMember={dragSource?.keys?.includes(`${server}:${operatorEntry.win.windowId}`) ?? false}
               color={operatorEntry.win.color}
               marker={operatorEntry.win.marker}
               rowTints={rowTints}
@@ -2896,6 +3162,7 @@ function ServerGroupInner(props: ServerGroupProps) {
               rowKey={`${server}:${operatorEntry.win.windowId}`}
               ariaLevel={2}
               isBulkSelected={selectedWindows.has(`${server}:${operatorEntry.win.windowId}`)}
+              selectionActive={selectedWindows.size > 0}
               onRowClick={onWindowRowClick}
               onSelectWindow={onSelectWindow}
               onStartEditing={onWindowStartEditing}
@@ -2909,6 +3176,7 @@ function ServerGroupInner(props: ServerGroupProps) {
               onFlairChange={onWindowFlairChange}
               onForkWindow={onForkWindow}
               onFixTabName={onFixTabName}
+              tabPopout={tabPopout}
               onOperatorCompose={onOperatorCompose}
               hasOperator={hasOperator}
             />
@@ -2925,15 +3193,45 @@ function ServerGroupInner(props: ServerGroupProps) {
             )}
             </>
           )}
+          {!operatorEntry && onOperatorPlaceholder && (
+            // Operator placeholder row: the pinned slot's operator-less form —
+            // the operator's constant landmark stays put so the Start
+            // affordance is discoverable. No status dot, trailing cluster,
+            // marker well, flyout, or drag; it joins the roving-tabindex tree
+            // as the group's LEADING row (`${server}:operator-placeholder`),
+            // and activation — pointer click, or Enter/Space through the
+            // tree's typed-identity path — calls the shell-wired handler,
+            // never window navigation (there is no window). It is excluded
+            // from the selection registry and dataKeys (no real windowId to
+            // select). Once a carrier appears, the ordinary pinned WindowRow
+            // takes the slot back — no animation.
+            <div
+              role="treeitem"
+              aria-level={2}
+              aria-selected={false}
+              data-testid="operator-placeholder-row"
+              data-row-key={`${server}:operator-placeholder`}
+              tabIndex={rovingKey === `${server}:operator-placeholder` ? 0 : -1}
+              draggable={false}
+              onClick={() => onOperatorPlaceholder(server)}
+              className="flex w-full cursor-pointer items-center gap-1.5 py-px pl-[30px] pr-2 text-left text-xs text-text-secondary transition-colors min-h-[24px] hover:text-text-primary coarse:min-h-[36px] coarse:pl-[44px]"
+            >
+              <span className="shrink-0" aria-hidden="true">
+                <HeadsetIcon />
+              </span>
+              <span className="truncate">operator</span>
+              <span className="ml-auto shrink-0">not running</span>
+            </div>
+          )}
           <div className="pb-1">
           {visibleSessions.length === 0 && sessions.length === 0 ? (
             <button
               onClick={() => onCreateSession(server)}
-              className="block w-full pl-2 pr-2 py-1 text-left text-xs text-text-secondary hover:text-text-primary hover:bg-bg-card/50 transition-colors"
+              className="block w-full pl-2 pr-2 py-1 text-left text-xs text-text-secondary hover:text-text-primary hover:bg-bg-chrome-raised transition-colors"
             >
               {createSessionChord
-                ? `(no sessions — a session groups tabs; + new, or ${createSessionChord})`
-                : "(no sessions — a session groups tabs; + new)"}
+                ? `(no groups — a group holds tabs; + new, or ${createSessionChord})`
+                : "(no groups — a group holds tabs; + new)"}
             </button>
           ) : (
             visibleSessions.map((session, sessionIdx) => {
@@ -3000,6 +3298,9 @@ function ServerGroupInner(props: ServerGroupProps) {
                     onDrop={onSessionDrop}
                     onColorChange={onSessionColorChange}
                     onFlairChange={onSessionFlairChange}
+                    onClearAgentPreset={onSessionAgentPresetClear}
+                    workspaceAgentPreset={serverInfo?.agent_preset}
+                    onSetAgentPreset={onSessionAgentPresetSet}
                     onSpawnAgent={onSpawnAgent}
                     onUpdateAnnotations={hasOperator ? onUpdateAnnotations : undefined}
                   />
@@ -3042,7 +3343,9 @@ function ServerGroupInner(props: ServerGroupProps) {
                           dropTarget?.server === server &&
                           dropTarget?.session === session.name &&
                           dropTarget?.index === win.index &&
-                          dragSource?.index !== win.index;
+                          (dragSource?.keys != null
+                            ? !dragSource.keys.includes(winRowKey)
+                            : dragSource?.index !== win.index);
 
                         return (
                           <WindowRow
@@ -3054,12 +3357,18 @@ function ServerGroupInner(props: ServerGroupProps) {
                             isSelected={isSelected}
                             isDragOver={isDragOver}
                             isDragSource={
-                              dragSource?.server === server &&
-                              dragSource?.session === session.name &&
-                              dragSource?.index === win.index
+                              (dragSource?.keys?.includes(winRowKey) ?? false) ||
+                              (dragSource?.server === server &&
+                                dragSource?.session === session.name &&
+                                dragSource?.index === win.index)
                             }
+                            isDragSetMember={dragSource?.keys?.includes(winRowKey) ?? false}
                             color={win.color}
                             marker={win.marker}
+                            groupAgentPreset={session.agent_preset}
+                            workspaceAgentPreset={serverInfo?.agent_preset}
+                            onSetAgentPreset={onWindowAgentPresetSet}
+                            onClearAgentPreset={onWindowAgentPresetClear}
                             rowTints={rowTints}
                             rowBorders={rowBorders}
                             editingWindow={editingWindow}
@@ -3084,6 +3393,7 @@ function ServerGroupInner(props: ServerGroupProps) {
                             // sidebar owns the whole gesture policy. Ghost rows
                             // are never selectable (no real windowId).
                             isBulkSelected={!ghost && selectedWindows.has(winRowKey)}
+                            selectionActive={selectedWindows.size > 0}
                             onRowClick={ghost ? undefined : onWindowRowClick}
                             onSelectWindow={onSelectWindow}
                             onStartEditing={onWindowStartEditing}
@@ -3101,6 +3411,7 @@ function ServerGroupInner(props: ServerGroupProps) {
                             onFlairChange={ghost ? undefined : onWindowFlairChange}
                             onForkWindow={ghost ? undefined : onForkWindow}
                             onFixTabName={ghost ? undefined : onFixTabName}
+                            tabPopout={ghost ? undefined : tabPopout}
                             hasOperator={hasOperator}
                           />
                         );

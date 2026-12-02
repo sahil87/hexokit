@@ -4,6 +4,7 @@ import { CollapsiblePanel } from "./collapsible-panel";
 import { PaletteIcon } from "./icons";
 import { HostMetrics } from "../host-metrics";
 import { SwatchPopover } from "@/components/swatch-popover";
+import { HOST_SWATCH_POPOVER_WIDTH } from "@/components/host-swatch-popover";
 import { useHostMetrics, useMetrics } from "@/contexts/session-context";
 import { useInstanceAccent } from "@/contexts/instance-accent-context";
 import { useInstanceName } from "@/contexts/instance-name-context";
@@ -18,10 +19,8 @@ export function HostPanel() {
   const hostMetrics = useHostMetrics();
   const metrics = serverMetrics ?? hostMetrics;
 
-  // Instance accent (1etw): the hostname carries the instance's accent color
-  // and the header hosts the accent picker — the HOST panel is the "which
-  // run-kit instance is this" surface (server colors own the sidebar rows).
-  const { color, isExplicit, stripeHex, setColor } = useInstanceAccent();
+  // The header hosts the host-color picker; the hostname stays plain text.
+  const { color, isExplicit, setColor } = useInstanceAccent();
 
   // Instance display name (o7q8): the header line prefers the settings
   // override over the metrics-reported hostname. The accent hash + SSH
@@ -41,11 +40,10 @@ export function HostPanel() {
       return;
     }
     const rect = paletteBtnRef.current.getBoundingClientRect();
-    const approxPopoverHeight = 110; // color-only grid — used ONLY to pick the branch
-    const approxPopoverWidth = 170; // 4 swatch columns + padding
+    const approxPopoverHeight = 160; // compact four-step grid — used ONLY to pick the branch
     const below = rect.bottom + 4;
     const fitsBelow = below + approxPopoverHeight <= window.innerHeight;
-    const left = Math.max(4, Math.min(rect.left, window.innerWidth - approxPopoverWidth - 4));
+    const left = Math.max(4, Math.min(rect.left, window.innerWidth - HOST_SWATCH_POPOVER_WIDTH - 4));
     // Below-placement anchors the popover's top under the button (exact).
     // Flip-above anchors its BOTTOM edge just over the button via CSS `bottom`,
     // so the placement is exact regardless of the popover's real height — an
@@ -62,10 +60,7 @@ export function HostPanel() {
   // `setChromeConnected(slice.isConnected)`), and the old "SSE" wording
   // predated the /ws/state socket.
   const hostnameHeader = metrics ? (
-    <span
-      className={`truncate font-mono ${stripeHex ? "" : "text-text-primary"}`}
-      style={stripeHex ? { color: stripeHex } : undefined}
-    >
+    <span className="truncate font-mono text-text-primary">
       {instanceName ?? metrics.hostname}
     </span>
   ) : null;
@@ -103,6 +98,7 @@ export function HostPanel() {
         >
           <SwatchPopover
             selectedColor={isExplicit && color != null ? color : undefined}
+            hostColorSet
             // Selection does NOT close (the picker's dismissal contract).
             onSelect={(c) => setColor(c)}
             onClose={() => setShowColorPicker(false)}
@@ -116,7 +112,7 @@ export function HostPanel() {
   return (
     <CollapsiblePanel
       title="Host"
-      storageKey="runkit-panel-host"
+      storageKey="hexokit-panel-host"
       defaultOpen={true}
       headerRight={hostnameHeader}
       titleAction={paletteAction}

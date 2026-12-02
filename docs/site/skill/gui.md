@@ -1,6 +1,6 @@
 # HexoKit skill: gui
 
-Depth for one job: **driving and screenshotting the host GUI display** — the host's desktop, run by the `rk-gui` session and rendered for the human as the GUI tile: they see the same pixels you act on. This is a static topic page (`rk skill gui`); the [core bundle](../skill.md) covers when to reach for HexoKit at all. Everything here is byte-identical on every invocation.
+Depth for one job: **driving and screenshotting the host GUI display** — the host's desktop, run by the `rk-gui` session and rendered for the human as the GUI tile: they see the same pixels you act on. This is a static topic page (`rk skill gui`); the [core bundle](../skill.md) covers when to reach for HexoKit at all; the human-facing guide (desktops, resolution, phone controls) is [gui](../gui.md). Everything here is byte-identical on every invocation.
 
 Reach for it when the job needs a real display: chromium, `xdg-open`, Playwright headed mode, or a computer-use loop. One screen per host (`id = host`), shared with the human.
 
@@ -101,7 +101,7 @@ The argument is a **role, never an arbitrary command** (that is `rk gui exec`). 
 
 ## The IceWM profile directory
 
-With IceWM (the window-manager ladder head) the desktop runs off a seeded profile at `$XDG_STATE_HOME/run-kit/gui/icewm/` (dir 0700, files 0600), passed to icewm as `ICEWM_PRIVCFG`. Two file classes: `preferences` is **write-once** — seeded when absent, the user's edits persist, delete it to re-seed; `toolbar` and `menu` are **regenerated on every `rk gui supervise` start** from the launcher ladders — edit `preferences` instead. Deleting the whole directory restores every default on the next start.
+With IceWM (the window-manager ladder head) the desktop runs off a seeded profile at `$XDG_STATE_HOME/hexokit/gui/icewm/` (dir 0700, files 0600), passed to icewm as `ICEWM_PRIVCFG`. Two file classes: `preferences` is **write-once** — seeded when absent, the user's edits persist, delete it to re-seed; `toolbar` and `menu` are **regenerated on every `rk gui supervise` start** from the launcher ladders — edit `preferences` instead. Deleting the whole directory restores every default on the next start.
 
 ## Recipe: the agent loop
 

@@ -1,6 +1,7 @@
 package validate
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Characters that are never valid in tmux session/window names.
@@ -55,8 +57,37 @@ func ValidateNewName(name, label string) string {
 	return ""
 }
 
+// unsafeSessionNameChars is every char SessionNameFromPath converts to "_":
+// the forbiddenChars set, the ":" / "." pair ValidateName rejects separately,
+// the space ValidateNewName rejects, and "-" (the UI's session-name steering).
+var unsafeSessionNameChars = regexp.MustCompile(`[ ;&|` + "`" + `$(){}\[\]<>!#*?\n\r\t:.\-]`)
+
+var underscoreRun = regexp.MustCompile(`_{2,}`)
+
+// SessionNameFromPath derives a session (group) name from a filesystem path:
+// the last segment with unsafe chars converted to "_", "_" runs collapsed,
+// edges trimmed, and the result capped at MaxNameLength. A path with no
+// usable segment ("", "~", "/") yields "". Go port of the frontend
+// deriveNameFromPath (lib/names.ts); the result passes ValidateNewName
+// whenever it is non-empty. The cap counts bytes (ValidateName measures bytes),
+// unlike the frontend's UTF-16 slice, so multibyte names may end up shorter.
+func SessionNameFromPath(p string) string {
+	trimmed := strings.TrimRight(p, "/")
+	if trimmed == "~" || trimmed == "" {
+		return ""
+	}
+	segment := trimmed[strings.LastIndex(trimmed, "/")+1:]
+	name := underscoreRun.ReplaceAllString(unsafeSessionNameChars.ReplaceAllString(segment, "_"), "_")
+	name = strings.TrimLeft(name, "_")
+	for len(name) > MaxNameLength {
+		_, size := utf8.DecodeLastRuneInString(name)
+		name = name[:len(name)-size]
+	}
+	return strings.Trim(name, "_")
+}
+
 // colorFamilyNames is the closed set of owned-palette family-name color values
-// accepted alongside the numeric vocabulary: the 10 hue-family names defined by
+// accepted alongside the numeric vocabulary: the 11 hue-family names defined by
 // the frontend (themes.ts HUE_FAMILIES) plus their "-dark"/"-light" shade
 // variants ("blue-dark", "blue-light"). Normal-shade picks are still written in
 // the legacy numeric vocabulary by the frontend write seam (familyToLegacy),
@@ -65,12 +96,32 @@ func ValidateNewName(name, label string) string {
 // exactly as the numeric rule does — the value flows into `tmux set-option`
 // and the settings file.
 var colorFamilyNames = func() map[string]bool {
-	families := []string{"red", "orange", "amber", "olive", "green", "teal", "blue", "purple", "magenta", "slate"}
+	families := []string{"red", "orange", "amber", "olive", "green", "teal", "blue", "violet", "purple", "magenta", "slate"}
 	m := make(map[string]bool, len(families)*3)
 	for _, f := range families {
 		m[f] = true
 		m[f+"-dark"] = true
 		m[f+"-light"] = true
+	}
+	return m
+}()
+
+// hostColorNames adds only the host-owned fixed cells and the three bare hues
+// absent from the shared palette. The numeric and shared-family aliases remain
+// valid for instance_color; other color settings keep using colorFamilyNames.
+var hostColorNames = func() map[string]bool {
+	m := make(map[string]bool, len(colorFamilyNames)+55)
+	for name := range colorFamilyNames {
+		m[name] = true
+	}
+	families := []string{"red", "orange", "amber", "lime", "green", "teal", "cyan", "blue", "violet", "purple", "magenta", "rose", "slate"}
+	for _, family := range families {
+		for step := 1; step <= 4; step++ {
+			m[fmt.Sprintf("%s-%d", family, step)] = true
+		}
+	}
+	for _, family := range []string{"cyan", "lime", "rose"} {
+		m[family] = true
 	}
 	return m
 }()
@@ -85,7 +136,17 @@ var colorFamilyNames = func() map[string]bool {
 // color handlers (constitution §I — input validated before it ever reaches
 // `tmux set-option` or the settings file).
 func ValidateColorValue(value string) string {
-	if colorFamilyNames[strings.TrimSpace(value)] {
+	return validateColorValue(value, colorFamilyNames)
+}
+
+// ValidateHostColorValue validates instance_color against the shared aliases
+// plus the enumerated fixed host cells. It never pattern-accepts cell names.
+func ValidateHostColorValue(value string) string {
+	return validateColorValue(value, hostColorNames)
+}
+
+func validateColorValue(value string, names map[string]bool) string {
+	if names[strings.TrimSpace(value)] {
 		return ""
 	}
 	_, msg := parseColorIndices(value)
@@ -129,10 +190,20 @@ func parseColorIndices(value string) ([]int, string) {
 // numeric forms re-serialize the parsed indices ("4" or "a+b"), so
 // equivalent-but-noisy inputs ("01", " 1 + 3 ") collapse to a single
 // representation. Used by tolerant-read storage paths (the settings store at
-// ~/.config/run-kit/config.yaml) and the tmux option readers to accept any
+// ~/.config/hexokit/config.yaml) and the tmux option readers to accept any
 // stored vocabulary on read and always normalize to the canonical string.
 func NormalizeColorValue(value string) (string, bool) {
-	if name := strings.TrimSpace(value); colorFamilyNames[name] {
+	return normalizeColorValue(value, colorFamilyNames)
+}
+
+// NormalizeHostColorValue is the tolerant instance_color read counterpart to
+// ValidateHostColorValue. Aliases keep their stored representation.
+func NormalizeHostColorValue(value string) (string, bool) {
+	return normalizeColorValue(value, hostColorNames)
+}
+
+func normalizeColorValue(value string, names map[string]bool) (string, bool) {
+	if name := strings.TrimSpace(value); names[name] {
 		return name, true
 	}
 	indices, msg := parseColorIndices(value)
@@ -144,6 +215,21 @@ func NormalizeColorValue(value string) (string, bool) {
 		parts[i] = strconv.Itoa(n)
 	}
 	return strings.Join(parts, "+"), true
+}
+
+// githubRepoName is the GitHub owner/name shape: the owner starts with an
+// alphanumeric, both halves use the characters GitHub allows in names.
+var githubRepoName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+$`)
+
+// ValidateGitHubRepo validates a GitHub repository in owner/name form — the
+// one shape shared by the operator's github-pr items (pinned into `gh --repo`
+// argv) and the operator.pr_hooks setting. Returns an empty string if valid,
+// an error message otherwise.
+func ValidateGitHubRepo(nwo string) string {
+	if !githubRepoName.MatchString(nwo) {
+		return "GitHub repository must be owner/name"
+	}
+	return ""
 }
 
 // MaxSettingValueLength caps the ssh_host / instance_name settings values —
@@ -196,105 +282,177 @@ func ValidateInstanceName(value string) string {
 	return ""
 }
 
-// markerTokens, roleTokens, and flairTokens are the ordered closed sets of
-// accepted named values for their channels (the empty string — "unset" — is
-// implied and always a member). Slice order is the presentation order in the
-// derived validator error message. Each channel's exported membership map and
-// its error message are both derived from this single slice, so adding a token
-// cannot drift the map and the message out of sync.
-var (
-	markerTokens = []string{
-		"manual", "manual:1", "manual:2", "manual:3",
-		"auto", "auto:1", "auto:2", "auto:3",
-		"blocked", "blocked:1", "blocked:2", "blocked:3",
-	}
-	roleTokens  = []string{"operator"}
-	flairTokens = []string{"rain", "scan", "nyan", "naruto", "onepiece", "pacman", "matrix", "aquarium", "roadrunner", "invaders", "cube", "warp", "spidey", "ironman", "noon"}
-	ownerTokens = []string{"operator"}
+// Marker is an @rk_win_marker value: "" (unset) or a `<mode>[:<stage>]` token
+// — mode ∈ manual/auto/blocked (the categorical shape axis) × stage ∈ 1/2/3
+// (the ordinal width/count axis; a bare mode means stage 1). The backend never
+// interprets mode or stage, so the type is a flat string.
+type Marker string
+
+// Marker values.
+const (
+	MarkerNone     Marker = ""
+	MarkerManual   Marker = "manual"
+	MarkerManual1  Marker = "manual:1"
+	MarkerManual2  Marker = "manual:2"
+	MarkerManual3  Marker = "manual:3"
+	MarkerAuto     Marker = "auto"
+	MarkerAuto1    Marker = "auto:1"
+	MarkerAuto2    Marker = "auto:2"
+	MarkerAuto3    Marker = "auto:3"
+	MarkerBlocked  Marker = "blocked"
+	MarkerBlocked1 Marker = "blocked:1"
+	MarkerBlocked2 Marker = "blocked:2"
+	MarkerBlocked3 Marker = "blocked:3"
 )
 
-// closedSet builds the membership map for an ordered token slice, including
-// the implied empty string ("unset"). A closed set bounds the injection/abuse
-// surface (constitution §I) exactly as the color-value rule does — every one
-// of these values flows into `tmux set-option`.
-func closedSet(tokens []string) map[string]bool {
-	m := make(map[string]bool, len(tokens)+1)
-	m[""] = true
-	for _, t := range tokens {
-		m[t] = true
+// String returns the stored option value.
+func (m Marker) String() string { return string(m) }
+
+// Role is an @rk_win_role value: "" (unset) or the window's role.
+type Role string
+
+// Role values. RoleOperatorRun is a stored-only role (an ephemeral
+// operator-loop run window): ParseRole rejects it, but tolerant reads of the
+// stored option accept it.
+const (
+	RoleNone        Role = ""
+	RoleOperator    Role = "operator"
+	RoleOperatorRun Role = "operator-run"
+)
+
+// String returns the stored option value.
+func (r Role) String() string { return string(r) }
+
+// Owner is an @rk_win_owner value: "" (unset) or "operator", recording that an
+// operator has taken responsibility for the window at least once.
+type Owner string
+
+// Owner values.
+const (
+	OwnerNone     Owner = ""
+	OwnerOperator Owner = "operator"
+)
+
+// String returns the stored option value.
+func (o Owner) String() string { return string(o) }
+
+// Flair is an @rk_win_flair / @rk_ses_flair value (window and session user
+// options, and the server_flairs setting): "" (unset) or the per-row flair
+// animation the UI renders.
+type Flair string
+
+// Flair values.
+const (
+	FlairNone       Flair = ""
+	FlairRain       Flair = "rain"
+	FlairScan       Flair = "scan"
+	FlairNyan       Flair = "nyan"
+	FlairNaruto     Flair = "naruto"
+	FlairOnepiece   Flair = "onepiece"
+	FlairPacman     Flair = "pacman"
+	FlairMatrix     Flair = "matrix"
+	FlairAquarium   Flair = "aquarium"
+	FlairNemo       Flair = "nemo"
+	FlairRoadrunner Flair = "roadrunner"
+	FlairInvaders   Flair = "invaders"
+	FlairCube       Flair = "cube"
+	FlairWarp       Flair = "warp"
+	FlairSpidey     Flair = "spidey"
+	FlairIronman    Flair = "ironman"
+	FlairNoon       Flair = "noon"
+)
+
+// String returns the stored option value.
+func (f Flair) String() string { return string(f) }
+
+// markerTokens, roleTokens, flairTokens, and ownerTokens are the ordered
+// user-settable named values of each closed set (the empty string — "unset" —
+// is implied and always a member). Slice order is the presentation order in the
+// Parse* error message; each Parse* derives membership and its message from
+// the one slice, so a token cannot drift from its message.
+var (
+	markerTokens = []Marker{
+		MarkerManual, MarkerManual1, MarkerManual2, MarkerManual3,
+		MarkerAuto, MarkerAuto1, MarkerAuto2, MarkerAuto3,
+		MarkerBlocked, MarkerBlocked1, MarkerBlocked2, MarkerBlocked3,
 	}
-	return m
-}
-
-// validateClosedSet validates value against a channel's closed set, deriving
-// the error message from the ordered token slice ("{label} must be one of:
-// a, b, c (or empty to clear)"). An empty value is always valid (it means
-// unset). Returns an empty string if valid, the error message otherwise. The
-// single shared closed-set rule behind ValidateMarkerValue / ValidateRoleValue
-// / ValidateFlairValue.
-func validateClosedSet(value, label string, set map[string]bool, tokens []string) string {
-	if set[value] {
-		return ""
+	roleTokens  = []Role{RoleOperator}
+	flairTokens = []Flair{
+		FlairRain, FlairScan, FlairNyan, FlairNaruto, FlairOnepiece, FlairPacman,
+		FlairMatrix, FlairAquarium, FlairNemo, FlairRoadrunner, FlairInvaders,
+		FlairCube, FlairWarp, FlairSpidey, FlairIronman, FlairNoon,
 	}
-	return label + " must be one of: " + strings.Join(tokens, ", ") + " (or empty to clear)"
+	ownerTokens = []Owner{OwnerOperator}
+)
+
+// parseClosedSet parses s against a channel's ordered token slice. The empty
+// string is always valid (unset) and yields the zero value; an unknown token
+// yields the zero value and an error naming the set ("{label} must be one of:
+// a, b, c (or empty to clear)"). A closed set bounds the injection/abuse
+// surface (constitution §I): every value flows into `tmux set-option`.
+func parseClosedSet[T ~string](s, label string, tokens []T) (T, error) {
+	var zero T
+	if s == "" {
+		return zero, nil
+	}
+	names := make([]string, len(tokens))
+	for i, t := range tokens {
+		if string(t) == s {
+			return t, nil
+		}
+		names[i] = string(t)
+	}
+	return zero, errors.New(label + " must be one of: " + strings.Join(names, ", ") + " (or empty to clear)")
 }
 
-// MarkerValues is the closed set of accepted @rk_win_marker window-option values,
-// derived from markerTokens. The empty string means "unset" (no marker). The
-// current value schema is `<mode>[:<stage>]` — mode ∈ manual/auto/blocked (the
-// categorical shape axis) × stage ∈ 1/2/3 (the ordinal width/count axis; a
-// bare mode means stage 1) — all fully static.
-var MarkerValues = closedSet(markerTokens)
-
-// ValidateMarkerValue validates an @rk_win_marker value: "" or one of the
-// twelve `<mode>[:<stage>]` tokens (manual/manual:1…blocked:3). Returns an
-// empty string if valid, an error message otherwise. This is the shared
-// marker-value rule used by the window-option handler.
-func ValidateMarkerValue(value string) string {
-	return validateClosedSet(value, "Marker", MarkerValues, markerTokens)
+// ParseMarker parses a raw @rk_win_marker value: "" or one of the twelve
+// `<mode>[:<stage>]` tokens (manual/manual:1…blocked:3).
+func ParseMarker(s string) (Marker, error) {
+	return parseClosedSet(s, "Marker", markerTokens)
 }
 
-// RoleValues is the closed set of accepted @rk_win_role window-option values,
-// derived from roleTokens. The empty string means "unset" (no role);
-// "operator" marks the window as the server's operator (the orchestrator
-// window, pinned below the SESSIONS header in the sidebar).
-var RoleValues = closedSet(roleTokens)
-
-// ValidateRoleValue validates an @rk_win_role value: one of ""/operator. Returns
-// an empty string if valid, an error message otherwise. The single shared
-// role-value rule reused by the window-option handler and the rk role CLI.
-func ValidateRoleValue(value string) string {
-	return validateClosedSet(value, "Role", RoleValues, roleTokens)
+// ParseRole parses a raw user-settable @rk_win_role value: ""/operator.
+// "operator-run" is stored-only and rejected.
+func ParseRole(s string) (Role, error) {
+	return parseClosedSet(s, "Role", roleTokens)
 }
 
-// FlairValues is the closed set of accepted @rk_win_flair values (window and
-// session user options), derived from flairTokens. The empty string means
-// "unset" (no flair); the named states select the per-row flair animation in
-// the UI.
-var FlairValues = closedSet(flairTokens)
-
-// ValidateFlairValue validates an @rk_win_flair value against flairTokens (one of
-// ""/rain/scan/nyan/naruto/onepiece/pacman/matrix/aquarium/roadrunner/
-// invaders/cube/warp/spidey/ironman/noon). Returns an empty string if valid, an
-// error message otherwise. The single shared flair-value rule reused by the
-// window-option and session-flair handlers.
-func ValidateFlairValue(value string) string {
-	return validateClosedSet(value, "Flair", FlairValues, flairTokens)
+// ParseStoredRole parses a raw @rk_win_role value read back from tmux: the
+// user-settable set plus the stored-only RoleOperatorRun.
+func ParseStoredRole(s string) (Role, error) {
+	if s == string(RoleOperatorRun) {
+		return RoleOperatorRun, nil
+	}
+	return ParseRole(s)
 }
 
-// OwnerValues is the closed set of accepted @rk_win_owner window-option values,
-// derived from ownerTokens. The empty string means "unset" (no owner);
-// "operator" records that an operator has taken responsibility for the window
-// at least once.
-var OwnerValues = closedSet(ownerTokens)
-
-// ValidateOwnerValue validates an @rk_win_owner value: one of ""/operator.
-// Returns an empty string if valid, an error message otherwise. The single
-// shared owner-value rule reused by the window-option handler and the rk tab
-// owner CLI.
-func ValidateOwnerValue(value string) string {
-	return validateClosedSet(value, "Owner", OwnerValues, ownerTokens)
+// ParseFlair parses a raw @rk_win_flair / @rk_ses_flair value against
+// flairTokens (""/rain/scan/…/noon).
+func ParseFlair(s string) (Flair, error) {
+	return parseClosedSet(s, "Flair", flairTokens)
 }
+
+// FlairOrMessage is ParseFlair in the (value, message) shape the settings
+// registry and the session-option handler take: the message is "" when s parses,
+// else the parse error text. The one adapter shared by both.
+func FlairOrMessage(s string) (Flair, string) {
+	f, err := ParseFlair(s)
+	if err != nil {
+		return FlairNone, err.Error()
+	}
+	return f, ""
+}
+
+// ParseOwner parses a raw @rk_win_owner value: ""/operator.
+func ParseOwner(s string) (Owner, error) {
+	return parseClosedSet(s, "Owner", ownerTokens)
+}
+
+// FlairTokens returns the ordered non-empty flair tokens.
+func FlairTokens() []Flair { return append([]Flair(nil), flairTokens...) }
+
+// MarkerTokens returns the ordered non-empty marker tokens.
+func MarkerTokens() []Marker { return append([]Marker(nil), markerTokens...) }
 
 // NoteTextMaxLength caps the free-text @rk_win_note value (the tab's one-line
 // status note). The bound lives server-side (Constitution §I) and protects the
@@ -391,39 +549,51 @@ func ValidateServerName(name string) string {
 	return ""
 }
 
-// tierNamePattern matches a fab agent tier name: alphanumeric plus hyphen and
-// underscore. A tier flows into a subprocess as a bare positional
-// (`fab agent <tier> -o yaml`), so it is validated against this strict identifier
-// shape before use (constitution §I — Security First). Mirrors serverNamePattern.
-// The leading char is constrained to alphanumeric or underscore so a tier can
-// never be interpreted as a flag by `fab agent` — a leading `-` would make the
-// positional a bare `-doing`-style option.
-var tierNamePattern = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_-]*$`)
+// identifierPattern matches a gig name (role, preset): alphanumeric plus hyphen
+// and underscore, with the leading character constrained to alphanumeric or
+// underscore so a name reaching argv as a bare positional can never read as a
+// flag (constitution §I).
+var identifierPattern = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_-]*$`)
 
-// MaxTierNameLength bounds a tier name. Tiers are short config keys
-// (default/doing/fast/…); 64 is generous and matches the server-name bound.
-const MaxTierNameLength = 64
+// MaxIdentifierLength bounds an identifier. Role and preset names are short;
+// 64 matches gig's own name rule and the server-name bound.
+const MaxIdentifierLength = 64
 
-// ValidateTier validates a fab agent tier name. Returns empty string if valid,
-// an error message otherwise. An empty tier is the caller's "default tier"
-// sentinel and is validated separately (callers skip this when the value is
-// empty); this rule applies to a NON-empty tier that will reach argv. A leading
-// `-` is rejected (see tierNamePattern) so the tier can't become a bare flag.
-func ValidateTier(name string) string {
-	if len(name) > MaxTierNameLength {
-		return fmt.Sprintf("Tier name exceeds maximum length of %d characters", MaxTierNameLength)
+// ValidateRole validates a gig role name. Returns empty string if valid, an
+// error message otherwise. An empty role is the caller's "session" sentinel and
+// is skipped by callers; this rule applies to a NON-empty role that will reach
+// argv. An unregistered role is valid — gig resolves it as a worker.
+func ValidateRole(name string) string {
+	return ValidateIdentifier(name, "Role name")
+}
+
+// ValidateIdentifier is the shared strict-identifier rule behind ValidateRole
+// and ValidateAgentPresetName: alphanumeric plus hyphen and underscore, up to
+// MaxIdentifierLength characters. label prefixes the error messages. Returns
+// empty string if valid.
+func ValidateIdentifier(name, label string) string {
+	if len(name) > MaxIdentifierLength {
+		return fmt.Sprintf("%s exceeds maximum length of %d characters", label, MaxIdentifierLength)
 	}
-	if !tierNamePattern.MatchString(name) {
-		return "Tier name must contain only alphanumeric characters, hyphens, and underscores, and must not start with a hyphen"
+	if !identifierPattern.MatchString(name) {
+		return label + " must contain only alphanumeric characters, hyphens, and underscores, and must not start with a hyphen"
 	}
 	return ""
+}
+
+// ValidateAgentPresetName validates an agent-preset name that will reach tmux
+// option values and gig argv. It is the
+// identifier allowlist, so the reserved name `none` passes like any other.
+// Returns empty string if valid.
+func ValidateAgentPresetName(name string) string {
+	return ValidateIdentifier(name, "Agent preset name")
 }
 
 // ValidateWorktreeName validates a riff worktree name. It layers riff-seam-only
 // hardening over the shared tmux-safe ValidateName rule (which the session/window
 // callers also use — that shared rule is deliberately left unchanged). The extra
 // rejections address how a worktree name is consumed downstream of riff: it
-// becomes a `wt create --worktree-name` argv element (a leading `-` could look
+// becomes a `wt create --name` argv element (a leading `-` could look
 // like a flag), a worktree directory basename (a `/` would split the path), and
 // a `riff-<name>` tmux window name (a leading space is a surprising, error-prone
 // name). Returns empty string if valid, an error message otherwise.
@@ -469,7 +639,7 @@ func ValidateRemoteName(name string) string {
 // argv as a bare positional. It applies the ValidateSSHHost rules (no
 // whitespace/control characters, no double quotes, DNS-bounded length) plus a
 // leading-`-` rejection so a hostile target can never be parsed as an ssh
-// option (constitution §I — Security First; mirrors tierNamePattern's
+// option (constitution §I — Security First; mirrors identifierPattern's
 // flag-injection defense). Returns empty string if valid, an error message
 // otherwise.
 func ValidateRemoteTarget(target string) string {
@@ -492,7 +662,7 @@ func ValidateRemoteTarget(target string) string {
 // as bare positionals (`shll update <tool…>`), so they are validated against
 // this strict identifier shape before use (constitution §I — Security First).
 // A leading `-` is disallowed so a manifest-sourced name can never be
-// interpreted as a flag by shll's arg parser. Mirrors tierNamePattern.
+// interpreted as a flag by shll's arg parser. Mirrors identifierPattern.
 var toolNamePattern = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_-]*$`)
 
 // MaxToolNameLength bounds a tool name. Toolkit tool names are short identifiers
@@ -600,3 +770,11 @@ func SanitizeFilename(name string) string {
 	}
 	return sanitized
 }
+
+// runIDPattern is the operator-loop run id grammar: a sortable UTC timestamp,
+// a dash, four random [a-z0-9].
+var runIDPattern = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}-[a-z0-9]{4}$`)
+
+// ValidRunID reports whether id is a well-formed operator-loop run id. Every id
+// is checked before it reaches a path, a tmux argv, or the busy signal.
+func ValidRunID(id string) bool { return runIDPattern.MatchString(id) }

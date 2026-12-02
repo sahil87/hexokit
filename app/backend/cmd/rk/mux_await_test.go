@@ -87,7 +87,7 @@ func fastAwaitTick(t *testing.T) {
 // NO sleep (first check before any sleep — R8).
 func TestAwaitAlreadyIdleReturnsImmediately(t *testing.T) {
 	fastAwaitTick(t)
-	s := &awaitScript{states: []string{tmux.AgentStateIdle}, goneAt: -1}
+	s := &awaitScript{states: []string{tmux.AgentStateIdle.String()}, goneAt: -1}
 	report, firedPane, err := awaitObserve(context.Background(), s.deps(t), []string{"%5"}, awaitParams{until: []string{"idle"}})
 	if err != nil || report != "idle" || firedPane != "%5" {
 		t.Fatalf("report = %q firedPane = %q err = %v, want idle/%%5/nil", report, firedPane, err)
@@ -250,7 +250,7 @@ func TestParseUntilStates(t *testing.T) {
 // fires the default message; a gone pane prints `gone` and exits 1.
 func TestMuxAwaitCmdEndToEnd(t *testing.T) {
 	fastAwaitTick(t)
-	s := &awaitScript{states: []string{tmux.AgentStateIdle}, goneAt: -1}
+	s := &awaitScript{states: []string{tmux.AgentStateIdle.String()}, goneAt: -1}
 	f := &muxFake{}
 	installMuxFakes(t, f)
 
@@ -285,7 +285,7 @@ func TestMuxAwaitCmdEndToEnd(t *testing.T) {
 // the wait begins.
 func TestMuxAwaitWindowTarget(t *testing.T) {
 	fastAwaitTick(t)
-	s := &awaitScript{states: []string{tmux.AgentStateIdle}, goneAt: -1}
+	s := &awaitScript{states: []string{tmux.AgentStateIdle.String()}, goneAt: -1}
 	f := &muxFake{}
 	installMuxFakes(t, f)
 
@@ -939,7 +939,7 @@ func installAwaitScript(t *testing.T, s *awaitScript) {
 // human report line.
 func TestMuxAwaitJSONStateReceipt(t *testing.T) {
 	fastAwaitTick(t)
-	s := &awaitScript{states: []string{tmux.AgentStateIdle}, goneAt: -1}
+	s := &awaitScript{states: []string{tmux.AgentStateIdle.String()}, goneAt: -1}
 	f := &muxFake{}
 	installMuxFakes(t, f)
 	installAwaitScript(t, s)

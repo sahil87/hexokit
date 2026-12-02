@@ -26,14 +26,28 @@ type InstallResult struct {
 	Restarted bool
 }
 
-// Install downloads, verifies, and installs the given release:
+// Install downloads, verifies, and installs the given release, dispatching on
+// the platform: the DMG flow on darwin (below), the AppImage flow on linux
+// (linux.go).
+func (ins *Installer) Install(ctx context.Context, rel Release) (InstallResult, error) {
+	if ins.GOOS == "linux" {
+		return ins.installLinux(ctx, rel)
+	}
+	return ins.installDarwin(ctx, rel)
+}
+
+// installDarwin is the macOS DMG flow:
 //
 //  1. Download the DMG to a temp file (SHA256 computed while streaming).
 //  2. Verify the SHA256 against the release digest when the API supplied one.
 //  3. Mount read-only via `hdiutil attach -nobrowse -readonly -mountpoint`.
 //  4. Validate the mounted bundle is named AppBundleName (the install target
 //     is derived from that constant, so an unexpectedly-named bundle is
-//     refused rather than installed beside the real app).
+//     refused rather than installed beside the real app). A pre-rename
+//     legacyAppBundleName is also accepted — ResolveRelease's legacy-prefix
+//     fallback can resolve a DMG carrying it, and the staged ditto copy below
+//     lands it under the current name, so the rename happens as part of the
+//     install.
 //  5. Verify the mounted .app with `codesign --verify --deep --strict` —
 //     this installer is precisely the code path that bypasses Gatekeeper's
 //     own check, so it MUST do the verification itself. A DMG failing either
@@ -59,14 +73,30 @@ type InstallResult struct {
 //
 // All subprocesses run through the Runner seam (exec.CommandContext with
 // argument slices and timeouts).
-func (ins *Installer) Install(ctx context.Context, rel Release) (InstallResult, error) {
-	dmgPath, err := ins.download(ctx, rel)
+func (ins *Installer) installDarwin(ctx context.Context, rel Release) (InstallResult, error) {
+	root, err := ins.effectiveInstallDir()
 	if err != nil {
 		return InstallResult{}, err
 	}
+	dmgFile, err := os.CreateTemp("", "hexokit-desktop-*.dmg")
+	if err != nil {
+		return InstallResult{}, fmt.Errorf("creating temp file: %w", err)
+	}
+	dmgPath := dmgFile.Name()
+	dmgFile.Close()
 	defer os.Remove(dmgPath)
 
-	mount, err := os.MkdirTemp("", "run-kit-desktop-mnt-")
+	sum, err := ins.download(ctx, rel, dmgPath)
+	if err != nil {
+		return InstallResult{}, err
+	}
+	if rel.Digest == "" {
+		fmt.Fprintf(ins.Progress, "note: release supplied no digest for %s; relying on signature verification\n", rel.AssetName)
+	} else if !strings.EqualFold(sum, rel.Digest) {
+		return InstallResult{}, fmt.Errorf("checksum mismatch for %s: downloaded sha256:%s, release digest sha256:%s — discarding download", rel.AssetName, sum, rel.Digest)
+	}
+
+	mount, err := os.MkdirTemp("", "hexokit-desktop-mnt-")
 	if err != nil {
 		return InstallResult{}, fmt.Errorf("creating mountpoint: %w", err)
 	}
@@ -94,8 +124,8 @@ func (ins *Installer) Install(ctx context.Context, rel Release) (InstallResult, 
 	if err != nil {
 		return InstallResult{}, err
 	}
-	if base := filepath.Base(srcApp); base != AppBundleName {
-		return InstallResult{}, fmt.Errorf("mounted DMG contains %q, expected %q — refusing to install an unexpected bundle", base, AppBundleName)
+	if base := filepath.Base(srcApp); base != AppBundleName && base != legacyAppBundleName {
+		return InstallResult{}, fmt.Errorf("mounted DMG contains %q, expected %q (or pre-rename %q) — refusing to install an unexpected bundle", base, AppBundleName, legacyAppBundleName)
 	}
 
 	codesignCtx, cancelCodesign := context.WithTimeout(ctx, codesignTimeout)
@@ -105,12 +135,12 @@ func (ins *Installer) Install(ctx context.Context, rel Release) (InstallResult, 
 		return InstallResult{}, fmt.Errorf("signature verification failed — refusing to install an unverifiable app: %w", err)
 	}
 
-	// Stage inside InstallDir (same volume as the final path, so the rename
-	// below is atomic). The deterministic dot-prefixed name means a leftover
-	// from a previously interrupted run is reclaimed here rather than
+	// Stage inside the install root (same volume as the final path, so the
+	// rename below is atomic). The deterministic dot-prefixed name means a
+	// leftover from a previously interrupted run is reclaimed here rather than
 	// accumulating.
 	dest := ins.AppPath()
-	staged := filepath.Join(ins.InstallDir, "."+AppBundleName+".staging")
+	staged := filepath.Join(root, "."+AppBundleName+".staging")
 	if err := os.RemoveAll(staged); err != nil {
 		return InstallResult{}, fmt.Errorf("clearing leftover staged bundle %s: %w", staged, err)
 	}
@@ -128,11 +158,15 @@ func (ins *Installer) Install(ctx context.Context, rel Release) (InstallResult, 
 	// app gone. A running app is quit gracefully and relaunched after the
 	// swap; if it will not exit within the bound, abort without swapping (the
 	// existing install is untouched; the staged bundle's deterministic name
-	// self-heals on the next run).
-	wasRunning := ins.AppRunning(ctx)
-	if wasRunning {
-		fmt.Fprintf(ins.Progress, "%s is running — quitting it for the update...\n", appName)
-		if err := ins.quitApp(ctx); err != nil {
+	// self-heals on the next run). The probe covers both bundle names — when
+	// the legacy install is the live one, it is the quit target.
+	runningName := ""
+	if path := ins.runningBundlePath(ctx); path != "" {
+		runningName = strings.TrimSuffix(filepath.Base(path), ".app")
+	}
+	if runningName != "" {
+		fmt.Fprintf(ins.Progress, "%s is running — quitting it for the update...\n", runningName)
+		if err := ins.quitApp(ctx, runningName); err != nil {
 			return InstallResult{}, err
 		}
 		if err := ins.waitAppExit(ctx); err != nil {
@@ -149,9 +183,22 @@ func (ins *Installer) Install(ctx context.Context, rel Release) (InstallResult, 
 		return InstallResult{}, fmt.Errorf("moving staged bundle into place at %s: %w", dest, err)
 	}
 
+	// With the new bundle in place, drop the pre-rename install: it is the
+	// same rk-installed app under its old bundle name, and leaving it beside
+	// the new one yields two Dock entries. Removal is best-effort — a failure
+	// must not misreport the completed install.
+	legacy := filepath.Join(root, legacyAppBundleName)
+	if _, err := os.Stat(legacy); err == nil {
+		if err := os.RemoveAll(legacy); err != nil {
+			fmt.Fprintf(ins.Progress, "warning: could not remove legacy %s: %v\n", legacy, err)
+		} else {
+			fmt.Fprintf(ins.Progress, "Removed legacy %s\n", legacy)
+		}
+	}
+
 	restarted := false
-	if wasRunning {
-		fmt.Fprintf(ins.Progress, "Relaunching %s...\n", appName)
+	if runningName != "" {
+		fmt.Fprintf(ins.Progress, "Relaunching %s...\n", ins.installedAppName())
 		if err := ins.relaunchApp(ctx, dest); err != nil {
 			// Non-fatal: the swap succeeded — failing here would misreport a
 			// completed update. The user can open the app themselves.
@@ -164,12 +211,13 @@ func (ins *Installer) Install(ctx context.Context, rel Release) (InstallResult, 
 	return InstallResult{Version: rel.Version, Path: dest, Restarted: restarted}, nil
 }
 
-// download fetches the release asset to a temp file under a generous
-// network-sized timeout, computing the SHA256 while streaming. The checksum is
-// compared against the release digest when one was supplied; a mismatch
-// discards the download. Progress goes to ins.Progress (the chatter channel —
-// suppressed by --quiet).
-func (ins *Installer) download(ctx context.Context, rel Release) (string, error) {
+// download fetches the release asset to dest under a generous network-sized
+// timeout, computing the SHA256 while streaming, and returns the hex digest.
+// The checksum COMPARISON is the caller's: the darwin flow notes and continues
+// when the API supplied no digest (codesign stays the hard gate) while the
+// linux flow refuses outright (no second gate exists there). Progress goes to
+// ins.Progress (the chatter channel — suppressed by --quiet).
+func (ins *Installer) download(ctx context.Context, rel Release, dest string) (string, error) {
 	dlCtx, cancel := context.WithTimeout(ctx, downloadTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(dlCtx, http.MethodGet, rel.AssetURL, nil)
@@ -188,9 +236,9 @@ func (ins *Installer) download(ctx context.Context, rel Release) (string, error)
 		return "", fmt.Errorf("downloading %s: HTTP %d", rel.AssetName, resp.StatusCode)
 	}
 
-	tmp, err := os.CreateTemp("", "run-kit-desktop-*.dmg")
+	tmp, err := os.Create(dest)
 	if err != nil {
-		return "", fmt.Errorf("creating temp file: %w", err)
+		return "", fmt.Errorf("creating %s: %w", dest, err)
 	}
 	if resp.ContentLength > 0 {
 		fmt.Fprintf(ins.Progress, "Downloading %s (%d MB)...\n", rel.AssetName, resp.ContentLength>>20)
@@ -203,21 +251,13 @@ func (ins *Installer) download(ctx context.Context, rel Release) (string, error)
 	_, copyErr := io.Copy(io.MultiWriter(tmp, hasher, progress), resp.Body)
 	closeErr := tmp.Close()
 	if copyErr != nil || closeErr != nil {
-		os.Remove(tmp.Name())
+		os.Remove(dest)
 		if copyErr != nil {
 			return "", fmt.Errorf("downloading %s: %w", rel.AssetName, copyErr)
 		}
-		return "", fmt.Errorf("writing %s: %w", tmp.Name(), closeErr)
+		return "", fmt.Errorf("writing %s: %w", dest, closeErr)
 	}
-
-	sum := hex.EncodeToString(hasher.Sum(nil))
-	if rel.Digest == "" {
-		fmt.Fprintf(ins.Progress, "note: release supplied no digest for %s; relying on signature verification\n", rel.AssetName)
-	} else if !strings.EqualFold(sum, rel.Digest) {
-		os.Remove(tmp.Name())
-		return "", fmt.Errorf("checksum mismatch for %s: downloaded sha256:%s, release digest sha256:%s — discarding download", rel.AssetName, sum, rel.Digest)
-	}
-	return tmp.Name(), nil
+	return hex.EncodeToString(hasher.Sum(nil)), nil
 }
 
 // findAppBundle locates the .app bundle at the top level of the mounted image.

@@ -3,8 +3,15 @@ import { useChromeState, useChromeDispatch } from "@/contexts/chrome-context";
 import { useIsMobile } from "@/hooks/use-is-mobile";
 import { useFocusTrap } from "@/hooks/use-focus-trap";
 import { useKeybindings } from "@/hooks/use-keybindings";
+import { useOccludes } from "@/hooks/use-occludes";
 import { matchesCombo, shouldSuppressChord } from "@/lib/keybindings";
 import { focusSidebarCurrentRow, restoreWindowFocus } from "@/lib/sidebar-events";
+import { STAGE_PADDING_PX, STAGE_COLUMN_GAP_PX } from "@/lib/stage-geometry";
+
+// Re-exported so the top bar's sidebar head (and its tests) can overlay
+// exactly the stage region without duplicating the numbers; the definitions
+// live in the DOM-free lib module so e2e specs can import them too.
+export { STAGE_PADDING_PX, STAGE_COLUMN_GAP_PX };
 
 /**
  * `Cmd+B` (macOS) / `Shift+Ctrl+B` (Linux/Windows) — the stateful sidebar
@@ -35,22 +42,30 @@ import { focusSidebarCurrentRow, restoreWindowFocus } from "@/lib/sidebar-events
  * `ignoreInputs` (the registry default for `sidebar-toggle` — the chord
  * stays live while composing). Binding + live state held in refs so the
  * listener registers once per mount.
+ *
+ * The chord is inert when the Shell renders no sidebar children (the popout
+ * posture): `setSidebarOpen` writes the shared `hexokit-sidebar-open`
+ * preference, which a sidebar-less window must never flip.
  */
-function useSidebarKeyboardToggle(sidebarRef: RefObject<HTMLElement | null>) {
+function useSidebarKeyboardToggle(
+  sidebarRef: RefObject<HTMLElement | null>,
+  hasSidebar: boolean,
+) {
   const { byAction } = useKeybindings();
   const { sidebarOpen } = useChromeState();
   const { setSidebarOpen } = useChromeDispatch();
   const isMobile = useIsMobile();
   const bindingRef = useRef(byAction.get("sidebar-toggle"));
   bindingRef.current = byAction.get("sidebar-toggle");
-  const stateRef = useRef({ sidebarOpen, isMobile });
-  stateRef.current = { sidebarOpen, isMobile };
+  const stateRef = useRef({ sidebarOpen, isMobile, hasSidebar });
+  stateRef.current = { sidebarOpen, isMobile, hasSidebar };
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       const binding = bindingRef.current;
       if (!binding?.enabled || !matchesCombo(e, binding)) return;
       if (!binding.ignoreInputs && shouldSuppressChord(e.target)) return;
+      if (!stateRef.current.hasSidebar) return;
 
       e.preventDefault();
       const { sidebarOpen: open, isMobile: mobile } = stateRef.current;
@@ -92,17 +107,19 @@ function useSidebarKeyboardToggle(sidebarRef: RefObject<HTMLElement | null>) {
  *
  * The two-family chrome model: the FRAME family (top bar above Shell, status
  * bar below) is attached square chrome, never rounded, never inset. The CARD
- * family (the sidebar and every content surface) floats as rounded cards
- * (`rounded-md` + the shared dimmed `rk-card-border`) on one continuous
- * `bg-bg-inset` STAGE ground with 6px padding/gap. The stage is Shell's
- * UNIVERSAL desktop composition — every desktop route that mounts `<Shell>`
- * gets it (terminal, tmux Server, board).
+ * family (every content surface) floats as rounded cards (`rounded-md` + the
+ * shared dimmed `rk-card-border`) on one continuous `bg-bg-chrome` STAGE
+ * ground with 6px padding/gap. The sidebar is neither: it is a FLAT column of
+ * that ground (`bg-bg-chrome`, no border, no radius — the flush stage), so
+ * sidebar and ground read as one chrome surface and only content tiles float.
+ * The stage is Shell's UNIVERSAL desktop composition — every desktop route
+ * that mounts `<Shell>` gets it (terminal, tmux Server, board).
  *
  * Topology (desktop, viewport ≥ 640px):
  *   ┌─────────────────────────────────────┐
  *   │  ┌──────────┐  ┌─────────────────┐  │
- *   │  │ sidebar  │  │     content     │  │  ← stage (inset ground, 6px)
- *   │  │  (card)  │  ├─────────────────┤  │
+ *   │  │ sidebar  │  │     content     │  │  ← stage (chrome ground, 6px)
+ *   │  │  (flat)  │  ├─────────────────┤  │
  *   │  └──────────┘  │ bottombar       │  │
  *   │                └─────────────────┘  │
  *   ├─────────────────────────────────────┤
@@ -116,18 +133,21 @@ function useSidebarKeyboardToggle(sidebarRef: RefObject<HTMLElement | null>) {
  * - The stage is a NESTED grid rather than padding/gap on the outer grid:
  *   grid padding/gap apply to every track, so an outer-grid inset would push
  *   the status bar off the viewport edges and open seams around it — breaking
- *   the attached-frame contract. Nesting scopes the `bg-bg-inset p-[6px]`
+ *   the attached-frame contract. Nesting scopes the `bg-bg-chrome p-[6px]`
  *   ground (+ 6px column-gap; the bottom seam is footer-owned, see the
  *   bottombar note) to exactly the region that floats cards. Stage areas:
  *   `"sidebar content" / "sidebar bottombar"`; rows `1fr auto`; columns
- *   `${sidebarWidth}px 1fr` when `sidebarOpen`, else `0 1fr`, with a ~150ms
+ *   `${sidebarWidth}px 1fr` when `sidebarVisible` (sidebarOpen, no zen, sidebar
+ *   children present), else `0 1fr`, with a ~150ms
  *   ease-out transition on both `grid-template-columns` and `column-gap` (the
  *   column-gap collapses with the column so a hidden sidebar leaves no stray
- *   6px seam). Consumers' `gridArea: "content"` styles bind to the stage's
- *   template (areas bind to direct children).
+ *   6px seam). The transition is suppressed while `sidebarResizing` — a drag
+ *   writes a new width per pointermove, and a tween restarted on every write
+ *   trails the pointer until it stops. Consumers' `gridArea: "content"`
+ *   styles bind to the stage's template (areas bind to direct children).
  * - The sidebar is a CARD: it floats 6px from the viewport edges and 6px
  *   above the status bar (no more flush square T-junction). It still fully
- *   unmounts on collapse (`!isMobile && sidebarOpen && !!sidebarChildren`) —
+ *   unmounts on collapse (`!isMobile && sidebarVisible && !!sidebarChildren`) —
  *   it holds no iframe state worth preserving.
  *
  * Topology (mobile, viewport < 640px):
@@ -157,6 +177,7 @@ export function Shell({
   children,
   sidebarChildren,
   sidebarResizeHandle,
+  sidebarResizing = false,
   bottomBarChildren,
   statusBarChildren,
   zenActive = false,
@@ -167,7 +188,7 @@ export function Shell({
    * Zen mode (260820-o8cr R3): the terminal route's transient render-time
    * sidebar hide. Composes `sidebarOpen && !zenActive` for the desktop stage
    * columns, the aside, and the resize handle — the persisted preference
-   * (`runkit-sidebar-open`) is NEVER written on a zen path, so exiting zen
+   * (`hexokit-sidebar-open`) is NEVER written on a zen path, so exiting zen
    * restores exactly what the preference says. The column-gap collapses with
    * the column for free (the existing hidden-sidebar geometry), and the 150ms
    * ease-out transition animates the zen collapse like any sidebar toggle.
@@ -182,6 +203,12 @@ export function Shell({
    * border seam. The mobile overlay never renders it.
    */
   sidebarResizeHandle?: ReactNode;
+  /**
+   * True while the `sidebarResizeHandle` drag is in progress. Drops the
+   * stage's column transition for the duration so each pointermove width
+   * lands immediately; the toggle/zen animation resumes once the drag ends.
+   */
+  sidebarResizing?: boolean;
   /**
    * Bottom-bar row content: the compose strip + the BottomBar. Shell renders
    * the `<footer gridArea:"bottombar">` wrapper itself, inside the stage on
@@ -209,12 +236,14 @@ export function Shell({
   // Zen render-time override: the EFFECTIVE sidebar visibility for the desktop
   // stage. Never feeds back into `setSidebarOpen` — the chord and the ⌘B
   // keyboard toggle keep reading/writing the persisted preference untouched.
-  const sidebarVisible = sidebarOpen && !zenActive;
+  // A Shell without sidebar children (the popout posture) reserves no sidebar
+  // column at all, even when the persisted preference says open.
+  const sidebarVisible = sidebarOpen && !zenActive && sidebarChildren != null;
 
   // ⌘B / ⇧Ctrl+B — the stateful sidebar chord (show+focus / focus / hide+
   // return). Input/textarea/contenteditable suppression rules live in the
   // hook; the containment check reads the Shell-owned desktop aside.
-  useSidebarKeyboardToggle(sidebarAsideRef);
+  useSidebarKeyboardToggle(sidebarAsideRef, sidebarChildren != null);
 
   // The mobile drawer is `aria-modal`: trap Tab focus within it and close on
   // Escape while it is mounted, honoring the `role="dialog" aria-modal="true"
@@ -222,6 +251,7 @@ export function Shell({
   // the grid and is never a modal, so its Tab navigation is unchanged.
   const drawerActive = isMobile && sidebarOpen && !!sidebarChildren;
   useFocusTrap(drawerRef, drawerActive, () => setSidebarOpen(false));
+  useOccludes("modal", drawerActive);
 
   // Desktop: outer rows `"stage" / "statusbar"` — the stage nested grid owns
   // the inset ground and the sidebar column (with its width-collapse
@@ -261,11 +291,13 @@ export function Shell({
     gridTemplateColumns: sidebarVisible ? `${sidebarWidth}px 1fr` : "0 1fr",
     gridTemplateRows: "1fr auto",
     gridTemplateAreas: '"sidebar content" "sidebar bottombar"',
-    columnGap: sidebarVisible ? "6px" : "0",
-    padding: "6px",
+    columnGap: sidebarVisible ? `${STAGE_COLUMN_GAP_PX}px` : "0",
+    padding: `${STAGE_PADDING_PX}px`,
     minWidth: 0,
     minHeight: 0,
-    transition: "grid-template-columns 150ms ease-out, column-gap 150ms ease-out",
+    transition: sidebarResizing
+      ? "none"
+      : "grid-template-columns 150ms ease-out, column-gap 150ms ease-out",
   };
 
   return (
@@ -278,20 +310,21 @@ export function Shell({
           )}
         </>
       ) : (
-        <div style={stageStyle} className="bg-bg-inset">
+        <div style={stageStyle} className="bg-bg-chrome">
           {/* Desktop sidebar aside (Shell-owned — 260719-rwqf). Gated the same
               way the callers used to gate their own asides (`sidebarVisible` —
-              `sidebarOpen` composed with the zen render-time override — plus
-              a `sidebarChildren` presence check), so it fully unmounts on
-              collapse — no zero-width rail. Card family: `rounded-md` + the
-              shared dimmed `rk-card-border` + `bg-bg-primary`, floating on the
-              stage ground. */}
+              `sidebarOpen` composed with the zen render-time override and the
+              sidebar-children presence — plus a `sidebarChildren` narrowing
+              check), so it fully unmounts on
+              collapse — no zero-width rail. Flush stage: the aside paints
+              `bg-bg-chrome` with no border or radius — it is one column of the
+              chrome ground, not a floating card; only content tiles float. */}
           {sidebarVisible && sidebarChildren && (
             <aside
               ref={sidebarAsideRef}
               style={{ gridArea: "sidebar" }}
               aria-label="Sidebar"
-              className="relative flex flex-row overflow-hidden rounded-md border rk-card-border bg-bg-primary"
+              className="relative flex flex-row overflow-hidden bg-bg-chrome"
             >
               <div className="flex-1 min-w-0 overflow-hidden">{sidebarChildren}</div>
             </aside>
@@ -300,7 +333,7 @@ export function Shell({
           {/* Sidebar drag-resize handle (AppShell only): a zero-width grid
               item pinned to the sidebar track's right edge with visible
               overflow, so the handle's hit zone straddles the 6px gap instead
-              of consuming layout width or doubling the card's border seam. */}
+              of consuming layout width or adding a seam of its own. */}
           {sidebarVisible && sidebarChildren && sidebarResizeHandle && (
             <div
               style={{ gridArea: "sidebar", justifySelf: "end" }}
@@ -363,7 +396,7 @@ export function Shell({
             role="dialog"
             aria-modal="true"
             aria-label="Navigation"
-            className="absolute inset-y-0 left-0 z-50 w-[92%] max-w-[340px] bg-bg-primary border-r border-border overflow-y-auto shadow-2xl pointer-events-auto"
+            className="absolute inset-y-0 left-0 z-50 w-[92%] max-w-[340px] bg-bg-chrome border-r border-border overflow-y-auto shadow-2xl pointer-events-auto"
           >
             {sidebarChildren}
           </aside>

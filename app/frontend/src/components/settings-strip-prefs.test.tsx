@@ -1,0 +1,63 @@
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { SettingsStripPrefs } from "./settings-strip-prefs";
+import { InstanceAccentValueProvider, type InstanceAccent } from "@/contexts/instance-accent-context";
+import { hostColorCell } from "@/lib/host-colors";
+
+vi.mock("@/hooks/use-strip-prefs", () => ({
+  useStripPrefs: () => ({
+    effect: "glow",
+    motion: "slide",
+    appliedMotion: "slide",
+    canSet: true,
+    setEffect: vi.fn(),
+    setMotion: vi.fn(),
+  }),
+}));
+
+vi.mock("@/lib/shell", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/shell")>()),
+  isShell: () => true,
+}));
+
+vi.mock("@/contexts/theme-context", () => ({
+  useTheme: () => ({ theme: { palette: {}, category: "light" } }),
+}));
+
+// A white chrome makes the light cells low-contrast, independent of the theme catalog.
+vi.mock("@/themes", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/themes")>()),
+  deriveUIColors: () => ({ bgChrome: "#ffffff" }),
+}));
+
+function accent(stripeHex: string): InstanceAccent {
+  return { color: null, isExplicit: true, stripeHex, washHex: null, titlebarHex: null, setColor: vi.fn() };
+}
+
+function activePreviewSquares(stripeHex: string): HTMLElement[] {
+  render(
+    <InstanceAccentValueProvider value={accent(stripeHex)}>
+      <SettingsStripPrefs />
+    </InstanceAccentValueProvider>,
+  );
+  const group = screen.getByRole("group", { name: "Host strip effect" });
+  return Array.from(group.querySelectorAll<HTMLElement>(".rk-strip-sq-on"));
+}
+
+afterEach(cleanup);
+
+describe("SettingsStripPrefs preview squares", () => {
+  it("outlines a low-contrast active square against the chrome", () => {
+    const squares = activePreviewSquares(hostColorCell("slate-1")!.hex);
+    expect(squares.length).toBeGreaterThan(0);
+    for (const square of squares) {
+      expect(square.style.getPropertyValue("--rk-sq-outline")).toBe("inset 0 0 0 1px rgba(0,0,0,.35)");
+    }
+  });
+
+  it("leaves a high-contrast active square without an outline", () => {
+    for (const square of activePreviewSquares(hostColorCell("blue-4")!.hex)) {
+      expect(square.style.getPropertyValue("--rk-sq-outline")).toBe("");
+    }
+  });
+});

@@ -2,40 +2,39 @@ package icontint
 
 import (
 	"bytes"
+	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
+	"os"
 	"strings"
 	"testing"
 )
 
-// blueHex is the owned blue family's default-dark hex (descriptor "4"),
-// rgb(79, 165, 248).
-const blueHex = "#4fa5f8"
+const blueHex = "#1289e7"
 
-func TestResolve_ownedDescriptors(t *testing.T) {
+func TestResolve_fixedCellsAndAliases(t *testing.T) {
 	cases := []struct {
 		in            string
 		wantHex       string
 		wantCanonical string
 	}{
-		{"4", "#4fa5f8", "4"},
-		{"04", "#4fa5f8", "4"},        // normalized leading zero
-		{"1+3", "#e58439", "1+3"},     // owned blend (orange)
-		{" 1 + 3 ", "#e58439", "1+3"}, // whitespace tolerated, normalized
-		{"1", "#ee7871", "1"},         // red
-		{"3+4", "#95a2b0", "3+4"},     // slate (near-neutral)
-		// Family-name vocabulary: a name resolves to the same hex as its
-		// legacy descriptor; "-dark"/"-light" variants (no legacy form) get
-		// their own frozen hexes (mean-L ∓ 0.14, same hue/chroma,
-		// gamut-reduced).
-		{"blue", "#4fa5f8", "blue"},
-		{"blue-dark", "#1d79c8", "blue-dark"},
-		{"blue-light", "#a7d1fd", "blue-light"},
-		{" slate-dark ", "#6b7885", "slate-dark"}, // trimmed to verbatim form
-		{" slate-light ", "#c1cedd", "slate-light"},
-		{"orange", "#e58439", "orange"},
-		{"orange-light", "#febc8f", "orange-light"},
+		{"blue-1", "#92ddfe", "blue-1"},
+		{"blue-2", "#61b0fe", "blue-2"},
+		{"4", blueHex, "4"},
+		{"04", blueHex, "4"},
+		{"blue", blueHex, "blue"},
+		{"blue-light", "#61b0fe", "blue-light"},
+		{"blue-dark", "#0765ae", "blue-dark"},
+		{"1+3", "#ca6800", "1+3"},
+		{" 1 + 3 ", "#ca6800", "1+3"},
+		{"1+2", "#7c9206", "1+2"},
+		{"olive-light", "#9eb919", "olive-light"},
+		{"lime", "#7c9206", "lime"},
+		{"cyan", "#0f96ae", "cyan"},
+		{"slate-dark", "#5b646f", "slate-dark"},
+		{"3+4", "#7d8792", "3+4"},
 	}
 	for _, tc := range cases {
 		hex, canonical, ok := Resolve(tc.in)
@@ -50,45 +49,40 @@ func TestResolve_ownedDescriptors(t *testing.T) {
 }
 
 func TestResolve_unownedAndMalformed(t *testing.T) {
-	// "7" and "2+5" validate per ValidateColorValue but map to no owned
-	// family — they must resolve to nothing (the frontend renders no accent
-	// for them, so the icon stays stock).
-	for _, in := range []string{"7", "0", "15", "2+5", "zzz", "", "1+2+3", "-1", "16", "+", "1+", "Blue", "bluish", "bluish-light", "blue-lite"} {
+	for _, in := range []string{"7", "0", "15", "2+5", "zzz", "", "1+2+3", "-1", "16", "+", "1+", "Blue", "bluish", "bluish-light", "blue-lite", "blue-0", "blue-5", "cyan-light"} {
 		if _, _, ok := Resolve(in); ok {
 			t.Errorf("Resolve(%q) ok = true, want false", in)
 		}
 	}
 }
 
-func TestResolve_coversAllFamiliesAndShades(t *testing.T) {
-	legacy := []string{"1", "1+3", "3", "1+2", "2", "6", "4", "1+4", "5", "3+4"}
-	names := []string{"red", "orange", "amber", "olive", "green", "teal", "blue", "purple", "magenta", "slate"}
-	// 10 legacy + 10 names + 10 dark variants + 10 light variants.
-	if want := len(legacy) + 3*len(names); len(familyHexByValue) != want {
-		t.Fatalf("familyHexByValue has %d entries, want %d", len(familyHexByValue), want)
+func TestResolve_matchesCanonicalPalette(t *testing.T) {
+	data, err := os.ReadFile("../../../../configs/host-colors.json")
+	if err != nil {
+		t.Fatalf("read host palette: %v", err)
 	}
-	for _, d := range legacy {
-		if _, _, ok := Resolve(d); !ok {
-			t.Errorf("Resolve(%q) ok = false, want true (owned family)", d)
-		}
+	var document struct {
+		Hues []struct {
+			Name  string   `json:"name"`
+			Cells []string `json:"cells"`
+		} `json:"hues"`
 	}
-	for i, n := range names {
-		hexName, _, okName := Resolve(n)
-		hexLegacy, _, okLegacy := Resolve(legacy[i])
-		if !okName || !okLegacy || hexName != hexLegacy {
-			t.Errorf("Resolve(%q) = (%q, %v), want same hex as legacy %q (%q, %v)", n, hexName, okName, legacy[i], hexLegacy, okLegacy)
+	if err := json.Unmarshal(data, &document); err != nil {
+		t.Fatalf("decode host palette: %v", err)
+	}
+	if len(hostHexByCell) != 52 {
+		t.Fatalf("hostHexByCell has %d entries, want 52", len(hostHexByCell))
+	}
+	for _, hue := range document.Hues {
+		if len(hue.Cells) != 4 {
+			t.Fatalf("%s has %d cells, want 4", hue.Name, len(hue.Cells))
 		}
-		hexDark, _, okDark := Resolve(n + "-dark")
-		if !okDark {
-			t.Errorf("Resolve(%q) ok = false, want true (dark shade)", n+"-dark")
-		} else if hexDark == hexName {
-			t.Errorf("Resolve(%q) = %q, want a hex distinct from the normal shade", n+"-dark", hexDark)
-		}
-		hexLight, _, okLight := Resolve(n + "-light")
-		if !okLight {
-			t.Errorf("Resolve(%q) ok = false, want true (light shade)", n+"-light")
-		} else if hexLight == hexName || hexLight == hexDark {
-			t.Errorf("Resolve(%q) = %q, want a hex distinct from the normal and dark shades", n+"-light", hexLight)
+		for i, wantHex := range hue.Cells {
+			descriptor := fmt.Sprintf("%s-%d", hue.Name, i+1)
+			hex, canonical, ok := Resolve(descriptor)
+			if !ok || hex != wantHex || canonical != descriptor {
+				t.Errorf("Resolve(%q) = (%q, %q, %v), want (%q, %q, true)", descriptor, hex, canonical, ok, wantHex, descriptor)
+			}
 		}
 	}
 }
@@ -146,13 +140,11 @@ func TestTintPNG_goldenPixels(t *testing.T) {
 		// Background (luma 17 ≤ ceiling 24): untouched.
 		{0, color.NRGBA{R: 15, G: 17, B: 23, A: 255}, "background unchanged"},
 		// Peak gray (luma 180): exactly the accent.
-		{1, color.NRGBA{R: 79, G: 165, B: 248, A: 255}, "#b4b4b4 → accent"},
-		// Mid gray (luma 136): accent × 136/180 with integer rounding —
-		// (79·136+90)/180=60, (165·136+90)/180=125, (248·136+90)/180=187.
-		{2, color.NRGBA{R: 60, G: 125, B: 187, A: 255}, "#888888 → scaled accent"},
-		// Dark gray (luma 84): (79·84+90)/180=37, (165·84+90)/180=77,
-		// (248·84+90)/180=116; alpha 128 preserved.
-		{3, color.NRGBA{R: 37, G: 77, B: 116, A: 128}, "#545454 → scaled accent, alpha preserved"},
+		{1, color.NRGBA{R: 18, G: 137, B: 231, A: 255}, "#b4b4b4 → accent"},
+		// Mid gray (luma 136): accent × 136/180 with integer rounding.
+		{2, color.NRGBA{R: 14, G: 104, B: 175, A: 255}, "#888888 → scaled accent"},
+		// Dark gray (luma 84); alpha 128 preserved.
+		{3, color.NRGBA{R: 8, G: 64, B: 108, A: 128}, "#545454 → scaled accent, alpha preserved"},
 	}
 	for _, tc := range cases {
 		if got := img.NRGBAAt(tc.x, 0); got != tc.want {
@@ -203,13 +195,12 @@ func TestTintSVG_replacesAllGrayFills(t *testing.T) {
 			t.Errorf("tinted SVG still contains grayscale fill %s", gray)
 		}
 	}
-	// The brightest fill (#b4b4b4, luma 180) maps to the accent hex itself;
-	// spot-check one scaled fill (#545454, luma 84 → #254d74).
+	// The brightest fill maps to the accent itself; a darker fill follows the ramp.
 	if !strings.Contains(out, blueHex) {
 		t.Errorf("tinted SVG missing the accent hex %s for the peak gray", blueHex)
 	}
-	if !strings.Contains(out, "#254d74") {
-		t.Error("tinted SVG missing the scaled ramp hex #254d74 for #545454")
+	if !strings.Contains(out, "#08406c") {
+		t.Error("tinted SVG missing the scaled ramp hex #08406c for #545454")
 	}
 }
 

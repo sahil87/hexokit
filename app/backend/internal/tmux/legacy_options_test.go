@@ -314,7 +314,7 @@ func TestMarkThenReportSweep_composes(t *testing.T) {
 // successor ("" for the unset-only @rk_ctl_keepalive row), the value seeded
 // under the OLD name, the value expected under the NEW name after the sweep
 // (differs from oldVal for value-mapped rows like @rk_type=iframe →
-// @rk_win_layout=single:web), and the show-options args selecting the scope it
+// @rk_win_layout=web), and the show-options args selecting the scope it
 // is legitimate at.
 type legacySeed struct {
 	old, oldVal, new, newVal string
@@ -335,13 +335,13 @@ func TestMigrateLegacyOptions_scopePrefixRename(t *testing.T) {
 	id := windowID(t, server, "boot:0")
 
 	windowSeeds := []legacySeed{
-		// @rk_type=iframe chains to @rk_win_lens → @rk_win_layout=single:web in
+		// @rk_type=iframe chains to @rk_win_lens → @rk_win_layout=web in
 		// one sweep (the lens has no live reader). @rk_url → @rk_win_url is a
 		// terminal dual-read (never swept to web_1) — asserted separately below.
-		{legacyTypeOption, "iframe", LayoutOption, "single:web", []string{"-w", "-t", id}},
+		{legacyTypeOption, "iframe", LayoutOption, "web", []string{"-w", "-t", id}},
 		{legacyURLOption, "https://example.test/app", legacyWinURLOption, "https://example.test/app", []string{"-w", "-t", id}},
 		{"@rk_present_root", "/srv/root", WebTabRootOption(1), "/srv/root", []string{"-w", "-t", id}},
-		{"@rk_marker", "solid", MarkerOption, "solid", []string{"-w", "-t", id}},
+		{"@rk_marker", "solid", MarkerOption, "manual:1", []string{"-w", "-t", id}},
 		{"@rk_flair", "nyan", FlairOption, "nyan", []string{"-w", "-t", id}},
 		// Spaced value: the copy must carry the raw text, not the quoted
 		// enumeration form (`"1756036800:old note"`) tmux prints without -v.
@@ -607,7 +607,7 @@ func TestMigrateLegacyOptions_serverRowsMoveFully(t *testing.T) {
 // TestMigrateLegacyOptions_windowFamilyConverges: a window carrying the two
 // retired web names with no live reader (@rk_win_present_root + @rk_win_lens)
 // converges onto the indexed family in one sweep — web_1_root +
-// layout=single:web (the Transform value map) — with the retired names gone
+// layout=web (the Transform value map) — with the retired names gone
 // and a second sweep issuing zero set/unset calls. @rk_win_url is NOT swept
 // (dual-read, never unset — see the table comment); a pre-set web_1 proves the
 // sweep leaves the family alone.
@@ -632,7 +632,7 @@ func TestMigrateLegacyOptions_windowFamilyConverges(t *testing.T) {
 		WebTabOption(1):     "/proxy/1/",
 		WebTabRootOption(1): "/tmp",
 		WebActiveOption:     "1",
-		LayoutOption:        "single:web",
+		LayoutOption:        "web",
 	} {
 		if v, ok := legacyHeld(t, server, "-w", "-t", id, opt); !ok || v != want {
 			t.Errorf("%s = %q (held=%v), want %q", opt, v, ok, want)
@@ -701,7 +701,7 @@ func TestMigrateLegacyOptions_lensNonIframeDropped(t *testing.T) {
 // TestMigrateLegacyOptions_doublyLegacyConvergesInOneSweep: a window carrying
 // the unscoped pre-rename names (@rk_url + @rk_type=iframe) converges in ONE
 // sweep — @rk_url → @rk_win_url (dual-read by the frontend) and @rk_type →
-// @rk_win_lens → @rk_win_layout=single:web (the lens has no live reader, so
+// @rk_win_lens → @rk_win_layout=web (the lens has no live reader, so
 // its sweep row converges it the same pass).
 func TestMigrateLegacyOptions_doublyLegacyConvergesInOneSweep(t *testing.T) {
 	server := withSessionOrderTmux(t)
@@ -718,12 +718,66 @@ func TestMigrateLegacyOptions_doublyLegacyConvergesInOneSweep(t *testing.T) {
 		t.Errorf("%s = %q (held=%v), want \"/proxy/1/\" after ONE sweep", legacyWinURLOption, v, ok)
 	}
 	// @rk_type → @rk_win_lens → @rk_win_layout in the same pass.
-	if v, ok := legacyHeld(t, server, "-w", "-t", id, LayoutOption); !ok || v != "single:web" {
-		t.Errorf("%s = %q (held=%v), want \"single:web\" after ONE sweep", LayoutOption, v, ok)
+	if v, ok := legacyHeld(t, server, "-w", "-t", id, LayoutOption); !ok || v != "web" {
+		t.Errorf("%s = %q (held=%v), want \"web\" after ONE sweep", LayoutOption, v, ok)
 	}
 	for _, old := range []string{legacyURLOption, legacyTypeOption, legacyWinLensOption} {
 		if v, ok := legacyHeld(t, server, "-w", "-t", id, old); ok {
 			t.Errorf("legacy %s still held after one sweep: %q", old, v)
+		}
+	}
+}
+
+// TestLegacyClosedSetTransforms: the closed-set migration rows parse the copied
+// value — legacy markers map forward, unparseable flair/role/marker values are a
+// miss (nothing copied).
+func TestLegacyClosedSetTransforms(t *testing.T) {
+	cases := []struct {
+		name   string
+		fn     func(string) (string, bool)
+		in     string
+		want   string
+		wantOK bool
+	}{
+		{"marker legacy thick", legacyMarkerValue, "thick", "manual:3", true},
+		{"marker current", legacyMarkerValue, "auto:2", "auto:2", true},
+		{"marker unknown", legacyMarkerValue, "wavy", "", false},
+		{"marker empty", legacyMarkerValue, "", "", false},
+		{"flair valid", legacyFlairValue, "nyan", "nyan", true},
+		{"flair unknown", legacyFlairValue, "bogus", "", false},
+		{"role operator", legacyRoleValue, "operator", "operator", true},
+		{"role operator-run", legacyRoleValue, "operator-run", "operator-run", true},
+		{"role unknown", legacyRoleValue, "manager", "", false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got, ok := c.fn(c.in); got != c.want || ok != c.wantOK {
+				t.Errorf("transform(%q) = (%q, %v), want (%q, %v)", c.in, got, ok, c.want, c.wantOK)
+			}
+		})
+	}
+}
+
+// TestMigrateLegacyOptions_closedSetValuesParsed: a legacy @rk_marker=thick
+// lands on @rk_win_marker as manual:3, and an unparseable legacy flair copies
+// nothing while the retired name is still unset.
+func TestMigrateLegacyOptions_closedSetValuesParsed(t *testing.T) {
+	server := withSessionOrderTmux(t)
+	id := windowID(t, server, "boot:0")
+	legacyTmuxDo(t, server, "set-option", "-w", "-t", id, "@rk_marker", "thick")
+	legacyTmuxDo(t, server, "set-option", "-w", "-t", id, "@rk_flair", "bogus")
+	if err := MigrateLegacyOptions(context.Background(), server); err != nil {
+		t.Fatalf("MigrateLegacyOptions: %v", err)
+	}
+	if v, ok := legacyHeld(t, server, "-w", "-t", id, MarkerOption); !ok || v != "manual:3" {
+		t.Errorf("%s = (%q, %v), want manual:3", MarkerOption, v, ok)
+	}
+	if v, ok := legacyHeld(t, server, "-w", "-t", id, FlairOption); ok {
+		t.Errorf("%s = %q, want unset (unparseable legacy flair is a miss)", FlairOption, v)
+	}
+	for _, old := range []string{"@rk_marker", "@rk_flair"} {
+		if v, ok := legacyHeld(t, server, "-w", "-t", id, old); ok {
+			t.Errorf("%s still held: %q", old, v)
 		}
 	}
 }

@@ -16,6 +16,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"rk/internal/validate"
 )
 
 // LayoutSession is one user-facing session in a layout snapshot read.
@@ -26,6 +28,8 @@ type LayoutSession struct {
 	Created int64
 	// Color is the raw @rk_ses_color option value ("" when unset).
 	Color string
+	// AgentPreset is the raw @rk_ses_agent_preset option value ("" when unset).
+	AgentPreset string
 }
 
 // LayoutWindow is one window in a layout snapshot read, keyed to its non-pin
@@ -52,15 +56,17 @@ type LayoutWindow struct {
 	WebRoots  []string
 	WebActive int
 	CodeRoot  string
-	Marker    string
-	Role      string
-	Flair     string
-	// Owner is the raw @rk_win_owner value ("operator") — the operator-touched
-	// trail, restored verbatim.
-	Owner string
+	Marker    validate.Marker
+	Role      validate.Role
+	Flair     validate.Flair
+	// Owner is the @rk_win_owner value ("operator") — the operator-touched
+	// trail, restored as captured.
+	Owner validate.Owner
 	// Note is the raw @rk_win_note value ("<unix-epoch>:<text>") — restored
 	// verbatim so the note's age stays honest across a restore.
 	Note string
+	// AgentPreset is the raw @rk_win_agent_preset value — the tab's own preset.
+	AgentPreset string
 }
 
 // LayoutPane is one pane in a layout snapshot read.
@@ -75,11 +81,13 @@ type LayoutPane struct {
 	Active  bool
 }
 
-// layoutSessionFormat lists name, creation time, and the raw session color.
+// layoutSessionFormat lists name, creation time, the raw session color, and
+// the raw session agent preset.
 var layoutSessionFormat = strings.Join([]string{
 	"#{session_name}",
 	"#{session_created}",
 	"#{" + SessionColorOption + "}",
+	"#{" + SessionAgentPresetOption + "}",
 }, listDelim)
 
 // layoutWindowFormat lists the owning session plus everything needed to
@@ -114,6 +122,7 @@ var layoutWindowFormat = func() string {
 		"#{"+FlairOption+"}",
 		"#{"+OwnerOption+"}",
 		"#{"+NoteOption+"}",
+		"#{"+WindowAgentPresetOption+"}",
 		"#{"+legacyNoteOption+"}",
 	)
 	return strings.Join(fields, listDelim)
@@ -131,21 +140,22 @@ var layoutPaneFormat = strings.Join([]string{
 }, listDelim)
 
 // isLayoutHiddenSession reports whether a session name is one of run-kit's
-// non-user-facing sessions excluded from layout snapshots: board pin-sessions
-// (their windows persist via home-session membership) and the tmuxctl control
-// anchor (recreated automatically by the daemon).
+// non-user-facing sessions excluded from layout snapshots: hidden link-target
+// sessions (board pin-sessions and isolated relay sessions — their windows
+// persist via home-session membership) and the tmuxctl control anchor
+// (recreated automatically by the daemon).
 func isLayoutHiddenSession(name string) bool {
-	return strings.HasPrefix(name, PinSessionPrefix) || name == ControlAnchorSessionName
+	return IsHiddenLinkSession(name) || name == ControlAnchorSessionName
 }
 
 // ListLayoutSessions returns every user-facing session on the server with its
-// creation time and raw color option. Pin-sessions and the control anchor are
-// excluded. A dead/unreachable server returns an error (never an empty list).
+// creation time and raw color option. Pin-sessions, iso-sessions and the
+// control anchor are excluded. A dead/unreachable server returns an error (never an empty list).
 func ListLayoutSessions(ctx context.Context, server string) ([]LayoutSession, error) {
 	ctx, cancel := context.WithTimeout(ctx, TmuxTimeout)
 	defer cancel()
 
-	lines, err := tmuxExecServer(ctx, server, "list-sessions", "-F", layoutSessionFormat)
+	lines, err := tmuxExecList(ctx, server, "list-sessions", "-F", layoutSessionFormat)
 	if err != nil {
 		return nil, fmt.Errorf("layout list-sessions: %w", err)
 	}
@@ -169,25 +179,30 @@ func parseLayoutSessions(lines []string) []LayoutSession {
 		if err != nil {
 			continue
 		}
-		out = append(out, LayoutSession{
+		ls := LayoutSession{
 			Name:    name,
 			Created: created,
 			Color:   strings.TrimSpace(parts[2]),
-		})
+		}
+		if len(parts) >= 4 {
+			ls.AgentPreset = strings.TrimSpace(parts[3])
+		}
+		out = append(out, ls)
 	}
 	return out
 }
 
-// ListLayoutWindows returns every window on the server keyed to its non-pin
-// owning session, deduplicated by window id. A board-pinned window is linked
-// into both its home session and its `_rk-pin-*` pin-session, so `list-windows
-// -a` surfaces it once per link; pin/anchor rows are skipped and the first
-// remaining occurrence wins. A dead/unreachable server returns an error.
+// ListLayoutWindows returns every window on the server keyed to its non-hidden
+// owning session, deduplicated by window id. A pinned or isolated window is
+// linked into both its home session and its `_rk-pin-*`/`_rk-iso-*` session, so
+// `list-windows -a` surfaces it once per link; hidden-session rows are skipped
+// and the first remaining occurrence wins. A dead/unreachable server returns an
+// error.
 func ListLayoutWindows(ctx context.Context, server string) ([]LayoutWindow, error) {
 	ctx, cancel := context.WithTimeout(ctx, TmuxTimeout)
 	defer cancel()
 
-	lines, err := tmuxExecServer(ctx, server, "list-windows", "-a", "-F", layoutWindowFormat)
+	lines, err := tmuxExecList(ctx, server, "list-windows", "-a", "-F", layoutWindowFormat)
 	if err != nil {
 		return nil, fmt.Errorf("layout list-windows: %w", err)
 	}
@@ -206,7 +221,7 @@ func ListLayoutWindow(ctx context.Context, server, windowID string) (win LayoutW
 	ctx, cancel := context.WithTimeout(ctx, TmuxTimeout)
 	defer cancel()
 
-	lines, err := tmuxExecServer(ctx, server, "list-windows", "-a",
+	lines, err := tmuxExecList(ctx, server, "list-windows", "-a",
 		"-F", layoutWindowFormat, "-f", "#{==:#{window_id},"+windowID+"}")
 	if err != nil {
 		return LayoutWindow{}, false, fmt.Errorf("layout list-windows: %w", err)
@@ -226,13 +241,36 @@ func ListLayoutPanesForWindow(ctx context.Context, server, windowID string) ([]L
 	ctx, cancel := context.WithTimeout(ctx, TmuxTimeout)
 	defer cancel()
 
-	lines, err := tmuxExecServer(ctx, server, "list-panes", "-a",
+	lines, err := tmuxExecList(ctx, server, "list-panes", "-a",
 		"-F", layoutPaneFormat, "-f", "#{==:#{window_id},"+windowID+"}")
 	if err != nil {
 		return nil, fmt.Errorf("layout list-panes: %w", err)
 	}
 	return parseLayoutPanes(lines)[windowID], nil
 }
+
+// Positional field indices (0-based) of layoutWindowFormat, derived from
+// MaxWebTabs so a cap raise stays a one-line change. The format spells
+// layoutWindowFixedPrefix fixed fields, the MaxWebTabs URL slots, the
+// MaxWebTabs parallel root slots, then the trailing fields below, with the
+// legacy note always LAST (its free-text tail is rejoined by
+// parseLayoutWindows).
+const (
+	layoutWindowFixedPrefix      = 8
+	layoutWindowRootsField       = layoutWindowFixedPrefix + MaxWebTabs
+	layoutWindowWebActiveField   = layoutWindowFixedPrefix + 2*MaxWebTabs
+	layoutWindowCodeRootField    = layoutWindowWebActiveField + 1
+	layoutWindowMarkerField      = layoutWindowWebActiveField + 2
+	layoutWindowRoleField        = layoutWindowWebActiveField + 3
+	layoutWindowFlairField       = layoutWindowWebActiveField + 4
+	layoutWindowOwnerField       = layoutWindowWebActiveField + 5
+	layoutWindowNoteField        = layoutWindowWebActiveField + 6
+	layoutWindowAgentPresetField = layoutWindowWebActiveField + 7
+	layoutWindowLegacyNoteField  = layoutWindowWebActiveField + 8
+	// layoutWindowFullFields is the field count of a complete current-format
+	// line; a shorter line is a pre-16-slot capture (see legacyWebTabSlots).
+	layoutWindowFullFields = layoutWindowLegacyNoteField + 1
+)
 
 // parseLayoutWindows parses layoutWindowFormat lines, skipping hidden-session
 // rows and malformed lines, deduplicating by window id (first non-hidden
@@ -267,56 +305,82 @@ func parseLayoutWindows(lines []string) []LayoutWindow {
 			Layout:   strings.TrimSpace(parts[5]),
 			Color:    strings.TrimSpace(parts[6]),
 		}
-		// Field 8 (@rk_win_layout) is optional — absent on older captures.
-		if len(parts) >= 8 {
-			win.RkLayout = strings.TrimSpace(parts[7])
+		// The @rk_win_layout field is optional — absent on older captures.
+		if len(parts) >= layoutWindowFixedPrefix {
+			win.RkLayout = strings.TrimSpace(parts[layoutWindowFixedPrefix-1])
 		}
-		// Fields 9..16 are the dense @rk_win_web_<n> slots (a shorter line
-		// carries only its leading slots); fields 17..24 their parallel roots
-		// ("" where the slot has no root).
-		if len(parts) > 8 {
-			end := min(16, len(parts))
-			win.WebTabs = denseWebTabs(parts[8:end])
+		// A line shorter than a full current-format line is a pre-16-slot
+		// capture: parse it with the 8-slot-era offsets (legacyWebTabSlots) so
+		// its root block and trailing fields land where that format put them —
+		// sparse legacy lines read tolerantly either way, but a fully-populated
+		// legacy line's roots otherwise misread as extra URL slots.
+		slots, full := MaxWebTabs, len(parts) >= layoutWindowFullFields
+		if !full {
+			slots = legacyWebTabSlots
 		}
-		if len(parts) >= 24 {
+		rootsField := layoutWindowFixedPrefix + slots
+		webActiveField := layoutWindowFixedPrefix + 2*slots
+		// The URL slots are dense @rk_win_web_<n> fields (a shorter line
+		// carries only its leading slots); their parallel roots follow the URL
+		// slots ("" where the slot has no root).
+		if len(parts) > layoutWindowFixedPrefix {
+			end := min(rootsField, len(parts))
+			win.WebTabs = denseWebTabs(parts[layoutWindowFixedPrefix:end])
+		}
+		if len(parts) >= webActiveField {
 			for i := range win.WebTabs {
-				win.WebRoots = append(win.WebRoots, strings.TrimSpace(parts[16+i]))
+				win.WebRoots = append(win.WebRoots, strings.TrimSpace(parts[rootsField+i]))
 			}
 		}
 		var activeRaw string
-		if len(parts) >= 25 {
-			activeRaw = parts[24]
+		if len(parts) > webActiveField {
+			activeRaw = parts[webActiveField]
 		}
 		win.WebActive = clampWebActive(activeRaw, len(win.WebTabs))
-		if len(parts) >= 26 {
-			win.CodeRoot = strings.TrimSpace(parts[25])
+		if len(parts) > webActiveField+1 {
+			win.CodeRoot = strings.TrimSpace(parts[webActiveField+1])
 		}
-		// Field 27 (@rk_win_marker) is optional — absent on older captures.
-		if len(parts) >= 27 {
-			win.Marker = NormalizeMarker(strings.TrimSpace(parts[26]))
+		// @rk_win_marker is optional — absent on older captures.
+		if len(parts) > webActiveField+2 {
+			win.Marker = NormalizeMarker(strings.TrimSpace(parts[webActiveField+2]))
 		}
-		// Field 28 (@rk_win_role) is optional — absent on older captures.
-		if len(parts) >= 28 {
-			win.Role = strings.TrimSpace(parts[27])
+		// @rk_win_role is optional — absent on older captures.
+		if len(parts) > webActiveField+3 {
+			if r, err := validate.ParseStoredRole(strings.TrimSpace(parts[webActiveField+3])); err == nil {
+				win.Role = r
+			}
 		}
-		// Field 29 (@rk_win_flair) is optional — absent on older captures.
-		if len(parts) >= 29 {
-			win.Flair = strings.TrimSpace(parts[28])
+		// @rk_win_flair is optional — absent on older captures.
+		if len(parts) > webActiveField+4 {
+			if f, err := validate.ParseFlair(strings.TrimSpace(parts[webActiveField+4])); err == nil {
+				win.Flair = f
+			}
 		}
-		// Field 30 (@rk_win_owner) is optional — absent on older captures.
-		if len(parts) >= 30 {
-			win.Owner = strings.TrimSpace(parts[29])
+		// @rk_win_owner is optional — absent on older captures.
+		if len(parts) > webActiveField+5 {
+			if o, err := validate.ParseOwner(strings.TrimSpace(parts[webActiveField+5])); err == nil {
+				win.Owner = o
+			}
 		}
-		// Field 31 (@rk_win_note) is optional — absent on older captures. A
-		// strict single field (write-side validation strips control chars).
-		if len(parts) >= 31 {
-			win.Note = parts[30]
+		// @rk_win_note is optional — absent on older captures. A strict single
+		// field (write-side validation strips control chars).
+		if len(parts) > webActiveField+6 {
+			win.Note = parts[webActiveField+6]
+		}
+		// @rk_win_agent_preset rides full-format lines only: a shorter capture
+		// predates it and its legacy note sits where this field would.
+		legacyNoteField := webActiveField + 7
+		if full {
+			if len(parts) > webActiveField+7 {
+				win.AgentPreset = strings.TrimSpace(parts[webActiveField+7])
+			}
+			legacyNoteField = webActiveField + 8
 		}
 		// The legacy note is optional and LAST: free text, so its tail is
 		// rejoined to survive tabs inside the value. It fills in only when the
 		// new note field came back empty (dual-read; mirrors parseWindows).
-		if win.Note == "" && len(parts) >= 32 {
-			win.Note = strings.Join(parts[31:], listDelim)
+		if win.Note == "" && len(parts) > legacyNoteField {
+			win.Note = strings.Join(parts[legacyNoteField:], listDelim)
 		}
 		out = append(out, win)
 	}
@@ -331,7 +395,7 @@ func ListLayoutPanes(ctx context.Context, server string) (map[string][]LayoutPan
 	ctx, cancel := context.WithTimeout(ctx, TmuxTimeout)
 	defer cancel()
 
-	lines, err := tmuxExecServer(ctx, server, "list-panes", "-a", "-F", layoutPaneFormat)
+	lines, err := tmuxExecList(ctx, server, "list-panes", "-a", "-F", layoutPaneFormat)
 	if err != nil {
 		return nil, fmt.Errorf("layout list-panes: %w", err)
 	}

@@ -9,7 +9,12 @@
 // name collides with it.
 package mcp
 
-import "time"
+import (
+	"rk/internal/layoutspec"
+	"time"
+
+	"rk/internal/tmux"
+)
 
 // ToolTimeoutCap bounds every tool call's subprocess (docs/specs/mcp.md
 // § Timeout contract: desktop MCP clients time out well under a minute). A row
@@ -103,7 +108,10 @@ type Row struct {
 // neverTools are command paths that MUST NOT gain a policy row
 // (docs/specs/mcp.md § Never tools). Matched as a prefix of a row's Path, so
 // "daemon" covers every daemon member. Tier-two verbs are not listed — they
-// are simply not seeded yet.
+// are simply not seeded yet. Bare `skill` is a never-tool too (the core bundle
+// is already the server's instructions), but `skill <topic>` is skill_topic,
+// so the rule is held by that row's REQUIRED topic input rather than by a path
+// prefix here.
 var neverTools = []string{
 	"serve",
 	"daemon",
@@ -117,7 +125,6 @@ var neverTools = []string{
 	"completion",
 	"shell-init",
 	"help-dump",
-	"skill",
 	"role",
 	"tutorial",
 	"cron tick",
@@ -153,7 +160,7 @@ func intPtr(n int) *int { return &n }
 // statusDescription overrides `status`'s Cobra help because the verb
 // hard-codes the runkit server and its help does not say so — terminal prose
 // that would mislead a model (docs/specs/mcp.md § Policy table rules).
-const statusDescription = "Session summary of the `runkit` tmux server only (the verb takes no server flag); use `sessions`/`panes` for any other server."
+const statusDescription = "Session summary of the `runkit` tmux server only (the verb takes no server flag); use `inventory` to discover all live servers or `sessions`/`panes` for a named server."
 
 // sendDescription overrides `mux send`'s Cobra help for the model: it names
 // the receipt's fields and keeps the load-bearing caveat — `delivered` is the
@@ -198,9 +205,31 @@ var operatorTemplateIDs = []string{
 const operatorRequestDescription = "Hand the server's operator agent a templated work item through run-kit's operator-request lane (the same closed registry the dashboard's operator actions use). Window-scoped templates (fix-tab-name, annotate-tab, user-message) REQUIRE `window`; every other template is server-scoped and REJECTS it. `text` is accepted only by spawn-task, find-discussion, and user-message; `session` only by update-annotations. A busy operator queues the request and the result reports `queued:true` — the work is not lost, it drains when the operator goes idle (user-message skips the gate and is never queued). whats-stuck refuses when nothing on the server is waiting. The verb's `--list` is the source of truth for the template set and its flags."
 
 // snapshotListDescription overrides `mux snapshot list`'s Cobra help: the verb
-// has no Long of its own, and the parent's help describes the unexposed
-// show/restore subcommands (docs/specs/mcp.md § Policy table rules).
-const snapshotListDescription = "List layout-recovery snapshots of tmux servers, newest first. Each row is {server, taken_at, died_at, audited_kill, sessions, windows, history_count}; died_at is null for a live server and set on a died tombstone. `show` and `restore` are not exposed."
+// has no Long of its own, and the parent's help is terminal prose about the
+// whole family (docs/specs/mcp.md § Policy table rules).
+const snapshotListDescription = "List layout-recovery snapshots of tmux servers, newest first. Each row is {server, taken_at, died_at, audited_kill, sessions, windows, history_count}; died_at is null for a live server and set on a died tombstone. A live row whose server is missing from `inventory` died together with the daemon (an update or restart). Drill into one with `snapshot_show`; recreate a dead one with `snapshot_restore`."
+
+// snapshotShowDescription overrides `mux snapshot show`'s Cobra help, whose
+// one-line Short leaves out what a model needs: the history selector and that
+// the command is the only record of what each pane ran.
+const snapshotShowDescription = "Print one tmux server's stored layout snapshot as text: sessions, windows, and each pane's working directory and former command in brackets (`[claude]` marks an agent to resume). Touches no tmux. `at` selects a history or tombstone entry by unix timestamp (default: the latest)."
+
+// snapshotRestoreDescription overrides `mux snapshot restore`'s Cobra help:
+// its Long suggests `claude -c` per agent window, which resumes the wrong
+// conversation when two agents shared a directory, and it cannot point at the
+// agent procedure.
+const snapshotRestoreDescription = "Recreate a DEAD tmux server's layout from its snapshot: sessions and windows with their original names and indexes, panes as fresh shells at the recorded working directories, and run-kit window options. Nothing is relaunched; the text report names each window's former command (`was running: claude`). Refuses, touching nothing, when the server is alive with sessions. `at` restores a history or tombstone entry (default: the latest). Resuming the agents is a separate procedure: read it with skill_topic(topic: restore) before calling this."
+
+// skillTopicIDs is the shipped topic-page set, mirrored here because
+// internal/mcp cannot import the cmd/rk main package that embeds the pages.
+// cmd/rk's TestSkillTopicEnumMatchesTopics pins it to skillTopicNames(); a
+// topic added without the mirror fails the build. The reserved `topics`
+// enumeration is not a page and stays out.
+var skillTopicIDs = []string{"change", "code", "cron", "display", "gui", "messaging", "mux", "operator", "restore", "tutorial"}
+
+// skillTopicDescription overrides `skill`'s Cobra help, which documents the
+// bare core bundle and `topics` (neither is reachable through this row).
+const skillTopicDescription = "Read one HexoKit skill topic page (static markdown, identical on every call). This server's instructions are the core skill bundle; its Topics list points at pages as `rk skill <topic>`, and over MCP this tool returns the same page. `restore` is the procedure for bringing tmux servers and their agents back after an update or restart killed them."
 
 // guiShotDescription overrides `gui shot`'s Cobra help because its Long
 // promises "the absolute path on stdout" (true only without --json) and names
@@ -215,9 +244,10 @@ const goDurationPattern = `^[0-9]+(ns|us|µs|ms|s|m|h)([0-9]+(ns|us|µs|ms|s|m|h
 // model on these rows (docs/specs/mcp.md § Policy table rules).
 const (
 	notifyDescription    = "Send a Web Push notification to the daemon's subscribed devices. Fail-silent by contract: the exit code is always 0, so the receipt's `delivered` field is the verdict — delivered:false (daemon unreachable, non-2xx, timeout) is NOT a tool error."
-	riffDescription      = "Spawn a worktree + tmux window + agent pane set (optionally a named preset from the repo's fab/project/config.yaml). Over MCP `server` and `repo` are REQUIRED (the executor strips $TMUX and its cwd is not the repo): `server` is the tmux server label, `repo` an absolute path that must be the git toplevel, `session` (=S exact form) defaults to the server's current session. `skill` items are slash commands (e.g. /fab-discuss) rendered for the resolved provider; repeatable, one pane per item in order. `--cmd` (shell panes) is NOT available over MCP. The receipt's `windows[]` entries carry id/name/panes/worktree/branch; panes[0] is the task pane."
-	newWindowDescription = "Open a new idle window (no command form over MCP) in the target session and return {session, window_id, pane_id}. `session` takes the =S exact form; without it the window lands in the caller's current session inside tmux, else the target server's current session. `cwd` sets the window's working directory."
-	operatorDescription  = "Open (or ensure) the server's operator tab — a per-server singleton running the operator-tier agent. Idempotent: `created:false` means an operator already existed on that server (nothing is duplicated). Over MCP `server` is REQUIRED (the executor strips $TMUX). `workers` sets FAB_AGENT_WORKERS for the launched agent."
+	riffDescription      = "Spawn a worktree + tmux window + agent pane set (optionally a named riff preset — run-kit's `riff_presets`: built-ins `discuss`, `incognito`, `blank`, plus user additions in ~/.config/hexokit/config.yaml). Over MCP `server` and `repo` are REQUIRED (the executor strips $TMUX and its cwd is not the repo): `server` is the tmux server label, `repo` an absolute path that must be the git toplevel, `session` (=S exact form) defaults to the server's current session. `skill` items are slash commands (e.g. /fab-discuss) rendered for the resolved provider; repeatable, one pane per item in order. `--cmd` (shell panes) is NOT available over MCP. The receipt's `windows[]` entries carry id/name/panes/worktree/branch; panes[0] is the task pane."
+	newWindowDescription = "Open a new idle window (no command form over MCP) in the target session and return {session, session_rung, window_id, pane_id} — `session_rung` says why that session was chosen. `session` takes the =S exact form; without it the window lands in the caller's current session inside tmux (an _rk-* infrastructure caller instead picks a user session: sole user, else the one rooted at cwd's main worktree, else the most attached), else the target server's current session — over MCP the executor strips $TMUX, so that server rung is what applies. `cwd` sets the window's working directory."
+	newServerDescription = "Create a detached tmux server with one session named `name`. Returns {report:created, server, ephemeral}. A live name collision refuses without changing that server; this tool is not idempotent. For a durable large change leave ephemeral false, then call operator with the returned server and an explicit repository dir. ephemeral:true opts the server into scratch cleanup and out of layout snapshots. No daemon dependency; no command or inherited server input."
+	operatorDescription  = "Open (or ensure) the server's operator tab — a per-server singleton running the operator-tier agent. Idempotent: `created:false` means an operator already existed on that server (nothing is duplicated or relocated). Over MCP `server` is REQUIRED (the executor strips $TMUX). `dir` is an absolute existing directory for a new operator, normally the repository or integration worktree; it also selects repo-local agent configuration. Without dir the CLI uses the recorded server directory, then home, never the MCP process cwd. A new operator's receipt includes dir and dir_rung; an existing operator omits them, so verify its pane cwd with inventory before handing off work. The receipt confirms creation, not boot readiness or kickoff delivery; inspect inventory/capture before handoff. The 45s MCP cap can expire during the CLI's longer kickoff wait; inspect before retrying. `workers` sets FAB_AGENT_WORKERS for the launched agent."
 	cronAddDescription   = "Schedule a prompt for an agent on a tmux server. The prompt is TEXT TYPED INTO AN AGENT at fire time, never a command. Exactly ONE schedule input (every | idle_every | backoff | cron) and exactly ONE of role / pane / session are required (the verb enforces both and rejects a bad combination). The receipt carries {id, name, schedule, target} — the id feeds cron_mute/cron_rm."
 	guiExecDescription   = "Start a GUI program on the rk desktop's display. ALWAYS detached: the receipt is the started {pid, display}, not the command's output. `command` is resolved on PATH; `args` are its argv (dash-prefixed values are safe — they follow a literal `--`). Pair with gui_status (is the desktop up?) and gui_shot (screenshot) to observe the result."
 	killDescription      = "Kill a pane, gated on the pane's agent state and server protection: a pane whose agent is active or waiting (a pending human question) is REFUSED, as is any pane on a protected server — a refusal arrives as the verb's error. There is NO force path over MCP. `target` is %N (pane), @N (window — resolves to its agent pane), or =session:window (exact)."
@@ -232,7 +262,9 @@ const (
 // route bodies (show) and {board, window, orderKey?} receipts
 // (pin/unpin/reorder), and the thirteen mutating W2c rows (notify…cron_mute)
 // ride the --json envelope their verbs emit (new_window and code_exec are
-// bare-JSON until the envelope lands on those verbs).
+// bare-JSON until the envelope lands on those verbs). The three text rows are
+// the recovery pair snapshot_show/snapshot_restore (their verbs have no
+// --json yet) and skill_topic, whose result is a markdown page by nature.
 var Table = []Row{
 	{
 		Tool: "sessions", Path: "mux sessions",
@@ -243,6 +275,17 @@ var Table = []Row{
 	{
 		Tool: "panes", Path: "mux panes",
 		Args:        []Arg{serverArg, jsonLiteral},
+		Result:      ResultJSON,
+		Annotations: readOnlyAnn,
+	},
+	{
+		Tool: "inventory", Path: "mux inventory",
+		Args: []Arg{
+			{Name: "server", Flag: "-L", Type: ArgString, Pattern: `^[A-Za-z0-9_-]{1,64}$`, Description: "One tmux server to inspect; omitted discovers all live servers"},
+			{Name: "agents_only", Flag: "--agents-only", Type: ArgBoolean},
+			{Name: "limit", Flag: "--limit", Type: ArgInteger, Minimum: intPtr(1), Maximum: intPtr(5000), Default: "500"},
+			jsonLiteral,
+		},
 		Result:      ResultJSON,
 		Annotations: readOnlyAnn,
 	},
@@ -411,6 +454,37 @@ var Table = []Row{
 		Description: snapshotListDescription,
 	},
 	{
+		// The server is the positional (the family rejects an inherited -L);
+		// the pattern mirrors ValidateServerName like snapshot_list's filter.
+		Tool: "snapshot_show", Path: "mux snapshot show",
+		Args: []Arg{
+			{
+				Name: "server", Positional: 1, Type: ArgString, Required: true,
+				Pattern:     `^[a-zA-Z0-9_-]{1,64}$`,
+				Description: "The tmux server whose snapshot to print",
+			},
+			{Name: "at", Flag: "--at", Type: ArgInteger, Minimum: intPtr(0)},
+		},
+		Result:      ResultText,
+		Annotations: readOnlyAnn,
+		Description: snapshotShowDescription,
+	},
+	{
+		// Topic is required: bare `rk skill` is the core bundle, already the
+		// server's instructions (docs/specs/mcp.md § Never tools).
+		Tool: "skill_topic", Path: "skill",
+		Args: []Arg{
+			{
+				Name: "topic", Positional: 1, Type: ArgString, Required: true,
+				Enum:        skillTopicIDs,
+				Description: "The topic page to read",
+			},
+		},
+		Result:      ResultText,
+		Annotations: readOnlyAnn,
+		Description: skillTopicDescription,
+	},
+	{
 		// max_width is the only exposed input: --scale is float64 and --window
 		// uint64 (both outside the drift guard's type set), and --out is a
 		// filesystem path outside the target rule.
@@ -448,8 +522,8 @@ var Table = []Row{
 				Description: "Absolute path of the repo to spawn from; must be the git toplevel"},
 			{Name: "session", Flag: "--session", Type: ArgString, Pattern: `^=.+$`,
 				Description: "Session the window is created in (=S exact form; default: the server's current session)"},
-			{Name: "preset", Positional: 1, Type: ArgString,
-				Description: "Named preset from the repo's fab/project/config.yaml"},
+			{Name: "riff_preset", Positional: 1, Type: ArgString,
+				Description: "Named riff preset from run-kit's riff_presets (built-ins: discuss, incognito, blank, plus user additions/overrides in ~/.config/hexokit/config.yaml)"},
 			{Name: "skill", Flag: "--skill", Type: ArgStringArray,
 				Description: "Slash command for a pane (repeatable, one pane per item in order; a bare item launches a blank agent)"},
 			{Name: "layout", Flag: "--layout", Type: ArgString},
@@ -460,6 +534,35 @@ var Table = []Row{
 		Result:      ResultJSON,
 		Annotations: Annotations{},
 		Description: riffDescription,
+	},
+	{
+		Tool: "new_server", Path: "mux new",
+		Args: []Arg{
+			{Name: "ephemeral", Flag: "--ephemeral", Type: ArgBoolean},
+			jsonLiteral,
+			{Literal: "--"},
+			{Name: "name", Positional: 1, Type: ArgString, Required: true, Pattern: `^[A-Za-z0-9_-]{1,64}$`,
+				Description: "Unique tmux server label (1-64 letters, digits, underscores or hyphens)"},
+		},
+		Result:      ResultJSON,
+		Annotations: Annotations{},
+		Description: newServerDescription,
+	},
+	{
+		// Not destructive: the verb refuses a server alive with sessions, so
+		// it only ever creates. Not idempotent: a repeat call refuses rather
+		// than converging.
+		Tool: "snapshot_restore", Path: "mux snapshot restore",
+		Args: []Arg{
+			{
+				Name: "server", Positional: 1, Type: ArgString, Required: true,
+				Pattern:     `^[a-zA-Z0-9_-]{1,64}$`,
+				Description: "The dead tmux server to recreate from its snapshot",
+			},
+			{Name: "at", Flag: "--at", Type: ArgInteger, Minimum: intPtr(0)},
+		},
+		Result:      ResultText,
+		Description: snapshotRestoreDescription,
 	},
 	{
 		Tool: "new_window", Path: "tab new",
@@ -481,6 +584,8 @@ var Table = []Row{
 			{Name: "server", Flag: "-L", Type: ArgString, Required: true, Pattern: `^[A-Za-z0-9_-]+$`,
 				Description: "The tmux server label whose operator to open"},
 			{Name: "workers", Flag: "--workers", Type: ArgString, Pattern: `^[A-Za-z0-9_-]+$`},
+			{Name: "dir", Flag: "--dir", Type: ArgString, Pattern: `^/`,
+				Description: "Absolute existing directory for a new operator; does not relocate an existing singleton"},
 			jsonLiteral,
 		},
 		Result:      ResultJSON,
@@ -529,15 +634,15 @@ var Table = []Row{
 			serverArg,
 			windowArg,
 			{Name: "layout", Positional: 2, Type: ArgString,
-				Description: "The layout value to set (<shape>:<surface,…>); omit for a read, or use one mutation input instead"},
-			{Name: "add", Flag: "--add", Type: ArgString, Enum: []string{"tty", "web", "code", "gui"},
-				Description: "Append a surface to the layout (grows the shape)"},
-			{Name: "rm", Flag: "--rm", Type: ArgString, Enum: []string{"tty", "web", "code", "gui"},
-				Description: "Remove a surface from the layout (collapses the shape)"},
-			{Name: "promote", Flag: "--promote", Type: ArgString, Enum: []string{"tty", "web", "code", "gui"},
+				Description: "The layout value to set — the tree form `h(tty,v(code,web))` or a legacy `<shape>:<surface,…>`; omit for a read, or use one mutation input instead"},
+			{Name: "add", Flag: "--add", Type: ArgString, Enum: layoutspec.SurfaceKinds(),
+				Description: "Add a surface (splits the last tile along its longer axis)"},
+			{Name: "rm", Flag: "--rm", Type: ArgString, Enum: layoutspec.SurfaceKinds(),
+				Description: "Remove a surface from the layout (its neighbours absorb the space)"},
+			{Name: "promote", Flag: "--promote", Type: ArgString, Enum: layoutspec.SurfaceKinds(),
 				Description: "Move a surface to slot A"},
 			{Name: "cycle", Flag: "--cycle", Type: ArgBoolean,
-				Description: "Cycle to the next same-arity shape preset"},
+				Description: "Cycle to the next template for the tile count"},
 			jsonLiteral,
 		},
 		Result:      ResultJSON,
@@ -557,12 +662,12 @@ var Table = []Row{
 			serverArg,
 			{Name: "window", Type: ArgString, Required: true, Pattern: `^@\d+$`,
 				Description: "The tab to address, by window id (@N)"},
-			{Name: "slot", Type: ArgInteger, Minimum: intPtr(1), Maximum: intPtr(8),
-				Description: "The web-tab slot (1-8); required for rm/select/mv"},
+			{Name: "slot", Type: ArgInteger, Minimum: intPtr(1), Maximum: intPtr(tmux.MaxWebTabs),
+				Description: "The web-tab slot; required for rm/select/mv"},
 			{Positional: 2, Format: "{window}[/web/{slot}]"},
 			{Name: "target", Positional: 3, Type: ArgString,
 				Description: "add's target: a URL, :port, file, or directory"},
-			{Name: "to", Positional: 4, Type: ArgInteger, Minimum: intPtr(1), Maximum: intPtr(8),
+			{Name: "to", Positional: 4, Type: ArgInteger, Minimum: intPtr(1), Maximum: intPtr(tmux.MaxWebTabs),
 				Description: "mv's destination slot"},
 			{Name: "show", Flag: "--show", Type: ArgBoolean,
 				Description: "add only: ensure the web surface is in the layout and select the tab"},

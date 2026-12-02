@@ -1,8 +1,8 @@
-# <img src="https://raw.githubusercontent.com/sahil87/run-kit/main/assets/logo.svg" alt="HexoKit logo" width="32" height="32"> HexoKit
+# <img src="https://raw.githubusercontent.com/sahil87/hexokit/main/assets/logo.svg" alt="HexoKit logo" width="32" height="32"> HexoKit
 
 > Part of [HexoKit](https://hexokit.com) — see all projects there.
 
-[![Latest release](https://img.shields.io/github/v/release/sahil87/run-kit)](https://github.com/sahil87/run-kit/releases) [![Downloads](https://img.shields.io/github/downloads/sahil87/run-kit/total)](https://github.com/sahil87/run-kit/releases) [![Stars](https://img.shields.io/github/stars/sahil87/run-kit?style=social)](https://github.com/sahil87/run-kit/stargazers)
+[![Latest release](https://img.shields.io/github/v/release/sahil87/hexokit)](https://github.com/sahil87/hexokit/releases) [![Downloads](https://img.shields.io/github/downloads/sahil87/hexokit/total)](https://github.com/sahil87/hexokit/releases) [![Stars](https://img.shields.io/github/stars/sahil87/hexokit?style=social)](https://github.com/sahil87/hexokit/stargazers)
 
 **Your tmux, in the browser and on your phone.** HexoKit is a remote console for the machine you actually work on — every tmux session and pane as a live terminal, in a sidebar, from your desk or your couch. It's the modern, terminal-native answer to the old server web-console: nothing to configure, no database, state read straight from tmux.
 
@@ -14,7 +14,9 @@ What makes it so good right now is what tends to run in those panes: **AI coding
 curl -fsSL https://hexokit.com/install | sh
 ```
 
-Installs the entire HexoKit toolkit via Homebrew, handling tap trust automatically. HexoKit relies on its sibling tools (`wt` for the riff worktree flow), so the full-toolkit install is the supported path. The formula also installs `rk` as a fully interchangeable short alias of `run-kit` — every command here works with either.
+Installs the entire HexoKit toolkit via Homebrew, handling tap trust automatically. HexoKit relies on its sibling tools (`wt` for the riff worktree flow), so the full-toolkit install is the supported path. The formula installs the `hexokit` command with `rk` as its fully interchangeable short name (`xk` and `run-kit` are aliases too) — every command here works with any of them.
+
+Install your agent CLI (Claude Code, Codex, …) before HexoKit, or run `rk agent setup` after installing one — the install wires dashboard hooks only for agent CLIs already on your `PATH`.
 
 Requires **tmux ≥ 3.4** (checked at runtime; `rk doctor` reports your version). See the [install & access guide](docs/site/install.md) for prerequisites, upgrades, and troubleshooting.
 
@@ -23,8 +25,8 @@ Requires **tmux ≥ 3.4** (checked at runtime; `rk doctor` reports your version)
 Three commands from install to a guided tour:
 
 ```bash
-rk daemon start                 # start the dashboard daemon on :3000
-open http://localhost:3000      # open the dashboard (xdg-open on Linux)
+rk daemon start                 # start the dashboard daemon on :6123
+open http://localhost:6123      # open the dashboard (xdg-open on Linux)
 
 # in a tmux session (tmux new -s work if you aren't in one):
 rk tutorial                     # guided first run — an agent walks you through the product, act by act
@@ -41,7 +43,7 @@ The new workspace appears in the sidebar; click into it to drive the agent — o
 Two optional extras:
 
 - `shll setup agent` (once per machine; run automatically at the end of a toolkit install) makes agent panes report live **busy/waiting/idle** state in the dashboard — see [Agent state](#agent-state).
-- On a Mac, the [desktop app](#desktop-app-macos) is an alternative front door: `rk desktop install`, then one **Start & connect** click replaces the `daemon start` + `open` steps.
+- The [desktop app](#desktop-app) is an alternative front door on macOS and Linux: `rk desktop install`, then one **Start & connect** click replaces the `daemon start` + `open` steps.
 
 To upgrade later, `rk update` pulls the latest version via Homebrew and restarts the daemon. Coming from the old `rk` Homebrew formula, or something failing? See the [install & access guide](docs/site/install.md) and `rk doctor`.
 
@@ -61,7 +63,7 @@ To upgrade later, `rk update` pulls the latest version via Homebrew and restarts
 
 <img alt="Desktop — terminal session with sidebar (servers, sessions, panes) and host stats" src="https://github.com/user-attachments/assets/fbbe6171-e265-424a-b3fa-1a3194de3a09" />
 
-<img alt="Desktop — driving an AI coding agent from the dashboard: boards and sessions in the sidebar, a live agent pane mid-task, host stats" src="https://raw.githubusercontent.com/sahil87/run-kit/main/docs/img/dashboard-agent-session.webp" />
+<img alt="Desktop — driving an AI coding agent from the dashboard: boards and sessions in the sidebar, a live agent pane mid-task, host stats" src="https://raw.githubusercontent.com/sahil87/hexokit/main/docs/img/dashboard-agent-session.webp" />
 
 <p>
   <img width="32%" alt="Mobile menu — drawer with servers, sessions, and panes" src="https://github.com/user-attachments/assets/1326355e-6031-4620-9ce9-355b82bf8313" />
@@ -89,29 +91,29 @@ One invocation gives you a git worktree, a tmux window inside it, and one or mor
 
 - **Pane array**: `--skill` and `--cmd` are repeatable; each occurrence adds one pane, in argv order.
 - **Layouts**: `--layout` picks `auto` (default), `tiled`, `even-*`, or `main-*`.
-- **Presets**: common pane/layout combos live in `fab/project/config.yaml` under `riff.presets.<name>`; invoke as `rk riff <name>`.
+- **Riff presets**: built-ins `discuss`, `incognito`, `blank` ship in the binary; add or override skills under `riff_presets` in `~/.config/hexokit/config.yaml`; invoke as `rk riff <name>`.
 - **Parallel**: `-N <N>` spawns N workspaces; failures roll back before exiting.
-- **wt passthrough**: flags after `--` go to `wt create` verbatim (e.g. `--base`, `--worktree-name`).
+- **wt passthrough**: flags after `--` go to `wt create` verbatim (e.g. `--base`, `--name`).
 
 ```bash
 rk riff --skill /fab-fff --cmd "just dev"       # 2 panes (agent + dev server)
-rk riff ship -N 3                               # 3 parallel 'ship' preset workspaces
+rk riff discuss -N 3                            # 3 parallel 'discuss' riff preset workspaces
 ```
 
-**Prerequisites:** must be inside a tmux session, with [`wt`](https://github.com/sahil87/wt) and the launcher (default `claude --dangerously-skip-permissions`) on `PATH`. In a fab-kit project, the launcher is resolved per-project through `fab agent` (the `providers` / `agent` tables in `fab/project/config.yaml`) — point it at any agent CLI, or any command at all.
+**Prerequisites:** must be inside a tmux session and a git repository (or pass `--repo <path>`), with [`wt`](https://github.com/sahil87/wt) and the launcher (default `claude --dangerously-skip-permissions`) on `PATH`. The launcher is resolved through [`gig`](https://github.com/sahil87/gig) (`gig who session --json`), which owns the agent CLI definitions, roles and presets — point it at any agent CLI it defines.
 
 See the [riff guide](docs/site/workflows.md) for the full reference.
 
 ## `rk serve` — the HTTP server
 
-Start the HTTP server in the foreground. Configurable via `RK_HOST` (default `127.0.0.1`) and `RK_PORT` (default `3000`).
+Start the HTTP server in the foreground. Configurable via `RK_HOST` (default `127.0.0.1`) and `RK_PORT` (default `6123`). The port also has a durable home: set `port: 4000` in `~/.config/hexokit/config.yaml` and run `rk daemon restart` — `RK_PORT` still wins when set (precedence: default 6123 < config.yaml < `RK_PORT`).
 
 ```bash
-rk serve                                # foreground on 127.0.0.1:3000
+rk serve                                # foreground on 127.0.0.1:6123
 RK_HOST=0.0.0.0 RK_PORT=8080 rk serve   # bind all interfaces, port 8080
 ```
 
-To run it in the background, use the `rk daemon` subcommands (`start`, `restart`, `stop`, `status`). The daemon runs in its own dedicated tmux server (`rk-daemon`), completely separate from your sessions; restarts are idempotent kill-and-restart with no polling loop or signal files. Restart the daemon and everything you're running keeps running — the console reconnects automatically.
+To run it in the background, use the `rk daemon` subcommands (`start`, `restart`, `stop`, `status`). The daemon runs in its own dedicated tmux server (`rk-daemon`), completely separate from your sessions; restarts are idempotent kill-and-restart with no polling loop or signal files. Restart the daemon and everything you're running keeps running — the console reconnects automatically. To have the OS start it once at boot, run `rk daemon autostart on` — see [Start at boot](docs/site/install.md#start-at-boot).
 
 The daemon also manages a **code-server** beside it, powering the dashboard's `code` lens — a full editor at the window's git root, served same-origin behind `/code/`. It installs itself on first daemon start (or `rk code-server install`); a code-server you installed yourself is respected and never touched. Details in the [install & access guide](docs/site/install.md#code-server-the-code-lens).
 
@@ -124,7 +126,7 @@ Each window in the sidebar, dashboard, and pane panel carries a single **status 
 - **Overlays = additive flags**: a small **red center** flags a failed review/review-pr — inside the ring at rest, or as a **bullseye** (dark gap ring) over a solid while a rework agent is live; a **yellow halo** means an agent is waiting on you; a neutral **underbar** beneath the dot (sidebar row only) means the window is on the fab operator's watchlist.
 - **PR glyph** (right edge): the branch's PR on GitHub — green open · yellow checks running · red failing · purple merged · gray draft. The dot never renders PR state.
 
-![StatusDot compositional reference](https://raw.githubusercontent.com/sahil87/run-kit/main/docs/img/status-dot-reference.svg)
+![StatusDot compositional reference](https://raw.githubusercontent.com/sahil87/hexokit/main/docs/img/status-dot-reference.svg)
 
 See the [status dot reference](docs/site/status-dot.md) for the full legend, the per-state rendering, and the design rationale.
 
@@ -142,11 +144,11 @@ It delegates the hook install to `rk agent setup`, which shows the settings diff
 
 The setup installs agent-harness hooks into your user-global agent configs — Claude Code, Codex, Gemini CLI, GitHub Copilot CLI, Kimi Code, OpenCode, and Antigravity CLI, each wired when its binary is on `PATH` — that stamp a `@rk_pane_agent_state` tmux pane option on lifecycle events. Each hook is a thin wrapper delegating to `rk agent hook`, so hook fixes ship in the binary and track `rk update` — no settings changes, no session restarts. Hooks work for any session, in any repo, under any workflow; re-running the setup is idempotent and never touches your other hooks. Until it's run (and agent sessions are restarted), agent state shows `—`. Codex additionally needs its native trust review: open `codex` and trust the HexoKit entries via `/hooks`.
 
-The per-harness capability matrix (verified versions, event mappings, transcript support, honest gaps) lives in the [agent hook integrations guide](docs/site/agent-hooks.md); the cross-repo convention is documented in [`docs/specs/agent-state.md`](https://github.com/sahil87/run-kit/blob/main/docs/specs/agent-state.md); upgrading from an older hook generation is covered in the [install & access guide](docs/site/install.md#upgrade).
+The per-harness capability matrix (verified versions, event mappings, transcript support, honest gaps) lives in the [agent hook integrations guide](docs/site/agent-hooks.md); the cross-repo convention is documented in [`docs/specs/agent-state.md`](https://github.com/sahil87/hexokit/blob/main/docs/specs/agent-state.md); upgrading from an older hook generation is covered in the [install & access guide](docs/site/install.md#upgrade).
 
 ## The operator — one agent to run the server
 
-`rk operator` opens the **operator** — a per-tmux-server singleton window running the fab-kit operator-tier agent, role-marked so the dashboard pins it. Where `rk riff` spawns workers, the operator is the coordinator you talk to: it watches the fleet, dispatches and unblocks changes, and escalates to your phone when something needs you. Requires fab-kit on `PATH`; re-running switches to the existing tab. Hand it a templated work item from the shell with `rk operator request <template>` (`--list` prints the registry; a busy operator queues the request and it drains when idle).
+`rk operator` opens the **operator** — a per-tmux-server singleton window running the operator-tier agent (resolved through fab-kit when it is installed, else the default launcher), role-marked so the dashboard pins it, with the `/operator` skill typed in (the chat skill served by `rk skill operator`; `rk agent setup` places the `/operator` pointer). Where `rk riff` spawns workers, the operator is the coordinator you talk to: it watches the fleet, dispatches and unblocks changes, and escalates to your phone when something needs you. Re-running switches to the existing tab. Hand it a templated work item from the shell with `rk operator request <template>` (`--list` prints the registry; a busy operator queues the request and it drains when idle).
 
 ## Boards — watch many panes at once
 
@@ -162,21 +164,24 @@ Some browser features (clipboard, secure context) require HTTPS. Accessing HexoK
 
 1. Enable HTTPS at [DNS > HTTPS Certificates](https://login.tailscale.com/admin/dns).
 2. Run `sudo tailscale set --operator=$USER` (one-time — lets `tailscale serve` run without sudo).
-3. Run `tailscale serve --bg http://localhost:3000`.
+3. Run `tailscale serve --bg http://localhost:6123`.
 4. Open `https://<machine>.<tailnet>.ts.net` on your phone or another laptop.
 
 For a stable custom hostname or public access via Funnel, see the [Tailscale guide](docs/site/install.md#tailscale-https).
 
-## Desktop app (macOS)
+## Desktop app
 
-A native desktop shell — an Electron window that wraps your dashboard and frees the browser-reserved `⌘` keyboard tier. Install and update it with the CLI:
+A native desktop shell — an Electron window that wraps your dashboard and frees the browser-reserved `⌘` keyboard tier. Install and update it with the CLI (macOS and Linux):
 
 ```sh
-rk desktop install    # fetch the latest release DMG, install to /Applications
+rk desktop install    # fetch the latest release and install it
 rk desktop update     # same, but a no-op when already current
+rk desktop status     # installed vs latest version (read-only)
 ```
 
-The CLI path matters: it produces a quarantine-free, digest-verified install that opens cleanly — a browser-downloaded DMG gets blocked by Gatekeeper on every install and update. The app's welcome page connects three ways: **This Mac** (one-click daemon start), **over SSH** (bootstraps HexoKit on the remote box via `rk remote`), or **a URL**. It never starts, stops, or updates anything on its own, and your tmux sessions survive every daemon action. Details and the manual fallback are in the [install & access guide](docs/site/install.md#desktop-app-macos).
+The CLI path matters: on macOS it produces a quarantine-free, digest-verified install that opens cleanly — a browser-downloaded DMG gets blocked by Gatekeeper on every install and update. On Linux it downloads the AppImage, verifies the release digest, extracts it into `~/.local/state/hexokit/desktop`, and writes a launcher entry plus a `hexokit-desktop` symlink in `~/.local/bin` (`rk desktop uninstall` removes it). Updates ship through `rk desktop update` or the app's **Restart to Update** menu item — the app never updates itself.
+
+The app's welcome page connects three ways: **This Mac / This Machine** (one-click daemon start), **over SSH** (bootstraps HexoKit on the remote box via `rk remote`), or **a URL**. It never starts, stops, or updates anything on its own, and your tmux sessions survive every daemon action. Details and the manual fallback are in the [install & access guide](docs/site/install.md#desktop-app).
 
 ## Push notifications
 
@@ -190,7 +195,7 @@ It's **fail-silent**: if the server is unreachable it exits 0 and prints nothing
 
 ## Shell completion
 
-`shll setup shell` wires tab-completion for every installed shll tool — including `run-kit` and the `rk` alias — into your rc file (zsh, bash), and runs automatically at the end of a toolkit install. Re-running is a no-op when the block is already present.
+`shll setup shell` wires tab-completion for every installed shll tool — including `hexokit` and the `rk` alias — into your rc file (zsh, bash), and runs automatically at the end of a toolkit install. Re-running is a no-op when the block is already present.
 
 Prefer wiring just this tool by hand? `rk shell-init <shell>` emits the eval-safe block on its own:
 
@@ -198,17 +203,20 @@ Prefer wiring just this tool by hand? `rk shell-init <shell>` emits the eval-saf
 eval "$(rk shell-init zsh)"   # in ~/.zshrc — also: bash, fish, powershell
 ```
 
+For zsh and bash the block also keeps the tmux guard shim (`~/.local/share/rk/shims`, installed by `rk agent setup`) first on `PATH`. See [the tmux guard and your dotfiles](docs/site/customizing-tmux.md#the-tmux-guard-and-your-dotfiles).
+
 ## Command reference
 
 | Command | What it does |
 |---------|--------------|
 | `rk riff` | Create a worktree + tmux window + agent/command pane(s). |
 | `rk tutorial` | Open the guided tour — an agent-run `tutorial` tab in this session. |
-| `rk operator` | Open the operator — the server-wide orchestrator agent tab (singleton); `request <template>` hands it a templated work item. |
+| `rk operator` | Open the operator — the server-wide orchestrator agent tab (singleton); `request <template>` hands it a templated work item; `autopilot queue|step|stop|status|rm|resume|pause` runs spawn-and-chain queues deterministically. |
 | `rk serve` | Start the HTTP server (foreground). |
-| `rk daemon` | Manage the background daemon (`start`, `restart`, `stop`, `status`). |
+| `rk daemon` | Manage the background daemon (`start`, `restart`, `stop`, `status`, `autostart on\|off\|status`). |
 | `rk status` | Show a tmux session summary. |
 | `rk url` | Print the HexoKit server URL (config-derived; a heuristic for agents, not a liveness probe). `--mcp` prints the `/mcp` MCP endpoint. |
+| `rk ports` | Print the port policy — reserved blocks, daemon default, effective port, and collision warnings (not a listing of listening ports). |
 | `rk skill` | Print the agent skill bundle — a static usage briefing for agents operating HexoKit. |
 | `rk mcp` | MCP server over stdio — an allowlisted proxy over rk verbs for chat clients with no shell on the box (Claude Desktop connector command: `ssh <box> rk mcp`). |
 | `rk notify` | Send a Web Push notification to your subscribed devices. Fail-silent. |
@@ -224,16 +232,17 @@ eval "$(rk shell-init zsh)"   # in ~/.zshrc — also: bash, fish, powershell
 | `rk board` | List boards and pin/unpin/reorder windows on the cross-server board dashboards (`show`/`pin`/`unpin`/`reorder`). Needs `rk serve` up. |
 | `rk role` | Mark or unmark the current window as the server's operator. |
 | `rk update` | Upgrade via Homebrew and restart the daemon. |
-| `rk desktop` | Install/update the macOS desktop app, quarantine-free (`install`, `update`, `status`). |
+| `rk desktop` | Install/update the desktop app on macOS and Linux (`install`, `update`, `status`, `uninstall`). |
 | `rk remote` | Use SSH-only machines as HexoKit hosts (`add`, `connect`, `list`, `status`, `disconnect`, `remove`). |
 | `rk completion` | Generate shell completion scripts (or use `rk shell-init` for eval-safe output). |
 
-Run `rk <command> --help` for full flag details, or see the [full command reference](https://shll.ai/run-kit/commands/) for every command and flag.
+Run `rk <command> --help` for full flag details, or see the [full command reference](https://hexokit.com/docs/commands/) for every command and flag.
 
 ## Troubleshooting
 
 - **`rk riff` fails with "not in a tmux session"** — riff requires `$TMUX` to be set. Start tmux first (`tmux new -s work`), then run `rk riff` inside it.
-- **`rk riff` fails with "wt not found"** — install `wt` via `shll install wt`, or install the full toolkit from [https://shll.ai](https://shll.ai).
+- **`rk riff` fails with "wt not found"** — you installed the minimal HexoKit-only set, which leaves out `wt`. Add it with `shll install wt`, or re-run `curl -fsSL https://hexokit.com/install | sh` for the full toolkit (see [https://shll.ai](https://shll.ai)).
+- **`rk riff` fails with "not inside a git repository"** — riff creates a worktree, so it needs a repo. `cd` into one, or pass `--repo <path>` naming the repo's top-level directory.
 - **Agent state shows `—` for every window** — run `shll setup agent` once on the machine, then start a fresh agent session (hooks apply to new sessions, not already-running ones). A pane sitting at a plain shell also reads `—` by design.
 - **Daemon misbehaving and a plain restart doesn't help** — `rk daemon restart --full` kills the entire rk-daemon tmux server (including the `rk-jobs`, `rk-code-server`, and `rk-remotes` sibling sessions) so the start births a genuinely fresh server, then reconnects any remote tunnels that were up. It refuses to run from a pane inside the rk-daemon server itself, where the kill would take down the invoking pane mid-restart.
 - **Anything else broken** — run `rk doctor`. It checks tmux, `wt`, the launcher binary, port availability, and prints per-dependency status.

@@ -7,7 +7,7 @@ import {
   useFocusedTerminal,
   type FocusedTerminal,
 } from "@/contexts/focused-terminal-context";
-import { ChromeProvider, useChromeState, useChromeDispatch } from "@/contexts/chrome-context";
+import { ChromeProvider, useChromeDispatch } from "@/contexts/chrome-context";
 import { useWindowStore, entryKey } from "@/store/window-store";
 import type { UploadedFile } from "@/hooks/use-file-upload";
 import { stubMatchMedia } from "@/test-utils/match-media";
@@ -21,14 +21,17 @@ import {
 } from "@/lib/compose-draft-store";
 import {
   consumeComposeStripFocusOnOpen,
+  dispatchComposeStripAttach,
   focusComposeStrip,
   isComposeStripFocused,
   openComposeRecall,
   setComposeStripFocused,
 } from "@/lib/compose-strip-events";
+import { useKeybindings } from "@/hooks/use-keybindings";
+import { chordHintFor } from "@/lib/keybindings";
 import { BottomBar } from "./bottom-bar";
 import { ApiError, type WindowSendMode } from "@/api/client";
-import { dismissOperatorChatChip, setOperatorChatSubject } from "@/lib/operator-console";
+import { dismissOperatorChatChip, setOperatorChatSubject } from "@/lib/quake-terminal";
 
 // The strip's only router use is the context chip's back-navigation; no
 // RouterProvider is mounted in these tests.
@@ -163,6 +166,10 @@ describe("ComposeStrip", () => {
     // real hydration so a leftover draft from a prior test never bleeds in.
     localStorage.clear();
     hydrateComposeDrafts();
+    // The surface always mounts; the preference picks expanded vs. tongue.
+    // These tests exercise the expanded body, so seed the preference ON after
+    // the clear (ChromeProvider reads it at mount).
+    localStorage.setItem("hexokit-compose-strip", "true");
     // Same for the sibling sent-history store — a leftover history would make
     // an ↑ recall in a fresh test see a prior test's sends.
     hydrateComposeSentHistory();
@@ -200,11 +207,21 @@ describe("ComposeStrip", () => {
     localStorage.clear();
   });
 
-  it("renders a disabled 'no target' state when nothing is focused", () => {
+  it("renders the inert no-target tongue when nothing is focused (preference on)", () => {
     render(<Harness focus={null} />);
-    expect(screen.getByTestId("compose-strip-target").textContent).toBe("no target");
-    expect(input().disabled).toBe(true);
-    expect(sendBtn().disabled).toBe(true);
+    const tongue = screen.getByTestId("compose-tongue");
+    expect(tongue).toHaveAttribute("data-state", "no-target");
+    expect(tongue).toHaveAttribute("role", "status");
+    expect(tongue).toHaveTextContent("No focused terminal — click a pane to target it");
+    // Inert: no button, no chord hint, and none of the dead controls the old
+    // disabled card carried.
+    expect(tongue.tagName).not.toBe("BUTTON");
+    expect(tongue.querySelector("kbd")).toBeNull();
+    expect(screen.queryByTestId("compose-strip-input")).toBeNull();
+    expect(screen.queryByTestId("compose-strip-target")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Upload file" })).toBeNull();
+    // The root still carries the strip test id + production marker.
+    expect(screen.getByTestId("compose-strip")).toHaveAttribute("data-compose-strip");
   });
 
   it("renders a text-only selection target with the frozen recipient count", () => {
@@ -382,7 +399,7 @@ describe("ComposeStrip", () => {
     render(<Harness focus={{ wsRef: makeWs().ref, containerRef: { current: null }, server: "srv", session: "sess", windowId: "@1" }} />);
     act(() => fireEvent.click(screen.getByTestId("set-focus")));
     expect(input().placeholder).toBe(
-      "Compose text — Enter inserts · Ctrl+Enter sends · ↑ history",
+      "Compose text — Enter inserts · Ctrl+Enter sends · ↑ history · Esc → terminal",
     );
   });
 
@@ -402,8 +419,16 @@ describe("ComposeStrip", () => {
     expect(input().placeholder).toBe("→ @1…");
   });
 
-  it("names the recovery action in the no-target placeholder", () => {
-    render(<Harness focus={null} />);
+  it("names the recovery action in the no-target placeholder (forced-expanded body)", () => {
+    // The body's target-less form is reachable only under `forceExpanded`
+    // (the operator page); its placeholder shares the tongue's copy constant.
+    render(
+      <ChromeProvider>
+        <FocusedTerminalProvider>
+          <ComposeStrip forceExpanded />
+        </FocusedTerminalProvider>
+      </ChromeProvider>,
+    );
     expect(input().placeholder).toBe("No focused terminal — click a pane to target it");
   });
 
@@ -697,15 +722,16 @@ describe("ComposeStrip", () => {
     // bare-Enter path there).
     expect(sendBtn().disabled).toBe(false);
     expect(sendBtn().className).toContain("border-border");
-    expect(sendBtn().className).not.toContain("border-accent-green");
+    expect(sendBtn().className).not.toContain("rk-latch-well");
     // Whitespace-only counts as empty too — enabled, still secondary.
     act(() => fireEvent.change(input(), { target: { value: "   " } }));
     expect(sendBtn().disabled).toBe(false);
     expect(sendBtn().className).toContain("border-border");
     expect(insertBtn().disabled).toBe(true);
-    // With text the green latch fill returns and Send transmits text + trailing \r.
+    // With text the latch well returns and Send transmits text + trailing \r.
     act(() => fireEvent.change(input(), { target: { value: "via send" } }));
-    expect(sendBtn().className).toContain("border-accent-green");
+    expect(sendBtn().className).toContain("rk-latch-well");
+    expect(sendBtn().className).toContain("border-border-pressed");
     expect(insertBtn().disabled).toBe(false);
     await act(async () => fireEvent.click(sendBtn()));
     expect(sendToWindowMock).toHaveBeenLastCalledWith("srv", "@1", "via send", "submit");
@@ -745,6 +771,7 @@ describe("ComposeStrip", () => {
           </FocusedTerminalProvider>
         </ChromeProvider>,
       );
+      act(() => fireEvent.click(screen.getByTestId("set-focus")));
       expect(input().getAttribute("enterkeyhint")).toBe("send");
       view.unmount();
     }
@@ -802,14 +829,16 @@ describe("ComposeStrip", () => {
         </FocusedTerminalProvider>
       </ChromeProvider>,
     );
-    // The strip textarea must not be the active element on mount.
+    // The body mounts once a target exists; its textarea must not be the
+    // active element on that plain mount.
+    act(() => fireEvent.click(screen.getByTestId("set-focus")));
     expect(document.activeElement).not.toBe(input());
   });
 
   // Focus-on-open (260801-sm6g): the off→on toggle marks the module flag;
-  // the strip's mount effect consumes it and focuses the textarea. Mirrors the
-  // real caller gating ({composeStripEnabled && <ComposeStrip/>} in app.tsx /
-  // board-page.tsx) so the toggle actually mounts/unmounts the strip.
+  // the expanded body's mount effect consumes it and focuses the textarea.
+  // The surface itself is always mounted (as in app.tsx / board-page.tsx);
+  // the toggle swaps the collapsed tongue for the expanded body.
   function ToggleHarness({ focus }: { focus: FocusedTerminal }) {
     return (
       <ChromeProvider>
@@ -823,31 +852,34 @@ describe("ComposeStrip", () => {
   // NOTE: distinct from the ×-close `GatedStrip` harness below — this one also
   // exposes the toggle itself, to drive the off→on open transition.
   function ToggleGatedStrip() {
-    const { composeStripEnabled } = useChromeState();
     const { toggleComposeStrip } = useChromeDispatch();
     return (
       <>
         <button data-testid="toggle-strip" onClick={toggleComposeStrip}>
           toggle
         </button>
-        {composeStripEnabled && <ComposeStrip />}
+        <ComposeStrip />
       </>
     );
   }
 
   it("focuses the textarea on the open transition (toggle off→on)", () => {
+    localStorage.setItem("hexokit-compose-strip", "false");
     render(<ToggleHarness focus={{ wsRef: makeWs().ref, containerRef: { current: null }, server: "srv", session: "sess", windowId: "@1" }} />);
     act(() => fireEvent.click(screen.getByTestId("set-focus")));
+    expect(screen.queryByTestId("compose-strip-input")).toBeNull();
     act(() => fireEvent.click(screen.getByTestId("toggle-strip")));
     expect(document.activeElement).toBe(input());
   });
 
   it("open in the no-target state takes no focus and clears the flag (no stale steal later)", () => {
+    localStorage.setItem("hexokit-compose-strip", "false");
     render(<ToggleHarness focus={null} />);
-    // Open with no focused terminal: the textarea is disabled — no focus.
+    // Open with no focused terminal: the no-target tongue shows, no textarea.
     act(() => fireEvent.click(screen.getByTestId("toggle-strip")));
-    expect(document.activeElement).not.toBe(input());
-    // The consume cleared the flag even though focus was declined.
+    expect(screen.queryByTestId("compose-strip-input")).toBeNull();
+    expect(screen.getByTestId("compose-tongue")).toHaveAttribute("data-state", "no-target");
+    // The tongue consumed the flag even though there was nothing to focus.
     expect(consumeComposeStripFocusOnOpen()).toBe(false);
   });
 
@@ -1213,19 +1245,20 @@ describe("ComposeStrip", () => {
     // Unmount only the pane (leave the board) — the provider + strip stay. The
     // strip must revert to the disabled "no target" state.
     rerender(<Tree paneMounted={false} />);
-    expect(screen.getByTestId("compose-strip-target").textContent).toBe("no target");
-    expect(input().disabled).toBe(true);
+    // Target gone ⇒ the wrapper swaps the body for the inert no-target tongue.
+    expect(screen.getByTestId("compose-tongue")).toHaveAttribute("data-state", "no-target");
+    expect(screen.queryByTestId("compose-strip-input")).toBeNull();
   });
 
   // ── On-strip × close button (260722-d5q7) ──────────────────────────────────
 
-  /** Mirrors the production gating (`{composeStripEnabled && <ComposeStrip />}`
-   * in app.tsx / board-page.tsx): the strip mounts only while the chrome
-   * preference is on, so clicking the header-row × (which fires the real
-   * `toggleComposeStrip` from the real ChromeProvider) unmounts it. */
+  /** Mirrors the production mount (an unconditional `<ComposeStrip />` in
+   * app.tsx / board-page.tsx): the surface stays mounted and the module forks
+   * on the chrome preference, so clicking the header-row × (which fires the
+   * real `toggleComposeStrip` from the real ChromeProvider) swaps the
+   * expanded body for the collapsed tongue. */
   function GatedStrip() {
-    const { composeStripEnabled } = useChromeState();
-    return composeStripEnabled ? <ComposeStrip /> : null;
+    return <ComposeStrip />;
   }
 
   function GatedHarness({ focus }: { focus: FocusedTerminal }) {
@@ -1242,7 +1275,7 @@ describe("ComposeStrip", () => {
   it("the header-row × closes the strip via toggleComposeStrip; the draft survives close→reopen", () => {
     // Seed the preference ON so the gated strip mounts (readComposeStrip reads
     // localStorage at provider mount).
-    localStorage.setItem("runkit-compose-strip", "true");
+    localStorage.setItem("hexokit-compose-strip", "true");
     const first = render(<GatedHarness focus={{ wsRef: makeWs().ref, containerRef: { current: null }, server: "srv", session: "sess", windowId: "@1" }} />);
     act(() => fireEvent.click(screen.getByTestId("set-focus")));
 
@@ -1250,17 +1283,19 @@ describe("ComposeStrip", () => {
     const close = screen.getByTestId("compose-strip-close");
     expect(close).toBe(screen.getByRole("button", { name: "Close compose strip" }));
 
-    // Type a draft, then close via the ×: the strip unmounts (preference off)…
+    // Type a draft, then close via the ×: the body collapses to the tongue
+    // (preference off)…
     act(() => fireEvent.change(input(), { target: { value: "before-close" } }));
     act(() => fireEvent.click(close));
-    expect(screen.queryByTestId("compose-strip")).toBeNull();
-    expect(localStorage.getItem("runkit-compose-strip")).toBe("false");
+    expect(screen.queryByTestId("compose-strip-input")).toBeNull();
+    expect(screen.getByTestId("compose-tongue")).toHaveTextContent("Compose");
+    expect(localStorage.getItem("hexokit-compose-strip")).toBe("false");
 
     // …and reopening (same toggle, e.g. the `>_` chip) restores the strip with
     // the same target's draft intact — closing is lossless, no confirmation
     // needed (drafts are keyed by target, so the same focus recalls it).
     first.unmount();
-    localStorage.setItem("runkit-compose-strip", "true");
+    localStorage.setItem("hexokit-compose-strip", "true");
     render(<GatedHarness focus={{ wsRef: makeWs().ref, containerRef: { current: null }, server: "srv", session: "sess", windowId: "@1" }} />);
     act(() => fireEvent.click(screen.getByTestId("set-focus")));
     expect(input().value).toBe("before-close");
@@ -1269,7 +1304,7 @@ describe("ComposeStrip", () => {
   it("the `a|` chip beside attach closes the strip via the same toggle path (260814-ldbs R7)", () => {
     // The opener/closer family: with the fine-pointer bottom bar gone, the
     // status bar's `a` hint opens the strip and this in-strip `a|` closes it.
-    localStorage.setItem("runkit-compose-strip", "true");
+    localStorage.setItem("hexokit-compose-strip", "true");
     render(<GatedHarness focus={{ wsRef: makeWs().ref, containerRef: { current: null }, server: "srv", session: "sess", windowId: "@1" }} />);
     act(() => fireEvent.click(screen.getByTestId("set-focus")));
 
@@ -1282,8 +1317,9 @@ describe("ComposeStrip", () => {
     ).toBeTruthy();
 
     act(() => fireEvent.click(aClose));
-    expect(screen.queryByTestId("compose-strip")).toBeNull();
-    expect(localStorage.getItem("runkit-compose-strip")).toBe("false");
+    expect(screen.queryByTestId("compose-strip-input")).toBeNull();
+    expect(screen.getByTestId("compose-tongue")).toHaveTextContent("Compose");
+    expect(localStorage.getItem("hexokit-compose-strip")).toBe("false");
   });
 
   it("the × does not steal focus (mousedown is default-prevented)", () => {
@@ -1896,9 +1932,16 @@ describe("ComposeStrip", () => {
     expect(screen.queryByTestId("compose-strip-newline")).toBeNull();
   });
 
-  it("the header returns on coarse in the disabled no-target state; the ⏎ chip stays hidden while empty", () => {
+  it("the header returns on coarse in the disabled no-target state (forced-expanded body); the ⏎ chip stays hidden while empty", () => {
     stubPointer(true);
-    render(<Harness focus={null} />);
+    // Target-less body only under `forceExpanded` (the operator page).
+    render(
+      <ChromeProvider>
+        <FocusedTerminalProvider>
+          <ComposeStrip forceExpanded />
+        </FocusedTerminalProvider>
+      </ChromeProvider>,
+    );
     expect(screen.getByTestId("compose-strip-target")).toHaveTextContent("no target");
     expect(input()).toBeDisabled();
     // The no-target state is exempt from the compact morph (it keeps the
@@ -2255,6 +2298,7 @@ describe("ComposeStrip", () => {
     // focus-on-open already focused the textarea, and no new focus event fires
     // for the still-focused element — the mount-time sync from
     // document.activeElement is what re-publishes the flag.
+    localStorage.setItem("hexokit-compose-strip", "false");
     render(
       <StrictMode>
         <ToggleHarness focus={{ wsRef: makeWs().ref, containerRef: { current: null }, server: "srv", session: "sess", windowId: "@1" }} />
@@ -2294,6 +2338,10 @@ describe("ComposeStrip window send path", () => {
     useWindowStore.setState({ entries: new Map(), ghosts: [] });
     localStorage.clear();
     hydrateComposeDrafts();
+    // The surface always mounts; the preference picks expanded vs. tongue.
+    // These tests exercise the expanded body, so seed the preference ON after
+    // the clear (ChromeProvider reads it at mount).
+    localStorage.setItem("hexokit-compose-strip", "true");
     hydrateComposeSentHistory();
     stubPointer(false);
     sendToWindowMock.mockReset();
@@ -2513,6 +2561,10 @@ describe("ComposeStrip operator chat lane", () => {
     useWindowStore.setState({ entries: new Map(), ghosts: [] });
     localStorage.clear();
     hydrateComposeDrafts();
+    // The surface always mounts; the preference picks expanded vs. tongue.
+    // These tests exercise the expanded body, so seed the preference ON after
+    // the clear (ChromeProvider reads it at mount).
+    localStorage.setItem("hexokit-compose-strip", "true");
     hydrateComposeSentHistory();
     stubPointer(false);
     setOperatorChatSubject(null);
@@ -2529,7 +2581,7 @@ describe("ComposeStrip operator chat lane", () => {
   });
 
   /** The strip focused on the operator window (@9) — the operator route's
-   *  mount — with the `?from=` origin subject stamped by the console. */
+   *  mount — with the `?from=` origin subject stamped by the quake terminal. */
   function mountOperatorRoute() {
     const ws = makeWs();
     render(<Harness focus={{ wsRef: ws.ref, containerRef: { current: null }, server: "srv", session: "_rk-operator", windowId: "@9" }} />);
@@ -2541,7 +2593,7 @@ describe("ComposeStrip operator chat lane", () => {
   it("a plain submit rides the templated chat lane at the subject window and clears the draft", async () => {
     mountOperatorRoute();
 
-    expect(screen.getByTestId("operator-console-context")).toHaveTextContent('from: @5 "origin"');
+    expect(screen.getByTestId("quake-terminal-context")).toHaveTextContent('from: @5 "origin"');
     act(() => fireEvent.change(input(), { target: { value: "check the deploy" } }));
     await act(async () => {
       fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true });
@@ -2556,7 +2608,7 @@ describe("ComposeStrip operator chat lane", () => {
   it("a dismissed chip returns the plain submit to the direct lane at the operator window", async () => {
     mountOperatorRoute();
     act(() => dismissOperatorChatChip());
-    expect(screen.queryByTestId("operator-console-context")).toBeNull();
+    expect(screen.queryByTestId("quake-terminal-context")).toBeNull();
 
     act(() => fireEvent.change(input(), { target: { value: "plain message" } }));
     await act(async () => {
@@ -2573,7 +2625,7 @@ describe("ComposeStrip operator chat lane", () => {
     act(() => fireEvent.click(screen.getByTestId("set-focus")));
     act(() => setOperatorChatSubject({ server: "srv", windowId: "@1", name: "win" }));
 
-    expect(screen.queryByTestId("operator-console-context")).toBeNull();
+    expect(screen.queryByTestId("quake-terminal-context")).toBeNull();
     act(() => fireEvent.change(input(), { target: { value: "one" } }));
     await act(async () => {
       fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true });
@@ -2611,7 +2663,7 @@ describe("ComposeStrip operator chat lane", () => {
       params: { server: "srv", window: "@5" },
       search: {},
     });
-    expect(screen.getByTestId("operator-console-context")).toBeInTheDocument();
+    expect(screen.getByTestId("quake-terminal-context")).toBeInTheDocument();
   });
 
   it("a failed templated send rides the strip's error surface and keeps the draft", async () => {
@@ -2626,5 +2678,286 @@ describe("ComposeStrip operator chat lane", () => {
     expect(addToastMock).toHaveBeenCalledTimes(1);
     expect(input().value).toBe("retry me");
     expect(sendToWindowMock).not.toHaveBeenCalled();
+  });
+});
+
+// ── Collapsed tongue (the preference-off / no-target forms) ─────────────────
+
+describe("ComposeStrip collapsed tongue", () => {
+  const FOCUS: FocusedTerminal = { wsRef: makeWs().ref, containerRef: { current: null }, server: "srv", session: "sess", windowId: "@1" };
+
+  beforeEach(() => {
+    uploadFilesMock.mockReset();
+    uploadState.uploading = false;
+    addToastMock.mockReset();
+    stubPointer(false);
+    // The preference is ON by default; the tongue is the explicit opt-out.
+    localStorage.setItem("hexokit-compose-strip", "false");
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  });
+
+  /** Exposes the registry-resolved chord the tongue must show, through the
+   *  same seam the status-bar / bottom-bar chips use. */
+  function ChordProbe() {
+    const { bindings, host } = useKeybindings();
+    return <span data-testid="chord-probe">{chordHintFor("compose-toggle", bindings, host.platform)}</span>;
+  }
+
+  function TongueHarness({ focus, forceExpanded }: { focus: FocusedTerminal; forceExpanded?: boolean }) {
+    return (
+      <ChromeProvider>
+        <FocusedTerminalProvider>
+          <FocusSetter focus={focus} />
+          <ChordProbe />
+          <ComposeStrip forceExpanded={forceExpanded} />
+        </FocusedTerminalProvider>
+      </ChromeProvider>
+    );
+  }
+
+  it("preference off + focused target ⇒ the interactive Compose tongue with the chord on a fine pointer", () => {
+    render(<TongueHarness focus={FOCUS} />);
+    act(() => fireEvent.click(screen.getByTestId("set-focus")));
+
+    const tongue = screen.getByTestId("compose-tongue");
+    expect(tongue).toBe(screen.getByRole("button", { name: "Show compose strip" }));
+    expect(tongue).toHaveAttribute("aria-expanded", "false");
+    expect(tongue).toHaveTextContent("a▏");
+    expect(tongue).toHaveTextContent("Compose");
+    // Static glyph: the caret blink means "on".
+    expect(tongue.querySelector(".rk-compose-caret")).toBeNull();
+    // The chord rides a trailing <kbd>, resolved through the registry seam.
+    const expected = screen.getByTestId("chord-probe").textContent;
+    expect(expected).not.toBe("");
+    expect(tongue.querySelector("kbd")?.textContent).toBe(expected);
+    // No expanded-body controls.
+    expect(screen.queryByTestId("compose-strip-input")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Upload file" })).toBeNull();
+    // Root keeps the strip test id + production marker.
+    expect(screen.getByTestId("compose-strip")).toHaveAttribute("data-compose-strip");
+  });
+
+  it("the tongue hides the chord on a coarse pointer", () => {
+    stubPointer(true);
+    render(<TongueHarness focus={FOCUS} />);
+    act(() => fireEvent.click(screen.getByTestId("set-focus")));
+    const tongue = screen.getByTestId("compose-tongue");
+    expect(tongue).toHaveTextContent("Compose");
+    expect(tongue.querySelector("kbd")).toBeNull();
+  });
+
+  it("clicking the tongue enables the strip, mounts the body, and focuses the textarea", () => {
+    render(<TongueHarness focus={FOCUS} />);
+    act(() => fireEvent.click(screen.getByTestId("set-focus")));
+    const tongue = screen.getByTestId("compose-tongue");
+    // Mousedown is default-prevented so the button never takes focus first.
+    let notPrevented = true;
+    act(() => {
+      notPrevented = fireEvent.mouseDown(tongue);
+    });
+    expect(notPrevented).toBe(false);
+    act(() => fireEvent.click(tongue));
+    expect(localStorage.getItem("hexokit-compose-strip")).toBe("true");
+    expect(screen.queryByTestId("compose-tongue")).toBeNull();
+    expect(document.activeElement).toBe(input());
+  });
+
+  it("off wins over no-target: with no focused terminal the tongue still reads Compose", () => {
+    render(<TongueHarness focus={null} />);
+    const tongue = screen.getByTestId("compose-tongue");
+    expect(tongue).toHaveTextContent("Compose");
+    expect(tongue).not.toHaveAttribute("data-state", "no-target");
+    expect(tongue.tagName).toBe("BUTTON");
+  });
+
+  it("forceExpanded renders the expanded body regardless of the preference and target", () => {
+    render(<TongueHarness focus={null} forceExpanded />);
+    expect(screen.queryByTestId("compose-tongue")).toBeNull();
+    // The body's own disabled no-target form (the operator page under a
+    // non-terminal tab) stays reachable through the override.
+    expect(input().disabled).toBe(true);
+    expect(screen.getByTestId("compose-strip-target").textContent).toBe("no target");
+  });
+
+  it("preference on + selection target renders the broadcast card (a target)", () => {
+    localStorage.setItem("hexokit-compose-strip", "true");
+    render(
+      <ChromeProvider>
+        <FocusedTerminalProvider>
+          <ComposeStrip selectionTarget={{ keys: ["a:@1", "b:@2"], onSend: vi.fn().mockResolvedValue(2) }} />
+        </FocusedTerminalProvider>
+      </ChromeProvider>,
+    );
+    expect(screen.queryByTestId("compose-tongue")).toBeNull();
+    expect(screen.getByTestId("compose-strip-target")).toHaveTextContent("2 selected");
+  });
+
+  it("focusComposeStrip() declines while the tongue shows (callers fall back)", () => {
+    render(<TongueHarness focus={FOCUS} />);
+    act(() => fireEvent.click(screen.getByTestId("set-focus")));
+    expect(focusComposeStrip()).toBe(false);
+  });
+
+  it("the draft survives collapse → expand through the tongue", () => {
+    localStorage.setItem("hexokit-compose-strip", "true");
+    render(<TongueHarness focus={FOCUS} />);
+    act(() => fireEvent.click(screen.getByTestId("set-focus")));
+    act(() => fireEvent.change(input(), { target: { value: "half-typed" } }));
+    act(() => fireEvent.click(screen.getByTestId("compose-strip-a-close")));
+    expect(screen.getByTestId("compose-tongue")).toHaveTextContent("Compose");
+    act(() => fireEvent.click(screen.getByTestId("compose-tongue")));
+    expect(input().value).toBe("half-typed");
+  });
+
+  it("an attachment queued while collapsed is uploaded when the body mounts", async () => {
+    uploadFilesMock.mockResolvedValueOnce([
+      { path: "/wt/.uploads/x.png", file: new File(["x"], "x.png", { type: "image/png" }) },
+    ]);
+    render(<TongueHarness focus={FOCUS} />);
+    act(() => fireEvent.click(screen.getByTestId("set-focus")));
+    // terminal-client's attachToStrip order: toggle on, then dispatch. With the
+    // tongue mounted nobody listens, so the files sit in the module queue.
+    const file = new File(["x"], "x.png", { type: "image/png" });
+    act(() => {
+      dispatchComposeStripAttach([file]);
+    });
+    expect(uploadFilesMock).not.toHaveBeenCalled();
+    act(() => fireEvent.click(screen.getByTestId("compose-tongue")));
+    // The body's mount-time drain picks the queue up.
+    expect(uploadFilesMock).toHaveBeenCalledTimes(1);
+    expect(uploadFilesMock.mock.calls[0][0]).toEqual([file]);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(input().value).toContain("/wt/.uploads/x.png");
+  });
+});
+
+// ── The one-time "on by default" notice ─────────────────────────────────────
+
+describe("ComposeStrip default-on notice", () => {
+  const FOCUS: FocusedTerminal = { wsRef: makeWs().ref, containerRef: { current: null }, server: "srv", session: "sess", windowId: "@1" };
+
+  beforeEach(() => {
+    addToastMock.mockReset();
+    stubPointer(false);
+    localStorage.clear();
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  });
+
+  function Harness({ forceExpanded }: { forceExpanded?: boolean }) {
+    return (
+      <ChromeProvider>
+        <FocusedTerminalProvider>
+          <FocusSetter focus={FOCUS} />
+          <ComposeStrip forceExpanded={forceExpanded} />
+        </FocusedTerminalProvider>
+      </ChromeProvider>
+    );
+  }
+
+  it("fires exactly one info toast when the default put the strip on screen, and writes the sentinel first", () => {
+    render(<Harness />);
+    // No stored preference ⇒ on by default; the body mounts once a target exists.
+    act(() => fireEvent.click(screen.getByTestId("set-focus")));
+    expect(addToastMock).toHaveBeenCalledTimes(1);
+    const [message, variant] = addToastMock.mock.calls[0];
+    expect(variant).toBe("info");
+    expect(message).toMatch(/^Compose is on by default — .+ hides it$/);
+    expect(localStorage.getItem("hexokit-compose-default-notice")).toBe("1");
+  });
+
+  it("names the platform chord through the registry seam", () => {
+    let expected = "";
+    function Probe() {
+      const { bindings, host } = useKeybindings();
+      expected = chordHintFor("compose-toggle", bindings, host.platform) ?? "";
+      return null;
+    }
+    render(
+      <ChromeProvider>
+        <FocusedTerminalProvider>
+          <Probe />
+          <FocusSetter focus={FOCUS} />
+          <ComposeStrip />
+        </FocusedTerminalProvider>
+      </ChromeProvider>,
+    );
+    act(() => fireEvent.click(screen.getByTestId("set-focus")));
+    expect(expected).not.toBe("");
+    expect(addToastMock.mock.calls[0][0]).toBe(`Compose is on by default — ${expected} hides it`);
+  });
+
+  it("is silent once the sentinel exists", () => {
+    localStorage.setItem("hexokit-compose-default-notice", "1");
+    render(<Harness />);
+    act(() => fireEvent.click(screen.getByTestId("set-focus")));
+    expect(addToastMock).not.toHaveBeenCalled();
+  });
+
+  it("is silent for a stored preference, on or off", () => {
+    localStorage.setItem("hexokit-compose-strip", "true");
+    render(<Harness />);
+    act(() => fireEvent.click(screen.getByTestId("set-focus")));
+    expect(addToastMock).not.toHaveBeenCalled();
+    expect(localStorage.getItem("hexokit-compose-default-notice")).toBeNull();
+    cleanup();
+    localStorage.setItem("hexokit-compose-strip", "false");
+    render(<Harness />);
+    act(() => fireEvent.click(screen.getByTestId("set-focus")));
+    expect(addToastMock).not.toHaveBeenCalled();
+  });
+
+  it("is silent on the operator page's forced mount", () => {
+    render(<Harness forceExpanded />);
+    expect(addToastMock).not.toHaveBeenCalled();
+    expect(localStorage.getItem("hexokit-compose-default-notice")).toBeNull();
+  });
+
+  it("StrictMode's effect replay shows it once", () => {
+    render(
+      <StrictMode>
+        <Harness />
+      </StrictMode>,
+    );
+    act(() => fireEvent.click(screen.getByTestId("set-focus")));
+    expect(addToastMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ComposeStrip Escape hand-off", () => {
+  const FOCUS: FocusedTerminal = { wsRef: makeWs().ref, containerRef: { current: null }, server: "srv", session: "sess", windowId: "@1" };
+
+  afterEach(() => {
+    cleanup();
+    localStorage.clear();
+  });
+
+  it("Escape blurs the textarea, keeps the strip, and calls the mount's terminal focuser", () => {
+    localStorage.setItem("hexokit-compose-strip", "true");
+    const onEscapeToTerminal = vi.fn();
+    render(
+      <ChromeProvider>
+        <FocusedTerminalProvider>
+          <FocusSetter focus={FOCUS} />
+          <ComposeStrip onEscapeToTerminal={onEscapeToTerminal} />
+        </FocusedTerminalProvider>
+      </ChromeProvider>,
+    );
+    act(() => fireEvent.click(screen.getByTestId("set-focus")));
+    act(() => input().focus());
+    expect(document.activeElement).toBe(input());
+    act(() => fireEvent.keyDown(input(), { key: "Escape" }));
+    expect(document.activeElement).not.toBe(input());
+    expect(onEscapeToTerminal).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("compose-strip-input")).toBeInTheDocument();
   });
 });

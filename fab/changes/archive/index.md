@@ -1,5 +1,186 @@
 # Archived Changes
 
+- **261124-itlc-host-cycle-accelerators** — Cycle hosts with ⌥⌘←/⌥⌘→ (Alt+PageUp/PageDown on Windows/Linux)
+- **261124-gwem-shell-strip-host-squares** — Desktop-shell titlebar host strip — colour squares, host nameplate, and a lit band
+- **261007-xyk8-demo-recording-pr-evidence** — Demo Recordings for PR Evidence
+- **261007-vqkk-mcp-endpoint-tailscale-serve-settings** — MCP Endpoint Behind Tailscale Serve + Settings Row
+- **261006-lwt6-delete-stale-runkit-homes** — Delete the Stale run-kit Homes
+- **261006-htbe-riff-wt-flags-git-precondition** — rk riff — wt v0.1.7 flag names + git-repo precondition
+- **261006-gy29-retire-runkit-desktop-userdata** — Retire the run-kit-desktop Electron userData
+- **261006-3ht0-consolidate-two-homes** — Move ~/.rk into the hexokit State Home
+- **261001-yd7x-split-pane-focus-terminal** — Split Pane Focuses the Terminal
+- **260930-pc02-review-first-paint-colour** — Colour on First Paint (PR Review, Phase 2)
+- **260929-yuua-hexokit-t2b-plan-doc-sync** — hexokit-t2b-plan-doc-sync
+- **260929-y8ib-hexokit-brand-string-sweep** — HexoKit Brand-String Sweep (Phase 4 T1)
+- **260929-r2mn-web-popout-shrinks-opener-terminal** — Fix Web Popout Shrinking the Opener's Terminal
+- **260929-cybu-hexokit-t2a-plan-doc-sync** — hexokit-t2a-plan-doc-sync
+- **260928-xq5k-updatecheck-hexokit-self-row** — Updatecheck HexoKit Self-Row Match
+- **260928-n031-hexokit-repo-url-sweep** — HexoKit Repo URL Sweep
+- **260928-jor0-hexokit-r2-plan-doc-consolidate** — Consolidate R2 evidence into the HexoKit rebrand Phase 3 plan doc
+- **260928-c5my-hexokit-r1c-plan-doc-sync** — hexokit-r1c-plan-doc-sync
+- **260928-7u5c-hexokit-r1d-plan-doc-sync** — hexokit-r1d-plan-doc-sync
+- **260926-wyey-hexokit-daemon-port** — HexoKit Daemon Port
+- **260926-tza7-hexokit-formula-release** — HexoKit Formula Release
+- **260926-s57a-hexokit-r1-plan-doc-sync** — hexokit-r1-plan-doc-sync
+- **260926-qm4d-hexokit-home-migration** — HexoKit Home Migration
+- **260925-xm7k-web-tile-ws-tunnel** — Web-Tile Tunnel over WebSocket (Remote-Native Mode Behind Any Front End)
+- **260925-ww92-surface-layout-tree** — Surface Layout Tree Model
+- **260925-v1r0-port-config-key** — Daemon Port Config Key
+- **260925-rrax-deterministic-operator-launch-dir** — Deterministic Operator Launch Directory
+- **260925-p134-popout-followups-placeholder-single-tile** — Popout Follow-ups — Popped Placeholder, Full-Width Popout, Single-Tile Pop Out
+- **260925-lqgp-web-tile-remote-proxy** — Web Tile Remote-Native Mode (Same-Port Forward Proxy)
+- **260925-jbz0-surface-cross-tab-tiles** — Surface Cross-Tab Tiles
+- **260925-inm3-desktop-popout-windows** — Desktop Shell Popout Windows
+- **260925-hcne-native-web-first-paint** — Native Web Tile First Paint
+- **260925-ckpm-web-tile-native-retention-fixes** — Web Tile Native Retention Fixes
+- **260925-c1ql-surface-drag-snap** — Surface Drag to Snap
+- **260925-9xq3-tty-isolated-session** — Isolated Terminal Sessions
+- **260925-964f-web-tile-keyboard-capture** — Web Tile Keyboard Capture
+- **260925-40fa-machine-ports-policy** — Machine-Only Ports + Ports Policy
+- **260925-3v9l-surface-popout** — Surface Popout
+- **260925-1067-host-default-loopback-fix** — Host Default Loopback Fix
+- **260924-7koz-code-server-restart** — Code-Server Restart — Lens Button + CLI Verb
+- **260921-c5w2-code-tile-follow-reload-verbs** — Code Tile Header Verbs — Follow Terminal + Reload Editor
+- **260919-55fx-pr-review-surface-listener** — PR Review Surface + Comment Listener
+- **260917-w0k7-web-native-parity** — Web Native Engine Parity
+- **260917-ot32-linux-desktop-appimage-install** — Linux Desktop App — `rk desktop` Installs, Updates, and Integrates the AppImage
+- **260917-m3a9-desktop-e2e-lane-web-docs** — Desktop E2E Lane + Web Tile Docs
+- **260917-lhr5-perf-idle-cpu-renderer-headed** — perf-idle-cpu reports the xterm renderer and runs headed
+- **260917-cfzm-flair-composited-with-terminal** — Flairs Stay Composited With a Terminal Mounted
+- **260917-a2ep-server-not-found-render-loop** — A missing-server route must not spin the renderer
+- **260916-ter5-overlay-presence-registry** — Overlay Presence Registry
+- **260916-q2xk-web-frame-native-engine** — Web Frame Native Engine
+- **260916-la8z-hook-launcher-upgrade-window** — Hook Launcher — Agent-State Writes Survive the Brew Upgrade Window
+- **260916-i567-builtin-riff-presets-settings-registry** — Built-in riff presets in the settings registry (`riff_presets`)
+- **260916-hn6s-easter-eggs-setting** — `easter_eggs` setting — a registry switch to turn the screen-break Easter eggs off
+- **260916-e3sg-latch-well** — Latch Well — Recessed On-State for Latched Controls
+- **260916-crb3-desktop-web-views-bridge** — Desktop Web Views Bridge
+- **260916-az44-persistent-code-frames-lru** — Persistent code frames across window switches — an LRU of live code-server workbenches
+- **260916-6p65-e2e-multi-rig-lane** — E2E Multi-Rig Lane — Two Playwright Workers per CI Shard
+- **260916-23xd-screen-break-crack-realism** — Screen-break Easter eggs phase 2 — realistic cracks, dead-pixel lines, and a slow 12 s flight
+- **260916-07pj-state-socket-broadcast-dedup** — State-Socket Broadcasts Only When Something Changed
+- **260915-lm5q-full-height-sidebar-head** — Full-Height Sidebar — the sidebar column owns the top-left band
+- **260915-kp2l-screen-break-easter-eggs** — Screen-break Easter eggs — the screen cracks open and something comes out of the monitor
+- **260915-5a7i-osc52-clipboard-min-length** — OSC 52 Clipboard Sink — Minimum Copy Length
+- **260915-3k45-pane-icon-column-collapse-yield** — PANE Panel Icon Column + Collapse Yields the Status Bar
+- **260914-rl0c-reef-hd-flair** — Reef — an HD vector sibling to the aquarium flair
+- **260914-pnfe-register-value-diet** — Register Value Diet
+- **260914-msu9-status-bar-priority-fold** — Status Bar Measured Priority Fold
+- **260914-msji-pane-panel-yield-continuation** — PANE-on Yields the Bar; Continuation Lines
+- **260914-88is-compose-strip-nav-chords** — Navigation Chords Fire from the Compose Textarea
+- **260913-gpi7-status-bugs-ordinal-version** — Status Bugs — Pane Ordinal + Version Segment
+- **260913-3sx8-quake-compose-draft-per-server** — Quake terminal compose draft is per tmux server
+- **260912-31eg-gui-keyboard-capture** — GUI Keyboard Capture — Hand rk's Chords to the Guest Desktop
+- **260911-mvuv-hexokit-brand-surfaces** — HexoKit brand surfaces (plan row C3)
+- **260928-zuov-hexokit-memory-hydrate** — HexoKit Memory Hydrate (rebrand row X3)
+- **260916-jowy-xterm-webgl-fallback-telemetry** — xterm WebGL Fallback Telemetry
+- **260916-h7l1-waiting-halo-composited** — Waiting Halo and Seam Composited
+- **260916-ph9x-flair-compositor-only** — Flair overlays run on the compositor
+- **260916-fxt1-web-frame-engine-seam** — Web Frame Engine Seam
+- **260916-yqbo-perf-idle-cpu-instrument** — Idle-CPU Instrument (`just perf-idle-cpu`)
+- **260915-zeid-chrome-material-surface** — Chrome Material — a derived gray surface for the sidebar, top bar and status bar
+- **260913-xga4-tab-new-default-session-resolution** — rk tab new — Role-Aware Default Session Resolution
+- **260913-t7vy-operator-daemon-launch-root-kickoff** — rk operator -L — Project-Root Launch Dir and Kickoff Visibility
+- **260913-png4-compose-default-on** — Compose strip on by default — first-render notice, focus on fresh navigation, one name
+- **260913-osy0-e2e-per-worktree-lock** — E2E Harness — Per-Worktree Exclusive Lock Before the Stale-Kill
+- **260913-kl7u-compose-collapse-tongue** — Compose strip — collapse to a tongue instead of unmounting
+- **260913-e20j-quake-start-operator-pending-reset** — Quake Terminal — Start Operator Pending State Reset
+- **260913-05ab-cron-tabs-ungated** — Cron Tabs Ungated
+- **260912-xi3h-data-table-tanstack** — One Data Table — Operator Tasks, Cron List, Cron Log over TanStack Table
+- **260912-pfo3-drop-operator-tick-seed** — Drop the rk-side operator-tick seed — `rk operator` becomes launcher-only
+- **260912-nynf-quake-terminal-rename** — Quake Terminal Rename
+- **260912-m5lo-quake-terminal-docked-compose** — Quake Terminal Docked Compose
+- **260912-lut4-gui-toolbar-header-fold** — GUI Toolbar → Tile Header Measured Fold
+- **260912-jl4w-quake-terminal-resize** — Quake Terminal Edge and Corner Resize
+- **260912-7usy-quake-terminal-operator-page** — Quake Terminal Operator Page
+- **260911-xy8b-operator-tasks-lists-all-tracked-items** — Operator Tasks tab lists every tracked item, not only pane-bearing workers
+- **260911-rp54-daemon-utf8-locale-empty-enumeration** — Daemon UTF-8 Locale — Empty Enumeration Fix
+- **260911-peui-user-message-addressee-envelope** — user-message operator template — addressee envelope
+- **260911-owgh-watchlist-reader-tracked-list** — Read the fab operator watchlist from the 2.25 `tracked:` list — the Operator Tasks tab, WATCHED zone and watched-row underbar are empty on every server
+- **260911-ntde-cron-wake-on-flags-seed-tuning** — Cron wake_on CLI flags + interim operator-tick seed tuning
+- **260911-mljj-hexokit-brand-prose** — HexoKit brand prose (plan row C3a)
+- **260911-hcon-cron-surface-consolidation** — Cron surface consolidation — console `Cron List | Cron Log` tabs, retire the sidebar CLOCK section and the Server-page CRONS / RECENT DELIVERIES zones, add a `cron` topic page to the rk skill bundle
+- **260911-2281-console-tasks-segment-watchlist** — Console Operator Tasks Segment — the Operator Watchlist in the Quake Console
+- **260910-xy7q-gui-perf-measure** — GUI Perf Measure (C5 — the gate for C6)
+- **260910-wzve-tab-new-command-json-ready** — rk tab new — Trailing Command, `--json` Identity, `--ready` Gate
+- **260910-vu4p-gui-desktop-tile-strip-and-palette** — GUI Desktop — Tile Strip and Launch Palette Rows (G2)
+- **260910-t9hb-mcp-spec** — rk MCP Spec — W0 of the rk MCP plan
+- **260910-r7v8-gui-display-block-relocatable** — GUI display block — relocatable body, per-machine pointer
+- **260910-r5ao-cron-list-structured-json** — Structured `rk cron list --json` Fields
+- **260910-oa3c-code-rescue-positive-signal-record-ownership** — Code Tile Rescue — Positive Empty-Boot Signal + Bridge Record Ownership
+- **260910-nuf6-rk-mcp-stdio** — rk MCP stdio server — W1 of the rk MCP plan
+- **260910-hzih-tab-setter-verbs-owner-option** — `rk tab` signal setter verbs + `@rk_win_owner`
+- **260910-ebgp-split-architecture-memory-subdomain** — Split architecture.md Memory into an architecture/ Sub-Domain
+- **260910-d0za-gui-agent-verbs-input-and-windows** — GUI Agent Verbs — windows, input, wait, capture upgrades, clipboard, open, lock (G3)
+- **260910-a7g2-capture-classify-pending-prompts** — Capture Classify — Pending-Prompt Detection on Uninstrumented Panes
+- **260910-9aup-cron-idle-every-skip-if-busy** — Cron idle reminders — `--idle-every` sugar, `skip-if-busy` delivery, and `rk cron edit`
+- **260910-7pek-mux-panes-has-agent** — `rk mux panes --json` — `has_agent` per row
+- **260910-74q0-code-tile-first-boot-rescue-reload** — Code Tile First-Boot Rescue Reload (gated on the code-bridge host record)
+- **260910-6ehs-console-activity-segment-status-chip** — Console Activity Segment + Status-Bar Clock Chip
+- **260910-58al-help-topics-submenu** — Help Topics Submenu
+- **260910-4t9b-stable-rk-path-daemon-spawns** — Stable rk path for daemon-spawned processes
+- **260910-2jl3-gui-desktop-icewm-and-launcher** — GUI desktop — the IceWM rung, seeded profile, WM stamp, and launcher (G1)
+- **260910-1rx0-server-page-clock-dashboard** — tmux Server Page Clock Dashboard
+- **260910-0awz-tab-switch-persistent-terminal** — Tab-switch flicker fix — persistent terminal + byte-gated confirmation
+- **260910-0536-watched-underbar-opr-register** — Watched underbar overlay + `opr` register
+- **260909-upt2-cron-decoupling-mute-lease** — Cron Decoupling — Mute Lease, Generic Roles, Caller-Supplied Respawn
+- **260909-ts8e-backoff-ladder-rung-seeding** — Backoff Ladder Rung Seeding
+- **260909-q7mj-codex-popup-enter-guard** — Codex Popup Enter Guard
+- **260909-pdow-viewer-figure-pan-zoom** — Viewer Figure Pan-and-Zoom (excalidraw scenes + mermaid diagrams)
+- **260909-o2sp-gui-surface-tile** — GUI Surface Tile (plan C3 — frontend)
+- **260909-bbv1-gui-agent-verbs** — GUI Agent Verbs — `rk gui exec`, `rk gui shot`, DISPLAY export, `rk skill gui` (plan C4)
+- **260909-ae2w-omnibox-placeholder-clarity** — Omnibox Placeholder Clarity
+- **260909-7i4h-derived-viewer-identity** — Derived Viewer Identity
+- **260909-4mhg-relay-liveness-deadline** — Relay Liveness Deadline
+- **260909-4gt7-cron-wake-self-exclusion** — Cron Wake Self-Exclusion, Transition Filter, Honest Debounce
+- **260908-whnu-sse-lost-wakeup-results-tick** — Fix SSE hub lost-wakeup: pending event-driven dispatch swallowed by results-only tick
+- **260908-t7fm-provider-aware-skill-prefix** — Provider-Aware Skill Invocation Prefix
+- **260908-s9fw-cache-pane-border-git-info** — Cache pane-border git info (fix the split-window server wedge)
+- **260908-qyin-cron-schedule-completions** — Cron Schedule Completions
+- **260908-qgfk-operator-omnibox-focus-height-jitter** — Operator Omnibox Focus Height Jitter
+- **260908-nnqu-fix-agent-neutral-detection** — Fix agent-neutral detection and transcript-backed actions
+- **260908-lxim-tutorial-operator-era-refresh** — Tutorial Operator-Era Refresh
+- **260908-krov-present-viewer-shell** — Present Viewer Shell for .md and .excalidraw
+- **260908-f89x-cron-session-targets-gc** — Cron Session Targets + Orphan GC
+- **260908-ewud-address-bar-path-targets** — Address Bar Defaults Path Input to Present Targets
+- **260908-ek6j-fix-main-divider-cross-axis-clamp** — Fix main-* divider clamp cross-axis contamination
+- **260908-aumn-operator-direct-open-quake-gate** — Operator: direct sidebar open vs. quick-terminal (quake console) access
+- **260908-02jx-flush-surface-toggles-drop-operator-button** — Flush Surface Toggles + Drop Operator Button
+- **260907-jp91-operator-console-collapse-icon** — Operator Console Collapse Fixes
+- **260907-ibst-breadcrumb-coarse-touch-height** — Breadcrumb Coarse-Pointer Touch Height Fix
+- **260907-a482-code-server-outside-git-root** — Show Code Server Even When Not In A Git Root
+- **260906-wr2z-server-header-coarse-density** — Server Header Coarse Density
+- **260906-kbbh-operator-tick-seed-respawn** — Operator-Tick Seeding + Role Respawn
+- **260906-f4s6-omnibox-focus-release** — Operator Omnibox Focus Release
+- **260906-dm30-await-ready-narrow-pane-verdict** — `rk mux await --ready` narrow-pane verdict + box-drawing-tolerant sentinel match
+- **260906-6x7w-control-primitive-gallery** — Control Primitive + Gallery
+- **260905-sh7y-console-slide-resize-glass-paste** — Quake Console v2 — Slide, Resize, Affordances, Glass, Image Paste
+- **260905-h7tx-operator-tongue-return-chip-glyphs** — Operator Tongue Return Toggle + Compose-Chip Glyph Fixes
+- **260905-4xu7-operator-templated-chat-lane** — Operator Templated Chat Lane (chatDelivery)
+- **260904-svfv-inject-image-chip-probe** — Echo Probe Recognizes the `[Image #N]` Composer Chip
+- **260904-r7uk-await-ready-parked-classification** — Await-Ready Parked Classification (Agent-Messaging Part B)
+- **260904-qa85-operator-chat-console** — Operator Chat Console
+- **260904-owue-chat-lens-residual-renames** — Chat Lens Residual Renames (Sweep Change A2)
+- **260904-kppn-mux-send-delivery-hardening** — Mux Send Delivery Hardening (Agent-Messaging Part A)
+- **260904-gx32-tmuxctl-bridge-writable** — Writable tmuxctl Control Bridge (Go-Enforced Read-Only)
+- **260904-fvpu-mux-help-groups-messaging-topic** — Mux Help Groups + Messaging Topic Page (Agent-Messaging Part C)
+- **260904-71yx-terminal-relay-reap-gate-reload** — Terminal Relay — Reap Children, Gate the Pre-Attach Reload
+- **260904-6o28-test-progress-banners** — Test-Run Phase Progress Banners
+- **260904-39bp-remove-chat-lens** — Remove Chat Lens
+- **260904-1wq7-server-tile-flyout-edge-anchor** — Server Tile Flyout Edge Anchor
+- **260904-00zd-tutorial-polish-chapter-merge** — Tutorial polish — naming consistency, single sewn companion page, Act→Chapter terminology
+- **260903-a8e4-rk-operator-launcher** — rk operator — own the operator-launcher mechanics in run-kit
+- **260903-4czh-boot-ready-spawn-inject** — Boot-ready signal + spawn-and-inject composite
+- **260903-1ldw-standardize-color-entry-flyout-card** — Standardize color-selector invocation on the row flyout card
+- **260901-phip-daemon-stop-graceful-shutdown** — Daemon Stop Graceful Shutdown
+- **260911-cl9j-mcp-http-route** — MCP streamable-HTTP route — `/mcp` on the daemon (W4 of the rk MCP plan)
+- **260911-u49l-rk-board-verb** — rk board verb — CLI door onto the five board routes, plus the `board` MCP policy row
+- **260911-sjs1-rk-operator-request-verb** — rk operator request verb
+- **260911-fr5t-cli-spawn-and-steer-receipts** — CLI Spawn and Steer Receipts (rk MCP W2c)
+- **260911-i2vm-cli-send-await-receipts** — CLI send/await receipts (rk MCP W2b)
+- **260911-ehm2-cli-json-read-verbs** — CLI JSON read verbs — the D5 envelope, `mux snapshot list --json`, `gui shot --json`, and the `snapshot_list` / `gui_shot` tools
+- **260911-abna-gui-toolbar-for-all-viewers** — GUI toolbar for every viewer — resolution menu chip, fullscreen toggle, launch/input/health chips, `⋯` overflow by width
+- **260911-91px-gui-desktop-reference** — GUI desktop reference — known-desktop table, missing picker rows, `rk gui wm --list`, site guide
 - **260910-t2lv-gui-toolbar-keybar-hidpi-sendkey** — Session toolbar, HiDPI, and Send key (S7 / V4)
 - **260910-5psw-gui-quality-presets-and-stats** — Quality presets and the stats overlay (S6 / V3)
 - **260910-pfe4-gui-lxqt-seeded-defaults** — LXQt seeded defaults (S5 / L2)

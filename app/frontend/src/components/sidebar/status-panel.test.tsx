@@ -28,11 +28,6 @@ vi.mock("@/contexts/session-context", () => ({
   }),
 }));
 
-// Helper to exercise shortenPath via the component
-function renderCwd(cwd: string) {
-  render(<StatusPanel window={makeWindow({ worktreePath: cwd })} />);
-}
-
 beforeEach(() => {
   vi.useFakeTimers();
   // Deterministic clock for the leaf `useNow()` inside WindowContent. Most
@@ -55,23 +50,53 @@ describe("StatusPanel", () => {
     expect(screen.getByText("No tab selected")).toBeInTheDocument();
   });
 
-  it("shows CWD from active pane", () => {
+  it("shows CWD from active pane — basename-first, the abbreviated parent yields", () => {
     const win = makeWindow({
       panes: [
         { paneId: "%5", paneIndex: 0, cwd: "/Users/sahil/code/run-kit", command: "zsh", isActive: true },
       ],
     });
     render(<StatusPanel window={win} />);
-    expect(screen.getByText("~/code/run-kit")).toBeInTheDocument();
+    // Two spans: the dim head-truncating parent (dir="rtl" + a bdi keeping the
+    // text ltr) and the shrink-0 primary basename.
+    const basename = screen.getByText("run-kit");
+    expect(basename.className).toContain("shrink-0");
+    expect(basename.className).toContain("text-text-primary");
+    const parent = screen.getByText("~/code/");
+    expect(parent.tagName).toBe("BDI");
+    const parentSpan = parent.closest("span[dir='rtl']");
+    expect(parentSpan).not.toBeNull();
+    expect(parentSpan!.className).toContain("text-text-secondary");
   });
 
   it("falls back to worktreePath when no panes", () => {
     const win = makeWindow({ worktreePath: "/Users/sahil/projects/foo" });
     render(<StatusPanel window={win} />);
-    expect(screen.getByText("~/projects/foo")).toBeInTheDocument();
+    expect(screen.getByText("~/projects/")).toBeInTheDocument();
+    expect(screen.getByText("foo")).toBeInTheDocument();
   });
 
-  it("marks the cwd as deleted when the active pane's cwd is missing", () => {
+  it("a root-level path renders whole as the basename — no parent span", () => {
+    const win = makeWindow({ worktreePath: "/var" });
+    render(<StatusPanel window={win} />);
+    expect(screen.getByText("/var")).toBeInTheDocument();
+    expect(document.querySelector("[dir='rtl']")).toBeNull();
+  });
+
+  it("title and copy value keep the full unabbreviated path", () => {
+    const win = makeWindow({
+      panes: [
+        { paneId: "%5", paneIndex: 0, cwd: "/Users/sahil/code/org/repo/src", command: "zsh", isActive: true },
+      ],
+    });
+    render(<StatusPanel window={win} />);
+    const cwdButton = document.querySelector("[title='/Users/sahil/code/org/repo/src']");
+    expect(cwdButton).not.toBeNull();
+    expect(cwdButton?.textContent).toContain("src");
+    expect(cwdButton?.textContent).toContain("~/code/org/repo/");
+  });
+
+  it("marks the cwd as deleted when the active pane's cwd is missing — both spans red", () => {
     const win = makeWindow({
       panes: [
         { paneId: "%5", paneIndex: 0, cwd: "/home/sahil/wt/gone", command: "zsh", isActive: true, cwdMissing: true },
@@ -79,8 +104,10 @@ describe("StatusPanel", () => {
     });
     render(<StatusPanel window={win} />);
     // Stale path is kept as a breadcrumb alongside the "(deleted)" tag.
-    expect(screen.getByText("~/wt/gone", { exact: false })).toBeInTheDocument();
+    expect(screen.getByText("gone").className).toContain("text-signal-red");
+    expect(screen.getByText("~/wt/").closest("span")!.className).toContain("text-signal-red");
     expect(screen.getByTestId("cwd-deleted")).toHaveTextContent("(deleted)");
+    expect(screen.getByTestId("cwd-deleted").className).toContain("text-signal-red");
   });
 
   it("does not mark the cwd as deleted when the active pane's cwd exists", () => {
@@ -93,13 +120,39 @@ describe("StatusPanel", () => {
     expect(screen.queryByTestId("cwd-deleted")).not.toBeInTheDocument();
   });
 
+  it("dims the six-digit date prefix on the git row; the rest stays primary", () => {
+    const win = makeWindow({
+      panes: [
+        { paneId: "%5", paneIndex: 0, cwd: "/home", command: "zsh", isActive: true, gitBranch: "260913-png4-compose-default-on" },
+      ],
+    });
+    render(<StatusPanel window={win} />);
+    expect(screen.getByText("260913-").className).toContain("text-text-secondary");
+    expect(screen.getByText(/png4-compose-default-on/)).toBeInTheDocument();
+  });
+
+  it("renders no dim prefix for a branch without the date form", () => {
+    render(<StatusPanel window={makeWindowWithPanes()} />);
+    expect(screen.getByText("main")).toBeInTheDocument();
+    expect(screen.queryByText(/\d{6}-/)).toBeNull();
+  });
+
   it("shows window name", () => {
     const win = makeWindow({ name: "my-shell" });
     render(<StatusPanel window={win} />);
     expect(screen.getByText("my-shell")).toBeInTheDocument();
   });
 
-  it("shows pane count when multiple panes", () => {
+  it("tmx renders the pane id alone for a single pane (ordinal only disambiguates)", () => {
+    const win = makeWindow({
+      panes: [{ paneId: "%5", paneIndex: 1, cwd: "/home", command: "zsh", isActive: true }],
+    });
+    render(<StatusPanel window={win} />);
+    expect(screen.getByRole("button", { name: /%5/ })).toBeInTheDocument();
+    expect(screen.queryByText(/1\/1/)).toBeNull();
+  });
+
+  it("multi-pane tmx: the id leads and the ordinal disambiguates", () => {
     const win = makeWindow({
       name: "editor",
       panes: [
@@ -108,17 +161,78 @@ describe("StatusPanel", () => {
       ],
     });
     render(<StatusPanel window={win} />);
-    expect(screen.getByText(/pane 1\/2/)).toBeInTheDocument();
+    expect(screen.getByText(/%1 · 1\/2/)).toBeInTheDocument();
   });
 
-  it("shows fab state when available", () => {
+  it("shows fab state when available, with the state token in the fab hue vocabulary", () => {
     const win = makeWindow({
       fabChange: "260405-rx38-pane-cwd-tracking",
       fabStage: "apply",
+      fabDisplayState: "failed",
     });
     render(<StatusPanel window={win} />);
     expect(screen.getByText(/rx38/)).toBeInTheDocument();
     expect(screen.getByText(/apply/)).toBeInTheDocument();
+    expect(screen.getByText("· failed").className).toContain("text-signal-red");
+  });
+
+  it("an unknown fab displayState renders the token with no colour class", () => {
+    const win = makeWindow({
+      fabChange: "260405-rx38-pane-cwd-tracking",
+      fabStage: "apply",
+      fabDisplayState: "dancing",
+    });
+    render(<StatusPanel window={win} />);
+    const token = screen.getByText("· dancing");
+    expect(token.className).not.toContain("text-signal");
+    expect(token.className).not.toContain("text-accent-green");
+  });
+
+  it("a fab branch carrying the change drops the slug from the register", () => {
+    const win = makeWindow({
+      fabChange: "260405-rx38-pane-cwd-tracking",
+      fabStage: "apply",
+      panes: [
+        { paneId: "%5", paneIndex: 0, cwd: "/home", command: "zsh", isActive: true, gitBranch: "260405-rx38-pane-cwd-tracking" },
+      ],
+    });
+    render(<StatusPanel window={win} />);
+    expect(screen.getByText("rx38 · apply")).toBeInTheDocument();
+    // The git row still carries the full branch — the slug's one spelling —
+    // and no empty continuation line is rendered.
+    expect(screen.getByText(/rx38-pane-cwd-tracking/)).toBeInTheDocument();
+    expect(screen.queryByTestId("fab-line-cont")).toBeNull();
+    // Single-line form: the row stays the classic truncating button.
+    const row = screen.getByText("rx38 · apply").closest("button")!;
+    expect(row.className).toContain("truncate");
+    expect(row.className).not.toContain("flex-col");
+  });
+
+  it("an off-change branch moves the slug to a dim continuation line (the off-branch signal)", () => {
+    render(<StatusPanel window={makeWindowWithPanes({
+      fabChange: "260405-rx38-pane-cwd-tracking",
+      fabStage: "apply",
+      fabDisplayState: "active",
+    })} />);
+    // The key line holds only the decisive tokens — never the slug.
+    const key = screen.getByText("rx38 · apply");
+    expect(key).toHaveTextContent("rx38 · apply · active");
+    expect(key).not.toHaveTextContent("pane-cwd-tracking");
+    // The slug continues under the value column (4-advance key + 2-advance
+    // icon cell), dim, truncating on its own.
+    const cont = screen.getByTestId("fab-line-cont");
+    expect(cont).toHaveTextContent("pane-cwd-tracking");
+    for (const cls of ["pl-[6ch]", "text-text-secondary", "truncate", "w-full"]) {
+      expect(cont.className).toContain(cls);
+    }
+    // Both lines live inside the ONE copy button (a click anywhere copies),
+    // which stacks them instead of truncating as one line.
+    const row = cont.closest("button")!;
+    expect(row).toBe(key.closest("button"));
+    expect(row.className).toContain("flex-col");
+    expect(row.className).not.toMatch(/(^| )truncate( |$)/);
+    // Exactly two lines: the key line and the continuation.
+    expect(row.children).toHaveLength(2);
   });
 
   it("shows process info as fallback when no fab state", () => {
@@ -131,7 +245,7 @@ describe("StatusPanel", () => {
     });
     vi.setSystemTime(3_700_000);
     render(<StatusPanel window={win} />);
-    expect(screen.getByText(/zsh \u2014 idle 1h/)).toBeInTheDocument();
+    expect(screen.getByText(/zsh · idle 1h/)).toBeInTheDocument();
   });
 
   it("renders fab and run rows independently when both are present", () => {
@@ -148,14 +262,14 @@ describe("StatusPanel", () => {
     render(<StatusPanel window={win} />);
     expect(screen.getByText(/rx38/)).toBeInTheDocument();
     expect(screen.getByText(/apply/)).toBeInTheDocument();
-    expect(screen.getByText(/claude \u2014 idle 1h/)).toBeInTheDocument();
+    expect(screen.getByText(/claude · idle 1h/)).toBeInTheDocument();
   });
 
   it("run row still shows idle duration when an agent is present", () => {
     const win = makeWindow({
       activity: "idle",
       activityTimestamp: 100,
-      agentState: "Thinking",
+      agentState: "waiting",
       agentIdleDuration: "2m",
       panes: [
         { paneId: "%1", paneIndex: 0, cwd: "/home", command: "claude", isActive: true },
@@ -163,41 +277,8 @@ describe("StatusPanel", () => {
     });
     vi.setSystemTime(3_700_000);
     render(<StatusPanel window={win} />);
-    expect(screen.getByText(/claude \u2014 idle 1h/)).toBeInTheDocument();
-    expect(screen.getByText(/Thinking 2m/)).toBeInTheDocument();
-  });
-
-  describe("shortenPath", () => {
-
-
-
-    it.each([
-      ["/home/sahil/code/org/repo/src", "…/repo/src"],
-      ["/home/sahil/code/org/repo", "…/org/repo"],
-      ["/home/sahil/code/org", "~/code/org"],
-      ["/var/log/nginx/access", "…/nginx/access"],
-      ["/Users/john/a/b/c/d", "…/c/d"],
-      ["/var/log/nginx", "…/log/nginx"],
-    ])("shortens %s to its final path segments", (path, expected) => {
-      renderCwd(path);
-      expect(screen.getByText(expected)).toBeInTheDocument();
-    });
-
-
-
-
-
-
-
-
-
-
-    it("title attribute preserves full unmodified path", () => {
-      renderCwd("/home/sahil/code/org/repo/src");
-      const cwdButton = document.querySelector("[title='/home/sahil/code/org/repo/src']");
-      expect(cwdButton).not.toBeNull();
-      expect(cwdButton?.querySelector(".group-hover\\:text-accent")?.textContent).toBe("\u2026/repo/src");
-    });
+    expect(screen.getByText(/claude · idle 1h/)).toBeInTheDocument();
+    expect(screen.getByText(/waiting 2m/)).toBeInTheDocument();
   });
 });
 
@@ -232,7 +313,7 @@ describe("StatusPanel copy behavior", () => {
     const win = makeWindowWithPanes();
     render(<StatusPanel window={win} />);
 
-    const tmxButton = screen.getByRole("button", { name: /pane 1\/1 %5/ });
+    const tmxButton = screen.getByRole("button", { name: /tmx %5/ });
     fireEvent.click(tmxButton);
 
     expect(copyToClipboard).toHaveBeenCalledWith("%5");
@@ -390,9 +471,56 @@ describe("StatusPanel copy behavior", () => {
         prReview: "approved",
       });
       render(<StatusPanel window={win} />);
-      expect(screen.getByTestId("pr-line")).toHaveTextContent(
-        "#241 · open · checks pass · review: approved",
-      );
+      // Identity on the key line; the health facts continue on the dim second
+      // line, each segment keeping its own hue.
+      expect(screen.getByTestId("pr-line")).toHaveTextContent("#241 · open");
+      expect(screen.getByTestId("pr-line")).not.toHaveTextContent("checks");
+      const cont = screen.getByTestId("pr-line-cont");
+      expect(cont).toHaveTextContent("checks pass · review: approved");
+      for (const cls of ["pl-[6ch]", "text-text-secondary", "truncate", "w-full"]) {
+        expect(cont.className).toContain(cls);
+      }
+    });
+
+    it("the anchor spans both lines (open-first covers the block); the copy icon is anchored to the key line", () => {
+      const win = makeWindow({
+        fabChange: "260610-596o-pr-status-sidebar",
+        prNumber: 241,
+        prUrl: "https://github.com/sahil87/run-kit/pull/241",
+        prState: "open",
+        prChecks: "pass",
+        prReview: "approved",
+      });
+      render(<StatusPanel window={win} />);
+      const link = screen.getByRole("link", { name: "Open PR #241 in a new tab" });
+      expect(link).toContainElement(screen.getByTestId("pr-line"));
+      expect(link).toContainElement(screen.getByTestId("pr-line-cont"));
+      expect(link.className).toContain("flex-col");
+      // The ↗ stays on the key line, after the identity span.
+      const arrow = screen.getByText("↗");
+      expect(arrow.parentElement).toBe(screen.getByTestId("pr-line").parentElement);
+      // The hover copy icon is a SIBLING of the anchor whose container is
+      // one text line tall from the top — centred on the key line, never on
+      // the two-line block.
+      const copyButton = screen.getByRole("button", { name: "Copy PR URL" });
+      expect(link).not.toContainElement(copyButton);
+      const container = copyButton.parentElement!;
+      expect(container.className).toContain("top-0");
+      expect(container.className).toContain("h-[1lh]");
+      expect(container.className).not.toContain("top-1/2");
+    });
+
+    it("renders no continuation line when the PR has no health facts (`none` checks/review)", () => {
+      const win = makeWindow({
+        prNumber: 241,
+        prUrl: "https://github.com/sahil87/run-kit/pull/241",
+        prState: "open",
+        prChecks: "none",
+        prReview: "none",
+      });
+      render(<StatusPanel window={win} />);
+      expect(screen.getByTestId("pr-line")).toHaveTextContent("#241 · open");
+      expect(screen.queryByTestId("pr-line-cont")).toBeNull();
     });
 
     it("colors the segments by state: open/pass/approved are green", () => {
@@ -532,9 +660,10 @@ describe("StatusPanel copy behavior", () => {
       });
       render(<StatusPanel window={win} />);
       // Merged PRs show "#247 · merged" only — checks/review are historical
-      // once a PR lands, so they're suppressed.
+      // once a PR lands, so they're suppressed and the row is ONE line.
       expect(screen.getByTestId("pr-line")).toHaveTextContent("#247 · merged");
       expect(screen.queryByText(/checks/)).toBeNull();
+      expect(screen.queryByTestId("pr-line-cont")).toBeNull();
       expect(screen.getByText("merged").className).toContain("text-signal-purple");
     });
 
@@ -614,9 +743,14 @@ describe("StatusPanel copy behavior", () => {
       expect(screen.queryByText("↗")).toBeNull();
       expect(screen.queryByRole("button", { name: "Copy PR URL" })).toBeNull();
 
-      // The row body itself is the copy action, copying the segment text.
+      // The no-URL row splits the same way as the anchor: identity on the key
+      // line, health on the continuation — both inside the copy button.
+      expect(screen.getByTestId("pr-line")).toHaveTextContent("#241 · open");
+      expect(screen.getByTestId("pr-line-cont")).toHaveTextContent("checks pass");
       const prRow = screen.getByTestId("pr-line").closest("button") as HTMLButtonElement;
       expect(prRow).not.toBeNull();
+      expect(prRow).toContainElement(screen.getByTestId("pr-line-cont"));
+      // The row body itself is the copy action, copying the joined full text.
       fireEvent.click(prRow);
       expect(copyToClipboard).toHaveBeenCalledWith("#241 · open · checks pass");
     });
@@ -629,7 +763,8 @@ describe("StatusPanel copy behavior", () => {
         prChecks: "fail",
       });
       render(<StatusPanel window={win} />);
-      expect(screen.getByTestId("pr-line")).toHaveTextContent("#241 · open · checks fail");
+      expect(screen.getByTestId("pr-line")).toHaveTextContent("#241 · open");
+      expect(screen.getByTestId("pr-line-cont")).toHaveTextContent("checks fail");
       expect(screen.getByText("checks fail").className).toContain("text-signal-red");
       // The failure is scoped to its segment — the still-open state stays green.
       expect(screen.getByText("open").className).toContain("text-accent-green");
@@ -872,7 +1007,7 @@ describe("opr register (operator watchlist)", () => {
     );
     const opr = screen.getByTestId("register-operator");
     expect(opr).toHaveTextContent("opr watched · apply · tick 2m ago · run-kit · fab/wuiu");
-    const fab = screen.getByText(/93dy row-flyout · apply/).closest("button")!;
+    const fab = screen.getByText("93dy · apply").closest("button")!;
     expect(fab.compareDocumentPosition(opr) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(opr.getAttribute("data-stale")).toBeNull();
   });
@@ -917,5 +1052,29 @@ describe("opr register (operator watchlist)", () => {
     expect(opr).toHaveTextContent("opr done · operator-touched");
     expect(opr.getAttribute("data-stale")).toBeNull();
     expect(opr.querySelector("span:last-child")!.className).toContain("text-text-primary");
+  });
+});
+
+describe("StatusPanel register key column", () => {
+  // The key column is 4 monospace advances (3-char key + gap). The cwd row is
+  // a flex row, and a flex container trims a flex item's trailing collapsible
+  // space, so its gap must be an NBSP; inline rows keep the plain space.
+  it("the flex-mode cwd row ends its key in an NBSP, at rest and while showing copied feedback", () => {
+    const win = makeWindowWithPanes();
+    render(<StatusPanel window={win} />);
+    const cwdButton = document.querySelector("[title='/home/user/code/run-kit']") as HTMLButtonElement;
+    expect(cwdButton.textContent).toMatch(/^cwd\u00a0/);
+
+    fireEvent.click(cwdButton);
+    expect(cwdButton.textContent).toMatch(/^copied \u2713\u00a0/);
+  });
+
+  it("inline rows keep a plain-space gap after the key", () => {
+    const win = makeWindowWithPanes();
+    render(<StatusPanel window={win} />);
+    const tmxButton = screen.getByRole("button", { name: /tmx %5/ });
+    expect(tmxButton.textContent).toMatch(/^tmx\u0020/);
+    const gitButton = screen.getByRole("button", { name: /main/ });
+    expect(gitButton.textContent).toMatch(/^git\u0020/);
   });
 });

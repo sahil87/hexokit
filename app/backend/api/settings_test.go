@@ -7,17 +7,21 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"rk/internal/daemon"
+	"rk/internal/portpolicy"
 	"rk/internal/settings"
 )
 
 // isolateSettings points settings persistence at a throwaway HOME so the tests
-// neither read nor clobber the developer's real ~/.config/run-kit/config.yaml.
+// neither read nor clobber the developer's real ~/.config/hexokit/config.yaml.
 func isolateSettings(t *testing.T) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
@@ -69,10 +73,10 @@ func TestGetSettings_registryOrderAndDefaults(t *testing.T) {
 
 	entries := getSettingsList(t, router)
 	wantKeys := []string{
-		"theme", "theme_dark", "theme_light", "instance_color", "ssh_host",
-		"instance_name", "auto_name", "cron_ticker", "gui.enabled", "gui.wm", "gui.geometry",
-		"tmux_conf",
-		"log_level", "server_colors", "server_flairs", "board_order",
+		"theme", "theme_dark", "theme_light", "instance_color", "ssh_host", "port",
+		"instance_name", "auto_name", "cron_ticker", "easter_eggs", "gui.enabled", "gui.wm", "gui.geometry", "openai_mcp.enabled", "openai_mcp.tunnel_id",
+		"operator.merge_mode", "tmux_conf",
+		"log_level", "server_colors", "server_flairs", "board_order", "riff_presets", "operator.pr_hooks",
 	}
 	if len(entries) != len(wantKeys) {
 		t.Fatalf("GET returned %d entries, want %d", len(entries), len(wantKeys))
@@ -100,11 +104,18 @@ func TestGetSettings_registryOrderAndDefaults(t *testing.T) {
 	if got := byKey["ssh_host"].Value; got != nil {
 		t.Errorf("ssh_host.value = %v, want null", got)
 	}
+	portDefault := strconv.Itoa(portpolicy.DaemonDefault)
+	if e := byKey["port"]; e.Kind != "port" || e.Default != portDefault || e.UI != false || e.Live != false || e.Value != nil {
+		t.Errorf("port entry = %+v, want kind=port default=%s ui=false live=false value=null", e, portDefault)
+	}
 	if got, ok := byKey["server_colors"].Value.(map[string]any); !ok || len(got) != 0 {
 		t.Errorf("server_colors.value = %v, want {}", byKey["server_colors"].Value)
 	}
 	if got, ok := byKey["board_order"].Value.([]any); !ok || len(got) != 0 {
 		t.Errorf("board_order.value = %v, want []", byKey["board_order"].Value)
+	}
+	if got, ok := byKey["riff_presets"].Value.(map[string]any); !ok || len(got) != 0 {
+		t.Errorf("riff_presets.value = %v, want {} (the stored user tier is empty at default)", byKey["riff_presets"].Value)
 	}
 	if got := byKey["auto_name"].Value; got != false {
 		t.Errorf("auto_name.value = %v, want false", got)
@@ -112,8 +123,14 @@ func TestGetSettings_registryOrderAndDefaults(t *testing.T) {
 	if got := byKey["cron_ticker"].Value; got != true {
 		t.Errorf("cron_ticker.value = %v, want true", got)
 	}
+	if e := byKey["easter_eggs"]; e.Kind != "bool" || e.Default != "true" || e.Value != true || e.Options != nil {
+		t.Errorf("easter_eggs entry = %+v, want kind=bool default=true value=true options=nil", e)
+	}
 	if got := byKey["gui.enabled"].Value; got != false {
 		t.Errorf("gui.enabled.value = %v, want false", got)
+	}
+	if e := byKey["operator.merge_mode"]; e.Kind != "enum" || e.Default != "cherry-pick-ladder" || e.Value != "cherry-pick-ladder" || !e.UI || len(e.Options) != 3 {
+		t.Errorf("operator.merge_mode entry = %+v, want a UI enum defaulting to cherry-pick-ladder with 3 options", e)
 	}
 	if got := byKey["log_level"].Value; got != "info" {
 		t.Errorf("log_level.value = %v, want %q", got, "info")
@@ -788,5 +805,106 @@ func TestPostSettings_guiGeometryAutoSkipsResize(t *testing.T) {
 	}
 	if got := settings.Load().GUIGeometry; got != "auto" {
 		t.Errorf("GUIGeometry = %q, want auto persisted", got)
+	}
+}
+
+func TestInitInstanceColor(t *testing.T) {
+	isolateSettings(t)
+	router := newTestRouter(&mockSessionFetcher{}, &mockTmuxOps{})
+
+	rec := postJSON(t, router, "/api/settings/instance-color/init", `{"value":"blue-2"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("unset init status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var response struct {
+		Value string `json:"value"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.Value != "blue-2" || settings.Load().InstanceColor != "blue-2" {
+		t.Fatalf("unset init = response %q, stored %q; want blue-2", response.Value, settings.Load().InstanceColor)
+	}
+
+	dir, err := settings.Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "config.yaml")
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec = postJSON(t, router, "/api/settings/instance-color/init", `{"value":"red-4"}`)
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &response) != nil {
+		t.Fatalf("existing init status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	if response.Value != "blue-2" {
+		t.Errorf("existing init returned %q, want blue-2", response.Value)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(before, after) {
+		t.Error("existing init rewrote config.yaml")
+	}
+
+	rec = postJSON(t, router, "/api/settings/instance-color/init", `{"value":"blue-9"}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("invalid init status = %d, want 400", rec.Code)
+	}
+	if settings.Load().InstanceColor != "blue-2" {
+		t.Error("invalid init changed the stored color")
+	}
+}
+
+func TestInitInstanceColorConcurrent(t *testing.T) {
+	isolateSettings(t)
+	router := newTestRouter(&mockSessionFetcher{}, &mockTmuxOps{})
+	const callers = 20
+	results := make(chan string, callers)
+	errs := make(chan error, callers)
+	var wg sync.WaitGroup
+	for i := 0; i < callers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			candidate := fmt.Sprintf("blue-%d", i%4+1)
+			rec := postJSON(t, router, "/api/settings/instance-color/init", fmt.Sprintf(`{"value":%q}`, candidate))
+			if rec.Code != http.StatusOK {
+				errs <- fmt.Errorf("%s status = %d: %s", candidate, rec.Code, rec.Body.String())
+				return
+			}
+			var response struct {
+				Value string `json:"value"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+				errs <- err
+				return
+			}
+			results <- response.Value
+		}(i)
+	}
+	wg.Wait()
+	close(results)
+	close(errs)
+	for err := range errs {
+		t.Error(err)
+	}
+	want := ""
+	for result := range results {
+		if want == "" {
+			want = result
+		}
+		if result != want {
+			t.Errorf("concurrent result = %q, want the first stored value %q", result, want)
+		}
+	}
+	if want == "" {
+		t.Fatal("no concurrent init succeeded")
+	}
+	if got := settings.Load().InstanceColor; got != want {
+		t.Errorf("stored color = %q, want shared result %q", got, want)
 	}
 }

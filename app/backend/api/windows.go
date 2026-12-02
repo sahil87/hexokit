@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -85,7 +86,7 @@ func (s *Server) handleWindowCreate(w http.ResponseWriter, r *http.Request) {
 	// atomic at creation. The body keeps the retired rkType/rkUrl field NAMES
 	// this release (the client's createWindow arm is renamed by the frontend
 	// layout change); "iframe" is the only accepted value — it maps onto
-	// layout=single:web + the first web slot + the active pointer.
+	// layout=web + the first web slot + the active pointer.
 	if body.RkType != "" {
 		if body.RkType != "iframe" {
 			writeError(w, http.StatusBadRequest, "Unsupported rkType: "+body.RkType)
@@ -108,7 +109,7 @@ func (s *Server) handleWindowCreate(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, errMsg)
 			return
 		}
-		layout := "single:web"
+		layout := "web"
 		rkURL := body.RkUrl
 		active := "1"
 		ops := []tmux.WindowOptionOp{
@@ -385,11 +386,14 @@ func (s *Server) handleWindowMoveToSession(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if err := s.tmux.MoveWindowToSession(windowID, body.TargetSession, serverFromRequest(r)); err != nil {
+	server := serverFromRequest(r)
+	if err := s.tmux.MoveWindowToSession(windowID, body.TargetSession, server); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 
+	s.initSSEHub()
+	s.sseHub.wake(server)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -397,7 +401,8 @@ func (s *Server) handleWindowMoveToSession(w http.ResponseWriter, r *http.Reques
 // reach `tmux set-option` — any other client-supplied key is rejected with 400
 // (constitution §I — closed key set bounds the injection/abuse surface, and a
 // closed set is what makes per-key validation possible). The indexed
-// @rk_win_web_<n> slots are matched by webTabIndex rather than eight consts.
+// @rk_win_web_<n> slots are matched by webTabIndex rather than one const per
+// slot.
 // optKeyLegacyURL/optKeyLegacyLens are the retired web option names, accepted
 // for one release and translated onto the web-tab family (see
 // translateLegacyOptionKeys).
@@ -417,9 +422,9 @@ const (
 )
 
 // webTabIndex matches the indexed @rk_win_web_<n> allowlist keys, returning the
-// 1-based slot. Out-of-range slots (@rk_win_web_9), the _root twins, and the
-// _active pointer do NOT match — the pointer has its own const and everything
-// else falls to the unknown-key 400.
+// 1-based slot. Slots above tmux.MaxWebTabs, the _root twins, and the _active
+// pointer do NOT match — the pointer has its own const and everything else
+// falls to the unknown-key 400.
 func webTabIndex(key string) (int, bool) {
 	const prefix = "@rk_win_web_"
 	if !strings.HasPrefix(key, prefix) {
@@ -439,7 +444,7 @@ func webTabIndex(key string) (int, bool) {
 //   - @rk_win_url: null → null on the ACTIVE slot (routed through WebRemove at
 //     execution); on an empty family the retired write was an unset of an
 //     unset option — a no-op.
-//   - @rk_win_lens: "iframe" → @rk_win_layout = single:web, only when the
+//   - @rk_win_lens: "iframe" → @rk_win_layout = web, only when the
 //     window has no layout yet and the batch doesn't set one explicitly; any
 //     other value (or null) has no family representation — a no-op.
 //
@@ -469,7 +474,7 @@ func translateLegacyOptionKeys(options map[string]*string, fam tmux.WebTabFamily
 			if _, explicit := options[optKeyLayout]; explicit {
 				continue
 			}
-			layout := "single:web"
+			layout := "web"
 			out[optKeyLayout] = &layout
 		default:
 			out[key] = value
@@ -522,7 +527,9 @@ func validateWindowOption(key string, value *string, fam tmux.WebTabFamily, appe
 			return errMsg
 		}
 	case optKeyLayout:
-		// The layout grammar (internal/layoutspec); empty unsets.
+		// The layout grammar (internal/layoutspec): the tree form
+		// (h(tty,v(code,web))) or a legacy preset string — the value is
+		// stored verbatim, never canonicalised. Empty unsets.
 		if *value != "" {
 			if _, err := layoutspec.Parse(*value); err != nil {
 				return err.Error()
@@ -547,33 +554,6 @@ func validateWindowOption(key string, value *string, fam tmux.WebTabFamily, appe
 				return expandErr
 			}
 		}
-	case optKeyMarker:
-		// Left-gutter marker: a `<mode>[:<stage>]` token (manual/auto/blocked ×
-		// 1/2/3, bare mode = stage 1). An empty string is valid and treated as
-		// unset below (mirroring @rk_win_lens).
-		if errMsg := validate.ValidateMarkerValue(*value); errMsg != "" {
-			return errMsg
-		}
-	case optKeyRole:
-		// Orchestration role: "operator" (or empty to clear). An empty string
-		// is valid and treated as unset below (mirroring @rk_win_marker).
-		if errMsg := validate.ValidateRoleValue(*value); errMsg != "" {
-			return errMsg
-		}
-	case optKeyFlair:
-		// Per-row flair decoration: one of nyan/naruto/onepiece (or empty to
-		// clear). An empty string is valid and treated as unset below
-		// (mirroring @rk_win_marker).
-		if errMsg := validate.ValidateFlairValue(*value); errMsg != "" {
-			return errMsg
-		}
-	case optKeyOwner:
-		// Operator-ownership trail: "operator" (or empty to clear). An empty
-		// string is valid and treated as unset below (mirroring
-		// @rk_win_marker).
-		if errMsg := validate.ValidateOwnerValue(*value); errMsg != "" {
-			return errMsg
-		}
 	case optKeyNote:
 		// Free-text one-line status note: trimmed, length-capped, and free of
 		// control characters (the shared rule — tabs/newlines would corrupt the
@@ -587,13 +567,54 @@ func validateWindowOption(key string, value *string, fam tmux.WebTabFamily, appe
 	return ""
 }
 
+// parseClosedSetOp parses a closed-set window option (marker, role, flair,
+// owner) from its raw request value into the typed op that writes it. isClosed
+// reports whether key is one of the four; errMsg is the 400 message when the
+// value does not parse. A nil or empty value parses to the None value, which the
+// typed constructors turn into an unset. Validation runs this once per key and
+// buildWindowOptionOps consumes the result — nothing re-parses.
+func parseClosedSetOp(key string, value *string) (op tmux.WindowOptionOp, isClosed bool, errMsg string) {
+	raw := ""
+	if value != nil {
+		raw = *value
+	}
+	switch key {
+	case optKeyMarker:
+		// `<mode>[:<stage>]` (manual/auto/blocked × 1/2/3, bare mode = stage 1);
+		// empty clears.
+		m, err := validate.ParseMarker(raw)
+		return tmux.MarkerOp(m), true, errText(err)
+	case optKeyRole:
+		// "operator" or empty to clear.
+		r, err := validate.ParseRole(raw)
+		return tmux.RoleOp(r), true, errText(err)
+	case optKeyFlair:
+		// One of the flair tokens or empty to clear.
+		f, err := validate.ParseFlair(raw)
+		return tmux.FlairOp(f), true, errText(err)
+	case optKeyOwner:
+		// Operator-ownership trail: "operator" or empty to clear.
+		o, err := validate.ParseOwner(raw)
+		return tmux.OwnerOp(o), true, errText(err)
+	}
+	return tmux.WindowOptionOp{}, false, ""
+}
+
+func errText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
 // buildWindowOptionOps turns a validated batch into the chained SetWindowOptions
 // ops plus the slots to remove (a null on @rk_win_web_<n> routes through
 // WebRemove at execution, never a bare unset). Empty-string values map to
 // unsets for the clearable keys; @rk_win_note is epoch-stamped at write time;
 // @rk_win_code_root is stored tilde-expanded. armActive prepends the compat
 // shim's @rk_win_web_active=1 (a legacy URL write onto an empty family).
-func buildWindowOptionOps(options map[string]*string, armActive bool) (ops []tmux.WindowOptionOp, removeSlots []int, roleSet, roleClear bool) {
+// closedOps carries the typed ops parsed for the closed-set keys.
+func buildWindowOptionOps(options map[string]*string, closedOps map[string]tmux.WindowOptionOp, armActive bool) (ops []tmux.WindowOptionOp, removeSlots []int, roleSet, roleClear bool) {
 	if armActive {
 		one := "1"
 		ops = append(ops, tmux.WindowOptionOp{Key: optKeyWebActive, Value: &one})
@@ -604,13 +625,17 @@ func buildWindowOptionOps(options map[string]*string, armActive bool) (ops []tmu
 			continue
 		}
 		op := tmux.WindowOptionOp{Key: key, Value: value}
+		// The closed-set keys (marker, role, flair, owner) were parsed during
+		// validation; their typed ops map the empty value to an unset.
+		if typed, ok := closedOps[key]; ok {
+			op = typed
+		}
 		// An empty string means unset for @rk_win_layout (revert to the
-		// single:tty render), @rk_win_marker, @rk_win_role, @rk_win_flair,
-		// @rk_win_owner, @rk_win_note, and @rk_win_code_root — the same
+		// bare-tty render), @rk_win_note, and @rk_win_code_root — the same
 		// "empty clears" contract the retired @rk_win_lens carried.
 		if value != nil && *value == "" {
 			switch key {
-			case optKeyLayout, optKeyMarker, optKeyRole, optKeyFlair, optKeyOwner, optKeyNote, optKeyCodeRoot:
+			case optKeyLayout, optKeyNote, optKeyCodeRoot:
 				op.Value = nil
 			}
 		}
@@ -724,7 +749,16 @@ func (s *Server) handleWindowOptions(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
+	closedOps := map[string]tmux.WindowOptionOp{}
 	for key, value := range options {
+		if op, isClosed, errMsg := parseClosedSetOp(key, value); isClosed {
+			if errMsg != "" {
+				writeError(w, http.StatusBadRequest, errMsg)
+				return
+			}
+			closedOps[key] = op
+			continue
+		}
 		if errMsg := validateWindowOption(key, value, fam, appending); errMsg != "" {
 			writeError(w, http.StatusBadRequest, errMsg)
 			return
@@ -734,7 +768,30 @@ func (s *Server) handleWindowOptions(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "a web tab removal (null) cannot be combined with other web-tab writes in one request")
 		return
 	}
-	ops, removeSlots, roleSet, roleClear := buildWindowOptionOps(options, armActive)
+
+	// Live-in-one-place check (a layout write introducing a foreign leaf
+	// already held by another window): only a layout value carrying a foreign
+	// leaf can conflict, so the server window fetch is gated on that.
+	if value, ok := options[optKeyLayout]; ok && value != nil && *value != "" {
+		if tree, err := layoutspec.Parse(*value); err == nil && tree.HasForeign() {
+			windows, err := s.fetchServerWindows(ctx, server)
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			if err := tmux.CheckLiveInOnePlace(tree, windowID, windows); err != nil {
+				var held *tmux.LeafHeldError
+				if errors.As(err, &held) {
+					writeError(w, http.StatusConflict, err.Error())
+					return
+				}
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+		}
+	}
+
+	ops, removeSlots, roleSet, roleClear := buildWindowOptionOps(options, closedOps, armActive)
 
 	if len(ops) == 0 && len(removeSlots) == 0 {
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})

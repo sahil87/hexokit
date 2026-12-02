@@ -60,7 +60,7 @@ function renderBottomBar(
 
 // Lock state lives in ChromeContext persisted to this key — the observable
 // for these tests alongside the chip's aria-label.
-const SCROLL_LOCK_KEY = "runkit-scroll-lock";
+const SCROLL_LOCK_KEY = "hexokit-scroll-lock";
 
 describe("BottomBar scroll-lock", () => {
   beforeEach(() => {
@@ -196,9 +196,10 @@ describe("BottomBar scroll-lock", () => {
     // Button should now show locked state
     const lockedBtn = screen.getByLabelText(/Scroll lock on/);
     expect(lockedBtn).toBeInTheDocument();
-    expect(lockedBtn.className).toContain("bg-accent-green/15");
-    expect(lockedBtn.className).toContain("border-accent-green");
-    expect(lockedBtn.className).toContain("text-accent-green");
+    expect(lockedBtn.className).toContain("rk-latch-well");
+    expect(lockedBtn.className).toContain("bg-bg-well");
+    expect(lockedBtn.className).toContain("border-border-pressed");
+    expect(lockedBtn.className).toContain("text-accent-green-ink");
 
     // Icon should be lock symbol
     const kbd = lockedBtn.querySelector("kbd");
@@ -210,7 +211,7 @@ describe("BottomBar scroll-lock", () => {
 
     const btn = screen.getByLabelText("Show keyboard");
     expect(btn.className).toContain("text-text-secondary");
-    expect(btn.className).not.toContain("bg-accent-green/15");
+    expect(btn.className).not.toContain("bg-bg-well");
 
     const kbd = btn.querySelector("kbd");
     expect(kbd?.textContent).toBe("\u2328");
@@ -319,7 +320,7 @@ describe("BottomBar chips on the coarse-only bar (260723-fm08; gate 260814-ldbs)
       "Tab",
       "Control",
       "Function keys",
-      "Compose text",
+      "Compose",
       "Open command palette",
     ]) {
       const chip = screen.getByLabelText(name);
@@ -344,10 +345,10 @@ describe("BottomBar chips on the coarse-only bar (260723-fm08; gate 260814-ldbs)
     renderBottomBar({ onOpenCompose: vi.fn() });
     const trigger = screen.getByLabelText("Function keys");
     expect(trigger).toHaveAttribute("aria-expanded", "false");
-    expect(trigger.className).not.toContain("border-accent-green");
+    expect(trigger.className).not.toContain("border-border-pressed");
     fireEvent.click(trigger);
     expect(trigger).toHaveAttribute("aria-expanded", "true");
-    expect(trigger.className).toContain("border-accent-green");
+    expect(trigger.className).toContain("border-border-pressed");
   });
 
   it("Option latch row toggles aria-checked and keeps the menu open; arrows send-and-stay", () => {
@@ -439,23 +440,25 @@ describe("BottomBar chip order + compose chip (260811-0f3d)", () => {
   it("renders the palette chip before the compose chip in DOM order", () => {
     renderBottomBar({ onOpenCompose: vi.fn() });
     const palette = screen.getByLabelText("Open command palette");
-    const compose = screen.getByLabelText("Compose text");
+    const compose = screen.getByLabelText("Compose");
     expect(
       palette.compareDocumentPosition(compose) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
 
   it("compose chip bar is static while the strip is off — no blink class", () => {
+    // The preference is on by default; "off" is an explicit stored choice.
+    localStorage.setItem("hexokit-compose-strip", "false");
     renderBottomBar({ onOpenCompose: vi.fn() });
-    const compose = screen.getByLabelText("Compose text");
+    const compose = screen.getByLabelText("Compose");
     expect(compose.textContent).toBe("a▏");
     expect(compose.querySelector(".rk-compose-caret")).toBeNull();
   });
 
   it("compose chip bar blinks while the strip is on — rk-compose-caret on the ▏ span", () => {
-    localStorage.setItem("runkit-compose-strip", "true");
+    localStorage.setItem("hexokit-compose-strip", "true");
     renderBottomBar({ onOpenCompose: vi.fn() });
-    const compose = screen.getByLabelText("Compose text");
+    const compose = screen.getByLabelText("Compose");
     const bar = compose.querySelector(".rk-compose-caret");
     expect(bar).not.toBeNull();
     expect(bar!.textContent).toBe("▏");

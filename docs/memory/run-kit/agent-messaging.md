@@ -33,7 +33,7 @@ unioned with every live `@rk_srv_ephemeral`-marked server under `--ephemeral`;
 full contract in [tmux-sessions](/run-kit/tmux-sessions.md) § `rk mux reap`), `rk mux snapshot list|show|restore`
 (layout recovery, [layout-snapshots](/run-kit/layout-snapshots.md)),
 `rk mux init-conf` (scaffolds the rk-managed tmux.conf and the
-`tmux.d/user.conf` override starter under `~/.config/run-kit/`), `rk mux adopt` (converts an
+`tmux.d/user.conf` override starter under `~/.config/hexokit/`), `rk mux adopt` (converts an
 external tmux server to rk-managed — stamps `@rk_srv_managed` then sources the
 managed conf, rolling the stamp back on a failed reload; idempotent, and the
 bulk-migration path for rk-born servers that predate the stamp), and `rk mux guard` (fronts the real
@@ -182,7 +182,11 @@ Text payloads SHALL be delivered through `internal/inject` — the engine the
 compose-send HTTP handler also consumes ([agent-send](/run-kit/agent-send.md) § Send Path):
 baseline capture → named-buffer `set-buffer -b <name> -- <text>` → bracketed
 `paste-buffer -d -p` → NOVELTY echo probe → probe-gated Enter → post-Enter
-observation. The CLI drives it through the six-method `inject.Tmux` interface
+observation. The probe accepts the engine's recognized collapsed-paste chip forms
+for collapsible pastes (the observed Claude/Antigravity, Codex, Kimi, OpenCode,
+and Gemini renderings — [agent-send](/run-kit/agent-send.md) § Send Path), so a
+long or multiline payload submits on chip-rendering TUIs exactly as it does
+through the daemon routes. The CLI drives it through the six-method `inject.Tmux` interface
 over `internal/tmux`'s
 name-parameterized buffer primitives (`SetBufferCtx`/`PasteBufferCtx`/
 `CapturePaneCtx`/`SendEnterToPaneCtx`/`SendKeysToPane`), with a **per-invocation buffer name**
@@ -328,7 +332,20 @@ is byte-identical without the flag. (260911-i2vm-cli-send-await-receipts)
 **`--ready` is the boot-readiness condition** — a single-pane wait (no `--any`)
 for the moment a freshly spawned agent is safe to type into, driven by
 `inject.AwaitReady` ([agent-state](/run-kit/agent-state.md) § Boot-Ready Signal).
-**State-present** is checked first every poll: the reconciled
+**Login wall first**: every successful capture is checked for Claude Code's
+right-aligned `Not logged in · Run /login` notice (`hasLoginWall` — ANSI
+escapes stripped, since readiness captures use `capture-pane -e`; the line must
+end in the notice with only whitespace or a ≥ 2-space gap before it, so a
+transcript that quotes the phrase inline never matches) → **`parked %N`, exit
+0**, snippet = the notice, ahead of both ready verdicts (its composer echoes
+and its hooks may fire, but the agent cannot act). Claude paints the notice
+asynchronously — observed 2–20 s after boot, after the hooks stamp `idle` at
+~1.4 s — so only a verdict reached once it is drawn sees it; the
+interactive-shell launch is what keeps the wall from appearing. The capture
+therefore precedes the state verdict: a gone capture error ends the wait as
+`gone`, any other capture error with state present still reads `ready
+(state)`. Under `WaitThroughWalls` the wall is recorded as the parked frame
+and polling continues. **State-present** is checked next every poll: the reconciled
 `@rk_pane_agent_state` exists (hooks fired, so the TUI is up) → `ready %N
 (state)`, exit 0 — the sentinel is therefore only ever typed into a pane with
 no reconciled agent state. For hook-less agents a **settled screen is the probe
@@ -482,8 +499,10 @@ and the **reconciled** agent state, both read in one `display-message` round
 trip by `tmux.PaneFactsCtx` (the parse + pid-liveness reconcile shared with
 `PaneAgentState`; a legacy or dead-pid value reads as unknown) — fab's
 change/stage fields are NOT carried (choreography facts, fab's layer). The
-duration shows for `idle` **and** `waiting` (epoch > 0), never `active`,
-formatted floor `Ns`/`Nm`/`Nh` via `sessions.FormatAgentDuration` (the
+duration shows for any known state with epoch > 0 — `idle`, `waiting`, **and**
+`active` (the age of a live `active` is the only downstream staleness signal for
+a lost write),
+formatted floor `Ns`/`Nm`/`Nh` via `tmux.FormatAgentDuration` (the
 `rollupAgentState` semantics). Under `--json` the envelope's `result` document
 carries (two-space-indented):
 `{"pane", "lines", "content", "cwd", "agent_state", "agent_state_duration"}`
@@ -493,7 +512,12 @@ tmux failure is operational (exit 1) carrying tmux's stderr diagnostic.
 **`--classify`** adds a pending-prompt classification of the captured text via
 `promptscan.Scan` (`internal/promptscan` — pure text, no tmux/exec): guards
 first (blank content → `blank_capture`; a bare `^\s*>\s*$` Claude turn-boundary
-prompt in the last two lines → `turn_boundary`), then a bottom-most-first walk
+prompt in the last two lines → `turn_boundary`), then `select_menu` — a live
+arrow-key menu: its footer hint (`Enter to select`, `↑/↓ to navigate`, …) within the
+last 8 non-blank lines, no composer or turn-boundary line below it, and a `❯ N.`
+cursor row within 24 lines above it, reported with `Input: keys` and `Highlighted: N`
+(a transcript that only quotes a hint, or an answered menu above a fresh composer, is
+not a menu) — then a bottom-most-first walk
 of the non-empty lines testing class `question_mark` (last line only: ends in
 `?`, `< 120` chars, no `#`/`//`/`*`/`>` opener, no leading timestamp) and, on
 every line in order, `yes_no` (`[y/n]`/`(y/n)`/`(yes/no)`, case-insensitive),
@@ -510,7 +534,7 @@ so exit stays 0. It scans exactly the captured `--lines` window (fab passes
 — raw output is byte-identical by contract. Human output gains exactly one
 header line after the context line (or directly after `--- pane %N ---` when
 that line is omitted): `question: {indicator} — {snippet}` or `question: none
-({reason})`. Under `--json` the `result` document gains a `questions` object as the trailing key — present
+({reason})`. Under `--json` the `result` document gains a `questions` object, followed by `composer` (`{text, ghost}` from an attribute-preserving capture, or null when no composer line was found) as the trailing key — present
 **only** under `--classify`, so the six-key shape is otherwise byte-identical —
 with fixed keys `indicator` (class name or `none`), `snippet` (`""` when none),
 `reason` (`null` when matched, else the reason).
@@ -586,12 +610,14 @@ a `/proc` walk (`comm`, NUL-joined `cmdline`, children via
 two-pass `ps` (one `pid,ppid,comm -ax` enumeration plus one `pid=,args=` cmdline
 pass joined by PID — TOCTOU-free; a PID missing from the cmdline pass degrades
 to `""`), with the pure `parsePSCmdlines` parser in an un-tagged file so it
-unit-tests on every platform. Classification (`classifyProcess(comm, cmdline)`):
+unit-tests on every platform. The walk lives in `internal/proctree` (`Discover` per OS,
+`Node`, `Classify(comm, cmdline)`), shared with the operator check. Classification:
 `agent` when the comm basename — or the basename of either of the **first two**
 cmdline tokens (a bounded fallback that catches node-hosted CLIs such as
 `gemini`; a third token never counts, so prompt text in argv is never liveness
 evidence) — is in the agent name set, which is **derived from the agent setup
-registry** (`agentRuntimes()`: every runtime's `binary` and `comm` literal —
+registry** (`agentRuntimes()` in `cmd/rk`, injected into `internal/proctree` at init via
+`SetAgentCommNames`: every runtime's `binary` and `comm` literal —
 `claude`, `codex`, `gemini`, `copilot`, `kimi`/`kimi-code`, `opencode`, `agy` —
 plus `claude-code`, minus `node`, so a bare `node` stays `node`); `node` for
 `node`; `git` for `git`/`gh`; else `other`. Additionally, when the pane's reconciled
@@ -599,9 +625,11 @@ plus `claude-code`, minus `node`, so a bare `node` stays `node`); `node` for
 PID SHALL be classified `agent` regardless of comm — the instrumentation is
 authoritative, comm heuristics are fallback; a failed state read degrades to
 comm-only with a stderr warning. `has_agent` is true iff any node classifies
-`agent` by either route. The discover → pid-cross-check → `hasAgentInTree` core
-is the single helper `paneHasAgent(ctx, pid, agentPID)` (discovery through the
-`muxProcessDiscoverFn` seam), shared with the `rk mux panes` row field below —
+`agent` by either route. The discover → pid-cross-check → has-agent core
+is the single helper `proctree.PaneHasAgentVia(ctx, discover, pid, agentPID)`, reached from
+`cmd/rk` through the `paneHasAgent(ctx, pid, agentPID)` forwarder (discovery through the
+`muxProcessDiscoverFn` seam), shared with the `rk mux panes` row field below and the
+operator check's `agent_exited` walk ([operator-state](/run-kit/operator-state.md)) —
 `process` prints the tree it returns, `panes` consumes only the bool. Human
 output: `Pane %5 (PID 1234)` plus indented
 `PID comm [class]` lines (the tag omitted for `other`) plus a trailing
@@ -626,8 +654,9 @@ a query against a server, does NOT call `muxRejectInheritedServerFlag`.
 Enumeration reuses `tmux.ListSessions` + `tmux.ListWindows` (whose panes already
 carry the reconciled agent-state value via the `paneFormat` new-wins dual-read —
 see [agent-state](/run-kit/agent-state.md)) through the `parseSessions` chokepoint,
-so `_rk-pin-*` pin-sessions and the `_rk-ctl` anchor contribute no rows and a
-pinned window lists exactly once, via its home session. Rows carry **substrate
+so `_rk-pin-*` pin-sessions, `_rk-iso-*` isolated relay sessions and the `_rk-ctl`
+anchor contribute no rows and a pinned or isolated window lists exactly once, via its home
+session. Rows carry **substrate
 facts only** — no change/stage/display-state keys (choreography enrichment is
 the fab layer's job, per cli-layering Part 8). The default output is an aligned
 one-pane-per-row table (session, window `index:name`, pane ID, active markers,
@@ -640,8 +669,9 @@ object per pane, with exactly
 last so the preceding key set is byte-stable for prefix decoders (fab's
 `rkPaneRow`); the agent fields are `null` when the pane
 is uninstrumented or the reconciler rejects the value (the `mux capture --json`
-semantics), and the duration appears only for `idle`/`waiting` (epoch > 0),
-never `active`, formatted via `sessions.FormatAgentDuration`. **`has_agent` is
+semantics), and the duration appears for any known state with epoch > 0 —
+`active` included, so the fab operator can apply an "active for Nm with no
+stage/PR delta" staleness rule — formatted via `tmux.FormatAgentDuration`. **`has_agent` is
 liveness, not instrumentation** — a tri-state `*bool` computed lazily by the
 `paneHasAgent` walk (the `rk mux process` walk above, comm/cmdline classification
 plus the agent-state pid cross-check): the walk runs only for rows whose
@@ -690,15 +720,19 @@ server — one row per session, no positional target (an enumeration query like
 `role`, `attached`, `windows`, `path`, `grouped` — substrate facts only. The
 role derives from the session NAME at request time via `tmux.SessionRole`
 (never a stamped option): `user`, or the infrastructure kinds `pin`
-(`_rk-pin-*`), `control` (`_rk-ctl`), `operator` (`_rk-operator`), and
+(`_rk-pin-*`), `iso` (`_rk-iso-*`), `control` (`_rk-ctl`), `operator` (`_rk-operator`), and
 `reserved` (any other `_rk-*` name — see
 [tmux-sessions](/run-kit/tmux-sessions.md) § Session Role Taxonomy). The
 default listing is `role: user` rows only — the spawn-candidate set an external
-orchestrator (fab's operator) consumes; `--all` includes infrastructure rows
+orchestrator (fab's operator) consumes, and the same rows drive `rk tab new`'s
+default-session resolution in-process: an infrastructure-session caller's
+landing session is picked from them in this enumeration order (see
+[tmux-sessions](/run-kit/tmux-sessions.md) § Session Role Taxonomy) (xga4);
+`--all` includes infrastructure rows
 labeled with their roles. Enumeration (`tmux.ListSessionFacts` →
 `buildSessionFacts`) reads raw `list-sessions` on the shared
 `sessionListFormat` fields: user rows follow `parseSessions`' keep decision
-exactly (group copies fold onto the leader, `grouped: true`), pin/control rows
+exactly (group copies fold onto the leader, `grouped: true`), pin/iso/control rows
 are re-included from their raw lines, and `attached` counts size-arbitrating
 human clients via the `ListClients` group-key join (control-mode/ignore-size
 attaches excluded, group-copy viewers credited to the leader). Output and exit
@@ -788,7 +822,7 @@ HTTP twin `POST /api/servers/adopt` ([tmux-sessions](/run-kit/tmux-sessions.md)
 
 ### Requirement: `rk mux init-conf` — managed tmux.conf scaffold
 `rk mux init-conf [--force]` SHALL write the rk-managed tmux.conf to
-`~/.config/run-kit/tmux.conf` through the shared managed write path
+`~/.config/hexokit/tmux.conf` through the shared managed write path
 (`tmux.ForceWriteConfig` — the hash-stamped header + embed body; see
 [configuration](/run-kit/configuration.md) § Managed tmux.conf), ensure the
 `tmux.d/` drop-in dir, and scaffold `tmux.d/user.conf` as a commented starter
@@ -843,6 +877,13 @@ permanent: they are human-typed verbs, so they are removable in a future release
   with a deprecation pointer on stderr
 
 ## Design Decisions
+
+### Claude's login wall gates both ready verdicts
+**Decision**: `inject.AwaitReady` checks every successful capture for Claude Code's right-aligned `Not logged in · Run /login` notice before returning `ready (state)` or probing, and classifies it as `ParkedError` (snippet: the notice); the match requires the notice to end its line after only whitespace or a ≥ 2-space gap, on an ANSI-stripped capture.
+**Why**: an unauthenticated Claude boots a full TUI — its composer echoes and its SessionStart hook stamps `idle` — so both existing signals read ready and a delivery lands in an agent that cannot act. The shared classifier gives every `--ready` consumer (`rk mux await --ready`, `rk tab new --ready`, `fab dispatch ready`, operator kickoff, riff delivery) the verdict at once. The notice paints 2–20 s after boot, so this is a safety net for a wall already drawn; the interactive-shell launch prevents the wall.
+**Rejected**: a `rk tab new`-only check (leaves fab dispatch, kickoff, and riff delivery blind); matching the phrase anywhere on screen (a transcript that quotes it would refuse delivery to a healthy agent); holding every ready verdict ~20 s until the notice could have painted (slows every spawn for a rare failure whose root cause the launch wrap removes).
+*Introduced by*: 261111-c8sc-tab-new-interactive-shell-wrap
+
 
 ### Help GroupIDs stamped on family instances, never in the two-instance constructors
 **Decision**: The three `cobra.Group`s and all thirteen `GroupID` assignments live
@@ -1022,8 +1063,8 @@ artifacts (contradicts Constitution II and status-pyramid.md).
 
 ### `panes` enumerates the `parseSessions`-filtered view
 **Decision**: `rk mux panes` lists the same filtered view the dashboard shows —
-`_rk-pin-*` pin-sessions and the `_rk-ctl` anchor are skipped, and a
-dual-membership (pinned) window appears once, via its home session.
+`_rk-pin-*` pin-sessions, `_rk-iso-*` isolated relay sessions and the `_rk-ctl`
+anchor are skipped, and a dual-membership (pinned/isolated) window appears once, via its home session.
 **Why**: matches the dashboard's user-facing truth and avoids duplicate rows
 for pinned windows; an enrichment consumer wants one row per real pane.
 **Rejected**: raw unfiltered enumeration (duplicates pinned windows, leaks
@@ -1049,7 +1090,7 @@ enumeration surface).
 *Introduced by*: `260910-7pek-mux-panes-has-agent`
 
 ### Agent classification derives from the agent setup registry
-**Decision**: `classifyProcess`'s agent name set is the union of every
+**Decision**: `proctree.Classify`'s agent name set is the union of every
 `agentRuntimes()` entry's `binary` and `comm` (minus `node`) plus `claude-code`,
 matched on the comm basename or on either of the first two cmdline token
 basenames.
@@ -1075,14 +1116,17 @@ enumeration).
 *Introduced by*: `260910-7pek-mux-panes-has-agent`
 
 ### Duration semantics follow rk's sessions rollup, not fab's idle-only
-**Decision**: the capture duration shows for `idle` and `waiting` (JSON field
-`agent_state_duration`), not fab's idle-only `agent_idle_duration`.
-**Why**: rk's own reader semantics (`rollupAgentState`: "how long the human has
-been the blocker / how long at rest"); one convention inside rk beats
-byte-parity with a copy being demoted to dispatch-internal.
+**Decision**: the capture/panes duration shows for any known state with
+epoch > 0 (JSON field `agent_state_duration`) — `active` included — not fab's
+idle-only `agent_idle_duration`.
+**Why**: rk's own reader semantics (`rollupAgentState` — "how long the human has
+been the blocker / how long at rest", and for `active` the age is the only
+staleness signal for a lost write on a live agent); one convention inside rk
+beats byte-parity with a copy being demoted to dispatch-internal.
 **Rejected**: fab's idle-only field (would make rk's CLI disagree with rk's
-dashboard on what waiting duration means).
-*Introduced by*: `260815-82w7-mux-substrate-twins`
+dashboard on what waiting duration means, and would hide the stale-`active`
+case entirely).
+*Introduced by*: `260815-82w7-mux-substrate-twins` (`active` age: 260916-la8z-hook-launcher-upgrade-window)
 
 ### Plain capture is a new primitive, not a flag change
 **Decision**: the no-`-e` capture lives in `CapturePanePlainCtx` alongside

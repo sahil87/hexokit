@@ -15,8 +15,10 @@
  *     any platform. This is the shell's premise: the tier a browser reserves
  *     (macOS: ⌘; Windows/Linux: Ctrl) belongs to the SPA.
  *   - Shell tier — ⌥⌘ on mac, ⇧Ctrl on win/linux: shell chrome MAY claim
- *     keys here, sparingly. The mac claim is the Hosts switcher (1–9); the
- *     win/linux claims are ⇧Ctrl+R force-reload and ⇧Ctrl+I devtools.
+ *     keys here, sparingly. The mac claims are the Hosts switcher (1–9) and
+ *     host cycling (←/→); the win/linux claims are ⇧Ctrl+R force-reload and
+ *     ⇧Ctrl+I devtools. The win/linux Hosts switcher (Alt+1–9) and host
+ *     cycling (Alt+PageUp/PageDown) sit on plain Alt, outside this tier.
  *     On mac, ⇧⌘ therefore also belongs to the page (the SPA's own shifted
  *     action tier lives there), with the documented carve-outs ⇧⌘R
  *     (forceReload role) and ⇧⌘Z (Edit redo role). On win/linux the SPA
@@ -30,13 +32,17 @@
  * never claim: the SPA keybinding registry deliberately excludes Option
  * from every chord tier (macOS composes characters with it — see
  * `app/frontend/src/lib/keybindings.ts`), and the shell's only other ⌥⌘
- * bindings are the ⌥⌘H hideOthers and ⌥⌘I devtools roles. Windows/Linux
- * reach the same unclaimability with plain Alt+digits: the registry
+ * bindings are the ⌥⌘H hideOthers and ⌥⌘I devtools roles and the ⌥⌘←/⌥⌘→
+ * Previous/Next Host items. Windows/Linux reach the same unclaimability
+ * with plain Alt+digits: the registry
  * excludes Alt from every chord tier too, while Ctrl+Alt stays off the
  * table (AltGr on many European layouts — Ctrl+Alt+digit would steal
- * character typing in a terminal app). A menu accelerator wins over the
- * page unconditionally, so the switcher could not stay on ⇧Ctrl once the
- * SPA's tile chords bound ⇧Ctrl+1/2/3.
+ * character typing in a terminal app). A key reaches the page FIRST; the
+ * menu accelerator fires only when the page leaves it unhandled — so a
+ * shell-tier chord stays shell-owned only while the page lets it through
+ * (the terminal refuses the host-cycling chords inside the shell; a focused
+ * host square ignores ⌘/Ctrl-modified arrows), and the switcher could not
+ * stay on ⇧Ctrl once the SPA's tile chords bound ⇧Ctrl+1/2/3.
  *
  * The menu is applied PER PLATFORM — symmetry of rule, not symmetry of
  * accelerator table. Carve-outs the rule tolerates (documented, never
@@ -51,7 +57,8 @@
  * webContents, since the equivalent roles are window-bound and would act on
  * the hidden welcome underlay instead of the attached host view); Hosts radios
  * ⌥⌘1–⌥⌘9 (the shell tier — the same modifier family as the ⌥⌘H/⌥⌘I roles
- * above); Window ⌘M minimize. Guaranteed fall-through set (never bind
+ * above); Hosts cycle ⌥⌘← / ⌥⌘→ (Previous/Next Host — the same shell tier);
+ * Window ⌘M minimize. Guaranteed fall-through set (never bind
  * these): ⌘T ⌘W ⌘N ⌘L ⌘K ⌘F ⌘P ⌘1–9 ⌘[ ⌘], plus the freed ⇧⌘1–9 (future
  * page real estate — though ⇧⌘3/4/5 are macOS screenshot system claims the
  * page can't receive either) — the unshifted ⌘ tier is inviolable; the
@@ -67,15 +74,27 @@
  * Windows/Linux — NOTHING in the unshifted Ctrl tier is bound; the page tier
  * is completely clean. Chromium handles Ctrl+C/V/X/A/Z natively there, so
  * there is no Edit menu; File carries an accelerator-less New Window plus a
- * plain Quit item (the `quit` role default-binds Ctrl+Q on Linux); there is
- * no Window menu (native window chrome covers minimize/close; the `minimize`
- * role default-binds Ctrl+M); View items whose former role defaults sit in
+ * plain Quit item (the `quit` role default-binds Ctrl+Q on Linux), and on
+ * Linux the detection-gated accelerator-less Restart-to-Update group above
+ * Quit (win32 never caches an update — `rk desktop` does not exist there);
+ * there is no Window menu (native window chrome covers minimize/close; the
+ * `minimize` role default-binds Ctrl+M); View items whose former role defaults sit in
  * the unshifted Ctrl tier (reload Ctrl+R, zoom Ctrl+0/±) are
  * accelerator-less plain items, and the shifted-tier pair (force-reload,
  * devtools) is explicit too so it targets the focused view's webContents.
- * Bound there (exhaustive): Alt+1–9 Hosts switcher, ⇧Ctrl+R force-reload,
- * ⇧Ctrl+I devtools, F11 fullscreen. ⇧Ctrl+digits fall through to the page, where
- * the SPA's surface tile chords bind ⇧Ctrl+1/2/3.
+ * Bound there (exhaustive): Alt+1–9 Hosts switcher, Alt+PageUp/Alt+PageDown
+ * host cycling, ⇧Ctrl+R force-reload, ⇧Ctrl+I devtools, F11 fullscreen.
+ * ⇧Ctrl+digits fall through to the page, where the SPA's surface tile chords
+ * bind ⇧Ctrl+1/2/3.
+ *
+ * Why host cycling is Alt+PageUp/PageDown on win/linux, not Alt+←/→: an
+ * accelerator steals its key from every page and terminal, and Alt+←/→ is
+ * word-jump in shells and the focused-square reorder chord (⌥←/→); Ctrl+Alt
+ * is AltGr on European layouts. Alt+PageUp/PageDown is unused by shells and
+ * stays in the Alt+1–9 family. The mac ⌥⌘←/→ never collides with the
+ * ⌥←/→ reorder chord (no ⌘). Arrows and paging keys are named keys, not
+ * character-resolved digits, so the hardware-verify caveat below does not
+ * apply to them.
  *
  * Hardware-verify caveat: digit accelerators are the flakiest accelerator
  * class (Electron resolves accelerators by character, not scancode; AZERTY
@@ -91,15 +110,20 @@ import {
   webContents,
   WebContents,
 } from "electron";
+import { hostCycleMenuItems, type CycleDirection } from "./host-cycle";
 import { HostEntry } from "./hosts";
 import { daemonMenuModel, type DaemonMenuInfo } from "./local-daemon";
+import { updateMenuItems, type UpdateMenuInfo } from "./update-check";
 
 export type { DaemonMenuInfo } from "./local-daemon";
+export type { UpdateMenuInfo } from "./update-check";
 
 export interface MenuCallbacks {
   onSwitchHost: (id: string) => void;
   onAddHost: () => void;
   onRemoveHost: (id: string) => void;
+  /** Hosts → Previous/Next Host — main resolves the target at click time (the menu reads no view state). */
+  onCycleHost: (direction: CycleDirection) => void;
   /** Window/File → New Window — duplicates the focused window (accelerator-less). */
   onNewWindow: () => void;
   /** mac Window menu's manual per-window list — focus the clicked window. */
@@ -115,21 +139,6 @@ export interface MenuCallbacks {
 }
 
 /**
- * Menu-relevant desktop-update state (cached in main, refreshed by the
- * `rk desktop status` check on startup/focus). `null` hides the App-menu
- * item entirely — non-darwin, rk missing, status failure, or up to date.
- */
-export interface UpdateMenuInfo {
-  /** Latest release version from `rk desktop status` (no leading "v"). */
-  latestVersion: string;
-  /** An `rk desktop update` spawn is in flight — retitle + disable the item. */
-  updating: boolean;
-}
-
-/** Post-click label while the detached CLI drives quit → swap → relaunch. */
-const UPDATING_LABEL = "Updating…";
-
-/**
  * One row of the mac Window menu's manual per-window list — the window's
  * current title as the label, checked on the focused window. Derived from
  * main's window registry on every rebuild.
@@ -138,10 +147,6 @@ export interface WindowMenuEntry {
   windowId: number;
   title: string;
   focused: boolean;
-}
-
-function restartToUpdateLabel(latestVersion: string): string {
-  return `Restart to Update (v${latestVersion} available)…`;
 }
 
 const MAX_SWITCHER_ACCELERATORS = 9;
@@ -171,29 +176,34 @@ function zoomBy(delta: number): void {
 }
 
 /**
+ * Render the pure update item-group model (update-check.ts) — the single
+ * source of the Restart-to-Update item, consumed by both platform menus so
+ * they cannot drift. Accelerator-less on every platform (the keyboard-tier
+ * seam is untouched).
+ */
+function renderUpdateItems(
+  update: UpdateMenuInfo | null,
+  callbacks: MenuCallbacks,
+): MenuItemConstructorOptions[] {
+  return updateMenuItems(update).map((m): MenuItemConstructorOptions => {
+    if (m.kind === "separator") return separator;
+    return m.enabled
+      ? { label: m.label, click: () => callbacks.onRestartToUpdate() }
+      : { label: m.label, enabled: false };
+  });
+}
+
+/**
  * macOS App menu (⌘Q/⌘H/⌥⌘H) — a mac-only shape. When an update is cached
  * (`update` non-null), a detection-gated, accelerator-less "Restart to
  * Update (vX.Y.Z available)…" item sits in its own group directly above
- * Quit (the keyboard-tier seam is untouched — no accelerator, no registry
- * mirror change). While the spawn is in flight it reads "Updating…" and is
- * disabled; the detached CLI drives the quit → swap → relaunch from there.
+ * Quit. While the spawn is in flight it reads "Updating…" and is disabled;
+ * the detached CLI drives the quit → swap → relaunch from there.
  */
 function macAppMenu(
   update: UpdateMenuInfo | null,
   callbacks: MenuCallbacks,
 ): MenuItemConstructorOptions {
-  const updateItems: MenuItemConstructorOptions[] =
-    update === null
-      ? []
-      : [
-          update.updating
-            ? { label: UPDATING_LABEL, enabled: false }
-            : {
-                label: restartToUpdateLabel(update.latestVersion),
-                click: () => callbacks.onRestartToUpdate(),
-              },
-          separator,
-        ];
   return {
     label: app.name,
     submenu: [
@@ -203,14 +213,23 @@ function macAppMenu(
       { role: "hideOthers" }, // ⌥⌘H
       { role: "unhide" },
       { type: "separator" },
-      ...updateItems,
+      ...renderUpdateItems(update, callbacks),
       { role: "quit" }, // ⌘Q
     ],
   };
 }
 
-/** Windows/Linux conventional minimal File menu — New Window + quit, accelerator-less. */
-function fileMenu(callbacks: MenuCallbacks): MenuItemConstructorOptions {
+/**
+ * Windows/Linux conventional minimal File menu — New Window + quit,
+ * accelerator-less. The detection-gated Restart-to-Update group sits directly
+ * above Quit exactly as in the mac App menu; on win32 the update cache is
+ * always null (`rk desktop` does not exist there), so the item renders only
+ * on Linux.
+ */
+function fileMenu(
+  update: UpdateMenuInfo | null,
+  callbacks: MenuCallbacks,
+): MenuItemConstructorOptions {
   return {
     label: "File",
     submenu: [
@@ -221,6 +240,7 @@ function fileMenu(callbacks: MenuCallbacks): MenuItemConstructorOptions {
         click: () => callbacks.onNewWindow(),
       },
       { type: "separator" },
+      ...renderUpdateItems(update, callbacks),
       {
         // Plain item, NOT `role: 'quit'` — that role default-binds Ctrl+Q on
         // Linux, which is the page tier there.
@@ -387,6 +407,15 @@ function hostsMenu(
     click: () => callbacks.onSwitchHost(host.id),
   }));
 
+  // Omitted (not disabled) below 2 hosts — nothing to cycle to.
+  const cycleItems: MenuItemConstructorOptions[] = hostCycleMenuItems(isMac, hosts.length).map(
+    (item) => ({
+      label: item.label,
+      accelerator: item.accelerator,
+      click: () => callbacks.onCycleHost(item.direction),
+    }),
+  );
+
   // Accelerator-less by design — the keyboard-tier seam is untouched.
   const removeItems: MenuItemConstructorOptions[] = hosts.map((host) => ({
     label: `Remove "${host.name}"…`,
@@ -398,6 +427,7 @@ function hostsMenu(
     submenu: [
       ...switcherItems,
       ...(switcherItems.length > 0 ? [separator] : []),
+      ...(cycleItems.length > 0 ? [...cycleItems, separator] : []),
       { label: "Add Host…", click: () => callbacks.onAddHost() },
       ...removeItems,
     ],
@@ -453,10 +483,9 @@ function macWindowMenu(
  * `focusedHostId` is the FOCUSED window's active host (switching is
  * per-window — the radio check marks follow focus); `windows` feeds the mac
  * Window menu's manual per-window list. `daemon` null hides the Daemon
- * menu (not installed / win32); `update` null hides the App-menu
- * Restart-to-Update item (non-darwin, rk missing, status failure, or up to
- * date — the item is mac-only by structure, since only `macAppMenu` renders
- * it).
+ * menu (not installed / win32); `update` null hides the Restart-to-Update
+ * item (win32, rk missing, status failure, or up to date — on darwin it
+ * renders in the App menu, on linux in the File menu, both above Quit).
  */
 export function buildMenu(
   hosts: HostEntry[],
@@ -467,7 +496,7 @@ export function buildMenu(
   update: UpdateMenuInfo | null,
 ): Menu {
   const template: MenuItemConstructorOptions[] = [
-    isMac ? macAppMenu(update, callbacks) : fileMenu(callbacks),
+    isMac ? macAppMenu(update, callbacks) : fileMenu(update, callbacks),
     ...(isMac ? [macEditMenu()] : []),
     viewMenu(),
     hostsMenu(hosts, focusedHostId, callbacks),

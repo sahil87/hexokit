@@ -60,7 +60,7 @@ func runTabNote(cmd *cobra.Command, args []string) error {
 		}
 	}
 	return runTabOptionSet(cmd, args, tmux.NoteOption, tabNoteOffFlag,
-		func(v string) (string, string) {
+		storedOptionOp(tmux.NoteOption, func(v string) (string, string) {
 			trimmed, msg := validate.ValidateNoteText(v)
 			if msg != "" {
 				return "", msg
@@ -69,5 +69,5 @@ func runTabNote(cmd *cobra.Command, args []string) error {
 				return "", "note text is empty — use --off to clear"
 			}
 			return fmt.Sprintf("%d:%s", tabNowFn(), trimmed), ""
-		})
+		}))
 }

@@ -97,7 +97,7 @@ describe("validateTerminalSearch (?panel= drop)", () => {
   });
 });
 
-// The `?from=` param carries the operator console's origin window id onto the
+// The `?from=` param carries the quake terminal's origin window id onto the
 // operator window's route. It passes through as a raw string (the `?layout=`
 // posture — the consumer validates it against the sessions payload); empty and
 // non-string values are DROPPED.
@@ -112,17 +112,39 @@ describe("validateTerminalSearch (?from= pass-through)", () => {
   });
 });
 
+// The `?pop=` param names the popped-out leaf a popout window renders
+// chrome-less. It passes through as a raw string like `?from=` (the
+// leaf-grammar validation lives in the consumer, `lib/popout.ts`); empty and
+// non-string values are DROPPED.
+describe("validateTerminalSearch (?pop= pass-through)", () => {
+  it.each(["tty", "tty#2", "@12/tty"] as const)("accepts pop=%s", (pop) => {
+    expect(validateTerminalSearch({ pop })).toEqual({ pop });
+  });
+
+  it("drops empty and non-string values", () => {
+    expect(validateTerminalSearch({ pop: "" }).pop).toBeUndefined();
+    expect(validateTerminalSearch({ pop: 3 }).pop).toBeUndefined();
+  });
+
+  it("keeps pop independent of the retired params", () => {
+    expect(validateTerminalSearch({ view: "web", pop: "code" })).toEqual({
+      view: "web",
+      pop: "code",
+    });
+  });
+});
+
 // The `?tab=` param selects the operator route's segment — handled exactly
-// like `?view=`: the four known values pass, anything else is DROPPED (absent
-// reads as "terminal"), never thrown. The legacy `activity` token
-// (already-sent push notifications) is normalized to `log` for one release.
+// like `?view=`: the four known values pass, the legacy `log`/`list` tokens
+// normalize to `cron`, anything else is DROPPED (absent reads as "terminal"),
+// never thrown.
 describe("validateTerminalSearch (?tab= drop)", () => {
-  it.each(["terminal", "tasks", "list", "log"] as const)("accepts tab=%s", (tab) => {
+  it.each(["terminal", "tasks", "activity", "cron"] as const)("accepts tab=%s", (tab) => {
     expect(validateTerminalSearch({ tab })).toEqual({ tab });
   });
 
-  it("normalizes the legacy tab=activity to log", () => {
-    expect(validateTerminalSearch({ tab: "activity" })).toEqual({ tab: "log" });
+  it.each(["log", "list"])("normalizes the legacy tab=%s to cron", (tab) => {
+    expect(validateTerminalSearch({ tab })).toEqual({ tab: "cron" });
   });
 
   it("drops an unknown value without throwing (?tab=bogus → tab undefined)", () => {

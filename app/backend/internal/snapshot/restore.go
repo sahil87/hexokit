@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"rk/internal/tmux"
+	"rk/internal/validate"
 )
 
 // restoreOps is the tmux mutation surface the restore engine drives.
@@ -28,9 +29,13 @@ type restoreOps struct {
 	selectPane         func(paneID, server string) error
 	selectWindow       func(session, windowID, server string) error
 	setSessionColor    func(session, color, server string) error
-	setWindowOpts      func(ctx context.Context, windowID, server string, ops []tmux.WindowOptionOp) error
-	setSessionOrder    func(ctx context.Context, server string, order []string) error
-	setServerRank      func(ctx context.Context, server string, rank int) error
+	// setSessionAgentPreset / setServerAgentPreset re-apply the group and
+	// workspace agent presets.
+	setSessionAgentPreset func(session, name, server string) error
+	setServerAgentPreset  func(ctx context.Context, server, name string) error
+	setWindowOpts         func(ctx context.Context, windowID, server string, ops []tmux.WindowOptionOp) error
+	setSessionOrder       func(ctx context.Context, server string, order []string) error
+	setServerRank         func(ctx context.Context, server string, rank int) error
 	// dirExists reports whether a stored pane cwd still exists on disk (a
 	// deleted worktree falls back to the server default dir with a note).
 	dirExists func(path string) bool
@@ -47,15 +52,17 @@ func productionRestoreOps() restoreOps {
 		createWindowAppend: func(session, name, cwd, server string) (string, error) {
 			return tmux.CreateWindowWithOptionsID(session, name, cwd, server, nil)
 		},
-		renumberWindow:  tmux.RenumberWindow,
-		splitWindow:     tmux.SplitWindow,
-		selectLayout:    tmux.SelectLayout,
-		selectPane:      tmux.SelectPane,
-		selectWindow:    tmux.SelectWindowInSession,
-		setSessionColor: tmux.SetSessionColor,
-		setWindowOpts:   tmux.SetWindowOptions,
-		setSessionOrder: tmux.SetSessionOrder,
-		setServerRank:   tmux.SetServerRank,
+		renumberWindow:        tmux.RenumberWindow,
+		splitWindow:           tmux.SplitWindow,
+		selectLayout:          tmux.SelectLayout,
+		selectPane:            tmux.SelectPane,
+		selectWindow:          tmux.SelectWindowInSession,
+		setSessionColor:       tmux.SetSessionColor,
+		setSessionAgentPreset: tmux.SetSessionAgentPreset,
+		setServerAgentPreset:  tmux.SetServerAgentPreset,
+		setWindowOpts:         tmux.SetWindowOptions,
+		setSessionOrder:       tmux.SetSessionOrder,
+		setServerRank:         tmux.SetServerRank,
 		dirExists: func(path string) bool {
 			info, err := os.Stat(path)
 			return err == nil && info.IsDir()
@@ -275,6 +282,13 @@ func restore(ctx context.Context, server string, snap *Snapshot, ops restoreOps)
 			}
 		}
 
+		if sess.AgentPreset != "" && len(rs.Windows) > 0 {
+			if perr := ops.setSessionAgentPreset(sess.Name, sess.AgentPreset, server); perr != nil {
+				report.Notes = append(report.Notes,
+					fmt.Sprintf("session %q: agent preset not reapplied: %v", sess.Name, perr))
+			}
+		}
+
 		if len(rs.Windows) > 0 {
 			report.Sessions = append(report.Sessions, rs)
 		}
@@ -293,6 +307,11 @@ func restore(ctx context.Context, server string, snap *Snapshot, ops restoreOps)
 	if snap.ServerRank != nil {
 		if err := ops.setServerRank(ctx, server, *snap.ServerRank); err != nil {
 			report.Notes = append(report.Notes, fmt.Sprintf("server rank not reapplied: %v", err))
+		}
+	}
+	if snap.ServerAgentPreset != "" {
+		if err := ops.setServerAgentPreset(ctx, server, snap.ServerAgentPreset); err != nil {
+			report.Notes = append(report.Notes, fmt.Sprintf("server agent preset not reapplied: %v", err))
 		}
 	}
 
@@ -349,6 +368,13 @@ func WindowOptionOps(win Window) []tmux.WindowOptionOp {
 			ops = append(ops, tmux.WindowOptionOp{Key: key, Value: &v})
 		}
 	}
+	// addOp keeps only set ops: a restore reapplies what was captured and never
+	// unsets, so an empty typed value (which builds an unset op) is dropped.
+	addOp := func(op tmux.WindowOptionOp) {
+		if op.Value != nil {
+			ops = append(ops, op)
+		}
+	}
 	add(tmux.ColorOption, win.Color)
 	add(tmux.LayoutOption, win.RkLayout)
 	for i, tab := range win.WebTabs {
@@ -361,10 +387,22 @@ func WindowOptionOps(win Window) []tmux.WindowOptionOp {
 		add(tmux.WebActiveOption, strconv.Itoa(win.WebActive))
 	}
 	add(tmux.CodeRootOption, win.CodeRoot)
-	add(tmux.MarkerOption, tmux.NormalizeMarker(win.Marker))
-	add(tmux.FlairOption, win.Flair)
-	add(tmux.RoleOption, win.Role)
-	add(tmux.OwnerOption, win.Owner)
+	// Captured closed-set values are re-parsed before they reach tmux (the
+	// snapshot is untrusted disk input); an unparseable value restores as unset.
+	addOp(tmux.MarkerOp(tmux.NormalizeMarker(win.Marker.String())))
+	if f, err := validate.ParseFlair(win.Flair.String()); err == nil {
+		addOp(tmux.FlairOp(f))
+	}
+	// A run window is an ephemeral process: restoring its role onto a fresh
+	// shell would read as a run in flight forever, so ParseRole (which rejects
+	// operator-run) gates the role.
+	if r, err := validate.ParseRole(win.Role.String()); err == nil {
+		addOp(tmux.RoleOp(r))
+	}
+	if o, err := validate.ParseOwner(win.Owner.String()); err == nil {
+		addOp(tmux.OwnerOp(o))
+	}
 	add(tmux.NoteOption, win.Note)
+	add(tmux.WindowAgentPresetOption, win.AgentPreset)
 	return ops
 }

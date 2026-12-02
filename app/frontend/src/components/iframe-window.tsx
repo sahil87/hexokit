@@ -1,25 +1,28 @@
-import { useState, useRef, useCallback, useEffect } from "react";
-import { INPUT_FOCUS } from "@/components/controls";
-import { ApiError, checkFrame } from "@/api/client";
+import { useState, useRef, useCallback, useEffect, useMemo, Fragment, type ComponentType } from "react";
+import { ApiError } from "@/api/client";
 import { Tip, TipGroup } from "@/components/tip";
 import { FindBar } from "@/components/find-bar";
+import { WebOverflowMenu } from "@/components/web-overflow-menu";
 import {
   FindGlyph,
+  MoreGlyph,
   OpenExternalGlyph,
   RefreshGlyph,
   WebBackGlyph,
   WebForwardGlyph,
+  WebPageGlyph,
 } from "@/components/top-bar-icons";
 import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
 import {
   WEB_ADDRESS_FOCUS_EVENT,
+  WEB_INSPECT_EVENT,
   WEB_OPEN_EXTERNAL_EVENT,
   WEB_TAB_DRAFT_EVENT,
   classifyAddress,
   displayForm,
-  proxyPortOf,
+  presentRootKey,
   routeAddressSubmit,
-  toProxySrc,
+  webKindChip,
   webTabTitle,
   type AddressKind,
 } from "@/lib/web-url";
@@ -34,20 +37,48 @@ import {
   WEB_ZOOM_MIN,
   type WebZoomDirection,
 } from "@/lib/web-zoom";
+import { sizeWebTabs } from "@/lib/web-tab-ladder";
 import { applyWheelZoom, clampZoom } from "@/lib/zoom-gesture";
+import { WEB_FIND_OPEN_EVENT } from "@/lib/find-in-page";
 import {
-  WEB_FIND_OPEN_EVENT,
-  applyHighlights,
-  clearHighlights,
-  collectMatches,
-  findWithWindow,
-  scrollToMatch,
-  stepMatch,
-} from "@/lib/find-in-page";
+  WEB_FRAME_IFRAME_DEFAULT_CAPABILITIES,
+  WebFrameIframe,
+} from "@/components/web-frame-iframe";
+import {
+  WEB_FRAME_NATIVE_DEFAULT_CAPABILITIES,
+  WebFrameNative,
+} from "@/components/web-frame-native";
+import { useLocalStorageBoolean } from "@/hooks/use-local-storage-boolean";
+import { useKeybindings } from "@/hooks/use-keybindings";
+import { buildWebChordTable } from "@/lib/web-chord-table";
+import { canShellWeb } from "@/lib/shell";
+import { alignedWebPaths } from "@/lib/window-view";
+import {
+  WEB_NATIVE_ENGINE_DEFAULT,
+  WEB_NATIVE_ENGINE_PREF_KEY,
+  selectWebEngineKind,
+} from "@/lib/web-engine-pref";
+import type {
+  FrameChromeState,
+  WebFrameCapabilities,
+  WebFrameEngineHandle,
+  WebFrameEngineKind,
+  WebFrameEngineProps,
+} from "@/lib/web-frame-engine";
 
 interface IframeWindowProps {
   /** Dense web-tab family (the window's `webTabs ?? []`). */
   tabs: string[];
+  /** Server-derived repo-relative display prefix per tab, index-aligned with
+   *  `tabs` (the window's `webPaths`); absent/misaligned ⇒ no prefix. */
+  webPaths?: string[];
+  /** The tile's tmux identity — the server name and window id (`@N`) of the
+   *  window this tile renders. Feeds the native engine's retention identity
+   *  (joined with the slot URL) and scopes the chrome-owned destroy rule: a
+   *  URL leaving the family of THIS window destroys its guest, while a window
+   *  switch parks. Absent ⇒ no retention (guests destroy on unmount). */
+  server?: string;
+  windowId?: string;
   /** 1-based active slot (the window's `webActive`); 0/undefined with a
    *  non-empty family selects slot 1, out-of-range clamps. */
   active?: number;
@@ -74,11 +105,11 @@ interface IframeWindowProps {
    *  the add verb selects only an empty family (append-or-focus). */
   onAddTab?: (target: string) => Promise<{ index: number; existed: boolean }>;
   /** Tile-focus seam: fired when a pointerdown/keydown arrives inside the
-   *  same-origin contentDocument, or — the cross-origin fallback — when the
-   *  parent window blurs with this iframe as the active element. Clicks
-   *  inside an iframe stay in the frame's document and moving focus into it
-   *  fires NO focusin in the parent, so without this seam in-frame
-   *  interaction is invisible to the tile wrapper. Absent ⇒ no reporting. */
+   *  engine's content, or — the unreadable-content fallback — when the parent
+   *  window blurs with the frame as the active element. Clicks inside an
+   *  iframe stay in the frame's document and moving focus into it fires NO
+   *  focusin in the parent, so without this seam in-frame interaction is
+   *  invisible to the tile wrapper. Absent ⇒ no reporting. */
   onInteract?: () => void;
   /** Chord-reclaim seam (260819-ie2i R1): the kind-bound predicate over
    *  in-frame keydowns. A MATCHING chord is consumed in the frame
@@ -89,20 +120,29 @@ interface IframeWindowProps {
    *  reports `onInteract` first. Absent ⇒ report-only (legacy behavior). */
   shouldReclaimChord?: (e: KeyboardEvent) => boolean;
   /** Page-meta seam (260819-v6y4 R10): fired on every ACTIVE frame `load`
-   *  with the same-origin document's title, `null` when cross-origin or
-   *  empty. The header (SurfaceLayout) owns the render, but only the mounted
-   *  iframe can read `contentDocument.title` — the
-   *  `onInteract`/`onFolderNavigated` callback-seam shape. Absent ⇒ no
-   *  reporting. */
+   *  with the reported page title, `null` when the engine reports none. The
+   *  header (SurfaceLayout) owns the render, but only the engine can read
+   *  its content's title — the `onInteract`/`onFolderNavigated`
+   *  callback-seam shape. Absent ⇒ no reporting. */
   onPageMeta?: (meta: { title: string | null }) => void;
+  /** The web keyboard-capture latch (`rk-web-capture`, owned by app.tsx).
+   *  While set the native engine's chord table narrows to the release binding
+   *  (`buildWebChordTable(bindings, true)`); the iframe engine's narrowing
+   *  rides `shouldReclaimChord`. The toggle verb lives in the tile header
+   *  (SurfaceLayout), not this chrome. */
+  webCapture?: boolean;
+  /** Mobile chrome variant (SurfaceLayout owns the mobile decision): the URL
+   *  row reduces to ↻ [address] ⋯ and Back/Forward/Find/Open in browser move
+   *  into the ⋯ menu. The strip's folder treatment and ladder are unchanged. */
+  mobile?: boolean;
 }
 
 /** Trailing debounce for persisting gesture-driven zoom — a pinch emits
  *  dozens of events; one write after quiescence is enough (260824-iafo R4). */
 const ZOOM_PERSIST_DEBOUNCE_MS = 250;
 
-/** Backend family cap (`@rk_win_web_1..8`) — bounds the mounted frames. */
-const WEB_TAB_FAMILY_CAP = 8;
+/** Backend family cap (`@rk_win_web_1..16`) — bounds the mounted frames. */
+const WEB_TAB_FAMILY_CAP = 16;
 
 /** Sub-pixels of movement that keep a pointer-drag a click (the select
  *  gesture) instead of a reorder commit. */
@@ -117,380 +157,6 @@ interface Draft {
   id: number;
 }
 
-/** The tile's error surface (260819-v6y4 R8) — rendered IN PLACE of the
- *  iframe's visible area; copy per the approved design study (states 05/06).
- *  A silent blank iframe is no longer a reachable state for a probed-blocked
- *  external URL or a dead proxied port. */
-type TileError =
-  | { kind: "refused"; host: string; reason: string }
-  | { kind: "unreachable"; host: string; reason: string }
-  | { kind: "dead-port"; port: number };
-
-/** The chrome-relevant slice of one frame's state, reported up by each
- *  WebFrame: every frame reports title/favicon (loaded same-origin frames),
- *  and the chrome binds to the ACTIVE frame's entry. */
-interface FrameChromeState {
-  loading: boolean;
-  crossOrigin: boolean;
-  trackedLocation: string | null;
-  title: string | null;
-  favicon: string | null;
-  tileError: TileError | null;
-}
-
-/** Parent → frame commands, registered per frame URL. */
-interface FrameHandle {
-  iframeRef: { current: HTMLIFrameElement | null };
-  refresh: () => void;
-  retry: () => void;
-  navigate: (delta: -1 | 1) => void;
-}
-
-interface WebFrameProps {
-  url: string;
-  active: boolean;
-  zoom: number;
-  wireGestureListeners: (target: Document | HTMLElement) => () => void;
-  onChromeState: (url: string, state: FrameChromeState) => void;
-  /** Fired on frame `load`; the parent consumes active-frame loads to reset
-   *  find state. Page metadata flows through the chrome-state map. */
-  onFrameLoad: (url: string) => void;
-  registerFrame: (url: string, handle: FrameHandle) => void;
-  unregisterFrame: (url: string) => void;
-  interactRef: { current: (() => void) | undefined };
-  reclaimRef: { current: ((e: KeyboardEvent) => boolean) | undefined };
-}
-
-/** One mounted web tab (P3 — hide, never unmount): owns its iframe element
- *  plus the frame-scoped state (loading, cross-origin, tracked location,
- *  probe/error). Identity is the URL — a selection change neither remounts
- *  the frame nor rewrites its `src`. Inactive frames run no probe; a frame
- *  probes on first mount and on activation. */
-function WebFrame({
-  url,
-  active,
-  zoom,
-  wireGestureListeners,
-  onChromeState,
-  onFrameLoad,
-  registerFrame,
-  unregisterFrame,
-  interactRef,
-  reclaimRef,
-}: WebFrameProps) {
-  const iframeRef = useRef<HTMLIFrameElement>(null);
-  // Load feedback (R11): set on mount/reload, cleared on `load`.
-  const [loading, setLoading] = useState(true);
-  const [crossOrigin, setCrossOrigin] = useState(false);
-  // Per-viewer current-path tracking (R7): the same-origin frame's location,
-  // read on its `load` events and kept in root-relative form (the viewer
-  // origin stripped). Display-only — NEVER POSTed (spec window-views R7).
-  const [trackedLocation, setTrackedLocation] = useState<string | null>(null);
-  // Per-frame title + favicon (the tab chrome reads EVERY same-origin frame's
-  // entry, so the inactive tabs can show their document title/icon before
-  // selection; display-only — never POSTed). Cleared on each fresh load attach.
-  const [title, setTitle] = useState<string | null>(null);
-  const [favicon, setFavicon] = useState<string | null>(null);
-  const [tileError, setTileError] = useState<TileError | null>(null);
-  // Bumped by the dead-port Retry button to re-run detection + reload.
-  const [probeNonce, setProbeNonce] = useState(0);
-  const onFrameLoadRef = useRef(onFrameLoad);
-  onFrameLoadRef.current = onFrameLoad;
-
-  useEffect(() => {
-    onChromeState(url, { loading, crossOrigin, trackedLocation, title, favicon, tileError });
-  }, [url, loading, crossOrigin, trackedLocation, title, favicon, tileError, onChromeState]);
-
-  // Interaction + reclaim seam: attach capture-phase pointerdown/keydown
-  // listeners to the same-origin contentDocument after every load — each
-  // navigation replaces the document, so the listener on the discarded one
-  // dies with it and the fresh document gets a new pair. The keydown handler
-  // reports `onInteract` first, then consults the reclaim predicate: a match
-  // is prevented in the frame and re-dispatched on the PARENT document (the
-  // CodeSurface `onKey` mechanism — bubbling reaches both the document-level
-  // palette listener and the window-level keybinding dispatcher). Cross-origin
-  // frames fail the location probe / contentDocument read; there the
-  // window-blur check is the fallback (activeElement lands on the iframe when
-  // focus enters it, but no focusin fires in the parent). blur only fires when
-  // focus LEAVES the parent — later in-frame clicks report nothing, which is
-  // fine: the tile is already focused by then. Listeners attach regardless of
-  // whether `onInteract` is currently set: the prop can arrive after mount (a
-  // hidden tile handed slot -1 becoming visible), and gating the attach on it
-  // would strand the seam — `report` reads the ref, so it simply no-ops until
-  // then. Every load also RESETS the find state (R8): matches, highlights, and
-  // the query die with the document they were collected from.
-  //
-  // The same load pass (260819-v6y4) clears the progress line, tracks the
-  // frame's current location for the address bar's display form, and reports
-  // the page title into the frame's chrome state — all same-origin-gated
-  // reads with the attach seam's try/catch posture.
-  useEffect(() => {
-    const iframe = iframeRef.current;
-    if (!iframe) return;
-    let attachedDoc: Document | null = null;
-    let attachedGestures: (() => void) | null = null;
-    const report = () => interactRef.current?.();
-    const onKey = (e: KeyboardEvent) => {
-      report();
-      const reclaim = reclaimRef.current;
-      if (!reclaim?.(e)) return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      document.dispatchEvent(
-        new KeyboardEvent("keydown", {
-          key: e.key,
-          code: e.code,
-          ctrlKey: e.ctrlKey,
-          metaKey: e.metaKey,
-          shiftKey: e.shiftKey,
-          altKey: e.altKey,
-          bubbles: true,
-        }),
-      );
-    };
-    const attach = (fromLoad: boolean) => {
-      let doc: Document | null = null;
-      try {
-        // Same-origin probe: a cross-origin frame throws on location access
-        // and yields a null contentDocument — either one marks the tile
-        // cross-origin (find disabled, back/forward hidden, reload degrades
-        // to the bounce; the blur fallback stays the only interaction
-        // signal, unchanged).
-        void iframe.contentWindow?.location.href;
-        doc = iframe.contentDocument;
-      } catch {
-        doc = null;
-      }
-      setCrossOrigin(!doc);
-      // The load-gated work (R7/R10/R11) runs on the frame's `load` events
-      // ONLY — the mount-time attach sees the initial about:blank document,
-      // so clearing the progress line or tracking the location there would
-      // fire before the real src has loaded.
-      if (fromLoad) {
-        setLoading(false);
-        // Current-path tracking + title/favicon reporting: same-origin only.
-        // The tracked location is stored root-relative (viewer origin
-        // stripped) so the display-form derivation sees the same shape as a
-        // stored relative web address. about:blank (the cross-origin reload
-        // bounce's midpoint) reports nothing.
-        if (doc) {
-          try {
-            const loc = iframe.contentWindow?.location;
-            if (loc && loc.origin === window.location.origin && loc.href !== "about:blank") {
-              setTrackedLocation(loc.pathname + loc.search + loc.hash);
-              setTitle(doc.title !== "" ? doc.title : null);
-              setFavicon(frameFavicon(doc));
-            } else {
-              setTitle(null);
-              setFavicon("/favicon.ico");
-            }
-          } catch {
-            /* noop */
-          }
-          onFrameLoadRef.current(url);
-        } else {
-          // An unreadable navigation invalidates every value derived from the
-          // previous same-origin document. The stored tab URL then drives the
-          // label/icon fallbacks until a readable document loads again.
-          setTrackedLocation(null);
-          setTitle(null);
-          setFavicon(null);
-          onFrameLoadRef.current(url);
-        }
-      }
-      // R8 highlight reset — no stale highlight survives a navigation. The
-      // query/match reset lives on the parent's onFrameLoad (one find bar,
-      // bound to the active frame).
-      try {
-        const win = iframe.contentWindow;
-        if (doc && win) clearHighlights(win, doc);
-      } catch {
-        /* noop */
-      }
-      if (doc && doc !== attachedDoc) {
-        doc.addEventListener("pointerdown", report, true);
-        doc.addEventListener("keydown", onKey, true);
-        attachedDoc = doc;
-        // Zoom gestures (R8): same-origin frames only — a cross-origin frame
-        // never reaches this branch, so its gestures stay with the browser
-        // (the accepted platform limit; the chrome control + palette remain).
-        attachedGestures = wireGestureListeners(doc);
-      }
-    };
-    const onWindowBlur = () => {
-      if (document.activeElement === iframe) report();
-    };
-    const onLoad = () => attach(true);
-    attach(false);
-    iframe.addEventListener("load", onLoad);
-    window.addEventListener("blur", onWindowBlur);
-    return () => {
-      iframe.removeEventListener("load", onLoad);
-      window.removeEventListener("blur", onWindowBlur);
-      attachedGestures?.();
-      try {
-        attachedDoc?.removeEventListener("pointerdown", report, true);
-        attachedDoc?.removeEventListener("keydown", onKey, true);
-      } catch {
-        /* noop */
-      }
-    };
-    // Keyed on `url`: the frame mounts with its tab (React key), so this is
-    // effectively mount-scoped; the dep documents the frame's identity.
-  }, [url, wireGestureListeners, interactRef, reclaimRef]);
-
-  // Error-state probes (R8). External absolute URLs: the backend frame-check
-  // probe reads the refusal headers cross-origin iframes can't signal.
-  // Proxied ports: a same-origin fetch of the proxied path reads the reverse
-  // proxy's 502 (nothing listening). Probe results RENDER OVER the iframe
-  // area; the iframe stays mounted (hidden) so its listeners survive and a
-  // Retry needs no remount. Present/relative kinds never probe.
-  const addressKind = classifyAddress(url);
-  useEffect(() => {
-    if (!active) return;
-    let cancelled = false;
-    if (addressKind === "external") {
-      let host = url;
-      try {
-        host = new URL(url).host;
-      } catch {
-        /* displayForm posture — degrade to raw */
-      }
-      checkFrame(url).then((res) => {
-        if (cancelled) return;
-        if (!res.reachable) {
-          setTileError({ kind: "unreachable", host, reason: res.reason });
-          setLoading(false);
-        } else if (!res.embeddable) {
-          setTileError({ kind: "refused", host, reason: res.reason });
-          setLoading(false);
-        } else {
-          setTileError(null);
-        }
-      });
-    } else if (addressKind === "proxy") {
-      const port = proxyPortOf(url);
-      // A same-origin fetch failure is the app server itself being down —
-      // not a dead upstream — so it leaves the iframe alone.
-      fetch(toProxySrc(url))
-        .then((res) => {
-          if (cancelled) return;
-          if (res.status === 502 && port !== null) {
-            setTileError({ kind: "dead-port", port });
-            setLoading(false);
-          } else {
-            setTileError(null);
-          }
-        })
-        .catch(() => {
-          if (!cancelled) setTileError(null);
-        });
-    } else {
-      setTileError(null);
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, [url, active, addressKind, probeNonce]);
-
-  // Real reload (R6): same-origin frames reload their CURRENT location
-  // (in-page state and the navigated-to page survive — no reset to the stored
-  // address);
-  // the about:blank bounce remains ONLY as the cross-origin fallback.
-  const refresh = useCallback(() => {
-    const iframe = iframeRef.current;
-    if (!iframe) return;
-    setLoading(true);
-    if (!crossOrigin) {
-      try {
-        iframe.contentWindow?.location.reload();
-        return;
-      } catch {
-        /* fall through to the bounce */
-      }
-    }
-    // Force reload by briefly clearing src then re-setting it
-    const src = iframe.src;
-    iframe.src = "about:blank";
-    // Use setTimeout(0) to ensure the browser processes the blank navigation
-    setTimeout(() => {
-      if (iframeRef.current) {
-        iframeRef.current.src = src;
-      }
-    }, 0);
-  }, [crossOrigin]);
-
-  // Back/forward (R5): contentWindow.history, same-origin only (the buttons
-  // are hidden when crossOrigin), per-viewer — never a web-option write. A
-  // boundary click is a harmless no-op (no canGoBack signal exists).
-  const navigate = useCallback((delta: -1 | 1) => {
-    try {
-      const win = iframeRef.current?.contentWindow;
-      if (!win) return;
-      if (delta < 0) win.history.back();
-      else win.history.forward();
-      setLoading(true);
-    } catch {
-      /* noop */
-    }
-  }, []);
-
-  const retry = useCallback(() => {
-    setTileError(null);
-    setLoading(true);
-    setProbeNonce((n) => n + 1);
-    refresh();
-  }, [refresh]);
-
-  useEffect(() => {
-    registerFrame(url, { iframeRef, refresh, retry, navigate });
-    return () => unregisterFrame(url);
-  }, [url, registerFrame, unregisterFrame, refresh, retry, navigate]);
-
-  return (
-    <iframe
-      ref={iframeRef}
-      src={toProxySrc(url)}
-      hidden={!active}
-      className={`border-0 ${active && tileError ? "hidden" : ""}`}
-      style={
-        !active || zoom === 1
-          ? { width: "100%", height: "100%" }
-          : {
-              width: `${100 / zoom}%`,
-              height: `${100 / zoom}%`,
-              transform: `scale(${zoom})`,
-              transformOrigin: "0 0",
-            }
-      }
-      title="Proxied content"
-      sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-modals allow-downloads"
-    />
-  );
-}
-
-/** Match the icon-bearing rel tokens browsers commonly use for tab chrome. */
-const ICON_REL_PATTERN = /(?:^|\s)(?:icon|apple-touch-icon|apple-touch-icon-precomposed)(?:\s|$)/i;
-
-/** Resolve a same-origin frame's first declared icon, falling back to the
- *  frame origin's conventional `/favicon.ico`. */
-function frameFavicon(doc: Document): string {
-  const links = doc.querySelectorAll("link");
-  for (let i = 0; i < links.length; i++) {
-    const rel = links[i].getAttribute("rel");
-    if (rel && ICON_REL_PATTERN.test(rel)) {
-      const href = links[i].getAttribute("href");
-      if (!href) continue;
-      try {
-        return new URL(href, doc.location.href).href;
-      } catch {
-        continue;
-      }
-    }
-  }
-  return new URL("/favicon.ico", doc.location.origin).href;
-}
-
 function externalFavicon(url: string): string | null {
   try {
     return `https://${new URL(url).host}/favicon.ico`;
@@ -499,16 +165,58 @@ function externalFavicon(url: string): string | null {
   }
 }
 
+/** Map an engine kind to its component — the single place the chrome names
+ *  an engine implementation; every member of the union needs an arm here. */
+function createEngine(kind: WebFrameEngineKind): ComponentType<WebFrameEngineProps> {
+  switch (kind) {
+    case "iframe":
+      return WebFrameIframe;
+    case "native":
+      return WebFrameNative;
+  }
+}
+
+/** Pre-report capability seed per kind — the knowledge stays in each engine
+ *  module. */
+const DEFAULT_CAPABILITIES: Record<WebFrameEngineKind, WebFrameCapabilities> = {
+  iframe: WEB_FRAME_IFRAME_DEFAULT_CAPABILITIES,
+  native: WEB_FRAME_NATIVE_DEFAULT_CAPABILITIES,
+};
+
+/** Value equality for the state-report dedupe guard — engines may rebuild
+ *  the capability/find objects per report, and an equal report must not
+ *  re-render the chrome. */
+function sameSupports(a: WebFrameCapabilities, b: WebFrameCapabilities): boolean {
+  return (
+    a.history === b.history &&
+    a.find === b.find &&
+    a.meta === b.meta &&
+    a.zoomGestures === b.zoomGestures &&
+    a.devtools === b.devtools
+  );
+}
+
+function sameFind(a: FrameChromeState["find"], b: FrameChromeState["find"]): boolean {
+  if (a === b) return true;
+  return a !== null && b !== null && a.active === b.active && a.total === b.total;
+}
+
 /** Renders a web-tab family with ONE browser-chrome set and one mounted
- *  iframe per tab (P3): back/forward + reload, a display/edit address bar,
+ *  engine per tab (P3): back/forward + reload, a display/edit address bar,
  *  find, open-in-browser, a load progress line, explicit error states, and
- *  the tab strip — every chrome control bound to the ACTIVE frame. The
- *  document CustomEvents (`web-find:open`, `web-address:focus`,
+ *  the tab strip — every chrome control bound to the ACTIVE frame's reported
+ *  state. The document CustomEvents (`web-find:open`, `web-address:focus`,
  *  `web-open-external`, `web-zoom`) keep exactly one listener here, so one
- *  IframeWindow per layout stays the single receiver. */
+ *  IframeWindow per layout stays the single receiver. The chrome renders per
+ *  the engine's reported capabilities, never per origin — a renderer that
+ *  does not embed has no meaningful origin answer, and per-feature flags are
+ *  the only axis every engine can answer. */
 export function IframeWindow({
   tabs,
+  webPaths,
   active,
+  server,
+  windowId,
   onWriteUrl,
   onSelectTab,
   onCloseTab,
@@ -517,7 +225,22 @@ export function IframeWindow({
   onInteract,
   shouldReclaimChord,
   onPageMeta,
+  webCapture = false,
+  mobile = false,
 }: IframeWindowProps) {
+  // Engine selection: bridge presence × the per-viewer preference (the pure
+  // rule shared with the palette entry). canShellWeb() is read per render —
+  // the preload injects the bridge before any SPA script runs, so it is
+  // stable; the read is cheap. A preference flip remounts every tab on the
+  // other engine (the kind-qualified key below); the outgoing native engines
+  // park their guests in cleanup (bounded by the shell's parked-set LRU —
+  // a flip-back adopts them).
+  const [nativeEnabled] = useLocalStorageBoolean(
+    WEB_NATIVE_ENGINE_PREF_KEY,
+    WEB_NATIVE_ENGINE_DEFAULT,
+  );
+  const engineKind = selectWebEngineKind(canShellWeb(), nativeEnabled);
+  const Engine = createEngine(engineKind);
   // Content selector: the family drives everything. Onboarding (the reduced
   // live URL bar + the three fill-path instructions) renders iff the family
   // is EMPTY; with ≥1 tab every frame mounts regardless of the active slot.
@@ -555,8 +278,21 @@ export function IframeWindow({
   const pageMetaRef = useRef(onPageMeta);
   pageMetaRef.current = onPageMeta;
 
+  // The native engine's chord table: the kind-"web" reclaim predicate
+  // enumerated over the effective registry (a guest's keydowns never reach
+  // this document, so the predicate cannot run at event time there). A rebind
+  // re-derives the table; the iframe engine ignores the prop — its reclaim
+  // runs in-document.
+  const { bindings } = useKeybindings();
+  // The capture latch narrows the native engine's table to the release chord;
+  // the engine re-uploads on every table change, so a flip takes effect live.
+  const chordTable = useMemo(
+    () => buildWebChordTable(bindings, webCapture),
+    [bindings, webCapture],
+  );
+
   // ── per-frame state (P3: one chrome, N frames) ──────────────────────────
-  // Each WebFrame reports its chrome slice up; the map is keyed by URL (the
+  // Each engine reports its chrome slice up; the map is keyed by URL (the
   // frame's identity — a remove-shift re-keys by URL, not slot). The chrome
   // below reads ONLY the active frame's entry.
   const [chromeStates, setChromeStates] = useState<ReadonlyMap<string, FrameChromeState>>(
@@ -569,11 +305,14 @@ export function IframeWindow({
       if (
         cur &&
         cur.loading === state.loading &&
-        cur.crossOrigin === state.crossOrigin &&
         cur.trackedLocation === state.trackedLocation &&
         cur.title === state.title &&
         cur.favicon === state.favicon &&
-        cur.tileError === state.tileError
+        cur.tileError === state.tileError &&
+        cur.canGoBack === state.canGoBack &&
+        cur.canGoForward === state.canGoForward &&
+        sameSupports(cur.supports, state.supports) &&
+        sameFind(cur.find, state.find)
       ) {
         return prev;
       }
@@ -582,26 +321,57 @@ export function IframeWindow({
       return next;
     });
   }, []);
-  const frameHandles = useRef(new Map<string, FrameHandle>());
-  const registerFrame = useCallback((frameUrl: string, handle: FrameHandle) => {
+  const frameHandles = useRef(new Map<string, WebFrameEngineHandle>());
+  const registerHandle = useCallback((frameUrl: string, handle: WebFrameEngineHandle) => {
     frameHandles.current.set(frameUrl, handle);
   }, []);
-  const unregisterFrame = useCallback((frameUrl: string) => {
+  const unregisterHandle = useCallback((frameUrl: string) => {
     frameHandles.current.delete(frameUrl);
   }, []);
 
+  // Chrome-owned explicit destroys. An engine's unmount cleanup PARKS its
+  // guest (retention), and the engine cannot tell "the tile went away" from
+  // "this tab is gone" — but the chrome owns the family and knows exactly:
+  // a URL present in the previous `tabs` and absent from the next, with the
+  // tile still on the SAME window, is a tab close / URL-slot rewrite /
+  // external removal, so its guest is destroyed through the registered
+  // handle (engines with nothing to retain omit the verb — a no-op here).
+  // Render-phase on purpose: the destroy must be issued before the outgoing
+  // engine's commit-phase unmount park, and an effect would run after it;
+  // the engine's handle ALSO suppresses its own park once destroy fired, so
+  // the pair is order-proof. A window switch (the window key changes)
+  // destroys nothing — the departing tabs' engines park on unmount and their
+  // identities adopt on return.
+  const windowKey = `${server}:${windowId}`;
+  const familyRef = useRef({ windowKey, tabs });
+  const prevFamily = familyRef.current;
+  if (prevFamily.windowKey !== windowKey || prevFamily.tabs !== tabs) {
+    familyRef.current = { windowKey, tabs };
+    if (prevFamily.windowKey === windowKey) {
+      const declared = new Set(tabs);
+      for (const oldUrl of prevFamily.tabs) {
+        if (!declared.has(oldUrl)) frameHandles.current.get(oldUrl)?.destroy?.();
+      }
+    }
+  }
+
   const activeChrome = url !== "" ? chromeStates.get(url) : undefined;
   const activeLoading = activeChrome?.loading ?? !onboarding;
-  const crossOrigin = activeChrome?.crossOrigin ?? false;
+  // Before an engine's first report the chrome seeds from the engine kind's
+  // declared default capabilities — the knowledge stays in the engine module;
+  // the pre-report paint matches a same-origin frame's.
+  const supports = activeChrome?.supports ?? DEFAULT_CAPABILITIES[engineKind];
+  const canGoBack = activeChrome?.canGoBack ?? supports.history;
+  const canGoForward = activeChrome?.canGoForward ?? supports.history;
   const trackedLocation = activeChrome?.trackedLocation ?? null;
   const tileError = activeChrome?.tileError ?? null;
 
-  // Find state belongs to the active document and dies with its load.
+  // Find state belongs to the active document and dies with its load: the
+  // engine clears its own matches on the same load edge; the chrome resets
+  // its query here.
   const handleFrameLoad = useCallback((frameUrl: string) => {
     if (frameUrl !== urlRef.current) return;
     setFindQuery("");
-    setFindMatches([]);
-    setFindActive(0);
   }, []);
 
   // Header metadata follows active-frame state, not load timing: inactive
@@ -683,7 +453,7 @@ export function IframeWindow({
   applyZoomFactorRef.current = applyZoomFactor;
 
   // Gesture plumbing (R6/R8; continuous 260824-iafo): both listener arms (the
-  // tile wrapper and the same-origin frame document) apply the continuous
+  // tile wrapper and the engine's content document) apply the continuous
   // mapping per event — no thresholds, no ladder (the ladder is the click
   // path's). Only ctrl/meta-modified wheel and Safari gesture* events are
   // intercepted — everything else passes through untouched. Returns the
@@ -736,30 +506,51 @@ export function IframeWindow({
    *  else the active web tab's address. The ↗ button and the edit reveal read
    *  this. */
   const rawAddress = trackedLocation ?? url;
+  // The active slot's repo-relative prefix describes only content under that
+  // slot's presented root: a tracked frame location that left it (navigated
+  // elsewhere, or to a different root) must not inherit it.
+  const alignedPaths = alignedWebPaths(tabs, webPaths);
+  const slotRootKey = presentRootKey(url);
+  const addressPrefix =
+    trackedLocation === null || (slotRootKey !== null && presentRootKey(trackedLocation) === slotRootKey)
+      ? (alignedPaths?.[activeIndex - 1] ?? "")
+      : "";
 
-  // ── find-in-page state (260819-ie2i R5–R8) — one bar, bound to the ACTIVE
-  // frame's document ───────────────────────────────────────────────────────
+  // The address field's leading kind chip derives from the active DECLARED
+  // tab's stored slot URL; a selected draft and the onboarding state have no
+  // address kind.
+  const kindChip = !onboarding && selectedDraft === null ? webKindChip(url) : null;
+
+  // ── find-in-page (260819-ie2i R5–R8) — one bar, bound to the ACTIVE
+  // engine. The chrome owns only the open state and the query; the engine
+  // owns matches, active index, and highlights behind its handle and reports
+  // {active, total} back through its state. ─────────────────────────────────
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState("");
-  const [findMatches, setFindMatches] = useState<Range[]>([]);
-  const [findActive, setFindActive] = useState(0);
-  // Which highlight path the last apply took — the `window.find()` fallback
-  // needs per-step navigation calls the Highlight API does not.
-  const highlightApiRef = useRef(false);
+  const findWasOpenRef = useRef(false);
 
-  /** The ACTIVE frame's document + window, or null when
-   *  unavailable/cross-origin. Same try/catch posture as the attach seam. */
-  const findFrame = useCallback((): { doc: Document; win: Window } | null => {
-    const iframe = frameHandles.current.get(url)?.iframeRef.current;
-    if (!iframe) return null;
-    try {
-      const doc = iframe.contentDocument;
-      const win = iframe.contentWindow;
-      return doc && win ? { doc, win } : null;
-    } catch {
-      return null;
+  // While the bar is open, a query change or an active-url change starts a
+  // fresh search on the ACTIVE engine (an empty query stops it); closing the
+  // bar stops the search. Engines without find support no-op the command.
+  useEffect(() => {
+    const handle = frameHandles.current.get(url);
+    if (!findOpen) {
+      if (findWasOpenRef.current) handle?.stopFind();
+      findWasOpenRef.current = false;
+      return;
     }
-  }, [url]);
+    findWasOpenRef.current = true;
+    if (!handle) return;
+    if (findQuery !== "") handle.find(findQuery, { forward: true, findNext: false });
+    else handle.stopFind();
+  }, [findOpen, findQuery, url]);
+
+  const stepFind = useCallback(
+    (forward: boolean) => {
+      frameHandles.current.get(url)?.find(findQuery, { forward, findNext: true });
+    },
+    [url, findQuery],
+  );
 
   // The `web-find:open` seam (R4): the ⌘F chord handler, the palette action,
   // and any future opener dispatch one document CustomEvent; the mounted web
@@ -810,6 +601,26 @@ export function IframeWindow({
     return () => document.removeEventListener(WEB_OPEN_EXTERNAL_EVENT, openExternal);
   }, [trackedLocation, url]);
 
+  // The `web-inspect` seam: the palette's `Web: Inspect page` entry
+  // dispatches one document CustomEvent; the mounted web tile opens DevTools
+  // on the ACTIVE tab's engine (engines without the capability no-op — the
+  // entry itself is gated on the native engine upstream). Single receiver,
+  // same shape as the seams above. The URL bar's Inspect button calls the
+  // same handler directly.
+  const handleInspect = useCallback(() => {
+    frameHandles.current.get(url)?.openDevTools?.();
+  }, [url]);
+
+  // The ⋯ overflow menu (web-overflow-menu.tsx): zoom and Inspect live behind
+  // it — on mobile also Back/Forward/Find/Open — and it is not rendered in
+  // the onboarding state.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuAnchorRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    document.addEventListener(WEB_INSPECT_EVENT, handleInspect);
+    return () => document.removeEventListener(WEB_INSPECT_EVENT, handleInspect);
+  }, [handleInspect]);
+
   // The `web-zoom` seam (R5): the three `Web: Zoom` palette actions dispatch
   // one document CustomEvent (`detail.direction`); the mounted web tile is
   // its single receiver (the `web-find:open` precedent). Onboarding
@@ -829,8 +640,8 @@ export function IframeWindow({
 
   // Zoom gestures on the tile's own chrome (R8): the URL bar, find bar, and
   // error surface are parent-document DOM, so the wrapper arm covers them —
-  // the frame arm (same-origin attach above) covers the page area. Wheel
-  // over an iframe never reaches the parent, so both arms are needed.
+  // the engine's arm (same-origin attach) covers the page area. Wheel over an
+  // iframe never reaches the parent, so both arms are needed.
   const wrapperRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const wrapper = wrapperRef.current;
@@ -841,54 +652,8 @@ export function IframeWindow({
   // Autofocus on open is owned by the shared FindBar (it mounts only while
   // the bar is open and focuses its input on mount).
 
-  // Search: re-collect matches when the query (or origin posture) changes
-  // while the bar is open; the active match resets to the first.
-  useEffect(() => {
-    if (!findOpen) return;
-    const frame = findFrame();
-    if (!frame || crossOrigin) {
-      setFindMatches([]);
-      setFindActive(0);
-      return;
-    }
-    setFindMatches(collectMatches(frame.doc, findQuery));
-    setFindActive(0);
-  }, [findQuery, findOpen, crossOrigin, findFrame]);
-
-  // Highlight: apply (or clear) the frame highlights whenever the match set,
-  // the active index, or the bar's open state changes. Closing the bar or an
-  // empty/zero-match query clears all highlights (R5 Escape contract).
-  useEffect(() => {
-    const frame = findFrame();
-    if (!frame) return;
-    if (!findOpen || findMatches.length === 0) {
-      clearHighlights(frame.win, frame.doc);
-      highlightApiRef.current = false;
-      return;
-    }
-    const applied = applyHighlights(frame.win, frame.doc, findMatches, findActive);
-    highlightApiRef.current = applied;
-    const active = findMatches[findActive];
-    if (applied && active) scrollToMatch(active);
-    else if (!applied) findWithWindow(frame.win, findQuery, false);
-  }, [findMatches, findActive, findOpen, findQuery, findFrame]);
-
-  const stepFind = useCallback(
-    (delta: 1 | -1) => {
-      if (findMatches.length === 0) return;
-      setFindActive((a) => stepMatch(a, findMatches.length, delta));
-      // The window.find() fallback navigates per step; the Highlight API path
-      // re-applies via the effect above.
-      if (!highlightApiRef.current) {
-        const frame = findFrame();
-        if (frame) findWithWindow(frame.win, findQuery, delta === -1);
-      }
-    },
-    [findMatches.length, findQuery, findFrame],
-  );
-
   // Sync the URL bar text when the active address changes externally (an SSE
-  // push, a tab select, or a same-slot replace). The iframe side needs no
+  // push, a tab select, or a same-slot replace). The frame side needs no
   // sync: a changed tab URL re-keys (remounts) exactly that frame.
   useEffect(() => {
     setInputUrl(url);
@@ -896,19 +661,20 @@ export function IframeWindow({
   }, [url]);
 
   const handleRefresh = useCallback(() => {
-    frameHandles.current.get(url)?.refresh();
+    frameHandles.current.get(url)?.reload();
   }, [url]);
 
   const handleRetry = useCallback(() => {
     frameHandles.current.get(url)?.retry();
   }, [url]);
 
-  const navigateFrameHistory = useCallback(
-    (delta: -1 | 1) => {
-      frameHandles.current.get(url)?.navigate(delta);
-    },
-    [url],
-  );
+  const handleBack = useCallback(() => {
+    frameHandles.current.get(url)?.back();
+  }, [url]);
+
+  const handleForward = useCallback(() => {
+    frameHandles.current.get(url)?.forward();
+  }, [url]);
 
   // Open in browser (R9): the CURRENT address in a new tab — relative
   // addresses resolve naturally against the viewer's origin (stored web
@@ -1064,12 +830,14 @@ export function IframeWindow({
 
   // ── tab strip: always rendered with the tile — at 0 tabs/0 drafts it is
   // just the `+`, so the empty family keeps a draft entry point (onboarding
-  // is the empty-family CONTENT below, not a stripless chrome variant).
-  // Roving-focus tablist: only the ACTIVE tab is in the
-  // tab order, ←/→/Home/End move focus without writing, Enter/Space select,
-  // Delete/Backspace close, ⌥⇧←/⌥⇧→ reorder the active tab. Drafts are
-  // shown dashed after the real tabs and are never drag targets/sources.
-  // Focused-but-not-active is a viewer posture. ────────────────────────────
+  // is the empty-family CONTENT below, not a stripless chrome variant). The
+  // strip sits on an inset ground; the ladder's ACTIVE entry renders as a
+  // folder (the URL row's raised surface, its bottom rule broken) so the
+  // strip reads which tab owns the address. Roving-focus tablist: only the
+  // ACTIVE tab is in the tab order, ←/→/Home/End move focus without writing,
+  // Enter/Space select, Delete/Backspace close, ⌥⇧←/⌥⇧→ reorder the active
+  // tab. Drafts are shown dashed after the real tabs and are never drag
+  // targets/sources. Focused-but-not-active is a viewer posture. ────────────
   const coarsePointer = useCoarsePointer();
   const tabRefs = useRef(new Map<number, HTMLElement>());
   const [focusedTab, setFocusedTab] = useState(0); // 0 = none
@@ -1193,6 +961,49 @@ export function IframeWindow({
     };
   }, [finishTabDrag]);
 
+  // ── width ladder: the tablist measures its free width with a
+  // ResizeObserver (no polling) and sizes every entry — declared tabs plus
+  // drafts, in strip order — through the pure ladder. The `+` button is
+  // pinned outside the scroll region, so the tablist's own width already
+  // excludes it. Unmeasured (pre-observer, or jsdom) ⇒ natural widths. ──────
+  const stripRef = useRef<HTMLDivElement>(null);
+  const draftRefs = useRef(new Map<number, HTMLElement>());
+  const [stripAvailable, setStripAvailable] = useState(0);
+  useEffect(() => {
+    const strip = stripRef.current;
+    if (!strip || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const style = getComputedStyle(strip);
+      const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+      setStripAvailable(Math.max(0, Math.floor(strip.clientWidth - padding)));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(strip);
+    return () => observer.disconnect();
+  }, []);
+  // The ladder's active entry: the selected draft when one exists, else the
+  // active declared tab. Entries past the declared tabs are drafts.
+  const selectedDraftEntry =
+    selectedDraft !== null ? tabs.length + drafts.findIndex((d) => d.id === selectedDraft) : -1;
+  const activeEntry = selectedDraftEntry >= 0 ? selectedDraftEntry : activeIndex - 1;
+  const sizing = sizeWebTabs(tabs.length + drafts.length, stripAvailable, activeEntry);
+  const measured = stripAvailable > 0;
+  const stripScroll = measured && sizing.scroll;
+  // A glyph hue only helps when the declared family mixes kinds; a uniform
+  // family reads as documents (relative never carries a hue).
+  const mixedFamily = useMemo(() => new Set(tabs.map(classifyAddress)).size > 1, [tabs]);
+
+  // An overflowing strip keeps the selected entry in view on selection.
+  useEffect(() => {
+    if (!stripScroll) return;
+    const el =
+      selectedDraft !== null
+        ? draftRefs.current.get(selectedDraft)
+        : tabRefs.current.get(activeIndex);
+    el?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [stripScroll, activeIndex, selectedDraft]);
+
   const handleTabKeyDown = (e: React.KeyboardEvent) => {
     const count = tabs.length;
     if (count === 0) return;
@@ -1226,6 +1037,8 @@ export function IframeWindow({
       case "Enter":
       case " ":
         e.preventDefault();
+        // Same draft-deselection rule as the tab click path.
+        setSelectedDraft(null);
         onSelectTab?.(current);
         return;
       case "Delete":
@@ -1243,24 +1056,35 @@ export function IframeWindow({
   return (
     <div ref={wrapperRef} className="flex flex-col flex-1 min-h-0">
       <TipGroup>
+        {/* The bottom rule is an inset shadow, not a border: it paints beneath
+            the descendants, so the folder tab's own fill breaks it. A border
+            would need the tab to overhang by −1px, which the tablist's
+            overflow-x scroll clips. */}
+        <div className="relative shrink-0 flex items-end h-[30px] shadow-[inset_0_-1px_0_var(--color-border)] bg-bg-inset">
         <div
           role="tablist"
           data-testid="web-tab-strip"
+          ref={stripRef}
           onDoubleClick={(e) => {
             // Double-click on empty strip space opens a draft (Chrome
             // muscle memory) — the same path as the `+` button.
             if (e.target === e.currentTarget) openDraftRef.current();
           }}
-          className="shrink-0 flex items-stretch gap-px px-1 border-b border-border bg-bg-card overflow-x-auto font-mono text-[11px] select-none"
+          className="flex-1 min-w-0 flex items-end px-1 pt-1 overflow-x-auto font-mono text-[11px] select-none"
         >
           {tabs.map((tabUrl, i) => {
             const n = i + 1;
-            const isActive = n === activeIndex;
+            // The folder treatment belongs to the ladder's active entry —
+            // while a draft is selected no declared tab is it.
+            const isActive = selectedDraft === null && n === activeIndex;
+            const isIconOnly = measured && sizing.iconOnly[i] === true;
+            const width = measured ? sizing.widths[i] : undefined;
             const kind = classifyAddress(tabUrl);
             const chrome = chromeStates.get(tabUrl);
             const label = chrome?.title ?? (webTabTitle(tabUrl) || `#${n}`);
-            // Favicon: kind-dot fallback classes for absent/failed URLs; on
-            // load failure the spinner stays hidden and the kind-dot renders.
+            // Favicon: the kind-hued page glyph is the fallback for
+            // absent/failed URLs; on load failure the spinner stays hidden
+            // and the glyph renders.
             const faviconUrl =
               chrome?.favicon ??
               (kind === "external" ? externalFavicon(tabUrl) : null);
@@ -1274,24 +1098,35 @@ export function IframeWindow({
               dropTarget?.index === n
                 ? dropTarget.side
                 : null;
+            // Hairline separators sit between adjacent INACTIVE entries and
+            // are hidden on either side of the active one.
+            const showSeparator = i > 0 && i !== activeEntry && i - 1 !== activeEntry;
             return (
+              <Fragment key={tabUrl}>
+                {showSeparator && (
+                  <span aria-hidden="true" className="shrink-0 self-center w-px h-3.5 bg-border/60" />
+                )}
               <div
-                key={tabUrl}
                 ref={(el) => {
                   if (el) tabRefs.current.set(n, el);
                   else tabRefs.current.delete(n);
                 }}
                 role="tab"
-                aria-selected={isActive && selectedDraft === null}
+                aria-selected={isActive}
                 data-testid="web-tab"
                 data-index={n}
-                tabIndex={isActive && selectedDraft === null ? 0 : -1}
-                title={displayForm(tabUrl)}
+                tabIndex={isActive ? 0 : -1}
+                title={displayForm(tabUrl, alignedPaths?.[i] ?? "")}
+                style={width !== undefined ? { width } : undefined}
                 onClick={() => {
                   if (clickSuppressRef.current) {
                     clickSuppressRef.current = false;
                     return;
                   }
+                  // Selecting a real tab deselects any draft — the draft's
+                  // deactivation of every frame ends and this tab's frame
+                  // (still mounted) re-activates.
+                  setSelectedDraft(null);
                   onSelectTab?.(n);
                 }}
                 onFocus={() => setFocusedTab(n)}
@@ -1306,9 +1141,14 @@ export function IframeWindow({
                     onCloseTab?.(n);
                   }
                 }}
-                className={`group relative flex items-center gap-1.5 px-2 py-1 cursor-pointer outline-none ${
+                className={`group relative shrink-0 flex items-center gap-1.5 px-2 py-1 cursor-pointer outline-none ${
+                  isIconOnly ? "justify-center " : ""
+                }${
                   isActive
-                    ? "bg-bg-primary text-text-primary"
+                    ? // The folder: the URL row's raised surface; its fill
+                      // covers the strip's bottom rule so tab and row read
+                      // as one, stacked above the siblings.
+                      "relative z-10 rounded-t-md border border-b-0 rk-card-border bg-bg-card text-text-primary"
                     : "text-text-secondary hover:text-text-primary"
                 }`}
               >
@@ -1346,14 +1186,20 @@ export function IframeWindow({
                       });
                     }}
                   />
-                ) : kind !== "relative" ? (
+                ) : (
                   <span
                     aria-hidden="true"
-                    className={`shrink-0 inline-block w-1.5 h-1.5 rounded-full ${KIND_DOT_CLASS[kind]}`}
-                  />
-                ) : null}
-                <span className="whitespace-nowrap">{label}</span>
-                {onCloseTab && (
+                    className={`shrink-0 ${mixedFamily ? KIND_GLYPH_HUE[kind] : "text-text-secondary"}`}
+                  >
+                    <WebPageGlyph />
+                  </span>
+                )}
+                <span className={`min-w-0 truncate ${isIconOnly ? "sr-only" : ""}`}>{label}</span>
+                {/* Icon-only inactive tabs carry no × at any pointer kind —
+                    middle-click and the roving Delete/Backspace still close
+                    them; labelled inactive tabs reveal × on hover/focus (fine
+                    pointers) or always (coarse). */}
+                {onCloseTab && !(isIconOnly && !isActive) && (
                   <button
                     type="button"
                     aria-label={`Close web tab ${n}`}
@@ -1363,7 +1209,7 @@ export function IframeWindow({
                       e.stopPropagation();
                       onCloseTab(n);
                     }}
-                    className={`shrink-0 rounded px-0.5 hover:text-text-primary ${
+                    className={`shrink-0 ml-auto rounded px-0.5 hover:text-text-primary ${
                       isActive || coarsePointer
                         ? ""
                         : "invisible group-hover:visible group-focus-within:visible"
@@ -1373,19 +1219,33 @@ export function IframeWindow({
                   </button>
                 )}
               </div>
+              </Fragment>
             );
           })}
           {drafts.map((draft, idx) => {
             const isSelected = draft.id === selectedDraft;
+            const entry = tabs.length + idx;
+            const isIconOnly = measured && sizing.iconOnly[entry] === true;
+            const width = measured ? sizing.widths[entry] : undefined;
+            const showSeparator =
+              entry > 0 && entry !== activeEntry && entry - 1 !== activeEntry;
             return (
+              <Fragment key={draft.id}>
+                {showSeparator && (
+                  <span aria-hidden="true" className="shrink-0 self-center w-px h-3.5 bg-border/60" />
+                )}
               <div
-                key={draft.id}
+                ref={(el) => {
+                  if (el) draftRefs.current.set(draft.id, el);
+                  else draftRefs.current.delete(draft.id);
+                }}
                 role="tab"
                 aria-selected={isSelected}
                 data-testid="web-tab-draft"
                 data-draft-id={draft.id}
                 tabIndex={isSelected ? 0 : -1}
-                title="New tab — Enter materializes it, Esc discards"
+                title="New web tab — Enter materializes it, Esc discards"
+                style={width !== undefined ? { width } : undefined}
                 onClick={() => {
                   setSelectedDraft(draft.id);
                   setInputUrl("");
@@ -1401,35 +1261,45 @@ export function IframeWindow({
                     setTimeout(() => addressInputRef.current?.focus(), 0);
                   }
                 }}
-                className={`group flex items-center gap-1.5 px-2 py-1 cursor-pointer outline-none border-b-2 border-dashed ${
+                className={`group relative shrink-0 flex items-center gap-1.5 px-2 py-1 cursor-pointer outline-none ${
+                  isIconOnly ? "justify-center " : ""
+                }${
                   isSelected
-                    ? "border-text-secondary text-text-primary"
-                    : "border-border/60 text-text-secondary hover:text-text-primary"
+                    ? // The selected draft is the ladder's active entry — the
+                      // folder surface with a dashed outline in place of the
+                      // solid card border.
+                      "relative z-10 rounded-t-md border border-b-0 border-dashed border-border bg-bg-card text-text-primary"
+                    : "border-b-2 border-dashed border-border/60 text-text-secondary hover:text-text-primary"
                 }`}
               >
                 <span
                   aria-hidden="true"
                   className="shrink-0 inline-block w-1.5 h-1.5 rounded-full bg-text-secondary/60"
                 />
-                <span className="whitespace-nowrap">{`new tab ${idx + 1}`}</span>
-                <button
-                  type="button"
-                  aria-label={`Discard new tab ${idx + 1}`}
-                  data-testid="web-tab-draft-close"
-                  tabIndex={-1}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    discardDraft(draft.id);
-                  }}
-                  className="shrink-0 rounded px-0.5 hover:text-text-primary"
-                >
-                  ×
-                </button>
+                <span className={`min-w-0 truncate ${isIconOnly ? "sr-only" : ""}`}>{`new web tab ${idx + 1}`}</span>
+                {!(isIconOnly && !isSelected) && (
+                  <button
+                    type="button"
+                    aria-label={`Discard new web tab ${idx + 1}`}
+                    data-testid="web-tab-draft-close"
+                    tabIndex={-1}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      discardDraft(draft.id);
+                    }}
+                    className="shrink-0 ml-auto rounded px-0.5 hover:text-text-primary"
+                  >
+                    ×
+                  </button>
+                )}
               </div>
+              </Fragment>
             );
           })}
-          {onAddTab && (
-            <Tip label={stripFull ? `web tabs full (${WEB_TAB_FAMILY_CAP})` : undefined}>
+        </div>
+        {onAddTab && (
+          <span className="relative z-20 shrink-0 self-center bg-bg-inset">
+            <Tip label={stripFull ? `web tabs full (${WEB_TAB_FAMILY_CAP})` : undefined} placement="top">
               <button
                 type="button"
                 aria-label="Add web tab from address"
@@ -1439,36 +1309,52 @@ export function IframeWindow({
                 // click — a blur would revert the input to the rest value.
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={openDraft}
-                className="self-center shrink-0 w-6 h-6 mx-1 flex items-center justify-center rounded text-text-secondary enabled:hover:bg-bg-inset enabled:hover:text-text-primary disabled:opacity-50"
+                className="w-6 h-6 mx-1 flex items-center justify-center rounded text-text-secondary enabled:hover:bg-bg-card enabled:hover:text-text-primary disabled:opacity-50"
               >
                 +
               </button>
             </Tip>
-          )}
+          </span>
+        )}
+        {stripScroll && (
+          <div
+            aria-hidden="true"
+            className={onAddTab ? "rk-web-strip-fade" : "rk-web-strip-fade rk-web-strip-fade--edge"}
+          />
+        )}
         </div>
       </TipGroup>
 
-      {/* URL Bar — one warm-tip cluster (260722-73al). Button order per the
-          approved design study: ◀ ▶ ↻ [address] ⌕ ↗ (the `>_` switch-to-
-          terminal button was removed, 260819-v6y4 R13 — the top-bar surface
-          toggles own view switching). */}
+      {/* URL Bar — the folder's raised surface: the active tab and this row
+          share bg-bg-card so they read as one surface. Order: ◀ ▶ ↻ [address]
+          ⌕ ↗ ⋯ — back/forward only on engines reporting `supports.history`;
+          zoom and Inspect live behind the ⋯ overflow menu, and a zoom chip
+          beside the address shows (and resets) zoom only while ≠ 100%. On
+          mobile the row reduces to ↻ [address] ⋯ and Back/Forward/Find/Open
+          become menu rows. Every Tip here (and the strip's above) flips
+          UPWARD (placement="top"): a bottom-placed tip would render where
+          the native engine's guest view is composited over the DOM and be
+          clipped by it — clipping geometry is reserved for overlays that
+          straddle the content rect, and none of these do. */}
       <TipGroup>
-      <div className="flex items-center gap-1.5 px-2 h-[35px] border-b border-border bg-bg-primary shrink-0">
-        {!onboarding && !crossOrigin && (
+      <div className="relative flex items-center gap-0.5 px-1.5 h-[33px] border-b rk-card-border bg-bg-card shrink-0">
+        {!mobile && !onboarding && supports.history && (
           <>
-            <Tip label="Back">
+            <Tip label="Back" placement="top">
               <button
-                onClick={() => navigateFrameHistory(-1)}
-                className="shrink-0 w-7 h-7 flex items-center justify-center rounded hover:bg-bg-card text-text-secondary hover:text-text-primary"
+                onClick={handleBack}
+                disabled={!canGoBack}
+                className="shrink-0 w-7 h-7 flex items-center justify-center rounded text-text-secondary enabled:hover:bg-bg-inset enabled:hover:text-text-primary disabled:opacity-50"
                 aria-label="Back"
               >
                 <WebBackGlyph />
               </button>
             </Tip>
-            <Tip label="Forward">
+            <Tip label="Forward" placement="top">
               <button
-                onClick={() => navigateFrameHistory(1)}
-                className="shrink-0 w-7 h-7 flex items-center justify-center rounded hover:bg-bg-card text-text-secondary hover:text-text-primary"
+                onClick={handleForward}
+                disabled={!canGoForward}
+                className="shrink-0 w-7 h-7 flex items-center justify-center rounded text-text-secondary enabled:hover:bg-bg-inset enabled:hover:text-text-primary disabled:opacity-50"
                 aria-label="Forward"
               >
                 <WebForwardGlyph />
@@ -1476,101 +1362,94 @@ export function IframeWindow({
             </Tip>
           </>
         )}
-        <Tip label="Refresh">
+        <Tip label="Refresh" placement="top">
           <button
             onClick={handleRefresh}
-            className="shrink-0 w-7 h-7 flex items-center justify-center rounded hover:bg-bg-card text-text-secondary hover:text-text-primary"
+            className="shrink-0 w-7 h-7 flex items-center justify-center rounded hover:bg-bg-inset text-text-secondary hover:text-text-primary"
             aria-label="Refresh"
           >
             <RefreshGlyph />
           </button>
         </Tip>
-        <input
-          ref={addressInputRef}
-          type="text"
-          value={selectedDraft !== null ? inputUrl : editing ? inputUrl : displayForm(rawAddress)}
-          placeholder={
-            selectedDraft !== null
-              ? "type an address — Enter opens the tab, Esc discards"
-              : onboarding
-                ? "localhost:3000 · /present/… · https://…"
-                : undefined
-          }
-          onChange={(e) => {
-            setInputUrl(e.target.value);
-            setSubmitError(null);
-          }}
-          onFocus={() => {
-            setInputUrl(selectedDraft === null ? rawAddress : "");
-            setEditing(true);
-          }}
-          onBlur={() => {
-            setEditing(false);
-            setSubmitError(null);
-            setSelectedDraft(null);
-            setInputUrl(rawAddress);
-          }}
-          onKeyDown={handleKeyDown}
-          className={`flex-1 min-w-0 bg-bg-card text-text-primary text-sm px-2 h-[28px] py-0 rounded border border-border ${INPUT_FOCUS}`}
-          aria-label="URL"
-          aria-invalid={submitError !== null}
-          spellCheck={false}
-        />
+        {/* The address field: an unbordered inset wrapper holding the kind
+            chip and the input — the focus ring lands on the wrapper (the
+            input's idiom), the chip keeps showing while the address is being
+            edited, and a selected draft or the onboarding state renders no
+            chip (no address kind). */}
+        <div className="flex-1 min-w-0 flex items-center gap-1.5 h-6 mx-1 px-1 rounded border border-transparent bg-bg-inset text-[11.5px] focus-within:border-accent-green">
+          {kindChip !== null && (
+            <span
+              data-testid="web-kind-chip"
+              className={`shrink-0 rounded border px-1.5 text-[10px] ${kindChip.cls}`}
+            >
+              {kindChip.text}
+            </span>
+          )}
+          <input
+            ref={addressInputRef}
+            type="text"
+            value={selectedDraft !== null ? inputUrl : editing ? inputUrl : displayForm(rawAddress, addressPrefix)}
+            placeholder={
+              selectedDraft !== null
+                ? "type an address — Enter opens the web tab, Esc discards"
+                : onboarding
+                  ? "localhost:3000 · /present/… · https://…"
+                  : undefined
+            }
+            onChange={(e) => {
+              setInputUrl(e.target.value);
+              setSubmitError(null);
+            }}
+            onFocus={() => {
+              setInputUrl(selectedDraft === null ? rawAddress : "");
+              setEditing(true);
+            }}
+            onBlur={() => {
+              setEditing(false);
+              setSubmitError(null);
+              setSelectedDraft(null);
+              setInputUrl(rawAddress);
+            }}
+            onKeyDown={handleKeyDown}
+            className="flex-1 min-w-0 bg-transparent text-text-primary px-1 py-0 outline-none"
+            aria-label="URL"
+            aria-invalid={submitError !== null}
+            spellCheck={false}
+          />
+        </div>
         {submitError && (
           <span role="alert" className="shrink-0 text-signal-red text-xs select-none">
             {submitError}
           </span>
         )}
-        {!onboarding && (
+        {/* Zoom chip: zoom state shows only while unusual; clicking resets. */}
+        {!onboarding && zoom !== 1 && (
+          <button
+            type="button"
+            data-testid="web-zoom-chip"
+            aria-label="Reset zoom to 100%"
+            onClick={() => applyZoom("reset")}
+            className="shrink-0 rounded-[3px] border border-border bg-bg-inset px-[5px] text-[10px] tabular-nums text-text-secondary hover:text-text-primary"
+          >
+            {Math.round(zoom * 100)}%
+          </button>
+        )}
+        {!mobile && !onboarding && (
           <>
-            <Tip label="Find in page">
+            <Tip label="Find in page" placement="top">
               <button
                 onClick={() => setFindOpen((o) => !o)}
-                className={`shrink-0 w-7 h-7 flex items-center justify-center rounded hover:bg-bg-card hover:text-text-primary ${findOpen ? "text-accent-green" : "text-text-secondary"}`}
+                className={`shrink-0 w-7 h-7 flex items-center justify-center rounded hover:bg-bg-inset hover:text-text-primary ${findOpen ? "text-accent-green" : "text-text-secondary"}`}
                 aria-label="Find in page"
                 aria-pressed={findOpen}
               >
                 <FindGlyph />
               </button>
             </Tip>
-            {/* Content zoom (R4) — the universal floor trigger: the only one
-                that works over an external frame (gestures never cross the
-                boundary). Text glyphs per the URL-bar vocabulary; the readout
-                doubles as the reset affordance, enabled only when s ≠ 1. */}
-            <div className="shrink-0 flex items-center" data-testid="web-zoom-control">
-              <Tip label="Zoom out">
-                <button
-                  onClick={() => applyZoom("out")}
-                  className="w-7 h-7 flex items-center justify-center rounded hover:bg-bg-card text-text-secondary hover:text-text-primary"
-                  aria-label="Zoom out"
-                >
-                  −
-                </button>
-              </Tip>
-              <Tip label={zoom === 1 ? "Zoom 100%" : "Reset zoom"}>
-                <button
-                  onClick={() => applyZoom("reset")}
-                  disabled={zoom === 1}
-                  className="h-7 min-w-11 px-1 flex items-center justify-center rounded text-xs tabular-nums text-text-secondary enabled:hover:bg-bg-card enabled:hover:text-text-primary disabled:opacity-60"
-                  aria-label="Reset zoom"
-                >
-                  {Math.round(zoom * 100)}%
-                </button>
-              </Tip>
-              <Tip label="Zoom in">
-                <button
-                  onClick={() => applyZoom("in")}
-                  className="w-7 h-7 flex items-center justify-center rounded hover:bg-bg-card text-text-secondary hover:text-text-primary"
-                  aria-label="Zoom in"
-                >
-                  +
-                </button>
-              </Tip>
-            </div>
-            <Tip label="Open in browser">
+            <Tip label="Open in browser" placement="top">
               <button
                 onClick={handleOpenExternal}
-                className="shrink-0 w-7 h-7 flex items-center justify-center rounded hover:bg-bg-card text-text-secondary hover:text-text-primary"
+                className="shrink-0 w-7 h-7 flex items-center justify-center rounded hover:bg-bg-inset text-text-secondary hover:text-text-primary"
                 aria-label="Open in browser"
               >
                 <OpenExternalGlyph />
@@ -1578,25 +1457,59 @@ export function IframeWindow({
             </Tip>
           </>
         )}
+        {!onboarding && (
+          <>
+            <Tip label="More actions" placement="top">
+              <button
+                ref={menuAnchorRef}
+                type="button"
+                aria-label="More actions"
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                onClick={() => setMenuOpen((o) => !o)}
+                className="shrink-0 w-7 h-7 flex items-center justify-center rounded hover:bg-bg-inset text-text-secondary hover:text-text-primary"
+              >
+                <MoreGlyph />
+              </button>
+            </Tip>
+            {menuOpen && (
+              <WebOverflowMenu
+                anchorRef={menuAnchorRef}
+                supports={supports}
+                canGoBack={canGoBack}
+                canGoForward={canGoForward}
+                mobile={mobile}
+                zoom={zoom}
+                onZoom={applyZoom}
+                onBack={handleBack}
+                onForward={handleForward}
+                onFind={() => setFindOpen((o) => !o)}
+                onOpenExternal={handleOpenExternal}
+                onInspect={handleInspect}
+                onClose={() => setMenuOpen(false)}
+              />
+            )}
+          </>
+        )}
       </div>
       </TipGroup>
 
       {/* Find bar (260819-ie2i R5/R7) — a row below the URL bar per the
           approved design study (state 03), rendered by the shared FindBar;
-          this consumer owns the contentDocument search mechanism and keeps
-          the `web-find-bar` testid. Cross-origin frames render it disabled
-          with the hint. */}
+          the ACTIVE engine owns the search mechanism behind its handle and
+          reports {active, total} back through its state. An engine without
+          find support renders it disabled with the hint. */}
       {findOpen && !onboarding && (
         <FindBar
           query={findQuery}
-          matchIndex={findActive}
-          matchCount={findMatches.length}
+          matchIndex={activeChrome?.find?.active ?? 0}
+          matchCount={activeChrome?.find?.total ?? 0}
           onQueryChange={setFindQuery}
-          onNext={() => stepFind(1)}
-          onPrev={() => stepFind(-1)}
+          onNext={() => stepFind(true)}
+          onPrev={() => stepFind(false)}
           onClose={() => setFindOpen(false)}
-          disabled={crossOrigin}
-          statusText={crossOrigin ? "page is cross-origin — find unavailable" : undefined}
+          disabled={!supports.find}
+          statusText={!supports.find ? "page is cross-origin — find unavailable" : undefined}
           placeholder="Find in page"
           testId="web-find-bar"
         />
@@ -1607,9 +1520,10 @@ export function IframeWindow({
           prefers-reduced-motion (globals.css). */}
       {activeLoading && !onboarding && <div className="rk-web-progress" data-testid="web-load-progress" />}
 
-      {/* Error states (R8) render in place of the ACTIVE iframe's VISIBLE
-          area (the iframe stays mounted but hidden so its listeners survive
-          a Retry). Copy per the approved design study (states 05/06). */}
+      {/* Error states (R8) render in place of the ACTIVE frame's VISIBLE
+          area (the engine keeps its frame mounted but hidden so its
+          listeners survive a Retry). Copy per the approved design study
+          (states 05/06). */}
       {tileError && (
         <div
           className="flex-1 min-h-0 flex flex-col items-center justify-center gap-2.5 text-center px-6"
@@ -1695,7 +1609,7 @@ export function IframeWindow({
                 <code className="bg-bg-inset border border-border rounded px-[5px] text-[10.5px] text-text-primary whitespace-nowrap">
                   localhost:3000
                 </code>{" "}
-                in the address bar above (proxied through run-kit, works from any device) — or have the agent run{" "}
+                in the address bar above (proxied through HexoKit, works from any device) — or have the agent run{" "}
                 <code className="bg-bg-inset border border-border rounded px-[5px] text-[10.5px] text-text-primary whitespace-nowrap">
                   rk present :3000
                 </code>
@@ -1718,44 +1632,74 @@ export function IframeWindow({
           </span>
         </div>
       ) : (
-        // Scale wrapper (R2): the ACTIVE iframe renders at 1/s of the tile
+        // Scale wrapper (R2): the ACTIVE frame renders at 1/s of the tile
         // scaled back up by s, so the guest's CSS viewport shrinks/grows like
         // real browser zoom — responsive layouts adapt, and the mechanism
         // works for every address kind without reaching into the guest
         // document. At s = 1 no transform is applied — identical layout to
         // before. Every tab's frame stays mounted (P3 — hidden, never
         // unmounted); a selection change re-keys nothing and rewrites no src.
+        // A selected draft activates NO frame — the previous page stays
+        // mounted underneath, hidden — and the blank new-tab panel paints
+        // over the wrapper.
         <div
-          className="flex-1 min-h-0 overflow-hidden"
+          className="relative flex-1 min-h-0 overflow-hidden"
           data-testid="web-zoom-frame-wrapper"
           data-zoom={zoom}
         >
           {tabs.map((tabUrl, i) => (
-            <WebFrame
-              key={tabUrl}
+            <Engine
+              key={`${engineKind}:${tabUrl}`}
               url={tabUrl}
-              active={i + 1 === activeIndex}
+              active={selectedDraft === null && i + 1 === activeIndex}
               zoom={zoom}
               wireGestureListeners={wireGestureListeners}
-              onChromeState={handleChromeState}
-              onFrameLoad={handleFrameLoad}
-              registerFrame={registerFrame}
-              unregisterFrame={unregisterFrame}
+              onState={handleChromeState}
+              onLoad={handleFrameLoad}
+              registerHandle={registerHandle}
+              unregisterHandle={unregisterHandle}
               interactRef={interactRef}
               reclaimRef={reclaimRef}
+              onZoomStep={applyZoom}
+              chordTable={chordTable}
+              // The native engine's retention identity = scope + slot URL;
+              // absent scope ⇒ the guest destroys on unmount (no retention).
+              retentionScope={
+                server !== undefined && windowId !== undefined
+                  ? { server, windowId }
+                  : undefined
+              }
             />
           ))}
+          {selectedDraft !== null && (
+            <div
+              className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-1 px-6 py-6 bg-bg-primary"
+              data-testid="web-draft-panel"
+            >
+              <span
+                className="text-[26px] tracking-widest text-text-secondary/55 select-none mb-2"
+                aria-hidden="true"
+              >
+                ://
+              </span>
+              <span className="text-text-primary text-[13px]">New web tab</span>
+              <span className="text-text-secondary text-[11px] text-center">
+                type an address above — Enter opens it here, Esc discards
+              </span>
+            </div>
+          )}
         </div>
       )}
     </div>
   );
 }
 
-/** Tab-strip kind dot — the tile-header badge hues (green present / yellow
- *  proxy / blue external); the relative kind renders no dot. */
-const KIND_DOT_CLASS: Record<AddressKind, string> = {
-  present: "bg-accent-green",
-  proxy: "bg-signal-yellow",
-  external: "bg-signal-blue",
-  relative: "",
+/** Tab-strip fallback-glyph hues by address kind — applied only when the
+ *  declared family mixes kinds; a uniform family renders the neutral
+ *  `text-text-secondary`, and the relative kind never carries a hue. */
+const KIND_GLYPH_HUE: Record<AddressKind, string> = {
+  present: "text-accent-green",
+  proxy: "text-signal-yellow",
+  external: "text-signal-blue",
+  relative: "text-text-secondary",
 };

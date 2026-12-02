@@ -7,6 +7,7 @@ import { ChromeProvider } from "@/contexts/chrome-context";
 import { InstanceAccentValueProvider, type InstanceAccent } from "@/contexts/instance-accent-context";
 import { InstanceNameValueProvider, type InstanceName } from "@/contexts/instance-name-context";
 import { SettingsDialogProvider, useSettingsDialog } from "@/contexts/settings-dialog-context";
+import { hostColorCell } from "@/lib/host-colors";
 import { SettingsDialog } from "./settings-dialog";
 
 // Mock the API client module so no real HTTP calls happen in tests. Includes
@@ -18,8 +19,18 @@ vi.mock("@/api/client", () => ({
   postSettings: vi.fn().mockResolvedValue(undefined),
   getRiffPresets: vi.fn().mockRejectedValue(new Error("no API in test")),
   getKeybindings: vi.fn().mockResolvedValue([]),
+  getGigPresets: vi.fn().mockResolvedValue({ installed: false }),
+  getFabConfig: vi.fn().mockResolvedValue({ installed: false }),
+  postFabConfig: vi.fn().mockResolvedValue({ installed: false }),
+  saveOpenAIMCPKey: vi.fn().mockResolvedValue({ keySet: false }),
+  restartOpenAIMCP: vi.fn().mockResolvedValue({ ok: true }),
+  getDaemonAutostart: vi.fn().mockResolvedValue({
+    supported: true,
+    summary: "off",
+    status: { platform: "linux", registered: false, enabled: false, starts_at: "", stale: false },
+  }),
 }));
-import { getSettingsEntries, postSettings, setThemePreference, getThemePreference, type SettingsEntry } from "@/api/client";
+import { getFabConfig, getGigPresets, getSettingsEntries, postSettings, setThemePreference, getThemePreference, type SettingsEntry } from "@/api/client";
 
 // The escape-hatch footer's copy button — assert the write, never the OS.
 vi.mock("@/lib/clipboard", () => ({
@@ -29,14 +40,15 @@ import { copyToClipboard } from "@/lib/clipboard";
 
 // The Shortcuts tab's plumbing reads the session context, the route params,
 // and the merged palette list — mock all three seams light (no current
-// server/route → no add flow, the tmux section's empty state). The console
-// opacity row's store (lib/operator-console.ts) imports the raw SessionContext
+// server/route → no add flow, the tmux section's empty state). The quake terminal
+// opacity row's store (lib/quake-terminal.ts) imports the raw SessionContext
 // object + the route-server hook from the same module, so the mock must carry
 // them (a real context object, absent provider = the tolerant-degrade path).
 vi.mock("@/contexts/session-context", () => ({
   useSessionContext: () => ({ currentServer: null, sessionsByServer: new Map() }),
   SessionContext: createContext(null),
   useCurrentServerFromRoute: () => null,
+  useOpenAIMCP: () => null,
 }));
 vi.mock("@tanstack/react-router", () => ({
   useMatches: () => [],
@@ -199,7 +211,7 @@ function allSettingsFixture(): SettingsEntry[] {
 }
 
 /** Opens the dialog on mount (the palette/gear stand-in). `tab` deep-links. */
-function OpenOnMount({ tab }: { tab?: "general" | "appearance" | "all" | "shortcuts" }) {
+function OpenOnMount({ tab }: { tab?: "general" | "appearance" | "agents" | "all" | "shortcuts" }) {
   const { openSettings } = useSettingsDialog();
   useEffect(() => {
     openSettings(tab);
@@ -209,7 +221,7 @@ function OpenOnMount({ tab }: { tab?: "general" | "appearance" | "all" | "shortc
 
 function renderDialog(
   instanceNameValue: InstanceName = makeInstanceName(),
-  tab?: "general" | "appearance" | "all" | "shortcuts",
+  tab?: "general" | "appearance" | "agents" | "all" | "shortcuts",
 ) {
   return render(
     <ThemeProvider>
@@ -230,7 +242,7 @@ function renderDialog(
 }
 
 /** Switch to a tab by its rail/strip button. */
-function selectTab(label: "General" | "Appearance" | "All settings" | "Shortcuts") {
+function selectTab(label: "General" | "Appearance" | "Agents" | "All settings" | "Shortcuts") {
   fireEvent.click(screen.getByRole("tab", { name: label }));
 }
 
@@ -252,7 +264,7 @@ function LiveNameProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
-function renderDialogLiveName(tab?: "general" | "appearance" | "all" | "shortcuts") {
+function renderDialogLiveName(tab?: "general" | "appearance" | "agents" | "all" | "shortcuts") {
   return render(
     <ThemeProvider>
       <ToastProvider>
@@ -277,9 +289,9 @@ beforeEach(() => {
   // Belt-and-braces: the theme context's storage keys must never leak between
   // tests (a stored named-theme preference changes what the real provider
   // resolves before the API preference lands).
-  localStorage.removeItem("runkit-theme");
-  localStorage.removeItem("runkit-theme-dark");
-  localStorage.removeItem("runkit-theme-light");
+  localStorage.removeItem("hexokit-theme");
+  localStorage.removeItem("hexokit-theme-dark");
+  localStorage.removeItem("hexokit-theme-light");
   mockMatchMedia();
   vi.mocked(getSettingsEntries).mockReset();
   vi.mocked(getSettingsEntries).mockResolvedValue([]);
@@ -311,13 +323,17 @@ afterEach(() => {
 });
 
 describe("SettingsDialog", () => {
-  it("renders the four tabs and opens on General by default", () => {
+  it("renders the five tabs in rail order and opens on General by default", () => {
     renderDialog();
     expect(screen.getByRole("dialog", { name: "Settings" })).toBeInTheDocument();
     const tablist = screen.getByRole("tablist", { name: "Settings sections" });
-    for (const label of ["General", "Appearance", "All settings", "Shortcuts"]) {
-      expect(within(tablist).getByRole("tab", { name: label })).toBeInTheDocument();
-    }
+    expect(within(tablist).getAllByRole("tab").map((t) => t.textContent)).toEqual([
+      "General",
+      "Appearance",
+      "Agents",
+      "Shortcuts",
+      "All settings",
+    ]);
     expect(screen.getByRole("tab", { name: "General" })).toHaveAttribute("aria-selected", "true");
     // General = instance name + SSH host (This host), notifications (This device).
     expect(screen.getByText("This host")).toBeInTheDocument();
@@ -327,7 +343,7 @@ describe("SettingsDialog", () => {
     expect(screen.getByText("Notifications")).toBeInTheDocument();
   });
 
-  it("the Appearance tab carries the theme control + accent (This host) and terminal font (This device)", () => {
+  it("the Appearance tab carries the theme control + host color (This host) and terminal font (This device)", () => {
     renderDialog();
     selectTab("Appearance");
     expect(screen.getByRole("tab", { name: "Appearance" })).toHaveAttribute("aria-selected", "true");
@@ -341,22 +357,24 @@ describe("SettingsDialog", () => {
     expect(screen.queryByRole("combobox", { name: "Search themes" })).not.toBeInTheDocument();
     expect(screen.queryByRole("listbox", { name: "Themes" })).not.toBeInTheDocument();
     expect(document.querySelector("select")).toBeNull();
-    expect(screen.getByRole("button", { name: "Set instance color" })).toBeInTheDocument();
+    expect(screen.getByRole("radiogroup", { name: "Host color" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Increase terminal font" })).toBeInTheDocument();
+    // THIS APP is shell-only: a browser has no desktop-app prefs.
+    expect(screen.queryByText("This app")).not.toBeInTheDocument();
   });
 
-  it("the console-opacity row is a localStorage-backed This-device resident — no settings API call", () => {
+  it("the quake-terminal-opacity row is a localStorage-backed This-device resident — no settings API call", () => {
     renderDialog();
     selectTab("Appearance");
 
-    const slider = screen.getByRole("slider", { name: "Operator console opacity" });
-    // Default 0.90, clamped 0.5–1.0.
-    expect(slider).toHaveValue("0.9");
+    const slider = screen.getByRole("slider", { name: "Quake terminal opacity" });
+    // Default 0.95, clamped 0.5–1.0.
+    expect(slider).toHaveValue("0.95");
     expect(slider).toHaveAttribute("min", "0.5");
     expect(slider).toHaveAttribute("max", "1");
 
     fireEvent.change(slider, { target: { value: "0.8" } });
-    expect(localStorage.getItem("runkit-operator-console-opacity")).toBe("0.8");
+    expect(localStorage.getItem("hexokit-quake-terminal-opacity")).toBe("0.8");
     // Per-viewer resident: nothing rides the registry seam.
     expect(postSettings).not.toHaveBeenCalled();
   });
@@ -415,8 +433,8 @@ describe("SettingsDialog", () => {
       openAppearance();
       const list = screen.getByRole("listbox", { name: "Themes" });
       fireEvent.click(within(list).getByText("Dracula"));
-      expect(localStorage.getItem("runkit-theme")).toBe("dracula");
-      expect(localStorage.getItem("runkit-theme-dark")).toBe("dracula");
+      expect(localStorage.getItem("hexokit-theme")).toBe("dracula");
+      expect(localStorage.getItem("hexokit-theme-dark")).toBe("dracula");
       // The dialog stays open; the commit closes the popover and the trigger
       // now names the committed theme.
       expect(screen.getByRole("dialog", { name: "Settings" })).toBeInTheDocument();
@@ -455,7 +473,7 @@ describe("SettingsDialog", () => {
       const input = openAppearance();
       fireEvent.change(input, { target: { value: "drac" } });
       fireEvent.keyDown(input, { key: "Enter" });
-      expect(localStorage.getItem("runkit-theme")).toBe("dracula");
+      expect(localStorage.getItem("hexokit-theme")).toBe("dracula");
     });
   });
 
@@ -482,6 +500,21 @@ describe("SettingsDialog", () => {
     expect(screen.getByRole("tab", { name: "General" })).toHaveAttribute("aria-selected", "true");
     fireEvent.keyDown(general.closest('[role="tablist"]')!, { key: "ArrowUp" });
     expect(screen.getByRole("tab", { name: "All settings" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("the Agents tab is deep-linkable and re-fetches gig's presets and fab's config on every visit", async () => {
+    vi.mocked(getFabConfig).mockClear();
+    vi.mocked(getGigPresets).mockClear();
+    renderDialog(makeInstanceName(), "agents");
+    expect(screen.getByRole("tab", { name: "Agents" })).toHaveAttribute("aria-selected", "true");
+    await waitFor(() => expect(screen.getByTestId("gig-not-installed")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId("fab-not-installed")).toBeInTheDocument());
+    expect(getGigPresets).toHaveBeenCalledTimes(1);
+    expect(getFabConfig).toHaveBeenCalledTimes(1);
+    selectTab("General");
+    selectTab("Agents");
+    await waitFor(() => expect(getGigPresets).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(getFabConfig).toHaveBeenCalledTimes(2));
   });
 
   it("a deep-linked open lands on the requested tab", () => {
@@ -552,6 +585,28 @@ describe("SettingsDialog", () => {
     expect(input.value).toBe("dev box");
   });
 
+  it("General → This host shows the MCP endpoint from the page origin and copies it", async () => {
+    renderDialog();
+    const expected = `${window.location.origin}/mcp`;
+    const hostSection = screen.getByRole("region", { name: "This host settings" });
+    expect(within(hostSection).getByTestId("settings-mcp-endpoint")).toHaveTextContent(expected);
+
+    const button = within(hostSection).getByRole("button", { name: "Copy MCP endpoint" });
+    fireEvent.click(button);
+    await waitFor(() => expect(copyToClipboard).toHaveBeenCalledWith(expected));
+    await waitFor(() => expect(button).toHaveTextContent("Copied"));
+  });
+
+  it("General → This host shows the read-only daemon autostart row with the on/off commands", async () => {
+    renderDialog();
+    const hostSection = screen.getByRole("region", { name: "This host settings" });
+    expect(await within(hostSection).findByTestId("settings-daemon-autostart-state")).toHaveTextContent("off");
+    const button = within(hostSection).getByRole("button", { name: "Copy rk daemon autostart on" });
+    fireEvent.click(button);
+    await waitFor(() => expect(copyToClipboard).toHaveBeenCalledWith("rk daemon autostart on"));
+    expect(within(hostSection).getByRole("button", { name: "Copy rk daemon autostart off" })).toBeInTheDocument();
+  });
+
   it("commits the instance name through the context (empty clears)", async () => {
     const value = makeInstanceName({ instanceName: "old-name", displayName: "old-name" });
     renderDialog(value);
@@ -565,6 +620,35 @@ describe("SettingsDialog", () => {
     fireEvent.change(input, { target: { value: "" } });
     fireEvent.blur(input);
     expect(value.setInstanceName).toHaveBeenCalledWith(null);
+  });
+
+  describe("Easter eggs row (General → This host)", () => {
+    const EGG_DESC = "Shows the screen-break Easter eggs: the fist and the eye.";
+
+    it("renders checked with the registry description; clicking it commits easter_eggs: false", async () => {
+      vi.mocked(getSettingsEntries).mockResolvedValue([
+        { ...registryEntry("easter_eggs", "bool", true), description: EGG_DESC },
+      ]);
+      renderDialog();
+      const toggle = screen.getByRole("switch", { name: "Easter eggs" });
+      // The toggle reads ON before the fetch resolves (default-on), so only the
+      // registry-sourced description proves the entries have landed.
+      expect(await screen.findByText(EGG_DESC)).toBeInTheDocument();
+      expect(toggle).toHaveAttribute("aria-checked", "true");
+
+      fireEvent.click(toggle);
+      await waitFor(() => expect(postSettings).toHaveBeenCalledWith({ easter_eggs: false }));
+    });
+
+    it("renders checked (default-on) when the entry is absent", async () => {
+      vi.mocked(getSettingsEntries).mockResolvedValue([]);
+      renderDialog();
+      await waitFor(() => expect(getSettingsEntries).toHaveBeenCalled());
+      expect(screen.getByRole("switch", { name: "Easter eggs" })).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
+    });
   });
 
   it("the instance-name placeholder is the real hostname (the unset fallback)", () => {
@@ -584,12 +668,134 @@ describe("SettingsDialog", () => {
     expect(screen.getByText("13px")).toBeInTheDocument();
   });
 
-  it("opens the color-only SwatchPopover from the accent control", async () => {
-    renderDialog();
-    selectTab("Appearance");
-    fireEvent.click(screen.getByRole("button", { name: "Set instance color" }));
-    // The popover's color band header − is the color-only marker ("Clear color" + ✕).
-    expect(await screen.findByRole("option", { name: "Clear color" })).toBeInTheDocument();
+  describe("Host color row (This host)", () => {
+    function renderWithAccent(accent: Partial<InstanceAccent>) {
+      return render(
+        <ThemeProvider>
+          <ToastProvider>
+            <ChromeProvider>
+              <InstanceAccentValueProvider value={{ ...NULL_ACCENT, ...accent }}>
+                <InstanceNameValueProvider value={makeInstanceName()}>
+                  <SettingsDialogProvider>
+                    <OpenOnMount tab="appearance" />
+                    <SettingsDialog />
+                  </SettingsDialogProvider>
+                </InstanceNameValueProvider>
+              </InstanceAccentValueProvider>
+            </ChromeProvider>
+          </ToastProvider>
+        </ThemeProvider>,
+      );
+    }
+
+    it("offers the fixed 52-cell grid plus None", () => {
+      renderDialog(undefined, "appearance");
+      const group = screen.getByRole("radiogroup", { name: "Host color" });
+      const names = within(group)
+        .getAllByRole("radio")
+        .map((el) => el.getAttribute("data-color-value"));
+      expect(names).toHaveLength(53);
+      expect(names.slice(0, 13)).toEqual([
+        "red-1", "orange-1", "amber-1", "lime-1", "green-1", "teal-1", "cyan-1",
+        "blue-1", "violet-1", "purple-1", "magenta-1", "rose-1", "slate-1",
+      ]);
+      expect(names.at(-1)).toBe("");
+    });
+
+    it("a pick writes the canonical cell through setColor; None clears", () => {
+      const setColor = vi.fn();
+      renderWithAccent({ setColor });
+      fireEvent.click(screen.getByRole("radio", { name: "violet, mid-dark" }));
+      expect(setColor).toHaveBeenLastCalledWith("violet-3");
+      fireEvent.click(screen.getByRole("radio", { name: "blue, mid-light" }));
+      expect(setColor).toHaveBeenLastCalledWith("blue-2");
+      fireEvent.click(screen.getByRole("radio", { name: "None" }));
+      expect(setColor).toHaveBeenLastCalledWith(null);
+    });
+
+    it("a legacy stored value (orange, 1+3) selects its exact cell without being rewritten", () => {
+      const setColor = vi.fn();
+      renderWithAccent({ color: "1+3", isExplicit: true, setColor });
+      expect(screen.getByRole("radio", { name: "orange, mid-dark" })).toHaveAttribute("aria-checked", "true");
+      expect(setColor).not.toHaveBeenCalled();
+    });
+
+    it("in the shell, an exact cell another host uses carries its strip number and a non-blocking advisory", async () => {
+      const blueHex = hostColorCell("blue-3")!.hex;
+      window.runkitShell = {
+        version: "1.0.0",
+        platform: "linux",
+        servers: {
+          list: () =>
+            Promise.resolve({
+              ok: true,
+              servers: [
+                { id: "me", name: "this-host", url: "http://127.0.0.1:3000", active: true, current: true },
+                { id: "ws", name: "ws-01", url: "http://ws:3000", active: false, current: false, accentColor: blueHex },
+              ],
+            }),
+          switch: () => Promise.resolve({ ok: true }),
+        },
+      };
+      const setColor = vi.fn();
+      renderWithAccent({ color: "4", isExplicit: true, setColor });
+      const blue = await screen.findByRole("radio", { name: "blue, mid-dark, used by ws-01" });
+      expect(blue).toHaveTextContent("2");
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Same color as ws-01. Pick another so the squares stay distinct.",
+      );
+      fireEvent.click(blue);
+      expect(setColor).toHaveBeenLastCalledWith("blue-3");
+    });
+  });
+
+  describe("This app group (desktop shell only)", () => {
+    function shellWithPrefs(prefs = { strip: { effect: "glow", motion: "slide" } }) {
+      const set = vi.fn().mockResolvedValue({ ok: true });
+      window.runkitShell = {
+        version: "1.0.0",
+        platform: "linux",
+        prefs: { get: () => Promise.resolve({ ok: true, prefs }), set },
+      };
+      return set;
+    }
+
+    it("renders between This host and This device with seven effect cards and three motion chips", async () => {
+      shellWithPrefs();
+      renderDialog(undefined, "appearance");
+      const group = await screen.findByRole("group", { name: "Host strip effect" });
+      expect(within(group).getAllByRole("button")).toHaveLength(7);
+      expect(screen.getByRole("group", { name: "On switch" })).toBeInTheDocument();
+      const headings = screen.getAllByText(/^This (host|app|device)$/).map((el) => el.textContent);
+      expect(headings).toEqual(["This host", "This app", "This device"]);
+      await waitFor(() =>
+        expect(within(group).getByRole("button", { name: "Glow" })).toHaveAttribute("aria-pressed", "true"),
+      );
+    });
+
+    it("picking an effect card or a motion chip writes the pref through the shell", async () => {
+      const set = shellWithPrefs();
+      renderDialog(undefined, "appearance");
+      fireEvent.click(await screen.findByRole("button", { name: "Hex mesh" }));
+      expect(set).toHaveBeenCalledWith("strip.effect", "hex");
+      fireEvent.click(screen.getByRole("button", { name: "Cut" }));
+      expect(set).toHaveBeenCalledWith("strip.motion", "cut");
+    });
+
+    it("arrow keys move focus across the effect cards", async () => {
+      shellWithPrefs();
+      renderDialog(undefined, "appearance");
+      const glow = await screen.findByRole("button", { name: "Glow" });
+      glow.focus();
+      fireEvent.keyDown(glow, { key: "ArrowRight" });
+      expect(screen.getByRole("button", { name: "Livery" })).toHaveFocus();
+    });
+
+    it("is hidden on a shell without the prefs invokers (defaults apply)", () => {
+      window.runkitShell = { version: "1.0.0", platform: "linux" };
+      renderDialog(undefined, "appearance");
+      expect(screen.queryByText("This app")).not.toBeInTheDocument();
+    });
   });
 
   it("uses the xl dialog variant (fixed height, max-w-4xl) with the 190px/1fr preference-row grid (260724-6j1v)", () => {
@@ -687,7 +893,7 @@ describe("SettingsDialog", () => {
         configurable: true,
         writable: true,
       });
-      localStorage.setItem("runkit-shell-notifications", "on");
+      localStorage.setItem("hexokit-shell-notifications", "on");
       renderDialog();
       expect(await screen.findByText("Enabled on this device")).toBeInTheDocument();
     });
@@ -753,7 +959,7 @@ describe("SettingsDialog", () => {
       ]);
       // The escape-hatch footer carries the constant config path + copy button.
       expect(screen.getByTestId("settings-config-path-footer")).toHaveTextContent(
-        "~/.config/run-kit/config.yaml",
+        "~/.config/hexokit/config.yaml",
       );
     });
 
@@ -787,6 +993,23 @@ describe("SettingsDialog", () => {
       await waitFor(() => expect(postSettings).toHaveBeenCalledWith({ auto_name: true }));
       // The row updates optimistically from the seam state.
       await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "true"));
+    });
+
+    it("the instance_color control is the fixed host grid: shows the stored cell and commits canonical cells", async () => {
+      vi.mocked(getSettingsEntries).mockResolvedValue(
+        allSettingsFixture().map((e) => (e.key === "instance_color" ? { ...e, value: "blue-2" } : e)),
+      );
+      vi.mocked(NULL_ACCENT.setColor).mockClear();
+      renderDialog(makeInstanceName(), "all");
+      const row = await screen.findByTestId("setting-row-instance_color");
+
+      fireEvent.click(within(row).getByRole("button", { name: "Set instance_color" }));
+      const grid = await screen.findByRole("radiogroup");
+      expect(within(grid).getAllByRole("radio")).toHaveLength(53);
+      expect(within(grid).getByRole("radio", { name: "blue, mid-light" })).toHaveAttribute("aria-checked", "true");
+
+      fireEvent.click(within(grid).getByRole("radio", { name: "teal, dark" }));
+      await waitFor(() => expect(NULL_ACCENT.setColor).toHaveBeenCalledWith("teal-4"));
     });
 
     it("the enum control offers the entry's options and commits the pick", async () => {
@@ -968,7 +1191,7 @@ describe("SettingsDialog", () => {
       const button = screen.getByRole("button", { name: "Copy config path" });
       fireEvent.click(button);
       await waitFor(() =>
-        expect(copyToClipboard).toHaveBeenCalledWith("~/.config/run-kit/config.yaml"),
+        expect(copyToClipboard).toHaveBeenCalledWith("~/.config/hexokit/config.yaml"),
       );
       await waitFor(() => expect(button).toHaveTextContent("Copied"));
     });

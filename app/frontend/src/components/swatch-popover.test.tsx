@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
-import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import { act, render, screen, fireEvent, cleanup, within } from "@testing-library/react";
 import { SwatchPopover } from "./swatch-popover";
+import { HOST_SWATCH_POPOVER_WIDTH, HostSwatchPopover } from "./host-swatch-popover";
 import {
   PICKER_COLOR_VALUES,
   FLAIR_STATES,
@@ -9,7 +10,12 @@ import {
   UNCOLORED_SELECTED_KEY,
   computeRowTints,
   computeRowBorders,
+  deriveUIColors,
 } from "@/themes";
+
+/** The chrome hex the component blends its tint previews into (rows render on
+ *  the sidebar chrome, so the popover's previews must match that surface). */
+const DARK_CHROME = deriveUIColors(DEFAULT_DARK_THEME.palette, "dark").bgChrome;
 
 /** The STORED value the write seam maps a picked display value to: a NORMAL
  *  shade maps to its legacy descriptor ("orange" → "1+3", the vocabulary
@@ -27,7 +33,7 @@ const rgb = (hex: string): string => {
   return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
 };
 
-/** The 14 named flair states (band order; − clear cell lives in the band header). */
+/** The 16 named flair states (band order; − clear cell lives in the band header). */
 const FLAIR_NAMED = FLAIR_STATES.slice(1);
 
 // Minimal ThemeProvider wrapper for tests
@@ -65,15 +71,15 @@ describe("SwatchPopover", () => {
     vi.unstubAllGlobals();
   });
 
-  it("color-only variant: 30 swatches + the color header − + panel − + ✕ (no flair band)", () => {
+  it("color-only variant: 33 swatches + the color header − + panel − + ✕ (no flair band)", () => {
     const onSelect = vi.fn();
     const onClose = vi.fn();
     renderWithTheme(<SwatchPopover onSelect={onSelect} onClose={onClose} />);
 
-    // 30 family/shade swatches + the color band's header − + the panel-level
+    // 33 family/shade swatches + the color band's header − + the panel-level
     // − (Clear all — rendered on every variant; degenerates to clear-color
     // here) + the ✕ close cell (options-as-commands, ARIA-valid children).
-    expect(screen.getAllByRole("option")).toHaveLength(33);
+    expect(screen.getAllByRole("option")).toHaveLength(36);
     expect(screen.getByRole("option", { name: "Clear all" })).toBeTruthy();
     expect(screen.queryByRole("option", { name: /^Flair / })).toBeNull();
     expect(screen.getByRole("listbox").getAttribute("aria-label")).toBe("Color picker");
@@ -123,7 +129,7 @@ describe("SwatchPopover", () => {
     const onSelect = vi.fn();
     const onClose = vi.fn();
     renderWithTheme(<SwatchPopover onSelect={onSelect} onClose={onClose} />);
-    const tints = computeRowTints(DEFAULT_DARK_THEME.palette);
+    const tints = computeRowTints(DEFAULT_DARK_THEME.palette, DARK_CHROME);
     for (const value of ["blue", "blue-dark"]) {
       const swatch = screen.getByRole("option", { name: `Color ${value}` });
       expect(swatch.style.backgroundColor).toBe(rgb(tints.get(value)!.selected));
@@ -193,11 +199,11 @@ describe("SwatchPopover", () => {
     expect(document.activeElement).toBe(screen.getByRole("listbox"));
   });
 
-  it("the 30 picker values are the families in TRIPLET shade order (light | normal | dark per family)", () => {
+  it("the 33 picker values are the families in TRIPLET shade order (light | normal | dark per family)", () => {
     expect(PICKER_COLOR_VALUES).toEqual(
       HUE_FAMILIES.flatMap((f) => [`${f.name}-light`, f.name, `${f.name}-dark`]),
     );
-    expect(PICKER_COLOR_VALUES).toHaveLength(30);
+    expect(PICKER_COLOR_VALUES).toHaveLength(33);
   });
 
   // ── Universal square style (maya): the ONLY style — no `square` prop. ──
@@ -253,7 +259,7 @@ describe("SwatchPopover", () => {
 
   // ── Composite preview row + combo caption. ──
   describe("composite preview", () => {
-    const tints = computeRowTints(DEFAULT_DARK_THEME.palette);
+    const tints = computeRowTints(DEFAULT_DARK_THEME.palette, DARK_CHROME);
     const borders = computeRowBorders(DEFAULT_DARK_THEME.palette, DEFAULT_DARK_THEME.category);
 
     it("renders the row's resting look: tint, row name, and the combo caption (no marker stripe)", () => {
@@ -335,7 +341,7 @@ describe("SwatchPopover", () => {
   // Banded structure: a color scroll strip and a two-row flair strip, each
   // with a header clear cell.
   describe("banded Label picker", () => {
-    const tints = computeRowTints(DEFAULT_DARK_THEME.palette);
+    const tints = computeRowTints(DEFAULT_DARK_THEME.palette, DARK_CHROME);
     const borders = computeRowBorders(DEFAULT_DARK_THEME.palette, DEFAULT_DARK_THEME.category);
 
     function renderLabelPicker(extra: Partial<React.ComponentProps<typeof SwatchPopover>> = {}) {
@@ -354,9 +360,9 @@ describe("SwatchPopover", () => {
       return { onSelect, onSelectFlair, onClose, ...utils };
     }
 
-    it("full variant: 30 colors + 15 flairs + 2 header − + panel − + ✕ = 49 options, labelled Label picker", () => {
+    it("full variant: 33 colors + 16 flairs + 2 header − + panel − + ✕ = 53 options, labelled Label picker", () => {
       renderLabelPicker();
-      expect(screen.getAllByRole("option")).toHaveLength(49);
+      expect(screen.getAllByRole("option")).toHaveLength(53);
       expect(screen.getByRole("listbox").getAttribute("aria-label")).toBe("Label picker");
       for (const state of FLAIR_NAMED) {
         expect(screen.getByRole("option", { name: `Flair ${state}` })).toBeTruthy();
@@ -390,7 +396,7 @@ describe("SwatchPopover", () => {
       expect(values.slice(0, 6)).toEqual(["red-light", "red", "red-dark", "orange-light", "orange", "orange-dark"]);
     });
 
-    it("the flair band lists the 14 states in display order, rain/scan leading, ironman last", () => {
+    it("the flair band lists the 16 states in display order, rain/scan leading, noon last", () => {
       renderLabelPicker();
       const cells = Array.from(
         screen.getByRole("listbox").querySelectorAll("[data-flair-value]"),
@@ -560,11 +566,11 @@ describe("SwatchPopover", () => {
       expect(listbox.querySelectorAll(".ring-text-secondary")).toHaveLength(1);
     });
 
-    it("initial focus lands on the selected swatch (magenta — normal row, family column 9)", () => {
+    it("initial focus lands on the selected swatch (magenta — normal row, family column 9 of 11)", () => {
       const { onSelect, enter } = renderFull({ selectedColor: "magenta" });
       enter();
       expect(onSelect).toHaveBeenLastCalledWith(legacyOf("magenta"));
-      expect(PICKER_COLOR_VALUES[25]).toBe("magenta");
+      expect(PICKER_COLOR_VALUES[28]).toBe("magenta");
     });
 
     it("ArrowRight walks a color band row across family columns and clamps at its right edge", () => {
@@ -577,7 +583,7 @@ describe("SwatchPopover", () => {
       arrow("ArrowRight", 2);
       enter();
       expect(onSelect).toHaveBeenLastCalledWith("amber-light");
-      // Clamp: 10 family columns — past col 9 ArrowRight is a no-op.
+      // Clamp: 11 family columns — past col 10 ArrowRight is a no-op.
       arrow("ArrowRight", 20);
       enter();
       expect(onSelect).toHaveBeenLastCalledWith("slate-light");
@@ -616,15 +622,15 @@ describe("SwatchPopover", () => {
     it("vertical moves preserve the column as a goal column, clamped to the target row's extent", () => {
       const { onSelect, onSelectFlair, enter, arrow } = renderFull();
       arrow("ArrowDown"); // light row, col 0
-      arrow("ArrowRight", 9); // col 9 (slate-light)
+      arrow("ArrowRight", 10); // col 10 (slate-light)
       // Down into the flair band: the raw column rides THROUGH the
-      // single-cell header − row at the goal column and clamps to 7, noon, on the
-      // 8-cell flair row 1.
+      // single-cell header − row at the goal column and clamps to 7, ironman,
+      // on the 8-cell flair row 1.
       arrow("ArrowDown", 4);
       enter();
-      expect(onSelectFlair).toHaveBeenLastCalledWith("noon");
+      expect(onSelectFlair).toHaveBeenLastCalledWith("ironman");
       // Back up: flair row 1 → header − → dark shade row, the raw column
-      // restored (col 9 = slate-dark).
+      // restored (col 10 = slate-dark).
       arrow("ArrowUp", 2);
       enter();
       expect(onSelect).toHaveBeenLastCalledWith("slate-dark");
@@ -639,26 +645,26 @@ describe("SwatchPopover", () => {
       expect(onSelect).not.toHaveBeenCalled();
     });
 
-    it("flair row 1 walks 8 columns and row 2 walks 7 (rain/nyan/… over scan/naruto/…)", () => {
+    it("flair row 1 walks 8 columns and row 2 walks 8 (rain/nyan/… over scan/naruto/…)", () => {
       const { onSelectFlair, enter, arrow } = renderFull();
       // Uncolored → color header −. Down 5 → flair row 1, col 0, rain.
       arrow("ArrowDown", 5);
       enter();
       expect(onSelectFlair).toHaveBeenLastCalledWith("rain");
-      // Walk row 1 right: nyan, onepiece, matrix, roadrunner, cube, spidey,
-      // noon — clamped at the 8th cell.
-      for (const state of ["nyan", "onepiece", "matrix", "roadrunner", "cube", "spidey", "noon", "noon"]) {
+      // Walk row 1 right: nyan, onepiece, matrix, nemo, invaders, warp,
+      // ironman — clamped at the 8th cell.
+      for (const state of ["nyan", "onepiece", "matrix", "nemo", "invaders", "warp", "ironman", "ironman"]) {
         arrow("ArrowRight");
         enter();
         expect(onSelectFlair).toHaveBeenLastCalledWith(state);
       }
-      // Down to row 2 in the same column: noon (row 1 col 7) → ironman (row 2
-      // col 6, clamped — row 2 is one cell shorter).
+      // Down to row 2 in the same column: ironman (row 1 col 7) → noon (row 2
+      // col 7 — both rows are 8 cells, no clamp).
       arrow("ArrowDown");
       enter();
-      expect(onSelectFlair).toHaveBeenLastCalledWith("ironman");
-      // Row 2 walks left: warp, invaders, aquarium, pacman, naruto, scan — clamped.
-      for (const state of ["warp", "invaders", "aquarium", "pacman", "naruto", "scan", "scan"]) {
+      expect(onSelectFlair).toHaveBeenLastCalledWith("noon");
+      // Row 2 walks left: spidey, cube, roadrunner, aquarium, pacman, naruto, scan — clamped.
+      for (const state of ["spidey", "cube", "roadrunner", "aquarium", "pacman", "naruto", "scan", "scan"]) {
         arrow("ArrowLeft");
         enter();
         expect(onSelectFlair).toHaveBeenLastCalledWith(state);
@@ -691,5 +697,82 @@ describe("SwatchPopover", () => {
       expect(onSelect).toHaveBeenCalledWith(legacyOf("orange"));
       expect(legacyOf("orange")).toBe("1+3");
     });
+  });
+});
+
+describe("SwatchPopover hostColorSet", () => {
+  beforeEach(() => {
+    mockMatchMedia();
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it("offers the compact 52-cell grid plus None and ✕", () => {
+    renderWithTheme(<SwatchPopover hostColorSet onSelect={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.getAllByRole("radio")).toHaveLength(53);
+    expect(screen.getByRole("radio", { name: "None" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Close picker" })).toBeInTheDocument();
+  });
+
+  it("sizes the host panel to the full 13-hue compact grid, capped at the viewport", () => {
+    renderWithTheme(<SwatchPopover hostColorSet onSelect={vi.fn()} onClose={vi.fn()} />);
+    const panel = screen.getByRole("group", { name: "Host color picker" });
+    expect(panel.className).toContain(`w-[${HOST_SWATCH_POPOVER_WIDTH}px]`);
+    expect(panel.className).toContain("max-w-[calc(100vw-16px)]");
+  });
+
+  it("supports an accessible-label override and a footer below the grid", () => {
+    renderWithTheme(
+      <HostSwatchPopover
+        ariaLabel="Current host actions"
+        onSelect={vi.fn()}
+        onClose={vi.fn()}
+      >
+        <button type="button">Edit host…</button>
+      </HostSwatchPopover>,
+    );
+    const popover = screen.getByRole("group", { name: "Current host actions" });
+    expect(within(popover).getByRole("radiogroup", { name: "Host color" })).toBeInTheDocument();
+    expect(within(popover).getByRole("button", { name: "Edit host…" })).toBeInTheDocument();
+  });
+
+  it("keeps titlebar-anchor clicks outside the HOST-panel picker dismissal exemption", async () => {
+    const onClose = vi.fn();
+    renderWithTheme(
+      <>
+        <button type="button" data-host-actions-anchor>Selected host</button>
+        <HostSwatchPopover onSelect={vi.fn()} onClose={onClose} />
+      </>,
+    );
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    fireEvent.mouseDown(screen.getByRole("button", { name: "Selected host" }));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("writes the canonical cell descriptor", () => {
+    const onSelect = vi.fn();
+    renderWithTheme(<SwatchPopover hostColorSet onSelect={onSelect} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole("radio", { name: "violet, mid-dark" }));
+    expect(onSelect).toHaveBeenCalledWith("violet-3");
+  });
+
+  it("highlights the exact cell for a legacy stored value", () => {
+    renderWithTheme(<SwatchPopover hostColorSet selectedColor="1+3" onSelect={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.getByRole("radio", { name: "orange, mid-dark" })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("arrow keys walk hue and step cells from the focused selection", () => {
+    const onSelect = vi.fn();
+    renderWithTheme(<SwatchPopover hostColorSet selectedColor="red-1" onSelect={onSelect} onClose={vi.fn()} />);
+    const red = screen.getByRole("radio", { name: "red, light" });
+    fireEvent.keyDown(red, { key: "ArrowRight" });
+    const orange = screen.getByRole("radio", { name: "orange, light" });
+    fireEvent.keyDown(orange, { key: "ArrowDown" });
+    const next = screen.getByRole("radio", { name: "orange, mid-light" });
+    expect(next).toHaveFocus();
+    fireEvent.click(next);
+    expect(onSelect).toHaveBeenLastCalledWith("orange-2");
   });
 });

@@ -4,16 +4,17 @@ import { useGlobalPaletteActions } from "./use-global-palette-actions";
 import { CommandPalette, type PaletteAction } from "@/components/command-palette";
 import { ChromeProvider } from "@/contexts/chrome-context";
 import { SettingsDialogProvider, useSettingsDialog } from "@/contexts/settings-dialog-context";
+import { NewSheetProvider, useNewSheet } from "@/contexts/new-sheet-context";
 import { ToastProvider } from "@/components/toast";
 import { registerSidebarRowFocuser } from "@/lib/sidebar-events";
-import { HOST_MENU_OPEN_EVENT } from "@/lib/shell-strip";
+import { HOST_ACTIONS_OPEN_EVENT, HOST_EDIT_OPEN_EVENT, HOST_MENU_OPEN_EVENT, HOST_REMOVE_OPEN_EVENT, HOST_STRIP_FOCUS_EVENT } from "@/lib/shell-strip";
 import { HELP_TOPICS, openHelpTopic } from "@/lib/help-topics";
 
 /**
  * Tests for the layout-level global palette groups (260811-239r) — the hook
  * behind the single AppLayout-mounted CommandPalette. Verifies the group
  * composition/ordering (R9/R11: nav → font → refresh → help → shortcuts →
- * settings), the route-walk-driven nav mode (`Go: tmux Server` on terminal
+ * settings), the route-walk-driven nav mode (`Go: Workspace` on terminal
  * routes only), and the settings-dialog deep-link wiring (260818-bncw: the
  * `shortcuts-overlay` entry toggles the dialog's Shortcuts tab; `Settings:
  * Open` is a tab-less pure opener; `Settings: Appearance` deep-links).
@@ -36,11 +37,50 @@ vi.mock("@/api/client", () => ({
   getCron: vi.fn().mockResolvedValue({ entries: [], deliveries: [] }),
   muteCron: vi.fn().mockResolvedValue({ ok: true }),
   deleteCron: vi.fn().mockResolvedValue({ ok: true }),
+  startOperator: vi.fn(),
+  postSettings: vi.fn().mockResolvedValue(undefined),
+  restartOpenAIMCP: vi.fn().mockResolvedValue({ ok: true }),
+  getGigPresets: vi.fn().mockResolvedValue({ installed: false }),
 }));
-import { getCron, muteCron, deleteCron } from "@/api/client";
+import { getCron, muteCron, deleteCron, startOperator, postSettings, restartOpenAIMCP, getGigPresets } from "@/api/client";
+import { StandaloneSessionContextProvider } from "@/contexts/session-context";
+import * as screenBreakStore from "@/lib/screen-break-store";
+import { setQuakeMachineState } from "@/lib/quake-terminal";
+import type { ProjectSession, WindowInfo } from "@/types";
 
 // The help-topic twins' only seam is `openHelpTopic`; the registry stays real
 // so the ids/labels under test are the shipped ones.
+// The MCP endpoint copy entry — assert the write, never the OS clipboard.
+vi.mock("@/lib/clipboard", () => ({
+  copyToClipboard: vi.fn().mockResolvedValue(true),
+}));
+import { copyToClipboard } from "@/lib/clipboard";
+
+// Focusing the dropdown is a DOM wait on the panel's own fetch; the entry's only
+// contract here is that it asks for it.
+vi.mock("@/lib/agent-preset-focus", () => ({ focusAgentPresetSelect: vi.fn() }));
+import { focusAgentPresetSelect } from "@/lib/agent-preset-focus";
+import { resetPresetsIntent, takePresetsIntent } from "@/lib/agent-presets-intent";
+import { resetAgentPresetCache } from "@/lib/agent-presets";
+
+// The Settings preset entries exist only while gig lists presets; the list is
+// the machine preset read the palette shares with the sidebar cards.
+const GIG_INSTALLED = {
+  installed: true as const,
+  presets: [{ name: "claude", source: "shipped", description: "All on Claude", default: true }],
+  machine_default: "claude",
+  roles: [],
+  clis: [],
+};
+const SETTINGS_PRESET_IDS = [
+  "settings-agent-preset",
+  "settings-agent-presets",
+  "settings-new-agent-preset",
+  "settings-duplicate-agent-preset",
+  "settings-rename-agent-preset",
+  "settings-delete-agent-preset",
+];
+
 vi.mock("@/lib/help-topics", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/help-topics")>();
   return { ...actual, openHelpTopic: vi.fn() };
@@ -54,9 +94,12 @@ let captured: PaletteAction[] = [];
 // Dialog-state probe so entry bodies can be asserted against the context.
 let dialogState: { isOpen: boolean; activeTab: string } = { isOpen: false, activeTab: "general" };
 
+let sheetRequest: ReturnType<typeof useNewSheet>["newSheetRequest"] = null;
+
 function Probe() {
   const actions = useGlobalPaletteActions();
   captured = actions;
+  sheetRequest = useNewSheet().newSheetRequest;
   const { isOpen, activeTab } = useSettingsDialog();
   dialogState = { isOpen, activeTab };
   return <CommandPalette actions={actions} />;
@@ -67,7 +110,9 @@ function renderHook() {
     <ToastProvider>
       <ChromeProvider>
         <SettingsDialogProvider>
-          <Probe />
+          <NewSheetProvider>
+            <Probe />
+          </NewSheetProvider>
         </SettingsDialogProvider>
       </ChromeProvider>
     </ToastProvider>,
@@ -82,6 +127,19 @@ function ids(): string[] {
   return captured.map((a) => a.id);
 }
 
+describe("useGlobalPaletteActions — create-server", () => {
+  it("registers Workspace: Create globally (Host and Board have no AppShell) and opens the New sheet at Workspace level", () => {
+    mockMatches = [{ params: {} }];
+    sheetRequest = null;
+    renderHook();
+    const entry = captured.find((a) => a.id === "create-server");
+    expect(entry).toBeDefined();
+    expect(entry!.label).toBe("Workspace: Create");
+    act(() => entry!.onSelect());
+    expect(sheetRequest).toEqual({ level: "workspace" });
+  });
+});
+
 describe("useGlobalPaletteActions", () => {
   beforeEach(() => {
     mockMatches = [{ params: {} }];
@@ -90,6 +148,8 @@ describe("useGlobalPaletteActions", () => {
     mockForward.mockReset();
     captured = [];
     localStorage.clear();
+    resetAgentPresetCache();
+    vi.mocked(getGigPresets).mockReset().mockResolvedValue(GIG_INSTALLED);
   });
   afterEach(() => {
     cleanup();
@@ -97,8 +157,9 @@ describe("useGlobalPaletteActions", () => {
     vi.unstubAllGlobals();
   });
 
-  it("builds the global groups in the canonical relative order (nav → font → refresh → help → shortcuts → settings)", () => {
+  it("builds the global groups in the canonical relative order (nav → font → refresh → help → shortcuts → settings)", async () => {
     renderHook();
+    await waitFor(() => expect(ids()).toContain("settings-agent-presets"));
     const order = ids();
     const expectInOrder = [
       "go-back",
@@ -114,16 +175,24 @@ describe("useGlobalPaletteActions", () => {
       "help-topic-cron-schedule-kinds",
       "help-topic-boards",
       "help-topic-notifications",
+      "help-topic-gui",
       "help-topic-merge-topologies",
       "help-topic-fkf",
       "settings-open",
       "settings-appearance",
+      "settings-agents",
+      "settings-agent-preset",
+      "settings-agent-presets",
+      "settings-new-agent-preset",
+      "settings-duplicate-agent-preset",
+      "settings-rename-agent-preset",
+      "settings-delete-agent-preset",
       "settings-all",
     ];
     expect(order.slice(0, expectInOrder.length)).toEqual(expectInOrder);
   });
 
-  it("offers Go: tmux Server only on a terminal route (window param present)", () => {
+  it("offers Go: Workspace only on a terminal route (window param present)", () => {
     mockMatches = [{ params: { server: "alpha" } }, { params: { server: "alpha", window: "@1" } }];
     renderHook();
     expect(ids()).toContain("go-tmux-server");
@@ -182,6 +251,53 @@ describe("useGlobalPaletteActions", () => {
     expect(dialogState).toEqual({ isOpen: true, activeTab: "appearance" });
   });
 
+  it("Settings: Agents deep-links the Agents tab (id settings-agents)", () => {
+    renderHook();
+    const entry = captured.find((a) => a.id === "settings-agents");
+    expect(entry?.label).toBe("Settings: Agents");
+    act(() => entry?.onSelect());
+    expect(dialogState).toEqual({ isOpen: true, activeTab: "agents" });
+  });
+
+  it.each([
+    ["gig is not installed", { installed: false as const }],
+    ["the gig read fails", new Error("offline")],
+  ])("hides every Settings preset entry (but keeps Settings: Agents) when %s", async (_name, outcome) => {
+    if (outcome instanceof Error) vi.mocked(getGigPresets).mockReset().mockRejectedValue(outcome);
+    else vi.mocked(getGigPresets).mockReset().mockResolvedValue(outcome);
+    renderHook();
+    await waitFor(() => expect(getGigPresets).toHaveBeenCalled());
+    await act(async () => {});
+    expect(ids()).toContain("settings-agents");
+    for (const id of SETTINGS_PRESET_IDS) expect(ids()).not.toContain(id);
+  });
+
+  it("Settings: Agent preset… opens the Agents tab and focuses the dropdown (id settings-agent-preset)", async () => {
+    vi.mocked(focusAgentPresetSelect).mockClear();
+    renderHook();
+    await waitFor(() => expect(ids()).toContain("settings-agent-preset"));
+    const entry = captured.find((a) => a.id === "settings-agent-preset");
+    expect(entry?.label).toBe("Settings: Agent preset…");
+    act(() => entry?.onSelect());
+    expect(dialogState).toEqual({ isOpen: true, activeTab: "agents" });
+    expect(focusAgentPresetSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it("the Presets entries open the Agents tab and record what the section should open", async () => {
+    resetPresetsIntent();
+    renderHook();
+    await waitFor(() => expect(ids()).toContain("settings-agent-presets"));
+    const entry = (id: string) => captured.find((a) => a.id === id);
+    expect(entry("settings-agent-presets")?.label).toBe("Settings: Agent presets");
+    act(() => entry("settings-agent-presets")?.onSelect());
+    expect(dialogState).toEqual({ isOpen: true, activeTab: "agents" });
+    expect(takePresetsIntent()).toEqual({ action: "focus" });
+
+    expect(entry("settings-new-agent-preset")?.label).toBe("Settings: New agent preset…");
+    act(() => entry("settings-new-agent-preset")?.onSelect());
+    expect(takePresetsIntent()).toEqual({ action: "new" });
+  });
+
   it("Settings: All deep-links the All settings tab (id settings-all)", () => {
     renderHook();
     const entry = captured.find((a) => a.id === "settings-all");
@@ -214,22 +330,97 @@ describe("useGlobalPaletteActions", () => {
     expect(screen.getByText("Settings: Appearance")).toBeInTheDocument();
   });
 
+  it("registers both Easter-egg entries on every route; selecting fires the store with force", () => {
+    const fire = vi.spyOn(screenBreakStore, "fire");
+    renderHook();
+    const byId = new Map(captured.map((a) => [a.id, a]));
+    expect(byId.get("easter-egg-smash")?.label).toBe("Easter egg: Smash");
+    expect(byId.get("easter-egg-peek")?.label).toBe("Easter egg: Peek");
+    // No chord — the palette is the chord.
+    expect(byId.get("easter-egg-smash")?.shortcut).toBeUndefined();
+    expect(byId.get("easter-egg-peek")?.shortcut).toBeUndefined();
+    act(() => byId.get("easter-egg-smash")?.onSelect());
+    expect(fire).toHaveBeenCalledExactlyOnceWith("smash", { force: true });
+    act(() => byId.get("easter-egg-peek")?.onSelect());
+    expect(fire).toHaveBeenLastCalledWith("peek", { force: true });
+    fire.mockRestore();
+    screenBreakStore._resetForTests();
+  });
+
+  it("wires the ChatGPT connector rows to the settings POST and the restart route", async () => {
+    const off = { enabled: false, tunnelIdSet: true, keySet: true, state: "off" as const, detail: "" };
+    const { unmount } = render(
+      <ToastProvider>
+        <ChromeProvider>
+          <SettingsDialogProvider>
+            <NewSheetProvider>
+              <StandaloneSessionContextProvider value={{}} openAIMCP={off}>
+                <Probe />
+              </StandaloneSessionContextProvider>
+            </NewSheetProvider>
+          </SettingsDialogProvider>
+        </ChromeProvider>
+      </ToastProvider>,
+    );
+    const turnOn = captured.find((a) => a.id === "openai-mcp-turn-on");
+    expect(turnOn?.label).toBe("ChatGPT connector: Turn on");
+    act(() => turnOn?.onSelect());
+    await waitFor(() => expect(postSettings).toHaveBeenCalledWith({ "openai_mcp.enabled": true }));
+    unmount();
+
+    const ready = { ...off, enabled: true, state: "ready" as const };
+    render(
+      <ToastProvider>
+        <ChromeProvider>
+          <SettingsDialogProvider>
+            <NewSheetProvider>
+              <StandaloneSessionContextProvider value={{}} openAIMCP={ready}>
+                <Probe />
+              </StandaloneSessionContextProvider>
+            </NewSheetProvider>
+          </SettingsDialogProvider>
+        </ChromeProvider>
+      </ToastProvider>,
+    );
+    const restart = captured.find((a) => a.id === "openai-mcp-restart");
+    act(() => restart?.onSelect());
+    await waitFor(() => expect(restartOpenAIMCP).toHaveBeenCalledTimes(1));
+    const turnOff = captured.find((a) => a.id === "openai-mcp-turn-off");
+    act(() => turnOff?.onSelect());
+    await waitFor(() => expect(postSettings).toHaveBeenCalledWith({ "openai_mcp.enabled": false }));
+  });
+
+  it("lists no ChatGPT connector rows before the first status event", () => {
+    renderHook();
+    expect(ids().filter((id) => id.startsWith("openai-mcp-"))).toEqual([]);
+  });
+
+  it("registers Copy: MCP Endpoint on every route, copying the page origin + /mcp", async () => {
+    renderHook();
+    const entry = captured.find((a) => a.id === "copy-mcp-endpoint");
+    expect(entry?.label).toBe("Copy: MCP Endpoint");
+    act(() => entry?.onSelect());
+    await waitFor(() =>
+      expect(copyToClipboard).toHaveBeenCalledExactlyOnceWith(`${window.location.origin}/mcp`),
+    );
+  });
+
   it("registers the four Panel: Toggle actions, each flipping its section's persisted boolean (iha5 R6, wuiu R13)", () => {
     renderHook();
     const byId = new Map(captured.map((a) => [a.id, a]));
     expect(byId.get("panel-toggle-boards")?.label).toBe("Panel: Toggle Boards");
-    expect(byId.get("panel-toggle-server")?.label).toBe("Panel: Toggle Servers");
+    expect(byId.get("panel-toggle-server")?.label).toBe("Panel: Toggle Workspaces");
     expect(byId.get("panel-toggle-pane")?.label).toBe("Panel: Toggle Pane");
     expect(byId.get("panel-toggle-host")?.label).toBe("Panel: Toggle Host");
     expect(byId.get("panel-toggle-clock")).toBeUndefined();
 
     // Defaults: boards/server on, pane/host off.
     act(() => byId.get("panel-toggle-pane")?.onSelect());
-    expect(localStorage.getItem("runkit-sidebar-section-pane")).toBe("true");
-    expect(localStorage.getItem("runkit-sidebar-section-host")).toBeNull();
+    expect(localStorage.getItem("hexokit-sidebar-section-pane")).toBe("true");
+    expect(localStorage.getItem("hexokit-sidebar-section-host")).toBeNull();
 
     act(() => byId.get("panel-toggle-boards")?.onSelect());
-    expect(localStorage.getItem("runkit-sidebar-section-boards")).toBe("false");
+    expect(localStorage.getItem("hexokit-sidebar-section-boards")).toBe("false");
   });
 
   it("Sidebar: Toggle flips the persisted visibility; Sidebar: Focus is the show+focus arm", () => {
@@ -251,9 +442,9 @@ describe("useGlobalPaletteActions", () => {
 
     // Toggle flips the persisted boolean both ways (jsdom default: open).
     act(() => fire("sidebar-toggle"));
-    expect(localStorage.getItem("runkit-sidebar-open")).toBe("false");
+    expect(localStorage.getItem("hexokit-sidebar-open")).toBe("false");
     act(() => fire("sidebar-toggle"));
-    expect(localStorage.getItem("runkit-sidebar-open")).toBe("true");
+    expect(localStorage.getItem("hexokit-sidebar-open")).toBe("true");
 
     // Focus on a visible sidebar routes through the registered row focuser
     // without touching visibility.
@@ -261,21 +452,21 @@ describe("useGlobalPaletteActions", () => {
     const unregister = registerSidebarRowFocuser(focus);
     act(() => fire("sidebar-focus"));
     expect(focus).toHaveBeenCalledOnce();
-    expect(localStorage.getItem("runkit-sidebar-open")).toBe("true");
+    expect(localStorage.getItem("hexokit-sidebar-open")).toBe("true");
 
     // Focus on a hidden sidebar opens it first, then focuses on the deferred
     // frame (the focuser registers on the sidebar's mount).
     focus.mockClear();
     act(() => fire("sidebar-toggle")); // hide
-    expect(localStorage.getItem("runkit-sidebar-open")).toBe("false");
+    expect(localStorage.getItem("hexokit-sidebar-open")).toBe("false");
     act(() => fire("sidebar-focus"));
-    expect(localStorage.getItem("runkit-sidebar-open")).toBe("true");
+    expect(localStorage.getItem("hexokit-sidebar-open")).toBe("true");
     expect(focus).toHaveBeenCalledOnce();
     unregister();
   });
 });
 
-describe("useGlobalPaletteActions — Host: Switcher (260820-nv0o)", () => {
+describe("useGlobalPaletteActions — Host strip actions", () => {
   afterEach(() => {
     delete window.runkitShell;
   });
@@ -283,6 +474,10 @@ describe("useGlobalPaletteActions — Host: Switcher (260820-nv0o)", () => {
   it("registers no host-menu-open entry in a plain browser (bridge absent → empty list)", () => {
     renderHook();
     expect(ids()).not.toContain("host-menu-open");
+    expect(ids()).not.toContain("host-strip-focus");
+    expect(ids()).not.toContain("host-change-color");
+    expect(ids()).not.toContain("host-edit");
+    expect(ids()).not.toContain("host-remove");
   });
 
   it("registers Host: Switcher when the bridge lists hosts, dispatching the open-event seam", async () => {
@@ -305,11 +500,150 @@ describe("useGlobalPaletteActions — Host: Switcher (260820-nv0o)", () => {
     });
     const entry = captured.find((a) => a.id === "host-menu-open");
     expect(entry?.label).toBe("Host: Switcher");
+    expect(captured.find((a) => a.id === "host-change-color")?.label).toBe("Host: Change Color…");
+    expect(ids()).not.toContain("host-edit");
+    expect(ids()).not.toContain("host-remove");
     const seen = vi.fn();
     document.addEventListener(HOST_MENU_OPEN_EVENT, seen);
     act(() => entry?.onSelect());
     expect(seen).toHaveBeenCalledOnce();
     document.removeEventListener(HOST_MENU_OPEN_EVENT, seen);
+  });
+
+  it("registers Host: Focus Squares beside it, dispatching the focus-event seam", async () => {
+    window.runkitShell = {
+      version: "1.2.3",
+      platform: "darwin",
+      servers: {
+        list: vi.fn(() =>
+          Promise.resolve({
+            ok: true,
+            servers: [{ id: "a", name: "studio", url: "http://a:3000", active: true }],
+          }),
+        ),
+        switch: vi.fn(() => Promise.resolve({ ok: true })),
+      },
+    };
+    renderHook();
+    await waitFor(() => {
+      expect(ids()).toContain("host-strip-focus");
+    });
+    const entry = captured.find((a) => a.id === "host-strip-focus");
+    expect(entry?.label).toBe("Host: Focus Squares");
+    const seen = vi.fn();
+    document.addEventListener(HOST_STRIP_FOCUS_EVENT, seen);
+    act(() => entry?.onSelect());
+    expect(seen).toHaveBeenCalledOnce();
+    document.removeEventListener(HOST_STRIP_FOCUS_EVENT, seen);
+  });
+
+  it("dispatches current-host color, edit, and remove events with capability gating", async () => {
+    window.runkitShell = {
+      version: "1.2.3",
+      platform: "darwin",
+      servers: {
+        list: vi.fn(() => Promise.resolve({
+          ok: true,
+          servers: [{ id: "a", name: "studio", url: "http://a:3000", active: true }],
+        })),
+        switch: vi.fn(() => Promise.resolve({ ok: true })),
+        rename: vi.fn(() => Promise.resolve({ ok: true })),
+        removeConfirmed: vi.fn(() => Promise.resolve({ ok: true })),
+      },
+    };
+    renderHook();
+    await waitFor(() => expect(ids()).toContain("host-remove"));
+    const cases = [
+      ["host-change-color", "Host: Change Color…", HOST_ACTIONS_OPEN_EVENT],
+      ["host-edit", "Host: Edit…", HOST_EDIT_OPEN_EVENT],
+      ["host-remove", "Host: Remove…", HOST_REMOVE_OPEN_EVENT],
+    ] as const;
+    for (const [id, label, eventName] of cases) {
+      const entry = captured.find((action) => action.id === id);
+      expect(entry?.label).toBe(label);
+      const seen = vi.fn();
+      document.addEventListener(eventName, seen);
+      act(() => entry?.onSelect());
+      expect(seen).toHaveBeenCalledOnce();
+      document.removeEventListener(eventName, seen);
+    }
+  });
+
+  const shellWith = (
+    servers: { id: string; name: string; current?: boolean }[],
+    list = vi.fn(() =>
+      Promise.resolve({
+        ok: true,
+        servers: servers.map((s) => ({ ...s, url: `http://${s.id}:3000`, active: !!s.current })),
+      }),
+    ),
+    sw = vi.fn(() => Promise.resolve({ ok: true })),
+  ) => {
+    window.runkitShell = {
+      version: "1.2.3",
+      platform: "darwin",
+      servers: { list, switch: sw },
+    };
+    return { list, sw };
+  };
+
+  it("registers no Host: Previous/Next with a single shell host", async () => {
+    shellWith([{ id: "a", name: "studio", current: true }]);
+    renderHook();
+    await waitFor(() => expect(ids()).toContain("host-strip-focus"));
+    expect(ids()).not.toContain("shell-host-prev");
+    expect(ids()).not.toContain("shell-host-next");
+  });
+
+  it("Host: Next re-lists at select time and switches to the fresh neighbour", async () => {
+    const mount = [
+      { id: "a", name: "studio", current: true },
+      { id: "b", name: "lab" },
+      { id: "c", name: "box" },
+    ];
+    const { list, sw } = shellWith(mount);
+    renderHook();
+    await waitFor(() => expect(ids()).toContain("shell-host-next"));
+    expect(captured.find((a) => a.id === "shell-host-next")?.shortcut).toBe("Alt+PgDn");
+    // The squares were reordered after mount: c now precedes b.
+    list.mockImplementation(() =>
+      Promise.resolve({
+        ok: true,
+        servers: [mount[0], mount[2], mount[1]].map((s) => ({
+          ...s,
+          url: `http://${s.id}:3000`,
+          active: !!s.current,
+        })),
+      }),
+    );
+    act(() => captured.find((a) => a.id === "shell-host-next")?.onSelect());
+    await waitFor(() => expect(sw).toHaveBeenCalledWith("c"));
+  });
+
+  it("Host: Previous wraps from the first host to the last", async () => {
+    const { sw } = shellWith([
+      { id: "a", name: "studio", current: true },
+      { id: "b", name: "lab" },
+    ]);
+    renderHook();
+    await waitFor(() => expect(ids()).toContain("shell-host-prev"));
+    act(() => captured.find((a) => a.id === "shell-host-prev")?.onSelect());
+    await waitFor(() => expect(sw).toHaveBeenCalledWith("b"));
+  });
+
+  it("toasts 'Host switch failed' when the cycle switch is refused", async () => {
+    shellWith(
+      [
+        { id: "a", name: "studio", current: true },
+        { id: "b", name: "lab" },
+      ],
+      undefined,
+      vi.fn(() => Promise.resolve({ ok: false })),
+    );
+    renderHook();
+    await waitFor(() => expect(ids()).toContain("shell-host-next"));
+    act(() => captured.find((a) => a.id === "shell-host-next")?.onSelect());
+    expect(await screen.findByText("Host switch failed")).toBeInTheDocument();
   });
 });
 
@@ -339,9 +673,20 @@ describe("useGlobalPaletteActions — Cron entry actions (wuiu R14)", () => {
     mockDeleteCron.mockClear();
   });
 
+  // The actions register disabled before the fetch resolves and re-register
+  // enabled once the entries land, so waiting for the fetch CALL alone races
+  // the re-render — wait for the populated option list instead.
+  const entriesLoaded = () =>
+    waitFor(() =>
+      expect(captured.find((a) => a.id === "cron-mute-entry")?.optionPicker?.options).toHaveLength(
+        CRON_ENTRIES.length,
+      ),
+    );
+
   it("registers Cron: mute…/Cron: delete… with the server's entries as single-select options", async () => {
     renderHook();
     await waitFor(() => expect(mockGetCron).toHaveBeenCalledWith("alpha"));
+    await entriesLoaded();
     const byId = new Map(captured.map((a) => [a.id, a]));
     const mute = byId.get("cron-mute-entry");
     const del = byId.get("cron-delete-entry");
@@ -356,7 +701,7 @@ describe("useGlobalPaletteActions — Cron entry actions (wuiu R14)", () => {
 
   it("Cron: mute… applies the mute POST for the first selected key", async () => {
     renderHook();
-    await waitFor(() => expect(mockGetCron).toHaveBeenCalled());
+    await entriesLoaded();
     const mute = captured.find((a) => a.id === "cron-mute-entry");
     await act(async () => mute?.optionPicker?.onApply(["a1b2"]));
     expect(mockMuteCron).toHaveBeenCalledWith("alpha", "a1b2", true);
@@ -364,7 +709,7 @@ describe("useGlobalPaletteActions — Cron entry actions (wuiu R14)", () => {
 
   it("Cron: delete… applies the delete POST and drops the entry from the option list", async () => {
     renderHook();
-    await waitFor(() => expect(mockGetCron).toHaveBeenCalled());
+    await entriesLoaded();
     const del = captured.find((a) => a.id === "cron-delete-entry");
     await act(async () => del?.optionPicker?.onApply(["c3d4"]));
     expect(mockDeleteCron).toHaveBeenCalledWith("alpha", "c3d4");
@@ -388,5 +733,141 @@ describe("useGlobalPaletteActions — Cron entry actions (wuiu R14)", () => {
     expect(mockGetCron).not.toHaveBeenCalled();
     const byId = new Map(captured.map((a) => [a.id, a]));
     expect(byId.get("cron-mute-entry")?.disabled).toBe(true);
+  });
+});
+
+describe("useGlobalPaletteActions — operator page entries", () => {
+  // The two gates under test: `Operator: Start operator` is listed iff the
+  // resolved server has NO operator window (both form factors); `Operator:
+  // Open as tab` is listed iff the desktop machine is open AND a target
+  // resolves (the pin entry's gating precedent).
+  const mockStartOperator = vi.mocked(startOperator);
+
+  function win(overrides: Partial<WindowInfo>): WindowInfo {
+    return {
+      windowId: "@1",
+      index: 0,
+      name: "win",
+      worktreePath: "/tmp",
+      activity: "idle",
+      isActiveWindow: false,
+      activityTimestamp: 0,
+      ...overrides,
+    };
+  }
+
+  const NO_OPERATOR: ProjectSession[] = [{ name: "main", windows: [win({ windowId: "@1" })] }];
+  const WITH_OPERATOR: ProjectSession[] = [
+    { name: "main", windows: [win({ windowId: "@1" })] },
+    { name: "_rk-operator", hidden: true, windows: [win({ windowId: "@9", name: "operator", role: "operator" })] },
+  ];
+
+  function renderWithSessions(
+    sessionsByServer: Map<string, ProjectSession[]>,
+    matches?: Array<{ params: Record<string, string> }>,
+  ) {
+    mockMatches = matches ?? [{ params: { server: "srv1" } }];
+    render(
+      <ToastProvider>
+        <ChromeProvider>
+          <SettingsDialogProvider>
+            <NewSheetProvider>
+            <StandaloneSessionContextProvider
+              value={{
+                servers: [{ name: "srv1", sessionCount: 1 }],
+                serversLoaded: true,
+                sessionsByServer,
+              }}
+            >
+              <Probe />
+            </StandaloneSessionContextProvider>
+            </NewSheetProvider>
+          </SettingsDialogProvider>
+        </ChromeProvider>
+      </ToastProvider>,
+    );
+  }
+
+  beforeEach(() => {
+    mockMatches = [{ params: {} }];
+    mockNavigate.mockReset();
+    mockStartOperator.mockReset();
+    captured = [];
+    localStorage.clear();
+    setQuakeMachineState("rest");
+  });
+  afterEach(() => {
+    cleanup();
+    localStorage.clear();
+    vi.unstubAllGlobals();
+    setQuakeMachineState("rest");
+  });
+
+  it("lists Operator: Start operator iff the resolved server has no operator window", () => {
+    renderWithSessions(new Map([["srv1", NO_OPERATOR]]));
+    expect(ids()).toContain("operator-start");
+
+    cleanup();
+    renderWithSessions(new Map([["srv1", WITH_OPERATOR]]));
+    expect(ids()).not.toContain("operator-start");
+  });
+
+  it("Start operator onSelect posts and navigates to the new operator window's route", async () => {
+    mockStartOperator.mockResolvedValue({ windowId: "@7", server: "srv1" });
+    renderWithSessions(new Map([["srv1", NO_OPERATOR]]));
+
+    act(() => captured.find((a) => a.id === "operator-start")?.onSelect());
+
+    await waitFor(() =>
+      expect(mockNavigate).toHaveBeenCalledWith({
+        to: "/$server/$window",
+        params: { server: "srv1", window: "@7" },
+      }),
+    );
+    expect(mockStartOperator).toHaveBeenCalledWith("srv1", undefined);
+  });
+
+  it("Start operator on a same-server terminal route posts the viewed window", async () => {
+    mockStartOperator.mockResolvedValue({ windowId: "@7", server: "srv1" });
+    renderWithSessions(new Map([["srv1", NO_OPERATOR]]), [{ params: { server: "srv1", window: "@1" } }]);
+
+    act(() => captured.find((a) => a.id === "operator-start")?.onSelect());
+
+    await waitFor(() => expect(mockStartOperator).toHaveBeenCalledWith("srv1", "@1"));
+  });
+
+  it("lists Operator: Open as tab only while the machine is open with a resolved target, after the pin entry", () => {
+    renderWithSessions(new Map([["srv1", WITH_OPERATOR]]));
+    // Machine at rest → neither pin nor open-as-tab is listed.
+    expect(ids()).not.toContain("quake-terminal-open-as-tab");
+    expect(ids()).not.toContain("quake-terminal-pin");
+
+    cleanup();
+    setQuakeMachineState("open");
+    renderWithSessions(new Map([["srv1", WITH_OPERATOR]]));
+    const order = ids();
+    expect(order).toContain("quake-terminal-open-as-tab");
+    expect(order.indexOf("quake-terminal-open-as-tab")).toBeGreaterThan(
+      order.indexOf("quake-terminal-pin"),
+    );
+
+    // Open machine but no operator → no target → absent.
+    cleanup();
+    setQuakeMachineState("open");
+    renderWithSessions(new Map([["srv1", NO_OPERATOR]]));
+    expect(ids()).not.toContain("quake-terminal-open-as-tab");
+  });
+
+  it("Open as tab onSelect navigates to the operator route (terminal segment) and rests the machine", () => {
+    setQuakeMachineState("open");
+    renderWithSessions(new Map([["srv1", WITH_OPERATOR]]));
+
+    act(() => captured.find((a) => a.id === "quake-terminal-open-as-tab")?.onSelect());
+
+    expect(mockNavigate).toHaveBeenCalledWith({
+      to: "/$server/$window",
+      params: { server: "srv1", window: "@9" },
+      search: {},
+    });
   });
 });

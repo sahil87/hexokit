@@ -1,4 +1,6 @@
 import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import {
   THEMES,
   getThemeById,
@@ -21,6 +23,7 @@ import {
   oklchToHex,
   oklchInGamut,
   oklchToHexInGamut,
+  hexToOklch,
   themeColorStats,
   saturateHex,
   hexToOklab,
@@ -30,6 +33,7 @@ import {
   adjustBorderForContrast,
   BORDER_MIN_CONTRAST,
   blendHex,
+  CHROME_MIN_L,
 } from "./themes";
 import type { Theme, ThemePalette, UIColors } from "./themes";
 
@@ -125,9 +129,14 @@ describe("themes", () => {
   });
 
   describe("COLOR_CSS_MAP", () => {
-    it("maps all 9 color keys to CSS custom property names", () => {
-      expect(Object.keys(COLOR_CSS_MAP)).toHaveLength(9);
+    it("maps all 14 color keys to CSS custom property names", () => {
+      expect(Object.keys(COLOR_CSS_MAP)).toHaveLength(14);
       expect(COLOR_CSS_MAP.bgPrimary).toBe("--color-bg-primary");
+      expect(COLOR_CSS_MAP.bgWell).toBe("--color-bg-well");
+      expect(COLOR_CSS_MAP.accentGreenInk).toBe("--color-accent-green-ink");
+      expect(COLOR_CSS_MAP.borderPressed).toBe("--color-border-pressed");
+      expect(COLOR_CSS_MAP.bgChrome).toBe("--color-bg-chrome");
+      expect(COLOR_CSS_MAP.bgChromeRaised).toBe("--color-bg-chrome-raised");
       expect(COLOR_CSS_MAP.accent).toBe("--color-accent");
       expect(COLOR_CSS_MAP.accentBright).toBe("--color-accent-bright");
     });
@@ -140,7 +149,7 @@ describe("deriveUIColors", () => {
     const ui = deriveUIColors(dracula.palette, "dark");
     expect(ui.bgPrimary).toBe("#282a36");
     expect(ui.textPrimary).toBe("#f8f8f2");
-    expect(ui.textSecondary).toBe("#8f9abb"); // foreground blended 30% into ansi[8]
+    expect(ui.textSecondary).toBe("#98a3c5"); // foreground blended 30% into ansi[8], then lifted to 4.5:1 against the chrome
     expect(ui.accent).toBe("#bd93f9"); // ansi[4]
     expect(ui.accentGreen).toBe("#50fa7b"); // ansi[2]
   });
@@ -169,11 +178,11 @@ describe("deriveUIColors", () => {
     expect(ui.border).not.toBe(theme.palette.background);
   });
 
-  it("all 9 keys are valid hex", () => {
+  it("all 14 keys are valid hex", () => {
     for (const theme of THEMES) {
       const ui = deriveUIColors(theme.palette, theme.category);
       const keys = Object.keys(ui) as (keyof UIColors)[];
-      expect(keys).toHaveLength(9);
+      expect(keys).toHaveLength(14);
       for (const key of keys) {
         expect(ui[key]).toMatch(HEX_RE);
       }
@@ -192,6 +201,215 @@ describe("deriveUIColors", () => {
       } else {
         expect(luminance(ui.accentBright)).toBeLessThan(luminance(ui.accent));
       }
+    }
+  });
+});
+
+describe("chrome tokens", () => {
+  const chroma = (hex: string) => {
+    const { a, b } = hexToOklab(hex);
+    return Math.hypot(a, b);
+  };
+  // 8-bit rounding plus any gamut chroma-reduction leave L itself exact; the
+  // 0.01 tolerance covers the hex round-trip only.
+  const L_TOLERANCE = 0.01;
+  // Hex quantization can nudge the reconstructed chroma slightly past the
+  // scaled source, so the bound carries a small epsilon.
+  const CHROMA_EPSILON = 0.002;
+
+  it("default-dark: chrome steps +0.045, raised a further +0.035, chroma ≤ 60% of the background's", () => {
+    const p = DEFAULT_DARK_THEME.palette;
+    const ui = deriveUIColors(p, "dark");
+    const bgL = hexToOklab(p.background).L;
+    const chromeL = hexToOklab(ui.bgChrome).L;
+    const raisedL = hexToOklab(ui.bgChromeRaised).L;
+    expect(Math.abs(chromeL - bgL - 0.045)).toBeLessThan(L_TOLERANCE);
+    expect(Math.abs(raisedL - chromeL - 0.035)).toBeLessThan(L_TOLERANCE);
+    expect(chroma(ui.bgChrome)).toBeLessThanOrEqual(chroma(p.background) * 0.6 + CHROMA_EPSILON);
+    expect(chroma(ui.bgChromeRaised)).toBeLessThanOrEqual(chroma(p.background) * 0.6 + CHROMA_EPSILON);
+  });
+
+  it("solarized-light: chrome steps −0.045, raised a further −0.035 (down on light)", () => {
+    const solarized = getThemeById("solarized-light")!;
+    const p = solarized.palette;
+    const ui = deriveUIColors(p, "light");
+    const bgL = hexToOklab(p.background).L;
+    const chromeL = hexToOklab(ui.bgChrome).L;
+    const raisedL = hexToOklab(ui.bgChromeRaised).L;
+    expect(Math.abs(bgL - chromeL - 0.045)).toBeLessThan(L_TOLERANCE);
+    expect(Math.abs(chromeL - raisedL - 0.035)).toBeLessThan(L_TOLERANCE);
+    expect(chroma(ui.bgChrome)).toBeLessThanOrEqual(chroma(p.background) * 0.6 + CHROMA_EPSILON);
+    expect(chroma(ui.bgChromeRaised)).toBeLessThanOrEqual(chroma(p.background) * 0.6 + CHROMA_EPSILON);
+  });
+
+  it("#000000-background themes derive a chrome distinct from the background (no black clamp)", () => {
+    for (const id of ["tomorrow-night-bright", "synthwave", "dark-pastel"]) {
+      const theme = getThemeById(id)!;
+      expect(theme.palette.background).toBe("#000000");
+      const ui = deriveUIColors(theme.palette, theme.category);
+      expect(ui.bgChrome).not.toBe(theme.palette.background);
+      expect(ui.bgChromeRaised).not.toBe(theme.palette.background);
+      expect(ui.bgChromeRaised).not.toBe(ui.bgChrome);
+    }
+  });
+
+  it("chrome is the same visible step in both directions across all 70 themes", () => {
+    for (const theme of THEMES) {
+      const ui = deriveUIColors(theme.palette, theme.category);
+      const bgL = hexToOklab(theme.palette.background).L;
+      const chromeL = hexToOklab(ui.bgChrome).L;
+      if (theme.category === "dark") {
+        // Near black the step floors at CHROME_MIN_L (the pure-black palettes).
+        const expected = Math.max(bgL + 0.045, CHROME_MIN_L);
+        expect(Math.abs(chromeL - expected)).toBeLessThan(L_TOLERANCE);
+      } else {
+        expect(Math.abs(bgL - chromeL - 0.045)).toBeLessThan(L_TOLERANCE);
+      }
+    }
+  });
+
+  it("secondary text clears AA (4.5:1) against the chrome and the background on all 70 themes", () => {
+    for (const theme of THEMES) {
+      const ui = deriveUIColors(theme.palette, theme.category);
+      expect(contrastRatio(ui.textSecondary, ui.bgChrome)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(ui.textSecondary, ui.bgPrimary)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("tokyo-night: the very dark bright-black is lifted for secondary text instead of reading washed out", () => {
+    const theme = getThemeById("tokyo-night")!;
+    const ui = deriveUIColors(theme.palette, "dark");
+    const raw = blendHex(theme.palette.foreground, theme.palette.ansi[8], 0.3);
+    expect(contrastRatio(raw, ui.bgChrome)).toBeLessThan(4.5);
+    expect(contrastRatio(ui.textSecondary, ui.bgChrome)).toBeGreaterThanOrEqual(4.5);
+    // Only L moves: hue/chroma identity of the secondary text is preserved.
+    const { a: ra, b: rb } = hexToOklab(raw);
+    const { a, b } = hexToOklab(ui.textSecondary);
+    expect(Math.abs(a - ra)).toBeLessThan(0.01);
+    expect(Math.abs(b - rb)).toBeLessThan(0.01);
+  });
+
+  it("the globals.css static fallbacks equal the derived default values", () => {
+    // Drift pin: the first-paint fallbacks in globals.css must always be the
+    // deriveUIColors output for the default palettes — a stale literal would
+    // flash the wrong chrome before applyThemeToDOM runs.
+    const css = readFileSync(resolve(process.cwd(), "src/globals.css"), "utf8");
+    const blockValues = (block: string): Record<string, string> => {
+      const out: Record<string, string> = {};
+      for (const m of block.matchAll(
+        /(--color-(?:bg-chrome(?:-raised)?|bg-well|accent-green-ink|border-pressed)):\s*(#[0-9a-fA-F]{6})/g,
+      )) {
+        out[m[1]] = m[2].toLowerCase();
+      }
+      return out;
+    };
+    const themeBlock = css.match(/@theme\s*\{([\s\S]*?)\}/)?.[1] ?? "";
+    const darkBlock = css.match(/html\[data-theme="dark"\]\s*\{([\s\S]*?)\}/)?.[1] ?? "";
+    const lightBlock = css.match(/html\[data-theme="light"\]\s*\{([\s\S]*?)\}/)?.[1] ?? "";
+    const dark = deriveUIColors(DEFAULT_DARK_THEME.palette, "dark");
+    const light = deriveUIColors(DEFAULT_LIGHT_THEME.palette, "light");
+    const pinned = [
+      ["--color-bg-chrome", "bgChrome"],
+      ["--color-bg-chrome-raised", "bgChromeRaised"],
+      ["--color-bg-well", "bgWell"],
+      ["--color-accent-green-ink", "accentGreenInk"],
+      ["--color-border-pressed", "borderPressed"],
+    ] as const;
+    for (const [name, block] of [["@theme", themeBlock], ["dark", darkBlock]] as const) {
+      const values = blockValues(block);
+      for (const [cssVar, key] of pinned) {
+        expect(values[cssVar], `${name} ${cssVar}`).toBe(dark[key]);
+      }
+    }
+    const lightValues = blockValues(lightBlock);
+    for (const [cssVar, key] of pinned) {
+      expect(lightValues[cssVar], `light ${cssVar}`).toBe(light[key]);
+    }
+  });
+});
+
+describe("latch well tokens", () => {
+  const L = (hex: string) => hexToOklab(hex).L;
+
+  it("the well floor steps toward mid-gray: 0.06 below the chrome on light, 0.09 above it on dark", () => {
+    for (const theme of THEMES) {
+      const ui = deriveUIColors(theme.palette, theme.category);
+      if (theme.category === "dark") {
+        expect(Math.abs(L(ui.bgWell) - (L(ui.bgChrome) + 0.09)), theme.id).toBeLessThan(0.01);
+        // Clear of the row-hover fill (chrome + 0.035) by at least 0.05 L, so a
+        // pressed control never reads as a hovered one.
+        expect(L(ui.bgWell) - L(ui.bgChromeRaised), theme.id).toBeGreaterThan(0.05);
+      } else {
+        const expected = Math.max(0, L(ui.bgChrome) - 0.06);
+        expect(Math.abs(L(ui.bgWell) - expected), theme.id).toBeLessThan(0.01);
+        expect(L(ui.bgWell), theme.id).toBeLessThan(L(ui.bgChrome));
+      }
+    }
+  });
+
+  it("the well keeps the chrome's hue and stays within its chroma", () => {
+    const p = DEFAULT_DARK_THEME.palette;
+    const ui = deriveUIColors(p, "dark");
+    const { a: ca, b: cb } = hexToOklab(ui.bgChrome);
+    const { a, b } = hexToOklab(ui.bgWell);
+    expect(Math.hypot(a, b)).toBeLessThanOrEqual(Math.hypot(ca, cb) + 0.002);
+  });
+
+  it("the glyph ink clears the 3:1 non-text floor against the well on all 70 themes", () => {
+    for (const theme of THEMES) {
+      const ui = deriveUIColors(theme.palette, theme.category);
+      expect(contrastRatio(ui.accentGreenInk, ui.bgWell), theme.id).toBeGreaterThanOrEqual(BORDER_MIN_CONTRAST);
+    }
+  });
+
+  it("dark: the well is lighter than the chrome, so the glyph ink is lifted only where the green falls under 3:1 there", () => {
+    for (const theme of THEMES.filter((t) => t.category === "dark")) {
+      const ui = deriveUIColors(theme.palette, "dark");
+      expect(L(ui.bgWell), theme.id).toBeGreaterThan(L(ui.bgChrome));
+      if (contrastRatio(theme.palette.ansi[2], ui.bgWell) >= BORDER_MIN_CONTRAST) {
+        expect(ui.accentGreenInk, theme.id).toBe(theme.palette.ansi[2]);
+      } else {
+        expect(L(ui.accentGreenInk), theme.id).toBeGreaterThan(L(theme.palette.ansi[2]));
+      }
+    }
+  });
+
+  it("default-dark: the palette green already clears the floor and is used unchanged", () => {
+    const ui = deriveUIColors(DEFAULT_DARK_THEME.palette, "dark");
+    expect(ui.accentGreenInk).toBe(DEFAULT_DARK_THEME.palette.ansi[2]);
+  });
+
+  it("default-light: the palette green is driven darker, hue and chroma held", () => {
+    const p = DEFAULT_LIGHT_THEME.palette;
+    const ui = deriveUIColors(p, "light");
+    expect(contrastRatio(p.ansi[2], ui.bgWell)).toBeLessThan(BORDER_MIN_CONTRAST);
+    expect(ui.accentGreenInk).not.toBe(p.ansi[2]);
+    expect(L(ui.accentGreenInk)).toBeLessThan(L(p.ansi[2]));
+    // Only L moves; the sRGB encode may clamp a channel at the darker L, so
+    // hue/chroma are held within encode tolerance rather than exactly.
+    const src = hexToOklch(p.ansi[2]);
+    const ink = hexToOklch(ui.accentGreenInk);
+    expect(Math.abs(ink.hueDeg - src.hueDeg)).toBeLessThan(5);
+    expect(Math.abs(ink.C - src.C)).toBeLessThan(0.02);
+  });
+
+  it("the pressed border is one OKLab step (0.12) below the border on all 70 themes", () => {
+    for (const theme of THEMES) {
+      const ui = deriveUIColors(theme.palette, theme.category);
+      const expected = Math.max(0, L(ui.border) - 0.12);
+      expect(Math.abs(L(ui.borderPressed) - expected), theme.id).toBeLessThan(0.01);
+      expect(L(ui.borderPressed), theme.id).toBeLessThan(L(ui.border));
+    }
+  });
+
+  it("#000000-background themes still derive valid well tokens", () => {
+    for (const id of ["tomorrow-night-bright", "synthwave", "dark-pastel"]) {
+      const theme = getThemeById(id)!;
+      const ui = deriveUIColors(theme.palette, theme.category);
+      expect(ui.bgWell).toMatch(HEX_RE);
+      expect(ui.accentGreenInk).toMatch(HEX_RE);
+      expect(ui.borderPressed).toMatch(HEX_RE);
+      expect(contrastRatio(ui.accentGreenInk, ui.bgWell)).toBeGreaterThanOrEqual(BORDER_MIN_CONTRAST);
     }
   });
 });
@@ -236,21 +454,21 @@ describe("deriveXtermTheme", () => {
 });
 
 describe("owned hue families", () => {
-  it("defines exactly 10 families in the documented order with unique names/hues", () => {
+  it("defines exactly 11 families in the documented order with unique names/hues", () => {
     expect(HUE_FAMILIES.map((f) => f.name)).toEqual([
-      "red", "orange", "amber", "olive", "green", "teal", "blue", "purple", "magenta", "slate",
+      "red", "orange", "amber", "olive", "green", "teal", "blue", "violet", "purple", "magenta", "slate",
     ]);
-    // The picker values are the 30 family/shade values in family-TRIPLET order —
+    // The picker values are the 33 family/shade values in family-TRIPLET order —
     // light, normal, dark per family, so the banded picker's column-flow strip
     // renders one family per column with its three shades as rows.
     expect(PICKER_COLOR_VALUES).toEqual([
       "red-light", "red", "red-dark", "orange-light", "orange", "orange-dark",
       "amber-light", "amber", "amber-dark", "olive-light", "olive", "olive-dark",
       "green-light", "green", "green-dark", "teal-light", "teal", "teal-dark",
-      "blue-light", "blue", "blue-dark", "purple-light", "purple", "purple-dark",
+      "blue-light", "blue", "blue-dark", "violet-light", "violet", "violet-dark", "purple-light", "purple", "purple-dark",
       "magenta-light", "magenta", "magenta-dark", "slate-light", "slate", "slate-dark",
     ]);
-    expect(new Set(HUE_FAMILIES.map((f) => f.name)).size).toBe(10);
+    expect(new Set(HUE_FAMILIES.map((f) => f.name)).size).toBe(11);
     // slate is the only near-neutral family.
     expect(HUE_FAMILIES.filter((f) => f.neutral).map((f) => f.name)).toEqual(["slate"]);
   });
@@ -258,7 +476,7 @@ describe("owned hue families", () => {
   it("maps every legacy color value 1:1 onto its family", () => {
     const legacyMap: Record<string, string> = {
       "1": "red", "1+3": "orange", "3": "amber", "1+2": "olive", "2": "green",
-      "6": "teal", "4": "blue", "1+4": "purple", "5": "magenta", "3+4": "slate",
+      "6": "teal", "4": "blue", "4+5": "violet", "1+4": "purple", "5": "magenta", "3+4": "slate",
     };
     for (const [legacy, name] of Object.entries(legacyMap)) {
       expect(resolveFamily(legacy)?.name).toBe(name);
@@ -477,7 +695,7 @@ describe("shade axis (light + normal + dark)", () => {
 
 describe("flair states", () => {
   it("FLAIR_STATES is the closed set in display order (empty first, rain/scan leading)", () => {
-    expect(FLAIR_STATES).toEqual(["", "rain", "scan", "nyan", "naruto", "onepiece", "pacman", "matrix", "aquarium", "roadrunner", "invaders", "cube", "warp", "spidey", "ironman", "noon"]);
+    expect(FLAIR_STATES).toEqual(["", "rain", "scan", "nyan", "naruto", "onepiece", "pacman", "matrix", "aquarium", "nemo", "roadrunner", "invaders", "cube", "warp", "spidey", "ironman", "noon"]);
   });
 });
 
@@ -524,8 +742,12 @@ describe("OKLCH helpers", () => {
 });
 
 describe("computeRowTints", () => {
+  // The sidebar renders rows on the chrome, so every call blends into the
+  // chrome hex — the surface the tints sit on.
+  const darkChrome = deriveUIColors(DEFAULT_DARK_THEME.palette, "dark").bgChrome;
+
   it("returns an entry for every family/shade value plus the uncolored sentinel", () => {
-    const tints = computeRowTints(DEFAULT_DARK_THEME.palette);
+    const tints = computeRowTints(DEFAULT_DARK_THEME.palette, darkChrome);
     // Each of the 10 families' NORMAL shade is keyed under BOTH its family name
     // AND its legacy descriptor (20 keys); each LIGHT/DARK shade under its
     // `{family}-light`/`{family}-dark` value only (20 keys — no legacy form
@@ -539,17 +761,17 @@ describe("computeRowTints", () => {
 
   it("dark tints derive from the dark source hex through the same pipeline (distinct from normal)", () => {
     const p = DEFAULT_DARK_THEME.palette;
-    const tints = computeRowTints(p);
+    const tints = computeRowTints(p, darkChrome);
     const fg = saturateHex(colorValueToHex("blue-dark", p)!, 1.5);
-    expect(tints.get("blue-dark")!.base).toBe(blendHex(fg, p.background, 0.14));
-    expect(tints.get("blue-dark")!.selected).toBe(blendHex(fg, p.background, 0.4));
+    expect(tints.get("blue-dark")!.base).toBe(blendHex(fg, darkChrome, 0.14));
+    expect(tints.get("blue-dark")!.selected).toBe(blendHex(fg, darkChrome, 0.4));
     // The dark entry is its own tint, not an alias of the normal one.
     expect(tints.get("blue-dark")).not.toBe(tints.get("blue"));
     expect(tints.get("blue-dark")!.base).not.toBe(tints.get("blue")!.base);
   });
 
   it("keys tints under BOTH the family name AND its legacy descriptor (same entry)", () => {
-    const tints = computeRowTints(DEFAULT_DARK_THEME.palette);
+    const tints = computeRowTints(DEFAULT_DARK_THEME.palette, darkChrome);
     // Consumers look up the RAW stored value, and the backend still emits legacy
     // forms ("1+3"/"4"), so both vocabularies MUST be keys pointing at the same
     // tint — a family-name-only map would leave every pre-existing colored row
@@ -563,21 +785,55 @@ describe("computeRowTints", () => {
 
   it("no-regression: a family tint matches the documented saturate→blend pipeline (selected=0.40)", () => {
     const p = DEFAULT_DARK_THEME.palette;
-    const tints = computeRowTints(p);
+    const tints = computeRowTints(p, darkChrome);
     const SATURATE = 1.5;
     const RATIOS = { base: 0.14, hover: 0.22, selected: 0.4 } as const;
     for (const value of PICKER_COLOR_VALUES) {
       const fg = saturateHex(colorValueToHex(value, p)!, SATURATE);
       const tint = tints.get(value)!;
-      expect(tint.base).toBe(blendHex(fg, p.background, RATIOS.base));
-      expect(tint.hover).toBe(blendHex(fg, p.background, RATIOS.hover));
-      expect(tint.selected).toBe(blendHex(fg, p.background, RATIOS.selected));
+      expect(tint.base).toBe(blendHex(fg, darkChrome, RATIOS.base));
+      expect(tint.hover).toBe(blendHex(fg, darkChrome, RATIOS.hover));
+      expect(tint.selected).toBe(blendHex(fg, darkChrome, RATIOS.selected));
+    }
+  });
+
+  it("blends into the surface argument, not the terminal background", () => {
+    // OKLab distance helper — tints must sit closer to the chrome they render
+    // on than to the terminal color (a terminal blend haloes on the chrome).
+    const distance = (x: string, y: string) => {
+      const a = hexToOklab(x), b = hexToOklab(y);
+      return Math.hypot(a.L - b.L, a.a - b.a, a.b - b.b);
+    };
+    for (const theme of THEMES) {
+      const ui = deriveUIColors(theme.palette, theme.category);
+      const tints = computeRowTints(theme.palette, ui.bgChrome);
+      for (const value of PICKER_COLOR_VALUES) {
+        const base = tints.get(value)!.base;
+        expect(distance(base, ui.bgChrome)).toBeLessThan(distance(base, theme.palette.background));
+      }
+    }
+  });
+
+  it("the uncolored-selected gray sentinel beats the chrome-raised hover step on both default palettes", () => {
+    const distance = (x: string, y: string) => {
+      const a = hexToOklab(x), b = hexToOklab(y);
+      return Math.hypot(a.L - b.L, a.a - b.a, a.b - b.b);
+    };
+    for (const theme of [DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME]) {
+      const ui = deriveUIColors(theme.palette, theme.category);
+      const sentinel = computeRowTints(theme.palette, ui.bgChrome).get(UNCOLORED_SELECTED_KEY)!;
+      // The selected blend must sit FARTHER from the chrome than the raised
+      // hover does, or selection would lose to hover on the chrome surface.
+      expect(distance(sentinel.selected, ui.bgChrome)).toBeGreaterThan(
+        distance(ui.bgChromeRaised, ui.bgChrome),
+      );
     }
   });
 
   it("all values are valid hex strings", () => {
     for (const theme of THEMES) {
-      const tints = computeRowTints(theme.palette);
+      const surface = deriveUIColors(theme.palette, theme.category).bgChrome;
+      const tints = computeRowTints(theme.palette, surface);
       for (const [, tint] of tints) {
         expect(tint.base).toMatch(HEX_RE);
         expect(tint.hover).toMatch(HEX_RE);
@@ -587,7 +843,7 @@ describe("computeRowTints", () => {
   });
 
   it("hover blend differs from base, selected differs from both", () => {
-    const tints = computeRowTints(DEFAULT_DARK_THEME.palette);
+    const tints = computeRowTints(DEFAULT_DARK_THEME.palette, darkChrome);
     const tint = tints.get("blue")!;
     expect(tint.base).not.toBe(tint.hover);
     expect(tint.selected).not.toBe(tint.base);

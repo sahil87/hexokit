@@ -1,0 +1,11 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-02T06:34:52Z"}
+{"args":"Execute step H1 (Install docs and the recover page point to the bare one-liner) of the plan at /Users/sahil/code/sahil87/hexokit/fab/plans/sahil/26-12-02-install-and-autostart-fixes.md. Read the whole plan first (Decisions and Rules bind you), then implement only the H1 Brief.","cmd":"fab-new","event":"command","ts":"2026-12-02T06:34:52Z"}
+{"delta":"+4.7","event":"confidence","score":4.7,"trigger":"calc-score","ts":"2026-12-02T06:35:46Z"}
+{"delta":"+0.0","event":"confidence","score":4.7,"trigger":"calc-score","ts":"2026-12-02T06:35:55Z"}
+{"delta":"-0.1","event":"confidence","score":4.6,"trigger":"calc-score","ts":"2026-12-02T06:36:03Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-02T06:41:59Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-02T06:42:03Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-02T06:46:23Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-02T06:48:51Z"}
+{"event":"review","result":"passed","ts":"2026-12-02T06:48:51Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-02T06:49:32Z"}

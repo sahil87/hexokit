@@ -8,7 +8,10 @@ import {
   memo,
 } from "react";
 import { isGhostWindow } from "@/contexts/optimistic-context";
+import { AgentPresetActionRow, AgentPresetClearRow, AgentPresetLine, AgentPresetMarker } from "./agent-preset-card";
+import { AnchoredAgentPresetChooser } from "./agent-preset-chooser";
 import type { ProjectSession } from "@/types";
+import type { ForkWhere } from "@/api/client";
 import type { MergedSession } from "@/contexts/optimistic-context";
 import type { BoardSummary } from "@/api/boards";
 import { UNCOLORED_SELECTED_KEY, type RowTint } from "@/themes";
@@ -27,7 +30,7 @@ import {
   parseMarker,
   type Marker,
 } from "@/marker";
-import { SwatchPopover } from "@/components/swatch-popover";
+import { AnchoredSwatchPopover } from "./anchored-popover";
 import { FlairOverlay } from "@/components/flair-overlay";
 import { StatusDot } from "@/components/status-dot";
 import { prOwnsGlyph, prGlyphColor } from "@/components/pr-status-model";
@@ -44,7 +47,8 @@ import {
   selectCell,
   stepStage,
 } from "./marker-pad";
-import { CloseIcon, prGlyphIcon, ComposeIcon, HeadsetIcon } from "./icons";
+import { CloseIcon, prGlyphIcon, ComposeIcon, HeadsetIcon, PopOutIcon } from "./icons";
+import { tabPopoutLeaf, type TabPopoutSeam } from "@/lib/popout";
 import { PinIcon } from "@/components/pin-icon";
 import {
   useRowFlyout,
@@ -103,11 +107,16 @@ type WindowRowProps = {
     windowId: string,
     mods: { meta: boolean; ctrl: boolean; shift: boolean },
   ) => boolean;
-  /** True when this row is in the sidebar's bulk selection (260807-nf9f) —
-   *  drives `aria-selected` on the treeitem plus the visible selected treatment.
-   *  Independent of `isSelected`, which is the URL-derived single-window
-   *  navigation selection (`aria-current="page"`). */
+  /** True when this row is in the sidebar's bulk selection — drives
+   *  `aria-selected` on the treeitem, and the selected treatment while
+   *  `selectionActive`. Independent of `isSelected`, which is the URL-derived
+   *  single-window navigation selection (`aria-current="page"`). */
   isBulkSelected?: boolean;
+  /** True while the bulk selection is non-empty. The selected treatment then
+   *  follows set membership instead of the URL selection, so single and multi
+   *  select paint identically. A boolean (never the set) so rows re-render only
+   *  when the selection becomes empty or non-empty. */
+  selectionActive?: boolean;
   onStartEditing: (server: string, session: string, windowId: string, currentName: string) => void;
   onWindowNameChange: (value: string) => void;
   onRenameKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => void;
@@ -120,11 +129,21 @@ type WindowRowProps = {
    *  drag's duration (cube/warp animate transforms on child spans, which would
    *  corrupt the drag ghost; the guard is uniform across flairs). */
   isDragSource?: boolean;
+  isDragSetMember?: boolean;
   onDragStart?: (e: React.DragEvent, server: string, session: string, index: number, windowId: string, name: string) => void;
   onDragOver?: (e: React.DragEvent, server: string, session: string, index: number) => void;
   onDrop?: (e: React.DragEvent, server: string, session: string, index: number) => void;
   onDragEnd?: () => void;
   onColorChange?: (server: string, session: string, windowId: string, color: string | null) => void;
+  /** The group's and workspace's own agent presets — the rungs the tab inherits
+   *  through. */
+  groupAgentPreset?: string;
+  workspaceAgentPreset?: string;
+  /** Set (or, with null, clear) this tab's own agent preset. Omitted on ghost
+   *  rows and where the sidebar has no agent-preset controls: the card then
+   *  shows its line but offers no chooser. */
+  onSetAgentPreset?: (server: string, session: string, windowId: string, name: string | null) => void;
+  onClearAgentPreset?: (server: string, session: string, windowId: string) => void;
   /** Persist a marker for this window as `<mode>[:<stage>]`, or clear it with null. */
   onMarkerChange?: (server: string, session: string, windowId: string, marker: string | null) => void;
   /** Persist a flair state for this window. The Label picker's flair section
@@ -132,7 +151,8 @@ type WindowRowProps = {
    *  ghost rows (the label zone is disabled). */
   onFlairChange?: (server: string, session: string, windowId: string, flair: string | null) => void;
   /** Fork this window's agent conversation into a new window in the same session
-   *  and directory (260806-s4av). Identity-arg like its siblings. Optional
+   *  — in the same directory, or with `where: "worktree"` in a new worktree +
+   *  branch (260806-s4av). Identity-arg like its siblings. Optional
    *  (mirrors `onColorChange`): when omitted — the board-route sidebar, ghost
    *  rows, or a bare unit-test render — the flyout renders no fork affordance.
    *  The card additionally gates on `agentProvider === "claude"`.
@@ -140,13 +160,19 @@ type WindowRowProps = {
    *  Returns a promise resolving when the fork POST settles (it surfaces its own
    *  errors and does not reject), which the flyout's button awaits to hold its
    *  in-flight disabled state. */
-  onForkWindow?: (server: string, windowId: string) => Promise<void>;
+  onForkWindow?: (server: string, windowId: string, where?: ForkWhere) => Promise<void>;
   /** Ask the server's operator window to fix the subject window's tab name
    *  (260822-fih1-operator-request-fix-tab-name). Optional (mirrors
    *  `onForkWindow`): when omitted — e.g. the board-route sidebar — the row
    *  flyout's Fix tab name affordance is hidden. The flyout additionally gates
-   *  on the derived availability rule (`canRequestWindowOperatorAction`). */
+   *  on the derived availability rule (`canFixTabName`). */
   onFixTabName?: (server: string, windowId: string) => Promise<void>;
+  /** The tab-popout seam: the flyout card's Open in new window row (or, while
+   *  the tab's terminal is popped out, its Focus window + Bring back rows) and
+   *  the row's popped marker. Optional (mirrors `onForkWindow`): when omitted
+   *  — the board-route sidebar, mobile, a shell without `windows.popout` —
+   *  the row offers no popout. */
+  tabPopout?: TabPopoutSeam;
   /** Open the operator compose dialog (260822-wyn3). Identity-arg like its
    *  siblings (the row binds the server). Optional (mirrors `onForkWindow`):
    *  when omitted — ordinary window rows, the board-route sidebar — no compose
@@ -230,6 +256,7 @@ function WindowRowInner({
   onSelectWindow,
   onRowClick,
   isBulkSelected = false,
+  selectionActive = false,
   onStartEditing,
   onWindowNameChange,
   onRenameKeyDown,
@@ -237,15 +264,21 @@ function WindowRowInner({
   onKillClick,
   draggable = false,
   isDragSource = false,
+  isDragSetMember = false,
   onDragStart,
   onDragOver,
   onDrop,
   onDragEnd,
   onColorChange,
+  groupAgentPreset,
+  workspaceAgentPreset,
+  onSetAgentPreset,
+  onClearAgentPreset,
   onMarkerChange,
   onFlairChange,
   onForkWindow,
   onFixTabName,
+  tabPopout,
   onOperatorCompose,
   hasOperator = false,
   operatorStale = false,
@@ -272,6 +305,7 @@ function WindowRowInner({
   // The color + flair picker opens from the row card or the label palette action.
   const [showLabelPicker, setShowLabelPicker] = useState(false);
   const [showPinPopover, setShowPinPopover] = useState(false);
+  const [showPresetChooser, setShowPresetChooser] = useState(false);
   const markerWired = !ghost && !!onMarkerChange && !!server;
   const [showMarkerPad, setShowMarkerPad] = useState(false);
   const [markerPreview, setMarkerPreview] = useState<Marker | null | undefined>(undefined);
@@ -330,14 +364,27 @@ function WindowRowInner({
     if (!onForkWindow || ghost) return undefined;
     return () => onForkWindow(srv, win.windowId);
   }, [onForkWindow, ghost, srv, win.windowId]);
+  const handleForkWorktree = useMemo(() => {
+    if (!onForkWindow || ghost) return undefined;
+    return () => onForkWindow(srv, win.windowId, "worktree");
+  }, [onForkWindow, ghost, srv, win.windowId]);
   // Same binding idiom as handleFork: undefined (no handler, or a ghost row)
   // means the card renders no Fix tab name affordance at all.
   const handleFixTabName = useMemo(() => {
     if (!onFixTabName || ghost) return undefined;
     return () => onFixTabName(srv, win.windowId);
   }, [onFixTabName, ghost, srv, win.windowId]);
+  // The tab's popout leaf (its terminal) and whether that leaf is live in a
+  // popout window right now. No seam, a ghost row, or no server ⇒ no leaf ⇒
+  // no popout affordance at all (the optional-handler gate).
+  const popoutLeaf = useMemo(
+    () => (tabPopout && !ghost && server ? tabPopoutLeaf(win) : undefined),
+    [tabPopout, ghost, server, win],
+  );
+  const poppedOut =
+    popoutLeaf !== undefined && (tabPopout?.poppedLeaves(srv, win.windowId)?.has(popoutLeaf) ?? false);
   const flyout = useRowFlyout({
-    suppressed: ghost || showPinPopover || showLabelPicker || showMarkerPad,
+    suppressed: ghost || showPinPopover || showLabelPicker || showMarkerPad || showPresetChooser,
     content: ({ close }) => (
       <WindowFlyoutContent
         win={win}
@@ -358,9 +405,74 @@ function WindowRowInner({
               }
             : undefined
         }
+        agentPresetScope={server ? { server, session } : undefined}
+        agentPresetLine={
+          <AgentPresetLine
+            own={win.agentPreset}
+            group={groupAgentPreset}
+            workspace={workspaceAgentPreset}
+            server={server}
+            session={session}
+          />
+        }
+        agentPresetRows={
+          <>
+            <AgentPresetActionRow
+              own={win.agentPreset}
+              group={groupAgentPreset}
+              workspace={workspaceAgentPreset}
+              server={server}
+              session={session}
+              onAction={
+                onSetAgentPreset
+                  ? () => {
+                      close();
+                      setShowPresetChooser(true);
+                    }
+                  : undefined
+              }
+            />
+            {win.agentPreset && onClearAgentPreset && (
+              <AgentPresetClearRow
+                name={win.agentPreset}
+                server={server}
+                session={session}
+                always
+                onClear={() => onClearAgentPreset(srv, session, win.windowId)}
+              />
+            )}
+          </>
+        }
         onFork={handleFork}
+        onForkWorktree={handleForkWorktree}
         onFixTabName={handleFixTabName}
         hasOperator={hasOperator}
+        // Popout rows: close the card, then act — synchronously, so the
+        // browser still sees the click's user gesture when window.open runs.
+        onOpenInNewWindow={
+          tabPopout && popoutLeaf !== undefined && !poppedOut
+            ? () => {
+                close();
+                tabPopout.open(srv, win.windowId, popoutLeaf);
+              }
+            : undefined
+        }
+        onFocusPopout={
+          tabPopout && popoutLeaf !== undefined && poppedOut
+            ? () => {
+                close();
+                tabPopout.focus(srv, win.windowId, popoutLeaf);
+              }
+            : undefined
+        }
+        onBringBack={
+          tabPopout && popoutLeaf !== undefined && poppedOut
+            ? () => {
+                close();
+                tabPopout.bringBack(srv, win.windowId, popoutLeaf);
+              }
+            : undefined
+        }
         onPinAction={
           showPinIcon
             ? () => {
@@ -377,6 +489,17 @@ function WindowRowInner({
       />
     ),
   });
+
+  // The row root is both the flyout card's reference and the label picker's
+  // anchor.
+  const rowAnchorRef = useRef<HTMLElement | null>(null);
+  const setRowRefs = useCallback(
+    (node: HTMLElement | null) => {
+      flyout.setReference(node);
+      rowAnchorRef.current = node;
+    },
+    [flyout.setReference],
+  );
 
   // Slide-to-scrub (coarse pointers): pointerdown on the right-edge rail opens
   // this row's flyout card and captures the pointer; while the scrub is active,
@@ -420,6 +543,8 @@ function WindowRowInner({
     };
   }, [server, win.windowId, markerWired, padOpen]);
 
+  const highlighted = selectionActive ? isBulkSelected : isSelected;
+
   const tint = useMemo(() => {
     if (color == null || !rowTints) return null;
     return rowTints.get(color) ?? null;
@@ -427,9 +552,9 @@ function WindowRowInner({
 
   // Uncolored rows borrow the gray tint only in the selected state.
   const uncoloredSelectedTint = useMemo(() => {
-    if (color != null || !rowTints || !isSelected) return null;
+    if (color != null || !rowTints || !highlighted) return null;
     return rowTints.get(UNCOLORED_SELECTED_KEY) ?? null;
-  }, [color, rowTints, isSelected]);
+  }, [color, rowTints, highlighted]);
 
   const parsedMarker = useMemo(() => parseMarker(marker), [marker]);
   const displayMarker = markerPreview !== undefined ? markerPreview : parsedMarker;
@@ -611,17 +736,19 @@ function WindowRowInner({
   const buttonStyle = useMemo(() => {
     const style: React.CSSProperties = {};
     if (tint) {
-      style.backgroundColor = isSelected ? tint.selected : flyout.open ? tint.hover : tint.base;
+      style.backgroundColor = highlighted ? tint.selected : flyout.open ? tint.hover : tint.base;
     } else if (uncoloredSelectedTint) {
       style.backgroundColor = uncoloredSelectedTint.selected;
     }
     return Object.keys(style).length > 0 ? style : undefined;
-  }, [tint, uncoloredSelectedTint, isSelected, flyout.open]);
+  }, [tint, uncoloredSelectedTint, highlighted, flyout.open]);
 
   // The row box starts at the physical sidebar edge. Each pointer class keeps
   // an 8px gap between its marker well and the status dot.
   const buttonClass = useMemo(() => {
-    const rightPad = showPinIcon ? "pr-[68px]" : "pr-11";
+    // A popped-out tab carries one more persistent glyph (the popped marker,
+    // 24px + the cluster's 4px gap) left of the pin.
+    const rightPad = poppedOut && !coarse ? "pr-[96px]" : showPinIcon ? "pr-[68px]" : "pr-11";
     // Coarse reserve (non-ghost rows): the name must truncate before the
     // 56px status rail that overlays the row's right edge (the literal
     // matches STATUS_RAIL_WIDTH_PX — Tailwind scans literal classes only).
@@ -633,7 +760,7 @@ function WindowRowInner({
     // MARKER_WELL_WIDTH_COARSE + 8; Tailwind scans literal classes only. The
     // 8px gap holds the status dot's waiting halo clear of the marker track.
     const base = `w-full text-left flex items-center justify-between gap-2 py-px pl-[30px] coarse:pl-[44px] ${rightPad}${coarsePad} text-xs transition-colors min-h-[24px] coarse:min-h-[36px]`;
-    if (isSelected) {
+    if (highlighted) {
       // Selection = deeper tint (tint.selected / gray sentinel via buttonStyle)
       // + bold + brightened text. No border (removed in the axis split).
       return `${base} text-text-primary font-medium`;
@@ -644,9 +771,9 @@ function WindowRowInner({
     }
     // Uncolored rows follow the same text-only hover and held-shade rule.
     return `${base} text-text-secondary hover:text-text-primary${
-      flyout.open ? " text-text-primary bg-bg-card/50" : ""
+      flyout.open ? " text-text-primary bg-bg-chrome-raised" : ""
     }`;
-  }, [tint, isSelected, showPinIcon, ghost, flyout.open]);
+  }, [tint, highlighted, showPinIcon, poppedOut, coarse, ghost, flyout.open]);
 
   // Rail background: the bg-inset band by default (a class); a SELECTED row
   // deepens it by mixing the row's own selected tint (tint.selected, or the
@@ -660,14 +787,14 @@ function WindowRowInner({
     if (flyout.open) {
       return {
         backgroundColor: railHeldBand(
-          isSelected && selected ? selected : (tint?.hover ?? "var(--color-bg-card)"),
+          highlighted && selected ? selected : (tint?.hover ?? "var(--color-bg-card)"),
         ),
         borderColor: RAIL_HELD_SEAM,
       };
     }
-    if (isSelected && selected) return { backgroundColor: railRestBand(selected) };
+    if (highlighted && selected) return { backgroundColor: railRestBand(selected) };
     return undefined;
-  }, [coarse, ghost, isSelected, tint, uncoloredSelectedTint, flyout.open]);
+  }, [coarse, ghost, highlighted, tint, uncoloredSelectedTint, flyout.open]);
 
   const isBlocked = displayMarker?.mode === "blocked";
 
@@ -705,19 +832,23 @@ function WindowRowInner({
       // `relative` anchors the absolute gutter + status dot + scanline overlay.
       // The scanline/CRT-band overlay is a dedicated inner element (below), NOT
       // classes on this root: the root must stay free to OVERFLOW so the row's
-      // `top-full` pin/color popovers aren't clipped on a selected+double row
+      // `top-full` pin popover isn't clipped on a selected+double row
       // (must-fix 4). The `--rk-marker-color` custom property is set here (the
       // overlay's pseudos read it via inheritance). See globals.css § scanlines
       // and docs/specs/themes.md.
-      className={`relative group${ghost ? " opacity-50 animate-pulse" : ""}`}
+      className={`relative group${ghost ? " opacity-50 animate-pulse" : ""}${isDragSetMember ? " opacity-50" : ""}`}
       // The row root is the flyout card's floating REFERENCE (93dy): the card
       // anchors to the whole ROW (placement "right" → the sidebar's right
       // edge), and the reference props wire hover (mouseOnly + safePolygon),
       // keyboard focus (the roving treeitem), and dismiss. Spread FIRST so the
       // row's own handlers below are never overridden.
-      ref={flyout.setReference}
+      ref={setRowRefs}
       {...flyout.referenceProps}
-      draggable={dragEnabled}
+      // Not draggable while renaming: a pointer drag inside an input under a
+      // `draggable` ancestor starts the ancestor's HTML5 drag instead of
+      // selecting text (the input's mousedown stopPropagation cannot stop it).
+      // The row stays a drop target.
+      draggable={dragEnabled && !isEditing}
       onDragStart={
         dragEnabled && onDragStart
           ? (e) => {
@@ -739,18 +870,7 @@ function WindowRowInner({
         ...(isBlocked
           ? ({ "--rk-marker-color": MARKER_INK } as React.CSSProperties)
           : {}),
-        // Bulk-selection treatment (260807-nf9f): a 2px inset accent ring, the
-        // same `box-shadow` idiom the session-row drop target uses — it reads as
-        // "member of a set" without competing with the URL selection's
-        // tint-depth + bold treatment, and costs no layout (no border box
-        // change, so rows never shift when a selection is made).
-        // The transient drag-over indicator WINS while a drag is in flight: it
-        // marks where the drop lands, which is the more urgent signal.
-        ...(isDragOver
-          ? { boxShadow: "0 -2px 0 0 var(--color-accent)" }
-          : isBulkSelected
-            ? { boxShadow: "inset 0 0 0 2px var(--color-accent)" }
-            : {}),
+        ...(isDragOver ? { boxShadow: "0 -2px 0 0 var(--color-accent)" } : {}),
       }}
     >
       {/* Hazard-wedge overlay for blocked-marker rows (in-progress / "work
@@ -897,7 +1017,7 @@ function WindowRowInner({
           {win.role === "operator" && (
             <span
               className={`shrink-0 transition-colors ${
-                isSelected
+                highlighted
                   ? "text-text-primary"
                   : "text-text-secondary group-hover:text-text-primary"
               }`}
@@ -921,6 +1041,7 @@ function WindowRowInner({
           ) : (
             <span className="truncate">{win.name}</span>
           )}
+          {!ghost && <AgentPresetMarker name={win.agentPreset} />}
         </span>
         {/* Row Minimalism, partially reversed (260706-y1ar → 93dy;
             status-pyramid.md § Row Minimalism): the trailing STATUS cluster —
@@ -999,6 +1120,24 @@ function WindowRowInner({
             className="text-text-secondary hover:text-text-primary transition-opacity cursor-pointer opacity-0 group-hover:opacity-100 focus-visible:opacity-100 px-0.5 min-w-[24px] min-h-[24px] flex items-center justify-center"
           >
             <ComposeIcon />
+          </button>
+        )}
+        {/* Popped marker (fine pointers): while the tab's terminal is live in
+            its own window, a persistent pop-out glyph left of the pin; a
+            click focuses that window. Coarse pointers reach the same verbs
+            through the card's popout rows. */}
+        {poppedOut && !coarse && tabPopout && popoutLeaf !== undefined && (
+          <button
+            type="button"
+            aria-label={`Focus the popped-out terminal of ${win.name}`}
+            data-testid="row-popped-marker"
+            onClick={(e) => {
+              e.stopPropagation();
+              tabPopout.focus(srv, win.windowId, popoutLeaf);
+            }}
+            className="opacity-100 text-text-secondary hover:text-text-primary transition-opacity cursor-pointer px-0.5 min-w-[24px] min-h-[24px] flex items-center justify-center"
+          >
+            <PopOutIcon size={12} />
           </button>
         )}
         {showPinIcon && !coarse && (
@@ -1105,27 +1244,43 @@ function WindowRowInner({
         />
       )}
       {showLabelPicker && onColorChange && (
-        // Color + flair picker anchored at the row's
-        // BOTTOM-LEFT (twin of the shipped right-anchored color popover). The
-        // row root stays overflow-free so this `top-full` popover is not
-        // clipped.
-        <div className="absolute left-0 top-full z-50">
-          <SwatchPopover
-            selectedColor={color}
-            rowName={win.name}
-            // Selection does NOT close (the picker's dismissal contract) — the
-            // user can adjust both axes and watch the row update
-            // live. Dismissal is the picker's ✕ / outside click / Escape.
-            onSelect={(c) => onColorChange(srv, session, win.windowId, c)}
-            selectedFlair={win.flair}
-            onSelectFlair={
-              onFlairChange
-                ? (f) => onFlairChange(srv, session, win.windowId, f === "" ? null : f)
-                : undefined
-            }
-            onClose={() => setShowLabelPicker(false)}
-          />
-        </div>
+        // Color + flair picker anchored at the row's BOTTOM-LEFT (twin of the
+        // group row's right-anchored picker), portalled so the tree's
+        // scroller cannot clip it in a narrow sidebar.
+        <AnchoredSwatchPopover
+          anchorRef={rowAnchorRef}
+          align="start"
+          selectedColor={color}
+          rowName={win.name}
+          // Selection does NOT close (the picker's dismissal contract) — the
+          // user can adjust both axes and watch the row update
+          // live. Dismissal is the picker's ✕ / outside click / Escape.
+          onSelect={(c) => onColorChange(srv, session, win.windowId, c)}
+          selectedFlair={win.flair}
+          onSelectFlair={
+            onFlairChange
+              ? (f) => onFlairChange(srv, session, win.windowId, f === "" ? null : f)
+              : undefined
+          }
+          onClose={() => setShowLabelPicker(false)}
+        />
+      )}
+      {server && onSetAgentPreset && (
+        // Anchored at the row (close-then-open, as the group and workspace rows
+        // do); the list is the group's repo-scoped one, loaded on open.
+        <AnchoredAgentPresetChooser
+          open={showPresetChooser}
+          kind="Tab"
+          entityName={win.name}
+          own={win.agentPreset}
+          group={groupAgentPreset}
+          workspace={workspaceAgentPreset}
+          server={server}
+          session={session}
+          anchorRef={rowAnchorRef}
+          onPick={(value) => onSetAgentPreset(srv, session, win.windowId, value)}
+          onClose={() => setShowPresetChooser(false)}
+        />
       )}
       {/* Row-hover register flyout card (93dy) — portalled to document.body,
           mounted ONLY while open (perf contract). */}

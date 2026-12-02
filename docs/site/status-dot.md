@@ -1,6 +1,6 @@
 # Status Dot — The Compositional Vocabulary
 
-> [← Back to the README](https://github.com/sahil87/run-kit/blob/main/README.md#status-dots--read-every-window-at-a-glance)
+> [← Back to the README](https://github.com/sahil87/hexokit/blob/main/README.md#status-dots--read-every-window-at-a-glance)
 
 > The single status dot reused on the sidebar window row, the dashboard window cards, and the
 > pane-panel header. It tells the window's **local story** — what runs in this pane: which journey,
@@ -16,7 +16,7 @@
 Implementation: `app/frontend/src/components/status-dot.tsx` (rendering) +
 `app/frontend/src/components/pr-status-model.ts` (`statusDotState` / `fabPhase` /
 `PHASE_HUE` / `prOwnsGlyph` / `prGlyphColor`). Design authority:
-[`docs/specs/status-pyramid.md`](https://github.com/sahil87/run-kit/blob/main/docs/specs/status-pyramid.md).
+[`docs/specs/status-pyramid.md`](https://github.com/sahil87/hexokit/blob/main/docs/specs/status-pyramid.md).
 
 ## Precedence — which input drives the dot (two families joined at the top)
 
@@ -59,7 +59,7 @@ here.**
 
 ## The four legend strips
 
-![StatusDot compositional reference](https://raw.githubusercontent.com/sahil87/run-kit/main/docs/img/status-dot-reference.svg)
+![StatusDot compositional reference](https://raw.githubusercontent.com/sahil87/hexokit/main/docs/img/status-dot-reference.svg)
 
 ### 1 · Core hue = journey (4)
 
@@ -205,12 +205,14 @@ window is on the operator's watchlist, so the dot is a *pure function* of what t
 and can be mentally derived from it:
 
 ```
-out  active · 4s since last output        (L0: tmux activity)
+out  claude · flowing                     (L0: pane command · flowing / idle <dur>)
 agt  waiting 3m                            (L1: @rk_pane_agent_state + epoch)
-fab  260705-dmex · review · failed         (L2: fabChange · stage · displayState)
+fab  dmex · review · failed                (L2: change id · stage · displayState)
 PR   #314 open · checks fail · draft        (L3: prNumber/state/checks/review/draft)
 opr  watched · review · tick 2m ago         (operator watchlist — the row's underbar)
 ```
+
+The slug is written once — the pane's branch carries it, so `fab` renders the bare change id.
 
 The register keys are fixed-width 3-char (`out`/`agt`/`fab`/`PR`/`opr`), matching the panel's existing
 `tmx`/`cwd`/`git` vocabulary. Absent layers render as absent (a plain shell pane shows only `out`).

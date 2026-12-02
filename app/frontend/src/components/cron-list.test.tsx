@@ -89,6 +89,35 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("CronList operator loop row", () => {
+  it("renders the target-less loop entry with the `operator loop` chip and no payload", async () => {
+    installFetch({
+      entries: [
+        makeEntry({
+          id: "lp01",
+          name: "operator loop",
+          run: "operator-loop",
+          target: { kind: "" },
+          payload: "",
+          schedule: { kind: "backoff", min: "3m", max: "24m" },
+          rung: 2,
+          pinned: true,
+          nextFire: NOW_SEC + 360,
+        }),
+      ],
+      deliveries: [],
+    });
+    renderList(SERVER);
+    const row = await screen.findByTestId("cron-list-row-lp01");
+    expect(row).toHaveTextContent("operator loop");
+    expect(row).toHaveTextContent(
+      "checks tracked items, backing off from 3 minutes up to 24 minutes while nothing changes",
+    );
+    expect(row).not.toHaveTextContent("role:");
+    expect(row).toHaveTextContent("rung 2");
+  });
+});
+
 describe("CronList", () => {
   it("sorts soonest-fire-first with undated entries last, dimmed never omitted", async () => {
     installFetch();
@@ -144,6 +173,28 @@ describe("CronList", () => {
     ).toBeInTheDocument();
   });
 
+  it("header click re-sorts by entry label and aria-sort reflects it", async () => {
+    installFetch();
+    renderList(SERVER);
+    await screen.findByTestId("cron-list-row-soon");
+
+    const entryHeader = screen.getByText("entry").closest("th");
+    expect(entryHeader).toHaveAttribute("aria-sort", "none");
+    // The `next` column carries the at-rest ascending sort.
+    expect(screen.getByText("next").closest("th")).toHaveAttribute("aria-sort", "ascending");
+
+    fireEvent.click(screen.getByLabelText("Sort by entry"));
+    expect(entryHeader).toHaveAttribute("aria-sort", "ascending");
+    expect(screen.getByText("next").closest("th")).toHaveAttribute("aria-sort", "none");
+    expect(rowOrder()).toEqual([
+      "cron-list-row-back",
+      "cron-list-row-mute",
+      "cron-list-row-orph",
+      "cron-list-row-soon",
+      "cron-list-row-undated",
+    ]);
+  });
+
   it("+ New entry opens the create dialog", async () => {
     installFetch();
     renderList(SERVER);
@@ -167,7 +218,7 @@ describe("CronList", () => {
         <CronList server="" />
       </StandaloneSessionContextProvider>,
     );
-    expect(screen.getByTestId("cron-list-unresolved")).toHaveTextContent("no server resolved");
+    expect(screen.getByTestId("cron-list-unresolved")).toHaveTextContent("no workspace resolved");
     expect(stub).not.toHaveBeenCalled();
   });
 });

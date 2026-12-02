@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"rk/internal/layoutspec"
+	"rk/internal/mcp"
 )
 
 // skillLineBudget is the hard line-count ceiling for the skill bundle, per the
@@ -16,6 +17,15 @@ import (
 // it will later be aggregated across every installed tool, so the budget is a
 // contract, not a suggestion.
 const skillLineBudget = 150
+
+// skillTopicsOverBudget are topics exempt from skillLineBudget. The operator
+// topic is the operator chat's whole operating manual: one session per tmux
+// server loads it once, it is never pulled into other agents' conversations,
+// and cutting it to the budget removed the plan and status behaviours the
+// chat needs. The matching amendment to the shll `skill` standard is
+// sahil87/shll#106 (a one-line exemption for a session's operating-manual
+// topic).
+var skillTopicsOverBudget = map[string]bool{"operator": true}
 
 const tutorialPublicPath = "tutorial/"
 
@@ -27,12 +37,15 @@ func TestSkillTopicsPrintByteIdentical(t *testing.T) {
 		want  []byte
 	}{
 		{name: "core", want: skillBundle},
+		{name: "change", topic: "change", want: skillChangeTopic},
 		{name: "cron", topic: "cron", want: skillCronTopic},
 		{name: "display", topic: "display", want: skillDisplayTopic},
 		{name: "gui", topic: "gui", want: skillGuiTopic},
 		{name: "code", topic: "code", want: skillCodeTopic},
 		{name: "messaging", topic: "messaging", want: skillMessagingTopic},
 		{name: "mux", topic: "mux", want: skillMuxTopic},
+		{name: "restore", topic: "restore", want: skillRestoreTopic},
+		{name: "operator", topic: "operator", want: skillOperatorTopic},
 		{name: tutorialTopicName, topic: tutorialTopicName, want: skillTutorialTopic},
 	}
 
@@ -73,12 +86,15 @@ func TestSkillTopicsMatchCanonical(t *testing.T) {
 		canonical string
 	}{
 		{name: "core", embedded: skillBundle, canonical: filepath.Join("..", "..", "..", "..", "docs", "site", "skill.md")},
+		{name: "change", embedded: skillChangeTopic, canonical: filepath.Join("..", "..", "..", "..", "docs", "site", "skill", "change.md")},
 		{name: "cron", embedded: skillCronTopic, canonical: filepath.Join("..", "..", "..", "..", "docs", "site", "skill", "cron.md")},
 		{name: "display", embedded: skillDisplayTopic, canonical: filepath.Join("..", "..", "..", "..", "docs", "site", "skill", "display.md")},
 		{name: "gui", embedded: skillGuiTopic, canonical: filepath.Join("..", "..", "..", "..", "docs", "site", "skill", "gui.md")},
 		{name: "code", embedded: skillCodeTopic, canonical: filepath.Join("..", "..", "..", "..", "docs", "site", "skill", "code.md")},
 		{name: "messaging", embedded: skillMessagingTopic, canonical: filepath.Join("..", "..", "..", "..", "docs", "site", "skill", "messaging.md")},
 		{name: "mux", embedded: skillMuxTopic, canonical: filepath.Join("..", "..", "..", "..", "docs", "site", "skill", "mux.md")},
+		{name: "restore", embedded: skillRestoreTopic, canonical: filepath.Join("..", "..", "..", "..", "docs", "site", "skill", "restore.md")},
+		{name: "operator", embedded: skillOperatorTopic, canonical: filepath.Join("..", "..", "..", "..", "docs", "site", "skill", "operator.md")},
 		{name: tutorialTopicName, embedded: skillTutorialTopic, canonical: filepath.Join("..", "..", "..", "..", "docs", "site", "skill", tutorialTopicName+".md")},
 	}
 
@@ -112,16 +128,19 @@ func TestSkillTopicsWithinLineBudget(t *testing.T) {
 		content []byte
 	}{
 		{name: "core", content: skillBundle},
+		{name: "change", content: skillChangeTopic},
 		{name: "cron", content: skillCronTopic},
 		{name: "display", content: skillDisplayTopic},
 		{name: "gui", content: skillGuiTopic},
 		{name: "code", content: skillCodeTopic},
 		{name: "messaging", content: skillMessagingTopic},
 		{name: "mux", content: skillMuxTopic},
+		{name: "restore", content: skillRestoreTopic},
+		{name: "operator", content: skillOperatorTopic},
 		{name: tutorialTopicName, content: skillTutorialTopic},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if lines := countLines(tc.content); lines > skillLineBudget {
+			if lines := countLines(tc.content); lines > skillLineBudget && !skillTopicsOverBudget[tc.name] {
 				t.Errorf("%s skill content is %d lines, over the %d-line budget", tc.name, lines, skillLineBudget)
 			}
 		})
@@ -178,7 +197,7 @@ func TestTutorialLayoutValuesParse(t *testing.T) {
 		t.Fatalf("read canonical %s: %v", canonicalPath, err)
 	}
 
-	layoutPattern := regexp.MustCompile(`rk tab layout ([a-z-]+:[a-z,]+)`)
+	layoutPattern := regexp.MustCompile(`rk tab layout '?([a-z(),:-]+)'?`)
 	layouts := layoutPattern.FindAllSubmatch(canonical, -1)
 	if len(layouts) == 0 {
 		t.Fatal("tutorial contains no explicit layout values")
@@ -252,7 +271,7 @@ func TestSkillUnknownTopicFailsFast(t *testing.T) {
 	if exitCode(err) != exitUsage {
 		t.Errorf("skill bogus exit code = %d, want %d (usage)", exitCode(err), exitUsage)
 	}
-	for _, want := range []string{"unknown topic", "code, cron, display, gui, messaging, mux, " + tutorialTopicName} {
+	for _, want := range []string{"unknown topic", "change, code, cron, display, gui, messaging, mux, operator, restore, " + tutorialTopicName} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("skill bogus error %q missing %q", err.Error(), want)
 		}
@@ -329,5 +348,201 @@ func TestSkillTooManyArgsFailsFast(t *testing.T) {
 	}
 	if stderr == "" {
 		t.Error("skill display extra wrote nothing to stderr, want the arg-count diagnostic")
+	}
+}
+
+// TestSkillCoreIndexesEveryTopic pins discoverability: the core bundle is what
+// an agent loads every session (and what the MCP server serves as its
+// instructions), so a topic page it never names is a page no agent finds. Every
+// shipped content topic must appear in the core bundle as `rk skill <topic>`.
+func TestSkillCoreIndexesEveryTopic(t *testing.T) {
+	for _, name := range skillTopicNames() {
+		ref := "`rk skill " + name + "`"
+		if !bytes.Contains(skillBundle, []byte(ref)) {
+			t.Errorf("core bundle never names topic %q (want %s in its Topics index)", name, ref)
+		}
+	}
+}
+
+// restoreTopicQuotedRe matches a quoted shell word. Quoted words are payloads
+// (a message for `rk mux send`, a jq filter), never rk flags, so they are
+// blanked before an invocation is parsed.
+var restoreTopicQuotedRe = regexp.MustCompile(`"[^"]*"|'[^']*'`)
+
+// restoreTopicCommandRe marks where an rk invocation starts in a fenced shell
+// line: `rk ` at line start or after whitespace, `(` or `$`.
+var restoreTopicCommandRe = regexp.MustCompile(`(?:^|[\s($])rk `)
+
+// restoreTopicSeparators end an invocation: a comment, pipe, list operator,
+// subshell close, or redirect.
+var restoreTopicSeparators = []string{" #", " |", "&&", ";", ")", " >"}
+
+// TestSkillRestoreTopicCommandsResolve is the restore page's drift guard: the
+// page is a procedure an agent runs verbatim while sessions are down, so every
+// rk command and flag it shows in a fenced block must exist in the live command
+// tree. A renamed verb or dropped flag fails here instead of mid-recovery.
+func TestSkillRestoreTopicCommandsResolve(t *testing.T) {
+	inFence := false
+	checked := 0
+	for _, line := range strings.Split(string(skillRestoreTopic), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "```") {
+			inFence = !inFence
+			continue
+		}
+		if !inFence {
+			continue
+		}
+		line = restoreTopicQuotedRe.ReplaceAllString(line, "QUOTED")
+		for _, loc := range restoreTopicCommandRe.FindAllStringIndex(line, -1) {
+			invocation := line[loc[1]-len("rk "):]
+			for _, sep := range restoreTopicSeparators {
+				if i := strings.Index(invocation, sep); i >= 0 {
+					invocation = invocation[:i]
+				}
+			}
+			if assertRestoreTopicCommand(t, strings.TrimSpace(invocation)) {
+				checked++
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("restore topic shows no rk commands in fenced blocks")
+	}
+}
+
+// assertRestoreTopicCommand resolves one rk invocation against rootCmd: the
+// leading words must walk to a runnable command (a group command left with a
+// non-flag word means a misspelt or removed subcommand), and every --long or
+// -s flag token must be a local or inherited flag of that command. A bare
+// `rk` with no command word (the `command -v rk` gate) is a mention, not an
+// invocation: it reports false and checks nothing.
+func assertRestoreTopicCommand(t *testing.T, invocation string) bool {
+	t.Helper()
+	fields := strings.Fields(invocation)[1:]
+	var words []string
+	for _, f := range fields {
+		if strings.HasPrefix(f, "-") || strings.ContainsAny(f, "<>$%=@~/") || f == "QUOTED" {
+			break
+		}
+		words = append(words, f)
+	}
+	if len(words) == 0 {
+		return false
+	}
+	cmd, rest, err := rootCmd.Find(words)
+	if err != nil || cmd == rootCmd {
+		t.Errorf("%q: no rk command for %v (err %v)", invocation, words, err)
+		return true
+	}
+	if cmd.HasSubCommands() && len(rest) > 0 {
+		t.Errorf("%q: %q has no subcommand %q", invocation, cmd.CommandPath(), rest[0])
+	}
+	if !cmd.Runnable() {
+		t.Errorf("%q: %q is not runnable", invocation, cmd.CommandPath())
+	}
+	for _, f := range fields {
+		var flagFound bool
+		switch {
+		case strings.HasPrefix(f, "--"):
+			name := strings.SplitN(strings.TrimPrefix(f, "--"), "=", 2)[0]
+			flagFound = cmd.Flags().Lookup(name) != nil || cmd.InheritedFlags().Lookup(name) != nil
+		case len(f) == 2 && f[0] == '-':
+			short := f[1:]
+			flagFound = cmd.Flags().ShorthandLookup(short) != nil || cmd.InheritedFlags().ShorthandLookup(short) != nil
+		default:
+			continue
+		}
+		if !flagFound {
+			t.Errorf("%q: %q has no flag %s", invocation, cmd.CommandPath(), f)
+		}
+	}
+	return true
+}
+
+// restoreTopicMCPCallRe finds a tool call written as `tool(input, input)` in
+// the restore page's MCP section.
+var restoreTopicMCPCallRe = regexp.MustCompile("`([a-z_]+)\\(([a-z_, ]*)\\)`")
+
+// TestSkillRestoreTopicMCPToolsResolve is the MCP half of the restore page's
+// drift guard: every `tool(input, …)` the page's "Over MCP" section shows must
+// be a row of the compiled-in MCP policy table, and every input it names must
+// be one of that row's inputs. An MCP-only agent runs the procedure from this
+// section, so a renamed tool or input fails here, not mid-recovery.
+func TestSkillRestoreTopicMCPToolsResolve(t *testing.T) {
+	page := string(skillRestoreTopic)
+	start := strings.Index(page, "\n## Over MCP\n")
+	if start < 0 {
+		t.Fatal("restore topic has no `## Over MCP` section")
+	}
+	section := page[start+1:]
+	if end := strings.Index(section[len("## Over MCP\n"):], "\n## "); end >= 0 {
+		section = section[:len("## Over MCP\n")+end]
+	}
+	inputs := map[string]map[string]bool{}
+	for _, row := range mcp.Table {
+		names := map[string]bool{}
+		for _, arg := range row.Args {
+			if arg.Name != "" {
+				names[arg.Name] = true
+			}
+		}
+		inputs[row.Tool] = names
+	}
+	calls := restoreTopicMCPCallRe.FindAllStringSubmatch(section, -1)
+	if len(calls) == 0 {
+		t.Fatal("restore topic's MCP section shows no tool(input) calls")
+	}
+	for _, call := range calls {
+		tool, args := call[1], call[2]
+		names, ok := inputs[tool]
+		if !ok {
+			t.Errorf("%s: no MCP tool %q", call[0], tool)
+			continue
+		}
+		for _, arg := range strings.Split(args, ",") {
+			if arg = strings.TrimSpace(arg); arg != "" && !names[arg] {
+				t.Errorf("%s: tool %q has no input %q", call[0], tool, arg)
+			}
+		}
+	}
+}
+
+// TestSkillCoreNamesTopicTool pins MCP discovery: the core bundle is the MCP
+// server's instructions and its Topics index reads `rk skill <topic>`, which
+// an MCP-only agent cannot run, so the bundle must name the tool that serves
+// the same pages.
+func TestSkillCoreNamesTopicTool(t *testing.T) {
+	if !bytes.Contains(skillBundle, []byte("`skill_topic`")) {
+		t.Error("core bundle never names the `skill_topic` MCP tool")
+	}
+}
+
+// The operator topic loads its tool knowledge from the installed bundles,
+// deterministically, the way the legacy skill's helper partials did.
+func TestOperatorTopicLoadsToolBundles(t *testing.T) {
+	topic := string(skillTopics["operator"])
+	for _, want := range []string{"## Tools", "`shll skill`", "`xk skill`", "`shll skill fab-kit`", "`shll skill <tool>`"} {
+		if !strings.Contains(topic, want) {
+			t.Errorf("operator topic missing %q", want)
+		}
+	}
+}
+
+// The operator topic's worktree commands match the run rules: wt makes and
+// removes temporary worktrees, hand spawns pass their base through riff, and
+// raw git worktree commands never appear.
+func TestOperatorTopicWorktreeCommands(t *testing.T) {
+	topic := string(skillTopics["operator"])
+	for _, want := range []string{
+		"rk riff -L <server> -- --base origin/<branch> --fetch", "--kind pane",
+		"wt create --temp <observed-head-sha> --fetch --json", "wt delete <tmp-name> --non-interactive",
+		"rk riff -L <server> -- --pr <n>", "`wt` refuses `--reuse` together with `--base` or `--fetch`",
+	} {
+		if !strings.Contains(topic, want) {
+			t.Errorf("operator topic missing %q", want)
+		}
+	}
+	if strings.Contains(topic, "git worktree") {
+		t.Error("operator topic still carries a raw `git worktree` command")
 	}
 }

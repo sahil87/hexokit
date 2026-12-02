@@ -3,19 +3,21 @@ package sessions
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
 	"rk/internal/config"
 	"rk/internal/cron"
+	"rk/internal/fabstatus"
 	"rk/internal/gitinfo"
 	"rk/internal/prstatus"
 	"rk/internal/tmux"
 	"rk/internal/transcript"
+	"rk/internal/validate"
 )
 
 // Viewer is one size-arbitrating client attached to a session — the
@@ -63,11 +65,14 @@ type ProjectSession struct {
 	// derived state; display abbreviation is the frontend's concern.
 	SessionPath string `json:"sessionPath,omitempty"`
 	// Flair is the session's per-row flair decoration ("" = unset; one of the
-	// validate.FlairValues closed set), sourced from the @rk_ses_flair tmux
+	// validate.Flair closed set), sourced from the @rk_ses_flair tmux
 	// session option (scope-split from the window @rk_win_flair — see
 	// tmux.SetSessionFlair).
-	Flair   string            `json:"flair,omitempty"`
-	Windows []tmux.WindowInfo `json:"windows"`
+	Flair validate.Flair `json:"flair,omitempty"`
+	// AgentPreset is the group's agent preset ("" = unset), sourced from the
+	// @rk_ses_agent_preset tmux session option (tmux.SetSessionAgentPreset).
+	AgentPreset string            `json:"agent_preset,omitempty"`
+	Windows     []tmux.WindowInfo `json:"windows"`
 	// Hidden is the content-conditional operator-home marker, computed at the
 	// FetchSessions join (post window fan-out): true only for the operator
 	// session (tmux.OperatorSessionName) while it holds ≥1 window and EVERY
@@ -91,15 +96,16 @@ type ProjectSession struct {
 	// rebuild).
 	Viewers []Viewer `json:"viewers,omitempty"`
 	// OperatorLastTickAt / OperatorStale are the per-server operator-watchdog
-	// staleness facts — the fab operator state file's last_tick_at against
-	// cron.DefaultWatchlistStaleThreshold — populated identically on every
-	// session of one FetchSessions call (all sessions on a server share the
-	// one operator-state file). 0/false when the file is absent (nothing to
-	// be stale about).
+	// staleness facts, populated identically on every session of one
+	// FetchSessions call. With an operator-loop cron entry they are the loop's
+	// last fire and whether its next fire is overdue (operatorLoopLiveness);
+	// without one, the chosen operator state file's last_tick_at against
+	// cron.DefaultWatchlistStaleThreshold. 0/false when the state file is
+	// absent or there is no fire or tick yet (nothing to be stale about).
 	OperatorLastTickAt int64 `json:"operatorLastTickAt,omitempty"`
 	OperatorStale      bool  `json:"operatorStale,omitempty"`
-	// OperatorTracked is the sessions-payload projection of the operator state
-	// file's whole tracked: list — server-scoped like OperatorLastTickAt/
+	// OperatorTracked is the sessions-payload projection of the chosen operator
+	// state file's whole tracked: list — server-scoped like OperatorLastTickAt/
 	// OperatorStale and stamped identically on every session of one
 	// FetchSessions call. Display only: the frontend's Operator Tasks segment
 	// lists these; nothing in rk acts on them. A pointer so the two empties
@@ -115,11 +121,12 @@ type ProjectSession struct {
 // OperatorTrackedItem is the sessions-payload projection of one tracked item
 // (cron.TrackedItem). WindowID is the pane's live window when the pane
 // resolves in this fetch — the Tasks row's navigation target — and absent for
-// pane-less items and for a pane that no window carries (a dead pane).
+// pane-less items and for a pane that no window carries (a dead pane). The
+// item rides on every session, so only its newest note and the note count
+// cross the wire; the full list is GET /api/operator/notes.
 type OperatorTrackedItem struct {
 	ID        string   `json:"id"`
 	Kind      string   `json:"kind,omitempty"`
-	Text      string   `json:"text,omitempty"`
 	Refs      []string `json:"refs,omitempty"`
 	Pane      string   `json:"pane,omitempty"`
 	WindowID  string   `json:"windowId,omitempty"`
@@ -132,6 +139,18 @@ type OperatorTrackedItem struct {
 	DoneAt    int64    `json:"doneAt,omitempty"`
 	AddedAt   int64    `json:"addedAt,omitempty"`
 	UpdatedAt int64    `json:"updatedAt,omitempty"`
+	// LatestNote is the item's newest note (nil when it has none); NoteCount
+	// is the item's total notes (0 omitted).
+	LatestNote *OperatorNote `json:"latestNote,omitempty"`
+	NoteCount  int           `json:"noteCount,omitempty"`
+}
+
+// OperatorNote is the wire shape of one tracked-item note. At is unix seconds;
+// By is user | run | chat.
+type OperatorNote struct {
+	At   int64  `json:"at"`
+	By   string `json:"by"`
+	Text string `json:"text"`
 }
 
 // foldViewers buckets the size-arbitrating clients onto session names via the
@@ -189,14 +208,15 @@ func foldViewers(clients []tmux.ClientInfo, resolve AttachResolver) map[string][
 
 // operatorSessionHidden is the pure content rule behind ProjectSession.Hidden:
 // hidden iff the session is the operator session AND it holds ≥1 window AND
-// every window carries role == "operator". Pure (no I/O) so the truth table is
-// unit-testable without a live server.
+// every window carries role == "operator" or an operator-loop run window's
+// role. Pure (no I/O) so the truth table is unit-testable without a live
+// server.
 func operatorSessionHidden(name string, windows []tmux.WindowInfo) bool {
 	if name != tmux.OperatorSessionName || len(windows) == 0 {
 		return false
 	}
 	for _, w := range windows {
-		if w.Role != "operator" {
+		if w.Role != validate.RoleOperator && w.Role != validate.RoleOperatorRun {
 			return false
 		}
 	}
@@ -252,22 +272,28 @@ func projectTrackedItems(items []cron.TrackedItem, paneToWindow map[string]strin
 	// wire as [] (present, empty) rather than vanish under omitempty.
 	out := make([]OperatorTrackedItem, len(items))
 	for i, item := range items {
+		var latest *OperatorNote
+		if n := len(item.Notes); n > 0 {
+			last := item.Notes[n-1]
+			latest = &OperatorNote{At: last.At, By: last.By, Text: last.Text}
+		}
 		out[i] = OperatorTrackedItem{
-			ID:        item.ID,
-			Kind:      item.Kind,
-			Text:      item.Text,
-			Refs:      item.Refs,
-			Pane:      item.Pane,
-			WindowID:  paneToWindow[item.Pane],
-			Repo:      item.Repo,
-			Session:   item.Session,
-			Stage:     item.Stage,
-			Agent:     item.Agent,
-			Branch:    item.Branch,
-			Paused:    item.Paused,
-			DoneAt:    item.DoneAt,
-			AddedAt:   item.AddedAt,
-			UpdatedAt: item.UpdatedAt,
+			ID:         item.ID,
+			Kind:       item.Kind,
+			Refs:       item.Refs,
+			Pane:       item.Pane,
+			WindowID:   paneToWindow[item.Pane],
+			Repo:       item.Repo,
+			Session:    item.Session,
+			Stage:      item.Stage,
+			Agent:      item.Agent,
+			Branch:     item.Branch,
+			Paused:     item.Paused,
+			DoneAt:     item.DoneAt,
+			AddedAt:    item.AddedAt,
+			UpdatedAt:  item.UpdatedAt,
+			LatestNote: latest,
+			NoteCount:  len(item.Notes),
 		}
 	}
 	return out
@@ -400,7 +426,8 @@ func resolveCwdMissing(cwds []string) map[string]bool {
 // waiting > active > idle. A higher number wins. An unknown/empty state ranks 0
 // (contributes nothing). waiting is the attention state, so it must win the
 // rollup — a split window with one waiting pane is a waiting window.
-func agentStatePrecedence(state string) int {
+func agentStatePrecedence(state tmux.AgentState) int {
+	//exhaustive:enforce
 	switch state {
 	case tmux.AgentStateWaiting:
 		return 3
@@ -408,40 +435,25 @@ func agentStatePrecedence(state string) int {
 		return 2
 	case tmux.AgentStateIdle:
 		return 1
-	default:
+	case tmux.AgentStateUnknown:
 		return 0
 	}
+	return 0
 }
 
-// FormatAgentDuration formats an elapsed-seconds value in the Ns/Nm/Nh style
-// fab produced (floor division), so the frontend duration surface is
-// byte-compatible with the previous fab-formatted string. A non-positive
-// elapsed yields "".
-func FormatAgentDuration(elapsedSeconds int64) string {
-	if elapsedSeconds <= 0 {
-		return ""
-	}
-	switch {
-	case elapsedSeconds < 60:
-		return fmt.Sprintf("%ds", elapsedSeconds)
-	case elapsedSeconds < 3600:
-		return fmt.Sprintf("%dm", elapsedSeconds/60)
-	default:
-		return fmt.Sprintf("%dh", elapsedSeconds/3600)
-	}
-}
-
-// rollupAgentState derives the window-level agent state and idle/waiting
-// duration from the window's panes (post-reconciler), applying the
-// waiting > active > idle precedence. The duration is computed rk-side from the
-// winning pane's AgentStateEpoch for idle AND waiting (empty for active/unknown).
+// rollupAgentState derives the window-level agent state and duration from the
+// window's panes (post-reconciler), applying the waiting > active > idle
+// precedence. The duration is computed rk-side from the winning pane's
+// AgentStateEpoch for ANY known state (empty for unknown): active carries its
+// age too, because a lost idle write on a live agent reads as a fresh active
+// indefinitely — the age is the only downstream staleness signal.
 // Pure function (no I/O) so the rollup is unit-testable, mirroring the
 // parseWindows/parsePanes/applyActiveWindow split.
-func rollupAgentState(panes []tmux.PaneInfo, nowUnix int64) (state string, duration string) {
+func rollupAgentState(panes []tmux.PaneInfo, nowUnix int64) (state tmux.AgentState, duration string) {
 	best := -1
 	var bestEpoch int64
 	for _, p := range panes {
-		if p.AgentState == "" {
+		if p.AgentState == tmux.AgentStateUnknown {
 			continue
 		}
 		rank := agentStatePrecedence(p.AgentState)
@@ -456,13 +468,14 @@ func rollupAgentState(panes []tmux.PaneInfo, nowUnix int64) (state string, durat
 			bestEpoch = p.AgentStateEpoch
 		}
 	}
-	if state == "" {
-		return "", ""
+	if state == tmux.AgentStateUnknown {
+		return tmux.AgentStateUnknown, ""
 	}
-	// Duration is meaningful for idle and waiting (how long the human has been
-	// the blocker / how long at rest); active has no duration.
-	if (state == tmux.AgentStateIdle || state == tmux.AgentStateWaiting) && bestEpoch > 0 {
-		duration = FormatAgentDuration(nowUnix - bestEpoch)
+	// Duration is emitted for any known state with epoch > 0 — active carries
+	// its age too, so a lost write on a live agent is not stale forever
+	// without a signal.
+	if bestEpoch > 0 {
+		duration = tmux.FormatAgentDuration(nowUnix - bestEpoch)
 	}
 	return state, duration
 }
@@ -492,6 +505,42 @@ func ResolveAgentPane(panes []tmux.PaneInfo) (provider, ref, paneID string) {
 		}
 	}
 	return "", "", ""
+}
+
+// ResolveAgentContextPane finds a pane whose output can provide naming context.
+// Session identity and lifecycle are stronger signals than a foreground command.
+func ResolveAgentContextPane(panes []tmux.PaneInfo) string {
+	_, _, id := ResolveAgentPane(panes)
+	if tmux.ValidPaneID(id) {
+		return id
+	}
+
+	var lifecyclePane, commandPane string
+	for _, pane := range panes {
+		if !tmux.ValidPaneID(pane.PaneID) {
+			continue
+		}
+		if pane.AgentState != tmux.AgentStateUnknown {
+			if pane.IsActive {
+				return pane.PaneID
+			}
+			if lifecyclePane == "" {
+				lifecyclePane = pane.PaneID
+			}
+		}
+		// Use distinctive CLI names. A shared runtime such as node or a
+		// shell wrapper needs a stronger signal from the agent integration.
+		switch pane.Command {
+		case "claude", "codex", "gemini", "copilot", "kimi", "kimi-code", "opencode", "agy":
+			if pane.IsActive || commandPane == "" {
+				commandPane = pane.PaneID
+			}
+		}
+	}
+	if lifecyclePane != "" {
+		return lifecyclePane
+	}
+	return commandPane
 }
 
 // rollupAgentSession derives the window-level agent session identity from the
@@ -579,6 +628,89 @@ func deriveGitRoot(w *tmux.WindowInfo) string {
 	return cwd
 }
 
+// webPathRepoSep joins a cross-repo label to the repo-relative path
+// ("loom:docs/wiki"); the frontend joins prefix and tail without a "/" when
+// the prefix ends in it.
+const webPathRepoSep = ":"
+
+// deriveWebPath returns the repo-relative display prefix for a web slot's
+// serve root: the forward-slash path from the root's repo toplevel (found by
+// the config.FindGitRoot stat-walk — no subprocess), "" when root is empty,
+// relative, outside any repo, or is the toplevel of the window's own repo.
+// A root inside a repo OTHER than windowGitRoot is labelled with that repo's
+// folder name ("loom:docs/wiki", "loom:" at its toplevel) so same-named files
+// across repos stay distinguishable. Derived per request from the stored
+// absolute root (Constitution II/X) — nothing is stored at present time.
+func deriveWebPath(root, windowGitRoot string) string {
+	if root == "" || !filepath.IsAbs(root) {
+		return ""
+	}
+	repoTop := config.FindGitRoot(root)
+	if repoTop == "" {
+		return ""
+	}
+	rel, err := filepath.Rel(repoTop, root)
+	if err != nil {
+		return ""
+	}
+	rel = filepath.ToSlash(rel)
+	if rel == "." {
+		rel = ""
+	}
+	if sameDir(repoTop, windowGitRoot) {
+		return rel
+	}
+	return filepath.Base(repoTop) + webPathRepoSep + rel
+}
+
+// sameDir reports whether a and b name the same directory. The stored present
+// root is filepath.Abs only (symlinks kept) while the window GitRoot comes from
+// tmux pane_current_path, which the kernel reports symlink-resolved — so a
+// string compare would label a symlinked path into the window's own repo as
+// cross-repo. os.SameFile compares identity; it stays subprocess-free.
+func sameDir(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	if filepath.Clean(a) == filepath.Clean(b) {
+		return true
+	}
+	ai, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	bi, err := os.Stat(b)
+	if err != nil {
+		return false
+	}
+	return os.SameFile(ai, bi)
+}
+
+// deriveWebPaths derives deriveWebPath for every slot of w, index-aligned with
+// w.WebTabs. Returns nil when no slot yields a prefix so the field drops out
+// of the payload. Roots repeated across slots are walked once.
+func deriveWebPaths(w *tmux.WindowInfo) []string {
+	if len(w.WebRoots) != len(w.WebTabs) {
+		return nil
+	}
+	memo := make(map[string]string, len(w.WebRoots))
+	paths := make([]string, len(w.WebRoots))
+	hasPrefix := false
+	for i, root := range w.WebRoots {
+		p, ok := memo[root]
+		if !ok {
+			p = deriveWebPath(root, w.GitRoot)
+			memo[root] = p
+		}
+		paths[i] = p
+		hasPrefix = hasPrefix || p != ""
+	}
+	if !hasPrefix {
+		return nil
+	}
+	return paths
+}
+
 // windowBranchRepo returns the (repoDir, branch) to derive a window's PR from:
 // the active pane's cwd/branch when the active pane is on a branch, else the
 // first pane that has a resolved branch. A window is the UI unit that carries a
@@ -622,44 +754,53 @@ func windowPRKey(w *tmux.WindowInfo) (repoDir, branch string) {
 	return repoDir, branch
 }
 
-// enrichWindowPR populates the window's PrURL/PrNumber (and a fallback PrState)
-// from its branch (Constitution §X — PR links are derivable, not pushed):
-// any pane on a branch with a PR (open, merged, or closed) gets its link, in
-// any repo, under any workflow.
+// PR-status function seams let tests prove registration and snapshot behavior
+// without replacing the process-wide refresher or spawning subprocesses.
+var (
+	registerBranchPRFn = prstatus.Register
+	snapshotBranchPRFn = prstatus.SnapshotBranchPR
+	registerURLPRFn    = prstatus.RegisterURL
+	snapshotURLPRFn    = prstatus.SnapshotURLPR
+)
+
+// enrichWindowPR prefers the fab change's recorded PR, then falls back to the
+// branch-derived PR. A parseable fab PR URL bypasses branch registration even
+// on the default branch; an absent or malformed URL uses the branch path.
 //
-// CRITICAL — this runs on the SSE hot path (FetchSessions), so it does ZERO
-// network/subprocess work: it (a) REGISTERS the (repoDir, branch) pair with the
-// prstatus background refresher — a cheap, lock-guarded set touch — and (b)
-// JOINS the last-good derived PR from the refresher's in-memory snapshot. The
-// actual `gh pr list` resolution happens off-tick on the refresher goroutine
-// (see internal/prstatus.BranchRefresher). A window with no branch is skipped; a
-// branch not yet resolved, with no PR, or gh absent leaves the fields nil.
+// CRITICAL: this runs on the SSE hot path, so both sources only register an
+// observation and join an in-memory snapshot. All gh/git resolution runs on the
+// background refresher — never inline in FetchSessions.
 //
-// PrState is seeded as a FALLBACK from the branch-derived state so that the
-// authoritative viewer-wide collector (sse.attachPRStatus, keyed by PR URL) can
-// override it on a hit but a MISS does not strand PrState empty. Without this, a
-// branch-derived CLOSED PR outside the viewer's top-$limit collector window
-// would carry prNumber set + prState "" and the frontend's prOwnsDot would paint
-// a solid done-square for a dead PR. MapBranchState maps unknown/empty to "" so
-// an unconfident state never defaults to "open" and re-creates that bug.
+// PrState is a fallback for attachPRStatus's collector join. A CLOSED PR outside
+// the collector's recency window would otherwise have prNumber with empty state,
+// making prOwnsDot paint a done-square; MapBranchState maps unknown to "" so no
+// uncertain state is presented as open.
 //
-// PrIsDraft is seeded the same way and for a sharper reason: the viewer-wide
-// collector queries `viewer { pullRequests }`, so it only ever sees the
-// AUTHENTICATED USER'S OWN PRs. A draft opened by a teammate is resolved by this
-// branch channel (author-agnostic) but MISSES the URL join, so without this seed
-// its prIsDraft stays false and the row glyph renders as a non-draft. The
-// collector still overrides on a hit, and since it polls at 90s against this
-// channel's 30s it can serve a briefly stale flag — accepted, and exactly how
-// PrState already behaves.
-func enrichWindowPR(w *tmux.WindowInfo) {
+// PrIsDraft is seeded because the collector only sees the viewer's own PRs. The
+// branch/URL channel is author-agnostic and covers teammate drafts; the collector
+// still overrides it on a hit.
+func enrichWindowPR(w *tmux.WindowInfo, fabPRURL string) {
+	if number, ok := prstatus.PRNumberFromURL(fabPRURL); ok {
+		registerURLPRFn(fabPRURL)
+		w.PrURL = &fabPRURL
+		w.PrNumber = &number
+		if pr, resolved := snapshotURLPRFn(fabPRURL); resolved {
+			w.PrState = prstatus.MapBranchState(pr.State)
+			w.PrIsDraft = pr.IsDraft
+			if pr.URL != "" {
+				canonicalURL := pr.URL
+				w.PrURL = &canonicalURL
+			}
+		}
+		return
+	}
+
 	repoDir, branch := windowPRKey(w)
 	if branch == "" {
 		return
 	}
-	// Report the pair so the background refresher resolves it (cheap; no exec).
-	prstatus.Register(repoDir, branch)
-	// Join the last-good result from the in-memory snapshot (no exec).
-	if pr, ok := prstatus.SnapshotBranchPR(repoDir, branch); ok {
+	registerBranchPRFn(repoDir, branch)
+	if pr, ok := snapshotBranchPRFn(repoDir, branch); ok {
 		url := pr.URL
 		num := pr.Number
 		w.PrURL = &url
@@ -732,6 +873,22 @@ func FetchSessions(ctx context.Context, server string, provider ActiveWindowProv
 	}
 	wg.Wait()
 
+	// Away tier: per-window awayIn derivation runs ONCE across all sessions'
+	// windows (@N is unique per server, so a foreign leaf may name a window in
+	// any session of this server). Flatten, derive in place, split back.
+	var allWindows []tmux.WindowInfo
+	windowCounts := make([]int, len(data))
+	for i := range data {
+		windowCounts[i] = len(data[i].windows)
+		allWindows = append(allWindows, data[i].windows...)
+	}
+	tmux.DeriveAwayIn(allWindows)
+	pos := 0
+	for i := range data {
+		data[i].windows = allWindows[pos : pos+windowCounts[i]]
+		pos += windowCounts[i]
+	}
+
 	// Collect all pane cwds for git branch resolution.
 	var allCwds []string
 	for _, sd := range data {
@@ -745,46 +902,45 @@ func FetchSessions(ctx context.Context, server string, provider ActiveWindowProv
 	cwdMissing := resolveCwdMissing(allCwds)
 
 	// The fab tier is derived natively from disk (cwd → .fab-status.yaml →
-	// .status.yaml — see fabstate.go), fresh on every call: no subprocess, no
+	// .status.yaml — see internal/fabstatus), fresh on every call: no subprocess, no
 	// cross-request cache, so a stage transition repaints on the next fetch.
 	// The memo dedupes reads within this one call (many panes share a worktree).
-	fabMemo := newFabStateMemo()
+	fabMemo := fabstatus.NewMemo()
 
-	// The operator-watchlist tier: ONE tolerant read of the fab-owned operator
-	// state file per fetch (server-scoped — no per-cwd memo needed, unlike the
-	// fab tier), yielding two projections: the pane-bearing not-done subset
-	// joined onto windows by pane ID via joinWatchlist, and the whole tracked
-	// list stamped onto every session as OperatorTracked (display only — the
-	// Operator Tasks segment's data). The read's last_tick_at doubles as the
-	// per-server staleness timestamp populated identically on every
-	// ProjectSession below. The file name is the slugified SOCKET PATH, not the
-	// server name (fab's naming — a cross-repo contract, see
-	// cron.FabOperatorSlug); a failed socket-path query degrades to the
-	// "default" slug, fab's own cold-name fallback, and is never surfaced.
+	// The operator-watchlist tier: ONE tolerant read of the operator state file
+	// per fetch (server-scoped — no per-cwd memo needed, unlike the fab tier),
+	// yielding two projections: the pane-bearing not-done subset joined onto
+	// windows by pane ID via joinWatchlist, and the whole tracked list stamped
+	// onto every session as OperatorTracked (display only — the Operator Tasks
+	// segment's data). The per-server watchdog facts populated identically on
+	// every ProjectSession below come from the server's operator-loop cron
+	// entry when one exists (operatorLoopLiveness), else from the file's
+	// last_tick_at (fab's typed tick). Which file is read (rk's, else fab's) is
+	// operatorstate.go's rule; a failed socket-path query degrades to the
+	// "default" slug for both candidates and is never surfaced.
+	now := time.Now()
 	var watchlistByPane map[string]cron.WatchlistEntry
 	var operatorLastTickAt int64
+	var operatorStale bool
 	var operatorTracked *[]OperatorTrackedItem
-	slug := "default"
-	if sock, sockErr := socketPathFn(ctx, server); sockErr == nil {
-		slug = cron.FabOperatorSlug(sock)
-	}
-	if opPath, err := cron.FabOperatorStatePath(slug); err == nil {
-		state, present := cron.ReadOperatorState(opPath)
-		if present {
+	if state, present := ReadOperatorStateForServer(ctx, server); present {
+		if lastFired, stale, ok := operatorLoopLivenessFn(ctx, server, now); ok {
+			operatorLastTickAt, operatorStale = lastFired, stale
+		} else {
 			operatorLastTickAt = state.LastTickAt
-			entries := state.WatchlistEntries()
-			watchlistByPane = make(map[string]cron.WatchlistEntry, len(entries))
-			for _, we := range entries {
-				watchlistByPane[we.Pane] = we
-			}
-			tracked := projectTrackedItems(state.Items, paneToWindowMap(data))
-			operatorTracked = &tracked
+			operatorStale = operatorStaleness(operatorLastTickAt, now.Unix())
 		}
+		entries := state.WatchlistEntries()
+		watchlistByPane = make(map[string]cron.WatchlistEntry, len(entries))
+		for _, we := range entries {
+			watchlistByPane[we.Pane] = we
+		}
+		tracked := projectTrackedItems(state.Items, paneToWindowMap(data))
+		operatorTracked = &tracked
 	}
 
 	// Build result with per-window fab enrichment and git branches.
-	nowUnix := time.Now().Unix()
-	operatorStale := operatorStaleness(operatorLastTickAt, nowUnix)
+	nowUnix := now.Unix()
 	result := make([]ProjectSession, len(data))
 	for i, sd := range data {
 		// Watchlist tier: the operator-watchlist join by pane ID, over all of the
@@ -794,10 +950,10 @@ func FetchSessions(ctx context.Context, server string, provider ActiveWindowProv
 			// Fab tier proper (change/stage/displayState) from the native
 			// per-pane derivation, rolled up to the window (change-bound pane
 			// wins, else the first pane carrying one).
-			fab := fabMemo.windowState(sd.windows[j].Panes)
-			sd.windows[j].FabChange = fab.change
-			sd.windows[j].FabStage = fab.stage
-			sd.windows[j].FabDisplayState = fab.displayState
+			fab := fabMemo.WindowState(sd.windows[j].Panes)
+			sd.windows[j].FabChange = fab.Change
+			sd.windows[j].FabStage = fab.Stage
+			sd.windows[j].FabDisplayState = fab.DisplayState
 			for k := range sd.windows[j].Panes {
 				cwd := sd.windows[j].Panes[k].Cwd
 				if branch, ok := gitBranches[cwd]; ok {
@@ -817,12 +973,12 @@ func FetchSessions(ctx context.Context, server string, provider ActiveWindowProv
 			// entries; both ride the existing ProjectSession marshal to
 			// GET /api/sessions and SSE event: sessions.
 			sd.windows[j].AgentProvider, sd.windows[j].AgentSessionRef = rollupAgentSession(sd.windows[j].Panes)
+			sd.windows[j].AgentPaneAvailable = ResolveAgentContextPane(sd.windows[j].Panes) != ""
 			// Conversation-access tier: whether the rolled-up identity resolves
 			// to a readable conversation — the provider has a registered
 			// transcript adapter AND the bounded lookup succeeds. Derived ONCE
 			// per identified window (never per pane); every failure degrades to
-			// false. Gates the transcript-backed operator actions (fix-tab-name)
-			// so identity-only providers never advertise them.
+			// false. Gates transcript-backed actions such as annotate-tab.
 			sd.windows[j].ConversationAvailable = deriveConversationAvailable(sd.windows[j].AgentProvider, sd.windows[j].AgentSessionRef)
 			// Alt-screen tier (260820-4le0): the ACTIVE pane's alternate_on,
 			// rolled up to the window so the export menu's server-capture row
@@ -832,10 +988,11 @@ func FetchSessions(ctx context.Context, server string, provider ActiveWindowProv
 			// derived from its active pane's cwd (Constitution II/X — nothing
 			// stored, nothing pushed). Empty when the cwd is not a repo.
 			sd.windows[j].GitRoot = deriveGitRoot(&sd.windows[j])
-			// PR-from-branch derivation (260705-dmex): register the window's
-			// branch with the prstatus refresher and join its last-good PR from
-			// the in-memory snapshot — no subprocess on this hot path.
-			enrichWindowPR(&sd.windows[j])
+			// Repo-relative display prefix per web slot (needs GitRoot for the
+			// cross-repo label); the raw absolute roots stay server-side.
+			sd.windows[j].WebPaths = deriveWebPaths(&sd.windows[j])
+			// PR tier: fab prs: first, else branch; snapshot-only on the hot path.
+			enrichWindowPR(&sd.windows[j], fab.PRURL)
 		}
 
 		// Two-tier active-window derivation. The user-facing session name IS
@@ -851,7 +1008,7 @@ func FetchSessions(ctx context.Context, server string, provider ActiveWindowProv
 			}
 		}
 
-		result[i] = ProjectSession{Name: sd.info.Name, SessionColor: sd.info.Color, SessionID: sd.info.ID, SessionPath: sd.info.Path, Flair: sd.info.Flair, Windows: sd.windows, Hidden: operatorSessionHidden(sd.info.Name, sd.windows), Viewers: viewers[sd.info.Name], OperatorLastTickAt: operatorLastTickAt, OperatorStale: operatorStale, OperatorTracked: operatorTracked}
+		result[i] = ProjectSession{Name: sd.info.Name, SessionColor: sd.info.Color, SessionID: sd.info.ID, SessionPath: sd.info.Path, Flair: sd.info.Flair, AgentPreset: sd.info.AgentPreset, Windows: sd.windows, Hidden: operatorSessionHidden(sd.info.Name, sd.windows), Viewers: viewers[sd.info.Name], OperatorLastTickAt: operatorLastTickAt, OperatorStale: operatorStale, OperatorTracked: operatorTracked}
 	}
 
 	return result, nil

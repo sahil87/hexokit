@@ -1,0 +1,148 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { getGigPresets, type FabAgentPreset, type GigPresetsDocument } from "@/api/client";
+import {
+  buildAgentPresetChoices,
+  displayAgentPresetName,
+  loadMachineAgentPresetInfo,
+  invalidateMachineAgentPresets,
+  loadMachineAgentPresets,
+  resolveAgentPreset,
+  resetAgentPresetCache,
+} from "./agent-presets";
+
+vi.mock("@/api/client", () => ({ getGigPresets: vi.fn() }));
+
+const PRESETS: FabAgentPreset[] = [
+  { name: "claude", description: "All roles on Claude", source: "shipped" },
+  { name: "codex-review", description: "Only review on Codex", source: "user" },
+  { name: "codex-workers", source: "user" },
+];
+
+function gigDocument(machineDefault: string, warnings?: string[]): GigPresetsDocument {
+  return {
+    installed: true,
+    presets: PRESETS.map((p) => ({ ...p, default: p.name === machineDefault })),
+    machine_default: machineDefault,
+    roles: [],
+    clis: [],
+    warnings,
+  };
+}
+
+beforeEach(() => {
+  resetAgentPresetCache();
+  vi.mocked(getGigPresets).mockReset();
+});
+
+describe("loadMachineAgentPresetInfo", () => {
+  it("returns gig's list and default from one cached read", async () => {
+    vi.mocked(getGigPresets).mockResolvedValue(gigDocument("claude"));
+
+    await expect(loadMachineAgentPresetInfo()).resolves.toEqual({ presets: PRESETS, machineDefault: "claude" });
+    await expect(loadMachineAgentPresets()).resolves.toEqual(PRESETS);
+    expect(getGigPresets).toHaveBeenCalledTimes(1);
+  });
+
+  it("never reads fab's config for the machine default", async () => {
+    vi.mocked(getGigPresets).mockResolvedValue(gigDocument("codex-review"));
+    const info = await loadMachineAgentPresetInfo();
+    expect(info.machineDefault).toBe("codex-review");
+  });
+
+  it("treats an empty machine_default as unset", async () => {
+    vi.mocked(getGigPresets).mockResolvedValue(gigDocument(""));
+    await expect(loadMachineAgentPresetInfo()).resolves.toEqual({ presets: PRESETS, machineDefault: undefined });
+  });
+
+  it("degrades to empty info when gig is absent or the read fails", async () => {
+    vi.mocked(getGigPresets).mockResolvedValueOnce({ installed: false });
+    await expect(loadMachineAgentPresetInfo()).resolves.toEqual({});
+    await expect(loadMachineAgentPresets()).resolves.toBeUndefined();
+
+    resetAgentPresetCache();
+    vi.mocked(getGigPresets).mockRejectedValueOnce(new Error("offline"));
+    await expect(loadMachineAgentPresetInfo()).resolves.toEqual({});
+  });
+
+  it("invalidate forces the next read to hit gig again", async () => {
+    vi.mocked(getGigPresets).mockResolvedValue(gigDocument("claude"));
+    await loadMachineAgentPresetInfo();
+    invalidateMachineAgentPresets();
+    await loadMachineAgentPresetInfo();
+    expect(getGigPresets).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("resolveAgentPreset", () => {
+  it.each([
+    [{ own: "codex-review", group: "codex-workers", workspace: "claude", machineDefault: "claude" }, { name: "codex-review", source: "set here" }],
+    [{ group: "codex-workers", workspace: "claude", machineDefault: "claude" }, { name: "codex-workers", source: "from group" }],
+    [{ workspace: "codex-workers", machineDefault: "claude" }, { name: "codex-workers", source: "from workspace" }],
+    [{ machineDefault: "claude" }, { name: "claude", source: "machine default" }],
+    [{}, { name: undefined, source: "gig's defaults" }],
+    [{ own: "", group: "", workspace: "", machineDefault: "" }, { name: undefined, source: "gig's defaults" }],
+    [{ own: "none", group: "claude", workspace: "claude" }, { name: "none", source: "set here" }],
+    [{ group: "none", workspace: "claude", machineDefault: "claude" }, { name: "none", source: "from group" }],
+    [{ workspace: "none", machineDefault: "claude" }, { name: "none", source: "from workspace" }],
+    [{ machineDefault: "none" }, { name: "none", source: "machine default" }],
+  ])("resolves %j", (args, expected) => {
+    expect(resolveAgentPreset(args)).toEqual(expected);
+  });
+
+  it("a group without a preset leaves the old workspace → machine default ladder unchanged", () => {
+    expect(resolveAgentPreset({ workspace: "claude", machineDefault: "codex-review" })).toEqual({ name: "claude", source: "from workspace" });
+  });
+});
+
+describe("preset display and choices", () => {
+  it.each([
+    [{ own: "codex-review" }, "codex-review"],
+    [{ own: "old-preset" }, "old-preset (unknown)"],
+    [{ own: "none" }, "none (no preset)"],
+    [{ group: "codex-workers" }, "codex-workers"],
+    [{ workspace: "codex-workers" }, "codex-workers"],
+    [{ machineDefault: "claude" }, "claude"],
+    [{}, "none"],
+  ])("renders the effective display name for %j", (args, expected) => {
+    expect(displayAgentPresetName(resolveAgentPreset(args).name, PRESETS)).toBe(expected);
+  });
+
+  it("builds inherit, presets and none with descriptions and the current choice", () => {
+    const choices = buildAgentPresetChoices({
+      presets: PRESETS,
+      inherited: resolveAgentPreset({ workspace: "codex-workers" }),
+    });
+
+    expect(choices.map(({ value, label, description, checked }) => ({ value, label, description, checked }))).toEqual([
+      { value: null, label: "inherit", description: "uses codex-workers (from workspace)", checked: true },
+      { value: "claude", label: "claude", description: "All roles on Claude", checked: false },
+      { value: "codex-review", label: "codex-review", description: "Only review on Codex", checked: false },
+      { value: "codex-workers", label: "codex-workers", description: undefined, checked: false },
+      { value: "none", label: "none", description: "no preset, even the machine default", checked: false },
+    ]);
+  });
+
+  it("uses gig's defaults in the inherit description", () => {
+    const [inherit] = buildAgentPresetChoices({ presets: PRESETS, inherited: resolveAgentPreset({}) });
+    expect(inherit.description).toBe("uses none (gig's defaults)");
+  });
+
+  it.each([
+    [{ group: "codex-review", workspace: "claude", machineDefault: "claude" }, "uses codex-review (from group)"],
+    [{ workspace: "codex-workers", machineDefault: "claude" }, "uses codex-workers (from workspace)"],
+    [{ machineDefault: "claude" }, "uses claude (machine default)"],
+  ])("the tab chooser's inherit entry reads the ladder below the tab: %j", (args, expected) => {
+    const [inherit] = buildAgentPresetChoices({ presets: PRESETS, inherited: resolveAgentPreset(args) });
+    expect(inherit.description).toBe(expected);
+  });
+
+  it.each(["codex-review", "none"])("marks the own value %s", (own) => {
+    const choices = buildAgentPresetChoices({ presets: PRESETS, own, inherited: resolveAgentPreset({}) });
+    expect(choices.filter((choice) => choice.checked).map((choice) => choice.value)).toEqual([own]);
+  });
+
+  it("marks nothing for an unknown own value", () => {
+    const choices = buildAgentPresetChoices({ presets: PRESETS, own: "old-preset", inherited: resolveAgentPreset({}) });
+    expect(choices.some((choice) => choice.checked)).toBe(false);
+  });
+});

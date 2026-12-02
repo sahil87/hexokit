@@ -15,13 +15,13 @@ import { StateSocket } from "@/lib/state-socket";
 import { computeUpdateKey } from "@/lib/palette/update";
 import type { MetricsSnapshot, ProjectSession, Service, ServicesSnapshot } from "@/types";
 
-const SERVER_STORAGE_KEY = "runkit-server";
+const SERVER_STORAGE_KEY = "hexokit-server";
 // localStorage key for composite update-notice dismissal. The value is the
 // dismissed composite `key` — the sorted `tool@latest` pairs (e.g.
 // "fab-kit@2.17.0,run-kit@3.9.0"); any change to the matched set (a newer latest
 // or a newly-matching tool) changes the key and re-shows the chip. No server
 // state (Constitution II).
-const UPDATE_DISMISSED_KEY = "runkit-update-dismissed";
+const UPDATE_DISMISSED_KEY = "hexokit-update-dismissed";
 // Sentinel running version for local (non-ldflags) builds — the update chip and
 // palette actions are suppressed for it.
 const DEV_VERSION = "dev";
@@ -116,10 +116,34 @@ export type ManualCheckResult = {
   source: string;
 };
 
+/** The host-global `event: notify` payload. All fields are optional — the
+ *  shape is the daemon's broadcast contract, and older daemons may omit any
+ *  of them. `tag` marks a daemon-broadcast operational notice a specific
+ *  surface claims (e.g. "operator-kickoff"); untagged payloads are ordinary
+ *  user notifications for the shell-level consumer. */
+export type NotifyPayload = {
+  id?: string;
+  title?: string;
+  body?: string;
+  url?: string;
+  tag?: string;
+};
+
+/** The notify broadcast always carries a JSON object; anything else on the
+ *  wire is a protocol violation and must not reach subscribers. */
+function isNotifyPayload(data: unknown): data is NotifyPayload {
+  return typeof data === "object" && data !== null && !Array.isArray(data);
+}
+
 export type SessionContextType = {
   sessionsByServer: Map<string, ProjectSession[]>;
   sessionOrderByServer: Map<string, string[]>;
   isConnectedByServer: Map<string, boolean>;
+  /** Per-server: true once the current subscription delivered a real sessions
+   *  snapshot (a `sessions` event or an array ack snapshot). The empty slice
+   *  seeded on subscribe is NOT a payload, so `sessionsByServer.has(server)`
+   *  cannot stand in for "the first payload arrived". */
+  sessionsReceivedByServer: Map<string, boolean>;
   metricsByServer: Map<string, MetricsSnapshot | null>;
   /** Per-server map of `windowId → pane-text preview` for the tile grid. Only
    *  windows in sessions the client declared expanded (via `setPreviewScope`)
@@ -166,13 +190,7 @@ export type SessionContextType = {
   subscribeStatusRefresh: (handler: () => void) => () => void;
   /** Subscribe to host-global notification payloads. The shell-level consumer
    *  performs environment, preference, and cross-view claim gating. */
-  subscribeNotify: (handler: (payload: unknown) => void) => () => void;
-  /** Imperative read of the per-server receipt tick (260823-ke9i): a monotonic
-   *  counter bumped on every server-scoped snapshot or event received for that
-   *  server, used by the pending-switch bounce verdict to tell post-click
-   *  evidence from a frozen pre-click snapshot. Ref-backed — callers read it
-   *  without subscribing to re-renders. A server never seen reads 0. */
-  getServerReceiptTick: (server: string) => number;
+  subscribeNotify: (handler: (payload: NotifyPayload) => void) => () => void;
   /** The running daemon version reported over the server-global `event: version`
    *  (no leading "v"). `null` until the first `version` event. */
   daemonVersion: string | null;
@@ -199,7 +217,7 @@ export type SessionContextType = {
    *  clean re-check must not leave a lying chip lit. */
   applyManualCheckResult: (tools: UpdateTool[], source: string) => void;
   /** The composite `key` the user dismissed the update notice for (localStorage
-   *  `runkit-update-dismissed`), or `null` when none. The chip hides when this
+   *  `hexokit-update-dismissed`), or `null` when none. The chip hides when this
    *  equals the EFFECTIVE displayed key (the ambient `updateAvailable.key`, or
    *  the client-computed manual key when the manual feed is the lit one); the
    *  palette action ignores it. */
@@ -215,7 +233,7 @@ export type SessionContextType = {
   dismissUpdate: () => void;
   /** Whether the daemon is a Homebrew install, from the server-global
    *  `event: version` `brew` field. `false` until the first version event —
-   *  gates the palette-only `run-kit: Update Now` (force-update) entry. */
+   *  gates the palette-only `HexoKit: Update Now` (force-update) entry. */
   brew: boolean;
   /** Force a self-upgrade regardless of the qualifying snapshot: POST
    *  /api/update `{"force":true}`. Best-effort — the ensuing restart drops the
@@ -269,6 +287,47 @@ export type CodeServerSignal = { reachable: boolean };
 // does not cascade re-renders into unrelated consumers. `undefined` = outside
 // provider (throw); `null` = no signal yet.
 const CodeServerContext = createContext<CodeServerSignal | null | undefined>(undefined);
+
+/** The ChatGPT connector's states, as the daemon classifies them
+ *  (docs/specs/openai-mcp.md § Status). */
+export const OPENAI_MCP_STATES = ["off", "unconfigured", "installing", "stopped", "starting", "ready", "degraded"] as const;
+export type OpenAIMCPState = (typeof OPENAI_MCP_STATES)[number];
+
+/** The host-global `openai-mcp` event: the connector switch, whether a tunnel
+ *  ID and key are saved (never the key itself), the classified state, and a
+ *  one-line detail for unconfigured/stopped/degraded. */
+export type OpenAIMCPSignal = {
+  enabled: boolean;
+  tunnelIdSet: boolean;
+  keySet: boolean;
+  state: OpenAIMCPState;
+  detail: string;
+};
+
+function isOpenAIMCPState(v: unknown): v is OpenAIMCPState {
+  return typeof v === "string" && (OPENAI_MCP_STATES as readonly string[]).includes(v);
+}
+
+/** Field-by-field narrowing of the `openai-mcp` payload. An unknown state
+ *  reads as off with every flag false: the safe reading for an opt-in
+ *  exposure. */
+export function narrowOpenAIMCPSignal(data: unknown): OpenAIMCPSignal {
+  const d: Record<string, unknown> = isRecord(data) ? data : {};
+  if (!isOpenAIMCPState(d.state)) {
+    return { enabled: false, tunnelIdSet: false, keySet: false, state: "off", detail: "" };
+  }
+  return {
+    enabled: d.enabled === true,
+    tunnelIdSet: d.tunnelIdSet === true,
+    keySet: d.keySet === true,
+    state: d.state,
+    detail: typeof d.detail === "string" ? d.detail : "",
+  };
+}
+
+// The connector signal lives in its own context (the CodeServerContext
+// precedent). `undefined` = outside provider (throw); `null` = no signal yet.
+const OpenAIMCPContext = createContext<OpenAIMCPSignal | null | undefined>(undefined);
 
 /** One entry of the host-global `event: gui` payload (the backend's
  *  gui.StreamEntry). The payload is a LIST (forward-compat for per-session
@@ -354,6 +413,7 @@ type ServerSlice = {
   isConnected: boolean;
   metrics: MetricsSnapshot | null;
   previews: Record<string, string>;
+  sessionsReceived: boolean;
 };
 
 const EMPTY_SLICE: ServerSlice = {
@@ -362,11 +422,12 @@ const EMPTY_SLICE: ServerSlice = {
   isConnected: false,
   metrics: null,
   previews: {},
+  sessionsReceived: false,
 };
 
 /** Read `currentServer` from the matched route. Returns the server param when
  *  the deepest match has one (AppShell routes), otherwise `null` (board, index).
- *  Exported for the other route-param consumers (the operator console, the
+ *  Exported for the other route-param consumers (the quake terminal, the
  *  layout palette's Ask-operator gate) so the walk exists exactly once. */
 export function useCurrentServerFromRoute(): string | null {
   const matches = useMatches();
@@ -410,6 +471,9 @@ export function SessionProvider({ children }: SessionProviderProps) {
   // now resolves by convention (RK_PORT+2), so the broadcast is always on and
   // `null` means "no signal yet", never "feature off".
   const [codeServer, setCodeServer] = useState<CodeServerSignal | null>(null);
+  // Latest ChatGPT connector status (the `openai-mcp` event). `null` until
+  // the first event.
+  const [openAIMCP, setOpenAIMCP] = useState<OpenAIMCPSignal | null>(null);
   // Latest host-global gui signal (the `gui` event) — the `id:"host"` entry of
   // the payload list, narrowed field-by-field. `null` until the first event.
   const [gui, setGui] = useState<GuiSignal | null>(null);
@@ -423,7 +487,7 @@ export function SessionProvider({ children }: SessionProviderProps) {
   const [daemonPort, setDaemonPort] = useState<number | null>(null);
   // Whether the daemon is a Homebrew install, from the server-global
   // `event: version` `brew` field. `false` until the first version event (the
-  // brew-gated `run-kit: Update Now` palette entry stays hidden until observed).
+  // brew-gated `HexoKit: Update Now` palette entry stays hidden until observed).
   const [isBrew, setIsBrew] = useState(false);
   // Pending toolkit update from the server-global `event: update-available`.
   const [updateAvailable, setUpdateAvailable] = useState<UpdateAvailable | null>(null);
@@ -584,10 +648,16 @@ export function SessionProvider({ children }: SessionProviderProps) {
   // freshly-parsed (referentially-new) object, forcing a redundant
   // HostMetricsContext re-render.
   const hostMetricsPrevRef = useRef<string>("");
-  const applyHostMetrics = useCallback((raw: string, snap: MetricsSnapshot) => {
-    if (raw === hostMetricsPrevRef.current) return;
+  // Latest host snapshot, ref-backed so the stable socket handlers can seed a
+  // server slice that subscribes AFTER the last metrics frame arrived (the
+  // server now suppresses identical frames, so no later event would fill it).
+  const hostMetricsSnapRef = useRef<MetricsSnapshot | null>(null);
+  const applyHostMetrics = useCallback((raw: string, snap: MetricsSnapshot): boolean => {
+    if (raw === hostMetricsPrevRef.current) return false;
     hostMetricsPrevRef.current = raw;
+    hostMetricsSnapRef.current = snap;
     setHostMetrics(snap);
+    return true;
   }, []);
 
   // Same raw-payload dedup as `applyHostMetrics`, for the `services` event. It
@@ -602,8 +672,8 @@ export function SessionProvider({ children }: SessionProviderProps) {
   }, []);
 
   // Same raw-payload dedup as `applyHostServices`, for the `code-server` event
-  // (host-global, rebroadcast every tick — the dedup collapses that repetition
-  // to actual port/reachability transitions).
+  // (host-global — the dedup collapses reconnect replays and ack repeats to
+  // actual port/reachability transitions).
   const codeServerPrevRef = useRef<string>("");
   const applyCodeServer = useCallback((raw: string, signal: CodeServerSignal) => {
     if (raw === codeServerPrevRef.current) return;
@@ -611,8 +681,15 @@ export function SessionProvider({ children }: SessionProviderProps) {
     setCodeServer(signal);
   }, []);
 
-  // Same raw-payload dedup as `applyCodeServer`, for the every-tick `gui`
-  // broadcast.
+  // Same raw-payload dedup as `applyCodeServer`, for the `openai-mcp` event.
+  const openAIMCPPrevRef = useRef<string>("");
+  const applyOpenAIMCP = useCallback((raw: string, signal: OpenAIMCPSignal) => {
+    if (raw === openAIMCPPrevRef.current) return;
+    openAIMCPPrevRef.current = raw;
+    setOpenAIMCP(signal);
+  }, []);
+
+  // Same raw-payload dedup as `applyCodeServer`, for the `gui` broadcast.
   const guiPrevRef = useRef<string>("");
   const applyGui = useCallback((raw: string, signal: GuiSignal | null) => {
     if (raw === guiPrevRef.current) return;
@@ -702,14 +779,14 @@ export function SessionProvider({ children }: SessionProviderProps) {
     }
   }, []);
 
-  const notifySubscribersRef = useRef<Set<(payload: unknown) => void>>(new Set());
-  const subscribeNotify = useCallback((handler: (payload: unknown) => void) => {
+  const notifySubscribersRef = useRef<Set<(payload: NotifyPayload) => void>>(new Set());
+  const subscribeNotify = useCallback((handler: (payload: NotifyPayload) => void) => {
     notifySubscribersRef.current.add(handler);
     return () => {
       notifySubscribersRef.current.delete(handler);
     };
   }, []);
-  const fireNotify = useCallback((payload: unknown) => {
+  const fireNotify = useCallback((payload: NotifyPayload) => {
     for (const handler of notifySubscribersRef.current) {
       try {
         handler(payload);
@@ -837,19 +914,6 @@ export function SessionProvider({ children }: SessionProviderProps) {
   // Declared here (above the event handlers) so handleGlobalEvent can fan the
   // host-global metrics snapshot into each attached server's per-server slice.
   const subscribedServersRef = useRef<Set<string>>(new Set());
-  // Per-server monotonic receipt tick (260823-ke9i): bumped on every
-  // server-scoped snapshot or event received for that server. Read imperatively
-  // by the pending-switch bounce verdict — ref-backed so the read never
-  // subscribes to re-renders. A server never seen reads 0.
-  const receiptTicksRef = useRef<Map<string, number>>(new Map());
-  const bumpReceiptTick = useCallback((server: string) => {
-    receiptTicksRef.current.set(server, (receiptTicksRef.current.get(server) ?? 0) + 1);
-  }, []);
-  const getServerReceiptTick = useCallback(
-    (server: string) => receiptTicksRef.current.get(server) ?? 0,
-    [],
-  );
-
   // Stable event handlers held in a ref so the socket is constructed ONCE
   // (the apply* callbacks are stable useCallbacks; we thread them through a ref
   // to keep the socket-construction effect dependency-free).
@@ -859,7 +923,7 @@ export function SessionProvider({ children }: SessionProviderProps) {
         case "sessions": {
           const sessions = data as ProjectSession[];
           startTransition(() => {
-            updateSlice(key, { sessions, isConnected: true }, true);
+            updateSlice(key, { sessions, isConnected: true, sessionsReceived: true }, true);
           });
           break;
         }
@@ -906,14 +970,19 @@ export function SessionProvider({ children }: SessionProviderProps) {
           const snap = data as MetricsSnapshot;
           // Dedupe on the raw payload (parity with applyHostMetrics's SSE
           // dedup): the metrics broadcast is host-global.
-          applyHostMetrics(JSON.stringify(data), snap);
+          const changed = applyHostMetrics(JSON.stringify(data), snap);
           // Also populate every attached server's per-server slice metrics, so
           // `useMetrics()` (current-server-scoped — the sidebar Host panel) stays
           // fed. Under SSE this rode each per-server stream's `metrics` listener;
           // the muxed socket delivers metrics ONCE as a global, so fan it into the
-          // subscribed servers' slices here (parity with the old per-server write).
-          for (const name of subscribedServersRef.current) {
-            updateSlice(name, { metrics: snap }, true);
+          // subscribed servers' slices here (parity with the old per-server write) —
+          // but only on a real change: an identical payload (reconnect replay, an
+          // ack repeating the slot) must not re-write every slice and re-render
+          // the tree on identical data.
+          if (changed) {
+            for (const name of subscribedServersRef.current) {
+              updateSlice(name, { metrics: snap }, true);
+            }
           }
           break;
         }
@@ -933,6 +1002,10 @@ export function SessionProvider({ children }: SessionProviderProps) {
           applyGui(JSON.stringify(data), narrowGuiSignal(data));
           break;
         }
+        case "openai-mcp": {
+          applyOpenAIMCP(JSON.stringify(data), narrowOpenAIMCPSignal(data));
+          break;
+        }
         case "server-order": {
           const d = data as { order?: string[] };
           if (Array.isArray(d.order)) applyServerOrder(d.order);
@@ -945,7 +1018,7 @@ export function SessionProvider({ children }: SessionProviderProps) {
           fireStatusRefresh();
           break;
         case "notify":
-          fireNotify(data);
+          if (isNotifyPayload(data)) fireNotify(data);
           break;
         case "version": {
           const d = data as { version?: string; boot?: string; brew?: boolean; started?: number; port?: number };
@@ -1006,7 +1079,7 @@ export function SessionProvider({ children }: SessionProviderProps) {
           break;
       }
     },
-    [applyHostMetrics, applyHostServices, applyCodeServer, applyGui, applyServerOrder, fireBoardOrder, fireStatusRefresh, fireNotify, applyVersion, applyUpdateAvailable, updateSlice],
+    [applyHostMetrics, applyHostServices, applyCodeServer, applyGui, applyOpenAIMCP, applyServerOrder, fireBoardOrder, fireStatusRefresh, fireNotify, applyVersion, applyUpdateAvailable, updateSlice],
   );
 
   // Latest handlers, kept in a ref so the one-time socket-construction effect
@@ -1028,7 +1101,6 @@ export function SessionProvider({ children }: SessionProviderProps) {
     const socket = new StateSocket({
       onEvent: (ev) => {
         if (ev.kind === "server" && ev.key) {
-          bumpReceiptTick(ev.key);
           eventRef.current.handleServerEvent(ev.type, ev.key, ev.data);
         } else if (ev.kind === "global") {
           eventRef.current.handleGlobalEvent(ev.type, ev.data);
@@ -1044,12 +1116,27 @@ export function SessionProvider({ children }: SessionProviderProps) {
         }
         if (!key) return;
         ackedServersRef.current.add(key);
-        bumpReceiptTick(key);
         // The server ack snapshot is the sessions payload (parity with the
-        // first `event: sessions`). null means "no snapshot yet".
-        const sessions = Array.isArray(snapshot) ? (snapshot as ProjectSession[]) : [];
+        // first `event: sessions`). null means "no snapshot yet". The slice is
+        // also seeded with the retained host metrics: the hub broadcasts
+        // `metrics` only when it changed, so a server attached after the last
+        // frame (e.g. a sidebar server on `/`, whose cached replay preceded the
+        // attach) would otherwise hold a null metrics slice until the host
+        // snapshot next moves.
+        const hasSnapshot = Array.isArray(snapshot);
+        const sessions = hasSnapshot ? (snapshot as ProjectSession[]) : [];
+        const seedMetrics = hostMetricsSnapRef.current;
         startTransition(() => {
-          updateSlice(key, { sessions, isConnected: socketConnectedRef.current }, true);
+          updateSlice(
+            key,
+            {
+              sessions,
+              isConnected: socketConnectedRef.current,
+              ...(hasSnapshot ? { sessionsReceived: true } : {}),
+              ...(seedMetrics ? { metrics: seedMetrics } : {}),
+            },
+            true,
+          );
         });
       },
       onGone: (key) => {
@@ -1196,6 +1283,12 @@ export function SessionProvider({ children }: SessionProviderProps) {
     return m;
   }, [slicesByServer]);
 
+  const sessionsReceivedByServer = useMemo(() => {
+    const m = new Map<string, boolean>();
+    for (const [name, slice] of slicesByServer) m.set(name, slice.sessionsReceived);
+    return m;
+  }, [slicesByServer]);
+
   const metricsByServer = useMemo(() => {
     const m = new Map<string, MetricsSnapshot | null>();
     for (const [name, slice] of slicesByServer) m.set(name, slice.metrics);
@@ -1221,6 +1314,7 @@ export function SessionProvider({ children }: SessionProviderProps) {
       sessionsByServer,
       sessionOrderByServer,
       isConnectedByServer,
+      sessionsReceivedByServer,
       metricsByServer,
       previewsByServer,
       setPreviewScope,
@@ -1235,7 +1329,6 @@ export function SessionProvider({ children }: SessionProviderProps) {
       subscribeBoardOrder,
       subscribeStatusRefresh,
       subscribeNotify,
-      getServerReceiptTick,
       daemonVersion,
       daemonStarted,
       daemonPort,
@@ -1253,6 +1346,7 @@ export function SessionProvider({ children }: SessionProviderProps) {
       sessionsByServer,
       sessionOrderByServer,
       isConnectedByServer,
+      sessionsReceivedByServer,
       metricsByServer,
       previewsByServer,
       setPreviewScope,
@@ -1267,7 +1361,6 @@ export function SessionProvider({ children }: SessionProviderProps) {
       subscribeBoardOrder,
       subscribeStatusRefresh,
       subscribeNotify,
-      getServerReceiptTick,
       daemonVersion,
       daemonStarted,
       daemonPort,
@@ -1294,7 +1387,9 @@ export function SessionProvider({ children }: SessionProviderProps) {
           <HostServicesContext.Provider value={hostServices}>
             <CodeServerContext.Provider value={codeServer}>
               <GuiContext.Provider value={gui}>
-                {children}
+                <OpenAIMCPContext.Provider value={openAIMCP}>
+                  {children}
+                </OpenAIMCPContext.Provider>
               </GuiContext.Provider>
             </CodeServerContext.Provider>
           </HostServicesContext.Provider>
@@ -1310,10 +1405,11 @@ export function useSessionContext(): SessionContextType {
   return ctx;
 }
 
-/** The run-kit manifest/roster tool name — the single tool that keeps today's
- *  `⬆ v{latest}` chip form (any other single tool, or multiple, uses a count
- *  form). Mirrors the backend's `runKitTool` constant. */
-const RUN_KIT_TOOL = "run-kit";
+/** The roster names of this app's own row — `hexokit` (shll >= v0.1.34) plus the
+ *  legacy `rk`/`run-kit` older shll reports. The self row is the single tool
+ *  that keeps today's `⬆ v{latest}` chip form (any other single tool, or
+ *  multiple, uses a count form). Mirrors the backend's `isSelfTool` names. */
+const SELF_TOOL_NAMES: ReadonlySet<string> = new Set(["hexokit", "rk", "run-kit"]);
 
 /** Frozen module-level empty tools list — the stable fallback for
  *  `updateAvailable?.tools ?? EMPTY_TOOLS` in `useUpdateNotification`, so a
@@ -1459,7 +1555,7 @@ export function useUpdateNotification(): {
     isDev,
     updateDismissedKey,
   );
-  const singleRunKit = tools.length === 1 && tools[0].tool === RUN_KIT_TOOL;
+  const singleRunKit = tools.length === 1 && SELF_TOOL_NAMES.has(tools[0].tool);
   // The run-kit row versions, surfaced only for the single-run-kit chip/palette
   // wording (`⬆ v{latest}` / `run-kit: Update to v{latest}`). Null otherwise —
   // a multi/non-run-kit chip uses the count form and per-tool detail.
@@ -1522,6 +1618,16 @@ export function useCodeServer(): CodeServerSignal | null {
   return ctx;
 }
 
+/** The ChatGPT connector status from the state socket's `openai-mcp` global
+ *  event. Available on every route. `null` before the first event, which
+ *  consumers read as "status unknown", never as on. Tolerant of a missing
+ *  provider (the useUpdateNotification posture): the palette rows and the
+ *  Settings section are chrome that must degrade to "no status", never crash,
+ *  when mounted outside SessionProvider. */
+export function useOpenAIMCP(): OpenAIMCPSignal | null {
+  return useContext(OpenAIMCPContext) ?? null;
+}
+
 /** Host-global gui signal from the state socket's `gui` global event — the
  *  narrowed `id:"host"` entry. Available on EVERY route. Returns `null` before
  *  the first event, which consumers MUST read as disabled (never-on-by-default;
@@ -1564,15 +1670,24 @@ export function HostMetricsProvider({
  *  defaults. */
 export function StandaloneSessionContextProvider({
   value,
+  openAIMCP = null,
   children,
 }: {
   value: Partial<SessionContextType>;
+  /** The connector status the standalone tree's `useOpenAIMCP` reads
+   *  (`null` = no status yet). */
+  openAIMCP?: OpenAIMCPSignal | null;
   children: React.ReactNode;
 }) {
   const fullValue: SessionContextType = {
     sessionsByServer: value.sessionsByServer ?? new Map(),
     sessionOrderByServer: value.sessionOrderByServer ?? new Map(),
     isConnectedByServer: value.isConnectedByServer ?? new Map(),
+    // Absent ⇒ every supplied server has "received" its payload, so fixtures
+    // that hand in sessions keep modelling a post-snapshot state.
+    sessionsReceivedByServer:
+      value.sessionsReceivedByServer ??
+      new Map([...(value.sessionsByServer ?? new Map()).keys()].map((name) => [name, true])),
     metricsByServer: value.metricsByServer ?? new Map(),
     previewsByServer: value.previewsByServer ?? new Map(),
     setPreviewScope: value.setPreviewScope ?? (() => {}),
@@ -1587,7 +1702,6 @@ export function StandaloneSessionContextProvider({
     subscribeBoardOrder: value.subscribeBoardOrder ?? (() => () => {}),
     subscribeStatusRefresh: value.subscribeStatusRefresh ?? (() => () => {}),
     subscribeNotify: value.subscribeNotify ?? (() => () => {}),
-    getServerReceiptTick: value.getServerReceiptTick ?? (() => 0),
     daemonVersion: value.daemonVersion ?? null,
     daemonStarted: value.daemonStarted ?? null,
     daemonPort: value.daemonPort ?? null,
@@ -1601,5 +1715,9 @@ export function StandaloneSessionContextProvider({
     forceUpdateNow: value.forceUpdateNow ?? (() => Promise.resolve({ status: "" })),
     restartNow: value.restartNow ?? (() => Promise.resolve({ status: "" })),
   };
-  return <SessionContext.Provider value={fullValue}>{children}</SessionContext.Provider>;
+  return (
+    <SessionContext.Provider value={fullValue}>
+      <OpenAIMCPContext.Provider value={openAIMCP}>{children}</OpenAIMCPContext.Provider>
+    </SessionContext.Provider>
+  );
 }

@@ -6,7 +6,6 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"rk/internal/sessions"
 	"rk/internal/tmux"
 
 	"github.com/spf13/cobra"
@@ -21,8 +20,8 @@ import (
 // pattern).
 //
 // Enumeration flows through the same ListSessions/parseSessions chokepoint as
-// the dashboard, so `_rk-pin-*` pin-sessions and the `_rk-ctl` anchor
-// contribute no rows and a pinned window appears exactly once, via its home
+// the dashboard, so `_rk-pin-*` pin-sessions, `_rk-iso-*` isolated relay
+// sessions and the `_rk-ctl` anchor contribute no rows and a pinned window appears exactly once, via its home
 // session. As a query it CONSUMES the family's inherited -L/--server (it does
 // not call muxRejectInheritedServerFlag).
 //
@@ -51,7 +50,7 @@ var muxPanesCmd = &cobra.Command{
 	Long: "List one row per pane across all sessions of the resolved tmux server: " +
 		"session, window (index:name), pane id, active markers, command, cwd, and " +
 		"the pane's reconciled " + tmux.AgentStateOption + " with idle/waiting duration. " +
-		"Internal sessions (`_rk-pin-*` pin-sessions, the `_rk-ctl` anchor) are " +
+		"Internal sessions (`_rk-pin-*` pin-sessions, `_rk-iso-*` isolated relay sessions, the `_rk-ctl` anchor) are " +
 		"excluded; a pinned window lists once, via its home session. Substrate " +
 		"facts only — no change/stage fields. Under --json each row also carries " +
 		"has_agent: true/false for shell-foreground panes (a process-tree walk for " +
@@ -125,67 +124,9 @@ func runMuxPanes(cmd *cobra.Command) error {
 	server := muxServer()
 	sink := newSink(cmd)
 
-	sessionInfos, err := muxPanesSessionsFn(ctx, server)
+	rows, err := collectMuxPanes(ctx, server, muxPanesNowFn().Unix())
 	if err != nil {
-		return fmt.Errorf("list sessions: %w", err)
-	}
-	// ListSessions degrades a dead socket to (nil, nil) for its dashboard
-	// callers; for a CLI query a dead server is an operational failure, so an
-	// empty enumeration is liveness-probed to separate "no server" (exit 1,
-	// tmux's diagnostic) from "alive, nothing to list" (exit 0, empty output).
-	if len(sessionInfos) == 0 {
-		if err := muxPanesAliveFn(ctx, server); err != nil {
-			return fmt.Errorf("list sessions: %w", err)
-		}
-	}
-
-	nowUnix := muxPanesNowFn().Unix()
-	rows := []muxPanesRow{}
-	for _, si := range sessionInfos {
-		windows, err := muxPanesWindowsFn(ctx, si.Name, server)
-		if err != nil {
-			return fmt.Errorf("list windows (%s): %w", si.Name, err)
-		}
-		for _, w := range windows {
-			for _, p := range w.Panes {
-				row := muxPanesRow{
-					Session:      si.Name,
-					SessionID:    si.ID,
-					WindowIndex:  w.Index,
-					WindowID:     w.WindowID,
-					WindowName:   w.Name,
-					WindowActive: w.IsActiveWindow,
-					Pane:         p.PaneID,
-					PaneIndex:    p.PaneIndex,
-					PaneActive:   p.IsActive,
-					Command:      p.Command,
-					CWD:          p.Cwd,
-				}
-				// Duration follows the sessions rollup semantics: meaningful
-				// for idle and waiting (epoch > 0), never shown for active.
-				if p.AgentState != "" {
-					state := p.AgentState
-					row.AgentState = &state
-					if (p.AgentState == tmux.AgentStateIdle || p.AgentState == tmux.AgentStateWaiting) && p.AgentStateEpoch > 0 {
-						if d := sessions.FormatAgentDuration(nowUnix - p.AgentStateEpoch); d != "" {
-							row.AgentStateDuration = &d
-						}
-					}
-				}
-				// Liveness walk, lazily: only a shell foreground leaves the
-				// question open (a wrapper shell over a live agent, or the
-				// shell left behind by one that exited). PanePID 0 has no walk
-				// root; a discovery error leaves null — the consumer decides
-				// how to treat missing evidence, and one bad row never fails
-				// the enumeration.
-				if tmux.IsShellCommand(p.Command) && p.PanePID > 0 {
-					if _, has, err := paneHasAgent(ctx, p.PanePID, p.AgentPID); err == nil {
-						row.HasAgent = &has
-					}
-				}
-				rows = append(rows, row)
-			}
-		}
+		return err
 	}
 
 	if muxPanesJSONFlag {
@@ -215,4 +156,79 @@ func runMuxPanes(cmd *cobra.Command) error {
 			r.Session, r.WindowIndex, r.WindowName, r.Pane, active, agent, r.Command, r.CWD)
 	}
 	return w.Flush()
+}
+
+// collectMuxPanes is shared by the single-server panes query and the live
+// inventory. Keep visibility, state reconciliation and lazy liveness identical.
+// A failure preserves rows already observed so an inventory can report partial
+// results without presenting an unread session as empty.
+func collectMuxPanes(ctx context.Context, server string, nowUnix int64) ([]muxPanesRow, error) {
+	return collectMuxPanesWith(ctx, server, nowUnix, muxPanesWindowsFn)
+}
+
+func collectMuxPanesWith(ctx context.Context, server string, nowUnix int64, windowsFn func(context.Context, string, string) ([]tmux.WindowInfo, error)) ([]muxPanesRow, error) {
+	rows := []muxPanesRow{}
+	sessionInfos, err := muxPanesSessionsFn(ctx, server)
+	if err != nil {
+		return rows, fmt.Errorf("list sessions: %w", err)
+	}
+	// ListSessions degrades a dead socket to (nil, nil) for its dashboard
+	// callers; for a CLI query a dead server is an operational failure, so an
+	// empty enumeration is liveness-probed to separate "no server" (exit 1,
+	// tmux's diagnostic) from "alive, nothing to list" (exit 0, empty output).
+	if len(sessionInfos) == 0 {
+		if err := muxPanesAliveFn(ctx, server); err != nil {
+			return rows, fmt.Errorf("list sessions: %w", err)
+		}
+	}
+
+	for _, si := range sessionInfos {
+		windows, err := windowsFn(ctx, si.Name, server)
+		if err != nil {
+			return rows, fmt.Errorf("list windows (%s): %w", si.Name, err)
+		}
+		for _, w := range windows {
+			for _, p := range w.Panes {
+				row := muxPanesRow{
+					Session:      si.Name,
+					SessionID:    si.ID,
+					WindowIndex:  w.Index,
+					WindowID:     w.WindowID,
+					WindowName:   w.Name,
+					WindowActive: w.IsActiveWindow,
+					Pane:         p.PaneID,
+					PaneIndex:    p.PaneIndex,
+					PaneActive:   p.IsActive,
+					Command:      p.Command,
+					CWD:          p.Cwd,
+				}
+				// Duration follows the sessions rollup semantics: emitted for
+				// any known state with epoch > 0, active included — a lost
+				// write on a live agent is otherwise invisible downstream.
+				if p.AgentState != tmux.AgentStateUnknown {
+					state := p.AgentState.String()
+					row.AgentState = &state
+					if p.AgentStateEpoch > 0 {
+						if d := tmux.FormatAgentDuration(nowUnix - p.AgentStateEpoch); d != "" {
+							row.AgentStateDuration = &d
+						}
+					}
+				}
+				// Liveness walk, lazily: only a shell foreground leaves the
+				// question open (a wrapper shell over a live agent, or the
+				// shell left behind by one that exited). PanePID 0 has no walk
+				// root; a discovery error leaves null — the consumer decides
+				// how to treat missing evidence, and one bad row never fails
+				// the enumeration.
+				if tmux.IsShellCommand(p.Command) && p.PanePID > 0 {
+					if _, has, err := paneHasAgent(ctx, p.PanePID, p.AgentPID); err == nil {
+						row.HasAgent = &has
+					}
+				}
+				rows = append(rows, row)
+			}
+		}
+	}
+
+	return rows, nil
 }

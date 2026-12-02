@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"rk/internal/cron"
+	"rk/internal/prstatus"
 	"rk/internal/tmux"
 )
 
@@ -194,28 +195,6 @@ func TestResolveCwdMissing(t *testing.T) {
 	}
 }
 
-func TestFormatAgentDuration(t *testing.T) {
-	cases := []struct {
-		elapsed int64
-		want    string
-	}{
-		{-5, ""},
-		{0, ""},
-		{45, "45s"},
-		{59, "59s"},
-		{60, "1m"},
-		{130, "2m"},
-		{3599, "59m"},
-		{3600, "1h"},
-		{7300, "2h"},
-	}
-	for _, c := range cases {
-		if got := FormatAgentDuration(c.elapsed); got != c.want {
-			t.Errorf("FormatAgentDuration(%d) = %q, want %q", c.elapsed, got, c.want)
-		}
-	}
-}
-
 func TestRollupAgentState(t *testing.T) {
 	const now int64 = 1_000_000
 
@@ -242,8 +221,18 @@ func TestRollupAgentState(t *testing.T) {
 		if state != tmux.AgentStateActive {
 			t.Errorf("state = %q, want active", state)
 		}
-		if dur != "" {
-			t.Errorf("active duration = %q, want empty", dur)
+		if dur != "5s" {
+			t.Errorf("active duration = %q, want 5s (active carries a duration like any known state)", dur)
+		}
+	})
+
+	t.Run("aged active duration formatted from epoch", func(t *testing.T) {
+		panes := []tmux.PaneInfo{
+			{AgentState: tmux.AgentStateActive, AgentStateEpoch: now - 720},
+		}
+		state, dur := rollupAgentState(panes, now)
+		if state != tmux.AgentStateActive || dur != "12m" {
+			t.Errorf("got (%q, %q), want (active, 12m)", state, dur)
 		}
 	})
 
@@ -478,6 +467,28 @@ func TestResolveAgentPane(t *testing.T) {
 	})
 }
 
+func TestResolveAgentContextPane(t *testing.T) {
+	panes := []tmux.PaneInfo{
+		{PaneID: "%1", Command: "node"},
+		{PaneID: "%2", Command: "zsh"},
+		{PaneID: "%3", Command: "codex", IsActive: true},
+	}
+	if got := ResolveAgentContextPane(panes); got != "%3" {
+		t.Errorf("recognized command resolved to %q, want %%3", got)
+	}
+	if got := ResolveAgentContextPane(panes[:2]); got != "" {
+		t.Errorf("unrecognized commands resolved to %q", got)
+	}
+	panes[0].AgentState = tmux.AgentStateIdle
+	if got := ResolveAgentContextPane(panes); got != "%1" {
+		t.Errorf("lifecycle context resolved to %q, want %%1", got)
+	}
+	panes[1].AgentProvider = "claude"
+	if got := ResolveAgentContextPane(panes); got != "%2" {
+		t.Errorf("session identity resolved to %q, want %%2", got)
+	}
+}
+
 // TestOperatorSessionHidden pins the content-conditional hidden rule: the
 // operator session is hidden only while it holds ≥1 window AND every window
 // carries role == "operator"; a mixed/stray population (any non-operator
@@ -494,6 +505,9 @@ func TestOperatorSessionHidden(t *testing.T) {
 	}{
 		{"all-operator single window is hidden", tmux.OperatorSessionName, []tmux.WindowInfo{op}, true},
 		{"all-operator multi window is hidden", tmux.OperatorSessionName, []tmux.WindowInfo{op, {WindowID: "@3", Role: "operator"}}, true},
+		{"operator plus run windows is hidden", tmux.OperatorSessionName, []tmux.WindowInfo{op, {WindowID: "@4", Role: tmux.RoleOperatorRun}}, true},
+		{"run windows alone are hidden", tmux.OperatorSessionName, []tmux.WindowInfo{{WindowID: "@4", Role: tmux.RoleOperatorRun}}, true},
+		{"run window beside a plain window is visible", tmux.OperatorSessionName, []tmux.WindowInfo{{WindowID: "@4", Role: tmux.RoleOperatorRun}, plain}, false},
 		{"mixed population is visible", tmux.OperatorSessionName, []tmux.WindowInfo{op, plain}, false},
 		{"lone non-operator window is visible", tmux.OperatorSessionName, []tmux.WindowInfo{plain}, false},
 		{"empty operator session is not hidden", tmux.OperatorSessionName, nil, false},
@@ -867,13 +881,20 @@ func TestProjectTrackedItems(t *testing.T) {
 	items := []cron.TrackedItem{
 		{ID: "pa9n", Kind: "fab-change", Pane: "%5", Repo: "/r", Session: "s", Stage: "apply", Agent: "idle", Branch: "b", UpdatedAt: 1700000100},
 		{ID: "gone", Kind: "fab-change", Pane: "%99", DoneAt: 1700000200},
-		{ID: "n3", Kind: "note", Text: "archive once merged", Refs: []string{"bf1l"}, Paused: true, AddedAt: 1700000000},
+		{ID: "n3", Kind: "note", Refs: []string{"bf1l"}, Paused: true, AddedAt: 1700000000,
+			Notes: []cron.Note{
+				{At: 1700000001, By: "user", Text: "first"},
+				{At: 1700000002, By: "run", Text: "second"},
+				{At: 1700000003, By: "chat", Text: "third"},
+				{At: 1700000004, By: "run", Text: "newest"},
+			}},
 	}
 	got := projectTrackedItems(items, paneToWindowMap(data))
 	want := []OperatorTrackedItem{
 		{ID: "pa9n", Kind: "fab-change", Pane: "%5", WindowID: "@1", Repo: "/r", Session: "s", Stage: "apply", Agent: "idle", Branch: "b", UpdatedAt: 1700000100},
 		{ID: "gone", Kind: "fab-change", Pane: "%99", DoneAt: 1700000200},
-		{ID: "n3", Kind: "note", Text: "archive once merged", Refs: []string{"bf1l"}, Paused: true, AddedAt: 1700000000},
+		{ID: "n3", Kind: "note", Refs: []string{"bf1l"}, Paused: true, AddedAt: 1700000000,
+			LatestNote: &OperatorNote{At: 1700000004, By: "run", Text: "newest"}, NoteCount: 4},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("projectTrackedItems() = %+v, want %+v", got, want)
@@ -892,7 +913,8 @@ func TestProjectTrackedItems(t *testing.T) {
 func TestProjectSessionOperatorTrackedJSON(t *testing.T) {
 	tracked := []OperatorTrackedItem{
 		{ID: "pa9n", Kind: "fab-change", Pane: "%5", WindowID: "@1", Stage: "apply", UpdatedAt: 1700000100},
-		{ID: "n3", Kind: "note", Text: "archive once merged", Refs: []string{"bf1l"}, DoneAt: 1700000200},
+		{ID: "n3", Kind: "note", Refs: []string{"bf1l"}, DoneAt: 1700000200,
+			LatestNote: &OperatorNote{At: 1700000150, By: "run", Text: "archive once merged"}, NoteCount: 2},
 	}
 	with, err := json.Marshal(ProjectSession{Name: "s1", Windows: []tmux.WindowInfo{}, OperatorTracked: &tracked})
 	if err != nil {
@@ -902,11 +924,17 @@ func TestProjectSessionOperatorTrackedJSON(t *testing.T) {
 	for _, want := range []string{
 		`"operatorTracked":[`,
 		`{"id":"pa9n","kind":"fab-change","pane":"%5","windowId":"@1","stage":"apply","updatedAt":1700000100}`,
-		`{"id":"n3","kind":"note","text":"archive once merged","refs":["bf1l"],"doneAt":1700000200}`,
+		`{"id":"n3","kind":"note","refs":["bf1l"],"doneAt":1700000200,"latestNote":{"at":1700000150,"by":"run","text":"archive once merged"},"noteCount":2}`,
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("session JSON missing %s: %s", want, s)
 		}
+	}
+
+	// The pa9n match above ends at its closing brace, so an item without notes
+	// carries neither key; the full list never rides the payload.
+	if strings.Contains(s, `"notes"`) {
+		t.Errorf("the full notes list must not ride the sessions payload: %s", s)
 	}
 
 	without, err := json.Marshal(ProjectSession{Name: "s2", Windows: []tmux.WindowInfo{}})
@@ -1061,7 +1089,8 @@ func TestFetchSessionsWatchlistSlug(t *testing.T) {
 		// with its WindowID resolved, the pane-less note without one.
 		wantTracked := []OperatorTrackedItem{
 			{ID: changeKey, Kind: "fab-change", Pane: paneID, WindowID: "@1", Repo: "/repo", Stage: "apply", Agent: "claude", Branch: "feat/x"},
-			{ID: "n3", Kind: "note", Text: "archive once merged", Refs: []string{"bf1l"}},
+			{ID: "n3", Kind: "note", Refs: []string{"bf1l"},
+				LatestNote: &OperatorNote{By: "user", Text: "archive once merged"}, NoteCount: 1},
 		}
 		if got[0].OperatorTracked == nil || !reflect.DeepEqual(*got[0].OperatorTracked, wantTracked) {
 			t.Errorf("OperatorTracked = %+v, want %+v", got[0].OperatorTracked, wantTracked)
@@ -1135,4 +1164,276 @@ func TestFetchSessionsWatchlistSlug(t *testing.T) {
 			t.Error("a server-named fab file must not join — the slug is the socket path")
 		}
 	})
+}
+
+// TestFetchSessionsDerivesAwayIn drives the awayIn tier end-to-end through
+// FetchSessions against the fetch seams: the derivation spans ALL sessions'
+// windows in one pass (@N is unique per server), so a holder in one session
+// marks the home window in another.
+func TestFetchSessionsDerivesAwayIn(t *testing.T) {
+	origSessions, origClients, origWindows, origSocket := listSessionsFn, listClientsFn, listWindowsFn, socketPathFn
+	t.Cleanup(func() {
+		listSessionsFn, listClientsFn, listWindowsFn, socketPathFn = origSessions, origClients, origWindows, origSocket
+	})
+	listSessionsFn = func(context.Context, string) ([]tmux.SessionInfo, error) {
+		return []tmux.SessionInfo{{Name: "one", Windows: 2}, {Name: "two", Windows: 1}}, nil
+	}
+	listClientsFn = func(context.Context, string) ([]tmux.ClientInfo, error) {
+		return nil, nil
+	}
+	listWindowsFn = func(_ context.Context, session, _ string) ([]tmux.WindowInfo, error) {
+		switch session {
+		case "one":
+			return []tmux.WindowInfo{
+				{Index: 0, WindowID: "@3", Name: "home", Layout: "tty"},
+				{Index: 1, WindowID: "@7", Name: "holder", Layout: "h(tty,@3/tty)"},
+			}, nil
+		default:
+			return []tmux.WindowInfo{
+				{Index: 0, WindowID: "@9", Name: "dead-ref", Layout: "h(tty,@44/tty)"},
+			}, nil
+		}
+	}
+	socketPathFn = func(context.Context, string) (string, error) {
+		return "", fmt.Errorf("no server running")
+	}
+
+	got, err := FetchSessions(context.Background(), "srv", nil, nil)
+	if err != nil {
+		t.Fatalf("FetchSessions() error: %v", err)
+	}
+	home := got[0].Windows[0]
+	if home.AwayIn["tty"] != "@7" {
+		t.Errorf("home window awayIn = %v, want tty held by @7 (cross-session)", home.AwayIn)
+	}
+	for _, w := range []tmux.WindowInfo{got[0].Windows[1], got[1].Windows[0]} {
+		if w.AwayIn != nil {
+			t.Errorf("window %s awayIn = %v, want empty", w.WindowID, w.AwayIn)
+		}
+	}
+}
+
+// TestDeriveWebPath pins the repo-relative display prefix per serve root:
+// same-repo relative path, "" at the toplevel / outside any repo / for empty
+// or relative roots, the worktree form (.git as a FILE), and the cross-repo
+// "<repo>:<rel>" label.
+func TestDeriveWebPath(t *testing.T) {
+	base := t.TempDir()
+	mkRepo := func(name string, gitAsFile bool) string {
+		dir := filepath.Join(base, name)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		git := filepath.Join(dir, ".git")
+		if gitAsFile {
+			if err := os.WriteFile(git, []byte("gitdir: /elsewhere\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := os.Mkdir(git, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	loom3 := mkRepo("loom3", false)
+	loom := mkRepo("loom", false)
+	worktree := mkRepo("honest-merlin", true)
+	wiki := filepath.Join(loom3, "docs", "wiki")
+	loomWiki := filepath.Join(loom, "docs", "wiki")
+	for _, dir := range []string{wiki, loomWiki, filepath.Join(worktree, "app")} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	outside := filepath.Join(t.TempDir(), "plain")
+	if err := os.MkdirAll(outside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// A symlink into loom3: the stored root keeps the link (filepath.Abs only)
+	// while the window GitRoot is the resolved path tmux reports.
+	linked := filepath.Join(t.TempDir(), "linked-loom3")
+	if err := os.Symlink(loom3, linked); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name, root, windowGitRoot, want string
+	}{
+		{"empty root", "", loom3, ""},
+		{"relative root", "docs/wiki", loom3, ""},
+		{"same repo subdir", wiki, loom3, "docs/wiki"},
+		{"same repo toplevel", loom3, loom3, ""},
+		{"outside any repo", outside, loom3, ""},
+		{"worktree (.git file) same repo subdir", filepath.Join(worktree, "app"), worktree, "app"},
+		{"cross repo subdir", loomWiki, loom3, "loom:docs/wiki"},
+		{"symlinked root into the window's repo is not cross-repo", filepath.Join(linked, "docs", "wiki"), loom3, "docs/wiki"},
+		{"cross repo toplevel", loom, loom3, "loom:"},
+		{"worktree as a different repo labels its folder", filepath.Join(worktree, "app"), loom3, "honest-merlin:app"},
+		{"window outside any repo labels the repo", wiki, outside, "loom3:docs/wiki"},
+		{"unresolved window git root labels the repo", wiki, "", "loom3:docs/wiki"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := deriveWebPath(tt.root, tt.windowGitRoot); got != tt.want {
+				t.Errorf("deriveWebPath(%q, %q) = %q, want %q", tt.root, tt.windowGitRoot, got, tt.want)
+			}
+		})
+	}
+
+	t.Run("deriveWebPaths aligns with WebTabs and drops when empty", func(t *testing.T) {
+		w := &tmux.WindowInfo{
+			GitRoot:  loom3,
+			WebTabs:  []string{"/present/s/h/a.html", "/proxy/3000/", "/present/s/h/b.html"},
+			WebRoots: []string{wiki, "", outside},
+		}
+		want := []string{"docs/wiki", "", ""}
+		if got := deriveWebPaths(w); !reflect.DeepEqual(got, want) {
+			t.Errorf("deriveWebPaths = %v, want %v", got, want)
+		}
+		w.WebRoots = []string{loom3, "", outside}
+		if got := deriveWebPaths(w); got != nil {
+			t.Errorf("deriveWebPaths with no prefixes = %v, want nil", got)
+		}
+		w.WebRoots = []string{wiki}
+		if got := deriveWebPaths(w); got != nil {
+			t.Errorf("deriveWebPaths with misaligned roots = %v, want nil", got)
+		}
+	})
+}
+
+func stubWindowPRStatus(t *testing.T) {
+	t.Helper()
+	oldRegisterBranch, oldSnapshotBranch := registerBranchPRFn, snapshotBranchPRFn
+	oldRegisterURL, oldSnapshotURL := registerURLPRFn, snapshotURLPRFn
+	t.Cleanup(func() {
+		registerBranchPRFn, snapshotBranchPRFn = oldRegisterBranch, oldSnapshotBranch
+		registerURLPRFn, snapshotURLPRFn = oldRegisterURL, oldSnapshotURL
+	})
+	registerBranchPRFn = func(string, string) {}
+	snapshotBranchPRFn = func(string, string) (*prstatus.BranchPR, bool) { return nil, false }
+	registerURLPRFn = func(string) {}
+	snapshotURLPRFn = func(string) (*prstatus.BranchPR, bool) { return nil, false }
+}
+
+func TestEnrichWindowPRFabFirst(t *testing.T) {
+	stubWindowPRStatus(t)
+	const fabURL = "https://github.com/o/r/pull/1073"
+	branchCalls := 0
+	registerBranchPRFn = func(string, string) { branchCalls++ }
+	var registeredURL string
+	registerURLPRFn = func(rawURL string) { registeredURL = rawURL }
+	w := tmux.WindowInfo{Panes: []tmux.PaneInfo{{Cwd: t.TempDir(), GitBranch: "feat", IsActive: true}}}
+	enrichWindowPR(&w, fabURL)
+	if registeredURL != fabURL {
+		t.Errorf("registered URL = %q, want %q", registeredURL, fabURL)
+	}
+	if branchCalls != 0 {
+		t.Fatalf("fab-first window registered branch pair %d times", branchCalls)
+	}
+	if w.PrNumber == nil || *w.PrNumber != 1073 || w.PrURL == nil || *w.PrURL != fabURL {
+		t.Fatalf("fab PR identity = number %v URL %v", w.PrNumber, w.PrURL)
+	}
+	if w.PrState != "" || w.PrIsDraft {
+		t.Fatalf("unresolved fab PR state = %q draft=%v, want unknown", w.PrState, w.PrIsDraft)
+	}
+}
+
+func TestEnrichWindowPRFabSnapshotOverlay(t *testing.T) {
+	stubWindowPRStatus(t)
+	const recordedURL = "https://github.com/sahil87/run-kit/pull/811"
+	const canonicalURL = "https://github.com/sahil87/hexokit/pull/811"
+	snapshotURLPRFn = func(string) (*prstatus.BranchPR, bool) {
+		return &prstatus.BranchPR{Number: 811, URL: canonicalURL, State: "MERGED", IsDraft: true}, true
+	}
+	w := tmux.WindowInfo{}
+	enrichWindowPR(&w, recordedURL)
+	if w.PrURL == nil || *w.PrURL != canonicalURL {
+		t.Fatalf("PrURL = %v, want canonical %q", w.PrURL, canonicalURL)
+	}
+	if w.PrState != "merged" || !w.PrIsDraft {
+		t.Fatalf("state/draft = %q/%v, want merged/true", w.PrState, w.PrIsDraft)
+	}
+}
+
+func TestEnrichWindowPRBranchFallback(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		fabPRURL string
+	}{
+		{name: "no fab change"},
+		{name: "empty fab prs"},
+		{name: "unparsable fab URL", fabPRURL: "not-a-url"},
+		{name: "wrong path shape", fabPRURL: "https://github.com/o/r/issues/9"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stubWindowPRStatus(t)
+			var repoDir, branch string
+			registerBranchPRFn = func(repo, br string) { repoDir, branch = repo, br }
+			snapshotBranchPRFn = func(string, string) (*prstatus.BranchPR, bool) {
+				return &prstatus.BranchPR{Number: 900, URL: "https://github.com/o/r/pull/900", State: "OPEN"}, true
+			}
+			w := tmux.WindowInfo{Panes: []tmux.PaneInfo{{Cwd: t.TempDir(), GitBranch: "feat", IsActive: true}}}
+			enrichWindowPR(&w, tc.fabPRURL)
+			if branch != "feat" || repoDir == "" {
+				t.Fatalf("branch registration = %q/%q", repoDir, branch)
+			}
+			if w.PrNumber == nil || *w.PrNumber != 900 || w.PrState != "open" {
+				t.Fatalf("branch fallback = number %v state %q", w.PrNumber, w.PrState)
+			}
+		})
+	}
+}
+
+func TestFetchSessionsFabPRsLastEntry(t *testing.T) {
+	stubWindowPRStatus(t)
+	branchCalls := 0
+	registerBranchPRFn = func(string, string) { branchCalls++ }
+
+	root := t.TempDir()
+	changeDir := filepath.Join(root, "fab", "changes", "c")
+	if err := os.MkdirAll(changeDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	status := "progress:\n    apply: active\nprs:\n    - https://github.com/o/r/pull/1\n    - https://github.com/o/r/pull/2\n"
+	if err := os.WriteFile(filepath.Join(changeDir, ".status.yaml"), []byte(status), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join("fab", "changes", "c", ".status.yaml"), filepath.Join(root, ".fab-status.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(root, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".git", "HEAD"), []byte("ref: refs/heads/feat\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	oldSessions, oldClients, oldWindows, oldSocket := listSessionsFn, listClientsFn, listWindowsFn, socketPathFn
+	t.Cleanup(func() {
+		listSessionsFn, listClientsFn, listWindowsFn, socketPathFn = oldSessions, oldClients, oldWindows, oldSocket
+	})
+	listSessionsFn = func(context.Context, string) ([]tmux.SessionInfo, error) {
+		return []tmux.SessionInfo{{Name: "main", Windows: 1}}, nil
+	}
+	listClientsFn = func(context.Context, string) ([]tmux.ClientInfo, error) { return nil, nil }
+	listWindowsFn = func(context.Context, string, string) ([]tmux.WindowInfo, error) {
+		return []tmux.WindowInfo{{WindowID: "@1", Name: "main", Panes: []tmux.PaneInfo{{Cwd: root, IsActive: true}}}}, nil
+	}
+	socketPathFn = func(context.Context, string) (string, error) {
+		return filepath.Join(t.TempDir(), "missing"), nil
+	}
+
+	sessions, err := FetchSessions(context.Background(), "test", nil, nil)
+	if err != nil {
+		t.Fatalf("FetchSessions: %v", err)
+	}
+	if len(sessions) != 1 || len(sessions[0].Windows) != 1 {
+		t.Fatalf("FetchSessions = %+v", sessions)
+	}
+	w := sessions[0].Windows[0]
+	if w.PrNumber == nil || *w.PrNumber != 2 || w.PrURL == nil || *w.PrURL != "https://github.com/o/r/pull/2" {
+		t.Fatalf("fab PR identity = number %v URL %v, want last prs entry", w.PrNumber, w.PrURL)
+	}
+	if branchCalls != 0 {
+		t.Fatalf("fab-bound window registered branch pair %d times", branchCalls)
+	}
 }

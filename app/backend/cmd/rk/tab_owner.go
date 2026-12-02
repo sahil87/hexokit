@@ -28,11 +28,12 @@ var tabOwnerCmd = &cobra.Command{
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runTabOptionSet(cmd, args, tmux.OwnerOption, tabOwnerOffFlag,
-			func(v string) (string, string) {
-				if msg := validate.ValidateOwnerValue(v); msg != "" {
-					return "", msg
+			func(v string) (tmux.WindowOptionOp, string) {
+				parsed, err := validate.ParseOwner(v)
+				if err != nil {
+					return tmux.WindowOptionOp{}, err.Error()
 				}
-				return v, ""
+				return tmux.OwnerOp(parsed), ""
 			})
 	},
 }

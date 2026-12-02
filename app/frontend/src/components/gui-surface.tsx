@@ -3,6 +3,8 @@ import RFB from "@novnc/novnc";
 import { fetchGuiStatus, pingGui } from "@/api/client";
 import type { GuiSignal } from "@/contexts/session-context";
 import { copyToClipboard } from "@/lib/clipboard";
+import { KEYSYM_CONTROL_L, KEYSYM_SHIFT_L, keysymForChar } from "@/lib/gui-keysyms";
+import { detectPlatform } from "@/lib/keybindings";
 import { STATS_PING_MS, STATS_SAMPLE_MS, sampleRates } from "@/lib/gui-stats";
 import { createWheelAccumulator } from "@/lib/zoom-gesture";
 import {
@@ -18,8 +20,6 @@ import { Control } from "./control";
 import { attachGuiPointer } from "./gui-pointer";
 import { GuiKeyBar } from "./gui-keybar";
 import { GuiStatsOverlay } from "./gui-stats-overlay";
-import { GuiToolbar, TOOLBAR_REVEAL_EDGE_PX } from "./gui-toolbar";
-import type { GuiPaletteAction } from "@/lib/palette/gui";
 import { zoomedHostSize } from "@/lib/gui-posture";
 
 /**
@@ -40,7 +40,7 @@ import { zoomedHostSize } from "@/lib/gui-posture";
  *   status document's `wm_hint` install line (fetched ONCE per bare
  *   transition, the reason-fetch grammar), a Copy of the line, the empty
  *   state's Restart supervisor action, and a per-viewer dismiss
- *   (`runkit-gui-wm-strip-dismissed`, cleared whenever `wm` turns non-empty).
+ *   (`hexokit-gui-wm-strip-dismissed`, cleared whenever `wm` turns non-empty).
  * - **Connection lifecycle**: connect/disconnect report through
  *   `onConnectionChange` (the top-bar dot). An RFB disconnect while
  *   `reachable` stays true re-dials on a 1s→2s→4s→8s backoff (reset on
@@ -99,18 +99,14 @@ import { zoomedHostSize } from "@/lib/gui-posture";
  *   path; every key rides `rfb.sendKey` through a ref-bound callback — a
  *   no-op without a live RFB. Its visibility is the per-viewer
  *   `rk-gui-keybar` posture (the `keyBarVisible` prop).
- * - **Toolbar pill**: a `GuiToolbar` (gui-toolbar.tsx) mounts in the canvas
- *   state for EVERY viewer (only the credentials prompt suppresses it); the
- *   reveal differs by pointer kind — coarse viewers and fullscreen start
- *   shown, a fine-pointer non-fullscreen viewer starts hidden and appears
- *   on a pointermove within TOOLBAR_REVEAL_EDGE_PX of the wrapper's top
- *   edge (fullscreen or not) or on a tap. Entering fullscreen bumps the
- *   `revealSignal` counter so the always-mounted pill shows on entry. The
- *   pill hides 3 s after the last reveal or interaction, suspended while
- *   one of its menus is open. It consumes the `guiActions` prop — the same
- *   built `GUI:` palette list app.tsx feeds the palette — firing rows by
- *   id; a ResizeObserver on the wrapper feeds it `wrapperWidth` for the
- *   overflow fold.
+ * - **Header fold**: the session controls live in the tile header as a
+ *   measured priority fold (components/gui-toolbar.tsx, mounted by
+ *   SurfaceLayout's gui branch, NOT here) — nothing overlays the
+ *   framebuffer. The fullscreen verb (app.tsx's guiFullscreen) targets the
+ *   TILE element, so the header travels into fullscreen and serves it; this
+ *   component only reports the flip (onFullscreenChange, containment-checked
+ *   against `rootRef`, which is attached to both the canvas and the
+ *   empty-state root).
  * - **HiDPI**: with `hidpi` on (`rk-gui-hidpi`) the sized host's CSS size
  *   divides by `window.devicePixelRatio` (zoomedHostSize), so a 100% zoom
  *   maps one framebuffer pixel to one device pixel — crisp 1:1 on a Retina
@@ -123,14 +119,25 @@ import { zoomedHostSize } from "@/lib/gui-posture";
  *   WHEEL_STEP_THRESHOLD of Ctrl+wheel deltaY (lib/zoom-gesture.ts createWheelAccumulator) (mac trackpad pinch
  *   arrives as ctrl+wheel) and swallows the event so neither the browser's
  *   page zoom nor noVNC's wheel handler sees it; a wheel without Ctrl passes
- *   to noVNC untouched.
+ *   to noVNC untouched. With the capture latch set, a ctrl-wheel is the
+ *   guest's instead: default-prevented (no page zoom) but not stopped, it
+ *   passes to noVNC (which sends the scroll buttons) while rk holds
+ *   Control_L in the guest, released PINCH_CTRL_RELEASE_MS
+ *   after the gesture's last event — unless a held ⌘ or a physical Control
+ *   already holds it.
  * - **Chord gate**: a capture-phase keydown on the canvas wrapper intercepts
  *   registry chords (`shouldReclaimChord`, bound to kind "gui") BEFORE
  *   noVNC's canvas-attached handler sees them and re-dispatches a synthetic
  *   bubbling KeyboardEvent on the parent document so rk's window-level
  *   dispatcher handles the chord (the code-surface grammar — the dispatcher
  *   listens in the bubble phase, so a plain stopPropagation would eat the
- *   chord). Every other key reaches the guest. No steal guard: noVNC grabs
+ *   chord). Every other key reaches the guest — except that on a Mac with
+ *   the capture latch set, Cmd (and a Shift pressed after it) is held in the
+ *   guest by rk as Control_L/Shift, released on focusout, unlatch, and
+ *   teardown; and ⌘V hands the host clipboard text to the guest before its
+ *   V, so it pastes what was copied on the Mac. A captured pinch's Control_L
+ *   (see the wheel bullet) is released before any other key, a Mac ⌘ aside,
+ *   reaches noVNC. No steal guard: noVNC grabs
  *   focus only on click (`focusOnClick`), never programmatically.
  * - **Stats overlay**: the per-viewer `statsVisible` posture
  *   (`rk-gui-stats-visible`) mounts `GuiStatsOverlay` (gui-stats-overlay.tsx)
@@ -162,6 +169,10 @@ const COPIED_FEEDBACK_MS = 1_500;
 
 /** How long the corner zoom badge stays visible after a zoom change. */
 const ZOOM_BADGE_MS = 1_500;
+
+/** Idle gap after the last captured ctrl-wheel before rk releases the
+ *  Control_L it pressed for the pinch (pinch events arrive every ~16 ms). */
+const PINCH_CTRL_RELEASE_MS = 150;
 
 /** Fine-pointer displacement (px) before a held press becomes a pan drag
  *  instead of a replayed click. */
@@ -204,9 +215,6 @@ interface GuiSurfaceProps {
   focused: boolean;
   /** Coarse pointer — never drives resize; the pan/trackpad layers key on it. */
   coarsePointer: boolean;
-  /** The built `GUI:` palette list app.tsx feeds the palette — the toolbar
-   *  pill mirrors it by row id (Constitution V). */
-  guiActions: GuiPaletteAction[];
   /** Per-viewer RFB quality posture (localStorage `rk-gui-quality`, owned by
    *  app.tsx) — the named preset mapped onto `qualityLevel`/`compressionLevel`. */
   quality: GuiQuality;
@@ -223,23 +231,26 @@ interface GuiSurfaceProps {
   /** Zoom-change seam (chords, Ctrl+wheel); app.tsx owns persistence. */
   onZoomChange: (z: GuiZoom) => void;
   /** Pointer-mode seam (app.tsx owns persistence); the palette rows and the
-   *  pill's ⌖ chip fire it through `guiActions`. */
+   *  header fold's ⌖ panel row fire it. */
   onPointerModeChange: (m: GuiPointerMode) => void;
   /** HiDPI posture (`rk-gui-hidpi`): divides the percentage-zoom host CSS size
    *  by `devicePixelRatio` — rendering only, never server-facing. */
   hidpi: boolean;
   /** Key-bar visibility posture (`rk-gui-keybar`). */
   keyBarVisible: boolean;
-  /** Key-bar visibility seam (the pill's ⌨ chip fires it through `guiActions`). */
+  /** Key-bar visibility seam (the ⚙ panel's ⌨ row fires it, by palette id). */
   onKeyBarVisibleChange: (visible: boolean) => void;
-  /** Quality preset seam; app.tsx owns persistence (the pill's ◐ fires it
-   *  through `guiActions`). */
+  /** Quality preset seam; app.tsx owns persistence (the fold's ◐ chip fires
+   *  it, by palette id). */
   onQualityChange: (q: GuiQuality) => void;
-  /** Stats overlay visibility seam; app.tsx owns persistence (the pill's ∿
-   *  fires it through `guiActions`). */
+  /** Stats overlay visibility seam; app.tsx owns persistence (the fold's ∿
+   *  fires it, by palette id). */
   onStatsVisibleChange: (visible: boolean) => void;
-  /** The fullscreen toggle verb (app.tsx's guiFullscreen — exits when fullscreen). */
-  onFullscreen: () => void;
+  /** Fullscreen report — the fullscreen verb (app.tsx's guiFullscreen) targets
+   *  the TILE, so this surface tracks `fullscreenchange` by containment and
+   *  reports flips up; SurfaceLayout latches the header's ⤢ and suppresses the
+   *  layout verbs while it lasts. */
+  onFullscreenChange?: (fullscreen: boolean) => void;
   /** Viewer-local resize lock (localStorage `rk-gui-lock`). */
   resizeLocked: boolean;
   /** RFB connection report — the top-bar toggle dot (R6). */
@@ -249,6 +260,9 @@ interface GuiSurfaceProps {
   /** Registry-chord predicate bound to kind "gui" (built in app.tsx from
    *  `hasReclaimableMatch`). Absent ⇒ no reclaim. */
   shouldReclaimChord?: (e: KeyboardEvent) => boolean;
+  /** The per-viewer keyboard-capture latch (`rk-gui-capture`, owned by
+   *  app.tsx). On a Mac it turns the Cmd modifier into Control_L on the wire. */
+  capture?: boolean;
   /** POST /api/gui/host/restart (via app.tsx); a 409 surfaces as
    *  `{ ok: false, disabled: true }` so the empty state can render
    *  "gui turned off" instead of an error. */
@@ -258,12 +272,27 @@ interface GuiSurfaceProps {
   commandsRef?: { current: GuiSurfaceCommands | null };
 }
 
+// Keys rk itself holds down in the guest during a captured Cmd, keysym by
+// guest code: Cmd as Control_L, plus a Shift pressed after Cmd (noVNC taps
+// any key pressed while meta is held, which would drop Shift from the chord).
+type HeldKeys = Map<string, number>;
+
+function guestHold(code: string): [code: string, keysym: number] | null {
+  if (code === "MetaLeft" || code === "MetaRight") return ["ControlLeft", KEYSYM_CONTROL_L];
+  if (code === "ShiftLeft" || code === "ShiftRight") return [code, KEYSYM_SHIFT_L];
+  return null;
+}
+
+function releaseHeld(rfb: RFB | null, held: HeldKeys) {
+  for (const [code, keysym] of held) rfb?.sendKey(keysym, code, false);
+  held.clear();
+}
+
 export default function GuiSurface({
   gui,
   visible,
   focused,
   coarsePointer,
-  guiActions,
   quality,
   statsVisible,
   zoom,
@@ -275,11 +304,12 @@ export default function GuiSurface({
   onKeyBarVisibleChange,
   onQualityChange,
   onStatsVisibleChange,
-  onFullscreen,
+  onFullscreenChange,
   resizeLocked,
   onConnectionChange,
   onInteract,
   shouldReclaimChord,
+  capture = false,
   onRestart,
   onOpenLogs,
   commandsRef,
@@ -328,16 +358,11 @@ export default function GuiSurface({
   const [badge, setBadge] = useState<GuiZoom | null>(null);
   const badgeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastZoomRef = useRef(zoom);
-  // Fullscreen is tracked from the DOM (the verb is app.tsx's): this wrapper
-  // is the element the verb requests fullscreen on.
-  const [fullscreen, setFullscreen] = useState(false);
-  // The toolbar pill's reveal signal — a counter bumped by a tap on the tile
-  // (pointerdown capture below), by a pointermove near the top edge, and on
-  // fullscreen entry; GuiToolbar owns the show/auto-hide machine.
-  const [revealSignal, setRevealSignal] = useState(0);
-  // The wrapper's measured width — the pill's overflow fold and the
-  // resolution chip's short label key on it (never the viewport).
-  const [wrapperWidth, setWrapperWidth] = useState(0);
+  // Fullscreen flips arrive only as DOM events (the verb is app.tsx's): the
+  // TILE is the fullscreen element, so this surface reports containment flips
+  // up (the header's ⤢ latch + layout-verb suppression live in SurfaceLayout).
+  // Tracked from the DOM, covering both the canvas and the empty-state root.
+  const rootRef = useRef<HTMLDivElement | null>(null);
   // An in-flight fine-pointer pan drag; its window-level listeners' remover.
   const panCleanupRef = useRef<(() => void) | null>(null);
   // Reentrancy guard for the replayed click (it bubbles through this
@@ -360,8 +385,40 @@ export default function GuiSurface({
   onZoomChangeRef.current = onZoomChange;
   const onInteractRef = useRef(onInteract);
   onInteractRef.current = onInteract;
+  const onFullscreenChangeRef = useRef(onFullscreenChange);
+  onFullscreenChangeRef.current = onFullscreenChange;
   const reclaimRef = useRef(shouldReclaimChord);
   reclaimRef.current = shouldReclaimChord;
+  const captureRef = useRef(capture);
+  captureRef.current = capture;
+  const heldRef = useRef<HeldKeys>(new Map());
+  // A captured pinch's Control_L lives in heldRef under ControlLeft (so every
+  // releaseHeld path covers it); pinchOwnsCtrlRef says the pinch, not a held
+  // ⌘, put it there — only then may the idle timer release it.
+  const pinchOwnsCtrlRef = useRef(false);
+  const pinchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Physical Control keys down on the viewer — noVNC already holds them in
+  // the guest, so a pinch must neither press nor release Control over them.
+  const physicalCtrlRef = useRef(new Set<string>());
+  const yieldPinchCtrl = () => {
+    if (pinchTimerRef.current) clearTimeout(pinchTimerRef.current);
+    pinchTimerRef.current = null;
+    const owned = pinchOwnsCtrlRef.current;
+    pinchOwnsCtrlRef.current = false;
+    return owned;
+  };
+  const releasePinchCtrl = () => {
+    if (yieldPinchCtrl() && heldRef.current.delete("ControlLeft")) {
+      rfbRef.current?.sendKey(KEYSYM_CONTROL_L, "ControlLeft", false);
+    }
+  };
+
+  useEffect(() => {
+    if (!capture) {
+      yieldPinchCtrl();
+      releaseHeld(rfbRef.current, heldRef.current);
+    }
+  }, [capture]);
 
   // D7: only the focused fine-pointer viewer on an unlocked host (neither the
   // viewer-local pin nor `rk gui lock` set) whose host setting is `auto`
@@ -409,33 +466,18 @@ export default function GuiSurface({
   }, []);
 
   // Fullscreen flips arrive only as DOM events (the verb is a callback, Esc
-  // bypasses it entirely) — track whether THIS wrapper is the fullscreen
-  // element. Entering fullscreen bumps the pill's reveal signal so the
-  // always-mounted pill shows on entry (it no longer remounts).
+  // bypasses it entirely). The fullscreen element is the TILE — an ANCESTOR
+  // of this surface — so the check is containment against the root ref
+  // (attached to both the canvas and the empty-state root), never identity.
   useEffect(() => {
     const onFsChange = () => {
-      const isFullscreen = document.fullscreenElement === wrapperRef.current;
-      setFullscreen(isFullscreen);
-      if (isFullscreen) setRevealSignal((n) => n + 1);
+      const root = rootRef.current;
+      onFullscreenChangeRef.current?.(
+        root !== null && (document.fullscreenElement?.contains(root) ?? false),
+      );
     };
     document.addEventListener("fullscreenchange", onFsChange);
     return () => document.removeEventListener("fullscreenchange", onFsChange);
-  }, []);
-
-  // The wrapper width for the pill's overflow fold — a ResizeObserver where
-  // it exists (jsdom has none: the seed stays the initial rect), seeded from
-  // the layout rect.
-  useEffect(() => {
-    const el = wrapperRef.current;
-    if (!el) return;
-    setWrapperWidth(el.getBoundingClientRect().width);
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver((entries) => {
-      const entry = entries[0];
-      if (entry) setWrapperWidth(entry.contentRect.width);
-    });
-    observer.observe(el);
-    return () => observer.disconnect();
   }, []);
 
   // The 15s hidden-disconnect rule: invisible starts the budget, visible
@@ -486,6 +528,7 @@ export default function GuiSurface({
       onConnectionChangeRef.current(true);
     };
     const onDisconnect = () => {
+      heldRef.current.clear();
       setConnected(false);
       onConnectionChangeRef.current(false);
       if (!wantConnectionRef.current) return;
@@ -523,6 +566,7 @@ export default function GuiSurface({
       rfb.removeEventListener("clipboard", onClipboard);
       rfb.removeEventListener("credentialsrequired", onCredentials);
       rfb.removeEventListener("securityfailure", onSecurityFailure);
+      releaseHeld(rfb, heldRef.current);
       rfb.disconnect();
       rfbRef.current = null;
       hostEl.replaceChildren();
@@ -609,9 +653,11 @@ export default function GuiSurface({
   }, []);
 
   // Ctrl+wheel zoom — a NATIVE capture-phase non-passive listener (React
-  // attaches wheel passively, where preventDefault is ignored). The event is
-  // swallowed before noVNC's canvas wheel handler or the browser's page zoom
-  // can see it; a wheel without Ctrl passes through untouched. The delta→step
+  // attaches wheel passively, where preventDefault is ignored). Released, the
+  // event is swallowed before noVNC's canvas wheel handler or the browser's
+  // page zoom can see it; captured, it is only default-prevented and goes on
+  // to noVNC as the guest's Ctrl+scroll; a wheel without Ctrl passes through
+  // untouched. The delta→step
   // reduction (sub-threshold deltas — mac trackpad pinch — accumulate into
   // single steps; a direction flip drops the leftover) is the shared
   // zoom-gesture accumulator; the ladder itself is stepGuiZoom.
@@ -621,6 +667,27 @@ export default function GuiSurface({
     const accumulate = createWheelAccumulator();
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey) return;
+      if (captureRef.current) {
+        // Captured: the pinch is the guest's Ctrl+scroll zoom. A trackpad
+        // pinch carries ctrlKey with no Control keydown, so rk holds
+        // Control_L in the guest while noVNC's own wheel handler sends the
+        // scroll buttons. preventDefault stays rk's: noVNC blocks page zoom
+        // only when connected, not view-only, and over the canvas, and it
+        // ignores defaultPrevented, so the scroll still goes through.
+        e.preventDefault();
+        const rfb = rfbRef.current;
+        const held = heldRef.current;
+        if (!rfb) return;
+        if (!held.has("ControlLeft") && physicalCtrlRef.current.size === 0) {
+          rfb.sendKey(KEYSYM_CONTROL_L, "ControlLeft", true);
+          held.set("ControlLeft", KEYSYM_CONTROL_L);
+          pinchOwnsCtrlRef.current = true;
+        }
+        if (!pinchOwnsCtrlRef.current) return;
+        if (pinchTimerRef.current) clearTimeout(pinchTimerRef.current);
+        pinchTimerRef.current = setTimeout(releasePinchCtrl, PINCH_CTRL_RELEASE_MS);
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
       let steps = accumulate(e.deltaY);
@@ -636,7 +703,11 @@ export default function GuiSurface({
       if (z !== propsRef.current.zoom) onZoomChangeRef.current(z);
     };
     el.addEventListener("wheel", onWheel, { capture: true, passive: false });
-    return () => el.removeEventListener("wheel", onWheel, { capture: true });
+    return () => {
+      el.removeEventListener("wheel", onWheel, { capture: true });
+      // A held pinch Control stays in heldRef for the teardown/blur release.
+      yieldPinchCtrl();
+    };
     // The wrapper exists only in the canvas branch — re-attach on a branch
     // switch (the empty state renders no wrapper).
   }, [enabled, reachable, credEscaped]);
@@ -903,6 +974,7 @@ export default function GuiSurface({
   if (!reachable || credEscaped) {
     return (
       <div
+        ref={rootRef}
         data-testid="gui-surface-empty"
         className="flex-1 min-h-0 flex flex-col items-center justify-center gap-2 text-text-secondary text-xs font-mono select-none"
       >
@@ -957,19 +1029,14 @@ export default function GuiSurface({
 
   return (
     <div
-      ref={wrapperRef}
+      ref={(el) => {
+        wrapperRef.current = el;
+        rootRef.current = el;
+      }}
       data-testid="gui-surface-canvas"
       className="flex-1 min-h-0 relative overflow-hidden flex flex-col"
       onPointerDownCapture={() => {
         onInteractRef.current?.();
-        // A tap anywhere on the tile reveals the toolbar pill.
-        setRevealSignal((n) => n + 1);
-      }}
-      onPointerMove={(e) => {
-        // Top-edge reveal: hover near the wrapper's top edge shows the pill
-        // for every viewer (fullscreen or not).
-        const top = wrapperRef.current?.getBoundingClientRect().top ?? 0;
-        if (e.clientY - top <= TOOLBAR_REVEAL_EDGE_PX) setRevealSignal((n) => n + 1);
       }}
       onMouseDownCapture={(e) => {
         // Fine-pointer pan: a zoomed left-press inside the noVNC host subtree
@@ -984,7 +1051,55 @@ export default function GuiSurface({
       }}
       onKeyDownCapture={(e) => {
         onInteractRef.current?.();
-        if (!reclaimRef.current?.(e.nativeEvent)) return;
+        if (e.code === "ControlLeft" || e.code === "ControlRight") physicalCtrlRef.current.add(e.code);
+        // Any key but a Mac ⌘ (which takes the pinch's Control_L over below)
+        // ends the pinch's hold first, so the key never lands as Ctrl+key and a
+        // physical Control re-presses through noVNC after this release.
+        const macCmd = (e.code === "MetaLeft" || e.code === "MetaRight") && detectPlatform() === "mac";
+        if (!macCmd) releasePinchCtrl();
+        if (!reclaimRef.current?.(e.nativeEvent)) {
+          // noVNC maps Cmd to Alt_L on macOS; while captured the guest gets
+          // Control_L instead, and noVNC's meta-held press+release of the
+          // next key then lands as Ctrl+key.
+          const hold = captureRef.current && detectPlatform() === "mac" ? guestHold(e.code) : null;
+          const rfbNow = rfbRef.current;
+          if (e.code === "KeyV" && heldRef.current.has("ControlLeft") && rfbNow && navigator.clipboard?.readText) {
+            // ⌘V pastes the HOST clipboard: the guest only knows it once rk
+            // hands it over, so V waits for the text, then follows it down
+            // the same socket. An unreadable clipboard still sends the V.
+            e.preventDefault();
+            e.stopPropagation();
+            void navigator.clipboard
+              .readText()
+              .then((text) => {
+                if (text) rfbNow.clipboardPasteFrom(text);
+              })
+              .catch(() => {})
+              .then(() => {
+                // ⌘ may be up already (a quick tap, or a permission prompt).
+                // ponytail: a Shift released by then is dropped (⌘⇧V lands as Ctrl+V).
+                const ctrlHeld = heldRef.current.has("ControlLeft");
+                if (!ctrlHeld) rfbNow.sendKey(KEYSYM_CONTROL_L, "ControlLeft", true);
+                rfbNow.sendKey(keysymForChar("v"), "KeyV");
+                if (!ctrlHeld) rfbNow.sendKey(KEYSYM_CONTROL_L, "ControlLeft", false);
+              });
+            return;
+          }
+          if (!hold) return;
+          const [code, keysym] = hold;
+          const held = heldRef.current;
+          // A Shift pressed before Cmd is an ordinary held key — noVNC's.
+          if (code !== "ControlLeft" && !held.has("ControlLeft")) return;
+          e.preventDefault();
+          e.stopPropagation();
+          // A ⌘ pressed mid-pinch takes over the pinch's Control_L; its keyup releases it.
+          if (code === "ControlLeft") yieldPinchCtrl();
+          const rfb = rfbRef.current;
+          if (e.repeat || held.has(code) || !rfb) return;
+          rfb.sendKey(keysym, code, true);
+          held.set(code, keysym);
+          return;
+        }
         // noVNC's Keyboard listens on the canvas (a descendant) — stop the
         // event before it descends, then re-dispatch on the parent document:
         // rk's keybinding dispatcher listens at window in the BUBBLE phase,
@@ -1002,6 +1117,23 @@ export default function GuiSurface({
             bubbles: true,
           }),
         );
+      }}
+      onKeyUpCapture={(e) => {
+        physicalCtrlRef.current.delete(e.code);
+        const hold = guestHold(e.code);
+        if (!hold || !heldRef.current.has(hold[0])) return;
+        e.preventDefault();
+        e.stopPropagation();
+        heldRef.current.delete(hold[0]);
+        rfbRef.current?.sendKey(hold[1], hold[0], false);
+      }}
+      onBlur={(e) => {
+        // macOS never delivers the Cmd keyup once focus leaves (⌘Tab, a click
+        // elsewhere), so a held Control_L would stay down in the guest.
+        if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+        physicalCtrlRef.current.clear();
+        yieldPinchCtrl();
+        releaseHeld(rfbRef.current, heldRef.current);
       }}
     >
       {bare && !wmStripDismissed ? (
@@ -1058,7 +1190,7 @@ export default function GuiSurface({
       {/* The coarse-pointer key bar docks under the canvas as a flex sibling
           (the fit subtracts its height); sendKey rides the live RFB and is a
           no-op without one. `keyBarVisible` is the `rk-gui-keybar` posture —
-          the toolbar pill's ⌨ chip toggles it. */}
+          the ⚙ panel's ⌨ row toggles it. */}
       {coarsePointer && keyBarVisible && !credentials ? (
         <GuiKeyBar
           sendKey={(keysym, code, down) => {
@@ -1078,30 +1210,10 @@ export default function GuiSurface({
           }}
         />
       ) : null}
-      {/* The session toolbar pill: mounted for EVERY canvas-state viewer
-          (the credentials prompt suppresses it); only the reveal differs by
-          pointer kind. Every chip and menu row fires a row of `guiActions`
-          by id — the same array the palette renders; the trackpad layer
-          passes its touches through (it is chrome, per CHROME_SELECTOR). */}
-      {!credentials ? (
-        <GuiToolbar
-          actions={guiActions}
-          zoom={zoom}
-          pointerMode={pointerMode}
-          coarsePointer={coarsePointer}
-          fullscreen={fullscreen}
-          keyBarVisible={keyBarVisible}
-          quality={quality}
-          statsVisible={statsVisible}
-          connected={connected}
-          geometry={gui.geometry}
-          width={gui.width}
-          height={gui.height}
-          locked={gui.locked}
-          wrapperWidth={wrapperWidth}
-          revealSignal={revealSignal}
-        />
-      ) : null}
+      {/* The session controls live in the tile header's measured fold
+          (gui-toolbar.tsx, SurfaceLayout's gui branch) — nothing overlays
+          the framebuffer. The fullscreen verb targets the TILE, so the
+          header travels into fullscreen and serves it too. */}
       {/* The zoom badge cedes the corner to the stats overlay while it is
           visible — same classes, and the overlay's zoom segment is live. */}
       {!statsVisible && badge !== null ? (

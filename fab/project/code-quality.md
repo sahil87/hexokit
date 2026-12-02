@@ -6,8 +6,10 @@
 - Follow existing project patterns unless there's compelling reason to deviate
 - Prefer composition over inheritance
 - **Go backend**: Use `exec.CommandContext` with timeouts for all subprocess calls — never shell strings
+- **Go backend**: A new closed set is a named type with constants and a `Parse` function, never a bare string; setters take the type.
 - **Frontend**: Type narrowing over type assertions — prefer `if` guards and discriminated unions over `as` casts
-- Derive state from tmux + filesystem — no in-memory caches unless explicitly justified by performance measurement
+- Disposable daemon (Constitution II) — in-memory state MAY serve reads, but writes are durable (tmux/filesystem) before acknowledgement and the in-memory copy yields to external changes; never write-behind
+- User-visible UI changes ship with a `just demo` recording attached to the PR (Constitution § PR Evidence) — a shell recording (spec under `app/desktop/tests/demo/`) for desktop-shell changes
 - New features and bug fixes MUST include tests covering the added/changed behavior
 - UI changes SHOULD include Playwright e2e tests where possible
 
@@ -27,7 +29,8 @@
 
 Before considering a change complete, run these gates in order:
 
-1. **Go tests** — `cd app/backend && go test ./...`
+0. **Go lint** — `just lint` (golangci-lint pinned in `scripts/lint.sh`, config `app/backend/.golangci.yml`)
+1. **Go tests** — `cd app/backend && go test ./...` (CI runs the whole backend suite under `-race` via `just test-backend-race`)
 2. **Frontend type check** — `cd app/frontend && npx tsc --noEmit`
 3. **Smoke check** — `just test` (runs backend + frontend + e2e tests)
 4. **Production build** — `just build`

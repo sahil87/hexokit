@@ -1,21 +1,26 @@
-// Package settings owns the run-kit preference store at
-// ~/.config/run-kit/config.yaml — the single registry-driven settings
+// Package settings owns the hexokit preference store at
+// ~/.config/hexokit/config.yaml — the single registry-driven settings
 // surface.
 //
 // Override order: code default < config.yaml < env < CLI flag. Env forms
 // exist ONLY for deployment-bootstrap keys (RK_PORT, RK_HOST,
-// RK_CODE_SERVER_PORT); the only other env reads are the undocumented
-// per-process escapes RK_TMUX_CONF, LOG_LEVEL, and RK_CONFIG_DIR (below),
-// which win over their config.yaml keys but are never user-facing.
+// RK_CODE_SERVER_PORT); the daemon port is the one bootstrap binding that is
+// also a config.yaml key here (the `port` entry — RK_PORT still wins over
+// it). RK_HOST and RK_CODE_SERVER_PORT stay env-only. The only other env
+// reads are the undocumented per-process escapes RK_TMUX_CONF, LOG_LEVEL, and
+// RK_CONFIG_DIR (below), which win over their config.yaml keys but are never
+// user-facing.
 //
-// The config root is fixed at $HOME/.config/run-kit — never
-// $XDG_CONFIG_HOME, never os.UserConfigDir: rk runs as daemon + CLI +
-// agents-in-panes, and an env-dependent path would silently fork which file
-// each context reads. Only $HOME moves the root, with one test-only
-// carve-out: RK_CONFIG_DIR (ConfigDirEnv) relocates the root verbatim so the
-// e2e harness can isolate per-run config state — the same class of
-// in-package, unset-means-production-identical escape as RK_SERVER_ALLOWLIST
-// and RK_TMUX_CONF, never user-facing deployment configuration.
+// The config root is fixed under $HOME/.config — never $XDG_CONFIG_HOME,
+// never os.UserConfigDir: rk runs as daemon + CLI + agents-in-panes, and an
+// env-dependent path would silently fork which file each context reads. Only
+// $HOME moves the root, with one test-only carve-out: RK_CONFIG_DIR
+// (ConfigDirEnv) relocates the root verbatim so the e2e harness can isolate
+// per-run config state — the same class of in-package,
+// unset-means-production-identical escape as RK_SERVER_ALLOWLIST and
+// RK_TMUX_CONF, never user-facing deployment configuration. The home dir name
+// itself resolves through internal/apphome (hexokit, dual-reading the legacy
+// run-kit dir on the skip-release path).
 package settings
 
 import (
@@ -24,32 +29,51 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
+	"rk/internal/apphome"
 	"rk/internal/gui"
+	"rk/internal/openaimcp"
+	"rk/internal/portpolicy"
 	"rk/internal/validate"
 )
 
-// Settings holds user preferences persisted at ~/.config/run-kit/config.yaml
+// Settings holds user preferences persisted at ~/.config/hexokit/config.yaml
 // (a legacy ~/.rk/settings.yaml is fallback-read and migrated on first save).
 type Settings struct {
 	Theme      string
 	ThemeDark  string
 	ThemeLight string
-	// InstanceColor is the per-instance accent color ("host color") — a color
-	// value descriptor ("4" for a single ANSI index, "1+3" for a two-hue
-	// blend). Scalar (one color per instance), unlike the ServerColors map.
-	// Empty means "no explicit color set" — the frontend falls back to a
-	// hostname-hash default. Stored as a string so a blend can round-trip;
-	// reads tolerate a legacy bare integer (normalized on load).
+	// InstanceColor is the per-instance accent color ("host color") — one of
+	// the fixed, theme-independent palette cells written as "{hue}-{step}"
+	// (e.g. "blue-2", configs/host-colors.json), or a legacy alias kept
+	// readable (family names with -light/-dark shades, numeric ANSI or "1+3"
+	// blend descriptors) that the frontend maps onto a cell. Scalar (one color
+	// per instance), unlike the ServerColors map. Empty means "no explicit
+	// color set": a browser shows no accent, and the desktop app assigns one
+	// random cell through the set-if-unset init write. Reads tolerate a legacy
+	// bare integer (normalized on load).
 	InstanceColor string
 	// SSHHost is the verbatim SSH destination remote clients use to reach this
 	// host — an alias from the client's ~/.ssh/config or a `user@host` form.
 	// Empty means "unset": /api/health then omits sshHost (this key is the
 	// only ssh-host surface — no env form exists). Scalar, like InstanceColor.
 	SSHHost string
+	// Port is the daemon listen port pinned in config.yaml. 0 means "unset":
+	// the effective port falls back to the code default (portpolicy.DaemonDefault).
+	// RK_PORT, when set to a valid port, wins over this key. Read at serve
+	// startup (and by every CLI that resolves the origin), so a change applies
+	// on the next daemon restart.
+	Port int
+	// PortPinNote records that the file carried the migration's pin comment
+	// (PortPinComment) above the port key, so serialize re-emits it. Any
+	// registry write to port clears the flag: a user-chosen port is no longer
+	// the migration pin.
+	PortPinNote bool
 	// InstanceName is the display-name override for this run-kit instance.
 	// Empty means "unset": display surfaces derive the name from os.Hostname()
 	// (via /api/health `hostname`). Scalar, like InstanceColor.
@@ -60,7 +84,7 @@ type Settings struct {
 	ServerColors map[string]string
 	// ServerFlairs is server name → flair token — the flair decoration on the
 	// server's sidebar surfaces (group header, SERVER tile). A closed set
-	// (validate.FlairValues, the single universal vocabulary); reads drop
+	// (validate.Flair, the single universal vocabulary); reads drop
 	// anything outside it.
 	ServerFlairs map[string]string
 	// BoardOrder is the user-defined display order of board names; rank = slice
@@ -68,6 +92,12 @@ type Settings struct {
 	// (the sort itself lives at the API layer — this package only persists the
 	// list). nil when no order has been set (legacy files / never reordered).
 	BoardOrder []string
+	// RiffPresets is the USER tier of rk riff presets only: riff preset name → skill
+	// invocation ("" = a bare agent). The built-ins live in BuiltinRiffPresets
+	// (the code tier), not in this map — a user entry matching a built-in's name
+	// overrides it, any other name is an addition. RiffPresets(Settings) is the
+	// merged view every read site uses. nil at default so the section omits.
+	RiffPresets map[string]string
 	// AutoName arms the auto-name-on-idle trigger: on a window's busy→idle
 	// transition the server's operator window is handed a fix-tab-name request.
 	// Strictly opt-in (default false — the trigger injects prompts into the
@@ -78,6 +108,11 @@ type Settings struct {
 	// default; read by the ticker at every iteration, so a flip takes effect
 	// without a daemon restart.
 	CronTicker bool
+	// EasterEggs shows the screen-break Easter eggs' AUTOMATIC occasions (the
+	// fist when the viewed tab's PR merges, the eye when an update chip lights).
+	// On by default. Read by the frontend on page load and applied live in the
+	// browser that flips it; the palette's explicit Easter egg entries ignore it.
+	EasterEggs bool
 	// GUIEnabled turns the GUI surface on: the daemon runs the host desktop
 	// (the rk-gui sibling session) and the UI shows the 4th tile toggle.
 	// Strictly opt-in (default false) — no code path other than an explicit
@@ -91,11 +126,32 @@ type Settings struct {
 	// follow the focused desktop viewer's tile. Applies live via RandR when
 	// the display is reachable.
 	GUIGeometry string
+	// OpenAIMCPEnabled turns the ChatGPT connector on: the daemon runs OpenAI's
+	// tunnel-client (the rk-openai-mcp sibling session) so ChatGPT reaches
+	// /mcp through an outbound-only tunnel. Strictly opt-in (default false);
+	// a settings POST applies the flip live (docs/specs/openai-mcp.md).
+	OpenAIMCPEnabled bool
+	// OpenAIMCPTunnelID is the OpenAI tunnel the connector polls, as shown on
+	// platform.openai.com. Empty leaves the connector unconfigured. The
+	// runtime API key is deliberately not a setting: it lives in a 0600 file
+	// in the state home (openaimcp.KeyPath).
+	OpenAIMCPTunnelID string
 	// TmuxConf is the path to the tmux.conf rk passes to tmux. Empty means
 	// "unset": tmux resolution falls back to its built-in default. The user
 	// owns the file — rk performs no ensure/refresh on it. Read at tmux
 	// command construction, so a change applies on the next daemon restart.
 	TmuxConf string
+	// OperatorMergeMode is the merge mode `rk operator autopilot queue` stamps
+	// on a new queue when no --mode flag is given: it shapes how each item is
+	// spawned and is the operator's merge authority. An out-of-set value read
+	// from a hand-edited file is kept verbatim so the queue verb can refuse it
+	// by name; writes through the registry are validated.
+	OperatorMergeMode string
+	// OperatorPRHooks lists the GitHub repositories (owner/name) whose PR
+	// events the operator receives as triggers through `gh webhook forward`.
+	// Empty (the default) turns the feature off. Entries are validated on
+	// parse and apply and duplicates collapse, first order kept.
+	OperatorPRHooks []string
 	// LogLevel is the daemon log verbosity: "info" or "debug". Read at serve
 	// startup (the LOG_LEVEL env escape wins when set), so a change applies on
 	// the next daemon restart.
@@ -109,9 +165,30 @@ func Default() Settings {
 		ThemeDark:   "default-dark",
 		ThemeLight:  "default-light",
 		CronTicker:  true,
+		EasterEggs:  true,
 		GUIGeometry: gui.GeometryDefault,
 		LogLevel:    "info",
+
+		OperatorMergeMode: DefaultOperatorMergeMode,
 	}
+}
+
+// DefaultOperatorMergeMode is the merge mode a queue gets when neither a flag
+// nor the setting names one.
+const DefaultOperatorMergeMode = "cherry-pick-ladder"
+
+// OperatorMergeModes is the closed set of operator.merge_mode values. It
+// mirrors operator.MergeModes (settings cannot import operator: tmux imports
+// settings), and a test pins the two together.
+var OperatorMergeModes = []string{"cherry-pick-ladder", "stacked-prs", "merge-auto"}
+
+func validateOperatorMergeMode(value string) string {
+	for _, m := range OperatorMergeModes {
+		if m == value {
+			return ""
+		}
+	}
+	return "operator.merge_mode must be one of: " + strings.Join(OperatorMergeModes, ", ")
 }
 
 // ConfigDirEnv is the test-isolation env var that relocates the config root.
@@ -120,26 +197,38 @@ func Default() Settings {
 // never a user-facing deployment key.
 const ConfigDirEnv = "RK_CONFIG_DIR"
 
-// Dir returns the config root: the fixed $HOME/.config/run-kit/, unless the
-// test-only RK_CONFIG_DIR override is set (see ConfigDirEnv and the package
-// doc comment). The only other environment input is $HOME.
+// minPort/maxPort bound the valid TCP port range accepted by the port key's
+// parse and apply hooks.
+const (
+	minPort = 1
+	maxPort = 65535
+)
+
+// PortPinComment is the one-line note the home migration writes directly
+// above a pinned `port:` key. parse recognizes the exact line and sets
+// Settings.PortPinNote so serialize can re-emit it — without the round-trip
+// the comment would vanish on the first whole-file Save.
+const PortPinComment = "# port pinned during the HexoKit rename so remote access keeps working (fresh installs use the new default; see rk doctor)"
+
+// Dir returns the config root: the resolved home under the fixed
+// $HOME/.config (apphome.ConfigDir — the dual-read rule picks the legacy
+// run-kit dir while an install is unmigrated), unless the test-only
+// RK_CONFIG_DIR override is set, which wins over the rule (see ConfigDirEnv
+// and the package doc comment). The only other environment input is $HOME.
 func Dir() (string, error) {
-	if configRootOverridden() {
+	if ConfigRootOverridden() {
 		return os.Getenv(ConfigDirEnv), nil
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(home, ".config", "run-kit"), nil
+	return apphome.ConfigDir()
 }
 
-// configRootOverridden reports whether the RK_CONFIG_DIR test override is
+// ConfigRootOverridden reports whether the RK_CONFIG_DIR test override is
 // active (set to a non-whitespace value). While active, the legacy
 // ~/.rk/settings.yaml fallback-read and migration rename are suppressed too —
 // an isolated run must neither import the developer's real legacy settings
-// nor rename a file in the real $HOME.
-func configRootOverridden() bool {
+// nor rename a file in the real $HOME. The same suppression gates the
+// home migration and the legacy-home virtual port pin.
+func ConfigRootOverridden() bool {
 	return strings.TrimSpace(os.Getenv(ConfigDirEnv)) != ""
 }
 
@@ -164,30 +253,104 @@ func legacySettingsPath() (string, error) {
 	return filepath.Join(home, ".rk", "settings.yaml"), nil
 }
 
+// resolveSource names the settings file Load reads: config.yaml under the
+// config root when it can be opened as a regular file, else the legacy
+// ~/.rk/settings.yaml (skipped under the RK_CONFIG_DIR override), else
+// ("", false). Load and Stamp both go through it so they can never disagree
+// about the source — an unreadable or directory-shaped primary path falls
+// back to the legacy file for BOTH, otherwise Stamp would fingerprint a path
+// Load never parsed and later edits to the real source would go unnoticed.
+func resolveSource() (string, bool) {
+	p, err := configPath()
+	if err != nil {
+		return "", false
+	}
+	if readableFile(p) {
+		return p, true
+	}
+	if ConfigRootOverridden() {
+		return "", false
+	}
+	legacy, lerr := legacySettingsPath()
+	if lerr != nil {
+		return "", false
+	}
+	if readableFile(legacy) {
+		return legacy, true
+	}
+	return "", false
+}
+
+// readableFile reports whether path opens as a regular file — the same
+// condition under which os.ReadFile succeeds, probed without reading it.
+func readableFile(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	return err == nil && fi.Mode().IsRegular()
+}
+
 // Load reads config.yaml from the config root (see Dir) and returns the
 // parsed Settings. When that file is unreadable, it falls back to the legacy
 // ~/.rk/settings.yaml (same format — skipped under the RK_CONFIG_DIR
 // override); when both are absent or unreadable it returns Default().
 func Load() Settings {
-	p, err := configPath()
-	if err != nil {
+	p, ok := resolveSource()
+	if !ok {
 		return Default()
 	}
 	data, err := os.ReadFile(p)
 	if err != nil {
-		if configRootOverridden() {
-			return Default()
-		}
-		legacy, lerr := legacySettingsPath()
-		if lerr != nil {
-			return Default()
-		}
-		data, err = os.ReadFile(legacy)
-		if err != nil {
-			return Default()
-		}
+		return Default()
 	}
 	return parse(string(data))
+}
+
+// ParseBytes runs the config.yaml parser over raw bytes without touching the
+// filesystem or home resolution — the home migration's pin decision reads the
+// legacy file's port this way so the parse rules can never drift.
+func ParseBytes(data []byte) Settings {
+	return parse(string(data))
+}
+
+// Stamp returns a change fingerprint of the settings file Load would read:
+// path + mtime + size of the source resolveSource picks, so the fallback to
+// the legacy file is identical to Load's. An absent or unreadable source
+// yields the stable empty fingerprint, so "no file" never reads as a change.
+// Callers use it as a cheap stat gate to re-parse only when the file changed.
+func Stamp() string {
+	p, ok := resolveSource()
+	if !ok {
+		return ""
+	}
+	fi, err := os.Stat(p)
+	if err != nil {
+		return ""
+	}
+	return stampString(p, fi)
+}
+
+// stampString renders the fingerprint for one stat-ed file.
+func stampString(path string, fi os.FileInfo) string {
+	return fmt.Sprintf("%s:%d:%d", path, fi.ModTime().UnixNano(), fi.Size())
+}
+
+var writeMu sync.Mutex
+
+// Update serializes a read-modify-write against every other registry writer.
+// The callback re-reads durable state under the lock; false skips the save.
+func Update(mutate func(*Settings) (bool, error)) error {
+	writeMu.Lock()
+	defer writeMu.Unlock()
+	current := Load()
+	write, err := mutate(&current)
+	if err != nil || !write {
+		return err
+	}
+	return Save(current)
 }
 
 // Save writes the settings to config.yaml under the config root (see Dir),
@@ -208,7 +371,7 @@ func Save(s Settings) error {
 	if err := os.WriteFile(p, []byte(content), 0644); err != nil {
 		return err
 	}
-	if !configRootOverridden() {
+	if !ConfigRootOverridden() {
 		if legacy, err := legacySettingsPath(); err == nil {
 			_ = os.Rename(legacy, legacy+".migrated")
 		}
@@ -318,20 +481,20 @@ var registry = []registryEntry{
 	},
 	{
 		key: "instance_color", kind: "color", def: "",
-		desc:     "Per-instance accent color descriptor (\"4\" for one ANSI index, \"1+3\" for a two-hue blend).",
+		desc:     "Fixed host color cell (for example \"blue-2\") or a legacy family/index alias.",
 		category: "appearance", ui: true, live: true,
 		// Tolerant read: accept a legacy bare integer OR the quoted string
 		// descriptor ("1+3"); normalize and drop anything malformed.
 		parse: func(s *Settings, value string) {
 			colorStr := strings.Trim(value, "\"")
-			if normalized, ok := validate.NormalizeColorValue(colorStr); ok {
+			if normalized, ok := validate.NormalizeHostColorValue(colorStr); ok {
 				s.InstanceColor = normalized
 			}
 		},
 		// Always quoted so a blend ("1+3") round-trips unambiguously.
 		serialize: quotedScalar("instance_color", func(s *Settings) *string { return &s.InstanceColor }),
 		read:      emptyableString(func(s *Settings) *string { return &s.InstanceColor }),
-		apply:     validatedScalar(func(s *Settings) *string { return &s.InstanceColor }, validate.ValidateColorValue, ""),
+		apply:     validatedScalar(func(s *Settings) *string { return &s.InstanceColor }, validate.ValidateHostColorValue, ""),
 	},
 	{
 		key: "ssh_host", kind: "string", def: "",
@@ -343,6 +506,61 @@ var registry = []registryEntry{
 		serialize: quotedScalar("ssh_host", func(s *Settings) *string { return &s.SSHHost }),
 		read:      emptyableString(func(s *Settings) *string { return &s.SSHHost }),
 		apply:     validatedScalar(func(s *Settings) *string { return &s.SSHHost }, validate.ValidateSSHHost, ""),
+	},
+	{
+		key: "port", kind: "port", def: strconv.Itoa(portpolicy.DaemonDefault),
+		desc:     "Daemon listen port. RK_PORT wins when set. Takes effect on the next daemon restart (rk daemon restart); re-point Tailscale Serve / bookmarks after a move.",
+		category: "connectivity", ui: false, live: false,
+		// Tolerant read: quote-stripped, trimmed, kept only when a valid port;
+		// anything else stays unset and never errors.
+		parse: func(s *Settings, value string) {
+			if n, err := strconv.Atoi(strings.TrimSpace(strings.Trim(value, "\""))); err == nil && n >= minPort && n <= maxPort {
+				s.Port = n
+			}
+		},
+		// Serialize-when-set, INCLUDING a value equal to the default: the key
+		// is a pin, and Save rewrites the whole file — omit-at-default would
+		// silently drop a `port: 3000` pin on any settings save. Port == 0
+		// (unset) emits nothing, so an untouched file round-trips
+		// byte-identically. The migration's pin comment (PortPinComment) is
+		// re-emitted directly above the key while PortPinNote holds.
+		serialize: func(s *Settings) string {
+			if s.Port != 0 {
+				if s.PortPinNote {
+					return PortPinComment + "\nport: " + strconv.Itoa(s.Port) + "\n"
+				}
+				return "port: " + strconv.Itoa(s.Port) + "\n"
+			}
+			return ""
+		},
+		// Natural JSON shape: the number when set, null when unset.
+		read: func(s *Settings) any {
+			if s.Port != 0 {
+				return s.Port
+			}
+			return nil
+		},
+		// Strict write: JSON integers in range only (no numeric strings) —
+		// the registry's strict-write/tolerant-read posture. Any successful
+		// write, set or null, clears PortPinNote: a user-chosen port is no
+		// longer the migration pin.
+		apply: func(s *Settings, raw json.RawMessage) error {
+			if jsonNull(raw) {
+				s.Port = 0
+				s.PortPinNote = false
+				return nil
+			}
+			var n int
+			if err := json.Unmarshal(raw, &n); err != nil {
+				return fmt.Errorf("port must be an integer %d-%d or null: %w", minPort, maxPort, err)
+			}
+			if n < minPort || n > maxPort {
+				return fmt.Errorf("port must be an integer %d-%d, got %d", minPort, maxPort, n)
+			}
+			s.Port = n
+			s.PortPinNote = false
+			return nil
+		},
 	},
 	{
 		key: "instance_name", kind: "string", def: "",
@@ -394,6 +612,26 @@ var registry = []registryEntry{
 		apply: boolValue(func(s *Settings) *bool { return &s.CronTicker }, true),
 	},
 	{
+		key: "easter_eggs", kind: "bool", def: "true",
+		desc:     "Shows the screen-break Easter eggs: the fist when the viewed tab's PR merges, the eye when an update is available. Off hides the automatic ones; the palette's Easter egg entries still work.",
+		category: "behavior", ui: true, live: true,
+		// Tolerant read: any strconv.ParseBool value; anything else keeps the
+		// default (on) — the safe direction for a cosmetic default-on feature.
+		parse: func(s *Settings, value string) {
+			if b, err := strconv.ParseBool(strings.Trim(value, "\"")); err == nil {
+				s.EasterEggs = b
+			}
+		},
+		serialize: func(s *Settings) string {
+			if !s.EasterEggs {
+				return "easter_eggs: false\n"
+			}
+			return ""
+		},
+		read:  func(s *Settings) any { return s.EasterEggs },
+		apply: boolValue(func(s *Settings) *bool { return &s.EasterEggs }, true),
+	},
+	{
 		key: "gui.enabled", kind: "bool", def: "false",
 		desc:     "Turns the GUI surface on: runs the host desktop (rk-gui session) and shows the 4th tile toggle. Off by default; nothing flips it but you.",
 		category: "behavior", ui: true, live: true,
@@ -430,6 +668,48 @@ var registry = []registryEntry{
 		serialize: quotedScalarOmittingDefault("gui.geometry", gui.GeometryDefault, func(s *Settings) *string { return &s.GUIGeometry }),
 		read:      func(s *Settings) any { return s.GUIGeometry },
 		apply:     validatedScalar(func(s *Settings) *string { return &s.GUIGeometry }, gui.ValidateGeometry, gui.GeometryDefault),
+	},
+	{
+		key: "openai_mcp.enabled", kind: "bool", def: "false",
+		desc:     "Turns the ChatGPT connector on: runs OpenAI's tunnel-client (rk-openai-mcp session) so ChatGPT can call every MCP tool the daemon serves, including ones that type into agents and kill panes. Turning it on accepts that exposure. Off by default; nothing flips it but you.",
+		category: "connectivity", ui: true, live: true,
+		// Tolerant read: any strconv.ParseBool value; anything else keeps the
+		// default (off), the safe direction for an opt-in exposure.
+		parse: func(s *Settings, value string) {
+			if b, err := strconv.ParseBool(strings.Trim(value, "\"")); err == nil {
+				s.OpenAIMCPEnabled = b
+			}
+		},
+		serialize: func(s *Settings) string {
+			if s.OpenAIMCPEnabled {
+				return "openai_mcp.enabled: true\n"
+			}
+			return ""
+		},
+		read:  func(s *Settings) any { return s.OpenAIMCPEnabled },
+		apply: boolValue(func(s *Settings) *bool { return &s.OpenAIMCPEnabled }, false),
+	},
+	{
+		key: "openai_mcp.tunnel_id", kind: "string", def: "",
+		desc:     "The OpenAI tunnel the ChatGPT connector polls (tunnel_…, from platform.openai.com → Settings → Tunnels). Applies live.",
+		category: "connectivity", ui: true, live: true,
+		parse:     validatedQuoteTrimmedScalar(func(s *Settings) *string { return &s.OpenAIMCPTunnelID }, openaimcp.ValidateTunnelID),
+		serialize: quotedScalar("openai_mcp.tunnel_id", func(s *Settings) *string { return &s.OpenAIMCPTunnelID }),
+		read:      emptyableString(func(s *Settings) *string { return &s.OpenAIMCPTunnelID }),
+		apply:     validatedScalar(func(s *Settings) *string { return &s.OpenAIMCPTunnelID }, openaimcp.ValidateTunnelID, ""),
+	},
+	{
+		key: "operator.merge_mode", kind: "enum", def: DefaultOperatorMergeMode,
+		desc:     "How a new operator queue is spawned and merged: the mode shapes each item's spawn (cherry-pick-ladder cherry-picks dependency code in, stacked-prs cuts from the dependency's branch, merge-auto bases every PR on the default branch, unchained) and sets the operator's merge authority (merge-auto merges green PRs without asking; the other two merge only on your word). A queue's --mode flag wins; read only when a queue is created.",
+		category: "behavior", ui: true, live: true,
+		options: OperatorMergeModes,
+		// Stored verbatim on read (no validation) so `rk operator autopilot
+		// queue` can refuse a hand-edited bad value instead of silently
+		// falling back; the destructive tier never guesses.
+		parse:     quoteTrimmedScalar(func(s *Settings) *string { return &s.OperatorMergeMode }),
+		serialize: quotedScalarOmittingDefault("operator.merge_mode", DefaultOperatorMergeMode, func(s *Settings) *string { return &s.OperatorMergeMode }),
+		read:      func(s *Settings) any { v := s.OperatorMergeMode; return &v },
+		apply:     validatedScalar(func(s *Settings) *string { return &s.OperatorMergeMode }, validateOperatorMergeMode, DefaultOperatorMergeMode),
 	},
 	{
 		key: "tmux_conf", kind: "path", def: "",
@@ -480,14 +760,14 @@ var registry = []registryEntry{
 	},
 	{
 		key: "server_flairs", kind: "map", def: "{}",
-		desc:     "Server name → flair token (a closed set: validate.FlairValues) for the server's sidebar surfaces.",
+		desc:     "Server name → flair token (a closed set: validate.Flair) for the server's sidebar surfaces.",
 		category: "appearance", ui: true, live: true,
 		// Tolerant flair read: accept only non-empty tokens in the universal
 		// set; no canonicalization needed — flair tokens round-trip as-is.
 		section: mapSection("server_flairs", func(s *Settings) *map[string]string { return &s.ServerFlairs }, normalizeFlairValue),
 		read:    func(s *Settings) any { return s.ServerFlairs },
 		apply: mapValue(func(s *Settings) *map[string]string { return &s.ServerFlairs },
-			validate.ValidateFlairValue, normalizeFlairValue),
+			validateFlairValue, normalizeFlairValue),
 	},
 	{
 		key: "board_order", kind: "list", def: "[]",
@@ -496,6 +776,28 @@ var registry = []registryEntry{
 		section: listSection("board_order", func(s *Settings) *[]string { return &s.BoardOrder }),
 		read:    func(s *Settings) any { return s.BoardOrder },
 		apply:   listValue(func(s *Settings) *[]string { return &s.BoardOrder }),
+	},
+	{
+		key: "riff_presets", kind: "map", def: riffPresetsDefaultText,
+		desc:     "Riff preset name → skill invocation for rk riff <name>; a name matching a built-in (discuss, incognito, blank) overrides it, any other name is an addition. Empty value = bare agent.",
+		category: "behavior", ui: false, live: true,
+		// Preset names are strict identifiers: a name is a line-scanner map key
+		// (a `:` would split the line) and a CLI positional (`rk riff <name>` —
+		// a leading `-` would read as a flag). Skipped on parse, 400 on apply.
+		section: mapSectionChecked("riff_presets", func(s *Settings) *map[string]string { return &s.RiffPresets }, validateRiffPresetName, normalizeRiffPresetValue),
+		// The USER tier as stored (nil → JSON null, like the other maps at
+		// default) — the built-ins are the code tier, never persisted.
+		read: func(s *Settings) any { return s.RiffPresets },
+		apply: mapValueChecked(func(s *Settings) *map[string]string { return &s.RiffPresets },
+			validateRiffPresetName, validateRiffPresetValue, normalizeRiffPresetValue),
+	},
+	{
+		key: "operator.pr_hooks", kind: "list", def: "[]",
+		desc:     "GitHub repositories (owner/name) whose PR events wake the operator through gh webhook forward. Only repos where the account has admin get a forwarder; the rest are polled. Empty = off.",
+		category: "behavior", ui: false, live: true,
+		section: validatedListSection("operator.pr_hooks", func(s *Settings) *[]string { return &s.OperatorPRHooks }, validate.ValidateGitHubRepo),
+		read:    func(s *Settings) any { return s.OperatorPRHooks },
+		apply:   validatedListValue(func(s *Settings) *[]string { return &s.OperatorPRHooks }, validate.ValidateGitHubRepo),
 	},
 }
 
@@ -549,6 +851,13 @@ func quotedScalarOmittingDefault(key, def string, target func(*Settings) *string
 // malformed. Serialization sorts keys for deterministic output and always
 // quotes values so they round-trip unambiguously.
 func mapSection(key string, target func(s *Settings) *map[string]string, normalize func(string) (string, bool)) nestedSection {
+	return mapSectionChecked(key, target, nil, normalize)
+}
+
+// mapSectionChecked is mapSection plus a name gate: a non-nil validateName
+// skips entries whose key fails it (tolerant read, matching the strict-write
+// mapValueChecked apply hook).
+func mapSectionChecked(key string, target func(s *Settings) *map[string]string, validateName func(string) string, normalize func(string) (string, bool)) nestedSection {
 	return nestedSection{
 		key: key,
 		parseEntry: func(s *Settings, trimmed string) {
@@ -559,6 +868,9 @@ func mapSection(key string, target func(s *Settings) *map[string]string, normali
 			name := strings.TrimSpace(k)
 			value := strings.Trim(strings.TrimSpace(v), "\"")
 			if name == "" {
+				return
+			}
+			if validateName != nil && validateName(name) != "" {
 				return
 			}
 			normalized, ok := normalize(value)
@@ -622,15 +934,75 @@ func listSection(key string, target func(s *Settings) *[]string) nestedSection {
 	}
 }
 
+// validatedListSection is listSection with a per-entry gate: an entry the
+// validator rejects is skipped on parse (tolerant read) and a repeat of an
+// earlier entry collapses, so a hand-edited file never yields a value apply
+// would refuse.
+func validatedListSection(key string, target func(s *Settings) *[]string, validator func(string) string) nestedSection {
+	sec := listSection(key, target)
+	parseEntry := sec.parseEntry
+	sec.parseEntry = func(s *Settings, trimmed string) {
+		before := len(*target(s))
+		parseEntry(s, trimmed)
+		l := *target(s)
+		if len(l) == before {
+			return
+		}
+		name := l[len(l)-1]
+		if validator(name) != "" || slices.Contains(l[:len(l)-1], name) {
+			*target(s) = l[:len(l)-1]
+		}
+	}
+	return sec
+}
+
 // normalizeFlairValue is the membership-check normalize for the server_flairs
 // mapSection: a value survives iff it is a non-empty token in the universal
 // flair set. Unlike colors, flair tokens need no canonical form — pass/fail
 // only.
 func normalizeFlairValue(value string) (string, bool) {
-	if value != "" && validate.FlairValues[value] {
-		return value, true
+	if f, err := validate.ParseFlair(value); err == nil && f != validate.FlairNone {
+		return f.String(), true
 	}
 	return "", false
+}
+
+// validateFlairValue adapts validate.FlairOrMessage to the message-only
+// validator signature the map-section registry takes.
+func validateFlairValue(value string) string {
+	_, msg := validate.FlairOrMessage(value)
+	return msg
+}
+
+// validateRiffPresetName is the name gate for the riff_presets section: the
+// shared strict-identifier rule (validate.ValidateIdentifier). A riff preset name is
+// a line-scanner map key (a `:` would split the line) and a CLI positional
+// (`rk riff <name>` — a leading `-` would read as a flag), though it never
+// enters argv as anything but a map-key lookup.
+func validateRiffPresetName(name string) string {
+	return validate.ValidateIdentifier(name, "Riff preset name")
+}
+
+// validateRiffPresetValue / normalizeRiffPresetValue accept any skill text the
+// line-scoped settings format can round-trip. Values reach the launcher only
+// through the skill-pane path (shell-quoted positional or typed-after-boot),
+// the same latitude --skill already has — but the map serializer writes values
+// raw inside double quotes and the parser reads one line per entry, so a value
+// carrying a double quote or a newline cannot persist intact: rejected on
+// apply (strict write, 400), dropped on parse (tolerant read). Values are
+// trimmed; the empty string MUST survive both paths (a bare agent).
+func validateRiffPresetValue(value string) string {
+	if strings.ContainsAny(value, "\"\n") {
+		return "must not contain double quotes or newlines (the settings format cannot round-trip them)"
+	}
+	return ""
+}
+func normalizeRiffPresetValue(value string) (string, bool) {
+	v := strings.TrimSpace(value)
+	if validateRiffPresetValue(v) != "" {
+		return "", false
+	}
+	return v, true
 }
 
 // KeyInfo is the exported, read-only metadata view of one registry entry —
@@ -780,8 +1152,8 @@ func nonEmptyString(target func(*Settings) *string, def string) func(*Settings, 
 	}
 }
 
-// boolValue builds the apply hook for a bool scalar (auto_name, cron_ticker):
-// a JSON bool sets; null unsets to the key's registry default.
+// boolValue builds the apply hook for a bool scalar (auto_name, cron_ticker,
+// easter_eggs): a JSON bool sets; null unsets to the key's registry default.
 func boolValue(target func(*Settings) *bool, def bool) func(*Settings, json.RawMessage) error {
 	return func(s *Settings, raw json.RawMessage) error {
 		if jsonNull(raw) {
@@ -804,6 +1176,13 @@ func boolValue(target func(*Settings) *bool, def bool) func(*Settings, json.RawM
 // endpoints), and a top-level null clears the whole map. All entries are
 // validated before any mutation.
 func mapValue(target func(*Settings) *map[string]string, validator func(string) string, normalize func(string) (string, bool)) func(*Settings, json.RawMessage) error {
+	return mapValueChecked(target, nil, validator, normalize)
+}
+
+// mapValueChecked is mapValue plus a strict-write name gate: a non-nil
+// validateName rejects any patch entry whose key fails it (error → 400), before
+// any value validation or mutation.
+func mapValueChecked(target func(*Settings) *map[string]string, validateName func(string) string, validator func(string) string, normalize func(string) (string, bool)) func(*Settings, json.RawMessage) error {
 	return func(s *Settings, raw json.RawMessage) error {
 		if jsonNull(raw) {
 			*target(s) = nil
@@ -820,6 +1199,11 @@ func mapValue(target func(*Settings) *map[string]string, validator func(string) 
 		}
 		sort.Strings(names)
 		for _, name := range names {
+			if validateName != nil {
+				if msg := validateName(name); msg != "" {
+					return errors.New(msg)
+				}
+			}
 			v := entries[name]
 			if v == nil {
 				continue // entry null unsets — nothing to validate
@@ -877,6 +1261,34 @@ func listValue(target func(*Settings) *[]string) func(*Settings, json.RawMessage
 	}
 }
 
+// validatedListValue is listValue with strict entry validation and
+// duplicate collapse: one invalid entry rejects the whole patch, so nothing
+// is mutated.
+func validatedListValue(target func(*Settings) *[]string, validator func(string) string) func(*Settings, json.RawMessage) error {
+	return func(s *Settings, raw json.RawMessage) error {
+		if jsonNull(raw) {
+			*target(s) = nil
+			return nil
+		}
+		var names []string
+		if err := json.Unmarshal(raw, &names); err != nil {
+			return fmt.Errorf("value must be an array or null: %w", err)
+		}
+		var out []string
+		for _, name := range names {
+			name = strings.TrimSpace(name)
+			if msg := validator(name); msg != "" {
+				return fmt.Errorf("%q: %s", name, msg)
+			}
+			if !slices.Contains(out, name) {
+				out = append(out, name)
+			}
+		}
+		*target(s) = out
+		return nil
+	}
+}
+
 // parse extracts settings from simple "key: value" lines.
 // Supports one level of nesting: indented lines under a registered section
 // heading are parsed as that section's entries. Keys not in the registry are
@@ -887,6 +1299,10 @@ func parse(data string) Settings {
 	for _, line := range strings.Split(data, "\n") {
 		raw := line
 		trimmed := strings.TrimSpace(raw)
+		if trimmed == PortPinComment {
+			s.PortPinNote = true
+			continue
+		}
 		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
 			continue
 		}
@@ -999,15 +1415,36 @@ func GetInstanceColor() *string {
 }
 
 // SetInstanceColor sets or clears the instance accent color-value descriptor
-// (nil clears). Mirrors SetServerColor (load-then-save).
+// (nil clears). User picks intentionally overwrite the current value.
 func SetInstanceColor(color *string) error {
-	s := Load()
-	if color == nil {
-		s.InstanceColor = ""
-	} else {
-		s.InstanceColor = *color
+	return Update(func(s *Settings) (bool, error) {
+		if color == nil {
+			s.InstanceColor = ""
+		} else {
+			s.InstanceColor = *color
+		}
+		return true, nil
+	})
+}
+
+// SetInstanceColorIfUnset atomically initializes the fixed host color and
+// returns the resulting stored value. An existing external value wins without
+// a save; candidates use the host-only closed set.
+func SetInstanceColorIfUnset(candidate string) (string, error) {
+	if msg := validate.ValidateHostColorValue(candidate); msg != "" {
+		return "", errors.New(msg)
 	}
-	return Save(s)
+	normalized, _ := validate.NormalizeHostColorValue(candidate)
+	result := normalized
+	err := Update(func(s *Settings) (bool, error) {
+		if s.InstanceColor != "" {
+			result = s.InstanceColor
+			return false, nil
+		}
+		s.InstanceColor = normalized
+		return true, nil
+	})
+	return result, err
 }
 
 // GetSSHHost returns the stored SSH destination, or nil when unset. Mirrors
@@ -1071,4 +1508,82 @@ func SetBoardOrder(names []string) error {
 		s.BoardOrder = names
 	}
 	return Save(s)
+}
+
+// --- riff presets -----------------------------------------------------------
+
+// RiffDiscussSkill is the one source of the /fab-discuss literal: the built-in
+// `discuss` preset's skill, aliased by riff.DefaultRiffSkill so the bare
+// `rk riff` default and the built-in cannot drift.
+const RiffDiscussSkill = "/fab-discuss"
+
+// riffPresetsDefaultText is the riff_presets registry entry's `def` text: the
+// built-in map as sorted-key JSON (display metadata for GET /api/settings).
+const riffPresetsDefaultText = `{"blank":"","discuss":"/fab-discuss","incognito":"/fab-incognito"}`
+
+// RiffPreset is one riff preset in the merged view: a name and the single
+// skill it renders into one skill pane (an empty Skill is the bare launcher).
+// BuiltIn marks the name as a built-in — the Skill may still be a user
+// override of the built-in's value.
+type RiffPreset struct {
+	Name    string
+	Skill   string
+	BuiltIn bool
+}
+
+// BuiltinRiffPresets is the code-default preset tier, in canonical display
+// order. The user tier (Settings.RiffPresets) stores overrides/additions only.
+var BuiltinRiffPresets = []RiffPreset{
+	{Name: "discuss", Skill: RiffDiscussSkill, BuiltIn: true},
+	{Name: "incognito", Skill: "/fab-incognito", BuiltIn: true},
+	{Name: "blank", Skill: "", BuiltIn: true}, // empty skill = bare launcher
+}
+
+// RiffPresets returns the effective preset list: built-ins in canonical order
+// (discuss, incognito, blank), each carrying a user override when the user map
+// names it, followed by user-added names sorted. Never empty.
+func RiffPresets(s Settings) []RiffPreset {
+	out := make([]RiffPreset, 0, len(BuiltinRiffPresets)+len(s.RiffPresets))
+	for _, b := range BuiltinRiffPresets {
+		p := b
+		if v, ok := s.RiffPresets[b.Name]; ok {
+			p.Skill = v
+		}
+		out = append(out, p)
+	}
+	var added []string
+	for name := range s.RiffPresets {
+		if !isBuiltinRiffPreset(name) {
+			added = append(added, name)
+		}
+	}
+	sort.Strings(added)
+	for _, name := range added {
+		out = append(out, RiffPreset{Name: name, Skill: s.RiffPresets[name]})
+	}
+	return out
+}
+
+// LoadRiffPresets is RiffPresets(Load()).
+func LoadRiffPresets() []RiffPreset {
+	return RiffPresets(Load())
+}
+
+// RiffPresetMap projects a merged preset list to a name → skill lookup map.
+func RiffPresetMap(presets []RiffPreset) map[string]string {
+	out := make(map[string]string, len(presets))
+	for _, p := range presets {
+		out[p.Name] = p.Skill
+	}
+	return out
+}
+
+// isBuiltinRiffPreset reports whether name is one of the built-in preset names.
+func isBuiltinRiffPreset(name string) bool {
+	for _, b := range BuiltinRiffPresets {
+		if b.Name == name {
+			return true
+		}
+	}
+	return false
 }

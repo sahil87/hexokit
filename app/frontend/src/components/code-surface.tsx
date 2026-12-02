@@ -1,5 +1,5 @@
-import { useEffect, useRef } from "react";
-import type { CodeBridgeResult } from "@/api/client";
+import { useEffect, useRef, useState } from "react";
+import type { CodeBridgeResult, CodeServerRestartResult } from "@/api/client";
 import {
   CODE_BOOT_RESCUE_RECHECK_MS,
   CODE_BOOT_RESCUE_WAIT_MS,
@@ -52,7 +52,16 @@ import {
  *   (b) The same-origin `load` seam reports where the EDITOR navigated itself
  *   (File > Open Folder → a full workbench navigation to `/code/?folder=…`) via
  *   `onFolderNavigated`, so the latch follows the editor. Derivation seeds the
- *   latch exactly once; thereafter only the editor moves it, never the terminal.
+ *   latch exactly once; thereafter the editor or an explicit user verb moves
+ *   it, never the terminal.
+ * - **Sanctioned parent re-navigations — two mechanisms, four triggers**: a
+ *   live frame is parent-navigated ONLY by (a) the nonce-keyed `followSrc`
+ *   re-navigation — triggered by the editor's own File > Open Folder OR the
+ *   header's Follow terminal verb — and (b) `contentWindow.location.reload()`
+ *   — triggered by the marker-gated first-boot rescue OR the header's Reload
+ *   editor verb (the `reloadNonce` prop). Both keep the frame's URL and tab
+ *   identity; neither writes `src`; nothing else may parent-navigate a live
+ *   frame.
  * - **First-boot rescue**: a never-cached `?workspace=` boot can load zero
  *   folders; the bridge extension reports that failure itself by writing an
  *   empty-boot marker. When the `fetchBridgeStatus` seam is injected, a
@@ -112,8 +121,18 @@ interface CodeSurfaceProps {
    *  exactly once; an already-seen nonce (every ordinary payload tick) never
    *  touches a live frame. Absent ⇒ no override. */
   followSrc?: { src: string; nonce: number } | null;
+  /** User-initiated reload (the header's Reload editor verb): a nonce not seen
+   *  before by THIS instance runs one `contentWindow.location.reload()` —
+   *  the rescue's seam — which keeps the frame's URL and tab identity and
+   *  never writes `src`. The value present at mount is pre-seen (a mount IS a
+   *  fresh boot); an already-seen nonce (every ordinary re-render) is inert.
+   *  Absent ⇒ no reload path. */
+  reloadNonce?: number;
   /** The host's TTL-cached code-server reachability probe result. */
   reachable: boolean;
+  /** The not-running state's Restart code-server action (kill + re-ensure,
+   *  POST /api/code-server/restart). Absent ⇒ no button. */
+  onRestart?: () => Promise<CodeServerRestartResult>;
   /** Keyboard spike: return true when the event matches a run-kit registry
    *  chord that should be reclaimed from the iframe. Absent ⇒ no reclaim. */
   shouldReclaimChord?: (e: KeyboardEvent) => boolean;
@@ -152,7 +171,9 @@ export function CodeSurface({
   gitRoot,
   workspaceSrc,
   followSrc,
+  reloadNonce,
   reachable,
+  onRestart,
   shouldReclaimChord,
   onInteract,
   onFolderNavigated,
@@ -160,6 +181,15 @@ export function CodeSurface({
   fetchBridgeStatus,
 }: CodeSurfaceProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  // The not-running state's restart feedback: "restarting…" while the POST is
+  // in flight, then the outcome/error line. Cleared on every reachability flip
+  // so a later outage starts fresh.
+  const [restartNote, setRestartNote] = useState<string | null>(null);
+  const [restarting, setRestarting] = useState(false);
+  useEffect(() => {
+    setRestartNote(null);
+    setRestarting(false);
+  }, [reachable]);
   const reclaimRef = useRef(shouldReclaimChord);
   reclaimRef.current = shouldReclaimChord;
   const interactRef = useRef(onInteract);
@@ -179,10 +209,14 @@ export function CodeSurface({
 
   // P3: one `src` per iframe MOUNT GENERATION. The iframe mounts only while
   // `reachable` AND the workspace src has resolved (non-null) — a reachability
-  // false→true flip or a window-switch remount boots at the CURRENT src
+  // false→true flip or a frame eviction + re-creation (the frame LRU's
+  // overflow/kill/root-divergence drops) boots at the CURRENT src
   // (fresh workbench, right workspace) while a mounted frame is never
   // parent-navigated: a `src` React re-renders IS a navigation, even to the
-  // URL the frame already sits at. Held in a ref, not `useMemo`: a memo
+  // URL the frame already sits at. A window switch alone is NOT a generation
+  // boundary — the retained frame re-shows untouched (its `reachable`/`src`
+  // props don't change, so the effects below never re-arm on show/hide).
+  // Held in a ref, not `useMemo`: a memo
   // cache is a performance hint React may drop, and dropping this one would
   // reload the editor out from under the user. The pending → resolved
   // transition adopts the first non-null src of the generation; any later
@@ -208,6 +242,32 @@ export function CodeSurface({
     srcRef.current.src = followSrc.src;
   }
   const src = srcRef.current.src;
+
+  // The Reload editor verb's seam (the second sanctioned re-navigation
+  // mechanism): an unseen nonce reloads the live frame exactly once via
+  // `contentWindow.location.reload()` — the rescue's try/catch posture, never
+  // a `src` write. The ref pre-sees the MOUNT-TIME value (a mount is a fresh
+  // boot, so nothing pending could apply to it), which is also what keeps a
+  // retained frame that later becomes active — or a frame created after
+  // another window's verb click — from ever replaying a nonce. A nonce
+  // arriving while no iframe is mounted (pending or unreachable) is recorded
+  // as seen and is a no-op: there is no frame to reload, and the next mount
+  // boots fresh anyway. The reload fires no new mount generation (src
+  // untouched): a settled rescue generation ignores the extra `load`, an
+  // unsettled one at most re-arms its existing wait timer, and the
+  // chord-reclaim/folder-report listeners re-attach on that `load` exactly as
+  // they do after the rescue's reload.
+  const reloadNonceRef = useRef(reloadNonce);
+  useEffect(() => {
+    if (reloadNonce === undefined || reloadNonce === reloadNonceRef.current) return;
+    reloadNonceRef.current = reloadNonce;
+    if (!reachable || srcRef.current.src === null) return;
+    try {
+      iframeRef.current?.contentWindow?.location.reload();
+    } catch {
+      /* cross-origin or pre-load frame — skip silently */
+    }
+  }, [reloadNonce, reachable]);
 
   // Chord-reclaim spike: attach a capture-phase keydown listener to the
   // iframe's same-origin contentDocument after every load (each navigation
@@ -323,8 +383,10 @@ export function CodeSurface({
   }, [reachable, src]);
 
   // First-boot rescue: per mount generation (this effect's [reachable, src]
-  // keying re-runs on every generation boundary — the reachable flip, a
-  // window-switch remount, or a followSrc nonce adoption), a `?workspace=`
+  // keying re-runs on every generation boundary — the reachable flip, an
+  // eviction + re-creation, or a followSrc nonce adoption — never a window
+  // switch alone, which keeps the retained frame's props unchanged), a
+  // `?workspace=`
   // mount gets at most THREE status reads and at most ONE reload. The
   // baseline read at src adoption captures BOTH stamps (host record and
   // empty-boot marker); the first `load` arms the wait timer; at its expiry a
@@ -436,9 +498,38 @@ export function CodeSurface({
     return (
       <div
         data-testid="code-surface-empty"
-        className="flex-1 min-h-0 flex items-center justify-center text-text-secondary text-xs font-mono select-none"
+        className="flex-1 min-h-0 flex flex-col items-center justify-center gap-2 text-text-secondary text-xs font-mono select-none"
       >
-        code-server not running — check rk doctor
+        <div>code-server not running — check rk doctor</div>
+        {onRestart ? (
+          <button
+            type="button"
+            className="border border-border rounded px-2 py-1 hover:bg-bg-inset disabled:opacity-50"
+            disabled={restarting}
+            onClick={() => {
+              setRestarting(true);
+              setRestartNote(null);
+              onRestart()
+                .then((r) => {
+                  // "started" stays "restarting…": the port is serving, so the
+                  // reachability probe flips this state away within its TTL.
+                  if (r.status === "started") return;
+                  setRestarting(false);
+                  if (r.status === "installing")
+                    setRestartNote("installing code-server — the editor appears when the download finishes");
+                  else if (r.status === "external")
+                    setRestartNote("port already serving an externally managed code-server");
+                })
+                .catch((err: Error) => {
+                  setRestartNote(err.message || "restart failed");
+                  setRestarting(false);
+                });
+            }}
+          >
+            {restarting ? "restarting…" : "Restart code-server"}
+          </button>
+        ) : null}
+        {restartNote ? <div data-testid="code-surface-restart-note">{restartNote}</div> : null}
       </div>
     );
   }

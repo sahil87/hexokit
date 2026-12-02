@@ -7,10 +7,11 @@ A "riff" is one disposable workspace: one branch, one worktree, one tmux window,
 ## Prerequisites
 
 - You must be running inside a tmux session (`$TMUX` set).
+- You must be inside a git repository, or pass `--repo <path>` naming the repo's top-level directory.
 - [`wt`](https://github.com/sahil87/wt) must be on your `PATH`.
 - The launcher (`claude --dangerously-skip-permissions` by default) must be available.
 
-In a fab-kit project, the launcher is resolved per-project through `fab agent` — the `providers` and `agent` tables in `fab/project/config.yaml` — so it can point at any agent CLI, or any command at all. Without fab-kit (or on any resolution failure), riff falls back to the default launcher.
+The launcher is resolved through [`gig`](https://github.com/sahil87/gig), which owns the agent CLI definitions, roles and presets: riff asks `gig who session --json` for the agent CLI, model and effort the session role gets, so it can point at any agent CLI gig defines. Without gig (or on any resolution failure), riff falls back to the default launcher.
 
 ## Quick start
 
@@ -51,38 +52,42 @@ rk riff --skill /a --cmd htop --skill /b --cmd "tail -f log"
 rk riff --skill /a --cmd x --cmd y --layout main-vertical
 ```
 
-## Presets
+## Riff presets
 
-Define common pane shapes in `fab/project/config.yaml` under `riff.presets.<name>`:
+Three built-in riff presets ship with the binary: `discuss` (→ `/fab-discuss`), `incognito` (→ `/fab-incognito`), and `blank` (a bare agent, nothing typed into it). Add your own — or override a built-in's skill — under `riff_presets` in `~/.config/hexokit/config.yaml`:
 
 ```yaml
-riff:
-  presets:
-    ship:
-      layout: main-vertical
-      panes:
-        - skill: /fab-fff
-        - cmd: just dev
-        - cmd: just test-e2e --ui
-      wt_args: ["--base", "main"]
+riff_presets:
+  review: "/code-review high"   # an addition: rk riff review
+  blank: "/fab-discuss"         # an override of the built-in
 ```
 
-Invoke by name (positional or via `--preset`):
+Each riff preset is exactly one skill pane (`""` = a bare agent).
+
+Invoke by name (positional or via `--riff-preset`):
 
 ```bash
-rk riff ship                # positional preset name
-rk riff --preset ship       # explicit form
-rk riff --list-presets      # list all defined presets
+rk riff incognito              # positional riff preset name
+rk riff --riff-preset blank    # explicit form
+rk riff --list-riff-presets    # list the merged riff presets (built-ins + user)
 ```
 
-CLI `--skill` / `--cmd` flags **replace** the preset's panes entirely; CLI `--layout` overrides the preset's layout.
+CLI `--skill` / `--cmd` flags **replace** the riff preset's pane entirely.
+
+The older spellings `--preset` and `--list-presets` still work for one more release: they behave identically and print a deprecation notice on stderr. Passing `--preset` and `--riff-preset` with different values is a usage error. Riff presets are unrelated to the agent presets that gig offers for assigning CLIs to roles — those are created and edited in Settings → Agents, which reads and writes `gig preset` (the list, the machine default, whole-preset edits, duplicate, rename and delete); renaming or deleting a preset repoints or clears every tab, group and workspace using it. Without gig installed the tab says so and the preset choosers hide.
+
+## Agent presets
+
+`--agent-preset <name>` picks the gig preset the new window's agent resolves under — a name from `gig preset ls`, or `none` for gig's built-in default. The pick is recorded on the new tab (`@rk_win_agent_preset`), and gig's context hook (registered by `rk agent setup`) answers with it for any `gig` lookup made in that tab, whether from the agent, a fab worker or a command you type.
+
+Without the flag, a group's preset (`@rk_ses_agent_preset`) applies, then the workspace's (`@rk_srv_agent_preset`), then gig's own configuration; the web UI sets both from the command palette (`Group: Set Agent Preset…`, `Workspace: Set Agent Preset…`) and from each card's `Agent preset…` row. A tab can also carry its own preset after it is created — the tab card's `Agent preset…` row or `Tab: Set Agent Preset…` — which takes precedence over its group's; a tab's `inherit` entry reads group, then workspace, then the machine default. The same inheritance applies to the spawn dialog, the autopilot and the operator. Resumed and forked conversations ignore group and workspace presets. A group or workspace still holding a preset name gig does not define (fab's old `codex-review` and `codex-workers`) falls through to gig's own configuration; an unknown `--agent-preset` name (checked against `gig preset ls`) exits `2` before anything is created, and without gig the check is skipped.
 
 ## Parallel spawning with `--count`
 
 `-N <N>` (or `--count <N>`) creates N worktree/window pairs in parallel, each with the same pane shape:
 
 ```bash
-rk riff ship --count 3      # 3 parallel ship workspaces
+rk riff discuss --count 3   # 3 parallel discuss workspaces
 rk riff -N 5 --skill /fab-fff
 ```
 
@@ -93,7 +98,7 @@ Worktree names come from `wt`'s adjective-noun generator (e.g. `swift-fox`, `zip
 Anything after `--` is forwarded verbatim to `wt create`. Useful for:
 
 ```bash
-rk riff -- --worktree-name pacing-canyon   # name the worktree
+rk riff -- --name pacing-canyon            # name the worktree
 rk riff -- --base main                     # branch off main
 rk riff -- --reuse                         # reuse an existing branch
 ```
@@ -119,7 +124,7 @@ rk riff --skill /fab-discuss
 rk riff --skill /fab-fff --cmd "just dev" --cmd "just test-watch" --layout main-vertical
 
 # Three parallel attempts at the same change
-rk riff ship --count 3
+rk riff discuss --count 3
 
 # Investigate a bug with a shell pane handy
 rk riff --skill /fab-discuss --cmd

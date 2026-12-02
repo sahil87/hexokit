@@ -669,3 +669,236 @@ func TestDeliverWhenReadySendFailureReturnsReadiness(t *testing.T) {
 		t.Errorf("readiness = %v, want ReadyByState even on send failure", r)
 	}
 }
+
+func TestAwaitReadyWaitThroughWallsEchoAfterWallClears(t *testing.T) {
+	fastProbe(t)
+	// The pane settles on a trust dialog and parks; WaitThroughWalls keeps
+	// polling instead of returning. The static wall is never re-probed — the
+	// probe re-arms only when the frame changes (wall dismissed) and
+	// re-settles on a prompt that echoes the sentinel.
+	wall := "╭ Do you trust the files in this folder? ╮"
+	frames := []string{wall, wall} // settle on the wall
+	for range ProbeAttempts + 2 {  // guard recheck + probe captures + post-C-u: never echoes → parked
+		frames = append(frames, wall)
+	}
+	frames = append(frames,
+		wall,                      // static wall poll: no re-probe
+		"prompt>",                 // frame changed — not yet re-settled
+		"prompt>",                 // re-settled → probe re-arms
+		"prompt>",                 // guard recheck
+		"prompt> #rk-ready-probe", // probe echo
+		"prompt>",                 // clear verify
+	)
+	ft := &fakeTmux{captureResults: frames}
+	r, err := AwaitReady(context.Background(), ft, "srv", "%1", ReadyOpts{
+		Sleep:            noSleep,
+		WaitThroughWalls: true,
+	})
+	if err != nil || r != ReadyByEcho {
+		t.Fatalf("AwaitReady() = (%v, %v), want (ReadyByEcho, nil)", r, err)
+	}
+	calls := ft.callStream()
+	if got := countCalls(calls, "paste-buffer"); got != 2 {
+		t.Errorf("paste-buffer calls = %d, want 2 (the parked probe + one re-probe after the frame changed)", got)
+	}
+	if got := countCalls(calls, "send-keys C-u"); got != 2 {
+		t.Errorf("C-u clears = %d, want 2 (every probe cleans up after itself — the wall saw nothing)", got)
+	}
+	if ft.enterCalled {
+		t.Error("the probe must never submit (no Enter on any path)")
+	}
+}
+
+func TestAwaitReadyWaitThroughWallsDeadlineReturnsLastParked(t *testing.T) {
+	fastProbe(t)
+	// The wall never clears: the wait spins on the static frame until the
+	// deadline, and the expiry error is the LAST classification — the parked
+	// error carrying the wall's snippet, not a bare ErrNotReady.
+	wall := "╭ Do you trust the files in this folder? ╮"
+	ft := &fakeTmux{
+		captureResults: []string{wall, wall},
+		captureResult:  wall, // probe + cleanup + all later polls: static wall
+	}
+	_, err := AwaitReady(context.Background(), ft, "srv", "%1", ReadyOpts{
+		Deadline:         30 * time.Millisecond,
+		Sleep:            noSleep,
+		WaitThroughWalls: true,
+	})
+	var parked *ParkedError
+	if !errors.As(err, &parked) {
+		t.Fatalf("AwaitReady() error = %v, want a *ParkedError at expiry", err)
+	}
+	if !strings.Contains(parked.Snippet, "trust") {
+		t.Errorf("parked snippet = %q, want the wall's fragment", parked.Snippet)
+	}
+	if errors.Is(err, ErrNotReady) {
+		t.Error("a still-walled pane must not report ErrNotReady at expiry")
+	}
+	if got := countCalls(ft.callStream(), "paste-buffer"); got != 1 {
+		t.Errorf("paste-buffer calls = %d, want 1 (a static wall is never re-probed)", got)
+	}
+}
+
+func TestAwaitReadyWaitThroughWallsDefaultFailFast(t *testing.T) {
+	fastProbe(t)
+	// The zero-value field keeps the fail-fast contract: the first parked
+	// probe returns immediately even with a deadline it could never reach.
+	wall := "╭ Do you trust the files in this folder? ╮"
+	ft := &fakeTmux{
+		captureResults: []string{wall, wall},
+		captureResult:  wall,
+	}
+	_, err := AwaitReady(context.Background(), ft, "srv", "%1", ReadyOpts{
+		Deadline: time.Hour,
+		Sleep:    noSleep,
+	})
+	if !errors.Is(err, ErrParked) {
+		t.Fatalf("AwaitReady() error = %v, want ErrParked on the first parked probe", err)
+	}
+	if got := countCalls(ft.callStream(), "paste-buffer"); got != 1 {
+		t.Errorf("paste-buffer calls = %d, want 1 (fail-fast classification)", got)
+	}
+}
+
+func TestAwaitReadyWaitThroughWallsGoneMidWall(t *testing.T) {
+	fastProbe(t)
+	// Parked on a wall, then the pane dies: a capture error matching IsGone
+	// ends the wait promptly with ErrGone — WaitThroughWalls never waits out
+	// the deadline for a dead pane.
+	nils := make([]error, 2+ProbeAttempts+2) // settle + guard recheck + probe + post-C-u
+	isGone := func(err error) bool { return strings.Contains(err.Error(), "can't find pane") }
+	wall := "╭ Do you trust the files in this folder? ╮"
+	ft := &fakeTmux{
+		captureErrs:   append(nils, errors.New("can't find pane: %1")),
+		captureResult: wall,
+	}
+	_, err := AwaitReady(context.Background(), ft, "srv", "%1", ReadyOpts{
+		Deadline:         time.Hour,
+		IsGone:           isGone,
+		Sleep:            noSleep,
+		WaitThroughWalls: true,
+	})
+	if !errors.Is(err, ErrGone) {
+		t.Fatalf("AwaitReady() error = %v, want ErrGone", err)
+	}
+	if errors.Is(err, ErrParked) {
+		t.Error("pane death behind the wall must not classify as parked")
+	}
+	if got := countCalls(ft.callStream(), "capture-pane"); got != 2+ProbeAttempts+2+1 {
+		t.Errorf("captures = %d, want %d (ErrGone on the first dead-pane poll, not at the deadline)", got, 2+ProbeAttempts+2+1)
+	}
+}
+
+// loginWallScreen is Claude Code's unauthenticated boot as captured: the full
+// TUI with a live composer, plus the right-aligned login notice.
+const loginWallScreen = " ▐▛███▜▌   Claude Code v2.1.311\n" +
+	"▝▜█████▛▘  Opus 5.5 · API Usage Billing\n" +
+	"                                                          Not logged in · Run /login\n" +
+	"────────────────────────────────────────\n" +
+	"❯ Try \"edit app.tsx to...\"\n" +
+	"────────────────────────────────────────\n" +
+	"  ⏵⏵ bypass permissions on (shift+tab to cycle)"
+
+func TestHasLoginWall(t *testing.T) {
+	cases := []struct {
+		name    string
+		capture string
+		want    bool
+	}{
+		{"right-aligned notice", loginWallScreen, true},
+		{"notice alone on its line", "Not logged in · Run /login\n❯ ", true},
+		{"notice with SGR escapes (capture-pane -e)", "\x1b[39m                    \x1b[31mNot logged in · Run /login\x1b[39m\n❯ ", true},
+		{"notice beside another right-side notice", "tmux focus-events off   Not logged in · Run /login  ", true},
+		{"transcript quotes the phrase inline", "● Both agents report \"Not logged in · Run /login\".\n❯ ", false},
+		{"transcript line ending in the phrase after one space", "● The banner read: Not logged in · Run /login\n❯ ", false},
+		{"logged-in screen", "▝▜█████▛▘  Opus 5.5 · Claude Max\n❯ Try \"refactor tmux.go\"", false},
+		{"blank", "", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := hasLoginWall(tc.capture); got != tc.want {
+				t.Errorf("hasLoginWall() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestAwaitReadyLoginWallBeatsState(t *testing.T) {
+	// Hooks can fire on an unauthenticated boot: a state-present pane showing
+	// the login notice is parked, never ready.
+	ft := &fakeTmux{captureResult: loginWallScreen}
+	r, err := AwaitReady(context.Background(), ft, "srv", "%1", ReadyOpts{
+		State: stateScript(sp("idle:1751790000:4242", nil)),
+		Sleep: noSleep,
+	})
+	var parked *ParkedError
+	if r != 0 || !errors.As(err, &parked) {
+		t.Fatalf("AwaitReady() = (%v, %v), want ParkedError", r, err)
+	}
+	if parked.Snippet != loginWallSignature {
+		t.Errorf("snippet = %q, want %q", parked.Snippet, loginWallSignature)
+	}
+}
+
+func TestAwaitReadyLoginWallBeforeProbe(t *testing.T) {
+	fastProbe(t)
+	// The walled composer would echo the sentinel, so the wall is classified
+	// before any probe: parked, and nothing is pasted into the pane.
+	ft := &fakeTmux{captureResult: loginWallScreen}
+	_, err := AwaitReady(context.Background(), ft, "srv", "%1", ReadyOpts{
+		State: stateScript(sp("", errors.New("no hooks"))),
+		Sleep: noSleep,
+	})
+	if !errors.Is(err, ErrParked) {
+		t.Fatalf("AwaitReady() error = %v, want ErrParked", err)
+	}
+	if got := countCalls(ft.callStream(), "set-buffer"); got != 0 {
+		t.Errorf("set-buffer calls = %d, want 0 (no sentinel typed behind a login wall)", got)
+	}
+}
+
+func TestAwaitReadyLoginWallWaitThroughWalls(t *testing.T) {
+	// A wall-tolerant wait keeps polling past the login wall and, with the
+	// pane still walled at the deadline, reports the wall as its verdict.
+	ft := &fakeTmux{captureResult: loginWallScreen}
+	_, err := AwaitReady(context.Background(), ft, "srv", "%1", ReadyOpts{
+		WaitThroughWalls: true,
+		Deadline:         30 * time.Millisecond,
+		Sleep:            noSleep,
+	})
+	var parked *ParkedError
+	if !errors.As(err, &parked) || parked.Snippet != loginWallSignature {
+		t.Fatalf("AwaitReady() error = %v, want the login-wall ParkedError", err)
+	}
+	if got := countCalls(ft.callStream(), "capture-pane"); got < 2 {
+		t.Errorf("captures = %d, want >= 2 (the wall did not end the wait)", got)
+	}
+}
+
+func TestAwaitReadyStateSurvivesCaptureError(t *testing.T) {
+	// The capture precedes the state verdict; a transient capture failure
+	// must not regress a state-proven pane.
+	ft := &fakeTmux{captureErr: errors.New("transient")}
+	r, err := AwaitReady(context.Background(), ft, "srv", "%1", ReadyOpts{
+		State: stateScript(sp("idle:1751790000:4242", nil)),
+		Sleep: noSleep,
+	})
+	if err != nil || r != ReadyByState {
+		t.Fatalf("AwaitReady() = (%v, %v), want (ReadyByState, nil)", r, err)
+	}
+}
+
+func TestAwaitReadyGoneBeatsState(t *testing.T) {
+	// A pane that dies between the state read and the capture is gone, not
+	// ready: the gone predicate outranks the state fallback.
+	isGone := func(err error) bool { return strings.Contains(err.Error(), "can't find pane") }
+	ft := &fakeTmux{captureErr: errors.New("can't find pane: %1")}
+	_, err := AwaitReady(context.Background(), ft, "srv", "%1", ReadyOpts{
+		State:  stateScript(sp("idle:1751790000:4242", nil)),
+		IsGone: isGone,
+		Sleep:  noSleep,
+	})
+	if !errors.Is(err, ErrGone) {
+		t.Fatalf("AwaitReady() error = %v, want ErrGone", err)
+	}
+}

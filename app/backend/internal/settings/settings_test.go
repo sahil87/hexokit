@@ -5,8 +5,11 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
+
+	"rk/internal/portpolicy"
 )
 
 func TestDefault(t *testing.T) {
@@ -25,6 +28,9 @@ func TestDefault(t *testing.T) {
 	}
 	if s.LogLevel != "info" {
 		t.Errorf("Default().LogLevel = %q, want %q", s.LogLevel, "info")
+	}
+	if s.Port != 0 {
+		t.Errorf("Default().Port = %d, want 0 (unset)", s.Port)
 	}
 }
 
@@ -111,13 +117,13 @@ func TestSaveAndLoad(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
 
-	s := Settings{Theme: "system", ThemeDark: "dracula", ThemeLight: "solarized-light", CronTicker: true}
+	s := Settings{Theme: "system", ThemeDark: "dracula", ThemeLight: "solarized-light", CronTicker: true, EasterEggs: true}
 	if err := Save(s); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
 
 	// Verify file was created at the fixed config root
-	p := filepath.Join(tmp, ".config", "run-kit", "config.yaml")
+	p := filepath.Join(tmp, ".config", "hexokit", "config.yaml")
 	data, err := os.ReadFile(p)
 	if err != nil {
 		t.Fatalf("ReadFile: %v", err)
@@ -144,10 +150,10 @@ func TestSaveCreatesDir(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
 
-	// .config/run-kit/ does not exist yet
-	configDir := filepath.Join(tmp, ".config", "run-kit")
+	// .config/hexokit/ does not exist yet
+	configDir := filepath.Join(tmp, ".config", "hexokit")
 	if _, err := os.Stat(configDir); !os.IsNotExist(err) {
-		t.Fatal("expected .config/run-kit/ to not exist initially")
+		t.Fatal("expected .config/hexokit/ to not exist initially")
 	}
 
 	if err := Save(Settings{Theme: "nord", ThemeDark: "default-dark", ThemeLight: "default-light", CronTicker: true}); err != nil {
@@ -156,10 +162,10 @@ func TestSaveCreatesDir(t *testing.T) {
 
 	info, err := os.Stat(configDir)
 	if err != nil {
-		t.Fatalf("Stat .config/run-kit: %v", err)
+		t.Fatalf("Stat .config/hexokit: %v", err)
 	}
 	if !info.IsDir() {
-		t.Error(".config/run-kit should be a directory")
+		t.Error(".config/hexokit should be a directory")
 	}
 }
 
@@ -180,7 +186,7 @@ func TestLoadMissingFile(t *testing.T) {
 }
 
 func TestSerialize(t *testing.T) {
-	got := serialize(Settings{Theme: "catppuccin-mocha", ThemeDark: "catppuccin-mocha", ThemeLight: "github-light", CronTicker: true})
+	got := serialize(Settings{Theme: "catppuccin-mocha", ThemeDark: "catppuccin-mocha", ThemeLight: "github-light", CronTicker: true, EasterEggs: true})
 	want := "theme: catppuccin-mocha\ntheme_dark: catppuccin-mocha\ntheme_light: github-light\n"
 	if got != want {
 		t.Errorf("serialize = %q, want %q", got, want)
@@ -253,6 +259,35 @@ func TestParseOptionalSettings(t *testing.T) {
 				}
 			},
 		},
+		{
+			name:  "riff presets keep empty values and skip malformed names",
+			input: "riff_presets:\n  review: \"/code-review high\"\n  blank: \"\"\n  \"bad name\": \"/x\"\n  -bad: \"/y\"\n",
+			check: func(t *testing.T, s Settings) {
+				want := map[string]string{"review": "/code-review high", "blank": ""}
+				if !reflect.DeepEqual(s.RiffPresets, want) {
+					t.Errorf("RiffPresets = %v, want %v (empty value survives; malformed names skipped)", s.RiffPresets, want)
+				}
+			},
+		},
+		{
+			name:  "riff preset values are trimmed and quote-carrying values dropped",
+			input: "riff_presets:\n  review: \"  /code-review high  \"\n  quoted: \"/x \"y\"\"\n",
+			check: func(t *testing.T, s Settings) {
+				want := map[string]string{"review": "/code-review high"}
+				if !reflect.DeepEqual(s.RiffPresets, want) {
+					t.Errorf("RiffPresets = %v, want %v (inner whitespace trimmed; quote-carrying value dropped)", s.RiffPresets, want)
+				}
+			},
+		},
+		{
+			name:  "missing riff presets",
+			input: "theme: dracula\n",
+			check: func(t *testing.T, s Settings) {
+				if s.RiffPresets != nil {
+					t.Errorf("RiffPresets = %v, want nil", s.RiffPresets)
+				}
+			},
+		},
 	}
 
 	for _, tc := range cases {
@@ -270,6 +305,8 @@ func TestParseOptionalSettings(t *testing.T) {
 			{"instance_color: \"1+3\"\n", "1+3"},
 			{"instance_color: 4\n", "4"},
 			{"instance_color: \"01\"\n", "1"},
+			{"instance_color: \"cyan-1\"\n", "cyan-1"},
+			{"instance_color: \"blue-5\"\n", ""},
 			{"instance_color: \"99\"\n", ""},
 			{"instance_color: \"1+2+3\"\n", ""},
 			{"theme: system\n", ""},
@@ -331,7 +368,7 @@ func TestParseOptionalSettings(t *testing.T) {
 }
 
 func TestSerializeOptionalSettings(t *testing.T) {
-	base := Settings{Theme: "system", ThemeDark: "default-dark", ThemeLight: "default-light", CronTicker: true}
+	base := Settings{Theme: "system", ThemeDark: "default-dark", ThemeLight: "default-light", CronTicker: true, EasterEggs: true}
 	cases := []struct {
 		name   string
 		mutate func(*Settings)
@@ -350,6 +387,14 @@ func TestSerializeOptionalSettings(t *testing.T) {
 				s.ServerFlairs = map[string]string{"default": "nyan", "dev": "cube"}
 			},
 			want: "theme: system\ntheme_dark: default-dark\ntheme_light: default-light\nserver_flairs:\n  default: \"nyan\"\n  dev: \"cube\"\n",
+		},
+		{
+			name: "riff presets serialize sorted and quoted, after board_order",
+			mutate: func(s *Settings) {
+				s.BoardOrder = []string{"reviews"}
+				s.RiffPresets = map[string]string{"review": "/code-review high", "blank": ""}
+			},
+			want: "theme: system\ntheme_dark: default-dark\ntheme_light: default-light\nboard_order:\n  - \"reviews\"\nriff_presets:\n  blank: \"\"\n  review: \"/code-review high\"\n",
 		},
 		{
 			name:   "board order",
@@ -394,7 +439,7 @@ func TestSerializeOptionalSettings(t *testing.T) {
 }
 
 func TestSerializeEmptyOptionalSettingsIsByteIdentical(t *testing.T) {
-	got := serialize(Settings{Theme: "system", ThemeDark: "default-dark", ThemeLight: "default-light", CronTicker: true, LogLevel: "info"})
+	got := serialize(Settings{Theme: "system", ThemeDark: "default-dark", ThemeLight: "default-light", CronTicker: true, EasterEggs: true, LogLevel: "info"})
 	want := "theme: system\ntheme_dark: default-dark\ntheme_light: default-light\n"
 	if got != want {
 		t.Errorf("serialize with optional defaults = %q, want %q", got, want)
@@ -466,25 +511,39 @@ func TestOptionalSettingRoundTrips(t *testing.T) {
 	}
 
 	fixtures := map[string]roundTripFixture{
-		"theme":          registryValueFixture(`"dark"`, ptr("dark"), `"light"`, ptr("light"), ptr("system")),
-		"theme_dark":     registryValueFixture(`"dracula"`, ptr("dracula"), `"nord"`, ptr("nord"), ptr("default-dark")),
-		"theme_light":    registryValueFixture(`"solarized-light"`, ptr("solarized-light"), `"paper"`, ptr("paper"), ptr("default-light")),
-		"instance_color": stringValueFixture("5", "1+3", SetInstanceColor, GetInstanceColor),
-		"ssh_host":       stringValueFixture("devbox", "user@host", SetSSHHost, GetSSHHost),
-		"instance_name":  stringValueFixture("my-box", "dev mini", SetInstanceName, GetInstanceName),
-		"auto_name":      registryValueFixture(`true`, true, `false`, false, false),
-		"cron_ticker":    registryValueFixture(`false`, false, `true`, true, true),
-		"gui.enabled":    registryValueFixture(`true`, true, `false`, false, false),
-		"gui.wm":         registryValueFixture(`"openbox"`, "openbox", `"xfwm4"`, "xfwm4", ""),
-		"gui.geometry":   registryValueFixture(`"auto"`, "auto", `"1600x900"`, "1600x900", "1920x1080"),
-		"tmux_conf":      registryValueFixture(`"/my/tmux.conf"`, ptr("/my/tmux.conf"), `"/other/tmux.conf"`, ptr("/other/tmux.conf"), (*string)(nil)),
-		"log_level":      registryValueFixture(`"debug"`, ptr("debug"), `"info"`, ptr("info"), ptr("info")),
+		"theme":                registryValueFixture(`"dark"`, ptr("dark"), `"light"`, ptr("light"), ptr("system")),
+		"theme_dark":           registryValueFixture(`"dracula"`, ptr("dracula"), `"nord"`, ptr("nord"), ptr("default-dark")),
+		"theme_light":          registryValueFixture(`"solarized-light"`, ptr("solarized-light"), `"paper"`, ptr("paper"), ptr("default-light")),
+		"instance_color":       stringValueFixture("5", "1+3", SetInstanceColor, GetInstanceColor),
+		"ssh_host":             stringValueFixture("devbox", "user@host", SetSSHHost, GetSSHHost),
+		"port":                 registryValueFixture(`4000`, 4000, `3000`, 3000, nil),
+		"instance_name":        stringValueFixture("my-box", "dev mini", SetInstanceName, GetInstanceName),
+		"auto_name":            registryValueFixture(`true`, true, `false`, false, false),
+		"cron_ticker":          registryValueFixture(`false`, false, `true`, true, true),
+		"easter_eggs":          registryValueFixture(`false`, false, `true`, true, true),
+		"gui.enabled":          registryValueFixture(`true`, true, `false`, false, false),
+		"gui.wm":               registryValueFixture(`"openbox"`, "openbox", `"xfwm4"`, "xfwm4", ""),
+		"gui.geometry":         registryValueFixture(`"auto"`, "auto", `"1600x900"`, "1600x900", "1920x1080"),
+		"openai_mcp.enabled":   registryValueFixture(`true`, true, `false`, false, false),
+		"openai_mcp.tunnel_id": registryValueFixture(`"tunnel_abc123"`, ptr("tunnel_abc123"), `"tunnel_def456"`, ptr("tunnel_def456"), (*string)(nil)),
+		"operator.merge_mode":  registryValueFixture(`"merge-auto"`, ptr("merge-auto"), `"stacked-prs"`, ptr("stacked-prs"), ptr("cherry-pick-ladder")),
+		"tmux_conf":            registryValueFixture(`"/my/tmux.conf"`, ptr("/my/tmux.conf"), `"/other/tmux.conf"`, ptr("/other/tmux.conf"), (*string)(nil)),
+		"log_level":            registryValueFixture(`"debug"`, ptr("debug"), `"info"`, ptr("info"), ptr("info")),
 		"server_colors": stringValueFixture("6", "1+3", func(v *string) error {
 			return SetServerColor("default", v)
 		}, func() *string { return GetServerColor("default") }),
 		"server_flairs": stringValueFixture("cube", "warp", func(v *string) error {
 			return SetServerFlair("default", v)
 		}, func() *string { return GetServerFlair("default") }),
+		// Map-kind entries merge per entry, so each patch asserts the merged map.
+		"riff_presets": registryValueFixture(
+			`{"review": "/code-review high"}`, map[string]string{"review": "/code-review high"},
+			`{"blank": "/fab-discuss"}`, map[string]string{"review": "/code-review high", "blank": "/fab-discuss"},
+			map[string]string(nil)),
+		"operator.pr_hooks": registryValueFixture(
+			`["a/b","c/d"]`, []string{"a/b", "c/d"},
+			`["e/f"]`, []string{"e/f"},
+			[]string(nil)),
 		"board_order": func(t *testing.T, _ *registryEntry) {
 			t.Setenv("HOME", t.TempDir())
 			if got := GetBoardOrder(); got != nil {
@@ -545,7 +604,7 @@ func TestOptionalSettingRoundTrips(t *testing.T) {
 		if err := SetServerFlair("default", nil); err != nil {
 			t.Fatalf("SetServerFlair clear: %v", err)
 		}
-		data, err := os.ReadFile(filepath.Join(tmp, ".config", "run-kit", "config.yaml"))
+		data, err := os.ReadFile(filepath.Join(tmp, ".config", "hexokit", "config.yaml"))
 		if err != nil {
 			t.Fatalf("ReadFile: %v", err)
 		}
@@ -656,6 +715,42 @@ func TestCronTicker(t *testing.T) {
 		s.CronTicker = true
 		if out := serialize(s); strings.Contains(out, "cron_ticker") {
 			t.Errorf("cron_ticker emitted for the on default — files without the key must serialize byte-identically:\n%s", out)
+		}
+	})
+}
+
+func TestEasterEggs(t *testing.T) {
+	t.Run("defaults on", func(t *testing.T) {
+		if !Default().EasterEggs {
+			t.Error("Default().EasterEggs = false, want true")
+		}
+		if !parse("theme: dark\n").EasterEggs {
+			t.Error("EasterEggs = false for a file without the key, want true")
+		}
+	})
+
+	t.Run("parses ParseBool values, tolerates garbage", func(t *testing.T) {
+		for value, want := range map[string]bool{"true": true, "1": true, "false": false, "0": false, "\"false\"": false} {
+			if got := parse("easter_eggs: " + value + "\n").EasterEggs; got != want {
+				t.Errorf("parse easter_eggs: %s → %v, want %v", value, got, want)
+			}
+		}
+		// An unparseable value keeps the default (on) — the safe direction for
+		// a cosmetic default-on feature.
+		if got := parse("easter_eggs: yes-please\n").EasterEggs; !got {
+			t.Error("parse easter_eggs: garbage → false, want true (default kept)")
+		}
+	})
+
+	t.Run("round-trips and is omitted when on", func(t *testing.T) {
+		s := Default()
+		s.EasterEggs = false
+		if got := parse(serialize(s)); got.EasterEggs {
+			t.Error("EasterEggs=false lost in serialize/parse round-trip")
+		}
+		s.EasterEggs = true
+		if out := serialize(s); strings.Contains(out, "easter_eggs") {
+			t.Errorf("easter_eggs emitted for the on default — files without the key must serialize byte-identically:\n%s", out)
 		}
 	})
 }
@@ -862,7 +957,7 @@ func TestConfigRootIsFixedAndEnvImmune(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Dir: %v", err)
 	}
-	if want := filepath.Join(tmp, ".config", "run-kit"); dir != want {
+	if want := filepath.Join(tmp, ".config", "hexokit"); dir != want {
 		t.Errorf("Dir() = %q, want %q (XDG_CONFIG_HOME must not move the root)", dir, want)
 	}
 
@@ -870,7 +965,7 @@ func TestConfigRootIsFixedAndEnvImmune(t *testing.T) {
 	if err != nil {
 		t.Fatalf("configPath: %v", err)
 	}
-	want := filepath.Join(tmp, ".config", "run-kit", "config.yaml")
+	want := filepath.Join(tmp, ".config", "hexokit", "config.yaml")
 	if p != want {
 		t.Errorf("configPath() = %q, want %q", p, want)
 	}
@@ -889,7 +984,7 @@ func TestConfigDirEnvOverride(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Dir: %v", err)
 		}
-		if want := filepath.Join(tmp, ".config", "run-kit"); dir != want {
+		if want := filepath.Join(tmp, ".config", "hexokit"); dir != want {
 			t.Errorf("Dir() = %q, want %q (whitespace-only override must behave as unset)", dir, want)
 		}
 	})
@@ -962,7 +1057,7 @@ func TestConfigDirEnvOverrideSaveCreatesDir(t *testing.T) {
 	if got := Load().InstanceName; got != "override-box" {
 		t.Errorf("Load().InstanceName = %q, want %q (load must read the override root)", got, "override-box")
 	}
-	if _, err := os.Stat(filepath.Join(tmp, ".config", "run-kit")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(tmp, ".config", "hexokit")); !os.IsNotExist(err) {
 		t.Errorf("fixed $HOME root was touched despite the override (stat err = %v)", err)
 	}
 }
@@ -987,7 +1082,7 @@ func TestRoundTripByteIdentical(t *testing.T) {
 	}
 }
 
-// --- migration 1: ~/.rk/settings.yaml → ~/.config/run-kit/config.yaml (R3, R4) ---
+// --- migration 1: ~/.rk/settings.yaml → ~/.config/hexokit/config.yaml (R3, R4) ---
 
 func TestLoadFallsBackToLegacyPath(t *testing.T) {
 	tmp := t.TempDir()
@@ -1033,7 +1128,7 @@ func TestSaveMigratesAndRenamesLegacyFile(t *testing.T) {
 		t.Fatalf("Save: %v", err)
 	}
 
-	data, err := os.ReadFile(filepath.Join(tmp, ".config", "run-kit", "config.yaml"))
+	data, err := os.ReadFile(filepath.Join(tmp, ".config", "hexokit", "config.yaml"))
 	if err != nil {
 		t.Fatalf("ReadFile new path: %v", err)
 	}
@@ -1066,7 +1161,7 @@ func TestLoadNewPathWinsWhenBothExist(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(legacyDir, "settings.yaml"), []byte("theme: dracula\n"), 0644); err != nil {
 		t.Fatalf("WriteFile legacy: %v", err)
 	}
-	newPath := filepath.Join(tmp, ".config", "run-kit", "config.yaml")
+	newPath := filepath.Join(tmp, ".config", "hexokit", "config.yaml")
 	if err := os.MkdirAll(filepath.Dir(newPath), 0755); err != nil {
 		t.Fatalf("MkdirAll new: %v", err)
 	}
@@ -1098,7 +1193,621 @@ func TestSaveWithoutLegacyFileSucceeds(t *testing.T) {
 	if err := Save(Default()); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(tmp, ".config", "run-kit", "config.yaml")); err != nil {
+	if _, err := os.Stat(filepath.Join(tmp, ".config", "hexokit", "config.yaml")); err != nil {
 		t.Fatalf("new path not written: %v", err)
 	}
+}
+
+func TestStampUnchangedFileIsStable(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+
+	if got := Stamp(); got != "" {
+		t.Errorf("Stamp (no file) = %q, want the stable empty fingerprint", got)
+	}
+	if err := Save(Default()); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	first := Stamp()
+	if first == "" {
+		t.Fatal("Stamp after Save must be non-empty")
+	}
+	if got := Stamp(); got != first {
+		t.Errorf("Stamp on an unchanged file = %q, want %q", got, first)
+	}
+}
+
+func TestStampChangesOnSave(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+
+	if err := Save(Default()); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	before := Stamp()
+	// Rewrite with a different size so the fingerprint moves even inside one
+	// mtime tick.
+	s := Default()
+	s.InstanceName = "renamed-box"
+	if err := Save(s); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	if got := Stamp(); got == before {
+		t.Errorf("Stamp after a re-Save = %q, unchanged from %q", got, before)
+	}
+}
+
+func TestStampLegacyFallback(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+
+	// Absent primary + present legacy → the stamp mirrors Load's fallback.
+	legacy := filepath.Join(tmp, ".rk", "settings.yaml")
+	if err := os.MkdirAll(filepath.Dir(legacy), 0755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	if err := os.WriteFile(legacy, []byte("theme: dracula\n"), 0644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	stamp := Stamp()
+	if stamp == "" {
+		t.Fatal("Stamp with only a legacy file must be non-empty")
+	}
+	if !strings.Contains(stamp, legacy) {
+		t.Errorf("Stamp = %q, want a fingerprint of the legacy path %q", stamp, legacy)
+	}
+}
+
+func TestStampConfigDirOverrideSkipsLegacy(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+
+	legacy := filepath.Join(tmp, ".rk", "settings.yaml")
+	if err := os.MkdirAll(filepath.Dir(legacy), 0755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	if err := os.WriteFile(legacy, []byte("theme: dracula\n"), 0644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	t.Setenv(ConfigDirEnv, t.TempDir())
+
+	if got := Stamp(); got != "" {
+		t.Errorf("Stamp under the override with an absent primary = %q, want the empty fingerprint (no legacy fallback)", got)
+	}
+}
+
+func TestStampUnreadablePrimaryFallsBackLikeLoad(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+
+	// A directory where config.yaml should be: os.Stat succeeds but ReadFile
+	// cannot — Load falls back to the legacy file, and Stamp must follow it
+	// to the same source instead of fingerprinting the unreadable primary.
+	primary, err := configPath()
+	if err != nil {
+		t.Fatalf("configPath: %v", err)
+	}
+	if err := os.MkdirAll(primary, 0755); err != nil {
+		t.Fatalf("MkdirAll(primary as dir): %v", err)
+	}
+	legacy := filepath.Join(tmp, ".rk", "settings.yaml")
+	if err := os.MkdirAll(filepath.Dir(legacy), 0755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	if err := os.WriteFile(legacy, []byte("theme: dracula\n"), 0644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	if got := Load().Theme; got != "dracula" {
+		t.Fatalf("Load with a directory-shaped primary = theme %q, want the legacy file's dracula", got)
+	}
+	stamp := Stamp()
+	if !strings.Contains(stamp, legacy) {
+		t.Errorf("Stamp = %q, want a fingerprint of the legacy path %q (the source Load read)", stamp, legacy)
+	}
+	if strings.Contains(stamp, primary+":") {
+		t.Errorf("Stamp = %q fingerprints the unreadable primary %q", stamp, primary)
+	}
+}
+
+// TestPortParse pins the port key's tolerant read: valid ports (bare or
+// quoted) set Port; anything else — out of range, non-numeric, empty — leaves
+// it unset (0) and never errors.
+func TestPortParse(t *testing.T) {
+	cases := []struct {
+		line string
+		want int
+	}{
+		{"port: 4000", 4000},
+		{"port: \"4000\"", 4000},
+		{"port:   4000  ", 4000},
+		{"port: 1", 1},
+		{"port: 65535", 65535},
+		{"port: 0", 0},
+		{"port: -1", 0},
+		{"port: 65536", 0},
+		{"port: 70000", 0},
+		{"port: abc", 0},
+		{"port: \"abc\"", 0},
+		{"port: \"\"", 0},
+		{"port:", 0},
+	}
+	for _, c := range cases {
+		if s := parse(c.line + "\n"); s.Port != c.want {
+			t.Errorf("parse(%q): Port = %d, want %d", c.line, s.Port, c.want)
+		}
+	}
+}
+
+// TestPortSerialize pins serialize-when-set: an explicitly set port emits a
+// line even when it equals the code default (the key is a pin — a whole-file
+// Save must not drop it); unset emits nothing, so an untouched file
+// round-trips byte-identically.
+func TestPortSerialize(t *testing.T) {
+	if got := serialize(Default()); strings.Contains(got, "port:") {
+		t.Errorf("serialize(Default()) = %q, want no port line", got)
+	}
+	for _, p := range []int{portpolicy.DaemonDefault, 4000} {
+		s := Default()
+		s.Port = p
+		want := "port: " + strconv.Itoa(p) + "\n"
+		if got := serialize(s); !strings.Contains(got, want) {
+			t.Errorf("serialize(Port=%d) = %q, want it to contain %q", p, got, want)
+		}
+	}
+}
+
+// TestPortPinSurvivesSaveLoad proves the pin contract end to end: `port: 3000`
+// (equal to the default) survives a Load → Save rewrite, and re-loads as 3000.
+func TestPortPinSurvivesSaveLoad(t *testing.T) {
+	t.Setenv(ConfigDirEnv, t.TempDir())
+
+	s := Default()
+	s.Port = portpolicy.DaemonDefault
+	if err := Save(s); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	if got := Load(); got.Port != portpolicy.DaemonDefault {
+		t.Fatalf("Load().Port = %d, want %d", got.Port, portpolicy.DaemonDefault)
+	}
+	if err := Save(Load()); err != nil {
+		t.Fatalf("second Save: %v", err)
+	}
+	p, err := configPath()
+	if err != nil {
+		t.Fatalf("configPath: %v", err)
+	}
+	data, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	if !strings.Contains(string(data), "port: "+strconv.Itoa(portpolicy.DaemonDefault)+"\n") {
+		t.Errorf("saved file = %q, want it to keep the port: %d pin", data, portpolicy.DaemonDefault)
+	}
+}
+
+// TestPortReadValue pins the GET shape: null when unset, the JSON number when
+// set.
+func TestPortReadValue(t *testing.T) {
+	s := Default()
+	got, ok := ReadValue(&s, "port")
+	if !ok {
+		t.Fatal("ReadValue(port): ok = false, want true")
+	}
+	if got != nil {
+		t.Errorf("ReadValue(port) unset = %#v, want nil (JSON null)", got)
+	}
+
+	s.Port = 4000
+	got, _ = ReadValue(&s, "port")
+	if got != 4000 {
+		t.Errorf("ReadValue(port) set = %#v, want 4000", got)
+	}
+	data, err := json.Marshal(got)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if string(data) != "4000" {
+		t.Errorf("marshaled port = %s, want 4000 (a JSON number)", data)
+	}
+}
+
+// TestPortApplyValue pins the strict write: JSON integers in range set, null
+// unsets; strings, out-of-range, fractional, and bool values are rejected
+// without mutation.
+func TestPortApplyValue(t *testing.T) {
+	s := Default()
+	if err := ApplyValue(&s, "port", json.RawMessage(`4000`)); err != nil {
+		t.Fatalf("apply port 4000: %v", err)
+	}
+	if s.Port != 4000 {
+		t.Errorf("Port = %d, want 4000", s.Port)
+	}
+	if err := ApplyValue(&s, "port", json.RawMessage(`null`)); err != nil {
+		t.Fatalf("apply port null: %v", err)
+	}
+	if s.Port != 0 {
+		t.Errorf("Port after null = %d, want 0 (unset)", s.Port)
+	}
+
+	for _, patch := range []string{`0`, `70000`, `"4000"`, `4000.5`, `true`} {
+		s := Default()
+		s.Port = 4000
+		if err := ApplyValue(&s, "port", json.RawMessage(patch)); err == nil {
+			t.Errorf("ApplyValue(port, %s) succeeded, want error", patch)
+		}
+		if s.Port != 4000 {
+			t.Errorf("ApplyValue(port, %s) mutated Port to %d, want unchanged 4000", patch, s.Port)
+		}
+	}
+}
+
+// --- config-home dual-read (R2) ---
+
+// TestLegacyConfigDirDualRead proves the pre-migration window: when only the
+// legacy ~/.config/run-kit dir exists, Dir resolves to it, Load reads it, and
+// Save writes back to it — no hexokit dir is created.
+func TestLegacyConfigDirDualRead(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	t.Setenv(ConfigDirEnv, "")
+
+	legacyDir := filepath.Join(tmp, ".config", "run-kit")
+	if err := os.MkdirAll(legacyDir, 0755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	legacyFile := filepath.Join(legacyDir, "config.yaml")
+	if err := os.WriteFile(legacyFile, []byte("theme: dracula\n"), 0644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	dir, err := Dir()
+	if err != nil {
+		t.Fatalf("Dir: %v", err)
+	}
+	if dir != legacyDir {
+		t.Errorf("Dir() = %q, want the legacy dir %q", dir, legacyDir)
+	}
+	if got := Load().Theme; got != "dracula" {
+		t.Errorf("Load().Theme = %q, want %q (read from the legacy file)", got, "dracula")
+	}
+
+	s := Load()
+	s.Theme = "nord"
+	if err := Save(s); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	data, err := os.ReadFile(legacyFile)
+	if err != nil {
+		t.Fatalf("ReadFile legacy: %v", err)
+	}
+	if !strings.Contains(string(data), "theme: nord\n") {
+		t.Errorf("legacy file after Save = %q, want the write to land there", data)
+	}
+	if _, err := os.Stat(filepath.Join(tmp, ".config", "hexokit")); !os.IsNotExist(err) {
+		t.Errorf("the hexokit dir was created while the legacy home was active (stat err = %v)", err)
+	}
+}
+
+// TestNewConfigDirWinsOverLegacy: once both homes exist (migrated), the new
+// dir is authoritative.
+func TestNewConfigDirWinsOverLegacy(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	t.Setenv(ConfigDirEnv, "")
+
+	legacyDir := filepath.Join(tmp, ".config", "run-kit")
+	newDir := filepath.Join(tmp, ".config", "hexokit")
+	for _, d := range []string{legacyDir, newDir} {
+		if err := os.MkdirAll(d, 0755); err != nil {
+			t.Fatalf("MkdirAll %s: %v", d, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(legacyDir, "config.yaml"), []byte("theme: dracula\n"), 0644); err != nil {
+		t.Fatalf("WriteFile legacy: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(newDir, "config.yaml"), []byte("theme: nord\n"), 0644); err != nil {
+		t.Fatalf("WriteFile new: %v", err)
+	}
+
+	if dir, err := Dir(); err != nil || dir != newDir {
+		t.Errorf("Dir() = %q, %v — want the new dir %q", dir, err, newDir)
+	}
+	if got := Load().Theme; got != "nord" {
+		t.Errorf("Load().Theme = %q, want %q (the new home wins)", got, "nord")
+	}
+}
+
+// --- port pin comment round-trip (R7) ---
+
+// TestPortPinCommentParse pins detection of the exact marker line: only the
+// verbatim comment sets PortPinNote — other comments and near-misses do not.
+func TestPortPinCommentParse(t *testing.T) {
+	s := parse(PortPinComment + "\nport: 3000\n")
+	if !s.PortPinNote {
+		t.Error("PortPinNote = false, want true for the exact pin comment")
+	}
+	if s.Port != 3000 {
+		t.Errorf("Port = %d, want 3000", s.Port)
+	}
+
+	for _, input := range []string{
+		"# some other comment\nport: 3000\n",
+		PortPinComment + " (edited)\nport: 3000\n",
+		"port: 3000\n",
+	} {
+		if s := parse(input); s.PortPinNote {
+			t.Errorf("parse(%q): PortPinNote = true, want false", input)
+		}
+	}
+}
+
+// TestPortPinCommentSerialize pins the emit rule: the comment line goes
+// directly above `port: N` when the note holds and a port is set; an unset
+// port emits neither (no dangling comment), and a cleared note emits the bare
+// key.
+func TestPortPinCommentSerialize(t *testing.T) {
+	s := Default()
+	s.Port = 3000
+	s.PortPinNote = true
+	want := PortPinComment + "\nport: 3000\n"
+	if got := serialize(s); !strings.Contains(got, want) {
+		t.Errorf("serialize = %q, want it to contain %q", got, want)
+	}
+
+	s.Port = 0
+	if got := serialize(s); strings.Contains(got, "port") {
+		t.Errorf("serialize (Port unset) = %q, want no port line or comment", got)
+	}
+
+	s.Port = 3000
+	s.PortPinNote = false
+	got := serialize(s)
+	if strings.Contains(got, PortPinComment) || !strings.Contains(got, "port: 3000\n") {
+		t.Errorf("serialize (note cleared) = %q, want the bare port line", got)
+	}
+}
+
+// TestPortPinCommentSurvivesUnrelatedSave proves the round-trip end to end: a
+// Load → mutate-an-unrelated-key → Save cycle keeps the comment directly
+// above the pinned port.
+func TestPortPinCommentSurvivesUnrelatedSave(t *testing.T) {
+	t.Setenv(ConfigDirEnv, t.TempDir())
+
+	p, err := configPath()
+	if err != nil {
+		t.Fatalf("configPath: %v", err)
+	}
+	content := "theme: dark\n" + PortPinComment + "\nport: 3000\n"
+	if err := os.WriteFile(p, []byte(content), 0644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	s := Load()
+	if !s.PortPinNote || s.Port != 3000 {
+		t.Fatalf("Load: PortPinNote = %v, Port = %d — want true, 3000", s.PortPinNote, s.Port)
+	}
+	s.Theme = "nord"
+	if err := Save(s); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+
+	data, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	if !strings.Contains(string(data), PortPinComment+"\nport: 3000\n") {
+		t.Errorf("saved file = %q, want the pin comment directly above port: 3000", data)
+	}
+	if !strings.Contains(string(data), "theme: nord\n") {
+		t.Errorf("saved file = %q, want the unrelated theme write", data)
+	}
+}
+
+// TestPortPinCommentDroppedByRegistryPortWrite proves a registry write to the
+// port key (set or null) drops the comment from the saved file.
+func TestPortPinCommentDroppedByRegistryPortWrite(t *testing.T) {
+	t.Setenv(ConfigDirEnv, t.TempDir())
+
+	p, err := configPath()
+	if err != nil {
+		t.Fatalf("configPath: %v", err)
+	}
+	if err := os.WriteFile(p, []byte(PortPinComment+"\nport: 3000\n"), 0644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	s := Load()
+	if err := ApplyValue(&s, "port", json.RawMessage(`6123`)); err != nil {
+		t.Fatalf("ApplyValue port: %v", err)
+	}
+	if s.PortPinNote {
+		t.Fatal("PortPinNote still set after a registry port write")
+	}
+	if err := Save(s); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	data, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	if strings.Contains(string(data), PortPinComment) {
+		t.Errorf("saved file = %q, want the pin comment gone after the port write", data)
+	}
+	if !strings.Contains(string(data), "port: 6123\n") {
+		t.Errorf("saved file = %q, want port: 6123", data)
+	}
+}
+
+func TestOpenAIMCPSettings(t *testing.T) {
+	t.Run("defaults off with no tunnel ID", func(t *testing.T) {
+		d := Default()
+		if d.OpenAIMCPEnabled || d.OpenAIMCPTunnelID != "" {
+			t.Errorf("Default() = enabled %v, tunnel %q; want off and empty", d.OpenAIMCPEnabled, d.OpenAIMCPTunnelID)
+		}
+		t.Setenv(ConfigDirEnv, t.TempDir())
+		if s := Load(); s.OpenAIMCPEnabled {
+			t.Error("Load() on an empty config dir: OpenAIMCPEnabled = true, want false")
+		}
+	})
+
+	t.Run("the switch's description states the exposure it accepts", func(t *testing.T) {
+		entry := findEntry("openai_mcp.enabled")
+		if entry == nil {
+			t.Fatal("no openai_mcp.enabled registry entry")
+		}
+		for _, want := range []string{"every MCP tool", "accepts that exposure"} {
+			if !strings.Contains(entry.desc, want) {
+				t.Errorf("description %q missing %q", entry.desc, want)
+			}
+		}
+	})
+
+	t.Run("omitted at defaults so untouched files round-trip", func(t *testing.T) {
+		if out := serialize(Default()); strings.Contains(out, "openai_mcp") {
+			t.Errorf("openai_mcp keys emitted at their defaults:\n%s", out)
+		}
+	})
+
+	t.Run("round-trips as flat dotted lines", func(t *testing.T) {
+		s := Default()
+		s.OpenAIMCPEnabled = true
+		s.OpenAIMCPTunnelID = "tunnel_0123456789abcdef0123456789abcdef"
+		out := serialize(s)
+		for _, line := range []string{"openai_mcp.enabled: true\n", "openai_mcp.tunnel_id: \"tunnel_0123456789abcdef0123456789abcdef\"\n"} {
+			if !strings.Contains(out, line) {
+				t.Errorf("serialize missing %q:\n%s", line, out)
+			}
+		}
+		got := parse(out)
+		if !got.OpenAIMCPEnabled || got.OpenAIMCPTunnelID != s.OpenAIMCPTunnelID {
+			t.Errorf("round-trip = enabled %v, tunnel %q", got.OpenAIMCPEnabled, got.OpenAIMCPTunnelID)
+		}
+	})
+
+	t.Run("a malformed tunnel ID is rejected without mutation", func(t *testing.T) {
+		entry := findEntry("openai_mcp.tunnel_id")
+		if entry == nil {
+			t.Fatal("no openai_mcp.tunnel_id registry entry")
+		}
+		s := Default()
+		s.OpenAIMCPTunnelID = "tunnel_keep"
+		for _, bad := range []string{`"6aec30ea"`, `"tunnel_abc def"`, `"tunnel_"`, `42`} {
+			if err := entry.apply(&s, json.RawMessage(bad)); err == nil {
+				t.Errorf("apply(%s) = nil error, want rejection", bad)
+			}
+			if s.OpenAIMCPTunnelID != "tunnel_keep" {
+				t.Fatalf("apply(%s) mutated the value to %q", bad, s.OpenAIMCPTunnelID)
+			}
+		}
+		if err := entry.apply(&s, json.RawMessage(`null`)); err != nil || s.OpenAIMCPTunnelID != "" {
+			t.Errorf("apply(null) = %v, tunnel %q; want unset", err, s.OpenAIMCPTunnelID)
+		}
+	})
+
+	t.Run("a malformed tunnel ID in the file is dropped", func(t *testing.T) {
+		if got := parse("openai_mcp.tunnel_id: \"not a tunnel\"\n").OpenAIMCPTunnelID; got != "" {
+			t.Errorf("parse kept malformed tunnel ID %q, want empty", got)
+		}
+	})
+}
+
+func TestOperatorMergeMode(t *testing.T) {
+	t.Run("hand-edited invalid value survives the read", func(t *testing.T) {
+		s := parse("operator.merge_mode: \"bogus\"\n")
+		if s.OperatorMergeMode != "bogus" {
+			t.Fatalf("OperatorMergeMode = %q, want the raw value so the queue verb can refuse it", s.OperatorMergeMode)
+		}
+	})
+	t.Run("absent key reads the default and serializes to nothing", func(t *testing.T) {
+		s := parse("")
+		if s.OperatorMergeMode != DefaultOperatorMergeMode {
+			t.Fatalf("default = %q, want %q", s.OperatorMergeMode, DefaultOperatorMergeMode)
+		}
+		if got := serialize(s); strings.Contains(got, "operator.merge_mode") {
+			t.Fatalf("default serialized: %q", got)
+		}
+	})
+	t.Run("non-default value round-trips", func(t *testing.T) {
+		s := Default()
+		s.OperatorMergeMode = "stacked-prs"
+		if got := parse(serialize(s)).OperatorMergeMode; got != "stacked-prs" {
+			t.Fatalf("round trip = %q", got)
+		}
+	})
+	t.Run("apply rejects an invalid value naming the set", func(t *testing.T) {
+		s := Default()
+		err := ApplyValue(&s, "operator.merge_mode", json.RawMessage(`"bogus"`))
+		if err == nil || !strings.Contains(err.Error(), "cherry-pick-ladder, stacked-prs, merge-auto") {
+			t.Fatalf("err = %v", err)
+		}
+		if s.OperatorMergeMode != DefaultOperatorMergeMode {
+			t.Fatalf("a rejected value mutated the settings: %q", s.OperatorMergeMode)
+		}
+	})
+}
+
+func TestOperatorPRHooksParseValidatesAndDedups(t *testing.T) {
+	s := parse("operator.pr_hooks:\n  - \"sahil87/hexokit\"\n  - \"bad repo\"\n  - \"sahil87/hexokit\"\n  - other/repo\nlog_level: debug\n")
+	if want := []string{"sahil87/hexokit", "other/repo"}; !reflect.DeepEqual(s.OperatorPRHooks, want) {
+		t.Errorf("OperatorPRHooks = %v, want %v", s.OperatorPRHooks, want)
+	}
+	if s.LogLevel != "debug" {
+		t.Errorf("a key after the section was lost: LogLevel = %q", s.LogLevel)
+	}
+	if got := parse("theme: system\n").OperatorPRHooks; got != nil {
+		t.Errorf("default OperatorPRHooks = %v, want empty (feature off)", got)
+	}
+}
+
+func TestOperatorPRHooksSerializeRoundTrip(t *testing.T) {
+	s := Default()
+	if got := serialize(s); strings.Contains(got, "pr_hooks") {
+		t.Errorf("empty list must be omitted, got %q", got)
+	}
+	s.OperatorPRHooks = []string{"sahil87/hexokit", "sahil-noon/conductor-playground"}
+	text := serialize(s)
+	if want := "operator.pr_hooks:\n  - \"sahil87/hexokit\"\n  - \"sahil-noon/conductor-playground\"\n"; !strings.Contains(text, want) {
+		t.Errorf("serialize = %q, want it to contain %q", text, want)
+	}
+	if got := parse(text).OperatorPRHooks; !reflect.DeepEqual(got, s.OperatorPRHooks) {
+		t.Errorf("round trip = %v, want %v", got, s.OperatorPRHooks)
+	}
+}
+
+func TestOperatorPRHooksApplyValue(t *testing.T) {
+	s := Default()
+	if err := ApplyValue(&s, "operator.pr_hooks", json.RawMessage(`["a/b"," c/d ","a/b"]`)); err != nil {
+		t.Fatalf("valid apply: %v", err)
+	}
+	if want := []string{"a/b", "c/d"}; !reflect.DeepEqual(s.OperatorPRHooks, want) {
+		t.Errorf("after apply = %v, want %v (trimmed, duplicates collapsed)", s.OperatorPRHooks, want)
+	}
+	if err := ApplyValue(&s, "operator.pr_hooks", json.RawMessage(`["ok/repo","no slash"]`)); err == nil {
+		t.Error("an invalid entry must reject the whole apply")
+	}
+	if want := []string{"a/b", "c/d"}; !reflect.DeepEqual(s.OperatorPRHooks, want) {
+		t.Errorf("a rejected apply mutated the value: %v", s.OperatorPRHooks)
+	}
+	if err := ApplyValue(&s, "operator.pr_hooks", json.RawMessage(`"a/b"`)); err == nil {
+		t.Error("a non-array must be rejected")
+	}
+	for _, clear := range []string{`null`, `[]`} {
+		s.OperatorPRHooks = []string{"a/b"}
+		if err := ApplyValue(&s, "operator.pr_hooks", json.RawMessage(clear)); err != nil || len(s.OperatorPRHooks) != 0 {
+			t.Errorf("apply %s: err=%v value=%v, want cleared", clear, err, s.OperatorPRHooks)
+		}
+	}
+}
+
+func TestOperatorPRHooksRegistryMetadata(t *testing.T) {
+	for _, k := range Registry() {
+		if k.Key != "operator.pr_hooks" {
+			continue
+		}
+		if k.Kind != "list" || k.UI || !k.Live || k.Default != "[]" {
+			t.Errorf("operator.pr_hooks metadata = %+v, want list, ui=false, live=true, default []", k)
+		}
+		return
+	}
+	t.Fatal("operator.pr_hooks missing from the registry")
 }

@@ -21,12 +21,22 @@ export type UIColors = {
   bgPrimary: string;
   bgCard: string;
   bgInset: string;
+  bgChrome: string;
+  bgChromeRaised: string;
   textPrimary: string;
   textSecondary: string;
   border: string;
   accent: string;
   accentBright: string;
   accentGreen: string;
+  /** Latch well floor — the chrome ground one OKLab step toward mid-gray
+   *  (down on light, up on dark). */
+  bgWell: string;
+  /** Latch glyph ink — the palette green, moved in OKLab L until it clears
+   *  the non-text contrast floor against `bgWell`. */
+  accentGreenInk: string;
+  /** Latched bordered controls — `border` one OKLab step down. */
+  borderPressed: string;
 };
 
 export type Theme = {
@@ -44,12 +54,17 @@ export const COLOR_CSS_MAP: Record<keyof UIColors, string> = {
   bgPrimary: "--color-bg-primary",
   bgCard: "--color-bg-card",
   bgInset: "--color-bg-inset",
+  bgChrome: "--color-bg-chrome",
+  bgChromeRaised: "--color-bg-chrome-raised",
   textPrimary: "--color-text-primary",
   textSecondary: "--color-text-secondary",
   border: "--color-border",
   accent: "--color-accent",
   accentBright: "--color-accent-bright",
   accentGreen: "--color-accent-green",
+  bgWell: "--color-bg-well",
+  accentGreenInk: "--color-accent-green-ink",
+  borderPressed: "--color-border-pressed",
 };
 
 // ── Color helpers (module-private) ───────────────────────────────────────────
@@ -151,22 +166,92 @@ export function saturateHex(hex: string, factor: number): string {
 
 // ── Derivation functions ─────────────────────────────────────────────────────
 
-/** Derive the 9 UI CSS colors from a full theme palette. */
+/** OKLab lightness step from the palette background to the chrome material
+ *  (sidebar, top bar, status bar, mobile drawer). Up on dark, down on light.
+ *  Large enough to read as a second surface on near-black palettes, small
+ *  enough that mid-dark tinted palettes (Tokyo Night, Nord) keep their cast
+ *  instead of turning concrete gray. */
+const CHROME_L_DELTA = 0.045;
+/** Further lightness step, same direction, for the surface one level above the
+ *  chrome: uncolored row hover on the chrome, and the Shell stage ground. */
+const CHROME_RAISED_L_DELTA = 0.035;
+/** Fraction of the background's OKLab chroma the chrome keeps — a gray that
+ *  still leans the palette's way rather than a neutral slab. Tinted palettes
+ *  (Solarized's teal, Ubuntu's aubergine) keep most of their hue; on
+ *  low-chroma palettes the value is nearly moot. */
+const CHROME_CHROMA_KEEP = 0.6;
+/** Lightness floor for the chrome on dark palettes. OKLab compresses near
+ *  black: from a pure-black background a 0.045 step encodes back to #000000,
+ *  so the chrome lifts to at least this L (about the lightness of ayu-dark's
+ *  background) and the raised step counts from there. Exported for the
+ *  derivation tests; light palettes never approach the equivalent ceiling. */
+export const CHROME_MIN_L = 0.16;
+/** Minimum WCAG contrast of secondary text against the chrome it mostly sits
+ *  on (sidebar rows, top bar, status bar) — text AA. Palettes whose bright
+ *  black is very dark (Tokyo Night) would otherwise land near 3:1 there. */
+const TEXT_SECONDARY_MIN_CONTRAST = 4.5;
+/** OKLab lightness steps from the chrome ground to the latch well floor. The
+ *  well steps TOWARD MID-GRAY on both categories — down on light, UP on dark —
+ *  because the depth cue is the well's dark inset shade, and a dark shade on
+ *  a near-black floor paints nothing: a dark well that stepped toward black
+ *  read as unpressed at 24px. Same-visible-step reasoning as CHROME_L_DELTA
+ *  (an sRGB percentage, the bgInset recipe, is invisible on light palettes).
+ *  The dark step is the larger one so the floor clears the row-hover fill
+ *  (`bgChromeRaised`, chrome + CHROME_RAISED_L_DELTA) by ≥ 0.05 L — a pressed
+ *  key must never read as a hovered one. */
+const WELL_L_DELTA_LIGHT = 0.06;
+const WELL_L_DELTA_DARK = 0.09;
+/** OKLab lightness step from `border` DOWN to the pressed border on latched
+ *  bordered controls. Down on both categories: a lighter border reads as
+ *  disabled, so pressed must darken every channel. */
+const PRESSED_BORDER_L_DELTA = 0.12;
+
+/** Lower a hex color's OKLab lightness by `delta`, keeping a/b (hue and
+ *  chroma identity), clamped at black. */
+function stepDownL(hex: string, delta: number): string {
+  const lab = hexToOklab(hex);
+  return oklabToHex({ L: Math.max(0, lab.L - delta), a: lab.a, b: lab.b });
+}
+
+/** Derive the 14 UI CSS colors from a full theme palette. */
 export function deriveUIColors(palette: ThemePalette, category: "dark" | "light"): UIColors {
   const isDark = category === "dark";
   const accent = palette.ansi[4];
+  const bgLch = hexToOklch(palette.background);
+  const chromeChroma = bgLch.C * CHROME_CHROMA_KEEP;
+  const chromeDir = isDark ? 1 : -1;
+  const chromeL = isDark ? Math.max(bgLch.L + CHROME_L_DELTA, CHROME_MIN_L) : bgLch.L - CHROME_L_DELTA;
+  const bgChrome = oklchToHexInGamut(chromeL, chromeChroma, bgLch.hueDeg);
+  const wellL = isDark ? chromeL + WELL_L_DELTA_DARK : Math.max(0, chromeL - WELL_L_DELTA_LIGHT);
+  const bgWell = oklchToHexInGamut(wellL, chromeChroma, bgLch.hueDeg);
+  const border = blendHex(palette.foreground, palette.background, 0.25);
   return {
     bgPrimary: palette.background,
     bgCard: isDark ? lightenHex(palette.background, 8) : darkenHex(palette.background, 3),
     bgInset: isDark ? darkenHex(palette.background, 5) : darkenHex(palette.background, 6),
+    bgChrome,
+    bgChromeRaised: oklchToHexInGamut(chromeL + chromeDir * CHROME_RAISED_L_DELTA, chromeChroma, bgLch.hueDeg),
     textPrimary: palette.foreground,
-    textSecondary: blendHex(palette.foreground, palette.ansi[8], 0.3),
-    border: blendHex(palette.foreground, palette.background, 0.25),
+    // The chrome is the surface secondary text mostly sits on, and it is the
+    // binding case in both categories (lighter than the background on dark,
+    // darker on light), so clearing AA there clears it on the background too.
+    textSecondary: adjustBorderForContrast(
+      blendHex(palette.foreground, palette.ansi[8], 0.3),
+      bgChrome,
+      isDark,
+      TEXT_SECONDARY_MIN_CONTRAST,
+    ),
+    border,
     accent,
     // "bright" = more salient than accent relative to the theme background:
     // lighter on dark, darker + more saturated on light (lighter would wash out).
     accentBright: isDark ? lightenHex(accent, 25) : saturateHex(darkenHex(accent, 12), 1.15),
     accentGreen: palette.ansi[2],
+    bgWell,
+    // The palette green is a fill/track colour; as a glyph on the well it must
+    // clear the non-text floor, which the light palettes' greens do not.
+    accentGreenInk: adjustBorderForContrast(palette.ansi[2], bgWell, isDark, BORDER_MIN_CONTRAST),
+    borderPressed: stepDownL(border, PRESSED_BORDER_L_DELTA),
   };
 }
 
@@ -341,10 +426,15 @@ export function oklchToHexInGamut(L: number, C: number, hueDeg: number): string 
   return oklchToHex(L, c, hueDeg);
 }
 
+/** Convert a hex sRGB color to OKLCH (polar OKLab): L, chroma, hue in degrees. */
+export function hexToOklch(hex: string): { L: number; C: number; hueDeg: number } {
+  const { L, a, b } = hexToOklab(hex);
+  return { L, C: Math.hypot(a, b), hueDeg: (Math.atan2(b, a) * 180) / Math.PI };
+}
+
 /** OKLab chroma (distance from the neutral axis) of a hex color. */
 function oklabChroma(hex: string): number {
-  const { a, b } = hexToOklab(hex);
-  return Math.hypot(a, b);
+  return hexToOklch(hex).C;
 }
 
 /** Chroma floor: near-monochrome themes still get distinguishable families. */
@@ -380,7 +470,7 @@ export type HueFamily = {
  *  gap parked in teal→blue where human hue discrimination is weakest. `legacy`
  *  is the old ANSI-derived color value that resolves onto this family (zero
  *  migration): red←1, orange←1+3, amber←3, olive←1+2, green←2, teal←6, blue←4,
- *  purple←1+4, magenta←5, slate←3+4. */
+ *  violet←4+5, purple←1+4, magenta←5, slate←3+4. */
 export const HUE_FAMILIES: readonly HueFamily[] = [
   { name: "red", hue: 25, legacy: "1" },
   { name: "orange", hue: 55, legacy: "1+3" },
@@ -389,6 +479,7 @@ export const HUE_FAMILIES: readonly HueFamily[] = [
   { name: "green", hue: 150, legacy: "2" },
   { name: "teal", hue: 185, legacy: "6" },
   { name: "blue", hue: 250, legacy: "4" },
+  { name: "violet", hue: 270, legacy: "4+5" },
   { name: "purple", hue: 290, legacy: "1+4" },
   { name: "magenta", hue: 330, legacy: "5" },
   { name: "slate", hue: 250, legacy: "3+4", neutral: true },
@@ -474,7 +565,7 @@ export const UNCOLORED_SELECTED_KEY = `${UNCOLORED_SELECTED_ANSI}`;
  *  scanlines + crawl + refresh band), now user-composable with ANY marker;
  *  both tint from `--rk-flair-color`. Mirrors the backend closed set minus the
  *  empty string, with `""` at the front. */
-export const FLAIR_STATES = ["", "rain", "scan", "nyan", "naruto", "onepiece", "pacman", "matrix", "aquarium", "roadrunner", "invaders", "cube", "warp", "spidey", "ironman", "noon"] as const;
+export const FLAIR_STATES = ["", "rain", "scan", "nyan", "naruto", "onepiece", "pacman", "matrix", "aquarium", "nemo", "roadrunner", "invaders", "cube", "warp", "spidey", "ironman", "noon"] as const;
 
 /** A flair state — one of FLAIR_STATES. */
 export type FlairState = (typeof FLAIR_STATES)[number];
@@ -587,9 +678,9 @@ export function colorValueToHex(value: string, palette: ThemePalette): string | 
 
 /** Pre-blended row tint colors for a single owned family at three states. */
 export type RowTint = {
-  base: string;     // 14% saturated-source into background
-  hover: string;    // 22% saturated-source into background
-  selected: string; // 40% saturated-source into background
+  base: string;     // 14% saturated-source into the surface
+  hover: string;    // 22% saturated-source into the surface
+  selected: string; // 40% saturated-source into the surface
 };
 
 const TINT_SATURATE_FACTOR = 1.5;
@@ -598,7 +689,8 @@ const TINT_HOVER_RATIO = 0.22;
 // Selection is now carried by tint DEPTH alone (the 4px left border was removed
 // in the axis split), so the selected tint is deepened from 0.32 → 0.40.
 const TINT_SELECTED_RATIO = 0.4;
-/** Uncolored selected rows use a deeper ratio so they beat the bg-card/50 hover. */
+/** Uncolored selected rows use a deeper ratio so they beat the
+ *  `bg-bg-chrome-raised` hover step on the chrome surface. */
 const UNCOLORED_SELECTED_RATIO = 0.5;
 
 /**
@@ -616,10 +708,13 @@ const UNCOLORED_SELECTED_RATIO = 0.5;
  * tints read as their intended color rather than grayish, while blend ratios
  * stay muted. Gray (ANSI 8) is not saturated (near-zero saturation by
  * definition) and uses a 0.5 selected ratio so uncolored selected rows beat
- * the bg-card/50 hover.
+ * the chrome-raised hover.
+ *
+ * `surface` is the hex the rows render on (the sidebar chrome); blending into
+ * anything else would leave a foreign-colored halo around every tinted band.
  */
-export function computeRowTints(palette: ThemePalette): Map<string, RowTint> {
-  const bg = palette.background;
+export function computeRowTints(palette: ThemePalette, surface: string): Map<string, RowTint> {
+  const bg = surface;
   const tints = new Map<string, RowTint>();
 
   const tintFor = (src: string): RowTint => {

@@ -14,9 +14,9 @@ import (
 	"time"
 
 	"rk/internal/config"
-	"rk/internal/cron"
 	"rk/internal/inject"
 	"rk/internal/riff"
+	"rk/internal/tmux"
 
 	"github.com/spf13/cobra"
 )
@@ -26,15 +26,15 @@ import (
 // operatorRunFn/operatorRunOutputFn seams (plus the role.go write-path seams
 // for the stamp), which the tests stub; the $TMUX seam
 // (operatorOriginalTMUXFn) is stubbed likewise because the real
-// tmux.OriginalTMUX is fixed at package-init time. The fab precondition routes
-// through operatorLookPathFn and the kickoff delivery through
-// operatorDeliverFn, both stubbed. The suite must also pass under `env -u TMUX
+// tmux.OriginalTMUX is fixed at package-init time. The kickoff delivery
+// routes through operatorDeliverFn, stubbed, and $HOME points at a temp dir
+// holding an rk-owned operator skill, so the kickoff is /operator unless a
+// test removes it. The suite must also pass under `env -u TMUX
 // -u TMUX_PANE go test ./cmd/rk/` (ambient-env false-green guard) — no test
 // may read the ambient tmux env.
 
 // operatorTestSocket is the fake $TMUX the seam serves so every test runs the
-// inside-tmux path deterministically. Its basename doubles as the cron server
-// slug for the seed step, so it must pass cron.ValidSlug (no dots).
+// inside-tmux path deterministically.
 const operatorTestSocket = "/tmp/rk-test-sock,1234,0"
 
 // operatorTestPane / operatorTestWindow are the ids the stubbed
@@ -53,14 +53,20 @@ type operatorCall struct {
 
 // operatorStub owns the stubbed seam state for one test: recorded tmux calls,
 // the list-windows probe output, the launcher-resolution inputs, the recorded
-// role-stamp sequence, and the recorded kickoff delivery.
+// role-stamp sequence, the recorded kickoff delivery, and the stored-root
+// read/stamp state.
 type operatorStub struct {
-	calls       []operatorCall
-	listOutput  string
-	lookPathErr error
+	calls      []operatorCall
+	listOutput string
 
 	repoRoot string
 	tier     string
+	// preset is the agent-preset name the ladder stub resolves ("" = none);
+	// ladderServer/ladderSession/ladderTMUX record its target and
+	// resolvedPreset what the agent resolution then received.
+	preset                                  string
+	ladderServer, ladderSession, ladderTMUX string
+	resolvedPreset                          string
 	// skillPrefix is the resolved agent's skill-invocation prefix the stub
 	// serves ("/" unless a test overrides it).
 	skillPrefix string
@@ -73,32 +79,42 @@ type operatorStub struct {
 	deliverErr   error
 	deliverCalls []operatorDelivery
 
-	// cronDir / cronDirErr drive the seed step's cronDirFn seam (a temp state
-	// dir per test; cronDirErr simulates an unresolvable state dir).
-	cronDir    string
-	cronDirErr error
+	// getRoot/getRootErr feed the operatorGetRootFn stub (the stored rung);
+	// getRootCalls counts its invocations. rootStamps records every
+	// operatorStampRootFn invocation and stampErr is the failure it returns.
+	getRoot      string
+	getRootErr   error
+	getRootCalls int
+	rootStamps   []operatorRootStamp
+	stampErr     error
 }
 
-// operatorDelivery records one operatorDeliverFn invocation.
+// operatorRootStamp records one operatorStampRootFn invocation: the server
+// label and the directory stamped on it.
+type operatorRootStamp struct {
+	server, dir string
+}
+
+// operatorDelivery records one operatorDeliverFn invocation, including the
+// readiness opts the command threaded through (deadline + wall posture).
 type operatorDelivery struct {
 	server, paneID, text string
+	opts                 inject.ReadyOpts
 }
 
 // stubOperatorSeams installs recording stubs for the precondition, tmux,
-// launcher, role-stamp, and delivery seams.
+// launcher, role-stamp, and delivery seams, and points $HOME at a temp dir
+// holding the rk-owned claude copy of the operator skill.
 func stubOperatorSeams(t *testing.T, listOutput string) *operatorStub {
 	t.Helper()
 	s := &operatorStub{listOutput: listOutput}
 
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	placeOperatorSkill(t, operatorSkillPath(home, true), operatorSkillContent(true))
+
 	origTMUX := operatorOriginalTMUXFn
 	operatorOriginalTMUXFn = func() string { return operatorTestSocket }
-	origLookPath := operatorLookPathFn
-	operatorLookPathFn = func(file string) (string, error) {
-		if s.lookPathErr != nil {
-			return "", s.lookPathErr
-		}
-		return "/usr/local/bin/" + file, nil
-	}
 	origRun, origOut := operatorRunFn, operatorRunOutputFn
 	operatorRunFn = func(_ context.Context, args, env []string) error {
 		s.calls = append(s.calls, operatorCall{args: args, env: env})
@@ -122,10 +138,15 @@ func stubOperatorSeams(t *testing.T, listOutput string) *operatorStub {
 		}
 		return nil, fmt.Errorf("unexpected RunOutput verb %q", args[0])
 	}
-	origResolve := operatorResolveAgentFn
-	operatorResolveAgentFn = func(_ context.Context, rr, tr string) riff.ResolvedAgent {
+	origResolve, origPreset := operatorResolveAgentFn, operatorResolvePresetFn
+	operatorResolvePresetFn = func(_ context.Context, explicit, server, session, callerTMUX string) string {
+		s.ladderServer, s.ladderSession, s.ladderTMUX = server, session, callerTMUX
+		return s.preset
+	}
+	operatorResolveAgentFn = func(_ context.Context, rr, tr, preset string) riff.ResolvedAgent {
 		s.repoRoot = rr
 		s.tier = tr
+		s.resolvedPreset = preset
 		prefix := s.skillPrefix
 		if prefix == "" {
 			prefix = "/"
@@ -133,18 +154,20 @@ func stubOperatorSeams(t *testing.T, listOutput string) *operatorStub {
 		return riff.ResolvedAgent{Launcher: riff.DefaultLauncher, SkillPrefix: prefix}
 	}
 	origDeliver := operatorDeliverFn
-	operatorDeliverFn = func(_ context.Context, _ *inject.Engine, _ inject.Tmux, server, paneID, text string) (inject.Readiness, error) {
-		s.deliverCalls = append(s.deliverCalls, operatorDelivery{server: server, paneID: paneID, text: text})
+	operatorDeliverFn = func(_ context.Context, _ *inject.Engine, _ inject.Tmux, server, paneID, text string, opts inject.ReadyOpts) (inject.Readiness, error) {
+		s.deliverCalls = append(s.deliverCalls, operatorDelivery{server: server, paneID: paneID, text: text, opts: opts})
 		return inject.ReadyByEcho, s.deliverErr
 	}
-
-	// The seed step's cron seams: a temp state dir (never the real
-	// $XDG_STATE_HOME) and a fixed caller pane (the suite must pass under
-	// `env -u TMUX -u TMUX_PANE` — no ambient-env reads).
-	origCronDir, origCronPane := cronDirFn, cronTmuxPaneFn
-	s.cronDir = t.TempDir()
-	cronDirFn = func() (string, error) { return s.cronDir, s.cronDirErr }
-	cronTmuxPaneFn = func() string { return operatorTestPane }
+	origGetRoot := operatorGetRootFn
+	operatorGetRootFn = func(_ context.Context, _ string) (string, error) {
+		s.getRootCalls++
+		return s.getRoot, s.getRootErr
+	}
+	origStampRoot := operatorStampRootFn
+	operatorStampRootFn = func(_ context.Context, server, dir string) error {
+		s.rootStamps = append(s.rootStamps, operatorRootStamp{server: server, dir: dir})
+		return s.stampErr
+	}
 
 	origClear, origRoleRun := roleClearExceptFn, roleRunFn
 	origDemote, origMoveIn := roleDemoteFn, roleMoveInFn
@@ -167,11 +190,11 @@ func stubOperatorSeams(t *testing.T, listOutput string) *operatorStub {
 
 	t.Cleanup(func() {
 		operatorOriginalTMUXFn = origTMUX
-		operatorLookPathFn = origLookPath
 		operatorRunFn, operatorRunOutputFn = origRun, origOut
-		operatorResolveAgentFn = origResolve
+		operatorResolveAgentFn, operatorResolvePresetFn = origResolve, origPreset
 		operatorDeliverFn = origDeliver
-		cronDirFn, cronTmuxPaneFn = origCronDir, origCronPane
+		operatorGetRootFn = origGetRoot
+		operatorStampRootFn = origStampRoot
 		roleClearExceptFn, roleRunFn = origClear, origRoleRun
 		roleDemoteFn, roleMoveInFn = origDemote, origMoveIn
 	})
@@ -248,27 +271,75 @@ func TestOperatorOutsideTmuxErrors(t *testing.T) {
 	}
 }
 
-// A missing fab is a HARD refusal (exit 1) naming fab-kit — no default-launcher
-// degrade — and zero tmux subprocesses run.
-func TestOperatorFabMissingErrors(t *testing.T) {
+// placeOperatorSkill writes content at path, creating parent directories.
+func placeOperatorSkill(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The kickoff is /operator (in the provider's syntax) only when the skill copy
+// the launcher's harness reads is rk-owned; anything else types the pointer
+// instruction, which reaches the same chat skill.
+func TestOperatorKickoff(t *testing.T) {
+	claude := riff.ResolvedAgent{Launcher: "claude --dangerously-skip-permissions", SkillPrefix: "/"}
+	codex := riff.ResolvedAgent{Launcher: "codex --yolo", SkillPrefix: "$"}
+	cases := []struct {
+		name  string
+		place func(home string)
+		agent riff.ResolvedAgent
+		want  string
+	}{
+		{"claude copy placed", func(h string) {
+			placeOperatorSkill(t, operatorSkillPath(h, true), operatorSkillContent(true))
+		}, claude, "/operator"},
+		{"codex reads the ~/.agents copy", func(h string) {
+			placeOperatorSkill(t, operatorSkillPath(h, false), operatorSkillContent(false))
+		}, codex, "$operator"},
+		{"nothing placed", func(string) {}, claude, operatorKickoffFallback},
+		{"claude launcher ignores the ~/.agents copy", func(h string) {
+			placeOperatorSkill(t, operatorSkillPath(h, false), operatorSkillContent(false))
+		}, claude, operatorKickoffFallback},
+		{"a user's own operator skill is not ours", func(h string) {
+			placeOperatorSkill(t, operatorSkillPath(h, true), "---\nname: operator\n---\nmine\n")
+		}, claude, operatorKickoffFallback},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			tc.place(home)
+			if got := operatorKickoff(tc.agent); got != tc.want {
+				t.Errorf("operatorKickoff() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// Without the placed skill the launch still succeeds and types the pointer
+// instruction; the provider prefix never touches it.
+func TestOperatorDeliversFallbackKickoffWithoutSkill(t *testing.T) {
 	resetOperatorWorkers(t)
 	s := stubOperatorSeams(t, "")
-	s.lookPathErr = errors.New("executable file not found in $PATH")
+	s.skillPrefix = "$"
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(operatorSkillPath(home, true)); err != nil {
+		t.Fatal(err)
+	}
 
 	cmd, _, _ := operatorTestCmd()
-	err := runOperator(cmd)
-	var ece *riff.ExitCodeError
-	if !errors.As(err, &ece) {
-		t.Fatalf("runOperator() error = %T %v, want *riff.ExitCodeError", err, err)
+	if err := runOperator(cmd); err != nil {
+		t.Fatalf("runOperator() = %v", err)
 	}
-	if ece.Code != riff.ExitPrecondition {
-		t.Errorf("exit code = %d, want %d (hard refusal, no degrade)", ece.Code, riff.ExitPrecondition)
-	}
-	if !strings.Contains(ece.Msg, "fab-kit") {
-		t.Errorf("message = %q, want it naming fab-kit as the required companion tool", ece.Msg)
-	}
-	if len(s.calls) != 0 {
-		t.Errorf("tmux calls = %v, want none before the preconditions pass", s.calls)
+	if len(s.deliverCalls) != 1 || s.deliverCalls[0].text != operatorKickoffFallback {
+		t.Errorf("deliveries = %+v, want one carrying %q", s.deliverCalls, operatorKickoffFallback)
 	}
 }
 
@@ -334,6 +405,9 @@ func TestOperatorSelectsExistingRoleWindow(t *testing.T) {
 	if len(s.stampOps) != 0 {
 		t.Errorf("stamp ops = %v, want none when switching to an existing tab", s.stampOps)
 	}
+	if len(s.rootStamps) != 0 {
+		t.Errorf("root stamps = %v, want none on a singleton hit (no launch happened)", s.rootStamps)
+	}
 	if len(s.deliverCalls) != 0 {
 		t.Errorf("deliveries = %v, want none when returning to an existing tab", s.deliverCalls)
 	}
@@ -365,17 +439,17 @@ func TestOperatorSwitchClientFailureIgnored(t *testing.T) {
 	}
 }
 
-// The launcher resolves with tier exactly "operator", rooted at the git root
+// The launcher resolves the gig role exactly "session", rooted at the git root
 // of the process cwd.
-func TestOperatorTierPlumbing(t *testing.T) {
+func TestOperatorRolePlumbing(t *testing.T) {
 	resetOperatorWorkers(t)
 	s := stubOperatorSeams(t, "@3\t\tother\n")
 	cmd, _, _ := operatorTestCmd()
 	if err := runOperator(cmd); err != nil {
 		t.Fatalf("runOperator() = %v", err)
 	}
-	if s.tier != operatorTier {
-		t.Errorf("ResolveAgent tier = %q, want %q", s.tier, operatorTier)
+	if s.tier != "session" {
+		t.Errorf("ResolveAgent role = %q, want session", s.tier)
 	}
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -420,7 +494,7 @@ func TestOperatorCreatesStampsAndDelivers(t *testing.T) {
 	}
 	wantNewWindow := []string{
 		"new-window", "-P", "-F", "#{pane_id}", "-c", windowDir, "-n", "operator",
-		`${SHELL:-/bin/sh} -i -c 'claude --dangerously-skip-permissions'; exec "${SHELL:-/bin/sh}"`,
+		`${SHELL:-/bin/sh} -i -c 'claude --dangerously-skip-permissions` + "\nexit'; exec \"${SHELL:-/bin/sh}\"",
 	}
 	if strings.Join(newWindow, " ") != strings.Join(wantNewWindow, " ") {
 		t.Errorf("new-window argv =\n  %v\nwant\n  %v", newWindow, wantNewWindow)
@@ -521,7 +595,7 @@ func TestOperatorWorkersPrefixComposition(t *testing.T) {
 			newWindow = c.args
 		}
 	}
-	want := `${SHELL:-/bin/sh} -i -c 'FAB_AGENT_WORKERS=kimi claude --dangerously-skip-permissions'; exec "${SHELL:-/bin/sh}"`
+	want := `${SHELL:-/bin/sh} -i -c 'FAB_AGENT_WORKERS=kimi claude --dangerously-skip-permissions` + "\nexit'; exec \"${SHELL:-/bin/sh}\""
 	if got := newWindow[len(newWindow)-1]; got != want {
 		t.Errorf("new-window shell string =\n  %q\nwant\n  %q", got, want)
 	}
@@ -536,11 +610,11 @@ func TestOperatorShellCommand(t *testing.T) {
 		t.Errorf("operatorShellCommand(unset) =\n  %q\nwant byte-identical\n  %q", bare, want)
 	}
 	got := operatorShellCommand(riff.DefaultLauncher, "kimi")
-	want := `${SHELL:-/bin/sh} -i -c 'FAB_AGENT_WORKERS=kimi claude --dangerously-skip-permissions'; exec "${SHELL:-/bin/sh}"`
+	want := `${SHELL:-/bin/sh} -i -c 'FAB_AGENT_WORKERS=kimi claude --dangerously-skip-permissions` + "\nexit'; exec \"${SHELL:-/bin/sh}\""
 	if got != want {
 		t.Errorf("operatorShellCommand(kimi) =\n  %q\nwant\n  %q", got, want)
 	}
-	if strings.Contains(bare, "FAB_AGENT_WORKERS") || strings.Contains(bare, "fab-operator") {
+	if strings.Contains(bare, "FAB_AGENT_WORKERS") || strings.Contains(bare, operatorKickoffPrompt) {
 		t.Errorf("bare composition %q must not embed the workers prefix or the kickoff prompt", bare)
 	}
 }
@@ -567,7 +641,7 @@ func TestOperatorDeliveryDegradesToPasteNote(t *testing.T) {
 
 // A codex-resolved operator tier (skill_prefix `$`) gets the kickoff rendered
 // for its provider: the typed delivery and the paste-it-yourself degrade note
-// both carry `$fab-operator`. The claude (slash) case is byte-identical to
+// both carry `$operator`. The claude (slash) case is byte-identical to
 // pre-change behavior — covered by TestOperatorCreatesStampsAndDelivers.
 func TestOperatorCodexPrefixRendersKickoff(t *testing.T) {
 	resetOperatorWorkers(t)
@@ -581,7 +655,7 @@ func TestOperatorCodexPrefixRendersKickoff(t *testing.T) {
 	if len(s.deliverCalls) != 1 {
 		t.Fatalf("deliveries = %v, want exactly one", s.deliverCalls)
 	}
-	if want := "$fab-operator"; s.deliverCalls[0].text != want {
+	if want := "$operator"; s.deliverCalls[0].text != want {
 		t.Errorf("delivered kickoff = %q, want the prefix-rendered %q", s.deliverCalls[0].text, want)
 	}
 }
@@ -598,10 +672,10 @@ func TestOperatorCodexPrefixDegradeNoteRendered(t *testing.T) {
 	if err := runOperator(cmd); err != nil {
 		t.Fatalf("runOperator() = %v, want nil (delivery miss degrades, never errors)", err)
 	}
-	if !strings.Contains(errBuf.String(), "$fab-operator") {
-		t.Errorf("stderr = %q, want the paste-it-yourself note carrying the rendered kickoff $fab-operator", errBuf.String())
+	if !strings.Contains(errBuf.String(), "$operator") {
+		t.Errorf("stderr = %q, want the paste-it-yourself note carrying the rendered kickoff $operator", errBuf.String())
 	}
-	if strings.Contains(errBuf.String(), "/fab-operator") {
+	if strings.Contains(errBuf.String(), "/operator") {
 		t.Errorf("stderr = %q, must not carry the canonical slash form for a codex operator", errBuf.String())
 	}
 }
@@ -628,126 +702,47 @@ func TestOperatorListWindowsFailure(t *testing.T) {
 	}
 }
 
-// --- Operator-tick seeding ---
-//
-// The seed step runs on every runOperator invocation, before the singleton
-// probe: a fresh state dir gains the spec'd entry, a re-run leaves a user's
-// edits untouched, and a seed failure degrades to a stderr warning without
-// affecting the exit code or the window open.
+// --- Launcher-only: no cron state access ---
 
-// TestOperatorSeedsOperatorTickEntry: a fresh state dir gains exactly one
-// entry carrying the spec's fixed operator-tick field values (backoff 60s→30m,
-// wake_on agent-state-change/server/10s, role:operator target, "operator tick"
-// payload, immediate delivery, if_absent respawn with the caller-supplied
-// `rk operator -L {server}` argv, pinned), with created_by auto-captured from
-// the caller's pane.
-func TestOperatorSeedsOperatorTickEntry(t *testing.T) {
-	resetOperatorWorkers(t)
-	s := stubOperatorSeams(t, "@3\t\tother\n")
-	cmd, _, _ := operatorTestCmd()
-	if err := runOperator(cmd); err != nil {
-		t.Fatalf("runOperator() = %v", err)
-	}
+// TestOperatorTouchesNoCronState: the operator-tick cron entry is the
+// consumer's (fab's clock reconcile seeds and tunes it), so rk operator neither
+// reads nor writes the cron state directory and emits no seed warning — on the
+// interactive path and the -L/--server path alike.
+func TestOperatorTouchesNoCronState(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		server string
+	}{{"interactive", ""}, {"server-mode", "runKit"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			resetOperatorWorkers(t)
+			resetOperatorServer(t)
+			operatorServerFlag = tc.server
+			stubOperatorSeams(t, "@3\t\tother\n")
+			if tc.server != "" {
+				origTMUX := operatorOriginalTMUXFn
+				operatorOriginalTMUXFn = func() string { return "" }
+				t.Cleanup(func() { operatorOriginalTMUXFn = origTMUX })
+			}
+			stateDir := t.TempDir()
+			origDir := cronDirFn
+			cronDirFn = func() (string, error) { return stateDir, nil }
+			t.Cleanup(func() { cronDirFn = origDir })
 
-	entries, diags := cron.LoadEntries(filepath.Join(s.cronDir, "rk-test-sock.yaml"))
-	if len(diags) != 0 || len(entries) != 1 {
-		t.Fatalf("entries = %v diags = %v, want exactly one seeded entry", entries, diags)
-	}
-	e := entries[0]
-	if len(e.ID) != 4 {
-		t.Errorf("id = %q, want an Add-assigned 4-char id", e.ID)
-	}
-	wantSched := cron.Schedule{
-		Kind: cron.ScheduleBackoff,
-		Min:  cron.Duration{Duration: 60 * time.Second},
-		Max:  cron.Duration{Duration: 30 * time.Minute},
-	}
-	if e.Schedule != wantSched {
-		t.Errorf("schedule = %+v, want %+v", e.Schedule, wantSched)
-	}
-	if e.WakeOn == nil || e.WakeOn.Event != cron.WakeAgentStateChange || e.WakeOn.Scope != cron.WakeScopeServer || e.WakeOn.Debounce.Duration != 60*time.Second {
-		t.Errorf("wake_on = %+v, want agent-state-change/server/60s", e.WakeOn)
-	}
-	if e.Target != (cron.Target{Kind: cron.TargetRole, Role: cron.RoleOperator}) {
-		t.Errorf("target = %+v, want role:operator", e.Target)
-	}
-	if e.Name != "operator tick" || e.Payload != "operator tick" {
-		t.Errorf("name/payload = %q/%q, want \"operator tick\"/\"operator tick\"", e.Name, e.Payload)
-	}
-	if e.Deliver != cron.DeliverImmediate || e.IfAbsent != cron.IfAbsentRespawn || !e.Pinned || e.Muted {
-		t.Errorf("deliver/if_absent/pinned/muted = %q/%q/%v/%v, want immediate/respawn/true/false",
-			e.Deliver, e.IfAbsent, e.Pinned, e.Muted)
-	}
-	if want := []string{"rk", "operator", "-L", "{server}"}; strings.Join(e.Respawn, " ") != strings.Join(want, " ") {
-		t.Errorf("respawn = %v, want %v", e.Respawn, want)
-	}
-	if e.CreatedBy.Pane != operatorTestPane || e.CreatedBy.Session != "" || e.CreatedBy.At == 0 {
-		t.Errorf("created_by = %+v, want {pane: %s, at: <now>} with session empty", e.CreatedBy, operatorTestPane)
-	}
-}
-
-// TestOperatorSeedIsIdempotent: a second run leaves the seeded entry — and
-// any user edit to it — untouched (the role target is the idempotency key;
-// re-seeding is not config reconciliation).
-func TestOperatorSeedIsIdempotent(t *testing.T) {
-	resetOperatorWorkers(t)
-	s := stubOperatorSeams(t, "@3\t\tother\n")
-	cmd, _, _ := operatorTestCmd()
-	if err := runOperator(cmd); err != nil {
-		t.Fatalf("first runOperator() = %v", err)
-	}
-	path := filepath.Join(s.cronDir, "rk-test-sock.yaml")
-	entries, _ := cron.LoadEntries(path)
-	if len(entries) != 1 {
-		t.Fatalf("entries = %v, want the seeded entry", entries)
-	}
-	// A user mute between runs must survive the re-seed.
-	if ok, err := cron.SetMuted(s.cronDir, "rk-test-sock", entries[0].ID, true); err != nil || !ok {
-		t.Fatalf("SetMuted: ok=%v err=%v", ok, err)
-	}
-	before, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	cmd2, _, _ := operatorTestCmd()
-	if err := runOperator(cmd2); err != nil {
-		t.Fatalf("second runOperator() = %v", err)
-	}
-	after, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(before) != string(after) {
-		t.Error("re-run rewrote the entry file — the user's mute must survive re-seeding")
-	}
-}
-
-// TestOperatorSeedFailureIsNonFatal: an unresolvable cron state dir degrades
-// to one stderr warning — the command still opens and marks the window and
-// exits 0.
-func TestOperatorSeedFailureIsNonFatal(t *testing.T) {
-	resetOperatorWorkers(t)
-	s := stubOperatorSeams(t, "@3\t\tother\n")
-	s.cronDirErr = errors.New("state dir unwritable")
-	cmd, outBuf, errBuf := operatorTestCmd()
-	if err := runOperator(cmd); err != nil {
-		t.Fatalf("runOperator() = %v, want success despite the seed failure", err)
-	}
-	if !strings.Contains(errBuf.String(), "could not seed the operator-tick cron entry") {
-		t.Errorf("stderr = %q, want the seed-failure warning", errBuf.String())
-	}
-	if got := outBuf.String(); got != "Opened operator tab (window \"operator\").\n" {
-		t.Errorf("stdout = %q, want the launch report (window open unaffected)", got)
-	}
-	opened := false
-	for _, c := range s.calls {
-		if c.args[0] == "new-window" {
-			opened = true
-		}
-	}
-	if !opened || len(s.stampOps) == 0 {
-		t.Errorf("window open/stamp missing: calls = %v, stamp ops = %v", s.calls, s.stampOps)
+			cmd, _, errBuf := operatorTestCmd()
+			if err := runOperator(cmd); err != nil {
+				t.Fatalf("runOperator() = %v", err)
+			}
+			files, err := os.ReadDir(stateDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(files) != 0 {
+				t.Errorf("cron state dir gained %d file(s), want none", len(files))
+			}
+			if strings.Contains(errBuf.String(), "seed") {
+				t.Errorf("stderr = %q, want no seed warning", errBuf.String())
+			}
+		})
 	}
 }
 
@@ -755,7 +750,9 @@ func TestOperatorSeedFailureIsNonFatal(t *testing.T) {
 //
 // With -L the inside-tmux precondition is waived, every tmux call is addressed
 // at -L <name> with no restored $TMUX, a singleton hit switches no client, and
-// a created window opens in the home directory. Without the flag every path is
+// a created window's directory comes from the server's recorded operator root
+// (@rk_srv_operator_root), falling back to the home directory when none is
+// recorded or the record no longer validates. Without the flag every path is
 // the interactive one above.
 
 // resetOperatorServer restores the -L/--server package var after a test.
@@ -769,8 +766,10 @@ func resetOperatorServer(t *testing.T) {
 // TestOperatorServerFlagCreatesWithoutTMUX: $TMUX unset + -L runKit + no
 // operator window ⇒ the probe and new-window run with a leading "-L runKit"
 // and a nil env, the role is stamped, the kickoff is delivered addressed at
-// runKit, the window opens in the home directory, the entry seeds under the
-// runKit slug, and no select-window/switch-client is ever recorded.
+// runKit, and no select-window/switch-client is ever recorded. With no
+// recorded operator root on the server (the stub serves none) the window
+// falls back to the home directory, rung home, and agent resolution receives
+// an empty root; the home directory is stamped as the server's operator root.
 func TestOperatorServerFlagCreatesWithoutTMUX(t *testing.T) {
 	resetOperatorWorkers(t)
 	resetOperatorServer(t)
@@ -811,10 +810,16 @@ func TestOperatorServerFlagCreatesWithoutTMUX(t *testing.T) {
 	}
 	wantNewWindow := []string{
 		"-L", "runKit", "new-window", "-P", "-F", "#{pane_id}", "-c", home, "-n", "operator",
-		`${SHELL:-/bin/sh} -i -c 'claude --dangerously-skip-permissions'; exec "${SHELL:-/bin/sh}"`,
+		`${SHELL:-/bin/sh} -i -c 'claude --dangerously-skip-permissions` + "\nexit'; exec \"${SHELL:-/bin/sh}\"",
 	}
 	if strings.Join(newWindow, " ") != strings.Join(wantNewWindow, " ") {
 		t.Errorf("new-window argv =\n  %v\nwant\n  %v", newWindow, wantNewWindow)
+	}
+	if s.repoRoot != "" {
+		t.Errorf("agent-resolution root = %q, want empty on the home fallback", s.repoRoot)
+	}
+	if len(s.rootStamps) != 1 || s.rootStamps[0] != (operatorRootStamp{server: "runKit", dir: home}) {
+		t.Errorf("root stamps = %v, want one stamp of the home dir on runKit", s.rootStamps)
 	}
 	if len(s.stampOps) != 3 || s.stampOps[0] != "clear" || s.stampOps[2] != "move "+operatorTestWindow {
 		t.Errorf("stamp ops = %v, want clear → set → move (no displaced carriers)", s.stampOps)
@@ -827,10 +832,191 @@ func TestOperatorServerFlagCreatesWithoutTMUX(t *testing.T) {
 	if got := outBuf.String(); got != "Opened operator tab (window \"operator\").\n" {
 		t.Errorf("stdout = %q, want the launch report", got)
 	}
+}
 
-	entries, diags := cron.LoadEntries(filepath.Join(s.cronDir, "runKit.yaml"))
-	if len(diags) != 0 || len(entries) != 1 {
-		t.Fatalf("entries = %v diags = %v, want the entry seeded under the -L slug", entries, diags)
+// newWindowDirArg extracts the -c argument of the recorded new-window call.
+func newWindowDirArg(t *testing.T, s *operatorStub) string {
+	t.Helper()
+	for _, c := range s.calls {
+		for i, a := range c.args {
+			if a == "new-window" {
+				for j := i + 1; j+1 < len(c.args); j++ {
+					if c.args[j] == "-c" {
+						return c.args[j+1]
+					}
+				}
+			}
+		}
+	}
+	t.Fatal("no new-window call recorded")
+	return ""
+}
+
+// TestOperatorServerFlagUsesStoredRoot: a recorded @rk_srv_operator_root that
+// still validates decides the window directory (rung stored), the agent
+// resolver receives the dir itself when it is not inside a git repository, and
+// the --json receipt carries dir/dir_rung. The create re-stamps the same root.
+func TestOperatorServerFlagUsesStoredRoot(t *testing.T) {
+	resetOperatorWorkers(t)
+	resetOperatorServer(t)
+	resetOperatorJSON(t)
+	operatorServerFlag = "runKit"
+	operatorJSONFlag = true
+	s := stubOperatorSeams(t, "@3\t\tother\n")
+	origTMUX := operatorOriginalTMUXFn
+	operatorOriginalTMUXFn = func() string { return "" }
+	t.Cleanup(func() { operatorOriginalTMUXFn = origTMUX })
+
+	stored := t.TempDir()
+	s.getRoot = stored
+
+	cmd, outBuf, _ := operatorTestCmd()
+	if err := runOperator(cmd); err != nil {
+		t.Fatalf("runOperator() = %v", err)
+	}
+	if got := newWindowDirArg(t, s); got != stored {
+		t.Errorf("new-window -c = %q, want the stored root %q", got, stored)
+	}
+	if s.repoRoot != stored {
+		t.Errorf("agent-resolution root = %q, want the stored dir %q (no git root found)", s.repoRoot, stored)
+	}
+	assertEnvelopeResult(t, outBuf.String(), map[string]any{
+		"window": "@42", "server": "runKit", "created": true, "dir": stored, "dir_rung": "stored",
+	})
+	if len(s.rootStamps) != 1 || s.rootStamps[0] != (operatorRootStamp{server: "runKit", dir: stored}) {
+		t.Errorf("root stamps = %v, want one stamp of %q on runKit", s.rootStamps, stored)
+	}
+}
+
+// TestOperatorServerFlagStaleStoredRootFallsBackHome: a recorded root that no
+// longer exists (deleted since the stamp) fails validation and degrades to the
+// home fallback — the command still opens the window.
+func TestOperatorServerFlagStaleStoredRootFallsBackHome(t *testing.T) {
+	resetOperatorWorkers(t)
+	resetOperatorServer(t)
+	operatorServerFlag = "runKit"
+	s := stubOperatorSeams(t, "@3\t\tother\n")
+	s.getRoot = "/nonexistent/rk-operator-stale-root"
+	origTMUX := operatorOriginalTMUXFn
+	operatorOriginalTMUXFn = func() string { return "" }
+	t.Cleanup(func() { operatorOriginalTMUXFn = origTMUX })
+
+	cmd, _, _ := operatorTestCmd()
+	if err := runOperator(cmd); err != nil {
+		t.Fatalf("runOperator() = %v, want the home fallback on a stale stored root", err)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatalf("UserHomeDir: %v", err)
+	}
+	if got := newWindowDirArg(t, s); got != home {
+		t.Errorf("new-window -c = %q, want the home fallback %q", got, home)
+	}
+	if s.repoRoot != "" {
+		t.Errorf("agent-resolution root = %q, want empty on the home fallback", s.repoRoot)
+	}
+}
+
+// TestOperatorServerFlagRootReadErrorFallsBackHome: a stored-root read error
+// (the server unreachable) degrades to the home fallback — the command still
+// opens the window.
+func TestOperatorServerFlagRootReadErrorFallsBackHome(t *testing.T) {
+	resetOperatorWorkers(t)
+	resetOperatorServer(t)
+	operatorServerFlag = "runKit"
+	s := stubOperatorSeams(t, "@3\t\tother\n")
+	s.getRootErr = errors.New("tmux unreachable")
+	origTMUX := operatorOriginalTMUXFn
+	operatorOriginalTMUXFn = func() string { return "" }
+	t.Cleanup(func() { operatorOriginalTMUXFn = origTMUX })
+
+	cmd, _, _ := operatorTestCmd()
+	if err := runOperator(cmd); err != nil {
+		t.Fatalf("runOperator() = %v, want the home fallback on a read error", err)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatalf("UserHomeDir: %v", err)
+	}
+	if got := newWindowDirArg(t, s); got != home {
+		t.Errorf("new-window -c = %q, want the home fallback %q", got, home)
+	}
+	if s.repoRoot != "" {
+		t.Errorf("agent-resolution root = %q, want empty on the home fallback", s.repoRoot)
+	}
+}
+
+// TestOperatorStampsRootOnCreate: every successful create records the window
+// directory on the server the window was created on — the caller's
+// socket-basename label interactively (the cliServerLabel derivation), the -L
+// value in server mode.
+func TestOperatorStampsRootOnCreate(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		server     string
+		wantServer string
+	}{
+		{"interactive stamps the caller's server label", "", "rk-test-sock"},
+		{"server mode stamps the -L server", "runKit", "runKit"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resetOperatorWorkers(t)
+			resetOperatorServer(t)
+			operatorServerFlag = tc.server
+			s := stubOperatorSeams(t, "@3\t\tother\n")
+			if tc.server != "" {
+				origTMUX := operatorOriginalTMUXFn
+				operatorOriginalTMUXFn = func() string { return "" }
+				t.Cleanup(func() { operatorOriginalTMUXFn = origTMUX })
+			}
+
+			cmd, _, _ := operatorTestCmd()
+			if err := runOperator(cmd); err != nil {
+				t.Fatalf("runOperator() = %v", err)
+			}
+			if len(s.rootStamps) != 1 {
+				t.Fatalf("root stamps = %v, want exactly one", s.rootStamps)
+			}
+			if s.rootStamps[0].server != tc.wantServer {
+				t.Errorf("stamp server = %q, want %q", s.rootStamps[0].server, tc.wantServer)
+			}
+			if got, want := s.rootStamps[0].dir, newWindowDirArg(t, s); got != want {
+				t.Errorf("stamp dir = %q, want the window's -c %q", got, want)
+			}
+		})
+	}
+}
+
+// TestOperatorStampFailureIsBestEffort: a failed stamp never changes the exit
+// code or the receipt — stderr gains a note and the command still succeeds.
+func TestOperatorStampFailureIsBestEffort(t *testing.T) {
+	resetOperatorWorkers(t)
+	resetOperatorServer(t)
+	resetOperatorJSON(t)
+	operatorServerFlag = "runKit"
+	operatorJSONFlag = true
+	s := stubOperatorSeams(t, "@3\t\tother\n")
+	s.stampErr = errors.New("tmux set-option failed")
+	origTMUX := operatorOriginalTMUXFn
+	operatorOriginalTMUXFn = func() string { return "" }
+	t.Cleanup(func() { operatorOriginalTMUXFn = origTMUX })
+
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatalf("UserHomeDir: %v", err)
+	}
+	cmd, outBuf, errBuf := operatorTestCmd()
+	if err := runOperator(cmd); err != nil {
+		t.Fatalf("runOperator() = %v, want nil (a stamp failure degrades, never errors)", err)
+	}
+	assertEnvelopeResult(t, outBuf.String(), map[string]any{
+		"window": "@42", "server": "runKit", "created": true, "dir": home, "dir_rung": "home",
+	})
+	if !strings.Contains(errBuf.String(), "could not record the launch directory") {
+		t.Errorf("stderr = %q, want the stamp-failure note", errBuf.String())
+	}
+	if len(s.deliverCalls) != 1 {
+		t.Errorf("deliveries = %v, want the kickoff delivery to still run", s.deliverCalls)
 	}
 }
 
@@ -862,6 +1048,9 @@ func TestOperatorServerFlagSingletonHit(t *testing.T) {
 	}
 	if len(s.stampOps) != 0 || len(s.deliverCalls) != 0 {
 		t.Errorf("stamp ops = %v, deliveries = %v, want none", s.stampOps, s.deliverCalls)
+	}
+	if len(s.rootStamps) != 0 {
+		t.Errorf("root stamps = %v, want none on a singleton hit (no launch happened)", s.rootStamps)
 	}
 }
 
@@ -1005,5 +1194,260 @@ func TestOperatorJSONPreconditionEnvelope(t *testing.T) {
 	}
 	if doc.OK || doc.Error.Code != "operational" || !strings.Contains(doc.Error.Message, "not inside a tmux session") {
 		t.Errorf("envelope = %q, want ok:false operational naming the precondition", stdout.String())
+	}
+}
+
+// --- --dir override, kickoff visibility, server-mode delivery opts ---
+
+// resetOperatorDir restores the --dir package var after a test (the
+// resetOperatorServer pattern).
+func resetOperatorDir(t *testing.T) {
+	t.Helper()
+	orig := operatorDirFlag
+	operatorDirFlag = ""
+	t.Cleanup(func() { operatorDirFlag = orig })
+}
+
+// A --dir value that is not an absolute path to an existing directory is a
+// usage error (exit 2) before ANY subprocess — the value never reaches tmux.
+func TestOperatorDirUsageErrors(t *testing.T) {
+	resetOperatorDir(t)
+	file, err := os.CreateTemp(t.TempDir(), "not-a-dir")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name    string
+		dir     string
+		wantMsg string
+	}{
+		{"relative path", "relative/path", "absolute"},
+		{"nonexistent path", "/nonexistent/rk-operator-dir-test", "does not exist"},
+		{"a file, not a directory", file.Name(), "not a directory"},
+		// --dir= / --dir "": explicitly supplied but empty is rejected, never
+		// silently treated as unset (the flag's Changed state carries it).
+		{"explicit empty value", "", "absolute"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			operatorDirFlag = tc.dir
+			s := stubOperatorSeams(t, "")
+			cmd, _, _ := operatorTestCmd()
+			cmd.Flags().StringVar(&operatorDirFlag, "dir", "", "")
+			if err := cmd.Flags().Set("dir", tc.dir); err != nil {
+				t.Fatal(err)
+			}
+			err := runOperator(cmd)
+			if err == nil {
+				t.Fatalf("runOperator() with --dir %q = nil, want a usage error", tc.dir)
+			}
+			if code := exitCode(err); code != exitUsage {
+				t.Errorf("exitCode(--dir %q) = %d, want %d (usage)", tc.dir, code, exitUsage)
+			}
+			if !strings.Contains(err.Error(), tc.wantMsg) {
+				t.Errorf("error = %q, want it naming the failed check (%q)", err, tc.wantMsg)
+			}
+			if len(s.calls) != 0 {
+				t.Errorf("tmux calls = %v, want none before validation passes", s.calls)
+			}
+		})
+	}
+}
+
+// A valid --dir is used verbatim as the window directory (rung explicit) in
+// server mode, the stored-root read does not run, and the agent resolver
+// receives the dir itself when it is not inside a git repository. The create
+// stamps the explicit dir as the server's operator root.
+func TestOperatorDirExplicitOverride(t *testing.T) {
+	resetOperatorWorkers(t)
+	resetOperatorServer(t)
+	resetOperatorDir(t)
+	resetOperatorJSON(t)
+	operatorServerFlag = "runKit"
+	operatorJSONFlag = true
+	dir := t.TempDir()
+	operatorDirFlag = dir
+	s := stubOperatorSeams(t, "@3\t\tother\n")
+	origTMUX := operatorOriginalTMUXFn
+	operatorOriginalTMUXFn = func() string { return "" }
+	t.Cleanup(func() { operatorOriginalTMUXFn = origTMUX })
+
+	cmd, outBuf, _ := operatorTestCmd()
+	if err := runOperator(cmd); err != nil {
+		t.Fatalf("runOperator() = %v", err)
+	}
+	if got := newWindowDirArg(t, s); got != dir {
+		t.Errorf("new-window -c = %q, want --dir verbatim %q", got, dir)
+	}
+	if s.getRootCalls != 0 {
+		t.Errorf("stored-root reads = %d, want none — an explicit --dir skips the read", s.getRootCalls)
+	}
+	if s.repoRoot != dir {
+		t.Errorf("agent-resolution root = %q, want the --dir value %q (no git root found)", s.repoRoot, dir)
+	}
+	assertEnvelopeResult(t, outBuf.String(), map[string]any{
+		"window": "@42", "server": "runKit", "created": true, "dir": dir, "dir_rung": "explicit",
+	})
+	if len(s.rootStamps) != 1 || s.rootStamps[0] != (operatorRootStamp{server: "runKit", dir: dir}) {
+		t.Errorf("root stamps = %v, want one stamp of the explicit dir on runKit", s.rootStamps)
+	}
+}
+
+// kickoffReason maps the delivery failure taxonomy onto the closed reason
+// token set of the kickoff: stderr line.
+func TestKickoffReason(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{&inject.ParkedError{Snippet: "trust?"}, "parked"},
+		{&inject.NarrowError{Width: 40, Height: 5}, "narrow"},
+		{fmt.Errorf("wrap: %w", inject.ErrGone), "gone"},
+		{inject.ErrNotReady, "timeout"},
+		{context.DeadlineExceeded, "timeout"},
+		{errors.New("buffer exploded"), "send-error"},
+	} {
+		if got := kickoffReason(tc.err); got != tc.want {
+			t.Errorf("kickoffReason(%v) = %q, want %q", tc.err, got, tc.want)
+		}
+	}
+}
+
+// An undelivered kickoff adds exactly one machine-readable
+// `kickoff: undelivered reason=… prompt=<quoted> dir=<quoted>` line to stderr
+// in EVERY mode (the cron respawn argv runs without --json and reads it from
+// the combined-output tail); under --json stdout stays the single receipt
+// document. prompt and dir are Go-quoted so a path with spaces stays one
+// field.
+func TestOperatorKickoffStderrLine(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		json       bool
+		deliverErr error
+		wantReason string
+	}{
+		{"json parked", true, &inject.ParkedError{Snippet: "trust?"}, "parked"},
+		{"json narrow", true, &inject.NarrowError{Width: 40, Height: 5}, "narrow"},
+		{"json gone", true, inject.ErrGone, "gone"},
+		{"json timeout", true, inject.ErrNotReady, "timeout"},
+		{"json send-error", true, errors.New("buffer exploded"), "send-error"},
+		{"no json still emits the line", false, inject.ErrNotReady, "timeout"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resetOperatorWorkers(t)
+			resetOperatorJSON(t)
+			operatorJSONFlag = tc.json
+			s := stubOperatorSeams(t, "@3\t\tother\n")
+			s.deliverErr = tc.deliverErr
+
+			cmd, outBuf, errBuf := operatorTestCmd()
+			if err := runOperator(cmd); err != nil {
+				t.Fatalf("runOperator() = %v, want nil (delivery miss degrades)", err)
+			}
+			if !strings.Contains(errBuf.String(), "paste this into the operator agent yourself") {
+				t.Errorf("stderr = %q, want the prose paste-it-yourself note", errBuf.String())
+			}
+			want := fmt.Sprintf("kickoff: undelivered reason=%s prompt=%q dir=\"", tc.wantReason, operatorKickoffPrompt)
+			if !strings.Contains(errBuf.String(), want) {
+				t.Errorf("stderr = %q, want it to contain %q", errBuf.String(), want)
+			}
+			if strings.Count(errBuf.String(), "kickoff: undelivered") != 1 {
+				t.Errorf("stderr = %q, want exactly one kickoff: line", errBuf.String())
+			}
+			if !tc.json {
+				if strings.TrimSpace(outBuf.String()) == "" || strings.HasPrefix(strings.TrimSpace(outBuf.String()), "{") {
+					t.Errorf("stdout = %q, want the human launch report without --json", outBuf.String())
+				}
+				return
+			}
+			// stdout keeps the exactly-one-JSON-document contract.
+			var doc struct {
+				OK bool `json:"ok"`
+			}
+			if err := json.Unmarshal(bytes.TrimSpace(outBuf.Bytes()), &doc); err != nil || !doc.OK {
+				t.Errorf("stdout = %q, want exactly one ok JSON document", outBuf.String())
+			}
+		})
+	}
+}
+
+// The delivery opts are mode-decided: server mode (-L) rides out walls under
+// the 60s server deadline; the interactive path stays fail-fast at 25s.
+func TestOperatorDeliveryOptsByMode(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		server         string
+		wantWalls      bool
+		wantDeadline   time.Duration
+		wantDeadlineIs *time.Duration
+	}{
+		{"server mode waits through walls", "runKit", true, 60 * time.Second, &operatorServerDeliverDeadline},
+		{"interactive stays fail-fast", "", false, 25 * time.Second, &operatorDeliverDeadline},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resetOperatorWorkers(t)
+			resetOperatorServer(t)
+			operatorServerFlag = tc.server
+			s := stubOperatorSeams(t, "@3\t\tother\n")
+			if tc.server != "" {
+				origTMUX := operatorOriginalTMUXFn
+				operatorOriginalTMUXFn = func() string { return "" }
+				t.Cleanup(func() { operatorOriginalTMUXFn = origTMUX })
+			}
+
+			cmd, _, _ := operatorTestCmd()
+			if err := runOperator(cmd); err != nil {
+				t.Fatalf("runOperator() = %v", err)
+			}
+			if len(s.deliverCalls) != 1 {
+				t.Fatalf("deliveries = %v, want exactly one", s.deliverCalls)
+			}
+			opts := s.deliverCalls[0].opts
+			if opts.WaitThroughWalls != tc.wantWalls {
+				t.Errorf("WaitThroughWalls = %v, want %v", opts.WaitThroughWalls, tc.wantWalls)
+			}
+			if opts.Deadline != tc.wantDeadline || opts.Deadline != *tc.wantDeadlineIs {
+				t.Errorf("Deadline = %v, want %v (the %s package var)", opts.Deadline, tc.wantDeadline, tc.name)
+			}
+			// A pane that dies mid-wait must end the wait promptly in both
+			// modes, so the gone predicate rides every delivery.
+			if opts.IsGone == nil {
+				t.Fatal("IsGone = nil, want the can't-find-pane predicate")
+			}
+			if !opts.IsGone(errors.New("can't find pane %9")) || opts.IsGone(errors.New("something else")) {
+				t.Error("IsGone must match exactly tmux's can't find pane diagnostic")
+			}
+		})
+	}
+}
+
+// The chat window follows the ladder for the hidden operator session on the
+// caller's server: a resolved name reaches the agent resolution, and the
+// new-window argv carries no environment (golden: TestOperatorCreatesStampsAndDelivers).
+func TestOperatorChatWindowCarriesNoEnv(t *testing.T) {
+	resetOperatorWorkers(t)
+	s := stubOperatorSeams(t, "@3\t\tother\n")
+	s.preset = "codex-review"
+	cmd, _, _ := operatorTestCmd()
+	if err := runOperator(cmd); err != nil {
+		t.Fatalf("runOperator() = %v", err)
+	}
+	if s.ladderSession != tmux.OperatorSessionName || s.ladderServer != "" || s.ladderTMUX != operatorTestSocket {
+		t.Errorf("ladder target = server %q session %q tmux %q, want the caller's server and %s", s.ladderServer, s.ladderSession, s.ladderTMUX, tmux.OperatorSessionName)
+	}
+	if s.resolvedPreset != "codex-review" {
+		t.Errorf("agent resolution preset = %q, want codex-review", s.resolvedPreset)
+	}
+	var newWindow []string
+	for _, c := range s.calls {
+		if c.args[0] == "new-window" {
+			newWindow = c.args
+		}
+	}
+	joined := strings.Join(newWindow, " ")
+	if strings.Contains(joined, " -e ") || strings.Contains(joined, "FAB_AGENT_PRESET") {
+		t.Errorf("new-window argv %q carries an environment variable", joined)
 	}
 }

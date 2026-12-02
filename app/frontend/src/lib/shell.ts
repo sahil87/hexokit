@@ -13,6 +13,10 @@
  * sender gating), not here.
  */
 
+import { getHealth } from "@/api/client";
+import { parseStripPrefs, type StripPrefs } from "./shell-strip";
+import { daemonLoopbackOrigin, type WebNativeMode } from "./web-url";
+
 export interface RunkitShell {
   version: string;
   platform: string;
@@ -30,6 +34,17 @@ export interface ShellServer {
   /** The host's cached waiting-agent count (newer shells; absent when the
    *  host has no live view or a zero count). */
   waiting?: number;
+  /** The machine hostname the host's own SPA reported to the shell
+   *  (nameplate hover preview; absent until that host has been visited). */
+  machine?: string;
+  /** The host's operating system (`runtime.GOOS`), as reported. */
+  os?: string;
+  /** The host's agent count, as reported. */
+  agents?: number;
+  /** True on the entry for the host THIS view shows — resolved shell-side
+   *  from the asking view (absent on older shells; callers fall back to
+   *  `active`). */
+  current?: boolean;
 }
 
 /** The bridge's `servers` group — thin IPC invokers resolving unknown shapes. */
@@ -105,7 +120,11 @@ function isShellServer(value: unknown): value is ShellServer {
     // own shell, which omits fields rather than mistyping them — absence is
     // always valid (older shells), a wrong-typed present field rejects.
     (!("accentColor" in value) || typeof value.accentColor === "string") &&
-    (!("waiting" in value) || typeof value.waiting === "number")
+    (!("waiting" in value) || typeof value.waiting === "number") &&
+    (!("machine" in value) || typeof value.machine === "string") &&
+    (!("os" in value) || typeof value.os === "string") &&
+    (!("agents" in value) || typeof value.agents === "number") &&
+    (!("current" in value) || typeof value.current === "boolean")
   );
 }
 
@@ -481,6 +500,13 @@ interface ShellWindowsCloseBridge extends ShellWindowsBridge {
   close: () => Promise<unknown>;
 }
 
+/** A `windows` group that also carries the optional `popout` invoker
+ *  (shells predating the shell-hosted popout windows expose only
+ *  newWindow/close). */
+interface ShellWindowsPopoutBridge extends ShellWindowsBridge {
+  popout: (payload: { route: string; width?: number; height?: number }) => Promise<unknown>;
+}
+
 function isWindowsBridge(value: unknown): value is ShellWindowsBridge {
   if (typeof value !== "object" || value === null) return false;
   if (!("newWindow" in value)) return false;
@@ -489,6 +515,25 @@ function isWindowsBridge(value: unknown): value is ShellWindowsBridge {
 
 function isWindowsCloseBridge(bridge: ShellWindowsBridge): bridge is ShellWindowsCloseBridge {
   return "close" in bridge && typeof Reflect.get(bridge, "close") === "function";
+}
+
+/**
+ * The `popout` invoker is additive to the `windows` group (shells predating
+ * the shell-hosted popout windows expose only newWindow/close), so it is
+ * narrowed separately from `isWindowsBridge` — the group stays usable without
+ * it.
+ */
+function isWindowsPopoutBridge(
+  bridge: ShellWindowsBridge,
+): bridge is ShellWindowsPopoutBridge {
+  return "popout" in bridge && typeof Reflect.get(bridge, "popout") === "function";
+}
+
+function isPopoutOk(value: unknown): value is { ok: true; windowId: number } {
+  if (typeof value !== "object" || value === null) return false;
+  if (!("ok" in value) || value.ok !== true) return false;
+  if (!("windowId" in value)) return false;
+  return typeof value.windowId === "number" && Number.isFinite(value.windowId);
 }
 
 /** The `windows` group when the bridge carries one — absent on older shells. */
@@ -508,6 +553,13 @@ export function canNewShellWindow(): boolean {
 export function canCloseShellWindow(): boolean {
   const bridge = windowsBridge();
   return bridge !== null && isWindowsCloseBridge(bridge);
+}
+
+/** True when the shell can open a shell-hosted popout window
+ *  (`windows.popout` present). */
+export function canShellPopout(): boolean {
+  const bridge = windowsBridge();
+  return bridge !== null && isWindowsPopoutBridge(bridge);
 }
 
 /**
@@ -550,6 +602,37 @@ export async function closeShellWindow(): Promise<boolean> {
   return (
     typeof result === "object" && result !== null && "ok" in result && result.ok === true
   );
+}
+
+/**
+ * Ask the shell to open a shell-hosted popout window for `route` (a
+ * pathname+search remainder like `/rk-dev/@12?pop=web`). `rect` sizes the
+ * window: positive `w`/`h` are rounded into the payload's `width`/`height`;
+ * absent or non-positive, the keys are omitted and the shell applies its
+ * 1200×800 fallback. Resolves the shell's window id on success, `null` in a
+ * plain browser, on an older shell whose `windows` group lacks the `popout`
+ * invoker, on a rejected invoke, on `{ ok: false }`, and on any result that
+ * is not structurally `{ ok: true, windowId: <finite number> }`. Never
+ * throws.
+ */
+export async function shellPopout(
+  route: string,
+  rect?: { w: number; h: number },
+): Promise<{ windowId: number } | null> {
+  const bridge = windowsBridge();
+  if (!bridge || !isWindowsPopoutBridge(bridge)) return null;
+  const payload: { route: string; width?: number; height?: number } = { route };
+  if (rect !== undefined && rect.w > 0 && rect.h > 0) {
+    payload.width = Math.round(rect.w);
+    payload.height = Math.round(rect.h);
+  }
+  let result: unknown;
+  try {
+    result = await bridge.popout(payload);
+  } catch {
+    return null;
+  }
+  return isPopoutOk(result) ? { windowId: result.windowId } : null;
 }
 
 /** The bridge's `badge` group — thin IPC invoker resolving unknown shapes. */
@@ -610,8 +693,8 @@ function accentBridge(): ShellAccentBridge | null {
 }
 
 /**
- * Report the instance's raw accent (the full-strength contrast-guarded
- * stripe hex) for the shell to persist per host — the host-switcher's edge
+ * Report the instance's fixed host-cell hex for the shell to persist per
+ * host — the host-switcher's edge
  * bars read it; the theme-color meta carries only a 35% titlebar blend.
  * Resolves `false` in a plain browser, on an older shell without the
  * `accent` group, or when the shell rejects/denies the call. Never throws.
@@ -628,4 +711,634 @@ export async function setShellAccent(hex: string): Promise<boolean> {
   return (
     typeof result === "object" && result !== null && "ok" in result && result.ok === true
   );
+}
+
+// ── Strip subscriptions, nameplate report, app prefs ─────────────────────────
+// Every member below is additive and optional (the optional-invoker pattern):
+// structural narrowing, `false`/`null`/no-op disposer on absence, rejection or
+// a malformed payload — never a throw.
+
+/** Narrow a bridge group member to a function without asserting. */
+function bridgeGroup(name: string): Record<string, unknown> | null {
+  const candidate = typeof window === "undefined" ? undefined : window.runkitShell;
+  if (typeof candidate !== "object" || candidate === null || !(name in candidate)) return null;
+  const group: unknown = Reflect.get(candidate, name);
+  if (typeof group !== "object" || group === null) return null;
+  return Object.fromEntries(Object.entries(group));
+}
+
+/** Subscribe through a group's `on…` member; the disposer is ALWAYS callable. */
+function subscribe(
+  groupName: string,
+  member: string,
+  listener: (payload: unknown) => void,
+): () => void {
+  const group = bridgeGroup(groupName);
+  const on = group?.[member];
+  if (typeof on !== "function") return () => {};
+  let dispose: unknown;
+  try {
+    dispose = on(listener);
+  } catch {
+    return () => {};
+  }
+  return () => {
+    if (typeof dispose !== "function") return;
+    try {
+      dispose();
+    } catch {
+      // A failed teardown leaves nothing the page can act on.
+    }
+  };
+}
+
+/** True when the shell pushes `servers:changed` (the strip then skips its
+ *  focus/mount refetch fallbacks). */
+export function canSubscribeShellServers(): boolean {
+  return typeof bridgeGroup("servers")?.onChanged === "function";
+}
+
+/** Subscribe to host-list projection changes. Returns the unsubscribe. */
+export function onShellServersChanged(handler: () => void): () => void {
+  return subscribe("servers", "onChanged", () => handler());
+}
+
+/** Subscribe to "this view was just attached over another host" — the
+ *  previous host's id, when the payload is well-formed. Returns the unsubscribe. */
+export function onShellAttached(handler: (previousId: string) => void): () => void {
+  return subscribe("servers", "onAttached", (payload) => {
+    if (typeof payload !== "object" || payload === null || !("previousId" in payload)) return;
+    if (typeof payload.previousId === "string") handler(payload.previousId);
+  });
+}
+
+/** What a host's SPA reports for the strip's hover preview of it. */
+export interface ShellNameplateReport {
+  machine?: string;
+  os?: string;
+  agents?: number;
+}
+
+/** Report this host's nameplate fields to the shell. Resolves `false` in a
+ *  browser, on a shell without the `nameplate` group, or on rejection. */
+export async function setShellNameplate(report: ShellNameplateReport): Promise<boolean> {
+  const set = bridgeGroup("nameplate")?.set;
+  if (typeof set !== "function") return false;
+  try {
+    return isOkResult(await set(report));
+  } catch {
+    return false;
+  }
+}
+
+/** True when the shell carries the app-prefs invokers (`prefs.get` + `set`). */
+export function canUseShellPrefs(): boolean {
+  const group = bridgeGroup("prefs");
+  return typeof group?.get === "function" && typeof group?.set === "function";
+}
+
+/** The desktop app's strip prefs, or null off-shell / on rejection / when the
+ *  payload is malformed. */
+export async function getShellStripPrefs(): Promise<StripPrefs | null> {
+  const get = bridgeGroup("prefs")?.get;
+  if (typeof get !== "function") return null;
+  let result: unknown;
+  try {
+    result = await get();
+  } catch {
+    return null;
+  }
+  if (typeof result !== "object" || result === null || !("ok" in result) || result.ok !== true) {
+    return null;
+  }
+  return "prefs" in result ? parseStripPrefs(result.prefs) : null;
+}
+
+/** Persist one app pref (the shell validates against its closed sets).
+ *  Resolves `false` off-shell, on rejection, or when the shell refuses it. */
+export async function setShellPref(key: "strip.effect" | "strip.motion", value: string): Promise<boolean> {
+  const set = bridgeGroup("prefs")?.set;
+  if (typeof set !== "function") return false;
+  try {
+    return isOkResult(await set(key, value));
+  } catch {
+    return false;
+  }
+}
+
+/** Subscribe to app-prefs changes (every host view in every window gets the
+ *  broadcast). Malformed payloads are dropped. Returns the unsubscribe. */
+export function onShellPrefsChange(handler: (prefs: StripPrefs) => void): () => void {
+  return subscribe("prefs", "onChange", (payload) => {
+    const prefs = parseStripPrefs(payload);
+    if (prefs) handler(prefs);
+  });
+}
+
+/** One reclaimable chord spec uploaded to a guest (`web:chords`) — the
+ *  SPA-enumerated reclaim predicate (lib/web-chord-table.ts); main matches
+ *  `before-input-event` against it with exact modifier equality. */
+export interface ShellWebChord {
+  code: string;
+  ctrl: boolean;
+  meta: boolean;
+  shift: boolean;
+  alt: boolean;
+}
+
+/** The bridge's `web` group — the web tile's native-engine channels. Shipped
+ *  whole in one shell release, so all fourteen members are required together:
+ *  a bridge missing any of them narrows to null and the chrome falls back to
+ *  the iframe engine rather than mounting controls the shell cannot drive.
+ *  `create`'s third parameter is the retention identity (additive — an older
+ *  shell's create ignores the extra argument; its guest simply never parks). */
+interface ShellWebBridge {
+  create: (tabKey: string, url: string, identity?: string) => Promise<unknown>;
+  destroy: (tabKey: string) => Promise<unknown>;
+  bounds: (tabKey: string, x: number, y: number, width: number, height: number) => Promise<unknown>;
+  visible: (tabKey: string, visible: boolean) => Promise<unknown>;
+  load: (tabKey: string, url: string) => Promise<unknown>;
+  reload: (tabKey: string) => Promise<unknown>;
+  back: (tabKey: string) => Promise<unknown>;
+  forward: (tabKey: string) => Promise<unknown>;
+  find: (tabKey: string, text: string, forward: boolean, findNext: boolean) => Promise<unknown>;
+  stopFind: (tabKey: string) => Promise<unknown>;
+  zoom: (tabKey: string, factor: number) => Promise<unknown>;
+  chords: (tabKey: string, chords: readonly ShellWebChord[]) => Promise<unknown>;
+  devtools: (tabKey: string) => Promise<unknown>;
+  onEvent: (handler: (payload: unknown) => void) => () => void;
+}
+
+function isWebBridge(value: unknown): value is ShellWebBridge {
+  if (typeof value !== "object" || value === null) return false;
+  return (
+    "create" in value &&
+    typeof value.create === "function" &&
+    "destroy" in value &&
+    typeof value.destroy === "function" &&
+    "bounds" in value &&
+    typeof value.bounds === "function" &&
+    "visible" in value &&
+    typeof value.visible === "function" &&
+    "load" in value &&
+    typeof value.load === "function" &&
+    "reload" in value &&
+    typeof value.reload === "function" &&
+    "back" in value &&
+    typeof value.back === "function" &&
+    "forward" in value &&
+    typeof value.forward === "function" &&
+    "find" in value &&
+    typeof value.find === "function" &&
+    "stopFind" in value &&
+    typeof value.stopFind === "function" &&
+    "zoom" in value &&
+    typeof value.zoom === "function" &&
+    "chords" in value &&
+    typeof value.chords === "function" &&
+    "devtools" in value &&
+    typeof value.devtools === "function" &&
+    "onEvent" in value &&
+    typeof value.onEvent === "function"
+  );
+}
+
+/** The `web` group when the bridge carries one — absent on older shells. */
+function webBridge(): ShellWebBridge | null {
+  const candidate = typeof window === "undefined" ? undefined : window.runkitShell;
+  if (typeof candidate !== "object" || candidate === null) return null;
+  if (!("web" in candidate)) return null;
+  return isWebBridge(candidate.web) ? candidate.web : null;
+}
+
+/** True when the shell can host web-tile guests (`runkitShell.web` present). */
+export function canShellWeb(): boolean {
+  return webBridge() !== null;
+}
+
+/** A `web` group that also carries the optional `mode` invoker (newer shells). */
+interface ShellWebModeBridge extends ShellWebBridge {
+  mode: () => Promise<unknown>;
+}
+
+/**
+ * The `mode` invoker is additive to the `web` group (shells predating the
+ * native engine's remote-native loading lack it), so it is narrowed separately
+ * from `isWebBridge` — the fourteen-member set stays the engine gate and the
+ * group stays usable without it.
+ */
+function isWebModeBridge(bridge: ShellWebBridge): bridge is ShellWebModeBridge {
+  return "mode" in bridge && typeof Reflect.get(bridge, "mode") === "function";
+}
+
+function isWebModeOk(value: unknown): value is { ok: true; mode: WebNativeMode } {
+  if (typeof value !== "object" || value === null) return false;
+  if (!("ok" in value) || value.ok !== true) return false;
+  if (!("mode" in value)) return false;
+  return value.mode === "direct" || value.mode === "proxy" || value.mode === "legacy";
+}
+
+/**
+ * The host's web-tile load mode (`direct`/`proxy`/`legacy`) as reported by
+ * the shell — the renderer cannot derive it from `window.location.origin`
+ * (an SSH host and the local daemon are both loopback). Resolves `"legacy"`
+ * in a plain browser, on an older shell whose `web` group lacks the `mode`
+ * invoker, on a rejected invoke, and on a malformed/denied result — today's
+ * `toProxySrc` behavior. Never throws.
+ */
+export async function shellWebMode(): Promise<WebNativeMode> {
+  const bridge = webBridge();
+  if (!bridge || !isWebModeBridge(bridge)) return "legacy";
+  let result: unknown;
+  try {
+    result = await bridge.mode();
+  } catch {
+    return "legacy";
+  }
+  return isWebModeOk(result) ? result.mode : "legacy";
+}
+
+let daemonOriginMemo: Promise<string | null> | null = null;
+
+/**
+ * The rk daemon's loopback origin (`http://127.0.0.1:<health.tunnel>`) from
+ * the SPA's own same-origin `/api/health` — the target a `proxy`-mode guest
+ * (dialed from the rk host through the tunnel) can reach regardless of what
+ * public name the viewer used. The listen port is startup-bound, so a
+ * successful read is memoized for the SPA lifetime; a failed or unusable
+ * read resolves `null` (callers degrade to the viewer-origin load) and is
+ * not memoized, so a later mount retries. Callers fetch only in `proxy`
+ * mode. Never throws.
+ */
+export function shellDaemonOrigin(): Promise<string | null> {
+  if (daemonOriginMemo) return daemonOriginMemo;
+  const read = getHealth().then(
+    (health) => daemonLoopbackOrigin(health.tunnel),
+    () => null,
+  );
+  daemonOriginMemo = read;
+  void read.then((origin) => {
+    if (origin === null && daemonOriginMemo === read) daemonOriginMemo = null;
+  });
+  return read;
+}
+
+/** A `web` group that also carries the optional `park` invoker (shells
+ *  predating native-guest retention lack it — their tile-unmount path is
+ *  destroy). */
+interface ShellWebParkBridge extends ShellWebBridge {
+  park: (tabKey: string) => Promise<unknown>;
+}
+
+/**
+ * The `park` invoker is additive to the `web` group (the `mode` precedent),
+ * so it is narrowed separately from `isWebBridge` — the fourteen-member set
+ * stays the engine gate and the group stays usable without it.
+ */
+function isWebParkBridge(bridge: ShellWebBridge): bridge is ShellWebParkBridge {
+  return "park" in bridge && typeof Reflect.get(bridge, "park") === "function";
+}
+
+/** True when the shell can retain guests across tile unmounts
+ *  (`web.park` present); on an older shell the unmount path stays destroy. */
+export function canParkShellWebView(): boolean {
+  const bridge = webBridge();
+  return bridge !== null && isWebParkBridge(bridge);
+}
+
+export interface ShellWebRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+function isOkResult(result: unknown): boolean {
+  return (
+    typeof result === "object" && result !== null && "ok" in result && result.ok === true
+  );
+}
+
+/**
+ * Ask the shell to create the guest view for a web tab, loading `url`.
+ * `identity` is the retention identity — an opaque string naming "this web
+ * tab as shown in this desktop window" (the SPA-side tuple is the tmux
+ * server + tmux window id + slot URL; main prefixes the desktop window and
+ * host id from the sender's host view). A shell holding a parked guest with
+ * a matching identity ADOPTS it instead of creating a new view; omitted (or
+ * on an older shell, which ignores the extra argument) the guest can never
+ * park. Resolves `false` outside the shell, on an older shell without the
+ * `web` group, or when the shell rejects/denies the call. Never throws.
+ */
+export async function createShellWebView(
+  tabKey: string,
+  url: string,
+  identity?: string,
+): Promise<boolean> {
+  const bridge = webBridge();
+  if (!bridge) return false;
+  try {
+    return isOkResult(await bridge.create(tabKey, url, identity));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Destroy a web tab's guest view. Resolves `false` outside the shell, on an
+ * older shell, or when the shell rejects/denies the call. Never throws.
+ */
+export async function destroyShellWebView(tabKey: string): Promise<boolean> {
+  const bridge = webBridge();
+  if (!bridge) return false;
+  try {
+    return isOkResult(await bridge.destroy(tabKey));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Park a web tab's guest view — the tile-unmount retention path: the shell
+ * hides the guest and retains it keyed by the identity given at create,
+ * where a later `createShellWebView` with the same identity adopts it. An
+ * identity-less guest is destroyed instead. Resolves `false` outside the
+ * shell, on an older shell whose `web` group lacks the `park` invoker, or
+ * when the shell rejects/denies the call (an unknown tabKey included — a
+ * guest the chrome already destroyed parks as a no-op). Never throws.
+ */
+export async function parkShellWebView(tabKey: string): Promise<boolean> {
+  const bridge = webBridge();
+  if (!bridge || !isWebParkBridge(bridge)) return false;
+  try {
+    return isOkResult(await bridge.park(tabKey));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Position a guest view over its tile's content rect (viewport coordinates —
+ * the host view fills the window content area, so no offset applies). The
+ * shell parks bounds sent while the guest is hidden and applies them on show.
+ * Resolves `false` outside the shell, on an older shell, or when the shell
+ * rejects/denies the call. Never throws.
+ */
+export async function setShellWebViewBounds(
+  tabKey: string,
+  rect: ShellWebRect,
+): Promise<boolean> {
+  const bridge = webBridge();
+  if (!bridge) return false;
+  try {
+    return isOkResult(await bridge.bounds(tabKey, rect.x, rect.y, rect.width, rect.height));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Show or hide a guest view. Resolves `false` outside the shell, on an older
+ * shell, or when the shell rejects/denies the call. Never throws.
+ */
+export async function setShellWebViewVisible(
+  tabKey: string,
+  visible: boolean,
+): Promise<boolean> {
+  const bridge = webBridge();
+  if (!bridge) return false;
+  try {
+    return isOkResult(await bridge.visible(tabKey, visible));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Navigate a guest view to `url`. Resolves `false` outside the shell, on an
+ * older shell, or when the shell rejects/denies the call. Never throws.
+ */
+export async function loadShellWebView(tabKey: string, url: string): Promise<boolean> {
+  const bridge = webBridge();
+  if (!bridge) return false;
+  try {
+    return isOkResult(await bridge.load(tabKey, url));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Reload a guest view. Resolves `false` outside the shell, on an older shell,
+ * or when the shell rejects/denies the call. Never throws.
+ */
+export async function reloadShellWebView(tabKey: string): Promise<boolean> {
+  const bridge = webBridge();
+  if (!bridge) return false;
+  try {
+    return isOkResult(await bridge.reload(tabKey));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Step a guest view's history back. A call at the boundary is a main-side
+ * no-op. Resolves `false` outside the shell, on an older shell, or when the
+ * shell rejects/denies the call. Never throws.
+ */
+export async function goBackShellWebView(tabKey: string): Promise<boolean> {
+  const bridge = webBridge();
+  if (!bridge) return false;
+  try {
+    return isOkResult(await bridge.back(tabKey));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Step a guest view's history forward. Same never-throw shape as
+ * `goBackShellWebView`.
+ */
+export async function goForwardShellWebView(tabKey: string): Promise<boolean> {
+  const bridge = webBridge();
+  if (!bridge) return false;
+  try {
+    return isOkResult(await bridge.forward(tabKey));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Start or step a find-in-page search in a guest view; match ordinals arrive
+ * on the `find` relay. Resolves `false` outside the shell, on an older shell,
+ * or when the shell rejects/denies the call. Never throws.
+ */
+export async function findShellWebView(
+  tabKey: string,
+  text: string,
+  opts: { forward: boolean; findNext: boolean },
+): Promise<boolean> {
+  const bridge = webBridge();
+  if (!bridge) return false;
+  try {
+    return isOkResult(await bridge.find(tabKey, text, opts.forward, opts.findNext));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Stop a guest view's active find and clear its highlights. Same never-throw
+ * shape as `findShellWebView`.
+ */
+export async function stopFindShellWebView(tabKey: string): Promise<boolean> {
+  const bridge = webBridge();
+  if (!bridge) return false;
+  try {
+    return isOkResult(await bridge.stopFind(tabKey));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Apply the SPA's zoom bucket to a guest view's renderer. The shell applies
+ * what it is handed and stores nothing — Chromium's per-host zoom store in
+ * the guest partition fights the bucket, so the engine re-sends on every
+ * navigation. Resolves `false` outside the shell, on an older shell, or when
+ * the shell rejects/denies the call. Never throws.
+ */
+export async function setShellWebViewZoom(tabKey: string, factor: number): Promise<boolean> {
+  const bridge = webBridge();
+  if (!bridge) return false;
+  try {
+    return isOkResult(await bridge.zoom(tabKey, factor));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Upload a guest's reclaimable chord table (the SPA-enumerated reclaim
+ * predicate — main matches `before-input-event` against it). Resolves `false`
+ * outside the shell, on an older shell, or when the shell rejects/denies the
+ * call. Never throws.
+ */
+export async function setShellWebViewChords(
+  tabKey: string,
+  chords: readonly ShellWebChord[],
+): Promise<boolean> {
+  const bridge = webBridge();
+  if (!bridge) return false;
+  try {
+    return isOkResult(await bridge.chords(tabKey, chords));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Open detached DevTools for a guest view. Resolves `false` outside the
+ * shell, on an older shell, or when the shell rejects/denies the call. Never
+ * throws.
+ */
+export async function openShellWebViewDevTools(tabKey: string): Promise<boolean> {
+  const bridge = webBridge();
+  if (!bridge) return false;
+  try {
+    return isOkResult(await bridge.devtools(tabKey));
+  } catch {
+    return false;
+  }
+}
+
+/** One relayed guest event, demuxed SPA-side by `tabKey`. Mirrors the shell's
+ *  `web:event` relay table; a newer shell may relay kinds this SPA does not
+ *  know — those parse to null and are dropped. */
+export type ShellWebEvent =
+  | { tabKey: string; kind: "title"; title: string }
+  | { tabKey: string; kind: "favicon"; favicons: string[] }
+  | { tabKey: string; kind: "loading"; loading: boolean }
+  | { tabKey: string; kind: "failed"; code: number; description: string; url: string }
+  | { tabKey: string; kind: "url"; url: string; canGoBack: boolean; canGoForward: boolean; httpStatus?: number }
+  | { tabKey: string; kind: "focus" }
+  | { tabKey: string; kind: "zoom"; direction: "in" | "out" }
+  | { tabKey: string; kind: "find"; active: number; total: number; final: boolean }
+  | { tabKey: string; kind: "chord"; key: string; code: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean };
+
+/** Structural parse of one relay payload; null for anything malformed or an
+ *  unknown kind (a newer shell may relay kinds this SPA does not know). */
+export function parseShellWebEvent(payload: unknown): ShellWebEvent | null {
+  if (typeof payload !== "object" || payload === null) return null;
+  if (!("tabKey" in payload) || typeof payload.tabKey !== "string") return null;
+  if (!("kind" in payload) || typeof payload.kind !== "string") return null;
+  const tabKey = payload.tabKey;
+  switch (payload.kind) {
+    case "title":
+      if (!("title" in payload) || typeof payload.title !== "string") return null;
+      return { tabKey, kind: "title", title: payload.title };
+    case "favicon": {
+      if (!("favicons" in payload) || !Array.isArray(payload.favicons)) return null;
+      // One bad entry drops only itself — the rest of the list still parses.
+      const favicons = payload.favicons.filter(
+        (favicon): favicon is string => typeof favicon === "string",
+      );
+      return { tabKey, kind: "favicon", favicons };
+    }
+    case "loading":
+      if (!("loading" in payload) || typeof payload.loading !== "boolean") return null;
+      return { tabKey, kind: "loading", loading: payload.loading };
+    case "failed":
+      if (!("code" in payload) || typeof payload.code !== "number") return null;
+      if (!("description" in payload) || typeof payload.description !== "string") return null;
+      if (!("url" in payload) || typeof payload.url !== "string") return null;
+      return { tabKey, kind: "failed", code: payload.code, description: payload.description, url: payload.url };
+    case "url":
+      if (!("url" in payload) || typeof payload.url !== "string") return null;
+      if (!("canGoBack" in payload) || typeof payload.canGoBack !== "boolean") return null;
+      if (!("canGoForward" in payload) || typeof payload.canGoForward !== "boolean") return null;
+      // httpStatus rides did-navigate only (in-page navigation omits it); a
+      // present-but-wrong-typed field is malformed, like every kind.
+      if ("httpStatus" in payload && payload.httpStatus !== undefined) {
+        if (typeof payload.httpStatus !== "number") return null;
+        return { tabKey, kind: "url", url: payload.url, canGoBack: payload.canGoBack, canGoForward: payload.canGoForward, httpStatus: payload.httpStatus };
+      }
+      return { tabKey, kind: "url", url: payload.url, canGoBack: payload.canGoBack, canGoForward: payload.canGoForward };
+    case "focus":
+      return { tabKey, kind: "focus" };
+    case "zoom":
+      if (!("direction" in payload)) return null;
+      if (payload.direction !== "in" && payload.direction !== "out") return null;
+      return { tabKey, kind: "zoom", direction: payload.direction };
+    case "find":
+      if (!("active" in payload) || typeof payload.active !== "number") return null;
+      if (!("total" in payload) || typeof payload.total !== "number") return null;
+      if (!("final" in payload) || typeof payload.final !== "boolean") return null;
+      return { tabKey, kind: "find", active: payload.active, total: payload.total, final: payload.final };
+    case "chord":
+      if (!("key" in payload) || typeof payload.key !== "string") return null;
+      if (!("code" in payload) || typeof payload.code !== "string") return null;
+      if (!("ctrlKey" in payload) || typeof payload.ctrlKey !== "boolean") return null;
+      if (!("metaKey" in payload) || typeof payload.metaKey !== "boolean") return null;
+      if (!("shiftKey" in payload) || typeof payload.shiftKey !== "boolean") return null;
+      if (!("altKey" in payload) || typeof payload.altKey !== "boolean") return null;
+      return { tabKey, kind: "chord", key: payload.key, code: payload.code, ctrlKey: payload.ctrlKey, metaKey: payload.metaKey, shiftKey: payload.shiftKey, altKey: payload.altKey };
+    default:
+      return null;
+  }
+}
+
+/** Subscribe to the relay. Returns the unsubscribe — ALWAYS, including the
+ *  no-op disposer outside the shell — so a mount effect can return it
+ *  unconditionally. Malformed payloads are dropped before `handler`. */
+export function onShellWebEvent(handler: (event: ShellWebEvent) => void): () => void {
+  const bridge = webBridge();
+  if (!bridge) return () => {};
+  return bridge.onEvent((payload: unknown) => {
+    const event = parseShellWebEvent(payload);
+    if (event) handler(event);
+  });
 }

@@ -48,7 +48,7 @@ func TestTaskPaneShellString(t *testing.T) {
 	taskPane := PaneSpec{Kind: PaneKindSkill, Value: "do X"}
 
 	t.Run("claude task composition is byte-identical to the positional form", func(t *testing.T) {
-		want := `${SHELL:-/bin/sh} -i -c 'claude --dangerously-skip-permissions '\''do X'\'''; exec "${SHELL:-/bin/sh}"`
+		want := `${SHELL:-/bin/sh} -i -c 'claude --dangerously-skip-permissions '\''do X'\''` + "\nexit'; exec \"${SHELL:-/bin/sh}\""
 		if got := taskPaneShellString(claude, taskPane); got != want {
 			t.Errorf("taskPaneShellString(claude, do X) =\n  %q\nwant\n  %q", got, want)
 		}
@@ -175,10 +175,10 @@ func TestSpawnNonClaudeTaskTypedDelivery(t *testing.T) {
 	repoRoot := t.TempDir()
 	newWindowLog := filepath.Join(dir, "new-window.log")
 
-	testutil.WriteStub(t, dir, "wt", "#!/bin/sh\nprintf 'Path: %s\\n' '"+repoRoot+"'\n")
+	testutil.WriteStub(t, dir, "wt", wtStubScript(repoRoot, "", ""))
 	testutil.WriteStub(t, dir, "tmux", stubTmuxScriptServerLabel(newWindowLog))
 	// The repo's default tier resolves a NON-claude launcher.
-	testutil.WriteStub(t, dir, "fab", "#!/bin/sh\necho 'kimi --auto'\n")
+	testutil.WriteGig(t, dir, testutil.GigStub{Who: testutil.GigWho{Start: strings.Fields("kimi --auto")}})
 	t.Setenv("PATH", dir)
 
 	calls := stubAsyncDelivery(t)
@@ -225,10 +225,10 @@ func TestSpawnCodexSkillPrefixRenderedTask(t *testing.T) {
 	repoRoot := t.TempDir()
 	newWindowLog := filepath.Join(dir, "new-window.log")
 
-	testutil.WriteStub(t, dir, "wt", "#!/bin/sh\nprintf 'Path: %s\\n' '"+repoRoot+"'\n")
+	testutil.WriteStub(t, dir, "wt", wtStubScript(repoRoot, "", ""))
 	testutil.WriteStub(t, dir, "tmux", stubTmuxScriptServerLabel(newWindowLog))
 	// The repo's default tier resolves a codex launcher with the $ prefix.
-	testutil.WriteStub(t, dir, "fab", "#!/bin/sh\nprintf 'command: %s\\nskill_prefix: %s\\n' 'codex --yolo' '$'\n")
+	testutil.WriteGig(t, dir, testutil.GigStub{Who: testutil.GigWho{Start: []string{"codex", "--yolo"}, SkillPrefix: "$"}})
 	t.Setenv("PATH", dir)
 
 	calls := stubAsyncDelivery(t)
@@ -273,9 +273,9 @@ func TestSpawnClaudeTaskPositionalNoDelivery(t *testing.T) {
 	repoRoot := t.TempDir()
 	newWindowLog := filepath.Join(dir, "new-window.log")
 
-	testutil.WriteStub(t, dir, "wt", "#!/bin/sh\nprintf 'Path: %s\\n' '"+repoRoot+"'\n")
+	testutil.WriteStub(t, dir, "wt", wtStubScript(repoRoot, "", ""))
 	testutil.WriteStub(t, dir, "tmux", stubTmuxScriptServerLabel(newWindowLog))
-	testutil.WriteStub(t, dir, "fab", "#!/bin/sh\necho 'claude --dangerously-skip-permissions'\n")
+	testutil.WriteGig(t, dir, testutil.GigStub{Who: testutil.GigWho{Start: strings.Fields("claude --dangerously-skip-permissions")}})
 	t.Setenv("PATH", dir)
 
 	calls := stubAsyncDelivery(t)
@@ -312,9 +312,9 @@ func TestSpawnDaemonDeliveryDoesNotBlock(t *testing.T) {
 	repoRoot := t.TempDir()
 	newWindowLog := filepath.Join(dir, "new-window.log")
 
-	testutil.WriteStub(t, dir, "wt", "#!/bin/sh\nprintf 'Path: %s\\n' '"+repoRoot+"'\n")
+	testutil.WriteStub(t, dir, "wt", wtStubScript(repoRoot, "", ""))
 	testutil.WriteStub(t, dir, "tmux", stubTmuxScriptServerLabel(newWindowLog))
-	testutil.WriteStub(t, dir, "fab", "#!/bin/sh\necho 'kimi --auto'\n")
+	testutil.WriteGig(t, dir, testutil.GigStub{Who: testutil.GigWho{Start: strings.Fields("kimi --auto")}})
 	t.Setenv("PATH", dir)
 
 	// The delivery blocks until released; Spawn must not wait for it.
@@ -354,7 +354,7 @@ func TestRunCliTypedDeliveryWarning(t *testing.T) {
 	worktree := t.TempDir()
 	newWindowLog := filepath.Join(dir, "new-window.log")
 
-	testutil.WriteStub(t, dir, "wt", "#!/bin/sh\nprintf 'Path: %s\\n' '"+worktree+"'\n")
+	testutil.WriteStub(t, dir, "wt", wtStubScript(worktree, "", ""))
 	testutil.WriteStub(t, dir, "tmux", stubTmuxScript(newWindowLog))
 	t.Setenv("PATH", dir)
 
@@ -388,7 +388,7 @@ func TestRunCliFanOutDeliveryFailureKeepsWindows(t *testing.T) {
 	newWindowLog := filepath.Join(dir, "new-window.log")
 	killLog := filepath.Join(dir, "kill-window.log")
 
-	testutil.WriteStub(t, dir, "wt", "#!/bin/sh\nprintf 'Path: %s\\n' '"+worktree+"'\n")
+	testutil.WriteStub(t, dir, "wt", wtStubScript(worktree, "", ""))
 	// The stub also logs kill-window calls so the test can prove no rollback ran.
 	testutil.WriteStub(t, dir, "tmux", "#!/bin/sh\n"+
 		"case \"$1\" in\n"+

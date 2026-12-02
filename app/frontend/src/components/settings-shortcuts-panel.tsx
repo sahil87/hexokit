@@ -40,7 +40,7 @@ import {
  * the current server's curated bindings from `GET /api/keybindings`, fetched
  * only while the panel is mounted (the settings dialog mounts it only on the
  * active Shortcuts tab); no current server (board/host routes) or an
- * empty/failed fetch shows "No tmux server running".
+ * empty/failed fetch shows "No workspace running".
  *
  * The panel mounts/unmounts with the active tab, which would reset the two
  * session-scoped READING preferences (map fold, modifier layer) the overlay
@@ -51,8 +51,8 @@ import {
  *
  * CUSTOM section (260730-hbyh): editable macro rows — label, resolved-command
  * preview chip, the same click-to-rebind capture as builtins, a delete
- * affordance, and a `missing preset` error badge when a riff macro's preset
- * is absent from the fetched preset list. The `+ bind a key…` add flow offers
+ * affordance, and a `missing riff preset` error badge when a riff macro's riff
+ * preset is absent from the fetched riff-preset list. The `+ bind a key…` add flow offers
  * riff presets + the mount's palette actions as targets (via the
  * `paletteTargets`/`riffPresetNames` props — `paletteTargets == null` gates
  * the whole add flow off).
@@ -433,8 +433,14 @@ export function SettingsShortcutsPanel({
       displayPlatform === "mac" ? ["⇧", "⌘", key] : ["Shift", "Ctrl", key];
     const switcherCaps =
       displayPlatform === "mac" ? ["⌥", "⌘", "1…9"] : ["Alt", "1…9"];
+    const cycleCaps = (dir: "prev" | "next") =>
+      displayPlatform === "mac"
+        ? ["⌥", "⌘", dir === "prev" ? "←" : "→"]
+        : ["Alt", dir === "prev" ? "PgUp" : "PgDn"];
     const rows = [
-      { label: "Switch to server 1–9", description: "owned by the shell menu", parts: switcherCaps },
+      { label: "Switch to host 1–9", description: "owned by the shell menu", parts: switcherCaps },
+      { label: "Previous host", description: "owned by the shell menu", parts: cycleCaps("prev") },
+      { label: "Next host", description: "owned by the shell menu", parts: cycleCaps("next") },
       { label: "Force reload", description: undefined, parts: tierCaps("R") },
     ];
     if (displayPlatform !== "mac") {
@@ -469,7 +475,7 @@ export function SettingsShortcutsPanel({
       options.push({
         key: `riff:${preset}`,
         label: `riff: ${preset}`,
-        target: { type: "riff", preset },
+        target: { type: "riff", riff_preset: preset },
       });
     }
     for (const action of paletteTargets ?? []) {
@@ -506,7 +512,7 @@ export function SettingsShortcutsPanel({
   };
 
   const handleDeleteMacro = (macro: MacroAction) => {
-    removeMacro(macro.actionId); // also drops its runkit-keybindings diff
+    removeMacro(macro.actionId); // also drops its hexokit-keybindings diff
     if (capturingId === macro.actionId) setCapturingId(null);
     if (notice?.actionId === macro.actionId) setNotice(null);
   };
@@ -878,10 +884,10 @@ export function SettingsShortcutsPanel({
               const b = byAction.get(m.actionId);
               if (!b) return null;
               const combo = { code: b.code, tier: b.tier };
-              const missingPreset =
+              const missingRiffPreset =
                 m.target.type === "riff" &&
                 riffPresetNames != null &&
-                !riffPresetNames.includes(m.target.preset);
+                !riffPresetNames.includes(m.target.riff_preset);
               return (
                 <div key={m.actionId} data-actionid={m.actionId}>
                   <div className="group flex items-center gap-2.5 px-2 py-1.5 rounded hover:bg-bg-inset/70">
@@ -893,12 +899,12 @@ export function SettingsShortcutsPanel({
                     >
                       {macroCommandPreview(m.target)}
                     </span>
-                    {missingPreset && (
+                    {missingRiffPreset && (
                       <span
                         className="flex-none text-[9.5px] tracking-wider uppercase px-2 py-px rounded-full border border-red-500/60 text-red-500"
-                        title={`preset “${m.target.type === "riff" ? m.target.preset : ""}” is not among this session's riff presets — running the macro will fail with an error toast`}
+                        title={`riff preset “${m.target.type === "riff" ? m.target.riff_preset : ""}” is not among this group's riff presets — running the macro will fail with an error toast`}
                       >
-                        missing preset
+                        missing riff preset
                       </span>
                     )}
                     {capturingId === m.actionId ? (
@@ -1047,7 +1053,7 @@ export function SettingsShortcutsPanel({
               note={
                 currentServer && !tmuxEmpty ? (
                   <>
-                    read-only — from tmux server{" "}
+                    read-only — from workspace{" "}
                     <b className="text-amber-600 font-normal">{currentServer}</b> · pressed
                     inside the pane
                   </>
@@ -1058,7 +1064,7 @@ export function SettingsShortcutsPanel({
               <div className="px-2 py-1.5 text-[11px] text-text-secondary">Loading…</div>
             ) : tmuxEmpty ? (
               <div className="px-2 py-1.5 text-[11px] italic text-text-secondary">
-                No tmux server running
+                No workspace running
               </div>
             ) : (
               <>
@@ -1107,7 +1113,7 @@ export function SettingsShortcutsPanel({
       <div className="flex items-center gap-2.5 py-3 border-t border-border text-[11px] text-text-secondary flex-wrap">
         <span>
           app &amp; custom bindings are stored in this browser{" "}
-          <span className="opacity-60">(localStorage · runkit-keybindings)</span> · tmux keys
+          <span className="opacity-60">(localStorage · hexokit-keybindings)</span> · tmux keys
           are read live from the server
         </span>
         <span className="flex-1" />

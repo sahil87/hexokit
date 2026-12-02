@@ -1,0 +1,57 @@
+id: jb4o
+name: 261202-jb4o-install-docs-bare-one-liner
+created: 2026-12-02T06:34:52Z
+created_by: sahil87
+change_type: fix
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 5
+    acceptance_count: 15
+    acceptance_completed: 15
+confidence:
+    certain: 6
+    confident: 5
+    tentative: 0
+    unresolved: 0
+    score: 4.6
+    fuzzy: true
+    dimensions:
+        signal: 76.4
+        reversibility: 89.5
+        competence: 82.3
+        disambiguation: 80.0
+stage_metrics:
+    intake: {started_at: "2026-12-02T06:34:52Z", driver: fab-new, iterations: 1, completed_at: "2026-12-02T06:42:03Z"}
+    apply: {started_at: "2026-12-02T06:42:03Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T06:46:23Z"}
+    review: {started_at: "2026-12-02T06:46:23Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T06:48:51Z"}
+    hydrate: {started_at: "2026-12-02T06:48:51Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T06:49:32Z"}
+    ship: {started_at: "2026-12-02T06:49:32Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T06:50:01Z"}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1215
+base_branch: main
+true_impact:
+    added: 384
+    deleted: 25
+    net: 359
+    excluding:
+        added: 6
+        deleted: 4
+        net: 2
+    tests:
+        added: 1
+        deleted: 1
+        net: 0
+    computed_at: "2026-12-02T06:50:01Z"
+    computed_at_stage: ship
+summary: Install docs and the desktop recover/welcome pages point to the bare toolkit one-liner; minimal sh -s -- hexokit documented once; agent-CLI install-order sentence added
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-02T06:50:01Z

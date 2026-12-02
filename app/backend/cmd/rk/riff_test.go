@@ -16,8 +16,9 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
-	"rk/internal/fabconfig"
+	"rk/internal/config"
 	"rk/internal/riff"
+	"rk/internal/settings"
 	"rk/internal/testutil"
 )
 
@@ -180,52 +181,67 @@ func freshPaneFlagSet(skill, cmd *paneFlag) *pflag.FlagSet {
 	return fs
 }
 
-// TestPrintPresets covers the empty-map and multi-preset rendering (CLI-side).
+// TestPrintPresets covers the merged-list rendering (CLI-side): the built-in
+// markers in canonical order, the overridden marker, a user addition without a
+// marker, and the bare "" skill rendering.
 func TestPrintPresets(t *testing.T) {
-	t.Run("empty map prints no-presets line", func(t *testing.T) {
+	t.Run("built-ins carry the marker in canonical order", func(t *testing.T) {
 		var buf bytes.Buffer
-		if err := printPresets(map[string]fabconfig.Preset{}, &buf, ""); err != nil {
+		if err := printRiffPresets(settings.BuiltinRiffPresets, &buf); err != nil {
 			t.Fatalf("err: %v", err)
 		}
-		if !strings.Contains(buf.String(), "No presets defined in fab/project/config.yaml") {
-			t.Errorf("output missing no-presets line: %q", buf.String())
+		want := `discuss: (built-in)
+  panes:
+    - skill: /fab-discuss
+
+incognito: (built-in)
+  panes:
+    - skill: /fab-incognito
+
+blank: (built-in)
+  panes:
+    - skill: ""
+`
+		if buf.String() != want {
+			t.Errorf("output = %q, want %q", buf.String(), want)
 		}
 	})
 
-	t.Run("two presets render all fields", func(t *testing.T) {
-		// Change into a tempdir with no fab/project/config.yaml so the
-		// ordered-read fallback path kicks in (alphabetical order).
-		restore := chdir(t, t.TempDir())
-		defer restore()
-
-		presets := map[string]fabconfig.Preset{
-			"ship": {
-				Layout: "deck-h",
-				Panes: []fabconfig.PaneSpec{
-					{Kind: fabconfig.PaneKindSkill, Skill: "/fab-fff"},
-					{Kind: fabconfig.PaneKindCmd, Cmd: "just dev"},
-				},
-				WtArgs: []string{"--base", "main"},
-			},
-			"bare": {
-				Layout: "",
-				Panes:  nil,
-			},
-		}
+	t.Run("overridden built-in and user addition", func(t *testing.T) {
+		presets := append([]settings.RiffPreset{}, settings.BuiltinRiffPresets...)
+		presets[2].Skill = "/fab-discuss" // blank overridden to a real skill
+		presets = append(presets, settings.RiffPreset{Name: "review", Skill: "/code-review high"})
 		var buf bytes.Buffer
-		if err := printPresets(presets, &buf, ""); err != nil {
+		if err := printRiffPresets(presets, &buf); err != nil {
 			t.Fatalf("err: %v", err)
 		}
 		out := buf.String()
-		for _, want := range []string{"ship:", "bare:", "/fab-fff", "just dev", "--base", "main", "layout: deck-h"} {
+		for _, want := range []string{
+			"blank: (built-in, overridden)",
+			"review:\n  panes:\n    - skill: /code-review high",
+		} {
 			if !strings.Contains(out, want) {
 				t.Errorf("output missing %q; got: %s", want, out)
 			}
 		}
-		bareIdx := strings.Index(out, "bare:")
-		shipIdx := strings.Index(out, "ship:")
-		if bareIdx < 0 || shipIdx < 0 || bareIdx > shipIdx {
-			t.Errorf("alphabetical order failed: bare=%d ship=%d", bareIdx, shipIdx)
+		if strings.Contains(out, "review: (built-in)") {
+			t.Errorf("user addition must not carry a built-in marker; got: %s", out)
+		}
+		if strings.Contains(out, "layout:") || strings.Contains(out, "wt_args:") {
+			t.Errorf("output must not carry layout/wt_args lines; got: %s", out)
+		}
+	})
+
+	t.Run("an empty config still lists the built-ins", func(t *testing.T) {
+		t.Setenv("RK_CONFIG_DIR", t.TempDir())
+		var buf bytes.Buffer
+		if err := printRiffPresets(settings.LoadRiffPresets(), &buf); err != nil {
+			t.Fatalf("err: %v", err)
+		}
+		for _, name := range []string{"discuss: (built-in)", "incognito: (built-in)", "blank: (built-in)"} {
+			if !strings.Contains(buf.String(), name) {
+				t.Errorf("output missing %q; got: %s", name, buf.String())
+			}
 		}
 	})
 }
@@ -274,6 +290,17 @@ func TestRiffFanOutFlagRejected(t *testing.T) {
 	}
 }
 
+// wtReceiptStub is a wt stand-in for the CLI tests: `--version` answers v0.1.8,
+// `create` runs logCmd then prints the success receipt for worktree on branch
+// feature-x.
+func wtReceiptStub(worktree, logCmd string) string {
+	doc := `{"ok":true,"result":{"path":"` + worktree + `","name":"swift-fox","branch":"feature-x","base_ref":null,"base_sha":null,"mode":"new","init":"ok"}}`
+	return "#!/bin/sh\ncase \"$1\" in\n" +
+		"  --version) echo 'wt version v0.1.8';;\n" +
+		"  create) " + logCmd + "; printf '%s\\n' '" + doc + "';;\n" +
+		"esac\n"
+}
+
 // riffTargetFixture wires the stub-binaries harness for the -L/--repo/--json
 // path: wt/tmux/git/fab stubs on PATH (tmux logs its argv), a temp repo with a
 // .git dir, and the riff flag vars reset on cleanup.
@@ -290,8 +317,11 @@ func riffTargetFixture(t *testing.T) (repoRoot, tmuxLog, wtLog string) {
 	}
 	tmuxLog = filepath.Join(dir, "tmux.log")
 	wtLog = filepath.Join(dir, "wt.log")
-	testutil.WriteStub(t, dir, "wt", "#!/bin/sh\nprintf '%s\n' \"$PWD\" >> "+wtLog+"\nprintf 'Path: %s\\n' '"+worktree+"'\n")
-	testutil.WriteStub(t, dir, "tmux", "#!/bin/sh\nprintf '%s\n' \"$*\" >> "+tmuxLog+"\n"+
+	testutil.WriteStub(t, dir, "wt", wtReceiptStub(worktree, `printf '%s\n' "$PWD" >> `+wtLog))
+	// One call per log line: pane commands carry a newline (shellq.Interactive's
+	// trailing exit), so it is folded to a space before logging. tr is named by
+	// absolute path because PATH holds only the stub dir.
+	testutil.WriteStub(t, dir, "tmux", "#!/bin/sh\nprintf '%s\n' \"$(printf '%s' \"$*\" | /usr/bin/tr '\\n' ' ')\" >> "+tmuxLog+"\n"+
 		"last=\"${!#}\"\n"+
 		"case \" $* \" in\n"+
 		"  *\" list-windows \"*) exit 0 ;;\n"+
@@ -307,8 +337,7 @@ func riffTargetFixture(t *testing.T) (repoRoot, tmuxLog, wtLog string) {
 		"  list-panes) printf '%s\n' '%20' '%21' ;;\n"+
 		"  *) exit 0 ;;\n"+
 		"esac\n")
-	testutil.WriteStub(t, dir, "git", "#!/bin/sh\necho 'feature-x'\n")
-	testutil.WriteStub(t, dir, "fab", "#!/bin/sh\nprintf 'command: claude --dangerously-skip-permissions\\nskill_prefix: /\\n'\n")
+	testutil.WriteGig(t, dir, testutil.GigStub{})
 	t.Setenv("PATH", dir)
 
 	origServer, origSession, origRepo, origJSON := riffServerFlag, riffSessionFlag, riffRepoFlag, riffJSONFlag
@@ -342,7 +371,7 @@ func TestRiffTargetingFlagsJSONReceipt(t *testing.T) {
 	cmd.SetErr(&bytes.Buffer{})
 	cmd.SetContext(context.Background())
 
-	if err := runRiff(cmd, nil); err != nil {
+	if err := runRiff(cmd, nil, nil); err != nil {
 		t.Fatalf("runRiff: %v", err)
 	}
 
@@ -403,7 +432,7 @@ func TestRiffSessionFlagValidation(t *testing.T) {
 	bare := &cobra.Command{}
 	bare.SetContext(context.Background())
 	riffSessionFlag = "boot" // no "=" prefix
-	if err := runRiff(bare, nil); err == nil || exitCode(err) != exitUsage {
+	if err := runRiff(bare, nil, nil); err == nil || exitCode(err) != exitUsage {
 		t.Errorf("--session boot: err = %v (code %d), want exit 2", err, exitCode(err))
 	}
 	riffSessionFlag = ""
@@ -412,7 +441,7 @@ func TestRiffSessionFlagValidation(t *testing.T) {
 	if err := os.MkdirAll(riffRepoFlag, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := runRiff(bare, nil); err == nil || exitCode(err) != exitUsage {
+	if err := runRiff(bare, nil, nil); err == nil || exitCode(err) != exitUsage {
 		t.Errorf("--repo <subdir>: err = %v (code %d), want exit 2", err, exitCode(err))
 	}
 }
@@ -458,5 +487,560 @@ func TestRiffJSONPreconditionEnvelope(t *testing.T) {
 	}
 	if doc.OK || doc.Error.Code != "operational" || !strings.Contains(doc.Error.Message, "not inside a tmux session") {
 		t.Errorf("envelope = %q, want ok:false operational naming the precondition", stdout.String())
+	}
+}
+
+// riffNonGitFixture returns a temp cwd outside any git repo and a PATH dir whose
+// wt/tmux/fab stubs append their name to the returned log when invoked — the
+// git-repo precondition must fire before any of them runs.
+func riffNonGitFixture(t *testing.T) (cwd, binDir, invokedLog string) {
+	t.Helper()
+	cwd = t.TempDir()
+	if root := config.FindGitRoot(cwd); root != "" {
+		t.Skipf("temp dir %q is inside git repo %q", cwd, root)
+	}
+	binDir = t.TempDir()
+	invokedLog = filepath.Join(binDir, "invoked.log")
+	for _, name := range []string{"wt", "tmux", "gig"} {
+		testutil.WriteStub(t, binDir, name, "#!/bin/sh\necho "+name+" >> "+invokedLog+"\nexit 1\n")
+	}
+	return cwd, binDir, invokedLog
+}
+
+// TestRiffGitRepoPrecondition: with no --repo and a cwd outside any git repo,
+// runRiff fails with ExitPrecondition naming the fix, before any subprocess.
+// -L waives the $TMUX check so only the git-repo precondition can fire.
+func TestRiffGitRepoPrecondition(t *testing.T) {
+	cwd, binDir, invokedLog := riffNonGitFixture(t)
+	t.Setenv("PATH", binDir)
+	defer chdir(t, cwd)()
+
+	origServer, origRepo, origList := riffServerFlag, riffRepoFlag, riffListRiffPresetsFlag
+	riffServerFlag = "scratch"
+	riffRepoFlag = ""
+	riffListRiffPresetsFlag = false
+	t.Cleanup(func() { riffServerFlag, riffRepoFlag, riffListRiffPresetsFlag = origServer, origRepo, origList })
+
+	cmd := &cobra.Command{}
+	cmd.SetOut(&bytes.Buffer{})
+	cmd.SetErr(&bytes.Buffer{})
+	cmd.SetContext(context.Background())
+	err := runRiff(cmd, nil, nil)
+
+	var ece *riff.ExitCodeError
+	if !errors.As(err, &ece) || ece.Code != riff.ExitPrecondition {
+		t.Fatalf("runRiff err = %v, want ExitCodeError{Code: ExitPrecondition}", err)
+	}
+	if !strings.Contains(ece.Msg, "not inside a git repository") || !strings.Contains(ece.Msg, "--repo") {
+		t.Errorf("message = %q, want it to name the git-repo precondition and --repo", ece.Msg)
+	}
+	if data, readErr := os.ReadFile(invokedLog); readErr == nil {
+		t.Errorf("subprocesses ran before the precondition: %q", data)
+	}
+
+	t.Run("--list-riff-presets still works outside a repo", func(t *testing.T) {
+		t.Setenv("RK_CONFIG_DIR", t.TempDir())
+		riffListRiffPresetsFlag = true
+		defer func() { riffListRiffPresetsFlag = false }()
+		if err := runRiff(cmd, nil, nil); err != nil {
+			t.Errorf("runRiff --list-riff-presets: %v", err)
+		}
+	})
+}
+
+// TestRiffJSONGitRepoPreconditionEnvelope: `rk riff -L scratch --json` from a
+// non-git cwd exits 1 with the operational envelope on stdout — observed out of
+// process because the wrapper os.Exits.
+func TestRiffJSONGitRepoPreconditionEnvelope(t *testing.T) {
+	if os.Getenv("RK_RIFF_SUBPROC") == "json-git-precondition" {
+		rootCmd.SetArgs([]string{"riff", "-L", "scratch", "--json"})
+		execute()
+		os.Exit(0) // unreachable when the precondition fired
+	}
+	cwd, binDir, invokedLog := riffNonGitFixture(t)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatalf("os.Executable: %v", err)
+	}
+	cmd := exec.Command(exe, "-test.run", "^TestRiffJSONGitRepoPreconditionEnvelope$")
+	cmd.Dir = cwd
+	var env []string
+	for _, kv := range os.Environ() {
+		if strings.HasPrefix(kv, "PATH=") {
+			continue
+		}
+		env = append(env, kv)
+	}
+	cmd.Env = append(env, "PATH="+binDir, "RK_RIFF_SUBPROC=json-git-precondition")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err = cmd.Run()
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) {
+		t.Fatalf("expected the child to exit non-zero, got err=%v (stdout %q, stderr %q)", err, stdout.String(), stderr.String())
+	}
+	if got := ee.ExitCode(); got != 1 {
+		t.Errorf("exit code = %d, want 1 (precondition); stderr %q", got, stderr.String())
+	}
+	var doc struct {
+		OK    bool `json:"ok"`
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if jsonErr := json.Unmarshal(bytes.TrimSpace(stdout.Bytes()), &doc); jsonErr != nil {
+		t.Fatalf("child stdout is not one JSON document: %v (%q)", jsonErr, stdout.String())
+	}
+	if doc.OK || doc.Error.Code != "operational" || !strings.Contains(doc.Error.Message, "not inside a git repository") {
+		t.Errorf("envelope = %q, want ok:false operational naming the git-repo precondition", stdout.String())
+	}
+	if data, readErr := os.ReadFile(invokedLog); readErr == nil {
+		t.Errorf("subprocesses ran before the precondition: %q", data)
+	}
+}
+
+// TestSplitAtSeparator pins the argv split at the first `--`: the head is
+// flag-parsed and preset-resolved, the tail forwards verbatim to `wt create`.
+func TestSplitAtSeparator(t *testing.T) {
+	cases := []struct {
+		name     string
+		argv     []string
+		wantHead []string
+		wantTail []string
+	}{
+		{name: "no separator", argv: []string{"discuss", "--count", "3"}, wantHead: []string{"discuss", "--count", "3"}, wantTail: nil},
+		{name: "separator only", argv: []string{"--"}, wantHead: []string{}, wantTail: []string{}},
+		{name: "preset-named token after separator", argv: []string{"--", "discuss"}, wantHead: []string{}, wantTail: []string{"discuss"}},
+		{name: "head and tail", argv: []string{"discuss", "--", "--base", "main"}, wantHead: []string{"discuss"}, wantTail: []string{"--base", "main"}},
+		{name: "first separator wins", argv: []string{"--", "--", "x"}, wantHead: []string{}, wantTail: []string{"--", "x"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			head, tail := splitAtSeparator(tc.argv)
+			if !reflect.DeepEqual(head, tc.wantHead) {
+				t.Errorf("head = %v, want %v", head, tc.wantHead)
+			}
+			if !reflect.DeepEqual(tail, tc.wantTail) {
+				t.Errorf("tail = %v, want %v", tail, tc.wantTail)
+			}
+		})
+	}
+}
+
+// TestRiffPassthroughBoundary pins the `--` passthrough contract at the
+// runRiff level: wtArgs tokens are NEVER preset candidates — a preset-named
+// tail token (`rk riff -- discuss`) reaches wt create verbatim, and a tail
+// token cannot trigger the positional/--riff-preset mutual-exclusion error.
+func TestRiffPassthroughBoundary(t *testing.T) {
+	dir := t.TempDir()
+	repoRoot := filepath.Join(t.TempDir(), "repo")
+	if err := os.MkdirAll(filepath.Join(repoRoot, ".git"), 0o755); err != nil {
+		t.Fatalf("mkdir .git: %v", err)
+	}
+	worktree := filepath.Join(t.TempDir(), "swift-fox")
+	if err := os.MkdirAll(worktree, 0o755); err != nil {
+		t.Fatalf("mkdir worktree: %v", err)
+	}
+	wtLog := filepath.Join(dir, "wt.log")
+	testutil.WriteStub(t, dir, "wt", wtReceiptStub(worktree, `printf '%s\n' "$*" >> `+wtLog))
+	testutil.WriteStub(t, dir, "tmux", "#!/bin/sh\n"+
+		"case \"$1\" in\n"+
+		"  -L) shift 2 ;;\n"+
+		"esac\n"+
+		"case \"$1\" in\n"+
+		"  list-windows) exit 0 ;;\n"+
+		"  new-window) echo '%20' ;;\n"+
+		"  select-pane) exit 0 ;;\n"+
+		"  display-message) echo '@9' ;;\n"+
+		"  list-panes) printf '%s\n' '%20' ;;\n"+
+		"  *) exit 0 ;;\n"+
+		"esac\n")
+	testutil.WriteGig(t, dir, testutil.GigStub{})
+	t.Setenv("PATH", dir)
+
+	// -L waives the $TMUX precondition so the test is independent of whether the
+	// suite itself runs inside tmux (CI does not); the session seam stands in for
+	// the server's current-session lookup that -L without $TMUX triggers.
+	origRepo, origPreset, origServer := riffRepoFlag, riffRiffPresetFlag, riffServerFlag
+	origSess := riffCurrentSessionFn
+	riffRepoFlag = repoRoot
+	riffServerFlag = "scratch"
+	riffCurrentSessionFn = func(_ context.Context, _ string) (string, error) { return "boot", nil }
+	t.Cleanup(func() {
+		riffRepoFlag, riffRiffPresetFlag, riffServerFlag = origRepo, origPreset, origServer
+		riffCurrentSessionFn = origSess
+	})
+
+	wtArgv := func(t *testing.T) string {
+		t.Helper()
+		data, err := os.ReadFile(wtLog)
+		if err != nil {
+			t.Fatalf("read wt log: %v", err)
+		}
+		return string(data)
+	}
+
+	newCmd := func() *cobra.Command {
+		cmd := &cobra.Command{}
+		cmd.SetOut(&bytes.Buffer{})
+		cmd.SetErr(&bytes.Buffer{})
+		cmd.SetContext(context.Background())
+		return cmd
+	}
+
+	t.Run("preset-named tail token forwards to wt", func(t *testing.T) {
+		riffPaneSpecs = nil
+		if err := runRiff(newCmd(), nil, []string{"discuss"}); err != nil {
+			t.Fatalf("runRiff: %v", err)
+		}
+		got := wtArgv(t)
+		if !strings.Contains(got, "discuss") {
+			t.Errorf("wt argv = %q, want the tail token forwarded verbatim", got)
+		}
+	})
+
+	t.Run("preset head token plus tail", func(t *testing.T) {
+		riffPaneSpecs = nil
+		if err := os.Remove(wtLog); err != nil {
+			t.Fatal(err)
+		}
+		if err := runRiff(newCmd(), []string{"discuss"}, []string{"--base", "main"}); err != nil {
+			t.Fatalf("runRiff: %v", err)
+		}
+		got := wtArgv(t)
+		if !strings.Contains(got, "--base main") {
+			t.Errorf("wt argv = %q, want the --base main passthrough", got)
+		}
+	})
+
+	t.Run("--riff-preset plus preset-named tail token does not conflict", func(t *testing.T) {
+		riffPaneSpecs = nil
+		riffRiffPresetFlag = "discuss"
+		defer func() { riffRiffPresetFlag = "" }()
+		if err := runRiff(newCmd(), nil, []string{"discuss"}); err != nil {
+			t.Fatalf("runRiff: %v", err)
+		}
+	})
+}
+
+// runRiffArgv drives the real flag-parse path (riffCmd's own flag set, the
+// deprecation notices, the legacy-flag merge) and returns what the command
+// wrote to stdout and stderr.
+func runRiffArgv(t *testing.T, argv ...string) (stdout, stderr string, err error) {
+	t.Helper()
+	var out, errBuf bytes.Buffer
+	riffCmd.SetOut(&out)
+	riffCmd.SetErr(&errBuf)
+	riffCmd.SetContext(context.Background())
+	t.Cleanup(func() { riffCmd.SetOut(nil); riffCmd.SetErr(nil) })
+	err = runRiffWithExitCode(riffCmd, argv)
+	return out.String(), errBuf.String(), err
+}
+
+// TestRiffPresetDeprecatedAliases pins the one-release compatibility window:
+// --preset and --list-presets behave exactly like --riff-preset and
+// --list-riff-presets, announce the deprecation on stderr only, and a pair that
+// disagrees is a usage error before anything spawns.
+func TestRiffPresetDeprecatedAliases(t *testing.T) {
+	t.Run("--preset spawns like --riff-preset and warns on stderr", func(t *testing.T) {
+		repoRoot, tmuxLog, _ := riffTargetFixture(t)
+		t.Setenv("RK_CONFIG_DIR", t.TempDir())
+		base := []string{"-L", "scratch", "--repo", repoRoot, "--json"}
+
+		newOut, newErr, err := runRiffArgv(t, append([]string{"--riff-preset", "blank"}, base...)...)
+		if err != nil {
+			t.Fatalf("--riff-preset: %v", err)
+		}
+		newTmux, _ := os.ReadFile(tmuxLog)
+		if err := os.Remove(tmuxLog); err != nil {
+			t.Fatal(err)
+		}
+
+		oldOut, oldErr, err := runRiffArgv(t, append([]string{"--preset", "blank"}, base...)...)
+		if err != nil {
+			t.Fatalf("--preset: %v", err)
+		}
+		oldTmux, _ := os.ReadFile(tmuxLog)
+
+		if oldOut != newOut {
+			t.Errorf("stdout differs:\n--preset:      %q\n--riff-preset: %q", oldOut, newOut)
+		}
+		if string(oldTmux) != string(newTmux) {
+			t.Errorf("tmux argv differs:\n--preset:      %q\n--riff-preset: %q", oldTmux, newTmux)
+		}
+		if newErr != "" {
+			t.Errorf("--riff-preset wrote to stderr: %q", newErr)
+		}
+		if !strings.Contains(oldErr, "--preset") || !strings.Contains(oldErr, "--riff-preset") {
+			t.Errorf("stderr = %q, want a deprecation notice naming --preset and --riff-preset", oldErr)
+		}
+	})
+
+	t.Run("--list-presets lists like --list-riff-presets and warns on stderr", func(t *testing.T) {
+		t.Setenv("RK_CONFIG_DIR", t.TempDir())
+		newOut, newErr, err := runRiffArgv(t, "--list-riff-presets")
+		if err != nil {
+			t.Fatalf("--list-riff-presets: %v", err)
+		}
+		oldOut, oldErr, err := runRiffArgv(t, "--list-presets")
+		if err != nil {
+			t.Fatalf("--list-presets: %v", err)
+		}
+		if newOut == "" || oldOut != newOut {
+			t.Errorf("list output differs:\n--list-presets:      %q\n--list-riff-presets: %q", oldOut, newOut)
+		}
+		if newErr != "" {
+			t.Errorf("--list-riff-presets wrote to stderr: %q", newErr)
+		}
+		if !strings.Contains(oldErr, "--list-presets") || !strings.Contains(oldErr, "--list-riff-presets") {
+			t.Errorf("stderr = %q, want a deprecation notice naming --list-presets and --list-riff-presets", oldErr)
+		}
+	})
+
+	t.Run("disagreeing --preset and --riff-preset exit 2 before any subprocess", func(t *testing.T) {
+		repoRoot, tmuxLog, wtLog := riffTargetFixture(t)
+		_, _, err := runRiffArgv(t, "--preset", "discuss", "--riff-preset", "blank", "-L", "scratch", "--repo", repoRoot)
+		if err == nil {
+			t.Fatal("expected a usage error, got nil")
+		}
+		if got := exitCode(err); got != exitUsage {
+			t.Errorf("exit code = %d, want %d (usage)", got, exitUsage)
+		}
+		for _, log := range []string{tmuxLog, wtLog} {
+			if data, readErr := os.ReadFile(log); readErr == nil {
+				t.Errorf("subprocess ran despite the usage error: %q", data)
+			}
+		}
+	})
+
+	t.Run("equal --preset and --riff-preset are accepted", func(t *testing.T) {
+		repoRoot, _, _ := riffTargetFixture(t)
+		t.Setenv("RK_CONFIG_DIR", t.TempDir())
+		if _, _, err := runRiffArgv(t, "--preset", "blank", "--riff-preset", "blank", "-L", "scratch", "--repo", repoRoot); err != nil {
+			t.Errorf("equal pair rejected: %v", err)
+		}
+	})
+
+	t.Run("the deprecated flags are hidden from help", func(t *testing.T) {
+		for _, name := range []string{"preset", "list-presets"} {
+			f := riffCmd.Flags().Lookup(name)
+			if f == nil || !f.Hidden || f.Deprecated == "" {
+				t.Errorf("--%s: hidden/deprecated not set (%+v)", name, f)
+			}
+		}
+	})
+}
+
+// agentPresetRiffRun drives runRiff against the stub-binaries fixture with an
+// explicit --agent-preset value and the preset-list/tmux seams stubbed,
+// returning the run's error plus the tmux and gig logs.
+func agentPresetRiffRun(t *testing.T, pick string, presets []riff.GigPreset, listErr error) (err error, tmuxLog, gigLog string) {
+	t.Helper()
+	repoRoot, tmuxLog, _ := riffTargetFixture(t)
+	gigLog = filepath.Join(filepath.Dir(tmuxLog), "gig-calls.log")
+
+	g := testutil.GigStub{PresetLs: testutil.GigPresets(presetNames(presets)...)}
+	if listErr != nil {
+		g = testutil.GigStub{PresetLsExit: 1}
+	}
+	testutil.WriteGig(t, filepath.Dir(tmuxLog), g)
+	// A fab that fails the test when invoked: the spawn path never calls it.
+	fabLog := filepath.Join(filepath.Dir(tmuxLog), "fab-called.log")
+	testutil.WriteStub(t, filepath.Dir(tmuxLog), "fab", "#!/bin/sh\necho \"$*\" >> "+fabLog+"\nexit 1\n")
+	t.Cleanup(func() {
+		if data, err := os.ReadFile(fabLog); err == nil {
+			t.Errorf("the spawn path invoked fab: %q", data)
+		}
+	})
+	origLadder, origPick := riffResolveAgentPresetFn, riffAgentPresetFlag
+	t.Cleanup(func() { riffResolveAgentPresetFn, riffAgentPresetFlag = origLadder, origPick })
+	riffServerFlag, riffRepoFlag, riffAgentPresetFlag = "scratch", repoRoot, pick
+	riffPaneSpecs, riffLayoutFlag, riffCountFlag = nil, "auto", 1
+
+	cmd := &cobra.Command{}
+	cmd.SetOut(&bytes.Buffer{})
+	cmd.SetErr(&bytes.Buffer{})
+	cmd.SetContext(context.Background())
+	return runRiff(cmd, nil, nil), tmuxLog, gigLog
+}
+
+// gigPresetArgs returns the --preset values the fake gig was asked for, and
+// whether any call carried FAB_AGENT_PRESET.
+func presetNames(presets []riff.GigPreset) []string {
+	names := make([]string, 0, len(presets))
+	for _, p := range presets {
+		names = append(names, p.Name)
+	}
+	return names
+}
+
+func gigPresetArgs(t *testing.T, gigLog string) (presets []string, sawEnv bool) {
+	t.Helper()
+	for _, c := range testutil.ReadGigCalls(t, gigLog) {
+		for i, a := range c.Argv {
+			if a == "--preset" && i+1 < len(c.Argv) {
+				presets = append(presets, c.Argv[i+1])
+			}
+		}
+		if _, ok := c.Env["FAB_AGENT_PRESET"]; ok {
+			sawEnv = true
+		}
+	}
+	return presets, sawEnv
+}
+
+func TestRiffAgentPresetValidation(t *testing.T) {
+	listed := []riff.GigPreset{{Name: "claude"}, {Name: "codex-review"}}
+	cases := []struct {
+		name     string
+		pick     string
+		presets  []riff.GigPreset
+		listErr  error
+		wantCode int
+		wantMsg  string
+	}{
+		{"bad charset", "a;b", listed, nil, exitUsage, "--agent-preset"},
+		{"leading hyphen", "--x", listed, nil, exitUsage, "must not start with a hyphen"},
+		{"unknown name", "bogus", listed, nil, riff.ExitValidation, `unknown agent preset "bogus" (available: claude, codex-review)`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err, tmuxLog, gigLog := agentPresetRiffRun(t, tc.pick, tc.presets, tc.listErr)
+			if err == nil || !strings.Contains(err.Error(), tc.wantMsg) {
+				t.Fatalf("err = %v, want it to contain %q", err, tc.wantMsg)
+			}
+			got := exitCode(err)
+			var ece *riff.ExitCodeError
+			if errors.As(err, &ece) {
+				got = ece.Code
+			}
+			if got != tc.wantCode {
+				t.Errorf("exit code = %d, want %d", got, tc.wantCode)
+			}
+			if data, readErr := os.ReadFile(tmuxLog); readErr == nil {
+				t.Errorf("tmux ran despite the rejection: %q", data)
+			}
+			for _, c := range testutil.ReadGigCalls(t, gigLog) {
+				if len(c.Argv) < 2 || c.Argv[0] != "preset" || c.Argv[1] != "ls" {
+					t.Errorf("gig ran %v despite the rejection; only the preset list may", c.Argv)
+				}
+			}
+		})
+	}
+}
+
+// A valid explicit pick reaches gig as --preset and is stamped on the new tab's
+// option; an inherited name reaches gig but is never stamped; no spawn carries
+// an environment variable.
+func TestRiffAgentPresetPassThrough(t *testing.T) {
+	listed := []riff.GigPreset{{Name: "claude"}, {Name: "codex-review"}}
+
+	t.Run("explicit pick", func(t *testing.T) {
+		err, tmuxLog, gigLog := agentPresetRiffRun(t, "codex-review", listed, nil)
+		if err != nil {
+			t.Fatalf("runRiff: %v", err)
+		}
+		presets, sawEnv := gigPresetArgs(t, gigLog)
+		if !reflect.DeepEqual(presets, []string{"codex-review"}) || sawEnv {
+			t.Errorf("gig --preset = %v (env seen: %v), want [codex-review] and no env", presets, sawEnv)
+		}
+		tmuxData, _ := os.ReadFile(tmuxLog)
+		if !strings.Contains(string(tmuxData), "@rk_win_agent_preset codex-review") {
+			t.Errorf("tmux log lacks the tab-option stamp:\n%s", tmuxData)
+		}
+		if strings.Contains(string(tmuxData), "FAB_AGENT_PRESET") || strings.Contains(string(tmuxData), " -e ") {
+			t.Errorf("tmux log carries an env:\n%s", tmuxData)
+		}
+	})
+
+	t.Run("ladder from the caller's session and server is not stamped", func(t *testing.T) {
+		var gotExplicit, gotServer, gotSession string
+		repoRoot, tmuxLog, _ := riffTargetFixture(t)
+		gigLog := filepath.Join(filepath.Dir(tmuxLog), "gig-calls.log")
+		riffResolveAgentPresetFn = func(_ context.Context, explicit, server, session, _ string) string {
+			gotExplicit, gotServer, gotSession = explicit, server, session
+			return "claude"
+		}
+		t.Cleanup(func() { riffResolveAgentPresetFn = riff.ResolveAgentPreset })
+		riffServerFlag, riffRepoFlag, riffAgentPresetFlag = "scratch", repoRoot, ""
+		riffPaneSpecs, riffLayoutFlag, riffCountFlag = nil, "auto", 1
+		cmd := &cobra.Command{}
+		cmd.SetOut(&bytes.Buffer{})
+		cmd.SetErr(&bytes.Buffer{})
+		cmd.SetContext(context.Background())
+		if err := runRiff(cmd, nil, nil); err != nil {
+			t.Fatalf("runRiff: %v", err)
+		}
+		// The session is "boot" when the process has no $TMUX (the -L default
+		// rule) and "" (the caller's current session) when it does.
+		if gotExplicit != "" || gotServer != "scratch" || (gotSession != "boot" && gotSession != "") {
+			t.Errorf("ladder ran for (%q, %q, %q), want no pick on server scratch and the caller's session", gotExplicit, gotServer, gotSession)
+		}
+		if presets, _ := gigPresetArgs(t, gigLog); !reflect.DeepEqual(presets, []string{"claude"}) {
+			t.Errorf("gig --preset = %v, want the ladder's [claude]", presets)
+		}
+		if data, _ := os.ReadFile(tmuxLog); strings.Contains(string(data), "@rk_win_agent_preset") {
+			t.Errorf("an inherited name was stamped on the tab:\n%s", data)
+		}
+	})
+
+	t.Run("nothing resolved leaves gig's own chain and the argv unchanged", func(t *testing.T) {
+		repoRoot, tmuxLog, _ := riffTargetFixture(t)
+		gigLog := filepath.Join(filepath.Dir(tmuxLog), "gig-calls.log")
+		riffResolveAgentPresetFn = func(context.Context, string, string, string, string) string { return "" }
+		t.Cleanup(func() { riffResolveAgentPresetFn = riff.ResolveAgentPreset })
+		riffServerFlag, riffRepoFlag, riffAgentPresetFlag = "scratch", repoRoot, ""
+		riffPaneSpecs, riffLayoutFlag, riffCountFlag = nil, "auto", 1
+		cmd := &cobra.Command{}
+		cmd.SetOut(&bytes.Buffer{})
+		cmd.SetErr(&bytes.Buffer{})
+		cmd.SetContext(context.Background())
+		t.Setenv("FAB_AGENT_PRESET", "")
+		_ = os.Unsetenv("FAB_AGENT_PRESET")
+		if err := runRiff(cmd, nil, nil); err != nil {
+			t.Fatalf("runRiff: %v", err)
+		}
+		calls := testutil.ReadGigCalls(t, gigLog)
+		if len(calls) != 1 || !reflect.DeepEqual(calls[0].Argv, []string{"who", "session", "--json"}) {
+			t.Errorf("gig calls = %+v, want one `who session --json`", calls)
+		}
+		if data, _ := os.ReadFile(tmuxLog); strings.Contains(string(data), "FAB_AGENT_PRESET") || strings.Contains(string(data), " -e ") || strings.Contains(string(data), "@rk_win_agent_preset") {
+			t.Errorf("tmux log carries an env or a stamp for a spawn with no pick:\n%s", data)
+		}
+	})
+}
+
+// With gig unable to list presets the membership check is skipped: the pick is
+// stamped and gig's stale-preset retry covers a name it refuses.
+func TestRiffAgentPresetWithoutAGigListSkipsTheCheck(t *testing.T) {
+	err, tmuxLog, gigLog := agentPresetRiffRun(t, "claude-codex", nil, errors.New("gig preset ls failed"))
+	if err != nil {
+		t.Fatalf("runRiff: %v", err)
+	}
+	if presets, _ := gigPresetArgs(t, gigLog); !reflect.DeepEqual(presets, []string{"claude-codex"}) {
+		t.Errorf("gig --preset = %v, want [claude-codex]", presets)
+	}
+	if data, _ := os.ReadFile(tmuxLog); !strings.Contains(string(data), "@rk_win_agent_preset claude-codex") {
+		t.Errorf("tmux log lacks the tab-option stamp:\n%s", data)
+	}
+}
+
+// none is always accepted, even when gig lists no preset by that name.
+func TestRiffAgentPresetNoneIsAlwaysAccepted(t *testing.T) {
+	err, _, gigLog := agentPresetRiffRun(t, "none", []riff.GigPreset{{Name: "claude"}}, nil)
+	if err != nil {
+		t.Fatalf("runRiff: %v", err)
+	}
+	if presets, _ := gigPresetArgs(t, gigLog); !reflect.DeepEqual(presets, []string{"claude"}) {
+		t.Errorf("gig --preset = %v, want none mapped to [claude]", presets)
+	}
+}
+
+func TestRiffAgentPresetFlagRegistered(t *testing.T) {
+	f := riffCmd.Flags().Lookup("agent-preset")
+	if f == nil || f.Hidden || !strings.Contains(f.Usage, "agent preset") {
+		t.Fatalf("--agent-preset flag = %+v, want a visible flag with usage text", f)
 	}
 }

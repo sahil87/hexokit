@@ -33,9 +33,13 @@ function input(overrides: Partial<GuiPaletteInput> = {}): GuiPaletteInput {
     onStatsVisible: vi.fn(),
     onHidpiChange: vi.fn(),
     onKeyBarVisibleChange: vi.fn(),
+    onToolbarVisibleChange: vi.fn(),
     onSendKey: vi.fn(),
     hidpi: false,
     keyBarVisible: true,
+    toolbarVisible: false,
+    capture: false,
+    onCaptureChange: vi.fn(),
     onOpenLogs: vi.fn(),
     onReconnect: vi.fn(),
     ...overrides,
@@ -110,6 +114,8 @@ describe("buildGuiActions — tile-open gating", () => {
       "gui-zoom-in",
       "gui-view-1to1",
       "gui-lock",
+      "gui-capture-toggle",
+      "gui-toolbar-show",
       "gui-stats-show",
       "gui-logs",
     ]);
@@ -346,6 +352,8 @@ describe("buildGuiActions — resolution rows", () => {
       "gui-zoom-in",
       "gui-view-1to1",
       "gui-lock",
+      "gui-capture-toggle",
+      "gui-toolbar-show",
       "gui-stats-show",
       "gui-logs",
     ]);
@@ -566,6 +574,53 @@ describe("buildGuiActions — key bar pair", () => {
   });
 });
 
+describe("buildGuiActions — toolbar panel pair", () => {
+  it("is destination-only and tile-gated, routing the target visibility", () => {
+    const open = input({ toolbarVisible: true });
+    expect(ids(open)).toContain("gui-toolbar-hide");
+    expect(ids(open)).not.toContain("gui-toolbar-show");
+    buildGuiActions(open).find((a) => a.id === "gui-toolbar-hide")!.onSelect();
+    expect(open.onToolbarVisibleChange).toHaveBeenCalledWith(false);
+
+    const closed = input({ toolbarVisible: false });
+    expect(ids(closed)).toContain("gui-toolbar-show");
+    expect(ids(closed)).not.toContain("gui-toolbar-hide");
+    buildGuiActions(closed).find((a) => a.id === "gui-toolbar-show")!.onSelect();
+    expect(closed.onToolbarVisibleChange).toHaveBeenCalledWith(true);
+  });
+
+  it("renders on either pointer kind but not without an open tile", () => {
+    expect(ids(input({ coarsePointer: true }))).toContain("gui-toolbar-show");
+    expect(ids(input({ coarsePointer: false }))).toContain("gui-toolbar-show");
+    const closed = ids(input({ tileOpen: false }));
+    expect(closed).not.toContain("gui-toolbar-hide");
+    expect(closed).not.toContain("gui-toolbar-show");
+  });
+});
+
+describe("buildGuiActions — keyboard capture row", () => {
+  it("is ONE state-labelled row with the stable registry id, routing the toggle", () => {
+    const released = input({ capture: false });
+    const releasedRow = buildGuiActions(released).find((a) => a.id === "gui-capture-toggle")!;
+    expect(releasedRow.label).toBe("GUI: Capture keyboard");
+    releasedRow.onSelect();
+    expect(released.onCaptureChange).toHaveBeenCalledWith(true);
+
+    const latched = input({ capture: true });
+    const latchedRow = buildGuiActions(latched).find((a) => a.id === "gui-capture-toggle")!;
+    expect(latchedRow.label).toBe("GUI: Release keyboard");
+    latchedRow.onSelect();
+    expect(latched.onCaptureChange).toHaveBeenCalledWith(false);
+  });
+
+  it("is fine-pointer only and tile-gated — omitted, never disabled", () => {
+    expect(ids(input({ coarsePointer: false }))).toContain("gui-capture-toggle");
+    expect(ids(input({ coarsePointer: true }))).not.toContain("gui-capture-toggle");
+    expect(ids(input({ tileOpen: false }))).not.toContain("gui-capture-toggle");
+    const row = buildGuiActions(input()).find((a) => a.id === "gui-capture-toggle")!;
+    expect(row.disabled).toBeUndefined();
+  });
+});
 describe("buildGuiActions — the locked host pin", () => {
   it("disables every gui-res-* row with the `locked` description, replacing `current`", () => {
     const actions = buildGuiActions(input({ locked: true, geometry: "1920x1080" }));

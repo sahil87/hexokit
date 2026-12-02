@@ -12,15 +12,40 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"rk/internal/validate"
 )
 
 // Helper to build a tab-delimited tmux line.
 func sessionLine(name, grouped, group string) string {
 	return strings.Join([]string{name, grouped, group, "0"}, listDelim)
+}
+
+// TestCheckDelimited pins the sanitized-output guard: lines that tmux ≥ 3.7
+// emitted to a non-UTF-8 client (every tab rewritten to '_') are an error,
+// while healthy, empty, and partially healthy output pass — the guard fires
+// only when NO line carries a delimiter.
+func TestCheckDelimited(t *testing.T) {
+	sanitized := []string{"_rk-ctl_0__0_1__$1_/Users/x", "main_0__0_3__$2_/Users/x"}
+	if err := checkDelimited(sanitized); !errors.Is(err, ErrNoFieldDelimiter) {
+		t.Fatalf("sanitized lines: err = %v, want ErrNoFieldDelimiter", err)
+	}
+	healthy := []string{sessionLine("_rk-ctl", "0", ""), sessionLine("main", "0", "")}
+	if err := checkDelimited(healthy); err != nil {
+		t.Fatalf("healthy lines: err = %v, want nil", err)
+	}
+	if err := checkDelimited(nil); err != nil {
+		t.Fatalf("empty output: err = %v, want nil", err)
+	}
+	mixed := []string{"_rk-ctl_0__0", sessionLine("main", "0", "")}
+	if err := checkDelimited(mixed); err != nil {
+		t.Fatalf("mixed lines: err = %v, want nil", err)
+	}
 }
 
 func sessionLineGrouped(name, grouped, group string, groupSize int) string {
@@ -44,11 +69,6 @@ func windowLine(windowID string, index int, name, path string, activityTs int64,
 		windowID, listDelim, index, listDelim, name, listDelim, path, listDelim, activityTs, listDelim, active, listDelim, paneCmd, listDelim)
 }
 
-func windowLineColor(windowID string, index int, name, path string, activityTs int64, active int, paneCmd string, color string) string {
-	return fmt.Sprintf("%s%s%d%s%s%s%s%s%d%s%d%s%s%s%s",
-		windowID, listDelim, index, listDelim, name, listDelim, path, listDelim, activityTs, listDelim, active, listDelim, paneCmd, listDelim, color)
-}
-
 // windowLineLayout builds a 10-field tab-delimited tmux line including color,
 // @rk_win_layout and the first @rk_win_web_<n> slot.
 func windowLineLayout(windowID string, index int, name, path string, activityTs int64, active int, paneCmd, layout, web1 string) string {
@@ -56,20 +76,38 @@ func windowLineLayout(windowID string, index int, name, path string, activityTs 
 		windowID, listDelim, index, listDelim, name, listDelim, path, listDelim, activityTs, listDelim, active, listDelim, paneCmd, listDelim, "" /*@rk_win_color*/, listDelim, layout, listDelim, web1)
 }
 
-// windowLineMarker builds a 20-field tab-delimited tmux line including the
-// trailing @rk_win_marker field (@rk_win_color/@rk_win_layout, the web slots,
+// emptyWebSlotFields pads a window-line fixture with MaxWebTabs empty
+// @rk_win_web_<n> URL slots plus MaxWebTabs empty root slots — the positional
+// padding between @rk_win_layout and @rk_win_web_active in the ListWindows
+// format.
+func emptyWebSlotFields() []string { return make([]string, 2*MaxWebTabs) }
+
+// fullWindowLine pads a partial fixture line to the full current-format
+// length — the real format always emits every field, and a shorter line
+// parses as a pre-16-slot legacy capture (legacyWebTabSlots).
+func fullWindowLine(fields []string) string {
+	for len(fields) < listWindowsFullFields {
+		fields = append(fields, "")
+	}
+	return strings.Join(fields, listDelim)
+}
+
+// windowLineMarker builds a tab-delimited tmux line including the trailing
+// @rk_win_marker field (@rk_win_color/@rk_win_layout, the web slots,
 // @rk_win_web_active and @rk_win_code_root left empty).
 func windowLineMarker(windowID string, index int, name, path string, activityTs int64, active int, paneCmd, marker string) string {
-	return strings.Join([]string{
+	fields := []string{
 		windowID, strconv.Itoa(index), name, path, strconv.FormatInt(activityTs, 10),
 		strconv.Itoa(active), paneCmd,
-		"",                             // @rk_win_color
-		"",                             // @rk_win_layout
-		"", "", "", "", "", "", "", "", // @rk_win_web_1 .. @rk_win_web_8
+		"", // @rk_win_color
+		"", // @rk_win_layout
+	}
+	fields = append(fields, emptyWebSlotFields()...)
+	return fullWindowLine(append(fields,
 		"",     // @rk_win_web_active
 		"",     // @rk_win_code_root
 		marker, // @rk_win_marker
-	}, listDelim)
+	))
 }
 
 func TestParseSessions(t *testing.T) {
@@ -209,6 +247,15 @@ func TestParseSessions(t *testing.T) {
 			lines: []string{
 				sessionLine("agent", "0", "agent"),
 				sessionLine("_rk-pin-42", "0", "_rk-pin-42"),
+				sessionLine("dev", "0", "dev"),
+			},
+			want: []SessionInfo{{Name: "agent"}, {Name: "dev"}},
+		},
+		{
+			name: "filters _rk-iso-* isolated relay sessions from user-facing list",
+			lines: []string{
+				sessionLine("agent", "0", "agent"),
+				sessionLine("_rk-iso-42", "0", "_rk-iso-42"),
 				sessionLine("dev", "0", "dev"),
 			},
 			want: []SessionInfo{{Name: "agent"}, {Name: "dev"}},
@@ -545,9 +592,10 @@ func TestParseWindowsWebFamily(t *testing.T) {
 	}
 }
 
-// windowLineWeb builds a full tab-delimited tmux line with every web-family
-// field placed explicitly: layout at idx 8, the web slots at idx 9..16 (unset
-// slots left empty), web_active at idx 17, code_root at idx 18.
+// windowLineWeb builds a full-length tab-delimited tmux line with every
+// web-family field placed explicitly: layout as the last fixed-prefix field,
+// the MaxWebTabs web slots after it (unset slots left empty), then web_active
+// and code_root.
 func windowLineWeb(layout, webActive, codeRoot string, tabs ...string) string {
 	fields := []string{"@0", "0", "a", "/p", "1700000000", "1", "zsh", "", layout}
 	var slots [MaxWebTabs]string
@@ -555,7 +603,8 @@ func windowLineWeb(layout, webActive, codeRoot string, tabs ...string) string {
 	for _, s := range slots {
 		fields = append(fields, s)
 	}
-	return strings.Join(append(fields, webActive, codeRoot), listDelim)
+	fields = append(fields, make([]string, MaxWebTabs)...) // root slots
+	return fullWindowLine(append(fields, webActive, codeRoot))
 }
 
 // TestParseWindowsWebDensity pins the dense-prefix rule and the web_active
@@ -674,7 +723,7 @@ func TestParseWindowsMarker(t *testing.T) {
 	tests := []struct {
 		name       string
 		line       string
-		wantMarker string
+		wantMarker validate.Marker
 	}{
 		{"current marker", windowLineMarker("@0", 0, "a", "/p", fakeNow, 1, "zsh", "manual:3"), "manual:3"},
 		{"legacy marker", windowLineMarker("@0", 0, "a", "/p", fakeNow, 1, "zsh", "hatch"), "blocked:2"},
@@ -700,7 +749,7 @@ func TestParseWindowsMarker(t *testing.T) {
 func TestNormalizeMarker(t *testing.T) {
 	// Flat tokens map forward onto the mode × stage model; current tokens and
 	// the unset empty string pass through; anything else drops to unset.
-	tests := map[string]string{
+	tests := map[string]validate.Marker{
 		"pipe":   "manual:1",
 		"dotted": "manual:1",
 		"dashed": "manual:1",
@@ -743,27 +792,29 @@ func TestNormalizeMarker(t *testing.T) {
 	// on, and one an input/output table alone would not catch if the two arms
 	// were ever swapped.
 	for raw := range tests {
-		if _, isLegacy := legacyMarkerValues[NormalizeMarker(raw)]; isLegacy {
+		if _, isLegacy := legacyMarkerValues[NormalizeMarker(raw).String()]; isLegacy {
 			t.Errorf("NormalizeMarker(%q) = %q, want a current-vocabulary token", raw, NormalizeMarker(raw))
 		}
 	}
 }
 
-// windowLineRole builds a 21-field tab-delimited tmux line including the
-// trailing @rk_win_role field (@rk_win_color/@rk_win_layout, the web slots,
+// windowLineRole builds a tab-delimited tmux line including the trailing
+// @rk_win_role field (@rk_win_color/@rk_win_layout, the web slots,
 // @rk_win_web_active/@rk_win_code_root and @rk_win_marker left empty).
 func windowLineRole(windowID string, index int, name, path string, activityTs int64, active int, paneCmd, role string) string {
-	return strings.Join([]string{
+	fields := []string{
 		windowID, strconv.Itoa(index), name, path, strconv.FormatInt(activityTs, 10),
 		strconv.Itoa(active), paneCmd,
-		"",                             // @rk_win_color
-		"",                             // @rk_win_layout
-		"", "", "", "", "", "", "", "", // @rk_win_web_1 .. @rk_win_web_8
+		"", // @rk_win_color
+		"", // @rk_win_layout
+	}
+	fields = append(fields, emptyWebSlotFields()...)
+	return fullWindowLine(append(fields,
 		"",   // @rk_win_web_active
 		"",   // @rk_win_code_root
 		"",   // @rk_win_marker
 		role, // @rk_win_role
-	}, listDelim)
+	))
 }
 
 func TestParseWindowsRole(t *testing.T) {
@@ -772,12 +823,13 @@ func TestParseWindowsRole(t *testing.T) {
 	tests := []struct {
 		name     string
 		line     string
-		wantRole string
+		wantRole validate.Role
 	}{
 		{"operator role", windowLineRole("@0", 0, "a", "/p", fakeNow, 1, "zsh", "operator"), "operator"},
+		{"operator-run role is surfaced", windowLineRole("@0", 0, "a", "/p", fakeNow, 1, "zsh", RoleOperatorRun.String()), RoleOperatorRun},
 		{"empty role", windowLineRole("@0", 0, "a", "/p", fakeNow, 1, "zsh", ""), ""},
 		{"unknown role dropped to empty", windowLineRole("@0", 0, "a", "/p", fakeNow, 1, "zsh", "manager"), ""},
-		{"20-field line (no role field) has empty role", windowLineMarker("@0", 0, "a", "/p", fakeNow, 1, "zsh", "solid"), ""},
+		{"line without a role field has empty role", windowLineMarker("@0", 0, "a", "/p", fakeNow, 1, "zsh", "solid"), ""},
 	}
 
 	for _, tt := range tests {
@@ -793,23 +845,25 @@ func TestParseWindowsRole(t *testing.T) {
 	}
 }
 
-// windowLineFlair builds a 22-field tab-delimited tmux line including the
-// trailing @rk_win_flair field (@rk_win_color/@rk_win_layout, the web slots,
+// windowLineFlair builds a tab-delimited tmux line including the trailing
+// @rk_win_flair field (@rk_win_color/@rk_win_layout, the web slots,
 // @rk_win_web_active/@rk_win_code_root/@rk_win_marker/@rk_win_role left
 // empty).
 func windowLineFlair(windowID string, index int, name, path string, activityTs int64, active int, paneCmd, flair string) string {
-	return strings.Join([]string{
+	fields := []string{
 		windowID, strconv.Itoa(index), name, path, strconv.FormatInt(activityTs, 10),
 		strconv.Itoa(active), paneCmd,
-		"",                             // @rk_win_color
-		"",                             // @rk_win_layout
-		"", "", "", "", "", "", "", "", // @rk_win_web_1 .. @rk_win_web_8
+		"", // @rk_win_color
+		"", // @rk_win_layout
+	}
+	fields = append(fields, emptyWebSlotFields()...)
+	return fullWindowLine(append(fields,
 		"",    // @rk_win_web_active
 		"",    // @rk_win_code_root
 		"",    // @rk_win_marker
 		"",    // @rk_win_role
 		flair, // @rk_win_flair
-	}, listDelim)
+	))
 }
 
 func TestParseWindowsFlair(t *testing.T) {
@@ -818,14 +872,14 @@ func TestParseWindowsFlair(t *testing.T) {
 	tests := []struct {
 		name      string
 		line      string
-		wantFlair string
+		wantFlair validate.Flair
 	}{
 		{"nyan flair", windowLineFlair("@0", 0, "a", "/p", fakeNow, 1, "zsh", "nyan"), "nyan"},
 		{"naruto flair", windowLineFlair("@0", 0, "a", "/p", fakeNow, 1, "zsh", "naruto"), "naruto"},
 		{"onepiece flair", windowLineFlair("@0", 0, "a", "/p", fakeNow, 1, "zsh", "onepiece"), "onepiece"},
 		{"empty flair", windowLineFlair("@0", 0, "a", "/p", fakeNow, 1, "zsh", ""), ""},
 		{"unknown flair dropped to empty", windowLineFlair("@0", 0, "a", "/p", fakeNow, 1, "zsh", "pikachu"), ""},
-		{"21-field line (no flair field) has empty flair", windowLineRole("@0", 0, "a", "/p", fakeNow, 1, "zsh", "operator"), ""},
+		{"line without a flair field has empty flair", windowLineRole("@0", 0, "a", "/p", fakeNow, 1, "zsh", "operator"), ""},
 	}
 
 	for _, tt := range tests {
@@ -841,23 +895,24 @@ func TestParseWindowsFlair(t *testing.T) {
 	}
 }
 
-// windowLineOwner builds a 23-field tab-delimited tmux line including the
-// trailing @rk_win_owner field (every presentation field before it left
-// empty).
+// windowLineOwner builds a tab-delimited tmux line including the trailing
+// @rk_win_owner field (every presentation field before it left empty).
 func windowLineOwner(windowID string, index int, name, path string, activityTs int64, active int, paneCmd, owner string) string {
-	return strings.Join([]string{
+	fields := []string{
 		windowID, strconv.Itoa(index), name, path, strconv.FormatInt(activityTs, 10),
 		strconv.Itoa(active), paneCmd,
-		"",                             // @rk_win_color
-		"",                             // @rk_win_layout
-		"", "", "", "", "", "", "", "", // @rk_win_web_1 .. @rk_win_web_8
+		"", // @rk_win_color
+		"", // @rk_win_layout
+	}
+	fields = append(fields, emptyWebSlotFields()...)
+	return fullWindowLine(append(fields,
 		"",    // @rk_win_web_active
 		"",    // @rk_win_code_root
 		"",    // @rk_win_marker
 		"",    // @rk_win_role
 		"",    // @rk_win_flair
 		owner, // @rk_win_owner
-	}, listDelim)
+	))
 }
 
 func TestParseWindowsOwner(t *testing.T) {
@@ -866,12 +921,12 @@ func TestParseWindowsOwner(t *testing.T) {
 	tests := []struct {
 		name      string
 		line      string
-		wantOwner string
+		wantOwner validate.Owner
 	}{
 		{"operator owner", windowLineOwner("@0", 0, "a", "/p", fakeNow, 1, "zsh", "operator"), "operator"},
 		{"empty owner", windowLineOwner("@0", 0, "a", "/p", fakeNow, 1, "zsh", ""), ""},
 		{"unknown owner dropped to empty", windowLineOwner("@0", 0, "a", "/p", fakeNow, 1, "zsh", "bogus"), ""},
-		{"22-field line (no owner field) has empty owner", windowLineFlair("@0", 0, "a", "/p", fakeNow, 1, "zsh", "nyan"), ""},
+		{"line without an owner field has empty owner", windowLineFlair("@0", 0, "a", "/p", fakeNow, 1, "zsh", "nyan"), ""},
 	}
 
 	for _, tt := range tests {
@@ -887,9 +942,12 @@ func TestParseWindowsOwner(t *testing.T) {
 	}
 
 	// The tail-last invariant: an owner field present AND a legacy note with
-	// tabs still rejoins intact.
-	line := windowLineOwner("@0", 0, "a", "/p", fakeNow, 1, "zsh", "operator") +
-		listDelim + "" + listDelim + "" + listDelim + "" + listDelim + "123:two\tpart\tnote"
+	// tabs still rejoins intact. (windowLineOwner pads to the full format
+	// length; trim its empty tail so the appended fields land on the
+	// note, retired-fallback (url, lens, present root), agent-preset, and
+	// legacy-note positions.)
+	line := strings.TrimRight(windowLineOwner("@0", 0, "a", "/p", fakeNow, 1, "zsh", "operator"), listDelim) +
+		listDelim + "" + listDelim + "" + listDelim + "" + listDelim + "" + listDelim + "" + listDelim + "123:two\tpart\tnote"
 	got := parseWindows([]string{line}, fakeNow)
 	if len(got) != 1 {
 		t.Fatalf("parseWindows() returned %d windows, want 1", len(got))
@@ -902,17 +960,19 @@ func TestParseWindowsOwner(t *testing.T) {
 	}
 }
 
-// windowLineNote builds a 24-field tab-delimited tmux line whose note rides
-// the NEW @rk_win_note field (idx 23 — a strict single field; every
-// presentation field before it left empty). The legacy-note tail rejoin is
-// exercised by the dual-read test instead.
+// windowLineNote builds a tab-delimited tmux line whose note rides the NEW
+// @rk_win_note field (a strict single field; every presentation field before
+// it left empty). The legacy-note tail rejoin is exercised by the dual-read
+// test instead.
 func windowLineNote(windowID string, index int, name, path string, activityTs int64, active int, paneCmd, note string) string {
-	return strings.Join([]string{
+	fields := []string{
 		windowID, strconv.Itoa(index), name, path, strconv.FormatInt(activityTs, 10),
 		strconv.Itoa(active), paneCmd,
-		"",                             // @rk_win_color
-		"",                             // @rk_win_layout
-		"", "", "", "", "", "", "", "", // @rk_win_web_1 .. @rk_win_web_8
+		"", // @rk_win_color
+		"", // @rk_win_layout
+	}
+	fields = append(fields, emptyWebSlotFields()...)
+	return fullWindowLine(append(fields,
 		"",   // @rk_win_web_active
 		"",   // @rk_win_code_root
 		"",   // @rk_win_marker
@@ -920,7 +980,7 @@ func windowLineNote(windowID string, index int, name, path string, activityTs in
 		"",   // @rk_win_flair
 		"",   // @rk_win_owner
 		note, // @rk_win_note (new, strict single field)
-	}, listDelim)
+	))
 }
 
 func TestParseWindowsNote(t *testing.T) {
@@ -937,7 +997,7 @@ func TestParseWindowsNote(t *testing.T) {
 		{"non-numeric prefix keeps whole value", windowLineNote("@0", 0, "a", "/p", fakeNow, 1, "zsh", "abc:def"), "abc:def", 0},
 		{"colon inside text survives SplitN-2", windowLineNote("@0", 0, "a", "/p", fakeNow, 1, "zsh", "1756036800:waiting on review: PR #42"), "waiting on review: PR #42", 1756036800},
 		{"empty note field", windowLineNote("@0", 0, "a", "/p", fakeNow, 1, "zsh", ""), "", 0},
-		{"22-field line (no note field) has empty note", windowLineFlair("@0", 0, "a", "/p", fakeNow, 1, "zsh", "nyan"), "", 0},
+		{"line without a note field has empty note", windowLineFlair("@0", 0, "a", "/p", fakeNow, 1, "zsh", "nyan"), "", 0},
 	}
 
 	for _, tt := range tests {
@@ -956,17 +1016,19 @@ func TestParseWindowsNote(t *testing.T) {
 	}
 }
 
-// windowLineNoteDualRead builds a full 26-field line (plus the legacy-note
-// tail) with both halves of the note dual-read pair placed explicitly: the NEW
-// note as a strict single field at idx 23, and the legacy note appended LAST
-// (idx 26+ — tail-rejoined, so tabs in its text survive). Idx 24/25 are the
-// retired @rk_win_url / @rk_win_lens dual-read fallbacks (left empty here).
+// windowLineNoteDualRead builds a full line (through the legacy-note tail)
+// with both halves of the note dual-read pair placed explicitly: the NEW note
+// as a strict single field, and the legacy note appended LAST (tail-rejoined,
+// so tabs in its text survive). The fields between them are the retired
+// @rk_win_url / @rk_win_lens dual-read fallbacks (left empty here).
 func windowLineNoteDualRead(newNote, legacyNote string) string {
 	fields := []string{
 		"@0", "0", "a", "/p", "1700000000", "1", "zsh",
-		"",                             // @rk_win_color
-		"",                             // @rk_win_layout
-		"", "", "", "", "", "", "", "", // @rk_win_web_1 .. @rk_win_web_8
+		"", // @rk_win_color
+		"", // @rk_win_layout
+	}
+	fields = append(fields, emptyWebSlotFields()...)
+	fields = append(fields,
 		"",      // @rk_win_web_active
 		"",      // @rk_win_code_root
 		"",      // @rk_win_marker
@@ -976,7 +1038,9 @@ func windowLineNoteDualRead(newNote, legacyNote string) string {
 		newNote, // @rk_win_note (new — strict single field)
 		"",      // @rk_win_url (retired dual-read fallback — empty here)
 		"",      // @rk_win_lens (retired dual-read fallback — empty here)
-	}
+		"",      // @rk_win_present_root (retired dual-read fallback — empty here)
+		"",      // @rk_win_agent_preset
+	)
 	return strings.Join(fields, listDelim) + listDelim + legacyNote
 }
 
@@ -1032,15 +1096,17 @@ func TestParseWindowsNoteDualRead(t *testing.T) {
 	}
 }
 
-// windowLineLegacyURL builds a full 26-field line with the retired @rk_win_url
-// (idx 24) set to legacyURL, the retired @rk_win_lens (idx 25) empty, and the
-// indexed web slots empty.
+// windowLineLegacyURL builds a full line with the retired @rk_win_url set to
+// legacyURL, the retired @rk_win_lens and legacy note empty, and the indexed
+// web slots empty.
 func windowLineLegacyURL(legacyURL string) string {
 	fields := []string{
 		"@0", "0", "a", "/p", "1700000000", "1", "zsh",
-		"",                             // @rk_win_color
-		"",                             // @rk_win_layout
-		"", "", "", "", "", "", "", "", // @rk_win_web_1 .. @rk_win_web_8
+		"", // @rk_win_color
+		"", // @rk_win_layout
+	}
+	fields = append(fields, emptyWebSlotFields()...)
+	fields = append(fields,
 		"",        // @rk_win_web_active
 		"",        // @rk_win_code_root
 		"",        // @rk_win_marker
@@ -1050,25 +1116,27 @@ func windowLineLegacyURL(legacyURL string) string {
 		"",        // @rk_win_note
 		legacyURL, // @rk_win_url (retired dual-read fallback)
 		"",        // @rk_win_lens (retired dual-read fallback)
+		"",        // @rk_win_present_root (retired dual-read fallback)
+		"",        // @rk_win_agent_preset
 		"",        // legacy note (last)
-	}
+	)
 	return strings.Join(fields, listDelim)
 }
 
 // TestParseWindowsLegacyLensFallback pins the @rk_win_lens dual-read: with
-// @rk_win_layout unset, a live-stamped "iframe" reads as the single:web layout;
+// @rk_win_layout unset, a live-stamped "iframe" reads as the web-leaf layout;
 // any other lens value is ignored, and a present @rk_win_layout always wins.
 func TestParseWindowsLegacyLensFallback(t *testing.T) {
 	withLens := func(layout, lens string) string {
 		parts := strings.Split(windowLineLegacyURL(""), listDelim)
-		parts[8] = layout
-		parts[25] = lens
+		parts[listWindowsFixedPrefix-1] = layout
+		parts[listWindowsLegacyLensField] = lens
 		return strings.Join(parts, listDelim)
 	}
 	cases := []struct {
 		name, layout, lens, want string
 	}{
-		{"iframe with layout unset reads single:web", "", "iframe", "single:web"},
+		{"iframe with layout unset reads the web leaf", "", "iframe", "web"},
 		{"other lens value ignored", "", "terminal", ""},
 		{"explicit layout wins over lens", "row:tty,code,web", "iframe", "row:tty,code,web"},
 	}
@@ -1104,9 +1172,9 @@ func TestParseWindowsLegacyURLFallback(t *testing.T) {
 	})
 	t.Run("web_1 wins over @rk_win_url", func(t *testing.T) {
 		line := windowLineLegacyURL("http://legacy/")
-		// Stamp web_1 (idx 9) so the indexed family takes precedence.
+		// Stamp web_1 so the indexed family takes precedence.
 		parts := strings.Split(line, listDelim)
-		parts[9] = "http://indexed/"
+		parts[listWindowsFixedPrefix] = "http://indexed/"
 		got := parseWindows([]string{strings.Join(parts, listDelim)}, 1700000000)
 		if len(got) != 1 {
 			t.Fatalf("parseWindows() returned %d windows, want 1", len(got))
@@ -1115,6 +1183,233 @@ func TestParseWindowsLegacyURLFallback(t *testing.T) {
 			t.Errorf("WebTabs = %v, want [\"http://indexed/\"] (web_1 wins)", got[0].WebTabs)
 		}
 	})
+}
+
+// windowLineFull builds a fully-populated ListWindows-format line: the given
+// web slots (up to MaxWebTabs, the rest empty) and every trailing field placed
+// explicitly — the parse-side mirror of the format builder, so a field-offset
+// drift lands here.
+func windowLineFull(webActive, codeRoot, marker, role, flair, owner, note, legacyURL, legacyLens, legacyNote string, tabs []string) string {
+	return windowLineFullRoots(webActive, codeRoot, marker, role, flair, owner, note, legacyURL, legacyLens, "", legacyNote, tabs, nil)
+}
+
+// windowLineFullRoots is windowLineFull with the parallel root slots and the
+// retired @rk_win_present_root placed explicitly.
+func windowLineFullRoots(webActive, codeRoot, marker, role, flair, owner, note, legacyURL, legacyLens, legacyPresentRoot, legacyNote string, tabs, roots []string) string {
+	fields := []string{"@0", "0", "a", "/p", "1700000000", "1", "zsh", "4", "row:tty,web"}
+	var slots, rootSlots [MaxWebTabs]string
+	copy(slots[:], tabs)
+	copy(rootSlots[:], roots)
+	fields = append(fields, slots[:]...)
+	fields = append(fields, rootSlots[:]...)
+	fields = append(fields, webActive, codeRoot, marker, role, flair, owner, note, legacyURL, legacyLens, legacyPresentRoot, "" /* @rk_win_agent_preset */)
+	return strings.Join(fields, listDelim) + listDelim + legacyNote
+}
+
+// TestParseWindowsWebRoots pins the parallel root block: WebRoots is aligned
+// with the dense WebTabs ("" for a slot with no root), the trailing fields
+// still land after the root block, slot 1 falls back to the retired
+// @rk_win_present_root, and a pre-16-slot line carries no roots.
+func TestParseWindowsWebRoots(t *testing.T) {
+	tabs := []string{"/present/s/h/a.html", "/proxy/3000/", "/present/s/h2/b.html"}
+	roots := []string{"/home/u/loom3/docs", "", " /home/u/other "}
+	line := windowLineFullRoots("2", "/code", "manual:2", "operator", "", "", "1700000001:n", "", "", "", "", tabs, roots)
+	got := parseWindows([]string{line}, 1700000000)
+	if len(got) != 1 {
+		t.Fatalf("parseWindows() returned %d windows, want 1", len(got))
+	}
+	w := got[0]
+	if !reflect.DeepEqual(w.WebTabs, tabs) {
+		t.Errorf("WebTabs = %v, want %v", w.WebTabs, tabs)
+	}
+	if want := []string{"/home/u/loom3/docs", "", "/home/u/other"}; !reflect.DeepEqual(w.WebRoots, want) {
+		t.Errorf("WebRoots = %v, want %v", w.WebRoots, want)
+	}
+	if w.WebActive != 2 || w.CodeRoot != "/code" || w.Marker != "manual:2" || w.Note != "n" {
+		t.Errorf("trailing fields misplaced: active=%d code=%q marker=%q note=%q", w.WebActive, w.CodeRoot, w.Marker, w.Note)
+	}
+
+	// Slot 1 dual-reads the retired @rk_win_present_root when web_1_root is empty.
+	fallback := windowLineFullRoots("1", "", "", "", "", "", "", "", "", "/legacy/root", "", tabs[:1], nil)
+	got = parseWindows([]string{fallback}, 1700000000)
+	if len(got) != 1 || !reflect.DeepEqual(got[0].WebRoots, []string{"/legacy/root"}) {
+		t.Errorf("legacy present-root fallback: got %+v", got)
+	}
+	// ...but never overrides a populated web_1_root.
+	wins := windowLineFullRoots("1", "", "", "", "", "", "", "", "", "/legacy/root", "", tabs[:1], roots[:1])
+	got = parseWindows([]string{wins}, 1700000000)
+	if len(got) != 1 || !reflect.DeepEqual(got[0].WebRoots, []string{"/home/u/loom3/docs"}) {
+		t.Errorf("web_1_root must win over the legacy root: got %+v", got)
+	}
+}
+
+// TestParseWindowsLegacyLineHasNoRoots: a pre-16-slot capture never carried
+// the root block, so its WebRoots stay empty and the legacy-offset fields
+// still parse.
+func TestParseWindowsLegacyLineHasNoRoots(t *testing.T) {
+	fields := []string{"@0", "0", "a", "/p", "1700000000", "1", "zsh", "4", "row:tty,web",
+		"/p/1/", "", "", "", "", "", "", "",
+		"1", "/code", "", "", "", "", "", "", "", ""}
+	got := parseWindows([]string{strings.Join(fields, listDelim)}, 1700000000)
+	if len(got) != 1 {
+		t.Fatalf("parseWindows() returned %d windows, want 1", len(got))
+	}
+	if want := []string(nil); !reflect.DeepEqual(got[0].WebRoots, want) {
+		t.Errorf("WebRoots = %v, want none on a legacy line", got[0].WebRoots)
+	}
+	if got[0].CodeRoot != "/code" {
+		t.Errorf("CodeRoot = %q, want /code", got[0].CodeRoot)
+	}
+}
+
+// TestParseWindowsLegacyLineURLFallbackSkipsPresentRoot: on a pre-16-slot line
+// the present-root offset coincides with the legacy note field, so a web_1
+// surfaced from the retired @rk_win_url must not adopt the note as its root.
+func TestParseWindowsLegacyLineURLFallbackSkipsPresentRoot(t *testing.T) {
+	fields := []string{"@0", "0", "a", "/p", "1700000000", "1", "zsh", "4", "row:tty,web",
+		"", "", "", "", "", "", "", "",
+		"", "/code", "", "", "", "", "", "/present/@0/x.html", "", "1700000001:legacy note"}
+	got := parseWindows([]string{strings.Join(fields, listDelim)}, 1700000000)
+	if len(got) != 1 {
+		t.Fatalf("parseWindows() returned %d windows, want 1", len(got))
+	}
+	if want := []string{"/present/@0/x.html"}; !reflect.DeepEqual(got[0].WebTabs, want) {
+		t.Fatalf("WebTabs = %v, want %v", got[0].WebTabs, want)
+	}
+	if want := []string{""}; !reflect.DeepEqual(got[0].WebRoots, want) {
+		t.Errorf("WebRoots = %q, want %q (the legacy note is not a root)", got[0].WebRoots, want)
+	}
+}
+
+// TestParseWindowsFullWebFamily pins the post-slot field offsets: a line with
+// every URL slot populated and a distinct value in every trailing field must
+// land each field in its own struct member.
+func TestParseWindowsFullWebFamily(t *testing.T) {
+	tabs := make([]string, MaxWebTabs)
+	for i := range tabs {
+		tabs[i] = "/proxy/" + strconv.Itoa(4000+i) + "/"
+	}
+	line := windowLineFull("9", "/work/repo", "manual:2", "operator", "nyan", "operator",
+		"1700000001:full line", "", "", "", tabs)
+
+	got := parseWindows([]string{line}, 1700000000)
+	if len(got) != 1 {
+		t.Fatalf("parseWindows() returned %d windows, want 1", len(got))
+	}
+	w := got[0]
+	if !reflect.DeepEqual(w.WebTabs, tabs) {
+		t.Errorf("WebTabs = %v, want %v", w.WebTabs, tabs)
+	}
+	if w.WebActive != 9 {
+		t.Errorf("WebActive = %d, want 9", w.WebActive)
+	}
+	if w.Color == nil || *w.Color != "4" {
+		t.Errorf("Color = %v, want \"4\"", w.Color)
+	}
+	if w.Layout != "row:tty,web" {
+		t.Errorf("Layout = %q, want row:tty,web", w.Layout)
+	}
+	if w.CodeRoot != "/work/repo" {
+		t.Errorf("CodeRoot = %q, want /work/repo", w.CodeRoot)
+	}
+	if w.Marker != "manual:2" {
+		t.Errorf("Marker = %q, want manual:2", w.Marker)
+	}
+	if w.Role != "operator" {
+		t.Errorf("Role = %q, want operator", w.Role)
+	}
+	if w.Flair != "nyan" {
+		t.Errorf("Flair = %q, want nyan", w.Flair)
+	}
+	if w.Owner != "operator" {
+		t.Errorf("Owner = %q, want operator", w.Owner)
+	}
+	if w.Note != "full line" || w.NoteEpoch != 1700000001 {
+		t.Errorf("Note = %q (epoch %d), want \"full line\" (1700000001)", w.Note, w.NoteEpoch)
+	}
+
+	// The legacy note fills in only when the new note field is empty, its
+	// free-text tail rejoined across embedded tabs.
+	legacy := windowLineFull("1", "", "", "", "", "", "", "", "", "123:two\tpart\tnote", tabs[:1])
+	got = parseWindows([]string{legacy}, 1700000000)
+	if len(got) != 1 {
+		t.Fatalf("parseWindows() returned %d windows, want 1", len(got))
+	}
+	if got[0].Note != "two\tpart\tnote" || got[0].NoteEpoch != 123 {
+		t.Errorf("Note = %q (epoch %d), want the rejoined legacy tail (123)", got[0].Note, got[0].NoteEpoch)
+	}
+}
+
+// TestParseWindowsShortLineTolerance: a capture line from the pre-16-slot
+// format (8 URL slots, trailing fields at the old offsets) parses without
+// error — the slots it carries survive and the fields the shorter line never
+// carried read empty.
+func TestParseWindowsShortLineTolerance(t *testing.T) {
+	fields := []string{
+		"@0", "0", "a", "/p", "1700000000", "1", "zsh",
+		"4",                                                  // @rk_win_color
+		"row:tty",                                            // @rk_win_layout
+		"/proxy/3000/", "https://x/", "", "", "", "", "", "", // the 8-slot-era URL slots
+		"", "", "", "", "", "", "", "", "", "", // the 8-slot-era trailing fields
+	}
+	got := parseWindows([]string{strings.Join(fields, listDelim)}, 1700000000)
+	if len(got) != 1 {
+		t.Fatalf("parseWindows() returned %d windows, want 1", len(got))
+	}
+	w := got[0]
+	if !reflect.DeepEqual(w.WebTabs, []string{"/proxy/3000/", "https://x/"}) {
+		t.Errorf("WebTabs = %v, want the two populated slots", w.WebTabs)
+	}
+	if w.WebActive != 1 {
+		t.Errorf("WebActive = %d, want 1 (absent active clamps with tabs present)", w.WebActive)
+	}
+	if w.CodeRoot != "" || w.Marker != "" || w.Role != "" || w.Flair != "" || w.Owner != "" || w.Note != "" {
+		t.Errorf("trailing fields = %q/%q/%q/%q/%q/%q, want all empty on a short line",
+			w.CodeRoot, w.Marker, w.Role, w.Flair, w.Owner, w.Note)
+	}
+	if w.Color == nil || *w.Color != "4" {
+		t.Errorf("Color = %v, want \"4\"", w.Color)
+	}
+	if w.Layout != "row:tty" {
+		t.Errorf("Layout = %q, want row:tty", w.Layout)
+	}
+}
+
+// TestParseWindowsDenseLegacyLine: a pre-16-slot capture with EVERY URL slot
+// populated parses at the legacy offsets — web_active and the trailing fields
+// immediately after the 8 slots must not be consumed as extra URL slots.
+func TestParseWindowsDenseLegacyLine(t *testing.T) {
+	tabs := []string{"/p/1/", "/p/2/", "/p/3/", "/p/4/", "/p/5/", "/p/6/", "/p/7/", "/p/8/"}
+	fields := []string{
+		"@0", "0", "a", "/p", "1700000000", "1", "zsh",
+		"4",           // @rk_win_color
+		"row:tty,web", // @rk_win_layout
+	}
+	fields = append(fields, tabs...)
+	// The 8-slot-era trailing fields at the old offsets: web_active, code_root,
+	// marker, role, flair, owner, note, the retired @rk_win_url and
+	// @rk_win_lens, then the legacy note LAST.
+	fields = append(fields, "3", "/code", "manual:2", "operator", "nyan", "operator",
+		"1700000001:n", "", "", "")
+	got := parseWindows([]string{strings.Join(fields, listDelim)}, 1700000000)
+	if len(got) != 1 {
+		t.Fatalf("parseWindows() returned %d windows, want 1", len(got))
+	}
+	w := got[0]
+	if !reflect.DeepEqual(w.WebTabs, tabs) {
+		t.Errorf("WebTabs = %v, want the 8 legacy URL slots (trailing fields must not leak in)", w.WebTabs)
+	}
+	if w.WebActive != 3 {
+		t.Errorf("WebActive = %d, want 3", w.WebActive)
+	}
+	if w.CodeRoot != "/code" || w.Marker != "manual:2" || w.Role != "operator" ||
+		w.Flair != "nyan" || w.Owner != "operator" {
+		t.Errorf("trailing = %q/%q/%q/%q/%q, want the legacy offsets' values",
+			w.CodeRoot, w.Marker, w.Role, w.Flair, w.Owner)
+	}
+	if w.Note != "n" || w.NoteEpoch != 1700000001 {
+		t.Errorf("Note = %q (epoch %d), want \"n\" (1700000001)", w.Note, w.NoteEpoch)
+	}
 }
 
 // sessionLineFlair builds a 7-field tab-delimited tmux line including the
@@ -1127,7 +1422,7 @@ func TestParseSessionsFlair(t *testing.T) {
 	tests := []struct {
 		name      string
 		line      string
-		wantFlair string
+		wantFlair validate.Flair
 	}{
 		{"nyan flair", sessionLineFlair("alpha", "0", "alpha", "nyan"), "nyan"},
 		{"empty flair", sessionLineFlair("alpha", "0", "alpha", ""), ""},
@@ -1148,10 +1443,10 @@ func TestParseSessionsFlair(t *testing.T) {
 	}
 }
 
-// sessionLineIDPath builds a full 9-field tab-delimited tmux line including
-// the trailing #{session_id} and #{session_path} fields.
+// sessionLineIDPath builds a full 10-field tab-delimited tmux line including
+// #{session_id}, an empty agent preset and the trailing #{session_path}.
 func sessionLineIDPath(name, grouped, group, id, path string) string {
-	return strings.Join([]string{name, grouped, group, "0", "", "1", "", id, path}, listDelim)
+	return strings.Join([]string{name, grouped, group, "0", "", "1", "", id, "", path}, listDelim)
 }
 
 func TestParseSessionsIDPath(t *testing.T) {
@@ -1161,7 +1456,7 @@ func TestParseSessionsIDPath(t *testing.T) {
 		wantID   string
 		wantPath string
 	}{
-		{"9-field line parses id and path", sessionLineIDPath("alpha", "0", "alpha", "$4", "/home/user/code/x"), "$4", "/home/user/code/x"},
+		{"10-field line parses id and path", sessionLineIDPath("alpha", "0", "alpha", "$4", "/home/user/code/x"), "$4", "/home/user/code/x"},
 		{"7-field line (no id/path) leaves both empty", sessionLineFlair("alpha", "0", "alpha", ""), "", ""},
 		{"8-field line parses id only", strings.Join([]string{"alpha", "0", "alpha", "0", "", "1", "", "$4"}, listDelim), "$4", ""},
 	}
@@ -1271,6 +1566,12 @@ func TestRoleCarriersToClear(t *testing.T) {
 			[]string{"", "@3"},
 			"@9",
 			nil,
+		},
+		{
+			"operator-run windows sit outside the radio and are never cleared",
+			[]string{"@3" + listDelim + "operator", "@4" + listDelim + RoleOperatorRun.String()},
+			"@9",
+			[]string{"@3"},
 		},
 	}
 	for _, tt := range tests {
@@ -1477,7 +1778,7 @@ func TestParsePanes(t *testing.T) {
 	t.Run("agent state parsed from field 6", func(t *testing.T) {
 		cases := []struct {
 			raw       string
-			wantState string
+			wantState AgentState
 			wantEpoch int64
 		}{
 			{"active:1751790000", "active", 1751790000},
@@ -1808,7 +2109,7 @@ func TestValidAgentSessionRef(t *testing.T) {
 func TestParseAgentState(t *testing.T) {
 	cases := []struct {
 		raw       string
-		wantState string
+		wantState AgentState
 		wantEpoch int64
 		wantPID   int
 	}{
@@ -2142,8 +2443,9 @@ func TestForceWriteConfigCreatesDropInDir(t *testing.T) {
 
 func TestDefaultConfigContainsSourceDirective(t *testing.T) {
 	content := string(DefaultConfigBytes())
-	if !strings.Contains(content, "source-file -q ~/.config/run-kit/tmux.d/*.conf") {
-		t.Error("embedded default config missing source-file directive for tmux.d/")
+	want := `if-shell '[ -d "$HOME/.config/hexokit" ] || [ ! -d "$HOME/.config/run-kit" ]' 'source-file -q ~/.config/hexokit/tmux.d/*.conf' 'source-file -q ~/.config/run-kit/tmux.d/*.conf'`
+	if !strings.Contains(content, want) {
+		t.Error("embedded default config missing the if-shell dual-source directive for tmux.d/")
 	}
 }
 
@@ -2191,7 +2493,7 @@ func TestResolveConfigPathPrecedence(t *testing.T) {
 	defer func() { DefaultConfigPath = origDefault }()
 	DefaultConfigPath = filepath.Join(home, ".rk", "tmux.conf")
 
-	confDir := filepath.Join(home, ".config", "run-kit")
+	confDir := filepath.Join(home, ".config", "hexokit")
 	if err := os.MkdirAll(confDir, 0o755); err != nil {
 		t.Fatalf("mkdir config dir: %v", err)
 	}
@@ -2637,6 +2939,55 @@ func TestLinkWindowToSession_linksAndPreservesID(t *testing.T) {
 	}
 }
 
+// TestBuildSetWindowLayoutsArgv pins the chained argv shape: one
+// `set-option -w -t <id> @rk_win_layout <value>` op per pair, ";"-chained in
+// slice order.
+func TestBuildSetWindowLayoutsArgv(t *testing.T) {
+	got := buildSetWindowLayoutsArgv([]WindowLayoutWrite{
+		{WindowID: "@7", Layout: "web"},
+		{WindowID: "@9", Layout: "h(tty,@3/tty)"},
+	})
+	want := []string{
+		"set-option", "-w", "-t", "@7", "@rk_win_layout", "web",
+		";",
+		"set-option", "-w", "-t", "@9", "@rk_win_layout", "h(tty,@3/tty)",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("argv = %v, want %v", got, want)
+	}
+}
+
+// TestSetWindowLayouts_chainedTwoWindows verifies one invocation lands both
+// windows' @rk_win_layout values, against a real (isolated) tmux server.
+func TestSetWindowLayouts_chainedTwoWindows(t *testing.T) {
+	server := withSessionOrderTmux(t)
+	setupCtx, setupCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	if out, err := exec.CommandContext(setupCtx, "tmux", "-L", server, "new-window", "-t", "boot", "-n", "second").CombinedOutput(); err != nil {
+		setupCancel()
+		t.Fatalf("new-window second: %v\n%s", err, string(out))
+	}
+	setupCancel()
+	first := windowID(t, server, "boot:0")
+	second := windowID(t, server, "boot:second")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	pairs := []WindowLayoutWrite{
+		{WindowID: first, Layout: "web"},
+		{WindowID: second, Layout: "h(tty,web)"},
+	}
+	if err := SetWindowLayouts(ctx, server, pairs); err != nil {
+		t.Fatalf("SetWindowLayouts: %v", err)
+	}
+
+	if v, ok := windowOption(t, server, first, "@rk_win_layout"); !ok || v != "web" {
+		t.Errorf("first @rk_win_layout = %q (set=%v), want \"web\"", v, ok)
+	}
+	if v, ok := windowOption(t, server, second, "@rk_win_layout"); !ok || v != "h(tty,web)" {
+		t.Errorf("second @rk_win_layout = %q (set=%v), want \"h(tty,web)\"", v, ok)
+	}
+}
+
 // withSessionOrderTmux starts an isolated tmux server for session-order
 // integration tests, runs fn, and cleans up. Skips the test if tmux is
 // unavailable. Returns the server name fn should pass to tmux helpers.
@@ -2834,6 +3185,46 @@ func TestServerOrigin(t *testing.T) {
 			got, err := GetServerOrigin(ctx, server)
 			if err != nil {
 				t.Fatalf("GetServerOrigin: %v", err)
+			}
+			if got != want {
+				t.Fatalf("got %q, want %q", got, want)
+			}
+		}
+	})
+}
+
+func TestOperatorRoot(t *testing.T) {
+	server := withSessionOrderTmux(t)
+	deadServer := testSocketName("unit-dead")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	for _, tc := range []struct {
+		name   string
+		server string
+	}{
+		{name: "unset returns empty", server: server},
+		{name: "no server returns empty", server: deadServer},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := GetOperatorRoot(ctx, tc.server)
+			if err != nil {
+				t.Fatalf("GetOperatorRoot: %v", err)
+			}
+			if got != "" {
+				t.Errorf("got %q, want empty", got)
+			}
+		})
+	}
+
+	t.Run("set and overwrite round trip", func(t *testing.T) {
+		for _, want := range []string{"/home/u/proj", "/home/u/other repo"} {
+			if err := SetOperatorRoot(ctx, server, want); err != nil {
+				t.Fatalf("SetOperatorRoot(%q): %v", want, err)
+			}
+			got, err := GetOperatorRoot(ctx, server)
+			if err != nil {
+				t.Fatalf("GetOperatorRoot: %v", err)
 			}
 			if got != want {
 				t.Fatalf("got %q, want %q", got, want)
@@ -3186,9 +3577,13 @@ func TestListSessions_filtersPinSessions(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	// A `_rk-pin-*` session must be filtered out of the user-facing list.
+	// `_rk-pin-*` and `_rk-iso-*` sessions must be filtered out of the
+	// user-facing list.
 	if _, err := tmuxExecServer(ctx, server, "new-session", "-d", "-s", PinSessionPrefix+"42"); err != nil {
 		t.Fatalf("create pin session: %v", err)
+	}
+	if _, err := tmuxExecServer(ctx, server, "new-session", "-d", "-s", IsoSessionPrefix+"43"); err != nil {
+		t.Fatalf("create iso session: %v", err)
 	}
 
 	got, err := ListSessions(ctx, server)
@@ -3196,8 +3591,8 @@ func TestListSessions_filtersPinSessions(t *testing.T) {
 		t.Fatalf("ListSessions: %v", err)
 	}
 	for _, s := range got {
-		if strings.HasPrefix(s.Name, PinSessionPrefix) {
-			t.Errorf("ListSessions returned pin-session %q — should be filtered", s.Name)
+		if IsHiddenLinkSession(s.Name) {
+			t.Errorf("ListSessions returned hidden link-target session %q — should be filtered", s.Name)
 		}
 	}
 	foundReal := false
@@ -4281,6 +4676,16 @@ func TestParseServerMarks(t *testing.T) {
 			dump: "activity-action other\nassume-paste-time 1\nbuffer-limit 20\n",
 			want: ServerMarks{},
 		},
+		{
+			name: "agent preset is read from the dump",
+			dump: "@rk_srv_agent_preset claude\n",
+			want: ServerMarks{AgentPreset: "claude"},
+		},
+		{
+			name: "quoted agent preset is stripped",
+			dump: "@rk_srv_agent_preset \"codex-review\"\n",
+			want: ServerMarks{AgentPreset: "codex-review"},
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -4307,8 +4712,80 @@ func TestParseServerMarks(t *testing.T) {
 			if got.Managed != tc.want.Managed {
 				t.Errorf("Managed = %v, want %v", got.Managed, tc.want.Managed)
 			}
+			if got.AgentPreset != tc.want.AgentPreset {
+				t.Errorf("AgentPreset = %q, want %q", got.AgentPreset, tc.want.AgentPreset)
+			}
 		})
 	}
+}
+
+// TestAgentPresetOptions round-trips both agent-preset options through a real
+// tmux server: set, read back (getter, session list, server dump), unset, and
+// the unset/absent states reading empty.
+func TestAgentPresetOptions(t *testing.T) {
+	server := withSessionOrderTmux(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	t.Run("unset reads empty", func(t *testing.T) {
+		if got, err := GetSessionAgentPreset(ctx, server, "boot"); err != nil || got != "" {
+			t.Errorf("GetSessionAgentPreset = (%q, %v), want empty", got, err)
+		}
+		if got, err := GetServerAgentPreset(ctx, server); err != nil || got != "" {
+			t.Errorf("GetServerAgentPreset = (%q, %v), want empty", got, err)
+		}
+	})
+
+	t.Run("session option round trips", func(t *testing.T) {
+		if err := SetSessionAgentPreset("boot", "codex-review", server); err != nil {
+			t.Fatalf("SetSessionAgentPreset: %v", err)
+		}
+		if got, err := GetSessionAgentPreset(ctx, server, "boot"); err != nil || got != "codex-review" {
+			t.Errorf("GetSessionAgentPreset = (%q, %v), want codex-review", got, err)
+		}
+		sessions, err := ListSessions(ctx, server)
+		if err != nil || len(sessions) == 0 || sessions[0].AgentPreset != "codex-review" {
+			t.Errorf("ListSessions = (%+v, %v), want AgentPreset codex-review", sessions, err)
+		}
+		if err := UnsetSessionAgentPreset("boot", server); err != nil {
+			t.Fatalf("UnsetSessionAgentPreset: %v", err)
+		}
+		if got, _ := GetSessionAgentPreset(ctx, server, "boot"); got != "" {
+			t.Errorf("after unset = %q, want empty", got)
+		}
+	})
+
+	t.Run("server option round trips", func(t *testing.T) {
+		if err := SetServerAgentPreset(ctx, server, "claude"); err != nil {
+			t.Fatalf("SetServerAgentPreset: %v", err)
+		}
+		if got, err := GetServerAgentPreset(ctx, server); err != nil || got != "claude" {
+			t.Errorf("GetServerAgentPreset = (%q, %v), want claude", got, err)
+		}
+		marks, err := ReadServerMarks(ctx, server)
+		if err != nil || marks.AgentPreset != "claude" {
+			t.Errorf("ReadServerMarks = (%+v, %v), want AgentPreset claude", marks, err)
+		}
+		if err := UnsetServerAgentPreset(ctx, server); err != nil {
+			t.Fatalf("UnsetServerAgentPreset: %v", err)
+		}
+		if err := UnsetServerAgentPreset(ctx, server); err != nil {
+			t.Errorf("unsetting an already-unset option = %v, want nil", err)
+		}
+		if got, _ := GetServerAgentPreset(ctx, server); got != "" {
+			t.Errorf("after unset = %q, want empty", got)
+		}
+	})
+
+	t.Run("dead server reads empty", func(t *testing.T) {
+		dead := testSocketName("unit-dead")
+		if got, err := GetServerAgentPreset(ctx, dead); err != nil || got != "" {
+			t.Errorf("GetServerAgentPreset(dead) = (%q, %v), want empty", got, err)
+		}
+		if got, err := GetSessionAgentPreset(ctx, dead, "x"); err != nil || got != "" {
+			t.Errorf("GetSessionAgentPreset(dead) = (%q, %v), want empty", got, err)
+		}
+	})
 }
 
 // TestReadServerMarks exercises the exported reader end-to-end: a dead server
@@ -4461,5 +4938,204 @@ func TestParseWindowBirth(t *testing.T) {
 				t.Errorf("parseWindowBirth(%q) = %+v, want %+v", tc.line, got, tc.want)
 			}
 		})
+	}
+}
+
+// TestSanitizeEnvReappliesUTF8Locale proves a born server's environment passes
+// tmux's UTF-8 client rule even when the direnv-diff reversal removes the only
+// locale variable: direnv added LC_CTYPE (present in n, absent from p), the
+// process has no LANG, so reversal strips LC_CTYPE — and sanitizeEnv puts the
+// C.UTF-8 assignment back. A UTF-8 variable that survives reversal is left
+// alone.
+func TestSanitizeEnvReappliesUTF8Locale(t *testing.T) {
+	diff := makeDirenvDiff(t, map[string]string{}, map[string]string{"LC_CTYPE": "en_US.UTF-8"})
+	got := sanitizeEnv([]string{"PATH=/usr/bin", "LC_CTYPE=en_US.UTF-8", "DIRENV_DIFF=" + diff})
+	if slices.Contains(got, "LC_CTYPE=en_US.UTF-8") {
+		t.Fatalf("direnv-added LC_CTYPE survived reversal: %v", got)
+	}
+	if !slices.Contains(got, "LC_CTYPE=C.UTF-8") {
+		t.Fatalf("sanitized env lacks a UTF-8 locale: %v", got)
+	}
+
+	got = sanitizeEnv([]string{"PATH=/usr/bin", "LANG=en_IN.UTF-8", "DIRENV_DIFF=" + diff, "LC_CTYPE=en_US.UTF-8"})
+	if slices.Contains(got, "LC_CTYPE=C.UTF-8") || !slices.Contains(got, "LANG=en_IN.UTF-8") {
+		t.Fatalf("surviving UTF-8 LANG must leave the env alone: %v", got)
+	}
+}
+
+// TestRefreshDefaultConfigPath covers the serve-time re-resolution: package
+// init resolves DefaultConfigPath before the home migration can publish the
+// new config home, so the first post-upgrade boot must re-resolve or the
+// managed-conf refresh would rewrite the legacy file. A legacy-only home is
+// a no-op; once the new home exists the managed resolution follows it, while
+// a user-owned configPath (tmux_conf key / RK_TMUX_CONF) stays put.
+func TestRefreshDefaultConfigPath(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	legacyDir := filepath.Join(home, ".config", "run-kit")
+	newDir := filepath.Join(home, ".config", "hexokit")
+	if err := os.MkdirAll(legacyDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	origDefault, origConfig, origManaged := DefaultConfigPath, configPath, managedConfigPath
+	t.Cleanup(func() {
+		DefaultConfigPath, configPath, managedConfigPath = origDefault, origConfig, origManaged
+	})
+
+	t.Run("legacy-only home is a no-op", func(t *testing.T) {
+		DefaultConfigPath = filepath.Join(legacyDir, "tmux.conf")
+		configPath = DefaultConfigPath
+		managedConfigPath = true
+
+		RefreshDefaultConfigPath()
+
+		if DefaultConfigPath != filepath.Join(legacyDir, "tmux.conf") {
+			t.Errorf("DefaultConfigPath = %q, want unchanged legacy path", DefaultConfigPath)
+		}
+	})
+
+	t.Run("managed resolution follows the published home", func(t *testing.T) {
+		DefaultConfigPath = filepath.Join(legacyDir, "tmux.conf")
+		configPath = DefaultConfigPath
+		managedConfigPath = true
+		if err := os.MkdirAll(newDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		RefreshDefaultConfigPath()
+
+		want := filepath.Join(newDir, "tmux.conf")
+		if DefaultConfigPath != want {
+			t.Errorf("DefaultConfigPath = %q, want %q", DefaultConfigPath, want)
+		}
+		if configPath != want {
+			t.Errorf("configPath = %q, want %q (managed path follows)", configPath, want)
+		}
+		if !managedConfigPath {
+			t.Error("managedConfigPath flipped; want still managed")
+		}
+	})
+
+	t.Run("user-owned config path stays put", func(t *testing.T) {
+		DefaultConfigPath = filepath.Join(legacyDir, "tmux.conf")
+		userPath := filepath.Join(home, "my-tmux.conf")
+		configPath = userPath
+		managedConfigPath = false
+
+		RefreshDefaultConfigPath()
+
+		if DefaultConfigPath != filepath.Join(newDir, "tmux.conf") {
+			t.Errorf("DefaultConfigPath = %q, want the new home's path", DefaultConfigPath)
+		}
+		if configPath != userPath {
+			t.Errorf("configPath = %q, want user-owned %q", configPath, userPath)
+		}
+		if managedConfigPath {
+			t.Error("managedConfigPath flipped; want still user-owned")
+		}
+	})
+}
+
+func TestEnsureSessionOnServer(t *testing.T) {
+	server := withSessionOrderTmux(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	t.Run("absent session is created and its placeholder is reported", func(t *testing.T) {
+		placeholder, err := EnsureSessionOnServer(ctx, server, "plan-a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(placeholder, "@") || !HasSession(ctx, server, "plan-a") {
+			t.Fatalf("placeholder = %q, session present = %v", placeholder, HasSession(ctx, server, "plan-a"))
+		}
+		// Killing the placeholder of a session nothing else joined removes the
+		// session, so a failed spawn leaves no empty group behind.
+		if err := KillWindow(placeholder, server); err != nil {
+			t.Fatal(err)
+		}
+		if HasSession(ctx, server, "plan-a") {
+			t.Fatal("the session outlived its only window")
+		}
+	})
+
+	t.Run("existing session is joined without a placeholder", func(t *testing.T) {
+		if _, err := EnsureSessionOnServer(ctx, server, "plan-b"); err != nil {
+			t.Fatal(err)
+		}
+		before, err := ListWindows(ctx, "plan-b", server)
+		if err != nil {
+			t.Fatal(err)
+		}
+		placeholder, err := EnsureSessionOnServer(ctx, server, "plan-b")
+		if err != nil || placeholder != "" {
+			t.Fatalf("placeholder = %q err = %v, want none for an existing session", placeholder, err)
+		}
+		after, err := ListWindows(ctx, "plan-b", server)
+		if err != nil || len(after) != len(before) {
+			t.Fatalf("windows before %d after %d (%v)", len(before), len(after), err)
+		}
+	})
+}
+
+// TestTypedOptionOps pins the closed-set op constructors: a set value builds a
+// set op on the option's key, and the None value builds an unset op (nil
+// Value) — the "empty clears" contract.
+func TestTypedOptionOps(t *testing.T) {
+	cases := []struct {
+		name    string
+		op      WindowOptionOp
+		wantKey string
+		want    *string
+	}{
+		{"marker set", MarkerOp(validate.MarkerAuto3), MarkerOption, ptr("auto:3")},
+		{"marker none", MarkerOp(validate.MarkerNone), MarkerOption, nil},
+		{"role set", RoleOp(validate.RoleOperator), RoleOption, ptr("operator")},
+		{"role operator-run", RoleOp(validate.RoleOperatorRun), RoleOption, ptr("operator-run")},
+		{"role none", RoleOp(validate.RoleNone), RoleOption, nil},
+		{"flair set", FlairOp(validate.FlairNoon), FlairOption, ptr("noon")},
+		{"flair none", FlairOp(validate.FlairNone), FlairOption, nil},
+		{"owner set", OwnerOp(validate.OwnerOperator), OwnerOption, ptr("operator")},
+		{"owner none", OwnerOp(validate.OwnerNone), OwnerOption, nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if c.op.Key != c.wantKey {
+				t.Errorf("Key = %q, want %q", c.op.Key, c.wantKey)
+			}
+			switch {
+			case c.want == nil && c.op.Value != nil:
+				t.Errorf("Value = %q, want nil (unset)", *c.op.Value)
+			case c.want != nil && (c.op.Value == nil || *c.op.Value != *c.want):
+				t.Errorf("Value = %v, want %q", c.op.Value, *c.want)
+			}
+		})
+	}
+}
+
+func ptr(s string) *string { return &s }
+
+// TestWindowOptionOpsArgv pins the in-pane argv for typed ops: a set op is the
+// exact `set-option -w -t <target> <key> <value>` chain, an unset adds -u.
+func TestWindowOptionOpsArgv(t *testing.T) {
+	got := strings.Join(WindowOptionOpsArgv("@7", []WindowOptionOp{RoleOp(validate.RoleOperator), MarkerOp(validate.MarkerNone)}), " ")
+	want := "set-option -w -t @7 @rk_win_role operator ; set-option -w -u -t @7 @rk_win_marker"
+	if got != want {
+		t.Errorf("WindowOptionOpsArgv = %q, want %q", got, want)
+	}
+}
+
+// TestParseAgentStateToken: the three known tokens map to their constants;
+// anything else, including "", is AgentStateUnknown.
+func TestParseAgentStateToken(t *testing.T) {
+	cases := map[string]AgentState{
+		"active": AgentStateActive, "waiting": AgentStateWaiting, "idle": AgentStateIdle,
+		"": AgentStateUnknown, "Active": AgentStateUnknown, "bogus": AgentStateUnknown, " idle": AgentStateUnknown,
+	}
+	for raw, want := range cases {
+		if got := ParseAgentState(raw); got != want {
+			t.Errorf("ParseAgentState(%q) = %q, want %q", raw, got, want)
+		}
 	}
 }

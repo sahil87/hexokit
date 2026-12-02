@@ -89,10 +89,6 @@ func resolvePath(root *cobra.Command, row Row) (*cobra.Command, error) {
 // type must be compatible with the input's type. Positional and stdin-only
 // inputs have no flag to check.
 func (r *Resolved) checkArg(cmd *cobra.Command, arg Arg) error {
-	name := arg.Name
-	if name == "" {
-		name = fmt.Sprintf("literal %q", arg.Literal)
-	}
 	switch {
 	case arg.Flag != "":
 		flag := lookupFlag(cmd, arg.Flag)
@@ -323,14 +319,16 @@ func InputSchema(res Resolved) map[string]any {
 }
 
 func schemaType(t ArgType) string {
+	//exhaustive:enforce
 	switch t {
 	case ArgInteger:
 		return "integer"
 	case ArgBoolean:
 		return "boolean"
-	default:
-		return "string"
+	case ArgString, ArgStringArray:
+		// An array input's schema wraps this element type (see the array branch of the caller).
 	}
+	return "string"
 }
 
 // ToolDescription is the row's override when set, else the command's Cobra

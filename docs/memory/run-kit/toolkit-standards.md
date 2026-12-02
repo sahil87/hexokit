@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "run-kit's shll-toolkit-standards conformance posture — constitution binding, HEAD-build audit rule, per-standard PASS (help-dump, skill, principles, update, version, install-composition). Covers P9 `--quiet`/reaper caps, brew-mutation grace, and the help-dump + P9 new-surface check over `rk desktop`/`remote`/`daemon run`/`role`/`code-server`/`present`/`tab`/`agent`/`code`/`tutorial`/`operator` (incl. `operator request`)/`gui`/`mcp`/`board` + the `mux` and `cron` families."
+description: "run-kit's shll-toolkit-standards conformance posture — constitution binding, HEAD-build audit rule, per-standard PASS (help-dump, skill, principles, update, version, install). Covers P9 `--quiet`/reaper caps, brew-mutation grace, and the help-dump + P9 new-surface check over `rk desktop`/`remote`/`daemon run`/`role`/`code-server`/`present`/`tab`/`agent`/`code`/`tutorial`/`operator` (incl. `operator request`/`track`/`adopt`/`brief`/`autopilot`)/`gui`/`mcp`/`board` + `mux`/`cron` families."
 ---
 # Toolkit Standards Conformance
 
@@ -8,7 +8,7 @@ description: "run-kit's shll-toolkit-standards conformance posture — constitut
 
 ## Overview
 
-run-kit is one of the shll toolkit CLIs, and its constitution
+HexoKit (`rk`) is one of the HexoKit toolkit CLIs, and its constitution
 (§ Toolkit Standards, v1.6.0) binds it to the toolkit's published standards — the
 set enumerated at runtime by `shll standards`, each readable with
 `shll standards <name>` (PR #379) (260717-zn03-constitution-toolkit-standards).
@@ -30,9 +30,10 @@ Conformance MUST be assessed against a build of the repo at HEAD
 (`just build` → `bin/rk`, source `app/backend/cmd/rk/`), NOT the installed
 Homebrew `rk`. The installed binary lags the tree — at the audit it was
 brew `rk` v3.7.2, which rejects `rk skill` (a standard adopted at HEAD by
-PR #381) and would false-negative an already-conformant surface. The canonical
-command name is `run-kit`; `rk` is the permanent short alias (both invoke the
-same binary). (260717-c424-toolkit-standards-conformance)
+PR #381) and would false-negative an already-conformant surface. The root
+command name is `hexokit`; `rk` is the canonical short name, with `xk` and the
+legacy `run-kit` as aliases (all invoke the same binary).
+(260717-c424-toolkit-standards-conformance)
 
 #### Scenario: A standard adopted at HEAD but absent from the installed binary
 - **GIVEN** the `skill` standard, adopted at HEAD (`rk skill` + `docs/site/skill.md`)
@@ -216,25 +217,27 @@ fourth surface measured against the same two checks
   not inside tmux, tmux failure) flow through `RunE` to stderr with a non-zero
   exit.
 
-The `rk code-server` group (`install`/`start`/`update` — see
+The `rk code-server` group (`install`/`start`/`restart`/`update` — see
 [cli](/run-kit/architecture/cli.md) § CLI Subcommands, `code-server` row)
 is the fifth surface measured against the same two checks
-(260813-oid2-own-code-server-install):
+(260813-oid2-own-code-server-install) (260924-7koz-code-server-restart):
 
-- **help-dump: platform-stable registration.** The parent and all three
+- **help-dump: platform-stable registration.** The parent and all four
   children are registered unconditionally on `rootCmd` (`root.go`'s `init()`)
   and every node carries a `Long:` block, so the cobra tree walk picks the
   subtree up with no help-dump code change and the dumped contract is
-  identical on every platform — the `start` verb's daemon-running gate and the
-  `update` verb's managed-install gate are operational outcomes at run time,
-  not registration conditions. The help-dump goldens cover the
+  identical on every platform — the `start`/`restart` verbs' daemon-running
+  gate and the `update` verb's managed-install gate are operational outcomes
+  at run time, not registration conditions. The help-dump goldens cover the
   subtree.
 - **Principle 9: outcome lines are data, acquisition narration is chatter.**
   Every verb routes through `newSink(cmd)`, and the `internal/codeserver`
   installer's `Progress` writer is bound to `sink.chatter`, so
   resolve/download/extract progress vanishes under `--quiet` while the outcome
   lines — `install`'s already-current / installed lines, `start`'s
-  already-running / externally-managed / started lines, `update`'s
+  already-running / externally-managed / started lines, `restart`'s
+  `Restarted code-server (rk-code-server session).` / externally-managed /
+  install-job-spawned lines, `update`'s
   not-managed skip and `Updated code-server vX -> vY` line — are `Dataf` on
   stdout and survive: silence there would misreport a no-op as success or hide
   a mutation. The respawn additions (260813-2s4u-respawn-aware-code-server-install)
@@ -249,8 +252,9 @@ is the fifth surface measured against the same two checks
   validators with `usageArgs` in `code_server.go`'s `init()` — root's central
   wrap loop covers only `rootCmd`'s **direct** children (the `desktop` /
   `remote` reason) — so an arg-count violation is a usage error (exit 2),
-  while a down daemon (`start` names `rk serve -d`), a missing binary on
-  `start` (names `rk code-server install`), and download/verify failures are
+  while a down daemon (`start`/`restart` name `rk serve -d`), a missing binary on
+  `start` (names `rk code-server install`), a `restart` whose respawn never
+  binds the port (the 15s `codeServerPortUpTimeout` error), and download/verify failures are
   operational (1).
 - **The `rk skill` bundle stays untouched**, for the same reason as
   `desktop`/`remote`/`daemon run`/`role`: the bundle is a capability briefing,
@@ -306,9 +310,14 @@ the seventeenth surface measured against the same checks
   automatically.
 - **Principle 9: one datum per verb on stdout — data.** Every verb routes
   through `newSink(cmd)`: `tab new` prints `@N` bare, or under `--json` the
-  `{session, window_id, pane_id}` object inside `result` of the Principle 2
+  `{session, session_rung, window_id, pane_id}` object inside `result` of the
+  Principle 2
   `{ok,result|error}` envelope — two-space indented, through the data sink so
-  it survives `--quiet` — carrying one extra `ready` key when `--ready` gated
+  it survives `--quiet` — with the always-present `session_rung` saying why the
+  landing session was chosen (a role-aware pick adds one
+  `session: <name> (<rung>)` note on stderr — chatter, dropped by `--quiet`,
+  never touching the stdout datum), and carrying one extra `ready` key when
+  `--ready` gated
   the create (the verdict key rides `result` because the bare datum has no
   room for a second word; a `gone` verdict emits `ok:false` with the object
   still in `result`); `tab web add` prints
@@ -320,19 +329,23 @@ the seventeenth surface measured against the same checks
   `Notef`/stderr.
 - **Exit-code convention (P4)** — 0 success, 1 operational (family full, index
   out of range, missing dir, not in tmux, a `gone` readiness verdict under
-  `tab new --ready` — printed after the JSON), 2 usage (malformed address or
+  `tab new --ready` — printed after the JSON — and `nowhere to spawn`: an
+  infrastructure-session caller with zero user sessions, raised before any
+  window is created), 2 usage (malformed address or
   layout, unknown surface, flag conflicts, arg counts, a `tab new` positional
   without `--`, `--ready` without `--json` or without a command, `--timeout`
-  without `--ready`, `--no-shell-fallback` without a command, a negative
+  without `--ready`, `--no-shell-fallback` or `--no-shell-profile` without a
+  command, a negative
   `--timeout`): every nested member
   re-wraps its `Args` validator with `usageArgs` at its own add site (root's
   central wrap loop covers only direct children — the `code.go` idiom), and an
   `-L` naming a foreign server without an explicit `@N` is a usage error.
 - **The `skill` standard teaches the family** — the core bundle
   `docs/site/skill.md` carries a "drive the tab UI" capability line —
-  `rk tab new [--layout L] [--name N] [--json] [--ready] [-- CMD…]` with the
-  argv-after-`--` rule, the `-- sh -c "…"` expansion recipe, the shell-fallback
-  / `--no-shell-fallback` note, and the standard `--json` envelope
+  `rk tab new [--layout L] [--name N] [--json] [--ready] [--no-shell-profile] [-- CMD…]`
+  with the argv-after-`--` rule, the `-- sh -c "…"` expansion recipe, the
+  interactive-shell default (rc-file exports present) / `--no-shell-profile`
+  note, the shell-fallback / `--no-shell-fallback` note, and the standard `--json` envelope
   (`{"ok":true,"result":{session, window_id, pane_id}}`) — and one
   quickref row per verb group; `docs/site/skill/display.md`'s follow-up-moves
   section teaches `rk tab web ls|select|rm` and `rk tab layout` after the
@@ -456,6 +469,16 @@ below (260815-mi5s-mux-guard-move):
   topic pages carry no new content; the audit found no old-form references in
   `docs/site/skill.md` or `docs/site/skill/mux.md`, and the byte-equality
   drift guards stay green.
+- **The `skill` standard covers the recovery verbs on the `restore` topic
+  page.** Recovery after a mass kill turned out to need an agent (snapshots
+  carry no conversation ids, so resuming means matching each pane to its
+  Claude transcript), so `snapshot list|show|restore` are taught there, on the
+  user's request only: canonical `docs/site/skill/restore.md` (≤150 lines,
+  static-only), synced by `scripts/sync-skill.sh`, drift-guarded and
+  budget-tested by the shared `TestSkillTopics*` tables, registered as
+  `skillTopics["restore"]`, with a core-bundle § Topics line.
+  `TestSkillRestoreTopicCommandsResolve` resolves every `rk` command and flag
+  the page shows against the live tree. The reaper stays unadvertised.
 
 The guard surface (`rk mux guard`; `tmux-guard`
 as a PERMANENT hidden root alias — full contract in
@@ -726,9 +749,9 @@ is the nineteenth surface measured against the same checks
 - **help-dump: platform-stable registration.** `operatorCmd` is registered
   unconditionally on `rootCmd` (`root.go`'s `init()`) and carries a `Long:`
   block (with `Examples`, a `Prerequisites` list, and an `Exit codes` list), so
-  the cobra tree walk picks it up with no help-dump code change; the two hard
-  preconditions (inside tmux, fab on PATH) are operational exit 1s at run time,
-  not registration conditions.
+  the cobra tree walk picks it up with no help-dump code change; the hard
+  precondition (inside tmux, unless `-L`) is an operational exit 1 at run
+  time, not a registration condition.
 - **Principle 9: the outcome line is data; there is no chatter.** Success
   prints exactly one stdout line via `cmd.OutOrStdout()` — `Switched to
   existing operator tab.` or `Opened operator tab (window "operator").` —
@@ -824,7 +847,7 @@ The `rk gui` family (`gui.go` + `gui_supervise.go` + `gui_exec.go` + `gui_shot.g
 - **Principle 9: outcome lines and the status document are data; hints are errors.** `on`'s outcome lines (`started (<bin> :N)` / `already running` / the daemon-down and no-backend lines), `off`'s `gui off` confirmation, `restart`'s `restarted (<bin> :N)`, `env`'s two `export` lines, `status`'s human line / `--json` document, `exec --detach`'s `started <pid> on :N` line, `shot`'s absolute PNG path, `launch`'s `started <name> (pid <pid>) on :N` line, `wm --list`'s candidate table (the pickers' `NAME LABEL KIND INSTALLED HINT` derivation), and `wm --list --json`'s `wm_candidates` array are each the verb's one bounded stdout datum (Dataf via the sink, surviving `--quiet`; `--list` is read-only — LookPath only, no settings write, no tmux); a foreground `exec` replaces the process, so the command's own output contract applies. The WM chatter after `on`/`restart` (`  window manager: <wm>` or the two-line bare-display install hint) is `Notef` on stderr, so `--quiet` and scripts keep the one-line datum. The `off` refusal (`re-run with --yes`), the disabled/not-running hints, the macOS refusals, `not found on PATH`, `launch`'s ladder-miss install line, and `aborted` ride stderr with non-zero exits.
 - **Exit-code convention (P4)**: 0 success (including the daemon-down `rk gui on` and every `status` state — state, not verdict), 1 operational (refusals without `--yes` on a non-tty, declined confirms, disabled/daemon-down `restart`, `env`/`exec`/`shot`/`launch` when off or not running, the macOS refusals, an unknown program, a failed or missing screenshot tool, a `launch` ladder miss or start failure), 2 usage (arg-count violations via the family's `usageArgs` re-wrap — root's central wrap loop covers only `rootCmd`'s direct children — including `exec` with no command word and `launch` with a role outside `terminal`/`browser`; `wm`'s `--json` without `--list`, `--list` with a positional argument, and `--list` combined with `--restart`/`--force` go through the CLI-local `usageError`).
 - **The `skill` standard covers the `gui` topic page** — canonical `docs/site/skill/gui.md` (≤150 lines), synced to the embedded copy by `scripts/sync-skill.sh`, drift-guarded and budget-tested by the shared `TestSkillTopics*` tables, and registered as `skillTopics["gui"]` so the `Topics:` help line and `rk skill topics` enumerate it; the page teaches `rk gui launch` (the allowlisted launcher) and the seeded profile directory beside `exec`/`shot`, and the core bundle carries the topic-index line plus one capability row for `rk gui exec <cmd…>` / `rk gui shot [--out f.png]` (gated on the user's `gui.enabled` switch). (bbv1) (2jl3)
-- **readme-extraction: the README and docs/site carry the GUI surface.** The README's `## GUI — the host's desktop in a tile` section (between the boards section and the phone section) links `docs/site/gui.md` naturally, and § Command reference carries a `rk gui` row; `docs/site/gui.md` is the human GUI guide (the boards/notifications guide shape — H1, the absolute back-link to the README, ten sections from *What it is* to *Troubleshooting*) and names only commands present in `rk help-dump`; `docs/site/install.md` § Prerequisites carries the optional-GUI bullet (`tigervnc-standalone-server icewm` on Debian/Ubuntu) with a relative `gui.md` link. Links between `docs/site` pages are relative; anything leaving the published set is an absolute `https://github.com/sahil87/run-kit/blob/main/…` URL. (91px)
+- **readme-extraction: the README and docs/site carry the GUI surface.** The README's `## GUI — the host's desktop in a tile` section (between the boards section and the phone section) links `docs/site/gui.md` naturally, and § Command reference carries a `rk gui` row; `docs/site/gui.md` is the human GUI guide (the boards/notifications guide shape — H1, the absolute back-link to the README, ten sections from *What it is* to *Troubleshooting*) and names only commands present in `rk help-dump`; `docs/site/install.md` § Prerequisites carries the optional-GUI bullet (`tigervnc-standalone-server icewm` on Debian/Ubuntu) with a relative `gui.md` link. Links between `docs/site` pages are relative; anything leaving the published set is an absolute `https://github.com/sahil87/hexokit/blob/main/…` URL. (91px)
 
 The `rk mcp` verb (`mcp.go` — see
 [cli](/run-kit/architecture/cli.md) § CLI Subcommands, `mcp` row; the
@@ -921,6 +944,99 @@ surface measured against the same checks (sjs1):
   `queued:true` meaning; the README command-reference row carries
   `request <template>` (readme-extraction stays closed over the tree).
 
+The `rk operator track` family and `rk operator adopt` (`operator_track.go`,
+`operator_adopt.go` — see [cli](/run-kit/architecture/cli.md) § CLI
+Subcommands, `operator` row, and [operator-state](/run-kit/operator-state.md))
+are measured against the same checks (261111-7iz0-operator-state-engine):
+
+- **help-dump: registered on the existing `operator` parent.** Both register
+  unconditionally on `operatorCmd` with `Short`/`Long` blocks, so the tree walk
+  dumps `operator adopt` and `operator track` with its eight verbs and no
+  help-dump code change or fixture edit is needed; the contract is
+  platform-stable. Help text carries Examples and Exit codes sections and no
+  backticks in flag help (pflag would read them as the flag's metavar).
+- **Principle 9: the verb's result is data, warnings are chatter.** Report
+  lines (`<action> <id>`, `list` rows, the `adopted … skipped …` summary and its
+  per-id lines) are `Dataf` and survive `--quiet`; `--json` emits exactly one
+  envelope document through the shared sink, and adopt's trim warnings are
+  `Notef` chatter on stderr.
+- **Exit-code convention (P4)** — 0 success (adopt's nothing-to-adopt and
+  dry-run included), 1 operational (duplicate id, no such item, state file
+  busy or unreadable, running legacy autopilot queue), 2 usage (the library's
+  `InvalidError` class and flag-shape errors).
+- **The `skill` and README surfaces do not list the verbs** — they are
+  documented through `--help` and `rk help-dump` only.
+
+The `rk operator brief` verb (`operator_brief.go` — see
+[operator-brief](/run-kit/operator-brief.md)) and the `operator` skill topic
+are measured against the same checks (261111-jsg9-operator-run-brief-chat-skill):
+
+- **help-dump: registered on the existing `operator` parent.** `brief`
+  registers unconditionally on `operatorCmd` with a `Long:` block carrying
+  Flags, Examples and Exit codes sections, so the tree walk dumps it with no
+  help-dump code change; the contract is platform-stable.
+- **Principle 9: the brief is the data.** The rendered brief is one `Dataf` on
+  stdout and survives `--quiet`; nothing else is printed on stdout.
+- **Exit-code convention (P4)** — 0 printed (a missing state file included),
+  1 operational (state file unreadable or malformed), 2 usage (invalid `-L`,
+  empty `--changed` id).
+- **The `skill` standard covers an `operator` topic page** — canonical
+  `docs/site/skill/operator.md` (≤150 lines, static-only), synced to the
+  embedded copy by `scripts/sync-skill.sh`, registered as
+  `skillTopics["operator"]`, and drift-guarded and budget-tested by the shared
+  `TestSkillTopics*` tables, so `rk skill topics` and the `Topics:` help line
+  enumerate it; the core bundle `docs/site/skill.md` gains one topic-index
+  line for it and stays ≤150 lines. The page teaches the ledger and brief
+  verbs; the README does not list them.
+
+The `rk operator autopilot` family (`operator_autopilot.go` — see
+[operator-autopilot](/run-kit/operator-autopilot.md)) is measured against the
+same checks (261114-8w1x-operator-autopilot-go):
+
+- **help-dump: platform-stable registration.** `autopilot` registers
+  unconditionally on `operatorCmd` with seven verbs (`queue`, `step`, `stop`,
+  `status`, `rm`, `resume`, `pause`); each `Long:` block carries Flags, Examples and Exit codes
+  sections, `-L/--server` is a persistent flag on the group, and the tree walk
+  dumps it with no help-dump code change. CLI tests pin that the help states
+  exactly what the implementation does (the exit codes, `busy`, which ids `rm`
+  and `resume` accept, what `status` probes).
+- **Principle 9: bounded lists.** Every human list (actions, report lines,
+  escalations, queue items) caps at 20 entries with the exact total, a
+  truncation notice and `--all`; `--json` is always the complete
+  envelope (`{"ok":true,"result":{…}}`) on stdout.
+- **Exit-code convention (P4)** — 0 ok, including a `busy` pass (another
+  autopilot pass holds the server's lock: nothing done, `"busy":true`); 1
+  operational (state file busy or unreadable, a gh lookup or state write
+  failed); 2 usage or invalid input (the library's `InvalidError`, bad
+  `--mode`, an unknown or unremovable `rm`/`resume` id, a refused queue entry).
+- **CLI-only.** The verbs have no MCP policy-table row, and the `skill` and
+  README surfaces do not list them beyond the operator chat topic's queue
+  section.
+
+The `rk operator hooks` group (`operator_hooks.go` — see
+[operator-triggers](/run-kit/operator-triggers.md)) is measured against the same
+checks (261120-xdig-operator-pr-trigger-hooks):
+
+- **help-dump: a visible group with one visible verb.** `hooks` registers
+  unconditionally on `operatorCmd`; `stop` is visible and `serve` / `forward`
+  are `Hidden` (the daemon starts them inside the `rk-gh-hooks` session), so the
+  tree walk dumps `operator hooks` with `stop` alone and no help-dump code
+  change or fixture edit is needed. Each `Long:` block carries Flags, Examples
+  and Exit codes sections, and a CLI test pins that `rk operator hooks --help`
+  lists `stop` and not `serve` / `forward`.
+- **Principle 9: the receipt is data.** `stop`'s per-repo lines are `Dataf` and
+  survive `--quiet`; `--json` emits exactly one envelope document through the
+  shared sink.
+- **Exit-code convention (P4)** — `stop`: 0 session stopped (or absent) and
+  every forwarder hook removed, 1 operational (a hook could not be removed, a
+  probe failed, tmux error), 2 usage. `serve`: 0 stopped by signal, 1 port in
+  use. `forward`: 0 stopped by signal, 2 missing or invalid `--repo` / `--port`.
+- **The `skill` standard covers it in one sentence** — the `operator` topic page
+  (canonical `docs/site/skill/operator.md`, synced to the embedded copy) says PR
+  events arrive as `pr:<nwo>#<n>:<event>` wake reasons when `operator.pr_hooks`
+  lists the repo and the account has admin, and otherwise the clock picks the
+  change up; the page stays within its budget exemption.
+
 #### Scenario: A new subcommand group keeps the help tree platform-stable
 - **GIVEN** the `rk desktop` group on a Linux host
 - **WHEN** `rk desktop install` runs
@@ -979,10 +1095,10 @@ slice + `docs/site/**`), so none 404s on the rendered shll.ai page. The two link
 that would have escaped are absolute:
 - `README.md`'s link to `docs/specs/agent-state.md` (outside the published set) is
   the absolute
-  `https://github.com/sahil87/run-kit/blob/main/docs/specs/agent-state.md`.
+  `https://github.com/sahil87/hexokit/blob/main/docs/specs/agent-state.md`.
 - `docs/site/install.md`'s link to the README anchor (a `..` escape out of
   `docs/site/`) is the absolute
-  `https://github.com/sahil87/run-kit/blob/main/README.md#agent-state--run-kit-agent-setup`.
+  `https://github.com/sahil87/hexokit/blob/main/README.md#agent-state`.
 
 The remaining relative forms are correct and stay relative: README →
 `docs/site/*.md` hub links, and between-`docs/site/` links. A closure sweep over
@@ -1000,11 +1116,9 @@ holds. (nnqu)
 blockquote is
 `> Part of [HexoKit](https://hexokit.com) — see all projects there.`
 and `README.md` line 3 carries it **byte-exact** under the mandated head order
-H1 → blockquote → badges; the H1 reads `HexoKit` with the logo `src` URL
-unchanged, and the badge lines stay pointed at `sahil87/run-kit` (the GitHub
-repo rename is a later rebrand-plan row). Identifiers stay by design:
-`sahil87/tap` formula names, `github.com/sahil87/…` /
-`raw.githubusercontent.com/sahil87/…` URLs, and the constitution's
+H1 → blockquote → badges; the H1 reads `HexoKit`, and the badge lines point at
+the renamed `sahil87/hexokit` repo, as does the logo `src` raw URL.
+Identifiers stay by design: `sahil87/tap` formula names and the constitution's
 `sahil87/shll` canonical-source reference.
 (260718-oa9b-shll-toolkit-rename, 260911-mljj-hexokit-brand-prose)
 
@@ -1183,10 +1297,11 @@ in-place with post-upgrade side effects (daemon restart), works standalone,
 advertises + honors `--skip-brew-update`, exits 0 on success (incl.
 already-up-to-date) and non-zero only on genuine failure, self-updates via brew
 only when brew-installed (the `/Cellar/` gate with a clear non-brew degrade
-message), and satisfies the naming/release clauses (`run-kit` is one string
-across repo / roster / formula leaf / binary; `v{semver}` tags; the tap carries a
-`formula_renames.json` entry mapping the `rk` leaf to `run-kit` — the standard's
-own cited precedent). See [cli](/run-kit/architecture/cli.md) § CLI Subcommands
+message), and satisfies the naming/release clauses (`hexokit` is one string
+across repo / roster / formula leaf / binary, with `rk`/`xk`/`run-kit` as
+symlinked aliases; `v{semver}` tags; the tap's `formula_renames.json` maps the
+`rk` leaf to `run-kit` — the standard's own cited precedent — and `run-kit` to
+`hexokit`). See [cli](/run-kit/architecture/cli.md) § CLI Subcommands
 (`update` row) for the mechanism.
 
 **The umbrella holds the same conformance across all three legs** — `rk
@@ -1210,10 +1325,11 @@ Requirement: A new command surface is checked against help-dump and Principle
 **The code-server third leg is best-effort by design**
 (260813-oid2-own-code-server-install); mechanism in
 [cli](/run-kit/architecture/cli.md) § CLI Subcommands, `update` row. It
-runs **only when `~/.rk/code-server-bin` exists** — the ownership gate, the
+runs **only when the managed install root exists** — `apphome.CodeServerBinDir()`,
+`<state>/code-server/bin` where `<state>` is `${XDG_STATE_HOME:-~/.local/state}/hexokit/` — the ownership gate, the
 mirror of the standard's "self-update only when brew-installed" clause; a
 user-managed PATH install is never touched, and no managed dir is a silent
-skip. It shares `runCodeServerUpdateFlow` with `rk code-server update`
+skip. (3ht0) It shares `runCodeServerUpdateFlow` with `rk code-server update`
 in-process (no subprocess self-call): install the latest digest-verified
 release, then kill and respawn the `rk-code-server` session on a version
 change so the flipped `current` symlink takes effect (the daemon restart
@@ -1274,7 +1390,7 @@ only says a bounded caller "should also consider" it, and the generous bound +
 `SIGTERM` already satisfies the SHOULD (trivially addable later if wanted).
 
 #### Scenario: A mid-transaction stall terminates gracefully, never mid-swap
-- **GIVEN** a `brew upgrade sahil87/tap/run-kit` that stalls past its bound on an
+- **GIVEN** a `brew upgrade sahil87/tap/hexokit` that stalls past its bound on an
   un-timed `api.github.com` call
 - **WHEN** the (30-minute) context finally expires
 - **THEN** brew receives a trappable `SIGTERM` (not `SIGKILL`) and a 30s grace
@@ -1284,8 +1400,12 @@ only says a bounded caller "should also consider" it, and the generous bound +
 
 ### version — PASS
 `--version` exits 0 with the version token on the first non-empty line
-(`run-kit version vX.Y.Z`, cobra's default template — the RECOMMENDED canonical
+(`hexokit version vX.Y.Z`, cobra's default template — the RECOMMENDED canonical
 shape, satisfying `versionPrefixRE`), responds within 2s with no network I/O
+The version line's first word is the root command name `hexokit`, which is
+also the formula (`sahil87/tap/hexokit`) and shll roster name — and the
+standard's parse is `<word> version <rest>`, so shll's probes do not depend on
+that word anyway (260911-mvuv-hexokit-brand-surfaces).
 (pure local ldflags string), and the on-PATH binary name equals the tool name.
 The release-shape path is unit-pinned: `TestDisplayVersion` in `root_test.go`
 covers `displayVersion`'s three input shapes — `"1.2.3" → "v1.2.3"` (the release
@@ -1319,34 +1439,44 @@ run-kit's install *documentation* — `README.md` and `docs/site/`, the pages th
 shll.ai site extracts — MUST NOT carry per-formula `brew install sahil87/tap/…`
 install instructions, and MUST NOT reference the retired `sahil87/tap/all`
 meta-formula. Install guidance points to the centralized hexokit.com bootstrap
-(`curl -fsSL https://hexokit.com/install | sh`, subset `sh -s -- run-kit`) and,
-for sibling-tool prerequisites, `shll install <tool>` + a https://shll.ai link.
-(260720-ec6i-install-docs-policy-b, 260911-mljj-hexokit-brand-prose)
+(the bare `curl -fsSL https://hexokit.com/install | sh`, which installs the
+full toolkit; minimal subset `sh -s -- hexokit`, documented once) and, for
+sibling-tool prerequisites, `shll install <tool>` + a https://shll.ai link.
+The desktop shell's install suggestions (recover page not-installed
+`installCommand`, welcome page local hint) carry the same bare one-liner.
+(260720-ec6i-install-docs-policy-b, 260911-mljj-hexokit-brand-prose,
+261202-jb4o-install-docs-bare-one-liner)
 
 ### install-composition — Policy B (docs half) PASS
 The docs half passes: `README.md` and `docs/site/` carry **no per-formula
 `brew install sahil87/tap/…` install instruction**. The audit grep
 (`grep -rn -iE 'brew install|sahil87/tap' README.md docs/site/`) is a screen, not
-a zero-hit assertion — it also matches the README's
-**`rk`→`run-kit` formula-rename note** (`README.md:40`), which explains how to
-clear a keg stranded under the old formula name. That is migration
-troubleshooting, not install guidance, and it is deliberately kept; every hit the
-grep produces must be classified, and today the rename note is the only one. The
+a zero-hit assertion — it also matches `docs/site/install.md`'s
+**formula-rename note** ("Coming from an older formula name?" — `rk` → `run-kit`
+→ `hexokit`), which explains how to clear a keg stranded under an old formula
+name, and the Linux `brew install tmux` prerequisite line. The first is migration
+troubleshooting and the second a third-party prerequisite, not per-formula
+install guidance, and both are deliberately kept; every hit the grep produces
+must be classified, and today those two are the only ones. The
 install guidance matches the wording in the conformant sibling READMEs
 (wt/hop/idea/tu):
 
 - **`README.md`** — the Install section carries the centralized
   `curl -fsSL https://hexokit.com/install | sh` one-liner and no per-formula
-  escape hatch; the Quick-start `wt`-prereq fragment and the
-  Troubleshooting *"wt not found"* entry both point at `shll install wt` + a
-  https://shll.ai link. The Troubleshooting entry earns its place: it is
-  doc-carried install guidance, not the Policy-A binary hint.
+  escape hatch, plus the agent-CLI ordering sentence (install the agent CLI
+  first, or run `rk agent setup` after). The Troubleshooting *"wt not found"*
+  entry addresses a minimal HexoKit-only install and points at `shll install
+  wt`, the bare one-liner, and a https://shll.ai link. The Troubleshooting entry
+  earns its place: it is doc-carried install guidance, not the Policy-A binary
+  hint.
 - **`docs/site/install.md`** — the Install lead-in names the bootstrap and
-  carries the curl block (`curl -fsSL https://hexokit.com/install | sh -s --
-  run-kit` — the hexokit.com host per Policy B; the `run-kit` tool argument is
-  the roster name and stays) plus the PATH sentence; the
-  Prerequisites `wt` bullet points at the full-toolkit shll.ai link + `shll
-  install wt`. The heading
+  carries the bare curl block (`curl -fsSL https://hexokit.com/install | sh` —
+  the whole toolkit, the hexokit.com host per Policy B), the PATH/alias
+  sentence, the single mention of the minimal `sh -s -- hexokit` option, and
+  the agent-CLI ordering sentence; no "then run `shll install`" step. The
+  Desktop app Linux block starts from the same bare one-liner before `rk
+  desktop install`, and the Prerequisites `wt` bullet points at the shll.ai
+  link + `shll install wt` for a minimal install. The heading
   structure is load-bearing — shll.ai extraction anchors key on it.
 - **No `sahil87/tap/all` reference** in `README.md` or `docs/site/` — the
   standard's Precedent states the meta-formula "is retired in favor of
@@ -1362,15 +1492,16 @@ behavior/pointer/history, not install instructions — outside Policy B's reach.
 #### Scenario: An audit grep over the install docs finds no per-formula brew instruction
 - **GIVEN** `README.md` + `docs/site/`
 - **WHEN** `grep -rn -iE 'brew install|sahil87/tap' README.md docs/site/` runs
-- **THEN** its only hit is the `README.md` formula-rename troubleshooting note
-  (migration guidance, deliberately kept) — no per-formula install instruction and
+- **THEN** its only hits are the `docs/site/install.md` formula-rename
+  troubleshooting note (migration guidance, deliberately kept) and the
+  `brew install tmux` prerequisite — no per-formula install instruction and
   no `sahil87/tap/all` reference; install guidance points to the hexokit.com
   bootstrap + `shll install <tool>`
 - **AND** the desktop-app install section introduces no new hit — it leads with
   `run-kit desktop install` and its manual fallback is a GitHub Releases download,
   never a brew formula (260730-pl4v-rk-desktop-install)
 - **AND** the Policy-A binary hint in `app/backend/cmd/rk/upgrade.go` still prints
-  `brew install sahil87/tap/run-kit` on a non-brew install — conformant binary
+  `brew install sahil87/tap/hexokit` on a non-brew install — conformant binary
   output (Policy A mandates the hint there; Policy B binds docs only)
 
 ### install-composition — Policy A (binary half) PASS
@@ -1380,7 +1511,7 @@ folder's `conformance-report.md`, lifted into the PR body per the
 report-lives-in-PR-body convention. All three checklist items of the standard's
 "Verifying conformance" section hold:
 
-- **Formula**: `sahil87/tap/run-kit` declares zero `depends_on` of any class
+- **Formula**: `sahil87/tap/hexokit` declares zero `depends_on` of any class
   (`brew info --json=v2` + tap source). The formula's only `depends_on` text is
   a comment explaining two deliberate non-declarations — code-server (rk manages
   its own digest-verified install; brew's formula is deprecated/pinned) and tmux
@@ -1399,7 +1530,7 @@ report-lives-in-PR-body convention. All three checklist items of the standard's
   crash-capable sibling path exists**; the standard's failure mode (one tool's
   absence crashing another) occurs nowhere.
 - **Hints**: the non-brew self-install hint (`cmd/rk/upgrade.go`,
-  `brew install sahil87/tap/run-kit`; HTTP twin in `api/update.go`'s 409 body)
+  `brew install sahil87/tap/hexokit`; HTTP twin in `api/update.go`'s 409 body)
   is live-verified conformant. Two hint strings fall short of the standard's
   actionable shape (`<tool> is not installed. Install it: brew install
   sahil87/tap/<tool>`) and are deferred as backlog `[gq7f]`: riff's wt-absent
@@ -1413,7 +1544,7 @@ report-lives-in-PR-body convention. All three checklist items of the standard's
   `run-kit riff: wt not found on PATH (required companion tool — see
   https://github.com/sahil87/wt)` (hint-shape alignment deferred to `[gq7f]`)
 - **AND GIVEN** a non-Homebrew `bin/rk`, `rk update` prints the manual-update
-  guidance ending `brew install sahil87/tap/run-kit` and exits 0 (a leg skip,
+  guidance ending `brew install sahil87/tap/hexokit` and exits 0 (a leg skip,
   not a failure)
 
 ## Design Decisions
@@ -1528,7 +1659,7 @@ replicate ever more cobra internals to reproduce what `Args: nil` gives for free
 **Why**: both the CLI `os.Exit` wrapper and the HTTP `riffStatusForError` map key
 on the **constant identity** (`ExitValidation` → 400), never the literal value, so
 the value swap propagates to every consumer with zero mapping edits — the HTTP
-`400` for an unknown preset is unchanged. A locking test (`TestRiffExitClassMapping`)
+`400` for an unknown riff preset is unchanged. A locking test (`TestRiffExitClassMapping`)
 pins the new numeric values so a future accidental re-swap is caught.
 **Rejected**: leaving riff's codes inverted (permanent P4 nonconformance for the
 one command already using explicit codes); adding a numeric translation layer at
@@ -1555,7 +1686,7 @@ every Environment value is derivable by the agent directly (`$TMUX_PANE`, `tmux
 display-message`, env-backed config), so the command was pure duplication once the
 topic page existed. The one derivation that earns a stable command seam is the
 server URL → **`rk url`** (a resolver over explicit `RK_HOST`/`RK_PORT` env →
-the pane server's `@rk_srv_origin` tmux option → the `127.0.0.1:3000` default, so
+the pane server's `@rk_srv_origin` tmux option → the `127.0.0.1:6123` default, so
 it stays accurate on non-default deployments where panes carry no `RK_*` env;
 ecosystem precedent
 `gh browse --no-browser` / `docker port` / `minikube service --url`), which also
@@ -1589,3 +1720,9 @@ emitted; marker blocks preserve user content byte-exactly) and JSON-merging into
 a foreign copilot file (its hooks dir is one-file-per-source — whole-file
 ownership is the native shape).
 *Introduced by*: `260908-nnqu-fix-agent-neutral-detection`
+
+### `rk skill operator` is exempt from the ≤150-line topic budget
+**Decision**: `TestSkillTopicsWithinLineBudget` skips topics in `skillTopicsOverBudget` — only `operator`. Every other page keeps the budget and the drift guards.
+**Why**: The operator topic is a chat's full operating manual, loaded once per operator session and never aggregated into other agents' context — the standard's cost argument ("every line taxes every conversation that pulls it") does not hold for it, and the budget had cut the plan-execution and status behaviours out of the chat. The `skill` standard in the shll repo needs a matching one-line exemption.
+**Rejected**: raising the budget for every topic (the cost argument holds for the others); a second topic to hold the overflow (the chat's core job would need two pulls).
+*Introduced by*: PR #1148 (direct change, no fab intake)

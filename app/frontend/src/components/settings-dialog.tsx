@@ -2,7 +2,9 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import { useMatches } from "@tanstack/react-router";
 import { Dialog } from "@/components/dialog";
 import { Tip, TipGroup } from "@/components/tip";
-import { SwatchPopover } from "@/components/swatch-popover";
+import { HostColorControl } from "@/components/settings-host-color";
+import { SettingsStripPrefs } from "@/components/settings-strip-prefs";
+import { DaemonAutostartRow } from "@/components/settings-autostart-row";
 import {
   SettingsShortcutsPanel,
   type MacroPaletteTarget,
@@ -10,7 +12,6 @@ import {
 import { useSettingsDialog, type SettingsTab } from "@/contexts/settings-dialog-context";
 import { useGuiOffRequest } from "@/contexts/gui-off-context";
 import { useInstanceName } from "@/contexts/instance-name-context";
-import { useInstanceAccent } from "@/contexts/instance-accent-context";
 import { useSessionContext } from "@/contexts/session-context";
 import { usePaletteActions } from "@/contexts/palette-actions-context";
 import { useChromeState, useChromeDispatch, TERMINAL_FONT_BOUNDS } from "@/contexts/chrome-context";
@@ -20,32 +21,37 @@ import { NOTIFICATIONS_HELP_URL } from "@/components/global-chrome";
 import { ThemePickerList } from "@/components/theme-picker-list";
 import { getRiffPresets } from "@/api/client";
 import {
-  CONSOLE_OPACITY_MAX,
-  CONSOLE_OPACITY_MIN,
-  useConsoleOpacity,
-} from "@/lib/operator-console";
+  QUAKE_OPACITY_MAX,
+  QUAKE_OPACITY_MIN,
+  useQuakeOpacity,
+} from "@/lib/quake-terminal";
 import { isMacroActionId } from "@/lib/macros";
 import { isShell } from "@/lib/shell";
 import { useSettingsRegistry, type SettingsRegistry } from "@/components/settings-registry-seam";
-import { SettingsAllPanel, BoolToggle } from "@/components/settings-all-panel";
+import { SettingsAllPanel, BoolToggle, CopyValueButton } from "@/components/settings-all-panel";
+import { mcpEndpointUrl } from "@/lib/mcp-endpoint";
 import { controlClass } from "@/components/control";
 import {
   useTextSettingDraft,
   textSettingInputClass,
   TextSettingError,
   ScopeHeading,
+  PreferenceRow,
 } from "@/components/text-setting-core";
+import { SettingsAgentsPanel } from "@/components/settings-agents-panel";
+import { OpenAIMCPSettingsRows } from "@/components/settings-openai-mcp";
 
 /**
  * VS Code-style settings dialog (260723-o7q8; desktop preference-pane layout
  * 260724-6j1v; TABBED in 260818-bncw), rendered ONCE in `AppLayout` so it
  * exists on every page — server routes, terminals, boards, and the host page.
  *
- * Three topic tabs — **General** (instance name, SSH host, notifications),
- * **Appearance** (theme pair, accent color, terminal font size), **Shortcuts**
- * (the ported shortcuts-overlay body, `SettingsShortcutsPanel`) — each keeping
+ * Four topic tabs — **General** (instance name, SSH host, MCP endpoint, notifications),
+ * **Appearance** (theme pair, host color, desktop-app strip prefs, terminal font size), **Agents**
+ * (gig's agent presets via the gig CLI and fab-kit's dispatch settings via the fab CLI, `SettingsAgentsPanel`),
+ * **Shortcuts** (the ported shortcuts-overlay body, `SettingsShortcutsPanel`) — each keeping
  * the persistence-scope `ScopeHeading` groups inside the tab (both General and
- * Appearance mix This host / This device). The tab list is ONE
+ * Appearance mix This host / This app / This device). The tab list is ONE
  * `role="tablist"` markup with roving-tabindex arrow-key nav: a vertical left
  * rail at ≥480px, a horizontal scrollable strip under the title below (the
  * `min-[480px]:` variant — ONE code path, no mobile fork). The dialog rides
@@ -53,8 +59,8 @@ import {
  * the short General tab and the tall Shortcuts tab; each tab panel owns its
  * own internal scroll.
  *
- * Controls REUSE the existing models rather than rebuilding them: the accent
- * picker is the HOST-panel `SwatchPopover` + descriptor model, the theme pair
+ * Controls REUSE the existing models rather than rebuilding them: the host
+ * color picker shares the HOST-panel's Host color hue set and descriptor model, the theme pair
  * drives the existing `setTheme()` wiring, the font stepper is the shared
  * `ChromeContext` control, and the Notifications block is
  * `usePushSubscription`. Open/close/tab state lives in
@@ -68,44 +74,6 @@ import {
  *  `text-setting-core.tsx` (shared with the All-settings panel); re-exported
  *  here for the dialog's historical import sites. */
 export { ScopeHeading } from "@/components/text-setting-core";
-
-/**
- * One preference row (6j1v): label column left (label + optional small
- * sublabel hint underneath), control column right. `min-[480px]:` gates the
- * two-column grid — below it the row stacks label-above-control (today's
- * phone layout) from the same markup. `htmlFor` renders the label as a real
- * `<label>` bound to the row's input; rows whose control has its own labeled
- * elements (theme selects, steppers) pass none.
- */
-function PreferenceRow({
-  label,
-  sublabel,
-  htmlFor,
-  children,
-}: {
-  label: string;
-  sublabel?: string;
-  htmlFor?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="grid grid-cols-1 min-[480px]:grid-cols-[190px_1fr] gap-x-6 gap-y-1.5 py-2.5 items-start">
-      <div className="min-[480px]:pt-1">
-        {htmlFor ? (
-          <label htmlFor={htmlFor} className="block text-xs text-text-primary">
-            {label}
-          </label>
-        ) : (
-          <p className="text-xs text-text-primary">{label}</p>
-        )}
-        {sublabel && (
-          <p className="text-[10px] text-text-secondary mt-0.5 leading-relaxed">{sublabel}</p>
-        )}
-      </div>
-      <div className="min-w-0">{children}</div>
-    </div>
-  );
-}
 
 /**
  * A labeled text setting committed on Enter/blur (the window-rename
@@ -198,65 +166,25 @@ function ThemePairControl() {
   );
 }
 
-/** Instance accent color: the HOST-panel picker's descriptor model on a
- *  dialog-local anchor. Color-only `SwatchPopover` (its Clear row clears). */
-function AccentColorControl() {
-  const { color, isExplicit, stripeHex, setColor } = useInstanceAccent();
-  const [showPicker, setShowPicker] = useState(false);
-
-  return (
-    <PreferenceRow label="Accent color">
-      <div className="relative">
-        <Tip label="Set instance color">
-          <button
-            type="button"
-            onClick={() => setShowPicker((v) => !v)}
-            aria-label="Set instance color"
-            aria-expanded={showPicker}
-            className="flex items-center gap-2 px-2 py-1 border border-border rounded text-xs text-text-primary hover:border-text-secondary transition-colors"
-          >
-            <span
-              aria-hidden="true"
-              className="inline-block w-3.5 h-3.5 rounded-sm border border-border"
-              style={stripeHex ? { backgroundColor: stripeHex } : undefined}
-            />
-            {stripeHex ? "Change…" : "None — choose…"}
-          </button>
-        </Tip>
-        {showPicker && (
-          <div className="absolute left-0 top-full mt-1 z-50">
-            <SwatchPopover
-              selectedColor={isExplicit && color != null ? color : undefined}
-              // Selection does NOT close (the picker's dismissal contract).
-              onSelect={(c) => setColor(c)}
-              onClose={() => setShowPicker(false)}
-            />
-          </div>
-        )}
-      </div>
-    </PreferenceRow>
-  );
-}
-
-/** Operator console opacity: the desktop drawer's glass background. A
+/** Quake terminal opacity: the desktop drawer's glass background. A
  *  per-viewer localStorage resident like the terminal font — NOT a registry
  *  key (the registry is per-instance daemon config; glass is per-eye). The
  *  slider honors the 0.5–1.0 clamp; 100% disables the backdrop blur
- *  entirely. The open console reflects changes live via the store's pub/sub. */
-function ConsoleOpacityControl() {
-  const [opacity, setOpacity] = useConsoleOpacity();
+ *  entirely. The open quake terminal reflects changes live via the store's pub/sub. */
+function QuakeOpacityControl() {
+  const [opacity, setOpacity] = useQuakeOpacity();
   return (
     <PreferenceRow
-      label="Operator console opacity"
-      sublabel="Desktop console drawer background; 100% turns off the blur"
-      htmlFor="settings-console-opacity"
+      label="Quake terminal opacity"
+      sublabel="Desktop quake terminal background; 100% turns off the blur"
+      htmlFor="settings-quake-opacity"
     >
       <div className="flex items-center gap-2">
         <input
-          id="settings-console-opacity"
+          id="settings-quake-opacity"
           type="range"
-          min={CONSOLE_OPACITY_MIN}
-          max={CONSOLE_OPACITY_MAX}
+          min={QUAKE_OPACITY_MIN}
+          max={QUAKE_OPACITY_MAX}
           step={0.05}
           value={opacity}
           onChange={(e) => setOpacity(Number(e.target.value))}
@@ -404,6 +332,7 @@ function NotificationsControl() {
 const SETTINGS_TABS: { id: SettingsTab; label: string }[] = [
   { id: "general", label: "General" },
   { id: "appearance", label: "Appearance" },
+  { id: "agents", label: "Agents" },
   { id: "shortcuts", label: "Shortcuts" },
   { id: "all", label: "All settings" },
 ];
@@ -518,6 +447,7 @@ function SettingsDialogBody({ onClose }: { onClose: () => void }) {
                   />
                 )}
                 {active && t.id === "appearance" && <AppearancePanel />}
+                {active && t.id === "agents" && <AgentsTabPanel />}
                 {active && t.id === "all" && <SettingsAllPanel registry={registry} />}
                 {active && t.id === "shortcuts" && <ShortcutsTabPanel />}
               </div>
@@ -526,6 +456,25 @@ function SettingsDialogBody({ onClose }: { onClose: () => void }) {
         </div>
       </TipGroup>
     </Dialog>
+  );
+}
+
+/** Read-only: the MCP streamable-HTTP endpoint as this browser reaches the
+ *  daemon (display-only — no registry key behind it). */
+function McpEndpointRow() {
+  const url = mcpEndpointUrl();
+  return (
+    <PreferenceRow
+      label="MCP endpoint"
+      sublabel="For MCP clients on your tailnet (Claude Code). Claude Desktop uses ssh <host> rk mcp instead."
+    >
+      <div className="flex items-start gap-2 min-[480px]:pt-0.5">
+        <code data-testid="settings-mcp-endpoint" className="min-w-0 break-all text-xs text-text-primary pt-1">
+          {url}
+        </code>
+        <CopyValueButton value={url} label="Copy MCP endpoint" />
+      </div>
+    </PreferenceRow>
   );
 }
 
@@ -541,6 +490,7 @@ function GeneralPanel({
   const sshHostValue = registry.settingValue("ssh_host");
   const sshHost = typeof sshHostValue === "string" ? sshHostValue : "";
   const autoNameEntry = registry.entries.find((e) => e.key === "auto_name");
+  const easterEggsEntry = registry.entries.find((e) => e.key === "easter_eggs");
   return (
     <>
       <section aria-label="This host settings">
@@ -563,6 +513,9 @@ function GeneralPanel({
             hint="Used verbatim in editor deeplinks; empty derives user@hostname"
             commit={(trimmed) => registry.commitSetting("ssh_host", trimmed === "" ? null : trimmed)}
           />
+          <McpEndpointRow />
+          <DaemonAutostartRow />
+          <OpenAIMCPSettingsRows registry={registry} />
           <PreferenceRow
             label="Auto-name tabs"
             sublabel={autoNameEntry?.description}
@@ -573,6 +526,20 @@ function GeneralPanel({
               label="Auto-name tabs"
               on={registry.settingValue("auto_name") === true}
               commit={(on) => registry.commitSetting("auto_name", on)}
+            />
+          </PreferenceRow>
+          <PreferenceRow
+            label="Easter eggs"
+            sublabel={easterEggsEntry?.description}
+            htmlFor="settings-easter-eggs"
+          >
+            {/* `!== false` reads ON before the fetch resolves and when the key
+                is absent — the registry default is on. */}
+            <BoolToggle
+              id="settings-easter-eggs"
+              label="Easter eggs"
+              on={registry.settingValue("easter_eggs") !== false}
+              commit={(on) => registry.commitSetting("easter_eggs", on)}
             />
           </PreferenceRow>
         </div>
@@ -595,19 +562,28 @@ function AppearancePanel() {
         <ScopeHeading label="This host" hint="stored on this instance, shared by every device" />
         <div className="divide-y divide-border/40">
           <ThemePairControl />
-          <AccentColorControl />
+          <HostColorControl />
         </div>
       </section>
+
+      <SettingsStripPrefs />
 
       <section aria-label="This device settings" className="mt-4">
         <ScopeHeading label="This device" hint="stored in this browser only" />
         <div className="divide-y divide-border/40">
           <TerminalFontControl />
-          <ConsoleOpacityControl />
+          <QuakeOpacityControl />
         </div>
       </section>
     </>
   );
+}
+
+/** The Agents tab, fed the streamed servers and sessions its preset usage notes
+ *  read. */
+function AgentsTabPanel() {
+  const { servers, sessionsByServer } = useSessionContext();
+  return <SettingsAgentsPanel servers={servers} sessionsByServer={sessionsByServer} />;
 }
 
 /** The Shortcuts tab — the retired shortcuts-overlay's body plus the per-open
@@ -665,7 +641,7 @@ function ShortcutsTabPanel() {
     let cancelled = false;
     getRiffPresets(server, sessionName)
       .then((data) => {
-        if (!cancelled) setRiffPresetNames(data.presets.map((p) => p.name));
+        if (!cancelled) setRiffPresetNames(data.riffPresets.map((p) => p.name));
       })
       .catch(() => {
         if (!cancelled) setRiffPresetNames(null);

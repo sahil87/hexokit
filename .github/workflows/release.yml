@@ -164,13 +164,13 @@ jobs:
             -e "s/SHA_DARWIN_AMD64/${sha_darwin_amd64}/" \
             -e "s/SHA_LINUX_ARM64/${sha_linux_arm64}/" \
             -e "s/SHA_LINUX_AMD64/${sha_linux_amd64}/" \
-            .github/formula-template.rb > /tmp/homebrew-tap/Formula/run-kit.rb
+            .github/formula-template.rb > /tmp/homebrew-tap/Formula/hexokit.rb
 
           cd /tmp/homebrew-tap
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add Formula/run-kit.rb
-          git commit -m "run-kit ${version}"
+          git add Formula/hexokit.rb
+          git commit -m "hexokit ${version}"
           git push
 
   desktop-macos:
@@ -238,7 +238,7 @@ jobs:
         run: cd app/desktop && pnpm run compile
 
       # No signing on Linux — no codesign gate here (mac-only invariant).
-      - name: Build Linux packages (AppImage + deb, x64 + arm64)
+      - name: Build Linux packages (AppImage, x64 + arm64)
         run: |
           cd app/desktop
           pnpm exec electron-builder --linux --publish never \
@@ -249,7 +249,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release upload "${{ needs.release.outputs.tag }}" \
-            app/desktop/release/*.AppImage app/desktop/release/*.deb --clobber
+            app/desktop/release/*.AppImage --clobber
 
   desktop-windows:
     needs: release

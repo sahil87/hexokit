@@ -1,0 +1,23 @@
+{
+  "steps": [
+    { "step": 1, "name": "light" },
+    { "step": 2, "name": "mid-light" },
+    { "step": 3, "name": "mid-dark" },
+    { "step": 4, "name": "dark" }
+  ],
+  "hues": [
+    { "name": "red", "cells": ["#fdc2a5", "#fd8079", "#da534f", "#b02a2d"] },
+    { "name": "orange", "cells": ["#fec674", "#fa8927", "#ca6800", "#954d0c"] },
+    { "name": "amber", "cells": ["#e4d530", "#d5a21b", "#a87f09", "#7e5e02"] },
+    { "name": "lime", "cells": ["#90ec7e", "#9eb919", "#7c9206", "#5b6c00"] },
+    { "name": "green", "cells": ["#40f3b0", "#47c86e", "#03a14a", "#107737"] },
+    { "name": "teal", "cells": ["#02f1d9", "#22c4b5", "#0e9b8f", "#04736a"] },
+    { "name": "cyan", "cells": ["#0fecff", "#23bedc", "#0f96ae", "#056f82"] },
+    { "name": "blue", "cells": ["#92ddfe", "#61b0fe", "#1289e7", "#0765ae"] },
+    { "name": "violet", "cells": ["#bcd1fe", "#98a2fd", "#7177ea", "#5152c1"] },
+    { "name": "purple", "cells": ["#dfc3ff", "#c38efc", "#9e66d7", "#7a41af"] },
+    { "name": "magenta", "cells": ["#feb6eb", "#ea7dd5", "#c158ae", "#9a3289"] },
+    { "name": "rose", "cells": ["#ffbcc9", "#fc7a9d", "#d55078", "#ac2856"] },
+    { "name": "slate", "cells": ["#c7d2de", "#a2acb7", "#7d8792", "#5b646f"] }
+  ]
+}

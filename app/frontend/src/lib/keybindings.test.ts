@@ -19,8 +19,10 @@ import {
   readStoredOverrides,
   resolveBindings,
   scopesOverlap,
+  isHostCycleChord,
   shouldRefuseTerminalChord,
   shouldSuppressChord,
+  focusIsEngaged,
   withShortcutHints,
   writeStoredOverrides,
   type BindingHost,
@@ -78,11 +80,12 @@ describe("DEFAULT_BINDINGS integrity", () => {
       "go-back": "BracketLeft",
       "go-forward": "BracketRight",
       "agent-next-waiting": "KeyA",
-      "host-menu-open": "KeyH",
+      "host-strip-focus": "KeyH",
+      "host-menu-open": "",
       "shortcuts-overlay": "Slash",
       "settings-open": "Comma",
       "sidebar-toggle": "KeyB",
-      "operator-console": "KeyJ",
+      "quake-terminal": "KeyJ",
       "tty-toggle": "Digit1",
       "code-toggle": "Digit2",
       "web-toggle": "Digit3",
@@ -90,6 +93,8 @@ describe("DEFAULT_BINDINGS integrity", () => {
       "zen-toggle": "Enter",
       "focus-hop": "Backquote",
       "terminal-find": "KeyF",
+      "gui-capture-toggle": "KeyG",
+      "web-capture-toggle": "KeyG",
     });
   });
 
@@ -104,7 +109,7 @@ describe("DEFAULT_BINDINGS integrity", () => {
       macTier: "cmd",
       scope: "global",
       kind: "builtin",
-      label: "Compose text",
+      label: "Compose",
       description: "toggle the compose strip",
       mapLabel: "compose",
       ignoreInputs: true,
@@ -283,7 +288,7 @@ describe("DEFAULT_BINDINGS integrity", () => {
     });
   });
 
-  it("surface digits: tty/code/web on Digit1/2/3 — ⌘ on mac, ⇧Ctrl on Win/Linux; KeyJ reclaimed by operator-console", () => {
+  it("surface digits: tty/code/web on Digit1/2/3 — ⌘ on mac, ⇧Ctrl on Win/Linux; KeyJ reclaimed by quake-terminal", () => {
     const def = DEFAULT_BINDINGS.find((b) => b.actionId === "code-toggle");
     // Full-row equality: the recoded row keeps its shape, code aside.
     expect(def).toEqual({
@@ -298,26 +303,26 @@ describe("DEFAULT_BINDINGS integrity", () => {
       mapLabel: "code",
       ignoreInputs: true,
     });
-    // KeyJ belongs to exactly one row — operator-console's default (the
+    // KeyJ belongs to exactly one row — quake-terminal's default (the
     // sidebar-toggle class: ⇧Ctrl+J base, ⌘J mac demotion, global,
     // ignoreInputs).
-    expect(DEFAULT_BINDINGS.find((b) => b.actionId === "operator-console")).toEqual({
-      actionId: "operator-console",
+    expect(DEFAULT_BINDINGS.find((b) => b.actionId === "quake-terminal")).toEqual({
+      actionId: "quake-terminal",
       code: "KeyJ",
       tier: "shifted",
       macTier: "cmd",
       scope: "global",
       kind: "builtin",
-      label: "Operator console",
-      description: "toggle the operator console (open+focus ⇄ closed)",
-      mapLabel: "operator",
+      label: "Quake terminal",
+      description: "toggle the quake terminal (open+focus ⇄ closed)",
+      mapLabel: "quake",
       ignoreInputs: true,
     });
     expect(
       DEFAULT_BINDINGS.filter((b) => b.code === "KeyJ" || b.macCode === "KeyJ").map(
         (b) => b.actionId,
       ),
-    ).toEqual(["operator-console"]);
+    ).toEqual(["quake-terminal"]);
     for (const [id, code, mapLabel] of [
       ["tty-toggle", "Digit1", "tty"],
       ["web-toggle", "Digit3", "web"],
@@ -410,7 +415,7 @@ describe("DEFAULT_BINDINGS integrity", () => {
         (b) => b.actionId,
       ),
     ).toEqual(["gui-toggle"]);
-    // Dispatch: KeyJ resolves to operator-console on every host — ⌘J on both
+    // Dispatch: KeyJ resolves to quake-terminal on every host — ⌘J on both
     // mac hosts (the cmd-tier demotion; no browser claim on ⌘J), ⇧Ctrl+J on
     // win/linux, where plain Ctrl+J stays with the pane (readline). On mac the
     // demotion moves the default off the shifted tier, so ⇧⌘J matches nothing.
@@ -419,13 +424,13 @@ describe("DEFAULT_BINDINGS integrity", () => {
         findMatches(chord({ code: "KeyJ", shiftKey: true, ctrlKey: true }), resolved(host)).map(
           (b) => b.actionId,
         ),
-      ).toEqual(["operator-console"]);
+      ).toEqual(["quake-terminal"]);
       expect(findMatches(chord({ code: "KeyJ", ctrlKey: true }), resolved(host))).toEqual([]);
     }
     for (const host of [SHELL_MAC, BROWSER_MAC]) {
       expect(
         findMatches(chord({ code: "KeyJ", metaKey: true }), resolved(host)).map((b) => b.actionId),
-      ).toEqual(["operator-console"]);
+      ).toEqual(["quake-terminal"]);
       expect(
         findMatches(chord({ code: "KeyJ", metaKey: true, shiftKey: true }), resolved(host)),
       ).toEqual([]);
@@ -574,30 +579,41 @@ describe("DEFAULT_BINDINGS integrity", () => {
     }
   });
 
-  it("host-menu-open: ⇧⌘H/⇧Ctrl+H — shifted KeyH everywhere, global, no mac refinement", () => {
-    const def = DEFAULT_BINDINGS.find((b) => b.actionId === "host-menu-open");
+  it("host-strip-focus: ⇧⌘H/⇧Ctrl+H — shifted KeyH everywhere, global, no mac refinement", () => {
+    const def = DEFAULT_BINDINGS.find((b) => b.actionId === "host-strip-focus");
     // Full-row equality: the no-refinement shape is a do-not-move constraint —
     // ⌘H is the mac shell's hide accelerator and the mac-browser system
     // hide claim, so the chord must stay on the shifted tier on mac.
     expect(def).toEqual({
-      actionId: "host-menu-open",
+      actionId: "host-strip-focus",
       code: "KeyH",
       tier: "shifted",
       scope: "global",
       kind: "builtin",
-      label: "Host switcher",
-      description: "open the hosts menu",
+      label: "Focus host squares",
+      description: "move focus to the titlebar host squares",
       mapLabel: "hosts",
     });
     // Shifted KeyH carries no claim in any host, so the binding resolves
     // enabled everywhere (the handler-presence gate — the strip's shell-only
     // mount — is what keeps the chord inert in browsers, not a reservation).
     for (const host of ALL_HOSTS) {
-      expect(byId(resolved(host), "host-menu-open")).toMatchObject({
+      expect(byId(resolved(host), "host-strip-focus")).toMatchObject({
         code: "KeyH",
         tier: "shifted",
         enabled: true,
         isDefault: true,
+      });
+    }
+  });
+
+  it("host-menu-open: keyless default on every host (palette-only until the user binds it)", () => {
+    const def = DEFAULT_BINDINGS.find((b) => b.actionId === "host-menu-open");
+    expect(def).toMatchObject({ actionId: "host-menu-open", code: "", kind: "builtin" });
+    for (const host of ALL_HOSTS) {
+      expect(byId(resolved(host), "host-menu-open")).toMatchObject({
+        enabled: false,
+        disabledReason: "user",
       });
     }
   });
@@ -617,6 +633,7 @@ describe("DEFAULT_BINDINGS integrity", () => {
       kind: "builtin",
       label: "Previous tab",
       mapLabel: "prev tab",
+      ignoreInputs: true,
     });
     expect(next).toEqual({
       actionId: "window-next",
@@ -627,6 +644,7 @@ describe("DEFAULT_BINDINGS integrity", () => {
       kind: "builtin",
       label: "Next tab",
       mapLabel: "next tab",
+      ignoreInputs: true,
     });
     for (const host of [SHELL_MAC, BROWSER_MAC]) {
       expect(byId(resolved(host), "window-prev")).toMatchObject({
@@ -671,9 +689,10 @@ describe("DEFAULT_BINDINGS integrity", () => {
       macCode: "ArrowUp",
       scope: "global",
       kind: "builtin",
-      label: "Previous session",
-      description: "jump to the adjacent session's active window",
-      mapLabel: "prev session",
+      label: "Previous group",
+      description: "jump to the adjacent group's active tab",
+      mapLabel: "prev group",
+      ignoreInputs: true,
     });
     expect(next).toEqual({
       actionId: "session-next",
@@ -682,9 +701,10 @@ describe("DEFAULT_BINDINGS integrity", () => {
       macCode: "ArrowDown",
       scope: "global",
       kind: "builtin",
-      label: "Next session",
-      description: "jump to the adjacent session's active window",
-      mapLabel: "next session",
+      label: "Next group",
+      description: "jump to the adjacent group's active tab",
+      mapLabel: "next group",
+      ignoreInputs: true,
     });
     for (const host of [SHELL_MAC, BROWSER_MAC]) {
       expect(byId(resolved(host), "session-prev")).toMatchObject({
@@ -742,7 +762,7 @@ describe("DEFAULT_BINDINGS integrity", () => {
     }
   });
 
-  it("ships layout-cycle on ⌘; (260812-ab5v R9/R11) — the ▦ chip's same-arity shape cycle", () => {
+  it("ships layout-cycle on ⌘; (260812-ab5v R9/R11) — the ▦ chip's template cycle", () => {
     expect(byId(resolved(), "layout-cycle")).toMatchObject({
       code: "Semicolon",
       tier: "cmd",
@@ -764,6 +784,17 @@ describe("DEFAULT_BINDINGS integrity", () => {
   it("keeps ⌘K firing in inputs (ignoreInputs) — byte-identical migration", () => {
     expect(byId(resolved(), "command-palette").ignoreInputs).toBe(true);
   });
+
+  it("the navigation family punches through text inputs (ignoreInputs on all six rows)", () => {
+    // The desktop restore router lands first-visit focus in the compose
+    // textarea, so a navigation chord's next press targets a TEXTAREA; the set
+    // is pinned as a contract so a row edit that drops the flag fails loudly.
+    for (const id of ["window-prev", "window-next", "session-prev", "session-next", "go-back", "go-forward"]) {
+      for (const host of ALL_HOSTS) {
+        expect(byId(resolved(host), id).ignoreInputs, `${id} on ${host.platform}/${host.shell ? "shell" : "browser"}`).toBe(true);
+      }
+    }
+  });
 });
 
 describe("palette parity invariant", () => {
@@ -771,7 +802,7 @@ describe("palette parity invariant", () => {
   // DEFAULT_BINDINGS actionId resolves to palette entry id(s) — either the
   // entry whose id IS the actionId (the `withShortcutHints` join) or a
   // documented equivalence. Equivalences (entry id ≠ actionId):
-  //   compose-toggle ⇄ text-input ("View: Text Input" — the strip toggle body)
+  //   compose-toggle ⇄ text-input ("Compose: Toggle" — the strip toggle body)
   //                    + compose-focus ("Compose: Focus" — the show+focus arm,
   //                    added with the palette gap-fill phase)
   //   code-toggle    ⇄ tile-show-code / tile-hide-code
@@ -782,12 +813,12 @@ describe("palette parity invariant", () => {
   //                    Expand`/`Restore` remain as the expand-only verb)
   //   focus-hop      ⇄ tile-focus-tty / tile-focus-code
   // window-prev / window-next resolve to "Tab: Previous" / "Tab: Next",
-  // session-prev / session-next to "Session: Previous" / "Session: Next",
+  // session-prev / session-next to "Group: Previous" / "Group: Next",
   // and sidebar-toggle to "Sidebar: Toggle" (ids = actionIds, so the chord
   // hints attach) + sidebar-focus ("Sidebar: Focus") — all added with the
   // palette gap-fill phase; the map names them ahead of their runtime rows.
   const PALETTE_RESOLUTIONS: Record<string, readonly string[]> = {
-    "create-session": ["create-session"], // Session: Create
+    "create-session": ["create-session"], // Group: Create
     "create-window": ["create-window"], // Tab: Create
     "kill-window": ["kill-window"], // Tab: Kill
     "reopen-window": ["reopen-window"], // Tab: Reopen closed (stack-gated)
@@ -804,11 +835,12 @@ describe("palette parity invariant", () => {
     "go-back": ["go-back"], // Go: Back
     "go-forward": ["go-forward"], // Go: Forward
     "agent-next-waiting": ["agent-next-waiting"], // Agent: Next waiting
+    "host-strip-focus": ["host-strip-focus"], // Host: Focus Squares
     "host-menu-open": ["host-menu-open"], // Host: Switcher
     "shortcuts-overlay": ["shortcuts-overlay"], // Help: Keyboard Shortcuts
     "settings-open": ["settings-open"], // Settings: Open
     "sidebar-toggle": ["sidebar-toggle", "sidebar-focus"],
-    "operator-console": ["operator-console"], // Operator: Open console
+    "quake-terminal": ["quake-terminal"], // Operator: Open quake terminal
     "code-toggle": ["tile-show-code", "tile-hide-code"],
     "tty-toggle": ["tile-show-tty", "tile-hide-tty", "tile-focus-tty"],
     "web-toggle": ["tile-show-web", "tile-hide-web", "tile-focus-web"],
@@ -816,12 +848,14 @@ describe("palette parity invariant", () => {
     "gui-zoom-in": ["gui-zoom-in"], // GUI: Zoom in
     "gui-zoom-out": ["gui-zoom-out"], // GUI: Zoom out
     "gui-zoom-fit": ["gui-zoom-fit"], // GUI: Zoom to fit
+    "gui-capture-toggle": ["gui-capture-toggle"], // GUI: Capture/Release keyboard
+    "web-capture-toggle": ["web-capture-toggle"], // Web: Capture/Release keyboard
     "zen-toggle": ["view-zen-enter", "view-zen-exit"],
     "focus-hop": ["tile-focus-tty", "tile-focus-code"],
     "web-find": ["web-find"], // Web: Find in page (260819-ie2i)
     "terminal-find": ["terminal-find"], // Terminal: Find
     "web-address": ["web-address"], // Web: Focus address bar (260819-v6y4)
-    "layout-cycle": ["layout-cycle"], // Layout: Cycle Shape
+    "layout-cycle": ["layout-cycle"], // Layout: Cycle Template
     "board-cycle-next": ["board-cycle-next"], // Board: pane cycle →
     "board-cycle-prev": ["board-cycle-prev"], // Board: pane cycle ←
   };
@@ -1003,6 +1037,17 @@ describe("claimedKeys", () => {
     expect(inBrowser.map((c) => c.code).sort()).toEqual(["KeyN", "KeyT", "KeyW"]);
   });
 
+  it("mac shell claims ⌥⌘←/→ (host cycling) on the optcmd tier; browser and win/linux carry none", () => {
+    const optcmd = (platform: "mac" | "other", shell: boolean) =>
+      claimedKeys(platform, shell).filter((c) => c.tier === "optcmd");
+    expect(optcmd("mac", true).map((c) => [c.code, c.owner])).toEqual([
+      ["ArrowLeft", "shell"],
+      ["ArrowRight", "shell"],
+    ]);
+    expect(optcmd("mac", false)).toEqual([]);
+    expect(optcmd("other", true)).toEqual([]);
+  });
+
   it("mac shell claims the ⌘ menu-accelerator set on the cmd tier plus the system ⌘` row (260730-n789, 260820-lfla)", () => {
     const macShellCmd = claimedKeys("mac", true).filter((c) => c.tier === "cmd");
     expect(macShellCmd.filter((c) => c.owner === "shell").map((c) => c.code).sort()).toEqual(
@@ -1106,6 +1151,19 @@ describe("override storage", () => {
         }),
       ),
     ).toEqual({ good: { code: "KeyU", tier: "shifted" }, disabled: null });
+  });
+
+  it("parseOverrides maps a stored operator-console entry onto quake-terminal when no quake-terminal entry exists", () => {
+    expect(parseOverrides('{"operator-console":null}')).toEqual({ "quake-terminal": null });
+    expect(
+      parseOverrides('{"operator-console":{"code":"KeyJ","tier":"shifted"}}'),
+    ).toEqual({ "quake-terminal": { code: "KeyJ", tier: "shifted" } });
+  });
+
+  it("parseOverrides lets the quake-terminal entry win over a stored operator-console entry", () => {
+    expect(
+      parseOverrides('{"operator-console":{"code":"KeyJ","tier":"cmd"},"quake-terminal":null}'),
+    ).toEqual({ "quake-terminal": null });
   });
 
   it("round-trips diffs and removes the key when the diff empties", () => {
@@ -1362,7 +1420,7 @@ describe("applyCapture (steal-with-warning)", () => {
       SHELL_OTHER,
     );
     expect(other).toEqual({ overrides: {}, stolenFrom: null });
-    // ⇧Ctrl+J is operator-console's win/linux default: rebinding code-toggle
+    // ⇧Ctrl+J is quake-terminal's win/linux default: rebinding code-toggle
     // onto it stores the diff AND records the steal.
     const oldChord = applyCapture(
       resolveBindings(DEFAULT_BINDINGS, {}, SHELL_OTHER),
@@ -1371,12 +1429,12 @@ describe("applyCapture (steal-with-warning)", () => {
       { code: "KeyJ", tier: "shifted" },
       SHELL_OTHER,
     );
-    expect(oldChord.stolenFrom).toBe("operator-console");
+    expect(oldChord.stolenFrom).toBe("quake-terminal");
     // The steal unbinds the victim: the diff carries code-toggle's new chord
-    // plus operator-console's disablement (null).
+    // plus quake-terminal's disablement (null).
     expect(oldChord.overrides).toEqual({
       "code-toggle": { code: "KeyJ", tier: "shifted" },
-      "operator-console": null,
+      "quake-terminal": null,
     });
     // compose-toggle's macCode refinement: ⌘I is its mac own-default; the old
     // ⇧⌘E (its win/linux default) is NOT its mac default — a real diff there.
@@ -1692,7 +1750,7 @@ describe("per-platform default tiers — 260730-n789", () => {
     for (const id of ["create-window", "kill-window", "go-back", "go-forward", "shortcuts-overlay", "window-prev", "window-next"]) {
       expect(byId(bindings, id)).toMatchObject({ tier: "cmd", enabled: true, isDefault: true });
     }
-    for (const id of ["agent-next-waiting", "host-menu-open"]) {
+    for (const id of ["agent-next-waiting", "host-strip-focus"]) {
       expect(byId(bindings, id)).toMatchObject({ tier: "shifted", enabled: true, isDefault: true });
     }
     // Letters constant — only the modifier tier varies (the macCode rows —
@@ -1701,7 +1759,7 @@ describe("per-platform default tiers — 260730-n789", () => {
     expect(byId(bindings, "go-back").code).toBe("BracketLeft");
   });
 
-  it("mac shell: reopen-window rides ⇧⌘T (macCode); create-session is palette-only (mac-keyless); the app-window pair spends ⌘N/⇧⌘W", () => {
+  it("mac shell: reopen-window rides ⇧⌘T (macCode); create-session rides ⌥⌘T (optcmd); the app-window pair spends ⌘N/⇧⌘W", () => {
     const bindings = resolved(SHELL_MAC);
     // ⇧⌘T — tier-disjoint from create-window's ⌘T on one code (the
     // split-pair ⌘D/⇧⌘D shape), so findConflicts stays clean.
@@ -1711,12 +1769,19 @@ describe("per-platform default tiers — 260730-n789", () => {
       enabled: true,
       isDefault: true,
     });
-    // create-session's mac-keyless refinement (`macCode: ""`) resolves
-    // UNBOUND on the mac shell — palette-only; ⇧⌘N fires nothing.
+    // create-session rides ⌥⌘T on the optcmd tier — tier-disjoint from
+    // create-window's ⌘T on the same code.
     expect(byId(bindings, "create-session")).toMatchObject({
-      enabled: false,
-      disabledReason: "user",
+      code: "KeyT",
+      tier: "optcmd",
+      enabled: true,
+      isDefault: true,
     });
+    expect(
+      findMatches(chord({ code: "KeyT", metaKey: true, altKey: true }), bindings).map((b) => b.actionId),
+    ).toEqual(["create-session"]);
+    expect(findMatches(chord({ code: "KeyT", metaKey: true }), bindings).map((b) => b.actionId))
+      .toEqual(["create-window"]);
     expect(byId(bindings, "create-window")).toMatchObject({
       code: "KeyT",
       tier: "cmd",
@@ -1772,16 +1837,17 @@ describe("per-platform default tiers — 260730-n789", () => {
       enabled: false,
       disabledReason: "reserved",
     });
-    // create-session has NO mac chord (mac-keyless refinement): unbound, not
-    // reserved — there is no combo left for a claim to shadow.
+    // ⌥⌘T carries no browser claim (reservation unverified), so the default
+    // stays enabled in a mac browser.
     expect(byId(bindings, "create-session")).toMatchObject({
-      enabled: false,
-      disabledReason: "user",
+      code: "KeyT",
+      tier: "optcmd",
+      enabled: true,
     });
     for (const id of ["window-prev", "window-next"]) {
       expect(byId(bindings, id)).toMatchObject({ tier: "cmd", enabled: true });
     }
-    for (const id of ["session-prev", "session-next", "agent-next-waiting", "host-menu-open"]) {
+    for (const id of ["session-prev", "session-next", "agent-next-waiting", "host-strip-focus"]) {
       expect(byId(bindings, id)).toMatchObject({ tier: "shifted", enabled: true });
     }
     // The app-window pair gains its canonical ⌘N/⇧⌘W here too — reserved,
@@ -1833,10 +1899,9 @@ describe("per-platform default tiers — 260730-n789", () => {
     expect(defaultComboFor(goBack, BROWSER_MAC)).toEqual({ code: "BracketLeft", tier: "cmd" });
     expect(defaultComboFor(goBack, SHELL_OTHER)).toEqual({ code: "BracketLeft", tier: "shifted" });
     // One canonical chord per action: the mac default no longer varies by host.
-    // create-session refines to a KEYLESS mac combo (`macCode: ""`) — palette-only
-    // on both mac hosts, ⇧Ctrl+N untouched elsewhere.
-    expect(defaultComboFor(createSession, SHELL_MAC)).toEqual({ code: "", tier: "shifted" });
-    expect(defaultComboFor(createSession, BROWSER_MAC)).toEqual({ code: "", tier: "shifted" });
+    // create-session refines to ⌥⌘T on both mac hosts, ⇧Ctrl+N untouched elsewhere.
+    expect(defaultComboFor(createSession, SHELL_MAC)).toEqual({ code: "KeyT", tier: "optcmd" });
+    expect(defaultComboFor(createSession, BROWSER_MAC)).toEqual({ code: "KeyT", tier: "optcmd" });
     expect(defaultComboFor(createSession, BROWSER_OTHER)).toEqual({ code: "KeyN", tier: "shifted" });
     // The app-window pair: keyless base (passthrough off mac), refined combos
     // on BOTH mac hosts.
@@ -1850,15 +1915,55 @@ describe("per-platform default tiers — 260730-n789", () => {
   });
 
   it("defaultComboFor: an empty-string macCode refines to the unbound combo on mac (no base-code fallback)", () => {
-    const createSession = DEFAULT_BINDINGS.find((b) => b.actionId === "create-session")!;
+    const keyless: KeyBinding = {
+      actionId: "probe",
+      code: "KeyN",
+      tier: "shifted",
+      macCode: "",
+      scope: "global",
+      kind: "builtin",
+      label: "probe",
+    };
     // `macCode: ""` is a REFINEMENT to keyless, not an absent refinement — a
-    // truthiness test would fall back to the base KeyN and keep ⇧⌘N live in
-    // the mac shell.
+    // truthiness test would fall back to the base KeyN.
     for (const host of [SHELL_MAC, BROWSER_MAC]) {
-      expect(defaultComboFor(createSession, host)).toEqual({ code: "", tier: "shifted" });
+      expect(defaultComboFor(keyless, host)).toEqual({ code: "", tier: "shifted" });
     }
-    // Win/Linux never consults the refinement: ⇧Ctrl+N stands.
-    expect(defaultComboFor(createSession, SHELL_OTHER)).toEqual({ code: "KeyN", tier: "shifted" });
+    // Win/Linux never consults the refinement.
+    expect(defaultComboFor(keyless, SHELL_OTHER)).toEqual({ code: "KeyN", tier: "shifted" });
+  });
+
+  it("optcmd tier: requires Meta+Alt, rejects Shift/Ctrl, never collides with cmd/ctrl/shifted, formats as ⌥⌘", () => {
+    const combo = { code: "KeyT", tier: "optcmd" as const };
+    expect(matchesCombo(chord({ code: "KeyT", metaKey: true, altKey: true }), combo)).toBe(true);
+    expect(matchesCombo(chord({ code: "KeyT", metaKey: true }), combo)).toBe(false);
+    expect(matchesCombo(chord({ code: "KeyT", altKey: true }), combo)).toBe(false);
+    expect(matchesCombo(chord({ code: "KeyT", metaKey: true, altKey: true, shiftKey: true }), combo)).toBe(false);
+    expect(matchesCombo(chord({ code: "KeyT", metaKey: true, altKey: true, ctrlKey: true }), combo)).toBe(false);
+    // Alt stays rejected for every other tier.
+    expect(matchesCombo(chord({ code: "KeyT", metaKey: true, altKey: true }), { code: "KeyT", tier: "cmd" })).toBe(false);
+    for (const other of ["shifted", "cmd", "ctrl"] as const) {
+      expect(tiersCollide("optcmd", other)).toBe(false);
+    }
+    expect(tiersCollide("optcmd", "optcmd")).toBe(true);
+    expect(formatCombo(combo, "mac")).toBe("⌥⌘T");
+    expect(comboParts(combo, "mac")).toEqual(["⌥", "⌘", "T"]);
+    // Off-mac spelling agrees with matchesCombo (Meta + Alt), not Ctrl.
+    expect(comboParts(combo, "other")).toEqual(["Alt", "Meta", "T"]);
+  });
+
+  it("optcmd capture: mac Meta+Alt reads as optcmd; Alt elsewhere stays unbindable", () => {
+    expect(captureFromEvent(chord({ code: "KeyJ", metaKey: true, altKey: true }), "mac"))
+      .toEqual({ code: "KeyJ", tier: "optcmd" });
+    expect(captureFromEvent(chord({ code: "KeyJ", ctrlKey: true, altKey: true }), "other")).toBeNull();
+    expect(captureFromEvent(chord({ code: "KeyJ", metaKey: true, altKey: true, shiftKey: true }), "mac")).toBeNull();
+  });
+
+  it("optcmd chords bubble out of the mac terminal (⌘ never reaches the pane)", () => {
+    const bindings = resolved(SHELL_MAC);
+    expect(
+      shouldRefuseTerminalChord(chord({ code: "KeyT", metaKey: true, altKey: true }), bindings, "mac"),
+    ).toBe(true);
   });
 
   it("stored-override shape is unchanged: a {code,tier} diff applies as-is on mac hosts", () => {
@@ -1943,11 +2048,48 @@ describe("findMatches — scoped-beats-global precedence (260730-n789)", () => {
   });
 });
 
+describe("isHostCycleChord", () => {
+  const ev = (code: string, mods: Partial<Record<"metaKey" | "ctrlKey" | "shiftKey" | "altKey", boolean>> = {}) => ({
+    code,
+    metaKey: false,
+    ctrlKey: false,
+    shiftKey: false,
+    altKey: false,
+    ...mods,
+  });
+
+  it("mac: exactly ⌥⌘← / ⌥⌘→", () => {
+    expect(isHostCycleChord(ev("ArrowLeft", { altKey: true, metaKey: true }), "mac")).toBe(true);
+    expect(isHostCycleChord(ev("ArrowRight", { altKey: true, metaKey: true }), "mac")).toBe(true);
+    expect(isHostCycleChord(ev("ArrowRight", { altKey: true }), "mac")).toBe(false); // ⌥→ = square reorder / word-jump
+    expect(isHostCycleChord(ev("ArrowRight", { metaKey: true }), "mac")).toBe(false);
+    expect(isHostCycleChord(ev("ArrowRight", { altKey: true, metaKey: true, shiftKey: true }), "mac")).toBe(false);
+    expect(isHostCycleChord(ev("ArrowRight", { altKey: true, metaKey: true, ctrlKey: true }), "mac")).toBe(false);
+    expect(isHostCycleChord(ev("PageDown", { altKey: true }), "mac")).toBe(false);
+  });
+
+  it("win/linux: exactly Alt+PageUp / Alt+PageDown", () => {
+    expect(isHostCycleChord(ev("PageUp", { altKey: true }), "other")).toBe(true);
+    expect(isHostCycleChord(ev("PageDown", { altKey: true }), "other")).toBe(true);
+    expect(isHostCycleChord(ev("ArrowRight", { altKey: true }), "other")).toBe(false); // shell word-jump stays with the pane
+    expect(isHostCycleChord(ev("PageDown"), "other")).toBe(false);
+    expect(isHostCycleChord(ev("PageDown", { altKey: true, ctrlKey: true }), "other")).toBe(false);
+    expect(isHostCycleChord(ev("PageDown", { altKey: true, shiftKey: true }), "other")).toBe(false);
+  });
+});
+
 describe("shouldRefuseTerminalChord (260730-n789)", () => {
   it("refuses enabled shifted-tier matches on every platform (the g40a rule)", () => {
     const e = chord({ code: "ArrowDown", shiftKey: true, ctrlKey: true });
     expect(shouldRefuseTerminalChord(e, resolved(SHELL_OTHER), "other")).toBe(true);
     expect(shouldRefuseTerminalChord(e, resolved(SHELL_MAC), "mac")).toBe(true);
+  });
+
+  it("the ⇧G capture toggles (webOnly + guiOnly) never refuse — ⇧Ctrl+G / ⇧⌘G stay with the pane", () => {
+    const other = resolved(SHELL_OTHER);
+    const mac = resolved(SHELL_MAC);
+    expect(shouldRefuseTerminalChord(chord({ code: "KeyG", ctrlKey: true, shiftKey: true }), other, "other")).toBe(false);
+    expect(shouldRefuseTerminalChord(chord({ code: "KeyG", metaKey: true, shiftKey: true }), mac, "mac")).toBe(false);
   });
 
   it("arrow chords: mac ⌘↑/⌘↓ refuse via the cmd-tier metaKey rule; shifted arrows refuse everywhere; plain and plain-Shift arrows reach the pane", () => {
@@ -2363,9 +2505,9 @@ describe("hasReclaimableMatch — the lens-iframe reclaim carve-out (260812-wfic
 });
 
 describe("webOnly — the web-find data flag (260819-ie2i)", () => {
-  it("exactly web-find and web-address carry the flag in the shipped defaults", () => {
+  it("exactly web-find, web-address, and web-capture-toggle carry the flag in the shipped defaults", () => {
     const flagged = DEFAULT_BINDINGS.filter((b) => b.webOnly).map((b) => b.actionId);
-    expect(flagged).toEqual(["web-find", "web-address"]);
+    expect(flagged).toEqual(["web-find", "web-address", "web-capture-toggle"]);
   });
 
   it("web-find ships as ⌘F on mac and Ctrl+F on Win/Linux (cmd tier, no mac refinement)", () => {
@@ -2401,9 +2543,9 @@ describe("webOnly — the web-find data flag (260819-ie2i)", () => {
 });
 
 describe("guiOnly — the gui-zoom data flag", () => {
-  it("exactly the three gui-zoom rows carry the flag in the shipped defaults", () => {
+  it("exactly the three gui-zoom rows and the capture toggle carry the flag in the shipped defaults", () => {
     const flagged = DEFAULT_BINDINGS.filter((b) => b.guiOnly).map((b) => b.actionId);
-    expect(flagged).toEqual(["gui-zoom-in", "gui-zoom-out", "gui-zoom-fit"]);
+    expect(flagged).toEqual(["gui-zoom-in", "gui-zoom-out", "gui-zoom-fit", "gui-capture-toggle"]);
   });
 
   it("ships the three rows ctrl-tier on Equal/Minus/Digit0, terminal scope, ignoreInputs — no mac refinement", () => {
@@ -2484,6 +2626,120 @@ describe("guiOnly — the gui-zoom data flag", () => {
       expect(shouldRefuseTerminalChord(e, resolved(BROWSER_MAC), "mac")).toBe(false);
       expect(shouldRefuseTerminalChord(e, resolved(SHELL_OTHER), "other")).toBe(false);
       expect(shouldRefuseTerminalChord(e, resolved(BROWSER_OTHER), "other")).toBe(false);
+    }
+  });
+});
+
+describe("gui-capture-toggle — the chord gate's escape hatch", () => {
+  it("ships shifted-tier on KeyG, terminal scope, ignoreInputs, guiOnly", () => {
+    expect(DEFAULT_BINDINGS.find((b) => b.actionId === "gui-capture-toggle")).toEqual({
+      actionId: "gui-capture-toggle",
+      code: "KeyG",
+      tier: "shifted",
+      scope: "terminal",
+      kind: "builtin",
+      label: "Keyboard capture",
+      description: "hand every chord to the guest desktop",
+      mapLabel: "capture",
+      ignoreInputs: true,
+      guiOnly: true,
+    });
+  });
+
+  it("resolves enabled on every host — Ctrl+Shift+G off mac, ⌘⇧G on mac", () => {
+    for (const host of ALL_HOSTS) {
+      expect(byId(resolved(host), "gui-capture-toggle")).toMatchObject({
+        code: "KeyG",
+        tier: "shifted",
+        enabled: true,
+        isDefault: true,
+      });
+    }
+    expect(formatCombo(byId(resolved(SHELL_OTHER), "gui-capture-toggle"), "other")).toBe(
+      "Shift+Ctrl+G",
+    );
+    expect(formatCombo(byId(resolved(SHELL_MAC), "gui-capture-toggle"), "mac")).toBe("⇧⌘G");
+  });
+
+  it("KeyG is otherwise unclaimed in the shifted tier — no registry or host-claim collision", () => {
+    // The ONE sharer is web-capture-toggle — surface-gated (webOnly vs
+    // guiOnly), so the two handlers are never simultaneously present.
+    expect(
+      DEFAULT_BINDINGS.filter(
+        (b) =>
+          b.code === "KeyG" &&
+          b.actionId !== "gui-capture-toggle" &&
+          b.actionId !== "web-capture-toggle",
+      ),
+    ).toEqual([]);
+    for (const host of ALL_HOSTS) {
+      expect(
+        claimedKeys(host.platform, host.shell).filter(
+          (c) => c.code === "KeyG" && c.tier === "shifted",
+        ),
+      ).toEqual([]);
+    }
+  });
+
+  it("the release chord reclaims for kinds 'gui' and 'web' (each its own toggle), never 'code', captured or not", () => {
+    for (const host of ALL_HOSTS) {
+      const bindings = resolved(host);
+      const e =
+        host.platform === "mac"
+          ? chord({ code: "KeyG", shiftKey: true, metaKey: true })
+          : chord({ code: "KeyG", shiftKey: true, ctrlKey: true });
+      expect(hasReclaimableMatch(e, bindings, "gui")).toBe(true);
+      expect(hasReclaimableMatch(e, bindings, "code")).toBe(false);
+      // web-capture-toggle (webOnly) shares ⌘⇧G — the web tile's release.
+      expect(hasReclaimableMatch(e, bindings, "web")).toBe(true);
+      expect(hasReclaimableMatch(e, bindings, "gui", true)).toBe(true);
+      expect(hasReclaimableMatch(e, bindings, "web", true)).toBe(true);
+    }
+  });
+
+  it("captured narrows the reclaim to the release binding alone — every other chord passes to the guest", () => {
+    const mac = resolved(SHELL_MAC);
+    const other = resolved(SHELL_OTHER);
+    // The chords that reclaim today all pass once captured: the palette
+    // (⌘K), the layout cycle (⌘;), and the guiOnly zoom trio.
+    expect(hasReclaimableMatch(chord({ code: "KeyK", metaKey: true }), mac, "gui", true)).toBe(false);
+    expect(hasReclaimableMatch(chord({ code: "Semicolon", metaKey: true }), mac, "gui", true)).toBe(false);
+    expect(hasReclaimableMatch(chord({ code: "Equal", ctrlKey: true }), mac, "gui", true)).toBe(false);
+    expect(hasReclaimableMatch(chord({ code: "KeyK", ctrlKey: true }), other, "gui", true)).toBe(false);
+    expect(
+      hasReclaimableMatch(chord({ code: "KeyK", shiftKey: true, ctrlKey: true }), other, "gui", true),
+    ).toBe(false);
+  });
+
+  it("a remapped release binding moves the escape hatch with it", () => {
+    const bindings = resolved(SHELL_OTHER, { "gui-capture-toggle": { code: "KeyU", tier: "shifted" } });
+    expect(
+      hasReclaimableMatch(chord({ code: "KeyU", shiftKey: true, ctrlKey: true }), bindings, "gui", true),
+    ).toBe(true);
+    expect(
+      hasReclaimableMatch(chord({ code: "KeyG", shiftKey: true, ctrlKey: true }), bindings, "gui", true),
+    ).toBe(false);
+  });
+
+  it("not captured is byte-identical to the pre-capture predicate on every kind", () => {
+    // The default parameter and an explicit `false` must agree, for a
+    // reclaimable chord, a guiOnly chord, and an unbound chord alike.
+    for (const host of ALL_HOSTS) {
+      const bindings = resolved(host);
+      const cases: ChordEvent[] = [
+        host.platform === "mac"
+          ? chord({ code: "KeyK", metaKey: true })
+          : chord({ code: "KeyK", ctrlKey: true }),
+        chord({ code: "Equal", ctrlKey: true }),
+        chord({ code: "KeyQ" }),
+      ];
+      for (const e of cases) {
+        for (const kind of ["gui", "code", "web"] as const) {
+          expect(hasReclaimableMatch(e, bindings, kind, false)).toBe(
+            hasReclaimableMatch(e, bindings, kind),
+          );
+        }
+      }
     }
   });
 });
@@ -2587,5 +2843,47 @@ describe("chordHintFor — hint strings for aliased actions", () => {
 
   it("returns a single combo for an action with no alias", () => {
     expect(chordHintFor("web-find", resolved(SHELL_OTHER), "other")).toBe("Ctrl+F");
+  });
+});
+
+describe("focusIsEngaged (the restore router's first-visit guard)", () => {
+  afterEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  function mount(html: string): HTMLElement {
+    document.body.innerHTML = html;
+    return document.body.firstElementChild as HTMLElement;
+  }
+
+  it("is false for null and for body", () => {
+    expect(focusIsEngaged(null)).toBe(false);
+    expect(focusIsEngaged(document.body)).toBe(false);
+  });
+
+  it("is false for a non-editable chrome control (the sidebar row that navigated)", () => {
+    const row = mount('<div><button data-row>row</button></div>').querySelector("button")!;
+    expect(focusIsEngaged(row)).toBe(false);
+  });
+
+  it("is true inside an xterm, an editable, a dialog, an open menu/listbox, or an iframe", () => {
+    const term = mount('<div class="xterm"><div class="xterm-helper-textarea"><textarea></textarea></div></div>').querySelector("textarea")!;
+    expect(focusIsEngaged(term)).toBe(true);
+    expect(focusIsEngaged(mount('<input type="text" />'))).toBe(true);
+    expect(focusIsEngaged(mount("<textarea></textarea>"))).toBe(true);
+    const inDialog = mount('<div role="dialog"><button>ok</button></div>').querySelector("button")!;
+    expect(focusIsEngaged(inDialog)).toBe(true);
+    const inModal = mount('<div aria-modal="true"><span tabindex="0">x</span></div>').querySelector("span")!;
+    expect(focusIsEngaged(inModal)).toBe(true);
+    const menuRow = mount('<div role="menu"><button role="menuitem">copy</button></div>').querySelector("button")!;
+    expect(focusIsEngaged(menuRow)).toBe(true);
+    const option = mount('<ul role="listbox"><li role="option" tabindex="0">a</li></ul>').querySelector("li")!;
+    expect(focusIsEngaged(option)).toBe(true);
+    expect(focusIsEngaged(mount("<iframe></iframe>"))).toBe(true);
+    // jsdom implements neither `isContentEditable` nor the `contentEditable`
+    // reflection, so set the property the way the shouldSuppressChord tests do.
+    const editable = mount("<div></div>");
+    editable.contentEditable = "true";
+    expect(focusIsEngaged(editable)).toBe(true);
   });
 });

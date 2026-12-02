@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"rk/internal/testutil"
 )
 
 // TestMain post-sweeps dead-PID test sockets AFTER all tests run, self-healing
@@ -28,8 +30,19 @@ import (
 // directs a small duplicated helper over exporting test-only logic from
 // production code.
 func TestMain(m *testing.M) {
+	// Hermetic default: no test may reach the developer's real gig for the
+	// preset or role lists. A failing fake gig leads PATH; tests that need a
+	// table put their own fake in front (stubAgentPresets, stubGig).
+	gigDir, err := os.MkdirTemp("", "rk-api-gig-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "TestMain: temp dir:", err)
+		os.Exit(1)
+	}
+	testutil.WriteGigMain(gigDir, testutil.GigStub{WhoExit: 1, RoleLsExit: 1, PresetLsExit: 1, HookLsExit: 1})
+	os.Setenv("PATH", gigDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	code := m.Run()
 	sweepDeadTestSockets()
+	_ = os.RemoveAll(gigDir)
 	os.Exit(code)
 }
 

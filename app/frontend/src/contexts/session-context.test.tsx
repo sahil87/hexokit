@@ -7,6 +7,7 @@ import {
   useHostMetrics,
   useHostServices,
   useCodeServer,
+  useOpenAIMCP,
   useGui,
   useMetrics,
   StandaloneSessionContextProvider,
@@ -288,48 +289,6 @@ describe("SessionProvider — single state socket, per-server subscriptions", ()
     expect(result.current.sessionOrderByServer.get("work") ?? []).toEqual([]);
   });
 
-  it("getServerReceiptTick reads 0 for a server never seen and is ref-backed (no re-render subscription)", async () => {
-    vi.mocked(listServers).mockResolvedValue([{ name: "runkit", sessionCount: 0 }]);
-    setMockMatches([{ params: { server: "runkit" } }]);
-    const { result } = renderHook(() => useSessionContext(), { wrapper: Wrapper });
-    await settle();
-
-    expect(result.current.getServerReceiptTick("never-seen")).toBe(0);
-    // The accessor is a stable imperative read — its identity never changes.
-    const first = result.current.getServerReceiptTick;
-    expect(result.current.getServerReceiptTick).toBe(first);
-  });
-
-  it("bumps the receipt tick on both ack snapshots and server events (260823-ke9i)", async () => {
-    vi.mocked(listServers).mockResolvedValue([{ name: "runkit", sessionCount: 0 }, { name: "work", sessionCount: 0 }]);
-    setMockMatches([{ params: { server: "runkit" } }]);
-    const { result } = renderHook(() => useSessionContext(), { wrapper: Wrapper });
-    await settle();
-
-    // The subscribe ack snapshot alone bumps the tick.
-    act(() => {
-      MockWebSocket.current!.ack("server", "runkit", []);
-    });
-    const afterAck = result.current.getServerReceiptTick("runkit");
-    expect(afterAck).toBeGreaterThan(0);
-
-    // A server event bumps it again.
-    act(() => {
-      WS.forServer("runkit")!.emit("session-order", { server: "runkit", order: ["main"] });
-    });
-    expect(result.current.getServerReceiptTick("runkit")).toBeGreaterThan(afterAck);
-
-    // Events for another server do not bump this server's tick.
-    const before = result.current.getServerReceiptTick("runkit");
-    act(() => {
-      result.current.attachServer("work");
-    });
-    act(() => {
-      WS.forServer("work")!.emit("session-order", { server: "work", order: ["x"] });
-    });
-    expect(result.current.getServerReceiptTick("runkit")).toBe(before);
-  });
-
   it("re-sorts ctx.servers on a server-order event without a listServers refetch", async () => {
     vi.mocked(listServers).mockResolvedValue([
       { name: "runkit", sessionCount: 0 },
@@ -375,6 +334,89 @@ describe("SessionProvider — single state socket, per-server subscriptions", ()
 
     expect(result.current.isConnectedByServer.get("runkit")).toBe(true);
     expect(result.current.isConnectedByServer.get("work") ?? false).toBe(false);
+  });
+
+  it("sessionsReceived stays false on the seeded slice until a real snapshot arrives", async () => {
+    vi.mocked(listServers).mockResolvedValue([{ name: "runkit", sessionCount: 0 }]);
+    setMockMatches([{ params: { server: "runkit" } }]);
+    const { result } = renderHook(() => useSessionContext(), { wrapper: Wrapper });
+    await settle();
+
+    // Subscribed: the empty slice exists, but it is not a payload.
+    expect(result.current.sessionsByServer.has("runkit")).toBe(true);
+    expect(result.current.sessionsReceivedByServer.get("runkit")).toBe(false);
+
+    // A null ack snapshot means "no snapshot yet" — still not a payload.
+    act(() => {
+      MockWebSocket.current!.ack("server", "runkit", null);
+    });
+    expect(result.current.sessionsReceivedByServer.get("runkit")).toBe(false);
+
+    act(() => {
+      WS.forServer("runkit")!.emit("sessions", [{ name: "A", windows: [] }]);
+    });
+    expect(result.current.sessionsReceivedByServer.get("runkit")).toBe(true);
+  });
+
+  it("an array ack snapshot alone marks sessionsReceived", async () => {
+    vi.mocked(listServers).mockResolvedValue([{ name: "runkit", sessionCount: 0 }]);
+    setMockMatches([{ params: { server: "runkit" } }]);
+    const { result } = renderHook(() => useSessionContext(), { wrapper: Wrapper });
+    await settle();
+
+    act(() => {
+      MockWebSocket.current!.ack("server", "runkit", []);
+    });
+    expect(result.current.sessionsReceivedByServer.get("runkit")).toBe(true);
+  });
+
+  it("sessionsReceived re-seeds false after gone + re-subscribe", async () => {
+    vi.mocked(listServers).mockResolvedValue([{ name: "runkit", sessionCount: 0 }]);
+    setMockMatches([{ params: { server: "runkit" } }]);
+    const { result } = renderHook(() => useSessionContext(), { wrapper: Wrapper });
+    await settle();
+
+    act(() => {
+      WS.forServer("runkit")!.emit("sessions", [{ name: "A", windows: [] }]);
+    });
+    expect(result.current.sessionsReceivedByServer.get("runkit")).toBe(true);
+
+    // listServers keeps returning runkit, so the diff effect re-subscribes.
+    await act(async () => {
+      WS.forServer("runkit")!.emit("server-gone", {});
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(MockWebSocket.current!.active.has("server:runkit")).toBe(true);
+    expect(result.current.sessionsReceivedByServer.get("runkit")).toBe(false);
+  });
+
+  it("sessionsReceived survives a socket drop + reconnect whose re-ack carries a null snapshot", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(listServers).mockResolvedValue([{ name: "runkit", sessionCount: 0 }]);
+      setMockMatches([{ params: { server: "runkit" } }]);
+      const { result } = renderHook(() => useSessionContext(), { wrapper: Wrapper });
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+
+      act(() => { WS.forServer("runkit")!.emit("sessions", [{ name: "A", windows: [] }]); });
+      expect(result.current.sessionsReceivedByServer.get("runkit")).toBe(true);
+
+      // Drop the socket (no outage): the backoff reconnect opens a fresh socket
+      // and resubscribes; its ack arrives with no snapshot yet.
+      const dropped = MockWebSocket.current!;
+      act(() => { dropped.close(); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      const reconnected = MockWebSocket.current!;
+      expect(reconnected).not.toBe(dropped);
+      expect(reconnected.active.has("server:runkit")).toBe(true);
+
+      act(() => { reconnected.ack("server", "runkit", null); });
+      expect(result.current.sessionsReceivedByServer.get("runkit")).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("handles gone: clears the slice and re-queries listServers", async () => {
@@ -638,10 +680,20 @@ describe("SessionProvider — server-independent host metrics", () => {
       host.latest = useHostMetrics();
       return null;
     }
+    // Per-server slice probe: useMetrics() reads the current server's slice,
+    // which the host-global metrics event fans out into.
+    let sliceRenders = 0;
+    const slice: { latest: MetricsSnapshot | null } = { latest: null };
+    function SliceProbe() {
+      sliceRenders += 1;
+      slice.latest = useMetrics();
+      return null;
+    }
     renderHook(() => useSessionContext(), {
       wrapper: ({ children }: { children: ReactNode }) => (
         <Wrapper>
           <HostProbe />
+          <SliceProbe />
           {children}
         </Wrapper>
       ),
@@ -650,17 +702,47 @@ describe("SessionProvider — server-independent host metrics", () => {
 
     act(() => { WS.global()!.emit("metrics", FAKE_METRICS); });
     expect(host.latest?.hostname).toBe("test-box");
+    expect(slice.latest?.hostname).toBe("test-box");
     const rendersAfterFirst = hostRenders;
+    const sliceRendersAfterFirst = sliceRenders;
 
-    // The SAME payload again — deduped on the raw string, no extra render.
+    // The SAME payload again — deduped on the raw string: no extra render,
+    // and the per-server slice fan-out is skipped too (it would re-render the
+    // whole tree on identical data).
     act(() => { WS.global()!.emit("metrics", FAKE_METRICS); });
     expect(hostRenders).toBe(rendersAfterFirst);
+    expect(sliceRenders).toBe(sliceRendersAfterFirst);
     expect(host.latest?.hostname).toBe("test-box");
+    expect(slice.latest?.hostname).toBe("test-box");
 
-    // A genuinely different payload DOES update.
+    // A genuinely different payload DOES update — both the host snapshot and
+    // the per-server slice.
     act(() => { WS.global()!.emit("metrics", { ...FAKE_METRICS, hostname: "other-box" }); });
     expect(host.latest?.hostname).toBe("other-box");
+    expect(slice.latest?.hostname).toBe("other-box");
     expect(hostRenders).toBeGreaterThan(rendersAfterFirst);
+    expect(sliceRenders).toBeGreaterThan(sliceRendersAfterFirst);
+  });
+
+  it("seeds a server attached after the last metrics frame from the retained host snapshot", async () => {
+    // On `/` the cached metrics replay lands before any server is attached.
+    // The hub suppresses identical `metrics` frames, so the later server
+    // subscription must be seeded from the retained snapshot — its ack carries
+    // only sessions and no metrics event follows until the host snapshot moves.
+    vi.mocked(listServers).mockResolvedValue([{ name: "work", sessionCount: 0 }]);
+    setMockMatches([]);
+    const { result } = renderHook(() => useSessionContext(), { wrapper: Wrapper });
+    await settle();
+
+    act(() => { WS.forHostMetrics()!.emit("metrics", FAKE_METRICS); });
+    expect(result.current.metricsByServer.get("work")).toBeUndefined();
+
+    await act(async () => {
+      result.current.attachServer("work");
+    });
+    act(() => { WS.forServer("work")!.emit("sessions", []); });
+
+    expect(result.current.metricsByServer.get("work")?.hostname).toBe("test-box");
   });
 
   it("opens the metrics subscription on / then drops it once a server attaches", async () => {
@@ -1073,6 +1155,25 @@ describe("StandaloneSessionContextProvider — pending-server fallbacks", () => 
   });
 });
 
+describe("StandaloneSessionContextProvider — sessionsReceived default", () => {
+  it("defaults sessionsReceivedByServer to true for every supplied sessionsByServer key", () => {
+    function Probe() {
+      const ctx = useSessionContext();
+      return (
+        <span data-testid="received">
+          {String(ctx.sessionsReceivedByServer.get("runkit"))}/{String(ctx.sessionsReceivedByServer.get("other"))}
+        </span>
+      );
+    }
+    render(
+      <StandaloneSessionContextProvider value={{ sessionsByServer: new Map([["runkit", []]]) }}>
+        <Probe />
+      </StandaloneSessionContextProvider>,
+    );
+    expect(screen.getByTestId("received").textContent).toBe("true/undefined");
+  });
+});
+
 describe("shouldReloadOnVersion — boot-aware reload guard", () => {
   it("never reloads on the first connect (first-seen unset), regardless of boot", () => {
     expect(shouldReloadOnVersion(null, null, "0.5.3", "b1")).toBe(false);
@@ -1204,7 +1305,7 @@ describe("SessionProvider — tab-local manual-check feed (260807-s6zs)", () => 
     ).toBe(false);
     // The only update-related key the surface writes is the shared dismissal one,
     // and dismissal was not invoked here.
-    expect(setItem).not.toHaveBeenCalledWith("runkit-update-dismissed", expect.anything());
+    expect(setItem).not.toHaveBeenCalledWith("hexokit-update-dismissed", expect.anything());
     setItem.mockRestore();
   });
 
@@ -1286,6 +1387,27 @@ describe("SessionProvider — notify event seam", () => {
     });
     expect(received).toEqual([payload]);
   });
+
+  it("drops non-object notify payloads (arrays, primitives, null) before they reach consumers", async () => {
+    const { result } = renderHook(() => useSessionContext(), { wrapper: Wrapper });
+    await settle();
+    const received: unknown[] = [];
+    const unsubscribe = result.current.subscribeNotify((payload) => received.push(payload));
+
+    await act(async () => {
+      WS.global()?.emit("notify", [{ id: "array-1" }]);
+      WS.global()?.emit("notify", "a string");
+      WS.global()?.emit("notify", null);
+    });
+    expect(received).toEqual([]);
+
+    const payload = { id: "event-3", body: "ok" };
+    await act(async () => {
+      WS.global()?.emit("notify", payload);
+    });
+    expect(received).toEqual([payload]);
+    unsubscribe();
+  });
 });
 
 describe("deriveUpdateFeed — ambient-first two-feed merge (260807-s6zs)", () => {
@@ -1348,7 +1470,7 @@ describe("SessionProvider — dismissUpdate writes the EFFECTIVE key (260807-s6z
     await act(async () => {
       result.current.dismissUpdate();
     });
-    expect(setItem).toHaveBeenCalledWith("runkit-update-dismissed", "run-kit@3.9.1");
+    expect(setItem).toHaveBeenCalledWith("hexokit-update-dismissed", "run-kit@3.9.1");
     expect(result.current.updateDismissedKey).toBe("run-kit@3.9.1");
     setItem.mockRestore();
   });
@@ -1374,22 +1496,68 @@ describe("SessionProvider — dismissUpdate writes the EFFECTIVE key (260807-s6z
     await act(async () => {
       result.current.dismissUpdate();
     });
-    expect(setItem).toHaveBeenCalledWith("runkit-update-dismissed", "run-kit@3.9.0");
+    expect(setItem).toHaveBeenCalledWith("hexokit-update-dismissed", "run-kit@3.9.0");
     setItem.mockRestore();
   });
 
   it("is a no-op when neither feed has anything to dismiss", async () => {
     // The dismissal key is localStorage-backed and read lazily on mount, so a
     // prior test's write would otherwise seed this provider.
-    localStorage.removeItem("runkit-update-dismissed");
+    localStorage.removeItem("hexokit-update-dismissed");
     const setItem = vi.spyOn(Storage.prototype, "setItem");
     const { result } = renderHook(() => useSessionContext(), { wrapper: Wrapper });
     await settle();
     await act(async () => {
       result.current.dismissUpdate();
     });
-    expect(setItem).not.toHaveBeenCalledWith("runkit-update-dismissed", expect.anything());
+    expect(setItem).not.toHaveBeenCalledWith("hexokit-update-dismissed", expect.anything());
     expect(result.current.updateDismissedKey).toBeNull();
     setItem.mockRestore();
+  });
+});
+
+describe("SessionProvider: openai-mcp signal (the ChatGPT connector status)", () => {
+  it("returns null outside SessionProvider instead of throwing", () => {
+    const { result } = renderHook(() => useOpenAIMCP());
+    expect(result.current).toBeNull();
+  });
+
+  it("returns null before the first openai-mcp event", async () => {
+    setMockMatches([{ params: {} }]);
+    const { result } = renderHook(() => useOpenAIMCP(), { wrapper: Wrapper });
+    await settle();
+    expect(result.current).toBeNull();
+  });
+
+  it("narrows the payload field by field", async () => {
+    setMockMatches([{ params: {} }]);
+    const { result } = renderHook(() => useOpenAIMCP(), { wrapper: Wrapper });
+    await settle();
+
+    act(() => {
+      WS.forHostMetrics()!.emit("openai-mcp", {
+        enabled: true, tunnelIdSet: true, keySet: true, state: "ready", detail: "", extra: "ignored",
+      });
+    });
+    expect(result.current).toEqual({ enabled: true, tunnelIdSet: true, keySet: true, state: "ready", detail: "" });
+
+    act(() => {
+      WS.forHostMetrics()!.emit("openai-mcp", {
+        enabled: true, tunnelIdSet: true, keySet: true, state: "degraded", detail: "startup catalog pending",
+      });
+    });
+    expect(result.current?.state).toBe("degraded");
+    expect(result.current?.detail).toBe("startup catalog pending");
+  });
+
+  it("reads an unknown state or malformed fields as off", async () => {
+    setMockMatches([{ params: {} }]);
+    const { result } = renderHook(() => useOpenAIMCP(), { wrapper: Wrapper });
+    await settle();
+
+    act(() => {
+      WS.forHostMetrics()!.emit("openai-mcp", { enabled: "yes", state: "exploded", detail: 7 });
+    });
+    expect(result.current).toEqual({ enabled: false, tunnelIdSet: false, keySet: false, state: "off", detail: "" });
   });
 });

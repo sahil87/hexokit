@@ -202,6 +202,63 @@ func TestWindowIDFromPinSession_Invalid(t *testing.T) {
 	}
 }
 
+func TestIsoSessionNameRoundTrip(t *testing.T) {
+	tests := []struct {
+		windowID string
+		wantName string
+		wantOK   bool
+	}{
+		{"@42", "_rk-iso-42", true},
+		{"@0", "_rk-iso-0", true},
+		{"@9999999", "_rk-iso-9999999", true},
+		{"42", "", false},
+		{"@abc", "", false},
+		{"", "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.windowID, func(t *testing.T) {
+			name, ok := IsoSessionName(tt.windowID)
+			if ok != tt.wantOK || name != tt.wantName {
+				t.Fatalf("IsoSessionName(%q) = (%q, %v), want (%q, %v)", tt.windowID, name, ok, tt.wantName, tt.wantOK)
+			}
+			if !ok {
+				return
+			}
+			id, rok := WindowIDFromIsoSession(name)
+			if !rok || id != tt.windowID {
+				t.Errorf("WindowIDFromIsoSession(%q) = (%q, %v), want (%q, true)", name, id, rok, tt.windowID)
+			}
+		})
+	}
+}
+
+func TestWindowIDFromIsoSession_Invalid(t *testing.T) {
+	for _, name := range []string{"dev", "_rk-ctl", "_rk-iso-", "_rk-iso-abc", "_rk-pin-42", "rk-relay-x"} {
+		if _, ok := WindowIDFromIsoSession(name); ok {
+			t.Errorf("WindowIDFromIsoSession(%q) = ok, want not-ok", name)
+		}
+	}
+}
+
+func TestIsHiddenLinkSession(t *testing.T) {
+	tests := []struct {
+		name string
+		want bool
+	}{
+		{"_rk-pin-42", true},
+		{"_rk-iso-42", true},
+		{"_rk-ctl", false},
+		{"_rk-operator", false},
+		{"dev", false},
+		{"", false},
+	}
+	for _, tt := range tests {
+		if got := IsHiddenLinkSession(tt.name); got != tt.want {
+			t.Errorf("IsHiddenLinkSession(%q) = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
 // withBoardTmux starts an ephemeral tmux server with a single home session
 // ("home") for board integration tests. Reuses withSessionOrderTmux's
 // bootstrap, then renames the boot session to "home" so window moves have a
@@ -724,6 +781,36 @@ func TestUnpin_Idempotent(t *testing.T) {
 	// Unpin a window that was never pinned — no pin-session, silent success.
 	if err := Unpin(ctx, server, "@9999", "main"); err != nil {
 		t.Fatalf("unpin of never-pinned window: %v", err)
+	}
+}
+
+// TestUnpin_ConcurrentUnpinsBothSucceed races two Unpins of the same pin, the
+// shape of a UI unpin click landing alongside an API unpin. The loser of the
+// race finds the pin-session gone between its probe and its reads, and must
+// report success rather than a read error.
+func TestUnpin_ConcurrentUnpinsBothSucceed(t *testing.T) {
+	server := withBoardTmux(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	wid := createHomeWindow(t, server, "home", "agent")
+	pin, _ := PinSessionName(wid)
+	for i := 0; i < 10; i++ {
+		if err := Pin(ctx, server, wid, "main"); err != nil {
+			t.Fatalf("round %d: Pin: %v", i, err)
+		}
+		errs := make(chan error, 2)
+		for j := 0; j < 2; j++ {
+			go func() { errs <- Unpin(ctx, server, wid, "main") }()
+		}
+		for j := 0; j < 2; j++ {
+			if err := <-errs; err != nil {
+				t.Fatalf("round %d: concurrent Unpin: %v", i, err)
+			}
+		}
+		if hasSession(t, server, pin) {
+			t.Fatalf("round %d: pin session %s survived Unpin", i, pin)
+		}
 	}
 }
 

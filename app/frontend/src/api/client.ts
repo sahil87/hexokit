@@ -1,4 +1,4 @@
-import type { ProjectSession } from "@/types";
+import type { OperatorNote, ProjectSession } from "@/types";
 
 export type { ProjectSession };
 
@@ -29,6 +29,7 @@ export class ApiError extends Error {
     message: string,
     public readonly status: number,
     public readonly code?: string,
+    public readonly windowId?: string,
   ) {
     super(message);
     this.name = "ApiError";
@@ -40,11 +41,13 @@ export async function throwOnError(res: Response): Promise<never> {
   const data: unknown = await res.json().catch(() => null);
   let message = `Request failed: ${res.status}`;
   let code: string | undefined;
+  let windowId: string | undefined;
   if (typeof data === "object" && data !== null) {
     if ("error" in data && typeof data.error === "string") message = data.error;
     if ("code" in data && typeof data.code === "string") code = data.code;
+    if ("windowId" in data && typeof data.windowId === "string") windowId = data.windowId;
   }
-  throw new ApiError(message, res.status, code);
+  throw new ApiError(message, res.status, code, windowId);
 }
 
 export interface HealthResponse {
@@ -59,14 +62,50 @@ export interface HealthResponse {
    *  Composes the derived deeplink host when ssh_host is unset; absent
    *  when the lookup failed (the `user@` prefix is omitted then). */
   sshUser?: string;
+  /** The daemon's operating system (`runtime.GOOS`: darwin, linux, windows),
+   *  derived server-side; absent on older daemons. */
+  os?: string;
   /** Optional instance display-name override (settings.yaml `instance_name`).
    *  Display surfaces prefer it over `hostname`; absent when unset. The real
    *  hostname stays authoritative for the accent hash and SSH deeplinks. */
   instanceName?: string;
+  /** The daemon's startup-bound listen port. Always emitted by current
+   *  daemons; optional here so an older/unexpected response degrades rather
+   *  than throws (the native web tile derives its loopback origin from it). */
+  tunnel?: number;
 }
 
 export async function getHealth(): Promise<HealthResponse> {
   const res = await deduplicatedFetch("/api/health");
+  if (!res.ok) await throwOnError(res);
+  return res.json();
+}
+
+/** The backend's autostart report (`autostart.Status`, snake_case JSON tags),
+ *  narrowed to the fields clients read. */
+export interface DaemonAutostartStatus {
+  /** `linux` / `darwin` — the backend that answered. */
+  platform?: string;
+  registered: boolean;
+  enabled: boolean;
+  starts_at: string;
+  linger?: boolean;
+  stale: boolean;
+  hints?: string[];
+}
+
+/** GET /api/daemon/autostart. `summary` is the daemon's one-line state string
+ *  (the same text `rk doctor` prints); `supported: false` carries `error`
+ *  instead of `status`. Read-only — autostart is changed only through the CLI. */
+export interface DaemonAutostartResponse {
+  supported: boolean;
+  summary: string;
+  status?: DaemonAutostartStatus;
+  error?: string;
+}
+
+export async function getDaemonAutostart(): Promise<DaemonAutostartResponse> {
+  const res = await deduplicatedFetch("/api/daemon/autostart");
   if (!res.ok) await throwOnError(res);
   return res.json();
 }
@@ -364,6 +403,20 @@ export async function moveWindow(
   return res.json();
 }
 
+export async function moveWindowsBefore(
+  server: string,
+  windowIds: string[],
+  beforeWindowId: string,
+): Promise<{ ok: boolean }> {
+  const res = await fetch(withServer("/api/windows/move-block", server), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ windowIds, beforeWindowId }),
+  });
+  if (!res.ok) await throwOnError(res);
+  return res.json();
+}
+
 export async function moveWindowToSession(
   server: string,
   windowId: string,
@@ -515,6 +568,28 @@ export async function sendServerOperatorRequest(
   });
   if (!res.ok) await throwOnError(res);
   return parseOperatorRequestResult(res);
+}
+
+/**
+ * Start the server's operator via POST /api/operator/start — the daemon
+ * execs its own binary as `rk operator -L <server> --json` and answers once
+ * the receipt line parses. The optional `windowId` names the window the user
+ * is viewing; the daemon derives its pane cwd server-side and passes it as
+ * `--dir`, so the operator starts where the user is. A 409 with code
+ * `operator_exists` (an operator appeared between the UI's pre-check and the
+ * launch) rejects as an ApiError carrying `code` and `windowId` so callers
+ * can treat it as success and navigate to the reported window.
+ */
+export type OperatorStartResult = { windowId: string; server: string };
+
+export async function startOperator(server: string, windowId?: string): Promise<OperatorStartResult> {
+  const res = await fetch(withServer("/api/operator/start", server), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(windowId ? { window: windowId } : {}),
+  });
+  if (!res.ok) await throwOnError(res);
+  return res.json();
 }
 
 /**
@@ -689,6 +764,49 @@ export async function restartGui(
   return { ok: true };
 }
 
+/**
+ * POST /api/code-server/restart — the code lens empty state's restart: kill +
+ * re-ensure the daemon-managed code-server (the binary is re-resolved, a
+ * missing one spawns the install job). Resolves the outcome on 200; any
+ * non-ok response throws with the server's error text.
+ */
+export type CodeServerRestartResult = { status: "started" | "installing" | "external" };
+
+export async function restartCodeServer(): Promise<CodeServerRestartResult> {
+  const res = await deduplicatedFetch("/api/code-server/restart", { method: "POST" });
+  if (!res.ok) await throwOnError(res);
+  return res.json();
+}
+
+/**
+ * POST /api/openai-mcp/key: save (non-empty) or clear ("") the ChatGPT
+ * connector's runtime API key (docs/specs/openai-mcp.md § Settings). Resolves
+ * `keySet` only: the daemon never returns the key. A malformed key throws
+ * with the server's validation message.
+ */
+export async function saveOpenAIMCPKey(key: string): Promise<{ keySet: boolean }> {
+  const res = await fetch("/api/openai-mcp/key", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ key }),
+  });
+  if (!res.ok) await throwOnError(res);
+  const body = (await res.json()) as { keySet?: unknown };
+  return { keySet: body.keySet === true };
+}
+
+/**
+ * POST /api/openai-mcp/restart: kill and re-ensure the connector's
+ * tunnel-client. A 409 (connector off) resolves `{ok: false, off: true}`;
+ * other non-ok responses throw with the server's error text.
+ */
+export async function restartOpenAIMCP(): Promise<{ ok: true } | { ok: false; off: true }> {
+  const res = await deduplicatedFetch("/api/openai-mcp/restart", { method: "POST" });
+  if (res.status === 409) return { ok: false, off: true };
+  if (!res.ok) await throwOnError(res);
+  return { ok: true };
+}
+
 /** The two launcher roles (spec docs/specs/gui.md § Agent verbs / § Protocol
  *  and relay — the allowlisted `POST /api/gui/{id}/launch` body). */
 export type GuiLaunchApp = "terminal" | "browser";
@@ -804,6 +922,57 @@ export async function setWindowOptions(
       body: JSON.stringify({ options }),
     },
   );
+  if (!res.ok) await throwOnError(res);
+  return res.json();
+}
+
+// --- Cross-tab layout verbs (borrow/return a surface leaf between windows) ---
+
+/** Body for POST /api/layout/borrow. `to` is the window adopting the leaf,
+ *  `leaf` the address being moved (`@A/<kind>`), `tree` the adopting window's
+ *  new layout tree (already containing the leaf — the server validates it and
+ *  chains the current holder's tree-minus-leaf write with it). */
+export type LayoutBorrowBody = {
+  to: string;
+  leaf: string;
+  tree: string;
+};
+
+/** Body for POST /api/layout/return. `from` is the window currently holding
+ *  the leaf; the server recomputes both trees from current tmux state, so the
+ *  client sends no tree. A leaf not present in `from` is a 409. */
+export type LayoutReturnBody = {
+  from: string;
+  leaf: string;
+};
+
+/** Move a surface leaf into window `to`, unholding it from its current holder
+ *  in one chained server-side write. Non-2xx (400 invalid ids/tree, 409
+ *  conflicts) rejects via the shared throwOnError path. */
+export async function borrowLayout(
+  server: string,
+  body: LayoutBorrowBody,
+): Promise<{ ok: boolean }> {
+  const res = await fetch(withServer("/api/layout/borrow", server), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) await throwOnError(res);
+  return res.json();
+}
+
+/** Send a held surface leaf back to its home window. Non-2xx (409 leaf not
+ *  held by `from`) rejects via the shared throwOnError path. */
+export async function returnLayout(
+  server: string,
+  body: LayoutReturnBody,
+): Promise<{ ok: boolean }> {
+  const res = await fetch(withServer("/api/layout/return", server), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
   if (!res.ok) await throwOnError(res);
   return res.json();
 }
@@ -942,6 +1111,21 @@ export async function getDirectories(prefix: string): Promise<string[]> {
   if (!res.ok) return [];
   const data = await res.json();
   return data.directories ?? [];
+}
+
+export type WorktreeEntry = { path: string; branch: string };
+export type WorktreesResponse = { repo: string; worktrees: WorktreeEntry[] };
+
+/** The git worktrees of `path`'s repo. A non-repo folder, an invalid path, or a
+ *  failed request all read as "no worktrees" — the New sheet just omits the
+ *  section. */
+export async function getWorktrees(path: string): Promise<WorktreesResponse> {
+  const empty: WorktreesResponse = { repo: "", worktrees: [] };
+  if (!path) return empty;
+  const res = await deduplicatedFetch(`/api/worktrees?path=${encodeURIComponent(path)}`);
+  if (!res.ok) return empty;
+  const data = await res.json();
+  return { repo: data.repo ?? "", worktrees: data.worktrees ?? [] };
 }
 
 export async function reloadTmuxConfig(server: string): Promise<{ ok: boolean }> {
@@ -1275,6 +1459,60 @@ export async function setSessionFlair(
   return res.json();
 }
 
+/** Set (or clear) the group's agent preset (`@rk_ses_agent_preset`). `name` is a
+ *  preset gig lists for the group's repo, or "none"; null clears. A 400 carries
+ *  the reason (unknown preset). */
+export async function setSessionAgentPreset(
+  server: string,
+  session: string,
+  name: string | null,
+): Promise<{ ok: boolean }> {
+  const res = await fetch(
+    withServer(`/api/sessions/${encodeURIComponent(session)}/agent-preset`, server),
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ agent_preset: name }),
+    },
+  );
+  if (!res.ok) await throwOnError(res);
+  return res.json();
+}
+
+/** Set (or clear) the workspace's agent preset (`@rk_srv_agent_preset`); `name`
+ *  is a preset in gig's machine-wide list, or "none"; null clears. */
+export async function setServerAgentPreset(
+  server: string,
+  name: string | null,
+): Promise<{ ok: boolean }> {
+  const res = await fetch("/api/servers/agent-preset", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: server, agent_preset: name }),
+  });
+  if (!res.ok) await throwOnError(res);
+  return res.json();
+}
+
+/** Set (or clear) a tab's own agent preset (`@rk_win_agent_preset`). `name` is a
+ *  preset gig lists for the tab's group repo, or "none"; null clears. */
+export async function setWindowAgentPreset(
+  server: string,
+  windowId: string,
+  name: string | null,
+): Promise<{ ok: boolean }> {
+  const res = await fetch(
+    withServer(`/api/windows/${encodeURIComponent(windowId)}/agent-preset`, server),
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ agent_preset: name }),
+    },
+  );
+  if (!res.ok) await throwOnError(res);
+  return res.json();
+}
+
 // --- Server management ---
 
 export type ServerInfo = {
@@ -1302,6 +1540,8 @@ export type ServerInfo = {
    *  render NO external treatment, so consumers gate on `managed === false`,
    *  never on absence. */
   managed?: boolean;
+  /** The workspace's agent preset (@rk_srv_agent_preset); absent when unset. */
+  agent_preset?: string;
 };
 
 /** The tmux server socket hosting the run-kit daemon itself (infrastructure,
@@ -1379,11 +1619,13 @@ export async function listServers(): Promise<ServerInfo[]> {
   return res.json();
 }
 
-export async function createServer(name: string): Promise<{ ok: boolean }> {
+/** Create a workspace. A non-empty `cwd` starts its first group in that folder
+ *  (named after it); without one the backend births the legacy "0" group at $HOME. */
+export async function createServer(name: string, cwd?: string): Promise<{ ok: boolean; group?: string }> {
   const res = await fetch("/api/servers", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name }),
+    body: JSON.stringify(cwd ? { name, cwd } : { name }),
   });
   if (!res.ok) await throwOnError(res);
   return res.json();
@@ -1586,6 +1828,182 @@ export async function postSettings(patch: Record<string, unknown>): Promise<void
   if (!res.ok) await throwOnError(res);
 }
 
+// --- fab-kit system config (the Settings dialog's Agents tab: Dispatch) ---
+
+/** Provenance tier of a fab config value. `project` never occurs (the daemon
+ *  runs fab from $HOME) but renders as a read-only chip if it ever does. */
+export type FabOrigin = "default" | "env" | "system" | "project";
+
+export type FabField = {
+  value: string | number | boolean | null;
+  origin: FabOrigin;
+  originDetail?: string;
+  /** The system-tier value hidden behind an env winner. */
+  systemValue?: string | number | boolean | null;
+  description?: string;
+};
+
+/** fab's machine config as the Dispatch section sees it: the `dispatch.*`
+ *  fields only. Agent presets, roles and CLIs belong to gig. */
+export type FabConfigDocument =
+  | { installed: false }
+  | {
+      installed: true;
+      systemPath: string;
+      fields: Record<string, FabField>;
+      /** fab stderr warning lines: on every read, plus write warnings on a POST. */
+      warnings?: string[];
+    };
+
+/** Re-reads fab on every call (never deduplicated: the tab's freshness rule). */
+export async function getFabConfig(): Promise<FabConfigDocument> {
+  const res = await fetch("/api/fab-config");
+  if (!res.ok) await throwOnError(res);
+  return res.json();
+}
+
+/** Partial merge: present keys set, `null` unsets. Resolves to the fresh document. */
+export async function postFabConfig(
+  patch: Record<string, string | number | boolean | null>,
+): Promise<FabConfigDocument> {
+  const res = await fetch("/api/fab-config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) await throwOnError(res);
+  return res.json();
+}
+
+// --- gig agent presets (the Settings dialog's Agents tab: Use a preset, Presets) ---
+
+/** One row of `gig preset ls`. `repo` rows cannot appear from the daemon's
+ *  $HOME view but are read-only if they do. */
+export type GigPresetRow = {
+  name: string;
+  source: "shipped" | "user" | "repo" | (string & {});
+  description?: string;
+  extends?: string;
+  default: boolean;
+};
+
+/** A preset as the choosers, the spawn dialog and the palette list it. */
+export type FabAgentPreset = {
+  name: string;
+  description?: string;
+  /** shipped | user | repo — gig's source, as `gig preset ls` reports it. */
+  source: string;
+};
+
+export type GigRole = { name: string; source: string; by: string[]; about: string };
+
+export type GigCli = {
+  name: string;
+  source: string;
+  description?: string;
+  /** `effort` lists the efforts the CLI accepts; absent when it takes none. */
+  can: { run: boolean; effort?: string[]; resume: boolean; native: boolean };
+};
+
+export type GigPresetsDocument =
+  | { installed: false }
+  | {
+      installed: true;
+      presets: GigPresetRow[];
+      /** The preset gig's config.yaml names; "" when none. */
+      machine_default: string;
+      roles: GigRole[];
+      clis: GigCli[];
+      warnings?: string[];
+    };
+
+/** One role's own settings in a preset; every field is optional. */
+export type GigRoleSetting = { cli?: string; model?: string; effort?: string };
+
+/** What `gig preset put` takes (and replaces the whole preset with). */
+export type GigPresetBody = {
+  description?: string;
+  extends?: string;
+  roles?: Record<string, GigRoleSetting>;
+};
+
+/** A preset's definition plus what `gig who <role> --preset <name>` resolves
+ *  per role; a role gig could not resolve is absent from `applies`. */
+export type GigPresetDefinition = {
+  name: string;
+  source: string;
+  path?: string;
+  default: boolean;
+  description?: string;
+  extends?: string;
+  roles: Record<string, GigRoleSetting>;
+  applies: Record<string, { cli: string; model: string; effort: string }>;
+};
+
+export type GigModel = { id: string; label?: string; efforts?: string[]; default?: boolean; source?: string };
+
+export type GigCliModels = { cli: string; discovery?: string; from?: string; fetched_at?: string; models: GigModel[] };
+
+export type GigModelsDocument = { models: GigCliModels[]; warnings?: string[] };
+
+async function gigGet<T>(path: string): Promise<T> {
+  const res = await fetch(path);
+  if (!res.ok) await throwOnError(res);
+  return res.json();
+}
+
+async function gigPost(path: string, body: Record<string, unknown>): Promise<GigPresetsDocument> {
+  const res = await fetch(`/api/gig/presets/${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) await throwOnError(res);
+  return res.json();
+}
+
+/** `gig preset ls`, `role ls` and `clis`, re-read on every call: gig's files
+ *  are the only copy. `{installed:false}` when gig is not on PATH. */
+export function getGigPresets(): Promise<GigPresetsDocument> {
+  return gigGet("/api/gig/presets");
+}
+
+/** One preset's definition and what applies per role. */
+export function showGigPreset(name: string): Promise<GigPresetDefinition> {
+  return gigGet(`/api/gig/presets/show?name=${encodeURIComponent(name)}`);
+}
+
+/** `gig models` — a separate read: a cold discovery can be slow. */
+export function getGigModels(): Promise<GigModelsDocument> {
+  return gigGet("/api/gig/models");
+}
+
+/** Replace the whole preset `name` (creating it when new). A refusal rejects
+ *  with gig's message. */
+export function putGigPreset(name: string, preset: GigPresetBody): Promise<GigPresetsDocument> {
+  return gigPost("put", { name, preset });
+}
+
+/** Copy any preset (shipped included) to a new user preset. */
+export function duplicateGigPreset(from: string, to: string, description: string): Promise<GigPresetsDocument> {
+  return gigPost("duplicate", { from, to, description });
+}
+
+/** Rename a user preset; tab, group and workspace options naming it follow. */
+export function renameGigPreset(from: string, to: string): Promise<GigPresetsDocument> {
+  return gigPost("rename", { from, to });
+}
+
+/** Delete a user preset; tab, group and workspace options naming it are cleared. */
+export function deleteGigPreset(name: string): Promise<GigPresetsDocument> {
+  return gigPost("delete", { name });
+}
+
+/** Set the machine default; `null` clears it (gig's built-in applies). */
+export function setGigMachineDefault(name: string | null): Promise<GigPresetsDocument> {
+  return gigPost("use", { name });
+}
+
 // --- Theme settings ---
 
 export async function getThemePreference(): Promise<{
@@ -1643,9 +2061,8 @@ export async function setServerFlair(server: string, flair: string | null): Prom
 
 // --- Instance accent color (per-instance "host color", scalar) ---
 
-/** The explicit instance accent color descriptor ("4" / "1+3"), or null when
- *  unset (no accent — there is no derived default; resolution is explicit
- *  setting → localStorage paint echo → none, see instance-accent.ts). */
+/** The explicit fixed cell or legacy host-color alias, or null when unset.
+ *  Shell-only initial assignment is handled by InstanceAccentProvider. */
 export async function getInstanceColor(): Promise<string | null> {
   const entries = await getSettingsEntries();
   return nullableStringSetting(settingValue(entries, "instance_color"));
@@ -1653,6 +2070,17 @@ export async function getInstanceColor(): Promise<string | null> {
 
 export async function setInstanceColor(color: string | null): Promise<void> {
   await postSettings({ instance_color: color });
+}
+
+export async function initInstanceColor(color: string): Promise<string> {
+  const res = await fetch("/api/settings/instance-color/init", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ value: color }),
+  });
+  if (!res.ok) await throwOnError(res);
+  const body: { value: string } = await res.json();
+  return body.value;
 }
 
 // --- SSH host + instance name (host-scoped scalar settings) ---
@@ -1723,30 +2151,40 @@ export type RiffSpawnResult = {
  *  `where` body field. */
 export type RiffWhere = "worktree" | "checkout";
 
-/** The spawn dialog's preflight fetch — presets + the available agent tiers,
- *  both from the single `GET /api/riff/presets` (mockup-v2). `tiers` is always
- *  non-empty (fab-kit built-ins ∪ the repo's `agent.tiers`, `default` first). */
+/** The spawn dialog's preflight fetch — riff presets + the available gig roles,
+ *  both from the single `GET /api/riff/presets`. `roles` is the names
+ *  `gig role ls` lists (shipped roles first), `[]` when gig is missing. */
 export type RiffPreflight = {
-  presets: RiffPreset[];
-  tiers: string[];
+  riffPresets: RiffPreset[];
+  roles: string[];
+  /** The presets `gig preset ls` lists; absent when gig is missing or fails —
+   *  the dialog then hides its field. */
+  agentPresets?: FabAgentPreset[];
+  /** The preset a spawn would use with no explicit pick, and which option it
+   *  comes from; absent when neither the group nor the workspace sets one. */
+  agentPresetInherited?: { name: string; from: "group" | "workspace" };
 };
 
 /** The mockup-v2 spawn-shaping options. All optional and additive over the
- *  shipped `{task, preset}` — omitted fields fall back to the backend defaults
- *  (worktree isolation, auto-named worktree, default tier). */
+ *  shipped `{task, riff_preset}` — omitted fields fall back to the backend defaults
+ *  (worktree isolation, auto-named worktree, session role). */
 export type SpawnRiffOptions = {
   task?: string;
-  preset?: string;
+  riffPreset?: string;
   where?: RiffWhere;
   worktreeName?: string;
-  tier?: string;
+  /** gig role the launcher resolves (sent as `role`); the default `session` is omitted. */
+  role?: string;
+  /** Explicit agent-preset pick (sent as `agent_preset`); omit to inherit the
+   *  group's, then the workspace's. "none" opts out of every preset. */
+  agentPreset?: string;
 };
 
 /** Spawn a riff agent window in `session`'s repo. `opts.task` (optional) becomes
  *  the agent's boot task (auto-submits); an empty task spawns a blank agent
- *  session. `opts.preset` selects a riff preset; `opts.where` chooses worktree
+ *  session. `opts.riffPreset` selects a riff preset (sent as `riff_preset`); `opts.where` chooses worktree
  *  (default) vs. the existing checkout; `opts.worktreeName` names the worktree
- *  (worktree mode only); `opts.tier` picks the fab agent tier. Each field is
+ *  (worktree mode only); `opts.role` picks the gig role. Each field is
  *  omitted from the POST body when unset/default, so a defaults-only call is
  *  byte-identical to the shipped two-field path. On success the caller navigates
  *  to `/$server/$windowId`. Throws on a non-ok response (a 400 carries a
@@ -1758,13 +2196,14 @@ export async function spawnRiff(
 ): Promise<RiffSpawnResult> {
   const body: Record<string, string> = { session };
   if (opts.task) body.task = opts.task;
-  if (opts.preset) body.preset = opts.preset;
+  if (opts.riffPreset) body.riff_preset = opts.riffPreset;
   // "worktree" is the backend default — omit it to keep the shipped path's body.
   if (opts.where && opts.where !== "worktree") body.where = opts.where;
   if (opts.worktreeName) body.worktreeName = opts.worktreeName;
-  // "default" resolves the same tier as an omitted value — omit it so the
+  // "session" resolves the same role as an omitted value — omit it so the
   // defaults-only body matches the shipped path exactly.
-  if (opts.tier && opts.tier !== "default") body.tier = opts.tier;
+  if (opts.role && opts.role !== "session") body.role = opts.role;
+  if (opts.agentPreset) body.agent_preset = opts.agentPreset;
   const res = await fetch(withServer("/api/riff", server), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -1774,16 +2213,27 @@ export async function spawnRiff(
   return res.json();
 }
 
-/** Fork the window's agent conversation into a NEW window in the SAME session
- *  and directory. Window-keyed and body-less: the backend derives
+/** Where a conversation fork opens: the source's own directory (`checkout`,
+ *  the default) or a new worktree on a new branch started at the source's HEAD
+ *  (`worktree`). */
+export type ForkWhere = "checkout" | "worktree";
+
+/** Fork the window's agent conversation into a NEW window in the SAME session —
+ *  in the same directory, or (`where: "worktree"`) in a new worktree + branch.
+ *  Window-keyed and body-less: the backend derives
  *  the session, the Claude session uuid, the directory, and the new window's name
  *  server-side from `windowId` alone — the client never supplies a session ref.
  *  Returns riff's spawn result, so the caller navigates exactly as it does after
  *  a spawn. Throws on a non-ok response: `404` when the window has no forkable
  *  claude agent session, `400` when its directory is not inside a git repo. */
-export async function forkWindow(server: string, windowId: string): Promise<RiffSpawnResult> {
+export async function forkWindow(
+  server: string,
+  windowId: string,
+  where: ForkWhere = "checkout",
+): Promise<RiffSpawnResult> {
+  const query = where === "worktree" ? "?where=worktree" : "";
   const res = await fetch(
-    withServer(`/api/windows/${encodeURIComponent(windowId)}/fork`, server),
+    withServer(`/api/windows/${encodeURIComponent(windowId)}/fork${query}`, server),
     { method: "POST" },
   );
   if (!res.ok) await throwOnError(res);
@@ -1791,11 +2241,10 @@ export async function forkWindow(server: string, windowId: string): Promise<Riff
 }
 
 /** Fetch the spawn dialog's preflight for `session`'s repo: the riff presets
- *  (YAML source order; [] when none) and the available agent tiers (built-ins ∪
- *  repo config, `default` first). Throws on a non-ok response (e.g. 400 for a
- *  non-repo cwd); the dialog treats a failure as "no presets, tier `default`
- *  only" (it cannot enumerate the repo's tiers without this fetch) and still
- *  allows a task-only spawn. */
+ *  (YAML source order; [] when none) and the gig roles (`gig role ls`, [] when
+ *  gig is missing). Throws on a non-ok response (e.g. 400 for a non-repo cwd);
+ *  the dialog treats a failure as "no riff presets, role `session` only" and
+ *  still allows a task-only spawn. */
 export async function getRiffPresets(
   server: string,
   session: string,
@@ -1804,8 +2253,18 @@ export async function getRiffPresets(
     withServer(`/api/riff/presets?session=${encodeURIComponent(session)}`, server),
   );
   if (!res.ok) await throwOnError(res);
-  const data: { presets?: RiffPreset[]; tiers?: string[] } = await res.json();
-  return { presets: data.presets ?? [], tiers: data.tiers ?? [] };
+  const data: {
+    riff_presets?: RiffPreset[];
+    roles?: string[];
+    agent_presets?: FabAgentPreset[];
+    agent_preset_inherited?: { name: string; from: "group" | "workspace" };
+  } = await res.json();
+  return {
+    riffPresets: data.riff_presets ?? [],
+    roles: data.roles ?? [],
+    agentPresets: data.agent_presets,
+    agentPresetInherited: data.agent_preset_inherited,
+  };
 }
 
 // --- Cron (the operator clock: entries + derived fire facts + delivery log) ---
@@ -1834,6 +2293,10 @@ export interface CronWakeOn {
 export interface CronEntry {
   id: string;
   name?: string;
+  /** Present (`"operator-loop"`) on the target-less operator-loop entry: it
+   *  fires a daemon function rather than typing `payload` into a `target`, so
+   *  both are empty on it. */
+  run?: string;
   schedule: CronSchedule;
   wakeOn?: CronWakeOn;
   target: { kind: string; role?: string; session?: string; pane?: string };
@@ -1871,6 +2334,12 @@ export interface CronDelivery {
   target: string;
   reason: string;
   outcome: string;
+  /** Operator-loop run id behind a `ran`/`run-failed`/`run-lost` outcome;
+   *  `runLog` is that run's log file path and `transcript` the provider
+   *  transcript path — each present only while the run record still exists. */
+  run?: string;
+  runLog?: string;
+  transcript?: string;
 }
 
 export interface CronListResponse {
@@ -1886,6 +2355,181 @@ export async function getCron(server: string): Promise<CronListResponse> {
   if (!res.ok) await throwOnError(res);
   const data = (await res.json()) as { entries?: CronEntry[]; deliveries?: CronDelivery[] };
   return { entries: data.entries ?? [], deliveries: data.deliveries ?? [] };
+}
+
+function isOperatorNote(v: unknown): v is OperatorNote {
+  return (
+    typeof v === "object" &&
+    v !== null &&
+    "at" in v &&
+    typeof v.at === "number" &&
+    "by" in v &&
+    typeof v.by === "string" &&
+    "text" in v &&
+    typeof v.text === "string"
+  );
+}
+
+/** GET /api/operator/notes?server=<slug>&id=<item-id> — every note of one
+ *  tracked item, oldest → newest. Rejects with an ApiError on 400/404 (an
+ *  unknown item or no operator state file); malformed notes are dropped. */
+export async function getOperatorNotes(server: string, id: string): Promise<OperatorNote[]> {
+  const res = await deduplicatedFetch(
+    `${withServer("/api/operator/notes", server)}&id=${encodeURIComponent(id)}`,
+  );
+  if (!res.ok) await throwOnError(res);
+  const data: unknown = await res.json();
+  const notes = typeof data === "object" && data !== null && "notes" in data ? data.notes : null;
+  return Array.isArray(notes) ? notes.filter(isOperatorNote) : [];
+}
+
+/** POST /api/operator/notes {server, id, text} — append a `by: user` note to
+ *  one tracked item of rk's operator state file. Resolves with the stored note
+ *  (trimmed text); a validation failure (empty, over the cap), an unknown item
+ *  or a server without an rk state file rejects with the server's message. */
+export async function postOperatorNote(
+  server: string,
+  id: string,
+  text: string,
+): Promise<OperatorNote> {
+  const res = await fetch("/api/operator/notes", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ server, id, text }),
+  });
+  if (!res.ok) await throwOnError(res);
+  const data: unknown = await res.json();
+  const note = typeof data === "object" && data !== null && "note" in data ? data.note : null;
+  if (!isOperatorNote(note)) throw new Error("malformed note receipt");
+  return note;
+}
+
+/** One condition or event a fire's check reported, keyed by item id. `kind`
+ *  selects which of the optional fields the check set (the backend emits
+ *  exactly that set per kind). */
+export interface OperatorCheckDelta {
+  kind: string;
+  id: string;
+  pane?: string;
+  age?: string;
+  from?: string | null;
+  to?: string | null;
+  duration?: string | null;
+  dep?: string;
+  error?: string;
+  command?: string | null;
+  found?: string | null;
+  instruction?: string;
+  at?: string;
+  fields?: Record<string, { from: unknown; to: unknown }>;
+}
+
+/** A non-gating check observation (e.g. a paused item's failure streak). */
+export interface OperatorCheckNotice {
+  id: string;
+  kind: string;
+  error: string;
+  failures: number;
+}
+
+/** The check record joined to an Activity row; `items` counts distinct item
+ *  ids across `changes` and `open`. */
+export interface OperatorActivityCheck {
+  checked_at: string;
+  changed: boolean;
+  changes: OperatorCheckDelta[];
+  open: OperatorCheckDelta[];
+  notices: OperatorCheckNotice[];
+  items: number;
+}
+
+/** A reason the fire's judgment set dropped because its kind had gone quiet on
+ *  the item; `quiet` is the consecutive quiet-run count that tripped it. */
+export interface OperatorSuppression {
+  id: string;
+  kind: string;
+  reason: string;
+  quiet: number;
+}
+
+/** The run record joined to an Activity row. `pass.actions` > 0 with no
+ *  `outcome` is a mechanical-only pass. */
+export interface OperatorActivityRun {
+  id: string;
+  pass?: { actions: number; escalations?: string[]; busy?: boolean; error?: string };
+  suppressed?: OperatorSuppression[];
+  outcome?: string;
+  lost?: string;
+  exit_code?: number;
+  started_at?: string;
+  ended_at?: string;
+  duration_s: number;
+  has_brief: boolean;
+  has_log: boolean;
+}
+
+/** One fire. `reason` is the raw fire reason (`schedule`, `wake`,
+ *  `trigger:<why>`), `outcome` the raw loop-line outcome ("" while the run is
+ *  in flight), `rung` the backoff-ladder position at the line. */
+export interface OperatorActivityRow {
+  ts: number;
+  entry: string;
+  reason: string;
+  outcome: string;
+  rung: number;
+  fire?: string;
+  running?: boolean;
+  check?: OperatorActivityCheck;
+  run?: OperatorActivityRun;
+}
+
+export interface OperatorActivityResponse {
+  server: string;
+  in_flight: { id: string; started_at: string } | null;
+  rows: OperatorActivityRow[];
+}
+
+/** GET /api/operator/activity?server=<slug> — the operator loop's fires,
+ *  newest first, each joined with its check and run records. Tolerant parse:
+ *  absent rows read as empty. */
+export async function getOperatorActivity(server: string): Promise<OperatorActivityResponse> {
+  const res = await deduplicatedFetch(withServer("/api/operator/activity", server));
+  if (!res.ok) await throwOnError(res);
+  const data = (await res.json()) as Partial<OperatorActivityResponse>;
+  return { server: data.server ?? server, in_flight: data.in_flight ?? null, rows: data.rows ?? [] };
+}
+
+/** One run file's text and whether the server cut it at its cap. */
+export interface OperatorRunFile {
+  text: string;
+  truncated: boolean;
+}
+
+/** GET /api/operator/runs/<server>/<id>/brief|log — the raw contents (a brief's
+ *  head, a log's tail) with `X-Rk-Truncated` read into `truncated`. Rejects
+ *  with an ApiError on 404 (a pruned run) or 400. */
+export async function getOperatorRunFile(
+  server: string,
+  id: string,
+  kind: "brief" | "log",
+): Promise<OperatorRunFile> {
+  const res = await fetch(
+    `/api/operator/runs/${encodeURIComponent(server)}/${encodeURIComponent(id)}/${kind}`,
+  );
+  if (!res.ok) await throwOnError(res);
+  return { text: await res.text(), truncated: res.headers.get("X-Rk-Truncated") === "true" };
+}
+
+/** POST /api/operator/wake {server[, reason]} — the trigger door: the next cron
+ *  tick runs one check (and a run only if something changed). An omitted
+ *  reason is `manual` server-side. */
+export async function postOperatorWake(server: string, reason?: string): Promise<void> {
+  const res = await fetch("/api/operator/wake", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(reason ? { server, reason } : { server }),
+  });
+  if (!res.ok) await throwOnError(res);
 }
 
 /** Body for POST /api/cron/create — the `rk cron add` schema fields in

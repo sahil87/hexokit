@@ -30,6 +30,12 @@ const (
 	// when ReadyOpts.BufferName is unset. Callers pass a per-invocation name so
 	// a probe can never clobber a concurrent send buffer.
 	defaultReadyBuffer = "rk-ready"
+	// loginWallSignature is Claude Code's unauthenticated-boot notice, drawn
+	// right-aligned on the line above its composer. The composer still echoes
+	// and hooks may still fire behind it, so neither ready signal sees the wall.
+	// It is drawn asynchronously — observed 2-20 s after boot, after the hooks
+	// stamp state — so a verdict reached before it paints cannot see it.
+	loginWallSignature = "Not logged in · Run /login"
 )
 
 // The readiness floor: the conventional minimum geometry agent TUIs assume.
@@ -55,8 +61,10 @@ var ErrNotReady = errors.New("pane not boot-ready")
 
 // ErrParked is the sentinel ParkedError wraps: the pane settled on a screen
 // that does not echo typed input — a trust dialog, survey, theme picker, or
-// login wall. It is an error (not a Readiness) so every consumer fails closed:
-// no delivery is ever attempted into a wall.
+// login wall — or shows Claude Code's login-wall notice, whose composer does
+// echo but whose agent cannot act on a delivery. It is an error (not a
+// Readiness) so every consumer fails closed: no delivery is ever attempted
+// into a wall.
 var ErrParked = errors.New("pane parked behind a wall")
 
 // ErrGone is the sentinel AwaitReady returns when a capture error satisfies
@@ -133,6 +141,14 @@ type ReadyOpts struct {
 	PollInterval time.Duration
 	// Sleep is the test seam for the inter-poll wait. Nil = time.Sleep.
 	Sleep func(time.Duration)
+	// WaitThroughWalls keeps polling after a parked classification instead of
+	// returning ParkedError: the settle → probe cycle repeats until the pane
+	// echoes (ready), goes away (ErrGone), or the Deadline expires. At expiry
+	// the error is the LAST classification — ParkedError (with the final
+	// screen's snippet) when the pane is still walled, ErrNotReady otherwise —
+	// so a caller still learns why delivery never happened. Default false:
+	// every existing consumer keeps the fail-fast classification.
+	WaitThroughWalls bool
 }
 
 // AwaitReady blocks until the pane is boot-ready — safe to type into. State
@@ -157,6 +173,19 @@ type ReadyOpts struct {
 // sentinel whose C-u clear cannot restore the settled baseline within
 // ClearAttempts fails closed with an operational error rather than reporting
 // ready over a polluted composer. ctx cancellation returns ctx.Err().
+//
+// Every successful capture is checked for Claude Code's login-wall notice
+// (hasLoginWall) before either ready verdict: a walled pane returns a
+// ParkedError whose snippet is the notice, even when its hooks fired or its
+// composer would echo. The capture therefore precedes the state verdict; a
+// non-gone capture error with state present still returns ReadyByState.
+//
+// With opts.WaitThroughWalls a parked classification is not a verdict: the
+// wait remembers the parked frame and keeps polling, re-probing only after
+// the frame has changed and re-settled (a static wall is never re-pasted).
+// Deadline expiry then reports the LAST classification — the most recent
+// ParkedError when the pane still shows the parked frame, ErrNotReady
+// otherwise.
 func AwaitReady(ctx context.Context, t Tmux, server, paneID string, opts ReadyOpts) (Readiness, error) {
 	deadline := opts.Deadline
 	if deadline <= 0 {
@@ -179,18 +208,43 @@ func AwaitReady(ctx context.Context, t Tmux, server, paneID string, opts ReadyOp
 	prev := ""
 	havePrev := false
 	lastCapture := ""
+	// WaitThroughWalls state: the last parked classification and the frame it
+	// settled on. lastParked stays nil with the flag off, so the skip and the
+	// deadline arms below can never fire on the default path.
+	var lastParked *ParkedError
+	parkedFrame := ""
 	for {
 		if err := ctx.Err(); err != nil {
 			return 0, err
 		}
+		stateReady := false
 		if opts.State != nil {
 			if state, err := opts.State(ctx, paneID, server); err == nil && state != "" {
-				return ReadyByState, nil
+				stateReady = true
 			}
 		}
-		if cur, err := t.CapturePane(ctx, paneID, readyCaptureLines, server); err == nil {
+		cur, capErr := t.CapturePane(ctx, paneID, readyCaptureLines, server)
+		switch {
+		case capErr == nil && hasLoginWall(cur):
 			lastCapture = cur
-			if havePrev && cur == prev && strings.TrimSpace(cur) != "" {
+			parked := &ParkedError{Snippet: loginWallSignature}
+			if !opts.WaitThroughWalls {
+				return 0, parked
+			}
+			// Recording the walled frame as the parked frame lets the
+			// deadline arm report the wall while the pane still shows it.
+			lastParked = parked
+			parkedFrame = cur
+			prev = cur
+			havePrev = true
+		case capErr == nil && stateReady:
+			return ReadyByState, nil
+		case capErr == nil:
+			lastCapture = cur
+			// A settle on the unchanged parked frame is the static wall: skip
+			// the probe. The probe re-arms only once the frame has changed and
+			// re-settled — the wall clearing changes the frame.
+			if havePrev && cur == prev && strings.TrimSpace(cur) != "" && (lastParked == nil || cur != parkedFrame) {
 				// The probe is only trustworthy at/above the readiness floor:
 				// read the geometry once per settle, before any pane-touching
 				// probe step. A read failure is "not yet" (re-enter polling;
@@ -207,6 +261,16 @@ func AwaitReady(ctx context.Context, t Tmux, server, paneID string, opts ReadyOp
 				default:
 					probe, err := probeReadiness(ctx, t, server, paneID, buffer, cur, opts.IsGone)
 					if err != nil {
+						var parked *ParkedError
+						if opts.WaitThroughWalls && errors.As(err, &parked) {
+							// A wall is not a verdict here: record the parked
+							// frame as the probe's skip key and re-enter
+							// polling. Every probe has already cleaned up
+							// after itself, so the wall saw nothing.
+							lastParked = parked
+							parkedFrame = cur
+							break
+						}
 						return 0, err
 					}
 					if probe == probeEchoed {
@@ -219,10 +283,19 @@ func AwaitReady(ctx context.Context, t Tmux, server, paneID string, opts ReadyOp
 			}
 			prev = cur
 			havePrev = true
-		} else if opts.IsGone != nil && opts.IsGone(err) {
-			return 0, fmt.Errorf("%w: %w", ErrGone, err)
+		case opts.IsGone != nil && opts.IsGone(capErr):
+			return 0, fmt.Errorf("%w: %w", ErrGone, capErr)
+		case stateReady:
+			return ReadyByState, nil
 		}
 		if !time.Now().Before(stop) {
+			// WaitThroughWalls deadline: report the LAST classification — the
+			// pane still on the parked frame is still walled, so the most
+			// recent ParkedError (with its snippet) is the answer; a frame
+			// that moved on gets plain ErrNotReady.
+			if lastParked != nil && lastCapture == parkedFrame {
+				return 0, lastParked
+			}
 			return 0, fmt.Errorf("%w after %s: last capture: %q", ErrNotReady, deadline, readySnippet(lastCapture))
 		}
 		sleep(poll)
@@ -354,6 +427,22 @@ func probeReadiness(ctx context.Context, t Tmux, server, paneID, buffer, settled
 		return probeNotYet, &ParkedError{Snippet: readySnippet(settled)}
 	}
 	return probeNotYet, nil
+}
+
+// hasLoginWall reports Claude Code's login-wall notice: a capture line whose
+// content ends with loginWallSignature and is preceded by nothing or by at
+// least two spaces — the right-aligned notice slot. A transcript line that
+// merely quotes the phrase inline does not match, so a healthy agent whose
+// conversation mentions it is never refused delivery. ANSI escapes are
+// stripped first: readiness captures carry them (capture-pane -e). Pure.
+func hasLoginWall(capture string) bool {
+	for _, line := range strings.Split(ansiEscapeRe.ReplaceAllString(capture, ""), "\n") {
+		head, ok := strings.CutSuffix(strings.TrimRight(line, " \t\r"), loginWallSignature)
+		if ok && (strings.TrimSpace(head) == "" || strings.HasSuffix(head, "  ")) {
+			return true
+		}
+	}
+	return false
 }
 
 // readySnippet extracts the trailing fragment of a capture for the ErrNotReady

@@ -15,7 +15,8 @@ export function isFailish(win: WindowInfo): boolean {
 
 /**
  * Per-segment PR color vocabulary, shared by the PR text surfaces — the Pane
- * panel segments (status-panel.tsx getPrSegments, which imports these). (The
+ * panel and flyout-card segments (sidebar/registers.ts getPrParts /
+ * getPrSegments, which import these). (The
  * sidebar StatusDot no longer uses these — it renders from the lifecycle
  * PHASE_HUE/SHAPE maps; see status-dot.tsx.) GitHub-style: open=green,
  * merged=purple, closed=red; checks/review
@@ -41,6 +42,24 @@ export const PR_REVIEW_COLORS: Record<string, string> = {
   approved: "text-accent-green",
   changes_requested: "text-signal-red",
   review_required: "text-signal-yellow",
+};
+
+/** fab displayState → hue token for the `fab` register's trailing state
+ *  segment (the backend display-state vocabulary is `active | ready | pending
+ *  | done | failed` — api/sortwindows.go; the frontend/API contract adds
+ *  `skipped`, which deliberately has NO entry here — it renders through the
+ *  no-extra-class fallback like any unknown state). Green = running or landed,
+ *  yellow = waiting on a gate, red = a stage failed — the same signal tokens
+ *  the PR vocabulary uses. Keyed by DISPLAY STATE, not by dot phase: PHASE_HUE
+ *  is keyed by DotPhase (building/prReady), so `ready`/`failed` have no phase
+ *  key and this map is deliberately separate. Lookup is `FAB_STATE_COLORS[state]
+ *  ?? ""` — an unknown state renders the token with no extra class. */
+export const FAB_STATE_COLORS: Record<string, string> = {
+  active: "text-accent-green",
+  done: "text-accent-green",
+  ready: "text-signal-yellow",
+  pending: "text-signal-yellow",
+  failed: "text-signal-red",
 };
 
 /**

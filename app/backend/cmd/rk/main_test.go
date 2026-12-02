@@ -11,6 +11,9 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"rk/internal/daemon/autostart"
+	"rk/internal/riff"
 )
 
 // TestMain post-sweeps dead-PID test sockets AFTER all tests run, self-healing
@@ -25,7 +28,18 @@ import (
 // The sweep logic is duplicated from internal/tmux/main_test.go: Go _test.go
 // symbols are package-private and cannot be shared across packages, and a small
 // duplicated helper beats exporting test-only logic from production code.
+//
+// It also installs a package-wide autostartStatusFn fake: every test that runs
+// runDoctorChecks would otherwise reach the real service manager
+// (systemctl/loginctl) through the doctor autostart row. gigHooksFn is faked
+// the same way: the doctor's gig row would otherwise run the machine's real gig
+// and read its real ~/.config/gig; the gig-hook tests restore the real seam
+// against a fake gig on PATH.
 func TestMain(m *testing.M) {
+	autostartStatusFn = func(context.Context) (autostart.Status, error) {
+		return autostart.Status{}, nil
+	}
+	gigHooksFn = func(context.Context) ([]riff.GigHook, error) { return nil, riff.ErrGigMissing }
 	code := m.Run()
 	sweepDeadTestSockets()
 	os.Exit(code)

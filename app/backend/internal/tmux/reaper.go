@@ -302,6 +302,8 @@ func reapCandidates(
 				continue
 			}
 			result.RemovedSockets = append(result.RemovedSockets, name)
+		case ReapActionSkip:
+			// Unreachable: skips are filtered by the continue above.
 		}
 	}
 

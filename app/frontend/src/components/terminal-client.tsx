@@ -10,16 +10,21 @@ import { SerializeAddon } from "@xterm/addon-serialize";
 import { ProgressAddon } from "@xterm/addon-progress";
 import { useEffect, useRef, useCallback, useState } from "react";
 import { useTheme } from "@/contexts/theme-context";
+import { useOptionalToast } from "@/components/toast";
 import { useChromeState, useChromeDispatch } from "@/contexts/chrome-context";
 import { useFocusedTerminal } from "@/contexts/focused-terminal-context";
 import { deriveXtermTheme } from "@/themes";
 import { dispatchComposeStripAttach } from "@/lib/compose-strip-events";
-import { isOperatorConsoleTarget } from "@/lib/operator-console";
+import { isQuakeTerminalTarget } from "@/lib/quake-terminal";
 import { copyToClipboard } from "@/lib/clipboard";
 import { notifyFirstWrite } from "@/lib/window-transition";
 import { relayMux, type RelayStream } from "@/lib/relay-mux";
-import { shouldRefuseTerminalChord } from "@/lib/keybindings";
+import { isHostCycleChord, shouldRefuseTerminalChord } from "@/lib/keybindings";
 import { createGestureArm, createWheelAccumulator } from "@/lib/zoom-gesture";
+import {
+  installTerminalVisibilityShim,
+  type TerminalVisibilityShim,
+} from "@/lib/terminal-visibility";
 import { useKeybindings } from "@/hooks/use-keybindings";
 import { evaluateMediaQuery } from "@/hooks/use-media-query";
 import { COARSE_POINTER_QUERY } from "@/hooks/use-coarse-pointer";
@@ -41,8 +46,8 @@ function deviceDefaultScrollback(): number {
 
 /**
  * The xterm theme for one instance. The `transparent` variant drops the opaque
- * background so a translucent surface behind the terminal (the operator
- * console's glass drawer) shows through the cells — it only takes effect with
+ * background so a translucent surface behind the terminal (the quake
+ * terminal's glass drawer) shows through the cells — it only takes effect with
  * `allowTransparency` set at construction, and needs the container's
  * `rk-terminal-transparent` class alongside it (globals.css): xterm.css
  * hardcodes an opaque black `.xterm-viewport` that the theme never overrides.
@@ -62,9 +67,22 @@ function effectiveXtermTheme(palette: Parameters<typeof deriveXtermTheme>[0], tr
 }
 
 /**
+ * Minimum whitespace-trimmed length an OSC 52 payload must have to reach the
+ * system clipboard. tmux's default `MouseDragEnd1Pane → copy-pipe-and-cancel`
+ * (with `set-clipboard on`) turns a one-cell pointer jitter on a focus-click
+ * into a drag that copies exactly one character (over text) or exactly one
+ * space (over a blank row) — clobbering the clipboard the user just filled in
+ * another tab. Two-character tokens (`rk`, `-v`, `..`) are legitimate copies,
+ * so this threshold MUST NOT exceed 2. Measurement only: a payload that passes
+ * is written verbatim, untrimmed.
+ */
+export const OSC52_MIN_COPY_LENGTH = 2;
+
+/**
  * Custom ClipboardProvider for the xterm.js ClipboardAddon.
  * Accepts both "" (empty/default) and "c" (explicit clipboard) as valid OSC 52
  * selection targets. Tmux sends "" by default; the built-in provider only accepts "c".
+ * Writes below OSC52_MIN_COPY_LENGTH (trimmed) are dropped silently.
  *
  * navigator.clipboard is undefined on plain-http non-localhost origins (e.g. a
  * Tailscale IP), so writes route through copyToClipboard (execCommand fallback,
@@ -78,6 +96,7 @@ export const clipboardProvider = {
   },
   async writeText(selection: string, text: string): Promise<void> {
     if (selection !== "c" && selection !== "") return;
+    if (text.trim().length < OSC52_MIN_COPY_LENGTH) return;
     await copyToClipboard(text);
   },
 };
@@ -122,6 +141,63 @@ function setActiveRenderer(windowId: string, renderer: "webgl" | "canvas") {
 function unsetActiveRenderer(windowId: string) {
   if (typeof window === "undefined" || !window.__rkRenderer) return;
   delete window.__rkRenderer[windowId];
+}
+
+/** Toast text on the first WebGL context loss of a page load. */
+export const WEBGL_FALLBACK_TOAST =
+  "Terminal GPU rendering lost — using the slower DOM renderer";
+
+/**
+ * Live xterm instances on this page: every TerminalClient that finished init
+ * and has not unmounted holds a `__rkRenderer` entry. Chromium caps WebGL
+ * contexts at 16 per page and evicts the oldest, so this count at the moment
+ * of a loss is what separates "context budget" from "GPU reset".
+ */
+function mountedTerminalCount(): number {
+  if (typeof window === "undefined" || !window.__rkRenderer) return 0;
+  return Object.keys(window.__rkRenderer).length;
+}
+
+/**
+ * Once per page load: a board or hidden-tile set losing many contexts at once
+ * is one event to the user, while the console keeps the per-event count.
+ */
+let webglFallbackToastShown = false;
+
+/** Test seam only — production code never re-arms the one-shot toast. */
+export function resetWebglFallbackNoticeForTests(): void {
+  webglFallbackToastShown = false;
+}
+
+type WebglFallbackKind = "context-loss" | "unavailable";
+
+type FallbackToast = {
+  addToast: (message: string, variant?: "error" | "info") => void;
+} | null;
+
+/**
+ * The fallback is announced, not fixed: the DOM renderer roughly doubles
+ * renderer CPU, and how often real hardware lands there is the number a fix
+ * would be sized on. The `rk: xterm WebGL` prefix, the `{server}/{windowId}`
+ * pair and the `(N terminal(s) mounted)` suffix are the greppable contract.
+ *
+ * Only a RUNTIME loss toasts: a host with no WebGL at all (software-rendered
+ * headless Chromium) would otherwise raise an alert on every page load.
+ */
+function reportWebglFallback(
+  kind: WebglFallbackKind,
+  server: string,
+  windowId: string,
+  toast: FallbackToast,
+): void {
+  const n = mountedTerminalCount();
+  const what = kind === "context-loss" ? "context lost" : "unavailable at load";
+  console.warn(
+    `rk: xterm WebGL ${what} for ${server}/${windowId} — using the DOM renderer (${n} terminal${n === 1 ? "" : "s"} mounted)`,
+  );
+  if (kind !== "context-loss" || webglFallbackToastShown) return;
+  webglFallbackToastShown = true;
+  toast?.addToast(WEBGL_FALLBACK_TOAST, "info");
 }
 
 /**
@@ -169,7 +245,7 @@ type TerminalClientProps = {
    * first-write receipt (`notifyFirstWrite`) that releases the route's slide
    * gate and lifts its spinner mask. The receipt is module-global, so exactly
    * ONE terminal may report it: the terminal route's primary tty tile. Board
-   * panes, duplicate tty tiles, and the operator console leave it unset — their
+   * panes, duplicate tty tiles, and the quake terminal leave it unset — their
    * output must never confirm a switch of the window they are not showing.
    */
   switchReceiptSource?: boolean;
@@ -194,7 +270,7 @@ type TerminalClientProps = {
   /**
    * When `true`, the terminal renders see-through: xterm `allowTransparency`
    * plus a transparent theme background, so a translucent SURFACE behind the
-   * terminal (the operator console's glass drawer) shows through the cells.
+   * terminal (the quake terminal's glass drawer) shows through the cells.
    * Opt-in per instance — route/board terminals keep the opaque theme
    * background and pay no renderer cost.
    */
@@ -207,6 +283,24 @@ type TerminalClientProps = {
    * fight over the focused-terminal slot.
    */
   registerFocus?: boolean;
+  /**
+   * When `true`, this terminal's relay stream opens with `isolate: true` —
+   * the backend attaches an isolated session so the stream shares no
+   * sizing/state with the home tab's own attach. Set only by a foreign
+   * (cross-tab) tty tile; bare home-tab streams omit it. Fixed for the
+   * mount's lifetime (a tile retargeting remounts).
+   */
+  isolate?: boolean;
+  /**
+   * When `true`, this terminal's tile is display-hidden (P3
+   * hide-never-unmount): the terminal stays mounted and streaming but must
+   * not render. It is xterm's render-pause signal, delivered through the
+   * visibility shim installed around `open()` (ANDed with `document.hidden`
+   * inside the shim) — `lib/terminal-visibility.ts` explains why xterm's own
+   * IntersectionObserver cannot be used. Boards omit it: a paused board pane
+   * unmounts its TerminalClient outright.
+   */
+  hidden?: boolean;
 };
 
 export function TerminalClient({
@@ -226,6 +320,8 @@ export function TerminalClient({
   scrollback,
   transparent = false,
   registerFocus = true,
+  isolate = false,
+  hidden = false,
 }: TerminalClientProps) {
   const terminalRef = useRef<HTMLDivElement>(null);
   // The component's root wrapper div — registered as the focused terminal's
@@ -251,12 +347,25 @@ export function TerminalClient({
   appKeybindingsRef.current = appKeybindings;
   const keybindingPlatformRef = useRef(keybindingHost.platform);
   keybindingPlatformRef.current = keybindingHost.platform;
+  const keybindingShellRef = useRef(keybindingHost.shell);
+  keybindingShellRef.current = keybindingHost.shell;
 
   // The progress addon registers its onChange once at terminal init, but the
   // callback prop can change on any render — same attach-once reason as the
   // keybinding refs above.
   const onProgressChangeRef = useRef(onProgressChange);
   onProgressChangeRef.current = onProgressChange;
+  // The init effect installs the visibility shim around open() (mount-only),
+  // so the hidden prop is read through this render-mirrored ref there; changes
+  // after mount flow through the dedicated effect below.
+  const hiddenRef = useRef(hidden);
+  hiddenRef.current = hidden;
+  const visibilityShimRef = useRef<TerminalVisibilityShim | null>(null);
+  // Provider-optional: isolated mounts (tests) degrade to no toast. Mirrored
+  // into a ref so the init effect's dependency list stays unchanged.
+  const toast = useOptionalToast();
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
 
   // Register this terminal as the BottomBar's focused input target. The
   // single-terminal route trivially has only one terminal — this is the
@@ -267,7 +376,7 @@ export function TerminalClient({
   // based on its focused-pane state.
   useEffect(() => {
     if (!registerFocus) return;
-    setFocused({ wsRef, containerRef, server, session: sessionName, windowId });
+    setFocused({ wsRef, containerRef, server, session: sessionName, windowId, focus: () => xtermRef.current?.focus() });
     return () => {
       setFocused(null);
     };
@@ -317,11 +426,11 @@ export function TerminalClient({
     function handlePaste(e: ClipboardEvent) {
       const files = e.clipboardData?.files;
       if (!files || files.length === 0) return;
-      // File pastes originating inside the operator console belong to the
-      // console's own upload path — forwarding them to the strip would upload
-      // to the ROUTE's focused target (the tab below the console). Text paste
+      // File pastes originating inside the quake terminal belong to the
+      // quake terminal's own upload path — forwarding them to the strip would upload
+      // to the ROUTE's focused target (the tab below the quake terminal). Text paste
       // is untouched everywhere (no files on the clipboard).
-      if (isOperatorConsoleTarget(e.target)) return;
+      if (isQuakeTerminalTarget(e.target)) return;
       e.preventDefault();
       attachToStrip(files);
     }
@@ -343,16 +452,16 @@ export function TerminalClient({
 
   const handleDrop = useCallback(
     (e: React.DragEvent) => {
-      // Drops landing on the console's embedded terminal belong to the
-      // console root's own drop handler (the event bubbles to it) — the strip
+      // Drops landing on the quake terminal's embedded terminal belong to the
+      // quake terminal root's own drop handler (the event bubbles to it) — the strip
       // forward would upload to the route's focused target instead. The
       // drag-over highlight still clears: no dragleave follows a drop.
-      // preventDefault precedes the console early-return: blocking the
+      // preventDefault precedes the quake terminal early-return: blocking the
       // browser's default drop action (URL/text navigation) must not depend
-      // on the drop bubbling to the console root.
+      // on the drop bubbling to the quake terminal root.
       setDragOver(false);
       e.preventDefault();
-      if (isOperatorConsoleTarget(e.currentTarget)) return;
+      if (isQuakeTerminalTarget(e.currentTarget)) return;
       const files = e.dataTransfer.files;
       if (files.length === 0) return;
       attachToStrip(files);
@@ -438,7 +547,16 @@ export function TerminalClient({
 
       const fitAddon = new FitAddon();
       terminal.loadAddon(fitAddon);
-      terminal.open(terminalRef.current);
+      // open() runs under the visibility shim so xterm never registers its
+      // page-level IntersectionObserver (lib/terminal-visibility.ts owns the
+      // why); the shim must be restored on every path out of open().
+      const visibilityShim = installTerminalVisibilityShim(!hiddenRef.current);
+      try {
+        terminal.open(terminalRef.current);
+      } finally {
+        visibilityShim.restore();
+      }
+      visibilityShimRef.current = visibilityShim;
       fitAddon.fit();
       xtermRef.current = terminal;
       fitAddonRef.current = fitAddon;
@@ -504,12 +622,14 @@ export function TerminalClient({
           // Drop to the fallback renderer so output keeps flowing.
           try { webgl.dispose(); } catch { /* already disposing */ }
           setActiveRenderer(windowId, "canvas");
+          reportWebglFallback("context-loss", server, windowId, toastRef.current);
         });
         terminal.loadAddon(webgl);
         setActiveRenderer(windowId, "webgl");
       } catch {
         // canvas renderer continues working
         setActiveRenderer(windowId, "canvas");
+        reportWebglFallback("unavailable", server, windowId, toastRef.current);
       }
 
       // Keyboard input → current WebSocket (wsRef always points to latest)
@@ -548,6 +668,16 @@ export function TerminalClient({
         // pane bytes). Plain-Ctrl chords (Ctrl+W delete-word, Ctrl+L clear,
         // Ctrl+T fzf, Ctrl+[ ESC) always reach the pane on every platform —
         // refusing a plain-Ctrl cmd-tier alias would steal them.
+        // Shell host-cycling chords are menu accelerators, and a menu
+        // accelerator only fires for keys the page leaves unhandled — xterm
+        // would encode them as escape sequences and cancel them.
+        if (
+          event.type === "keydown" &&
+          keybindingShellRef.current &&
+          isHostCycleChord(event, keybindingPlatformRef.current)
+        ) {
+          return false;
+        }
         if (
           event.type === "keydown" &&
           shouldRefuseTerminalChord(
@@ -606,10 +736,21 @@ export function TerminalClient({
       unsetActiveRenderer(windowId);
       xtermRef.current = null;
       fitAddonRef.current = null;
+      visibilityShimRef.current?.dispose();
+      visibilityShimRef.current = null;
       try { terminal?.dispose(); } catch { /* WebGL addon may throw during teardown */ }
       setTerminalReady(false);
     };
   }, [wsRef, focusRef, searchAddonRef, serializeAddonRef, terminalSeamRef]);
+
+  // Tile visibility drives xterm's render pause through the shim installed at
+  // open() (see init): a display-hidden terminal keeps streaming but must not
+  // render. Mount order guarantees the shim exists before this effect can
+  // observe a hidden≠initial transition; before init lands it is a no-op and
+  // the shim's initial state (set from the mount-time prop) already holds.
+  useEffect(() => {
+    visibilityShimRef.current?.setLocallyVisible(!hidden);
+  }, [hidden]);
 
   // Apply terminal-font CHANGES to the live xterm instance. The font size lives
   // in ChromeContext (global, all terminals react), so when the user steps or
@@ -1263,6 +1404,7 @@ export function TerminalClient({
         windowId: windowIdRef.current,
         cols: terminal.cols,
         rows: terminal.rows,
+        isolate,
       });
       currentStream = stream;
       streamRef.current = stream;
@@ -1319,7 +1461,7 @@ export function TerminalClient({
         if (cancelled) return;
         // 4004 = session or window not found — redirect, no reconnect.
         if (code === 4004) {
-          terminal.write("\r\n\x1b[91m[session not found]\x1b[0m\r\n");
+          terminal.write("\r\n\x1b[91m[tab not found]\x1b[0m\r\n");
           onSessionNotFound?.();
           return;
         }

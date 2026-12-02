@@ -8,7 +8,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -21,7 +23,10 @@ import (
 // tabTestServer starts an isolated tmux server ("boot" session) and points
 // the own-tab seams at it: $TMUX reads as the server's socket and
 // display-message reads run for real through the ownTabRunOutputFn seam.
-// Skips when tmux is unavailable; the server is killed on cleanup.
+// Skips when tmux is unavailable; the server is killed on cleanup. The server
+// starts with SHELL=/bin/sh and ENV pointing at a test-owned rc file, so the
+// interactive wrap never runs the developer's own rc files and a pane whose
+// command sourced the rc file carries tabTestRCMarker.
 type tabTestEnv struct {
 	server string
 	socket string
@@ -36,17 +41,20 @@ func withTabTestServer(t *testing.T) *tabTestEnv {
 		t.Skip("tmux not available — skipping integration test")
 	}
 	server := fmt.Sprintf("rk-test-tab-%d-%d", os.Getpid(), time.Now().UnixNano())
+	rc := filepath.Join(t.TempDir(), "rc.sh")
+	if err := os.WriteFile(rc, []byte("export "+tabTestRCMarker+"=sourced\n"), 0o600); err != nil {
+		t.Fatalf("write rc file: %v", err)
+	}
+	t.Setenv("SHELL", "/bin/sh")
+	t.Setenv("ENV", rc)
+	t.Setenv(tabTestRCMarker, "")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if out, err := exec.CommandContext(ctx, "tmux", "-L", server, "new-session", "-d", "-s", "boot").CombinedOutput(); err != nil {
 		t.Skipf("could not start isolated tmux server %q: %v\n%s", server, err, string(out))
 	}
-	t.Cleanup(func() {
-		killCtx, cancelKill := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancelKill()
-		_ = exec.CommandContext(killCtx, "tmux", "-L", server, "kill-server").Run()
-	})
+	t.Cleanup(func() { killTabTestServer(server) })
 
 	// Ask tmux for its own socket path rather than deriving it: -L sockets live
 	// under TMUX_TMPDIR or /tmp (not os.TempDir(), which differs on macOS).
@@ -69,6 +77,27 @@ func withTabTestServer(t *testing.T) *tabTestEnv {
 	})
 	return env
 }
+
+// killTabTestServer SIGKILLs every pane process group before kill-server. An
+// interactive pane shell that has lost its terminal ignores the SIGHUP
+// kill-server sends and outlives the server as a CPU-spinning orphan, so the
+// panes are killed first rather than trusted to exit.
+func killTabTestServer(server string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, _ := exec.CommandContext(ctx, "tmux", "-L", server, "list-panes", "-a", "-F", "#{pane_pid}").Output()
+	for _, field := range strings.Fields(string(out)) {
+		if pid, err := strconv.Atoi(field); err == nil && pid > 1 {
+			_ = syscall.Kill(-pid, syscall.SIGKILL)
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+	}
+	_ = exec.CommandContext(ctx, "tmux", "-L", server, "kill-server").Run()
+}
+
+// tabTestRCMarker is exported only by the test server's rc file — present in a
+// pane exactly when its command ran through an interactive shell.
+const tabTestRCMarker = "RK_TAB_TEST_RC"
 
 // tabTmuxOut runs a raw tmux command on the test server, failing on error.
 func tabTmuxOut(t *testing.T, server string, args ...string) string {
@@ -127,7 +156,7 @@ func resetTabFlagState(t *testing.T) {
 	t.Helper()
 	reset := func() {
 		resetFlagChanged(tabCmd, "server")
-		resetFlagChanged(tabNewCmd, "session", "cwd", "name", "layout", "json", "ready", "timeout", "no-shell-fallback")
+		resetFlagChanged(tabNewCmd, "session", "cwd", "name", "layout", "json", "ready", "timeout", "no-shell-fallback", "no-shell-profile")
 		// pflag resets argsLenAtDash only in Init, never in Parse, so a `--`
 		// from one Execute() run leaks into the next on the shared global
 		// commands. Init re-applies the name/error-handling cobra created the
@@ -146,7 +175,7 @@ func resetTabFlagState(t *testing.T) {
 		resetFlagChanged(tabOwnerCmd, "off")
 		tabServerFlag = ""
 		tabNewSessionFlag, tabNewCwdFlag, tabNewNameFlag, tabNewLayoutFlag = "", "", "", ""
-		tabNewJSONFlag, tabNewReadyFlag, tabNewNoShellFallbackFlag = false, false, false
+		tabNewJSONFlag, tabNewReadyFlag, tabNewNoShellFallbackFlag, tabNewNoShellProfileFlag = false, false, false, false
 		tabNewTimeoutFlag = awaitDefaultTimeoutSec
 		tabLayoutAddFlag, tabLayoutRmFlag, tabLayoutPromoteFlag, tabLayoutCycleFlag = "", "", "", false
 		tabLayoutJSONFlag = false
@@ -184,8 +213,8 @@ func TestTabNewPrintsIDAndWritesLayoutAtCreation(t *testing.T) {
 	if !strings.HasPrefix(id, "@") {
 		t.Fatalf("stdout = %q, want @N", stdout)
 	}
-	if got := tabWindowOption(t, env.server, id, tmux.LayoutOption); got != "split-h:tty,web" {
-		t.Errorf("@rk_win_layout = %q, want split-h:tty,web", got)
+	if got := tabWindowOption(t, env.server, id, tmux.LayoutOption); got != "h(tty,web)" {
+		t.Errorf("@rk_win_layout = %q, want h(tty,web) (legacy canonicalized to the tree form)", got)
 	}
 	if got := tabTmuxOut(t, env.server, "display-message", "-pt", id, "#{window_name}"); got != "newtab" {
 		t.Errorf("window name = %q, want newtab", got)
@@ -193,6 +222,16 @@ func TestTabNewPrintsIDAndWritesLayoutAtCreation(t *testing.T) {
 	// The default session is the caller's own (boot — TMUX_PANE is set).
 	if got := tabTmuxOut(t, env.server, "display-message", "-pt", id, "#{session_name}"); got != "boot" {
 		t.Errorf("session = %q, want boot", got)
+	}
+
+	// The tree grammar validates and stores verbatim too.
+	stdout, _, err = runTabCmd(t, "new", "--layout", "h(tty,v(code,web))")
+	if err != nil {
+		t.Fatalf("tab new --layout tree: %v", err)
+	}
+	id = strings.TrimSpace(stdout)
+	if got := tabWindowOption(t, env.server, id, tmux.LayoutOption); got != "h(tty,v(code,web))" {
+		t.Errorf("@rk_win_layout = %q, want h(tty,v(code,web))", got)
 	}
 }
 
@@ -271,6 +310,45 @@ func TestTabNewCommandRunsArgvVerbatim(t *testing.T) {
 	}
 }
 
+// TestTabNewCommandSeesShellProfile pins the interactive wrap: by default the
+// command runs through the user's interactive shell and sees what its rc file
+// exports; --no-shell-profile runs it with only the tmux server's environment.
+func TestTabNewCommandSeesShellProfile(t *testing.T) {
+	cases := []struct {
+		name  string
+		flags []string
+		want  string
+	}{
+		{"default sources the rc file", nil, "sourced"},
+		{"--no-shell-profile skips it", []string{"--no-shell-profile"}, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			withTabTestServer(t)
+			dir := t.TempDir()
+			args := append([]string{"new", "--cwd", dir}, tc.flags...)
+			args = append(args, "--", "sh", "-c", `printf %s "$`+tabTestRCMarker+`" > OUT`)
+			if _, _, err := runTabCmd(t, args...); err != nil {
+				t.Fatalf("tab new: %v", err)
+			}
+			outPath := filepath.Join(dir, "OUT")
+			if !tabPollUntil(3*time.Second, func() bool {
+				_, statErr := os.Stat(outPath)
+				return statErr == nil
+			}) {
+				t.Fatalf("%s never appeared — the command did not run", outPath)
+			}
+			content, err := os.ReadFile(outPath)
+			if err != nil {
+				t.Fatalf("read OUT: %v", err)
+			}
+			if string(content) != tc.want {
+				t.Errorf("%s = %q, want %q", tabTestRCMarker, string(content), tc.want)
+			}
+		})
+	}
+}
+
 func TestTabNewShellFallbackKeepsPaneAlive(t *testing.T) {
 	env := withTabTestServer(t)
 
@@ -287,6 +365,16 @@ func TestTabNewShellFallbackKeepsPaneAlive(t *testing.T) {
 	}
 	if got := tabTmuxOut(t, env.server, "display-message", "-pt", id, "#{pane_dead}"); got != "0" {
 		t.Errorf("pane_dead = %q, want 0 (fallback shell running)", got)
+	}
+	// Alive is not enough: a fallback shell left without the terminal spins in
+	// job-control init and never reads input. The typed text differs from the
+	// expected output, so only a shell that ran the line can match.
+	tabTmuxDo(t, env.server, "send-keys", "-t", id, "echo X$((40+2))X", "Enter")
+	if !tabPollUntil(5*time.Second, func() bool {
+		return strings.Contains(tabTmuxOut(t, env.server, "capture-pane", "-p", "-t", id), "X42X")
+	}) {
+		t.Errorf("fallback shell in %s never ran a typed command; pane shows:\n%s",
+			id, tabTmuxOut(t, env.server, "capture-pane", "-p", "-t", id))
 	}
 }
 
@@ -318,6 +406,9 @@ func TestTabNewJSONEnvelope(t *testing.T) {
 	if obj["session"] != "boot" {
 		t.Errorf("session = %q, want boot (tmux-reported)", obj["session"])
 	}
+	if obj["session_rung"] != sessionRungCaller {
+		t.Errorf("session_rung = %q, want caller (a user-role caller keeps its own session)", obj["session_rung"])
+	}
 	if !strings.HasPrefix(obj["window_id"], "@") {
 		t.Errorf("window_id = %q, want @N", obj["window_id"])
 	}
@@ -327,8 +418,8 @@ func TestTabNewJSONEnvelope(t *testing.T) {
 	if _, ok := obj["ready"]; ok {
 		t.Errorf("json = %q, want no ready key without --ready", stdout)
 	}
-	if len(obj) != 3 {
-		t.Errorf("json keys = %v, want exactly session/window_id/pane_id", obj)
+	if len(obj) != 4 {
+		t.Errorf("json keys = %v, want exactly session/session_rung/window_id/pane_id", obj)
 	}
 }
 
@@ -347,6 +438,7 @@ func TestTabNewUsageErrorsCreateNothing(t *testing.T) {
 		{"--ready without a command", []string{"new", "--json", "--ready"}, "--ready needs a command after --"},
 		{"--timeout without --ready", []string{"new", "--timeout", "5", "--", "true"}, "--timeout requires --ready"},
 		{"--no-shell-fallback without a command", []string{"new", "--no-shell-fallback"}, "--no-shell-fallback needs a command after --"},
+		{"--no-shell-profile without a command", []string{"new", "--no-shell-profile"}, "--no-shell-profile needs a command after --"},
 		{"negative timeout", []string{"new", "--json", "--ready", "--timeout=-5", "--", "true"}, "--timeout must be >= 0"},
 	}
 	for _, tc := range cases {
@@ -463,15 +555,25 @@ func TestTabNewReadyTimeoutReachesSeam(t *testing.T) {
 func TestTabLayoutSetAndReadForm(t *testing.T) {
 	env := withTabTestServer(t)
 
+	// A legacy preset string parses and is stored + printed in the tree form.
 	stdout, _, err := runTabCmd(t, "layout", env.bootID, "main-left:tty,code,web")
 	if err != nil {
 		t.Fatalf("layout set: %v", err)
 	}
-	if stdout != "main-left:tty,code,web\n" {
+	if stdout != "h(tty,v(code,web))\n" {
 		t.Errorf("stdout = %q", stdout)
 	}
-	if got := tabWindowOption(t, env.server, env.bootID, tmux.LayoutOption); got != "main-left:tty,code,web" {
+	if got := tabWindowOption(t, env.server, env.bootID, tmux.LayoutOption); got != "h(tty,v(code,web))" {
 		t.Errorf("@rk_win_layout = %q", got)
+	}
+
+	// A tree value sets verbatim.
+	stdout, _, err = runTabCmd(t, "layout", env.bootID, "v(tty,h(code,web))")
+	if err != nil {
+		t.Fatalf("layout set tree: %v", err)
+	}
+	if stdout != "v(tty,h(code,web))\n" {
+		t.Errorf("stdout = %q", stdout)
 	}
 
 	// Read-only form prints the value and writes nothing.
@@ -479,7 +581,7 @@ func TestTabLayoutSetAndReadForm(t *testing.T) {
 	if err != nil {
 		t.Fatalf("layout read: %v", err)
 	}
-	if stdout != "main-left:tty,code,web\n" {
+	if stdout != "v(tty,h(code,web))\n" {
 		t.Errorf("read stdout = %q", stdout)
 	}
 
@@ -487,20 +589,20 @@ func TestTabLayoutSetAndReadForm(t *testing.T) {
 	if _, _, err := runTabCmd(t, "layout", env.bootID, "bogus"); err == nil || exitCode(err) != exitUsage {
 		t.Errorf("malformed: err = %v (code %d), want exit 2", err, exitCode(err))
 	}
-	if got := tabWindowOption(t, env.server, env.bootID, tmux.LayoutOption); got != "main-left:tty,code,web" {
+	if got := tabWindowOption(t, env.server, env.bootID, tmux.LayoutOption); got != "v(tty,h(code,web))" {
 		t.Errorf("@rk_win_layout = %q after a failed set", got)
 	}
 }
 
-func TestTabLayoutUnsetReadsAsSingleTty(t *testing.T) {
+func TestTabLayoutUnsetReadsAsTty(t *testing.T) {
 	env := withTabTestServer(t)
 
 	stdout, _, err := runTabCmd(t, "layout", env.bootID)
 	if err != nil {
 		t.Fatalf("layout read: %v", err)
 	}
-	if stdout != "single:tty\n" {
-		t.Errorf("stdout = %q, want single:tty", stdout)
+	if stdout != "tty\n" {
+		t.Errorf("stdout = %q, want tty", stdout)
 	}
 	if got := tabWindowOption(t, env.server, env.bootID, tmux.LayoutOption); got != "" {
 		t.Errorf("@rk_win_layout = %q, want untouched (unset)", got)
@@ -511,31 +613,33 @@ func TestTabLayoutMutationsRoundTrip(t *testing.T) {
 	env := withTabTestServer(t)
 	id := env.bootID
 
-	// Unset + --add web reads as single:tty and grows through the table.
+	// Unset + --add web reads as tty and grows through the tree verbs.
 	stdout, _, err := runTabCmd(t, "layout", id, "--add", "web")
 	if err != nil {
 		t.Fatalf("--add web: %v", err)
 	}
-	if stdout != "split-h:tty,web\n" {
-		t.Errorf("stdout = %q, want split-h:tty,web", stdout)
+	if stdout != "h(tty,web)\n" {
+		t.Errorf("stdout = %q, want h(tty,web)", stdout)
 	}
-	if got := tabWindowOption(t, env.server, id, tmux.LayoutOption); got != "split-h:tty,web" {
+	if got := tabWindowOption(t, env.server, id, tmux.LayoutOption); got != "h(tty,web)" {
 		t.Errorf("@rk_win_layout = %q", got)
 	}
 
-	if stdout, _, err = runTabCmd(t, "layout", id, "--add", "code"); err != nil || stdout != "main-left:tty,web,code\n" {
-		t.Errorf("--add code: stdout = %q, err = %v, want main-left:tty,web,code", stdout, err)
+	// The last leaf (web) is taller than wide on the nominal box → splits
+	// vertically.
+	if stdout, _, err = runTabCmd(t, "layout", id, "--add", "code"); err != nil || stdout != "h(tty,v(web,code))\n" {
+		t.Errorf("--add code: stdout = %q, err = %v, want h(tty,v(web,code))", stdout, err)
 	}
 	if _, _, err = runTabCmd(t, "layout", id, "--add", "chat"); err == nil || exitCode(err) != exitUsage {
 		t.Errorf("--add chat (unknown surface): err = %v (code %d), want exit 2", err, exitCode(err))
 	}
-	if stdout, _, err = runTabCmd(t, "layout", id, "--rm", "code"); err != nil || stdout != "split-h:tty,web\n" {
-		t.Errorf("--rm code: stdout = %q, err = %v, want split-h:tty,web", stdout, err)
+	if stdout, _, err = runTabCmd(t, "layout", id, "--rm", "code"); err != nil || stdout != "h(tty,web)\n" {
+		t.Errorf("--rm code: stdout = %q, err = %v, want h(tty,web)", stdout, err)
 	}
 	if _, _, err = runTabCmd(t, "layout", id, "--rm", "web"); err != nil {
 		t.Fatalf("--rm web: %v", err)
 	}
-	// single:tty refuses to close its last tile.
+	// The bare tty leaf refuses to close its last tile.
 	if _, _, err = runTabCmd(t, "layout", id, "--rm", "tty"); err == nil || exitCode(err) != 1 {
 		t.Errorf("--rm tty on single: err = %v (code %d), want exit 1", err, exitCode(err))
 	}
@@ -548,11 +652,11 @@ func TestTabLayoutMutationsRoundTrip(t *testing.T) {
 	if _, _, err = runTabCmd(t, "layout", id, "main-left:tty,web,code"); err != nil {
 		t.Fatalf("set: %v", err)
 	}
-	if stdout, _, err = runTabCmd(t, "layout", id, "--promote", "code"); err != nil || stdout != "main-left:code,tty,web\n" {
-		t.Errorf("--promote code: stdout = %q, err = %v, want main-left:code,tty,web", stdout, err)
+	if stdout, _, err = runTabCmd(t, "layout", id, "--promote", "code"); err != nil || stdout != "h(code,v(web,tty))\n" {
+		t.Errorf("--promote code: stdout = %q, err = %v, want h(code,v(web,tty))", stdout, err)
 	}
-	if stdout, _, err = runTabCmd(t, "layout", id, "--cycle"); err != nil || stdout != "main-right:code,tty,web\n" {
-		t.Errorf("--cycle: stdout = %q, err = %v, want main-right:code,tty,web", stdout, err)
+	if stdout, _, err = runTabCmd(t, "layout", id, "--cycle"); err != nil || stdout != "h(v(web,tty),code)\n" {
+		t.Errorf("--cycle: stdout = %q, err = %v, want h(v(web,tty),code)", stdout, err)
 	}
 	// --promote of an unknown surface is user input — usage error.
 	if _, _, err = runTabCmd(t, "layout", id, "--promote", "chat"); err == nil || exitCode(err) != exitUsage {
@@ -568,14 +672,56 @@ func TestTabLayoutUnparseableStoredValueReplaced(t *testing.T) {
 	if err != nil {
 		t.Fatalf("--add web over garbage: %v", err)
 	}
-	if stdout != "split-h:tty,web\n" {
-		t.Errorf("stdout = %q, want split-h:tty,web", stdout)
+	if stdout != "h(tty,web)\n" {
+		t.Errorf("stdout = %q, want h(tty,web)", stdout)
 	}
 	if !strings.Contains(stderr, "bogus") {
 		t.Errorf("stderr = %q, want a note naming the replaced value", stderr)
 	}
-	if got := tabWindowOption(t, env.server, env.bootID, tmux.LayoutOption); got != "split-h:tty,web" {
+	if got := tabWindowOption(t, env.server, env.bootID, tmux.LayoutOption); got != "h(tty,web)" {
 		t.Errorf("@rk_win_layout = %q", got)
+	}
+}
+
+// A set introducing a foreign leaf another window already holds is refused
+// (exit 1, naming the holder); a self-naming leaf is a usage error. The
+// holder check enumerates the server's windows for real — the test server
+// carries the boot window plus two created ones.
+func TestTabLayoutSetLiveInOnePlace(t *testing.T) {
+	env := withTabTestServer(t)
+	tabTmuxDo(t, env.server, "new-window", "-t", "boot", "-n", "holder")
+	tabTmuxDo(t, env.server, "new-window", "-t", "boot", "-n", "taker")
+	holderID := tabTmuxOut(t, env.server, "display-message", "-pt", "boot:holder", "#{window_id}")
+	takerID := tabTmuxOut(t, env.server, "display-message", "-pt", "boot:taker", "#{window_id}")
+
+	// The holder window holds the boot window's tty as a foreign leaf.
+	tabTmuxDo(t, env.server, "set-option", "-w", "-t", holderID, tmux.LayoutOption, "h(tty,"+env.bootID+"/tty)")
+
+	// The same leaf written to the taker is a conflict, and nothing is stored.
+	_, _, err := runTabCmd(t, "layout", takerID, "h(tty,"+env.bootID+"/tty)")
+	if err == nil || exitCode(err) != 1 {
+		t.Fatalf("held-leaf set: err = %v (code %d), want exit 1", err, exitCode(err))
+	}
+	if !strings.Contains(err.Error(), holderID) || !strings.Contains(err.Error(), env.bootID+"/tty") {
+		t.Errorf("err = %q, want it naming the holder %s and the leaf %s/tty", err, holderID, env.bootID)
+	}
+	if got := tabWindowOption(t, env.server, takerID, tmux.LayoutOption); got != "" {
+		t.Errorf("taker @rk_win_layout = %q after a refused write, want unset", got)
+	}
+
+	// The holder rewriting its own holding passes.
+	if _, _, err := runTabCmd(t, "layout", holderID, "h(tty,"+env.bootID+"/tty)"); err != nil {
+		t.Errorf("holder rewriting its own holding: %v", err)
+	}
+
+	// An unheld foreign leaf passes.
+	if _, _, err := runTabCmd(t, "layout", takerID, "h(tty,"+holderID+"/tty)"); err != nil {
+		t.Errorf("unheld-leaf set: %v", err)
+	}
+
+	// A leaf naming the layout's own window is a usage error.
+	if _, _, err := runTabCmd(t, "layout", takerID, "h(tty,"+takerID+"/tty)"); err == nil || exitCode(err) != exitUsage {
+		t.Errorf("self-leaf set: err = %v (code %d), want exit 2", err, exitCode(err))
 	}
 }
 
@@ -602,8 +748,8 @@ func TestTabWebAddPrintsAddressAndShowGrowsLayout(t *testing.T) {
 	if got := tabWindowOption(t, env.server, env.bootID, tmux.WebActiveOption); got != "1" {
 		t.Errorf("@rk_win_web_active = %q, want 1", got)
 	}
-	if got := tabWindowOption(t, env.server, env.bootID, tmux.LayoutOption); got != "split-h:tty,web" {
-		t.Errorf("@rk_win_layout = %q, want split-h:tty,web", got)
+	if got := tabWindowOption(t, env.server, env.bootID, tmux.LayoutOption); got != "h(tty,web)" {
+		t.Errorf("@rk_win_layout = %q, want h(tty,web)", got)
 	}
 }
 
@@ -640,15 +786,18 @@ func TestTabWebAddFullExitsOne(t *testing.T) {
 	if !strings.Contains(err.Error(), "full") {
 		t.Errorf("err = %v, want a full message", err)
 	}
-	if got := tabWindowOption(t, env.server, env.bootID, tmux.WebTabOption(tmux.MaxWebTabs)); got != "/proxy/8/" {
-		t.Errorf("family changed on a full add: web_8 = %q", got)
+	if got := tabWindowOption(t, env.server, env.bootID, tmux.WebTabOption(tmux.MaxWebTabs)); got != fmt.Sprintf("/proxy/%d/", tmux.MaxWebTabs) {
+		t.Errorf("family changed on a full add: %s = %q", tmux.WebTabOption(tmux.MaxWebTabs), got)
 	}
 }
 
-func TestTabWebAddShowReplacesLastSlotOnFullLayout(t *testing.T) {
+// --show on a full layout without web replaces the LAST leaf in reading order
+// with web in place (slot A untouched); a full layout that already holds web
+// is left alone.
+func TestTabWebAddShowAddsTile(t *testing.T) {
 	env := withTabTestServer(t)
 	port := tabTestListener(t)
-	tabTmuxDo(t, env.server, "set-option", "-w", "-t", env.bootID, tmux.LayoutOption, "main-left:tty,code,web")
+	tabTmuxDo(t, env.server, "set-option", "-w", "-t", env.bootID, tmux.LayoutOption, "h(tty,v(code,gui))")
 
 	stdout, _, err := runTabCmd(t, "web", "add", env.bootID, fmt.Sprintf(":%d", port), "--show")
 	if err != nil {
@@ -657,8 +806,18 @@ func TestTabWebAddShowReplacesLastSlotOnFullLayout(t *testing.T) {
 	if stdout != env.bootID+"/web/1\n" {
 		t.Errorf("stdout = %q", stdout)
 	}
+	// No tile cap: the last leaf splits on its longer axis for the web tile.
+	if got := tabWindowOption(t, env.server, env.bootID, tmux.LayoutOption); got != "h(tty,v(code,h(gui,web)))" {
+		t.Errorf("@rk_win_layout = %q, want h(tty,v(code,h(gui,web)))", got)
+	}
+
+	// web already in the layout: the second add leaves it untouched.
+	tabTmuxDo(t, env.server, "set-option", "-w", "-t", env.bootID, tmux.LayoutOption, "main-left:tty,code,web")
+	if _, _, err := runTabCmd(t, "web", "add", env.bootID, fmt.Sprintf(":%d", port), "--show"); err != nil {
+		t.Fatalf("web re-add --show: %v", err)
+	}
 	if got := tabWindowOption(t, env.server, env.bootID, tmux.LayoutOption); got != "main-left:tty,code,web" {
-		t.Errorf("@rk_win_layout = %q, want main-left:tty,code,web (slot A untouched)", got)
+		t.Errorf("@rk_win_layout = %q, want main-left:tty,code,web (verbatim, untouched)", got)
 	}
 }
 
@@ -1018,7 +1177,7 @@ func TestTabLayoutJSONReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("layout set: %v", err)
 	}
-	want := map[string]any{"window": env.bootID, "layout": "split-h:tty,web"}
+	want := map[string]any{"window": env.bootID, "layout": "h(tty,web)"}
 	assertEnvelopeResult(t, stdout, want)
 
 	stdout, _, err = runTabCmd(t, "layout", env.bootID, "--json")
@@ -1031,7 +1190,7 @@ func TestTabLayoutJSONReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("layout --add: %v", err)
 	}
-	assertEnvelopeResult(t, stdout, map[string]any{"window": env.bootID, "layout": "main-left:tty,web,code"})
+	assertEnvelopeResult(t, stdout, map[string]any{"window": env.bootID, "layout": "h(tty,v(web,code))"})
 
 	// A usage failure under --json is the usage envelope with exit 2.
 	stdout, _, err = runTabCmd(t, "layout", env.bootID, "bogus", "--json")

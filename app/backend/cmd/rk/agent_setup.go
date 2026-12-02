@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"rk/internal/selfpath"
 	"rk/internal/tmux"
 
 	"github.com/spf13/cobra"
@@ -47,11 +48,13 @@ import (
 // go through Go; the hook command is a fixed literal per state with nothing
 // user-provided interpolated (Constitution §I).
 //
-// rk agent setup manages three artifact families: the per-agent hooks merge above,
+// rk agent setup manages four artifact families: the per-agent hooks merge above,
 // the user-global tmux guard shim (shim file + PATH block — see applyTmuxShim
-// below and tmux_guard.go for the guard itself), and the user-global gui display
+// below and tmux_guard.go for the guard itself), the user-global gui display
 // block (a marker-owned shell-startup block that evals `rk gui env` inside tmux
-// panes — see applyGuiDisplayBlocks below). It used to write
+// panes — see applyGuiDisplayBlocks below), and the /operator pointer skill
+// (agent_setup_operator_skill.go — a pointer to `rk skill operator`, never the
+// skill's content, so nothing placed can go stale). It used to write
 // a third managed artifact — a user-global "rk-display" SKILL.md that put
 // run-kit's visual-display capability into an agent's context — but that context-injection
 // responsibility has moved to the `rk skill` bundle (served by the skill
@@ -120,45 +123,65 @@ const (
 // until every session was restarted (the #320↔#321 skew). Delegating to the
 // binary lifts that freeze.
 //
-//	/bin/sh -c '[ -n "$TMUX_PANE" ] || exit 0; "<abs-rk>" agent hook --agent <provider> <state> 2>/dev/null || true'
+//	/bin/sh -c '[ -n "$TMUX_PANE" ] || exit 0; "<launcher>" agent hook --agent <provider> <state> 2>/dev/null || "<stable>" agent hook --agent <provider> <state> 2>/dev/null || true'
 //
-// The interpreter is absolute for the same reason rkPath is (below): hooks fire
-// under the HARNESS's environment, and an agent session launched with a PATH
-// missing /bin and /usr/bin cannot resolve a bare `sh` — every hook fire then
-// fails loudly ("sh: not found") before the $TMUX_PANE guard can even run.
-// The $TMUX_PANE guard stays in the wrapper as a cheap short-circuit (no binary
-// spawn outside tmux). `|| true` preserves the never-fail contract even if the
-// binary is missing or moved. rkPath is the absolute rk path resolved at install
-// time (a stable symlink, never the version-pinned Cellar path — see
-// resolveRkPath); it is embedded double-quoted INSIDE the single-quoted sh -c
+// Two paths, each covering the other's upgrade hole: launcherPath is the
+// rk-owned launcher symlink (its target is the Cellar binary, live through
+// Homebrew's unlink→install→link window), stablePath is the brew-prefix
+// symlink (re-linked in finish, covering the gap between cleanup and the
+// daemon's next re-point of the launcher). The `||` chain only ever advances
+// on exec failure (127/126) — `rk agent hook` itself always exits 0. The
+// interpreter is absolute for the same reason the rk paths are (below): hooks
+// fire under the HARNESS's environment, and an agent session launched with a
+// PATH missing /bin and /usr/bin cannot resolve a bare `sh` — every hook fire
+// then fails loudly ("sh: not found") before the $TMUX_PANE guard can even
+// run. The $TMUX_PANE guard stays in the wrapper as a cheap short-circuit (no
+// binary spawn outside tmux). `|| true` preserves the never-fail contract even
+// if both binaries are missing or moved. Both paths are machine-derived at
+// install time; they are embedded double-quoted INSIDE the single-quoted sh -c
 // body, so a path containing any of ' " $ ` \ would break out of (or be
 // reinterpreted within) that quoting. state and provider are fixed registry
-// literals (never user input); rkPath is machine-derived and MUST be
-// pre-validated by validateHookPath (the install flow rejects shell-active
-// characters rather than attempting escaping), which together close the
-// interpolation surface (Constitution §I).
-func agentStateHookCommand(rkPath, state, provider string) string {
+// literals (never user input); both paths MUST be pre-validated by
+// validateHookPath (the install flow rejects shell-active characters rather
+// than attempting escaping), which together close the interpolation surface
+// (Constitution §I).
+func agentStateHookCommand(launcherPath, stablePath, state, provider string) string {
+	if launcherPath == "" {
+		// No rk-owned launcher to exec (a foreign file holds the path): the
+		// stable path alone, the shape gen-3 installs carried.
+		return fmt.Sprintf(
+			`/bin/sh -c '[ -n "$TMUX_PANE" ] || exit 0; "%s" agent hook --agent %s %s 2>/dev/null || true'`,
+			stablePath, provider, state,
+		)
+	}
 	return fmt.Sprintf(
-		`/bin/sh -c '[ -n "$TMUX_PANE" ] || exit 0; "%s" agent hook --agent %s %s 2>/dev/null || true'`,
-		rkPath, provider, state,
+		`/bin/sh -c '[ -n "$TMUX_PANE" ] || exit 0; "%s" agent hook --agent %s %s 2>/dev/null || "%s" agent hook --agent %s %s 2>/dev/null || true'`,
+		launcherPath, provider, state, stablePath, provider, state,
 	)
 }
 
 // agentStateHookCommandJSON builds the wrapper variant for harnesses whose
 // hook contract parses stdout as a JSON result object (agy's hooks.json
-// handlers): the rk report runs identically, then `{}` is echoed so the fire
-// is a well-formed NO-DECISION result — an empty object carries no
-// allow/deny/continue field, so native permission and termination behavior is
-// preserved exactly. Always exits 0 (the trailing echo is the last command).
-func agentStateHookCommandJSON(rkPath, state, provider string) string {
+// handlers): the rk report runs identically (same two-path fallback as
+// agentStateHookCommand), then `{}` is echoed so the fire is a well-formed
+// NO-DECISION result — an empty object carries no allow/deny/continue field,
+// so native permission and termination behavior is preserved exactly. Always
+// exits 0 (the trailing echo is the last command).
+func agentStateHookCommandJSON(launcherPath, stablePath, state, provider string) string {
+	if launcherPath == "" {
+		return fmt.Sprintf(
+			`/bin/sh -c '[ -n "$TMUX_PANE" ] && "%s" agent hook --agent %s %s 2>/dev/null; echo "{}"'`,
+			stablePath, provider, state,
+		)
+	}
 	return fmt.Sprintf(
-		`/bin/sh -c '[ -n "$TMUX_PANE" ] && "%s" agent hook --agent %s %s 2>/dev/null; echo "{}"'`,
-		rkPath, provider, state,
+		`/bin/sh -c '[ -n "$TMUX_PANE" ] && { "%s" agent hook --agent %s %s 2>/dev/null || "%s" agent hook --agent %s %s 2>/dev/null; }; echo "{}"'`,
+		launcherPath, provider, state, stablePath, provider, state,
 	)
 }
 
 // resolveRkPath returns the absolute path to embed in the installed hook. It
-// prefers exec.LookPath("run-kit") — the canonical command name — then
+// prefers exec.LookPath("run-kit") — a long alias the formula installs — then
 // exec.LookPath("rk") (the permanent short alias); on a Homebrew machine either
 // yields the STABLE symlink (/home/linuxbrew/.linuxbrew/bin/run-kit or
 // /opt/homebrew/bin/run-kit, and likewise for rk), NOT the version-pinned Cellar
@@ -217,6 +240,14 @@ func validateHookPath(path string) error {
 	if strings.ContainsAny(path, hookUnsafePathChars) {
 		return fmt.Errorf("resolved run-kit path %q contains a shell-unsafe character (one of %s) and cannot be embedded in the hook command; install run-kit at a conventional path and re-run", path, hookUnsafePathChars)
 	}
+	// Control characters (newline, tab, DEL, …) are legal in a Unix path but
+	// break the generated OpenCode JS string and Kimi TOML basic string, so the
+	// install would succeed and leave an unparsable hook file behind.
+	for _, r := range path {
+		if r < 0x20 || r == 0x7f {
+			return fmt.Errorf("resolved run-kit path %q contains a control character and cannot be embedded in the hook command; install run-kit at a conventional path and re-run", path)
+		}
+	}
 	return nil
 }
 
@@ -269,10 +300,10 @@ type agentConfig struct {
 	kind     installerKind
 	hooks    []agentHook
 	// skillsDir locates the LEGACY rk-display skill for one-release cleanup
-	// only (as {skillsDir}/rk-display/SKILL.md — see removeLegacySkill). rk
-	// agent setup no longer installs any skill; an EMPTY skillsDir means "no
-	// legacy skill to clean". Scheduled for removal one release after this
-	// change.
+	// only (as {skillsDir}/rk-display/SKILL.md — see removeLegacySkill); the
+	// /operator pointer skill is placed by applyOperatorSkill, not per agent.
+	// An EMPTY skillsDir means "no legacy skill to clean". Scheduled for
+	// removal one release after this change.
 	skillsDir string
 
 	// kindJSONHooksMerge: the user-global settings file to merge into.
@@ -284,14 +315,15 @@ type agentConfig struct {
 	namedHooksDoc bool
 
 	// kindMarkerFile: the marker-owned file path, its mode, and its full
-	// content builder (rkPath is the validated absolute rk path).
+	// content builder (launcher/stable are the validated absolute rk paths —
+	// launcher first, stable fallback).
 	filePath    string
 	fileMode    os.FileMode
-	fileContent func(rkPath string) string
+	fileContent func(launcher, stable string) string
 
 	// kindMarkerBlock: the user-owned file and the marker-block builder.
 	blockPath    string
-	blockContent func(rkPath string) (begin, end, block string)
+	blockContent func(launcher, stable string) (begin, end, block string)
 
 	// postInstallNote names the harness-side activation step the user still
 	// owns after a successful write (codex's /hooks trust review; the other
@@ -303,11 +335,13 @@ type agentConfig struct {
 
 // The three agent states are the canonical tokens from internal/tmux — imported,
 // not re-declared, so the cross-repo @rk_agent_state convention has ONE source of
-// truth per binary (A-021).
+// truth per binary (A-021). They stay plain strings here: they are the hook CLI's
+// argv tokens (alongside agentHookStampToken, which is not a state), not parsed
+// state values.
 const (
-	agentStateActive  = tmux.AgentStateActive
-	agentStateWaiting = tmux.AgentStateWaiting
-	agentStateIdle    = tmux.AgentStateIdle
+	agentStateActive  = string(tmux.AgentStateActive)
+	agentStateWaiting = string(tmux.AgentStateWaiting)
+	agentStateIdle    = string(tmux.AgentStateIdle)
 )
 
 // claudeSettingsRelPath is the user-global Claude Code settings file, relative to
@@ -356,12 +390,13 @@ func agentRegistry(home string) []agentConfig {
 			},
 		},
 		{
-			// Codex CLI (0.153.4 verified): hooks are stable and on by default;
+			// Codex CLI (0.164.0 verified): hooks are stable and on by default;
 			// hooks.json carries the SAME nested shape as Claude's settings.
 			// SessionEnd fires when the main thread ends (incl. the 30-min idle
 			// timeout) — a genuine idle signal. SubagentStart/SubagentStop are
-			// deliberately NOT mapped: a child event must never replace the root
-			// pane's identity or complete its turn.
+			// deliberately NOT mapped. Ordinary events are also guarded against
+			// subagent transcript sources by codexHookState; PermissionRequest
+			// projects the effective reviewer instead of assuming human waiting.
 			name:         "Codex",
 			provider:     "codex",
 			kind:         kindJSONHooksMerge,
@@ -370,6 +405,8 @@ func agentRegistry(home string) []agentConfig {
 				{event: "UserPromptSubmit", state: agentStateActive},
 				{event: "PreToolUse", state: agentStateActive},
 				{event: "PermissionRequest", state: agentStateWaiting},
+				{event: "PostToolUse", state: agentStateActive},
+				{event: "Interrupt", state: agentStateIdle},
 				{event: "Stop", state: agentStateIdle},
 				{event: "SessionEnd", state: agentStateIdle},
 				{event: "SessionStart", state: agentHookStampToken},
@@ -408,8 +445,8 @@ func agentRegistry(home string) []agentConfig {
 			kind:     kindMarkerFile,
 			filePath: filepath.Join(copilotHome, "hooks", "run-kit.json"),
 			fileMode: 0o600,
-			fileContent: func(rkPath string) string {
-				return copilotHooksFile(rkPath)
+			fileContent: func(launcher, stable string) string {
+				return copilotHooksFile(launcher, stable)
 			},
 			hooks:           copilotHooks,
 			postInstallNote: "Copilot CLI loads hook configuration at CLI start — restart running copilot sessions to pick it up.",
@@ -419,11 +456,11 @@ func agentRegistry(home string) []agentConfig {
 			// Only the documented fields are emitted — unknown fields fail the
 			// whole config load. SessionStart sources are startup|resume (no
 			// compact source), so the stamp token's compact gate is inert.
-			name:         "Kimi Code",
-			provider:     "kimi",
-			kind:         kindMarkerBlock,
-			blockPath:    filepath.Join(kimiHome, "config.toml"),
-			blockContent: kimiHooksBlock,
+			name:            "Kimi Code",
+			provider:        "kimi",
+			kind:            kindMarkerBlock,
+			blockPath:       filepath.Join(kimiHome, "config.toml"),
+			blockContent:    kimiHooksBlock,
 			hooks:           kimiHooks,
 			postInstallNote: "Kimi Code reads hooks at session start — start a new kimi session to pick them up.",
 		},
@@ -437,8 +474,8 @@ func agentRegistry(home string) []agentConfig {
 			kind:     kindMarkerFile,
 			filePath: filepath.Join(home, ".config", "opencode", "plugins", "run-kit.js"),
 			fileMode: 0o644,
-			fileContent: func(rkPath string) string {
-				return opencodePluginFile(rkPath)
+			fileContent: func(launcher, stable string) string {
+				return opencodePluginFile(launcher, stable)
 			},
 			postInstallNote: "OpenCode loads plugins at startup — restart running opencode sessions to pick it up.",
 		},
@@ -552,9 +589,9 @@ func (c consent) authorizeWrite(out io.Writer, reader *bufio.Reader, dryRunNote,
 func newAgentSetupCmd(use string, deprecated bool) *cobra.Command {
 	var uninstall, yes, dryRun bool
 	c := &cobra.Command{
-		Use:   use,
-		Short: "Install agent-harness hooks that report agent state to run-kit",
-		Long:  agentSetupLong,
+		Use:          use,
+		Short:        "Install agent-harness hooks that report agent state to run-kit",
+		Long:         agentSetupLong,
 		Args:         usageArgs(cobra.NoArgs),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -589,7 +626,13 @@ const agentSetupLong = "Install (or --uninstall) the hooks that write the " + tm
 	"trusted — after installing, run `codex` and review them via /hooks. Also " +
 	"installs the tmux guard shim (~/.local/share/rk/shims/tmux plus a marker-owned " +
 	"PATH block in the shell startup files) so `tmux kill-server` without an " +
-	"explicit -L/-S socket is blocked via `rk mux guard`. Use --yes to write " +
+	"explicit -L/-S socket is blocked via `rk mux guard`, and the /operator " +
+	"skill (~/.agents/skills/operator/SKILL.md, plus ~/.claude/skills/operator/SKILL.md " +
+	"when claude is on PATH) — a pointer to `rk skill operator` that `rk operator` " +
+	"types into the operator agent. When gig is installed it also registers the " +
+	"hexokit context hook (`gig hook add hexokit -- xk gig-context`), so a `gig` " +
+	"lookup inside any hexokit pane follows that tab's, group's or workspace's " +
+	"agent preset; --uninstall removes it (`gig hook rm hexokit`). Use --yes to write " +
 	"without prompting (non-interactive), or --dry-run to preview the diff and " +
 	"write nothing."
 
@@ -622,16 +665,57 @@ func runAgentSetup(sink outputSink, in io.Reader, uninstall bool, cons consent) 
 	// within a single run, and resolving once keeps every installed hook entry
 	// consistent. Only the install path needs it; uninstall passes "". The path is
 	// validated before any merge: a shell-unsafe path must fail the install with a
-	// clear error, never be embedded (see validateHookPath).
+	// clear error, never be embedded (see validateHookPath). The launcher path (the
+	// rk-owned symlink the hooks exec FIRST) is home-derived and validated the same
+	// way — both paths sit inside the wrapper's quoting.
 	rkPath := ""
+	launcherPath := ""
 	if !uninstall {
 		rkPath = resolveRkPath()
 		if err := validateHookPath(rkPath); err != nil {
 			return err
 		}
+		launcherPath = selfpath.LauncherFor(home)
+		if err := validateHookPath(launcherPath); err != nil {
+			return err
+		}
 	}
 
 	reader := bufio.NewReader(in)
+
+	// The launcher pointer is a hooks-family artifact — the installed wrappers
+	// exec it first — so it is written AHEAD of every per-agent hook install, the
+	// shim, and the gui display block (artifact before the things that exec it,
+	// the tmux-shim ordering precedent). Its target is the RESOLVED Cellar binary
+	// (EvalSymlinks of the validated PATH-found stable path): the launcher's whole
+	// purpose is to stay live while brew's stable symlink dangles mid-upgrade, so
+	// it must not itself point at that symlink. The running setup binary's own
+	// location is deliberately not trusted (a dev-worktree `bin/rk agent setup`
+	// must still point the launcher at the installed Homebrew binary). A declined
+	// or foreign pointer never blocks the hooks — the wrapper's second path
+	// (rkPath) covers a missing launcher. On uninstall the pointer comes off
+	// after the hooks and the gui block that reference it (only the operator
+	// skill, which does not, follows).
+	pointerState := guiPointerDeclined
+	if !uninstall {
+		target := rkPath
+		if resolved, err := filepath.EvalSymlinks(rkPath); err == nil {
+			target = resolved
+		}
+		var err error
+		pointerState, err = installLauncherPointer(sink, reader, home, target, cons)
+		if err != nil {
+			return err
+		}
+		// A foreign regular file at the launcher path is never exec'd: a hook
+		// that ran it would exit 0 and mask the stable fallback, silently
+		// losing every state write. The wrappers then carry the stable path
+		// alone (the pre-launcher shape); the pointer note above already says
+		// how to reclaim the path.
+		if pointerState == guiPointerForeign {
+			launcherPath = ""
+		}
+	}
 	for _, ac := range agentRegistry(home) {
 		// Installs wire only harnesses whose binary is on PATH (writing config
 		// for a tool the machine does not have is noise, mirroring the shll
@@ -641,7 +725,7 @@ func runAgentSetup(sink outputSink, in io.Reader, uninstall bool, cons consent) 
 			sink.Notef("%s: skipped (the %s binary is not on PATH).\n", ac.name, ac.providerBinary())
 			continue
 		}
-		if err := applyAgentConfig(sink, reader, ac, rkPath, uninstall, cons); err != nil {
+		if err := applyAgentConfig(sink, reader, ac, launcherPath, rkPath, uninstall, cons); err != nil {
 			return err
 		}
 	}
@@ -653,10 +737,19 @@ func runAgentSetup(sink outputSink, in io.Reader, uninstall bool, cons consent) 
 		return err
 	}
 	// The gui display block is likewise user-global and runs after the shim.
-	// It does NOT depend on the shim being in place: it reaches rk through its
-	// own per-machine pointer (~/.local/share/rk/bin/run-kit, which carries the
-	// validated path) and gates on that pointer instead.
-	return applyGuiDisplayBlocks(sink, reader, home, os.Getenv("ZDOTDIR"), rkPath, uninstall, cons)
+	// It does NOT depend on the shim being in place: it reaches rk through the
+	// launcher pointer written above and gates on that step's verdict instead.
+	if err := applyGuiDisplayBlocks(sink, reader, home, os.Getenv("ZDOTDIR"), pointerState, uninstall, cons); err != nil {
+		return err
+	}
+	// The gig context hook is user-global as well and independent of everything
+	// above; a gig failure is reported and never aborts the steps around it.
+	if err := applyGigContextHook(sink, reader, uninstall, cons); err != nil {
+		return err
+	}
+	// The operator pointer skill is user-global too and depends on nothing
+	// above: it only tells the agent to run `rk skill operator`.
+	return applyOperatorSkill(sink, reader, home, uninstall, cons)
 }
 
 // applyAgentConfig applies the agent's installer kind and, on BOTH the install
@@ -671,15 +764,16 @@ func runAgentSetup(sink outputSink, in io.Reader, uninstall bool, cons consent) 
 // harness has an activation step rk cannot perform for it — codex's /hooks
 // trust review, or a session restart to load hook/plugin config — so a
 // written-but-inactive hook is never represented as operational.
-func applyAgentConfig(sink outputSink, reader *bufio.Reader, ac agentConfig, rkPath string, uninstall bool, cons consent) error {
+func applyAgentConfig(sink outputSink, reader *bufio.Reader, ac agentConfig, launcherPath, rkPath string, uninstall bool, cons consent) error {
 	var err error
+	//exhaustive:enforce
 	switch ac.kind {
 	case kindMarkerFile:
-		err = applyAgentMarkerFile(sink, reader, ac, rkPath, uninstall, cons)
+		err = applyAgentMarkerFile(sink, reader, ac, launcherPath, rkPath, uninstall, cons)
 	case kindMarkerBlock:
-		err = applyAgentMarkerBlock(sink, reader, ac, rkPath, uninstall, cons)
-	default:
-		err = applyAgentHooks(sink, reader, ac, rkPath, uninstall, cons)
+		err = applyAgentMarkerBlock(sink, reader, ac, launcherPath, rkPath, uninstall, cons)
+	case kindJSONHooksMerge:
+		err = applyAgentHooks(sink, reader, ac, launcherPath, rkPath, uninstall, cons)
 	}
 	if err != nil {
 		return err
@@ -699,7 +793,7 @@ func applyAgentConfig(sink outputSink, reader *bufio.Reader, ac agentConfig, rkP
 // applyAgentHooks reads one agent's settings file, computes the merged (or
 // unmerged) result, prints a diff, and — on confirmation — writes it back. A
 // no-op (result identical to current) is reported and skipped without prompting.
-func applyAgentHooks(sink outputSink, reader *bufio.Reader, ac agentConfig, rkPath string, uninstall bool, cons consent) error {
+func applyAgentHooks(sink outputSink, reader *bufio.Reader, ac agentConfig, launcherPath, rkPath string, uninstall bool, cons consent) error {
 	current, err := readSettings(ac.settingsPath)
 	if err != nil {
 		return fmt.Errorf("%s: read %s: %w", ac.name, ac.settingsPath, err)
@@ -714,9 +808,9 @@ func applyAgentHooks(sink outputSink, reader *bufio.Reader, ac agentConfig, rkPa
 		}
 	} else {
 		if ac.namedHooksDoc {
-			mergeNamedHook(next, rkPath)
+			mergeNamedHook(next, launcherPath, rkPath)
 		} else {
-			mergeHooks(next, ac.hooks, rkPath, ac.provider)
+			mergeHooks(next, ac.hooks, launcherPath, rkPath, ac.provider)
 		}
 	}
 
@@ -1028,7 +1122,7 @@ func writeSettings(path string, m map[string]any) error {
 // hooks.json, gemini settings.json) is:
 //
 //	hooks → <Event> → [ { matcher?, hooks: [ {type:"command", command} ] } ]
-func mergeHooks(settings map[string]any, hooks []agentHook, rkPath, provider string) {
+func mergeHooks(settings map[string]any, hooks []agentHook, launcherPath, rkPath, provider string) {
 	hooksRoot := asMap(settings["hooks"])
 	if hooksRoot == nil {
 		hooksRoot = map[string]any{}
@@ -1050,7 +1144,7 @@ func mergeHooks(settings map[string]any, hooks []agentHook, rkPath, provider str
 
 	// Now append the fresh rk entries.
 	for _, h := range hooks {
-		hooksRoot[h.event] = append(asSlice(hooksRoot[h.event]), rkHookEntry(h, rkPath, provider))
+		hooksRoot[h.event] = append(asSlice(hooksRoot[h.event]), rkHookEntry(h, launcherPath, rkPath, provider))
 	}
 
 	settings["hooks"] = hooksRoot
@@ -1081,12 +1175,12 @@ func unmergeHooks(settings map[string]any) {
 
 // rkHookEntry builds the nested hook-entry object (claude/codex/gemini shape)
 // for one agentHook: an optional matcher plus a single command handler.
-func rkHookEntry(h agentHook, rkPath, provider string) map[string]any {
+func rkHookEntry(h agentHook, launcherPath, rkPath, provider string) map[string]any {
 	entry := map[string]any{
 		"hooks": []any{
 			map[string]any{
 				"type":    "command",
-				"command": agentStateHookCommand(rkPath, h.state, provider),
+				"command": agentStateHookCommand(launcherPath, rkPath, h.state, provider),
 			},
 		},
 	}
@@ -1618,11 +1712,12 @@ const guiDisplayBlock = guiDisplayBlockBegin + "\n" +
 // here, so "is a symlink" is the ownership test — a regular file or directory
 // at this path is the user's and is never touched.
 func guiPointerPath(home string) string {
-	return filepath.Join(rkBinDir(home), "run-kit")
+	return selfpath.LauncherFor(home)
 }
 
-// applyGuiDisplayBlocks installs (pointer, then the gated block upsert) or
-// uninstalls (block strip, then pointer removal) the gui display artifact.
+// applyGuiDisplayBlocks installs (the gated block upsert, gated on the launcher
+// step's verdict) or uninstalls (block strip, then pointer removal) the gui
+// display artifact.
 // Install gating mirrors the PATH block ↔ shim rule, for the same reason: a
 // block that execs the pointer path in front of a foreign file would run a
 // non-rk executable from every pane shell's startup, and in front of nothing
@@ -1637,30 +1732,27 @@ func guiPointerPath(home string) string {
 // independent: a declined pointer removal never skips the block strip and
 // vice versa. The strip runs first so a shell starting mid-uninstall never
 // execs a vanished target (the -x guard covers the window anyway).
-func applyGuiDisplayBlocks(sink outputSink, reader *bufio.Reader, home, zdotdir, rkPath string, uninstall bool, cons consent) error {
+func applyGuiDisplayBlocks(sink outputSink, reader *bufio.Reader, home, zdotdir string, pointerState guiPointerState, uninstall bool, cons consent) error {
 	if uninstall {
 		if err := applyGuiDisplayStartupBlocks(sink, reader, home, zdotdir, true, cons); err != nil {
 			return err
 		}
-		return removeGuiDisplayPointer(sink, reader, home, cons)
+		return removeLauncherPointer(sink, reader, home, cons)
 	}
-	state, err := installGuiDisplayPointer(sink, reader, home, rkPath, cons)
-	if err != nil {
-		return err
-	}
-	switch state {
+	//exhaustive:enforce
+	switch pointerState {
 	case guiPointerInPlace:
 		return applyGuiDisplayStartupBlocks(sink, reader, home, zdotdir, false, cons)
 	case guiPointerForeign:
 		sink.Notef("gui display: skipping the startup-file block (the pointer is not in place).\n")
 		return applyGuiDisplayStartupBlocks(sink, reader, home, zdotdir, true, cons)
-	default:
+	case guiPointerDeclined:
 		sink.Notef("gui display: skipping the startup-file block (the pointer is not in place).\n")
-		return nil
 	}
+	return nil
 }
 
-// guiPointerState is installGuiDisplayPointer's verdict on the pointer path,
+// guiPointerState is installLauncherPointer's verdict on the pointer path,
 // for block-writing purposes.
 type guiPointerState int
 
@@ -1676,41 +1768,44 @@ const (
 	guiPointerForeign
 )
 
-// installGuiDisplayPointer links guiPointerPath → rkPath. An already-current
+// installLauncherPointer links the launcher path → target (the resolved Cellar
+// binary — EvalSymlinks of the validated stable path, so the launcher stays
+// live while brew's stable symlink dangles mid-upgrade). An already-current
 // symlink is a reported no-op; a symlink with any other target (a moved
-// install, a dangling brew-rename leftover) is relinked on consent; a
+// install, a dangling brew-rename leftover, an older rk install's stable-path
+// target) is relinked on consent; a
 // non-symlink at the path is foreign and left untouched. The link is replaced
 // atomically (temp symlink in the same dir + rename) so a shell starting
 // mid-update never sees a missing pointer, and the bin dir is created only
 // AFTER consent so dry-run and declined prompts leave the filesystem
-// untouched. rkPath has already been validated by validateHookPath.
+// untouched. target has already been validated by validateHookPath.
 //
 // The returned state tells the caller whether a block may be written
 // (guiPointerInPlace), must be withheld but an existing one left alone
 // (guiPointerDeclined), or must be withheld AND an existing one stripped
 // (guiPointerForeign).
-func installGuiDisplayPointer(sink outputSink, reader *bufio.Reader, home, rkPath string, cons consent) (guiPointerState, error) {
+func installLauncherPointer(sink outputSink, reader *bufio.Reader, home, target string, cons consent) (guiPointerState, error) {
 	linkPath := guiPointerPath(home)
 	current, exists, foreign, err := guiPointerProbe(linkPath)
 	if err != nil {
 		return guiPointerDeclined, err
 	}
 	if foreign {
-		sink.Notef("gui display: %s exists and is not a symlink — leaving it untouched (rk only replaces pointers it owns).\n", linkPath)
+		sink.Notef("launcher: %s exists and is not a symlink — leaving it untouched (rk only replaces pointers it owns).\n", linkPath)
 		return guiPointerForeign, nil
 	}
-	if exists && current == rkPath {
-		sink.Notef("gui display: pointer already links %s -> %s — nothing to do.\n", linkPath, rkPath)
+	if exists && current == target {
+		sink.Notef("launcher: pointer already links %s -> %s — nothing to do.\n", linkPath, target)
 		return guiPointerInPlace, nil
 	}
 
 	out := cons.diffWriter(sink)
 	if exists {
-		fmt.Fprintf(out, "gui display: will relink %s -> %s (currently -> %s).\n", linkPath, rkPath, current)
+		fmt.Fprintf(out, "launcher: will relink %s -> %s (currently -> %s).\n", linkPath, target, current)
 	} else {
-		fmt.Fprintf(out, "gui display: will link %s -> %s.\n", linkPath, rkPath)
+		fmt.Fprintf(out, "launcher: will link %s -> %s.\n", linkPath, target)
 	}
-	dryRunNote := fmt.Sprintf("gui display: dry run — %s not written.", linkPath)
+	dryRunNote := fmt.Sprintf("launcher: dry run — %s not written.", linkPath)
 	ok, err := cons.authorizeWrite(sink.data, reader, dryRunNote, "\nWrite the pointer? [y/N] ")
 	if err != nil {
 		return guiPointerDeclined, err
@@ -1722,26 +1817,41 @@ func installGuiDisplayPointer(sink outputSink, reader *bufio.Reader, home, rkPat
 			// consented run would do (the shim's dry-run posture).
 			return guiPointerInPlace, nil
 		}
-		sink.Notef("gui display: skipped (no pointer written).\n")
+		sink.Notef("launcher: skipped (no pointer written).\n")
 		return guiPointerDeclined, nil
 	}
 
 	// Re-probe right before the write: the prompt above may have been pending
 	// for a while, and rename would clobber whatever now sits at the path. A
 	// non-symlink that appeared meanwhile is the user's — refuse, never replace.
-	if _, _, foreign, err := guiPointerProbe(linkPath); err != nil {
+	// A symlink whose state moved meanwhile (a concurrent rk re-pointing the
+	// launcher mid-upgrade) wins too: committing the stale target captured
+	// before the prompt could re-pin an old or already-deleted keg.
+	freshCurrent, freshExists, foreign, err := guiPointerProbe(linkPath)
+	if err != nil {
 		return guiPointerDeclined, err
-	} else if foreign {
-		sink.Notef("gui display: %s changed to a non-symlink while the prompt was pending — leaving it untouched (rk only replaces pointers it owns).\n", linkPath)
+	}
+	switch {
+	case foreign:
+		sink.Notef("launcher: %s changed to a non-symlink while the prompt was pending — leaving it untouched (rk only replaces pointers it owns).\n", linkPath)
 		return guiPointerForeign, nil
+	case !freshExists && exists:
+		sink.Notef("launcher: %s was removed while the prompt was pending — leaving it absent.\n", linkPath)
+		return guiPointerDeclined, nil
+	case freshExists && freshCurrent == target:
+		sink.Notef("launcher: pointer already links %s -> %s — nothing to do.\n", linkPath, target)
+		return guiPointerInPlace, nil
+	case freshExists && freshCurrent != current:
+		sink.Notef("launcher: %s was re-pointed while the prompt was pending (now -> %s) — leaving the newer pointer untouched.\n", linkPath, freshCurrent)
+		return guiPointerInPlace, nil
 	}
 	if err := os.MkdirAll(filepath.Dir(linkPath), 0o755); err != nil {
-		return guiPointerDeclined, fmt.Errorf("gui display: create %s: %w", filepath.Dir(linkPath), err)
+		return guiPointerDeclined, fmt.Errorf("launcher: create %s: %w", filepath.Dir(linkPath), err)
 	}
-	if err := replaceSymlink(rkPath, linkPath); err != nil {
-		return guiPointerDeclined, fmt.Errorf("gui display: link %s: %w", linkPath, err)
+	if err := selfpath.ReplaceSymlink(target, linkPath); err != nil {
+		return guiPointerDeclined, fmt.Errorf("launcher: link %s: %w", linkPath, err)
 	}
-	sink.Notef("gui display: linked %s -> %s.\n", linkPath, rkPath)
+	sink.Notef("launcher: linked %s -> %s.\n", linkPath, target)
 	return guiPointerInPlace, nil
 }
 
@@ -1755,86 +1865,59 @@ func guiPointerProbe(linkPath string) (current string, exists, foreign bool, err
 		if os.IsNotExist(err) {
 			return "", false, false, nil
 		}
-		return "", false, false, fmt.Errorf("gui display: stat %s: %w", linkPath, err)
+		return "", false, false, fmt.Errorf("launcher: stat %s: %w", linkPath, err)
 	}
 	if info.Mode()&os.ModeSymlink == 0 {
 		return "", true, true, nil
 	}
 	current, err = os.Readlink(linkPath)
 	if err != nil {
-		return "", true, false, fmt.Errorf("gui display: readlink %s: %w", linkPath, err)
+		return "", true, false, fmt.Errorf("launcher: readlink %s: %w", linkPath, err)
 	}
 	return current, true, false, nil
 }
 
-// replaceSymlink atomically points linkPath at target: the new symlink is
-// created under a temporary name in the same directory and renamed over the
-// old one, so no reader ever observes the path missing. Rename replaces an
-// existing symlink in place on every platform rk runs on. The temp entry is
-// removed on any failure, and temp SYMLINKS left by an earlier run that
-// crashed between Symlink and Rename are swept first (only symlinks — a
-// regular file under the temp pattern is not rk's).
-func replaceSymlink(target, linkPath string) error {
-	pattern := filepath.Join(filepath.Dir(linkPath), "."+filepath.Base(linkPath)+".tmp-*")
-	if stale, _ := filepath.Glob(pattern); len(stale) > 0 {
-		for _, p := range stale {
-			if fi, err := os.Lstat(p); err == nil && fi.Mode()&os.ModeSymlink != 0 {
-				_ = os.Remove(p)
-			}
-		}
-	}
-	tmp := filepath.Join(filepath.Dir(linkPath), fmt.Sprintf(".%s.tmp-%d", filepath.Base(linkPath), os.Getpid()))
-	if err := os.Symlink(target, tmp); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, linkPath); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
-}
-
-// removeGuiDisplayPointer removes an rk-owned pointer on --uninstall. An
+// removeLauncherPointer removes an rk-owned pointer on --uninstall. An
 // absent pointer is silent (a machine that never installed it must see zero
 // output); a non-symlink at the path is left untouched with a note; a symlink
 // is removed on consent, and the bin dir is pruned afterwards if empty (best
 // effort — os.Remove refuses non-empty directories, and the prune runs only
 // when the parent is a REAL directory: a user's symlink named bin/ would
 // otherwise be removed as an ordinary entry).
-func removeGuiDisplayPointer(sink outputSink, reader *bufio.Reader, home string, cons consent) error {
+func removeLauncherPointer(sink outputSink, reader *bufio.Reader, home string, cons consent) error {
 	linkPath := guiPointerPath(home)
 	info, err := os.Lstat(linkPath)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil
 		}
-		sink.Notef("gui display: %s: cannot stat (%v) — leaving it untouched (repair or remove it by hand, then re-run).\n", linkPath, err)
+		sink.Notef("launcher: %s: cannot stat (%v) — leaving it untouched (repair or remove it by hand, then re-run).\n", linkPath, err)
 		return nil
 	}
 	if info.Mode()&os.ModeSymlink == 0 {
-		sink.Notef("gui display: %s is not a symlink — leaving it untouched (rk only removes pointers it owns).\n", linkPath)
+		sink.Notef("launcher: %s is not a symlink — leaving it untouched (rk only removes pointers it owns).\n", linkPath)
 		return nil
 	}
 
-	sink.Notef("gui display: found the rk pointer at %s.\n\n", linkPath)
+	sink.Notef("launcher: found the rk pointer at %s.\n\n", linkPath)
 	promptSuffix := fmt.Sprintf("Remove %s? [y/N] ", linkPath)
-	ok, err := cons.authorizeWrite(sink.data, reader, "gui display: dry run — pointer left in place (nothing removed).", promptSuffix)
+	ok, err := cons.authorizeWrite(sink.data, reader, "launcher: dry run — pointer left in place (nothing removed).", promptSuffix)
 	if err != nil {
 		return err
 	}
 	if !ok {
 		if !cons.dryRun {
-			sink.Notef("gui display: pointer left in place (nothing removed).\n")
+			sink.Notef("launcher: pointer left in place (nothing removed).\n")
 		}
 		return nil
 	}
 	if err := os.Remove(linkPath); err != nil {
-		return fmt.Errorf("gui display: remove %s: %w", linkPath, err)
+		return fmt.Errorf("launcher: remove %s: %w", linkPath, err)
 	}
 	if fi, err := os.Lstat(filepath.Dir(linkPath)); err == nil && fi.IsDir() {
 		_ = os.Remove(filepath.Dir(linkPath))
 	}
-	sink.Notef("gui display: removed %s.\n", linkPath)
+	sink.Notef("launcher: removed %s.\n", linkPath)
 	return nil
 }
 

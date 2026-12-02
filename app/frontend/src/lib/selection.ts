@@ -12,6 +12,12 @@
  * (`@N`) are unique per server only, so the server prefix is required.
  */
 
+export function parseDragSelectionKeys(value: unknown): string[] | null {
+  if (!Array.isArray(value) || value.length < 2) return null;
+  const keys = value.filter((key): key is string => typeof key === "string");
+  return keys.length === value.length ? keys : null;
+}
+
 /** Compose the composite selection key. Mirrors `entryKey()` in store/window-store.ts. */
 export function selectionKey(server: string, windowId: string): string {
   return `${server}:${windowId}`;
@@ -106,4 +112,31 @@ export function pruneSelection(
     if (liveKeys.has(key)) next.add(key);
   }
   return next;
+}
+
+/**
+ * How a selection gesture (Cmd/Ctrl-click, Shift-click, `x`) on `targetKey`
+ * treats the open tab, so single select behaves as a selection of one:
+ *
+ * - `"seed"` — the store is empty and the open tab is a live window other than
+ *   the target: add the open tab first (it becomes the anchor), then apply the
+ *   gesture on top.
+ * - `"noop"` — the store is empty and the target IS the open tab: it is
+ *   already the implicit selection of one, so the gesture is consumed and
+ *   changes nothing.
+ * - `"none"` — no open tab to seed (no open window, or one the tree does not
+ *   know), or a selection is already live: apply the gesture as-is.
+ *
+ * `liveKeys` is the same DATA-derived live-key set `pruneSelection` takes, so
+ * a ghost or not-yet-rendered open tab is never seeded.
+ */
+export function openTabSeed(
+  selectedSize: number,
+  openKey: string | null,
+  targetKey: string,
+  liveKeys: ReadonlySet<string>,
+): "seed" | "noop" | "none" {
+  if (selectedSize > 0 || openKey === null) return "none";
+  if (openKey === targetKey) return "noop";
+  return liveKeys.has(openKey) ? "seed" : "none";
 }

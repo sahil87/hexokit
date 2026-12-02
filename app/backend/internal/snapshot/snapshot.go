@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"rk/internal/tmux"
+	"rk/internal/validate"
 )
 
 // Snapshot is one server's persisted layout at a point in time. The capture
@@ -29,6 +30,9 @@ type Snapshot struct {
 	TakenAt time.Time `json:"takenAt"`
 	// ServerRank mirrors the @rk_srv_rank server option (nil when unset).
 	ServerRank *int `json:"serverRank,omitempty"`
+	// ServerAgentPreset mirrors the @rk_srv_agent_preset server option ("" when
+	// unset).
+	ServerAgentPreset string `json:"serverAgentPreset,omitempty"`
 	// SessionOrder mirrors the @rk_srv_session_order server option.
 	SessionOrder []string  `json:"sessionOrder,omitempty"`
 	Sessions     []Session `json:"sessions"`
@@ -46,8 +50,10 @@ type Session struct {
 	// CreatedAt is the session's creation time in unix seconds.
 	CreatedAt int64 `json:"createdAt"`
 	// Color is the raw @rk_ses_color option value ("" when unset).
-	Color   string   `json:"color,omitempty"`
-	Windows []Window `json:"windows"`
+	Color string `json:"color,omitempty"`
+	// AgentPreset is the raw @rk_ses_agent_preset option value ("" when unset).
+	AgentPreset string   `json:"agentPreset,omitempty"`
+	Windows     []Window `json:"windows"`
 }
 
 // Window is one tmux window in a snapshot.
@@ -66,18 +72,21 @@ type Window struct {
 	// WebRoots is parallel to WebTabs ("" = no root); WebActive is the 1-based
 	// active index (0 = unset). /present/ URLs are stored and restored VERBATIM
 	// — a restore never rewrites them to the new window's @N id.
-	WebTabs   []string `json:"webTabs,omitempty"`
-	WebRoots  []string `json:"webRoots,omitempty"`
-	WebActive int      `json:"webActive,omitempty"`
-	CodeRoot  string   `json:"codeRoot,omitempty"`
-	Marker    string   `json:"marker,omitempty"`
-	Flair     string   `json:"flair,omitempty"`
-	Role      string   `json:"role,omitempty"`
-	Owner     string   `json:"owner,omitempty"`
+	WebTabs   []string        `json:"webTabs,omitempty"`
+	WebRoots  []string        `json:"webRoots,omitempty"`
+	WebActive int             `json:"webActive,omitempty"`
+	CodeRoot  string          `json:"codeRoot,omitempty"`
+	Marker    validate.Marker `json:"marker,omitempty"`
+	Flair     validate.Flair  `json:"flair,omitempty"`
+	Role      validate.Role   `json:"role,omitempty"`
+	Owner     validate.Owner  `json:"owner,omitempty"`
 	// Note is the raw @rk_win_note value ("<unix-epoch>:<text>") — the epoch rides
 	// along so the note's age stays honest across a restore.
-	Note  string `json:"note,omitempty"`
-	Panes []Pane `json:"panes"`
+	Note string `json:"note,omitempty"`
+	// AgentPreset is the raw @rk_win_agent_preset value — the tab's own agent
+	// preset, restored verbatim.
+	AgentPreset string `json:"agentPreset,omitempty"`
+	Panes       []Pane `json:"panes"`
 }
 
 // Pane is one tmux pane in a snapshot. Command is informational only —
@@ -111,6 +120,8 @@ var (
 	listLayoutPanes    = tmux.ListLayoutPanes
 	getSessionOrder    = tmux.GetSessionOrder
 	getServerRank      = tmux.GetServerRank
+	// getServerAgentPreset reads @rk_srv_agent_preset (best-effort, like rank).
+	getServerAgentPreset = tmux.GetServerAgentPreset
 	// Single-window variants for the kill-seam capture (CaptureWindow) — a kill
 	// must not walk every window on the server.
 	listLayoutWindow         = tmux.ListLayoutWindow
@@ -154,15 +165,28 @@ func CaptureServer(ctx context.Context, server string) (*Snapshot, error) {
 	} else {
 		snap.ServerRank = rank
 	}
+	if preset, err := getServerAgentPreset(ctx, server); err != nil {
+		slog.Debug("snapshot: server agent preset read failed", "server", server, "err", err)
+	} else {
+		snap.ServerAgentPreset = preset
+	}
 
 	// Group windows (and their panes) under their owning sessions,
 	// deterministically ordered: sessions by creation time then name, windows
 	// and panes by index. Determinism matters — the store's write dedup
 	// compares serialized content, so equal layouts must serialize equally.
 	bySession := map[string][]Window{}
+	runOnly := map[string]bool{} // sessions that held run windows and nothing else
 	for _, w := range windows {
+		if w.Role == tmux.RoleOperatorRun {
+			if _, seen := bySession[w.Session]; !seen {
+				runOnly[w.Session] = true
+			}
+			continue
+		}
 		win := layoutWindowToSnapshot(w, panes[w.WindowID])
 		bySession[w.Session] = append(bySession[w.Session], win)
+		delete(runOnly, w.Session)
 	}
 
 	sort.Slice(sessions, func(i, j int) bool {
@@ -172,11 +196,15 @@ func CaptureServer(ctx context.Context, server string) (*Snapshot, error) {
 		return sessions[i].Name < sessions[j].Name
 	})
 	for _, ls := range sessions {
+		if runOnly[ls.Name] {
+			continue
+		}
 		sess := Session{
-			Name:      ls.Name,
-			CreatedAt: ls.Created,
-			Color:     ls.Color,
-			Windows:   bySession[ls.Name],
+			Name:        ls.Name,
+			CreatedAt:   ls.Created,
+			Color:       ls.Color,
+			AgentPreset: ls.AgentPreset,
+			Windows:     bySession[ls.Name],
 		}
 		sort.Slice(sess.Windows, func(i, j int) bool { return sess.Windows[i].Index < sess.Windows[j].Index })
 		snap.Sessions = append(snap.Sessions, sess)
@@ -185,28 +213,33 @@ func CaptureServer(ctx context.Context, server string) (*Snapshot, error) {
 	return snap, nil
 }
 
+// Run windows (tmux.RoleOperatorRun) are never captured: a run is an ephemeral
+// process whose wrapper a restore cannot resume, and a restored shell window
+// carrying the role would read as a run in flight forever.
+
 // layoutWindowToSnapshot maps one layout-read window plus its panes onto the
 // snapshot Window shape. The single mapping shared by CaptureServer and
 // CaptureWindow — the kill-seam record must capture exactly what a server
 // snapshot would (panes sorted by index).
 func layoutWindowToSnapshot(w tmux.LayoutWindow, panes []tmux.LayoutPane) Window {
 	win := Window{
-		Index:     w.Index,
-		ID:        w.WindowID,
-		Name:      w.Name,
-		Active:    w.Active,
-		Layout:    w.Layout,
-		Color:     w.Color,
-		RkLayout:  w.RkLayout,
-		WebTabs:   w.WebTabs,
-		WebRoots:  w.WebRoots,
-		WebActive: w.WebActive,
-		CodeRoot:  w.CodeRoot,
-		Marker:    w.Marker,
-		Flair:     w.Flair,
-		Role:      w.Role,
-		Owner:     w.Owner,
-		Note:      w.Note,
+		Index:       w.Index,
+		ID:          w.WindowID,
+		Name:        w.Name,
+		Active:      w.Active,
+		Layout:      w.Layout,
+		Color:       w.Color,
+		RkLayout:    w.RkLayout,
+		WebTabs:     w.WebTabs,
+		WebRoots:    w.WebRoots,
+		WebActive:   w.WebActive,
+		CodeRoot:    w.CodeRoot,
+		Marker:      w.Marker,
+		Flair:       w.Flair,
+		Role:        w.Role,
+		Owner:       w.Owner,
+		Note:        w.Note,
+		AgentPreset: w.AgentPreset,
 	}
 	for _, p := range panes {
 		win.Panes = append(win.Panes, Pane{
@@ -236,6 +269,9 @@ func CaptureWindow(ctx context.Context, server, windowID string) (Window, string
 	}
 	if !found {
 		return Window{}, "", fmt.Errorf("capture %s: window %s is gone", server, windowID)
+	}
+	if lw.Role == tmux.RoleOperatorRun {
+		return Window{}, "", fmt.Errorf("capture %s: window %s is an operator run window", server, windowID)
 	}
 	panes, err := listLayoutPanesForWindow(ctx, server, windowID)
 	if err != nil {

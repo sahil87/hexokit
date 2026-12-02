@@ -99,9 +99,9 @@ describe("ThemeProvider", () => {
   });
 
   it("reads stored per-mode preferences from localStorage", () => {
-    localStorage.setItem("runkit-theme", "system");
-    localStorage.setItem("runkit-theme-dark", "dracula");
-    localStorage.setItem("runkit-theme-light", "default-light");
+    localStorage.setItem("hexokit-theme", "system");
+    localStorage.setItem("hexokit-theme-dark", "dracula");
+    localStorage.setItem("hexokit-theme-light", "default-light");
     render(
       <ThemeProvider>
         <TestConsumer />
@@ -115,7 +115,7 @@ describe("ThemeProvider", () => {
   });
 
   it("reads stored theme ID from localStorage", () => {
-    localStorage.setItem("runkit-theme", "dracula");
+    localStorage.setItem("hexokit-theme", "dracula");
     render(
       <ThemeProvider>
         <TestConsumer />
@@ -128,7 +128,7 @@ describe("ThemeProvider", () => {
   });
 
   it.each(["invalid", "dark", "light"])("treats stored %s as system", (stored) => {
-    localStorage.setItem("runkit-theme", stored);
+    localStorage.setItem("hexokit-theme", stored);
     render(
       <ThemeProvider>
         <TestConsumer />
@@ -149,8 +149,8 @@ describe("ThemeProvider", () => {
       screen.getByText("Set Light").click();
     });
     // Preference is the theme ID, per-mode slot is also updated
-    expect(localStorage.getItem("runkit-theme")).toBe("default-light");
-    expect(localStorage.getItem("runkit-theme-light")).toBe("default-light");
+    expect(localStorage.getItem("hexokit-theme")).toBe("default-light");
+    expect(localStorage.getItem("hexokit-theme-light")).toBe("default-light");
     expect(screen.getByTestId("preference").textContent).toBe("default-light");
     expect(screen.getByTestId("theme-light").textContent).toBe("default-light");
     expect(screen.getByTestId("resolved").textContent).toBe("light");
@@ -222,9 +222,9 @@ describe("ThemeProvider", () => {
   });
 
   it("uses per-mode prefs when OS changes in system mode", () => {
-    localStorage.setItem("runkit-theme", "system");
-    localStorage.setItem("runkit-theme-dark", "dracula");
-    localStorage.setItem("runkit-theme-light", "default-light");
+    localStorage.setItem("hexokit-theme", "system");
+    localStorage.setItem("hexokit-theme-dark", "dracula");
+    localStorage.setItem("hexokit-theme-light", "default-light");
     const { simulateChange } = mockMatchMedia(true);
 
     render(
@@ -244,7 +244,7 @@ describe("ThemeProvider", () => {
   });
 
   it("ignores matchMedia changes when preference is explicit theme", () => {
-    localStorage.setItem("runkit-theme", "dracula");
+    localStorage.setItem("hexokit-theme", "dracula");
     const { simulateChange } = mockMatchMedia(true);
 
     render(
@@ -278,7 +278,7 @@ describe("ThemeProvider", () => {
       expect(screen.getByTestId("theme-id").textContent).toBe("nord");
       expect(document.documentElement.style.getPropertyValue("--color-bg-primary")).toBe("#2e3440");
       // localStorage should still be "system" (the default)
-      expect(localStorage.getItem("runkit-theme")).toBeNull();
+      expect(localStorage.getItem("hexokit-theme")).toBeNull();
     });
 
     it("cancelPreview reverts to persisted theme", () => {
@@ -321,16 +321,18 @@ describe("ThemeProvider", () => {
 
       expect(screen.getByTestId("theme-id").textContent).toBe("dracula");
       // Preference is the theme ID, per-mode dark is also updated
-      expect(localStorage.getItem("runkit-theme")).toBe("dracula");
-      expect(localStorage.getItem("runkit-theme-dark")).toBe("dracula");
+      expect(localStorage.getItem("hexokit-theme")).toBe("dracula");
+      expect(localStorage.getItem("hexokit-theme-dark")).toBe("dracula");
     });
   });
 
   describe("theme-color meta tag synchronization", () => {
+    // The meta follows the CHROME hex (the top bar's surface — the titlebar's
+    // truthful neighbor), not the terminal background.
     it.each([
-      { button: "Set Dark", expected: DEFAULT_DARK_THEME.palette.background },
-      { button: "Set Light", expected: DEFAULT_LIGHT_THEME.palette.background },
-      { button: "Set Dracula", expected: "#282a36" },
+      { button: "Set Dark", expected: deriveUIColors(DEFAULT_DARK_THEME.palette, "dark").bgChrome },
+      { button: "Set Light", expected: deriveUIColors(DEFAULT_LIGHT_THEME.palette, "light").bgChrome },
+      { button: "Set Dracula", expected: deriveUIColors(getThemeById("dracula")!.palette, "dark").bgChrome },
     ])("syncs theme-color after $button", ({ button, expected }) => {
       render(
         <ThemeProvider>
@@ -355,18 +357,22 @@ describe("ThemeProvider", () => {
       );
 
       // System mode starts with dark OS
-      expect(themeColorMeta.getAttribute("content")).toBe(DEFAULT_DARK_THEME.palette.background);
+      expect(themeColorMeta.getAttribute("content")).toBe(
+        deriveUIColors(DEFAULT_DARK_THEME.palette, "dark").bgChrome,
+      );
 
       // OS switches to light
       act(() => {
         simulateChange(false);
       });
-      expect(themeColorMeta.getAttribute("content")).toBe(DEFAULT_LIGHT_THEME.palette.background);
+      expect(themeColorMeta.getAttribute("content")).toBe(
+        deriveUIColors(DEFAULT_LIGHT_THEME.palette, "light").bgChrome,
+      );
     });
   });
 
   describe("CSS custom properties", () => {
-    it("applies all 9 CSS custom properties via deriveUIColors to document.documentElement.style", () => {
+    it("applies all 11 CSS custom properties via deriveUIColors to document.documentElement.style", () => {
       render(
         <ThemeProvider>
           <TestConsumer />
@@ -378,6 +384,8 @@ describe("ThemeProvider", () => {
       expect(style.getPropertyValue("--color-bg-primary")).toBe(derived.bgPrimary);
       expect(style.getPropertyValue("--color-bg-card")).toBe(derived.bgCard);
       expect(style.getPropertyValue("--color-bg-inset")).toBe(derived.bgInset);
+      expect(style.getPropertyValue("--color-bg-chrome")).toBe(derived.bgChrome);
+      expect(style.getPropertyValue("--color-bg-chrome-raised")).toBe(derived.bgChromeRaised);
       expect(style.getPropertyValue("--color-text-primary")).toBe(derived.textPrimary);
       expect(style.getPropertyValue("--color-text-secondary")).toBe(derived.textSecondary);
       expect(style.getPropertyValue("--color-border")).toBe(derived.border);

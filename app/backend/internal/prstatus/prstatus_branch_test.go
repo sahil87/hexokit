@@ -3,6 +3,9 @@ package prstatus
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,6 +31,12 @@ func newTestRefresher(available bool, exec func(ctx context.Context, repoDir, br
 	// it (an unseeded index short-circuits before it is even consulted).
 	r.originExec = func(context.Context, string) ([]byte, error) {
 		return nil, errors.New("no origin (test default: fail-open)")
+	}
+	r.headExec = func(context.Context, string) ([]byte, error) {
+		return []byte("fixture-head\n"), nil
+	}
+	r.ancestorExec = func(context.Context, string, string, string) ancestryVerdict {
+		return ancestryOwned
 	}
 	// Fixed clock; tests advance it via r.now reassignment when they need TTL math.
 	base := time.Unix(1_000_000, 0)
@@ -104,6 +113,14 @@ func branchListJSON(nodes ...string) []byte {
 	return []byte(out)
 }
 
+func pickBranchPR(out []byte) (*BranchPR, error) {
+	prs, err := parseBranchPRs(out)
+	if err != nil {
+		return nil, err
+	}
+	return pickBranchCandidate(prs), nil
+}
+
 // branchNode renders an OPEN PR node (the common case for the non-precedence
 // tests). Precedence tests use branchNodeState to set a specific state.
 func branchNode(number int, url, updatedAt string) string {
@@ -114,8 +131,12 @@ func branchNode(number int, url, updatedAt string) string {
 // | CLOSED — the `gh pr list --json state` enum) so precedence tests can build
 // mixed-state branches.
 func branchNodeState(number int, url, state, updatedAt string) string {
+	return branchNodeStateOID(number, url, state, updatedAt, "fixture-head")
+}
+
+func branchNodeStateOID(number int, url, state, updatedAt, oid string) string {
 	return `{"number":` + strconv.Itoa(number) + `,"url":"` + url +
-		`","state":"` + state + `","updatedAt":"` + updatedAt + `"}`
+		`","state":"` + state + `","updatedAt":"` + updatedAt + `","headRefOid":"` + oid + `"}`
 }
 
 // TestBranchRefresher_SinglePR: a registered pair resolves to its single open PR
@@ -1067,30 +1088,6 @@ func withOrigin(r *BranchRefresher, url string) *int {
 		return originURLOutput(url), nil
 	}
 	return &calls
-}
-
-// TestBranchRefresher_IndexHitSkipsGh: a pair covered by the seeded viewer index
-// resolves from the batch with ZERO `gh pr list` subprocesses — the mechanism that
-// collapses an N-sequential-gh pass into a join.
-func TestBranchRefresher_IndexHitSkipsGh(t *testing.T) {
-	ghCalls := 0
-	r := newTestRefresher(true, func(context.Context, string, string) ([]byte, error) {
-		ghCalls++
-		return branchListJSON(), nil
-	})
-	withOrigin(r, "git@github.com:sahil87/run-kit.git")
-	seedIndex(r, viewerPR(538, ghPRURL("sahil87/run-kit", 538), "OPEN", "sahil87/run-kit", "feat", ts(t, "2026-08-01T00:00:00Z")))
-
-	r.Register("/repo", "feat")
-	r.refresh(context.Background())
-
-	pr, ok := r.Snapshot("/repo", "feat")
-	if !ok || pr == nil || pr.Number != 538 {
-		t.Fatalf("index hit must resolve the pair, got ok=%v pr=%v", ok, pr)
-	}
-	if ghCalls != 0 {
-		t.Errorf("gh pr list ran %d times for an index hit, want 0", ghCalls)
-	}
 }
 
 // TestBranchRefresher_IndexHitPrecedence: indexed candidates are ranked by the
@@ -2137,6 +2134,48 @@ func TestBranchRefresher_PositiveEntriesOmitsNegatives(t *testing.T) {
 	}
 }
 
+// TestBranchRefresher_ObservedEntriesLiveWindowsOnly: the change detector's
+// source set is the LIVE set — a positive entry counts only while a window
+// keeps registering it (observedAt within branchPRObservedTTL). Retained
+// unobserved entries (the presence hold) and seed-originated entries are
+// excluded, so an idle daemon polls nothing.
+func TestBranchRefresher_ObservedEntriesLiveWindowsOnly(t *testing.T) {
+	r := newTestRefresher(true, func(context.Context, string, string) ([]byte, error) {
+		return branchListJSON(branchNode(3, ghPRURL("o/r", 3), "2026-08-01T00:00:00Z")), nil
+	})
+	now := time.Unix(1_000_000, 0)
+	r.now = func() time.Time { return now }
+
+	r.Register("/repo", "feat")
+	r.refresh(context.Background())
+
+	got := r.ObservedEntries()
+	if len(got) != 1 || got[0].Branch != "feat" || got[0].PR.Number != 3 {
+		t.Fatalf("ObservedEntries = %+v, want the live positive entry", got)
+	}
+
+	// Past the observed TTL the entry is retained — PositiveEntries still
+	// serves it for the persistence snapshot — but no longer live.
+	now = now.Add(branchPRObservedTTL + time.Second)
+	if got := r.ObservedEntries(); len(got) != 0 {
+		t.Errorf("ObservedEntries past the observed TTL = %+v, want empty", got)
+	}
+	if got := r.PositiveEntries(); len(got) != 1 {
+		t.Errorf("PositiveEntries past the observed TTL = %+v, want the retained entry", got)
+	}
+
+	// A seed-originated entry is never live, even freshly stamped at load.
+	r2 := newTestRefresher(true, func(context.Context, string, string) ([]byte, error) {
+		return nil, errors.New("gh offline at startup")
+	})
+	r2.SeedEntries([]SeedBranchPR{
+		seedBranch("/repo", "seeded", 7, ghPRURL("o/r", 7), "OPEN", ts(t, "2026-08-01T00:00:00Z")),
+	})
+	if got := r2.ObservedEntries(); len(got) != 0 {
+		t.Errorf("ObservedEntries with a seeded entry = %+v, want empty", got)
+	}
+}
+
 // TestBranchRefresher_RefreshIsSingleFlighted: the interval/wake pass and an
 // on-demand RefreshNow SERIALIZE (mirroring Collector.refresh's T019 fix). Without
 // this, a pass blocked in a slow `gh pr list` could return a stale parsed-empty
@@ -2357,5 +2396,511 @@ func TestBranchRefresher_SeededNegativeStillQueries(t *testing.T) {
 	r.refresh(context.Background())
 	if calls != 1 {
 		t.Errorf("seeded pr==nil entry execs = %d, want 1 (no TTL clock without a gh confirmation)", calls)
+	}
+}
+
+// TestBranchRefresher_RefreshURLsTargeted: RefreshURLs re-resolves only the
+// registered pairs whose current entry points at one of the given PR URLs —
+// every other pair costs no subprocess.
+func TestBranchRefresher_RefreshURLsTargeted(t *testing.T) {
+	var calls []string
+	urlFor := map[string]string{
+		"a": ghPRURL("o/r", 1),
+		"b": ghPRURL("o/r", 2),
+		"c": ghPRURL("o/r", 3),
+	}
+	numFor := map[string]int{"a": 1, "b": 2, "c": 3}
+	r := newTestRefresher(true, func(_ context.Context, _, branch string) ([]byte, error) {
+		calls = append(calls, branch)
+		return branchListJSON(branchNode(numFor[branch], urlFor[branch], "2026-07-01T00:00:00Z")), nil
+	})
+	for _, br := range []string{"a", "b", "c"} {
+		r.Register("/repo", br)
+	}
+	r.refresh(context.Background())
+	if len(calls) != 3 {
+		t.Fatalf("initial refresh execs = %v, want one per pair", calls)
+	}
+
+	calls = nil
+	r.RefreshURLs(context.Background(), []string{urlFor["b"]})
+	if len(calls) != 1 || calls[0] != "b" {
+		t.Fatalf("RefreshURLs execs = %v, want [b]", calls)
+	}
+}
+
+// TestBranchRefresher_RefreshURLsUpdatesEntry: a targeted re-resolve writes
+// the fresh result to the pair's entry (here: the PR merged between passes).
+func TestBranchRefresher_RefreshURLsUpdatesEntry(t *testing.T) {
+	url := ghPRURL("o/r", 2)
+	merged := false
+	r := newTestRefresher(true, func(context.Context, string, string) ([]byte, error) {
+		state := "OPEN"
+		if merged {
+			state = "MERGED"
+		}
+		return branchListJSON(branchNodeState(2, url, state, "2026-07-01T00:00:00Z")), nil
+	})
+	r.Register("/repo", "b")
+	r.refresh(context.Background())
+
+	merged = true
+	r.RefreshURLs(context.Background(), []string{url})
+	pr, ok := r.Snapshot("/repo", "b")
+	if !ok || pr == nil {
+		t.Fatalf("entry missing after RefreshURLs")
+	}
+	if pr.State != "MERGED" {
+		t.Errorf("entry state = %q, want MERGED after the targeted re-resolve", pr.State)
+	}
+}
+
+// TestBranchRefresher_RefreshURLsNoMatch: an empty set, and a set naming no
+// current entry, are both no-ops — no exec, no entry churn.
+func TestBranchRefresher_RefreshURLsNoMatch(t *testing.T) {
+	calls := 0
+	r := newTestRefresher(true, func(context.Context, string, string) ([]byte, error) {
+		calls++
+		return branchListJSON(branchNode(1, ghPRURL("o/r", 1), "2026-07-01T00:00:00Z")), nil
+	})
+	r.Register("/repo", "a")
+	r.refresh(context.Background())
+
+	r.RefreshURLs(context.Background(), nil)
+	r.RefreshURLs(context.Background(), []string{})
+	r.RefreshURLs(context.Background(), []string{ghPRURL("o/r", 99)})
+	if calls != 1 {
+		t.Errorf("execs = %d, want 1 (the initial refresh only)", calls)
+	}
+}
+
+func TestBranchRefresherOpenSkipsOwnershipChecks(t *testing.T) {
+	headCalls, ancestorCalls := 0, 0
+	r := newTestRefresher(true, func(context.Context, string, string) ([]byte, error) {
+		return branchListJSON(branchNodeState(9, "https://x/pull/9", "OPEN", "2026-07-01T00:00:00Z")), nil
+	})
+	r.headExec = func(context.Context, string) ([]byte, error) {
+		headCalls++
+		return nil, errors.New("not in history")
+	}
+	r.ancestorExec = func(context.Context, string, string, string) ancestryVerdict {
+		ancestorCalls++
+		return ancestryNotOwned
+	}
+	r.Register("/repo", "feat")
+	r.refresh(context.Background())
+	if pr, ok := r.Snapshot("/repo", "feat"); !ok || pr.Number != 9 {
+		t.Fatalf("open PR must resolve by branch name, got ok=%v pr=%v", ok, pr)
+	}
+	if headCalls != 0 || ancestorCalls != 0 {
+		t.Fatalf("open PR ran ownership checks: head=%d ancestor=%d", headCalls, ancestorCalls)
+	}
+}
+
+func TestBranchRefresherTerminalOwnershipVerdicts(t *testing.T) {
+	const missingOID = `{"number":4,"url":"https://x/pull/4","state":"MERGED","updatedAt":"2026-07-01T00:00:00Z"}`
+	tests := []struct {
+		name     string
+		node     string
+		verdict  ancestryVerdict
+		positive bool
+	}{
+		{name: "owned", node: branchNodeState(4, "https://x/pull/4", "MERGED", "2026-07-01T00:00:00Z"), verdict: ancestryOwned, positive: true},
+		{name: "not ancestor", node: branchNodeState(4, "https://x/pull/4", "MERGED", "2026-07-01T00:00:00Z"), verdict: ancestryNotOwned},
+		{name: "unknown object", node: branchNodeState(4, "https://x/pull/4", "MERGED", "2026-07-01T00:00:00Z"), verdict: ancestryNotOwned},
+		{name: "missing head oid", node: missingOID, verdict: ancestryOwned},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newTestRefresher(true, func(context.Context, string, string) ([]byte, error) {
+				return branchListJSON(tc.node), nil
+			})
+			r.ancestorExec = func(context.Context, string, string, string) ancestryVerdict { return tc.verdict }
+			r.Register("/repo", "feat")
+			r.refresh(context.Background())
+			pr, ok := r.Snapshot("/repo", "feat")
+			if tc.positive && (!ok || pr == nil || pr.Number != 4) {
+				t.Fatalf("owned terminal PR missing: ok=%v pr=%v", ok, pr)
+			}
+			if !tc.positive && (ok || pr != nil) {
+				t.Fatalf("unowned terminal PR attached: ok=%v pr=%v", ok, pr)
+			}
+			r.mu.RLock()
+			negativeAt := r.entries[branchPRCacheKey("/repo", "feat")].negativeAt
+			r.mu.RUnlock()
+			if !tc.positive && negativeAt.IsZero() {
+				t.Error("filtered gh result must stamp an authoritative negative")
+			}
+		})
+	}
+}
+
+func TestBranchRefresherFilteredIndexFallsThroughToGH(t *testing.T) {
+	ghCalls := 0
+	r := newTestRefresher(true, func(context.Context, string, string) ([]byte, error) {
+		ghCalls++
+		return branchListJSON(branchNode(9, "https://github.com/o/r/pull/9", "2026-07-01T00:00:00Z")), nil
+	})
+	r.originExec = func(context.Context, string) ([]byte, error) {
+		return originURLOutput("git@github.com:o/r.git"), nil
+	}
+	r.ancestorExec = func(context.Context, string, string, string) ancestryVerdict { return ancestryNotOwned }
+	indexed := viewerPR(4, "https://github.com/o/r/pull/4", "MERGED", "o/r", "feat", time.Now())
+	indexed.HeadOid = "old-head"
+	seedIndex(r, indexed)
+	r.Register("/repo", "feat")
+	r.refresh(context.Background())
+	if ghCalls != 1 {
+		t.Fatalf("filtered index must fall through to gh once, calls=%d", ghCalls)
+	}
+	if pr, ok := r.Snapshot("/repo", "feat"); !ok || pr.Number != 9 {
+		t.Fatalf("gh fallback PR missing: ok=%v pr=%v", ok, pr)
+	}
+}
+
+func TestBranchRefresherOwnershipFailureKeepsLastGood(t *testing.T) {
+	t.Run("ancestor failure", func(t *testing.T) {
+		head := "head-1"
+		r := newTestRefresher(true, func(context.Context, string, string) ([]byte, error) {
+			return branchListJSON(branchNodeState(4, "https://x/pull/4", "MERGED", "2026-07-01T00:00:00Z")), nil
+		})
+		r.headExec = func(context.Context, string) ([]byte, error) { return []byte(head + "\n"), nil }
+		r.ancestorExec = func(context.Context, string, string, string) ancestryVerdict {
+			if head == "head-1" {
+				return ancestryOwned
+			}
+			return ancestryUnknown
+		}
+		r.Register("/repo", "feat")
+		r.refresh(context.Background())
+		key := branchPRCacheKey("/repo", "feat")
+		r.mu.RLock()
+		before := r.entries[key]
+		r.mu.RUnlock()
+		head = "head-2"
+		r.refresh(context.Background())
+		r.mu.RLock()
+		after := r.entries[key]
+		r.mu.RUnlock()
+		if !reflect.DeepEqual(before, after) {
+			t.Fatalf("transient ancestor failure changed last-good: before=%+v after=%+v", before, after)
+		}
+	})
+
+	t.Run("HEAD failure", func(t *testing.T) {
+		fail := false
+		r := newTestRefresher(true, func(context.Context, string, string) ([]byte, error) {
+			return branchListJSON(branchNodeState(4, "https://x/pull/4", "MERGED", "2026-07-01T00:00:00Z")), nil
+		})
+		r.headExec = func(context.Context, string) ([]byte, error) {
+			if fail {
+				return nil, errors.New("git unavailable")
+			}
+			return []byte("head\n"), nil
+		}
+		r.Register("/repo", "feat")
+		r.refresh(context.Background())
+		key := branchPRCacheKey("/repo", "feat")
+		r.mu.RLock()
+		before := r.entries[key]
+		r.mu.RUnlock()
+		fail = true
+		r.refresh(context.Background())
+		r.mu.RLock()
+		after := r.entries[key]
+		r.mu.RUnlock()
+		if !reflect.DeepEqual(before, after) {
+			t.Fatalf("HEAD failure changed last-good: before=%+v after=%+v", before, after)
+		}
+	})
+}
+
+func TestBranchRefresherOwnershipFiltersBeforePrecedence(t *testing.T) {
+	r := newTestRefresher(true, func(context.Context, string, string) ([]byte, error) {
+		return branchListJSON(
+			branchNodeStateOID(9, "https://x/pull/9", "MERGED", "2026-07-05T00:00:00Z", "unowned"),
+			branchNodeStateOID(4, "https://x/pull/4", "CLOSED", "2026-07-01T00:00:00Z", "owned"),
+		), nil
+	})
+	r.ancestorExec = func(_ context.Context, _, oid, _ string) ancestryVerdict {
+		if oid == "unowned" {
+			return ancestryNotOwned
+		}
+		return ancestryOwned
+	}
+	r.Register("/repo", "feat")
+	r.refresh(context.Background())
+	if pr, ok := r.Snapshot("/repo", "feat"); !ok || pr.Number != 4 || pr.State != "CLOSED" {
+		t.Fatalf("owned older closed PR must beat unowned newer merged PR: ok=%v pr=%v", ok, pr)
+	}
+}
+
+func TestBranchRefresherAncestryCacheAndPruning(t *testing.T) {
+	ancestorCalls := 0
+	now := time.Unix(1_000_000, 0)
+	r := newTestRefresher(true, func(context.Context, string, string) ([]byte, error) {
+		return branchListJSON(branchNodeState(4, "https://x/pull/4", "MERGED", "2026-07-01T00:00:00Z")), nil
+	})
+	r.now = func() time.Time { return now }
+	r.ancestorExec = func(context.Context, string, string, string) ancestryVerdict {
+		ancestorCalls++
+		return ancestryOwned
+	}
+	r.Register("/repo", "feat")
+	r.refresh(context.Background())
+	r.refresh(context.Background())
+	if ancestorCalls != 1 {
+		t.Fatalf("cached verdict ran ancestor check %d times, want 1", ancestorCalls)
+	}
+	now = now.Add(branchPRObservedTTL + time.Second)
+	r.refresh(context.Background())
+	r.mu.RLock()
+	remaining := len(r.ancestry)
+	r.mu.RUnlock()
+	if remaining != 0 {
+		t.Fatalf("ancestry cache for unobserved repo retained %d entries", remaining)
+	}
+}
+
+func TestBranchCommandArgvAndAncestorExitCodes(t *testing.T) {
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "argv")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$COMMAND_LOG\"\nif [ \"$1\" = rev-parse ]; then printf 'abc123\\n'; fi\nif [ \"$1 $2\" = 'pr list' ]; then printf '[]\\n'; fi\nif [ \"$1 $2\" = 'pr view' ]; then printf '{}\\n'; fi\nexit \"${COMMAND_EXIT:-0}\"\n"
+	for _, name := range []string{"gh", "git"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", dir)
+	t.Setenv("COMMAND_LOG", logPath)
+	t.Setenv("COMMAND_EXIT", "0")
+
+	if _, err := branchPRExec(context.Background(), dir, "feat"); err != nil {
+		t.Fatalf("branchPRExec: %v", err)
+	}
+	argv, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(argv), "--json\nnumber,url,state,updatedAt,isDraft,headRefOid\n") {
+		t.Fatalf("gh pr list argv lacks headRefOid:\n%s", argv)
+	}
+
+	if _, err := branchPRViewExec(context.Background(), "https://github.com/o/r/pull/4"); err != nil {
+		t.Fatalf("branchPRViewExec: %v", err)
+	}
+	argv, err = os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(argv), "pr\nview\nhttps://github.com/o/r/pull/4\n--json\nnumber,url,state,isDraft,updatedAt,headRefOid\n") {
+		t.Fatalf("gh pr view argv mismatch:\n%s", argv)
+	}
+
+	for _, tc := range []struct {
+		exit string
+		want ancestryVerdict
+	}{{"0", ancestryOwned}, {"1", ancestryNotOwned}, {"128", ancestryNotOwned}, {"2", ancestryUnknown}} {
+		t.Setenv("COMMAND_EXIT", tc.exit)
+		if got := branchAncestorExec(context.Background(), dir, "oid", "head"); got != tc.want {
+			t.Errorf("exit %s verdict = %v, want %v", tc.exit, got, tc.want)
+		}
+		argv, err = os.ReadFile(logPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(argv) != "merge-base\n--is-ancestor\noid\nhead\n" {
+			t.Fatalf("ancestor argv = %q", argv)
+		}
+	}
+}
+
+func TestBranchRefresherRegisterURLWakesOnce(t *testing.T) {
+	r := newTestRefresher(true, nil)
+	r.RegisterURL("https://github.com/o/r/pull/4")
+	if got := drainWake(r); got != 1 {
+		t.Fatalf("first URL registration wakes=%d, want 1", got)
+	}
+	r.RegisterURL("https://github.com/o/r/pull/4")
+	if got := drainWake(r); got != 0 {
+		t.Fatalf("re-registration wakes=%d, want 0", got)
+	}
+}
+
+func TestBranchRefresherURLViewerHitSkipsGH(t *testing.T) {
+	const rawURL = "https://github.com/o/r/pull/4"
+	r := newTestRefresher(true, nil)
+	r.viewExec = func(context.Context, string) ([]byte, error) {
+		t.Fatal("viewer-covered URL must not invoke gh")
+		return nil, nil
+	}
+	r.StoreViewerIndex([]ViewerPR{{Number: 4, URL: rawURL, State: "OPEN"}})
+	r.RegisterURL(rawURL)
+	r.refresh(context.Background())
+	pr, ok := r.SnapshotURL(rawURL)
+	if !ok || pr.Number != 4 || pr.State != "OPEN" {
+		t.Fatalf("viewer URL resolution = ok=%v pr=%v", ok, pr)
+	}
+}
+
+func TestBranchRefresherURLCanonicalizesAndMergedIsTerminal(t *testing.T) {
+	const oldURL = "https://github.com/sahil87/run-kit/pull/811"
+	const canonicalURL = "https://github.com/sahil87/hexokit/pull/811"
+	calls := 0
+	r := newTestRefresher(true, nil)
+	r.viewExec = func(context.Context, string) ([]byte, error) {
+		calls++
+		return []byte(branchNodeState(811, canonicalURL, "MERGED", "2026-07-01T00:00:00Z")), nil
+	}
+	r.RegisterURL(oldURL)
+	r.refresh(context.Background())
+	pr, ok := r.SnapshotURL(oldURL)
+	if !ok || pr.URL != canonicalURL || pr.State != "MERGED" {
+		t.Fatalf("canonical URL resolution = ok=%v pr=%v", ok, pr)
+	}
+	r.refresh(context.Background())
+	if calls != 1 {
+		t.Fatalf("merged URL re-queried: calls=%d, want 1", calls)
+	}
+}
+
+func TestBranchRefresherURLFailureKeepsLastGood(t *testing.T) {
+	const rawURL = "https://github.com/o/r/pull/4"
+	fail := false
+	r := newTestRefresher(true, nil)
+	r.viewExec = func(context.Context, string) ([]byte, error) {
+		if fail {
+			return nil, errors.New("network error")
+		}
+		return []byte(branchNodeState(4, rawURL, "OPEN", "2026-07-01T00:00:00Z")), nil
+	}
+	r.RegisterURL(rawURL)
+	r.refresh(context.Background())
+	fail = true
+	r.refresh(context.Background())
+	if pr, ok := r.SnapshotURL(rawURL); !ok || pr.Number != 4 || pr.State != "OPEN" {
+		t.Fatalf("URL transient failure lost last-good: ok=%v pr=%v", ok, pr)
+	}
+}
+
+func TestBranchRefresherURLAgesOut(t *testing.T) {
+	const rawURL = "https://github.com/o/r/pull/4"
+	now := time.Unix(1_000_000, 0)
+	r := newTestRefresher(true, nil)
+	r.now = func() time.Time { return now }
+	r.viewExec = func(context.Context, string) ([]byte, error) {
+		return []byte(branchNodeState(4, rawURL, "OPEN", "2026-07-01T00:00:00Z")), nil
+	}
+	r.RegisterURL(rawURL)
+	r.refresh(context.Background())
+	now = now.Add(branchPRRetainTTL + time.Second)
+	r.refresh(context.Background())
+	if pr, ok := r.SnapshotURL(rawURL); ok || pr != nil {
+		t.Fatalf("unobserved URL survived retain TTL: ok=%v pr=%v", ok, pr)
+	}
+}
+
+func TestBranchRefresherRefreshURLsIncludesURLEntries(t *testing.T) {
+	const rawURL = "https://github.com/o/r/pull/4"
+	state := "OPEN"
+	r := newTestRefresher(true, nil)
+	r.viewExec = func(context.Context, string) ([]byte, error) {
+		return []byte(branchNodeState(4, rawURL, state, "2026-07-01T00:00:00Z")), nil
+	}
+	r.RegisterURL(rawURL)
+	r.refresh(context.Background())
+	state = "CLOSED"
+	r.RefreshURLs(context.Background(), []string{rawURL})
+	if pr, ok := r.SnapshotURL(rawURL); !ok || pr.State != "CLOSED" {
+		t.Fatalf("targeted URL refresh = ok=%v pr=%v", ok, pr)
+	}
+}
+
+func TestBranchRefresherHeadResolvedOncePerRepoPerPass(t *testing.T) {
+	headCalls := 0
+	r := newTestRefresher(true, func(_ context.Context, _, branch string) ([]byte, error) {
+		oid := "head-a"
+		if branch == "feat-b" {
+			oid = "head-b"
+		}
+		return branchListJSON(branchNodeStateOID(4, "https://x/pull/4", "MERGED", "2026-07-01T00:00:00Z", oid)), nil
+	})
+	r.headExec = func(context.Context, string) ([]byte, error) {
+		headCalls++
+		return []byte("current-head\n"), nil
+	}
+	r.Register("/repo", "feat-a")
+	r.Register("/repo", "feat-b")
+	r.refresh(context.Background())
+	if headCalls != 1 {
+		t.Fatalf("HEAD resolved %d times for two branches in one repo, want 1", headCalls)
+	}
+}
+
+func TestBranchRefresherObservedURLEntriesLiveAndResolvedOnly(t *testing.T) {
+	const rawURL = "https://github.com/o/r/pull/4"
+	now := time.Unix(1_000_000, 0)
+	r := newTestRefresher(true, nil)
+	r.now = func() time.Time { return now }
+	r.viewExec = func(context.Context, string) ([]byte, error) {
+		return []byte(branchNodeState(4, rawURL, "OPEN", "2026-07-01T00:00:00Z")), nil
+	}
+	r.RegisterURL(rawURL)
+	r.refresh(context.Background())
+	r.RegisterURL("https://github.com/o/r/pull/5")
+
+	got := r.ObservedURLEntries()
+	if len(got) != 1 || got[0].URL != rawURL {
+		t.Fatalf("ObservedURLEntries = %+v, want only the resolved live URL", got)
+	}
+	now = now.Add(branchPRObservedTTL + time.Second)
+	if got := r.ObservedURLEntries(); len(got) != 0 {
+		t.Fatalf("ObservedURLEntries past observed TTL = %+v, want empty", got)
+	}
+}
+
+func TestBranchRefresherURLFailureBackoff(t *testing.T) {
+	const rawURL = "https://github.com/o/r/pull/404"
+	now := time.Unix(1_000_000, 0)
+	calls := 0
+	r := newTestRefresher(true, nil)
+	r.now = func() time.Time { return now }
+	r.viewExec = func(context.Context, string) ([]byte, error) {
+		calls++
+		return nil, errors.New("not found")
+	}
+	r.RegisterURL(rawURL)
+	r.refresh(context.Background())
+	r.refresh(context.Background())
+	if calls != 1 {
+		t.Fatalf("failing URL queried %d times within backoff TTL, want 1", calls)
+	}
+	now = now.Add(branchPRNegativeTTL + time.Second)
+	r.RegisterURL(rawURL)
+	r.refresh(context.Background())
+	if calls != 2 {
+		t.Fatalf("failing URL queried %d times after backoff TTL, want 2", calls)
+	}
+}
+
+func TestBranchRefresherURLViewerHitUsesCanonicalEntryURL(t *testing.T) {
+	const recordedURL = "https://github.com/sahil87/run-kit/pull/811"
+	const canonicalURL = "https://github.com/sahil87/hexokit/pull/811"
+	r := newTestRefresher(true, nil)
+	r.urlEntries[recordedURL] = urlEntry{
+		pr:         &BranchPR{Number: 811, URL: canonicalURL, State: "OPEN"},
+		observedAt: r.now(),
+	}
+	r.viewerURLs = map[string]BranchPR{
+		canonicalURL: {Number: 811, URL: canonicalURL, State: "OPEN"},
+	}
+	r.viewExec = func(context.Context, string) ([]byte, error) {
+		t.Fatal("canonical viewer hit must not invoke gh")
+		return nil, nil
+	}
+	r.refreshURL(context.Background(), recordedURL, func() bool { return true })
+	pr, ok := r.SnapshotURL(recordedURL)
+	if !ok || pr.URL != canonicalURL || pr.State != "OPEN" {
+		t.Fatalf("canonical viewer resolution = ok=%v pr=%v", ok, pr)
 	}
 }

@@ -17,11 +17,37 @@
  *     origins + welcome) main-side; payloads are validated in main.
  *   - `windows`: `newWindow()`/`close()` invokers for `shell:new-window`
  *     (duplicates the sender's window) and `shell:close-window` (closes the
- *     sender's window). Gated like `servers:*`.
+ *     sender's window), plus `popout({route, width?, height?})` for
+ *     `shell:popout` (opens the `?pop=` route as a same-host shell window —
+ *     the SPA's Pop out verb; additive, so older shells narrow to no-Pop-out
+ *     via `canShellPopout`). Gated like `servers:*`.
  *   - `accent`: the SPA's raw instance-accent report (`accent:set`, a strict
  *     hex string) persisted per host for the switcher's edge bars — the
  *     full-strength color the theme-color meta's 35% titlebar blend cannot
  *     carry. Gated and validated exactly like `badge:*` main-side.
+ *   - `nameplate`: the SPA's report (`nameplate:set`, `{machine?, os?,
+ *     agents?}`, strictly validated main-side) of its host's identity for the
+ *     strip's hover preview of a background host; joined into `servers:list`.
+ *     Gated and view-resolved exactly like `badge:*`.
+ *   - `prefs`: the desktop app's own preferences (strip effect/motion) —
+ *     `get`, `set(key, value)` (closed-set validated main-side), and
+ *     `onChange` on the `prefs:changed` broadcast every host view receives.
+ *     Gated like `servers:*`. Additive: older SPAs never call it.
+ *   - `web`: the web tile's native engine — create/destroy/park/bounds/
+ *     visible/load/reload plus the parity invokers back/forward/find/
+ *     stopFind/zoom/chords/devtools for the `web:*` channels, the per-host
+ *     load-mode query `mode` (`web:mode` — additive; the SPA narrows it
+ *     separately, so older shells without it read as `legacy`), and
+ *     `onEvent` on the `web:event` relay. `create` takes an optional
+ *     retention identity — an SPA-computed opaque string naming "this web
+ *     tab as shown in this desktop window"; main ADOPTS a parked guest whose
+ *     identity matches instead of creating a new view — and `park`
+ *     (`web:park`) retains the guest hidden on tile unmount instead of
+ *     destroying it; both are additive within the group, and an SPA that
+ *     never sends an identity simply never parks. Additive: older SPAs never
+ *     call it; the SPA narrows the group's presence before use. Privileged
+ *     main-side for registered-host views only (isHostsSender + a host view +
+ *     tabKey membership under the sender).
  *   - `__welcome`: IPC invokers used by the welcome page only. They are
  *     exposed everywhere but privileged NOWHERE except the welcome page —
  *     every `welcome:*` handler in main.ts verifies `event.senderFrame.url`
@@ -31,9 +57,9 @@
  *     welcome and dead-host pages — exposed everywhere but privileged only
  *     for those shell-owned pages by main-side sender-frame checks. Every
  *     daemon action is explicit; the shell never auto-starts anything.
- *   - `__interstitial`: the dead-host page's argument-less Retry invoker.
- *     Main resolves its host and kind from the sender view, never renderer
- *     query parameters.
+ *   - `__recover`: recover-mode state, one-shot host health, and this-host
+ *     actions. Main resolves the host and kind from the sender view, never
+ *     renderer query parameters or a renderer-supplied host id.
  *   - `__remote`: the welcome page's "or over SSH" rung — `connect` invokes
  *     the main-side `rk remote add` + `rk remote connect` flow (gated
  *     exactly like `__welcome`), `onProgress` subscribes to the streamed
@@ -72,6 +98,22 @@ contextBridge.exposeInMainWorld("runkitShell", {
       ipcRenderer.invoke("servers:set-url", { id, url }),
     rename: (id: string, name: string): Promise<unknown> =>
       ipcRenderer.invoke("servers:rename", { id, name }),
+    // Payload-free push: the host list's projection changed (store mutation,
+    // badge/nameplate/accent report, window host switch) — the strip
+    // refetches `list`. Returns the unsubscribe.
+    onChanged: (handler: () => void): (() => void) => {
+      const listener = (): void => handler();
+      ipcRenderer.on("servers:changed", listener);
+      return () => ipcRenderer.removeListener("servers:changed", listener);
+    },
+    // This view's host was just attached over another host's view in its
+    // window: `{ previousId }` lets the strip slide the light from the
+    // previous square. Returns the unsubscribe.
+    onAttached: (handler: (payload: unknown) => void): (() => void) => {
+      const listener = (_event: unknown, payload: unknown): void => handler(payload);
+      ipcRenderer.on("strip:attached", listener);
+      return () => ipcRenderer.removeListener("strip:attached", listener);
+    },
   },
   badge: {
     set: (count: number): Promise<unknown> => ipcRenderer.invoke("badge:set", count),
@@ -86,9 +128,69 @@ contextBridge.exposeInMainWorld("runkitShell", {
     // binding; NOT the focused-window seam the menu's Close Window rides).
     // Gated exactly like `shell:new-window`.
     close: (): Promise<unknown> => ipcRenderer.invoke("shell:close-window"),
+    // shell:popout — opens a validated `?pop=` route as a same-host shell
+    // window and resolves its window id. Gated exactly like
+    // `shell:new-window`; the payload shape is validated main-side.
+    popout: (payload: { route: string; width?: number; height?: number }): Promise<unknown> =>
+      ipcRenderer.invoke("shell:popout", payload),
   },
   accent: {
     set: (hex: string): Promise<unknown> => ipcRenderer.invoke("accent:set", hex),
+  },
+  nameplate: {
+    set: (report: { machine?: string; os?: string; agents?: number }): Promise<unknown> =>
+      ipcRenderer.invoke("nameplate:set", report),
+  },
+  prefs: {
+    get: (): Promise<unknown> => ipcRenderer.invoke("prefs:get"),
+    set: (key: string, value: string): Promise<unknown> =>
+      ipcRenderer.invoke("prefs:set", { key, value }),
+    onChange: (handler: (payload: unknown) => void): (() => void) => {
+      const listener = (_event: unknown, payload: unknown): void => handler(payload);
+      ipcRenderer.on("prefs:changed", listener);
+      return () => ipcRenderer.removeListener("prefs:changed", listener);
+    },
+  },
+  web: {
+    // create: `identity` is the optional retention identity (see the group
+    // doc above) — undefined is dropped by the IPC clone, so older call
+    // shapes stay intact.
+    create: (tabKey: string, url: string, identity?: string): Promise<unknown> =>
+      ipcRenderer.invoke("web:create", { tabKey, url, identity }),
+    destroy: (tabKey: string): Promise<unknown> =>
+      ipcRenderer.invoke("web:destroy", { tabKey }),
+    park: (tabKey: string): Promise<unknown> => ipcRenderer.invoke("web:park", { tabKey }),
+    bounds: (tabKey: string, x: number, y: number, width: number, height: number): Promise<unknown> =>
+      ipcRenderer.invoke("web:bounds", { tabKey, x, y, width, height }),
+    visible: (tabKey: string, visible: boolean): Promise<unknown> =>
+      ipcRenderer.invoke("web:visible", { tabKey, visible }),
+    load: (tabKey: string, url: string): Promise<unknown> =>
+      ipcRenderer.invoke("web:load", { tabKey, url }),
+    reload: (tabKey: string): Promise<unknown> => ipcRenderer.invoke("web:reload", { tabKey }),
+    back: (tabKey: string): Promise<unknown> => ipcRenderer.invoke("web:back", { tabKey }),
+    forward: (tabKey: string): Promise<unknown> =>
+      ipcRenderer.invoke("web:forward", { tabKey }),
+    find: (tabKey: string, text: string, forward: boolean, findNext: boolean): Promise<unknown> =>
+      ipcRenderer.invoke("web:find", { tabKey, text, forward, findNext }),
+    stopFind: (tabKey: string): Promise<unknown> =>
+      ipcRenderer.invoke("web:stop-find", { tabKey }),
+    zoom: (tabKey: string, factor: number): Promise<unknown> =>
+      ipcRenderer.invoke("web:zoom", { tabKey, factor }),
+    chords: (tabKey: string, chords: unknown): Promise<unknown> =>
+      ipcRenderer.invoke("web:chords", { tabKey, chords }),
+    devtools: (tabKey: string): Promise<unknown> =>
+      ipcRenderer.invoke("web:devtools", { tabKey }),
+    // The host's web-tile load mode (`direct`/`proxy`/`legacy`). Additive:
+    // the SPA narrows this invoker's presence separately from the group, so
+    // an older shell without it reads as `legacy` — today's behavior.
+    mode: (): Promise<unknown> => ipcRenderer.invoke("web:mode"),
+    // Returns the unsubscribe — a subscription that cannot be dropped leaks a
+    // listener per engine mount, and every relayed event then fires N times.
+    onEvent: (handler: (payload: unknown) => void): (() => void) => {
+      const listener = (_event: unknown, payload: unknown): void => handler(payload);
+      ipcRenderer.on("web:event", listener);
+      return () => ipcRenderer.removeListener("web:event", listener);
+    },
   },
   __welcome: {
     testHost: (url: string): Promise<unknown> =>
@@ -103,8 +205,14 @@ contextBridge.exposeInMainWorld("runkitShell", {
     restart: (): Promise<unknown> => ipcRenderer.invoke("daemon:restart"),
     stop: (): Promise<unknown> => ipcRenderer.invoke("daemon:stop"),
   },
-  __interstitial: {
-    retry: (): Promise<unknown> => ipcRenderer.invoke("interstitial:retry"),
+  __recover: {
+    state: (): Promise<unknown> => ipcRenderer.invoke("recover:state"),
+    hostHealth: (): Promise<unknown> => ipcRenderer.invoke("recover:host-health"),
+    retry: (): Promise<unknown> => ipcRenderer.invoke("recover:retry"),
+    useLocal: (autostart: boolean): Promise<unknown> =>
+      ipcRenderer.invoke("recover:use-local", autostart),
+    setUrl: (url: string): Promise<unknown> => ipcRenderer.invoke("recover:set-url", url),
+    remove: (): Promise<unknown> => ipcRenderer.invoke("recover:remove"),
   },
   __remote: {
     connect: (target: string): Promise<unknown> =>

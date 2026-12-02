@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"rk/internal/config"
-	"rk/internal/fabconfig"
 	"rk/internal/riff"
+	"rk/internal/settings"
 	"rk/internal/tmux"
 	"rk/internal/validate"
 )
@@ -20,7 +20,8 @@ import (
 //
 //   - POST /api/riff           — spawn a riff window (worktree + tmux window +
 //                                agent launcher) in the target session's repo.
-//   - GET  /api/riff/presets   — list the target repo's riff presets.
+//   - GET  /api/riff/presets   — list the merged riff presets (run-kit's
+//                                riff_presets: built-ins + user).
 //
 // Both derive the REPO ROOT from the target session's active-pane cwd (the
 // daemon's own cwd is not the target repo). The engine does the wt+tmux work;
@@ -83,8 +84,8 @@ func deriveRepoRoot(ctx context.Context, ops TmuxOps, server, session string) (s
 // seed — a pane whose #{pane_current_path} came back blank (or an empty Panes
 // slice when list-panes failed non-fatally) must fall through to WorktreePath
 // rather than clobber it with "". Returns "" when no directory can be derived.
-// Pure. Shared by deriveRepoRoot (session-keyed, riff) and resolveForkSource
-// (window-keyed, fork) so the two cannot drift.
+// Pure. Used by deriveRepoRoot (session-keyed, riff). Conversation forks use
+// the resolved agent pane's cwd instead, which may differ from the active pane.
 func windowCwd(win tmux.WindowInfo) string {
 	cwd := win.WorktreePath
 	if len(win.Panes) > 0 {
@@ -106,11 +107,18 @@ func windowCwd(win tmux.WindowInfo) string {
 // handleRiffSpawn spawns a riff window in the target session's repo.
 //
 //	POST /api/riff?server=<name>
-//	body: {"task"?: string, "preset"?: string, "session": string,
-//	       "where"?: "worktree"|"checkout", "worktreeName"?: string, "tier"?: string}
+//	body: {"task"?: string, "riff_preset"?: string, "session": string,
+//	       "where"?: "worktree"|"checkout", "worktreeName"?: string, "role"?: string,
+//	       "agent_preset"?: string}
 //	200: {"server","session","window","windowId"}
 //	400: invalid session; unknown where; worktreeName+checkout; forbidden
-//	     worktreeName/tier chars; non-repo cwd; or unknown preset (nothing created)
+//	     worktreeName/role chars; non-repo cwd; unknown riff preset; an
+//	     agent_preset failing the identifier allowlist, unknown to fab's list in
+//	     the session's repo (or fab too old to list presets); or a legacy
+//	     "preset" that disagrees with "riff_preset" (nothing created)
+//
+// The legacy body field "preset" is read when "riff_preset" is absent and is
+// accepted alongside it only when the two agree.
 //
 // See the file header for the documented 5s-review-rule timeout exception.
 func (s *Server) handleRiffSpawn(w http.ResponseWriter, r *http.Request) {
@@ -118,11 +126,13 @@ func (s *Server) handleRiffSpawn(w http.ResponseWriter, r *http.Request) {
 
 	var body struct {
 		Task         string `json:"task"`
-		Preset       string `json:"preset"`
+		RiffPreset   string `json:"riff_preset"`
+		LegacyPreset string `json:"preset"`
 		Session      string `json:"session"`
 		Where        string `json:"where"`
 		WorktreeName string `json:"worktreeName"`
-		Tier         string `json:"tier"`
+		Role         string `json:"role"`
+		AgentPreset  string `json:"agent_preset"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "Invalid JSON body")
@@ -132,9 +142,16 @@ func (s *Server) handleRiffSpawn(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, errMsg)
 		return
 	}
+	riffPreset := body.RiffPreset
+	if riffPreset == "" {
+		riffPreset = body.LegacyPreset
+	} else if body.LegacyPreset != "" && body.LegacyPreset != riffPreset {
+		writeError(w, http.StatusBadRequest, "riff_preset and preset disagree")
+		return
+	}
 	// Validate the mockup-v2 fields BEFORE deriving the repo root or touching any
 	// subprocess (constitution §I — nothing is created on a 400). where/
-	// worktreeName/tier are all optional and additive over the shipped body.
+	// worktreeName/role are all optional and additive over the shipped body.
 	where := body.Where
 	if where == "" {
 		where = "worktree"
@@ -153,8 +170,14 @@ func (s *Server) handleRiffSpawn(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if body.Tier != "" {
-		if errMsg := validate.ValidateTier(body.Tier); errMsg != "" {
+	if body.Role != "" {
+		if errMsg := validate.ValidateRole(body.Role); errMsg != "" {
+			writeError(w, http.StatusBadRequest, errMsg)
+			return
+		}
+	}
+	if body.AgentPreset != "" {
+		if errMsg := validate.ValidateAgentPresetName(body.AgentPreset); errMsg != "" {
 			writeError(w, http.StatusBadRequest, errMsg)
 			return
 		}
@@ -172,6 +195,15 @@ func (s *Server) handleRiffSpawn(w http.ResponseWriter, r *http.Request) {
 	if repoRoot == "" {
 		writeError(w, http.StatusBadRequest, riffNonRepoMsg(body.Session, cwd, "riff needs a repo to create a worktree. Open the session in a git checkout and try again."))
 		return
+	}
+	// An explicit pick must name a preset gig lists in this repo (or "none"):
+	// checked before the engine creates anything. Absent, the engine resolves
+	// the group's then the workspace's option itself.
+	if body.AgentPreset != "" {
+		if status, msg := s.checkPresetMembership(r.Context(), body.AgentPreset, repoRoot); msg != "" {
+			writeError(w, status, msg)
+			return
+		}
 	}
 
 	// Guard the optional engine (NewTestRouter leaves it nil; only NewProdRouter /
@@ -194,10 +226,11 @@ func (s *Server) handleRiffSpawn(w http.ResponseWriter, r *http.Request) {
 		Session:      body.Session,
 		RepoRoot:     repoRoot,
 		Task:         body.Task,
-		Preset:       body.Preset,
+		RiffPreset:   riffPreset,
 		Where:        where,
 		WorktreeName: body.WorktreeName,
-		Tier:         body.Tier,
+		Role:         body.Role,
+		AgentPreset:  body.AgentPreset,
 	})
 	if err != nil {
 		writeError(w, riffStatusForError(err), err.Error())
@@ -218,13 +251,24 @@ func (s *Server) handleRiffSpawn(w http.ResponseWriter, r *http.Request) {
 // wedged subprocess chain.
 const riffSpawnTimeout = 90 * time.Second
 
-// handleRiffPresets lists the target repo's riff presets.
+// loadRiffPresets is the preset-source seam for the presets endpoint
+// (production: the settings-backed merged view) — tests inject a fixed table
+// without touching the config root.
+var loadRiffPresets = settings.LoadRiffPresets
+
+// handleRiffPresets lists the riff presets the spawn dialog offers.
 //
 //	GET /api/riff/presets?server=<name>&session=<name>
-//	200: {"presets":[{"name","layout","paneCount"}], "tiers":[...]}
-//	     (presets in YAML source order, [] when none; tiers gated on
-//	      fabconfig.IsFabProject — fab-kit built-ins ∪ the repo's agent.tiers
-//	      ("default" first) for a fab project, [] for a non-fab repo)
+//	200: {"riff_presets":[{"name","layout","paneCount"}], "roles":[...],
+//	      "agent_presets"?:[...], "agent_preset_inherited"?:{"name","from"}}
+//	     (presets come from run-kit's riff_presets — the built-ins plus user
+//	     entries in ~/.config/hexokit/config.yaml — never empty; every row is
+//	     one skill pane: layout "", paneCount 1; roles is the role names
+//	     `gig role ls` lists, [] when gig is missing or fails;
+//	     agent_presets is fab's preset list resolved in the session's repo,
+//	     omitted when fab cannot list presets; agent_preset_inherited is what the
+//	     spawn ladder would pick with no explicit pick — from "group" or
+//	     "workspace" — omitted when neither option is set)
 //	400: invalid session or non-repo cwd
 func (s *Server) handleRiffPresets(w http.ResponseWriter, r *http.Request) {
 	server := serverFromRequest(r)
@@ -246,27 +290,38 @@ func (s *Server) handleRiffPresets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ordered := fabconfig.ReadPresetsOrdered(repoRoot)
-	presets := make([]riffPresetSummary, 0, len(ordered))
-	for _, entry := range ordered {
+	merged := loadRiffPresets()
+	presets := make([]riffPresetSummary, 0, len(merged))
+	for _, p := range merged {
 		presets = append(presets, riffPresetSummary{
-			Name:      entry.Name,
-			Layout:    entry.Preset.Layout,
-			PaneCount: len(entry.Preset.Panes),
+			Name:      p.Name,
+			Layout:    "",
+			PaneCount: 1,
 		})
 	}
-	// tiers rides this one preflight fetch (mockup-v2) so the dialog populates
-	// both dropdowns without a second endpoint (constitution §IV). Gated on
-	// fab-project detection: a repo with no fab/project/config.yaml is not a fab
-	// project, so tiers would be inert noise (every option resolves to the same
-	// DefaultLauncher) — return [] and let the dialog hide the field. A fab
-	// project (even one with a malformed config) gets ReadTiers's built-ins ∪
-	// agent.tiers, default first. Empty slice, not nil, so the JSON key is [].
-	tiers := []string{}
-	if fabconfig.IsFabProject(repoRoot) {
-		tiers = fabconfig.ReadTiers(repoRoot)
+	// roles rides this one preflight fetch so the dialog populates both
+	// dropdowns without a second endpoint (constitution §IV): the role names
+	// `gig role ls` lists, shipped roles first, for any repo. An empty slice
+	// (never nil, so the JSON key is []) when gig is missing or fails, which
+	// hides the dialog's field.
+	roles := riff.ListRoles(r.Context(), repoRoot)
+	resp := map[string]any{"riff_presets": presets, "roles": roles}
+	s.addAgentPresetFields(r.Context(), resp, server, session, repoRoot)
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// addAgentPresetFields adds the dialog's agent-preset preflight data: gig's
+// preset list (omitted when gig is missing or cannot list, so the dialog hides
+// the field) and the inherited pick. Option read failures degrade to "unset".
+func (s *Server) addAgentPresetFields(ctx context.Context, resp map[string]any, server, session, repoRoot string) {
+	if presets, err := riff.ListPresets(ctx, repoRoot); err == nil {
+		resp["agent_presets"] = presets
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"presets": presets, "tiers": tiers})
+	sessionOpt, _ := s.tmux.GetSessionAgentPreset(ctx, server, session)
+	serverOpt, _ := s.tmux.GetServerAgentPreset(ctx, server)
+	if name, from := riff.PickAgentPreset("", sessionOpt, serverOpt); name != "" {
+		resp["agent_preset_inherited"] = map[string]string{"name": name, "from": from}
+	}
 }
 
 // riffPresetSummary is the per-preset shape returned by GET /api/riff/presets —

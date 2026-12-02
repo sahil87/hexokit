@@ -1,0 +1,58 @@
+id: 6shg
+name: 261202-6shg-typed-closed-sets-exhaustive
+created: 2026-12-02T18:01:54Z
+created_by: sahil-noon
+change_type: refactor
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 21
+    acceptance_count: 28
+    acceptance_completed: 28
+confidence:
+    certain: 7
+    confident: 5
+    tentative: 0
+    unresolved: 0
+    score: 4.3
+    fuzzy: true
+    dimensions:
+        signal: 77.9
+        reversibility: 81.7
+        competence: 80.8
+        disambiguation: 76.7
+stage_metrics:
+    intake: {started_at: "2026-12-02T18:01:54Z", driver: fab-new, iterations: 1, completed_at: "2026-12-02T18:14:18Z"}
+    apply: {started_at: "2026-12-02T18:41:31Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-02T18:49:10Z"}
+    review: {started_at: "2026-12-02T18:49:10Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-02T18:52:24Z"}
+    hydrate: {started_at: "2026-12-02T18:52:24Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T18:56:37Z"}
+    ship: {started_at: "2026-12-02T18:56:37Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T18:57:49Z"}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1231
+change_type_source: explicit
+base_branch: main
+true_impact:
+    added: 1951
+    deleted: 571
+    net: 1380
+    excluding:
+        added: 1282
+        deleted: 535
+        net: 747
+    tests:
+        added: 632
+        deleted: 151
+        net: 481
+    computed_at: "2026-12-02T18:57:49Z"
+    computed_at_stage: ship
+summary: Typed closed sets (validate.Marker/Role/Owner/Flair with Parse*, tmux.AgentState), typed tmux setters/op constructors, parsing legacy-option Transforms, //exhaustive:enforce default-less switches guarded by internal/exhaustiveguard
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-02T19:01:03Z

@@ -1,0 +1,59 @@
+id: jowy
+name: 260916-jowy-xterm-webgl-fallback-telemetry
+created: 2026-09-16T14:11:08Z
+created_by: sahil87
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: done
+plan:
+    generated: true
+    task_count: 3
+    acceptance_count: 20
+    acceptance_completed: 20
+confidence:
+    certain: 7
+    confident: 5
+    tentative: 0
+    unresolved: 0
+    score: 4.8
+    fuzzy: true
+    dimensions:
+        signal: 77.9
+        reversibility: 90.8
+        competence: 85.8
+        disambiguation: 81.7
+stage_metrics:
+    intake: {started_at: "2026-09-16T14:11:08Z", driver: fab-new, iterations: 1, completed_at: "2026-09-16T14:14:49Z"}
+    apply: {started_at: "2026-09-16T14:14:49Z", driver: fab-fff, iterations: 1, completed_at: "2026-09-16T14:23:34Z"}
+    review: {started_at: "2026-09-16T14:23:34Z", driver: fab-fff, iterations: 1, completed_at: "2026-09-16T14:28:33Z"}
+    hydrate: {started_at: "2026-09-16T14:28:33Z", driver: fab-fff, iterations: 1, completed_at: "2026-09-16T14:29:32Z"}
+    ship: {started_at: "2026-09-16T14:29:32Z", driver: fab-fff, iterations: 1, completed_at: "2026-09-16T14:30:49Z"}
+    review-pr: {started_at: "2026-09-16T14:30:49Z", driver: git-pr, iterations: 1, completed_at: "2026-09-16T17:18:54Z"}
+prs:
+    - https://github.com/sahil87/run-kit/pull/998
+change_type_source: explicit
+base_branch: main
+true_impact:
+    added: 632
+    deleted: 4
+    net: 628
+    excluding:
+        added: 210
+        deleted: 1
+        net: 209
+    tests:
+        added: 0
+        deleted: 0
+        net: 0
+    computed_at: "2026-09-16T14:30:49Z"
+    computed_at_stage: ship
+summary: 'xterm''s WebGL fallback is announced: one console.warn per context loss or load failure (server/window id, mounted-terminal count) and one info toast per page load, so the fallback''s frequency on real hardware becomes countable'
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-09-16T17:18:54Z

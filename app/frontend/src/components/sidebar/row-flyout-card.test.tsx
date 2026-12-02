@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
-import { render, screen, cleanup, fireEvent, act } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, act, within } from "@testing-library/react";
 import { safePolygon } from "@floating-ui/react";
 import {
   useRowFlyout,
@@ -17,6 +17,7 @@ import {
   railHeldBand,
   RAIL_HELD_SEAM,
   FORK_TOOLTIP,
+  FORK_WORKTREE_TOOLTIP,
   canForkWindow,
   canRequestWindowOperatorAction,
 } from "./row-flyout-card";
@@ -68,8 +69,12 @@ function Row({
   suppressed = false,
   onChangeColorAction,
   onFork,
+  onForkWorktree,
   onFixTabName,
   hasOperator = false,
+  onOpenInNewWindow,
+  onFocusPopout,
+  onBringBack,
   onPinAction,
   pinned = false,
   pinnedBoard,
@@ -81,8 +86,12 @@ function Row({
   suppressed?: boolean;
   onChangeColorAction?: () => void;
   onFork?: () => Promise<void>;
+  onForkWorktree?: () => Promise<void>;
   onFixTabName?: () => Promise<void>;
   hasOperator?: boolean;
+  onOpenInNewWindow?: () => void;
+  onFocusPopout?: () => void;
+  onBringBack?: () => void;
   onPinAction?: () => void;
   pinned?: boolean;
   pinnedBoard?: string;
@@ -104,8 +113,12 @@ function Row({
             : undefined
         }
         onFork={onFork}
+        onForkWorktree={onForkWorktree}
         onFixTabName={onFixTabName}
         hasOperator={hasOperator}
+        onOpenInNewWindow={onOpenInNewWindow}
+        onFocusPopout={onFocusPopout}
+        onBringBack={onBringBack}
         onPinAction={
           onPinAction
             ? () => {
@@ -343,6 +356,32 @@ describe("RowFlyout card content", () => {
     expect(screen.queryByTestId("row-flyout-pr-link")).toBeNull();
   });
 
+  it("a branch carrying the change drops the slug continuation; the state token is coloured", () => {
+    renderOpen(
+      makeWindow({
+        fabChange: "260805-93dy-row-flyout",
+        fabStage: "review",
+        fabDisplayState: "failed",
+        panes: [
+          { paneId: "%7", paneIndex: 0, cwd: "/x", command: "zsh", isActive: true, gitBranch: "260805-93dy-row-flyout" },
+        ],
+      }),
+    );
+    // The branch already spells the slug — the continuation line is absent.
+    expect(screen.getByTestId("row-flyout-fab")).toHaveTextContent("fab 93dy · review · failed");
+    expect(screen.queryByTestId("row-flyout-fab-slug")).toBeNull();
+    // The displayState token renders in the fab hue vocabulary.
+    const state = screen.getByText("· failed");
+    expect(state.className).toContain("text-signal-red");
+  });
+
+  it("an unknown fab displayState renders the token with no colour class", () => {
+    renderOpen(
+      makeWindow({ fabChange: "260805-93dy-row-flyout", fabStage: "review", fabDisplayState: "dancing" }),
+    );
+    expect(screen.getByText("· dancing").className).toBe("");
+  });
+
   it("a fab change with no slug renders no empty continuation line", () => {
     renderOpen(makeWindow({ fabChange: "260805-93dy-", fabStage: "apply" }));
     expect(screen.getByTestId("row-flyout-fab")).toHaveTextContent("fab 93dy · apply");
@@ -401,7 +440,7 @@ describe("RowFlyout card content", () => {
 });
 
 describe("Fork action row (260806-s4av)", () => {
-  // The fork action row is DOUBLE-gated: the window must carry a claude agent
+  // The fork action row is DOUBLE-gated: the window must carry a supported agent
   // session AND the consumer must have wired a handler. Both halves are asserted, plus
   // the stopPropagation contract (forking must never also select the row) and
   // the in-flight guard (the POST creates a tmux window, so N clicks would
@@ -442,8 +481,8 @@ describe("Fork action row (260806-s4av)", () => {
     expect(screen.getByTestId("row-flyout-docs-link")).toBeInTheDocument();
   });
 
-  it("is absent for a non-claude provider (fork is a Claude Code mechanism)", () => {
-    render(<Row win={makeWindow({ agentProvider: "codex" })} onFork={forkResolved()} />);
+  it("is absent for an unsupported provider", () => {
+    render(<Row win={makeWindow({ agentProvider: "gemini" })} onFork={forkResolved()} />);
     hoverOpen();
     expect(screen.queryByTestId("row-flyout-fork-action")).toBeNull();
   });
@@ -454,10 +493,10 @@ describe("Fork action row (260806-s4av)", () => {
     expect(screen.queryByTestId("row-flyout-fork-action")).toBeNull();
   });
 
-  it("clicking calls the handler and does not bubble to the row", () => {
+  it.each(["claude", "codex"])("%s fork calls the handler and does not bubble to the row", (agentProvider) => {
     const onFork = forkResolved();
     const onRowClick = vi.fn();
-    render(<Row win={makeWindow({ agentProvider: "claude" })} onFork={onFork} onRowClick={onRowClick} />);
+    render(<Row win={makeWindow({ agentProvider })} onFork={onFork} onRowClick={onRowClick} />);
     hoverOpen();
 
     act(() => {
@@ -489,7 +528,16 @@ describe("Fork action row (260806-s4av)", () => {
       fireEvent.click(fork);
     });
     expect(onFork).toHaveBeenCalledTimes(1);
-    expect(fork).toBeDisabled();
+    // aria-disabled, not natively disabled: the clicked row keeps focus, so the
+    // card's focus manager never sees focus leave and close the card.
+    expect(fork).toHaveAttribute("aria-disabled", "true");
+    expect(fork).not.toBeDisabled();
+    // In flight: the LogoSpinner replaces the fork glyph and the hint reads the
+    // progress phrase; the row keeps full opacity so the spinner reads.
+    expect(within(fork).getByTestId("row-flyout-fork-spinner")).toBeInTheDocument();
+    expect(fork).toHaveTextContent("forking…");
+    expect(fork).toHaveAttribute("aria-busy", "true");
+    expect(fork.className).not.toContain("disabled:opacity-40");
 
     act(() => {
       fireEvent.click(fork);
@@ -497,16 +545,100 @@ describe("Fork action row (260806-s4av)", () => {
     expect(onFork).toHaveBeenCalledTimes(1);
 
     // Settling re-enables it — a failed fork must stay retryable (the app's
-    // handler resolves on error too, after surfacing a toast).
+    // handler resolves on error too, after surfacing a toast) — and restores
+    // the resting glyph + hint.
     await act(async () => {
       settle();
     });
-    expect(screen.getByTestId("row-flyout-fork-action")).toBeEnabled();
+    const settled = screen.getByTestId("row-flyout-fork-action");
+    expect(settled).toBeEnabled();
+    expect(within(settled).queryByTestId("row-flyout-fork-spinner")).toBeNull();
+    expect(settled).toHaveTextContent("new tab, same directory");
+    expect(settled).not.toHaveAttribute("aria-busy");
   });
 
-  it("canForkWindow gates on the claude provider exactly", () => {
+  it("renders the worktree fork row directly after the same-directory fork row", () => {
+    render(<Row win={makeWindow({ agentProvider: "claude" })} onFork={forkResolved()} onForkWorktree={forkResolved()} />);
+    hoverOpen();
+
+    const fork = screen.getByTestId("row-flyout-fork-action");
+    const forkWt = screen.getByTestId("row-flyout-fork-worktree-action");
+    expect(forkWt).toHaveTextContent("Fork to new worktree");
+    expect(forkWt).toHaveTextContent("new branch");
+    expect(forkWt).toHaveAttribute("title", FORK_WORKTREE_TOOLTIP);
+    expect(forkWt).toHaveAttribute("aria-label", FORK_WORKTREE_TOOLTIP);
+    expect(FORK_WORKTREE_TOOLTIP).toContain("new worktree + branch");
+    expect(fork.nextElementSibling).toBe(forkWt);
+  });
+
+  it("gates the worktree fork row like the fork row (supported provider + wired handler)", () => {
+    const { unmount } = render(<Row win={makeWindow({ agentProvider: "gemini" })} onForkWorktree={forkResolved()} />);
+    hoverOpen();
+    expect(screen.queryByTestId("row-flyout-fork-worktree-action")).toBeNull();
+    unmount();
+
+    render(<Row win={makeWindow({ agentProvider: "codex" })} />);
+    hoverOpen();
+    expect(screen.queryByTestId("row-flyout-fork-worktree-action")).toBeNull();
+  });
+
+  it("worktree fork calls its own handler, not the same-directory one, and blocks both fork rows while in flight", async () => {
+    let settle: () => void = () => {};
+    const onFork = forkResolved();
+    const onForkWorktree = vi.fn<() => Promise<void>>(
+      () =>
+        new Promise<void>((resolve) => {
+          settle = resolve;
+        }),
+    );
+    const onRowClick = vi.fn();
+    render(
+      <Row
+        win={makeWindow({ agentProvider: "claude" })}
+        onFork={onFork}
+        onForkWorktree={onForkWorktree}
+        onRowClick={onRowClick}
+      />,
+    );
+    hoverOpen();
+
+    const forkWt = screen.getByTestId("row-flyout-fork-worktree-action");
+    act(() => {
+      fireEvent.click(forkWt);
+    });
+    act(() => {
+      fireEvent.click(forkWt);
+    });
+    expect(onForkWorktree).toHaveBeenCalledTimes(1);
+    expect(onFork).not.toHaveBeenCalled();
+    expect(onRowClick).not.toHaveBeenCalled();
+    expect(forkWt).toHaveAttribute("aria-disabled", "true");
+    expect(within(forkWt).getByTestId("row-flyout-fork-spinner")).toBeInTheDocument();
+    expect(forkWt).toHaveTextContent("creating worktree…");
+    // The guard is shared: the same-directory fork is blocked (dimmed, no
+    // spinner) and a click on it fires nothing.
+    const forkSame = screen.getByTestId("row-flyout-fork-action");
+    expect(forkSame).toBeDisabled();
+    expect(forkSame.className).toContain("disabled:opacity-40");
+    expect(within(forkSame).queryByTestId("row-flyout-fork-spinner")).toBeNull();
+    act(() => {
+      fireEvent.click(forkSame);
+    });
+    expect(onFork).not.toHaveBeenCalled();
+
+    await act(async () => {
+      settle();
+    });
+    expect(screen.getByTestId("row-flyout-fork-worktree-action")).toBeEnabled();
+    expect(screen.getByTestId("row-flyout-fork-worktree-action")).toHaveTextContent("new branch");
+    expect(screen.getByTestId("row-flyout-fork-action")).toBeEnabled();
+    expect(screen.getByTestId("row-flyout-fork-worktree-action")).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("canForkWindow supports Claude and Codex", () => {
     expect(canForkWindow(makeWindow({ agentProvider: "claude" }))).toBe(true);
-    expect(canForkWindow(makeWindow({ agentProvider: "codex" }))).toBe(false);
+    expect(canForkWindow(makeWindow({ agentProvider: "codex" }))).toBe(true);
+    expect(canForkWindow(makeWindow({ agentProvider: "gemini" }))).toBe(false);
     expect(canForkWindow(makeWindow({}))).toBe(false);
   });
 });
@@ -542,13 +674,13 @@ describe("Fix tab name action row (260822-fih1)", () => {
     expect(screen.queryByTestId("row-flyout-fix-name-action")).toBeNull();
   });
 
-  it("is absent when the subject carries no agent session ref", () => {
+  it("is absent for a plain shell", () => {
     render(<Row win={makeWindow({})} hasOperator onFixTabName={fixNameResolved()} />);
     hoverOpen();
     expect(screen.queryByTestId("row-flyout-fix-name-action")).toBeNull();
   });
 
-  it("is absent for an identity-only subject (no conversation capability)", () => {
+  it("renders for an agent with identity and no transcript", () => {
     render(
       <Row
         win={makeWindow({ agentProvider: "copilot", agentSessionRef: "ref-1" })}
@@ -557,7 +689,13 @@ describe("Fix tab name action row (260822-fih1)", () => {
       />,
     );
     hoverOpen();
-    expect(screen.queryByTestId("row-flyout-fix-name-action")).toBeNull();
+    expect(screen.getByTestId("row-flyout-fix-name-action")).toBeInTheDocument();
+  });
+
+  it("renders for a recognized agent pane with no hook metadata", () => {
+    render(<Row win={makeWindow({ agentPaneAvailable: true })} hasOperator onFixTabName={fixNameResolved()} />);
+    hoverOpen();
+    expect(screen.getByTestId("row-flyout-fix-name-action")).toBeInTheDocument();
   });
 
   it("is absent on the operator's own row", () => {
@@ -865,6 +1003,48 @@ describe("Flyout warm-window delay group (module-scoped)", () => {
 // coarse pointers (where the in-row cluster is fine-pointer-only) and additive
 // + Tab-reachable on desktop. Optional-handler idiom: a consumer wiring no
 // handler renders no row.
+// The popout slot sits between fix-tab-name and pin: Open in new window
+// while the tab's terminal is home, Focus window + Bring back while it is
+// popped out. The consumer decides which handlers to pass.
+describe("popout action rows", () => {
+  it("renders Open in new window before Pin when only the open handler is wired", () => {
+    const open = vi.fn();
+    render(<Row win={makeWindow({})} onOpenInNewWindow={open} onPinAction={() => {}} onKillAction={() => {}} />);
+    hoverOpen();
+    const row = screen.getByTestId("row-flyout-popout-action");
+    expect(row).toHaveTextContent("Open in new window");
+    expect(row).toHaveTextContent("terminal");
+    expect(screen.queryByTestId("row-flyout-popout-focus-action")).toBeNull();
+    expect(screen.queryByTestId("row-flyout-popout-bring-back-action")).toBeNull();
+    const order = [...screen.getByTestId("row-flyout-actions").querySelectorAll("button")].map(
+      (b) => b.getAttribute("data-testid"),
+    );
+    expect(order).toEqual(["row-flyout-popout-action", "row-flyout-pin-action", "row-flyout-kill-action"]);
+    fireEvent.click(row);
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders Focus window + Bring back for a popped-out terminal", () => {
+    const focus = vi.fn();
+    const bringBack = vi.fn();
+    render(<Row win={makeWindow({})} onFocusPopout={focus} onBringBack={bringBack} />);
+    hoverOpen();
+    expect(screen.queryByTestId("row-flyout-popout-action")).toBeNull();
+    expect(screen.getByTestId("row-flyout-popout-focus-action")).toHaveTextContent("Focus window");
+    expect(screen.getByTestId("row-flyout-popout-bring-back-action")).toHaveTextContent("Bring back");
+    fireEvent.click(screen.getByTestId("row-flyout-popout-focus-action"));
+    fireEvent.click(screen.getByTestId("row-flyout-popout-bring-back-action"));
+    expect(focus).toHaveBeenCalledTimes(1);
+    expect(bringBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("a popout row alone still renders the action list", () => {
+    render(<Row win={makeWindow({})} onOpenInNewWindow={() => {}} />);
+    hoverOpen();
+    expect(screen.getByTestId("row-flyout-actions")).toBeInTheDocument();
+  });
+});
+
 describe("Pin/Kill action rows (ys3q)", () => {
   it("renders both action rows when handlers are wired, none when they are not", () => {
     render(<Row win={makeWindow({})} onPinAction={() => {}} onKillAction={() => {}} />);
@@ -1282,7 +1462,7 @@ describe("coarse-pointer session/server cards (260817-ve5m)", () => {
           <CardActionList>
             <CardActionRow
               icon={<span />}
-              label="Kill server"
+              label="Kill workspace"
               hint="confirms first"
               danger
               testid="row-flyout-kill-action"
@@ -1335,7 +1515,7 @@ describe("coarse-pointer session/server cards (260817-ve5m)", () => {
     // width (no fine-pointer max-w-xs class).
     expect(screen.getByTestId("popup-title-bar")).toHaveTextContent("Server alpha");
     expect(card).toHaveTextContent("tmux -L alpha · 2 sessions");
-    expect(screen.getByTestId("row-flyout-kill-action")).toHaveTextContent("Kill server");
+    expect(screen.getByTestId("row-flyout-kill-action")).toHaveTextContent("Kill workspace");
     expect(screen.getByTestId("row-flyout-kill-action")).toHaveTextContent("confirms first");
     expect(card.className).not.toContain("max-w-xs");
   });
@@ -1446,7 +1626,7 @@ describe("edge-anchored mount (edgeAnchor)", () => {
   /** Sidebar-root fixture matching EDGE_ANCHOR_CONTAINER_SELECTOR. */
   function makeNav(): HTMLElement {
     const nav = document.createElement("nav");
-    nav.setAttribute("aria-label", "Sessions");
+    nav.setAttribute("aria-label", "Groups");
     document.body.appendChild(nav);
     return nav;
   }

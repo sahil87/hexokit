@@ -23,10 +23,13 @@ sync() {
 }
 
 sync "docs/site/skill.md" "$DEST_DIR/skill.md"
+sync "docs/site/skill/change.md" "$DEST_DIR/change.md"
 sync "docs/site/skill/code.md" "$DEST_DIR/code.md"
 sync "docs/site/skill/cron.md" "$DEST_DIR/cron.md"
 sync "docs/site/skill/display.md" "$DEST_DIR/display.md"
 sync "docs/site/skill/gui.md" "$DEST_DIR/gui.md"
 sync "docs/site/skill/messaging.md" "$DEST_DIR/messaging.md"
 sync "docs/site/skill/mux.md" "$DEST_DIR/mux.md"
+sync "docs/site/skill/restore.md" "$DEST_DIR/restore.md"
+sync "docs/site/skill/operator.md" "$DEST_DIR/operator.md"
 sync "docs/site/skill/tutorial.md" "$DEST_DIR/tutorial.md"

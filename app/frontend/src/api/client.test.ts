@@ -3,7 +3,9 @@ import { http, HttpResponse } from "msw";
 import { server as mswServer } from "../../tests/msw/server";
 import { resetMockSessions } from "../../tests/msw/handlers";
 import {
+  forkWindow,
   getHealth,
+  getOperatorNotes,
   getOpenApps,
   openInApp,
   getSessions,
@@ -17,6 +19,7 @@ import {
   sendToWindow,
   sendOperatorRequest,
   sendServerOperatorRequest,
+  startOperator,
   ApiError,
   fetchWindowHistory,
   fetchCodeWorkspace,
@@ -25,9 +28,13 @@ import {
   launchGuiApp,
   resizeGui,
   restartGui,
+  saveOpenAIMCPKey,
+  restartOpenAIMCP,
   getDirectories,
+  getWorktrees,
   uploadFile,
   killServer,
+  createServer,
   setServerProtected,
   getThemePreference,
   setThemePreference,
@@ -47,9 +54,26 @@ import {
   setWindowRole,
   setWindowFlair,
   setSessionFlair,
+  setSessionAgentPreset,
+  setServerAgentPreset,
+  setWindowAgentPreset,
+  getGigPresets,
+  showGigPreset,
+  getGigModels,
+  putGigPreset,
+  duplicateGigPreset,
+  renameGigPreset,
+  deleteGigPreset,
+  setGigMachineDefault,
+  getFabConfig,
+  postFabConfig,
+  spawnRiff,
+  getRiffPresets,
   addWebTab,
   removeWebTab,
   selectWebTab,
+  borrowLayout,
+  returnLayout,
   triggerUpdate,
   triggerForceUpdate,
   triggerRestart,
@@ -89,6 +113,26 @@ describe("API client", () => {
     );
     const health = await getHealth();
     expect(health.sshHost).toBe("devbox");
+  });
+
+  it.each([
+    [undefined, "server=work", null],
+    ["checkout" as const, "server=work", null],
+    ["worktree" as const, "where=worktree&server=work", "worktree"],
+  ])("forkWindow(where=%s) POSTs the fork endpoint with the matching query", async (where, wantQuery, wantWhere) => {
+    let gotSearch = "";
+    mswServer.use(
+      http.post("/api/windows/:id/fork", ({ request, params }) => {
+        const url = new URL(request.url);
+        gotSearch = url.search;
+        expect(params.id).toBe("@7");
+        return HttpResponse.json({ server: "work", session: "dev", window: "w-fork", windowId: "@9" });
+      }),
+    );
+    const res = await forkWindow("work", "@7", where);
+    expect(res.windowId).toBe("@9");
+    expect(gotSearch).toBe(`?${wantQuery}`);
+    expect(new URLSearchParams(gotSearch).get("where")).toBe(wantWhere);
   });
 
   it("getOpenApps returns the registry array", async () => {
@@ -371,6 +415,25 @@ describe("API client", () => {
     expect(dirs[0]).toContain("project-a");
   });
 
+  it("getWorktrees sends GET /api/worktrees?path=... and returns the payload", async () => {
+    let capturedUrl = "";
+    mswServer.use(
+      http.get("/api/worktrees", ({ request }) => {
+        capturedUrl = request.url;
+        return HttpResponse.json({ repo: "proj", worktrees: [{ path: "/home/u/proj", branch: "main" }] });
+      }),
+    );
+    const res = await getWorktrees("~/proj");
+    expect(new URL(capturedUrl).searchParams.get("path")).toBe("~/proj");
+    expect(res).toEqual({ repo: "proj", worktrees: [{ path: "/home/u/proj", branch: "main" }] });
+  });
+
+  it("getWorktrees reads an empty path and a failed request as no worktrees", async () => {
+    expect(await getWorktrees("")).toEqual({ repo: "", worktrees: [] });
+    mswServer.use(http.get("/api/worktrees", () => new HttpResponse(null, { status: 400 })));
+    expect(await getWorktrees("~/bad")).toEqual({ repo: "", worktrees: [] });
+  });
+
   it("uploadFile sends POST /api/sessions/:session/upload with server query", async () => {
     let capturedUrl = "";
     mswServer.use(
@@ -385,6 +448,32 @@ describe("API client", () => {
     expect(result.ok).toBe(true);
     expect(result.path).toContain("run-kit");
     expect(capturedUrl).toContain("?server=runkit");
+  });
+
+  it("createServer posts only the name when no cwd is given", async () => {
+    let capturedBody: Record<string, unknown> = {};
+    mswServer.use(
+      http.post("/api/servers", async ({ request }) => {
+        capturedBody = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ ok: true, group: "0" }, { status: 201 });
+      }),
+    );
+    const res = await createServer("w");
+    expect(capturedBody).toEqual({ name: "w" });
+    expect(res.group).toBe("0");
+  });
+
+  it("createServer includes cwd only when non-empty", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    mswServer.use(
+      http.post("/api/servers", async ({ request }) => {
+        bodies.push((await request.json()) as Record<string, unknown>);
+        return HttpResponse.json({ ok: true, group: "hexokit" }, { status: 201 });
+      }),
+    );
+    await createServer("w", "~/code/hexokit");
+    await createServer("w", "");
+    expect(bodies).toEqual([{ name: "w", cwd: "~/code/hexokit" }, { name: "w" }]);
   });
 
   it("killServer does NOT carry a server query string", async () => {
@@ -522,6 +611,61 @@ describe("operator request outcomes", () => {
   });
 });
 
+describe("startOperator", () => {
+  it("posts an empty body to /api/operator/start and resolves the 202 receipt", async () => {
+    const bodies: unknown[] = [];
+    mswServer.use(
+      http.post("/api/operator/start", async ({ request }) => {
+        bodies.push(await request.json());
+        expect(request.url).toContain("server=default");
+        return HttpResponse.json({ windowId: "@7", server: "default" }, { status: 202 });
+      }),
+    );
+    await expect(startOperator("default")).resolves.toEqual({ windowId: "@7", server: "default" });
+    expect(bodies).toEqual([{}]);
+  });
+
+  it("posts the viewed window in the body when given", async () => {
+    const bodies: unknown[] = [];
+    mswServer.use(
+      http.post("/api/operator/start", async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json({ windowId: "@7", server: "default" }, { status: 202 });
+      }),
+    );
+    await expect(startOperator("default", "@1")).resolves.toEqual({ windowId: "@7", server: "default" });
+    expect(bodies).toEqual([{ window: "@1" }]);
+  });
+
+  it("surfaces a 409 operator_exists as an ApiError carrying code and windowId", async () => {
+    mswServer.use(
+      http.post("/api/operator/start", () =>
+        HttpResponse.json(
+          { error: "operator already present", code: "operator_exists", windowId: "@3" },
+          { status: 409 },
+        ),
+      ),
+    );
+    const err = await startOperator("default").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    if (!(err instanceof ApiError)) throw new Error("expected ApiError");
+    expect(err.status).toBe(409);
+    expect(err.code).toBe("operator_exists");
+    expect(err.windowId).toBe("@3");
+  });
+
+  it("rejects a 502 with the server's message", async () => {
+    mswServer.use(
+      http.post("/api/operator/start", () =>
+        HttpResponse.json({ error: "run-kit operator: tmux list-windows failed: exit status 1" }, { status: 502 }),
+      ),
+    );
+    await expect(startOperator("default")).rejects.toThrow(
+      "run-kit operator: tmux list-windows failed: exit status 1",
+    );
+  });
+});
+
 describe("web tab verb wrappers", () => {
   it("addWebTab POSTs {target} to /api/windows/:windowId/web with server query", async () => {
     let capturedUrl = "";
@@ -580,12 +724,73 @@ describe("web tab verb wrappers", () => {
   it("a 409 rejects with the server's error text verbatim (family cap)", async () => {
     mswServer.use(
       http.post("/api/windows/:windowId/web", () =>
-        HttpResponse.json({ error: "web tabs full (8)" }, { status: 409 }),
+        HttpResponse.json({ error: "web tabs full (16)" }, { status: 409 }),
       ),
     );
     await expect(addWebTab("s", "@5", "/proxy/3009/")).rejects.toThrow(
-      "web tabs full (8)",
+      "web tabs full (16)",
     );
+  });
+});
+
+describe("layout borrow/return verbs", () => {
+  it("borrowLayout POSTs {to, leaf, tree} to /api/layout/borrow with server query", async () => {
+    let capturedUrl = "";
+    let capturedMethod = "";
+    let capturedBody: Record<string, string> = {};
+    mswServer.use(
+      http.post("/api/layout/borrow", async ({ request }) => {
+        capturedUrl = request.url;
+        capturedMethod = request.method;
+        capturedBody = (await request.json()) as Record<string, string>;
+        return HttpResponse.json({ ok: true });
+      }),
+    );
+    const result = await borrowLayout("s", {
+      to: "@9",
+      leaf: "@3/tty",
+      tree: "h(tty,@3/tty)",
+    });
+    expect(result.ok).toBe(true);
+    expect(capturedMethod).toBe("POST");
+    expect(capturedUrl).toMatch(/\/api\/layout\/borrow\?server=s$/);
+    expect(capturedBody).toEqual({ to: "@9", leaf: "@3/tty", tree: "h(tty,@3/tty)" });
+  });
+
+  it("returnLayout POSTs {from, leaf} to /api/layout/return with server query", async () => {
+    let capturedUrl = "";
+    let capturedMethod = "";
+    let capturedBody: Record<string, string> = {};
+    mswServer.use(
+      http.post("/api/layout/return", async ({ request }) => {
+        capturedUrl = request.url;
+        capturedMethod = request.method;
+        capturedBody = (await request.json()) as Record<string, string>;
+        return HttpResponse.json({ ok: true });
+      }),
+    );
+    const result = await returnLayout("s", { from: "@7", leaf: "@3/tty" });
+    expect(result.ok).toBe(true);
+    expect(capturedMethod).toBe("POST");
+    expect(capturedUrl).toMatch(/\/api\/layout\/return\?server=s$/);
+    expect(capturedBody).toEqual({ from: "@7", leaf: "@3/tty" });
+  });
+
+  it("a 409 rejects as an ApiError carrying the status and the server's message", async () => {
+    mswServer.use(
+      http.post("/api/layout/return", () =>
+        HttpResponse.json({ error: "leaf not held by window" }, { status: 409 }),
+      ),
+    );
+    try {
+      await returnLayout("s", { from: "@7", leaf: "@3/tty" });
+      expect.fail("returnLayout should reject");
+    } catch (err) {
+      expect(err).toBeInstanceOf(ApiError);
+      if (!(err instanceof ApiError)) return;
+      expect(err.message).toBe("leaf not held by window");
+      expect(err.status).toBe(409);
+    }
   });
 });
 
@@ -865,6 +1070,215 @@ describe("POST verb migration + /options contract", () => {
     expect(capturedMethod).toBe("POST");
     expect(capturedUrl).toMatch(/\/api\/sessions\/alpha\/flair\?server=default$/);
     expect(bodies).toEqual([{ flair: "naruto" }, { flair: null }]);
+  });
+
+  it("setSessionAgentPreset POSTs /api/sessions/{session}/agent-preset with {agent_preset}; null clears", async () => {
+    let capturedUrl = "";
+    const bodies: Array<{ agent_preset?: string | null }> = [];
+    mswServer.use(
+      http.post("/api/sessions/:session/agent-preset", async ({ request }) => {
+        capturedUrl = request.url;
+        bodies.push((await request.json()) as { agent_preset?: string | null });
+        return HttpResponse.json({ ok: true });
+      }),
+    );
+    await setSessionAgentPreset("default", "alpha", "codex-review");
+    await setSessionAgentPreset("default", "alpha", null);
+    expect(capturedUrl).toMatch(/\/api\/sessions\/alpha\/agent-preset\?server=default$/);
+    expect(bodies).toEqual([{ agent_preset: "codex-review" }, { agent_preset: null }]);
+  });
+
+  it("setServerAgentPreset POSTs /api/servers/agent-preset with {name, agent_preset}; a 400 throws its message", async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    mswServer.use(
+      http.post("/api/servers/agent-preset", async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        bodies.push(body);
+        if (body.agent_preset === "nope") {
+          return HttpResponse.json({ error: 'unknown agent preset "nope"' }, { status: 400 });
+        }
+        return HttpResponse.json({ ok: true });
+      }),
+    );
+    await setServerAgentPreset("work", "claude");
+    await setServerAgentPreset("work", null);
+    expect(bodies).toEqual([
+      { name: "work", agent_preset: "claude" },
+      { name: "work", agent_preset: null },
+    ]);
+    await expect(setServerAgentPreset("work", "nope")).rejects.toThrow(/unknown agent preset/);
+  });
+
+  it("setWindowAgentPreset POSTs /api/windows/{windowId}/agent-preset?server= with {agent_preset}; null clears; a 400 throws its message", async () => {
+    const seen: Array<{ url: string; body: Record<string, unknown> }> = [];
+    mswServer.use(
+      http.post("/api/windows/:windowId/agent-preset", async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        seen.push({ url: request.url, body });
+        if (body.agent_preset === "nope") {
+          return HttpResponse.json({ error: 'unknown agent preset "nope"' }, { status: 400 });
+        }
+        return HttpResponse.json({ ok: true });
+      }),
+    );
+    await setWindowAgentPreset("work", "@3", "claude-codex");
+    await setWindowAgentPreset("work", "@3", "none");
+    await setWindowAgentPreset("work", "@3", null);
+    expect(seen.map((c) => new URL(c.url).pathname)).toEqual(Array(3).fill("/api/windows/%403/agent-preset"));
+    expect(seen.every((c) => new URL(c.url).searchParams.get("server") === "work")).toBe(true);
+    expect(seen.map((c) => c.body)).toEqual([{ agent_preset: "claude-codex" }, { agent_preset: "none" }, { agent_preset: null }]);
+    await expect(setWindowAgentPreset("work", "@3", "nope")).rejects.toThrow(/unknown agent preset/);
+  });
+
+  it("getGigPresets GETs /api/gig/presets and returns the installed and not-installed documents as sent", async () => {
+    const installed = {
+      installed: true,
+      presets: [{ name: "claude", source: "shipped", description: "d", default: true }],
+      machine_default: "claude",
+      roles: [{ name: "session", source: "shipped", by: [], about: "" }],
+      clis: [{ name: "claude", source: "shipped", can: { run: true, effort: ["low"], resume: true, native: true } }],
+    };
+    let installedFlag = true;
+    mswServer.use(http.get("/api/gig/presets", () => HttpResponse.json(installedFlag ? installed : { installed: false })));
+    expect(await getGigPresets()).toEqual(installed);
+    installedFlag = false;
+    expect(await getGigPresets()).toEqual({ installed: false });
+  });
+
+  it("showGigPreset GETs /api/gig/presets/show?name= with the name URL-encoded", async () => {
+    let url = "";
+    const def = { name: "my preset", source: "user", default: false, roles: {}, applies: { review: { cli: "claude", model: "opus", effort: "high" } } };
+    mswServer.use(
+      http.get("/api/gig/presets/show", ({ request }) => {
+        url = request.url;
+        return HttpResponse.json(def);
+      }),
+    );
+    expect(await showGigPreset("my preset")).toEqual(def);
+    expect(new URL(url).searchParams.get("name")).toBe("my preset");
+  });
+
+  it("getGigModels GETs /api/gig/models", async () => {
+    const doc = { models: [{ cli: "claude", models: [{ id: "opus", label: "Opus", efforts: ["low"] }] }], warnings: ["w"] };
+    mswServer.use(http.get("/api/gig/models", () => HttpResponse.json(doc)));
+    expect(await getGigModels()).toEqual(doc);
+  });
+
+  it("the gig write functions POST their documented bodies and resolve to the fresh list document", async () => {
+    const fresh = { installed: true, presets: [], machine_default: "", roles: [], clis: [] };
+    const calls: Array<{ path: string; method: string; body: unknown }> = [];
+    mswServer.use(
+      http.post("/api/gig/presets/:op", async ({ request, params }) => {
+        calls.push({ path: String(params.op), method: request.method, body: await request.json() });
+        return HttpResponse.json(fresh);
+      }),
+    );
+    expect(await putGigPreset("mine", { description: "d", extends: "claude", roles: { review: { cli: "codex" } } })).toEqual(fresh);
+    await duplicateGigPreset("mine", "mine-copy", "Copy");
+    await renameGigPreset("mine", "yours");
+    await deleteGigPreset("mine");
+    await setGigMachineDefault("mine");
+    await setGigMachineDefault(null);
+    expect(calls.map((c) => c.method)).toEqual(Array(6).fill("POST"));
+    expect(calls.map((c) => [c.path, c.body])).toEqual([
+      ["put", { name: "mine", preset: { description: "d", extends: "claude", roles: { review: { cli: "codex" } } } }],
+      ["duplicate", { from: "mine", to: "mine-copy", description: "Copy" }],
+      ["rename", { from: "mine", to: "yours" }],
+      ["delete", { name: "mine" }],
+      ["use", { name: "mine" }],
+      ["use", { name: null }],
+    ]);
+  });
+
+  it("a refused gig write rejects with gig's message verbatim", async () => {
+    const message = 'roles.review.effort: CLI "codex" does not offer effort "bogus" (offers: low, medium, high, xhigh)';
+    mswServer.use(http.post("/api/gig/presets/put", () => HttpResponse.json({ error: message }, { status: 400 })));
+    await expect(putGigPreset("mine", { roles: { review: { effort: "bogus" } } })).rejects.toThrow(message);
+  });
+
+  it("a partial-write 502 from rename rejects with the daemon's message", async () => {
+    mswServer.use(
+      http.post("/api/gig/presets/rename", () =>
+        HttpResponse.json({ error: "repoint group dev failed. Already done: rename preset p to q", landed: ["rename preset p to q"], failed: "repoint group dev" }, { status: 502 }),
+      ),
+    );
+    await expect(renameGigPreset("p", "q")).rejects.toThrow(/Already done: rename preset p to q/);
+  });
+
+  it("getFabConfig / postFabConfig keep serving /api/fab-config for Dispatch only", async () => {
+    const bodies: unknown[] = [];
+    mswServer.use(
+      http.get("/api/fab-config", () => HttpResponse.json({ installed: true, systemPath: "/p", fields: {} })),
+      http.post("/api/fab-config", async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json({ installed: true, systemPath: "/p", fields: {} });
+      }),
+    );
+    expect(await getFabConfig()).toEqual({ installed: true, systemPath: "/p", fields: {} });
+    await postFabConfig({ "dispatch.mode": "pane", "dispatch.column_width": null });
+    expect(bodies).toEqual([{ "dispatch.mode": "pane", "dispatch.column_width": null }]);
+  });
+
+  it("spawnRiff sends agent_preset only for an explicit pick", async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    mswServer.use(
+      http.post("/api/riff", async ({ request }) => {
+        bodies.push((await request.json()) as Record<string, unknown>);
+        return HttpResponse.json({ server: "s", session: "a", window: "w", windowId: "@1" });
+      }),
+    );
+    await spawnRiff("s", "a", {});
+    await spawnRiff("s", "a", { agentPreset: "none" });
+    expect(bodies[0]).toEqual({ session: "a" });
+    expect(bodies[1]).toEqual({ session: "a", agent_preset: "none" });
+  });
+
+  it("spawnRiff sends role for a non-default gig role and omits the default session role", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    mswServer.use(
+      http.post("/api/riff", async ({ request }) => {
+        bodies.push((await request.json()) as Record<string, unknown>);
+        return HttpResponse.json({ server: "s", session: "a", window: "w", windowId: "@1" });
+      }),
+    );
+    await spawnRiff("s", "a", { role: "review" });
+    await spawnRiff("s", "a", { role: "session" });
+    expect(bodies[0]).toEqual({ session: "a", role: "review" });
+    expect(bodies[1]).toEqual({ session: "a" });
+    expect(bodies[0]).not.toHaveProperty("tier");
+  });
+
+  it("getRiffPresets maps roles from gig, [] when absent", async () => {
+    mswServer.use(
+      http.get("/api/riff/presets", ({ request }) => {
+        const session = new URL(request.url).searchParams.get("session");
+        if (session === "none") return HttpResponse.json({ riff_presets: [] });
+        return HttpResponse.json({ riff_presets: [], roles: ["session", "worker", "review", "quick"] });
+      }),
+    );
+    expect((await getRiffPresets("s", "gig")).roles).toEqual(["session", "worker", "review", "quick"]);
+    expect((await getRiffPresets("s", "none")).roles).toEqual([]);
+  });
+
+  it("getRiffPresets maps agent_presets and agent_preset_inherited; both stay absent for an older backend", async () => {
+    mswServer.use(
+      http.get("/api/riff/presets", ({ request }) => {
+        const session = new URL(request.url).searchParams.get("session");
+        if (session === "old") return HttpResponse.json({ riff_presets: [], roles: [] });
+        return HttpResponse.json({
+          riff_presets: [],
+          roles: [],
+          agent_presets: [{ name: "claude", source: "built-in" }],
+          agent_preset_inherited: { name: "claude", from: "workspace" },
+        });
+      }),
+    );
+    const modern = await getRiffPresets("s", "new");
+    expect(modern.agentPresets).toEqual([{ name: "claude", source: "built-in" }]);
+    expect(modern.agentPresetInherited).toEqual({ name: "claude", from: "workspace" });
+    const old = await getRiffPresets("s", "old");
+    expect(old.agentPresets).toBeUndefined();
+    expect(old.agentPresetInherited).toBeUndefined();
   });
 
   it("setThemePreference issues POST (not PUT) with the changed keys as a patch", async () => {
@@ -1468,6 +1882,38 @@ describe("fetchWindowHistory (terminal export)", () => {
 
 });
 
+describe("getOperatorNotes", () => {
+  it("GETs /api/operator/notes with the server then the url-encoded id and returns the notes", async () => {
+    let capturedUrl = "";
+    mswServer.use(
+      http.get("/api/operator/notes", ({ request }) => {
+        capturedUrl = request.url;
+        return HttpResponse.json({
+          id: "a b",
+          notes: [
+            { at: 1700000100, by: "user", text: "first" },
+            { at: "bad", by: "run", text: "dropped" },
+            { at: 1700000200, by: "run", text: "second" },
+          ],
+        });
+      }),
+    );
+    const notes = await getOperatorNotes("s", "a b");
+    expect(new URL(capturedUrl).search).toBe("?server=s&id=a%20b");
+    expect(notes).toEqual([
+      { at: 1700000100, by: "user", text: "first" },
+      { at: 1700000200, by: "run", text: "second" },
+    ]);
+  });
+
+  it("rejects with an ApiError on 404", async () => {
+    mswServer.use(
+      http.get("/api/operator/notes", () => HttpResponse.json({ error: "no tracked item with that id" }, { status: 404 })),
+    );
+    await expect(getOperatorNotes("s", "nope")).rejects.toBeInstanceOf(ApiError);
+  });
+});
+
 describe("fetchCodeWorkspace (tab-keyed workspace derivation)", () => {
   it("GETs /api/windows/{id}/code-workspace with the server query and resolves ok with path/root", async () => {
     let capturedUrl = "";
@@ -1475,7 +1921,7 @@ describe("fetchCodeWorkspace (tab-keyed workspace derivation)", () => {
       http.get("/api/windows/:windowId/code-workspace", ({ request }) => {
         capturedUrl = request.url;
         return HttpResponse.json({
-          path: "/home/u/.local/state/run-kit/code/default/@7-3fa1c9.code-workspace",
+          path: "/home/u/.local/state/hexokit/code/default/@7-3fa1c9.code-workspace",
           root: "/home/u/code/x",
         });
       }),
@@ -1485,7 +1931,7 @@ describe("fetchCodeWorkspace (tab-keyed workspace derivation)", () => {
     expect(capturedUrl).toContain("server=default");
     expect(result).toEqual({
       status: "ok",
-      path: "/home/u/.local/state/run-kit/code/default/@7-3fa1c9.code-workspace",
+      path: "/home/u/.local/state/hexokit/code/default/@7-3fa1c9.code-workspace",
       root: "/home/u/code/x",
     });
   });
@@ -1814,5 +2260,59 @@ describe("gui client (host-global /api/gui/*)", () => {
     await expect(
       editCron("runkit", { id: "c_1", schedule: { kind: "nope" } }),
     ).rejects.toThrow("unknown schedule kind");
+  });
+});
+
+describe("ChatGPT connector client", () => {
+  it("saveOpenAIMCPKey POSTs the key and resolves keySet, never the key", async () => {
+    let body: unknown = null;
+    mswServer.use(
+      http.post("/api/openai-mcp/key", async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json({ ok: true, keySet: true });
+      }),
+    );
+    await expect(saveOpenAIMCPKey("sk-proj-abcdefghijklmnopqrstuvwxyz")).resolves.toEqual({ keySet: true });
+    expect(body).toEqual({ key: "sk-proj-abcdefghijklmnopqrstuvwxyz" });
+  });
+
+  it("saveOpenAIMCPKey with an empty key clears it", async () => {
+    let body: unknown = null;
+    mswServer.use(
+      http.post("/api/openai-mcp/key", async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json({ ok: true, keySet: false });
+      }),
+    );
+    await expect(saveOpenAIMCPKey("")).resolves.toEqual({ keySet: false });
+    expect(body).toEqual({ key: "" });
+  });
+
+  it("saveOpenAIMCPKey throws the server's validation message", async () => {
+    mswServer.use(
+      http.post("/api/openai-mcp/key", () =>
+        HttpResponse.json({ error: "API key must look like sk-…" }, { status: 400 }),
+      ),
+    );
+    await expect(saveOpenAIMCPKey("nope")).rejects.toThrow("API key must look like sk-…");
+  });
+
+  it("restartOpenAIMCP resolves ok on 200, maps 409 to off, throws otherwise", async () => {
+    mswServer.use(http.post("/api/openai-mcp/restart", () => HttpResponse.json({ status: "ok" })));
+    await expect(restartOpenAIMCP()).resolves.toEqual({ ok: true });
+
+    mswServer.use(
+      http.post("/api/openai-mcp/restart", () =>
+        HttpResponse.json({ error: "chatgpt connector is off" }, { status: 409 }),
+      ),
+    );
+    await expect(restartOpenAIMCP()).resolves.toEqual({ ok: false, off: true });
+
+    mswServer.use(
+      http.post("/api/openai-mcp/restart", () =>
+        HttpResponse.json({ error: "no API key saved" }, { status: 500 }),
+      ),
+    );
+    await expect(restartOpenAIMCP()).rejects.toThrow("no API key saved");
   });
 });

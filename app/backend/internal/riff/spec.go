@@ -4,48 +4,57 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-
-	"rk/internal/fabconfig"
 )
 
-// ResolveActivePreset determines which preset (if any) applies to a CLI
-// invocation. Returns the preset, the remaining positional args after any
-// preset consumption, and an error on ambiguous/unknown inputs. Exported so the
+// RiffPreset is one resolved riff preset: a name and the single skill it renders
+// into one skill pane. An empty Skill is the bare launcher.
+type RiffPreset struct {
+	Name  string
+	Skill string
+}
+
+// Panes renders the preset as its single skill pane.
+func (p RiffPreset) Panes() []PaneSpec {
+	return []PaneSpec{{Kind: PaneKindSkill, Value: p.Skill}}
+}
+
+// ResolveActiveRiffPreset determines which riff preset (if any) applies to a CLI
+// invocation. Returns the riff preset, the remaining positional args after any
+// riff-preset consumption, and an error on ambiguous/unknown inputs. Exported so the
 // CLI (which owns positional/flag parsing) can call it.
 //
 // Rules:
-//   - Both --preset and a matching positional → error (mutually exclusive).
-//   - --preset provided and unknown → error (lists defined presets).
-//   - Positional matches a defined preset exactly → consume arg[0].
-//   - Else no preset applies; args returned untouched.
-func ResolveActivePreset(args []string, positionalCandidate, presetFlag string, available map[string]fabconfig.Preset) (*fabconfig.Preset, []string, error) {
-	positionalMatch := positionalCandidate != "" && hasPreset(available, positionalCandidate)
+//   - Both --riff-preset and a matching positional → error (mutually exclusive).
+//   - --riff-preset provided and unknown → error (lists defined riff presets).
+//   - Positional matches a defined riff preset exactly → consume arg[0].
+//   - Else no riff preset applies; args returned untouched.
+func ResolveActiveRiffPreset(args []string, positionalCandidate, riffPresetFlag string, available map[string]string) (*RiffPreset, []string, error) {
+	positionalMatch := positionalCandidate != "" && hasRiffPreset(available, positionalCandidate)
 
-	if presetFlag != "" && positionalMatch {
-		return nil, args, fmt.Errorf("run-kit riff: positional preset %q and --preset %q are mutually exclusive", positionalCandidate, presetFlag)
+	if riffPresetFlag != "" && positionalMatch {
+		return nil, args, fmt.Errorf("run-kit riff: positional riff preset %q and --riff-preset %q are mutually exclusive", positionalCandidate, riffPresetFlag)
 	}
-	if presetFlag != "" {
-		p, ok := available[presetFlag]
+	if riffPresetFlag != "" {
+		skill, ok := available[riffPresetFlag]
 		if !ok {
-			return nil, args, fmt.Errorf("run-kit riff: unknown preset %q (defined: %s)", presetFlag, joinPresetNames(available))
+			return nil, args, fmt.Errorf("run-kit riff: unknown riff preset %q (defined: %s)", riffPresetFlag, joinRiffPresetNames(available))
 		}
-		return &p, args, nil
+		return &RiffPreset{Name: riffPresetFlag, Skill: skill}, args, nil
 	}
 	if positionalMatch {
-		p := available[positionalCandidate]
-		return &p, args[1:], nil
+		return &RiffPreset{Name: positionalCandidate, Skill: available[positionalCandidate]}, args[1:], nil
 	}
 	return nil, args, nil
 }
 
-func hasPreset(available map[string]fabconfig.Preset, name string) bool {
+func hasRiffPreset(available map[string]string, name string) bool {
 	_, ok := available[name]
 	return ok
 }
 
-// joinPresetNames returns a comma-separated sorted list of preset names, or
-// `(none)` if the map is empty.
-func joinPresetNames(m map[string]fabconfig.Preset) string {
+// joinRiffPresetNames returns a comma-separated sorted list of riff preset
+// names, or `(none)` if the map is empty.
+func joinRiffPresetNames(m map[string]string) string {
 	if len(m) == 0 {
 		return "(none)"
 	}
@@ -57,26 +66,26 @@ func joinPresetNames(m map[string]fabconfig.Preset) string {
 	return strings.Join(names, ", ")
 }
 
-// composePanes maps the HTTP endpoint's (task, preset) pair to the CLI-pane
+// composePanes maps the HTTP endpoint's (task, riff preset) pair to the CLI-pane
 // input for ResolveEffectiveSpec — the endpoint's task-injection composition
 // rules (R6/R7), as a pure, table-testable seam:
 //
-//   - task non-empty            → a single skill pane carrying the task as its
-//     launcher positional arg. This REPLACES any preset panes (per
-//     ResolveEffectiveSpec rule 1); the preset still contributes layout+wt_args.
-//   - task empty, preset panes  → nil CLI panes, so ResolveEffectiveSpec falls
-//     through to the preset's own panes.
-//   - task empty, no preset panes → a single BARE skill pane (the endpoint's
+//   - task non-empty  → a single skill pane carrying the task as its launcher
+//     positional arg. This REPLACES the preset's pane (per
+//     ResolveEffectiveSpec rule 1).
+//   - task empty, preset → nil CLI panes, so ResolveEffectiveSpec falls through
+//     to the preset's own pane.
+//   - task empty, no preset → a single BARE skill pane (the endpoint's
 //     blank-agent default — deliberately NOT the CLI's /fab-discuss change-2
 //     fallback, which only fires when NO cliPanes are supplied).
 //
 // A nil returned slice means "let the preset/default decide"; a non-nil slice
 // means "these panes replace the preset's".
-func composePanes(task string, preset *fabconfig.Preset) []PaneSpec {
+func composePanes(task string, preset *RiffPreset) []PaneSpec {
 	switch {
 	case task != "":
 		return []PaneSpec{{Kind: PaneKindSkill, Value: task}}
-	case preset == nil || len(preset.Panes) == 0:
+	case preset == nil:
 		return []PaneSpec{{Kind: PaneKindSkill, Value: ""}}
 	default:
 		return nil
@@ -87,46 +96,35 @@ func composePanes(task string, preset *fabconfig.Preset) []PaneSpec {
 // EffectiveSpec. Resolution order per field:
 //
 //	panes:   CLI (replaces) > preset > built-in default single-pane
-//	layout:  explicit layout (incl. "auto") > preset > default auto-by-count
+//	layout:  explicit layout (incl. "auto") > default auto-by-count
 //	count:   CLI count
-//	wt args: preset wt_args prepended to CLI passthrough
+//	wt args: the CLI passthrough (presets carry none)
 //
 // layoutExplicit distinguishes "user didn't set a layout" from "user explicitly
-// chose auto" — the latter overrides a preset layout, the former defers to it.
-// Single-pane windows have their layout forced empty regardless of source.
+// chose auto"; both now resolve through autoLayout — the flag exists so an
+// explicit non-auto layout wins. Single-pane windows have their layout forced
+// empty regardless of source.
 //
 // NOTE: the "no panes anywhere → single DefaultRiffSkill pane" default is the
 // CLI's change-2 compatibility fallback. Spawn (the HTTP path) supplies its own
 // cliPanes (a bare or task skill pane) BEFORE calling this, so it never reaches
 // that fallback — the endpoint's blank-agent default is a bare launcher, not
 // /fab-discuss.
-func ResolveEffectiveSpec(cliPanes []PaneSpec, layoutExplicit bool, layoutCanonical string, cliCount int, preset *fabconfig.Preset, passthrough []string) (EffectiveSpec, error) {
+func ResolveEffectiveSpec(cliPanes []PaneSpec, layoutExplicit bool, layoutCanonical string, cliCount int, preset *RiffPreset, passthrough []string) (EffectiveSpec, error) {
 	spec := EffectiveSpec{Count: cliCount}
 
 	switch {
 	case len(cliPanes) > 0:
 		spec.Panes = append(spec.Panes, cliPanes...)
-	case preset != nil && len(preset.Panes) > 0:
-		for _, p := range preset.Panes {
-			spec.Panes = append(spec.Panes, presetPaneToSpec(p))
-		}
+	case preset != nil:
+		spec.Panes = append(spec.Panes, preset.Panes()...)
 	default:
 		spec.Panes = []PaneSpec{{Kind: PaneKindSkill, Value: DefaultRiffSkill}}
 	}
 
 	switch {
-	case layoutExplicit:
-		if layoutCanonical == "auto" {
-			spec.Layout = autoLayout(len(spec.Panes))
-		} else {
-			spec.Layout = layoutCanonical
-		}
-	case preset != nil && preset.Layout != "":
-		canonical, err := ResolveLayout(preset.Layout)
-		if err != nil {
-			return EffectiveSpec{}, &ExitCodeError{Code: ExitValidation, Msg: fmt.Sprintf("run-kit riff: preset layout invalid: %v", err)}
-		}
-		spec.Layout = canonical
+	case layoutExplicit && layoutCanonical != "auto":
+		spec.Layout = layoutCanonical
 	default:
 		spec.Layout = autoLayout(len(spec.Panes))
 	}
@@ -135,9 +133,6 @@ func ResolveEffectiveSpec(cliPanes []PaneSpec, layoutExplicit bool, layoutCanoni
 		spec.Layout = ""
 	}
 
-	if preset != nil && len(preset.WtArgs) > 0 {
-		spec.Passthrough = append(spec.Passthrough, preset.WtArgs...)
-	}
 	spec.Passthrough = append(spec.Passthrough, passthrough...)
 
 	return spec, nil
@@ -158,19 +153,6 @@ func ApplySkillPrefix(spec EffectiveSpec) EffectiveSpec {
 			pane.Value = RenderSkillRef(spec.SkillPrefix, pane.Value)
 		}
 		out.Panes[i] = pane
-	}
-	return out
-}
-
-// presetPaneToSpec converts an fabconfig.PaneSpec (YAML-layer, separate
-// Skill/Cmd fields) into the engine PaneSpec (single Value dispatched by Kind).
-func presetPaneToSpec(p fabconfig.PaneSpec) PaneSpec {
-	out := PaneSpec{Kind: p.Kind}
-	switch p.Kind {
-	case fabconfig.PaneKindSkill:
-		out.Value = p.Skill
-	case fabconfig.PaneKindCmd:
-		out.Value = p.Cmd
 	}
 	return out
 }

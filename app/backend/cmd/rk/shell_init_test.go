@@ -2,9 +2,14 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // runShellInitCaptured invokes runShellInit (the os.Exit-free core) against a
@@ -33,10 +38,10 @@ func TestShellInitZshContainsBannerAndCompletion(t *testing.T) {
 		t.Fatalf("shell-init zsh: %v", err)
 	}
 	// Banner anchors.
-	if !strings.Contains(out, "# run-kit(1) zsh completion") {
-		t.Errorf("expected `# run-kit(1) zsh completion` banner, got:\n%s", out)
+	if !strings.Contains(out, "# hexokit(1) zsh completion") {
+		t.Errorf("expected `# hexokit(1) zsh completion` banner, got:\n%s", out)
 	}
-	if !strings.Contains(out, `eval "$(run-kit shell-init zsh)"`) {
+	if !strings.Contains(out, `eval "$(rk shell-init zsh)"`) {
 		t.Errorf("expected install hint with eval form, got:\n%s", out)
 	}
 	if !strings.Contains(out, "~/.zshrc") {
@@ -52,33 +57,42 @@ func TestShellInitZshContainsBannerAndCompletion(t *testing.T) {
 	if !strings.Contains(out, "autoload -Uz compinit") {
 		t.Errorf("expected `autoload -Uz compinit` in shim, got:\n%s", out)
 	}
-	// Cobra-generated compdef registration for the canonical name, PLUS the
-	// appended registration binding the same function to the `rk` short alias.
-	if !strings.Contains(out, "compdef _run-kit run-kit") {
-		t.Errorf("expected `compdef _run-kit run-kit` (cobra) registration, got:\n%s", out)
+	// Cobra-generated compdef registration for the root name, PLUS the appended
+	// registrations binding the same function to the installed invocation names
+	// `rk`, `xk`, and the legacy `run-kit` — completion under all four names.
+	if !strings.Contains(out, "compdef _hexokit hexokit") {
+		t.Errorf("expected `compdef _hexokit hexokit` (cobra) registration, got:\n%s", out)
 	}
-	if !strings.Contains(out, "compdef _run-kit rk") {
-		t.Errorf("expected appended `compdef _run-kit rk` alias registration, got:\n%s", out)
+	for _, name := range shellInitAliasNames {
+		if !strings.Contains(out, "\ncompdef _hexokit "+name+"\n") {
+			t.Errorf("expected appended `compdef _hexokit %s` registration, got:\n%s", name, out)
+		}
 	}
 }
 
+// shellInitAliasNames are the invocation names shell-init registers beside
+// cobra's own root-name binding (D16: hexokit + rk + xk + legacy run-kit).
+var shellInitAliasNames = []string{"rk", "xk", "run-kit"}
+
 func TestShellInitZshDoesNotDefineShellFunctionWrapper(t *testing.T) {
-	// Per the brief: run-kit has no bare-name dispatch or tool-form sugar, so the
-	// shell-init output must NOT define a `run-kit()` or `rk()` shell function
-	// wrapper — only the cobra completion function. Guards against accidentally
-	// copying the hop/wt wrapper pattern into run-kit.
+	// hexokit has no bare-name dispatch or tool-form sugar, so the shell-init
+	// output must NOT define a `hexokit()`, `rk()`, `xk()`, or `run-kit()` shell
+	// function wrapper — only the cobra completion function. Guards against
+	// accidentally copying the hop/wt wrapper pattern.
 	out, _, err := runShellInitCaptured(t, "zsh")
 	if err != nil {
 		t.Fatalf("shell-init zsh: %v", err)
 	}
-	// A `run-kit()` / `rk()` followed by `{` would indicate a function
-	// definition. The cobra-generated completion DOES define `_run-kit()`
-	// (leading underscore) so we anchor on the bare-name forms only.
+	// A `hexokit()` / `rk()` / `xk()` / `run-kit()` followed by `{` would indicate a
+	// function definition. The cobra-generated completion DOES define
+	// `_hexokit()` (leading underscore) so we anchor on the bare-name forms
+	// only.
 	for _, line := range strings.Split(out, "\n") {
 		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "run-kit()") || strings.HasPrefix(trimmed, "run-kit ()") ||
-			strings.HasPrefix(trimmed, "rk()") || strings.HasPrefix(trimmed, "rk ()") {
-			t.Fatalf("expected NO `run-kit()`/`rk()` shell function wrapper, got line:\n%s", line)
+		for _, name := range append([]string{"hexokit"}, shellInitAliasNames...) {
+			if strings.HasPrefix(trimmed, name+"()") || strings.HasPrefix(trimmed, name+" ()") {
+				t.Fatalf("expected NO `%s()` shell function wrapper, got line:\n%s", name, line)
+			}
 		}
 	}
 }
@@ -88,27 +102,33 @@ func TestShellInitBashContainsBannerAndCompletion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("shell-init bash: %v", err)
 	}
-	if !strings.Contains(out, "# run-kit(1) bash completion") {
-		t.Errorf("expected `# run-kit(1) bash completion` banner, got:\n%s", out)
+	if !strings.Contains(out, "# hexokit(1) bash completion") {
+		t.Errorf("expected `# hexokit(1) bash completion` banner, got:\n%s", out)
 	}
-	if !strings.Contains(out, `eval "$(run-kit shell-init bash)"`) {
+	if !strings.Contains(out, `eval "$(rk shell-init bash)"`) {
 		t.Errorf("expected install hint for bash, got:\n%s", out)
 	}
 	if !strings.Contains(out, "~/.bashrc") {
 		t.Errorf("expected ~/.bashrc install location, got:\n%s", out)
 	}
-	// cobra V2 bash completion uses __start_run-kit as the entry function.
-	if !strings.Contains(out, "__start_run-kit") {
-		t.Errorf("expected cobra `__start_run-kit` completion fn, got:\n%s", out)
+	// cobra V2 bash completion uses __start_hexokit as the entry function.
+	if !strings.Contains(out, "__start_hexokit") {
+		t.Errorf("expected cobra `__start_hexokit` completion fn, got:\n%s", out)
 	}
-	// The cobra-generated script registers `run-kit`; we additionally append a
-	// `complete ... rk` registration binding the same entry function to the
-	// short alias.
-	if !strings.Contains(out, "-F __start_run-kit run-kit") {
-		t.Errorf("expected cobra `complete ... run-kit` registration, got:\n%s", out)
+	// The cobra-generated script registers `hexokit`; we additionally append
+	// `complete ...` registrations binding the same entry function to the
+	// installed invocation names `rk`, `xk`, and `run-kit`, in both compopt
+	// branches.
+	if !strings.Contains(out, "-F __start_hexokit hexokit") {
+		t.Errorf("expected cobra `complete ... hexokit` registration, got:\n%s", out)
 	}
-	if !strings.Contains(out, "-F __start_run-kit rk") {
-		t.Errorf("expected appended `complete ... rk` alias registration, got:\n%s", out)
+	for _, name := range shellInitAliasNames {
+		if !strings.Contains(out, "complete -o default -F __start_hexokit "+name+"\n") {
+			t.Errorf("expected appended `complete ... %s` registration, got:\n%s", name, out)
+		}
+		if !strings.Contains(out, "complete -o default -o nospace -F __start_hexokit "+name+"\n") {
+			t.Errorf("expected nospace-branch `complete ... %s` registration, got:\n%s", name, out)
+		}
 	}
 }
 
@@ -200,5 +220,145 @@ func TestShellInitRegisteredOnRoot(t *testing.T) {
 	}
 	if !hasCompletion {
 		t.Error("expected auto-generated `completion` subcommand still present on rootCmd after Execute")
+	}
+}
+
+func TestShellInitShimPathReassertOnlyForZshAndBash(t *testing.T) {
+	for _, shell := range []string{"zsh", "bash"} {
+		out, _, err := runShellInitCaptured(t, shell)
+		if err != nil {
+			t.Fatalf("shell-init %s: %v", shell, err)
+		}
+		if !strings.Contains(out, shimPathReassert) {
+			t.Errorf("shell-init %s: expected the tmux guard PATH re-assert block, got:\n%s", shell, out)
+		}
+		if strings.Contains(out, "completion-only") {
+			t.Errorf("shell-init %s: banner must not claim the snippet is completion-only", shell)
+		}
+	}
+	for _, shell := range []string{"fish", "powershell"} {
+		out, _, err := runShellInitCaptured(t, shell)
+		if err != nil {
+			t.Fatalf("shell-init %s: %v", shell, err)
+		}
+		if strings.Contains(out, rkShimsRelDir) {
+			t.Errorf("shell-init %s: expected no shims reference, got:\n%s", shell, out)
+		}
+	}
+}
+
+// The emitted block hardcodes the shims path as shell source; it must name the
+// same directory `rk agent setup` installs into and prepends in its PATH block.
+func TestShellInitShimPathReassertMatchesShimsDir(t *testing.T) {
+	want := `"$HOME/` + rkShimsRelDir + `"`
+	if !strings.Contains(shimPathReassert, `[ -d `+want+` ]`) || !strings.Contains(shimPathReassert, `_rk_shims=`+want) {
+		t.Errorf("shimPathReassert must test and use %s, got:\n%s", want, shimPathReassert)
+	}
+	if !strings.Contains(tmuxGuardPathBlock, "$HOME/"+rkShimsRelDir+":$PATH") {
+		t.Errorf("agent-setup PATH block no longer prepends $HOME/%s; shell-init re-assert would drift", rkShimsRelDir)
+	}
+}
+
+// shellInitEval evals a script file twice in a fresh shell (no user rc
+// files) with a temp HOME and the given starting PATH, then prints the final
+// PATH and whether any _rk_ temporary survived.
+func shellInitEval(t *testing.T, shellBin string, shellArgs []string, home, script, startPath, prelude string) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	body := prelude + `PATH=$RK_TEST_PATH; . "$RK_TEST_SCRIPT"; . "$RK_TEST_SCRIPT"; ` +
+		`printf '%s|%s' "$PATH" "${_rk_shims+leak}${_rk_path+leak}"`
+	cmd := exec.CommandContext(ctx, shellBin, append(shellArgs, "-c", body)...)
+	cmd.Env = []string{
+		"HOME=" + home,
+		"PATH=/usr/bin:/bin",
+		"RK_TEST_PATH=" + startPath,
+		"RK_TEST_SCRIPT=" + script,
+	}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("%s eval failed: %v\nstderr:\n%s", shellBin, err, stderr.String())
+	}
+	return string(out)
+}
+
+func TestShellInitEvalReassertsShimFirst(t *testing.T) {
+	shells := []struct {
+		name string
+		args []string
+	}{
+		{"bash", []string{"--noprofile", "--norc"}},
+		{"zsh", []string{"-f"}},
+	}
+	for _, sh := range shells {
+		t.Run(sh.name, func(t *testing.T) {
+			bin, err := exec.LookPath(sh.name)
+			if err != nil {
+				t.Skipf("%s not on PATH", sh.name)
+			}
+			out, _, err := runShellInitCaptured(t, sh.name)
+			if err != nil {
+				t.Fatalf("shell-init %s: %v", sh.name, err)
+			}
+			dir := t.TempDir()
+			script := filepath.Join(dir, "init."+sh.name)
+			if err := os.WriteFile(script, []byte(out), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			home := filepath.Join(dir, "home")
+			shims := filepath.Join(home, rkShimsRelDir)
+
+			// Absent shims dir: PATH untouched.
+			if err := os.MkdirAll(home, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			start := "/x/bin:/usr/bin:/bin"
+			if got := shellInitEval(t, bin, sh.args, home, script, start, ""); got != start+"|" {
+				t.Errorf("absent shims dir: got %q, want %q", got, start+"|")
+			}
+
+			if err := os.MkdirAll(shims, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			cases := []struct{ start, want string }{
+				{"/x/bin:" + shims + ":/usr/bin:/bin:" + shims, shims + ":/x/bin:/usr/bin:/bin"},
+				{shims + ":/usr/bin:/bin", shims + ":/usr/bin:/bin"},
+				{"/usr/bin:/bin", shims + ":/usr/bin:/bin"},
+			}
+			for _, c := range cases {
+				if got := shellInitEval(t, bin, sh.args, home, script, c.start, ""); got != c.want+"|" {
+					t.Errorf("PATH %q: got %q, want %q", c.start, got, c.want+"|")
+				}
+			}
+		})
+	}
+}
+
+// The block alone must hold up under `set -eu` and an empty PATH — rc files
+// that enable strict mode still source shell-init output.
+func TestShellInitShimPathReassertStrictModeAndEmptyPath(t *testing.T) {
+	for _, name := range []string{"bash", "zsh", "sh"} {
+		t.Run(name, func(t *testing.T) {
+			bin, err := exec.LookPath(name)
+			if err != nil {
+				t.Skipf("%s not on PATH", name)
+			}
+			dir := t.TempDir()
+			script := filepath.Join(dir, "reassert.sh")
+			if err := os.WriteFile(script, []byte(shimPathReassert), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			home := filepath.Join(dir, "home")
+			shims := filepath.Join(home, rkShimsRelDir)
+			if err := os.MkdirAll(shims, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if got := shellInitEval(t, bin, nil, home, script, "", "set -eu; "); got != shims+"|" {
+				t.Errorf("empty PATH under set -eu: got %q, want %q", got, shims+"|")
+			}
+		})
 	}
 }

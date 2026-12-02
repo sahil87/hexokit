@@ -25,12 +25,12 @@ func newTestAutoNameTracker() (*autoNameTracker, *time.Time) {
 
 // autoWin builds a subject window with an agent session ref (eligible) in the
 // given rollup state.
-func autoWin(id, state string) *tmux.WindowInfo {
+func autoWin(id string, state tmux.AgentState) *tmux.WindowInfo {
 	return &tmux.WindowInfo{WindowID: id, Name: "w" + id, AgentState: state, AgentSessionRef: "ref"}
 }
 
 // autoOp builds the server operator window in the given rollup state.
-func autoOp(state string) *tmux.WindowInfo {
+func autoOp(state tmux.AgentState) *tmux.WindowInfo {
 	return &tmux.WindowInfo{WindowID: "@9", Name: "operator", Role: "operator", AgentState: state}
 }
 
@@ -40,8 +40,8 @@ func autoOp(state string) *tmux.WindowInfo {
 func TestAutoName_TransitionMatrix(t *testing.T) {
 	cases := []struct {
 		name  string
-		prev  string // "" with seen=false means first observation
-		cur   string
+		prev  tmux.AgentState // "" with seen=false means first observation
+		cur   tmux.AgentState
 		fires bool
 	}{
 		{"active→idle", "active", "idle", true},
@@ -113,14 +113,27 @@ func TestAutoName_EligibilitySkips(t *testing.T) {
 			t.Fatalf("the operator window itself must never be a subject")
 		}
 	})
-	t.Run("subject without agent session ref", func(t *testing.T) {
+	t.Run("subject without agent session or pane", func(t *testing.T) {
 		tr, clock := newTestAutoNameTracker()
 		chatless := &tmux.WindowInfo{WindowID: "@1", Name: "w", AgentState: "active"}
 		tr.decide("s", []*tmux.WindowInfo{chatless, autoOp("idle")})
 		*clock = clock.Add(time.Second)
 		chatless = &tmux.WindowInfo{WindowID: "@1", Name: "w", AgentState: "idle"}
 		if got := tr.decide("s", []*tmux.WindowInfo{chatless, autoOp("idle")}); got != nil {
-			t.Fatalf("a chatless subject must be dropped (template requiresAgentSessionRef)")
+			t.Fatal("a subject with no agent context must be dropped")
+		}
+	})
+	t.Run("agent lifecycle without session identity", func(t *testing.T) {
+		tr, clock := newTestAutoNameTracker()
+		win := &tmux.WindowInfo{
+			WindowID: "@1", AgentState: "active",
+			Panes: []tmux.PaneInfo{{PaneID: "%1", AgentState: "active", IsActive: true}},
+		}
+		tr.decide("s", []*tmux.WindowInfo{win, autoOp("idle")})
+		*clock = clock.Add(time.Second)
+		win.AgentState, win.Panes[0].AgentState = "idle", "idle"
+		if got := tr.decide("s", []*tmux.WindowInfo{win, autoOp("idle")}); got == nil || got.subject != win {
+			t.Fatalf("lifecycle-only agent should be eligible, got %+v", got)
 		}
 	})
 	// Ineligible transitions are consumed WITHOUT a stamp: once eligible, the

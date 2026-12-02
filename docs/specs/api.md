@@ -8,7 +8,7 @@
 
 ## Design Principles
 
-1. **POST for all mutations** — every write operation uses POST. Intent communicated by URL path, not HTTP method. Simplifies the client, avoids CORS preflight for non-simple methods. One documented exception: `/mcp` (§ MCP) is bound by the MCP streamable-HTTP transport to `POST` + `GET` + `DELETE` on a single path. The exception is scoped to that route alone and does not extend to `/api/*`.
+1. **POST for all mutations** — every write operation uses POST. Intent communicated by URL path, not HTTP method. Simplifies the client, avoids CORS preflight for non-simple methods. One documented exception: `/mcp` (§ MCP) is bound by the MCP streamable-HTTP transport to `POST` + `GET` + `DELETE` on a single path. The exception is transport-scoped and does not extend to `/api/*`.
 2. **GET for all reads** — session listing, directory autocomplete, SSE stream, health check.
 3. **Consistent error shape** — every error returns `{ "error": "<message>" }` with an appropriate HTTP status.
 4. **Validated at the boundary** — all user input validated before reaching tmux; invalid input never touches a subprocess.
@@ -19,13 +19,13 @@
 
 ## Base Configuration
 
-The override order is `code default < config.yaml < env < CLI flag`. Env forms exist only for the deployment-bootstrap keys below; per-instance preference keys (the settings registry) resolve `defaults → ~/.config/run-kit/config.yaml` only — no env form, no CLI flag. The config root `~/.config/run-kit/` is fixed: it is built from `$HOME` alone and never consults `XDG_CONFIG_HOME`.
+The override order is `code default < config.yaml < env < CLI flag`. Env forms exist only for the deployment-bootstrap keys below; per-instance preference keys (the settings registry) resolve `defaults → ~/.config/hexokit/config.yaml` only — no env form, no CLI flag — with one exception: the daemon port is also a config.yaml key (`port` in the settings registry, `ui: false`) that keeps its `RK_PORT` env form, so an install can pin the port durably while env still wins. The config root `~/.config/hexokit/` is fixed: it is built from `$HOME` alone and never consults `XDG_CONFIG_HOME`.
 
 | Setting | Default | Override order |
 |---------|---------|----------------|
-| Port | `3000` | defaults → env `RK_PORT` → CLI `-port` |
-| Host | `127.0.0.1` | defaults → env `RK_HOST` → CLI `-host` |
-| Code-server port | RK_PORT + 2 | defaults → env `RK_CODE_SERVER_PORT` |
+| Port | `6123` | defaults → config.yaml `port` → env `RK_PORT` |
+| Host | `127.0.0.1` | defaults → env `RK_HOST` |
+| Code-server port | resolved daemon port + 2 | defaults → env `RK_CODE_SERVER_PORT` |
 
 ---
 
@@ -49,8 +49,40 @@ Supervisor health check. No authentication.
 
 **Response** `200`:
 ```json
-{ "status": "ok" }
+{ "status": "ok", "tunnel": 3001 }
 ```
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `status` | `string` | Always `"ok"` |
+| `tunnel` | `number` | The daemon's listen port, advertised so the desktop shell can self-test the tunnel against the host's own listen port (§ Tunnel). Older daemons omit the field; its absence reads as no tunnel capability |
+
+#### `GET /api/daemon/autostart`
+
+Read-only report of the daemon's autostart registration (`rk daemon autostart`) — whether the daemon comes back at boot or login. GET only; enabling or disabling stays a CLI act, and this handler never calls the backend's `On` or `Off`. The probe runs under a 10-second timeout.
+
+**Response** `200` — backend resolved and its status read:
+```json
+{
+  "supported": true,
+  "summary": "off (lingering is off)",
+  "status": { "platform": "linux", "manager": "systemd", "registered": true, "enabled": true, "starts_at": "login", "linger": false, "stale": false }
+}
+```
+
+**Response** `200` — no backend for this platform, or the service manager is unreachable:
+```json
+{ "supported": false, "summary": "unavailable", "error": "daemon autostart is not supported on darwin (supported: linux)" }
+```
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `supported` | `boolean` | `false` when backend resolution or the status read failed; the failure is data, not an HTTP error |
+| `summary` | `string` | The one-line state from `autostart.Status.Summary()`, shared with `rk doctor` and `rk daemon autostart status`: `on (boot)`, `login only (not boot)`, `off (lingering is off)`, `off (lingering unknown)`, `off (registered but disabled)`, `off`; `unavailable` when `supported` is `false` |
+| `status` | `object` | The backend's full `autostart.Status` (snake_case keys: `platform`, `manager`, `name`, `path`, `registered`, `enabled`, `starts_at`, `linger`, `last_exit_code`, `last_result`, `rk_path`, `shell`, `stale`, `hints`). Present only when `supported` |
+| `error` | `string` | The failure text. Present only when not `supported` |
+
+Older daemons 404 the route; clients treat that as "no autostart information" and omit the surface. The Host page's HexoKit system card reads it once on mount.
 
 ---
 
@@ -95,6 +127,8 @@ Returns all tmux sessions with their windows, enriched with fab-kit state where 
 | `fabChange` | `string?` | Active change name from `.fab-status.yaml`, omitted if no active change |
 | `fabStage` | `string?` | Current active stage (first `active` entry in `.fab-status.yaml` `progress` map), omitted if no active change |
 | `fabDisplayState` | `string?` | Pipeline state of the displayed stage from `fab pane map` `display_state` — one of `active`, `ready`, `done`, `failed`, `pending`, `skipped`; omitted when fab reports `null` or the field is absent (fab < 2.1.7) |
+
+**Operator fields** (server-scoped, stamped identically on every session of one response): `operatorLastTickAt` / `operatorStale` (the operator state file's `last_tick_at` against the 15-minute staleness threshold; omitted when the file carries none) and `operatorTracked[]`, the whole tracked list, omitted when no state file is readable and `[]` when the file tracks nothing. The file is rk's own operator state (`$XDG_STATE_HOME/hexokit/operator/<slug>.yaml`) as soon as it exists — even when empty or corrupt, in which case the list is omitted — and fab's operator state file only while no rk file exists. Neither is written by the read. Each `operatorTracked[]` item carries `id`, `kind`, `refs`, `pane`, `windowId`, `repo`, `session`, `stage`, `agent`, `branch`, `paused`, `doneAt`, `addedAt`, `updatedAt` (all but `id` omitted when empty), plus `latestNote` (`{at, by, text}` — the item's newest note, `at` in unix seconds, `by` one of `user`/`run`/`chat`) and `noteCount`, both omitted when the item has no notes. The full notes list never rides this payload; it is `GET /api/operator/notes`.
 
 **Behavior:**
 - Filters out byobu session-group copies (keep where `name == group` or `grouped == 0`)
@@ -243,6 +277,29 @@ Send keystrokes to a window.
 { "ok": true }
 ```
 
+#### `POST /api/windows/move-block?server=<server>`
+
+Move a set of windows into the target window's session as one contiguous block immediately before that target. Members retain request order; all other windows retain their relative order.
+
+**Request:**
+```json
+{
+  "windowIds": ["@3", "@7", "@9"],
+  "beforeWindowId": "@5"
+}
+```
+
+| Field | Type | Required | Validation |
+|-------|------|----------|------------|
+| `windowIds` | `string[]` | yes | Non-empty, unique tmux window IDs; must not contain `beforeWindowId` |
+| `beforeWindowId` | `string` | yes | A tmux window ID on the same server |
+
+**Responses:**
+- `200` `{ "ok": true }` — the block is in place, including when no tmux reorder was necessary
+- `400` — invalid JSON or IDs, empty or duplicate `windowIds`, `beforeWindowId` included in `windowIds`, or an unknown member ID
+- `404` — unknown `beforeWindowId`, or the target session is absent when re-fetched after cross-session member moves
+- `500` — session fetch or tmux mutation failure
+
 #### `POST /api/windows/:windowId/send`
 
 Send a message into a window's resolved pane — the compose strip's single delivery door. The client names an **intent** (`mode`), never a mechanism: the handler picks the tmux strategy (bracketed paste lands multi-line text as one literal block; raw relay bytes carrying embedded newlines collapse in Claude Code's input). By default no agent session is required on the window.
@@ -274,6 +331,68 @@ Send a message into a window's resolved pane — the compose strip's single deli
 - `404` window not found (or no panes) · `target:"agent"` with no chat-carrying pane
 - `409` structured injection outcomes (`probe_failure` — Enter withheld, text staged; `staged_send_failure`; `submit_unverified`) — retrying would duplicate the staged text
 - `500` session fetch or tmux subprocess failure
+
+#### `GET /api/operator/notes?server=<slug>&id=<item-id>`
+
+One tracked item's full notes list — what the Tasks row fetches when it expands. Read-only (notes are written by `rk operator track note`, runs, chat and `POST /api/operator/notes`). The state file is chosen exactly as for `operatorTracked[]` (rk's file when it exists, else fab's), so the route and the sessions payload cannot disagree. `id` is compared for equality against the file's items and never used in a path; `server` rides `serverFromRequest`.
+
+**Responses:**
+- `200` `{ "id": "<item-id>", "notes": [{ "at": 1762850000, "by": "run", "text": "…" }, …] }` — oldest → newest, file order; `[]` for an item without notes
+- `400` `{ "error": "id is required" }` — `id` missing or empty
+- `404` `{ "error": "…" }` — no state file is readable (absent or corrupt), or no item has that id
+
+#### `POST /api/operator/notes`
+
+The drawer's note composer write path: appends one `by: user` note to a tracked item through `operator.AddNote` (the validation, `NoteTextCap` and `NoteCap` of `rk operator track note`, written under the state file's lock) in **rk's** operator state file for the server — fab's legacy file is never written. Body `{ "server": "<name>", "id": "<item-id>", "text": "<note>" }`; `server` is validated with `ValidateServerName` and `id` is compared for equality, never used in a path. The handler does not write a wake marker — the composer calls `POST /api/operator/wake` itself after a successful write.
+
+**Responses:**
+- `200` `{ "id": "<item-id>", "note": { "at": 1762850000, "by": "user", "text": "<trimmed>" } }` — sent only after the atomic write
+- `400` `{ "error": "…" }` — malformed body, bad `server`, empty `id`, or note validation (empty, over the cap) with the validator's message
+- `404` `{ "error": "…" }` — rk's state file does not exist (the server is still on fab's ledger; nothing is written), or no item has that id
+- `500` state path, read or write failure
+
+#### `GET /api/operator/activity?server=<name>`
+
+The Activity tab's read: the operator-loop entries' own cron-log lines joined with the check record and run record each fire left under the server's runs dir (`$XDG_STATE_HOME/hexokit/operator/runs/<slug>/`). Read-only; every file is read at request time and a missing or corrupt record drops only its sub-object. `server` is validated with `ValidateServerName`.
+
+**Responses:**
+- `200` `{ "server", "in_flight": {"id","started_at"} | null, "rows": [...] }` — rows newest first, capped at 200. Each row: `ts`, `entry`, `reason` (raw fire reason: `schedule`, `wake`, `trigger:<why>`), `outcome` (raw loop-line outcome), `rung` (the backoff-ladder position at that line, replayed with the ladder's own climb rule), `fire` (the join id: the line's `fire`, else its `run`), `check` (`checked_at, changed, changes, open, notices, items` — `items` counts distinct item ids across `changes` and `open`) when `<fire>.check.json` reads, and `run` (`id, pass, outcome, lost, exit_code, started_at, ended_at, duration_s, has_brief, has_log`) when `<fire>.json` reads. An absent log, entries file or runs dir is `rows: []`.
+- While a run window is live (`tmux.ListOperatorRunWindows`), `in_flight` names its run and a synthetic newest row (`running: true`, `outcome: ""`, its `check` and `run` joined by the run id) leads `rows`; a tmux listing error yields `in_flight: null`, never a failed response.
+- `400` bad or missing `server`
+
+#### `GET /api/operator/runs/{server}/{id}/brief` · `GET /api/operator/runs/{server}/{id}/log`
+
+A run's rendered brief and its run log, as `text/plain; charset=utf-8`. The server and run id are validated (`ValidateServerName`, `ValidRunID`) and the path comes only from the `operatorloop` path helpers under the server's runs dir. Capped at 256 KiB: the brief serves its head, the log its tail; a cut response carries `X-Rk-Truncated: true`.
+
+**Responses:**
+- `200` the file contents
+- `400` bad server or run id
+- `404` no such run file (pruned, or never written)
+- `500` unexpected read error
+
+#### `POST /api/operator/start`
+
+Start the server's operator — the UI door (the quake terminal's Start operator button, the `Operator: Start operator` palette entry) onto the same launch the cron daemon's respawn path runs: the daemon execs its OWN binary (the `resolveSelfPathFn` seam — never a PATH-resolved `rk`) as `rk operator -L <server> --json`, which owns creation, role-stamping, singleton probing, agent resolution, and kickoff delivery. Server scope rides the `?server=` query (`serverFromRequest`).
+
+**Request body** (optional): `{ "window": "@7" }` — the id of the window the user is viewing (the Terminal route's window, sent only when its server is the one being started). `{}` or an empty body means "no viewed window". The body carries ONLY the window identity — never a filesystem path.
+
+**Behavior:**
+- One `FetchSessions` pre-check: an existing `role === "operator"` window short-circuits with `409 operator_exists` (the UI hides its Start affordances when an operator exists; this is the race backstop).
+- With a `window` in the body, the daemon looks it up in the already-fetched sessions slice (no second fetch), takes its active-pane cwd (`worktreePath`, from `#{pane_current_path}`), collapses it to the main checkout via `gitinfo.MainWorktreeRoot` (a linked worktree maps to `<repo>`; a non-repo cwd is used verbatim — deterministic, it is where the user is), and appends `--dir <derived>` to the argv: `[rk, operator, -L, server, --dir, <derived>, --json]`. The derived directory must pass an absolute/exists/is-dir pre-check before exec.
+- A well-formed `window` that is not on the server (closed between the click and the request), an empty pane cwd, or a derived directory failing the pre-check degrades to the no-window argv — never a failed start.
+- With no `window`, the argv is unchanged and the CLI's own rule decides: the server's last recorded operator launch directory (`@rk_srv_operator_root`, stamped by `rk operator` on every successful create), else the home directory.
+- The exec runs under a process context DETACHED from the request (90s — the bound the cron respawn uses for the identical launch), so a client disconnect never kills the launch.
+- The handler answers as soon as the CLI's `--json` receipt line (`{"ok":true,"result":{"window","server","created"}}`) parses off stdout (30s bound): `rk operator` prints the receipt right after creating and role-stamping the window, before its best-effort kickoff delivery, so waiting for exit would make the button feel hung. The process finishes its kickoff after the response; a non-zero exit is logged, not surfaced.
+- On a created receipt the SSE hub is woken for the server so the new window paints in one tick.
+- Constitution I: argv slice, bounded contexts; `server` is validated by `serverFromRequest`, and the only client-supplied field is a `validate.ValidateWindowID`-checked window id. Constitution IX: a mutation ⇒ POST.
+
+**Responses:**
+- `202` `{ "windowId": "@7", "server": "default" }` — the receipt's `created: true`
+- `400` `{ "error": "…" }` — malformed JSON body, or a `window` value that is not a well-formed window id
+- `409` `{ "error": "operator already present", "code": "operator_exists", "windowId": "@7" }` — the pre-check found an operator, or the receipt reported `created: false` (a race the pre-check missed); the UI treats it as success
+- `502` `{ "error": "<first non-empty stderr line>" }` — non-zero exit before a receipt (e.g. the CLI's `fab` precondition failure)
+- `504` `{ "error": "operator start timed out" }` — no receipt within the 30s bound; the process is killed
+- `500` session fetch failure
 
 ---
 
@@ -377,19 +496,35 @@ PTY output, client→server keystrokes). JSON text frames for control:
 
 | Direction | Frame |
 |-----------|-------|
-| Client → Server | `{"op":"open","id":7,"server":"<tmux server>","windowId":"@42","cols":120,"rows":32}` |
+| Client → Server | `{"op":"open","id":7,"server":"<tmux server>","windowId":"@42","cols":120,"rows":32,"isolate":true}` |
 | Client → Server | `{"op":"resize","id":7,"cols":100,"rows":40}` |
 | Client → Server | `{"op":"close","id":7}` |
 | Server → Client | `{"op":"opened","id":7}` |
 | Server → Client | `{"op":"closed","id":7,"code":4004\|4001\|1000,"reason":"..."}` |
 
+`open`'s `isolate` field is optional (default `false`, absent decodes false).
+When `true`, the stream attaches through the window's own single-window
+`_rk-iso-<windowDigits>` session — created on demand with the window LINKED in
+(it stays a member of its home session) — giving the stream an active-window
+pointer independent of home's, so a borrowed or popped-out tile never fights the
+home tab over the window. **Session pick order: pin → iso → home.** A pinned
+window's `_rk-pin-*` session wins regardless of `isolate` (a pin already
+isolates; no iso session is created for it); otherwise `isolate: true` ensures
+and attaches the iso session; otherwise the home session is resolved as before.
+The iso attach chains `destroy-unattached on` onto the attach invocation itself
+(setting it at creation would destroy the never-attached session immediately),
+so tmux reaps the iso session when its last client leaves — stream close, socket
+teardown, or daemon crash — with no rk bookkeeping. An ensure failure is a
+per-stream `closed` (4004 when the window is missing, 4001 otherwise); if the
+PTY attach fails after a successful ensure, the relay kills the iso session only
+when it has zero attached clients (another isolated viewer may share it).
+
 **Per-stream lifecycle** (each `open` reproduces the former `handleRelay`
 per-connection semantics, per stream):
 1. Validate `windowId` (shared `validate.ValidateWindowID`) — a bad id yields a
    per-stream `closed` 4004, never a socket teardown.
-2. `ResolveWindowSession` (5s) → session-scoped `SelectWindowInSession` (the
-   move-based model: each window lives in exactly one session — home or
-   `_rk-pin-*` — and select+attach must agree).
+2. Session pick per the pin → iso → home order above → session-scoped
+   `SelectWindowInSession` (select+attach must agree on the session).
 3. `forceTERM` (`TERM=xterm-256color`), best-effort `tmux.ReloadConfig`, then
    `pty.StartWithSize` at the open op's initial `cols`/`rows` (no
    wait-for-first-resize dance).
@@ -406,9 +541,97 @@ queue pauses that stream's PTY reader (backpressure), never dropping bytes.
 
 **Per-stream `closed` codes** (the socket itself stays open for stream-level
 failures):
-- `4004` — window not found (resolve/select failed) or malformed window id
-- `4001` — failed to attach to the tmux session (`pty.StartWithSize`)
+- `4004` — window not found (resolve/select failed, or an isolated open's
+  ensure found no window) or malformed window id
+- `4001` — failed to attach to the tmux session (`pty.StartWithSize`) or an
+  isolated open's ensure failed for another reason
 - `1000` — graceful close (client `close` op or PTY EOF)
+
+---
+
+### Settings
+
+#### `GET /api/settings`
+
+Returns the settings registry in declaration order, with metadata and current values: `{"settings":[...]}`.
+
+#### `POST /api/settings`
+
+Applies a partial merge: present keys set, absent keys stay untouched, and `null` unsets to the registry default. The whole patch is validated before saving. Successful writes answer `200 {"status":"ok"}`; validation failures answer `400` without writing.
+
+#### `POST /api/settings/instance-color/init`
+
+Atomically initializes `instance_color` only when it is currently unset. The server validates `value` with the host-only closed set, then checks and writes under the registry mutation lock. Durable persistence completes before the response. If another window, user pick, or external writer has already supplied a color, that existing value wins and no save occurs.
+
+**Request**:
+```json
+{ "value": "blue-2" }
+```
+
+**Response** `200` — the resulting stored value, either the newly written candidate or the existing winner:
+```json
+{ "value": "blue-2" }
+```
+
+Invalid candidates or malformed JSON return `400`; persistence failures return `500`. User color picks continue through the ordinary unconditional `POST /api/settings` path.
+
+---
+
+### Gig Presets (Settings > Agents)
+
+gig owns agent CLI definitions, roles and presets; HexoKit reads and writes them only through gig's CLI. Every read re-runs `gig …--json` (`Dir = $HOME`, so a daemon started inside a repo never sees that repo's `gig.yaml`; `TMUX`/`TMUX_PANE` stripped so gig's context hook never answers for the daemon's own pane), decodes stdout only and requires `schema: 1`. No cache: every write is followed by a fresh list read whose result is the response. Reads are `GET`, writes `POST` (Constitution IX). Names pass the identifier rule (`^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`, not the reserved `none`) and role keys and CLI names pass it too; `model`, `effort` and `description` are single-line, ≤ 128 characters, no control characters (and `model`/`effort` do not start with `-`) — all checked before any exec. gig does the semantic validation (shipped names, unknown CLI/role/parent, an effort the CLI does not offer, cycles, chain length).
+
+Errors: `400` validation or a gig refusal (exit 1 with an error envelope — `{"error": "<gig's message verbatim>"}`, nothing changed), `500` gig rejecting hexokit's usage (exit 2), `502` a timeout, non-JSON stdout, `schema != 1` or a failure without an error envelope, `503` gig not installed (writes). gig's envelope `warnings` and stderr `warning:` lines come back in the response's `warnings`.
+
+#### `GET /api/gig/presets`
+
+`{"installed": true, "presets": [{name, source, description?, extends?, default}], "machine_default": "<name>"|"", "roles": [{name, source, by, about}], "clis": [{name, source, description?, can: {run, effort?, resume, native}}], "warnings"?}` from `gig preset ls`, `gig role ls` and `gig clis` (`source` ∈ `shipped | user | repo`; roles `shipped | registered`, in gig's order). `{"installed": false}` (200) when gig is not on `PATH`.
+
+#### `GET /api/gig/presets/show?name=<preset>`
+
+The preset's definition (`gig preset show`) — `{name, source, path?, default, description?, extends?, roles: {<role>: {cli?, model?, effort?}}}` — plus `applies: {<role>: {cli, model, effort}}`, what each listed role resolves to under the preset (one `gig who <role> --preset <name>` per role, concurrently; a role gig cannot resolve is absent).
+
+#### `GET /api/gig/models`
+
+`{"models": [{cli, discovery?, from?, fetched_at?, models: [{id, label?, efforts?, default?, source?}]}], "warnings"?}` from gig's model cache (`gig models`, ~15 s timeout, never `--refresh`). Its own route so a slow discovery never delays the list.
+
+#### `POST /api/gig/presets/put`
+
+`{"name": "mine", "preset": {"description"?, "extends"?, "roles"?: {"<role>": {"cli"?, "model"?, "effort"?}}}}` — a whole-preset replace (`gig preset put <name>` with the marshalled preset on stdin; roles that set nothing are dropped). Response: the fresh list document.
+
+#### `POST /api/gig/presets/duplicate`
+
+`{"from", "to", "description"}` — `gig preset cp from to`, then (when the description differs from the copy's) a `put` of the copy with the new description. A non-blank description is required. Response: the fresh list document.
+
+#### `POST /api/gig/presets/rename`
+
+`{"from", "to"}`. In order: list every workspace (`@rk_srv_agent_preset`), group (`@rk_ses_agent_preset`) and tab (`@rk_win_agent_preset`) option naming `from` on every server `tmux.ListServers` returns (a listing failure other than a gone server answers `502` "…nothing was changed…" before gig runs); `gig preset mv from to` (a refusal is `400`, nothing touched; gig repoints its own machine default and the warning is passed through); then repoint every listed option to `to`. A tmux failure mid-repoint answers `502` `{"error", "landed": [...], "failed": "<step>"}`. Response: the fresh list document.
+
+#### `POST /api/gig/presets/delete`
+
+`{"name"}`; same order with `gig preset rm name` and every listed option unset (gig clears its own machine default).
+
+#### `POST /api/gig/presets/use`
+
+`{"name": "<preset>"}` runs `gig preset use <name>`; `{"name": null}` runs `gig preset use --clear`. Response: the fresh list document.
+
+#### `POST /api/windows/{windowId}/agent-preset?server=<s>`
+
+`{"agent_preset": "<preset>" | "none" | null}` sets or clears the tab's `@rk_win_agent_preset`. The name is charset-checked, then must be one gig lists in the tab's group repo root (or `$HOME` for the machine view) or the reserved `none`; with gig missing or unable to list, the check is skipped. `null`/`""` clears without consulting gig. Response `{"ok": true}`; SSE is woken because `set-option` emits no control-mode event.
+
+---
+
+### Fab Config (Settings > Agents > Dispatch)
+
+The Dispatch section of the Agents tab is the one thing still backed by fab-kit's machine-wide config (`~/.fab-kit/config.yaml`). HexoKit never parses or rewrites that file: every read re-runs the `fab` CLI (`Dir = $HOME`, so only env, system and default tiers show) and every write is a `fab config set|unset <key> [<value>] --system` argv, validated before any exec and run sequentially under one package mutex. Errors map `400` validation (nothing ran), `503` fab not installed, `502` a fab step failed, carrying fab's own stderr.
+
+#### `GET /api/fab-config`
+
+**Response** `200`: `{"installed": bool, "systemPath", "fields", "warnings"?}`; `fields` carries only the five `dispatch.*` keys (`{value, origin, originDetail?, systemValue?, description?}`). `{"installed": false}` when fab is absent.
+
+#### `POST /api/fab-config`
+
+Partial merge: present keys set, `null` unsets. The response is the re-read document (same shape as the `GET`) with fab's write warnings first. Accepted keys: `dispatch.mode` (`pane | native | headless`), `dispatch.column_width` (1–99), `dispatch.min_cols` / `dispatch.min_rows` (positive integers), `dispatch.reap_done` (boolean). Any other key — `agent.*`, `agent_presets.*`, `clis.*` — is a `400` with no exec.
 
 ---
 
@@ -416,7 +639,7 @@ failures):
 
 Toolkit update surface. The daemon's periodic checker delegates the check to
 one exec of `shll check-updates --json` (per-tool verdicts consumed
-from its JSON; run-kit's own row re-compared locally against the running
+from its JSON; HexoKit's own row re-compared locally against the running
 ldflags version).
 
 #### `POST /api/updates/check`
@@ -452,12 +675,12 @@ released default, so existing clients are unchanged):
 ```json
 {
   "tools": [
-    { "tool": "run-kit", "current": "3.8.1", "latest": "3.9.0",
+    { "tool": "hexokit", "current": "3.8.1", "latest": "3.9.0",
       "updateAvailable": true, "notable": true },
     { "tool": "tu", "current": "0.9.1", "latest": "0.9.2",
       "updateAvailable": true, "notable": false }
   ],
-  "key": "run-kit@3.9.0",
+  "key": "hexokit@3.9.0",
   "current": "3.8.1",
   "latest": "3.9.0",
   "source": "released"
@@ -470,8 +693,8 @@ released default, so existing clients are unchanged):
   are omitted — an empty list means everything is current.
 - `key` — composite dismissal key over the NOTABLE set (sorted `tool@latest`,
   comma-joined; empty when nothing notable).
-- `current`/`latest` — legacy run-kit-row compat fields (populated only when
-  run-kit is in the notable set).
+- `current`/`latest` — legacy self-row compat fields (populated only when the
+  HexoKit self row — `hexokit`, or legacy `rk`/`run-kit` — is in the notable set).
 - `source` — echoes the report's self-identified backend (`"released"` /
   `"github"`), so the client reacts to what actually ran. The frontend
   suppresses the `(patch — below notify threshold)` toast annotation for
@@ -510,8 +733,8 @@ allowlist, the `--json` envelope, and the timeout contract are owned by
 | Method | Role in the transport |
 |--------|-----------------------|
 | `POST` | Client → server JSON-RPC messages (tool calls, initialize, notifications) |
-| `GET` | Server → client SSE stream for the session |
-| `DELETE` | Session termination |
+| `GET` | `405`. The stateless handler has no session stream; bound so it never falls to the SPA catch-all |
+| `DELETE` | `405`. No session to terminate; bound for the same reason |
 
 **Handler:** the official Go SDK's streamable-HTTP handler
 (`github.com/modelcontextprotocol/go-sdk`), mounted on the root router. No protocol
@@ -519,20 +742,27 @@ code of our own.
 
 **Stance:**
 - **Tailnet-only, no auth of its own** — the same posture as every other daemon
-  route; never exposed publicly. Its clients are MCP clients already on the tailnet
-  (Claude Code and kin); the Claude Desktop app reaches run-kit over stdio via
-  `ssh <box> rk mcp`, not this route.
+  route; never served on a public listener. Its clients are MCP clients already on
+  the tailnet (Claude Code and kin); the Claude Desktop app reaches HexoKit over
+  stdio via `ssh <box> rk mcp`, not this route. The one outward path is opt-in:
+  with `openai_mcp.enabled`, OpenAI's `tunnel-client` relays ChatGPT's requests to
+  `/mcp` over loopback, dialing out with no inbound port
+  ([`openai-mcp.md`](openai-mcp.md)).
 - **Origin validation** — when a request carries an `Origin` header, the handler
   rejects it unless the origin's scheme, host, and port match an allowlist derived
   from the daemon's own bind configuration (the configured `RK_HOST`:`RK_PORT`
-  origin and the host's tailnet hostname and IP at that port), with an explicit
-  loopback exception. The request `Host` header is never the reference — under DNS
-  rebinding both headers carry the attacker's name (the MCP transport's
-  DNS-rebinding guard, Constitution I).
+  origin and the host's tailnet hostname and IP at that port, plus the tailnet DNS
+  name's `https` origin at 443 for `tailscale serve`), with an explicit loopback
+  exception. The request `Host` header is never the reference — under DNS rebinding
+  both headers carry the attacker's name (the MCP transport's DNS-rebinding guard,
+  Constitution I) — so the SDK's Host-keyed localhost protection is disabled: it
+  would 403 every request reaching a `127.0.0.1` bind through a reverse proxy.
 - **CORS allowlist unchanged** — § Middleware's `GET POST OPTIONS` stays as is. MCP
   clients are not browsers; CORS governs only browser preflights.
-- **Session state** — per-connection SDK state in memory for the connection's life
-  only; nothing persisted (Constitution II).
+- **Stateless**: no `Mcp-Session-Id` is issued and nothing is held between
+  requests (Constitution II). Required by MCP `2026-07-28` clients, which call
+  tools without `initialize`; older clients' handshake still works sessionless
+  ([`mcp.md`](mcp.md) § Transports).
 
 **Constitution IX exception.** This is the only route on the daemon that uses a
 verb other than `GET`/`POST`. The transport mandates all three methods on one path;
@@ -542,11 +772,129 @@ visible; it grants nothing to any `/api/*` route.
 
 ---
 
+### Tunnel
+
+The daemon carries byte tunnels over a WebSocket so the desktop shell's native
+web engine can route guest traffic through the rk host
+([`window-views.md`](window-views.md) § Engines) behind ANY front end that
+passes WebSocket upgrades. The endpoint lives under `/ws/*` beside the other
+sockets: every front end rk works behind already passes WebSockets there (the
+terminal relay and state socket depend on it), the Vite dev proxy upgrades
+only `/ws`, and path-scoped WebSocket front-end configs (`location /ws/ { … }`)
+already match.
+
+#### `GET /ws/tunnel?target=<host>:<port>` (Upgrade: websocket)
+
+An ordinary `GET` upgrade — no Principle IX exception. Handled by
+`tunnel_ws.go` with its own dedicated upgrader. Every rejection happens BEFORE
+the upgrade, as a plain HTTP error in the `{ "error": "..." }` shape, in this
+order:
+
+| Step | Check | Failure |
+|------|-------|---------|
+| 1 | Origin policy (§ WebSocket Origin policy below): the request carries NO `Origin` and NO `Sec-Fetch-Site` header | `403` |
+| 2 | `target` parses via `net.SplitHostPort`, non-empty host, numeric port 1–65535 | `400` |
+| 3 | Dial `target` with a `net.Dialer` timeout (10 s, a named constant) via `DialContext` on the request context; hostnames resolve on the rk host (Go's resolver — Docker service names, internal DNS, `*.localhost` all work) | `502` |
+| 4 | Upgrade via the dedicated tunnel upgrader | gorilla's own handshake error |
+
+**Dial before upgrade** — a completed handshake signals "connected", so the
+desktop maps handshake open/failure directly onto Chromium's `200 Connection
+Established` / `502 Bad Gateway` with no in-band signalling.
+
+**Byte pipe** — modeled on the `gui_ws.go` WS↔TCP relay:
+- Binary frames both ways. A TCP→WS pump goroutine is the ONLY WebSocket
+  writer, reading 64 KiB chunks and writing each as one binary message;
+  upstream EOF sends a normal close frame, then teardown.
+- WS→TCP: binary messages are written verbatim to the TCP conn; text frames
+  are ignored (forward-compat). A 1 MiB `SetReadLimit` bounds one inbound
+  message (memory-DoS, the `guiReadLimit` rationale).
+- Cleanup is close-driven and leak-free: either side ending closes BOTH the
+  TCP conn and the WebSocket, and the handler waits for the pump goroutine —
+  no goroutine or socket outlives the handler. NO idle cap and no fixed
+  deadline on an established tunnel — HMR WebSockets and long-polls are
+  long-lived. WebSocket has no half-close, so an upstream FIN ends the
+  tunnel.
+
+**Ping keepalive** — the server sends a WS ping control frame every 30 s (a
+named constant) on an established tunnel, so front-end idle timeouts (nginx
+`proxy_read_timeout` 60 s default, Cloudflare ~100 s) do not sever an idle HMR
+socket inside the tunnel. `WriteControl` is safe concurrently with the pump
+writer; the Node/undici client answers pings automatically.
+
+**Destination policy: NONE.** The tunnel dials any destination — loopback,
+LAN, internet — with no allowlist or blocklist. Rationale: anyone who can
+reach rk already has a shell on the host through the terminal relay (rk has
+no auth — Tailnet-only / SSH-tunnel-only by deployment), so restricting
+destinations is security theater and adds no exposure beyond what rk already
+grants. Browser pages cannot reach it at all (§ WebSocket Origin policy).
+
+**Constitution stance** — no exception needed: a WebSocket upgrade is an
+ordinary `GET`. The tunnel spawns no subprocess (net dialing only,
+Constitution I) and holds no state beyond live connections (Constitution II).
+`/proxy/{port}` and `/code` are untouched — they remain for the iframe
+engine and browser viewers.
+
+**Capability advertisement** — `GET /api/health` carries `tunnel` (a JSON
+number, the daemon's listen port); older daemons omit the field (§ Health).
+The desktop shell gates proxy mode on this field plus a live tunnel
+round-trip to the host's own listen port.
+
+#### WebSocket Origin policy
+
+Browsers do not apply CORS to WebSockets, so each upgrader enforces its own
+Origin policy. All rejections answer `403`.
+
+**Tunnel upgrader** (`/ws/tunnel`) — the strictest acceptable policy: accept
+ONLY requests carrying NO `Origin` header AND NO `Sec-Fetch-Site` header. The
+tunnel's sole client is the Electron main process (a non-browser client);
+every browser WebSocket carries an unsuppressable `Origin`, so this rejects
+all browser pages — cross-site, same-site, and DNS-rebinding alike. rk's own
+origin is rejected too (the SPA never opens the tunnel). The no-Origin rule
+makes the tunnel immune to DNS rebinding.
+
+**Shared upgrader** (`/ws/state`, `/ws/terminals`, `/ws/gui/{id}`) —
+Fetch-Metadata-first same-origin policy:
+
+| Step | Condition | Verdict |
+|------|-----------|---------|
+| 1 | `Sec-Fetch-Site: same-origin` | allow |
+| 2 | `Sec-Fetch-Site` present with any other value (`cross-site`, `same-site`, …) | reject |
+| 3 | `Sec-Fetch-Site` absent, `Origin` absent | allow (non-browser clients: Go/Node tooling, tests) |
+| 4 | `Origin` host[:port] equals (case-insensitive, default ports 80/443 normalized) the first `X-Forwarded-Host` value when present, else the request's `Host` | allow |
+| 5 | Anything else, including a malformed `Origin` | reject |
+
+Scheme is not compared — a TLS front end terminates TLS, so `Origin:
+https://…` meets a plain-http hop. The browser computes `Sec-Fetch-Site`
+against the URL IT connected to, so a Host-rewriting front end (nginx
+default, Tailscale Serve, load balancers) cannot break the SPA's own
+sockets. Trusting `X-Forwarded-Host` is safe here: the browser `WebSocket`
+API cannot set custom request headers, and a non-browser client can simply
+omit `Origin`.
+
+**Known limitations:**
+- **DNS rebinding** is not stopped by the shared upgrader's Host-match rule
+  (under rebinding both `Origin` and `Host` carry the attacker's name). The
+  tunnel is immune via its no-Origin rule; the MCP transport's bind-derived
+  allowlist is the precedent if the shared sockets ever need one.
+- **CORS stays allow-all** (`AllowedOrigins: ["*"]`), so cross-site pages
+  can still call `/api/*`. The WebSocket tightening is defense-in-depth for
+  the socket surface, not a closure of the cross-site hole; CORS tightening
+  is a follow-up.
+
+---
+
 ### SPA Fallback
 
 #### `GET /*` (catch-all, lowest priority)
 
 - Requests matching files in `app/frontend/dist/` → serve file directly
+- Unmatched `/.well-known/*` requests → `404`, never `index.html`. These are
+  RFC 8615 discovery URIs, not client routes: a discovery client reads any
+  `200` as the document it asked for, so an HTML fallback looks like malformed
+  metadata instead of "absent". MCP clients probe the OAuth pair
+  (`/.well-known/oauth-protected-resource[/mcp]`,
+  `/.well-known/oauth-authorization-server`) against the daemon's origin
+  before using `/mcp`, and `/mcp` has no auth of its own (§ MCP)
 - All other requests → serve `index.html` (client-side routing)
 - Path traversal prevented
 - Returns 404 if SPA not built
@@ -618,12 +966,33 @@ visible; it grants nothing to any `/api/*` route.
 | `POST` | `/api/sessions/:session/windows/:index/keys` | `windows.go` | Send keystrokes |
 | `POST` | `/api/sessions/:session/upload` | `upload.go` | File upload |
 | `GET` | `/api/directories` | `directories.go` | Directory autocomplete |
+| `GET` | `/api/settings` | `settings.go` | Settings registry and current values |
+| `POST` | `/api/settings` | `settings.go` | Validated partial-merge settings write |
+| `POST` | `/api/settings/instance-color/init` | `settings.go` | Atomically initialize host color only when unset; returns the stored winner |
+| `GET` | `/api/fab-config` | `fab_config.go` | fab-kit machine-wide config document (Settings > Agents) |
+| `POST` | `/api/fab-config` | `fab_config.go` | Partial-merge write via `fab config set|unset --system`, incl. `agent_presets.<name>.*` leaves and whole-preset removal |
+| `POST` | `/api/fab-config/presets/duplicate` | `fab_config.go` | Copy a preset (`{from, to, description?}`) |
+| `POST` | `/api/fab-config/presets/rename` | `fab_config.go` | Rename a preset and repoint the machine default and every workspace/group option (`{from, to}`) |
+| `POST` | `/api/fab-config/presets/delete` | `fab_config.go` | Delete a preset and clear the machine default and workspace/group options naming it (`{name}`) |
+| `POST` | `/api/fab-config/leftovers/move` | `fab_config.go` | Move loose machine-wide values into a new machine-default preset (`{name, description}`) |
+| `POST` | `/api/fab-config/leftovers/clear` | `fab_config.go` | Unset the loose machine-wide values |
+| `GET` | `/api/fab-config/presets/resolve` | `fab_config.go` | Per-role resolution under one preset (`?name=`) |
 | `POST` | `/api/update` | `update.go` | One-click toolkit upgrade (scoped/force) |
 | `POST` | `/api/updates/check` | `update.go` | On-demand update check (inline checker pass, synchronous verdict) |
 | `WS` | `/ws/terminals` | `terminals_ws.go` | Terminals mux (all pane relays, one socket/tab) |
+| `WS` | `/ws/tunnel` | `tunnel_ws.go` | Byte tunnel to `host:port` for the desktop web tile (§ Tunnel) |
+| `POST` | `/api/windows/move-block` | `moveblock.go` | Move windows as a contiguous block before a target (`{windowIds, beforeWindowId}`) |
 | `POST` | `/api/windows/:windowId/send` | `send.go` | Compose-strip send into a window's pane (the injection engine's HTTP door) |
+| `POST` | `/api/layout/borrow` | `layout_borrow.go` | Move a surface leaf into a tab (`{to, leaf, tree}`); the current holder's tree-minus-leaf and the target's tree write in one chained tmux invocation |
+| `POST` | `/api/layout/return` | `layout_borrow.go` | Send a held surface leaf home (`{from, leaf}`); the server recomputes both trees from live tmux state and re-adds a dismissed home slot |
 | `POST` | `/api/windows/:windowId/operator-request` | `operator.go` | Window-scoped operator request (closed template registry; busy ⇒ 202 queued) |
 | `POST` | `/api/operator-request` | `operator.go` | Server-scoped operator request (same registry) |
+| `GET` | `/api/operator/notes` | `operator_notes.go` | One tracked item's full notes (`?server=&id=`), oldest → newest; read-only |
+| `POST` | `/api/operator/notes` | `operator_notes.go` | Append a `by: user` note to a tracked item in rk's state file (`{server, id, text}`); never writes fab's file, no wake |
+| `GET` | `/api/operator/activity` | `operator_activity.go` | Operator-loop fires newest first, joined with check and run records (`?server=`); read-only |
+| `GET` | `/api/operator/runs/:server/:id/brief` | `operator_activity.go` | A run's brief, raw text, head-capped at 256 KiB (`X-Rk-Truncated`) |
+| `GET` | `/api/operator/runs/:server/:id/log` | `operator_activity.go` | A run's log, raw text, tail-capped at 256 KiB (`X-Rk-Truncated`) |
+| `POST` | `/api/operator/start` | `operator_start.go` | Start the server operator (execs `rk operator -L <server> --json`; answers on the receipt line) |
 | `POST` | `/api/notify` | `push.go` | Web Push notification to subscribed devices |
 | `POST` | `/api/riff` | `riff.go` | Spawn worktree + window + agent (riff engine) |
 | `GET` | `/api/boards` | `boards.go` | List boards |
@@ -632,4 +1001,6 @@ visible; it grants nothing to any `/api/*` route.
 | `POST` | `/api/boards/:name/unpin` | `boards.go` | Unpin a window from a board |
 | `POST` | `/api/boards/:name/reorder` | `boards.go` | Reorder a pinned window (`{server, windowId, before?, after?}`) |
 | `POST` `GET` `DELETE` | `/mcp` | `mcp.go` | MCP streamable-HTTP transport (Constitution IX exception, see § MCP) |
+| `POST` | `/api/openai-mcp/key` | `openaimcp.go` | ChatGPT connector runtime key: `{"key":"sk-…"}` writes the `0600` key file, `{"key":""}` clears it; answers `{ok, keySet}`, never the key ([`openai-mcp.md`](openai-mcp.md) § Settings) |
+| `POST` | `/api/openai-mcp/restart` | `openaimcp.go` | Kill and re-ensure the connector's tunnel-client; `409` while `openai_mcp.enabled` is off |
 | `GET` | `/*` | `spa.go` | SPA static + fallback |

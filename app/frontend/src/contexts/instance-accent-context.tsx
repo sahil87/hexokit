@@ -1,7 +1,10 @@
 import { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useTheme } from "@/contexts/theme-context";
 import { useToast } from "@/components/toast";
-import { getInstanceColor, setInstanceColor as setInstanceColorApi } from "@/api/client";
+import { getInstanceColor, initInstanceColor, setInstanceColor as setInstanceColorApi } from "@/api/client";
+import { useStripPrefs } from "@/hooks/use-strip-prefs";
+import { isShell } from "@/lib/shell";
+import { randomHostColorValue } from "@/lib/host-colors";
 import {
   readInstanceColorEcho,
   writeInstanceColorEcho,
@@ -12,21 +15,18 @@ import {
 /**
  * Instance accent ("host color") — root-mounted provider owning the accent
  * resolution chain (explicit `instance_color` setting → localStorage echo as a
- * pre-fetch paint seed → none; there is no derived default), the localStorage
+ * pre-fetch paint seed → shell-only random initial assignment), the localStorage
  * echo, and the PWA theme-color meta bridge. Both rendering surfaces (the
  * top-bar stripe/wash in AppLayout and the HOST panel hostname/picker) consume
  * `useInstanceAccent()` from this single instance — one fetch, one state, and
  * a pick in the HOST panel repaints the top bar without a reload.
  */
 export type InstanceAccent = {
-  /** Resolved accent descriptor ("4" / "1+3"), or null when no accent is set
-   *  (the default — a fresh instance has no color until the user picks one). */
+  /** Resolved accent descriptor or fixed cell, or null when no accent is set. */
   color: string | null;
   /** True when an explicit instance color is set. */
   isExplicit: boolean;
-  /** Contrast-guarded accent hex — top-bar stripe and HOST hostname tint
-   *  (the theme-color meta takes the subtler `titlebarHex` blend instead).
-   *  Null when no accent is resolved. */
+  /** Exact fixed host-cell hex for identity fills. Null when unresolved. */
   stripeHex: string | null;
   /** Subtle accent-into-background blend for the top-bar wash. */
   washHex: string | null;
@@ -55,16 +55,27 @@ export function InstanceAccentProvider({ children }: { children: React.ReactNode
   // Fetch the explicit setting once on mount (guarded for StrictMode
   // double-invoke, matching the AppShell getHealth pattern).
   const didFetchRef = useRef(false);
+  const readFailedRef = useRef(false);
+  const autoAssignedRef = useRef(false);
+  const userSetRef = useRef(false);
+  const writeQueueRef = useRef<Promise<void>>(Promise.resolve());
   useEffect(() => {
     if (didFetchRef.current) return;
     didFetchRef.current = true;
+    // A pick or clear made before the read lands wins: the stale read must not
+    // repaint over it (the write queue already carries the user's value).
     getInstanceColor()
-      .then((color) => setExplicit(color))
-      .catch(() => setExplicit(null));
+      .then((color) => {
+        if (!userSetRef.current) setExplicit(color);
+      })
+      .catch(() => {
+        readFailedRef.current = true;
+        if (!userSetRef.current) setExplicit(null);
+      });
   }, []);
 
   // Resolution chain: explicit setting → (while pending) echo seed → none.
-  // There is no derived default — an unset instance renders no accent.
+  // An authoritative empty read in the shell receives a random cell below.
   // `authoritative` marks the point where the chain no longer depends on the
   // paint seed — only then may the echo/meta be cleared on a null accent.
   const resolved = explicit === undefined ? echoSeed : explicit;
@@ -79,15 +90,22 @@ export function InstanceAccentProvider({ children }: { children: React.ReactNode
   // the resolved accent under the active theme. The meta (installed-PWA
   // titlebar) carries the subtle titlebar blend — NOT the full-hue stripeHex —
   // so the 2px stripe below the titlebar stays visible (mock parity).
+  //
+  // In the desktop shell the meta paints the Windows/Linux window-controls
+  // overlay beside the strip: under any light effect other than Flat the
+  // strip's right end is neutral chrome, so the meta stays the bare chrome
+  // (no accent tint) to match it; Flat keeps the 35% titlebar blend.
+  const { effect: stripEffect } = useStripPrefs();
+  const neutralMeta = isShell() && stripEffect !== "flat";
   useEffect(() => {
     if (resolved != null && hexes != null) {
-      setAccentThemeColor(hexes.titlebarHex);
+      setAccentThemeColor(neutralMeta ? null : hexes.titlebarHex);
       writeInstanceColorEcho({ value: resolved, hex: hexes.titlebarHex });
     } else if (authoritative) {
       setAccentThemeColor(null);
       writeInstanceColorEcho(null);
     }
-  }, [resolved, hexes, authoritative]);
+  }, [resolved, hexes, authoritative, neutralMeta]);
 
   // Clear the accent meta on unmount so a torn-down provider (tests) doesn't
   // leak module state into the next mount.
@@ -95,13 +113,29 @@ export function InstanceAccentProvider({ children }: { children: React.ReactNode
 
   const setColor = useCallback(
     (color: string | null) => {
+      userSetRef.current = true;
       setExplicit(color);
-      setInstanceColorApi(color).catch((err: unknown) => {
+      const write = writeQueueRef.current.then(() => setInstanceColorApi(color));
+      writeQueueRef.current = write.catch((err: unknown) => {
         addToast(err instanceof Error && err.message ? err.message : "Failed to save instance color");
       });
     },
     [addToast],
   );
+
+  useEffect(() => {
+    if (!isShell() || explicit !== null || autoAssignedRef.current || userSetRef.current || readFailedRef.current) return;
+    autoAssignedRef.current = true;
+    const candidate = randomHostColorValue();
+    setExplicit(candidate);
+    const write = writeQueueRef.current.then(async () => {
+      const stored = await initInstanceColor(candidate);
+      if (!userSetRef.current) setExplicit(stored);
+    });
+    writeQueueRef.current = write.catch((err: unknown) => {
+      addToast(err instanceof Error && err.message ? err.message : "Failed to save instance color");
+    });
+  }, [explicit, addToast]);
 
   const value = useMemo<InstanceAccent>(
     () => ({

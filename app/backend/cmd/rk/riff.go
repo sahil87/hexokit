@@ -9,13 +9,12 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"sort"
 	"strings"
 	"syscall"
 
 	"rk/internal/config"
-	"rk/internal/fabconfig"
 	"rk/internal/riff"
+	"rk/internal/settings"
 	"rk/internal/tmux"
 	"rk/internal/validate"
 
@@ -24,11 +23,11 @@ import (
 
 // The spawn engine lives in internal/riff (extracted by 260713-sbk1). This file
 // is the CLI FRONTEND: it parses flags, checks CLI-only preconditions ($TMUX
-// set, wt on PATH), derives the repo root from the process cwd, resolves the
-// effective spec + launcher via the engine's exported helpers, and hands off to
-// riff.Run with an EMPTY server label (target the user's current tmux server via
-// the restored $TMUX). The engine owns the wt+tmux spawn mechanics, fan-out,
-// and rollback.
+// set, wt on PATH, inside a git repo), derives the repo root from --repo or the
+// process cwd, resolves the effective spec + launcher via the engine's exported
+// helpers, and hands off to riff.Run with an EMPTY server label (target the
+// user's current tmux server via the restored $TMUX). The engine owns the
+// wt+tmux spawn mechanics, fan-out, and rollback.
 
 var (
 	// riffPaneSpecs is the shared ordered list of pane specs accumulated from
@@ -37,14 +36,21 @@ var (
 	// the correct pane order.
 	riffPaneSpecs []riff.PaneSpec
 
-	riffLayoutFlag     string
-	riffCountFlag      int
-	riffPresetFlag     string
-	riffListPresetsFlg bool
-	riffServerFlag     string
-	riffSessionFlag    string
-	riffRepoFlag       string
-	riffJSONFlag       bool
+	riffLayoutFlag          string
+	riffCountFlag           int
+	riffRiffPresetFlag      string
+	riffAgentPresetFlag     string
+	riffListRiffPresetsFlag bool
+	riffServerFlag          string
+	riffSessionFlag         string
+	riffRepoFlag            string
+	riffJSONFlag            bool
+
+	// Deprecated spellings (--preset, --list-presets) bind their own variables
+	// so a conflict with the new flag is detectable; mergeLegacyRiffPresetFlags
+	// folds them into the variables above right after the flag parse.
+	riffLegacyPresetFlag      string
+	riffLegacyListPresetsFlag bool
 )
 
 // riffWindowReceipt is one spawned window in the --json receipt — the engine's
@@ -59,23 +65,23 @@ type riffWindowReceipt struct {
 }
 
 var riffCmd = &cobra.Command{
-	Use:   "riff [preset] [--skill <skill>...] [--cmd <cmd>...] [--layout <name>] [--count <N>] [--preset <name>] [--list-presets] [-- <wt-flags>...]",
+	Use:   "riff [riff-preset] [--skill <skill>...] [--cmd <cmd>...] [--layout <name>] [--count <N>] [--riff-preset <name>] [--agent-preset <name>] [--list-riff-presets] [-- <wt-flags>...]",
 	Short: "Create a worktree, tmux window, and Claude Code session",
 	Long: `Create a git worktree via wt, open a new tmux window in it, and launch
 a Claude Code session with a skill or slash-command. Supports multi-pane
-windows via repeatable --skill and --cmd flags, named layouts, presets
-defined in fab/project/config.yaml, and parallel spawning across N worktrees
-via --count.
+windows via repeatable --skill and --cmd flags, named layouts, riff presets
+from run-kit's riff_presets, and parallel spawning across N worktrees via --count.
 
 Prerequisites:
   - You must be inside a tmux session ($TMUX set).
+  - You must be inside a git repository (or pass --repo <path>).
   - 'wt' must be on your PATH (https://github.com/sahil87/wt).
   - The resolved launcher command (default: claude --dangerously-skip-permissions) must be available.
-  - 'fab' on PATH is optional: it is used to resolve the launcher (see below);
+  - 'gig' on PATH is optional: it is used to resolve the launcher (see below);
     when absent, the default launcher is used.
 
 Flags before -- are parsed by run-kit; flags after -- are forwarded verbatim to
-wt create (e.g., --worktree-name, --base, --reuse). Run 'wt create --help' to
+wt create (e.g., --name, --base, --reuse). Run 'wt create --help' to
 see the available passthrough flags.
 
 Pane array model:
@@ -85,16 +91,29 @@ Pane array model:
   --cmd drops into $SHELL (fallback /bin/sh).
 
 Launcher resolution:
-  The launcher is resolved by running 'fab agent -o yaml', which prints
-  fab-kit's fully-resolved default-tier agent (command + skill prefix). If
-  'fab' is not on PATH or the call fails, falls back to
+  The launcher is resolved by running 'gig who session --json', which names
+  the agent CLI, model and effort gig assigns the session role (command +
+  skill prefix). If 'gig' is not on PATH or the call fails, falls back to
   'claude --dangerously-skip-permissions' with the '/' skill prefix.
 
-Presets:
-  Named invocations like 'run-kit riff ship' or 'run-kit riff --preset ship' pull
-  layout, panes, and wt_args from fab/project/config.yaml under riff.presets.
-  CLI --skill/--cmd flags replace the preset's panes entirely. CLI --layout
-  overrides preset layout. Run 'run-kit riff --list-presets' to see defined presets.
+Agent presets:
+  --agent-preset <name> picks the gig preset (or 'none' for gig's built-in
+  default) the new window's agent resolves under, and records it on the new
+  tab as its own preset (@rk_win_agent_preset), so a later 'gig' lookup in
+  that tab follows it. Without the flag the current session's
+  @rk_ses_agent_preset applies, then the server's @rk_srv_agent_preset, then
+  gig's own configuration; an inherited name is not recorded on the tab. An
+  unknown name exits 2 before anything is created.
+
+Riff presets:
+  Named invocations like 'run-kit riff incognito' or 'run-kit riff
+  --riff-preset incognito' resolve against run-kit's riff_presets: three
+  built-ins ship with the binary (discuss → /fab-discuss, incognito →
+  /fab-incognito, blank → a bare agent), and user entries under riff_presets in
+  ~/.config/hexokit/config.yaml add to them — a name matching a built-in
+  overrides it. Each riff preset is exactly one skill pane. CLI --skill/--cmd
+  flags replace the riff preset's pane entirely. Run 'run-kit riff
+  --list-riff-presets' to see the merged list.
 
 Count:
   --count N (short -N) creates N worktree/window pairs in parallel, each with
@@ -108,15 +127,15 @@ Examples:
   run-kit riff --skill /fab-fff --cmd "just dev"         # 2 panes (even-horizontal by default)
   run-kit riff --cmd --skill /fab --cmd htop --skill     # 4 interleaved panes (auto-tiled)
   run-kit riff --skill /a --cmd x --cmd y --layout main-vertical
-  run-kit riff ship                                      # invoke the 'ship' preset
-  run-kit riff --preset investigate                      # named-flag preset alias
-  run-kit riff ship --count 3                            # 3 parallel ship workspaces (also: -N 3)
-  run-kit riff -- --worktree-name pacing-canyon          # name the worktree
+  run-kit riff incognito                                 # invoke the 'incognito' built-in riff preset
+  run-kit riff --riff-preset blank                       # named-flag riff preset
+  run-kit riff discuss --count 3                         # 3 parallel discuss workspaces (also: -N 3)
+  run-kit riff -- --name pacing-canyon                   # name the worktree
 
 Exit codes:
   0  success
-  1  precondition failure ($TMUX unset, wt not found)
-  2  validation/usage error (unknown layout, invalid --count, unknown/conflicting preset, bad flag)
+  1  precondition failure ($TMUX unset, wt not found, not in a git repository)
+  2  validation/usage error (unknown layout, invalid --count, unknown/conflicting riff preset, bad flag)
   3  subprocess failure (wt or tmux non-zero, output parse failure, timeout)`,
 	// Interspersed=false so the "--" separator terminates cobra's flag parsing
 	// and the remainder lands in args[] for passthrough to `wt create`.
@@ -139,7 +158,7 @@ var (
 
 func init() {
 	// Interspersed=true (pflag default) so flags may appear before OR after
-	// the positional preset token (e.g., `rk riff ship --count 3`). The
+	// the positional preset token (e.g., `rk riff discuss --count 3`). The
 	// `--` separator still terminates parsing so wt passthrough works.
 	riffCmd.Flags().SetInterspersed(true)
 
@@ -153,8 +172,15 @@ func init() {
 
 	riffCmd.Flags().StringVar(&riffLayoutFlag, "layout", "auto", layoutFlagUsage())
 	riffCmd.Flags().IntVarP(&riffCountFlag, "count", "N", 1, "Spawn N worktree/window pairs in parallel (N >= 1)")
-	riffCmd.Flags().StringVar(&riffPresetFlag, "preset", "", "Named preset from fab/project/config.yaml (riff.presets.<name>)")
-	riffCmd.Flags().BoolVar(&riffListPresetsFlg, "list-presets", false, "List defined presets and exit")
+	riffCmd.Flags().StringVar(&riffRiffPresetFlag, "riff-preset", "", "Named riff preset from run-kit's riff_presets (built-ins: discuss, incognito, blank)")
+	riffCmd.Flags().StringVar(&riffAgentPresetFlag, "agent-preset", "", "Agent preset for this spawn (a gig preset name, or 'none'); recorded on the new tab; default: the session's, then the server's agent preset")
+	riffCmd.Flags().BoolVar(&riffListRiffPresetsFlag, "list-riff-presets", false, "List defined riff presets and exit")
+	riffCmd.Flags().StringVar(&riffLegacyPresetFlag, "preset", "", "Deprecated spelling of --riff-preset")
+	riffCmd.Flags().BoolVar(&riffLegacyListPresetsFlag, "list-presets", false, "Deprecated spelling of --list-riff-presets")
+	// MarkDeprecated also hides the flag from help; pflag prints the notice to
+	// the flag set's output, which runRiffWithExitCode points at stderr.
+	_ = riffCmd.Flags().MarkDeprecated("preset", "use --riff-preset")
+	_ = riffCmd.Flags().MarkDeprecated("list-presets", "use --list-riff-presets")
 	riffCmd.Flags().StringVarP(&riffServerFlag, "server", "L", "", "Address the named tmux server (no $TMUX required; with --session unset and no $TMUX the window lands in the server's current session)")
 	riffCmd.Flags().StringVar(&riffSessionFlag, "session", "", "Session the window is created in (=S exact form, e.g. --session =work)")
 	riffCmd.Flags().StringVar(&riffRepoFlag, "repo", "", "Repo to spawn from (absolute or cwd-relative; must be the git toplevel; default: the process cwd's repo)")
@@ -182,14 +208,23 @@ func runRiffWithExitCode(cmd *cobra.Command, args []string) error {
 	riffPaneSpecs = nil
 	riffLayoutFlag = "auto"
 	riffCountFlag = 1
-	riffPresetFlag = ""
-	riffListPresetsFlg = false
+	riffRiffPresetFlag = ""
+	riffAgentPresetFlag = ""
+	riffListRiffPresetsFlag = false
+	riffLegacyPresetFlag = ""
+	riffLegacyListPresetsFlag = false
 	riffServerFlag = ""
 	riffSessionFlag = ""
 	riffRepoFlag = ""
 	riffJSONFlag = false
 
 	rewritten := rewritePaneSpaceForm(args)
+
+	// pflag's Parse drops the "--" separator from Args(), so the boundary must
+	// be captured here: only the head is flag-parsed and preset-resolved; the
+	// tail forwards to `wt create` verbatim — a preset-named token after "--"
+	// (`rk riff -- discuss`) is a wt argument, never the positional preset.
+	riffArgv, wtArgv := splitAtSeparator(rewritten)
 
 	for _, tok := range rewritten {
 		if tok == "-h" || tok == "--help" {
@@ -210,10 +245,14 @@ func runRiffWithExitCode(cmd *cobra.Command, args []string) error {
 	// (*riff.ExitCodeError, from runRiff) is still printed here and os.Exited with
 	// its own class code (1/2/3) — that path owns its bare-message stderr and is
 	// unchanged.
-	if parseErr := cmd.Flags().Parse(rewritten); parseErr != nil {
+	cmd.Flags().SetOutput(cmd.ErrOrStderr())
+	if parseErr := cmd.Flags().Parse(riffArgv); parseErr != nil {
 		return usageError(parseErr)
 	}
-	err := runRiff(cmd, cmd.Flags().Args())
+	if mergeErr := mergeLegacyRiffPresetFlags(); mergeErr != nil {
+		return usageError(mergeErr)
+	}
+	err := runRiff(cmd, cmd.Flags().Args(), wtArgv)
 	if err == nil {
 		return nil
 	}
@@ -229,26 +268,40 @@ func runRiffWithExitCode(cmd *cobra.Command, args []string) error {
 			newSink(cmd).JSONError(envelopeError{Code: code, Message: ece.Msg})
 		}
 		fmt.Fprintln(cmd.ErrOrStderr(), ece.Msg)
-		os.Exit(ece.Code)
+		exitRecorded(err, ece.Code)
 	}
 	return err
 }
 
+// mergeLegacyRiffPresetFlags folds the deprecated --preset / --list-presets
+// values into the --riff-preset / --list-riff-presets variables. Two different
+// non-empty values are a usage error; equal values are accepted.
+func mergeLegacyRiffPresetFlags() error {
+	if riffLegacyPresetFlag != "" {
+		if riffRiffPresetFlag != "" && riffRiffPresetFlag != riffLegacyPresetFlag {
+			return fmt.Errorf("--preset %q and --riff-preset %q disagree (--preset is deprecated; use --riff-preset)", riffLegacyPresetFlag, riffRiffPresetFlag)
+		}
+		riffRiffPresetFlag = riffLegacyPresetFlag
+	}
+	riffListRiffPresetsFlag = riffListRiffPresetsFlag || riffLegacyListPresetsFlag
+	return nil
+}
+
 // runRiff orchestrates the CLI flow:
 //  0. Targeting flags (-L/--session/--repo) — pure validation, no subprocess
-//  1. --list-presets short-circuit (before any other work — never side-effects)
-//  2. Preconditions ($TMUX set unless -L names the server, wt on PATH)
+//  1. --list-riff-presets short-circuit (before any other work — never side-effects)
+//  2. Preconditions ($TMUX set unless -L names the server, wt on PATH, repo root resolved)
 //  3. Signal wrap on root context
-//  4. Layout / count / preset-conflict validation (fail-fast, no subprocess)
+//  4. Layout / count / riff-preset-conflict validation (fail-fast, no subprocess)
 //  5. Launcher resolution (engine helper, rooted at the repo root)
-//  6. Preset resolution (positional or --preset)
-//  7. Effective spec assembly (engine helper)
+//  6. Riff-preset resolution (positional or --riff-preset; args are pre-"--" only)
+//  7. Effective spec assembly (engine helper; wtArgs forward to wt create)
 //  8. Dispatch to riff.Run (engine owns count==1 direct spawn + count≥2 fan-out)
-func runRiff(cmd *cobra.Command, args []string) error {
+func runRiff(cmd *cobra.Command, args, wtArgs []string) error {
 	// Step 0: targeting flags. --repo must name a git toplevel (it replaces the
-	// process-cwd derivation for wt create, launcher resolution, and preset
-	// reads — the MCP executor's cwd is not the repo); --session takes the =S
-	// exact form; -L is a validated server name.
+	// process-cwd derivation for wt create and launcher resolution — the MCP
+	// executor's cwd is not the repo); --session takes the =S exact form; -L is
+	// a validated server name.
 	repoRoot, err := riffRepoRoot()
 	if err != nil {
 		return err
@@ -270,17 +323,23 @@ func runRiff(cmd *cobra.Command, args []string) error {
 		session = name
 	}
 
-	// Step 1: --list-presets is a pure read + print. Must short-circuit BEFORE
-	// preconditions — a user outside tmux should still be able to list presets.
-	if riffListPresetsFlg {
-		presets := readPresetsForRepo(repoRoot)
-		return printPresets(presets, cmd.OutOrStdout(), repoRoot)
+	if riffAgentPresetFlag != "" {
+		if msg := validate.ValidateAgentPresetName(riffAgentPresetFlag); msg != "" {
+			return usageError(fmt.Errorf("--agent-preset: %s", msg))
+		}
 	}
 
-	// Step 2: preconditions (fast-fail order: $TMUX first, wt second). An
-	// explicit -L waives the $TMUX check (the daemon-invocable form — every
-	// tmux call is addressed with -L <name>).
-	if err := checkPreconditions(riffServerFlag); err != nil {
+	// Step 1: --list-riff-presets is a pure read + print. Must short-circuit
+	// BEFORE preconditions — a user outside tmux should still be able to list
+	// riff presets.
+	if riffListRiffPresetsFlag {
+		return printRiffPresets(settings.LoadRiffPresets(), cmd.OutOrStdout())
+	}
+
+	// Step 2: preconditions (fast-fail order: $TMUX, wt, git repo). An explicit
+	// -L waives the $TMUX check (the daemon-invocable form — every tmux call is
+	// addressed with -L <name>).
+	if err := checkPreconditions(riffServerFlag, repoRoot); err != nil {
 		return err
 	}
 
@@ -311,31 +370,43 @@ func runRiff(cmd *cobra.Command, args []string) error {
 		return &riff.ExitCodeError{Code: riff.ExitValidation, Msg: err.Error()}
 	}
 
-	// Step 5: agent resolution via the engine helper (rooted at the repo root
-	// so fab resolves this repo). An empty tier = the default tier (`fab
-	// agent -o yaml`), preserving today's CLI behavior — the per-tier picker is
-	// a web-UI-only affordance. Never errors — falls back to the default.
-	agent := riff.ResolveAgent(ctx, repoRoot, "")
+	// Step 4c: an explicit --agent-preset must name a preset gig lists in this
+	// repo (or "none") — checked before anything is created.
+	if err := checkRiffAgentPreset(ctx, repoRoot); err != nil {
+		return err
+	}
 
-	// Step 6: preset resolution.
-	presets := readPresetsForRepo(repoRoot)
+	// Step 5: agent resolution via the engine helper (rooted at the repo root
+	// so gig names the session after this repo). The role is `session` — the
+	// per-role picker is a web-UI-only affordance. The agent preset is resolved
+	// once — explicit pick, else the current session's option, else the
+	// server's — and reaches gig as --preset. Never errors — falls back to the
+	// default.
+	agentPreset := riffResolveAgentPresetFn(ctx, riffAgentPresetFlag, riffServerFlag, session, tmux.OriginalTMUX)
+	agent := riff.ResolveAgent(ctx, repoRoot, riff.DefaultRole, agentPreset)
+
+	// Step 6: riff-preset resolution against run-kit's riff_presets (built-ins +
+	// user) — not repo-scoped.
+	available := settings.RiffPresetMap(settings.LoadRiffPresets())
 	positional := ""
 	if len(args) > 0 {
 		positional = args[0]
 	}
-	preset, remaining, err := riff.ResolveActivePreset(args, positional, riffPresetFlag, presets)
+	preset, remaining, err := riff.ResolveActiveRiffPreset(args, positional, riffRiffPresetFlag, available)
 	if err != nil {
 		return &riff.ExitCodeError{Code: riff.ExitValidation, Msg: err.Error()}
 	}
 
 	// Step 7: effective spec (engine helper). cobra's Changed() tells us whether
-	// --layout was explicitly set — the signal to override a preset layout.
+	// --layout was explicitly set. The wt passthrough is the positionals left
+	// after preset consumption plus the verbatim post-"--" tokens.
 	layoutExplicit := cmd.Flags().Changed("layout")
-	spec, err := riff.ResolveEffectiveSpec(riffPaneSpecs, layoutExplicit, canonicalLayout, riffCountFlag, preset, remaining)
+	spec, err := riff.ResolveEffectiveSpec(riffPaneSpecs, layoutExplicit, canonicalLayout, riffCountFlag, preset, append(remaining, wtArgs...))
 	if err != nil {
 		return err
 	}
 	spec.Launcher = agent.Launcher
+	spec.AgentPreset = riffAgentPresetFlag
 	// Empty server label → target the user's current tmux server via the
 	// restored $TMUX (captured before internal/tmux's init() stripped it); an
 	// explicit -L targets that server with the -L argv prefix.
@@ -356,6 +427,24 @@ func runRiff(cmd *cobra.Command, args []string) error {
 	}
 	if riffJSONFlag {
 		printRiffReceipts(cmd, receipts)
+	}
+	return nil
+}
+
+// riffResolveAgentPresetFn is the tmux ladder seam behind --agent-preset (tests
+// stub it).
+var riffResolveAgentPresetFn = riff.ResolveAgentPreset
+
+// checkRiffAgentPreset validates an explicit --agent-preset against the preset
+// list gig resolves in repoRoot (the reserved "none" is always accepted). With
+// gig missing or unable to list, the check is skipped; an unknown name is
+// exit 2.
+func checkRiffAgentPreset(ctx context.Context, repoRoot string) error {
+	if riffAgentPresetFlag == "" {
+		return nil
+	}
+	if err := riff.CheckPickedPreset(ctx, riffAgentPresetFlag, repoRoot); err != nil {
+		return &riff.ExitCodeError{Code: riff.ExitValidation, Msg: "run-kit riff: " + err.Error()}
 	}
 	return nil
 }
@@ -390,8 +479,9 @@ func printRiffReceipts(cmd *cobra.Command, receipts []riff.SpawnReceipt) {
 
 // riffRepoRoot resolves the repo root: --repo (a cwd-relative or absolute path
 // that MUST be the git toplevel — a nested directory is a usage error) wins;
-// else the process-cwd derivation (empty tolerated, as before — the engine
-// then runs subprocesses in the inherited cwd).
+// else the process-cwd derivation. An empty result (cwd outside any repo) is
+// returned without error so --list-riff-presets still works there; checkPreconditions
+// rejects it before any subprocess runs.
 func riffRepoRoot() (string, error) {
 	if riffRepoFlag == "" {
 		repoRoot := ""
@@ -432,107 +522,57 @@ var riffCurrentSessionFn = func(ctx context.Context, server string) (string, err
 }
 
 // checkPreconditions validates the CLI-only preconditions: inside tmux (waived
-// when -L names the server explicitly) and wt on PATH — $TMUX first, wt
-// second; fast-fail on the first miss. internal/tmux's init() strips $TMUX; we
-// read the original via tmux.OriginalTMUX (captured pre-init).
-func checkPreconditions(server string) error {
+// when -L names the server explicitly), wt on PATH, and a resolved repo root
+// (wt create fails outside a git repo with an opaque exit 3) — in that order,
+// fast-fail on the first miss. internal/tmux's init() strips $TMUX; we read the
+// original via tmux.OriginalTMUX (captured pre-init).
+func checkPreconditions(server, repoRoot string) error {
 	if server == "" && tmux.OriginalTMUX == "" {
 		return &riff.ExitCodeError{Code: riff.ExitPrecondition, Msg: "run-kit riff: not inside a tmux session ($TMUX unset) — start tmux first (or pass -L <server> to address a server by name)"}
 	}
 	if _, err := exec.LookPath("wt"); err != nil {
 		return &riff.ExitCodeError{Code: riff.ExitPrecondition, Msg: "run-kit riff: wt not found on PATH (required companion tool — see https://github.com/sahil87/wt)"}
 	}
+	if repoRoot == "" {
+		return &riff.ExitCodeError{Code: riff.ExitPrecondition, Msg: "run-kit riff: not inside a git repository — cd into a repo or pass --repo <path>"}
+	}
 	return nil
 }
 
-// readPresetsForRepo returns the presets map from fab/project/config.yaml at
-// the given repo root ("" → the process cwd's repo, the pre---repo path).
-// Returns an empty map on any failure (matching fabconfig's silent-best-effort
-// posture).
-func readPresetsForRepo(repoRoot string) map[string]fabconfig.Preset {
-	if repoRoot == "" {
-		cwd, err := os.Getwd()
-		if err != nil {
-			return map[string]fabconfig.Preset{}
-		}
-		repoRoot = config.FindGitRoot(cwd)
-	}
-	if repoRoot == "" {
-		return map[string]fabconfig.Preset{}
-	}
-	return fabconfig.ReadPresets(repoRoot)
-}
-
-// readPresetsOrderedForRepo is readPresetsForRepo but preserves YAML source
-// order. Used by printPresets for deterministic --list-presets output.
-func readPresetsOrderedForRepo(repoRoot string) []fabconfig.PresetEntry {
-	if repoRoot == "" {
-		cwd, err := os.Getwd()
-		if err != nil {
-			return nil
-		}
-		repoRoot = config.FindGitRoot(cwd)
-	}
-	if repoRoot == "" {
-		return nil
-	}
-	return fabconfig.ReadPresetsOrdered(repoRoot)
-}
-
-// printPresets writes the presets map to out as indented YAML-like plain text,
-// in YAML source order (via readPresetsOrderedForRepo). Empty map → a single
-// "no presets defined" line. Returns nil on all paths.
-func printPresets(presets map[string]fabconfig.Preset, out io.Writer, repoRoot string) error {
-	ordered := readPresetsOrderedForRepo(repoRoot)
-	// If ordered is empty but presets is non-empty, the map was supplied by a
-	// test (bypassing disk). Fall back to sorted keys for deterministic output.
-	if len(ordered) == 0 && len(presets) > 0 {
-		names := make([]string, 0, len(presets))
-		for k := range presets {
-			names = append(names, k)
-		}
-		sort.Strings(names)
-		for _, n := range names {
-			ordered = append(ordered, fabconfig.PresetEntry{Name: n, Preset: presets[n]})
-		}
-	}
-	if len(ordered) == 0 {
-		fmt.Fprintln(out, "No presets defined in fab/project/config.yaml")
-		return nil
-	}
-	for i, entry := range ordered {
+// printRiffPresets writes the merged riff-preset list (built-ins + user, in
+// RiffPresets order) to out as indented plain text: one `name:` block per preset — suffixed
+// ` (built-in)`, or ` (built-in, overridden)` when the user's value replaced the
+// built-in's — with its single skill pane (`""` for the bare launcher). The
+// list is never empty (the built-ins always exist). Returns nil on all paths.
+func printRiffPresets(presets []settings.RiffPreset, out io.Writer) error {
+	for i, p := range presets {
 		if i > 0 {
 			fmt.Fprintln(out)
 		}
-		fmt.Fprintf(out, "%s:\n", entry.Name)
-		layout := entry.Preset.Layout
-		if layout == "" {
-			layout = "(default: auto)"
+		marker := ""
+		if p.BuiltIn {
+			marker = " (built-in)"
+			if skill, ok := builtinRiffPresetSkill(p.Name); ok && skill != p.Skill {
+				marker = " (built-in, overridden)"
+			}
 		}
-		fmt.Fprintf(out, "  layout: %s\n", layout)
+		fmt.Fprintf(out, "%s:%s\n", p.Name, marker)
 		fmt.Fprintln(out, "  panes:")
-		if len(entry.Preset.Panes) == 0 {
-			fmt.Fprintln(out, "    (none)")
-		} else {
-			for _, p := range entry.Preset.Panes {
-				switch p.Kind {
-				case fabconfig.PaneKindSkill:
-					fmt.Fprintf(out, "    - skill: %s\n", quoteIfEmpty(p.Skill))
-				case fabconfig.PaneKindCmd:
-					fmt.Fprintf(out, "    - cmd: %s\n", quoteIfEmpty(p.Cmd))
-				}
-			}
-		}
-		fmt.Fprintln(out, "  wt_args:")
-		if len(entry.Preset.WtArgs) == 0 {
-			fmt.Fprintln(out, "    (none)")
-		} else {
-			for _, a := range entry.Preset.WtArgs {
-				fmt.Fprintf(out, "    - %s\n", a)
-			}
-		}
+		fmt.Fprintf(out, "    - skill: %s\n", quoteIfEmpty(p.Skill))
 	}
 	return nil
+}
+
+// builtinRiffPresetSkill returns the code-default skill for a built-in preset
+// name (ok=false for user-added names) — the reference an override is detected
+// against in printRiffPresets.
+func builtinRiffPresetSkill(name string) (string, bool) {
+	for _, b := range settings.BuiltinRiffPresets {
+		if b.Name == name {
+			return b.Skill, true
+		}
+	}
+	return "", false
 }
 
 // quoteIfEmpty renders an empty string as the literal "" so bare skill/cmd

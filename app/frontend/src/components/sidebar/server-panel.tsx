@@ -1,5 +1,4 @@
 import { useState, useCallback, useRef, useEffect } from "react";
-import { createPortal } from "react-dom";
 import { CollapsiblePanel } from "./collapsible-panel";
 import { LogoSpinner } from "@/components/logo-spinner";
 import { UNCOLORED_SELECTED_KEY, type RowTint } from "@/themes";
@@ -11,9 +10,11 @@ import { useServerReorder, type ServerTileDragProps } from "@/hooks/use-server-r
 import { useToast } from "@/components/toast";
 import { WaitingBadge } from "@/components/waiting-badge";
 import { FlairOverlay } from "@/components/flair-overlay";
-import { SwatchPopover } from "@/components/swatch-popover";
 import { useRowFlyout } from "./row-flyout-card";
-import { ServerCardContent, useAnchoredPopoverPos } from "./server-card";
+import { ServerCardContent } from "./server-card";
+import { AnchoredSwatchPopover } from "./anchored-popover";
+import { AgentPresetMarker } from "./agent-preset-card";
+import { AnchoredAgentPresetChooser } from "./agent-preset-chooser";
 
 type ServerPanelProps = {
   server: string;
@@ -30,7 +31,6 @@ type ServerPanelProps = {
   /** Contrast-adjusted full-saturation border color per color value. */
   rowBorders?: Map<string, string>;
   onSwitchServer: (name: string) => void;
-  onCreateServer: () => void;
   onRefreshServers: () => void;
   /** Server color write seam for the tile card's `Change color…` popover.
    *  Optional (the optional-handler gate): unwired ⇒ no color row. */
@@ -43,6 +43,9 @@ type ServerPanelProps = {
   /** Protect toggle for the tile card's switch row, called with the NEW
    *  state. */
   onToggleServerProtect?: (server: string, next: boolean) => void;
+  /** Clears a tile's stale agent preset (the card's Clear agent preset row). */
+  onClearServerAgentPreset?: (server: string) => void;
+  onSetServerAgentPreset?: (server: string, name: string | null) => void;
   /** Forwarded to CollapsiblePanel's corner affordance. When supplied, a corner
    *  element renders at the bottom-right of the drag handle and initiates a
    *  sidebar-width drag in addition to the panel's vertical resize. */
@@ -58,12 +61,13 @@ export function ServerPanel({
   rowTints,
   rowBorders,
   onSwitchServer,
-  onCreateServer,
   onRefreshServers,
   onServerColorChange,
   onCreateSession,
   onKillServer,
   onToggleServerProtect,
+  onClearServerAgentPreset,
+  onSetServerAgentPreset,
   onSidebarResizeStart,
 }: ServerPanelProps) {
   const [refreshing, setRefreshing] = useState(false);
@@ -119,21 +123,12 @@ export function ServerPanel({
 
   return (
     <CollapsiblePanel
-      title="Servers"
-      storageKey="runkit-panel-server"
+      title="Workspaces"
+      storageKey="hexokit-panel-server"
       defaultOpen={true}
       onToggle={handleToggle}
       headerRight={headerRight}
       contentClassName="px-1.5 sm:px-2 pt-1.5 pb-1.5"
-      headerAction={
-        <button
-          onClick={onCreateServer}
-          aria-label="New tmux server"
-          className="text-text-secondary hover:text-text-primary transition-colors text-[13px] px-1 min-w-[24px] min-h-[24px] coarse:min-w-[40px] coarse:min-h-[40px] -my-1 coarse:-my-3 flex items-center justify-center"
-        >
-          +
-        </button>
-      }
       resizable
       defaultHeight={50}
       minHeight={50}
@@ -141,13 +136,13 @@ export function ServerPanel({
       onCornerPointerDown={onSidebarResizeStart}
     >
       {servers.length === 0 ? (
-        <span className="block text-xs text-text-secondary py-1">No servers</span>
+        <span className="block text-xs text-text-secondary py-1">No workspaces</span>
       ) : (
         <div
           className="grid gap-1.5"
           style={gridStyle}
           role="listbox"
-          aria-label="Tmux servers"
+          aria-label="Workspaces"
         >
           {orderedServers.map((info) => {
             const { name, sessionCount, windowCount } = info;
@@ -196,6 +191,9 @@ export function ServerPanel({
                 onCreateSession={onCreateSession}
                 onKillServer={onKillServer}
                 onToggleServerProtect={onToggleServerProtect}
+                agentPreset={info.agent_preset}
+                onClearServerAgentPreset={onClearServerAgentPreset}
+                onSetServerAgentPreset={onSetServerAgentPreset}
               />
             );
           })}
@@ -248,6 +246,10 @@ type ServerTileProps = {
   onCreateSession?: (server: string) => void;
   onKillServer?: (name: string) => void;
   onToggleServerProtect?: (server: string, next: boolean) => void;
+  /** The workspace's agent preset and the seam that clears a stale one. */
+  agentPreset?: string;
+  onClearServerAgentPreset?: (server: string) => void;
+  onSetServerAgentPreset?: (server: string, name: string | null) => void;
 };
 
 function ServerTile({
@@ -274,6 +276,9 @@ function ServerTile({
   onCreateSession,
   onKillServer,
   onToggleServerProtect,
+  agentPreset,
+  onClearServerAgentPreset,
+  onSetServerAgentPreset,
 }: ServerTileProps) {
   // Body background follows the window-row convention:
   //   - Colored: tint.selected (active) or tint.base (not active)
@@ -282,7 +287,7 @@ function ServerTile({
   const bodyBg = isActive
     ? tint?.selected ?? uncoloredSelectedTint?.selected
     : tint?.base;
-  const uncoloredHoverClass = !tint && !isActive ? "hover:bg-bg-card/50" : "";
+  const uncoloredHoverClass = !tint && !isActive ? "hover:bg-bg-chrome-raised" : "";
   // De-emphasize infrastructure servers (daemon + test sockets) and external
   // servers alike: grey the name, not disabled. Hover/click/active-selection
   // stay unchanged so the tile remains fully attachable and never reads as
@@ -299,10 +304,10 @@ function ServerTile({
   // suppresses the card (popover-over-card precedence).
   const coarse = useCoarsePointer();
   const [showColorPicker, setShowColorPicker] = useState(false);
+  const [showPresetChooser, setShowPresetChooser] = useState(false);
   const tileAnchorRef = useRef<HTMLElement | null>(null);
-  const popoverPos = useAnchoredPopoverPos(showColorPicker, tileAnchorRef);
   const flyout = useRowFlyout({
-    suppressed: coarse || showColorPicker,
+    suppressed: coarse || showColorPicker || showPresetChooser,
     // Tiles sit in a multi-column grid, not full-bleed like rows: without the
     // edge anchor the card opens mid-panel over sibling tiles, and the pointer
     // path to it would hover-steal across them.
@@ -313,6 +318,12 @@ function ServerTile({
         sessionCount={sessionCount}
         external={isExternal}
         serverProtected={isProtected}
+        agentPreset={agentPreset}
+        onClearAgentPreset={onClearServerAgentPreset ? () => onClearServerAgentPreset(name) : undefined}
+        onAgentPresetAction={onSetServerAgentPreset ? () => {
+          close();
+          setShowPresetChooser(true);
+        } : undefined}
         onToggleProtect={
           onToggleServerProtect ? () => onToggleServerProtect(name, !isProtected) : undefined
         }
@@ -390,12 +401,12 @@ function ServerTile({
         />
         {/* Body */}
         <div className="px-1.5 pt-0.5 pb-1.5">
-          <div className={`text-[11px] leading-tight font-medium ${nameClass} whitespace-nowrap overflow-hidden text-ellipsis`}>
+          <div className={`flex min-w-0 items-center gap-1 text-[11px] leading-tight font-medium ${nameClass} whitespace-nowrap overflow-hidden text-ellipsis`}>
             {isProtected && (
               <span
                 role="img"
                 aria-label={`${name} is protected`}
-                className="inline-flex align-[-2px] mr-0.5"
+                className="inline-flex shrink-0 align-[-2px]"
                 data-testid={`shield-${name}`}
               >
                 <ShieldGlyph />
@@ -405,13 +416,13 @@ function ServerTile({
               <span
                 role="img"
                 aria-label={`${name} is external`}
-                className="inline-flex align-[-2px] mr-0.5"
+                className="inline-flex shrink-0 align-[-2px]"
                 data-testid={`external-${name}`}
               >
                 <ExternalGlyph />
               </span>
             )}
-            {name}
+            <span className={`min-w-0 flex-1 truncate ${nameClass}`}>{name}</span>
           </div>
           {/* Window count + waiting rollup (260708-4li7): a bare window-count
               number with the badge right-aligned on the same flex row — the
@@ -421,37 +432,43 @@ function ServerTile({
           {/* h-3.5 reserves the badge's full height even when no badge renders:
               the pill is taller than the count text, so without the reserve the
               tile (and its whole grid row) would jump in height every time an
-              agent starts/stops waiting. */}
-          <div className="flex h-3.5 items-center justify-between mt-0.5">
-            <div className="text-[10px] leading-tight text-text-secondary">
+              agent starts/stops waiting. The own-preset chip rides this row,
+              not the name line: the name line also carries the protected and
+              external glyphs, which leave no room for a chip in a 72px tile. */}
+          <div className="flex h-3.5 min-w-0 items-center gap-1 mt-0.5">
+            <div className="shrink-0 text-[10px] leading-tight text-text-secondary">
               {windowCount}
             </div>
-            <WaitingBadge count={waitingCount} />
+            <AgentPresetMarker name={agentPreset} tile />
+            <span className="ml-auto flex shrink-0 items-center">
+              <WaitingBadge count={waitingCount} />
+            </span>
           </div>
         </div>
       </button>
       {/* The tile-anchored color popover — portalled to body so it escapes
           the panel's overflow clip, positioned by the shared flip heuristic.
           Opened ONLY from the card's Change color… row. */}
-      {showColorPicker && onServerColorChange && popoverPos && createPortal(
-        <div
-          style={{
-            position: "fixed",
-            top: popoverPos.top,
-            right: popoverPos.right,
-            zIndex: 100,
-          }}
-        >
-          <SwatchPopover
-            selectedColor={color}
-            rowName={name}
-            // Selection does NOT close (the picker's dismissal contract).
-            onSelect={(c) => onServerColorChange(name, c)}
-            onClose={() => setShowColorPicker(false)}
-          />
-        </div>,
-        document.body,
+      {showColorPicker && onServerColorChange && (
+        <AnchoredSwatchPopover
+          anchorRef={tileAnchorRef}
+          selectedColor={color}
+          rowName={name}
+          // Selection does NOT close (the picker's dismissal contract).
+          onSelect={(c) => onServerColorChange(name, c)}
+          onClose={() => setShowColorPicker(false)}
+        />
       )}
+      <AnchoredAgentPresetChooser
+        open={showPresetChooser && Boolean(onSetServerAgentPreset)}
+        kind="Workspace"
+        entityName={name}
+        own={agentPreset}
+        server={name}
+        anchorRef={tileAnchorRef}
+        onPick={(value) => onSetServerAgentPreset?.(name, value)}
+        onClose={() => setShowPresetChooser(false)}
+      />
       {/* The server card — portalled to document.body, mounted ONLY while
           open (the shared shell's perf contract). */}
       {flyout.card}

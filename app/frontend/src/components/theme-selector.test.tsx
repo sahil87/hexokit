@@ -3,6 +3,7 @@ import { render, screen, fireEvent, cleanup, act } from "@testing-library/react"
 import { ThemeProvider } from "@/contexts/theme-context";
 import { ThemeSelector } from "./theme-selector";
 import { THEMES, getThemeById, deriveUIColors } from "@/themes";
+import { _resetForTests as resetOverlayPresence, count as overlayCount } from "@/lib/overlay-presence";
 
 // Mock the API client module so we don't make real HTTP calls in tests
 vi.mock("@/api/client", () => ({
@@ -84,6 +85,16 @@ describe("ThemeSelector", () => {
     expect(screen.getByPlaceholderText("Search themes...")).toHaveFocus();
   });
 
+  it("registers as a modal overlay while open and releases on Escape", () => {
+    resetOverlayPresence();
+    renderWithProvider();
+    expect(overlayCount("modal")).toBe(0);
+    openSelector();
+    expect(overlayCount("modal")).toBe(1);
+    fireEvent.keyDown(screen.getByPlaceholderText("Search themes..."), { key: "Escape" });
+    expect(overlayCount("modal")).toBe(0);
+  });
+
   it("shows all 20 themes", () => {
     renderWithProvider();
     openSelector();
@@ -142,8 +153,8 @@ describe("ThemeSelector", () => {
     fireEvent.keyDown(input, { key: "Enter" });
 
     // Preference is the theme ID, per-mode dark slot also updated
-    expect(localStorage.getItem("runkit-theme")).toBe("dracula");
-    expect(localStorage.getItem("runkit-theme-dark")).toBe("dracula");
+    expect(localStorage.getItem("hexokit-theme")).toBe("dracula");
+    expect(localStorage.getItem("hexokit-theme-dark")).toBe("dracula");
     expect(screen.queryByPlaceholderText("Search themes...")).not.toBeInTheDocument();
   });
 
@@ -161,8 +172,8 @@ describe("ThemeSelector", () => {
     const lightThemes = THEMES.filter((t) => t.category === "light");
     const flatThemes = [...darkThemes, ...lightThemes];
     const lastTheme = flatThemes[flatThemes.length - 1];
-    expect(localStorage.getItem("runkit-theme")).toBe(lastTheme.id);
-    const storageKey = lastTheme.category === "dark" ? "runkit-theme-dark" : "runkit-theme-light";
+    expect(localStorage.getItem("hexokit-theme")).toBe(lastTheme.id);
+    const storageKey = lastTheme.category === "dark" ? "hexokit-theme-dark" : "hexokit-theme-light";
     expect(localStorage.getItem(storageKey)).toBe(lastTheme.id);
   });
 

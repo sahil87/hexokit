@@ -17,11 +17,15 @@ import {
   autoUpdate,
 } from "@floating-ui/react";
 import { PinIcon } from "@/components/pin-icon";
-import { CloseIcon, PaletteIcon } from "./icons";
+import { LogoSpinner } from "@/components/logo-spinner";
+import type { ForkWhere } from "@/api/client";
+import { BringBackIcon, CloseIcon, PaletteIcon, PopOutIcon } from "./icons";
 import { getFabParts, getOperatorParts, getPrSegments } from "./registers";
 import type { OperatorLoopFacts } from "./registers";
+import { FAB_STATE_COLORS } from "@/components/pr-status-model";
 import { PopupTitleBar, PopupTitleBarSecondary, notchFill } from "./popup-title-bar";
 import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
+import { useAgentPresetList } from "@/hooks/use-agent-preset-list";
 import { formatDuration } from "@/lib/format";
 import type { WindowInfo } from "@/types";
 
@@ -94,7 +98,7 @@ export const FLYOUT_WARM_WINDOW_MS = 500;
  * (Migrated verbatim from the retired status-dot-tip.tsx.)
  */
 export const STATUS_DOT_DOCS_URL =
-  "https://github.com/sahil87/run-kit/blob/main/docs/site/status-dot.md";
+  "https://github.com/sahil87/hexokit/blob/main/docs/site/status-dot.md";
 
 // ── Shared warm-window / single-open coordination ──────────────────────────
 //
@@ -403,37 +407,32 @@ export function NoteLine({ win }: { win: WindowInfo }) {
   );
 }
 
-/**
- * Provider whose conversations can be forked. The fork mechanism is Claude
- * Code's `--resume <id> --fork-session`, so the affordance is gated on the same
- * `agentProvider` field the agent session identity carries — no new data
- * plumbing (the field already rides `/api/sessions` + SSE).
- */
-const FORKABLE_AGENT_PROVIDER = "claude";
-
 /** Tooltip/aria copy for the fork affordance. Names the SAME-DIRECTORY semantics
  *  explicitly — that is what distinguishes a fork (branch this conversation
  *  here) from the spawn dialog (a fresh agent, usually in a new worktree). */
 export const FORK_TOOLTIP = "Fork conversation — new tab, same directory";
 
-/** True when this window's conversation can be forked: it carries a reconciled
- *  claude agent session identity. An equality guard, not a cast — a `codex`
- *  window and a plain shell pane both fall through to false. */
+/** Tooltip/aria copy for the worktree fork: the same conversation fork, but the
+ *  new tab opens in a NEW worktree on a NEW branch started at the source's HEAD,
+ *  so the two agents never share a checkout. */
+export const FORK_WORKTREE_TOOLTIP = "Fork to new worktree — new tab, new worktree + branch";
+
+/** Fork support follows the window's reconciled conversation provider. */
 export function canForkWindow(win: WindowInfo): boolean {
-  return win.agentProvider === FORKABLE_AGENT_PROVIDER;
+  return win.agentProvider === "claude" || win.agentProvider === "codex";
 }
 
-/**
- * The derived availability rule for the window-scoped operator-request
- * affordance (Fix tab name — 260822-fih1) — degrade to
- * ABSENT, never disabled: the row renders only when (a) the server has an
- * operator window, (b) the subject window's reconciled agent identity resolves
- * to a readable conversation (the server-derived `conversationAvailable`
- * capability — an identity-only provider never advertises an action that would
- * predictably 404), and (c) the subject is not itself the operator. All three
- * facts already ride the sessions payload. */
+/** Availability for transcript-backed operator requests such as Annotate tab. */
 export function canRequestWindowOperatorAction(win: WindowInfo, hasOperator: boolean): boolean {
   return hasOperator && win.conversationAvailable === true && win.role !== "operator";
+}
+
+/** Fix tab name can use the agent pane when its transcript is unavailable. */
+export function canFixTabName(
+  win: Pick<WindowInfo, "agentProvider" | "agentState" | "agentPaneAvailable" | "role">,
+  hasOperator: boolean,
+): boolean {
+  return hasOperator && win.role !== "operator" && Boolean(win.agentPaneAvailable || win.agentProvider || win.agentState);
 }
 
 /** Shared geometry for the card's sectioned action rows: full-bleed inside
@@ -512,17 +511,30 @@ export function CardActionRow({
 }
 
 /**
- * The fork action row, with its own IN-FLIGHT state so the busy flag is
- * leaf-scoped (the card's render-performance discipline — only this row
- * re-renders while a fork is in flight).
+ * The card's two fork rows ("Fork conversation" and "Fork to new worktree")
+ * with ONE shared IN-FLIGHT state, kept in this leaf (the card's
+ * render-performance discipline — only these rows re-render while a fork is in
+ * flight).
  *
- * The guard is load-bearing, not cosmetic: `onFork` POSTs a mutating endpoint that
- * CREATES a tmux window, so N clicks would create N forks. Disabling until the
- * promise settles is the spawn dialog's `disabled={busy}` idiom; the busy state
+ * The guard is load-bearing, not cosmetic: each handler POSTs a mutating
+ * endpoint that CREATES a tmux window, so N clicks would create N forks.
+ * Sharing it means a fork in flight blocks BOTH rows. Disabling until the
+ * promise settles is the spawn dialog's `disabled={busy}` idiom; the state
  * clears on settle (success and error alike) so a failed fork stays retryable.
+ *
+ * Feedback: the clicked row swaps its fork glyph for the LogoSpinner and its
+ * hint for a progress phrase (the split button's icon swap + the update row's
+ * "updating…" idiom). The sidebar's placeholder row (useForkWindow) is what
+ * stays visible once the card closes.
  */
-function ForkActionRow({ onFork }: { onFork: () => Promise<void> }) {
-  const [busy, setBusy] = useState(false);
+function ForkActionRows({
+  onFork,
+  onForkWorktree,
+}: {
+  onFork?: () => Promise<void>;
+  onForkWorktree?: () => Promise<void>;
+}) {
+  const [inFlight, setInFlight] = useState<ForkWhere | null>(null);
   // The card unmounts when the flyout closes (and a successful fork navigates
   // away), so a settle after unmount is a real possibility — guard the setState.
   const mountedRef = useRef(true);
@@ -532,30 +544,102 @@ function ForkActionRow({ onFork }: { onFork: () => Promise<void> }) {
       mountedRef.current = false;
     };
   }, []);
+  const start = (where: ForkWhere, run: () => Promise<void>) => {
+    if (inFlight) return;
+    setInFlight(where);
+    void run().finally(() => {
+      if (mountedRef.current) setInFlight(null);
+    });
+  };
 
+  return (
+    <>
+      {onFork && (
+        <ForkActionRow
+          onClick={() => start("checkout", onFork)}
+          busy={inFlight === "checkout"}
+          disabled={inFlight !== null}
+          label="Fork conversation"
+          hint="new tab, same directory"
+          busyHint="forking…"
+          tooltip={FORK_TOOLTIP}
+          testid="row-flyout-fork-action"
+        />
+      )}
+      {onForkWorktree && (
+        <ForkActionRow
+          onClick={() => start("worktree", onForkWorktree)}
+          busy={inFlight === "worktree"}
+          disabled={inFlight !== null}
+          label="Fork to new worktree"
+          hint="new branch"
+          busyHint="creating worktree…"
+          tooltip={FORK_WORKTREE_TOOLTIP}
+          testid="row-flyout-fork-worktree-action"
+        />
+      )}
+    </>
+  );
+}
+
+function ForkActionRow({
+  onClick,
+  busy,
+  disabled,
+  label,
+  hint,
+  busyHint,
+  tooltip,
+  testid,
+}: {
+  onClick: () => void;
+  /** This row's fork is in flight: spinner glyph + progress hint. */
+  busy: boolean;
+  /** Any fork from this card is in flight. */
+  disabled: boolean;
+  label: string;
+  hint: string;
+  busyHint: string;
+  tooltip: string;
+  testid: string;
+}) {
   return (
     <button
       type="button"
       // stopPropagation so forking never also selects the underlying row (the
       // PR/docs links' idiom). The click is a no-op while a fork is in flight —
-      // `disabled` already blocks it, this is the belt to that braces.
+      // this guard covers the busy row, `disabled` the other; the parent's
+      // guard is the belt to those braces.
       onClick={(e) => {
         e.stopPropagation();
-        if (busy) return;
-        setBusy(true);
-        void onFork().finally(() => {
-          if (mountedRef.current) setBusy(false);
-        });
+        if (disabled) return;
+        onClick();
       }}
-      disabled={busy}
-      className={`${ACTION_ROW_CLASS} hover:text-text-primary hover:border-l-accent-green disabled:hover:border-l-transparent disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:text-text-secondary`}
-      aria-label={FORK_TOOLTIP}
-      title={FORK_TOOLTIP}
-      data-testid="row-flyout-fork-action"
+      // The busy row is aria-disabled, NOT natively disabled: it was just
+      // clicked, so it holds focus and sits under the pointer, and disabling
+      // it would drop focus to <body> — which the card's focus manager can
+      // read as focus leaving the card and close it, taking the spinner along.
+      disabled={disabled && !busy}
+      aria-disabled={busy || undefined}
+      aria-busy={busy || undefined}
+      // The busy row keeps full opacity so its spinner reads; only the OTHER
+      // fork row dims while it is blocked.
+      className={`${ACTION_ROW_CLASS} ${busy ? "cursor-progress" : "hover:text-text-primary hover:border-l-accent-green disabled:hover:border-l-transparent disabled:cursor-not-allowed disabled:hover:text-text-secondary disabled:opacity-40"}`}
+      aria-label={tooltip}
+      title={tooltip}
+      data-testid={testid}
     >
-      <ForkIcon />
-      <span className="shrink-0">Fork conversation</span>
-      <span className={ACTION_ROW_HINT_CLASS}>new tab, same directory</span>
+      {busy ? (
+        <span className="inline-flex shrink-0" data-testid="row-flyout-fork-spinner">
+          <LogoSpinner size={12} />
+        </span>
+      ) : (
+        <ForkIcon />
+      )}
+      <span className="shrink-0">{label}</span>
+      <span className={ACTION_ROW_HINT_CLASS} role={busy ? "status" : undefined}>
+        {busy ? busyHint : hint}
+      </span>
     </button>
   );
 }
@@ -566,14 +650,14 @@ function ForkActionRow({ onFork }: { onFork: () => Promise<void> }) {
  * POST (the backend derives every prompt fact server-side) and toasts the
  * outcome; the rename itself arrives later via the normal SSE derive tick, so
  * there is no spinner beyond the in-flight guard. The guard mirrors
- * ForkActionRow's: the POST is mutating, so N clicks must not fire N requests;
+ * ForkActionRows': the POST is mutating, so N clicks must not fire N requests;
  * the busy state clears on settle (success and error alike) so a rejected
  * request stays retryable.
  */
 function FixTabNameActionRow({ onFixTabName }: { onFixTabName: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   // The card unmounts when the flyout closes, so a settle after unmount is a
-  // real possibility — guard the setState (the ForkActionRow idiom).
+  // real possibility — guard the setState (the ForkActionRows idiom).
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -669,13 +753,20 @@ export function WindowFlyoutContent({
   win,
   onChangeColorAction,
   onFork,
+  onForkWorktree,
   onFixTabName,
   hasOperator = false,
+  onOpenInNewWindow,
+  onFocusPopout,
+  onBringBack,
   onPinAction,
   pinned = false,
   pinnedBoard,
   onKillAction,
   operator,
+  agentPresetScope,
+  agentPresetLine,
+  agentPresetRows,
 }: {
   win: WindowInfo;
   /** Open the row's combined Label picker (the card's `Change color…` row —
@@ -684,13 +775,26 @@ export function WindowFlyoutContent({
    *  color seam renders no row. */
   onChangeColorAction?: () => void;
   onFork?: () => Promise<void>;
+  /** Fork the conversation into a new worktree + branch. OPTIONAL, and gated
+   *  exactly like `onFork` (a forkable window AND a wired handler). */
+  onForkWorktree?: () => Promise<void>;
   /** Fire the operator-request seam for this window (fix-tab-name). OPTIONAL:
    *  a consumer wiring no seam renders no row. Renders only when the
-   *  availability rule holds (canRequestWindowOperatorAction). */
+   *  availability rule holds (canFixTabName). */
   onFixTabName?: () => Promise<void>;
   /** Whether the server has an operator window — availability input (a) for
    *  the Fix tab name row. */
   hasOperator?: boolean;
+  /** Pop the tab's terminal out into its own window (the card's Open in new
+   *  window row). OPTIONAL: the consumer passes it only while the terminal
+   *  is NOT popped out, and wires no seam where popouts are unavailable. */
+  onOpenInNewWindow?: () => void;
+  /** Focus the tab's live terminal popout (the popped state's Focus window
+   *  row). Passed only while the terminal is popped out. */
+  onFocusPopout?: () => void;
+  /** Close the tab's terminal popout and return the terminal to its tab (the
+   *  popped state's Bring back row). Passed only while popped out. */
+  onBringBack?: () => void;
   onPinAction?: () => void;
   pinned?: boolean;
   pinnedBoard?: string;
@@ -699,8 +803,21 @@ export function WindowFlyoutContent({
    *  last tick) — feeds the `opr` register only; undefined leaves the
    *  register's tick segment absent. */
   operator?: OperatorLoopFacts;
+  /** The (server, group) the tab's agent-preset card reads its list for. Set
+   *  with `agentPresetLine` / `agentPresetRows`, which the consumer builds from
+   *  the shared preset card components; the card shows them only while gig
+   *  lists presets, so a gig-less host renders no gap for them. */
+  agentPresetScope?: { server: string; session: string };
+  agentPresetLine?: ReactNode;
+  /** The `Agent preset…` row (and the tab's clear row), placed right after
+   *  `Change color…`. */
+  agentPresetRows?: ReactNode;
 }) {
-  const fabParts = getFabParts(win);
+  const presetAvailable =
+    (useAgentPresetList(agentPresetScope?.server, agentPresetScope?.session, agentPresetScope !== undefined)?.length ?? 0) > 0;
+  const showPresetLine = presetAvailable && Boolean(agentPresetLine);
+  const showPresetRows = presetAvailable && Boolean(agentPresetRows);
+  const fabParts = getFabParts(win, win.panes?.find((p) => p.isActive)?.gitBranch);
   const prSegments = getPrSegments(win);
   // The card holds no clock (the render-performance contract, same as
   // NoteLine): the `opr` tick age is as of this render frame.
@@ -718,16 +835,14 @@ export function WindowFlyoutContent({
   ));
   // Drives both the body block and the action list's `flush` spacing — they
   // must agree, or the card grows a gap with nothing in it.
-  const hasBody = Boolean(fabParts || prSegments || win.note || win.monitored || win.owner === "operator");
+  const hasBody = Boolean(fabParts || prSegments || win.note || win.monitored || win.owner === "operator" || showPresetLine);
   // The fork row keeps the DOUBLE gate: a forkable window AND a wired handler.
   // Derived as a narrowed handler (not a boolean) so the ForkActionRow call
   // site type-checks structurally instead of leaning on aliased-condition
   // narrowing, which a refactor could silently break.
   const forkHandler = canForkWindow(win) ? onFork : undefined;
-  // The Fix tab name row keeps the same double gate: the derived availability
-  // rule (operator present + subject agent session ref + not the operator's
-  // own row) AND a wired handler.
-  const fixNameHandler = canRequestWindowOperatorAction(win, hasOperator) ? onFixTabName : undefined;
+  const forkWorktreeHandler = canForkWindow(win) ? onForkWorktree : undefined;
+  const fixNameHandler = canFixTabName(win, hasOperator) ? onFixTabName : undefined;
 
   return (
     <>
@@ -765,9 +880,16 @@ export function WindowFlyoutContent({
           <NoteLine win={win} />
           {fabParts && (
             <>
+              {/* The displayState token renders in the fab hue vocabulary
+                  (FAB_STATE_COLORS); an unknown state gets no extra class. The
+                  slug rides a continuation line only when the branch does not
+                  already carry it (the slug is written once). */}
               <RegisterLine prefix="fab " testid="row-flyout-fab">
                 <span className="text-text-primary">
-                  {`${fabParts.id} · ${fabParts.stage}${fabParts.displayState ? ` · ${fabParts.displayState}` : ""}`}
+                  {`${fabParts.id} · ${fabParts.stage}`}
+                  {fabParts.displayState && (
+                    <span className={FAB_STATE_COLORS[fabParts.displayState] ?? ""}>{` · ${fabParts.displayState}`}</span>
+                  )}
                 </span>
               </RegisterLine>
               {fabParts.slug && (
@@ -843,18 +965,30 @@ export function WindowFlyoutContent({
               )}
             </>
           )}
+          {showPresetLine && agentPresetLine}
         </>
       )}
       {/* Sectioned action rows — the card's last block, rendered for ALL
           pointer types: the color/pin/kill home on coarse (where the in-row
           cluster is fine-pointer-only), additive + Tab-reachable on desktop
           (the FloatingFocusManager order). One row per action in a fixed
-          change-color → fork → fix-tab-name → pin → kill order
+          change-color → fork → fix-tab-name → popout → pin → kill order
           (Change color… is the FIRST
-          action row of every tier's card). Optional-handler idiom: a consumer
+          action row of every tier's card; Agent preset… follows it). The popout slot is Open in new
+          window, or — while the tab's terminal is popped out — Focus window +
+          Bring back. Optional-handler idiom: a consumer
           wiring no handler renders no row. All rows stopPropagation so an
           action never selects the underlying row (the PR-link/docs idiom). */}
-      {(onChangeColorAction || forkHandler || fixNameHandler || onPinAction || onKillAction) && (
+      {(onChangeColorAction ||
+        showPresetRows ||
+        forkHandler ||
+        forkWorktreeHandler ||
+        fixNameHandler ||
+        onOpenInNewWindow ||
+        onFocusPopout ||
+        onBringBack ||
+        onPinAction ||
+        onKillAction) && (
         <CardActionList flush={!hasBody}>
           {onChangeColorAction && (
             <CardActionRow
@@ -864,8 +998,38 @@ export function WindowFlyoutContent({
               onClick={onChangeColorAction}
             />
           )}
-          {forkHandler && <ForkActionRow onFork={forkHandler} />}
+          {showPresetRows && agentPresetRows}
+          {(forkHandler || forkWorktreeHandler) && (
+            <ForkActionRows onFork={forkHandler} onForkWorktree={forkWorktreeHandler} />
+          )}
           {fixNameHandler && <FixTabNameActionRow onFixTabName={fixNameHandler} />}
+          {onOpenInNewWindow && (
+            <CardActionRow
+              icon={<PopOutIcon />}
+              label="Open in new window"
+              hint="terminal"
+              testid="row-flyout-popout-action"
+              onClick={onOpenInNewWindow}
+            />
+          )}
+          {onFocusPopout && (
+            <CardActionRow
+              icon={<PopOutIcon />}
+              label="Focus window"
+              hint="popped out"
+              testid="row-flyout-popout-focus-action"
+              onClick={onFocusPopout}
+            />
+          )}
+          {onBringBack && (
+            <CardActionRow
+              icon={<BringBackIcon />}
+              label="Bring back"
+              hint="closes the window"
+              testid="row-flyout-popout-bring-back-action"
+              onClick={onBringBack}
+            />
+          )}
           {onPinAction && (
             <CardActionRow
               icon={<PinIcon filled={pinned} />}
@@ -966,7 +1130,7 @@ type RowFlyout = {
  *  flyout consumer inside this `<nav>`). Resolved per positioning pass via
  *  `closest()` from the reference node; a reference outside it falls back to
  *  its own rect (today's geometry). */
-export const EDGE_ANCHOR_CONTAINER_SELECTOR = 'nav[aria-label="Sessions"]';
+export const EDGE_ANCHOR_CONTAINER_SELECTOR = 'nav[aria-label="Groups"]';
 
 /** floating-ui virtual position reference for `edgeAnchor`: the reference
  *  node's y-band at the sidebar container's right x (degenerate width-0 rect —

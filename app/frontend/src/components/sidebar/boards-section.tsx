@@ -3,6 +3,10 @@ import { useNavigate } from "@tanstack/react-router";
 import { useBoards } from "@/hooks/use-boards";
 import { useBoardListReorder } from "@/hooks/use-board-list-reorder";
 import { usePinActions } from "@/hooks/use-pin-actions";
+import { pinWindow } from "@/api/boards";
+import { writeLastPinnedBoard } from "@/lib/last-pinned-board";
+import { parseDragSelectionKeys } from "@/lib/selection";
+import { batchToast, executeSelectionBatch } from "@/lib/palette/selection";
 import { useActiveBoardName } from "@/hooks/use-active-board";
 import { useToast } from "@/components/toast";
 import { PinIcon } from "@/components/pin-icon";
@@ -19,15 +23,16 @@ export const WINDOW_DRAG_MIME = "application/x-window-drag";
  * BoardsSection renders the cross-server boards list at the top of the
  * sidebar. Visibility:
  *   - Always visible (regardless of route or board count). When zero boards
- *     exist, the body shows a `Pin a window to start a board` hint instead
+ *     exist, the body shows a `Pin a tab to start a board` hint instead
  *     of board rows.
  *
  * Click a row → navigate to /board/<name>. Rows are also drag-to-pin drop
  * targets: a window-row drag (WINDOW_DRAG_MIME) hovered over a row gets a copy
- * cursor + drop-target ring, and dropping pins the window to that board via
- * the shared usePinActions.pin (toast + last-used persistence + SSE reconcile
- * inherited unchanged). The two drag species dispatch by MIME, so the
- * board-list reorder handlers are untouched fall-through paths.
+ * cursor + drop-target ring. Single-window drops use usePinActions.pin; set
+ * drops pin each key sequentially with one aggregate toast. Both preserve
+ * last-used-board persistence and SSE reconciliation. The two drag species
+ * dispatch by MIME, so the board-list reorder handlers are untouched
+ * fall-through paths.
  *
  * Self-contained via hooks — no props needed; safe to render inside
  * SessionProvider since useBoards() fetches /api/boards directly (cross-server,
@@ -58,7 +63,7 @@ export function BoardsSection() {
   return (
     <CollapsiblePanel
       title="Boards"
-      storageKey="runkit-panel-boards"
+      storageKey="hexokit-panel-boards"
       // Default open once boards exist so a fresh pin surfaces where it landed.
       // useLocalStorageBoolean only consults this default when no stored key
       // exists and resyncs on default change, so the panel opens live when the
@@ -76,7 +81,7 @@ export function BoardsSection() {
     >
       {isHintMode ? (
         <div className="pl-5 pr-2 py-2 text-xs text-text-secondary">
-          Pin a window to start a board
+          Pin a tab to start a board
         </div>
       ) : (
         <ul className="flex flex-col">
@@ -138,6 +143,21 @@ export function BoardsSection() {
                       "windowId" in parsed &&
                       typeof parsed.windowId === "string"
                     ) {
+                      const keys = parseDragSelectionKeys("keys" in parsed ? parsed.keys : undefined);
+                      if (keys !== null) {
+                        void executeSelectionBatch(keys, ({ server, windowId }) =>
+                          pinWindow(server, windowId, b.name),
+                        ).then((result) => {
+                          if (result.failedKeys.length < keys.length) writeLastPinnedBoard(b.name);
+                          const { message, failed } = batchToast(
+                            { success: "Pinned", failure: "Pinned", noun: "tab", qualifier: ` to ${b.name}` },
+                            keys.length,
+                            result,
+                          );
+                          addToast(message, failed ? "error" : undefined);
+                        });
+                        return;
+                      }
                       pin(parsed.server, parsed.windowId, b.name);
                     }
                   }}
@@ -145,8 +165,8 @@ export function BoardsSection() {
                   aria-current={isActive ? "page" : undefined}
                   className={`w-full flex items-center justify-between gap-2 pl-5 pr-2 py-px text-left transition-colors min-h-[24px] coarse:min-h-[36px] ${
                     isActive
-                      ? "bg-bg-card text-text-primary font-medium"
-                      : "text-text-secondary hover:text-text-primary hover:bg-bg-card/50"
+                      ? "bg-bg-chrome-raised text-text-primary font-medium"
+                      : "text-text-secondary hover:text-text-primary hover:bg-bg-chrome-raised"
                   }${isDragSource ? " opacity-50" : ""}`}
                   // Drop-target ring mirrors the session cross-move highlight
                   // in session-row.tsx (isSessionDropTarget).

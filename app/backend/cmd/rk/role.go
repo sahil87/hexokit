@@ -21,9 +21,9 @@ import (
 // tmux.ClearWindowRoleExcept helper — the same enforcement the window-options
 // POST handler applies; never trusted to clients).
 //
-// The primary consumer is an agent marking itself (the fab-kit /fab-operator
-// skill's fail-silent `rk role operator` self-mark, fab-kit backlog [swun]) —
-// the fail-silent contract belongs to the CALLER, so this command hard-errors
+// The primary consumer is an agent marking itself (an operator chat skill's
+// fail-silent `rk role operator` self-mark) — the fail-silent contract
+// belongs to the CALLER, so this command hard-errors
 // outside tmux — and equally when $TMUX yields no socket to target: an
 // explicitly typed command that no-ops silently, or writes to a guessed server,
 // would be confusing (unlike `rk agent hook`, which harness hooks invoke
@@ -79,9 +79,9 @@ var (
 )
 
 // roleActions maps the CLI token to the @rk_win_role value it writes ("" = unset).
-var roleActions = map[string]string{
-	"operator": "operator",
-	"clear":    "",
+var roleActions = map[string]validate.Role{
+	"operator": validate.RoleOperator,
+	"clear":    validate.RoleNone,
 }
 
 // runRole is the testable core: guard on $TMUX_PANE, resolve the token to a
@@ -91,11 +91,6 @@ func runRole(cmd *cobra.Command, token string) error {
 	value, ok := roleActions[token]
 	if !ok {
 		return fmt.Errorf("unknown role action %q: want operator|clear", token)
-	}
-	// Validate the value before any tmux call (R1) — by construction here, but
-	// the closed set is the single rule every writer routes through.
-	if errMsg := validate.ValidateRoleValue(value); errMsg != "" {
-		return fmt.Errorf("%s", errMsg)
 	}
 
 	pane := os.Getenv("TMUX_PANE")
@@ -133,7 +128,7 @@ func runRole(cmd *cobra.Command, token string) error {
 		return fmt.Errorf("resolve current window: %s", errMsg)
 	}
 
-	if value != "" {
+	if value != validate.RoleNone {
 		if err := stampOperatorRole(ctx, prefix, windowID); err != nil {
 			return err
 		}
@@ -149,7 +144,7 @@ func runRole(cmd *cobra.Command, token string) error {
 	}
 
 	sink := newSink(cmd)
-	if value != "" {
+	if value != validate.RoleNone {
 		sink.Dataf("%s role=%s\n", windowID, value)
 	} else {
 		sink.Dataf("%s role cleared\n", windowID)
@@ -171,7 +166,7 @@ func stampOperatorRole(ctx context.Context, prefix []string, windowID string) er
 	if err != nil {
 		return fmt.Errorf("clear prior operator: %w", err)
 	}
-	if err := roleRunFn(ctx, append(prefix, "set-option", "-w", "-t", windowID, tmux.RoleOption, roleActions["operator"])); err != nil {
+	if err := roleRunFn(ctx, append(prefix, tmux.WindowOptionOpsArgv(windowID, []tmux.WindowOptionOp{tmux.RoleOp(roleActions["operator"])})...)); err != nil {
 		return fmt.Errorf("set %s: %w", tmux.RoleOption, err)
 	}
 	for _, id := range displaced {

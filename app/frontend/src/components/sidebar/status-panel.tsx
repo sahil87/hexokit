@@ -8,14 +8,22 @@ import { StarTwinkle } from "@/components/star-twinkle";
 import { CollapsiblePanel } from "./collapsible-panel";
 import { ICON_CLASS } from "./icons";
 import { COPY_FEEDBACK_MS, useCopyFeedback } from "@/hooks/use-copy-feedback";
-import { abbreviateHomePath, parseFabChange } from "@/lib/format";
-import { getOutputLine, getAgentLine, getFabLine, getOperatorParts, getPrSegments } from "./registers";
-import type { OperatorLoopFacts } from "./registers";
+import { abbreviateHomePath } from "@/lib/format";
+import { getOutputLine, getAgentLine, getFabParts, getOperatorParts, getPrParts, getTmxLabel, splitDatePrefix } from "./registers";
+import type { OperatorLoopFacts, PrSegment } from "./registers";
+import { FAB_STATE_COLORS } from "@/components/pr-status-model";
 import { StatusDot } from "@/components/status-dot";
 import { Tip } from "@/components/tip";
 import type { WindowInfo } from "@/types";
 
 type CopyableRowKey = "tmx" | "cwd" | "git" | "fab" | "pr";
+
+/** localStorage key + default of the PANE panel's collapsed/expanded state
+ *  (CollapsiblePanel's `storageKey`). Exported because the status bar's yield
+ *  rule subscribes to the same boolean: the panel is "on screen" only while
+ *  expanded, so a collapsed panel hands the window cluster back to the bar. */
+export const PANE_PANEL_OPEN_STORAGE_KEY = "hexokit-panel-window";
+export const PANE_PANEL_DEFAULT_OPEN = true;
 
 // How long the post-completion / throttled "checkmark" shows before reverting to
 // the idle refresh icon — the copy rows' feedback cadence, shared so the two
@@ -41,29 +49,21 @@ type WindowPanelProps = {
   operator?: OperatorLoopFacts;
 };
 
-/** Shorten an absolute path by replacing $HOME with ~ and truncating deep paths */
-function shortenPath(cwd: string): string {
-  const path = abbreviateHomePath(cwd);
-
-  // Truncation — keep last 2 segments if more than 2
-  let segments: string[];
-  if (path.startsWith("~/")) {
-    segments = path.slice(2).split("/").filter(Boolean);
-  } else {
-    segments = path.split("/").filter(Boolean);
-  }
-  if (segments.length > 2) {
-    return "\u2026/" + segments.slice(-2).join("/");
-  }
-  return path;
-}
-
 // The register-line resolvers — getOutputLine (L0) / getAgentLine (L1) /
-// getFabLine (L2) / getPrSegments (L3) + the PrSegment type — live in
-// ./registers.ts (93dy): the single source shared with the sidebar row-hover
-// flyout card (row-flyout-card.tsx), so the two register surfaces cannot
-// drift. The PR segment color vocabulary they use still comes from
-// pr-status-model.ts.
+// getFabParts (L2) / getPrParts (L3) — live in ./registers.ts: the single
+// source shared with the sidebar row-hover flyout card and the status bar, so
+// the three register surfaces cannot drift. The fab display-state hue
+// vocabulary comes from pr-status-model.ts (FAB_STATE_COLORS).
+//
+// Continuation lines: the `pr` and `fab` rows split into a KEY line of the
+// decisive tokens (`#n · state`, `id · stage · state`) and a dim continuation
+// line for the expendable tail (the PR health facts; the slug when the branch
+// does not carry it) — the row-flyout card's rule. Truncation is unavoidable
+// at the 220px default, so the layout chooses what gets cut: the tail, on its
+// own line. A row never exceeds two lines; a continuation line renders only
+// with content. The indent is the panel's VALUE column — the 4-advance key
+// plus the 2-advance icon cell (`pl-[6ch]`); the card's `pl-[4ch]` is the same
+// rule on a surface with no icon column.
 
 /**
  * PANE-header refresh button (260715-jykd; feedback state machine 260715-nwla).
@@ -238,8 +238,8 @@ export function WindowPanel({ window: win, operator }: WindowPanelProps) {
   return (
     <CollapsiblePanel
       title="Pane"
-      storageKey="runkit-panel-window"
-      defaultOpen={true}
+      storageKey={PANE_PANEL_OPEN_STORAGE_KEY}
+      defaultOpen={PANE_PANEL_DEFAULT_OPEN}
       headerRight={headerRight}
       headerAction={<PaneRefreshButton />}
     >
@@ -260,27 +260,72 @@ export function WindowPanel({ window: win, operator }: WindowPanelProps) {
  *  stays copy. Hover-only: the span remains non-focusable (the 73al
  *  connection-dot precedent — no new tab stops for non-actionable elements).
  *  The wrap survives the transient `copied ✓` swap (the tip describes the
- *  register, not the feedback state); a falsy label is Tip's pass-through. */
-function CopyableRow({ prefix, copied, onCopy, children, title, tipLabel }: {
+ *  register, not the feedback state); a falsy label is Tip's pass-through.
+ *  `flex` switches the button from a truncating inline row to a flex row whose
+ *  children own their own shrink rules — required when the value composes
+ *  spans with different truncation contracts (the cwd row: the parent path
+ *  yields, the basename never truncates). */
+function CopyableRow({ prefix, copied, onCopy, children, title, tipLabel, flex = false, continuation }: {
   prefix: string;
   copied: boolean;
   onCopy: () => void;
   children: ReactNode;
   title?: string;
   tipLabel?: string;
+  flex?: boolean;
+  /** A second line under the key line (a `ContinuationLine`). When set, the
+   *  button stacks the two lines (`flex flex-col`) and each line truncates on
+   *  its own — the key line never wraps into the continuation. A click
+   *  anywhere on the block still copies. Mutually exclusive with `flex`. */
+  continuation?: ReactNode;
 }) {
+  const buttonClass = "group text-left w-full cursor-pointer hover:bg-bg-inset bg-transparent border-0 p-0 m-0 font-inherit text-inherit";
+  // A flex container trims a flex item's trailing collapsible space, so the
+  // 4-advance key column (and the 9-advance `copied ✓`) must end in an NBSP
+  // there — the PrLinkRow contract; inline mode keeps the plain space.
+  const gap = flex ? "\u00a0" : " ";
+  const prefixSpan = (
+    <Tip label={tipLabel} placement="right">
+      <span className={flex ? "text-text-secondary shrink-0" : "text-text-secondary"}>
+        {copied ? `copied \u2713${gap}` : `${prefix}${gap}`}
+      </span>
+    </Tip>
+  );
+  if (continuation) {
+    return (
+      <button type="button" onClick={onCopy} className={`${buttonClass} flex flex-col`} title={title}>
+        <span className="w-full min-w-0 truncate">
+          {prefixSpan}
+          {children}
+        </span>
+        {continuation}
+      </button>
+    );
+  }
   return (
     <button
       type="button"
       onClick={onCopy}
-      className="group truncate text-left w-full cursor-pointer hover:bg-bg-inset bg-transparent border-0 p-0 m-0 font-inherit text-inherit"
+      className={`${buttonClass} ${flex ? "flex items-center whitespace-nowrap overflow-hidden" : "truncate"}`}
       title={title}
     >
-      <Tip label={tipLabel} placement="right">
-        <span className="text-text-secondary">{copied ? "copied \u2713 " : `${prefix} `}</span>
-      </Tip>
+      {prefixSpan}
       {children}
     </button>
+  );
+}
+
+/** A register row's overflow line, indented to the panel's value column (the
+ *  4-advance key + the 2-advance icon cell). Dim by default — the row's
+ *  decisive tokens lead on the key line, so this line holds only the
+ *  expendable tail, where truncation costs nothing; segments that carry
+ *  their own hue (the PR health facts) keep it via their own class. `w-full`
+ *  is what lets `truncate` bite inside a `flex-col` parent. */
+function ContinuationLine({ testid, children }: { testid: string; children: ReactNode }) {
+  return (
+    <span className="w-full min-w-0 truncate pl-[6ch] text-text-secondary" data-testid={testid}>
+      {children}
+    </span>
   );
 }
 
@@ -292,7 +337,7 @@ function CopyableRow({ prefix, copied, onCopy, children, title, tipLabel }: {
  *  row-body vs hover-icon split the sidebar window row uses. Takes `prUrl` as a
  *  typed `string` so neither the anchor nor the copy handler needs a non-null
  *  assertion (type narrowing over `!`). */
-function PrLinkRow({ prUrl, prNumber, copied, onCopy, children, tipLabel }: {
+function PrLinkRow({ prUrl, prNumber, copied, onCopy, children, tipLabel, continuation }: {
   prUrl: string;
   prNumber: number | undefined;
   copied: boolean;
@@ -302,6 +347,10 @@ function PrLinkRow({ prUrl, prNumber, copied, onCopy, children, tipLabel }: {
    *  same seam as CopyableRow's `tipLabel`; the anchor's `title={prUrl}`
    *  state-reveal stays native per the 73al promotion rule. */
   tipLabel?: string;
+  /** The health continuation line. It renders INSIDE the anchor, under the
+   *  key line, so open-first (click, middle/Ctrl+click, right-click → copy
+   *  link) and the hover tint cover the whole two-line block. */
+  continuation?: ReactNode;
 }) {
   return (
     <div className="group/pr relative">
@@ -311,15 +360,19 @@ function PrLinkRow({ prUrl, prNumber, copied, onCopy, children, tipLabel }: {
         rel="noopener noreferrer"
         title={prUrl}
         aria-label={`Open PR #${prNumber} in a new tab`}
-        className="group flex items-center truncate w-full pr-6 hover:bg-bg-inset"
+        className="group flex flex-col w-full hover:bg-bg-inset"
       >
+        <span className="flex items-center w-full min-w-0 pr-6">
         {/* Non-collapsing spacing: the anchor is a flex container, so a
             whitespace-only {" "} text node between flex items is dropped and a
-            trailing collapsible space trimmed. The gaps before the icon and
-            before the segments therefore live as NBSPs INSIDE the prefix/icon
-            spans, not as separate text nodes. CopyableRow renders `${prefix} `
-            (3-char prefix + a gap space = 4 monospace advances before its
-            icon), so the at-rest prefix here is "pr"+NBSP+NBSP (also 4 advances)
+            trailing collapsible space trimmed. The gap before the icon
+            therefore lives as NBSPs INSIDE the prefix span, and the gap before
+            the segments is an NBSP text node (an NBSP-only node survives; a
+            space-only one does not) placed OUTSIDE the 14px icon span so it
+            measures one 12px advance and the value column lines up with the
+            inline rows' {" "}. CopyableRow renders `${prefix} ` (3-char prefix
+            + a gap = 4 monospace advances before its icon; an NBSP gap in its
+            flex mode), so the at-rest prefix here is "pr"+NBSP+NBSP (also 4 advances)
             to keep the icon/content column-aligned with tmx/cwd/git/fab and the
             no-URL pr branch. Lowercase "pr" \u2014 the register keys are one
             lowercase vocabulary (tmx/cwd/git/out/agt/fab/pr/opr). The
@@ -330,7 +383,8 @@ function PrLinkRow({ prUrl, prNumber, copied, onCopy, children, tipLabel }: {
             {copied ? "copied \u2713\u00a0" : "pr\u00a0\u00a0"}
           </span>
         </Tip>
-        <span className={`${ICON_CLASS} shrink-0`} aria-hidden="true">{"\uf407\u00a0"}</span>
+        <span className={`${ICON_CLASS} shrink-0`} aria-hidden="true">{"\uf407"}</span>
+        {"\u00a0"}
         <span data-testid="pr-line" className="min-w-0 truncate">
           {children}
         </span>
@@ -340,6 +394,8 @@ function PrLinkRow({ prUrl, prNumber, copied, onCopy, children, tipLabel }: {
         >
           {"\u2197"}
         </span>
+        </span>
+        {continuation}
       </a>
       {/* THE canonical hover-reveal contract (every hover-revealed icon
           cluster in the sidebar spells it this way): the CONTAINER gates
@@ -361,8 +417,12 @@ function PrLinkRow({ prUrl, prNumber, copied, onCopy, children, tipLabel }: {
           cluster precedent (text-text-secondary hover:text-text-primary), NOT
           ICON_CLASS: ICON_CLASS carries text-accent-bright, which would fight
           text-text-secondary at equal specificity, so only its font/size pieces
-          are kept. */}
-      <div className="absolute right-0 top-1/2 -translate-y-1/2 flex items-center z-10 pointer-events-none group-hover/pr:pointer-events-auto coarse:pointer-events-auto has-[:focus-visible]:pointer-events-auto">
+          are kept.
+          The container is `top-0 h-[1lh]` — the height of ONE text line — so
+          the 24px button stays centred on the KEY line when a continuation
+          line makes the block two lines tall (`top-1/2` would centre it on
+          the block, between the two lines). */}
+      <div className="absolute right-0 top-0 h-[1lh] flex items-center z-10 pointer-events-none group-hover/pr:pointer-events-auto coarse:pointer-events-auto has-[:focus-visible]:pointer-events-auto">
         <button
           type="button"
           aria-label="Copy PR URL"
@@ -392,38 +452,62 @@ function WindowContent({ win, operator }: { win: WindowInfo; operator?: Operator
 
   const activePane = win.panes?.find((p) => p.isActive);
   const activePaneCwd = activePane?.cwd ?? win.worktreePath;
-  const cwd = shortenPath(activePaneCwd);
+  // The cwd value is basename-first: the basename is the answer and never
+  // truncates; the abbreviated parent (with its trailing "/") is context that
+  // yields. The split runs on the ABBREVIATED path (`~/code/…`), so the parent
+  // span never re-introduces the long home prefix. A root-level or
+  // single-segment path renders whole as the basename, with no parent span.
+  const cwdAbbrev = abbreviateHomePath(activePaneCwd);
+  const cwdSplitAt = cwdAbbrev.lastIndexOf("/");
+  const cwdParent = cwdSplitAt > 0 ? cwdAbbrev.slice(0, cwdSplitAt + 1) : "";
+  const cwdBase = cwdSplitAt > 0 ? cwdAbbrev.slice(cwdSplitAt + 1) : cwdAbbrev;
   // The active pane's cwd was deleted on disk (e.g. an archived worktree). Keep
   // the stale path as a breadcrumb but recolor the row and tag it "(deleted)".
   const cwdMissing = activePane?.cwdMissing ?? false;
-  const paneCount = win.panes?.length ?? 0;
-  const activePaneIndex = activePane?.paneIndex ?? 0;
   const paneId = activePane?.paneId ?? "";
+  const tmxLabel = getTmxLabel(win);
 
   const gitBranch = activePane?.gitBranch ?? "";
+  // The leading six-digit date prefix is the least scannable part of a fab
+  // branch — the same dim rule the status bar's ⑂ segment renders (one regex,
+  // splitDatePrefix in registers.ts). The copy value stays the full branch.
+  const { prefix: gitDatePrefix, rest: gitBranchRest } = splitDatePrefix(gitBranch);
 
-  // fabChange stays parsed here for the copy interaction (the fab row copies
-  // the change id); the L2 register STRING itself comes from the shared
-  // getFabLine (registers.ts, 93dy).
-  const fabChange = parseFabChange(win.fabChange ?? "");
-  const fabLine = getFabLine(win);
+  // The slug is written once: when the pane's branch carries the change
+  // (`<id>-<slug>`), the register shows `<id> · <stage>` — the `git` row above
+  // already carries the slug; its presence beside a `main` or hand-named
+  // branch is itself the off-branch signal.
+  const fabParts = getFabParts(win, gitBranch);
   const outputLine = getOutputLine(win, nowSeconds);
   const agentLine = getAgentLine(win);
-  const prSegments = getPrSegments(win);
+  const prParts = getPrParts(win);
   const operatorParts = getOperatorParts(win, operator, nowSeconds);
   // Stale describes the live watch loop, so it applies only to the watched
   // head — the done head (owner, unmonitored) never dims.
   const oprStale = win.monitored === true && operator?.stale === true;
-  const prText = prSegments?.map((s) => s.text).join(" · ") ?? "";
+  // The no-URL copy value is the joined one-line form (identity then health).
+  const prText = prParts ? [...prParts.identity, ...prParts.health].map((s) => s.text).join(" · ") : "";
   // The colored PR segment spans (separator + segment) are identical in the
-  // anchor (URL-present) and CopyableRow (no-URL) branches — build them once so
-  // the segment styling can't drift between the two.
-  const segmentSpans = prSegments?.map((seg, i) => (
-    <span key={seg.text}>
-      {i > 0 && <span className="text-text-secondary group-hover:text-accent">{" · "}</span>}
-      <span className={`${seg.color} group-hover:text-accent`}>{seg.text}</span>
-    </span>
-  ));
+  // anchor (URL-present) and CopyableRow (no-URL) branches — one builder for
+  // both lines of both branches so the segment styling can't drift.
+  const toSegmentSpans = (segs: PrSegment[]) =>
+    segs.map((seg, i) => (
+      <span key={seg.text}>
+        {i > 0 && <span className="text-text-secondary group-hover:text-accent">{" · "}</span>}
+        <span className={`${seg.color} group-hover:text-accent`}>{seg.text}</span>
+      </span>
+    ));
+  const prIdentitySpans = prParts ? toSegmentSpans(prParts.identity) : null;
+  // Health facts ride the continuation line; a merged/closed PR has none
+  // (getPrParts suppresses them), so it renders one line.
+  const prContinuation =
+    prParts && prParts.health.length > 0 ? (
+      <ContinuationLine testid="pr-line-cont">{toSegmentSpans(prParts.health)}</ContinuationLine>
+    ) : undefined;
+  // The slug continues only when the branch does not carry it (getFabParts).
+  const fabContinuation = fabParts?.slug ? (
+    <ContinuationLine testid="fab-line-cont">{fabParts.slug}</ContinuationLine>
+  ) : undefined;
 
   return (
     <div className="flex flex-col gap-0 text-xs">
@@ -432,9 +516,7 @@ function WindowContent({ win, operator }: { win: WindowInfo; operator?: Operator
         <CopyableRow prefix="tmx" tipLabel="tmux pane" copied={copiedRow === "tmx"} onCopy={() => handleCopy("tmx", paneId)}>
           <span className={ICON_CLASS} aria-hidden="true">{"\uF489"}</span>
           {" "}
-          <span className="text-text-secondary group-hover:text-accent">
-            pane {activePaneIndex + 1}/{paneCount}{paneId && ` ${paneId}`}
-          </span>
+          <span className="text-text-secondary group-hover:text-accent">{tmxLabel}</span>
         </CopyableRow>
       ) : (
         <div className="truncate">
@@ -443,29 +525,47 @@ function WindowContent({ win, operator }: { win: WindowInfo; operator?: Operator
           </Tip>
           <span className={ICON_CLASS} aria-hidden="true">{"\uF489"}</span>
           {" "}
-          <span className="text-text-secondary">
-            pane {activePaneIndex + 1}/{paneCount}
-          </span>
+          <span className="text-text-secondary">{tmxLabel}</span>
         </div>
       )}
 
-      {/* cwd */}
+      {/* cwd — basename-first: the parent span head-truncates (dir="rtl" moves
+          the ellipsis to the head; the <bdi dir="ltr"> keeps the text itself
+          in left-to-right glyph order) while the basename holds shrink-0. The
+          flex CopyableRow lets the two spans carry their own shrink contracts;
+          title and copy stay the full unabbreviated path. The icon/value gap
+          is an NBSP text node — a flex row drops whitespace-only {" "} text
+          nodes but keeps an NBSP (the PrLinkRow contract) — placed OUTSIDE
+          the 14px icon span so it measures one 12px advance like the inline
+          rows' {" "} and the value column lines up. */}
       <CopyableRow
         prefix="cwd"
         tipLabel="Working directory"
         copied={copiedRow === "cwd"}
         onCopy={() => handleCopy("cwd", activePaneCwd)}
         title={cwdMissing ? `${activePaneCwd} (no longer exists)` : activePaneCwd}
+        flex
       >
-        <span className={ICON_CLASS} aria-hidden="true">{"\uF413"}</span>
-        {" "}
-        {cwdMissing ? (
-          <span className="text-signal-red">
-            {cwd} <span data-testid="cwd-deleted">(deleted)</span>
+        <span className={`${ICON_CLASS} shrink-0`} aria-hidden="true">{"\uF413"}</span>
+        {"\u00a0"}
+        <span className="flex min-w-0">
+          {cwdParent && (
+            <span
+              className={`min-w-0 truncate ${cwdMissing ? "text-signal-red" : "text-text-secondary"}`}
+              dir="rtl"
+            >
+              <bdi dir="ltr">{cwdParent}</bdi>
+            </span>
+          )}
+          <span
+            className={`shrink-0 ${cwdMissing ? "text-signal-red" : "text-text-primary group-hover:text-accent"}`}
+          >
+            {cwdBase}
           </span>
-        ) : (
-          <span className="text-text-secondary group-hover:text-accent">{cwd}</span>
-        )}
+          {cwdMissing && (
+            <span className="shrink-0 text-signal-red" data-testid="cwd-deleted"> (deleted)</span>
+          )}
+        </span>
       </CopyableRow>
 
       {/* git */}
@@ -473,7 +573,10 @@ function WindowContent({ win, operator }: { win: WindowInfo; operator?: Operator
         <CopyableRow prefix="git" tipLabel="Git branch" copied={copiedRow === "git"} onCopy={() => handleCopy("git", gitBranch)}>
           <span className={ICON_CLASS} aria-hidden="true">{"\uF418"}</span>
           {" "}
-          <span className="text-text-primary group-hover:text-accent">{gitBranch}</span>
+          <span className="text-text-primary group-hover:text-accent">
+            {gitDatePrefix && <span className="text-text-secondary group-hover:text-accent">{gitDatePrefix}</span>}
+            {gitBranchRest}
+          </span>
         </CopyableRow>
       )}
 
@@ -486,9 +589,10 @@ function WindowContent({ win, operator }: { win: WindowInfo; operator?: Operator
           opens", and the copy affordance role-swapped to a hover-revealed icon
           on the right — the same row-body vs hover-icon split the sidebar window
           row uses for its icon cluster. When there is no URL there is nothing to
-          open, so the row stays a plain copy row (unchanged). Gated via
-          getPrSegments. */}
-      {prSegments && (
+          open, so the row stays a plain copy row. Both branches split the
+          register the same way: identity (`#n · state`) on the key line, the
+          health facts on the continuation line. Gated via getPrParts. */}
+      {prParts && (
         win.prUrl ? (
           <PrLinkRow
             prUrl={win.prUrl}
@@ -496,15 +600,22 @@ function WindowContent({ win, operator }: { win: WindowInfo; operator?: Operator
             tipLabel="Pull request"
             copied={copiedRow === "pr"}
             onCopy={(url) => handleCopy("pr", url)}
+            continuation={prContinuation}
           >
-            {segmentSpans}
+            {prIdentitySpans}
           </PrLinkRow>
         ) : (
-          <CopyableRow prefix={"pr\u00A0"} tipLabel="Pull request" copied={copiedRow === "pr"} onCopy={() => handleCopy("pr", prText)}>
+          <CopyableRow
+            prefix={"pr\u00A0"}
+            tipLabel="Pull request"
+            copied={copiedRow === "pr"}
+            onCopy={() => handleCopy("pr", prText)}
+            continuation={prContinuation}
+          >
             <span className={ICON_CLASS} aria-hidden="true">{"\uF407"}</span>
             {" "}
             <span data-testid="pr-line">
-              {segmentSpans}
+              {prIdentitySpans}
             </span>
           </CopyableRow>
         )
@@ -543,11 +654,28 @@ function WindowContent({ win, operator }: { win: WindowInfo; operator?: Operator
         </div>
       )}
 
-      {/* fab (L2) — change · stage · displayState. Absent when no fab change. */}
-      {fabLine && (
-        <CopyableRow prefix="fab" tipLabel="Fab change" copied={copiedRow === "fab"} onCopy={() => handleCopy("fab", fabChange!.id)}>
+      {/* fab (L2) — key line <id> · <stage>[ · <displayState>], the slug on a
+          continuation line only when the branch does not carry it. Absent
+          when no fab change. The displayState token renders in the fab hue
+          vocabulary (FAB_STATE_COLORS: green running/landed, yellow gated,
+          red failed); an unknown state gets no extra class. The copy value
+          stays the 4-char id — never the rendered line, so no colour markup
+          can reach the clipboard. */}
+      {fabParts && (
+        <CopyableRow
+          prefix="fab"
+          tipLabel="Fab change"
+          copied={copiedRow === "fab"}
+          onCopy={() => handleCopy("fab", fabParts.id)}
+          continuation={fabContinuation}
+        >
           <ClockSpinner className={`${ICON_CLASS} font-normal`} />{" "}
-          <span className="text-text-primary group-hover:text-accent">{fabLine}</span>
+          <span className="text-text-primary group-hover:text-accent">
+            {fabParts.id} · {fabParts.stage}
+            {fabParts.displayState && (
+              <span className={`${FAB_STATE_COLORS[fabParts.displayState] ?? ""} group-hover:text-accent`}>{` · ${fabParts.displayState}`}</span>
+            )}
+          </span>
         </CopyableRow>
       )}
 

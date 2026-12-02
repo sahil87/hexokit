@@ -136,7 +136,9 @@ func ParseTargetWithOrigins(arg, cwd string, origins []string) (Target, error) {
 		// Only plaintext http on a localhost host rewrites to the relative
 		// proxy form; https (even to localhost) and any remote host attach
 		// verbatim — the proxy targets local http services only.
-		if u.Scheme == "http" && localhostHosts[u.Hostname()] {
+		// Hostnames are case-insensitive; the frontend's WHATWG URL parser
+		// lowercases them, so match lowercased here too (web-url.ts mirrors this set).
+		if u.Scheme == "http" && localhostHosts[strings.ToLower(u.Hostname())] {
 			port := 80
 			if p := u.Port(); p != "" {
 				n, err := parsePort(p)
@@ -256,6 +258,7 @@ func BumpVersion(raw string, now func() int64) string {
 // kinds ignore it. now supplies the unix-seconds cache-buster for /present/
 // URLs only; port/URL targets re-set verbatim with no buster.
 func (t Target) URL(server, root string, now func() int64) string {
+	//exhaustive:enforce
 	switch t.Kind {
 	case KindFile:
 		return PresentURL(t.Name, root, server, now)
@@ -275,9 +278,10 @@ func (t Target) URL(server, root string, now func() int64) string {
 			pq = "/" + pq
 		}
 		return fmt.Sprintf("/proxy/%d%s", t.Port, pq)
-	default: // KindExternalURL
-		return t.Verbatim
+	case KindExternalURL:
+		// The verbatim URL is returned below the switch.
 	}
+	return t.Verbatim
 }
 
 // NeedsRoot reports whether the target carries a serve root

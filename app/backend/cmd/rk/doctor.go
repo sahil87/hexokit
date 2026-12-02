@@ -12,16 +12,22 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
+	"rk/internal/apphome"
 	"rk/internal/codebridge"
 	"rk/internal/codeserver"
 	"rk/internal/config"
 	"rk/internal/cron"
 	"rk/internal/daemon"
+	"rk/internal/daemon/autostart"
+	"rk/internal/fabconfig"
 	"rk/internal/gui"
+	"rk/internal/homemigrate"
 	"rk/internal/mcp"
+	"rk/internal/portpolicy"
 	"rk/internal/settings"
 	"rk/internal/tmux"
 
@@ -113,6 +119,23 @@ func runDoctorChecks() doctorReport {
 	// a dependency failure. See guiDoctorCheck.
 	report.Checks = append(report.Checks, guiDoctorCheck())
 
+	// openai-mcp: the ChatGPT connector's tunnel-client. Always OK-shaped
+	// (the gui posture). See openAIMCPDoctorCheck.
+	report.Checks = append(report.Checks, openAIMCPDoctorCheck())
+
+	// gig context hook: the hook that makes gig lookups inside a hexokit pane
+	// follow the pane's tab/group/workspace preset. A missing hook flips the
+	// verdict; no gig at all does not.
+	gigHook := gigContextHookCheck()
+	report.Checks = append(report.Checks, gigHook)
+	if !gigHook.OK {
+		report.OK = false
+	}
+
+	// pr hooks: one row per repo in operator.pr_hooks (or a single off row).
+	// Always OK-shaped — see prHooksDoctorChecks.
+	report.Checks = append(report.Checks, prHooksDoctorChecks()...)
+
 	// mcp — the policy-table drift guard. Unlike the state rows above, a table
 	// that cannot resolve is a real defect, so this row is a verdict flipper.
 	c, mcpTools := mcpDoctorCheck()
@@ -134,10 +157,11 @@ func runDoctorChecks() doctorReport {
 	report.Checks = append(report.Checks, ephemeralServersCheck())
 
 	// Agent hooks — the rk-owned settings.json hook entries' install state:
-	// stale generations still write the retired option names, and a gen-3 hook
-	// whose embedded rk path dangles writes nothing at all.
+	// stale generations still write the retired option names, a gen-3 hook
+	// whose embedded rk path dangles writes nothing at all, and an agent CLI on
+	// PATH without hooks never reports pane state (WARN-shaped, never a FAIL).
 	if home != "" {
-		c := agentHooksCheck(home, os.ReadFile, os.Stat)
+		c := agentHooksCheck(home, os.ReadFile, os.Stat, agentBinaryOnPath)
 		report.Checks = append(report.Checks, c)
 		if !c.OK {
 			report.OK = false
@@ -153,11 +177,42 @@ func runDoctorChecks() doctorReport {
 	// (informational only: remediation is the note's recipe, never a failure).
 	report.Checks = append(report.Checks, tmuxConfigCheck())
 
+	// ~/.rk — the one-shot move's end state: absent, a held-back
+	// tenant (warn in the note), or MOVED.md with the remaining user-owned
+	// files. Always OK-shaped — doctor diagnoses, the daemon-start move heals.
+	if home != "" {
+		report.Checks = append(report.Checks, rkHomeCheck(home))
+	}
+
+	// Legacy run-kit homes — the daemon-start deletion's guard evaluation,
+	// read-only here: absent, present with the guard that holds it back, cb/
+	// retained for a live code-bridge host, or pending deletion. Always
+	// OK-shaped (doctor diagnoses, the daemon start heals).
+	{
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		for _, st := range legacyHomesFn(ctx) {
+			report.Checks = append(report.Checks, legacyHomeCheck(st))
+		}
+		cancel()
+	}
+
 	// Cron ticker — configuration + disk facts only (the setting state and
 	// the cron state dir's resolvability), always OK-shaped: doctor runs in a
 	// separate process from the daemon, so live goroutine state is not
 	// reportable and nothing here may fail the report.
 	report.Checks = append(report.Checks, cronTickerCheck())
+
+	// Daemon autostart — the registration state, always OK-shaped: off is the
+	// default and login-only is a state, never a dependency failure, so the
+	// row can never flip the verdict.
+	report.Checks = append(report.Checks, autostartCheck(autostartStatusFn))
+
+	// Locale — whether this process and the rk-daemon server's global env pass
+	// tmux's client UTF-8 rule, always OK-shaped: the process side is already
+	// repaired at startup (only the forced record can say the host lacked a
+	// locale) and a locale-less server is a state its panes inherit, never a
+	// dependency failure.
+	report.Checks = append(report.Checks, localeCheck(localeForced, os.LookupEnv, daemonGlobalEnv))
 
 	// Set-but-ignored env vars: RK_SSH_HOST no longer has any reader (the
 	// ssh_host setting is the only source), so a row appears ONLY when it is
@@ -169,7 +224,160 @@ func runDoctorChecks() doctorReport {
 		}
 	}
 
+	// Stale project riff: block — the riff preset layer moved to run-kit's own
+	// riff_presets setting, so a leftover top-level riff: key in the cwd repo's
+	// fab/project/config.yaml is silently ignored at spawn. Advisory only,
+	// WARN-shaped (the removedEnvCheck "second return false → no row" pattern,
+	// but never flipping the verdict — a third-party repo's stale config must
+	// not fail rk doctor).
+	if cwd, err := os.Getwd(); err == nil {
+		if repoRoot := config.FindGitRoot(cwd); repoRoot != "" && fabconfig.IsFabProject(repoRoot) {
+			if c, ok := riffPresetsBlockCheck(repoRoot, fabconfig.HasTopLevelKey); ok {
+				report.Checks = append(report.Checks, c)
+			}
+		}
+	}
+
+	// Ports — the effective daemon port against the reserved blocks
+	// (portpolicy). Always OK-shaped (the code-server/ephemeral posture): a
+	// collision is advisory only — warn, never refuse, never a verdict flipper.
+	report.Checks = append(report.Checks, portsDoctorCheck(config.Load()))
+
+	// Port pin — the home migration pins existing installs at the legacy
+	// daemon port; once the default moves, nudge pinned installs toward it.
+	// Advisory only, OK-shaped (the removedEnvCheck "second return false → no
+	// row" pattern): no row while the pin is dormant or overridden.
+	if c, ok := portPinCheck(settings.Load().Port, portpolicy.DaemonDefault, portpolicy.DaemonLegacy, rkPortOverride()); ok {
+		report.Checks = append(report.Checks, c)
+	}
+
 	return report
+}
+
+// portPinCheck advises an install pinned at the pre-rename daemon port how to
+// move to the current default. OK-shaped with a Note, never a verdict
+// flipper; the second return value is false when no row should appear (the
+// removedEnvCheck pattern). The row fires only when config.yaml's port equals
+// the legacy default, the current default has moved off it, and RK_PORT is
+// not overriding — so it stays dormant while DaemonDefault == DaemonLegacy.
+// Pure over its inputs so table tests can inject both policy constants.
+func portPinCheck(pinned, def, legacy int, envOverride bool) (doctorCheck, bool) {
+	if pinned != legacy || def == legacy || envOverride {
+		return doctorCheck{}, false
+	}
+	return doctorCheck{
+		Name: "port pin",
+		OK:   true,
+		Note: fmt.Sprintf("pinned at :%d (kept through the HexoKit rename); new installs default to :%d — to move: set port: %d in ~/.config/hexokit/config.yaml, rk daemon restart, then re-point Tailscale Serve, bookmarks/phone shortcuts, and MCP clients at :%d/mcp",
+			pinned, def, def, def),
+	}, true
+}
+
+// rkPortOverride reports whether RK_PORT is set to a valid port — while it
+// wins over config.yaml anyway, the pin row stays quiet.
+func rkPortOverride() bool {
+	v := os.Getenv(config.PortEnvVar)
+	if v == "" {
+		return false
+	}
+	p, err := strconv.Atoi(v)
+	return err == nil && p >= 1 && p <= 65535
+}
+
+// portsDoctorCheck reports the effective daemon port and the reserved port
+// blocks (portpolicy). Always OK-shaped, never a verdict flipper: a collision
+// leads the note with a warning naming the block(s), the actual colliding
+// footprint port(s), and the remedy env var(s), followed by the full resolved
+// footprint — a code-server-only collision is never attributed to the daemon
+// port. A working daemon may already sit inside a block, so the row stays
+// advisory. Collisions come from reservedCollisions, the same read serve and
+// `rk ports` use (dev builds exempt the rig block). Pure over the resolved
+// config for table testing.
+func portsDoctorCheck(cfg config.Config) doctorCheck {
+	check := doctorCheck{Name: "ports", OK: true}
+	daemonFrag := fmt.Sprintf("daemon :%d", cfg.Port)
+	if cfg.Port == portpolicy.DaemonDefault {
+		daemonFrag += " (default)"
+	}
+	reserved := "reserved: " + portpolicy.Summary()
+	if blocks := reservedCollisions(cfg); len(blocks) > 0 {
+		details := make([]string, len(blocks))
+		seen := map[string]bool{}
+		var envVars []string
+		for i, b := range blocks {
+			ports, envs := footprintSummary(blockFootprintHits(cfg, b))
+			details[i] = b.String() + ": " + ports
+			for _, e := range envs {
+				if !seen[e] {
+					seen[e] = true
+					envVars = append(envVars, e)
+				}
+			}
+		}
+		footprint := daemonFrag
+		if cs := cfg.ResolvedCodeServerPort(); cs != 0 {
+			footprint += fmt.Sprintf("; code-server :%d", cs)
+		}
+		check.Note = fmt.Sprintf("WARNING: port inside reserved block(s) %s — set %s outside; %s; %s",
+			strings.Join(details, "; "), strings.Join(envVars, " / "), footprint, reserved)
+		return check
+	}
+	check.Note = fmt.Sprintf("%s; %s", daemonFrag, reserved)
+	return check
+}
+
+// localeForced / daemonGlobalEnv are the seams for the locale row — tests
+// substitute them to drive every note shape without touching the real
+// environment or a live tmux server.
+var (
+	localeForced    = tmux.ForcedLocale
+	daemonGlobalEnv = func(ctx context.Context) (map[string]string, error) {
+		return tmux.ServerGlobalEnv(ctx, daemon.ServerSocket)
+	}
+)
+
+// localeCheck reports whether the rk process and the rk-daemon tmux server's
+// global environment satisfy tmux's client UTF-8 rule (tmux.LocaleStatus).
+// Always OK-shaped. The process fragment reads the forced-locale record
+// because EnsureUTF8Locale has already repaired the environment by the time
+// any check runs. The server fragment matters because panes born in that
+// server inherit its global env, not rk's: an Electron- or launchd-born
+// server stays locale-less until `rk daemon restart --full`. Remediation
+// rides the note — the human renderer prints Hint only on FAIL rows. A gone
+// server (nil env) omits the fragment; any other probe error degrades to a
+// skip note.
+func localeCheck(forced func() (string, string, bool), lookup func(string) (string, bool), probe func(context.Context) (map[string]string, error)) doctorCheck {
+	check := doctorCheck{Name: "locale", OK: true}
+	var frags []string
+	if name, value, ok := forced(); ok {
+		frags = append(frags, fmt.Sprintf("process: no UTF-8 locale in environment; forced %s=%s", name, value))
+	} else if name, value, utf8 := tmux.LocaleStatus(lookup); utf8 {
+		frags = append(frags, fmt.Sprintf("process: %s=%s", name, value))
+	} else {
+		frags = append(frags, "process: no UTF-8 locale in environment")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), tmux.TmuxTimeout)
+	defer cancel()
+	env, err := probe(ctx)
+	switch {
+	case err != nil:
+		frags = append(frags, fmt.Sprintf("%s server env: probe skipped — %v", daemon.ServerSocket, err))
+	case env == nil:
+		// Server not running: nothing to report.
+	default:
+		name, value, utf8 := tmux.LocaleStatus(func(k string) (string, bool) {
+			v, ok := env[k]
+			return v, ok
+		})
+		if utf8 {
+			frags = append(frags, fmt.Sprintf("%s server: %s=%s", daemon.ServerSocket, name, value))
+		} else {
+			frags = append(frags, fmt.Sprintf("%s server env: no UTF-8 locale — panes born there run without one; run 'rk daemon restart --full' from a terminal with LANG set", daemon.ServerSocket))
+		}
+	}
+	check.Note = strings.Join(frags, "; ")
+	return check
 }
 
 // cronTickerCheck reports the cron ticker's configuration facts: the
@@ -191,8 +399,54 @@ func cronTickerCheck() doctorCheck {
 	return check
 }
 
+// autostartStatusFn is the seam for the doctor autostart row: tests replace it
+// so no check reaches a real service manager. It resolves the backend through
+// autostartBackendFn so doctor and the CLI verbs share one GOOS seam.
+var autostartStatusFn = func(ctx context.Context) (autostart.Status, error) {
+	b, err := autostartBackendFn()
+	if err != nil {
+		return autostart.Status{}, err
+	}
+	return b.Status(ctx)
+}
+
+// autostartCheck reports the daemon autostart registration. Always OK-shaped
+// (the cron-ticker posture): a missing backend or service manager degrades to
+// an "unavailable" note. Remediation rides the note because the human
+// renderer prints Hint only on FAIL rows.
+func autostartCheck(status func(context.Context) (autostart.Status, error)) doctorCheck {
+	check := doctorCheck{Name: "daemon autostart", OK: true}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	s, err := status(ctx)
+	if err != nil {
+		check.Note = fmt.Sprintf("unavailable — %v", err)
+		return check
+	}
+	summary := s.Summary()
+	frags := []string{summary}
+	if s.Stale {
+		frags = append(frags, "registration stale — re-run 'rk daemon autostart on'")
+	}
+	if s.LastExitCode != nil && *s.LastExitCode != 0 {
+		frag := fmt.Sprintf("last start exited %d", *s.LastExitCode)
+		if s.LastResult != "" {
+			frag += " (" + s.LastResult + ")"
+		}
+		frags = append(frags, frag)
+	}
+	switch {
+	case strings.HasPrefix(summary, autostart.SummaryOff):
+		frags = append(frags, "enable with 'rk daemon autostart on'")
+	case summary == autostart.SummaryLoginNotBoot:
+		frags = append(frags, "details: 'rk daemon autostart status'")
+	}
+	check.Note = strings.Join(frags, "; ")
+	return check
+}
+
 // removedEnvCheck flags a set-but-ignored RK_SSH_HOST: the env read was
-// removed (the ssh_host key in ~/.config/run-kit/config.yaml is the only
+// removed (the ssh_host key in ~/.config/hexokit/config.yaml is the only
 // ssh-host source), so a still-exported value silently does nothing. The
 // second return value is false when the var is unset — no row, no noise.
 func removedEnvCheck() (doctorCheck, bool) {
@@ -202,8 +456,24 @@ func removedEnvCheck() (doctorCheck, bool) {
 	return doctorCheck{
 		Name:      "RK_SSH_HOST",
 		OK:        false,
-		Hint:      "RK_SSH_HOST is no longer read — set the ssh_host key in ~/.config/run-kit/config.yaml",
+		Hint:      "RK_SSH_HOST is no longer read — set the ssh_host key in ~/.config/hexokit/config.yaml",
 		failLabel: "RK_SSH_HOST set but ignored",
+	}, true
+}
+
+// riffPresetsBlockCheck advises when the repo's fab/project/config.yaml still
+// carries a top-level riff: key — rk no longer reads it (riff presets live under
+// riff_presets in ~/.config/hexokit/config.yaml). WARN-shaped: OK with a Note,
+// never a verdict flipper. The second return value is false when the key is
+// absent — no row, no noise (the removedEnvCheck pattern).
+func riffPresetsBlockCheck(repoRoot string, hasKey func(string, string) bool) (doctorCheck, bool) {
+	if !hasKey(repoRoot, "riff") {
+		return doctorCheck{}, false
+	}
+	return doctorCheck{
+		Name: "riff presets",
+		OK:   true,
+		Note: "fab/project/config.yaml has a riff: block that rk no longer reads — define riff presets under riff_presets in ~/.config/hexokit/config.yaml",
 	}, true
 }
 
@@ -377,7 +647,7 @@ var tmuxUserOwnedPath = tmux.UserOwnedConfigPath
 // created after reload.
 func tmuxConfigCheck() doctorCheck {
 	check := doctorCheck{Name: "tmux config", OK: true}
-	recipe := "move your customizations into ~/.config/run-kit/tmux.d/user.conf, then run `rk mux init-conf --force` to restore the managed file"
+	recipe := "move your customizations into ~/.config/hexokit/tmux.d/user.conf, then run `rk mux init-conf --force` to restore the managed file"
 	if tmuxUserOwnedPath() {
 		check.Note = "user-owned (tmux_conf set) — unmanaged"
 		return check
@@ -405,6 +675,7 @@ func tmuxConfigCheck() doctorCheck {
 		check.Note = fmt.Sprintf("state unreadable: %v", err)
 		return check
 	}
+	//exhaustive:enforce
 	switch state {
 	case tmux.ConfManagedCurrent:
 		check.Note = "managed, current"
@@ -412,10 +683,145 @@ func tmuxConfigCheck() doctorCheck {
 		check.Note = "managed, stale — refreshes on next daemon start (history-limit-class options apply only to panes created after the reload)"
 	case tmux.ConfMissing:
 		check.Note = "not written yet — scaffolds on next daemon start or via `rk mux init-conf`"
-	default: // hand-edited
+	case tmux.ConfHandEdited:
 		check.Note = "hand-edited — rk leaves it untouched; " + recipe
 	}
 	return check
+}
+
+// --- ~/.rk row ---------------------------------------------------------------
+
+// rkHomeCheck reports the one-shot ~/.rk → state-home move's end state
+// (261006-3ht0). Always OK-shaped (the code-server/ephemeral posture — doctor
+// diagnoses, the move at daemon start heals): absent is a clean pass; a
+// held-back tenant warns in the note naming both paths — its source still
+// present while the destination exists or, once MOVED.md is written, while
+// the destination is missing (the source is then the only copy); with
+// MOVED.md the note lists the remaining user-owned files; present without
+// MOVED.md means the move has not run yet. It reads $HOME/.rk and resolves
+// the state home via apphome, so tests redirect HOME and XDG_STATE_HOME into
+// temp dirs.
+func rkHomeCheck(home string) doctorCheck {
+	check := doctorCheck{Name: "~/.rk", OK: true}
+	rkDir := filepath.Join(home, ".rk")
+	entries, err := os.ReadDir(rkDir)
+	switch {
+	case os.IsNotExist(err):
+		check.Note = "absent"
+		return check
+	case err != nil:
+		check.Note = fmt.Sprintf("state unreadable: %v", err)
+		return check
+	}
+	state, err := apphome.NewStateDir()
+	if err != nil {
+		check.Note = fmt.Sprintf("present, but the state home is unresolvable: %v", err)
+		return check
+	}
+
+	movedNote := rkHomeExists(filepath.Join(rkDir, "MOVED.md"))
+	var held []string
+	hold := func(name, dstLeaf string) {
+		src := filepath.Join(rkDir, name)
+		dst := filepath.Join(state, dstLeaf)
+		if !rkHomeExists(src) {
+			return
+		}
+		if rkHomeExists(dst) {
+			held = append(held, fmt.Sprintf("%s still present while %s exists", src, dst))
+			return
+		}
+		// With MOVED.md written, a managed source whose destination never
+		// arrived is the only copy left — the tenant filter below hides it
+		// from the remaining-files list, so it must be held back here or the
+		// row would read "safe to delete" over the sole VAPID keypair.
+		if movedNote {
+			held = append(held, fmt.Sprintf("%s still present and %s is missing — the source is the only copy", src, dst))
+		}
+	}
+	// The move's own tenant table, so a tenant added there is reported here.
+	for _, t := range homemigrate.RKTenants {
+		if t.LinuxOnly && runtime.GOOS != "linux" {
+			continue
+		}
+		hold(t.Src, t.Dst)
+	}
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".log") {
+			hold(e.Name(), filepath.Join("logs", e.Name()))
+		}
+	}
+	if len(held) > 0 {
+		check.Note = "WARNING: " + strings.Join(held, "; ") + " — the move never overwrites; reconcile by hand, then remove the ~/.rk copy"
+		return check
+	}
+
+	var remaining []string
+	for _, e := range entries {
+		name := e.Name()
+		if name == "MOVED.md" || rkHomeTenantName(name) {
+			continue
+		}
+		remaining = append(remaining, name)
+	}
+	if !movedNote {
+		check.Note = fmt.Sprintf("present — the one-shot move into %s runs at daemon start (`rk daemon restart`)", state)
+		return check
+	}
+	if len(remaining) == 0 {
+		check.Note = "moved to the state home — only MOVED.md remains; ~/.rk is safe to delete"
+		return check
+	}
+	check.Note = fmt.Sprintf("moved to %s — the remaining files are yours: %s (see ~/.rk/MOVED.md; the folder is safe to delete once handled)", state, strings.Join(remaining, ", "))
+	return check
+}
+
+// rkHomeTenantName reports whether a top-level ~/.rk entry is one the move
+// owns (a tenant source, a per-window job log, or a migration breadcrumb)
+// rather than a user-owned file the MOVED.md branch lists.
+func rkHomeTenantName(name string) bool {
+	switch name {
+	case "vapid.json", "push-subscriptions.json", "code-server-bin", "code-server-profile", "code-server", "desktop", "settings.yaml.migrated", "tmux.d.migrated":
+		return true
+	}
+	return strings.HasSuffix(name, ".log")
+}
+
+// rkHomeExists is the row's stat probe (a seam-free os.Stat — doctor is
+// read-only, so a bare existence check is the whole contract).
+func rkHomeExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
+}
+
+// --- legacy run-kit homes rows ------------------------------------------------
+
+// legacyHomesFn is the seam for the legacy-home guard evaluation — tests
+// substitute it so doctor never reads the real homes or pings a cb socket.
+var legacyHomesFn = homemigrate.LegacyHomes
+
+// legacyHomeCheck renders one legacy run-kit home's guard evaluation as an
+// OK-shaped row named `legacy <config|state> home`.
+func legacyHomeCheck(st homemigrate.LegacyHomeState) doctorCheck {
+	return doctorCheck{Name: "legacy " + st.Label + " home", OK: true, Note: legacyHomeNote(st)}
+}
+
+// legacyHomeNote is the rows' pure note formatter: absent when the home is
+// gone; otherwise the path plus the guard that holds it back, the retained
+// cb/ (a live code-bridge host), or the pending deletion.
+func legacyHomeNote(st homemigrate.LegacyHomeState) string {
+	switch {
+	case st.Hold != "" && !st.Present:
+		return "unresolvable: " + st.Hold
+	case st.Hold != "":
+		return fmt.Sprintf("%s — held back: %s", st.Path, st.Hold)
+	case !st.Present:
+		return "absent"
+	case st.KeepCB:
+		return fmt.Sprintf("%s — a live code-bridge host is registered under cb/; cb/ is kept, the rest deletes at the next daemon start", st.Path)
+	default:
+		return fmt.Sprintf("%s — will be deleted at the next daemon start", st.Path)
+	}
 }
 
 // guiCheck reports the GUI surface's state: off (the default), on+reachable
@@ -494,12 +900,13 @@ func dialTCP(addr string) bool {
 }
 
 // codeServerCheck reports the daemon-managed code-server's state: install
-// source (rk-managed under ~/.rk/code-server-bin, else a user-managed PATH
-// install), the resolved port (preset RK_CODE_SERVER_PORT, else RK_PORT+2),
-// and reachability. Pure over an injected (home, lookPath, dial) triple so
-// tests never depend on the host. Never OK=false — absence is the WARN case
-// (the daemon warns and continues without it, spawning the install job), so
-// the row carries a remediation Note.
+// source (rk-managed under <state>/code-server/bin — display:
+// ~/.local/state/hexokit/code-server/bin — else a user-managed PATH install),
+// the resolved port (preset RK_CODE_SERVER_PORT, else RK_PORT+2), and
+// reachability. Pure over an injected (home, lookPath, dial) triple so tests
+// never depend on the host. Never OK=false — absence is the WARN case (the
+// daemon warns and continues without it, spawning the install job), so the row
+// carries a remediation Note.
 func codeServerCheck(home string, lookPath func(string) (string, error), dial func(string) bool) doctorCheck {
 	port := config.Load().ResolvedCodeServerPort()
 	check := doctorCheck{Name: "code-server", OK: true}
@@ -524,7 +931,7 @@ func codeServerCheck(home string, lookPath func(string) (string, error), dial fu
 			if err != nil || version == "" {
 				version = "unknown"
 			}
-			check.Note = fmt.Sprintf("managed v%s; %s", version, reachability())
+			check.Note = fmt.Sprintf("managed v%s at %s; %s", version, codeserver.BinDir(home), reachability())
 			return check
 		}
 	}
@@ -550,14 +957,14 @@ var codeBridgeEmbeddedVersion = func() string {
 	return version
 }
 var codeBridgeLiveHostCount = func() (int, error) {
+	// Bounded: each ping is capped inside LiveHosts and the sweep as a
+	// whole gets a ceiling so doctor never hangs on a dead socket.
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
 	dir, err := codebridge.HostsDir()
 	if err != nil {
 		return 0, err
 	}
-	// Bounded: each ping is capped inside LiveHosts and the sweep as a whole
-	// gets a ceiling so doctor never hangs on a dead socket.
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
 	live, _, err := codebridge.LiveHosts(ctx, dir)
 	if err != nil {
 		return 0, err
@@ -712,8 +1119,8 @@ const (
 )
 
 // doctorHTTPGet is the seam for the mcp route row's live probe (the dialTCP
-// idiom): a session-less GET with the SSE accept header — the SDK's stateful
-// handler answers it 400 without opening an MCP session, which is the
+// idiom): a session-less GET with the SSE accept header, which the SDK
+// handler rejects without opening an MCP session; that rejection is the
 // "route is mounted" signature. Tests substitute it so runDoctorChecks never
 // dials.
 var doctorHTTPGet = func(url string) (int, string, error) {
@@ -735,10 +1142,11 @@ var doctorHTTPGet = func(url string) (int, string, error) {
 	return resp.StatusCode, string(body), nil
 }
 
-// mcpRouteCheck classifies a bounded GET <origin>/mcp. The SDK's stateful
-// handler answers a session-less GET with 400 ("GET requires an
-// Mcp-Session-Id header"), which is the positive signature — no MCP session
-// is opened by the probe. Pure over the injected probe so tests never dial.
+// mcpRouteCheck classifies a bounded GET <origin>/mcp. A stateless SDK
+// handler answers it 405 and a stateful one 400 ("GET requires an
+// Mcp-Session-Id header"); either is the positive signature, and no MCP
+// session is opened by the probe. Pure over the injected probe so tests
+// never dial.
 func mcpRouteCheck(origin string, tools int, get func(url string) (int, string, error)) doctorCheck {
 	check := doctorCheck{Name: "mcp route", OK: true}
 	status, _, err := get(origin + mcp.HTTPRoutePath)
@@ -853,43 +1261,51 @@ func classifyHookGeneration(cmd string) int {
 	return 0
 }
 
-// hookRkPath extracts the rk binary path embedded in a gen-3 hook command —
-// the double-quoted token immediately before the ` agent hook ` invocation
-// marker (both wrapper variants: the classic `|| exit 0; "<rk>"` and the
-// JSON-output `&& "<rk>"`). "" when the command does not carry one.
-func hookRkPath(cmd string) string {
-	idx := strings.Index(cmd, " agent hook ")
-	if idx < 0 {
-		return ""
+// hookRkPaths extracts every rk binary path embedded in a gen-3 hook command —
+// the double-quoted token immediately before each ` agent hook ` invocation
+// marker. A fourth-generation wrapper carries TWO invocations (launcher first,
+// stable fallback second); a third-generation one carries one. Empty when the
+// command carries none.
+func hookRkPaths(cmd string) []string {
+	var paths []string
+	rest := cmd
+	for {
+		idx := strings.Index(rest, rkHookMarkerAgentHookFamily)
+		if idx < 0 {
+			return paths
+		}
+		head := rest[:idx]
+		if end := strings.LastIndex(head, `"`); end >= 0 {
+			if start := strings.LastIndex(head[:end], `"`); start >= 0 {
+				paths = append(paths, head[start+1:end])
+			}
+		}
+		rest = rest[idx+len(rkHookMarkerAgentHookFamily):]
 	}
-	head := cmd[:idx]
-	end := strings.LastIndex(head, `"`)
-	if end < 0 {
-		return ""
-	}
-	start := strings.LastIndex(head[:end], `"`)
-	if start < 0 {
-		return ""
-	}
-	return head[start+1 : end]
 }
 
 // agentHooksCheck reports the rk-owned agent-hooks install state across EVERY
 // agent in the registry: which hook generations are installed per agent and
 // whether a gen-3 entry's embedded rk path still resolves to an executable.
 // The hooks are OPTIONAL — agents with no rk artifacts are a passing check with
-// an informational note. The check fails when any gen-1/gen-2 entry survives
-// (those write the retired option names — the dual-read window absorbs them,
-// but the stale entries are what keep the window open), when a gen-3 entry's
-// embedded rk path dangles (the hook fires and writes nothing, silently), or
-// when an rk-owned artifact is unreadable/malformed. Pure over an injected
-// (home, readFile, stat) triple in the tmuxGuardShimCheck style so tests never
-// depend on the host.
-func agentHooksCheck(home string, readFile func(string) ([]byte, error), stat func(string) (os.FileInfo, error)) doctorCheck {
+// an informational note, but an agent whose CLI is on PATH (onPath, the same
+// predicate `rk agent setup` gates installs on) and has no hooks is a
+// WARN-shaped note: its pane state will never arrive, and the usual cause is
+// installing the agent CLI after running setup. The check fails when any
+// gen-1/gen-2 entry survives (those write the retired option names — the
+// dual-read window absorbs them, but the stale entries are what keep the
+// window open), when a gen-3 entry's embedded rk path dangles (the hook fires
+// and writes nothing, silently), or when an rk-owned artifact is
+// unreadable/malformed; failures take precedence over the warning. Pure over
+// an injected (home, readFile, stat, onPath) set in the tmuxGuardShimCheck
+// style so tests never depend on the host.
+func agentHooksCheck(home string, readFile func(string) ([]byte, error), stat func(string) (os.FileInfo, error), onPath func(provider string) bool) doctorCheck {
 	check := doctorCheck{Name: "agent hooks", failLabel: "agent hooks", OK: true}
 	var installed []string
+	var unhooked []string
+	var notes []string
 	for _, agent := range agentRegistry(home) {
-		st, failHint := agentHooksStatus(agent, readFile, stat)
+		st, failHint, note := agentHooksStatus(agent, readFile, stat)
 		if failHint != "" {
 			check.OK = false
 			check.Hint = failHint
@@ -897,29 +1313,52 @@ func agentHooksCheck(home string, readFile func(string) ([]byte, error), stat fu
 		}
 		if st {
 			installed = append(installed, agent.provider)
+		} else if onPath(agent.provider) {
+			unhooked = append(unhooked, fmt.Sprintf("%s (%s)", agent.name, agent.providerBinary()))
+		}
+		if note != "" {
+			notes = append(notes, fmt.Sprintf("%s: %s", agent.name, note))
 		}
 	}
+	var warning string
+	if len(unhooked) > 0 {
+		warning = fmt.Sprintf("WARNING: %s on PATH without hooks — run `rk agent setup`", strings.Join(unhooked, ", "))
+	}
 	if len(installed) == 0 {
-		check.Note = "not installed (optional — install with `rk agent setup`)"
+		if warning != "" {
+			check.Note = warning
+		} else {
+			check.Note = "not installed (optional — install with `rk agent setup`)"
+		}
 		return check
 	}
 	check.Note = fmt.Sprintf("installed (generation 3): %s; writes %s + %s", strings.Join(installed, ", "), tmux.AgentStateOption, tmux.LegacyAgentStateOption)
+	if len(notes) > 0 {
+		check.Note += " — " + strings.Join(notes, "; ")
+	}
+	if warning != "" {
+		check.Note = warning + "; " + check.Note
+	}
 	return check
 }
 
 // agentHooksStatus reports whether one registry agent has rk-owned hooks
 // installed, returning a failure hint when the agent's artifacts are present
-// but broken (stale generation, dangling rk path, unreadable/malformed file).
-// Absent artifacts are (false, "") — the hooks are optional.
-func agentHooksStatus(agent agentConfig, readFile func(string) ([]byte, error), stat func(string) (os.FileInfo, error)) (installed bool, failHint string) {
+// but broken (stale generation, every embedded rk path dangling,
+// unreadable/malformed file) and an advisory note when they pass with a
+// caveat (a partially dangling two-path wrapper, a single-path gen-3 wrapper).
+// Absent artifacts are (false, "", "") — the hooks are optional.
+func agentHooksStatus(agent agentConfig, readFile func(string) ([]byte, error), stat func(string) (os.FileInfo, error)) (installed bool, failHint, note string) {
+	//exhaustive:enforce
 	switch agent.kind {
 	case kindMarkerFile:
 		return markerFileHooksStatus(agent, readFile, stat)
 	case kindMarkerBlock:
 		return markerBlockHooksStatus(agent, readFile, stat)
-	default:
-		return jsonHooksStatus(agent, readFile, stat)
+	case kindJSONHooksMerge:
+		// Classified by the JSON-hooks checker below the switch.
 	}
+	return jsonHooksStatus(agent, readFile, stat)
 }
 
 // jsonHooksStatus classifies the rk-owned entries of a kindJSONHooksMerge
@@ -927,20 +1366,20 @@ func agentHooksStatus(agent agentConfig, readFile func(string) ([]byte, error), 
 // "hooks" root; agy's named-hooks document IS the root (walked whole). The
 // recursive command walk collects every "command" string in the relevant
 // subtree, so both shapes classify through the same generation markers.
-func jsonHooksStatus(agent agentConfig, readFile func(string) ([]byte, error), stat func(string) (os.FileInfo, error)) (bool, string) {
+func jsonHooksStatus(agent agentConfig, readFile func(string) ([]byte, error), stat func(string) (os.FileInfo, error)) (bool, string, string) {
 	data, err := readFile(agent.settingsPath)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return false, ""
+			return false, "", ""
 		}
 		// A present-but-unreadable settings file is NOT the absent case: the
 		// hooks it carries may be firing (or failing) on every turn while
 		// doctor cannot vouch for them.
-		return false, fmt.Sprintf("%s: unreadable settings file at %s (%v) — fix its permissions or remove it, then re-run `rk doctor`", agent.name, agent.settingsPath, err)
+		return false, fmt.Sprintf("%s: unreadable settings file at %s (%v) — fix its permissions or remove it, then re-run `rk doctor`", agent.name, agent.settingsPath, err), ""
 	}
 	var settings map[string]any
 	if err := json.Unmarshal(data, &settings); err != nil {
-		return false, fmt.Sprintf("%s: settings file at %s is not parseable JSON (%v) — fix it, then re-run `rk doctor`", agent.name, agent.settingsPath, err)
+		return false, fmt.Sprintf("%s: settings file at %s is not parseable JSON (%v) — fix it, then re-run `rk doctor`", agent.name, agent.settingsPath, err), ""
 	}
 	root := any(asMap(settings["hooks"]))
 	if agent.namedHooksDoc {
@@ -948,6 +1387,7 @@ func jsonHooksStatus(agent agentConfig, readFile func(string) ([]byte, error), s
 	}
 	var stale, gen3 int
 	staleGen := 0
+	note := ""
 	for _, cmd := range walkJSONCommands(root) {
 		switch gen := classifyHookGeneration(cmd); gen {
 		case 1, 2:
@@ -957,8 +1397,12 @@ func jsonHooksStatus(agent agentConfig, readFile func(string) ([]byte, error), s
 			}
 		case 3:
 			gen3++
-			if hint := checkHookRkPath(agent, agent.settingsPath, cmd, stat); hint != "" {
-				return false, hint
+			hint, n := checkHookRkPath(agent, agent.settingsPath, cmd, stat)
+			if hint != "" {
+				return false, hint, ""
+			}
+			if note == "" {
+				note = n
 			}
 		}
 	}
@@ -967,13 +1411,13 @@ func jsonHooksStatus(agent agentConfig, readFile func(string) ([]byte, error), s
 		if stale == 1 {
 			noun = "entry"
 		}
-		return false, fmt.Sprintf("%s: %d stale hook %s in %s (generation %d) — they write legacy option names; re-run `rk agent setup` to replace them", agent.name, stale, noun, agent.settingsPath, staleGen)
+		return false, fmt.Sprintf("%s: %d stale hook %s in %s (generation %d) — they write legacy option names; re-run `rk agent setup` to replace them", agent.name, stale, noun, agent.settingsPath, staleGen), ""
 	}
 	if agent.namedHooksDoc {
 		_, ok := settings[rkNamedHookKey]
-		return ok, ""
+		return ok, "", note
 	}
-	return gen3 > 0, ""
+	return gen3 > 0, "", note
 }
 
 // walkJSONCommands collects every "command" string value in a JSON-shaped
@@ -1004,76 +1448,128 @@ func walkJSONCommands(v any) []string {
 // markerFileHooksStatus checks a kindMarkerFile agent (copilot/opencode): the
 // marker-owned file exists, and every embedded rk hook command's path resolves
 // to an executable.
-func markerFileHooksStatus(agent agentConfig, readFile func(string) ([]byte, error), stat func(string) (os.FileInfo, error)) (bool, string) {
+func markerFileHooksStatus(agent agentConfig, readFile func(string) ([]byte, error), stat func(string) (os.FileInfo, error)) (bool, string, string) {
 	data, err := readFile(agent.filePath)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return false, ""
+			return false, "", ""
 		}
-		return false, fmt.Sprintf("%s: unreadable hooks file at %s (%v) — fix its permissions or remove it, then re-run `rk doctor`", agent.name, agent.filePath, err)
+		return false, fmt.Sprintf("%s: unreadable hooks file at %s (%v) — fix its permissions or remove it, then re-run `rk doctor`", agent.name, agent.filePath, err), ""
 	}
 	content := string(data)
 	if !markerFileOwned(content) {
 		// A foreign marker-less file at the path is not an rk install.
-		return false, ""
+		return false, "", ""
 	}
+	note := ""
 	for _, cmd := range extractRkHookCommands(content) {
-		if hint := checkHookRkPath(agent, agent.filePath, cmd, stat); hint != "" {
-			return false, hint
+		hint, n := checkHookRkPath(agent, agent.filePath, cmd, stat)
+		if hint != "" {
+			return false, hint, ""
+		}
+		if note == "" {
+			note = n
 		}
 	}
-	return true, ""
+	return true, "", note
 }
 
 // markerBlockHooksStatus checks a kindMarkerBlock agent (kimi): the
 // marker-owned block is present and well-formed, and its embedded rk paths
 // resolve. A malformed block (begin without end, or a duplicated begin) fails
 // with the repair hint rather than being guessed at.
-func markerBlockHooksStatus(agent agentConfig, readFile func(string) ([]byte, error), stat func(string) (os.FileInfo, error)) (bool, string) {
+func markerBlockHooksStatus(agent agentConfig, readFile func(string) ([]byte, error), stat func(string) (os.FileInfo, error)) (bool, string, string) {
 	data, err := readFile(agent.blockPath)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return false, ""
+			return false, "", ""
 		}
-		return false, fmt.Sprintf("%s: unreadable config at %s (%v) — fix its permissions, then re-run `rk doctor`", agent.name, agent.blockPath, err)
+		return false, fmt.Sprintf("%s: unreadable config at %s (%v) — fix its permissions, then re-run `rk doctor`", agent.name, agent.blockPath, err), ""
 	}
-	begin, end, _ := agent.blockContent("")
+	begin, end, _ := agent.blockContent("", "")
 	lines := strings.Split(string(data), "\n")
 	start, stop, found, blockErr := markerBlockBounds(lines, begin, end)
 	if blockErr != nil {
-		return false, fmt.Sprintf("%s: %s: %v — repair or remove the block by hand, then re-run `rk agent setup`", agent.name, agent.blockPath, blockErr)
+		return false, fmt.Sprintf("%s: %s: %v — repair or remove the block by hand, then re-run `rk agent setup`", agent.name, agent.blockPath, blockErr), ""
 	}
 	if !found {
-		return false, ""
+		return false, "", ""
 	}
+	note := ""
 	for _, line := range lines[start : stop+1] {
 		if cmd, ok := kimiBlockCommand(line); ok {
-			if hint := checkHookRkPath(agent, agent.blockPath, cmd, stat); hint != "" {
-				return false, hint
+			hint, n := checkHookRkPath(agent, agent.blockPath, cmd, stat)
+			if hint != "" {
+				return false, hint, ""
+			}
+			if note == "" {
+				note = n
 			}
 		}
 	}
-	return true, ""
+	return true, "", note
 }
 
-// checkHookRkPath fails when a gen-3 hook command's embedded rk path dangles.
-func checkHookRkPath(agent agentConfig, path, cmd string, stat func(string) (os.FileInfo, error)) string {
-	rkPath := hookRkPath(cmd)
-	if rkPath == "" {
-		return ""
+// checkHookRkPath checks every rk path embedded in a gen-3 hook command. It
+// FAILS only when every embedded path dangles (the hook fires and writes
+// nothing on both paths). A partially dangling two-path wrapper passes with a
+// note — a dangling launcher is the expected state between brew cleanup and
+// the daemon's next re-point, so failing on it would page for a self-healing
+// condition; the same holds for a dangling stable path behind a live launcher.
+// A single-path (third-generation) wrapper passes with the re-run note: it
+// works, but lacks the launcher fallback.
+func checkHookRkPath(agent agentConfig, path, cmd string, stat func(string) (os.FileInfo, error)) (failHint, note string) {
+	paths := hookRkPaths(cmd)
+	if len(paths) == 0 {
+		return "", ""
 	}
-	info, statErr := stat(rkPath)
-	if statErr != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
-		return fmt.Sprintf("%s: gen-3 hook in %s execs %q, which is not an existing regular executable — hooks fire and write nothing; re-run `rk agent setup`", agent.name, path, rkPath)
+	live := make([]bool, len(paths))
+	liveCount := 0
+	for i, p := range paths {
+		info, statErr := stat(p)
+		if statErr == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
+			live[i] = true
+			liveCount++
+		}
 	}
-	return ""
+	if liveCount == 0 {
+		return fmt.Sprintf("%s: gen-3 hook in %s execs %s, none of which is an existing regular executable — hooks fire and write nothing; re-run `rk agent setup`", agent.name, path, quotedList(paths)), ""
+	}
+	if len(paths) == 1 {
+		return "", "single-path wrapper — re-run `rk agent setup` to add the launcher fallback"
+	}
+	for i, p := range paths {
+		if live[i] {
+			continue
+		}
+		if i == 0 {
+			return "", fmt.Sprintf("launcher %s dangling — re-run `rk agent setup`", p)
+		}
+		return "", fmt.Sprintf("stable path %s dangling — re-run `rk agent setup`", p)
+	}
+	return "", ""
+}
+
+// quotedList renders paths as `"a", "b"` for a failure hint.
+func quotedList(paths []string) string {
+	quoted := make([]string, len(paths))
+	for i, p := range paths {
+		quoted[i] = fmt.Sprintf("%q", p)
+	}
+	return strings.Join(quoted, ", ")
 }
 
 // extractRkHookCommands returns the rk hook command strings from raw file
 // content: the JSON form (copilot's `"command": "..."` values) and the JS
-// plugin's `const RK = "<path>"` plus its invocation line. The scan keys on
-// the ` agent hook ` / ` agent-hook ` invocation markers — the same ownership
+// plugin's `const RK = "<path>"` / `const RK_FALLBACK = "<path>"` consts,
+// from which one synthetic two-path command is built. The scan keys on the
+// ` agent hook ` / ` agent-hook ` invocation markers — the same ownership
 // signal markerFileOwned uses.
+// opencodeMissingRKConst is the sentinel path extractRkHookCommands reports
+// for a plugin file whose `const RK` line is missing; it can never stat, so
+// checkHookRkPath fails the row and names it.
+const opencodeMissingRKConst = "<missing const RK>"
+
 func extractRkHookCommands(content string) []string {
 	var cmds []string
 	var doc map[string]any
@@ -1089,14 +1585,35 @@ func extractRkHookCommands(content string) []string {
 		}
 		return cmds
 	}
-	// Non-JSON (the opencode plugin): the binary path sits in the RK const.
+	// Non-JSON (the opencode plugin): the binary paths sit in the RK and
+	// RK_FALLBACK consts. They are combined into ONE synthetic two-invocation
+	// command so the dangling-path semantics (fail only when both dangle) match
+	// the shell wrappers the plugin mirrors.
+	var rk, rkFallback string
 	for _, line := range strings.Split(content, "\n") {
 		line = strings.TrimSpace(line)
 		if rest, ok := strings.CutPrefix(line, `const RK = "`); ok {
 			if p, ok := strings.CutSuffix(rest, `";`); ok {
-				cmds = append(cmds, fmt.Sprintf(`; "%s" agent hook `, p))
+				rk = p
 			}
 		}
+		if rest, ok := strings.CutPrefix(line, `const RK_FALLBACK = "`); ok {
+			if p, ok := strings.CutSuffix(rest, `";`); ok {
+				rkFallback = p
+			}
+		}
+	}
+	switch {
+	case rk != "" && rkFallback != "":
+		cmds = append(cmds, fmt.Sprintf(`; "%s" agent hook x || "%s" agent hook `, rk, rkFallback))
+	case rk != "":
+		cmds = append(cmds, fmt.Sprintf(`; "%s" agent hook `, rk))
+	case rkFallback != "":
+		// An rk-owned plugin with RK_FALLBACK but no RK (truncated or
+		// hand-edited): report() calls the missing RK first and swallows the
+		// exception, so no hook ever writes. Surface it as a dangling path
+		// rather than letting an empty extraction read healthy.
+		cmds = append(cmds, fmt.Sprintf(`; "%s" agent hook `, opencodeMissingRKConst))
 	}
 	return cmds
 }

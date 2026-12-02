@@ -10,20 +10,23 @@ import {
 } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useFocusedTerminal, type FocusedTerminal } from "@/contexts/focused-terminal-context";
-import { useChromeDispatch } from "@/contexts/chrome-context";
+import { useChromeDispatch, useChromeState } from "@/contexts/chrome-context";
 import { useFileUpload } from "@/hooks/use-file-upload";
 import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
+import { useKeybindings } from "@/hooks/use-keybindings";
+import { chordHintFor } from "@/lib/keybindings";
 import { ApiError, sendOperatorRequest, sendToWindow, type WindowSendMode } from "@/api/client";
 import { useToast } from "@/components/toast";
 import { controlClass } from "@/components/control";
 import { INPUT_FOCUS } from "@/components/controls";
 import { OperatorContextChip } from "@/components/operator-context-chip";
-import { getOperatorChatTarget, useOperatorChatChip } from "@/lib/operator-console";
+import { getOperatorChatTarget, useOperatorChatChip } from "@/lib/quake-terminal";
 import {
   classifyComposeEnter,
   composeSubmitKeycap,
   type ComposeEnterAction,
 } from "@/lib/compose-keys";
+import { fitTextarea } from "@/lib/textarea-autogrow";
 import { handleReadlineKey, insertTextAtCaret } from "@/lib/readline-keys";
 import { useWindowStore, entryKey } from "@/store/window-store";
 import { Tip, TipGroup } from "@/components/tip";
@@ -109,9 +112,13 @@ import {
  * it was uploaded to: switching targets switches drafts, so there is no
  * re-homing (no re-upload, no path rewriting) on focus change.
  *
- * Rendered only when the `composeStripEnabled` chrome preference is on; the
- * callers (the in-tile dock in `surface-layout.tsx` via its `ttyDockContent`
- * slot, the shell footers in `app.tsx` / `board-page.tsx`) gate the mount.
+ * The compose SURFACE always mounts at its dock — the callers (the in-tile
+ * dock in `surface-layout.tsx` via its `ttyDockContent` slot, the shell
+ * footers in `app.tsx` / `board-page.tsx`) mount `ComposeStrip`
+ * unconditionally, and the `composeStripEnabled` chrome preference picks the
+ * FORM inside this module: the expanded body below, or the one-row collapsed
+ * tongue (see `ComposeStrip`'s decision table). The expanded body itself
+ * mounts only while it is the chosen form.
  * The header row carries an on-strip × close button firing the SAME
  * `toggleComposeStrip()` as the `>_` chip / palette entry (260722-d5q7) — a
  * pointer convenience only (Escape still blurs, never closes; no confirmation
@@ -167,9 +174,6 @@ import {
  * this terminal, footer = broadcast (or a tile-less fallback).
  */
 
-/** Max input rows before the textarea scrolls internally (bounded auto-grow). */
-const MAX_TEXTAREA_ROWS = 6;
-
 /** Compose the window-store lookup key from a focused target. */
 function focusedKey(f: NonNullable<FocusedTerminal>): string {
   return entryKey(f.server, f.windowId);
@@ -192,11 +196,16 @@ function selectionDraftKey(keys: readonly string[]): string {
   return `selection:${JSON.stringify([...keys].sort())}`;
 }
 
-export function ComposeStrip({
-  selectionTarget = null,
-  focusMemoryWindow,
-  dockedInTile = false,
-}: {
+/** The target-less copy — one constant so the no-target tongue and the
+ *  expanded body's placeholder cannot drift apart. Carries no chord: toggling
+ *  the preference changes nothing visible in this state. */
+const NO_TARGET_COPY = "No focused terminal — click a pane to target it";
+
+/** Prevent mousedown from stealing focus away from the terminal/textarea —
+ *  every strip button and the collapsed tongue share it. */
+const preventFocusSteal = (e: React.MouseEvent) => e.preventDefault();
+
+type ComposeStripProps = {
   selectionTarget?: ComposeSelectionTarget | null;
   /** The terminal route's window identity, for the focus-memory write gate
    *  (spec right-panel.md § The code lens). The strip targets the LIVE focused
@@ -215,14 +224,167 @@ export function ComposeStrip({
    *  mounts (selection broadcast, board route, no-tty fallback) omit it and
    *  keep the header. */
   dockedInTile?: boolean;
+  /** Hand focus to the terminal after Escape blurs the textarea — the strip
+   *  is the keyboard, the terminal is the control surface, and the
+   *  placeholder promises `Esc → terminal`. Each mount passes its own
+   *  terminal-focus seam (the route's `focusTerminalRef`, the board's focused
+   *  pane); absent, Escape only blurs. */
+  onEscapeToTerminal?: () => void;
+};
+
+/**
+ * The compose surface's mount point. The surface ALWAYS mounts at its dock;
+ * the `composeStripEnabled` preference picks the FORM — the expanded strip or
+ * a one-row collapsed tongue — so "off" leaves an in-place cue (glyph, label,
+ * chord) where the strip lived instead of an empty dock. Decision table, first
+ * match wins:
+ *
+ *   forceExpanded            → expanded body (the operator page's forced-on
+ *                              footer input; its disabled no-target form stays
+ *                              reachable there under a non-terminal tab)
+ *   preference off           → collapsed tongue — "Compose", interactive
+ *   preference on, no target → no-target tongue — inert status line
+ *   otherwise                → expanded body
+ *
+ * "Off wins over no-target" keeps the label a truthful description of what a
+ * click does: the collapsed tongue's click enables the strip; the no-target
+ * line has no click because no click could produce an expanded strip.
+ *
+ * The expanded body UNMOUNTS while a tongue shows — deliberately. Every
+ * mount-keyed seam in the body (the attach-queue drain, the focus-on-open
+ * consume, the focuser registration, the focused-signal reset, the blob-URL
+ * revoke) is keyed on the body mounting, so a file pasted while collapsed is
+ * queued by the terminal, the toggle mounts the body, and the body's own
+ * mount-time drain uploads it — no seam changes. A hidden-but-mounted body
+ * would have to re-key all of those on the enabled transition.
+ */
+export function ComposeStrip({
+  forceExpanded = false,
+  ...props
+}: ComposeStripProps & {
+  /** Render the expanded body regardless of the preference and of target
+   *  state. Passed only by the app.tsx shared element for the operator page,
+   *  whose footer input is forced on. */
+  forceExpanded?: boolean;
+}) {
+  const { composeStripEnabled } = useChromeState();
+  const { focused } = useFocusedTerminal();
+  const selectionTarget = props.selectionTarget ?? null;
+  const hasTarget =
+    (selectionTarget !== null && selectionTarget.keys.length > 0) || focused !== null;
+  if (forceExpanded) return <ComposeStripExpanded {...props} forceExpanded />;
+  if (!composeStripEnabled) return <CollapsedTongue />;
+  if (!hasTarget) return <NoTargetTongue />;
+  return <ComposeStripExpanded {...props} />;
+}
+
+/** Sentinel for the one-time "on by default" notice — written before the
+ *  toast fires so StrictMode's double-invoked mount effect shows it once. */
+const COMPOSE_DEFAULT_NOTICE_KEY = "hexokit-compose-default-notice";
+
+/** Shared dock-seam wrapper for both tongue forms: the same outer/inner shape
+ *  as the expanded body (unstyled outer box carrying the test id and the
+ *  production `data-compose-strip` marker; inner element carrying the seam
+ *  chrome) so the row-growth/refit mechanic at either dock is identical, and
+ *  so the tty tile's pointerdown focus-memory write skips a press on the
+ *  tongue exactly as it skips a press on the strip. */
+function TongueFrame({ children }: { children: React.ReactNode }) {
+  return (
+    <div data-testid="compose-strip" data-compose-strip>
+      <div className="border-t border-border bg-bg-primary px-1.5 py-1 flex items-center">
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** The preference-off form: a full-width show control. The `a▏` glyph is the
+ *  strip's identity (shared with the status-bar and bottom-bar chips) and is
+ *  STATIC here — the caret blink means "on", and this row means "off". The
+ *  chord rides a trailing `<kbd>` on fine pointers only (chords are noise on
+ *  touch) and is omitted when the binding is unbound/disabled, so the row never
+ *  advertises a dead chord. */
+function CollapsedTongue() {
+  const { toggleComposeStrip } = useChromeDispatch();
+  const coarsePointer = useCoarsePointer();
+  const { bindings, host } = useKeybindings();
+  const chord = coarsePointer ? undefined : chordHintFor("compose-toggle", bindings, host.platform);
+  return (
+    <TongueFrame>
+      <button
+        type="button"
+        data-testid="compose-tongue"
+        aria-label="Show compose strip"
+        aria-expanded={false}
+        // The click must not move focus to the button: the toggle mounts the
+        // body, whose focus-on-open effect takes the textarea.
+        onMouseDown={preventFocusSteal}
+        onClick={toggleComposeStrip}
+        className="rk-glint flex w-full items-center gap-2 rounded text-xs leading-none text-text-secondary transition-colors hover:text-text-primary coarse:min-h-[36px]"
+      >
+        <span aria-hidden="true">a▏</span>
+        <span>Compose</span>
+        {chord && (
+          <kbd
+            aria-hidden="true"
+            className="ml-auto shrink-0 rounded border border-border px-1 text-[10px] leading-4 text-text-secondary"
+          >
+            {chord}
+          </kbd>
+        )}
+      </button>
+    </TongueFrame>
+  );
+}
+
+/** The enabled-but-target-less form (board route before a pane is selected,
+ *  the `/$server` tiles route, no-tty layouts). Inert: nothing a click could
+ *  do would produce an expanded strip. The preference stays toggleable through
+ *  the chord, the palette, and the two chips. */
+function NoTargetTongue() {
+  // Mirror the expanded body's decline: an open that lands here (toggle on
+  // with no target) still CONSUMES the focus-on-open flag, so a body that
+  // mounts later — when a pane finally gets focus — cannot inherit a stale
+  // flag and steal focus on a plain remount.
+  useEffect(() => {
+    consumeComposeStripFocusOnOpen();
+  }, []);
+  return (
+    <TongueFrame>
+      <div
+        role="status"
+        data-testid="compose-tongue"
+        data-state="no-target"
+        className="flex w-full items-center gap-2 text-xs leading-none text-text-secondary coarse:min-h-[36px]"
+      >
+        <span aria-hidden="true">a▏</span>
+        <span>{NO_TARGET_COPY}</span>
+      </div>
+    </TongueFrame>
+  );
+}
+
+function ComposeStripExpanded({
+  selectionTarget = null,
+  focusMemoryWindow,
+  dockedInTile = false,
+  onEscapeToTerminal,
+  forceExpanded = false,
+}: ComposeStripProps & {
+  /** Set by the wrapper on the operator page's forced mount. The "on by
+   *  default" notice is suppressed there: the toggle it advertises would flip
+   *  the preference without hiding this strip. */
+  forceExpanded?: boolean;
 }) {
   const { focused } = useFocusedTerminal();
-  // The chat-subject store (lib/operator-console.ts): on the operator window's
-  // own route the console stamps the validated `?from=` origin window here.
+  const { composeStripDefaulted } = useChromeState();
+  const { bindings: keybindings, host: keybindingHost } = useKeybindings();
+  // The chat-subject store (lib/quake-terminal.ts): on the operator window's
+  // own route the quake terminal stamps the validated `?from=` origin window here.
   // The strip attaches the chip and forks its plain text submit onto the
   // templated chat lane only when the subject is a DIFFERENT window than the
   // strip's target — on an ordinary terminal route the stamped subject IS the
-  // route window (the desktop omnibox's chip), which must not reroute the
+  // route window (the desktop quake launcher's chip), which must not reroute the
   // strip's direct pane sends.
   const chatChip = useOperatorChatChip();
   const navigate = useNavigate();
@@ -234,7 +396,7 @@ export function ComposeStrip({
       ? focused.server
       : null;
   // The header-row × fires the exact same toggle as the bottom-bar `>_` chip
-  // and the `View: Text Input` palette entry. Consumed here (not threaded as a
+  // and the `Compose: Toggle` palette entry. Consumed here (not threaded as a
   // prop) so both footer mounts (app.tsx / board-page.tsx) inherit the close
   // affordance with zero per-route work. Closing is lossless — the draft lives
   // in the module store — so no confirmation is needed.
@@ -367,8 +529,8 @@ export function ComposeStrip({
     : hasTarget
       ? coarsePointer
         ? `→ ${focusedTargetName ?? ""}…`
-        : `Compose text — Enter inserts · ${composeSubmitKeycap()} sends · ↑ history`
-      : "No focused terminal — click a pane to target it";
+        : `Compose text — Enter inserts · ${composeSubmitKeycap()} sends · ↑ history · Esc → terminal`
+      : NO_TARGET_COPY;
 
   // The header row renders only where it carries real signal: selection
   // broadcast, the disabled no-target state, and fine pointers at the FOOTER
@@ -409,8 +571,9 @@ export function ComposeStrip({
       ? textFocused || multiline || files.length > 0
       : text !== "" || files.length > 0 || (draftKey !== null && latchedKey === draftKey));
 
-  // Auto-grow to content, bounded to MAX_TEXTAREA_ROWS (then internal scroll).
-  // `preserveWrap` is the layout-remeasure mode: a morph-driven re-measure may
+  // Auto-grow to content, bounded (then internal scroll) via the shared
+  // fitTextarea helper. `preserveWrap` is the layout-remeasure mode: a
+  // morph-driven re-measure may
   // SET the wrap probe but never CLEAR it — the card's full-width box renders
   // the same text unwrapped, so a fresh read there would release the very
   // trigger that just opened the card and oscillate compact⇄card forever.
@@ -418,16 +581,13 @@ export function ComposeStrip({
   const resize = useCallback((preserveWrap = false) => {
     const el = textareaRef.current;
     if (!el) return;
+    // The wrap probe measures under the same height:auto posture fitTextarea
+    // measures in: a larger scrollHeight than the one-row box means the
+    // content wrapped (jsdom: both are 0, so it reads unwrapped).
     el.style.height = "auto";
-    const line = parseFloat(getComputedStyle(el).lineHeight) || 20;
-    const max = line * MAX_TEXTAREA_ROWS;
-    // Under height:auto the box resolves to the rows={1} floor, so a larger
-    // scrollHeight means the content wrapped past one line — the coarse
-    // morph's wrap probe (jsdom: both are 0, so it reads unwrapped).
     const measured = el.scrollHeight > el.offsetHeight + 1;
     setWrapped((prev) => (preserveWrap ? prev || measured : measured));
-    el.style.height = `${Math.min(el.scrollHeight, max)}px`;
-    el.style.overflowY = el.scrollHeight > max ? "auto" : "hidden";
+    fitTextarea(el);
   }, []);
 
   useLayoutEffect(() => resize(), [text, resize]);
@@ -686,13 +846,14 @@ export function ComposeStrip({
   }
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
-    // Escape dismisses transient recall, then blurs back to the terminal
-    // (never closes the strip).
+    // Escape dismisses transient recall, blurs the textarea, and hands focus
+    // to the terminal through the mount's seam (never closes the strip).
     if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
       setHistoryOpen(false);
       textareaRef.current?.blur();
+      onEscapeToTerminal?.();
       return;
     }
     // Shared readline editing layer (handleReadlineKey): Ctrl+U/Ctrl+W/Alt+B/F/D,
@@ -838,6 +999,23 @@ export function ComposeStrip({
     el.focus();
   }, []);
 
+  // One-time "on by default" notice: only when the DEFAULT put the strip on
+  // screen (no stored preference), never on the operator page's forced mount
+  // (the advertised toggle would not hide that strip), and once per browser.
+  // The sentinel is written BEFORE the toast so a StrictMode effect replay
+  // cannot show it twice. Read-once inputs, so mount-only deps are correct.
+  useEffect(() => {
+    if (forceExpanded || !composeStripDefaulted) return;
+    try {
+      if (localStorage.getItem(COMPOSE_DEFAULT_NOTICE_KEY) !== null) return;
+      localStorage.setItem(COMPOSE_DEFAULT_NOTICE_KEY, "1");
+    } catch {
+      return;
+    }
+    const chord = chordHintFor("compose-toggle", keybindings, keybindingHost.platform);
+    addToast(chord ? `Compose is on by default — ${chord} hides it` : "Compose is on by default", "info");
+  }, []);
+
   // Publish the textarea's focus state to the module store (260814-ink6) so
   // the bottom bar can hide while composing on coarse pointers. onFocus/
   // onBlur on the textarea keep the flag live; this effect SYNCS it from the
@@ -881,9 +1059,6 @@ export function ComposeStrip({
     },
     [draftKey, setText, setFiles, endRecall],
   );
-
-  /** Prevent mousedown from stealing focus away from the terminal/textarea. */
-  const preventFocusSteal = (e: React.MouseEvent) => e.preventDefault();
 
   /**
    * The coarse-only ⏎ chip (260814-ink6) — the Shift+Enter local-newline path
@@ -941,7 +1116,8 @@ export function ComposeStrip({
       // rows={1} on both pointers — the compact state supersedes the old
       // fine-pointer 2-row floor. The auto-grow floor follows the rows
       // attribute by construction (the `height = "auto"` measurement resolves
-      // to it); MAX_TEXTAREA_ROWS bounds growth.
+      // to it); the shared autogrow bound (lib/textarea-autogrow.ts) caps
+      // growth.
       rows={1}
       value={text}
       // A user edit ends any recall walk — the visible text is now
@@ -1075,7 +1251,7 @@ export function ComposeStrip({
     </button>
   );
   // The `a|` close affordance — fine pointers only (dropped on coarse, where
-  // the bottom-bar `a▏` chip, the `View: Text Input` palette action, and
+  // the bottom-bar `a▏` chip, the `Compose: Toggle` palette action, and
   // ⌘I/⇧Ctrl+E remain the closers). With the header folded at the fine
   // in-tile dock this is the sole on-strip closer there. Fires the exact same
   // `toggleComposeStrip` path as the header × and the chord.
@@ -1242,7 +1418,7 @@ export function ComposeStrip({
           with a `?from=` subject attached (operatorChatServer is null
           everywhere else); dismissal and the empty state are the chip's own.
           The navigate prop makes the label the way back to the origin window
-          (this mount only — the omnibox chip stays inert). */}
+          (this mount only — the quake launcher chip stays inert). */}
       {operatorChatServer !== null && (
         <div className="flex items-center empty:hidden">
           <OperatorContextChip

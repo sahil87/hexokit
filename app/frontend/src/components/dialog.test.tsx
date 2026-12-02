@@ -1,10 +1,23 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 import { Dialog } from "./dialog";
+import { _resetForTests as resetOverlayPresence, count as overlayCount } from "@/lib/overlay-presence";
 
 afterEach(cleanup);
 
 describe("Dialog", () => {
+  it("registers as a modal overlay while mounted and releases on unmount", () => {
+    resetOverlayPresence();
+    const { unmount } = render(
+      <Dialog title="Confirm" onClose={() => {}}>
+        <p>body</p>
+      </Dialog>,
+    );
+    expect(overlayCount("modal")).toBe(1);
+    unmount();
+    expect(overlayCount("modal")).toBe(0);
+  });
+
   it("renders title and children", () => {
     render(
       <Dialog title="Kill window?" onClose={() => {}}>
@@ -124,6 +137,20 @@ describe("Dialog", () => {
       expect((container.firstElementChild as HTMLElement).className).toContain("p-4");
       unmount();
     }
+  });
+
+  it("renders the sheet variant as a 520px panel that bottom-docks below sm", () => {
+    const { container } = render(
+      <Dialog title="New" onClose={() => {}} size="sheet">
+        <button type="button">Create</button>
+      </Dialog>,
+    );
+    const panel = screen.getByRole("dialog");
+    expect(panel.className).toContain("sm:max-w-[520px]");
+    expect(panel.className).toContain("overflow-y-auto");
+    const overlay = (container.firstElementChild as HTMLElement).className;
+    expect(overlay).toContain("items-end");
+    expect(overlay).toContain("sm:items-center");
   });
 
   it("calls onClose on backdrop click but not on dialog-body click", () => {

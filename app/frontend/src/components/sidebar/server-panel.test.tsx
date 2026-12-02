@@ -13,7 +13,19 @@ import { ThemeProvider } from "@/contexts/theme-context";
 import { ToastProvider } from "@/components/toast";
 import type { ServerInfo } from "@/api/client";
 import { stubMatchMedia } from "@/test-utils/match-media";
-import { computeRowTints, computeRowBorders, DEFAULT_DARK_THEME, type RowTint } from "@/themes";
+import { loadMachineAgentPresetInfo, loadMachineAgentPresets, resetAgentPresetCache } from "@/lib/agent-presets";
+
+// The card reads the machine preset list lazily; stub the read so the suite
+// never reaches fetch (the card tests run on fake timers).
+vi.mock("@/lib/agent-presets", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/agent-presets")>();
+  return {
+    ...actual,
+    loadMachineAgentPresets: vi.fn(() => Promise.resolve(undefined)),
+    loadMachineAgentPresetInfo: vi.fn(() => Promise.resolve({})),
+  };
+});
+import { computeRowTints, computeRowBorders, deriveUIColors, DEFAULT_DARK_THEME, type RowTint } from "@/themes";
 
 // jsdom does not implement matchMedia — ThemeProvider + useIsMobile both need it.
 // Default to the fine-pointer / desktop-width branch unless a test overrides.
@@ -31,12 +43,13 @@ function renderPanel(overrides: {
   rowTints?: Map<string, RowTint>;
   rowBorders?: Map<string, string>;
   onSwitchServer?: (name: string) => void;
-  onCreateServer?: () => void;
   onRefreshServers?: () => void;
   onServerColorChange?: (server: string, color: string | null) => void;
   onCreateSession?: (server: string) => void;
   onKillServer?: (name: string) => void;
   onToggleServerProtect?: (server: string, next: boolean) => void;
+  onClearServerAgentPreset?: (server: string) => void;
+  onSetServerAgentPreset?: (server: string, name: string | null) => void;
 } = {}) {
   const props = {
     server: overrides.server ?? "default",
@@ -51,12 +64,13 @@ function renderPanel(overrides: {
     rowTints: overrides.rowTints,
     rowBorders: overrides.rowBorders,
     onSwitchServer: overrides.onSwitchServer ?? vi.fn(),
-    onCreateServer: overrides.onCreateServer ?? vi.fn(),
     onRefreshServers: overrides.onRefreshServers ?? vi.fn(),
     onServerColorChange: overrides.onServerColorChange,
     onCreateSession: overrides.onCreateSession,
     onKillServer: overrides.onKillServer,
     onToggleServerProtect: overrides.onToggleServerProtect,
+    onClearServerAgentPreset: overrides.onClearServerAgentPreset,
+    onSetServerAgentPreset: overrides.onSetServerAgentPreset,
   };
   return render(
     <ThemeProvider>
@@ -70,7 +84,7 @@ function renderPanel(overrides: {
 // The panel defaults open (defaultOpen=true) — tests that need a collapsed
 // start seed the persisted key before rendering.
 function seedCollapsed() {
-  localStorage.setItem("runkit-panel-server", "false");
+  localStorage.setItem("hexokit-panel-server", "false");
 }
 
 beforeEach(() => {
@@ -124,35 +138,31 @@ describe("ServerPanel", () => {
     expect(onSwitchServer).toHaveBeenCalledWith("work");
   });
 
-  it("shows 'No servers' when server list is empty", () => {
+  it("shows 'No workspaces' when server list is empty", () => {
     renderPanel({ servers: [] });
-    expect(screen.getByText("No servers")).toBeInTheDocument();
+    expect(screen.getByText("No workspaces")).toBeInTheDocument();
   });
 
-  it("header + button invokes onCreateServer without opening the panel", () => {
-    const onCreateServer = vi.fn();
-    renderPanel({ onCreateServer });
-
-    const plus = screen.getByRole("button", { name: "New tmux server" });
-    fireEvent.click(plus);
-    expect(onCreateServer).toHaveBeenCalled();
+  it("carries no header + (workspace creation lives in the New split button)", () => {
+    renderPanel();
+    expect(screen.queryByRole("button", { name: "New workspace" })).not.toBeInTheDocument();
   });
 
   it("renders no hover action cluster on tiles (server actions live on the tile's flyout card)", () => {
     renderPanel({ server: "default" });
 
     // No in-tile icon buttons: the tile card (hover/focus) carries Change
-    // color… / New session / Protect / Kill server rows instead.
-    expect(screen.queryByRole("button", { name: /Kill server/ })).not.toBeInTheDocument();
+    // color… / New group / Protect / Kill workspace rows instead.
+    expect(screen.queryByRole("button", { name: /Kill workspace/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Set color for server/ })).not.toBeInTheDocument();
   });
 
   it("is open by default: the tile grid renders without any toggle click", () => {
     renderPanel();
 
-    const grid = screen.getByRole("listbox", { name: /Tmux servers/ });
+    const grid = screen.getByRole("listbox", { name: /Workspaces/ });
     expect(grid).toBeInTheDocument();
-    const toggle = screen.getByRole("button", { name: /Server/ });
+    const toggle = screen.getByRole("button", { name: /Workspaces/ });
     expect(toggle).toHaveAttribute("aria-expanded", "true");
   });
 
@@ -162,13 +172,13 @@ describe("ServerPanel", () => {
     renderPanel({ onRefreshServers });
     expect(onRefreshServers).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: /Server/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Workspaces/ }));
     expect(onRefreshServers).toHaveBeenCalled();
   });
 
   it("renders tile grid as listbox with server tiles as options (keyboard-focusable)", () => {
     renderPanel();
-    const grid = screen.getByRole("listbox", { name: /Tmux servers/ });
+    const grid = screen.getByRole("listbox", { name: /Workspaces/ });
     // Exactly three options inside the tile grid listbox.
     const options = within(grid).getAllByRole("option");
     expect(options).toHaveLength(3);
@@ -187,7 +197,7 @@ describe("ServerPanel", () => {
   // server card the sessions-pane group header mounts (the shared
   // ServerCardContent) — `Server <name>` title bar, the `tmux -L <name> · N
   // sessions` facts line (external servers carry the provenance suffix), and
-  // the Change color… / New session / Protect / Kill server rows. No rail, no
+  // the Change color… / New group / Protect / Kill workspace rows. No rail, no
   // coarse trigger: on coarse pointers the tile opens no card.
   describe("tile flyout card", () => {
     beforeEach(() => {
@@ -230,12 +240,12 @@ describe("ServerPanel", () => {
       const card = screen.getByTestId("row-flyout-card");
       const bar = screen.getByTestId("popup-title-bar");
       expect(card).toContainElement(bar);
-      expect(bar).toHaveTextContent("Server default");
-      expect(card).toHaveTextContent("tmux -L default · 6 sessions");
+      expect(bar).toHaveTextContent("Workspace default");
+      expect(card).toHaveTextContent("tmux -L default · 6 groups");
       expect(screen.getByTestId("row-flyout-color-action")).toHaveTextContent("Change color…");
-      expect(screen.getByTestId("row-flyout-create-action")).toHaveTextContent("New session");
+      expect(screen.getByTestId("row-flyout-create-action")).toHaveTextContent("New group");
       expect(screen.getByTestId("row-flyout-protect-toggle")).toBeInTheDocument();
-      expect(screen.getByTestId("row-flyout-kill-action")).toHaveTextContent("Kill server");
+      expect(screen.getByTestId("row-flyout-kill-action")).toHaveTextContent("Kill workspace");
       // The retired identity tip never mounts.
       expect(screen.queryByTestId("server-tip")).toBeNull();
     });
@@ -274,7 +284,7 @@ describe("ServerPanel", () => {
       });
       hoverTile(/ext/);
       expect(screen.getByTestId("row-flyout-card")).toHaveTextContent(
-        "tmux -L ext · 2 sessions · external — not started by run-kit",
+        "tmux -L ext · 2 groups · external — not started by HexoKit",
       );
 
       cleanup();
@@ -284,7 +294,7 @@ describe("ServerPanel", () => {
         server: "own",
       });
       hoverTile(/own/);
-      expect(screen.getByTestId("row-flyout-card")).toHaveTextContent("tmux -L own · 1 session");
+      expect(screen.getByTestId("row-flyout-card")).toHaveTextContent("tmux -L own · 1 group");
       expect(screen.getByTestId("row-flyout-card")).not.toHaveTextContent("external");
     });
 
@@ -363,11 +373,11 @@ describe("ServerPanel", () => {
     seedCollapsed();
     renderPanel({ server: "work" });
 
-    expect(screen.getByText("Servers")).toBeInTheDocument();
+    expect(screen.getByText("Workspaces")).toBeInTheDocument();
 
     // The name is shown by the highlighted tile and the top-bar heading — the
     // headerRight slot no longer duplicates it.
-    const toggle = screen.getByRole("button", { name: /Server/ });
+    const toggle = screen.getByRole("button", { name: /Workspaces/ });
     expect(within(toggle).queryByText("work")).not.toBeInTheDocument();
   });
 
@@ -391,7 +401,7 @@ describe("ServerPanel", () => {
     expect(testName).not.toHaveClass("text-text-primary");
 
     // Regular name stays primary.
-    const workName = screen.getByText("work", { selector: "div" });
+    const workName = screen.getByText("work");
     expect(workName).toHaveClass("text-text-primary");
     expect(workName).not.toHaveClass("text-text-secondary");
   });
@@ -432,13 +442,13 @@ describe("ServerPanel", () => {
       });
 
       expect(screen.getByTestId("external-ext")).toBeInTheDocument();
-      const extName = screen.getByText("ext", { selector: "div" });
+      const extName = screen.getByText("ext");
       expect(extName).toHaveClass("text-text-secondary");
       expect(extName).not.toHaveClass("text-text-primary");
 
       for (const name of ["own", "old"]) {
         expect(screen.queryByTestId(`external-${name}`)).not.toBeInTheDocument();
-        const nameDiv = screen.getByText(name, { selector: "div" });
+        const nameDiv = screen.getByText(name);
         expect(nameDiv).toHaveClass("text-text-primary");
         expect(nameDiv).not.toHaveClass("text-text-secondary");
       }
@@ -450,7 +460,7 @@ describe("ServerPanel", () => {
         servers: [{ name: "ext", sessionCount: 1, windowCount: 1, managed: false, protected: true }],
       });
 
-      const nameDiv = screen.getByText("ext", { selector: "div" });
+      const nameDiv = screen.getByText("ext").parentElement!;
       const glyphs = nameDiv.querySelectorAll("[data-testid^='shield-'], [data-testid^='external-']");
       expect([...glyphs].map((g) => g.getAttribute("data-testid"))).toEqual([
         "shield-ext",
@@ -459,7 +469,7 @@ describe("ServerPanel", () => {
     });
 
     it("hatches the top stripe for an external server with no assigned color; an assigned color still wins", () => {
-      const rowTints = computeRowTints(DEFAULT_DARK_THEME.palette);
+      const rowTints = computeRowTints(DEFAULT_DARK_THEME.palette, deriveUIColors(DEFAULT_DARK_THEME.palette, "dark").bgChrome);
       const rowBorders = computeRowBorders(DEFAULT_DARK_THEME.palette, DEFAULT_DARK_THEME.category);
       renderPanel({
         server: "ext",
@@ -554,7 +564,6 @@ describe("ServerPanel", () => {
               ]}
               serverColors={{}}
               onSwitchServer={vi.fn()}
-              onCreateServer={vi.fn()}
               onRefreshServers={vi.fn()}
             />
           </ToastProvider>
@@ -638,5 +647,116 @@ describe("ServerPanel", () => {
       });
       expect(workTile.querySelector(".rk-flair-matrix")).not.toBeNull();
     });
+  });
+});
+
+// The workspace card and tile share the machine preset list; the marker is
+// present only for a preset set on the workspace itself.
+describe("server card agent preset", () => {
+  const machineList = [
+    { name: "claude", source: "shipped" },
+    { name: "codex-review", source: "shipped" },
+  ];
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    resetFlyoutWarmState();
+    resetAgentPresetCache();
+    vi.mocked(loadMachineAgentPresets).mockResolvedValue(machineList);
+    vi.mocked(loadMachineAgentPresetInfo).mockResolvedValue({ presets: machineList });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    resetFlyoutWarmState();
+  });
+
+  async function openTile(
+    agentPreset: string | undefined,
+    options: { onClear?: (server: string) => void; onSet?: (server: string, name: string | null) => void } = {},
+  ) {
+    renderPanel({
+      servers: [{ name: "work", sessionCount: 2, windowCount: 5, agent_preset: agentPreset }],
+      server: "work",
+      onClearServerAgentPreset: options.onClear,
+      onSetServerAgentPreset: options.onSet,
+      onServerColorChange: vi.fn(),
+    });
+    const tile = screen.getByRole("option", { name: /work/ }).parentElement!;
+    act(() => {
+      fireEvent.pointerEnter(tile, { pointerType: "mouse" });
+      fireEvent.mouseEnter(tile);
+      vi.advanceTimersByTime(FLYOUT_OPEN_DELAY_MS + 50);
+    });
+    await act(async () => {});
+  }
+
+  it("shows gig's defaults when nothing is set", async () => {
+    await openTile(undefined);
+    expect(screen.getByTestId("row-flyout-agent-preset")).toHaveTextContent("agent preset: none · gig's defaults");
+  });
+
+  it("shows a listed own preset with its source", async () => {
+    await openTile("claude", { onClear: vi.fn() });
+    expect(screen.getByTestId("row-flyout-agent-preset")).toHaveTextContent("agent preset: claude · set here");
+    expect(screen.queryByTestId("row-flyout-clear-agent-preset-action")).toBeNull();
+  });
+
+  it("keeps the unknown-name clear row", async () => {
+    const onClear = vi.fn();
+    await openTile("old-preset", { onClear });
+    expect(screen.getByTestId("row-flyout-agent-preset")).toHaveTextContent(
+      "agent preset: old-preset (unknown) · set here",
+    );
+    fireEvent.click(screen.getByTestId("row-flyout-clear-agent-preset-action"));
+    expect(onClear).toHaveBeenCalledWith("work");
+  });
+
+  it("renders none (no preset) for the reserved opt-out", async () => {
+    await openTile("none", { onClear: vi.fn() });
+    expect(screen.getByTestId("row-flyout-agent-preset")).toHaveTextContent("agent preset: none (no preset) · set here");
+  });
+
+  it("hides the line and action when fab reports no presets", async () => {
+    vi.mocked(loadMachineAgentPresets).mockResolvedValue(undefined);
+    vi.mocked(loadMachineAgentPresetInfo).mockResolvedValue({});
+    await openTile("old-preset", { onSet: vi.fn() });
+    expect(screen.queryByTestId("row-flyout-agent-preset")).toBeNull();
+    expect(screen.queryByTestId("row-flyout-agent-preset-action")).toBeNull();
+  });
+
+  it("places the action immediately after Change color and sends a pick", async () => {
+    const onSet = vi.fn();
+    await openTile("claude", { onSet });
+    const actions = screen.getByTestId("row-flyout-actions");
+    expect(actions.children[0]).toHaveTextContent("Change color…");
+    expect(actions.children[1]).toHaveTextContent("Agent preset…claude");
+    fireEvent.click(actions.children[1]);
+    expect(screen.queryByTestId("row-flyout-card")).toBeNull();
+    await act(async () => { await vi.runAllTimersAsync(); });
+    const group = screen.getByRole("radiogroup", { name: "Agent preset for work" });
+    fireEvent.click(within(group).getByRole("radio", { name: /^none/ }));
+    expect(onSet).toHaveBeenCalledWith("work", "none");
+  });
+
+  it("marks only an own preset on the tile", () => {
+    renderPanel({ servers: [{ name: "work", sessionCount: 1 }] });
+    expect(screen.queryByTestId("agent-preset-marker")).toBeNull();
+    cleanup();
+    renderPanel({ servers: [{ name: "work", sessionCount: 1, agent_preset: "codex-review" }] });
+    expect(screen.getByTestId("agent-preset-marker")).toHaveTextContent("codex-review");
+  });
+
+  it("puts the preset marker on the count row, leaving the name line to the name and its glyphs", () => {
+    const longName = "a-workspace-name-that-is-far-too-long-for-the-tile";
+    renderPanel({
+      servers: [{ name: longName, sessionCount: 1, protected: true, managed: false, agent_preset: "codex-review" }],
+    });
+    const nameSpan = screen.getByText(longName);
+    expect(nameSpan).toHaveClass("min-w-0", "flex-1", "truncate");
+    const marker = screen.getByTestId("agent-preset-marker");
+    expect(marker).toHaveTextContent("codex-review");
+    expect(marker).toHaveClass("min-w-[3ch]", "shrink");
+    expect(nameSpan.parentElement).not.toContainElement(marker);
+    expect(screen.getByTestId(`shield-${longName}`).parentElement).toBe(nameSpan.parentElement);
   });
 });

@@ -52,15 +52,24 @@ export type PaneInfo = {
   cwdMissing?: boolean;
 };
 
-/** One item of the operator's tracked list (the fab operator state file's
- *  `tracked:` — every kind, pane-bearing or not, done or not), stamped onto
- *  every session of the server like the tick facts. `windowId` is set when
- *  the item's pane resolves to a live window. Display only. Absent on
- *  payloads from an older backend. */
+/** One note on a tracked item — the operator's per-item memory. `at` is unix
+ *  seconds; `by` is `user` | `run` | `chat`. */
+export type OperatorNote = {
+  at: number;
+  by: string;
+  text: string;
+};
+
+/** One item of the operator's tracked list (rk's operator state file's
+ *  `tracked:`, or fab's while no rk file exists — every kind, pane-bearing or
+ *  not, done or not), stamped onto every session of the server like the tick
+ *  facts. `windowId` is set when the item's pane resolves to a live window.
+ *  Only the newest note and the note count ride the payload; the full list is
+ *  `getOperatorNotes`. Display only. Absent on payloads from an older
+ *  backend. */
 export type OperatorTrackedItem = {
   id: string;
   kind?: string;
-  text?: string;
   refs?: string[];
   pane?: string;
   windowId?: string;
@@ -73,6 +82,8 @@ export type OperatorTrackedItem = {
   doneAt?: number;
   addedAt?: number;
   updatedAt?: number;
+  latestNote?: OperatorNote;
+  noteCount?: number;
 };
 
 /** A tmux session with its windows and optional fab enrichment. */
@@ -87,11 +98,15 @@ export type ProjectSession = {
    *  from an older backend; display abbreviation is a frontend concern. */
   sessionPath?: string;
   /** Row flair state: ""/absent (no flair) | "rain" | "scan" | "nyan" |
-   *  "naruto" | "onepiece" | "pacman" | "matrix" | "aquarium" | "roadrunner" |
-   *  "invaders" | "cube" | "warp" | "spidey" | "ironman" | "noon".
+   *  "naruto" | "onepiece" | "pacman" | "matrix" | "aquarium" | "nemo" |
+   *  "roadrunner" | "invaders" | "cube" | "warp" | "spidey" | "ironman" |
+   *  "noon".
    *  Decoration only (FLAIR_STATES in themes.ts) — an ambient CSS-only overlay
    *  with no status semantics. */
   flair?: string;
+  /** The group's agent preset (`@rk_ses_agent_preset`) on the wire key
+   *  `agent_preset`; absent when unset. Read by the session flyout card. */
+  agent_preset?: string;
   /** Content-conditional operator-home marker, computed backend-side at the
    *  FetchSessions join: true only for the `_rk-operator` session while every
    *  window in it carries role "operator". The session and its windows STAY in
@@ -130,9 +145,9 @@ export type ProjectSession = {
    *  older backend. */
   operatorLastTickAt?: number;
   operatorStale?: boolean;
-  /** The operator's whole tracked list (the fab operator state file's
+  /** The operator's whole tracked list (the operator state file's
    *  `tracked:` — every kind, pane-bearing or not, done or not), stamped onto
-   *  every session of the server like the tick facts. The Operator Tasks
+   *  every session of the server like the tick facts. The Tasks
    *  segment lists these; display only — nothing in rk acts on them. An
    *  empty array when the operator state file exists but tracks nothing;
    *  absent on payloads from an older backend or when the file is absent
@@ -164,8 +179,8 @@ export type WindowInfo = {
   marker?: string;
   /** Row flair state, from the `@rk_win_flair` window option: ""/absent (no
    *  flair) | "rain" | "scan" | "nyan" | "naruto" | "onepiece" | "pacman" |
-   *  "matrix" | "aquarium" | "roadrunner" | "invaders" | "cube" | "warp" |
-   *  "spidey" | "ironman" | "noon". Decoration
+   *  "matrix" | "aquarium" | "nemo" | "roadrunner" | "invaders" | "cube" |
+   *  "warp" | "spidey" | "ironman" | "noon". Decoration
    *  only (FLAIR_STATES in themes.ts) — an ambient CSS-only overlay with no
    *  status semantics. */
   flair?: string;
@@ -183,14 +198,19 @@ export type WindowInfo = {
   /** Unix-seconds write time from the note's epoch prefix (`<epoch>:<text>`
    *  schema); absent/0 for tolerant-parse notes (text-only, no age shown). */
   noteEpoch?: number;
+  /** The tab's own agent preset, from the `@rk_win_agent_preset` window option
+   *  (a one-off pick made when the tab was spawned). Absent when unset; the
+   *  group's and the workspace's presets are separate scopes. */
+  agentPreset?: string;
   /** Generic agent-lifecycle state from the `@rk_pane_agent_state` pane option:
    *  `active` (turn in progress) | `waiting` (blocked on a human — permission
    *  prompt / question dialog) | `idle` (at rest). Empty/absent = unknown.
    *  Window-level rollup with precedence `waiting > active > idle`. See
    *  docs/specs/agent-state.md. */
   agentState?: string;
-  /** Idle/waiting duration (e.g. `2m`), computed server-side from the option's
-   *  epoch for the `idle` and `waiting` states; empty for `active`/unknown. */
+  /** Agent-state duration (e.g. `2m`), computed server-side from the option's
+   *  epoch for any known state (`active` included); consumers render it only
+   *  for the `idle` and `waiting` rest states. Empty for unknown states. */
   agentIdleDuration?: string;
   fabChange?: string;
   fabStage?: string;
@@ -216,10 +236,24 @@ export type WindowInfo = {
    *  Read-side is tolerant: the raw value rides through unvalidated (validation
    *  is write-side; consumers parse). */
   layout?: string;
+  /** Where each of this window's surfaces is currently held when borrowed into
+   *  another tab: surface kind (`tty`/`web`/`code`) → holder window id (e.g.
+   *  `@7`). Derived server-side from every window's parsed layout (a foreign
+   *  leaf `@A/<kind>` in window W's layout sets `A.awayIn[kind] = W`);
+   *  absent when nothing is away (the backend's omitempty) and on payloads
+   *  from an older backend. */
+  awayIn?: Record<string, string>;
   /** The dense `@rk_win_web_<n>` family: slots 1..N walked in order, stopping
    *  at the first empty (a hand-written gap degrades to the prefix). Index 0 is
    *  tmux slot 1. */
   webTabs?: string[];
+  /** The server-derived repo-relative display prefix of each `webTabs` slot's
+   *  serve root, index-aligned with `webTabs` (`internal/sessions`
+   *  `deriveWebPath`): `""` = no prefix, `"docs/wiki"` in-repo,
+   *  `"loom:docs/wiki"` for a repo other than the window's. Absent when no slot
+   *  has one and on older backends; a length mismatch with `webTabs` means
+   *  "no prefix" (see `alignedWebPaths`). */
+  webPaths?: string[];
   /** The 1-based index into `webTabs` the web surface shows, from
    *  `@rk_win_web_active`. 0/absent when no tabs; a non-numeric or out-of-range
    *  stored value clamps to 1 backend-side (degrade, never error). */
@@ -237,21 +271,20 @@ export type WindowInfo = {
   /** Window-level rollup of the panes' `@rk_pane_agent_session` pane option
    *  (active-pane-first, else first pane) — the window's agent session
    *  identity. `agentProvider` is the routing key (e.g. `claude`) and the
-   *  gate for the fork action; `agentSessionRef` is the provider session id
-   *  (the operator-action gate). Both are emitted by the backend on every
+   *  gate for the fork action; `agentSessionRef` is the provider session id.
+   *  Both are emitted by the backend on every
    *  `/api/sessions` response and SSE `sessions` event (rollupAgentSession,
    *  internal/sessions/sessions.go). Empty/absent = no agent session for this
    *  window. */
   agentProvider?: string;
   agentSessionRef?: string;
+  /** A recognized agent pane can supply visible output for Fix tab name. */
+  agentPaneAvailable?: boolean;
   /** Server-derived conversation-access capability (deriveConversationAvailable,
    *  internal/sessions): true when the window's reconciled agent identity
    *  resolves to a readable conversation — the provider has a transcript
-   *  adapter AND the bounded lookup succeeded. This is the gate for the
-   *  transcript-backed operator actions (Fix tab name / Annotate tab) in both
-   *  the flyout and the palette, so identity-only providers (no transcript
-   *  adapter) never advertise an action that would predictably 404. Absent =
-   *  false. */
+   *  adapter and a successful availability check. Annotate tab requires this
+   *  capability. Absent = false. */
   conversationAvailable?: boolean;
   /** True when the ACTIVE pane's application is on tmux's alternate screen
    *  (rollup of the pane's `alternate_on`, derived server-side in
@@ -262,11 +295,12 @@ export type WindowInfo = {
    *  normal screen); optional here only for partial test fixtures — consumers
    *  treat absent as false. */
   altScreen?: boolean;
-  /** Operator-watchlist tier: FetchSessions joins the fab operator state
-   *  file's monitored map onto each window by pane ID. `monitored` is true
-   *  when any pane matches a watchlist entry; the remaining fields are that
-   *  entry's identity facets (change key, stage, repo, branch, agent). All
-   *  absent on unwatched windows and on payloads from an older backend. */
+  /** Operator-watchlist tier: FetchSessions joins the operator state file's
+   *  tracked list (rk's, fab's while no rk file exists) onto each window by
+   *  pane ID. `monitored` is true when any pane matches a watchlist entry;
+   *  the remaining fields are that entry's identity facets (change key,
+   *  stage, repo, branch, agent). All absent on unwatched windows and on
+   *  payloads from an older backend. */
   monitored?: boolean;
   monitoredChange?: string;
   monitoredStage?: string;

@@ -1,13 +1,31 @@
 import { describe, it, expect, afterEach, vi, beforeEach } from "vitest";
 import { useState } from "react";
-import { render, screen, cleanup, act, fireEvent } from "@testing-library/react";
+import { render, screen, cleanup, act, fireEvent, within } from "@testing-library/react";
 import { SessionRow } from "./session-row";
 import { FLYOUT_OPEN_DELAY_MS, resetFlyoutWarmState } from "./row-flyout-card";
 import type { ProjectSession } from "@/types";
+import { getRiffPresets } from "@/api/client";
 import { makeSession, makeWindow } from "@/test-utils/fixtures";
 import { stubMatchMedia } from "@/test-utils/match-media";
 import { ThemeProvider } from "@/contexts/theme-context";
-import { computeRowTints, DEFAULT_DARK_THEME } from "@/themes";
+import { computeRowTints, deriveUIColors, DEFAULT_DARK_THEME } from "@/themes";
+import { loadMachineAgentPresetInfo, loadMachineAgentPresets, resetAgentPresetCache, rememberRepoAgentPresets } from "@/lib/agent-presets";
+
+vi.mock("@/api/client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/client")>();
+  return { ...actual, getRiffPresets: vi.fn() };
+});
+
+// The card reads the machine preset list lazily; stub the read so the suite
+// never reaches fetch (the fake-timer describes below cannot await msw).
+vi.mock("@/lib/agent-presets", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/agent-presets")>();
+  return {
+    ...actual,
+    loadMachineAgentPresets: vi.fn(() => Promise.resolve(undefined)),
+    loadMachineAgentPresetInfo: vi.fn(() => Promise.resolve({})),
+  };
+});
 
 afterEach(() => {
   cleanup();
@@ -50,13 +68,42 @@ describe("SessionRow", () => {
     expect(screen.getByText("agent-work")).toBeInTheDocument();
   });
 
-  it("renders no hover action cluster on a fine pointer — every action is a card row now", () => {
+  it("renders no hover action cluster on a fine pointer — every action but the + is a card row", () => {
     const session = makeSession({ name: "agent-work" });
     render(<SessionRow {...rowProps(session)} onSpawnAgent={noop} />);
     expect(screen.queryByLabelText("Set color for agent-work")).toBeNull();
     expect(screen.queryByLabelText("Spawn agent in agent-work")).toBeNull();
-    expect(screen.queryByLabelText("New tab in agent-work")).toBeNull();
-    expect(screen.queryByLabelText("Kill session agent-work")).toBeNull();
+    expect(screen.queryByLabelText("Kill group agent-work")).toBeNull();
+  });
+
+  it("carries a + visible at rest that creates a tab in this group without toggling or selecting the row", () => {
+    const onCreateWindow = vi.fn();
+    const onToggleCollapse = vi.fn();
+    const onSelectFirstWindow = vi.fn();
+    const session = makeSession({ name: "agent-work" });
+    render(
+      <SessionRow
+        {...rowProps(session)}
+        onCreateWindow={onCreateWindow}
+        onToggleCollapse={onToggleCollapse}
+        onSelectFirstWindow={onSelectFirstWindow}
+      />,
+    );
+    const plus = screen.getByLabelText("New tab in agent-work");
+    // Visible at rest: ~70% ink (no hover-reveal `opacity-0`), full ink on coarse.
+    expect(plus.className).toContain("opacity-70");
+    expect(plus.className).toContain("coarse:opacity-100");
+    expect(plus.className).not.toContain("opacity-0");
+    fireEvent.click(plus);
+    expect(onCreateWindow).toHaveBeenCalledWith("srv", "agent-work");
+    expect(onToggleCollapse).not.toHaveBeenCalled();
+    expect(onSelectFirstWindow).not.toHaveBeenCalled();
+  });
+
+  it("ghost groups render no + (there is no group to create into yet)", () => {
+    const ghost = { ...makeSession({ name: "ghosty" }), optimistic: true };
+    render(<SessionRow {...rowProps(ghost)} />);
+    expect(screen.queryByLabelText("New tab in ghosty")).toBeNull();
   });
 
   // Flair overlay (decoration-only channel): an always-on ambient CSS-only
@@ -255,13 +302,13 @@ describe("SessionRow", () => {
       const card = screen.getByTestId("row-flyout-card");
       const bar = screen.getByTestId("popup-title-bar");
       expect(card).toContainElement(bar);
-      expect(bar).toHaveTextContent("Session code-surface-latch-distill");
+      expect(bar).toHaveTextContent("Group code-surface-latch-distill");
       expect(card).toHaveTextContent("$4 · 3 tabs · ~/code/sahil87/run-kit");
       // Change color… leads the action rows.
       expect(screen.getByTestId("row-flyout-color-action")).toHaveTextContent("Change color…");
       expect(screen.getByTestId("row-flyout-spawn-action")).toHaveTextContent("Spawn agent…");
       expect(screen.getByTestId("row-flyout-create-action")).toHaveTextContent("New tab");
-      expect(screen.getByTestId("row-flyout-kill-action")).toHaveTextContent("Kill session");
+      expect(screen.getByTestId("row-flyout-kill-action")).toHaveTextContent("Kill group");
       // The card is the row's single hover surface — the tip is retired.
       expect(screen.queryByTestId("session-tip")).toBeNull();
     });
@@ -489,7 +536,7 @@ describe("SessionRow", () => {
     }
 
     it("renders the 56px tier-tinted rail with an empty glyph slot + chevron, and no cluster buttons", () => {
-      const rowTints = computeRowTints(DEFAULT_DARK_THEME.palette);
+      const rowTints = computeRowTints(DEFAULT_DARK_THEME.palette, deriveUIColors(DEFAULT_DARK_THEME.palette, "dark").bgChrome);
       const session = makeSession({ name: "agent-work", sessionColor: "2" });
       render(<SessionRow {...rowProps(session)} sessionColor="2" rowTints={rowTints} onSpawnAgent={noop} />);
       const rail = screen.getByTestId("status-rail");
@@ -513,8 +560,9 @@ describe("SessionRow", () => {
       // Render-gated, not CSS-hidden: no cluster buttons exist on coarse.
       expect(screen.queryByLabelText("Set color for agent-work")).toBeNull();
       expect(screen.queryByLabelText("Spawn agent in agent-work")).toBeNull();
-      expect(screen.queryByLabelText("New tab in agent-work")).toBeNull();
-      expect(screen.queryByLabelText("Kill session agent-work")).toBeNull();
+      expect(screen.queryByLabelText("Kill group agent-work")).toBeNull();
+      // The per-group + is the one control kept at rest — full ink on coarse.
+      expect(screen.getByLabelText("New tab in agent-work").className).toContain("coarse:opacity-100");
     });
 
     it("renders no rail and no cluster on fine pointers — the hover card is the surface", () => {
@@ -523,8 +571,7 @@ describe("SessionRow", () => {
       render(<SessionRow {...rowProps(session)} />);
       expect(screen.queryByTestId("status-rail")).toBeNull();
       expect(screen.queryByLabelText("Set color for agent-work")).toBeNull();
-      expect(screen.queryByLabelText("New tab in agent-work")).toBeNull();
-      expect(screen.queryByLabelText("Kill session agent-work")).toBeNull();
+      expect(screen.queryByLabelText("Kill group agent-work")).toBeNull();
     });
 
     it("rail tap opens the session card — title, facts line, action rows in order, actions route", () => {
@@ -547,10 +594,10 @@ describe("SessionRow", () => {
       );
       tapRail();
       const card = screen.getByTestId("row-flyout-card");
-      expect(screen.getByTestId("popup-title-bar")).toHaveTextContent("Session agent-work");
+      expect(screen.getByTestId("popup-title-bar")).toHaveTextContent("Group agent-work");
       // The facts line (omission-degrading).
       expect(card).toHaveTextContent("$4 · 2 tabs · ~/code/run-kit");
-      // Fixed order: Change color… → Spawn agent… → New tab → Kill session.
+      // Fixed order: Change color… → Spawn agent… → New tab → Kill group.
       const color = screen.getByTestId("row-flyout-color-action");
       const spawn = screen.getByTestId("row-flyout-spawn-action");
       const create = screen.getByTestId("row-flyout-create-action");
@@ -558,7 +605,7 @@ describe("SessionRow", () => {
       expect(color).toHaveTextContent("Change color…");
       expect(spawn).toHaveTextContent("Spawn agent…");
       expect(create).toHaveTextContent("New tab");
-      expect(kill).toHaveTextContent("Kill session");
+      expect(kill).toHaveTextContent("Kill group");
       expect(kill).toHaveTextContent("confirms first");
       expect(kill.className).toContain("hover:text-signal-red");
       expect(color.compareDocumentPosition(spawn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -648,5 +695,127 @@ describe("SessionRow", () => {
       expect(screen.queryByTestId("status-rail")).toBeNull();
       expect(screen.getByRole("treeitem")).not.toHaveAttribute("data-rail-row");
     });
+  });
+});
+
+// The group's card resolves its effective preset and opens the shared chooser;
+// the row marker reflects only a preset set on the group itself.
+describe("session card agent preset", () => {
+  const machineList = [
+    { name: "claude", source: "shipped" },
+    { name: "codex-review", source: "shipped" },
+  ];
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    resetFlyoutWarmState();
+    resetAgentPresetCache();
+    vi.mocked(loadMachineAgentPresets).mockResolvedValue(machineList);
+    vi.mocked(loadMachineAgentPresetInfo).mockResolvedValue({ presets: machineList });
+    vi.mocked(getRiffPresets).mockResolvedValue({ riffPresets: [], roles: [], agentPresets: machineList });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    resetFlyoutWarmState();
+    delete (window as { matchMedia?: unknown }).matchMedia;
+  });
+
+  async function openCard(
+    session: ProjectSession,
+    options: {
+      onClear?: (server: string, name: string) => void;
+      onSet?: (server: string, name: string, preset: string | null) => void;
+      workspace?: string;
+    } = {},
+  ) {
+    render(
+      <SessionRow
+        {...rowProps(session)}
+        onClearAgentPreset={options.onClear}
+        onSetAgentPreset={options.onSet}
+        workspaceAgentPreset={options.workspace}
+      />,
+    );
+    const row = screen.getByRole("treeitem");
+    act(() => {
+      fireEvent.pointerEnter(row, { pointerType: "mouse" });
+      fireEvent.mouseEnter(row);
+      vi.advanceTimersByTime(FLYOUT_OPEN_DELAY_MS + 50);
+    });
+    await act(async () => {});
+  }
+
+  it("shows the inherited source even when the group has no own preset", async () => {
+    await openCard(makeSession({ name: "proj" }), { workspace: "codex-review" });
+    expect(screen.getByTestId("row-flyout-agent-preset")).toHaveTextContent(
+      "agent preset: codex-review · from workspace",
+    );
+  });
+
+  it("shows gig's defaults when nothing is set anywhere", async () => {
+    await openCard(makeSession({ name: "proj" }));
+    expect(screen.getByTestId("row-flyout-agent-preset")).toHaveTextContent("agent preset: none · gig's defaults");
+  });
+
+  it("shows a listed own preset with its source and no clear row", async () => {
+    await openCard(makeSession({ name: "proj", agent_preset: "codex-review" }), { onClear: vi.fn() });
+    expect(screen.getByTestId("row-flyout-agent-preset")).toHaveTextContent("agent preset: codex-review · set here");
+    expect(screen.queryByTestId("row-flyout-clear-agent-preset-action")).toBeNull();
+  });
+
+  it("keeps the unknown-name clear row", async () => {
+    const onClear = vi.fn();
+    await openCard(makeSession({ name: "proj", agent_preset: "old-preset" }), { onClear });
+    expect(screen.getByTestId("row-flyout-agent-preset")).toHaveTextContent(
+      "agent preset: old-preset (unknown) · set here",
+    );
+    fireEvent.click(screen.getByTestId("row-flyout-clear-agent-preset-action"));
+    expect(onClear).toHaveBeenCalledWith("srv", "proj");
+  });
+
+  it("renders none (no preset) for the reserved opt-out", async () => {
+    await openCard(makeSession({ name: "proj", agent_preset: "none" }), { onClear: vi.fn() });
+    expect(screen.getByTestId("row-flyout-agent-preset")).toHaveTextContent("agent preset: none (no preset) · set here");
+    expect(screen.queryByTestId("row-flyout-clear-agent-preset-action")).toBeNull();
+  });
+
+  it("hides the line and action when fab reports no presets", async () => {
+    vi.mocked(loadMachineAgentPresets).mockResolvedValue(undefined);
+    vi.mocked(loadMachineAgentPresetInfo).mockResolvedValue({});
+    await openCard(makeSession({ name: "proj", agent_preset: "old-preset" }), { onSet: vi.fn() });
+    expect(screen.queryByTestId("row-flyout-agent-preset")).toBeNull();
+    expect(screen.queryByTestId("row-flyout-agent-preset-action")).toBeNull();
+  });
+
+  it("places the action immediately after Change color with the effective name", async () => {
+    await openCard(makeSession({ name: "proj", agent_preset: "codex-review" }), { onSet: vi.fn() });
+    const actions = screen.getByTestId("row-flyout-actions");
+    expect(actions.children[0]).toHaveTextContent("Change color…");
+    expect(actions.children[1]).toHaveTextContent("Agent preset…codex-review");
+  });
+
+  it("closes the card, opens the chooser and sends the picked value", async () => {
+    const onSet = vi.fn();
+    await openCard(makeSession({ name: "proj" }), { onSet });
+    fireEvent.click(screen.getByTestId("row-flyout-agent-preset-action"));
+    expect(screen.queryByTestId("row-flyout-card")).toBeNull();
+    await act(async () => { await vi.runAllTimersAsync(); });
+    const group = screen.getByRole("radiogroup", { name: "Agent preset for proj" });
+    fireEvent.click(within(group).getByRole("radio", { name: /codex-review/ }));
+    expect(onSet).toHaveBeenCalledWith("srv", "proj", "codex-review");
+  });
+
+  it("judges a project preset against the repo-scoped list the spawn dialog loaded", async () => {
+    rememberRepoAgentPresets("srv", "proj", [{ name: "team", source: "project" }]);
+    await openCard(makeSession({ name: "proj", agent_preset: "team" }), { onClear: vi.fn() });
+    expect(screen.getByTestId("row-flyout-agent-preset")).toHaveTextContent("agent preset: team · set here");
+    expect(loadMachineAgentPresets).not.toHaveBeenCalled();
+  });
+
+  it("marks only an own preset on the row", () => {
+    const { rerender } = render(<SessionRow {...rowProps(makeSession({ name: "proj" }))} workspaceAgentPreset="claude" />);
+    expect(screen.queryByTestId("agent-preset-marker")).toBeNull();
+    rerender(<SessionRow {...rowProps(makeSession({ name: "proj", agent_preset: "none" }))} workspaceAgentPreset="claude" />);
+    expect(screen.getByTestId("agent-preset-marker")).toHaveTextContent("none");
   });
 });

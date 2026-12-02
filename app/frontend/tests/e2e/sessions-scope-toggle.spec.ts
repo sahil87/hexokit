@@ -4,8 +4,8 @@ import { TMUX_SERVER, TMUX_FAMILY, createSession, killServer, killSession } from
 
 /**
  * Behavioural contract for the sidebar's explicit sessions-pane scope
- * (localStorage `runkit-panel-sessions-scope`, `all | current`, default
- * `all`) and its delink from the SERVER panel's expansion state. The
+ * (localStorage `hexokit-panel-sessions-scope`, `all | current`, default
+ * `current`) and its delink from the SERVER panel's expansion state. The
  * SESSIONS-header chip (`ALL`/`CUR`) is the toggle affordance; the SERVER
  * panel defaults open and its expansion no longer filters the session tree.
  *
@@ -47,88 +47,91 @@ test.describe("Sidebar — sessions-pane scope toggle", () => {
   });
 
   /**
-   * Proves: the default scope is `all` (both server groups render with no
-   * stored value) and the SESSIONS-header chip toggles the scope in both
-   * directions: `current` narrows the tree to exactly the current server's
-   * group; toggling back to `all` restores the multi-server tree. The chip
-   * itself reads the active scope at rest (`ALL` ⇄ `CUR`).
+   * Proves: the default scope is `current` (only the current server's group
+   * renders with no stored value) and the SESSIONS-header chip toggles the
+   * scope in both directions: `all` restores the multi-server tree; toggling
+   * back to `current` narrows it to exactly the current server's group. The
+   * chip itself reads the active scope at rest (`CUR` ⇄ `ALL`).
    *
    * Steps:
    * 1. Set desktop viewport and navigate to `/${TMUX_SERVER_A}`; wait for
    *    `Connected`.
-   * 2. Assert both `[data-server='A']` and `[data-server='B']` group headers
-   *    are visible (default `all` baseline).
-   * 3. Locate the chip (`button`, accessible name `Toggle sessions scope`);
-   *    assert it reads `ALL`.
-   * 4. Click the chip; assert it reads `CUR`.
-   * 5. Assert `[data-server='A']` is still visible (current server's group).
-   * 6. Assert `[data-server='B']` count is `0` (narrowed).
-   * 7. Click the chip again; assert it reads `ALL`.
-   * 8. Assert both groups are visible again.
+   * 2. Assert `[data-server='A']` is visible and `[data-server='B']` count is
+   *    `0` (default `current` baseline).
+   * 3. Locate the chip (`button`, accessible name `Toggle groups scope`);
+   *    assert it reads `CUR`.
+   * 4. Click the chip; assert it reads `ALL`.
+   * 5. Assert both `[data-server='A']` and `[data-server='B']` are visible.
+   * 6. Click the chip again; assert it reads `CUR`.
+   * 7. Assert `[data-server='A']` is visible and `[data-server='B']` count is
+   *    `0` (narrowed again).
    */
-  test("toggling scope to current narrows the Sessions tree; toggling back restores it", async ({
+  test("default scope is current; toggling to all widens the Sessions tree and back narrows it", async ({
     page,
   }) => {
     test.setTimeout(30_000);
     await page.setViewportSize(DESKTOP_VIEWPORT);
     await gotoServerReady(page, TMUX_SERVER_A);
 
-    // Baseline: default scope `all` → both server groups render.
+    // Baseline: default scope `current` → only the current server's group.
     await expect(page.locator(`[data-server='${TMUX_SERVER_A}']`).first()).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator(`[data-server='${TMUX_SERVER_B}']`)).toHaveCount(0);
+
+    const chip = page.getByRole("button", { name: "Toggle groups scope" });
+    await expect(chip).toHaveText("CUR");
+
+    // Toggle to `all`: the multi-server tree renders.
+    await chip.click();
+    await expect(chip).toHaveText("ALL");
+    await expect(page.locator(`[data-server='${TMUX_SERVER_A}']`).first()).toBeVisible();
     await expect(page.locator(`[data-server='${TMUX_SERVER_B}']`).first()).toBeVisible({ timeout: 10_000 });
 
-    const chip = page.getByRole("button", { name: "Toggle sessions scope" });
-    await expect(chip).toHaveText("ALL");
-
-    // Toggle to `current`: tree narrows to the current server's group.
+    // Toggle back to `current`: the tree narrows again.
     await chip.click();
     await expect(chip).toHaveText("CUR");
     await expect(page.locator(`[data-server='${TMUX_SERVER_A}']`).first()).toBeVisible();
     await expect(page.locator(`[data-server='${TMUX_SERVER_B}']`)).toHaveCount(0);
-
-    // Toggle back to `all`: the multi-server tree returns.
-    await chip.click();
-    await expect(chip).toHaveText("ALL");
-    await expect(page.locator(`[data-server='${TMUX_SERVER_A}']`).first()).toBeVisible();
-    await expect(page.locator(`[data-server='${TMUX_SERVER_B}']`).first()).toBeVisible();
   });
 
   /**
    * Proves: the scope is persisted state, not per-session UI — after toggling
-   * to `current` and reloading the page, the tree renders narrowed and the
-   * chip reads `CUR` without any user interaction.
+   * to `all` (away from the `current` default) and reloading the page, the
+   * tree renders widened and the chip reads `ALL` without any user
+   * interaction.
    *
    * Steps:
    * 1. Set desktop viewport, navigate to `/${TMUX_SERVER_A}`, wait for
-   *    `Connected`, and wait for the `B` group (baseline `all`).
-   * 2. Click the chip; assert `[data-server='B']` count is `0`.
+   *    `Connected`, and assert `[data-server='B']` count is `0` (baseline
+   *    `current`).
+   * 2. Click the chip; wait for the `B` group to render.
    * 3. Reload the page and wait for `Connected`.
-   * 4. Assert the chip reads `CUR`.
-   * 5. Assert `[data-server='A']` is visible and `[data-server='B']` count is
-   *    `0` (the persisted scope was applied on a fresh render).
+   * 4. Assert the chip reads `ALL`.
+   * 5. Assert both `[data-server='A']` and `[data-server='B']` are visible
+   *    (the persisted scope was applied on a fresh render).
    */
   test("scope persists across reload", async ({ page }) => {
     test.setTimeout(30_000);
     await page.setViewportSize(DESKTOP_VIEWPORT);
     await gotoServerReady(page, TMUX_SERVER_A);
-    await expect(page.locator(`[data-server='${TMUX_SERVER_B}']`).first()).toBeVisible({ timeout: 10_000 });
-
-    const chip = page.getByRole("button", { name: "Toggle sessions scope" });
-    await chip.click();
+    await expect(page.locator(`[data-server='${TMUX_SERVER_A}']`).first()).toBeVisible({ timeout: 10_000 });
     await expect(page.locator(`[data-server='${TMUX_SERVER_B}']`)).toHaveCount(0);
+
+    const chip = page.getByRole("button", { name: "Toggle groups scope" });
+    await chip.click();
+    await expect(page.locator(`[data-server='${TMUX_SERVER_B}']`).first()).toBeVisible({ timeout: 10_000 });
 
     await page.reload({ waitUntil: "domcontentloaded" });
     await expect(page.getByTestId("status-bar").locator("[aria-label='Connected']")).toBeVisible({
       timeout: READY_TIMEOUT,
     });
 
-    // Persisted `current` scope survives the reload: still narrowed, chip
-    // still reads CUR.
+    // Persisted `all` scope survives the reload: still widened, chip still
+    // reads ALL.
     await expect(
-      page.getByRole("button", { name: "Toggle sessions scope" }),
-    ).toHaveText("CUR");
+      page.getByRole("button", { name: "Toggle groups scope" }),
+    ).toHaveText("ALL");
     await expect(page.locator(`[data-server='${TMUX_SERVER_A}']`).first()).toBeVisible();
-    await expect(page.locator(`[data-server='${TMUX_SERVER_B}']`)).toHaveCount(0);
+    await expect(page.locator(`[data-server='${TMUX_SERVER_B}']`).first()).toBeVisible({ timeout: 10_000 });
   });
 
   /**
@@ -137,10 +140,10 @@ test.describe("Sidebar — sessions-pane scope toggle", () => {
    * and re-expanding the panel leaves the multi-server tree unchanged.
    *
    * Steps:
-   * 1. Set desktop viewport and navigate to `/${TMUX_SERVER_A}`; wait for
-   *    `Connected`.
+   * 1. Seed scope `all` via an init script, set desktop viewport and navigate
+   *    to `/${TMUX_SERVER_A}`; wait for `Connected`.
    * 2. Assert the SERVER header button has `aria-expanded="true"` and the
-   *    tile grid (`role=listbox`, `name=/Tmux servers/`) is visible without
+   *    tile grid (`role=listbox`, `name=/Workspaces/`) is visible without
    *    any click (default-open) AND both server groups render.
    * 3. Click the SERVER panel header to collapse it; assert
    *    `aria-expanded="false"` (expansion is asserted via the ARIA state — a
@@ -154,6 +157,10 @@ test.describe("Sidebar — sessions-pane scope toggle", () => {
     page,
   }) => {
     test.setTimeout(30_000);
+    // Seed scope `all` so the multi-server tree is the baseline under test.
+    await page.addInitScript(() => {
+      localStorage.setItem("hexokit-panel-sessions-scope", "all");
+    });
     await page.setViewportSize(DESKTOP_VIEWPORT);
     await gotoServerReady(page, TMUX_SERVER_A);
 
@@ -162,9 +169,9 @@ test.describe("Sidebar — sessions-pane scope toggle", () => {
     // have narrowed it). Expansion state is asserted via the header's
     // aria-expanded: a collapsed panel merely clips its content (height 0 +
     // overflow hidden), which Playwright still counts as "visible".
-    const toggle = page.getByRole("button", { name: /^Server/ });
+    const toggle = page.getByRole("button", { name: /^Workspaces/ });
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
-    await expect(page.getByRole("listbox", { name: /Tmux servers/ })).toBeVisible();
+    await expect(page.getByRole("listbox", { name: /Workspaces/ })).toBeVisible();
     await expect(page.locator(`[data-server='${TMUX_SERVER_A}']`).first()).toBeVisible({ timeout: 10_000 });
     await expect(page.locator(`[data-server='${TMUX_SERVER_B}']`).first()).toBeVisible({ timeout: 10_000 });
 
