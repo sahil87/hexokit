@@ -1,0 +1,7 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-02T19:52:33Z"}
+{"args":"Execute step S2 (Conflict sweep: every queue item's PR projected, UNKNOWN is not an observation, actionable PR transitions only, Conflicts rule) of the plan at /home/sahil/code/sahil87/hexokit/fab/plans/sahil/26-12-02-operator-quiet-runs.md. Read the whole plan first (Decisions and Rules bind you), then implement only the S2 Brief.","cmd":"fab-new","event":"command","ts":"2026-12-02T19:52:33Z"}
+{"delta":"+0.0","event":"confidence","score":4.2,"trigger":"calc-score","ts":"2026-12-02T19:55:40Z"}
+{"delta":"+0.0","event":"confidence","score":4.2,"trigger":"calc-score","ts":"2026-12-02T19:55:47Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-02T20:04:25Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-02T20:04:32Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-02T20:21:45Z"}

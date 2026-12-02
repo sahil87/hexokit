@@ -1,6 +1,7 @@
 package operatorloop
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -48,7 +49,7 @@ func TestJudgmentSetReasonKinds(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, _ := judgmentSet([]ChangeRecord{{ID: tc.id, Reasons: []string{tc.reason}}}, nil, state, map[string]bool{tc.id: tc.owned})
+			got, _ := judgmentSet([]ChangeRecord{{ID: tc.id, Reasons: []string{tc.reason}}}, nil, state, map[string]bool{tc.id: tc.owned}, nil)
 			if (len(got) == 1) != tc.want {
 				t.Fatalf("judgment = %+v, want %v", got, tc.want)
 			}
@@ -56,14 +57,123 @@ func TestJudgmentSetReasonKinds(t *testing.T) {
 	}
 }
 
+func TestJudgmentSetPRTransitions(t *testing.T) {
+	const prID = "pr-41"
+	state := &operator.State{Tracked: []operator.TrackedItem{{ID: prID, Kind: operator.KindGitHubPR}}}
+	for _, tc := range []struct {
+		field    string
+		from, to interface{}
+		want     bool
+	}{
+		{"state", "OPEN", "MERGED", true},
+		{"state", "CLOSED", "OPEN", true},
+		{"isDraft", true, false, true},
+		{"isDraft", false, true, true},
+		{"mergeable", "MERGEABLE", "CONFLICTING", true},
+		{"mergeable", "CONFLICTING", "MERGEABLE", false},
+		{"mergeable", "MERGEABLE", "UNKNOWN", false},
+		{"mergeStateStatus", "BLOCKED", "DIRTY", true},
+		{"mergeStateStatus", "DIRTY", "BLOCKED", false},
+		{"mergeStateStatus", "BLOCKED", "CLEAN", true},
+		{"mergeStateStatus", "BLOCKED", "UNSTABLE", true},
+		{"mergeStateStatus", "BLOCKED", "HAS_HOOKS", true},
+		{"mergeStateStatus", "CLEAN", "BLOCKED", true},
+		{"mergeStateStatus", "UNSTABLE", "BLOCKED", true},
+		{"mergeStateStatus", "HAS_HOOKS", "BLOCKED", true},
+		{"mergeStateStatus", "DRAFT", "BLOCKED", false},
+		{"mergeStateStatus", "BLOCKED", "DRAFT", false},
+		{"mergeStateStatus", "CLEAN", "UNKNOWN", false},
+		{"mergedAt", "old", "new", false},
+		{"reviewDecision", "REVIEW_REQUIRED", "APPROVED", true},
+		{"mergeable", nil, "UNKNOWN", true},
+	} {
+		t.Run(fmt.Sprintf("%s %v → %v", tc.field, tc.from, tc.to), func(t *testing.T) {
+			reason := "changed " + tc.field
+			fields := map[string]operator.FieldChange{tc.field: {From: tc.from, To: tc.to}}
+			got, suppressed := judgmentSet([]ChangeRecord{{ID: prID, Reasons: []string{reason}, Fields: fields}}, nil, state, nil, nil)
+			var want []operator.ChangedItem
+			if tc.want {
+				want = []operator.ChangedItem{{ID: prID, Reasons: []string{reason}}}
+			}
+			if !reflect.DeepEqual(got, want) || len(suppressed) != 0 {
+				t.Fatalf("judgment = %+v, want %+v, suppressed = %+v", got, want, suppressed)
+			}
+		})
+	}
+}
+
+func TestJudgmentSetPRFieldDataAndQuietStreak(t *testing.T) {
+	const prID = "pr-41"
+	pr := quietItem(prID, operator.DeltaChanged, 3, nil, nil)
+	pr.Kind = operator.KindGitHubPR
+	state := &operator.State{Tracked: []operator.TrackedItem{pr}}
+	for _, tc := range []struct {
+		name, reason string
+		fields       map[string]operator.FieldChange
+		want         bool
+	}{
+		{"legacy record", "changed mergeable", nil, true},
+		{"conflict", "changed mergeable", map[string]operator.FieldChange{"mergeable": {From: "MERGEABLE", To: "CONFLICTING"}}, true},
+		{"ordinary change", "changed mergeable", map[string]operator.FieldChange{"mergeable": {From: "UNKNOWN", To: "MERGEABLE"}}, false},
+		{"all from null", "changed mergeStateStatus,mergeable", map[string]operator.FieldChange{
+			"mergeable": {To: "MERGEABLE"}, "mergeStateStatus": {To: "BLOCKED"},
+		}, true},
+		{"mixed from null", "changed mergeStateStatus,mergeable", map[string]operator.FieldChange{
+			"mergeable": {To: "MERGEABLE"}, "mergeStateStatus": {From: "DRAFT", To: "BLOCKED"},
+		}, false},
+		{"one actionable field", "changed mergeStateStatus,mergeable", map[string]operator.FieldChange{
+			"mergeable": {From: "UNKNOWN", To: "MERGEABLE"}, "mergeStateStatus": {From: "BLOCKED", To: "DIRTY"},
+		}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			change := ChangeRecord{ID: prID, Reasons: []string{tc.reason}, Fields: tc.fields}
+			got, suppressed := judgmentSet([]ChangeRecord{change}, nil, state, nil, nil)
+			if (len(got) == 1) != tc.want || len(suppressed) != 0 {
+				t.Fatalf("judgment = %+v, want %t, suppressed = %+v", got, tc.want, suppressed)
+			}
+		})
+	}
+}
+
+func TestJudgmentSetPRBehindUsesSourceQueueMode(t *testing.T) {
+	const prID, source = "pr-41", "a"
+	auto := map[string]operator.QueueEntry{source: {MergeMode: operator.MergeModeMergeAuto}}
+	for _, tc := range []struct {
+		name, sourceID string
+		queue          map[string]operator.QueueEntry
+		want           bool
+	}{
+		{"merge-auto", source, auto, true},
+		{"ladder", source, map[string]operator.QueueEntry{source: {MergeMode: operator.MergeModeCherryPickLadder}}, false},
+		{"stacked", source, map[string]operator.QueueEntry{source: {MergeMode: operator.MergeModeStackedPRs}}, false},
+		{"missing scope", "", auto, false},
+		{"absent source", "removed", auto, false},
+		{"no queue", source, nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pr := operator.TrackedItem{ID: prID, Kind: operator.KindGitHubPR}
+			if tc.sourceID != "" {
+				pr.Scope = map[string]interface{}{operator.ScopeSourceItem: tc.sourceID}
+			}
+			state := &operator.State{Tracked: []operator.TrackedItem{pr}}
+			change := ChangeRecord{ID: prID, Reasons: []string{"changed mergeStateStatus"},
+				Fields: map[string]operator.FieldChange{"mergeStateStatus": {From: "CLEAN", To: "BEHIND"}}}
+			got, _ := judgmentSet([]ChangeRecord{change}, nil, state, nil, tc.queue)
+			if (len(got) == 1) != tc.want {
+				t.Fatalf("judgment = %+v, want %t", got, tc.want)
+			}
+		})
+	}
+}
+
 // The engine-projected PR item is an ordinary github-pr ledger item: its
-// `changed` and `done` deltas are judgment, while the owned pane item that
+// actionable `changed` and `done` deltas are judgment, while the owned pane item that
 // shipped it reaches done mechanically.
 func TestJudgmentSetCoversTheProjectedPRItem(t *testing.T) {
 	then := "merge-auto: ready and merge this PR when its required checks are green"
 	state := &operator.State{Tracked: []operator.TrackedItem{
 		{ID: "pr-41", Kind: operator.KindGitHubPR, Then: &then,
-			Scope: map[string]interface{}{"repo": "/r", "pr": 41, "change": "", "item": "a"}},
+			Scope: map[string]interface{}{"repo": "/r", "pr": 41, "change": "", operator.ScopeSourceItem: "a"}},
 		{ID: "a", Kind: operator.KindPane},
 	}}
 	owned := map[string]bool{"a": true}
@@ -76,7 +186,7 @@ func TestJudgmentSetCoversTheProjectedPRItem(t *testing.T) {
 		{"a", "done", false},
 	}
 	for _, tc := range cases {
-		got, _ := judgmentSet([]ChangeRecord{{ID: tc.id, Reasons: []string{tc.reason}}}, nil, state, owned)
+		got, _ := judgmentSet([]ChangeRecord{{ID: tc.id, Reasons: []string{tc.reason}}}, nil, state, owned, nil)
 		if (len(got) == 1) != tc.want {
 			t.Errorf("%s %q: judgment = %+v, want %v", tc.id, tc.reason, got, tc.want)
 		}
@@ -98,7 +208,8 @@ func TestJudgmentSetAddsEscalationsAndNewInstructionsOnce(t *testing.T) {
 	}}
 	got, _ := judgmentSet(
 		[]ChangeRecord{{ID: "a", Reasons: []string{"done"}}, {ID: "c", Reasons: []string{"stage_advance apply→review"}}},
-		&PassRecord{Escalations: []string{"a", "c", "missing"}}, state, map[string]bool{"a": true, "c": true})
+		&PassRecord{Escalations: []string{"a", "c", "missing"}}, state, map[string]bool{"a": true, "c": true}, nil)
+
 	var ids []string
 	for _, item := range got {
 		ids = append(ids, item.ID)
@@ -114,7 +225,8 @@ func TestJudgmentSetEmptyForMechanicalChanges(t *testing.T) {
 		{ID: "a1", Reasons: []string{"stage_advance apply→review"}},
 		{ID: "pr-41", Reasons: []string{"changed state"}},
 		{ID: "a1", Reasons: []string{"pane_death", "done"}},
-	}, nil, &operator.State{}, map[string]bool{"a1": true, "pr-41": true})
+	}, nil, &operator.State{}, map[string]bool{"a1": true, "pr-41": true}, nil)
+
 	if len(got) != 0 {
 		t.Fatalf("mechanical changes entered judgment set: %+v", got)
 	}
@@ -147,7 +259,7 @@ func TestJudgmentSetListsAnUnansweredNoteOnce(t *testing.T) {
 		{ID: "x", Notes: []operator.Note{{At: "2026-11-20T10:00:00Z", By: operator.ByUser, Text: "look"}}},
 		{ID: "y", Notes: []operator.Note{{At: "2026-11-20T10:00:00Z", By: operator.ByChat, Text: "look"}}},
 	}}
-	got, _ := judgmentSet([]ChangeRecord{{ID: "x", Reasons: []string{"note 2026-11-20T10:00:00Z"}}}, nil, state, nil)
+	got, _ := judgmentSet([]ChangeRecord{{ID: "x", Reasons: []string{"note 2026-11-20T10:00:00Z"}}}, nil, state, nil, nil)
 	want := []operator.ChangedItem{
 		{ID: "x", Reasons: []string{"note 2026-11-20T10:00:00Z"}},
 		{ID: "y", Reasons: []string{pendingNoteReason}},
@@ -177,7 +289,8 @@ func TestJudgmentSetCarriesAFailedReasonForOwnedAndUnownedItems(t *testing.T) {
 	reason := "failed 2026-11-23T19:19:00Z"
 	got, _ := judgmentSet(
 		[]ChangeRecord{{ID: "owned", Reasons: []string{reason}}, {ID: "free", Reasons: []string{reason}}},
-		nil, &operator.State{}, map[string]bool{"owned": true})
+		nil, &operator.State{}, map[string]bool{"owned": true}, nil)
+
 	want := []operator.ChangedItem{
 		{ID: "owned", Reasons: []string{reason}},
 		{ID: "free", Reasons: []string{reason}},
@@ -216,7 +329,7 @@ func TestJudgmentSetSkipsAnsweredInstructionsUntilANewerOneArrives(t *testing.T)
 	failed := instructionItem("c", answeredAt) // a failed run wrote nothing
 	state := &operator.State{Tracked: []operator.TrackedItem{answered, newer, failed, {ID: "other"}}}
 
-	got, _ := judgmentSet([]ChangeRecord{{ID: "other", Reasons: []string{"due 5m"}}}, nil, state, nil)
+	got, _ := judgmentSet([]ChangeRecord{{ID: "other", Reasons: []string{"due 5m"}}}, nil, state, nil, nil)
 	if _, ok := reasonsOf(got, "a"); ok {
 		t.Errorf("answered instruction re-entered the judgment set: %+v", got)
 	}
@@ -230,7 +343,7 @@ func TestJudgmentSetSkipsAnsweredInstructionsUntilANewerOneArrives(t *testing.T)
 func TestJudgmentSetUnparseableAnsweredNoteAtAnswersNothing(t *testing.T) {
 	it := instructionItem("a", answeredAt)
 	it.AnsweredNoteAt = "garbage"
-	got, _ := judgmentSet(nil, nil, &operator.State{Tracked: []operator.TrackedItem{it}}, nil)
+	got, _ := judgmentSet(nil, nil, &operator.State{Tracked: []operator.TrackedItem{it}}, nil, nil)
 	if _, ok := reasonsOf(got, "a"); !ok {
 		t.Errorf("judgment = %+v, want the instruction to count as unanswered", got)
 	}
@@ -242,7 +355,7 @@ func TestJudgmentSetUnparseableAnsweredNoteAtAnswersNothing(t *testing.T) {
 func TestJudgmentSetKeepsNoteEdgeAndBriefShowsAnsweredInstruction(t *testing.T) {
 	it := instructionItem("a", newerAt)
 	it.AnsweredNoteAt = answeredAt
-	got, _ := judgmentSet([]ChangeRecord{{ID: "a", Reasons: []string{"note " + newerAt}}}, nil, &operator.State{Tracked: []operator.TrackedItem{it}}, nil)
+	got, _ := judgmentSet([]ChangeRecord{{ID: "a", Reasons: []string{"note " + newerAt}}}, nil, &operator.State{Tracked: []operator.TrackedItem{it}}, nil, nil)
 	if reasons, _ := reasonsOf(got, "a"); !reflect.DeepEqual(reasons, []string{"note " + newerAt}) {
 		t.Errorf("reasons = %v, want only the check's note edge", reasons)
 	}
@@ -250,7 +363,7 @@ func TestJudgmentSetKeepsNoteEdgeAndBriefShowsAnsweredInstruction(t *testing.T) 
 	answered := instructionItem("b", answeredAt)
 	answered.AnsweredNoteAt = answeredAt
 	state := &operator.State{Tracked: []operator.TrackedItem{answered}}
-	set, _ := judgmentSet([]ChangeRecord{{ID: "b", Reasons: []string{"agent_aged waiting 1h"}}}, nil, state, nil)
+	set, _ := judgmentSet([]ChangeRecord{{ID: "b", Reasons: []string{"agent_aged waiting 1h"}}}, nil, state, nil, nil)
 	brief := operator.RenderBrief(operator.BriefInput{State: state, Server: "s", Now: time.Date(2026, 12, 2, 11, 0, 0, 0, time.UTC), Changed: set})
 	if !strings.Contains(brief, "standing instruction") {
 		t.Errorf("brief lost the standing instruction:\n%s", brief)
@@ -268,7 +381,7 @@ func TestJudgmentSetQuietStreakSuppression(t *testing.T) {
 	t.Run("three quiet runs drop the reason and record it", func(t *testing.T) {
 		state := &operator.State{Tracked: []operator.TrackedItem{
 			quietItem("a", "agent_aged", 3, []string{"agent:waiting:aged:2"}, []string{"agent:waiting:aged:2"})}}
-		got, suppressed := judgmentSet([]ChangeRecord{{ID: "a", Reasons: []string{aged}}}, nil, state, nil)
+		got, suppressed := judgmentSet([]ChangeRecord{{ID: "a", Reasons: []string{aged}}}, nil, state, nil, nil)
 		if len(got) != 0 {
 			t.Errorf("judgment = %+v, want the fully suppressed item absent", got)
 		}
@@ -279,7 +392,7 @@ func TestJudgmentSetQuietStreakSuppression(t *testing.T) {
 	})
 	t.Run("two quiet runs still run", func(t *testing.T) {
 		state := &operator.State{Tracked: []operator.TrackedItem{quietItem("a", "agent_aged", 2, nil, nil)}}
-		got, suppressed := judgmentSet([]ChangeRecord{{ID: "a", Reasons: []string{aged}}}, nil, state, nil)
+		got, suppressed := judgmentSet([]ChangeRecord{{ID: "a", Reasons: []string{aged}}}, nil, state, nil, nil)
 		if len(got) != 1 || len(suppressed) != 0 {
 			t.Errorf("judgment = %+v suppressed = %+v", got, suppressed)
 		}
@@ -287,7 +400,7 @@ func TestJudgmentSetQuietStreakSuppression(t *testing.T) {
 	t.Run("a new condition key brings it back", func(t *testing.T) {
 		state := &operator.State{Tracked: []operator.TrackedItem{
 			quietItem("a", "agent_aged", 3, []string{"agent:waiting:aged:3"}, []string{"agent:waiting:aged:2"})}}
-		got, suppressed := judgmentSet([]ChangeRecord{{ID: "a", Reasons: []string{aged}}}, nil, state, nil)
+		got, suppressed := judgmentSet([]ChangeRecord{{ID: "a", Reasons: []string{aged}}}, nil, state, nil, nil)
 		if len(got) != 1 || len(suppressed) != 0 {
 			t.Errorf("judgment = %+v suppressed = %+v", got, suppressed)
 		}
@@ -296,7 +409,7 @@ func TestJudgmentSetQuietStreakSuppression(t *testing.T) {
 		for _, by := range []string{operator.ByUser, operator.ByChat} {
 			it := quietItem("a", "agent_aged", 3, nil, nil)
 			it.Notes = []operator.Note{{At: "2026-12-02T10:30:00Z", By: by, Text: "look"}}
-			got, _ := judgmentSet([]ChangeRecord{{ID: "a", Reasons: []string{aged}}}, nil, &operator.State{Tracked: []operator.TrackedItem{it}}, nil)
+			got, _ := judgmentSet([]ChangeRecord{{ID: "a", Reasons: []string{aged}}}, nil, &operator.State{Tracked: []operator.TrackedItem{it}}, nil, nil)
 			if len(got) != 1 {
 				t.Errorf("%s note: judgment = %+v, want the reason back", by, got)
 			}
@@ -304,7 +417,7 @@ func TestJudgmentSetQuietStreakSuppression(t *testing.T) {
 	})
 	t.Run("only the quiet kind is dropped", func(t *testing.T) {
 		state := &operator.State{Tracked: []operator.TrackedItem{quietItem("a", "agent_aged", 3, nil, nil)}}
-		got, suppressed := judgmentSet([]ChangeRecord{{ID: "a", Reasons: []string{aged, "due 5m"}}}, nil, state, nil)
+		got, suppressed := judgmentSet([]ChangeRecord{{ID: "a", Reasons: []string{aged, "due 5m"}}}, nil, state, nil, nil)
 		if reasons, _ := reasonsOf(got, "a"); !reflect.DeepEqual(reasons, []string{"due 5m"}) || len(suppressed) != 1 {
 			t.Errorf("judgment = %+v suppressed = %+v", got, suppressed)
 		}
@@ -327,8 +440,8 @@ func TestJudgmentSetNeverSuppressesTheExemptKinds(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			it := quietItem("a", tc.kind, 9, nil, nil)
 			it.Kind = tc.itemKind
-			got, suppressed := judgmentSet([]ChangeRecord{{ID: "a", Reasons: []string{tc.reason}}}, nil,
-				&operator.State{Tracked: []operator.TrackedItem{it}}, map[string]bool{"a": tc.owned})
+			got, suppressed := judgmentSet([]ChangeRecord{{ID: "a", Reasons: []string{tc.reason}}}, nil, &operator.State{Tracked: []operator.TrackedItem{it}}, map[string]bool{"a": tc.owned}, nil)
+
 			if len(got) != 1 || len(suppressed) != 0 {
 				t.Errorf("judgment = %+v suppressed = %+v, want the reason kept", got, suppressed)
 			}
@@ -343,8 +456,8 @@ func TestJudgmentSetSuppressesNonExemptReasonsOfExemptKinds(t *testing.T) {
 	it := quietItem("a", "agent_state", 3, nil, nil)
 	it.Quiet.Kinds["done"] = 3
 	it.Then = &then
-	got, suppressed := judgmentSet([]ChangeRecord{{ID: "a", Reasons: []string{"agent_state active→idle", "done"}}}, nil,
-		&operator.State{Tracked: []operator.TrackedItem{it}}, nil)
+	got, suppressed := judgmentSet([]ChangeRecord{{ID: "a", Reasons: []string{"agent_state active→idle", "done"}}}, nil, &operator.State{Tracked: []operator.TrackedItem{it}}, nil, nil)
+
 	if len(got) != 0 || len(suppressed) != 2 {
 		t.Errorf("judgment = %+v suppressed = %+v", got, suppressed)
 	}
@@ -354,7 +467,7 @@ func TestJudgmentSetSuppressesNonExemptReasonsOfExemptKinds(t *testing.T) {
 func TestJudgmentSetNewInstructionIsNeverQuieted(t *testing.T) {
 	it := quietItem("a", "new", 5, nil, nil)
 	it.Notes = []operator.Note{{At: "2026-12-02T11:00:00Z", By: operator.ByUser, Text: "do it"}}
-	got, _ := judgmentSet(nil, nil, &operator.State{Tracked: []operator.TrackedItem{it}}, nil)
+	got, _ := judgmentSet(nil, nil, &operator.State{Tracked: []operator.TrackedItem{it}}, nil, nil)
 	if len(got) != 1 {
 		t.Errorf("judgment = %+v, want the instruction present", got)
 	}

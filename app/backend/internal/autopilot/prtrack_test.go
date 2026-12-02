@@ -72,7 +72,7 @@ func prLedgerItem(t *testing.T, id, repo string, pr int, nwo string) operator.Tr
 
 func noPRMutations(t *testing.T, h *harness) {
 	t.Helper()
-	for _, verb := range []string{"ready", "merge", "edit"} {
+	for _, verb := range []string{"ready", "merge", "close", "edit"} {
 		if n := h.run.called("gh pr " + verb); n != 0 {
 			t.Fatalf("the engine ran gh pr %s %d time(s): %q", verb, n, h.run.calls)
 		}
@@ -82,9 +82,14 @@ func noPRMutations(t *testing.T, h *harness) {
 // shippedMergeAuto queues a merge-auto item `a` done on `a-branch` with PR 41.
 func shippedMergeAuto(t *testing.T) (*harness, *testRepo, *simPR) {
 	t.Helper()
+	return shippedInMode(t, operator.MergeModeMergeAuto)
+}
+
+func shippedInMode(t *testing.T, mode string) (*harness, *testRepo, *simPR) {
+	t.Helper()
 	h := newHarness(t)
 	foo := newRepo(t, "foo")
-	h.queue("merge-auto", Entry{ID: "a", Repo: foo.Dir, Task: "a"})
+	h.queue(mode, Entry{ID: "a", Repo: foo.Dir, Task: "a"})
 	return h, foo, h.shipped(41, "a")[0]
 }
 
@@ -106,7 +111,7 @@ func TestRecordDoneProjectsTheOpenPRAsAGitHubPRItem(t *testing.T) {
 		t.Fatalf("item = %+v", it)
 	}
 	if operator.ScopeString(it.Scope, "repo") != foo.Dir || operator.ScopePRNumber(it.Scope) != "41" ||
-		operator.ScopeString(it.Scope, "change") != "" || operator.ScopeString(it.Scope, "item") != "a" || len(it.Scope) != 4 {
+		operator.ScopeString(it.Scope, "change") != "" || operator.ScopeString(it.Scope, operator.ScopeSourceItem) != "a" || len(it.Scope) != 4 {
 		t.Fatalf("scope = %+v", it.Scope)
 	}
 	if got := h.marker("a"); got != "pr-41" {
@@ -142,30 +147,19 @@ func TestRecordDoneReportsCompletionOnlyOnThePassThatWritesIt(t *testing.T) {
 	}
 }
 
-func TestRecordDoneIsIdempotentOnceTheItemIsTracked(t *testing.T) {
-	h, _, _ := shippedMergeAuto(t)
-	h.step()
-	before := h.ledgerBytes()
-	h.run.reset()
-	res := h.step()
-	if h.run.called("gh ") != 0 {
-		t.Fatalf("a tracked item was read again: %q", h.run.calls)
-	}
-	if hasAction(res, ActPRTracked, "") || hasAction(res, ActDone, "") || h.ledgerBytes() != before {
-		t.Fatalf("second pass acted: %+v", res)
-	}
-}
-
 func TestRecordDoneWithNoPRWritesNothingThenProjectsWhenOneOpens(t *testing.T) {
 	h := newHarness(t)
 	foo := newRepo(t, "foo")
-	h.queue("merge-auto", Entry{ID: "a", Repo: foo.Dir, Task: "a"})
+	h.queue(operator.MergeModeCherryPickLadder, Entry{ID: "a", Repo: foo.Dir, Task: "a"})
 	h.setDone("a")
 	h.attachBranch("a", "a-branch")
 	for i := 0; i < 2; i++ {
+		h.run.reset()
+		before := h.ledgerBytes()
 		res := h.step()
-		if len(res.Escalations) != 0 || hasAction(res, ActPRTracked, "") || h.marker("a") != "" || len(h.ledger().Tracked) != 1 {
-			t.Fatalf("pass %d with no PR: %+v marker=%q items=%v", i, res, h.marker("a"), ids(h.ledger().Tracked))
+		if len(res.Escalations) != 0 || hasAction(res, ActPRTracked, "") || h.marker("a") != "" ||
+			h.ledgerBytes() != before || h.run.called("gh pr view a-branch") != 1 {
+			t.Fatalf("pass %d with no PR: %+v marker=%q calls=%q", i, res, h.marker("a"), h.run.calls)
 		}
 	}
 	h.gh.add(41, "a-branch")
@@ -182,7 +176,7 @@ func (h *harness) hasLedger(id string) bool {
 func TestRecordDoneMarksAnEndedPRWithoutAnItem(t *testing.T) {
 	for state, want := range map[string]string{"MERGED": prTrackedMerged, "CLOSED": prTrackedClosed} {
 		t.Run(state, func(t *testing.T) {
-			h, _, pr := shippedMergeAuto(t)
+			h, _, pr := shippedInMode(t, operator.MergeModeStackedPRs)
 			pr.State = state
 			res := h.step()
 			if h.hasLedger("pr-41") || h.marker("a") != want || hasAction(res, ActPRTracked, "") {
@@ -197,23 +191,41 @@ func TestRecordDoneMarksAnEndedPRWithoutAnItem(t *testing.T) {
 	}
 }
 
-func TestRecordDoneProjectsNothingOutsideMergeAuto(t *testing.T) {
-	for _, mode := range []string{"cherry-pick-ladder", "stacked-prs"} {
-		t.Run(mode, func(t *testing.T) {
-			h := newHarness(t)
-			foo := newRepo(t, "foo")
-			h.queue(mode, Entry{ID: "a", Repo: foo.Dir, Task: "a"})
-			h.shipped(41, "a")
+func TestRecordDoneProjectsPRsInEveryMode(t *testing.T) {
+	const watch = "watch: route conflicts and red checks to the authoring agent; merge only on the user's word"
+	for _, tc := range []struct{ mode, then string }{
+		{operator.MergeModeMergeAuto, "merge-auto: ready and merge this PR when its required checks are green"},
+		{operator.MergeModeCherryPickLadder, watch},
+		{operator.MergeModeStackedPRs, watch},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			h, repo, _ := shippedInMode(t, tc.mode)
 			res := h.step()
-			if h.hasLedger("pr-41") || h.marker("a") != "" || h.run.called("gh pr view") != 0 || hasAction(res, ActPRTracked, "") {
-				t.Fatalf("%s projected: items=%v calls=%q", mode, ids(h.ledger().Tracked), h.run.calls)
+			it, ok := h.ledgerItem("pr-41")
+			if !ok || it.Kind != operator.KindGitHubPR || it.Then == nil || *it.Then != tc.then {
+				t.Fatalf("projected item = %+v, want then %q", it, tc.then)
+			}
+			if operator.ScopeString(it.Scope, "repo") != repo.Dir || operator.ScopePRNumber(it.Scope) != "41" ||
+				operator.ScopeString(it.Scope, "change") != "" || operator.ScopeString(it.Scope, operator.ScopeSourceItem) != "a" || len(it.Scope) != 4 {
+				t.Fatalf("scope = %+v", it.Scope)
+			}
+			if h.marker("a") != "pr-41" || !hasAction(res, ActPRTracked, "a") || len(res.Escalations) != 0 {
+				t.Fatalf("marker=%q result=%+v", h.marker("a"), res)
+			}
+			noPRMutations(t, h)
+
+			before := h.ledgerBytes()
+			h.run.reset()
+			res = h.step()
+			if h.run.called("gh ") != 0 || hasAction(res, ActPRTracked, "") || hasAction(res, ActDone, "") || h.ledgerBytes() != before {
+				t.Fatalf("second pass acted: %+v calls=%q", res, h.run.calls)
 			}
 		})
 	}
 }
 
 func TestPRItemIDCollisionRule(t *testing.T) {
-	h, foo, _ := shippedMergeAuto(t)
+	h, foo, _ := shippedInMode(t, operator.MergeModeCherryPickLadder)
 	bar := newRepo(t, "bar")
 	other := prLedgerItem(t, "pr-41", bar.Dir, 41, "owner/bar")
 	squat, err := operator.NewPaneItem("pr-foo-41", nil, map[string]interface{}{"repo": bar.Dir})
@@ -229,7 +241,7 @@ func TestPRItemIDCollisionRule(t *testing.T) {
 		t.Fatalf("the other item was changed: %+v", it.Scope)
 	}
 
-	h2, foo2, _ := shippedMergeAuto(t)
+	h2, foo2, _ := shippedInMode(t, operator.MergeModeStackedPRs)
 	h2.addLedger(prLedgerItem(t, "pr-41", bar.Dir, 41, "owner/bar"), squat)
 	h2.step()
 	if got := h2.marker("a"); got != "pr-foo-41-2" {
@@ -252,11 +264,17 @@ func TestPRItemIDNeverTakesAQueueItemID(t *testing.T) {
 }
 
 func TestPRAlreadyTrackedUnderAnyIDIsNotDuplicated(t *testing.T) {
-	h, foo, _ := shippedMergeAuto(t)
-	h.addLedger(prLedgerItem(t, "mine", foo.Dir, 41, "owner/name"))
+	h, foo, _ := shippedInMode(t, operator.MergeModeStackedPRs)
+	it := prLedgerItem(t, "mine", foo.Dir, 41, "owner/name")
+	then := "tell me when this closes"
+	it.Then = &then
+	h.addLedger(it)
 	h.step()
 	if h.marker("a") != "mine" || h.hasLedger("pr-41") || len(h.ledger().Tracked) != 2 {
 		t.Fatalf("marker %q items %v", h.marker("a"), ids(h.ledger().Tracked))
+	}
+	if existing, _ := h.ledgerItem("mine"); existing.Then == nil || *existing.Then != then {
+		t.Fatalf("existing item = %+v, want then %q", existing, then)
 	}
 }
 

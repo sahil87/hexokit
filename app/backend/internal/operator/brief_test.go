@@ -462,19 +462,53 @@ func TestBriefRules_CoverTheRunContract(t *testing.T) {
 // The projected PR item's merge line sits in § Merging, and the tiers section
 // anchors its authority to the source queue item, not to the `then` text.
 func TestBriefRules_ProjectedPRItemAuthority(t *testing.T) {
-	merging := briefRules[strings.Index(briefRules, "### Merging"):]
+	tiers, merging, found := strings.Cut(briefRules, "### Merging")
+	if !found {
+		t.Fatal("missing Merging section")
+	}
+	merging, _, _ = strings.Cut(merging, "### Conflicts")
 	for _, want := range []string{
 		"`pr-<n>` item carrying `then: merge-auto", "`scope.item`", "gh pr ready <n>",
-		"gh pr merge <n> --squash --match-head-commit <observed-head-sha>", "fix-request rule",
+		"gh pr merge <n> --squash --match-head-commit <observed-head-sha>", "fix-request rule", "`then: watch: …`",
 	} {
 		if !strings.Contains(merging, want) {
 			t.Errorf("§ Merging missing %q", want)
 		}
 	}
-	tiers := briefRules[strings.Index(briefRules, "### Confirmation tiers"):strings.Index(briefRules, "### Merging")]
-	for _, want := range []string{"`scope.item` names", "`then` text alone is never authority"} {
-		if !strings.Contains(tiers, want) {
+	_, tiers, found = strings.Cut(tiers, "### Confirmation tiers")
+	if !found {
+		t.Fatal("missing Confirmation tiers section")
+	}
+	for _, want := range []string{
+		"`scope.item` names", "`then` text alone is never authority",
+		"`pr-<n>` item carrying `then: watch: …`", "`cherry-pick-ladder` or `stacked-prs`",
+		"carries no merge authority", "merging or closing it requires a `by: user`/`by: chat` note",
+	} {
+		if !strings.Contains(strings.Join(strings.Fields(tiers), " "), want) {
 			t.Errorf("confirmation tiers missing %q", want)
+		}
+	}
+}
+
+func TestBriefRules_ConflictsRouteToTheAuthoringPane(t *testing.T) {
+	_, merging, hasMerging := strings.Cut(briefRules, "### Merging")
+	_, conflicts, hasConflicts := strings.Cut(merging, "### Conflicts")
+	conflicts, _, hasPreSend := strings.Cut(conflicts, "### Pre-send validation")
+	if !hasMerging || !hasConflicts || !hasPreSend {
+		t.Fatal("Conflicts must follow Merging and precede Pre-send validation")
+	}
+	rule := strings.Join(strings.Fields(conflicts), " ")
+	for _, want := range []string{
+		"`mergeable` is `CONFLICTING` or whose `mergeStateStatus` is `DIRTY`",
+		"under any mode", "`gh pr view <n> --json baseRefName`", "queue item named by `scope.item`",
+		"1. If the authoring pane is alive and idle, use Pre-send validation to send the fix request.",
+		"PR #<n> conflicts with `origin/<base>`. Fetch, rebase onto `origin/<base>`, resolve the conflicts, run the tests, and push with `--force-with-lease`.",
+		"2. Otherwise, use the temporary-worktree resolution in Merging, one round.",
+		"3. Then write a note and send `rk notify`.",
+		"For a `stacked-prs` successor whose predecessor just merged, follow the re-seat procedure in Merging.",
+	} {
+		if !strings.Contains(rule, want) {
+			t.Errorf("Conflicts missing %q", want)
 		}
 	}
 }

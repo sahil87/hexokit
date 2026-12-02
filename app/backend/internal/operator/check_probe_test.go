@@ -85,6 +85,85 @@ func TestCheck_GitHubPRMergeProducesChangedAndDone(t *testing.T) {
 	}
 }
 
+func TestCheck_UnknownMergeabilityKeepsTheLastObservation(t *testing.T) {
+	e := newCheckEnv(t)
+	it := ghItem("pr")
+	it.Probe.Fields = []string{"mergeable", "mergeStateStatus"}
+	it.Last = map[string]interface{}{"mergeable": "MERGEABLE", "mergeStateStatus": "BLOCKED"}
+	it.Failures = 1
+	e.seed(it)
+
+	for i, output := range []string{
+		`{"mergeable":"UNKNOWN","mergeStateStatus":"UNKNOWN"}`,
+		`{"mergeable":"MERGEABLE","mergeStateStatus":"BLOCKED"}`,
+	} {
+		e.advance(5 * time.Minute)
+		e.probeJSON(output)
+		wantKinds(t, "unchanged", e.run().Changes)
+		got := e.item("pr")
+		if got.Last["mergeable"] != "MERGEABLE" || got.Last["mergeStateStatus"] != "BLOCKED" ||
+			got.Unchanged != i+1 || got.UpdatedAt != it.UpdatedAt || got.Failures != 0 ||
+			got.CheckedAt == nil || *got.CheckedAt != e.now.Format(time.RFC3339) {
+			t.Fatalf("probe %d: item = %+v", i+1, got)
+		}
+	}
+	if e.probeCalls != 2 {
+		t.Fatalf("probe calls = %d, want 2", e.probeCalls)
+	}
+}
+
+func TestCheck_UnknownMergeabilityWithoutAnEarlierValue(t *testing.T) {
+	e := newCheckEnv(t)
+	it := ghItem("pr")
+	it.Probe.Fields = []string{"mergeable", "mergeStateStatus"}
+	it.Last["mergeStateStatus"] = nil
+	e.seed(it)
+	e.probeJSON(`{"mergeable":"UNKNOWN","mergeStateStatus":"UNKNOWN"}`)
+	first := e.run()
+	wantKinds(t, "first probe", first.Changes, "pr:changed")
+	for _, field := range it.Probe.Fields {
+		delta := first.Changes[0].Fields[field]
+		if e.item("pr").Last[field] != "UNKNOWN" || delta.From != nil || delta.To != "UNKNOWN" {
+			t.Fatalf("first %s = %+v", field, delta)
+		}
+	}
+
+	e.advance(5 * time.Minute)
+	e.probeJSON(`{"mergeable":"CONFLICTING","mergeStateStatus":"DIRTY"}`)
+	next := e.run()
+	wantKinds(t, "observed mergeability", next.Changes, "pr:changed")
+	for field, want := range map[string]string{"mergeable": "CONFLICTING", "mergeStateStatus": "DIRTY"} {
+		if got := next.Changes[0].Fields[field]; got.From != "UNKNOWN" || got.To != want {
+			t.Errorf("next %s = %+v, want UNKNOWN → %s", field, got, want)
+		}
+	}
+}
+
+func TestCheck_UnknownRetentionReportsOnlyTheOtherFieldChange(t *testing.T) {
+	e := newCheckEnv(t)
+	it := shellItem("probe", "state", "mergeable", "mergeStateStatus")
+	it.Last = map[string]interface{}{"state": "OPEN", "mergeable": "MERGEABLE", "mergeStateStatus": "BLOCKED"}
+	e.seed(it)
+
+	for _, move := range []struct{ from, to, output string }{
+		{"OPEN", "MERGED", `{"state":"MERGED","mergeable":"UNKNOWN","mergeStateStatus":"UNKNOWN"}`},
+		{"MERGED", "UNKNOWN", `{"state":"UNKNOWN","mergeable":"UNKNOWN","mergeStateStatus":"UNKNOWN"}`},
+	} {
+		e.advance(5 * time.Minute)
+		e.probeJSON(move.output)
+		res := e.run()
+		wantKinds(t, "state change", res.Changes, "probe:changed")
+		fields := res.Changes[0].Fields
+		if f := fields["state"]; len(fields) != 1 || f.From != move.from || f.To != move.to {
+			t.Fatalf("fields = %+v, want only state %s → %s", fields, move.from, move.to)
+		}
+		last := e.item("probe").Last
+		if last["mergeable"] != "MERGEABLE" || last["mergeStateStatus"] != "BLOCKED" || last["state"] != move.to {
+			t.Fatalf("last = %+v", last)
+		}
+	}
+}
+
 func TestCheck_DottedFields(t *testing.T) {
 	e := newCheckEnv(t)
 	e.seed(shellItem("s", "a.b", "a.c"))

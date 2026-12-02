@@ -4,6 +4,8 @@ package operator
 const (
 	ScopeTask = "task"
 	ScopeBare = "bare"
+	// ScopeSourceItem names the queue item a projected PR belongs to.
+	ScopeSourceItem = "item"
 	// ScopeMemo is the free-form map owned by AI and people. No code decides
 	// anything from it.
 	ScopeMemo = "memo"

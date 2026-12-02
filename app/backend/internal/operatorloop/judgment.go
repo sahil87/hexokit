@@ -1,6 +1,7 @@
 package operatorloop
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -15,7 +16,7 @@ const quietSuppressAfter = 3
 // mechanical pass. Input order is preserved and each id appears once. A
 // reason whose kind has gone quiet on its item is dropped and returned as a
 // Suppression instead; an item left with no reason is absent from the set.
-func judgmentSet(changes []ChangeRecord, pass *PassRecord, state *operator.State, engineOwned map[string]bool) ([]operator.ChangedItem, []Suppression) {
+func judgmentSet(changes []ChangeRecord, pass *PassRecord, state *operator.State, engineOwned map[string]bool, queue map[string]operator.QueueEntry) ([]operator.ChangedItem, []Suppression) {
 	var out []operator.ChangedItem
 	var suppressed []Suppression
 	pos := map[string]int{}
@@ -40,9 +41,10 @@ func judgmentSet(changes []ChangeRecord, pass *PassRecord, state *operator.State
 		}
 	}
 	for _, change := range changes {
+		item, owned := items[change.ID], engineOwned[change.ID]
+		source := queue[operator.ScopeString(item.Scope, operator.ScopeSourceItem)]
 		for _, reason := range change.Reasons {
-			item, owned := items[change.ID], engineOwned[change.ID]
-			if !reasonNeedsJudgment(reason, item, owned) {
+			if !reasonNeedsJudgment(reason, item, owned, change.Fields, source.MergeMode) {
 				continue
 			}
 			if quiet, ok := quietSuppressed(reason, item, owned); ok {
@@ -102,16 +104,16 @@ func quietSuppressed(reason string, item operator.TrackedItem, owned bool) (int,
 	return count, true
 }
 
-// neverSuppressed is the set of reasons a quiet streak cannot drop: a failed
-// run, a prompt itself (not its reminders), a finished PR, and a pane or
-// agent that died under an item the engine does not own.
+// neverSuppressed protects failed runs, new prompts, finished PRs, PR changes
+// that reached judgment, and pane or agent deaths outside the engine queue.
+// Each actionable PR change is a new fact even when earlier changes went quiet.
 func neverSuppressed(reason string, item operator.TrackedItem, owned bool) bool {
 	switch reasonKind(reason) {
 	case operator.DeltaFailed:
 		return true
 	case operator.DeltaAgentState:
 		return strings.HasSuffix(reason, "→waiting")
-	case operator.DeltaDone:
+	case operator.DeltaDone, operator.DeltaChanged:
 		return item.Kind == operator.KindGitHubPR
 	case operator.DeltaPaneDeath, operator.DeltaAgentExited:
 		return !owned
@@ -141,18 +143,76 @@ func reasonKind(reason string) string {
 	return reason
 }
 
-func reasonNeedsJudgment(reason string, item operator.TrackedItem, owned bool) bool {
+func reasonNeedsJudgment(reason string, item operator.TrackedItem, owned bool, fields map[string]operator.FieldChange, sourceMode string) bool {
 	switch reasonKind(reason) {
 	case operator.DeltaAgentState:
 		return strings.HasSuffix(reason, "→waiting") || strings.HasSuffix(reason, "→idle")
 	case operator.DeltaAgentAged, operator.DeltaDue, operator.DeltaStale, operator.DeltaPaused, operator.DeltaUnknownDep, operator.DeltaNote, operator.DeltaFailed:
 		return true
 	case operator.DeltaChanged:
-		return item.Kind == operator.KindGitHubPR
+		return item.Kind == operator.KindGitHubPR && prChangeNeedsJudgment(fields, sourceMode)
 	case operator.DeltaDone:
 		return item.Kind == operator.KindGitHubPR || (item.Then != nil && strings.TrimSpace(*item.Then) != "")
 	case operator.DeltaPaneDeath, operator.DeltaPaneMismatch, operator.DeltaAgentExited:
 		return !owned
 	}
 	return false
+}
+
+const (
+	prConflicting = "CONFLICTING"
+	prDirty       = "DIRTY"
+	prClean       = "CLEAN"
+	prUnstable    = "UNSTABLE"
+	prHasHooks    = "HAS_HOOKS"
+	prBlocked     = "BLOCKED"
+	prBehind      = "BEHIND"
+)
+
+type prTransition struct {
+	to            []string
+	from          []string
+	mergeAutoOnly bool
+}
+
+var prMergeableStatuses = []string{prClean, prUnstable, prHasHooks}
+
+// An empty from or to matches any value. A listed field with no rules
+// contributes only on the first probe. Unlisted fields are explicit watches.
+var prTransitions = map[string][]prTransition{
+	"state":                   {{}},
+	"isDraft":                 {{}},
+	"mergedAt":                nil,
+	operator.PRFieldMergeable: {{to: []string{prConflicting}}},
+	operator.PRFieldMergeStateStatus: {
+		{to: []string{prDirty}},
+		{to: prMergeableStatuses},
+		{to: []string{prBlocked}, from: prMergeableStatuses},
+		{to: []string{prBehind}, mergeAutoOnly: true},
+	},
+}
+
+func prChangeNeedsJudgment(fields map[string]operator.FieldChange, sourceMode string) bool {
+	if len(fields) == 0 {
+		// Run records written by older binaries carry only reason strings.
+		return true
+	}
+	firstProbe := true
+	for field, change := range fields {
+		firstProbe = firstProbe && change.From == nil
+		rules, known := prTransitions[field]
+		if !known {
+			return true
+		}
+		from, _ := change.From.(string)
+		to, _ := change.To.(string)
+		for _, rule := range rules {
+			if (len(rule.to) == 0 || slices.Contains(rule.to, to)) &&
+				(len(rule.from) == 0 || slices.Contains(rule.from, from)) &&
+				(!rule.mergeAutoOnly || sourceMode == operator.MergeModeMergeAuto) {
+				return true
+			}
+		}
+	}
+	return firstProbe
 }

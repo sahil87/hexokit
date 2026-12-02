@@ -117,8 +117,8 @@ func (e *engine) writeFailed(id, what string, err error) {
 	e.escalate(id, what+": "+err.Error())
 }
 
-// recordDone writes the item's completion once, then tracks a merge-auto
-// item's PR until it is marked. A retry pass reports no completion.
+// recordDone writes the item's completion once, then looks for its PR until
+// it can record the result. A retry pass reports no completion.
 func (e *engine) recordDone(ctx context.Context, d Decision) error {
 	_, it, ok := e.reread(d)
 	if !ok {

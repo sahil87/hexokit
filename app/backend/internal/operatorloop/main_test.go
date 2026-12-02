@@ -70,6 +70,9 @@ func helperRunExec(args []string) int {
 		return pass, stepErr
 	}
 	opts.OwnedIDs = func(context.Context) (map[string]bool, error) { return autopilot.OwnedIDs(statePath) }
+	opts.QueueEntries = func(context.Context) (map[string]operator.QueueEntry, error) {
+		return autopilot.QueueEntries(statePath)
+	}
 	res, err := Exec(ctx, opts)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "run-exec:", strings.TrimSpace(err.Error()))
