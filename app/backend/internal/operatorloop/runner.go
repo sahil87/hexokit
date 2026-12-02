@@ -150,20 +150,20 @@ func firstLine(s string) string {
 // consumed their edges, so the note is what keeps the failure visible.
 func launch(ctx context.Context, fire cron.Fire, res operator.CheckResult, id string, idErr error, firedAt time.Time) (recorded bool, err error) {
 	server := fire.Server
-	changed := changedItems(res.Changes)
+	changes := changeRecords(res.Changes)
 	statePath, err := statePathFn(ctx, server)
 	if err != nil {
 		return false, err
 	}
 	failed := func(err error) (bool, error) {
-		NoteFailure(statePath, changedIDs(changed), "launch: "+firstLine(err.Error()))
+		NoteFailure(statePath, changedIDs(changes), "launch: "+firstLine(err.Error()))
 		return recorded, err
 	}
 
 	if idErr != nil {
 		return failed(idErr)
 	}
-	dir, rec, err := persistRun(ctx, fire, id, firedAt, changed)
+	dir, rec, err := persistRun(ctx, fire, id, firedAt, changes)
 	if err != nil {
 		return failed(err)
 	}
@@ -179,7 +179,7 @@ func launch(ctx context.Context, fire cron.Fire, res operator.CheckResult, id st
 
 // persistRun writes the run record before any window exists. The wrapper
 // renders a brief only if its post-pass judgment set is non-empty.
-func persistRun(ctx context.Context, fire cron.Fire, id string, firedAt time.Time, changed []operator.ChangedItem) (dir string, rec Record, err error) {
+func persistRun(ctx context.Context, fire cron.Fire, id string, firedAt time.Time, changes []ChangeRecord) (dir string, rec Record, err error) {
 	if dir, err = Dir(ctx, fire.Server); err != nil {
 		return "", Record{}, err
 	}
@@ -188,7 +188,7 @@ func persistRun(ctx context.Context, fire cron.Fire, id string, firedAt time.Tim
 	}
 	rec = Record{
 		ID: id, Server: fire.Server, Entry: fire.Entry.ID,
-		FiredAt: FormatTime(firedAt), Reason: string(fire.Reason), Changed: changedIDs(changed), Changes: changeRecords(changed), Window: RunWindowPrefix + ShortID(id),
+		FiredAt: FormatTime(firedAt), Reason: string(fire.Reason), Changed: changedIDs(changes), Changes: changes, Window: RunWindowPrefix + ShortID(id),
 	}
 	recPath, err := RecordPath(dir, id)
 	if err != nil {
@@ -239,37 +239,32 @@ func runWindowDir(ctx context.Context, server string) string {
 	return home
 }
 
-// changedItems maps a check's new changes to the brief's ChangedItem list: one
-// per id in first-seen order, reasons accumulated in emission order.
-func changedItems(changes []operator.CheckDelta) []operator.ChangedItem {
-	var out []operator.ChangedItem
+// changeRecords groups deltas by item in first-seen order, with reasons in
+// emission order. A check applies at most one probe outcome per item.
+func changeRecords(changes []operator.CheckDelta) []ChangeRecord {
+	var out []ChangeRecord
 	index := map[string]int{}
 	for _, d := range changes {
 		i, ok := index[d.ID]
 		if !ok {
 			i = len(out)
 			index[d.ID] = i
-			out = append(out, operator.ChangedItem{ID: d.ID})
+			out = append(out, ChangeRecord{ID: d.ID})
 		}
 		out[i].Reasons = append(out[i].Reasons, reasonFor(d))
+		if d.Kind == operator.DeltaChanged {
+			out[i].Fields = d.Fields
+		}
 	}
 	return out
 }
 
-func changedIDs(items []operator.ChangedItem) []string {
+func changedIDs(items []ChangeRecord) []string {
 	ids := make([]string, len(items))
 	for i, it := range items {
 		ids[i] = it.ID
 	}
 	return ids
-}
-
-func changeRecords(items []operator.ChangedItem) []ChangeRecord {
-	out := make([]ChangeRecord, len(items))
-	for i, item := range items {
-		out[i] = ChangeRecord{ID: item.ID, Reasons: append([]string{}, item.Reasons...)}
-	}
-	return out
 }
 
 // reasonFor renders a delta as `<kind>[ <detail>]`, the detail only where the

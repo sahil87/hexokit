@@ -92,11 +92,9 @@ func doneAtUnset(c *ruleCtx) bool {
 	return false
 }
 
-// needsPRTrack reports a merge-auto item whose PR has not been handled yet.
-// Every other mode records done and tracks nothing: merges there are the
-// user's word.
+// needsPRTrack leaves an item eligible for lookup until its PR is recorded.
 func needsPRTrack(c *ruleCtx) bool {
-	return modeOf(c.it) == operator.MergeModeMergeAuto && operator.ScopeString(c.it.Scope, scopePRTracked) == ""
+	return operator.ScopeString(c.it.Scope, scopePRTracked) == ""
 }
 
 func escalatedAlready(c *ruleCtx, key string) bool { return escalatedSeen(c.it, key) }
@@ -133,7 +131,7 @@ func spawnInterruptedText(c *ruleCtx) (string, string) {
 // the first match wins, at most one per item. Rows act only on the status
 // they name; every other (item, status) is a wait (waitTable). Q5's escalation
 // is part of its skip executor. Q1 matches a done item until its done_at is
-// written, and a merge-auto item again until its PR is tracked.
+// written and its PR is tracked.
 var ruleTable = []rule{
 	{id: "X0", all: true, guard: removedProjectionGuard, action: ActionEscalate, text: projectionRemovedText},
 	{id: "X1", all: true, guard: needsProjection, action: ActionReProject},

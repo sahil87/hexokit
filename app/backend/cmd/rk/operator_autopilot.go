@@ -191,9 +191,10 @@ waits for CI or a merge; call step again later.
 
 A merge-auto item waits until its predecessor is done and that predecessor's PR
 reads merged. A same-repo successor of an item with no stop_stage waits until the
-predecessor's PR exists. When a merge-auto item is done, step tracks its branch's
-open PR as a github-pr ledger item (pr-<n>) for an operator run to merge; the
-engine never readies or merges a PR itself.
+predecessor's PR exists. When an item is done, step tracks its branch's open PR
+as a github-pr ledger item (pr-<n>) in every mode. The merge-auto mode projects
+merge guidance. The cherry-pick-ladder and stacked-prs modes project guidance
+to watch for conflicts and red checks. The operator run handles PR actions.
 
 step takes the per-server pass lock (a --dry-run does not). If another pass
 holds it, step does nothing, prints "busy" and exits 0.

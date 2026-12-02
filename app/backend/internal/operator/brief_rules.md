@@ -35,6 +35,11 @@ item has no mode: it needs a `by: user`/`by: chat` note. The one exception is an
 projected for a shipped queue item (Merging): its authority is the mode of the queue item its
 `scope.item` names, and its `then` text alone is never authority.
 
+A `pr-<n>` item carrying `then: watch: …` was projected for a `cherry-pick-ladder` or `stacked-prs`
+queue item and carries no merge authority. In either mode, merging or closing it requires a
+`by: user`/`by: chat` note, as for a non-queue `github-pr` item. Use `then` for routing and check the
+source queue item's current mode for authority.
+
 ### Merging
 
 The queue's mode decides when you merge; the user's word is a `by: user`/`by: chat` note on the item.
@@ -59,7 +64,8 @@ The queue's mode decides when you merge; the user's word is a `by: user`/`by: ch
   engine for a shipped `merge-auto` queue item (`scope.item`): it is the PR to ready and merge when green
   (`gh pr ready <n>` if draft, then `gh pr merge <n> --squash --match-head-commit <observed-head-sha>`),
   and a red required check follows the fix-request rule below. Merge it only while that queue item's
-  `merge_mode` is `merge-auto`.
+  `merge_mode` is `merge-auto`. The other two modes project a `then: watch: …` item for conflict and
+  red-check routing.
 
 A rebase or cherry-pick conflict is yours to resolve, in a temporary worktree made the same way
 (`wt create --temp <observed-head-sha> --fetch --json`), one round. If it does not resolve, abort the
@@ -71,6 +77,20 @@ validation) when its pane is alive and idle. Otherwise spawn a recovery with `rk
 fix the failing check and push; track it as a ledger item. One round each, then write a note and send `rk notify`.
 
 Record each merge, retarget, rebase and fix request in a note on the item.
+
+### Conflicts
+
+A PR item whose `mergeable` is `CONFLICTING` or whose `mergeStateStatus` is `DIRTY` conflicts with its
+base, under any mode. Get the PR's base branch with `gh pr view <n> --json baseRefName`. The authoring
+pane belongs to the queue item named by `scope.item`.
+
+1. If the authoring pane is alive and idle, use Pre-send validation to send the fix request.
+   "PR #<n> conflicts with `origin/<base>`. Fetch, rebase onto `origin/<base>`, resolve the conflicts,
+   run the tests, and push with `--force-with-lease`."
+2. Otherwise, use the temporary-worktree resolution in Merging, one round.
+3. Then write a note and send `rk notify`.
+
+For a `stacked-prs` successor whose predecessor just merged, follow the re-seat procedure in Merging.
 
 ### Pre-send validation
 

@@ -149,12 +149,40 @@ func TestRunChangedPersistsThenLaunches(t *testing.T) {
 		t.Fatal(err)
 	}
 	if rec.Entry != "lp01" || rec.Server != testServer || rec.Window != "run-aaaa" || rec.FiredAt != "2026-11-12T10:15:00Z" ||
-		len(rec.Changed) != 1 || rec.Changed[0] != "pr-41" || len(rec.Changes) != 1 || rec.Changes[0].Reasons[0] != "done" || rec.Ended() {
+		len(rec.Changed) != 1 || rec.Changed[0] != "pr-41" || len(rec.Changes) != 1 || rec.Changes[0].Reasons[0] != "done" ||
+		rec.Changes[0].Fields != nil || rec.Ended() {
 		t.Errorf("record = %+v", rec)
 	}
 	briefPath, _ := BriefPath(r.runsDir(), runA)
 	if exists(t, briefPath) {
 		t.Error("daemon rendered a brief before the wrapper's mechanical pass")
+	}
+}
+
+func TestRunPersistsChangedFieldValues(t *testing.T) {
+	r := newRig(t)
+	r.addNoteItem("pr-41")
+	want := operator.FieldChange{From: "MERGEABLE", To: "CONFLICTING"}
+	checkFn = func(context.Context, string, operator.CheckOptions) (operator.CheckResult, error) {
+		return operator.CheckResult{Changed: true, Changes: []operator.CheckDelta{
+			{Kind: operator.DeltaChanged, ID: "pr-41", Fields: map[string]operator.FieldChange{"mergeable": want}},
+		}}, nil
+	}
+	newRunIDFn = func() (string, error) { return runA, nil }
+	stubLaunch(t, r, nil)
+	if got := Run(context.Background(), fire()); !got.Held {
+		t.Fatalf("outcome = %+v", got)
+	}
+	rec, err := ReadRecord(mustRecordPath(t, r, runA))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rec.Changes) != 1 {
+		t.Fatalf("changes = %+v", rec.Changes)
+	}
+	change := rec.Changes[0]
+	if change.ID != "pr-41" || strings.Join(change.Reasons, ",") != "changed mergeable" || change.Fields["mergeable"] != want {
+		t.Fatalf("change = %+v, want mergeable %+v", change, want)
 	}
 }
 
@@ -254,7 +282,7 @@ func TestRunPrepareFailureLogsLostNow(t *testing.T) {
 	}
 }
 
-func TestChangedItemsFirstSeenOrderAndReasons(t *testing.T) {
+func TestChangeRecordsFirstSeenOrderAndReasons(t *testing.T) {
 	from, to := "apply", "review"
 	changes := []operator.CheckDelta{
 		{Kind: operator.DeltaStageAdvance, ID: "b", Pane: "%1", From: &from, To: &to},
@@ -265,8 +293,8 @@ func TestChangedItemsFirstSeenOrderAndReasons(t *testing.T) {
 		{Kind: operator.DeltaUnknownDep, ID: "e", Dep: "x"},
 		{Kind: operator.DeltaPaneDeath, ID: "f", Pane: "%2"},
 	}
-	got := changedItems(changes)
-	want := []operator.ChangedItem{
+	got := changeRecords(changes)
+	want := []ChangeRecord{
 		{ID: "b", Reasons: []string{"stage_advance apply→review", "changed mergeable,state"}},
 		{ID: "a", Reasons: []string{"done"}},
 		{ID: "c", Reasons: []string{"stale 2h"}},

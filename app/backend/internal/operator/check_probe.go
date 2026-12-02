@@ -19,6 +19,12 @@ import (
 // missing or unparsable.
 var checkEveryDefault, _ = time.ParseDuration(checkEveryDefaultText)
 
+const (
+	PRFieldMergeable        = "mergeable"
+	PRFieldMergeStateStatus = "mergeStateStatus"
+	prMergeabilityUnknown   = "UNKNOWN"
+)
+
 // probeOutcome is one phase-1 probe result, applied in phase 2 only while the
 // item's argv and checked_at still equal the values observed here.
 type probeOutcome struct {
@@ -142,6 +148,7 @@ func applyProbeOutcome(it *TrackedItem, obs observation) ([]CheckDelta, *CheckNo
 		newLast = extractProbeFields(obj, it.Probe.Fields)
 	}
 	normalizeJSONNumbers(newLast)
+	retainUnknownMergeability(it.Last, newLast)
 	if reflect.DeepEqual(newLast, it.Last) {
 		it.Unchanged++
 		return nil, nil
@@ -151,6 +158,15 @@ func applyProbeOutcome(it *TrackedItem, obs observation) ([]CheckDelta, *CheckNo
 	it.Last = newLast
 	it.UpdatedAt = out.at
 	return []CheckDelta{delta}, nil
+}
+
+// A lazy mergeability recomputation carries no new value for either field.
+func retainUnknownMergeability(oldLast, newLast map[string]interface{}) {
+	for _, field := range [...]string{PRFieldMergeable, PRFieldMergeStateStatus} {
+		if previous := oldLast[field]; previous != nil && newLast[field] == prMergeabilityUnknown {
+			newLast[field] = previous
+		}
+	}
 }
 
 // parseProbeOutput returns the probe's JSON object, or a one-line failure.

@@ -12,15 +12,12 @@ import (
 	"rk/internal/validate"
 )
 
-// The tracked PR is an ordinary github-pr ledger item. These are its fixed
-// parts; the engine reads the PR and tracks it, and never readies, arms or
-// merges it.
+// The engine projects PRs as ordinary github-pr ledger items. The source
+// queue item's mode governs merge authority.
 const (
 	prTrackCheckEvery = "5m"
 	prTrackThen       = "merge-auto: ready and merge this PR when its required checks are green"
-	// scopeSourceItem names the queue item a projected PR belongs to: the
-	// authority for merging it is that item's merge mode.
-	scopeSourceItem = "item"
+	prWatchThen       = "watch: route conflicts and red checks to the authoring agent; merge only on the user's word"
 	// pr_tracked values when the PR needed no ledger item.
 	prTrackedMerged = "merged"
 	prTrackedClosed = "closed"
@@ -28,7 +25,7 @@ const (
 
 // prTrackFields are the probe fields. mergeStateStatus is the one scalar that
 // moves when required checks turn green; state, mergeable and isDraft do not.
-var prTrackFields = []string{"state", "mergedAt", "mergeable", "isDraft", "mergeStateStatus"}
+var prTrackFields = []string{"state", "mergedAt", operator.PRFieldMergeable, "isDraft", operator.PRFieldMergeStateStatus}
 
 // nameWithOwner resolves the repo's owner/name through the engine runner,
 // once per repo.
@@ -48,7 +45,7 @@ func (e *engine) nameWithOwner(ctx context.Context, repo string) (string, error)
 	return nwo, nil
 }
 
-// trackPR handles the PR of a done merge-auto item: nothing while it has no PR
+// trackPR handles the PR of a done queue item: nothing while it has no PR
 // (the next pass retries), a marker alone for a PR that already ended, and a
 // github-pr ledger item for an open one. Every failure leaves the marker unset
 // so a later pass retries.
@@ -151,13 +148,16 @@ func (e *engine) addPRProjection(src operator.TrackedItem, number int, nwo strin
 func newPRTrackItem(id string, src operator.TrackedItem, number int, nwo string) (operator.TrackedItem, error) {
 	scope := map[string]interface{}{
 		"repo": operator.ScopeString(src.Scope, "repo"), "pr": number,
-		"change": operator.ScopeString(src.Scope, "change"), scopeSourceItem: src.ID,
+		"change": operator.ScopeString(src.Scope, "change"), operator.ScopeSourceItem: src.ID,
 	}
 	it, err := operator.NewGitHubPRItem(id, nil, scope, nwo)
 	if err != nil {
 		return it, err
 	}
-	every, then := prTrackCheckEvery, prTrackThen
+	every, then := prTrackCheckEvery, prWatchThen
+	if modeOf(src) == operator.MergeModeMergeAuto {
+		then = prTrackThen
+	}
 	it.Probe.Argv = []string{"gh", "pr", "view", strconv.Itoa(number), "--repo", nwo, "--json", strings.Join(prTrackFields, ",")}
 	it.Probe.Fields = append([]string(nil), prTrackFields...)
 	it.CheckEvery = &every

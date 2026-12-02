@@ -134,7 +134,7 @@ func TestExecFailedRunsAnswerNothing(t *testing.T) {
 			}
 			// The failure note leaves the instruction pending and still a judgment reason.
 			state, _ := operator.Load(r.statePath)
-			set, _ := judgmentSet(nil, nil, state, nil)
+			set, _ := judgmentSet(nil, nil, state, nil, nil)
 			if _, ok := reasonsOf(set, "a"); !ok {
 				t.Error("the instruction stopped being a judgment reason after a failed run")
 			}
@@ -155,7 +155,7 @@ func TestExecInstructionWrittenDuringTheRunStaysPending(t *testing.T) {
 		t.Errorf("pending = %q %v, want the mid-run note pending", at, ok)
 	}
 	state, _ := operator.Load(r.statePath)
-	if set, _ := judgmentSet(nil, nil, state, nil); len(set) != 1 {
+	if set, _ := judgmentSet(nil, nil, state, nil, nil); len(set) != 1 {
 		t.Errorf("judgment = %+v, want the mid-run note to bring the item back", set)
 	}
 }
@@ -300,7 +300,7 @@ func TestReplayStandingInstructionsReachAtMostOneRun(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		set, suppressed := judgmentSet([]ChangeRecord{{ID: "gig-pane", Reasons: []string{"due 5m"}}}, nil, state, nil)
+		set, suppressed := judgmentSet([]ChangeRecord{{ID: "gig-pane", Reasons: []string{"due 5m"}}}, nil, state, nil, nil)
 		suppressedFires += len(suppressed)
 		if len(set) == 0 {
 			continue

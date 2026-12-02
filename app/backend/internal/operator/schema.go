@@ -109,7 +109,7 @@ var kinds = map[string]kindSpec{
 }
 
 // githubPRProbeFields is the github-pr kind's default declared-field set.
-var githubPRProbeFields = []string{"state", "mergedAt", "mergeable"}
+var githubPRProbeFields = []string{"state", "mergedAt", PRFieldMergeable}
 
 // ProbeSpec declares how an item is probed. argv/fields belong to shell
 // probes (argv is an argv list, never a shell string); instruction belongs to

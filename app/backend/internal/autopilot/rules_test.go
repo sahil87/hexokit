@@ -171,37 +171,36 @@ func queueRuleCases() []ruleCase {
 	}
 }
 
-// A recorded done item re-fires Q1 only while a merge-auto item's PR is
-// untracked; every other mode waits on the declared done wait.
+// An untracked PR keeps Q1 eligible even after the completion was recorded.
 func TestDecideDonePRTracking(t *testing.T) {
 	cases := []struct {
-		mode    string
 		tracked string
 		row     string
 	}{
-		{operator.MergeModeMergeAuto, "", "Q1"},
-		{operator.MergeModeMergeAuto, "pr-41", ""},
-		{operator.MergeModeMergeAuto, prTrackedMerged, ""},
-		{operator.MergeModeCherryPickLadder, "", ""},
-		{operator.MergeModeStackedPRs, "", ""},
+		{"", "Q1"},
+		{"pr-41", ""},
+		{prTrackedMerged, ""},
+		{prTrackedClosed, ""},
 	}
-	for _, c := range cases {
-		t.Run(c.mode+"/"+c.tracked, func(t *testing.T) {
-			x := newFx(t)
-			it := x.queue("a", c.mode)
-			now := fxNow.Format(time.RFC3339)
-			it.DoneAt = &now
-			if c.tracked != "" {
-				it.Scope[scopePRTracked] = c.tracked
-			}
-			d := x.outcome("a")
-			if d.Status != string(QueueDone) || d.Row != c.row {
-				t.Fatalf("status %q row %q, want done and %q", d.Status, d.Row, c.row)
-			}
-			if c.row == "Q1" && d.Action != ActionRecordDone {
-				t.Fatalf("action = %q, want record-done", d.Action)
-			}
-		})
+	for _, mode := range fxModes {
+		for _, c := range cases {
+			t.Run(mode+"/"+c.tracked, func(t *testing.T) {
+				x := newFx(t)
+				it := x.queue("a", mode)
+				now := fxNow.Format(time.RFC3339)
+				it.DoneAt = &now
+				if c.tracked != "" {
+					it.Scope[scopePRTracked] = c.tracked
+				}
+				d := x.outcome("a")
+				if d.Status != string(QueueDone) || d.Row != c.row {
+					t.Fatalf("status %q row %q, want done and %q", d.Status, d.Row, c.row)
+				}
+				if c.row == "Q1" && d.Action != ActionRecordDone {
+					t.Fatalf("action = %q, want record-done", d.Action)
+				}
+			})
+		}
 	}
 }
 

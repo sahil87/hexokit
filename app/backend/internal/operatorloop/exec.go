@@ -199,7 +199,7 @@ func mechanicalPhase(ctx context.Context, opts ExecOptions, recPath, briefPath s
 	if err != nil {
 		return false, 0, err
 	}
-	judgment, suppressed := judgmentSet(changes, pass, state, owned)
+	judgment, suppressed := judgmentSet(changes, pass, state, owned, queue)
 	if err := UpdateRecord(recPath, func(r *Record) {
 		r.Pass = pass
 		r.Judgment = judgmentRecords(judgment)

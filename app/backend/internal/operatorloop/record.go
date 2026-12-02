@@ -68,10 +68,11 @@ func ShortID(id string) string {
 	return short
 }
 
-// ChangeRecord preserves the check's item ids and their structured reasons.
+// ChangeRecord preserves an item's check reasons and the data of its changed delta.
 type ChangeRecord struct {
-	ID      string   `json:"id"`
-	Reasons []string `json:"reasons"`
+	ID      string                          `json:"id"`
+	Reasons []string                        `json:"reasons"`
+	Fields  map[string]operator.FieldChange `json:"fields,omitempty"`
 }
 
 // PassRecord is the mechanical phase's outcome in the run record.
