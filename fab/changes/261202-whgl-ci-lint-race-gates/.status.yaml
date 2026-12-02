@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-02T17:27:31Z", driver: fab-new, iterations: 1, completed_at: "2026-12-02T17:36:02Z"}
     apply: {started_at: "2026-12-02T17:36:02Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T17:50:39Z"}
     review: {started_at: "2026-12-02T17:50:39Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T17:55:50Z"}
-    hydrate: {started_at: "2026-12-02T17:55:50Z", driver: fab-fff, iterations: 1}
+    hydrate: {started_at: "2026-12-02T17:55:50Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T17:57:13Z"}
+    ship: {started_at: "2026-12-02T17:57:13Z", driver: fab-fff, iterations: 1}
 prs: []
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 0
-    deleted: 0
-    net: 0
+    added: 716
+    deleted: 109
+    net: 607
     excluding:
-        added: 0
-        deleted: 0
-        net: 0
+        added: 155
+        deleted: 108
+        net: 47
     tests:
-        added: 0
-        deleted: 0
-        net: 0
-    computed_at: "2026-12-02T17:50:39Z"
-    computed_at_stage: apply
+        added: 20
+        deleted: 81
+        net: -61
+    computed_at: "2026-12-02T17:57:13Z"
+    computed_at_stage: hydrate
+summary: Record the backend lint gate (just lint, golangci-lint v2.15.0, .golangci.yml) and the whole-suite race run in CI's backend job
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-02T17:55:50Z
+last_updated: 2026-12-02T17:57:13Z

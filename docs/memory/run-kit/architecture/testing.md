@@ -1,5 +1,5 @@
 ---
-description: "Testing layers — Go unit tests + internal/testutil, frontend Vitest/MSW with src/test-utils fixtures, Playwright e2e (_tmux/_ready/_ports/_harness fixtures, RK_E2E_WORKERS multi-rig, @perf tier), the desktop Electron e2e lane (RK_E2E_LANE=desktop, CI hard gate), the just demo PR-evidence lanes (web RK_E2E_LANE=demo per-page video; shell RK_E2E_LANE=shell-demo x11grab on a private Xvfb, spec-location routing), the just test chain, the Proves/Steps rule, and just perf-idle-cpu."
+description: "Testing layers — Go unit tests + internal/testutil, the backend lint gate (just lint, golangci-lint v2) and whole-suite race run (just test-backend-race), frontend Vitest/MSW with src/test-utils fixtures, Playwright e2e (_tmux/_ready/_ports/_harness fixtures, RK_E2E_WORKERS multi-rig, @perf tier), the desktop Electron e2e lane, the just demo PR-evidence lanes, the just test chain, the Proves/Steps rule, and just perf-idle-cpu."
 type: memory
 ---
 # run-kit Architecture — Testing
@@ -25,6 +25,23 @@ Current Go test coverage (`app/backend/`):
 - **Internal packages**: `internal/validate` (input validation + tilde expansion + filename sanitization), `internal/config` (env var reading, port validation, defaults), `internal/tmux` (listSessions parsing + byobu filtering, listWindows activity computation, both fixed-format window parsers — `parseWindows` and `parseLayoutWindows` parse a fully-populated 16-web-slot line with every trailing field landing correctly plus short-line/older-capture tolerance, the `listWindows*Field`/`layoutWindow*Field` offsets deriving from `MaxWebTabs`), `internal/sessions` (native fab-tier derivation — temp-dir `.fab-status.yaml` symlink + `.status.yaml` fixtures covering the five display-stage tiers, subdirectory walk-up, and per-pane fail-open degradation — plus the change-bound-wins window rollup)
 - **CLI command tests**: `cmd/run-kit/root_test.go` (no-args defaults to serve), `cmd/run-kit/version_test.go` (version output format), `cmd/run-kit/doctor_test.go` (LookPath-based dependency check)
 - **Handler integration tests**: `api/health_test.go`, `api/sessions_test.go`, `api/windows_test.go`, `api/directories_test.go`, `api/upload_test.go`, `api/sse_test.go`, `api/spa_test.go` — all use `httptest.NewRecorder` with the chi router and mock `SessionFetcher`/`TmuxOps` interfaces for tmux isolation. Cover response shapes, validation errors, URL param parsing, content-type enforcement. `api/tunnel_ws_test.go` covers the `/ws/tunnel` endpoint against a live upstream: bytes both ways (including a WebSocket upgrade echo INSIDE the tunnel — the HMR case), `400` bad target, `502` dial failure before upgrade, `403` when any `Origin` or `Sec-Fetch-Site` header is present, close-driven cleanup from either side with no leaked goroutines, a quiet tunnel not cut by any deadline, and a ping observed within a test-shrunk `tunnelPingInterval`. `api/ws_origin_test.go` covers both upgraders' Origin-policy matrix (absent Origin allowed on both, same-origin Origin vs `Host` allowed on shared but rejected on tunnel, `X-Forwarded-Host` match, `Sec-Fetch-Site: same-origin` with a mismatched `Host` allowed on shared — the Host-rewriting front-end case, `cross-site`/`same-site` rejected on both, default-port normalization, malformed Origin rejected); `api/health_test.go` covers the `tunnel` capability field and the absence of `forwardProxy`. `api/terminals_ws.go` (the pane relay mux) (260717-803u-relay-mux) has `api/terminals_ws_test.go`: the HOL scheduler test (`TestScheduler_EchoNotHeadOfLineBlocked` — paced-writer seam, no real network) plus per-stream behavior against a live-tmux `/ws/terminals` dial (`opened` precedes data, initial-size attach + TERM forcing, resize, client-close→`closed` 1000, bad/missing window→`closed` 4004 with the socket still open). The 4001 attach-failure path has no dedicated test (forcing `StartWithSize` to fail needs a seam that does not exist — accepted). `api/terminals_relay_test.go` holds the per-stream relay suite as `/ws/terminals` tests (helpers `withTerminalsTmux`/`terminalsServerWithProdTmux`; the `relay` in the file and helper names refers to the per-stream relay behavior those tests cover, not a live endpoint). The riff/fork handlers inject a dedicated mock `RiffEngine` instead of extending `TmuxOps` (§ Riff Engine Injection): `api/riff_test.go` + `api/fork_test.go` — enumerated in [rk-riff](/run-kit/rk-riff.md) § Tests rather than duplicated here
+
+### Backend lint and race gates
+
+`just lint` (depends on `_ensure-tmux-conf`, since `build/embed.go` embeds `build/tmux.conf` and typecheck fails without it) delegates to `scripts/lint.sh`. The script holds the golangci-lint v2 pin in one variable (`GOLANGCI_LINT_VERSION`, currently v2.15.0), builds exactly that version with `go install` into the gitignored repo-local `.cache/bin`, reinstalls when `golangci-lint version` differs from the pin, always runs that repo-local binary (never the `PATH` copy), and runs `golangci-lint run ./...` from `app/backend/`, exiting non-zero on any finding. CI's `backend` job calls `just lint` — there is no second version pin or config.
+
+The config is `app/backend/.golangci.yml` (v2 format, `linters.default: none`) enabling exactly:
+
+- `govet`, `unused`, `ineffassign`;
+- `staticcheck` with `checks: ["all", "-ST*", "-S1*", "-QF*"]` — correctness (SA) checks only, style families off;
+- `exhaustive` with `default-signifies-exhaustive: true` — a `switch` over a typed enum passes when it lists every value or has a `default`; a missing value with no `default` is a finding. A newly-listed value that is a no-op is an explicit empty case with a one-line comment, never a `default` added to silence the check;
+- `errcheck` via the `std-error-handling` exclusion preset plus `exclude-functions` for the remainder (`(*os.Process).Kill`, `bytes.Buffer` writes, the `Set*Deadline` methods). errcheck does not run on `_test.go` files (an `exclusions.rules` entry); every other linter does. `max-issues-per-linter` and `max-same-issues` are `0`, so no finding is hidden.
+
+`//nolint` and `//exhaustive:ignore` carry a stated reason.
+
+`just test-backend-race` runs the whole backend suite under the race detector (`cd app/backend && go test -race ./...`); `just test-backend` stays plain `go test ./...` for fast local iteration. CI's `backend` job runs the `Lint` step, then one `Run backend tests under -race` step (`just test-backend-race`) — the plain suite is not run separately. The job id `backend` is what `ci-gate` depends on. `just verify` and `scripts/test-all.sh` do not include `lint`.
+
+Backend tests do not read the developer's live state: a test that runs `runDoctorChecks()` isolates `HOME` (`t.Setenv("HOME", t.TempDir())`), since the `tmux-guard shim` check reads the real home's shim install.
 
 ### Frontend Unit Tests (app/frontend/)
 
@@ -125,6 +142,30 @@ Output lands at `.demo/<name>[-before|-after]-<desktop|mobile|shell>.webm` (`.de
 **The reproducible flair rig.** Flair CPU claims run against a throwaway tmux server — `tmux -L rk-perf-flair new-session -d -s perf -n nemo1 -c /tmp 'sleep 100000'`, then one `new-window` per flaired row with `set-option -w -t perf:<name> @rk_win_flair <flair>` — which the daemon lists within seconds, giving a deterministic `/rk-perf-flair` route. Pass `--url` explicitly: the wrapper's `rk url` default can point at a worktree port. Before/after must use the same build type — a worktree's `just dev` rig (preset `RK_CODE_SERVER_PORT` where code-server is absent) measures differently from a release daemon, so both numbers come from the same rig. `RecalcStyleCount` is the compositing oracle: 60/s (≈1800 per 30 s) is a main-thread animation, ≈130 per 30 s is the composited floor, and one iteration boundary of a composited animation costs ≈ one recalc. A single spurious 60/s run happens (~1 in 45) — re-run a failing measurement once before trusting it. `--reduced-motion` zeroes non-flair animations too, so the "no flairs" comparator is a run with the flair options cleared, not the reduced-motion floor. (ph9x)
 
 ## Design Decisions
+
+### Lint runner and exhaustiveness rule
+**Decision**: golangci-lint v2 at a pinned version, one config at `app/backend/.golangci.yml`, `exhaustive` with `default-signifies-exhaustive: true`, run by `just lint` → `scripts/lint.sh` and a CI step in the `backend` job.
+**Why**: one runner, one config, one version for every analyzer; a `default` counting as exhaustive matches Rust's `match` + `_ =>` and avoids churning working switches — strictness is added per-enum via `//exhaustive:enforce`.
+**Rejected**: standalone staticcheck/errcheck invocations (several versions and configs to keep in step); global strict exhaustiveness (churn with no bug payoff).
+*Introduced by*: 261202-whgl-ci-lint-race-gates
+
+### The pinned linter is built from source with the module's toolchain
+**Decision**: `scripts/lint.sh` installs the pinned version via `go install …/v2/cmd/golangci-lint@<pin>` into the repo-local gitignored `.cache/bin` and always runs that binary.
+**Why**: a prebuilt golangci-lint binary built by an older Go can refuse a module whose Go version is newer than its own; building with the local/CI toolchain avoids that and needs no extra CI action or network-fetched binary.
+**Rejected**: `golangci/golangci-lint-action` (CI-only, diverges from local); a global `go install` (unpinned in practice, pollutes the developer's GOPATH/bin).
+*Introduced by*: 261202-whgl-ci-lint-race-gates
+
+### errcheck exclusions: std-error-handling preset, tests exempt
+**Decision**: errcheck uses golangci v2's `std-error-handling` exclusion preset plus explicit `exclude-functions`, and does not run on `*_test.go`.
+**Why**: "any Close / Remove / Fprint, writes, Kill, deadlines" target concrete types (`*websocket.Conn`, `*gzip.Writer`, …) that an `(io.Closer).Close` entry does not match; the preset expresses "any Close" directly. Ignored errors in tests are mostly fake-server plumbing where a failure surfaces as a failed assertion anyway.
+**Rejected**: enumerating every concrete `Close` method (brittle); linting tests for errcheck (noise with no bug payoff).
+*Introduced by*: 261202-whgl-ci-lint-race-gates
+
+### CI runs the whole backend suite once, under -race
+**Decision**: CI's `backend` job runs `just test-backend-race` (`go test -race ./...`) in place of a plain run; `just test-backend` stays plain for fast local iteration.
+**Why**: the whole suite is race-clean and takes ~2 min; replacing (not adding) keeps CI from running the suite twice.
+**Rejected**: race on `api/...` only (leaves every other package's concurrency unchecked); running both plain and race (doubles backend CI time).
+*Introduced by*: 261202-whgl-ci-lint-race-gates
 
 ### The e2e palette opener defocuses only on retry, never on the first attempt
 **Decision**: `_ready.ts`'s `openPalette` presses the chord with focus untouched on attempt 1; only a failed attempt blurs the active element before re-pressing, and the last attempt asserts rather than probes so exhaustion costs the same three waits as success and names the palette.
