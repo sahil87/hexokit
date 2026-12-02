@@ -1,0 +1,54 @@
+id: lous
+name: 261202-lous-hexokit-asks-gig
+created: 2026-12-02T07:21:23Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: active
+    hydrate: pending
+    ship: pending
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 20
+    acceptance_count: 26
+    acceptance_completed: 0
+confidence:
+    certain: 9
+    confident: 9
+    tentative: 0
+    unresolved: 0
+    score: 3.2
+    fuzzy: true
+    dimensions:
+        signal: 70.3
+        reversibility: 80.6
+        competence: 78.6
+        disambiguation: 75.8
+stage_metrics:
+    intake: {started_at: "2026-12-02T07:21:23Z", driver: fab-new, iterations: 1, completed_at: "2026-12-02T07:34:17Z"}
+    apply: {started_at: "2026-12-02T07:34:17Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T08:12:13Z"}
+    review: {started_at: "2026-12-02T08:12:13Z", driver: fab-fff, iterations: 1}
+prs: []
+change_type_source: explicit
+base_branch: main
+true_impact:
+    added: 2634
+    deleted: 1429
+    net: 1205
+    excluding:
+        added: 2624
+        deleted: 1420
+        net: 1204
+    tests:
+        added: 1306
+        deleted: 821
+        net: 485
+    computed_at: "2026-12-02T08:12:13Z"
+    computed_at_stage: apply
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-02T08:12:13Z
