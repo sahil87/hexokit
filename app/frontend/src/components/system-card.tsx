@@ -1,7 +1,6 @@
-import { useEffect, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { DAEMON_SERVER, getDaemonAutostart } from "@/api/client";
-import type { DaemonAutostartResponse } from "@/api/client";
+import { DAEMON_SERVER } from "@/api/client";
+import { useDaemonAutostart } from "@/hooks/use-daemon-autostart";
 import { useSessionContext } from "@/contexts/session-context";
 import { formatUptime } from "@/components/host-metrics";
 import { Tip } from "@/components/tip";
@@ -93,19 +92,7 @@ export function SystemCard() {
     useSessionContext();
   const navigate = useNavigate();
   const { addToast } = useToast();
-  const [autostart, setAutostart] = useState<DaemonAutostartResponse | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    getDaemonAutostart().then(
-      (res) => {
-        if (!cancelled) setAutostart(res);
-      },
-      () => {},
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const autostart = useDaemonAutostart();
   const rows = deriveServiceRows(sessionsByServer.get(DAEMON_SERVER) ?? []);
   const uptime =
     daemonStarted !== null

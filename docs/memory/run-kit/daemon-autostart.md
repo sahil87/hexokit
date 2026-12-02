@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Daemon autostart: `rk daemon autostart on|off|status` means start once at boot. Linux `on` proves the login shell finds tmux, installs the systemd user unit and enables lingering (unprivileged, then sudo), rolling back on failure; macOS registers a LaunchAgent that is login-only. Shared Backend + GOOS registry; Status.Summary() feeds status, doctor and a read-only Host row; desktop recover offers Start at boot on Linux."
+description: "Daemon autostart: `rk daemon autostart on|off|status` means start once at boot. Linux `on` proves the login shell finds tmux, installs the systemd user unit and enables lingering (unprivileged, then sudo), rolling back on failure; macOS registers a LaunchAgent that is login-only. Shared Backend + GOOS registry; Status.Summary() feeds status, doctor, a read-only Host row and a read-only Settings row; desktop recover offers Start at boot on Linux."
 ---
 # Daemon Autostart
 
@@ -30,13 +30,14 @@ description: "Daemon autostart: `rk daemon autostart on|off|status` means start 
 | `off (registered but disabled)` | registered, not enabled |
 | `off` | not registered |
 
-Three read-only surfaces print it verbatim:
+Four read-only surfaces print it verbatim:
 
 - **CLI**: `rk daemon autostart status` prints `Autostart: <summary>`.
 - **`rk doctor`**: a `daemon autostart` row, always OK-shaped, with note fragments (stale, non-zero last exit, a remediation pointer) or `unavailable — <err>`. See [cli](/run-kit/architecture/cli.md) § `doctor`.
 - **Host page**: `GET /api/daemon/autostart` (`api/autostart.go`) returns `{supported, summary, status | error}` and feeds a read-only `autostart` row on the HexoKit system card (mount-time fetch; every summary starting with `off` gets ` — rk daemon autostart on` appended; unavailable reads `unavailable — <err>` inline; the row is hidden when the fetch fails). See [api-and-sockets](/run-kit/api-and-sockets.md) and [sidebar](/run-kit/ui/sidebar.md) § HOST HEALTH Zone.
+- **Settings → General → This host**: a read-only `Daemon autostart` row (`components/settings-autostart-row.tsx`) shows the summary verbatim plus the `rk daemon autostart on` and `rk daemon autostart off` commands with Copy buttons, and a platform-keyed sublabel (`status.platform`) saying what on and off do: Linux on enables lingering and may ask for sudo, macOS is login only, and off leaves lingering and the running daemon alone. It shares the mount-time fetch with the system card (`hooks/use-daemon-autostart.ts`). See [dialogs-and-state](/run-kit/ui/dialogs-and-state.md) § Settings.
 
-The CLI, doctor, API, and Host system-card status surfaces are read-only. Desktop recover mode provides a separate explicit opt-in for enabling autostart on Linux (§ Desktop recovery opt-in); disabling stays `rk daemon autostart off`. Doctor's row stays OK-shaped and adds `enable with 'rk daemon autostart on'` to every `off…` summary and `details: 'rk daemon autostart status'` to `login only (not boot)`.
+The CLI, doctor, API, Host system-card and Settings status surfaces are read-only. Desktop recover mode provides a separate explicit opt-in for enabling autostart on Linux (§ Desktop recovery opt-in); disabling stays `rk daemon autostart off`. Doctor's row stays OK-shaped and adds `enable with 'rk daemon autostart on'` to every `off…` summary and `details: 'rk daemon autostart status'` to `login only (not boot)`.
 
 ## Linux (systemd)
 
@@ -134,9 +135,9 @@ Starting from both the app and launchd ends with one daemon: `rk daemon start` r
 ## Design Decisions
 
 #### Host health autostart is read-only, not a settings toggle
-**Decision**: The UI shows autostart as a read-only row on the HexoKit system card fed by `GET /api/daemon/autostart`; there is no settings-registry key, toggle, POST route, or palette action. Every summary starting with `off` carries the remediation ` — rk daemon autostart on`; `on (boot)` and `login only (not boot)` render verbatim.
+**Decision**: The UI shows autostart as read-only rows, on the HexoKit system card and in Settings → General, both fed by `GET /api/daemon/autostart`; there is no settings-registry key, toggle, POST route, or palette action. The Settings row teaches the change instead of making it: it shows the on/off commands with Copy buttons to run in a terminal on the host. Every summary starting with `off` carries the remediation ` — rk daemon autostart on`; `on (boot)` and `login only (not boot)` render verbatim.
 **Why**: Autostart state lives in the OS service manager, not `config.yaml` — a registry key would be a drifting second copy; the HOST HEALTH zone is read-only by contract. Enabling is a deliberate CLI or local recover-page opt-in, and `on` may need a sudo password a toggle cannot supply. Re-running `on` is the fix for every off reason, so the hint is keyed on the `off` prefix rather than the exact string.
-**Rejected**: A `daemon_autostart` settings-registry entry with an apply hook (second source of truth, mutates host state from a read-only zone, remote one-click enable); a card toggle + palette action (same remote-enable concern).
+**Rejected**: A `daemon_autostart` settings-registry entry with an apply hook (second source of truth, mutates host state from a read-only zone, remote one-click enable); a card or Settings toggle + palette action (same remote-enable concern, and a browser cannot answer the sudo prompt Linux `on` may raise).
 *Introduced by*: 261111-whzt-daemon-autostart-visibility
 
 #### Desktop recover Start carries an explicit boot opt-in on Linux

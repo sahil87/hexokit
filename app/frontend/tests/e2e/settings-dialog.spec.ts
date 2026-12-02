@@ -22,6 +22,9 @@ import { TMUX_SERVER, createSession, killSession, listWindows } from "./_tmux";
  *   4. a host-scoped edit (instance name) persists through the API.
  *   5. 375px: the horizontal tab strip fits, and the tall Shortcuts panel
  *      scrolls INSIDE the fixed-height xl dialog.
+ *   6. General shows the read-only daemon autostart row with the CLI
+ *      commands that turn it on and off (route stubbed, never the host's
+ *      service manager).
  *
  * Shared setup: SETTINGS_PATH (from ./_settings) derives from RK_CONFIG_DIR
  * when set — under `just test-e2e` the harness points backend and specs at
@@ -622,5 +625,48 @@ test.describe("Settings dialog", () => {
           .toBe(initial);
       }
     }
+  });
+
+  /**
+   * Proves: Settings → General → This host shows the daemon autostart state
+   * read-only, with the exact commands to turn it on and off and the
+   * platform note, and offers no control that would change it.
+   * `/api/daemon/autostart` is stubbed via `page.route` so the test never
+   * depends on (or touches) the host's systemd/launchd state.
+   *
+   * Steps:
+   * 1. Stub `/api/daemon/autostart` with a Linux `off (lingering is off)`
+   *    payload; navigate to `/rk-test-e2e` and wait for Connected.
+   * 2. Open Settings via the top-bar gear; assert the General tab is
+   *    selected.
+   * 3. Assert the row shows the summary, both commands with Copy buttons,
+   *    and the lingering/sudo note; assert the row holds no switch or
+   *    checkbox.
+   */
+  test("General shows the read-only daemon autostart row with on/off commands", async ({ page }) => {
+    await page.route("**/api/daemon/autostart", (route) =>
+      route.fulfill({
+        json: {
+          supported: true,
+          summary: "off (lingering is off)",
+          status: { platform: "linux", registered: true, enabled: true, starts_at: "login", linger: false, stale: false },
+        },
+      }),
+    );
+    await gotoServerReady(page, TMUX_SERVER);
+    await page.getByRole("button", { name: "Open settings" }).click();
+    await expectDialogOpen(page);
+    const dialog = page.getByRole("dialog", { name: "Settings" });
+    await expect(dialog.getByRole("tab", { name: "General" })).toHaveAttribute("aria-selected", "true");
+
+    const row = dialog.getByTestId("settings-daemon-autostart");
+    await expect(dialog.getByTestId("settings-daemon-autostart-state")).toHaveText("off (lingering is off)");
+    await expect(row).toContainText("rk daemon autostart on");
+    await expect(row).toContainText("rk daemon autostart off");
+    await expect(row.getByRole("button", { name: "Copy rk daemon autostart on" })).toBeVisible();
+    await expect(row.getByRole("button", { name: "Copy rk daemon autostart off" })).toBeVisible();
+    await expect(dialog.getByText(/enables lingering for your user/)).toBeVisible();
+    await expect(row.getByRole("switch")).toHaveCount(0);
+    await expect(row.getByRole("checkbox")).toHaveCount(0);
   });
 });
