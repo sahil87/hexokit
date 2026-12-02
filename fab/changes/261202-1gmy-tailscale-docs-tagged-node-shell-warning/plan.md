@@ -89,25 +89,25 @@ The `## Tailscale HTTPS` heading (linked as `#tailscale-https` from `README.md`)
 
 ### Functional Completeness
 
-- [ ] A-001 R1: § Custom hostname states any tag works, how to check the node's tags, and that an already-tagged node skips steps 1–2
-- [ ] A-002 R2: A warning explains `tailscale up --advertise-tags` replaces existing tags and requires restating settings (or `--reset` reverts them)
-- [ ] A-003 R3: `sudo tailscale set --operator=$USER` remains in § Prerequisites, once
-- [ ] A-004 R4: The user-identity Note is scoped to the untagged path; the autoApprovers Tip names the host's own tag
-- [ ] A-005 R5: A warning beside the Funnel warning says anyone reaching the dashboard gets a terminal as the daemon's user and recommends trusted-device-only grants, covering Serve/Services/Funnel
+- [x] A-001 R1: § Custom hostname states any tag works, how to check the node's tags, and that an already-tagged node skips steps 1–2
+- [x] A-002 R2: A warning explains `tailscale up --advertise-tags` replaces existing tags and requires restating settings (or `--reset` reverts them)
+- [x] A-003 R3: `sudo tailscale set --operator=$USER` remains in § Prerequisites, once
+- [x] A-004 R4: The user-identity Note is scoped to the untagged path; the autoApprovers Tip names the host's own tag
+- [x] A-005 R5: A warning beside the Funnel warning says anyone reaching the dashboard gets a terminal as the daemon's user and recommends trusted-device-only grants, covering Serve/Services/Funnel
 
 ### Scenario Coverage
 
-- [ ] A-006 R1: Following the doc on a `tag:dev` node never instructs running `tailscale up --advertise-tags`
+- [x] A-006 R1: Following the doc on a `tag:dev` node never instructs running `tailscale up --advertise-tags`
 
 ### Edge Cases & Error Handling
 
-- [ ] A-007 R6: `## Tailscale HTTPS` heading unchanged; no in-repo link to a renamed sub-heading is broken
-- [ ] A-008 R5: No link to `guides/access-model.md` or lifetracker appears in the docs
+- [x] A-007 R6: `## Tailscale HTTPS` heading unchanged; no in-repo link to a renamed sub-heading is broken
+- [x] A-008 R5: No link to `guides/access-model.md` or lifetracker appears in the docs
 
 ### Code Quality
 
-- [ ] A-009 Pattern consistency: New prose follows the section's conventions (bold-lead numbered steps, `sh` fences, `> **Note:**`/`> **Tip:**`/`> **Warning:**` blockquotes, admin-console links)
-- [ ] A-010 No unnecessary duplication: The operator step and the untagged steps are not duplicated for the tagged path
+- [x] A-009 Pattern consistency: New prose follows the section's conventions (bold-lead numbered steps, `sh` fences, `> **Note:**`/`> **Tip:**`/`> **Warning:**` blockquotes, admin-console links)
+- [x] A-010 No unnecessary duplication: The operator step and the untagged steps are not duplicated for the tagged path
 
 ## Notes
 
