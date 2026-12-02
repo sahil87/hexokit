@@ -64,7 +64,7 @@ import {
   duplicateGigPreset,
   renameGigPreset,
   deleteGigPreset,
-  useGigPreset,
+  setGigMachineDefault,
   getFabConfig,
   postFabConfig,
   spawnRiff,
@@ -1177,8 +1177,8 @@ describe("POST verb migration + /options contract", () => {
     await duplicateGigPreset("mine", "mine-copy", "Copy");
     await renameGigPreset("mine", "yours");
     await deleteGigPreset("mine");
-    await useGigPreset("mine");
-    await useGigPreset(null);
+    await setGigMachineDefault("mine");
+    await setGigMachineDefault(null);
     expect(calls.map((c) => c.method)).toEqual(Array(6).fill("POST"));
     expect(calls.map((c) => [c.path, c.body])).toEqual([
       ["put", { name: "mine", preset: { description: "d", extends: "claude", roles: { review: { cli: "codex" } } } }],

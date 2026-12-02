@@ -14,7 +14,7 @@ vi.mock("@/api/client", () => ({
   duplicateGigPreset: vi.fn(),
   renameGigPreset: vi.fn(),
   deleteGigPreset: vi.fn(),
-  useGigPreset: vi.fn(),
+  setGigMachineDefault: vi.fn(),
   getFabConfig: vi.fn(),
   postFabConfig: vi.fn(),
 }));
@@ -24,7 +24,7 @@ import {
   getGigPresets,
   postFabConfig,
   showGigPreset,
-  useGigPreset,
+  setGigMachineDefault,
 } from "@/api/client";
 
 const NOT_INSTALLED_LINE = "gig isn't installed on this host. Install it with `shll install gig` to manage agent presets here.";
@@ -41,7 +41,7 @@ const select = () => screen.getByTestId("agent-preset-select") as HTMLSelectElem
 const optionTexts = (el: HTMLElement) => (el instanceof HTMLSelectElement ? Array.from(el.options).map((o) => o.textContent) : []);
 
 beforeEach(() => {
-  for (const fn of [getGigPresets, showGigPreset, getGigModels, useGigPreset, getFabConfig, postFabConfig]) {
+  for (const fn of [getGigPresets, showGigPreset, getGigModels, setGigMachineDefault, getFabConfig, postFabConfig]) {
     vi.mocked(fn).mockReset();
   }
   vi.mocked(showGigPreset).mockImplementation(async (name: string) => DEFINITIONS[name]);
@@ -84,7 +84,7 @@ describe("SettingsAgentsPanel — layout", () => {
   });
 
   it("shows gig's warnings on load and replaces them with a write's own", async () => {
-    vi.mocked(useGigPreset).mockResolvedValue(gigDoc({ machineDefault: "claude", warnings: ["after write"] }));
+    vi.mocked(setGigMachineDefault).mockResolvedValue(gigDoc({ machineDefault: "claude", warnings: ["after write"] }));
     await renderPanel(gigDoc({ warnings: ['machine default "x" cleared'] }));
     expect(screen.getByTestId("gig-warnings")).toHaveTextContent('machine default "x" cleared');
     fireEvent.change(select(), { target: { value: "claude" } });
@@ -154,10 +154,10 @@ describe("SettingsAgentsPanel — machine default", () => {
   });
 
   it("choosing a preset sends it to gig and re-renders from the returned document, tagging the new default", async () => {
-    vi.mocked(useGigPreset).mockResolvedValue(gigDoc({ machineDefault: "claude" }));
+    vi.mocked(setGigMachineDefault).mockResolvedValue(gigDoc({ machineDefault: "claude" }));
     await renderPanel();
     fireEvent.change(select(), { target: { value: "claude" } });
-    await waitFor(() => expect(useGigPreset).toHaveBeenCalledWith("claude"));
+    await waitFor(() => expect(setGigMachineDefault).toHaveBeenCalledWith("claude"));
     await waitFor(() => expect(select()).toHaveValue("claude"));
     const list = screen.getByRole("listbox", { name: "Presets" });
     expect(within(list).getByRole("option", { name: /^claude\b(?!-)/ })).toHaveTextContent("default");
@@ -166,10 +166,10 @@ describe("SettingsAgentsPanel — machine default", () => {
   });
 
   it("choosing None clears the machine default with a null name", async () => {
-    vi.mocked(useGigPreset).mockResolvedValue(gigDoc({ machineDefault: "" }));
+    vi.mocked(setGigMachineDefault).mockResolvedValue(gigDoc({ machineDefault: "" }));
     await renderPanel();
     fireEvent.change(select(), { target: { value: "" } });
-    await waitFor(() => expect(useGigPreset).toHaveBeenCalledWith(null));
+    await waitFor(() => expect(setGigMachineDefault).toHaveBeenCalledWith(null));
     await waitFor(() => expect(select()).toHaveValue(""));
   });
 
@@ -189,7 +189,7 @@ describe("SettingsAgentsPanel — machine default", () => {
   });
 
   it("shows gig's refusal on the row, keeps the selection and re-reads gig", async () => {
-    vi.mocked(useGigPreset).mockRejectedValue(new Error('unknown preset "claude"'));
+    vi.mocked(setGigMachineDefault).mockRejectedValue(new Error('unknown preset "claude"'));
     await renderPanel();
     fireEvent.change(select(), { target: { value: "claude" } });
     expect(await within(screen.getByTestId("use-preset-section")).findByRole("alert")).toHaveTextContent('unknown preset "claude"');
@@ -198,10 +198,10 @@ describe("SettingsAgentsPanel — machine default", () => {
   });
 
   it("a gig write never touches fab's config", async () => {
-    vi.mocked(useGigPreset).mockResolvedValue(gigDoc({ machineDefault: "claude" }));
+    vi.mocked(setGigMachineDefault).mockResolvedValue(gigDoc({ machineDefault: "claude" }));
     await renderPanel();
     fireEvent.change(select(), { target: { value: "claude" } });
-    await waitFor(() => expect(useGigPreset).toHaveBeenCalled());
+    await waitFor(() => expect(setGigMachineDefault).toHaveBeenCalled());
     expect(postFabConfig).not.toHaveBeenCalled();
     expect(getFabConfig).toHaveBeenCalledTimes(1);
   });

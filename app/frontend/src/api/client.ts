@@ -1998,7 +1998,7 @@ export function deleteGigPreset(name: string): Promise<GigPresetsDocument> {
 }
 
 /** Set the machine default; `null` clears it (gig's built-in applies). */
-export function useGigPreset(name: string | null): Promise<GigPresetsDocument> {
+export function setGigMachineDefault(name: string | null): Promise<GigPresetsDocument> {
   return gigPost("use", { name });
 }
 

@@ -25,7 +25,7 @@ vi.mock("@/api/client", () => ({
   duplicateGigPreset: vi.fn(),
   renameGigPreset: vi.fn(),
   deleteGigPreset: vi.fn(),
-  useGigPreset: vi.fn(),
+  setGigMachineDefault: vi.fn(),
   getFabConfig: vi.fn(),
   postFabConfig: vi.fn(),
 }));

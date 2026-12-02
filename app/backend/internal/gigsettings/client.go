@@ -97,8 +97,9 @@ func (c *Client) run(ctx context.Context, timeout time.Duration, stdin []byte, a
 	if env.Error != nil {
 		return reply{}, &RefusedError{Message: env.Error.Message}
 	}
+	// gig prints each warning in the envelope and again as a stderr line.
 	warnings := append([]string{}, env.Warnings...)
-	return reply{result: env.Result, warnings: append(warnings, stderrWarnings(out.Stderr)...)}, nil
+	return reply{result: env.Result, warnings: dedupe(append(warnings, stderrWarnings(out.Stderr)...))}, nil
 }
 
 func decodeEnvelope(stdout []byte, args []string) (envelope, error) {

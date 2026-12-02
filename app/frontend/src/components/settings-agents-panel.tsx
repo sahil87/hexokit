@@ -3,7 +3,7 @@ import {
   getFabConfig,
   getGigPresets,
   postFabConfig,
-  useGigPreset,
+  setGigMachineDefault,
   type FabConfigDocument,
   type FabField,
   type GigPresetsDocument,
@@ -388,7 +388,7 @@ type Context = {
 };
 
 function UsePresetSection({ doc, runOp }: { doc: GigDocument; runOp: RunOp }) {
-  const { error, busy, run } = useRowWrite((name: string | null) => runOp(() => useGigPreset(name)));
+  const { error, busy, run } = useRowWrite((name: string | null) => runOp(() => setGigMachineDefault(name)));
   return (
     <SettingsSection
       title="Use a preset"
