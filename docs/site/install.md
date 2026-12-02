@@ -192,7 +192,15 @@ tailscale serve off
 
 Serve HexoKit under a stable hostname like `runner1.<tailnet>.ts.net` instead of the machine name — the URL survives moving HexoKit to another host.
 
-Services need a tagged node. Do these in order:
+Services need a tagged node — any tag works; `tag:server` is just the one steps 1–2 create. Check whether the node already has one: its row in the [machines console](https://login.tailscale.com/admin/machines) lists its tags, or run:
+
+```sh
+tailscale status --json | jq .Self.Tags
+```
+
+**Already tagged** (for example `tag:dev`): keep that tag, skip steps 1–2, and start at step 3. The operator step under Prerequisites above still applies.
+
+**Untagged:** do these in order:
 
 1. **Define the `tag:server` tag.** In [Access controls](https://login.tailscale.com/admin/acls), Visual editor → **Tags** → add a tag named `server`. Owners can be left empty.
 
@@ -201,6 +209,8 @@ Services need a tagged node. Do these in order:
    ```sh
    sudo tailscale up --advertise-tags=tag:server --operator=$USER
    ```
+
+   > **Warning:** Don't run this on a node that already has a tag. `--advertise-tags` replaces the node's tags, so ACL grants that name the old tag stop matching it. And `tailscale up` treats its flags as the complete set of settings: it errors if any setting you don't restate would change, and with `--reset` it silently reverts those settings to their defaults.
 
 3. **Add the HTTPS endpoint.** In the [machines console](https://login.tailscale.com/admin/machines), open the `svc:runner1` service and add `tcp:443`. Skip this and you'll get "required ports are missing" even while the service advertises.
 
@@ -214,9 +224,9 @@ Services need a tagged node. Do these in order:
 
 HexoKit is now at `https://runner1.<tailnet>.ts.net`.
 
-> **Note:** Tagging a node drops its user-identity association — user-based ACL grants stop applying. Make sure your ACLs grant the tag what it needs.
+> **Note:** On the untagged path, tagging the node in step 2 drops its user-identity association — user-based ACL grants stop applying. Make sure your ACLs grant the tag what it needs.
 
-> **Tip:** If you advertise services often, you can skip the manual approval in step 5. In the [Access controls](https://login.tailscale.com/admin/acls) **JSON editor**, add an `autoApprovers` block as a top-level key (there's no Visual editor control for service approval), then save — leave the existing `grants` block untouched:
+> **Tip:** If you advertise services often, you can skip the manual approval in step 5. In the [Access controls](https://login.tailscale.com/admin/acls) **JSON editor**, add an `autoApprovers` block as a top-level key (there's no Visual editor control for service approval), then save — leave the existing `grants` block untouched. List the service host's own tag: `tag:server` if you followed steps 1–2, or the node's existing tag (for example `tag:dev`):
 >
 > ```jsonc
 > "autoApprovers": {
@@ -235,3 +245,5 @@ tailscale funnel --bg http://localhost:6123
 ```
 
 > **Warning:** Funnel makes your terminal relay publicly accessible. Only use this if you understand the security implications.
+
+> **Warning:** A HexoKit URL is a shell. HexoKit has no login: anyone who can reach the dashboard gets a terminal on the host as the daemon's user, the same as an SSH session. This holds for the Serve endpoint and the `svc:` service on your tailnet too, so every ACL grant that reaches them hands out that shell. Grant them only to devices you trust at least as much as the host, never to a less-trusted device or tag. With Funnel, that set is everyone on the internet.

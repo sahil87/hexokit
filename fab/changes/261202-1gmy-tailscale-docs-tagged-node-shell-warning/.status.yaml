@@ -1,0 +1,54 @@
+id: 1gmy
+name: 261202-1gmy-tailscale-docs-tagged-node-shell-warning
+created: 2026-12-02T06:36:40Z
+created_by: sahil87
+change_type: docs
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: active
+    hydrate: pending
+    ship: pending
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 4
+    acceptance_count: 10
+    acceptance_completed: 0
+confidence:
+    certain: 6
+    confident: 3
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 83.3
+        reversibility: 90.6
+        competence: 84.4
+        disambiguation: 83.3
+stage_metrics:
+    intake: {started_at: "2026-12-02T06:36:40Z", driver: fab-new, iterations: 1, completed_at: "2026-12-02T06:45:57Z"}
+    apply: {started_at: "2026-12-02T06:45:57Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T06:47:12Z"}
+    review: {started_at: "2026-12-02T06:47:12Z", driver: fab-fff, iterations: 1}
+prs: []
+change_type_source: explicit
+base_branch: main
+true_impact:
+    added: 0
+    deleted: 0
+    net: 0
+    excluding:
+        added: 0
+        deleted: 0
+        net: 0
+    tests:
+        added: 0
+        deleted: 0
+        net: 0
+    computed_at: "2026-12-02T06:47:13Z"
+    computed_at_stage: apply
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-02T06:47:13Z
