@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,13 +33,14 @@ stage_metrics:
     apply: {started_at: "2026-12-02T20:15:51Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T20:33:02Z"}
     review: {started_at: "2026-12-02T20:33:02Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T20:42:58Z"}
     hydrate: {started_at: "2026-12-02T20:42:58Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T20:45:02Z"}
-    ship: {started_at: "2026-12-02T20:45:02Z", driver: fab-fff, iterations: 1}
-prs: []
+    ship: {started_at: "2026-12-02T20:45:02Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T20:45:52Z"}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1237
 base_branch: main
 true_impact:
-    added: 924
-    deleted: 88
-    net: 836
+    added: 950
+    deleted: 106
+    net: 844
     excluding:
         added: 377
         deleted: 88
@@ -48,9 +49,9 @@ true_impact:
         added: 318
         deleted: 52
         net: 266
-    computed_at: "2026-12-02T20:45:02Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-02T20:45:52Z"
+    computed_at_stage: ship
 summary: Socket folder resolves through one tmux.SocketDir() = <TMUX_TMPDIR or /tmp>/tmux-<uid> (real uid) for ListServers, the reaper and the tmuxctl supervisor; the supervisor opens only unix sockets (shared IsSocketMode) at start-up and on Create; e2e teardown derives the folder from TMUX_TMPDIR
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-02T20:45:02Z
+last_updated: 2026-12-02T20:45:52Z
