@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,23 +32,25 @@ stage_metrics:
     intake: {started_at: "2026-12-02T09:45:55Z", driver: fab-new, iterations: 1, completed_at: "2026-12-02T09:49:11Z"}
     apply: {started_at: "2026-12-02T09:49:11Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T10:10:37Z"}
     review: {started_at: "2026-12-02T10:10:37Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T10:18:02Z"}
-    hydrate: {started_at: "2026-12-02T10:18:02Z", driver: fab-fff, iterations: 1}
+    hydrate: {started_at: "2026-12-02T10:18:02Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T10:18:46Z"}
+    ship: {started_at: "2026-12-02T10:18:46Z", driver: fab-fff, iterations: 1}
 prs: []
 base_branch: main
 true_impact:
-    added: 0
-    deleted: 0
-    net: 0
+    added: 455
+    deleted: 32
+    net: 423
     excluding:
-        added: 0
-        deleted: 0
-        net: 0
+        added: 102
+        deleted: 32
+        net: 70
     tests:
-        added: 0
-        deleted: 0
-        net: 0
-    computed_at: "2026-12-02T10:10:37Z"
-    computed_at_stage: apply
+        added: 89
+        deleted: 28
+        net: 61
+    computed_at: "2026-12-02T10:18:46Z"
+    computed_at_stage: hydrate
+summary: The interactive pane wrap ends in an explicit exit, so the fallback shell no longer freezes under bash 3.2 and dash
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-02T10:18:02Z
+last_updated: 2026-12-02T10:18:46Z

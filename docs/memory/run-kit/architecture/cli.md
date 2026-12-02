@@ -243,10 +243,16 @@ paths; a `--relative` flag that adds surface for one caller.
 
 
 ### `rk tab new` launches its command through the user's interactive shell
-**Decision**: `rk tab new -- CMD…` composes `shellq.Interactive(shellq.QuoteArgv(args))` — `${SHELL:-/bin/sh} -i -c '<quoted argv>'` — by default, with `--no-shell-profile` as the opt-out to the raw quoted form; the argv stays literal because the whole quoted string is re-quoted as the single `-c` word.
+**Decision**: `rk tab new -- CMD…` composes `shellq.Interactive(shellq.QuoteArgv(args))` — `${SHELL:-/bin/sh} -i -c '<quoted argv><newline>exit'` — by default, with `--no-shell-profile` as the opt-out to the raw quoted form; the argv stays literal because the whole quoted string is re-quoted as the single `-c` word.
 **Why**: tmux runs a window's shell-command under a non-interactive `default-shell -c`, which never sources the rc file, so rc-only exports (`CLAUDE_CODE_OAUTH_TOKEN`) were missing whenever the tmux server started non-interactively and operator-spawned agents booted to "Not logged in". riff, operator, tutorial, and fab dispatch already launch through the interactive shell — "a pane rk launches sees the same environment as a pane you type into" — and wrapping per launch re-reads the profile, so a rotated token is picked up.
 **Rejected**: fixing the tmux server's environment (`set-environment -g`, a login-shell server start) — captured once at server start, stale on token rotation, fragile under daemon autostart; moving exports to `~/.zshenv` — zsh-only and user-side; naming the opt-out `--no-interactive` — toolkit principle №1 uses "non-interactive" to mean "no prompts".
 *Introduced by*: 261111-c8sc-tab-new-interactive-shell-wrap
+
+### The interactive wrap ends in an explicit `exit`
+**Decision**: `shellq.Interactive` appends a newline and a bare `exit` inside the `-c` word, so every `rk tab new`, riff, operator and tutorial pane runs `${SHELL:-/bin/sh} -i -c '<cmd><newline>exit'; exec "${SHELL:-/bin/sh}"`.
+**Why**: a job-control shell (macOS bash 3.2 at `/bin/sh` and `/bin/bash`, dash) execs a lone external `-c` command in its own foreground process group, so when the command exits the terminal belongs to a dead group. The fallback `exec "${SHELL}"` then loops in job-control init (`tcgetpgrp` → `SIGTTIN`, which the kernel discards for the pane's orphaned process group): it spins at full CPU, never reads input, ignores SIGHUP/SIGTERM, and outlives `tmux kill-server`. With a trailing `exit` the shell runs the command as a child, reclaims the terminal, and returns it to the pane on exit. A bare `exit` keeps the command's status (POSIX and fish); the newline separator survives a command ending in `&` or a `# comment`. `TestTabNewShellFallbackKeepsPaneAlive` pins it by typing into the fallback shell under `SHELL=/bin/sh`, and the tab test harness SIGKILLs pane process groups before `kill-server` so a regression can't leave orphans on a developer machine.
+**Rejected**: `+m` (bash 3.2 still spins; fish rejects the flag); `exit $?` (a syntax error in fish); a `;` separator (breaks on a trailing `&` or comment); only killing panes in test cleanup (hides a user-facing frozen pane).
+*Introduced by*: 261202-hak2-fallback-shell-terminal-handback
 
 ### A `busy` autopilot pass is a successful result, not an error
 **Decision**: `rk operator autopilot step|stop|rm|resume|pause` exit 0 and print `busy` (`"busy":true` in `--json`) when another pass holds the server's pass lock.
