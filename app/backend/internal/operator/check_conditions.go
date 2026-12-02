@@ -14,9 +14,9 @@ const (
 	condAgentExited  = "agent_exited"
 	condAgentWaiting = "agent:waiting"
 	condAgentIdle    = "agent:idle"
-	// The waiting key carries a 30-minute bucket index (`agent:waiting:aged:2`
-	// at an hour), so an unanswered prompt is a change again every bucket;
-	// the idle key has none and fires once per stretch.
+	// The waiting key carries a reminder-ladder index (`agent:waiting:aged:1`
+	// at an hour; see waitingLadderIndex), so an unanswered prompt is a change
+	// again at each rung; the idle key has none and fires once per stretch.
 	condAgentWaitingAged = "agent:waiting:aged"
 	condAgentIdleAged    = "agent:idle:aged"
 	condPaused           = "paused"
@@ -32,13 +32,40 @@ const (
 )
 
 // agentAgedAfter is how long an agent may stay waiting or idle before the
-// check reports it again as agent_aged, and the period at which it keeps
-// doing so: a standing condition is a change only once, so without this a
-// prompt a run left open, or an agent nobody moved, would never start
-// another run — and a run that could not resolve it must get another chance
-// to escalate until it moves. It matches the brief rules' 30-minute idle
-// auto-default.
+// check first reports it again as agent_aged: a standing condition is a change
+// only once, so without this a prompt a run left open, or an agent nobody
+// moved, would never start another run — and a run that could not resolve it
+// must get another chance to escalate until it moves. It is the ladder's first
+// rung and matches the brief rules' 30-minute idle auto-default.
 const agentAgedAfter = 30 * time.Minute
+
+// waitingLadderStep is the spacing of the waiting reminder ladder's tail: the
+// rungs are agentAgedAfter, 1 h, 2 h and 4 h, then one every waitingLadderStep.
+// A prompt the user has not answered in two hours does not need a reminder
+// every half hour, but it never goes quiet.
+const waitingLadderStep = 4 * time.Hour
+
+// waitingLadderRungs are the fixed rungs below the +4 h tail, ascending.
+var waitingLadderRungs = [...]time.Duration{agentAgedAfter, time.Hour, 2 * time.Hour, waitingLadderStep}
+
+// waitingLadderIndex is the 0-based ladder rung a waiting pane held for held
+// has reached: 0 for [30 m, 1 h), 1 for [1 h, 2 h), 2 for [2 h, 4 h), 3 for
+// [4 h, 8 h), then one more per further 4 h. It is -1 below the first rung.
+func waitingLadderIndex(held time.Duration) int {
+	if held < waitingLadderRungs[0] {
+		return -1
+	}
+	if last := len(waitingLadderRungs) - 1; held >= waitingLadderRungs[last] {
+		return last + int((held-waitingLadderRungs[last])/waitingLadderStep)
+	}
+	idx := 0
+	for i, rung := range waitingLadderRungs {
+		if held >= rung {
+			idx = i
+		}
+	}
+	return idx
+}
 
 // idleFloor is how long an agent must stay idle before agent:idle is a
 // condition. A /fab-fff parent idles ~30 s between stages while its worker

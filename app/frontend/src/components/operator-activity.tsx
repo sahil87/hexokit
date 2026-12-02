@@ -75,6 +75,17 @@ export function runSummary(row: OperatorActivityRow): string {
   return "";
 }
 
+/** The quiet-run streak at which a reason kind stops being judgment (the
+ *  backend's `quietSuppressAfter`). */
+const QUIET_SUPPRESS_AFTER = 3;
+
+/** One `suppressed: <kind> after 3 quiet runs` line per distinct kind the
+ *  fire's run dropped. */
+export function suppressedSummaries(row: OperatorActivityRow): string[] {
+  const kinds = new Set((row.run?.suppressed ?? []).map((s) => s.kind));
+  return [...kinds].map((kind) => `suppressed: ${kind} after ${QUIET_SUPPRESS_AFTER} quiet runs`);
+}
+
 function passesFilter(row: OperatorActivityRow, filter: ActivityFilter): boolean {
   switch (filter) {
     case "runs":
@@ -223,6 +234,11 @@ function ActivityRow({ server, row }: { server: string; row: OperatorActivityRow
             {runText}
           </div>
         )}
+        {suppressedSummaries(row).map((text) => (
+          <div key={text} className="text-text-secondary break-words" data-testid="operator-activity-suppressed">
+            {text}
+          </div>
+        ))}
       </div>
       {opened && (
         <div

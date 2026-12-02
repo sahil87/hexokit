@@ -186,8 +186,11 @@ func PendingFailure(notes []Note) (at string, ok bool) {
 }
 
 // TrackedItem is one `tracked` list entry. Field order pins the YAML key
-// order; seen, notes and reported are omitempty. Reported is the condition
-// keys the last check already surfaced as changes — written only by Check.
+// order; seen, notes, reported, answered_note_at and quiet are omitempty.
+// Reported is the condition keys the last check already surfaced as changes —
+// written only by Check. AnsweredNoteAt and Quiet are written only by the run
+// wrapper (RecordRunEnd); Check, the autopilot engine and every track/adopt
+// verb carry them through unchanged.
 type TrackedItem struct {
 	ID         string                 `yaml:"id" json:"id"`
 	Kind       string                 `yaml:"kind" json:"kind"`
@@ -201,13 +204,29 @@ type TrackedItem struct {
 	Seen       []string               `yaml:"seen,omitempty" json:"seen,omitempty"`
 	Notes      []Note                 `yaml:"notes,omitempty" json:"notes,omitempty"`
 	Reported   []string               `yaml:"reported,omitempty" json:"reported,omitempty"`
-	CheckedAt  *string                `yaml:"checked_at" json:"checked_at"`
-	Unchanged  int                    `yaml:"unchanged" json:"unchanged"`
-	Failures   int                    `yaml:"failures" json:"failures"`
-	Paused     bool                   `yaml:"paused" json:"paused"`
-	DoneAt     *string                `yaml:"done_at" json:"done_at"`
-	AddedAt    string                 `yaml:"added_at" json:"added_at"`
-	UpdatedAt  string                 `yaml:"updated_at" json:"updated_at"`
+	// AnsweredNoteAt is the `at` of the newest instruction a clean run has
+	// answered: the run's judgment set stops treating an instruction at or
+	// before it as a reason to run.
+	AnsweredNoteAt string `yaml:"answered_note_at,omitempty" json:"answered_note_at,omitempty"`
+	// Quiet is the item's quiet-run streak per reason kind.
+	Quiet     *QuietStreak `yaml:"quiet,omitempty" json:"quiet,omitempty"`
+	CheckedAt *string      `yaml:"checked_at" json:"checked_at"`
+	Unchanged int          `yaml:"unchanged" json:"unchanged"`
+	Failures  int          `yaml:"failures" json:"failures"`
+	Paused    bool         `yaml:"paused" json:"paused"`
+	DoneAt    *string      `yaml:"done_at" json:"done_at"`
+	AddedAt   string       `yaml:"added_at" json:"added_at"`
+	UpdatedAt string       `yaml:"updated_at" json:"updated_at"`
+}
+
+// QuietStreak counts, per reason kind, the consecutive clean runs that looked
+// at the item and left no note, notify or autopilot action. Keys is the item's
+// Reported condition keys at the last quiet run and At that run's started_at;
+// together they tell the judgment set whether anything new has arrived since.
+type QuietStreak struct {
+	Kinds map[string]int `yaml:"kinds" json:"kinds"`
+	Keys  []string       `yaml:"keys,omitempty" json:"keys,omitempty"`
+	At    string         `yaml:"at" json:"at"`
 }
 
 // BranchMapEntry is one `branch_map` value, keyed by change id.

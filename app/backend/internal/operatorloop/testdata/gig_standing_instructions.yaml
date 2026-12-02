@@ -1,0 +1,126 @@
+# Shaped like M1's gig ledger: five items each carrying a standing by: user plan
+# note and no later by: run note, plus a sixth item that changes on every fire.
+tracked:
+  - id: plan-api
+    kind: note
+    probe:
+      mode: none
+    check_every: null
+    done_when: null
+    then: null
+    depends_on: []
+    scope: {}
+    last: {}
+    notes:
+      - at: "2026-11-20T08:00:00Z"
+        by: user
+        text: "waits on the user's release of the API plan"
+    checked_at: null
+    unchanged: 0
+    failures: 0
+    paused: false
+    done_at: null
+    added_at: "2026-11-20T08:00:00Z"
+    updated_at: "2026-11-20T08:00:00Z"
+  - id: plan-auth
+    kind: note
+    probe:
+      mode: none
+    check_every: null
+    done_when: null
+    then: null
+    depends_on: []
+    scope: {}
+    last: {}
+    notes:
+      - at: "2026-11-20T08:01:00Z"
+        by: user
+        text: "waits on the user's release of the auth plan"
+    checked_at: null
+    unchanged: 0
+    failures: 0
+    paused: false
+    done_at: null
+    added_at: "2026-11-20T08:00:00Z"
+    updated_at: "2026-11-20T08:01:00Z"
+  - id: plan-billing
+    kind: note
+    probe:
+      mode: none
+    check_every: null
+    done_when: null
+    then: null
+    depends_on: []
+    scope: {}
+    last: {}
+    notes:
+      - at: "2026-11-20T08:02:00Z"
+        by: user
+        text: "waits on the user's release of the billing plan"
+    checked_at: null
+    unchanged: 0
+    failures: 0
+    paused: false
+    done_at: null
+    added_at: "2026-11-20T08:00:00Z"
+    updated_at: "2026-11-20T08:02:00Z"
+  - id: plan-search
+    kind: note
+    probe:
+      mode: none
+    check_every: null
+    done_when: null
+    then: null
+    depends_on: []
+    scope: {}
+    last: {}
+    notes:
+      - at: "2026-11-20T08:03:00Z"
+        by: user
+        text: "waits on the user's release of the search plan"
+    checked_at: null
+    unchanged: 0
+    failures: 0
+    paused: false
+    done_at: null
+    added_at: "2026-11-20T08:00:00Z"
+    updated_at: "2026-11-20T08:03:00Z"
+  - id: plan-ui
+    kind: note
+    probe:
+      mode: none
+    check_every: null
+    done_when: null
+    then: null
+    depends_on: []
+    scope: {}
+    last: {}
+    notes:
+      - at: "2026-11-20T08:04:00Z"
+        by: user
+        text: "waits on the user's release of the UI plan"
+    checked_at: null
+    unchanged: 0
+    failures: 0
+    paused: false
+    done_at: null
+    added_at: "2026-11-20T08:00:00Z"
+    updated_at: "2026-11-20T08:04:00Z"
+  - id: gig-pane
+    kind: note
+    probe:
+      mode: none
+    check_every: null
+    done_when: null
+    then: null
+    depends_on: []
+    scope: {}
+    last: {}
+    checked_at: null
+    unchanged: 0
+    failures: 0
+    paused: false
+    done_at: null
+    added_at: "2026-11-20T08:00:00Z"
+    updated_at: "2026-11-20T08:00:00Z"
+branch_map: {}

@@ -473,8 +473,9 @@ func TestCheck_AgentAged(t *testing.T) {
 	e.now = e.now.Add(27 * time.Minute)
 	wantKinds(t, "idle again 30m", e.run().Changes, "p:agent_aged")
 
-	// Waiting ages every half hour it stays unanswered, so a run that could
-	// not resolve the prompt keeps getting the chance to escalate.
+	// Waiting ages up the reminder ladder (30 m, 1 h, 2 h, 4 h, then every 4 h)
+	// while it stays unanswered, so a run that could not resolve the prompt
+	// keeps getting the chance to escalate, at lengthening intervals.
 	e.panes["%1"] = row("waiting", e.now.Unix()-45*60)
 	wantKinds(t, "waiting 45m", e.run().Changes, "p:agent_state", "p:agent_aged")
 	wantKinds(t, "waiting 45m again", e.run().Changes)
@@ -485,7 +486,9 @@ func TestCheck_AgentAged(t *testing.T) {
 		t.Errorf("agent_aged duration = %v, want an hour-plus age", d.Duration)
 	}
 	e.now = e.now.Add(30 * time.Minute)
-	wantKinds(t, "waiting 91m", e.run().Changes, "p:agent_aged")
+	wantKinds(t, "waiting 91m", e.run().Changes)
+	e.now = e.now.Add(30 * time.Minute)
+	wantKinds(t, "waiting 121m", e.run().Changes, "p:agent_aged")
 	e.panes["%1"] = row("idle", 0)
 	wantKinds(t, "idle with no epoch", e.run().Changes, "p:agent_state")
 }
@@ -522,5 +525,84 @@ func TestBuiltInCompleted(t *testing.T) {
 		if got := builtInCompleted(tc.stop, tc.stage, tc.display); got != tc.want {
 			t.Errorf("builtInCompleted(%q, %q, %q) = %v, want %v", tc.stop, tc.stage, tc.display, got, tc.want)
 		}
+	}
+}
+
+func TestWaitingLadderIndex(t *testing.T) {
+	cases := []struct {
+		held time.Duration
+		want int
+	}{
+		{0, -1},
+		{29 * time.Minute, -1},
+		{30 * time.Minute, 0},
+		{59 * time.Minute, 0},
+		{time.Hour, 1},
+		{119 * time.Minute, 1},
+		{2 * time.Hour, 2},
+		{3*time.Hour + 59*time.Minute, 2},
+		{4 * time.Hour, 3},
+		{7*time.Hour + 59*time.Minute, 3},
+		{8 * time.Hour, 4},
+		{12 * time.Hour, 5},
+		{16 * time.Hour, 6},
+	}
+	for _, tc := range cases {
+		if got := waitingLadderIndex(tc.held); got != tc.want {
+			t.Errorf("waitingLadderIndex(%s) = %d, want %d", tc.held, got, tc.want)
+		}
+	}
+}
+
+// The emitted aged key carries the ladder index for waiting and none for idle;
+// a legacy 30-minute-bucket key already in Reported is tolerated and simply
+// stops matching.
+func TestCheck_WaitingAgedKeysFollowTheLadder(t *testing.T) {
+	cases := []struct {
+		held time.Duration
+		want string
+	}{
+		{29 * time.Minute, ""},
+		{30 * time.Minute, "agent:waiting:aged:0"},
+		{59 * time.Minute, "agent:waiting:aged:0"},
+		{time.Hour, "agent:waiting:aged:1"},
+		{2 * time.Hour, "agent:waiting:aged:2"},
+		{4 * time.Hour, "agent:waiting:aged:3"},
+		{8 * time.Hour, "agent:waiting:aged:4"},
+		{12 * time.Hour, "agent:waiting:aged:5"},
+	}
+	for _, tc := range cases {
+		e := newCheckEnv(t)
+		it := paneItem("p", map[string]interface{}{"pane": "%1", "agent": "waiting"})
+		it.Reported = []string{"agent:waiting", "agent:waiting:aged:4"}
+		e.seed(it)
+		e.panes["%1"] = paneRow{PaneID: "%1", Command: "claude", PanePID: 5, AgentState: "waiting", AgentEpoch: e.now.Add(-tc.held).Unix()}
+		e.run()
+		var aged []string
+		for _, k := range e.item("p").Reported {
+			if strings.HasPrefix(k, condAgentWaitingAged) {
+				aged = append(aged, k)
+			}
+		}
+		if tc.want == "" {
+			if len(aged) != 0 {
+				t.Errorf("held %s: aged keys = %v, want none (legacy key dropped)", tc.held, aged)
+			}
+			continue
+		}
+		if len(aged) != 1 || aged[0] != tc.want {
+			t.Errorf("held %s: aged keys = %v, want [%s]", tc.held, aged, tc.want)
+		}
+	}
+}
+
+func TestCheck_IdleAgedKeyIsUnchanged(t *testing.T) {
+	e := newCheckEnv(t)
+	e.seed(paneItem("p", map[string]interface{}{"pane": "%1", "agent": "idle"}))
+	e.panes["%1"] = paneRow{PaneID: "%1", Command: "claude", PanePID: 5, AgentState: "idle", AgentEpoch: e.now.Add(-5 * time.Hour).Unix()}
+	e.run()
+	got := strings.Join(e.item("p").Reported, ",")
+	if !strings.Contains(got, "agent:idle:aged") || strings.Contains(got, "agent:idle:aged:") {
+		t.Errorf("reported = %s, want the bare agent:idle:aged key", got)
 	}
 }

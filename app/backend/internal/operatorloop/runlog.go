@@ -20,6 +20,11 @@ const (
 	// launcher. Unset, empty or relative disables self-logging.
 	RunLogEnv = "RK_OPERATOR_RUN_LOG"
 
+	// RunEnv and ServerEnv name the run id and tmux server label the wrapper
+	// hands the launcher; `rk notify` dedupes only when both are set.
+	RunEnv    = "RK_OPERATOR_RUN"
+	ServerEnv = "RK_OPERATOR_SERVER"
+
 	// RunLogStderrCap and RunLogStdoutCap bound the stream tails one record
 	// keeps.
 	RunLogStderrCap = 4 << 10

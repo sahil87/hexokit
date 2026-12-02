@@ -193,10 +193,10 @@ Escalating is the job when you cannot resolve something yourself. A prompt you l
 answer that did not land, or an agent you may not nudge again goes to the user in a notify that
 carries the pane, the question's first line and its options (the capture's text, up to 300
 characters), what you tried, and the one action you need from them. The check reports
-`agent_aged waiting <duration>` again every 30 minutes while a prompt stays unanswered: on each
-repeat re-check the pane, apply the auto-default once it applies, spend a retry only within the
-Bounded retries table, and otherwise re-notify with the age — never go quiet while a prompt waits
-on the user. An idle agent ages once: the stuck rule above decides it, and a finished or parked
+`agent_aged waiting <duration>` again at 30 minutes, 1 hour, 2 hours and 4 hours, then every 4
+hours while a prompt stays unanswered — the reminders lengthen: on each reminder re-check the
+pane, apply the auto-default once it applies, spend a retry only within the Bounded retries
+table, and otherwise re-notify with the age — never go quiet while a prompt waits on the user. An idle agent ages once: the stuck rule above decides it, and a finished or parked
 agent is left alone.
 
 ### Notes are the memory

@@ -4,12 +4,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"rk/internal/operatorloop"
 )
 
 func TestNotifyCommandRegistered(t *testing.T) {
@@ -220,5 +226,210 @@ func TestNotifyWithoutJSONPrintsNothing(t *testing.T) {
 	}
 	if stdout.Len() != 0 {
 		t.Errorf("stdout = %q, want empty without --json", stdout.String())
+	}
+}
+
+// inRunRig puts rk notify inside an operator run: both run env vars, a run
+// log, a dedupe file under a temp state dir, a controllable clock and a daemon
+// that counts posts.
+type inRunRig struct {
+	t      *testing.T
+	posts  int
+	now    time.Time
+	logs   string
+	dedupe string
+}
+
+func newInRunRig(t *testing.T, status int) *inRunRig {
+	t.Helper()
+	r := &inRunRig{t: t, now: time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		r.posts++
+		w.WriteHeader(status)
+	}))
+	t.Cleanup(srv.Close)
+	pointConfigAt(t, srv.URL)
+
+	dir := t.TempDir()
+	r.logs = filepath.Join(dir, "run.log")
+	r.dedupe = filepath.Join(dir, "operator", "dev.notify.json")
+	t.Setenv(operatorloop.RunEnv, "20261202T100000-abcd")
+	t.Setenv(operatorloop.ServerEnv, "dev")
+	t.Setenv(operatorloop.RunLogEnv, r.logs)
+
+	prevNow, prevPath := notifyNowFn, notifyDedupePathFn
+	notifyNowFn = func() time.Time { return r.now }
+	notifyDedupePathFn = func(_ context.Context, server string) (string, error) {
+		if server != "dev" {
+			t.Errorf("dedupe path asked for server %q, want the run's", server)
+		}
+		return r.dedupe, nil
+	}
+	t.Cleanup(func() { notifyNowFn, notifyDedupePathFn = prevNow, prevPath })
+	return r
+}
+
+// send runs the notify command once and returns its stdout.
+func (r *inRunRig) send(title, message string, asJSON bool) string {
+	r.t.Helper()
+	origTitle, origJSON := notifyTitle, notifyJSON
+	notifyTitle, notifyJSON = title, asJSON
+	r.t.Cleanup(func() { notifyTitle, notifyJSON = origTitle, origJSON })
+	var stdout bytes.Buffer
+	notifyCmd.SetOut(&stdout)
+	r.t.Cleanup(func() { notifyCmd.SetOut(nil) })
+	if err := notifyCmd.RunE(notifyCmd, []string{message}); err != nil {
+		r.t.Fatalf("RunE = %v, want nil (fail-silent)", err)
+	}
+	return stdout.String()
+}
+
+func (r *inRunRig) runLog() string {
+	data, _ := os.ReadFile(r.logs)
+	return string(data)
+}
+
+func TestNotifyInRunDedupesRepeatsOnTheLadder(t *testing.T) {
+	r := newInRunRig(t, http.StatusOK)
+	if out := r.send("a", "waiting 45m on #1229", false); out != "" || r.posts != 1 {
+		t.Fatalf("first send: stdout %q posts %d", out, r.posts)
+	}
+	r.now = r.now.Add(10 * time.Minute)
+	if out := r.send("a", "Waiting 2h on #1230", false); out != "" || r.posts != 1 {
+		t.Fatalf("repeat after 10m: stdout %q posts %d, want it silent and not posted", out, r.posts)
+	}
+	if got := r.runLog(); got != "notify suppressed: a (1×)\n" {
+		t.Errorf("run log = %q", got)
+	}
+	r.now = r.now.Add(20 * time.Minute) // 30m after the delivered send
+	r.send("a", "waiting 1h on #1", false)
+	if r.posts != 2 {
+		t.Fatalf("posts = %d, want the 30m repeat delivered", r.posts)
+	}
+	for i, gap := range []time.Duration{time.Hour, 2 * time.Hour, 4 * time.Hour, 4 * time.Hour} {
+		r.now = r.now.Add(gap - time.Second)
+		r.send("a", "waiting 3h on #7", false)
+		if r.posts != 2+i {
+			t.Fatalf("send after %s-1s was delivered (posts %d)", gap, r.posts)
+		}
+		r.now = r.now.Add(time.Second)
+		r.send("a", "waiting 3h on #7", false)
+		if r.posts != 3+i {
+			t.Fatalf("send after %s was held back (posts %d)", gap, r.posts)
+		}
+	}
+	info, err := os.Stat(r.dedupe)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("dedupe file: %v mode %v, want 0600", err, info)
+	}
+}
+
+func TestNotifyInRunDedupeKeysOnServerTitleAndMessage(t *testing.T) {
+	r := newInRunRig(t, http.StatusOK)
+	r.send("a", "waiting 1h", false)
+	r.send("b", "waiting 1h", false)
+	r.send("a", "a different message entirely", false)
+	if r.posts != 3 {
+		t.Errorf("posts = %d, want distinct titles and messages all delivered", r.posts)
+	}
+}
+
+func TestNotifyInRunSuppressedJSONReceipt(t *testing.T) {
+	r := newInRunRig(t, http.StatusOK)
+	r.send("a", "waiting 1h", true)
+	out := r.send("a", "waiting 2h", true)
+	assertEnvelopeResult(t, out, map[string]any{"delivered": false, "suppressed": true})
+	if r.posts != 1 {
+		t.Errorf("posts = %d, want the suppressed send not posted", r.posts)
+	}
+}
+
+func TestNotifyInRunFailedPostDoesNotArmTheDedupe(t *testing.T) {
+	r := newInRunRig(t, http.StatusInternalServerError)
+	r.send("a", "waiting 1h", false)
+	r.send("a", "waiting 1h", false)
+	if r.posts != 2 {
+		t.Errorf("posts = %d, want a failed delivery not to suppress the retry", r.posts)
+	}
+	if _, err := os.Stat(r.dedupe); !os.IsNotExist(err) {
+		t.Errorf("a failed POST wrote dedupe state (%v)", err)
+	}
+	if got := r.runLog(); got != "" {
+		t.Errorf("run log = %q, want nothing", got)
+	}
+}
+
+func TestNotifyInRunDedupeNeedsBothEnvVarsAndATitle(t *testing.T) {
+	cases := map[string]func(*inRunRig, *testing.T) (title string){
+		"no run env": func(r *inRunRig, t *testing.T) string { t.Setenv(operatorloop.RunEnv, ""); return "a" },
+		"no server env": func(r *inRunRig, t *testing.T) string {
+			t.Setenv(operatorloop.ServerEnv, "")
+			return "a"
+		},
+		"no title": func(r *inRunRig, t *testing.T) string { return "" },
+	}
+	for name, setup := range cases {
+		t.Run(name, func(t *testing.T) {
+			r := newInRunRig(t, http.StatusOK)
+			title := setup(r, t)
+			r.send(title, "waiting 1h", false)
+			r.send(title, "waiting 1h", false)
+			if r.posts != 2 {
+				t.Errorf("posts = %d, want every send delivered", r.posts)
+			}
+			if _, err := os.Stat(r.dedupe); !os.IsNotExist(err) {
+				t.Errorf("dedupe file written without the gate (%v)", err)
+			}
+		})
+	}
+}
+
+func TestNotifyOutsideARunLeavesNoFile(t *testing.T) {
+	dir := t.TempDir()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
+	defer srv.Close()
+	pointConfigAt(t, srv.URL)
+	t.Setenv(operatorloop.RunEnv, "")
+	t.Setenv(operatorloop.ServerEnv, "")
+	prev := notifyDedupePathFn
+	notifyDedupePathFn = func(context.Context, string) (string, error) { return filepath.Join(dir, "x.notify.json"), nil }
+	t.Cleanup(func() { notifyDedupePathFn = prev })
+	sendNotify(context.Background(), "a", "m")
+	if err := notifyCmd.RunE(notifyCmd, []string{"m"}); err != nil {
+		t.Fatal(err)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Errorf("files written outside a run: %v", entries)
+	}
+}
+
+// A dedupe file that is corrupt, or a ledger path that cannot be resolved,
+// never blocks a send or fails the command.
+func TestNotifyInRunDedupeFailsOpen(t *testing.T) {
+	r := newInRunRig(t, http.StatusOK)
+	if err := os.MkdirAll(filepath.Dir(r.dedupe), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(r.dedupe, []byte("{garbage"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.send("a", "waiting 1h", false)
+	if r.posts != 1 {
+		t.Fatalf("posts = %d, want a corrupt file to allow the send", r.posts)
+	}
+
+	notifyDedupePathFn = func(context.Context, string) (string, error) { return "", errors.New("no tmux server") }
+	r.send("a", "waiting 1h", false)
+	r.send("a", "waiting 1h", false)
+	if r.posts != 3 {
+		t.Errorf("posts = %d, want an unresolvable ledger path to allow every send", r.posts)
+	}
+}
+
+func TestNotifyHelpDescribesTheInRunDedupe(t *testing.T) {
+	for _, want := range []string{"RK_OPERATOR_RUN", "30 minutes", "24 hours", "suppressed"} {
+		if !strings.Contains(notifyCmd.Long, want) {
+			t.Errorf("notify help lacks %q", want)
+		}
 	}
 }

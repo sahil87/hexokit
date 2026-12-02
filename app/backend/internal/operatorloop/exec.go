@@ -138,6 +138,8 @@ func Exec(ctx context.Context, opts ExecOptions) (ExecResult, error) {
 	rec, _ := ReadRecord(recPath)
 	if res.Failed {
 		reportFailure(ctx, opts, rec, exit, logPath)
+	} else if launch {
+		noteCleanRun(ctx, opts, rec, logPath)
 	}
 	if err := UpdateRecord(recPath, func(r *Record) {
 		r.EndedAt = FormatTime(nowTime())
@@ -197,8 +199,12 @@ func mechanicalPhase(ctx context.Context, opts ExecOptions, recPath, briefPath s
 	if err != nil {
 		return false, 0, err
 	}
-	judgment := judgmentSet(changes, pass, state, owned)
-	if err := UpdateRecord(recPath, func(r *Record) { r.Pass = pass }); err != nil {
+	judgment, suppressed := judgmentSet(changes, pass, state, owned)
+	if err := UpdateRecord(recPath, func(r *Record) {
+		r.Pass = pass
+		r.Judgment = judgmentRecords(judgment)
+		r.Suppressed = suppressed
+	}); err != nil {
 		return false, 0, fmt.Errorf("recording mechanical pass: %w", err)
 	}
 	if len(judgment) == 0 {
@@ -243,7 +249,7 @@ func runLauncher(parent context.Context, opts ExecOptions, briefPath, logPath st
 
 	capture := &outcomeCapture{}
 	cmd := exec.CommandContext(ctx, opts.Argv[0], opts.Argv[1:]...)
-	cmd.Env = launcherEnv(originalTMUXFn(), logPath)
+	cmd.Env = launcherEnv(originalTMUXFn(), logPath, opts.RunID, opts.Server)
 	// The launcher runs in its own process group so a ceiling or a killed
 	// window stops its whole tree (a provider spawns children that would
 	// otherwise keep the output pipes open); WaitDelay bounds the wait for
@@ -269,9 +275,13 @@ func runLauncher(parent context.Context, opts ExecOptions, briefPath, logPath st
 
 // launcherEnv is the launcher's environment: the wrapper's, with $TMUX
 // restored so a bare tmux/rk/fab call in the run reaches the run's own server,
-// plus the run-log path for rk's self-log.
-func launcherEnv(originalTMUX, logPath string) []string {
-	return append(tmux.ChildEnv(originalTMUX), RunLogEnv+"="+logPath)
+// plus the run-log path for rk's self-log and the run's identity, which
+// scopes `rk notify`'s in-run dedupe.
+func launcherEnv(originalTMUX, logPath, runID, server string) []string {
+	return append(tmux.ChildEnv(originalTMUX),
+		RunLogEnv+"="+logPath,
+		RunEnv+"="+runID,
+		ServerEnv+"="+operator.ServerLabel(server))
 }
 
 // execHeader is the one diagnostic line written before the launcher starts,
