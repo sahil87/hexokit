@@ -23,10 +23,10 @@ type SpawnAgentDialogProps = {
   onClose: () => void;
 };
 
-/** The default tier — matches the backend's "empty tier = default tier" and the
- *  mockup's `Agent [ default ▾ ]`. Selecting it yields a byte-identical launcher
- *  to the shipped (tier-less) path. */
-const DEFAULT_TIER = "default";
+/** The default gig role — matches the backend's "empty role = session" and the
+ *  mockup's `Agent [ session ▾ ]`. Selecting it yields the same launcher as
+ *  sending no role at all. */
+const DEFAULT_ROLE = "session";
 
 /** The inherit option's label: the group's/workspace's preset when one is set,
  *  else the machine setting. */
@@ -47,7 +47,7 @@ function presetOptionLabel(p: FabAgentPreset): string {
  *   Riff preset — dropdown, optional (only shown when riff presets are defined)
  *   Where     — radio: new worktree (default) | this checkout
  *   Worktree  — editable name, blank = auto-named; hidden when "this checkout"
- *   Agent     — tier dropdown (built-ins ∪ repo agent.tiers), default = "default"
+ *   Agent     — role dropdown (`gig role ls`), default = "session"; hidden when gig lists none
  *   Agent preset — dropdown: inherit (labelled with the group/workspace default),
  *                  one row per fab preset, `none`; hidden when fab lists none
  *
@@ -69,8 +69,8 @@ export function SpawnAgentDialog({ server, session, onSpawned, onClose }: SpawnA
   const [riffPresets, setRiffPresets] = useState<RiffPreset[]>([]);
   const [where, setWhere] = useState<RiffWhere>("worktree");
   const [worktreeName, setWorktreeName] = useState("");
-  const [tier, setTier] = useState(DEFAULT_TIER);
-  const [tiers, setTiers] = useState<string[]>([DEFAULT_TIER]);
+  const [role, setRole] = useState(DEFAULT_ROLE);
+  const [roles, setRoles] = useState<string[]>([DEFAULT_ROLE]);
   // "" = inherit (nothing sent); any other value is an explicit pick.
   const [agentPreset, setAgentPreset] = useState("");
   const [agentPresets, setAgentPresets] = useState<FabAgentPreset[] | undefined>(undefined);
@@ -88,17 +88,15 @@ export function SpawnAgentDialog({ server, session, onSpawned, onClose }: SpawnA
     };
   }, []);
 
-  // Fetch riff presets + tiers on open — best-effort.
+  // Fetch riff presets + roles on open — best-effort.
   //
-  // The tier list is FAB-GATED at the backend (gsmu): a fab project returns the
-  // built-ins ∪ its `agent.tiers`; a non-fab repo returns `tiers: []`. We mirror
-  // the response verbatim so an empty list HIDES the Agent Tier field (a tier is
-  // inert noise in a non-fab repo — every option resolves to the same launcher).
+  // The role list is gig's (`gig role ls`): when gig is missing or fails the
+  // backend returns `roles: []`. We mirror the response verbatim so an empty
+  // list HIDES the Agent Role field (nothing to choose between).
   //
-  // The preflight-FAILURE branch is different (R5): on a rejected fetch the
-  // repo's fab-ness is unknown, so we conservatively keep the built-in default
-  // (field shown) rather than hide it — the shipped status quo, still allowing a
-  // task-only spawn.
+  // The preflight-FAILURE branch is different: on a rejected fetch gig's
+  // availability is unknown, so we keep the default role (field shown) rather
+  // than hide it, still allowing a task-only spawn.
   useEffect(() => {
     if (!server || !session) return;
     let cancelled = false;
@@ -106,7 +104,7 @@ export function SpawnAgentDialog({ server, session, onSpawned, onClose }: SpawnA
       .then((data) => {
         if (cancelled) return;
         setRiffPresets(data.riffPresets);
-        setTiers(data.tiers);
+        setRoles(data.roles);
         setAgentPresets(data.agentPresets);
         // The group card judges its stored preset against this repo-scoped list.
         rememberRepoAgentPresets(server, session, data.agentPresets);
@@ -115,7 +113,7 @@ export function SpawnAgentDialog({ server, session, onSpawned, onClose }: SpawnA
       .catch(() => {
         if (!cancelled) {
           setRiffPresets([]);
-          setTiers([DEFAULT_TIER]);
+          setRoles([DEFAULT_ROLE]);
           setAgentPresets(undefined);
           setAgentPresetInherited(undefined);
         }
@@ -145,10 +143,9 @@ export function SpawnAgentDialog({ server, session, onSpawned, onClose }: SpawnA
       // checkout, so drop it there. Commit-time finalize trims the trailing
       // separator the live transform keeps visible while typing.
       worktreeName: where === "worktree" ? finalizeSafeName(worktreeName.trim()) || undefined : undefined,
-      // The tier is sent ONLY when the Agent Tier field is shown (a fab project
-      // — non-empty tiers). When the field is hidden (non-fab repo) `tier` is
-      // omitted entirely, matching the gate: rk never sends an inert tier.
-      tier: tiers.length > 0 ? tier : undefined,
+      // The role is sent ONLY when the Agent Role field is shown (gig listed
+      // roles). When the field is hidden `role` is omitted entirely.
+      role: roles.length > 0 ? role : undefined,
       // Only an explicit pick is sent; inherit leaves the ladder to the backend.
       agentPreset: agentPresets && agentPreset ? agentPreset : undefined,
     })
@@ -166,7 +163,7 @@ export function SpawnAgentDialog({ server, session, onSpawned, onClose }: SpawnA
         setBusy(false);
         setError(err.message || "Failed to spawn agent");
       });
-  }, [busy, server, session, task, riffPreset, where, worktreeName, tier, tiers, agentPreset, agentPresets, onClose, onSpawned]);
+  }, [busy, server, session, task, riffPreset, where, worktreeName, role, roles, agentPreset, agentPresets, onClose, onSpawned]);
 
   function handleKeyDown(e: React.KeyboardEvent) {
     if (e.key === "Enter") {
@@ -276,32 +273,30 @@ export function SpawnAgentDialog({ server, session, onSpawned, onClose }: SpawnA
         </div>
       )}
 
-      {/* Agent — the fab tier the launcher resolves. Shown ONLY for a fab
-          project (non-empty, fab-gated tiers). In a non-fab repo the tier is
-          inert (every option resolves to the same DefaultLauncher), so the
-          backend returns tiers:[] and the field is hidden entirely — no label,
-          no hint, no disabled control (gsmu). */}
-      {tiers.length > 0 && (
+      {/* Agent — the gig role the launcher resolves. Shown only when gig lists
+          roles; with gig missing the backend returns roles:[] and the field is
+          hidden entirely — no label, no hint, no disabled control. */}
+      {roles.length > 0 && (
         <div className="mb-3">
-          <p className="text-xs text-text-secondary mb-1.5">Agent Tier:</p>
+          <p className="text-xs text-text-secondary mb-1.5">Agent Role:</p>
           <select
-            value={tier}
-            onChange={(e) => setTier(e.target.value)}
+            value={role}
+            onChange={(e) => setRole(e.target.value)}
             onKeyDown={handleKeyDown}
             disabled={busy}
-            aria-label="Agent tier"
+            aria-label="Agent role"
             className="w-full bg-bg-primary text-text-primary p-2 border border-border rounded outline-none disabled:opacity-50"
           >
-            {tiers.map((t) => (
-              <option key={t} value={t}>
-                {t}
+            {roles.map((r) => (
+              <option key={r} value={r}>
+                {r}
               </option>
             ))}
           </select>
         </div>
       )}
 
-      {/* Agent preset — hidden when fab lists no presets (older fab / failure). */}
+      {/* Agent preset — hidden when no presets are listed (older fab / failure). */}
       {agentPresets && (
         <div className="mb-3">
           <p className="text-xs text-text-secondary mb-1.5">Agent preset:</p>

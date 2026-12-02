@@ -198,6 +198,10 @@ export type WindowInfo = {
   /** Unix-seconds write time from the note's epoch prefix (`<epoch>:<text>`
    *  schema); absent/0 for tolerant-parse notes (text-only, no age shown). */
   noteEpoch?: number;
+  /** The tab's own agent preset, from the `@rk_win_agent_preset` window option
+   *  (a one-off pick made when the tab was spawned). Absent when unset; the
+   *  group's and the workspace's presets are separate scopes. */
+  agentPreset?: string;
   /** Generic agent-lifecycle state from the `@rk_pane_agent_state` pane option:
    *  `active` (turn in progress) | `waiting` (blocked on a human — permission
    *  prompt / question dialog) | `idle` (at rest). Empty/absent = unknown.

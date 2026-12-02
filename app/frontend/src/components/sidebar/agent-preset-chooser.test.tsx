@@ -51,7 +51,7 @@ beforeEach(() => {
   resetAgentPresetCache();
   vi.mocked(loadMachineAgentPresets).mockResolvedValue(PRESETS);
   vi.mocked(loadMachineAgentPresetInfo).mockResolvedValue({ presets: PRESETS, machineDefault: "claude" });
-  vi.mocked(getRiffPresets).mockResolvedValue({ riffPresets: [], tiers: [], agentPresets: PRESETS });
+  vi.mocked(getRiffPresets).mockResolvedValue({ riffPresets: [], roles: [], agentPresets: PRESETS });
 });
 
 afterEach(() => {
@@ -117,15 +117,15 @@ describe("AgentPresetChooser", () => {
 
   it("loads and remembers a group's repo-scoped list", async () => {
     const repoList = [{ name: "team", description: "Project preset", source: "project" }];
-    vi.mocked(getRiffPresets).mockResolvedValue({ riffPresets: [], tiers: [], agentPresets: repoList });
+    vi.mocked(getRiffPresets).mockResolvedValue({ riffPresets: [], roles: [], agentPresets: repoList });
     renderChooser({ session: "proj" });
     expect(await screen.findByRole("radio", { name: /team/ })).toBeInTheDocument();
     expect(getRiffPresets).toHaveBeenCalledWith("srv", "proj");
   });
 
   it("does not steal focus when the repo list arrives", async () => {
-    let resolveRepo!: (value: { riffPresets: []; tiers: []; agentPresets: FabAgentPreset[] }) => void;
-    const repoFlight = new Promise<{ riffPresets: []; tiers: []; agentPresets: FabAgentPreset[] }>((resolve) => {
+    let resolveRepo!: (value: { riffPresets: []; roles: []; agentPresets: FabAgentPreset[] }) => void;
+    const repoFlight = new Promise<{ riffPresets: []; roles: []; agentPresets: FabAgentPreset[] }>((resolve) => {
       resolveRepo = resolve;
     });
     vi.mocked(getRiffPresets).mockReturnValue(repoFlight);
@@ -139,7 +139,7 @@ describe("AgentPresetChooser", () => {
 
     resolveRepo({
       riffPresets: [],
-      tiers: [],
+      roles: [],
       agentPresets: [...PRESETS, { name: "team", source: "project" }],
     });
     expect(await screen.findByRole("radio", { name: /^team/ })).toBeInTheDocument();

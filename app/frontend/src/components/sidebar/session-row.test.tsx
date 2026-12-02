@@ -712,7 +712,7 @@ describe("session card agent preset", () => {
     resetAgentPresetCache();
     vi.mocked(loadMachineAgentPresets).mockResolvedValue(machineList);
     vi.mocked(loadMachineAgentPresetInfo).mockResolvedValue({ presets: machineList });
-    vi.mocked(getRiffPresets).mockResolvedValue({ riffPresets: [], tiers: [], agentPresets: machineList });
+    vi.mocked(getRiffPresets).mockResolvedValue({ riffPresets: [], roles: [], agentPresets: machineList });
   });
   afterEach(() => {
     vi.useRealTimers();
