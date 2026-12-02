@@ -1439,9 +1439,13 @@ run-kit's install *documentation* — `README.md` and `docs/site/`, the pages th
 shll.ai site extracts — MUST NOT carry per-formula `brew install sahil87/tap/…`
 install instructions, and MUST NOT reference the retired `sahil87/tap/all`
 meta-formula. Install guidance points to the centralized hexokit.com bootstrap
-(`curl -fsSL https://hexokit.com/install | sh`, subset `sh -s -- run-kit`) and,
-for sibling-tool prerequisites, `shll install <tool>` + a https://shll.ai link.
-(260720-ec6i-install-docs-policy-b, 260911-mljj-hexokit-brand-prose)
+(the bare `curl -fsSL https://hexokit.com/install | sh`, which installs the
+full toolkit; minimal subset `sh -s -- hexokit`, documented once) and, for
+sibling-tool prerequisites, `shll install <tool>` + a https://shll.ai link.
+The desktop shell's install suggestions (recover page not-installed
+`installCommand`, welcome page local hint) carry the same bare one-liner.
+(260720-ec6i-install-docs-policy-b, 260911-mljj-hexokit-brand-prose,
+261202-jb4o-install-docs-bare-one-liner)
 
 ### install-composition — Policy B (docs half) PASS
 The docs half passes: `README.md` and `docs/site/` carry **no per-formula
@@ -1459,16 +1463,20 @@ install guidance matches the wording in the conformant sibling READMEs
 
 - **`README.md`** — the Install section carries the centralized
   `curl -fsSL https://hexokit.com/install | sh` one-liner and no per-formula
-  escape hatch; the Quick-start `wt`-prereq fragment and the
-  Troubleshooting *"wt not found"* entry both point at `shll install wt` + a
-  https://shll.ai link. The Troubleshooting entry earns its place: it is
-  doc-carried install guidance, not the Policy-A binary hint.
+  escape hatch, plus the agent-CLI ordering sentence (install the agent CLI
+  first, or run `rk agent setup` after). The Troubleshooting *"wt not found"*
+  entry addresses a minimal HexoKit-only install and points at `shll install
+  wt`, the bare one-liner, and a https://shll.ai link. The Troubleshooting entry
+  earns its place: it is doc-carried install guidance, not the Policy-A binary
+  hint.
 - **`docs/site/install.md`** — the Install lead-in names the bootstrap and
-  carries the curl block (`curl -fsSL https://hexokit.com/install | sh -s --
-  run-kit` — the hexokit.com host per Policy B; the roster name is `hexokit`, and
-  `run-kit` is a legacy name shll ≥ v0.1.34 still resolves) plus the PATH sentence; the
-  Prerequisites `wt` bullet points at the full-toolkit shll.ai link + `shll
-  install wt`. The heading
+  carries the bare curl block (`curl -fsSL https://hexokit.com/install | sh` —
+  the whole toolkit, the hexokit.com host per Policy B), the PATH/alias
+  sentence, the single mention of the minimal `sh -s -- hexokit` option, and
+  the agent-CLI ordering sentence; no "then run `shll install`" step. The
+  Desktop app Linux block starts from the same bare one-liner before `rk
+  desktop install`, and the Prerequisites `wt` bullet points at the shll.ai
+  link + `shll install wt` for a minimal install. The heading
   structure is load-bearing — shll.ai extraction anchors key on it.
 - **No `sahil87/tap/all` reference** in `README.md` or `docs/site/` — the
   standard's Precedent states the meta-formula "is retired in favor of
