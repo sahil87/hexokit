@@ -210,57 +210,64 @@ Failing tests covering R1–R16 SHALL be committed first in a commit whose messa
 
 ### Functional Completeness
 
-- [ ] A-001 R1: gig settings calls go through one shared runner with argv slices, timeouts, `Dir=$HOME`, no `TMUX`/`TMUX_PANE`, stdout-only `schema: 1` decode, no cache
-- [ ] A-002 R2: refused gig writes return 400 with gig's message verbatim and trigger no further writes; successes return a fresh list plus warnings
-- [ ] A-003 R3: gig missing yields `{"installed": false}` and no exec
-- [ ] A-004 R4: every `/api/gig/*` route exists with the specified method, body, gig argv and stdin
-- [ ] A-005 R5: the window route sets/clears `@rk_win_agent_preset` with validation, membership, `none`, and SSE wake
-- [ ] A-006 R7: rename and delete repoint/clear workspace, group and tab bindings in the specified order
-- [ ] A-007 R9: the Agents tab renders the gig sections, the gig-missing line, and Dispatch independently
-- [ ] A-008 R10: the editor writes whole presets via `put`, shows Extends, gig role rows, gig model/effort options and `applies` values
-- [ ] A-009 R12: Settings preset palette actions work on gig and hide without gig
-- [ ] A-010 R13: the tab card has the line, `Agent preset…` row, clear row and the row marker
-- [ ] A-011 R15: tab set/clear works from the chooser and the palette
+- [x] A-001 R1: gig settings calls go through one shared runner with argv slices, timeouts, `Dir=$HOME`, no `TMUX`/`TMUX_PANE`, stdout-only `schema: 1` decode, no cache
+- [x] A-002 R2: refused gig writes return 400 with gig's message verbatim and trigger no further writes; successes return a fresh list plus warnings
+- [x] A-003 R3: gig missing yields `{"installed": false}` and no exec
+- [x] A-004 R4: every `/api/gig/*` route exists with the specified method, body, gig argv and stdin
+- [x] A-005 R5: the window route sets/clears `@rk_win_agent_preset` with validation, membership, `none`, and SSE wake
+- [x] A-006 R7: rename and delete repoint/clear workspace, group and tab bindings in the specified order
+- [x] A-007 R9: the Agents tab renders the gig sections, the gig-missing line, and Dispatch independently
+- [x] A-008 R10: the editor writes whole presets via `put`, shows Extends, gig role rows, gig model/effort options and `applies` values
+- [x] A-009 R12: Settings preset palette actions work on gig and hide without gig
+- [x] A-010 R13: the tab card has the line, `Agent preset…` row, clear row and the row marker
+- [x] A-011 R15: tab set/clear works from the chooser and the palette
 
 ### Behavioral Correctness
 
-- [ ] A-012 R14: the tab inherit ladder reads tab > group > workspace > gig machine default > built-in, and the machine default comes from gig
-- [ ] A-013 R6: `/api/fab-config` accepts and returns only `dispatch.*`
+- [x] A-012 R14: the tab inherit ladder reads tab > group > workspace > gig machine default > built-in, and the machine default comes from gig
+- [x] A-013 R6: `/api/fab-config` accepts and returns only `dispatch.*`
 
 ### Removal Verification
 
-- [ ] A-014 R8: no `agent_presets`, `agent.preset`, `agent.session`, `agent.workers`, `agent.profiles`, `fab agent models|presets`, leftover code remains in `fabsysconfig`, `api/fab_config.go` or the Settings frontend; `presets.go` and `settings-agent-leftovers.tsx` are deleted
-- [ ] A-015 R11: the leftover box, depth knobs, tool-default option and fab footer are gone; the removed fab routes are unregistered
+- [x] A-014 R8: no `agent_presets`, `agent.preset`, `agent.session`, `agent.workers`, `agent.profiles`, `fab agent models|presets`, leftover code remains in `fabsysconfig`, `api/fab_config.go` or the Settings frontend; `presets.go` and `settings-agent-leftovers.tsx` are deleted
+- [x] A-015 R11: the leftover box, depth knobs, tool-default option and fab footer are gone; the removed fab routes are unregistered
 
 ### Scenario Coverage
 
-- [ ] A-016 R17: tests for each Brief behavior exist — each Settings action's gig command + re-read; refused write message + no change; tab chooser set/inherit/clear; rename/delete with tab, group and workspace bindings; gig-missing states
-- [ ] A-017 R17: e2e specs stub gig at the browser and carry Proves:/Steps: comments; demo specs exist for the Agents tab and tab chooser
+- [x] A-016 R17: tests for each Brief behavior exist — each Settings action's gig command + re-read; refused write message + no change; tab chooser set/inherit/clear; rename/delete with tab, group and workspace bindings; gig-missing states
+- [x] A-017 R17: e2e specs stub gig at the browser and carry Proves:/Steps: comments; demo specs exist for the Agents tab and tab chooser
 
 ### Edge Cases & Error Handling
 
-- [ ] A-018 R7: a binding-listing failure aborts before gig runs; a mid-repoint tmux failure reports landed/failed (502)
-- [ ] A-019 R2: gig exit 2 → 500, timeout/bad JSON/schema≠1 → 502; a slow `gig models` does not block the list
-- [ ] A-020 R16: with gig missing no agent-preset line, row or palette action renders anywhere
+- [x] A-018 R7: a binding-listing failure aborts before gig runs; a mid-repoint tmux failure reports landed/failed (502)
+- [x] A-019 R2: gig exit 2 → 500, timeout/bad JSON/schema≠1 → 502; a slow `gig models` does not block the list
+- [x] A-020 R16: with gig missing no agent-preset line, row or palette action renders anywhere
 
 ### Code Quality
 
-- [ ] A-021 Pattern consistency: new code follows the naming and structure of the surrounding packages and components (SettingsSection, CardActionRow, palette builders, handler shape)
-- [ ] A-022 No unnecessary duplication: one gig exec runner shared with `internal/riff`; chooser/card components reused for tabs
-- [ ] A-023: all subprocesses use `exec.CommandContext` with argv slices and timeouts; tmux access only via `internal/tmux`
-- [ ] A-024: frontend uses type narrowing, not `as` casts, for the gig document; no client polling (SSE for tab option updates)
-- [ ] A-025: no god functions; no magic strings for gig subcommands/timeouts (named constants); comments state constraints only, no change IDs
-- [ ] A-026: tests-first commit history: a `test:` commit precedes the implementation commits
+- [x] A-021 Pattern consistency: new code follows the naming and structure of the surrounding packages and components (SettingsSection, CardActionRow, palette builders, handler shape)
+- [x] A-022 No unnecessary duplication: one gig exec runner shared with `internal/riff`; chooser/card components reused for tabs
+- [x] A-023: all subprocesses use `exec.CommandContext` with argv slices and timeouts; tmux access only via `internal/tmux`
+- [x] A-024: frontend uses type narrowing, not `as` casts, for the gig document; no client polling (SSE for tab option updates)
+- [x] A-025: no god functions; no magic strings for gig subcommands/timeouts (named constants); comments state constraints only, no change IDs
+- [x] A-026: tests-first commit history: a `test:` commit precedes the implementation commits
 
 ### Security
 
-- [ ] A-027 R2: every name, role, CLI, model, effort and description is validated before it reaches gig's argv or stdin; preset JSON is marshalled, never string-built
+- [x] A-027 R2: every name, role, CLI, model, effort and description is validated before it reaches gig's argv or stdin; preset JSON is marshalled, never string-built
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `app/backend/internal/riff/gig.go:23` (`gigBinary`) — duplicates `gigsettings.binary`; its only remaining use is `GigInstalled`'s `exec.LookPath`, which could go through the shared package so "gig" is spelled once
+- `app/backend/internal/gigsettings/client.go:172` (`decodeResult`'s inline `strings.Join(args[:min(len(args), 2)], " ")`) — re-implements `subcommand()` from `exec.go:66`
+- `app/backend/internal/riff/gig.go:82` (`fmt.Errorf("%w", exitErr)`) — a wrap that adds nothing; return `exitErr` (or `err`) directly
+- `app/frontend/src/api/client.ts:1891` (`FabAgentPreset`) — the name now describes a gig preset row; superseded in meaning by `GigPresetRow` (rename, or alias to a `Pick<GigPresetRow, …>`), so the fab prefix no longer misleads callers
 
 ## Assumptions
 
