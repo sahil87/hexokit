@@ -16,9 +16,11 @@ import { useAnchoredPopoverPos } from "./anchored-popover";
 const CHOOSER_MAX_WIDTH = 320;
 
 type AgentPresetChooserProps = {
-  kind: "Group" | "Workspace";
+  kind: "Group" | "Workspace" | "Tab";
   entityName: string;
   own?: string;
+  /** The group's own preset — the rung under a tab. */
+  group?: string;
   workspace?: string;
   server: string;
   session?: string;
@@ -35,6 +37,7 @@ export function AgentPresetChooser({
   kind,
   entityName,
   own,
+  group,
   workspace,
   server,
   session,
@@ -96,7 +99,7 @@ export function AgentPresetChooser({
     };
   }, [server, session]);
 
-  const inherited = resolveAgentPreset({ workspace, machineDefault: machine?.machineDefault });
+  const inherited = resolveAgentPreset({ group, workspace, machineDefault: machine?.machineDefault });
   const choices = useMemo(
     () => buildAgentPresetChoices({ presets, own, inherited }),
     [presets, own, inherited.name, inherited.source],

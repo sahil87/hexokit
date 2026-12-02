@@ -1,24 +1,28 @@
 import { test, expect, type Page } from "@playwright/test";
 import { openPalette } from "./_ready";
+import { stubGig } from "./_gig-stub";
 import { mockStateSocket } from "./_state-socket-mock";
 
-// Group and workspace agent presets from the command palette — `Group: Set
-// Agent Preset…`, `Group: Clear Agent Preset`, `Workspace: Set Agent Preset…`,
-// `Workspace: Clear Agent Preset`. Set opens the palette's single-select
-// chooser (one row per fab preset plus `none`) and POSTs the matching route;
-// Clear exists only while the group/workspace carries a preset; Set is hidden
-// when fab reports no presets.
+// Tab, group and workspace agent presets from the command palette — `Tab: Set
+// Agent Preset…`, `Tab: Clear Agent Preset`, `Group: Set Agent Preset…`,
+// `Group: Clear Agent Preset`, `Workspace: Set Agent Preset…`, `Workspace:
+// Clear Agent Preset`. Set opens the palette's single-select chooser (one row
+// per preset plus `none`) and POSTs the matching route; Clear exists only
+// while the entity carries a preset; every action is hidden when gig is not
+// installed. The tab actions act on the current tab.
 //
-// Shared setup: fully mocked — no tmux, no wt, no fab, no real backend.
+// Shared setup: fully mocked — no tmux, no wt, no gig, no real backend.
 // Injected via page.route: `**/api/servers` → a single server `default`
 // (carrying `agent_preset` when a test sets one); `/ws/state` (via
-// mockStateSocket) → session `dev` with one active window `@1` "main" (carrying
-// `agent_preset` when a test sets one); `**/api/fab-config` → the machine-wide
-// preset list (`installed` + `agent_presets`, omitted to model a fab that
-// cannot list presets); `**/api/riff/presets*` → the group chooser's repo-scoped
-// list; the two POST routes capture their bodies and answer `{ok:true}`; the
-// terminals mux WebSocket (`/ws/terminals`) is stubbed. Trailing `*` globs
-// because the client's withServer appends `?server=`.
+// mockStateSocket) → session `dev` with one active window `@1` "main" (the
+// session carries `agent_preset` and the window `agentPreset` when a test sets
+// them); the stateful `_gig-stub` → gig's machine-wide preset list (shipped
+// presets plus a seeded user preset `codex-review`; `installed: false` models a
+// host without gig) and the tab route, which it records; `**/api/riff/presets*`
+// → the group chooser's repo-scoped list; the group and workspace POST routes
+// capture their bodies and answer `{ok:true}`; the terminals mux WebSocket
+// (`/ws/terminals`) is stubbed. Trailing `*` globs because the client's
+// withServer appends `?server=`.
 
 const SERVER = "default";
 
@@ -32,14 +36,16 @@ type Mock = {
   groupPreset?: string;
   /** The workspace's current agent preset (servers payload), if any. */
   workspacePreset?: string;
-  /** False models a fab that cannot list presets. */
-  presets?: boolean;
+  /** The current tab's own agent preset (window payload), if any. */
+  tabPreset?: string;
+  /** False models a host without gig. */
+  gig?: boolean;
 };
 
 async function mockBackend(page: Page, mock: Mock) {
   const groupPosts: Record<string, unknown>[] = [];
   const workspacePosts: Record<string, unknown>[] = [];
-  const presets = mock.presets !== false;
+  const presets = mock.gig !== false;
 
   await page.routeWebSocket(/\/ws\/terminals/, () => {});
   await page.route("**/api/windows/*/select*", (route) =>
@@ -68,18 +74,17 @@ async function mockBackend(page: Page, mock: Mock) {
             activity: "active",
             isActiveWindow: true,
             activityTimestamp: 0,
+            ...(mock.tabPreset ? { agentPreset: mock.tabPreset } : {}),
           },
         ],
       },
     ]),
   });
-  await page.route("**/api/fab-config", (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ installed: true, ...(presets ? { agent_presets: PRESETS } : {}) }),
-    }),
-  );
+  const gig = await stubGig(page, {
+    installed: presets,
+    machineDefault: "claude",
+    userPresets: { "codex-review": { description: "Only the review role on Codex", roles: { review: { cli: "codex" } } } },
+  });
   await page.route("**/api/riff/presets*", (route) =>
     route.fulfill({
       status: 200,
@@ -95,7 +100,7 @@ async function mockBackend(page: Page, mock: Mock) {
     workspacePosts.push(route.request().postDataJSON() as Record<string, unknown>);
     await route.fulfill({ status: 200, contentType: "application/json", body: '{"ok":true}' });
   });
-  return { groupPosts: () => groupPosts, workspacePosts: () => workspacePosts };
+  return { groupPosts: () => groupPosts, workspacePosts: () => workspacePosts, tabPosts: () => gig.windowPosts };
 }
 
 async function gotoTerminal(page: Page) {
@@ -111,7 +116,7 @@ async function searchPalette(page: Page, query: string) {
 
 test.describe("Agent preset palette actions", () => {
   /**
-   * Proves: `Group: Set Agent Preset…` lists fab's presets plus `none` in a
+   * Proves: `Group: Set Agent Preset…` lists the group's presets plus `none` in a
    * chooser, and choosing one POSTs the group route with that name.
    *
    * Steps:
@@ -197,22 +202,80 @@ test.describe("Agent preset palette actions", () => {
   });
 
   /**
-   * Proves: when fab reports no presets the Set actions are hidden entirely
-   * (Clear stays, since clearing needs no fab).
+   * Proves: `Tab: Set Agent Preset…` lists the group's presets plus `none` in a
+   * chooser, and choosing one POSTs the current tab's window route with the
+   * tab's id and that name.
    *
    * Steps:
-   * 1. Mock the backend with `presets: false` and a group preset set;
-   *    gotoTerminal.
+   * 1. Mock the backend (the tab has no preset); gotoTerminal.
+   * 2. Open the palette, search `Tab: Set Agent Preset`, press Enter.
+   * 3. Assert the chooser lists claude, codex-review and none.
+   * 4. Click `codex-review`.
+   * 5. Assert exactly one POST reached the window route for `@1` with
+   *    { agent_preset: "codex-review" }.
+   */
+  test("Tab: Set Agent Preset… chooses a preset and POSTs the window route", async ({ page }) => {
+    const { tabPosts } = await mockBackend(page, {});
+    await gotoTerminal(page);
+
+    await searchPalette(page, "Tab: Set Agent Preset");
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("option", { name: /^claude/ })).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByRole("option", { name: /^none/ })).toBeVisible();
+    await page.getByRole("option", { name: /^codex-review/ }).click();
+
+    await expect.poll(() => tabPosts().length).toBe(1);
+    expect(tabPosts()[0]).toMatchObject({ windowId: "@1", body: { agent_preset: "codex-review" } });
+  });
+
+  /**
+   * Proves: `Tab: Clear Agent Preset` appears only while the current tab has a
+   * preset of its own, and running it POSTs the window route with a null name.
+   *
+   * Steps:
+   * 1. Mock the backend with the tab carrying `codex-review`; gotoTerminal.
+   * 2. Open the palette, search `Tab: Clear Agent Preset`; assert the row is
+   *    offered and press Enter.
+   * 3. Assert the window route received { agent_preset: null } for `@1`.
+   * 4. Reload against a tab with no preset of its own (the group has one);
+   *    assert the Clear row is absent while `Tab: Set Agent Preset…` remains.
+   */
+  test("Tab: Clear Agent Preset exists only when the tab has its own and POSTs null", async ({ page }) => {
+    const set = await mockBackend(page, { tabPreset: "codex-review" });
+    await gotoTerminal(page);
+
+    await searchPalette(page, "Tab: Clear Agent Preset");
+    await expect(page.getByRole("option", { name: "Tab: Clear Agent Preset" })).toBeVisible({ timeout: 5_000 });
+    await page.keyboard.press("Enter");
+    await expect.poll(() => set.tabPosts().length).toBe(1);
+    expect(set.tabPosts()[0]).toMatchObject({ windowId: "@1", body: { agent_preset: null } });
+
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await mockBackend(page, { groupPreset: "claude" });
+    await page.reload();
+    await expect(page.getByText("main").first()).toBeVisible({ timeout: 10_000 });
+    await searchPalette(page, "Agent Preset");
+    await expect(page.getByRole("option", { name: "Tab: Set Agent Preset…" })).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByRole("option", { name: "Tab: Clear Agent Preset" })).toHaveCount(0);
+  });
+
+  /**
+   * Proves: without gig every tab, group and workspace agent-preset action is
+   * hidden — Set and Clear alike — even when each entity carries a stored
+   * preset.
+   *
+   * Steps:
+   * 1. Mock the backend with gig missing and a stored preset on the tab,
+   *    group and workspace; gotoTerminal.
    * 2. Open the palette, search `Agent Preset`.
-   * 3. Assert both Set actions are absent and `Group: Clear Agent Preset` is
+   * 3. Assert no `Tab:`, `Group:` or `Workspace:` agent-preset action is
    *    offered.
    */
-  test("hides both Set actions when fab lists no presets", async ({ page }) => {
-    await mockBackend(page, { presets: false, groupPreset: "stale" });
+  test("hides every tab, group and workspace action when gig is missing", async ({ page }) => {
+    await mockBackend(page, { gig: false, tabPreset: "stale", groupPreset: "stale", workspacePreset: "stale" });
     await gotoTerminal(page);
 
     await searchPalette(page, "Agent Preset");
-    await expect(page.getByRole("option", { name: "Group: Clear Agent Preset" })).toBeVisible({ timeout: 5_000 });
-    await expect(page.getByRole("option", { name: /Set Agent Preset/ })).toHaveCount(0);
+    await expect(page.getByRole("option", { name: /^(Tab|Group|Workspace): (Set|Clear) Agent Preset/ })).toHaveCount(0);
   });
 });

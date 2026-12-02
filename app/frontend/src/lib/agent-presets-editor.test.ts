@@ -1,68 +1,43 @@
 import { describe, it, expect } from "vitest";
-import type { FabAgentPreset, FabConfigDocument, FabField, FabRole, FabRoleCell, ServerInfo } from "@/api/client";
+import type { GigPresetDefinition, GigRole, ServerInfo } from "@/api/client";
 import type { ProjectSession } from "@/types";
 import {
   MSG_NAME_CHARS,
   MSG_NAME_REQUIRED,
   MSG_NAME_RESERVED,
-  depthKnobApplies,
   duplicateName,
-  emptiesPreset,
-  inheritanceLosses,
-  looseValues,
-  presetFieldMap,
+  isReadOnlyPreset,
+  presetBody,
   presetNameError,
-  presetRoleRows,
   presetUsage,
+  roleRows,
   uniqueName,
   usageLabels,
+  withDescription,
+  withExtends,
+  withRoleField,
 } from "./agent-presets-editor";
 
-type Doc = Extract<FabConfigDocument, { installed: true }>;
-
-const cell = (override: string | null, effective = override ?? ""): FabRoleCell => ({
-  override,
-  effective,
-  source: "",
-  origin: override === null ? "default" : "system",
-  inherited: "",
-});
-
-const role = (name: string, depth: FabRole["depth"], over: Partial<FabRole> = {}): FabRole => ({
-  role: name,
-  depth,
-  tool: cell(null, "claude"),
-  model: cell(null),
-  effort: cell(null),
-  ...over,
-});
-
-const field = (value: FabField["value"], origin: FabField["origin"], extra: Partial<FabField> = {}): FabField => ({
-  value,
-  origin,
-  ...extra,
-});
-
-function doc(over: Partial<Doc> = {}): Doc {
-  return {
-    installed: true,
-    systemPath: "/home/u/.fab-kit/config.yaml",
-    tools: ["claude", "codex"],
-    fields: { "agent.session": field("claude", "default"), "agent.workers": field("claude", "default") },
-    roles: [role("default", "session"), role("doing", "workers"), role("review", "workers")],
-    modelSuggestions: {},
-    effortSuggestions: [],
-    ...over,
-  };
-}
-
-const PRESET: FabAgentPreset = {
+const DEFINITION: GigPresetDefinition = {
   name: "night-shift",
+  source: "user",
+  default: false,
   description: "Overnight",
-  source: "system",
-  workers: "codex",
-  profiles: { review: { cli: "codex", effort: "xhigh" } },
+  extends: "claude",
+  roles: { review: { cli: "codex", effort: "xhigh" }, worker: { model: "gpt-6" } },
+  applies: {
+    session: { cli: "claude", model: "opus", effort: "high" },
+    worker: { cli: "claude", model: "gpt-6", effort: "high" },
+    review: { cli: "codex", model: "gpt-5.6-sol", effort: "xhigh" },
+  },
 };
+
+const ROLES: GigRole[] = [
+  { name: "session", source: "shipped", by: [], about: "" },
+  { name: "worker", source: "shipped", by: [], about: "" },
+  { name: "review", source: "shipped", by: [], about: "" },
+  { name: "triage", source: "registered", by: ["hexokit"], about: "" },
+];
 
 describe("presetNameError", () => {
   const taken = ["claude", "night-shift"];
@@ -94,127 +69,108 @@ describe("unique names", () => {
   });
 });
 
-describe("emptiesPreset", () => {
-  const solo: FabAgentPreset = { name: "solo", description: "d", source: "system" };
-  it("is true only when an unset removes the last field", () => {
-    expect(emptiesPreset(solo, { "agent_presets.solo.description": null })).toBe(true);
-    expect(emptiesPreset(solo, { "agent_presets.solo.description": "" })).toBe(true);
-    expect(emptiesPreset(PRESET, { "agent_presets.night-shift.workers": null })).toBe(false);
-  });
-  it("counts a set in the same patch and ignores other presets' keys", () => {
-    expect(emptiesPreset(solo, { "agent_presets.solo.description": null, "agent_presets.solo.workers": "codex" })).toBe(false);
-    expect(emptiesPreset(solo, { "agent_presets.other.description": null })).toBe(false);
-  });
-});
-
-describe("presetFieldMap", () => {
-  it("flattens description, depths and role leaves", () => {
-    expect(presetFieldMap(PRESET)).toEqual({
-      description: "Overnight",
-      workers: "codex",
-      "profiles.review.cli": "codex",
-      "profiles.review.effort": "xhigh",
-    });
-  });
-});
-
 describe("usage", () => {
   const servers: ServerInfo[] = [{ name: "default", sessionCount: 1, agent_preset: "night-shift" } as ServerInfo, { name: "work", sessionCount: 0 } as ServerInfo];
   const sessions = new Map<string, ProjectSession[]>([
-    ["default", [{ name: "hexokit", agent_preset: "night-shift" } as ProjectSession, { name: "other" } as ProjectSession]],
-    ["work", [{ name: "api", agent_preset: "claude" } as ProjectSession]],
+    [
+      "default",
+      [
+        {
+          name: "hexokit",
+          agent_preset: "night-shift",
+          windows: [
+            { windowId: "@1", name: "main", agentPreset: "night-shift" },
+            { windowId: "@2", name: "side", agentPreset: "claude" },
+            { windowId: "@3", name: "plain" },
+          ],
+        } as ProjectSession,
+        { name: "other", windows: [] } as unknown as ProjectSession,
+      ],
+    ],
+    ["work", [{ name: "api", agent_preset: "claude", windows: [{ windowId: "@9", name: "srv", agentPreset: "claude" }] } as ProjectSession]],
   ]);
-  it("lists the machine default, then workspaces, then groups", () => {
+  it("lists the machine default, then workspaces, groups and tabs", () => {
     expect(usageLabels(presetUsage("night-shift", "night-shift", servers, sessions))).toEqual([
       "the machine default",
       "workspace default",
       "group hexokit",
+      "tab main",
     ]);
-    expect(usageLabels(presetUsage("claude", "", servers, sessions))).toEqual(["group api"]);
+    expect(usageLabels(presetUsage("claude", "", servers, sessions))).toEqual(["group api", "tab side", "tab srv"]);
     expect(usageLabels(presetUsage("nobody", "", servers, sessions))).toEqual([]);
   });
-});
-
-describe("depthKnobApplies", () => {
-  it("is the explicit env or system value, else claude — never a preset's", () => {
-    expect(depthKnobApplies(doc({ fields: { "agent.workers": field("codex", "system") } }), "workers")).toBe("codex");
-    expect(depthKnobApplies(doc({ fields: { "agent.workers": field("codex", "env") } }), "workers")).toBe("codex");
-    expect(depthKnobApplies(doc({ fields: { "agent.workers": field("codex", "system", { preset: "p" }) } }), "workers")).toBe("claude");
-    expect(depthKnobApplies(doc({ fields: { "agent.workers": field("codex", "default") } }), "workers")).toBe("claude");
-    expect(depthKnobApplies(doc({ fields: {} }), "session")).toBe("claude");
+  it("counts a tab-only binding as used", () => {
+    const tabOnly = new Map<string, ProjectSession[]>([["default", [{ name: "g", windows: [{ windowId: "@1", name: "t", agentPreset: "solo" }] } as ProjectSession]]]);
+    expect(usageLabels(presetUsage("solo", "", [], tabOnly))).toEqual(["tab t"]);
   });
 });
 
-describe("presetRoleRows", () => {
-  const resolved = { review: { cli: "codex", model: "gpt-5.6-sol", effort: "xhigh" }, doing: { cli: "", model: "", effort: "" } };
-  it("makes the preset's own leaves the overrides and fills the rest from fab's resolution", () => {
-    const rows = presetRoleRows(doc(), { ...PRESET, profiles: { review: { cli: "codex" } } }, resolved);
+describe("whole-preset body", () => {
+  it("presetBody is the definition's description, extends and roles — nothing else", () => {
+    expect(presetBody(DEFINITION)).toEqual({
+      description: "Overnight",
+      extends: "claude",
+      roles: { review: { cli: "codex", effort: "xhigh" }, worker: { model: "gpt-6" } },
+    });
+    expect(presetBody({ name: "x", source: "user", default: false, roles: {}, applies: {} })).toEqual({});
+  });
+
+  it("withRoleField changes exactly one field and leaves the rest of the preset untouched", () => {
+    const next = withRoleField(presetBody(DEFINITION), "review", "effort", "low");
+    expect(next).toEqual({
+      description: "Overnight",
+      extends: "claude",
+      roles: { review: { cli: "codex", effort: "low" }, worker: { model: "gpt-6" } },
+    });
+  });
+
+  it("withRoleField creates the role entry when the role was unset", () => {
+    expect(withRoleField(presetBody(DEFINITION), "quick", "cli", "kimi").roles).toMatchObject({ quick: { cli: "kimi" } });
+  });
+
+  it("withRoleField null removes the field and drops a role left with none (reset)", () => {
+    const body = withRoleField(withRoleField(presetBody(DEFINITION), "review", "effort", null), "review", "cli", null);
+    expect(body.roles).toEqual({ worker: { model: "gpt-6" } });
+    expect(withRoleField({ description: "d", roles: { worker: { cli: "codex" } } }, "worker", "cli", null)).toEqual({ description: "d" });
+  });
+
+  it("withDescription and withExtends replace just that key; an empty extends removes it", () => {
+    expect(withDescription(presetBody(DEFINITION), "New text").description).toBe("New text");
+    expect(withDescription(presetBody(DEFINITION), "New text").extends).toBe("claude");
+    expect(withExtends(presetBody(DEFINITION), "codex").extends).toBe("codex");
+    expect("extends" in withExtends(presetBody(DEFINITION), "")).toBe(false);
+  });
+
+  it("never mutates its input", () => {
+    const body = presetBody(DEFINITION);
+    withRoleField(body, "review", "cli", "kimi");
+    expect(body.roles?.review).toEqual({ cli: "codex", effort: "xhigh" });
+  });
+});
+
+describe("roleRows", () => {
+  it("follows gig's role order and pairs each field's own value with what applies", () => {
+    const rows = roleRows(ROLES, DEFINITION);
+    expect(rows.map((r) => r.role)).toEqual(["session", "worker", "review", "triage"]);
     const review = rows.find((r) => r.role === "review")!;
-    expect(review.tool).toMatchObject({ override: "codex", effective: "codex" });
-    expect(review.model).toMatchObject({ override: null, effective: "gpt-5.6-sol" });
-    expect(review.effort).toMatchObject({ override: null, effective: "xhigh" });
+    expect(review.cli).toEqual({ own: "codex", applies: "codex" });
+    expect(review.model).toEqual({ own: null, applies: "gpt-5.6-sol" });
+    expect(review.effort).toEqual({ own: "xhigh", applies: "xhigh" });
   });
-  it("falls back to the preset's depth, then the knob, for the CLI of an unresolved role", () => {
-    const rows = presetRoleRows(doc({ fields: { "agent.session": field("claude", "default"), "agent.workers": field("kimi", "system") } }), { ...PRESET, workers: "" }, resolved);
-    expect(rows.find((r) => r.role === "doing")!.tool).toMatchObject({ override: null, effective: "kimi", inherited: "kimi" });
-    const withWorkers = presetRoleRows(doc(), PRESET, undefined);
-    expect(withWorkers.find((r) => r.role === "doing")!.tool).toMatchObject({ effective: "codex", inherited: "codex" });
-    expect(withWorkers.find((r) => r.role === "doing")!.model).toMatchObject({ override: null, effective: "" });
+  it("a role gig could not resolve has no applies values", () => {
+    const triage = roleRows(ROLES, DEFINITION).find((r) => r.role === "triage")!;
+    expect(triage.cli).toEqual({ own: null, applies: "" });
+    expect(triage.model).toEqual({ own: null, applies: "" });
   });
-});
-
-describe("looseValues", () => {
-  it("lists explicit system knobs and role leaves, in plain words", () => {
-    const loose = looseValues(
-      doc({
-        fields: { "agent.session": field("codex", "system"), "agent.workers": field("claude", "default") },
-        roles: [
-          role("review", "workers", { tool: cell("codex"), effort: cell("xhigh") }),
-          role("doing", "workers"),
-        ],
-      }),
-    );
-    expect(loose).toEqual([
-      { field: "session", label: "session CLI = codex" },
-      { field: "profiles.review.cli", label: "review CLI = codex" },
-      { field: "profiles.review.effort", label: "review effort = xhigh" },
-    ]);
-  });
-  it("ignores env-origin and preset-supplied values", () => {
-    expect(
-      looseValues(
-        doc({
-          fields: { "agent.session": field("codex", "env"), "agent.workers": field("codex", "system", { preset: "p" }) },
-        }),
-      ),
-    ).toEqual([]);
+  it("lists the roles before the definition arrives with nothing set", () => {
+    expect(roleRows(ROLES, undefined).every((r) => r.cli.own === null && r.cli.applies === "")).toBe(true);
   });
 });
 
-describe("inheritanceLosses", () => {
-  const loose = [
-    { field: "profiles.review.effort", label: "review effort = low" },
-    { field: "profiles.review.cli", label: "review CLI = codex" },
-  ];
-  const presets: FabAgentPreset[] = [
-    { name: "codex-review", source: "built-in", profiles: { review: { cli: "codex" } } },
-    { name: "claude", source: "built-in", session: "claude" },
-  ];
-  const servers = [{ name: "default", agent_preset: "claude" } as ServerInfo];
-  const sessions = new Map([["default", [{ name: "hexokit", agent_preset: "codex-review" } as ProjectSession, { name: "plain" } as ProjectSession]]]);
-
-  it("names each entity with its own preset and only the loose values that preset leaves unset", () => {
-    expect(inheritanceLosses(loose, presets, servers, sessions)).toEqual([
-      { entity: "workspace default", losses: ["review effort = low", "review CLI = codex"] },
-      { entity: "group hexokit", losses: ["review effort = low"] },
-    ]);
-  });
-  it("loses everything under `none` and ignores a name fab does not list", () => {
-    const s = new Map([["default", [{ name: "a", agent_preset: "none" } as ProjectSession, { name: "b", agent_preset: "gone" } as ProjectSession]]]);
-    expect(inheritanceLosses(loose, presets, [], s)).toEqual([{ entity: "group a", losses: ["review effort = low", "review CLI = codex"] }]);
-  });
-  it("is empty when nothing has its own preset or nothing is loose", () => {
-    expect(inheritanceLosses(loose, presets, [], new Map())).toEqual([]);
-    expect(inheritanceLosses([], presets, servers, sessions)).toEqual([]);
+describe("isReadOnlyPreset", () => {
+  it("only a user preset is editable; shipped and repo presets are read-only", () => {
+    expect(isReadOnlyPreset({ name: "a", source: "user" })).toBe(false);
+    expect(isReadOnlyPreset({ name: "a", source: "shipped" })).toBe(true);
+    expect(isReadOnlyPreset({ name: "a", source: "repo" })).toBe(true);
   });
 });

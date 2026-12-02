@@ -6,7 +6,7 @@
  * preset can never be confused.
  *
  * The recording opens Settings → Agent preset… from the command palette (the
- * dropdown arrives focused), picks `codex-workers` (the list tags it
+ * dropdown arrives focused), picks `claude-codex` (the list tags it
  * `default`), picks `codex-review`, clears the preset with None, then opens the
  * spawn dialog to show the `Riff preset` field.
  *
@@ -14,9 +14,9 @@
  * testDir ./tests/demo), against the throwaway e2e rig, once per project
  * (desktop 1280x800, mobile 375x812).
  *
- * Shared setup: `/api/fab-config` is stubbed in the browser with presets
- * enabled (the stateful `_fab-config-stub` helper), so the recording never
- * touches the developer's real ~/.fab-kit/config.yaml; the riff-presets
+ * Shared setup: `/api/gig/*` and `/api/fab-config` are stubbed in the browser
+ * (the stateful `_gig-stub` and `_fab-config-stub` helpers), so the recording
+ * never touches the developer's real ~/.config/gig or ~/.fab-kit; the riff-presets
  * preflight, the state socket and the server list are stubbed too, so the
  * spawn dialog opens without tmux or a repo. The settings dialog opens through
  * the palette on both projects; the spawn dialog through the palette's
@@ -25,6 +25,7 @@
 import { test, expect, beat } from "./_demo";
 import { openPalette } from "../e2e/_ready";
 import { stubFabConfig } from "../e2e/_fab-config-stub";
+import { stubGig } from "../e2e/_gig-stub";
 import { mockStateSocket } from "../e2e/_state-socket-mock";
 
 const SERVER = "default";
@@ -37,21 +38,21 @@ test.describe("agent-preset-dropdown demo", () => {
    * Riff preset field.
    *
    * Steps:
-   * 1. Install the stateful `/api/fab-config` stub (presets on) and the
+   * 1. Install the stateful gig and fab stubs and the
    *    spawn-dialog stubs; load `/default/1`.
    * 2. Run `Settings: Agent preset…` from the palette; assert the Machine
    *    default select is focused; `beat()`.
-   * 3. Choose `codex-workers`; assert the list tags it `default`; `beat()`.
+   * 3. Choose `claude-codex`; assert the list tags it `default`; `beat()`.
    * 4. Choose `codex-review`; assert the tag moved; `beat()`.
    * 5. Choose None; assert the select is back to None; `beat()`.
    * 6. Close Settings, run `Agent: Spawn`; assert the `Riff preset (optional):`
    *    field; `beat()`.
    */
   test("the machine default dropdown and the Riff preset field", async ({ page }) => {
-    await stubFabConfig(page, {
-      systemPath: "/home/demo/.fab-kit/config.yaml",
-      presets: true,
+    await stubGig(page, {
+      userPresets: { "codex-review": { description: "Only the review role on Codex", roles: { review: { cli: "codex" } } } },
     });
+    await stubFabConfig(page, { systemPath: "/home/demo/.fab-kit/config.yaml" });
     await page.routeWebSocket(/\/ws\/terminals/, () => {});
     await page.route("**/api/servers", (route) =>
       route.fulfill({ json: [{ name: SERVER, sessionCount: 1 }] }),
@@ -101,15 +102,15 @@ test.describe("agent-preset-dropdown demo", () => {
 
     const tagged = (name: string) =>
       page.getByRole("listbox", { name: "Presets" }).getByRole("option", { name: new RegExp(`^${name}`) });
-    await preset.selectOption("codex-workers");
-    await expect(tagged("codex-workers")).toContainText("default");
-    await tagged("codex-workers").scrollIntoViewIfNeeded();
+    await preset.selectOption("claude-codex");
+    await expect(tagged("claude-codex")).toContainText("default");
+    await tagged("claude-codex").scrollIntoViewIfNeeded();
     await beat(page, 1_500);
 
     await preset.scrollIntoViewIfNeeded();
     await preset.selectOption("codex-review");
     await expect(tagged("codex-review")).toContainText("default");
-    await expect(tagged("codex-workers")).not.toContainText("default");
+    await expect(tagged("claude-codex")).not.toContainText("default");
     await beat(page, 1_500);
 
     await preset.selectOption("");

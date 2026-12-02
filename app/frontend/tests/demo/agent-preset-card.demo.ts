@@ -5,19 +5,20 @@
  *
  * Runs under `just demo agent-preset-card` on desktop and mobile. Every read
  * and write is stubbed in the browser: the state socket carries the group's
- * current preset, `/api/servers` carries the workspace's, `/api/fab-config`
+ * current preset, `/api/servers` carries the workspace's, the stateful gig stub
  * supplies the machine list and default, and both POST routes update that
  * mocked state. Mobile uses the drawer and status rails instead of hover.
  */
 import type { Page } from "@playwright/test";
 import { test, expect, beat } from "./_demo";
+import { stubGig } from "../e2e/_gig-stub";
 import { emitSessions, mockStateSocket } from "../e2e/_state-socket-mock";
 
 const SERVER = "default";
 const PRESETS = [
-  { name: "claude", description: "All roles on Claude (today's defaults)", source: "built-in" },
-  { name: "codex-review", description: "Only the review role on Codex", source: "built-in" },
-  { name: "codex-workers", description: "Pipeline workers on Codex; session on Claude", source: "built-in" },
+  { name: "claude", description: "All roles on Claude", source: "shipped" },
+  { name: "claude-codex", description: "Claude session, Codex workers", source: "shipped" },
+  { name: "codex-review", description: "Only the review role on Codex", source: "user" },
 ];
 
 function sessionsJson(groupPreset: string | undefined) {
@@ -64,7 +65,7 @@ test.describe("agent-preset-card demo", () => {
    *
    * Steps:
    * 1. Open the group card, show its machine-default line, and open the chooser.
-   * 2. Pick codex-workers and show the marker on the group row.
+   * 2. Pick claude-codex and show the marker on the group row.
    * 3. Open the workspace card, pick codex-review, and show its marker.
    * 4. Reopen the workspace chooser and pick inherit; the marker disappears.
    */
@@ -80,15 +81,10 @@ test.describe("agent-preset-card demo", () => {
         json: [{ name: SERVER, sessionCount: 1, ...(workspacePreset ? { agent_preset: workspacePreset } : {}) }],
       }),
     );
-    await page.route("**/api/fab-config", (route) =>
-      route.fulfill({
-        json: {
-          installed: true,
-          agent_presets: PRESETS,
-          fields: { "agent.preset": { value: "claude", origin: "system" } },
-        },
-      }),
-    );
+    await stubGig(page, {
+      machineDefault: "claude",
+      userPresets: { "codex-review": { description: "Only the review role on Codex", roles: { review: { cli: "codex" } } } },
+    });
     await page.route("**/api/riff/presets*", (route) =>
       route.fulfill({ json: { riff_presets: [], roles: [], agent_presets: PRESETS } }),
     );
@@ -118,12 +114,12 @@ test.describe("agent-preset-card demo", () => {
     await beat(page, 1_200);
     await card.getByTestId("row-flyout-agent-preset-action").click();
     let chooser = page.getByRole("radiogroup", { name: "Agent preset for dev" });
-    await expect(chooser.getByRole("radio", { name: /^codex-workers/ })).toBeVisible();
+    await expect(chooser.getByRole("radio", { name: /^claude-codex/ })).toBeVisible();
     await beat(page, 1_500);
-    await chooser.getByRole("radio", { name: /^codex-workers/ }).click();
-    await expect.poll(() => groupPreset).toBe("codex-workers");
+    await chooser.getByRole("radio", { name: /^claude-codex/ }).click();
+    await expect.poll(() => groupPreset).toBe("claude-codex");
     await expect(page.locator(`[data-session-row="${SERVER}:dev"]`).getByTestId("agent-preset-marker"))
-      .toHaveText("codex-workers");
+      .toHaveText("claude-codex");
     await beat(page, 1_500);
 
     card = await openCard(page, "workspace", mobile);

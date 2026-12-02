@@ -29,6 +29,7 @@ import { fire as fireScreenBreak } from "@/lib/screen-break-store";
 import { copyToClipboard } from "@/lib/clipboard";
 import { focusAgentPresetSelect } from "@/lib/agent-preset-focus";
 import { loadMachineAgentPresets } from "@/lib/agent-presets";
+import { useMachineAgentPresets } from "@/hooks/use-machine-agent-presets";
 import { requestPresetsIntent } from "@/lib/agent-presets-intent";
 import { buildPresetSettingsActions } from "@/lib/palette/agent-presets-settings";
 import { mcpEndpointUrl } from "@/lib/mcp-endpoint";
@@ -211,19 +212,27 @@ export function useGlobalPaletteActions(): PaletteAction[] {
     }),
     [openSettings],
   );
+  // The preset entries need gig: without it the Agents tab shows only the
+  // install line, so there is no select or section to open.
+  const gigPresetsAvailable = useMachineAgentPresets() !== undefined;
   // `Settings: Agent preset…` opens the Agents tab and focuses the preset
   // dropdown once the panel has loaded. It fetches nothing itself — the panel's
   // own mount fetch supplies the preset list.
-  const settingsAgentPresetEntry: PaletteAction = useMemo(
-    () => ({
-      id: "settings-agent-preset",
-      label: "Settings: Agent preset…",
-      onSelect: () => {
-        openSettings("agents");
-        focusAgentPresetSelect();
-      },
-    }),
-    [openSettings],
+  const settingsAgentPresetEntries: PaletteAction[] = useMemo(
+    () =>
+      gigPresetsAvailable
+        ? [
+            {
+              id: "settings-agent-preset",
+              label: "Settings: Agent preset…",
+              onSelect: () => {
+                openSettings("agents");
+                focusAgentPresetSelect();
+              },
+            },
+          ]
+        : [],
+    [openSettings, gigPresetsAvailable],
   );
   // The Presets section's own controls: open Settings > Agents on the section
   // (list, New form, or a named preset's Duplicate/Rename/Delete). Nothing here
@@ -236,8 +245,9 @@ export function useGlobalPaletteActions(): PaletteAction[] {
           requestPresetsIntent(intent);
         },
         load: loadMachineAgentPresets,
+        available: gigPresetsAvailable,
       }),
-    [openSettings],
+    [openSettings, gigPresetsAvailable],
   );
   const settingsAllEntry: PaletteAction = useMemo(
     () => ({
@@ -724,10 +734,10 @@ export function useGlobalPaletteActions(): PaletteAction[] {
       // formatted per platform and reflecting overrides; disabled bindings
       // (user-disabled or browser-reserved) render no hint (260730-g40a).
       withShortcutHints(
-        [...navActions, ...terminalFontActions, refreshEntry, helpEntry, shortcutsEntry, ...helpTopicActions, settingsEntry, settingsAppearanceEntry, settingsAgentsEntry, settingsAgentPresetEntry, ...settingsPresetEntries, settingsAllEntry, ...panelActions, ...cronActions, ...sidebarActions, quakeTerminalEntry, quakeTerminalTasksEntry, quakeTerminalActivityEntry, quakeTerminalCronEntry, ...(operatorCheckNowEntry ? [operatorCheckNowEntry] : []), quakeTerminalResetSizeEntry, ...(quakeMachine === "open" ? [quakeTerminalPinEntry] : []), ...(quakeMachine === "open" && quakeTerminalOpenAsTabEntry ? [quakeTerminalOpenAsTabEntry] : []), ...(operatorStartEntry ? [operatorStartEntry] : []), ...hostMenuActions, ...hostCycleActions, ...appWindowActions, ...updateActions, ...checkActions, ...maintenanceActions, ...versionActions, mcpEndpointEntry, ...openAIMCPActions, ...easterEggActions, createServerEntry],
+        [...navActions, ...terminalFontActions, refreshEntry, helpEntry, shortcutsEntry, ...helpTopicActions, settingsEntry, settingsAppearanceEntry, settingsAgentsEntry, ...settingsAgentPresetEntries, ...settingsPresetEntries, settingsAllEntry, ...panelActions, ...cronActions, ...sidebarActions, quakeTerminalEntry, quakeTerminalTasksEntry, quakeTerminalActivityEntry, quakeTerminalCronEntry, ...(operatorCheckNowEntry ? [operatorCheckNowEntry] : []), quakeTerminalResetSizeEntry, ...(quakeMachine === "open" ? [quakeTerminalPinEntry] : []), ...(quakeMachine === "open" && quakeTerminalOpenAsTabEntry ? [quakeTerminalOpenAsTabEntry] : []), ...(operatorStartEntry ? [operatorStartEntry] : []), ...hostMenuActions, ...hostCycleActions, ...appWindowActions, ...updateActions, ...checkActions, ...maintenanceActions, ...versionActions, mcpEndpointEntry, ...openAIMCPActions, ...easterEggActions, createServerEntry],
         bindingByAction,
         bindingHost.platform,
       ),
-    [navActions, terminalFontActions, refreshEntry, helpEntry, shortcutsEntry, helpTopicActions, settingsEntry, settingsAppearanceEntry, settingsAgentsEntry, settingsAgentPresetEntry, settingsPresetEntries, settingsAllEntry, panelActions, cronActions, sidebarActions, quakeTerminalEntry, quakeTerminalTasksEntry, quakeTerminalActivityEntry, quakeTerminalCronEntry, operatorCheckNowEntry, quakeTerminalResetSizeEntry, quakeMachine, quakeTerminalPinEntry, quakeTerminalOpenAsTabEntry, operatorStartEntry, hostMenuActions, hostCycleActions, appWindowActions, updateActions, checkActions, maintenanceActions, versionActions, mcpEndpointEntry, openAIMCPActions, easterEggActions, createServerEntry, bindingByAction, bindingHost],
+    [navActions, terminalFontActions, refreshEntry, helpEntry, shortcutsEntry, helpTopicActions, settingsEntry, settingsAppearanceEntry, settingsAgentsEntry, settingsAgentPresetEntries, settingsPresetEntries, settingsAllEntry, panelActions, cronActions, sidebarActions, quakeTerminalEntry, quakeTerminalTasksEntry, quakeTerminalActivityEntry, quakeTerminalCronEntry, operatorCheckNowEntry, quakeTerminalResetSizeEntry, quakeMachine, quakeTerminalPinEntry, quakeTerminalOpenAsTabEntry, operatorStartEntry, hostMenuActions, hostCycleActions, appWindowActions, updateActions, checkActions, maintenanceActions, versionActions, mcpEndpointEntry, openAIMCPActions, easterEggActions, createServerEntry, bindingByAction, bindingHost],
   );
 }

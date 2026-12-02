@@ -25,6 +25,7 @@ import type { OperatorLoopFacts } from "./registers";
 import { FAB_STATE_COLORS } from "@/components/pr-status-model";
 import { PopupTitleBar, PopupTitleBarSecondary, notchFill } from "./popup-title-bar";
 import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
+import { useAgentPresetList } from "@/hooks/use-agent-preset-list";
 import { formatDuration } from "@/lib/format";
 import type { WindowInfo } from "@/types";
 
@@ -763,6 +764,9 @@ export function WindowFlyoutContent({
   pinnedBoard,
   onKillAction,
   operator,
+  agentPresetScope,
+  agentPresetLine,
+  agentPresetRows,
 }: {
   win: WindowInfo;
   /** Open the row's combined Label picker (the card's `Change color…` row —
@@ -799,7 +803,20 @@ export function WindowFlyoutContent({
    *  last tick) — feeds the `opr` register only; undefined leaves the
    *  register's tick segment absent. */
   operator?: OperatorLoopFacts;
+  /** The (server, group) the tab's agent-preset card reads its list for. Set
+   *  with `agentPresetLine` / `agentPresetRows`, which the consumer builds from
+   *  the shared preset card components; the card shows them only while gig
+   *  lists presets, so a gig-less host renders no gap for them. */
+  agentPresetScope?: { server: string; session: string };
+  agentPresetLine?: ReactNode;
+  /** The `Agent preset…` row (and the tab's clear row), placed right after
+   *  `Change color…`. */
+  agentPresetRows?: ReactNode;
 }) {
+  const presetAvailable =
+    (useAgentPresetList(agentPresetScope?.server, agentPresetScope?.session, agentPresetScope !== undefined)?.length ?? 0) > 0;
+  const showPresetLine = presetAvailable && Boolean(agentPresetLine);
+  const showPresetRows = presetAvailable && Boolean(agentPresetRows);
   const fabParts = getFabParts(win, win.panes?.find((p) => p.isActive)?.gitBranch);
   const prSegments = getPrSegments(win);
   // The card holds no clock (the render-performance contract, same as
@@ -818,7 +835,7 @@ export function WindowFlyoutContent({
   ));
   // Drives both the body block and the action list's `flush` spacing — they
   // must agree, or the card grows a gap with nothing in it.
-  const hasBody = Boolean(fabParts || prSegments || win.note || win.monitored || win.owner === "operator");
+  const hasBody = Boolean(fabParts || prSegments || win.note || win.monitored || win.owner === "operator" || showPresetLine);
   // The fork row keeps the DOUBLE gate: a forkable window AND a wired handler.
   // Derived as a narrowed handler (not a boolean) so the ForkActionRow call
   // site type-checks structurally instead of leaning on aliased-condition
@@ -948,6 +965,7 @@ export function WindowFlyoutContent({
               )}
             </>
           )}
+          {showPresetLine && agentPresetLine}
         </>
       )}
       {/* Sectioned action rows — the card's last block, rendered for ALL
@@ -956,12 +974,13 @@ export function WindowFlyoutContent({
           (the FloatingFocusManager order). One row per action in a fixed
           change-color → fork → fix-tab-name → popout → pin → kill order
           (Change color… is the FIRST
-          action row of every tier's card). The popout slot is Open in new
+          action row of every tier's card; Agent preset… follows it). The popout slot is Open in new
           window, or — while the tab's terminal is popped out — Focus window +
           Bring back. Optional-handler idiom: a consumer
           wiring no handler renders no row. All rows stopPropagation so an
           action never selects the underlying row (the PR-link/docs idiom). */}
       {(onChangeColorAction ||
+        showPresetRows ||
         forkHandler ||
         forkWorktreeHandler ||
         fixNameHandler ||
@@ -979,6 +998,7 @@ export function WindowFlyoutContent({
               onClick={onChangeColorAction}
             />
           )}
+          {showPresetRows && agentPresetRows}
           {(forkHandler || forkWorktreeHandler) && (
             <ForkActionRows onFork={forkHandler} onForkWorktree={forkWorktreeHandler} />
           )}

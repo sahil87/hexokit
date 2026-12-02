@@ -1458,8 +1458,8 @@ export async function setSessionFlair(
 }
 
 /** Set (or clear) the group's agent preset (`@rk_ses_agent_preset`). `name` is a
- *  preset fab lists for the group's repo, or "none"; null clears. A 400 carries
- *  the reason (unknown preset, or fab too old to list presets). */
+ *  preset gig lists for the group's repo, or "none"; null clears. A 400 carries
+ *  the reason (unknown preset). */
 export async function setSessionAgentPreset(
   server: string,
   session: string,
@@ -1478,7 +1478,7 @@ export async function setSessionAgentPreset(
 }
 
 /** Set (or clear) the workspace's agent preset (`@rk_srv_agent_preset`); `name`
- *  is a preset in fab's machine-wide list, or "none"; null clears. */
+ *  is a preset in gig's machine-wide list, or "none"; null clears. */
 export async function setServerAgentPreset(
   server: string,
   name: string | null,
@@ -1488,6 +1488,25 @@ export async function setServerAgentPreset(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name: server, agent_preset: name }),
   });
+  if (!res.ok) await throwOnError(res);
+  return res.json();
+}
+
+/** Set (or clear) a tab's own agent preset (`@rk_win_agent_preset`). `name` is a
+ *  preset gig lists for the tab's group repo, or "none"; null clears. */
+export async function setWindowAgentPreset(
+  server: string,
+  windowId: string,
+  name: string | null,
+): Promise<{ ok: boolean }> {
+  const res = await fetch(
+    withServer(`/api/windows/${encodeURIComponent(windowId)}/agent-preset`, server),
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ agent_preset: name }),
+    },
+  );
   if (!res.ok) await throwOnError(res);
   return res.json();
 }
@@ -1807,7 +1826,7 @@ export async function postSettings(patch: Record<string, unknown>): Promise<void
   if (!res.ok) await throwOnError(res);
 }
 
-// --- fab-kit system config (the Settings dialog's Agents tab) ---
+// --- fab-kit system config (the Settings dialog's Agents tab: Dispatch) ---
 
 /** Provenance tier of a fab config value. `project` never occurs (the daemon
  *  runs fab from $HOME) but renders as a read-only chip if it ever does. */
@@ -1820,79 +1839,17 @@ export type FabField = {
   /** The system-tier value hidden behind an env winner. */
   systemValue?: string | number | boolean | null;
   description?: string;
-  /** The agent preset that supplied this value; such a value is never an override. */
-  preset?: string;
 };
 
-export type FabRoleCell = {
-  /** Set only when the leaf's origin is the system tier. */
-  override: string | null;
-  effective: string;
-  /** Config key the effective value comes from ("" when none). */
-  source: string;
-  origin: FabOrigin | "";
-  originDetail?: string;
-  /** What the leaf resolves to with no override ("" when the tool has no fill). */
-  inherited: string;
-  /** The system-tier value hidden behind an env winner. */
-  systemValue?: string;
-  /** The agent preset that supplied this leaf; such a leaf is never an override. */
-  preset?: string;
-};
-
-export type FabRole = {
-  role: string;
-  depth: "session" | "workers";
-  /** The role's CLI tool; the backend maps the key to fab's spelling (`cli` or `provider`). */
-  tool: FabRoleCell;
-  model: FabRoleCell;
-  effort: FabRoleCell;
-};
-
-/** One model a tool offers, as `fab agent models` reports it. */
-export type FabModelSuggestion = {
-  id: string;
-  /** Display name; absent when it equals the id. */
-  label?: string;
-  /** Efforts this model takes; absent when unknown. */
-  efforts?: string[];
-  /** The tool's own default model. */
-  default?: boolean;
-};
-
-/** One named role assignment from `fab agent presets --json`; fields the
- *  preset does not set are absent. */
-export type FabAgentPreset = {
-  name: string;
-  description?: string;
-  /** built-in | system | project | env */
-  source: string;
-  session?: string;
-  workers?: string;
-  /** role → { cli, model, effort } */
-  profiles?: Record<string, Record<string, string>>;
-};
-
+/** fab's machine config as the Dispatch section sees it: the `dispatch.*`
+ *  fields only. Agent presets, roles and CLIs belong to gig. */
 export type FabConfigDocument =
   | { installed: false }
   | {
       installed: true;
       systemPath: string;
-      tools: string[];
-      /** The presets fab can apply; absent when the installed fab cannot list
-       *  them, which hides the preset dropdown and the preset editor. */
-      agent_presets?: FabAgentPreset[];
       fields: Record<string, FabField>;
-      roles: FabRole[];
-      modelSuggestions: Record<string, FabModelSuggestion[]>;
-      effortSuggestions: string[];
-      /** Per tool, the reserved "use the tool's own default" model value:
-       *  `id` is what to write, `label` names the discovered default. A tool
-       *  fab reports none for has no entry; omitted when empty. */
-      toolDefaults?: Record<string, FabModelSuggestion>;
-      /** Per tool: whether its command carries {effort}. Omitted when empty. */
-      effortCapable?: Record<string, boolean>;
-      /** fab stderr warning lines: discovery warnings on every read, plus write warnings on a POST. */
+      /** fab stderr warning lines: on every read, plus write warnings on a POST. */
       warnings?: string[];
     };
 
@@ -1916,13 +1873,85 @@ export async function postFabConfig(
   return res.json();
 }
 
-/** What one role resolves to under a preset, per fab; empty strings when fab
- *  cannot resolve the role. */
-export type FabResolvedRole = { cli: string; model: string; effort: string };
-export type FabResolvedRoles = Record<string, FabResolvedRole>;
+// --- gig agent presets (the Settings dialog's Agents tab: Use a preset, Presets) ---
 
-async function postFabConfigOp(path: string, body: Record<string, string>): Promise<FabConfigDocument> {
-  const res = await fetch(`/api/fab-config/${path}`, {
+/** One row of `gig preset ls`. `repo` rows cannot appear from the daemon's
+ *  $HOME view but are read-only if they do. */
+export type GigPresetRow = {
+  name: string;
+  source: "shipped" | "user" | "repo" | (string & {});
+  description?: string;
+  extends?: string;
+  default: boolean;
+};
+
+/** A preset as the choosers, the spawn dialog and the palette list it. */
+export type FabAgentPreset = {
+  name: string;
+  description?: string;
+  /** shipped | user | repo — gig's source, as `gig preset ls` reports it. */
+  source: string;
+};
+
+export type GigRole = { name: string; source: string; by: string[]; about: string };
+
+export type GigCli = {
+  name: string;
+  source: string;
+  description?: string;
+  /** `effort` lists the efforts the CLI accepts; absent when it takes none. */
+  can: { run: boolean; effort?: string[]; resume: boolean; native: boolean };
+};
+
+export type GigPresetsDocument =
+  | { installed: false }
+  | {
+      installed: true;
+      presets: GigPresetRow[];
+      /** The preset gig's config.yaml names; "" when none. */
+      machine_default: string;
+      roles: GigRole[];
+      clis: GigCli[];
+      warnings?: string[];
+    };
+
+/** One role's own settings in a preset; every field is optional. */
+export type GigRoleSetting = { cli?: string; model?: string; effort?: string };
+
+/** What `gig preset put` takes (and replaces the whole preset with). */
+export type GigPresetBody = {
+  description?: string;
+  extends?: string;
+  roles?: Record<string, GigRoleSetting>;
+};
+
+/** A preset's definition plus what `gig who <role> --preset <name>` resolves
+ *  per role; a role gig could not resolve is absent from `applies`. */
+export type GigPresetDefinition = {
+  name: string;
+  source: string;
+  path?: string;
+  default: boolean;
+  description?: string;
+  extends?: string;
+  roles: Record<string, GigRoleSetting>;
+  applies: Record<string, { cli: string; model: string; effort: string }>;
+};
+
+export type GigModel = { id: string; label?: string; efforts?: string[]; default?: boolean; source?: string };
+
+export type GigCliModels = { cli: string; discovery?: string; from?: string; fetched_at?: string; models: GigModel[] };
+
+export type GigModelsDocument = { models: GigCliModels[]; warnings?: string[] };
+
+async function gigGet<T>(path: string): Promise<T> {
+  const res = await fetch(path);
+  if (!res.ok) await throwOnError(res);
+  return res.json();
+}
+
+async function gigPost(path: string, body: Record<string, unknown>): Promise<GigPresetsDocument> {
+  const res = await fetch(`/api/gig/presets/${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -1931,42 +1960,46 @@ async function postFabConfigOp(path: string, body: Record<string, string>): Prom
   return res.json();
 }
 
-/** Copy every field of a listed preset (built-in or yours) to a new name; the
- *  description, when given, replaces the copied one. A failure part-way rejects
- *  with a message naming the writes that landed. */
-export function duplicateAgentPreset(from: string, to: string, description: string): Promise<FabConfigDocument> {
-  return postFabConfigOp("presets/duplicate", { from, to, description });
+/** `gig preset ls`, `role ls` and `clis`, re-read on every call: gig's files
+ *  are the only copy. `{installed:false}` when gig is not on PATH. */
+export function getGigPresets(): Promise<GigPresetsDocument> {
+  return gigGet("/api/gig/presets");
 }
 
-/** Rename one of your presets; the machine default and every workspace and
- *  group option naming it follow the new name. */
-export function renameAgentPreset(from: string, to: string): Promise<FabConfigDocument> {
-  return postFabConfigOp("presets/rename", { from, to });
+/** One preset's definition and what applies per role. */
+export function showGigPreset(name: string): Promise<GigPresetDefinition> {
+  return gigGet(`/api/gig/presets/show?name=${encodeURIComponent(name)}`);
 }
 
-/** Delete one of your presets; the machine default and every workspace and
- *  group option naming it are cleared. */
-export function deleteAgentPreset(name: string): Promise<FabConfigDocument> {
-  return postFabConfigOp("presets/delete", { name });
+/** `gig models` — a separate read: a cold discovery can be slow. */
+export function getGigModels(): Promise<GigModelsDocument> {
+  return gigGet("/api/gig/models");
 }
 
-/** Move the loose machine-wide values into a new preset that becomes the
- *  machine default. */
-export function moveLeftoverSettings(name: string, description: string): Promise<FabConfigDocument> {
-  return postFabConfigOp("leftovers/move", { name, description });
+/** Replace the whole preset `name` (creating it when new). A refusal rejects
+ *  with gig's message. */
+export function putGigPreset(name: string, preset: GigPresetBody): Promise<GigPresetsDocument> {
+  return gigPost("put", { name, preset });
 }
 
-/** Unset the loose machine-wide values. */
-export function clearLeftoverSettings(): Promise<FabConfigDocument> {
-  return postFabConfigOp("leftovers/clear", {});
+/** Copy any preset (shipped included) to a new user preset. */
+export function duplicateGigPreset(from: string, to: string, description: string): Promise<GigPresetsDocument> {
+  return gigPost("duplicate", { from, to, description });
 }
 
-/** What each role resolves to when a tab is launched with `name`, from fab. */
-export async function resolveAgentPreset(name: string): Promise<FabResolvedRoles> {
-  const res = await fetch(`/api/fab-config/presets/resolve?name=${encodeURIComponent(name)}`);
-  if (!res.ok) await throwOnError(res);
-  const body: { roles?: FabResolvedRoles } = await res.json();
-  return body.roles ?? {};
+/** Rename a user preset; tab, group and workspace options naming it follow. */
+export function renameGigPreset(from: string, to: string): Promise<GigPresetsDocument> {
+  return gigPost("rename", { from, to });
+}
+
+/** Delete a user preset; tab, group and workspace options naming it are cleared. */
+export function deleteGigPreset(name: string): Promise<GigPresetsDocument> {
+  return gigPost("delete", { name });
+}
+
+/** Set the machine default; `null` clears it (gig's built-in applies). */
+export function setGigMachineDefault(name: string | null): Promise<GigPresetsDocument> {
+  return gigPost("use", { name });
 }
 
 // --- Theme settings ---

@@ -9,13 +9,13 @@ async function subRows(action: PaletteAction): Promise<PaletteAction[]> {
 }
 
 const PRESETS: FabAgentPreset[] = [
-  { name: "claude", description: "All on Claude", source: "built-in" },
-  { name: "night-shift", description: "Overnight", source: "system" },
+  { name: "claude", description: "All on Claude", source: "shipped" },
+  { name: "night-shift", description: "Overnight", source: "user" },
 ];
 
 function build() {
   const open = vi.fn();
-  const actions = buildPresetSettingsActions({ open, load: async () => PRESETS });
+  const actions = buildPresetSettingsActions({ open, load: async () => PRESETS, available: true });
   return { open, actions, byId: (id: string) => actions.find((a) => a.id === id)! };
 }
 
@@ -54,8 +54,23 @@ describe("buildPresetSettingsActions", () => {
     }
   });
 
-  it("offers an empty sub-step when fab lists no presets", async () => {
-    const actions = buildPresetSettingsActions({ open: vi.fn(), load: async () => undefined });
+  it("a repo-source preset is read-only: Rename and Delete never list it", async () => {
+    const actions = buildPresetSettingsActions({
+      open: vi.fn(),
+      available: true,
+      load: async () => [...PRESETS, { name: "from-repo", source: "repo" }],
+    });
+    const names = async (id: string) => (await subRows(actions.find((a) => a.id === id)!)).map((r) => r.label);
+    expect(await names("settings-duplicate-agent-preset")).toEqual(["claude", "night-shift", "from-repo"]);
+    expect(await names("settings-rename-agent-preset")).toEqual(["night-shift"]);
+  });
+
+  it("offers an empty sub-step when gig lists no presets", async () => {
+    const actions = buildPresetSettingsActions({ open: vi.fn(), load: async () => undefined, available: true });
     expect(await subRows(actions[2])).toEqual([]);
+  });
+
+  it("registers nothing when gig is not installed", () => {
+    expect(buildPresetSettingsActions({ open: vi.fn(), load: async () => undefined, available: false })).toEqual([]);
   });
 });

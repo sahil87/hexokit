@@ -22,22 +22,12 @@ type fabStub struct {
 	calls   []string
 	failOn  string
 	failMsg string
-	// presets is the stdout of `agent presets --json`; empty exits non-zero,
-	// like a fab without the verb.
-	presets string
-	// show overrides the `config show --origin --json` rows when set.
-	show string
-	// resolved is the stdout of `agent <role> --preset <name> -o yaml`, keyed
-	// "<role> <name>".
-	resolved map[string]string
 }
 
 const fabStubShow = `[
  {"key":"agent.session","value":"claude","origin":"system","origin_detail":"/home/u/.fab-kit/config.yaml","status":"effective"},
- {"key":"agent.workers","value":"claude","origin":"default","origin_detail":"","status":"effective"},
- {"key":"dispatch.mode","value":"pane","origin":"default","origin_detail":"","status":"effective"},
- {"key":"providers.claude.interactive_command","value":"claude","origin":"default","origin_detail":""},
- {"key":"providers.codex.interactive_command","value":"codex","origin":"default","origin_detail":""}
+ {"key":"dispatch.mode","value":"pane","origin":"system","origin_detail":"/home/u/.fab-kit/config.yaml","status":"effective"},
+ {"key":"dispatch.column_width","value":45,"origin":"default","origin_detail":"","status":"effective"}
 ]`
 
 func (f *fabStub) run(_ context.Context, argv ...string) ([]byte, []byte, error) {
@@ -50,19 +40,9 @@ func (f *fabStub) run(_ context.Context, argv ...string) ([]byte, []byte, error)
 	}
 	switch {
 	case joined == "config show --origin --json":
-		if f.show != "" {
-			return []byte(f.show), nil, nil
-		}
 		return []byte(fabStubShow), nil, nil
-	case len(argv) == 6 && argv[0] == "agent" && argv[2] == "--preset":
-		if out, ok := f.resolved[argv[1]+" "+argv[3]]; ok {
-			return []byte(out), nil, nil
-		}
-		return nil, []byte("no dispatch mode is available"), errors.New("exit 1")
 	case joined == "config explain --json":
 		return []byte(`[]`), nil, nil
-	case joined == "agent presets --json" && f.presets != "":
-		return []byte(f.presets), nil, nil
 	case strings.HasPrefix(joined, "config set "), strings.HasPrefix(joined, "config unset "):
 		return nil, nil, nil
 	}
@@ -75,6 +55,18 @@ func (f *fabStub) mutations() []string {
 	var out []string
 	for _, c := range f.calls {
 		if strings.HasPrefix(c, "config set ") || strings.HasPrefix(c, "config unset ") {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func (f *fabStub) agentCalls() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for _, c := range f.calls {
+		if strings.HasPrefix(c, "agent ") {
 			out = append(out, c)
 		}
 	}
@@ -96,7 +88,7 @@ func fabPost(s *Server, body string) *httptest.ResponseRecorder {
 	return rec
 }
 
-func TestGetFabConfig_returnsFreshDocument(t *testing.T) {
+func TestGetFabConfig_returnsFreshDispatchDocument(t *testing.T) {
 	stub := &fabStub{}
 	s := fabConfigServer(stub)
 	for i := 0; i < 2; i++ {
@@ -109,8 +101,16 @@ func TestGetFabConfig_returnsFreshDocument(t *testing.T) {
 		if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
 			t.Fatal(err)
 		}
-		if !doc.Installed || len(doc.Tools) != 2 || doc.Fields["agent.session"].Origin != "system" {
+		if !doc.Installed || doc.Fields["dispatch.mode"].Origin != "system" {
 			t.Errorf("document = %+v", doc)
+		}
+		if _, leaked := doc.Fields["agent.session"]; leaked {
+			t.Errorf("agent.session leaked into the document: %+v", doc.Fields)
+		}
+		for _, banned := range []string{"agent_presets", `"tools"`, `"roles"`, "modelSuggestions", "toolDefaults", "effortCapable"} {
+			if strings.Contains(rec.Body.String(), banned) {
+				t.Errorf("body mentions %s: %s", banned, rec.Body.String())
+			}
 		}
 	}
 	shows := 0
@@ -121,6 +121,9 @@ func TestGetFabConfig_returnsFreshDocument(t *testing.T) {
 	}
 	if shows != 2 {
 		t.Errorf("show calls = %d, want 2 (every GET re-reads fab)", shows)
+	}
+	if got := stub.agentCalls(); len(got) != 0 {
+		t.Errorf("fab agent was run: %v", got)
 	}
 }
 
@@ -140,12 +143,12 @@ func TestGetFabConfig_notInstalled(t *testing.T) {
 
 func TestPostFabConfig_partialMergeAndNullUnset(t *testing.T) {
 	stub := &fabStub{}
-	rec := fabPost(fabConfigServer(stub), `{"agent.workers":"codex","agent.profiles.review.model":null}`)
+	rec := fabPost(fabConfigServer(stub), `{"dispatch.mode":"headless","dispatch.column_width":null}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body.String())
 	}
 	got := stub.mutations()
-	want := []string{"config unset agent.profiles.review.model --system", "config set agent.workers codex --system"}
+	want := []string{"config unset dispatch.column_width --system", "config set dispatch.mode headless --system"}
 	if len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
 		t.Errorf("mutations = %v, want %v", got, want)
 	}
@@ -155,11 +158,15 @@ func TestPostFabConfig_partialMergeAndNullUnset(t *testing.T) {
 	}
 }
 
-func TestPostFabConfig_validationIs400WithoutExec(t *testing.T) {
+func TestPostFabConfig_everyNonDispatchKeyIs400WithoutExec(t *testing.T) {
 	for _, body := range []string{
+		`{"agent.preset":"x"}`,
+		`{"agent.session":"claude"}`,
+		`{"agent.workers":"codex"}`,
+		`{"agent.profiles.review.cli":"codex"}`,
+		`{"agent_presets.mine.description":"d"}`,
 		`{"dispatch.mode":"weird"}`,
 		`{"providers.codex.native":true}`,
-		`{"agent.workers":"bogus"}`,
 		`not json`,
 		`null`,
 	} {
@@ -168,8 +175,8 @@ func TestPostFabConfig_validationIs400WithoutExec(t *testing.T) {
 		if rec.Code != http.StatusBadRequest {
 			t.Errorf("%s: status = %d, want 400", body, rec.Code)
 		}
-		if m := stub.mutations(); len(m) != 0 {
-			t.Errorf("%s: mutations = %v, want none", body, m)
+		if len(stub.mutations()) != 0 || len(stub.agentCalls()) != 0 {
+			t.Errorf("%s: fab ran: mutations %v, agent %v", body, stub.mutations(), stub.agentCalls())
 		}
 	}
 }
@@ -191,86 +198,28 @@ func TestPostFabConfig_notInstalledIs503(t *testing.T) {
 		t.Fatal("must not run")
 		return nil, nil, nil
 	}).WithLookPath(func(string) (string, error) { return "", errors.New("missing") })
-	if rec := fabPost(s, `{"agent.workers":"codex"}`); rec.Code != http.StatusServiceUnavailable {
+	if rec := fabPost(s, `{"dispatch.mode":"pane"}`); rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("status = %d, want 503", rec.Code)
 	}
 }
 
-const fabStubPresets = `[
- {"name":"claude","description":"All roles on Claude","source":"built-in","session":"claude","workers":"claude"},
- {"name":"codex-review","description":"Only the review role on Codex","source":"built-in","profiles":{"review":{"cli":"codex"}}}
-]`
-
-func TestGetFabConfig_carriesAgentPresets(t *testing.T) {
-	s := fabConfigServer(&fabStub{presets: fabStubPresets})
-	rec := httptest.NewRecorder()
-	s.handleGetFabConfig(rec, httptest.NewRequest(http.MethodGet, "/api/fab-config", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body.String())
+// The fab agent-config routes are gone: the preset, rename, delete, resolve
+// and leftover paths no longer exist under /api/fab-config.
+func TestFabConfigAgentRoutesAreRemoved(t *testing.T) {
+	router := newTestRouter(&mockSessionFetcher{}, &mockTmuxOps{})
+	cases := []struct{ method, path string }{
+		{http.MethodGet, "/api/fab-config/presets/resolve?name=x"},
+		{http.MethodPost, "/api/fab-config/presets/duplicate"},
+		{http.MethodPost, "/api/fab-config/presets/rename"},
+		{http.MethodPost, "/api/fab-config/presets/delete"},
+		{http.MethodPost, "/api/fab-config/leftovers/move"},
+		{http.MethodPost, "/api/fab-config/leftovers/clear"},
 	}
-	var doc fabsysconfig.Document
-	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
-		t.Fatal(err)
+	for _, tc := range cases {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, strings.NewReader(`{}`)))
+		if rec.Code != http.StatusNotFound && rec.Code != http.StatusMethodNotAllowed {
+			t.Errorf("%s %s = %d, want 404/405 (route removed)", tc.method, tc.path, rec.Code)
+		}
 	}
-	if len(doc.AgentPresets) != 2 || doc.AgentPresets[1].Name != "codex-review" || doc.AgentPresets[1].Profiles["review"]["cli"] != "codex" {
-		t.Errorf("agent_presets = %+v", doc.AgentPresets)
-	}
-	if _, ok := doc.Fields["agent.preset"]; ok {
-		t.Errorf("fields[agent.preset] present while unset: %+v", doc.Fields["agent.preset"])
-	}
-}
-
-func TestGetFabConfig_olderFabHasNoAgentPresetsKey(t *testing.T) {
-	s := fabConfigServer(&fabStub{})
-	rec := httptest.NewRecorder()
-	s.handleGetFabConfig(rec, httptest.NewRequest(http.MethodGet, "/api/fab-config", nil))
-	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "agent_presets") {
-		t.Errorf("got %d %s, want 200 without agent_presets", rec.Code, rec.Body.String())
-	}
-}
-
-func TestPostFabConfig_agentPreset(t *testing.T) {
-	t.Run("a listed preset is written", func(t *testing.T) {
-		stub := &fabStub{presets: fabStubPresets}
-		rec := fabPost(fabConfigServer(stub), `{"agent.preset":"codex-review"}`)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("status = %d, body=%s", rec.Code, rec.Body.String())
-		}
-		if got := stub.mutations(); len(got) != 1 || got[0] != "config set agent.preset codex-review --system" {
-			t.Errorf("mutations = %v", got)
-		}
-	})
-	t.Run("an unknown preset is 400 without a write", func(t *testing.T) {
-		stub := &fabStub{presets: fabStubPresets}
-		rec := fabPost(fabConfigServer(stub), `{"agent.preset":"bogus"}`)
-		if rec.Code != http.StatusBadRequest {
-			t.Fatalf("status = %d, want 400; body=%s", rec.Code, rec.Body.String())
-		}
-		if !strings.Contains(rec.Body.String(), `unknown agent preset \"bogus\" (available: claude, codex-review)`) {
-			t.Errorf("body = %s", rec.Body.String())
-		}
-		if m := stub.mutations(); len(m) != 0 {
-			t.Errorf("mutations = %v, want none", m)
-		}
-	})
-	t.Run("an older fab is 400 without a write", func(t *testing.T) {
-		stub := &fabStub{}
-		rec := fabPost(fabConfigServer(stub), `{"agent.preset":"claude"}`)
-		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "not supported by the installed fab") {
-			t.Errorf("got %d %s", rec.Code, rec.Body.String())
-		}
-		if m := stub.mutations(); len(m) != 0 {
-			t.Errorf("mutations = %v, want none", m)
-		}
-	})
-	t.Run("null unsets", func(t *testing.T) {
-		stub := &fabStub{}
-		rec := fabPost(fabConfigServer(stub), `{"agent.preset":null}`)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("status = %d, body=%s", rec.Code, rec.Body.String())
-		}
-		if got := stub.mutations(); len(got) != 1 || got[0] != "config unset agent.preset --system" {
-			t.Errorf("mutations = %v", got)
-		}
-	})
 }

@@ -17,7 +17,6 @@ import (
 	"github.com/spf13/pflag"
 
 	"rk/internal/config"
-	"rk/internal/fabsysconfig"
 	"rk/internal/riff"
 	"rk/internal/settings"
 	"rk/internal/testutil"
@@ -837,7 +836,7 @@ func TestRiffPresetDeprecatedAliases(t *testing.T) {
 // agentPresetRiffRun drives runRiff against the stub-binaries fixture with an
 // explicit --agent-preset value and the preset-list/tmux seams stubbed,
 // returning the run's error plus the tmux and gig logs.
-func agentPresetRiffRun(t *testing.T, pick string, presets []fabsysconfig.AgentPreset, listErr error) (err error, tmuxLog, gigLog string) {
+func agentPresetRiffRun(t *testing.T, pick string, presets []riff.GigPreset, listErr error) (err error, tmuxLog, gigLog string) {
 	t.Helper()
 	repoRoot, tmuxLog, _ := riffTargetFixture(t)
 	gigLog = filepath.Join(filepath.Dir(tmuxLog), "gig-calls.log")
@@ -869,7 +868,7 @@ func agentPresetRiffRun(t *testing.T, pick string, presets []fabsysconfig.AgentP
 
 // gigPresetArgs returns the --preset values the fake gig was asked for, and
 // whether any call carried FAB_AGENT_PRESET.
-func presetNames(presets []fabsysconfig.AgentPreset) []string {
+func presetNames(presets []riff.GigPreset) []string {
 	names := make([]string, 0, len(presets))
 	for _, p := range presets {
 		names = append(names, p.Name)
@@ -893,11 +892,11 @@ func gigPresetArgs(t *testing.T, gigLog string) (presets []string, sawEnv bool) 
 }
 
 func TestRiffAgentPresetValidation(t *testing.T) {
-	listed := []fabsysconfig.AgentPreset{{Name: "claude"}, {Name: "codex-review"}}
+	listed := []riff.GigPreset{{Name: "claude"}, {Name: "codex-review"}}
 	cases := []struct {
 		name     string
 		pick     string
-		presets  []fabsysconfig.AgentPreset
+		presets  []riff.GigPreset
 		listErr  error
 		wantCode int
 		wantMsg  string
@@ -936,7 +935,7 @@ func TestRiffAgentPresetValidation(t *testing.T) {
 // option; an inherited name reaches gig but is never stamped; no spawn carries
 // an environment variable.
 func TestRiffAgentPresetPassThrough(t *testing.T) {
-	listed := []fabsysconfig.AgentPreset{{Name: "claude"}, {Name: "codex-review"}}
+	listed := []riff.GigPreset{{Name: "claude"}, {Name: "codex-review"}}
 
 	t.Run("explicit pick", func(t *testing.T) {
 		err, tmuxLog, gigLog := agentPresetRiffRun(t, "codex-review", listed, nil)
@@ -1030,7 +1029,7 @@ func TestRiffAgentPresetWithoutAGigListSkipsTheCheck(t *testing.T) {
 
 // none is always accepted, even when gig lists no preset by that name.
 func TestRiffAgentPresetNoneIsAlwaysAccepted(t *testing.T) {
-	err, _, gigLog := agentPresetRiffRun(t, "none", []fabsysconfig.AgentPreset{{Name: "claude"}}, nil)
+	err, _, gigLog := agentPresetRiffRun(t, "none", []riff.GigPreset{{Name: "claude"}}, nil)
 	if err != nil {
 		t.Fatalf("runRiff: %v", err)
 	}

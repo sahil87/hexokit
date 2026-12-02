@@ -1,0 +1,379 @@
+import type { Page } from "@playwright/test";
+
+// Browser-level `/api/gig/*` stub shared by the Agents-tab and agent-preset
+// e2e specs and demos. gig owns agent presets, roles, CLIs and models; the SPA
+// reaches them only through the daemon's `/api/gig/*` routes, so stubbing those
+// at `page.route` guarantees no run can ever read or write a real
+// `~/.config/gig/`. The stub is stateful and applies gig's own semantics: a put
+// replaces the whole preset, shipped presets refuse put/rename/delete, a put
+// naming an effort the CLI does not offer is refused with gig's message,
+// rename and delete move or clear the machine default like gig does, and
+// `applies` is the flattened `extends` chain over the CLI definitions' role
+// entries (what `gig who <role> --preset <name>` reports). Every write is
+// recorded on `ops`; the window preset route is stubbed too and recorded on
+// `windowPosts`. `installed: false` models a host without gig: the list is
+// `{installed:false}` and every other route fails with a 503.
+
+export type StubRoleSetting = { cli?: string; model?: string; effort?: string };
+export type StubGigPreset = {
+  description?: string;
+  extends?: string;
+  roles?: Record<string, StubRoleSetting>;
+};
+
+/** One write the stub saw: the path under `/api/gig/` and its JSON body. */
+export type GigOp = { path: string; body: Record<string, unknown> };
+/** One `POST /api/windows/<id>/agent-preset` the stub saw. */
+export type WindowPresetPost = { windowId: string; server: string | null; body: { agent_preset: string | null } };
+
+export type GigStub = {
+  ops: GigOp[];
+  windowPosts: WindowPresetPost[];
+  /** The machine default right now ("" when none). */
+  machineDefault: () => string;
+  /** A user preset's current stored definition, or undefined. */
+  userPreset: (name: string) => StubGigPreset | undefined;
+  /** Makes the next write (put/duplicate/rename/delete/use) fail like a gig
+   *  refusal: HTTP 400 `{error: message}`, nothing changed. */
+  refuseNext: (message: string) => void;
+};
+
+type CliDef = { name: string; can: { run: boolean; effort?: string[]; resume: boolean; native: boolean }; roles: Record<string, { model: string; effort?: string }> };
+
+const OFFERED = {
+  claude: ["low", "medium", "high"],
+  codex: ["low", "medium", "high", "xhigh"],
+};
+
+const CLIS: CliDef[] = [
+  {
+    name: "claude",
+    can: { run: true, effort: OFFERED.claude, resume: true, native: true },
+    roles: {
+      session: { model: "opus", effort: "high" },
+      worker: { model: "sonnet", effort: "high" },
+      review: { model: "opus", effort: "high" },
+      quick: { model: "sonnet", effort: "medium" },
+    },
+  },
+  {
+    name: "codex",
+    can: { run: true, effort: OFFERED.codex, resume: false, native: false },
+    roles: {
+      session: { model: "gpt-6-astra", effort: "high" },
+      worker: { model: "gpt-6-astra", effort: "high" },
+      review: { model: "gpt-5.6-sol", effort: "xhigh" },
+      quick: { model: "gpt-5.6-luna", effort: "low" },
+    },
+  },
+  {
+    name: "agy",
+    can: { run: true, resume: false, native: false },
+    roles: {
+      session: { model: "gemini-3.1-pro-high" },
+      worker: { model: "gemini-3.1-pro-high" },
+      review: { model: "gemini-3.1-pro-high" },
+      quick: { model: "gemini-3.6-flash-low" },
+    },
+  },
+  {
+    name: "kimi",
+    can: { run: true, resume: false, native: false },
+    roles: {
+      session: { model: "kimi-3.1-pro" },
+      worker: { model: "kimi-3.1-pro" },
+      review: { model: "kimi-3.1-pro" },
+      quick: { model: "kimi-3.1-pro" },
+    },
+  },
+];
+
+const SHIPPED_ROLES = ["session", "worker", "review", "quick"];
+
+/** Shipped presets in gig's order; read-only. */
+const SHIPPED: Array<[string, StubGigPreset]> = [
+  ["claude", { description: "Session and workers on Claude", roles: { session: { cli: "claude" }, worker: { cli: "claude" } } }],
+  ["claude-codex", { description: "Session on Claude; workers on Codex", extends: "claude", roles: { worker: { cli: "codex" } } }],
+  ["claude-kimi", { description: "Session on Claude; workers on Kimi", extends: "claude", roles: { worker: { cli: "kimi" } } }],
+  ["codex", { description: "Session and workers on Codex", roles: { session: { cli: "codex" }, worker: { cli: "codex" } } }],
+];
+
+/** Models as `gig models --json` reports them. kimi lists enough to exceed the
+ *  SPA's searchable-list threshold. */
+const MODELS = [
+  {
+    cli: "claude",
+    discovery: "cli",
+    from: "discovered",
+    models: [
+      { id: "opus", label: "Opus", efforts: OFFERED.claude, default: false, source: "discovered" },
+      { id: "sonnet", label: "Sonnet", efforts: OFFERED.claude, default: true, source: "discovered" },
+    ],
+  },
+  {
+    cli: "codex",
+    discovery: "definition",
+    from: "definition",
+    models: [
+      { id: "gpt-6-astra", label: "GPT-6 Astra", efforts: OFFERED.codex, default: true, source: "definition" },
+      { id: "gpt-5.6-sol", label: "GPT-5.6 Sol", efforts: OFFERED.codex, default: false, source: "definition" },
+      { id: "gpt-5.6-luna", label: "GPT-5.6 Luna", efforts: ["low", "medium"], default: false, source: "definition" },
+    ],
+  },
+  { cli: "agy", discovery: "definition", from: "definition", models: [{ id: "gemini-3.1-pro-high", label: "Gemini 3.1 Pro", default: true, source: "definition" }] },
+  {
+    cli: "kimi",
+    discovery: "definition",
+    from: "definition",
+    models: [
+      { id: "kimi-3.1-pro", label: "Kimi 3.1 Pro", default: true, source: "definition" },
+      ...Array.from({ length: 40 }, (_, i) => ({ id: `kimi-alias-${i + 1}`, source: "definition" })),
+    ],
+  },
+];
+
+const NOT_INSTALLED = "gig is not installed on this host";
+
+/** Installs the stub (call before `page.goto`).
+ *  - `userPresets` seeds the user presets, `machineDefault` the machine default.
+ *  - `registeredRoles` adds roles registered by a tool after the four shipped.
+ *  - `onRename` / `onDelete` let a spec move its mocked tmux options the way the
+ *    daemon does after gig accepts the operation.
+ *  - `onWindowPreset` lets a spec update its mocked window state when the tab
+ *    route is posted. */
+export async function stubGig(
+  page: Page,
+  opts: {
+    installed?: boolean;
+    userPresets?: Record<string, StubGigPreset>;
+    machineDefault?: string;
+    registeredRoles?: string[];
+    onRename?: (from: string, to: string) => void;
+    onDelete?: (name: string) => void;
+    onWindowPreset?: (post: WindowPresetPost) => void;
+  } = {},
+): Promise<GigStub> {
+  const user = new Map<string, StubGigPreset>(
+    Object.entries(opts.userPresets ?? {}).map(([name, p]) => [name, structuredClone(p)]),
+  );
+  let machineDefault = opts.machineDefault ?? "";
+  let refusal: string | null = null;
+  const roles = [...SHIPPED_ROLES, ...(opts.registeredRoles ?? [])];
+  const ops: GigOp[] = [];
+  const windowPosts: WindowPresetPost[] = [];
+
+  const shipped = (name: string) => SHIPPED.find(([n]) => n === name)?.[1];
+  const definition = (name: string): StubGigPreset | undefined => shipped(name) ?? user.get(name);
+  const isShipped = (name: string) => shipped(name) !== undefined;
+
+  /** The preset flattened through `extends`, child over parent per field. */
+  const flatten = (preset: StubGigPreset): Record<string, StubRoleSetting> => {
+    const parent = preset.extends ? definition(preset.extends) : undefined;
+    const out: Record<string, StubRoleSetting> = parent ? flatten(parent) : {};
+    for (const [role, setting] of Object.entries(preset.roles ?? {})) out[role] = { ...(out[role] ?? {}), ...setting };
+    return out;
+  };
+
+  const cliDef = (name: string) => CLIS.find((c) => c.name === name);
+
+  const resolve = (role: string, preset: StubGigPreset) => {
+    const flat = flatten(preset);
+    const own = flat[role] ?? {};
+    const cli = own.cli ?? (role !== "session" ? flat.worker?.cli : undefined) ?? "claude";
+    const def = cliDef(cli);
+    const fallback = def?.roles[role] ?? (role !== "session" ? def?.roles.worker : undefined);
+    return { cli, model: own.model ?? fallback?.model ?? "", effort: own.effort ?? fallback?.effort ?? "" };
+  };
+
+  const rows = () => [
+    ...SHIPPED.map(([name, p]) => ({ name, source: "shipped", description: p.description ?? "", ...(p.extends ? { extends: p.extends } : {}), default: machineDefault === name })),
+    ...[...user].map(([name, p]) => ({ name, source: "user", description: p.description ?? "", ...(p.extends ? { extends: p.extends } : {}), default: machineDefault === name })),
+  ];
+
+  const listDocument = (warnings: string[] = []) => ({
+    installed: true,
+    presets: rows(),
+    machine_default: machineDefault,
+    roles: roles.map((name) => ({
+      name,
+      source: SHIPPED_ROLES.includes(name) ? "shipped" : "registered",
+      by: SHIPPED_ROLES.includes(name) ? [] : ["e2e"],
+      about: "",
+    })),
+    clis: CLIS.map((c) => ({ name: c.name, source: "shipped", can: c.can })),
+    ...(warnings.length > 0 ? { warnings } : {}),
+  });
+
+  /** gig's whole-preset validation: the first refusal wins. */
+  const validate = (name: string, body: StubGigPreset): string | null => {
+    if (isShipped(name)) return `"${name}" is a shipped preset and cannot be overwritten`;
+    if (body.extends && !definition(body.extends)) return `extends: preset "${body.extends}" does not exist`;
+    const flat = flatten({ ...body, roles: body.roles });
+    for (const [role, setting] of Object.entries(body.roles ?? {})) {
+      if (!roles.includes(role)) return `roles.${role}: unknown role`;
+      if (setting.cli && !cliDef(setting.cli)) return `roles.${role}.cli: unknown CLI "${setting.cli}"`;
+      if (setting.effort) {
+        const cli = flat[role]?.cli ?? (role !== "session" ? flat.worker?.cli : undefined) ?? "claude";
+        const offered = cliDef(cli)?.can.effort;
+        if (offered && !offered.includes(setting.effort)) {
+          return `roles.${role}.effort: CLI "${cli}" does not offer effort "${setting.effort}" (offers: ${offered.join(", ")})`;
+        }
+      }
+    }
+    return null;
+  };
+
+  const fail = (route: import("@playwright/test").Route, status: number, message: string) =>
+    route.fulfill({ status, json: { error: message } });
+
+  await page.route(/\/api\/gig\//, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname.replace(/^.*\/api\/gig\//, "");
+    if (opts.installed === false) {
+      if (request.method() === "GET" && path === "presets") {
+        await route.fulfill({ json: { installed: false } });
+        return;
+      }
+      await fail(route, 503, NOT_INSTALLED);
+      return;
+    }
+
+    if (request.method() === "GET") {
+      if (path === "presets") {
+        await route.fulfill({ json: listDocument() });
+      } else if (path === "presets/show") {
+        const name = url.searchParams.get("name") ?? "";
+        const preset = definition(name);
+        if (!preset) {
+          await fail(route, 400, `preset "${name}" does not exist`);
+          return;
+        }
+        const applies = Object.fromEntries(roles.map((role) => [role, resolve(role, preset)]));
+        await route.fulfill({
+          json: {
+            name,
+            source: isShipped(name) ? "shipped" : "user",
+            default: machineDefault === name,
+            description: preset.description ?? "",
+            ...(preset.extends ? { extends: preset.extends } : {}),
+            roles: structuredClone(preset.roles ?? {}),
+            applies,
+          },
+        });
+      } else if (path === "models") {
+        await route.fulfill({ json: { models: MODELS, warnings: [] } });
+      } else {
+        await route.fallback();
+      }
+      return;
+    }
+
+    const body = (request.postDataJSON() ?? {}) as Record<string, unknown>;
+    ops.push({ path, body });
+    if (refusal !== null) {
+      const message = refusal;
+      refusal = null;
+      await fail(route, 400, message);
+      return;
+    }
+    const warnings: string[] = [];
+    if (path === "presets/put") {
+      const name = String(body.name);
+      const preset = structuredClone(body.preset ?? {}) as StubGigPreset;
+      const problem = validate(name, preset);
+      if (problem) {
+        await fail(route, 400, problem);
+        return;
+      }
+      user.set(name, preset);
+    } else if (path === "presets/duplicate") {
+      const from = String(body.from);
+      const to = String(body.to);
+      const source = definition(from);
+      if (!source) {
+        await fail(route, 400, `preset "${from}" does not exist`);
+        return;
+      }
+      if (definition(to)) {
+        await fail(route, 400, `preset "${to}" already exists`);
+        return;
+      }
+      const copy = structuredClone(source);
+      if (body.description) copy.description = String(body.description);
+      user.set(to, copy);
+    } else if (path === "presets/rename") {
+      const from = String(body.from);
+      const to = String(body.to);
+      if (isShipped(from)) {
+        await fail(route, 400, `"${from}" is a shipped preset and cannot be renamed`);
+        return;
+      }
+      const moved = user.get(from);
+      if (!moved || definition(to)) {
+        await fail(route, 400, moved ? `preset "${to}" already exists` : `preset "${from}" does not exist`);
+        return;
+      }
+      user.delete(from);
+      user.set(to, moved);
+      for (const p of user.values()) if (p.extends === from) p.extends = to;
+      if (machineDefault === from) {
+        machineDefault = to;
+        warnings.push(`machine default "${from}" repointed to "${to}"`);
+      }
+      opts.onRename?.(from, to);
+    } else if (path === "presets/delete") {
+      const name = String(body.name);
+      if (isShipped(name)) {
+        await fail(route, 400, `"${name}" is a shipped preset and cannot be removed`);
+        return;
+      }
+      if (!user.delete(name)) {
+        await fail(route, 400, `preset "${name}" does not exist`);
+        return;
+      }
+      if (machineDefault === name) {
+        machineDefault = "";
+        warnings.push(`machine default "${name}" cleared`);
+      }
+      opts.onDelete?.(name);
+    } else if (path === "presets/use") {
+      const name = body.name;
+      if (name === null) {
+        machineDefault = "";
+      } else if (typeof name === "string" && definition(name)) {
+        machineDefault = name;
+      } else {
+        await fail(route, 400, `preset "${String(name)}" does not exist`);
+        return;
+      }
+    } else {
+      await route.fallback();
+      return;
+    }
+    await route.fulfill({ json: listDocument(warnings) });
+  });
+
+  await page.route("**/api/windows/*/agent-preset*", async (route) => {
+    const url = new URL(route.request().url());
+    const windowId = decodeURIComponent(url.pathname.split("/")[3] ?? "");
+    const post: WindowPresetPost = {
+      windowId,
+      server: url.searchParams.get("server"),
+      body: route.request().postDataJSON() as { agent_preset: string | null },
+    };
+    windowPosts.push(post);
+    opts.onWindowPreset?.(post);
+    await route.fulfill({ json: { ok: true } });
+  });
+
+  return {
+    ops,
+    windowPosts,
+    machineDefault: () => machineDefault,
+    userPreset: (name) => (user.has(name) ? structuredClone(user.get(name)) : undefined),
+    refuseNext: (message) => {
+      refusal = message;
+    },
+  };
+}

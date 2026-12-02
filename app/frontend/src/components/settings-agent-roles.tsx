@@ -1,68 +1,40 @@
 import { useEffect, useId, useRef, useState } from "react";
-import type { FabModelSuggestion, FabRole, FabRoleCell } from "@/api/client";
+import type { GigCli, GigModel, GigPresetBody } from "@/api/client";
 import { TextSettingError, textSettingInputClass, useTextSettingDraft } from "@/components/text-setting-core";
-import {
-  ResetLink,
-  roleSelectBase,
-  stringValue,
-  useRowWrite,
-  type Document,
-  type Patch,
-  type Write,
-} from "@/components/settings-agents-shared";
+import { ResetLink, roleSelectBase, useRowWrite } from "@/components/settings-agents-shared";
+import { withRoleField, withoutRole, type RoleCell, type RoleRowModel } from "@/lib/agent-presets-editor";
 
 /**
- * The per-role table — role · tier · CLI · model · effort — with its model
- * lists, effort rules, tool-change behavior and stale-pin note. The table
- * writes whatever keys `RoleKeyOf` names, so one table edits either the loose
- * machine-wide `agent.profiles.<role>.*` leaves (a fab that cannot list
- * presets) or one preset's `agent_presets.<name>.profiles.<role>.*` leaves.
+ * The per-role table — role · CLI · model · effort — of one preset. Each
+ * control commits one whole-preset body (the editor's current body with that
+ * one field changed) through `write`; an unset cell shows what applies, dimmed
+ * with ↳. Model choices are the row's effective CLI's, from gig's cached list.
  */
 
-const INHERIT_FALLBACK = "tool default";
-const NO_EFFORT_TITLE = "this tool takes no effort setting";
+const INHERIT_FALLBACK = "inherit";
+const NO_EFFORT_TITLE = "this CLI takes no effort setting";
 const MODEL_TEXT_SEPARATOR = " · ";
-const DEFAULT_MODEL_MARKER = "tool default";
-// Above this many suggestions (kimi lists hundreds) the model cell is a
-// searchable list instead of a native select.
+// Above this many models (kimi lists hundreds) the model cell is a searchable
+// list instead of a native select.
 const SEARCHABLE_MODEL_THRESHOLD = 30;
-
-type RoleLeaf = "tool" | "model" | "effort";
-
-/** The config key a role's leaf is written under. The tool leaf is neutral: the
- *  backend writes it in the installed fab's spelling for the machine-wide keys,
- *  and a preset spells it `cli`. */
-export type RoleKeyOf = (role: string, leaf: RoleLeaf) => string;
-
-export const machineRoleKey: RoleKeyOf = (role, leaf) => `agent.profiles.${role}.${leaf}`;
-
-export function presetRoleKey(preset: string): RoleKeyOf {
-  return (role, leaf) => `agent_presets.${preset}.profiles.${role}.${leaf === "tool" ? "cli" : leaf}`;
-}
 
 const roleSelectClass = `${roleSelectBase} max-w-[9rem]`;
 const modelSelectClass = `${roleSelectBase} max-w-[12rem]`;
 
-/** Whether a model value is the tool's reserved "use the tool's own default"
- *  value. Only fab names it, so a tool without one recognises nothing. */
-function isToolDefault(value: string, toolDefault: FabModelSuggestion | undefined): boolean {
-  return toolDefault !== undefined && value === toolDefault.id;
-}
+// The model list's sentinel values. Inherit is "" (an empty model is never a
+// pin — gig treats it as unset); custom carries a NUL, which no model id can,
+// so neither collides with a real model.
+const MODEL_INHERIT = "";
+const MODEL_CUSTOM = "\u0000custom";
+const CUSTOM_LABEL = "Custom…";
 
-/** What a leaf's inherit option stands for — what is in effect now, or while
- *  an override is set, what clearing it would restore. A model leaf's reserved
- *  tool-default value reads like an empty one: the tool's own default applies. */
-function inheritedValue(cell: FabRoleCell, toolDefault?: FabModelSuggestion): string {
-  const value = cell.override === null ? cell.effective : cell.inherited;
-  return isToolDefault(value, toolDefault) ? INHERIT_FALLBACK : value || INHERIT_FALLBACK;
-}
+type RoleField = "cli" | "model" | "effort";
 
-function inheritedLabel(cell: FabRoleCell, toolDefault?: FabModelSuggestion): string {
-  return `↳ ${inheritedValue(cell, toolDefault)}`;
-}
+const inheritLabel = (cell: RoleCell) => `↳ ${cell.applies || INHERIT_FALLBACK}`;
 
-/** A closed-set select whose first option is "inherit" (→ null). */
-export function RoleSelect({
+/** A closed-set select whose first option is "inherit" (→ null). A saved value
+ *  the options lack stays selectable so it is never silently dropped. */
+function RoleSelect({
   label,
   cell,
   options,
@@ -71,24 +43,24 @@ export function RoleSelect({
   onChange,
 }: {
   label: string;
-  cell: FabRoleCell;
+  cell: RoleCell;
   options: string[];
   disabled: boolean;
   title?: string;
   onChange: (value: string | null) => void;
 }) {
-  const withOverride = cell.override !== null && !options.includes(cell.override) ? [...options, cell.override] : options;
+  const withOwn = cell.own !== null && !options.includes(cell.own) ? [...options, cell.own] : options;
   return (
     <select
       aria-label={label}
-      value={cell.override ?? ""}
+      value={cell.own ?? ""}
       disabled={disabled}
       title={title}
       onChange={(e) => onChange(e.target.value === "" ? null : e.target.value)}
-      className={`${roleSelectClass} ${cell.override === null ? "text-text-secondary" : ""}`}
+      className={`${roleSelectClass} ${cell.own === null ? "text-text-secondary" : ""}`}
     >
-      <option value="">{inheritedLabel(cell)}</option>
-      {withOverride.map((o) => (
+      <option value="">{inheritLabel(cell)}</option>
+      {withOwn.map((o) => (
         <option key={o} value={o}>
           {o}
         </option>
@@ -97,115 +69,65 @@ export function RoleSelect({
   );
 }
 
-// The model list's sentinel values. Inherit is "" (an empty model is never a
-// pin — the daemon treats it as unset); custom carries a NUL, which no model
-// id can, so neither collides with a real model.
-const MODEL_INHERIT = "";
-const MODEL_CUSTOM = "\u0000custom";
-const CUSTOM_LABEL = "Custom…";
-// Claude Code accepts any full model id, so an unlisted claude pin is stale
-// (it stops tracking newer models), not invalid.
-const CLAUDE_TOOL = "claude";
-
-/** The model list in its fixed order — inherit, the tool's own default, the
- *  tool's suggestions, the saved override when the tool doesn't offer it, then
- *  free text. Renderers map over this, so the order and what each kind commits
- *  stay put when the control changes shape. A suggestion's `value` is its id,
- *  `name` its display name, and `label` the one-line text a native option
- *  shows. */
+/** The model list in its fixed order — inherit, the CLI's models, the saved
+ *  value when the CLI doesn't offer it, then free text. Renderers map over
+ *  this, so the order and what each kind commits stay put when the control
+ *  changes shape. A model's `value` is its id, `name` its display name, and
+ *  `label` the one-line text a native option shows. */
 type ModelOption =
   | { kind: "inherit"; value: typeof MODEL_INHERIT; label: string }
-  | { kind: "toolDefault"; value: string; label: string }
-  | { kind: "suggestion"; value: string; name: string; label: string; isDefault: boolean }
+  | { kind: "model"; value: string; name: string; label: string }
   | { kind: "stale"; value: string; label: string }
   | { kind: "custom"; value: typeof MODEL_CUSTOM; label: string };
 
-function suggestionOption(s: FabModelSuggestion): ModelOption {
-  const name = s.label || s.id;
-  const isDefault = s.default === true;
-  const text = name === s.id ? s.id : `${name}${MODEL_TEXT_SEPARATOR}${s.id}`;
-  return {
-    kind: "suggestion",
-    value: s.id,
-    name,
-    label: isDefault ? `${text}${MODEL_TEXT_SEPARATOR}${DEFAULT_MODEL_MARKER}` : text,
-    isDefault,
-  };
+function modelOption(m: GigModel): ModelOption {
+  const name = m.label || m.id;
+  return { kind: "model", value: m.id, name, label: name === m.id ? m.id : `${name}${MODEL_TEXT_SEPARATOR}${m.id}` };
 }
 
-function offersModel(suggestions: FabModelSuggestion[], id: string): boolean {
-  return suggestions.some((s) => s.id === id);
-}
-
-function modelOptions(
-  cell: FabRoleCell,
-  suggestions: FabModelSuggestion[],
-  toolDefault: FabModelSuggestion | undefined,
-): ModelOption[] {
+function modelOptions(cell: RoleCell, models: readonly GigModel[]): ModelOption[] {
   const options: ModelOption[] = [
-    { kind: "inherit", value: MODEL_INHERIT, label: `↳ inherit (${inheritedValue(cell, toolDefault)})` },
+    { kind: "inherit", value: MODEL_INHERIT, label: `↳ inherit${cell.applies ? ` (${cell.applies})` : ""}` },
+    ...models.map(modelOption),
   ];
-  if (toolDefault) {
-    options.push({ kind: "toolDefault", value: toolDefault.id, label: `↳ ${toolDefault.label || toolDefault.id}` });
-  }
-  options.push(...suggestions.map(suggestionOption));
-  if (cell.override !== null && !offersModel(suggestions, cell.override) && !isToolDefault(cell.override, toolDefault)) {
-    // An empty list says nothing about what the tool offers.
-    const label = suggestions.length > 0 ? `${cell.override} (not offered)` : cell.override;
-    options.push({ kind: "stale", value: cell.override, label });
+  if (cell.own !== null && !models.some((m) => m.id === cell.own)) {
+    // An empty list says nothing about what the CLI offers.
+    const label = models.length > 0 ? `${cell.own} (not offered)` : cell.own;
+    options.push({ kind: "stale", value: cell.own, label });
   }
   options.push({ kind: "custom", value: MODEL_CUSTOM, label: CUSTOM_LABEL });
   return options;
 }
 
-/** A pin the tool doesn't offer: the override is not an id in the list fab
- *  discovered for the role's tool (the kit's fills when discovery is
- *  unavailable), nor the tool's reserved default value. An empty list flags
- *  nothing. */
-function isStalePin(
-  cell: FabRoleCell,
-  suggestions: FabModelSuggestion[],
-  toolDefault: FabModelSuggestion | undefined,
-): boolean {
-  return (
-    cell.override !== null &&
-    suggestions.length > 0 &&
-    !offersModel(suggestions, cell.override) &&
-    !isToolDefault(cell.override, toolDefault)
-  );
-}
-
-/** The closed searchable control's text: a suggestion's display name, else the
+/** The closed searchable control's text: a model's display name, else the
  *  option's own label. */
 function optionName(o: ModelOption): string {
-  return o.kind === "suggestion" ? o.name : o.label;
+  return o.kind === "model" ? o.name : o.label;
 }
 
-/** Whether an option survives the filter. Inherit, the tool default and
- *  Custom… always do — they are the commit paths a filter must never strand. */
+/** Whether an option survives the filter. Inherit and Custom… always do — they
+ *  are the commit paths a filter must never strand. */
 function matchesModelFilter(o: ModelOption, query: string): boolean {
-  if (o.kind === "inherit" || o.kind === "toolDefault" || o.kind === "custom") return true;
+  if (o.kind === "inherit" || o.kind === "custom") return true;
   const q = query.trim().toLowerCase();
   return o.value.toLowerCase().includes(q) || optionName(o).toLowerCase().includes(q);
 }
 
 /** Free-text model entry: Enter/blur commit (blank unsets), and the cell goes
  *  back to the list on a successful commit, an unchanged draft, or Escape. A
- *  failed commit keeps the draft and shows fab's message. */
+ *  failed commit keeps the draft and shows gig's message. */
 function CustomModelInput({
   role,
   cell,
-  toolDefault,
   commit,
   onDone,
 }: {
   role: string;
-  cell: FabRoleCell;
-  toolDefault: FabModelSuggestion | undefined;
+  cell: RoleCell;
   commit: (value: string | null) => Promise<void>;
   onDone: () => void;
 }) {
-  const value = cell.override ?? "";
+  const value = cell.own ?? "";
   const inputRef = useRef<HTMLInputElement>(null);
   // Unmounting a focused input can fire blur; once leaving, that blur must not
   // commit the discarded draft.
@@ -233,7 +155,7 @@ function CustomModelInput({
         type="text"
         aria-label={`${role} model`}
         value={draft}
-        placeholder={inheritedLabel(cell, toolDefault)}
+        placeholder={inheritLabel(cell)}
         onChange={onChange}
         onBlur={finish}
         onKeyDown={(e) => {
@@ -265,7 +187,7 @@ function SearchableModelList({
   onChoose,
 }: {
   role: string;
-  cell: FabRoleCell;
+  cell: RoleCell;
   options: ModelOption[];
   busy: boolean;
   onChoose: (value: string) => void;
@@ -279,7 +201,7 @@ function SearchableModelList({
   const refocusTrigger = useRef(false);
   const listId = useId();
 
-  const current = options.find((o) => o.value === (cell.override ?? MODEL_INHERIT));
+  const current = options.find((o) => o.value === (cell.own ?? MODEL_INHERIT));
   const visible = options.filter((o) => matchesModelFilter(o, query));
   const optionId = (i: number) => `${listId}-option-${i}`;
 
@@ -315,7 +237,7 @@ function SearchableModelList({
     setQuery(value);
     // Enter after typing should land on a match, not on the always-present inherit.
     const next = options.filter((o) => matchesModelFilter(o, value));
-    setActive(Math.max(0, next.findIndex((o) => o.kind === "suggestion" || o.kind === "stale")));
+    setActive(Math.max(0, next.findIndex((o) => o.kind === "model" || o.kind === "stale")));
   };
 
   if (!open) {
@@ -329,10 +251,10 @@ function SearchableModelList({
         disabled={busy}
         onClick={openList}
         className={`${modelSelectClass} inline-flex items-center gap-1 text-left disabled:opacity-40 ${
-          cell.override === null ? "text-text-secondary" : ""
+          cell.own === null ? "text-text-secondary" : ""
         }`}
       >
-        <span className="flex-1 min-w-0 truncate">{current ? optionName(current) : (cell.override ?? "")}</span>
+        <span className="flex-1 min-w-0 truncate">{current ? optionName(current) : (cell.own ?? "")}</span>
         <span aria-hidden="true">▾</span>
       </button>
     );
@@ -397,11 +319,8 @@ function SearchableModelList({
             }`}
           >
             <span className="truncate">{optionName(o)}</span>
-            {o.kind === "suggestion" && o.name !== o.value && (
+            {o.kind === "model" && o.name !== o.value && (
               <span className="text-[10px] text-text-secondary/70 truncate">{o.value}</span>
-            )}
-            {o.kind === "suggestion" && o.isDefault && (
-              <span className="text-[10px] text-text-secondary/70 flex-none">{DEFAULT_MODEL_MARKER}</span>
             )}
           </div>
         ))}
@@ -413,16 +332,14 @@ function SearchableModelList({
 function RoleModelCell({
   role,
   cell,
-  suggestions,
-  toolDefault,
+  models,
   busy,
   pick,
   commit,
 }: {
   role: string;
-  cell: FabRoleCell;
-  suggestions: FabModelSuggestion[];
-  toolDefault: FabModelSuggestion | undefined;
+  cell: RoleCell;
+  models: readonly GigModel[];
   busy: boolean;
   /** List pick — goes through the row's write state. */
   pick: (value: string | null) => void;
@@ -431,22 +348,14 @@ function RoleModelCell({
 }) {
   const [custom, setCustom] = useState(false);
   if (custom) {
-    return (
-      <CustomModelInput
-        role={role}
-        cell={cell}
-        toolDefault={toolDefault}
-        commit={commit}
-        onDone={() => setCustom(false)}
-      />
-    );
+    return <CustomModelInput role={role} cell={cell} commit={commit} onDone={() => setCustom(false)} />;
   }
-  const options = modelOptions(cell, suggestions, toolDefault);
+  const options = modelOptions(cell, models);
   const choose = (v: string) => {
     if (v === MODEL_CUSTOM) setCustom(true);
     else pick(v === MODEL_INHERIT ? null : v);
   };
-  if (suggestions.length > SEARCHABLE_MODEL_THRESHOLD) {
+  if (models.length > SEARCHABLE_MODEL_THRESHOLD) {
     return <SearchableModelList role={role} cell={cell} options={options} busy={busy} onChoose={choose} />;
   }
   // A native select lists every option whatever is selected — unlike a
@@ -454,10 +363,10 @@ function RoleModelCell({
   return (
     <select
       aria-label={`${role} model`}
-      value={cell.override ?? MODEL_INHERIT}
+      value={cell.own ?? MODEL_INHERIT}
       disabled={busy}
       onChange={(e) => choose(e.target.value)}
-      className={`${modelSelectClass} ${cell.override === null ? "text-text-secondary" : ""}`}
+      className={`${modelSelectClass} ${cell.own === null ? "text-text-secondary" : ""}`}
     >
       {options.map((o) => (
         <option key={`${o.kind}:${o.value}`} value={o.value}>
@@ -468,255 +377,109 @@ function RoleModelCell({
   );
 }
 
-/** A pin the role's tool doesn't offer (per the list fab discovered, not the
- *  kit's fills), with a one-click way back to inheriting. */
-function StaleModelNote({
-  role,
-  tool,
-  cell,
-  toolDefault,
-  busy,
-  onInherit,
-}: {
-  role: string;
-  tool: string;
-  cell: FabRoleCell;
-  toolDefault: FabModelSuggestion | undefined;
-  busy: boolean;
-  onInherit: () => void;
-}) {
-  const inherited = inheritedValue(cell, toolDefault);
-  const action = (
-    <button
-      type="button"
-      aria-label={`Inherit ${inherited} for ${role} model`}
-      disabled={busy}
-      onClick={onInherit}
-      className="text-accent hover:underline disabled:opacity-40"
-    >
-      inherit <code>{inherited}</code>
-    </button>
-  );
-  return (
-    <p data-testid={`stale-model-${role}`} className="text-[10px] text-signal-yellow leading-relaxed">
-      pinned to <code>{cell.override}</code>
-      {tool === CLAUDE_TOOL ? (
-        <>, not in the list — {action} to track the latest</>
-      ) : (
-        <>
-          , which <code>{tool}</code> doesn&apos;t offer — {action} instead?
-        </>
-      )}
-    </p>
-  );
-}
-
-/** Whether a tool's command carries {effort}. A tool the daemon didn't
- *  classify counts as capable, so missing data never locks the select. */
-function takesEffort(effortCapable: Record<string, boolean> | undefined, tool: string): boolean {
-  return effortCapable?.[tool] !== false;
-}
-
-/** The efforts a tool's models take: the union across its suggestions in
- *  first-seen order. Empty when no suggestion reports any. */
-function toolEfforts(suggestions: FabModelSuggestion[]): string[] {
-  return [...new Set(suggestions.flatMap((s) => s.efforts ?? []))];
-}
-
-/** A row's effort options: the effective model's own efforts when known (the
- *  tool's default model when none is set or the tool default is), else the
- *  tool's set, else the global list. */
-function modelEfforts(
-  role: FabRole,
-  suggestions: FabModelSuggestion[],
-  toolDefault: FabModelSuggestion | undefined,
-  fallback: string[],
-): string[] {
-  const effective = role.model.effective;
-  const usesToolDefault = effective === "" || isToolDefault(effective, toolDefault);
-  if (usesToolDefault && toolDefault?.efforts && toolDefault.efforts.length > 0) return toolDefault.efforts;
-  const model = usesToolDefault
-    ? suggestions.find((s) => s.default === true)
-    : suggestions.find((s) => s.id === effective);
-  if (model?.efforts && model.efforts.length > 0) return model.efforts;
-  const tool = toolEfforts(suggestions);
-  return tool.length > 0 ? tool : fallback;
-}
-
-/** One POST for a tool change: a model or effort override the new tool doesn't
- *  offer is unset with it, so no cross-tool pair (`claude --model gpt-…`) is
- *  ever left behind. A write that keeps the same effective tool touches only
- *  the tool key — the overrides were already chosen for that tool. */
-export function toolChangePatch(
-  role: FabRole,
-  next: string | null,
-  depthTool: string,
-  modelSuggestions: Record<string, FabModelSuggestion[]>,
-  toolDefaults: Record<string, FabModelSuggestion> | undefined,
-  fallbackEfforts: string[],
-  effortCapable: Record<string, boolean> | undefined,
-  keyOf: RoleKeyOf,
-): Patch {
-  const patch: Patch = { [keyOf(role.role, "tool")]: next };
-  const nextTool = next ?? depthTool;
-  if (nextTool === role.tool.effective) return patch;
-  const suggestions = modelSuggestions[nextTool] ?? [];
-  const toolDefault = toolDefaults?.[nextTool];
-  const model = role.model.override;
-  if (model === null || !(offersModel(suggestions, model) || isToolDefault(model, toolDefault))) {
-    patch[keyOf(role.role, "model")] = null;
-  }
-  const nextEfforts = [...new Set([...toolEfforts(suggestions), ...(toolDefault?.efforts ?? [])])];
-  const efforts = nextEfforts.length > 0 ? nextEfforts : fallbackEfforts;
-  const effort = role.effort.override;
-  if (effort === null || !efforts.includes(effort) || !takesEffort(effortCapable, nextTool)) {
-    patch[keyOf(role.role, "effort")] = null;
-  }
-  return patch;
+/** The efforts a row can pick: the efforts of the model the preset itself pins
+ *  (when the CLI's list has them), else the CLI's own. An unknown effective
+ *  CLI (its `applies` not read yet) never locks the select. */
+function effortChoices(
+  effectiveCli: GigCli | undefined,
+  models: readonly GigModel[],
+  ownModel: string | null,
+): { options: string[]; takesEffort: boolean } {
+  if (!effectiveCli) return { options: [], takesEffort: true };
+  const pinned = ownModel === null ? undefined : models.find((m) => m.id === ownModel);
+  if (pinned?.efforts && pinned.efforts.length > 0) return { options: pinned.efforts, takesEffort: true };
+  const options = effectiveCli.can.effort ?? [];
+  return { options, takesEffort: options.length > 0 };
 }
 
 function RoleRow({
-  role,
-  tools,
-  depthTool,
-  modelSuggestions,
-  toolDefaults,
-  efforts,
-  effortCapable,
+  row,
+  clis,
+  modelsByCli,
+  body,
   write,
-  keyOf,
-  readOnly,
+  disabled,
 }: {
-  role: FabRole;
-  tools: string[];
-  /** The depth knob's tool — what the row resolves to with no tool override. */
-  depthTool: string;
-  modelSuggestions: Record<string, FabModelSuggestion[]>;
-  toolDefaults: Record<string, FabModelSuggestion> | undefined;
-  efforts: string[];
-  effortCapable: Record<string, boolean> | undefined;
-  write: Write;
-  keyOf: RoleKeyOf;
-  /** Every control disabled, no reset link: a built-in preset. */
-  readOnly: boolean;
+  row: RoleRowModel;
+  clis: readonly GigCli[];
+  modelsByCli: ReadonlyMap<string, readonly GigModel[]>;
+  /** The preset's current whole body — what each change edits and re-sends. */
+  body: GigPresetBody;
+  write: (body: GigPresetBody) => Promise<void>;
+  /** Every control disabled, no reset link: a shipped preset or an unloaded definition. */
+  disabled: boolean;
 }) {
   const { error, run, busy: writing } = useRowWrite(write);
-  const busy = writing || readOnly;
-  const suggestions = modelSuggestions[role.tool.effective] ?? [];
-  const toolDefault = toolDefaults?.[role.tool.effective];
-  const effortOK = takesEffort(effortCapable, role.tool.effective);
-  const inheritModel = () => void run({ [keyOf(role.role, "model")]: null });
-  // A saved value shadowed by an env var still counts: reset is the only way
-  // to clear it from here.
-  const overridden = [role.tool, role.model, role.effort].some(
-    (cell) => cell.override !== null || cell.systemValue !== undefined,
-  );
+  const busy = writing || disabled;
+  const effectiveName = row.cli.own ?? row.cli.applies;
+  const effectiveCli = clis.find((c) => c.name === effectiveName);
+  const models = modelsByCli.get(effectiveName) ?? [];
+  const { options: efforts, takesEffort } = effortChoices(effectiveCli, models, row.model.own);
+  const change = (field: RoleField) => (value: string | null) => void run(withRoleField(body, row.role, field, value));
+  const overridden = row.cli.own !== null || row.model.own !== null || row.effort.own !== null;
   return (
     <>
-      <tr data-testid={`role-row-${role.role}`} className="border-b border-border/40 align-top">
-        <td className="py-1.5 pr-2 text-text-primary">{role.role}</td>
-        <td className="py-1.5 pr-2 text-text-secondary">{role.depth}</td>
+      <tr data-testid={`role-row-${row.role}`} className="border-b border-border/40 align-top">
+        <td className="py-1.5 pr-2 text-text-primary">{row.role}</td>
         <td className="py-1.5 pr-2">
-          <span className="inline-flex items-center gap-1">
-            <RoleSelect
-              label={`${role.role} CLI`}
-              cell={role.tool}
-              options={tools}
-              disabled={busy}
-              onChange={(v) => void run(toolChangePatch(role, v, depthTool, modelSuggestions, toolDefaults, efforts, effortCapable, keyOf))}
-            />
-            {role.tool.origin === "env" && (
-              <span
-                role="img"
-                aria-label="CLI set by an environment variable"
-                title={`${role.tool.originDetail ?? "An environment variable"} sets this CLI — changes here won't take effect until it is unset`}
-                className="text-signal-yellow"
-              >
-                ⚠
-              </span>
-            )}
-          </span>
+          <RoleSelect
+            label={`${row.role} CLI`}
+            cell={row.cli}
+            options={clis.map((c) => c.name)}
+            disabled={busy}
+            onChange={change("cli")}
+          />
         </td>
         <td className="py-1.5 pr-2">
-          <span className="inline-flex items-center gap-1">
-            <RoleModelCell
-              role={role.role}
-              cell={role.model}
-              suggestions={suggestions}
-              toolDefault={toolDefault}
-              busy={busy}
-              pick={(v) => void run({ [keyOf(role.role, "model")]: v })}
-              commit={(v) => write({ [keyOf(role.role, "model")]: v })}
-            />
-          </span>
+          <RoleModelCell
+            role={row.role}
+            cell={row.model}
+            models={models}
+            busy={busy}
+            pick={change("model")}
+            commit={(v) => write(withRoleField(body, row.role, "model", v))}
+          />
+          {/* In the row itself, so a refusal reads as that role's. */}
+          <div className="max-w-[12rem]">
+            <TextSettingError error={error} />
+          </div>
         </td>
         <td className="py-1.5 pr-2">
-          <span className="inline-flex items-center gap-1">
-            <RoleSelect
-              label={`${role.role} effort`}
-              cell={role.effort}
-              options={modelEfforts(role, suggestions, toolDefault, efforts)}
-              disabled={busy || !effortOK}
-              title={effortOK ? undefined : NO_EFFORT_TITLE}
-              onChange={(v) => void run({ [keyOf(role.role, "effort")]: v })}
-            />
-          </span>
+          <RoleSelect
+            label={`${row.role} effort`}
+            cell={row.effort}
+            options={efforts}
+            disabled={busy || !takesEffort}
+            title={takesEffort ? undefined : NO_EFFORT_TITLE}
+            onChange={change("effort")}
+          />
         </td>
         <td className="py-1.5">
-          {overridden && !readOnly && (
-            <ResetLink
-              label={`Reset ${role.role} overrides`}
-              busy={busy}
-              onReset={() =>
-                void run({
-                  [keyOf(role.role, "tool")]: null,
-                  [keyOf(role.role, "model")]: null,
-                  [keyOf(role.role, "effort")]: null,
-                })
-              }
-            />
+          {overridden && !disabled && (
+            <ResetLink label={`Reset ${row.role}`} busy={busy} onReset={() => void run(withoutRole(body, row.role))} />
           )}
         </td>
       </tr>
-      {isStalePin(role.model, suggestions, toolDefault) && (
-        <tr>
-          <td colSpan={6} className="pb-1.5">
-            <StaleModelNote
-              role={role.role}
-              tool={role.tool.effective}
-              cell={role.model}
-              toolDefault={toolDefault}
-              busy={busy}
-              onInherit={inheritModel}
-            />
-          </td>
-        </tr>
-      )}
-      {error && (
-        <tr>
-          <td colSpan={6}>
-            <TextSettingError error={error} />
-          </td>
-        </tr>
-      )}
     </>
   );
 }
 
 export function RoleTable({
-  doc,
-  roles,
+  rows,
+  clis,
+  modelsByCli,
+  body,
   write,
-  keyOf,
-  readOnly = false,
+  disabled,
   title,
   hint,
 }: {
-  doc: Document;
-  roles: FabRole[];
-  write: Write;
-  keyOf: RoleKeyOf;
-  readOnly?: boolean;
+  rows: RoleRowModel[];
+  clis: readonly GigCli[];
+  modelsByCli: ReadonlyMap<string, readonly GigModel[]>;
+  body: GigPresetBody;
+  write: (body: GigPresetBody) => Promise<void>;
+  disabled: boolean;
   title: string;
   hint: React.ReactNode;
 }) {
@@ -726,11 +489,10 @@ export function RoleTable({
       <p className="text-[10px] text-text-secondary mt-0.5 mb-1.5">{hint}</p>
       {/* The wrapper owns horizontal scroll so the table never widens the page. */}
       <div className="overflow-x-auto" data-testid="role-table-wrap">
-        <table className="min-w-[620px] w-full text-xs">
+        <table className="min-w-[540px] w-full text-xs">
           <thead>
             <tr className="text-left text-[10px] uppercase tracking-wider text-text-secondary border-b border-border">
               <th className="py-1 pr-2 font-medium">Role</th>
-              <th className="py-1 pr-2 font-medium">Tier</th>
               <th className="py-1 pr-2 font-medium">CLI</th>
               <th className="py-1 pr-2 font-medium">Model</th>
               <th className="py-1 pr-2 font-medium">Effort</th>
@@ -740,20 +502,8 @@ export function RoleTable({
             </tr>
           </thead>
           <tbody>
-            {roles.map((role) => (
-              <RoleRow
-                key={role.role}
-                role={role}
-                tools={doc.tools}
-                depthTool={role.tool.inherited || stringValue(doc.fields[`agent.${role.depth}`])}
-                modelSuggestions={doc.modelSuggestions}
-                toolDefaults={doc.toolDefaults}
-                efforts={doc.effortSuggestions}
-                effortCapable={doc.effortCapable}
-                write={write}
-                keyOf={keyOf}
-                readOnly={readOnly}
-              />
+            {rows.map((row) => (
+              <RoleRow key={row.role} row={row} clis={clis} modelsByCli={modelsByCli} body={body} write={write} disabled={disabled} />
             ))}
           </tbody>
         </table>

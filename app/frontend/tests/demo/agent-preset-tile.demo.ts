@@ -5,20 +5,17 @@
  *
  * Runs under `just demo agent-preset-tile` on desktop and mobile. Everything is
  * stubbed in the browser: `/api/servers` carries the protected, unmanaged
- * workspace with own `codex-review`, `/api/fab-config` the machine preset list,
+ * workspace with own `codex-review`, the gig stub the machine preset list,
  * and the state socket one group. Besides the video, the demo saves a
  * close-up PNG of the tile next to it (`<name>[-<variant>]-<project>-tile.png`)
  * because the tile is too small to read in a full-viewport recording.
  */
 import { join } from "node:path";
 import { test, expect, beat } from "./_demo";
+import { stubGig } from "../e2e/_gig-stub";
 import { mockStateSocket } from "../e2e/_state-socket-mock";
 
 const SERVER = "default";
-const PRESETS = [
-  { name: "claude", description: "All roles on Claude (today's defaults)", source: "built-in" },
-  { name: "codex-review", description: "Only the review role on Codex", source: "built-in" },
-];
 
 const sessionsJson = JSON.stringify([
   {
@@ -56,15 +53,10 @@ test.describe("agent-preset-tile demo", () => {
         json: [{ name: SERVER, sessionCount: 1, protected: true, managed: false, agent_preset: "codex-review" }],
       }),
     );
-    await page.route("**/api/fab-config", (route) =>
-      route.fulfill({
-        json: {
-          installed: true,
-          agent_presets: PRESETS,
-          fields: { "agent.preset": { value: "claude", origin: "system" } },
-        },
-      }),
-    );
+    await stubGig(page, {
+      machineDefault: "claude",
+      userPresets: { "codex-review": { description: "Only the review role on Codex", roles: { review: { cli: "codex" } } } },
+    });
     await mockStateSocket(page, { sessions: sessionsJson });
 
     await page.goto(`/${SERVER}/1`);

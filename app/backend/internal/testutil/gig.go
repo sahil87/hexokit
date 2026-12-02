@@ -88,6 +88,8 @@ type GigStub struct {
 type GigCall struct {
 	Argv []string
 	Cwd  string
+	// Stdin is the first line the process read from stdin (scripted stubs only).
+	Stdin string
 	// Env holds TMUX_PANE, TMUX and FAB_AGENT_PRESET as the process saw them;
 	// a variable that was unset is absent.
 	Env map[string]string
@@ -187,6 +189,8 @@ func ReadGigCalls(t *testing.T, log string) []GigCall {
 			cur.Argv = append(cur.Argv, strings.TrimPrefix(line, "A:"))
 		case strings.HasPrefix(line, "CWD:"):
 			cur.Cwd = strings.TrimPrefix(line, "CWD:")
+		case strings.HasPrefix(line, "I:"):
+			cur.Stdin = strings.TrimPrefix(line, "I:")
 		case strings.HasPrefix(line, "E:"):
 			k, v, _ := strings.Cut(strings.TrimPrefix(line, "E:"), "=")
 			cur.Env[k] = v
@@ -222,4 +226,86 @@ func GigPresets(names ...string) string {
 	}
 	out, _ := json.Marshal(map[string]any{"schema": 1, "result": rows})
 	return string(out)
+}
+
+// GigRule is one scripted response of WriteGigScript: the first rule whose
+// Match is a prefix of the space-joined argv answers the call.
+type GigRule struct {
+	// Match is the argv prefix, space-joined ("preset put mine").
+	Match string
+	// Stdout and Stderr are printed verbatim; Exit is the exit code.
+	Stdout string
+	Stderr string
+	Exit   int
+	// Hang makes the call spin until the caller's timeout kills it.
+	Hang bool
+}
+
+// GigRefusal renders the error envelope gig prints on stdout when it refuses
+// a write (exit 1) or rejects its usage (exit 2).
+func GigRefusal(code, message string) string {
+	out, _ := json.Marshal(map[string]any{"schema": 1, "error": map[string]any{"code": code, "message": message}})
+	return string(out)
+}
+
+// GigResult renders a schema-1 envelope around result.
+func GigResult(result any, warnings ...string) string {
+	if warnings == nil {
+		warnings = []string{}
+	}
+	out, _ := json.Marshal(map[string]any{"schema": 1, "result": result, "warnings": warnings})
+	return string(out)
+}
+
+// WriteGigScript writes a fake `gig` that records every call (argv, cwd,
+// recorded env, first stdin line) and answers from rules, in order. An
+// unmatched call exits 2 with "unscripted gig call" on stderr, so a command
+// the code under test was never expected to issue fails loudly. Builtins only,
+// like WriteGig. Returns the call log (read it with ReadGigCalls).
+func WriteGigScript(t *testing.T, dir string, rules []GigRule) string {
+	t.Helper()
+	log := filepath.Join(dir, "gig-calls.log")
+	var b strings.Builder
+	// One printf per call: concurrent invocations append whole blocks, never
+	// interleaved lines.
+	b.WriteString("#!/bin/sh\nline=''\nIFS= read -r line || true\nnl='\n'\n")
+	b.WriteString("blk=\"--CALL--$nl\"\nfor a in \"$@\"; do blk=\"${blk}A:$a$nl\"; done\n")
+	b.WriteString("blk=\"${blk}CWD:$(pwd)$nl\"\nblk=\"${blk}I:$line$nl\"\n")
+	for _, name := range gigRecordedEnv {
+		b.WriteString("[ -n \"${" + name + "+x}\" ] && blk=\"${blk}E:" + name + "=$" + name + "$nl\"\n")
+	}
+	b.WriteString("printf '%s' \"$blk\" >> " + shQuote(log) + "\n")
+	b.WriteString("case \"$*\" in\n")
+	for _, r := range rules {
+		b.WriteString("  " + shQuote(r.Match) + "*)\n")
+		if r.Hang {
+			b.WriteString("    while :; do :; done ;;\n")
+			continue
+		}
+		if r.Stderr != "" {
+			b.WriteString("    printf '%s\\n' " + shQuote(r.Stderr) + " >&2\n")
+		}
+		if r.Stdout != "" {
+			b.WriteString("    printf '%s\\n' " + shQuote(r.Stdout) + "\n")
+		}
+		b.WriteString("    exit " + itoa(r.Exit) + " ;;\n")
+	}
+	b.WriteString("  *) echo 'unscripted gig call' >&2; exit 2 ;;\nesac\n")
+	if err := os.WriteFile(filepath.Join(dir, "gig"), []byte(b.String()), 0o755); err != nil {
+		t.Fatalf("write gig script: %v", err)
+	}
+	return log
+}
+
+// GigScriptOnPath installs WriteGigScript in a fresh temp dir that REPLACES
+// PATH (nothing else, including a real gig, is reachable) and points HOME at
+// another temp dir, so no scripted run can read the real ~/.config/gig.
+func GigScriptOnPath(t *testing.T, rules []GigRule) (home, log string) {
+	t.Helper()
+	dir := t.TempDir()
+	log = WriteGigScript(t, dir, rules)
+	t.Setenv("PATH", dir)
+	home = t.TempDir()
+	t.Setenv("HOME", home)
+	return home, log
 }

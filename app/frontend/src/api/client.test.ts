@@ -56,6 +56,17 @@ import {
   setSessionFlair,
   setSessionAgentPreset,
   setServerAgentPreset,
+  setWindowAgentPreset,
+  getGigPresets,
+  showGigPreset,
+  getGigModels,
+  putGigPreset,
+  duplicateGigPreset,
+  renameGigPreset,
+  deleteGigPreset,
+  setGigMachineDefault,
+  getFabConfig,
+  postFabConfig,
   spawnRiff,
   getRiffPresets,
   addWebTab,
@@ -1096,6 +1107,116 @@ describe("POST verb migration + /options contract", () => {
       { name: "work", agent_preset: null },
     ]);
     await expect(setServerAgentPreset("work", "nope")).rejects.toThrow(/unknown agent preset/);
+  });
+
+  it("setWindowAgentPreset POSTs /api/windows/{windowId}/agent-preset?server= with {agent_preset}; null clears; a 400 throws its message", async () => {
+    const seen: Array<{ url: string; body: Record<string, unknown> }> = [];
+    mswServer.use(
+      http.post("/api/windows/:windowId/agent-preset", async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        seen.push({ url: request.url, body });
+        if (body.agent_preset === "nope") {
+          return HttpResponse.json({ error: 'unknown agent preset "nope"' }, { status: 400 });
+        }
+        return HttpResponse.json({ ok: true });
+      }),
+    );
+    await setWindowAgentPreset("work", "@3", "claude-codex");
+    await setWindowAgentPreset("work", "@3", "none");
+    await setWindowAgentPreset("work", "@3", null);
+    expect(seen.map((c) => new URL(c.url).pathname)).toEqual(Array(3).fill("/api/windows/%403/agent-preset"));
+    expect(seen.every((c) => new URL(c.url).searchParams.get("server") === "work")).toBe(true);
+    expect(seen.map((c) => c.body)).toEqual([{ agent_preset: "claude-codex" }, { agent_preset: "none" }, { agent_preset: null }]);
+    await expect(setWindowAgentPreset("work", "@3", "nope")).rejects.toThrow(/unknown agent preset/);
+  });
+
+  it("getGigPresets GETs /api/gig/presets and returns the installed and not-installed documents as sent", async () => {
+    const installed = {
+      installed: true,
+      presets: [{ name: "claude", source: "shipped", description: "d", default: true }],
+      machine_default: "claude",
+      roles: [{ name: "session", source: "shipped", by: [], about: "" }],
+      clis: [{ name: "claude", source: "shipped", can: { run: true, effort: ["low"], resume: true, native: true } }],
+    };
+    let installedFlag = true;
+    mswServer.use(http.get("/api/gig/presets", () => HttpResponse.json(installedFlag ? installed : { installed: false })));
+    expect(await getGigPresets()).toEqual(installed);
+    installedFlag = false;
+    expect(await getGigPresets()).toEqual({ installed: false });
+  });
+
+  it("showGigPreset GETs /api/gig/presets/show?name= with the name URL-encoded", async () => {
+    let url = "";
+    const def = { name: "my preset", source: "user", default: false, roles: {}, applies: { review: { cli: "claude", model: "opus", effort: "high" } } };
+    mswServer.use(
+      http.get("/api/gig/presets/show", ({ request }) => {
+        url = request.url;
+        return HttpResponse.json(def);
+      }),
+    );
+    expect(await showGigPreset("my preset")).toEqual(def);
+    expect(new URL(url).searchParams.get("name")).toBe("my preset");
+  });
+
+  it("getGigModels GETs /api/gig/models", async () => {
+    const doc = { models: [{ cli: "claude", models: [{ id: "opus", label: "Opus", efforts: ["low"] }] }], warnings: ["w"] };
+    mswServer.use(http.get("/api/gig/models", () => HttpResponse.json(doc)));
+    expect(await getGigModels()).toEqual(doc);
+  });
+
+  it("the gig write functions POST their documented bodies and resolve to the fresh list document", async () => {
+    const fresh = { installed: true, presets: [], machine_default: "", roles: [], clis: [] };
+    const calls: Array<{ path: string; method: string; body: unknown }> = [];
+    mswServer.use(
+      http.post("/api/gig/presets/:op", async ({ request, params }) => {
+        calls.push({ path: String(params.op), method: request.method, body: await request.json() });
+        return HttpResponse.json(fresh);
+      }),
+    );
+    expect(await putGigPreset("mine", { description: "d", extends: "claude", roles: { review: { cli: "codex" } } })).toEqual(fresh);
+    await duplicateGigPreset("mine", "mine-copy", "Copy");
+    await renameGigPreset("mine", "yours");
+    await deleteGigPreset("mine");
+    await setGigMachineDefault("mine");
+    await setGigMachineDefault(null);
+    expect(calls.map((c) => c.method)).toEqual(Array(6).fill("POST"));
+    expect(calls.map((c) => [c.path, c.body])).toEqual([
+      ["put", { name: "mine", preset: { description: "d", extends: "claude", roles: { review: { cli: "codex" } } } }],
+      ["duplicate", { from: "mine", to: "mine-copy", description: "Copy" }],
+      ["rename", { from: "mine", to: "yours" }],
+      ["delete", { name: "mine" }],
+      ["use", { name: "mine" }],
+      ["use", { name: null }],
+    ]);
+  });
+
+  it("a refused gig write rejects with gig's message verbatim", async () => {
+    const message = 'roles.review.effort: CLI "codex" does not offer effort "bogus" (offers: low, medium, high, xhigh)';
+    mswServer.use(http.post("/api/gig/presets/put", () => HttpResponse.json({ error: message }, { status: 400 })));
+    await expect(putGigPreset("mine", { roles: { review: { effort: "bogus" } } })).rejects.toThrow(message);
+  });
+
+  it("a partial-write 502 from rename rejects with the daemon's message", async () => {
+    mswServer.use(
+      http.post("/api/gig/presets/rename", () =>
+        HttpResponse.json({ error: "repoint group dev failed. Already done: rename preset p to q", landed: ["rename preset p to q"], failed: "repoint group dev" }, { status: 502 }),
+      ),
+    );
+    await expect(renameGigPreset("p", "q")).rejects.toThrow(/Already done: rename preset p to q/);
+  });
+
+  it("getFabConfig / postFabConfig keep serving /api/fab-config for Dispatch only", async () => {
+    const bodies: unknown[] = [];
+    mswServer.use(
+      http.get("/api/fab-config", () => HttpResponse.json({ installed: true, systemPath: "/p", fields: {} })),
+      http.post("/api/fab-config", async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json({ installed: true, systemPath: "/p", fields: {} });
+      }),
+    );
+    expect(await getFabConfig()).toEqual({ installed: true, systemPath: "/p", fields: {} });
+    await postFabConfig({ "dispatch.mode": "pane", "dispatch.column_width": null });
+    expect(bodies).toEqual([{ "dispatch.mode": "pane", "dispatch.column_width": null }]);
   });
 
   it("spawnRiff sends agent_preset only for an explicit pick", async () => {

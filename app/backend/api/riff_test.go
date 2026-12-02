@@ -13,7 +13,6 @@ import (
 	"strings"
 	"testing"
 
-	"rk/internal/fabsysconfig"
 	"rk/internal/riff"
 	"rk/internal/settings"
 	"rk/internal/testutil"
@@ -657,7 +656,7 @@ func TestRiffSpawnAgentPreset(t *testing.T) {
 
 	t.Run("unknown pick names the known gig presets", func(t *testing.T) {
 		repo := gitRepoDir(t)
-		stubAgentPresets(t, []fabsysconfig.AgentPreset{{Name: "claude"}, {Name: "claude-codex"}}, nil)
+		stubAgentPresets(t, []riff.GigPreset{{Name: "claude"}, {Name: "claude-codex"}}, nil)
 		ops := &mockTmuxOps{listWindowsResult: windowsWithActivePaneCwd(repo)}
 		engine := &mockRiffEngine{}
 		rec := postRiff(t, ops, engine, `{"session":"s","agent_preset":"nope"}`)
@@ -668,7 +667,7 @@ func TestRiffSpawnAgentPreset(t *testing.T) {
 
 	rejects := []struct {
 		name    string
-		presets []fabsysconfig.AgentPreset
+		presets []riff.GigPreset
 		err     error
 		body    string
 		wantMsg string
@@ -725,7 +724,7 @@ func TestRiffPresetsAgentPresetFields(t *testing.T) {
 		if got := string(keys["agent_preset_inherited"]); got != `{"from":"workspace","name":"claude"}` {
 			t.Errorf("agent_preset_inherited = %s", got)
 		}
-		var presets []fabsysconfig.AgentPreset
+		var presets []riff.GigPreset
 		if err := json.Unmarshal(keys["agent_presets"], &presets); err != nil || len(presets) != 2 || presets[0].Name != "claude" {
 			t.Errorf("agent_presets = %s (%v)", keys["agent_presets"], err)
 		}
