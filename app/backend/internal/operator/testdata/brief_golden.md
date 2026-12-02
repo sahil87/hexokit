@@ -128,9 +128,15 @@ Record each merge, retarget, rebase and fix request in a note on the item.
 
 ### Conflicts
 
-A PR item whose `mergeable` is `CONFLICTING` or whose `mergeStateStatus` is `DIRTY` conflicts with its
-base, under any mode. Get the PR's base branch with `gh pr view <n> --json baseRefName`. The authoring
-pane belongs to the queue item named by `scope.item`.
+In any mode, when a PR item's `mergeable` is `CONFLICTING` or its `mergeStateStatus` is `DIRTY`, check
+the current PR before acting. Run `gh pr view <n> --json baseRefName,state,mergeable` in the item's
+`scope.repo`, or pass `--repo <owner/name>` for that repository. If `mergeable` is `UNKNOWN`, repeat
+the lookup once. Continue only if the live lookup confirms both `state` is `OPEN` and `mergeable`
+is `CONFLICTING`. Otherwise, note what the lookup returned or why it failed and stop on the item.
+Use the returned `baseRefName` for `<base>`.
+
+The authoring pane belongs to the queue item named by `scope.item`. If `scope.item` is missing,
+including for a reused hand-tracked PR, go to step 2.
 
 1. If the authoring pane is alive and idle, use Pre-send validation to send the fix request.
    "PR #<n> conflicts with `origin/<base>`. Fetch, rebase onto `origin/<base>`, resolve the conflicts,

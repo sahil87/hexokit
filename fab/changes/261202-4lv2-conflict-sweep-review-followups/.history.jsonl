@@ -1,0 +1,6 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-02T21:09:13Z"}
+{"args":"Follow-up to S2 (#1236 was merged by mistake after its first apply commit, with review failed): land the review rework rounds 1-2, fix the remaining review findings (PR lookup by head branch and repository, first-probe UNKNOWN test), and hydrate memory for S2. Start from latest main.","cmd":"fab-new","event":"command","ts":"2026-12-02T21:09:13Z"}
+{"delta":"+4.4","event":"confidence","score":4.4,"trigger":"calc-score","ts":"2026-12-02T21:10:07Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-02T21:10:07Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-02T21:10:07Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-02T21:22:43Z"}

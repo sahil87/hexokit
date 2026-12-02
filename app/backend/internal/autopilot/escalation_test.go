@@ -38,7 +38,7 @@ func TestCompletionAndDependencyQueryFailuresEscalate(t *testing.T) {
 	repo := newRepo(t, "repo")
 	h.queue("", Entry{ID: "a", Repo: repo.Dir, Task: "work"}, Entry{ID: "b", Repo: repo.Dir, Task: "work"})
 	h.attachBranch("a", "a-branch")
-	h.run.fail("gh pr view", "lookup unavailable")
+	h.run.fail("gh pr list", "lookup unavailable")
 	e := newEngine(h.env)
 	if e.plainAgentDone(context.Background(), h.state(), h.item("a")) {
 		t.Fatal("failed query marked done")
@@ -51,7 +51,8 @@ func TestCompletionAndDependencyQueryFailuresEscalate(t *testing.T) {
 		t.Fatal("failed query opened gate")
 	}
 	assertEscalationNote(t, h, e.res, "b", "lookup unavailable")
-	h.run.reply("gh pr view", `{"state":"OPEN"}`)
+	h.gh.add(3, "a-branch")
+	h.run.on("gh pr list", h.gh.handle)
 	h.run.fail("gh pr checks", "checks unavailable")
 	if e.plainAgentDone(context.Background(), h.state(), h.item("a")) {
 		t.Fatal("failed checks marked done")
@@ -68,7 +69,7 @@ func TestStatusLookupFailureIsVisibleAndReadOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.run.fail("gh pr view", "summary unavailable")
+	h.run.fail("gh pr list", "summary unavailable")
 	res, err := Status(context.Background(), h.env)
 	if err == nil || !strings.Contains(err.Error(), "a: completion summary PR lookup failed") || !strings.Contains(err.Error(), "summary unavailable") {
 		t.Fatalf("result=%+v error=%v", res, err)

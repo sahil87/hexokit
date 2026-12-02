@@ -2,6 +2,7 @@ package operator
 
 import (
 	"context"
+	"strings"
 
 	"rk/internal/validate"
 )
@@ -88,8 +89,7 @@ func NewGitHubPRItem(id string, deps []string, scope map[string]interface{}, nwo
 	if deps == nil {
 		deps = []string{}
 	}
-	argv := []string{"gh", "pr", "view", pr, "--repo", nwo}
-	argv = append(argv, "--json", "state,mergedAt,mergeable")
+	argv := []string{"gh", "pr", "view", pr, "--repo", nwo, "--json", strings.Join(githubPRProbeFields, ",")}
 	now := nowRFC3339()
 	it := TrackedItem{
 		ID:         id,

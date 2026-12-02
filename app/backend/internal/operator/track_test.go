@@ -734,6 +734,32 @@ func TestObserve_ExtractsDeclaredFieldsOnly(t *testing.T) {
 	}
 }
 
+func TestObserve_RetainsKnownMergeabilityForNextProbe(t *testing.T) {
+	e := newCheckEnv(t)
+	it := ghItem("pr-1")
+	it.Probe.Fields = []string{"mergeStateStatus"}
+	it.Last["mergeStateStatus"] = "CLEAN"
+	it.Failures = 1
+	e.seed(it)
+
+	if err := Observe(e.path, ObserveSpec{ID: it.ID, Fields: map[string]interface{}{"mergeStateStatus": "UNKNOWN"}}); err != nil {
+		t.Fatal(err)
+	}
+	after := e.item(it.ID)
+	if after.Last["mergeStateStatus"] != "CLEAN" || after.Unchanged != 1 ||
+		after.UpdatedAt != it.UpdatedAt || after.CheckedAt == nil || after.Failures != 0 {
+		t.Fatalf("retained observation = %+v", after)
+	}
+
+	e.advance(5 * time.Minute)
+	e.probeJSON(`{"mergeStateStatus":"BLOCKED"}`)
+	res := e.run()
+	wantKinds(t, "blocked after clean", res.Changes, "pr-1:changed")
+	if got := res.Changes[0].Fields["mergeStateStatus"]; got.From != "CLEAN" || got.To != "BLOCKED" {
+		t.Fatalf("change = %+v, want CLEAN → BLOCKED", got)
+	}
+}
+
 func TestObserve_ErrorFailuresPause(t *testing.T) {
 	path := seededState(t, seedShell)
 	for i := 1; i <= failurePauseCap; i++ {

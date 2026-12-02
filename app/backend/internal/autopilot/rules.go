@@ -154,7 +154,7 @@ type wait struct {
 // outcome of an unmatched combination is a declared wait and not an accident. A
 // status absent here must have an unconditional row.
 var waitTable = []wait{
-	{queue: QueueDone, reason: "recorded, and any merge-auto PR tracked; nothing left to track"},
+	{queue: QueueDone, reason: "completion recorded and PR tracking handled"},
 	{queue: QueuePaused, reason: "paused by the user or by stop"},
 	{queue: QueueSkipped, reason: "skipped after its one respawn; dependents stay held"},
 	{queue: QueueHeld, reason: "a dependency is not satisfied"},

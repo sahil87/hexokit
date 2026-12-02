@@ -44,7 +44,7 @@ func judgmentSet(changes []ChangeRecord, pass *PassRecord, state *operator.State
 		item, owned := items[change.ID], engineOwned[change.ID]
 		source := queue[operator.ScopeString(item.Scope, operator.ScopeSourceItem)]
 		for _, reason := range change.Reasons {
-			if !reasonNeedsJudgment(reason, item, owned, change.Fields, source.MergeMode) {
+			if !reasonNeedsJudgment(reason, item, owned, change, source.MergeMode) {
 				continue
 			}
 			if quiet, ok := quietSuppressed(reason, item, owned); ok {
@@ -143,14 +143,14 @@ func reasonKind(reason string) string {
 	return reason
 }
 
-func reasonNeedsJudgment(reason string, item operator.TrackedItem, owned bool, fields map[string]operator.FieldChange, sourceMode string) bool {
+func reasonNeedsJudgment(reason string, item operator.TrackedItem, owned bool, change ChangeRecord, sourceMode string) bool {
 	switch reasonKind(reason) {
 	case operator.DeltaAgentState:
 		return strings.HasSuffix(reason, "→waiting") || strings.HasSuffix(reason, "→idle")
 	case operator.DeltaAgentAged, operator.DeltaDue, operator.DeltaStale, operator.DeltaPaused, operator.DeltaUnknownDep, operator.DeltaNote, operator.DeltaFailed:
 		return true
 	case operator.DeltaChanged:
-		return item.Kind == operator.KindGitHubPR && prChangeNeedsJudgment(fields, sourceMode)
+		return item.Kind == operator.KindGitHubPR && prChangeNeedsJudgment(change, sourceMode)
 	case operator.DeltaDone:
 		return item.Kind == operator.KindGitHubPR || (item.Then != nil && strings.TrimSpace(*item.Then) != "")
 	case operator.DeltaPaneDeath, operator.DeltaPaneMismatch, operator.DeltaAgentExited:
@@ -180,9 +180,9 @@ var prMergeableStatuses = []string{prClean, prUnstable, prHasHooks}
 // An empty from or to matches any value. A listed field with no rules
 // contributes only on the first probe. Unlisted fields are explicit watches.
 var prTransitions = map[string][]prTransition{
-	"state":                   {{}},
-	"isDraft":                 {{}},
-	"mergedAt":                nil,
+	operator.PRFieldState:     {{}},
+	operator.PRFieldIsDraft:   {{}},
+	operator.PRFieldMergedAt:  nil,
 	operator.PRFieldMergeable: {{to: []string{prConflicting}}},
 	operator.PRFieldMergeStateStatus: {
 		{to: []string{prDirty}},
@@ -192,20 +192,18 @@ var prTransitions = map[string][]prTransition{
 	},
 }
 
-func prChangeNeedsJudgment(fields map[string]operator.FieldChange, sourceMode string) bool {
-	if len(fields) == 0 {
-		// Run records written by older binaries carry only reason strings.
+func prChangeNeedsJudgment(change ChangeRecord, sourceMode string) bool {
+	// Older run records may carry only reason strings.
+	if change.First || len(change.Fields) == 0 {
 		return true
 	}
-	firstProbe := true
-	for field, change := range fields {
-		firstProbe = firstProbe && change.From == nil
+	for field, delta := range change.Fields {
 		rules, known := prTransitions[field]
 		if !known {
 			return true
 		}
-		from, _ := change.From.(string)
-		to, _ := change.To.(string)
+		from, _ := delta.From.(string)
+		to, _ := delta.To.(string)
 		for _, rule := range rules {
 			if (len(rule.to) == 0 || slices.Contains(rule.to, to)) &&
 				(len(rule.from) == 0 || slices.Contains(rule.from, from)) &&
@@ -214,5 +212,5 @@ func prChangeNeedsJudgment(fields map[string]operator.FieldChange, sourceMode st
 			}
 		}
 	}
-	return firstProbe
+	return false
 }

@@ -85,7 +85,7 @@ func TestJudgmentSetPRTransitions(t *testing.T) {
 		{"mergeStateStatus", "CLEAN", "UNKNOWN", false},
 		{"mergedAt", "old", "new", false},
 		{"reviewDecision", "REVIEW_REQUIRED", "APPROVED", true},
-		{"mergeable", nil, "UNKNOWN", true},
+		{"mergeable", nil, "UNKNOWN", false},
 	} {
 		t.Run(fmt.Sprintf("%s %v → %v", tc.field, tc.from, tc.to), func(t *testing.T) {
 			reason := "changed " + tc.field
@@ -117,7 +117,7 @@ func TestJudgmentSetPRFieldDataAndQuietStreak(t *testing.T) {
 		{"ordinary change", "changed mergeable", map[string]operator.FieldChange{"mergeable": {From: "UNKNOWN", To: "MERGEABLE"}}, false},
 		{"all from null", "changed mergeStateStatus,mergeable", map[string]operator.FieldChange{
 			"mergeable": {To: "MERGEABLE"}, "mergeStateStatus": {To: "BLOCKED"},
-		}, true},
+		}, false},
 		{"mixed from null", "changed mergeStateStatus,mergeable", map[string]operator.FieldChange{
 			"mergeable": {To: "MERGEABLE"}, "mergeStateStatus": {From: "DRAFT", To: "BLOCKED"},
 		}, false},
@@ -138,17 +138,21 @@ func TestJudgmentSetPRFieldDataAndQuietStreak(t *testing.T) {
 func TestJudgmentSetPRBehindUsesSourceQueueMode(t *testing.T) {
 	const prID, source = "pr-41", "a"
 	auto := map[string]operator.QueueEntry{source: {MergeMode: operator.MergeModeMergeAuto}}
+	ladder := map[string]operator.QueueEntry{source: {MergeMode: operator.MergeModeCherryPickLadder}}
 	for _, tc := range []struct {
 		name, sourceID string
 		queue          map[string]operator.QueueEntry
-		want           bool
+		from           interface{}
+		first, want    bool
 	}{
-		{"merge-auto", source, auto, true},
-		{"ladder", source, map[string]operator.QueueEntry{source: {MergeMode: operator.MergeModeCherryPickLadder}}, false},
-		{"stacked", source, map[string]operator.QueueEntry{source: {MergeMode: operator.MergeModeStackedPRs}}, false},
-		{"missing scope", "", auto, false},
-		{"absent source", "removed", auto, false},
-		{"no queue", source, nil, false},
+		{"merge-auto", source, auto, "CLEAN", false, true},
+		{"ladder", source, ladder, "CLEAN", false, false},
+		{"ladder already observed", source, ladder, nil, false, false},
+		{"ladder first probe", source, ladder, nil, true, true},
+		{"stacked", source, map[string]operator.QueueEntry{source: {MergeMode: operator.MergeModeStackedPRs}}, "CLEAN", false, false},
+		{"missing scope", "", auto, "CLEAN", false, false},
+		{"absent source", "removed", auto, "CLEAN", false, false},
+		{"no queue", source, nil, "CLEAN", false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			pr := operator.TrackedItem{ID: prID, Kind: operator.KindGitHubPR}
@@ -156,8 +160,8 @@ func TestJudgmentSetPRBehindUsesSourceQueueMode(t *testing.T) {
 				pr.Scope = map[string]interface{}{operator.ScopeSourceItem: tc.sourceID}
 			}
 			state := &operator.State{Tracked: []operator.TrackedItem{pr}}
-			change := ChangeRecord{ID: prID, Reasons: []string{"changed mergeStateStatus"},
-				Fields: map[string]operator.FieldChange{"mergeStateStatus": {From: "CLEAN", To: "BEHIND"}}}
+			change := ChangeRecord{ID: prID, Reasons: []string{"changed mergeStateStatus"}, First: tc.first,
+				Fields: map[string]operator.FieldChange{"mergeStateStatus": {From: tc.from, To: "BEHIND"}}}
 			got, _ := judgmentSet([]ChangeRecord{change}, nil, state, nil, tc.queue)
 			if (len(got) == 1) != tc.want {
 				t.Fatalf("judgment = %+v, want %t", got, tc.want)

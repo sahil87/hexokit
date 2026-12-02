@@ -25,7 +25,10 @@ const (
 
 // prTrackFields are the probe fields. mergeStateStatus is the one scalar that
 // moves when required checks turn green; state, mergeable and isDraft do not.
-var prTrackFields = []string{"state", "mergedAt", operator.PRFieldMergeable, "isDraft", operator.PRFieldMergeStateStatus}
+var prTrackFields = []string{
+	operator.PRFieldState, operator.PRFieldMergedAt, operator.PRFieldMergeable,
+	operator.PRFieldIsDraft, operator.PRFieldMergeStateStatus,
+}
 
 // nameWithOwner resolves the repo's owner/name through the engine runner,
 // once per repo.
@@ -63,44 +66,54 @@ func (e *engine) trackPR(ctx context.Context, d Decision) error {
 	repo, branch := cleanRepo(operator.ScopeString(it.Scope, "repo")), itemBranch(st, it)
 	switch {
 	case repo == "":
-		e.escalate(d.Item, "cannot track PR: no repo recorded")
+		e.escalatePRTracking(it, "cannot track PR: no repo recorded")
 		return nil
 	case branch == "":
-		e.escalate(d.Item, "cannot track PR: no branch recorded")
+		e.escalatePRTracking(it, "cannot track PR: no branch recorded")
 		return nil
 	}
-	v, err := e.viewPR(ctx, repo, branch, "number,url,state")
+	pr, err := e.branchPR(ctx, repo, branch)
 	if err != nil {
-		if !noPRFound(err) {
-			e.escalate(d.Item, "PR lookup failed: "+stderrOf(err))
-		}
+		e.escalatePRTracking(it, "PR lookup failed: "+stderrOf(err))
 		return nil
 	}
-	switch strings.ToUpper(v.State) {
-	case "MERGED":
+	if pr == nil {
+		return nil
+	}
+	switch strings.ToUpper(pr.State) {
+	case prStateMerged:
 		return e.markPRTracked(d.Item, prTrackedMerged)
-	case "CLOSED":
+	case prStateClosed:
 		return e.markPRTracked(d.Item, prTrackedClosed)
-	case "OPEN":
-		return e.projectPR(ctx, it, v)
+	case prStateOpen:
+		return e.projectPR(ctx, it, pr.Number)
 	}
 	return nil
 }
 
+// The pass lock protects the freshly loaded item's dedupe keys through
+// escalation. Repeated lookup failures would otherwise wake judgment again.
+func (e *engine) escalatePRTracking(it operator.TrackedItem, reason string) {
+	key := escalationKey(reason)
+	if !escalatedSeen(it, key) {
+		e.escalateAs(it.ID, key, reason)
+	}
+}
+
 // projectPR adds the open PR as a ledger item, then marks the queue item. The
 // marker is written only after the ledger write succeeded.
-func (e *engine) projectPR(ctx context.Context, it operator.TrackedItem, v prView) error {
+func (e *engine) projectPR(ctx context.Context, it operator.TrackedItem, number int) error {
 	repo := operator.ScopeString(it.Scope, "repo")
-	if v.Number <= 0 {
-		e.escalate(it.ID, "PR lookup failed: no PR number")
+	if number <= 0 {
+		e.escalatePRTracking(it, "PR lookup failed: no PR number")
 		return nil
 	}
 	nwo, err := e.nameWithOwner(ctx, cleanRepo(repo))
 	if err != nil {
-		e.escalate(it.ID, "PR repo lookup failed: "+err.Error())
+		e.escalatePRTracking(it, "PR repo lookup failed: "+err.Error())
 		return nil
 	}
-	id, err := e.addPRProjection(it, v.Number, nwo)
+	id, err := e.addPRProjection(it, number, nwo)
 	if err != nil {
 		e.writeFailed(it.ID, "PR item not written", err)
 		if errors.Is(err, errItemChanged) {

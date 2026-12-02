@@ -102,10 +102,12 @@ type FieldChange struct {
 // a pinned order (including the load-bearing nulls: done's then, pane_mismatch's
 // found, agent_exited's command).
 type CheckDelta struct {
-	Kind        string
-	ID          string
-	Pane        string
-	Fields      map[string]FieldChange
+	Kind   string
+	ID     string
+	Pane   string
+	Fields map[string]FieldChange
+	// First marks a changed probe delta when last was empty at apply time.
+	First       bool
 	Then        *string
 	Age         string
 	Instruction string
@@ -154,6 +156,9 @@ func (d CheckDelta) MarshalJSON() ([]byte, error) {
 	switch d.Kind {
 	case DeltaChanged:
 		add("fields", d.Fields)
+		if d.First {
+			add("first", true)
+		}
 	case DeltaDone:
 		add("then", d.Then)
 	case DeltaStale:

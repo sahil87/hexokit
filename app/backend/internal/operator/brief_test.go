@@ -499,8 +499,13 @@ func TestBriefRules_ConflictsRouteToTheAuthoringPane(t *testing.T) {
 	}
 	rule := strings.Join(strings.Fields(conflicts), " ")
 	for _, want := range []string{
-		"`mergeable` is `CONFLICTING` or whose `mergeStateStatus` is `DIRTY`",
-		"under any mode", "`gh pr view <n> --json baseRefName`", "queue item named by `scope.item`",
+		"In any mode, when a PR item's `mergeable` is `CONFLICTING` or its `mergeStateStatus` is `DIRTY`",
+		"Run `gh pr view <n> --json baseRefName,state,mergeable` in the item's `scope.repo`, or pass `--repo <owner/name>` for that repository",
+		"If `mergeable` is `UNKNOWN`, repeat the lookup once.",
+		"Continue only if the live lookup confirms both `state` is `OPEN` and `mergeable` is `CONFLICTING`.",
+		"Otherwise, note what the lookup returned or why it failed and stop on the item.",
+		"Use the returned `baseRefName` for `<base>`.", "queue item named by `scope.item`",
+		"If `scope.item` is missing, including for a reused hand-tracked PR, go to step 2.",
 		"1. If the authoring pane is alive and idle, use Pre-send validation to send the fix request.",
 		"PR #<n> conflicts with `origin/<base>`. Fetch, rebase onto `origin/<base>`, resolve the conflicts, run the tests, and push with `--force-with-lease`.",
 		"2. Otherwise, use the temporary-worktree resolution in Merging, one round.",

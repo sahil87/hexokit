@@ -6,9 +6,50 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"rk/internal/operator"
 )
+
+func TestBranchPRUsesNewestTerminalPRAndFiltersHead(t *testing.T) {
+	h := newHarness(t)
+	const branch = "release/41"
+	repo := t.TempDir()
+	newest := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
+	h.run.on("gh pr list --head "+branch+" ", func(dir string, argv []string) (string, error) {
+		if dir != repo || !strings.Contains(strings.Join(argv, " "), "--state all --json number,url,state,headRefName,isCrossRepository,createdAt") {
+			t.Fatalf("lookup directory = %q, argv = %q", dir, argv)
+		}
+		prs := []simPR{
+			{Number: 31, Branch: branch, State: prStateClosed, CreatedAt: newest.Add(-time.Minute)},
+			{Number: 12, Branch: branch, State: prStateMerged, CreatedAt: newest},
+			{Number: 40, Branch: "Release/41", State: prStateOpen, CreatedAt: newest},
+			{Number: 41, Branch: branch, State: prStateOpen, IsCrossRepository: true, CreatedAt: newest},
+		}
+		out, err := json.Marshal(prs)
+		return string(out), err
+	})
+
+	pr, err := newEngine(h.env).branchPR(context.Background(), repo, branch)
+	if err != nil || pr == nil || pr.Number != 12 {
+		t.Fatalf("branch PR = %+v, err = %v, want #12", pr, err)
+	}
+}
+
+func TestBranchPRPrefersAnOpenPRToANewerClosedPR(t *testing.T) {
+	h := newHarness(t)
+	const branch = "release/41"
+	open := h.gh.add(12, branch)
+	open.CreatedAt = time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
+	closed := h.gh.add(10, branch)
+	closed.State = prStateClosed
+	closed.CreatedAt = open.CreatedAt.Add(time.Minute)
+
+	pr, err := newEngine(h.env).branchPR(context.Background(), t.TempDir(), branch)
+	if err != nil || pr == nil || pr.Number != 12 {
+		t.Fatalf("branch PR = %+v, err = %v, want open PR #12", pr, err)
+	}
+}
 
 func TestDerivedStatePrecedence(t *testing.T) {
 	h := newHarness(t)
@@ -86,12 +127,16 @@ func TestGateSameRepoDependencyNeedsItsPR(t *testing.T) {
 	foo := newRepo(t, "foo")
 	h.queue("", Entry{ID: "a", Repo: foo.Dir, Task: "a"}, Entry{ID: "b", Repo: foo.Dir, Task: "b"})
 	h.setDone("a")
-	h.attachBranch("a", "a-branch")
+	h.attachBranch("a", "41")
+	h.gh.add(41, "41").IsCrossRepository = true
 
 	if ok, why := gateOf(t, h, "b"); ok || !strings.Contains(why, "no PR yet") {
-		t.Fatalf("done dependency without a PR: ok=%v why=%q, want held", ok, why)
+		t.Fatalf("done dependency with only a fork PR: ok=%v why=%q, want held", ok, why)
 	}
-	h.gh.add(7, "a-branch")
+	if res := h.step(); len(res.Escalations) != 0 || len(spawnedNames(h)) != 0 {
+		t.Fatalf("a dependency with only a fork PR must hold quietly: %+v", res)
+	}
+	h.gh.add(92, "41")
 	if ok, why := gateOf(t, h, "b"); !ok {
 		t.Fatalf("dependency with a PR: held by %q", why)
 	}
@@ -178,14 +223,15 @@ func spawnedNames(h *harness) []string {
 
 func TestMergeAutoSuccessorWaitsForThePredecessorsMergedPR(t *testing.T) {
 	h, _ := mergeAutoPair(t)
-	h.attachBranch("a", "a-branch")
-	pr := h.gh.add(1, "a-branch")
+	h.attachBranch("a", "41")
+	h.gh.add(41, "unrelated-branch").State = prStateMerged
+	pr := h.gh.add(92, "41")
 
 	res := h.step()
 	if got := h.stateOf(h.item("b")); got != QueueHeld || len(spawnedNames(h)) != 0 || len(res.Escalations) != 0 {
 		t.Fatalf("dependency done with its PR open: b = %s, spawned %v, %+v", got, spawnedNames(h), res)
 	}
-	if h.run.called("gh pr view a-branch --json url,state") == 0 {
+	if h.run.called("gh pr list --head 41 --state all ") == 0 {
 		t.Fatal("the barrier did not read the dependency's PR state")
 	}
 	if ok, why := gateOf(t, h, "b"); ok || !strings.Contains(why, "PR not merged") {
@@ -213,7 +259,7 @@ func TestMergeAutoBarrierWithNoPRIsAPlainHeldState(t *testing.T) {
 func TestMergeAutoBarrierReadFailureEscalatesOncePerReasonAndHolds(t *testing.T) {
 	h, _ := mergeAutoPair(t)
 	h.attachBranch("a", "a-branch")
-	h.run.fail("gh pr view a-branch", "API unavailable")
+	h.run.fail("gh pr list --head a-branch ", "API unavailable")
 	for i := 0; i < 2; i++ {
 		res := h.step()
 		assertEscalationNote(t, h, res, "b", "dependency a PR lookup failed: API unavailable")
@@ -255,7 +301,7 @@ func TestMergeAutoBarrierIsSilentAndWritesNothingInStatus(t *testing.T) {
 	if err != nil || res.Items[1].State != QueuePending {
 		t.Fatalf("a merged PR releases the successor: %+v, %v", res.Items, err)
 	}
-	h.run.fail("gh pr view a-branch", "API unavailable")
+	h.run.fail("gh pr list --head a-branch ", "API unavailable")
 	res, err = Status(context.Background(), h.env)
 	if err == nil || !strings.Contains(err.Error(), "API unavailable") || res.Items[1].State != QueueHeld {
 		t.Fatalf("a failed read is plain error text, and holds: %+v, %v", res.Items, err)
@@ -311,6 +357,58 @@ func TestObserveDonePlainAgent(t *testing.T) {
 	}
 }
 
+func TestPlainAgentChecksAndSummaryUseItsNumericBranchPR(t *testing.T) {
+	for _, branch := range []string{"41", "941"} {
+		t.Run(branch, func(t *testing.T) {
+			h := newHarness(t)
+			repo := newRepo(t, "foo")
+			h.queue("", Entry{ID: "a", Repo: repo.Dir, Task: "a"})
+			h.attachBranch("a", branch)
+			if branch == "41" {
+				h.gh.add(41, branch).IsCrossRepository = true
+			}
+
+			if res := h.step(); operator.ItemDone(h.item("a")) || len(res.Escalations) != 0 || h.run.called("gh pr checks ") != 0 {
+				t.Fatalf("completion without a same-repo PR: %+v, calls %q", res, h.run.calls)
+			}
+			pr := h.gh.add(92, branch)
+			pr.Checks = []checkRun{{State: "PENDING"}}
+			if res := h.step(); operator.ItemDone(h.item("a")) || len(res.Escalations) != 0 ||
+				h.run.called("gh pr checks 92 --required ") != 1 {
+				t.Fatalf("completion with #92 pending: %+v, calls %q", res, h.run.calls)
+			}
+			pr.Checks[0].State = "SUCCESS"
+			if res := h.step(); !operator.ItemDone(h.item("a")) || len(res.Escalations) != 0 ||
+				h.run.called("gh pr checks 92 --required ") != 2 || h.run.called("gh pr checks ") != 2 {
+				t.Fatalf("completion with #92 passing: %+v, calls %q", res, h.run.calls)
+			}
+
+			res, err := Status(context.Background(), h.env)
+			if err != nil || !res.Complete || len(res.SummaryItems) != 1 || !strings.Contains(res.SummaryItems[0], pr.URL) {
+				t.Fatalf("completion summary = %+v, err = %v, want %s", res, err, pr.URL)
+			}
+		})
+	}
+}
+
+func TestCompletionSummaryWithoutABranchPRIsQuiet(t *testing.T) {
+	h := newHarness(t)
+	repo := newRepo(t, "foo")
+	h.queue("", Entry{ID: "a", Repo: repo.Dir, Task: "a"})
+	h.attachBranch("a", "41")
+	h.setDone("a")
+	h.gh.add(41, "41").IsCrossRepository = true
+	before := h.ledgerBytes()
+
+	res, err := Status(context.Background(), h.env)
+	if err != nil || !res.Complete || len(res.SummaryItems) != 1 || !strings.Contains(res.SummaryItems[0], "(no PR found)") {
+		t.Fatalf("completion summary = %+v, err = %v, want missing PR placeholder", res, err)
+	}
+	if h.ledgerBytes() != before {
+		t.Fatal("status wrote the ledger")
+	}
+}
+
 func TestObserveDoneFabItemFromPaneSnapshot(t *testing.T) {
 	h := newHarness(t)
 	foo := newRepo(t, "foo")
@@ -335,18 +433,19 @@ func TestPlainAgentCompletionIgnoresOptionalChecks(t *testing.T) {
 			repo := newRepo(t, "repo")
 			h.queue("", Entry{ID: "a", Repo: repo.Dir, Task: "work"})
 			h.attachBranch("a", "a-branch")
-			h.run.reply("gh pr view a-branch", `{"url":"https://example.test/pull/3","state":"OPEN","statusCheckRollup":[{"state":"FAILURE"},{"state":"PENDING"}]}`)
+			h.run.reply("gh pr list --head a-branch ", `[{"number":3,"url":"https://example.test/pull/3","state":"OPEN","headRefName":"a-branch","isCrossRepository":false,"statusCheckRollup":[{"state":"FAILURE"},{"state":"PENDING"}]}]`)
+			const requiredChecks = "gh pr checks 3 --required"
 			switch required {
 			case "none":
-				h.run.fail("gh pr checks a-branch --required", "no required checks reported")
+				h.run.fail(requiredChecks, "no required checks reported")
 			case "unavailable":
-				h.run.fail("gh pr checks a-branch --required", "HTTP 502")
+				h.run.fail(requiredChecks, "HTTP 502")
 			default:
-				h.run.reply("gh pr checks a-branch --required", `[{"name":"ci","state":"`+required+`"}]`)
+				h.run.reply(requiredChecks, `[{"name":"ci","state":"`+required+`"}]`)
 			}
 			h.step()
 			want := required == "SUCCESS" || required == "none"
-			if operator.ItemDone(h.item("a")) != want || h.run.called("gh pr checks a-branch --required") != 1 {
+			if operator.ItemDone(h.item("a")) != want || h.run.called(requiredChecks) != 1 {
 				t.Fatalf("done = %v; want %v", operator.ItemDone(h.item("a")), want)
 			}
 		})
@@ -394,7 +493,7 @@ func TestStatusReportsNoEscalationsAndWritesNoNotes(t *testing.T) {
 	h.queue("", Entry{ID: "a", Repo: foo.Dir, Task: "a"}, Entry{ID: "b", Repo: foo.Dir, Task: "b"})
 	h.setDone("a")
 	h.attachBranch("a", "a-branch")
-	h.run.fail("gh pr view", "gh unavailable")
+	h.run.fail("gh pr list", "gh unavailable")
 	res, err := Status(context.Background(), h.env)
 	if err == nil || !strings.Contains(err.Error(), "gh unavailable") {
 		t.Fatalf("a failed lookup must be returned as error text: %v", err)

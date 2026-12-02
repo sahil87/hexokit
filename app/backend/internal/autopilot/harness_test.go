@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -175,11 +176,13 @@ func (s *scriptRunner) reset() {
 // ---- gh simulator -------------------------------------------------------------
 
 type simPR struct {
-	Number int
-	Branch string
-	URL    string
-	State  string
-	Checks []checkRun
+	Number            int        `json:"number"`
+	Branch            string     `json:"headRefName"`
+	URL               string     `json:"url"`
+	State             string     `json:"state"`
+	IsCrossRepository bool       `json:"isCrossRepository"`
+	CreatedAt         time.Time  `json:"createdAt"`
+	Checks            []checkRun `json:"-"`
 }
 
 type ghSim struct {
@@ -202,15 +205,6 @@ func (g *ghSim) add(number int, branch string) *simPR {
 	return pr
 }
 
-func (g *ghSim) find(ref string) *simPR {
-	for _, p := range g.prs {
-		if fmt.Sprint(p.Number) == ref || p.Branch == ref {
-			return p
-		}
-	}
-	return nil
-}
-
 func ghErr(argv []string, msg string) error {
 	return &ExecError{Argv: argv, Stderr: msg, Err: fmt.Errorf("exit status 1")}
 }
@@ -225,15 +219,14 @@ func (g *ghSim) handle(dir string, argv []string) (string, error) {
 			}
 		}
 		return "main\n", nil
-	case len(args) >= 3 && args[0] == "pr" && args[1] == "view":
-		p := g.find(args[2])
-		if p == nil {
-			return "", ghErr(argv, "no pull requests found for "+args[2])
-		}
-		b, _ := json.Marshal(map[string]interface{}{"number": p.Number, "url": p.URL, "state": p.State})
-		return string(b), nil
+	case len(args) >= 4 && args[0] == "pr" && args[1] == "list" && args[2] == "--head":
+		return g.list(args[3])
 	case len(args) >= 3 && args[0] == "pr" && args[1] == "checks":
-		p := g.find(args[2])
+		number, err := strconv.Atoi(args[2])
+		if err != nil || number <= 0 {
+			return "", ghErr(argv, "pr checks requires a PR number")
+		}
+		p := g.prs[number]
 		if p == nil {
 			return "", ghErr(argv, "no pull requests found")
 		}
@@ -249,6 +242,17 @@ func (g *ghSim) handle(dir string, argv []string) (string, error) {
 		return string(b), nil
 	}
 	return "", ghErr(argv, "unscripted gh call")
+}
+
+func (g *ghSim) list(branch string) (string, error) {
+	prs := []*simPR{}
+	for _, p := range g.prs {
+		if p.Branch == branch {
+			prs = append(prs, p)
+		}
+	}
+	out, err := json.Marshal(prs)
+	return string(out), err
 }
 
 // ---- fakes --------------------------------------------------------------------

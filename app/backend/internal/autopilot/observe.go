@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"rk/internal/operator"
@@ -99,8 +100,11 @@ type checkRun struct {
 // requiredChecks lists the PR's required checks. `gh pr checks` signals failing
 // or pending checks through its exit status while still printing the JSON, and
 // prints no JSON at all when nothing is required.
-func (e *engine) requiredChecks(ctx context.Context, repo, n string) ([]checkRun, error) {
-	out, err := e.gh(ctx, repo, "pr", "checks", n, "--required", "--json", "state")
+func (e *engine) requiredChecks(ctx context.Context, repo string, number int) ([]checkRun, error) {
+	if number <= 0 {
+		return nil, fmt.Errorf("missing PR number")
+	}
+	out, err := e.gh(ctx, repo, "pr", "checks", strconv.Itoa(number), "--required", "--json", "state")
 	var runs []checkRun
 	if jerr := json.Unmarshal([]byte(out), &runs); jerr == nil {
 		return runs, nil

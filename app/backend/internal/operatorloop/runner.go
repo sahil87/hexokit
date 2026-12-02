@@ -254,6 +254,7 @@ func changeRecords(changes []operator.CheckDelta) []ChangeRecord {
 		out[i].Reasons = append(out[i].Reasons, reasonFor(d))
 		if d.Kind == operator.DeltaChanged {
 			out[i].Fields = d.Fields
+			out[i].First = d.First
 		}
 	}
 	return out

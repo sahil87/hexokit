@@ -73,6 +73,7 @@ type ChangeRecord struct {
 	ID      string                          `json:"id"`
 	Reasons []string                        `json:"reasons"`
 	Fields  map[string]operator.FieldChange `json:"fields,omitempty"`
+	First   bool                            `json:"first,omitempty"`
 }
 
 // PassRecord is the mechanical phase's outcome in the run record.

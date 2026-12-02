@@ -178,10 +178,10 @@ func (e *engine) completionSummary(ctx context.Context, st *operator.State, queu
 		repo := cleanRepo(operator.ScopeString(it.Scope, "repo"))
 		url := "(no PR found)"
 		if br := itemBranch(st, it); br != "" {
-			if v, err := e.viewPR(ctx, repo, br, "url"); err != nil {
+			if pr, err := e.branchPR(ctx, repo, br); err != nil {
 				e.escalate(it.ID, "completion summary PR lookup failed: "+stderrOf(err))
-			} else if v.URL != "" {
-				url = v.URL
+			} else if pr != nil && pr.URL != "" {
+				url = pr.URL
 			}
 		}
 		role, barrier := e.roleOf(st, it, repo, pos)
