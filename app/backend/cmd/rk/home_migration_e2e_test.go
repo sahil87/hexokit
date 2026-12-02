@@ -45,14 +45,16 @@ import (
 //   - HOME / XDG_STATE_HOME point at t.TempDir() roots — every file resolver
 //     lands in the sandbox; RK_CONFIG_DIR stays UNSET because the migration
 //     is skipped under it by design.
-//   - TMUX_TMPDIR points at a private dir — the tmuxctl supervisor's fsnotify
-//     watch dir resolves from it, so no live socket is ever opened.
+//   - TMUX_TMPDIR points at a private dir — the tmux socket folder
+//     (<TMUX_TMPDIR>/tmux-<uid>, shared by the tmuxctl supervisor's fsnotify
+//     watch and ScanSocketDir) resolves under it, so no live socket is ever
+//     opened.
 //   - RK_SERVER_ALLOWLIST is a unique rk-test-homemig-<pid>-<ns> prefix — the
 //     e2e-harness gate that scopes tmux.ListServers (and with it the
 //     stale-conf RefreshSweep and the supervisor's @rk_srv_origin stamp) to
-//     matching server names. ScanSocketDir still reads the real
-//     /tmp/tmux-<uid>, but the allowlist filter drops every entry, so the
-//     sweep reloads nothing. No tmux server is started by this test at all,
+//     matching server names. ScanSocketDir reads the private
+//     <TMUX_TMPDIR>/tmux-<uid>, so it sees no live server either, and the
+//     allowlist filter would drop any entry, so the sweep reloads nothing. No tmux server is started by this test at all,
 //     so there is no server to kill — only the serve process (SIGTERM, with a
 //     SIGKILL cleanup guard).
 //   - RK_PORT is a free loopback port; readiness is GET /api/health.

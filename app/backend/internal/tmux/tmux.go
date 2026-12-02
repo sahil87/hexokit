@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -3692,11 +3693,25 @@ func IsTestServerName(name string) bool {
 	return strings.HasPrefix(name, "rk-test-")
 }
 
-// socketDirPath returns the tmux socket directory for the current uid
-// (/tmp/tmux-{uid}). This is the single definition of the socket-dir
-// convention — both ScanSocketDir and the reaper consume it.
-func socketDirPath() string {
-	return fmt.Sprintf("/tmp/tmux-%d", os.Getuid())
+// SocketDir returns the tmux socket folder for the current user, resolved the
+// way tmux resolves it: <TMUX_TMPDIR>/tmux-<uid> when TMUX_TMPDIR is set and
+// non-empty, else /tmp/tmux-<uid>. The uid is the real uid (os.Getuid), as tmux
+// uses. This is the single definition of the socket-folder rule — ScanSocketDir,
+// ListServers, the reaper and the tmuxctl supervisor all resolve through it. The
+// environment is read at call time.
+func SocketDir() string {
+	base := os.Getenv("TMUX_TMPDIR")
+	if base == "" {
+		base = "/tmp"
+	}
+	return filepath.Join(base, fmt.Sprintf("tmux-%d", os.Getuid()))
+}
+
+// IsSocketMode reports whether a file mode is a unix socket. It is the single
+// socket-mode check shared by the reaper's candidate filter and the tmuxctl
+// supervisor, so a regular file in the socket folder never counts as a server.
+func IsSocketMode(mode fs.FileMode) bool {
+	return mode&fs.ModeSocket != 0
 }
 
 // LockSocketSuffix is the filename suffix tmux uses for its per-socket lock
@@ -3707,7 +3722,7 @@ func socketDirPath() string {
 const LockSocketSuffix = ".lock"
 
 // ScanSocketDir returns the raw candidate names in the tmux socket directory
-// (/tmp/tmux-{uid}) that the reaper may act on: every unix-socket file PLUS
+// (SocketDir) that the reaper may act on: every unix-socket file PLUS
 // every `*.lock` regular file. It does NOT probe for liveness, so dead sockets
 // ARE included. Returns nil (no error) when the directory does not exist or
 // cannot be read (no servers running). This is the single source for the
@@ -3721,7 +3736,7 @@ func scanSocketDir(ctx context.Context, strict bool) ([]string, error) {
 	if err := ctx.Err(); strict && err != nil {
 		return nil, err
 	}
-	entries, err := os.ReadDir(socketDirPath())
+	entries, err := os.ReadDir(SocketDir())
 	if err != nil {
 		// Missing directory means no servers; strict inventory must distinguish
 		// an unreadable directory from an empty estate.
@@ -3738,7 +3753,7 @@ func scanSocketDir(ctx context.Context, strict bool) ([]string, error) {
 // (tmux's per-socket lock artifacts, which are NOT sockets and so must be
 // matched by name). Directories and all other regular files are dropped.
 // Extracted so the filter is testable against a temp directory without
-// depending on the hardcoded /tmp/tmux-{uid} path.
+// depending on the resolved SocketDir path.
 func filterSocketEntries(entries []os.DirEntry) []string {
 	var candidates []string
 	for _, e := range entries {
@@ -3754,7 +3769,7 @@ func filterSocketEntries(entries []os.DirEntry) []string {
 		if err != nil {
 			continue
 		}
-		if info.Mode()&os.ModeSocket == 0 {
+		if !IsSocketMode(info.Mode()) {
 			continue
 		}
 		candidates = append(candidates, e.Name())
@@ -3905,7 +3920,7 @@ func ServerAllowed(name string) bool {
 }
 
 // ListServers discovers available tmux servers by scanning the tmux socket directory
-// at /tmp/tmux-{uid}/. Probes each socket to confirm the server is alive.
+// (SocketDir). Probes each socket to confirm the server is alive.
 // Returns sorted server names.
 //
 // When the RK_SERVER_ALLOWLIST env var is set, the live-server list is further

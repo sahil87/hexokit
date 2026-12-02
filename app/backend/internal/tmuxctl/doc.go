@@ -13,8 +13,8 @@
 //
 //   - Client      — one PTY-backed `tmux -CC` subscription per tmux server.
 //   - Supervisor  — fsnotify-driven map[socket]*Client; opens/closes Clients
-//                   as tmux sockets appear/disappear under $TMUX_TMPDIR (or
-//                   the default /tmp/tmux-<euid>/).
+//                   as tmux sockets appear/disappear under the tmux socket
+//                   folder (<TMUX_TMPDIR or /tmp>/tmux-<uid>/).
 //   - EventSink   — the consumer interface (typically the SSE hub) that
 //                   receives notification callbacks.
 //   - ParseLine   — pure-function parser for control-mode lines.

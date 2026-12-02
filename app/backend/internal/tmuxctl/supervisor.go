@@ -15,7 +15,7 @@ import (
 )
 
 // isTmuxSocketCandidate returns false for entries that are known to live in
-// $TMUX_TMPDIR but are not server sockets. tmux writes a `<socket>.lock`
+// the tmux socket folder but are not server sockets. tmux writes a `<socket>.lock`
 // advisory-lock file next to each server socket during startup; opening a
 // control-mode client against the `.lock` name would cause tmux to create a
 // fresh server with that name (which in turn births `<socket>.lock.lock`),
@@ -57,10 +57,11 @@ type SinkFactory func(server string, tracker *ActiveWindowTracker) EventSink
 // Client when a new socket appears in the watch directory and closing one
 // when its socket is removed.
 //
-// The watch directory resolves to $TMUX_TMPDIR when set, else
-// `/tmp/tmux-<euid>/`. If the directory does not exist, it is created with
-// mode 0o700 (matching tmux's own convention) and fsnotify watches the now-
-// existing directory for subsequent socket creates.
+// The watch directory is the tmux socket folder, `<TMUX_TMPDIR or
+// /tmp>/tmux-<uid>/`, resolved by tmux.SocketDir. Only unix-socket entries open
+// a Client. If the directory does not exist, it is created with mode 0o700
+// (matching tmux's own convention) and fsnotify watches the now-existing
+// directory for subsequent socket creates.
 type Supervisor struct {
 	sinkFactory SinkFactory
 	watchDir    string
@@ -119,7 +120,7 @@ func (s *Supervisor) Start(ctx context.Context) error {
 	if s.watchDirOverride != "" {
 		s.watchDir = s.watchDirOverride
 	} else {
-		s.watchDir = resolveWatchDir()
+		s.watchDir = tmux.SocketDir()
 	}
 
 	if err := ensureWatchDir(s.watchDir); err != nil {
@@ -147,6 +148,9 @@ func (s *Supervisor) Start(ctx context.Context) error {
 				continue
 			}
 			if !isTmuxSocketCandidate(e.Name()) {
+				continue
+			}
+			if info, err := e.Info(); err != nil || !tmux.IsSocketMode(info.Mode()) {
 				continue
 			}
 			s.openSocket(ctx, e.Name())
@@ -219,7 +223,7 @@ func (s *Supervisor) run() {
 			if !isTmuxSocketCandidate(name) {
 				continue
 			}
-			if ev.Op&fsnotify.Create != 0 {
+			if ev.Op&fsnotify.Create != 0 && isUnixSocket(ev.Name) {
 				s.openSocket(s.ctx, name)
 			}
 			if ev.Op&fsnotify.Remove != 0 {
@@ -343,12 +347,11 @@ func (s *Supervisor) ActiveWindow(server, group string) (string, bool) {
 	return tracker.Get(group)
 }
 
-// resolveWatchDir returns $TMUX_TMPDIR if set, else `/tmp/tmux-<euid>/`.
-func resolveWatchDir() string {
-	if v := os.Getenv("TMUX_TMPDIR"); v != "" {
-		return v
-	}
-	return fmt.Sprintf("/tmp/tmux-%d", os.Geteuid())
+// isUnixSocket reports whether path is currently a unix-socket file. A path
+// that cannot be stat'ed (already removed) is not.
+func isUnixSocket(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && tmux.IsSocketMode(info.Mode())
 }
 
 func ensureWatchDir(path string) error {
