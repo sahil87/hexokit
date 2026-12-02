@@ -31,9 +31,12 @@ func TestDaemonAutostartSupported(t *testing.T) {
 		wantSummary string
 		wantStartAt string
 	}{
-		{"boot", autostart.Status{Registered: true, Enabled: true, StartsAt: autostart.StartsAtBoot, Linger: &yes}, "on (boot)", "boot"},
-		{"login only", autostart.Status{Registered: true, Enabled: true, StartsAt: autostart.StartsAtLogin, Linger: &no}, "on (login only — enable lingering for boot)", "login"},
-		{"off", autostart.Status{}, "off", ""},
+		{"boot", autostart.Status{Platform: "linux", Registered: true, Enabled: true, StartsAt: autostart.StartsAtBoot, Linger: &yes}, autostart.SummaryOnBoot, autostart.StartsAtBoot},
+		{"lingering off", autostart.Status{Platform: "linux", Registered: true, Enabled: true, StartsAt: autostart.StartsAtLogin, Linger: &no}, autostart.SummaryLingerOff, autostart.StartsAtLogin},
+		{"lingering unknown", autostart.Status{Platform: "linux", Registered: true, Enabled: true, StartsAt: autostart.StartsAtLogin}, autostart.SummaryLingerUnknown, autostart.StartsAtLogin},
+		{"macOS login only", autostart.Status{Platform: "darwin", Registered: true, Enabled: true, StartsAt: autostart.StartsAtLogin}, autostart.SummaryLoginNotBoot, autostart.StartsAtLogin},
+		{"registered but disabled", autostart.Status{Platform: "linux", Registered: true, StartsAt: autostart.StartsAtLogin}, autostart.SummaryDisabled, autostart.StartsAtLogin},
+		{"off", autostart.Status{}, autostart.SummaryOff, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

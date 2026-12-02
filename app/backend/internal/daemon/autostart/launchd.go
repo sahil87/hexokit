@@ -262,7 +262,7 @@ func (l *launchd) On(ctx context.Context, opts OnOptions) (Result, error) {
 	}
 	res := Result{Name: launchdLabel, Path: want.path, Changed: changed}
 	if !opts.Now {
-		res.Hints = []string{"The daemon starts at your next login; add --now to start it now."}
+		res.Hints = []string{"The daemon starts at your next login, not at boot, on macOS; add --now to start it now."}
 		return res, nil
 	}
 	// bootstrap runs the job at once (RunAtLoad); a job that is already

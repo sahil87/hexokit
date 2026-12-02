@@ -23,11 +23,16 @@ var autostartBackendFn = func() (autostart.Backend, error) {
 
 var daemonAutostartCmd = &cobra.Command{
 	Use:   "autostart",
-	Short: "Start the daemon once at boot or login (systemd user unit / LaunchAgent)",
-	Long: `Register the run-kit daemon with the OS's per-user service manager so it
-starts once at boot (Linux, with lingering) or login (Linux without
-lingering, macOS). The OS starts it once and never restarts it: a crashed
-daemon stays down until 'run-kit daemon start', as without autostart.
+	Short: "Start the daemon once at boot on Linux (login only on macOS)",
+	Long: `Register the run-kit daemon with the OS's per-user service manager.
+On Linux, 'on' verifies that your login shell can find tmux, enables a
+systemd user unit, and enables lingering so the daemon starts once at boot.
+It may prompt for sudo when polkit refuses unprivileged lingering. If tmux
+or lingering cannot be enabled, nothing is left installed.
+
+On macOS, 'on' registers a LaunchAgent that starts at login only (not boot).
+On every platform the OS starts the daemon once and never restarts it: a
+crashed daemon stays down until 'rk daemon start', as without autostart.
 
 The daemon is started through your login shell, so it gets the environment
 your login profile sets (.profile / .zprofile) — not what only an
@@ -35,7 +40,7 @@ interactive rc file (.bashrc / .zshrc) sets.
 
 Subcommands:
   on      Register autostart (--now also starts the daemon now)
-  off     Remove the registration; never stops a running daemon
+  off     Remove the registration; never stops a running daemon or disables lingering
   status  Show whether autostart is registered, enabled, and its last result
 
 Off by default.`,
@@ -43,11 +48,19 @@ Off by default.`,
 
 var daemonAutostartOnCmd = &cobra.Command{
 	Use:   "on",
-	Short: "Register the daemon to start at boot or login",
-	Long: `Write the per-user service registration (a systemd user unit on Linux, a
-LaunchAgent on macOS) and enable it. Idempotent. Without --now the daemon
-starts at the next boot or login; with --now it is also started now through
-the service manager (a no-op when it is already running).`,
+	Short: "Register boot startup on Linux (login-only startup on macOS)",
+	Long: `Write and enable the per-user service registration. Idempotent.
+
+On Linux, first verify that the login shell can find tmux with a clean,
+service-like PATH, then enable the systemd user unit and lingering. The
+command tries unprivileged lingering first, then sudo (with a password
+prompt only on a TTY). Failure rolls back the unit and names the manual fix.
+With --now, the daemon starts only after lingering succeeds.
+
+On macOS, register a LaunchAgent that starts at login only (not boot).
+Without --now the daemon starts at the next boot on Linux or login on macOS;
+with --now it is also started now through the service manager (a no-op when
+it is already running).`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		now, _ := cmd.Flags().GetBool("now")
@@ -61,8 +74,9 @@ var daemonAutostartOffCmd = &cobra.Command{
 	Use:   "off",
 	Short: "Remove the autostart registration (the running daemon keeps running)",
 	Long: `Unregister and delete the per-user service registration. Idempotent. Never
-stops a running daemon — use 'run-kit daemon stop' for that. Refuses to
-delete a file at the registration path that rk did not write.`,
+stops a running daemon — use 'rk daemon stop' for that. On Linux, lingering
+is left enabled because other services may rely on it. Refuses to delete a
+file at the registration path that rk did not write.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runAutostartVerb(cmd, func(ctx context.Context, b autostart.Backend) (autostart.Result, error) {

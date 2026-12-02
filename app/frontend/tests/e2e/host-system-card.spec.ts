@@ -193,7 +193,7 @@ test.describe("HexoKit system card (HOST HEALTH zone)", () => {
   test("shows the read-only autostart row with the daemon's summary", async ({ page }) => {
     await mockBackend(page, {
       supported: true,
-      summary: "on (login only — enable lingering for boot)",
+      summary: "login only (not boot)",
     });
     await page.goto("/");
 
@@ -202,11 +202,34 @@ test.describe("HexoKit system card (HOST HEALTH zone)", () => {
     const row = card.getByTestId("system-card-autostart");
     await expect(row).toBeVisible();
     await expect(row).toContainText("autostart");
-    await expect(row).toContainText("on (login only — enable lingering for boot)");
+    await expect(row).toContainText("login only (not boot)");
     await expect(row.locator("button, a")).toHaveCount(0);
 
     await expect(card.getByRole("button", { name: "Restart" })).toBeVisible();
     await expect(card.getByText("1 job")).toBeVisible();
+  });
+
+  /**
+   * Proves: every off-prefixed autostart summary carries the CLI remediation,
+   * including a registered unit that cannot start at boot because lingering
+   * is off; the rest of the summary stays verbatim.
+   *
+   * Steps:
+   * 1. Stub the autostart endpoint with `off (lingering is off)` and open `/`.
+   * 2. Assert the row reads that exact reason followed by `rk daemon autostart on`.
+   * 3. Assert the row remains read-only.
+   */
+  test("appends the enable command to an off-prefixed autostart reason", async ({ page }) => {
+    await mockBackend(page, {
+      supported: true,
+      summary: "off (lingering is off)",
+    });
+    await page.goto("/");
+
+    const row = page.getByTestId("system-card-autostart");
+    await expect(row).toBeVisible({ timeout: 10_000 });
+    await expect(row).toContainText("off (lingering is off) — rk daemon autostart on");
+    await expect(row.locator("button, a")).toHaveCount(0);
   });
 
   /**

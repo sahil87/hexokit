@@ -85,6 +85,22 @@ func TestDaemonAutostartRegistered(t *testing.T) {
 	}
 }
 
+func TestDaemonAutostartHelpDescribesBootContract(t *testing.T) {
+	for _, want := range []string{"login shell can find tmux", "enables lingering", "login only (not boot)", "nothing is left installed"} {
+		if !strings.Contains(daemonAutostartCmd.Long, want) {
+			t.Errorf("autostart help lacks %q", want)
+		}
+	}
+	for _, want := range []string{"clean,", "password", "rolls back", "login only (not boot)"} {
+		if !strings.Contains(daemonAutostartOnCmd.Long, want) {
+			t.Errorf("autostart on help lacks %q", want)
+		}
+	}
+	if !strings.Contains(daemonAutostartOffCmd.Long, "lingering\nis left enabled") {
+		t.Errorf("autostart off help does not preserve lingering: %s", daemonAutostartOffCmd.Long)
+	}
+}
+
 func TestDaemonAutostartOn_PassesNow(t *testing.T) {
 	f := &fakeAutostart{result: autostart.Result{Name: "lbl", Path: "/p", Changed: true, Started: true}}
 	withFakeAutostart(t, f)
@@ -168,7 +184,7 @@ func TestDaemonAutostartStatus_JSONAndText(t *testing.T) {
 	if err != nil {
 		t.Fatalf("status: %v", err)
 	}
-	for _, want := range []string{"Autostart: on (login only — enable lingering for boot)", "(stale)", "Linger:  off", "exit 0 (success)", "Hint: first hint\n", "Hint: second hint\n"} {
+	for _, want := range []string{"Autostart: off (lingering is off)", "(stale)", "Linger:  off", "exit 0 (success)", "Hint: first hint\n", "Hint: second hint\n"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("status text lacks %q:\n%s", want, text)
 		}

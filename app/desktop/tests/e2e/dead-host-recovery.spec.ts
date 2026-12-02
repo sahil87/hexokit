@@ -259,7 +259,7 @@ test.describe(STALE_PORT_DESCRIBE, () => {
    *    open an independent failed view through the shell:new-window bridge.
    * 2. Switch the first window to the healthy alternate through its
    *    servers.switch bridge and record its focus event, then click the
-   *    second window's real recover primary button (at-login unchecked).
+   *    second window's real recover primary button (Start at boot unchecked).
    * 3. Assert no replacement load requests the stale origin, the failed ID is
    *    re-pointed, and a configured-origin SPA attaches without a duplicate
    *    registration.
@@ -334,6 +334,7 @@ test.describe(STALE_PORT_DESCRIBE, () => {
       }
     }
     if (!secondPage) throw new Error("second recover page not found");
+    await expect(secondPage.locator("#recover-autostart")).toContainText("Start at boot");
     await expect(secondPage.locator("#recover-autostart-input")).not.toBeChecked();
     await secondPage.locator("#recover-primary").click();
     await expect.poll(() => app.evaluate(({ BrowserWindow }, id) =>

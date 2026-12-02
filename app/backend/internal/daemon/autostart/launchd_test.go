@@ -222,6 +222,9 @@ func TestLaunchdOn_RegistersWithoutStarting(t *testing.T) {
 	if !res.Changed || res.Started || res.Path != path || res.Name != launchdLabel {
 		t.Errorf("result = %+v", res)
 	}
+	if len(res.Hints) != 1 || !strings.Contains(res.Hints[0], "login, not at boot, on macOS") {
+		t.Errorf("hints = %v, want login-only macOS guidance", res.Hints)
+	}
 	info, err := os.Stat(path)
 	if err != nil {
 		t.Fatalf("plist not written: %v", err)
@@ -539,6 +542,15 @@ func TestLaunchdStatus(t *testing.T) {
 			if st.Registered != tt.want.Registered || st.Enabled != tt.want.Enabled || st.StartsAt != tt.want.StartsAt ||
 				st.LastResult != tt.want.LastResult || st.Stale != tt.want.Stale {
 				t.Errorf("status = %+v\nwant  %+v", st, tt.want)
+			}
+			wantSummary := SummaryOff
+			if tt.want.Registered && tt.want.Enabled {
+				wantSummary = SummaryLoginNotBoot
+			} else if tt.want.Registered {
+				wantSummary = SummaryDisabled
+			}
+			if got := st.Summary(); got != wantSummary {
+				t.Errorf("summary = %q, want %q", got, wantSummary)
 			}
 			for _, c := range tt.checks {
 				c(t, st)

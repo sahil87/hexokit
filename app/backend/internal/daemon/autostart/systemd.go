@@ -28,6 +28,9 @@ const (
 	// oneshot, which the unit itself caps with TimeoutStartSec.
 	systemdRestartTimeout = 120 * time.Second
 	systemdLookupTimeout  = 5 * time.Second
+	systemdProbeTimeout   = 30 * time.Second
+	systemdSudoTimeout    = 2 * time.Minute
+	systemdServicePath    = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 	// systemdBootedPath exists exactly when systemd is PID 1 (sd_booted(3)).
 	systemdBootedPath    = "/run/systemd/system"
@@ -72,12 +75,15 @@ WantedBy=default.target
 // systemdRunFunc runs one bounded subprocess and returns its stdout. A non-zero exit
 // returns the stdout read so far together with the error.
 type systemdRunFunc func(ctx context.Context, timeout time.Duration, name string, args ...string) ([]byte, error)
+type systemdRunEnvFunc func(ctx context.Context, timeout time.Duration, env []string, name string, args ...string) ([]byte, error)
 
 // systemd is the Linux backend: a per-user systemd unit. Every OS touchpoint
 // is a field so tests run no real systemctl/loginctl/getent and write only
 // under a temp dir.
 type systemd struct {
 	run        systemdRunFunc
+	runEnv     systemdRunEnvFunc
+	runTTY     systemdRunFunc
 	configDir  func() (string, error)
 	username   func() (string, error)
 	lookPath   func(string) (string, error)
@@ -85,6 +91,7 @@ type systemd struct {
 	rkPath     func() (string, error)
 	getenv     func(string) string
 	executable func(string) bool
+	hasTTY     func() bool
 }
 
 func init() {
@@ -94,6 +101,8 @@ func init() {
 func newSystemd() *systemd {
 	return &systemd{
 		run:        systemdExecRun,
+		runEnv:     systemdExecRunEnv,
+		runTTY:     systemdExecRunTTY,
 		configDir:  os.UserConfigDir,
 		username:   systemdCurrentUsername,
 		lookPath:   exec.LookPath,
@@ -101,16 +110,42 @@ func newSystemd() *systemd {
 		rkPath:     RKPath,
 		getenv:     os.Getenv,
 		executable: systemdIsExecutable,
+		hasTTY:     systemdHasTTY,
 	}
 }
 
 func systemdExecRun(ctx context.Context, timeout time.Duration, name string, args ...string) ([]byte, error) {
+	return systemdExec(ctx, timeout, nil, false, name, args...)
+}
+
+func systemdExecRunEnv(ctx context.Context, timeout time.Duration, env []string, name string, args ...string) ([]byte, error) {
+	return systemdExec(ctx, timeout, env, false, name, args...)
+}
+
+func systemdExecRunTTY(ctx context.Context, timeout time.Duration, name string, args ...string) ([]byte, error) {
+	return systemdExec(ctx, timeout, nil, true, name, args...)
+}
+
+func systemdExec(ctx context.Context, timeout time.Duration, env []string, terminal bool, name string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	cmd.Env = env
+	if terminal {
+		cmd.Stdin = os.Stdin
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+	} else {
+		cmd.Stderr = &stderr
+	}
+	var out []byte
+	var err error
+	if terminal {
+		err = cmd.Run()
+	} else {
+		out, err = cmd.Output()
+	}
 	if err != nil {
 		call := strings.Join(append([]string{name}, args...), " ")
 		if msg := strings.TrimSpace(stderr.String()); msg != "" {
@@ -119,6 +154,15 @@ func systemdExecRun(ctx context.Context, timeout time.Duration, name string, arg
 		return out, fmt.Errorf("%s: %w", call, err)
 	}
 	return out, nil
+}
+
+func systemdHasTTY() bool {
+	tty, err := os.Open("/dev/tty")
+	if err != nil {
+		return false
+	}
+	_ = tty.Close()
+	return true
 }
 
 func systemdCurrentUsername() (string, error) {
@@ -164,6 +208,9 @@ func (s *systemd) On(ctx context.Context, opts OnOptions) (Result, error) {
 	if err != nil {
 		return res, err
 	}
+	if err := s.probeTmux(ctx, username, shell); err != nil {
+		return res, err
+	}
 
 	written, err := systemdWriteUnit(path, unit)
 	if err != nil {
@@ -181,6 +228,11 @@ func (s *systemd) On(ctx context.Context, opts OnOptions) (Result, error) {
 		}
 	}
 	res.Changed = written || !wasEnabled
+	linger, lingerChanged, err := s.ensureLingering(ctx, username, path)
+	if err != nil {
+		return res, err
+	}
+	res.Changed = res.Changed || lingerChanged
 
 	// restart, not start: a bare start on an already-active RemainAfterExit
 	// unit is a no-op, while restart re-runs ExecStart — and with
@@ -192,7 +244,7 @@ func (s *systemd) On(ctx context.Context, opts OnOptions) (Result, error) {
 		}
 		res.Started = true
 	}
-	res.Hints = systemdHints(username, shell, s.linger(ctx, username))
+	res.Hints = systemdHints(username, shell, linger)
 	return res, nil
 }
 
@@ -372,15 +424,97 @@ func (s *systemd) linger(ctx context.Context, username string) *bool {
 	return nil
 }
 
+func (s *systemd) probeTmux(ctx context.Context, username, shell string) error {
+	env := []string{
+		"HOME=" + s.getenv("HOME"),
+		"USER=" + username,
+		"LOGNAME=" + username,
+		"SHELL=" + shell,
+		"PATH=" + systemdServicePath,
+	}
+	if _, err := s.runEnv(ctx, systemdProbeTimeout, env, shell, "-lc", "command -v tmux"); err != nil {
+		return fmt.Errorf("daemon autostart: login shell %s cannot find tmux on PATH, so the daemon would fail at boot; nothing was installed. %s. For Homebrew on Linux, add `eval \"$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)\"` to that login profile: %w", shell, systemdProfileHint(shell), err)
+	}
+	return nil
+}
+
+func (s *systemd) ensureLingering(ctx context.Context, username, unitPath string) (*bool, bool, error) {
+	linger := s.linger(ctx, username)
+	if linger != nil && *linger {
+		return linger, false, nil
+	}
+
+	type attempt struct {
+		name    string
+		args    []string
+		timeout time.Duration
+		tty     bool
+	}
+	attempts := []attempt{{name: "loginctl", args: []string{"enable-linger", username}, timeout: systemdLookupTimeout}}
+	if s.hasTTY() {
+		attempts = append(attempts, attempt{name: "sudo", args: []string{"loginctl", "enable-linger", username}, timeout: systemdSudoTimeout, tty: true})
+	} else {
+		attempts = append(attempts, attempt{name: "sudo", args: []string{"-n", "loginctl", "enable-linger", username}, timeout: systemdLookupTimeout})
+	}
+
+	var lastErr error
+	for _, attempt := range attempts {
+		var err error
+		if attempt.tty {
+			_, err = s.runTTY(ctx, attempt.timeout, attempt.name, attempt.args...)
+		} else {
+			_, err = s.run(ctx, attempt.timeout, attempt.name, attempt.args...)
+		}
+		linger = s.linger(ctx, username)
+		if linger != nil && *linger {
+			return linger, true, nil
+		}
+		if err != nil {
+			lastErr = err
+		} else {
+			lastErr = fmt.Errorf("%s %s exited successfully but Linger is not yes", attempt.name, strings.Join(attempt.args, " "))
+		}
+	}
+
+	rollbackErr := s.rollbackUnit(ctx, unitPath)
+	err := fmt.Errorf("daemon autostart: could not enable lingering for %s, so the daemon would not start at boot; nothing was installed.\nLast error: %v\nRun this, then re-run 'rk daemon autostart on':\n  sudo loginctl enable-linger %s", username, lastErr, username)
+	if rollbackErr != nil {
+		err = fmt.Errorf("%w\nRollback also failed: %v", err, rollbackErr)
+	}
+	return linger, false, err
+}
+
+func (s *systemd) rollbackUnit(ctx context.Context, path string) error {
+	var errs []error
+	if _, err := s.systemctl(ctx, systemdCtlTimeout, "disable", systemdUnitName); err != nil {
+		errs = append(errs, err)
+	}
+	data, err := os.ReadFile(path)
+	switch {
+	case err == nil && systemdIsManaged(data):
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, fmt.Errorf("removing %s: %w", path, err))
+		}
+	case err == nil:
+		errs = append(errs, systemdForeignError(path))
+	case !errors.Is(err, fs.ErrNotExist):
+		errs = append(errs, fmt.Errorf("reading %s during rollback: %w", path, err))
+	}
+	if _, err := s.systemctl(ctx, systemdCtlTimeout, "daemon-reload"); err != nil {
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
+
 // systemdHints is the advice both on and status print: how to get a
 // boot-time start, and which profile the login shell actually reads.
 func systemdHints(username, shell string, linger *bool) []string {
 	var hints []string
 	switch {
 	case linger == nil:
-		hints = append(hints, "cannot read the lingering state (loginctl); without lingering the daemon starts at login, not at boot")
+		hints = append(hints, "cannot read the lingering state (loginctl); re-run `rk daemon autostart on` to enable it for boot, or run: sudo loginctl enable-linger "+username)
 	case !*linger:
-		hints = append(hints, "lingering is off, so the daemon starts at login, not at boot; to start it at boot run: loginctl enable-linger "+username)
+		hints = append(hints, "lingering is off, so the daemon starts at login, not at boot; re-run `rk daemon autostart on` to enable it, or run: sudo loginctl enable-linger "+username)
 	}
 	if shell != "" {
 		hints = append(hints, systemdProfileHint(shell))

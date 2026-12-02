@@ -1,8 +1,7 @@
 /**
- * Demo: the HexoKit system card's read-only autostart row. Before: the card
- * shows the daemon line and service rows only, so a reboot-survival gap is
- * invisible. After: an `autostart` row reads the daemon's state — here the
- * login-only case that tells the user lingering is the missing step.
+ * Demo: the HexoKit system card's read-only autostart row. Before: an enabled
+ * login-only registration misleadingly reads as on. After: the same missing
+ * lingering state reads off, names the reason, and shows the CLI remediation.
  *
  * Runs only under `just demo daemon-autostart-row` (optionally `--before`),
  * against the throwaway e2e rig, once per project (desktop and mobile).
@@ -11,8 +10,8 @@
  * `/api/servers` lists `rk-daemon`, the state socket carries a version slot
  * and a jobs session, and `/api/daemon/autostart` is stubbed to a fixed
  * login-only payload so the recording never depends on (or touches) the host's
- * service manager. On the base ref the route is never requested and the row is
- * absent, which is the "before" frame.
+ * service manager. The payload varies with DEMO_VARIANT so before and after
+ * show the retired and current summary vocabulary under the same conditions.
  */
 import type { Page } from "@playwright/test";
 import { test, expect, beat } from "./_demo";
@@ -52,7 +51,9 @@ async function mockBackend(page: Page): Promise<void> {
       contentType: "application/json",
       body: JSON.stringify({
         supported: true,
-        summary: "on (login only — enable lingering for boot)",
+        summary: process.env.DEMO_VARIANT === "before"
+          ? "on (login only — enable lingering for boot)"
+          : "off (lingering is off)",
       }),
     }),
   );
@@ -71,8 +72,8 @@ test.describe("daemon-autostart-row demo", () => {
    * Steps:
    * 1. Install the mocked backend and open `/`; wait for the system card.
    * 2. `beat()` on the card so the daemon line and service rows register.
-   * 3. Assert the autostart row reads the login-only summary (on the base ref
-   *    the row is absent and the assertion is skipped); `beat()` on it.
+   * 3. Assert the autostart row reads the variant's summary; after also shows
+   *    the off-prefix remediation. `beat()` on it.
    */
   test("the system card shows the daemon's autostart state", async ({ page }) => {
     await mockBackend(page);
@@ -82,11 +83,13 @@ test.describe("daemon-autostart-row demo", () => {
     await expect(card).toBeVisible({ timeout: 15_000 });
     await beat(page, 1_500);
 
-    if (process.env.DEMO_VARIANT !== "before") {
-      const row = card.getByTestId("system-card-autostart");
+    const row = card.getByTestId("system-card-autostart");
+    if (process.env.DEMO_VARIANT === "before") {
       await expect(row).toContainText("on (login only — enable lingering for boot)");
-      await row.scrollIntoViewIfNeeded();
+    } else {
+      await expect(row).toContainText("off (lingering is off) — rk daemon autostart on");
     }
+    await row.scrollIntoViewIfNeeded();
     await beat(page, 3_000);
   });
 });

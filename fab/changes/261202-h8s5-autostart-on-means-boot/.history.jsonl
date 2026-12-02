@@ -1,0 +1,10 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-02T08:48:55Z"}
+{"args":"Execute step H4 (autostart on means boot — Linux enables lingering; honest status everywhere) of the plan at fab/plans/sahil/26-12-02-install-and-autostart-fixes.md","cmd":"fab-new","event":"command","ts":"2026-12-02T08:48:55Z"}
+{"delta":"+0.0","event":"confidence","score":2.8,"trigger":"calc-score","ts":"2026-12-02T08:50:19Z"}
+{"delta":"+1.1","event":"confidence","score":3.9,"trigger":"calc-score","ts":"2026-12-02T08:51:02Z"}
+{"delta":"+0.0","event":"confidence","score":3.9,"trigger":"calc-score","ts":"2026-12-02T08:51:32Z"}
+{"delta":"+0.0","event":"confidence","score":3.9,"trigger":"calc-score","ts":"2026-12-02T08:51:40Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-02T08:52:42Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-02T08:52:58Z"}
+{"cmd":"fab-continue","event":"command","ts":"2026-12-02T08:54:09Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-02T09:42:49Z"}

@@ -22,16 +22,22 @@ const (
 type systemdFakeRun struct {
 	calls    []string
 	timeouts map[string]time.Duration
+	env      map[string][]string
 	out      map[string]string
 	fail     map[string]bool
+	failWith map[string]error
+	noEffect map[string]bool
 }
 
 func newSystemdFakeRun() *systemdFakeRun {
 	return &systemdFakeRun{
 		timeouts: map[string]time.Duration{},
+		env:      map[string][]string{},
+		failWith: map[string]error{},
+		noEffect: map[string]bool{},
 		out: map[string]string{
 			"getent passwd sahil":                            "sahil:x:1000:1000::/home/sahil:/usr/bin/zsh\n",
-			"loginctl show-user sahil -p Linger --value":     "no\n",
+			"loginctl show-user sahil -p Linger --value":     "yes\n",
 			"systemctl --user is-enabled " + systemdUnitName: "not-found\n",
 		},
 		fail: map[string]bool{
@@ -45,10 +51,22 @@ func (f *systemdFakeRun) run(_ context.Context, timeout time.Duration, name stri
 	f.calls = append(f.calls, call)
 	f.timeouts[call] = timeout
 	out := []byte(f.out[call])
+	if err := f.failWith[call]; err != nil {
+		return out, err
+	}
 	if f.fail[call] {
 		return out, errors.New("exit status 1")
 	}
+	if strings.Contains(call, "loginctl enable-linger") && !f.noEffect[call] {
+		f.out["loginctl show-user sahil -p Linger --value"] = "yes\n"
+	}
 	return out, nil
+}
+
+func (f *systemdFakeRun) runEnv(ctx context.Context, timeout time.Duration, env []string, name string, args ...string) ([]byte, error) {
+	call := strings.Join(append([]string{name}, args...), " ")
+	f.env[call] = append([]string(nil), env...)
+	return f.run(ctx, timeout, name, args...)
 }
 
 // mutating returns the calls that change systemd state, in order.
@@ -80,14 +98,22 @@ func newSystemdTestBackend(t *testing.T, f *systemdFakeRun) (*systemd, string) {
 	t.Helper()
 	dir := t.TempDir()
 	s := &systemd{
-		run:        f.run,
-		configDir:  func() (string, error) { return dir, nil },
-		username:   func() (string, error) { return systemdTestUser, nil },
-		lookPath:   func(string) (string, error) { return "/usr/bin/systemctl", nil },
-		booted:     func() bool { return true },
-		rkPath:     func() (string, error) { return systemdTestRK, nil },
-		getenv:     func(string) string { return "" },
+		run:       f.run,
+		runEnv:    f.runEnv,
+		runTTY:    f.run,
+		configDir: func() (string, error) { return dir, nil },
+		username:  func() (string, error) { return systemdTestUser, nil },
+		lookPath:  func(string) (string, error) { return "/usr/bin/systemctl", nil },
+		booted:    func() bool { return true },
+		rkPath:    func() (string, error) { return systemdTestRK, nil },
+		getenv: func(key string) string {
+			if key == "HOME" {
+				return "/home/sahil"
+			}
+			return ""
+		},
 		executable: func(string) bool { return true },
+		hasTTY:     func() bool { return false },
 	}
 	return s, filepath.Join(dir, "systemd", "user", systemdUnitName)
 }
@@ -264,8 +290,8 @@ func TestSystemdOnFirstRunThenNoop(t *testing.T) {
 	if !res.Changed || res.Started || res.Name != systemdUnitName || res.Path != path {
 		t.Errorf("result = %+v", res)
 	}
-	if !systemdHasHint(res.Hints, "loginctl enable-linger sahil") || !systemdHasHint(res.Hints, "~/.zprofile") {
-		t.Errorf("hints = %v, want linger and profile advice", res.Hints)
+	if systemdHasHint(res.Hints, "loginctl enable-linger sahil") || !systemdHasHint(res.Hints, "~/.zprofile") {
+		t.Errorf("hints = %v, want only profile advice after verified lingering", res.Hints)
 	}
 	for _, c := range f.calls {
 		if strings.HasPrefix(c, "systemctl") && f.timeouts[c] != systemdCtlTimeout {
@@ -368,6 +394,199 @@ func TestSystemdOnRejectsUnusableShell(t *testing.T) {
 	}
 }
 
+func TestSystemdOnProbesTmuxWithServiceEnvironment(t *testing.T) {
+	f := newSystemdFakeRun()
+	s, _ := newSystemdTestBackend(t, f)
+	if _, err := s.On(context.Background(), OnOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	probe := systemdTestShell + " -lc command -v tmux"
+	if len(f.calls) < 2 || f.calls[1] != probe {
+		t.Fatalf("calls = %v, want the tmux probe before unit installation", f.calls)
+	}
+	wantEnv := []string{
+		"HOME=/home/sahil",
+		"USER=sahil",
+		"LOGNAME=sahil",
+		"SHELL=/usr/bin/zsh",
+		"PATH=" + systemdServicePath,
+	}
+	if got := f.env[probe]; !reflect.DeepEqual(got, wantEnv) {
+		t.Errorf("probe env = %v, want %v", got, wantEnv)
+	}
+	if got := f.timeouts[probe]; got != systemdProbeTimeout {
+		t.Errorf("probe timeout = %v, want %v", got, systemdProbeTimeout)
+	}
+}
+
+func TestSystemdOnTmuxProbeFailureInstallsNothing(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		shell   string
+		err     error
+		profile string
+	}{
+		{name: "zsh nonzero", shell: "/usr/bin/zsh", err: errors.New("exit status 1"), profile: "~/.zprofile"},
+		{name: "bash timeout", shell: "/bin/bash", err: context.DeadlineExceeded, profile: "~/.bash_profile or ~/.profile"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSystemdFakeRun()
+			f.out["getent passwd sahil"] = "sahil:x:1000:1000::/home/sahil:" + tc.shell + "\n"
+			probe := tc.shell + " -lc command -v tmux"
+			f.failWith[probe] = tc.err
+			s, path := newSystemdTestBackend(t, f)
+			_, err := s.On(context.Background(), OnOptions{Now: true})
+			if err == nil {
+				t.Fatal("on succeeded despite the failed tmux probe")
+			}
+			for _, want := range []string{"nothing was installed", tc.profile, "brew shellenv", tc.err.Error()} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("error %q does not contain %q", err, want)
+				}
+			}
+			if _, statErr := os.Stat(path); !errors.Is(statErr, os.ErrNotExist) {
+				t.Errorf("unit exists after probe failure: %v", statErr)
+			}
+			if got := f.mutating(); len(got) != 0 {
+				t.Errorf("mutated systemd after probe failure: %v", got)
+			}
+			for _, call := range f.calls {
+				if strings.HasPrefix(call, "loginctl") {
+					t.Errorf("touched lingering after probe failure: %v", f.calls)
+				}
+			}
+		})
+	}
+}
+
+func TestSystemdOnEnablesLingeringBeforeNowRestart(t *testing.T) {
+	f := newSystemdFakeRun()
+	f.out["loginctl show-user sahil -p Linger --value"] = "no\n"
+	s, _ := newSystemdTestBackend(t, f)
+	res, err := s.On(context.Background(), OnOptions{Now: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantCalls := []string{
+		"getent passwd sahil",
+		systemdTestShell + " -lc command -v tmux",
+		"systemctl --user daemon-reload",
+		"systemctl --user is-enabled " + systemdUnitName,
+		"systemctl --user enable " + systemdUnitName,
+		"loginctl show-user sahil -p Linger --value",
+		"loginctl enable-linger sahil",
+		"loginctl show-user sahil -p Linger --value",
+		"systemctl --user restart " + systemdUnitName,
+	}
+	if !reflect.DeepEqual(f.calls, wantCalls) {
+		t.Errorf("calls = %v, want %v", f.calls, wantCalls)
+	}
+	if !res.Changed || !res.Started {
+		t.Errorf("result = %+v, want changed and started", res)
+	}
+	if got := f.timeouts["loginctl enable-linger sahil"]; got != systemdLookupTimeout {
+		t.Errorf("unprivileged timeout = %v, want %v", got, systemdLookupTimeout)
+	}
+	if systemdHasHint(res.Hints, "enable-linger") {
+		t.Errorf("successful on still carries lingering hint: %v", res.Hints)
+	}
+}
+
+func TestSystemdOnLingeringChangeAloneMarksChanged(t *testing.T) {
+	f := newSystemdFakeRun()
+	s, _ := newSystemdTestBackend(t, f)
+	if _, err := s.On(context.Background(), OnOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	f.calls = nil
+	f.setEnabled(true)
+	f.out["loginctl show-user sahil -p Linger --value"] = "no\n"
+	res, err := s.On(context.Background(), OnOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Changed {
+		t.Error("newly enabled lingering did not mark the result changed")
+	}
+}
+
+func TestSystemdOnSudoFallbacks(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		tty      bool
+		wantCall string
+		timeout  time.Duration
+	}{
+		{name: "no TTY uses noninteractive sudo", wantCall: "sudo -n loginctl enable-linger sahil", timeout: systemdLookupTimeout},
+		{name: "TTY attaches sudo prompt", tty: true, wantCall: "sudo loginctl enable-linger sahil", timeout: systemdSudoTimeout},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSystemdFakeRun()
+			f.out["loginctl show-user sahil -p Linger --value"] = "no\n"
+			f.fail["loginctl enable-linger sahil"] = true
+			s, _ := newSystemdTestBackend(t, f)
+			s.hasTTY = func() bool { return tc.tty }
+			if _, err := s.On(context.Background(), OnOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			if got := f.timeouts[tc.wantCall]; got != tc.timeout {
+				t.Errorf("sudo timeout = %v, want %v", got, tc.timeout)
+			}
+			other := "sudo loginctl enable-linger sahil"
+			if tc.tty {
+				other = "sudo -n loginctl enable-linger sahil"
+			}
+			if _, ran := f.timeouts[other]; ran {
+				t.Errorf("ran the wrong sudo form: %v", f.calls)
+			}
+		})
+	}
+}
+
+func TestSystemdOnLingeringFailureRollsBack(t *testing.T) {
+	f := newSystemdFakeRun()
+	f.out["loginctl show-user sahil -p Linger --value"] = "no\n"
+	f.fail["loginctl enable-linger sahil"] = true
+	sudo := "sudo -n loginctl enable-linger sahil"
+	f.failWith[sudo] = errors.New("sudo: a password is required")
+	s, path := newSystemdTestBackend(t, f)
+	_, err := s.On(context.Background(), OnOptions{Now: true})
+	if err == nil {
+		t.Fatal("on succeeded without lingering")
+	}
+	for _, want := range []string{"nothing was installed", "sudo: a password is required", "sudo loginctl enable-linger sahil"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not contain %q", err, want)
+		}
+	}
+	if _, statErr := os.Stat(path); !errors.Is(statErr, os.ErrNotExist) {
+		t.Errorf("unit remains after rollback: %v", statErr)
+	}
+	for _, call := range []string{"systemctl --user disable " + systemdUnitName, "systemctl --user daemon-reload"} {
+		if _, ran := f.timeouts[call]; !ran {
+			t.Errorf("rollback did not run %q: %v", call, f.calls)
+		}
+	}
+	if _, ran := f.timeouts["systemctl --user restart "+systemdUnitName]; ran {
+		t.Error("restart ran despite lingering failure")
+	}
+}
+
+func TestSystemdOnZeroExitWithoutLingerIsFailure(t *testing.T) {
+	f := newSystemdFakeRun()
+	f.out["loginctl show-user sahil -p Linger --value"] = "no\n"
+	f.noEffect["loginctl enable-linger sahil"] = true
+	f.noEffect["sudo -n loginctl enable-linger sahil"] = true
+	s, path := newSystemdTestBackend(t, f)
+	_, err := s.On(context.Background(), OnOptions{})
+	if err == nil || !strings.Contains(err.Error(), "exited successfully but Linger is not yes") {
+		t.Fatalf("error = %v, want a zero-exit/no-linger failure", err)
+	}
+	if _, statErr := os.Stat(path); !errors.Is(statErr, os.ErrNotExist) {
+		t.Errorf("unit remains after zero-exit rollback: %v", statErr)
+	}
+}
+
 func TestSystemdOffNeverStops(t *testing.T) {
 	ctx := context.Background()
 	f := newSystemdFakeRun()
@@ -388,6 +607,11 @@ func TestSystemdOffNeverStops(t *testing.T) {
 	}
 	if got := f.mutating(); !reflect.DeepEqual(got, want) {
 		t.Errorf("mutating calls = %v, want %v (and never stop)", got, want)
+	}
+	for _, call := range f.calls {
+		if strings.HasPrefix(call, "loginctl") {
+			t.Errorf("off touched lingering: %v", f.calls)
+		}
 	}
 	if _, err := os.Stat(path); err == nil {
 		t.Error("unit file still present after off")
@@ -463,30 +687,31 @@ func TestSystemdStatusProbeFailures(t *testing.T) {
 func TestSystemdStatus(t *testing.T) {
 	showKey := "systemctl --user show " + systemdUnitName + " -p Result -p ExecMainStatus -p ExecMainStartTimestampMonotonic"
 	cases := []struct {
-		name       string
-		install    bool
-		enabled    bool
-		linger     string
-		lingerFail bool
-		show       string
-		wantStarts string
-		wantLinger *bool
-		wantResult string
-		wantCode   *int
-		wantHint   string
+		name        string
+		install     bool
+		enabled     bool
+		linger      string
+		lingerFail  bool
+		show        string
+		wantStarts  string
+		wantLinger  *bool
+		wantResult  string
+		wantCode    *int
+		wantHint    string
+		wantSummary string
 	}{
-		{name: "off", wantLinger: systemdPtr(false)},
+		{name: "off", wantLinger: systemdPtr(true), wantSummary: SummaryOff},
 		{name: "login", install: true, enabled: true, linger: "no",
 			show:       "Result=success\nExecMainStatus=0\nExecMainStartTimestampMonotonic=123\n",
 			wantStarts: StartsAtLogin, wantLinger: systemdPtr(false), wantResult: "success", wantCode: systemdPtr(0),
-			wantHint: "loginctl enable-linger sahil"},
+			wantHint: "sudo loginctl enable-linger sahil", wantSummary: SummaryLingerOff},
 		{name: "boot", install: true, enabled: true, linger: "yes",
 			show:       "Result=exit-code\nExecMainStatus=1\nExecMainStartTimestampMonotonic=123\n",
-			wantStarts: StartsAtBoot, wantLinger: systemdPtr(true), wantResult: "exit-code", wantCode: systemdPtr(1)},
+			wantStarts: StartsAtBoot, wantLinger: systemdPtr(true), wantResult: "exit-code", wantCode: systemdPtr(1), wantSummary: SummaryOnBoot},
 		{name: "linger unknown", install: true, enabled: true, lingerFail: true,
 			show:       "Result=success\nExecMainStatus=0\nExecMainStartTimestampMonotonic=0\n",
-			wantStarts: StartsAtLogin, wantHint: "cannot read the lingering state"},
-		{name: "registered but disabled", install: true, linger: "yes", wantLinger: systemdPtr(true)},
+			wantStarts: StartsAtLogin, wantHint: "cannot read the lingering state", wantSummary: SummaryLingerUnknown},
+		{name: "registered but disabled", install: true, linger: "yes", wantLinger: systemdPtr(true), wantSummary: SummaryDisabled},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -525,6 +750,12 @@ func TestSystemdStatus(t *testing.T) {
 			}
 			if c.wantHint != "" && !systemdHasHint(st.Hints, c.wantHint) {
 				t.Errorf("hints = %v, want one containing %q", st.Hints, c.wantHint)
+			}
+			if got := st.Summary(); got != c.wantSummary {
+				t.Errorf("summary = %q, want %q", got, c.wantSummary)
+			}
+			if c.linger == "no" && !systemdHasHint(st.Hints, "re-run `rk daemon autostart on`") {
+				t.Errorf("hints = %v, want re-run remediation", st.Hints)
 			}
 			if got := f.mutating(); c.install == false && len(got) != 0 {
 				t.Errorf("status mutated systemd: %v", got)

@@ -106,12 +106,13 @@ func TestStatusSummary(t *testing.T) {
 		{"unregistered", Status{}, SummaryOff},
 		{"unregistered but enabled flag", Status{Enabled: true, StartsAt: StartsAtBoot}, SummaryOff},
 		{"registered disabled", Status{Registered: true, StartsAt: StartsAtLogin}, SummaryDisabled},
-		{"boot", Status{Registered: true, Enabled: true, StartsAt: StartsAtBoot, Linger: &yes}, "on (boot)"},
-		{"boot, linger nil", Status{Registered: true, Enabled: true, StartsAt: StartsAtBoot}, "on (boot)"},
-		{"login, linger off", Status{Registered: true, Enabled: true, StartsAt: StartsAtLogin, Linger: &no}, "on (login only — enable lingering for boot)"},
-		{"login, linger nil", Status{Registered: true, Enabled: true, StartsAt: StartsAtLogin}, "on (login)"},
-		{"login, linger on", Status{Registered: true, Enabled: true, StartsAt: StartsAtLogin, Linger: &yes}, "on (login)"},
-		{"enabled, unknown starts_at", Status{Registered: true, Enabled: true}, "on (login)"},
+		{"boot", Status{Registered: true, Enabled: true, StartsAt: StartsAtBoot, Linger: &yes}, SummaryOnBoot},
+		{"boot, linger nil", Status{Registered: true, Enabled: true, StartsAt: StartsAtBoot}, SummaryOnBoot},
+		{"linux login, linger off", Status{Platform: "linux", Registered: true, Enabled: true, StartsAt: StartsAtLogin, Linger: &no}, SummaryLingerOff},
+		{"linux login, linger nil", Status{Platform: "linux", Registered: true, Enabled: true, StartsAt: StartsAtLogin}, SummaryLingerUnknown},
+		{"linux login, linger on is inconsistent and off", Status{Platform: "linux", Registered: true, Enabled: true, StartsAt: StartsAtLogin, Linger: &yes}, SummaryLingerUnknown},
+		{"linux enabled, unknown starts_at", Status{Platform: "linux", Registered: true, Enabled: true}, SummaryLingerUnknown},
+		{"macOS login", Status{Platform: "darwin", Registered: true, Enabled: true, StartsAt: StartsAtLogin}, SummaryLoginNotBoot},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

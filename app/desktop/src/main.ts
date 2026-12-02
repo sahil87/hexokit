@@ -2759,7 +2759,7 @@ function registerIpcHandlers(): void {
         kind: facts.kind,
         copy: recoverCopy(host, facts),
         cycleHint: recoverCycleHint(process.platform),
-        canAutostart: process.platform === "darwin" || process.platform === "linux",
+        canAutostart: process.platform === "linux",
       },
     };
   });
@@ -2811,13 +2811,13 @@ function registerIpcHandlers(): void {
     });
     // The daemon is healthy, so the page connects (and the health poll would
     // navigate it away regardless) — an on-page error would be erased. The
-    // at-login failure is reported in a window-parented dialog instead,
+    // autostart failure is reported in a window-parented dialog instead,
     // without undoing the successful start/connect.
     if (started.ok && autostartError !== null && !win.isDestroyed()) {
       void dialog.showMessageBox(win, {
         type: "warning",
         buttons: ["OK"],
-        message: "The daemon started, but start at login could not be enabled",
+        message: "The daemon started, but start at boot could not be enabled",
         detail: autostartError,
       });
     }
