@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-02T06:42:02Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T06:55:10Z"}
     review: {started_at: "2026-12-02T06:55:10Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T06:58:21Z"}
     hydrate: {started_at: "2026-12-02T06:58:21Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T06:59:23Z"}
-    ship: {started_at: "2026-12-02T06:59:23Z", driver: fab-fff, iterations: 1}
-prs: []
+    ship: {started_at: "2026-12-02T06:59:23Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T06:59:46Z"}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1217
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 623
-    deleted: 8
-    net: 615
+    added: 677
+    deleted: 16
+    net: 661
     excluding:
         added: 211
         deleted: 8
@@ -49,9 +50,9 @@ true_impact:
         added: 145
         deleted: 0
         net: 145
-    computed_at: "2026-12-02T06:59:23Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-02T06:59:47Z"
+    computed_at_stage: ship
 summary: rk shell-init zsh|bash re-asserts the tmux guard shims dir at the front of PATH (idempotent, eval-time dir check); customizing-tmux documents rc-file order
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-02T06:59:23Z
+last_updated: 2026-12-02T06:59:47Z
