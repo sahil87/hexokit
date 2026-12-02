@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { gotoServerReady } from "./_ready";
+import { gotoServerReady, gotoWindow, resolveWindow } from "./_ready";
 import { TMUX_SERVER, createSession, killSession } from "./_tmux";
 
 /**
@@ -109,6 +109,65 @@ test.describe("Server Panel Tile Grid", () => {
     const grid = page.getByRole("listbox", { name: /Workspaces/ });
     const activeOption = grid.getByRole("option", { name: new RegExp(TMUX_SERVER) });
     await expect(activeOption).toHaveAttribute("aria-current", "true");
+  });
+
+  /**
+   * Proves: clicking the tile of the workspace you are already in opens that
+   * workspace's overview instead of resuming the tab you are on, and browser
+   * Back returns to the tab (the navigation is a history push).
+   *
+   * Steps:
+   * 1. Set viewport 1024×768; resolve the first setup session's first window
+   *    and open its terminal route.
+   * 2. Click the current server's tile in the Workspaces grid.
+   * 3. Assert the URL is `/${TMUX_SERVER}` and the `Workspace Overview`
+   *    heading renders.
+   * 4. Go back; assert the URL is the window route again.
+   */
+  test("Desktop: current tile opens the workspace overview", async ({ page }) => {
+    await page.setViewportSize(DESKTOP_VIEWPORT);
+    await page.goto(`/${TMUX_SERVER}`);
+    const win = await resolveWindow(page, TMUX_SERVER, SETUP_SESSIONS[0]);
+    await gotoWindow(page, TMUX_SERVER, win.windowId);
+    const windowPath = new URL(page.url()).pathname;
+
+    const grid = page.getByRole("listbox", { name: /Workspaces/ });
+    await grid.getByRole("option", { name: new RegExp(TMUX_SERVER) }).click();
+
+    await expect(page).toHaveURL(new RegExp(`/${TMUX_SERVER}$`));
+    await expect(page.getByText("Workspace Overview")).toBeVisible();
+
+    await page.goBack();
+    await expect.poll(() => new URL(page.url()).pathname).toBe(windowPath);
+  });
+
+  /**
+   * Proves: on desktop the workspace overview floats as a card on the stage
+   * ground, so the flat sidebar's edge reads against it — the card carries
+   * the shared card border and starts to the right of the sidebar, with the
+   * stage gap between them.
+   *
+   * Steps:
+   * 1. Set viewport 1024×768; navigate to `/${TMUX_SERVER}` and wait for
+   *    `Connected`.
+   * 2. Locate the `.rk-card-border` surface containing `Workspace Overview`.
+   * 3. Assert its left edge is strictly right of the sidebar aside's right
+   *    edge.
+   */
+  test("Desktop: workspace overview renders as a card beside the sidebar", async ({ page }) => {
+    await page.setViewportSize(DESKTOP_VIEWPORT);
+    await gotoServerReady(page, TMUX_SERVER);
+
+    const card = page
+      .locator("main .rk-card-border")
+      .filter({ hasText: "Workspace Overview" });
+    await expect(card).toBeVisible();
+
+    const cardBox = await card.boundingBox();
+    const sidebarBox = await page.locator("aside[aria-label='Sidebar']").boundingBox();
+    expect(cardBox).not.toBeNull();
+    expect(sidebarBox).not.toBeNull();
+    expect(cardBox!.x).toBeGreaterThan(sidebarBox!.x + sidebarBox!.width);
   });
 
   /**

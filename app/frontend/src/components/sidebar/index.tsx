@@ -42,7 +42,7 @@ import { useIsMobile } from "@/hooks/use-is-mobile";
 import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { useScrollEdgeFade } from "@/hooks/use-scroll-edge-fade";
 import { registerSidebarRowFocuser, restoreWindowFocus } from "@/lib/sidebar-events";
-import { useChromeState } from "@/contexts/chrome-context";
+import { useChromeDispatch, useChromeState } from "@/contexts/chrome-context";
 import { useActiveBoardName } from "@/hooks/use-active-board";
 import { useMergedSessions } from "@/contexts/optimistic-context";
 import { countWaitingInSessions } from "@/lib/waiting";
@@ -270,6 +270,8 @@ export function Sidebar({
   }, [sessionsByServer]);
   const navigate = useNavigate();
   const { addToast } = useToast();
+  const isMobile = useIsMobile();
+  const { setSidebarOpen } = useChromeDispatch();
 
   // Sessions-pane scope — explicit persisted state (`hexokit-panel-sessions-scope`),
   // fully decoupled from the SERVER panel's expansion. `current` filters the
@@ -297,9 +299,20 @@ export function Sidebar({
   // (remembered → derived from the effective session order) and navigates to
   // it, falling back to bare `/$server` (the session-tiles overview) when the
   // resolver finds nothing. The route param drives `currentServer` via the
-  // provider's `useMatches()` lookup.
+  // provider's `useMatches()` lookup. The CURRENT server's tile is not a
+  // switch: it opens that server's overview (a no-op when already there, so
+  // no duplicate history entry), since resuming would land on the tab you are
+  // already on.
   const handleSwitchServer = useCallback(
     (name: string) => {
+      if (name === currentServer) {
+        if (currentWindowId !== null) {
+          navigate({ to: "/$server", params: { server: name } });
+        }
+        // The drawer covers the page on mobile; the overview is the point.
+        if (isMobile) setSidebarOpen(false);
+        return;
+      }
       const targetSessions = sessionsByServer.get(name) ?? [];
       const windowId = resolveServerLandingWindow({
         sessions: targetSessions,
@@ -321,7 +334,7 @@ export function Sidebar({
         navigate({ to: "/$server", params: { server: name } });
       }
     },
-    [navigate, sessionsByServer, ctx.sessionOrderByServer],
+    [navigate, sessionsByServer, ctx.sessionOrderByServer, currentServer, currentWindowId, isMobile, setSidebarOpen],
   );
 
   // Sessions section collapse state — per-server, persisted in localStorage
@@ -1090,7 +1103,6 @@ export function Sidebar({
   // ServerPanel mount-scroll pattern (server-panel.tsx:77-82). The focus is
   // deferred to the next frame so it runs AFTER the trap's mount-focus
   // (committed in Shell's effect) and wins the same-tick race.
-  const isMobile = useIsMobile();
   // Section-visibility rail (iha5): the shared per-section booleans gate the
   // optional sections. Read locally here — nothing threads through the memoized
   // ServerGroup/SessionRow/WindowRow tree (R6a untouched).
