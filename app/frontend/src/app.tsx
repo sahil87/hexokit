@@ -5947,11 +5947,13 @@ function AppShell() {
           (see the `useRegisterTopBarSlot` effect above). The `terminal` vs
           `root` mode distinction is derived at root from the route params. */}
 
-      {/* Content grid area. The stage ground (`bg-bg-inset`) is universal now,
-          so the main carries no ground color of its own. In `fixedWidth` mode
-          the centered 900px column is a card on that ground (`rounded-md` +
-          the dimmed `rk-card-border` + `bg-bg-primary`) — this is also what
-          frames the server route's SessionTiles column. */}
+      {/* Content grid area. The stage ground is universal, so the main
+          carries no ground color of its own. The content surface is a card on
+          that ground (`rounded-md` + the dimmed `rk-card-border` +
+          `bg-bg-primary`) in `fixedWidth` mode (the centered 900px column) and
+          always on the desktop server route: the flat sidebar's edge is only
+          visible against a floating card, and terminal routes get theirs from
+          the SurfaceLayout tiles. Mobile has no stage ground, so no card. */}
       <main
         style={{ gridArea: "content" }}
         className="min-w-0 flex flex-col overflow-hidden"
@@ -5963,7 +5965,7 @@ function AppShell() {
             mean no layout change, so the terminal's ResizeObserver/fitAndSync
             never fires and tmux sees no resize churn. */}
         <div
-          className={`relative flex-1 min-h-0 flex flex-col ${fixedWidth ? "rounded-md border rk-card-border bg-bg-primary overflow-hidden" : ""}`}
+          className={`relative flex-1 min-h-0 flex flex-col ${fixedWidth || (!windowParam && !isMobile) ? "rounded-md border rk-card-border bg-bg-primary overflow-hidden" : ""}`}
           style={{
             viewTransitionName: "terminal-surface",
             ...(fixedWidth ? { maxWidth: 900, width: "100%", marginInline: "auto" } : {}),

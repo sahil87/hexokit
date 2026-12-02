@@ -4169,3 +4169,93 @@ describe("Sidebar — the open tab seeds the selection", () => {
     }
   });
 });
+
+describe("Sidebar — workspace tile click", () => {
+  function workspaceTile(name: string): HTMLElement {
+    const grid = screen.getByRole("listbox", { name: /Workspaces/ });
+    return within(grid).getByRole("option", { name: new RegExp(name) });
+  }
+
+  beforeEach(() => {
+    mockNavigate.mockClear();
+  });
+
+  it("opens the current workspace's overview from a tab", () => {
+    renderSidebar({ currentServer: "primary" });
+
+    fireEvent.click(workspaceTile("primary"));
+
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
+    expect(mockNavigate).toHaveBeenCalledWith({ to: "/$server", params: { server: "primary" } });
+  });
+
+  it("does nothing when already on the current workspace's overview", () => {
+    renderSidebar({ currentServer: "primary", currentSession: null, currentWindowId: null });
+
+    fireEvent.click(workspaceTile("primary"));
+
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it("resumes another workspace's landing tab", () => {
+    renderSidebar({
+      currentServer: "primary",
+      sessionsByServer: new Map([
+        ["primary", PRIMARY_SESSIONS],
+        ["alpha", PRIMARY_SESSIONS],
+        ["beta", []],
+      ]),
+    });
+
+    fireEvent.click(workspaceTile("alpha"));
+
+    expect(mockNavigate).toHaveBeenCalledWith({
+      to: "/$server/$window",
+      params: { server: "alpha", window: "@0" },
+      search: {},
+    });
+  });
+
+  describe("on mobile", () => {
+    function matchMedia(mobile: boolean) {
+      return vi.fn().mockImplementation((query: string) => ({
+        matches:
+          query.includes("prefers-color-scheme: dark") ||
+          (mobile && (query.includes("max-width") || query.includes("pointer: coarse"))),
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        onchange: null,
+      }));
+    }
+
+    beforeEach(() => {
+      vi.stubGlobal("matchMedia", matchMedia(true));
+      localStorage.setItem("hexokit-sidebar-open", "true");
+    });
+
+    afterEach(() => {
+      vi.stubGlobal("matchMedia", matchMedia(false));
+    });
+
+    it("closes the drawer when the current tile opens the overview", () => {
+      renderSidebar({ currentServer: "primary" });
+
+      fireEvent.click(workspaceTile("primary"));
+
+      expect(mockNavigate).toHaveBeenCalledWith({ to: "/$server", params: { server: "primary" } });
+      expect(localStorage.getItem("hexokit-sidebar-open")).toBe("false");
+    });
+
+    it("keeps the drawer open when switching to another workspace", () => {
+      renderSidebar({ currentServer: "primary" });
+
+      fireEvent.click(workspaceTile("alpha"));
+
+      expect(localStorage.getItem("hexokit-sidebar-open")).toBe("true");
+    });
+  });
+});
