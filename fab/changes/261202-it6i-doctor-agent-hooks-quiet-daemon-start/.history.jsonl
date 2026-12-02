@@ -3,3 +3,5 @@
 {"delta":"+0.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-02T06:35:20Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-02T06:40:35Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-02T07:01:21Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-02T07:04:44Z"}
+{"event":"review","result":"passed","ts":"2026-12-02T07:04:44Z"}

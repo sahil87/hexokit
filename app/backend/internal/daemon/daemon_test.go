@@ -1095,9 +1095,8 @@ func TestStart_RefusesWhenPortInUse(t *testing.T) {
 }
 
 // TestReapStaleDaemonSocket_NoOp asserts that reaping when no server is
-// running on the daemon socket does not panic, block, or otherwise misbehave.
-// Each per-session `kill-session` returns "no server running on …" which the
-// reap suppresses to slog.Debug — the caller observes no signal at all.
+// running on the daemon socket does not panic, block, or otherwise misbehave:
+// the has-session probe reports each session absent, so nothing is killed.
 func TestReapStaleDaemonSocket_NoOp(t *testing.T) {
 	if !hasTmux() {
 		t.Skip("tmux not in PATH")

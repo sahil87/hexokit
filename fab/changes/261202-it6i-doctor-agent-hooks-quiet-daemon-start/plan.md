@@ -81,36 +81,40 @@ Existing FAIL outcomes (stale gen-1/gen-2 entries, every embedded rk path dangli
 
 ### Functional Completeness
 
-- [ ] A-001 R1: An on-PATH agent without hooks yields `OK: true` and a note starting `WARNING:` naming the agent and `rk agent setup`
-- [ ] A-002 R2: With nothing on PATH and nothing installed, the note is exactly the previous optional wording
-- [ ] A-003 R4: `reapStaleDaemonSocket` logs the audit WARN and kills only for sessions `sessionExistsCtx` reports present
+- [x] A-001 R1: An on-PATH agent without hooks yields `OK: true` and a note starting `WARNING:` naming the agent and `rk agent setup`
+- [x] A-002 R2: With nothing on PATH and nothing installed, the note is exactly the previous optional wording
+- [x] A-003 R4: `reapStaleDaemonSocket` logs the audit WARN and kills only for sessions `sessionExistsCtx` reports present
 
 ### Behavioral Correctness
 
-- [ ] A-004 R1: `runDoctorChecks` passes the installer's `agentBinaryOnPath` predicate to `agentHooksCheck`
+- [x] A-004 R1: `runDoctorChecks` passes the installer's `agentBinaryOnPath` predicate to `agentHooksCheck`
 
 ### Scenario Coverage
 
-- [ ] A-005 R1: A test covers the partial case — the warning names only the unhooked on-PATH agent and the installed list still appears
-- [ ] A-006 R4: A test asserts no `tmux teardown` WARN on a socket with no server, and one for a live stale session with the sibling surviving
+- [x] A-005 R1: A test covers the partial case — the warning names only the unhooked on-PATH agent and the installed list still appears
+- [x] A-006 R4: A test asserts no `tmux teardown` WARN on a socket with no server, and one for a live stale session with the sibling surviving
 
 ### Edge Cases & Error Handling
 
-- [ ] A-007 R3: A stale/dangling/unreadable artifact still FAILs even when an unhooked agent is on PATH (tested)
-- [ ] A-008 R4: A session that disappears between probe and kill still takes the existing Debug-suppressed error path (never blocks start)
+- [x] A-007 R3: A stale/dangling/unreadable artifact still FAILs even when an unhooked agent is on PATH (tested)
+- [x] A-008 R4: A session that disappears between probe and kill still takes the existing Debug-suppressed error path (never blocks start)
 
 ### Code Quality
 
-- [ ] A-009 Pattern consistency: The new seam follows the existing injected-seam style; the reap reuses `sessionExistsCtx` rather than a new probe
-- [ ] A-010 No unnecessary duplication: The PATH check reuses `agentBinaryOnPath`; no second tmux has-session helper
-- [ ] A-011 Comments state constraints only — no narration, no change IDs
-- [ ] A-012 New behavior is covered by tests (code-quality principle)
+- [x] A-009 Pattern consistency: The new seam follows the existing injected-seam style; the reap reuses `sessionExistsCtx` rather than a new probe
+- [x] A-010 No unnecessary duplication: The PATH check reuses `agentBinaryOnPath`; no second tmux has-session helper
+- [x] A-011 Comments state constraints only — no narration, no change IDs
+- [x] A-012 New behavior is covered by tests (code-quality principle)
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new behavior without making existing code redundant.
 
 ## Assumptions
 
