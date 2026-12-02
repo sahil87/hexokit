@@ -1676,7 +1676,7 @@ func hookSettingsJSON(command string) []byte {
 func TestAgentHooksCheckAbsentFileIsNotInstalled(t *testing.T) {
 	home := t.TempDir()
 	readFile, stat := agentHooksFixture(t, home, nil, nil, nil)
-	c := agentHooksCheck(home, readFile, stat)
+	c := agentHooksCheck(home, readFile, stat, noAgentOnPath)
 	if !c.OK {
 		t.Errorf("OK = false, want true (absent settings file is the optional not-installed case): %s", c.Hint)
 	}
@@ -1689,7 +1689,7 @@ func TestAgentHooksCheckNoRkEntriesIsNotInstalled(t *testing.T) {
 	home := t.TempDir()
 	body := []byte(`{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"/usr/local/bin/guard.sh"}]}]}}`)
 	readFile, stat := agentHooksFixture(t, home, body, nil, nil)
-	c := agentHooksCheck(home, readFile, stat)
+	c := agentHooksCheck(home, readFile, stat, noAgentOnPath)
 	if !c.OK {
 		t.Errorf("OK = false, want true (no rk entries): %s", c.Hint)
 	}
@@ -1702,7 +1702,7 @@ func TestAgentHooksCheckGen3Installed(t *testing.T) {
 	home := t.TempDir()
 	readFile, stat := agentHooksFixture(t, home, hookSettingsJSON(agentStateHookCommand(testLauncherPath, "/opt/homebrew/bin/rk", "active", "claude")), nil,
 		map[string]bool{testLauncherPath: true, "/opt/homebrew/bin/rk": true})
-	c := agentHooksCheck(home, readFile, stat)
+	c := agentHooksCheck(home, readFile, stat, noAgentOnPath)
 	if !c.OK {
 		t.Errorf("OK = false, want true (gen-3 with a live rk path): %s", c.Hint)
 	}
@@ -1715,7 +1715,7 @@ func TestAgentHooksCheckGen1StaleFails(t *testing.T) {
 	home := t.TempDir()
 	gen1 := `sh -c '[ -n "$TMUX_PANE" ] || exit 0; tmux set-option -pt "$TMUX_PANE" ` + rkHookMarker + ` "active:$(date +%s)" 2>/dev/null || true'`
 	readFile, stat := agentHooksFixture(t, home, hookSettingsJSON(gen1), nil, nil)
-	c := agentHooksCheck(home, readFile, stat)
+	c := agentHooksCheck(home, readFile, stat, noAgentOnPath)
 	if c.OK {
 		t.Error("OK = true, want false (gen-1 entries write legacy option names)")
 	}
@@ -1728,7 +1728,7 @@ func TestAgentHooksCheckGen2StaleFails(t *testing.T) {
 	home := t.TempDir()
 	gen2 := `/bin/sh -c '[ -n "$TMUX_PANE" ] || exit 0; "/opt/homebrew/bin/rk" agent-hook --agent claude active 2>/dev/null || true'`
 	readFile, stat := agentHooksFixture(t, home, hookSettingsJSON(gen2), nil, nil)
-	c := agentHooksCheck(home, readFile, stat)
+	c := agentHooksCheck(home, readFile, stat, noAgentOnPath)
 	if c.OK {
 		t.Error("OK = true, want false (gen-2 entries are stale)")
 	}
@@ -1740,7 +1740,7 @@ func TestAgentHooksCheckGen2StaleFails(t *testing.T) {
 func TestAgentHooksCheckGen3DanglingPathFails(t *testing.T) {
 	home := t.TempDir()
 	readFile, stat := agentHooksFixture(t, home, hookSettingsJSON(agentStateHookCommand("/removed/keg/run-kit", "/removed/keg/rk", "active", "claude")), nil, nil)
-	c := agentHooksCheck(home, readFile, stat)
+	c := agentHooksCheck(home, readFile, stat, noAgentOnPath)
 	if c.OK {
 		t.Error("OK = true, want false (gen-3 with a dangling rk path writes nothing)")
 	}
@@ -1752,7 +1752,7 @@ func TestAgentHooksCheckGen3DanglingPathFails(t *testing.T) {
 func TestAgentHooksCheckUnreadableFileFails(t *testing.T) {
 	home := t.TempDir()
 	readFile, stat := agentHooksFixture(t, home, nil, os.ErrPermission, nil)
-	c := agentHooksCheck(home, readFile, stat)
+	c := agentHooksCheck(home, readFile, stat, noAgentOnPath)
 	if c.OK {
 		t.Error("OK = true, want false (a present-but-unreadable settings file is not the not-installed case)")
 	}
@@ -1997,6 +1997,89 @@ func agentHooksMapFixture(t *testing.T, bodies map[string][]byte, executables ma
 	return readFile, stat
 }
 
+// noAgentOnPath is the onPath seam for a host with no agent CLI installed.
+func noAgentOnPath(string) bool { return false }
+
+// agentsOnPath returns an onPath seam reporting exactly the given providers.
+func agentsOnPath(providers ...string) func(string) bool {
+	set := map[string]bool{}
+	for _, p := range providers {
+		set[p] = true
+	}
+	return func(provider string) bool { return set[provider] }
+}
+
+func TestAgentHooksCheckNothingOnPathKeepsOptionalNote(t *testing.T) {
+	home := t.TempDir()
+	readFile, stat := agentHooksMapFixture(t, nil, nil)
+	c := agentHooksCheck(home, readFile, stat, noAgentOnPath)
+	if !c.OK {
+		t.Fatalf("OK = false, want true: %s", c.Hint)
+	}
+	if want := "not installed (optional — install with `rk agent setup`)"; c.Note != want {
+		t.Errorf("Note = %q, want %q", c.Note, want)
+	}
+}
+
+func TestAgentHooksCheckOnPathWithoutHooksWarns(t *testing.T) {
+	home := t.TempDir()
+	readFile, stat := agentHooksMapFixture(t, nil, nil)
+	c := agentHooksCheck(home, readFile, stat, agentsOnPath("claude"))
+	if !c.OK {
+		t.Fatalf("OK = false, want true (an unhooked agent CLI is WARN-shaped, never a FAIL): %s", c.Hint)
+	}
+	if !strings.HasPrefix(c.Note, "WARNING: ") {
+		t.Errorf("Note = %q, want a WARNING-led note", c.Note)
+	}
+	for _, want := range []string{"Claude Code (claude)", "rk agent setup"} {
+		if !strings.Contains(c.Note, want) {
+			t.Errorf("Note = %q, want it to contain %q", c.Note, want)
+		}
+	}
+	if strings.Contains(c.Note, "optional") {
+		t.Errorf("Note = %q, want the warning instead of the optional wording", c.Note)
+	}
+}
+
+func TestAgentHooksCheckPartialWarnsOnlyUnhooked(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CODEX_HOME", "")
+	bodies := map[string][]byte{
+		filepath.Join(home, ".claude", "settings.json"): hookSettingsJSON(agentStateHookCommand(testLauncherPath, "/opt/homebrew/bin/rk", "active", "claude")),
+	}
+	readFile, stat := agentHooksMapFixture(t, bodies, map[string]bool{testLauncherPath: true, "/opt/homebrew/bin/rk": true})
+	c := agentHooksCheck(home, readFile, stat, agentsOnPath("claude", "codex"))
+	if !c.OK {
+		t.Fatalf("OK = false, want true: %s", c.Hint)
+	}
+	if !strings.HasPrefix(c.Note, "WARNING: Codex (codex) on PATH without hooks") {
+		t.Errorf("Note = %q, want a leading warning naming Codex only", c.Note)
+	}
+	if strings.Contains(c.Note, "Claude Code (claude)") {
+		t.Errorf("Note = %q, must not warn about the hooked Claude Code", c.Note)
+	}
+	if !strings.Contains(c.Note, "installed (generation 3): claude") {
+		t.Errorf("Note = %q, want the installed list kept", c.Note)
+	}
+}
+
+func TestAgentHooksCheckFailBeatsOnPathWarning(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CODEX_HOME", "")
+	gen2 := `/bin/sh -c '[ -n "$TMUX_PANE" ] || exit 0; "/opt/homebrew/bin/rk" agent-hook --agent claude active 2>/dev/null || true'`
+	bodies := map[string][]byte{
+		filepath.Join(home, ".claude", "settings.json"): hookSettingsJSON(gen2),
+	}
+	readFile, stat := agentHooksMapFixture(t, bodies, nil)
+	c := agentHooksCheck(home, readFile, stat, agentsOnPath("claude", "codex"))
+	if c.OK {
+		t.Fatal("OK = true, want false (a stale entry fails even with an unhooked agent on PATH)")
+	}
+	if !strings.Contains(c.Hint, "generation 2") {
+		t.Errorf("Hint = %q, want the generation-2 stale hint", c.Hint)
+	}
+}
+
 func TestAgentHooksCheckAggregatesProviders(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("CODEX_HOME", "")
@@ -2009,7 +2092,7 @@ func TestAgentHooksCheckAggregatesProviders(t *testing.T) {
 		filepath.Join(home, ".codex", "hooks.json"):     hookSettingsJSON(agentStateHookCommand(testLauncherPath, "/opt/homebrew/bin/rk", "stamp", "codex")),
 	}
 	readFile, stat := agentHooksMapFixture(t, bodies, map[string]bool{testLauncherPath: true, "/opt/homebrew/bin/rk": true})
-	c := agentHooksCheck(home, readFile, stat)
+	c := agentHooksCheck(home, readFile, stat, noAgentOnPath)
 	if !c.OK {
 		t.Fatalf("OK = false, want true: %s", c.Hint)
 	}
@@ -2031,7 +2114,7 @@ func TestAgentHooksCheckStaleInAnyProviderFails(t *testing.T) {
 		filepath.Join(home, ".codex", "hooks.json"):     hookSettingsJSON(gen2),
 	}
 	readFile, stat := agentHooksMapFixture(t, bodies, map[string]bool{testLauncherPath: true, "/opt/homebrew/bin/rk": true})
-	c := agentHooksCheck(home, readFile, stat)
+	c := agentHooksCheck(home, readFile, stat, noAgentOnPath)
 	if c.OK {
 		t.Error("OK = true, want false (a stale entry in ANY provider fails the row)")
 	}
@@ -2050,7 +2133,7 @@ func TestAgentHooksCheckCopilotMarkerFile(t *testing.T) {
 	dangling := copilotHooksFile("/removed/keg/run-kit", "/removed/keg/rk")
 	bodies := map[string][]byte{filepath.Join(home, ".copilot", "hooks", "run-kit.json"): []byte(dangling)}
 	readFile, stat := agentHooksMapFixture(t, bodies, nil)
-	c := agentHooksCheck(home, readFile, stat)
+	c := agentHooksCheck(home, readFile, stat, noAgentOnPath)
 	if c.OK {
 		t.Error("OK = true, want false (dangling embedded rk path)")
 	}
@@ -2060,7 +2143,7 @@ func TestAgentHooksCheckCopilotMarkerFile(t *testing.T) {
 
 	bodies[filepath.Join(home, ".copilot", "hooks", "run-kit.json")] = []byte(copilotHooksFile(testLauncherPath, "/opt/homebrew/bin/rk"))
 	readFile, stat = agentHooksMapFixture(t, bodies, map[string]bool{testLauncherPath: true, "/opt/homebrew/bin/rk": true})
-	c = agentHooksCheck(home, readFile, stat)
+	c = agentHooksCheck(home, readFile, stat, noAgentOnPath)
 	if !c.OK || !strings.Contains(c.Note, "copilot") {
 		t.Errorf("healthy copilot marker file: OK = %v Note = %q", c.OK, c.Note)
 	}
@@ -2068,7 +2151,7 @@ func TestAgentHooksCheckCopilotMarkerFile(t *testing.T) {
 	// A foreign marker-less file at the path is not an rk install.
 	bodies[filepath.Join(home, ".copilot", "hooks", "run-kit.json")] = []byte(`{"version":1,"hooks":{}}`)
 	readFile, stat = agentHooksMapFixture(t, bodies, nil)
-	c = agentHooksCheck(home, readFile, stat)
+	c = agentHooksCheck(home, readFile, stat, noAgentOnPath)
 	if !c.OK || !strings.Contains(c.Note, "not installed") {
 		t.Errorf("foreign file: OK = %v Note = %q, want not-installed", c.OK, c.Note)
 	}
@@ -2084,7 +2167,7 @@ func TestAgentHooksCheckKimiMarkerBlock(t *testing.T) {
 		filepath.Join(home, ".kimi-code", "config.toml"): []byte("model = \"k2\"\n" + block),
 	}
 	readFile, stat := agentHooksMapFixture(t, bodies, map[string]bool{testLauncherPath: true, "/opt/homebrew/bin/rk": true})
-	c := agentHooksCheck(home, readFile, stat)
+	c := agentHooksCheck(home, readFile, stat, noAgentOnPath)
 	if !c.OK || !strings.Contains(c.Note, "kimi") {
 		t.Errorf("healthy kimi block: OK = %v Note = %q", c.OK, c.Note)
 	}
@@ -2092,7 +2175,7 @@ func TestAgentHooksCheckKimiMarkerBlock(t *testing.T) {
 	// A malformed block (begin without end) fails with the repair hint.
 	bodies[filepath.Join(home, ".kimi-code", "config.toml")] = []byte("model = \"k2\"\n" + kimiHooksBlockBegin + "\n")
 	readFile, stat = agentHooksMapFixture(t, bodies, nil)
-	c = agentHooksCheck(home, readFile, stat)
+	c = agentHooksCheck(home, readFile, stat, noAgentOnPath)
 	if c.OK || !strings.Contains(c.Hint, "Kimi") {
 		t.Errorf("malformed kimi block: OK = %v Hint = %q, want a kimi failure", c.OK, c.Hint)
 	}
@@ -2107,7 +2190,7 @@ func TestAgentHooksCheckOpencodePlugin(t *testing.T) {
 		filepath.Join(home, ".config", "opencode", "plugins", "run-kit.js"): []byte(opencodePluginFile(testLauncherPath, "/opt/homebrew/bin/rk")),
 	}
 	readFile, stat := agentHooksMapFixture(t, bodies, map[string]bool{testLauncherPath: true, "/opt/homebrew/bin/rk": true})
-	c := agentHooksCheck(home, readFile, stat)
+	c := agentHooksCheck(home, readFile, stat, noAgentOnPath)
 	if !c.OK || !strings.Contains(c.Note, "opencode") {
 		t.Errorf("healthy opencode plugin: OK = %v Note = %q", c.OK, c.Note)
 	}
@@ -2117,7 +2200,7 @@ func TestAgentHooksCheckOpencodePlugin(t *testing.T) {
 	// so the dangle is caught.
 	bodies[filepath.Join(home, ".config", "opencode", "plugins", "run-kit.js")] = []byte(opencodePluginFile("/removed/keg/run-kit", "/removed/keg/rk"))
 	readFile, stat = agentHooksMapFixture(t, bodies, nil)
-	c = agentHooksCheck(home, readFile, stat)
+	c = agentHooksCheck(home, readFile, stat, noAgentOnPath)
 	if c.OK || !strings.Contains(c.Hint, "OpenCode") {
 		t.Errorf("dangling opencode rk path: OK = %v Hint = %q, want an OpenCode failure", c.OK, c.Hint)
 	}
@@ -2132,7 +2215,7 @@ func TestAgentHooksCheckAgyNamedDoc(t *testing.T) {
 	body, _ := json.Marshal(settings)
 	bodies := map[string][]byte{filepath.Join(home, ".gemini", "config", "hooks.json"): body}
 	readFile, stat := agentHooksMapFixture(t, bodies, map[string]bool{testLauncherPath: true, "/opt/homebrew/bin/rk": true})
-	c := agentHooksCheck(home, readFile, stat)
+	c := agentHooksCheck(home, readFile, stat, noAgentOnPath)
 	if !c.OK || !strings.Contains(c.Note, "agy") {
 		t.Errorf("healthy agy named hook: OK = %v Note = %q", c.OK, c.Note)
 	}
@@ -2142,7 +2225,7 @@ func TestAgentHooksCheckAgyNamedDoc(t *testing.T) {
 	body, _ = json.Marshal(settings)
 	bodies[filepath.Join(home, ".gemini", "config", "hooks.json")] = body
 	readFile, stat = agentHooksMapFixture(t, bodies, nil)
-	c = agentHooksCheck(home, readFile, stat)
+	c = agentHooksCheck(home, readFile, stat, noAgentOnPath)
 	if c.OK || !strings.Contains(c.Hint, "Antigravity") {
 		t.Errorf("dangling agy rk path: OK = %v Hint = %q, want an Antigravity failure", c.OK, c.Hint)
 	}
