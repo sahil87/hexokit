@@ -6,16 +6,16 @@ change_type: refactor
 issues: []
 progress:
     intake: done
-    apply: active
-    review: pending
-    hydrate: pending
+    apply: done
+    review: done
+    hydrate: active
     ship: pending
     review-pr: pending
 plan:
     generated: true
     task_count: 21
     acceptance_count: 28
-    acceptance_completed: 20
+    acceptance_completed: 28
 confidence:
     certain: 7
     confident: 5
@@ -30,25 +30,26 @@ confidence:
         disambiguation: 76.7
 stage_metrics:
     intake: {started_at: "2026-12-02T18:01:54Z", driver: fab-new, iterations: 1, completed_at: "2026-12-02T18:14:18Z"}
-    apply: {started_at: "2026-12-02T18:41:31Z", driver: fab-fff, iterations: 2}
-    review: {iterations: 1}
+    apply: {started_at: "2026-12-02T18:41:31Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-02T18:49:10Z"}
+    review: {started_at: "2026-12-02T18:49:10Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-02T18:52:24Z"}
+    hydrate: {started_at: "2026-12-02T18:52:24Z", driver: fab-fff, iterations: 1}
 prs: []
 change_type_source: explicit
 base_branch: 261202-whgl-ci-lint-race-gates
 true_impact:
-    added: 763
-    deleted: 111
-    net: 652
+    added: 1887
+    deleted: 535
+    net: 1352
     excluding:
-        added: 155
-        deleted: 108
-        net: 47
+        added: 1282
+        deleted: 535
+        net: 747
     tests:
-        added: 20
-        deleted: 81
-        net: -61
-    computed_at: "2026-12-02T18:33:28Z"
+        added: 632
+        deleted: 151
+        net: 481
+    computed_at: "2026-12-02T18:49:11Z"
     computed_at_stage: apply
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-02T18:48:51Z
+last_updated: 2026-12-02T18:52:24Z

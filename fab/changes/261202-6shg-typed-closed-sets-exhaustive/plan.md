@@ -165,7 +165,7 @@ A mechanical check SHALL fail when any switch statement in `app/backend` (non-ge
 - [x] A-001 R1: `validate` exports `Marker`, `Role`, `Owner`, `Flair` with the listed constants (Marker flat, 12 + None; Role incl. `RoleOperatorRun`) and `String()`; constants⇔token-slice integrity tests pass
 - [x] A-002 R2: `ParseMarker/ParseRole/ParseOwner/ParseFlair` exist with `(T, error)`; the four `Validate*Value` functions are gone; error text is byte-identical to the former messages
 - [x] A-003 R3: `tmux.AgentState` is a named type used by `parseAgentState`, `PaneAgentState`, struct fields, `rollupAgentState`, and `api/operator.go`; no agent-state raw literals remain outside the constant block; other domains' literals untouched
-- [x] A-004 R4: `SetSessionFlair` takes `validate.Flair`; `MarkerOp/RoleOp/FlairOp/OwnerOp` exist and every rk writer of the five closed-set options goes through them or the typed setter — caveat: `MigrateLegacyOptions` rows (`internal/tmux/legacy_options.go:75-80`) still copy legacy-named values raw onto these keys (see review should-fix)
+- [x] A-004 R4: `SetSessionFlair` takes `validate.Flair`; `MarkerOp/RoleOp/FlairOp/OwnerOp` exist and every rk writer of the five closed-set options goes through them or the typed setter — the cycle-0 caveat (legacy migration rows copying raw) is resolved by R13's parsing Transforms
 - [x] A-005 R5: `NormalizeMarker` returns `validate.Marker`; typed `WindowInfo`/snapshot fields; tolerant reads parse
 - [x] A-006 R7: `server_flairs` validates via `ParseFlair`
 - [x] A-007 R8: the three Ensure*Outcome switches and all C2-type switches have `//exhaustive:enforce`, explicit cases, no `default`
@@ -189,24 +189,24 @@ A mechanical check SHALL fail when any switch statement in `app/backend` (non-ge
 
 ### Verification
 
-- [ ] A-016 R10: `just lint` reports `0 issues`; `go test ./...` passes; the enforce-bites check is recorded in `## Notes` — NOT MET: `just lint` 0 issues and `go test ./...` 54/54 ok, but the recorded enforce-bites check does not show the directive bites. A scratch probe under this repo's `.golangci.yml` shows `//exhaustive:enforce` is a no-op here: an enforced switch WITH a `default` passes lint, and a plain default-less switch with no directive already fails (the note's own `api/codeserver.go:33` hit is such a switch). The bite comes from removing `default`, not from the directive
+- [x] A-016 R10: `just lint` reports `0 issues`; `go test ./...` passes; the enforce-bites check is recorded in `## Notes` — re-assessed in cycle 1: `just lint` → `0 issues`; affected packages (exhaustiveguard, tmux, validate, settings, api, cmd/rk, inject, present, sessions, cron, operator) all `ok`; Notes now record the measured mechanism (bite = default-less switch; directive is a marker kept honest by the R12 guard), matching the cycle-0 probe
 
 ### Rework (cycle 1)
 
-- [ ] A-022 R12: `internal/exhaustiveguard` guard test exists, fails on a `default` under `//exhaustive:enforce` (demonstrated and recorded), reports misplaced directives, asserts a non-zero enforced count, and passes on the tree
-- [ ] A-023 R8: every empty case in an enforced switch carries a one-line comment (or the body moved into the case)
-- [ ] A-024 R13: legacy migration rows for the four closed-set keys parse via Transform; test covers a legacy marker mapping forward
-- [ ] A-025 R13: one flair message adapter; windows.go threads parsed values (no re-parse/dead arm); role.go and session-flair re-parses removed
-- [ ] A-026 R13: agent-state unknown comparisons use `tmux.AgentStateUnknown`
-- [ ] A-027 R13: constants⇔tokens test is non-tautological; empty-positional CLI test pins Assumption 19
-- [ ] A-028 R10: `## Notes` states the measured mechanism (no claim that the directive alone bites)
+- [x] A-022 R12: `internal/exhaustiveguard` guard test exists, fails on a `default` under `//exhaustive:enforce` (demonstrated and recorded), reports misplaced directives, asserts a non-zero enforced count, and passes on the tree — `TestScanDetects` fixtures pin the default (switch + type switch), misplaced, and generated-file cases; `TestEnforcedSwitchesHaveNoDefault` passes on the tree (21 enforced switches, asserts ≥3); live demo recorded in Notes
+- [x] A-023 R8: every empty case in an enforced switch carries a one-line comment (or the body moved into the case) — AST scan of all 21 `//exhaustive:enforce` switches: 11 empty cases, all commented (incl. the four added at doctor.go:1358, inject.go:369, present.go:281, mux_send.go:370)
+- [x] A-024 R13: legacy migration rows for the four closed-set keys parse via Transform; test covers a legacy marker mapping forward — `legacyMarkerValue`/`legacyFlairValue`/`legacyRoleValue` on `@rk_marker`/`@rk_flair`/`@rk_role`/`@rk_session_flair` (`legacy_options.go:77-82`); `TestLegacyClosedSetTransforms` + `TestMigrateLegacyOptions_closedSetValuesParsed` (thick → manual:3, bogus flair → miss with Old unset)
+- [x] A-025 R13: one flair message adapter; windows.go threads parsed values (no re-parse/dead arm); role.go and session-flair re-parses removed — `validate.FlairOrMessage` shared by `api/sessions.go` (generic `sessionStringOption[T]`) and `settings.validateFlairValue`; `parseClosedSetOp` runs once in the validation loop and `buildWindowOptionOps` consumes `closedOps`
+- [x] A-026 R13: agent-state unknown comparisons use `tmux.AgentStateUnknown` — all listed non-test sites converted; only `_test.go` comparisons in `internal/tmux` still use `""` (outside R13's site list)
+- [x] A-027 R13: constants⇔tokens test is non-tautological; empty-positional CLI test pins Assumption 19 — `constValuesByType` go/ast-scans validate.go's const blocks; `TestTabSignalEmptyPositionalUnsets` covers mark/flair/owner
+- [x] A-028 R10: `## Notes` states the measured mechanism (no claim that the directive alone bites) — Notes, R8, R10, the Design Decision, `code-review.md` and `exhaustiveguard/doc.go` all state the bite is the absent `default`
 
 ### Code Quality
 
 - [x] A-017 Pattern consistency: New code follows naming and structural patterns of surrounding code
 - [x] A-018 No unnecessary duplication: Existing utilities (`closedSet`, `validateClosedSet`) reused rather than reimplemented
 - [x] A-019 No magic strings: closed-set and agent-state values referenced via constants outside their defining blocks
-- [x] A-020 Comment discipline: no narration or change-id citations in new comments; impossible-case comments state the constraint — caveat: four fall-through cases in enforced switches carry no comment (see review should-fix)
+- [x] A-020 Comment discipline: no narration or change-id citations in new comments; impossible-case comments state the constraint — the cycle-0 caveat (four uncommented fall-through cases) is resolved (A-023)
 - [x] A-021 All tmux interaction stays in `internal/tmux` (no inline set-option construction elsewhere)
 
 ## Notes
@@ -220,10 +220,8 @@ A mechanical check SHALL fail when any switch statement in `app/backend` (non-ge
 
 ## Deletion Candidates
 
-- `app/backend/internal/tmux/tmux.go:118` `tmux.RoleOperatorRun` — now just an alias of `validate.RoleOperatorRun`; its two external uses (`internal/snapshot/snapshot.go:181,273`) and the tmux-internal users could reference the validate constant directly
-- `app/backend/api/windows.go:644-648` `!ok → continue` arm of `closedSetOp` — unreachable because `validateWindowOption` already rejected unparseable values; threading the parsed value from validation into op-building (as the intake suggested) would remove both the second parse and this dead arm
-- `app/backend/cmd/rk/role.go:95-100` `validate.ParseRole(value.String())` check — `value` is already a typed `validate.Role` from `roleActions`, so the error branch can never fire
-- `app/backend/api/sessions.go:204-211` re-parse inside the session-flair `set` closure — the handler has already run `validate`, so the error arm is unreachable (the comment says so)
+- `app/backend/internal/tmux/tmux.go:118` `tmux.RoleOperatorRun` — still just an alias of `validate.RoleOperatorRun`; its one non-test external use (`internal/snapshot/snapshot.go:181`) plus the cron/operatorloop/snapshot tests and tmux-internal users could reference the validate constant directly
+- (cycle 0 entries resolved by the rework: the `closedSetOp` `!ok → continue` arm in `api/windows.go`, the `cmd/rk/role.go` `ParseRole` re-check, and the session-flair `set`-closure re-parse in `api/sessions.go` are all gone)
 
 ## Assumptions
 
