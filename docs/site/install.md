@@ -7,13 +7,16 @@ How to install HexoKit, keep it up to date, check your runtime, set up a develop
 Install via the [shll toolkit](https://shll.ai) bootstrap:
 
 ```bash
-curl -fsSL https://hexokit.com/install | sh -s -- hexokit
+curl -fsSL https://hexokit.com/install | sh
 ```
 
-This installs HexoKit (plus the shll meta-CLI) via Homebrew, handling tap trust automatically, and puts the `hexokit` binary on your `PATH`. The formula also installs `rk` as a fully interchangeable short alias, so every command below works the same whether you type `hexokit` or `rk`. The legacy `sh -s -- run-kit` bootstrap argument still works — shll ≥ v0.1.34 resolves `run-kit` as an alias for `hexokit`, and shll ≤ v0.1.33 knows `run-kit` natively. From there, a clean install to a working dashboard with one agent running is:
+This installs the whole toolkit — HexoKit, its sibling tools (`wt` for the riff worktree flow, fab-kit, and the rest), and the shll meta-CLI — via Homebrew, handling tap trust automatically, then wires shell completion and agent hooks. It puts the `hexokit` binary on your `PATH`; the formula also installs `rk` as a fully interchangeable short alias, so every command below works the same whether you type `hexokit` or `rk`. To install only HexoKit and shll, run `curl -fsSL https://hexokit.com/install | sh -s -- hexokit` instead (add siblings later with `shll install <tool>`).
+
+Install your agent CLI (Claude Code, Codex, …) before HexoKit, or run `rk agent setup` after installing one — the install wires dashboard hooks only for agent CLIs already on your `PATH`.
+
+From there, a clean install to a working dashboard with one agent running is:
 
 ```bash
-shll setup agent                # optional, once per machine: agent busy/waiting/idle in the dashboard
 rk daemon start                 # start the dashboard daemon on :6123
 open http://localhost:6123      # open the dashboard in your browser
 
@@ -29,7 +32,7 @@ Nothing starts the daemon again after a reboot unless you ask for it — see [St
 
 On macOS and Linux, the [desktop app](#desktop-app) is an alternative front door: `rk desktop install`, then open the app — its welcome page starts the daemon for you (one **Start & connect** click) and can also connect to HexoKit on other machines over SSH or a URL, so the `daemon start` and `open` steps above collapse into opening the app.
 
-The last step also needs [`wt`](https://github.com/sahil87/wt) and your agent CLI on `PATH` — see [Prerequisites](#prerequisites) below.
+The last step also needs your agent CLI on `PATH` — see [Prerequisites](#prerequisites) below.
 
 `shll setup agent` (which delegates to `rk agent setup`, and runs automatically at the end of a toolkit install) installs agent-harness hooks into your user-global agent configs — Claude Code, Codex, Gemini CLI, GitHub Copilot CLI, Kimi Code, OpenCode, and Antigravity CLI, each wired when its binary is on `PATH` — so windows running an agent report live **active/waiting/idle** state in the dashboard. It shows the diff and asks before writing; re-running is idempotent, and `rk agent setup --uninstall` removes exactly the HexoKit-owned entries. Codex additionally needs its native trust review (`/hooks` inside `codex`) before its hooks run. Until the setup has run (and agent sessions are restarted so new sessions pick up the hooks), agent state shows `—`. The same setup places the `/operator` skill (`~/.agents/skills/operator/`, plus `~/.claude/skills/operator/` when `claude` is on `PATH`) — a pointer to `rk skill operator` that `rk operator` types into the operator agent. See the [agent hook integrations](agent-hooks.md) page for the per-harness capability matrix and [Agent state in the README](https://github.com/sahil87/hexokit/blob/main/README.md#agent-state) for how the hooks work.
 
@@ -100,8 +103,8 @@ The CLI path is the primary one for a reason. On macOS the DMGs are ad-hoc signe
 On Linux the recommended path is the toolkit installer followed by the CLI:
 
 ```bash
-curl -fsSL https://hexokit.com/install | sh -s -- hexokit   # installs the CLI
-rk desktop install                                          # installs the app
+curl -fsSL https://hexokit.com/install | sh   # installs the toolkit, including the CLI
+rk desktop install                            # installs the app
 ```
 
 `rk desktop install` downloads the AppImage for your architecture, verifies its release digest (a release without one is refused), extracts it once into `~/.local/state/hexokit/desktop/<version>/` with an atomically-flipped `current` symlink, and writes a launcher entry, the icon, and a `hexokit-desktop` symlink in `~/.local/bin`. Updates arrive via `rk desktop update` or the app's **Restart to Update** menu item — the running app is quit gracefully, swapped, and relaunched. `rk desktop uninstall` removes the install and its desktop integration (your app settings under `~/.config/HexoKit` are kept).
@@ -123,7 +126,7 @@ It binds loopback-only on `RK_PORT+2`; set `RK_CODE_SERVER_PORT` only to point H
 `rk riff` requires:
 
 - A running tmux session (`$TMUX` set).
-- [`wt`](https://github.com/sahil87/wt) on your `PATH` — included with the [full-toolkit install](https://shll.ai), or `shll install wt`.
+- [`wt`](https://github.com/sahil87/wt) on your `PATH` — included with the [toolkit one-liner](https://shll.ai); after a minimal HexoKit-only install, add it with `shll install wt`.
 - The launcher (default `claude --dangerously-skip-permissions`) available.
 - Optional — the GUI tile (the host's desktop in the dashboard) needs a VNC X server and a window manager: `sudo apt install --no-install-recommends tigervnc-standalone-server icewm` on Debian/Ubuntu; `rk gui status` prints the line for your package manager. Desktops, resolution, and troubleshooting: the [GUI guide](gui.md). See the [GUI guide](gui.md).
 

@@ -246,7 +246,7 @@ Recovery copy comes from `recoverCopy`; `{machine}` is `this Mac` on darwin and 
 | stopped | `The HexoKit daemon isn't running on {machine}` | `{host name} · {saved origin}` | `Start the daemon` / `Starting the daemon…` | Unchecked **Also start at login** on darwin/linux |
 | stale-port | `Nothing answers at {saved origin}` | Stopped: `The HexoKit daemon on {machine} is set up for {configured origin} and is stopped. This host still points at the old address.` Running: `The HexoKit daemon on {machine} is set up for {configured origin} and is running. This host still points at the old address.` | Stopped: `Start the daemon on :{configured port} and use it` / `Starting the daemon…`; running: `Use :{configured port}` / `Connecting…` | `Keep :{saved port} and retry` / `Retrying…` |
 | wedged | `The HexoKit daemon on {machine} isn't responding` | `The daemon is running but doesn't answer. Restarting it keeps your tmux sessions.` | `Restart the daemon` / `Restarting the daemon…` | — |
-| not-installed | `The HexoKit daemon isn't installed on {machine}` | `Install it in a terminal. This page picks it up on its own.` | `Copy command` / no busy state | `brew install sahil87/tap/hexokit`; `Checking again every 3 s` |
+| not-installed | `The HexoKit daemon isn't installed on {machine}` | `Install it in a terminal. This page picks it up on its own.` | `Copy command` / no busy state | `curl -fsSL https://hexokit.com/install \| sh` (the toolkit one-liner, never a per-formula brew command); `Checking again every 3 s` |
 | ssh | `Can't reach {host name} over SSH` | `The SSH tunnel is down.` | `Reconnect` / `Reconnecting…` | — |
 | url | `Can't reach {host name}` | `Nothing answers at this address.` | `Retry now` / `Retrying…` | `Checking again every 3 s` |
 
@@ -312,7 +312,7 @@ Five normative states, driven entirely by `daemon:status` (§ Local Daemon Contr
 | **stopped** | grey (`--text-secondary`) | `stopped` | `` rk v{X} installed · runs `rk daemon start` `` | single accent **Start the daemon** |
 | **wedged** | amber (`--signal-yellow`) | `not responding · v{X}` | `The HexoKit daemon is running but isn't answering on {origin}` | single accent **Restart the daemon** |
 | **starting… / restarting…** | amber (`--signal-yellow`) | action progress | `waiting for {host}:{port} to answer` | both disabled |
-| **not installed** | — | *(status row hidden)* | section collapses to `brew install sahil87/tap/hexokit` | none |
+| **not installed** | — | *(status row hidden)* | section collapses to `Serve from this machine: curl -fsSL https://hexokit.com/install \| sh` | none |
 
 **"Start the daemon" is deliberately ONE button** — the intent behind starting a daemon is always to get in, so a separate start-then-connect pair would be two clicks for one intention. The running-state Connect is the same button in its other label; both invoke `daemon:start`, while the wedged action invokes `daemon:restart`; Start and Restart both finish with the main-side connect tail. An unparseable version omits the `· v{X}` fragment rather than erroring (it is cosmetic), and a missing session count degrades the running detail to the bare `{host}:{port}`.
 

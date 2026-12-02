@@ -16,6 +16,8 @@ curl -fsSL https://hexokit.com/install | sh
 
 Installs the entire HexoKit toolkit via Homebrew, handling tap trust automatically. HexoKit relies on its sibling tools (`wt` for the riff worktree flow), so the full-toolkit install is the supported path. The formula installs the `hexokit` command with `rk` as its fully interchangeable short name (`xk` and `run-kit` are aliases too) — every command here works with any of them.
 
+Install your agent CLI (Claude Code, Codex, …) before HexoKit, or run `rk agent setup` after installing one — the install wires dashboard hooks only for agent CLIs already on your `PATH`.
+
 Requires **tmux ≥ 3.4** (checked at runtime; `rk doctor` reports your version). See the [install & access guide](docs/site/install.md) for prerequisites, upgrades, and troubleshooting.
 
 ## Quick start
@@ -237,7 +239,7 @@ Run `rk <command> --help` for full flag details, or see the [full command refere
 ## Troubleshooting
 
 - **`rk riff` fails with "not in a tmux session"** — riff requires `$TMUX` to be set. Start tmux first (`tmux new -s work`), then run `rk riff` inside it.
-- **`rk riff` fails with "wt not found"** — install `wt` via `shll install wt`, or install the full toolkit from [https://shll.ai](https://shll.ai).
+- **`rk riff` fails with "wt not found"** — you installed the minimal HexoKit-only set, which leaves out `wt`. Add it with `shll install wt`, or re-run `curl -fsSL https://hexokit.com/install | sh` for the full toolkit (see [https://shll.ai](https://shll.ai)).
 - **`rk riff` fails with "not inside a git repository"** — riff creates a worktree, so it needs a repo. `cd` into one, or pass `--repo <path>` naming the repo's top-level directory.
 - **Agent state shows `—` for every window** — run `shll setup agent` once on the machine, then start a fresh agent session (hooks apply to new sessions, not already-running ones). A pane sitting at a plain shell also reads `—` by design.
 - **Daemon misbehaving and a plain restart doesn't help** — `rk daemon restart --full` kills the entire rk-daemon tmux server (including the `rk-jobs`, `rk-code-server`, and `rk-remotes` sibling sessions) so the start births a genuinely fresh server, then reconnects any remote tunnels that were up. It refuses to run from a pane inside the rk-daemon server itself, where the kill would take down the invoking pane mid-restart.
