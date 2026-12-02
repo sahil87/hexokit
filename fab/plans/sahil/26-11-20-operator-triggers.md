@@ -14,7 +14,10 @@
 > **Done (2026-11-24)** — **T8** #1179 (plain spawn + `base`).
 > **Pending** — **T9** adopt `wt` v0.1.8 receipt (spawned) · **T10** `--temp`/`--pr` in the run rules (held) · **T11** merge-auto
 > projects the shipped PR (not queued) · **T12** retry after a failed run (not queued) · **T13** one group per plan (not queued) · **R2** roll-out
-> (cron entry `rjs7` armed, waits for T8–T13) · **M1** report (cron entry `qd4p`, fires 2026-11-27).
+> (cron entry `rjs7` armed, waits for T8–T13).
+> **Done (2026-12-02)** — **M1**, run by hand: cron entry `qd4p` fired 2026-11-27 but its delivery failed (agent input
+> not ready, Enter withheld), and the entry has been removed. 77 % of model runs were no-ops against the < 20 % target, because
+> pending notes never clear; see § M1 — Result.
 > **Found 2026-11-24**: the `claude -p` launcher on this box was logged out from 18:44Z 11-23 — every run failed in 2 s
 > (`Not logged in`); and under `merge-auto` no run is launched to merge a shipped item's green PR, nor does its merge
 > re-trigger the successor's barrier — nothing tracks the PR since T3. T11 and T12 are the fixes.
@@ -174,7 +177,7 @@ decided mechanically. Everything the Go side still does is cheap, deterministic,
 | **T12** | ○ pending · run-kit | Retry after a failed run: a `failed@<at>` condition (an item whose newest run note is a failure note) is a judgment reason, cleared by a later successful run note; the failure ladder bounds the rate | — | S | — |
 | **T13** | ○ pending · run-kit | One group per plan: `queue --group <name>` stamps the queue; spawn and respawn land in tmux session `<name>`; `status` shows it; the chat's Plans rule names the group after the plan | — | S | — |
 | **R2** | ○ pending · — | Roll-out after T8–T13 merge: `rk update`, `rk daemon restart`, verify one plain spawn with a base, notify (CI auto-tags) | T10, T11, T12, T13 | S | operator chat, cron-woken |
-| **M1** | ○ pending · — | Report one week after R1: model runs/day, no-op share, tokens/run, failure streaks, PR-trigger latency; one note + notify | R1 | S | operator chat, cron-woken |
+| **M1** | ✓ done 2026-12-02 · — | Report one week after R1: model runs/day, no-op share, tokens/run, failure streaks, PR-trigger latency; one note + notify | R1 | S | operator chat, cron-woken |
 
 ```
 T1 ── T3 ── T4 ──┐
@@ -573,6 +576,43 @@ section): loop fires/day and the share of `no change`; model runs/day and the no
 20 %); tokens per run (target under 60K total-in); `run-failed` streaks; PR-trigger latency where hooks
 ran. Write one note on an `m1-report` item with the table and a one-line verdict against the targets,
 then `rk notify`.
+
+#### M1 — Result (2026-12-02)
+
+Window 2026-11-20 14:51Z (R1 done) → 2026-12-02 17:41Z, 12.1 days, all seven servers that ran the loop
+(`hexokit`, `hexokit2`, `loom`, `loom2`, `fab_kit`, `gig`, `wt`). Sources: the cron logs (complete for the
+window), and the 296 `claude -p` transcripts whose first message is an operator run brief, matched to their
+cron rows by run id (all matched). Run records were not used for counts, because only the newest 50 per
+server are kept. The report note is item `m1-report` on `hexokit`, not on `hexokit2`, because the `hexokit2`
+server was down.
+
+| Metric | Result | Target |
+|---|---|---|
+| Loop fires | 4,299 (355/day); 91 % `no change`; 74 mechanical passes (`ran · mechanical`, no model) | — |
+| Triggers | 3,443 schedule · 841 wake · 15 manual | — |
+| Model runs | 278 (23/day, uneven: 115 on 11-24, 72 on 12-02, none 11-26 → 11-29) | — |
+| No-op share | **77 %** (215 of 278) — wake-triggered 84 % (193/231), schedule-triggered 49 % (21/43) | < 20 % — missed |
+| Tokens per run (total-in) | median **65K**, mean 100K, p90 230K; no-op median 62K, acting median 221K | < 60K — near miss |
+| Token volume | 27.7M total-in (2.3M/day, vs ≈ 5.5M/day in the Problem section); no-op runs are 48 % of it | — |
+| Run shape | first call ≈ 32K total-in (median), 94 % of first calls read a cached prefix; median 2 calls per run | — |
+| Cache TTL | writes are 1 h (6.46M) vs 5 m (13K) — the parent plan's M1 suggestion to pin 5 m is still open | — |
+| Failure streaks | 18 failed runs, all with no API call (logged-out launcher), in two clusters (11-23 18:44Z, 11-24 02:04Z); longest streak 3 | backoff holds |
+| PR-trigger latency | not measurable: `operator.pr_hooks` is off | — |
+
+A run counts as a no-op when its transcript issues none of: `rk mux send`, `rk notify`, a ledger mutation
+other than a note, an autopilot step, a `gh pr` mutation, `git push/merge/rebase/cherry-pick/commit`,
+`wt create/delete`, `rk riff`, `tmux send-keys`. A sample of run outcomes agrees with this classification.
+
+**Cause.** The no-op runs no longer come from idle flicker (T1 fixed that: only 9 no-op runs had only
+`agent_state` reasons). 158 of the 215 had only `new user or chat note` reasons. `judgmentSet`
+(`internal/operatorloop/judgment.go`) adds every item whose `PendingInstruction` holds to every run's
+judgment set. Only a later `by: run` note clears that, but under the Observation-notes decision a run that
+does nothing writes no note. A standing instruction ("waits on the user's release") therefore stays pending
+forever, and any fire with a change becomes a model run. On `gig`, five plan notes were each in 84 runs.
+
+**Verdict.** Token volume is fixed (down about 60 %), and failure backoff works. The no-op target is missed
+because pending notes never clear. Fix that first. Model tiering stays deferred until the no-op share is
+measured again after the fix.
 
 ---
 
