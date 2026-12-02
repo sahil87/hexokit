@@ -11,7 +11,7 @@ A "riff" is one disposable workspace: one branch, one worktree, one tmux window,
 - [`wt`](https://github.com/sahil87/wt) must be on your `PATH`.
 - The launcher (`claude --dangerously-skip-permissions` by default) must be available.
 
-In a fab-kit project, the launcher is resolved per-project through `fab agent` — the `providers` and `agent` tables in `fab/project/config.yaml` — so it can point at any agent CLI, or any command at all. Without fab-kit (or on any resolution failure), riff falls back to the default launcher.
+The launcher is resolved through [`gig`](https://github.com/sahil87/gig), which owns the agent CLI definitions, roles and presets: riff asks `gig who session --json` for the agent CLI, model and effort the session role gets, so it can point at any agent CLI gig defines. Without gig (or on any resolution failure), riff falls back to the default launcher.
 
 ## Quick start
 
@@ -74,13 +74,13 @@ rk riff --list-riff-presets    # list the merged riff presets (built-ins + user)
 
 CLI `--skill` / `--cmd` flags **replace** the riff preset's pane entirely.
 
-The older spellings `--preset` and `--list-presets` still work for one more release: they behave identically and print a deprecation notice on stderr. Passing `--preset` and `--riff-preset` with different values is a usage error. Riff presets are unrelated to the agent presets that fab-kit offers for assigning CLIs to roles — those are chosen in Settings → Agents.
+The older spellings `--preset` and `--list-presets` still work for one more release: they behave identically and print a deprecation notice on stderr. Passing `--preset` and `--riff-preset` with different values is a usage error. Riff presets are unrelated to the agent presets that gig offers for assigning CLIs to roles — those are chosen in Settings → Agents.
 
 ## Agent presets
 
-`--agent-preset <name>` picks the fab agent preset the new window's agent resolves under — a name from `fab agent presets`, or `none` for no preset. Every pane of the window runs with `FAB_AGENT_PRESET` set to it, so the fab calls the agent makes there resolve the same preset as its launcher.
+`--agent-preset <name>` picks the gig preset the new window's agent resolves under — a name from `gig preset ls`, or `none` for gig's built-in default. The pick is recorded on the new tab (`@rk_win_agent_preset`), and gig's context hook (registered by `rk agent setup`) answers with it for any `gig` lookup made in that tab, whether from the agent, a fab worker or a command you type.
 
-Without the flag, a group's preset (`@rk_ses_agent_preset`) applies, then the workspace's (`@rk_srv_agent_preset`), then fab's own configuration; the web UI sets both from the command palette (`Group: Set Agent Preset…`, `Workspace: Set Agent Preset…`). The same inheritance applies to the spawn dialog, the autopilot and the operator. Resumed and forked conversations ignore group and workspace presets. Needs fab with agent presets; an unknown name exits `2` before anything is created.
+Without the flag, a group's preset (`@rk_ses_agent_preset`) applies, then the workspace's (`@rk_srv_agent_preset`), then gig's own configuration; the web UI sets both from the command palette (`Group: Set Agent Preset…`, `Workspace: Set Agent Preset…`). The same inheritance applies to the spawn dialog, the autopilot and the operator. Resumed and forked conversations ignore group and workspace presets. A group or workspace still holding a preset name gig does not define (fab's old `codex-review` and `codex-workers`) falls through to gig's own configuration; an unknown `--agent-preset` name exits `2` before anything is created.
 
 ## Parallel spawning with `--count`
 

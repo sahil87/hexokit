@@ -257,7 +257,7 @@ its own busy gate as the race backstop and would log `skipped-busy: run
 change is logged `no change`; a change persists a run record and the rendered
 brief, then opens a detached run window in the server's `_rk-operator` session
 (hidden because every window in it is an `operator` or `operator-run` window)
-running the headless launcher (`fab agent operator --headless`, else
+running the headless launcher (`gig who quick --json`'s run command, else
 `claude -p --dangerously-skip-permissions`) with the brief on stdin, through the
 running `rk` binary's hidden `operator run-exec` wrapper. The run is a tmux
 window, never a daemon child, so a daemon restart cannot lose it. A launch

@@ -16,7 +16,7 @@
 
 ## Delegation rules
 
-1. **Each tool delegates to the other for facts the other layer owns; neither reimplements the other's layer.** Both directions exist and both are correct: fab consumes substrate facts from rk (agent state, gated sends), rk consumes choreography facts from fab (`fab agent --print` for launcher resolution in riff, `fab pane map` for the change/stage join in sessions).
+1. **Each tool delegates to the other for facts the other layer owns; neither reimplements the other's layer.** Both directions exist and both are correct: fab consumes substrate facts from rk (agent state, gated sends), rk consumes choreography facts from fab (`fab pane map` for the change/stage join in sessions) and agent-launch facts from gig (`gig who <role> --json` for launcher resolution in riff).
 2. **fab → rk delegation is capability-probed and fail-open**: `command -v rk` gates every use; absence degrades to raw tmux / fab's internal builders, never to an error. fab-kit remains installable without rk; its skills carry the degraded path.
 3. **Machine-invoked entry points are contracts**: commands baked into installed artifacts (hook lines in agent settings, the guard PATH shim, shell rc sourcing) keep their invocation names working permanently — renames ship with hidden aliases, and installers write the new form going forward.
 4. **What fab may assume of rk when present**: the `@rk_pane_agent_state` schema per [agent-state.md](agent-state.md); the `rk mux send`/`rk mux await` contracts (gate matrix, probe-verified delivery, report words) once 260815-a5vf ships; `rk notify`'s fail-silent contract.

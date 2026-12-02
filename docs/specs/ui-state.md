@@ -145,7 +145,7 @@ Starting point: the scope-naming plan's target map (22 options → 21 after
 
 `@rk_srv_session_order` · `@rk_srv_rank` · `@rk_srv_origin` · `@rk_srv_managed` · `@rk_srv_ephemeral` · `@rk_srv_protected` · **`@rk_srv_agent_preset`**
 
-`@rk_srv_agent_preset` (*new*) — one fab agent-preset name (or the reserved `none`) for the whole workspace; written by the UI and `POST /api/servers/agent-preset`, unset when empty. A spawn without a group or explicit preset hands it to fab as `FAB_AGENT_PRESET`.
+`@rk_srv_agent_preset` (*new*) — one gig agent-preset name (or the reserved `none`) for the whole workspace; written by the UI and `POST /api/servers/agent-preset`, unset when empty. A spawn without a group or explicit preset passes it to gig as `--preset`, and gig's context hook answers with it for any lookup in the workspace's panes.
 
 ### Session (`@rk_ses_*`)
 
