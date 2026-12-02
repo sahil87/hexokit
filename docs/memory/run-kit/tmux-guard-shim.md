@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "The tmux guard PATH shim — `rk mux guard` (+ permanent hidden root alias `tmux-guard`) fronts the real tmux and refuses `kill-server` without an explicit `-L`/`-S` (a bare kill destroys the HOST server). Covers the argv decision, shim-skipping resolution, exec passthrough (`$TMUX` restored, `RK_TMUX_GUARD` stripped), the self-healing shim script (probe → guard exec → fail-open walk behind a crude backstop), the `rk agent setup` install contract + shim generations, and doctor states."
+description: "The tmux guard PATH shim — `rk mux guard` (+ permanent hidden root alias `tmux-guard`) fronts the real tmux and refuses `kill-server` without an explicit `-L`/`-S` (a bare kill destroys the HOST server). Covers the argv decision, shim-skipping resolution, exec passthrough (`$TMUX` restored, `RK_TMUX_GUARD` stripped), the self-healing shim script (probe → guard exec → fail-open), the `rk agent setup` install contract + shim generations, the `rk shell-init` PATH re-assert, and doctor states."
 ---
 # tmux Guard PATH Shim (`rk mux guard`)
 
@@ -30,6 +30,10 @@ Two artifacts and one subcommand:
   files, both installed and removed by `rk agent setup` (see
   [agent-state](/run-kit/agent-state.md) § `rk agent setup`, which owns the
   installer's consent/diff machinery).
+- **A `rk shell-init zsh|bash` PATH re-assert** (`app/backend/cmd/rk/shell_init.go`,
+  `shimPathReassert`) — a second, later assertion that moves the shims dir back
+  to the front of `PATH` from `.zshrc`/`.bashrc`, after login-profile prepends
+  such as `brew shellenv` have run.
 - **A `rk doctor` check** (`tmux-guard shim`) reporting install state and PATH
   resolution.
 
@@ -285,6 +289,28 @@ under `--dry-run` (the requested preview).
 - **WHEN** install re-runs
 - **THEN** the block is replaced in position, exactly once, with no duplicate
 
+### Requirement: `rk shell-init` re-asserts the shims dir at the front of PATH
+`rk shell-init zsh` and `rk shell-init bash` SHALL emit, after the completion
+script, a POSIX block (valid in both shells and under `set -eu`) that — only when
+`$HOME/.local/share/rk/shims` is a directory **at eval time** — removes every
+occurrence of that directory from `PATH` and prepends it exactly once. The path is
+written `$HOME/` + `rkShimsRelDir`, shell-expanded like the agent-setup PATH block
+(a test pins the two together); the directory is matched literally (quoted inside
+the `case` and `%%`/`#` patterns); every temporary is `_rk_`-prefixed and unset.
+Repeated evals converge on the same `PATH`. `fish` and `powershell` output carries
+no block — the shim is wired only into zsh/bash startup files. The `rk agent setup`
+PATH block is the first assertion and the only one non-interactive zsh reads.
+
+#### Scenario: a later brew shellenv is undone
+- **GIVEN** the shims dir exists and `PATH=/opt/homebrew/bin:<shims>:/usr/bin:<shims>`
+- **WHEN** the `rk shell-init` output is eval'd (once or twice)
+- **THEN** `PATH` is `<shims>:/opt/homebrew/bin:/usr/bin` and no `_rk_*` variable remains
+
+#### Scenario: no shim installed
+- **GIVEN** `$HOME/.local/share/rk/shims` does not exist
+- **WHEN** the output is eval'd
+- **THEN** `PATH` is unchanged
+
 ### Requirement: `rk doctor` check states
 The `tmux-guard shim` check SHALL be pure over an injected
 `(home, pathEnv, lookPath)` triple and report:
@@ -326,11 +352,13 @@ incidents share. These shapes pass by design, not by defect:
   a shell string whose inner `tmux` may not route through the shim). Only the outer
   command word of each `;`-separated segment is examined; guarding these would mean
   re-implementing each wrapper's argument grammar.
-- **Later PATH prepends in login-shell profiles** — zsh reads `~/.zprofile` *after*
-  `.zshenv`, so a subsequent `eval "$(brew shellenv)"` re-prepends
-  `/opt/homebrew/bin` ahead of the shims dir and the real tmux wins again in login
-  shells. Placement inside `.zshenv` cannot prevent this ordering; the doctor
-  PATH-resolution check is the detection surface.
+- **PATH prepends after the shell-init line** — zsh reads `~/.zprofile` *after*
+  `.zshenv`, so an `eval "$(brew shellenv)"` there re-prepends `/opt/homebrew/bin`
+  ahead of the shims dir. `rk shell-init` (eval'd later, from `.zshrc`/`.bashrc`)
+  re-asserts the shim and undoes that; what still passes is a shell that never
+  evals `rk shell-init` (or `shll shell-init` once it wires hexokit) and any prepend
+  that runs **after** the shell-init line. The doctor PATH-resolution check is the
+  detection surface; `docs/site/customizing-tmux.md` documents the rc-file order.
 - **Scoped kills** (`kill-session`/`kill-window`/`kill-pane`) — deliberate v1
   scope, not an oversight.
 - **The fail-open window** — while the embedded rk path is unreachable, only the
@@ -620,3 +648,18 @@ another goroutine still holds the write fd makes the exec fail `ETXTBSY`.
 guarded against); script-content pins alone for the shim stages (they pin text, not
 behavior — the fork-loop bug lived in a shape a content pin would have accepted).
 *Introduced by*: `260805-blyf-tmux-guard-path-shim`
+
+### The PATH re-assert lives in `rk shell-init`, checked at eval time
+**Decision**: `rk shell-init zsh|bash` emits a `[ -d "$HOME/.local/share/rk/shims" ]`-guarded
+block that drops every occurrence of the shims dir from `PATH` and prepends it once;
+the `rk agent setup` block in `.zshenv`/`.bashrc` stays as the first assertion.
+**Why**: shell-init is eval'd from `.zshrc`/`.bashrc`, which run after `.zprofile`'s
+`brew shellenv`, so it is the assertion interactive shells end on; `.zshenv` remains
+the only one non-interactive agent zsh shells read. Checking the directory in the
+shell keeps the emitted text deterministic and correct when a composer caches it, and
+dedup-then-prepend makes repeated evals converge.
+**Rejected**: moving the agent-setup block to a later startup file (non-interactive
+zsh would lose it); an `os.Stat` at generation time (stale in a cached blob,
+non-deterministic output); a zsh-only `path=(…)` form (bash needs its own variant —
+one POSIX block covers both).
+*Introduced by*: `261202-3957-shell-init-tmux-guard-reassert`
