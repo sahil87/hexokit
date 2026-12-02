@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-02T08:22:31Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-02T08:33:35Z"}
     review: {started_at: "2026-12-02T08:33:35Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-02T08:40:13Z"}
     hydrate: {started_at: "2026-12-02T08:40:13Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T08:48:55Z"}
-    ship: {started_at: "2026-12-02T08:48:55Z", driver: fab-fff, iterations: 1}
-prs: []
+    ship: {started_at: "2026-12-02T08:48:55Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T08:49:50Z"}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1219
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 3603
-    deleted: 1519
-    net: 2084
+    added: 3711
+    deleted: 1641
+    net: 2070
     excluding:
         added: 2968
         deleted: 1510
@@ -49,9 +50,9 @@ true_impact:
         added: 1531
         deleted: 875
         net: 656
-    computed_at: "2026-12-02T08:48:55Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-02T08:49:50Z"
+    computed_at_stage: ship
 summary: 'spawn path launches through gig: gig who launcher + roles, preset list/membership via gig, tab preset stamp, gig-context hook, setup/doctor rows; FAB_AGENT_PRESET gone; Settings stays fab-backed'
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-02T08:48:55Z
+last_updated: 2026-12-02T08:49:50Z
