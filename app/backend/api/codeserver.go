@@ -35,6 +35,10 @@ func (s *Server) handleCodeServerRestart(w http.ResponseWriter, r *http.Request)
 		status = "installing"
 	case daemon.EnsureExternallyManaged:
 		status = "external"
+	case daemon.EnsureAlreadyRunning, daemon.EnsureStarted:
+		// "started" stands: the session is up either way.
+	case daemon.EnsureNoPort:
+		// "started" stands; restart runs with the CLI posture, where an unresolvable port arrives as err above.
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": status})
 }

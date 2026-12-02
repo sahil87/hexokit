@@ -588,18 +588,6 @@ func TestRiffPresetsNonRepoCwd(t *testing.T) {
 	}
 }
 
-// writeFabConfig writes a fab/project/config.yaml at repo with the given body.
-func writeFabConfig(t *testing.T, repo, body string) {
-	t.Helper()
-	dir := filepath.Join(repo, "fab", "project")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatalf("mkdir fab/project: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(body), 0o644); err != nil {
-		t.Fatalf("write config.yaml: %v", err)
-	}
-}
-
 // agent_preset on POST /api/riff: an explicit pick is charset-checked, then
 // checked against fab's list in the session's repo (or "none") BEFORE the
 // engine runs, and a valid one reaches riff.Options.AgentPreset.

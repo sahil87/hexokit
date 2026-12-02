@@ -469,7 +469,7 @@ func runGuiSuperviseLinux(ctx context.Context, id, display string) error {
 		// already in flight), then the socket; exit 0.
 		guiStopWM(wm, wmGroup)
 		guiRemoveSocket(sock)
-		<-backendWait
+		_ = <-backendWait // reaping only: the backend was killed by the cancelled context, so its exit error is expected
 		return nil
 	case werr := <-backendWait:
 		if ctx.Err() != nil {
@@ -583,10 +583,10 @@ func guiStopWM(cmd *exec.Cmd, ownGroup bool) {
 	waited := make(chan error, 1)
 	go func() { waited <- cmd.Wait() }()
 	select {
-	case <-waited:
+	case _ = <-waited: // reaping only: the WM was just signalled, so its exit error is expected
 	case <-time.After(guiWMStopTimeout):
 		guiSuperviseLog(fmt.Sprintf("gui: window manager %s did not exit within %s; killing its process group", gui.WMName(cmd.Args), guiWMStopTimeout))
 		_ = syscall.Kill(-pid, syscall.SIGKILL)
-		<-waited
+		_ = <-waited // reaping only: the group was just SIGKILLed
 	}
 }

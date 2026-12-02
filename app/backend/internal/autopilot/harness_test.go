@@ -555,22 +555,6 @@ func (h *harness) decideFor(id string) (*engine, Decision) {
 	return nil, Decision{}
 }
 
-// decisionRows lists the rows decide picks for the harness state, by item.
-func (h *harness) decisionRows() map[string]string {
-	h.t.Helper()
-	e := newEngine(h.env)
-	e.readOnly = true
-	st, f, err := e.observe(context.Background())
-	if err != nil {
-		h.t.Fatal(err)
-	}
-	rows := map[string]string{}
-	for _, d := range decide(st, f) {
-		rows[d.Item] = d.Row
-	}
-	return rows
-}
-
 // decisions observes and decides against the harness state with e.
 func (h *harness) decisions(e *engine) []Decision {
 	h.t.Helper()

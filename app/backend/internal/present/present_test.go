@@ -22,7 +22,8 @@ func TestRootHash(t *testing.T) {
 		}
 	}
 	// Deterministic per root; distinct roots diverge.
-	if RootHash("/x") != RootHash("/x") {
+	first, second := RootHash("/x"), RootHash("/x")
+	if first != second {
 		t.Error("RootHash not deterministic")
 	}
 	if RootHash("/x") == RootHash("/y") {

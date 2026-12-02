@@ -33,3 +33,4 @@
 - API routes must not block on tmux operations longer than 5 seconds — use timeouts
 - Terminal relay code must handle connection drops gracefully (no orphaned panes)
 - SSE endpoints must handle client disconnection without throwing
+- A new Go `switch` over a typed enum must pass `exhaustive` (`just lint`): list every case — a no-op case carries a one-line comment saying why — or add a `default`; an `//exhaustive:ignore` or `//nolint` needs a stated reason

@@ -1,0 +1,48 @@
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - govet
+    - staticcheck
+    - unused
+    - ineffassign
+    - exhaustive
+    - errcheck
+  settings:
+    staticcheck:
+      # Correctness (SA*) only: style (ST*, S1*) and quick-fix (QF*) families are off.
+      checks: ["all", "-ST*", "-S1*", "-QF*"]
+    exhaustive:
+      # A `default` clause counts as handling every remaining value; switches with
+      # neither all cases nor a default fail.
+      default-signifies-exhaustive: true
+    errcheck:
+      # Complements the std-error-handling preset below (Close, Flush, os.Remove*,
+      # print family). These calls have no actionable error at their call sites.
+      exclude-functions:
+        - (*os.Process).Kill
+        - (*bytes.Buffer).Write
+        - (*bytes.Buffer).WriteString
+        - (*bytes.Buffer).WriteByte
+        - (*bytes.Buffer).WriteRune
+        - (net/http.ResponseWriter).Write
+        - (net.Conn).SetDeadline
+        - (net.Conn).SetReadDeadline
+        - (net.Conn).SetWriteDeadline
+        - (*github.com/gorilla/websocket.Conn).SetReadDeadline
+        - (*github.com/gorilla/websocket.Conn).SetWriteDeadline
+  exclusions:
+    presets:
+      - std-error-handling
+    rules:
+      # Ignored errors in tests are fake-server plumbing; a failure surfaces as a
+      # failed assertion. Every other linter still runs on tests.
+      - path: _test\.go
+        linters:
+          - errcheck
+
+issues:
+  # Never truncate: every finding is reported.
+  max-issues-per-linter: 0
+  max-same-issues: 0

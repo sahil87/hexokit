@@ -92,9 +92,9 @@ test:
 test-backend: _ensure-tmux-conf
     cd app/backend && go test ./...
 
-# Run Go tests for the api package under the race detector
+# Run the whole Go suite under the race detector (CI's backend test step)
 test-backend-race: _ensure-tmux-conf
-    cd app/backend && go test -race ./api/...
+    cd app/backend && go test -race ./...
 
 # Run Vitest unit tests
 test-frontend:
@@ -137,6 +137,10 @@ icons:
     scripts/generate-icons.sh
 
 # ─── Quality ─────────────────────────────────────────────────
+
+# Lint the Go backend (golangci-lint, pinned in scripts/lint.sh)
+lint: _ensure-tmux-conf
+    scripts/lint.sh
 
 # Type-check frontend without emitting
 check:

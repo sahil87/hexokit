@@ -1337,7 +1337,8 @@ func (s *Server) buildRouter() chi.Router {
 func writeJSON(w http.ResponseWriter, status int, v interface{}) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(v)
+	// The status line is already sent; an encode failure is a dropped client with no recourse.
+	_ = json.NewEncoder(w).Encode(v)
 }
 
 // writeError writes a JSON error response.

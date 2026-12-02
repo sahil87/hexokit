@@ -274,7 +274,8 @@ func (c *Checker) Start(ctx context.Context) {
 			return
 		case <-time.After(initialCheckDelay):
 		}
-		c.checkOnce(ctx, SourceReleased)
+		// checkOnce logs a failure and keeps the previous verdict; the loop carries on.
+		_, _ = c.checkOnce(ctx, SourceReleased)
 
 		ticker := time.NewTicker(checkInterval)
 		defer ticker.Stop()
@@ -283,7 +284,7 @@ func (c *Checker) Start(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				c.checkOnce(ctx, SourceReleased)
+				_, _ = c.checkOnce(ctx, SourceReleased)
 			}
 		}
 	}()
@@ -446,7 +447,7 @@ func (c *Checker) SetSelfBrewForTest(brew bool) {
 // update + OnQualify). Exported so cross-package tests can materialise a
 // qualifying snapshot deterministically without waiting for the ~30s scheduler.
 func (c *Checker) CheckOnceForTest() {
-	c.checkOnce(context.Background(), SourceReleased)
+	_, _ = c.checkOnce(context.Background(), SourceReleased) // failure is logged and the previous verdict kept
 }
 
 // afterFuncFn schedules fn to run after d, returning a no-op. Package-var seam
@@ -482,7 +483,7 @@ func (c *Checker) RecheckAfter(d time.Duration) {
 		case <-ctx.Done():
 			return
 		default:
-			c.checkOnce(ctx, SourceReleased)
+			_, _ = c.checkOnce(ctx, SourceReleased) // failure is logged and the previous verdict kept
 		}
 	})
 }

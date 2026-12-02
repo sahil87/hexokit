@@ -230,7 +230,7 @@ func TestConnect_UpdatesOlderNeverNewer(t *testing.T) {
 	}
 
 	// Older remote → installer re-runs.
-	res, ran, err := run("3.1.0", "3.2.0")
+	res, _, err := run("3.1.0", "3.2.0")
 	if err != nil {
 		t.Fatalf("older: error = %v", err)
 	}
@@ -238,7 +238,7 @@ func TestConnect_UpdatesOlderNeverNewer(t *testing.T) {
 		t.Error("older: Updated = false, want auto-update")
 	}
 	// Newer remote → untouched.
-	res, ran, err = run("3.3.0", "3.2.0")
+	res, ran, err := run("3.3.0", "3.2.0")
 	if err != nil {
 		t.Fatalf("newer: error = %v", err)
 	}
@@ -251,7 +251,7 @@ func TestConnect_UpdatesOlderNeverNewer(t *testing.T) {
 		}
 	}
 	// Local dev build → skew skipped.
-	res, ran, err = run("3.1.0", "dev")
+	res, _, err = run("3.1.0", "dev")
 	if err != nil {
 		t.Fatalf("dev: error = %v", err)
 	}

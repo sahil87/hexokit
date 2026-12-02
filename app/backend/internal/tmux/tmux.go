@@ -426,6 +426,10 @@ func EnsureConfig() (refreshed bool, err error) {
 			return false, err
 		}
 		refreshed = true
+	case ConfManagedCurrent:
+		// Already the current managed content; nothing to rewrite.
+	case ConfHandEdited:
+		// A hand-edited conf is never clobbered.
 	}
 	if err := ensureDropInDir(); err != nil {
 		return false, err
@@ -1709,9 +1713,8 @@ const (
 	listWindowsNoteField       = listWindowsWebActiveField + 6
 	listWindowsLegacyURLField  = listWindowsWebActiveField + 7
 	listWindowsLegacyLensField = listWindowsWebActiveField + 8
-	// listWindowsLegacyPresentRootField is the retired @rk_win_present_root —
-	// the slot-1 root fallback, mirroring the /present/ route's dual-read.
-	listWindowsLegacyPresentRootField = listWindowsWebActiveField + 9
+	// Offset +9 is the retired @rk_win_present_root (the slot-1 root fallback);
+	// parseWindows reads it through its own offset, so no constant names it.
 	// listWindowsAgentPresetField is the tab's @rk_win_agent_preset, placed
 	// just before the legacy note (which stays LAST).
 	listWindowsAgentPresetField = listWindowsWebActiveField + 10

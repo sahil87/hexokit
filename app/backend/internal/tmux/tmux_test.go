@@ -67,11 +67,6 @@ func windowLine(windowID string, index int, name, path string, activityTs int64,
 		windowID, listDelim, index, listDelim, name, listDelim, path, listDelim, activityTs, listDelim, active, listDelim, paneCmd, listDelim)
 }
 
-func windowLineColor(windowID string, index int, name, path string, activityTs int64, active int, paneCmd string, color string) string {
-	return fmt.Sprintf("%s%s%d%s%s%s%s%s%d%s%d%s%s%s%s",
-		windowID, listDelim, index, listDelim, name, listDelim, path, listDelim, activityTs, listDelim, active, listDelim, paneCmd, listDelim, color)
-}
-
 // windowLineLayout builds a 10-field tab-delimited tmux line including color,
 // @rk_win_layout and the first @rk_win_web_<n> slot.
 func windowLineLayout(windowID string, index int, name, path string, activityTs int64, active int, paneCmd, layout, web1 string) string {

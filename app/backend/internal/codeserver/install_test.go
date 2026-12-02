@@ -60,9 +60,8 @@ func buildTarball(t *testing.T, version string) []byte {
 // omits the digest field entirely).
 func installServer(t *testing.T, version string, payload []byte, digest string) *httptest.Server {
 	t.Helper()
-	trueSum := hex.EncodeToString(sha256.New().Sum(nil)) // placeholder, replaced below
 	h := sha256.Sum256(payload)
-	trueSum = hex.EncodeToString(h[:])
+	trueSum := hex.EncodeToString(h[:])
 	advertised := digest
 	if advertised == "" {
 		advertised = trueSum

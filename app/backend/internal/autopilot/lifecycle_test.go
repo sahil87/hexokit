@@ -30,14 +30,6 @@ func restoreStateWrites(t *testing.T, h *harness) {
 	}
 }
 
-// execOne runs one decision through the executors.
-func execOne(t *testing.T, e *engine, d Decision) {
-	t.Helper()
-	if err := e.execute(context.Background(), []Decision{d}); err != nil {
-		t.Fatal(err)
-	}
-}
-
 type faultPanes struct {
 	Panes
 	snapshotErr error

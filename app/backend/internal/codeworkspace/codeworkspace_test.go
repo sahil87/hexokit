@@ -133,17 +133,13 @@ func TestEnsureIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first Ensure: %v", err)
 	}
-	before, err := os.Stat(path)
-	if err != nil {
-		t.Fatalf("Stat: %v", err)
-	}
 	// Pin an unmistakable mtime so a rewrite is detectable regardless of
 	// filesystem timestamp granularity.
 	old := time.Now().Add(-time.Hour)
 	if err := os.Chtimes(path, old, old); err != nil {
 		t.Fatalf("Chtimes: %v", err)
 	}
-	before, err = os.Stat(path)
+	before, err := os.Stat(path)
 	if err != nil {
 		t.Fatalf("Stat: %v", err)
 	}

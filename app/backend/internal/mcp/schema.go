@@ -89,10 +89,6 @@ func resolvePath(root *cobra.Command, row Row) (*cobra.Command, error) {
 // type must be compatible with the input's type. Positional and stdin-only
 // inputs have no flag to check.
 func (r *Resolved) checkArg(cmd *cobra.Command, arg Arg) error {
-	name := arg.Name
-	if name == "" {
-		name = fmt.Sprintf("literal %q", arg.Literal)
-	}
 	switch {
 	case arg.Flag != "":
 		flag := lookupFlag(cmd, arg.Flag)

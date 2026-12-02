@@ -88,7 +88,6 @@ func Parse(s string) (Addr, error) {
 			return Addr{}, fmt.Errorf("invalid tab address %q: <n> out of range 1..%d", s, tmux.MaxWebTabs)
 		}
 		a.Index = n
-		pos++
 	}
 
 	// Index 0 means "absent" on Addr, so both index-bearing paths range-check

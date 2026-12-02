@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,7 +20,6 @@ import (
 type testOpenRegistry struct {
 	mu      sync.Mutex
 	opens   []string
-	closes  []string
 	clients map[string]*Client
 }
 
@@ -447,18 +445,3 @@ func TestSupervisor_StopClosesAllClients(t *testing.T) {
 		t.Fatal("map not cleared after Stop")
 	}
 }
-
-// Counter used by sink tests below — kept package-scoped to avoid clashing
-// with recordingSink defined in client_test.go.
-type counterSink struct {
-	established atomic.Int32
-}
-
-func (c *counterSink) OnSessionWindowChanged(string, string) {}
-func (c *counterSink) OnWindowAdd(string)                    {}
-func (c *counterSink) OnWindowClose(string)                  {}
-func (c *counterSink) OnWindowRenamed(string, string)        {}
-func (c *counterSink) OnSessionsChanged()                    {}
-func (c *counterSink) OnLayoutChange(string)                 {}
-func (c *counterSink) OnConnectionLost()                     {}
-func (c *counterSink) OnConnectionEstablished()              { c.established.Add(1) }

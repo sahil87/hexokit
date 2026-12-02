@@ -41,12 +41,14 @@ jobs:
           sudo apt-get $APT_OPTS update
           sudo apt-get $APT_OPTS install -y tmux
 
-      - name: Run backend tests
-        run: just test-backend
+      # golangci-lint at the version pinned in scripts/lint.sh; config lives in
+      # app/backend/.golangci.yml.
+      - name: Lint
+        run: just lint
 
-      # The api package owns the SSE hub's concurrency surface — gate it under
-      # the race detector.
-      - name: Run api package tests under -race
+      # The whole backend suite runs once, under the race detector — there is no
+      # separate plain run.
+      - name: Run backend tests under -race
         run: just test-backend-race
 
   frontend:
