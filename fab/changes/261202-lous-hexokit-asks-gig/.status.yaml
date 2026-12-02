@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-02T07:21:23Z", driver: fab-new, iterations: 1, completed_at: "2026-12-02T07:34:17Z"}
     apply: {started_at: "2026-12-02T08:22:31Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-02T08:33:35Z"}
     review: {started_at: "2026-12-02T08:33:35Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-02T08:40:13Z"}
-    hydrate: {started_at: "2026-12-02T08:40:13Z", driver: fab-fff, iterations: 1}
+    hydrate: {started_at: "2026-12-02T08:40:13Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T08:48:55Z"}
+    ship: {started_at: "2026-12-02T08:48:55Z", driver: fab-fff, iterations: 1}
 prs: []
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 3547
-    deleted: 1512
-    net: 2035
+    added: 3603
+    deleted: 1519
+    net: 2084
     excluding:
-        added: 2961
-        deleted: 1503
+        added: 2968
+        deleted: 1510
         net: 1458
     tests:
-        added: 1527
-        deleted: 871
+        added: 1531
+        deleted: 875
         net: 656
-    computed_at: "2026-12-02T08:33:35Z"
-    computed_at_stage: apply
+    computed_at: "2026-12-02T08:48:55Z"
+    computed_at_stage: hydrate
+summary: 'spawn path launches through gig: gig who launcher + roles, preset list/membership via gig, tab preset stamp, gig-context hook, setup/doctor rows; FAB_AGENT_PRESET gone; Settings stays fab-backed'
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-02T08:40:13Z
+last_updated: 2026-12-02T08:48:55Z
