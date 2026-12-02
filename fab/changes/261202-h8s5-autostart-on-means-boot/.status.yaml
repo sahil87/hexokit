@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,23 +32,25 @@ stage_metrics:
     intake: {started_at: "2026-12-02T08:48:55Z", driver: fab-new, iterations: 1, completed_at: "2026-12-02T08:52:58Z"}
     apply: {started_at: "2026-12-02T09:49:55Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-02T10:02:23Z"}
     review: {started_at: "2026-12-02T10:02:23Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-02T10:07:12Z"}
-    hydrate: {started_at: "2026-12-02T10:07:12Z", driver: fab-fff, iterations: 1}
+    hydrate: {started_at: "2026-12-02T10:07:12Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T10:15:49Z"}
+    ship: {started_at: "2026-12-02T10:15:49Z", driver: fab-fff, iterations: 1}
 prs: []
 base_branch: main
 true_impact:
-    added: 1155
-    deleted: 133
-    net: 1022
+    added: 1404
+    deleted: 143
+    net: 1261
     excluding:
-        added: 600
-        deleted: 120
-        net: 480
+        added: 839
+        deleted: 130
+        net: 709
     tests:
-        added: 332
-        deleted: 44
-        net: 288
-    computed_at: "2026-12-02T10:02:23Z"
-    computed_at_stage: apply
+        added: 461
+        deleted: 48
+        net: 413
+    computed_at: "2026-12-02T10:15:50Z"
+    computed_at_stage: hydrate
+summary: 'autostart on means boot: Linux on probes login-shell tmux, enables lingering (unprivileged→sudo) with rollback; six-state summary vocabulary, macOS login-only; recover ''Start at boot'' Linux-only'
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-02T10:07:12Z
+last_updated: 2026-12-02T10:15:50Z
