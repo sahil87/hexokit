@@ -122,7 +122,7 @@ test("approved stopped, wedged, missing, SSH and URL copy is preserved", () => {
   );
   const missing = recoverCopy(host, recoverFacts(host, "darwin", null, { installed: false }));
   assert.equal(missing.primary, "Copy command");
-  assert.equal(missing.installCommand, "brew install sahil87/tap/hexokit");
+  assert.equal(missing.installCommand, "curl -fsSL https://hexokit.com/install | sh");
   assert.equal(missing.checking, true);
   const sshHost = { name: "buildbox", url: "http://127.0.0.1:3100", remote: "buildbox" };
   assert.equal(recoverCopy(sshHost, recoverFacts(sshHost, "linux", null, null)).headline, "Can't reach buildbox over SSH");

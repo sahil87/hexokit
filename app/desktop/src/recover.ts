@@ -133,7 +133,7 @@ export function recoverCopy(host: RecoverHost, facts: RecoverFacts): RecoverCopy
         detail: "Install it in a terminal. This page picks it up on its own.",
         primary: "Copy command",
         secondary: null,
-        installCommand: "brew install sahil87/tap/hexokit",
+        installCommand: "curl -fsSL https://hexokit.com/install | sh",
         checking: true,
         busy: null,
       };
