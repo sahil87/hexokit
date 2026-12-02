@@ -52,6 +52,8 @@ func judgmentSet(changes []ChangeRecord, pass *PassRecord, state *operator.State
 			add(change.ID, reason)
 		}
 	}
+	// Pass escalations are never quiet-suppressed: the engine escalates a row
+	// once, so each one is already a new fact handed to the user.
 	if pass != nil {
 		for _, id := range pass.Escalations {
 			add(id, "mechanical pass escalation")

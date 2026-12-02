@@ -244,8 +244,9 @@ characters), what you tried, and the one action you need from them. The check re
 `agent_aged waiting <duration>` again at 30 minutes, 1 hour, 2 hours and 4 hours, then every 4
 hours while a prompt stays unanswered — the reminders lengthen: on each reminder re-check the
 pane, apply the auto-default once it applies, spend a retry only within the Bounded retries
-table, and otherwise re-notify with the age — never go quiet while a prompt waits on the user. An idle agent ages once: the stuck rule above decides it, and a finished or parked
-agent is left alone.
+table, and otherwise re-notify with the age — never go quiet while a prompt waits on the user.
+An idle agent ages once: the stuck rule above decides it, and a finished or parked agent is left
+alone.
 
 ### Notes are the memory
 

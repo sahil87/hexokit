@@ -123,7 +123,7 @@ SHALL neither increment nor reset.
 `judgmentSet` SHALL drop a reason whose kind has `Quiet.Kinds[kind] ≥ quietSuppressAfter` (3), unless the
 reset rule holds for the item: `Reported` contains a key not in `Quiet.Keys`, or a `by: user`/`by: chat`
 note is newer than `Quiet.At`. These reasons SHALL never be dropped: kind `failed`; `agent_state …→waiting`;
-`done` on a `github-pr` item; `pane_death` / `agent_exited` on items not engine-owned. An item whose every
+`done` on a `github-pr` item; `pane_death` / `agent_exited` on items not engine-owned; and `mechanical pass escalation` (the engine escalates a row once, so each is already a new fact — supersedes intake Assumption 10 after review). An item whose every
 reason is dropped is absent from the set; if the set ends empty the run ends mechanically (no launcher).
 Dropped reasons SHALL be returned and recorded on the run record as `suppressed`
 (`[{id, kind, reason, quiet}]`).
@@ -255,50 +255,50 @@ and a Design Decision "a clean run answers what it was shown". `docs/site/skill/
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `TrackedItem.AnsweredNoteAt` exists after `Reported`, omitempty, documented as wrapper-only, and survives Check and track writes (test).
-- [ ] A-002 R2: A clean launched run sets `answered_note_at` for judgment-set items with an instruction ≤ started_at, via a locked `Mutate`; never backwards.
-- [ ] A-003 R3: `judgmentSet` adds `pendingNoteReason` only for instructions strictly newer than `answered_note_at`; `PendingInstruction` and the `note@` condition are unchanged.
-- [ ] A-004 R4: The `gig`-shaped replay test asserts each of five plan notes reaches ≤ 1 run.
-- [ ] A-005 R5: Waiting-aged keys follow the 0-based ladder index over 30m·1h·2h·4h then +4h; idle aged unchanged.
-- [ ] A-006 R6: `brief_rules.md` describes the lengthening reminders; brief golden regenerated and passing.
-- [ ] A-007 R7: `TrackedItem.Quiet` (`kinds`, `keys`, `at`) exists after `AnsweredNoteAt`, omitempty, wrapper-only, preserved by other writers.
-- [ ] A-008 R8: Post-run quiet update increments per distinct kind on quiet items and clears on run note / notify `--title <id>` / autopilot action; failed and mechanical-only ends leave it untouched.
-- [ ] A-009 R9: Reasons with quiet ≥ 3 are dropped unless reset (new key / newer user|chat note); exempt kinds never dropped; an all-dropped set ends mechanically.
-- [ ] A-010 R10: Run record carries `judgment` and `suppressed`; Activity API and UI render `suppressed: <kind> after 3 quiet runs`.
-- [ ] A-011 R11: Launcher env contains `RK_OPERATOR_RUN` and `RK_OPERATOR_SERVER`.
-- [ ] A-012 R12: `rk notify` dedupes only with both env vars + `--title`, with the specified normalisation, ladder, 24 h reset, tolerant load, 0600 fsatomic state beside the ledger, updated only on delivery.
-- [ ] A-013 R13: Suppressed sends exit 0 silently (or the `--json` suppressed receipt), make no POST, and log `notify suppressed: <title> (<n>×)`; help text + help-dump fixture updated.
-- [ ] A-014 R14: Memory files (operator-state, operator-loop, operator-brief) describe the new behaviour including the Design Decision "a clean run answers what it was shown".
+- [x] A-001 R1: `TrackedItem.AnsweredNoteAt` exists after `Reported`, omitempty, documented as wrapper-only, and survives Check and track writes (test).
+- [x] A-002 R2: A clean launched run sets `answered_note_at` for judgment-set items with an instruction ≤ started_at, via a locked `Mutate`; never backwards.
+- [x] A-003 R3: `judgmentSet` adds `pendingNoteReason` only for instructions strictly newer than `answered_note_at`; `PendingInstruction` and the `note@` condition are unchanged.
+- [x] A-004 R4: The `gig`-shaped replay test asserts each of five plan notes reaches ≤ 1 run.
+- [x] A-005 R5: Waiting-aged keys follow the 0-based ladder index over 30m·1h·2h·4h then +4h; idle aged unchanged.
+- [x] A-006 R6: `brief_rules.md` describes the lengthening reminders; brief golden regenerated and passing.
+- [x] A-007 R7: `TrackedItem.Quiet` (`kinds`, `keys`, `at`) exists after `AnsweredNoteAt`, omitempty, wrapper-only, preserved by other writers.
+- [x] A-008 R8: Post-run quiet update increments per distinct kind on quiet items and clears on run note / notify `--title <id>` / autopilot action; failed and mechanical-only ends leave it untouched.
+- [x] A-009 R9: Reasons with quiet ≥ 3 are dropped unless reset (new key / newer user|chat note); exempt kinds never dropped; an all-dropped set ends mechanically.
+- [x] A-010 R10: Run record carries `judgment` and `suppressed`; Activity API and UI render `suppressed: <kind> after 3 quiet runs`.
+- [x] A-011 R11: Launcher env contains `RK_OPERATOR_RUN` and `RK_OPERATOR_SERVER`.
+- [x] A-012 R12: `rk notify` dedupes only with both env vars + `--title`, with the specified normalisation, ladder, 24 h reset, tolerant load, 0600 fsatomic state beside the ledger, updated only on delivery.
+- [x] A-013 R13: Suppressed sends exit 0 silently (or the `--json` suppressed receipt), make no POST, and log `notify suppressed: <title> (<n>×)`; help text + help-dump fixture updated. (help-dump has no committed golden — `help_dump_test.go` dumps the live tree — so only the Long text changes.)
+- [x] A-014 **N/A**: memory files are the hydrate stage's (plan R14: "Hydrate owns memory"); verify at hydrate. R14: Memory files (operator-state, operator-loop, operator-brief) describe the new behaviour including the Design Decision "a clean run answers what it was shown".
 
 ### Behavioral Correctness
 
-- [ ] A-015 R3: A standing instruction no longer starts a run every fire, yet is still shown in briefs that include the item for another reason.
-- [ ] A-016 R5: An unanswered prompt re-enters a run at 30 m, 1 h, 2 h, 4 h, 8 h, … (not every 30 m).
+- [x] A-015 R3: A standing instruction no longer starts a run every fire, yet is still shown in briefs that include the item for another reason.
+- [x] A-016 R5: An unanswered prompt re-enters a run at 30 m, 1 h, 2 h, 4 h, 8 h, … (not every 30 m).
 
 ### Scenario Coverage
 
-- [ ] A-017 R2: Tests cover clean, failed (exit≠0 and no outcome), mid-run note, never-backwards, mechanical-only.
-- [ ] A-018 R9: Tests cover 3-quiet suppression, new-key reset, newer-user-note reset, and each exempt kind.
-- [ ] A-019 R12: Tests cover ladder spacing, normalisation, corrupt file, no env, no title, failed POST.
+- [x] A-017 R2: Tests cover clean, failed (exit≠0 and no outcome), mid-run note, never-backwards, mechanical-only.
+- [x] A-018 R9: Tests cover 3-quiet suppression, new-key reset, newer-user-note reset, and each exempt kind.
+- [x] A-019 R12: Tests cover ladder spacing, normalisation, corrupt file, no env, no title, failed POST.
 
 ### Edge Cases & Error Handling
 
-- [ ] A-020 R2: Ledger write failures in the post-run update are logged and never change the run's recorded outcome or exit; an item removed mid-run is skipped.
-- [ ] A-021 R12: A corrupt, missing or unreadable dedupe file never blocks a send and never makes `rk notify` exit non-zero.
-- [ ] A-022 R5: Legacy bucket keys in `reported` cause no error.
+- [x] A-020 R2: Ledger write failures in the post-run update are logged and never change the run's recorded outcome or exit; an item removed mid-run is skipped.
+- [x] A-021 R12: A corrupt, missing or unreadable dedupe file never blocks a send and never makes `rk notify` exit non-zero.
+- [x] A-022 R5: Legacy bucket keys in `reported` cause no error.
 
 ### Code Quality
 
-- [ ] A-023 Pattern consistency: New code follows the surrounding operator/operatorloop patterns (seams via package vars, `Mutate` for ledger writes, `fsatomic` for state files).
-- [ ] A-024 No unnecessary duplication: Existing utilities reused (`PendingInstruction`, `reasonKind`, `Mutate`, `shellq`, `fsatomic`, `StatePathForServer`).
-- [ ] A-025 No magic numbers: ladder thresholds, `quietSuppressAfter`, 24 h reset are named constants.
-- [ ] A-026 Comments state constraints/why only; no change IDs or narration.
-- [ ] A-027 New `switch` statements over typed enums pass `exhaustive` (`just lint` clean).
-- [ ] A-028 Every subprocess call (if any added) uses `exec.CommandContext` with a timeout.
+- [x] A-023 Pattern consistency: New code follows the surrounding operator/operatorloop patterns (seams via package vars, `Mutate` for ledger writes, `fsatomic` for state files).
+- [x] A-024 No unnecessary duplication: Existing utilities reused (`PendingInstruction`, `reasonKind`, `Mutate`, `shellq`, `fsatomic`, `StatePathForServer`).
+- [x] A-025 No magic numbers: ladder thresholds, `quietSuppressAfter`, 24 h reset are named constants.
+- [x] A-026 Comments state constraints/why only; no change IDs or narration.
+- [x] A-027 New `switch` statements over typed enums pass `exhaustive` (`just lint` clean).
+- [x] A-028 Every subprocess call (if any added) uses `exec.CommandContext` with a timeout.
 
 ### Security
 
-- [ ] A-029 R12: The dedupe file is created 0600 under the state home; the path derives from the server's ledger path, never from unvalidated input.
+- [x] A-029 R12: The dedupe file is created 0600 under the state home; the path derives from the server's ledger path, never from unvalidated input.
 
 ## Notes
 
@@ -306,6 +306,10 @@ and a Design Decision "a clean run answers what it was shown". `docs/site/skill/
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
 - PR body: `No recording: internal operator loop behavior` plus the validation (plan Rule 6).
+
+## Deletion Candidates
+
+- `app/backend/internal/operatorloop/notifydedupe.go:AppendRunLogLine` — repeats `AppendInvocation`'s absolute-path check + O_APPEND open/write in `runlog.go`; one shared append helper would serve both.
 
 ## Assumptions
 

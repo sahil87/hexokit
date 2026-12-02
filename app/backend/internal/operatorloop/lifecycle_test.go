@@ -276,8 +276,8 @@ func TestExecExportsRunIdentityToTheLauncher(t *testing.T) {
 	}
 }
 
-// M1's `gig` ledger carried five standing plan instructions that rode every
-// run for twelve days. Replayed through successive fires — each with an
+// A ledger with five standing plan instructions and no run note answering
+// them used to put all five in every run. Replayed through successive fires — each with an
 // unrelated change on a sixth item — each instruction reaches at most one run.
 func TestReplayStandingInstructionsReachAtMostOneRun(t *testing.T) {
 	r := newRig(t)

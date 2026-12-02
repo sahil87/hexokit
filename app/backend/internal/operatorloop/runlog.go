@@ -91,6 +91,12 @@ func RunLogPath() (string, bool) {
 // write. It is fail-silent: a relative path, or one that cannot be opened or
 // written, does nothing.
 func AppendInvocation(path string, inv Invocation) {
+	appendRunLog(path, formatInvocation(inv))
+}
+
+// appendRunLog appends text to the run log in one write; a relative path, or
+// one that cannot be opened or written, does nothing.
+func appendRunLog(path, text string) {
 	if !filepath.IsAbs(path) {
 		return
 	}
@@ -99,7 +105,7 @@ func AppendInvocation(path string, inv Invocation) {
 		return
 	}
 	defer f.Close()
-	_, _ = f.WriteString(formatInvocation(inv))
+	_, _ = f.WriteString(text)
 }
 
 func formatInvocation(inv Invocation) string {

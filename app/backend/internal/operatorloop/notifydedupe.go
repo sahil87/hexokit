@@ -138,13 +138,5 @@ func (d *NotifyDedupe) Record(key string, now time.Time) error {
 // AppendRunLogLine appends one line to the run log at path. Fail-silent, like
 // the self-log: a relative or unwritable path does nothing.
 func AppendRunLogLine(path, line string) {
-	if !filepath.IsAbs(path) {
-		return
-	}
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, fileMode)
-	if err != nil {
-		return
-	}
-	defer f.Close()
-	_, _ = f.WriteString(line + "\n")
+	appendRunLog(path, line+"\n")
 }

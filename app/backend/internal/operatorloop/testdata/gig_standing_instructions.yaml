@@ -1,4 +1,4 @@
-# Shaped like M1's gig ledger: five items each carrying a standing by: user plan
+# Five items each carrying a standing by: user plan
 # note and no later by: run note, plus a sixth item that changes on every fire.
 tracked:
   - id: plan-api
