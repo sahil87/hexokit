@@ -9,6 +9,9 @@
  * the real recover page produced by the main-frame failure, never a direct
  * file:// navigation or a mocked bridge. Dots and actions are exercised through
  * Playwright; persistence assertions read only the fixture's own hosts.json.
+ * The autostart-failure test points RK_HOST/RK_PORT at its dead origin and
+ * preloads `_recover-rk-stub.cjs`, which emulates a successful daemon start
+ * and a failed registration without touching the host's real service manager.
  */
 import { test, expect, type ElectronApplication, type Page } from "@playwright/test";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
@@ -28,7 +31,11 @@ let secondDeadOrigin: string;
 const STALE_PORT_DESCRIBE = "stale-port recovery";
 /** The describe whose failed host accepts connections but never answers. */
 const UNRESPONSIVE_DESCRIBE = "unresponsive host";
+/** The describe that exercises a failed boot registration after a successful start. */
+const AUTOSTART_DESCRIBE = "autostart failure";
 let hungServer: { close: () => Promise<void> } | null = null;
+let previousRkHost: string | undefined;
+let previousRkPort: string | undefined;
 
 /** A loopback server that accepts every connection and never responds — the
  *  stand-in for a black-holed host: Chromium alone would wait minutes. */
@@ -146,15 +153,30 @@ test.beforeEach(async ({}, testInfo) => {
       windows: [{ hostId: "dead", route: "", bounds: { width: 1000, height: 760 } }],
     }));
   }
-  app = await launchShell(configHome, stalePrimaryFixture
-    ? { env: { PATH: `${writeRkStub(configHome)}:${process.env.PATH ?? ""}` } }
-    : {});
+  const autostartFixture = testInfo.titlePath.includes(AUTOSTART_DESCRIBE);
+  if (autostartFixture) {
+    previousRkHost = process.env.RK_HOST;
+    previousRkPort = process.env.RK_PORT;
+    process.env.RK_HOST = "127.0.0.1";
+    process.env.RK_PORT = new URL(deadOrigin).port;
+  }
+  app = await launchShell(configHome, autostartFixture
+    ? { preloads: [join(__dirname, "_recover-rk-stub.cjs")], env: { RK_E2E_DEAD_ORIGIN: deadOrigin } }
+    : stalePrimaryFixture
+      ? { env: { PATH: `${writeRkStub(configHome)}:${process.env.PATH ?? ""}` } }
+      : {});
 });
 
 test.afterEach(async () => {
   await app?.close();
   await hungServer?.close();
   hungServer = null;
+  if (previousRkHost === undefined) delete process.env.RK_HOST;
+  else process.env.RK_HOST = previousRkHost;
+  if (previousRkPort === undefined) delete process.env.RK_PORT;
+  else process.env.RK_PORT = previousRkPort;
+  previousRkHost = undefined;
+  previousRkPort = undefined;
   rmSync(configHome, { recursive: true, force: true });
 });
 
@@ -259,7 +281,7 @@ test.describe(STALE_PORT_DESCRIBE, () => {
    *    open an independent failed view through the shell:new-window bridge.
    * 2. Switch the first window to the healthy alternate through its
    *    servers.switch bridge and record its focus event, then click the
-   *    second window's real recover primary button (at-login unchecked).
+   *    second window's real recover primary button (Start at boot unchecked).
    * 3. Assert no replacement load requests the stale origin, the failed ID is
    *    re-pointed, and a configured-origin SPA attaches without a duplicate
    *    registration.
@@ -334,6 +356,7 @@ test.describe(STALE_PORT_DESCRIBE, () => {
       }
     }
     if (!secondPage) throw new Error("second recover page not found");
+    await expect(secondPage.locator("#recover-autostart")).toContainText("Start at boot");
     await expect(secondPage.locator("#recover-autostart-input")).not.toBeChecked();
     await secondPage.locator("#recover-primary").click();
     await expect.poll(() => app.evaluate(({ BrowserWindow }, id) =>
@@ -352,6 +375,45 @@ test.describe(STALE_PORT_DESCRIBE, () => {
     };
     expect(stored.hosts.find((host) => host.id === "dead")?.url).toBe(hostOrigins().a);
     expect(stored.hosts.filter((host) => host.url === hostOrigins().a)).toHaveLength(1);
+  });
+});
+
+test.describe(AUTOSTART_DESCRIBE, () => {
+  test.skip(process.platform !== "linux", "Start at boot is offered only on Linux");
+
+  /**
+   * Proves: a failed Start at boot registration does not undo the successful
+   * daemon connection, and the native warning carries the exact rk recovery
+   * command instead of a generic registration failure. Linux only: the
+   * checkbox is hidden on other platforms.
+   *
+   * Steps:
+   * 1. Launch the stopped-local recover page with the rk stub preload, check
+   *    Start at boot, and intercept the native warning dialog.
+   * 2. Click Start the daemon and assert the new healthy origin stays attached.
+   * 3. Assert the warning says start at boot could not be enabled and includes
+   *    `sudo loginctl enable-linger parallels` from rk's error detail.
+   */
+  test("failed boot registration keeps the daemon connection and shows the rk error detail", async () => {
+    const page = await recoverPage();
+    await expect(page.locator("#recover-primary")).toHaveText("Start the daemon");
+    await expect(page.locator("#recover-autostart")).toContainText("Start at boot");
+    await app.evaluate(({ dialog }) => {
+      Reflect.set(globalThis, "__recoverAutostartWarning", null);
+      dialog.showMessageBox = async (_win, options) => {
+        Reflect.set(globalThis, "__recoverAutostartWarning", options);
+        return { response: 0 };
+      };
+    });
+    await page.locator("#recover-autostart-input").check();
+    await page.locator("#recover-primary").click();
+
+    await expect.poll(() => attachedOrigin(app), { timeout: READY_TIMEOUT }).toBe(deadOrigin);
+    const warning = await app.evaluate(() =>
+      Reflect.get(globalThis, "__recoverAutostartWarning") as { message: string; detail: string } | null);
+    if (warning === null) throw new Error("autostart warning dialog was not shown");
+    expect(warning.message).toBe("The daemon started, but start at boot could not be enabled");
+    expect(warning.detail).toContain("sudo loginctl enable-linger parallels");
   });
 });
 

@@ -1,6 +1,6 @@
 // Package autostart registers the rk daemon with the OS's per-user service
-// manager so it starts once at boot or login — never supervised, never
-// restarted (fab/plans/sahil/26-11-11-rk-daemon-autostart.md).
+// manager so it starts once at boot (login only on macOS) — never supervised,
+// never restarted (fab/plans/sahil/26-11-11-rk-daemon-autostart.md).
 //
 // This file is the platform-neutral surface shared by every backend. Each
 // backend lives in its own file and self-registers from init() through
@@ -33,11 +33,12 @@ const (
 // Summary strings returned by Status.Summary; the CLI status text, `rk
 // doctor` and the Host page's system card print them verbatim.
 const (
-	SummaryOnBoot    = "on (boot)"
-	SummaryOnLogin   = "on (login)"
-	SummaryLoginOnly = "on (login only — enable lingering for boot)"
-	SummaryDisabled  = "registered but disabled"
-	SummaryOff       = "off"
+	SummaryOnBoot        = "on (boot)"
+	SummaryLoginNotBoot  = "login only (not boot)"
+	SummaryLingerOff     = "off (lingering is off)"
+	SummaryLingerUnknown = "off (lingering unknown)"
+	SummaryDisabled      = "off (registered but disabled)"
+	SummaryOff           = "off"
 )
 
 // OnOptions carries the flags of `rk daemon autostart on`.
@@ -86,19 +87,23 @@ type Status struct {
 	Hints []string `json:"hints,omitempty"`
 }
 
-// Summary is the one-line autostart state. It reads only Status fields, never
-// the platform: the lingering advice keys off Linger being known and off, so a
-// backend without lingering (Linger nil) reads plain "on (login)".
+// Summary is the one-line autostart state. Only a registered, enabled
+// registration whose StartsAt is boot reads as on; every other Linux state is
+// off with its reason, and the login-only macOS backend says so explicitly.
 func (s Status) Summary() string {
 	switch {
-	case s.Registered && s.Enabled && s.StartsAt == StartsAtBoot:
-		return SummaryOnBoot
-	case s.Registered && s.Enabled && s.StartsAt == StartsAtLogin && s.Linger != nil && !*s.Linger:
-		return SummaryLoginOnly
-	case s.Registered && s.Enabled:
-		return SummaryOnLogin
-	case s.Registered:
+	case !s.Registered:
+		return SummaryOff
+	case !s.Enabled:
 		return SummaryDisabled
+	case s.StartsAt == StartsAtBoot:
+		return SummaryOnBoot
+	case s.Platform == "darwin":
+		return SummaryLoginNotBoot
+	case s.Platform == "linux" && s.Linger != nil && !*s.Linger:
+		return SummaryLingerOff
+	case s.Platform == "linux":
+		return SummaryLingerUnknown
 	default:
 		return SummaryOff
 	}

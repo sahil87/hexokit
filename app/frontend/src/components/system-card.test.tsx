@@ -176,22 +176,28 @@ describe("SystemCard — autostart row", () => {
     expect(row).toHaveTextContent("on (boot)");
   });
 
-  it("renders the login-only summary verbatim", async () => {
+  it("renders the macOS login-only summary verbatim", async () => {
     getDaemonAutostartMock.mockResolvedValue({
       supported: true,
-      summary: "on (login only — enable lingering for boot)",
+      summary: "login only (not boot)",
     });
     renderCard();
     const row = await screen.findByTestId("system-card-autostart");
     expect(row).toHaveTextContent("autostart");
-    expect(row).toHaveTextContent("on (login only — enable lingering for boot)");
+    expect(row).toHaveTextContent("login only (not boot)");
+    expect(row).not.toHaveTextContent("rk daemon autostart on");
   });
 
-  it("replaces 'off' with the command that turns autostart on", async () => {
-    getDaemonAutostartMock.mockResolvedValue({ supported: true, summary: "off" });
+  it.each([
+    "off",
+    "off (lingering is off)",
+    "off (lingering unknown)",
+    "off (registered but disabled)",
+  ])("appends the enable command to %s", async (summary) => {
+    getDaemonAutostartMock.mockResolvedValue({ supported: true, summary });
     renderCard();
     expect(await screen.findByTestId("system-card-autostart")).toHaveTextContent(
-      "off — rk daemon autostart on",
+      `${summary} — rk daemon autostart on`,
     );
   });
 

@@ -243,7 +243,7 @@ Recovery copy comes from `recoverCopy`; `{machine}` is `this Mac` on darwin and 
 
 | Variant | Headline | Detail | Primary / busy label | Secondary or extras |
 |---|---|---|---|---|
-| stopped | `The HexoKit daemon isn't running on {machine}` | `{host name} · {saved origin}` | `Start the daemon` / `Starting the daemon…` | Unchecked **Also start at login** on darwin/linux |
+| stopped | `The HexoKit daemon isn't running on {machine}` | `{host name} · {saved origin}` | `Start the daemon` / `Starting the daemon…` | Unchecked **Start at boot** on Linux only |
 | stale-port | `Nothing answers at {saved origin}` | Stopped: `The HexoKit daemon on {machine} is set up for {configured origin} and is stopped. This host still points at the old address.` Running: `The HexoKit daemon on {machine} is set up for {configured origin} and is running. This host still points at the old address.` | Stopped: `Start the daemon on :{configured port} and use it` / `Starting the daemon…`; running: `Use :{configured port}` / `Connecting…` | `Keep :{saved port} and retry` / `Retrying…` |
 | wedged | `The HexoKit daemon on {machine} isn't responding` | `The daemon is running but doesn't answer. Restarting it keeps your tmux sessions.` | `Restart the daemon` / `Restarting the daemon…` | — |
 | not-installed | `The HexoKit daemon isn't installed on {machine}` | `Install it in a terminal. This page picks it up on its own.` | `Copy command` / no busy state | `curl -fsSL https://hexokit.com/install \| sh` (the toolkit one-liner, never a per-formula brew command); `Checking again every 3 s` |
@@ -347,7 +347,7 @@ The shared connect tail (`connectLocalHost`) activates an existing same-origin e
 
 **Recover mode re-points stale local registrations explicitly.** `recover:use-local` supplies a recover-specific connect callback to `startAndConnectLocal`: after the configured daemon is healthy, an existing different registration of the configured origin is activated without touching the failed entry; otherwise the failed registration is re-pointed through `setHostUrl`, its proxy state and views are reset, and the updated host is re-attached in the sender window. This path never adds a duplicate origin. A same-origin Start uses the normal activate-and-reload tail.
 
-**Start at login is an opt-in tail to a successful recover Start.** The stopped variant on darwin/linux shows the unchecked **Also start at login** checkbox beside **Start the daemon**. When checked, main runs `rk daemon autostart on` through `runRk` with `RK_DAEMON_TIMEOUT_MS` after daemon health succeeds and before connecting. A registration failure is reported in a warning dialog parented on the sender window after the connect; it does not undo the successful start or connection. The app itself never starts the daemon without a click.
+**Start at boot is an opt-in tail to a successful recover Start.** The stopped variant on Linux shows the unchecked **Start at boot** checkbox beside **Start the daemon**; `recover.ts`'s `canAutostartAtBoot(platform)` is true only for `linux`, so macOS shows no checkbox (its LaunchAgent starts at login, not boot). When checked, main runs `rk daemon autostart on` through `runRk` with `RK_DAEMON_TIMEOUT_MS` after daemon health succeeds and before connecting. The run has no TTY, so rk tries unprivileged `loginctl enable-linger`, then `sudo -n`. A registration failure — tmux missing from the login profile, or lingering refused — is reported in a warning dialog parented on the sender window (`The daemon started, but start at boot could not be enabled`, detail = rk's error, which carries the exact `sudo loginctl enable-linger <user>` command) after the connect; it does not undo the successful start or connection. The app itself never starts the daemon without a click.
 
 **Stop is one confirm-then-stop path** (`confirmAndStopDaemon()`) shared by the card button and the menu item: a native `dialog.showMessageBox` with **Cancel as the default** whose detail states that tmux sessions and running agents survive and reattach — true by Constitution VI, which is what makes stop low-stakes. Cancel returns declined; only explicit confirmation runs `rk daemon stop`.
 
@@ -819,11 +819,11 @@ The vitest column of the split also covers `palette/shell.test.ts` (the palette-
 **Rejected**: Renderer-side fetches; a recurring alternate-host polling interval; probing on the normal welcome page, whose existing flow does not need the extra status channel.
 *Introduced by*: 261201-l2uq-desktop-dead-host-recovery-page
 
-### Recover Start offers explicit OS login registration
-**Decision**: The stopped recover variant on darwin/linux shows an unchecked **Also start at login** checkbox beside Start. After a successful start, a checked request runs `rk daemon autostart on` through `runRk` with a timeout; failure is reported in a sender-window-parented warning dialog without undoing the connection.
-**Why**: launchd/systemd owns login startup, preserving the shell's no-auto-start rule while addressing the reboot case. Start is the primary intent, so an autostart failure must remain visible without rolling back a healthy daemon or disappearing when recovery navigates away.
-**Rejected**: App-initiated daemon start; hiding the checkbox behind an autostart-status probe; treating registration failure as daemon-start failure; an on-page error that navigation or the health poll can erase.
-*Introduced by*: 261201-l2uq-desktop-dead-host-recovery-page
+### Recover Start offers an explicit boot registration on Linux
+**Decision**: The stopped recover variant on Linux shows an unchecked **Start at boot** checkbox beside Start. After a successful start, a checked request runs `rk daemon autostart on` through `runRk` with a timeout; failure is reported in a sender-window-parented warning dialog carrying rk's error (with the manual sudo command) without undoing the connection.
+**Why**: systemd owns boot startup, preserving the shell's no-auto-start rule while addressing the reboot case, and the label is honest only where `on` means boot. Start is the primary intent, so an autostart failure must remain visible without rolling back a healthy daemon or disappearing when recovery navigates away.
+**Rejected**: App-initiated daemon start; a macOS checkbox while its autostart is login-only; hiding the checkbox behind an autostart-status probe; treating registration failure as daemon-start failure; an on-page error that navigation or the health poll can erase.
+*Introduced by*: 261201-l2uq-desktop-dead-host-recovery-page; Linux-only boot label: 261202-h8s5-autostart-on-means-boot
 
 ### Recover titlebar host squares stay parked
 **Decision**: Recover mode retains the welcome page's static draggable titlebar strip without adding host squares.

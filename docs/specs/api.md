@@ -65,7 +65,7 @@ Read-only report of the daemon's autostart registration (`rk daemon autostart`) 
 ```json
 {
   "supported": true,
-  "summary": "on (login only — enable lingering for boot)",
+  "summary": "off (lingering is off)",
   "status": { "platform": "linux", "manager": "systemd", "registered": true, "enabled": true, "starts_at": "login", "linger": false, "stale": false }
 }
 ```
@@ -78,7 +78,7 @@ Read-only report of the daemon's autostart registration (`rk daemon autostart`) 
 | Field | Type | Description |
 |-------|------|-------------|
 | `supported` | `boolean` | `false` when backend resolution or the status read failed; the failure is data, not an HTTP error |
-| `summary` | `string` | The one-line state from `autostart.Status.Summary()`, shared with `rk doctor` and `rk daemon autostart status`: `on (boot)`, `on (login only — enable lingering for boot)`, `on (login)`, `registered but disabled`, `off`; `unavailable` when `supported` is `false` |
+| `summary` | `string` | The one-line state from `autostart.Status.Summary()`, shared with `rk doctor` and `rk daemon autostart status`: `on (boot)`, `login only (not boot)`, `off (lingering is off)`, `off (lingering unknown)`, `off (registered but disabled)`, `off`; `unavailable` when `supported` is `false` |
 | `status` | `object` | The backend's full `autostart.Status` (snake_case keys: `platform`, `manager`, `name`, `path`, `registered`, `enabled`, `starts_at`, `linger`, `last_exit_code`, `last_result`, `rk_path`, `shell`, `stale`, `hints`). Present only when `supported` |
 | `error` | `string` | The failure text. Present only when not `supported` |
 

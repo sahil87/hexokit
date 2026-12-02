@@ -81,6 +81,10 @@ export function shortOrigin(origin: string): string {
   }
 }
 
+export function canAutostartAtBoot(platform: string): boolean {
+  return platform === "linux";
+}
+
 export function recoverCycleHint(platform: string): string {
   const items = hostCycleMenuItems(platform === "darwin", 2);
   const display = (accelerator: string): string =>

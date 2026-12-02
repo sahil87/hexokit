@@ -435,10 +435,10 @@ func autostartCheck(status func(context.Context) (autostart.Status, error)) doct
 		}
 		frags = append(frags, frag)
 	}
-	switch summary {
-	case autostart.SummaryOff:
+	switch {
+	case strings.HasPrefix(summary, autostart.SummaryOff):
 		frags = append(frags, "enable with 'rk daemon autostart on'")
-	case autostart.SummaryLoginOnly:
+	case summary == autostart.SummaryLoginNotBoot:
 		frags = append(frags, "details: 'rk daemon autostart status'")
 	}
 	check.Note = strings.Join(frags, "; ")

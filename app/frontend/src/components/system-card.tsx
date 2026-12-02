@@ -22,10 +22,9 @@ type ServiceRow = {
   window: WindowInfo | null;
 };
 
-/** Summary the daemon reports when autostart is not registered (Go's
- *  autostart.SummaryOff — keep the two in step); the row swaps it for the
- *  command that registers it. */
-const AUTOSTART_OFF_SUMMARY = "off";
+/** Every off-prefixed autostart summary gets the command that registers or
+ *  repairs it; login-only and on summaries render verbatim. */
+const AUTOSTART_OFF_PREFIX = "off";
 
 function activeOrFirstWindow(session: ProjectSession): WindowInfo | null {
   return (
@@ -151,8 +150,8 @@ export function SystemCard() {
               ? autostart.error
                 ? `unavailable — ${autostart.error}`
                 : "unavailable"
-              : autostart.summary === AUTOSTART_OFF_SUMMARY
-                ? "off — rk daemon autostart on"
+              : autostart.summary.startsWith(AUTOSTART_OFF_PREFIX)
+                ? `${autostart.summary} — rk daemon autostart on`
                 : autostart.summary}
           </span>
         </div>

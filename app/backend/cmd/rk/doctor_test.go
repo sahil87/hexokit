@@ -2875,7 +2875,7 @@ func TestAutostartCheck(t *testing.T) {
 	yes, no := true, false
 	zero, three := 0, 3
 	reg := func(startsAt string, linger *bool) autostart.Status {
-		return autostart.Status{Registered: true, Enabled: true, StartsAt: startsAt, Linger: linger}
+		return autostart.Status{Platform: "linux", Registered: true, Enabled: true, StartsAt: startsAt, Linger: linger}
 	}
 	cases := []struct {
 		name   string
@@ -2885,9 +2885,10 @@ func TestAutostartCheck(t *testing.T) {
 	}{
 		{"off", autostart.Status{}, nil, "off; enable with 'rk daemon autostart on'"},
 		{"boot", reg(autostart.StartsAtBoot, &yes), nil, "on (boot)"},
-		{"login only", reg(autostart.StartsAtLogin, &no), nil, "on (login only — enable lingering for boot); details: 'rk daemon autostart status'"},
-		{"plain login", reg(autostart.StartsAtLogin, nil), nil, "on (login)"},
-		{"disabled", autostart.Status{Registered: true, StartsAt: autostart.StartsAtLogin}, nil, "registered but disabled"},
+		{"lingering off", reg(autostart.StartsAtLogin, &no), nil, "off (lingering is off); enable with 'rk daemon autostart on'"},
+		{"lingering unknown", reg(autostart.StartsAtLogin, nil), nil, "off (lingering unknown); enable with 'rk daemon autostart on'"},
+		{"macOS login only", func() autostart.Status { s := reg(autostart.StartsAtLogin, nil); s.Platform = "darwin"; return s }(), nil, "login only (not boot); details: 'rk daemon autostart status'"},
+		{"disabled", autostart.Status{Registered: true, StartsAt: autostart.StartsAtLogin}, nil, "off (registered but disabled); enable with 'rk daemon autostart on'"},
 		{"stale", func() autostart.Status { s := reg(autostart.StartsAtBoot, &yes); s.Stale = true; return s }(), nil,
 			"on (boot); registration stale — re-run 'rk daemon autostart on'"},
 		{"exit code zero is silent", func() autostart.Status { s := reg(autostart.StartsAtBoot, &yes); s.LastExitCode = &zero; return s }(), nil, "on (boot)"},
@@ -2902,7 +2903,7 @@ func TestAutostartCheck(t *testing.T) {
 			s := reg(autostart.StartsAtLogin, &no)
 			s.Stale, s.LastExitCode = true, &three
 			return s
-		}(), nil, "on (login only — enable lingering for boot); registration stale — re-run 'rk daemon autostart on'; last start exited 3; details: 'rk daemon autostart status'"},
+		}(), nil, "off (lingering is off); registration stale — re-run 'rk daemon autostart on'; last start exited 3; enable with 'rk daemon autostart on'"},
 		{"backend resolution error", autostart.Status{}, fmt.Errorf("daemon autostart is not supported on darwin (supported: linux)"),
 			"unavailable — daemon autostart is not supported on darwin (supported: linux)"},
 		{"status error", autostart.Status{}, fmt.Errorf("systemd user manager not available"), "unavailable — systemd user manager not available"},
