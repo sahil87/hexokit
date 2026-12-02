@@ -561,6 +561,12 @@ advisory note (`launcher <path> dangling — re-run rk agent setup`), and a
 single-path wrapper passes with the note `single-path wrapper — re-run rk agent
 setup to add the launcher fallback`. `classifyHookGeneration` stays at three
 generations — the two-path shape carries the same ` agent hook ` family marker.
+An agent with no rk artifacts whose harness binary is on PATH (the installer's
+`agentBinaryOnPath` gate, injected as the check's `onPath` seam) turns the row
+WARN-shaped — still OK, with a `WARNING: <name> (<binary>) on PATH without
+hooks — run \`rk agent setup\`` note — because its pane state can never arrive;
+with no agent CLI on PATH the row keeps the optional "not installed" note
+([daemon-lifecycle](/run-kit/daemon-lifecycle.md) § `rk doctor` `agent hooks` row).
 
 **Hook command** (`agentStateHookCommand(launcherPath, stablePath, state, provider)`): a **stable
 delegating wrapper** that keeps all logic in the rk binary (see § `rk agent hook`

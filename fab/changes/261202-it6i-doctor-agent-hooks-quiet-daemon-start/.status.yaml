@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,23 +32,25 @@ stage_metrics:
     intake: {started_at: "2026-12-02T06:34:43Z", driver: fab-new, iterations: 1, completed_at: "2026-12-02T06:40:35Z"}
     apply: {started_at: "2026-12-02T06:40:35Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T07:01:21Z"}
     review: {started_at: "2026-12-02T07:01:21Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T07:04:44Z"}
-    hydrate: {started_at: "2026-12-02T07:04:44Z", driver: fab-fff, iterations: 1}
+    hydrate: {started_at: "2026-12-02T07:04:44Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T07:05:37Z"}
+    ship: {started_at: "2026-12-02T07:05:37Z", driver: fab-fff, iterations: 1}
 prs: []
 base_branch: main
 true_impact:
-    added: 0
-    deleted: 0
-    net: 0
+    added: 513
+    deleted: 47
+    net: 466
     excluding:
-        added: 0
-        deleted: 0
-        net: 0
+        added: 224
+        deleted: 47
+        net: 177
     tests:
-        added: 0
-        deleted: 0
-        net: 0
-    computed_at: "2026-12-02T07:01:21Z"
-    computed_at_stage: apply
+        added: 174
+        deleted: 21
+        net: 153
+    computed_at: "2026-12-02T07:05:37Z"
+    computed_at_stage: hydrate
+summary: rk doctor warns for agent CLIs on PATH without hooks; daemon start reap audits and kills only sessions that exist, so a cold start logs no WARN
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-02T07:04:44Z
+last_updated: 2026-12-02T07:05:37Z
