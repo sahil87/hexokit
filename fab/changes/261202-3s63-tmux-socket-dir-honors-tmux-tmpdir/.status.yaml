@@ -1,0 +1,57 @@
+id: 3s63
+name: 261202-3s63-tmux-socket-dir-honors-tmux-tmpdir
+created: 2026-12-02T20:08:06Z
+created_by: sahil87
+change_type: fix
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 10
+    acceptance_count: 17
+    acceptance_completed: 17
+confidence:
+    certain: 6
+    confident: 6
+    tentative: 0
+    unresolved: 0
+    score: 3.6
+    fuzzy: true
+    dimensions:
+        signal: 69.2
+        reversibility: 85.4
+        competence: 74.6
+        disambiguation: 74.6
+stage_metrics:
+    intake: {started_at: "2026-12-02T20:08:06Z", driver: fab-new, iterations: 1, completed_at: "2026-12-02T20:15:51Z"}
+    apply: {started_at: "2026-12-02T20:15:51Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T20:33:02Z"}
+    review: {started_at: "2026-12-02T20:33:02Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T20:42:58Z"}
+    hydrate: {started_at: "2026-12-02T20:42:58Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T20:45:02Z"}
+    ship: {started_at: "2026-12-02T20:45:02Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T20:45:52Z"}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1237
+base_branch: main
+true_impact:
+    added: 950
+    deleted: 106
+    net: 844
+    excluding:
+        added: 377
+        deleted: 88
+        net: 289
+    tests:
+        added: 318
+        deleted: 52
+        net: 266
+    computed_at: "2026-12-02T20:45:52Z"
+    computed_at_stage: ship
+summary: Socket folder resolves through one tmux.SocketDir() = <TMUX_TMPDIR or /tmp>/tmux-<uid> (real uid) for ListServers, the reaper and the tmuxctl supervisor; the supervisor opens only unix sockets (shared IsSocketMode) at start-up and on Create; e2e teardown derives the folder from TMUX_TMPDIR
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-02T20:45:52Z

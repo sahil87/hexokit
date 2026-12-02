@@ -114,7 +114,7 @@ type ReapResult struct {
 }
 
 // ReapTestServers is the operator-invoked janitor for leaked test tmux servers
-// and stale sockets in the tmux socket directory (/tmp/tmux-{uid}/).
+// and stale sockets in the tmux socket directory (<TMUX_TMPDIR or /tmp>/tmux-<uid>/).
 //
 // It is brute-force-by-prefix: every socket, *.lock file, and live server whose
 // name starts with prefix is matched. There is NO liveness probe used to decide
@@ -170,7 +170,7 @@ func ReapTestServers(ctx context.Context, prefix string, act, force, ephemeralOn
 	if err != nil {
 		return ReapResult{}, err
 	}
-	return reapCandidates(ctx, socketDirPath(), prefix, candidates, ephemeral, protected, probeServerAlive, act)
+	return reapCandidates(ctx, SocketDir(), prefix, candidates, ephemeral, protected, probeServerAlive, act)
 }
 
 // EphemeralServers returns the sorted names of live servers carrying the

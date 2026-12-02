@@ -3,15 +3,19 @@ package tmuxctl
 import (
 	"context"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"rk/internal/testutil"
+	"rk/internal/tmux"
 )
 
 // testOpenFn returns a fakeable openFn that records every socket name it
@@ -66,18 +70,65 @@ func (r *testOpenRegistry) opened() []string {
 	return out
 }
 
-// TestSupervisor_StartEnumerates verifies that pre-existing files in the
+// newSocketDir returns a short-pathed folder for real unix sockets. The path
+// stays under the sun_path limit (~104 bytes on macOS), which t.TempDir() can
+// overrun because it embeds the test name.
+func newSocketDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "rk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
+}
+
+// makeSocket binds a real unix socket named name in dir, the way a tmux server
+// does, and closes it when the test ends.
+func makeSocket(t *testing.T, dir, name string) {
+	t.Helper()
+	ln, err := net.Listen("unix", filepath.Join(dir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+}
+
+// skipIfNoSocketRemoveEvents skips tests that need fsnotify to deliver Remove
+// for a unix socket. The kqueue backend (macOS) cannot watch socket files, so it
+// never reports their removal; inotify (Linux) does.
+func skipIfNoSocketRemoveEvents(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "darwin" {
+		t.Skip("fsnotify's kqueue backend does not deliver Remove for unix sockets")
+	}
+}
+
+// distinct returns the sorted unique names. The kqueue backend re-announces
+// existing sockets as Create on every directory change, so event-driven
+// assertions compare name sets rather than open counts.
+func distinct(names []string) []string {
+	out := slices.Clone(names)
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// writeRegularFile creates an empty regular file named name in dir.
+func writeRegularFile(t *testing.T, dir, name string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestSupervisor_StartEnumerates verifies that pre-existing sockets in the
 // watch directory are opened synchronously during Start.
 func TestSupervisor_StartEnumerates(t *testing.T) {
 	resetLoggedUnknowns()
-	dir := t.TempDir()
+	dir := newSocketDir(t)
 
-	// Pre-create three "sockets" (regular files — fsnotify and our enum
-	// don't care about file type).
 	for _, name := range []string{"kits", "t2", "t3"} {
-		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		makeSocket(t, dir, name)
 	}
 
 	reg := newTestOpenRegistry()
@@ -106,16 +157,12 @@ func TestSupervisor_StartEnumerates(t *testing.T) {
 // server named `<socket>.lock`, recursively spawning `<socket>.lock.lock`, etc.
 func TestSupervisor_SkipsLockFiles(t *testing.T) {
 	resetLoggedUnknowns()
-	dir := t.TempDir()
+	dir := newSocketDir(t)
 
 	// Pre-create a socket and its lock companion. Only the socket should
 	// be opened.
-	if err := os.WriteFile(filepath.Join(dir, "kits"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "kits.lock"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	makeSocket(t, dir, "kits")
+	writeRegularFile(t, dir, "kits.lock")
 
 	reg := newTestOpenRegistry()
 	s := NewSupervisor(nil)
@@ -136,16 +183,12 @@ func TestSupervisor_SkipsLockFiles(t *testing.T) {
 	}
 
 	// Runtime Create of a `.lock` file must also be ignored.
-	if err := os.WriteFile(filepath.Join(dir, "kits2.lock"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeRegularFile(t, dir, "kits2.lock")
 	// Real socket alongside it should still trigger an open.
-	if err := os.WriteFile(filepath.Join(dir, "kits2"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	makeSocket(t, dir, "kits2")
 
-	if !testutil.WaitUntil(t, 2*time.Second, func() bool { return len(reg.opened()) == 2 }) {
-		t.Fatalf("expected 2 opens (kits, kits2), got %v", reg.opened())
+	if !testutil.WaitUntil(t, 2*time.Second, func() bool { return len(distinct(reg.opened())) == 2 }) {
+		t.Fatalf("expected opens of kits and kits2, got %v", reg.opened())
 	}
 
 	for _, name := range reg.opened() {
@@ -165,7 +208,7 @@ func TestSupervisor_SkipsLockFiles(t *testing.T) {
 // are skipped.
 func TestSupervisor_SkipsGoTestSockets(t *testing.T) {
 	resetLoggedUnknowns()
-	dir := t.TempDir()
+	dir := newSocketDir(t)
 
 	cases := map[string]bool{
 		// Skipped (unified rk-test-* umbrella, all roles including e2e)
@@ -182,9 +225,7 @@ func TestSupervisor_SkipsGoTestSockets(t *testing.T) {
 		"rk-daemon": true,
 	}
 	for name := range cases {
-		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		makeSocket(t, dir, name)
 	}
 
 	reg := newTestOpenRegistry()
@@ -215,7 +256,7 @@ func TestSupervisor_SkipsGoTestSockets(t *testing.T) {
 // TestSupervisor_CreateEvent verifies fsnotify-driven Open at runtime.
 func TestSupervisor_CreateEvent(t *testing.T) {
 	resetLoggedUnknowns()
-	dir := t.TempDir()
+	dir := newSocketDir(t)
 
 	reg := newTestOpenRegistry()
 	s := NewSupervisor(nil)
@@ -235,10 +276,8 @@ func TestSupervisor_CreateEvent(t *testing.T) {
 		t.Fatalf("pre-create: expected 0 opens, got %v", got)
 	}
 
-	// Create a "socket" file — fsnotify Create event fires Supervisor open.
-	if err := os.WriteFile(filepath.Join(dir, "my-new"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	// Bind a socket — fsnotify Create event fires Supervisor open.
+	makeSocket(t, dir, "my-new")
 
 	if !testutil.WaitUntil(t, 2*time.Second, func() bool {
 		got := reg.opened()
@@ -251,11 +290,10 @@ func TestSupervisor_CreateEvent(t *testing.T) {
 // TestSupervisor_RemoveEvent verifies that fsnotify Remove triggers Close + map
 // eviction.
 func TestSupervisor_RemoveEvent(t *testing.T) {
+	skipIfNoSocketRemoveEvents(t)
 	resetLoggedUnknowns()
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "kits"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	dir := newSocketDir(t)
+	makeSocket(t, dir, "kits")
 
 	reg := newTestOpenRegistry()
 	s := NewSupervisor(nil)
@@ -286,11 +324,9 @@ func TestSupervisor_RemoveEvent(t *testing.T) {
 // accessors the layout snapshotter consumes.
 func TestSupervisor_SocketsAndGeneration(t *testing.T) {
 	resetLoggedUnknowns()
-	dir := t.TempDir()
+	dir := newSocketDir(t)
 	for _, name := range []string{"a", "b"} {
-		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		makeSocket(t, dir, name)
 	}
 
 	reg := newTestOpenRegistry()
@@ -329,11 +365,10 @@ func TestSupervisor_SocketsAndGeneration(t *testing.T) {
 // snapshotter's tombstoning hangs off: the callback fires with the socket name
 // after the Client is closed, and an unwired (nil) callback stays a no-op.
 func TestSupervisor_OnSocketRemovedCallback(t *testing.T) {
+	skipIfNoSocketRemoveEvents(t)
 	resetLoggedUnknowns()
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "kits"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	dir := newSocketDir(t)
+	makeSocket(t, dir, "kits")
 
 	reg := newTestOpenRegistry()
 	s := NewSupervisor(nil)
@@ -414,11 +449,9 @@ func TestSupervisor_WatchDirMissing(t *testing.T) {
 // open Client.
 func TestSupervisor_StopClosesAllClients(t *testing.T) {
 	resetLoggedUnknowns()
-	dir := t.TempDir()
+	dir := newSocketDir(t)
 	for _, name := range []string{"a", "b", "c"} {
-		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		makeSocket(t, dir, name)
 	}
 
 	reg := newTestOpenRegistry()
@@ -443,5 +476,136 @@ func TestSupervisor_StopClosesAllClients(t *testing.T) {
 
 	if s.Get("a") != nil || s.Get("b") != nil || s.Get("c") != nil {
 		t.Fatal("map not cleared after Stop")
+	}
+}
+
+// TestSupervisor_IgnoresNonSocketEntries verifies that only unix sockets reach
+// openSocket: a regular file and a `.lock` companion beside a real socket are
+// ignored at start-up and on fsnotify Create.
+func TestSupervisor_IgnoresNonSocketEntries(t *testing.T) {
+	resetLoggedUnknowns()
+	dir := newSocketDir(t)
+	makeSocket(t, dir, "kits")
+	writeRegularFile(t, dir, "notes.txt")
+	writeRegularFile(t, dir, "kits.lock")
+
+	reg := newTestOpenRegistry()
+	s := NewSupervisor(nil)
+	s.watchDirOverride = dir
+	s.open = reg.openFn()
+
+	if err := s.Start(context.Background()); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	t.Cleanup(func() {
+		stopCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = s.Stop(stopCtx)
+	})
+
+	if got := reg.opened(); len(got) != 1 || got[0] != "kits" {
+		t.Fatalf("start-up scan: expected [kits], got %v", got)
+	}
+
+	// The event loop handles events in order, so once the later socket has
+	// opened the regular files created before it have been seen and skipped.
+	writeRegularFile(t, dir, "later.txt")
+	writeRegularFile(t, dir, "later.lock")
+	makeSocket(t, dir, "later")
+
+	testutil.MustWaitUntil(t, 2*time.Second, func() bool { return s.Get("later") != nil },
+		"socket Create did not open a Client")
+	if got := distinct(reg.opened()); !slices.Equal(got, []string{"kits", "later"}) {
+		t.Fatalf("after Create events: expected [kits later], got %v", got)
+	}
+}
+
+// TestSupervisor_WatchDirHonorsTmuxTmpdir verifies that with no override the
+// supervisor watches <TMUX_TMPDIR>/tmux-<uid>, not TMUX_TMPDIR itself, so a
+// stray regular file in TMUX_TMPDIR is never offered to openSocket.
+func TestSupervisor_WatchDirHonorsTmuxTmpdir(t *testing.T) {
+	resetLoggedUnknowns()
+	base := newSocketDir(t)
+	t.Setenv("TMUX_TMPDIR", base)
+	sockDir := tmux.SocketDir()
+	if err := os.MkdirAll(sockDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	makeSocket(t, sockDir, "kits")
+	writeRegularFile(t, base, "stray")
+
+	reg := newTestOpenRegistry()
+	s := NewSupervisor(nil)
+	s.open = reg.openFn()
+
+	if err := s.Start(context.Background()); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	t.Cleanup(func() {
+		stopCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = s.Stop(stopCtx)
+	})
+
+	if s.watchDir != sockDir {
+		t.Fatalf("watchDir = %q, want %q", s.watchDir, sockDir)
+	}
+	if got := reg.opened(); len(got) != 1 || got[0] != "kits" {
+		t.Fatalf("expected [kits], got %v", got)
+	}
+}
+
+// TestSupervisor_CloseSocket verifies the name-only Remove path: closing a
+// covered socket evicts its Client and fires OnSocketRemoved, and closing a name
+// that never opened (a filtered regular file) is a harmless no-op.
+func TestSupervisor_CloseSocket(t *testing.T) {
+	resetLoggedUnknowns()
+	dir := newSocketDir(t)
+	makeSocket(t, dir, "kits")
+
+	reg := newTestOpenRegistry()
+	s := NewSupervisor(nil)
+	s.watchDirOverride = dir
+	s.open = reg.openFn()
+	var removed []string
+	s.OnSocketRemoved = func(name string) { removed = append(removed, name) }
+
+	if err := s.Start(context.Background()); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	t.Cleanup(func() {
+		stopCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = s.Stop(stopCtx)
+	})
+
+	s.closeSocket("never-opened.txt")
+	if len(removed) != 0 || s.Get("kits") == nil {
+		t.Fatalf("closing an unknown name disturbed state: removed=%v", removed)
+	}
+
+	s.closeSocket("kits")
+	if s.Get("kits") != nil || !slices.Equal(removed, []string{"kits"}) {
+		t.Fatalf("closeSocket(kits): client=%v removed=%v", s.Get("kits"), removed)
+	}
+}
+
+// TestIsUnixSocket covers the Create-path gate: a socket passes; a regular
+// file, a directory and a path that no longer exists do not.
+func TestIsUnixSocket(t *testing.T) {
+	dir := newSocketDir(t)
+	makeSocket(t, dir, "sock")
+	writeRegularFile(t, dir, "file")
+
+	cases := map[string]bool{
+		filepath.Join(dir, "sock"):    true,
+		filepath.Join(dir, "file"):    false,
+		dir:                           false,
+		filepath.Join(dir, "missing"): false,
+	}
+	for path, want := range cases {
+		if got := isUnixSocket(path); got != want {
+			t.Errorf("isUnixSocket(%q) = %v, want %v", path, got, want)
+		}
 	}
 }

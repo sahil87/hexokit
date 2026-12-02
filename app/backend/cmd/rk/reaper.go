@@ -30,7 +30,7 @@ func newReapCmd(use string, deprecated bool) *cobra.Command {
 		Use:   use,
 		Short: "Reap leaked test tmux servers and stale sockets by prefix",
 		Long: fmt.Sprintf(`Reaper is an operator-invoked janitor of last resort. It scans the tmux
-socket directory (/tmp/tmux-{uid}/) and reaps EVERY artifact whose name starts
+socket directory (<TMUX_TMPDIR or /tmp>/tmux-<uid>/) and reaps EVERY artifact whose name starts
 with the prefix — brute-force-by-prefix, with no liveness protection:
 
   - live matched servers   → killed (tmux kill-server)

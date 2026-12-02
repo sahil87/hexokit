@@ -1,5 +1,6 @@
 import { execSync } from "node:child_process";
 import { readdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
 
 export default function globalTeardown() {
   // Family anchor when the harness provides it (per-worktree isolation —
@@ -42,6 +43,9 @@ export default function globalTeardown() {
   // in the kill set: it is an exact name, not a prefix.
   const bareAnchor = prefix === "rk-test-e2e" || prefix === "rk-test-e2e-";
   const uid = process.getuid?.();
+  // Same rule as tmux and the daemon: <TMUX_TMPDIR or /tmp>/tmux-<uid>.
+  const sockDir =
+    uid === undefined ? undefined : join(process.env.TMUX_TMPDIR || "/tmp", `tmux-${uid}`);
   if (bareAnchor) {
     console.warn(
       `[e2e teardown] refusing the family sweep: anchor "${prefix}" is a bare default ` +
@@ -49,8 +53,8 @@ export default function globalTeardown() {
     );
   } else {
     try {
-      if (uid !== undefined) {
-        for (const name of readdirSync(`/tmp/tmux-${uid}`)) {
+      if (sockDir !== undefined) {
+        for (const name of readdirSync(sockDir)) {
           if (name.startsWith(prefix)) sockets.add(name);
         }
       }
@@ -61,7 +65,7 @@ export default function globalTeardown() {
 
   // tmux does not unlink a killed server's socket file, so each kill is paired
   // with a best-effort rm of the exact file — leaked files pile up in
-  // /tmp/tmux-<uid>/ and /api/servers probes every one of them per request.
+  // the socket folder and /api/servers probes every one of them per request.
   // When uid is unavailable the rm is skipped (kill-only): the file path can't
   // be derived, and the shell trap's own paired rm covers it.
   for (const server of sockets) {
@@ -70,9 +74,9 @@ export default function globalTeardown() {
     } catch {
       // Server may already be gone.
     }
-    if (uid !== undefined) {
+    if (sockDir !== undefined) {
       try {
-        rmSync(`/tmp/tmux-${uid}/${server}`, { force: true });
+        rmSync(join(sockDir, server), { force: true });
       } catch {
         // File already gone or unremovable — hygiene only, never fail teardown.
       }
