@@ -85,7 +85,7 @@ All experiments SHALL run inside the `macOS` Parallels VM, started from V1's sta
 
 ### Phase 3: Integration & Edge Cases
 
-- [x] T004 Write `docs/wiki/macos-boot-autostart-spike.md` with Setup, D1–D11 results, the verbatim plist, Install path, Recommendation and later-step notes <!-- R1 -->
+- [x] T004 Write `docs/wiki/macos-boot-autostart-spike.md` with Setup, D1–D11 results, the verbatim plist, Install path, Recommendation and later-step notes <!-- R1 --> <!-- rework: cycle 1 — F1 and the Recommendation now cite Apple documentation for FileVault (Platform Security, Intro to FileVault, Mac User Guide, HT 102316, HT 102001, man fdesetup) per R6 -->
 - [x] T005 Correct the one LaunchDaemon sentence in `docs/memory/run-kit/daemon-autostart.md` § macOS and link the findings doc <!-- R8 -->
 
 ## Execution Order
@@ -96,31 +96,31 @@ All experiments SHALL run inside the `macOS` Parallels VM, started from V1's sta
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `docs/wiki/macos-boot-autostart-spike.md` exists with title, header, Setup (deviation, test user, brew prefix), results table, plist, Install path, Recommendation and later-steps sections
-- [ ] A-002 R2: D2–D4 rows record a real no-login reboot with `who`, `launchctl print system/…`, log, tmux/:6123, process owner and environment-diff evidence
-- [ ] A-003 R3: D5–D8 rows record keychain and `gh` reads before and after GUI login, tool resolution and `rk doctor`, and fallbacks if reads fail
-- [ ] A-004 R4: D9–D11 rows record install privileges, BTM behavior, `sudo -n` text, the osascript prompt outcome, an SMAppService assessment, and the `off` behavior
-- [ ] A-005 R5: D1 records the LaunchAgent + auto-login reboot outcome, and M5/M7/M8 are cited not re-run
-- [ ] A-006 R6: The Recommendation picks exactly one option, follows the intake rule, and addresses FileVault
-- [ ] A-007 R8: The memory file's macOS LaunchDaemon sentence matches the finding and links the doc; no other memory line changed
+- [x] A-001 R1: `docs/wiki/macos-boot-autostart-spike.md` exists with title, header, Setup (deviation, test user, brew prefix), results table, plist, Install path, Recommendation and later-steps sections
+- [x] A-002 R2: D2–D4 rows record a real no-login reboot with `who`, `launchctl print system/…`, log, tmux/:6123, process owner and environment-diff evidence
+- [x] A-003 R3: D5–D8 rows record keychain and `gh` reads before and after GUI login, tool resolution and `rk doctor`, and fallbacks if reads fail
+- [x] A-004 R4: D9–D11 rows record install privileges, BTM behavior, `sudo -n` text, the osascript prompt outcome, an SMAppService assessment, and the `off` behavior
+- [x] A-005 R5: D1 records the LaunchAgent + auto-login reboot outcome, and M5/M7/M8 are cited not re-run
+- [x] A-006 R6: The Recommendation picks exactly one option, follows the intake rule, and addresses FileVault
+- [x] A-007 R8: The memory file's macOS LaunchDaemon sentence matches the finding and links the doc; no other memory line changed
 
 ### Scenario Coverage
 
-- [ ] A-008 R2: The D2 verdict is drawn from a reboot with auto-login off and no GUI login, verified by `who`/login-window evidence
+- [x] A-008 R2: The D2 verdict is drawn from a reboot with auto-login off and no GUI login, verified by `who`/login-window evidence
 
 ### Edge Cases & Error Handling
 
-- [ ] A-009 R1: Any check not run is marked "Not run" with its reason; no unverified row reads as a pass
-- [ ] A-010 R7: The VM is stopped at the end, its snapshot list is unchanged, and no autostart/launchctl/reboot command ran on the host
+- [x] A-009 R1: Any check not run is marked "Not run" with its reason; no unverified row reads as a pass
+- [x] A-010 R7: The VM is stopped at the end, its snapshot list is unchanged, and no autostart/launchctl/reboot command ran on the host
 
 ### Code Quality
 
-- [ ] A-011 Pattern consistency: The doc follows the V1 results-table shape and `docs/wiki/` markdown style
-- [ ] A-012 No unnecessary duplication: The doc cites V1 rows and the memory file instead of restating them
+- [x] A-011 Pattern consistency: The doc follows the V1 results-table shape and `docs/wiki/` markdown style
+- [x] A-012 No unnecessary duplication: The doc cites V1 rows and the memory file instead of restating them
 
 ### Security
 
-- [ ] A-013 R7: Only throwaway passwords, keys and dummy tokens were used in the VM; the doc contains no real secret (the throwaway password is not recorded)
+- [x] A-013 R7: Only throwaway passwords, keys and dummy tokens were used in the VM; the doc contains no real secret (the throwaway password is not recorded)
 
 ## Notes
 

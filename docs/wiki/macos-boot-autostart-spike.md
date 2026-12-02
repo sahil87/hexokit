@@ -8,8 +8,8 @@
 **Answer: keep macOS at `login only (not boot)` and document auto-login as the workaround.** A
 LaunchDaemon with `UserName` does start the daemon at boot, with a correct environment. But the daemon
 and every agent it starts can never read the user's login keychain, not even after the user logs in. So
-`gh` and keychain-backed agent logins fail silently on every boot. On FileVault Macs, which is the
-common case, nothing runs before the disk is unlocked anyway.
+`gh` and keychain-backed agent logins fail silently on every boot. On FileVault Macs, Apple documents
+that nothing runs before someone unlocks the disk, and the unlock logs that person in anyway.
 
 ---
 
@@ -60,7 +60,7 @@ exist.
 | D9b | Background Task Management | `sfltool dumpbtm` | Listed as a **legacy daemon named `zsh`**, developer "Unknown Developer", `Disposition: [enabled, allowed, not notified]`. No "Background Items Added" banner appeared at the GUI login, and the disposition still read "not notified" afterwards | Login Items would show the entry as "zsh" from an unknown developer. `AssociatedBundleIdentifiers` only fixes that for a Team-ID-signed app (see Install path) |
 | D10 | Admin prompt from a GUI process, no TTY | From the GUI session: `osascript -e 'do shell script "…" with administrator privileges with prompt "…"'` | The standard admin dialog appeared (screenshot): **"Allow administrator access for a script started by "sudo"?"**, with **"Apple could not verify this script is free of malware that may harm your Mac or compromise your privacy."** The custom `with prompt` text was not shown. After the password, the script ran as uid 0 | The desktop app *can* install the plist this way, but macOS 27 frames it as an unverified script asking for admin rights. "sudo" was the test harness's parent; from the app the dialog would name the app |
 | D11 | `off` | `launchctl bootout system/ai.shll.hexokit.daemon`, delete the plist | bootout rc 0, `print` then rc 113 (gone). The boot-started daemon kept running, health 200 | Pass. Same "off never stops the daemon" contract as the LaunchAgent |
-| F1 | FileVault | `fdesetup enable -inputplist` over ssh as root, then Apple docs and forums | **Not run in the VM.** `Error: FileVault can not be enabled due to privilege protections` (rc 31) over ssh. Enabling it through System Settings with synthetic keystrokes wasn't cheap, so the row is cited, not tested. With FileVault on, a cold boot stops at the pre-boot unlock screen, and LaunchDaemons don't run until the disk is unlocked ([Apple forum 724955](https://developer.apple.com/forums/thread/724955)). `fdesetup authrestart` skips the unlock for one restart, and macOS 26+ on Apple silicon can be unlocked over SSH when Remote Login is on ([KBY ops playbook](https://www.kbytechnologies.com/ops-playbook/macos/restart-filevault-mac-remotely-authrestart-ssh-unlock)) | On FileVault Macs, "boot with nobody logged in" exists only after an authenticated restart or an SSH unlock |
+| F1 | FileVault | `fdesetup enable -inputplist` over ssh as root, then Apple documentation | **Not run in the VM.** `Error: FileVault can not be enabled due to privilege protections` (rc 31) over ssh. Enabling it through System Settings with synthetic keystrokes wasn't cheap, so the row is cited, not tested. What Apple documents: "After a user turns on FileVault on a Mac, their credentials are required during the boot process", and the data volume (which holds `/Library/LaunchDaemons` and the user's Homebrew) "remains protected by encryption" ([Platform Security: Volume encryption with FileVault](https://support.apple.com/guide/security/volume-encryption-with-filevault-sec4c6dc1b6e/web), [Intro to FileVault](https://support.apple.com/guide/deployment/intro-to-filevault-dep82064ec40/web)). "When FileVault is turned on, automatic login is disabled" ([Mac User Guide](https://support.apple.com/guide/mac-help/a-login-window-start-mac-mchlp1158/mac), [HT 102316](https://support.apple.com/en-us/102316)). After the disk is unlocked, the user who unlocked it is logged in automatically unless `DisableFDEAutoLogin` is set ([HT 102001](https://support.apple.com/en-us/102001)). Two ways past the unlock prompt: `fdesetup authrestart` unlocks one restart (`man fdesetup`: "upon successful unlock, the unlock key will be removed"), and macOS 26+ on Apple silicon "can be unlocked over ssh after a restart if Remote Login is turned on" ([Intro to FileVault](https://support.apple.com/guide/deployment/intro-to-filevault-dep82064ec40/web)). A developer forum report agrees that LaunchDaemons start only after the unlock ([forum 724955](https://developer.apple.com/forums/thread/724955)) | On FileVault Macs, nothing on the data volume runs until someone unlocks the disk, and a normal unlock also logs that user in, which runs today's LaunchAgent. "Boot with nobody logged in" exists only after `authrestart` or an SSH unlock |
 
 **Harness notes (not findings).** `sysadminctl -autologin set` over ssh failed with
 `SACSetAutoLoginPassword error:22`, so auto-login was set by writing `/etc/kcpassword` and
@@ -143,12 +143,15 @@ with, **and** an acceptable install path. The last two fail:
 2. **The install path is heavy for what it buys (D9, D9b, D10).** Root on the CLI. From the desktop app,
    either a "could not verify … free of malware" admin dialog, or SMAppService, which needs signing work
    the app doesn't have. Login Items would list it as "zsh" from "Unknown Developer".
-3. **On FileVault Macs the gain mostly disappears (F1).** Nothing runs before the disk is unlocked, so
-   "boot with nobody logged in" only happens after `fdesetup authrestart` or an SSH unlock (macOS 26+).
+3. **On FileVault Macs the gain mostly disappears (F1).** Apple documents that credentials are needed
+   during boot and that a normal unlock logs that user in. So nothing runs before the unlock, and after
+   it today's LaunchAgent starts anyway. "Boot with nobody logged in" only happens after
+   `fdesetup authrestart` or an SSH unlock (macOS 26+).
 
 Auto-login (D1) gives a daemon whose agents have the keychain, with no new install path. Its limit:
-macOS disables automatic login while FileVault is on. That's worth one sentence in the docs. On a
-FileVault Mac, whoever unlocks the disk at boot effectively logs in, which starts today's LaunchAgent.
+macOS disables automatic login while FileVault is on (F1). That's worth one sentence in the docs. On a
+FileVault Mac, whoever unlocks the disk at boot is logged in automatically (Apple HT 102001), which
+starts today's LaunchAgent.
 
 The workaround docs go in `docs/site/install.md` § Start at boot or login. The steps are System Settings
 > Users & Groups > "Automatically log in as", plus the FileVault caveat. Writing them is a follow-up, not
