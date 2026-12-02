@@ -41,7 +41,8 @@ const (
 	GigBuiltinPreset = "claude"
 )
 
-var GigHookArgv = []string{"xk", "gig-context"}
+// GigHookArgv returns a fresh copy of the context hook's argv.
+func GigHookArgv() []string { return []string{"xk", "gig-context"} }
 
 // ErrGigMissing reports that gig is not on PATH.
 var ErrGigMissing = errors.New("gig not installed")
@@ -192,6 +193,8 @@ func launcherWithEnv(argv []string, env map[string]string) string {
 	sort.Strings(names)
 	var b strings.Builder
 	for _, name := range names {
+		// %q is safe here only because parseGigWho admits just `$NAME` values
+		// (gigEnvValueRe), which quote to themselves.
 		fmt.Fprintf(&b, "%s=%q ", name, env[name])
 	}
 	b.WriteString(shellq.QuoteArgvBare(argv))
@@ -333,7 +336,7 @@ func GigHooks(parent context.Context) ([]GigHook, error) {
 
 // GigHookAdd registers (or replaces) the hexokit context hook.
 func GigHookAdd(parent context.Context) error {
-	_, err := runGig(parent, "", append([]string{"hook", "add", GigHookName, "--"}, GigHookArgv...)...)
+	_, err := runGig(parent, "", append([]string{"hook", "add", GigHookName, "--"}, GigHookArgv()...)...)
 	return err
 }
 
@@ -343,14 +346,60 @@ func GigHookRemove(parent context.Context) error {
 	return err
 }
 
-// GigPreset is one preset as the spawn dialog and the membership checks see it.
+// GigPreset is one preset as the spawn dialog and the membership checks see it
+// (`gig preset ls --json` rows, trimmed to the fields they use).
 type GigPreset struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
 	Source      string `json:"source"`
 }
 
-// ListPresets is a compile-only stub until the gig preset lister lands.
+// ListPresets returns the presets `gig preset ls --json` lists, in gig's order.
+// ErrGigMissing when gig is not installed; any other error carries gig's
+// message or the decode failure.
 func ListPresets(parent context.Context, dir string) ([]GigPreset, error) {
-	return nil, ErrGigMissing
+	out, err := runGig(parent, dir, "preset", "ls", "--json")
+	if err != nil {
+		return nil, err
+	}
+	var doc struct {
+		Schema int         `json:"schema"`
+		Result []GigPreset `json:"result"`
+	}
+	if jerr := json.Unmarshal(out, &doc); jerr != nil {
+		return nil, fmt.Errorf("gig preset ls: unreadable output: %w", jerr)
+	}
+	if doc.Schema != gigSchema {
+		return nil, fmt.Errorf("gig preset ls: unsupported schema %d", doc.Schema)
+	}
+	return doc.Result, nil
+}
+
+// CheckPresetMember accepts a name gig lists, or the reserved `none`.
+func CheckPresetMember(name string, presets []GigPreset) error {
+	if name == reservedPresetNone {
+		return nil
+	}
+	names := make([]string, 0, len(presets))
+	for _, p := range presets {
+		if p.Name == name {
+			return nil
+		}
+		names = append(names, p.Name)
+	}
+	return fmt.Errorf("unknown agent preset %q (available: %s)", name, strings.Join(names, ", "))
+}
+
+// CheckPickedPreset is the explicit-pick membership check shared by the spawn
+// dialog's API and `rk riff --agent-preset`: it lists gig's presets in dir and
+// rejects a name gig does not know. When gig is missing or cannot list, the
+// check is skipped (nil) — the stale-preset retry in ResolveAgent covers the
+// spawn.
+func CheckPickedPreset(parent context.Context, name, dir string) error {
+	presets, err := ListPresets(parent, dir)
+	if err != nil {
+		slog.Debug("agent preset membership check skipped", "preset", name, "err", err)
+		return nil
+	}
+	return CheckPresetMember(name, presets)
 }

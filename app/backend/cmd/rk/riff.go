@@ -13,7 +13,6 @@ import (
 	"syscall"
 
 	"rk/internal/config"
-	"rk/internal/fabsysconfig"
 	"rk/internal/riff"
 	"rk/internal/settings"
 	"rk/internal/tmux"
@@ -371,7 +370,7 @@ func runRiff(cmd *cobra.Command, args, wtArgs []string) error {
 		return &riff.ExitCodeError{Code: riff.ExitValidation, Msg: err.Error()}
 	}
 
-	// Step 4c: an explicit --agent-preset must name a preset fab lists in this
+	// Step 4c: an explicit --agent-preset must name a preset gig lists in this
 	// repo (or "none") — checked before anything is created.
 	if err := checkRiffAgentPreset(ctx, repoRoot); err != nil {
 		return err
@@ -432,25 +431,19 @@ func runRiff(cmd *cobra.Command, args, wtArgs []string) error {
 	return nil
 }
 
-// riffListAgentPresetsFn and riffResolveAgentPresetFn are the preset-list and
-// tmux seams behind --agent-preset (tests stub both).
-var (
-	riffListAgentPresetsFn   = fabsysconfig.ListAgentPresets
-	riffResolveAgentPresetFn = riff.ResolveAgentPreset
-)
+// riffResolveAgentPresetFn is the tmux ladder seam behind --agent-preset (tests
+// stub it).
+var riffResolveAgentPresetFn = riff.ResolveAgentPreset
 
 // checkRiffAgentPreset validates an explicit --agent-preset against the preset
-// list fab resolves in repoRoot (the reserved "none" is always accepted). An
-// older fab that cannot list presets rejects any pick; both are exit 2.
+// list gig resolves in repoRoot (the reserved "none" is always accepted). With
+// gig missing or unable to list, the check is skipped; an unknown name is
+// exit 2.
 func checkRiffAgentPreset(ctx context.Context, repoRoot string) error {
 	if riffAgentPresetFlag == "" {
 		return nil
 	}
-	presets, err := riffListAgentPresetsFn(ctx, repoRoot)
-	if err != nil {
-		return &riff.ExitCodeError{Code: riff.ExitValidation, Msg: "run-kit riff: " + err.Error()}
-	}
-	if err := fabsysconfig.CheckPresetMember(riffAgentPresetFlag, presets); err != nil {
+	if err := riff.CheckPickedPreset(ctx, riffAgentPresetFlag, repoRoot); err != nil {
 		return &riff.ExitCodeError{Code: riff.ExitValidation, Msg: "run-kit riff: " + err.Error()}
 	}
 	return nil

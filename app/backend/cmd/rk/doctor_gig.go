@@ -35,7 +35,7 @@ func gigContextHookCheck() doctorCheck {
 		if h.Name != riff.GigHookName {
 			continue
 		}
-		if slices.Equal(h.Argv, riff.GigHookArgv) {
+		if slices.Equal(h.Argv, riff.GigHookArgv()) {
 			return doctorCheck{Name: name, OK: true}
 		}
 		return doctorCheck{Name: name, OK: false, failLabel: name + " misregistered", Hint: "run rk agent setup to re-register"}

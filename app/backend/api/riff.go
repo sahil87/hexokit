@@ -196,7 +196,7 @@ func (s *Server) handleRiffSpawn(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, riffNonRepoMsg(body.Session, cwd, "riff needs a repo to create a worktree. Open the session in a git checkout and try again."))
 		return
 	}
-	// An explicit pick must name a preset fab lists in this repo (or "none"):
+	// An explicit pick must name a preset gig lists in this repo (or "none"):
 	// checked before the engine creates anything. Absent, the engine resolves
 	// the group's then the workspace's option itself.
 	if body.AgentPreset != "" {
@@ -310,11 +310,11 @@ func (s *Server) handleRiffPresets(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-// addAgentPresetFields adds the dialog's agent-preset preflight data: the
-// repo-scoped list (omitted when fab cannot list presets, so the dialog hides
+// addAgentPresetFields adds the dialog's agent-preset preflight data: gig's
+// preset list (omitted when gig is missing or cannot list, so the dialog hides
 // the field) and the inherited pick. Option read failures degrade to "unset".
 func (s *Server) addAgentPresetFields(ctx context.Context, resp map[string]any, server, session, repoRoot string) {
-	if presets, err := listAgentPresets(ctx, repoRoot); err == nil {
+	if presets, err := riff.ListPresets(ctx, repoRoot); err == nil {
 		resp["agent_presets"] = presets
 	}
 	sessionOpt, _ := s.tmux.GetSessionAgentPreset(ctx, server, session)

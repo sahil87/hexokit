@@ -238,7 +238,7 @@ test.describe("Web-UI Spawn Agent", () => {
     await expect(page.getByRole("radio", { name: /new worktree/i })).toBeChecked();
     await expect(page.getByRole("radio", { name: /this checkout/i })).not.toBeChecked();
     // Worktree field visible in worktree mode; Agent role dropdown defaults to
-    // "default". `exact` on the Agent label — a loose match also hits the dialog
+    // "session". `exact` on the Agent label — a loose match also hits the dialog
     // (accessible name "Spawn agent in dev" contains "agent").
     await expect(page.getByLabel("Worktree name")).toBeVisible();
     await expect(page.getByLabel("Agent role", { exact: true })).toHaveValue("session");

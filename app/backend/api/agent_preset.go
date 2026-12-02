@@ -6,20 +6,16 @@ import (
 	"net/http"
 	"os"
 
-	"rk/internal/fabsysconfig"
+	"rk/internal/riff"
 	"rk/internal/validate"
 )
 
 // agent_preset.go — set/clear routes for the group (@rk_ses_agent_preset) and
 // workspace (@rk_srv_agent_preset) agent presets, plus the membership checks
 // every surface naming a preset shares. A name is charset-checked before any
-// subprocess, then must be one fab lists for the relevant scope or the
-// reserved "none"; clearing never consults fab.
-
-// listAgentPresets reads fab's preset list rooted at a directory (the session's
-// repo root, or $HOME for the machine view). A var so tests inject a fixed table
-// without running fab — mirrors loadRiffPresets.
-var listAgentPresets = fabsysconfig.ListAgentPresets
+// subprocess, then must be one gig lists (run in the session's repo root, or
+// $HOME for the machine view) or the reserved "none"; with gig missing or
+// unable to list, the check is skipped. Clearing never consults gig.
 
 // machinePresetDir is the directory whose preset list is the machine-wide view.
 func machinePresetDir() string {
@@ -30,16 +26,12 @@ func machinePresetDir() string {
 	return home
 }
 
-// checkPresetMembership validates a non-empty preset name against fab's list
-// rooted at dir. It returns an HTTP status and message on rejection (400 for an
-// unsupported fab or an unknown name), or (0, "") when the name is acceptable.
+// checkPresetMembership validates a non-empty preset name against gig's list
+// run in dir. It returns an HTTP status and message on rejection (400 for an
+// unknown name), or (0, "") when the name is acceptable or gig cannot list.
 // Charset validation (ValidateAgentPresetName) is the caller's, and runs first.
 func (s *Server) checkPresetMembership(ctx context.Context, name, dir string) (int, string) {
-	presets, err := listAgentPresets(ctx, dir)
-	if err != nil {
-		return http.StatusBadRequest, err.Error()
-	}
-	if err := fabsysconfig.CheckPresetMember(name, presets); err != nil {
+	if err := riff.CheckPickedPreset(ctx, name, dir); err != nil {
 		return http.StatusBadRequest, err.Error()
 	}
 	return 0, ""

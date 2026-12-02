@@ -30,7 +30,7 @@ func gigHookCommandLine(uninstall bool) string {
 	if uninstall {
 		return "gig hook rm " + riff.GigHookName
 	}
-	return "gig hook add " + riff.GigHookName + " -- " + strings.Join(riff.GigHookArgv, " ")
+	return "gig hook add " + riff.GigHookName + " -- " + strings.Join(riff.GigHookArgv(), " ")
 }
 
 // applyGigContextHook registers (or, on uninstall, removes) the hexokit context

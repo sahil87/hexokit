@@ -3,9 +3,9 @@ package api
 import (
 	"context"
 	"errors"
-	"os"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 

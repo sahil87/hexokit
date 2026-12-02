@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"rk/internal/riff"
 	"rk/internal/testutil"
 )
 
@@ -23,10 +24,16 @@ func setupSandbox(t *testing.T, g *testutil.GigStub) (home string, calls func() 
 	agentBinaryOnPathFn = func(string) bool { return false }
 	t.Cleanup(func() { agentBinaryOnPathFn = orig })
 	if g == nil {
+		realHooks := gigHooksFn
+		gigHooksFn = riff.GigHooks
+		t.Cleanup(func() { gigHooksFn = realHooks })
 		t.Setenv("PATH", t.TempDir())
 		return home, func() []testutil.GigCall { return nil }
 	}
 	_, log := testutil.GigOnPath(t, *g)
+	realHooks := gigHooksFn
+	gigHooksFn = riff.GigHooks
+	t.Cleanup(func() { gigHooksFn = realHooks })
 	return home, func() []testutil.GigCall { return testutil.ReadGigCalls(t, log) }
 }
 
