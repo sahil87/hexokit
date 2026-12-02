@@ -89,37 +89,41 @@ existence in Go at generation time (stale when cached; non-deterministic output)
 
 ### Functional Completeness
 
-- [ ] A-001 R1: zsh and bash `rk shell-init` output contains the guarded dedup-and-prepend block
-- [ ] A-002 R2: fish and powershell output contains no shims reference
-- [ ] A-003 R3: banner/Short/Long no longer claim completion-only; existing anchors kept; command still Hidden
-- [ ] A-004 R4: customizing-tmux.md has the dotfiles ordering section; README clause added
+- [x] A-001 R1: zsh and bash `rk shell-init` output contains the guarded dedup-and-prepend block
+- [x] A-002 R2: fish and powershell output contains no shims reference
+- [x] A-003 R3: banner/Short/Long no longer claim completion-only; existing anchors kept; command still Hidden
+- [x] A-004 R4: customizing-tmux.md has the dotfiles ordering section; README clause added
 
 ### Scenario Coverage
 
-- [ ] A-005 R1: a Go test evals the bash (and zsh when available) output twice in a subshell and asserts exit 0 and `PATH == <shims>:/x/bin:/usr/bin`
-- [ ] A-006 R1: a Go test asserts the absent-dir case leaves PATH unchanged
+- [x] A-005 R1: a Go test evals the bash (and zsh when available) output twice in a subshell and asserts exit 0 and `PATH == <shims>:/x/bin:/usr/bin`
+- [x] A-006 R1: a Go test asserts the absent-dir case leaves PATH unchanged
 
 ### Edge Cases & Error Handling
 
-- [ ] A-007 R1: the block runs cleanly under `set -eu`, with an empty PATH, and with PATH already shim-first; no `_rk_*` variable survives
-- [ ] A-008 R1: a write failure of the block returns an error (non-zero exit), never partial output with exit 0
+- [x] A-007 R1: the block runs cleanly under `set -eu`, with an empty PATH, and with PATH already shim-first; no `_rk_*` variable survives
+- [x] A-008 R1: a write failure of the block returns an error (non-zero exit), never partial output with exit 0
 
 ### Code Quality
 
-- [ ] A-009 Pattern consistency: new constant and writes mirror the existing `zshCompinitShim`/`zshAliasCompdef` style in shell_init.go
-- [ ] A-010 No unnecessary duplication: the shims location is tied to `rkShimsRelDir` via a test rather than a second independent definition drifting silently
-- [ ] A-011: Subprocess calls in tests use `exec.CommandContext` with a timeout; tests use `t.TempDir()` and never the real `$HOME` or a live tmux server
-- [ ] A-012: Comments state constraints only (no narration, no change IDs)
+- [x] A-009 Pattern consistency: new constant and writes mirror the existing `zshCompinitShim`/`zshAliasCompdef` style in shell_init.go
+- [x] A-010 No unnecessary duplication: the shims location is tied to `rkShimsRelDir` via a test rather than a second independent definition drifting silently
+- [x] A-011: Subprocess calls in tests use `exec.CommandContext` with a timeout; tests use `t.TempDir()` and never the real `$HOME` or a live tmux server
+- [x] A-012: Comments state constraints only (no narration, no change IDs)
 
 ### Security
 
-- [ ] A-013 R1: no user-controlled value is interpolated into the emitted shell source; the shims path is matched literally (quoted in patterns)
+- [x] A-013 R1: no user-controlled value is interpolated into the emitted shell source; the shims path is matched literally (quoted in patterns)
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+None — this change adds new functionality without making existing code redundant.
 
 ## Assumptions
 
