@@ -344,7 +344,7 @@ func TestBuildDumpRiffDocumentsAgentPreset(t *testing.T) {
 	if !strings.Contains(riff.Usage, "--agent-preset <name>") {
 		t.Errorf("riff usage = %q, want it to name --agent-preset", riff.Usage)
 	}
-	for _, want := range []string{"--agent-preset string", "fab agent presets"} {
+	for _, want := range []string{"--agent-preset string", "gig preset name"} {
 		if !strings.Contains(riff.Text, want) {
 			t.Errorf("riff help text lacks %q:\n%s", want, riff.Text)
 		}

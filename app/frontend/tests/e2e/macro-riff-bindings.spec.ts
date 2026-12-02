@@ -94,7 +94,7 @@ async function mockBackend(page: Page, spawn: SpawnBehavior = SPAWN_OK) {
       contentType: "application/json",
       body: JSON.stringify({
         riff_presets: [{ name: "discuss", layout: "deck-h", paneCount: 2 }],
-        tiers: ["default"],
+        roles: ["session"],
       }),
     }),
   );

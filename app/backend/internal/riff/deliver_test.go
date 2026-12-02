@@ -178,7 +178,7 @@ func TestSpawnNonClaudeTaskTypedDelivery(t *testing.T) {
 	testutil.WriteStub(t, dir, "wt", wtStubScript(repoRoot, "", ""))
 	testutil.WriteStub(t, dir, "tmux", stubTmuxScriptServerLabel(newWindowLog))
 	// The repo's default tier resolves a NON-claude launcher.
-	testutil.WriteStub(t, dir, "fab", "#!/bin/sh\necho 'kimi --auto'\n")
+	testutil.WriteGig(t, dir, testutil.GigStub{Who: testutil.GigWho{Start: strings.Fields("kimi --auto")}})
 	t.Setenv("PATH", dir)
 
 	calls := stubAsyncDelivery(t)
@@ -228,7 +228,7 @@ func TestSpawnCodexSkillPrefixRenderedTask(t *testing.T) {
 	testutil.WriteStub(t, dir, "wt", wtStubScript(repoRoot, "", ""))
 	testutil.WriteStub(t, dir, "tmux", stubTmuxScriptServerLabel(newWindowLog))
 	// The repo's default tier resolves a codex launcher with the $ prefix.
-	testutil.WriteStub(t, dir, "fab", "#!/bin/sh\nprintf 'command: %s\\nskill_prefix: %s\\n' 'codex --yolo' '$'\n")
+	testutil.WriteGig(t, dir, testutil.GigStub{Who: testutil.GigWho{Start: []string{"codex", "--yolo"}, SkillPrefix: "$"}})
 	t.Setenv("PATH", dir)
 
 	calls := stubAsyncDelivery(t)
@@ -275,7 +275,7 @@ func TestSpawnClaudeTaskPositionalNoDelivery(t *testing.T) {
 
 	testutil.WriteStub(t, dir, "wt", wtStubScript(repoRoot, "", ""))
 	testutil.WriteStub(t, dir, "tmux", stubTmuxScriptServerLabel(newWindowLog))
-	testutil.WriteStub(t, dir, "fab", "#!/bin/sh\necho 'claude --dangerously-skip-permissions'\n")
+	testutil.WriteGig(t, dir, testutil.GigStub{Who: testutil.GigWho{Start: strings.Fields("claude --dangerously-skip-permissions")}})
 	t.Setenv("PATH", dir)
 
 	calls := stubAsyncDelivery(t)
@@ -314,7 +314,7 @@ func TestSpawnDaemonDeliveryDoesNotBlock(t *testing.T) {
 
 	testutil.WriteStub(t, dir, "wt", wtStubScript(repoRoot, "", ""))
 	testutil.WriteStub(t, dir, "tmux", stubTmuxScriptServerLabel(newWindowLog))
-	testutil.WriteStub(t, dir, "fab", "#!/bin/sh\necho 'kimi --auto'\n")
+	testutil.WriteGig(t, dir, testutil.GigStub{Who: testutil.GigWho{Start: strings.Fields("kimi --auto")}})
 	t.Setenv("PATH", dir)
 
 	// The delivery blocks until released; Spawn must not wait for it.

@@ -127,7 +127,7 @@ func TestEnsureWtVersion_RefusesOldThenAcceptsAfterUpdate(t *testing.T) {
 	newWindowLog := filepath.Join(dir, "new-window.log")
 	versionStub(t, dir, versionFile, createLog, worktree)
 	testutil.WriteStub(t, dir, "tmux", stubTmuxScript(newWindowLog))
-	testutil.WriteStub(t, dir, "fab", "#!/bin/sh\necho 'claude'\n")
+	testutil.WriteGig(t, dir, testutil.GigStub{Who: testutil.GigWho{Start: strings.Fields("claude")}})
 	t.Setenv("PATH", dir)
 
 	if err := os.WriteFile(versionFile, []byte("wt version v0.1.7\n"), 0o644); err != nil {
@@ -379,7 +379,7 @@ func TestSpawn_InitFailureKeepsWorktreeAndOpensNoWindow(t *testing.T) {
 	newWindowLog := filepath.Join(dir, "new-window.log")
 	testutil.WriteStub(t, dir, "wt", wtStubCreateScript(exitSevenDoc(worktree), "init blew up", 7))
 	testutil.WriteStub(t, dir, "tmux", stubTmuxScript(newWindowLog))
-	testutil.WriteStub(t, dir, "fab", "#!/bin/sh\necho 'claude'\n")
+	testutil.WriteGig(t, dir, testutil.GigStub{Who: testutil.GigWho{Start: strings.Fields("claude")}})
 	t.Setenv("PATH", dir)
 	t.Setenv("WT_DELETE_LOG", deleteLog)
 
@@ -417,7 +417,7 @@ func TestSpawnObserved_HookCarriesTheReceipt(t *testing.T) {
 	argvLog := filepath.Join(dir, "wt-argv.log")
 	testutil.WriteStub(t, dir, "wt", "#!/bin/sh\ncase \"$1\" in\n  --version) echo '"+wtStubVersion+"';;\n  create) echo \"$*\" > "+argvLog+"; printf '%s\\n' '"+doc+"';;\nesac\n")
 	testutil.WriteStub(t, dir, "tmux", stubTmuxScript(filepath.Join(dir, "new-window.log")))
-	testutil.WriteStub(t, dir, "fab", "#!/bin/sh\necho 'claude'\n")
+	testutil.WriteGig(t, dir, testutil.GigStub{Who: testutil.GigWho{Start: strings.Fields("claude")}})
 	t.Setenv("PATH", dir)
 
 	var got OpenedWindow

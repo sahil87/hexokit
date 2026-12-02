@@ -2116,14 +2116,14 @@ export type RiffSpawnResult = {
  *  `where` body field. */
 export type RiffWhere = "worktree" | "checkout";
 
-/** The spawn dialog's preflight fetch — riff presets + the available agent tiers,
- *  both from the single `GET /api/riff/presets` (mockup-v2). `tiers` is always
- *  non-empty (fab-kit built-ins ∪ the repo's `agent.tiers`, `default` first). */
+/** The spawn dialog's preflight fetch — riff presets + the available gig roles,
+ *  both from the single `GET /api/riff/presets`. `roles` is the names
+ *  `gig role ls` lists (shipped roles first), `[]` when gig is missing. */
 export type RiffPreflight = {
   riffPresets: RiffPreset[];
-  tiers: string[];
-  /** fab's agent presets resolved in the session's repo; absent when fab cannot
-   *  list presets (older fab / failure) — the dialog then hides its field. */
+  roles: string[];
+  /** The presets `gig preset ls` lists; absent when gig is missing or fails —
+   *  the dialog then hides its field. */
   agentPresets?: FabAgentPreset[];
   /** The preset a spawn would use with no explicit pick, and which option it
    *  comes from; absent when neither the group nor the workspace sets one. */
@@ -2132,13 +2132,14 @@ export type RiffPreflight = {
 
 /** The mockup-v2 spawn-shaping options. All optional and additive over the
  *  shipped `{task, riff_preset}` — omitted fields fall back to the backend defaults
- *  (worktree isolation, auto-named worktree, default tier). */
+ *  (worktree isolation, auto-named worktree, session role). */
 export type SpawnRiffOptions = {
   task?: string;
   riffPreset?: string;
   where?: RiffWhere;
   worktreeName?: string;
-  tier?: string;
+  /** gig role the launcher resolves (sent as `role`); the default `session` is omitted. */
+  role?: string;
   /** Explicit agent-preset pick (sent as `agent_preset`); omit to inherit the
    *  group's, then the workspace's. "none" opts out of every preset. */
   agentPreset?: string;
@@ -2148,7 +2149,7 @@ export type SpawnRiffOptions = {
  *  the agent's boot task (auto-submits); an empty task spawns a blank agent
  *  session. `opts.riffPreset` selects a riff preset (sent as `riff_preset`); `opts.where` chooses worktree
  *  (default) vs. the existing checkout; `opts.worktreeName` names the worktree
- *  (worktree mode only); `opts.tier` picks the fab agent tier. Each field is
+ *  (worktree mode only); `opts.role` picks the gig role. Each field is
  *  omitted from the POST body when unset/default, so a defaults-only call is
  *  byte-identical to the shipped two-field path. On success the caller navigates
  *  to `/$server/$windowId`. Throws on a non-ok response (a 400 carries a
@@ -2164,9 +2165,9 @@ export async function spawnRiff(
   // "worktree" is the backend default — omit it to keep the shipped path's body.
   if (opts.where && opts.where !== "worktree") body.where = opts.where;
   if (opts.worktreeName) body.worktreeName = opts.worktreeName;
-  // "default" resolves the same tier as an omitted value — omit it so the
+  // "session" resolves the same role as an omitted value — omit it so the
   // defaults-only body matches the shipped path exactly.
-  if (opts.tier && opts.tier !== "default") body.tier = opts.tier;
+  if (opts.role && opts.role !== "session") body.role = opts.role;
   if (opts.agentPreset) body.agent_preset = opts.agentPreset;
   const res = await fetch(withServer("/api/riff", server), {
     method: "POST",
@@ -2205,11 +2206,10 @@ export async function forkWindow(
 }
 
 /** Fetch the spawn dialog's preflight for `session`'s repo: the riff presets
- *  (YAML source order; [] when none) and the available agent tiers (built-ins ∪
- *  repo config, `default` first). Throws on a non-ok response (e.g. 400 for a
- *  non-repo cwd); the dialog treats a failure as "no riff presets, tier `default`
- *  only" (it cannot enumerate the repo's tiers without this fetch) and still
- *  allows a task-only spawn. */
+ *  (YAML source order; [] when none) and the gig roles (`gig role ls`, [] when
+ *  gig is missing). Throws on a non-ok response (e.g. 400 for a non-repo cwd);
+ *  the dialog treats a failure as "no riff presets, role `session` only" and
+ *  still allows a task-only spawn. */
 export async function getRiffPresets(
   server: string,
   session: string,
@@ -2220,13 +2220,13 @@ export async function getRiffPresets(
   if (!res.ok) await throwOnError(res);
   const data: {
     riff_presets?: RiffPreset[];
-    tiers?: string[];
+    roles?: string[];
     agent_presets?: FabAgentPreset[];
     agent_preset_inherited?: { name: string; from: "group" | "workspace" };
   } = await res.json();
   return {
     riffPresets: data.riff_presets ?? [],
-    tiers: data.tiers ?? [],
+    roles: data.roles ?? [],
     agentPresets: data.agent_presets,
     agentPresetInherited: data.agent_preset_inherited,
   };

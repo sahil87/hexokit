@@ -64,7 +64,7 @@ test.describe("agent-preset-dropdown demo", () => {
             { name: "incognito", layout: "", paneCount: 1 },
             { name: "blank", layout: "", paneCount: 1 },
           ],
-          tiers: ["default", "doing", "fast", "operator", "review"],
+          roles: ["session", "worker", "review", "quick"],
         },
       }),
     );

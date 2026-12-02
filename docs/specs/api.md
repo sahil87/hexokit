@@ -627,7 +627,7 @@ fab has no multi-key transaction, so duplicate, rename, delete and the leftover 
 
 #### `GET /api/fab-config/presets/resolve?name=<preset>`
 
-What each role resolves to when a tab is launched with the preset, from `fab agent <role> --preset <name> -o yaml` (one call per role, each with a timeout): `{"roles": {"<role>": {"cli", "model", "effort"}}}`. A role fab cannot resolve (e.g. a preset naming a CLI with no dispatch capability) is returned with empty strings; the request never fails for one. `400` for a name that fails the identifier rule.
+What fab resolves each role to under the preset (Settings > Agents, which stays fab-backed), from `fab agent <role> --preset <name> -o yaml` (one call per role, each with a timeout): `{"roles": {"<role>": {"cli", "model", "effort"}}}`. A role fab cannot resolve (e.g. a preset naming a CLI with no dispatch capability) is returned with empty strings; the request never fails for one. `400` for a name that fails the identifier rule.
 
 ---
 

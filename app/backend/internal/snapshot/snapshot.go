@@ -81,8 +81,11 @@ type Window struct {
 	Owner     string   `json:"owner,omitempty"`
 	// Note is the raw @rk_win_note value ("<unix-epoch>:<text>") — the epoch rides
 	// along so the note's age stays honest across a restore.
-	Note  string `json:"note,omitempty"`
-	Panes []Pane `json:"panes"`
+	Note string `json:"note,omitempty"`
+	// AgentPreset is the raw @rk_win_agent_preset value — the tab's own agent
+	// preset, restored verbatim.
+	AgentPreset string `json:"agentPreset,omitempty"`
+	Panes       []Pane `json:"panes"`
 }
 
 // Pane is one tmux pane in a snapshot. Command is informational only —
@@ -219,22 +222,23 @@ func CaptureServer(ctx context.Context, server string) (*Snapshot, error) {
 // snapshot would (panes sorted by index).
 func layoutWindowToSnapshot(w tmux.LayoutWindow, panes []tmux.LayoutPane) Window {
 	win := Window{
-		Index:     w.Index,
-		ID:        w.WindowID,
-		Name:      w.Name,
-		Active:    w.Active,
-		Layout:    w.Layout,
-		Color:     w.Color,
-		RkLayout:  w.RkLayout,
-		WebTabs:   w.WebTabs,
-		WebRoots:  w.WebRoots,
-		WebActive: w.WebActive,
-		CodeRoot:  w.CodeRoot,
-		Marker:    w.Marker,
-		Flair:     w.Flair,
-		Role:      w.Role,
-		Owner:     w.Owner,
-		Note:      w.Note,
+		Index:       w.Index,
+		ID:          w.WindowID,
+		Name:        w.Name,
+		Active:      w.Active,
+		Layout:      w.Layout,
+		Color:       w.Color,
+		RkLayout:    w.RkLayout,
+		WebTabs:     w.WebTabs,
+		WebRoots:    w.WebRoots,
+		WebActive:   w.WebActive,
+		CodeRoot:    w.CodeRoot,
+		Marker:      w.Marker,
+		Flair:       w.Flair,
+		Role:        w.Role,
+		Owner:       w.Owner,
+		Note:        w.Note,
+		AgentPreset: w.AgentPreset,
 	}
 	for _, p := range panes {
 		win.Panes = append(win.Panes, Pane{

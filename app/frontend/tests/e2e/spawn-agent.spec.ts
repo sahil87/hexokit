@@ -6,10 +6,10 @@ import { mockStateSocket } from "./_state-socket-mock";
 // dialog. The dialog opens from ALL THREE entry points (Cmd+K
 // `Agent: Spawn`, the New split button's `Agent tab…` row, and the sidebar
 // session flyout card's `Spawn agent…` row), renders the mockup-v2 field set (Where radio /
-// Worktree name / Agent tier) with the correct defaults and conditional
-// Worktree visibility, carries a chosen riff preset as `riff_preset`, hides the Agent Tier field when the riff-presets endpoint
-// returns `tiers: []` (a non-fab repo), carries `where`/`tier` in the POST
-// body on a checkout + tier task-submit, and renders a 400's error in-dialog
+// Worktree name / Agent role) with the correct defaults and conditional
+// Worktree visibility, carries a chosen riff preset as `riff_preset`, hides the Agent Role field when the riff-presets endpoint
+// returns `roles: []` (gig missing), carries `where`/`role` in the POST
+// body on a checkout + role task-submit, and renders a 400's error in-dialog
 // without navigating.
 //
 // Shared setup: fully mocked — no tmux, no wt, no fab, no real backend.
@@ -17,16 +17,16 @@ import { mockStateSocket } from "./_state-socket-mock";
 // `**/api/windows/*/select*` → 200; `/ws/state` (state socket, via
 // mockStateSocket) → the subscribe ack + `sessions` event carry the mocked
 // payload: session `dev` with one active window `@1` "main";
-// `**/api/riff/presets*` → `{riff_presets: [...], tiers: [...]}` (empty riff presets +
-// the fab-kit built-in tiers by default); `**/api/riff*` → intercepts POST
+// `**/api/riff/presets*` → `{riff_presets: [...], roles: [...]}` (empty riff presets +
+// the gig shipped roles by default); `**/api/riff*` → intercepts POST
 // only (falls back otherwise so the riff-presets GET, which also matches this
 // glob, is not swallowed), captures the request body and fulfills with the
 // mock's status/body; the terminals mux WebSocket (`/ws/terminals`) is
 // stubbed. The riff-endpoint mocks use TRAILING `*` globs because the
 // client's withServer appends `?server=` — a no-star glob would silently
-// fall through and hit live tmux. BUILTIN_TIERS mirrors the backend's
-// fabconfig.BuiltinTiers (`default, doing, fast, operator, review`); the
-// presets mock returns these as `tiers` unless a test overrides them.
+// fall through and hit live tmux. GIG_ROLES mirrors the roles
+// `gig role ls` ships (`session, worker, review, quick`); the presets mock
+// returns these as `roles` unless a test overrides them.
 // gotoTerminal(page) navigates to `/default/1` and waits for the "main"
 // window to render (the state-socket payload landed). openViaPalette opens
 // the palette via `openPalette`, fills "Agent: Spawn", presses Enter.
@@ -35,7 +35,7 @@ import { mockStateSocket } from "./_state-socket-mock";
 // card, then clicks the card's `Spawn agent…` action row.
 // The Agent preset field rides the same presets response: `agent_presets` /
 // `agent_preset_inherited` are added only when a test sets them on the RiffMock
-// (absent = an older fab, which hides the field).
+// (absent = gig missing or failing, which hides the field).
 // OK_SPAWN is the success mock: POST /api/riff → 200
 // {server, session:"dev", window:"riff-swift-fox", windowId:"@7"}.
 
@@ -60,8 +60,8 @@ function sessionsPayload() {
   ]);
 }
 
-// The fab-kit built-in tiers, mirrored by the backend's fabconfig.BuiltinTiers.
-const BUILTIN_TIERS = ["default", "doing", "fast", "operator", "review"];
+// The roles gig ships, in `gig role ls` order.
+const GIG_ROLES = ["session", "worker", "review", "quick"];
 
 type RiffMock = {
   // When set, POST /api/riff fulfills with this status + body.
@@ -69,9 +69,9 @@ type RiffMock = {
   spawnBody: string;
   // Riff presets list returned by GET /api/riff/presets.
   riffPresets: unknown[];
-  // Tiers returned by GET /api/riff/presets (defaults to the built-ins).
-  tiers?: string[];
-  // fab's agent presets and the inherited pick, returned when set.
+  // Roles returned by GET /api/riff/presets (defaults to the gig shipped roles).
+  roles?: string[];
+  // gig's presets and the inherited pick, returned when set.
   agentPresets?: unknown[];
   agentPresetInherited?: { name: string; from: "group" | "workspace" };
 };
@@ -101,7 +101,7 @@ async function mockBackend(page: Page, riff: RiffMock): Promise<{ spawnBodies: (
       contentType: "application/json",
       body: JSON.stringify({
         riff_presets: riff.riffPresets,
-        tiers: riff.tiers ?? BUILTIN_TIERS,
+        roles: riff.roles ?? GIG_ROLES,
         ...(riff.agentPresets ? { agent_presets: riff.agentPresets } : {}),
         ...(riff.agentPresetInherited ? { agent_preset_inherited: riff.agentPresetInherited } : {}),
       }),
@@ -216,7 +216,7 @@ test.describe("Web-UI Spawn Agent", () => {
   /**
    * Proves: the v2 dialog renders the new fields with the mockup defaults —
    * the Where radio defaults to "new worktree", the Worktree name field is
-   * visible in worktree mode, the Agent tier dropdown defaults to "default",
+   * visible in worktree mode, the Agent role dropdown defaults to "session",
    * and selecting "this checkout" hides the Worktree field.
    *
    * Steps:
@@ -227,7 +227,7 @@ test.describe("Web-UI Spawn Agent", () => {
    * 4. Check the "this checkout" radio; assert the Worktree name field is
    *    hidden.
    */
-  test("renders the mockup-v2 fields (Where radio, Worktree, Agent tier)", async ({ page }) => {
+  test("renders the mockup-v2 fields (Where radio, Worktree, Agent role)", async ({ page }) => {
     await mockBackend(page, OK_SPAWN);
     await gotoTerminal(page);
 
@@ -237,11 +237,11 @@ test.describe("Web-UI Spawn Agent", () => {
     // Where radio — new worktree checked by default.
     await expect(page.getByRole("radio", { name: /new worktree/i })).toBeChecked();
     await expect(page.getByRole("radio", { name: /this checkout/i })).not.toBeChecked();
-    // Worktree field visible in worktree mode; Agent tier dropdown defaults to
-    // "default". `exact` on the Agent label — a loose match also hits the dialog
+    // Worktree field visible in worktree mode; Agent role dropdown defaults to
+    // "session". `exact` on the Agent label — a loose match also hits the dialog
     // (accessible name "Spawn agent in dev" contains "agent").
     await expect(page.getByLabel("Worktree name")).toBeVisible();
-    await expect(page.getByLabel("Agent tier", { exact: true })).toHaveValue("default");
+    await expect(page.getByLabel("Agent role", { exact: true })).toHaveValue("session");
 
     // Selecting "this checkout" hides the Worktree field.
     await page.getByRole("radio", { name: /this checkout/i }).check();
@@ -251,7 +251,7 @@ test.describe("Web-UI Spawn Agent", () => {
   /**
    * Proves: typing a task and pressing Enter POSTs /api/riff with the task +
    * session and, on success, navigates to the returned window; a
-   * defaults-only body omits `where`/`tier` (backend defaults), keeping the
+   * defaults-only body omits `where`/`role` (backend defaults), keeping the
    * shipped path's body.
    *
    * Steps:
@@ -260,7 +260,7 @@ test.describe("Web-UI Spawn Agent", () => {
    * 3. Assert the URL navigated to /default/7 (the returned windowId @7).
    * 4. Assert the captured POST body matches
    *    { task: "fix the bug", session: "dev" } and carries neither `where`
-   *    nor `tier`.
+   *    nor `role`.
    */
   test("submitting a task spawns and navigates to the returned window", async ({ page }) => {
     const { spawnBodies } = await mockBackend(page, OK_SPAWN);
@@ -274,36 +274,36 @@ test.describe("Web-UI Spawn Agent", () => {
     // Navigates to the returned windowId (@7 → URL segment `7`).
     await expect(page).toHaveURL(new RegExp(`/${SERVER}/7(?:$|[/?#])`), { timeout: 5_000 });
     // The POST carried the task + session (server rides ?server=). Defaults-only
-    // body omits where/tier (worktree + default are the backend defaults).
+    // body omits where/role (worktree + session are the backend defaults).
     await expect.poll(() => spawnBodies().length).toBeGreaterThan(0);
     expect(spawnBodies()[0]).toMatchObject({ task: "fix the bug", session: "dev" });
     expect(spawnBodies()[0]).not.toHaveProperty("where");
-    expect(spawnBodies()[0]).not.toHaveProperty("tier");
+    expect(spawnBodies()[0]).not.toHaveProperty("role");
   });
 
   /**
-   * Proves: selecting "this checkout" and a non-default tier sends those
+   * Proves: selecting "this checkout" and a non-default role sends those
    * choices in the POST body (and omits `worktreeName` in checkout mode),
    * then navigates on success.
    *
    * Steps:
    * 1. Mock the backend (OK_SPAWN); gotoTerminal; openViaPalette.
-   * 2. Check the "this checkout" radio; select tier "doing" in the Agent
+   * 2. Check the "this checkout" radio; select role "review" in the Agent
    *    dropdown.
    * 3. Fill the `Task` field with "explore the code"; press Enter.
    * 4. Assert the URL navigated to /default/7.
    * 5. Assert the captured POST body matches
    *    { task: "explore the code", session: "dev", where: "checkout",
-   *    tier: "doing" } and carries no `worktreeName`.
+   *    role: "review" } and carries no `worktreeName`.
    */
-  test("a checkout + tier task-submit carries where and tier in the POST body", async ({ page }) => {
+  test("a checkout + role task-submit carries where and role in the POST body", async ({ page }) => {
     const { spawnBodies } = await mockBackend(page, OK_SPAWN);
     await gotoTerminal(page);
 
     await openViaPalette(page);
     await expect(page.getByRole("dialog", { name: "Spawn agent in dev" })).toBeVisible({ timeout: 5_000 });
     await page.getByRole("radio", { name: /this checkout/i }).check();
-    await page.getByLabel("Agent tier", { exact: true }).selectOption("doing");
+    await page.getByLabel("Agent role", { exact: true }).selectOption("review");
     const task = page.getByLabel("Task");
     await task.fill("explore the code");
     await task.press("Enter");
@@ -314,7 +314,7 @@ test.describe("Web-UI Spawn Agent", () => {
       task: "explore the code",
       session: "dev",
       where: "checkout",
-      tier: "doing",
+      role: "review",
     });
     // No worktree name in checkout mode.
     expect(spawnBodies()[0]).not.toHaveProperty("worktreeName");
@@ -386,29 +386,29 @@ test.describe("Web-UI Spawn Agent", () => {
   });
 
   /**
-   * Proves: the fab gate — when the presets endpoint returns `tiers: []` (a
-   * git repo that is not a fab project), the dialog hides the Agent Tier
+   * Proves: when the presets endpoint returns `roles: []` (gig is missing or
+   * lists nothing), the dialog hides the Agent Role
    * field entirely (no label, no control), while the rest of the dialog is
    * unaffected.
    *
    * Steps:
-   * 1. Mock the backend with { ...OK_SPAWN, tiers: [] }; gotoTerminal;
+   * 1. Mock the backend with { ...OK_SPAWN, roles: [] }; gotoTerminal;
    *    openViaPalette.
    * 2. Assert the `Spawn agent in dev` dialog and its `Task` field are
    *    visible.
-   * 3. Assert the `Agent tier` control has count 0 (absent).
+   * 3. Assert the `Agent role` control has count 0 (absent).
    */
-  test("a non-fab repo (tiers: []) renders the dialog WITHOUT the Agent Tier field", async ({ page }) => {
-    // The fab gate (gsmu): a non-fab repo's presets endpoint returns tiers:[],
-    // so the dialog hides the Agent Tier field entirely.
-    await mockBackend(page, { ...OK_SPAWN, tiers: [] });
+  test("no gig roles (roles: []) renders the dialog WITHOUT the Agent Role field", async ({ page }) => {
+    // gig missing: the presets endpoint returns roles:[], so the dialog hides
+    // the Agent Role field entirely.
+    await mockBackend(page, { ...OK_SPAWN, roles: [] });
     await gotoTerminal(page);
 
     await openViaPalette(page);
     await expect(page.getByRole("dialog", { name: "Spawn agent in dev" })).toBeVisible({ timeout: 5_000 });
-    // The dialog is up (Task always present) but the Agent Tier field is absent.
+    // The dialog is up (Task always present) but the Agent Role field is absent.
     await expect(page.getByLabel("Task")).toBeVisible();
-    await expect(page.getByLabel("Agent tier", { exact: true })).toHaveCount(0);
+    await expect(page.getByLabel("Agent role", { exact: true })).toHaveCount(0);
   });
 
   /**
@@ -517,7 +517,7 @@ test.describe("Web-UI Spawn Agent", () => {
   });
 
   /**
-   * Proves: when fab reports no agent presets (an older fab omits the key), the
+   * Proves: when gig lists no presets (the backend omits the key), the
    * Agent preset field is absent while the rest of the dialog works.
    *
    * Steps:
@@ -526,7 +526,7 @@ test.describe("Web-UI Spawn Agent", () => {
    * 2. Assert the Task field is visible and the `Agent preset` control has
    *    count 0.
    */
-  test("hides the Agent preset field when fab lists no presets", async ({ page }) => {
+  test("hides the Agent preset field when gig lists no presets", async ({ page }) => {
     await mockBackend(page, OK_SPAWN);
     await gotoTerminal(page);
 

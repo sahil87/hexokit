@@ -1112,14 +1112,41 @@ describe("POST verb migration + /options contract", () => {
     expect(bodies[1]).toEqual({ session: "a", agent_preset: "none" });
   });
 
+  it("spawnRiff sends role for a non-default gig role and omits the default session role", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    mswServer.use(
+      http.post("/api/riff", async ({ request }) => {
+        bodies.push((await request.json()) as Record<string, unknown>);
+        return HttpResponse.json({ server: "s", session: "a", window: "w", windowId: "@1" });
+      }),
+    );
+    await spawnRiff("s", "a", { role: "review" });
+    await spawnRiff("s", "a", { role: "session" });
+    expect(bodies[0]).toEqual({ session: "a", role: "review" });
+    expect(bodies[1]).toEqual({ session: "a" });
+    expect(bodies[0]).not.toHaveProperty("tier");
+  });
+
+  it("getRiffPresets maps roles from gig, [] when absent", async () => {
+    mswServer.use(
+      http.get("/api/riff/presets", ({ request }) => {
+        const session = new URL(request.url).searchParams.get("session");
+        if (session === "none") return HttpResponse.json({ riff_presets: [] });
+        return HttpResponse.json({ riff_presets: [], roles: ["session", "worker", "review", "quick"] });
+      }),
+    );
+    expect((await getRiffPresets("s", "gig")).roles).toEqual(["session", "worker", "review", "quick"]);
+    expect((await getRiffPresets("s", "none")).roles).toEqual([]);
+  });
+
   it("getRiffPresets maps agent_presets and agent_preset_inherited; both stay absent for an older backend", async () => {
     mswServer.use(
       http.get("/api/riff/presets", ({ request }) => {
         const session = new URL(request.url).searchParams.get("session");
-        if (session === "old") return HttpResponse.json({ riff_presets: [], tiers: [] });
+        if (session === "old") return HttpResponse.json({ riff_presets: [], roles: [] });
         return HttpResponse.json({
           riff_presets: [],
-          tiers: [],
+          roles: [],
           agent_presets: [{ name: "claude", source: "built-in" }],
           agent_preset_inherited: { name: "claude", from: "workspace" },
         });

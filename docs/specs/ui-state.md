@@ -145,13 +145,13 @@ Starting point: the scope-naming plan's target map (22 options → 21 after
 
 `@rk_srv_session_order` · `@rk_srv_rank` · `@rk_srv_origin` · `@rk_srv_managed` · `@rk_srv_ephemeral` · `@rk_srv_protected` · **`@rk_srv_agent_preset`**
 
-`@rk_srv_agent_preset` (*new*) — one fab agent-preset name (or the reserved `none`) for the whole workspace; written by the UI and `POST /api/servers/agent-preset`, unset when empty. A spawn without a group or explicit preset hands it to fab as `FAB_AGENT_PRESET`.
+`@rk_srv_agent_preset` (*new*) — one gig agent-preset name (or the reserved `none`) for the whole workspace; written by the UI and `POST /api/servers/agent-preset`, unset when empty. A spawn without a group or explicit preset passes it to gig as `--preset`, and gig's context hook answers with it for any lookup in the workspace's panes.
 
 ### Session (`@rk_ses_*`)
 
 `@rk_ses_color` · `@rk_ses_flair` · `@rk_ses_pin_board` · `@rk_ses_pin_home` · `@rk_ses_pin_order` · **`@rk_ses_agent_preset`**
 
-`@rk_ses_agent_preset` (*new*) — one fab agent-preset name (or `none`) for a group; written by the UI and `POST /api/sessions/{session}/agent-preset`, unset when empty. It beats the workspace's `@rk_srv_agent_preset` and loses to an explicit pick at spawn. It is read at launch only: resume, fork and restore spawns ignore both options.
+`@rk_ses_agent_preset` (*new*) — one gig agent-preset name (or `none`) for a group; written by the UI and `POST /api/sessions/{session}/agent-preset`, unset when empty. It beats the workspace's `@rk_srv_agent_preset` and loses to an explicit pick at spawn. It is read at launch only: resume, fork and restore spawns ignore both options. gig's context hook also answers with it for any lookup inside the group's panes, after the tab's own `@rk_win_agent_preset` and before the workspace's option.
 
 ### Window = tab (`@rk_win_*`)
 
@@ -161,6 +161,7 @@ Starting point: the scope-naming plan's target map (22 options → 21 after
 | `@rk_win_marker` / `@rk_win_flair` | marker/flair tokens | UI, agents | plan |
 | `@rk_win_note` | `<epoch>:<text>` | agents, operator | plan |
 | `@rk_win_role` | `operator` … | `rk role` | plan |
+| `@rk_win_agent_preset` | one gig preset name (or `none`) | a spawn with an explicit one-off pick, `rk riff --agent-preset`, snapshot restore | **new** — the tab's own preset: the first scope gig's context hook answers with, ahead of the group's and the workspace's; inherited names are never stamped here |
 | **`@rk_win_layout`** | canonical split tree, e.g. `h(tty,v(code,web))`; the legacy `<shape>:<surface>[,<surface>…]` preset strings parse permanently | UI verbs, `rk tab layout`, agents | **new** — replaces `rk-layout:*` localStorage, `?layout=`, `?view=`, `?panel=` |
 | **`@rk_win_web_<n>`** | URL (relative `/proxy/…`, `/present/{server}/{roothash}/…`, or absolute) | `rk tab web add`, UI address bar, `rk present` (sugar) | **new** — indexed set, `n ≥ 1`, dense (rm renumbers); present URLs are content-keyed (server + 12-hex sha256 of the root), the legacy `/present/{windowId}/{n}/…` slot form rides one release |
 | **`@rk_win_web_<n>_root`** | absolute dir | `rk tab web add <file|dir>` | **new** — replaces `@rk_win_present_root`, now per web tab |

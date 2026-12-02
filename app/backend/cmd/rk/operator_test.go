@@ -439,17 +439,17 @@ func TestOperatorSwitchClientFailureIgnored(t *testing.T) {
 	}
 }
 
-// The launcher resolves with tier exactly "operator", rooted at the git root
+// The launcher resolves the gig role exactly "session", rooted at the git root
 // of the process cwd.
-func TestOperatorTierPlumbing(t *testing.T) {
+func TestOperatorRolePlumbing(t *testing.T) {
 	resetOperatorWorkers(t)
 	s := stubOperatorSeams(t, "@3\t\tother\n")
 	cmd, _, _ := operatorTestCmd()
 	if err := runOperator(cmd); err != nil {
 		t.Fatalf("runOperator() = %v", err)
 	}
-	if s.tier != operatorTier {
-		t.Errorf("ResolveAgent tier = %q, want %q", s.tier, operatorTier)
+	if s.tier != "session" {
+		t.Errorf("ResolveAgent role = %q, want session", s.tier)
 	}
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -1424,10 +1424,9 @@ func TestOperatorDeliveryOptsByMode(t *testing.T) {
 }
 
 // The chat window follows the ladder for the hidden operator session on the
-// caller's server: a resolved name reaches the agent resolution and becomes
-// `-e FAB_AGENT_PRESET=<name>` before the shell command; with none the
-// new-window argv is exactly the golden one (TestOperatorCreatesStampsAndDelivers).
-func TestOperatorChatWindowCarriesTheAgentPreset(t *testing.T) {
+// caller's server: a resolved name reaches the agent resolution, and the
+// new-window argv carries no environment (golden: TestOperatorCreatesStampsAndDelivers).
+func TestOperatorChatWindowCarriesNoEnv(t *testing.T) {
 	resetOperatorWorkers(t)
 	s := stubOperatorSeams(t, "@3\t\tother\n")
 	s.preset = "codex-review"
@@ -1448,7 +1447,7 @@ func TestOperatorChatWindowCarriesTheAgentPreset(t *testing.T) {
 		}
 	}
 	joined := strings.Join(newWindow, " ")
-	if want := "-n operator -e FAB_AGENT_PRESET=codex-review "; !strings.Contains(joined, want) {
-		t.Errorf("new-window argv %q missing %q (env before the shell command)", joined, want)
+	if strings.Contains(joined, " -e ") || strings.Contains(joined, "FAB_AGENT_PRESET") {
+		t.Errorf("new-window argv %q carries an environment variable", joined)
 	}
 }

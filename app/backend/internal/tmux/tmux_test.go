@@ -947,9 +947,10 @@ func TestParseWindowsOwner(t *testing.T) {
 	// The tail-last invariant: an owner field present AND a legacy note with
 	// tabs still rejoins intact. (windowLineOwner pads to the full format
 	// length; trim its empty tail so the appended fields land on the
-	// note, retired-fallback (url, lens, present root), and legacy-note positions.)
+	// note, retired-fallback (url, lens, present root), agent-preset, and
+	// legacy-note positions.)
 	line := strings.TrimRight(windowLineOwner("@0", 0, "a", "/p", fakeNow, 1, "zsh", "operator"), listDelim) +
-		listDelim + "" + listDelim + "" + listDelim + "" + listDelim + "" + listDelim + "123:two\tpart\tnote"
+		listDelim + "" + listDelim + "" + listDelim + "" + listDelim + "" + listDelim + "" + listDelim + "123:two\tpart\tnote"
 	got := parseWindows([]string{line}, fakeNow)
 	if len(got) != 1 {
 		t.Fatalf("parseWindows() returned %d windows, want 1", len(got))
@@ -1041,6 +1042,7 @@ func windowLineNoteDualRead(newNote, legacyNote string) string {
 		"",      // @rk_win_url (retired dual-read fallback — empty here)
 		"",      // @rk_win_lens (retired dual-read fallback — empty here)
 		"",      // @rk_win_present_root (retired dual-read fallback — empty here)
+		"",      // @rk_win_agent_preset
 	)
 	return strings.Join(fields, listDelim) + listDelim + legacyNote
 }
@@ -1118,6 +1120,7 @@ func windowLineLegacyURL(legacyURL string) string {
 		legacyURL, // @rk_win_url (retired dual-read fallback)
 		"",        // @rk_win_lens (retired dual-read fallback)
 		"",        // @rk_win_present_root (retired dual-read fallback)
+		"",        // @rk_win_agent_preset
 		"",        // legacy note (last)
 	)
 	return strings.Join(fields, listDelim)
@@ -1202,7 +1205,7 @@ func windowLineFullRoots(webActive, codeRoot, marker, role, flair, owner, note, 
 	copy(rootSlots[:], roots)
 	fields = append(fields, slots[:]...)
 	fields = append(fields, rootSlots[:]...)
-	fields = append(fields, webActive, codeRoot, marker, role, flair, owner, note, legacyURL, legacyLens, legacyPresentRoot)
+	fields = append(fields, webActive, codeRoot, marker, role, flair, owner, note, legacyURL, legacyLens, legacyPresentRoot, "" /* @rk_win_agent_preset */)
 	return strings.Join(fields, listDelim) + listDelim + legacyNote
 }
 

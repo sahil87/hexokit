@@ -100,7 +100,7 @@ rk riff --skill /fab-fff --cmd "just dev"       # 2 panes (agent + dev server)
 rk riff discuss -N 3                            # 3 parallel 'discuss' riff preset workspaces
 ```
 
-**Prerequisites:** must be inside a tmux session and a git repository (or pass `--repo <path>`), with [`wt`](https://github.com/sahil87/wt) and the launcher (default `claude --dangerously-skip-permissions`) on `PATH`. In a fab-kit project, the launcher is resolved per-project through `fab agent` (the `providers` / `agent` tables in `fab/project/config.yaml`) — point it at any agent CLI, or any command at all.
+**Prerequisites:** must be inside a tmux session and a git repository (or pass `--repo <path>`), with [`wt`](https://github.com/sahil87/wt) and the launcher (default `claude --dangerously-skip-permissions`) on `PATH`. The launcher is resolved through [`gig`](https://github.com/sahil87/gig) (`gig who session --json`), which owns the agent CLI definitions, roles and presets — point it at any agent CLI it defines.
 
 See the [riff guide](docs/site/workflows.md) for the full reference.
 

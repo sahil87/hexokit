@@ -84,7 +84,7 @@ async function mockBackend(page: Page, mock: Mock) {
     route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ riff_presets: [], tiers: [], ...(presets ? { agent_presets: PRESETS } : {}) }),
+      body: JSON.stringify({ riff_presets: [], roles: [], ...(presets ? { agent_presets: PRESETS } : {}) }),
     }),
   );
   await page.route("**/api/sessions/dev/agent-preset*", async (route) => {

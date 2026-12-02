@@ -9,12 +9,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
 	"rk/internal/fabsysconfig"
 	"rk/internal/riff"
 	"rk/internal/settings"
+	"rk/internal/testutil"
 	"rk/internal/tmux"
 )
 
@@ -139,21 +141,21 @@ func TestRiffSpawnDefaultsWhereWorktree(t *testing.T) {
 	}
 }
 
-// TestRiffSpawnCheckoutTierForwarded: where=checkout + tier reach the engine
-// verbatim (mockup-v2 R5); worktreeName is omitted for checkout.
-func TestRiffSpawnCheckoutTierForwarded(t *testing.T) {
+// TestRiffSpawnCheckoutRoleForwarded: where=checkout + role reach the engine
+// verbatim; worktreeName is omitted for checkout.
+func TestRiffSpawnCheckoutRoleForwarded(t *testing.T) {
 	repo := gitRepoDir(t)
 	ops := &mockTmuxOps{listWindowsResult: windowsWithActivePaneCwd(repo)}
 	engine := &mockRiffEngine{result: riff.Result{Server: "work", Session: "s", WindowName: "riff-repo", WindowID: "@3"}}
-	rec := postRiff(t, ops, engine, `{"session":"s","where":"checkout","tier":"doing"}`)
+	rec := postRiff(t, ops, engine, `{"session":"s","where":"checkout","role":"review"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
 	}
 	if engine.gotOpts.Where != "checkout" {
 		t.Errorf("engine Where = %q, want checkout", engine.gotOpts.Where)
 	}
-	if engine.gotOpts.Tier != "doing" {
-		t.Errorf("engine Tier = %q, want doing", engine.gotOpts.Tier)
+	if engine.gotOpts.Role != "review" {
+		t.Errorf("engine Role = %q, want review", engine.gotOpts.Role)
 	}
 	if engine.gotOpts.WorktreeName != "" {
 		t.Errorf("engine WorktreeName = %q, want empty for checkout", engine.gotOpts.WorktreeName)
@@ -174,25 +176,36 @@ func TestRiffSpawnWorktreeNameForwarded(t *testing.T) {
 	}
 }
 
-// TestRiffSpawnTierNonFabPermissive: the tier gate is a PRESETS-only, display
-// concern (gsmu R3) — POST /api/riff stays permissive. A well-formed tier
-// against a NON-FAB repo (no fab/project/config.yaml) is still accepted (no new
-// 400) and reaches the engine, which resolves it via the documented silent
-// DefaultLauncher fallback. The dialog never sends a tier when the field is
-// hidden, but the endpoint must not depend on that.
-func TestRiffSpawnTierNonFabPermissive(t *testing.T) {
-	repo := gitRepoDir(t) // git repo, no fab config → not a fab project
+// TestRiffSpawnRoleAnyRepo: POST /api/riff stays permissive about the role: a
+// well-formed role, registered with gig or not, is accepted for any repo (gig
+// resolves an unknown role as a worker) and reaches the engine verbatim.
+func TestRiffSpawnRoleAnyRepo(t *testing.T) {
+	repo := gitRepoDir(t) // git repo, no fab config
+	ops := &mockTmuxOps{listWindowsResult: windowsWithActivePaneCwd(repo)}
+	engine := &mockRiffEngine{result: riff.Result{Server: "work", Session: "s", WindowName: "riff-x", WindowID: "@2"}}
+	rec := postRiff(t, ops, engine, `{"session":"s","role":"not-registered_1"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	if !engine.called {
+		t.Fatal("engine.Spawn should be called — the role is accepted, not gated, on POST")
+	}
+	if engine.gotOpts.Role != "not-registered_1" {
+		t.Errorf("engine Role = %q, want not-registered_1 (forwarded verbatim)", engine.gotOpts.Role)
+	}
+}
+
+// The fab-era tier field is gone: it no longer reaches the engine as a role.
+func TestRiffSpawnIgnoresTheRetiredTierField(t *testing.T) {
+	repo := gitRepoDir(t)
 	ops := &mockTmuxOps{listWindowsResult: windowsWithActivePaneCwd(repo)}
 	engine := &mockRiffEngine{result: riff.Result{Server: "work", Session: "s", WindowName: "riff-x", WindowID: "@2"}}
 	rec := postRiff(t, ops, engine, `{"session":"s","tier":"doing"}`)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200 (permissive tier on a non-fab repo); body=%s", rec.Code, rec.Body.String())
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
 	}
-	if !engine.called {
-		t.Fatal("engine.Spawn should be called — the tier is accepted, not gated, on POST")
-	}
-	if engine.gotOpts.Tier != "doing" {
-		t.Errorf("engine Tier = %q, want doing (forwarded verbatim)", engine.gotOpts.Tier)
+	if engine.gotOpts.Role != "" {
+		t.Errorf("engine Role = %q, want empty (tier is no longer a field)", engine.gotOpts.Role)
 	}
 }
 
@@ -212,8 +225,9 @@ func TestRiffSpawnNewFieldValidation(t *testing.T) {
 		{name: "worktreeName leading hyphen", body: `{"session":"s","worktreeName":"-agent"}`},
 		{name: "worktreeName with slash", body: `{"session":"s","worktreeName":"a/b"}`},
 		{name: "worktreeName with space", body: `{"session":"s","worktreeName":"a b"}`},
-		{name: "forbidden tier char", body: `{"session":"s","tier":"a b"}`},
-		{name: "tier leading hyphen", body: `{"session":"s","tier":"-doing"}`},
+		{name: "forbidden role char", body: `{"session":"s","role":"a b"}`},
+		{name: "role leading hyphen", body: `{"session":"s","role":"-doing"}`},
+		{name: "role too long", body: `{"session":"s","role":"` + strings.Repeat("a", 65) + `"}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -473,47 +487,67 @@ func TestRiffPresetsSuccess(t *testing.T) {
 	}
 }
 
-// TestRiffPresetsTiers: for a FAB PROJECT (config.yaml present) the presets
-// response carries a non-empty tiers array (mockup-v2 R8) with the fab-kit
-// built-ins first (`default` first), plus any config-defined names appended.
-// The fab gate (gsmu R2) is satisfied because writeFabConfig creates the config
-// — the non-fab tiers:[] case is TestRiffPresetsNonFabRepoTiersEmpty.
-func TestRiffPresetsTiers(t *testing.T) {
-	repo := gitRepoDir(t)
-	writeFabConfig(t, repo, `agent:
-    tiers:
-        default: {model: a}
-        custom: {model: b}
-`)
+// stubGig puts a fake gig first on PATH for the test's duration.
+func stubGig(t *testing.T, g testutil.GigStub) {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	dir := t.TempDir()
+	testutil.WriteGig(t, dir, g)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+const gigRoleLsShipped = `{"schema":1,"result":[{"name":"session","source":"shipped"},{"name":"worker","source":"shipped"},{"name":"review","source":"shipped"},{"name":"quick","source":"shipped"}]}`
+
+// TestRiffPresetsRoles: the presets response carries the role names from
+// `gig role ls --json` in gig's order, for ANY git repo (no fab project needed).
+func TestRiffPresetsRoles(t *testing.T) {
+	repo := gitRepoDir(t) // no fab config
+	stubGig(t, testutil.GigStub{RoleLs: gigRoleLsShipped})
 	ops := &mockTmuxOps{listWindowsResult: windowsWithActivePaneCwd(repo)}
 	rec := getRiffPresets(t, ops, "mysess")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
 	}
 	var got struct {
-		Presets []riffPresetSummary `json:"riff_presets"`
-		Tiers   []string            `json:"tiers"`
+		Roles []string `json:"roles"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	if len(got.Tiers) == 0 || got.Tiers[0] != "default" {
-		t.Fatalf("tiers = %v, want built-ins first (default first)", got.Tiers)
+	if want := []string{"session", "worker", "review", "quick"}; !reflect.DeepEqual(got.Roles, want) {
+		t.Errorf("roles = %v, want %v", got.Roles, want)
 	}
-	// Built-ins present and the config-only "custom" appended.
-	joined := strings.Join(got.Tiers, ",")
-	for _, want := range []string{"default", "doing", "fast", "operator", "review", "custom"} {
-		if !strings.Contains(joined, want) {
-			t.Errorf("tiers %v missing %q", got.Tiers, want)
-		}
+	if strings.Contains(rec.Body.String(), `"tiers"`) {
+		t.Errorf("body still carries the retired tiers field: %s", rec.Body.String())
+	}
+}
+
+// TestRiffPresetsRolesEmptyWithoutGig: gig missing or failing yields roles: []
+// (present, empty) so the dialog hides the field.
+func TestRiffPresetsRolesEmptyWithoutGig(t *testing.T) {
+	cases := map[string]func(t *testing.T){
+		"gig absent": func(t *testing.T) { t.Setenv("PATH", t.TempDir()) },
+		"gig fails":  func(t *testing.T) { stubGig(t, testutil.GigStub{RoleLsExit: 1}) },
+	}
+	for name, setup := range cases {
+		t.Run(name, func(t *testing.T) {
+			repo := gitRepoDir(t)
+			setup(t)
+			ops := &mockTmuxOps{listWindowsResult: windowsWithActivePaneCwd(repo)}
+			rec := getRiffPresets(t, ops, "mysess")
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+			}
+			if !strings.Contains(rec.Body.String(), `"roles":[]`) {
+				t.Errorf("body should carry roles:[]; got %s", rec.Body.String())
+			}
+		})
 	}
 }
 
 // TestRiffPresetsBuiltinsOnly: with no user config the endpoint returns the
 // three built-ins in canonical order — the list is never empty. A gitRepoDir
-// with no fab config is ALSO a non-fab project, so tiers is [] too (the tier
-// gate — see TestRiffPresetsNonFabRepoTiersEmpty for the dedicated gate
-// assertion).
+// is also a repo gig knows nothing about, so roles is [] when gig lists none.
 func TestRiffPresetsBuiltinsOnly(t *testing.T) {
 	repo := gitRepoDir(t) // no fab config → non-fab project
 	ops := &mockTmuxOps{listWindowsResult: windowsWithActivePaneCwd(repo)}
@@ -523,7 +557,7 @@ func TestRiffPresetsBuiltinsOnly(t *testing.T) {
 	}
 	var got struct {
 		Presets []riffPresetSummary `json:"riff_presets"`
-		Tiers   []string            `json:"tiers"`
+		Roles   []string            `json:"roles"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatalf("unmarshal: %v", err)
@@ -537,29 +571,8 @@ func TestRiffPresetsBuiltinsOnly(t *testing.T) {
 			t.Errorf("presets[%d].Name = %q, want %q", i, got.Presets[i].Name, want)
 		}
 	}
-	if got.Tiers == nil {
-		t.Error("tiers should be [] (non-nil), not null, on a non-fab repo")
-	}
-	if len(got.Tiers) != 0 {
-		t.Errorf("tiers = %v, want [] on a non-fab repo", got.Tiers)
-	}
-}
-
-// TestRiffPresetsNonFabRepoTiersEmpty: the tier gate (gsmu R2) — a git repo that
-// is NOT a fab project (no fab/project/config.yaml) returns tiers: [] (present,
-// empty), even though ReadTiers alone would return the built-ins. This is the
-// behavior CHANGE: pre-gate, every repo returned the built-ins; now a non-fab
-// repo returns []. The presets endpoint's other behavior is unchanged.
-func TestRiffPresetsNonFabRepoTiersEmpty(t *testing.T) {
-	repo := gitRepoDir(t) // git repo, but no fab config → not a fab project
-	ops := &mockTmuxOps{listWindowsResult: windowsWithActivePaneCwd(repo)}
-	rec := getRiffPresets(t, ops, "mysess")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
-	}
-	// The tiers key MUST be present (Constitution IX additive shape) and empty.
-	if !strings.Contains(rec.Body.String(), `"tiers":[]`) {
-		t.Errorf("body should carry tiers:[] for a non-fab repo; got %s", rec.Body.String())
+	if got.Roles == nil {
+		t.Error("roles should be [] (non-nil), not null, when gig lists none")
 	}
 }
 
@@ -604,8 +617,8 @@ func TestRiffSpawnAgentPreset(t *testing.T) {
 		if engine.gotOpts.AgentPreset != "codex-review" {
 			t.Errorf("Options.AgentPreset = %q, want codex-review", engine.gotOpts.AgentPreset)
 		}
-		if len(*dirs) != 1 || (*dirs)[0] != repo {
-			t.Errorf("membership read in %v, want the repo root %q", *dirs, repo)
+		if len(dirs()) != 1 || dirs()[0] != repo {
+			t.Errorf("membership read in %v, want the repo root %q", dirs(), repo)
 		}
 	})
 
@@ -627,8 +640,29 @@ func TestRiffSpawnAgentPreset(t *testing.T) {
 		if rec := postRiff(t, ops, engine, `{"session":"s"}`); rec.Code != http.StatusOK {
 			t.Fatalf("status = %d", rec.Code)
 		}
-		if engine.gotOpts.AgentPreset != "" || len(*dirs) != 0 {
-			t.Errorf("preset %q, fab reads %v; want none", engine.gotOpts.AgentPreset, *dirs)
+		if engine.gotOpts.AgentPreset != "" || len(dirs()) != 0 {
+			t.Errorf("preset %q, fab reads %v; want none", engine.gotOpts.AgentPreset, dirs())
+		}
+	})
+
+	t.Run("gig unable to list: the pick is accepted unchecked and the engine runs", func(t *testing.T) {
+		repo := gitRepoDir(t)
+		stubAgentPresets(t, nil, errors.New("gig preset ls failed"))
+		ops := &mockTmuxOps{listWindowsResult: windowsWithActivePaneCwd(repo)}
+		engine := &mockRiffEngine{result: riff.Result{Server: "work", Session: "s", WindowName: "riff-x", WindowID: "@1"}}
+		if rec := postRiff(t, ops, engine, `{"session":"s","agent_preset":"claude-codex"}`); rec.Code != http.StatusOK || engine.gotOpts.AgentPreset != "claude-codex" {
+			t.Fatalf("status %d preset %q, want 200 and claude-codex", rec.Code, engine.gotOpts.AgentPreset)
+		}
+	})
+
+	t.Run("unknown pick names the known gig presets", func(t *testing.T) {
+		repo := gitRepoDir(t)
+		stubAgentPresets(t, []fabsysconfig.AgentPreset{{Name: "claude"}, {Name: "claude-codex"}}, nil)
+		ops := &mockTmuxOps{listWindowsResult: windowsWithActivePaneCwd(repo)}
+		engine := &mockRiffEngine{}
+		rec := postRiff(t, ops, engine, `{"session":"s","agent_preset":"nope"}`)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "claude, claude-codex") || engine.called {
+			t.Fatalf("status %d body %s called=%v, want 400 naming the known presets", rec.Code, rec.Body.String(), engine.called)
 		}
 	})
 
@@ -643,7 +677,6 @@ func TestRiffSpawnAgentPreset(t *testing.T) {
 		{"bad charset (no fab read)", testAgentPresets, nil, `{"session":"s","agent_preset":"a;b"}`, "alphanumeric", 0},
 		{"leading hyphen (no fab read)", testAgentPresets, nil, `{"session":"s","agent_preset":"--x"}`, "must not start with a hyphen", 0},
 		{"unknown", testAgentPresets, nil, `{"session":"s","agent_preset":"bogus"}`, "unknown agent preset", 1},
-		{"older fab", nil, fabsysconfig.ErrPresetsUnsupported, `{"session":"s","agent_preset":"claude"}`, "not supported by the installed fab", 1},
 	}
 	for _, tc := range rejects {
 		t.Run("400 "+tc.name+": nothing created", func(t *testing.T) {
@@ -658,8 +691,8 @@ func TestRiffSpawnAgentPreset(t *testing.T) {
 			if engine.called {
 				t.Error("the engine ran on a 400 — a worktree/window would have been created")
 			}
-			if len(*dirs) != tc.fabRuns {
-				t.Errorf("fab consulted %d times, want %d", len(*dirs), tc.fabRuns)
+			if len(dirs()) != tc.fabRuns {
+				t.Errorf("fab consulted %d times, want %d", len(dirs()), tc.fabRuns)
 			}
 		})
 	}
@@ -696,8 +729,8 @@ func TestRiffPresetsAgentPresetFields(t *testing.T) {
 		if err := json.Unmarshal(keys["agent_presets"], &presets); err != nil || len(presets) != 2 || presets[0].Name != "claude" {
 			t.Errorf("agent_presets = %s (%v)", keys["agent_presets"], err)
 		}
-		if len(*dirs) != 1 || (*dirs)[0] != repo {
-			t.Errorf("list read in %v, want the repo root %q", *dirs, repo)
+		if len(dirs()) != 1 || dirs()[0] != repo {
+			t.Errorf("list read in %v, want the repo root %q", dirs(), repo)
 		}
 	})
 
@@ -714,9 +747,9 @@ func TestRiffPresetsAgentPresetFields(t *testing.T) {
 		}
 	})
 
-	t.Run("nothing set and an older fab: both keys omitted", func(t *testing.T) {
+	t.Run("nothing set and gig unable to list: both keys omitted", func(t *testing.T) {
 		repo := gitRepoDir(t)
-		stubAgentPresets(t, nil, fabsysconfig.ErrPresetsUnsupported)
+		stubAgentPresets(t, nil, errors.New("gig preset ls failed"))
 		ops := &mockTmuxOps{listWindowsResult: windowsWithActivePaneCwd(repo)}
 		keys := decode(t, getRiffPresets(t, ops, "proj"))
 		for _, k := range []string{"agent_presets", "agent_preset_inherited"} {

@@ -99,8 +99,8 @@ func TestForkSuccess(t *testing.T) {
 	if got.WindowNameBase != "feature-work-fork" {
 		t.Errorf("engine WindowNameBase = %q, want feature-work-fork", got.WindowNameBase)
 	}
-	// A fork never creates a worktree and never carries a tier (v1 = default tier).
-	if got.WorktreeName != "" || got.Tier != "" || got.Task != "" || got.RiffPreset != "" {
+	// A fork never creates a worktree and never carries a role (the default session role).
+	if got.WorktreeName != "" || got.Role != "" || got.Task != "" || got.RiffPreset != "" {
 		t.Errorf("engine got unexpected spawn-shaping inputs: %+v", got)
 	}
 

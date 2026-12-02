@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"rk/internal/config"
-	"rk/internal/fabconfig"
 	"rk/internal/riff"
 	"rk/internal/settings"
 	"rk/internal/tmux"
@@ -109,11 +108,11 @@ func windowCwd(win tmux.WindowInfo) string {
 //
 //	POST /api/riff?server=<name>
 //	body: {"task"?: string, "riff_preset"?: string, "session": string,
-//	       "where"?: "worktree"|"checkout", "worktreeName"?: string, "tier"?: string,
+//	       "where"?: "worktree"|"checkout", "worktreeName"?: string, "role"?: string,
 //	       "agent_preset"?: string}
 //	200: {"server","session","window","windowId"}
 //	400: invalid session; unknown where; worktreeName+checkout; forbidden
-//	     worktreeName/tier chars; non-repo cwd; unknown riff preset; an
+//	     worktreeName/role chars; non-repo cwd; unknown riff preset; an
 //	     agent_preset failing the identifier allowlist, unknown to fab's list in
 //	     the session's repo (or fab too old to list presets); or a legacy
 //	     "preset" that disagrees with "riff_preset" (nothing created)
@@ -132,7 +131,7 @@ func (s *Server) handleRiffSpawn(w http.ResponseWriter, r *http.Request) {
 		Session      string `json:"session"`
 		Where        string `json:"where"`
 		WorktreeName string `json:"worktreeName"`
-		Tier         string `json:"tier"`
+		Role         string `json:"role"`
 		AgentPreset  string `json:"agent_preset"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -152,7 +151,7 @@ func (s *Server) handleRiffSpawn(w http.ResponseWriter, r *http.Request) {
 	}
 	// Validate the mockup-v2 fields BEFORE deriving the repo root or touching any
 	// subprocess (constitution §I — nothing is created on a 400). where/
-	// worktreeName/tier are all optional and additive over the shipped body.
+	// worktreeName/role are all optional and additive over the shipped body.
 	where := body.Where
 	if where == "" {
 		where = "worktree"
@@ -171,8 +170,8 @@ func (s *Server) handleRiffSpawn(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if body.Tier != "" {
-		if errMsg := validate.ValidateTier(body.Tier); errMsg != "" {
+	if body.Role != "" {
+		if errMsg := validate.ValidateRole(body.Role); errMsg != "" {
 			writeError(w, http.StatusBadRequest, errMsg)
 			return
 		}
@@ -197,7 +196,7 @@ func (s *Server) handleRiffSpawn(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, riffNonRepoMsg(body.Session, cwd, "riff needs a repo to create a worktree. Open the session in a git checkout and try again."))
 		return
 	}
-	// An explicit pick must name a preset fab lists in this repo (or "none"):
+	// An explicit pick must name a preset gig lists in this repo (or "none"):
 	// checked before the engine creates anything. Absent, the engine resolves
 	// the group's then the workspace's option itself.
 	if body.AgentPreset != "" {
@@ -230,7 +229,7 @@ func (s *Server) handleRiffSpawn(w http.ResponseWriter, r *http.Request) {
 		RiffPreset:   riffPreset,
 		Where:        where,
 		WorktreeName: body.WorktreeName,
-		Tier:         body.Tier,
+		Role:         body.Role,
 		AgentPreset:  body.AgentPreset,
 	})
 	if err != nil {
@@ -260,13 +259,12 @@ var loadRiffPresets = settings.LoadRiffPresets
 // handleRiffPresets lists the riff presets the spawn dialog offers.
 //
 //	GET /api/riff/presets?server=<name>&session=<name>
-//	200: {"riff_presets":[{"name","layout","paneCount"}], "tiers":[...],
+//	200: {"riff_presets":[{"name","layout","paneCount"}], "roles":[...],
 //	      "agent_presets"?:[...], "agent_preset_inherited"?:{"name","from"}}
 //	     (presets come from run-kit's riff_presets — the built-ins plus user
 //	     entries in ~/.config/hexokit/config.yaml — never empty; every row is
-//	     one skill pane: layout "", paneCount 1; tiers gated on
-//	     fabconfig.IsFabProject — fab-kit built-ins ∪ the repo's agent.tiers
-//	     ("default" first) for a fab project, [] for a non-fab repo;
+//	     one skill pane: layout "", paneCount 1; roles is the role names
+//	     `gig role ls` lists, [] when gig is missing or fails;
 //	     agent_presets is fab's preset list resolved in the session's repo,
 //	     omitted when fab cannot list presets; agent_preset_inherited is what the
 //	     spawn ladder would pick with no explicit pick — from "group" or
@@ -301,27 +299,22 @@ func (s *Server) handleRiffPresets(w http.ResponseWriter, r *http.Request) {
 			PaneCount: 1,
 		})
 	}
-	// tiers rides this one preflight fetch (mockup-v2) so the dialog populates
-	// both dropdowns without a second endpoint (constitution §IV). Gated on
-	// fab-project detection: a repo with no fab/project/config.yaml is not a fab
-	// project, so tiers would be inert noise (every option resolves to the same
-	// DefaultLauncher) — return [] and let the dialog hide the field. A fab
-	// project (even one with a malformed config) gets ReadTiers's built-ins ∪
-	// agent.tiers, default first. Empty slice, not nil, so the JSON key is [].
-	tiers := []string{}
-	if fabconfig.IsFabProject(repoRoot) {
-		tiers = fabconfig.ReadTiers(repoRoot)
-	}
-	resp := map[string]any{"riff_presets": presets, "tiers": tiers}
+	// roles rides this one preflight fetch so the dialog populates both
+	// dropdowns without a second endpoint (constitution §IV): the role names
+	// `gig role ls` lists, shipped roles first, for any repo. An empty slice
+	// (never nil, so the JSON key is []) when gig is missing or fails, which
+	// hides the dialog's field.
+	roles := riff.ListRoles(r.Context(), repoRoot)
+	resp := map[string]any{"riff_presets": presets, "roles": roles}
 	s.addAgentPresetFields(r.Context(), resp, server, session, repoRoot)
 	writeJSON(w, http.StatusOK, resp)
 }
 
-// addAgentPresetFields adds the dialog's agent-preset preflight data: the
-// repo-scoped list (omitted when fab cannot list presets, so the dialog hides
+// addAgentPresetFields adds the dialog's agent-preset preflight data: gig's
+// preset list (omitted when gig is missing or cannot list, so the dialog hides
 // the field) and the inherited pick. Option read failures degrade to "unset".
 func (s *Server) addAgentPresetFields(ctx context.Context, resp map[string]any, server, session, repoRoot string) {
-	if presets, err := listAgentPresets(ctx, repoRoot); err == nil {
+	if presets, err := riff.ListPresets(ctx, repoRoot); err == nil {
 		resp["agent_presets"] = presets
 	}
 	sessionOpt, _ := s.tmux.GetSessionAgentPreset(ctx, server, session)

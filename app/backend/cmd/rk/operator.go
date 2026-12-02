@@ -20,10 +20,10 @@ import (
 )
 
 // rk operator — open (or switch to) the server's operator: a per-tmux-server
-// singleton window named 'operator' running the operator-tier launcher BARE,
+// singleton window named 'operator' running the session-role launcher BARE,
 // with the operator kickoff TYPED into the booted agent. The launcher and the
-// provider's skill-invocation prefix are resolved by fab when it is installed
-// (`fab agent operator -o yaml`) — rk never parses fab config (constitution
+// provider's skill-invocation prefix are resolved by gig when it is installed
+// (`gig who session --json`) — rk never parses agent-launch config (constitution
 // §III) — and degrade to the default launcher when it is not. The kickoff is
 // the rk-placed /operator skill (rendered through riff.RenderSkillRef with the
 // resolved prefix, so a codex operator gets `$operator`) when the copy the
@@ -72,15 +72,15 @@ const (
 	// operatorRoleValue is the @rk_win_role value the singleton probe matches
 	// first and the create path stamps.
 	operatorRoleValue = "operator"
-	// operatorTier is the fab role tier the launcher resolves from.
-	operatorTier = "operator"
+	// operatorRole is the gig role the chat launcher resolves.
+	operatorRole = riff.DefaultRole
 	// operatorListFormat is the list-windows format the singleton probe parses:
 	// window id, role option, window name (the name LAST so tab-containing
 	// names stay intact and can never exact-match).
 	operatorListFormat = "#{window_id}\t#{" + tmux.RoleOption + "}\t#{window_name}"
 	// operatorCmdTimeout bounds every individual subprocess the command spawns
 	// (constitution §I: 5-10s for short-lived tmux helpers) — each tmux call,
-	// and launcher resolution as the parent of riff.FabTimeout.
+	// and launcher resolution as the parent of riff.GigTimeout.
 	operatorCmdTimeout = 10 * time.Second
 )
 
@@ -135,7 +135,7 @@ var operatorCmd = &cobra.Command{
 	Use:   "operator [--workers <provider>] [-L <server>] [--dir <path>]",
 	Short: "Open the operator — the server-wide orchestrator agent tab (singleton)",
 	Long: `Open (or switch to) the run-kit operator: a per-tmux-server singleton
-window named 'operator' running the operator-tier agent, role-marked so the
+window named 'operator' running the session-role agent, role-marked so the
 dashboard pins it as the server's orchestrator.
 
 The operator is SERVER-wide: re-running from any session on the same tmux
@@ -143,8 +143,8 @@ server switches to the existing operator window instead of opening a
 duplicate. A window carrying the @rk_win_role=operator marker wins over one
 merely named 'operator'.
 
-The agent launcher is resolved via 'fab agent operator -o yaml' when fab is
-installed; without fab, or when resolution fails, the plain default launcher is
+The agent launcher is resolved via 'gig who session --json' when gig is
+installed; without gig, or when resolution fails, the plain default launcher is
 used. Once the agent has booted, the kickoff is typed into it and submitted —
 never passed as a positional argument, so any provider's CLI works. The kickoff
 is /operator (re-prefixed for the resolved provider) when 'rk agent setup' has
@@ -410,14 +410,14 @@ func runOperator(cmd *cobra.Command) error {
 		}
 	}
 
-	// Agent resolution never errors — any failure (fab absent, non-zero,
+	// Agent resolution never errors — any failure (gig absent, non-zero,
 	// timeout, malformed output) degrades silently to the default launcher
 	// with the claude-syntax prefix.
 	// The agent preset follows the same ladder as any spawn, aimed at the hidden
 	// operator session (in practice the workspace's option); the name reaches
-	// the fab exec and the window's env.
+	// gig as --preset.
 	agentPreset := operatorResolvePresetFn(ctx, "", operatorServerFlag, tmux.OperatorSessionName, originalTMUX)
-	agent := operatorResolveAgentFn(ctx, root, operatorTier, agentPreset)
+	agent := operatorResolveAgentFn(ctx, root, operatorRole, agentPreset)
 	// Bare launcher (empty prompt): the kickoff is typed after boot, below.
 	shellCmd := operatorShellCommand(agent.Launcher, operatorWorkersFlag)
 
@@ -434,11 +434,7 @@ func runOperator(cmd *cobra.Command) error {
 			return operatorRunOutputFn(ctx, append(serverPrefix, args...), env)
 		}
 	}
-	var windowEnv []string
-	if agentPreset != "" {
-		windowEnv = []string{riff.AgentPresetEnvEntry(agentPreset)}
-	}
-	paneID, err := createMarkedOperatorWindow(ctx, runOutput, env, socketPrefix, windowDir, shellCmd, windowEnv)
+	paneID, err := createMarkedOperatorWindow(ctx, runOutput, env, socketPrefix, windowDir, shellCmd)
 	if err != nil {
 		return &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: "run-kit operator: " + err.Error()}
 	}
@@ -541,13 +537,11 @@ func operatorServerPrefix(server string) []string {
 // exists unmarked. Returns the new pane's id — the kickoff delivery's target.
 // Error texts are caller-prefixed ("run-kit operator: "), so they carry no
 // command name of their own.
-func createMarkedOperatorWindow(ctx context.Context, runOutput operatorRunOutputFunc, env, socketPrefix []string, windowDir, shellCmd string, windowEnv []string) (string, error) {
+func createMarkedOperatorWindow(ctx context.Context, runOutput operatorRunOutputFunc, env, socketPrefix []string, windowDir, shellCmd string) (string, error) {
 	// -P -F captures the new pane's id — the typed delivery's send/capture
 	// target (pane-id targeting, like window-id, is exempt from name
-	// resolution). windowEnv entries become `-e KEY=VALUE` before the shell
-	// command; none leaves the argv exactly as it always was.
+	// resolution).
 	newWindow := []string{"new-window", "-P", "-F", "#{pane_id}", "-c", windowDir, "-n", operatorWindowName}
-	newWindow = append(newWindow, tmux.NewWindowEnvArgs(windowEnv)...)
 	paneOut, err := runOutput(ctx, append(newWindow, shellCmd), env)
 	if err != nil {
 		return "", fmt.Errorf("tmux new-window failed: %w", err)

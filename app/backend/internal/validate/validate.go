@@ -476,46 +476,40 @@ func ValidateServerName(name string) string {
 	return ""
 }
 
-// tierNamePattern matches a fab agent tier name: alphanumeric plus hyphen and
-// underscore. A tier flows into a subprocess as a bare positional
-// (`fab agent <tier> -o yaml`), so it is validated against this strict identifier
-// shape before use (constitution §I — Security First). Mirrors serverNamePattern.
-// The leading char is constrained to alphanumeric or underscore so a tier can
-// never be interpreted as a flag by `fab agent` — a leading `-` would make the
-// positional a bare `-doing`-style option.
-var tierNamePattern = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_-]*$`)
+// identifierPattern matches a gig name (role, preset): alphanumeric plus hyphen
+// and underscore, with the leading character constrained to alphanumeric or
+// underscore so a name reaching argv as a bare positional can never read as a
+// flag (constitution §I).
+var identifierPattern = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_-]*$`)
 
-// MaxTierNameLength bounds a tier name. Tiers are short config keys
-// (default/doing/fast/…); 64 is generous and matches the server-name bound.
-const MaxTierNameLength = 64
+// MaxIdentifierLength bounds an identifier. Role and preset names are short;
+// 64 matches gig's own name rule and the server-name bound.
+const MaxIdentifierLength = 64
 
-// ValidateTier validates a fab agent tier name. Returns empty string if valid,
-// an error message otherwise. An empty tier is the caller's "default tier"
-// sentinel and is validated separately (callers skip this when the value is
-// empty); this rule applies to a NON-empty tier that will reach argv. A leading
-// `-` is rejected (see tierNamePattern) so the tier can't become a bare flag.
-func ValidateTier(name string) string {
-	return ValidateIdentifier(name, "Tier name")
+// ValidateRole validates a gig role name. Returns empty string if valid, an
+// error message otherwise. An empty role is the caller's "session" sentinel and
+// is skipped by callers; this rule applies to a NON-empty role that will reach
+// argv. An unregistered role is valid — gig resolves it as a worker.
+func ValidateRole(name string) string {
+	return ValidateIdentifier(name, "Role name")
 }
 
-// ValidateIdentifier is the shared strict-identifier rule behind ValidateTier
-// (tierNamePattern, MaxTierNameLength): alphanumeric plus hyphen and
-// underscore, ≤ 64 chars, leading char constrained to alphanumeric or
-// underscore so a name reaching argv as a bare positional can never read as a
-// flag (constitution §I). label prefixes the error messages ("Tier name").
-// Returns empty string if valid.
+// ValidateIdentifier is the shared strict-identifier rule behind ValidateRole
+// and ValidateAgentPresetName: alphanumeric plus hyphen and underscore, up to
+// MaxIdentifierLength characters. label prefixes the error messages. Returns
+// empty string if valid.
 func ValidateIdentifier(name, label string) string {
-	if len(name) > MaxTierNameLength {
-		return fmt.Sprintf("%s exceeds maximum length of %d characters", label, MaxTierNameLength)
+	if len(name) > MaxIdentifierLength {
+		return fmt.Sprintf("%s exceeds maximum length of %d characters", label, MaxIdentifierLength)
 	}
-	if !tierNamePattern.MatchString(name) {
+	if !identifierPattern.MatchString(name) {
 		return label + " must contain only alphanumeric characters, hyphens, and underscores, and must not start with a hyphen"
 	}
 	return ""
 }
 
 // ValidateAgentPresetName validates an agent-preset name that will reach tmux
-// option values, a `FAB_AGENT_PRESET` env entry and fab argv. It is the
+// option values and gig argv. It is the
 // identifier allowlist, so the reserved name `none` passes like any other.
 // Returns empty string if valid.
 func ValidateAgentPresetName(name string) string {
@@ -572,7 +566,7 @@ func ValidateRemoteName(name string) string {
 // argv as a bare positional. It applies the ValidateSSHHost rules (no
 // whitespace/control characters, no double quotes, DNS-bounded length) plus a
 // leading-`-` rejection so a hostile target can never be parsed as an ssh
-// option (constitution §I — Security First; mirrors tierNamePattern's
+// option (constitution §I — Security First; mirrors identifierPattern's
 // flag-injection defense). Returns empty string if valid, an error message
 // otherwise.
 func ValidateRemoteTarget(target string) string {
@@ -595,7 +589,7 @@ func ValidateRemoteTarget(target string) string {
 // as bare positionals (`shll update <tool…>`), so they are validated against
 // this strict identifier shape before use (constitution §I — Security First).
 // A leading `-` is disallowed so a manifest-sourced name can never be
-// interpreted as a flag by shll's arg parser. Mirrors tierNamePattern.
+// interpreted as a flag by shll's arg parser. Mirrors identifierPattern.
 var toolNamePattern = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_-]*$`)
 
 // MaxToolNameLength bounds a tool name. Toolkit tool names are short identifiers

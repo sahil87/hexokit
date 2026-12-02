@@ -63,6 +63,8 @@ type LayoutWindow struct {
 	// Note is the raw @rk_win_note value ("<unix-epoch>:<text>") — restored
 	// verbatim so the note's age stays honest across a restore.
 	Note string
+	// AgentPreset is the raw @rk_win_agent_preset value — the tab's own preset.
+	AgentPreset string
 }
 
 // LayoutPane is one pane in a layout snapshot read.
@@ -118,6 +120,7 @@ var layoutWindowFormat = func() string {
 		"#{"+FlairOption+"}",
 		"#{"+OwnerOption+"}",
 		"#{"+NoteOption+"}",
+		"#{"+WindowAgentPresetOption+"}",
 		"#{"+legacyNoteOption+"}",
 	)
 	return strings.Join(fields, listDelim)
@@ -251,16 +254,17 @@ func ListLayoutPanesForWindow(ctx context.Context, server, windowID string) ([]L
 // legacy note always LAST (its free-text tail is rejoined by
 // parseLayoutWindows).
 const (
-	layoutWindowFixedPrefix     = 8
-	layoutWindowRootsField      = layoutWindowFixedPrefix + MaxWebTabs
-	layoutWindowWebActiveField  = layoutWindowFixedPrefix + 2*MaxWebTabs
-	layoutWindowCodeRootField   = layoutWindowWebActiveField + 1
-	layoutWindowMarkerField     = layoutWindowWebActiveField + 2
-	layoutWindowRoleField       = layoutWindowWebActiveField + 3
-	layoutWindowFlairField      = layoutWindowWebActiveField + 4
-	layoutWindowOwnerField      = layoutWindowWebActiveField + 5
-	layoutWindowNoteField       = layoutWindowWebActiveField + 6
-	layoutWindowLegacyNoteField = layoutWindowWebActiveField + 7
+	layoutWindowFixedPrefix      = 8
+	layoutWindowRootsField       = layoutWindowFixedPrefix + MaxWebTabs
+	layoutWindowWebActiveField   = layoutWindowFixedPrefix + 2*MaxWebTabs
+	layoutWindowCodeRootField    = layoutWindowWebActiveField + 1
+	layoutWindowMarkerField      = layoutWindowWebActiveField + 2
+	layoutWindowRoleField        = layoutWindowWebActiveField + 3
+	layoutWindowFlairField       = layoutWindowWebActiveField + 4
+	layoutWindowOwnerField       = layoutWindowWebActiveField + 5
+	layoutWindowNoteField        = layoutWindowWebActiveField + 6
+	layoutWindowAgentPresetField = layoutWindowWebActiveField + 7
+	layoutWindowLegacyNoteField  = layoutWindowWebActiveField + 8
 	// layoutWindowFullFields is the field count of a complete current-format
 	// line; a shorter line is a pre-16-slot capture (see legacyWebTabSlots).
 	layoutWindowFullFields = layoutWindowLegacyNoteField + 1
@@ -308,8 +312,8 @@ func parseLayoutWindows(lines []string) []LayoutWindow {
 		// its root block and trailing fields land where that format put them —
 		// sparse legacy lines read tolerantly either way, but a fully-populated
 		// legacy line's roots otherwise misread as extra URL slots.
-		slots := MaxWebTabs
-		if len(parts) < layoutWindowFullFields {
+		slots, full := MaxWebTabs, len(parts) >= layoutWindowFullFields
+		if !full {
 			slots = legacyWebTabSlots
 		}
 		rootsField := layoutWindowFixedPrefix + slots
@@ -355,11 +359,20 @@ func parseLayoutWindows(lines []string) []LayoutWindow {
 		if len(parts) > webActiveField+6 {
 			win.Note = parts[webActiveField+6]
 		}
+		// @rk_win_agent_preset rides full-format lines only: a shorter capture
+		// predates it and its legacy note sits where this field would.
+		legacyNoteField := webActiveField + 7
+		if full {
+			if len(parts) > webActiveField+7 {
+				win.AgentPreset = strings.TrimSpace(parts[webActiveField+7])
+			}
+			legacyNoteField = webActiveField + 8
+		}
 		// The legacy note is optional and LAST: free text, so its tail is
 		// rejoined to survive tabs inside the value. It fills in only when the
 		// new note field came back empty (dual-read; mirrors parseWindows).
-		if win.Note == "" && len(parts) > webActiveField+7 {
-			win.Note = strings.Join(parts[webActiveField+7:], listDelim)
+		if win.Note == "" && len(parts) > legacyNoteField {
+			win.Note = strings.Join(parts[legacyNoteField:], listDelim)
 		}
 		out = append(out, win)
 	}

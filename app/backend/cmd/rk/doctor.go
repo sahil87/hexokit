@@ -123,6 +123,15 @@ func runDoctorChecks() doctorReport {
 	// (the gui posture). See openAIMCPDoctorCheck.
 	report.Checks = append(report.Checks, openAIMCPDoctorCheck())
 
+	// gig context hook: the hook that makes gig lookups inside a hexokit pane
+	// follow the pane's tab/group/workspace preset. A missing hook flips the
+	// verdict; no gig at all does not.
+	gigHook := gigContextHookCheck()
+	report.Checks = append(report.Checks, gigHook)
+	if !gigHook.OK {
+		report.OK = false
+	}
+
 	// pr hooks: one row per repo in operator.pr_hooks (or a single off row).
 	// Always OK-shaped — see prHooksDoctorChecks.
 	report.Checks = append(report.Checks, prHooksDoctorChecks()...)

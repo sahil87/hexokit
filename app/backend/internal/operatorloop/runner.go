@@ -22,8 +22,8 @@ import (
 // runner.go — the production cron.Deps.LoopRunner: what a `run: operator-loop`
 // fire does.
 
-// launcherTier is the fab agent tier the run resolves its launcher from.
-const launcherTier = "operator"
+// launcherRole is the gig role the run resolves its headless launcher from.
+const launcherRole = riff.RoleQuick
 
 // wrapperVerb is the hidden `rk operator run-exec` argv that runs inside the
 // window.
@@ -209,18 +209,14 @@ func openRunWindow(ctx context.Context, server, dir string, rec Record) error {
 	}
 	cwd := runWindowDir(ctx, server)
 	// The hidden _rk-operator session never carries its own option, so in
-	// practice the workspace's preset applies; the name reaches both the
-	// headless resolver and the run window's env (wrapper and dispatched
-	// workers inherit it).
+	// practice the workspace's preset applies; the name reaches the headless
+	// resolver as gig's --preset. The run window carries no environment: gig's
+	// context hook answers for any lookup inside it.
 	preset := resolvePresetFn(ctx, "", server, tmux.OperatorSessionName, "")
-	launcher := resolveLauncherFn(ctx, cwd, launcherTier, preset)
-	var env []string
-	if preset != "" {
-		env = []string{riff.AgentPresetEnvEntry(preset)}
-	}
+	launcher := resolveLauncherFn(ctx, cwd, launcherRole, preset)
 	argv := append(append([]string{self}, wrapperVerb...),
 		"--server", server, "--run", rec.ID, "--", "sh", "-c", launcher)
-	if _, err := launchWindowFn(ctx, server, rec.Window, cwd, shellq.QuoteArgv(argv), rec.ID, env); err != nil {
+	if _, err := launchWindowFn(ctx, server, rec.Window, cwd, shellq.QuoteArgv(argv), rec.ID); err != nil {
 		return err
 	}
 	return nil

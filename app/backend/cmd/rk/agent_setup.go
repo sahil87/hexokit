@@ -627,7 +627,10 @@ const agentSetupLong = "Install (or --uninstall) the hooks that write the " + tm
 	"explicit -L/-S socket is blocked via `rk mux guard`, and the /operator " +
 	"skill (~/.agents/skills/operator/SKILL.md, plus ~/.claude/skills/operator/SKILL.md " +
 	"when claude is on PATH) — a pointer to `rk skill operator` that `rk operator` " +
-	"types into the operator agent. Use --yes to write " +
+	"types into the operator agent. When gig is installed it also registers the " +
+	"hexokit context hook (`gig hook add hexokit -- xk gig-context`), so a `gig` " +
+	"lookup inside any hexokit pane follows that tab's, group's or workspace's " +
+	"agent preset; --uninstall removes it (`gig hook rm hexokit`). Use --yes to write " +
 	"without prompting (non-interactive), or --dry-run to preview the diff and " +
 	"write nothing."
 
@@ -735,6 +738,11 @@ func runAgentSetup(sink outputSink, in io.Reader, uninstall bool, cons consent) 
 	// It does NOT depend on the shim being in place: it reaches rk through the
 	// launcher pointer written above and gates on that step's verdict instead.
 	if err := applyGuiDisplayBlocks(sink, reader, home, os.Getenv("ZDOTDIR"), pointerState, uninstall, cons); err != nil {
+		return err
+	}
+	// The gig context hook is user-global as well and independent of everything
+	// above; a gig failure is reported and never aborts the steps around it.
+	if err := applyGigContextHook(sink, reader, uninstall, cons); err != nil {
 		return err
 	}
 	// The operator pointer skill is user-global too and depends on nothing
