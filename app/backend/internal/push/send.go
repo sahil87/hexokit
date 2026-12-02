@@ -87,7 +87,7 @@ func Notify(ctx context.Context, title, body, url string) (NotifyResult, error) 
 			continue
 		}
 		// Drain and close so connections can be reused.
-		io.Copy(io.Discard, resp.Body)
+		_, _ = io.Copy(io.Discard, resp.Body) // best-effort drain; a failed drain only forfeits connection reuse
 		resp.Body.Close()
 
 		switch resp.StatusCode {

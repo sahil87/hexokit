@@ -177,6 +177,8 @@ func ensureGHHooksCore(ctx context.Context) error {
 			if _, running := live[name]; running {
 				keep[name] = true
 			}
+		case ghhooks.AdminNo:
+			// Neither wanted nor kept: without admin the repo stays on polling.
 		}
 	}
 

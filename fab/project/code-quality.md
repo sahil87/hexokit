@@ -28,7 +28,8 @@
 
 Before considering a change complete, run these gates in order:
 
-1. **Go tests** — `cd app/backend && go test ./...`
+0. **Go lint** — `just lint` (golangci-lint pinned in `scripts/lint.sh`, config `app/backend/.golangci.yml`)
+1. **Go tests** — `cd app/backend && go test ./...` (CI runs the whole backend suite under `-race` via `just test-backend-race`)
 2. **Frontend type check** — `cd app/frontend && npx tsc --noEmit`
 3. **Smoke check** — `just test` (runs backend + frontend + e2e tests)
 4. **Production build** — `just build`

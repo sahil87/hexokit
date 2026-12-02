@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"io"
 	"log/slog"
@@ -193,7 +194,14 @@ func TestTunnelWebSocketUpgradeInside(t *testing.T) {
 	tunnel := dialTunnel(t, ts, upstreamAddr, nil)
 
 	wsURL := &url.URL{Scheme: "ws", Host: upstreamAddr, Path: "/"}
-	inner, resp, err := websocket.NewClient(&tunnelWSConn{conn: tunnel}, wsURL, nil, 1024, 1024)
+	nested := websocket.Dialer{
+		NetDialContext: func(context.Context, string, string) (net.Conn, error) {
+			return &tunnelWSConn{conn: tunnel}, nil
+		},
+		ReadBufferSize:  1024,
+		WriteBufferSize: 1024,
+	}
+	inner, resp, err := nested.Dial(wsURL.String(), nil)
 	if err != nil {
 		t.Fatalf("websocket handshake inside tunnel: %v", err)
 	}

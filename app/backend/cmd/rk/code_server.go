@@ -380,6 +380,10 @@ func runCodeServerStart(cmd *cobra.Command, _ []string) error {
 		sink.Dataf("code-server port already serving; respecting the externally managed instance.\n")
 	case daemon.EnsureStarted:
 		sink.Dataf("Started code-server (%s session).\n", daemon.CodeServerSessionName)
+	case daemon.EnsureNoPort:
+		// Silent: the CLI posture reports an unresolvable port as err above.
+	case daemon.EnsureInstallJobSpawned:
+		// Silent: only the daemon posture spawns the install job; the CLI start path errors on a missing binary instead.
 	}
 	return nil
 }

@@ -48,7 +48,7 @@ func originGuard(policy OriginPolicy, logger *slog.Logger, next http.Handler) ht
 			logger.Warn("mcp: origin rejected", "origin", origin)
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusForbidden)
-			io.WriteString(w, `{"error":"origin not allowed"}`)
+			_, _ = io.WriteString(w, `{"error":"origin not allowed"}`) // status already sent; a write failure is a dropped client
 			return
 		}
 		next.ServeHTTP(w, r)

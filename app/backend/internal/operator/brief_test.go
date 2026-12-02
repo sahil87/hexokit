@@ -543,11 +543,6 @@ func TestRenderBrief_NilStateIsEmptyLedger(t *testing.T) {
 	}
 }
 
-func firstLine(s string) string {
-	line, _, _ := strings.Cut(s, "\n")
-	return line
-}
-
 const briefServerRuleMarker = "command in this run"
 
 var (

@@ -31,6 +31,8 @@ func (e *engine) execute(ctx context.Context, ds []Decision) error {
 			err = e.escalateRow(d)
 		case ActionReProject:
 			err = e.reProject(d)
+		case ActionWait:
+			// Nothing to run: a wait is the absence of an action.
 		}
 		errs = errors.Join(errs, err)
 	}

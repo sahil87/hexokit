@@ -2792,6 +2792,10 @@ func TestPortPinRowRealPolicyValues(t *testing.T) {
 	if portpolicy.DaemonDefault == portpolicy.DaemonLegacy {
 		t.Skip("DaemonDefault == DaemonLegacy: the pin row is dormant by design")
 	}
+	// runDoctorChecks reads the real home (the tmux-guard shim check fails the
+	// report on a box that has the shim installed but a different tmux first on
+	// PATH); the verdict assertion needs a home with no shim.
+	t.Setenv("HOME", t.TempDir())
 
 	hasPinRow := func(report doctorReport) (doctorCheck, bool) {
 		for _, c := range report.Checks {

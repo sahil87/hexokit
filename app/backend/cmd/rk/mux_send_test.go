@@ -36,7 +36,6 @@ type muxFake struct {
 	awaitErrs         []error  // per-call errors parallel to awaitReports (nil = awaitErr rides the last)
 	awaitErr          error
 	stdin             string
-	bufferName        string
 
 	captureContent map[string]string // pane → captured text (default: generic content)
 	captureErr     error

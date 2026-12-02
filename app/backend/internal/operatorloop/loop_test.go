@@ -108,8 +108,3 @@ func exists(t *testing.T, path string) bool {
 var errBoom = errors.New("boom")
 
 func secs(n int) time.Duration { return time.Duration(n) * time.Second }
-
-func readFile(path string) (string, error) {
-	b, err := os.ReadFile(path)
-	return string(b), err
-}

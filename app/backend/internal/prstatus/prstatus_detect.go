@@ -758,6 +758,12 @@ func (d *Detector) checkPR(ctx context.Context, prURL string, id prIdentity, bud
 				delete(watch.etags, ciURL)
 			case outcomeBackoff:
 				d.recordBackoff(id.host, res.header)
+			case outcomeUnchanged:
+				// Nothing to store: the recorded ETag still stands.
+			case outcomeTransient:
+				// Keep last-good; the next pass retries.
+			case outcomeUnauthorized:
+				// Stood down; the check after the switch ends the endpoint loop.
 			}
 			if res.outcome == outcomeBackoff || res.outcome == outcomeUnauthorized {
 				break
@@ -782,6 +788,12 @@ func (d *Detector) checkPR(ctx context.Context, prURL string, id prIdentity, bud
 			d.dropped[prURL] = true
 		case outcomeBackoff:
 			d.recordBackoff(id.host, res.header)
+		case outcomeUnchanged:
+			// Nothing to store: the recorded ETag still stands.
+		case outcomeTransient:
+			// Keep last-good; the next pass retries.
+		case outcomeUnauthorized:
+			// Stood down for this pass; nothing is stored.
 		}
 	}
 
