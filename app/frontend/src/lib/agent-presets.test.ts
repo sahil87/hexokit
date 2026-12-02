@@ -1,76 +1,96 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { getFabConfig, type FabAgentPreset, type FabConfigDocument } from "@/api/client";
+import { getGigPresets, type FabAgentPreset, type GigPresetsDocument } from "@/api/client";
 import {
   buildAgentPresetChoices,
   displayAgentPresetName,
   loadMachineAgentPresetInfo,
+  invalidateMachineAgentPresets,
   loadMachineAgentPresets,
   resolveAgentPreset,
   resetAgentPresetCache,
 } from "./agent-presets";
 
-vi.mock("@/api/client", () => ({ getFabConfig: vi.fn() }));
+vi.mock("@/api/client", () => ({ getGigPresets: vi.fn() }));
 
 const PRESETS: FabAgentPreset[] = [
-  { name: "claude", description: "All roles on Claude", source: "built-in" },
-  { name: "codex-review", description: "Only review on Codex", source: "built-in" },
-  { name: "codex-workers", source: "built-in" },
+  { name: "claude", description: "All roles on Claude", source: "shipped" },
+  { name: "codex-review", description: "Only review on Codex", source: "user" },
+  { name: "codex-workers", source: "user" },
 ];
 
-function fabDocument(defaultValue: string | number | boolean | null): FabConfigDocument {
+function gigDocument(machineDefault: string, warnings?: string[]): GigPresetsDocument {
   return {
     installed: true,
-    systemPath: "/tmp/fab/config.yaml",
-    tools: [],
-    agent_presets: PRESETS,
-    fields: { "agent.preset": { value: defaultValue, origin: "system" } },
+    presets: PRESETS.map((p) => ({ ...p, default: p.name === machineDefault })),
+    machine_default: machineDefault,
     roles: [],
-    modelSuggestions: {},
-    effortSuggestions: [],
+    clis: [],
+    warnings,
   };
 }
 
 beforeEach(() => {
   resetAgentPresetCache();
-  vi.mocked(getFabConfig).mockReset();
+  vi.mocked(getGigPresets).mockReset();
 });
 
 describe("loadMachineAgentPresetInfo", () => {
-  it("returns the list and default from one cached config read", async () => {
-    vi.mocked(getFabConfig).mockResolvedValue(fabDocument("claude"));
+  it("returns gig's list and default from one cached read", async () => {
+    vi.mocked(getGigPresets).mockResolvedValue(gigDocument("claude"));
 
     await expect(loadMachineAgentPresetInfo()).resolves.toEqual({ presets: PRESETS, machineDefault: "claude" });
-    await expect(loadMachineAgentPresets()).resolves.toBe(PRESETS);
-    expect(getFabConfig).toHaveBeenCalledTimes(1);
+    await expect(loadMachineAgentPresets()).resolves.toEqual(PRESETS);
+    expect(getGigPresets).toHaveBeenCalledTimes(1);
   });
 
-  it.each(["", null, 4, false])("treats a non-string or empty default as unset: %j", async (value) => {
-    vi.mocked(getFabConfig).mockResolvedValue(fabDocument(value));
+  it("never reads fab's config for the machine default", async () => {
+    vi.mocked(getGigPresets).mockResolvedValue(gigDocument("codex-review"));
+    const info = await loadMachineAgentPresetInfo();
+    expect(info.machineDefault).toBe("codex-review");
+  });
+
+  it("treats an empty machine_default as unset", async () => {
+    vi.mocked(getGigPresets).mockResolvedValue(gigDocument(""));
     await expect(loadMachineAgentPresetInfo()).resolves.toEqual({ presets: PRESETS, machineDefault: undefined });
   });
 
-  it("degrades to empty info when fab is absent or the read fails", async () => {
-    vi.mocked(getFabConfig).mockResolvedValueOnce({ installed: false });
+  it("degrades to empty info when gig is absent or the read fails", async () => {
+    vi.mocked(getGigPresets).mockResolvedValueOnce({ installed: false });
     await expect(loadMachineAgentPresetInfo()).resolves.toEqual({});
+    await expect(loadMachineAgentPresets()).resolves.toBeUndefined();
 
     resetAgentPresetCache();
-    vi.mocked(getFabConfig).mockRejectedValueOnce(new Error("offline"));
+    vi.mocked(getGigPresets).mockRejectedValueOnce(new Error("offline"));
     await expect(loadMachineAgentPresetInfo()).resolves.toEqual({});
+  });
+
+  it("invalidate forces the next read to hit gig again", async () => {
+    vi.mocked(getGigPresets).mockResolvedValue(gigDocument("claude"));
+    await loadMachineAgentPresetInfo();
+    invalidateMachineAgentPresets();
+    await loadMachineAgentPresetInfo();
+    expect(getGigPresets).toHaveBeenCalledTimes(2);
   });
 });
 
 describe("resolveAgentPreset", () => {
   it.each([
-    [{ own: "codex-review", workspace: "codex-workers", machineDefault: "claude" }, { name: "codex-review", source: "set here" }],
+    [{ own: "codex-review", group: "codex-workers", workspace: "claude", machineDefault: "claude" }, { name: "codex-review", source: "set here" }],
+    [{ group: "codex-workers", workspace: "claude", machineDefault: "claude" }, { name: "codex-workers", source: "from group" }],
     [{ workspace: "codex-workers", machineDefault: "claude" }, { name: "codex-workers", source: "from workspace" }],
     [{ machineDefault: "claude" }, { name: "claude", source: "machine default" }],
-    [{}, { name: undefined, source: "fab's defaults" }],
-    [{ own: "", workspace: "", machineDefault: "" }, { name: undefined, source: "fab's defaults" }],
-    [{ own: "none", workspace: "claude" }, { name: "none", source: "set here" }],
+    [{}, { name: undefined, source: "gig's defaults" }],
+    [{ own: "", group: "", workspace: "", machineDefault: "" }, { name: undefined, source: "gig's defaults" }],
+    [{ own: "none", group: "claude", workspace: "claude" }, { name: "none", source: "set here" }],
+    [{ group: "none", workspace: "claude", machineDefault: "claude" }, { name: "none", source: "from group" }],
     [{ workspace: "none", machineDefault: "claude" }, { name: "none", source: "from workspace" }],
     [{ machineDefault: "none" }, { name: "none", source: "machine default" }],
   ])("resolves %j", (args, expected) => {
     expect(resolveAgentPreset(args)).toEqual(expected);
+  });
+
+  it("a group without a preset leaves the old workspace → machine default ladder unchanged", () => {
+    expect(resolveAgentPreset({ workspace: "claude", machineDefault: "codex-review" })).toEqual({ name: "claude", source: "from workspace" });
   });
 });
 
@@ -79,6 +99,7 @@ describe("preset display and choices", () => {
     [{ own: "codex-review" }, "codex-review"],
     [{ own: "old-preset" }, "old-preset (unknown)"],
     [{ own: "none" }, "none (no preset)"],
+    [{ group: "codex-workers" }, "codex-workers"],
     [{ workspace: "codex-workers" }, "codex-workers"],
     [{ machineDefault: "claude" }, "claude"],
     [{}, "none"],
@@ -101,9 +122,18 @@ describe("preset display and choices", () => {
     ]);
   });
 
-  it("uses fab's defaults in the inherit description", () => {
+  it("uses gig's defaults in the inherit description", () => {
     const [inherit] = buildAgentPresetChoices({ presets: PRESETS, inherited: resolveAgentPreset({}) });
-    expect(inherit.description).toBe("uses none (fab's defaults)");
+    expect(inherit.description).toBe("uses none (gig's defaults)");
+  });
+
+  it.each([
+    [{ group: "codex-review", workspace: "claude", machineDefault: "claude" }, "uses codex-review (from group)"],
+    [{ workspace: "codex-workers", machineDefault: "claude" }, "uses codex-workers (from workspace)"],
+    [{ machineDefault: "claude" }, "uses claude (machine default)"],
+  ])("the tab chooser's inherit entry reads the ladder below the tab: %j", (args, expected) => {
+    const [inherit] = buildAgentPresetChoices({ presets: PRESETS, inherited: resolveAgentPreset(args) });
+    expect(inherit.description).toBe(expected);
   });
 
   it.each(["codex-review", "none"])("marks the own value %s", (own) => {

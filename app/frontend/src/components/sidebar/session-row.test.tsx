@@ -702,8 +702,8 @@ describe("SessionRow", () => {
 // the row marker reflects only a preset set on the group itself.
 describe("session card agent preset", () => {
   const machineList = [
-    { name: "claude", source: "built-in" },
-    { name: "codex-review", source: "built-in" },
+    { name: "claude", source: "shipped" },
+    { name: "codex-review", source: "shipped" },
   ];
 
   beforeEach(() => {
@@ -752,9 +752,9 @@ describe("session card agent preset", () => {
     );
   });
 
-  it("shows fab's defaults when nothing is set anywhere", async () => {
+  it("shows gig's defaults when nothing is set anywhere", async () => {
     await openCard(makeSession({ name: "proj" }));
-    expect(screen.getByTestId("row-flyout-agent-preset")).toHaveTextContent("agent preset: none · fab's defaults");
+    expect(screen.getByTestId("row-flyout-agent-preset")).toHaveTextContent("agent preset: none · gig's defaults");
   });
 
   it("shows a listed own preset with its source and no clear row", async () => {

@@ -40,8 +40,9 @@ vi.mock("@/api/client", () => ({
   startOperator: vi.fn(),
   postSettings: vi.fn().mockResolvedValue(undefined),
   restartOpenAIMCP: vi.fn().mockResolvedValue({ ok: true }),
+  getGigPresets: vi.fn().mockResolvedValue({ installed: false }),
 }));
-import { getCron, muteCron, deleteCron, startOperator, postSettings, restartOpenAIMCP } from "@/api/client";
+import { getCron, muteCron, deleteCron, startOperator, postSettings, restartOpenAIMCP, getGigPresets } from "@/api/client";
 import { StandaloneSessionContextProvider } from "@/contexts/session-context";
 import * as screenBreakStore from "@/lib/screen-break-store";
 import { setQuakeMachineState } from "@/lib/quake-terminal";
@@ -60,6 +61,25 @@ import { copyToClipboard } from "@/lib/clipboard";
 vi.mock("@/lib/agent-preset-focus", () => ({ focusAgentPresetSelect: vi.fn() }));
 import { focusAgentPresetSelect } from "@/lib/agent-preset-focus";
 import { resetPresetsIntent, takePresetsIntent } from "@/lib/agent-presets-intent";
+import { resetAgentPresetCache } from "@/lib/agent-presets";
+
+// The Settings preset entries exist only while gig lists presets; the list is
+// the machine preset read the palette shares with the sidebar cards.
+const GIG_INSTALLED = {
+  installed: true as const,
+  presets: [{ name: "claude", source: "shipped", description: "All on Claude", default: true }],
+  machine_default: "claude",
+  roles: [],
+  clis: [],
+};
+const SETTINGS_PRESET_IDS = [
+  "settings-agent-preset",
+  "settings-agent-presets",
+  "settings-new-agent-preset",
+  "settings-duplicate-agent-preset",
+  "settings-rename-agent-preset",
+  "settings-delete-agent-preset",
+];
 
 vi.mock("@/lib/help-topics", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/help-topics")>();
@@ -128,6 +148,8 @@ describe("useGlobalPaletteActions", () => {
     mockForward.mockReset();
     captured = [];
     localStorage.clear();
+    resetAgentPresetCache();
+    vi.mocked(getGigPresets).mockReset().mockResolvedValue(GIG_INSTALLED);
   });
   afterEach(() => {
     cleanup();
@@ -135,8 +157,9 @@ describe("useGlobalPaletteActions", () => {
     vi.unstubAllGlobals();
   });
 
-  it("builds the global groups in the canonical relative order (nav → font → refresh → help → shortcuts → settings)", () => {
+  it("builds the global groups in the canonical relative order (nav → font → refresh → help → shortcuts → settings)", async () => {
     renderHook();
+    await waitFor(() => expect(ids()).toContain("settings-agent-presets"));
     const order = ids();
     const expectInOrder = [
       "go-back",
@@ -236,9 +259,23 @@ describe("useGlobalPaletteActions", () => {
     expect(dialogState).toEqual({ isOpen: true, activeTab: "agents" });
   });
 
-  it("Settings: Agent preset… opens the Agents tab and focuses the dropdown (id settings-agent-preset)", () => {
+  it.each([
+    ["gig is not installed", { installed: false as const }],
+    ["the gig read fails", new Error("offline")],
+  ])("hides every Settings preset entry (but keeps Settings: Agents) when %s", async (_name, outcome) => {
+    if (outcome instanceof Error) vi.mocked(getGigPresets).mockReset().mockRejectedValue(outcome);
+    else vi.mocked(getGigPresets).mockReset().mockResolvedValue(outcome);
+    renderHook();
+    await waitFor(() => expect(getGigPresets).toHaveBeenCalled());
+    await act(async () => {});
+    expect(ids()).toContain("settings-agents");
+    for (const id of SETTINGS_PRESET_IDS) expect(ids()).not.toContain(id);
+  });
+
+  it("Settings: Agent preset… opens the Agents tab and focuses the dropdown (id settings-agent-preset)", async () => {
     vi.mocked(focusAgentPresetSelect).mockClear();
     renderHook();
+    await waitFor(() => expect(ids()).toContain("settings-agent-preset"));
     const entry = captured.find((a) => a.id === "settings-agent-preset");
     expect(entry?.label).toBe("Settings: Agent preset…");
     act(() => entry?.onSelect());
@@ -246,9 +283,10 @@ describe("useGlobalPaletteActions", () => {
     expect(focusAgentPresetSelect).toHaveBeenCalledTimes(1);
   });
 
-  it("the Presets entries open the Agents tab and record what the section should open", () => {
+  it("the Presets entries open the Agents tab and record what the section should open", async () => {
     resetPresetsIntent();
     renderHook();
+    await waitFor(() => expect(ids()).toContain("settings-agent-presets"));
     const entry = (id: string) => captured.find((a) => a.id === id);
     expect(entry("settings-agent-presets")?.label).toBe("Settings: Agent presets");
     act(() => entry("settings-agent-presets")?.onSelect());

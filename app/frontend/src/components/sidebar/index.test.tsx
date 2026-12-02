@@ -13,7 +13,7 @@ import { SettingsDialogProvider } from "@/contexts/settings-dialog-context";
 import { ToastProvider } from "@/components/toast";
 import { useWindowStore } from "@/store/window-store";
 import { useSelectionStore } from "@/store/selection-store";
-import { getAllServerColors, setServerColor, getAllServerFlairs, setServerFlair, setServerProtected, setServerAgentPreset, getFabConfig, moveWindowToSession, moveWindowsBefore, DAEMON_SERVER } from "@/api/client";
+import { getAllServerColors, setServerColor, getAllServerFlairs, setServerFlair, setServerProtected, setServerAgentPreset, setWindowAgentPreset, getGigPresets, moveWindowToSession, moveWindowsBefore, DAEMON_SERVER } from "@/api/client";
 import { resetAgentPresetCache } from "@/lib/agent-presets";
 import { stubMatchMedia } from "@/test-utils/match-media";
 import { resetFlyoutWarmState } from "./row-flyout-card";
@@ -79,7 +79,9 @@ vi.mock("@/api/client", async (importOriginal) => {
     setServerFlair: vi.fn().mockResolvedValue({ ok: true }),
     setServerProtected: vi.fn().mockResolvedValue({ ok: true }),
     setServerAgentPreset: vi.fn(),
-    getFabConfig: vi.fn(),
+    setWindowAgentPreset: vi.fn(),
+    getGigPresets: vi.fn(),
+    getRiffPresets: vi.fn().mockRejectedValue(new Error("no repo list")),
     moveWindowToSession: vi.fn().mockResolvedValue({ ok: true }),
     moveWindowsBefore: vi.fn().mockResolvedValue({ ok: true }),
   };
@@ -263,7 +265,7 @@ beforeEach(() => {
   // sessions-scope tests clear or override this to cover the `current` default.
   localStorage.setItem("hexokit-panel-sessions-scope", "all");
   resetAgentPresetCache();
-  vi.mocked(getFabConfig).mockResolvedValue({ installed: false });
+  vi.mocked(getGigPresets).mockResolvedValue({ installed: false });
   vi.mocked(setServerAgentPreset).mockResolvedValue({ ok: true });
 });
 
@@ -2769,25 +2771,92 @@ describe("Sidebar — server-group rail + server card (260817-ve5m)", () => {
 
   it("toasts a failed workspace preset write", async () => {
     resetAgentPresetCache();
-    vi.mocked(getFabConfig).mockResolvedValue({
+    vi.mocked(getGigPresets).mockResolvedValue({
       installed: true,
-      systemPath: "/tmp/fab-config.yaml",
-      tools: [],
-      agent_presets: [{ name: "claude", source: "built-in" }],
-      fields: {},
+      presets: [{ name: "claude", source: "shipped", default: true }],
+      machine_default: "claude",
       roles: [],
-      modelSuggestions: {},
-      effortSuggestions: [],
+      clis: [],
     });
-    vi.mocked(setServerAgentPreset).mockRejectedValue(new Error("fab write failed"));
+    vi.mocked(setServerAgentPreset).mockRejectedValue(new Error("gig write failed"));
     renderSidebar({ agentPresetControls: true });
     await act(async () => {});
 
     tapRail("primary");
     fireEvent.click(await screen.findByTestId("row-flyout-agent-preset-action"));
     fireEvent.click(await screen.findByRole("radio", { name: /^claude/ }));
-    expect(await screen.findByText("fab write failed")).toBeInTheDocument();
+    expect(await screen.findByText("gig write failed")).toBeInTheDocument();
     expect(setServerAgentPreset).toHaveBeenCalledWith("primary", "claude");
+  });
+
+  describe("tab agent preset", () => {
+    function tapWindowRail(name: string) {
+      const row = screen.getByText(name).closest('[role="treeitem"]') as HTMLElement;
+      act(() => {
+        fireEvent.pointerDown(within(row).getByTestId("status-rail"), { pointerId: 1, pointerType: "touch" });
+      });
+    }
+
+    function installGig() {
+      vi.mocked(getGigPresets).mockResolvedValue({
+        installed: true,
+        presets: [{ name: "claude", source: "shipped", default: true }, { name: "codex", source: "shipped", default: false }],
+        machine_default: "claude",
+        roles: [],
+        clis: [],
+      });
+    }
+
+    it("picks a preset for a tab through the card chooser and posts it for that window", async () => {
+      resetAgentPresetCache();
+      installGig();
+      vi.mocked(setWindowAgentPreset).mockResolvedValue({ ok: true });
+      renderSidebar({ agentPresetControls: true });
+      await act(async () => {});
+
+      tapWindowRail("shell");
+      expect(await screen.findByTestId("row-flyout-agent-preset")).toHaveTextContent("agent preset: claude · machine default");
+      fireEvent.click(screen.getByTestId("row-flyout-agent-preset-action"));
+      fireEvent.click(await screen.findByRole("radio", { name: /^codex/ }));
+      expect(setWindowAgentPreset).toHaveBeenCalledWith("primary", "@0", "codex");
+    });
+
+    it("toasts a failed tab preset write", async () => {
+      resetAgentPresetCache();
+      installGig();
+      vi.mocked(setWindowAgentPreset).mockRejectedValue(new Error("gig write failed"));
+      renderSidebar({ agentPresetControls: true });
+      await act(async () => {});
+
+      tapWindowRail("shell");
+      fireEvent.click(await screen.findByTestId("row-flyout-agent-preset-action"));
+      fireEvent.click(await screen.findByRole("radio", { name: /^claude/ }));
+      expect(await screen.findByText("gig write failed")).toBeInTheDocument();
+    });
+
+    it("offers no tab preset row when gig is not installed", async () => {
+      resetAgentPresetCache();
+      vi.mocked(getGigPresets).mockResolvedValue({ installed: false });
+      renderSidebar({ agentPresetControls: true });
+      await act(async () => {});
+
+      tapWindowRail("shell");
+      await screen.findByTestId("row-flyout-card");
+      expect(screen.queryByTestId("row-flyout-agent-preset")).toBeNull();
+      expect(screen.queryByTestId("row-flyout-agent-preset-action")).toBeNull();
+    });
+
+    it("shows the marker only on a tab that carries its own preset", async () => {
+      resetAgentPresetCache();
+      installGig();
+      const sessions = new Map([
+        ["primary", [{ ...PRIMARY_SESSIONS[0], windows: [{ ...PRIMARY_SESSIONS[0].windows[0], agentPreset: "codex" }] }]],
+      ]);
+      renderSidebar({ agentPresetControls: true, sessionsByServer: sessions });
+      await act(async () => {});
+      const row = screen.getByText("shell").closest('[role="treeitem"]') as HTMLElement;
+      expect(within(row).getByTestId("agent-preset-marker")).toHaveTextContent("codex");
+    });
   });
 
   it("renders both glyphs shield-first when an external server is also protected; nested session rows untouched", async () => {

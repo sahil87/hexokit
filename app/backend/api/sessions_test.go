@@ -552,6 +552,14 @@ func (m *mockTmuxOps) UnsetServerAgentPreset(ctx context.Context, server string)
 func (m *mockTmuxOps) GetServerAgentPreset(ctx context.Context, server string) (string, error) {
 	return m.agentPresetOptions["server:"+server], nil
 }
+func (m *mockTmuxOps) SetWindowAgentPreset(ctx context.Context, server, windowID, name string) error {
+	m.agentPresetCalls = append(m.agentPresetCalls, "set-window "+windowID+" "+name+" "+server)
+	return m.agentPresetErr
+}
+func (m *mockTmuxOps) UnsetWindowAgentPreset(ctx context.Context, server, windowID string) error {
+	m.agentPresetCalls = append(m.agentPresetCalls, "unset-window "+windowID+" "+server)
+	return m.agentPresetErr
+}
 func (m *mockTmuxOps) SetWindowColor(windowID string, color string, server string) error {
 	m.setWindowColorCalled = true
 	m.setWindowColorWindowID = windowID

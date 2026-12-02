@@ -9,11 +9,11 @@ import (
 	"strings"
 	"testing"
 
-	"rk/internal/fabsysconfig"
+	"rk/internal/riff"
 	"rk/internal/testutil"
 )
 
-var testAgentPresets = []fabsysconfig.AgentPreset{
+var testAgentPresets = []riff.GigPreset{
 	{Name: "claude", Source: "built-in"},
 	{Name: "codex-review", Source: "built-in"},
 }
@@ -21,7 +21,7 @@ var testAgentPresets = []fabsysconfig.AgentPreset{
 // stubAgentPresets puts a fake gig on PATH whose `preset ls` lists the table
 // (or fails when err is set), and returns a reader of the directories gig was
 // run in — one per preset list the code under test asked for.
-func stubAgentPresets(t *testing.T, presets []fabsysconfig.AgentPreset, err error) func() []string {
+func stubAgentPresets(t *testing.T, presets []riff.GigPreset, err error) func() []string {
 	t.Helper()
 	names := make([]string, 0, len(presets))
 	for _, p := range presets {
@@ -97,7 +97,7 @@ func TestSessionAgentPreset_noneAndMachineFallback(t *testing.T) {
 func TestSessionAgentPreset_rejectsWithoutWriting(t *testing.T) {
 	cases := []struct {
 		name    string
-		presets []fabsysconfig.AgentPreset
+		presets []riff.GigPreset
 		err     error
 		body    string
 		wantMsg string

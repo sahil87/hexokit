@@ -654,8 +654,8 @@ describe("ServerPanel", () => {
 // present only for a preset set on the workspace itself.
 describe("server card agent preset", () => {
   const machineList = [
-    { name: "claude", source: "built-in" },
-    { name: "codex-review", source: "built-in" },
+    { name: "claude", source: "shipped" },
+    { name: "codex-review", source: "shipped" },
   ];
 
   beforeEach(() => {
@@ -690,9 +690,9 @@ describe("server card agent preset", () => {
     await act(async () => {});
   }
 
-  it("shows fab's defaults when nothing is set", async () => {
+  it("shows gig's defaults when nothing is set", async () => {
     await openTile(undefined);
-    expect(screen.getByTestId("row-flyout-agent-preset")).toHaveTextContent("agent preset: none · fab's defaults");
+    expect(screen.getByTestId("row-flyout-agent-preset")).toHaveTextContent("agent preset: none · gig's defaults");
   });
 
   it("shows a listed own preset with its source", async () => {

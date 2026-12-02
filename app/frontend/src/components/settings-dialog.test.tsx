@@ -19,12 +19,13 @@ vi.mock("@/api/client", () => ({
   postSettings: vi.fn().mockResolvedValue(undefined),
   getRiffPresets: vi.fn().mockRejectedValue(new Error("no API in test")),
   getKeybindings: vi.fn().mockResolvedValue([]),
+  getGigPresets: vi.fn().mockResolvedValue({ installed: false }),
   getFabConfig: vi.fn().mockResolvedValue({ installed: false }),
   postFabConfig: vi.fn().mockResolvedValue({ installed: false }),
   saveOpenAIMCPKey: vi.fn().mockResolvedValue({ keySet: false }),
   restartOpenAIMCP: vi.fn().mockResolvedValue({ ok: true }),
 }));
-import { getFabConfig, getSettingsEntries, postSettings, setThemePreference, getThemePreference, type SettingsEntry } from "@/api/client";
+import { getFabConfig, getGigPresets, getSettingsEntries, postSettings, setThemePreference, getThemePreference, type SettingsEntry } from "@/api/client";
 
 // The escape-hatch footer's copy button — assert the write, never the OS.
 vi.mock("@/lib/clipboard", () => ({
@@ -496,14 +497,18 @@ describe("SettingsDialog", () => {
     expect(screen.getByRole("tab", { name: "All settings" })).toHaveAttribute("aria-selected", "true");
   });
 
-  it("the Agents tab is deep-linkable and re-fetches the fab config on every visit", async () => {
+  it("the Agents tab is deep-linkable and re-fetches gig's presets and fab's config on every visit", async () => {
     vi.mocked(getFabConfig).mockClear();
+    vi.mocked(getGigPresets).mockClear();
     renderDialog(makeInstanceName(), "agents");
     expect(screen.getByRole("tab", { name: "Agents" })).toHaveAttribute("aria-selected", "true");
+    await waitFor(() => expect(screen.getByTestId("gig-not-installed")).toBeInTheDocument());
     await waitFor(() => expect(screen.getByTestId("fab-not-installed")).toBeInTheDocument());
+    expect(getGigPresets).toHaveBeenCalledTimes(1);
     expect(getFabConfig).toHaveBeenCalledTimes(1);
     selectTab("General");
     selectTab("Agents");
+    await waitFor(() => expect(getGigPresets).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(getFabConfig).toHaveBeenCalledTimes(2));
   });
 

@@ -19,13 +19,16 @@ vi.mock("@/lib/agent-presets", async (importOriginal) => {
 });
 
 const PRESETS: FabAgentPreset[] = [
-  { name: "claude", description: "All roles on Claude", source: "built-in" },
-  { name: "codex-review", description: "Only review on Codex", source: "built-in" },
-  { name: "codex-workers", description: "Workers on Codex", source: "built-in" },
+  { name: "claude", description: "All roles on Claude", source: "shipped" },
+  { name: "codex-review", description: "Only review on Codex", source: "shipped" },
+  { name: "codex-workers", description: "Workers on Codex", source: "shipped" },
 ];
 
 function renderChooser(overrides: {
+  kind?: "Group" | "Workspace" | "Tab";
+  entityName?: string;
   own?: string;
+  group?: string;
   workspace?: string;
   session?: string;
   onPick?: (value: string | null) => void;
@@ -34,9 +37,10 @@ function renderChooser(overrides: {
   const anchorRef = { current: document.createElement("button") };
   return render(
     <AgentPresetChooser
-      kind={overrides.session ? "Group" : "Workspace"}
-      entityName="proj"
+      kind={overrides.kind ?? (overrides.session ? "Group" : "Workspace")}
+      entityName={overrides.entityName ?? "proj"}
       own={overrides.own}
+      group={overrides.group}
       workspace={overrides.workspace}
       server="srv"
       session={overrides.session}
@@ -145,5 +149,49 @@ describe("AgentPresetChooser", () => {
     expect(await screen.findByRole("radio", { name: /^team/ })).toBeInTheDocument();
     expect(next).toHaveFocus();
   });
-});
 
+  describe("Tab kind", () => {
+    it("labels the heading and radiogroup with the tab and lists the group's repo-scoped presets", async () => {
+      const repoList = [...PRESETS, { name: "team", description: "Project preset", source: "repo" }];
+      vi.mocked(getRiffPresets).mockResolvedValue({ riffPresets: [], roles: [], agentPresets: repoList });
+      renderChooser({ kind: "Tab", entityName: "build", session: "proj" });
+      const group = await screen.findByRole("radiogroup", { name: "Agent preset for build" });
+      expect(screen.getByText(/Agent preset · Tab/)).toBeInTheDocument();
+      expect(await screen.findByRole("radio", { name: /team/ })).toBeInTheDocument();
+      expect(group.querySelectorAll('[role="radio"]')).toHaveLength(6);
+      expect(getRiffPresets).toHaveBeenCalledWith("srv", "proj");
+    });
+
+    it.each([
+      [{ group: "codex-review", workspace: "codex-workers" }, "uses codex-review (from group)"],
+      [{ workspace: "codex-workers" }, "uses codex-workers (from workspace)"],
+      [{}, "uses claude (machine default)"],
+    ])("inherit reads the ladder below the tab: %j", async (args, expected) => {
+      renderChooser({ kind: "Tab", entityName: "build", session: "proj", ...args });
+      expect(await screen.findByText(expected)).toBeInTheDocument();
+    });
+
+    it("says gig's defaults when no rung supplies a preset", async () => {
+      vi.mocked(loadMachineAgentPresetInfo).mockResolvedValue({ presets: PRESETS });
+      renderChooser({ kind: "Tab", entityName: "build", session: "proj" });
+      expect(await screen.findByText("uses none (gig's defaults)")).toBeInTheDocument();
+    });
+
+    it("checks the tab's own preset instead of inherit, and picks send null / the name / none", async () => {
+      const onPick = vi.fn();
+      renderChooser({ kind: "Tab", entityName: "build", session: "proj", own: "codex-review", group: "claude", onPick });
+      const own = await screen.findByRole("radio", { name: /codex-review/ });
+      expect(own).toHaveAttribute("aria-checked", "true");
+      expect(screen.getByRole("radio", { name: /inherit/ })).toHaveAttribute("aria-checked", "false");
+      fireEvent.click(screen.getByRole("radio", { name: /inherit/ }));
+      expect(onPick).toHaveBeenLastCalledWith(null);
+      fireEvent.click(screen.getByRole("radio", { name: /^none/ }));
+      expect(onPick).toHaveBeenLastCalledWith("none");
+    });
+  });
+
+  it("a Group chooser's inherit text is unchanged: workspace, then machine default", async () => {
+    renderChooser({ session: "proj", workspace: "codex-workers" });
+    expect(await screen.findByText("uses codex-workers (from workspace)")).toBeInTheDocument();
+  });
+});
