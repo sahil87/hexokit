@@ -181,11 +181,11 @@ Failing tests covering R1–R16 SHALL be committed first in a commit whose messa
 
 ### Phase 2: Backend
 
-- [ ] T006 Create `app/backend/internal/gigsettings/gigsettings.go`: shared exec runner (export/move `runGig`+`gigEnv` from `internal/riff/gig.go` so riff and gigsettings use one runner), typed results, error classification (refusal/usage/operational/missing), pre-exec validation, timeouts constants <!-- R1 R2 R3 -->
-- [ ] T007 Add `app/backend/api/gig_presets.go` with the `/api/gig/*` handlers and register them in `app/backend/api/router.go`; inject the client seam on `Server` for tests (as `fabSys` is) <!-- R4 R2 R3 -->
-- [ ] T008 Move the bindings seam out of `api/fab_config.go` into the gig rename/delete flow with tab bindings (`ListWindows` per session per server, `WindowInfo.AgentPreset`), add `tmux.UnsetWindowAgentPreset` if missing and a `PartialWriteError`-equivalent in `gigsettings` <!-- R7 -->
-- [ ] T009 Add `POST /api/windows/{windowId}/agent-preset` in `app/backend/api/agent_preset.go` (+ router), reusing the session route's validation/membership pattern and the SSE wake <!-- R5 -->
-- [ ] T010 Reduce `app/backend/internal/fabsysconfig/fabsysconfig.go` to `dispatch.*`, delete `presets.go`, prune `api/fab_config.go` (remove the preset/leftover handlers and routes) <!-- R6 R8 -->
+- [x] T006 Create `app/backend/internal/gigsettings/gigsettings.go`: shared exec runner (export/move `runGig`+`gigEnv` from `internal/riff/gig.go` so riff and gigsettings use one runner), typed results, error classification (refusal/usage/operational/missing), pre-exec validation, timeouts constants <!-- R1 R2 R3 -->
+- [x] T007 Add `app/backend/api/gig_presets.go` with the `/api/gig/*` handlers and register them in `app/backend/api/router.go`; inject the client seam on `Server` for tests (as `fabSys` is) <!-- R4 R2 R3 -->
+- [x] T008 Move the bindings seam out of `api/fab_config.go` into the gig rename/delete flow with tab bindings (`ListWindows` per session per server, `WindowInfo.AgentPreset`), add `tmux.UnsetWindowAgentPreset` if missing and a `PartialWriteError`-equivalent in `gigsettings` <!-- R7 -->
+- [x] T009 Add `POST /api/windows/{windowId}/agent-preset` in `app/backend/api/agent_preset.go` (+ router), reusing the session route's validation/membership pattern and the SSE wake <!-- R5 -->
+- [x] T010 Reduce `app/backend/internal/fabsysconfig/fabsysconfig.go` to `dispatch.*`, delete `presets.go`, prune `api/fab_config.go` (remove the preset/leftover handlers and routes) <!-- R6 R8 -->
 
 ### Phase 3: Frontend
 

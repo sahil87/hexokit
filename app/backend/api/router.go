@@ -23,6 +23,7 @@ import (
 	"rk/internal/daemon"
 	"rk/internal/daemon/autostart"
 	"rk/internal/fabsysconfig"
+	"rk/internal/gigsettings"
 	"rk/internal/gui"
 	"rk/internal/mcp"
 	"rk/internal/metrics"
@@ -103,6 +104,9 @@ type TmuxOps interface {
 	SetServerAgentPreset(ctx context.Context, server, name string) error
 	UnsetServerAgentPreset(ctx context.Context, server string) error
 	GetServerAgentPreset(ctx context.Context, server string) (string, error)
+	// Tab agent preset (@rk_win_agent_preset).
+	SetWindowAgentPreset(ctx context.Context, server, windowID, name string) error
+	UnsetWindowAgentPreset(ctx context.Context, server, windowID string) error
 	SetWindowColor(windowID string, colorValue string, server string) error
 	UnsetWindowColor(windowID, server string) error
 	ListServers(ctx context.Context) ([]string, error)
@@ -227,6 +231,9 @@ type Server struct {
 	// binary" (fabSysClient builds it lazily); tests inject a Client over a
 	// fake runner so no fab write can reach the developer's real config.
 	fabSys *fabsysconfig.Client
+	// gigSettings wraps the gig CLI for /api/gig/*. Nil means "the real gig
+	// binary" (gigSettingsClient builds it lazily).
+	gigSettings *gigsettings.Client
 	// sshUser is the username the daemon runs as (os/user.Current at startup,
 	// or SetSSHUser in tests), surfaced on GET /api/health so remote clients
 	// can derive an SSH destination (`user@location.hostname`) when the
@@ -628,6 +635,12 @@ func (p *prodTmuxOps) UnsetServerAgentPreset(ctx context.Context, server string)
 }
 func (p *prodTmuxOps) GetServerAgentPreset(ctx context.Context, server string) (string, error) {
 	return tmux.GetServerAgentPreset(ctx, server)
+}
+func (p *prodTmuxOps) SetWindowAgentPreset(ctx context.Context, server, windowID, name string) error {
+	return tmux.SetWindowAgentPreset(ctx, server, windowID, name)
+}
+func (p *prodTmuxOps) UnsetWindowAgentPreset(ctx context.Context, server, windowID string) error {
+	return tmux.UnsetWindowAgentPreset(ctx, server, windowID)
 }
 func (p *prodTmuxOps) SetWindowColor(windowID string, colorValue string, server string) error {
 	return tmux.SetWindowColor(windowID, colorValue, server)
@@ -1122,6 +1135,7 @@ func (s *Server) buildRouter() chi.Router {
 	r.Post("/api/windows/{windowId}/move-to-session", s.handleWindowMoveToSession)
 	r.Post("/api/windows/{windowId}/rename", s.handleWindowRename)
 	r.Post("/api/windows/{windowId}/options", s.handleWindowOptions)
+	r.Post("/api/windows/{windowId}/agent-preset", s.handleWindowAgentPreset)
 	// Cross-tab layout verbs — a surface is live in one tab; moving it is a
 	// server-recomputed two-window write chained in one tmux invocation. See
 	// api/layout_borrow.go.
@@ -1216,17 +1230,20 @@ func (s *Server) buildRouter() chi.Router {
 	r.Post("/api/settings", s.handlePostSettings)
 	r.Post("/api/settings/instance-color/init", s.handleInitInstanceColor)
 
-	// fab-kit's machine-wide config (~/.fab-kit/config.yaml) — the curated
-	// Agents tab inside the same settings surface. Wraps the `fab config` CLI;
-	// GET re-reads fab every time, POST is a partial merge (null unsets).
+	// fab-kit's machine-wide config (~/.fab-kit/config.yaml) — the Dispatch
+	// section of the Agents tab. Wraps the `fab config` CLI; GET re-reads fab
+	// every time, POST is a partial merge (null unsets). Agent presets live in
+	// gig: the routes below wrap its CLI the same way.
 	r.Get("/api/fab-config", s.handleGetFabConfig)
 	r.Post("/api/fab-config", s.handlePostFabConfig)
-	r.Get("/api/fab-config/presets/resolve", s.handleResolveAgentPreset)
-	r.Post("/api/fab-config/presets/duplicate", s.handleDuplicateAgentPreset)
-	r.Post("/api/fab-config/presets/rename", s.handleRenameAgentPreset)
-	r.Post("/api/fab-config/presets/delete", s.handleDeleteAgentPreset)
-	r.Post("/api/fab-config/leftovers/move", s.handleMoveLeftoverSettings)
-	r.Post("/api/fab-config/leftovers/clear", s.handleClearLeftoverSettings)
+	r.Get("/api/gig/presets", s.handleGetGigPresets)
+	r.Get("/api/gig/presets/show", s.handleShowGigPreset)
+	r.Get("/api/gig/models", s.handleGetGigModels)
+	r.Post("/api/gig/presets/put", s.handlePutGigPreset)
+	r.Post("/api/gig/presets/duplicate", s.handleDuplicateGigPreset)
+	r.Post("/api/gig/presets/rename", s.handleRenameGigPreset)
+	r.Post("/api/gig/presets/delete", s.handleDeleteGigPreset)
+	r.Post("/api/gig/presets/use", s.handleUseGigPreset)
 
 	// GUI surface — the status document (GET, incl. the apps list the
 	// off-confirm renders), the supervisor restart, the allowlisted

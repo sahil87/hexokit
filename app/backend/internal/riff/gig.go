@@ -6,13 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"os/exec"
 	"regexp"
 	"sort"
 	"strings"
-	"time"
 
+	"rk/internal/gigsettings"
 	"rk/internal/shellq"
 	"rk/internal/validate"
 )
@@ -22,9 +21,9 @@ import (
 // reads gig's files.
 const (
 	gigBinary  = "gig"
-	GigTimeout = 5 * time.Second
+	GigTimeout = gigsettings.Timeout
 	// gigSchema is the envelope version this code reads.
-	gigSchema = 1
+	gigSchema = gigsettings.Schema
 	// DefaultRole is the gig role a spawned agent tab, the operator chat and the
 	// autopilot skill prefix resolve.
 	DefaultRole = "session"
@@ -45,7 +44,7 @@ const (
 func GigHookArgv() []string { return []string{"xk", "gig-context"} }
 
 // ErrGigMissing reports that gig is not on PATH.
-var ErrGigMissing = errors.New("gig not installed")
+var ErrGigMissing = gigsettings.ErrNotInstalled
 
 var (
 	gigEnvNameRe  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
@@ -69,49 +68,20 @@ type gigResult struct {
 	SkillPrefix string `json:"skill_prefix"`
 }
 
-// gigEnv is the environment gig runs under: the caller's, minus the tmux
-// pointers. With them set, gig would run the hexokit context hook and answer
-// with the CALLER's tab, group or workspace preset instead of the spawn
-// target's, which rk computes itself and passes as --preset.
-func gigEnv() []string {
-	env := os.Environ()
-	out := env[:0:0]
-	for _, kv := range env {
-		if strings.HasPrefix(kv, "TMUX=") || strings.HasPrefix(kv, "TMUX_PANE=") {
-			continue
-		}
-		out = append(out, kv)
-	}
-	return out
-}
-
-// runGig runs one gig argv under GigTimeout with Dir=dir (when non-empty) and
-// returns stdout only, so stderr warnings never pollute the JSON. A failing exit
-// carries gig's stderr in the error.
+// runGig runs one gig argv under GigTimeout with Dir=dir (when non-empty)
+// through the shared runner and returns stdout only, so stderr warnings never
+// pollute the JSON. A failing exit carries gig's stderr in the error, which
+// unwraps to *gigsettings.ExitError.
 func runGig(parent context.Context, dir string, args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(parent, GigTimeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, gigBinary, args...)
-	cmd.Dir = dir
-	cmd.Env = gigEnv()
-	cmd.WaitDelay = time.Second
-	out, err := cmd.Output()
+	out, err := gigsettings.Exec(parent, gigsettings.Call{Dir: dir, Timeout: GigTimeout, Args: args})
 	if err == nil {
-		return out, nil
+		return out.Stdout, nil
 	}
-	if ctx.Err() != nil {
-		return nil, fmt.Errorf("gig %s: %w", strings.Join(args[:min(len(args), 2)], " "), ctx.Err())
-	}
-	if errors.Is(err, exec.ErrNotFound) {
-		return nil, ErrGigMissing
-	}
-	var exitErr *exec.ExitError
+	var exitErr *gigsettings.ExitError
 	if errors.As(err, &exitErr) {
-		if msg := strings.TrimSpace(string(exitErr.Stderr)); msg != "" {
-			return out, fmt.Errorf("gig %s: %s (%w)", strings.Join(args[:min(len(args), 2)], " "), msg, err)
-		}
+		return out.Stdout, fmt.Errorf("%w", exitErr)
 	}
-	return out, err
+	return nil, err
 }
 
 func normalizeRole(role string) string {
@@ -172,7 +142,7 @@ func resolveGig(parent context.Context, repoRoot, role, preset string) (gigResul
 		if res, ok := parseGigWho(out, err); ok {
 			return res, true
 		}
-		var exitErr *exec.ExitError
+		var exitErr *gigsettings.ExitError
 		if !errors.As(err, &exitErr) {
 			return gigResult{}, false
 		}

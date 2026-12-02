@@ -10,8 +10,8 @@ import (
 	"rk/internal/validate"
 )
 
-// agent_preset.go — set/clear routes for the group (@rk_ses_agent_preset) and
-// workspace (@rk_srv_agent_preset) agent presets, plus the membership checks
+// agent_preset.go — set/clear routes for the tab (@rk_win_agent_preset), group
+// (@rk_ses_agent_preset) and workspace (@rk_srv_agent_preset) agent presets, plus the membership checks
 // every surface naming a preset shares. A name is charset-checked before any
 // subprocess, then must be one gig lists (run in the session's repo root, or
 // $HOME for the machine view) or the reserved "none"; with gig missing or
@@ -76,6 +76,69 @@ func (s *Server) handleSessionAgentPreset(w http.ResponseWriter, r *http.Request
 		set:   s.tmux.SetSessionAgentPreset,
 		unset: s.tmux.UnsetSessionAgentPreset,
 	})
+}
+
+// handleWindowAgentPreset sets or clears the @rk_win_agent_preset window
+// option. A tab's list is its group's repo-scoped one.
+// POST /api/windows/{windowId}/agent-preset?server=<s> ← {"agent_preset": "claude-codex"}
+// sets; null or "" clears without consulting gig.
+func (s *Server) handleWindowAgentPreset(w http.ResponseWriter, r *http.Request) {
+	windowID, ok := parseWindowID(r)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "Invalid window ID")
+		return
+	}
+	var body struct {
+		AgentPreset *string `json:"agent_preset"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid JSON body")
+		return
+	}
+	set := body.AgentPreset != nil && *body.AgentPreset != ""
+	if body.AgentPreset != nil {
+		if errMsg := validateOptionalPresetName(*body.AgentPreset); errMsg != "" {
+			writeError(w, http.StatusBadRequest, errMsg)
+			return
+		}
+	}
+	server := serverFromRequest(r)
+	if set {
+		if status, msg := s.checkPresetMembership(r.Context(), *body.AgentPreset, s.windowPresetDir(r.Context(), server, windowID)); msg != "" {
+			writeError(w, status, msg)
+			return
+		}
+	}
+
+	var err error
+	if set {
+		err = s.tmux.SetWindowAgentPreset(r.Context(), server, windowID, *body.AgentPreset)
+	} else {
+		err = s.tmux.UnsetWindowAgentPreset(r.Context(), server, windowID)
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	// set-option emits no control-mode event; wake the hub so the repaint does
+	// not wait for the safety tick.
+	s.initSSEHub()
+	s.sseHub.wake(server)
+
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// windowPresetDir is the directory whose preset list applies to a tab: its
+// group's repo root, else the machine view.
+func (s *Server) windowPresetDir(ctx context.Context, server, windowID string) string {
+	rootCtx, cancel := context.WithTimeout(ctx, riffRepoRootTimeout)
+	defer cancel()
+	session, err := s.tmux.ResolveWindowSession(rootCtx, server, windowID)
+	if err != nil || session == "" {
+		return machinePresetDir()
+	}
+	return s.groupPresetDir(rootCtx, server, session)
 }
 
 // handleServerAgentPreset sets or clears the @rk_srv_agent_preset server option.

@@ -266,12 +266,15 @@ func WriteGigScript(t *testing.T, dir string, rules []GigRule) string {
 	t.Helper()
 	log := filepath.Join(dir, "gig-calls.log")
 	var b strings.Builder
-	b.WriteString("#!/bin/sh\nline=''\nIFS= read -r line || true\n")
-	b.WriteString("{\n  echo '--CALL--'\n  for a in \"$@\"; do printf 'A:%s\\n' \"$a\"; done\n  printf 'CWD:%s\\n' \"$(pwd)\"\n  printf 'I:%s\\n' \"$line\"\n")
+	// One printf per call: concurrent invocations append whole blocks, never
+	// interleaved lines.
+	b.WriteString("#!/bin/sh\nline=''\nIFS= read -r line || true\nnl='\n'\n")
+	b.WriteString("blk=\"--CALL--$nl\"\nfor a in \"$@\"; do blk=\"${blk}A:$a$nl\"; done\n")
+	b.WriteString("blk=\"${blk}CWD:$(pwd)$nl\"\nblk=\"${blk}I:$line$nl\"\n")
 	for _, name := range gigRecordedEnv {
-		b.WriteString("  [ -n \"${" + name + "+x}\" ] && printf 'E:" + name + "=%s\\n' \"$" + name + "\"\n")
+		b.WriteString("[ -n \"${" + name + "+x}\" ] && blk=\"${blk}E:" + name + "=$" + name + "$nl\"\n")
 	}
-	b.WriteString("} >> " + shQuote(log) + "\n")
+	b.WriteString("printf '%s' \"$blk\" >> " + shQuote(log) + "\n")
 	b.WriteString("case \"$*\" in\n")
 	for _, r := range rules {
 		b.WriteString("  " + shQuote(r.Match) + "*)\n")
