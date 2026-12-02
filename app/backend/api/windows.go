@@ -554,33 +554,6 @@ func validateWindowOption(key string, value *string, fam tmux.WebTabFamily, appe
 				return expandErr
 			}
 		}
-	case optKeyMarker:
-		// Left-gutter marker: a `<mode>[:<stage>]` token (manual/auto/blocked ×
-		// 1/2/3, bare mode = stage 1). An empty string is valid and treated as
-		// unset below (mirroring @rk_win_lens).
-		if _, err := validate.ParseMarker(*value); err != nil {
-			return err.Error()
-		}
-	case optKeyRole:
-		// Orchestration role: "operator" (or empty to clear). An empty string
-		// is valid and treated as unset below (mirroring @rk_win_marker).
-		if _, err := validate.ParseRole(*value); err != nil {
-			return err.Error()
-		}
-	case optKeyFlair:
-		// Per-row flair decoration: one of nyan/naruto/onepiece (or empty to
-		// clear). An empty string is valid and treated as unset below
-		// (mirroring @rk_win_marker).
-		if _, err := validate.ParseFlair(*value); err != nil {
-			return err.Error()
-		}
-	case optKeyOwner:
-		// Operator-ownership trail: "operator" (or empty to clear). An empty
-		// string is valid and treated as unset below (mirroring
-		// @rk_win_marker).
-		if _, err := validate.ParseOwner(*value); err != nil {
-			return err.Error()
-		}
 	case optKeyNote:
 		// Free-text one-line status note: trimmed, length-capped, and free of
 		// control characters (the shared rule — tabs/newlines would corrupt the
@@ -594,30 +567,44 @@ func validateWindowOption(key string, value *string, fam tmux.WebTabFamily, appe
 	return ""
 }
 
-// closedSetOp builds the typed op for a closed-set window option (marker, role,
-// flair, owner) from its raw request value. isClosed reports whether key is one
-// of the four; ok is false when the value does not parse. A nil or empty value
-// parses to the None value, which the typed constructors turn into an unset.
-func closedSetOp(key string, value *string) (op tmux.WindowOptionOp, isClosed, ok bool) {
+// parseClosedSetOp parses a closed-set window option (marker, role, flair,
+// owner) from its raw request value into the typed op that writes it. isClosed
+// reports whether key is one of the four; errMsg is the 400 message when the
+// value does not parse. A nil or empty value parses to the None value, which the
+// typed constructors turn into an unset. Validation runs this once per key and
+// buildWindowOptionOps consumes the result — nothing re-parses.
+func parseClosedSetOp(key string, value *string) (op tmux.WindowOptionOp, isClosed bool, errMsg string) {
 	raw := ""
 	if value != nil {
 		raw = *value
 	}
 	switch key {
 	case optKeyMarker:
+		// `<mode>[:<stage>]` (manual/auto/blocked × 1/2/3, bare mode = stage 1);
+		// empty clears.
 		m, err := validate.ParseMarker(raw)
-		return tmux.MarkerOp(m), true, err == nil
+		return tmux.MarkerOp(m), true, errText(err)
 	case optKeyRole:
+		// "operator" or empty to clear.
 		r, err := validate.ParseRole(raw)
-		return tmux.RoleOp(r), true, err == nil
+		return tmux.RoleOp(r), true, errText(err)
 	case optKeyFlair:
+		// One of the flair tokens or empty to clear.
 		f, err := validate.ParseFlair(raw)
-		return tmux.FlairOp(f), true, err == nil
+		return tmux.FlairOp(f), true, errText(err)
 	case optKeyOwner:
+		// Operator-ownership trail: "operator" or empty to clear.
 		o, err := validate.ParseOwner(raw)
-		return tmux.OwnerOp(o), true, err == nil
+		return tmux.OwnerOp(o), true, errText(err)
 	}
-	return tmux.WindowOptionOp{}, false, false
+	return tmux.WindowOptionOp{}, false, ""
+}
+
+func errText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
 }
 
 // buildWindowOptionOps turns a validated batch into the chained SetWindowOptions
@@ -626,7 +613,8 @@ func closedSetOp(key string, value *string) (op tmux.WindowOptionOp, isClosed, o
 // unsets for the clearable keys; @rk_win_note is epoch-stamped at write time;
 // @rk_win_code_root is stored tilde-expanded. armActive prepends the compat
 // shim's @rk_win_web_active=1 (a legacy URL write onto an empty family).
-func buildWindowOptionOps(options map[string]*string, armActive bool) (ops []tmux.WindowOptionOp, removeSlots []int, roleSet, roleClear bool) {
+// closedOps carries the typed ops parsed for the closed-set keys.
+func buildWindowOptionOps(options map[string]*string, closedOps map[string]tmux.WindowOptionOp, armActive bool) (ops []tmux.WindowOptionOp, removeSlots []int, roleSet, roleClear bool) {
 	if armActive {
 		one := "1"
 		ops = append(ops, tmux.WindowOptionOp{Key: optKeyWebActive, Value: &one})
@@ -637,15 +625,9 @@ func buildWindowOptionOps(options map[string]*string, armActive bool) (ops []tmu
 			continue
 		}
 		op := tmux.WindowOptionOp{Key: key, Value: value}
-		// The closed-set keys (marker, role, flair, owner) are built from a
-		// parsed typed value; the typed constructors map the empty value to an
-		// unset.
-		if typed, isClosed, ok := closedSetOp(key, value); isClosed {
-			if !ok {
-				// validateWindowOption rejected this value upstream; never write
-				// an unparsed value.
-				continue
-			}
+		// The closed-set keys (marker, role, flair, owner) were parsed during
+		// validation; their typed ops map the empty value to an unset.
+		if typed, ok := closedOps[key]; ok {
 			op = typed
 		}
 		// An empty string means unset for @rk_win_layout (revert to the
@@ -767,7 +749,16 @@ func (s *Server) handleWindowOptions(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
+	closedOps := map[string]tmux.WindowOptionOp{}
 	for key, value := range options {
+		if op, isClosed, errMsg := parseClosedSetOp(key, value); isClosed {
+			if errMsg != "" {
+				writeError(w, http.StatusBadRequest, errMsg)
+				return
+			}
+			closedOps[key] = op
+			continue
+		}
 		if errMsg := validateWindowOption(key, value, fam, appending); errMsg != "" {
 			writeError(w, http.StatusBadRequest, errMsg)
 			return
@@ -800,7 +791,7 @@ func (s *Server) handleWindowOptions(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	ops, removeSlots, roleSet, roleClear := buildWindowOptionOps(options, armActive)
+	ops, removeSlots, roleSet, roleClear := buildWindowOptionOps(options, closedOps, armActive)
 
 	if len(ops) == 0 && len(removeSlots) == 0 {
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})

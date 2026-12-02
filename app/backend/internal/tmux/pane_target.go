@@ -154,7 +154,7 @@ func parsePaneFacts(raw string) PaneFacts {
 		stateRaw = strings.TrimSpace(parts[2])
 	}
 	state, epoch, pid := parseAgentState(stateRaw)
-	if state == "" {
+	if state == AgentStateUnknown {
 		return facts
 	}
 	// The same reconcile the sessions path applies (parsePanes) — one shared
@@ -351,11 +351,11 @@ func SelectAgentPane(panes []PaneInfo) string {
 	for _, p := range panes {
 		if p.IsActive {
 			activeID = p.PaneID
-			if p.AgentState != "" {
+			if p.AgentState != AgentStateUnknown {
 				return p.PaneID
 			}
 		}
-		if firstStateID == "" && p.AgentState != "" {
+		if firstStateID == "" && p.AgentState != AgentStateUnknown {
 			firstStateID = p.PaneID
 		}
 	}

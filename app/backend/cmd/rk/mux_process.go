@@ -155,7 +155,7 @@ func runMuxProcess(cmd *cobra.Command, target string) error {
 	agentPID := 0
 	if facts, ferr := muxProcessFactsFn(ctx, paneID, server); ferr != nil {
 		sink.Notef("warning: agent-state read failed (%v) — comm heuristics only\n", ferr)
-	} else if facts.AgentState != "" {
+	} else if facts.AgentState != tmux.AgentStateUnknown {
 		agentPID = facts.AgentPID
 	}
 

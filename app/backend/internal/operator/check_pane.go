@@ -148,7 +148,7 @@ func resolveExited(ctx context.Context, items []TrackedItem, panes map[string]pa
 		if !ok || exited[id] || !tmux.IsShellCommand(row.Command) {
 			continue
 		}
-		if (row.AgentState == "" || row.AgentPID == 0) && row.PanePID > 0 && !agentAliveFn(ctx, row.PanePID, row.AgentPID) {
+		if (row.AgentState == tmux.AgentStateUnknown || row.AgentPID == 0) && row.PanePID > 0 && !agentAliveFn(ctx, row.PanePID, row.AgentPID) {
 			exited[id] = true
 		}
 	}
@@ -369,7 +369,7 @@ func trackStage(it *TrackedItem, row paneRow, nowStr string) (CheckDelta, bool) 
 func trackAgent(it *TrackedItem, row paneRow, panes map[string]paneRow, now time.Time, ignoreFloor bool) []condDelta {
 	prev := scopeString(it.Scope, "agent")
 	it.Scope["agent"] = nil
-	if row.AgentState != "" {
+	if row.AgentState != tmux.AgentStateUnknown {
 		it.Scope["agent"] = row.AgentState.String()
 	}
 	var key, agedKey string

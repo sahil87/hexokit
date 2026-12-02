@@ -109,7 +109,7 @@ func GatherFacts(ctx context.Context, server string, entries []Entry, seam TmuxS
 	states := map[string]string{}
 	for _, wf := range windows {
 		for _, p := range wf.window.Panes {
-			if p.AgentState != "" {
+			if p.AgentState != tmux.AgentStateUnknown {
 				states[p.PaneID] = p.AgentState.String()
 			}
 		}

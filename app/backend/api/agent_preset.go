@@ -59,7 +59,7 @@ func (s *Server) groupPresetDir(ctx context.Context, server, session string) str
 // POST /api/sessions/{session}/agent-preset?server=<s> ← {"agent_preset": "codex-review"}
 // sets; null or "" clears.
 func (s *Server) handleSessionAgentPreset(w http.ResponseWriter, r *http.Request) {
-	s.handleSessionStringOption(w, r, sessionStringOption{
+	handleSessionStringOption(s, w, r, sessionStringOption[string]{
 		decode: func(r *http.Request) (*string, error) {
 			var body struct {
 				AgentPreset *string `json:"agent_preset"`
@@ -67,7 +67,7 @@ func (s *Server) handleSessionAgentPreset(w http.ResponseWriter, r *http.Request
 			err := json.NewDecoder(r.Body).Decode(&body)
 			return body.AgentPreset, err
 		},
-		validate: validateOptionalPresetName,
+		parse: func(value string) (string, string) { return value, validateOptionalPresetName(value) },
 		check: func(ctx context.Context, session, value, server string) (int, string) {
 			rootCtx, cancel := context.WithTimeout(ctx, riffRepoRootTimeout)
 			defer cancel()

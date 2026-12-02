@@ -2,8 +2,12 @@ package validate
 
 import (
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -602,28 +606,75 @@ func TestParseOwner(t *testing.T) {
 	}
 }
 
+// constValuesByType scans validate.go's const declarations and returns, per
+// declared type name, the string values of its constants — so the integrity test
+// reads the real const blocks instead of restating them.
+func constValuesByType(t *testing.T) map[string][]string {
+	t.Helper()
+	file, err := parser.ParseFile(token.NewFileSet(), "validate.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string][]string{}
+	for _, decl := range file.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok || gen.Tok != token.CONST {
+			continue
+		}
+		for _, spec := range gen.Specs {
+			vs := spec.(*ast.ValueSpec)
+			typ, ok := vs.Type.(*ast.Ident)
+			if !ok || len(vs.Values) != 1 {
+				continue
+			}
+			lit, ok := vs.Values[0].(*ast.BasicLit)
+			if !ok {
+				continue
+			}
+			val, err := strconv.Unquote(lit.Value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out[typ.Name] = append(out[typ.Name], val)
+		}
+	}
+	return out
+}
+
+// TestClosedSetConstantsMatchTokens pins each type's declared constants to its
+// ordered token slice by reading the const blocks themselves: a constant added
+// without a token (or a token without a constant) fails. The empty None value is
+// implied and stored-only values are named explicitly.
+func TestClosedSetConstantsMatchTokens(t *testing.T) {
+	consts := constValuesByType(t)
+	check := func(typ string, tokens []string, storedOnly ...string) {
+		t.Helper()
+		var declared []string
+		for _, v := range consts[typ] {
+			if v == "" || slices.Contains(storedOnly, v) {
+				continue
+			}
+			declared = append(declared, v)
+		}
+		if len(declared) == 0 {
+			t.Fatalf("%s: no constants found in validate.go", typ)
+		}
+		if !slices.Equal(declared, tokens) {
+			t.Errorf("%s: declared constants %v != token slice %v", typ, declared, tokens)
+		}
+	}
+	check("Marker", asStrings(markerTokens))
+	check("Role", asStrings(roleTokens), string(RoleOperatorRun))
+	check("Owner", asStrings(ownerTokens))
+	check("Flair", asStrings(flairTokens))
+}
+
 func asStrings[T ~string](vs []T) []string {
 	out := make([]string, len(vs))
 	for i, v := range vs {
 		out[i] = string(v)
 	}
 	return out
-}
-
-// TestClosedSetConstantsMatchTokens pins each type's exported constants to its
-// ordered token slice: no constant missing from the slice, no slice entry
-// without a constant.
-func TestClosedSetConstantsMatchTokens(t *testing.T) {
-	check := func(name string, consts, tokens []string) {
-		t.Helper()
-		if !slices.Equal(consts, tokens) {
-			t.Errorf("%s: constants %v != token slice %v", name, consts, tokens)
-		}
-	}
-	check("Marker", asStrings([]Marker{MarkerManual, MarkerManual1, MarkerManual2, MarkerManual3, MarkerAuto, MarkerAuto1, MarkerAuto2, MarkerAuto3, MarkerBlocked, MarkerBlocked1, MarkerBlocked2, MarkerBlocked3}), asStrings(markerTokens))
-	check("Role", asStrings([]Role{RoleOperator}), asStrings(roleTokens))
-	check("Owner", asStrings([]Owner{OwnerOperator}), asStrings(ownerTokens))
-	check("Flair", asStrings([]Flair{FlairRain, FlairScan, FlairNyan, FlairNaruto, FlairOnepiece, FlairPacman, FlairMatrix, FlairAquarium, FlairNemo, FlairRoadrunner, FlairInvaders, FlairCube, FlairWarp, FlairSpidey, FlairIronman, FlairNoon}), asStrings(flairTokens))
 }
 
 func TestValidateNoteText(t *testing.T) {

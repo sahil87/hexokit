@@ -367,6 +367,7 @@ func (e *Engine) Send(ctx context.Context, t Tmux, server, paneID, text string, 
 	case observationInconclusive:
 		return SubmitUnverified{}
 	case observationNonSubmission:
+		// Retried below the switch.
 	}
 	return e.retrySubmit(ctx, t, server, paneID, text, needle, collapsible, imageish, baseline)
 }

@@ -453,7 +453,7 @@ func rollupAgentState(panes []tmux.PaneInfo, nowUnix int64) (state tmux.AgentSta
 	best := -1
 	var bestEpoch int64
 	for _, p := range panes {
-		if p.AgentState == "" {
+		if p.AgentState == tmux.AgentStateUnknown {
 			continue
 		}
 		rank := agentStatePrecedence(p.AgentState)
@@ -468,8 +468,8 @@ func rollupAgentState(panes []tmux.PaneInfo, nowUnix int64) (state tmux.AgentSta
 			bestEpoch = p.AgentStateEpoch
 		}
 	}
-	if state == "" {
-		return "", ""
+	if state == tmux.AgentStateUnknown {
+		return tmux.AgentStateUnknown, ""
 	}
 	// Duration is emitted for any known state with epoch > 0 — active carries
 	// its age too, so a lost write on a live agent is not stale forever
@@ -520,7 +520,7 @@ func ResolveAgentContextPane(panes []tmux.PaneInfo) string {
 		if !tmux.ValidPaneID(pane.PaneID) {
 			continue
 		}
-		if pane.AgentState != "" {
+		if pane.AgentState != tmux.AgentStateUnknown {
 			if pane.IsActive {
 				return pane.PaneID
 			}

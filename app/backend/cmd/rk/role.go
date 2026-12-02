@@ -92,12 +92,6 @@ func runRole(cmd *cobra.Command, token string) error {
 	if !ok {
 		return fmt.Errorf("unknown role action %q: want operator|clear", token)
 	}
-	// Route the value through the closed-set parse before any tmux call — typed
-	// by construction here, but ParseRole is the single rule every writer
-	// shares.
-	if _, err := validate.ParseRole(value.String()); err != nil {
-		return err
-	}
 
 	pane := os.Getenv("TMUX_PANE")
 	if pane == "" {

@@ -967,14 +967,11 @@ func normalizeFlairValue(value string) (string, bool) {
 	return "", false
 }
 
-// validateFlairValue adapts validate.ParseFlair to the message-returning
-// validator signature the map-section registry takes: "" when valid, the
-// parse error text otherwise.
+// validateFlairValue adapts validate.FlairOrMessage to the message-only
+// validator signature the map-section registry takes.
 func validateFlairValue(value string) string {
-	if _, err := validate.ParseFlair(value); err != nil {
-		return err.Error()
-	}
-	return ""
+	_, msg := validate.FlairOrMessage(value)
+	return msg
 }
 
 // validateRiffPresetName is the name gate for the riff_presets section: the

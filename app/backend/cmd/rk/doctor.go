@@ -1356,6 +1356,7 @@ func agentHooksStatus(agent agentConfig, readFile func(string) ([]byte, error), 
 	case kindMarkerBlock:
 		return markerBlockHooksStatus(agent, readFile, stat)
 	case kindJSONHooksMerge:
+		// Classified by the JSON-hooks checker below the switch.
 	}
 	return jsonHooksStatus(agent, readFile, stat)
 }

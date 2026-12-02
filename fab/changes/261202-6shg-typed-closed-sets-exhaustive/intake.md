@@ -241,8 +241,10 @@ Rules:
   `active|waiting|idle` constants and unknown → empty
 - `run-kit/tmux-sessions`: (modify) window/session closed-set option values are typed and parsed at
   every boundary (only if this file documents the validators — check at hydrate)
+- `run-kit/architecture/overview`, `run-kit/api-and-sockets`, `run-kit/architecture/cli`, `run-kit/operator-actuation`, `run-kit/ui/visual-design`: (modify) replace references to the removed `Validate{Marker,Role,Flair,Owner}Value` / `{Marker,Role,Flair,Owner}Values` symbols with the typed `Parse*` API (found by review)
 - `run-kit/architecture/testing`: (modify) `//exhaustive:enforce` convention for closed sets that must
-  never be silently absorbed (alongside C1's lint-gate notes)
+  never be silently absorbed (alongside C1's lint-gate notes) — the directive is a marker; lint bites because the
+  switch is default-less, and the `internal/exhaustiveguard` go/ast test keeps enforced switches default-less
 
 ## Impact
 

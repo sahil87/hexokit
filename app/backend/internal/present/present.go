@@ -279,6 +279,7 @@ func (t Target) URL(server, root string, now func() int64) string {
 		}
 		return fmt.Sprintf("/proxy/%d%s", t.Port, pq)
 	case KindExternalURL:
+		// The verbatim URL is returned below the switch.
 	}
 	return t.Verbatim
 }

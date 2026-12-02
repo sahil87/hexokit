@@ -55,9 +55,10 @@ JSON encoding of every affected struct SHALL be byte-identical (named string typ
 ### Lint: strict exhaustiveness where it matters
 
 #### R8: Must-enforce switches
-The three `cmd/rk` Ensure*Outcome switches (`code_server.go:397` over `daemon.EnsureOutcome`, `gui.go:421` over `daemon.GUIEnsureOutcome`, `openai_mcp.go:142` over `daemon.OpenAIMCPEnsureOutcome`) and every switch over a C2 type (`Marker`, `Role`, `Owner`, `Flair`, `AgentState`) SHALL have no `default`, list every enum value explicitly (each value keeping exactly its current behavior; a value impossible at that site gets an explicit case with a one-line comment why), and carry `//exhaustive:enforce` on the line directly above `switch`. The global `.golangci.yml` (`default-signifies-exhaustive: true`) SHALL NOT change.
+The three `cmd/rk` Ensure*Outcome switches (`code_server.go:397` over `daemon.EnsureOutcome`, `gui.go:421` over `daemon.GUIEnsureOutcome`, `openai_mcp.go:142` over `daemon.OpenAIMCPEnsureOutcome`) and every switch over a C2 type (`Marker`, `Role`, `Owner`, `Flair`, `AgentState`) SHALL have no `default`, list every enum value explicitly (each value keeping exactly its current behavior; a value impossible at that site gets an explicit case with a one-line comment why), and carry `//exhaustive:enforce` on the line directly above `switch`. Under this repo's config (`explicit-exhaustive-switch` off, `default-signifies-exhaustive: true`) the directive is NOT what makes lint fail — every enum switch is already checked and a `default` satisfies it even under the directive; the bite comes from the switch having no `default`. The directive is the marker that a switch must stay default-less, and R12 makes that marker mechanically enforced. The global `.golangci.yml` (`default-signifies-exhaustive: true`) SHALL NOT change.
 
-- **GIVEN** a new constant is added to `daemon.EnsureOutcome` **WHEN** `just lint` runs **THEN** it fails on `cmd/rk/code_server.go`
+- **GIVEN** a new constant is added to `daemon.EnsureOutcome` **WHEN** `just lint` runs **THEN** it fails on `cmd/rk/code_server.go` (because the switch is default-less)
+- **GIVEN** an enforced switch **WHEN** it has an empty case whose behavior is the post-switch code **THEN** that case carries a one-line comment saying so (code-review.md no-op-case rule)
 
 #### R9: Review the remaining default-only switches
 Each of the other 13 default-only switches (`api/terminals_da.go:105`, `cmd/rk/agent_setup.go:767,1739`, `cmd/rk/doctor.go:678,1351`, `cmd/rk/reaper.go:194`, `internal/inject/inject.go:363`, `internal/mcp/exec.go:104,129`, `internal/mcp/result.go:156`, `internal/mcp/schema.go:322`, `internal/present/present.go:261`, `internal/tmux/tmux.go:3776`) SHALL be classified as genuine catch-all (left alone) or must-not-absorb (made strict per R8). Each classification SHALL be recorded in this plan's `## Assumptions`.
@@ -65,14 +66,30 @@ Each of the other 13 default-only switches (`api/terminals_da.go:105`, `cmd/rk/a
 - **GIVEN** the 13 switches **WHEN** apply finishes **THEN** each has a recorded classification and the strict ones follow R8
 
 #### R10: Gates green
-`just lint` SHALL report `0 issues` and `cd app/backend && go test ./...` SHALL pass. The `//exhaustive:enforce` directive SHALL be verified to bite under `default-signifies-exhaustive: true` (temporarily add an enum constant, confirm lint fails, revert) and the result recorded in `## Notes`.
+`just lint` SHALL report `0 issues` and `cd app/backend && go test ./...` SHALL pass. `## Notes` SHALL record the measured mechanism accurately: adding an enum constant fails lint at every default-less switch over that enum (with or without the directive), and an `//exhaustive:enforce` switch that has a `default` passes `exhaustive` but fails the R12 guard.
 
 - **GIVEN** the finished change **WHEN** `just lint` and `go test ./...` run **THEN** both pass
+
+#### R12: Enforced switches cannot regain a `default`
+A mechanical check SHALL fail when any switch statement in `app/backend` (non-generated `.go` files, tests included) that is annotated `//exhaustive:enforce` contains a `default` clause. It SHALL be a Go test using `go/parser`/`go/ast` (directive = a `//exhaustive:enforce` comment ending on the line immediately above the `switch`, matching the linter's own placement), living in a small dedicated package (e.g. `app/backend/internal/exhaustiveguard`, `doc.go` + `guard_test.go`) so `go test ./...` and CI run it. Its failure message names `file:line` and says to remove the `default` and list the cases. It SHALL also report an `//exhaustive:enforce` comment that is not directly followed by a switch (a misplaced directive).
+
+- **GIVEN** an enforced switch with a `default:` **WHEN** `go test ./internal/exhaustiveguard` runs **THEN** it fails naming the file:line
+- **GIVEN** the finished tree **WHEN** the guard runs **THEN** it passes and has found at least the 3 Ensure*Outcome switches (assert a non-zero enforced-switch count so a broken walker cannot pass vacuously)
+
+#### R13: Review should-fix follow-through
+- `internal/tmux/legacy_options.go` migration rows for `@rk_marker`, `@rk_flair`, `@rk_role`, `@rk_session_flair` SHALL copy through a parsing `Transform` (marker via `NormalizeMarker`, flair via `ParseFlair`, role via the stored-role parse) so no rk path writes an unparsed value onto a closed-set key (R4 completeness); a value that does not parse is a Transform miss (existing seam semantics).
+- The flair "ParseFlair → message string" adapter SHALL exist once (shared by `api/sessions.go` and `internal/settings`), not twice.
+- `api/windows.go` SHALL thread the value parsed in validation into op-building (no re-parse; remove the dead `!ok → continue` arm); the redundant re-parses at `cmd/rk/role.go` and the session-flair set closure SHALL go.
+- Agent-state "unknown" comparisons SHALL use `tmux.AgentStateUnknown` rather than `""` (mux_capture, mux_panes, cron/facts, operator/check_pane, sessions, pane_target).
+- `TestClosedSetConstantsMatchTokens` SHALL be non-tautological: e.g. a default-less switch over each type in the test file (so `exhaustive` flags a constant missing from it) combined with the slice comparison, or a go/ast scan of the const block.
+- A `cmd/rk` test SHALL pin the empty-positional behavior of `rk tab mark|flair|owner ""` (unset op, no stdout) — the accepted CLI behavior change (Assumption 19).
+
+- **GIVEN** a legacy window carrying `@rk_marker=thick` **WHEN** the migration sweep runs **THEN** `@rk_win_marker` becomes `manual:3`
 
 ### Docs
 
 #### R11: Code-quality and review rules
-`fab/project/code-quality.md` § Principles SHALL gain: "**Go backend**: A new closed set is a named type with constants and a `Parse` function, never a bare string; setters take the type." `fab/project/code-review.md` § Project-Specific Review Rules SHALL gain: a switch over a closed set that must never be silently absorbed carries `//exhaustive:enforce` and no `default`; a raw conversion to a closed-set type (e.g. `validate.Marker(s)`) outside its defining package is a finding.
+`fab/project/code-quality.md` § Principles SHALL gain: "**Go backend**: A new closed set is a named type with constants and a `Parse` function, never a bare string; setters take the type." `fab/project/code-review.md` § Project-Specific Review Rules SHALL gain: a switch over a closed set that must never be silently absorbed carries `//exhaustive:enforce` and no `default` (the directive is a marker; the R12 guard test enforces the no-`default` part, and lint bites only because the switch is default-less); a raw conversion to a closed-set type (e.g. `validate.Marker(s)`) outside its defining package is a finding.
 
 - **GIVEN** the two files **WHEN** read **THEN** both rules are present
 
@@ -92,7 +109,7 @@ Each of the other 13 default-only switches (`api/terminals_da.go:105`, `cmd/rk/a
 
 #### Per-switch `//exhaustive:enforce` instead of a strict global rule
 **Decision**: Strictness is opt-in per switch for enums that must never be silently absorbed.
-**Why**: Rust-parity default (a `default` counts) avoids churning working catch-alls; the directive makes the important enums break the build on a new value.
+**Why**: Rust-parity default (a `default` counts) avoids churning working catch-alls. With every enum switch already checked, a default-less switch breaks lint on a new value; the `//exhaustive:enforce` directive marks the switches that must stay default-less, and a go/ast guard test fails if one regains a `default` (the directive alone does nothing under `default-signifies-exhaustive: true`).
 **Rejected**: `default-signifies-exhaustive: false` globally — would force rewriting genuine catch-alls.
 *Introduced by*: 261202-6shg-typed-closed-sets-exhaustive
 
@@ -123,60 +140,90 @@ Each of the other 13 default-only switches (`api/terminals_da.go:105`, `cmd/rk/a
 
 - [x] T013 [P] Add the closed-set principle to `fab/project/code-quality.md` § Principles and the enforce/raw-conversion review rule to `fab/project/code-review.md` § Project-Specific Review Rules <!-- R11 -->
 
+### Phase 5: Rework (review cycle 1)
+
+- [x] T014 Correct `## Notes` (enforce-bites line) to the measured mechanism per R10, and update `fab/project/code-review.md` / `code-quality.md` wording if it implies the directive alone bites <!-- R10 R11 -->
+- [x] T015 Add the enforced-switch guard: `app/backend/internal/exhaustiveguard/doc.go` + `guard_test.go` (go/ast walk of `app/backend` .go files; fail on `default` under `//exhaustive:enforce`; fail on a misplaced directive; assert enforced-switch count > 0); prove it fails by temporarily adding a `default` to one enforced switch, then revert; record in `## Notes` <!-- R12 -->
+- [x] T016 Add one-line comments to the empty cases in enforced switches: `cmd/rk/doctor.go` (`case kindJSONHooksMerge:` ~1358), `internal/inject/inject.go` (`case observationNonSubmission:` ~369), `internal/present/present.go` (`case KindExternalURL:` ~281), `cmd/rk/mux_send.go` (`case tmux.AgentStateIdle:` ~370) — or move the post-switch body into the case <!-- R8 -->
+- [x] T017 Parsing Transforms for the four closed-set rows in `app/backend/internal/tmux/legacy_options.go` + test (`@rk_marker=thick` → `manual:3`; unparseable flair → miss) <!-- R13 -->
+- [x] T018 Consolidate the flair message adapter (`api/sessions.go`, `internal/settings/settings.go`); thread parsed values in `api/windows.go` (drop re-parse + dead arm); drop redundant re-parses in `cmd/rk/role.go` and the session-flair set closure <!-- R13 -->
+- [x] T019 [P] Replace agent-state `""` unknown comparisons with `tmux.AgentStateUnknown` at the sites listed in R13 <!-- R13 -->
+- [x] T020 [P] Make `TestClosedSetConstantsMatchTokens` (`internal/validate/validate_test.go`) non-tautological; add the `cmd/rk` empty-positional test for `rk tab mark|flair|owner ""` <!-- R13 -->
+- [x] T021 Re-run gates: `just lint` → 0 issues; `cd app/backend && go test ./...` green <!-- R10 -->
+
 ## Execution Order
 
 - T001 blocks T002–T009 (every caller depends on the new types)
 - T003–T008 may proceed in any order after T001; T009 closes remaining compile errors
 - T010–T011 after T009 (switch files must compile); T012 last
+- Rework: T014–T020 any order; T021 last
 
 ## Acceptance
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `validate` exports `Marker`, `Role`, `Owner`, `Flair` with the listed constants (Marker flat, 12 + None; Role incl. `RoleOperatorRun`) and `String()`; constants⇔token-slice integrity tests pass
-- [ ] A-002 R2: `ParseMarker/ParseRole/ParseOwner/ParseFlair` exist with `(T, error)`; the four `Validate*Value` functions are gone; error text is byte-identical to the former messages
-- [ ] A-003 R3: `tmux.AgentState` is a named type used by `parseAgentState`, `PaneAgentState`, struct fields, `rollupAgentState`, and `api/operator.go`; no agent-state raw literals remain outside the constant block; other domains' literals untouched
-- [ ] A-004 R4: `SetSessionFlair` takes `validate.Flair`; `MarkerOp/RoleOp/FlairOp/OwnerOp` exist and every rk writer of the five closed-set options goes through them or the typed setter
-- [ ] A-005 R5: `NormalizeMarker` returns `validate.Marker`; typed `WindowInfo`/snapshot fields; tolerant reads parse
-- [ ] A-006 R7: `server_flairs` validates via `ParseFlair`
-- [ ] A-007 R8: the three Ensure*Outcome switches and all C2-type switches have `//exhaustive:enforce`, explicit cases, no `default`
-- [ ] A-008 R9: each of the 13 other default-only switches is classified in `## Assumptions`
-- [ ] A-009 R11: code-quality.md and code-review.md carry the new rules
+- [x] A-001 R1: `validate` exports `Marker`, `Role`, `Owner`, `Flair` with the listed constants (Marker flat, 12 + None; Role incl. `RoleOperatorRun`) and `String()`; constants⇔token-slice integrity tests pass
+- [x] A-002 R2: `ParseMarker/ParseRole/ParseOwner/ParseFlair` exist with `(T, error)`; the four `Validate*Value` functions are gone; error text is byte-identical to the former messages
+- [x] A-003 R3: `tmux.AgentState` is a named type used by `parseAgentState`, `PaneAgentState`, struct fields, `rollupAgentState`, and `api/operator.go`; no agent-state raw literals remain outside the constant block; other domains' literals untouched
+- [x] A-004 R4: `SetSessionFlair` takes `validate.Flair`; `MarkerOp/RoleOp/FlairOp/OwnerOp` exist and every rk writer of the five closed-set options goes through them or the typed setter — caveat: `MigrateLegacyOptions` rows (`internal/tmux/legacy_options.go:75-80`) still copy legacy-named values raw onto these keys (see review should-fix)
+- [x] A-005 R5: `NormalizeMarker` returns `validate.Marker`; typed `WindowInfo`/snapshot fields; tolerant reads parse
+- [x] A-006 R7: `server_flairs` validates via `ParseFlair`
+- [x] A-007 R8: the three Ensure*Outcome switches and all C2-type switches have `//exhaustive:enforce`, explicit cases, no `default`
+- [x] A-008 R9: each of the 13 other default-only switches is classified in `## Assumptions`
+- [x] A-009 R11: code-quality.md and code-review.md carry the new rules
 
 ### Behavioral Correctness
 
-- [ ] A-010 R6: JSON wire shape, HTTP error text/status, CLI output/exit codes and stored tmux values are unchanged — existing api/cmd tests pass with no expected-string edits
-- [ ] A-011 R8: each exploded `default` preserves the prior per-value behavior (same message/action per outcome)
+- [x] A-010 R6: JSON wire shape, HTTP error text/status, CLI output/exit codes and stored tmux values are unchanged — existing api/cmd tests pass with no expected-string edits — api/cmd test diffs are type-signature only, no expected-string edits; documented deviations A18 (restore drops unparseable values) and A19 (`rk tab mark/flair/owner ""` unsets, prints nothing) judged acceptable
+- [x] A-011 R8: each exploded `default` preserves the prior per-value behavior (same message/action per outcome)
 
 ### Scenario Coverage
 
-- [ ] A-012 R5: tests cover all 8 legacy markers mapping forward and unknown → `MarkerNone`; role read accepts `operator-run`
-- [ ] A-013 R3: tests cover typed `parseAgentState` incl. unknown → `AgentStateUnknown`
-- [ ] A-014 R4: typed op constructors produce `Value == nil` for the None value (test)
+- [x] A-012 R5: tests cover all 8 legacy markers mapping forward and unknown → `MarkerNone`; role read accepts `operator-run`
+- [x] A-013 R3: tests cover typed `parseAgentState` incl. unknown → `AgentStateUnknown`
+- [x] A-014 R4: typed op constructors produce `Value == nil` for the None value (test)
 
 ### Edge Cases & Error Handling
 
-- [ ] A-015 R2: `""` parses to None with nil error for every type; `ParseRole("operator-run")` errors
+- [x] A-015 R2: `""` parses to None with nil error for every type; `ParseRole("operator-run")` errors
 
 ### Verification
 
-- [ ] A-016 R10: `just lint` reports `0 issues`; `go test ./...` passes; the enforce-bites check is recorded in `## Notes`
+- [ ] A-016 R10: `just lint` reports `0 issues`; `go test ./...` passes; the enforce-bites check is recorded in `## Notes` — NOT MET: `just lint` 0 issues and `go test ./...` 54/54 ok, but the recorded enforce-bites check does not show the directive bites. A scratch probe under this repo's `.golangci.yml` shows `//exhaustive:enforce` is a no-op here: an enforced switch WITH a `default` passes lint, and a plain default-less switch with no directive already fails (the note's own `api/codeserver.go:33` hit is such a switch). The bite comes from removing `default`, not from the directive
+
+### Rework (cycle 1)
+
+- [ ] A-022 R12: `internal/exhaustiveguard` guard test exists, fails on a `default` under `//exhaustive:enforce` (demonstrated and recorded), reports misplaced directives, asserts a non-zero enforced count, and passes on the tree
+- [ ] A-023 R8: every empty case in an enforced switch carries a one-line comment (or the body moved into the case)
+- [ ] A-024 R13: legacy migration rows for the four closed-set keys parse via Transform; test covers a legacy marker mapping forward
+- [ ] A-025 R13: one flair message adapter; windows.go threads parsed values (no re-parse/dead arm); role.go and session-flair re-parses removed
+- [ ] A-026 R13: agent-state unknown comparisons use `tmux.AgentStateUnknown`
+- [ ] A-027 R13: constants⇔tokens test is non-tautological; empty-positional CLI test pins Assumption 19
+- [ ] A-028 R10: `## Notes` states the measured mechanism (no claim that the directive alone bites)
 
 ### Code Quality
 
-- [ ] A-017 Pattern consistency: New code follows naming and structural patterns of surrounding code
-- [ ] A-018 No unnecessary duplication: Existing utilities (`closedSet`, `validateClosedSet`) reused rather than reimplemented
-- [ ] A-019 No magic strings: closed-set and agent-state values referenced via constants outside their defining blocks
-- [ ] A-020 Comment discipline: no narration or change-id citations in new comments; impossible-case comments state the constraint
-- [ ] A-021 All tmux interaction stays in `internal/tmux` (no inline set-option construction elsewhere)
+- [x] A-017 Pattern consistency: New code follows naming and structural patterns of surrounding code
+- [x] A-018 No unnecessary duplication: Existing utilities (`closedSet`, `validateClosedSet`) reused rather than reimplemented
+- [x] A-019 No magic strings: closed-set and agent-state values referenced via constants outside their defining blocks
+- [x] A-020 Comment discipline: no narration or change-id citations in new comments; impossible-case comments state the constraint — caveat: four fall-through cases in enforced switches carry no comment (see review should-fix)
+- [x] A-021 All tmux interaction stays in `internal/tmux` (no inline set-option construction elsewhere)
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
-- Enforce-bites check (R10): with `default-signifies-exhaustive: true` unchanged, a temporary `EnsureBiteProbe` constant appended to `daemon.EnsureOutcome` made `just lint` fail with `missing cases in expression switch: daemon.EnsureBiteProbe (exhaustive)` at `cmd/rk/code_server.go:399` (the enforced restart switch) and `cmd/rk/code_server.go:377` (start switch, default-less), plus `api/codeserver.go:33` (3 issues total); the constant was reverted and `just lint` is back to `0 issues`. A strict-config sweep (`default-signifies-exhaustive: false`, scratch config) lists exactly the 16 intake switches before this change; after it only the 3 genuine catch-alls (rows 4, 9, 13) rely on `default`.
-- Gates at apply end: `just lint` → `0 issues`; `cd app/backend && go test ./...` → all 54 packages `ok`. `app/backend/.golangci.yml` unchanged.
+- Measured enforcement mechanism (R10, corrected in rework): `exhaustive` checks every enum switch already, and under `default-signifies-exhaustive: true` a `default` satisfies it whether or not the switch carries `//exhaustive:enforce` — the directive alone changes nothing. With a temporary `EnsureBiteProbe` constant appended to `daemon.EnsureOutcome`, `just lint` failed with `missing cases in expression switch: daemon.EnsureBiteProbe (exhaustive)` at `cmd/rk/code_server.go:399` (restart switch), `cmd/rk/code_server.go:377` (start switch) and `api/codeserver.go:33` (3 issues) — every one a default-less switch. The bite is the absence of `default`; the directive marks the switches that must stay that way.
+- Guard demonstration (R12): adding a temporary `default:` to the enforced switch in `cmd/rk/gui.go` left `just lint`/golangci-lint at `0 issues`, but `go test ./internal/exhaustiveguard` failed with `…/cmd/rk/gui.go:422:2: //exhaustive:enforce switch has a default clause (…/gui.go:438:2) — remove the default and list the cases explicitly`; reverted, guard green again. The guard's own fixture test (`TestScanDetects`) also pins the misplaced-directive and type-switch cases, and the tree scan asserts at least 3 enforced switches.
+- Gates at apply end (after rework): `just lint` → `0 issues`; `cd app/backend && go test ./...` → all 55 packages `ok` (54 plus `internal/exhaustiveguard`). `app/backend/.golangci.yml` unchanged.
+
+## Deletion Candidates
+
+- `app/backend/internal/tmux/tmux.go:118` `tmux.RoleOperatorRun` — now just an alias of `validate.RoleOperatorRun`; its two external uses (`internal/snapshot/snapshot.go:181,273`) and the tmux-internal users could reference the validate constant directly
+- `app/backend/api/windows.go:644-648` `!ok → continue` arm of `closedSetOp` — unreachable because `validateWindowOption` already rejected unparseable values; threading the parsed value from validation into op-building (as the intake suggested) would remove both the second parse and this dead arm
+- `app/backend/cmd/rk/role.go:95-100` `validate.ParseRole(value.String())` check — `value` is already a typed `validate.Role` from `roleActions`, so the error branch can never fire
+- `app/backend/api/sessions.go:204-211` re-parse inside the session-flair `set` closure — the handler has already run `validate`, so the error arm is unreachable (the comment says so)
 
 ## Assumptions
 
@@ -202,5 +249,6 @@ Each of the other 13 default-only switches (`api/terminals_da.go:105`, `cmd/rk/a
 | 18 | Confident | Snapshot restore re-parses captured closed-set values; unparseable flair/role/owner are dropped, legacy markers still normalize, restore still never unsets | The snapshot file is untrusted disk input and R4 forbids writing unparsed values; previously such values were written raw | S:60 R:80 A:70 D:60 |
 | 19 | Confident | `rk tab mark/flair/owner ""` (an explicitly empty positional) now unsets the option and prints nothing instead of setting `""` and printing an empty line | R4 maps the None value to an unset op; stored option reads are identical (both read empty) and no test covers the empty positional | S:55 R:80 A:70 D:60 |
 | 20 | Confident | `internal/inject` keeps a `string` state reader (`ReadyOpts.State`); the riff/cmd callers adapt `tmux.PaneAgentState` with `.String()` | inject deliberately does not import the tmux state layer and only tests for non-empty | S:70 R:85 A:80 D:70 |
+| 21 | Confident | The existing sweep test seed `@rk_marker=solid` now expects `@rk_win_marker=manual:1` (previously `solid`) | R13 requires the marker migration row to parse via `NormalizeMarker`, so the legacy flat token maps forward; the old expectation encoded the unparsed copy this requirement removes | S:75 R:85 A:80 D:70 |
 
-20 assumptions (8 certain, 12 confident, 0 tentative).
+21 assumptions (8 certain, 13 confident, 0 tentative).

@@ -368,6 +368,7 @@ func runMuxSend(cmd *cobra.Command, args []string) error {
 				sink.Notef("warning: pane %s has no readable agent state — sending ungated\n", paneID)
 			}
 		case tmux.AgentStateIdle:
+			// Idle sends without a gate message.
 		case tmux.AgentStateWaiting:
 			if !muxSendAnswerFlag {
 				return failHint(fmt.Errorf("refusing to send to pane %s: agent is waiting (use --answer if this send is the answer it waits for)", paneID), sendHintWaitingRefusal)

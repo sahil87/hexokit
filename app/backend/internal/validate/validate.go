@@ -432,6 +432,17 @@ func ParseFlair(s string) (Flair, error) {
 	return parseClosedSet(s, "Flair", flairTokens)
 }
 
+// FlairOrMessage is ParseFlair in the (value, message) shape the settings
+// registry and the session-option handler take: the message is "" when s parses,
+// else the parse error text. The one adapter shared by both.
+func FlairOrMessage(s string) (Flair, string) {
+	f, err := ParseFlair(s)
+	if err != nil {
+		return FlairNone, err.Error()
+	}
+	return f, ""
+}
+
 // ParseOwner parses a raw @rk_win_owner value: ""/operator.
 func ParseOwner(s string) (Owner, error) {
 	return parseClosedSet(s, "Owner", ownerTokens)
