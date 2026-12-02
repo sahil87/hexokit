@@ -1,0 +1,7 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-02T08:48:23Z"}
+{"args":"Execute step H5 (Spike: boot-time autostart on macOS (LaunchDaemon)) of the plan at /Users/sahil/code/sahil87/hexokit/fab/plans/sahil/26-12-02-install-and-autostart-fixes.md. Read the whole plan first (Decisions and Rules bind you), then implement only the H5 Brief.","cmd":"fab-new","event":"command","ts":"2026-12-02T08:48:23Z"}
+{"delta":"+0.0","event":"confidence","score":4.1,"trigger":"calc-score","ts":"2026-12-02T08:49:41Z"}
+{"delta":"+0.2","event":"confidence","score":4.3,"trigger":"calc-score","ts":"2026-12-02T08:53:11Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-02T08:53:26Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-02T08:53:39Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-02T09:25:36Z"}

@@ -87,7 +87,7 @@ The CLI, doctor, API, and Host system-card status surfaces are read-only. Deskto
 
 ## macOS (launchd)
 
-`internal/daemon/autostart/launchd.go` registers for `darwin`. It is a per-user **LaunchAgent** in the `gui/<uid>` domain, so `starts_at` is always `login`: a boot-time LaunchDaemon would run as root.
+`internal/daemon/autostart/launchd.go` registers for `darwin`. It is a per-user **LaunchAgent** in the `gui/<uid>` domain, so `starts_at` is always `login`. A boot-time LaunchDaemon with `UserName` does start the daemon as the user with nobody logged in, but the daemon and its agents never get the user's login keychain, even after a later GUI login, so macOS stays login-only ([spike](../../wiki/macos-boot-autostart-spike.md)).
 
 - **Identity**: label `ai.shll.hexokit.daemon`; plist `~/Library/LaunchAgents/ai.shll.hexokit.daemon.plist`; service target `gui/<uid>/ai.shll.hexokit.daemon`.
 - **Plist**: the `ManagedMarker` comment; `ProgramArguments = [<login shell>, -lc, StartScript(rkPath, launchdInjectedEnv)]`, which strips `XPC_SERVICE_NAME`, `XPC_FLAGS` and `OSLogRateLimit` (launchd sets them in every agent; unstripped they reach the tmux server's global environment and every agent, and `OSLogRateLimit` throttles their logging); `RunAtLoad` and `AbandonProcessGroup` true; **no `KeepAlive`**; stdout and stderr go to `<state home>/logs/autostart.log` (`apphome.LogsDir()`). It is rendered by hand with `encoding/xml` text escaping, so the output is byte-stable and `stale` is a plain byte comparison.
