@@ -7,7 +7,7 @@ export const AUTOSTART_ON_COMMAND = "rk daemon autostart on";
 export const AUTOSTART_OFF_COMMAND = "rk daemon autostart off";
 
 function autostartSublabel(platform: string | undefined): string {
-  const base = "Read-only here — run a command below in a terminal on this host.";
+  const base = "Read-only here — run a command below in a terminal on the machine running HexoKit.";
   switch (platform) {
     case "linux":
       return `${base} On starts the daemon at boot and enables lingering for your user (it may ask for your sudo password). Off removes the registration and leaves lingering and the running daemon alone.`;
