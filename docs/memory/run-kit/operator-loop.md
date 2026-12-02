@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "The operator loop runner (`internal/operatorloop`) behind the cron `run: operator-loop` entry: decision order (busy gate → `operator.Check` → run), the run window, run and check records, the `rk operator run-exec` wrapper (mechanical pass, judgment set with answered filter and quiet-streak suppression, brief, run-end update, failure notes, in-run `rk notify` dedupe), transcription, the Activity read view, launcher resolution, restart survival."
+description: "The operator loop runner behind cron's `run: operator-loop` entry. Covers the probe gate, run and check records, the mechanical pass, actionable PR transitions, the answered filter and quiet streaks, brief and launcher, failure handling, notification dedupe, Activity and restart survival."
 ---
 # Operator Loop
 
@@ -63,7 +63,9 @@ A run counts as in flight — for the runner's busy gate, the evaluator's `RunIn
 
 ### Requirement: Run records, brief, and log
 
-Per run, under `<state home>/operator/runs/<slug>/` (dir 0700, files 0600; `<slug>` is the operator state-file slug for S), up to three files exist: `<run-id>.json` (the record), `<run-id>.brief.md` (the rendered brief, present only for a run that reached a model), and `<run-id>.log` (the wrapper's header line and tee'd launcher output, plus the self-log records of every `rk` the run invokes — § The `rk operator run-exec` wrapper). The run id is `YYYYMMDDTHHMMSS-xxxx` (UTC time, four random `[a-z0-9]`), so ids sort chronologically. The record is `{id, server, entry, fired_at, reason, changed, changes, pass, judgment, suppressed, window, started_at, ended_at, exit_code, outcome, lost, transcript, logged}` with RFC3339 UTC timestamps and zero values omitted; `changed` is the item ids and `changes` is `[{id, reasons}]` with the check's reason strings; `pass` is `{actions, escalations, busy, error}` from the mechanical phase; `judgment` is `[{id, reasons}]` — the item set and reasons the run's brief was rendered for — and `suppressed` is `[{id, kind, reason, quiet}]`, the reasons the judgment set dropped because their kind had gone quiet on the item (`quiet` is the streak count that tripped it); both are written by the mechanical phase and omitted when empty; `exit_code` is a pointer so a real `0` is recorded and "not exited" stays absent; `lost` is the reason a run never produced an exit status; `reason` is the fire's reason (`schedule`, `wake`, or `trigger:<why>` — [cron](/run-kit/cron.md) § Operator Loop Entry), and a record without one reads as a `schedule` fire. The `transcript` field is never populated for headless runs — the launcher is provider-opaque and nothing in the exit contract carries a session reference — and exists, with its API and UI plumbing, for a launcher that reports one.
+Per run, under `<state home>/operator/runs/<slug>/` (dir 0700, files 0600; `<slug>` is the operator state-file slug for S), up to three files exist: `<run-id>.json` (the record), `<run-id>.brief.md` (the rendered brief, present only for a run that reached a model), and `<run-id>.log` (the wrapper's header line and tee'd launcher output, plus the self-log records of every `rk` the run invokes — § The `rk operator run-exec` wrapper). The run id is `YYYYMMDDTHHMMSS-xxxx` (UTC time, four random `[a-z0-9]`), so ids sort chronologically. The record is `{id, server, entry, fired_at, reason, changed, changes, pass, judgment, suppressed, window, started_at, ended_at, exit_code, outcome, lost, transcript, logged}` with RFC3339 UTC timestamps and zero values omitted; `changed` is the item ids and `changes` holds one entry per item with `id` and the check's rendered `reasons`; `pass` is `{actions, escalations, busy, error}` from the mechanical phase; `judgment` is `[{id, reasons}]` — the item set and reasons the run's brief was rendered for — and `suppressed` is `[{id, kind, reason, quiet}]`, the reasons the judgment set dropped because their kind had gone quiet on the item (`quiet` is the streak count that tripped it); both are written by the mechanical phase and omitted when empty; `exit_code` is a pointer so a real `0` is recorded and "not exited" stays absent; `lost` is the reason a run never produced an exit status; `reason` is the fire's reason (`schedule`, `wake`, or `trigger:<why>` — [cron](/run-kit/cron.md) § Operator Loop Entry), and a record without one reads as a `schedule` fire. The `transcript` field is never populated for headless runs — the launcher is provider-opaque and nothing in the exit contract carries a session reference — and exists, with its API and UI plumbing, for a launcher that reports one.
+
+A `changes[]` entry with a `changed` delta carries its optional `fields` map of `{from, to}` pairs and an explicit `first` boolean copied from the delta. The reason reads `changed <sorted field names>`. An example is `changed mergeable` with `fields.mergeable` of `{"from":"MERGEABLE","to":"CONFLICTING"}`.
 
 - The record is written atomically (`fsatomic`) BEFORE the window is created: durable before acknowledged. The brief file is written by the wrapper, after the pass.
 - Path resolution uses one tmux socket-path query and fails when the socket path is unknown, with no fallback to the `default` slug, so a transient query failure cannot move run files, failure notes, or seeding onto another server's files. Server names and run ids are validated before they reach any path or tmux argv; the slug is checked as a path component.
@@ -107,13 +109,32 @@ The operator's work SHALL be readable as one row per fire, newest first, joined 
 6. On a non-zero exit or no outcome line: append `run failed: exit <n> — <≤200-byte whitespace-collapsed log tail>` with `--by run` to each `changed` item still in the ledger (removed items are skipped silently, one failure never stops the rest), and — once per failure streak — send a fail-silent push titled `operator run failed` (best-effort — a push error never changes the run's recorded end). The note is written on every failure; the push is sent only when the newest own line of the run's loop entry in the server's cron log is not itself a failure (`cron.IsLoopFailureOutcome`). The wrapper reads that log read-only through a test seam — the current run's own line is not in it yet (the tick writes it at transcription, and the evaluator suppresses the loop entry while a run window lives), so the newest own line is the preceding fire's — and an empty or unreadable log counts as no streak, so a failure fails toward notifying.
 7. Record the **run-end update** when the run was clean (below), then `ended_at`, `exit_code`, and `outcome`.
 
-**Mechanical phase.** The phase reads the record, runs the pass, loads the ledger fresh and computes the judgment set from the record's `changes`, the pass result and the ledger. It records `pass` before deciding. Any other failure of the phase — a record read, the ledger load, the brief write, the record update, or building the production Env — records the run end (non-zero exit code, empty outcome) and takes the same failure path as a failed launcher (`run failed` note on each changed item plus the once-per-streak push); the start was already recorded.
+**Mechanical phase.** The phase reads the record, runs the pass, loads the ledger fresh and computes the judgment set from the record’s `changes`, the pass result, the ledger and the engine queue. It records `pass` before deciding. Any other failure of the phase — a record read, the ledger load, the brief write, the record update, or building the production Env — records the run end (non-zero exit code, empty outcome) and takes the same failure path as a failed launcher (`run failed` note on each changed item plus the once-per-streak push); the start was already recorded.
 
-**Judgment set.** `judgmentSet` is a pure, table-tested function over the changes, the pass result, the ledger and the set of engine-owned ids (`ExecOptions.OwnedIDs`), returning the set and the reasons it dropped. `ExecOptions.QueueEntries` (wired to `autopilot.QueueEntries`) supplies the queue entries the brief's `queue:` lines render; a read error is appended to the pass record's error and the brief is written without them. An item is judgment when:
+**Judgment set.** `judgmentSet` is a pure, table-tested function over the changes, the pass result, the ledger, the set of engine-owned ids (`ExecOptions.OwnedIDs`) and the queue entries. It returns the set and the reasons dropped by quiet-streak suppression. `ExecOptions.QueueEntries` (wired to `autopilot.QueueEntries`) supplies the source PR mode for judgment and the brief’s `queue:` lines. A queue read error is appended to the pass record and the wrapper proceeds without those entries. An item is judgment when:
 
-- one of its changed reasons is an `agent_state` move to `waiting` or `idle`, an `agent_aged` (rendered `agent_aged <state> <duration>`), `due`, `stale`, `paused`, `unknown_dep`, `note` (rendered `note <at>`: an unanswered user or chat instruction), `failed` (rendered `failed <at>`: the item's newest run note is a failure note — judgment for every item, owned or not, because the mechanical pass already ran and what failed was the model run), a `changed` probe delta on a `github-pr` item, a `done` on a `github-pr` item (merged or closed) or on any item with a non-empty `then`, or a pane condition (`pane_death`, `pane_mismatch`, `agent_exited`) on an item whose id is not in the engine file; or
+- one of its changed reasons is an `agent_state` move to `waiting` or `idle`, an `agent_aged` (rendered `agent_aged <state> <duration>`), `due`, `stale`, `paused`, `unknown_dep`, `note` (rendered `note <at>`: an unanswered user or chat instruction), `failed` (rendered `failed <at>`: the item's newest run note is a failure note — judgment for every item, owned or not, because the mechanical pass already ran and what failed was the model run), a `changed` probe delta on a `github-pr` item that qualifies under the PR transition rules below, a `done` on a `github-pr` item or on any item with a non-empty `then`, or a pane condition (`pane_death`, `pane_mismatch`, `agent_exited`) on an item whose id is not in the engine file; or
 - the pass escalated it (reason `mechanical pass escalation`); or
 - the ledger item carries an unanswered instruction (`operator.PendingInstruction` — [operator-state](/run-kit/operator-state.md) § Conditions) that is **strictly newer than the item's `answered_note_at`** (an empty or unparseable `answered_note_at` answers nothing) and whose `note` condition an earlier fire already reported, so this run's change records do not carry it; the scan lists the item once, never beside a `note` reason it already has.
+
+#### Actionable PR transitions
+
+A `changed` reason on a `github-pr` item enters judgment when any row matches or a field-data fallback applies. `prTransitions` holds the field rules and `prChangeNeedsJudgment` applies them.
+
+| Field or mark | New value | Condition |
+|---|---|---|
+| `first` | `true` | The item's `last` was empty when the probe was applied |
+| `state` | Any | — |
+| `isDraft` | Any | — |
+| `mergeable` | `CONFLICTING` | — |
+| `mergeStateStatus` | `DIRTY` | — |
+| `mergeStateStatus` | `CLEAN`, `UNSTABLE`, `HAS_HOOKS` | — |
+| `mergeStateStatus` | `BLOCKED` | Previous value was `CLEAN`, `UNSTABLE` or `HAS_HOOKS` |
+| `mergeStateStatus` | `BEHIND` | The queue item named by `scope.item` currently uses `merge-auto` |
+
+A missing `scope.item`, a source outside the queue, or unavailable queue entries leaves the `BEHIND` condition unmet. Autopilot and the wrapper both use `operator.ScopeSourceItem` for the key. The wrapper uses the explicit `first` boolean when present, including `false`. For a legacy entry with field data and no `first`, the wrapper treats it as a first observation when every `from` is null. Missing or empty `fields` sends the reason to judgment, as does a change to any field outside `state`, `isDraft`, `mergedAt`, `mergeable` and `mergeStateStatus`.
+
+Outside a first observation, `mergedAt` alone and the other moves of `mergeable` and `mergeStateStatus` stay in the check record and the run record's `changes` without adding a judgment reason. If judgment is empty after the pass, the wrapper exits mechanically. In every merge mode, done queue items project open PRs through the same ledger path used by hand-tracked PRs. For a tracked PR that merges, the mechanical pass on that fire can release an eligible `merge-auto` successor before the model runs on the PR's `done` edge. See [Operator Autopilot](/run-kit/operator-autopilot.md#requirement-projection-items).
 
 **Answered filter.** An instruction a clean run has already answered is not a reason to run: a standing `by: user` note ("waits on the user's release") stays pending in the drawer and stays in every brief that includes the item for another reason, but it does not add the item to the judgment set. The check's `note@<at>` condition is unchanged, so each new instruction is still one edge.
 
@@ -124,12 +145,13 @@ The operator's work SHALL be readable as one row per fire, newest first, joined 
 | `failed` | kind `failed` |
 | the waiting prompt itself | kind `agent_state` ending `→waiting` (its `agent_aged` reminders are suppressible) |
 | a finished PR | kind `done` on a `github-pr` item |
+| a PR change that reaches judgment | kind `changed` on a `github-pr` item, including field-data fallbacks |
 | a pane or agent that died under a user's item | kind `pane_death` / `agent_exited` on an item not in the engine file |
-| a pass escalation | `mechanical pass escalation` — the engine escalates a row once, so each is already a new fact |
+| a pass escalation | `mechanical pass escalation` |
 
 An already-reported `failed` condition has no scan fallback: it is offered once per failure, and the run's `retried after failure:` note closes it. The wrapper writes the failure note on every `changed` item, so after a launcher failure even items whose changes were mechanical-only (an engine-owned `pane_death`, say) come back as `failed` judgment items on the retry, and the retry run notes them.
 
-`stage_advance`, `review_fail`, a `changed` probe delta on a non-PR item, a queue item's `pane_death`, and a `done` on a non-PR item without `then` are never judgment: the engine handles them or they need no action. The engine owns queue items only, so a `github-pr` item — including a PR the engine never tracks — reaches the run through its `changed` and `done` deltas. Under `merge-auto` the engine projects each shipped item's PR as a `pr-<n>` `github-pr` item (`then: merge-auto …`, [operator-autopilot](/run-kit/operator-autopilot.md) § Projection items), which is what launches the merge run: the first probe is a `changed` delta (empty `last`), a later move of `isDraft`, `mergeable` or `mergeStateStatus` (checks turning green) is another, and a queue item's own `done` stays mechanical. When the PR merges the item's `done` delta is judgment too, and that fire's mechanical pass runs first, so the successor's merged-PR barrier is re-evaluated and the successor spawns on that fire; the `done` run itself finds nothing left to merge. An escalation the engine already notified once does not re-enter the set on later passes, because its escalate-once row waits.
+`stage_advance`, `review_fail`, a `changed` probe delta on a non-PR item, a queue item’s `pane_death`, and `done` on a non-PR item without `then` stay mechanical.
 
 **Brief after the pass.** For a non-empty judgment set the wrapper renders `operator.RenderBrief` from a fresh ledger load with the judgment set as the changed list, writes it to the run's brief path, and runs the launcher as above; the brief therefore reflects the pass's notes and projections.
 
@@ -221,6 +243,18 @@ Every daemon-originated write is durable before a run launches, and the daemon h
 **Rejected**: Rendering in the daemon and re-rendering after the pass (two renders, one stale); passing the pass result to a launcher-side renderer.
 *Introduced by*: 261116-rxic-autopilot-own-state-mechanical-runs
 
+### PR field changes travel in the run record
+**Decision**: The wrapper gets a changed delta’s `fields` and `first` from the run record. The check’s rendered reasons keep their string format.
+**Why**: The daemon persists the run record before creating the window, so the wrapper can read the field transitions as soon as it starts.
+**Rejected**: Reading the separate check record races with launch because the daemon can write it after creating the window. Encoding values in the reason strings would couple rendering and parsing.
+*Introduced by*: 261202-dt2l-operator-conflict-sweep
+
+### A run record without a first mark uses the legacy inference
+**Decision**: Each changed entry writes `first` as `true` or `false`. For records with field data and no `first`, the wrapper checks whether every `from` is null.
+**Why**: During rollout a daemon can write an older record and a newer wrapper can read it. The check has already stored the observation, so losing the first-probe reason can leave it unseen until another change.
+**Rejected**: A boolean with `omitempty` conflates an explicit `false` with an absent mark.
+*Introduced by*: 261202-4lv2-conflict-sweep-review-followups
+
 ### Wrapper in the window, not a daemon child
 **Decision**: The run is the hidden `rk operator run-exec` wrapper executing inside its own tmux window, which writes the run's start and end into the record.
 **Why**: tmux holds the process across a daemon restart (Constitution VI), the wrapper is the only party that knows when the child exits, and the record it leaves is all a fresh daemon needs.
@@ -252,10 +286,16 @@ Every daemon-originated write is durable before a run launches, and the daemon h
 *Introduced by*: 261112-xxvq-operator-loop-check-run-note
 
 ### Quiet streak suppresses repeats by kind
-**Decision**: Three consecutive clean runs that left no run note, notify or autopilot action for an item drop that reason kind from the judgment set until something new reaches the item (a new condition key or a newer user/chat note); the drop is recorded on the run record and shown in Activity, and the failure, prompt, finished-PR, dead-pane and pass-escalation reasons are exempt.
+**Decision**: After three consecutive clean runs with no run note, notification or autopilot action for an item, its reason kind drops from judgment until it gets a new condition key or a newer user or chat note. The run record and Activity show the suppression. Quiet-streak suppression lists the exempt reasons.
 **Why**: "No note, no action, no notify" is a mechanical definition of a no-op given the exit contract; a condition then reaches a model run once per new fact, and the check itself is untouched so the suppression stays visible per fire.
 **Rejected**: Suppressing in `operator.Check` (the check would need run outcomes, and the dropped reason would vanish from the check record); suppressing every kind (a user must still hear of a failure, a prompt, a merged PR or a dead pane).
 *Introduced by*: 261202-wkzm-operator-condition-lifecycle
+
+### Actionable PR changes bypass the quiet streak
+**Decision**: Every `changed` reason that reaches judgment on a `github-pr` item is exempt from quiet-streak suppression.
+**Why**: A `changed` event adds no condition key to `reported`, so the event itself cannot reset the quiet streak. The transition table filters routine moves while the exemption lets a later conflict or merge point reach the run.
+**Rejected**: Exempting conflict rows alone can suppress a real merge opportunity and stall the queue.
+*Introduced by*: 261202-dt2l-operator-conflict-sweep
 
 ### Notify dedupe is env-gated inside `rk notify`
 **Decision**: `rk notify` dedupes only inside an operator run (both run env vars and `--title`), on a 30m · 1h · 2h · 4h ladder per server, title and normalised message.
