@@ -648,3 +648,15 @@ func TestValidation_refusesBeforeAnyExec(t *testing.T) {
 		})
 	}
 }
+
+// gig prints each warning both in the envelope and as a stderr `warning:` line.
+func TestReads_reportAWarningGigPrintsTwiceOnlyOnce(t *testing.T) {
+	testutil.GigScriptOnPath(t, []testutil.GigRule{{Match: "models --json", Stdout: modelsJSON, Stderr: "warning: codex: discovery timed out"}})
+	doc, err := gigsettings.NewClient().Models(context.Background())
+	if err != nil {
+		t.Fatalf("Models: %v", err)
+	}
+	if !reflect.DeepEqual(doc.Warnings, []string{"codex: discovery timed out"}) {
+		t.Errorf("warnings = %v, want the one warning once", doc.Warnings)
+	}
+}
