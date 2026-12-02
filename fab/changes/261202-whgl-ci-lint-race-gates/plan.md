@@ -217,37 +217,37 @@ enum must pass `exhaustive` — list every case (a no-op case carries a one-line
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `app/backend/.golangci.yml` exists, is v2 format, enables exactly govet/staticcheck/unused/ineffassign/exhaustive/errcheck, and passes `golangci-lint config verify`
-- [ ] A-002 R2: `scripts/lint.sh` pins one version in one variable, installs it repo-locally when absent or mismatched, and `just lint` is a one-line recipe delegating to it
-- [ ] A-003 R3: all 8 previously non-exhaustive switches list every enum value explicitly, each added no-op case carrying a one-line comment
-- [ ] A-004 R4: the 18 unused symbols are gone and the ineffassign/staticcheck findings are fixed (no blanket `//nolint`)
-- [ ] A-005 R5: the 11 non-test errcheck findings are handled or `_ =`-assigned with a reason comment
-- [ ] A-006 R6: `just test-backend-race` runs `go test -race ./...`; `just test-backend` remains plain `go test ./...`
-- [ ] A-007 R8: ci.yml `backend` job has a `Lint` step and exactly one backend test step (under `-race`); job id `backend` unchanged and `ci-gate` still depends on it
-- [ ] A-008 R9: code-quality.md lists `just lint` as gate 0; code-review.md carries the exhaustive-switch rule
+- [x] A-001 R1: `app/backend/.golangci.yml` exists, is v2 format, enables exactly govet/staticcheck/unused/ineffassign/exhaustive/errcheck, and passes `golangci-lint config verify`
+- [x] A-002 R2: `scripts/lint.sh` pins one version in one variable, installs it repo-locally when absent or mismatched, and `just lint` is a one-line recipe delegating to it
+- [x] A-003 R3: all 8 previously non-exhaustive switches list every enum value explicitly, each added no-op case carrying a one-line comment
+- [x] A-004 R4: the 18 unused symbols are gone and the ineffassign/staticcheck findings are fixed (no blanket `//nolint`)
+- [x] A-005 R5: the 11 non-test errcheck findings are handled or `_ =`-assigned with a reason comment
+- [x] A-006 R6: `just test-backend-race` runs `go test -race ./...`; `just test-backend` remains plain `go test ./...`
+- [x] A-007 R8: ci.yml `backend` job has a `Lint` step and exactly one backend test step (under `-race`); job id `backend` unchanged and `ci-gate` still depends on it
+- [x] A-008 R9: code-quality.md lists `just lint` as gate 0; code-review.md carries the exhaustive-switch rule
 
 ### Behavioral Correctness
 
-- [ ] A-009 R3: no switch gained a `default` and no behavior changed for any previously-unlisted value
-- [ ] A-010 R5: error-handling fixes preserve prior control flow (no previously-succeeding path now fails)
+- [x] A-009 R3: no switch gained a `default` and no behavior changed for any previously-unlisted value
+- [x] A-010 R5: error-handling fixes preserve prior control flow (no previously-succeeding path now fails)
 
 ### Scenario Coverage
 
-- [ ] A-011 R1: `just lint` exits 0 on the final tree
-- [ ] A-012 R6: `just test-backend-race` is green on the final tree (0 races reported)
-- [ ] A-013 R7: `TestPortPinRowRealPolicyValues` passes locally with and without `-race`, or the plan records why it already did
+- [x] A-011 R1: `just lint` exits 0 on the final tree
+- [x] A-012 R6: `just test-backend-race` is green on the final tree (0 races reported)
+- [x] A-013 R7: `TestPortPinRowRealPolicyValues` passes locally with and without `-race`, or the plan records why it already did
 
 ### Edge Cases & Error Handling
 
-- [ ] A-014 R2: `just lint` works with no prior golangci-lint install and with a different version on `PATH` (pinned one wins); the install dir is gitignored
-- [ ] A-015 R7: any isolation fix is test-side only, unless a genuine implementation bug was found and recorded
+- [x] A-014 R2: `just lint` works with no prior golangci-lint install and with a different version on `PATH` (pinned one wins); the install dir is gitignored
+- [x] A-015 R7: any isolation fix is test-side only, unless a genuine implementation bug was found and recorded
 
 ### Code Quality
 
-- [ ] A-016 Pattern consistency: `scripts/lint.sh` follows sibling `scripts/*.sh` conventions (`#!/usr/bin/env bash`, `set -euo pipefail`); justfile recipe is a one-liner (Constitution VIII)
-- [ ] A-017 No unnecessary duplication: no second lint config or version pin anywhere (CI uses `just lint`)
-- [ ] A-018 Comments state constraints, not narration: added case/`_ =` comments explain why a value is ignored, with no change IDs or reviewer-addressed prose
-- [ ] A-019 Readability over cleverness: cleanup edits are minimal and local; no unrelated refactors ride along
+- [x] A-016 Pattern consistency: `scripts/lint.sh` follows sibling `scripts/*.sh` conventions (`#!/usr/bin/env bash`, `set -euo pipefail`); justfile recipe is a one-liner (Constitution VIII)
+- [x] A-017 No unnecessary duplication: no second lint config or version pin anywhere (CI uses `just lint`)
+- [x] A-018 Comments state constraints, not narration: added case/`_ =` comments explain why a value is ignored, with no change IDs or reviewer-addressed prose
+- [x] A-019 Readability over cleverness: cleanup edits are minimal and local; no unrelated refactors ride along
 
 ## Notes
 
