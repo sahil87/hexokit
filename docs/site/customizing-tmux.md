@@ -41,3 +41,14 @@ rk never clobbers and never auto-migrates a hand-edited managed file. To get bac
 ## Opting out entirely
 
 Set the `tmux_conf` key in `~/.config/hexokit/config.yaml` (or the `RK_TMUX_CONF` env var) to point rk at your own tmux.conf. In that mode rk performs no ensure, refresh, or drift analysis on the file — you own everything.
+
+## The tmux guard and your dotfiles
+
+`rk agent setup` installs a tmux guard shim in `~/.local/share/rk/shims` that refuses a bare `tmux kill-server`, and it only works when that directory comes **before** the real tmux on `PATH`. Two lines keep it there:
+
+1. `rk agent setup` adds a marked block to `.zshenv` and `~/.bashrc` that prepends the shims directory.
+2. `rk shell-init zsh|bash` (and `shll shell-init`, once it includes HexoKit) moves the shims directory back to the front of `PATH`, from `.zshrc` / `.bashrc`. It runs after `~/.zprofile`, so it undoes an earlier `eval "$(brew shellenv)"`. It is idempotent and does nothing if the shims directory doesn't exist.
+
+Order still matters in your dotfiles: a `brew shellenv` (or any other `PATH` prepend) placed **after** the `eval "$(shll shell-init …)"` or `eval "$(rk shell-init …)"` line wins again, and the real tmux shadows the guard. Keep Homebrew's line first. The shll installer writes `brew shellenv` first.
+
+To check, run `rk doctor`: its `tmux-guard shim` row fails with a `PATH`-ordering hint when another tmux comes first.
