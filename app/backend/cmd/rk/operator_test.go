@@ -17,6 +17,7 @@ import (
 	"rk/internal/config"
 	"rk/internal/inject"
 	"rk/internal/riff"
+	"rk/internal/testutil"
 	"rk/internal/tmux"
 
 	"github.com/spf13/cobra"
@@ -539,6 +540,101 @@ func TestOperatorSlowFallbackLeavesTimeToCreateWindow(t *testing.T) {
 			t.Errorf("setup budget exhausted before returning the receipt: %v remaining", remaining)
 		}
 	})
+}
+
+func TestOperatorLookupPipeCleanupLeavesTimeToCreateWindow(t *testing.T) {
+	resetOperatorServer(t)
+	operatorServerFlag = "runKit"
+	originalSetup, originalReserve := operatorSetupTimeout, operatorCreateReserve
+	operatorSetupTimeout, operatorCreateReserve = 1200*time.Millisecond, 650*time.Millisecond
+	t.Cleanup(func() {
+		operatorSetupTimeout, operatorCreateReserve = originalSetup, originalReserve
+	})
+
+	stub := stubOperatorSeams(t, "")
+	stub.preset = "stale"
+	bin := t.TempDir()
+	pipesOpen := filepath.Join(bin, "pipes-open")
+	release := filepath.Join(bin, "release")
+	t.Setenv("PATH", bin)
+	t.Setenv("RK_TEST_GIG_PIPES_OPEN", pipesOpen)
+	t.Setenv("RK_TEST_GIG_RELEASE", release)
+	testutil.WriteStub(t, bin, "gig", `#!/bin/sh
+case "$*" in
+  'who orchestrator --preset stale --json')
+    echo 'unknown preset' >&2
+    exit 1 ;;
+  'who orchestrator --json')
+    echo '{"schema":1,"result":{"registered":false,"command":{"start":["kimi"]}}}' ;;
+  'who session --json')
+    (
+      i=0
+      while [ ! -e "$RK_TEST_GIG_RELEASE" ] && [ "$i" -lt 60 ]; do
+        /bin/sleep 0.05
+        i=$((i+1))
+      done
+    ) &
+    : > "$RK_TEST_GIG_PIPES_OPEN"
+    wait ;;
+  *) exit 2 ;;
+esac
+`)
+	finished := make(chan struct{})
+	operatorResolveAgentFn = func(ctx context.Context, root, role, fallback, preset string) riff.ResolvedAgent {
+		defer close(finished)
+		return riff.ResolveAgentOr(ctx, root, role, fallback, preset)
+	}
+	t.Cleanup(func() {
+		if err := os.WriteFile(release, nil, 0o600); err != nil {
+			t.Errorf("release gig pipe holder: %v", err)
+		}
+		select {
+		case <-finished:
+		case <-time.After(3 * time.Second):
+			t.Error("gig lookup did not finish after releasing its pipes")
+		}
+	})
+
+	runOutput := operatorRunOutputFn
+	operatorRunOutputFn = func(ctx context.Context, args, env []string) ([]byte, error) {
+		if args[2] == "new-window" {
+			if _, err := os.Stat(pipesOpen); err != nil {
+				t.Errorf("session lookup did not open inherited pipes: %v", err)
+			}
+			select {
+			case <-finished:
+				t.Error("window creation waited for gig pipe cleanup")
+			default:
+			}
+			deadline, ok := ctx.Deadline()
+			// Allow for scheduler delays in this subprocess-backed test.
+			if remaining := time.Until(deadline); !ok || remaining < operatorCreateReserve-150*time.Millisecond {
+				t.Errorf("new-window deadline has %v remaining, want close to %v", remaining, operatorCreateReserve)
+			}
+			if launcher := args[len(args)-1]; !strings.Contains(launcher, riff.DefaultLauncher) {
+				t.Errorf("new-window command = %q, want the default launcher", launcher)
+			}
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return runOutput(ctx, args, env)
+	}
+
+	cmd, _, _ := operatorTestCmd()
+	cmd.SetContext(t.Context())
+	if err := runOperator(cmd); err != nil {
+		t.Fatalf("runOperator() = %v", err)
+	}
+	newWindowCalls := 0
+	for _, call := range stub.calls {
+		if len(call.args) > 2 && call.args[2] == "new-window" {
+			newWindowCalls++
+		}
+	}
+	if newWindowCalls != 1 {
+		t.Errorf("new-window calls = %d, want 1", newWindowCalls)
+	}
 }
 
 // With no operator window on the server, a new window named 'operator' opens

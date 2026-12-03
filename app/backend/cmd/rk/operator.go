@@ -427,7 +427,7 @@ func runOperator(cmd *cobra.Command) error {
 	// operator session (in practice the workspace's option); the name reaches
 	// gig as --preset.
 	agentPreset := operatorResolvePresetFn(lookupCtx, "", operatorServerFlag, tmux.OperatorSessionName, originalTMUX)
-	agent := operatorResolveAgentFn(lookupCtx, root, operatorRole, riff.DefaultRole, agentPreset)
+	agent := resolveOperatorAgent(lookupCtx, root, agentPreset)
 	cancelLookup()
 	// Bare launcher (empty prompt): the kickoff is typed after boot, below.
 	shellCmd := operatorShellCommand(agent.Launcher, operatorWorkersFlag)
@@ -509,6 +509,29 @@ func runOperator(cmd *cobra.Command) error {
 		fmt.Fprintf(cmd.ErrOrStderr(), "kickoff: undelivered reason=%s prompt=%q dir=%q\n", kickoffReason(deliverErr), kickoff, windowDir)
 	}
 	return nil
+}
+
+func resolveOperatorAgent(ctx context.Context, root, preset string) riff.ResolvedAgent {
+	if ctx.Err() != nil {
+		return riff.DefaultResolvedAgent()
+	}
+
+	// gig can still be closing inherited pipes after the lookup deadline.
+	// Buffer its result so cleanup can finish while the window is created.
+	resolve := operatorResolveAgentFn
+	resolved := make(chan riff.ResolvedAgent, 1)
+	go func() {
+		resolved <- resolve(ctx, root, operatorRole, riff.DefaultRole, preset)
+	}()
+
+	select {
+	case <-ctx.Done():
+	case agent := <-resolved:
+		if ctx.Err() == nil {
+			return agent
+		}
+	}
+	return riff.DefaultResolvedAgent()
 }
 
 // operatorKickoff picks the text typed into the booted operator agent. When

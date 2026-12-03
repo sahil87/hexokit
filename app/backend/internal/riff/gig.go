@@ -182,6 +182,9 @@ type ResolvedAgent struct {
 // with the claude-syntax prefix.
 var defaultResolvedAgent = ResolvedAgent{Launcher: DefaultLauncher, SkillPrefix: "/", Provider: "claude"}
 
+// DefaultResolvedAgent returns the fallback launcher, skill prefix and provider.
+func DefaultResolvedAgent() ResolvedAgent { return defaultResolvedAgent }
+
 // ResolveLauncher is ResolveAgent's launcher alone.
 func ResolveLauncher(parent context.Context, repoRoot, role, preset string) string {
 	return ResolveAgent(parent, repoRoot, role, preset).Launcher
