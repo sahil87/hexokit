@@ -501,7 +501,7 @@ func TestEvaluateBackoffFire(t *testing.T) {
 
 // TestEvaluateAbsentFires: a due entry whose target did not resolve surfaces
 // in EvalResult.Absent (empty PaneID) instead of being dropped — the tick
-// orchestrator applies the entry's if_absent policy from there.
+// driver applies the entry's if_absent policy from there.
 func TestEvaluateAbsentFires(t *testing.T) {
 	T := backoffBase
 	entry := Entry{

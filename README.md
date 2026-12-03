@@ -236,6 +236,8 @@ For zsh and bash the block also keeps the tmux guard shim (`~/.local/share/rk/sh
 | `rk remote` | Use SSH-only machines as HexoKit hosts (`add`, `connect`, `list`, `status`, `disconnect`, `remove`). |
 | `rk completion` | Generate shell completion scripts (or use `rk shell-init` for eval-safe output). |
 
+The `rk operator` chat uses gig's `orchestrator` role. Older gig releases that lack it use `session`.
+
 Run `rk <command> --help` for full flag details, or see the [full command reference](https://hexokit.com/docs/commands/) for every command and flag.
 
 ## Troubleshooting

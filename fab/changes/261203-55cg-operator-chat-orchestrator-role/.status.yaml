@@ -1,0 +1,58 @@
+id: 55cg
+name: 261203-55cg-operator-chat-orchestrator-role
+created: 2026-12-03T07:17:32Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 8
+    acceptance_count: 18
+    acceptance_completed: 18
+confidence:
+    certain: 5
+    confident: 8
+    tentative: 0
+    unresolved: 0
+    score: 4.1
+    fuzzy: true
+    dimensions:
+        signal: 67.3
+        reversibility: 87.7
+        competence: 81.2
+        disambiguation: 76.2
+stage_metrics:
+    intake: {started_at: "2026-12-03T07:17:32Z", driver: fab-new, iterations: 1, completed_at: "2026-12-03T07:50:13Z"}
+    apply: {started_at: "2026-12-03T09:07:39Z", driver: fab-fff, iterations: 5, completed_at: "2026-12-03T09:13:14Z"}
+    review: {started_at: "2026-12-03T09:13:14Z", driver: fab-fff, iterations: 5, completed_at: "2026-12-03T09:38:37Z"}
+    hydrate: {started_at: "2026-12-03T09:38:37Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-03T09:45:28Z"}
+    ship: {started_at: "2026-12-03T09:45:28Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-03T09:47:09Z"}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1244
+change_type_source: explicit
+base_branch: main
+true_impact:
+    added: 957
+    deleted: 105
+    net: 852
+    excluding:
+        added: 415
+        deleted: 67
+        net: 348
+    tests:
+        added: 300
+        deleted: 17
+        net: 283
+    computed_at: "2026-12-03T09:47:09Z"
+    computed_at_stage: ship
+summary: Use gig's orchestrator role for operator chat, with a session fallback for unregistered roles.
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-03T09:47:09Z

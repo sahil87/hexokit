@@ -1200,7 +1200,7 @@ func TestComposePanes(t *testing.T) {
 
 // TestBuildSpawnArgvs exercises the pure argv-construction helper. select-pane
 // is no longer emitted by buildSpawnArgvs — it is constructed at runtime by the
-// orchestrator from the captured pane id. The server prefix is NOT included
+// caller from the captured pane id. The server prefix is NOT included
 // here either (tmuxArgv adds it at exec time).
 func TestBuildSpawnArgvs(t *testing.T) {
 	worktree := "/tmp/wt/alpha"

@@ -1,8 +1,11 @@
 package riff
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -126,6 +129,102 @@ func TestResolveAgent_StalePresetRetriesOnceWithoutPreset(t *testing.T) {
 	}
 }
 
+func TestResolveAgentOr_RegisteredRole(t *testing.T) {
+	for _, preset := range []string{"", "review"} {
+		name := preset
+		if name == "" {
+			name = "no preset"
+		}
+		t.Run(name, func(t *testing.T) {
+			calls := withGig(t, testutil.GigStub{Who: testutil.GigWho{Start: []string{"/opt/bin/codex"}, SkillPrefix: "$"}})
+			wantLauncher := "gig start orchestrator --"
+			wantArgs := []string{"who", "orchestrator"}
+			if preset != "" {
+				wantLauncher = "gig start orchestrator --preset review --"
+				wantArgs = append(wantArgs, "--preset", "review")
+			}
+			wantArgs = append(wantArgs, "--json")
+
+			got := ResolveAgentOr(context.Background(), t.TempDir(), RoleOrchestrator, DefaultRole, preset)
+			if want := (ResolvedAgent{Launcher: wantLauncher, SkillPrefix: "$", Provider: "codex"}); got != want {
+				t.Errorf("ResolveAgentOr = %+v, want %+v", got, want)
+			}
+			if cs := calls(); len(cs) != 1 || !reflect.DeepEqual(cs[0].Argv, wantArgs) {
+				t.Errorf("gig calls = %+v, want one %v", cs, wantArgs)
+			}
+		})
+	}
+}
+
+func TestResolveAgentOr_UnregisteredRole(t *testing.T) {
+	unregistered := testutil.GigWho{Unregistered: true, Start: []string{"kimi"}}.JSON()
+	session := testutil.GigWho{Start: []string{"/opt/bin/codex"}, SkillPrefix: "$"}.JSON()
+	cases := []struct {
+		name, preset string
+		rules        []testutil.GigRule
+		wantLauncher string
+	}{
+		{
+			name:   "explicit false carries the accepted preset",
+			preset: "review",
+			rules: []testutil.GigRule{
+				{Match: "who orchestrator --preset review --json", Stdout: unregistered, Stderr: "unknown role"},
+				{Match: "who session --preset review --json", Stdout: session},
+			},
+			wantLauncher: "gig start session --preset review --",
+		},
+		{
+			name: "missing registered key",
+			rules: []testutil.GigRule{
+				{Match: "who orchestrator --json", Stdout: `{"schema":1,"result":{"command":{"start":["kimi"]}}}`},
+				{Match: "who session --json", Stdout: session},
+			},
+			wantLauncher: "gig start session --",
+		},
+		{
+			name:   "stale preset is retried before fallback",
+			preset: "stale",
+			rules: []testutil.GigRule{
+				{Match: "who orchestrator --preset stale --json", Exit: 1},
+				{Match: "who orchestrator --json", Stdout: unregistered},
+				{Match: "who session --json", Stdout: session},
+			},
+			wantLauncher: "gig start session --",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, callLog := testutil.GigScriptOnPath(t, tc.rules)
+			var warnings bytes.Buffer
+			logger := slog.Default()
+			logWriter, logFlags := log.Writer(), log.Flags()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&warnings, nil)))
+			t.Cleanup(func() {
+				slog.SetDefault(logger)
+				log.SetOutput(logWriter)
+				log.SetFlags(logFlags)
+			})
+
+			got := ResolveAgentOr(context.Background(), t.TempDir(), RoleOrchestrator, DefaultRole, tc.preset)
+			if want := (ResolvedAgent{Launcher: tc.wantLauncher, SkillPrefix: "$", Provider: "codex"}); got != want {
+				t.Errorf("ResolveAgentOr = %+v, want %+v", got, want)
+			}
+			calls := testutil.ReadGigCalls(t, callLog)
+			if len(calls) != len(tc.rules) {
+				t.Fatalf("gig calls = %+v, want %d calls", calls, len(tc.rules))
+			}
+			for i, rule := range tc.rules {
+				if got := strings.Join(calls[i].Argv, " "); got != rule.Match {
+					t.Errorf("gig call %d = %q, want %q", i, got, rule.Match)
+				}
+			}
+			if got := warnings.String(); strings.Count(got, "level=WARN msg=\"gig does not know the agent role; run gig update\" role=orchestrator fallback=session") != 1 {
+				t.Errorf("warnings = %q, want one unknown-role warning naming gig update", got)
+			}
+		})
+	}
+}
+
 func TestResolveAgent_StripsTmuxEnvFromGig(t *testing.T) {
 	t.Setenv("TMUX_PANE", "%9")
 	t.Setenv("TMUX", "/tmp/x,1,0")
@@ -169,6 +268,9 @@ func TestResolveAgent_FallsBackToTheDefaultLauncher(t *testing.T) {
 			}
 			if got := ResolveAgent(context.Background(), "", "session", ""); got != defaultResolvedAgent {
 				t.Errorf("ResolveAgent = %+v, want %+v", got, defaultResolvedAgent)
+			}
+			if got := ResolveAgentOr(context.Background(), "", RoleOrchestrator, DefaultRole, ""); got != defaultResolvedAgent {
+				t.Errorf("ResolveAgentOr = %+v, want %+v", got, defaultResolvedAgent)
 			}
 			if got := ResolveLauncher(context.Background(), "", "session", ""); got != DefaultLauncher {
 				t.Errorf("ResolveLauncher = %q, want %q", got, DefaultLauncher)

@@ -102,8 +102,8 @@ const LegacyProtectedOption = "@rk_protected"
 // its constant name (IsManagedServer), never by this option.
 const ManagedOption = "@rk_srv_managed"
 
-// RoleOption is the tmux window user option that marks a window's orchestration
-// role. The value set is closed: "" (unset) | "operator". "operator" is a
+// RoleOption is the tmux window user option that marks the window's role.
+// The value set is closed: "" (unset) | "operator". "operator" is a
 // server-scoped radio — at most one window per tmux server carries it, enforced
 // by every rk write path (ClearWindowRoleExcept) — and the sidebar pins that
 // window's row directly below the SESSIONS header. Mirrors the MarkerOption
@@ -1102,7 +1102,7 @@ type WindowInfo struct {
 	// independent label axis from Color. Legacy flat tokens normalize forward
 	// and unknown tokens are dropped to "" by parseWindows.
 	Marker validate.Marker `json:"marker,omitempty"`
-	// Role is the window's orchestration role, sourced from the @rk_win_role window
+	// Role is the window's role, sourced from the @rk_win_role window
 	// user option: "" (unset)/"operator". "operator" is a server-scoped radio —
 	// at most one window per server carries it — and the sidebar pins that
 	// window's row below the SESSIONS header. Unknown tokens are dropped to ""

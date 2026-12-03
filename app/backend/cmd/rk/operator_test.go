@@ -11,11 +11,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"rk/internal/config"
 	"rk/internal/inject"
 	"rk/internal/riff"
+	"rk/internal/testutil"
 	"rk/internal/tmux"
 
 	"github.com/spf13/cobra"
@@ -60,7 +62,8 @@ type operatorStub struct {
 	listOutput string
 
 	repoRoot string
-	tier     string
+	role     string
+	fallback string
 	// preset is the agent-preset name the ladder stub resolves ("" = none);
 	// ladderServer/ladderSession/ladderTMUX record its target and
 	// resolvedPreset what the agent resolution then received.
@@ -143,15 +146,16 @@ func stubOperatorSeams(t *testing.T, listOutput string) *operatorStub {
 		s.ladderServer, s.ladderSession, s.ladderTMUX = server, session, callerTMUX
 		return s.preset
 	}
-	operatorResolveAgentFn = func(_ context.Context, rr, tr, preset string) riff.ResolvedAgent {
-		s.repoRoot = rr
-		s.tier = tr
+	operatorResolveAgentFn = func(_ context.Context, root, role, fallback, preset string) riff.ResolvedAgent {
+		s.repoRoot = root
+		s.role = role
+		s.fallback = fallback
 		s.resolvedPreset = preset
 		prefix := s.skillPrefix
 		if prefix == "" {
 			prefix = "/"
 		}
-		return riff.ResolvedAgent{Launcher: "gig start session --", SkillPrefix: prefix, Provider: "claude"}
+		return riff.ResolvedAgent{Launcher: "gig start orchestrator --", SkillPrefix: prefix, Provider: "claude"}
 	}
 	origDeliver := operatorDeliverFn
 	operatorDeliverFn = func(_ context.Context, _ *inject.Engine, _ inject.Tmux, server, paneID, text string, opts inject.ReadyOpts) (inject.Readiness, error) {
@@ -286,8 +290,8 @@ func placeOperatorSkill(t *testing.T, path, content string) {
 // the launcher's harness reads is rk-owned; anything else types the pointer
 // instruction, which reaches the same chat skill.
 func TestOperatorKickoff(t *testing.T) {
-	claude := riff.ResolvedAgent{Launcher: "gig start session --", SkillPrefix: "/", Provider: "claude"}
-	codex := riff.ResolvedAgent{Launcher: "gig start session --preset codex --", SkillPrefix: "$", Provider: "codex"}
+	claude := riff.ResolvedAgent{Launcher: "gig start orchestrator --", SkillPrefix: "/", Provider: "claude"}
+	codex := riff.ResolvedAgent{Launcher: "gig start orchestrator --preset codex --", SkillPrefix: "$", Provider: "codex"}
 	cases := []struct {
 		name  string
 		place func(home string)
@@ -439,8 +443,8 @@ func TestOperatorSwitchClientFailureIgnored(t *testing.T) {
 	}
 }
 
-// The launcher resolves the gig role exactly "session", rooted at the git root
-// of the process cwd.
+// The launcher resolves the orchestrator role with session as the fallback
+// from the git root of the process cwd.
 func TestOperatorRolePlumbing(t *testing.T) {
 	resetOperatorWorkers(t)
 	s := stubOperatorSeams(t, "@3\t\tother\n")
@@ -448,15 +452,192 @@ func TestOperatorRolePlumbing(t *testing.T) {
 	if err := runOperator(cmd); err != nil {
 		t.Fatalf("runOperator() = %v", err)
 	}
-	if s.tier != "session" {
-		t.Errorf("ResolveAgent role = %q, want session", s.tier)
+	if s.role != "orchestrator" || s.fallback != "session" {
+		t.Errorf("ResolveAgentOr roles = (%q, %q), want (orchestrator, session)", s.role, s.fallback)
 	}
 	cwd, err := os.Getwd()
 	if err != nil {
 		t.Fatalf("Getwd: %v", err)
 	}
 	if want := config.FindGitRoot(cwd); s.repoRoot != want {
-		t.Errorf("ResolveAgent repoRoot = %q, want %q (FindGitRoot of cwd)", s.repoRoot, want)
+		t.Errorf("ResolveAgentOr repoRoot = %q, want %q (FindGitRoot of cwd)", s.repoRoot, want)
+	}
+}
+
+func TestOperatorSlowFallbackLeavesTimeToCreateWindow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		resetOperatorServer(t)
+		resetOperatorJSON(t)
+		operatorServerFlag = "runKit"
+		operatorJSONFlag = true
+		originalSetup, originalReserve := operatorSetupTimeout, operatorCreateReserve
+		operatorSetupTimeout, operatorCreateReserve = 100*time.Millisecond, 40*time.Millisecond
+		t.Cleanup(func() {
+			operatorSetupTimeout, operatorCreateReserve = originalSetup, originalReserve
+		})
+
+		stub := stubOperatorSeams(t, "@3\t\tother\n")
+		stub.preset = "stale"
+		setupDeadline := time.Now().Add(operatorSetupTimeout)
+		// The resolver runs on its own goroutine and can outlive runOperator,
+		// so it reads copies taken here, never the package vars cleanup restores.
+		reserve, wantPreset := operatorCreateReserve, stub.preset
+		wantLookupDeadline := setupDeadline.Add(-reserve)
+		operatorResolveAgentFn = func(ctx context.Context, _ string, _, _, preset string) riff.ResolvedAgent {
+			if preset != wantPreset {
+				t.Errorf("resolved preset = %q, want %q", preset, wantPreset)
+			}
+			if deadline, ok := ctx.Deadline(); !ok || !deadline.Equal(wantLookupDeadline) {
+				t.Errorf("lookup deadline = %v, want setup deadline minus %v", deadline, reserve)
+			}
+			// Model the time for a preset refusal, an unregistered-role
+			// response and a session lookup in the resolver seam.
+			timer := time.NewTimer(3 * 22 * time.Millisecond)
+			defer timer.Stop()
+			select {
+			case <-ctx.Done():
+				return riff.ResolvedAgent{Launcher: riff.DefaultLauncher, SkillPrefix: "/", Provider: "claude"}
+			case <-timer.C:
+				return riff.ResolvedAgent{Launcher: "gig start session --", SkillPrefix: "/", Provider: "claude"}
+			}
+		}
+		runOutput := operatorRunOutputFn
+		operatorRunOutputFn = func(ctx context.Context, args, env []string) ([]byte, error) {
+			switch args[2] {
+			case "list-windows":
+				time.Sleep(10 * time.Millisecond)
+			case "new-window":
+				deadline, ok := ctx.Deadline()
+				if remaining := time.Until(deadline); !ok || remaining != reserve {
+					t.Errorf("new-window deadline has %v remaining, want %v", remaining, reserve)
+				}
+				if launcher := args[len(args)-1]; !strings.Contains(launcher, riff.DefaultLauncher) {
+					t.Errorf("new-window command = %q, want the default launcher", launcher)
+				}
+				time.Sleep(30 * time.Millisecond)
+			}
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			return runOutput(ctx, args, env)
+		}
+
+		cmd, outBuf, _ := operatorTestCmd()
+		cmd.SetContext(t.Context())
+		if err := runOperator(cmd); err != nil {
+			t.Fatalf("runOperator() = %v", err)
+		}
+		newWindowCalls := 0
+		for _, call := range stub.calls {
+			if len(call.args) > 2 && call.args[2] == "new-window" {
+				newWindowCalls++
+			}
+		}
+		if newWindowCalls != 1 {
+			t.Errorf("new-window calls = %d, want 1", newWindowCalls)
+		}
+		assertEnvelopeResult(t, outBuf.String(), map[string]any{
+			"window": operatorTestWindow, "server": "runKit", "created": true,
+			"dir": os.Getenv("HOME"), "dir_rung": dirRungHome,
+		})
+		if remaining := time.Until(setupDeadline); remaining <= 0 {
+			t.Errorf("setup budget exhausted before returning the receipt: %v remaining", remaining)
+		}
+	})
+}
+
+func TestOperatorLookupPipeCleanupLeavesTimeToCreateWindow(t *testing.T) {
+	resetOperatorServer(t)
+	operatorServerFlag = "runKit"
+	originalSetup, originalReserve := operatorSetupTimeout, operatorCreateReserve
+	operatorSetupTimeout, operatorCreateReserve = 1200*time.Millisecond, 650*time.Millisecond
+	t.Cleanup(func() {
+		operatorSetupTimeout, operatorCreateReserve = originalSetup, originalReserve
+	})
+
+	stub := stubOperatorSeams(t, "")
+	stub.preset = "stale"
+	bin := t.TempDir()
+	pipesOpen := filepath.Join(bin, "pipes-open")
+	release := filepath.Join(bin, "release")
+	t.Setenv("PATH", bin)
+	t.Setenv("RK_TEST_GIG_PIPES_OPEN", pipesOpen)
+	t.Setenv("RK_TEST_GIG_RELEASE", release)
+	testutil.WriteStub(t, bin, "gig", `#!/bin/sh
+case "$*" in
+  'who orchestrator --preset stale --json')
+    echo 'unknown preset' >&2
+    exit 1 ;;
+  'who orchestrator --json')
+    echo '{"schema":1,"result":{"registered":false,"command":{"start":["kimi"]}}}' ;;
+  'who session --json')
+    (
+      i=0
+      while [ ! -e "$RK_TEST_GIG_RELEASE" ] && [ "$i" -lt 60 ]; do
+        /bin/sleep 0.05
+        i=$((i+1))
+      done
+    ) &
+    : > "$RK_TEST_GIG_PIPES_OPEN"
+    wait ;;
+  *) exit 2 ;;
+esac
+`)
+	finished := make(chan struct{})
+	operatorResolveAgentFn = func(ctx context.Context, root, role, fallback, preset string) riff.ResolvedAgent {
+		defer close(finished)
+		return riff.ResolveAgentOr(ctx, root, role, fallback, preset)
+	}
+	t.Cleanup(func() {
+		if err := os.WriteFile(release, nil, 0o600); err != nil {
+			t.Errorf("release gig pipe holder: %v", err)
+		}
+		select {
+		case <-finished:
+		case <-time.After(3 * time.Second):
+			t.Error("gig lookup did not finish after releasing its pipes")
+		}
+	})
+
+	runOutput := operatorRunOutputFn
+	operatorRunOutputFn = func(ctx context.Context, args, env []string) ([]byte, error) {
+		if args[2] == "new-window" {
+			if _, err := os.Stat(pipesOpen); err != nil {
+				t.Errorf("session lookup did not open inherited pipes: %v", err)
+			}
+			select {
+			case <-finished:
+				t.Error("window creation waited for gig pipe cleanup")
+			default:
+			}
+			deadline, ok := ctx.Deadline()
+			// Allow for scheduler delays in this subprocess-backed test.
+			if remaining := time.Until(deadline); !ok || remaining < operatorCreateReserve-150*time.Millisecond {
+				t.Errorf("new-window deadline has %v remaining, want close to %v", remaining, operatorCreateReserve)
+			}
+			if launcher := args[len(args)-1]; !strings.Contains(launcher, riff.DefaultLauncher) {
+				t.Errorf("new-window command = %q, want the default launcher", launcher)
+			}
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return runOutput(ctx, args, env)
+	}
+
+	cmd, _, _ := operatorTestCmd()
+	cmd.SetContext(t.Context())
+	if err := runOperator(cmd); err != nil {
+		t.Fatalf("runOperator() = %v", err)
+	}
+	newWindowCalls := 0
+	for _, call := range stub.calls {
+		if len(call.args) > 2 && call.args[2] == "new-window" {
+			newWindowCalls++
+		}
+	}
+	if newWindowCalls != 1 {
+		t.Errorf("new-window calls = %d, want 1", newWindowCalls)
 	}
 }
 
@@ -494,7 +675,7 @@ func TestOperatorCreatesStampsAndDelivers(t *testing.T) {
 	}
 	wantNewWindow := []string{
 		"new-window", "-P", "-F", "#{pane_id}", "-c", windowDir, "-n", "operator",
-		`${SHELL:-/bin/sh} -i -c 'gig start session --` + "\nexit'; exec \"${SHELL:-/bin/sh}\"",
+		`${SHELL:-/bin/sh} -i -c 'gig start orchestrator --` + "\nexit'; exec \"${SHELL:-/bin/sh}\"",
 	}
 	if strings.Join(newWindow, " ") != strings.Join(wantNewWindow, " ") {
 		t.Errorf("new-window argv =\n  %v\nwant\n  %v", newWindow, wantNewWindow)
@@ -595,7 +776,7 @@ func TestOperatorWorkersPrefixComposition(t *testing.T) {
 			newWindow = c.args
 		}
 	}
-	want := `${SHELL:-/bin/sh} -i -c 'FAB_AGENT_WORKERS=kimi gig start session --` + "\nexit'; exec \"${SHELL:-/bin/sh}\""
+	want := `${SHELL:-/bin/sh} -i -c 'FAB_AGENT_WORKERS=kimi gig start orchestrator --` + "\nexit'; exec \"${SHELL:-/bin/sh}\""
 	if got := newWindow[len(newWindow)-1]; got != want {
 		t.Errorf("new-window shell string =\n  %q\nwant\n  %q", got, want)
 	}
@@ -810,7 +991,7 @@ func TestOperatorServerFlagCreatesWithoutTMUX(t *testing.T) {
 	}
 	wantNewWindow := []string{
 		"-L", "runKit", "new-window", "-P", "-F", "#{pane_id}", "-c", home, "-n", "operator",
-		`${SHELL:-/bin/sh} -i -c 'gig start session --` + "\nexit'; exec \"${SHELL:-/bin/sh}\"",
+		`${SHELL:-/bin/sh} -i -c 'gig start orchestrator --` + "\nexit'; exec \"${SHELL:-/bin/sh}\"",
 	}
 	if strings.Join(newWindow, " ") != strings.Join(wantNewWindow, " ") {
 		t.Errorf("new-window argv =\n  %v\nwant\n  %v", newWindow, wantNewWindow)

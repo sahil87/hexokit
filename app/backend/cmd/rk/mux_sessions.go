@@ -14,7 +14,7 @@ import (
 // session of the resolved server, carrying substrate facts only (name, derived
 // role, attached viewer count, window count, start path). The role is derived
 // from the session name against run-kit's reserved constants at request time
-// (tmux.SessionRole) — the fact surface external orchestrators consume instead
+// (tmux.SessionRole) — the fact surface external tools consume instead
 // of hard-coding the `_rk-*` reserved prefix. Choreography fields are
 // deliberately absent (cli-layering.md delegation rule). No daemon dependency;
 // as a query it CONSUMES the family's inherited -L/--server.
@@ -42,7 +42,7 @@ var muxSessionsCmd = &cobra.Command{
 		"(`_rk-pin-*` board pin-sessions), `control` (the `_rk-ctl` anchor), " +
 		"`operator` (`_rk-operator`), or `reserved` (any other `_rk-*` name) for " +
 		"run-kit infrastructure. By default only `user` sessions list — the " +
-		"spawn-candidate set an orchestrator wants; --all includes infrastructure " +
+		"spawn-candidate set a caller wants; --all includes infrastructure " +
 		"rows labeled with their roles. Session-group copies fold onto their " +
 		"leader, and the attached count credits viewers to the leader row. " +
 		"Substrate facts only — no change/stage fields.\n\n" +

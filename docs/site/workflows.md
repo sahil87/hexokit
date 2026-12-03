@@ -82,6 +82,8 @@ The older spellings `--preset` and `--list-presets` still work for one more rele
 
 Without the flag, a group's preset (`@rk_ses_agent_preset`) applies, then the workspace's (`@rk_srv_agent_preset`), then gig's own configuration; the web UI sets both from the command palette (`Group: Set Agent Preset…`, `Workspace: Set Agent Preset…`) and from each card's `Agent preset…` row. A tab can also carry its own preset after it is created — the tab card's `Agent preset…` row or `Tab: Set Agent Preset…` — which takes precedence over its group's; a tab's `inherit` entry reads group, then workspace, then the machine default. The same inheritance applies to the spawn dialog, the autopilot and the operator. Resumed and forked conversations ignore group and workspace presets. A group or workspace still holding a preset name gig does not define (fab's old `codex-review` and `codex-workers`) falls through to gig's own configuration; an unknown `--agent-preset` name (checked against `gig preset ls`) exits `2` before anything is created, and without gig the check is skipped.
 
+The operator chat resolves gig's `orchestrator` role using the preset inherited by its hidden tmux session. If gig does not recognize the role, the chat resolves `session`.
+
 ## Parallel spawning with `--count`
 
 `-N <N>` (or `--count <N>`) creates N worktree/window pairs in parallel, each with the same pane shape:
