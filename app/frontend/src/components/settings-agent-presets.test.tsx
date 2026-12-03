@@ -1,3 +1,4 @@
+import { agentPresetAddress, SETTINGS_PLACES } from "@/lib/settings-address";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup, waitFor, fireEvent, within } from "@testing-library/react";
 import type { GigPresetDefinition, GigPresetsDocument, ServerInfo } from "@/api/client";
@@ -706,7 +707,7 @@ describe("delete confirm", () => {
 
 describe("palette intents", () => {
   it("the presets/new address opens the New form on mount", async () => {
-    await renderPanel(gigDoc(), { address: { tab: "agents", section: "presets", item: "new" } });
+    await renderPanel(gigDoc(), { address: SETTINGS_PLACES.newAgentPreset });
     expect(screen.getByText("New preset")).toBeInTheDocument();
     expect(nameInput()).toHaveFocus();
   });
@@ -728,19 +729,19 @@ describe("palette intents", () => {
   it("a named address selects the editor and choosing another preset updates the address", async () => {
     const onOpenAddress = vi.fn();
     await renderPanel(gigDoc(), {
-      address: { tab: "agents", section: "presets", item: "night-shift" },
+      address: agentPresetAddress("night-shift"),
       onOpenAddress,
     });
     expect(option("night-shift")).toHaveAttribute("aria-selected", "true");
     choosePreset("claude-codex");
-    expect(onOpenAddress).toHaveBeenCalledWith({ tab: "agents", section: "presets", item: "claude-codex" });
+    expect(onOpenAddress).toHaveBeenCalledWith(agentPresetAddress("claude-codex"));
   });
 
   it("an unknown preset name resolves to the generic list without selecting an editor", async () => {
-    await renderPanel(gigDoc(), { address: { tab: "agents", section: "presets", item: "not-a-preset" } });
+    await renderPanel(gigDoc(), { address: agentPresetAddress("not-a-preset") });
     expect(screen.queryByTestId("preset-editor")).not.toBeInTheDocument();
     expect(option("claude")).toHaveAttribute("aria-selected", "false");
-    expect(option("claude")).toHaveAttribute("data-settings-focus", "true");
+    expect(option("claude")).toHaveAttribute("tabindex", "0");
   });
 
   it("ignores an intent naming a preset that is not listed", async () => {

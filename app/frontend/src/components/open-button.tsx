@@ -19,6 +19,7 @@ import { Tip } from "@/components/tip";
 import { useKeybindings } from "@/hooks/use-keybindings";
 import { useOccludes } from "@/hooks/use-occludes";
 import { formatCombo } from "@/lib/keybindings";
+import { SETTINGS_PLACES } from "@/lib/settings-address";
 
 /**
  * OpenButton — the Conductor-style "Open in app" split-button for the top-bar
@@ -198,7 +199,7 @@ export function OpenButton({
               role="menuitem"
               onClick={() => {
                 setOpen(false);
-                openSettings({ tab: "general", section: "ssh-host" });
+                openSettings(SETTINGS_PLACES.sshHost);
               }}
               className={controlClass({ variant: "menu-row" })}
             >
@@ -279,7 +280,7 @@ export function OpenMenuRows({
           type="button"
           role="menuitem"
           tabIndex={-1}
-          onClick={() => openSettings({ tab: "general", section: "ssh-host" })}
+          onClick={() => openSettings(SETTINGS_PLACES.sshHost)}
           className={controlClass({ variant: "menu-row" })}
         >
           Set SSH host

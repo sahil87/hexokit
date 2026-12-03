@@ -47,7 +47,7 @@ Each tab SHALL expose typed `data-settings-anchor` targets and a shared, panel-s
 - **GIVEN** an address naming a General, Appearance, Agents, Shortcuts, or All-settings target
 - **WHEN** the target tab mounts or its data finishes loading
 - **THEN** the target resolves and receives the specified arrival treatment
-- **AND** named presets select their editor, `presets/new` opens the form, and `all/<key>` pre-fills registry search
+- **AND** named presets (`agents/preset/<name>`, revised in cycle 2 — see R13) select their editor, `agents/presets/new` opens the form, and `all/<key>` pre-fills registry search only when the full place resolves
 
 ### Integration: Openers and cleanup
 
@@ -104,6 +104,57 @@ Constitution IV SHALL clarify that the one settings surface MAY be URL-addressab
 - **WHEN** the constitution is read
 - **THEN** it permits exactly this behavior without adding a settings route or second settings surface
 
+### Rework cycle 2: hardening (revised requirements)
+
+#### R13: Unambiguous, typed destinations
+Named presets SHALL be addressed as `agents/preset/<name>` (singular section); `agents/presets` is the list and `agents/presets/new` the New form, so a preset literally named `new` round-trips unambiguously. Every known destination (each General/Appearance row, `agents/default|presets|presets/new|preset/<name>|dispatch`, `shortcuts/<actionId>`, `all/<key>`) SHALL be built from typed constants/builders in the address module and reused by openers, palette entries, and row anchors; unknown incoming URL segments stay supported. A present `settings` value that is not a valid tab string (e.g. TanStack-parsed `123` or `false`) MUST open on General. A place is acted on only when it resolves in full (e.g. `all/gui.enabled/extra` → All tab top, no prefill).
+
+- **GIVEN** `?settings=agents/preset/new`, `?settings=agents/presets/new`, `?settings=123`, `?settings=false`, `?settings=all/gui.enabled/extra`
+- **WHEN** each is loaded through the real router
+- **THEN** they open, respectively, the preset named `new`, the New form, General, General, and the All tab top without filtering
+
+#### R14: Location-preserving, history-aware URL adapter
+Opening, switching, and closing SHALL preserve the actual current pathname and hash (no relative `'.'` navigation that re-resolves against the matched route template — e.g. the fuzzy Not Found URL `/board/x/y` must stay `/board/x/y`). The closed→open transition MUST close the quake drawer whatever caused it — a control, Back, or Forward. Every automatic navigation that rewrites search (legacy layout translation, the rejection redirect, the kill redirect, the active-window writeback) MUST preserve the layout-level `settings` key. The production provider SHALL use the router contract directly — no try/catch fallback to an in-memory implementation; isolated tests use a memory router or an explicit test provider.
+
+- **GIVEN** Settings open on a terminal route with `?view=web&settings=appearance/theme`, or on a Not Found URL with a hash
+- **WHEN** the window snapshot arrives, a redirect fires, Back/Forward crosses an open/close boundary, or Settings opens/closes
+- **THEN** pathname, hash, and `settings` survive, and the quake drawer is never left holding a modal registration under an open Settings
+
+#### R15: Overlay bounds and mobile drawer
+The overlay SHALL be bounded to the stage: it MUST NOT paint over or intercept clicks on the desktop status bar (which lives inside the Outlet wrapper's statusbar grid row). Entering Settings on a phone MUST close the mobile navigation drawer (from any opener, including the chooser's Manage presets and the gear) so Settings is visible, clickable, and owns focus.
+
+- **GIVEN** a desktop terminal route, and a 375px viewport with the navigation drawer open
+- **WHEN** Settings opens
+- **THEN** the overlay's bottom edge sits at the status bar's top edge, and on mobile the drawer is closed and Settings holds focus
+
+#### R16: Topmost-layer focus ownership and robust focus return
+A nested confirmation inside Settings (the preset delete alertdialog and any similar confirm) SHALL own focus: register as a modal, wrap Tab/Shift+Tab, and consume a single Escape without closing Settings; a pending anchor lookup MUST NOT steal focus from it. On close, when the captured opener is gone or is `document.body` (palette or dismissed source), focus MUST fall back to the route's existing `restoreWindowFocus()`.
+
+- **GIVEN** the palette-driven delete flow, and Settings opened from the palette
+- **WHEN** the user presses Tab, Shift+Tab, Escape, then closes Settings
+- **THEN** focus cycles within the confirm, one Escape dismisses only it, and closing Settings restores terminal focus
+
+#### R17: Anchor resolver correctness
+The resolver SHALL reset scroll once per arrival (never on each retry) and then wait for content without moving the user's scroll; an in-place move to the same tab's top MUST scroll to top. It MUST focus the first enabled, visible control in the target. An unknown preset name MUST resolve the generic `presets` anchor after gig loads, select nothing, and give the list a keyboard entry point (first option tabbable).
+
+- **GIVEN** a stale link, an in-place link to the tab top, a shipped preset whose first button (Rename) is disabled, and `agents/preset/<missing>`
+- **WHEN** each arrives
+- **THEN** the user can scroll freely during the wait, the tab scrolls to top, Duplicate takes focus, and the Presets list takes keyboard focus with no editor selected
+
+#### R18: Pending preset actions are bound to their target
+A pending rename/duplicate/delete SHALL record its target preset and be dismissed when the address moves to another place; it MUST never act on a different preset than the one it was opened for.
+
+- **GIVEN** Delete armed on preset A
+- **WHEN** the palette's edit command navigates to preset B
+- **THEN** the confirmation is dismissed and no delete is sent for B (verified without sending a delete)
+
+#### R19: Verification hardening
+Tests SHALL: drive the AppShell writeback regression inside the matched router route (wait for the initial window, open Settings, publish the switch, close Settings, assert the URL catches up); keep a single mounted harness for the async-anchor test and add the target after the initial lookup; table-test every palette destination's emitted `settings` value against its visible control's address; cover the literal-URL, Not Found, combined deep-link, Back/Forward-quake, delete-confirm focus, palette-opener focus-fallback, preset-named-`new`, and disabled-first-button cases above. The mobile demo SHALL open Navigation and use the touch card affordance, and the demo's `--before` run SHALL work on the base version (new-overlay assertions guarded to the after run).
+
+- **GIVEN** the sanctioned `just` recipes
+- **WHEN** `just test-frontend`, the type check, `just test-e2e "settings"`, and `just demo settings-deep-links --before` run
+- **THEN** all pass on desktop and mobile, including the before run
+
 ### Non-Goals
 
 - No `/settings` route, backend/API/daemon changes, new config keys, or persisted open state beyond the URL.
@@ -128,6 +179,12 @@ Constitution IV SHALL clarify that the one settings surface MAY be URL-addressab
 **Decision**: Add `Strip appearance…` to the titlebar's current-host actions popover, beside its existing color and host-management actions.
 **Why**: That popover is the strip's natural appearance/menu slot; the host-management dropdown is for switching and lifecycle, not preferences.
 **Rejected**: Omitting the row or placing it in the unrelated host-management dropdown.
+*Introduced by*: 261203-3n73-settings-full-stage-deep-links
+
+#### Named presets use a singular `preset` section
+**Decision**: Address a named preset as `agents/preset/<name>`; keep `agents/presets` (list) and `agents/presets/new` (form).
+**Why**: `new` is a valid preset name, so `agents/presets/<name>` collided with the advertised form address; a separate section keeps both unambiguous without escaping.
+**Rejected**: Escaping/prefixing names (`=new`, `@new`), forbidding a preset named `new`, or moving the form address.
 *Introduced by*: 261203-3n73-settings-full-stage-deep-links
 
 ### Deprecated Requirements
@@ -164,7 +221,17 @@ Constitution IV SHALL clarify that the one settings surface MAY be URL-addressab
 - [x] T013 Update/add Playwright Settings coverage in `app/frontend/tests/e2e/settings-dialog.spec.ts`, `settings-agents.spec.ts`, and focused new specs as needed for deep links, history, anchors, in-context links, mobile, and modal stacking, with required Proves/Steps comments. <!-- R10 -->
 - [x] T014 Add `app/frontend/tests/demo/settings-deep-links.demo.ts` and `app/desktop/tests/demo/settings-deep-links.demo.ts` following existing demo fixtures, without recording videos. <!-- R11 -->
 - [x] T015 Amend Principle IV and governance metadata in `fab/project/constitution.md` to the `?settings=` overlay permission, version 2.4.0, Last Amended 2026-12-03. <!-- R12 -->
-- [x] T016 Run `just setup` if needed, `just test-frontend`, `cd app/frontend && npx tsc --noEmit`, relevant `just test-e2e`/`just pw` settings specs, inspect generated files, and write `.fab-dispatch/3n73/apply-result.yaml`. <!-- R10 --> <!-- rework: re-run the verification gates after the cycle-1 fixes -->
+- [x] T016 Run `just setup` if needed, `just test-frontend`, `cd app/frontend && npx tsc --noEmit`, relevant `just test-e2e`/`just pw` settings specs, inspect generated files, and write `.fab-dispatch/3n73/apply-result.yaml`. <!-- R10 --> <!-- rework: re-run the verification gates after the cycle-1 fixes --> <!-- rework: cycle 2 — re-run gates after T017-T023 -->
+
+### Phase 5: Rework cycle 2 (revised requirements)
+
+- [x] T017 Extend `app/frontend/src/lib/settings-address.ts` (+ tests) with typed destination constants/builders, the `agents/preset/<name>` section, full-place validation, and non-string/invalid present values → General; replace the `readonly string[]` assertion in the tab guard; re-point every opener, palette entry (`use-global-palette-actions.ts`, `lib/palette/*.ts`), and row anchor to the builders. <!-- R13 -->
+- [x] T018 Rework `app/frontend/src/contexts/settings-dialog-context.tsx` (+ tests): navigate with the actual pathname and hash, close quake on every closed→open transition including Back/Forward, and drop the try/catch in-memory fallback (tests use a memory router/explicit test provider). Preserve `settings` in `app/frontend/src/app.tsx` legacy layout translation (~L1288), kill redirect (~L2605), rejection redirect (~L2711), and the writeback. <!-- R14 -->
+- [x] T019 Bound the overlay to the stage in `app/frontend/src/app.tsx` / `components/settings-dialog.tsx` so it never covers the status bar (`components/shell/shell.tsx` statusbar row), and close the mobile navigation drawer whenever Settings opens (gear, chooser Manage presets, any opener). <!-- R15 -->
+- [x] T020 Give the preset delete alertdialog (and similar confirms in `settings-agent-presets.tsx`) modal registration, Tab/Shift+Tab wrap and single-Escape ownership; stop pending anchor lookups from stealing focus from it; fall back to `restoreWindowFocus()` when the captured opener is gone or is `document.body` (`settings-dialog.tsx`). <!-- R16 -->
+- [x] T021 Fix `app/frontend/src/hooks/use-settings-anchor.ts` (+ tests): reset scroll once per arrival, scroll to top on in-place tab-top moves, focus the first enabled visible control; in `settings-agent-presets.tsx` resolve unknown names to the generic `presets` anchor after gig loads, select nothing, and make the first list option tabbable. <!-- R17 -->
+- [x] T022 Bind pending rename/duplicate/delete to their target preset in `settings-agent-presets.tsx` and dismiss on navigation to another place; regression without sending a delete. <!-- R18 -->
+- [x] T023 Verification hardening per R19: fix `app/frontend/src/app.test.tsx` writeback regression inside the router route; single-harness async anchor test; table-driven palette destination tests; literal-URL, Not Found, combined deep link, Back/Forward quake, delete-confirm focus, palette-opener focus fallback, preset named `new`, disabled-first-button tests; fix `app/frontend/tests/demo/settings-deep-links.demo.ts` mobile path (open Navigation, touch card affordance) and make its `--before` run work on base. Run `just test-frontend`, `cd app/frontend && npx tsc --noEmit`, `just test-e2e "settings"`, and `just demo settings-deep-links --before`; write `.fab-dispatch/3n73/apply-result.yaml`. <!-- R19 -->
 
 ## Execution Order
 
@@ -173,6 +240,7 @@ Constitution IV SHALL clarify that the one settings surface MAY be URL-addressab
 - T003-T005 block T006-T011 and T013-T014.
 - T012 follows T003 so Settings no longer consumes `xl`.
 - T015 may proceed independently; T016 is last.
+- Cycle 2: T017 blocks T018-T023; T023 is last.
 
 ## Acceptance
 
@@ -212,6 +280,16 @@ Constitution IV SHALL clarify that the one settings surface MAY be URL-addressab
 
 - [ ] A-021 R4: GUI off/restart and preset confirmations stack above Settings and a single Escape dismisses only the topmost dialog.
 - [ ] A-022 R5: Reduced motion suppresses smooth scrolling and flash, and missing/failed data sources never produce an anchor error or focus loop.
+
+### Rework Cycle 2
+
+- [ ] A-028 R13: `agents/preset/new`, `agents/presets/new`, `?settings=123`, `?settings=false` and `all/gui.enabled/extra` resolve as R13 specifies through the real router; no address literal is duplicated outside the address module.
+- [ ] A-029 R14: Pathname and hash survive open/switch/close (incl. `/board/x/y`), `settings` survives every automatic terminal navigation, and Back/Forward into an open Settings closes the quake drawer.
+- [ ] A-030 R15: The overlay never overlaps the desktop status bar, and opening Settings on mobile closes the navigation drawer and gives Settings focus.
+- [ ] A-031 R16: The delete confirm owns focus (Tab wrap, single Escape) and closing a palette-opened Settings restores terminal focus.
+- [ ] A-032 R17: Scroll is reset once per arrival, the first enabled control takes focus, and unknown preset names land on a keyboard-reachable list with nothing selected.
+- [ ] A-033 R18: A pending preset action never applies to a different preset after navigation.
+- [ ] A-034 R19: The hardened tests and the web demo (desktop, mobile, and `--before`) pass through `just` recipes.
 
 ### Code Quality
 

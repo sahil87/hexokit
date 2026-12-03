@@ -1,8 +1,9 @@
-import { createContext, useContext, useCallback, useMemo, useState } from "react";
+import { createContext, useContext, useCallback, useLayoutEffect, useMemo } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import {
   parseSettingsAddress,
   serializeSettingsAddress,
+  SETTINGS_PLACES,
   SETTINGS_SEARCH_KEY,
   type SettingsAddress,
   type SettingsAddressInput,
@@ -22,93 +23,66 @@ export type SettingsDialogState = {
   setActiveTab: (tab: SettingsTab) => void;
 };
 
-const SettingsDialogContext = createContext<SettingsDialogState | null>(null);
+export const SettingsDialogContext = createContext<SettingsDialogState | null>(null);
 
 export function SettingsDialogProvider({ children }: { children: React.ReactNode }) {
-  const [fallbackAddress, setFallbackAddress] = useState<string>();
-  let routerSearch: Record<string, unknown> | null = null;
-  let routerNavigate: ReturnType<typeof useNavigate> | undefined;
-  try {
-    routerNavigate = useNavigate();
-    routerSearch = useSearch({ strict: false });
-  } catch {
-    // Isolated component harnesses may not provide a router; production always has one.
-  }
-
-  const rawAddress = routerSearch
-    ? routerSearch[SETTINGS_SEARCH_KEY]
-    : fallbackAddress;
-  const isOpen = typeof rawAddress === "string";
+  const navigate = useNavigate();
+  const rawAddress = useSearch({ strict: false })[SETTINGS_SEARCH_KEY];
+  const isOpen = rawAddress !== undefined;
   const address = useMemo(() => parseSettingsAddress(rawAddress), [rawAddress]);
-  const serializedAddress = useMemo(() => serializeSettingsAddress(address), [address]);
+  const serializedAddress = serializeSettingsAddress(address);
 
-  const openSettings = useCallback(
-    (input?: SettingsAddressInput) => {
-      if (isOpen && input === undefined) return;
-      const next = serializeSettingsAddress(input ?? { tab: "general" });
-      if (isOpen && next === serializedAddress) return;
-      if (!isOpen) setQuakeMachineState("rest");
-      if (routerNavigate && routerSearch) {
-        void routerNavigate({
-          to: ".",
-          search: (previous: Record<string, unknown>) => ({
-            ...previous,
-            [SETTINGS_SEARCH_KEY]: next,
-          }),
-          replace: isOpen,
-        });
-      } else {
-        setFallbackAddress(next);
-      }
-    },
-    [isOpen, serializedAddress, routerNavigate, routerSearch],
-  );
+  useLayoutEffect(() => {
+    if (isOpen) setQuakeMachineState("rest");
+  }, [isOpen]);
+
+  const updateSearch = useCallback((nextAddress: string | undefined, replace: boolean) => {
+    void navigate({
+      // Fuzzy Not Found matches can have a shorter route template than the URL.
+      to: ".",
+      unsafeRelative: "path",
+      hash: true,
+      resetScroll: false,
+      hashScrollIntoView: false,
+      search: (previous: Record<string, unknown>) => {
+        const next = { ...previous };
+        if (nextAddress === undefined) delete next[SETTINGS_SEARCH_KEY];
+        else next[SETTINGS_SEARCH_KEY] = nextAddress;
+        return next;
+      },
+      replace,
+    });
+  }, [navigate]);
+
+  const openSettings = useCallback((input?: SettingsAddressInput) => {
+    if (isOpen && input === undefined) return;
+    const next = serializeSettingsAddress(input ?? SETTINGS_PLACES.general);
+    if (!isOpen || next !== serializedAddress) updateSearch(next, isOpen);
+  }, [isOpen, serializedAddress, updateSearch]);
 
   const closeSettings = useCallback(() => {
-    if (!isOpen) return;
-    if (routerNavigate && routerSearch) {
-      void routerNavigate({
-        to: ".",
-        search: (previous: Record<string, unknown>) => {
-          const next = { ...previous };
-          delete next[SETTINGS_SEARCH_KEY];
-          return next;
-        },
-        replace: true,
-      });
-    } else {
-      setFallbackAddress(undefined);
-    }
-  }, [isOpen, routerNavigate, routerSearch]);
+    if (isOpen) updateSearch(undefined, true);
+  }, [isOpen, updateSearch]);
 
-  const setActiveTab = useCallback(
-    (tab: SettingsTab) => openSettings({ tab }),
-    [openSettings],
-  );
+  const setActiveTab = useCallback((tab: SettingsTab) => openSettings(tab), [openSettings]);
+  const value = useMemo<SettingsDialogState>(() => ({
+    isOpen,
+    activeTab: address.tab,
+    address,
+    serializedAddress,
+    openSettings,
+    closeSettings,
+    setActiveTab,
+  }), [isOpen, address, serializedAddress, openSettings, closeSettings, setActiveTab]);
 
-  const value = useMemo<SettingsDialogState>(
-    () => ({
-      isOpen,
-      activeTab: address.tab,
-      address,
-      serializedAddress,
-      openSettings,
-      closeSettings,
-      setActiveTab,
-    }),
-    [isOpen, address, serializedAddress, openSettings, closeSettings, setActiveTab],
-  );
-
-  return (
-    <SettingsDialogContext.Provider value={value}>{children}</SettingsDialogContext.Provider>
-  );
+  return <SettingsDialogContext.Provider value={value}>{children}</SettingsDialogContext.Provider>;
 }
 
 const INERT_SETTINGS_DIALOG: SettingsDialogState = {
   isOpen: false,
-  activeTab: "general",
-  address: { tab: "general" },
-  serializedAddress: "general",
+  activeTab: SETTINGS_PLACES.general.tab,
+  address: SETTINGS_PLACES.general,
+  serializedAddress: serializeSettingsAddress(SETTINGS_PLACES.general),
   openSettings: () => {},
   closeSettings: () => {},
   setActiveTab: () => {},

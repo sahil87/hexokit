@@ -1,3 +1,4 @@
+import { settingsAnchorPath, type SettingsAddress } from "@/lib/settings-address";
 import { useEffect, useRef, useState } from "react";
 import { INPUT_FOCUS } from "@/components/controls";
 
@@ -110,11 +111,11 @@ export function PreferenceRow({
   sublabel?: string;
   meta?: string;
   htmlFor?: string;
-  anchor?: string;
+  anchor?: SettingsAddress;
   children: React.ReactNode;
 }) {
   return (
-    <div data-settings-anchor={anchor} className="grid grid-cols-1 min-[480px]:grid-cols-[190px_1fr] gap-x-6 gap-y-1.5 py-2.5 items-start">
+    <div data-settings-anchor={anchor && settingsAnchorPath(anchor)} className="grid grid-cols-1 min-[480px]:grid-cols-[190px_1fr] gap-x-6 gap-y-1.5 py-2.5 items-start">
       <div className="min-[480px]:pt-1">
         {htmlFor ? (
           <label htmlFor={htmlFor} className="block text-xs text-text-primary">

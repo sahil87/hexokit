@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, cleanup, act, waitFor } from "@testing-library/react";
-import { useState } from "react";
 import { useGlobalPaletteActions } from "./use-global-palette-actions";
 import { CommandPalette, type PaletteAction } from "@/components/command-palette";
 import { ChromeProvider } from "@/contexts/chrome-context";
-import { SettingsDialogProvider, useSettingsDialog } from "@/contexts/settings-dialog-context";
+import { useSettingsDialog } from "@/contexts/settings-dialog-context";
+import { TestSettingsDialogProvider } from "@/test-utils/settings-dialog";
 import { NewSheetProvider, useNewSheet } from "@/contexts/new-sheet-context";
 import { ToastProvider } from "@/components/toast";
 import { registerSidebarRowFocuser } from "@/lib/sidebar-events";
@@ -26,17 +26,11 @@ const mockNavigate = vi.fn();
 const mockBack = vi.fn();
 const mockForward = vi.fn();
 let mockSearch: Record<string, unknown> = {};
-let mockSetSearch: ((next: Record<string, unknown>) => void) | undefined;
 
 vi.mock("@tanstack/react-router", () => ({
   useMatches: () => mockMatches,
   useNavigate: () => mockNavigate,
   useRouter: () => ({ history: { back: () => mockBack(), forward: () => mockForward() } }),
-  useSearch: () => {
-    const [search, setSearch] = useState(mockSearch);
-    mockSetSearch = setSearch;
-    return search;
-  },
 }));
 
 // The cron entry actions fetch the current server's entries (wuiu R14) —
@@ -65,6 +59,7 @@ vi.mock("@/lib/clipboard", () => ({
 import { copyToClipboard } from "@/lib/clipboard";
 
 import { resetPresetsIntent, takePresetsIntent } from "@/lib/agent-presets-intent";
+import { SETTINGS_PLACES, serializeSettingsAddress } from "@/lib/settings-address";
 import { resetAgentPresetCache } from "@/lib/agent-presets";
 
 // The Settings preset entries exist only while gig lists presets; the list is
@@ -114,11 +109,11 @@ function renderHook() {
   render(
     <ToastProvider>
       <ChromeProvider>
-        <SettingsDialogProvider>
+        <TestSettingsDialogProvider onSearchChange={(search) => { mockSearch = search; }}>
           <NewSheetProvider>
             <Probe />
           </NewSheetProvider>
-        </SettingsDialogProvider>
+        </TestSettingsDialogProvider>
       </ChromeProvider>
     </ToastProvider>,
   );
@@ -149,17 +144,9 @@ describe("useGlobalPaletteActions", () => {
   beforeEach(() => {
     mockMatches = [{ params: {} }];
     mockNavigate.mockReset();
-    mockNavigate.mockImplementation((options: {
-      search: Record<string, unknown> | ((previous: Record<string, unknown>) => Record<string, unknown>);
-    }) => {
-      const next = typeof options.search === "function" ? options.search(mockSearch) : options.search;
-      mockSearch = next;
-      mockSetSearch?.(mockSearch);
-    });
     mockBack.mockReset();
     mockForward.mockReset();
     mockSearch = {};
-    mockSetSearch = undefined;
     captured = [];
     localStorage.clear();
     resetAgentPresetCache();
@@ -322,6 +309,29 @@ describe("useGlobalPaletteActions", () => {
     expect(dialogState).toEqual({ isOpen: true, activeTab: "all" });
   });
 
+  it.each([
+    ["settings-open", SETTINGS_PLACES.general],
+    ["settings-appearance", SETTINGS_PLACES.appearance],
+    ["settings-agents", SETTINGS_PLACES.agents],
+    ["shortcuts-overlay", SETTINGS_PLACES.shortcuts],
+    ["settings-all", SETTINGS_PLACES.all],
+    ["settings-agent-preset", SETTINGS_PLACES.agentDefault],
+    ["settings-agent-presets", SETTINGS_PLACES.agentPresets],
+    ["settings-new-agent-preset", SETTINGS_PLACES.newAgentPreset],
+    ["settings-theme", SETTINGS_PLACES.theme],
+    ["settings-host-color", SETTINGS_PLACES.hostColor],
+    ["settings-strip", SETTINGS_PLACES.strip],
+    ["settings-terminal-font", SETTINGS_PLACES.terminalFont],
+    ["settings-autostart", SETTINGS_PLACES.autostart],
+    ["settings-ssh-host", SETTINGS_PLACES.sshHost],
+    ["openai-mcp-settings", SETTINGS_PLACES.openaiMcp],
+  ])("%s emits the search value for its Settings destination", async (id, address) => {
+    renderHook();
+    await waitFor(() => expect(ids()).toContain(id));
+    act(() => captured.find((entry) => entry.id === id)?.onSelect());
+    expect(mockSearch).toEqual({ settings: serializeSettingsAddress(address) });
+  });
+
   it("registers one Help: <topic> action per registry entry, each opening through openHelpTopic", () => {
     renderHook();
     const byId = new Map(captured.map((a) => [a.id, a]));
@@ -368,13 +378,13 @@ describe("useGlobalPaletteActions", () => {
     const { unmount } = render(
       <ToastProvider>
         <ChromeProvider>
-          <SettingsDialogProvider>
+          <TestSettingsDialogProvider>
             <NewSheetProvider>
               <StandaloneSessionContextProvider value={{}} openAIMCP={off}>
                 <Probe />
               </StandaloneSessionContextProvider>
             </NewSheetProvider>
-          </SettingsDialogProvider>
+          </TestSettingsDialogProvider>
         </ChromeProvider>
       </ToastProvider>,
     );
@@ -388,13 +398,13 @@ describe("useGlobalPaletteActions", () => {
     render(
       <ToastProvider>
         <ChromeProvider>
-          <SettingsDialogProvider>
+          <TestSettingsDialogProvider>
             <NewSheetProvider>
               <StandaloneSessionContextProvider value={{}} openAIMCP={ready}>
                 <Probe />
               </StandaloneSessionContextProvider>
             </NewSheetProvider>
-          </SettingsDialogProvider>
+          </TestSettingsDialogProvider>
         </ChromeProvider>
       </ToastProvider>,
     );
@@ -786,7 +796,7 @@ describe("useGlobalPaletteActions — operator page entries", () => {
     render(
       <ToastProvider>
         <ChromeProvider>
-          <SettingsDialogProvider>
+          <TestSettingsDialogProvider>
             <NewSheetProvider>
             <StandaloneSessionContextProvider
               value={{
@@ -798,7 +808,7 @@ describe("useGlobalPaletteActions — operator page entries", () => {
               <Probe />
             </StandaloneSessionContextProvider>
             </NewSheetProvider>
-          </SettingsDialogProvider>
+          </TestSettingsDialogProvider>
         </ChromeProvider>
       </ToastProvider>,
     );

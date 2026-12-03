@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { readFileSync, writeFileSync, rmSync } from "node:fs";
-import { gotoServerReady, openPalette } from "./_ready";
+import { gotoServerReady, openPalette, resolveWindow } from "./_ready";
 import { SETTINGS_PATH } from "./_settings";
 import { TMUX_SERVER, createSession, killSession, listWindows } from "./_tmux";
 
@@ -709,15 +709,17 @@ test.describe("Settings dialog", () => {
    * producing a route error or leaving the overlay closed.
    *
    * Steps:
-   * 1. Navigate to `?settings=not-a-tab` on the workspace.
+   * 1. Navigate to each invalid settings value on the workspace.
    * 2. Assert Settings opens with General selected and its host controls.
    */
-  test("an unknown settings tab opens General", async ({ page }) => {
-    await page.goto(`/${TMUX_SERVER}?settings=not-a-tab`);
+  test("invalid literal settings values open General", async ({ page }) => {
     const dialog = page.getByRole("dialog", { name: "Settings" });
-    await expect(dialog).toBeVisible({ timeout: 10_000 });
-    await expect(dialog.getByRole("tab", { name: "General" })).toHaveAttribute("aria-selected", "true");
-    await expect(dialog.getByLabel("Instance name")).toBeVisible();
+    for (const value of ["not-a-tab", "123", "false"]) {
+      await page.goto(`/${TMUX_SERVER}?settings=${value}`);
+      await expect(dialog).toBeVisible({ timeout: 10_000 });
+      await expect(dialog.getByRole("tab", { name: "General" })).toHaveAttribute("aria-selected", "true");
+      await expect(dialog.getByLabel("Instance name")).toBeVisible();
+    }
   });
 
   /**
@@ -736,5 +738,102 @@ test.describe("Settings dialog", () => {
     const row = dialog.locator('[data-actionid="quake-terminal"]');
     await expect(row).toBeVisible();
     await expect(row.getByRole("button", { name: "Change binding for Quake terminal" })).toBeFocused();
+  });
+
+  /**
+   * Proves: a registry key with an extra path segment opens the unfiltered
+   * All settings tab.
+   *
+   * Steps:
+   * 1. Follow an All settings address with a key and an extra segment.
+   * 2. Wait for another registry row and check that search remains empty.
+   */
+  test("a partial registry address leaves All settings unfiltered", async ({ page }) => {
+    await page.goto("/?settings=all/gui.enabled/extra");
+    await expect(page.getByTestId("setting-row-auto_name")).toBeVisible();
+    await expect(page.getByRole("searchbox", { name: "Search settings" })).toHaveValue("");
+  });
+
+  /**
+   * Proves: automatic legacy-layout translation leaves a terminal route's
+   * Settings address and fragment intact.
+   *
+   * Steps:
+   * 1. Resolve the test window and navigate with both legacy view and Settings search.
+   * 2. Wait until the legacy key disappears, then check the path, fragment and Appearance tab.
+   */
+  test("legacy layout translation preserves a combined Settings deep link", async ({ page }) => {
+    const win = await resolveWindow(page, TMUX_SERVER, TEST_SESSION, "win-a");
+    const path = `/${TMUX_SERVER}/${win.windowId.slice(1)}`;
+    await page.route("**/api/windows/*/options*", (route) => route.fulfill({ json: { ok: true } }));
+    await page.goto(`${path}?view=web&settings=appearance/theme#marker`);
+    await expect.poll(() => new URL(page.url()).searchParams.has("view")).toBe(false);
+    const url = new URL(page.url());
+    expect(url.pathname).toBe(path);
+    expect(url.hash).toBe("#marker");
+    expect(url.searchParams.get("settings")).toBe("appearance/theme");
+    await expect(page.getByRole("tab", { name: "Appearance" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  /**
+   * Proves: opening Settings from the palette leaves the desktop status bar
+   * reachable, and closing Settings restores the terminal's focus.
+   *
+   * Steps:
+   * 1. Open the test terminal with compose disabled and wait for xterm.
+   * 2. Use the palette to open Settings. Check its bottom edge and the status bar hit target.
+   * 3. Close Settings and check the terminal textarea takes focus.
+   */
+  test("desktop Settings stops at the status bar and returns palette focus to xterm", async ({ page }) => {
+    const win = await resolveWindow(page, TMUX_SERVER, TEST_SESSION, "win-a");
+    await page.addInitScript(() => localStorage.setItem("hexokit-compose-strip", "false"));
+    await page.goto(`/${TMUX_SERVER}/${win.windowId.slice(1)}`);
+    const terminal = page.locator(".xterm-helper-textarea");
+    await expect(terminal).toBeFocused({ timeout: 10_000 });
+    await openPaletteSettings(page);
+
+    const dialog = page.getByRole("dialog", { name: "Settings" });
+    const status = page.getByRole("region", { name: "Status bar" });
+    await expect(dialog).toBeVisible();
+    const overlay = await dialog.boundingBox();
+    const bar = await status.boundingBox();
+    expect(overlay && bar && Math.abs(overlay.y + overlay.height - bar.y)).toBeLessThan(1);
+    expect(await status.evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+    })).toBe(true);
+
+    await dialog.getByRole("button", { name: "Close settings" }).click();
+    await expect(terminal).toBeFocused();
+  });
+
+  /**
+   * Proves: Settings open, tab switching and close preserve the Not Found
+   * route's full pathname and fragment.
+   *
+   * Steps:
+   * 1. Load an unmatched board URL with a fragment and check the fallback.
+   * 2. Open Settings, switch to Appearance, and close it.
+   * 3. Check the pathname, fragment and independent search key after each change.
+   */
+  test("Settings stays on the same Not Found URL", async ({ page }) => {
+    const path = "/board/x/y";
+    const checkUrl = async (settings: string | null) => {
+      await expect.poll(() => {
+        const url = new URL(page.url());
+        return [url.pathname, url.hash, url.searchParams.get("keep"), url.searchParams.get("settings")];
+      }).toEqual([path, "#marker", "yes", settings]);
+    };
+    await page.goto(`${path}?keep=yes#marker`);
+    const notFound = page.getByText("Page not found");
+    await expect(notFound).toBeVisible();
+    await page.getByRole("button", { name: "Open settings" }).click();
+    await checkUrl("general");
+    const dialog = page.getByRole("dialog", { name: "Settings" });
+    await dialog.getByRole("tab", { name: "Appearance" }).click();
+    await checkUrl("appearance");
+    await dialog.getByRole("button", { name: "Close settings" }).click();
+    await checkUrl(null);
+    await expect(notFound).toBeVisible();
   });
 });

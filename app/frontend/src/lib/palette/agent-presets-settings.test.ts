@@ -1,3 +1,4 @@
+import { agentPresetAddress, SETTINGS_PLACES } from "@/lib/settings-address";
 import { describe, it, expect, vi } from "vitest";
 import type { FabAgentPreset } from "@/api/client";
 import type { PaletteAction } from "@/components/command-palette";
@@ -36,8 +37,8 @@ describe("buildPresetSettingsActions", () => {
     byId("settings-agent-presets").onSelect();
     byId("settings-new-agent-preset").onSelect();
     expect(open.mock.calls).toEqual([
-      [{ tab: "agents", section: "presets" }],
-      [{ tab: "agents", section: "presets", item: "new" }],
+      [SETTINGS_PLACES.agentPresets],
+      [SETTINGS_PLACES.newAgentPreset],
     ]);
   });
 
@@ -46,7 +47,7 @@ describe("buildPresetSettingsActions", () => {
     const rows = await subRows(byId("settings-edit-agent-preset"));
     expect(rows.map((row) => row.label)).toEqual(["claude", "night-shift"]);
     rows[1].onSelect();
-    expect(open).toHaveBeenCalledWith({ tab: "agents", section: "presets", item: "night-shift" });
+    expect(open).toHaveBeenCalledWith(agentPresetAddress("night-shift"));
   });
 
   it("Duplicate lists every preset; Rename and Delete only the ones you can change", async () => {
@@ -63,7 +64,7 @@ describe("buildPresetSettingsActions", () => {
       const rows = await subRows(byId(`settings-${action}-agent-preset`));
       rows.find((r) => r.label === "night-shift")!.onSelect();
       expect(open).toHaveBeenLastCalledWith(
-        { tab: "agents", section: "presets", item: "night-shift" },
+        agentPresetAddress("night-shift"),
         { action, name: "night-shift" },
       );
     }

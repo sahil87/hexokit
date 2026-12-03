@@ -27,13 +27,13 @@ import { buildVersionAction, displayVersion } from "@/lib/palette/version";
 import { buildEasterEggActions } from "@/lib/palette/easter-eggs";
 import { fire as fireScreenBreak } from "@/lib/screen-break-store";
 import { copyToClipboard } from "@/lib/clipboard";
-import type { SettingsAddressInput } from "@/lib/settings-address";
 import { loadMachineAgentPresets } from "@/lib/agent-presets";
 import { useMachineAgentPresets } from "@/hooks/use-machine-agent-presets";
 import { requestPresetsIntent } from "@/lib/agent-presets-intent";
 import { buildPresetSettingsActions } from "@/lib/palette/agent-presets-settings";
 import { mcpEndpointUrl } from "@/lib/mcp-endpoint";
 import { buildOpenAIMCPActions } from "@/lib/palette/openai-mcp";
+import { SETTINGS_PLACES, type SettingsAddressInput } from "@/lib/settings-address";
 
 /**
  * Layout-level global palette groups (260811-239r) — built ONCE for the single
@@ -165,7 +165,7 @@ export function useGlobalPaletteActions(): PaletteAction[] {
       label: "Help: Keyboard Shortcuts",
       onSelect: () => {
         if (settingsOpen && settingsTab === "shortcuts") closeSettings();
-        else openSettings("shortcuts");
+        else openSettings(SETTINGS_PLACES.shortcuts);
       },
     }),
     [settingsOpen, settingsTab, openSettings, closeSettings],
@@ -200,7 +200,7 @@ export function useGlobalPaletteActions(): PaletteAction[] {
     () => ({
       id: "settings-appearance",
       label: "Settings: Appearance",
-      onSelect: () => openSettings("appearance"),
+      onSelect: () => openSettings(SETTINGS_PLACES.appearance),
     }),
     [openSettings],
   );
@@ -208,7 +208,7 @@ export function useGlobalPaletteActions(): PaletteAction[] {
     () => ({
       id: "settings-agents",
       label: "Settings: Agents",
-      onSelect: () => openSettings("agents"),
+      onSelect: () => openSettings(SETTINGS_PLACES.agents),
     }),
     [openSettings],
   );
@@ -225,7 +225,7 @@ export function useGlobalPaletteActions(): PaletteAction[] {
             {
               id: "settings-agent-preset",
               label: "Settings: Agent preset…",
-              onSelect: () => openSettings({ tab: "agents", section: "default" }),
+              onSelect: () => openSettings(SETTINGS_PLACES.agentDefault),
             },
           ]
         : [],
@@ -250,18 +250,18 @@ export function useGlobalPaletteActions(): PaletteAction[] {
     () => ({
       id: "settings-all",
       label: "Settings: All",
-      onSelect: () => openSettings("all"),
+      onSelect: () => openSettings(SETTINGS_PLACES.all),
     }),
     [openSettings],
   );
   const settingsPlaceEntries: PaletteAction[] = useMemo(() => {
     const entries: { id: string; label: string; address: SettingsAddressInput }[] = [
-      { id: "settings-theme", label: "Settings: Theme", address: { tab: "appearance", section: "theme" } },
-      { id: "settings-host-color", label: "Settings: Host color", address: { tab: "appearance", section: "host-color" } },
-      { id: "settings-strip", label: "Settings: Strip appearance", address: { tab: "appearance", section: "strip" } },
-      { id: "settings-terminal-font", label: "Settings: Terminal font", address: { tab: "appearance", section: "terminal-font" } },
-      { id: "settings-autostart", label: "Settings: Daemon autostart", address: { tab: "general", section: "autostart" } },
-      { id: "settings-ssh-host", label: "Settings: SSH host", address: { tab: "general", section: "ssh-host" } },
+      { id: "settings-theme", label: "Settings: Theme", address: SETTINGS_PLACES.theme },
+      { id: "settings-host-color", label: "Settings: Host color", address: SETTINGS_PLACES.hostColor },
+      { id: "settings-strip", label: "Settings: Strip appearance", address: SETTINGS_PLACES.strip },
+      { id: "settings-terminal-font", label: "Settings: Terminal font", address: SETTINGS_PLACES.terminalFont },
+      { id: "settings-autostart", label: "Settings: Daemon autostart", address: SETTINGS_PLACES.autostart },
+      { id: "settings-ssh-host", label: "Settings: SSH host", address: SETTINGS_PLACES.sshHost },
     ];
     return entries.map((entry) => ({
       id: entry.id,
@@ -685,7 +685,7 @@ export function useGlobalPaletteActions(): PaletteAction[] {
           })
           .catch((err: unknown) => toastError(err, "Restart failed"));
       },
-      onSettings: () => openSettings({ tab: "general", section: "openai-mcp" }),
+      onSettings: () => openSettings(SETTINGS_PLACES.openaiMcp),
     });
   }, [openAIMCP, addToast, openSettings]);
 

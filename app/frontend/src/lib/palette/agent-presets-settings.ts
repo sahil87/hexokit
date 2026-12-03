@@ -2,7 +2,7 @@ import type { PaletteAction } from "@/components/command-palette";
 import type { FabAgentPreset } from "@/api/client";
 import { isReadOnlyPreset } from "@/lib/agent-presets-editor";
 import type { PresetsIntent } from "@/lib/agent-presets-intent";
-import type { SettingsAddressInput } from "@/lib/settings-address";
+import { agentPresetAddress, SETTINGS_PLACES, type SettingsAddressInput } from "@/lib/settings-address";
 
 type NamedAction = "duplicate" | "rename" | "delete";
 type OpenPresetPlace = (address: SettingsAddressInput, intent?: PresetsIntent) => void;
@@ -43,12 +43,12 @@ export function buildPresetSettingsActions({
     {
       id: "settings-agent-presets",
       label: "Settings: Agent presets",
-      onSelect: () => open({ tab: "agents", section: "presets" }),
+      onSelect: () => open(SETTINGS_PLACES.agentPresets),
     },
     {
       id: "settings-new-agent-preset",
       label: "Settings: New agent preset…",
-      onSelect: () => open({ tab: "agents", section: "presets", item: "new" }),
+      onSelect: () => open(SETTINGS_PLACES.newAgentPreset),
     },
     {
       id: "settings-edit-agent-preset",
@@ -56,7 +56,7 @@ export function buildPresetSettingsActions({
       subList: {
         placeholder: "Choose the preset to edit",
         rows: presetChoices(load, false, (preset) =>
-          open({ tab: "agents", section: "presets", item: preset.name }),
+          open(agentPresetAddress(preset.name)),
         ),
       },
       onSelect: () => {},
@@ -68,7 +68,7 @@ export function buildPresetSettingsActions({
         placeholder,
         rows: presetChoices(load, changeableOnly, (preset) =>
           open(
-            { tab: "agents", section: "presets", item: preset.name },
+            agentPresetAddress(preset.name),
             { action, name: preset.name },
           ),
         ),

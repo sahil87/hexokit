@@ -85,7 +85,7 @@ test.describe("settings-deep-links shell demo", () => {
    *
    * Steps:
    * 1. Seed a native web window and wait for the guest to be visible.
-   * 2. Click the Settings gear; assert the stage overlay and hidden guest.
+   * 2. Click the Settings gear and assert Settings is visible and the guest is hidden.
    * 3. Dwell so the recording shows Settings without the guest painting over it.
    * 4. Close Settings; poll the guest visible again and dwell.
    */
@@ -99,7 +99,7 @@ test.describe("settings-deep-links shell demo", () => {
     await pollGuest(app, (node) => !node.visible);
     await beat(hostPage, 1_500);
 
-    await hostPage.getByRole("button", { name: "Close settings" }).click();
+    await hostPage.keyboard.press("Escape");
     await pollGuest(app, (node) => node.visible);
     await beat(hostPage, 1_000);
   });

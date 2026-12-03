@@ -4,6 +4,7 @@ import { useOccludes } from "@/hooks/use-occludes";
 import { ThemePickerList } from "@/components/theme-picker-list";
 import { useSettingsDialog } from "@/contexts/settings-dialog-context";
 import type { Theme } from "@/themes";
+import { SETTINGS_PLACES } from "@/lib/settings-address";
 
 /**
  * Modal wrapper over the shared `ThemePickerList` core: owns the
@@ -76,7 +77,7 @@ export function ThemeSelector() {
             type="button"
             onClick={() => {
               handleCancel();
-              openSettings({ tab: "appearance", section: "theme" });
+              openSettings(SETTINGS_PLACES.theme);
             }}
             className="text-xs text-accent hover:underline"
           >

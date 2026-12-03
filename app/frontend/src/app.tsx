@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useMemo, useState, useCallback, useSyncExternalStore } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useMemo, useState, useCallback, useSyncExternalStore } from "react";
 import { useNavigate, useMatches, useSearch, Outlet } from "@tanstack/react-router";
 import {
   availableViews,
@@ -281,6 +281,7 @@ import { usePushSubscription } from "@/hooks/use-push-subscription";
 import { useShellNotifications } from "@/hooks/use-shell-notifications";
 import { useWindowStore } from "@/store/window-store";
 import { useForkWindow } from "@/hooks/use-fork-window";
+import { SETTINGS_PLACES, validateAppLayoutSearch } from "@/lib/settings-address";
 
 const CommandPalette = lazy(() => import("@/components/command-palette").then(m => ({ default: m.CommandPalette })));
 const ThemeSelector = lazy(() => import("@/components/theme-selector").then(m => ({ default: m.ThemeSelector })));
@@ -472,6 +473,12 @@ function AppLayoutContent() {
   // body through the merged palette list) — no layout-owned overlay state, no
   // `shortcuts-overlay:open` event seam.
   const globalActions = useGlobalPaletteActions();
+  const { isOpen: settingsOpen } = useSettingsDialog();
+  const { setSidebarOpen } = useChromeDispatch();
+  const isMobile = useIsMobile();
+  useLayoutEffect(() => {
+    if (settingsOpen && isMobile) setSidebarOpen(false);
+  }, [isMobile, settingsOpen, setSidebarOpen]);
 
   // ⌘N / ⇧⌘W app-window chords (260820-lfla) — dispatched at the LAYOUT, not
   // AppShell/BoardPage, because those route shells never mount on the host
@@ -555,7 +562,7 @@ function AppLayoutContent() {
         )}
         {!hideTopBar && <RootTopBar />}
       </div>
-      <div className="relative flex-1 min-h-0">
+      <div className="rk-app-stage relative flex-1 min-h-0">
         <Suspense fallback={null}>
           <Outlet />
         </Suspense>
@@ -1285,7 +1292,11 @@ function AppShell() {
         // `?pop=` is LIVE state (the chrome-less popout render), never a
         // retired-param translation input — it survives the bare-route
         // rewrite.
-        search: search.pop !== undefined ? { pop: search.pop } : {},
+        search: (previous) => ({
+          ...validateAppLayoutSearch(previous),
+          ...(previous.pop !== undefined ? { pop: previous.pop } : {}),
+        }),
+        hash: true,
         replace: true,
       });
     }
@@ -1878,7 +1889,7 @@ function AppShell() {
         });
       },
       onTurnOff: () => guiOffRequest?.open(),
-      onSettings: () => openSettings({ tab: "all", section: "gui.enabled" }),
+      onSettings: () => openSettings(SETTINGS_PLACES.gui),
       loadDesktopRows,
       // A ladder miss is a 200 with ok:false by design — toast the server's
       // hint verbatim through the success path; a success toasts nothing (the
@@ -2570,45 +2581,43 @@ function AppShell() {
   // (missing the freshly-navigated session, or reporting it with an empty
   // windows list) can't bounce the user to the dashboard before the real data
   // arrives.
-  const currentWindowEverSeenRef = useRef(false);
-  const lastObservedUrlKeyRef = useRef<string>("");
+  const lastSeenWindowRef = useRef<{ server: string; windowId: string; sessionName: string } | null>(null);
   useEffect(() => {
-    const key = `${server}|${sessionName ?? ""}|${windowParam ?? ""}`;
-    if (lastObservedUrlKeyRef.current !== key) {
-      lastObservedUrlKeyRef.current = key;
-      currentWindowEverSeenRef.current = false;
+    const lastSeen = lastSeenWindowRef.current;
+    if (windowParam && sessionName) {
+      lastSeenWindowRef.current = { server, windowId: windowParam, sessionName };
+    } else if (lastSeen?.server !== server || lastSeen.windowId !== windowParam) {
+      lastSeenWindowRef.current = null;
     }
-    if (currentWindow) currentWindowEverSeenRef.current = true;
-  }, [server, sessionName, windowParam, currentWindow]);
+  }, [server, sessionName, windowParam]);
 
-  // Redirect when the current session/window no longer exists (e.g. window/session killed).
-  // Never in the popout posture: the popout does not navigate — a dead window
-  // renders the ended "Window closed" state instead.
+  // The owning session is no longer derivable from the window after it dies.
+  // Only a window previously seen on this route can trigger a kill redirect.
   useEffect(() => {
-    if (popoutPosture) return;
+    const lastSeen = lastSeenWindowRef.current;
+    if (popoutPosture || !lastSeen) return;
+    const survivingSession = sessions.find((session) => session.name === lastSeen.sessionName);
     const target = computeKillRedirect({
-      sessionName,
+      sessionName: lastSeen.sessionName,
       windowId: windowParam,
-      currentSessionWindows: currentSession?.windows ?? null,
+      currentSessionWindows: survivingSession?.windows ?? null,
       currentWindowExists: !!currentWindow,
       isConnected,
-      currentWindowEverSeen: currentWindowEverSeenRef.current,
     });
     if (!target) return;
     if (target.to === "window") {
       navigate({
         to: "/$server/$window",
         params: { server, window: target.windowId },
-        // Cross-window redirect (the current window died): empty search so the
-        // fallback window resolves its OWN stored layout rather than inheriting
-        // the dead window's.
-        search: {},
+        // The fallback window resolves its own layout.
+        search: validateAppLayoutSearch,
+        hash: true,
         replace: true,
       });
     } else {
-      navigate({ to: "/$server", params: { server }, replace: true });
+      navigate({ to: "/$server", params: { server }, search: validateAppLayoutSearch, hash: true, replace: true });
     }
-  }, [sessionName, windowParam, sessions, currentSession, currentWindow, isConnected, navigate, server, popoutPosture]);
+  }, [windowParam, sessions, currentWindow, isConnected, navigate, server, popoutPosture]);
 
   // Active window sync (truth = tmux). The SSE-derived `activeWindow`
   // drives the sidebar selection (see `WindowRow.isSelected`) and the URL
@@ -2708,7 +2717,8 @@ function AppShell() {
         navigate({
           to: "/$server/$window",
           params: { server: prev.server, window: active.windowId },
-          search: {},
+          search: validateAppLayoutSearch,
+          hash: true,
           replace: true,
         });
       }
@@ -3099,9 +3109,9 @@ function AppShell() {
     navigate({
       to: "/$server/$window",
       params: { server, window: activeWindow.windowId },
-      // Window switch driven by tmux (SSE writeback): empty search so the
-      // newly-active window resolves its own stored layout.
-      search: {},
+      // The newly-active window resolves its own stored layout.
+      search: validateAppLayoutSearch,
+      hash: true,
       replace: true,
     });
   }, [activeWindow, sessionName, windowParam, switchOverlay, dialogOpen, navigate, server, popoutPosture]);

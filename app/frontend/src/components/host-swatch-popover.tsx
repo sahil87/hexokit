@@ -9,6 +9,7 @@ import { useSettingsDialog } from "@/contexts/settings-dialog-context";
 import { hostCellClashMessage, hostCellValue, resolveHostColor, usedShellHostCells } from "@/lib/host-colors";
 import { isShell } from "@/lib/shell";
 import { deriveUIColors } from "@/themes";
+import { SETTINGS_PLACES } from "@/lib/settings-address";
 
 /** Fine-pointer panel width: the compact 13 × 18px grid on 3px gaps (270px)
  *  plus padding and border, so every hue shows without scrolling. Mirrors the
@@ -87,7 +88,7 @@ export function HostSwatchPopover({
           type="button"
           onClick={() => {
             onClose();
-            openSettings({ tab: "appearance", section: "host-color" });
+            openSettings(SETTINGS_PLACES.hostColor);
           }}
           className="w-full px-1 py-1 text-left text-[11px] text-text-secondary hover:text-text-primary coarse:min-h-[28px]"
         >

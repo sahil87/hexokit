@@ -1,3 +1,4 @@
+import { registrySettingAddress, settingsAnchorPath } from "@/lib/settings-address";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { SettingsEntry } from "@/api/client";
 import { SwatchPopover } from "@/components/swatch-popover";
@@ -309,7 +310,7 @@ function RegistryRow({ entry, registry }: { entry: SettingsEntry; registry: Sett
   return (
     <div
       data-testid={`setting-row-${entry.key}`}
-      data-settings-anchor={entry.key}
+      data-settings-anchor={settingsAnchorPath(registrySettingAddress(entry.key))}
       className="grid grid-cols-1 min-[480px]:grid-cols-[190px_1fr] gap-x-6 gap-y-1.5 py-2 items-start"
     >
       <div className="min-[480px]:pt-1 flex items-start gap-2">

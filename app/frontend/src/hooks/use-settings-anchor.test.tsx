@@ -2,18 +2,28 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { useRef } from "react";
 import { useSettingsAnchor } from "./use-settings-anchor";
-import type { SettingsAddressInput } from "@/lib/settings-address";
+import { agentPresetAddress, settingsAnchorPath, SETTINGS_PLACES, type SettingsAddressInput } from "@/lib/settings-address";
 
-function Harness({ address }: { address: SettingsAddressInput }) {
+const preset = agentPresetAddress("one");
+function Harness({ address, showPreset = true, confirm = false }: {
+  address: SettingsAddressInput;
+  showPreset?: boolean;
+  confirm?: boolean;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   useSettingsAnchor(address, ref);
   return (
     <div ref={ref}>
       <div role="tabpanel">
-        <button data-settings-anchor="theme" data-testid="theme">Theme</button>
-        <div data-settings-anchor="presets/one" data-testid="preset">
-          <button data-settings-focus data-testid="preset-focus">Edit</button>
-        </div>
+        <button data-settings-anchor={settingsAnchorPath(SETTINGS_PLACES.theme)} data-testid="theme">Theme</button>
+        {showPreset && (
+          <div data-settings-anchor={settingsAnchorPath(preset)} data-testid="preset">
+            <button disabled>Rename</button>
+            <button style={{ display: "none" }}>Hidden</button>
+            <button data-testid="preset-focus">Duplicate</button>
+          </div>
+        )}
+        {confirm && <div role="alertdialog" aria-modal="true"><button>Cancel</button></div>}
       </div>
     </div>
   );
@@ -38,62 +48,59 @@ describe("useSettingsAnchor", () => {
     mockReducedMotion(false);
     const scroll = vi.fn();
     window.HTMLElement.prototype.scrollIntoView = scroll;
-    render(<Harness address={{ tab: "appearance", section: "theme" }} />);
+    render(<Harness address={SETTINGS_PLACES.theme} />);
     expect(screen.getByTestId("theme")).toHaveFocus();
-    expect(screen.getByTestId("theme").classList.contains("rk-settings-anchor-flash")).toBe(true);
+    expect(screen.getByTestId("theme")).toHaveClass("rk-settings-anchor-flash");
     expect(scroll).toHaveBeenCalledWith({ block: "center", behavior: "smooth" });
   });
 
-  it("uses the explicit focus target and no flash under reduced motion", () => {
+  it("skips disabled and hidden controls and omits the flash under reduced motion", () => {
     mockReducedMotion(true);
     const scroll = vi.fn();
     window.HTMLElement.prototype.scrollIntoView = scroll;
-    render(<Harness address={{ tab: "agents", section: "presets", item: "one" }} />);
+    render(<Harness address={preset} />);
     expect(screen.getByTestId("preset-focus")).toHaveFocus();
-    expect(screen.getByTestId("preset").classList.contains("rk-settings-anchor-flash")).toBe(false);
+    expect(screen.getByTestId("preset")).not.toHaveClass("rk-settings-anchor-flash");
     expect(scroll).toHaveBeenCalledWith({ block: "center", behavior: "auto" });
   });
 
-  it("waits for the target to appear", async () => {
+  it("focuses a target that appears after the first lookup in the same panel", () => {
     vi.useFakeTimers();
     mockReducedMotion(true);
-    function LateHarness() {
-      const ref = useRef<HTMLDivElement>(null);
-      useSettingsAnchor({ tab: "agents", section: "presets", item: "one" }, ref);
-      return (
-        <div ref={ref}>
-          <div role="tabpanel">
-            {false && <button data-settings-anchor="presets/one">Late</button>}
-          </div>
-        </div>
-      );
-    }
-    const { rerender } = render(<LateHarness />);
-    expect(document.activeElement).toBe(document.body);
-    function ResolvedHarness() {
-      const ref = useRef<HTMLDivElement>(null);
-      useSettingsAnchor({ tab: "agents", section: "presets", item: "one" }, ref);
-      return (
-        <div ref={ref}>
-          <div role="tabpanel">
-            <button data-settings-anchor="presets/one" data-testid="late">Late</button>
-          </div>
-        </div>
-      );
-    }
-    rerender(<ResolvedHarness />);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(50);
-    });
-    expect(screen.getByTestId("late")).toHaveFocus();
+    const { rerender } = render(<Harness address={preset} showPreset={false} />);
+    expect(document.body).toHaveFocus();
+
+    rerender(<Harness address={preset} />);
+    expect(document.body).toHaveFocus();
+    act(() => vi.advanceTimersByTime(50));
+    expect(screen.getByTestId("preset-focus")).toHaveFocus();
   });
 
-  it("resets the panel to its top when a valid deep link becomes unresolved", () => {
+  it("leaves focus in a nested modal when a delayed anchor appears", () => {
+    vi.useFakeTimers();
     mockReducedMotion(true);
-    const { container, rerender } = render(<Harness address={{ tab: "appearance", section: "theme" }} />);
-    const panel = container.querySelector<HTMLElement>('[role="tabpanel"]')!;
+    const { rerender } = render(<Harness address={preset} showPreset={false} confirm />);
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    cancel.focus();
+    rerender(<Harness address={preset} confirm />);
+    act(() => vi.advanceTimersByTime(50));
+    expect(cancel).toHaveFocus();
+  });
+
+  it("resets scroll once per arrival, including a move to the same tab's top", () => {
+    vi.useFakeTimers();
+    mockReducedMotion(true);
+    const { rerender } = render(<Harness address={SETTINGS_PLACES.theme} />);
+    const panel = screen.getByRole("tabpanel");
     panel.scrollTop = 42;
     rerender(<Harness address={{ tab: "appearance", section: "missing" }} />);
+    expect(panel.scrollTop).toBe(0);
+
+    panel.scrollTop = 120;
+    act(() => vi.advanceTimersByTime(250));
+    expect(panel.scrollTop).toBe(120);
+
+    rerender(<Harness address={SETTINGS_PLACES.appearance} />);
     expect(panel.scrollTop).toBe(0);
   });
 });

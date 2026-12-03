@@ -14,6 +14,7 @@ import {
 import { isShell, type ShellServer } from "@/lib/shell";
 import { isSelfHost } from "@/lib/shell-strip";
 import { deriveUIColors } from "@/themes";
+import { SETTINGS_PLACES } from "@/lib/settings-address";
 
 export function HostColorControl() {
   const { color, setColor } = useInstanceAccent();
@@ -36,7 +37,7 @@ export function HostColorControl() {
       label="Host color"
       sublabel="Fixed hue × lightness cells, identical on every theme. Numbers mark cells used by other connected hosts."
       meta="instance_color"
-      anchor="host-color"
+      anchor={SETTINGS_PLACES.hostColor}
     >
       <div
         data-testid="host-strip-preview"

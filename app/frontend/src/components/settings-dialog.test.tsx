@@ -6,7 +6,9 @@ import { ToastProvider } from "@/components/toast";
 import { ChromeProvider } from "@/contexts/chrome-context";
 import { InstanceAccentValueProvider, type InstanceAccent } from "@/contexts/instance-accent-context";
 import { InstanceNameValueProvider, type InstanceName } from "@/contexts/instance-name-context";
-import { SettingsDialogProvider, useSettingsDialog } from "@/contexts/settings-dialog-context";
+import { useSettingsDialog } from "@/contexts/settings-dialog-context";
+import { TestSettingsDialogProvider } from "@/test-utils/settings-dialog";
+import { registrySettingAddress, type SettingsAddressInput } from "@/lib/settings-address";
 import { hostColorCell } from "@/lib/host-colors";
 import { _resetForTests as resetOverlayPresence } from "@/lib/overlay-presence";
 import { SettingsDialog } from "./settings-dialog";
@@ -51,18 +53,8 @@ vi.mock("@/contexts/session-context", () => ({
   useCurrentServerFromRoute: () => null,
   useOpenAIMCP: () => null,
 }));
-let mockSearch: Record<string, unknown> = {};
-let mockSetSearch: ((next: Record<string, unknown>) => void) | undefined;
-const mockNavigate = vi.fn();
-
 vi.mock("@tanstack/react-router", () => ({
   useMatches: () => [],
-  useNavigate: () => mockNavigate,
-  useSearch: () => {
-    const [search, setSearch] = useState(mockSearch);
-    mockSetSearch = setSearch;
-    return search;
-  },
 }));
 vi.mock("@/contexts/palette-actions-context", () => ({
   usePaletteActions: () => [],
@@ -222,7 +214,7 @@ function allSettingsFixture(): SettingsEntry[] {
 }
 
 /** Opens the dialog on mount (the palette/gear stand-in). `tab` deep-links. */
-function OpenOnMount({ tab }: { tab?: "general" | "appearance" | "agents" | "all" | "shortcuts" }) {
+function OpenOnMount({ tab }: { tab?: SettingsAddressInput }) {
   const { openSettings } = useSettingsDialog();
   const openedRef = useRef(false);
   useEffect(() => {
@@ -235,7 +227,8 @@ function OpenOnMount({ tab }: { tab?: "general" | "appearance" | "agents" | "all
 
 function renderDialog(
   instanceNameValue: InstanceName = makeInstanceName(),
-  tab?: "general" | "appearance" | "agents" | "all" | "shortcuts",
+  tab?: SettingsAddressInput,
+  children?: React.ReactNode,
 ) {
   return render(
     <ThemeProvider>
@@ -243,10 +236,11 @@ function renderDialog(
         <ChromeProvider>
           <InstanceAccentValueProvider value={NULL_ACCENT}>
             <InstanceNameValueProvider value={instanceNameValue}>
-              <SettingsDialogProvider>
+              <TestSettingsDialogProvider>
                 <OpenOnMount tab={tab} />
                 <SettingsDialog />
-              </SettingsDialogProvider>
+                {children}
+              </TestSettingsDialogProvider>
             </InstanceNameValueProvider>
           </InstanceAccentValueProvider>
         </ChromeProvider>
@@ -285,10 +279,10 @@ function renderDialogLiveName(tab?: "general" | "appearance" | "agents" | "all" 
         <ChromeProvider>
           <InstanceAccentValueProvider value={NULL_ACCENT}>
             <LiveNameProvider>
-              <SettingsDialogProvider>
+              <TestSettingsDialogProvider>
                 <OpenOnMount tab={tab} />
                 <SettingsDialog />
-              </SettingsDialogProvider>
+              </TestSettingsDialogProvider>
             </LiveNameProvider>
           </InstanceAccentValueProvider>
         </ChromeProvider>
@@ -300,16 +294,6 @@ function renderDialogLiveName(tab?: "general" | "appearance" | "agents" | "all" 
 beforeEach(() => {
   delete window.runkitShell;
   resetOverlayPresence();
-  mockSearch = {};
-  mockSetSearch = undefined;
-  mockNavigate.mockReset();
-  mockNavigate.mockImplementation((options: {
-    search: Record<string, unknown> | ((previous: Record<string, unknown>) => Record<string, unknown>);
-  }) => {
-    const next = typeof options.search === "function" ? options.search(mockSearch) : options.search;
-    mockSearch = next;
-    mockSetSearch?.(mockSearch);
-  });
   localStorage.clear();
   // Belt-and-braces: the theme context's storage keys must never leak between
   // tests (a stored named-theme preference changes what the real provider
@@ -701,10 +685,10 @@ describe("SettingsDialog", () => {
             <ChromeProvider>
               <InstanceAccentValueProvider value={{ ...NULL_ACCENT, ...accent }}>
                 <InstanceNameValueProvider value={makeInstanceName()}>
-                  <SettingsDialogProvider>
+                  <TestSettingsDialogProvider>
                     <OpenOnMount tab="appearance" />
                     <SettingsDialog />
-                  </SettingsDialogProvider>
+                  </TestSettingsDialogProvider>
                 </InstanceNameValueProvider>
               </InstanceAccentValueProvider>
             </ChromeProvider>
@@ -1018,22 +1002,25 @@ describe("SettingsDialog", () => {
 
     it("an unknown registry key leaves the tab unfiltered, including after a valid deep link", async () => {
       vi.mocked(getSettingsEntries).mockResolvedValue(allSettingsFixture());
-      mockSearch = { settings: "all/not-a-real-key" };
-      renderDialog(makeInstanceName(), "all");
+      const missing = registrySettingAddress("not-a-real-key");
+      function Links() {
+        const { openSettings } = useSettingsDialog();
+        return (
+          <>
+            <button onClick={() => openSettings(registrySettingAddress("auto_name"))}>Known setting</button>
+            <button onClick={() => openSettings(missing)}>Missing setting</button>
+          </>
+        );
+      }
+      renderDialog(makeInstanceName(), missing, <Links />);
       await screen.findByTestId("setting-row-auto_name");
       expect(screen.getByRole("searchbox", { name: "Search settings" })).toHaveValue("");
       expect(screen.queryByText(/No settings match/)).not.toBeInTheDocument();
 
-      act(() => {
-        mockSearch = { settings: "all/auto_name" };
-        mockSetSearch?.(mockSearch);
-      });
+      fireEvent.click(screen.getByRole("button", { name: "Known setting" }));
       await waitFor(() => expect(screen.getByRole("searchbox", { name: "Search settings" })).toHaveValue("auto_name"));
 
-      act(() => {
-        mockSearch = { settings: "all/not-a-real-key" };
-        mockSetSearch?.(mockSearch);
-      });
+      fireEvent.click(screen.getByRole("button", { name: "Missing setting" }));
       await waitFor(() => expect(screen.getByRole("searchbox", { name: "Search settings" })).toHaveValue(""));
       await screen.findByTestId("setting-row-auto_name");
       expect(screen.queryByText(/No settings match/)).not.toBeInTheDocument();

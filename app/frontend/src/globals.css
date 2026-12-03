@@ -26,6 +26,14 @@
 
 @custom-variant coarse (@media (any-pointer: coarse));
 
+:root {
+  --rk-status-bar-height: 24px;
+}
+
+.rk-app-stage:has(.rk-status-bar-row) > .rk-settings-overlay {
+  bottom: var(--rk-status-bar-height);
+}
+
 @theme {
   --color-bg-primary: #0f1117;
   --color-bg-card: #171b24;

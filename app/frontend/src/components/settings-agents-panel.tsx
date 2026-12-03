@@ -9,7 +9,7 @@ import {
   type GigPresetsDocument,
   type ServerInfo,
 } from "@/api/client";
-import { AGENT_PRESET_SELECT_ID, type SettingsAddress, type SettingsAddressInput } from "@/lib/settings-address";
+import { SETTINGS_PLACES, AGENT_PRESET_SELECT_ID, type SettingsAddress, type SettingsAddressInput } from "@/lib/settings-address";
 import { invalidateMachineAgentPresets } from "@/lib/agent-presets";
 import { controlClass } from "@/components/control";
 import { INPUT_FOCUS } from "@/components/controls";
@@ -394,7 +394,7 @@ function UsePresetSection({ doc, runOp }: { doc: GigDocument; runOp: RunOp }) {
       title="Use a preset"
       job="Pick which preset this machine uses. Nothing here changes what a preset contains."
       testId="use-preset-section"
-      anchor="default"
+      anchor={SETTINGS_PLACES.agentDefault}
     >
       <MachineDefaultRow doc={doc} run={(name) => void run(name)} error={error} busy={busy} />
       <p className="text-[10px] text-text-secondary leading-relaxed">
@@ -424,7 +424,7 @@ function DispatchSection({ state, write }: { state: FabState; write: Write }) {
     return null;
   })();
   return (
-    <SettingsSection title="Dispatch" job="How worker stages are launched." testId="dispatch-section" anchor="dispatch">
+    <SettingsSection title="Dispatch" job="How worker stages are launched." testId="dispatch-section" anchor={SETTINGS_PLACES.agentDispatch}>
       {body}
     </SettingsSection>
   );

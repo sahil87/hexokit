@@ -4,6 +4,7 @@ import { useMachineAgentPresetInfo } from "@/hooks/use-machine-agent-preset-info
 import { CloseIcon, GearIcon } from "./icons";
 import { CardActionRow } from "./row-flyout-card";
 import { useSettingsDialog } from "@/contexts/settings-dialog-context";
+import { agentPresetAddress } from "@/lib/settings-address";
 
 /** The rungs a card resolves its line through: its own preset, the group's
  *  (a tab's card), the workspace's, then gig's machine default. */
@@ -44,9 +45,7 @@ export function AgentPresetLine({
         aria-label={`Edit agent preset ${displayName}`}
         onClick={() => {
           onManage?.();
-          openSettings(effective.name
-            ? { tab: "agents", section: "presets", item: effective.name }
-            : { tab: "agents", section: "presets" });
+          openSettings(agentPresetAddress(effective.name));
         }}
         className="text-text-primary hover:text-accent-green hover:underline"
       >

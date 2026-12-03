@@ -8,6 +8,7 @@ import { Tip } from "@/components/tip";
 import { useToast } from "@/components/toast";
 import { windowIdToUrlSegment } from "@/lib/router-url";
 import type { ProjectSession, WindowInfo } from "@/types";
+import { SETTINGS_PLACES } from "@/lib/settings-address";
 
 /** A daemon-hosted sibling service (jobs / code-server / remotes) derived from
  *  the rk-daemon server's sessions — the same derivation the protected kill
@@ -149,7 +150,7 @@ export function SystemCard() {
         <div className="flex justify-end">
           <button
             type="button"
-            onClick={() => openSettings({ tab: "general", section: "autostart" })}
+            onClick={() => openSettings(SETTINGS_PLACES.autostart)}
             className="shrink-0 border border-border rounded px-1.5 text-text-secondary hover:text-text-primary hover:border-text-secondary transition-colors"
           >
             Settings

@@ -5,15 +5,64 @@ export const SETTINGS_TABS = ["general", "appearance", "agents", "shortcuts", "a
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 
 export type SettingsAddress = {
-  tab: SettingsTab;
-  section?: string;
-  item?: string;
+  readonly tab: SettingsTab;
+  readonly section?: string;
+  readonly item?: string;
 };
 
 export type SettingsAddressInput = SettingsTab | SettingsAddress;
 
+const PRESETS_SECTION = "presets";
+const NAMED_PRESET_SECTION = "preset";
+
+export const SETTINGS_PLACES = {
+  general: { tab: "general" },
+  appearance: { tab: "appearance" },
+  agents: { tab: "agents" },
+  shortcuts: { tab: "shortcuts" },
+  all: { tab: "all" },
+  instanceName: { tab: "general", section: "instance-name" },
+  sshHost: { tab: "general", section: "ssh-host" },
+  mcp: { tab: "general", section: "mcp" },
+  autostart: { tab: "general", section: "autostart" },
+  openaiMcp: { tab: "general", section: "openai-mcp" },
+  notifications: { tab: "general", section: "notifications" },
+  autoName: { tab: "general", section: "auto-name" },
+  easterEggs: { tab: "general", section: "easter-eggs" },
+  theme: { tab: "appearance", section: "theme" },
+  hostColor: { tab: "appearance", section: "host-color" },
+  strip: { tab: "appearance", section: "strip" },
+  terminalFont: { tab: "appearance", section: "terminal-font" },
+  quake: { tab: "appearance", section: "quake" },
+  agentDefault: { tab: "agents", section: "default" },
+  agentPresets: { tab: "agents", section: PRESETS_SECTION },
+  newAgentPreset: { tab: "agents", section: PRESETS_SECTION, item: "new" },
+  agentDispatch: { tab: "agents", section: "dispatch" },
+  gui: { tab: "all", section: "gui.enabled" },
+} as const satisfies Record<string, SettingsAddress>;
+
+export function agentPresetAddress(name: string | null | undefined): SettingsAddress {
+  return name ? { tab: "agents", section: NAMED_PRESET_SECTION, item: name } : SETTINGS_PLACES.agentPresets;
+}
+
+export function agentPresetName(address: SettingsAddress | undefined): string | undefined {
+  return address?.tab === "agents" && address.section === NAMED_PRESET_SECTION ? address.item : undefined;
+}
+
+export function shortcutAddress(actionId: string): SettingsAddress {
+  return { tab: "shortcuts", section: actionId };
+}
+
+export function registrySettingAddress(key: string): SettingsAddress {
+  return { tab: "all", section: key };
+}
+
+export function registrySettingKey(address: SettingsAddress): string | undefined {
+  return address.tab === "all" && address.item === undefined ? address.section : undefined;
+}
+
 export function isSettingsTab(value: string): value is SettingsTab {
-  return (SETTINGS_TABS as readonly string[]).includes(value);
+  return SETTINGS_TABS.some((tab) => tab === value);
 }
 
 function decodeSegment(value: string): string {
@@ -25,34 +74,27 @@ function decodeSegment(value: string): string {
 }
 
 export function parseSettingsAddress(value: unknown): SettingsAddress {
-  if (typeof value !== "string") return { tab: "general" };
-  const [rawTab = "", rawSection, rawItem] = value.split("/");
-  const tab = isSettingsTab(rawTab) ? rawTab : "general";
-  const section = rawSection ? decodeSegment(rawSection) : undefined;
-  const item = rawItem ? decodeSegment(rawItem) : undefined;
-  return {
-    tab,
-    ...(section ? { section } : {}),
-    ...(item ? { item } : {}),
-  };
+  if (typeof value !== "string") return SETTINGS_PLACES.general;
+  const [tab = "", section, item, ...extra] = value.split("/");
+  if (!isSettingsTab(tab)) return SETTINGS_PLACES.general;
+  if (!section || item === "" || extra.length > 0) return { tab };
+  return { tab, section: decodeSegment(section), ...(item ? { item: decodeSegment(item) } : {}) };
 }
 
 export function serializeSettingsAddress(input: SettingsAddressInput): string {
-  const address = typeof input === "string" ? { tab: input } : input;
-  return [
-    address.tab,
-    ...(address.section ? [encodeURIComponent(address.section)] : []),
-    ...(address.item ? [encodeURIComponent(address.item)] : []),
-  ].join("/");
+  if (typeof input === "string") return input;
+  const anchor = settingsAnchorPath(input);
+  return anchor ? `${input.tab}/${anchor}` : input.tab;
 }
 
 export function settingsAnchorPath(address: SettingsAddress): string | undefined {
   if (!address.section) return undefined;
-  return address.item ? `${address.section}/${address.item}` : address.section;
+  const section = encodeURIComponent(address.section);
+  return address.item ? `${section}/${encodeURIComponent(address.item)}` : section;
 }
 
 export function validateAppLayoutSearch(search: Record<string, unknown>): { settings?: string } {
-  return typeof search[SETTINGS_SEARCH_KEY] === "string"
-    ? { [SETTINGS_SEARCH_KEY]: search[SETTINGS_SEARCH_KEY] }
-    : {};
+  if (!(SETTINGS_SEARCH_KEY in search)) return {};
+  const value = search[SETTINGS_SEARCH_KEY];
+  return { [SETTINGS_SEARCH_KEY]: typeof value === "string" ? value : SETTINGS_PLACES.general.tab };
 }

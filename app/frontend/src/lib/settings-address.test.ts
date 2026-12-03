@@ -1,75 +1,69 @@
 import { describe, expect, it } from "vitest";
 import {
+  agentPresetAddress,
+  agentPresetName,
   parseSettingsAddress,
+  registrySettingKey,
   serializeSettingsAddress,
   settingsAnchorPath,
+  SETTINGS_PLACES,
   validateAppLayoutSearch,
 } from "./settings-address";
 
 describe("settings address grammar", () => {
   it.each([
-    ["general", { tab: "general" }],
-    ["appearance/theme", { tab: "appearance", section: "theme" }],
-    ["agents/presets/night-shift", { tab: "agents", section: "presets", item: "night-shift" }],
+    ["general", SETTINGS_PLACES.general],
+    ["appearance/theme", SETTINGS_PLACES.theme],
+    ["agents/preset/night-shift", agentPresetAddress("night-shift")],
+    ["agents/presets/new", SETTINGS_PLACES.newAgentPreset],
     ["shortcuts/quake-terminal", { tab: "shortcuts", section: "quake-terminal" }],
-    ["all/gui.enabled", { tab: "all", section: "gui.enabled" }],
-  ] as const)("parses %s", (value, expected) => {
+    ["all/gui.enabled", SETTINGS_PLACES.gui],
+  ] as const)("round-trips %s", (value, expected) => {
     expect(parseSettingsAddress(value)).toEqual(expected);
+    expect(serializeSettingsAddress(expected)).toBe(value);
   });
 
-  it("normalizes an unknown tab to General", () => {
-    expect(parseSettingsAddress("not-a-tab/section/item")).toEqual({
-      tab: "general",
-      section: "section",
-      item: "item",
-    });
+  it.each([undefined, 42, false, "", "not-a-tab/section/item"])("normalizes %s to General", (value) => {
+    expect(parseSettingsAddress(value)).toEqual(SETTINGS_PLACES.general);
   });
 
-  it("tolerates empty and non-string values", () => {
-    expect(parseSettingsAddress(undefined)).toEqual({ tab: "general" });
-    expect(parseSettingsAddress(42)).toEqual({ tab: "general" });
-    expect(parseSettingsAddress("")).toEqual({ tab: "general" });
+  it("round-trips a preset literally named new", () => {
+    const named = agentPresetAddress("new");
+    expect(serializeSettingsAddress(named)).toBe("agents/preset/new");
+    expect(agentPresetName(parseSettingsAddress(serializeSettingsAddress(named)))).toBe("new");
+    expect(agentPresetName(SETTINGS_PLACES.newAgentPreset)).toBeUndefined();
   });
 
-  it("round-trips section and item strings through URI encoding", () => {
-    const address = { tab: "agents" as const, section: "presets", item: "night shift/blue" };
-    expect(serializeSettingsAddress(address)).toBe("agents/presets/night%20shift%2Fblue");
+  it("round-trips encoded item strings without aliasing other anchors", () => {
+    const address = agentPresetAddress("night shift/blue");
+    expect(serializeSettingsAddress(address)).toBe("agents/preset/night%20shift%2Fblue");
     expect(parseSettingsAddress(serializeSettingsAddress(address))).toEqual(address);
+    expect(settingsAnchorPath(parseSettingsAddress("agents/presets%2Fnew"))).not.toBe(
+      settingsAnchorPath(SETTINGS_PLACES.newAgentPreset),
+    );
   });
 
   it("keeps malformed URI input safe instead of throwing", () => {
-    expect(parseSettingsAddress("agents/presets/%E0%A4%A")).toEqual({
-      tab: "agents",
-      section: "presets",
-      item: "%E0%A4%A",
-    });
+    expect(parseSettingsAddress("agents/preset/%E0%A4%A")).toEqual(agentPresetAddress("%E0%A4%A"));
   });
 
-  it("ignores path segments beyond section and item", () => {
-    expect(parseSettingsAddress("agents/presets/one/ignored")).toEqual({
-      tab: "agents",
-      section: "presets",
-      item: "one",
-    });
-  });
-
-  it("derives the row anchor only when a section exists", () => {
-    expect(settingsAnchorPath({ tab: "general" })).toBeUndefined();
-    expect(settingsAnchorPath({ tab: "appearance", section: "theme" })).toBe("theme");
-    expect(settingsAnchorPath({ tab: "agents", section: "presets", item: "one" })).toBe("presets/one");
+  it("keeps unknown segments but never resolves a partial place", () => {
+    expect(parseSettingsAddress("agents/unknown/item")).toEqual({ tab: "agents", section: "unknown", item: "item" });
+    expect(parseSettingsAddress("agents/preset/one/extra")).toEqual(SETTINGS_PLACES.agents);
+    expect(parseSettingsAddress("agents//one")).toEqual(SETTINGS_PLACES.agents);
+    expect(registrySettingKey(parseSettingsAddress("all/gui.enabled/extra"))).toBeUndefined();
+    expect(registrySettingKey(SETTINGS_PLACES.gui)).toBe("gui.enabled");
   });
 });
 
 describe("app-layout settings search validation", () => {
-  it("preserves a string settings value, including an empty deep link", () => {
-    expect(validateAppLayoutSearch({ settings: "agents/presets/one" })).toEqual({
-      settings: "agents/presets/one",
+  it("preserves string settings and normalizes present non-strings", () => {
+    expect(validateAppLayoutSearch({ settings: "agents/preset/one" })).toEqual({
+      settings: "agents/preset/one",
     });
     expect(validateAppLayoutSearch({ settings: "" })).toEqual({ settings: "" });
-  });
-
-  it("drops non-string values", () => {
-    expect(validateAppLayoutSearch({ settings: 4 })).toEqual({});
+    expect(validateAppLayoutSearch({ settings: 4 })).toEqual({ settings: "general" });
+    expect(validateAppLayoutSearch({ settings: false })).toEqual({ settings: "general" });
     expect(validateAppLayoutSearch({})).toEqual({});
   });
 });

@@ -33,6 +33,7 @@ import {
   POPOVER_SECTION_LABEL,
   POPOVER_SHELL,
 } from "./controls";
+import { SETTINGS_PLACES } from "@/lib/settings-address";
 
 /** Sentinel running version for local (non-ldflags) builds — the version row's
  *  check-again affordance is hidden for it (a dev daemon never checks; the same
@@ -208,7 +209,7 @@ export function KeyboardMenuRow() {
       type="button"
       role="menuitem"
       tabIndex={-1}
-      onClick={() => openSettings("shortcuts")}
+      onClick={() => openSettings(SETTINGS_PLACES.shortcuts)}
       className={controlClass({ variant: "menu-row" })}
     >
       <KeyboardIcon size={14} />

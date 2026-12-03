@@ -13,6 +13,7 @@ import {
   type AgentPresetChoice,
 } from "@/lib/agent-presets";
 import { useAnchoredPopoverPos } from "./anchored-popover";
+import { agentPresetAddress } from "@/lib/settings-address";
 
 // Must match the container's `w-[min(320px,calc(100vw-8px))]` class.
 const CHOOSER_MAX_WIDTH = 320;
@@ -171,9 +172,7 @@ export function AgentPresetChooser({
   const managePresets = () => {
     const name = own && own !== NO_AGENT_PRESET ? own : inherited.name;
     close();
-    openSettings(name
-      ? { tab: "agents", section: "presets", item: name }
-      : { tab: "agents", section: "presets" });
+    openSettings(agentPresetAddress(name));
   };
 
   return (

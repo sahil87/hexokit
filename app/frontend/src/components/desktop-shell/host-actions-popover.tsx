@@ -7,6 +7,7 @@ import { useSettingsDialog } from "@/contexts/settings-dialog-context";
 import { shellHostMenuRows } from "@/lib/shell-strip";
 import type { ShellServer } from "@/lib/shell";
 import { HostEditRemoveDialogs, useHostEditRemove } from "./use-host-edit-remove";
+import { SETTINGS_PLACES } from "@/lib/settings-address";
 
 export type HostInitialAction = "edit" | "remove";
 
@@ -81,7 +82,7 @@ export function HostActionsPopover({
             className={controlClass({ variant: "menu-row" })}
             onClick={() => {
               closePicker();
-              openSettings({ tab: "appearance", section: "strip" });
+              openSettings(SETTINGS_PLACES.strip);
             }}
           >
             Strip appearance…

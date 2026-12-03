@@ -1,3 +1,4 @@
+import { restoreWindowFocus } from "@/lib/sidebar-events";
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useMatches } from "@tanstack/react-router";
 import { useFocusTrap } from "@/hooks/use-focus-trap";
@@ -13,7 +14,7 @@ import {
   type MacroPaletteTarget,
 } from "@/components/settings-shortcuts-panel";
 import { useSettingsDialog, type SettingsTab } from "@/contexts/settings-dialog-context";
-import { SETTINGS_TABS } from "@/lib/settings-address";
+import { registrySettingKey, SETTINGS_PLACES, SETTINGS_TABS, type SettingsAddress } from "@/lib/settings-address";
 import { useGuiOffRequest } from "@/contexts/gui-off-context";
 import { useInstanceName } from "@/contexts/instance-name-context";
 import { useSessionContext } from "@/contexts/session-context";
@@ -67,9 +68,8 @@ import { OpenAIMCPSettingsRows } from "@/components/settings-openai-mcp";
  * drives the existing `setTheme()` wiring, the font stepper is the shared
  * `ChromeContext` control, and the Notifications block is
  * `usePushSubscription`. Open/close/tab state lives in
- * `SettingsDialogContext` (`openSettings(tab?)` deep-links — the
- * `settings-open` chord lands General, the `shortcuts-overlay` chord toggles
- * the Shortcuts tab).
+ * `SettingsDialogContext`. Its address controls both open state and the active
+ * tab.
  */
 
 /** Scope heading — a full-width underlined rule: uppercase scope name left,
@@ -99,7 +99,7 @@ function TextSetting({
   value: string;
   placeholder: string;
   hint?: string;
-  anchor?: string;
+  anchor?: SettingsAddress;
   commit: (trimmed: string) => Promise<void>;
 }) {
   const { draft, error, handleCommit, onChange, onKeyDown } = useTextSettingDraft(value, commit);
@@ -146,7 +146,7 @@ function ThemePairControl() {
   );
 
   return (
-    <PreferenceRow label="Theme" sublabel="Mode plus the theme each mode resolves to" anchor="theme">
+    <PreferenceRow label="Theme" sublabel="Mode plus the theme each mode resolves to" anchor={SETTINGS_PLACES.theme}>
       <div className="flex gap-1.5 mb-2" role="group" aria-label="Theme mode">
         {modeButton("system", "System", () => setTheme("system"))}
         {modeButton("light", "Light", () => setTheme(themeLight))}
@@ -183,7 +183,7 @@ function QuakeOpacityControl() {
       label="Quake terminal opacity"
       sublabel="Desktop quake terminal background; 100% turns off the blur"
       htmlFor="settings-quake-opacity"
-      anchor="quake"
+      anchor={SETTINGS_PLACES.quake}
     >
       <div className="flex items-center gap-2">
         <input
@@ -215,7 +215,7 @@ function TerminalFontControl() {
     <PreferenceRow
       label="Terminal font size"
       sublabel={`${TERMINAL_FONT_BOUNDS.min}–${TERMINAL_FONT_BOUNDS.max}px, stored in this browser only`}
-      anchor="terminal-font"
+      anchor={SETTINGS_PLACES.terminalFont}
     >
       <div className="flex items-center gap-1.5">
         <Tip label="Decrease terminal font">
@@ -274,7 +274,7 @@ function NotificationsControl() {
     <PreferenceRow
       label="Notifications"
       sublabel={shell ? "OS notifications from this app" : "Web Push to this browser"}
-      anchor="notifications"
+      anchor={SETTINGS_PLACES.notifications}
     >
       {state === "unsupported" && !shell ? (
         // Push needs a secure context + service-worker support. The bell chip
@@ -435,13 +435,21 @@ function SettingsDialogBody({ onClose }: { onClose: () => void }) {
   useSettingsAnchor(address, overlayRef);
 
   useLayoutEffect(() => {
-    restoreFocusRef.current = document.activeElement instanceof HTMLElement
-      ? document.activeElement
-      : null;
+    const active = document.activeElement;
+    // Effect replay can leave focus in Settings before this setup runs again.
+    if (active instanceof HTMLElement && !overlayRef.current?.contains(active)) {
+      restoreFocusRef.current = active;
+    }
     return () => {
       const origin = restoreFocusRef.current;
-      if (origin?.isConnected) origin.focus();
-      else document.querySelector<HTMLElement>(".xterm textarea")?.focus();
+      if (origin?.isConnected && origin !== document.body) {
+        origin.focus();
+        if (document.activeElement === origin) return;
+      }
+      // The route may re-register its focus restorer during the closing commit.
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body) restoreWindowFocus();
+      });
     };
   }, []);
 
@@ -457,7 +465,7 @@ function SettingsDialogBody({ onClose }: { onClose: () => void }) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="settings-title"
-      className="absolute inset-0 z-30 flex flex-col bg-bg-primary text-[11px]"
+      className="rk-settings-overlay absolute inset-0 z-30 flex flex-col bg-bg-primary text-[11px]"
     >
       <div className="flex shrink-0 items-center border-b border-border px-3 py-2.5">
         <h2 id="settings-title" className="text-xs font-medium">Settings</h2>
@@ -496,7 +504,7 @@ function SettingsDialogBody({ onClose }: { onClose: () => void }) {
                   )}
                   {active && tab === "appearance" && <AppearancePanel />}
                   {active && tab === "agents" && <AgentsTabPanel />}
-                  {active && tab === "all" && <SettingsAllPanel registry={registry} initialQuery={address.section} />}
+                  {active && tab === "all" && <SettingsAllPanel registry={registry} initialQuery={registrySettingKey(address)} />}
                   {active && tab === "shortcuts" && <ShortcutsTabPanel />}
                 </div>
               </div>
@@ -516,7 +524,7 @@ function McpEndpointRow() {
     <PreferenceRow
       label="MCP endpoint"
       sublabel="For MCP clients on your tailnet (Claude Code). Claude Desktop uses ssh <host> rk mcp instead."
-      anchor="mcp"
+      anchor={SETTINGS_PLACES.mcp}
     >
       <div className="flex items-start gap-2 min-[480px]:pt-0.5">
         <code data-testid="settings-mcp-endpoint" className="min-w-0 break-all text-xs text-text-primary pt-1">
@@ -553,7 +561,7 @@ function GeneralPanel({
             value={instanceName ?? ""}
             placeholder={hostname || "hostname"}
             hint="Display name for this instance; empty uses the hostname"
-            anchor="instance-name"
+            anchor={SETTINGS_PLACES.instanceName}
             commit={(trimmed) => registry.commitSetting("instance_name", trimmed === "" ? null : trimmed)}
           />
           <TextSetting
@@ -562,7 +570,7 @@ function GeneralPanel({
             value={sshHost}
             placeholder="alias or user@host"
             hint="Used verbatim in editor deeplinks; empty derives user@hostname"
-            anchor="ssh-host"
+            anchor={SETTINGS_PLACES.sshHost}
             commit={(trimmed) => registry.commitSetting("ssh_host", trimmed === "" ? null : trimmed)}
           />
           <McpEndpointRow />
@@ -572,6 +580,7 @@ function GeneralPanel({
             label="Auto-name tabs"
             sublabel={autoNameEntry?.description}
             htmlFor="settings-auto-name"
+            anchor={SETTINGS_PLACES.autoName}
           >
             <BoolToggle
               id="settings-auto-name"
@@ -584,7 +593,7 @@ function GeneralPanel({
             label="Easter eggs"
             sublabel={easterEggsEntry?.description}
             htmlFor="settings-easter-eggs"
-            anchor="easter-eggs"
+            anchor={SETTINGS_PLACES.easterEggs}
           >
             {/* `!== false` reads ON before the fetch resolves and when the key
                 is absent — the registry default is on. */}

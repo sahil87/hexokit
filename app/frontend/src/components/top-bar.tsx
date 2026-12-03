@@ -64,6 +64,7 @@ import type { Layout, SurfaceKind, TemplateName } from "@/lib/surface-layout";
 import { applyTemplate, SURFACE_GLYPH, SURFACE_LABEL } from "@/lib/surface-layout";
 import type { ProjectSession, WindowInfo } from "@/types";
 import type { BreadcrumbDropdownItem } from "@/contexts/chrome-context";
+import { SETTINGS_PLACES } from "@/lib/settings-address";
 
 export type TopBarMode = "terminal" | "board" | "server" | "host";
 
@@ -3156,7 +3157,7 @@ function TerminalFontMenuRow() {
         type="button"
         data-menuitem
         tabIndex={-1}
-        onClick={() => openSettings({ tab: "appearance", section: "terminal-font" })}
+        onClick={() => openSettings(SETTINGS_PLACES.terminalFont)}
         className="ml-1 text-[11px] text-accent hover:underline"
       >
         Font settings

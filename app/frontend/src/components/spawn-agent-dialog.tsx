@@ -7,6 +7,7 @@ import { LogoSpinner } from "@/components/logo-spinner";
 import { finalizeSafeName, toSafeWorktreeName } from "@/lib/names";
 import { NO_AGENT_PRESET, rememberRepoAgentPresets } from "@/lib/agent-presets";
 import { useSettingsDialog } from "@/contexts/settings-dialog-context";
+import { agentPresetAddress } from "@/lib/settings-address";
 
 type SpawnAgentDialogProps = {
   /** The target tmux server — the server that OWNS the target session. Supplied
@@ -310,9 +311,7 @@ export function SpawnAgentDialog({ server, session, onSpawned, onClose }: SpawnA
                   ? agentPreset
                   : agentPresetInherited?.name;
                 onClose();
-                openSettings(name
-                  ? { tab: "agents", section: "presets", item: name }
-                  : { tab: "agents", section: "presets" });
+                openSettings(agentPresetAddress(name));
               }}
               className="ml-auto text-[11px] text-accent hover:underline"
             >

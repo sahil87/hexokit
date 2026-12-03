@@ -1,3 +1,4 @@
+import { validateAppLayoutSearch } from "@/lib/settings-address";
 // Pure URL-mapping helpers for the route tree, extracted from router.tsx so
 // their unit tests import a leaf module instead of the whole app: router.tsx →
 // app.tsx → terminal-client → @xterm/addon-unicode-graphemes, whose
@@ -84,9 +85,7 @@ export function validateTerminalSearch(
   if (typeof search.pop === "string" && search.pop.length > 0) {
     out.pop = search.pop;
   }
-  if (typeof search.settings === "string") {
-    out.settings = search.settings;
-  }
+  Object.assign(out, validateAppLayoutSearch(search));
   if (
     search.tab === "terminal" ||
     search.tab === "tasks" ||

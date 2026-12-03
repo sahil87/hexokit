@@ -111,7 +111,6 @@ import type { MetricsSnapshot, WindowInfo } from "@/types";
  */
 
 /** The bar's fixed height — VS Code-class status strip. */
-const BAR_HEIGHT = "h-[24px]";
 
 /** The rendered gap INSIDE the host/version pair wrapper (`gap-1`) — the fit
  *  model's one pair-gap override, tighter than the cluster's `gap-3`. */
@@ -1108,7 +1107,7 @@ export function StatusBar({ window: win, server, isConnected, onOpenCompose, zen
       role="region"
       aria-label="Status bar"
       data-testid="status-bar"
-      className={`${BAR_HEIGHT} relative flex items-center overflow-hidden border-t border-border bg-bg-chrome px-2 font-mono text-[10.5px] leading-none`}
+      className={`h-[var(--rk-status-bar-height)] relative flex items-center overflow-hidden border-t border-border bg-bg-chrome px-2 font-mono text-[10.5px] leading-none`}
     >
       {/* LEFT — the current-window mirror (terminal route only). No gap on
           the root: the right cluster's `ml-auto` spring supplies the
