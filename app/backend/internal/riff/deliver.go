@@ -14,9 +14,9 @@ import (
 	"rk/internal/tmux"
 )
 
-// Task delivery: a skill pane's non-empty Value is the task. A claude launcher
+// Task delivery: a skill pane's non-empty Value is the task. The claude provider
 // takes it as the positional argument at composition time (instant, race-free);
-// any other launcher composes bare (taskPaneShellString) and the task is typed
+// any other provider composes bare (taskPaneShellString) and the task is typed
 // into the booted pane-0 after the window spawns, via inject.DeliverWhenReady —
 // the same boot-readiness wait + verified send the tutorial uses. A delivery
 // failure never fails the spawn: the window and agent exist either way, so the
@@ -31,15 +31,14 @@ const (
 	deliveryTyped                          // other launchers: typed post-boot
 )
 
-// taskDeliveryMode decides the delivery mode for a (launcher, task) pair at the
-// composition seam. The gate is LauncherCommandName — deliberately naive about
-// shell grammar (a launcher it cannot positively identify as claude gets typed
-// delivery, the provider-agnostic path).
-func taskDeliveryMode(launcher, task string) deliveryMode {
+// taskDeliveryMode decides the delivery mode for a (provider, task) pair at the
+// composition seam. An empty or unknown provider takes the provider-agnostic
+// typed path.
+func taskDeliveryMode(provider, task string) deliveryMode {
 	if task == "" {
 		return deliveryNone
 	}
-	if LauncherCommandName(launcher) == forkLauncherCommand {
+	if provider == forkLauncherCommand {
 		return deliveryPositional
 	}
 	return deliveryTyped
@@ -137,7 +136,7 @@ var cliStderrFn = func() io.Writer { return os.Stderr }
 // Positional/none modes are no-ops.
 func deliverCliTask(ctx context.Context, spec EffectiveSpec, window, paneID string) {
 	task := specTask(spec)
-	if taskDeliveryMode(spec.Launcher, task) != deliveryTyped {
+	if taskDeliveryMode(spec.Provider, task) != deliveryTyped {
 		return
 	}
 	if err := deliverTaskFn(ctx, deliveryServer(spec), paneID, task); err != nil {
@@ -168,7 +167,7 @@ var deliverTaskAsyncFn = func(server, window, paneID, task string) {
 // after a successful spawn. Positional/none modes are no-ops.
 func deliverDaemonTask(spec EffectiveSpec, window, paneID string) {
 	task := specTask(spec)
-	if taskDeliveryMode(spec.Launcher, task) != deliveryTyped {
+	if taskDeliveryMode(spec.Provider, task) != deliveryTyped {
 		return
 	}
 	deliverTaskAsyncFn(spec.Server, window, paneID, task)

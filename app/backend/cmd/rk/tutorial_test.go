@@ -86,7 +86,7 @@ func stubTutorialSeams(t *testing.T, listOutput string) *tutorialStub {
 	tutorialResolveLauncherFn = func(_ context.Context, rr, tr string) string {
 		s.repoRoot = rr
 		s.tier = tr
-		return riff.DefaultLauncher
+		return "gig start quick --"
 	}
 	tutorialDeliverFn = func(_ context.Context, _ *inject.Engine, _ inject.Tmux, server, paneID, text string, _ inject.ReadyOpts) (inject.Readiness, error) {
 		s.deliverCalls = append(s.deliverCalls, tutorialDelivery{server: server, paneID: paneID, text: text})
@@ -309,7 +309,7 @@ func TestTutorialOpensNewWindowAndDeliversKickoff(t *testing.T) {
 	}
 	wantNewWindow := []string{
 		"new-window", "-P", "-F", "#{pane_id}", "-c", cwd, "-n", "tutorial",
-		`${SHELL:-/bin/sh} -i -c 'claude --dangerously-skip-permissions` + "\nexit'; exec \"${SHELL:-/bin/sh}\"",
+		`${SHELL:-/bin/sh} -i -c 'gig start quick --` + "\nexit'; exec \"${SHELL:-/bin/sh}\"",
 	}
 	if strings.Join(newWindow, " ") != strings.Join(wantNewWindow, " ") {
 		t.Errorf("new-window argv =\n  %v\nwant\n  %v", newWindow, wantNewWindow)

@@ -18,23 +18,21 @@ import (
 func TestTaskDeliveryMode(t *testing.T) {
 	cases := []struct {
 		name     string
-		launcher string
+		provider string
 		task     string
 		want     deliveryMode
 	}{
-		{"empty task", "kimi --auto", "", deliveryNone},
+		{"empty task", "kimi", "", deliveryNone},
 		{"empty task on claude", "claude", "", deliveryNone},
-		{"claude positional", "claude --dangerously-skip-permissions", "do X", deliveryPositional},
-		{"absolute claude path positional", "/opt/homebrew/bin/claude --foo", "do X", deliveryPositional},
-		{"kimi typed", "kimi --auto", "do X", deliveryTyped},
-		{"codex typed", "codex --yolo", "do X", deliveryTyped},
-		{"env-prefixed claude is not identified → typed", "env FOO=1 claude", "do X", deliveryTyped},
-		{"empty launcher + task → typed", "", "do X", deliveryTyped},
+		{"claude positional", "claude", "do X", deliveryPositional},
+		{"kimi typed", "kimi", "do X", deliveryTyped},
+		{"codex typed", "codex", "do X", deliveryTyped},
+		{"empty provider + task → typed", "", "do X", deliveryTyped},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := taskDeliveryMode(tc.launcher, tc.task); got != tc.want {
-				t.Errorf("taskDeliveryMode(%q, %q) = %v, want %v", tc.launcher, tc.task, got, tc.want)
+			if got := taskDeliveryMode(tc.provider, tc.task); got != tc.want {
+				t.Errorf("taskDeliveryMode(%q, %q) = %v, want %v", tc.provider, tc.task, got, tc.want)
 			}
 		})
 	}
@@ -44,39 +42,42 @@ func TestTaskDeliveryMode(t *testing.T) {
 // task composition is byte-identical to the positional form, and any other
 // launcher with a task composes BARE (the task is typed post-boot).
 func TestTaskPaneShellString(t *testing.T) {
-	claude := "claude --dangerously-skip-permissions"
+	claude := EffectiveSpec{Launcher: "gig start session --", Provider: "claude"}
 	taskPane := PaneSpec{Kind: PaneKindSkill, Value: "do X"}
 
 	t.Run("claude task composition is byte-identical to the positional form", func(t *testing.T) {
-		want := `${SHELL:-/bin/sh} -i -c 'claude --dangerously-skip-permissions '\''do X'\''` + "\nexit'; exec \"${SHELL:-/bin/sh}\""
+		want := `${SHELL:-/bin/sh} -i -c 'gig start session -- '\''do X'\''` + "\nexit'; exec \"${SHELL:-/bin/sh}\""
 		if got := taskPaneShellString(claude, taskPane); got != want {
 			t.Errorf("taskPaneShellString(claude, do X) =\n  %q\nwant\n  %q", got, want)
 		}
-		if got := taskPaneShellString(claude, taskPane); got != paneShellString(claude, taskPane) {
-			t.Errorf("claude composition diverged from paneShellString: %q vs %q", got, paneShellString(claude, taskPane))
+		if got := taskPaneShellString(claude, taskPane); got != paneShellString(claude.Launcher, taskPane) {
+			t.Errorf("claude composition diverged from paneShellString: %q vs %q", got, paneShellString(claude.Launcher, taskPane))
 		}
 	})
 
 	t.Run("non-claude task composes bare", func(t *testing.T) {
-		want := buildSkillShellString("kimi --auto", "")
-		if got := taskPaneShellString("kimi --auto", taskPane); got != want {
-			t.Errorf("taskPaneShellString(kimi, do X) =\n  %q\nwant the bare composition\n  %q", got, want)
+		spec := EffectiveSpec{Launcher: "gig start session --", Provider: "codex"}
+		want := buildSkillShellString(spec.Launcher, "")
+		if got := taskPaneShellString(spec, taskPane); got != want {
+			t.Errorf("taskPaneShellString(codex, do X) =\n  %q\nwant the bare composition\n  %q", got, want)
 		}
-		if strings.Contains(taskPaneShellString("kimi --auto", taskPane), "do X") {
+		if strings.Contains(taskPaneShellString(spec, taskPane), "do X") {
 			t.Error("a typed-mode composition must not embed the task text")
 		}
 	})
 
 	t.Run("bare skill pane untouched", func(t *testing.T) {
+		spec := EffectiveSpec{Launcher: "kimi --auto", Provider: "kimi"}
 		pane := PaneSpec{Kind: PaneKindSkill, Value: ""}
-		if got := taskPaneShellString("kimi --auto", pane); got != buildSkillShellString("kimi --auto", "") {
+		if got := taskPaneShellString(spec, pane); got != buildSkillShellString(spec.Launcher, "") {
 			t.Errorf("bare pane composition = %q, want unchanged", got)
 		}
 	})
 
 	t.Run("cmd pane untouched", func(t *testing.T) {
+		spec := EffectiveSpec{Launcher: "kimi --auto", Provider: "kimi"}
 		pane := PaneSpec{Kind: PaneKindCmd, Value: "htop"}
-		if got := taskPaneShellString("kimi --auto", pane); got != buildCmdShellString("htop") {
+		if got := taskPaneShellString(spec, pane); got != buildCmdShellString("htop") {
 			t.Errorf("cmd pane composition = %q, want unchanged", got)
 		}
 	})
@@ -203,8 +204,8 @@ func TestSpawnNonClaudeTaskTypedDelivery(t *testing.T) {
 	if strings.Contains(string(logged), "do X") {
 		t.Errorf("new-window argv embeds the task positionally: %q", string(logged))
 	}
-	if !strings.Contains(string(logged), "kimi --auto") {
-		t.Errorf("new-window argv missing the bare launcher: %q", string(logged))
+	if !strings.Contains(string(logged), "gig start session --") {
+		t.Errorf("new-window argv missing the bare gig launcher: %q", string(logged))
 	}
 
 	if len(*calls) != 1 {
@@ -250,8 +251,8 @@ func TestSpawnCodexSkillPrefixRenderedTask(t *testing.T) {
 	if strings.Contains(string(logged), "fab-discuss") {
 		t.Errorf("new-window argv embeds the task: %q (typed delivery composes bare)", string(logged))
 	}
-	if !strings.Contains(string(logged), "codex --yolo") {
-		t.Errorf("new-window argv missing the bare launcher: %q", string(logged))
+	if !strings.Contains(string(logged), "gig start session --") {
+		t.Errorf("new-window argv missing the bare gig launcher: %q", string(logged))
 	}
 
 	if len(*calls) != 1 {
@@ -295,7 +296,7 @@ func TestSpawnClaudeTaskPositionalNoDelivery(t *testing.T) {
 	}
 	// The stub logs the invocation's $* — argv elements verbatim — so the
 	// single-quote-escaped positional composition appears literally.
-	wantFragment := `claude --dangerously-skip-permissions '\''do X'\''`
+	wantFragment := `gig start session -- '\''do X'\''`
 	if !strings.Contains(string(logged), wantFragment) {
 		t.Errorf("new-window argv = %q, want the claude positional composition %q", string(logged), wantFragment)
 	}

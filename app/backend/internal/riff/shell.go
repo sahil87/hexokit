@@ -2,7 +2,6 @@ package riff
 
 import (
 	"fmt"
-	"path"
 	"regexp"
 	"strings"
 
@@ -57,14 +56,14 @@ const forkLauncherCommand = "claude"
 // Plain resume remains Claude-only. Empty or malformed refs leave the launcher
 // unchanged so shell-significant input cannot enter the command string.
 // Spawn additionally validates explicit fork providers and their session UUIDs.
-func resumeForkLauncher(launcher, ref string, plain bool) (string, error) {
+func resumeForkLauncher(launcher, provider, ref string, plain bool) (string, error) {
 	if ref == "" || !sessionUUIDRe.MatchString(ref) {
 		return launcher, nil
 	}
-	if LauncherCommandName(launcher) == "codex" && !plain {
+	if provider == "codex" && !plain {
 		return fmt.Sprintf("%s fork %s", launcher, ref), nil
 	}
-	if cmd := LauncherCommandName(launcher); cmd != forkLauncherCommand {
+	if provider != forkLauncherCommand {
 		return "", ValidationErr("run-kit riff: cannot resume a conversation with launcher %q — --resume modes (plain and --fork-session) require %s", launcher, forkLauncherCommand)
 	}
 	if plain {
@@ -98,28 +97,6 @@ func RenderSkillRef(prefix, value string) string {
 	return prefix + value[1:]
 }
 
-// LauncherCommandName returns the basename of a launcher string's command word —
-// `claude` for both `claude --foo` and `/opt/homebrew/bin/claude --foo` —
-// skipping the leading `NAME=value` assignments gig's `env` entries render as
-// (`OPENAI_API_KEY="$KEY" kimi --auto` reads as `kimi`). An empty launcher, or
-// one of assignments only, yields "". Pure.
-//
-// A word-level split is deliberately naive about shell grammar (a launcher
-// prefixed with `env FOO=1` reads as `env`): it is a gate, not a parser, so it
-// errs toward rejecting a launcher it cannot positively identify as claude.
-func LauncherCommandName(launcher string) string {
-	for _, field := range strings.Fields(launcher) {
-		if launcherAssignmentRe.MatchString(field) {
-			continue
-		}
-		return path.Base(field)
-	}
-	return ""
-}
-
-// launcherAssignmentRe matches a leading shell assignment word (`NAME=value`).
-var launcherAssignmentRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
-
 // buildCmdShellString composes the shell string for a cmd-type pane. cmd panes
 // get NO interactive `sh -i -c` wrap (the user's command is self-sufficient and
 // wrapping would alter argv semantics). shellq.WithShellFallback appends the
@@ -137,16 +114,16 @@ func paneShellString(launcher string, pane PaneSpec) string {
 	return buildCmdShellString(pane.Value)
 }
 
-// taskPaneShellString composes pane 0 — the task pane. A claude launcher keeps
+// taskPaneShellString composes pane 0 — the task pane. The claude provider keeps
 // the positional composition (instant, race-free; byte-identical to the plain
-// paneShellString output); any other launcher with a non-empty skill value
+// paneShellString output); any other provider with a non-empty skill value
 // composes BARE — the value is the task, typed into the booted agent after the
 // window spawns (deliver.go), because a positional argument is claude-only.
-func taskPaneShellString(launcher string, pane PaneSpec) string {
-	if pane.Kind == PaneKindSkill && taskDeliveryMode(launcher, pane.Value) == deliveryTyped {
-		return buildSkillShellString(launcher, "")
+func taskPaneShellString(spec EffectiveSpec, pane PaneSpec) string {
+	if pane.Kind == PaneKindSkill && taskDeliveryMode(spec.Provider, pane.Value) == deliveryTyped {
+		return buildSkillShellString(spec.Launcher, "")
 	}
-	return paneShellString(launcher, pane)
+	return paneShellString(spec.Launcher, pane)
 }
 
 // sessionTarget returns the `new-window -t` target that creates the window IN
@@ -203,7 +180,7 @@ func buildSpawnArgvs(worktreePath, resolvedName string, spec EffectiveSpec) [][]
 		newWindow = append(newWindow, "-t", t)
 	}
 	newWindow = append(newWindow, "-n", resolvedName, "-c", worktreePath)
-	newWindow = append(newWindow, taskPaneShellString(spec.Launcher, spec.Panes[0]))
+	newWindow = append(newWindow, taskPaneShellString(spec, spec.Panes[0]))
 	argvs = append(argvs, newWindow)
 	for _, pane := range spec.Panes[1:] {
 		split := []string{
@@ -237,7 +214,7 @@ func buildNewWindowCaptureArgs(worktreePath, resolvedName string, spec Effective
 		argv = append(argv, "-t", t)
 	}
 	argv = append(argv, "-n", resolvedName, "-c", worktreePath)
-	return append(argv, taskPaneShellString(spec.Launcher, spec.Panes[0]))
+	return append(argv, taskPaneShellString(spec, spec.Panes[0]))
 }
 
 // parsePaneID parses the stdout of `tmux new-window -P -F '#{pane_id}'` (a single

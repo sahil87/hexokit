@@ -1,0 +1,57 @@
+id: m2g7
+name: 261203-m2g7-interactive-launch-gig-start
+created: 2026-12-03T05:16:28Z
+created_by: sahil-noon
+change_type: refactor
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 7
+    acceptance_count: 18
+    acceptance_completed: 18
+confidence:
+    certain: 3
+    confident: 5
+    tentative: 1
+    unresolved: 0
+    score: 3.8
+    fuzzy: true
+    dimensions:
+        signal: 68.9
+        reversibility: 80.6
+        competence: 72.8
+        disambiguation: 70.0
+stage_metrics:
+    intake: {started_at: "2026-12-03T05:16:28Z", driver: fab-new, iterations: 1, completed_at: "2026-12-03T05:28:53Z"}
+    apply: {started_at: "2026-12-03T05:28:53Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-03T05:52:27Z"}
+    review: {started_at: "2026-12-03T05:52:27Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-03T05:57:19Z"}
+    hydrate: {started_at: "2026-12-03T05:57:19Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-03T06:01:35Z"}
+    ship: {started_at: "2026-12-03T06:01:35Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-03T06:02:30Z"}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1242
+base_branch: main
+true_impact:
+    added: 868
+    deleted: 221
+    net: 647
+    excluding:
+        added: 468
+        deleted: 186
+        net: 282
+    tests:
+        added: 139
+        deleted: 78
+        net: 61
+    computed_at: "2026-12-03T06:02:30Z"
+    computed_at_stage: ship
+summary: Interactive launches use gig start with provider-based delivery and fork resolution
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-03T06:08:46Z

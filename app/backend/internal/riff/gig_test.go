@@ -21,11 +21,11 @@ func withGig(t *testing.T, g testutil.GigStub) (calls func() []testutil.GigCall)
 }
 
 func TestResolveAgent_GigWhoLauncherAndPrefix(t *testing.T) {
-	calls := withGig(t, testutil.GigStub{Who: testutil.GigWho{Start: []string{"codex", "-m", "gpt-6-astra"}, SkillPrefix: "$"}})
+	calls := withGig(t, testutil.GigStub{Who: testutil.GigWho{Start: []string{"/opt/bin/codex", "-m", "gpt-6-astra"}, SkillPrefix: "$"}})
 	repo := t.TempDir()
 
 	got := ResolveAgent(context.Background(), repo, "session", "")
-	if want := (ResolvedAgent{Launcher: "codex -m gpt-6-astra", SkillPrefix: "$"}); got != want {
+	if want := (ResolvedAgent{Launcher: "gig start session --", SkillPrefix: "$", Provider: "codex"}); got != want {
 		t.Fatalf("ResolveAgent = %+v, want %+v", got, want)
 	}
 	cs := calls()
@@ -37,18 +37,17 @@ func TestResolveAgent_GigWhoLauncherAndPrefix(t *testing.T) {
 	}
 }
 
-func TestResolveAgent_QuotesArgvAndRendersEnvAssignments(t *testing.T) {
+func TestResolveAgent_DoesNotRebuildStartArgvOrEnv(t *testing.T) {
 	withGig(t, testutil.GigStub{Who: testutil.GigWho{
 		Start: []string{"kimi", "--auto", "--note", "a b"},
 		Env:   map[string]string{"OPENAI_API_KEY": "$MOONSHOT_KEY", "ALPHA": "$BETA"},
 	}})
 	got := ResolveAgent(context.Background(), t.TempDir(), "session", "")
-	want := `ALPHA="$BETA" OPENAI_API_KEY="$MOONSHOT_KEY" kimi --auto --note 'a b'`
-	if got.Launcher != want {
-		t.Errorf("Launcher = %q, want %q (sorted env assignments, then the quoted argv)", got.Launcher, want)
+	if want := "gig start session --"; got.Launcher != want {
+		t.Errorf("Launcher = %q, want %q", got.Launcher, want)
 	}
-	if name := LauncherCommandName(got.Launcher); name != "kimi" {
-		t.Errorf("LauncherCommandName(%q) = %q, want kimi", got.Launcher, name)
+	if got.Provider != "kimi" {
+		t.Errorf("Provider = %q, want kimi", got.Provider)
 	}
 }
 
@@ -65,20 +64,46 @@ func TestResolveAgent_PresetArgument(t *testing.T) {
 	cases := []struct {
 		name, preset string
 		want         []string
+		wantLauncher string
 	}{
-		{"named preset", "claude-codex", []string{"who", "worker", "--preset", "claude-codex", "--json"}},
-		{"none maps to the built-in claude preset", "none", []string{"who", "worker", "--preset", "claude", "--json"}},
-		{"no preset leaves gig's own chain", "", []string{"who", "worker", "--json"}},
+		{"named preset", "claude-codex", []string{"who", "worker", "--preset", "claude-codex", "--json"}, "gig start worker --preset claude-codex --"},
+		{"none maps to the built-in claude preset", "none", []string{"who", "worker", "--preset", "claude", "--json"}, "gig start worker --preset claude --"},
+		{"no preset leaves gig's own chain", "", []string{"who", "worker", "--json"}, "gig start worker --"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := withGig(t, testutil.GigStub{})
-			ResolveAgent(context.Background(), t.TempDir(), "worker", tc.preset)
+			got := ResolveAgent(context.Background(), t.TempDir(), "worker", tc.preset)
+			if got.Launcher != tc.wantLauncher {
+				t.Errorf("Launcher = %q, want %q", got.Launcher, tc.wantLauncher)
+			}
 			cs := calls()
 			if len(cs) != 1 || !reflect.DeepEqual(cs[0].Argv, tc.want) {
 				t.Errorf("gig calls = %+v, want one %v", cs, tc.want)
 			}
 		})
+	}
+}
+
+func TestResolveAgent_CLIArgument(t *testing.T) {
+	calls := withGig(t, testutil.GigStub{Who: testutil.GigWho{Start: []string{"codex"}, SkillPrefix: "$"}})
+	got, ok := resolveAgent(context.Background(), t.TempDir(), "session", "review", "codex")
+	if !ok {
+		t.Fatal("resolveAgent failed")
+	}
+	if want := "gig start session --preset review --cli codex --"; got.Launcher != want {
+		t.Errorf("Launcher = %q, want %q", got.Launcher, want)
+	}
+	cs := calls()
+	if len(cs) != 1 || !reflect.DeepEqual(cs[0].Argv, []string{"who", "session", "--preset", "review", "--cli", "codex", "--json"}) {
+		t.Errorf("gig calls = %+v, want one who call with --cli", cs)
+	}
+}
+
+func TestResolveLauncherUsesGigStart(t *testing.T) {
+	withGig(t, testutil.GigStub{})
+	if got, want := ResolveLauncher(context.Background(), t.TempDir(), "quick", ""), "gig start quick --"; got != want {
+		t.Errorf("ResolveLauncher = %q, want %q", got, want)
 	}
 }
 
@@ -88,8 +113,8 @@ func TestResolveAgent_StalePresetRetriesOnceWithoutPreset(t *testing.T) {
 		Who:        testutil.GigWho{Start: []string{"claude", "--fallback"}},
 	})
 	got := ResolveAgent(context.Background(), t.TempDir(), "session", "codex-review")
-	if got.Launcher != "claude --fallback" {
-		t.Errorf("Launcher = %q, want the retry's launcher", got.Launcher)
+	if got.Launcher != "gig start session --" {
+		t.Errorf("Launcher = %q, want the retry's launcher without --preset", got.Launcher)
 	}
 	cs := calls()
 	if len(cs) != 2 {
@@ -244,24 +269,6 @@ func TestResolveHeadlessAgent_StalePresetRetries(t *testing.T) {
 	}
 	if n := len(calls()); n != 2 {
 		t.Errorf("gig calls = %d, want 2", n)
-	}
-}
-
-func TestLauncherCommandNameSkipsEnvAssignments(t *testing.T) {
-	cases := map[string]string{
-		"claude --foo":          "claude",
-		"/opt/bin/claude --foo": "claude",
-		`OPENAI_API_KEY="$MOONSHOT_KEY" kimi --auto`: "kimi",
-		`A="$B" C="$D" /usr/bin/codex -m x`:          "codex",
-		`ALPHA=1 claude`:                             "claude",
-		"":                                           "",
-		`ONLY="$ASSIGNMENTS"`:                        "",
-		"env FOO=1 claude":                           "env",
-	}
-	for in, want := range cases {
-		if got := LauncherCommandName(in); got != want {
-			t.Errorf("LauncherCommandName(%q) = %q, want %q", in, got, want)
-		}
 	}
 }
 

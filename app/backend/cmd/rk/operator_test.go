@@ -151,7 +151,7 @@ func stubOperatorSeams(t *testing.T, listOutput string) *operatorStub {
 		if prefix == "" {
 			prefix = "/"
 		}
-		return riff.ResolvedAgent{Launcher: riff.DefaultLauncher, SkillPrefix: prefix}
+		return riff.ResolvedAgent{Launcher: "gig start session --", SkillPrefix: prefix, Provider: "claude"}
 	}
 	origDeliver := operatorDeliverFn
 	operatorDeliverFn = func(_ context.Context, _ *inject.Engine, _ inject.Tmux, server, paneID, text string, opts inject.ReadyOpts) (inject.Readiness, error) {
@@ -286,8 +286,8 @@ func placeOperatorSkill(t *testing.T, path, content string) {
 // the launcher's harness reads is rk-owned; anything else types the pointer
 // instruction, which reaches the same chat skill.
 func TestOperatorKickoff(t *testing.T) {
-	claude := riff.ResolvedAgent{Launcher: "claude --dangerously-skip-permissions", SkillPrefix: "/"}
-	codex := riff.ResolvedAgent{Launcher: "codex --yolo", SkillPrefix: "$"}
+	claude := riff.ResolvedAgent{Launcher: "gig start session --", SkillPrefix: "/", Provider: "claude"}
+	codex := riff.ResolvedAgent{Launcher: "gig start session --preset codex --", SkillPrefix: "$", Provider: "codex"}
 	cases := []struct {
 		name  string
 		place func(home string)
@@ -494,7 +494,7 @@ func TestOperatorCreatesStampsAndDelivers(t *testing.T) {
 	}
 	wantNewWindow := []string{
 		"new-window", "-P", "-F", "#{pane_id}", "-c", windowDir, "-n", "operator",
-		`${SHELL:-/bin/sh} -i -c 'claude --dangerously-skip-permissions` + "\nexit'; exec \"${SHELL:-/bin/sh}\"",
+		`${SHELL:-/bin/sh} -i -c 'gig start session --` + "\nexit'; exec \"${SHELL:-/bin/sh}\"",
 	}
 	if strings.Join(newWindow, " ") != strings.Join(wantNewWindow, " ") {
 		t.Errorf("new-window argv =\n  %v\nwant\n  %v", newWindow, wantNewWindow)
@@ -595,7 +595,7 @@ func TestOperatorWorkersPrefixComposition(t *testing.T) {
 			newWindow = c.args
 		}
 	}
-	want := `${SHELL:-/bin/sh} -i -c 'FAB_AGENT_WORKERS=kimi claude --dangerously-skip-permissions` + "\nexit'; exec \"${SHELL:-/bin/sh}\""
+	want := `${SHELL:-/bin/sh} -i -c 'FAB_AGENT_WORKERS=kimi gig start session --` + "\nexit'; exec \"${SHELL:-/bin/sh}\""
 	if got := newWindow[len(newWindow)-1]; got != want {
 		t.Errorf("new-window shell string =\n  %q\nwant\n  %q", got, want)
 	}
@@ -810,7 +810,7 @@ func TestOperatorServerFlagCreatesWithoutTMUX(t *testing.T) {
 	}
 	wantNewWindow := []string{
 		"-L", "runKit", "new-window", "-P", "-F", "#{pane_id}", "-c", home, "-n", "operator",
-		`${SHELL:-/bin/sh} -i -c 'claude --dangerously-skip-permissions` + "\nexit'; exec \"${SHELL:-/bin/sh}\"",
+		`${SHELL:-/bin/sh} -i -c 'gig start session --` + "\nexit'; exec \"${SHELL:-/bin/sh}\"",
 	}
 	if strings.Join(newWindow, " ") != strings.Join(wantNewWindow, " ") {
 		t.Errorf("new-window argv =\n  %v\nwant\n  %v", newWindow, wantNewWindow)

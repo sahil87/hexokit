@@ -243,6 +243,7 @@ func TestSpawnArgvsCarryNoEnv(t *testing.T) {
 		Panes:       []PaneSpec{{Kind: PaneKindSkill, Value: "/a"}, {Kind: PaneKindCmd, Value: "just dev"}},
 		Layout:      "even-horizontal",
 		Launcher:    "claude",
+		Provider:    "claude",
 		Session:     "work",
 		AgentPreset: "codex-workers",
 	}
