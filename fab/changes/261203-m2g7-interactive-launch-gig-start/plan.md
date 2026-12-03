@@ -107,45 +107,49 @@ When `opts.ForkProvider` differs from `agent.Provider`, `SpawnObserved` SHALL re
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `ResolveAgent` returns `gig start <role> [--preset P] --` (quoted) for any valid answer; `ResolveLauncher` returns the same launcher
-- [ ] A-002 R2: `Provider` is the basename of `command.start[0]`; the fallback is `{DefaultLauncher, "/", "claude"}`
-- [ ] A-003 R3: Delivery mode is decided from `spec.Provider`; both spec seams set it
-- [ ] A-004 R4: Claude resume/fork and codex fork compose after the launcher's `--`; other providers are refused
-- [ ] A-005 R5: A cross-provider fork re-resolves with `--cli` and falls back to the bare binary when that fails or answers another provider
-- [ ] A-006 R6: The operator-skill check uses `Provider`; operator chat and tutorial launch the new launcher
+- [x] A-001 R1: `ResolveAgent` returns `gig start <role> [--preset P] --` (quoted) for any valid answer; `ResolveLauncher` returns the same launcher
+- [x] A-002 R2: `Provider` is the basename of `command.start[0]`; the fallback is `{DefaultLauncher, "/", "claude"}`
+- [x] A-003 R3: Delivery mode is decided from `spec.Provider`; both spec seams set it
+- [x] A-004 R4: Claude resume/fork and codex fork compose after the launcher's `--`; other providers are refused
+- [x] A-005 R5: A cross-provider fork re-resolves with `--cli` and falls back to the bare binary when that fails or answers another provider
+- [x] A-006 R6: The operator-skill check uses `Provider`; operator chat and tutorial launch the new launcher
 
 ### Behavioral Correctness
 
-- [ ] A-007 R1: The stale-preset retry drops `--preset` from the launcher; `none` launches `--preset claude`
+- [x] A-007 R1: The stale-preset retry drops `--preset` from the launcher; `none` launches `--preset claude`
 
 ### Removal Verification
 
-- [ ] A-008 R7: `LauncherCommandName`, `launcherAssignmentRe`, `launcherWithEnv`, the env regexes, the env check in `parseGigWho`, and `gigResult.Env` are gone with no dead references
+- [x] A-008 R7: `LauncherCommandName`, `launcherAssignmentRe`, `launcherWithEnv`, the env regexes, the env check in `parseGigWho`, and `gigResult.Env` are gone with no dead references
 
 ### Scenario Coverage
 
-- [ ] A-009 R3: Unit tests cover claude positional and non-claude typed delivery with the new launcher
-- [ ] A-010 R5: Unit tests cover the cross-provider fork re-resolve and its fallback
-- [ ] A-011 R3: The `riff-gig-start` demo exists, follows the intent-comment rule, and its results (per agent: delivered and replied, or unverified with reason) are recorded for the PR body
+- [x] A-009 R3: Unit tests cover claude positional and non-claude typed delivery with the new launcher
+- [x] A-010 R5: Unit tests cover the cross-provider fork re-resolve and its fallback
+- [x] A-011 R3: The `riff-gig-start` demo exists, follows the intent-comment rule, and its results (per agent: delivered and replied, or unverified with reason) are recorded for the PR body
 
 ### Edge Cases & Error Handling
 
-- [ ] A-012 R2: gig absent, timing out, or answering malformed still spawns with the claude default and positional delivery
-- [ ] A-013 R4: Malformed or empty resume refs leave the launcher unchanged
+- [x] A-012 R2: gig absent, timing out, or answering malformed still spawns with the claude default and positional delivery
+- [x] A-013 R4: Malformed or empty resume refs leave the launcher unchanged
 
 ### Code Quality
 
-- [ ] A-014 Pattern consistency: New helpers mirror `whoArgs` / `gigRunArgv` in shape and naming
-- [ ] A-015 No unnecessary duplication: One argv builder for `gig start`; `normalizeRole`, `whoPreset` and `resolveGig` are reused
-- [ ] A-016 Security: Every launcher is an argv slice quoted by `internal/shellq`; the fork ref still passes `sessionUUIDRe` before composition (Constitution I)
-- [ ] A-017 Comments: No comment narration or change-ID citations; doc comments describing the removed string gate are rewritten
-- [ ] A-018 Tests: Changed behavior is covered by updated unit tests; `just test-backend` passes
+- [x] A-014 Pattern consistency: New helpers mirror `whoArgs` / `gigRunArgv` in shape and naming
+- [x] A-015 No unnecessary duplication: One argv builder for `gig start`; `normalizeRole`, `whoPreset` and `resolveGig` are reused
+- [x] A-016 Security: Every launcher is an argv slice quoted by `internal/shellq`; the fork ref still passes `sessionUUIDRe` before composition (Constitution I)
+- [x] A-017 Comments: No comment narration or change-ID citations; doc comments describing the removed string gate are rewritten
+- [x] A-018 Tests: Changed behavior is covered by updated unit tests; `just test-backend` passes
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — the planned launcher/env rendering and provider-string parsing helpers are already removed; no additional redundant code was found.
 
 ## Assumptions
 
