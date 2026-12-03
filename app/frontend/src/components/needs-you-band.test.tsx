@@ -27,6 +27,7 @@ const ESCALATION: NeedsYouRow = {
   action: "spawn interrupted: x",
   updatedAt: 2,
 };
+const DIAGNOSIS = "tried: one rebase round\nconflicts: a.md\n           b.md";
 
 function renderBand(rows: NeedsYouRow[], server = "work") {
   const onNavigate = vi.fn();
@@ -81,5 +82,56 @@ describe("NeedsYouBand", () => {
   it("offers no note… without a server", () => {
     renderBand([ESCALATION], "");
     expect(screen.queryByTestId("needs-you-note")).toBeNull();
+  });
+
+  it("shows no detail toggle for a single-line escalation", () => {
+    renderBand([ESCALATION]);
+    expect(screen.queryByTestId("needs-you-detail-toggle")).toBeNull();
+  });
+
+  it("toggles each diagnosis independently from a focusable native button", () => {
+    renderBand([
+      { ...ESCALATION, detail: DIAGNOSIS },
+      { ...ESCALATION, id: "pr-42", detail: "tried: fix request\nchecks: one failed" },
+    ]);
+    const [first, second] = screen.getAllByTestId("needs-you-row").map((row) => within(row));
+    const detail = first.getByTestId("needs-you-detail");
+    const toggle = first.getByRole("button", { name: "tried: one rebase round" });
+    expect(toggle.tagName).toBe("BUTTON");
+    expect(toggle).toHaveAttribute("type", "button");
+    expect(toggle.tabIndex).toBe(0);
+    toggle.focus();
+    expect(toggle).toHaveFocus();
+    expect(toggle).toHaveAttribute("aria-controls", detail.id);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(detail.textContent).toBe("tried: one rebase round");
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(detail.textContent).toBe(DIAGNOSIS);
+    expect(second.getByTestId("needs-you-detail-toggle")).toHaveAttribute("aria-expanded", "false");
+    expect(second.getByTestId("needs-you-detail").textContent).toBe("tried: fix request");
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(detail.textContent).toBe("tried: one rebase round");
+  });
+
+  it("forgets the expansion once the row clears", () => {
+    const row = { ...ESCALATION, detail: DIAGNOSIS };
+    const props = { server: "work", onNavigate: vi.fn(), onSaved: vi.fn() };
+    const { rerender } = render(<NeedsYouBand {...props} rows={[row, WAITING]} />);
+    fireEvent.click(screen.getByTestId("needs-you-detail-toggle"));
+    rerender(<NeedsYouBand {...props} rows={[WAITING]} />);
+    rerender(<NeedsYouBand {...props} rows={[row, WAITING]} />);
+    expect(screen.getByTestId("needs-you-detail-toggle")).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("opens the note composer below the diagnosis", () => {
+    renderBand([{ ...ESCALATION, detail: DIAGNOSIS }]);
+    fireEvent.click(screen.getByTestId("needs-you-note"));
+    const composer = screen.getByTestId("operator-note-composer");
+    expect(screen.getByTestId("needs-you-detail-toggle").nextElementSibling).toBe(composer);
+    expect(within(composer).getByTestId("operator-note-input")).toHaveFocus();
   });
 });

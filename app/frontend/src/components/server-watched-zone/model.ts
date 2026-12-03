@@ -103,8 +103,7 @@ export function collectTrackedRows(sessions: ProjectSession[]): TrackedRow[] | n
   return [...liveWorkers, ...doneWorkers, ...liveItems, ...doneItems];
 }
 
-/** Prefix of the note the operator engine writes once per escalated condition
- *  (`escalated: <reason>`, `by: run`). */
+/** Prefix of a `by: run` escalation note from the engine or an operator run. */
 export const ESCALATION_NOTE_PREFIX = "escalated:";
 
 /** One Needs-you row: the one thing the user is wanted for on a tracked item.
@@ -114,15 +113,30 @@ export type NeedsYouRow = {
   kind: "waiting" | "escalation";
   id: string;
   action: string;
+  detail?: string;
   windowId?: string;
   updatedAt: number;
 };
+
+function splitEscalationNote(text: string): Pick<NeedsYouRow, "action" | "detail"> {
+  const lines = text.replaceAll("\r\n", "\n").split("\n");
+  const nonBlank = (line: string) => line.trim() !== "";
+  const actionIndex = lines.findIndex(nonBlank);
+  if (actionIndex === -1) return { action: "" };
+
+  const action = lines[actionIndex].trim();
+  const diagnosis = lines.slice(actionIndex + 1);
+  const first = diagnosis.findIndex(nonBlank);
+  if (first === -1) return { action };
+
+  return { action, detail: diagnosis.slice(first, diagnosis.findLastIndex(nonBlank) + 1).join("\n") };
+}
 
 /** The Needs-you band's rows, derived from the tracked rows alone.
  *
  *  - waiting prompt: a live worker row, not done, whose window is `waiting` —
  *    the payload carries no question text, so the action names the window;
- *  - open escalation: a not-done item whose NEWEST note is the engine's
+ *  - open escalation: a not-done item whose NEWEST note is a
  *    `by: run` `escalated:` note. Anything newer (a user/chat answer, a run
  *    note) or completion clears it — the payload carries only the newest note,
  *    so "still the newest" is the derivable reading of "condition still open".
@@ -138,10 +152,11 @@ export function collectNeedsYou(rows: TrackedRow[]): NeedsYouRow[] {
     if (row.done || row.item.id === "") continue;
     const { item } = row;
     const note = item.latestNote;
-    const reason =
+    const escalation =
       note !== undefined && note.by === "run" && note.text.startsWith(ESCALATION_NOTE_PREFIX)
-        ? note.text.slice(ESCALATION_NOTE_PREFIX.length).trim()
+        ? splitEscalationNote(note.text.slice(ESCALATION_NOTE_PREFIX.length))
         : null;
+    const { action: reason, ...detailFields } = escalation ?? { action: null };
     const updatedAt = item.updatedAt ?? 0;
     if (row.kind === "worker" && isWaiting(row.win)) {
       const action = `answer the prompt in ${row.win.name}`;
@@ -149,6 +164,7 @@ export function collectNeedsYou(rows: TrackedRow[]): NeedsYouRow[] {
         kind: "waiting",
         id: item.id,
         action: reason ? `${action} · ${reason}` : action,
+        ...detailFields,
         windowId: row.win.windowId,
         updatedAt,
       });
@@ -157,6 +173,7 @@ export function collectNeedsYou(rows: TrackedRow[]): NeedsYouRow[] {
         kind: "escalation",
         id: item.id,
         action: reason,
+        ...detailFields,
         windowId: row.kind === "worker" ? row.win.windowId : undefined,
         updatedAt,
       });

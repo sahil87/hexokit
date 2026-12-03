@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { mockStateSocket, emitSessions } from "./_state-socket-mock";
 
-// The Tasks segment's "Needs you" band and its note composer, on the desktop
+// The Tasks segment's "Needs you" band, diagnosis expander, and note composer, on the desktop
 // operator route (`?tab=tasks` is the page's segment state; the mobile mount is
 // the same component).
 //
@@ -9,7 +9,8 @@ import { mockStateSocket, emitSessions } from "./_state-socket-mock";
 // payload rides the state-socket mock — a work window `@1` and an operator
 // window `@9` (`role: "operator"` in `_rk-operator`) — with the operator's
 // tracked list carried on `dev`: `pr-41` whose newest note is the engine's
-// `by: run` `escalated:` note, and a quiet `n3`. `emitSessions` flips the
+// `by: run` `escalated:` note, and a quiet `n3`. The expander test gives
+// `pr-41` a multi-line escalation note with a diagnosis. `emitSessions` flips the
 // payload mid-test to the post-write shape (the escalation answered by a
 // newer `by: user` note), the SSE-equivalent of the next sessions tick.
 // `POST /api/operator/notes` and `POST /api/operator/wake` are stubbed via
@@ -23,6 +24,7 @@ const NOW = Math.floor(Date.now() / 1000);
 
 const ESCALATION = { at: NOW - 300, by: "run", text: "escalated: spawn interrupted: no pane" };
 const ANSWER = { at: NOW, by: "user", text: "retry from the queue" };
+const DIAGNOSIS = ["tried: one rebase round", "conflicts: a.md", "checks: three passed"];
 
 function sessionsPayload(prLatest: typeof ESCALATION) {
   const tracked = [
@@ -31,7 +33,7 @@ function sessionsPayload(prLatest: typeof ESCALATION) {
       kind: "github-pr",
       updatedAt: prLatest.at,
       latestNote: prLatest,
-      noteCount: prLatest === ESCALATION ? 1 : 2,
+      noteCount: prLatest.by === "run" ? 1 : 2,
     },
     { id: "n3", kind: "note", updatedAt: NOW - 3600 },
   ];
@@ -73,10 +75,14 @@ function sessionsPayload(prLatest: typeof ESCALATION) {
 }
 
 /** Install the mocked backend; returns the captured note and wake bodies. */
-async function mockBackend(page: Page, opts: { noteStatus?: number; noteError?: string } = {}) {
+async function mockBackend(
+  page: Page,
+  opts: { initialNote?: typeof ESCALATION; noteStatus?: number; noteError?: string } = {},
+) {
   const noteBodies: Record<string, unknown>[] = [];
   const wakeBodies: Record<string, unknown>[] = [];
-  await mockStateSocket(page, { sessions: sessionsPayload(ESCALATION) });
+  const initialNote = opts.initialNote ?? ESCALATION;
+  await mockStateSocket(page, { sessions: sessionsPayload(initialNote) });
   await page.routeWebSocket(/\/ws\/terminals/, () => {});
   await page.route("**/api/servers", (route) =>
     route.fulfill({
@@ -97,7 +103,7 @@ async function mockBackend(page: Page, opts: { noteStatus?: number; noteError?: 
       return route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify({ id: "pr-41", notes: [ESCALATION, ANSWER] }),
+        body: JSON.stringify({ id: "pr-41", notes: [initialNote, ANSWER] }),
       });
     }
     const body = route.request().postDataJSON() as Record<string, unknown>;
@@ -226,5 +232,43 @@ test.describe("operator Tasks — Needs you band", () => {
 
     await expect(page.getByTestId("needs-you-band")).toHaveCount(0);
     await expect(page.getByTestId("watched-table")).toBeVisible();
+  });
+
+  /**
+   * Proves: the Tasks band shows the requested action and a one-line diagnosis
+   * preview, and the full diagnosis can be opened and closed with the keyboard.
+   *
+   * Steps:
+   * 1. Mock the sessions payload with a multi-line escalation note and open Tasks.
+   * 2. Assert `pr-41` shows the action and only the first diagnosis line.
+   * 3. Tab from the note button to the diagnosis toggle and press Enter.
+   *    Assert it expands and shows every diagnosis line.
+   * 4. Press Enter again and assert that the one-line preview returns.
+   */
+  test("the escalation diagnosis expands and collapses from the keyboard", async ({ page }) => {
+    const action = "resolve the conflict";
+    await mockBackend(page, {
+      initialNote: { ...ESCALATION, text: [`escalated: ${action}`, ...DIAGNOSIS].join("\n") },
+    });
+    await page.goto(`${OPERATOR_PATH}?tab=tasks`);
+
+    const row = page.getByTestId("needs-you-band").getByTestId("needs-you-row");
+    const toggle = row.getByTestId("needs-you-detail-toggle");
+    const detail = row.getByTestId("needs-you-detail");
+    await expect(row).toHaveAttribute("data-item-id", "pr-41");
+    await expect(row.getByText(action, { exact: true })).toBeVisible();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(detail).toHaveText(DIAGNOSIS[0]);
+
+    await row.getByTestId("needs-you-note").focus();
+    await page.keyboard.press("Tab");
+    await expect(toggle).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(detail).toHaveText(DIAGNOSIS.join("\n"));
+
+    await page.keyboard.press("Enter");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(detail).toHaveText(DIAGNOSIS[0]);
   });
 });

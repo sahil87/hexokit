@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Control } from "@/components/control";
 import { OperatorNoteComposer } from "@/components/operator-note-composer";
 import type { NeedsYouRow } from "@/components/server-watched-zone/model";
@@ -7,7 +7,8 @@ import type { NeedsYouRow } from "@/components/server-watched-zone/model";
  * The Tasks segment's "Needs you" band: one row per open escalation or waiting
  * prompt, each with the item id, the one wanted action, and `open pane` (when a
  * live window resolves) / `note…` (the inline composer, in place under the
- * row). A pure projection of `collectNeedsYou` rows — it renders nothing when
+ * row). Escalations may also carry a diagnosis below the action. A pure
+ * projection of `collectNeedsYou` rows — it renders nothing when
  * there are none, and a row clears when the next sessions payload no longer
  * derives it. `onSaved` receives the composer's status line; the host shows it
  * so it outlives the row the note just cleared.
@@ -67,6 +68,7 @@ export function NeedsYouBand({
                 </Control>
               )}
             </div>
+            {row.detail !== undefined && <NeedsYouDetail detail={row.detail} />}
             {composingId === row.id && (
               <OperatorNoteComposer
                 server={server}
@@ -82,5 +84,29 @@ export function NeedsYouBand({
         ))}
       </ul>
     </section>
+  );
+}
+
+function NeedsYouDetail({ detail }: { detail: string }) {
+  const detailId = useId();
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <button
+      type="button"
+      aria-expanded={expanded}
+      aria-controls={detailId}
+      data-testid="needs-you-detail-toggle"
+      className="flex w-full min-w-0 items-baseline gap-1 pl-2 text-left text-text-secondary"
+      onClick={() => setExpanded((wasExpanded) => !wasExpanded)}
+    >
+      <span aria-hidden="true">{expanded ? "▾" : "▸"}</span>
+      <span
+        id={detailId}
+        data-testid="needs-you-detail"
+        className={expanded ? "min-w-0 whitespace-pre-wrap wrap-anywhere" : "min-w-0 truncate"}
+      >
+        {expanded ? detail : detail.split("\n", 1)[0]}
+      </span>
+    </button>
   );
 }

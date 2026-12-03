@@ -113,10 +113,45 @@ describe("collectNeedsYou", () => {
       collectTrackedRows([makeSession({ operatorTracked: items, windows })]) ?? [],
     );
 
-  it("an open escalation yields one row with the reason after the prefix", () => {
-    expect(needs([escalated()])).toEqual([
+  it("a single-line escalation yields the action and no detail key", () => {
+    expect(needs([escalated()])).toStrictEqual([
       { kind: "escalation", id: "pr-41", action: "spawn interrupted: x", windowId: undefined, updatedAt: 1_800_000_100 },
     ]);
+  });
+
+  it("splits a multi-line escalation into an action and diagnosis", () => {
+    const item = escalated({
+      latestNote: {
+        at: 1,
+        by: "run",
+        text: "escalated: resolve the conflict\ntried: one rebase round\nconflicts: a.md",
+      },
+    });
+    expect(needs([item])[0]).toMatchObject({
+      action: "resolve the conflict",
+      detail: "tried: one rebase round\nconflicts: a.md",
+    });
+  });
+
+  it("normalises CRLF and drops blank edges while keeping inner blanks and indentation", () => {
+    const item = escalated({
+      latestNote: {
+        at: 1,
+        by: "run",
+        text: "escalated: \r\n  resolve the conflict  \r\n \r\n  tried: one rebase\r\n\r\n   a.md\r\n  \r\n",
+      },
+    });
+    expect(needs([item])[0]).toMatchObject({
+      action: "resolve the conflict",
+      detail: "  tried: one rebase\n\n   a.md",
+    });
+  });
+
+  it("omits the detail key when only blank lines follow the action", () => {
+    const item = escalated({
+      latestNote: { at: 1, by: "run", text: "escalated: spawn interrupted: x\n\n  \n" },
+    });
+    expect(needs([item])).toStrictEqual(needs([escalated()]));
   });
 
   it("a newer user note clears the escalation", () => {
@@ -152,14 +187,18 @@ describe("collectNeedsYou", () => {
     expect(needs([item], [activeWin])).toEqual([]);
   });
 
-  it("an item both waiting and escalated yields one waiting row carrying the reason", () => {
-    const item = escalated({ windowId: "@2" });
+  it("an item both waiting and escalated yields one waiting row carrying the action and diagnosis", () => {
+    const item = escalated({
+      windowId: "@2",
+      latestNote: { at: 1, by: "run", text: "escalated: review the options\ntried: captured the prompt" },
+    });
     const win = makeWindow({ windowId: "@2", name: "builder", agentState: "waiting" });
     const rows = needs([item], [win]);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
       kind: "waiting",
-      action: "answer the prompt in builder · spawn interrupted: x",
+      action: "answer the prompt in builder · review the options",
+      detail: "tried: captured the prompt",
       windowId: "@2",
     });
   });
