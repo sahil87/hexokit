@@ -17,14 +17,23 @@ The embedded run rules (`app/backend/internal/operator/brief_rules.md`, § Notif
 escalation) MUST tell a run that, before an escalation notify, it gathers a **diagnosis** of about 800
 characters from evidence the tools already print: the pane's last lines from the capture it already
 took (for a prompt, the first line and options, up to 300 characters); for a red check `gh pr checks
-<n>` plus the failed job's tail `gh run view <run-id> --log-failed | tail -n 40`, with `<run-id>` read
-from the failing check's link (`…/actions/runs/<run-id>/job/…`) and a check with no Actions run stated
-as having no log; for a conflict the files from its resolution attempt (`git diff --name-only
+<n>` plus the tail of **that check's failed job**, `gh run view --job <job-id> --log-failed | tail -n
+40`, with `<job-id>` read from the failing check's link (`…/actions/runs/<run-id>/job/<job-id>`) so a
+second failed job in the same run cannot displace the evidence — falling back to
+`gh run view <run-id> --log-failed | tail -n 40` only when the link carries no job id — and a check
+with no Actions run stated as having no log; for a conflict the files from its resolution attempt (`git diff --name-only
 --diff-filter=U` in the temporary worktree, read before the rebase is aborted); and what it tried.
 The rules MUST tell the run to write that on the item as **one** `by: run` note whose first line is
 `escalated: <the one action you need>` followed by the diagnosis lines, passed on stdin
 (`rk operator track note -L <server> <id> - --by run`), and to keep the whole note within 1000
-characters because a longer note is refused, not trimmed. The notify MUST carry the action plus
+characters because a longer note is refused, not trimmed. The example MUST pass the note as a
+**literal** stdin payload (a quoted heredoc, `<<'EOF'`), never inside double-quoted shell arguments:
+pane and log text can contain `$`, backticks and quotes, and the shell must not expand or execute any
+of it. The notify text is the short action only, single-quoted, and the rule MUST say to keep verbatim
+evidence out of it. The rule MUST also say that on an item listed with a `failed <at>` reason the
+escalation note **is** the note the exit contract asks for: the run writes no separate
+`retried after failure:` note, and puts that acknowledgement in the diagnosis, so the escalation stays
+the item's newest note. The notify MUST carry the action plus
 "details in Tasks": `rk notify "<the one action you need> — details in Tasks" --title "<item id>"`.
 The `gh` lookups in the diagnosis take `--repo <owner/name>` from the item's `probe.argv` when it has
 one, as § Conflicts does. The reminder ladder, the fail-silent `command -v rk` guard and "never go quiet
@@ -37,6 +46,16 @@ while a prompt waits on the user" MUST survive unchanged in substance.
   1000-character cap, and the `— details in Tasks` notify
 - **AND** the reminder ladder text (30 minutes, 1 hour, 2 hours, 4 hours, then every 4 hours) is still
   present
+
+- **GIVEN** a run escalating an item whose pane tail contains `$(rm -rf x)` and a backtick
+- **WHEN** it follows the brief's note example
+- **THEN** the text reaches the ledger byte for byte, because the example feeds a quoted heredoc to
+  stdin and no evidence sits inside a double-quoted argument
+
+- **GIVEN** an item offered again with a `failed <at>` reason that still needs the user
+- **WHEN** the run follows the brief
+- **THEN** it writes one `escalated:` note carrying the retry acknowledgement in its detail and no
+  later note, so the Needs-you row keeps the diagnosis
 
 #### R2: The Role rule forbids reading source, not collecting evidence
 § Role MUST replace "Never read code to reproduce or diagnose" with "Never read source to reproduce or
@@ -51,7 +70,8 @@ no-file-editing rule and its one conflict-resolution exception.
 
 #### R3: The new read-only commands are allowed
 `gh run view <run-id> --log-failed` MUST appear in § Role's direct-action allowlist, in the Read-only
-row of § Confirmation tiers, and in § Allowed tools (with its output piped through `tail`).
+row of § Confirmation tiers, and in § Allowed tools (with its output piped through `tail`); § Allowed
+tools MUST also cover the job-scoped form `gh run view --job <job-id> --log-failed`.
 `git diff --name-only --diff-filter=U` MUST appear in § Allowed tools' git reads. The literal string
 `gh pr ready|merge|edit|checks|view` MUST stay intact (an existing test asserts it).
 
@@ -130,8 +150,10 @@ button) and `needs-you-detail` (the text block).
 #### R8: The expander is keyboard reachable and row-local
 The expander MUST be a native `<button type="button">` with `aria-expanded` and `aria-controls`, in the
 tab order, toggling on Enter and Space without a custom key handler. It MUST NOT be registered in the
-command palette. Expanded state MUST be component state in the band keyed by item id, default
-collapsed, persisted nowhere; expanding one row MUST NOT expand another.
+command palette. Expanded state MUST be plain component state local to the row's detail block (a
+boolean in the detail component, which lives under the item-keyed row and unmounts when the detail
+clears), default collapsed, persisted nowhere, with no state update during render; expanding one row
+MUST NOT expand another.
 
 - **GIVEN** two band rows with `detail`
 - **WHEN** the first row's toggle is focused and Enter is pressed
@@ -159,13 +181,34 @@ ref (no toggle there) so `--before` records the old rendering.
 - **WHEN** `just demo operator-escalation-diagnosis --before` runs
 - **THEN** before/after videos are written for desktop and mobile under `.demo/`
 
+### Operator chat topic: companion text (plan Rule 5)
+
+#### R11: The `rk skill operator` topic matches the brief's escalation form
+Plan Rule 5 binds: a step that changes the brief updates the `rk skill operator` topic in the same
+change. `docs/site/skill/operator.md` MUST (a) say, where it describes item notes, that a run's
+escalation is one `by: run` note whose first line is `escalated: <the one action you need>` and whose
+following lines are the run's diagnosis, shown under the item's row in the Tasks segment's Needs-you
+band; and (b) where it describes paths that end by telling the user (the unconfirmed conflict, the
+unresolved conflict, the red check after its round), not contradict that form. The synced copy
+`app/backend/cmd/rk/skill/operator.md` MUST be regenerated with `scripts/sync-skill.sh` (through its
+`just` recipe) and be byte-identical to the source. Any test or fixture that embeds the topic or the
+help output (`rk help-dump` coverage) MUST pass; a fixture that drifts is regenerated, and when none
+changes the task records that the CLI help surface is untouched.
+
+- **GIVEN** the operator topic
+- **WHEN** its notes paragraph and its conflict paragraph are read
+- **THEN** the escalation note's two-part shape is described and no path describes an escalation as an
+  ordinary note
+- **AND** `docs/site/skill/operator.md` and `app/backend/cmd/rk/skill/operator.md` are identical
+
 ### Non-Goals
 
 - Anything outside the S3 Brief: S1/S2 behavior, R1/R2 roll-outs, M2.
 - Go-side evidence gathering, a second diagnosis run, or any change to the ledger schema,
   `NoteTextCap`, `rk operator track note`, `rk notify`, the sessions payload or an API route.
 - Changing when a Needs-you row clears (any newer note, or completion, still clears it).
-- `watched-table.tsx`, the `rk skill operator` topic, `rk help-dump` fixtures, the command palette.
+- `watched-table.tsx` and the command palette. CLI help text is not changed (no CLI surface changes),
+  so `rk help-dump` fixtures change only if one embeds the operator topic.
 - Launch-time enforcement of the allowed-tool list.
 
 ### Design Decisions
@@ -209,57 +252,76 @@ with read-only commands, and never reads source.
 
 - [x] T008 Run the verification gates from `fab/project/code-quality.md`: `just lint`, `just test-backend`, the frontend type check, `just test-frontend`, `just test-e2e`, `just build`; fix what they find <!-- R5 R7 R9 --> <!-- gate note: lint, backend, type check, frontend, build and the focused band e2e pass. The full `just test-e2e` run on this box left 3 persistent timeouts in `tests/e2e/compose-strip.spec.ts` (lines 175, 245, 1261); 175 and 245 also fail with the base e4aa643d app on the same rig, CI on main at e4aa643d is green, and the change touches no compose file. Not fixed here (out of scope); the PR's CI run is the full-suite gate. -->
 
+### Phase 5: Rework after review cycle 1
+
+- [x] T009 In `app/backend/internal/operator/brief_rules.md` replace the double-quoted `printf` note example with a literal stdin payload (quoted heredoc `<<'EOF'`), single-quote the notify text and say to keep verbatim evidence out of it; drop `printf` from § Allowed tools if it is no longer used; state that on an item listed with a `failed <at>` reason the escalation note satisfies the exit contract and carries the retry acknowledgement in its detail <!-- R1 -->
+- [x] T010 In `app/backend/internal/operator/brief_rules.md` scope the failed-job log read to the check's job: `gh run view --job <job-id> --log-failed | tail -n 40` with `<job-id>` from the check link, falling back to `gh run view <run-id> --log-failed | tail -n 40` when the link has no job id; list the job-scoped form in § Allowed tools <!-- R1 R3 -->
+- [x] T011 Update `app/backend/internal/operator/brief_test.go` for T009–T010 (quoted heredoc present, no double-quoted evidence example, the `failed <at>` statement, the job-scoped command and its fallback, the allowlist entry), regenerate `testdata/brief_golden.md` with `UPDATE_GOLDEN=1`, run `just test-backend` <!-- R5 -->
+- [x] T012 Update `docs/site/skill/operator.md` per R11, run the skill sync recipe so `app/backend/cmd/rk/skill/operator.md` matches, and run the backend tests that cover the skill topic and `rk help-dump`; regenerate a fixture only if it drifts <!-- R11 --> <!-- help-dump output is byte-identical; no help fixture changes. -->
+- [x] T013 In `app/frontend/src/components/needs-you-band.tsx` move the expanded state into the detail component as a local boolean and remove the render-time state update; keep the band tests (independent rows, row clear, composer) green with `just test-frontend` and `just test-e2e "operator-tasks-band"` <!-- R8 -->
+- [x] T014 Re-run `just lint`, `just test-backend`, the frontend type check, `just test-frontend`, `just test-e2e "operator-tasks-band"` and `just build` <!-- R5 R8 R11 -->
+
 ## Execution Order
 
 - T001 and T002 edit the same file; T003 depends on both.
 - T004 blocks T005; T005 blocks T006 and T007.
+- T009 and T010 edit the same file; T011 depends on both. T014 runs last.
 
 ## Acceptance
 
 ### Functional Completeness
 
-- [ ] A-001 R1: § Notifications and escalation carries the diagnosis rule with every evidence source, the one multi-line `escalated:` note written on stdin, the 1000-character cap and the `— details in Tasks` notify
-- [ ] A-002 R2: § Role says "Never read source to reproduce or diagnose" with the pointer to Notifications and escalation, and keeps the conflict-resolution editing exception
-- [ ] A-003 R3: `gh run view <run-id> --log-failed` is in the § Role allowlist, the Read-only tier row and § Allowed tools; `git diff --name-only --diff-filter=U` is in git reads
-- [ ] A-004 R6: `NeedsYouRow` has an optional `detail`, and `collectNeedsYou` splits a multi-line escalation note into first-line action and remaining-lines detail
-- [ ] A-005 R7: a band row with `detail` renders the block under the row line, collapsed to one line with `▸`, expandable to every line with `▾`
-- [ ] A-006 R9: the e2e spec has one keyboard-driven expander test with a Proves/Steps comment
-- [ ] A-007 R10: the demo spec exists and records desktop and mobile, before and after
+- [x] A-001 R1: § Notifications and escalation carries the diagnosis rule with every evidence source, the one multi-line `escalated:` note written on stdin, the 1000-character cap and the `— details in Tasks` notify
+- [x] A-002 R2: § Role says "Never read source to reproduce or diagnose" with the pointer to Notifications and escalation, and keeps the conflict-resolution editing exception
+- [x] A-003 R3: `gh run view <run-id> --log-failed` is in the § Role allowlist, the Read-only tier row and § Allowed tools; `git diff --name-only --diff-filter=U` is in git reads
+- [x] A-004 R6: `NeedsYouRow` has an optional `detail`, and `collectNeedsYou` splits a multi-line escalation note into first-line action and remaining-lines detail
+- [x] A-005 R7: a band row with `detail` renders the block under the row line, collapsed to one line with `▸`, expandable to every line with `▾`
+- [x] A-006 R9: the e2e spec has one keyboard-driven expander test with a Proves/Steps comment
+- [x] A-007 R10: the demo spec exists and records desktop and mobile, before and after
 
 ### Behavioral Correctness
 
-- [ ] A-008 R4: § Stuck agents escalates through the one rule and no longer quotes "Manual investigation recommended."; no section fixes a second escalation notify form
-- [ ] A-009 R6: a single-line `escalated:` note yields exactly the row it yielded before (same `action`, no `detail` key)
-- [ ] A-010 R7: a row without `detail` renders the same markup as before — the six pre-existing band unit tests pass unmodified
+- [x] A-008 R4: § Stuck agents escalates through the one rule and no longer quotes "Manual investigation recommended."; no section fixes a second escalation notify form
+- [x] A-009 R6: a single-line `escalated:` note yields exactly the row it yielded before (same `action`, no `detail` key)
+- [x] A-010 R7: a row without `detail` renders the same markup as before — the six pre-existing band unit tests pass unmodified
 
 ### Removal Verification
 
-- [ ] A-011 R2: "Never read code to reproduce or diagnose" appears nowhere in the rules or the golden file
+- [x] A-011 R2: "Never read code to reproduce or diagnose" appears nowhere in the rules or the golden file
 
 ### Scenario Coverage
 
-- [ ] A-012 R5: `brief_test.go` asserts the R1–R4 strings and the golden file matches the rendered brief
-- [ ] A-013 R6: model unit tests cover single-line, multi-line, blank-edge trimming, `\r\n`, a leading blank line and the merged waiting row
-- [ ] A-014 R7: band unit tests cover collapsed default, expand, collapse and the composer opening under a row with detail
-- [ ] A-015 R8: a test shows the toggle is a focusable native button that expands from the keyboard, and that expanding one row leaves another collapsed
+- [x] A-012 R5: `brief_test.go` asserts the R1–R4 strings and the golden file matches the rendered brief
+- [x] A-013 R6: model unit tests cover single-line, multi-line, blank-edge trimming, `\r\n`, a leading blank line and the merged waiting row
+- [x] A-014 R7: band unit tests cover collapsed default, expand, collapse and the composer opening under a row with detail
+- [x] A-015 R8: a test shows the toggle is a focusable native button that expands from the keyboard, and that expanding one row leaves another collapsed
 
 ### Edge Cases & Error Handling
 
-- [ ] A-016 R6: a note that is only `escalated: <action>` followed by blank lines yields no `detail`
-- [ ] A-017 R1: the brief states that an over-length note is refused, so a run knows to cut the log tail
-- [ ] A-018 R4: the rules file stays within the 40,960-byte budget and the informational strategic-pick notify is unchanged
-- [ ] A-019 R10: the demo spec refuses to run without the rig's `XDG_STATE_HOME` and tolerates the base ref
+- [x] A-016 R6: a note that is only `escalated: <action>` followed by blank lines yields no `detail`
+- [x] A-017 R1: the brief states that an over-length note is refused, so a run knows to cut the log tail
+- [x] A-018 R4: the rules file stays within the 40,960-byte budget and the informational strategic-pick notify is unchanged
+- [x] A-019 R10: the demo spec refuses to run without the rig's `XDG_STATE_HOME` and tolerates the base ref
+
+### Rework cycle 1
+
+- [x] A-028 R1: the note example feeds a quoted heredoc to stdin; no pane or log text sits inside a double-quoted shell argument, and the notify text is single-quoted and evidence-free
+- [x] A-029 R1: the brief says the escalation note satisfies the exit contract on a `failed <at>` item and carries the retry acknowledgement in its detail, and a render test asserts it
+- [x] A-030 R1: the failed-job log read is scoped with `--job <job-id>` from the check link, with the run-wide form only as the fallback, and a render test asserts both
+- [x] A-031 R3: § Allowed tools lists the job-scoped `gh run view --job <job-id> --log-failed` form
+- [x] A-032 R8: expanded state is a local boolean in the detail component; no state is set during render
+- [x] A-033 R11: `docs/site/skill/operator.md` describes the two-part escalation note and no path contradicts it; the synced copy under `app/backend/cmd/rk/skill/` is identical
 
 ### Code Quality
 
-- [ ] A-020 Pattern consistency: new code follows the naming and structure of the surrounding band, model and brief-test code
-- [ ] A-021 No unnecessary duplication: the toggle follows the `tracked-item-expand` plain-button precedent; no new shared primitive, and the `Control` primitive's emitted classes are untouched
-- [ ] A-022 Type narrowing over assertions: the frontend changes use guards, no `as` casts
-- [ ] A-023 Tests included: every changed behavior has a unit or e2e test
-- [ ] A-024 No magic strings: the escalation prefix stays the single `ESCALATION_NOTE_PREFIX` constant
-- [ ] A-025 No comment narration: comments state constraints, never change ids or PR numbers
-- [ ] A-026 Keyboard-first: the expander is reachable and operable from the keyboard; nothing is added to the palette, as the plan requires for this row-local control
-- [ ] A-027 PR evidence: `just demo` recordings (desktop and mobile, before and after) are produced for the PR body
+- [x] A-020 Pattern consistency: new code follows the naming and structure of the surrounding band, model and brief-test code
+- [x] A-021 No unnecessary duplication: the toggle follows the `tracked-item-expand` plain-button precedent; no new shared primitive, and the `Control` primitive's emitted classes are untouched
+- [x] A-022 Type narrowing over assertions: the frontend changes use guards, no `as` casts
+- [x] A-023 Tests included: every changed behavior has a unit or e2e test
+- [x] A-024 No magic strings: the escalation prefix stays the single `ESCALATION_NOTE_PREFIX` constant
+- [x] A-025 No comment narration: comments state constraints, never change ids or PR numbers
+- [x] A-026 Keyboard-first: the expander is reachable and operable from the keyboard; nothing is added to the palette, as the plan requires for this row-local control
+- [x] A-027 PR evidence: `just demo` recordings (desktop and mobile, before and after) are produced for the PR body
 
 ## Notes
 
@@ -276,4 +338,8 @@ with read-only commands, and never reads source.
 | 3 | Confident | `gh run view` in the diagnosis rule carries `--repo <owner/name>` in prose (from `probe.argv` when present) rather than in the one example command | Keeps the example identical to the plan's wording while stating the repo rule once | S:60 R:90 A:80 D:70 |
 | 4 | Confident | Recordings are produced at apply (T007) and attached at ship; they are never committed | Constitution § PR Evidence; `.demo/` is gitignored | S:75 R:90 A:85 D:80 |
 
-4 assumptions (1 certain, 3 confident, 0 tentative).
+| 5 | Confident | The failed-job log is read with `gh run view --job <job-id> --log-failed`, the run-wide `gh run view <run-id> --log-failed` kept as the fallback and as the literal allowlist string the plan names | Same read-only command the plan allows; the job-scoped form is what R1's "the failed job's tail" means when a run has two failed jobs (review cycle 1) | S:65 R:90 A:85 D:75 |
+| 6 | Confident | Plan Rule 5 applies to the `rk skill operator` topic even though the S3 Brief's Docs line does not name it; help-dump fixtures change only if one drifts | Rule 5 binds every step that changes the brief (review cycle 1); no CLI help text changes | S:70 R:90 A:80 D:75 |
+| 7 | Confident | Expanded state lives in the detail component, not a band-level set keyed by id | Same lifetime with less code and no render-time state update (review cycle 1) | S:70 R:95 A:85 D:80 |
+
+7 assumptions (1 certain, 6 confident, 0 tentative).

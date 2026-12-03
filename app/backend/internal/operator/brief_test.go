@@ -534,24 +534,37 @@ func TestRenderBrief_EscalationDiagnosis(t *testing.T) {
 		"last lines from the capture you already took",
 		"line and options (up to 300 characters)",
 		"gh pr checks <n>",
-		"gh run view <run-id> --log-failed | tail -n 40",
-		"…/actions/runs/<run-id>/job/…",
+		"that check's failed job from `gh run view --job <job-id> --log-failed | tail -n 40`",
+		"Read `<job-id>` from the failing check's link (`…/actions/runs/<run-id>/job/<job-id>`)",
+		"If the link carries only a run id, use `gh run view <run-id> --log-failed | tail -n 40`",
 		"A check with no Actions run has no log to read: say so",
-		"Use `--repo <owner/name>` for both commands when the item's `probe.argv` supplies it",
+		"Use `--repo <owner/name>` for the checks and log lookups when the item's `probe.argv` supplies it",
 		"git diff --name-only --diff-filter=U",
 		"in the temporary worktree before aborting the rebase",
 		"What you tried",
 		"Write one `by: run` note",
 		"first line is `escalated: <the one action you need>`",
-		"rk operator track note -L work <id> - --by run",
 		"within 1000 characters (a longer note is refused, not trimmed)",
-		"`rk notify \"<the one action you need> — details in Tasks\" --title \"<item id>\"`",
+		"For an item listed with a `failed <at>` reason, the escalation note satisfies the exit contract.",
+		"Put `retried after failure: <what you found or did>` in the diagnosis. Do not write a separate retry note",
+		"`rk notify '<the one action you need> — details in Tasks' --title '<item id>'`",
+		"keep verbatim evidence out of the notify",
 		"always behind `command -v rk >/dev/null 2>&1`",
 		"30 minutes, 1 hour, 2 hours and 4 hours, then every 4 hours",
 		"never go quiet while a prompt waits on the user",
 	} {
 		if !strings.Contains(rule, want) {
 			t.Errorf("Notifications and escalation missing %q", want)
+		}
+	}
+	wantExample := "rk operator track note -L work <id> - --by run <<'EOF'\n" +
+		"escalated: <the one action you need>\n<diagnosis line>\n<diagnosis line>\nEOF\n"
+	if !strings.Contains(section, wantExample) {
+		t.Error("escalation example must feed its complete payload through a quoted heredoc")
+	}
+	for _, gone := range []string{`"escalated: <the one action you need>"`, `"<diagnosis line>"`, `rk notify "<the one action you need>`} {
+		if strings.Contains(section, gone) {
+			t.Errorf("escalation example still uses double-quoted text: %q", gone)
 		}
 	}
 }
@@ -562,8 +575,11 @@ func TestRenderBrief_EscalationRulesAreConsistent(t *testing.T) {
 		{"### Role", "Never read source to reproduce or diagnose; collect the evidence the tools already print (Notifications and escalation)"},
 		{"### Role", "Never edit files except to resolve a merge conflict in a temporary worktree"},
 		{"### Role", "`gh run view <run-id> --log-failed`"},
+		{"### Role", "`gh run view --job <job-id> --log-failed`"},
 		{"### Confirmation tiers", "| Read-only | status, capture, `gh pr view`, `gh pr checks`, `gh run view <run-id> --log-failed`,"},
+		{"### Confirmation tiers", "`gh run view --job <job-id> --log-failed`, `rk operator track show -L work` | free |"},
 		{"### Allowed tools", "`gh run view <run-id> --log-failed | tail -n 40`"},
+		{"### Allowed tools", "`gh run view --job <job-id> --log-failed | tail -n 40`"},
 		{"### Allowed tools", "`git diff --name-only --diff-filter=U`"},
 		{"### Stuck agents", "escalate per Notifications and escalation"},
 		{"### Answering prompts (routine only)", "| Pick it after the re-capture guard; PR review is where the user reverses it | yes, naming the pick and why |"},

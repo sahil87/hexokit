@@ -25,22 +25,7 @@ export function NeedsYouBand({
   onSaved: (status: string) => void;
 }) {
   const [composingId, setComposingId] = useState<string | null>(null);
-  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
-  if (expandedIds.size > 0) {
-    const detailIds = new Set(rows.filter((row) => row.detail !== undefined).map((row) => row.id));
-    const stillExpanded = [...expandedIds].filter((id) => detailIds.has(id));
-    if (stillExpanded.length !== expandedIds.size) setExpandedIds(new Set(stillExpanded));
-  }
   if (rows.length === 0) return null;
-
-  function toggleDetail(id: string) {
-    setExpandedIds((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }
 
   return (
     <section
@@ -83,13 +68,7 @@ export function NeedsYouBand({
                 </Control>
               )}
             </div>
-            {row.detail !== undefined && (
-              <NeedsYouDetail
-                detail={row.detail}
-                expanded={expandedIds.has(row.id)}
-                onToggle={() => toggleDetail(row.id)}
-              />
-            )}
+            {row.detail !== undefined && <NeedsYouDetail detail={row.detail} />}
             {composingId === row.id && (
               <OperatorNoteComposer
                 server={server}
@@ -108,16 +87,9 @@ export function NeedsYouBand({
   );
 }
 
-function NeedsYouDetail({
-  detail,
-  expanded,
-  onToggle,
-}: {
-  detail: string;
-  expanded: boolean;
-  onToggle: () => void;
-}) {
+function NeedsYouDetail({ detail }: { detail: string }) {
   const detailId = useId();
+  const [expanded, setExpanded] = useState(false);
   return (
     <button
       type="button"
@@ -125,7 +97,7 @@ function NeedsYouDetail({
       aria-controls={detailId}
       data-testid="needs-you-detail-toggle"
       className="flex w-full min-w-0 items-baseline gap-1 pl-2 text-left text-text-secondary"
-      onClick={onToggle}
+      onClick={() => setExpanded((wasExpanded) => !wasExpanded)}
     >
       <span aria-hidden="true">{expanded ? "▾" : "▸"}</span>
       <span

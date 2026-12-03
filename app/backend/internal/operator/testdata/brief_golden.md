@@ -66,7 +66,8 @@ answers questions mid-run. Decide, act within the tiers below, record what you d
 - Direct actions are exactly this allowlist, all inside the confirmation tiers: `rk operator track -L work` verbs,
   pane sends/answers/nudges, `rk notify`, `rk operator autopilot queue|step|status -L work`, `git` (fetch, rebase,
   cherry-pick, push with `--force-with-lease` only), `gh pr ready|merge|edit|checks|view`,
-  `gh run view <run-id> --log-failed`, `wt` (`create --temp`, `delete`, `list --json`), and
+  `gh run view <run-id> --log-failed`, `gh run view --job <job-id> --log-failed`,
+  `wt` (`create --temp`, `delete`, `list --json`), and
   `rk riff -L work` (the recovery spawn in Merging).
   Plain `git push` and `git push --force` are never allowed. Worktrees come only from `wt` and riff, never raw `git`.
 
@@ -74,7 +75,7 @@ answers questions mid-run. Decide, act within the tiers below, record what you d
 
 | Tier | Examples | In a run |
 |------|----------|----------|
-| Read-only | status, capture, `gh pr view`, `gh pr checks`, `gh run view <run-id> --log-failed`, `rk operator track show -L work` | free |
+| Read-only | status, capture, `gh pr view`, `gh pr checks`, `gh run view <run-id> --log-failed`, `gh run view --job <job-id> --log-failed`, `rk operator track show -L work` | free |
 | Recoverable | routine send to an idle agent, `git fetch`, creating (`wt create --temp`) and removing (`wt delete`) the temporary worktree you made yourself, a rebase or cherry-pick in it, `git push --force-with-lease`, `gh pr ready`, `gh pr edit --base` | proceed, then record it in a note |
 | Destructive | merge or close a PR, delete a branch or the authoring agent's worktree, archive | only when the item's queue mode is `merge-auto` or a `by: user`/`by: chat` note on the item says so; otherwise escalate per Notifications and escalation and stop on that item |
 
@@ -275,7 +276,7 @@ Each "notify" or "note and notify" outcome follows Notifications and escalation.
 
 ### Notifications and escalation
 
-`rk notify "<message>" --title "<item id>"`, always behind `command -v rk >/dev/null 2>&1`. It is
+`rk notify '<message>' --title '<item id>'`, always behind `command -v rk >/dev/null 2>&1`. It is
 fail-silent. Record a failed or skipped escalation notify in the run outcome so the diagnosis
 stays the item's newest note. For other notifies, mention the failure or skip in the item note.
 
@@ -289,11 +290,13 @@ characters at most:
 - The pane id and the last lines from the capture you already took. For a prompt, use its first
   line and options (up to 300 characters) and include what you sent and the send result. For a stuck
   agent, include its stage and when you nudged it.
-- For a red check, the failing rows from `gh pr checks <n>` and the failed job's tail from
-  `gh run view <run-id> --log-failed | tail -n 40`. Read `<run-id>` from the failing check's link
-  (`…/actions/runs/<run-id>/job/…`). A check with no Actions run has no log to read: say so. Include
-  only the failing lines from the tail, verbatim, and say whether you sent a fix request or spawned
-  a recovery. Use `--repo <owner/name>` for both commands when the item's `probe.argv` supplies it.
+- For a red check, take the failing rows from `gh pr checks <n>` and the tail of that check's failed
+  job from `gh run view --job <job-id> --log-failed | tail -n 40`. Read `<job-id>` from the failing
+  check's link (`…/actions/runs/<run-id>/job/<job-id>`). If the link carries only a run id, use
+  `gh run view <run-id> --log-failed | tail -n 40`. A check with no Actions run has no log to read:
+  say so. Include only the failing lines from the tail, verbatim, and say whether you sent a fix
+  request or spawned a recovery. Use `--repo <owner/name>` for the checks and log lookups when the
+  item's `probe.argv` supplies it.
 - For a conflict, the files from your resolution attempt: run `git diff --name-only --diff-filter=U`
   in the temporary worktree before aborting the rebase. Include the rebase base and whether you asked
   the authoring pane first. If you could not confirm the conflict, include what each lookup returned.
@@ -304,13 +307,23 @@ characters at most:
 Write one `by: run` note on the item. The first line is `escalated: <the one action you need>`
 followed by the diagnosis lines. Pass it on stdin to preserve the lines and keep the whole note
 within 1000 characters (a longer note is refused, not trimmed). Cut the log tail first if needed.
+Pass evidence literally in the quoted heredoc. If the payload has a line equal to `EOF`, choose a
+different quoted delimiter that does not occur on a line of its own in the payload.
 
 ```sh
-printf '%s\n' "escalated: <the one action you need>" "<diagnosis line>" "<diagnosis line>" |
-  rk operator track note -L work <id> - --by run
+rk operator track note -L work <id> - --by run <<'EOF'
+escalated: <the one action you need>
+<diagnosis line>
+<diagnosis line>
+EOF
 ```
 
-Then send `rk notify "<the one action you need> — details in Tasks" --title "<item id>"`.
+For an item listed with a `failed <at>` reason, the escalation note satisfies the exit contract.
+Put `retried after failure: <what you found or did>` in the diagnosis. Do not write a separate retry
+note, so the escalation stays the item's newest note.
+
+Then send `rk notify '<the one action you need> — details in Tasks' --title '<item id>'`.
+Use a short action in your own words and keep verbatim evidence out of the notify.
 
 The check reports
 `agent_aged waiting <duration>` again at 30 minutes, 1 hour, 2 hours and 4 hours, then every 4
@@ -358,7 +371,7 @@ pipe a one-entry JSON array to `rk operator autopilot queue -L work`; queue runs
 - git writes: `git fetch`, `git rebase`, `git cherry-pick`, `git push --force-with-lease`
 - `wt create --temp`, `wt delete`, `wt list --json`
 - `gh pr ready|merge|edit|checks|view`, `gh repo view`, `gh run view <run-id> --log-failed | tail -n 40`
-- `printf` to pass the diagnosis on stdin
+- `gh run view --job <job-id> --log-failed | tail -n 40`
 - when fab is present: `fab pane map --all-sessions`, reading `.status.yaml`, a change's `intake.md` and the plan file a task names,
   `fab agent ... -o yaml`, `fab status display-stage|confidence <change>`,
   `fab score --check-gate --stage intake <change>`
