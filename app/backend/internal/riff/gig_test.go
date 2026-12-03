@@ -180,29 +180,53 @@ func TestResolveAgent_TimeoutFallsBack(t *testing.T) {
 	}
 }
 
-func TestResolveHeadlessAgent_PromptModes(t *testing.T) {
+func TestResolveHeadlessAgent_LaunchesThroughGigRun(t *testing.T) {
 	cases := []struct {
 		name string
 		who  testutil.GigWho
-		want string
 	}{
-		{"stdin", testutil.GigWho{Run: []string{"codex", "exec", "-m", "x"}, Prompt: "stdin"}, "codex exec -m x"},
-		{"argument", testutil.GigWho{Run: []string{"agy", "--print"}, Prompt: "argument"}, `agy --print "$(cat)"`},
-		{"flag", testutil.GigWho{Run: []string{"kimi"}, Prompt: "flag:-p"}, `kimi -p "$(cat)"`},
-		{"env assignments lead", testutil.GigWho{Run: []string{"kimi"}, Prompt: "flag:-p", Env: map[string]string{"OPENAI_API_KEY": "$MOONSHOT_KEY"}}, `OPENAI_API_KEY="$MOONSHOT_KEY" kimi -p "$(cat)"`},
+		{"stdin", testutil.GigWho{Run: []string{"codex", "exec", "-m", "x"}, Prompt: "stdin"}},
+		{"argument", testutil.GigWho{Run: []string{"agy", "--print"}, Prompt: "argument"}},
+		{"flag", testutil.GigWho{Run: []string{"kimi"}, Prompt: "flag:-p"}},
+		{"env references", testutil.GigWho{Run: []string{"kimi"}, Prompt: "flag:-p", Env: map[string]string{"OPENAI_API_KEY": "$MOONSHOT_KEY"}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := withGig(t, testutil.GigStub{Who: tc.who})
-			got := ResolveHeadlessAgent(context.Background(), t.TempDir(), "quick", "")
-			if got != tc.want {
-				t.Errorf("ResolveHeadlessAgent = %q, want %q", got, tc.want)
+			if got, want := ResolveHeadlessAgent(context.Background(), t.TempDir(), "quick", ""), "gig run quick"; got != want {
+				t.Errorf("ResolveHeadlessAgent = %q, want %q", got, want)
 			}
 			cs := calls()
 			if len(cs) != 1 || !reflect.DeepEqual(cs[0].Argv, []string{"who", "quick", "--json"}) {
 				t.Errorf("gig calls = %+v, want `who quick --json`", cs)
 			}
 		})
+	}
+}
+
+func TestResolveHeadlessAgent_CarriesTheAcceptedPreset(t *testing.T) {
+	cases := []struct{ preset, wantWho, want string }{
+		{"codex-review", "codex-review", "gig run quick --preset codex-review"},
+		{"none", "claude", "gig run quick --preset claude"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.preset, func(t *testing.T) {
+			calls := withGig(t, testutil.GigStub{})
+			if got := ResolveHeadlessAgent(context.Background(), t.TempDir(), "quick", tc.preset); got != tc.want {
+				t.Errorf("ResolveHeadlessAgent = %q, want %q", got, tc.want)
+			}
+			cs := calls()
+			if len(cs) != 1 || !reflect.DeepEqual(cs[0].Argv, []string{"who", "quick", "--preset", tc.wantWho, "--json"}) {
+				t.Errorf("gig calls = %+v, want one `who quick --preset %s --json`", cs, tc.wantWho)
+			}
+		})
+	}
+}
+
+func TestResolveHeadlessAgent_EmptyRoleIsSession(t *testing.T) {
+	withGig(t, testutil.GigStub{})
+	if got, want := ResolveHeadlessAgent(context.Background(), t.TempDir(), "", ""), "gig run session"; got != want {
+		t.Errorf("ResolveHeadlessAgent = %q, want %q", got, want)
 	}
 }
 
@@ -214,9 +238,9 @@ func TestResolveHeadlessAgent_CannotRunFallsBack(t *testing.T) {
 }
 
 func TestResolveHeadlessAgent_StalePresetRetries(t *testing.T) {
-	calls := withGig(t, testutil.GigStub{FailPreset: "gone", Who: testutil.GigWho{Run: []string{"claude", "-p"}}})
-	if got := ResolveHeadlessAgent(context.Background(), t.TempDir(), "quick", "gone"); got != "claude -p" {
-		t.Errorf("ResolveHeadlessAgent = %q, want the retry's launcher", got)
+	calls := withGig(t, testutil.GigStub{FailPreset: "gone"})
+	if got, want := ResolveHeadlessAgent(context.Background(), t.TempDir(), "quick", "gone"), "gig run quick"; got != want {
+		t.Errorf("ResolveHeadlessAgent = %q, want %q (the refused preset dropped, as in the retry)", got, want)
 	}
 	if n := len(calls()); n != 2 {
 		t.Errorf("gig calls = %d, want 2", n)

@@ -49,17 +49,13 @@ var ErrGigMissing = gigsettings.ErrNotInstalled
 var (
 	gigEnvNameRe  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	gigEnvValueRe = regexp.MustCompile(`^\$[A-Za-z_][A-Za-z0-9_]*$`)
-	gigFlagRe     = regexp.MustCompile(`^--?[A-Za-z0-9][A-Za-z0-9-]*$`)
 )
-
-const promptStdin, promptArgument, promptFlagPrefix = "stdin", "argument", "flag:"
 
 // gigResult is the `result` of `gig who --json` the launcher needs.
 type gigResult struct {
 	Command struct {
-		Start  []string `json:"start"`
-		Run    []string `json:"run"`
-		Prompt string   `json:"prompt"`
+		Start []string `json:"start"`
+		Run   []string `json:"run"`
 	} `json:"command"`
 	Env map[string]string `json:"env"`
 	Can struct {
@@ -136,20 +132,23 @@ func whoPreset(preset string) string {
 // resolveGig asks `gig who <role> [--preset P] --json`. A preset gig refuses
 // (exit 1: stale or unknown) is retried once without it, so gig's own chain
 // decides and a stale name still spawns. Any other failure ends resolution.
-func resolveGig(parent context.Context, repoRoot, role, preset string) (gigResult, bool) {
+// usedPreset is the --preset value of the call that answered ("" after the
+// retry), so a launch through gig repeats exactly the lookup that succeeded.
+func resolveGig(parent context.Context, repoRoot, role, preset string) (res gigResult, usedPreset string, ok bool) {
 	if preset = whoPreset(preset); preset != "" {
 		out, err := runGig(parent, repoRoot, whoArgs(role, preset)...)
 		if res, ok := parseGigWho(out, err); ok {
-			return res, true
+			return res, preset, true
 		}
 		var exitErr *gigsettings.ExitError
 		if !errors.As(err, &exitErr) {
-			return gigResult{}, false
+			return gigResult{}, "", false
 		}
 		slog.Warn("gig refused the agent preset; resolving without it", "preset", preset, "role", role)
 	}
 	out, err := runGig(parent, repoRoot, whoArgs(role, "")...)
-	return parseGigWho(out, err)
+	res, ok = parseGigWho(out, err)
+	return res, "", ok
 }
 
 // launcherWithEnv renders argv as a shell string led by one `NAME="$REF"`
@@ -171,27 +170,15 @@ func launcherWithEnv(argv []string, env map[string]string) string {
 	return b.String()
 }
 
-// headlessLauncher builds the non-interactive launcher from command.run: the
-// prompt arrives on stdin, so `argument` and `flag:<name>` modes read it back
-// with "$(cat)". ok is false when the CLI cannot run headless.
-func headlessLauncher(res gigResult) (string, bool) {
-	if !res.Can.Run || len(res.Command.Run) == 0 {
-		return "", false
+// gigRunArgv is the headless launch through gig: `gig run <role> [--preset P]`.
+// gig reads the prompt from stdin and owns everything between it and the
+// agent — env references, prompt delivery, signal forwarding, exit status.
+func gigRunArgv(role, preset string) []string {
+	argv := []string{gigBinary, "run", normalizeRole(role)}
+	if preset != "" {
+		argv = append(argv, "--preset", preset)
 	}
-	base := launcherWithEnv(res.Command.Run, res.Env)
-	switch prompt := res.Command.Prompt; {
-	case prompt == "" || prompt == promptStdin:
-		return base, true
-	case prompt == promptArgument:
-		return base + ` "$(cat)"`, true
-	case strings.HasPrefix(prompt, promptFlagPrefix):
-		flag := strings.TrimPrefix(prompt, promptFlagPrefix)
-		if !gigFlagRe.MatchString(flag) {
-			return "", false
-		}
-		return base + " " + flag + ` "$(cat)"`, true
-	}
-	return "", false
+	return argv
 }
 
 // ResolvedAgent is gig's answer for a role: the launcher shell command plus the
@@ -217,7 +204,7 @@ func ResolveLauncher(parent context.Context, repoRoot, role, preset string) stri
 // Best-effort and never errors: gig missing, failing, timing out or answering
 // malformed yields the Claude default launcher with the `/` prefix.
 func ResolveAgent(parent context.Context, repoRoot, role, preset string) ResolvedAgent {
-	res, ok := resolveGig(parent, repoRoot, role, preset)
+	res, _, ok := resolveGig(parent, repoRoot, role, preset)
 	if !ok {
 		return defaultResolvedAgent
 	}
@@ -229,20 +216,21 @@ func ResolveAgent(parent context.Context, repoRoot, role, preset string) Resolve
 }
 
 // ResolveHeadlessAgent resolves the non-interactive launcher for a gig role,
-// meant to run as `sh -c '<launcher>'` with the prompt on stdin. Best-effort and
-// never errors: gig unavailable, or a CLI that cannot run headless, returns
+// meant to run as `sh -c '<launcher>'` with the prompt on stdin. When `gig who`
+// answers with a headless form it is `gig run <role> [--preset P]`, carrying
+// the preset that lookup accepted. Best-effort and never errors: gig
+// unavailable, or a CLI that cannot run headless, returns
 // DefaultHeadlessLauncher.
 func ResolveHeadlessAgent(parent context.Context, repoRoot, role, preset string) string {
-	res, ok := resolveGig(parent, repoRoot, role, preset)
+	res, usedPreset, ok := resolveGig(parent, repoRoot, role, preset)
 	if !ok {
 		return DefaultHeadlessLauncher
 	}
-	launcher, ok := headlessLauncher(res)
-	if !ok {
+	if !res.Can.Run || len(res.Command.Run) == 0 {
 		slog.Warn("gig role has no headless launcher; using the default", "role", normalizeRole(role))
 		return DefaultHeadlessLauncher
 	}
-	return launcher
+	return shellq.QuoteArgvBare(gigRunArgv(role, usedPreset))
 }
 
 // ListRoles returns the role names `gig role ls --json` lists, in gig's order
