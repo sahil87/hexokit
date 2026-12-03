@@ -1,0 +1,7 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-03T05:07:07Z"}
+{"args":"Split the sidebar GROUPS workspace header: chevron collapses/expands, workspace name opens the /$server overview (fixes the dead click on CUR scope)","cmd":"fab-new","event":"command","ts":"2026-12-03T05:07:07Z"}
+{"delta":"+0.0","event":"confidence","score":3.3,"trigger":"calc-score","ts":"2026-12-03T05:09:25Z"}
+{"cmd":"fab-switch","event":"command","ts":"2026-12-03T05:09:45Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-03T05:10:01Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-03T05:10:59Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-03T05:23:23Z"}

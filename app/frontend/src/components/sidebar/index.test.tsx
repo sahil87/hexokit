@@ -255,8 +255,10 @@ function rerenderSidebar(
   rerender(sidebarTree(opts));
 }
 
+/** The header's name button — present in both scopes (the chevron is absent
+ *  on CUR scope) and the element holding the name, preset marker and glyphs. */
 function getServerGroupHeader(name: string): HTMLElement | null {
-  return screen.queryByRole("button", { name: new RegExp(`Collapse ${name} groups|Expand ${name} groups`) });
+  return screen.queryByRole("button", { name: new RegExp(`^Open ${name} overview`) });
 }
 
 beforeEach(() => {
@@ -332,9 +334,10 @@ describe("Sidebar — sessions-pane scope (hexokit-panel-sessions-scope)", () =>
     expect(getServerGroupHeader("beta")).not.toBeInTheDocument();
     expect(getScopeChip()).toHaveTextContent("CUR");
 
-    // Force-open: primary's group header reads "Collapse" (chevron points down).
-    const primaryHeader = screen.getByRole("button", { name: /Collapse primary groups/ });
-    expect(primaryHeader).toHaveAttribute("aria-expanded", "true");
+    // Force-open: primary's groups render, and the header offers no chevron
+    // (a force-open group cannot fold, so there is no dead control).
+    expect(screen.getByRole("button", { name: "Navigate to main" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /(Collapse|Expand) primary groups/ })).toBeNull();
   });
 
   it("falls back to all servers in `current` scope when currentServer is null (board route) — no hint", () => {
@@ -378,8 +381,7 @@ describe("Sidebar — sessions-pane scope (hexokit-panel-sessions-scope)", () =>
     expect(localStorage.getItem("hexokit-panel-sessions-primary")).toBe("false");
 
     // And the rendered state is open (force-open dominates).
-    const primaryHeader = screen.getByRole("button", { name: /Collapse primary groups/ });
-    expect(primaryHeader).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: "Navigate to main" })).toBeInTheDocument();
   });
 
   it("chip click narrows the tree, persists `current`, and a second click restores `all`", () => {
@@ -2146,9 +2148,10 @@ describe("Sidebar — tinted server-group header fill (t1ca)", () => {
     return el!;
   }
 
-  function toggleButton(server: string): HTMLElement {
+  /** The header's name button — it carries the header text treatment. */
+  function nameButton(server: string): HTMLElement {
     return within(headerContainer(server)).getByRole("button", {
-      name: new RegExp(`(Collapse|Expand) ${server} groups`),
+      name: new RegExp(`^Open ${server} overview`),
     });
   }
 
@@ -2174,7 +2177,7 @@ describe("Sidebar — tinted server-group header fill (t1ca)", () => {
     expect(container.style.borderTopColor).toBe(rgb(borders.get("4")!));
 
     // Header text is the contrast-guarded accent, not text-secondary classes.
-    const button = toggleButton("alpha");
+    const button = nameButton("alpha");
     expect(button.style.color).toBe(rgb(borders.get("4")!));
     expect(button.className).not.toContain("text-text-primary");
   });
@@ -2185,13 +2188,13 @@ describe("Sidebar — tinted server-group header fill (t1ca)", () => {
     // Current server: deeper selected shade + brightest text.
     const current = headerContainer("primary");
     expect(current.style.backgroundColor).toBe(rgb(tints.get("4")!.selected));
-    const currentButton = toggleButton("primary");
+    const currentButton = nameButton("primary");
     expect(currentButton.className).toContain("text-text-primary");
     expect(currentButton.style.color).toBe("");
 
     // Non-current sits at base with accent text — the strength distinction.
     expect(headerContainer("alpha").style.backgroundColor).toBe(rgb(tints.get("1")!.base));
-    expect(toggleButton("alpha").style.color).toBe(rgb(borders.get("1")!));
+    expect(nameButton("alpha").style.color).toBe(rgb(borders.get("1")!));
   });
 
   it("uncolored server falls back to the gray sentinel with the same heavier treatment", async () => {
@@ -2204,7 +2207,7 @@ describe("Sidebar — tinted server-group header fill (t1ca)", () => {
     expect(container.style.borderTopColor).toBe(rgb(grayBorder));
 
     // Identical heavier element class: taller header, weight 600, coarse floor.
-    const button = toggleButton("beta");
+    const button = nameButton("beta");
     expect(button.className).toContain("min-h-[26px]");
     expect(button.className).toContain("coarse:min-h-[28px]");
     expect(button.className).toContain("font-semibold");
@@ -2301,13 +2304,14 @@ describe("Sidebar — server-group header card + color picker (x4sf)", () => {
     resetFlyoutWarmState();
   });
 
-  it("renders no hover action cluster in the header — the collapse toggle is its only button", async () => {
+  it("renders no hover action cluster in the header — only the chevron and the name button", async () => {
     await renderWithColors({ alpha: "4" });
 
     const container = headerContainer("alpha");
     const buttons = within(container).getAllByRole("button");
-    expect(buttons).toHaveLength(1);
+    expect(buttons).toHaveLength(2);
     expect(buttons[0]).toHaveAccessibleName(/(Expand|Collapse) alpha groups/);
+    expect(buttons[1]).toHaveAccessibleName(/^Open alpha overview/);
     // The palette/plus/close cluster is retired on every pointer class — its
     // actions are card rows now.
     expect(within(container).queryByRole("button", { name: "Set color for server alpha" })).toBeNull();
@@ -2407,16 +2411,18 @@ describe("Sidebar — server-group header card + color picker (x4sf)", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("keeps the toggle dominant and the existing header semantics intact", async () => {
+  it("keeps the name dominant and the chevron's collapse semantics intact", async () => {
     await renderWithColors({ alpha: "4" });
+    mockNavigate.mockClear();
 
     const container = headerContainer("alpha");
+    expect(within(container).getByRole("button", { name: /^Open alpha overview/ }).className).toContain("flex-1");
     const toggle = within(container).getByRole("button", { name: /Expand alpha groups/ });
-    expect(toggle.className).toContain("flex-1");
     fireEvent.click(toggle);
     expect(
       within(container).getByRole("button", { name: /Collapse alpha groups/ }),
     ).toHaveAttribute("aria-expanded", "true");
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 });
 
@@ -2757,7 +2763,7 @@ describe("Sidebar — server-group rail + server card (260817-ve5m)", () => {
     }
   });
 
-  it("keeps the header preset chip case-sensitive and exposes it in the toggle's accessible name", async () => {
+  it("keeps the header preset chip case-sensitive and exposes it in the name button's accessible name", async () => {
     renderSidebar({ servers: [{ name: "primary", sessionCount: 1, agent_preset: "Codex-Review" }] });
     await act(async () => {});
 
@@ -2765,8 +2771,9 @@ describe("Sidebar — server-group rail + server card (260817-ve5m)", () => {
     expect(marker).toHaveTextContent("Codex-Review");
     expect(marker).toHaveClass("normal-case", "tracking-normal", "font-normal");
     expect(getServerGroupHeader("primary")).toHaveAccessibleName(
-      "Collapse primary groups, agent preset: Codex-Review",
+      "Open primary overview, agent preset: Codex-Review",
     );
+    expect(screen.getByRole("button", { name: /primary groups/ })).toHaveAccessibleName("Collapse primary groups");
   });
 
   it("toasts a failed workspace preset write", async () => {
@@ -4247,6 +4254,123 @@ describe("Sidebar — workspace tile click", () => {
       fireEvent.click(workspaceTile("alpha"));
 
       expect(localStorage.getItem("hexokit-sidebar-open")).toBe("true");
+    });
+  });
+});
+
+describe("Sidebar — workspace header name opens the overview", () => {
+  function headerName(server: string): HTMLElement {
+    return screen.getByRole("button", { name: new RegExp(`^Open ${server} overview`) });
+  }
+
+  function chevron(server: string): HTMLElement {
+    return screen.getByRole("button", { name: new RegExp(`(Collapse|Expand) ${server} groups`) });
+  }
+
+  beforeEach(() => {
+    mockNavigate.mockClear();
+    resetFlyoutWarmState();
+  });
+
+  it("opens the current workspace's overview from a tab", () => {
+    renderSidebar({ currentServer: "primary" });
+
+    fireEvent.click(headerName("primary"));
+
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
+    expect(mockNavigate).toHaveBeenCalledWith({ to: "/$server", params: { server: "primary" } });
+  });
+
+  it("does nothing when already on that workspace's overview", () => {
+    renderSidebar({ currentServer: "primary", currentSession: null, currentWindowId: null });
+
+    fireEvent.click(headerName("primary"));
+
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it("opens another workspace's overview directly, without folding its group", () => {
+    renderSidebar({ currentServer: "primary" });
+    const expanded = chevron("alpha").getAttribute("aria-expanded");
+
+    fireEvent.click(headerName("alpha"));
+
+    expect(mockNavigate).toHaveBeenCalledWith({ to: "/$server", params: { server: "alpha" } });
+    expect(chevron("alpha")).toHaveAttribute("aria-expanded", expanded);
+  });
+
+  it("opens the overview from the board route, where no workspace is current", () => {
+    renderSidebar({ currentServer: null });
+
+    fireEvent.click(headerName("alpha"));
+
+    expect(mockNavigate).toHaveBeenCalledWith({ to: "/$server", params: { server: "alpha" } });
+  });
+
+  it("folds with the chevron without navigating", () => {
+    renderSidebar({ currentServer: "primary" });
+    const before = chevron("alpha").getAttribute("aria-expanded");
+
+    fireEvent.click(chevron("alpha"));
+
+    expect(chevron("alpha").getAttribute("aria-expanded")).not.toBe(before);
+    expect(localStorage.getItem("hexokit-panel-sessions-alpha")).toBe(String(before !== "true"));
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it("renders no chevron button on CUR scope, and the name still opens the overview", () => {
+    localStorage.setItem("hexokit-panel-sessions-scope", "current");
+    renderSidebar({ currentServer: "primary" });
+
+    expect(screen.queryByRole("button", { name: /(Collapse|Expand) primary groups/ })).toBeNull();
+    fireEvent.click(headerName("primary"));
+
+    expect(mockNavigate).toHaveBeenCalledWith({ to: "/$server", params: { server: "primary" } });
+  });
+
+  it("opens the server card on focus without navigating", () => {
+    renderSidebar({ currentServer: "primary" });
+
+    act(() => {
+      fireEvent.focus(headerName("alpha"));
+    });
+
+    expect(screen.getByTestId("popup-title-bar")).toHaveTextContent("Workspace alpha");
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  describe("on mobile", () => {
+    beforeEach(() => {
+      stubMatchMedia(
+        (q) =>
+          q.includes("prefers-color-scheme: dark") ||
+          q.includes("max-width") ||
+          q.includes("pointer: coarse"),
+      );
+      localStorage.setItem("hexokit-sidebar-open", "true");
+    });
+
+    // Restore the file-default stub so the mobile override never leaks.
+    afterEach(() => {
+      stubMatchMedia((q) => q.includes("prefers-color-scheme: dark"));
+    });
+
+    it("closes the drawer when opening the overview from a tab", () => {
+      renderSidebar({ currentServer: "primary" });
+
+      fireEvent.click(headerName("primary"));
+
+      expect(mockNavigate).toHaveBeenCalledWith({ to: "/$server", params: { server: "primary" } });
+      expect(localStorage.getItem("hexokit-sidebar-open")).toBe("false");
+    });
+
+    it("closes the drawer when already on the overview", () => {
+      renderSidebar({ currentServer: "primary", currentSession: null, currentWindowId: null });
+
+      fireEvent.click(headerName("primary"));
+
+      expect(mockNavigate).not.toHaveBeenCalled();
+      expect(localStorage.getItem("hexokit-sidebar-open")).toBe("false");
     });
   });
 });

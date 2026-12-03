@@ -812,8 +812,8 @@ test.describe("Row flyout card (fine pointer)", () => {
    *    rows.
    * 3. Click `Change color…`: assert the card is gone and the "Label picker"
    *    listbox is visible.
-   * 4. Assert the group was never toggled: the header still reads "Collapse
-   *    default sessions" and the window rows are still visible.
+   * 4. Assert the group was never toggled and nothing navigated: the window
+   *    rows are still visible and the URL is still /default.
    */
   test("fine pointer: hovering the server-group header opens the server card; Change color… opens the picker without toggling the group", async ({
     page,
@@ -836,9 +836,9 @@ test.describe("Row flyout card (fine pointer)", () => {
     await expect(card(page)).toHaveCount(0);
     await expect(page.getByRole("listbox", { name: "Label picker" })).toBeVisible();
 
-    // Opening the card and its picker never toggled the group.
-    await expect(header.getByRole("button", { name: /Collapse default groups/ })).toBeVisible();
+    // Opening the card and its picker never toggled the group or navigated.
     await expect(prRow(page)).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/${SERVER}/?$`));
   });
 
   /**
@@ -1277,8 +1277,8 @@ test.describe("Row flyout card (coarse pointer)", () => {
    *    bar, the `tmux -L default · 1 group` facts line, and the three
    *    action rows.
    * 4. Tap `Kill workspace`: assert the confirm dialog ("and all its groups")
-   *    is visible, ZERO kill requests fired, the header still reads "Collapse
-   *    default sessions" (never toggled), and the URL is still /default;
+   *    is visible, ZERO kill requests fired, the window rows are still
+   *    visible (never toggled), and the URL is still /default;
    *    Cancel it.
    */
   test("server rail tap opens the server card; Kill workspace routes to the existing dialog without toggling the group", async ({
@@ -1319,7 +1319,7 @@ test.describe("Row flyout card (coarse pointer)", () => {
     await killRow.tap();
     await expect(page.getByText(/and all its groups/)).toBeVisible();
     expect(killRequests).toHaveLength(0);
-    await expect(header.getByRole("button", { name: /Collapse default groups/ })).toBeVisible();
+    await expect(prRow(page)).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`/${SERVER}/?$`));
     await page.getByRole("button", { name: "Cancel" }).tap();
     await expect(page.getByText(/and all its groups/)).toHaveCount(0);
@@ -1381,9 +1381,6 @@ test.describe("Row flyout card (coarse pointer)", () => {
     await page.mouse.up();
     await expect(card(page)).toContainText("tmux -L default · 1 group");
     await expect(page).toHaveURL(new RegExp(`/${SERVER}/?$`));
-    await expect(
-      serverHeader(page).getByRole("button", { name: /Collapse default groups/ }),
-    ).toBeVisible();
     await expect(prRow(page)).toBeVisible();
   });
 });
