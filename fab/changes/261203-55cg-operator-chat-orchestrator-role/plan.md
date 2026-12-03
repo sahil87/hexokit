@@ -85,8 +85,8 @@ Backend tests MUST exercise the role and preset lookup, the fallback cases and w
 ### Phase 2: Core Implementation
 
 - [x] T002 Add the role, registration field and shared interactive launcher composition in `app/backend/internal/riff/gig.go`. Add an opt-out from registration to the canned envelope in `app/backend/internal/testutil/gig.go`. <!-- R2 -->
-- [x] T003 Implement the opt-in fallback in `app/backend/internal/riff/gig.go` and cover role, preset, warning and failure paths in `app/backend/internal/riff/gig_test.go`. <!-- R2 -->
-- [x] T004 Use the fallback resolver and role in `app/backend/cmd/rk/operator.go`. Update `app/backend/cmd/rk/operator_test.go` to check the seam arguments and composed launch command. <!-- R1 -->
+- [ ] T003 Implement the opt-in fallback in `app/backend/internal/riff/gig.go` and cover role, preset, warning and failure paths in `app/backend/internal/riff/gig_test.go`. <!-- R2 --> <!-- rework: the warning-capture test in gig_test.go restores slog.Default() only; the temporary logger also redirects the standard log writer and clears its flags, so later tests write into this subtest's buffer — save and restore log.Writer() and log.Flags() in cleanup too -->
+- [ ] T004 Use the fallback resolver and role in `app/backend/cmd/rk/operator.go`. Update `app/backend/cmd/rk/operator_test.go` to check the seam arguments and composed launch command. <!-- R1 --> <!-- rework: runOperator shares one operatorCmdTimeout context between the gig lookups (now up to three: refused preset, unregistered orchestrator, session) and tmux window creation, so slow lookups leave window creation an expired context ("tmux new-window failed: context deadline exceeded") — give the gig resolution and the window creation independent bounded budgets under the caller's context, and add a regression test for the slow-lookup sequence -->
 
 ### Phase 3: Polish
 
@@ -95,7 +95,7 @@ Backend tests MUST exercise the role and preset lookup, the fallback cases and w
 
 ### Phase 4: Verification
 
-- [x] T007 Run `just lint`, `just test-backend` and `just build` from `justfile`. Check both launch paths using the built `rk` on throwaway tmux servers and record the PR evidence in this plan. <!-- R5 -->
+- [ ] T007 Run `just lint`, `just test-backend` and `just build` from `justfile`. Check both launch paths using the built `rk` on throwaway tmux servers and record the PR evidence in this plan. <!-- R5 --> <!-- rework: re-run just lint, just test-backend and just build after the fix -->
 
 ## Acceptance
 
