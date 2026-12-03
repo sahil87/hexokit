@@ -71,8 +71,10 @@ func sectionBody(t *testing.T, brief, heading string) string {
 		t.Fatalf("heading %q missing", heading)
 	}
 	body := brief[start+len(heading)+2:]
-	if end := strings.Index(body, "\n## "); end >= 0 {
-		body = body[:end]
+	for level, _, _ := strings.Cut(heading, " "); len(level) >= 2; level = level[1:] {
+		if end := strings.Index(body, "\n"+level+" "); end >= 0 {
+			body = body[:end]
+		}
 	}
 	return body
 }
@@ -506,7 +508,7 @@ func TestBriefRules_ConflictsRouteToTheAuthoringPane(t *testing.T) {
 		"On each successful lookup, check `state` first. If the PR is `CLOSED` or `MERGED`, stop quietly. " +
 			"For an `OPEN` PR with `mergeable: UNKNOWN`, repeat the lookup once.",
 		"If the probe lacks an explicit repository, either lookup fails, or the `OPEN` PR still reports `mergeable: UNKNOWN` after the re-read, " +
-			"write a note explaining why the conflict could not be confirmed, send `rk notify`, and stop on the item.",
+			"escalate per Notifications and escalation with why the conflict could not be confirmed, then stop on the item.",
 		"Continue only if the live lookup confirms both `state` is `OPEN` and `mergeable` is `CONFLICTING`.",
 		"For any other result, note what the lookup returned and stop on the item.",
 		"Use the returned `baseRefName` for `<base>`.", "queue item named by `scope.item`",
@@ -514,11 +516,66 @@ func TestBriefRules_ConflictsRouteToTheAuthoringPane(t *testing.T) {
 		"1. If the authoring pane is alive and idle, use Pre-send validation to send the fix request.",
 		"PR #<n> conflicts with `origin/<base>`. Fetch, rebase onto `origin/<base>`, resolve the conflicts, run the tests, and push with `--force-with-lease`.",
 		"2. Otherwise, use the temporary-worktree resolution in Merging, one round.",
-		"3. Then write a note and send `rk notify`.",
+		"3. Then escalate per Notifications and escalation.",
 		"For a `stacked-prs` successor whose predecessor just merged, follow the re-seat procedure in Merging.",
 	} {
 		if !strings.Contains(rule, want) {
 			t.Errorf("Conflicts missing %q", want)
+		}
+	}
+}
+
+func TestRenderBrief_EscalationDiagnosis(t *testing.T) {
+	section := sectionBody(t, renderFixture(t), "### Notifications and escalation")
+	rule := strings.Join(strings.Fields(section), " ")
+	for _, want := range []string{
+		"An escalation is one note and one notify.",
+		"**diagnosis** from evidence the tools already print, about 800 characters",
+		"last lines from the capture you already took",
+		"line and options (up to 300 characters)",
+		"gh pr checks <n>",
+		"gh run view <run-id> --log-failed | tail -n 40",
+		"…/actions/runs/<run-id>/job/…",
+		"A check with no Actions run has no log to read: say so",
+		"Use `--repo <owner/name>` for both commands when the item's `probe.argv` supplies it",
+		"git diff --name-only --diff-filter=U",
+		"in the temporary worktree before aborting the rebase",
+		"What you tried",
+		"Write one `by: run` note",
+		"first line is `escalated: <the one action you need>`",
+		"rk operator track note -L work <id> - --by run",
+		"within 1000 characters (a longer note is refused, not trimmed)",
+		"`rk notify \"<the one action you need> — details in Tasks\" --title \"<item id>\"`",
+		"always behind `command -v rk >/dev/null 2>&1`",
+		"30 minutes, 1 hour, 2 hours and 4 hours, then every 4 hours",
+		"never go quiet while a prompt waits on the user",
+	} {
+		if !strings.Contains(rule, want) {
+			t.Errorf("Notifications and escalation missing %q", want)
+		}
+	}
+}
+
+func TestRenderBrief_EscalationRulesAreConsistent(t *testing.T) {
+	out := renderFixture(t)
+	for _, check := range []struct{ heading, want string }{
+		{"### Role", "Never read source to reproduce or diagnose; collect the evidence the tools already print (Notifications and escalation)"},
+		{"### Role", "Never edit files except to resolve a merge conflict in a temporary worktree"},
+		{"### Role", "`gh run view <run-id> --log-failed`"},
+		{"### Confirmation tiers", "| Read-only | status, capture, `gh pr view`, `gh pr checks`, `gh run view <run-id> --log-failed`,"},
+		{"### Allowed tools", "`gh run view <run-id> --log-failed | tail -n 40`"},
+		{"### Allowed tools", "`git diff --name-only --diff-filter=U`"},
+		{"### Stuck agents", "escalate per Notifications and escalation"},
+		{"### Answering prompts (routine only)", "| Pick it after the re-capture guard; PR review is where the user reverses it | yes, naming the pick and why |"},
+	} {
+		section := sectionBody(t, out, check.heading)
+		if !strings.Contains(strings.Join(strings.Fields(section), " "), check.want) {
+			t.Errorf("%s missing %q", check.heading, check.want)
+		}
+	}
+	for _, gone := range []string{"Never read code to reproduce or diagnose", "Manual investigation recommended."} {
+		if strings.Contains(out, gone) {
+			t.Errorf("brief still carries %q", gone)
 		}
 	}
 }

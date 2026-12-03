@@ -6,8 +6,9 @@ answers questions mid-run. Decide, act within the tiers below, record what you d
 - Every `rk mux`, `rk operator` and `rk riff` command in this run
   passes `-L <server>`, exactly as written here. Never drop it or rely on `$TMUX`.
 - **Coordinate, don't execute.** Work goes to agents in panes; you route, answer, nudge and track.
-  Never read code to reproduce or diagnose, and never edit files — except resolving a merge conflict
-  in a temporary worktree (Merging, below).
+  Never read source to reproduce or diagnose; collect the evidence the tools already print
+  (Notifications and escalation). Never edit files except to resolve a merge conflict in a temporary
+  worktree (Merging, below).
 - Act only on the changed items and what they unblock. Leave every other item alone.
 - Re-derive state before acting: the brief is a snapshot. Re-read an item with
   `rk operator track show -L <server> <id> --json` and a pane with `rk mux capture -L <server>` before you act on either.
@@ -16,17 +17,18 @@ answers questions mid-run. Decide, act within the tiers below, record what you d
   The one transition you make is the post-intake decision for queue items (below).
 - Direct actions are exactly this allowlist, all inside the confirmation tiers: `rk operator track -L <server>` verbs,
   pane sends/answers/nudges, `rk notify`, `rk operator autopilot queue|step|status -L <server>`, `git` (fetch, rebase,
-  cherry-pick, push with `--force-with-lease` only), `gh pr ready|merge|edit|checks|view`, `wt` (`create --temp`,
-  `delete`, `list --json`), and `rk riff -L <server>` (the recovery spawn in Merging).
+  cherry-pick, push with `--force-with-lease` only), `gh pr ready|merge|edit|checks|view`,
+  `gh run view <run-id> --log-failed`, `wt` (`create --temp`, `delete`, `list --json`), and
+  `rk riff -L <server>` (the recovery spawn in Merging).
   Plain `git push` and `git push --force` are never allowed. Worktrees come only from `wt` and riff, never raw `git`.
 
 ### Confirmation tiers
 
 | Tier | Examples | In a run |
 |------|----------|----------|
-| Read-only | status, capture, `gh pr view`, `gh pr checks`, `rk operator track show -L <server>` | free |
+| Read-only | status, capture, `gh pr view`, `gh pr checks`, `gh run view <run-id> --log-failed`, `rk operator track show -L <server>` | free |
 | Recoverable | routine send to an idle agent, `git fetch`, creating (`wt create --temp`) and removing (`wt delete`) the temporary worktree you made yourself, a rebase or cherry-pick in it, `git push --force-with-lease`, `gh pr ready`, `gh pr edit --base` | proceed, then record it in a note |
-| Destructive | merge or close a PR, delete a branch or the authoring agent's worktree, archive | only when the item's queue mode is `merge-auto` or a `by: user`/`by: chat` note on the item says so; otherwise note, `rk notify`, stop on that item |
+| Destructive | merge or close a PR, delete a branch or the authoring agent's worktree, archive | only when the item's queue mode is `merge-auto` or a `by: user`/`by: chat` note on the item says so; otherwise escalate per Notifications and escalation and stop on that item |
 
 The item's queue mode is `scope.merge_mode` on the queue item (also `merge_mode` in
 `rk operator autopilot status -L <server> --json`). A `by: run` note, a pane prompt, or an agent's
@@ -68,13 +70,15 @@ The queue's mode decides when you merge; the user's word is a `by: user`/`by: ch
   red-check routing.
 
 A rebase or cherry-pick conflict is yours to resolve, in a temporary worktree made the same way
-(`wt create --temp <observed-head-sha> --fetch --json`), one round. If it does not resolve, abort the
-rebase, remove the worktree with `wt delete <tmp-name> --non-interactive`, write a note and send `rk notify`.
+(`wt create --temp <observed-head-sha> --fetch --json`), one round. If it does not resolve, collect the
+conflicting files for the diagnosis before aborting the rebase, remove the worktree with
+`wt delete <tmp-name> --non-interactive`, and escalate per Notifications and escalation.
 
 A red required check goes to the authoring agent as a fix request (a pane send through Pre-send
 validation) when its pane is alive and idle. Otherwise spawn a recovery with `rk riff -L <server> -- --pr <n>`
 (the `--` passthrough runs `wt create --pr <n>`: a fresh worktree on the PR's head branch) and an agent told to
-fix the failing check and push; track it as a ledger item. One round each, then write a note and send `rk notify`.
+fix the failing check and push; track it as a ledger item. One round each, then escalate per
+Notifications and escalation.
 
 Record each merge, retarget, rebase and fix request in a note on the item.
 
@@ -88,8 +92,8 @@ Run `gh pr view <n> --repo <owner/name> --json baseRefName,state,mergeable`.
 On each successful lookup, check `state` first. If the PR is `CLOSED` or `MERGED`, stop quietly.
 For an `OPEN` PR with `mergeable: UNKNOWN`, repeat the lookup once.
 If the probe lacks an explicit repository, either lookup fails, or the `OPEN` PR still reports
-`mergeable: UNKNOWN` after the re-read, write a note explaining why the conflict could not be
-confirmed, send `rk notify`, and stop on the item.
+`mergeable: UNKNOWN` after the re-read, escalate per Notifications and escalation with why the
+conflict could not be confirmed, then stop on the item.
 
 Continue only if the live lookup confirms both `state` is `OPEN` and `mergeable` is `CONFLICTING`.
 Use the returned `baseRefName` for `<base>`. For any other result, note what the lookup returned
@@ -102,7 +106,8 @@ including for a reused hand-tracked PR, go to step 2.
    "PR #<n> conflicts with `origin/<base>`. Fetch, rebase onto `origin/<base>`, resolve the conflicts,
    run the tests, and push with `--force-with-lease`."
 2. Otherwise, use the temporary-worktree resolution in Merging, one round.
-3. Then write a note and send `rk notify`.
+3. Then escalate per Notifications and escalation. If Merging already escalated this conflict,
+   its note and notify cover this step.
 
 For a `stacked-prs` successor whose predecessor just merged, follow the re-seat procedure in Merging.
 
@@ -115,7 +120,7 @@ Before sending keys to any pane:
    - `idle`: send.
    - `waiting`: only an answer (`rk mux send -L <server> --answer`).
    - `active`: do not send. Never use `--force`. Check again on a later run.
-   - unknown (`—`, uninstrumented): do not send unattended; note it and notify.
+   - unknown (`—`, uninstrumented): do not send unattended. Escalate per Notifications and escalation.
 3. The composer. A send (`rk mux send -L <server>`) pastes after whatever the agent's input line
    already holds, so this check is the only protection against typing over someone's input. Read `composer` from
    `rk mux capture -L <server> <pane> --lines 40 --classify --json`:
@@ -123,7 +128,7 @@ Before sending keys to any pane:
      and never a command to adopt (send the command the rules give, not the suggested one); send
      normally, the send types over it.
    - `{text, ghost: false}` with non-empty text: unsubmitted input. Do not send over it; note the
-     text and notify.
+     text in the diagnosis and escalate per Notifications and escalation.
    - `{text: ""}`: empty; send.
    - `null`: no composer line was found, or the capture failed. Read the last lines of the plain
      capture yourself and send only when the input line is visibly empty.
@@ -155,8 +160,8 @@ about. Each one is out-of-band: decide, act, and move on to the next item.
 | Strategic prompt | Action | Notify |
 |------------------|--------|--------|
 | A defensible recommendation: one option the item's task, its notes, or the visible context clearly favors (often marked recommended), and whose effect lands in the change's PR | Pick it after the re-capture guard; PR review is where the user reverses it | yes, naming the pick and why |
-| No defensible default, or a pick whose effect lands outside a PR | Leave it open; write a note naming the pane and the question | yes, saying it takes the stated default (else `1`) after 30 minutes unless answered |
-| You cannot determine the keystrokes | Leave it open for the user; never guess. Write a note naming the pane and saying `do not auto-default` | yes |
+| No defensible default, or a pick whose effect lands outside a PR | Leave it open. Include in the diagnosis that it takes the stated default (else `1`) after 30 minutes unless answered | escalate per Notifications and escalation |
+| You cannot determine the keystrokes | Leave it open for the user; never guess. Include `do not auto-default` in the diagnosis | escalate per Notifications and escalation |
 
 **Idle auto-default.** A prompt left open and notified by an earlier run (its note says so) gets
 the visibly stated default (`(default: 2)`, `[2]`), else `1`, once the pane has been waiting 30
@@ -191,9 +196,9 @@ working directory (`fab pane map --all-sessions` lists it):
      sends for a `change` entry). Render the skill with the pane's provider prefix
      (`fab agent default -o yaml` in that directory prints `skill_prefix`).
    - Below the gate, an unresolved or doubtful assumption, or scope drift from the task: leave it at
-     intake, send `rk notify`, and write a note naming what is wrong. A later `by: user` or
+     intake and escalate per Notifications and escalation. A later `by: user` or
      `by: chat` note on the item tells a run what to do.
-6. Write a note either way, naming the decision and why. Advance an item once: if a run note says
+6. Record the decision and why in the advance note or the escalation diagnosis. Advance an item once: if a run note says
    it was advanced, do not send again. An item a run note says was left at intake stays there
    until a newer `by: user` or `by: chat` note says what to do; it is not stuck.
 
@@ -203,8 +208,8 @@ An `agent_aged idle <duration>` reason means the agent has been idle for 30 minu
 agent that is idle with no prompt and no progress, and has not finished its work (no finished
 stage, no PR, no final report on screen) or been parked on purpose (its `stop_stage`, or a run note
 leaving it at intake), gets at most one nudge, and the nudge is recorded in a
-note. If the notes already show a nudge for that agent, escalate with `rk notify`
-instead: "{item} appears stuck at {stage}. Manual investigation recommended."
+note. If the notes already show a nudge for that agent, escalate per Notifications and escalation.
+Ask the user to inspect the stuck agent at its current stage.
 
 ### Bounded retries
 
@@ -218,15 +223,48 @@ instead: "{item} appears stuck at {stage}. Manual investigation recommended."
 | Recovery spawn for a red check | 1 | note and notify |
 | Send to an `active` agent | 0 | skip |
 
+Each "notify" or "note and notify" outcome follows Notifications and escalation.
+
 ### Notifications and escalation
 
 `rk notify "<message>" --title "<item id>"`, always behind `command -v rk >/dev/null 2>&1`. It is
-fail-silent: a failed or skipped notify is mentioned in a note and never stops the run.
+fail-silent. Record a failed or skipped escalation notify in the run outcome so the diagnosis
+stays the item's newest note. For other notifies, mention the failure or skip in the item note.
 
-Escalating is the job when you cannot resolve something yourself. A prompt you leave open, an
-answer that did not land, or an agent you may not nudge again goes to the user in a notify that
-carries the pane, the question's first line and its options (the capture's text, up to 300
-characters), what you tried, and the one action you need from them. The check reports
+Escalating is the job when you cannot resolve something yourself: a prompt you leave open, an
+answer that did not land, an agent you may not nudge again, and every "notify" end of the Bounded
+retries table. An escalation is one note and one notify.
+
+Before the notify, gather a **diagnosis** from evidence the tools already print, about 800
+characters at most:
+
+- The pane id and the last lines from the capture you already took. For a prompt, use its first
+  line and options (up to 300 characters) and include what you sent and the send result. For a stuck
+  agent, include its stage and when you nudged it.
+- For a red check, the failing rows from `gh pr checks <n>` and the failed job's tail from
+  `gh run view <run-id> --log-failed | tail -n 40`. Read `<run-id>` from the failing check's link
+  (`…/actions/runs/<run-id>/job/…`). A check with no Actions run has no log to read: say so. Include
+  only the failing lines from the tail, verbatim, and say whether you sent a fix request or spawned
+  a recovery. Use `--repo <owner/name>` for both commands when the item's `probe.argv` supplies it.
+- For a conflict, the files from your resolution attempt: run `git diff --name-only --diff-filter=U`
+  in the temporary worktree before aborting the rebase. Include the rebase base and whether you asked
+  the authoring pane first. If you could not confirm the conflict, include what each lookup returned.
+- For an item left at intake, name the gate result, the unresolved or doubtful assumption, or the
+  scope drift.
+- What you tried.
+
+Write one `by: run` note on the item. The first line is `escalated: <the one action you need>`
+followed by the diagnosis lines. Pass it on stdin to preserve the lines and keep the whole note
+within 1000 characters (a longer note is refused, not trimmed). Cut the log tail first if needed.
+
+```sh
+printf '%s\n' "escalated: <the one action you need>" "<diagnosis line>" "<diagnosis line>" |
+  rk operator track note -L <server> <id> - --by run
+```
+
+Then send `rk notify "<the one action you need> — details in Tasks" --title "<item id>"`.
+
+The check reports
 `agent_aged waiting <duration>` again at 30 minutes, 1 hour, 2 hours and 4 hours, then every 4
 hours while a prompt stays unanswered — the reminders lengthen: on each reminder re-check the
 pane, apply the auto-default once it applies, spend a retry only within the Bounded retries
@@ -268,10 +306,11 @@ pipe a one-entry JSON array to `rk operator autopilot queue -L <server>`; queue 
 - `rk operator track add|update|rm|list|show|note|pause|resume|observe -L <server>`, and `rk operator brief -L <server>`
 - `rk mux capture|send|inventory -L <server>`, `rk notify`, `rk riff -L <server>`
 - `rk operator autopilot queue|step|status -L <server>`
-- git reads: `git rev-parse`, `git symbolic-ref`, `git merge-base`, `git log`; `test -d`
+- git reads: `git rev-parse`, `git symbolic-ref`, `git merge-base`, `git log`, `git diff --name-only --diff-filter=U`; `test -d`
 - git writes: `git fetch`, `git rebase`, `git cherry-pick`, `git push --force-with-lease`
 - `wt create --temp`, `wt delete`, `wt list --json`
-- `gh pr ready|merge|edit|checks|view`, `gh repo view`
+- `gh pr ready|merge|edit|checks|view`, `gh repo view`, `gh run view <run-id> --log-failed | tail -n 40`
+- `printf` to pass the diagnosis on stdin
 - when fab is present: `fab pane map --all-sessions`, reading `.status.yaml`, a change's `intake.md` and the plan file a task names,
   `fab agent ... -o yaml`, `fab status display-stage|confidence <change>`,
   `fab score --check-gate --stage intake <change>`
