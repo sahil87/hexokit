@@ -30,25 +30,25 @@ confidence:
         disambiguation: 74.5
 stage_metrics:
     intake: {started_at: "2026-12-03T05:21:47Z", driver: fab-new, iterations: 1, completed_at: "2026-12-03T05:29:43Z"}
-    apply: {started_at: "2026-12-03T07:28:44Z", driver: fab-fff, iterations: 4}
-    review: {iterations: 3}
+    apply: {started_at: "2026-12-03T09:04:49Z", driver: fab-continue, iterations: 5}
+    review: {iterations: 4}
 prs: []
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 2937
-    deleted: 771
-    net: 2166
+    added: 3317
+    deleted: 806
+    net: 2511
     excluding:
-        added: 2273
-        deleted: 769
-        net: 1504
+        added: 2636
+        deleted: 804
+        net: 1832
     tests:
-        added: 554
-        deleted: 98
-        net: 456
-    computed_at: "2026-12-03T07:18:33Z"
+        added: 827
+        deleted: 108
+        net: 719
+    computed_at: "2026-12-03T07:42:53Z"
     computed_at_stage: apply
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-03T07:42:34Z
+last_updated: 2026-12-03T09:04:49Z

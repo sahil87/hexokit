@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useFocusTrap } from "@/hooks/use-focus-trap";
+import { FOCUS_OWNER_ATTR, useFocusTrap } from "@/hooks/use-focus-trap";
 import { useOccludes } from "@/hooks/use-occludes";
 import { INPUT_FOCUS } from "@/components/controls";
 import { TextSettingError, textSettingInputClass } from "@/components/text-setting-core";
@@ -89,6 +89,7 @@ export function NameForm({
   return (
     <div
       data-testid="preset-name-form"
+      {...{ [FOCUS_OWNER_ATTR]: "" }}
       data-settings-anchor={anchor && settingsAnchorPath(anchor)}
       className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border border-accent rounded p-2"
     >

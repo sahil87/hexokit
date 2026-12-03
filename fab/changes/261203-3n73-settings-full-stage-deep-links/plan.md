@@ -243,6 +243,14 @@ Tests SHALL: drive the AppShell writeback regression inside the matched router r
 - [x] T029 Exercise the visible in-context controls (Set SSH host in `open-button.tsx` ~L196, Font settings, Strip appearance, Edit presets in `spawn-agent-dialog.tsx` ~L308 incl. the inherited-preset case, More in Settings) and assert each emits the same place as its palette twin and closes its source (`use-global-palette-actions.test.tsx` ~L312 or colocated tests); gate the palette's Strip appearance entry on the same desktop-shell capability as the control (`use-global-palette-actions.ts` ~L261, `settings-strip-prefs.tsx` ~L131). <!-- R7 -->
 - [x] T030 Cleanups: remove the unused `data-settings-focus` override from `use-settings-anchor.ts` (~L53); remove the stale `max-w-2xl` absence assertion and the `HTMLElement` cast in `dialog.test.tsx` (~L95, ~L107; use `toHaveClass` directly); fix the OpenAI MCP palette builder comment (`lib/palette/openai-mcp.ts` ~L12). <!-- R9 -->
 
+### Phase 7: Manual rework after exhaustion (fix code, user-directed)
+
+- [x] T031 Focus-trap resume priority: `useFocusTrap` (re)activation focuses a marked `data-focus-owner` (the preset `NameForm`) or keeps focus already inside the layer before falling back to the first stop — a palette Duplicate of the shown preset keeps the name input focused (`hooks/use-focus-trap.ts`, `settings-agent-preset-forms.tsx`, tests). <!-- R16 -->
+- [x] T032 `GuiWMPicker` hands focus from the pending free-text fallback to the select that replaces it when the status read resolves (`components/gui-wm-picker.tsx`, tests). <!-- R17 -->
+- [x] T033 Starting an inline preset action from another place (e.g. `agents/presets/new`) first moves to `agents/preset/<name>`, so only that form shows; `PresetsSection`/`SettingsAgentsPanel` now require the address and the local `selected`/`localNewForm` fallback state is deleted; preset tests run through an address-holding harness (`settings-agent-presets.tsx`, `settings-agents-panel.tsx`, tests). <!-- R6 -->
+- [x] T034 Theme selector modal uses `useFocusTrap`: Tab is contained and Escape from any control cancels the preview and closes (`components/theme-selector.tsx`, tests). <!-- R4 -->
+- [x] T035 `agentPresetAddress` maps the reserved opt-out `none` to the Presets list; the palette's final action memo depends on `settingsPlaceEntries` (`lib/settings-address.ts`, `hooks/use-global-palette-actions.ts`, tests). <!-- R7 -->
+
 ## Execution Order
 
 - T001 blocks T002 and every address consumer.

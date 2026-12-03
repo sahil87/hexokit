@@ -474,8 +474,8 @@ export function SettingsAgentsPanel({
 }: {
   servers?: readonly ServerInfo[];
   sessionsByServer?: ReadonlyMap<string, readonly ProjectSession[]>;
-  address?: SettingsAddress;
-  onOpenAddress?: (input: SettingsAddressInput) => void;
+  address: SettingsAddress;
+  onOpenAddress: (input: SettingsAddressInput) => void;
 }) {
   const [gig, setGig] = useState<GigState>({ status: "loading" });
   const [fab, setFab] = useState<FabState>({ status: "loading" });
@@ -609,8 +609,8 @@ function GigSections({
   runOp: RunOp;
   warnings: string[];
   context: Context;
-  address?: SettingsAddress;
-  onOpenAddress?: (input: SettingsAddressInput) => void;
+  address: SettingsAddress;
+  onOpenAddress: (input: SettingsAddressInput) => void;
 }) {
   if (gig.status === "error") {
     return (

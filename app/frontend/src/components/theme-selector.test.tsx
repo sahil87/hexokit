@@ -208,6 +208,28 @@ describe("ThemeSelector", () => {
     expect(document.documentElement.style.getPropertyValue("--color-bg-primary")).toBe("#0f1117");
   });
 
+  it("keeps Tab inside the dialog from the Theme settings link", () => {
+    renderWithProvider();
+    openSelector();
+    const link = screen.getByRole("button", { name: "Theme settings" });
+    link.focus();
+    fireEvent.keyDown(link, { key: "Tab" });
+    const dialog = screen.getByRole("dialog", { name: "Theme selector" });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(link);
+  });
+
+  it("closes and reverts the preview on Escape from the Theme settings link", () => {
+    renderWithProvider();
+    openSelector();
+    fireEvent.keyDown(screen.getByPlaceholderText("Search themes..."), { key: "ArrowDown" });
+    const link = screen.getByRole("button", { name: "Theme settings" });
+    link.focus();
+    fireEvent.keyDown(link, { key: "Escape" });
+    expect(screen.queryByTestId("theme-selector-overlay")).not.toBeInTheDocument();
+    expect(document.documentElement.style.getPropertyValue("--color-bg-primary")).toBe("#0f1117");
+  });
+
   it("shows checkmark on current active theme", () => {
     renderWithProvider();
     openSelector();

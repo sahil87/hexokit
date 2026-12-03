@@ -1,3 +1,5 @@
+import { PRESET_NONE } from "@/lib/agent-presets-editor";
+
 export const SETTINGS_SEARCH_KEY = "settings";
 export const AGENT_PRESET_SELECT_ID = "agent-preset-select";
 
@@ -41,8 +43,11 @@ export const SETTINGS_PLACES = {
   gui: { tab: "all", section: "gui.enabled" },
 } as const satisfies Record<string, SettingsAddress>;
 
+/** The reserved opt-out (`none`) is not a preset, so it addresses the list. */
 export function agentPresetAddress(name: string | null | undefined): SettingsAddress {
-  return name ? { tab: "agents", section: NAMED_PRESET_SECTION, item: name } : SETTINGS_PLACES.agentPresets;
+  return name && name !== PRESET_NONE
+    ? { tab: "agents", section: NAMED_PRESET_SECTION, item: name }
+    : SETTINGS_PLACES.agentPresets;
 }
 
 export function agentPresetName(address: SettingsAddress | undefined): string | undefined {

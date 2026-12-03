@@ -140,26 +140,24 @@ export function PresetsSection({
   runOp: RunOp;
   servers: readonly ServerInfo[];
   sessionsByServer: ReadonlyMap<string, readonly ProjectSession[]>;
-  address?: SettingsAddress;
-  onOpenAddress?: (input: SettingsAddressInput) => void;
+  address: SettingsAddress;
+  onOpenAddress: (input: SettingsAddressInput) => void;
 }) {
-  const [selected, setSelected] = useState("");
-  const [localNewForm, setLocalNewForm] = useState(false);
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const sectionRef = useRef<HTMLElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
 
   const modelsByCli = useModelsByCli();
   const presets = doc.presets;
-  const place = address && serializeSettingsAddress(address);
+  const place = serializeSettingsAddress(address);
   const requestedName = agentPresetName(address);
   const current = requestedName !== undefined
     ? presets.find((preset) => preset.name === requestedName)
-    : presets.find((preset) => preset.name === selected) ?? presets[0];
+    : presets[0];
   const names = useMemo(() => presets.map((p) => p.name), [presets]);
   const machineDefault = doc.machine_default;
   const usedBy = current ? usageLabels(presetUsage(current.name, machineDefault, servers, sessionsByServer)) : [];
-  const newFormOpen = address ? place === NEW_PRESET_PLACE : localNewForm;
+  const newFormOpen = place === NEW_PRESET_PLACE;
   const action = pendingAction?.place === place && pendingAction?.name === current?.name
     ? pendingAction
     : null;
@@ -177,26 +175,19 @@ export function PresetsSection({
   }, [place]);
 
   const choose = (name: string) => {
-    setSelected(name);
-    setLocalNewForm(false);
     setPendingAction(null);
-    onOpenAddress?.(agentPresetAddress(name));
+    onOpenAddress(agentPresetAddress(name));
   };
 
   const applyIntent = (intent: PresetsIntent) => {
     if (!presets.some((preset) => preset.name === intent.name)) return;
-    if (!address) setSelected(intent.name);
-    setLocalNewForm(false);
-    setPendingAction({
-      ...intent,
-      place: address ? serializeSettingsAddress(agentPresetAddress(intent.name)) : undefined,
-    });
+    setPendingAction({ ...intent, place: serializeSettingsAddress(agentPresetAddress(intent.name)) });
     sectionRef.current?.scrollIntoView?.({ block: "start" });
   };
   const applyRef = useRef(applyIntent);
   applyRef.current = applyIntent;
   useLayoutEffect(() => {
-    if (place !== undefined && requestedName === undefined) return;
+    if (requestedName === undefined) return;
     const take = () => {
       const intent = takePresetsIntent(requestedName);
       if (intent) applyRef.current(intent);
@@ -210,8 +201,14 @@ export function PresetsSection({
     await runOp(op);
     if (arrivalRef.current === arrival) choose(name);
   };
+  // An inline action belongs to the preset it acts on: from any other place
+  // (e.g. the New form at agents/presets/new) it first moves to that preset's
+  // address, so only its form shows and a reload lands on the preset, never on
+  // the action (actions are not addressable).
   const startAction = (nextAction: PresetsIntent["action"], name: string) => {
-    setPendingAction({ action: nextAction, name, place });
+    const target = serializeSettingsAddress(agentPresetAddress(name));
+    setPendingAction({ action: nextAction, name, place: target });
+    if (target !== place) onOpenAddress(agentPresetAddress(name));
   };
   const cancelAction = () => setPendingAction(null);
 
@@ -226,9 +223,8 @@ export function PresetsSection({
           type="button"
           disabled={newFormOpen || !!action}
           onClick={() => {
-            setLocalNewForm(true);
             cancelAction();
-            onOpenAddress?.(SETTINGS_PLACES.newAgentPreset);
+            onOpenAddress(SETTINGS_PLACES.newAgentPreset);
           }}
           className={smallButtonClass}
         >
@@ -245,10 +241,7 @@ export function PresetsSection({
             askDescription
             takenNames={names}
             onSubmit={({ name, description }) => runAndChoose(() => putGigPreset(name, { description }), name)}
-            onCancel={() => {
-              setLocalNewForm(false);
-              onOpenAddress?.(SETTINGS_PLACES.agentPresets);
-            }}
+            onCancel={() => onOpenAddress(SETTINGS_PLACES.agentPresets)}
           />
         </div>
       )}

@@ -3,6 +3,11 @@ import { useEffect, useRef } from "react";
 const FOCUSABLE = "button, [href], input, select, textarea, [tabindex]";
 const MODAL = ':is([role="dialog"], [role="alertdialog"])[aria-modal="true"]';
 
+/** Marks an in-progress inline task (e.g. a preset name form): whenever the
+ *  layer (re)activates, focus already inside it stays, else its first stop
+ *  takes focus. */
+export const FOCUS_OWNER_ATTR = "data-focus-owner";
+
 export function hasNestedModal(container: HTMLElement): boolean {
   return container.querySelector(MODAL) !== null;
 }
@@ -45,8 +50,21 @@ export function useFocusTrap(
     if (!container) return;
 
     if (!hasNestedModal(container)) {
-      const initial = initialFocusRef?.current;
-      (initial && isTabStop(initial) ? initial : tabStops(container)[0])?.focus();
+      // (Re)activation — first mount, or resuming after a higher modal such as
+      // the command palette closes. An in-progress inline task (a marked focus
+      // owner) wins; then focus already inside the layer stays put; only then
+      // does the initial target or the first stop take it.
+      const owner = container.querySelector<HTMLElement>(`[${FOCUS_OWNER_ATTR}]`);
+      const current = document.activeElement;
+      const keepsCurrent = (scope: HTMLElement) =>
+        current instanceof HTMLElement && current !== scope && scope.contains(current) && isTabStop(current);
+      const ownerTarget = owner && (isTabStop(owner) ? owner : tabStops(owner)[0]);
+      if (owner && ownerTarget) {
+        if (!keepsCurrent(owner)) ownerTarget.focus();
+      } else if (!keepsCurrent(container)) {
+        const initial = initialFocusRef?.current;
+        (initial && isTabStop(initial) ? initial : tabStops(container)[0])?.focus();
+      }
     }
 
     function handleKeyDown(e: KeyboardEvent) {

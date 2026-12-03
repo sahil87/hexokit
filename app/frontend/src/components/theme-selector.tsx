@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useTheme, useThemeActions } from "@/contexts/theme-context";
 import { useOccludes } from "@/hooks/use-occludes";
+import { useFocusTrap } from "@/hooks/use-focus-trap";
 import { ThemePickerList } from "@/components/theme-picker-list";
 import { useSettingsDialog } from "@/contexts/settings-dialog-context";
 import type { Theme } from "@/themes";
@@ -46,6 +47,11 @@ export function ThemeSelector() {
     setOpen(false);
   }, [cancelPreview]);
 
+  // Contains Tab inside the modal and closes it on Escape from any control
+  // (the search field handles its own Escape first and prevents the default).
+  const modalRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(modalRef, open, handleCancel);
+
   if (!open) return null;
 
   return (
@@ -59,6 +65,7 @@ export function ThemeSelector() {
 
       {/* Modal */}
       <div
+        ref={modalRef}
         role="dialog"
         aria-modal="true"
         aria-label="Theme selector"

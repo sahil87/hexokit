@@ -34,6 +34,12 @@ describe("settings address grammar", () => {
     expect(agentPresetName(SETTINGS_PLACES.newAgentPreset)).toBeUndefined();
   });
 
+  it("addresses the reserved opt-out and an empty name as the Presets list", () => {
+    expect(agentPresetAddress("none")).toEqual(SETTINGS_PLACES.agentPresets);
+    expect(agentPresetAddress("")).toEqual(SETTINGS_PLACES.agentPresets);
+    expect(agentPresetAddress(undefined)).toEqual(SETTINGS_PLACES.agentPresets);
+  });
+
   it("round-trips encoded item strings without aliasing other anchors", () => {
     const address = agentPresetAddress("night shift/blue");
     expect(serializeSettingsAddress(address)).toBe("agents/preset/night%20shift%2Fblue");

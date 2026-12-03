@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { useRef } from "react";
 import { render, cleanup, fireEvent } from "@testing-library/react";
-import { useFocusTrap } from "./use-focus-trap";
+import { FOCUS_OWNER_ATTR, useFocusTrap } from "./use-focus-trap";
 
 /**
  * Harness component: renders a container holding ≥2 focusable buttons and drives
@@ -132,5 +132,52 @@ describe("useFocusTrap", () => {
     // Default not prevented (the trap took no action) and focus unchanged.
     expect(ev).toBe(true);
     expect(document.activeElement).toBe(last);
+  });
+});
+
+/**
+ * Harness with a marked focus owner (an in-progress inline task such as the
+ * preset name form) after the layer's first stop.
+ */
+function OwnerTrap({ active }: { active: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useFocusTrap(ref, active, () => {});
+  return (
+    <div ref={ref} data-testid="container">
+      <button type="button" data-testid="first">first</button>
+      <div {...{ [FOCUS_OWNER_ATTR]: "" }}>
+        <input aria-label="name" data-testid="owner-input" />
+        <input aria-label="description" data-testid="owner-description" />
+      </div>
+    </div>
+  );
+}
+
+describe("useFocusTrap — resuming after a higher modal", () => {
+  it("focuses the marked focus owner, not the first stop, when the layer re-activates", () => {
+    const { getByTestId, rerender } = render(<OwnerTrap active />);
+    expect(document.activeElement).toBe(getByTestId("owner-input"));
+    // A higher modal (the command palette) takes over, then closes with focus
+    // left on the layer's first stop.
+    rerender(<OwnerTrap active={false} />);
+    getByTestId("first").focus();
+    rerender(<OwnerTrap active />);
+    expect(document.activeElement).toBe(getByTestId("owner-input"));
+  });
+
+  it("keeps focus already inside the focus owner when the layer re-activates", () => {
+    const { getByTestId, rerender } = render(<OwnerTrap active />);
+    rerender(<OwnerTrap active={false} />);
+    getByTestId("owner-description").focus();
+    rerender(<OwnerTrap active />);
+    expect(document.activeElement).toBe(getByTestId("owner-description"));
+  });
+
+  it("keeps focus already inside the layer when there is no focus owner", () => {
+    const { getByTestId, rerender } = render(<Trap active onEscape={() => {}} />);
+    rerender(<Trap active={false} onEscape={() => {}} />);
+    getByTestId("middle").focus();
+    rerender(<Trap active onEscape={() => {}} />);
+    expect(document.activeElement).toBe(getByTestId("middle"));
   });
 });
