@@ -1837,21 +1837,23 @@ test.describe("Quake terminal", () => {
 
   /**
    * Proves: the desktop drawer is glass — bg-primary at the per-viewer α
-   * (default 0.95) over a fixed 6px backdrop blur — and the settings dialog's
+   * (default 0.95) over a fixed 6px backdrop blur — and the Settings
    * "Quake terminal opacity" row (a localStorage resident, no settings API)
-   * live-applies to the OPEN drawer; α=1 disables the blur, and the value
-   * survives reload.
+   * sets the drawer's α; α=1 disables the blur, and the value survives
+   * reload. Opening Settings rests the drawer (Settings owns the stage), so
+   * each setting is read back by reopening the drawer after Settings closes.
    *
    * Steps:
    * 1. Mock the backend with an operator window; land on the terminal route
    *    and open the quake terminal; assert the 0.95 computed background + blur.
-   * 2. Open the settings dialog (top-bar gear), switch to Appearance, and
-   *    step the opacity slider down; assert the drawer's computed background
-   *    changed live and the localStorage key holds 0.9.
-   * 3. Push the slider to the max (End key); assert no backdrop-filter.
+   * 2. Open Settings (top-bar gear), switch to Appearance, step the opacity
+   *    slider down; assert the localStorage key holds 0.9; close Settings,
+   *    reopen the drawer; assert α 0.9 + blur.
+   * 3. Reopen Settings, push the slider to the max (End key); close Settings,
+   *    reopen the drawer; assert α 1 and no backdrop-filter.
    * 4. Reload, reopen; assert the persisted 1.0 background is opaque.
    */
-  test("the glass opacity setting live-applies and survives reload; α=1 drops the blur", async ({
+  test("the glass opacity setting sets the drawer α and survives reload; α=1 drops the blur", async ({
     page,
   }) => {
     await mockBackend(page, true);
@@ -1872,22 +1874,36 @@ test.describe("Quake terminal", () => {
     await expect(el).toHaveCSS("backdrop-filter", "blur(6px)");
     await expect.poll(readAlpha).toBe(0.95);
 
-    await page.getByRole("button", { name: "Open settings" }).click();
-    await page.getByRole("tab", { name: "Appearance" }).click();
     const slider = page.getByRole("slider", { name: "Quake terminal opacity" });
-    await expect(slider).toBeVisible();
+    const openOpacitySetting = async () => {
+      await page.getByRole("button", { name: "Open settings" }).click();
+      await page.getByRole("tab", { name: "Appearance" }).click();
+      await expect(slider).toBeVisible();
+    };
+    const closeSettingsAndReopenDrawer = async () => {
+      await page.getByRole("button", { name: "Close settings" }).click();
+      await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
+      await openDrawerViaChord(page);
+    };
+
+    await openOpacitySetting();
     // .focus() (not .click()) — a click anywhere on the track jumps the
     // thumb to that position, coupling this test's expected value to the
     // slider's min/max width; focusing preserves the current 0.95 so a single
     // ArrowDown is a deterministic one-step decrement regardless of range.
     await slider.focus();
     await slider.press("ArrowDown");
-    await expect.poll(readAlpha).toBe(0.9);
     await expect
       .poll(() => page.evaluate(() => localStorage.getItem("hexokit-quake-terminal-opacity")))
       .toBe("0.9");
+    await closeSettingsAndReopenDrawer();
+    await expect.poll(readAlpha).toBe(0.9);
+    await expect(el).toHaveCSS("backdrop-filter", "blur(6px)");
 
+    await openOpacitySetting();
+    await slider.focus();
     await slider.press("End");
+    await closeSettingsAndReopenDrawer();
     await expect.poll(readAlpha).toBe(1);
     await expect(el).toHaveCSS("backdrop-filter", "none");
 

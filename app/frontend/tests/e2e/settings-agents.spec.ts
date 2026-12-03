@@ -72,6 +72,14 @@ async function mockBindings(page: Page, preset: string) {
   });
 }
 
+/** A promise released by hand — `Promise.withResolvers` without Node 22
+ *  (CI runs the Playwright driver on Node 20). */
+function gate(): { promise: Promise<void>; resolve: () => void } {
+  let resolve: () => void = () => {};
+  const promise = new Promise<void>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
 const settingsParam = (page: Page) => new URL(page.url()).searchParams.get("settings");
 const editor = (page: Page) => page.getByTestId("preset-editor");
 // The machine default's native <option>s share the role, so scope to the list.
@@ -753,7 +761,7 @@ test.describe("Settings dialog — Agents tab", () => {
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
 
-    const fabGate = Promise.withResolvers<void>();
+    const fabGate = gate();
     await page.route("**/api/fab-config", async (route) => {
       await fabGate.promise;
       await route.fallback();
@@ -1062,7 +1070,7 @@ test.describe("Settings dialog — Agents tab", () => {
   test("an abandoned Delete does not carry over while Agents is loading", async ({ page }) => {
     const gig = await stubGig(page, { userPresets: { mine: MINE } });
     await stubFabConfig(page);
-    const fabGate = Promise.withResolvers<void>();
+    const fabGate = gate();
     await page.route("**/api/fab-config", async (route) => {
       await fabGate.promise;
       await route.fallback();
