@@ -12,15 +12,21 @@ export function TestSettingsDialogProvider({ children, onSearchChange }: {
   onSearchChange?: (search: { settings?: string }) => void;
 }) {
   const [settings, setSettings] = useState<string>();
+  const [arrival, setArrival] = useState(0);
   const address = parseSettingsAddress(settings);
   const update = (next: string | undefined) => {
     setSettings(next);
     onSearchChange?.(next === undefined ? {} : { settings: next });
   };
   const openSettings = (input?: SettingsAddressInput) => {
-    if (input !== undefined || settings === undefined) {
-      update(serializeSettingsAddress(input ?? SETTINGS_PLACES.general));
-    }
+    if (input === undefined && settings !== undefined) return;
+    const next = serializeSettingsAddress(input ?? SETTINGS_PLACES.general);
+    // Like production, re-requesting the place already showing is an arrival,
+    // not a navigation; `onSearchChange` still reports every requested place.
+    if (next === settings) {
+      setArrival((n) => n + 1);
+      onSearchChange?.({ settings: next });
+    } else update(next);
   };
   return (
     <SettingsDialogContext.Provider value={{
@@ -28,6 +34,7 @@ export function TestSettingsDialogProvider({ children, onSearchChange }: {
       activeTab: address.tab,
       address,
       serializedAddress: serializeSettingsAddress(address),
+      arrival,
       openSettings,
       closeSettings: () => update(undefined),
       setActiveTab: openSettings,

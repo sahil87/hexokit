@@ -420,7 +420,7 @@ export function SettingsDialog() {
  *  registry list behind every settings row, the Shortcuts tab's riff presets)
  *  run on mount without any reopen-staleness bookkeeping. */
 function SettingsDialogBody({ onClose }: { onClose: () => void }) {
-  const { activeTab, address, setActiveTab } = useSettingsDialog();
+  const { activeTab, address, arrival, setActiveTab } = useSettingsDialog();
   const { hostname, instanceName } = useInstanceName();
   const overlayRef = useRef<HTMLDivElement>(null);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
@@ -432,7 +432,7 @@ function SettingsDialogBody({ onClose }: { onClose: () => void }) {
 
   useOccludes("modal", true);
   useFocusTrap(overlayRef, !higherModalOpen, onClose);
-  useSettingsAnchor(address, overlayRef);
+  useSettingsAnchor(address, overlayRef, arrival);
 
   useLayoutEffect(() => {
     const active = document.activeElement;

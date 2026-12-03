@@ -925,6 +925,31 @@ test.describe("Settings dialog", () => {
   });
 
   /**
+   * Proves: on Host Overview, where the status bar mounts directly on the page
+   * rather than in the shell's status row, Settings still stops at the bar and
+   * the bar keeps its own hit target.
+   *
+   * Steps:
+   * 1. Load Host Overview (`/`) with a deep link that opens Settings.
+   * 2. Check the overlay's bottom edge meets the status bar's top edge.
+   * 3. Check the point at the bar's centre hits the bar, not Settings.
+   */
+  test("desktop Settings stops at the status bar on Host Overview", async ({ page }) => {
+    await page.goto("/?settings=general");
+    const dialog = page.getByRole("dialog", { name: "Settings" });
+    const status = page.getByRole("region", { name: "Status bar" });
+    await expect(dialog).toBeVisible();
+    await expect(status).toBeVisible();
+    const overlay = await dialog.boundingBox();
+    const bar = await status.boundingBox();
+    expect(overlay && bar && Math.abs(overlay.y + overlay.height - bar.y)).toBeLessThan(1);
+    expect(await status.evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+    })).toBe(true);
+  });
+
+  /**
    * Proves: Settings open, tab switching and close preserve the Not Found
    * route's full pathname and fragment.
    *

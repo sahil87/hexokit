@@ -250,6 +250,11 @@ Tests SHALL: drive the AppShell writeback regression inside the matched router r
 - [x] T033 Starting an inline preset action from another place (e.g. `agents/presets/new`) first moves to `agents/preset/<name>`, so only that form shows; `PresetsSection`/`SettingsAgentsPanel` now require the address and the local `selected`/`localNewForm` fallback state is deleted; preset tests run through an address-holding harness (`settings-agent-presets.tsx`, `settings-agents-panel.tsx`, tests). <!-- R6 -->
 - [x] T034 Theme selector modal uses `useFocusTrap`: Tab is contained and Escape from any control cancels the preview and closes (`components/theme-selector.tsx`, tests). <!-- R4 -->
 - [x] T035 `agentPresetAddress` maps the reserved opt-out `none` to the Presets list; the palette's final action memo depends on `settingsPlaceEntries` (`lib/settings-address.ts`, `hooks/use-global-palette-actions.ts`, tests). <!-- R7 -->
+- [x] T036 The Settings overlay reserves the status bar wherever it mounts: `StatusBar` carries `rk-status-bar` and the stage rule keys on it (Host Overview mounts the bar directly) (`status-bar.tsx`, `globals.css`, Host-route bounds e2e). <!-- R15 -->
+- [x] T037 `NameForm` does not take focus while a higher modal (the command palette) owns it; the focus-owner resume hands focus over when that modal closes (`settings-agent-preset-forms.tsx`, tests). <!-- R16 -->
+- [x] T038 Inline confirms (`ConfirmBar`) make the rest of the enclosing modal layer `inert` while open, containing pointer as well as keyboard; the palette, outside the layer, stays usable (`hooks/use-inert-outside.ts`, tests). <!-- R16 -->
+- [x] T039 Anchor resolver: an explicit request of the place already showing is a new arrival (`arrival` counter in the Settings context), and after focusing, the arrival keeps focus on the place when its control is replaced, until the user focuses or clicks elsewhere (`settings-dialog-context.tsx`, `use-settings-anchor.ts`, tests). <!-- R17 -->
+- [x] T040 Visible in-context controls (card preset name incl. `none`, Theme settings footer, System card autostart link) are exercised and compared with their palette places (`settings-deep-link-controls.test.tsx`). <!-- R7 -->
 
 ## Execution Order
 

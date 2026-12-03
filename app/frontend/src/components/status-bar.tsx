@@ -1107,7 +1107,7 @@ export function StatusBar({ window: win, server, isConnected, onOpenCompose, zen
       role="region"
       aria-label="Status bar"
       data-testid="status-bar"
-      className={`h-[var(--rk-status-bar-height)] relative flex items-center overflow-hidden border-t border-border bg-bg-chrome px-2 font-mono text-[10.5px] leading-none`}
+      className={`rk-status-bar h-[var(--rk-status-bar-height)] relative flex items-center overflow-hidden border-t border-border bg-bg-chrome px-2 font-mono text-[10.5px] leading-none`}
     >
       {/* LEFT — the current-window mirror (terminal route only). No gap on
           the root: the right cluster's `ml-auto` spring supplies the

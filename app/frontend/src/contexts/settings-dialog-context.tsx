@@ -1,4 +1,4 @@
-import { createContext, useContext, useCallback, useLayoutEffect, useMemo } from "react";
+import { createContext, useContext, useCallback, useLayoutEffect, useMemo, useState } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { discardPresetsIntentOutside } from "@/lib/agent-presets-intent";
 import {
@@ -20,6 +20,9 @@ export type SettingsDialogState = {
   activeTab: SettingsTab;
   address: SettingsAddress;
   serializedAddress: string;
+  /** Bumps when an explicit open names the place already showing, so the
+   *  anchor resolver re-runs (focus + scroll) without a history entry. */
+  arrival: number;
   openSettings: (address?: SettingsAddressInput) => void;
   closeSettings: () => void;
   setActiveTab: (tab: SettingsTab) => void;
@@ -37,6 +40,7 @@ export function SettingsDialogProvider({ children, onOpenRequest }: {
   const address = useMemo(() => parseSettingsAddress(rawAddress), [rawAddress]);
   const serializedAddress = serializeSettingsAddress(address);
   const presetName = isOpen ? agentPresetName(address) : undefined;
+  const [arrival, setArrival] = useState(0);
 
   useLayoutEffect(() => {
     if (isOpen) setQuakeMachineState("rest");
@@ -73,6 +77,7 @@ export function SettingsDialogProvider({ children, onOpenRequest }: {
     if (isOpen && input === undefined) return;
     const next = serializeSettingsAddress(input ?? SETTINGS_PLACES.general);
     if (!isOpen || next !== serializedAddress) updateSearch(next, isOpen);
+    else setArrival((n) => n + 1);
   }, [isOpen, onOpenRequest, serializedAddress, updateSearch]);
 
   const closeSettings = useCallback(() => {
@@ -85,10 +90,11 @@ export function SettingsDialogProvider({ children, onOpenRequest }: {
     activeTab: address.tab,
     address,
     serializedAddress,
+    arrival,
     openSettings,
     closeSettings,
     setActiveTab,
-  }), [isOpen, address, serializedAddress, openSettings, closeSettings, setActiveTab]);
+  }), [isOpen, address, serializedAddress, arrival, openSettings, closeSettings, setActiveTab]);
 
   return <SettingsDialogContext.Provider value={value}>{children}</SettingsDialogContext.Provider>;
 }
@@ -98,6 +104,7 @@ const INERT_SETTINGS_DIALOG: SettingsDialogState = {
   activeTab: SETTINGS_PLACES.general.tab,
   address: SETTINGS_PLACES.general,
   serializedAddress: serializeSettingsAddress(SETTINGS_PLACES.general),
+  arrival: 0,
   openSettings: () => {},
   closeSettings: () => {},
   setActiveTab: () => {},

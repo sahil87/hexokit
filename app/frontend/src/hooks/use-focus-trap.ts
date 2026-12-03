@@ -1,7 +1,9 @@
 import { useEffect, useRef } from "react";
 
 const FOCUSABLE = "button, [href], input, select, textarea, [tabindex]";
-const MODAL = ':is([role="dialog"], [role="alertdialog"])[aria-modal="true"]';
+/** Any modal layer: the Settings overlay, the palette, a nested confirm. */
+export const MODAL_LAYER_SELECTOR = ':is([role="dialog"], [role="alertdialog"])[aria-modal="true"]';
+const MODAL = MODAL_LAYER_SELECTOR;
 
 /** Marks an in-progress inline task (e.g. a preset name form): whenever the
  *  layer (re)activates, focus already inside it stays, else its first stop

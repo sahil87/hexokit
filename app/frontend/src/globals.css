@@ -30,7 +30,9 @@
   --rk-status-bar-height: 24px;
 }
 
-.rk-app-stage:has(.rk-status-bar-row) > .rk-settings-overlay {
+/* Settings fills the stage but never the desktop status bar, wherever the
+   route mounts it (inside Shell's statusbar row, or directly on Host). */
+.rk-app-stage:has(.rk-status-bar) > .rk-settings-overlay {
   bottom: var(--rk-status-bar-height);
 }
 

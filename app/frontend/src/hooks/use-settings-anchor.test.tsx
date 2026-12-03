@@ -108,3 +108,53 @@ describe("useSettingsAnchor", () => {
     expect(panel.scrollTop).toBe(0);
   });
 });
+
+/** A row whose focused control is replaced after arrival (a late lookup
+ *  swaps "Enable" for "Send test"), and an unrelated control elsewhere. */
+function SwapHarness({ swapped, arrival = 0, address = SETTINGS_PLACES.notifications }: {
+  swapped: boolean;
+  arrival?: number;
+  address?: SettingsAddressInput;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useSettingsAnchor(address, ref, arrival);
+  return (
+    <div ref={ref}>
+      <div role="tabpanel">
+        <button data-testid="elsewhere">Elsewhere</button>
+        <div data-settings-anchor={settingsAnchorPath(SETTINGS_PLACES.notifications)}>
+          {swapped
+            ? <button data-testid="send-test">Send test notification</button>
+            : <button data-testid="enable">Enable notifications</button>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+describe("useSettingsAnchor — keeping the arrival's focus", () => {
+  it("moves focus to the row's new control when the focused one is replaced", async () => {
+    mockReducedMotion(true);
+    const { rerender } = render(<SwapHarness swapped={false} />);
+    expect(screen.getByTestId("enable")).toHaveFocus();
+    rerender(<SwapHarness swapped />);
+    await waitFor(() => expect(screen.getByTestId("send-test")).toHaveFocus());
+  });
+
+  it("stops keeping focus once the user focuses something else", async () => {
+    mockReducedMotion(true);
+    const { rerender } = render(<SwapHarness swapped={false} />);
+    screen.getByTestId("elsewhere").focus();
+    rerender(<SwapHarness swapped />);
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(screen.getByTestId("elsewhere")).toHaveFocus();
+  });
+
+  it("re-resolves an explicit request of the place already showing (a new arrival)", async () => {
+    mockReducedMotion(true);
+    const { rerender } = render(<SwapHarness swapped={false} />);
+    screen.getByTestId("elsewhere").focus();
+    rerender(<SwapHarness swapped={false} arrival={1} />);
+    await waitFor(() => expect(screen.getByTestId("enable")).toHaveFocus());
+  });
+});

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { FOCUS_OWNER_ATTR, useFocusTrap } from "@/hooks/use-focus-trap";
+import { FOCUS_OWNER_ATTR, MODAL_LAYER_SELECTOR, useFocusTrap } from "@/hooks/use-focus-trap";
 import { useOccludes } from "@/hooks/use-occludes";
+import { useInertOutside } from "@/hooks/use-inert-outside";
 import { INPUT_FOCUS } from "@/components/controls";
 import { TextSettingError, textSettingInputClass } from "@/components/text-setting-core";
 import { dangerButtonClass, errorMessage, smallButtonClass } from "@/components/settings-agents-shared";
@@ -51,8 +52,14 @@ export function NameForm({
   const nameRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    nameRef.current?.focus();
-    nameRef.current?.select();
+    const input = nameRef.current;
+    if (!input) return;
+    // A higher modal (the command palette) that owns focus keeps it: the form
+    // is the layer's focus owner, so the trap focuses it when that modal closes.
+    const focusedLayer = document.activeElement?.closest(MODAL_LAYER_SELECTOR);
+    if (focusedLayer && focusedLayer !== input.closest(MODAL_LAYER_SELECTOR)) return;
+    input.focus();
+    input.select();
   }, []);
 
   const submit = async () => {
@@ -161,6 +168,7 @@ export function ConfirmBar({
   const cancelRef = useRef<HTMLButtonElement>(null);
   useOccludes("modal", true);
   useFocusTrap(confirmRef, true, onCancel, cancelRef);
+  useInertOutside(confirmRef);
 
   const confirm = async () => {
     setBusy(true);
