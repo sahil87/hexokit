@@ -7,8 +7,8 @@ import { TMUX_SERVER, createSession, killSession, listWindows } from "./_tmux";
 /**
  * Settings dialog — the VS Code-style tabbed preference pane (General /
  * Appearance / Shortcuts, one `role="tablist"`: a left rail ≥480px, a
- * horizontal strip under the title below; riding the fixed-height `size="xl"`
- * Dialog variant), mounted once at AppLayout so it opens on every route
+ * horizontal strip under the title below; riding a stage-filling absolute
+ * overlay), mounted once at AppLayout so it opens on every route
  * (server routes AND `/board/$name`, which renders no AppShell), triggered
  * from the command palette and the top-bar gear, with a visible
  * This-host/This-device persistence-scope split INSIDE each tab, and
@@ -21,7 +21,7 @@ import { TMUX_SERVER, createSession, killSession, listWindows } from "./_tmux";
  *   3. top-bar gear open (the gear lives in the top-bar right cluster),
  *   4. a host-scoped edit (instance name) persists through the API.
  *   5. 375px: the horizontal tab strip fits, and the tall Shortcuts panel
- *      scrolls INSIDE the fixed-height xl dialog.
+ *      scrolls INSIDE the stage overlay.
  *   6. General shows the read-only daemon autostart row with the CLI
  *      commands that turn it on and off (route stubbed, never the host's
  *      service manager).
@@ -193,8 +193,8 @@ test.describe("Settings dialog", () => {
   });
 
   /**
-   * Proves: the dialog uses the `xl` Dialog variant (`max-w-4xl` + fixed
-   * height, not the phone-card `max-w-sm`); the ONE tablist markup renders
+   * Proves: Settings is an absolute stage overlay rather than a centered
+   * `max-w-sm` dialog; the ONE tablist markup renders
    * with roving tabindex (the active tab is the list's only Tab stop); each
    * setting is a preference row — a `min-[480px]:grid-cols-[190px_1fr]` grid
    * (label column left, control column right); and the Notifications row
@@ -206,7 +206,7 @@ test.describe("Settings dialog", () => {
    * Steps:
    * 1. Navigate to `/rk-test-e2e` and wait for the Connected indicator.
    * 2. Open the dialog via the palette (`Settings: Open`).
-   * 3. Assert the dialog panel's class carries `max-w-4xl` and not `max-w-sm`.
+   * 3. Assert the dialog carries `absolute inset-0 z-30` and not `max-w-sm`.
    * 4. Assert the tablist (`Settings sections`) renders and the General tab
    *    has `tabindex="0"` while Appearance has `tabindex="-1"`.
    * 5. Resolve the Instance-name input's closest `.grid` ancestor and assert
@@ -216,16 +216,15 @@ test.describe("Settings dialog", () => {
    *    tab) are visible.
    * 7. Press Escape; assert the dialog is gone.
    */
-  test("tabbed preference-pane layout with the Notifications row (260724-6j1v, 260818-bncw)", async ({ page }) => {
+  test("stage-overlay preference-pane layout with the Notifications row", async ({ page }) => {
     await gotoServerReady(page, TMUX_SERVER);
 
     await openPaletteSettings(page);
     await expectDialogOpen(page);
     const dialog = page.getByRole("dialog", { name: "Settings" });
 
-    // The xl Dialog variant (max-w-4xl + fixed height) — wider than the old
-    // lg pane so the left rail + panel fit side by side.
-    await expect(dialog).toHaveClass(/max-w-4xl/);
+    // The overlay fills the stage rather than sharing Dialog's centered card.
+    await expect(dialog).toHaveClass(/absolute inset-0 z-30/);
     await expect(dialog).not.toHaveClass(/max-w-sm/);
 
     // One tablist markup — the desktop left rail (a vertical tablist at this
@@ -262,8 +261,8 @@ test.describe("Settings dialog", () => {
   });
 
   /**
-   * Proves: on a short mobile viewport the fixed-height xl dialog does not
-   * clip: the panel's border box fits entirely inside the viewport; the SAME
+   * Proves: on a short mobile viewport the stage overlay does not clip: the
+   * panel's border box fits entirely inside the viewport; the SAME
    * tablist markup renders as the horizontal strip under the title with all
    * three tabs reachable; the page gains no horizontal overflow; and the tall
    * Shortcuts tab's PANEL (not the dialog) is the scroll container
@@ -287,10 +286,9 @@ test.describe("Settings dialog", () => {
    * 6. `scrollIntoViewIfNeeded()` the `reset all` button; assert it is
    *    visible and its box sits inside the viewport.
    */
-  test("short viewport (375x667): the tab strip fits and the tall Shortcuts panel scrolls internally (260724-6j1v, 260818-bncw)", async ({ page }) => {
-    // The xl dialog pins a fixed height with panel-level `overflow-hidden` —
-    // each tab panel owns its own scroll, so a tall tab must scroll inside
-    // the dialog instead of clipping off-screen with no scroll path.
+  test("short viewport (375x667): the tab strip fits and the tall Shortcuts panel scrolls internally", async ({ page }) => {
+    // Each tab panel owns its own scroll, so a tall tab scrolls inside the
+    // stage overlay instead of clipping off-screen with no scroll path.
     await page.setViewportSize({ width: 375, height: 667 });
     await page.goto(`/${TMUX_SERVER}`);
     // No [aria-label='Connected'] gate here: the dot lives in the sidebar
@@ -668,5 +666,75 @@ test.describe("Settings dialog", () => {
     await expect(dialog.getByText(/enables lingering for your user/)).toBeVisible();
     await expect(row.getByRole("switch")).toHaveCount(0);
     await expect(row.getByRole("checkbox")).toHaveCount(0);
+  });
+
+  /**
+   * Proves: opening pushes the settings search entry so Back closes the
+   * overlay, while a direct deep link resolves its row and survives reload.
+   *
+   * Steps:
+   * 1. Navigate to the workspace, open the gear, and assert General plus the
+   *    gear's pressed state.
+   * 2. Go Back and assert the overlay and `settings` search key are gone.
+   * 3. Navigate directly to `?settings=appearance/host-color`; assert the
+   *    Appearance row is visible and focused within the host-color grid.
+   * 4. Reload and assert the same address and row remain.
+   */
+  test("Back closes a pushed open, and a deep link resolves and survives reload", async ({ page }) => {
+    await gotoServerReady(page, TMUX_SERVER);
+    const gear = page.getByRole("button", { name: "Open settings" });
+    await gear.click();
+    await expectDialogOpen(page);
+    await expect(gear).toHaveAttribute("aria-pressed", "true");
+
+    await page.goBack();
+    await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
+    expect(page.url()).not.toContain("settings=");
+
+    await page.goto(`/${TMUX_SERVER}?settings=appearance/host-color`);
+    const dialog = page.getByRole("dialog", { name: "Settings" });
+    await expect(dialog).toBeVisible({ timeout: 10_000 });
+    const grid = dialog.getByRole("radiogroup", { name: "Host color" });
+    await expect(grid).toBeVisible();
+    await expect.poll(() => grid.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+
+    await page.reload();
+    await expect(dialog.getByRole("tab", { name: "Appearance" })).toHaveAttribute("aria-selected", "true");
+    await expect(dialog.getByRole("radiogroup", { name: "Host color" })).toBeVisible();
+    expect(new URL(page.url()).searchParams.get("settings")).toBe("appearance/host-color");
+  });
+
+  /**
+   * Proves: an unknown settings tab normalizes to General rather than
+   * producing a route error or leaving the overlay closed.
+   *
+   * Steps:
+   * 1. Navigate to `?settings=not-a-tab` on the workspace.
+   * 2. Assert Settings opens with General selected and its host controls.
+   */
+  test("an unknown settings tab opens General", async ({ page }) => {
+    await page.goto(`/${TMUX_SERVER}?settings=not-a-tab`);
+    const dialog = page.getByRole("dialog", { name: "Settings" });
+    await expect(dialog).toBeVisible({ timeout: 10_000 });
+    await expect(dialog.getByRole("tab", { name: "General" })).toHaveAttribute("aria-selected", "true");
+    await expect(dialog.getByLabel("Instance name")).toBeVisible();
+  });
+
+  /**
+   * Proves: a Shortcuts deep address resolves its binding row after the
+   * asynchronous panel mounts, without a bespoke focus request.
+   *
+   * Steps:
+   * 1. Navigate to `?settings=shortcuts/quake-terminal`.
+   * 2. Assert the Shortcuts tab and the `data-actionid=quake-terminal` row
+   *    are visible and the row receives focus through its rebind control.
+   */
+  test("a shortcuts deep address focuses its binding row", async ({ page }) => {
+    await page.goto(`/${TMUX_SERVER}?settings=shortcuts/quake-terminal`);
+    const dialog = page.getByRole("dialog", { name: "Settings" });
+    await expect(dialog).toBeVisible({ timeout: 10_000 });
+    const row = dialog.locator('[data-actionid="quake-terminal"]');
+    await expect(row).toBeVisible();
+    await expect(row.getByRole("button", { name: "Change binding for Quake terminal" })).toBeFocused();
   });
 });

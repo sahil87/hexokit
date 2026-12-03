@@ -1,14 +1,12 @@
 /**
- * The palette's way into the Presets section. A palette entry opens the
- * Agents tab and records what to do once the section exists: focus the list,
- * open the New form, or open Duplicate / Rename / Delete for a named preset.
+ * One-shot preset-management actions layered over a named preset address.
  * The section takes the intent on mount, and live while it is already open.
  * Nothing here writes — the section's own forms and confirm do.
  */
-export type PresetsIntent =
-  | { action: "focus" }
-  | { action: "new" }
-  | { action: "duplicate" | "rename" | "delete"; name: string };
+export type PresetsIntent = {
+  action: "duplicate" | "rename" | "delete";
+  name: string;
+};
 
 // An intent the section never took (fab cannot list presets, the dialog was
 // closed first) must not fire at some later open.

@@ -20,21 +20,33 @@ function build() {
 }
 
 describe("buildPresetSettingsActions", () => {
-  it("registers the five entries with the documented labels", () => {
+  it("registers the six entries with the documented labels", () => {
     expect(build().actions.map((a) => a.label)).toEqual([
       "Settings: Agent presets",
       "Settings: New agent preset…",
+      "Settings: Edit agent preset…",
       "Settings: Duplicate agent preset…",
       "Settings: Rename agent preset…",
       "Settings: Delete agent preset…",
     ]);
   });
 
-  it("opens the section focused, or with the New form, and does nothing else", () => {
+  it("opens the list or New form by address and records no one-shot intent", () => {
     const { open, byId } = build();
     byId("settings-agent-presets").onSelect();
     byId("settings-new-agent-preset").onSelect();
-    expect(open.mock.calls).toEqual([[{ action: "focus" }], [{ action: "new" }]]);
+    expect(open.mock.calls).toEqual([
+      [{ tab: "agents", section: "presets" }],
+      [{ tab: "agents", section: "presets", item: "new" }],
+    ]);
+  });
+
+  it("Edit agent preset offers a named-address route for keyboard users", async () => {
+    const { open, byId } = build();
+    const rows = await subRows(byId("settings-edit-agent-preset"));
+    expect(rows.map((row) => row.label)).toEqual(["claude", "night-shift"]);
+    rows[1].onSelect();
+    expect(open).toHaveBeenCalledWith({ tab: "agents", section: "presets", item: "night-shift" });
   });
 
   it("Duplicate lists every preset; Rename and Delete only the ones you can change", async () => {
@@ -50,7 +62,10 @@ describe("buildPresetSettingsActions", () => {
     for (const action of ["duplicate", "rename", "delete"] as const) {
       const rows = await subRows(byId(`settings-${action}-agent-preset`));
       rows.find((r) => r.label === "night-shift")!.onSelect();
-      expect(open).toHaveBeenLastCalledWith({ action, name: "night-shift" });
+      expect(open).toHaveBeenLastCalledWith(
+        { tab: "agents", section: "presets", item: "night-shift" },
+        { action, name: "night-shift" },
+      );
     }
   });
 

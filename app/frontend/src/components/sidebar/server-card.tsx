@@ -28,6 +28,7 @@ export function ServerCardContent({
   agentPreset,
   onClearAgentPreset,
   onAgentPresetAction,
+  onManageAgentPreset,
   onChangeColorAction,
   onCreateSession,
   onKillServer,
@@ -45,6 +46,7 @@ export function ServerCardContent({
    *  one the machine-wide preset list does not know. */
   onClearAgentPreset?: () => void;
   onAgentPresetAction?: () => void;
+  onManageAgentPreset?: () => void;
   /** The card's `Change color…` row — first on every tier's card. The
    *  consumer closes the card BEFORE opening its SwatchPopover mount (the
    *  close-then-open idiom) and holds popover-over-card precedence via the
@@ -70,7 +72,7 @@ export function ServerCardContent({
         {`tmux -L ${server} · ${sessionCount} group${sessionCount === 1 ? "" : "s"}`}
         {external && " · external — not started by HexoKit"}
       </span>
-      <AgentPresetLine own={agentPreset} />
+      <AgentPresetLine own={agentPreset} onManage={onManageAgentPreset} />
       <CardActionList>
         {onChangeColorAction && (
           <CardActionRow

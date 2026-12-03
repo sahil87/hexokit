@@ -70,6 +70,7 @@ async function mockBindings(page: Page, preset: string) {
   });
 }
 
+const settingsParam = (page: Page) => new URL(page.url()).searchParams.get("settings");
 const editor = (page: Page) => page.getByTestId("preset-editor");
 // The machine default's native <option>s share the role, so scope to the list.
 const option = (page: Page, name: string) =>
@@ -798,5 +799,79 @@ test.describe("Settings dialog — Agents tab", () => {
     await palette.fill("Settings: ");
     await expect(page.getByRole("option", { name: "Settings: Agents" })).toBeVisible({ timeout: 5_000 });
     await expect(page.getByRole("option", { name: /^Settings: .*agent preset/i })).toHaveCount(0);
+  });
+
+  /**
+   * Proves: a named-preset URL selects that editor, and reload restores the
+   * same named place rather than falling back to the first preset.
+   *
+   * Steps:
+   * 1. Stub gig with a user preset `mine` and fab; navigate directly to
+   *    `?settings=agents/presets/mine`.
+   * 2. Assert `mine` is selected and its editor is open.
+   * 3. Reload and assert the same selection, editor, and URL.
+   */
+  test("a named-preset deep link selects the editor and survives reload", async ({ page }) => {
+    await stubGig(page, { userPresets: { mine: MINE } });
+    await stubFabConfig(page);
+    await page.goto("/?settings=agents/presets/mine");
+    await expect(option(page, "mine")).toHaveAttribute("aria-selected", "true", { timeout: 10_000 });
+    await expect(editor(page)).toContainText("Editing mine");
+
+    await page.reload();
+    await expect(option(page, "mine")).toHaveAttribute("aria-selected", "true", { timeout: 10_000 });
+    await expect(editor(page)).toContainText("Editing mine");
+    expect(settingsParam(page)).toBe("agents/presets/mine");
+  });
+
+  /**
+   * Proves: `agents/presets/new` is a shareable place that opens the New
+   * preset form, while cancel returns to the generic list address.
+   *
+   * Steps:
+   * 1. Stub gig and fab; navigate directly to `?settings=agents/presets/new`.
+   * 2. Assert the New preset name input is visible and focused.
+   * 3. Cancel and assert the form closes and the URL becomes `agents/presets`.
+   */
+  test("the New-preset address opens the form and Cancel returns to the list", async ({ page }) => {
+    await stubGig(page, { userPresets: { mine: MINE } });
+    await stubFabConfig(page);
+    await page.goto("/?settings=agents/presets/new");
+    await expect(page.getByLabel("Preset name")).toBeFocused({ timeout: 10_000 });
+
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect(nameForm(page)).toHaveCount(0);
+    expect(settingsParam(page)).toBe("agents/presets");
+  });
+
+  /**
+   * Proves: the preset chooser's Manage-presets footer closes the chooser and
+   * opens the current preset's editor through the URL, not a pending intent.
+   *
+   * Steps:
+   * 1. Stub gig with `mine`, fab, and streamed bindings; open the tab card's
+   *    Agent preset chooser from its row.
+   * 2. Click Manage presets and assert the chooser closes, Settings opens on
+   *    `agents/presets/mine`, and the `mine` editor renders.
+   * 3. Go Back and assert Settings closes.
+   */
+  test("Manage presets opens the current preset from the chooser and Back closes", async ({ page }) => {
+    await stubGig(page, { userPresets: { mine: MINE }, machineDefault: "mine" });
+    await stubFabConfig(page);
+    await mockBindings(page, "mine");
+    await page.goto(`/${SERVER}/1`);
+    await page.locator('[data-window-id="@1"]').hover();
+    const presetRow = page.getByTestId("row-flyout-agent-preset-action");
+    await expect(presetRow).toBeVisible({ timeout: 10_000 });
+    await presetRow.click();
+    await page.getByRole("button", { name: "Manage presets…" }).click();
+
+    await expect(page.getByRole("radiogroup", { name: "Agent preset for main" })).toHaveCount(0);
+    await expect(option(page, "mine")).toHaveAttribute("aria-selected", "true", { timeout: 10_000 });
+    await expect(editor(page)).toContainText("Editing mine");
+    expect(settingsParam(page)).toBe("agents/presets/mine");
+
+    await page.goBack();
+    await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
   });
 });

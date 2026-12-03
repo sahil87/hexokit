@@ -27,7 +27,7 @@ import { buildVersionAction, displayVersion } from "@/lib/palette/version";
 import { buildEasterEggActions } from "@/lib/palette/easter-eggs";
 import { fire as fireScreenBreak } from "@/lib/screen-break-store";
 import { copyToClipboard } from "@/lib/clipboard";
-import { focusAgentPresetSelect } from "@/lib/agent-preset-focus";
+import type { SettingsAddressInput } from "@/lib/settings-address";
 import { loadMachineAgentPresets } from "@/lib/agent-presets";
 import { useMachineAgentPresets } from "@/hooks/use-machine-agent-presets";
 import { requestPresetsIntent } from "@/lib/agent-presets-intent";
@@ -225,10 +225,7 @@ export function useGlobalPaletteActions(): PaletteAction[] {
             {
               id: "settings-agent-preset",
               label: "Settings: Agent preset…",
-              onSelect: () => {
-                openSettings("agents");
-                focusAgentPresetSelect();
-              },
+              onSelect: () => openSettings({ tab: "agents", section: "default" }),
             },
           ]
         : [],
@@ -240,9 +237,9 @@ export function useGlobalPaletteActions(): PaletteAction[] {
   const settingsPresetEntries: PaletteAction[] = useMemo(
     () =>
       buildPresetSettingsActions({
-        open: (intent) => {
-          openSettings("agents");
-          requestPresetsIntent(intent);
+        open: (address, intent) => {
+          openSettings(address);
+          if (intent) requestPresetsIntent(intent);
         },
         load: loadMachineAgentPresets,
         available: gigPresetsAvailable,
@@ -257,6 +254,21 @@ export function useGlobalPaletteActions(): PaletteAction[] {
     }),
     [openSettings],
   );
+  const settingsPlaceEntries: PaletteAction[] = useMemo(() => {
+    const entries: { id: string; label: string; address: SettingsAddressInput }[] = [
+      { id: "settings-theme", label: "Settings: Theme", address: { tab: "appearance", section: "theme" } },
+      { id: "settings-host-color", label: "Settings: Host color", address: { tab: "appearance", section: "host-color" } },
+      { id: "settings-strip", label: "Settings: Strip appearance", address: { tab: "appearance", section: "strip" } },
+      { id: "settings-terminal-font", label: "Settings: Terminal font", address: { tab: "appearance", section: "terminal-font" } },
+      { id: "settings-autostart", label: "Settings: Daemon autostart", address: { tab: "general", section: "autostart" } },
+      { id: "settings-ssh-host", label: "Settings: SSH host", address: { tab: "general", section: "ssh-host" } },
+    ];
+    return entries.map((entry) => ({
+      id: entry.id,
+      label: entry.label,
+      onSelect: () => openSettings(entry.address),
+    }));
+  }, [openSettings]);
 
   // Sidebar section-visibility toggles (iha5 R6) — the keyboard recovery path
   // for the section rail (Constitution V). Always available on every route:
@@ -673,8 +685,9 @@ export function useGlobalPaletteActions(): PaletteAction[] {
           })
           .catch((err: unknown) => toastError(err, "Restart failed"));
       },
+      onSettings: () => openSettings({ tab: "general", section: "openai-mcp" }),
     });
-  }, [openAIMCP, addToast]);
+  }, [openAIMCP, addToast, openSettings]);
 
   // App-window pair (260820-lfla) — the SPA-side claims on ⌘N (new app
   // window) and ⇧⌘W (close app window) inside the mac desktop shell, riding
@@ -734,7 +747,7 @@ export function useGlobalPaletteActions(): PaletteAction[] {
       // formatted per platform and reflecting overrides; disabled bindings
       // (user-disabled or browser-reserved) render no hint (260730-g40a).
       withShortcutHints(
-        [...navActions, ...terminalFontActions, refreshEntry, helpEntry, shortcutsEntry, ...helpTopicActions, settingsEntry, settingsAppearanceEntry, settingsAgentsEntry, ...settingsAgentPresetEntries, ...settingsPresetEntries, settingsAllEntry, ...panelActions, ...cronActions, ...sidebarActions, quakeTerminalEntry, quakeTerminalTasksEntry, quakeTerminalActivityEntry, quakeTerminalCronEntry, ...(operatorCheckNowEntry ? [operatorCheckNowEntry] : []), quakeTerminalResetSizeEntry, ...(quakeMachine === "open" ? [quakeTerminalPinEntry] : []), ...(quakeMachine === "open" && quakeTerminalOpenAsTabEntry ? [quakeTerminalOpenAsTabEntry] : []), ...(operatorStartEntry ? [operatorStartEntry] : []), ...hostMenuActions, ...hostCycleActions, ...appWindowActions, ...updateActions, ...checkActions, ...maintenanceActions, ...versionActions, mcpEndpointEntry, ...openAIMCPActions, ...easterEggActions, createServerEntry],
+        [...navActions, ...terminalFontActions, refreshEntry, helpEntry, shortcutsEntry, ...helpTopicActions, settingsEntry, settingsAppearanceEntry, settingsAgentsEntry, ...settingsAgentPresetEntries, ...settingsPresetEntries, settingsAllEntry, ...settingsPlaceEntries, ...panelActions, ...cronActions, ...sidebarActions, quakeTerminalEntry, quakeTerminalTasksEntry, quakeTerminalActivityEntry, quakeTerminalCronEntry, ...(operatorCheckNowEntry ? [operatorCheckNowEntry] : []), quakeTerminalResetSizeEntry, ...(quakeMachine === "open" ? [quakeTerminalPinEntry] : []), ...(quakeMachine === "open" && quakeTerminalOpenAsTabEntry ? [quakeTerminalOpenAsTabEntry] : []), ...(operatorStartEntry ? [operatorStartEntry] : []), ...hostMenuActions, ...hostCycleActions, ...appWindowActions, ...updateActions, ...checkActions, ...maintenanceActions, ...versionActions, mcpEndpointEntry, ...openAIMCPActions, ...easterEggActions, createServerEntry],
         bindingByAction,
         bindingHost.platform,
       ),

@@ -1,0 +1,241 @@
+# Plan: Settings as a Full-Stage, URL-Addressable Overlay with Deep Links
+
+**Change**: 261203-3n73-settings-full-stage-deep-links
+**Intake**: `intake.md`
+
+## Requirements
+
+### Routing: Typed addresses and history
+
+#### R1: One typed deep-address grammar
+The frontend SHALL centralize the `?settings=<tab>[/<section>[/<item>]]` grammar in one typed module with parsing, serialization, tab constants, and unit tests. Unknown tabs MUST normalize to `general`; section and item strings MUST round-trip safely, and unknown anchors MUST degrade to the tab top without an error.
+
+- **GIVEN** a URL carrying a valid, invalid, or partially specified `settings` value
+- **WHEN** the pathless `app-layout` route validates search and the address is parsed or serialized
+- **THEN** the resulting address is typed, normalized, and deterministic
+- **AND** `validateTerminalSearch` preserves the `settings` key alongside all existing terminal keys
+
+#### R2: Router-backed open state and history
+`SettingsDialogContext` SHALL remain a stable caller API while adapting `isOpen`, `activeTab`, `openSettings`, `closeSettings`, and `setActiveTab` to the URL. Opening from closed MUST push, in-place address changes MUST replace, and closing MUST remove only `settings` with replace. Tab-less open MUST preserve the current address while open and use `general` when closed. Opening Settings MUST close the quake drawer.
+
+- **GIVEN** any application route and unrelated search parameters
+- **WHEN** a user opens, switches within, reloads, navigates Back from, or closes Settings
+- **THEN** the overlay and address bar follow those history rules without losing unrelated parameters or adding a route
+- **AND** the Shortcuts three-state toggle maps directly onto the URL
+
+### Presentation: Stage overlay and access
+
+#### R3: Full-stage, responsive settings layout
+Settings SHALL replace its shared `Dialog size="xl"` host with an absolute stage-filling overlay mounted once inside `AppLayout`'s relative main area. It MUST leave the host strip, top bar, and status bar live; provide the Settings header and close control; preserve the single tablist and roving keyboard behavior; cap General/Appearance content near `max-w-3xl`; use full width for Agents/Shortcuts/All; and lay Presets list and editor side by side above roughly 720px, stacked below it.
+
+- **GIVEN** desktop and phone viewports and any underlying route
+- **WHEN** Settings opens on any tab
+- **THEN** the overlay covers the stage only and presents the accepted rail, width, and Presets layout
+- **AND** each active tab panel owns its own vertical scrolling
+
+#### R4: Overlay accessibility, focus, and stacking
+The overlay MUST register `useOccludes("modal", true)`, use `useFocusTrap` for initial focus and Tab wrapping, close on idle Escape, and return focus to its opener or the terminal fallback. Its z-index MUST remain below shared `Dialog`'s `z-40`, and the trap MUST stand down while another modal is open so GUI confirms and preset confirms stack and dismiss correctly.
+
+- **GIVEN** a native web tile or a nested GUI/preset confirmation
+- **WHEN** Settings or the nested confirmation opens, receives Tab/Escape, or closes
+- **THEN** the native tile hides, focus remains in the topmost layer, and dismissal affects only that layer
+- **AND** the top-bar gear exposes `aria-pressed` and the Control latch while Settings is open
+
+#### R5: Declarative anchor arrival
+Each tab SHALL expose typed `data-settings-anchor` targets and a shared, panel-scoped resolver SHALL wait for asynchronous content, scroll the resolved row into view, focus its intended first control, and apply a roughly 600ms accent flash. Reduced motion MUST suppress smooth scrolling and the flash. Unresolvable anchors MUST leave the tab top unchanged.
+
+- **GIVEN** an address naming a General, Appearance, Agents, Shortcuts, or All-settings target
+- **WHEN** the target tab mounts or its data finishes loading
+- **THEN** the target resolves and receives the specified arrival treatment
+- **AND** named presets select their editor, `presets/new` opens the form, and `all/<key>` pre-fills registry search
+
+### Integration: Openers and cleanup
+
+#### R6: Existing openers use addresses and old intent machinery is retired
+Every existing gear, menu, chord, and Settings palette opener SHALL target its intake-assigned address. `focusAgentPresetSelect` MUST be removed. `PresetsIntent` MUST narrow to one-shot `duplicate | rename | delete` requests over `agents/presets/<name>`; list/new/selection/form state MUST be URL-driven, while rename/duplicate/delete themselves MUST NOT become shareable URLs.
+
+- **GIVEN** an existing Settings opener or preset-management palette action
+- **WHEN** it opens Settings while closed or already open
+- **THEN** it lands on the assigned place with the correct history behavior
+- **AND** no DOM-wide preset-focus observer or `focus`/`new` intent remains
+
+#### R7: In-context links close their source surface and land precisely
+The chooser, preset card line, spawn preset field, host-color picker, system autostart row, theme selector, terminal-font menu, SSH-host Open affordance, and titlebar current-host actions popover SHALL expose the intake's visible deep links. Opening from a popover/dialog MUST close that surface first. Named-preset links MUST use own then inherited names and fall back to the list when unresolved.
+
+- **GIVEN** a user working beside a setting on one of those surfaces
+- **WHEN** they activate its Settings link
+- **THEN** the source surface closes and Settings opens at the named row or preset
+- **AND** unknown preset names degrade to the Presets list rather than an error
+
+#### R8: New controls have command-palette parity
+Every new visible deep-link control SHALL have a palette twin targeting the same place, unless an existing entry already reaches it. Named-preset management SHALL have a preset-selecting palette route; GUI and OpenAI MCP SHALL add `GUI: Settings` and `OpenAI MCP: Settings`; Appearance rows, autostart, terminal font, SSH host, and strip appearance SHALL have direct Settings entries.
+
+- **GIVEN** keyboard-only operation or a browser-reserved chord
+- **WHEN** the user searches the command palette
+- **THEN** every in-context destination is reachable without the pointer control
+
+#### R9: Consumerless dialog variants are removed
+The shared `Dialog` SHALL retain only `sm` and `sheet` size variants and their existing behavior. `lg` and `xl` code, types, styling branches, and assertions MUST be deleted after Settings stops using them.
+
+- **GIVEN** the new stage overlay owns Settings' focus and occlusion
+- **WHEN** the shared Dialog and its tests are inspected
+- **THEN** no `lg`/`xl` variant or stale Settings-specific sizing contract remains
+
+### Verification and governance
+
+#### R10: Unit and Playwright coverage proves the behavior
+The change SHALL add address/history unit tests, update affected component tests, and add or update Settings e2e coverage for initial deep links, Back close, reload persistence, anchor arrival, in-context links, mobile layout, and modal stacking. Every new or changed Playwright `test()` MUST carry the required file-header and per-test Proves/Steps JSDoc.
+
+- **GIVEN** the completed implementation
+- **WHEN** the frontend unit suite, type check, and relevant Playwright settings specs run through the sanctioned recipes
+- **THEN** they verify the specified behavior and intent-comment contract
+
+#### R11: Web and shell demos cover the required narratives
+A web demo SHALL cover gear open, full-stage overlay, chooser Manage-presets to a named preset, Back close, and reload persistence. A shell demo SHALL prove that opening Settings over a native web tile hides that tile.
+
+- **GIVEN** the `just demo` web and Electron evidence lanes
+- **WHEN** the new demo specs execute
+- **THEN** they exercise the required user-visible workflows using the existing demo fixture patterns
+
+#### R12: Constitution IV permits the overlay explicitly
+Constitution IV SHALL clarify that the one settings surface MAY be URL-addressable through `?settings=` on any route while remaining an overlay outside the fixed route set. Governance MUST advance to version 2.4.0 and Last Amended 2026-12-03.
+
+- **GIVEN** the search-param overlay design
+- **WHEN** the constitution is read
+- **THEN** it permits exactly this behavior without adding a settings route or second settings surface
+
+### Non-Goals
+
+- No `/settings` route, backend/API/daemon changes, new config keys, or persisted open state beyond the URL.
+- No addressable rename, duplicate, or delete actions; those remain one-shot UI intents.
+- No `docs/memory/` edits, recordings, git operations, or stage transitions; those belong to later stages or the orchestrator.
+
+### Design Decisions
+
+#### Search-param overlay instead of a settings route
+**Decision**: Mount one absolute stage overlay and carry its location in the pathless layout's `settings` search key.
+**Why**: It preserves the mounted terminal and live chrome previews, works on every route, and avoids catch-all and route-set costs.
+**Rejected**: A `/settings/$tab` route, which unmounts the page, shadows a server name, and adds a top-bar mode.
+*Introduced by*: 261203-3n73-settings-full-stage-deep-links
+
+#### Scoped declarative anchors instead of global focus observers
+**Decision**: Rows declare anchors and a shared panel-scoped arrival hook resolves them after content loads.
+**Why**: The URL names durable places, so loading, selection, focus, and fallback behavior share one mechanism without a body-wide observer.
+**Rejected**: Per-opener timers, module-level focus requests, and body-wide `MutationObserver` focus machinery.
+*Introduced by*: 261203-3n73-settings-full-stage-deep-links
+
+#### Current-host actions popover owns Strip appearance
+**Decision**: Add `Strip appearance…` to the titlebar's current-host actions popover, beside its existing color and host-management actions.
+**Why**: That popover is the strip's natural appearance/menu slot; the host-management dropdown is for switching and lifecycle, not preferences.
+**Rejected**: Omitting the row or placing it in the unrelated host-management dropdown.
+*Introduced by*: 261203-3n73-settings-full-stage-deep-links
+
+### Deprecated Requirements
+
+#### Settings uses Dialog's xl variant and bespoke focus intents
+**Reason**: The full-stage overlay owns layout, focus, occlusion, and addresses directly.
+**Migration**: `useOccludes` + `useFocusTrap` + typed router addresses replace the Dialog host and `focusAgentPresetSelect`/`focus`/`new` intents.
+
+## Tasks
+
+### Phase 1: Setup
+
+- [x] T001 Add `app/frontend/src/lib/settings-address.ts` and `.test.ts` for typed tabs/addresses, parse/serialize, anchor paths, and search-key constants; wire `validateSearch` in `app/frontend/src/router.tsx` and preserve `settings` in `app/frontend/src/lib/router-url.ts` with tests. <!-- R1 -->
+- [x] T002 Rewrite `app/frontend/src/contexts/settings-dialog-context.tsx` as the URL adapter with push/replace semantics and quake closing; update `app/frontend/src/contexts/settings-dialog-context.test.tsx` and `app/frontend/src/lib/quake-terminal.ts` only if its existing request API needs a close arm. <!-- R2 -->
+
+### Phase 2: Core Implementation
+
+- [x] T003 Replace the Dialog host in `app/frontend/src/components/settings-dialog.tsx` with the responsive stage overlay, move its mount inside `app/frontend/src/app.tsx`'s relative stage, implement focus return and nested-modal deference, latch the gear in `app/frontend/src/components/top-bar.tsx`, and add `app/frontend/src/globals.css` anchor-flash styling. <!-- R3 -->
+- [x] T004 Complete overlay occlusion/focus/nested-modal behavior from `app/frontend/src/hooks/use-focus-trap.ts`, `app/frontend/src/lib/overlay-presence.ts`, and `app/frontend/src/components/settings-dialog.tsx`; add component coverage in `app/frontend/src/components/settings-dialog.test.tsx`. <!-- R4 -->
+- [x] T005 Add the shared scoped resolver in `app/frontend/src/hooks/use-settings-anchor.ts` with tests, add `anchor` support to `app/frontend/src/components/text-setting-core.tsx`, and declare General/Appearance anchors across `settings-dialog.tsx`, `settings-host-color.tsx`, `settings-strip-prefs.tsx`, `settings-autostart-row.tsx`, and `settings-openai-mcp.tsx`. <!-- R5 -->
+- [x] T006 Make `app/frontend/src/components/settings-agents-panel.tsx` and `settings-agent-presets.tsx` URL-driven for default/list/new/named/dispatch, apply the responsive list-editor layout, narrow `app/frontend/src/lib/agent-presets-intent.ts`, and update the associated preset tests. <!-- R5 -->
+- [x] T007 Add anchor targets and prefill behavior to `app/frontend/src/components/settings-shortcuts-panel.tsx` and `settings-all-panel.tsx` with their unit tests, including unknown-anchor and reduced-motion handling. <!-- R5 -->
+
+### Phase 3: Integration & Edge Cases
+
+- [x] T008 Re-point existing Settings chords/menu/palette entries in `app/frontend/src/hooks/use-global-palette-actions.ts`, `app/frontend/src/components/top-bar-overflow-menu.tsx`, `app/frontend/src/app.tsx`, and board key handlers; retire `app/frontend/src/lib/agent-preset-focus.ts` and update `app/frontend/src/lib/palette/agent-presets-settings.ts` plus tests. <!-- R6 -->
+- [x] T009 Add chooser and card named-preset links in `app/frontend/src/components/sidebar/agent-preset-chooser.tsx`, `agent-preset-card.tsx`, and their flyout callers, with close-first behavior and tests. <!-- R7 -->
+- [x] T010 Add remaining in-context links in `app/frontend/src/components/spawn-agent-dialog.tsx`, `sidebar/host-panel.tsx`, `host-swatch-popover.tsx`, `system-card.tsx`, `theme-selector.tsx`, `top-bar.tsx`, `lib/open-in-app.ts`, and `desktop-shell/host-actions-popover.tsx`; add their palette twins in `app/frontend/src/hooks/use-global-palette-actions.ts`, `lib/palette/gui.ts`, and `lib/palette/openai-mcp.ts` with tests. <!-- R7 -->
+- [x] T011 Verify and cover the complete palette-parity inventory, including named-preset management, GUI Settings, OpenAI MCP Settings, Appearance rows, autostart, terminal font, SSH host, and strip appearance in `app/frontend/src/hooks/use-global-palette-actions.ts` and palette tests. <!-- R8 -->
+- [x] T012 Remove `lg`/`xl` from `app/frontend/src/components/dialog.tsx` and update `app/frontend/src/components/dialog.test.tsx`; sweep consumers for stale variants. <!-- R9 -->
+
+### Phase 4: Verification & Governance
+
+- [x] T013 Update/add Playwright Settings coverage in `app/frontend/tests/e2e/settings-dialog.spec.ts`, `settings-agents.spec.ts`, and focused new specs as needed for deep links, history, anchors, in-context links, mobile, and modal stacking, with required Proves/Steps comments. <!-- R10 -->
+- [x] T014 Add `app/frontend/tests/demo/settings-deep-links.demo.ts` and `app/desktop/tests/demo/settings-deep-links.demo.ts` following existing demo fixtures, without recording videos. <!-- R11 -->
+- [x] T015 Amend Principle IV and governance metadata in `fab/project/constitution.md` to the `?settings=` overlay permission, version 2.4.0, Last Amended 2026-12-03. <!-- R12 -->
+- [x] T016 Run `just setup` if needed, `just test-frontend`, `cd app/frontend && npx tsc --noEmit`, relevant `just test-e2e`/`just pw` settings specs, inspect generated files, and write `.fab-dispatch/3n73/apply-result.yaml`. <!-- R10 -->
+
+## Execution Order
+
+- T001 blocks T002 and every address consumer.
+- T002 blocks T003-T011 and the history specs.
+- T003-T005 block T006-T011 and T013-T014.
+- T012 follows T003 so Settings no longer consumes `xl`.
+- T015 may proceed independently; T016 is last.
+
+## Acceptance
+
+### Functional Completeness
+
+- [ ] A-001 R1: The typed grammar round-trips all intake addresses and normalizes invalid input without a route error; the layout and terminal validators preserve it.
+- [ ] A-002 R2: URL state implements open=push, update=replace, close=replace, Back close, reload persistence, and quake close without losing other search keys.
+- [ ] A-003 R3: Settings fills only the stage on desktop and mobile, preserves live chrome and tab keyboard behavior, and uses the specified content and Presets layouts.
+- [ ] A-004 R4: The overlay hides native tiles, traps and restores focus, latches the gear, and leaves nested dialogs above it with correct Tab/Escape ownership.
+- [ ] A-005 R5: Every listed anchor resolves with scroll, intended focus, and reduced-motion-aware flash; named presets, new form, and registry search prefill work.
+- [ ] A-006 R6: Every existing opener lands on its assigned address; the old preset-focus observer and broad intent variants are gone.
+- [ ] A-007 R7: Every listed in-context control closes its source surface and lands on the correct row or fallback, including own/inherited preset resolution.
+- [ ] A-008 R8: Every new control has a palette twin reaching the same destination.
+- [ ] A-009 R9: Shared Dialog exposes only `sm` and `sheet` with unchanged behavior and no stale variant assertions.
+- [ ] A-010 R10: Unit, type, and relevant Playwright checks cover the new behavior and all changed Playwright tests carry valid intent comments.
+- [ ] A-011 R11: Both demo specs implement the required web and native-shell workflows and follow their fixture conventions.
+- [ ] A-012 R12: Constitution IV permits `?settings=` explicitly and governance reads 2.4.0 / 2026-12-03.
+
+### Behavioral Correctness
+
+- [ ] A-013 R2: Tab-less open is General when closed and a location-preserving no-op while open; the Shortcuts toggle follows all three URL states.
+- [ ] A-014 R5: Unknown tabs normalize to General and unknown sections/items leave the tab top without throwing or selecting a different preset.
+- [ ] A-015 R6: Reloading or sharing `agents/presets/new` opens a form, while no URL can open rename, duplicate, or delete.
+
+### Removal Verification
+
+- [ ] A-016 R6: `lib/agent-preset-focus.ts`, its import, and `PresetsIntent` `focus`/`new` variants are absent; one-shot intents survive only for duplicate/rename/delete.
+- [ ] A-017 R9: No `size="lg"` or `size="xl"` consumer, type member, branch, or test remains.
+
+### Scenario Coverage
+
+- [ ] A-018 R2: Opening from each route keeps the underlying page mounted and Back closes to the pre-open history entry.
+- [ ] A-019 R5: `agents/presets/<name>` selects the named editor; `all/gui.enabled` filters and focuses that registry row; `shortcuts/quake-terminal` focuses that binding.
+- [ ] A-020 R7: Chooser Manage presets reaches a named preset, then Back closes Settings and reload restores the same address.
+
+### Edge Cases & Error Handling
+
+- [ ] A-021 R4: GUI off/restart and preset confirmations stack above Settings and a single Escape dismisses only the topmost dialog.
+- [ ] A-022 R5: Reduced motion suppresses smooth scrolling and flash, and missing/failed data sources never produce an anchor error or focus loop.
+
+### Code Quality
+
+- [ ] A-023 Pattern consistency: New modules and components use the repository's typed pure-helper, colocated-test, context-adapter, and Control patterns.
+- [ ] A-024 No unnecessary duplication: One address module and one anchor resolver own the grammar and arrival behavior; no parallel focus or serializer paths exist.
+- [ ] A-025 Type safety: New code narrows unknown input without `as` casts and centralizes address literals instead of spreading magic strings.
+- [ ] A-026 Test strategy: New behavior has colocated unit tests and affected workflows have Playwright coverage through `just` recipes.
+- [ ] A-027 Comment hygiene: No stale Dialog-size, in-memory Settings state, or observer-based focus comments remain in touched files.
+
+## Notes
+
+- Apply checks tasks only; review owns Acceptance.
+- Demo videos are not recorded during apply; ship owns evidence.
+- The titlebar current-host actions popover is the confirmed natural slot for `Strip appearance…`.
+
+## Assumptions
+
+| # | Grade | Decision | Rationale | Scores |
+|---|-------|----------|-----------|--------|
+| 1 | Certain | Use `useSyncExternalStore` over overlay modal counts to deactivate the Settings trap while a higher modal is open | Existing overlay registry is the shared source for modal presence; avoids DOM-global focus observers and preserves nested stacking | S:80 R:85 A:85 D:85 |
+| 2 | Confident | `Strip appearance…` belongs in the current-host actions popover | Source inspection found color and host-management actions already grouped there; it is the strip's natural preference slot | S:75 R:85 A:85 D:80 |
+| 3 | Confident | Unknown preset names resolve to the generic Presets section anchor, while valid names select and focus the editor | Intake explicitly requires list fallback and never an error | S:85 R:85 A:80 D:80 |
+| 4 | Confident | Address updates caused by create/select/rename/delete completion replace the current entry with the resulting place | These are in-place location changes, not new opens; Back must not walk editing steps | S:75 R:85 A:75 D:70 |
+| 5 | Confident | Parse ignores path segments beyond section/item rather than surfacing a route error | The grammar has three positions and invalid anchors degrade safely; no error page is wanted | S:65 R:90 A:75 D:70 |
+| 6 | Confident | Closing Settings restores the connected opener, with `.xterm textarea` as the terminal fallback | Matches the intake's focus-return contract without introducing a second focus-memory system | S:70 R:85 A:75 D:70 |
+
+6 assumptions (2 certain, 4 confident, 0 tentative).

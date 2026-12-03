@@ -50,7 +50,7 @@ const ids = (inp: GuiPaletteInput) => buildGuiActions(inp).map((a) => a.id);
 
 describe("buildGuiActions — switch gating", () => {
   it("offers only GUI: Turn on when the switch is off", () => {
-    expect(ids(input({ enabled: false, tileOpen: false }))).toEqual(["gui-turn-on"]);
+    expect(ids(input({ enabled: false, tileOpen: false }))).toEqual(["gui-turn-on", "gui-settings"]);
   });
 
   it("offers GUI: Turn off (never Turn on) when the switch is on", () => {
@@ -68,6 +68,16 @@ describe("buildGuiActions — switch gating", () => {
     buildGuiActions(on).find((a) => a.id === "gui-turn-off")!.onSelect();
     expect(on.onTurnOff).toHaveBeenCalledOnce();
   });
+
+  it("GUI: Settings reaches the registry row in both switch states", () => {
+    const onSettings = vi.fn();
+    for (const enabled of [false, true]) {
+      const row = buildGuiActions(input({ enabled, onSettings })).find((action) => action.id === "gui-settings");
+      expect(row?.label).toBe("GUI: Settings");
+      row?.onSelect();
+    }
+    expect(onSettings).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("buildGuiActions — tile-open gating", () => {
@@ -76,6 +86,7 @@ describe("buildGuiActions — tile-open gating", () => {
     expect(list).toEqual([
       "gui-turn-off",
       "gui-desktop",
+      "gui-settings",
       "gui-open-terminal",
       "gui-open-browser",
       "gui-res-1280x720",
@@ -95,6 +106,7 @@ describe("buildGuiActions — tile-open gating", () => {
     expect(ids(input())).toEqual([
       "gui-turn-off",
       "gui-desktop",
+      "gui-settings",
       "gui-open-terminal",
       "gui-open-browser",
       "gui-res-1280x720",
@@ -152,12 +164,12 @@ describe("buildGuiActions — the desktop picker row", () => {
 describe("buildGuiActions — launch rows", () => {
   it("sits right after the desktop picker, before the tile-open verbs, regardless of tileOpen", () => {
     const open = ids(input({ tileOpen: true }));
-    expect(open.indexOf("gui-open-terminal")).toBe(open.indexOf("gui-desktop") + 1);
+    expect(open.indexOf("gui-open-terminal")).toBe(open.indexOf("gui-settings") + 1);
     expect(open.indexOf("gui-open-browser")).toBe(open.indexOf("gui-open-terminal") + 1);
     expect(open.indexOf("gui-open-browser")).toBeLessThan(open.indexOf("gui-fullscreen"));
 
     const closed = ids(input({ tileOpen: false }));
-    expect(closed.indexOf("gui-open-terminal")).toBe(closed.indexOf("gui-desktop") + 1);
+    expect(closed.indexOf("gui-open-terminal")).toBe(closed.indexOf("gui-settings") + 1);
   });
 
   it("omits both rows when unreachable", () => {
@@ -332,6 +344,7 @@ describe("buildGuiActions — resolution rows", () => {
     expect(actions.map((a) => a.id)).toEqual([
       "gui-turn-off",
       "gui-desktop",
+      "gui-settings",
       "gui-open-terminal",
       "gui-open-browser",
       "gui-res-1280x720",

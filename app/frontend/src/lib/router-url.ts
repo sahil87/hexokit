@@ -63,6 +63,7 @@ export type TerminalSearch = {
   from?: string;
   pop?: string;
   tab?: "terminal" | "tasks" | "activity" | "cron";
+  settings?: string;
 };
 
 // Exported as a pure function so the unknown-value drop is unit-testable.
@@ -82,6 +83,9 @@ export function validateTerminalSearch(
   }
   if (typeof search.pop === "string" && search.pop.length > 0) {
     out.pop = search.pop;
+  }
+  if (typeof search.settings === "string") {
+    out.settings = search.settings;
   }
   if (
     search.tab === "terminal" ||

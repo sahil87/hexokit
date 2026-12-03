@@ -319,6 +319,7 @@ function ServerTile({
         external={isExternal}
         serverProtected={isProtected}
         agentPreset={agentPreset}
+        onManageAgentPreset={close}
         onClearAgentPreset={onClearServerAgentPreset ? () => onClearServerAgentPreset(name) : undefined}
         onAgentPresetAction={onSetServerAgentPreset ? () => {
           close();

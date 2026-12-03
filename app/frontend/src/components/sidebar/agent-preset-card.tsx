@@ -3,6 +3,7 @@ import { useAgentPresetList } from "@/hooks/use-agent-preset-list";
 import { useMachineAgentPresetInfo } from "@/hooks/use-machine-agent-preset-info";
 import { CloseIcon, GearIcon } from "./icons";
 import { CardActionRow } from "./row-flyout-card";
+import { useSettingsDialog } from "@/contexts/settings-dialog-context";
 
 /** The rungs a card resolves its line through: its own preset, the group's
  *  (a tab's card), the workspace's, then gig's machine default. */
@@ -26,15 +27,32 @@ export function AgentPresetLine({
   workspace,
   server,
   session,
+  onManage,
 }: CardRungs & {
   server?: string;
   session?: string;
+  onManage?: () => void;
 }) {
   const { effective, displayName, available } = useCardAgentPreset({ own, group, workspace }, server, session);
+  const { openSettings } = useSettingsDialog();
   if (!available) return null;
   return (
     <span data-testid="row-flyout-agent-preset" className="text-text-secondary break-words">
-      {`agent preset: ${displayName} · ${effective.source}`}
+      agent preset:{" "}
+      <button
+        type="button"
+        aria-label={`Edit agent preset ${displayName}`}
+        onClick={() => {
+          onManage?.();
+          openSettings(effective.name
+            ? { tab: "agents", section: "presets", item: effective.name }
+            : { tab: "agents", section: "presets" });
+        }}
+        className="text-text-primary hover:text-accent-green hover:underline"
+      >
+        {displayName}
+      </button>
+      {` · ${effective.source}`}
     </span>
   );
 }

@@ -1,6 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { DAEMON_SERVER } from "@/api/client";
 import { useDaemonAutostart } from "@/hooks/use-daemon-autostart";
+import { useSettingsDialog } from "@/contexts/settings-dialog-context";
 import { useSessionContext } from "@/contexts/session-context";
 import { formatUptime } from "@/components/host-metrics";
 import { Tip } from "@/components/tip";
@@ -92,6 +93,7 @@ export function SystemCard() {
     useSessionContext();
   const navigate = useNavigate();
   const { addToast } = useToast();
+  const { openSettings } = useSettingsDialog();
   const autostart = useDaemonAutostart();
   const rows = deriveServiceRows(sessionsByServer.get(DAEMON_SERVER) ?? []);
   const uptime =
@@ -141,6 +143,17 @@ export function SystemCard() {
                 ? `${autostart.summary} — rk daemon autostart on`
                 : autostart.summary}
           </span>
+        </div>
+      )}
+      {autostart && (
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={() => openSettings({ tab: "general", section: "autostart" })}
+            className="shrink-0 border border-border rounded px-1.5 text-text-secondary hover:text-text-primary hover:border-text-secondary transition-colors"
+          >
+            Settings
+          </button>
         </div>
       )}
       {/* Service rows: live status + View deep-links. Absent sibling sessions

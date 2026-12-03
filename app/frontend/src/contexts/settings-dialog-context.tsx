@@ -1,24 +1,23 @@
-import { createContext, useContext, useState, useCallback, useMemo } from "react";
+import { createContext, useContext, useCallback, useMemo, useState } from "react";
+import { useNavigate, useSearch } from "@tanstack/react-router";
+import {
+  parseSettingsAddress,
+  serializeSettingsAddress,
+  SETTINGS_SEARCH_KEY,
+  type SettingsAddress,
+  type SettingsAddressInput,
+  type SettingsTab,
+} from "@/lib/settings-address";
+import { setQuakeMachineState } from "@/lib/quake-terminal";
 
-/** The settings dialog's tabs — a closed union (no casts). */
-export type SettingsTab = "general" | "appearance" | "agents" | "all" | "shortcuts";
+export type { SettingsTab } from "@/lib/settings-address";
 
-/**
- * Settings-dialog state (260723-o7q8; tabbed in 260818-bncw). Provided at the
- * `AppLayout` level — the true every-page layer (boards included) — so any
- * descendant (command-palette actions, the top-bar Settings gear — 260812-d1at,
- * the overflow menu's Keyboard-shortcuts row) can deep-link a tab via
- * `openSettings(tab?)` while the dialog itself renders exactly once in
- * `AppLayout`. Deliberately small: instance data (display name, accent) lives
- * in its own contexts.
- */
 export type SettingsDialogState = {
   isOpen: boolean;
   activeTab: SettingsTab;
-  /** With a tab: opens (if closed) and activates that tab. Tab-less: opens on
-   *  General when closed; a tab-preserving no-op when already open. No
-   *  last-tab persistence — a tab-less reopen always lands on General. */
-  openSettings: (tab?: SettingsTab) => void;
+  address: SettingsAddress;
+  serializedAddress: string;
+  openSettings: (address?: SettingsAddressInput) => void;
   closeSettings: () => void;
   setActiveTab: (tab: SettingsTab) => void;
 };
@@ -26,38 +25,78 @@ export type SettingsDialogState = {
 const SettingsDialogContext = createContext<SettingsDialogState | null>(null);
 
 export function SettingsDialogProvider({ children }: { children: React.ReactNode }) {
-  const [state, setState] = useState<{ isOpen: boolean; activeTab: SettingsTab }>({
-    isOpen: false,
-    activeTab: "general",
-  });
+  const [fallbackAddress, setFallbackAddress] = useState<string>();
+  let routerSearch: Record<string, unknown> | null = null;
+  let routerNavigate: ReturnType<typeof useNavigate> | undefined;
+  try {
+    routerNavigate = useNavigate();
+    routerSearch = useSearch({ strict: false });
+  } catch {
+    // Isolated component harnesses may not provide a router; production always has one.
+  }
 
-  const openSettings = useCallback((tab?: SettingsTab) => {
-    setState((s) =>
-      s.isOpen
-        ? tab !== undefined && tab !== s.activeTab
-          ? { isOpen: true, activeTab: tab }
-          : s
-        : { isOpen: true, activeTab: tab ?? "general" },
-    );
-  }, []);
-  const closeSettings = useCallback(
-    () => setState((s) => (s.isOpen ? { ...s, isOpen: false } : s)),
-    [],
+  const rawAddress = routerSearch
+    ? routerSearch[SETTINGS_SEARCH_KEY]
+    : fallbackAddress;
+  const isOpen = typeof rawAddress === "string";
+  const address = useMemo(() => parseSettingsAddress(rawAddress), [rawAddress]);
+  const serializedAddress = useMemo(() => serializeSettingsAddress(address), [address]);
+
+  const openSettings = useCallback(
+    (input?: SettingsAddressInput) => {
+      if (isOpen && input === undefined) return;
+      const next = serializeSettingsAddress(input ?? { tab: "general" });
+      if (isOpen && next === serializedAddress) return;
+      if (!isOpen) setQuakeMachineState("rest");
+      if (routerNavigate && routerSearch) {
+        void routerNavigate({
+          to: ".",
+          search: (previous: Record<string, unknown>) => ({
+            ...previous,
+            [SETTINGS_SEARCH_KEY]: next,
+          }),
+          replace: isOpen,
+        });
+      } else {
+        setFallbackAddress(next);
+      }
+    },
+    [isOpen, serializedAddress, routerNavigate, routerSearch],
   );
+
+  const closeSettings = useCallback(() => {
+    if (!isOpen) return;
+    if (routerNavigate && routerSearch) {
+      void routerNavigate({
+        to: ".",
+        search: (previous: Record<string, unknown>) => {
+          const next = { ...previous };
+          delete next[SETTINGS_SEARCH_KEY];
+          return next;
+        },
+        replace: true,
+      });
+    } else {
+      setFallbackAddress(undefined);
+    }
+  }, [isOpen, routerNavigate, routerSearch]);
+
   const setActiveTab = useCallback(
-    (tab: SettingsTab) => setState((s) => (s.activeTab === tab ? s : { ...s, activeTab: tab })),
-    [],
+    (tab: SettingsTab) => openSettings({ tab }),
+    [openSettings],
   );
 
   const value = useMemo<SettingsDialogState>(
     () => ({
-      isOpen: state.isOpen,
-      activeTab: state.activeTab,
+      isOpen,
+      activeTab: address.tab,
+      address,
+      serializedAddress,
       openSettings,
       closeSettings,
       setActiveTab,
     }),
-    [state, openSettings, closeSettings, setActiveTab],
+    [isOpen, address, serializedAddress, openSettings, closeSettings, setActiveTab],
   );
 
   return (
@@ -65,8 +104,16 @@ export function SettingsDialogProvider({ children }: { children: React.ReactNode
   );
 }
 
+const INERT_SETTINGS_DIALOG: SettingsDialogState = {
+  isOpen: false,
+  activeTab: "general",
+  address: { tab: "general" },
+  serializedAddress: "general",
+  openSettings: () => {},
+  closeSettings: () => {},
+  setActiveTab: () => {},
+};
+
 export function useSettingsDialog(): SettingsDialogState {
-  const ctx = useContext(SettingsDialogContext);
-  if (!ctx) throw new Error("useSettingsDialog must be used within SettingsDialogProvider");
-  return ctx;
+  return useContext(SettingsDialogContext) ?? INERT_SETTINGS_DIALOG;
 }

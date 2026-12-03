@@ -95,48 +95,16 @@ describe("Dialog", () => {
     expect(panel.className).not.toContain("max-w-2xl");
   });
 
-  it("renders the lg width variant (max-w-2xl) when size='lg' (260724-6j1v)", () => {
-    render(
-      <Dialog title="Settings" onClose={() => {}} size="lg">
+  it("carries the short-viewport scroll path on the default variant", () => {
+    const { container } = render(
+      <Dialog title="Confirm" onClose={() => {}}>
         <p>body</p>
       </Dialog>,
     );
     const panel = screen.getByRole("dialog");
-    expect(panel.className).toContain("max-w-2xl");
-    expect(panel.className).not.toContain("max-w-sm");
-  });
-
-  it("renders the xl variant as a fixed-height non-scrolling panel (max-w-4xl)", () => {
-    render(
-      <Dialog title="Settings" onClose={() => {}} size="xl">
-        <p>body</p>
-      </Dialog>,
-    );
-    const panel = screen.getByRole("dialog");
-    expect(panel.className).toContain("max-w-4xl");
-    expect(panel.className).toContain("h-[min(40rem,calc(100vh-2rem))]");
-    // The panel itself never scrolls on xl — each tab panel owns its scroll.
-    expect(panel.className).toContain("overflow-hidden");
-    expect(panel.className).not.toContain("overflow-y-auto");
-  });
-
-  it("carries the short-viewport scroll path on both size variants (260724-6j1v)", () => {
-    // Tall dialogs (the lg settings pane) must scroll inside short viewports
-    // instead of clipping off-screen: the panel caps its height and scrolls,
-    // and the backdrop container keeps padding so the panel never touches the
-    // viewport edges.
-    for (const size of ["sm", "lg"] as const) {
-      const { container, unmount } = render(
-        <Dialog title="Confirm" onClose={() => {}} size={size}>
-          <p>body</p>
-        </Dialog>,
-      );
-      const panel = screen.getByRole("dialog");
-      expect(panel.className).toContain("max-h-[calc(100vh-2rem)]");
-      expect(panel.className).toContain("overflow-y-auto");
-      expect((container.firstElementChild as HTMLElement).className).toContain("p-4");
-      unmount();
-    }
+    expect(panel.className).toContain("max-h-[calc(100vh-2rem)]");
+    expect(panel.className).toContain("overflow-y-auto");
+    expect((container.firstElementChild as HTMLElement).className).toContain("p-4");
   });
 
   it("renders the sheet variant as a 520px panel that bottom-docks below sm", () => {

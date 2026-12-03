@@ -93,11 +93,11 @@ describe("section layout", () => {
     expect(within(section).getByRole("button", { name: "+ New preset" })).toBeInTheDocument();
   });
 
-  it("stacks the list above the editor on a phone and goes two-column from 641px", async () => {
+  it("stacks the list above the editor on a phone and goes two-column from 720px", async () => {
     await renderPanel();
-    const grid = editor().parentElement!;
+    const grid = editor().parentElement!.parentElement!;
     expect(grid.className).toContain("grid-cols-1");
-    expect(grid.className).toContain("min-[641px]:grid-cols-[220px_minmax(0,1fr)]");
+    expect(grid.className).toContain("min-[720px]:grid-cols-[240px_minmax(0,1fr)]");
     expect(within(editor()).getByTestId("role-table-wrap").className).toContain("overflow-x-auto");
   });
 });
@@ -705,9 +705,8 @@ describe("delete confirm", () => {
 });
 
 describe("palette intents", () => {
-  it("an intent recorded before the section mounts opens the New form on mount", async () => {
-    requestPresetsIntent({ action: "new" });
-    await renderPanel();
+  it("the presets/new address opens the New form on mount", async () => {
+    await renderPanel(gigDoc(), { address: { tab: "agents", section: "presets", item: "new" } });
     expect(screen.getByText("New preset")).toBeInTheDocument();
     expect(nameInput()).toHaveFocus();
   });
@@ -726,10 +725,15 @@ describe("palette intents", () => {
     expect(await screen.findByText("Duplicate claude-codex as")).toBeInTheDocument();
   });
 
-  it("focuses the list, live, when the section is already open", async () => {
-    await renderPanel();
-    requestPresetsIntent({ action: "focus" });
-    expect(option("claude")).toHaveFocus();
+  it("a named address selects the editor and choosing another preset updates the address", async () => {
+    const onOpenAddress = vi.fn();
+    await renderPanel(gigDoc(), {
+      address: { tab: "agents", section: "presets", item: "night-shift" },
+      onOpenAddress,
+    });
+    expect(option("night-shift")).toHaveAttribute("aria-selected", "true");
+    choosePreset("claude-codex");
+    expect(onOpenAddress).toHaveBeenCalledWith({ tab: "agents", section: "presets", item: "claude-codex" });
   });
 
   it("ignores an intent naming a preset that is not listed", async () => {

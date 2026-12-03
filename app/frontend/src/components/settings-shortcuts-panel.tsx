@@ -611,7 +611,7 @@ export function SettingsShortcutsPanel({
     // drops the repeated label so the pair reads as one action.
     const isAlias = b.aliasOf != null;
     return (
-      <div key={b.actionId} data-actionid={b.actionId}>
+      <div key={b.actionId} data-actionid={b.actionId} data-settings-anchor={b.actionId}>
         <div className="group flex items-center gap-2.5 px-2 py-1.5 rounded hover:bg-bg-inset/70">
           <span
             className={`w-1.5 h-1.5 rounded-full flex-none ${modified ? "bg-accent" : "bg-transparent"}`}
@@ -889,7 +889,7 @@ export function SettingsShortcutsPanel({
                 riffPresetNames != null &&
                 !riffPresetNames.includes(m.target.riff_preset);
               return (
-                <div key={m.actionId} data-actionid={m.actionId}>
+                <div key={m.actionId} data-actionid={m.actionId} data-settings-anchor={m.actionId}>
                   <div className="group flex items-center gap-2.5 px-2 py-1.5 rounded hover:bg-bg-inset/70">
                     <span className="w-1.5 h-1.5 rounded-full flex-none bg-transparent" />
                     <span className="flex-1 min-w-0 truncate">{m.label}</span>

@@ -6,6 +6,7 @@ import { INPUT_COARSE, INPUT_FOCUS } from "@/components/controls";
 import { LogoSpinner } from "@/components/logo-spinner";
 import { finalizeSafeName, toSafeWorktreeName } from "@/lib/names";
 import { NO_AGENT_PRESET, rememberRepoAgentPresets } from "@/lib/agent-presets";
+import { useSettingsDialog } from "@/contexts/settings-dialog-context";
 
 type SpawnAgentDialogProps = {
   /** The target tmux server — the server that OWNS the target session. Supplied
@@ -64,6 +65,7 @@ function presetOptionLabel(p: FabAgentPreset): string {
  * per-step events (intake assumption / plan A-9).
  */
 export function SpawnAgentDialog({ server, session, onSpawned, onClose }: SpawnAgentDialogProps) {
+  const { openSettings } = useSettingsDialog();
   const [task, setTask] = useState("");
   const [riffPreset, setRiffPreset] = useState("");
   const [riffPresets, setRiffPresets] = useState<RiffPreset[]>([]);
@@ -299,7 +301,24 @@ export function SpawnAgentDialog({ server, session, onSpawned, onClose }: SpawnA
       {/* Agent preset — hidden when no presets are listed (gig missing / failure). */}
       {agentPresets && (
         <div className="mb-3">
-          <p className="text-xs text-text-secondary mb-1.5">Agent preset:</p>
+          <div className="mb-1.5 flex items-center gap-2">
+            <p className="text-xs text-text-secondary">Agent preset:</p>
+            <button
+              type="button"
+              onClick={() => {
+                const name = agentPreset && agentPreset !== NO_AGENT_PRESET
+                  ? agentPreset
+                  : agentPresetInherited?.name;
+                onClose();
+                openSettings(name
+                  ? { tab: "agents", section: "presets", item: name }
+                  : { tab: "agents", section: "presets" });
+              }}
+              className="ml-auto text-[11px] text-accent hover:underline"
+            >
+              Edit presets
+            </button>
+          </div>
           <select
             value={agentPreset}
             onChange={(e) => setAgentPreset(e.target.value)}

@@ -103,16 +103,18 @@ export function PreferenceRow({
   sublabel,
   meta,
   htmlFor,
+  anchor,
   children,
 }: {
   label: string;
   sublabel?: string;
   meta?: string;
   htmlFor?: string;
+  anchor?: string;
   children: React.ReactNode;
 }) {
   return (
-    <div className="grid grid-cols-1 min-[480px]:grid-cols-[190px_1fr] gap-x-6 gap-y-1.5 py-2.5 items-start">
+    <div data-settings-anchor={anchor} className="grid grid-cols-1 min-[480px]:grid-cols-[190px_1fr] gap-x-6 gap-y-1.5 py-2.5 items-start">
       <div className="min-[480px]:pt-1">
         {htmlFor ? (
           <label htmlFor={htmlFor} className="block text-xs text-text-primary">

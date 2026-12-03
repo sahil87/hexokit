@@ -5,6 +5,7 @@ import { useTheme } from "@/contexts/theme-context";
 import { useOccludes } from "@/hooks/use-occludes";
 import { usePopoverDismiss } from "@/hooks/use-popover-dismiss";
 import { useShellServers } from "@/hooks/use-shell-servers";
+import { useSettingsDialog } from "@/contexts/settings-dialog-context";
 import { hostCellClashMessage, hostCellValue, resolveHostColor, usedShellHostCells } from "@/lib/host-colors";
 import { isShell } from "@/lib/shell";
 import { deriveUIColors } from "@/themes";
@@ -33,6 +34,7 @@ export function HostSwatchPopover({
   dismissIgnoreSelector?: string;
 }) {
   useOccludes("transient", true);
+  const { openSettings } = useSettingsDialog();
   const { theme } = useTheme();
   const shellServers = useShellServers();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -80,6 +82,18 @@ export function HostSwatchPopover({
         </p>
       )}
       {children}
+      <div className="mt-1 border-t border-border pt-1">
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+            openSettings({ tab: "appearance", section: "host-color" });
+          }}
+          className="w-full px-1 py-1 text-left text-[11px] text-text-secondary hover:text-text-primary coarse:min-h-[28px]"
+        >
+          More in Settings
+        </button>
+      </div>
     </div>
   );
 }

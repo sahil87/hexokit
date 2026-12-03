@@ -31,6 +31,7 @@ import {
   validateTerminalSearch,
   windowIdToUrlSegment,
 } from "@/lib/router-url";
+import { validateAppLayoutSearch } from "@/lib/settings-address";
 
 export { urlSegmentToWindowId, validateTerminalSearch, windowIdToUrlSegment };
 
@@ -73,6 +74,7 @@ const appLayoutRoute = createRoute({
   id: "app-layout",
   component: AppLayout,
   notFoundComponent: NotFoundPage,
+  validateSearch: validateAppLayoutSearch,
 });
 
 const indexRoute = createRoute({

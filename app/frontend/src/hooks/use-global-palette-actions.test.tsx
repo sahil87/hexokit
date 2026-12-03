@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, cleanup, act, waitFor } from "@testing-library/react";
+import { useState } from "react";
 import { useGlobalPaletteActions } from "./use-global-palette-actions";
 import { CommandPalette, type PaletteAction } from "@/components/command-palette";
 import { ChromeProvider } from "@/contexts/chrome-context";
@@ -24,11 +25,18 @@ let mockMatches: Array<{ params: Record<string, string> }> = [{ params: {} }];
 const mockNavigate = vi.fn();
 const mockBack = vi.fn();
 const mockForward = vi.fn();
+let mockSearch: Record<string, unknown> = {};
+let mockSetSearch: ((next: Record<string, unknown>) => void) | undefined;
 
 vi.mock("@tanstack/react-router", () => ({
   useMatches: () => mockMatches,
   useNavigate: () => mockNavigate,
   useRouter: () => ({ history: { back: () => mockBack(), forward: () => mockForward() } }),
+  useSearch: () => {
+    const [search, setSearch] = useState(mockSearch);
+    mockSetSearch = setSearch;
+    return search;
+  },
 }));
 
 // The cron entry actions fetch the current server's entries (wuiu R14) —
@@ -56,10 +64,6 @@ vi.mock("@/lib/clipboard", () => ({
 }));
 import { copyToClipboard } from "@/lib/clipboard";
 
-// Focusing the dropdown is a DOM wait on the panel's own fetch; the entry's only
-// contract here is that it asks for it.
-vi.mock("@/lib/agent-preset-focus", () => ({ focusAgentPresetSelect: vi.fn() }));
-import { focusAgentPresetSelect } from "@/lib/agent-preset-focus";
 import { resetPresetsIntent, takePresetsIntent } from "@/lib/agent-presets-intent";
 import { resetAgentPresetCache } from "@/lib/agent-presets";
 
@@ -76,6 +80,7 @@ const SETTINGS_PRESET_IDS = [
   "settings-agent-preset",
   "settings-agent-presets",
   "settings-new-agent-preset",
+  "settings-edit-agent-preset",
   "settings-duplicate-agent-preset",
   "settings-rename-agent-preset",
   "settings-delete-agent-preset",
@@ -144,8 +149,17 @@ describe("useGlobalPaletteActions", () => {
   beforeEach(() => {
     mockMatches = [{ params: {} }];
     mockNavigate.mockReset();
+    mockNavigate.mockImplementation((options: {
+      search: Record<string, unknown> | ((previous: Record<string, unknown>) => Record<string, unknown>);
+    }) => {
+      const next = typeof options.search === "function" ? options.search(mockSearch) : options.search;
+      mockSearch = next;
+      mockSetSearch?.(mockSearch);
+    });
     mockBack.mockReset();
     mockForward.mockReset();
+    mockSearch = {};
+    mockSetSearch = undefined;
     captured = [];
     localStorage.clear();
     resetAgentPresetCache();
@@ -184,6 +198,7 @@ describe("useGlobalPaletteActions", () => {
       "settings-agent-preset",
       "settings-agent-presets",
       "settings-new-agent-preset",
+      "settings-edit-agent-preset",
       "settings-duplicate-agent-preset",
       "settings-rename-agent-preset",
       "settings-delete-agent-preset",
@@ -272,15 +287,14 @@ describe("useGlobalPaletteActions", () => {
     for (const id of SETTINGS_PRESET_IDS) expect(ids()).not.toContain(id);
   });
 
-  it("Settings: Agent preset… opens the Agents tab and focuses the dropdown (id settings-agent-preset)", async () => {
-    vi.mocked(focusAgentPresetSelect).mockClear();
+  it("Settings: Agent preset… opens the machine-default address", async () => {
     renderHook();
     await waitFor(() => expect(ids()).toContain("settings-agent-preset"));
     const entry = captured.find((a) => a.id === "settings-agent-preset");
     expect(entry?.label).toBe("Settings: Agent preset…");
     act(() => entry?.onSelect());
     expect(dialogState).toEqual({ isOpen: true, activeTab: "agents" });
-    expect(focusAgentPresetSelect).toHaveBeenCalledTimes(1);
+    expect(mockSearch).toEqual({ settings: "agents/default" });
   });
 
   it("the Presets entries open the Agents tab and record what the section should open", async () => {
@@ -291,11 +305,13 @@ describe("useGlobalPaletteActions", () => {
     expect(entry("settings-agent-presets")?.label).toBe("Settings: Agent presets");
     act(() => entry("settings-agent-presets")?.onSelect());
     expect(dialogState).toEqual({ isOpen: true, activeTab: "agents" });
-    expect(takePresetsIntent()).toEqual({ action: "focus" });
+    expect(takePresetsIntent()).toBeNull();
+    expect(mockSearch).toEqual({ settings: "agents/presets" });
 
     expect(entry("settings-new-agent-preset")?.label).toBe("Settings: New agent preset…");
     act(() => entry("settings-new-agent-preset")?.onSelect());
-    expect(takePresetsIntent()).toEqual({ action: "new" });
+    expect(takePresetsIntent()).toBeNull();
+    expect(mockSearch).toEqual({ settings: "agents/presets/new" });
   });
 
   it("Settings: All deep-links the All settings tab (id settings-all)", () => {
@@ -390,9 +406,9 @@ describe("useGlobalPaletteActions", () => {
     await waitFor(() => expect(postSettings).toHaveBeenCalledWith({ "openai_mcp.enabled": false }));
   });
 
-  it("lists no ChatGPT connector rows before the first status event", () => {
+  it("lists only OpenAI MCP: Settings before the first status event", () => {
     renderHook();
-    expect(ids().filter((id) => id.startsWith("openai-mcp-"))).toEqual([]);
+    expect(ids().filter((id) => id.startsWith("openai-mcp-"))).toEqual(["openai-mcp-settings"]);
   });
 
   it("registers Copy: MCP Endpoint on every route, copying the page origin + /mcp", async () => {

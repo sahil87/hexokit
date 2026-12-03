@@ -42,7 +42,7 @@ export function DaemonAutostartRow() {
   const autostart = useDaemonAutostart();
   if (!autostart) return null;
   return (
-    <PreferenceRow label="Daemon autostart" sublabel={autostartSublabel(autostart.status?.platform)}>
+    <PreferenceRow label="Daemon autostart" sublabel={autostartSublabel(autostart.status?.platform)} anchor="autostart">
       <div data-testid="settings-daemon-autostart" className="flex flex-col gap-1.5 min-[480px]:pt-0.5">
         <p data-testid="settings-daemon-autostart-state" className="text-xs text-text-primary break-words pt-1">
           {autostartValue(autostart)}

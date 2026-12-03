@@ -1,6 +1,9 @@
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useMatches } from "@tanstack/react-router";
-import { Dialog } from "@/components/dialog";
+import { useFocusTrap } from "@/hooks/use-focus-trap";
+import { useSettingsAnchor } from "@/hooks/use-settings-anchor";
+import { useOccludes } from "@/hooks/use-occludes";
+import { count as overlayCount, subscribe as subscribeOverlayPresence } from "@/lib/overlay-presence";
 import { Tip, TipGroup } from "@/components/tip";
 import { HostColorControl } from "@/components/settings-host-color";
 import { SettingsStripPrefs } from "@/components/settings-strip-prefs";
@@ -10,6 +13,7 @@ import {
   type MacroPaletteTarget,
 } from "@/components/settings-shortcuts-panel";
 import { useSettingsDialog, type SettingsTab } from "@/contexts/settings-dialog-context";
+import { SETTINGS_TABS } from "@/lib/settings-address";
 import { useGuiOffRequest } from "@/contexts/gui-off-context";
 import { useInstanceName } from "@/contexts/instance-name-context";
 import { useSessionContext } from "@/contexts/session-context";
@@ -54,10 +58,9 @@ import { OpenAIMCPSettingsRows } from "@/components/settings-openai-mcp";
  * Appearance mix This host / This app / This device). The tab list is ONE
  * `role="tablist"` markup with roving-tabindex arrow-key nav: a vertical left
  * rail at ≥480px, a horizontal scrollable strip under the title below (the
- * `min-[480px]:` variant — ONE code path, no mobile fork). The dialog rides
- * the fixed-height `size="xl"` Dialog variant so the rail never jumps between
- * the short General tab and the tall Shortcuts tab; each tab panel owns its
- * own internal scroll.
+ * `min-[480px]:` variant — ONE code path, no mobile fork). The stage-filling
+ * absolute overlay keeps the rail stable between short and tall panels;
+ * each tab panel owns its own internal scroll.
  *
  * Controls REUSE the existing models rather than rebuilding them: the host
  * color picker shares the HOST-panel's Host color hue set and descriptor model, the theme pair
@@ -88,6 +91,7 @@ function TextSetting({
   value,
   placeholder,
   hint,
+  anchor,
   commit,
 }: {
   id: string;
@@ -95,12 +99,13 @@ function TextSetting({
   value: string;
   placeholder: string;
   hint?: string;
+  anchor?: string;
   commit: (trimmed: string) => Promise<void>;
 }) {
   const { draft, error, handleCommit, onChange, onKeyDown } = useTextSettingDraft(value, commit);
 
   return (
-    <PreferenceRow label={label} sublabel={hint} htmlFor={id}>
+    <PreferenceRow label={label} sublabel={hint} htmlFor={id} anchor={anchor}>
       <input
         id={id}
         type="text"
@@ -141,7 +146,7 @@ function ThemePairControl() {
   );
 
   return (
-    <PreferenceRow label="Theme" sublabel="Mode plus the theme each mode resolves to">
+    <PreferenceRow label="Theme" sublabel="Mode plus the theme each mode resolves to" anchor="theme">
       <div className="flex gap-1.5 mb-2" role="group" aria-label="Theme mode">
         {modeButton("system", "System", () => setTheme("system"))}
         {modeButton("light", "Light", () => setTheme(themeLight))}
@@ -178,6 +183,7 @@ function QuakeOpacityControl() {
       label="Quake terminal opacity"
       sublabel="Desktop quake terminal background; 100% turns off the blur"
       htmlFor="settings-quake-opacity"
+      anchor="quake"
     >
       <div className="flex items-center gap-2">
         <input
@@ -209,6 +215,7 @@ function TerminalFontControl() {
     <PreferenceRow
       label="Terminal font size"
       sublabel={`${TERMINAL_FONT_BOUNDS.min}–${TERMINAL_FONT_BOUNDS.max}px, stored in this browser only`}
+      anchor="terminal-font"
     >
       <div className="flex items-center gap-1.5">
         <Tip label="Decrease terminal font">
@@ -267,6 +274,7 @@ function NotificationsControl() {
     <PreferenceRow
       label="Notifications"
       sublabel={shell ? "OS notifications from this app" : "Web Push to this browser"}
+      anchor="notifications"
     >
       {state === "unsupported" && !shell ? (
         // Push needs a secure context + service-worker support. The bell chip
@@ -329,13 +337,13 @@ function NotificationsControl() {
   );
 }
 
-const SETTINGS_TABS: { id: SettingsTab; label: string }[] = [
-  { id: "general", label: "General" },
-  { id: "appearance", label: "Appearance" },
-  { id: "agents", label: "Agents" },
-  { id: "shortcuts", label: "Shortcuts" },
-  { id: "all", label: "All settings" },
-];
+const SETTINGS_TAB_LABELS: Record<SettingsTab, string> = {
+  general: "General",
+  appearance: "Appearance",
+  agents: "Agents",
+  shortcuts: "Shortcuts",
+  all: "All settings",
+};
 
 /** The tab rail (260818-bncw) — ONE `role="tablist"` markup: a vertical left
  *  rail at ≥480px, a horizontal scrollable strip under the dialog title below
@@ -360,10 +368,10 @@ function SettingsTabList({
           : 0;
     if (delta === 0) return;
     e.preventDefault();
-    const idx = SETTINGS_TABS.findIndex((t) => t.id === activeTab);
+    const idx = SETTINGS_TABS.findIndex((tab) => tab === activeTab);
     const next = SETTINGS_TABS[(idx + delta + SETTINGS_TABS.length) % SETTINGS_TABS.length];
-    onSelect(next.id);
-    tabRefs.current[next.id]?.focus();
+    onSelect(next);
+    tabRefs.current[next]?.focus();
   };
 
   return (
@@ -371,30 +379,30 @@ function SettingsTabList({
       role="tablist"
       aria-label="Settings sections"
       onKeyDown={onKeyDown}
-      className="flex gap-1 overflow-x-auto border-b border-border pb-2 min-[480px]:flex-col min-[480px]:w-32 min-[480px]:shrink-0 min-[480px]:overflow-visible min-[480px]:border-b-0 min-[480px]:border-r min-[480px]:pb-0 min-[480px]:pr-3"
+      className="flex gap-1 overflow-x-auto border-b border-border pb-2 min-[480px]:flex-col min-[480px]:w-[200px] min-[480px]:shrink-0 min-[480px]:overflow-visible min-[480px]:border-b-0 min-[480px]:border-r min-[480px]:pb-0 min-[480px]:pr-3"
     >
-      {SETTINGS_TABS.map((t) => {
-        const active = t.id === activeTab;
+      {SETTINGS_TABS.map((tab) => {
+        const active = tab === activeTab;
         return (
           <button
-            key={t.id}
+            key={tab}
             ref={(el) => {
-              tabRefs.current[t.id] = el;
+              tabRefs.current[tab] = el;
             }}
             type="button"
             role="tab"
-            id={`settings-tab-${t.id}`}
+            id={`settings-tab-${tab}`}
             aria-selected={active}
-            aria-controls={`settings-panel-${t.id}`}
+            aria-controls={`settings-panel-${tab}`}
             tabIndex={active ? 0 : -1}
-            onClick={() => onSelect(t.id)}
+            onClick={() => onSelect(tab)}
             className={`text-left whitespace-nowrap text-xs px-2.5 py-1.5 rounded transition-colors ${
               active
                 ? "bg-accent-green/15 text-text-primary"
                 : "text-text-secondary hover:text-text-primary hover:bg-bg-inset/70"
             }`}
           >
-            {t.label}
+            {SETTINGS_TAB_LABELS[tab]}
           </button>
         );
       })}
@@ -412,8 +420,30 @@ export function SettingsDialog() {
  *  registry list behind every settings row, the Shortcuts tab's riff presets)
  *  run on mount without any reopen-staleness bookkeeping. */
 function SettingsDialogBody({ onClose }: { onClose: () => void }) {
-  const { activeTab, setActiveTab } = useSettingsDialog();
+  const { activeTab, address, setActiveTab } = useSettingsDialog();
   const { hostname, instanceName } = useInstanceName();
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const restoreFocusRef = useRef<HTMLElement | null>(null);
+  const higherModalOpen = useSyncExternalStore(
+    subscribeOverlayPresence,
+    () => overlayCount("modal") > 1,
+    () => false,
+  );
+
+  useOccludes("modal", true);
+  useFocusTrap(overlayRef, !higherModalOpen, onClose);
+  useSettingsAnchor(address, overlayRef);
+
+  useEffect(() => {
+    restoreFocusRef.current = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
+    return () => {
+      const origin = restoreFocusRef.current;
+      if (origin?.isConnected) origin.focus();
+      else document.querySelector<HTMLElement>(".xterm textarea")?.focus();
+    };
+  }, []);
 
   // The ONE registry seam: every settings row in every tab (curated and
   // All-settings table alike) reads/writes through it, so two presentations
@@ -422,40 +452,59 @@ function SettingsDialogBody({ onClose }: { onClose: () => void }) {
   const registry = useSettingsRegistry({ requestGuiOff: useGuiOffRequest()?.request });
 
   return (
-    <Dialog title="Settings" onClose={onClose} size="xl">
+    <div
+      ref={overlayRef}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="settings-title"
+      className="absolute inset-0 z-30 flex flex-col bg-bg-primary text-[11px]"
+    >
+      <div className="flex shrink-0 items-center border-b border-border px-3 py-2.5">
+        <h2 id="settings-title" className="text-xs font-medium">Settings</h2>
+        <button
+          type="button"
+          aria-label="Close settings"
+          onClick={onClose}
+          className={`ml-auto ${controlClass({ variant: "icon" })}`}
+        >
+          ✕
+        </button>
+      </div>
       <TipGroup>
-        <div className="flex flex-col min-[480px]:flex-row gap-3 flex-1 min-h-0">
+        <div className="flex flex-1 min-h-0 flex-col gap-3 p-3 min-[480px]:flex-row">
           <SettingsTabList activeTab={activeTab} onSelect={setActiveTab} />
           {/* One stable tabpanel per tab so every tab's `aria-controls` target
               exists; inactive panels are `hidden`, content stays mount-gated. */}
-          {SETTINGS_TABS.map((t) => {
-            const active = t.id === activeTab;
+          {SETTINGS_TABS.map((tab) => {
+            const active = tab === activeTab;
             return (
               <div
-                key={t.id}
+                key={tab}
                 role="tabpanel"
-                id={`settings-panel-${t.id}`}
-                aria-labelledby={`settings-tab-${t.id}`}
+                id={`settings-panel-${tab}`}
+                aria-labelledby={`settings-tab-${tab}`}
                 hidden={!active}
                 className="flex-1 min-w-0 min-h-0 overflow-y-auto"
               >
-                {active && t.id === "general" && (
-                  <GeneralPanel
-                    hostname={hostname}
-                    instanceName={instanceName}
-                    registry={registry}
-                  />
-                )}
-                {active && t.id === "appearance" && <AppearancePanel />}
-                {active && t.id === "agents" && <AgentsTabPanel />}
-                {active && t.id === "all" && <SettingsAllPanel registry={registry} />}
-                {active && t.id === "shortcuts" && <ShortcutsTabPanel />}
+                <div className={tab === "general" || tab === "appearance" ? "max-w-3xl" : undefined}>
+                  {active && tab === "general" && (
+                    <GeneralPanel
+                      hostname={hostname}
+                      instanceName={instanceName}
+                      registry={registry}
+                    />
+                  )}
+                  {active && tab === "appearance" && <AppearancePanel />}
+                  {active && tab === "agents" && <AgentsTabPanel />}
+                  {active && tab === "all" && <SettingsAllPanel registry={registry} initialQuery={address.section} />}
+                  {active && tab === "shortcuts" && <ShortcutsTabPanel />}
+                </div>
               </div>
             );
           })}
         </div>
       </TipGroup>
-    </Dialog>
+    </div>
   );
 }
 
@@ -467,6 +516,7 @@ function McpEndpointRow() {
     <PreferenceRow
       label="MCP endpoint"
       sublabel="For MCP clients on your tailnet (Claude Code). Claude Desktop uses ssh <host> rk mcp instead."
+      anchor="mcp"
     >
       <div className="flex items-start gap-2 min-[480px]:pt-0.5">
         <code data-testid="settings-mcp-endpoint" className="min-w-0 break-all text-xs text-text-primary pt-1">
@@ -503,6 +553,7 @@ function GeneralPanel({
             value={instanceName ?? ""}
             placeholder={hostname || "hostname"}
             hint="Display name for this instance; empty uses the hostname"
+            anchor="instance-name"
             commit={(trimmed) => registry.commitSetting("instance_name", trimmed === "" ? null : trimmed)}
           />
           <TextSetting
@@ -511,6 +562,7 @@ function GeneralPanel({
             value={sshHost}
             placeholder="alias or user@host"
             hint="Used verbatim in editor deeplinks; empty derives user@hostname"
+            anchor="ssh-host"
             commit={(trimmed) => registry.commitSetting("ssh_host", trimmed === "" ? null : trimmed)}
           />
           <McpEndpointRow />
@@ -532,6 +584,7 @@ function GeneralPanel({
             label="Easter eggs"
             sublabel={easterEggsEntry?.description}
             htmlFor="settings-easter-eggs"
+            anchor="easter-eggs"
           >
             {/* `!== false` reads ON before the fetch resolves and when the key
                 is absent — the registry default is on. */}
@@ -583,7 +636,8 @@ function AppearancePanel() {
  *  read. */
 function AgentsTabPanel() {
   const { servers, sessionsByServer } = useSessionContext();
-  return <SettingsAgentsPanel servers={servers} sessionsByServer={sessionsByServer} />;
+  const { address, openSettings } = useSettingsDialog();
+  return <SettingsAgentsPanel servers={servers} sessionsByServer={sessionsByServer} address={address} onOpenAddress={openSettings} />;
 }
 
 /** The Shortcuts tab — the retired shortcuts-overlay's body plus the per-open

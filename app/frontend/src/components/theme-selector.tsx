@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { useTheme, useThemeActions } from "@/contexts/theme-context";
 import { useOccludes } from "@/hooks/use-occludes";
 import { ThemePickerList } from "@/components/theme-picker-list";
+import { useSettingsDialog } from "@/contexts/settings-dialog-context";
 import type { Theme } from "@/themes";
 
 /**
@@ -13,6 +14,7 @@ import type { Theme } from "@/themes";
  */
 export function ThemeSelector() {
   const [open, setOpen] = useState(false);
+  const { openSettings } = useSettingsDialog();
   useOccludes("modal", open);
 
   const { theme: currentTheme } = useTheme();
@@ -69,6 +71,18 @@ export function ThemeSelector() {
           onConfirm={handleConfirm}
           onEscape={() => setOpen(false)}
         />
+        <div className="border-t border-border px-2 py-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              handleCancel();
+              openSettings({ tab: "appearance", section: "theme" });
+            }}
+            className="text-xs text-accent hover:underline"
+          >
+            Theme settings
+          </button>
+        </div>
       </div>
     </div>
   );

@@ -38,6 +38,7 @@ export function OpenAIMCPSettingsRows({ registry }: { registry: OpenAIMCPRegistr
           "Lets ChatGPT call the daemon's MCP tools through OpenAI's Secure MCP Tunnel. Every tool is reachable, including ones that type into agents."
         }
         htmlFor="settings-openai-mcp-enabled"
+        anchor="openai-mcp"
       >
         <BoolToggle
           id="settings-openai-mcp-enabled"

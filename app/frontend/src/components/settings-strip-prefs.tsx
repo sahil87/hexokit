@@ -154,6 +154,7 @@ export function SettingsStripPrefs() {
           label="Host strip effect"
           sublabel="How the titlebar lights up for the active host."
           meta="strip.effect"
+          anchor="strip"
         >
           <div
             role="group"

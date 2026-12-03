@@ -309,6 +309,7 @@ function RegistryRow({ entry, registry }: { entry: SettingsEntry; registry: Sett
   return (
     <div
       data-testid={`setting-row-${entry.key}`}
+      data-settings-anchor={entry.key}
       className="grid grid-cols-1 min-[480px]:grid-cols-[190px_1fr] gap-x-6 gap-y-1.5 py-2 items-start"
     >
       <div className="min-[480px]:pt-1 flex items-start gap-2">
@@ -389,8 +390,12 @@ function ConfigYamlFooter() {
   );
 }
 
-export function SettingsAllPanel({ registry }: { registry: SettingsRegistry }) {
-  const [query, setQuery] = useState("");
+export function SettingsAllPanel({ registry, initialQuery }: { registry: SettingsRegistry; initialQuery?: string }) {
+  const [query, setQuery] = useState(initialQuery ?? "");
+
+  useEffect(() => {
+    if (initialQuery !== undefined) setQuery(initialQuery);
+  }, [initialQuery]);
 
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase();

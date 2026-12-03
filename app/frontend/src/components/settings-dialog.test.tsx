@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup, waitFor, fireEvent, within } from "@testing-library/react";
-import { useEffect, useState, createContext } from "react";
+import { useEffect, useState, createContext, useRef } from "react";
 import { ThemeProvider } from "@/contexts/theme-context";
 import { ToastProvider } from "@/components/toast";
 import { ChromeProvider } from "@/contexts/chrome-context";
@@ -8,6 +8,7 @@ import { InstanceAccentValueProvider, type InstanceAccent } from "@/contexts/ins
 import { InstanceNameValueProvider, type InstanceName } from "@/contexts/instance-name-context";
 import { SettingsDialogProvider, useSettingsDialog } from "@/contexts/settings-dialog-context";
 import { hostColorCell } from "@/lib/host-colors";
+import { _resetForTests as resetOverlayPresence } from "@/lib/overlay-presence";
 import { SettingsDialog } from "./settings-dialog";
 
 // Mock the API client module so no real HTTP calls happen in tests. Includes
@@ -50,8 +51,18 @@ vi.mock("@/contexts/session-context", () => ({
   useCurrentServerFromRoute: () => null,
   useOpenAIMCP: () => null,
 }));
+let mockSearch: Record<string, unknown> = {};
+let mockSetSearch: ((next: Record<string, unknown>) => void) | undefined;
+const mockNavigate = vi.fn();
+
 vi.mock("@tanstack/react-router", () => ({
   useMatches: () => [],
+  useNavigate: () => mockNavigate,
+  useSearch: () => {
+    const [search, setSearch] = useState(mockSearch);
+    mockSetSearch = setSearch;
+    return search;
+  },
 }));
 vi.mock("@/contexts/palette-actions-context", () => ({
   usePaletteActions: () => [],
@@ -213,7 +224,10 @@ function allSettingsFixture(): SettingsEntry[] {
 /** Opens the dialog on mount (the palette/gear stand-in). `tab` deep-links. */
 function OpenOnMount({ tab }: { tab?: "general" | "appearance" | "agents" | "all" | "shortcuts" }) {
   const { openSettings } = useSettingsDialog();
+  const openedRef = useRef(false);
   useEffect(() => {
+    if (openedRef.current) return;
+    openedRef.current = true;
     openSettings(tab);
   }, [openSettings, tab]);
   return null;
@@ -285,6 +299,17 @@ function renderDialogLiveName(tab?: "general" | "appearance" | "agents" | "all" 
 
 beforeEach(() => {
   delete window.runkitShell;
+  resetOverlayPresence();
+  mockSearch = {};
+  mockSetSearch = undefined;
+  mockNavigate.mockReset();
+  mockNavigate.mockImplementation((options: {
+    search: Record<string, unknown> | ((previous: Record<string, unknown>) => Record<string, unknown>);
+  }) => {
+    const next = typeof options.search === "function" ? options.search(mockSearch) : options.search;
+    mockSearch = next;
+    mockSetSearch?.(mockSearch);
+  });
   localStorage.clear();
   // Belt-and-braces: the theme context's storage keys must never leak between
   // tests (a stored named-theme preference changes what the real provider
@@ -798,12 +823,11 @@ describe("SettingsDialog", () => {
     });
   });
 
-  it("uses the xl dialog variant (fixed height, max-w-4xl) with the 190px/1fr preference-row grid (260724-6j1v)", () => {
+  it("uses a stage-filling absolute overlay with the 190px/1fr preference-row grid", () => {
     renderDialog();
-    // Tabbed preference pane: the shared Dialog's xl width variant.
     const panel = screen.getByRole("dialog", { name: "Settings" });
-    expect(panel.className).toContain("max-w-4xl");
-    expect(panel.className).toContain("h-[min(40rem,calc(100vh-2rem))]");
+    expect(panel.className).toContain("absolute inset-0 z-30");
+    expect(panel.className).not.toContain("max-w-sm");
     // Each setting is a preference row — a two-column grid at ≥480px that
     // collapses to one column below (single markup path).
     const input = screen.getByLabelText("Instance name");

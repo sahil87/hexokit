@@ -9,7 +9,7 @@ import {
   type GigPresetsDocument,
   type ServerInfo,
 } from "@/api/client";
-import { AGENT_PRESET_SELECT_ID } from "@/lib/agent-preset-focus";
+import { AGENT_PRESET_SELECT_ID, type SettingsAddress, type SettingsAddressInput } from "@/lib/settings-address";
 import { invalidateMachineAgentPresets } from "@/lib/agent-presets";
 import { controlClass } from "@/components/control";
 import { INPUT_FOCUS } from "@/components/controls";
@@ -394,6 +394,7 @@ function UsePresetSection({ doc, runOp }: { doc: GigDocument; runOp: RunOp }) {
       title="Use a preset"
       job="Pick which preset this machine uses. Nothing here changes what a preset contains."
       testId="use-preset-section"
+      anchor="default"
     >
       <MachineDefaultRow doc={doc} run={(name) => void run(name)} error={error} busy={busy} />
       <p className="text-[10px] text-text-secondary leading-relaxed">
@@ -423,7 +424,7 @@ function DispatchSection({ state, write }: { state: FabState; write: Write }) {
     return null;
   })();
   return (
-    <SettingsSection title="Dispatch" job="How worker stages are launched." testId="dispatch-section">
+    <SettingsSection title="Dispatch" job="How worker stages are launched." testId="dispatch-section" anchor="dispatch">
       {body}
     </SettingsSection>
   );
@@ -468,9 +469,13 @@ const NO_SESSIONS: ReadonlyMap<string, readonly ProjectSession[]> = new Map();
 export function SettingsAgentsPanel({
   servers = NO_SERVERS,
   sessionsByServer = NO_SESSIONS,
+  address,
+  onOpenAddress,
 }: {
   servers?: readonly ServerInfo[];
   sessionsByServer?: ReadonlyMap<string, readonly ProjectSession[]>;
+  address?: SettingsAddress;
+  onOpenAddress?: (input: SettingsAddressInput) => void;
 }) {
   const [gig, setGig] = useState<GigState>({ status: "loading" });
   const [fab, setFab] = useState<FabState>({ status: "loading" });
@@ -578,7 +583,7 @@ export function SettingsAgentsPanel({
     <>
       <ScopeHeading label="Agents" hint={GIG_CONFIG_HINT} />
       <div className="flex flex-col gap-3 mt-2">
-        <GigSections gig={gig} runOp={runGigOp} warnings={gigWarnings} context={{ servers, sessionsByServer }} />
+        <GigSections gig={gig} runOp={runGigOp} warnings={gigWarnings} context={{ servers, sessionsByServer }} address={address} onOpenAddress={onOpenAddress} />
         <DispatchSection state={fab} write={write} />
       </div>
       {fabWarnings.length > 0 && (
@@ -597,11 +602,15 @@ function GigSections({
   runOp,
   warnings,
   context,
+  address,
+  onOpenAddress,
 }: {
   gig: Exclude<GigState, { status: "loading" }>;
   runOp: RunOp;
   warnings: string[];
   context: Context;
+  address?: SettingsAddress;
+  onOpenAddress?: (input: SettingsAddressInput) => void;
 }) {
   if (gig.status === "error") {
     return (
@@ -620,7 +629,7 @@ function GigSections({
   return (
     <>
       <UsePresetSection doc={gig.doc} runOp={runOp} />
-      <PresetsSection doc={gig.doc} revision={gig.revision} runOp={runOp} {...context} />
+      <PresetsSection doc={gig.doc} revision={gig.revision} runOp={runOp} {...context} address={address} onOpenAddress={onOpenAddress} />
       {warnings.length > 0 && (
         <div data-testid="gig-warnings" role="status" className="text-[10px] text-signal-yellow space-y-0.5">
           {warnings.map((w) => (

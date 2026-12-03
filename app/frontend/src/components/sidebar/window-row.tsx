@@ -413,6 +413,7 @@ function WindowRowInner({
             workspace={workspaceAgentPreset}
             server={server}
             session={session}
+            onManage={close}
           />
         }
         agentPresetRows={

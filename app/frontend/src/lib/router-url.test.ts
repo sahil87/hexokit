@@ -156,3 +156,16 @@ describe("validateTerminalSearch (?tab= drop)", () => {
     expect(validateTerminalSearch({ tab: 1 }).tab).toBeUndefined();
   });
 });
+
+describe("validateTerminalSearch (?settings= pass-through)", () => {
+  it("preserves the settings deep address alongside terminal search keys", () => {
+    expect(validateTerminalSearch({ tab: "tasks", settings: "agents/presets/one" })).toEqual({
+      tab: "tasks",
+      settings: "agents/presets/one",
+    });
+  });
+
+  it("drops a non-string settings value", () => {
+    expect(validateTerminalSearch({ settings: 4 }).settings).toBeUndefined();
+  });
+});

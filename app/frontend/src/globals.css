@@ -3397,3 +3397,24 @@ html.kb-open {
 :root[data-window-switch-direction="down"]::view-transition-new(terminal-surface) {
   animation: window-switch-new-down 180ms ease-out both;
 }
+
+.rk-settings-anchor-flash {
+  animation: rk-settings-anchor-flash 600ms ease-out both;
+}
+
+@keyframes rk-settings-anchor-flash {
+  0%, 35% {
+    background-color: color-mix(in srgb, var(--color-accent-green) 22%, transparent);
+    box-shadow: inset 3px 0 0 var(--color-accent-green);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: inset 0 0 0 transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rk-settings-anchor-flash {
+    animation: none;
+  }
+}

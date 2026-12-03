@@ -20,6 +20,7 @@ import {
   usageLabels,
 } from "@/lib/agent-presets-editor";
 import { onPresetsIntent, takePresetsIntent, type PresetsIntent } from "@/lib/agent-presets-intent";
+import type { SettingsAddress, SettingsAddressInput } from "@/lib/settings-address";
 import type { ProjectSession } from "@/types";
 
 /** The Presets section: the list of every machine-wide preset beside the editor
@@ -96,6 +97,7 @@ function PresetList({
             // Spoken as "<name> default shipped": the tags are separate spans.
             aria-label={[p.name, ...(p.name === machineDefault ? ["default"] : []), presetTag(p)].join(" ")}
             aria-selected={p.name === selected}
+            data-settings-focus={p.name === selected ? true : undefined}
             tabIndex={p.name === active ? 0 : -1}
             onClick={() => onSelect(p.name)}
             onKeyDown={(e) => {
@@ -128,6 +130,8 @@ export function PresetsSection({
   runOp,
   servers,
   sessionsByServer,
+  address,
+  onOpenAddress,
 }: {
   doc: GigDocument;
   /** Changes whenever the panel shows a new gig document. */
@@ -135,12 +139,15 @@ export function PresetsSection({
   runOp: RunOp;
   servers: readonly ServerInfo[];
   sessionsByServer: ReadonlyMap<string, readonly ProjectSession[]>;
+  address?: SettingsAddress;
+  onOpenAddress?: (input: SettingsAddressInput) => void;
 }) {
   const [selected, setSelected] = useState("");
   const [form, setForm] = useState<FormState>(null);
   const [deleting, setDeleting] = useState(false);
   const sectionRef = useRef<HTMLElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
+  const oneShotRef = useRef(false);
 
   const modelsByCli = useModelsByCli();
   const presets = doc.presets;
@@ -149,21 +156,37 @@ export function PresetsSection({
   const machineDefault = doc.machine_default;
   const usedBy = current ? usageLabels(presetUsage(current.name, machineDefault, servers, sessionsByServer)) : [];
 
+  useLayoutEffect(() => {
+    if (address?.section !== "presets") return;
+    if (address.item === "new") {
+      setForm({ kind: "new" });
+      setDeleting(false);
+      return;
+    }
+    if (address.item && presets.some((preset) => preset.name === address.item)) {
+      setSelected(address.item);
+    } else {
+      setSelected("");
+    }
+    if (!oneShotRef.current) {
+      setForm(null);
+      setDeleting(false);
+    }
+  }, [address?.section, address?.item, presets]);
+
   const choose = (name: string) => {
+    oneShotRef.current = false;
     setSelected(name);
     setForm(null);
     setDeleting(false);
+    onOpenAddress?.({ tab: "agents", section: "presets", ...(name ? { item: name } : {}) });
   };
 
   const applyIntent = useCallback(
     (intent: PresetsIntent) => {
       sectionRef.current?.scrollIntoView?.({ block: "start" });
-      if (intent.action === "focus") {
-        listRef.current?.querySelector<HTMLElement>('[role="option"][tabindex="0"]')?.focus();
-      } else if (intent.action === "new") {
-        setForm({ kind: "new" });
-        setDeleting(false);
-      } else if (presets.some((p) => p.name === intent.name)) {
+      if (presets.some((p) => p.name === intent.name)) {
+        oneShotRef.current = true;
         setSelected(intent.name);
         setForm(intent.action === "delete" ? null : { kind: intent.action });
         setDeleting(intent.action === "delete");
@@ -209,14 +232,39 @@ export function PresetsSection({
         job={SECTION_JOB}
         testId="presets-section"
         sectionRef={sectionRef}
+        anchor="presets"
         action={
-          <button type="button" disabled={form !== null} onClick={() => { setForm({ kind: "new" }); setDeleting(false); }} className={smallButtonClass}>
+          <button
+            type="button"
+            disabled={form !== null}
+            onClick={() => {
+              oneShotRef.current = false;
+              setForm({ kind: "new" });
+              setDeleting(false);
+              onOpenAddress?.({ tab: "agents", section: "presets", item: "new" });
+            }}
+            className={smallButtonClass}
+          >
             + New preset
           </button>
         }
       >
         {form?.kind === "new" && (
-          <NameForm title="New preset" verb="Create" initialName="" askDescription takenNames={names} onSubmit={submitNew} onCancel={() => setForm(null)} />
+          <div data-settings-anchor="presets/new">
+            <NameForm
+              title="New preset"
+              verb="Create"
+              initialName=""
+              askDescription
+              takenNames={names}
+              onSubmit={submitNew}
+              onCancel={() => {
+                oneShotRef.current = false;
+                setForm(null);
+                onOpenAddress?.({ tab: "agents", section: "presets" });
+              }}
+            />
+          </div>
         )}
         {form?.kind === "duplicate" && (
           <NameForm
@@ -227,7 +275,7 @@ export function PresetsSection({
             askDescription
             takenNames={names}
             onSubmit={submitDuplicate}
-            onCancel={() => setForm(null)}
+            onCancel={() => { oneShotRef.current = false; setForm(null); }}
           />
         )}
         {form?.kind === "rename" && (
@@ -240,26 +288,28 @@ export function PresetsSection({
             sameName={current.name}
             note={usedBy.length > 0 ? `Used by ${usedBy.join(", ")}; ${RENAME_IN_USE_NOTE}` : undefined}
             onSubmit={submitRename}
-            onCancel={() => setForm(null)}
+            onCancel={() => { oneShotRef.current = false; setForm(null); }}
           />
         )}
-        <div className="grid grid-cols-1 min-[641px]:grid-cols-[220px_minmax(0,1fr)] gap-2.5">
+        <div className="grid grid-cols-1 min-[720px]:grid-cols-[240px_minmax(0,1fr)] gap-2.5">
           <PresetList presets={presets} selected={current.name} machineDefault={machineDefault} onSelect={choose} listRef={listRef} />
-          <PresetEditor
-            key={current.name}
-            preset={current}
-            presets={presets}
-            roles={doc.roles}
-            clis={doc.clis}
-            modelsByCli={modelsByCli}
-            version={revision}
-            usedBy={usedBy}
-            write={(name, body) => runOp(() => putGigPreset(name, body))}
-            onRename={() => { setForm({ kind: "rename" }); setDeleting(false); }}
-            onDuplicate={() => { setForm({ kind: "duplicate" }); setDeleting(false); }}
-            onDelete={() => { setForm(null); setDeleting(true); }}
-            confirm={deleting ? <DeleteConfirm name={current.name} usedBy={usedBy} onConfirm={confirmDelete} onCancel={() => setDeleting(false)} /> : undefined}
-          />
+          <div data-settings-anchor={`presets/${current.name}`} className="min-w-0">
+            <PresetEditor
+              key={current.name}
+              preset={current}
+              presets={presets}
+              roles={doc.roles}
+              clis={doc.clis}
+              modelsByCli={modelsByCli}
+              version={revision}
+              usedBy={usedBy}
+              write={(name, body) => runOp(() => putGigPreset(name, body))}
+              onRename={() => { oneShotRef.current = true; setForm({ kind: "rename" }); setDeleting(false); }}
+              onDuplicate={() => { oneShotRef.current = true; setForm({ kind: "duplicate" }); setDeleting(false); }}
+              onDelete={() => { oneShotRef.current = true; setForm(null); setDeleting(true); }}
+              confirm={deleting ? <DeleteConfirm name={current.name} usedBy={usedBy} onConfirm={confirmDelete} onCancel={() => { oneShotRef.current = false; setDeleting(false); }} /> : undefined}
+            />
+          </div>
         </div>
     </SettingsSection>
   );

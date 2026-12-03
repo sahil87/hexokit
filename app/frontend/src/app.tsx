@@ -180,7 +180,7 @@ import {
 import { ThemeProvider, useTheme, useThemeActions } from "@/contexts/theme-context";
 import { InstanceAccentProvider, useInstanceAccent } from "@/contexts/instance-accent-context";
 import { InstanceNameProvider, useInstanceName } from "@/contexts/instance-name-context";
-import { SettingsDialogProvider } from "@/contexts/settings-dialog-context";
+import { SettingsDialogProvider, useSettingsDialog } from "@/contexts/settings-dialog-context";
 import { GuiOffRequestProvider, useGuiOffRequest, type GuiOffRequest } from "@/contexts/gui-off-context";
 import { GuiOffDialog } from "@/components/gui-off-dialog";
 import { GuiRestartRequestProvider, type GuiRestartRequest } from "@/contexts/gui-restart-context";
@@ -578,11 +578,12 @@ function AppLayoutContent() {
             <QuakeTerminalTongue />
           </Suspense>
         )}
+        {/* The ONE settings stage-overlay mount — absolute beside the quake
+            drawer so the top bar and status chrome stay live. */}
+        <Suspense fallback={null}>
+          <SettingsDialog />
+        </Suspense>
       </div>
-      {/* The ONE settings-dialog mount (o7q8) — never duplicated per page. */}
-      <Suspense fallback={null}>
-        <SettingsDialog />
-      </Suspense>
     </div>
     {/* The ONE server create/kill dialog mount (260811-239r) — every route's
         sidebar/palette triggers funnel through `server-dialogs-context`. */}
@@ -890,6 +891,7 @@ const NO_SESSIONS: ProjectSession[] = [];
 
 function AppShell() {
   const ctx = useSessionContext();
+  const { openSettings } = useSettingsDialog();
   const matches = useMatches();
   const lastMatch = matches[matches.length - 1];
   const params = (lastMatch?.params ?? {}) as { server?: string; window?: string };
@@ -1876,6 +1878,7 @@ function AppShell() {
         });
       },
       onTurnOff: () => guiOffRequest?.open(),
+      onSettings: () => openSettings({ tab: "all", section: "gui.enabled" }),
       loadDesktopRows,
       // A ladder miss is a 200 with ok:false by design — toast the server's
       // hint verbatim through the success path; a success toasts nothing (the
@@ -1950,6 +1953,7 @@ function AppShell() {
     handleGuiCaptureChange,
     rkGuiWindow,
     guiOffRequest,
+    openSettings,
     loadDesktopRows,
     guiFullscreen,
     resizeGuiDesktop,
