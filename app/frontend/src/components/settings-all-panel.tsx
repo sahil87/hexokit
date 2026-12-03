@@ -395,11 +395,13 @@ export function SettingsAllPanel({ registry, initialQuery }: { registry: Setting
   const resolvedQuery = initialQuery && registry.entries.some((entry) => entry.ui && entry.key === initialQuery)
     ? initialQuery
     : "";
-  const [query, setQuery] = useState(resolvedQuery);
-
-  useEffect(() => {
-    setQuery(resolvedQuery);
-  }, [resolvedQuery]);
+  const [search, setSearch] = useState({ initial: resolvedQuery, query: resolvedQuery });
+  // Commit the filtered rows with the address so arrival never focuses a row
+  // that the next render will replace under a different category key.
+  if (search.initial !== resolvedQuery) {
+    setSearch({ initial: resolvedQuery, query: resolvedQuery });
+  }
+  const { query } = search;
 
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -428,7 +430,7 @@ export function SettingsAllPanel({ registry, initialQuery }: { registry: Setting
         aria-label="Search settings"
         placeholder="Search settings"
         value={query}
-        onChange={(e) => setQuery(e.target.value)}
+        onChange={(e) => setSearch({ initial: resolvedQuery, query: e.target.value })}
         className={`w-full max-w-[320px] bg-transparent text-text-primary p-2 mb-3 border border-border rounded ${INPUT_FOCUS} placeholder:text-text-secondary`}
       />
       {groups.length === 0 ? (

@@ -163,6 +163,10 @@ export function PresetsSection({
   const action = pendingAction?.place === place && pendingAction?.name === current?.name
     ? pendingAction
     : null;
+  // A one-shot name form owns arrival at the preset while its input is open.
+  const nameFormAddress = action?.action === "duplicate" || action?.action === "rename"
+    ? agentPresetAddress(action.name)
+    : undefined;
 
   // Operation completions can arrive after navigation or after the tab unmounts.
   const arrivalRef = useRef<object | null>(null);
@@ -192,13 +196,14 @@ export function PresetsSection({
   const applyRef = useRef(applyIntent);
   applyRef.current = applyIntent;
   useLayoutEffect(() => {
+    if (place !== undefined && requestedName === undefined) return;
     const take = () => {
-      const intent = takePresetsIntent();
+      const intent = takePresetsIntent(requestedName);
       if (intent) applyRef.current(intent);
     };
     take();
     return onPresetsIntent(take);
-  }, []);
+  }, [place, requestedName]);
 
   const runAndChoose = async (op: () => Promise<GigPresetsDocument>, name: string) => {
     const arrival = arrivalRef.current;
@@ -250,6 +255,7 @@ export function PresetsSection({
       {action?.action === "duplicate" && (
         <NameForm
           key={action.name}
+          anchor={nameFormAddress}
           title={`Duplicate ${action.name} as`}
           verb="Duplicate"
           initialName={duplicateName(action.name, names)}
@@ -263,6 +269,7 @@ export function PresetsSection({
       {action?.action === "rename" && (
         <NameForm
           key={action.name}
+          anchor={nameFormAddress}
           title={`Rename ${action.name} to`}
           verb="Rename"
           initialName={action.name}
@@ -283,7 +290,10 @@ export function PresetsSection({
           listRef={listRef}
         />
         {current && (
-          <div data-settings-anchor={settingsAnchorPath(agentPresetAddress(current.name))} className="min-w-0">
+          <div
+            data-settings-anchor={nameFormAddress ? undefined : settingsAnchorPath(agentPresetAddress(current.name))}
+            className="min-w-0"
+          >
             <PresetEditor
               key={current.name}
               preset={current}

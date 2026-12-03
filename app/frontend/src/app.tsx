@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useMemo, useState, useCallback, useSyncExternalStore } from "react";
+import { lazy, Suspense, useEffect, useRef, useMemo, useState, useCallback, useSyncExternalStore } from "react";
 import { useNavigate, useMatches, useSearch, Outlet } from "@tanstack/react-router";
 import {
   availableViews,
@@ -387,6 +387,12 @@ export function RootWrapper() {
  * lazy-chunk load (e.g. the board) blanks the body while the bar stays painted.
  */
 export function AppLayout() {
+  const { setSidebarOpen } = useChromeDispatch();
+  const isMobile = useIsMobile();
+  const dismissMobileNavigation = useCallback(() => {
+    if (isMobile) setSidebarOpen(false);
+  }, [isMobile, setSidebarOpen]);
+
   return (
     // Settings dialog (o7q8): provided HERE — the true every-page layer — so
     // any descendant (AppShell palette, board palette, sidebar gear) can call
@@ -402,7 +408,7 @@ export function AppLayout() {
     // Order matters: the palette slot's global actions are built INSIDE
     // `SettingsDialogProvider` (`Settings: Open` consumes it), and
     // `ServerDialogs` reads `SessionContext` (RootWrapper, above all of this).
-    <SettingsDialogProvider>
+    <SettingsDialogProvider onOpenRequest={dismissMobileNavigation}>
       <ServerDialogsProvider>
         <NewSheetProvider>
           <AppLayoutContent />
@@ -473,12 +479,6 @@ function AppLayoutContent() {
   // body through the merged palette list) — no layout-owned overlay state, no
   // `shortcuts-overlay:open` event seam.
   const globalActions = useGlobalPaletteActions();
-  const { isOpen: settingsOpen } = useSettingsDialog();
-  const { setSidebarOpen } = useChromeDispatch();
-  const isMobile = useIsMobile();
-  useLayoutEffect(() => {
-    if (settingsOpen && isMobile) setSidebarOpen(false);
-  }, [isMobile, settingsOpen, setSidebarOpen]);
 
   // ⌘N / ⇧⌘W app-window chords (260820-lfla) — dispatched at the LAYOUT, not
   // AppShell/BoardPage, because those route shells never mount on the host

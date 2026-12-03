@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync, rmSync } from "node:fs";
 import { gotoServerReady, openPalette, resolveWindow } from "./_ready";
 import { SETTINGS_PATH } from "./_settings";
 import { TMUX_SERVER, createSession, killSession, listWindows } from "./_tmux";
+import { serializeSettingsAddress, SETTINGS_PLACES, SETTINGS_SEARCH_KEY } from "../../src/lib/settings-address";
 
 /**
  * Settings dialog — the VS Code-style tabbed preference pane (General /
@@ -48,6 +49,8 @@ import { TMUX_SERVER, createSession, killSession, listWindows } from "./_tmux";
  * (`settings-dialog.test.tsx`, `settings-dialog-context.test.tsx`,
  * `instance-name-context.test.tsx`); these e2e tests focus on the mount-point,
  * trigger, layout, and persistence contracts that unit tests can't cover.
+ * The current-host link test injects a shell bridge with a host list and
+ * writable strip preferences. It uses the regular Chromium viewport.
  */
 
 let settingsSnapshot: Buffer | undefined;
@@ -62,6 +65,12 @@ async function openPaletteSettings(page: Page) {
   const paletteInput = await openPalette(page);
   await paletteInput.fill("Settings: Open");
   await page.keyboard.press("Enter");
+}
+
+async function selectPaletteEntry(page: Page, label: string) {
+  const palette = await openPalette(page);
+  await palette.fill(label);
+  await page.getByRole("option", { name: label, exact: true }).click();
 }
 
 function expectDialogOpen(page: Page) {
@@ -752,6 +761,114 @@ test.describe("Settings dialog", () => {
     await page.goto("/?settings=all/gui.enabled/extra");
     await expect(page.getByTestId("setting-row-auto_name")).toBeVisible();
     await expect(page.getByRole("searchbox", { name: "Search settings" })).toHaveValue("");
+  });
+
+  /**
+   * Proves: an in-place jump from unfiltered All settings keeps focus on the filtered GUI switch.
+   *
+   * Steps:
+   * 1. Open All settings on the test terminal and wait for the unfiltered registry.
+   * 2. Run GUI: Settings through the palette.
+   * 3. Check the URL, filtered search, and focus on the GUI switch after the other rows disappear.
+   */
+  test("an in-place All settings jump keeps the GUI switch focused", async ({ page }) => {
+    const win = await resolveWindow(page, TMUX_SERVER, TEST_SESSION, "win-a");
+    const path = `/${TMUX_SERVER}/${win.windowId.slice(1)}`;
+    const search = new URLSearchParams({ [SETTINGS_SEARCH_KEY]: serializeSettingsAddress(SETTINGS_PLACES.all) });
+    await page.goto(`${path}?${search}`);
+    const query = page.getByRole("searchbox", { name: "Search settings" });
+    const unrelated = page.getByTestId("setting-row-auto_name");
+    const guiSwitch = page.getByTestId(`setting-row-${SETTINGS_PLACES.gui.section}`).getByRole("switch");
+    await expect(unrelated).toBeAttached();
+    await expect(guiSwitch).toBeAttached();
+    await expect(query).toHaveValue("");
+
+    const palette = await openPalette(page);
+    await palette.fill("GUI: Settings");
+    await page.getByRole("option", { name: "GUI: Settings" }).click();
+
+    await expect.poll(() => new URL(page.url()).searchParams.get(SETTINGS_SEARCH_KEY)).toBe(serializeSettingsAddress(SETTINGS_PLACES.gui));
+    await expect(query).toHaveValue(SETTINGS_PLACES.gui.section);
+    await expect(unrelated).toHaveCount(0);
+    await expect(guiSwitch).toBeFocused();
+  });
+
+  /**
+   * Proves: Font settings closes the overflow menu and reaches the palette entry's destination.
+   *
+   * Steps:
+   * 1. Open the terminal's More controls menu and click Font settings.
+   * 2. Verify the menu closes and the URL points to the terminal font row.
+   * 3. Close Settings, run the palette twin, and verify the same URL.
+   */
+  test("Font settings closes More controls and matches the palette destination", async ({ page }) => {
+    const win = await resolveWindow(page, TMUX_SERVER, TEST_SESSION, "win-a");
+    await page.goto(`/${TMUX_SERVER}/${win.windowId.slice(1)}`);
+    const dialog = page.getByRole("dialog", { name: "Settings" });
+    const menu = page.getByRole("menu", { name: "More controls" });
+    const address = serializeSettingsAddress(SETTINGS_PLACES.terminalFont);
+
+    await page.getByRole("button", { name: "More controls" }).click();
+    await menu.getByRole("button", { name: "Font settings" }).click();
+    await expect(menu).toHaveCount(0);
+    await expect.poll(() => new URL(page.url()).searchParams.get(SETTINGS_SEARCH_KEY)).toBe(address);
+
+    await dialog.getByRole("button", { name: "Close settings" }).click();
+    await expect(dialog).toHaveCount(0);
+    await selectPaletteEntry(page, "Settings: Terminal font");
+    await expect.poll(() => new URL(page.url()).searchParams.get(SETTINGS_SEARCH_KEY)).toBe(address);
+  });
+
+  /**
+   * Proves: the current-host Strip appearance and More in Settings links close the popover and match their palette entries.
+   *
+   * Steps:
+   * 1. Install the desktop bridge with the host list and writable strip preferences.
+   * 2. Open the current-host popover and follow each of its two Settings links.
+   * 3. Check the popover closed and run the corresponding palette action to verify the same URL.
+   */
+  test("the current-host Settings links close the popover and match the palette", async ({ page }) => {
+    await page.addInitScript(() => {
+      window.runkitShell = {
+        version: "1",
+        platform: "linux",
+        servers: {
+          list: async () => ({
+            ok: true,
+            servers: [
+              { id: "self", name: "this host", url: location.origin, active: true, current: true },
+              { id: "other", name: "other host", url: "http://other.invalid", active: false },
+            ],
+          }),
+          switch: async () => ({ ok: true }),
+        },
+        prefs: {
+          get: async () => ({ ok: true, prefs: { effect: "glow", motion: "slide" } }),
+          set: async () => ({ ok: true }),
+        },
+      };
+    });
+    await page.goto("/");
+    const activeHost = page.locator("[data-host-actions-anchor]");
+    const popover = page.getByRole("group", { name: "Current host actions" });
+    const dialog = page.getByRole("dialog", { name: "Settings" });
+    for (const { button, palette, place } of [
+      { button: "Strip appearance…", palette: "Settings: Strip appearance", place: SETTINGS_PLACES.strip },
+      { button: "More in Settings", palette: "Settings: Host color", place: SETTINGS_PLACES.hostColor },
+    ]) {
+      const address = serializeSettingsAddress(place);
+      await activeHost.click();
+      await popover.getByRole("button", { name: button, exact: true }).click();
+      await expect(popover).toHaveCount(0);
+      await expect.poll(() => new URL(page.url()).searchParams.get(SETTINGS_SEARCH_KEY)).toBe(address);
+      await dialog.getByRole("button", { name: "Close settings" }).click();
+      await expect(dialog).toHaveCount(0);
+
+      await selectPaletteEntry(page, palette);
+      await expect.poll(() => new URL(page.url()).searchParams.get(SETTINGS_SEARCH_KEY)).toBe(address);
+      await dialog.getByRole("button", { name: "Close settings" }).click();
+      await expect(dialog).toHaveCount(0);
+    }
   });
 
   /**

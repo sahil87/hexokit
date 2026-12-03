@@ -3,6 +3,7 @@ import { openPalette } from "./_ready";
 import { stubFabConfig } from "./_fab-config-stub";
 import { stubGig, type StubGigPreset } from "./_gig-stub";
 import { mockStateSocket } from "./_state-socket-mock";
+import { agentPresetAddress, serializeSettingsAddress, settingsAnchorPath, SETTINGS_SEARCH_KEY } from "../../src/lib/settings-address";
 
 /**
  * Settings dialog — the Agents tab. Agent presets, the machine default, roles,
@@ -20,8 +21,9 @@ import { mockStateSocket } from "./_state-socket-mock";
  * bindings navigate to a terminal route instead and mock `/api/servers`,
  * `/api/boards`, the terminals mux WebSocket and the state socket (a session
  * `dev` with one window `main`), because bindings are read from the streamed
- * state. The phone tests run at 375px. The editor tests use one user preset,
- * `mine` (extends claude, review on codex), seeded into the gig stub.
+ * state. The Spawn agent link also stubs the riff preflight. Arrival tests
+ * hold the fab response to exercise loading. The phone tests run at 375px.
+ * Most editor tests seed `mine` (extends claude, review on codex) through gig.
  */
 
 const SERVER = "default";
@@ -733,11 +735,13 @@ test.describe("Settings dialog — Agents tab", () => {
    * 2. Assert the dialog is on Agents and the name input is focused.
    * 3. Close the dialog; run `Settings: Rename agent preset…`.
    * 4. Assert the sub-step lists `night-shift` but no shipped preset; pick it.
-   * 5. Assert the Rename form opens for it and nothing was written.
+   * 5. Release the Agents load and let deferred arrival work run. Assert the
+   *    Rename input keeps focus and nothing was written.
    */
   test("palette entries open the New form and a preset's Rename form", async ({ page }) => {
     const gig = await stubGig(page, { userPresets: { "night-shift": { description: "Overnight runs" } } });
     await stubFabConfig(page);
+    await page.clock.install();
     await page.goto("/");
     let palette = await openPalette(page);
     await palette.fill("Settings: New agent preset");
@@ -749,13 +753,27 @@ test.describe("Settings dialog — Agents tab", () => {
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
 
+    const fabGate = Promise.withResolvers<void>();
+    await page.route("**/api/fab-config", async (route) => {
+      await fabGate.promise;
+      await route.fallback();
+    });
     palette = await openPalette(page);
     await palette.fill("Settings: Rename agent preset");
     await page.keyboard.press("Enter");
     await expect(page.getByRole("option", { name: /^night-shift/ })).toBeVisible({ timeout: 5_000 });
     await expect(page.getByRole("option", { name: /^claude/ })).toHaveCount(0);
     await page.getByRole("option", { name: /^night-shift/ }).click();
+    try {
+      await expect(page.getByRole("tabpanel", { name: "Agents" }).getByText("Loading…", { exact: true })).toBeVisible();
+      await page.clock.pauseAt(new Date(Date.now() + 200));
+    } finally {
+      fabGate.resolve();
+    }
     await expect(page.getByText("Rename night-shift to")).toBeVisible({ timeout: 10_000 });
+    await expect(editor(page)).toContainText("Editing night-shift");
+    await page.clock.runFor(100);
+    await expect(nameForm(page).getByRole("textbox", { name: "Preset name" })).toBeFocused();
     expect(gig.ops).toEqual([]);
   });
 
@@ -985,6 +1003,122 @@ test.describe("Settings dialog — Agents tab", () => {
     expect(gig.ops).toEqual([]);
   });
 
+  /**
+   * Proves: Edit presets closes Spawn agent and matches the palette for selected and inherited presets.
+   *
+   * Steps:
+   * 1. Load a terminal with a group preset and open Spawn agent from the palette.
+   * 2. Follow Edit presets with inheritance still selected. Check the dialog closes and the inherited editor opens.
+   * 3. Repeat after selecting a different preset in Spawn agent.
+   * 4. For each preset, check the palette's Edit agent preset entry reaches the same URL.
+   */
+  test("Spawn agent's Edit presets matches the selected or inherited palette destination", async ({ page }) => {
+    await stubGig(page, { userPresets: { mine: MINE, another: MINE } });
+    await stubFabConfig(page);
+    await mockBindings(page, "mine");
+    await page.route("**/api/riff/presets*", (route) => route.fulfill({ json: {
+      agent_presets: [{ name: "mine" }, { name: "another" }],
+      agent_preset_inherited: { name: "mine", from: "group" },
+    } }));
+    await page.goto(`/${SERVER}/1`);
+    await expect(page.getByRole("button", { name: "Rename tab main" })).toBeVisible();
+    const spawn = page.getByRole("dialog", { name: "Spawn agent in dev" });
+    const settings = page.getByRole("dialog", { name: "Settings" });
+    const paletteDialog = page.getByRole("dialog", { name: "Command palette" });
+    for (const { selected, name } of [{ selected: "", name: "mine" }, { selected: "another", name: "another" }]) {
+      const address = serializeSettingsAddress(agentPresetAddress(name));
+      const spawnSearch = await openPalette(page);
+      await spawnSearch.fill("Agent: Spawn");
+      await paletteDialog.getByRole("option", { name: "Agent: Spawn", exact: true }).click();
+
+      const preset = spawn.getByRole("combobox", { name: "Agent preset" });
+      await expect(preset).toHaveValue("");
+      if (selected) await preset.selectOption(selected);
+      await spawn.getByRole("button", { name: "Edit presets" }).click();
+      await expect(spawn).toHaveCount(0);
+      await expect.poll(() => settingsParam(page)).toBe(address);
+      await expect(editor(page)).toContainText(`Editing ${name}`);
+      await settings.getByRole("button", { name: "Close settings" }).click();
+      await expect(settings).toHaveCount(0);
+
+      const editSearch = await openPalette(page);
+      await editSearch.fill("Settings: Edit agent preset");
+      await paletteDialog.getByRole("option", { name: "Settings: Edit agent preset…" }).click();
+      await paletteDialog.getByRole("option", { name: new RegExp(`^${name}\\b`) }).click();
+      await expect.poll(() => settingsParam(page)).toBe(address);
+      await settings.getByRole("button", { name: "Close settings" }).click();
+      await expect(settings).toHaveCount(0);
+    }
+  });
+
+  /**
+   * Proves: abandoning a Settings visit before Agents loads discards its Delete action.
+   *
+   * Steps:
+   * 1. Hold the fab response and pick "mine" through the palette's Delete action.
+   * 2. Close Settings while Agents still shows Loading.
+   * 3. Pick "mine" through Edit agent preset, release fab, and check that only the editor opens.
+   */
+  test("an abandoned Delete does not carry over while Agents is loading", async ({ page }) => {
+    const gig = await stubGig(page, { userPresets: { mine: MINE } });
+    await stubFabConfig(page);
+    const fabGate = Promise.withResolvers<void>();
+    await page.route("**/api/fab-config", async (route) => {
+      await fabGate.promise;
+      await route.fallback();
+    });
+    await page.goto("/");
+
+    const dialog = page.getByRole("dialog", { name: "Settings" });
+    const pick = async (action: "Delete" | "Edit") => {
+      const palette = await openPalette(page);
+      await palette.fill(`Settings: ${action} agent preset`);
+      await page.getByRole("option", { name: `Settings: ${action} agent preset…` }).click();
+      await page.getByRole("dialog", { name: "Command palette" }).getByRole("option", { name: /^mine\b/ }).click();
+    };
+    try {
+      await pick("Delete");
+      await expect(dialog.getByText("Loading…", { exact: true })).toBeVisible();
+      await dialog.getByRole("button", { name: "Close settings" }).click();
+      await expect(dialog).toHaveCount(0);
+      await pick("Edit");
+      await expect(dialog.getByText("Loading…", { exact: true })).toBeVisible();
+    } finally {
+      fabGate.resolve();
+    }
+    await expect(editor(page)).toContainText("Editing mine");
+    await expect(dialog.getByRole("alertdialog", { name: "Delete preset" })).toHaveCount(0);
+    expect(gig.ops).toEqual([]);
+  });
+
+  /**
+   * Proves: a successful late Agents load still scrolls to, focuses, and flashes its named preset.
+   *
+   * Steps:
+   * 1. Hold the fab response for 8.7 seconds and open the named preset URL in a short viewport.
+   * 2. Check that the loaded editor flashes, its Rename control takes focus, and the panel scrolls.
+   */
+  test("a named preset still receives arrival treatment after a late fab response", async ({ page }) => {
+    test.setTimeout(25_000);
+    await page.setViewportSize({ width: 1000, height: 380 });
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await stubGig(page, { userPresets: { mine: MINE } });
+    await stubFabConfig(page);
+    await page.route("**/api/fab-config", async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 8_700));
+      await route.fallback();
+    });
+    const place = agentPresetAddress("mine");
+    const search = new URLSearchParams({ [SETTINGS_SEARCH_KEY]: serializeSettingsAddress(place) });
+    await page.goto(`/?${search}`);
+    const panel = page.getByRole("tabpanel", { name: "Agents" });
+    await expect(panel.getByText("Loading…", { exact: true })).toBeVisible();
+    const selector = `[data-settings-anchor="${settingsAnchorPath(place)}"]`;
+    await page.waitForFunction((anchor) => document.querySelector(anchor)?.classList.contains("rk-settings-anchor-flash"), selector, { timeout: 12_000 });
+    await expect(editor(page).getByRole("button", { name: "Rename" })).toBeFocused();
+    await expect.poll(() => panel.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  });
+
   test.describe("with a touch drawer", () => {
     test.use({ viewport: { width: 375, height: 812 }, hasTouch: true });
 
@@ -994,8 +1128,10 @@ test.describe("Settings dialog — Agents tab", () => {
      *
      * Steps:
      * 1. Open Navigation, click the gear, and verify Settings owns focus.
-     * 2. Close Settings, reopen Navigation, and tap the group's status rail.
-     * 3. Follow Manage presets and verify the drawer closes and the editor takes focus.
+     * 2. With Settings still open, reopen Navigation and tap the gear again.
+     *    Check the drawer closes and Settings regains focus.
+     * 3. Reopen Navigation and tap the group's status rail.
+     * 4. Follow Manage presets and verify the drawer closes and the editor takes focus.
      */
     test("gear and Manage presets dismiss the phone navigation drawer", async ({ page }) => {
       await stubGig(page, { userPresets: { mine: MINE }, machineDefault: "mine" });
@@ -1006,13 +1142,20 @@ test.describe("Settings dialog — Agents tab", () => {
       const nav = page.getByRole("button", { name: "Toggle navigation" });
       const dialog = page.getByRole("dialog", { name: "Settings" });
       const close = dialog.getByRole("button", { name: "Close settings" });
+      const gear = page.getByRole("button", { name: "Open settings" });
 
       await nav.click();
       await expect(drawer).toBeVisible();
-      await page.getByRole("button", { name: "Open settings" }).click();
+      await gear.tap();
       await expect(drawer).toHaveCount(0);
       await expect(close).toBeFocused();
-      await close.click();
+
+      await nav.tap();
+      await expect(drawer).toBeVisible();
+      await gear.tap();
+      await expect(drawer).toHaveCount(0);
+      await expect(dialog).toBeVisible();
+      await expect(close).toBeFocused();
 
       await nav.click();
       const rail = drawer.locator(`[data-session-row="${SERVER}:dev"]`).getByTestId("status-rail");

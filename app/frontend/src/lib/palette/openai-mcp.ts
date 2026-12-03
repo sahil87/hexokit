@@ -9,8 +9,8 @@
  *  - `ChatGPT connector: Restart`: listed while on, configured, and not
  *    mid-install.
  *
- * Before the first status event nothing is listed: an unknown status must
- * never offer a verb that contradicts the real one.
+ * `OpenAI MCP: Settings` is always listed. Status-dependent actions wait for
+ * the first status event.
  */
 import type { PaletteAction } from "@/components/command-palette";
 import type { OpenAIMCPSignal } from "@/contexts/session-context";

@@ -5,6 +5,7 @@ import { INPUT_FOCUS } from "@/components/controls";
 import { TextSettingError, textSettingInputClass } from "@/components/text-setting-core";
 import { dangerButtonClass, errorMessage, smallButtonClass } from "@/components/settings-agents-shared";
 import { MSG_DESCRIPTION_REQUIRED, PRESET_NAME_MAX, presetNameError } from "@/lib/agent-presets-editor";
+import { settingsAnchorPath, type SettingsAddress } from "@/lib/settings-address";
 
 /** The inline forms of the Presets section: one name form serves New,
  *  Duplicate and Rename; the delete confirm asks before a preset goes. Escape
@@ -16,6 +17,7 @@ const DESCRIPTION_PLACEHOLDER = "one-line description (required)";
 export type NameFormValues = { name: string; description: string };
 
 export function NameForm({
+  anchor,
   title,
   verb,
   initialName,
@@ -27,6 +29,7 @@ export function NameForm({
   onSubmit,
   onCancel,
 }: {
+  anchor?: SettingsAddress;
   title: string;
   verb: string;
   initialName: string;
@@ -86,6 +89,7 @@ export function NameForm({
   return (
     <div
       data-testid="preset-name-form"
+      data-settings-anchor={anchor && settingsAnchorPath(anchor)}
       className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border border-accent rounded p-2"
     >
       <b className="text-xs text-text-primary">{title}</b>

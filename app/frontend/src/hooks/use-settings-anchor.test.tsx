@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { useRef } from "react";
 import { useSettingsAnchor } from "./use-settings-anchor";
 import { agentPresetAddress, settingsAnchorPath, SETTINGS_PLACES, type SettingsAddressInput } from "@/lib/settings-address";
@@ -40,7 +40,6 @@ afterEach(() => {
   window.HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
-  vi.useRealTimers();
 });
 
 describe("useSettingsAnchor", () => {
@@ -64,40 +63,45 @@ describe("useSettingsAnchor", () => {
     expect(scroll).toHaveBeenCalledWith({ block: "center", behavior: "auto" });
   });
 
-  it("focuses a target that appears after the first lookup in the same panel", () => {
-    vi.useFakeTimers();
+  it("focuses a target that appears after the first lookup in the same panel", async () => {
     mockReducedMotion(true);
     const { rerender } = render(<Harness address={preset} showPreset={false} />);
     expect(document.body).toHaveFocus();
 
     rerender(<Harness address={preset} />);
-    expect(document.body).toHaveFocus();
-    act(() => vi.advanceTimersByTime(50));
-    expect(screen.getByTestId("preset-focus")).toHaveFocus();
+    await waitFor(() => expect(screen.getByTestId("preset-focus")).toHaveFocus());
   });
 
-  it("leaves focus in a nested modal when a delayed anchor appears", () => {
-    vi.useFakeTimers();
-    mockReducedMotion(true);
+  it("leaves focus in a nested modal when a delayed anchor appears", async () => {
+    mockReducedMotion(false);
     const { rerender } = render(<Harness address={preset} showPreset={false} confirm />);
     const cancel = screen.getByRole("button", { name: "Cancel" });
     cancel.focus();
     rerender(<Harness address={preset} confirm />);
-    act(() => vi.advanceTimersByTime(50));
+    await waitFor(() => expect(screen.getByTestId("preset")).toHaveClass("rk-settings-anchor-flash"));
     expect(cancel).toHaveFocus();
   });
 
-  it("resets scroll once per arrival, including a move to the same tab's top", () => {
-    vi.useFakeTimers();
+  it("cancels arrival when the address changes before the target appears", async () => {
+    mockReducedMotion(true);
+    const { rerender } = render(<Harness address={preset} showPreset={false} />);
+    rerender(<Harness address={SETTINGS_PLACES.theme} />);
+    await Promise.resolve();
+    expect(screen.getByTestId("theme")).toHaveFocus();
+  });
+
+  it("resets scroll once per arrival, including a move to the same tab's top", async () => {
     mockReducedMotion(true);
     const { rerender } = render(<Harness address={SETTINGS_PLACES.theme} />);
     const panel = screen.getByRole("tabpanel");
     panel.scrollTop = 42;
-    rerender(<Harness address={{ tab: "appearance", section: "missing" }} />);
+    const missing = { ...SETTINGS_PLACES.appearance, section: "missing" };
+    rerender(<Harness address={missing} showPreset={false} />);
     expect(panel.scrollTop).toBe(0);
 
     panel.scrollTop = 120;
-    act(() => vi.advanceTimersByTime(250));
+    rerender(<Harness address={missing} />);
+    await Promise.resolve();
     expect(panel.scrollTop).toBe(120);
 
     rerender(<Harness address={SETTINGS_PLACES.appearance} />);

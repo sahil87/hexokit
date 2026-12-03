@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import type { ReactNode } from "react";
 import { render, screen, fireEvent, cleanup, act, waitFor } from "@testing-library/react";
 import { useGlobalPaletteActions } from "./use-global-palette-actions";
 import { CommandPalette, type PaletteAction } from "@/components/command-palette";
+import { OpenButton } from "@/components/open-button";
 import { ChromeProvider } from "@/contexts/chrome-context";
 import { useSettingsDialog } from "@/contexts/settings-dialog-context";
 import { TestSettingsDialogProvider } from "@/test-utils/settings-dialog";
@@ -105,13 +107,14 @@ function Probe() {
   return <CommandPalette actions={actions} />;
 }
 
-function renderHook() {
+function renderHook(control?: ReactNode) {
   render(
     <ToastProvider>
       <ChromeProvider>
         <TestSettingsDialogProvider onSearchChange={(search) => { mockSearch = search; }}>
           <NewSheetProvider>
             <Probe />
+            {control}
           </NewSheetProvider>
         </TestSettingsDialogProvider>
       </ChromeProvider>
@@ -320,7 +323,6 @@ describe("useGlobalPaletteActions", () => {
     ["settings-new-agent-preset", SETTINGS_PLACES.newAgentPreset],
     ["settings-theme", SETTINGS_PLACES.theme],
     ["settings-host-color", SETTINGS_PLACES.hostColor],
-    ["settings-strip", SETTINGS_PLACES.strip],
     ["settings-terminal-font", SETTINGS_PLACES.terminalFont],
     ["settings-autostart", SETTINGS_PLACES.autostart],
     ["settings-ssh-host", SETTINGS_PLACES.sshHost],
@@ -330,6 +332,37 @@ describe("useGlobalPaletteActions", () => {
     await waitFor(() => expect(ids()).toContain(id));
     act(() => captured.find((entry) => entry.id === id)?.onSelect());
     expect(mockSearch).toEqual({ settings: serializeSettingsAddress(address) });
+  });
+
+  it("Set SSH host closes the Open menu and matches its palette destination", () => {
+    renderHook(
+      <OpenButton
+        targets={[{ kind: "deeplink", id: "deeplink:vscode", label: "VS Code", url: "vscode://vscode-remote/ssh-remote+devbox/project" }]}
+        server="runkit"
+        path="/project"
+        sshHost=""
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Open in app" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Set SSH host" }));
+    expect(screen.queryByRole("menu", { name: "Open in app" })).not.toBeInTheDocument();
+    const visibleDestination = mockSearch;
+    expect(visibleDestination).toEqual({ settings: serializeSettingsAddress(SETTINGS_PLACES.sshHost) });
+
+    mockSearch = {};
+    openPalette();
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "Settings: SSH host" } });
+    fireEvent.click(screen.getByRole("option", { name: "Settings: SSH host" }));
+    expect(mockSearch).toEqual(visibleDestination);
+  });
+
+  it.each([
+    ["a browser", undefined],
+    ["a shell without prefs", { version: "1", platform: "linux" }],
+  ])("omits Strip appearance in %s", (_label, bridge) => {
+    vi.stubGlobal("runkitShell", bridge);
+    renderHook();
+    expect(ids()).not.toContain("settings-strip");
   });
 
   it("registers one Help: <topic> action per registry entry, each opening through openHelpTopic", () => {

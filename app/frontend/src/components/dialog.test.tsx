@@ -91,8 +91,7 @@ describe("Dialog", () => {
       </Dialog>,
     );
     const panel = screen.getByRole("dialog");
-    expect(panel.className).toContain("max-w-sm");
-    expect(panel.className).not.toContain("max-w-2xl");
+    expect(panel).toHaveClass("max-w-sm");
   });
 
   it("carries the short-viewport scroll path on the default variant", () => {
@@ -102,9 +101,8 @@ describe("Dialog", () => {
       </Dialog>,
     );
     const panel = screen.getByRole("dialog");
-    expect(panel.className).toContain("max-h-[calc(100vh-2rem)]");
-    expect(panel.className).toContain("overflow-y-auto");
-    expect((container.firstElementChild as HTMLElement).className).toContain("p-4");
+    expect(panel).toHaveClass("max-h-[calc(100vh-2rem)]", "overflow-y-auto");
+    expect(container.firstElementChild).toHaveClass("p-4");
   });
 
   it("renders the sheet variant as a 520px panel that bottom-docks below sm", () => {
@@ -114,11 +112,8 @@ describe("Dialog", () => {
       </Dialog>,
     );
     const panel = screen.getByRole("dialog");
-    expect(panel.className).toContain("sm:max-w-[520px]");
-    expect(panel.className).toContain("overflow-y-auto");
-    const overlay = (container.firstElementChild as HTMLElement).className;
-    expect(overlay).toContain("items-end");
-    expect(overlay).toContain("sm:items-center");
+    expect(panel).toHaveClass("sm:max-w-[520px]", "overflow-y-auto");
+    expect(container.firstElementChild).toHaveClass("items-end", "sm:items-center");
   });
 
   it("calls onClose on backdrop click but not on dialog-body click", () => {

@@ -15,7 +15,7 @@ import type { PaletteAction } from "@/components/command-palette";
 import { HELP_URL } from "@/components/global-chrome";
 import { HELP_TOPICS, helpTopicActionId, helpTopicPaletteLabel, openHelpTopic } from "@/lib/help-topics";
 import { withShortcutHints } from "@/lib/keybindings";
-import { canCloseShellWindow, canConfirmedRemoveShellHost, canNewShellWindow, canRemoveShellHost, canRenameShellHost, closeShellWindow, listShellServers, newShellWindow, switchShellServer } from "@/lib/shell";
+import { canCloseShellWindow, canConfirmedRemoveShellHost, canNewShellWindow, canRemoveShellHost, canRenameShellHost, canUseShellPrefs, closeShellWindow, isShell, listShellServers, newShellWindow, switchShellServer } from "@/lib/shell";
 import { focusSidebarCurrentRow } from "@/lib/sidebar-events";
 import { adjacentShellServer, HOST_ACTIONS_OPEN_EVENT, HOST_EDIT_OPEN_EVENT, HOST_MENU_OPEN_EVENT, HOST_REMOVE_OPEN_EVENT, HOST_STRIP_FOCUS_EVENT } from "@/lib/shell-strip";
 import { buildNavActions, type NavMode } from "@/lib/palette/nav";
@@ -254,21 +254,24 @@ export function useGlobalPaletteActions(): PaletteAction[] {
     }),
     [openSettings],
   );
+  const stripSettingsAvailable = isShell() && canUseShellPrefs();
   const settingsPlaceEntries: PaletteAction[] = useMemo(() => {
     const entries: { id: string; label: string; address: SettingsAddressInput }[] = [
       { id: "settings-theme", label: "Settings: Theme", address: SETTINGS_PLACES.theme },
       { id: "settings-host-color", label: "Settings: Host color", address: SETTINGS_PLACES.hostColor },
-      { id: "settings-strip", label: "Settings: Strip appearance", address: SETTINGS_PLACES.strip },
       { id: "settings-terminal-font", label: "Settings: Terminal font", address: SETTINGS_PLACES.terminalFont },
       { id: "settings-autostart", label: "Settings: Daemon autostart", address: SETTINGS_PLACES.autostart },
       { id: "settings-ssh-host", label: "Settings: SSH host", address: SETTINGS_PLACES.sshHost },
     ];
+    if (stripSettingsAvailable) {
+      entries.push({ id: "settings-strip", label: "Settings: Strip appearance", address: SETTINGS_PLACES.strip });
+    }
     return entries.map((entry) => ({
       id: entry.id,
       label: entry.label,
       onSelect: () => openSettings(entry.address),
     }));
-  }, [openSettings]);
+  }, [openSettings, stripSettingsAvailable]);
 
   // Sidebar section-visibility toggles (iha5 R6) — the keyboard recovery path
   // for the section rail (Constitution V). Always available on every route:

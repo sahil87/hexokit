@@ -221,7 +221,7 @@ Tests SHALL: drive the AppShell writeback regression inside the matched router r
 - [x] T013 Update/add Playwright Settings coverage in `app/frontend/tests/e2e/settings-dialog.spec.ts`, `settings-agents.spec.ts`, and focused new specs as needed for deep links, history, anchors, in-context links, mobile, and modal stacking, with required Proves/Steps comments. <!-- R10 -->
 - [x] T014 Add `app/frontend/tests/demo/settings-deep-links.demo.ts` and `app/desktop/tests/demo/settings-deep-links.demo.ts` following existing demo fixtures, without recording videos. <!-- R11 -->
 - [x] T015 Amend Principle IV and governance metadata in `fab/project/constitution.md` to the `?settings=` overlay permission, version 2.4.0, Last Amended 2026-12-03. <!-- R12 -->
-- [x] T016 Run `just setup` if needed, `just test-frontend`, `cd app/frontend && npx tsc --noEmit`, relevant `just test-e2e`/`just pw` settings specs, inspect generated files, and write `.fab-dispatch/3n73/apply-result.yaml`. <!-- R10 --> <!-- rework: re-run the verification gates after the cycle-1 fixes --> <!-- rework: cycle 2 — re-run gates after T017-T023 -->
+- [x] T016 Run `just setup` if needed, `just test-frontend`, `cd app/frontend && npx tsc --noEmit`, relevant `just test-e2e`/`just pw` settings specs, inspect generated files, and write `.fab-dispatch/3n73/apply-result.yaml`. <!-- R10 --> <!-- rework: re-run the verification gates after the cycle-1 fixes --> <!-- rework: cycle 3 — re-run gates after T024-T030 -->
 
 ### Phase 5: Rework cycle 2 (revised requirements)
 
@@ -233,6 +233,16 @@ Tests SHALL: drive the AppShell writeback regression inside the matched router r
 - [x] T022 Bind pending rename/duplicate/delete to their target preset in `settings-agent-presets.tsx` and dismiss on navigation to another place; regression without sending a delete. <!-- R18 -->
 - [x] T023 Verification hardening per R19: fix `app/frontend/src/app.test.tsx` writeback regression inside the router route; single-harness async anchor test; table-driven palette destination tests; literal-URL, Not Found, combined deep link, Back/Forward quake, delete-confirm focus, palette-opener focus fallback, preset named `new`, disabled-first-button tests; fix `app/frontend/tests/demo/settings-deep-links.demo.ts` mobile path (open Navigation, touch card affordance) and make its `--before` run work on base. Run `just test-frontend`, `cd app/frontend && npx tsc --noEmit`, `just test-e2e "settings"`, and `just demo settings-deep-links --before`; write `.fab-dispatch/3n73/apply-result.yaml`. <!-- R19 -->
 
+### Phase 6: Rework cycle 3 (revised plan)
+
+- [x] T024 Scope queued preset intents (`app/frontend/src/lib/agent-presets-intent.ts`, `settings-agent-presets.tsx` ~L194) to the Settings visit that requested them: drop the 10 s TTL carry-over so closing Settings (even while Agents shows Loading) discards the intent; regression: delayed fab config → arm Delete for a preset → close Settings before the panel mounts → Edit the same preset → no Delete confirmation. <!-- R18 -->
+- [x] T025 Give an active one-shot form (Rename/Duplicate in `settings-agent-preset-forms.tsx` ~L50) focus priority over anchor resolution (`use-settings-anchor.ts` ~L51); extend the existing palette Rename e2e (`tests/e2e/settings-agents.spec.ts` ~L758) to assert the form input keeps focus after arrival. <!-- R16 -->
+- [x] T026 In `settings-all-panel.tsx` (~L400, ~L444) + `use-settings-anchor.ts` (~L55), resolve focus only after the filtered row is stable (the query filter remounts the row via its category key); regression: in-place move from unfiltered All settings to `all/gui.enabled` on a terminal route leaves focus on the GUI switch, never `document.body`. <!-- R17 -->
+- [x] T027 Dismiss the mobile navigation drawer on every explicit Settings request — including a tab-less request while Settings is already open and an in-place address change (e.g. Manage presets) — not only on the closed→open boolean (`app.tsx` ~L479, `settings-dialog-context.tsx` ~L58, `shell/shell.tsx` ~L387); extend the 375px touch test with: open Settings → open Navigation from the top bar → tap the gear → drawer closed, Settings visible and focused. <!-- R15 -->
+- [x] T028 Replace the fixed 8 s anchor give-up in `use-settings-anchor.ts` (~L15, ~L65) with resolution tied to the active panel's loading completion or target appearance, cancelled on departure (`settings-agents-panel.tsx` ~L579 waits on both fetches); regression: a successful 8.7 s-late fab response still focuses, scrolls and flashes the named preset. <!-- R17 -->
+- [x] T029 Exercise the visible in-context controls (Set SSH host in `open-button.tsx` ~L196, Font settings, Strip appearance, Edit presets in `spawn-agent-dialog.tsx` ~L308 incl. the inherited-preset case, More in Settings) and assert each emits the same place as its palette twin and closes its source (`use-global-palette-actions.test.tsx` ~L312 or colocated tests); gate the palette's Strip appearance entry on the same desktop-shell capability as the control (`use-global-palette-actions.ts` ~L261, `settings-strip-prefs.tsx` ~L131). <!-- R7 -->
+- [x] T030 Cleanups: remove the unused `data-settings-focus` override from `use-settings-anchor.ts` (~L53); remove the stale `max-w-2xl` absence assertion and the `HTMLElement` cast in `dialog.test.tsx` (~L95, ~L107; use `toHaveClass` directly); fix the OpenAI MCP palette builder comment (`lib/palette/openai-mcp.ts` ~L12). <!-- R9 -->
+
 ## Execution Order
 
 - T001 blocks T002 and every address consumer.
@@ -241,6 +251,7 @@ Tests SHALL: drive the AppShell writeback regression inside the matched router r
 - T012 follows T003 so Settings no longer consumes `xl`.
 - T015 may proceed independently; T016 is last.
 - Cycle 2: T017 blocks T018-T023; T023 is last.
+- Cycle 3: T024-T030 are independent; T016 re-runs last.
 
 ## Acceptance
 
@@ -290,6 +301,9 @@ Tests SHALL: drive the AppShell writeback regression inside the matched router r
 - [ ] A-032 R17: Scroll is reset once per arrival, the first enabled control takes focus, and unknown preset names land on a keyboard-reachable list with nothing selected.
 - [ ] A-033 R18: A pending preset action never applies to a different preset after navigation.
 - [ ] A-034 R19: The hardened tests and the web demo (desktop, mobile, and `--before`) pass through `just` recipes.
+
+- [ ] A-035 R18/R16/R17/R15: An abandoned Delete never resurfaces on a later visit; one-shot forms keep input focus; in-place All-settings jumps keep focus on the target control; every explicit Settings request on mobile dismisses Navigation; slow-but-successful data still resolves the anchor.
+- [ ] A-036 R7: Each visible in-context control emits the same place as its palette twin and closes its source; Strip appearance is offered in the palette only where the control renders.
 
 ### Code Quality
 

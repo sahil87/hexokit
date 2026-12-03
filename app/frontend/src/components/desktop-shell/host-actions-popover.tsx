@@ -5,7 +5,7 @@ import { HostSwatchPopover } from "@/components/host-swatch-popover";
 import { useInstanceAccent } from "@/contexts/instance-accent-context";
 import { useSettingsDialog } from "@/contexts/settings-dialog-context";
 import { shellHostMenuRows } from "@/lib/shell-strip";
-import type { ShellServer } from "@/lib/shell";
+import { canUseShellPrefs, isShell, type ShellServer } from "@/lib/shell";
 import { HostEditRemoveDialogs, useHostEditRemove } from "./use-host-edit-remove";
 import { SETTINGS_PLACES } from "@/lib/settings-address";
 
@@ -77,16 +77,18 @@ export function HostActionsPopover({
         dismissIgnoreSelector="[data-host-actions-anchor]"
       >
         <div className="mt-1.5 border-t border-border pt-1">
-          <button
-            type="button"
-            className={controlClass({ variant: "menu-row" })}
-            onClick={() => {
-              closePicker();
-              openSettings(SETTINGS_PLACES.strip);
-            }}
-          >
-            Strip appearance…
-          </button>
+          {isShell() && canUseShellPrefs() && (
+            <button
+              type="button"
+              className={controlClass({ variant: "menu-row" })}
+              onClick={() => {
+                closePicker();
+                openSettings(SETTINGS_PLACES.strip);
+              }}
+            >
+              Strip appearance…
+            </button>
+          )}
           {current && editRemove.canRename && (
             <button
               ref={editRef}

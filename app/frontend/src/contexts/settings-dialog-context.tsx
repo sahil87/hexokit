@@ -1,6 +1,8 @@
 import { createContext, useContext, useCallback, useLayoutEffect, useMemo } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
+import { discardPresetsIntentOutside } from "@/lib/agent-presets-intent";
 import {
+  agentPresetName,
   parseSettingsAddress,
   serializeSettingsAddress,
   SETTINGS_PLACES,
@@ -25,16 +27,28 @@ export type SettingsDialogState = {
 
 export const SettingsDialogContext = createContext<SettingsDialogState | null>(null);
 
-export function SettingsDialogProvider({ children }: { children: React.ReactNode }) {
+export function SettingsDialogProvider({ children, onOpenRequest }: {
+  children: React.ReactNode;
+  onOpenRequest?: () => void;
+}) {
   const navigate = useNavigate();
   const rawAddress = useSearch({ strict: false })[SETTINGS_SEARCH_KEY];
   const isOpen = rawAddress !== undefined;
   const address = useMemo(() => parseSettingsAddress(rawAddress), [rawAddress]);
   const serializedAddress = serializeSettingsAddress(address);
+  const presetName = isOpen ? agentPresetName(address) : undefined;
 
   useLayoutEffect(() => {
     if (isOpen) setQuakeMachineState("rest");
   }, [isOpen]);
+
+  useLayoutEffect(() => {
+    discardPresetsIntentOutside(presetName);
+  }, [isOpen, presetName]);
+
+  useLayoutEffect(() => {
+    if (isOpen) onOpenRequest?.();
+  }, [isOpen, onOpenRequest]);
 
   const updateSearch = useCallback((nextAddress: string | undefined, replace: boolean) => {
     void navigate({
@@ -55,10 +69,11 @@ export function SettingsDialogProvider({ children }: { children: React.ReactNode
   }, [navigate]);
 
   const openSettings = useCallback((input?: SettingsAddressInput) => {
+    onOpenRequest?.();
     if (isOpen && input === undefined) return;
     const next = serializeSettingsAddress(input ?? SETTINGS_PLACES.general);
     if (!isOpen || next !== serializedAddress) updateSearch(next, isOpen);
-  }, [isOpen, serializedAddress, updateSearch]);
+  }, [isOpen, onOpenRequest, serializedAddress, updateSearch]);
 
   const closeSettings = useCallback(() => {
     if (isOpen) updateSearch(undefined, true);
