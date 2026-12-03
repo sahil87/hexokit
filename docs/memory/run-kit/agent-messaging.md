@@ -723,8 +723,8 @@ role derives from the session NAME at request time via `tmux.SessionRole`
 (`_rk-pin-*`), `iso` (`_rk-iso-*`), `control` (`_rk-ctl`), `operator` (`_rk-operator`), and
 `reserved` (any other `_rk-*` name — see
 [tmux-sessions](/run-kit/tmux-sessions.md) § Session Role Taxonomy). The
-default listing is `role: user` rows only — the spawn-candidate set an external
-orchestrator (fab's operator) consumes, and the same rows drive `rk tab new`'s
+default listing is `role: user` rows only — the spawn-candidate set that external
+tools such as `fab operator` consume, and the same rows drive `rk tab new`'s
 default-session resolution in-process: an infrastructure-session caller's
 landing session is picked from them in this enumeration order (see
 [tmux-sessions](/run-kit/tmux-sessions.md) § Session Role Taxonomy) (xga4);

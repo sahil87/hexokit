@@ -110,39 +110,39 @@ Backend tests MUST exercise the role and preset lookup, the fallback cases and w
 
 ### Functional Completeness
 
-- [ ] A-001 R1: The operator asks for `orchestrator` and launches through gig with the resulting provider, prefix and preset.
-- [ ] A-002 R2: An unregistered answer selects the session launcher and emits one actionable role warning.
-- [ ] A-003 R3: Operator help and launch docs explain the chat's role and older-gig compatibility.
-- [ ] A-004 R4: The terminology in the intake's wording table is updated and both mux skill files are byte-identical.
-- [ ] A-005 R5: Lint, backend tests, production build and both isolated pane-command checks pass.
+- [x] A-001 R1: The operator asks for `orchestrator` and launches through gig with the resulting provider, prefix and preset.
+- [x] A-002 R2: An unregistered answer selects the session launcher and emits one actionable role warning.
+- [x] A-003 R3: Operator help and launch docs explain the chat's role and older-gig compatibility.
+- [x] A-004 R4: The terminology in the intake's wording table is updated and both mux skill files are byte-identical.
+- [x] A-005 R5: Lint, backend tests, production build and both isolated pane-command checks pass.
 
 ### Behavioral Correctness
 
-- [ ] A-006 R1: Other launch sites retain their documented roles, and the operator's names, role mark, kickoff, preset ladder and `--workers` behave as before.
-- [ ] A-007 R2: The general-purpose resolvers keep their existing behavior, including for unregistered spawn-dialog choices.
-- [ ] A-008 R4: The specified references to the operator chat, product terminology and historical material retain their wording.
+- [x] A-006 R1: Other launch sites retain their documented roles, and the operator's names, role mark, kickoff, preset ladder and `--workers` behave as before.
+- [x] A-007 R2: The general-purpose resolvers keep their existing behavior, including for unregistered spawn-dialog choices.
+- [x] A-008 R4: The specified references to the operator chat, product terminology and historical material retain their wording.
 
 ### Scenario Coverage
 
-- [ ] A-009 R5: Backend tests check both resolver paths and the CLI seam and pane command, and the PR evidence records the isolated real-gig and older-gig runs.
+- [x] A-009 R5: Backend tests check both resolver paths and the CLI seam and pane command, and the PR evidence records the isolated real-gig and older-gig runs.
 
 ### Edge Cases & Error Handling
 
-- [ ] A-010 R2: An omitted `registered` key takes the compatibility path, and unavailable gig or failed or malformed lookup uses the default launcher.
-- [ ] A-011 R2: A refused preset is retried before the role decision and the launch matches the answering lookup.
-- [ ] A-017 R6: Probe, launcher resolution and window creation share one 15 s setup budget with 5 s reserved for creation; the worst case is 15 s before the receipt and 85 s in total, inside the 30 s and 90 s caller bounds.
-- [ ] A-018 R6: A slow refused-preset, unregistered-role sequence still creates exactly one operator window and never fails with an expired context; a test asserts it after `runOperator` returns.
+- [x] A-010 R2: An omitted `registered` key takes the compatibility path, and unavailable gig or failed or malformed lookup uses the default launcher.
+- [x] A-011 R2: A refused preset is retried before the role decision and the launch matches the answering lookup.
+- [x] A-017 R6: Probe, launcher resolution and window creation share one 15 s setup budget with 5 s reserved for creation; the worst case is 15 s before the receipt and 85 s in total, inside the 30 s and 90 s caller bounds.
+- [x] A-018 R6: A slow refused-preset, unregistered-role sequence still creates exactly one operator window and never fails with an expired context; a test asserts it after `runOperator` returns.
 
 ### Code Quality
 
-- [ ] A-012: New code follows surrounding naming, structure and best-effort error handling.
-- [ ] A-013: Interactive launch assembly and preset retry logic are reused.
-- [ ] A-014: Functions stay focused, and comments document contracts.
-- [ ] A-015: Backend tests cover the new role selection and compatibility behavior.
+- [x] A-012: New code follows surrounding naming, structure and best-effort error handling.
+- [x] A-013: Interactive launch assembly and preset retry logic are reused.
+- [x] A-014: Functions stay focused, and comments document contracts.
+- [x] A-015: Backend tests cover the new role selection and compatibility behavior.
 
 ### Security
 
-- [ ] A-016 R2: Gig lookups use the existing argument-slice runner with bounded contexts. Pane launchers use the shared argv quoting path.
+- [x] A-016 R2: Gig lookups use the existing argument-slice runner with bounded contexts. Pane launchers use the shared argv quoting path.
 
 ## Notes
 
