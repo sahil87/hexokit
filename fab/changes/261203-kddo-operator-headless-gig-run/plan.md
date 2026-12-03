@@ -84,40 +84,44 @@ The launcher SHALL carry `--preset <P>` exactly when the `who` call that produce
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `ResolveHeadlessAgent` returns the quoted `gig run <role> [--preset P]` string for any valid `can.run=true` answer, independent of `command.prompt` and `env`
-- [ ] A-002 R2: The launcher's `--preset` matches the `who` call that answered — present on first-try success, absent after the stale-preset retry, `claude` for `none`
-- [ ] A-003 R3: gig missing, failing, malformed, or `can.run=false` yields `DefaultHeadlessLauncher`
+- [x] A-001 R1: `ResolveHeadlessAgent` returns the quoted `gig run <role> [--preset P]` string for any valid `can.run=true` answer, independent of `command.prompt` and `env`
+- [x] A-002 R2: The launcher's `--preset` matches the `who` call that answered — present on first-try success, absent after the stale-preset retry, `claude` for `none`
+- [x] A-003 R3: gig missing, failing, malformed, or `can.run=false` yields `DefaultHeadlessLauncher`
 
 ### Behavioral Correctness
 
-- [ ] A-004 R1: The operator run window's command is `… run-exec … -- sh -c '<quoted gig run …>'` when gig answers; `internal/operatorloop` code is unchanged
+- [x] A-004 R1: The operator run window's command is `… run-exec … -- sh -c '<quoted gig run …>'` when gig answers; `internal/operatorloop` code is unchanged
 
 ### Removal Verification
 
-- [ ] A-005 R4: `headlessLauncher`, the prompt-mode constants, `gigFlagRe`, and `gigResult.Command.Prompt` are gone; `launcherWithEnv` and the env regexes remain and are still used by `ResolveAgent`
+- [x] A-005 R4: `headlessLauncher`, the prompt-mode constants, `gigFlagRe`, and `gigResult.Command.Prompt` are gone; `launcherWithEnv` and the env regexes remain and are still used by `ResolveAgent`
 
 ### Scenario Coverage
 
-- [ ] A-006 R2: Tests cover accepted preset, stale-preset retry, and `none`
-- [ ] A-007 R5: Existing `ResolveAgent` tests pass unmodified
+- [x] A-006 R2: Tests cover accepted preset, stale-preset retry, and `none`
+- [x] A-007 R5: Existing `ResolveAgent` tests pass unmodified
 
 ### Edge Cases & Error Handling
 
-- [ ] A-008 R3: Timeout and malformed-envelope cases still fall back (covered by `TestResolveAgent_FallsBackToTheDefaultLauncher`'s headless assertions)
+- [x] A-008 R3: Timeout and malformed-envelope cases still fall back (covered by `TestResolveAgent_FallsBackToTheDefaultLauncher`'s headless assertions)
 
 ### Code Quality
 
-- [ ] A-009 Pattern consistency: New code follows the naming and structure of `internal/riff/gig.go` (`whoArgs`-style argv helper, doc comments stating constraints)
-- [ ] A-010 No unnecessary duplication: The run argv reuses `normalizeRole`, `whoPreset`, and `shellq.QuoteArgvBare`
-- [ ] A-011 Security: The launcher is built from an argv slice quoted by `internal/shellq`; no shell string concatenation of role/preset (Constitution I)
-- [ ] A-012 Comments: No comment narration or change-ID citations in code comments (code-quality.md § Anti-Patterns)
-- [ ] A-013 Tests: Changed behavior is covered by updated unit tests (code-quality.md § Principles)
+- [x] A-009 Pattern consistency: New code follows the naming and structure of `internal/riff/gig.go` (`whoArgs`-style argv helper, doc comments stating constraints)
+- [x] A-010 No unnecessary duplication: The run argv reuses `normalizeRole`, `whoPreset`, and `shellq.QuoteArgvBare`
+- [x] A-011 Security: The launcher is built from an argv slice quoted by `internal/shellq`; no shell string concatenation of role/preset (Constitution I)
+- [x] A-012 Comments: No comment narration or change-ID citations in code comments (code-quality.md § Anti-Patterns)
+- [x] A-013 Tests: Changed behavior is covered by updated unit tests (code-quality.md § Principles)
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — no additional existing code is redundant or unused; the copied headless launch contract was removed as planned.
 
 ## Assumptions
 
