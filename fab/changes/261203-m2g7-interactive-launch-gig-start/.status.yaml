@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,23 +32,25 @@ stage_metrics:
     intake: {started_at: "2026-12-03T05:16:28Z", driver: fab-new, iterations: 1, completed_at: "2026-12-03T05:28:53Z"}
     apply: {started_at: "2026-12-03T05:28:53Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-03T05:52:27Z"}
     review: {started_at: "2026-12-03T05:52:27Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-03T05:57:19Z"}
-    hydrate: {started_at: "2026-12-03T05:57:19Z", driver: fab-fff, iterations: 1}
+    hydrate: {started_at: "2026-12-03T05:57:19Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-03T06:01:35Z"}
+    ship: {started_at: "2026-12-03T06:01:35Z", driver: fab-fff, iterations: 1}
 prs: []
 base_branch: 261203-kddo-operator-headless-gig-run
 true_impact:
-    added: 0
-    deleted: 0
-    net: 0
+    added: 820
+    deleted: 186
+    net: 634
     excluding:
-        added: 0
-        deleted: 0
-        net: 0
+        added: 468
+        deleted: 186
+        net: 282
     tests:
-        added: 0
-        deleted: 0
-        net: 0
-    computed_at: "2026-12-03T05:52:27Z"
-    computed_at_stage: apply
+        added: 139
+        deleted: 78
+        net: 61
+    computed_at: "2026-12-03T06:01:35Z"
+    computed_at_stage: hydrate
+summary: Interactive launches use gig start with provider-based delivery and fork resolution
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-03T05:57:19Z
+last_updated: 2026-12-03T06:01:35Z
