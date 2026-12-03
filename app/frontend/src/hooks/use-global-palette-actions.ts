@@ -5,9 +5,11 @@ import { useMatches, useNavigate, useRouter } from "@tanstack/react-router";
 import { useChromeDispatch, useChromeState } from "@/contexts/chrome-context";
 import { useSettingsDialog } from "@/contexts/settings-dialog-context";
 import { useNewSheet } from "@/contexts/new-sheet-context";
-import { useCurrentServerFromRoute, useOpenAIMCP, useUpdateNotification } from "@/contexts/session-context";
+import { useCurrentServerFromRoute, useOpenAIMCP, useSessionContext, useUpdateNotification } from "@/contexts/session-context";
 import type { TopBarSlot } from "@/contexts/top-bar-slot-context";
 import { useAgentLinkNotice } from "@/hooks/use-agent-link-notice";
+import { isCurrentOnlyScope, useSessionsScope } from "@/hooks/use-sessions-scope";
+import { useIsMobile } from "@/hooks/use-is-mobile";
 import { useUpdateCheck } from "@/hooks/use-update-check";
 import { consumeUpdateWatchTarget } from "@/hooks/use-update-click";
 import { useKeybindings } from "@/hooks/use-keybindings";
@@ -20,7 +22,7 @@ import { HELP_URL } from "@/components/global-chrome";
 import { HELP_TOPICS, helpTopicActionId, helpTopicPaletteLabel, openHelpTopic } from "@/lib/help-topics";
 import { withShortcutHints } from "@/lib/keybindings";
 import { canCloseShellWindow, canConfirmedRemoveShellHost, canNewShellWindow, canRemoveShellHost, canRenameShellHost, canUseShellPrefs, closeShellWindow, isShell, listShellServers, newShellWindow, switchShellServer } from "@/lib/shell";
-import { focusSidebarCurrentRow } from "@/lib/sidebar-events";
+import { focusSidebarCurrentRow, toggleSidebarServerSection, useSidebarHostAvailable } from "@/lib/sidebar-events";
 import { adjacentShellServer, HOST_ACTIONS_OPEN_EVENT, HOST_EDIT_OPEN_EVENT, HOST_MENU_OPEN_EVENT, HOST_REMOVE_OPEN_EVENT, HOST_STRIP_FOCUS_EVENT } from "@/lib/shell-strip";
 import { buildNavActions, type NavMode } from "@/lib/palette/nav";
 import { buildShellHostCycleActions } from "@/lib/palette/shell";
@@ -308,10 +310,10 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
   // actions pick ONE entry through the optionPicker sub-step (the palette's
   // only entity-selection primitive, used here single-select) and render
   // disabled (never hidden) when the server has no entries.
-  const cronServer = useCurrentServerFromRoute();
+  const routeServer = useCurrentServerFromRoute();
   const [cronEntries, setCronEntries] = useState<CronEntry[]>([]);
   useEffect(() => {
-    if (!cronServer) {
+    if (!routeServer) {
       setCronEntries([]);
       return;
     }
@@ -319,7 +321,7 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
     // Clear before the fetch so a server switch never briefly offers the
     // previous server's entries (their ids would 404 under the new server).
     setCronEntries([]);
-    getCron(cronServer)
+    getCron(routeServer)
       .then(({ entries: list }) => {
         if (!cancelled) setCronEntries(list);
       })
@@ -329,7 +331,7 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
     return () => {
       cancelled = true;
     };
-  }, [cronServer]);
+  }, [routeServer]);
   const cronOptions = useMemo(
     () => cronEntries.map((e) => ({ key: e.id, label: e.name ?? e.id })),
     [cronEntries],
@@ -345,8 +347,8 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
           placeholder: "Pick entry to mute — Space toggle · Enter apply",
           onApply: (keys) => {
             const id = keys[0];
-            if (!id || !cronServer) return;
-            void muteCron(cronServer, id, true)
+            if (!id || !routeServer) return;
+            void muteCron(routeServer, id, true)
               .then(() =>
                 setCronEntries((prev) => prev.map((e) => (e.id === id ? { ...e, muted: true } : e))),
               )
@@ -366,8 +368,8 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
           placeholder: "Pick entry to delete — Space toggle · Enter apply",
           onApply: (keys) => {
             const id = keys[0];
-            if (!id || !cronServer) return;
-            void deleteCron(cronServer, id)
+            if (!id || !routeServer) return;
+            void deleteCron(routeServer, id)
               .then(() => setCronEntries((prev) => prev.filter((e) => e.id !== id)))
               .catch((err: unknown) =>
                 addToast(err instanceof Error ? err.message : "Delete failed", "error"),
@@ -377,7 +379,7 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
         onSelect: () => {},
       },
     ],
-    [cronEntries.length, cronOptions, cronServer, addToast],
+    [cronEntries.length, cronOptions, routeServer, addToast],
   );
 
   // Sidebar entries — layout-global because the sidebar exists on every
@@ -769,6 +771,48 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
     [telemetryEnabled, addToast],
   );
 
+  // Workspace overview + fold entries — global because the GROUPS headers
+  // they mirror render on every Shell route (the board included).
+  // `Overview` is the header name's path to any server's `/$server`;
+  // `Fold/Unfold` is the header chevron's, listed only where a chevron exists:
+  // the rendered page can host the sidebar (published by the mounted Shell —
+  // not Host, not-found pages, popouts or zen) and the scope is not CUR, whose
+  // single group is force-open.
+  const { servers: workspaceServers } = useSessionContext();
+  const [sessionsScope] = useSessionsScope();
+  const sidebarCanMount = useSidebarHostAvailable();
+  const isMobile = useIsMobile();
+  const workspaceHeaderActions: PaletteAction[] = useMemo(() => {
+    const foldable = sidebarCanMount && !isCurrentOnlyScope(sessionsScope, routeServer, workspaceServers);
+    return workspaceServers.flatMap(({ name }) => [
+      {
+        id: `overview-server-${name}`,
+        label: `Workspace: Overview ${name}`,
+        onSelect: () => {
+          if (name !== serverParam || windowParam !== undefined) {
+            navigate({ to: "/$server", params: { server: name } });
+          }
+          // The drawer covers the page on mobile; the overview is the point.
+          if (isMobile) setSidebarOpen(false);
+        },
+      },
+      ...(foldable
+        ? [
+            {
+              id: `fold-server-${name}`,
+              label: `Workspace: Fold/Unfold ${name} groups`,
+              onSelect: () => {
+                if (toggleSidebarServerSection(name)) return;
+                // Sidebar hidden: show it, then toggle once it has mounted.
+                setSidebarOpen(true);
+                requestAnimationFrame(() => toggleSidebarServerSection(name));
+              },
+            },
+          ]
+        : []),
+    ]);
+  }, [workspaceServers, routeServer, sessionsScope, sidebarCanMount, isMobile, serverParam, windowParam, navigate, setSidebarOpen]);
+
   // `Workspace: Create` is global, not route-scoped: the Host page and the
   // board have no AppShell to register it, and the New split button's
   // `Workspace…` row and the host `+ Workspace` button resolve it by id on
@@ -789,10 +833,10 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
       // formatted per platform and reflecting overrides; disabled bindings
       // (user-disabled or browser-reserved) render no hint (260730-g40a).
       withShortcutHints(
-        [...navActions, ...terminalFontActions, refreshEntry, helpEntry, shortcutsEntry, ...helpTopicActions, ...announcementActions, settingsEntry, settingsAppearanceEntry, settingsAgentsEntry, ...settingsAgentPresetEntries, ...settingsPresetEntries, settingsAllEntry, ...settingsPlaceEntries, ...panelActions, ...cronActions, ...sidebarActions, quakeTerminalEntry, quakeTerminalTasksEntry, quakeTerminalActivityEntry, quakeTerminalCronEntry, ...(operatorCheckNowEntry ? [operatorCheckNowEntry] : []), quakeTerminalResetSizeEntry, ...(quakeMachine === "open" ? [quakeTerminalPinEntry] : []), ...(quakeMachine === "open" && quakeTerminalOpenAsTabEntry ? [quakeTerminalOpenAsTabEntry] : []), ...(operatorStartEntry ? [operatorStartEntry] : []), ...hostMenuActions, ...hostCycleActions, ...appWindowActions, ...updateActions, ...checkActions, ...maintenanceActions, ...versionActions, mcpEndpointEntry, ...openAIMCPActions, ...easterEggActions, ...telemetryActions, createServerEntry, ...(agentLinkEntry ? [agentLinkEntry] : [])],
+        [...navActions, ...terminalFontActions, refreshEntry, helpEntry, shortcutsEntry, ...helpTopicActions, ...announcementActions, settingsEntry, settingsAppearanceEntry, settingsAgentsEntry, ...settingsAgentPresetEntries, ...settingsPresetEntries, settingsAllEntry, ...settingsPlaceEntries, ...panelActions, ...cronActions, ...sidebarActions, quakeTerminalEntry, quakeTerminalTasksEntry, quakeTerminalActivityEntry, quakeTerminalCronEntry, ...(operatorCheckNowEntry ? [operatorCheckNowEntry] : []), quakeTerminalResetSizeEntry, ...(quakeMachine === "open" ? [quakeTerminalPinEntry] : []), ...(quakeMachine === "open" && quakeTerminalOpenAsTabEntry ? [quakeTerminalOpenAsTabEntry] : []), ...(operatorStartEntry ? [operatorStartEntry] : []), ...hostMenuActions, ...hostCycleActions, ...appWindowActions, ...updateActions, ...checkActions, ...maintenanceActions, ...versionActions, mcpEndpointEntry, ...openAIMCPActions, ...easterEggActions, ...telemetryActions, ...workspaceHeaderActions, createServerEntry, ...(agentLinkEntry ? [agentLinkEntry] : [])],
         bindingByAction,
         bindingHost.platform,
       ),
-    [navActions, terminalFontActions, refreshEntry, helpEntry, shortcutsEntry, helpTopicActions, announcementActions, settingsEntry, settingsAppearanceEntry, settingsAgentsEntry, settingsAgentPresetEntries, settingsPresetEntries, settingsAllEntry, settingsPlaceEntries, panelActions, cronActions, sidebarActions, quakeTerminalEntry, quakeTerminalTasksEntry, quakeTerminalActivityEntry, quakeTerminalCronEntry, operatorCheckNowEntry, quakeTerminalResetSizeEntry, quakeMachine, quakeTerminalPinEntry, quakeTerminalOpenAsTabEntry, operatorStartEntry, hostMenuActions, hostCycleActions, appWindowActions, updateActions, checkActions, maintenanceActions, versionActions, mcpEndpointEntry, openAIMCPActions, easterEggActions, telemetryActions, createServerEntry, agentLinkEntry, bindingByAction, bindingHost],
+    [navActions, terminalFontActions, refreshEntry, helpEntry, shortcutsEntry, helpTopicActions, announcementActions, settingsEntry, settingsAppearanceEntry, settingsAgentsEntry, settingsAgentPresetEntries, settingsPresetEntries, settingsAllEntry, settingsPlaceEntries, panelActions, cronActions, sidebarActions, quakeTerminalEntry, quakeTerminalTasksEntry, quakeTerminalActivityEntry, quakeTerminalCronEntry, operatorCheckNowEntry, quakeTerminalResetSizeEntry, quakeMachine, quakeTerminalPinEntry, quakeTerminalOpenAsTabEntry, operatorStartEntry, hostMenuActions, hostCycleActions, appWindowActions, updateActions, checkActions, maintenanceActions, versionActions, mcpEndpointEntry, openAIMCPActions, easterEggActions, telemetryActions, workspaceHeaderActions, createServerEntry, agentLinkEntry, bindingByAction, bindingHost],
   );
 }

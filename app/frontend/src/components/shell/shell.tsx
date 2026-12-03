@@ -5,7 +5,7 @@ import { useFocusTrap } from "@/hooks/use-focus-trap";
 import { useKeybindings } from "@/hooks/use-keybindings";
 import { useOccludes } from "@/hooks/use-occludes";
 import { matchesCombo, shouldSuppressChord } from "@/lib/keybindings";
-import { focusSidebarCurrentRow, restoreWindowFocus } from "@/lib/sidebar-events";
+import { focusSidebarCurrentRow, restoreWindowFocus, setSidebarHostAvailable } from "@/lib/sidebar-events";
 import { STAGE_PADDING_PX, STAGE_COLUMN_GAP_PX } from "@/lib/stage-geometry";
 
 // Re-exported so the top bar's sidebar head (and its tests) can overlay
@@ -237,7 +237,16 @@ export function Shell({
   // keyboard toggle keep reading/writing the persisted preference untouched.
   // A Shell without sidebar children (the popout posture) reserves no sidebar
   // column at all, even when the persisted preference says open.
-  const sidebarVisible = sidebarOpen && !zenActive && sidebarChildren != null;
+  // `sidebarHostable` — whether this page can host the sidebar at all (open
+  // or not) — is also what the palette's sidebar-driving entries gate on;
+  // cleared on unmount, so pages that mount no Shell (Host, not-found) read
+  // `false`.
+  const sidebarHostable = !zenActive && sidebarChildren != null;
+  const sidebarVisible = sidebarOpen && sidebarHostable;
+  useEffect(() => {
+    setSidebarHostAvailable(sidebarHostable);
+    return () => setSidebarHostAvailable(false);
+  }, [sidebarHostable]);
 
   // ⌘B / ⇧Ctrl+B — the stateful sidebar chord (show+focus / focus / hide+
   // return). Input/textarea/contenteditable suppression rules live in the

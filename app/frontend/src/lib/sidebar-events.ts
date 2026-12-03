@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from "react";
+
 /**
  * Cross-component signaling for sidebar focus (260819-qwr7 R5).
  *
@@ -77,4 +79,64 @@ export function restoreWindowFocus(): boolean {
   if (!windowFocusRestorer) return false;
   windowFocusRestorer();
   return true;
+}
+
+/**
+ * Module-level registry for "fold or unfold a server's group list" — the
+ * palette path for the GROUPS-header chevron. The fold state lives in the
+ * Sidebar (React state + its `hexokit-panel-sessions-{server}` keys), so the
+ * Sidebar registers its toggle on mount; a hidden (unmounted) sidebar has no
+ * toggler. Same slot shape as the row focuser above.
+ */
+let serverSectionToggler: ((server: string) => void) | null = null;
+
+/** Register the sidebar's server-section toggle. Returns an unregister
+ *  function that clears the slot only if it still points at this toggle. */
+export function registerServerSectionToggler(toggle: (server: string) => void): () => void {
+  serverSectionToggler = toggle;
+  return () => {
+    if (serverSectionToggler === toggle) serverSectionToggler = null;
+  };
+}
+
+/** Fold or unfold `server`'s group list via the registered toggle. Returns
+ *  `false` when no sidebar is mounted. */
+export function toggleSidebarServerSection(server: string): boolean {
+  if (!serverSectionToggler) return false;
+  serverSectionToggler(server);
+  return true;
+}
+
+/**
+ * Whether the rendered page can host the sidebar — published by the mounted
+ * Shell (sidebar content present, zen not hiding the column) and `false`
+ * whenever no Shell is mounted (Host page, not-found pages, a popout). Route
+ * params cannot answer this: a not-found workspace or board URL still carries
+ * them. Subscribable so palette entries that drive the sidebar appear and
+ * disappear with it.
+ */
+let sidebarHostAvailable = false;
+const sidebarHostListeners = new Set<() => void>();
+
+/** Publish the mounted Shell's sidebar-host availability. */
+export function setSidebarHostAvailable(available: boolean): void {
+  if (sidebarHostAvailable === available) return;
+  sidebarHostAvailable = available;
+  for (const listener of sidebarHostListeners) listener();
+}
+
+function subscribeSidebarHost(listener: () => void): () => void {
+  sidebarHostListeners.add(listener);
+  return () => {
+    sidebarHostListeners.delete(listener);
+  };
+}
+
+function getSidebarHostAvailable(): boolean {
+  return sidebarHostAvailable;
+}
+
+/** Whether the rendered page can host the sidebar (see above). */
+export function useSidebarHostAvailable(): boolean {
+  return useSyncExternalStore(subscribeSidebarHost, getSidebarHostAvailable, getSidebarHostAvailable);
 }

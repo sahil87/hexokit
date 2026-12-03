@@ -36,12 +36,12 @@ import { openTabSeed, parseDragSelectionKeys, rangeBetween, selectionKey as wind
 import { executeSelectionMove } from "@/lib/palette/selection";
 import { useWindowRename } from "@/hooks/use-window-rename";
 import { useWindowPins } from "@/hooks/use-window-pins";
-import { useSessionsScope } from "@/hooks/use-sessions-scope";
+import { isCurrentOnlyScope, useSessionsScope } from "@/hooks/use-sessions-scope";
 import { useSidebarSectionVisible } from "@/hooks/use-sidebar-sections";
 import { useIsMobile } from "@/hooks/use-is-mobile";
 import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { useScrollEdgeFade } from "@/hooks/use-scroll-edge-fade";
-import { registerSidebarRowFocuser, restoreWindowFocus } from "@/lib/sidebar-events";
+import { registerServerSectionToggler, registerSidebarRowFocuser, restoreWindowFocus } from "@/lib/sidebar-events";
 import { useChromeDispatch, useChromeState } from "@/contexts/chrome-context";
 import { useActiveBoardName } from "@/hooks/use-active-board";
 import { useMergedSessions } from "@/contexts/optimistic-context";
@@ -295,14 +295,6 @@ export function Sidebar({
     getAllServerFlairs().then(setServerFlairs).catch(() => {});
   }, []);
 
-  // Server-switch handler — resolves a landing window for the target server
-  // (remembered → derived from the effective session order) and navigates to
-  // it, falling back to bare `/$server` (the session-tiles overview) when the
-  // resolver finds nothing. The route param drives `currentServer` via the
-  // provider's `useMatches()` lookup. The CURRENT server's tile is not a
-  // switch: it opens that server's overview (a no-op when already there, so
-  // no duplicate history entry), since resuming would land on the tab you are
-  // already on.
   // Open a server's `/$server` overview — the current server's tile and every
   // GROUPS-pane header name. Already on that overview → no navigate (no
   // duplicate history entry). The route is read through refs so the identity
@@ -322,6 +314,11 @@ export function Sidebar({
     [navigate, isMobile, dismissSidebar],
   );
 
+  // Server-switch handler (the WORKSPACES tiles) — resolves a landing window
+  // for the target server (remembered → derived from the effective session
+  // order) and navigates to it, falling back to bare `/$server` when the
+  // resolver finds nothing. The CURRENT server's tile is not a switch:
+  // resuming would land on the tab already open, so it opens the overview.
   const handleSwitchServer = useCallback(
     (name: string) => {
       if (name === currentServer) {
@@ -1279,6 +1276,10 @@ export function Sidebar({
     row.focus();
   }, [rovingKey]);
 
+  // Palette fold seam: `Workspace: Fold/Unfold {name} groups` reaches the
+  // GROUPS-header chevron's toggle through this module registry.
+  useEffect(() => registerServerSectionToggler(toggleServerSection), [toggleServerSection]);
+
   // ⌘B focus-arm seam (R5): the shell's stateful sidebar chord focuses the
   // current row through this module registry (`lib/sidebar-events.ts`) — no
   // DOM reach-around from shell.tsx. The `focus()` + `setRovingKey` pairing
@@ -1888,10 +1889,7 @@ export function Sidebar({
   // stale/deleted route param not in the list — fall back to showing all
   // servers: never an empty pane or a dead-end hint. Shared by the scope
   // chip's tooltip and the session-tree filter so they can't disagree.
-  const currentOnly =
-    sessionsScope === "current" &&
-    currentServer !== null &&
-    servers.some((s) => s.name === currentServer);
+  const currentOnly = isCurrentOnlyScope(sessionsScope, currentServer, servers);
 
   return (
     // TipGroup: the sidebar is one warm-tip cluster (260722-73al) — sweeping

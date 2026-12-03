@@ -5,6 +5,7 @@ import { Shell, STAGE_PADDING_PX, STAGE_COLUMN_GAP_PX } from "./shell";
 import { ChromeProvider } from "@/contexts/chrome-context";
 import { stubMatchMedia } from "@/test-utils/match-media";
 import { _resetForTests as resetOverlayPresence, count as overlayCount } from "@/lib/overlay-presence";
+import { setSidebarHostAvailable, useSidebarHostAvailable } from "@/lib/sidebar-events";
 
 function renderShell(opts: { open?: boolean; mobile?: boolean; sidebarChildren?: ReactNode; sidebarResizeHandle?: ReactNode } = {}) {
   const {
@@ -396,5 +397,60 @@ describe("Shell", () => {
       // Children are not rendered while closed, so nothing is focused by the trap.
       expect(screen.queryByTestId("first")).not.toBeInTheDocument();
     });
+  });
+});
+
+describe("Shell — sidebar-host availability", () => {
+  let available = false;
+  function HostProbe() {
+    available = useSidebarHostAvailable();
+    return null;
+  }
+
+  function tree(props: { sidebarChildren: ReactNode; zenActive?: boolean; shell?: boolean }) {
+    return (
+      <ChromeProvider>
+        <HostProbe />
+        {props.shell !== false && (
+          <Shell sidebarChildren={props.sidebarChildren} zenActive={props.zenActive}>
+            <main style={{ gridArea: "content" }}>CONTENT</main>
+          </Shell>
+        )}
+      </ChromeProvider>
+    );
+  }
+
+  function renderWith(props: { sidebarChildren: ReactNode; zenActive?: boolean }) {
+    localStorage.setItem("hexokit-sidebar-open", "false");
+    stubMatchMedia(() => false);
+    return render(tree(props));
+  }
+
+  afterEach(() => {
+    cleanup();
+    localStorage.clear();
+    setSidebarHostAvailable(false);
+  });
+
+  it("publishes true for a Shell with sidebar content, even while the sidebar is closed", () => {
+    renderWith({ sidebarChildren: <div>SIDEBAR</div> });
+    expect(available).toBe(true);
+  });
+
+  it("publishes false while zen hides the sidebar column", () => {
+    renderWith({ sidebarChildren: <div>SIDEBAR</div>, zenActive: true });
+    expect(available).toBe(false);
+  });
+
+  it("publishes false for a Shell without sidebar content (the popout posture)", () => {
+    renderWith({ sidebarChildren: null });
+    expect(available).toBe(false);
+  });
+
+  it("clears to false when the Shell unmounts (Host and not-found pages mount none)", () => {
+    const { rerender } = renderWith({ sidebarChildren: <div>SIDEBAR</div> });
+    expect(available).toBe(true);
+    rerender(tree({ sidebarChildren: <div>SIDEBAR</div>, shell: false }));
+    expect(available).toBe(false);
   });
 });

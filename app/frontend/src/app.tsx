@@ -4945,16 +4945,6 @@ function AppShell() {
         label: `Workspace: Switch to ${name}${name === server ? " (current)" : ""}`,
         onSelect: () => handleSwitchServer(name),
       })),
-      // The palette path for the sidebar header name: any server's overview,
-      // where `Switch to` resumes that server's last tab instead.
-      ...servers.map(({ name }) => ({
-        id: `overview-server-${name}`,
-        label: `Workspace: Overview ${name}`,
-        onSelect: () => {
-          if (name === server && !windowParam) return;
-          navigate({ to: "/$server", params: { server: name } });
-        },
-      })),
     ],
     [servers, server, handleSwitchServer, currentRegularIdx, regularOrder, moveCurrentServer, requestKillServer, requestAdoptServer, copyPaletteEntry, instanceDisplayName, windowParam, navigate],
   );
