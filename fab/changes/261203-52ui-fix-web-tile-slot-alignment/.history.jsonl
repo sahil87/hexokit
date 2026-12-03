@@ -1,0 +1,11 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-03T14:08:35Z"}
+{"args":"Fix: the web tile's page must stay aligned with its slot. (1) Transient ~2px one-frame jump on every step of pages that do same-document navigations (hash / History API) — caused by the in-flow 2px load progress line plus the shell relaying same-document navigations as loads. (2) Reported permanent 10-20px offset of the native guest — guest bounds are sent as CSS px and applied verbatim as DIP, wrong whenever the host view's app zoom factor is not 1.","cmd":"fab-new","event":"command","ts":"2026-12-03T14:08:35Z"}
+{"delta":"+0.0","event":"confidence","score":2.9,"trigger":"calc-score","ts":"2026-12-03T14:12:37Z"}
+{"delta":"+0.3","event":"confidence","score":3.2,"trigger":"calc-score","ts":"2026-12-03T14:13:23Z"}
+{"cmd":"fab-switch","event":"command","ts":"2026-12-03T14:14:30Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-03T14:15:42Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-03T14:17:36Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-03T14:49:04Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-03T14:59:01Z"}
+{"event":"review","result":"passed","ts":"2026-12-03T14:59:01Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-03T15:05:28Z"}

@@ -47,6 +47,8 @@
  * else remains.
  */
 
+import type { ChordSpec } from "./chords";
+
 export interface WebViewBounds {
   x: number;
   y: number;
@@ -54,7 +56,14 @@ export interface WebViewBounds {
   height: number;
 }
 
-import type { ChordSpec } from "./chords";
+/** Round scaled edges so each edge stays within half a DIP of the slot. */
+export function guestBoundsInDip(bounds: WebViewBounds, hostZoomFactor: number): WebViewBounds {
+  const x = Math.round(bounds.x * hostZoomFactor);
+  const y = Math.round(bounds.y * hostZoomFactor);
+  const right = Math.round((bounds.x + bounds.width) * hostZoomFactor);
+  const bottom = Math.round((bounds.y + bounds.height) * hostZoomFactor);
+  return { x, y, width: right - x, height: bottom - y };
+}
 
 export interface WebViewEntry<H> {
   /** The BrowserWindow id this guest's host view is attached to. */
@@ -84,10 +93,9 @@ export interface WebViewEntry<H> {
    *  Parking keeps the flag untouched — adoption re-shows only a visible
    *  entry. */
   visible: boolean;
-  /** Last `web:bounds` rect (rounded DIPs, relative to the host view = the
-   *  window content area). Parked while hidden; applied on show — `setBounds`
-   *  on a hidden view re-shows it (Electron 43/Linux), so main must not apply
-   *  it before `setVisible(true)`. */
+  /** Last `web:bounds` rect in host CSS px. Main converts to DIP at the
+   *  owning host's current zoom when it paints the guest. Hidden and
+   *  detached guests keep this rect parked until show. */
   bounds: WebViewBounds;
 }
 

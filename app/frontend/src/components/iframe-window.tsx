@@ -1515,10 +1515,12 @@ export function IframeWindow({
         />
       )}
 
-      {/* Load progress line (R11): the 2px indeterminate sweep on the
-          content's top edge while the ACTIVE frame loads; zeroed under
-          prefers-reduced-motion (globals.css). */}
-      {activeLoading && !onboarding && <div className="rk-web-progress" data-testid="web-load-progress" />}
+      {/* The zero-height anchor follows the URL row or the open find bar. */}
+      {activeLoading && !onboarding && (
+        <div className="rk-web-progress" aria-hidden="true" data-testid="web-load-progress">
+          <div className="rk-web-progress-track" />
+        </div>
+      )}
 
       {/* Error states (R8) render in place of the ACTIVE frame's VISIBLE
           area (the engine keeps its frame mounted but hidden so its

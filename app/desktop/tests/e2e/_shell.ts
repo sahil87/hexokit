@@ -262,13 +262,13 @@ export interface GuestStub {
 
 export const GUEST_TITLE = "rk e2e guest";
 
-export function startGuestStub(): Promise<GuestStub> {
-  const server = http.createServer((_req, res) => {
+export function startGuestStub(serve?: http.RequestListener): Promise<GuestStub> {
+  const server = http.createServer(serve ?? ((_req, res) => {
     res.setHeader("Content-Type", "text/html");
     res.end(
       `<!doctype html><html><head><title>${GUEST_TITLE}</title></head><body><p>guest</p></body></html>`,
     );
-  });
+  }));
   return new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(0, "127.0.0.1", () => {

@@ -31,9 +31,8 @@
  * - Bounds are sent whether or not the guest is visible — the shell parks
  *   them while hidden and applies them on show, so the engine never
  *   withholds a rect.
- * - Coordinates are identity-mapped: the host view fills the window content
- *   area, so `getBoundingClientRect()` viewport coordinates ARE host-view
- *   coordinates; no offset is added.
+ * - The placeholder rect is in host CSS px. The shell scales it to DIP at
+ *   the current host zoom. The host view fills the window content area.
  * - Zoom: the SPA's localStorage buckets are the source of truth (Chromium's
  *   per-host zoom store inside the guest partition persists and leaks across
  *   views), so the engine re-sends the factor on EVERY `url` relay; the
@@ -178,13 +177,9 @@ export function WebFrameNative({
   const measure = useCallback(() => {
     const el = placeholderRef.current;
     if (!el) return;
-    const domRect = el.getBoundingClientRect();
-    const rect: ShellWebRect = {
-      x: Math.round(domRect.x),
-      y: Math.round(domRect.y),
-      width: Math.round(domRect.width),
-      height: Math.round(domRect.height),
-    };
+    // Keep fractional CSS px so main can round once after scaling to DIP.
+    const { x, y, width, height } = el.getBoundingClientRect();
+    const rect: ShellWebRect = { x, y, width, height };
     if (rect.width <= 0 || rect.height <= 0) {
       setRectNonZero(false);
       return;
