@@ -95,11 +95,11 @@ type EvalInput struct {
 
 // EvalResult carries the due fires, the due-but-target-unresolved fires, the
 // skip diagnostics, and the next wake cursor (to be persisted by the tick
-// orchestrator).
+// driver).
 type EvalResult struct {
 	Fires []Fire
 	// Absent carries due fires whose target did not resolve (empty PaneID),
-	// emitted exactly like resolved fires — the tick orchestrator applies the
+	// emitted exactly like resolved fires — the tick driver applies the
 	// entry's if_absent policy to each.
 	Absent []Fire
 	// Missed carries one fire per cron-kind entry whose latest occurrence fell

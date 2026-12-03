@@ -9,7 +9,7 @@
 
 ### 1. Terminal-Native Aesthetic
 
-HexoKit is a terminal orchestrator. The UI should feel like a **polished terminal**, not a web app that happens to embed terminals. Monospace everywhere, minimal color, dark-only, no rounded corners on primary surfaces, no gradients.
+HexoKit is a terminal-first tool for running agents. The UI should feel like a **polished terminal**, not a web app that happens to embed terminals. Monospace everywhere, minimal color, dark-only, no rounded corners on primary surfaces, no gradients.
 
 ### 2. Keyboard-First (Constitution V)
 

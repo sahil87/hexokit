@@ -10,14 +10,15 @@ import (
 
 // GigWho describes the `result` of a canned `gig who --json` envelope.
 // Zero values give a plain Claude session: start `claude`, run `claude -p`,
-// stdin prompt, skill prefix "/", headless capable.
+// stdin prompt, skill prefix "/", registered and headless capable.
 type GigWho struct {
-	Start       []string
-	Run         []string
-	NoRun       bool
-	Prompt      string
-	Env         map[string]string
-	SkillPrefix string
+	Start        []string
+	Run          []string
+	NoRun        bool
+	Prompt       string
+	Env          map[string]string
+	SkillPrefix  string
+	Unregistered bool
 	// Raw replaces the whole stdout when non-empty (malformed-envelope cases).
 	Raw string
 }
@@ -52,6 +53,7 @@ func (w GigWho) JSON() string {
 			"env":          env,
 			"can":          map[string]any{"run": !w.NoRun},
 			"skill_prefix": prefix,
+			"registered":   !w.Unregistered,
 		},
 		"sources":  []any{},
 		"warnings": []any{},

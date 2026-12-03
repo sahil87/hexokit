@@ -1,6 +1,6 @@
 // Package cron is the server-scoped scheduling substrate core (docs/specs/cron.md):
 // durable cron entries in one intent file per tmux server, a stateless evaluator,
-// an append-only delivery log, and the tick orchestrator. This change ships the
+// an append-only delivery log, and the tick driver. This change ships the
 // library only — no CLI verb, daemon goroutine, or HTTP surface.
 //
 // State layout under the state home's cron/ dir (apphome.StateDir — XDG-honoring,

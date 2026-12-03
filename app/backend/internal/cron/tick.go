@@ -13,7 +13,7 @@ import (
 	"rk/internal/tmux"
 )
 
-// tick.go — the tick orchestrator (R12–R15). Tick is short-lived, idempotent,
+// tick.go — the tick driver (R12–R15). Tick is short-lived, idempotent,
 // and serialized by the non-blocking flock: flock → live-server set from
 // tmux.ListServers (entry files for dead servers are skipped entirely — zero
 // tmux commands target them, so a tick can never resurrect a dead socket) →

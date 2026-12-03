@@ -23,9 +23,13 @@ const (
 	GigTimeout = gigsettings.Timeout
 	// gigSchema is the envelope version this code reads.
 	gigSchema = gigsettings.Schema
-	// DefaultRole is the gig role a spawned agent tab, the operator chat and the
-	// autopilot skill prefix resolve.
+	// DefaultRole is the gig role a spawned agent tab and the autopilot skill
+	// prefix resolve.
 	DefaultRole = "session"
+	// RoleOrchestrator is the role of the operator chat: a conversation that
+	// coordinates other agents. gig resolves it on the session's CLI with a
+	// lighter model.
+	RoleOrchestrator = "orchestrator"
 	// RoleQuick is the role of unattended and small runs (the operator's
 	// headless runs, the tutorial tour agent).
 	RoleQuick = "quick"
@@ -55,6 +59,7 @@ type gigResult struct {
 		Run bool `json:"run"`
 	} `json:"can"`
 	SkillPrefix string `json:"skill_prefix"`
+	Registered  bool   `json:"registered"`
 }
 
 // runGig runs one gig argv under GigTimeout with Dir=dir (when non-empty)
@@ -187,15 +192,19 @@ func resolveAgent(parent context.Context, repoRoot, role, preset, cli string) (R
 	if !ok {
 		return ResolvedAgent{}, false
 	}
+	return interactiveAgent(res, role, usedPreset, cli), true
+}
+
+func interactiveAgent(res gigResult, role, preset, cli string) ResolvedAgent {
 	agent := ResolvedAgent{
-		Launcher:    shellq.QuoteArgvBare(gigStartArgv(role, usedPreset, cli)),
+		Launcher:    shellq.QuoteArgvBare(gigStartArgv(role, preset, cli)),
 		SkillPrefix: res.SkillPrefix,
 		Provider:    path.Base(res.Command.Start[0]),
 	}
 	if agent.SkillPrefix == "" {
 		agent.SkillPrefix = "/"
 	}
-	return agent, true
+	return agent
 }
 
 // ResolveAgent resolves the interactive launcher, provider and skill prefix for
@@ -211,6 +220,20 @@ func ResolveAgent(parent context.Context, repoRoot, role, preset string) Resolve
 		return defaultResolvedAgent
 	}
 	return agent
+}
+
+// ResolveAgentOr resolves role, or fallback when gig reports the first role
+// as unregistered. Older gig releases resolve an unknown role as a worker.
+func ResolveAgentOr(parent context.Context, repoRoot, role, fallback, preset string) ResolvedAgent {
+	res, usedPreset, ok := resolveGig(parent, repoRoot, role, preset, "")
+	if !ok {
+		return defaultResolvedAgent
+	}
+	if !res.Registered {
+		slog.Warn("gig does not know the agent role; run gig update", "role", normalizeRole(role), "fallback", normalizeRole(fallback))
+		return ResolveAgent(parent, repoRoot, fallback, usedPreset)
+	}
+	return interactiveAgent(res, role, usedPreset, "")
 }
 
 // ResolveHeadlessAgent resolves the non-interactive launcher for a gig role,

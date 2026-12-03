@@ -538,7 +538,7 @@ type SpawnReceipt struct {
 }
 
 // Run is the CLI entry: it dispatches count==1 to a direct spawn and count≥2 to
-// the fan-out orchestrator. The CLI has already resolved the effective spec
+// the fan-out caller. The CLI has already resolved the effective spec
 // (panes/layout/count/passthrough), launcher, server label (""), and
 // OriginalTMUX. Returns an ExitCodeError on failure (the CLI maps Code to
 // os.Exit).

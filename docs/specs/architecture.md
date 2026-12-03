@@ -145,7 +145,7 @@ Playwright tests live inside the frontend package. Config at `app/frontend/playw
 
 ### Removed: `internal/worktree/`
 
-The worktree package wraps fab-kit's `wt-*` scripts but is **not exposed through any API endpoint**. Worktree management is done through tmux sessions (creating windows with CWD pointing to worktrees). The `wt-*` scripts are called directly by the orchestrator agent, not by HexoKit's API. Removing this package eliminates dead code.
+The worktree package wraps fab-kit's `wt-*` scripts but is **not exposed through any API endpoint**. Worktree management is done through tmux sessions (creating windows with CWD pointing to worktrees). The `wt-*` scripts are called directly by the operator agent, not by HexoKit's API. Removing this package eliminates dead code.
 
 ### Removed: `dev.sh`
 

@@ -60,7 +60,8 @@ type operatorStub struct {
 	listOutput string
 
 	repoRoot string
-	tier     string
+	role     string
+	fallback string
 	// preset is the agent-preset name the ladder stub resolves ("" = none);
 	// ladderServer/ladderSession/ladderTMUX record its target and
 	// resolvedPreset what the agent resolution then received.
@@ -143,15 +144,16 @@ func stubOperatorSeams(t *testing.T, listOutput string) *operatorStub {
 		s.ladderServer, s.ladderSession, s.ladderTMUX = server, session, callerTMUX
 		return s.preset
 	}
-	operatorResolveAgentFn = func(_ context.Context, rr, tr, preset string) riff.ResolvedAgent {
-		s.repoRoot = rr
-		s.tier = tr
+	operatorResolveAgentFn = func(_ context.Context, root, role, fallback, preset string) riff.ResolvedAgent {
+		s.repoRoot = root
+		s.role = role
+		s.fallback = fallback
 		s.resolvedPreset = preset
 		prefix := s.skillPrefix
 		if prefix == "" {
 			prefix = "/"
 		}
-		return riff.ResolvedAgent{Launcher: "gig start session --", SkillPrefix: prefix, Provider: "claude"}
+		return riff.ResolvedAgent{Launcher: "gig start orchestrator --", SkillPrefix: prefix, Provider: "claude"}
 	}
 	origDeliver := operatorDeliverFn
 	operatorDeliverFn = func(_ context.Context, _ *inject.Engine, _ inject.Tmux, server, paneID, text string, opts inject.ReadyOpts) (inject.Readiness, error) {
@@ -286,8 +288,8 @@ func placeOperatorSkill(t *testing.T, path, content string) {
 // the launcher's harness reads is rk-owned; anything else types the pointer
 // instruction, which reaches the same chat skill.
 func TestOperatorKickoff(t *testing.T) {
-	claude := riff.ResolvedAgent{Launcher: "gig start session --", SkillPrefix: "/", Provider: "claude"}
-	codex := riff.ResolvedAgent{Launcher: "gig start session --preset codex --", SkillPrefix: "$", Provider: "codex"}
+	claude := riff.ResolvedAgent{Launcher: "gig start orchestrator --", SkillPrefix: "/", Provider: "claude"}
+	codex := riff.ResolvedAgent{Launcher: "gig start orchestrator --preset codex --", SkillPrefix: "$", Provider: "codex"}
 	cases := []struct {
 		name  string
 		place func(home string)
@@ -448,15 +450,15 @@ func TestOperatorRolePlumbing(t *testing.T) {
 	if err := runOperator(cmd); err != nil {
 		t.Fatalf("runOperator() = %v", err)
 	}
-	if s.tier != "session" {
-		t.Errorf("ResolveAgent role = %q, want session", s.tier)
+	if s.role != "orchestrator" || s.fallback != "session" {
+		t.Errorf("ResolveAgentOr roles = (%q, %q), want (orchestrator, session)", s.role, s.fallback)
 	}
 	cwd, err := os.Getwd()
 	if err != nil {
 		t.Fatalf("Getwd: %v", err)
 	}
 	if want := config.FindGitRoot(cwd); s.repoRoot != want {
-		t.Errorf("ResolveAgent repoRoot = %q, want %q (FindGitRoot of cwd)", s.repoRoot, want)
+		t.Errorf("ResolveAgentOr repoRoot = %q, want %q (FindGitRoot of cwd)", s.repoRoot, want)
 	}
 }
 
@@ -494,7 +496,7 @@ func TestOperatorCreatesStampsAndDelivers(t *testing.T) {
 	}
 	wantNewWindow := []string{
 		"new-window", "-P", "-F", "#{pane_id}", "-c", windowDir, "-n", "operator",
-		`${SHELL:-/bin/sh} -i -c 'gig start session --` + "\nexit'; exec \"${SHELL:-/bin/sh}\"",
+		`${SHELL:-/bin/sh} -i -c 'gig start orchestrator --` + "\nexit'; exec \"${SHELL:-/bin/sh}\"",
 	}
 	if strings.Join(newWindow, " ") != strings.Join(wantNewWindow, " ") {
 		t.Errorf("new-window argv =\n  %v\nwant\n  %v", newWindow, wantNewWindow)
@@ -595,7 +597,7 @@ func TestOperatorWorkersPrefixComposition(t *testing.T) {
 			newWindow = c.args
 		}
 	}
-	want := `${SHELL:-/bin/sh} -i -c 'FAB_AGENT_WORKERS=kimi gig start session --` + "\nexit'; exec \"${SHELL:-/bin/sh}\""
+	want := `${SHELL:-/bin/sh} -i -c 'FAB_AGENT_WORKERS=kimi gig start orchestrator --` + "\nexit'; exec \"${SHELL:-/bin/sh}\""
 	if got := newWindow[len(newWindow)-1]; got != want {
 		t.Errorf("new-window shell string =\n  %q\nwant\n  %q", got, want)
 	}
@@ -810,7 +812,7 @@ func TestOperatorServerFlagCreatesWithoutTMUX(t *testing.T) {
 	}
 	wantNewWindow := []string{
 		"-L", "runKit", "new-window", "-P", "-F", "#{pane_id}", "-c", home, "-n", "operator",
-		`${SHELL:-/bin/sh} -i -c 'gig start session --` + "\nexit'; exec \"${SHELL:-/bin/sh}\"",
+		`${SHELL:-/bin/sh} -i -c 'gig start orchestrator --` + "\nexit'; exec \"${SHELL:-/bin/sh}\"",
 	}
 	if strings.Join(newWindow, " ") != strings.Join(wantNewWindow, " ") {
 		t.Errorf("new-window argv =\n  %v\nwant\n  %v", newWindow, wantNewWindow)

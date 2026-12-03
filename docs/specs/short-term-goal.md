@@ -1,6 +1,6 @@
 At the minimum, I need:
 * A good UX to access byobu / tmux sessions from a web UI - to easy run Agent session, inspired from ao
-* An orchestrator inspired from ao and fab-kit to run agent sessions
+* A tool inspired by ao and fab-kit to run agent sessions
 * The main engine for development will be fab-kit
 * It should be able to create new byobu sessions
 * It should be able to create new windows in byobu sessions

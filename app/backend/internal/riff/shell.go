@@ -169,7 +169,7 @@ func windowTarget(spec EffectiveSpec, name string) string {
 // behavior).
 //
 // The trailing select-pane step is NOT in this slice — the pane id is a runtime
-// value; the orchestrator constructs that argv from the captured pane id. Pure.
+// value; the caller constructs that argv from the captured pane id. Pure.
 func buildSpawnArgvs(worktreePath, resolvedName string, spec EffectiveSpec) [][]string {
 	argvs := make([][]string, 0, len(spec.Panes)+1)
 	if len(spec.Panes) == 0 {
@@ -199,7 +199,7 @@ func buildSpawnArgvs(worktreePath, resolvedName string, spec EffectiveSpec) [][]
 
 // buildNewWindowCaptureArgs returns the argv for
 // `tmux new-window -P -F '#{pane_id}' …` for the first pane. The `-P -F` capture
-// prints the new pane id (e.g. `%87`) so the orchestrator can target the final
+// prints the new pane id (e.g. `%87`) so the caller can target the final
 // select-pane by pane id rather than a hardcoded `.0` index. On the daemon path
 // it carries `-t =<session>:` (exact-match session form) so the window is
 // created in the requested session; on the CLI path (empty Session) the target

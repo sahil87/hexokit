@@ -20,11 +20,11 @@ import (
 )
 
 // rk operator — open (or switch to) the server's operator: a per-tmux-server
-// singleton window named 'operator' running the session-role launcher BARE,
+// singleton window named 'operator' running the orchestrator launcher BARE,
 // with the operator kickoff TYPED into the booted agent. The launcher and the
 // provider's skill-invocation prefix are resolved by gig when it is installed
-// (`gig who session --json`) — rk never parses agent-launch config (constitution
-// §III) — and degrade to the default launcher when it is not. The kickoff is
+// (`gig who orchestrator --json`), with the session role on older gig releases
+// and the default launcher when lookup fails. The kickoff is
 // the rk-placed /operator skill (rendered through riff.RenderSkillRef with the
 // resolved prefix, so a codex operator gets `$operator`) when the copy the
 // agent's harness reads is rk-owned, else the plain instruction to load `rk
@@ -73,7 +73,7 @@ const (
 	// first and the create path stamps.
 	operatorRoleValue = "operator"
 	// operatorRole is the gig role the chat launcher resolves.
-	operatorRole = riff.DefaultRole
+	operatorRole = riff.RoleOrchestrator
 	// operatorListFormat is the list-windows format the singleton probe parses:
 	// window id, role option, window name (the name LAST so tab-containing
 	// names stay intact and can never exact-match).
@@ -135,7 +135,7 @@ var operatorCmd = &cobra.Command{
 	Use:   "operator [--workers <provider>] [-L <server>] [--dir <path>]",
 	Short: "Open the operator — the server-wide orchestrator agent tab (singleton)",
 	Long: `Open (or switch to) the run-kit operator: a per-tmux-server singleton
-window named 'operator' running the session-role agent, role-marked so the
+window named 'operator' running the orchestrator agent, role-marked so the
 dashboard pins it as the server's orchestrator.
 
 The operator is SERVER-wide: re-running from any session on the same tmux
@@ -143,9 +143,10 @@ server switches to the existing operator window instead of opening a
 duplicate. A window carrying the @rk_win_role=operator marker wins over one
 merely named 'operator'.
 
-The agent launcher is resolved via 'gig who session --json' when gig is
-installed; without gig, or when resolution fails, the plain default launcher is
-used. Once the agent has booted, the kickoff is typed into it and submitted —
+The agent launcher is resolved via 'gig who orchestrator --json'. Older gig
+releases that do not know the orchestrator role use the session role.
+If gig is missing or resolution fails, rk uses the plain default launcher.
+Once the agent has booted, the kickoff is typed into it and submitted —
 never passed as a positional argument, so any provider's CLI works. The kickoff
 is /operator (re-prefixed for the resolved provider) when 'rk agent setup' has
 placed the operator skill the agent's harness reads, else an instruction to
@@ -230,7 +231,7 @@ var (
 	operatorRunOutputFn = operatorRunOutputFunc(func(ctx context.Context, args, env []string) ([]byte, error) {
 		return tmux.RunOutput(ctx, args, tmux.RunOpts{Env: env})
 	})
-	operatorResolveAgentFn = riff.ResolveAgent
+	operatorResolveAgentFn = riff.ResolveAgentOr
 	// operatorResolvePresetFn runs the agent-preset ladder for the chat window.
 	operatorResolvePresetFn = riff.ResolveAgentPreset
 	// operatorGetRootFn reads the server's recorded operator launch directory
@@ -417,7 +418,7 @@ func runOperator(cmd *cobra.Command) error {
 	// operator session (in practice the workspace's option); the name reaches
 	// gig as --preset.
 	agentPreset := operatorResolvePresetFn(ctx, "", operatorServerFlag, tmux.OperatorSessionName, originalTMUX)
-	agent := operatorResolveAgentFn(ctx, root, operatorRole, agentPreset)
+	agent := operatorResolveAgentFn(ctx, root, operatorRole, riff.DefaultRole, agentPreset)
 	// Bare launcher (empty prompt): the kickoff is typed after boot, below.
 	shellCmd := operatorShellCommand(agent.Launcher, operatorWorkersFlag)
 

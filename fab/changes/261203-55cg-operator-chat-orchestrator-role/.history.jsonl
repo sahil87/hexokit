@@ -1,0 +1,6 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-03T07:17:32Z"}
+{"args":"Point the rk operator chat at gig's new orchestrator role (fall back to session on an older gig) and stop using the word orchestrator for anything else","cmd":"fab-new","event":"command","ts":"2026-12-03T07:17:32Z"}
+{"delta":"+4.1","event":"confidence","score":4.1,"trigger":"calc-score","ts":"2026-12-03T07:18:36Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-03T07:49:53Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-03T07:50:13Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-03T08:04:45Z"}
