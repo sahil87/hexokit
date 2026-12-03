@@ -119,6 +119,7 @@ export type { DaemonMenuInfo } from "./local-daemon";
 export type { UpdateMenuInfo } from "./update-check";
 
 export interface MenuCallbacks {
+  onZoomChanged: (contents: WebContents) => void;
   onSwitchHost: (id: string) => void;
   onAddHost: () => void;
   onRemoveHost: (id: string) => void;
@@ -170,9 +171,11 @@ function focusedWebContents(): WebContents | undefined {
   );
 }
 
-function zoomBy(delta: number): void {
+function zoomFocused(callbacks: MenuCallbacks, change: number | "reset"): void {
   const contents = focusedWebContents();
-  if (contents) contents.setZoomLevel(contents.getZoomLevel() + delta);
+  if (!contents) return;
+  contents.setZoomLevel(change === "reset" ? 0 : contents.getZoomLevel() + change);
+  callbacks.onZoomChanged(contents);
 }
 
 /**
@@ -267,7 +270,7 @@ function macEditMenu(): MenuItemConstructorOptions {
   };
 }
 
-function viewMenu(): MenuItemConstructorOptions {
+function viewMenu(callbacks: MenuCallbacks): MenuItemConstructorOptions {
   // Every webContents-bound item is an EXPLICIT item over focusedWebContents()
   // on both platforms: Electron's `reload` / `forceReload` / `toggleDevTools`
   // roles are window-bound (they act on the focused window's OWN webContents),
@@ -294,10 +297,10 @@ function viewMenu(): MenuItemConstructorOptions {
         {
           label: "Actual Size",
           accelerator: "CmdOrCtrl+0", // ⌘0
-          click: () => focusedWebContents()?.setZoomLevel(0),
+          click: () => zoomFocused(callbacks, "reset"),
         },
-        { label: "Zoom In", accelerator: "CmdOrCtrl+Plus", click: () => zoomBy(0.5) }, // ⌘+
-        { label: "Zoom Out", accelerator: "CmdOrCtrl+-", click: () => zoomBy(-0.5) }, // ⌘−
+        { label: "Zoom In", accelerator: "CmdOrCtrl+Plus", click: () => zoomFocused(callbacks, 0.5) }, // ⌘+
+        { label: "Zoom Out", accelerator: "CmdOrCtrl+-", click: () => zoomFocused(callbacks, -0.5) }, // ⌘−
         { type: "separator" },
         { role: "togglefullscreen" }, // ⌃⌘F
       ],
@@ -322,9 +325,9 @@ function viewMenu(): MenuItemConstructorOptions {
         click: () => focusedWebContents()?.toggleDevTools(),
       },
       { type: "separator" },
-      { label: "Actual Size", click: () => focusedWebContents()?.setZoomLevel(0) },
-      { label: "Zoom In", click: () => zoomBy(0.5) },
-      { label: "Zoom Out", click: () => zoomBy(-0.5) },
+      { label: "Actual Size", click: () => zoomFocused(callbacks, "reset") },
+      { label: "Zoom In", click: () => zoomFocused(callbacks, 0.5) },
+      { label: "Zoom Out", click: () => zoomFocused(callbacks, -0.5) },
       { type: "separator" },
       { role: "togglefullscreen" }, // F11
     ],
@@ -498,7 +501,7 @@ export function buildMenu(
   const template: MenuItemConstructorOptions[] = [
     isMac ? macAppMenu(update, callbacks) : fileMenu(update, callbacks),
     ...(isMac ? [macEditMenu()] : []),
-    viewMenu(),
+    viewMenu(callbacks),
     hostsMenu(hosts, focusedHostId, callbacks),
     // Hidden when rk is not installed (and on win32) — daemon is null then.
     ...(daemon !== null ? [daemonMenu(daemon, callbacks)] : []),

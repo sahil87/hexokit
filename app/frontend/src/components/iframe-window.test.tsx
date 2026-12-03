@@ -503,7 +503,9 @@ describe("IframeWindow", () => {
     it("renders from mount/src-change until the frame's load event clears it", () => {
       renderIframe({ tabs: ["/proxy/8080/docs"] });
       // src is set at mount → loading until the first load event.
-      expect(screen.getByTestId("web-load-progress")).toBeTruthy();
+      const anchor = screen.getByTestId("web-load-progress");
+      expect(anchor).toHaveClass("rk-web-progress");
+      expect(anchor.firstElementChild).toHaveClass("rk-web-progress-track");
       fireEvent.load(screen.getByTitle("Proxied content"));
       expect(screen.queryByTestId("web-load-progress")).toBeNull();
 

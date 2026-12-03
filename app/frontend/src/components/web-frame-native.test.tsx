@@ -1001,14 +1001,14 @@ describe("WebFrameNative first paint (create race)", () => {
 });
 
 describe("WebFrameNative bounds", () => {
-  it("sends the rounded rect on a ResizeObserver callback and dedupes an identical rect", async () => {
+  it("sends fractional CSS bounds on a ResizeObserver callback and dedupes an identical rect", async () => {
     const { rig } = renderEngine();
     await flushMount();
     bridge.bounds.mockClear();
     setRect({ x: 100.4, y: 50.6, width: 640.2, height: 480 });
     fireResize();
     expect(bridge.bounds).toHaveBeenCalledTimes(1);
-    expect(bridge.bounds).toHaveBeenCalledWith(rig.tabKey, 100, 51, 640, 480);
+    expect(bridge.bounds).toHaveBeenCalledWith(rig.tabKey, 100.4, 50.6, 640.2, 480);
     fireResize();
     expect(bridge.bounds).toHaveBeenCalledTimes(1);
   });

@@ -12,6 +12,7 @@
  * The autostart-failure test points RK_HOST/RK_PORT at its dead origin and
  * preloads `_recover-rk-stub.cjs`, which emulates a successful daemon start
  * and a failed registration without touching the host's real service manager.
+ * Each case snapshots RK_HOST and RK_PORT and restores them in afterEach.
  */
 import { test, expect, type ElectronApplication, type Page } from "@playwright/test";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
@@ -119,6 +120,8 @@ async function recoverPage(timeout = READY_TIMEOUT): Promise<Page> {
 }
 
 test.beforeEach(async ({}, testInfo) => {
+  previousRkHost = process.env.RK_HOST;
+  previousRkPort = process.env.RK_PORT;
   // Decided from the title path, not a describe-scoped hook: Playwright runs
   // this outer hook FIRST, so a flag set by an inner hook would be too late.
   const stalePrimaryFixture = testInfo.titlePath.includes(STALE_PORT_DESCRIBE);
@@ -155,8 +158,6 @@ test.beforeEach(async ({}, testInfo) => {
   }
   const autostartFixture = testInfo.titlePath.includes(AUTOSTART_DESCRIBE);
   if (autostartFixture) {
-    previousRkHost = process.env.RK_HOST;
-    previousRkPort = process.env.RK_PORT;
     process.env.RK_HOST = "127.0.0.1";
     process.env.RK_PORT = new URL(deadOrigin).port;
   }

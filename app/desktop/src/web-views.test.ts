@@ -14,6 +14,7 @@ import {
   findWebViewByContents,
   findWebViewBySender,
   getWebView,
+  guestBoundsInDip,
   hostAttachPlan,
   hostDetachPlan,
   isGuestContents,
@@ -31,6 +32,13 @@ import {
   setWebViewZoomFactor,
   WebViewsState,
 } from "./web-views";
+
+test("guest bounds scale from CSS px to DIP and round each edge once", () => {
+  const bounds = { x: 20.6, y: -10.1, width: 71.9, height: 20.49 };
+  assert.deepEqual(guestBoundsInDip(bounds, 1), { x: 21, y: -10, width: 72, height: 20 });
+  assert.deepEqual(guestBoundsInDip(bounds, 1.1), { x: 23, y: -11, width: 79, height: 22 });
+  assert.deepEqual(guestBoundsInDip(bounds, 0.9), { x: 19, y: -9, width: 64, height: 18 });
+});
 
 const WIN1 = 1;
 const WIN2 = 2;

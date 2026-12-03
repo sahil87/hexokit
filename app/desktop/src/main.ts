@@ -88,6 +88,7 @@ import {
   rkInvocationErrorMessage,
 } from "./local-daemon";
 import { badgePng, overlayDescription } from "./badge";
+import { guestLoadingForRelay, nextGuestLoading, type GuestLoading } from "./guest-loading";
 import {
   buildMenu,
   DaemonMenuInfo,
@@ -171,6 +172,7 @@ import {
   emptyWebViews,
   findWebViewByContents,
   findWebViewBySender,
+  guestBoundsInDip,
   hostAttachPlan,
   hostDetachPlan,
   isGuestContents,
@@ -1321,7 +1323,7 @@ function attachHostView(
   for (const item of hostAttachPlan(webViews, windowId, host.id)) {
     win.contentView.addChildView(item.handle);
     if (item.visible) {
-      item.handle.setBounds(item.bounds);
+      item.handle.setBounds(guestBoundsInDip(item.bounds, entry.handle.webContents.getZoomFactor()));
       item.handle.setVisible(true);
     } else {
       item.handle.setVisible(false);
@@ -1430,6 +1432,7 @@ function destroyWindowViews(windowId: number): void {
  * stable across park/adopt.
  */
 const guestChrome = new Map<number, { title: string; favicons: string[] }>();
+const guestLoading = new Map<number, GuestLoading>();
 
 function recordGuestChrome(
   webContentsId: number,
@@ -1470,8 +1473,21 @@ function wireGuestRelay(contents: WebContents): void {
     recordGuestChrome(contents.id, { favicons });
     relay("favicon", { favicons });
   });
-  contents.on("did-start-loading", () => relay("loading", { loading: true }));
-  contents.on("did-stop-loading", () => relay("loading", { loading: false }));
+  const updateLoading = (event: Parameters<typeof nextGuestLoading>[1]): void => {
+    const previous = guestLoading.get(contents.id) ?? "idle";
+    const next = nextGuestLoading(previous, event);
+    if (next === "idle") guestLoading.delete(contents.id);
+    else guestLoading.set(contents.id, next);
+    const loading = guestLoadingForRelay(next);
+    if (loading !== guestLoadingForRelay(previous)) relay("loading", { loading });
+  };
+  contents.on("did-start-loading", () =>
+    updateLoading({ kind: "start", isLoadingMainFrame: contents.isLoadingMainFrame() }),
+  );
+  contents.on("did-start-navigation", (details) =>
+    updateLoading({ kind: "navigate", isSameDocument: details.isSameDocument }),
+  );
+  contents.on("did-stop-loading", () => updateLoading({ kind: "stop" }));
   // Subframe and superseded-navigation (ERR_ABORTED) failures are not relayed
   // — the nextLoadFailed rule: only a real main-frame failure is news.
   contents.on("did-fail-load", (_event, errorCode, description, url, isMainFrame) => {
@@ -1582,15 +1598,15 @@ function createWebView(
  */
 function adoptWebView(win: BrowserWindow, entry: WebViewEntry<WebContentsView>): void {
   win.contentView.addChildView(entry.handle);
-  if (entry.visible && isGuestHostAttached(entry)) {
-    entry.handle.setBounds(entry.bounds);
+  const host = webContents.fromId(entry.hostContentsId);
+  if (entry.visible && isGuestHostAttached(entry) && host && !host.isDestroyed()) {
+    entry.handle.setBounds(guestBoundsInDip(entry.bounds, host.getZoomFactor()));
     entry.handle.setVisible(true);
   } else {
     entry.handle.setVisible(false);
   }
   const contents = entry.handle.webContents;
   contents.setZoomFactor(entry.zoomFactor);
-  const host = webContents.fromId(entry.hostContentsId);
   if (!host || host.isDestroyed()) return;
   const send = (kind: string, extra: Record<string, unknown>): void => {
     host.send("web:event", { tabKey: entry.tabKey, kind, ...extra });
@@ -1603,7 +1619,7 @@ function adoptWebView(win: BrowserWindow, entry: WebViewEntry<WebContentsView>):
     canGoBack: contents.navigationHistory.canGoBack(),
     canGoForward: contents.navigationHistory.canGoForward(),
   });
-  send("loading", { loading: contents.isLoading() });
+  send("loading", { loading: guestLoadingForRelay(guestLoading.get(entry.webContentsId) ?? "idle") });
 }
 
 /** The guest's owning host is the one attached in its window. Painting a
@@ -1612,6 +1628,18 @@ function adoptWebView(win: BrowserWindow, entry: WebViewEntry<WebContentsView>):
  *  host — its requests are recorded and the attach plan applies them. */
 function isGuestHostAttached(entry: WebViewEntry<WebContentsView>): boolean {
   return activeHostForWindow(views, entry.windowId) === entry.hostId;
+}
+
+/** Chromium shares zoom across pages in a session. Read each attached
+ *  host's factor after the menu action, even in an unfocused window. */
+function reapplyGuestBoundsAfterZoom(changed: WebContents): void {
+  if (!findViewByWebContentsId(views, changed.id)) return;
+  for (const guest of webViews.entries) {
+    if (!guest.visible || !isGuestHostAttached(guest)) continue;
+    const host = webContents.fromId(guest.hostContentsId);
+    if (!host || host.isDestroyed() || host.session !== changed.session) continue;
+    guest.handle.setBounds(guestBoundsInDip(guest.bounds, host.getZoomFactor()));
+  }
 }
 
 /**
@@ -1627,6 +1655,7 @@ function destroyWebView(entry: WebViewEntry<WebContentsView>): void {
   const { state } = removeWebView(webViews, entry.hostContentsId, entry.tabKey);
   webViews = state;
   guestChrome.delete(entry.webContentsId);
+  guestLoading.delete(entry.webContentsId);
   const win = windows.get(entry.windowId);
   if (win && !win.isDestroyed()) {
     try {
@@ -1724,6 +1753,7 @@ function rebuildMenu(): void {
     })),
   ).map((item) => ({ windowId: item.windowId, title: item.label, focused: item.focused }));
   const callbacks: MenuCallbacks = {
+    onZoomChanged: reapplyGuestBoundsAfterZoom,
     onSwitchHost: (id) => {
       const win = focusedWindow();
       if (win) switchToHost(win, id);
@@ -2585,10 +2615,10 @@ function parseWebBoundsPayload(
   if (value.width < 0 || value.height < 0) return null;
   return {
     tabKey: value.tabKey,
-    x: Math.round(value.x),
-    y: Math.round(value.y),
-    width: Math.round(value.width),
-    height: Math.round(value.height),
+    x: value.x,
+    y: value.y,
+    width: value.width,
+    height: value.height,
   };
 }
 
@@ -3329,13 +3359,9 @@ function registerIpcHandlers(): void {
     return { ok: true };
   });
 
-  // web:bounds — DIP coordinates relative to the host view's content, applied
-  // verbatim: the host view fills the window content area, so host-view
-  // coordinates ARE win.contentView coordinates and no offset is added. The
-  // rect is PARKED, not applied, on a HIDDEN guest (setBounds on a hidden view
-  // re-shows it — Electron 43 / Linux) or on a guest whose owning host is
-  // detached (applying would paint over the displayed host); web:visible
-  // {true} and the attach plan apply the record on show.
+  // web:bounds carries host CSS px. The host fills the window's content area,
+  // so scaling to DIP suffices. Hidden and detached guests park the CSS rect
+  // until show: setBounds can reveal a hidden view (Electron 43 / Linux).
   ipcMain.handle("web:bounds", (event, payload: unknown): IpcResult => {
     if (!isHostsSender(event)) return { ok: false, error: "Not allowed" };
     if (!webSenderHost(event)) return { ok: false, error: "No host view" };
@@ -3345,7 +3371,9 @@ function registerIpcHandlers(): void {
     if (!guest) return { ok: false, error: "Unknown tab" };
     const bounds = { x: parsed.x, y: parsed.y, width: parsed.width, height: parsed.height };
     webViews = setWebViewBounds(webViews, guest.hostContentsId, guest.tabKey, bounds);
-    if (guest.visible && isGuestHostAttached(guest)) guest.handle.setBounds(bounds);
+    if (guest.visible && isGuestHostAttached(guest)) {
+      guest.handle.setBounds(guestBoundsInDip(bounds, event.sender.getZoomFactor()));
+    }
     return { ok: true };
   });
 
@@ -3365,7 +3393,7 @@ function registerIpcHandlers(): void {
     webViews = setWebViewVisible(webViews, guest.hostContentsId, guest.tabKey, parsed.visible);
     if (parsed.visible) {
       if (isGuestHostAttached(guest)) {
-        guest.handle.setBounds(guest.bounds);
+        guest.handle.setBounds(guestBoundsInDip(guest.bounds, event.sender.getZoomFactor()));
         guest.handle.setVisible(true);
       }
     } else {

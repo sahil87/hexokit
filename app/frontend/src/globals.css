@@ -709,22 +709,27 @@ html[data-theme="light"] .rk-strip-sweep {
   overflow: hidden;
 }
 
-/* Web-tile load progress (260819-v6y4 R11): a 2px accent-green indeterminate
-   sweep on the web tile content's top edge while the iframe loads, per the
-   approved design study. Rendered only while loading (the element's presence
-   IS the state). Reduced motion: the sweep is zeroed to a static dim line
-   (gated below) — load feedback is never motion-only. */
+/* The native guest paints above the DOM, so the sweep occupies the bottom
+   2px of the preceding chrome row without moving the frame. */
 @keyframes rk-web-progress-sweep {
   0% { transform: translateX(-110%); }
   100% { transform: translateX(300%); }
 }
 .rk-web-progress {
   position: relative;
-  height: 2px;
+  height: 0;
   flex-shrink: 0;
+  z-index: 10;
+  pointer-events: none;
+}
+.rk-web-progress-track {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 2px;
   overflow: hidden;
 }
-.rk-web-progress::after {
+.rk-web-progress-track::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -3178,7 +3183,7 @@ html[data-theme="light"] .rk-sb-shards polygon {
   .rk-glint:hover::after { animation: none; opacity: 0; }
   /* Web-tile progress line: sweep zeroed to a static dim line — load feedback
      is never motion-only. */
-  .rk-web-progress::after { animation: none; width: 100%; opacity: 0.35; }
+  .rk-web-progress-track::after { animation: none; width: 100%; opacity: 0.35; }
   /* Web-tab spinner: the rotation zeroes to a static ring — the icon slot
      still signals the load. */
   .rk-web-spinner { animation: none; opacity: 0.6; }
