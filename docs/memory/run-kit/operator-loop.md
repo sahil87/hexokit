@@ -149,7 +149,7 @@ Outside a first observation, `mergedAt` alone and the other moves of `mergeable`
 | a pane or agent that died under a user's item | kind `pane_death` / `agent_exited` on an item not in the engine file |
 | a pass escalation | `mechanical pass escalation` |
 
-An already-reported `failed` condition has no scan fallback: it is offered once per failure, and the run's `retried after failure:` note closes it. The wrapper writes the failure note on every `changed` item, so after a launcher failure even items whose changes were mechanical-only (an engine-owned `pane_death`, say) come back as `failed` judgment items on the retry, and the retry run notes them.
+A `failed` condition is offered once per failure. A newer non-failure `by: run` note closes it. The run acknowledges the retry in a `retried after failure:` note or in the diagnosis of its `escalated:` note. See [Operator Run Brief](/run-kit/operator-brief.md#requirement-exit-contract). The wrapper writes the failure note on every `changed` item, so after a launcher failure even items whose changes were mechanical-only (an engine-owned `pane_death`, say) come back as `failed` judgment items on the retry, and the retry run notes them.
 
 `stage_advance`, `review_fail`, a `changed` probe delta on a non-PR item, a queue item’s `pane_death`, and `done` on a non-PR item without `then` stay mechanical.
 

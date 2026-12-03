@@ -124,11 +124,7 @@ The Workspace page's second content block — the operator watchlist's fleet vie
 
 **Data and clock**: watched rows and staleness come from the server's `sessions` prop; every relative time is computed at render from `Date.now()` via `formatDuration` — the SSE sessions cadence is the clock (no fetch, no timer). (1rx0)
 
-#### Extension Map
-
-Extensions the zone could consume beyond its current render:
-
-- **Pending escalations** — open questions awaiting the user; the Tasks segment's Needs-you band renders them ([ui/quake-terminal](/run-kit/ui/quake-terminal.md)). The read is `operatorTracked`, which carries every tracked item's `refs` and latest note (`GET /api/operator/notes` the full list), so the surface is a consumer of item notes, not a new read of the state file. (1rx0)
+**Pending escalations** appear in the Tasks segment's Needs-you band. The band uses the latest note carried by `operatorTracked` to show the requested action and any expandable diagnosis. It also shows waiting prompts from live worker state. The full item note history is available through `GET /api/operator/notes`. See [Quake Terminal](/run-kit/ui/quake-terminal.md). (1rx0) (8yvk)
 
 ## Shell Grid Layout
 

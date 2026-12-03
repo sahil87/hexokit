@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-02T23:17:45Z", driver: fab-new, iterations: 1, completed_at: "2026-12-02T23:47:07Z"}
     apply: {started_at: "2026-12-03T00:36:32Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-03T00:48:08Z"}
     review: {started_at: "2026-12-03T00:48:08Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-03T00:52:03Z"}
-    hydrate: {started_at: "2026-12-03T00:52:03Z", driver: fab-fff, iterations: 1}
+    hydrate: {started_at: "2026-12-03T00:52:03Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-03T00:57:29Z"}
+    ship: {started_at: "2026-12-03T00:57:29Z", driver: fab-fff, iterations: 1}
 prs: []
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 1239
-    deleted: 76
-    net: 1163
+    added: 1341
+    deleted: 88
+    net: 1253
     excluding:
-        added: 520
-        deleted: 76
-        net: 444
+        added: 543
+        deleted: 83
+        net: 460
     tests:
-        added: 155
+        added: 171
         deleted: 15
-        net: 140
-    computed_at: "2026-12-03T00:48:08Z"
-    computed_at_stage: apply
+        net: 156
+    computed_at: "2026-12-03T00:57:29Z"
+    computed_at_stage: hydrate
+summary: Records escalation evidence in one operator note and shows an expandable diagnosis in Tasks.
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-03T00:52:03Z
+last_updated: 2026-12-03T00:57:29Z
