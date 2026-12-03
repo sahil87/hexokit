@@ -1,3 +1,4 @@
+import { SETTINGS_PLACES } from "@/lib/settings-address";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup, waitFor, fireEvent, within } from "@testing-library/react";
 import type { FabConfigDocument, GigPresetsDocument } from "@/api/client";
@@ -32,7 +33,7 @@ const NOT_INSTALLED_LINE = "gig isn't installed on this host. Install it with `s
 async function renderPanel(gig: GigPresetsDocument = gigDoc(), fab: FabConfigDocument = fabDoc()) {
   vi.mocked(getGigPresets).mockResolvedValue(gig);
   vi.mocked(getFabConfig).mockResolvedValue(fab);
-  render(<SettingsAgentsPanel />);
+  render(<SettingsAgentsPanel address={SETTINGS_PLACES.agents} onOpenAddress={() => {}} />);
   await waitFor(() => expect(screen.queryByText("Loading…")).not.toBeInTheDocument());
 }
 
@@ -79,7 +80,7 @@ describe("SettingsAgentsPanel — layout", () => {
   it("surfaces a gig load failure inline", async () => {
     vi.mocked(getGigPresets).mockRejectedValue(new Error("Request failed: 502"));
     vi.mocked(getFabConfig).mockResolvedValue(fabDoc());
-    render(<SettingsAgentsPanel />);
+    render(<SettingsAgentsPanel address={SETTINGS_PLACES.agents} onOpenAddress={() => {}} />);
     expect(await screen.findByRole("alert")).toHaveTextContent("Request failed: 502");
   });
 
@@ -125,7 +126,7 @@ describe("SettingsAgentsPanel — gig not installed", () => {
   it("a fab load failure shows inside Dispatch and leaves the gig sections usable", async () => {
     vi.mocked(getGigPresets).mockResolvedValue(gigDoc());
     vi.mocked(getFabConfig).mockRejectedValue(new Error("fab exploded"));
-    render(<SettingsAgentsPanel />);
+    render(<SettingsAgentsPanel address={SETTINGS_PLACES.agents} onOpenAddress={() => {}} />);
     expect(await within(await screen.findByTestId("dispatch-section")).findByRole("alert")).toHaveTextContent("fab exploded");
     expect(screen.getByTestId("presets-section")).toBeInTheDocument();
   });

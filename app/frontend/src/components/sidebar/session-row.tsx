@@ -218,6 +218,7 @@ function SessionRowInner({
           workspace={workspaceAgentPreset}
           server={server}
           session={name}
+          onManage={close}
         />
         {showViewers && (
           <span data-testid="row-flyout-viewers" className="text-text-secondary break-words flex flex-col">

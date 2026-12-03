@@ -64,6 +64,7 @@ import type { Layout, SurfaceKind, TemplateName } from "@/lib/surface-layout";
 import { applyTemplate, SURFACE_GLYPH, SURFACE_LABEL } from "@/lib/surface-layout";
 import type { ProjectSession, WindowInfo } from "@/types";
 import type { BreadcrumbDropdownItem } from "@/contexts/chrome-context";
+import { SETTINGS_PLACES } from "@/lib/settings-address";
 
 export type TopBarMode = "terminal" | "board" | "server" | "host";
 
@@ -1064,8 +1065,8 @@ export function TopBar({
       modes: ["terminal"],
       menuGroup: "window",
       hidden: !(mode === "terminal" && currentWindow && openTargets.length > 0),
-      barRender: () => <OpenButton targets={openTargets} server={server} path={openPath} />,
-      menuRender: () => <OpenMenuRows targets={openTargets} server={server} path={openPath} />,
+      barRender: () => <OpenButton targets={openTargets} server={server} path={openPath} sshHost={openCtx.sshHost} />,
+      menuRender: () => <OpenMenuRows targets={openTargets} server={server} path={openPath} sshHost={openCtx.sshHost} />,
     },
     // L1 — the ONE merged split control (terminal+board, 260731-oiho): the two
     // per-direction SplitButtons collapsed into a single split-button chip —
@@ -3135,6 +3136,7 @@ function FixedWidthMenuRow() {
 function TerminalFontMenuRow() {
   const { terminalFontSize } = useChromeState();
   const { increaseTerminalFont, decreaseTerminalFont } = useChromeDispatch();
+  const { openSettings } = useSettingsDialog();
   const atMin = terminalFontSize <= TERMINAL_FONT_BOUNDS.min;
   const atMax = terminalFontSize >= TERMINAL_FONT_BOUNDS.max;
   const stepClass = controlClass({ variant: "icon", glint: false, disabled: false });
@@ -3150,6 +3152,15 @@ function TerminalFontMenuRow() {
       </span>
       <button type="button" tabIndex={-1} onClick={increaseTerminalFont} disabled={atMax} aria-label="Increase terminal font" className={stepClass}>
         +
+      </button>
+      <button
+        type="button"
+        data-menuitem
+        tabIndex={-1}
+        onClick={() => openSettings(SETTINGS_PLACES.terminalFont)}
+        className="ml-1 text-[11px] text-accent hover:underline"
+      >
+        Font settings
       </button>
     </div>
   );
@@ -3257,7 +3268,7 @@ function useActionChord(actionId: string): string | undefined {
  *  survives longest in-bar and degrades to the Settings menu row under width
  *  pressure. */
 function SettingsGearButton() {
-  const { openSettings } = useSettingsDialog();
+  const { isOpen, openSettings } = useSettingsDialog();
   const chord = useActionChord("settings-open");
   return (
     <Tip label="Settings" kbd={chord}>
@@ -3265,7 +3276,8 @@ function SettingsGearButton() {
         type="button"
         onClick={() => openSettings()}
         aria-label="Open settings"
-        className={controlClass({ variant: "icon" })}
+        aria-pressed={isOpen}
+        className={controlClass({ variant: "icon", pressed: isOpen })}
       >
         <GearIcon size={14} />
       </button>

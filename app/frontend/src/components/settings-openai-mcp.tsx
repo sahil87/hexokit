@@ -10,6 +10,7 @@ import {
   TextSettingError,
   PreferenceRow,
 } from "@/components/text-setting-core";
+import { SETTINGS_PLACES } from "@/lib/settings-address";
 
 /** Where an OpenAI tunnel is created and its ID copied from. */
 export const OPENAI_TUNNELS_URL = "https://platform.openai.com/settings/organization/tunnels";
@@ -38,6 +39,7 @@ export function OpenAIMCPSettingsRows({ registry }: { registry: OpenAIMCPRegistr
           "Lets ChatGPT call the daemon's MCP tools through OpenAI's Secure MCP Tunnel. Every tool is reachable, including ones that type into agents."
         }
         htmlFor="settings-openai-mcp-enabled"
+        anchor={SETTINGS_PLACES.openaiMcp}
       >
         <BoolToggle
           id="settings-openai-mcp-enabled"

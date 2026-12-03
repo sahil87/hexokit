@@ -10,6 +10,7 @@ import { hostColorOutline } from "@/lib/host-colors";
 import { STRIP_EFFECTS, STRIP_MOTIONS, stripLabelColor } from "@/lib/shell-strip";
 import type { CssVarStyle, StripEffect, StripMotion } from "@/lib/shell-strip";
 import { deriveUIColors } from "@/themes";
+import { SETTINGS_PLACES } from "@/lib/settings-address";
 
 /**
  * Settings → Appearance → THIS APP: the desktop app's own strip preferences,
@@ -154,6 +155,7 @@ export function SettingsStripPrefs() {
           label="Host strip effect"
           sublabel="How the titlebar lights up for the active host."
           meta="strip.effect"
+          anchor={SETTINGS_PLACES.strip}
         >
           <div
             role="group"

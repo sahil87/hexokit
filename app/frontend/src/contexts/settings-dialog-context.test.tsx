@@ -1,119 +1,134 @@
-import { describe, it, expect, afterEach } from "vitest";
-import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { SettingsDialogProvider, useSettingsDialog } from "./settings-dialog-context";
-
-afterEach(cleanup);
+import { getQuakeMachineState, setQuakeMachineState } from "@/lib/quake-terminal";
+import { agentPresetAddress, SETTINGS_PLACES, validateAppLayoutSearch } from "@/lib/settings-address";
 
 function Probe() {
-  const { isOpen, activeTab, openSettings, closeSettings, setActiveTab } = useSettingsDialog();
+  const { isOpen, activeTab, serializedAddress, openSettings, closeSettings, setActiveTab } = useSettingsDialog();
   return (
     <div>
       <span data-testid="state">{isOpen ? "open" : "closed"}</span>
       <span data-testid="tab">{activeTab}</span>
+      <span data-testid="address">{serializedAddress}</span>
       <button onClick={() => openSettings()}>open</button>
-      <button onClick={() => openSettings("shortcuts")}>open-shortcuts</button>
-      <button onClick={() => openSettings("appearance")}>open-appearance</button>
-      <button onClick={() => openSettings("all")}>open-all</button>
-      <button onClick={() => setActiveTab("shortcuts")}>tab-shortcuts</button>
+      <button onClick={() => openSettings(agentPresetAddress("one"))}>open-named</button>
+      <button onClick={() => setActiveTab(SETTINGS_PLACES.shortcuts.tab)}>tab-shortcuts</button>
       <button onClick={closeSettings}>close</button>
     </div>
   );
 }
 
-describe("SettingsDialogContext", () => {
-  it("starts closed; openSettings/closeSettings toggle the state", () => {
-    render(
-      <SettingsDialogProvider>
-        <Probe />
-      </SettingsDialogProvider>,
-    );
-    expect(screen.getByTestId("state").textContent).toBe("closed");
-    fireEvent.click(screen.getByRole("button", { name: "open" }));
-    expect(screen.getByTestId("state").textContent).toBe("open");
-    fireEvent.click(screen.getByRole("button", { name: "close" }));
-    expect(screen.getByTestId("state").textContent).toBe("closed");
+const root = createRootRoute();
+const layout = createRoute({
+  getParentRoute: () => root,
+  id: "app-layout",
+  validateSearch: validateAppLayoutSearch,
+  component: () => <SettingsDialogProvider><Probe /><Outlet /></SettingsDialogProvider>,
+  notFoundComponent: () => <p>Not Found</p>,
+});
+const index = createRoute({ getParentRoute: () => layout, path: "/" });
+const board = createRoute({ getParentRoute: () => layout, path: "/board/$name" });
+const routeTree = root.addChildren([layout.addChildren([index, board])]);
+
+async function renderAt(initialEntry = "/") {
+  const history = createMemoryHistory({ initialEntries: [initialEntry] });
+  const router = createRouter({ routeTree, history });
+  render(<RouterProvider router={router} />);
+  await screen.findByTestId("state");
+  return { history, router };
+}
+
+function click(name: string) {
+  fireEvent.click(screen.getByRole("button", { name }));
+}
+
+afterEach(() => {
+  cleanup();
+  setQuakeMachineState("rest");
+});
+
+describe("SettingsDialogContext URL adapter", () => {
+  it("pushes on open, replaces in-place updates, and preserves unrelated search on Back", async () => {
+    const { history, router } = await renderAt("/?view=web");
+    expect(screen.getByTestId("state")).toHaveTextContent("closed");
+    click("open");
+    await waitFor(() => expect(router.state.location.search).toEqual({ view: "web", settings: "general" }));
+
+    click("open-named");
+    await waitFor(() => expect(screen.getByTestId("address")).toHaveTextContent("agents/preset/one"));
+    expect(router.state.location.search).toEqual({ view: "web", settings: "agents/preset/one" });
+
+    act(() => history.back());
+    await waitFor(() => expect(screen.getByTestId("state")).toHaveTextContent("closed"));
+    expect(router.state.location.search).toEqual({ view: "web" });
   });
 
-  it("a tab-less open lands on General; a tabbed open activates that tab", () => {
-    render(
-      <SettingsDialogProvider>
-        <Probe />
-      </SettingsDialogProvider>,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "open" }));
-    expect(screen.getByTestId("tab").textContent).toBe("general");
-    fireEvent.click(screen.getByRole("button", { name: "open-shortcuts" }));
-    expect(screen.getByTestId("state").textContent).toBe("open");
-    expect(screen.getByTestId("tab").textContent).toBe("shortcuts");
+  it("keeps the current location on tab-less open and replaces on tab change and close", async () => {
+    const { history, router } = await renderAt("/?settings=appearance");
+    click("open");
+    expect(screen.getByTestId("address")).toHaveTextContent("appearance");
+
+    click("tab-shortcuts");
+    await waitFor(() => expect(screen.getByTestId("tab")).toHaveTextContent("shortcuts"));
+    expect(history.length).toBe(1);
+    click("close");
+    await waitFor(() => expect(screen.getByTestId("state")).toHaveTextContent("closed"));
+    expect(router.state.location.search).toEqual({});
+    expect(history.length).toBe(1);
   });
 
-  it("a tab-less open while already open is a tab-preserving no-op", () => {
-    render(
-      <SettingsDialogProvider>
-        <Probe />
-      </SettingsDialogProvider>,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "open-appearance" }));
-    fireEvent.click(screen.getByRole("button", { name: "open" }));
-    expect(screen.getByTestId("tab").textContent).toBe("appearance");
+  it.each(["bogus", "123", "false", "null"])("opens a literal settings=%s on General", async (value) => {
+    await renderAt(`/?settings=${value}`);
+    expect(screen.getByTestId("state")).toHaveTextContent("open");
+    expect(screen.getByTestId("tab")).toHaveTextContent("general");
   });
 
-  it("openSettings('all') opens on the All settings tab", () => {
-    render(
-      <SettingsDialogProvider>
-        <Probe />
-      </SettingsDialogProvider>,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "open-all" }));
-    expect(screen.getByTestId("state").textContent).toBe("open");
-    expect(screen.getByTestId("tab").textContent).toBe("all");
+  it("preserves the fuzzy Not Found pathname, hash and independent keys throughout", async () => {
+    const { router } = await renderAt("/board/x/y?keep=yes#marker");
+    const checkLocation = (settings: string | undefined) => {
+      expect(router.state.location).toMatchObject({ pathname: "/board/x/y", hash: "marker" });
+      expect(router.state.location.search).toEqual({ keep: "yes", ...(settings && { settings }) });
+    };
+    checkLocation(undefined);
+    click("open");
+    await waitFor(() => checkLocation("general"));
+    click("tab-shortcuts");
+    await waitFor(() => checkLocation("shortcuts"));
+    click("close");
+    await waitFor(() => checkLocation(undefined));
   });
 
-  it("a tabbed open while open on another tab switches without closing", () => {
-    render(
-      <SettingsDialogProvider>
-        <Probe />
-      </SettingsDialogProvider>,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "open-appearance" }));
-    fireEvent.click(screen.getByRole("button", { name: "open-shortcuts" }));
-    expect(screen.getByTestId("state").textContent).toBe("open");
-    expect(screen.getByTestId("tab").textContent).toBe("shortcuts");
-  });
+  it.each(["back", "forward"] as const)("rests the quake drawer when %s reopens Settings", async (direction) => {
+    const { history } = await renderAt("/");
+    setQuakeMachineState("open");
+    click("open");
+    await waitFor(() => expect(screen.getByTestId("state")).toHaveTextContent("open"));
+    expect(getQuakeMachineState()).toBe("rest");
 
-  it("no last-tab persistence: a tab-less reopen after close lands General", () => {
-    render(
-      <SettingsDialogProvider>
-        <Probe />
-      </SettingsDialogProvider>,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "open-shortcuts" }));
-    fireEvent.click(screen.getByRole("button", { name: "close" }));
-    fireEvent.click(screen.getByRole("button", { name: "open" }));
-    expect(screen.getByTestId("tab").textContent).toBe("general");
-  });
-
-  it("setActiveTab switches the active tab", () => {
-    render(
-      <SettingsDialogProvider>
-        <Probe />
-      </SettingsDialogProvider>,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "open" }));
-    fireEvent.click(screen.getByRole("button", { name: "tab-shortcuts" }));
-    expect(screen.getByTestId("tab").textContent).toBe("shortcuts");
-  });
-
-  it("useSettingsDialog throws outside the provider", () => {
-    // Silence React's error boundary noise for the expected throw.
-    const spy = console.error;
-    console.error = () => {};
-    try {
-      expect(() => render(<Probe />)).toThrow(
-        "useSettingsDialog must be used within SettingsDialogProvider",
-      );
-    } finally {
-      console.error = spy;
+    if (direction === "back") {
+      act(() => history.push("/"));
+    } else {
+      act(() => history.back());
     }
+    await waitFor(() => expect(screen.getByTestId("state")).toHaveTextContent("closed"));
+    setQuakeMachineState("open");
+    act(() => history[direction]());
+    await waitFor(() => expect(screen.getByTestId("state")).toHaveTextContent("open"));
+    expect(getQuakeMachineState()).toBe("rest");
+  });
+
+  it("underlies isolated controls with an inert default", () => {
+    render(<Probe />);
+    click("open");
+    expect(screen.getByTestId("state")).toHaveTextContent("closed");
   });
 });

@@ -4,13 +4,16 @@ import type { FabAgentPreset } from "@/api/client";
 import { useAgentPresetList } from "@/hooks/use-agent-preset-list";
 import { useMachineAgentPresetInfo } from "@/hooks/use-machine-agent-preset-info";
 import { useOccludes } from "@/hooks/use-occludes";
+import { useSettingsDialog } from "@/contexts/settings-dialog-context";
 import {
   buildAgentPresetChoices,
   loadGroupAgentPresets,
+  NO_AGENT_PRESET,
   resolveAgentPreset,
   type AgentPresetChoice,
 } from "@/lib/agent-presets";
 import { useAnchoredPopoverPos } from "./anchored-popover";
+import { agentPresetAddress } from "@/lib/settings-address";
 
 // Must match the container's `w-[min(320px,calc(100vw-8px))]` class.
 const CHOOSER_MAX_WIDTH = 320;
@@ -48,6 +51,7 @@ export function AgentPresetChooser({
   onHeightChange,
 }: AgentPresetChooserProps) {
   useOccludes("transient", true);
+  const { openSettings } = useSettingsDialog();
   const heldList = useAgentPresetList(server, session);
   const machine = useMachineAgentPresetInfo();
   const [presets, setPresets] = useState<FabAgentPreset[] | undefined>(heldList);
@@ -165,6 +169,12 @@ export function AgentPresetChooser({
     close();
   };
 
+  const managePresets = () => {
+    const name = own && own !== NO_AGENT_PRESET ? own : inherited.name;
+    close();
+    openSettings(agentPresetAddress(name));
+  };
+
   return (
     <div
       ref={containerRef}
@@ -230,6 +240,15 @@ export function AgentPresetChooser({
             )}
           </button>
         ))}
+      </div>
+      <div className="border-t border-border">
+        <button
+          type="button"
+          onClick={managePresets}
+          className="w-full px-2 py-1.5 text-left text-[11px] text-text-secondary hover:bg-bg-inset hover:text-text-primary coarse:min-h-[36px]"
+        >
+          Manage presets…
+        </button>
       </div>
       <div className="px-2 py-1.5 text-[11px] text-text-secondary">
         Applies to tabs created from now on. Running tabs keep theirs.

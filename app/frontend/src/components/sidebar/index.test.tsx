@@ -9,7 +9,6 @@ import { ThemeProvider } from "@/contexts/theme-context";
 import { InstanceAccentValueProvider, type InstanceAccent } from "@/contexts/instance-accent-context";
 import { InstanceNameValueProvider, type InstanceName } from "@/contexts/instance-name-context";
 import { ChromeProvider } from "@/contexts/chrome-context";
-import { SettingsDialogProvider } from "@/contexts/settings-dialog-context";
 import { ToastProvider } from "@/components/toast";
 import { useWindowStore } from "@/store/window-store";
 import { useSelectionStore } from "@/store/selection-store";
@@ -213,7 +212,6 @@ function sidebarTree(opts: RenderOpts = {}) {
                     <FocusedPaneRegistrant pane={opts.focusedPane} />
                   )}
                   <ChromeProvider>
-                    <SettingsDialogProvider>
                       <Sidebar
                         currentServer={currentServer}
                         currentSession={opts.currentSession !== undefined ? opts.currentSession : currentServer ? "main" : null}
@@ -227,7 +225,6 @@ function sidebarTree(opts: RenderOpts = {}) {
                         agentPresetControls={opts.agentPresetControls}
                         onOperatorPlaceholder={opts.onOperatorPlaceholder}
                       />
-                    </SettingsDialogProvider>
                   </ChromeProvider>
                 </FocusedPaneProvider>
               </HostMetricsProvider>
@@ -1006,7 +1003,6 @@ describe("Sidebar — tree ARIA + roving keyboard navigation (wt1v)", () => {
                 <HostMetricsProvider value={null}>
                   <FocusedPaneProvider>
                     <ChromeProvider>
-                      <SettingsDialogProvider>
                       <Sidebar
                         currentServer="primary"
                         currentSession={null}
@@ -1017,7 +1013,6 @@ describe("Sidebar — tree ARIA + roving keyboard navigation (wt1v)", () => {
                         onCreateSession={vi.fn()}
                         onKillServer={vi.fn()}
                       />
-                      </SettingsDialogProvider>
                     </ChromeProvider>
                   </FocusedPaneProvider>
                 </HostMetricsProvider>
@@ -3152,7 +3147,6 @@ describe("Sidebar — desktop selected-row autoscroll (nris)", () => {
                 <HostMetricsProvider value={null}>
                   <FocusedPaneProvider>
                     <ChromeProvider>
-                      <SettingsDialogProvider>
                         <Sidebar
                           currentServer="primary"
                           currentSession={currentSession}
@@ -3163,7 +3157,6 @@ describe("Sidebar — desktop selected-row autoscroll (nris)", () => {
                           onCreateSession={vi.fn()}
                           onKillServer={vi.fn()}
                         />
-                      </SettingsDialogProvider>
                     </ChromeProvider>
                   </FocusedPaneProvider>
                 </HostMetricsProvider>

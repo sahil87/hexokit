@@ -3,9 +3,11 @@ import type { Dispatch, SetStateAction } from "react";
 import { controlClass } from "@/components/control";
 import { HostSwatchPopover } from "@/components/host-swatch-popover";
 import { useInstanceAccent } from "@/contexts/instance-accent-context";
+import { useSettingsDialog } from "@/contexts/settings-dialog-context";
 import { shellHostMenuRows } from "@/lib/shell-strip";
-import type { ShellServer } from "@/lib/shell";
+import { canUseShellPrefs, isShell, type ShellServer } from "@/lib/shell";
 import { HostEditRemoveDialogs, useHostEditRemove } from "./use-host-edit-remove";
+import { SETTINGS_PLACES } from "@/lib/settings-address";
 
 export type HostInitialAction = "edit" | "remove";
 
@@ -27,6 +29,7 @@ export function HostActionsPopover({
   onClose: () => void;
 }) {
   const { color, setColor } = useInstanceAccent();
+  const { openSettings } = useSettingsDialog();
   const current = shellHostMenuRows(servers, platform).find((row) => row.active) ?? null;
   const editRef = useRef<HTMLButtonElement>(null);
   const removeRef = useRef<HTMLButtonElement>(null);
@@ -73,36 +76,46 @@ export function HostActionsPopover({
         dismissDisabled={editRemove.dialogOpen}
         dismissIgnoreSelector="[data-host-actions-anchor]"
       >
-        {current && (editRemove.canRename || editRemove.canRemove) && (
-          <div className="mt-1.5 border-t border-border pt-1">
-            {editRemove.canRename && (
-              <button
-                ref={editRef}
-                type="button"
-                className={controlClass({ variant: "menu-row" })}
-                onClick={() => {
-                  lastActionRef.current = "edit";
-                  editRemove.openEdit(current);
-                }}
-              >
-                Edit host…
-              </button>
-            )}
-            {editRemove.canRemove && (
-              <button
-                ref={removeRef}
-                type="button"
-                className={controlClass({ variant: "menu-row" })}
-                onClick={() => {
-                  lastActionRef.current = "remove";
-                  editRemove.requestRemove(current);
-                }}
-              >
-                Remove host…
-              </button>
-            )}
-          </div>
-        )}
+        <div className="mt-1.5 border-t border-border pt-1">
+          {isShell() && canUseShellPrefs() && (
+            <button
+              type="button"
+              className={controlClass({ variant: "menu-row" })}
+              onClick={() => {
+                closePicker();
+                openSettings(SETTINGS_PLACES.strip);
+              }}
+            >
+              Strip appearance…
+            </button>
+          )}
+          {current && editRemove.canRename && (
+            <button
+              ref={editRef}
+              type="button"
+              className={controlClass({ variant: "menu-row" })}
+              onClick={() => {
+                lastActionRef.current = "edit";
+                editRemove.openEdit(current);
+              }}
+            >
+              Edit host…
+            </button>
+          )}
+          {current && editRemove.canRemove && (
+            <button
+              ref={removeRef}
+              type="button"
+              className={controlClass({ variant: "menu-row" })}
+              onClick={() => {
+                lastActionRef.current = "remove";
+                editRemove.requestRemove(current);
+              }}
+            >
+              Remove host…
+            </button>
+          )}
+        </div>
         <HostEditRemoveDialogs flow={editRemove} />
       </HostSwatchPopover>
     </div>

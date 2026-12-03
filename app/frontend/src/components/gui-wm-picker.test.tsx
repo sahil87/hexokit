@@ -238,3 +238,25 @@ describe("GuiWMPicker", () => {
     expect(vi.mocked(restartGui)).not.toHaveBeenCalled();
   });
 });
+
+describe("GuiWMPicker focus hand-off", () => {
+  it("moves focus from the pending free-text fallback to the select that replaces it", async () => {
+    let resolveStatus: (s: GuiStatus) => void = () => {};
+    vi.mocked(fetchGuiStatus).mockReturnValue(new Promise<GuiStatus>((r) => { resolveStatus = r; }));
+    renderPicker();
+    const fallback = screen.getByRole("textbox");
+    fallback.focus();
+    resolveStatus(status());
+    const select = await screen.findByRole("combobox", { name: "gui.wm" });
+    expect(document.activeElement).toBe(select);
+  });
+
+  it("leaves focus alone when the fallback did not own it", async () => {
+    let resolveStatus: (s: GuiStatus) => void = () => {};
+    vi.mocked(fetchGuiStatus).mockReturnValue(new Promise<GuiStatus>((r) => { resolveStatus = r; }));
+    renderPicker();
+    resolveStatus(status());
+    await screen.findByRole("combobox", { name: "gui.wm" });
+    expect(document.activeElement).toBe(document.body);
+  });
+});

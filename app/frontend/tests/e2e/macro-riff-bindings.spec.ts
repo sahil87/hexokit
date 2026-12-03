@@ -117,6 +117,20 @@ async function gotoWindowOne(page: Page) {
   await expect(page.getByText("win-one").first()).toBeVisible();
 }
 
+/**
+ * Closing Settings returns focus to where it was opened from — here the
+ * compose strip's textarea, where non-navigation chords are suppressed
+ * (`shouldSuppressChord`). Move focus out of the text input, as a user would,
+ * before pressing a macro chord.
+ */
+async function leaveTextInput(page: Page) {
+  await page.evaluate(() => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement) active.blur();
+  });
+  await expect.poll(() => page.evaluate(() => document.activeElement === document.body)).toBe(true);
+}
+
 function seedMacro(page: Page, macro: Record<string, unknown>, code: string) {
   return page.addInitScript(
     ([m, c]) => {
@@ -148,7 +162,8 @@ test.describe("overlay add-macro flow", () => {
    *    riff preset `discuss`) and `hexokit-keybindings` holds
    *    `{code: "KeyD", tier: "shifted"}`; the row shows the preview
    *    `rk riff --riff-preset discuss`.
-   * 6. Escape closes the dialog; press Shift+Ctrl+D.
+   * 6. Escape closes the dialog (focus returns to the compose strip); move
+   *    focus out of the text input; press Shift+Ctrl+D.
    * 7. Assert exactly one POST with body `{session: "dev", riff_preset: "discuss"}`
    *    (riff preset name only — no shell text), the `Spawned riff-swift-fox` toast,
    *    and navigation to `/default/9`.
@@ -185,6 +200,7 @@ test.describe("overlay add-macro flow", () => {
 
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
+    await leaveTextInput(page);
 
     // The chord POSTs the riff preset name only and navigates to the spawned window.
     await page.keyboard.press("Shift+Control+KeyD");
@@ -240,7 +256,8 @@ test.describe("missing riff preset — no silent fallback", () => {
    *    backend with the spawn route returning 400 `unknown riff preset "gone" …`.
    * 2. Open `/default/1`; open the Shortcuts tab (⇧Ctrl+/).
    * 3. Assert the `missing riff preset` badge renders on the macro row (the mocked
-   *    preflight defines only `discuss`); Escape closes the dialog.
+   *    preflight defines only `discuss`); Escape closes the dialog; move focus
+   *    out of the compose strip's text input.
    * 4. Press Shift+Ctrl+G; assert the error toast with the backend message,
    *    the single POST body `{session: "dev", riff_preset: "gone"}`, and that the
    *    URL stays `/default/1`.
@@ -266,6 +283,7 @@ test.describe("missing riff preset — no silent fallback", () => {
     await expect(panel.getByText("missing riff preset")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
+    await leaveTextInput(page);
 
     // The chord still POSTs (the backend is authoritative) and the 400
     // surfaces as an error toast; nothing navigates.
@@ -290,7 +308,8 @@ test.describe("legacy stored macro", () => {
    * 2. Assert `hexokit-macros` now holds the definition with `riff_preset`
    *    and no `preset` key.
    * 3. Open the Shortcuts tab (⇧Ctrl+/); assert the macro row previews
-   *    `rk riff --riff-preset discuss`; Escape closes the dialog.
+   *    `rk riff --riff-preset discuss`; Escape closes the dialog; move focus
+   *    out of the compose strip's text input.
    * 4. Press Shift+Ctrl+D; assert the spawn toast and the single POST body
    *    `{session: "dev", riff_preset: "discuss"}`.
    */
@@ -315,6 +334,7 @@ test.describe("legacy stored macro", () => {
     await expect(panel.getByText("rk riff --riff-preset discuss")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
+    await leaveTextInput(page);
 
     await page.keyboard.press("Shift+Control+KeyD");
     await expect(page.getByText("Spawned riff-swift-fox")).toBeVisible();

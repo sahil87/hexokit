@@ -1,47 +1,47 @@
 import { useEffect, useRef } from "react";
 
-const FOCUSABLE = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE = "button, [href], input, select, textarea, [tabindex]";
+/** Any modal layer: the Settings overlay, the palette, a nested confirm. */
+export const MODAL_LAYER_SELECTOR = ':is([role="dialog"], [role="alertdialog"])[aria-modal="true"]';
+const MODAL = MODAL_LAYER_SELECTOR;
 
-/**
- * True when a NESTED *modal* layer is open inside `container`. The drawer
- * `<aside>` itself carries `role="dialog"`, so a nested layer is a
- * `role="dialog"` element that is a *descendant* of the container — never the
- * container itself. `element.querySelector` only ever returns descendants
- * (never the element it's called on), so any match is already nested; the
- * `!== container` check is belt-and-suspenders. When this is true the drawer
- * trap stands down: the nested modal (e.g. `KillDialog`'s `Dialog`) owns its
- * own Escape-close and Tab-trap, so a single Escape must dismiss only the
- * topmost layer and the drawer-wide Tab wrap must not move focus out of the
- * nested dialog into the rows behind it.
- *
- * The match is narrowed to `aria-modal="true"` so the drawer trap only stands
- * down for genuinely modal nested dialogs (which own their own focus trap).
- * Non-modal popovers like `PinPopover` carry `role="dialog"` *without*
- * `aria-modal` and do NOT trap focus themselves — for those, the drawer's
- * Tab-wrap must stay active so focus cannot escape the drawer (preserving the
- * `aria-modal` contract on the `<aside>`).
- */
-function hasNestedDialog(container: HTMLElement): boolean {
-  const dialog = container.querySelector('[role="dialog"][aria-modal="true"]');
-  return dialog != null && dialog !== container;
+/** Marks an in-progress inline task (e.g. a preset name form): whenever the
+ *  layer (re)activates, focus already inside it stays, else its first stop
+ *  takes focus. */
+export const FOCUS_OWNER_ATTR = "data-focus-owner";
+
+export function hasNestedModal(container: HTMLElement): boolean {
+  return container.querySelector(MODAL) !== null;
+}
+
+export function isTabStop(element: HTMLElement): boolean {
+  if (!element.matches(FOCUSABLE) || element.tabIndex < 0 ||
+      element.matches(':disabled, [aria-disabled="true"], input[type="hidden"]') ||
+      element.closest('[hidden], [inert], [aria-hidden="true"]')) return false;
+
+  if (typeof element.checkVisibility === "function") {
+    return element.checkVisibility({ visibilityProperty: true });
+  }
+  if (getComputedStyle(element).visibility !== "visible") return false;
+  for (let ancestor: HTMLElement | null = element; ancestor; ancestor = ancestor.parentElement) {
+    if (getComputedStyle(ancestor).display === "none") return false;
+  }
+  return true;
+}
+
+export function tabStops(container: HTMLElement): HTMLElement[] {
+  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(isTabStop);
 }
 
 /**
- * Traps Tab focus within `containerRef` and calls `onEscape` on Escape, while
- * `active` is true. Focuses the first focusable element on activation. The
- * single focus-cycle contract consumed by the Shell mobile drawer
- * (`components/shell/shell.tsx`), `Dialog` (`components/dialog.tsx`), and
- * `CommandPalette` (`components/command-palette.tsx`).
- *
- * Only attaches the document `keydown` listener and steals focus while
- * `active`; cleans up on deactivation/unmount. Reads `onEscape` through a ref
- * so a caller passing a fresh closure each render still fires the latest one
- * without re-running the effect.
+ * Traps Tab focus within a modal and calls onEscape on Escape. A nested modal
+ * or a focused external modal owns the keys while it is above this layer.
  */
 export function useFocusTrap(
   containerRef: React.RefObject<HTMLElement | null>,
   active: boolean,
   onEscape: () => void,
+  initialFocusRef?: React.RefObject<HTMLElement | null>,
 ) {
   const onEscapeRef = useRef(onEscape);
   onEscapeRef.current = onEscape;
@@ -51,39 +51,57 @@ export function useFocusTrap(
     const container = containerRef.current;
     if (!container) return;
 
-    // Focus the first focusable on activation.
-    container.querySelector<HTMLElement>(FOCUSABLE)?.focus();
+    if (!hasNestedModal(container)) {
+      // (Re)activation — first mount, or resuming after a higher modal such as
+      // the command palette closes. An in-progress inline task (a marked focus
+      // owner) wins; then focus already inside the layer stays put; only then
+      // does the initial target or the first stop take it.
+      const owner = container.querySelector<HTMLElement>(`[${FOCUS_OWNER_ATTR}]`);
+      const current = document.activeElement;
+      const keepsCurrent = (scope: HTMLElement) =>
+        current instanceof HTMLElement && current !== scope && scope.contains(current) && isTabStop(current);
+      const ownerTarget = owner && (isTabStop(owner) ? owner : tabStops(owner)[0]);
+      if (owner && ownerTarget) {
+        if (!keepsCurrent(owner)) ownerTarget.focus();
+      } else if (!keepsCurrent(container)) {
+        const initial = initialFocusRef?.current;
+        (initial && isTabStop(initial) ? initial : tabStops(container)[0])?.focus();
+      }
+    }
 
     function handleKeyDown(e: KeyboardEvent) {
+      if (e.defaultPrevented || (e.key !== "Escape" && e.key !== "Tab")) return;
       const node = containerRef.current;
-      if (!node) return;
-      // Stand down entirely while a nested modal (KillDialog/PinPopover) is open
-      // inside the drawer: it owns its own Escape-close and Tab-trap, so the
-      // drawer trap must not collapse the drawer on Escape nor run its
-      // drawer-wide Tab wrap (which could pull focus out of the nested dialog
-      // into the rows behind it).
-      if (hasNestedDialog(node)) return;
+      if (!node || hasNestedModal(node)) return;
+      const focus = document.activeElement;
+      const focusedModal = focus?.closest(MODAL);
+      if (focusedModal && !node.contains(focusedModal) && !focusedModal.contains(node)) return;
+
       if (e.key === "Escape") {
-        // Claim the key: other document-level Esc listeners (the quake terminal
-        // drawer's machine release) stand down on `defaultPrevented`.
         e.preventDefault();
         onEscapeRef.current();
         return;
       }
-      if (e.key !== "Tab") return;
-      const focusable = node.querySelectorAll<HTMLElement>(FOCUSABLE);
-      if (focusable.length === 0) return;
+
+      const focusable = tabStops(node);
+      if (focusable.length === 0) {
+        e.preventDefault();
+        return;
+      }
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
-      if (e.shiftKey && document.activeElement === first) {
+      if (!(focus instanceof HTMLElement) || !focusable.includes(focus)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first)?.focus();
+      } else if (e.shiftKey && focus === first) {
         e.preventDefault();
         last?.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
+      } else if (!e.shiftKey && focus === last) {
         e.preventDefault();
         first?.focus();
       }
     }
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [active, containerRef]);
+  }, [active, containerRef, initialFocusRef]);
 }

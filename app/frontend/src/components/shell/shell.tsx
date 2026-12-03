@@ -365,7 +365,7 @@ export function Shell({
           is never rounded). Desktop only; the mobile template has no
           statusbar area, so the slot is ignored there. */}
       {!isMobile && statusBarChildren != null && (
-        <div style={{ gridArea: "statusbar" }} className="min-w-0">
+        <div style={{ gridArea: "statusbar" }} className="rk-status-bar-row min-w-0">
           {statusBarChildren}
         </div>
       )}

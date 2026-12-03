@@ -8,7 +8,6 @@ import { ThemeProvider } from "@/contexts/theme-context";
 import { InstanceAccentValueProvider, type InstanceAccent } from "@/contexts/instance-accent-context";
 import { InstanceNameValueProvider, type InstanceName } from "@/contexts/instance-name-context";
 import { ChromeProvider } from "@/contexts/chrome-context";
-import { SettingsDialogProvider } from "@/contexts/settings-dialog-context";
 import { ToastProvider } from "@/components/toast";
 import { useWindowStore, entryKey } from "@/store/window-store";
 import { stubMatchMedia } from "@/test-utils/match-media";
@@ -208,7 +207,6 @@ function buildTree(overrides: SidebarTestOverrides) {
             <HostMetricsProvider value={null}>
               <FocusedPaneProvider>
                 <ChromeProvider>
-                  <SettingsDialogProvider>
                     <Sidebar
                       currentServer={currentServer}
                       currentSession="run-kit"
@@ -220,7 +218,6 @@ function buildTree(overrides: SidebarTestOverrides) {
                       onKillServer={vi.fn()}
                       {...sidebarOverrides}
                     />
-                  </SettingsDialogProvider>
                 </ChromeProvider>
               </FocusedPaneProvider>
             </HostMetricsProvider>
@@ -1056,7 +1053,6 @@ describe("Sidebar", () => {
                   <FocusedPaneProvider>
                     <KilledCountDisplay />
                     <ChromeProvider>
-                      <SettingsDialogProvider>
                         <Sidebar
                           currentServer="runkit"
                           currentSession="run-kit"
@@ -1067,7 +1063,6 @@ describe("Sidebar", () => {
                           onCreateSession={vi.fn()}
                           onKillServer={vi.fn()}
                         />
-                      </SettingsDialogProvider>
                     </ChromeProvider>
                   </FocusedPaneProvider>
                 </HostMetricsProvider>

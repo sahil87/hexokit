@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState } from "react";
+import { FOCUS_OWNER_ATTR, MODAL_LAYER_SELECTOR, useFocusTrap } from "@/hooks/use-focus-trap";
+import { useOccludes } from "@/hooks/use-occludes";
+import { useInertOutside } from "@/hooks/use-inert-outside";
 import { INPUT_FOCUS } from "@/components/controls";
 import { TextSettingError, textSettingInputClass } from "@/components/text-setting-core";
 import { dangerButtonClass, errorMessage, smallButtonClass } from "@/components/settings-agents-shared";
 import { MSG_DESCRIPTION_REQUIRED, PRESET_NAME_MAX, presetNameError } from "@/lib/agent-presets-editor";
+import { settingsAnchorPath, type SettingsAddress } from "@/lib/settings-address";
 
 /** The inline forms of the Presets section: one name form serves New,
  *  Duplicate and Rename; the delete confirm asks before a preset goes. Escape
@@ -14,6 +18,7 @@ const DESCRIPTION_PLACEHOLDER = "one-line description (required)";
 export type NameFormValues = { name: string; description: string };
 
 export function NameForm({
+  anchor,
   title,
   verb,
   initialName,
@@ -25,6 +30,7 @@ export function NameForm({
   onSubmit,
   onCancel,
 }: {
+  anchor?: SettingsAddress;
   title: string;
   verb: string;
   initialName: string;
@@ -46,8 +52,14 @@ export function NameForm({
   const nameRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    nameRef.current?.focus();
-    nameRef.current?.select();
+    const input = nameRef.current;
+    if (!input) return;
+    // A higher modal (the command palette) that owns focus keeps it: the form
+    // is the layer's focus owner, so the trap focuses it when that modal closes.
+    const focusedLayer = document.activeElement?.closest(MODAL_LAYER_SELECTOR);
+    if (focusedLayer && focusedLayer !== input.closest(MODAL_LAYER_SELECTOR)) return;
+    input.focus();
+    input.select();
   }, []);
 
   const submit = async () => {
@@ -84,6 +96,8 @@ export function NameForm({
   return (
     <div
       data-testid="preset-name-form"
+      {...{ [FOCUS_OWNER_ATTR]: "" }}
+      data-settings-anchor={anchor && settingsAnchorPath(anchor)}
       className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border border-accent rounded p-2"
     >
       <b className="text-xs text-text-primary">{title}</b>
@@ -150,11 +164,11 @@ export function ConfirmBar({
 }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const confirmRef = useRef<HTMLDivElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    cancelRef.current?.focus();
-  }, []);
+  useOccludes("modal", true);
+  useFocusTrap(confirmRef, true, onCancel, cancelRef);
+  useInertOutside(confirmRef);
 
   const confirm = async () => {
     setBusy(true);
@@ -169,15 +183,10 @@ export function ConfirmBar({
 
   return (
     <div
+      ref={confirmRef}
       role="alertdialog"
+      aria-modal="true"
       aria-label={label}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") {
-          e.preventDefault();
-          e.stopPropagation();
-          onCancel();
-        }
-      }}
       className={`flex flex-wrap items-center gap-x-2 gap-y-1.5 border border-signal-red rounded p-2 text-xs text-text-primary ${INPUT_FOCUS}`}
     >
       <span className="flex-1 basis-[220px] min-w-0">{message}</span>

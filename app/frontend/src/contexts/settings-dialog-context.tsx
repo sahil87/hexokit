@@ -1,72 +1,115 @@
-import { createContext, useContext, useState, useCallback, useMemo } from "react";
+import { createContext, useContext, useCallback, useLayoutEffect, useMemo, useState } from "react";
+import { useNavigate, useSearch } from "@tanstack/react-router";
+import { discardPresetsIntentOutside } from "@/lib/agent-presets-intent";
+import {
+  agentPresetName,
+  parseSettingsAddress,
+  serializeSettingsAddress,
+  SETTINGS_PLACES,
+  SETTINGS_SEARCH_KEY,
+  type SettingsAddress,
+  type SettingsAddressInput,
+  type SettingsTab,
+} from "@/lib/settings-address";
+import { setQuakeMachineState } from "@/lib/quake-terminal";
 
-/** The settings dialog's tabs — a closed union (no casts). */
-export type SettingsTab = "general" | "appearance" | "agents" | "all" | "shortcuts";
+export type { SettingsTab } from "@/lib/settings-address";
 
-/**
- * Settings-dialog state (260723-o7q8; tabbed in 260818-bncw). Provided at the
- * `AppLayout` level — the true every-page layer (boards included) — so any
- * descendant (command-palette actions, the top-bar Settings gear — 260812-d1at,
- * the overflow menu's Keyboard-shortcuts row) can deep-link a tab via
- * `openSettings(tab?)` while the dialog itself renders exactly once in
- * `AppLayout`. Deliberately small: instance data (display name, accent) lives
- * in its own contexts.
- */
 export type SettingsDialogState = {
   isOpen: boolean;
   activeTab: SettingsTab;
-  /** With a tab: opens (if closed) and activates that tab. Tab-less: opens on
-   *  General when closed; a tab-preserving no-op when already open. No
-   *  last-tab persistence — a tab-less reopen always lands on General. */
-  openSettings: (tab?: SettingsTab) => void;
+  address: SettingsAddress;
+  serializedAddress: string;
+  /** Bumps when an explicit open names the place already showing, so the
+   *  anchor resolver re-runs (focus + scroll) without a history entry. */
+  arrival: number;
+  openSettings: (address?: SettingsAddressInput) => void;
   closeSettings: () => void;
   setActiveTab: (tab: SettingsTab) => void;
 };
 
-const SettingsDialogContext = createContext<SettingsDialogState | null>(null);
+export const SettingsDialogContext = createContext<SettingsDialogState | null>(null);
 
-export function SettingsDialogProvider({ children }: { children: React.ReactNode }) {
-  const [state, setState] = useState<{ isOpen: boolean; activeTab: SettingsTab }>({
-    isOpen: false,
-    activeTab: "general",
-  });
+export function SettingsDialogProvider({ children, onOpenRequest }: {
+  children: React.ReactNode;
+  onOpenRequest?: () => void;
+}) {
+  const navigate = useNavigate();
+  const rawAddress = useSearch({ strict: false })[SETTINGS_SEARCH_KEY];
+  const isOpen = rawAddress !== undefined;
+  const address = useMemo(() => parseSettingsAddress(rawAddress), [rawAddress]);
+  const serializedAddress = serializeSettingsAddress(address);
+  const presetName = isOpen ? agentPresetName(address) : undefined;
+  const [arrival, setArrival] = useState(0);
 
-  const openSettings = useCallback((tab?: SettingsTab) => {
-    setState((s) =>
-      s.isOpen
-        ? tab !== undefined && tab !== s.activeTab
-          ? { isOpen: true, activeTab: tab }
-          : s
-        : { isOpen: true, activeTab: tab ?? "general" },
-    );
-  }, []);
-  const closeSettings = useCallback(
-    () => setState((s) => (s.isOpen ? { ...s, isOpen: false } : s)),
-    [],
-  );
-  const setActiveTab = useCallback(
-    (tab: SettingsTab) => setState((s) => (s.activeTab === tab ? s : { ...s, activeTab: tab })),
-    [],
-  );
+  useLayoutEffect(() => {
+    if (isOpen) setQuakeMachineState("rest");
+  }, [isOpen]);
 
-  const value = useMemo<SettingsDialogState>(
-    () => ({
-      isOpen: state.isOpen,
-      activeTab: state.activeTab,
-      openSettings,
-      closeSettings,
-      setActiveTab,
-    }),
-    [state, openSettings, closeSettings, setActiveTab],
-  );
+  useLayoutEffect(() => {
+    discardPresetsIntentOutside(presetName);
+  }, [isOpen, presetName]);
 
-  return (
-    <SettingsDialogContext.Provider value={value}>{children}</SettingsDialogContext.Provider>
-  );
+  useLayoutEffect(() => {
+    if (isOpen) onOpenRequest?.();
+  }, [isOpen, onOpenRequest]);
+
+  const updateSearch = useCallback((nextAddress: string | undefined, replace: boolean) => {
+    void navigate({
+      // Fuzzy Not Found matches can have a shorter route template than the URL.
+      to: ".",
+      unsafeRelative: "path",
+      hash: true,
+      resetScroll: false,
+      hashScrollIntoView: false,
+      search: (previous: Record<string, unknown>) => {
+        const next = { ...previous };
+        if (nextAddress === undefined) delete next[SETTINGS_SEARCH_KEY];
+        else next[SETTINGS_SEARCH_KEY] = nextAddress;
+        return next;
+      },
+      replace,
+    });
+  }, [navigate]);
+
+  const openSettings = useCallback((input?: SettingsAddressInput) => {
+    onOpenRequest?.();
+    if (isOpen && input === undefined) return;
+    const next = serializeSettingsAddress(input ?? SETTINGS_PLACES.general);
+    if (!isOpen || next !== serializedAddress) updateSearch(next, isOpen);
+    else setArrival((n) => n + 1);
+  }, [isOpen, onOpenRequest, serializedAddress, updateSearch]);
+
+  const closeSettings = useCallback(() => {
+    if (isOpen) updateSearch(undefined, true);
+  }, [isOpen, updateSearch]);
+
+  const setActiveTab = useCallback((tab: SettingsTab) => openSettings(tab), [openSettings]);
+  const value = useMemo<SettingsDialogState>(() => ({
+    isOpen,
+    activeTab: address.tab,
+    address,
+    serializedAddress,
+    arrival,
+    openSettings,
+    closeSettings,
+    setActiveTab,
+  }), [isOpen, address, serializedAddress, arrival, openSettings, closeSettings, setActiveTab]);
+
+  return <SettingsDialogContext.Provider value={value}>{children}</SettingsDialogContext.Provider>;
 }
 
+const INERT_SETTINGS_DIALOG: SettingsDialogState = {
+  isOpen: false,
+  activeTab: SETTINGS_PLACES.general.tab,
+  address: SETTINGS_PLACES.general,
+  serializedAddress: serializeSettingsAddress(SETTINGS_PLACES.general),
+  arrival: 0,
+  openSettings: () => {},
+  closeSettings: () => {},
+  setActiveTab: () => {},
+};
+
 export function useSettingsDialog(): SettingsDialogState {
-  const ctx = useContext(SettingsDialogContext);
-  if (!ctx) throw new Error("useSettingsDialog must be used within SettingsDialogProvider");
-  return ctx;
+  return useContext(SettingsDialogContext) ?? INERT_SETTINGS_DIALOG;
 }

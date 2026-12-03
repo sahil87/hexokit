@@ -6,13 +6,14 @@ import { TopBarOverflowMenu } from "./top-bar-overflow-menu";
 import { TIP_OPEN_DELAY_MS } from "@/components/tip";
 import { ChromeProvider } from "@/contexts/chrome-context";
 import { ThemeProvider } from "@/contexts/theme-context";
-import { SettingsDialogProvider, useSettingsDialog } from "@/contexts/settings-dialog-context";
+import { useSettingsDialog } from "@/contexts/settings-dialog-context";
 import { ToastProvider } from "@/components/toast";
 import { FocusedTerminalProvider } from "@/contexts/focused-terminal-context";
 import type { ProjectSession, WindowInfo } from "@/types";
 import type { Layout, SurfaceKind } from "@/lib/surface-layout";
 import { buildGuiActions, type GuiPaletteInput } from "@/lib/palette/gui";
 import { stubMatchMedia } from "@/test-utils/match-media";
+import { TestSettingsDialogProvider } from "@/test-utils/settings-dialog";
 import { getQuakeMachineState, setQuakeMachineState } from "@/lib/quake-terminal";
 
 // TopBar is rendered without a RouterProvider here, so stub the two router
@@ -104,7 +105,7 @@ function renderTopBar(overrides: Partial<React.ComponentProps<typeof TopBar>> = 
         {/* SettingsDialogProvider: the top-bar Settings gear (260812-d1at)
             consumes useSettingsDialog(); the dialog itself is not mounted
             here. */}
-        <SettingsDialogProvider>
+        <TestSettingsDialogProvider>
           <ChromeProvider>
           <TopBar
             sessions={sessions}
@@ -119,7 +120,7 @@ function renderTopBar(overrides: Partial<React.ComponentProps<typeof TopBar>> = 
             {...overrides}
           />
         </ChromeProvider>
-        </SettingsDialogProvider>
+        </TestSettingsDialogProvider>
       </ThemeProvider>
       </FocusedTerminalProvider>
     </ToastProvider>,
@@ -2264,7 +2265,7 @@ describe("TopBar", () => {
         <ToastProvider>
           <FocusedTerminalProvider>
           <ThemeProvider>
-            <SettingsDialogProvider>
+            <TestSettingsDialogProvider>
               <ChromeProvider>
                 <SettingsState />
                 <TopBar
@@ -2280,7 +2281,7 @@ describe("TopBar", () => {
                   {...overrides}
                 />
               </ChromeProvider>
-            </SettingsDialogProvider>
+            </TestSettingsDialogProvider>
           </ThemeProvider>
           </FocusedTerminalProvider>
         </ToastProvider>,

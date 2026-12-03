@@ -1,9 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import type { ReactNode } from "react";
 import { render, screen, fireEvent, cleanup, act, waitFor } from "@testing-library/react";
 import { useGlobalPaletteActions } from "./use-global-palette-actions";
 import { CommandPalette, type PaletteAction } from "@/components/command-palette";
+import { OpenButton } from "@/components/open-button";
 import { ChromeProvider } from "@/contexts/chrome-context";
-import { SettingsDialogProvider, useSettingsDialog } from "@/contexts/settings-dialog-context";
+import { useSettingsDialog } from "@/contexts/settings-dialog-context";
+import { TestSettingsDialogProvider } from "@/test-utils/settings-dialog";
 import { NewSheetProvider, useNewSheet } from "@/contexts/new-sheet-context";
 import { ToastProvider } from "@/components/toast";
 import { registerSidebarRowFocuser } from "@/lib/sidebar-events";
@@ -24,6 +27,7 @@ let mockMatches: Array<{ params: Record<string, string> }> = [{ params: {} }];
 const mockNavigate = vi.fn();
 const mockBack = vi.fn();
 const mockForward = vi.fn();
+let mockSearch: Record<string, unknown> = {};
 
 vi.mock("@tanstack/react-router", () => ({
   useMatches: () => mockMatches,
@@ -56,11 +60,8 @@ vi.mock("@/lib/clipboard", () => ({
 }));
 import { copyToClipboard } from "@/lib/clipboard";
 
-// Focusing the dropdown is a DOM wait on the panel's own fetch; the entry's only
-// contract here is that it asks for it.
-vi.mock("@/lib/agent-preset-focus", () => ({ focusAgentPresetSelect: vi.fn() }));
-import { focusAgentPresetSelect } from "@/lib/agent-preset-focus";
 import { resetPresetsIntent, takePresetsIntent } from "@/lib/agent-presets-intent";
+import { SETTINGS_PLACES, serializeSettingsAddress } from "@/lib/settings-address";
 import { resetAgentPresetCache } from "@/lib/agent-presets";
 
 // The Settings preset entries exist only while gig lists presets; the list is
@@ -76,6 +77,7 @@ const SETTINGS_PRESET_IDS = [
   "settings-agent-preset",
   "settings-agent-presets",
   "settings-new-agent-preset",
+  "settings-edit-agent-preset",
   "settings-duplicate-agent-preset",
   "settings-rename-agent-preset",
   "settings-delete-agent-preset",
@@ -105,15 +107,16 @@ function Probe() {
   return <CommandPalette actions={actions} />;
 }
 
-function renderHook() {
+function renderHook(control?: ReactNode) {
   render(
     <ToastProvider>
       <ChromeProvider>
-        <SettingsDialogProvider>
+        <TestSettingsDialogProvider onSearchChange={(search) => { mockSearch = search; }}>
           <NewSheetProvider>
             <Probe />
+            {control}
           </NewSheetProvider>
-        </SettingsDialogProvider>
+        </TestSettingsDialogProvider>
       </ChromeProvider>
     </ToastProvider>,
   );
@@ -146,6 +149,7 @@ describe("useGlobalPaletteActions", () => {
     mockNavigate.mockReset();
     mockBack.mockReset();
     mockForward.mockReset();
+    mockSearch = {};
     captured = [];
     localStorage.clear();
     resetAgentPresetCache();
@@ -184,6 +188,7 @@ describe("useGlobalPaletteActions", () => {
       "settings-agent-preset",
       "settings-agent-presets",
       "settings-new-agent-preset",
+      "settings-edit-agent-preset",
       "settings-duplicate-agent-preset",
       "settings-rename-agent-preset",
       "settings-delete-agent-preset",
@@ -272,15 +277,14 @@ describe("useGlobalPaletteActions", () => {
     for (const id of SETTINGS_PRESET_IDS) expect(ids()).not.toContain(id);
   });
 
-  it("Settings: Agent preset… opens the Agents tab and focuses the dropdown (id settings-agent-preset)", async () => {
-    vi.mocked(focusAgentPresetSelect).mockClear();
+  it("Settings: Agent preset… opens the machine-default address", async () => {
     renderHook();
     await waitFor(() => expect(ids()).toContain("settings-agent-preset"));
     const entry = captured.find((a) => a.id === "settings-agent-preset");
     expect(entry?.label).toBe("Settings: Agent preset…");
     act(() => entry?.onSelect());
     expect(dialogState).toEqual({ isOpen: true, activeTab: "agents" });
-    expect(focusAgentPresetSelect).toHaveBeenCalledTimes(1);
+    expect(mockSearch).toEqual({ settings: "agents/default" });
   });
 
   it("the Presets entries open the Agents tab and record what the section should open", async () => {
@@ -291,11 +295,13 @@ describe("useGlobalPaletteActions", () => {
     expect(entry("settings-agent-presets")?.label).toBe("Settings: Agent presets");
     act(() => entry("settings-agent-presets")?.onSelect());
     expect(dialogState).toEqual({ isOpen: true, activeTab: "agents" });
-    expect(takePresetsIntent()).toEqual({ action: "focus" });
+    expect(takePresetsIntent()).toBeNull();
+    expect(mockSearch).toEqual({ settings: "agents/presets" });
 
     expect(entry("settings-new-agent-preset")?.label).toBe("Settings: New agent preset…");
     act(() => entry("settings-new-agent-preset")?.onSelect());
-    expect(takePresetsIntent()).toEqual({ action: "new" });
+    expect(takePresetsIntent()).toBeNull();
+    expect(mockSearch).toEqual({ settings: "agents/presets/new" });
   });
 
   it("Settings: All deep-links the All settings tab (id settings-all)", () => {
@@ -304,6 +310,59 @@ describe("useGlobalPaletteActions", () => {
     expect(entry?.label).toBe("Settings: All");
     act(() => entry?.onSelect());
     expect(dialogState).toEqual({ isOpen: true, activeTab: "all" });
+  });
+
+  it.each([
+    ["settings-open", SETTINGS_PLACES.general],
+    ["settings-appearance", SETTINGS_PLACES.appearance],
+    ["settings-agents", SETTINGS_PLACES.agents],
+    ["shortcuts-overlay", SETTINGS_PLACES.shortcuts],
+    ["settings-all", SETTINGS_PLACES.all],
+    ["settings-agent-preset", SETTINGS_PLACES.agentDefault],
+    ["settings-agent-presets", SETTINGS_PLACES.agentPresets],
+    ["settings-new-agent-preset", SETTINGS_PLACES.newAgentPreset],
+    ["settings-theme", SETTINGS_PLACES.theme],
+    ["settings-host-color", SETTINGS_PLACES.hostColor],
+    ["settings-terminal-font", SETTINGS_PLACES.terminalFont],
+    ["settings-autostart", SETTINGS_PLACES.autostart],
+    ["settings-ssh-host", SETTINGS_PLACES.sshHost],
+    ["openai-mcp-settings", SETTINGS_PLACES.openaiMcp],
+  ])("%s emits the search value for its Settings destination", async (id, address) => {
+    renderHook();
+    await waitFor(() => expect(ids()).toContain(id));
+    act(() => captured.find((entry) => entry.id === id)?.onSelect());
+    expect(mockSearch).toEqual({ settings: serializeSettingsAddress(address) });
+  });
+
+  it("Set SSH host closes the Open menu and matches its palette destination", () => {
+    renderHook(
+      <OpenButton
+        targets={[{ kind: "deeplink", id: "deeplink:vscode", label: "VS Code", url: "vscode://vscode-remote/ssh-remote+devbox/project" }]}
+        server="runkit"
+        path="/project"
+        sshHost=""
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Open in app" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Set SSH host" }));
+    expect(screen.queryByRole("menu", { name: "Open in app" })).not.toBeInTheDocument();
+    const visibleDestination = mockSearch;
+    expect(visibleDestination).toEqual({ settings: serializeSettingsAddress(SETTINGS_PLACES.sshHost) });
+
+    mockSearch = {};
+    openPalette();
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "Settings: SSH host" } });
+    fireEvent.click(screen.getByRole("option", { name: "Settings: SSH host" }));
+    expect(mockSearch).toEqual(visibleDestination);
+  });
+
+  it.each([
+    ["a browser", undefined],
+    ["a shell without prefs", { version: "1", platform: "linux" }],
+  ])("omits Strip appearance in %s", (_label, bridge) => {
+    vi.stubGlobal("runkitShell", bridge);
+    renderHook();
+    expect(ids()).not.toContain("settings-strip");
   });
 
   it("registers one Help: <topic> action per registry entry, each opening through openHelpTopic", () => {
@@ -352,13 +411,13 @@ describe("useGlobalPaletteActions", () => {
     const { unmount } = render(
       <ToastProvider>
         <ChromeProvider>
-          <SettingsDialogProvider>
+          <TestSettingsDialogProvider>
             <NewSheetProvider>
               <StandaloneSessionContextProvider value={{}} openAIMCP={off}>
                 <Probe />
               </StandaloneSessionContextProvider>
             </NewSheetProvider>
-          </SettingsDialogProvider>
+          </TestSettingsDialogProvider>
         </ChromeProvider>
       </ToastProvider>,
     );
@@ -372,13 +431,13 @@ describe("useGlobalPaletteActions", () => {
     render(
       <ToastProvider>
         <ChromeProvider>
-          <SettingsDialogProvider>
+          <TestSettingsDialogProvider>
             <NewSheetProvider>
               <StandaloneSessionContextProvider value={{}} openAIMCP={ready}>
                 <Probe />
               </StandaloneSessionContextProvider>
             </NewSheetProvider>
-          </SettingsDialogProvider>
+          </TestSettingsDialogProvider>
         </ChromeProvider>
       </ToastProvider>,
     );
@@ -390,9 +449,9 @@ describe("useGlobalPaletteActions", () => {
     await waitFor(() => expect(postSettings).toHaveBeenCalledWith({ "openai_mcp.enabled": false }));
   });
 
-  it("lists no ChatGPT connector rows before the first status event", () => {
+  it("lists only OpenAI MCP: Settings before the first status event", () => {
     renderHook();
-    expect(ids().filter((id) => id.startsWith("openai-mcp-"))).toEqual([]);
+    expect(ids().filter((id) => id.startsWith("openai-mcp-"))).toEqual(["openai-mcp-settings"]);
   });
 
   it("registers Copy: MCP Endpoint on every route, copying the page origin + /mcp", async () => {
@@ -770,7 +829,7 @@ describe("useGlobalPaletteActions — operator page entries", () => {
     render(
       <ToastProvider>
         <ChromeProvider>
-          <SettingsDialogProvider>
+          <TestSettingsDialogProvider>
             <NewSheetProvider>
             <StandaloneSessionContextProvider
               value={{
@@ -782,7 +841,7 @@ describe("useGlobalPaletteActions — operator page entries", () => {
               <Probe />
             </StandaloneSessionContextProvider>
             </NewSheetProvider>
-          </SettingsDialogProvider>
+          </TestSettingsDialogProvider>
         </ChromeProvider>
       </ToastProvider>,
     );

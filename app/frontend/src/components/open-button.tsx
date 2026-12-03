@@ -11,12 +11,15 @@ import {
   readLastUsedOpenTarget,
   resolveLastUsedTarget,
   writeLastUsedOpenTarget,
+  shouldOfferSshHostSetting,
   type OpenTarget,
 } from "@/lib/open-in-app";
+import { useSettingsDialog } from "@/contexts/settings-dialog-context";
 import { Tip } from "@/components/tip";
 import { useKeybindings } from "@/hooks/use-keybindings";
 import { useOccludes } from "@/hooks/use-occludes";
 import { formatCombo } from "@/lib/keybindings";
+import { SETTINGS_PLACES } from "@/lib/settings-address";
 
 /**
  * OpenButton — the Conductor-style "Open in app" split-button for the top-bar
@@ -48,12 +51,15 @@ export function OpenButton({
   targets,
   server,
   path,
+  sshHost = "",
 }: {
   targets: OpenTarget[];
   server: string;
   path: string;
+  sshHost?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const { openSettings } = useSettingsDialog();
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const { runTarget } = useRunOpenTarget(server, path);
@@ -187,6 +193,19 @@ export function OpenButton({
           {hostTargets.map((t) => (
             <OpenTargetRow key={t.id} target={t} onRun={run} />
           ))}
+          {shouldOfferSshHostSetting(sshHost, targets) && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                openSettings(SETTINGS_PLACES.sshHost);
+              }}
+              className={controlClass({ variant: "menu-row" })}
+            >
+              Set SSH host
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -229,12 +248,15 @@ export function OpenMenuRows({
   targets,
   server,
   path,
+  sshHost = "",
 }: {
   targets: OpenTarget[];
   server: string;
   path: string;
+  sshHost?: string;
 }) {
   const { runTarget } = useRunOpenTarget(server, path);
+  const { openSettings } = useSettingsDialog();
   if (targets.length === 0) return null;
   const hasBothKinds =
     targets.some((t) => t.kind === "deeplink") && targets.some((t) => t.kind === "host");
@@ -253,6 +275,17 @@ export function OpenMenuRows({
           {t.kind === "host" && hasBothKinds ? `Open: ${t.label} (on host)` : `Open: ${t.label}`}
         </button>
       ))}
+      {shouldOfferSshHostSetting(sshHost, targets) && (
+        <button
+          type="button"
+          role="menuitem"
+          tabIndex={-1}
+          onClick={() => openSettings(SETTINGS_PLACES.sshHost)}
+          className={controlClass({ variant: "menu-row" })}
+        >
+          Set SSH host
+        </button>
+      )}
     </>
   );
 }

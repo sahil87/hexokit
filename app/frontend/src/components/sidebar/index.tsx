@@ -2934,6 +2934,7 @@ function ServerGroupInner(props: ServerGroupProps) {
         sessionCount={sessions.length}
         serverProtected={serverProtected}
         agentPreset={serverInfo?.agent_preset}
+        onManageAgentPreset={close}
         onClearAgentPreset={handleAgentPresetClear}
         onAgentPresetAction={agentPresetControls ? () => {
           close();

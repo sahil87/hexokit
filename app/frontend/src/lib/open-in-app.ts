@@ -212,3 +212,8 @@ export function resolveLastUsedTarget(
   if (!storedId) return null;
   return targets.find((t) => t.id === storedId) ?? null;
 }
+
+
+export function shouldOfferSshHostSetting(sshHost: string, targets: OpenTarget[]): boolean {
+  return sshHost === "" && targets.some((target) => target.kind === "deeplink");
+}

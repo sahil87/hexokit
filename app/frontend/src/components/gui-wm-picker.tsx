@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { fetchGuiStatus, type GuiStatus, type SettingsEntry } from "@/api/client";
 import { INPUT_FOCUS } from "@/components/controls";
 import { TextEntryControl } from "@/components/settings-all-panel";
@@ -70,12 +70,20 @@ export function GuiWMPicker({
   const [showOther, setShowOther] = useState(false);
   const [showInstallMore, setShowInstallMore] = useState(false);
   const [error, setError] = useState("");
+  const fallbackRef = useRef<HTMLDivElement>(null);
+  const selectRef = useRef<HTMLSelectElement>(null);
+  // Set when the free-text fallback owned focus at the moment the status
+  // resolved: the select that replaces it inherits that focus (a deep link to
+  // all/gui.wm focuses the fallback while the status read is pending).
+  const handOffFocusRef = useRef(false);
 
   useEffect(() => {
     let alive = true;
     fetchGuiStatus()
       .then((s) => {
-        if (alive) setStatus(s);
+        if (!alive) return;
+        handOffFocusRef.current = fallbackRef.current?.contains(document.activeElement) ?? false;
+        setStatus(s);
       })
       .catch(() => {
         // The free-text fallback is permanent for a rejected fetch.
@@ -85,11 +93,21 @@ export function GuiWMPicker({
     };
   }, []);
 
+  useLayoutEffect(() => {
+    if (status === null || !handOffFocusRef.current) return;
+    handOffFocusRef.current = false;
+    selectRef.current?.focus();
+  }, [status]);
+
   const pick = (name: string) =>
     desktopPick(name, (n) => commit(n === AUTO_WM ? null : n));
 
   if (status === null) {
-    return <TextEntryControl entry={entry} value={value} commit={commit} />;
+    return (
+      <div ref={fallbackRef}>
+        <TextEntryControl entry={entry} value={value} commit={commit} />
+      </div>
+    );
   }
 
   const candidates = status.wm_candidates ?? [];
@@ -101,6 +119,7 @@ export function GuiWMPicker({
   return (
     <div>
       <select
+        ref={selectRef}
         id={`setting-${entry.key}`}
         aria-label={entry.key}
         value={otherSelected ? OTHER_WM : value}

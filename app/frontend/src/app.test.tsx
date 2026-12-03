@@ -39,8 +39,10 @@ import { OptimisticProvider } from "@/contexts/optimistic-context";
 import { TopBarSlotProvider, useTopBarSlot } from "@/contexts/top-bar-slot-context";
 import { FocusedPaneProvider } from "@/contexts/focused-pane-context";
 import { ServerDialogsProvider } from "@/contexts/server-dialogs-context";
+import { SettingsDialogProvider, useSettingsDialog } from "@/contexts/settings-dialog-context";
+import { SETTINGS_PLACES, validateAppLayoutSearch } from "@/lib/settings-address";
 import { NewSheetProvider, useNewSheet } from "@/contexts/new-sheet-context";
-import { PaletteActionsProvider } from "@/contexts/palette-actions-context";
+import { PaletteActionsProvider, usePaletteActionsApi } from "@/contexts/palette-actions-context";
 import { GuiOffRequestProvider } from "@/contexts/gui-off-context";
 import {
   HostMetricsProvider,
@@ -1670,11 +1672,28 @@ describe("terminal route grid key — SurfaceLayout keyed by server", () => {
     );
   }
 
-  const testRootRoute = createRootRoute({ component: TerminalRouteRoot });
+  const settingsRef: { current: ReturnType<typeof useSettingsDialog> | null } = { current: null };
+  const routePaletteRef: { current: ReturnType<typeof usePaletteActionsApi> | null } = { current: null };
+  function SettingsProbe() {
+    settingsRef.current = useSettingsDialog();
+    routePaletteRef.current = usePaletteActionsApi();
+    return null;
+  }
+
+  function SettingsServerShell() {
+    return (
+      <SettingsDialogProvider>
+        <SettingsProbe />
+        <ServerShell />
+      </SettingsDialogProvider>
+    );
+  }
+
+  const testRootRoute = createRootRoute({ component: TerminalRouteRoot, validateSearch: validateAppLayoutSearch });
   const testServerRoute = createRoute({
     getParentRoute: () => testRootRoute,
     path: "/$server",
-    component: ServerShell,
+    component: SettingsServerShell,
   });
   const testServerIndexRoute = createRoute({
     getParentRoute: () => testServerRoute,
@@ -2140,6 +2159,57 @@ describe("terminal route grid key — SurfaceLayout keyed by server", () => {
 
       act(() => newSheetRef.current!.closeNewSheet());
       await waitFor(() => expect(pathOf(router)).toBe("/srv/2"));
+    });
+
+    it("Settings stays open during an external switch and the URL catches up when it closes", async () => {
+      const router = await renderAt("/srv/0");
+      await flush();
+      act(() => settingsRef.current?.openSettings(SETTINGS_PLACES.hostColor));
+      await waitFor(() => expect(settingsRef.current?.isOpen).toBe(true));
+
+      await act(async () => publishActiveWindow("@2"));
+      await flush();
+      expect(pathOf(router)).toBe("/srv/0");
+      expect(router.state.location.search).toEqual({ settings: "appearance/host-color" });
+
+      act(() => settingsRef.current?.closeSettings());
+      await waitFor(() => expect(pathOf(router)).toBe("/srv/2"));
+      expect(router.state.location.search).toEqual({});
+    });
+
+    it("GUI: Settings opens its registry row from the route palette", async () => {
+      const router = await renderAt("/srv/0");
+      const guiSettings = () => routePaletteRef.current?.getAllActions().find((action) => action.id === "gui-settings");
+      await waitFor(() => expect(guiSettings()).toBeDefined());
+      act(() => guiSettings()?.onSelect());
+      await waitFor(() => expect(router.state.location.search).toEqual({ settings: "all/gui.enabled" }));
+    });
+
+    it("preserves the Settings address and fragment on a rejected switch", async () => {
+      apiSpies.selectWindow.mockRejectedValue(new Error("boom"));
+      const router = await renderAt("/srv/1?settings=appearance/theme#marker");
+      await waitFor(() => expect(pathOf(router)).toBe("/srv/0"));
+      expect(router.state.location.search).toEqual({ settings: "appearance/theme" });
+      expect(router.state.location.hash).toBe("marker");
+    });
+
+    it("preserves the Settings address when an external close redirects to a surviving window", async () => {
+      const router = await renderAt("/srv/0?settings=appearance/theme#marker");
+      await flush();
+      expect(pathOf(router)).toBe("/srv/0");
+      await act(async () => {
+        const remaining = (sessionsSnapshot.get("srv") ?? []).map((session) => ({
+          ...session,
+          windows: session.windows
+            .filter((window) => window.windowId !== "@0")
+            .map((window) => ({ ...window, isActiveWindow: window.windowId === "@1" })),
+        }));
+        sessionsSnapshot = new Map(sessionsSnapshot).set("srv", remaining);
+        for (const listener of sessionsListeners) listener();
+      });
+      await waitFor(() => expect(pathOf(router)).toBe("/srv/1"));
+      expect(router.state.location.search).toEqual({ settings: "appearance/theme" });
+      expect(router.state.location.hash).toBe("marker");
     });
 
     it("clearOnWindowChange is true for an overlay-held ride and false for an SSE-driven one", async () => {

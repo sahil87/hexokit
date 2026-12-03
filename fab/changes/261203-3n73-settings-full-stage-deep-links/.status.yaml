@@ -1,0 +1,58 @@
+id: 3n73
+name: 261203-3n73-settings-full-stage-deep-links
+created: 2026-12-03T05:21:47Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 40
+    acceptance_count: 36
+    acceptance_completed: 36
+confidence:
+    certain: 7
+    confident: 13
+    tentative: 0
+    unresolved: 0
+    score: 3.5
+    fuzzy: true
+    dimensions:
+        signal: 71.5
+        reversibility: 81.3
+        competence: 77.5
+        disambiguation: 74.5
+stage_metrics:
+    intake: {started_at: "2026-12-03T05:21:47Z", driver: fab-new, iterations: 1, completed_at: "2026-12-03T05:29:43Z"}
+    apply: {started_at: "2026-12-03T09:42:33Z", driver: fab-continue, iterations: 6, completed_at: "2026-12-03T09:53:25Z"}
+    review: {started_at: "2026-12-03T09:53:25Z", driver: fab-continue, iterations: 6, completed_at: "2026-12-03T09:53:25Z"}
+    hydrate: {started_at: "2026-12-03T09:53:25Z", driver: fab-continue, iterations: 1, completed_at: "2026-12-03T10:03:51Z"}
+    ship: {started_at: "2026-12-03T10:03:51Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-03T10:07:12Z"}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1243
+change_type_source: explicit
+base_branch: main
+true_impact:
+    added: 4122
+    deleted: 917
+    net: 3205
+    excluding:
+        added: 3248
+        deleted: 823
+        net: 2425
+    tests:
+        added: 858
+        deleted: 108
+        net: 750
+    computed_at: "2026-12-03T10:07:12Z"
+    computed_at_stage: ship
+summary: Makes Settings a URL-addressable stage overlay with preset, preference and shortcut links and modal focus handoff.
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-03T10:07:12Z

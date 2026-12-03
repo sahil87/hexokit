@@ -33,6 +33,7 @@ import {
   POPOVER_SECTION_LABEL,
   POPOVER_SHELL,
 } from "./controls";
+import { SETTINGS_PLACES } from "@/lib/settings-address";
 
 /** Sentinel running version for local (non-ldflags) builds — the version row's
  *  check-again affordance is hidden for it (a dev daemon never checks; the same
@@ -208,7 +209,7 @@ export function KeyboardMenuRow() {
       type="button"
       role="menuitem"
       tabIndex={-1}
-      onClick={() => openSettings("shortcuts")}
+      onClick={() => openSettings(SETTINGS_PLACES.shortcuts)}
       className={controlClass({ variant: "menu-row" })}
     >
       <KeyboardIcon size={14} />
@@ -571,16 +572,17 @@ export function TopBarOverflowMenu({ rows, updateOverflowed }: Props) {
       // Close the menu when a TERMINAL menu action fires — i.e. a click that
       // lands on a `role="menuitem"`/`menuitemcheckbox`/`menuitemradio` control
       // (mirrors BreadcrumbDropdown's setOpen(false) on select). Deliberately
-      // keyed on the ROLE, not the row wrapper (review S1): the TerminalFont
-      // stepper row is a `role="group"` whose `−`/`+` are plain buttons, so
-      // stepping the font does NOT match and the menu stays open across repeated
+      // keyed on the ROLE (or a link's explicit `data-menuitem`), not the row
+      // wrapper (review S1): the TerminalFont stepper row is a `role="group"`
+      // whose `−`/`+` are plain buttons, so stepping the font does NOT match
+      // and the menu stays open across repeated
       // steps. Checkbox toggles (fixed-width, autofit) and layout-shape radio
       // rows (LayoutMenuRows) DO close, matching a single-shot menu action.
       // A `data-menu-disclosure` menuitem (the Help topics row) is exempt: it
       // toggles an inline group, so its click must leave the menu open.
       onClick={(e) => {
         const t = e.target as HTMLElement;
-        const item = t.closest('[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]');
+        const item = t.closest('[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [data-menuitem]');
         if (
           open &&
           menuRef.current?.contains(t) &&

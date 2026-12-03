@@ -1,5 +1,14 @@
+import { useState } from "react";
+import {
+  agentPresetAddress,
+  parseSettingsAddress,
+  serializeSettingsAddress,
+  SETTINGS_PLACES,
+  type SettingsAddress,
+  type SettingsAddressInput,
+} from "@/lib/settings-address";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup, waitFor, fireEvent, within } from "@testing-library/react";
+import { act, render, screen, cleanup, waitFor, fireEvent, within } from "@testing-library/react";
 import type { GigPresetDefinition, GigPresetsDocument, ServerInfo } from "@/api/client";
 import type { ProjectSession } from "@/types";
 import { resetPresetsIntent, requestPresetsIntent } from "@/lib/agent-presets-intent";
@@ -42,10 +51,38 @@ import {
 } from "@/api/client";
 
 type Props = Parameters<typeof SettingsAgentsPanel>[0];
+type HarnessProps = Omit<Props, "address" | "onOpenAddress"> & {
+  address?: SettingsAddress;
+  onOpenAddress?: (input: SettingsAddressInput) => void;
+};
 
-async function renderPanel(doc: GigPresetsDocument = gigDoc(), props: Props = {}) {
+const toAddress = (input: SettingsAddressInput): SettingsAddress =>
+  parseSettingsAddress(serializeSettingsAddress(input));
+
+/** Moves the harness to another Settings place, as the router would. */
+let navigate: (input: SettingsAddressInput) => void = () => {};
+
+/** Holds the Settings address the way the router-backed dialog does: every
+ *  `onOpenAddress` call becomes the panel's next address, so the tests drive
+ *  the production address path rather than any local fallback. */
+function AddressHarness({ address: initial = SETTINGS_PLACES.agents, onOpenAddress, ...rest }: HarnessProps) {
+  const [address, setAddress] = useState<SettingsAddress>(initial);
+  navigate = (input) => setAddress(toAddress(input));
+  return (
+    <SettingsAgentsPanel
+      {...rest}
+      address={address}
+      onOpenAddress={(input) => {
+        onOpenAddress?.(input);
+        setAddress(toAddress(input));
+      }}
+    />
+  );
+}
+
+async function renderPanel(doc: GigPresetsDocument = gigDoc(), props: HarnessProps = {}) {
   vi.mocked(getGigPresets).mockResolvedValue(doc);
-  render(<SettingsAgentsPanel {...props} />);
+  render(<AddressHarness {...props} />);
   await waitFor(() => expect(screen.queryByText("Loading…")).not.toBeInTheDocument());
 }
 
@@ -93,11 +130,11 @@ describe("section layout", () => {
     expect(within(section).getByRole("button", { name: "+ New preset" })).toBeInTheDocument();
   });
 
-  it("stacks the list above the editor on a phone and goes two-column from 641px", async () => {
+  it("stacks the list above the editor on a phone and goes two-column from 720px", async () => {
     await renderPanel();
-    const grid = editor().parentElement!;
+    const grid = editor().parentElement!.parentElement!;
     expect(grid.className).toContain("grid-cols-1");
-    expect(grid.className).toContain("min-[641px]:grid-cols-[220px_minmax(0,1fr)]");
+    expect(grid.className).toContain("min-[720px]:grid-cols-[240px_minmax(0,1fr)]");
     expect(within(editor()).getByTestId("role-table-wrap").className).toContain("overflow-x-auto");
   });
 });
@@ -705,36 +742,62 @@ describe("delete confirm", () => {
 });
 
 describe("palette intents", () => {
-  it("an intent recorded before the section mounts opens the New form on mount", async () => {
-    requestPresetsIntent({ action: "new" });
-    await renderPanel();
+  it("the presets/new address opens the New form on mount", async () => {
+    await renderPanel(gigDoc(), { address: SETTINGS_PLACES.newAgentPreset });
     expect(screen.getByText("New preset")).toBeInTheDocument();
     expect(nameInput()).toHaveFocus();
   });
 
   it("opens Duplicate, Rename and Delete for the named preset", async () => {
+    // The palette opens the preset's address and records the one-shot intent.
     requestPresetsIntent({ action: "rename", name: "night-shift" });
-    await renderPanel();
+    await renderPanel(gigDoc(), { address: agentPresetAddress("night-shift") });
     expect(screen.getByText("Rename night-shift to")).toBeInTheDocument();
     expect(option("night-shift")).toHaveAttribute("aria-selected", "true");
 
-    requestPresetsIntent({ action: "delete", name: "night-shift" });
+    act(() => requestPresetsIntent({ action: "delete", name: "night-shift" }));
     expect(await screen.findByRole("alertdialog", { name: "Delete preset" })).toBeInTheDocument();
     expect(screen.queryByTestId("preset-name-form")).not.toBeInTheDocument();
 
-    requestPresetsIntent({ action: "duplicate", name: "claude-codex" });
+    act(() => {
+      navigate(agentPresetAddress("claude-codex"));
+      requestPresetsIntent({ action: "duplicate", name: "claude-codex" });
+    });
     expect(await screen.findByText("Duplicate claude-codex as")).toBeInTheDocument();
   });
 
-  it("focuses the list, live, when the section is already open", async () => {
-    await renderPanel();
-    requestPresetsIntent({ action: "focus" });
-    expect(option("claude")).toHaveFocus();
+  it("starting Duplicate from the New form moves to the preset's address and shows only its form", async () => {
+    const onOpenAddress = vi.fn();
+    await renderPanel(gigDoc(), { address: SETTINGS_PLACES.newAgentPreset, onOpenAddress });
+    expect(screen.getByText("New preset")).toBeInTheDocument();
+    fireEvent.click(within(editor()).getByRole("button", { name: "Duplicate" }));
+    expect(onOpenAddress).toHaveBeenLastCalledWith(agentPresetAddress("claude"));
+    expect(await screen.findByText("Duplicate claude as")).toBeInTheDocument();
+    expect(screen.queryByText("New preset")).not.toBeInTheDocument();
+    expect(screen.getAllByTestId("preset-name-form")).toHaveLength(1);
+  });
+
+  it("a named address selects the editor and choosing another preset updates the address", async () => {
+    const onOpenAddress = vi.fn();
+    await renderPanel(gigDoc(), {
+      address: agentPresetAddress("night-shift"),
+      onOpenAddress,
+    });
+    expect(option("night-shift")).toHaveAttribute("aria-selected", "true");
+    choosePreset("claude-codex");
+    expect(onOpenAddress).toHaveBeenCalledWith(agentPresetAddress("claude-codex"));
+  });
+
+  it("an unknown preset name resolves to the generic list without selecting an editor", async () => {
+    await renderPanel(gigDoc(), { address: agentPresetAddress("not-a-preset") });
+    expect(screen.queryByTestId("preset-editor")).not.toBeInTheDocument();
+    expect(option("claude")).toHaveAttribute("aria-selected", "false");
+    expect(option("claude")).toHaveAttribute("tabindex", "0");
   });
 
   it("ignores an intent naming a preset that is not listed", async () => {
     requestPresetsIntent({ action: "rename", name: "gone" });
-    await renderPanel();
+    await renderPanel(gigDoc(), { address: agentPresetAddress("gone") });
     expect(screen.queryByTestId("preset-name-form")).not.toBeInTheDocument();
   });
 });

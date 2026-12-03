@@ -1,3 +1,4 @@
+import { settingsAnchorPath, type SettingsAddress } from "@/lib/settings-address";
 import { useCallback, useState } from "react";
 import type { FabConfigDocument, FabOrigin, GigPresetsDocument } from "@/api/client";
 import { INPUT_FOCUS } from "@/components/controls";
@@ -80,6 +81,7 @@ export function SettingsSection({
   testId,
   action,
   sectionRef,
+  anchor,
   children,
 }: {
   title: string;
@@ -87,10 +89,11 @@ export function SettingsSection({
   testId: string;
   action?: React.ReactNode;
   sectionRef?: React.Ref<HTMLElement>;
+  anchor?: SettingsAddress;
   children: React.ReactNode;
 }) {
   return (
-    <section ref={sectionRef} aria-label={title} data-testid={testId} className="border border-border rounded overflow-hidden">
+    <section ref={sectionRef} aria-label={title} data-testid={testId} data-settings-anchor={anchor && settingsAnchorPath(anchor)} className="border border-border rounded overflow-hidden">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2.5 py-2 bg-bg-card border-b border-border">
         <h3 className="text-[11px] uppercase tracking-wider font-medium text-text-primary">{title}</h3>
         <p className="text-[11px] text-text-secondary flex-1 basis-[240px] min-w-0">{job}</p>

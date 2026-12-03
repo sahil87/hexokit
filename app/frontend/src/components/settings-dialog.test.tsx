@@ -1,13 +1,16 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup, waitFor, fireEvent, within } from "@testing-library/react";
-import { useEffect, useState, createContext } from "react";
+import { render, screen, cleanup, waitFor, fireEvent, within, act } from "@testing-library/react";
+import { useEffect, useState, createContext, useRef } from "react";
 import { ThemeProvider } from "@/contexts/theme-context";
 import { ToastProvider } from "@/components/toast";
 import { ChromeProvider } from "@/contexts/chrome-context";
 import { InstanceAccentValueProvider, type InstanceAccent } from "@/contexts/instance-accent-context";
 import { InstanceNameValueProvider, type InstanceName } from "@/contexts/instance-name-context";
-import { SettingsDialogProvider, useSettingsDialog } from "@/contexts/settings-dialog-context";
+import { useSettingsDialog } from "@/contexts/settings-dialog-context";
+import { TestSettingsDialogProvider } from "@/test-utils/settings-dialog";
+import { registrySettingAddress, type SettingsAddressInput } from "@/lib/settings-address";
 import { hostColorCell } from "@/lib/host-colors";
+import { _resetForTests as resetOverlayPresence } from "@/lib/overlay-presence";
 import { SettingsDialog } from "./settings-dialog";
 
 // Mock the API client module so no real HTTP calls happen in tests. Includes
@@ -211,9 +214,12 @@ function allSettingsFixture(): SettingsEntry[] {
 }
 
 /** Opens the dialog on mount (the palette/gear stand-in). `tab` deep-links. */
-function OpenOnMount({ tab }: { tab?: "general" | "appearance" | "agents" | "all" | "shortcuts" }) {
+function OpenOnMount({ tab }: { tab?: SettingsAddressInput }) {
   const { openSettings } = useSettingsDialog();
+  const openedRef = useRef(false);
   useEffect(() => {
+    if (openedRef.current) return;
+    openedRef.current = true;
     openSettings(tab);
   }, [openSettings, tab]);
   return null;
@@ -221,7 +227,8 @@ function OpenOnMount({ tab }: { tab?: "general" | "appearance" | "agents" | "all
 
 function renderDialog(
   instanceNameValue: InstanceName = makeInstanceName(),
-  tab?: "general" | "appearance" | "agents" | "all" | "shortcuts",
+  tab?: SettingsAddressInput,
+  children?: React.ReactNode,
 ) {
   return render(
     <ThemeProvider>
@@ -229,10 +236,11 @@ function renderDialog(
         <ChromeProvider>
           <InstanceAccentValueProvider value={NULL_ACCENT}>
             <InstanceNameValueProvider value={instanceNameValue}>
-              <SettingsDialogProvider>
+              <TestSettingsDialogProvider>
                 <OpenOnMount tab={tab} />
                 <SettingsDialog />
-              </SettingsDialogProvider>
+                {children}
+              </TestSettingsDialogProvider>
             </InstanceNameValueProvider>
           </InstanceAccentValueProvider>
         </ChromeProvider>
@@ -271,10 +279,10 @@ function renderDialogLiveName(tab?: "general" | "appearance" | "agents" | "all" 
         <ChromeProvider>
           <InstanceAccentValueProvider value={NULL_ACCENT}>
             <LiveNameProvider>
-              <SettingsDialogProvider>
+              <TestSettingsDialogProvider>
                 <OpenOnMount tab={tab} />
                 <SettingsDialog />
-              </SettingsDialogProvider>
+              </TestSettingsDialogProvider>
             </LiveNameProvider>
           </InstanceAccentValueProvider>
         </ChromeProvider>
@@ -285,6 +293,7 @@ function renderDialogLiveName(tab?: "general" | "appearance" | "agents" | "all" 
 
 beforeEach(() => {
   delete window.runkitShell;
+  resetOverlayPresence();
   localStorage.clear();
   // Belt-and-braces: the theme context's storage keys must never leak between
   // tests (a stored named-theme preference changes what the real provider
@@ -676,10 +685,10 @@ describe("SettingsDialog", () => {
             <ChromeProvider>
               <InstanceAccentValueProvider value={{ ...NULL_ACCENT, ...accent }}>
                 <InstanceNameValueProvider value={makeInstanceName()}>
-                  <SettingsDialogProvider>
+                  <TestSettingsDialogProvider>
                     <OpenOnMount tab="appearance" />
                     <SettingsDialog />
-                  </SettingsDialogProvider>
+                  </TestSettingsDialogProvider>
                 </InstanceNameValueProvider>
               </InstanceAccentValueProvider>
             </ChromeProvider>
@@ -798,12 +807,11 @@ describe("SettingsDialog", () => {
     });
   });
 
-  it("uses the xl dialog variant (fixed height, max-w-4xl) with the 190px/1fr preference-row grid (260724-6j1v)", () => {
+  it("uses a stage-filling absolute overlay with the 190px/1fr preference-row grid", () => {
     renderDialog();
-    // Tabbed preference pane: the shared Dialog's xl width variant.
     const panel = screen.getByRole("dialog", { name: "Settings" });
-    expect(panel.className).toContain("max-w-4xl");
-    expect(panel.className).toContain("h-[min(40rem,calc(100vh-2rem))]");
+    expect(panel.className).toContain("absolute inset-0 z-30");
+    expect(panel.className).not.toContain("max-w-sm");
     // Each setting is a preference row — a two-column grid at ≥480px that
     // collapses to one column below (single markup path).
     const input = screen.getByLabelText("Instance name");
@@ -908,6 +916,18 @@ describe("SettingsDialog", () => {
     );
   });
 
+  it("returns focus to the opener on close, not to the overlay's close button", () => {
+    const opener = document.createElement("button");
+    opener.textContent = "Open settings";
+    document.body.appendChild(opener);
+    opener.focus();
+    const { unmount } = renderDialog();
+    expect(screen.getByRole("button", { name: "Close settings" })).toHaveFocus();
+    unmount();
+    expect(opener).toHaveFocus();
+    opener.remove();
+  });
+
   it("an armed rebind capture's Escape cancels the capture WITHOUT closing the dialog", async () => {
     renderDialog(makeInstanceName(), "shortcuts");
     fireEvent.click(screen.getByLabelText("Change binding for Next tab"));
@@ -978,6 +998,32 @@ describe("SettingsDialog", () => {
       fireEvent.change(search, { target: { value: "zzz-no-match" } });
       expect(screen.queryByTestId("setting-row-log_level")).not.toBeInTheDocument();
       expect(screen.getByText("No settings match “zzz-no-match”")).toBeInTheDocument();
+    });
+
+    it("an unknown registry key leaves the tab unfiltered, including after a valid deep link", async () => {
+      vi.mocked(getSettingsEntries).mockResolvedValue(allSettingsFixture());
+      const missing = registrySettingAddress("not-a-real-key");
+      function Links() {
+        const { openSettings } = useSettingsDialog();
+        return (
+          <>
+            <button onClick={() => openSettings(registrySettingAddress("auto_name"))}>Known setting</button>
+            <button onClick={() => openSettings(missing)}>Missing setting</button>
+          </>
+        );
+      }
+      renderDialog(makeInstanceName(), missing, <Links />);
+      await screen.findByTestId("setting-row-auto_name");
+      expect(screen.getByRole("searchbox", { name: "Search settings" })).toHaveValue("");
+      expect(screen.queryByText(/No settings match/)).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Known setting" }));
+      await waitFor(() => expect(screen.getByRole("searchbox", { name: "Search settings" })).toHaveValue("auto_name"));
+
+      fireEvent.click(screen.getByRole("button", { name: "Missing setting" }));
+      await waitFor(() => expect(screen.getByRole("searchbox", { name: "Search settings" })).toHaveValue(""));
+      await screen.findByTestId("setting-row-auto_name");
+      expect(screen.queryByText(/No settings match/)).not.toBeInTheDocument();
     });
 
     it("the bool control commits postSettings({auto_name: true}) through the seam", async () => {

@@ -166,6 +166,8 @@ export type GuiPaletteInput = {
   onTurnOn: () => void;
   /** Opens the off-confirm dialog (the dialog owns the settings POST). */
   onTurnOff: () => void;
+  /** Opens the GUI switch's registry row in Settings. */
+  onSettings?: () => void;
   /** The `GUI: Desktop…` sub-list's lazy row loader — fetches the status
    *  document + settings entries once on sub-step entry (never polled). */
   loadDesktopRows: () => Promise<PaletteAction[]>;
@@ -205,12 +207,16 @@ const GUI_QUALITY_ROWS: { quality: GuiQuality; description: string }[] = [
 
 export function buildGuiActions(input: GuiPaletteInput): GuiPaletteAction[] {
   const actions: GuiPaletteAction[] = [];
+  const openSettings = input.onSettings ?? (() => {});
   /** The host-pin gate on every `gui-res-*` row: while locked the size verbs
    *  stay visible but inert, saying why (the palette's disabled idiom). */
   const resGate = (row: GuiPaletteAction): GuiPaletteAction =>
     input.locked ? { ...row, disabled: true, description: "locked" } : row;
   if (!input.enabled) {
-    actions.push({ id: "gui-turn-on", label: "GUI: Turn on", onSelect: input.onTurnOn });
+    actions.push(
+      { id: "gui-turn-on", label: "GUI: Turn on", onSelect: input.onTurnOn },
+      { id: "gui-settings", label: "GUI: Settings", onSelect: openSettings },
+    );
     return actions;
   }
 
@@ -225,6 +231,7 @@ export function buildGuiActions(input: GuiPaletteInput): GuiPaletteAction[] {
     },
     onSelect: () => {},
   });
+  actions.push({ id: "gui-settings", label: "GUI: Settings", onSelect: openSettings });
 
   if (input.reachable && input.backend !== "screen-sharing") {
     actions.push(

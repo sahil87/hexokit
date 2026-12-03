@@ -26,6 +26,16 @@
 
 @custom-variant coarse (@media (any-pointer: coarse));
 
+:root {
+  --rk-status-bar-height: 24px;
+}
+
+/* Settings fills the stage but never the desktop status bar, wherever the
+   route mounts it (inside Shell's statusbar row, or directly on Host). */
+.rk-app-stage:has(.rk-status-bar) > .rk-settings-overlay {
+  bottom: var(--rk-status-bar-height);
+}
+
 @theme {
   --color-bg-primary: #0f1117;
   --color-bg-card: #171b24;
@@ -3396,4 +3406,25 @@ html.kb-open {
 }
 :root[data-window-switch-direction="down"]::view-transition-new(terminal-surface) {
   animation: window-switch-new-down 180ms ease-out both;
+}
+
+.rk-settings-anchor-flash {
+  animation: rk-settings-anchor-flash 600ms ease-out both;
+}
+
+@keyframes rk-settings-anchor-flash {
+  0%, 35% {
+    background-color: color-mix(in srgb, var(--color-accent-green) 22%, transparent);
+    box-shadow: inset 3px 0 0 var(--color-accent-green);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: inset 0 0 0 transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rk-settings-anchor-flash {
+    animation: none;
+  }
 }
