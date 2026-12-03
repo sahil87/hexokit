@@ -162,42 +162,42 @@ Demo specs MUST exist so `just demo <name> --before` produces before/after recor
 
 ### Functional Completeness
 
-- [ ] A-001 R1: Mounting and unmounting the progress line leaves the frame wrapper's bounding box unchanged (web-lane e2e passes)
-- [ ] A-002 R2: The line's painted rect is above the frame wrapper's top edge and inside the tile, with the find bar closed and open, and does not intercept pointer events
-- [ ] A-003 R3: The line renders only while the active frame loads, keeps `data-testid="web-load-progress"`, the sweep, the `rk-web-progress-sweep` keyframes name, and the reduced-motion static form
-- [ ] A-004 R4: A fragment or `pushState` navigation in a guest produces no `loading` relay; the `url` relay still fires
-- [ ] A-005 R5: Loading stays paired, including a real navigation that follows a same-document one, and the adoption replay follows the same rule
-- [ ] A-006 R6: The chosen detection mechanism and the observed event order are recorded in `## Notes`; the decision logic is a pure function with unit tests
-- [ ] A-007 R7: The Part 2 reproduction result on the unfixed tree is recorded in `## Notes`
-- [ ] A-008 R8: Guest bounds equal the placeholder rect times the host zoom factor within 1 px at every apply site
-- [ ] A-009 R9: A host zoom change re-places visible guests without an unrelated resize
-- [ ] A-010 R10: Parking, the attached-host gate and guest content zoom are unchanged; unit-contract comments are accurate
-- [ ] A-011 R11: The Vitest, web e2e, shell e2e and desktop unit tests exist and pass; Playwright tests carry intent comments
-- [ ] A-012 R12: Web- and shell-lane demo specs exist and the recording outcome is recorded in `## Notes`
+- [x] A-001 R1: Mounting and unmounting the progress line leaves the frame wrapper's bounding box unchanged (web-lane e2e passes)
+- [x] A-002 R2: The line's painted rect is above the frame wrapper's top edge and inside the tile, with the find bar closed and open, and does not intercept pointer events
+- [x] A-003 R3: The line renders only while the active frame loads, keeps `data-testid="web-load-progress"`, the sweep, the `rk-web-progress-sweep` keyframes name, and the reduced-motion static form
+- [x] A-004 R4: A fragment or `pushState` navigation in a guest produces no `loading` relay; the `url` relay still fires
+- [x] A-005 R5: Loading stays paired, including a real navigation that follows a same-document one, and the adoption replay follows the same rule
+- [x] A-006 R6: The chosen detection mechanism and the observed event order are recorded in `## Notes`; the decision logic is a pure function with unit tests
+- [x] A-007 R7: The Part 2 reproduction result on the unfixed tree is recorded in `## Notes`
+- [x] A-008 R8: Guest bounds equal the placeholder rect times the host zoom factor within 1 px at every apply site
+- [x] A-009 R9: A host zoom change re-places visible guests without an unrelated resize
+- [x] A-010 R10: Parking, the attached-host gate and guest content zoom are unchanged; unit-contract comments are accurate
+- [x] A-011 R11: The Vitest, web e2e, shell e2e and desktop unit tests exist and pass; Playwright tests carry intent comments
+- [x] A-012 R12: Web- and shell-lane demo specs exist and the recording outcome is recorded in `## Notes`
 
 ### Behavioral Correctness
 
-- [ ] A-013 R4: A hash update no longer clears the find query, flashes the tab spinner, or moves the guest view
-- [ ] A-014 R8: An older SPA and a newer shell (and the reverse) still interoperate — the `web:bounds` payload shape and the `web:event` `loading` shape are unchanged
+- [x] A-013 R4: A hash update no longer clears the find query, flashes the tab spinner, or moves the guest view
+- [x] A-014 R8: An older SPA and a newer shell (and the reverse) still interoperate — the `web:bounds` payload shape and the `web:event` `loading` shape are unchanged
 
 ### Scenario Coverage
 
-- [ ] A-015 R5: A shell e2e exercises a real navigation immediately after a same-document navigation and sees the progress line show and clear
-- [ ] A-016 R9: A shell e2e exercises zoom in, zoom out and return to Actual Size
+- [x] A-015 R5: A shell e2e exercises a real navigation immediately after a same-document navigation and sees the progress line show and clear
+- [x] A-016 R9: A shell e2e exercises zoom in, zoom out and return to Actual Size
 
 ### Edge Cases & Error Handling
 
-- [ ] A-017 R5: A real load's `loading: false` is never suppressed (no progress line that stays forever)
-- [ ] A-018 R10: A `web:bounds` on a hidden guest leaves it hidden
+- [x] A-017 R5: A real load's `loading: false` is never suppressed (no progress line that stays forever)
+- [x] A-018 R10: A `web:bounds` on a hidden guest leaves it hidden
 
 ### Code Quality
 
-- [ ] A-019 Pattern consistency: New code follows naming and structural patterns of surrounding code (pure electron-free helpers with `node:test`, registry updates through `web-views.ts`)
-- [ ] A-020 No unnecessary duplication: Existing utilities reused where applicable (`_shell.ts` and `_web-tile.ts` helpers, the existing same-document check used for host views)
-- [ ] A-021 Readability: No god functions; no magic numbers without named constants
-- [ ] A-022 Comments state constraints the code cannot show; no narration, no change IDs or PR numbers
-- [ ] A-023 New behaviour ships with tests; no polling from the client is introduced
-- [ ] A-024 Test integrity: no implementation code changed solely to accommodate a test fixture
+- [x] A-019 Pattern consistency: New code follows naming and structural patterns of surrounding code (pure electron-free helpers with `node:test`, registry updates through `web-views.ts`)
+- [x] A-020 No unnecessary duplication: Existing utilities reused where applicable (`_shell.ts` and `_web-tile.ts` helpers, the existing same-document check used for host views)
+- [x] A-021 Readability: No god functions; no magic numbers without named constants
+- [x] A-022 Comments state constraints the code cannot show; no narration, no change IDs or PR numbers
+- [x] A-023 New behaviour ships with tests; no polling from the client is introduced
+- [x] A-024 Test integrity: no implementation code changed solely to accommodate a test fixture
 
 ## Notes
 
@@ -249,6 +249,10 @@ Demo specs MUST exist so `just demo <name> --before` produces before/after recor
 **Desktop shell**
 
 ![](.demo/web-tile-slot-alignment-after-shell.webm)
+
+## Deletion Candidates
+
+- `app/desktop/tests/e2e/web-native.spec.ts:142` — The private `seedWindow` repeats the tile setup now shared by the other shell specs. Once `showGuestTile` accepts a window name, the seven callers can use it directly.
 
 ## Assumptions
 
