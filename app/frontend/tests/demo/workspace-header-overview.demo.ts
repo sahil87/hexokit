@@ -18,7 +18,7 @@
  * name button), so the same steps drive both passes.
  */
 import { test, expect, beat } from "./_demo";
-import { gotoWindow, resolveWindow, READY_TIMEOUT } from "../e2e/_ready";
+import { gotoWindow, openPalette, resolveWindow, READY_TIMEOUT } from "../e2e/_ready";
 import { TMUX_SERVER, TMUX_FAMILY, createSession, killServer, killSession } from "../e2e/_tmux";
 import { join } from "node:path";
 import type { Page, TestInfo } from "@playwright/test";
@@ -68,6 +68,9 @@ test.describe("workspace-header-overview demo", () => {
    *    sidebar still; `beat()`.
    * 5. Click B's name; `beat()`.
    * 6. Click B's chevron twice (fold, unfold); `beat()` each.
+   * 7. Open the palette and type `Workspace: Overview`, then
+   *    `Fold/Unfold`; `beat()` each (the before pass lists no such entries);
+   *    close it.
    */
   test("workspace name opens the overview; chevron folds", async ({ page }, info) => {
     const isMobile = info.project.name === "mobile";
@@ -103,5 +106,13 @@ test.describe("workspace-header-overview demo", () => {
     await beat(page);
     await chevron.click();
     await beat(page, 1_500);
+
+    const input = await openPalette(page);
+    await input.fill("Workspace: Overview");
+    await beat(page, 2_000);
+    await input.fill("Fold/Unfold");
+    await beat(page, 2_000);
+    await page.keyboard.press("Escape");
+    await beat(page);
   });
 });
