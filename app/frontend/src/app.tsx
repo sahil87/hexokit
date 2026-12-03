@@ -891,7 +891,7 @@ const NO_SESSIONS: ProjectSession[] = [];
 
 function AppShell() {
   const ctx = useSessionContext();
-  const { openSettings } = useSettingsDialog();
+  const { isOpen: settingsOpen, openSettings } = useSettingsDialog();
   const matches = useMatches();
   const lastMatch = matches[matches.length - 1];
   const params = (lastMatch?.params ?? {}) as { server?: string; window?: string };
@@ -3079,7 +3079,7 @@ function AppShell() {
   // `server-dialogs-context` — the dialogs mount in AppLayout, but this route's
   // URL writeback is still suppressed while one is up.
   const dialogOpen =
-    dialogs.showRenameSessionDialog || dialogs.showKillConfirm || dialogs.showKillSessionConfirm || killServerTarget != null || adoptServerTarget != null || newSheetOpen || showTmuxCommands || showCreateIframeDialog || spawnAgentTarget != null || sessionNamePrompt != null || operatorComposeMode != null || noteTarget != null;
+    settingsOpen || dialogs.showRenameSessionDialog || dialogs.showKillConfirm || dialogs.showKillSessionConfirm || killServerTarget != null || adoptServerTarget != null || newSheetOpen || showTmuxCommands || showCreateIframeDialog || spawnAgentTarget != null || sessionNamePrompt != null || operatorComposeMode != null || noteTarget != null;
 
   // URL writeback: the URL projects tmux's active window. Suppressed while a
   // same-server switch overlay is live (bounded) and while a dialog is open;

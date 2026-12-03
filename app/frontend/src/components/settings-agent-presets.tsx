@@ -97,7 +97,7 @@ function PresetList({
             // Spoken as "<name> default shipped": the tags are separate spans.
             aria-label={[p.name, ...(p.name === machineDefault ? ["default"] : []), presetTag(p)].join(" ")}
             aria-selected={p.name === selected}
-            data-settings-focus={p.name === selected ? true : undefined}
+            data-settings-focus={p.name === selected || (!selected && i === 0) ? true : undefined}
             tabIndex={p.name === active ? 0 : -1}
             onClick={() => onSelect(p.name)}
             onKeyDown={(e) => {
@@ -151,7 +151,9 @@ export function PresetsSection({
 
   const modelsByCli = useModelsByCli();
   const presets = doc.presets;
-  const current = presets.find((p) => p.name === selected) ?? presets[0];
+  const unknownNamedPreset = address?.section === "presets" && address.item !== undefined && address.item !== "new" && !presets.some((preset) => preset.name === address.item);
+  const current = unknownNamedPreset ? undefined : presets.find((p) => p.name === selected) ?? presets[0];
+  const currentName = current?.name ?? "";
   const names = useMemo(() => presets.map((p) => p.name), [presets]);
   const machineDefault = doc.machine_default;
   const usedBy = current ? usageLabels(presetUsage(current.name, machineDefault, servers, sessionsByServer)) : [];
@@ -208,21 +210,21 @@ export function PresetsSection({
     return off;
   }, []);
 
-  if (!current) return null;
+  if (!current && !unknownNamedPreset) return null;
   const submitNew = async ({ name, description }: { name: string; description: string }) => {
     await runOp(() => putGigPreset(name, { description }));
     choose(name);
   };
   const submitDuplicate = async ({ name, description }: { name: string; description: string }) => {
-    await runOp(() => duplicateGigPreset(current.name, name, description));
+    await runOp(() => duplicateGigPreset(currentName, name, description));
     choose(name);
   };
   const submitRename = async ({ name }: { name: string }) => {
-    await runOp(() => renameGigPreset(current.name, name));
+    await runOp(() => renameGigPreset(currentName, name));
     choose(name);
   };
   const confirmDelete = async () => {
-    await runOp(() => deleteGigPreset(current.name));
+    await runOp(() => deleteGigPreset(currentName));
     choose("");
   };
 
@@ -268,10 +270,10 @@ export function PresetsSection({
         )}
         {form?.kind === "duplicate" && (
           <NameForm
-            title={`Duplicate ${current.name} as`}
+            title={`Duplicate ${currentName} as`}
             verb="Duplicate"
-            initialName={duplicateName(current.name, names)}
-            initialDescription={current.description ?? ""}
+            initialName={duplicateName(currentName, names)}
+            initialDescription={current?.description ?? ""}
             askDescription
             takenNames={names}
             onSubmit={submitDuplicate}
@@ -280,20 +282,20 @@ export function PresetsSection({
         )}
         {form?.kind === "rename" && (
           <NameForm
-            title={`Rename ${current.name} to`}
+            title={`Rename ${currentName} to`}
             verb="Rename"
-            initialName={current.name}
+            initialName={currentName}
             askDescription={false}
             takenNames={names}
-            sameName={current.name}
+            sameName={currentName}
             note={usedBy.length > 0 ? `Used by ${usedBy.join(", ")}; ${RENAME_IN_USE_NOTE}` : undefined}
             onSubmit={submitRename}
             onCancel={() => { oneShotRef.current = false; setForm(null); }}
           />
         )}
         <div className="grid grid-cols-1 min-[720px]:grid-cols-[240px_minmax(0,1fr)] gap-2.5">
-          <PresetList presets={presets} selected={current.name} machineDefault={machineDefault} onSelect={choose} listRef={listRef} />
-          <div data-settings-anchor={`presets/${current.name}`} className="min-w-0">
+          <PresetList presets={presets} selected={current?.name ?? ""} machineDefault={machineDefault} onSelect={choose} listRef={listRef} />
+          {current && <div data-settings-anchor={`presets/${current.name}`} className="min-w-0">
             <PresetEditor
               key={current.name}
               preset={current}
@@ -309,7 +311,7 @@ export function PresetsSection({
               onDelete={() => { oneShotRef.current = true; setForm(null); setDeleting(true); }}
               confirm={deleting ? <DeleteConfirm name={current.name} usedBy={usedBy} onConfirm={confirmDelete} onCancel={() => { oneShotRef.current = false; setDeleting(false); }} /> : undefined}
             />
-          </div>
+          </div>}
         </div>
     </SettingsSection>
   );

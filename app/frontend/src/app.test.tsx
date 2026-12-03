@@ -39,6 +39,7 @@ import { OptimisticProvider } from "@/contexts/optimistic-context";
 import { TopBarSlotProvider, useTopBarSlot } from "@/contexts/top-bar-slot-context";
 import { FocusedPaneProvider } from "@/contexts/focused-pane-context";
 import { ServerDialogsProvider } from "@/contexts/server-dialogs-context";
+import { SettingsDialogProvider } from "@/contexts/settings-dialog-context";
 import { NewSheetProvider, useNewSheet } from "@/contexts/new-sheet-context";
 import { PaletteActionsProvider } from "@/contexts/palette-actions-context";
 import { GuiOffRequestProvider } from "@/contexts/gui-off-context";
@@ -2141,6 +2142,23 @@ describe("terminal route grid key — SurfaceLayout keyed by server", () => {
       act(() => newSheetRef.current!.closeNewSheet());
       await waitFor(() => expect(pathOf(router)).toBe("/srv/2"));
     });
+
+    it("Settings stays open and keeps its deep address during an external switch", async () => {
+      const router = createRouter({
+        routeTree: testRouteTree,
+        history: createMemoryHistory({ initialEntries: ["/srv/0?settings=appearance/host-color"] }),
+      });
+      render(
+        <SettingsDialogProvider>
+          <RouterProvider router={router} />
+        </SettingsDialogProvider>,
+      );
+
+      await act(async () => publishActiveWindow("@2"));
+      await flush();
+      expect(pathOf(router)).toBe("/srv/0");
+      expect(router.state.location.search).toEqual({ settings: "appearance/host-color" });
+    }, 15_000);
 
     it("clearOnWindowChange is true for an overlay-held ride and false for an SSE-driven one", async () => {
       const router = await renderAt("/srv/1");

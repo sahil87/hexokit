@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useMatches } from "@tanstack/react-router";
 import { useFocusTrap } from "@/hooks/use-focus-trap";
 import { useSettingsAnchor } from "@/hooks/use-settings-anchor";
@@ -434,7 +434,7 @@ function SettingsDialogBody({ onClose }: { onClose: () => void }) {
   useFocusTrap(overlayRef, !higherModalOpen, onClose);
   useSettingsAnchor(address, overlayRef);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     restoreFocusRef.current = document.activeElement instanceof HTMLElement
       ? document.activeElement
       : null;

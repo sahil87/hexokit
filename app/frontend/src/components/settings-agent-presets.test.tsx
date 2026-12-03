@@ -736,6 +736,13 @@ describe("palette intents", () => {
     expect(onOpenAddress).toHaveBeenCalledWith({ tab: "agents", section: "presets", item: "claude-codex" });
   });
 
+  it("an unknown preset name resolves to the generic list without selecting an editor", async () => {
+    await renderPanel(gigDoc(), { address: { tab: "agents", section: "presets", item: "not-a-preset" } });
+    expect(screen.queryByTestId("preset-editor")).not.toBeInTheDocument();
+    expect(option("claude")).toHaveAttribute("aria-selected", "false");
+    expect(option("claude")).toHaveAttribute("data-settings-focus", "true");
+  });
+
   it("ignores an intent naming a preset that is not listed", async () => {
     requestPresetsIntent({ action: "rename", name: "gone" });
     await renderPanel();

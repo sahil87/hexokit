@@ -391,11 +391,14 @@ function ConfigYamlFooter() {
 }
 
 export function SettingsAllPanel({ registry, initialQuery }: { registry: SettingsRegistry; initialQuery?: string }) {
-  const [query, setQuery] = useState(initialQuery ?? "");
+  const resolvedQuery = initialQuery && registry.entries.some((entry) => entry.ui && entry.key === initialQuery)
+    ? initialQuery
+    : "";
+  const [query, setQuery] = useState(resolvedQuery);
 
   useEffect(() => {
-    if (initialQuery !== undefined) setQuery(initialQuery);
-  }, [initialQuery]);
+    setQuery(resolvedQuery);
+  }, [resolvedQuery]);
 
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase();

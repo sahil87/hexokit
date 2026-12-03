@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup, waitFor, fireEvent, within } from "@testing-library/react";
+import { render, screen, cleanup, waitFor, fireEvent, within, act } from "@testing-library/react";
 import { useEffect, useState, createContext, useRef } from "react";
 import { ThemeProvider } from "@/contexts/theme-context";
 import { ToastProvider } from "@/components/toast";
@@ -932,6 +932,18 @@ describe("SettingsDialog", () => {
     );
   });
 
+  it("returns focus to the opener on close, not to the overlay's close button", () => {
+    const opener = document.createElement("button");
+    opener.textContent = "Open settings";
+    document.body.appendChild(opener);
+    opener.focus();
+    const { unmount } = renderDialog();
+    expect(screen.getByRole("button", { name: "Close settings" })).toHaveFocus();
+    unmount();
+    expect(opener).toHaveFocus();
+    opener.remove();
+  });
+
   it("an armed rebind capture's Escape cancels the capture WITHOUT closing the dialog", async () => {
     renderDialog(makeInstanceName(), "shortcuts");
     fireEvent.click(screen.getByLabelText("Change binding for Next tab"));
@@ -1002,6 +1014,29 @@ describe("SettingsDialog", () => {
       fireEvent.change(search, { target: { value: "zzz-no-match" } });
       expect(screen.queryByTestId("setting-row-log_level")).not.toBeInTheDocument();
       expect(screen.getByText("No settings match “zzz-no-match”")).toBeInTheDocument();
+    });
+
+    it("an unknown registry key leaves the tab unfiltered, including after a valid deep link", async () => {
+      vi.mocked(getSettingsEntries).mockResolvedValue(allSettingsFixture());
+      mockSearch = { settings: "all/not-a-real-key" };
+      renderDialog(makeInstanceName(), "all");
+      await screen.findByTestId("setting-row-auto_name");
+      expect(screen.getByRole("searchbox", { name: "Search settings" })).toHaveValue("");
+      expect(screen.queryByText(/No settings match/)).not.toBeInTheDocument();
+
+      act(() => {
+        mockSearch = { settings: "all/auto_name" };
+        mockSetSearch?.(mockSearch);
+      });
+      await waitFor(() => expect(screen.getByRole("searchbox", { name: "Search settings" })).toHaveValue("auto_name"));
+
+      act(() => {
+        mockSearch = { settings: "all/not-a-real-key" };
+        mockSetSearch?.(mockSearch);
+      });
+      await waitFor(() => expect(screen.getByRole("searchbox", { name: "Search settings" })).toHaveValue(""));
+      await screen.findByTestId("setting-row-auto_name");
+      expect(screen.queryByText(/No settings match/)).not.toBeInTheDocument();
     });
 
     it("the bool control commits postSettings({auto_name: true}) through the seam", async () => {

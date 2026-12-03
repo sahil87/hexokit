@@ -34,6 +34,7 @@ export function useSettingsAnchor(
       const panel = containerRef.current?.querySelector<HTMLElement>(
         '[role="tabpanel"]:not([hidden])',
       );
+      if (panel) panel.scrollTop = 0;
       const target = Array.from(
         panel?.querySelectorAll<HTMLElement>("[data-settings-anchor]") ?? [],
       ).find((element) => element.dataset.settingsAnchor === anchor);

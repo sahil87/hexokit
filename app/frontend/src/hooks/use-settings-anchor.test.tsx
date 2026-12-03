@@ -88,9 +88,12 @@ describe("useSettingsAnchor", () => {
     expect(screen.getByTestId("late")).toHaveFocus();
   });
 
-  it("does nothing for an unresolvable anchor", () => {
+  it("resets the panel to its top when a valid deep link becomes unresolved", () => {
     mockReducedMotion(true);
-    render(<Harness address={{ tab: "appearance", section: "missing" }} />);
-    expect(document.activeElement).toBe(document.body);
+    const { container, rerender } = render(<Harness address={{ tab: "appearance", section: "theme" }} />);
+    const panel = container.querySelector<HTMLElement>('[role="tabpanel"]')!;
+    panel.scrollTop = 42;
+    rerender(<Harness address={{ tab: "appearance", section: "missing" }} />);
+    expect(panel.scrollTop).toBe(0);
   });
 });
