@@ -1,5 +1,5 @@
 ---
-description: "Per-window focus memory (tty/compose/code/gui) and the code-server steal guard: real-focus-only recording asymmetry, the desktop restore router with its tty first-visit default, the guard arm/disarm lifecycle, the in-frame focusin grab detector, the focus-seam consumers (the surface-chord family, the web tile's IframeWindow, the gui canvas's guard-free seam, the tty ⌘F claim, the split's terminal handoff), and the quake terminal's guarded origin slot and its yield-to-pane invariants."
+description: "Per-window focus memory for terminal, compose, code and GUI, the desktop restore router and code-server focus guard, quake terminal origin and focus return, Settings modal ownership, focus-trap resumption, inline confirms and anchor focus handoff."
 type: memory
 ---
 # run-kit UI — Focus Ownership
@@ -53,6 +53,14 @@ A module-slot origin ref is safe only under the two invariants that give it the 
 - **The return is ownership-gated.** On reaching `rest` the drawer's machine-keyed effect takes no focus action unless the docked compose textarea is still `document.activeElement` — the check runs while the drawer is still mounted through the exit slide (an effect keyed on the unmount would see `document.body` and wrongly skip); when the textarea still owns focus, the effect blurs it and focuses the origin if it is still connected. A release the user caused by focusing a terminal pane already has its owner; a focus call there is a steal.
 
 Violating (a) records the launcher button itself as the origin, so the return re-focuses the button instead of the user's prior target; violating (b) lets the return override a newer genuine focus choice, so keystrokes meant for an xterm pane land in the compose draft. The launcher opens on click only — focus alone never steps the machine — so no restore can re-enter it. The terminal is a passive party throughout — xterm's own `mousedown` focuses its helper textarea correctly on a fine pointer (the suppressors in `terminal-client.tsx` are all coarse-pointer and scroll-lock gated, § [terminal](/run-kit/ui/terminal.md)); the yield is achieved by the quake terminal declining to act, not by routing focus back to it. jsdom cannot prove any of this — its synthetic focus events never move `document.activeElement` — so the terminal-route yield is covered in Playwright (`quake-terminal.spec.ts`). (260906-f4s6)
+
+## Settings and Modal Focus
+
+`useFocusTrap` wraps Tab and Shift+Tab inside the current modal. A nested modal or a focused external modal owns Escape and Tab while it is on top. The Settings overlay also suspends its trap while the overlay-presence registry counts another modal. When the trap activates or resumes, a live `data-focus-owner` task takes precedence. Focus already inside that task stays put. Without a live marked task, focus already inside the layer stays put. The fallback is a live requested initial target or the layer's first available Tab stop. (3n73)
+
+Preset `NameForm` marks itself as a focus owner. It yields to the command palette while the palette owns focus and receives focus when Settings resumes. Rename and Duplicate expose the named preset's arrival anchor on the form during the action. An inline `ConfirmBar` registers as an `aria-modal` alertdialog, starts on Cancel and traps Tab and Escape. `useInertOutside` makes sibling subtrees throughout the enclosing modal layer `inert` for the duration of the confirm. The command palette can still open outside that layer.
+
+Settings captures the focused element outside the layer on entry. Closing refocuses a connected opener when possible. On the next animation frame, `restoreWindowFocus()` runs if focus is still on the body, including when the opening palette item has unmounted. The [Settings anchor resolver](/run-kit/ui/dialogs-and-state.md#settings-addresses-and-arrival) can hand focus to a replacement control in the addressed row while Settings owns focus. Moving focus elsewhere or interacting with the pointer ends that handoff. At `all/gui.wm`, `GuiWMPicker` also hands focus from its free-text fallback to the desktop select when the status read supplies it. (3n73)
 
 ## Steal Guard
 

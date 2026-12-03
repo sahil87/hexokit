@@ -23,3 +23,4 @@
 {"action":"re-entry","driver":"fab-continue","event":"stage-transition","stage":"review","ts":"2026-12-03T09:53:25Z"}
 {"action":"enter","driver":"fab-continue","event":"stage-transition","stage":"hydrate","ts":"2026-12-03T09:53:25Z"}
 {"event":"review","result":"passed","ts":"2026-12-03T09:53:25Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-03T10:03:51Z"}

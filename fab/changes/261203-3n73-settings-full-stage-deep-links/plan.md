@@ -270,61 +270,61 @@ Tests SHALL: drive the AppShell writeback regression inside the matched router r
 
 ### Functional Completeness
 
-- [ ] A-001 R1: The typed grammar round-trips all intake addresses and normalizes invalid input without a route error; the layout and terminal validators preserve it.
-- [ ] A-002 R2: URL state implements open=push, update=replace, close=replace, Back close, reload persistence, and quake close without losing other search keys.
-- [ ] A-003 R3: Settings fills only the stage on desktop and mobile, preserves live chrome and tab keyboard behavior, and uses the specified content and Presets layouts.
-- [ ] A-004 R4: The overlay hides native tiles, traps and restores focus, latches the gear, and leaves nested dialogs above it with correct Tab/Escape ownership.
-- [ ] A-005 R5: Every listed anchor resolves with scroll, intended focus, and reduced-motion-aware flash; named presets, new form, and registry search prefill work.
-- [ ] A-006 R6: Every existing opener lands on its assigned address; the old preset-focus observer and broad intent variants are gone.
-- [ ] A-007 R7: Every listed in-context control closes its source surface and lands on the correct row or fallback, including own/inherited preset resolution.
-- [ ] A-008 R8: Every new control has a palette twin reaching the same destination.
-- [ ] A-009 R9: Shared Dialog exposes only `sm` and `sheet` with unchanged behavior and no stale variant assertions.
-- [ ] A-010 R10: Unit, type, and relevant Playwright checks cover the new behavior and all changed Playwright tests carry valid intent comments.
-- [ ] A-011 R11: Both demo specs implement the required web and native-shell workflows and follow their fixture conventions.
-- [ ] A-012 R12: Constitution IV permits `?settings=` explicitly and governance reads 2.4.0 / 2026-12-03.
+- [x] A-001 R1: The typed grammar round-trips all intake addresses and normalizes invalid input without a route error; the layout and terminal validators preserve it.
+- [x] A-002 R2: URL state implements open=push, update=replace, close=replace, Back close, reload persistence, and quake close without losing other search keys.
+- [x] A-003 R3: Settings fills only the stage on desktop and mobile, preserves live chrome and tab keyboard behavior, and uses the specified content and Presets layouts.
+- [x] A-004 R4: The overlay hides native tiles, traps and restores focus, latches the gear, and leaves nested dialogs above it with correct Tab/Escape ownership.
+- [x] A-005 R5: Every listed anchor resolves with scroll, intended focus, and reduced-motion-aware flash; named presets, new form, and registry search prefill work.
+- [x] A-006 R6: Every existing opener lands on its assigned address; the old preset-focus observer and broad intent variants are gone.
+- [x] A-007 R7: Every listed in-context control closes its source surface and lands on the correct row or fallback, including own/inherited preset resolution.
+- [x] A-008 R8: Every new control has a palette twin reaching the same destination.
+- [x] A-009 R9: Shared Dialog exposes only `sm` and `sheet` with unchanged behavior and no stale variant assertions.
+- [x] A-010 R10: Unit, type, and relevant Playwright checks cover the new behavior and all changed Playwright tests carry valid intent comments.
+- [x] A-011 R11: Both demo specs implement the required web and native-shell workflows and follow their fixture conventions.
+- [x] A-012 R12: Constitution IV permits `?settings=` explicitly and governance reads 2.4.0 / 2026-12-03.
 
 ### Behavioral Correctness
 
-- [ ] A-013 R2: Tab-less open is General when closed and a location-preserving no-op while open; the Shortcuts toggle follows all three URL states.
-- [ ] A-014 R5: Unknown tabs normalize to General and unknown sections/items leave the tab top without throwing or selecting a different preset.
-- [ ] A-015 R6: Reloading or sharing `agents/presets/new` opens a form, while no URL can open rename, duplicate, or delete.
+- [x] A-013 R2: Tab-less open is General when closed and a location-preserving no-op while open; the Shortcuts toggle follows all three URL states.
+- [x] A-014 R5: Unknown tabs normalize to General and unknown sections/items leave the tab top without throwing or selecting a different preset.
+- [x] A-015 R6: Reloading or sharing `agents/presets/new` opens a form, while no URL can open rename, duplicate, or delete.
 
 ### Removal Verification
 
-- [ ] A-016 R6: `lib/agent-preset-focus.ts`, its import, and `PresetsIntent` `focus`/`new` variants are absent; one-shot intents survive only for duplicate/rename/delete.
-- [ ] A-017 R9: No `size="lg"` or `size="xl"` consumer, type member, branch, or test remains.
+- [x] A-016 R6: `lib/agent-preset-focus.ts`, its import, and `PresetsIntent` `focus`/`new` variants are absent; one-shot intents survive only for duplicate/rename/delete.
+- [x] A-017 R9: No `size="lg"` or `size="xl"` consumer, type member, branch, or test remains.
 
 ### Scenario Coverage
 
-- [ ] A-018 R2: Opening from each route keeps the underlying page mounted and Back closes to the pre-open history entry.
-- [ ] A-019 R5: `agents/presets/<name>` selects the named editor; `all/gui.enabled` filters and focuses that registry row; `shortcuts/quake-terminal` focuses that binding.
-- [ ] A-020 R7: Chooser Manage presets reaches a named preset, then Back closes Settings and reload restores the same address.
+- [x] A-018 R2: Opening from each route keeps the underlying page mounted and Back closes to the pre-open history entry.
+- [x] A-019 R5: `agents/preset/<name>` (revised by R13) selects the named editor; `all/gui.enabled` filters and focuses that registry row; `shortcuts/quake-terminal` focuses that binding.
+- [x] A-020 R7: Chooser Manage presets reaches a named preset, then Back closes Settings and reload restores the same address.
 
 ### Edge Cases & Error Handling
 
-- [ ] A-021 R4: GUI off/restart and preset confirmations stack above Settings and a single Escape dismisses only the topmost dialog.
-- [ ] A-022 R5: Reduced motion suppresses smooth scrolling and flash, and missing/failed data sources never produce an anchor error or focus loop.
+- [x] A-021 R4: GUI off/restart and preset confirmations stack above Settings and a single Escape dismisses only the topmost dialog.
+- [x] A-022 R5: Reduced motion suppresses smooth scrolling and flash, and missing/failed data sources never produce an anchor error or focus loop.
 
 ### Rework Cycle 2
 
-- [ ] A-028 R13: `agents/preset/new`, `agents/presets/new`, `?settings=123`, `?settings=false` and `all/gui.enabled/extra` resolve as R13 specifies through the real router; no address literal is duplicated outside the address module.
-- [ ] A-029 R14: Pathname and hash survive open/switch/close (incl. `/board/x/y`), `settings` survives every automatic terminal navigation, and Back/Forward into an open Settings closes the quake drawer.
-- [ ] A-030 R15: The overlay never overlaps the desktop status bar, and opening Settings on mobile closes the navigation drawer and gives Settings focus.
-- [ ] A-031 R16: The delete confirm owns focus (Tab wrap, single Escape) and closing a palette-opened Settings restores terminal focus.
-- [ ] A-032 R17: Scroll is reset once per arrival, the first enabled control takes focus, and unknown preset names land on a keyboard-reachable list with nothing selected.
-- [ ] A-033 R18: A pending preset action never applies to a different preset after navigation.
-- [ ] A-034 R19: The hardened tests and the web demo (desktop, mobile, and `--before`) pass through `just` recipes.
+- [x] A-028 R13: `agents/preset/new`, `agents/presets/new`, `?settings=123`, `?settings=false` and `all/gui.enabled/extra` resolve as R13 specifies through the real router; no address literal is duplicated outside the address module.
+- [x] A-029 R14: Pathname and hash survive open/switch/close (incl. `/board/x/y`), `settings` survives every automatic terminal navigation, and Back/Forward into an open Settings closes the quake drawer.
+- [x] A-030 R15: The overlay never overlaps the desktop status bar, and opening Settings on mobile closes the navigation drawer and gives Settings focus.
+- [x] A-031 R16: The delete confirm owns focus (Tab wrap, single Escape) and closing a palette-opened Settings restores terminal focus.
+- [x] A-032 R17: Scroll is reset once per arrival, the first enabled control takes focus, and unknown preset names land on a keyboard-reachable list with nothing selected.
+- [x] A-033 R18: A pending preset action never applies to a different preset after navigation.
+- [x] A-034 R19: The hardened tests and the web demo (desktop, mobile, and `--before`) pass through `just` recipes.
 
-- [ ] A-035 R18/R16/R17/R15: An abandoned Delete never resurfaces on a later visit; one-shot forms keep input focus; in-place All-settings jumps keep focus on the target control; every explicit Settings request on mobile dismisses Navigation; slow-but-successful data still resolves the anchor.
-- [ ] A-036 R7: Each visible in-context control emits the same place as its palette twin and closes its source; Strip appearance is offered in the palette only where the control renders.
+- [x] A-035 R18/R16/R17/R15: An abandoned Delete never resurfaces on a later visit; one-shot forms keep input focus; in-place All-settings jumps keep focus on the target control; every explicit Settings request on mobile dismisses Navigation; slow-but-successful data still resolves the anchor.
+- [x] A-036 R7: Each visible in-context control emits the same place as its palette twin and closes its source; Strip appearance is offered in the palette only where the control renders.
 
 ### Code Quality
 
-- [ ] A-023 Pattern consistency: New modules and components use the repository's typed pure-helper, colocated-test, context-adapter, and Control patterns.
-- [ ] A-024 No unnecessary duplication: One address module and one anchor resolver own the grammar and arrival behavior; no parallel focus or serializer paths exist.
-- [ ] A-025 Type safety: New code narrows unknown input without `as` casts and centralizes address literals instead of spreading magic strings.
-- [ ] A-026 Test strategy: New behavior has colocated unit tests and affected workflows have Playwright coverage through `just` recipes.
-- [ ] A-027 Comment hygiene: No stale Dialog-size, in-memory Settings state, or observer-based focus comments remain in touched files.
+- [x] A-023 Pattern consistency: New modules and components use the repository's typed pure-helper, colocated-test, context-adapter, and Control patterns.
+- [x] A-024 No unnecessary duplication: One address module and one anchor resolver own the grammar and arrival behavior; no parallel focus or serializer paths exist.
+- [x] A-025 Type safety: New code narrows unknown input without `as` casts and centralizes address literals instead of spreading magic strings.
+- [x] A-026 Test strategy: New behavior has colocated unit tests and affected workflows have Playwright coverage through `just` recipes.
+- [x] A-027 Comment hygiene: No stale Dialog-size, in-memory Settings state, or observer-based focus comments remain in touched files.
 
 ## Notes
 
