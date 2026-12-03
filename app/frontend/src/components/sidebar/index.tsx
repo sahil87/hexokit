@@ -303,14 +303,29 @@ export function Sidebar({
   // switch: it opens that server's overview (a no-op when already there, so
   // no duplicate history entry), since resuming would land on the tab you are
   // already on.
+  // Open a server's `/$server` overview — the current server's tile and every
+  // GROUPS-pane header name. Already on that overview → no navigate (no
+  // duplicate history entry). The route is read through refs so the identity
+  // stays stable across tab switches: it is a ServerGroup prop, and a new
+  // identity per switch would re-render every memoized group.
+  const overviewRouteRef = useRef({ currentServer, currentWindowId });
+  overviewRouteRef.current = { currentServer, currentWindowId };
+  const openServerOverview = useCallback(
+    (name: string) => {
+      const route = overviewRouteRef.current;
+      if (name !== route.currentServer || route.currentWindowId !== null) {
+        navigate({ to: "/$server", params: { server: name } });
+      }
+      // The drawer covers the page on mobile; the overview is the point.
+      if (isMobile) setSidebarOpen(false);
+    },
+    [navigate, isMobile, setSidebarOpen],
+  );
+
   const handleSwitchServer = useCallback(
     (name: string) => {
       if (name === currentServer) {
-        if (currentWindowId !== null) {
-          navigate({ to: "/$server", params: { server: name } });
-        }
-        // The drawer covers the page on mobile; the overview is the point.
-        if (isMobile) setSidebarOpen(false);
+        openServerOverview(name);
         return;
       }
       const targetSessions = sessionsByServer.get(name) ?? [];
@@ -334,7 +349,7 @@ export function Sidebar({
         navigate({ to: "/$server", params: { server: name } });
       }
     },
-    [navigate, sessionsByServer, ctx.sessionOrderByServer, currentServer, currentWindowId, isMobile, setSidebarOpen],
+    [navigate, sessionsByServer, ctx.sessionOrderByServer, currentServer, openServerOverview],
   );
 
   // Sessions section collapse state — per-server, persisted in localStorage
@@ -2009,7 +2024,9 @@ export function Sidebar({
                 rowTints={rowTints}
                 rowBorders={rowBorders}
                 isOpen={currentOnly ? true : readServerOpen(srvInfo.name)}
+                collapsible={!currentOnly}
                 onToggleOpen={toggleServerSection}
+                onOpenOverview={openServerOverview}
                 rawSessions={sessionsByServer.get(srvInfo.name) ?? []}
                 sessionOrder={sseOrder}
                 localOrder={localOrder}
@@ -2410,7 +2427,13 @@ type ServerGroupProps = {
   rowTints: Map<string, import("@/themes").RowTint>;
   rowBorders: Map<string, string>;
   isOpen: boolean;
+  /** False when the group is force-open (CUR scope): the chevron renders as
+   *  an inert spacer, since the group cannot visibly collapse. */
+  collapsible: boolean;
   onToggleOpen: (server: string) => void;
+  /** Open this server's `/$server` overview (the header name). Must be
+   *  identity-stable — one reference serves every memoized group. */
+  onOpenOverview: (server: string) => void;
   rawSessions: ProjectSession[];
   sessionOrder: string[];
   localOrder: string[] | null;
@@ -2563,7 +2586,9 @@ function ServerGroupInner(props: ServerGroupProps) {
     rowTints,
     rowBorders,
     isOpen,
+    collapsible,
     onToggleOpen,
+    onOpenOverview,
     rawSessions,
     sessionOrder,
     localOrder,
@@ -3005,23 +3030,47 @@ function ServerGroupInner(props: ServerGroupProps) {
             (rain/scan) match the header's family. Hidden under
             prefers-reduced-motion (globals.css § Flair overlays). */}
         <FlairOverlay flair={serverFlair} color={headerAccent} />
+        {/* Two targets, like the group row: the chevron folds the group list,
+            the name opens the server's overview. A force-open group (CUR
+            scope) cannot fold, so its chevron is an inert same-width spacer —
+            no dead control, and the name column does not shift between
+            scopes. The width floor keeps the target wider than the glyph. */}
+        {collapsible ? (
+          <button
+            type="button"
+            onClick={() => onToggleOpen(server)}
+            aria-expanded={isOpen}
+            aria-label={isOpen ? `Collapse ${server} groups` : `Expand ${server} groups`}
+            className={`shrink-0 flex items-center justify-start pl-2 min-w-[22px] coarse:min-w-[36px] text-[10px] min-h-[26px] coarse:min-h-[28px] transition-colors ${
+              isCurrent ? "text-text-primary" : ""
+            }`}
+            style={!isCurrent && headerAccent ? { color: headerAccent } : undefined}
+          >
+            <span
+              className="inline-block transition-transform duration-150"
+              style={{ transform: isOpen ? "rotate(0deg)" : "rotate(-90deg)" }}
+              aria-hidden="true"
+            >
+              &#x25BC;
+            </span>
+          </button>
+        ) : (
+          <span
+            aria-hidden="true"
+            className="invisible shrink-0 flex items-center pl-2 min-w-[22px] coarse:min-w-[36px] text-[10px]"
+          >
+            &#x25BC;
+          </span>
+        )}
         <button
           type="button"
-          onClick={() => onToggleOpen(server)}
-          aria-expanded={isOpen}
-          aria-label={`${isOpen ? `Collapse ${server} groups` : `Expand ${server} groups`}${serverInfo?.agent_preset ? `, agent preset: ${serverInfo.agent_preset}` : ""}`}
-          className={`flex-1 min-w-0 flex items-center gap-1.5 pl-2 pr-1.5 text-left text-[10px] uppercase tracking-wider font-semibold min-h-[26px] coarse:min-h-[28px] transition-colors ${
+          onClick={() => onOpenOverview(server)}
+          aria-label={`Open ${server} overview${serverInfo?.agent_preset ? `, agent preset: ${serverInfo.agent_preset}` : ""}`}
+          className={`flex-1 min-w-0 flex items-center gap-1.5 pr-1.5 text-left text-[10px] uppercase tracking-wider font-semibold min-h-[26px] coarse:min-h-[28px] transition-colors ${
             isCurrent ? "text-text-primary" : ""
           }`}
           style={!isCurrent && headerAccent ? { color: headerAccent } : undefined}
         >
-          <span
-            className="inline-block transition-transform duration-150 shrink-0"
-            style={{ transform: isOpen ? "rotate(0deg)" : "rotate(-90deg)" }}
-            aria-hidden="true"
-          >
-            &#x25BC;
-          </span>
           {/* Server-name span — de-emphasized (grey) when the server is
               external; the truncate keeps the class composition stable. */}
           <span className={`min-w-0 truncate ${serverExternal ? "text-text-secondary" : ""}`}>{server}</span>
