@@ -41,6 +41,14 @@ The operator MUST use `ResolveAgentOr` to ask gig for `orchestrator` and resolve
 - **WHEN** lookup fails after the existing retry rules
 - **THEN** the launcher, prefix and provider use the default Claude values
 
+#### R6: Launch phases fit their callers' deadlines
+`rk operator`'s work before the JSON receipt (the singleton probe, launcher resolution and window creation) SHALL run under one cumulative setup budget, `operatorSetupTimeout` = 15 s, whose last `operatorCreateReserve` = 5 s is reserved for window creation. Launcher resolution SHALL get the setup deadline minus the reserve; when that runs out, resolution degrades to the default launcher exactly as any gig timeout does (never an error). Window creation SHALL run under the setup context, not the resolution's, so slow lookups can never leave it an expired context. Every subprocess stays individually bounded (each gig lookup by `riff.GigTimeout`, each tmux call by a context with a timeout). The cumulative worst case SHALL fit both callers with time to report: setup 15 s < `operatorStartReceiptTimeout` (30 s), and setup + kickoff (`operatorDeliverDeadline` 60 s + `operatorCmdTimeout` 10 s) = 85 s < `operatorStartProcessTimeout` and `cron.DefaultRespawnTimeout` (90 s). The budgets are package-level vars so tests can shrink them (the `operatorDeliverDeadline` precedent); the comments state the arithmetic against the callers' bounds.
+
+- **GIVEN** a refused preset and a gig that reports `orchestrator` as not registered, with every lookup slow enough that the three together exceed the resolution budget
+- **WHEN** `rk operator -L <server>` runs
+- **THEN** the operator window is created exactly once, with the launcher resolution reached before its budget ran out or the default launcher otherwise
+- **AND** the command does not fail with `context deadline exceeded`, and the receipt is printed within the setup budget
+
 ### CLI and documentation: Role terminology
 
 #### R3: Document the operator chat role
@@ -85,8 +93,9 @@ Backend tests MUST exercise the role and preset lookup, the fallback cases and w
 ### Phase 2: Core Implementation
 
 - [x] T002 Add the role, registration field and shared interactive launcher composition in `app/backend/internal/riff/gig.go`. Add an opt-out from registration to the canned envelope in `app/backend/internal/testutil/gig.go`. <!-- R2 -->
-- [ ] T003 Implement the opt-in fallback in `app/backend/internal/riff/gig.go` and cover role, preset, warning and failure paths in `app/backend/internal/riff/gig_test.go`. <!-- R2 --> <!-- rework: the warning-capture test in gig_test.go restores slog.Default() only; the temporary logger also redirects the standard log writer and clears its flags, so later tests write into this subtest's buffer — save and restore log.Writer() and log.Flags() in cleanup too -->
-- [ ] T004 Use the fallback resolver and role in `app/backend/cmd/rk/operator.go`. Update `app/backend/cmd/rk/operator_test.go` to check the seam arguments and composed launch command. <!-- R1 --> <!-- rework: runOperator shares one operatorCmdTimeout context between the gig lookups (now up to three: refused preset, unregistered orchestrator, session) and tmux window creation, so slow lookups leave window creation an expired context ("tmux new-window failed: context deadline exceeded") — give the gig resolution and the window creation independent bounded budgets under the caller's context, and add a regression test for the slow-lookup sequence -->
+- [x] T003 Implement the opt-in fallback in `app/backend/internal/riff/gig.go` and cover role, preset, warning and failure paths in `app/backend/internal/riff/gig_test.go`. <!-- R2 --> <!-- rework: the warning-capture test in gig_test.go restores slog.Default() only; the temporary logger also redirects the standard log writer and clears its flags, so later tests write into this subtest's buffer — save and restore log.Writer() and log.Flags() in cleanup too -->
+- [x] T004 Use the fallback resolver and role in `app/backend/cmd/rk/operator.go`. Update `app/backend/cmd/rk/operator_test.go` to check the seam arguments and composed launch command. <!-- R1 --> <!-- rework: runOperator shares one operatorCmdTimeout context between the gig lookups (now up to three: refused preset, unregistered orchestrator, session) and tmux window creation, so slow lookups leave window creation an expired context ("tmux new-window failed: context deadline exceeded") — give the gig resolution and the window creation independent bounded budgets under the caller's context, and add a regression test for the slow-lookup sequence -->
+- [ ] T008 Replace the three independent pre-receipt timeouts in `app/backend/cmd/rk/operator.go` with the single setup budget and creation reserve of R6 (resolution under the setup deadline minus the reserve; window creation under the setup context). Rewrite the timing comments with the arithmetic against the API and cron bounds. In `app/backend/cmd/rk/operator_test.go`, cover the slow three-lookup sequence in server mode with shrunken budgets, and assert after `runOperator` returns that exactly one new-window call was recorded. <!-- R6 --> <!-- rework: cycle 2, revise plan — cycle 1 gave probe, resolution and creation 10 s + 15 s + 10 s, which is 35 s against the 30 s receipt bound and 105 s with kickoff against the 90 s process bounds -->
 
 ### Phase 3: Polish
 
@@ -95,7 +104,7 @@ Backend tests MUST exercise the role and preset lookup, the fallback cases and w
 
 ### Phase 4: Verification
 
-- [ ] T007 Run `just lint`, `just test-backend` and `just build` from `justfile`. Check both launch paths using the built `rk` on throwaway tmux servers and record the PR evidence in this plan. <!-- R5 --> <!-- rework: re-run just lint, just test-backend and just build after the fix -->
+- [ ] T007 Run `just lint`, `just test-backend` and `just build` from `justfile`. Check both launch paths using the built `rk` on throwaway tmux servers and record the PR evidence in this plan. <!-- R5 --> <!-- rework: re-run just lint, just test-backend and just build after the fix --> <!-- rework: cycle 2 — re-run just lint, just test-backend and just build -->
 
 ## Acceptance
 
@@ -121,6 +130,8 @@ Backend tests MUST exercise the role and preset lookup, the fallback cases and w
 
 - [ ] A-010 R2: An omitted `registered` key takes the compatibility path, and unavailable gig or failed or malformed lookup uses the default launcher.
 - [ ] A-011 R2: A refused preset is retried before the role decision and the launch matches the answering lookup.
+- [ ] A-017 R6: Probe, launcher resolution and window creation share one 15 s setup budget with 5 s reserved for creation; the worst case is 15 s before the receipt and 85 s in total, inside the 30 s and 90 s caller bounds.
+- [ ] A-018 R6: A slow refused-preset, unregistered-role sequence still creates exactly one operator window and never fails with an expired context; a test asserts it after `runOperator` returns.
 
 ### Code Quality
 
@@ -143,6 +154,7 @@ PR evidence text from the intake:
 - The riff tests cover registered, unregistered, missing-registration and failed lookups, including preset retry and the compatibility warning. The operator tests check the requested role, fallback and composed pane command.
 - Running the built `rk operator` on an isolated tmux server with gig v0.3.0 produced `gig start orchestrator --`. A stub Claude executable received the kickoff and the `sonnet` and `medium` arguments from gig.
 - On a second isolated server, a fake older gig reported `registered: false` for `orchestrator`. The pane command was `gig start session --`, the stub provider received the kickoff, and rk emitted one warning naming `gig update`.
+- Rework verification passed with `just lint`, `just test-backend` and `just build`. The timeout regression reproduced the shared deadline before the fix and verified a fresh tmux deadline afterward. The rebuilt CLI opened the operator with `gig start session --` on an isolated server after three 3.7-second lookups against a fake older gig and a stale workspace preset. The released-gig launch also passed.
 
 ## Assumptions
 

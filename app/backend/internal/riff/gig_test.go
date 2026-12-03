@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"log"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -193,17 +194,22 @@ func TestResolveAgentOr_UnregisteredRole(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, log := testutil.GigScriptOnPath(t, tc.rules)
+			_, callLog := testutil.GigScriptOnPath(t, tc.rules)
 			var warnings bytes.Buffer
 			logger := slog.Default()
+			logWriter, logFlags := log.Writer(), log.Flags()
 			slog.SetDefault(slog.New(slog.NewTextHandler(&warnings, nil)))
-			t.Cleanup(func() { slog.SetDefault(logger) })
+			t.Cleanup(func() {
+				slog.SetDefault(logger)
+				log.SetOutput(logWriter)
+				log.SetFlags(logFlags)
+			})
 
 			got := ResolveAgentOr(context.Background(), t.TempDir(), RoleOrchestrator, DefaultRole, tc.preset)
 			if want := (ResolvedAgent{Launcher: tc.wantLauncher, SkillPrefix: "$", Provider: "codex"}); got != want {
 				t.Errorf("ResolveAgentOr = %+v, want %+v", got, want)
 			}
-			calls := testutil.ReadGigCalls(t, log)
+			calls := testutil.ReadGigCalls(t, callLog)
 			if len(calls) != len(tc.rules) {
 				t.Fatalf("gig calls = %+v, want %d calls", calls, len(tc.rules))
 			}

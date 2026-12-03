@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"rk/internal/config"
@@ -441,8 +442,8 @@ func TestOperatorSwitchClientFailureIgnored(t *testing.T) {
 	}
 }
 
-// The launcher resolves the gig role exactly "session", rooted at the git root
-// of the process cwd.
+// The launcher resolves the orchestrator role with session as the fallback
+// from the git root of the process cwd.
 func TestOperatorRolePlumbing(t *testing.T) {
 	resetOperatorWorkers(t)
 	s := stubOperatorSeams(t, "@3\t\tother\n")
@@ -460,6 +461,47 @@ func TestOperatorRolePlumbing(t *testing.T) {
 	if want := config.FindGitRoot(cwd); s.repoRoot != want {
 		t.Errorf("ResolveAgentOr repoRoot = %q, want %q (FindGitRoot of cwd)", s.repoRoot, want)
 	}
+}
+
+func TestOperatorSlowFallbackLeavesTimeToCreateWindow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		stub := stubOperatorSeams(t, "@3\t\tother\n")
+		stub.preset = "stale"
+		operatorResolveAgentFn = func(ctx context.Context, _ string, _, _, preset string) riff.ResolvedAgent {
+			if preset != stub.preset {
+				t.Fatalf("resolved preset = %q, want %q", preset, stub.preset)
+			}
+			// A refused preset, an unregistered orchestrator and the session
+			// lookup each fit GigTimeout but exceed the old tmux budget together.
+			time.Sleep(3 * 3700 * time.Millisecond)
+			if err := ctx.Err(); err != nil {
+				t.Fatalf("session lookup exhausted its budget: %v", err)
+			}
+			return riff.ResolvedAgent{Launcher: "gig start session --", SkillPrefix: "/", Provider: "claude"}
+		}
+		runOutput := operatorRunOutputFn
+		operatorRunOutputFn = func(ctx context.Context, args, env []string) ([]byte, error) {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			if args[0] == "new-window" {
+				deadline, ok := ctx.Deadline()
+				if remaining := time.Until(deadline); !ok || remaining != operatorCmdTimeout {
+					t.Errorf("new-window deadline has %v remaining, want %v", remaining, operatorCmdTimeout)
+				}
+				if launcher := args[len(args)-1]; !strings.Contains(launcher, "gig start session --") {
+					t.Errorf("new-window command = %q, want the session launcher", launcher)
+				}
+			}
+			return runOutput(ctx, args, env)
+		}
+
+		cmd, _, _ := operatorTestCmd()
+		cmd.SetContext(t.Context())
+		if err := runOperator(cmd); err != nil {
+			t.Fatalf("runOperator() = %v", err)
+		}
+	})
 }
 
 // With no operator window on the server, a new window named 'operator' opens
