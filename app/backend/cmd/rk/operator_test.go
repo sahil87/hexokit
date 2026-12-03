@@ -479,12 +479,16 @@ func TestOperatorSlowFallbackLeavesTimeToCreateWindow(t *testing.T) {
 		stub := stubOperatorSeams(t, "@3\t\tother\n")
 		stub.preset = "stale"
 		setupDeadline := time.Now().Add(operatorSetupTimeout)
+		// The resolver runs on its own goroutine and can outlive runOperator,
+		// so it reads copies taken here, never the package vars cleanup restores.
+		reserve, wantPreset := operatorCreateReserve, stub.preset
+		wantLookupDeadline := setupDeadline.Add(-reserve)
 		operatorResolveAgentFn = func(ctx context.Context, _ string, _, _, preset string) riff.ResolvedAgent {
-			if preset != stub.preset {
-				t.Fatalf("resolved preset = %q, want %q", preset, stub.preset)
+			if preset != wantPreset {
+				t.Errorf("resolved preset = %q, want %q", preset, wantPreset)
 			}
-			if deadline, ok := ctx.Deadline(); !ok || !deadline.Equal(setupDeadline.Add(-operatorCreateReserve)) {
-				t.Errorf("lookup deadline = %v, want setup deadline minus %v", deadline, operatorCreateReserve)
+			if deadline, ok := ctx.Deadline(); !ok || !deadline.Equal(wantLookupDeadline) {
+				t.Errorf("lookup deadline = %v, want setup deadline minus %v", deadline, reserve)
 			}
 			// Model the time for a preset refusal, an unregistered-role
 			// response and a session lookup in the resolver seam.
@@ -504,8 +508,8 @@ func TestOperatorSlowFallbackLeavesTimeToCreateWindow(t *testing.T) {
 				time.Sleep(10 * time.Millisecond)
 			case "new-window":
 				deadline, ok := ctx.Deadline()
-				if remaining := time.Until(deadline); !ok || remaining != operatorCreateReserve {
-					t.Errorf("new-window deadline has %v remaining, want %v", remaining, operatorCreateReserve)
+				if remaining := time.Until(deadline); !ok || remaining != reserve {
+					t.Errorf("new-window deadline has %v remaining, want %v", remaining, reserve)
 				}
 				if launcher := args[len(args)-1]; !strings.Contains(launcher, riff.DefaultLauncher) {
 					t.Errorf("new-window command = %q, want the default launcher", launcher)
