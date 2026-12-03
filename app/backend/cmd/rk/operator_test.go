@@ -465,41 +465,78 @@ func TestOperatorRolePlumbing(t *testing.T) {
 
 func TestOperatorSlowFallbackLeavesTimeToCreateWindow(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
+		resetOperatorServer(t)
+		resetOperatorJSON(t)
+		operatorServerFlag = "runKit"
+		operatorJSONFlag = true
+		originalSetup, originalReserve := operatorSetupTimeout, operatorCreateReserve
+		operatorSetupTimeout, operatorCreateReserve = 100*time.Millisecond, 40*time.Millisecond
+		t.Cleanup(func() {
+			operatorSetupTimeout, operatorCreateReserve = originalSetup, originalReserve
+		})
+
 		stub := stubOperatorSeams(t, "@3\t\tother\n")
 		stub.preset = "stale"
+		setupDeadline := time.Now().Add(operatorSetupTimeout)
 		operatorResolveAgentFn = func(ctx context.Context, _ string, _, _, preset string) riff.ResolvedAgent {
 			if preset != stub.preset {
 				t.Fatalf("resolved preset = %q, want %q", preset, stub.preset)
 			}
-			// A refused preset, an unregistered orchestrator and the session
-			// lookup each fit GigTimeout but exceed the old tmux budget together.
-			time.Sleep(3 * 3700 * time.Millisecond)
-			if err := ctx.Err(); err != nil {
-				t.Fatalf("session lookup exhausted its budget: %v", err)
+			if deadline, ok := ctx.Deadline(); !ok || !deadline.Equal(setupDeadline.Add(-operatorCreateReserve)) {
+				t.Errorf("lookup deadline = %v, want setup deadline minus %v", deadline, operatorCreateReserve)
 			}
-			return riff.ResolvedAgent{Launcher: "gig start session --", SkillPrefix: "/", Provider: "claude"}
+			// Model the time for a preset refusal, an unregistered-role
+			// response and a session lookup in the resolver seam.
+			timer := time.NewTimer(3 * 22 * time.Millisecond)
+			defer timer.Stop()
+			select {
+			case <-ctx.Done():
+				return riff.ResolvedAgent{Launcher: riff.DefaultLauncher, SkillPrefix: "/", Provider: "claude"}
+			case <-timer.C:
+				return riff.ResolvedAgent{Launcher: "gig start session --", SkillPrefix: "/", Provider: "claude"}
+			}
 		}
 		runOutput := operatorRunOutputFn
 		operatorRunOutputFn = func(ctx context.Context, args, env []string) ([]byte, error) {
+			switch args[2] {
+			case "list-windows":
+				time.Sleep(10 * time.Millisecond)
+			case "new-window":
+				deadline, ok := ctx.Deadline()
+				if remaining := time.Until(deadline); !ok || remaining != operatorCreateReserve {
+					t.Errorf("new-window deadline has %v remaining, want %v", remaining, operatorCreateReserve)
+				}
+				if launcher := args[len(args)-1]; !strings.Contains(launcher, riff.DefaultLauncher) {
+					t.Errorf("new-window command = %q, want the default launcher", launcher)
+				}
+				time.Sleep(30 * time.Millisecond)
+			}
 			if err := ctx.Err(); err != nil {
 				return nil, err
-			}
-			if args[0] == "new-window" {
-				deadline, ok := ctx.Deadline()
-				if remaining := time.Until(deadline); !ok || remaining != operatorCmdTimeout {
-					t.Errorf("new-window deadline has %v remaining, want %v", remaining, operatorCmdTimeout)
-				}
-				if launcher := args[len(args)-1]; !strings.Contains(launcher, "gig start session --") {
-					t.Errorf("new-window command = %q, want the session launcher", launcher)
-				}
 			}
 			return runOutput(ctx, args, env)
 		}
 
-		cmd, _, _ := operatorTestCmd()
+		cmd, outBuf, _ := operatorTestCmd()
 		cmd.SetContext(t.Context())
 		if err := runOperator(cmd); err != nil {
 			t.Fatalf("runOperator() = %v", err)
+		}
+		newWindowCalls := 0
+		for _, call := range stub.calls {
+			if len(call.args) > 2 && call.args[2] == "new-window" {
+				newWindowCalls++
+			}
+		}
+		if newWindowCalls != 1 {
+			t.Errorf("new-window calls = %d, want 1", newWindowCalls)
+		}
+		assertEnvelopeResult(t, outBuf.String(), map[string]any{
+			"window": operatorTestWindow, "server": "runKit", "created": true,
+			"dir": os.Getenv("HOME"), "dir_rung": dirRungHome,
+		})
+		if remaining := time.Until(setupDeadline); remaining <= 0 {
+			t.Errorf("setup budget exhausted before returning the receipt: %v remaining", remaining)
 		}
 	})
 }

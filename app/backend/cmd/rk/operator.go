@@ -78,11 +78,16 @@ const (
 	// window id, role option, window name (the name LAST so tab-containing
 	// names stay intact and can never exact-match).
 	operatorListFormat = "#{window_id}\t#{" + tmux.RoleOption + "}\t#{window_name}"
-	// operatorCmdTimeout bounds each tmux phase and each kickoff operation.
+	// operatorCmdTimeout is the time allowed for tmux delivery after readiness.
 	operatorCmdTimeout = 10 * time.Second
-	// Allow for a refused preset, an unregistered orchestrator, and the
-	// session lookup. Each gig call also has its own timeout.
-	operatorResolveTimeout = 3 * riff.GigTimeout
+)
+
+// The 15 s setup budget fits inside the API's 30 s operatorStartReceiptTimeout.
+// Setup plus 60 s for server-mode readiness and 10 s for delivery totals 85 s,
+// below both operatorStartProcessTimeout and cron.DefaultRespawnTimeout (90 s).
+var (
+	operatorSetupTimeout  = 15 * time.Second
+	operatorCreateReserve = 5 * time.Second
 )
 
 // operatorDeliverDeadline is the wall-clock budget for the boot-readiness wait
@@ -94,8 +99,8 @@ var operatorDeliverDeadline = 25 * time.Second
 
 // operatorServerDeliverDeadline is the server-mode (-L/--server) delivery
 // budget, paired with WaitThroughWalls: with nobody watching the pane the wait
-// rides out a wall the user clears from the drawer. The API and cron cap
-// the whole process separately. A var, like operatorDeliverDeadline.
+// rides out a wall the user clears from the drawer. A var, like
+// operatorDeliverDeadline.
 var operatorServerDeliverDeadline = 60 * time.Second
 
 // operatorWorkersRe is the charset gate for --workers: the value enters the
@@ -320,8 +325,12 @@ func runOperator(cmd *cobra.Command) error {
 	if parent == nil {
 		parent = context.Background()
 	}
-	probeCtx, cancelProbe := context.WithTimeout(parent, operatorCmdTimeout)
-	defer cancelProbe()
+	setupCtx, cancelSetup := context.WithTimeout(parent, operatorSetupTimeout)
+	defer cancelSetup()
+	// Leave time to create and mark the window even if lookups time out.
+	setupDeadline, _ := setupCtx.Deadline()
+	lookupCtx, cancelLookup := context.WithDeadline(setupCtx, setupDeadline.Add(-operatorCreateReserve))
+	defer cancelLookup()
 
 	// Server mode prefixes every tmux call with -L <name> and runs with the
 	// process env as-is (there is no $TMUX to restore); the interactive path
@@ -336,7 +345,7 @@ func runOperator(cmd *cobra.Command) error {
 	// Server-wide singleton probe: list-windows -a enumerates every session's
 	// windows on the server. The @N id is the select target — window-id
 	// targeting is exempt from tmux's prefix/glob name resolution.
-	out, err := operatorRunOutputFn(probeCtx, append(serverPrefix, "list-windows", "-a", "-F", operatorListFormat), env)
+	out, err := operatorRunOutputFn(lookupCtx, append(serverPrefix, "list-windows", "-a", "-F", operatorListFormat), env)
 	if err != nil {
 		return &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: fmt.Sprintf("run-kit operator: tmux list-windows failed: %v", err)}
 	}
@@ -352,13 +361,13 @@ func runOperator(cmd *cobra.Command) error {
 			fmt.Fprintln(cmd.OutOrStdout(), "Operator tab already present.")
 			return nil
 		}
-		if err := operatorRunFn(probeCtx, []string{"select-window", "-t", id}, env); err != nil {
+		if err := operatorRunFn(lookupCtx, []string{"select-window", "-t", id}, env); err != nil {
 			return &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: fmt.Sprintf("run-kit operator: tmux select-window failed: %v", err)}
 		}
 		// Best-effort: the window may live in another session, so move the
 		// user's client there — a failure is ignored (the singleton invariant
 		// is already preserved).
-		_ = operatorRunFn(probeCtx, []string{"switch-client", "-t", id}, env)
+		_ = operatorRunFn(lookupCtx, []string{"switch-client", "-t", id}, env)
 		if operatorJSONFlag {
 			sink.JSONResult(operatorReceipt{Window: id, Server: serverLabel, Created: false})
 			return nil
@@ -384,7 +393,7 @@ func runOperator(cmd *cobra.Command) error {
 			root = operatorDirFlag
 		}
 	case serverMode:
-		stored, serr := operatorGetRootFn(probeCtx, operatorServerFlag)
+		stored, serr := operatorGetRootFn(lookupCtx, operatorServerFlag)
 		if serr == nil && stored != "" && validateOperatorDir(stored) == nil {
 			windowDir = stored
 			rung = dirRungStored
@@ -417,11 +426,9 @@ func runOperator(cmd *cobra.Command) error {
 	// The agent preset follows the same ladder as any spawn, aimed at the hidden
 	// operator session (in practice the workspace's option); the name reaches
 	// gig as --preset.
-	agentPreset := operatorResolvePresetFn(probeCtx, "", operatorServerFlag, tmux.OperatorSessionName, originalTMUX)
-	cancelProbe()
-	resolveCtx, cancelResolve := context.WithTimeout(parent, operatorResolveTimeout)
-	agent := operatorResolveAgentFn(resolveCtx, root, operatorRole, riff.DefaultRole, agentPreset)
-	cancelResolve()
+	agentPreset := operatorResolvePresetFn(lookupCtx, "", operatorServerFlag, tmux.OperatorSessionName, originalTMUX)
+	agent := operatorResolveAgentFn(lookupCtx, root, operatorRole, riff.DefaultRole, agentPreset)
+	cancelLookup()
 	// Bare launcher (empty prompt): the kickoff is typed after boot, below.
 	shellCmd := operatorShellCommand(agent.Launcher, operatorWorkersFlag)
 
@@ -438,9 +445,7 @@ func runOperator(cmd *cobra.Command) error {
 			return operatorRunOutputFn(ctx, append(serverPrefix, args...), env)
 		}
 	}
-	launchCtx, cancelLaunch := context.WithTimeout(parent, operatorCmdTimeout)
-	defer cancelLaunch()
-	paneID, err := createMarkedOperatorWindow(launchCtx, runOutput, env, socketPrefix, windowDir, shellCmd)
+	paneID, err := createMarkedOperatorWindow(setupCtx, runOutput, env, socketPrefix, windowDir, shellCmd)
 	if err != nil {
 		return &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: "run-kit operator: " + err.Error()}
 	}
@@ -455,7 +460,7 @@ func runOperator(cmd *cobra.Command) error {
 	if !serverMode {
 		stampServer = cliServerLabel(originalTMUX)
 	}
-	if err := operatorStampRootFn(launchCtx, stampServer, windowDir); err != nil {
+	if err := operatorStampRootFn(setupCtx, stampServer, windowDir); err != nil {
 		fmt.Fprintf(cmd.ErrOrStderr(), "run-kit operator: could not record the launch directory on the server (%v)\n", err)
 	}
 
@@ -464,7 +469,7 @@ func runOperator(cmd *cobra.Command) error {
 		// through the same (server-prefixed in server mode) seam. dir/dir_rung
 		// ride along only when a directory decision was made (server mode or
 		// --dir) — the interactive default leaves both empty (omitempty).
-		winOut, werr := runOutput(launchCtx, []string{"display-message", "-p", "-t", paneID, "#{window_id}"}, env)
+		winOut, werr := runOutput(setupCtx, []string{"display-message", "-p", "-t", paneID, "#{window_id}"}, env)
 		if werr != nil {
 			return fmt.Errorf("run-kit operator: resolve new window id: %w", werr)
 		}
@@ -477,7 +482,7 @@ func runOperator(cmd *cobra.Command) error {
 	} else {
 		fmt.Fprintf(cmd.OutOrStdout(), "Opened operator tab (window %q).\n", operatorWindowName)
 	}
-	cancelLaunch()
+	cancelSetup()
 
 	kickoff := operatorKickoff(agent)
 
