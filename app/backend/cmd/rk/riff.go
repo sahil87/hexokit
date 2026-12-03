@@ -376,8 +376,8 @@ func runRiff(cmd *cobra.Command, args, wtArgs []string) error {
 		return err
 	}
 
-	// Step 5: agent resolution via the engine helper (rooted at the repo root
-	// so gig names the session after this repo). The role is `session` — the
+	// Step 5: agent metadata resolution via the engine helper, rooted at the
+	// repo root. The role is `session` — the
 	// per-role picker is a web-UI-only affordance. The agent preset is resolved
 	// once — explicit pick, else the current session's option, else the
 	// server's — and reaches gig as --preset. Never errors — falls back to the
@@ -406,6 +406,7 @@ func runRiff(cmd *cobra.Command, args, wtArgs []string) error {
 		return err
 	}
 	spec.Launcher = agent.Launcher
+	spec.Provider = agent.Provider
 	spec.AgentPreset = riffAgentPresetFlag
 	// Empty server label → target the user's current tmux server via the
 	// restored $TMUX (captured before internal/tmux's init() stripped it); an

@@ -124,6 +124,7 @@ type EffectiveSpec struct {
 	Count         int      // number of parallel worktree/window pairs (≥ 1)
 	Passthrough   []string // forwarded to wt create
 	Launcher      string
+	Provider      string // executable basename from gig's resolved command.start
 	// AgentPreset is the explicit one-off preset pick for this spawn ("" = none):
 	// when set it is stamped on the new window's @rk_win_agent_preset. Group and
 	// workspace names are never stamped — a later change to them still flows to
@@ -272,8 +273,9 @@ type Options struct {
 	// ResumePlain). Validated again at the launcher composition seam.
 	ResumeSessionRef string
 	// ForkProvider pins a conversation fork to its source provider. When the
-	// configured launcher differs, use the provider executable with its own
-	// defaults. Empty preserves existing resume consumers' launcher validation.
+	// configured launcher differs, resolve that provider through gig, falling
+	// back to its executable's defaults. Empty preserves existing resume
+	// consumers' launcher validation.
 	ForkProvider string
 	// ResumePlain reattaches a Claude conversation under the same session ID
 	// using --resume. False selects a fork. Incompatible with ForkProvider.
@@ -363,18 +365,23 @@ func SpawnObserved(ctx context.Context, opts Options, prepare func(context.Conte
 		default:
 			return Result{}, ValidationErr("run-kit riff: unsupported fork provider %q", opts.ForkProvider)
 		}
-		if LauncherCommandName(agent.Launcher) != opts.ForkProvider {
-			agent = ResolvedAgent{Launcher: opts.ForkProvider, SkillPrefix: "/"}
-			if opts.ForkProvider == "codex" {
-				agent.SkillPrefix = "$"
+		if agent.Provider != opts.ForkProvider {
+			resolved, ok := resolveAgent(ctx, opts.RepoRoot, opts.Role, presetName, opts.ForkProvider)
+			if ok && resolved.Provider == opts.ForkProvider {
+				agent = resolved
+			} else {
+				agent = ResolvedAgent{Launcher: opts.ForkProvider, SkillPrefix: "/", Provider: opts.ForkProvider}
+				if opts.ForkProvider == "codex" {
+					agent.SkillPrefix = "$"
+				}
 			}
 		}
 	}
 	// Older resume consumers carry Claude IDs without an explicit provider.
-	if opts.ForkProvider == "" && sessionUUIDRe.MatchString(opts.ResumeSessionRef) && LauncherCommandName(agent.Launcher) != "claude" {
+	if opts.ForkProvider == "" && sessionUUIDRe.MatchString(opts.ResumeSessionRef) && agent.Provider != "claude" {
 		return Result{}, ValidationErr("run-kit riff: cannot resume a Claude conversation with launcher %q", agent.Launcher)
 	}
-	launcher, err := resumeForkLauncher(agent.Launcher, opts.ResumeSessionRef, opts.ResumePlain)
+	launcher, err := resumeForkLauncher(agent.Launcher, agent.Provider, opts.ResumeSessionRef, opts.ResumePlain)
 	if err != nil {
 		return Result{}, err
 	}
@@ -400,6 +407,7 @@ func SpawnObserved(ctx context.Context, opts Options, prepare func(context.Conte
 		return Result{}, err
 	}
 	spec.Launcher = launcher
+	spec.Provider = agent.Provider
 	if opts.ResumeSessionRef == "" {
 		spec.AgentPreset = opts.AgentPreset
 	}

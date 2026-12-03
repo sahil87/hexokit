@@ -501,7 +501,7 @@ func runOperator(cmd *cobra.Command) error {
 
 // operatorKickoff picks the text typed into the booted operator agent. When
 // the operator skill copy the agent's harness reads is rk-owned (the claude
-// copy for a claude launcher, the harness-neutral ~/.agents copy otherwise),
+// copy for the claude provider, the harness-neutral ~/.agents copy otherwise),
 // it is the /operator invocation in the provider's syntax — a codex operator
 // gets `$operator`. Otherwise (never set up, a user's own `operator` skill at
 // that path, or no home directory) it is operatorKickoffFallback, which loads
@@ -511,7 +511,7 @@ func operatorKickoff(agent riff.ResolvedAgent) string {
 	if err != nil {
 		return operatorKickoffFallback
 	}
-	if !operatorSkillOwned(operatorSkillPath(home, riff.LauncherCommandName(agent.Launcher) == "claude")) {
+	if !operatorSkillOwned(operatorSkillPath(home, agent.Provider == "claude")) {
 		return operatorKickoffFallback
 	}
 	return riff.RenderSkillRef(agent.SkillPrefix, operatorKickoffPrompt)

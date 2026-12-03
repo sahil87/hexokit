@@ -7,8 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os/exec"
-	"regexp"
-	"sort"
+	"path"
 	"strings"
 
 	"rk/internal/gigsettings"
@@ -46,18 +45,12 @@ func GigHookArgv() []string { return []string{"xk", "gig-context"} }
 // ErrGigMissing reports that gig is not on PATH.
 var ErrGigMissing = gigsettings.ErrNotInstalled
 
-var (
-	gigEnvNameRe  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-	gigEnvValueRe = regexp.MustCompile(`^\$[A-Za-z_][A-Za-z0-9_]*$`)
-)
-
 // gigResult is the `result` of `gig who --json` the launcher needs.
 type gigResult struct {
 	Command struct {
 		Start []string `json:"start"`
 		Run   []string `json:"run"`
 	} `json:"command"`
-	Env map[string]string `json:"env"`
 	Can struct {
 		Run bool `json:"run"`
 	} `json:"can"`
@@ -87,18 +80,20 @@ func normalizeRole(role string) string {
 	return role
 }
 
-func whoArgs(role, preset string) []string {
+func whoArgs(role, preset, cli string) []string {
 	args := []string{"who", normalizeRole(role)}
 	if preset != "" {
 		args = append(args, "--preset", preset)
+	}
+	if cli != "" {
+		args = append(args, "--cli", cli)
 	}
 	return append(args, "--json")
 }
 
 // parseGigWho is the pure post-processing seam for `gig who --json`: it returns
 // ok only for a successful exit, schema 1, a result and a non-empty start
-// command whose env entries are `NAME` / `$REF` pairs (they reach a shell
-// string, so anything else is refused).
+// command.
 func parseGigWho(stdout []byte, err error) (gigResult, bool) {
 	if err != nil {
 		return gigResult{}, false
@@ -113,11 +108,6 @@ func parseGigWho(stdout []byte, err error) (gigResult, bool) {
 	if len(doc.Result.Command.Start) == 0 {
 		return gigResult{}, false
 	}
-	for name, value := range doc.Result.Env {
-		if !gigEnvNameRe.MatchString(name) || !gigEnvValueRe.MatchString(value) {
-			return gigResult{}, false
-		}
-	}
 	return *doc.Result, true
 }
 
@@ -129,14 +119,14 @@ func whoPreset(preset string) string {
 	return preset
 }
 
-// resolveGig asks `gig who <role> [--preset P] --json`. A preset gig refuses
+// resolveGig asks `gig who <role> [--preset P] [--cli C] --json`. A preset gig refuses
 // (exit 1: stale or unknown) is retried once without it, so gig's own chain
 // decides and a stale name still spawns. Any other failure ends resolution.
 // usedPreset is the --preset value of the call that answered ("" after the
 // retry), so a launch through gig repeats exactly the lookup that succeeded.
-func resolveGig(parent context.Context, repoRoot, role, preset string) (res gigResult, usedPreset string, ok bool) {
+func resolveGig(parent context.Context, repoRoot, role, preset, cli string) (res gigResult, usedPreset string, ok bool) {
 	if preset = whoPreset(preset); preset != "" {
-		out, err := runGig(parent, repoRoot, whoArgs(role, preset)...)
+		out, err := runGig(parent, repoRoot, whoArgs(role, preset, cli)...)
 		if res, ok := parseGigWho(out, err); ok {
 			return res, preset, true
 		}
@@ -146,28 +136,9 @@ func resolveGig(parent context.Context, repoRoot, role, preset string) (res gigR
 		}
 		slog.Warn("gig refused the agent preset; resolving without it", "preset", preset, "role", role)
 	}
-	out, err := runGig(parent, repoRoot, whoArgs(role, "")...)
+	out, err := runGig(parent, repoRoot, whoArgs(role, "", cli)...)
 	res, ok = parseGigWho(out, err)
 	return res, "", ok
-}
-
-// launcherWithEnv renders argv as a shell string led by one `NAME="$REF"`
-// assignment per env entry (names sorted, so the output is deterministic): the
-// reference resolves in the pane's shell, never in the daemon's environment.
-func launcherWithEnv(argv []string, env map[string]string) string {
-	names := make([]string, 0, len(env))
-	for name := range env {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	var b strings.Builder
-	for _, name := range names {
-		// %q is safe here only because parseGigWho admits just `$NAME` values
-		// (gigEnvValueRe), which quote to themselves.
-		fmt.Fprintf(&b, "%s=%q ", name, env[name])
-	}
-	b.WriteString(shellq.QuoteArgvBare(argv))
-	return b.String()
 }
 
 // gigRunArgv is the headless launch through gig: `gig run <role> [--preset P]`.
@@ -181,36 +152,63 @@ func gigRunArgv(role, preset string) []string {
 	return argv
 }
 
-// ResolvedAgent is gig's answer for a role: the launcher shell command plus the
-// provider's skill-invocation prefix (`/` for claude-syntax providers, `$` for
-// codex).
+// gigStartArgv is the interactive launch through gig. Arguments appended after
+// the separator reach the agent unchanged.
+func gigStartArgv(role, preset, cli string) []string {
+	argv := []string{gigBinary, "start", normalizeRole(role)}
+	if preset != "" {
+		argv = append(argv, "--preset", preset)
+	}
+	if cli != "" {
+		argv = append(argv, "--cli", cli)
+	}
+	return append(argv, "--")
+}
+
+// ResolvedAgent is gig's answer for a role: the launcher shell command, the
+// provider's skill-invocation prefix, and the provider executable's basename.
 type ResolvedAgent struct {
 	Launcher    string
 	SkillPrefix string
+	Provider    string
 }
 
 // defaultResolvedAgent is the never-errors floor: the claude default launcher
 // with the claude-syntax prefix.
-var defaultResolvedAgent = ResolvedAgent{Launcher: DefaultLauncher, SkillPrefix: "/"}
+var defaultResolvedAgent = ResolvedAgent{Launcher: DefaultLauncher, SkillPrefix: "/", Provider: "claude"}
 
 // ResolveLauncher is ResolveAgent's launcher alone.
 func ResolveLauncher(parent context.Context, repoRoot, role, preset string) string {
 	return ResolveAgent(parent, repoRoot, role, preset).Launcher
 }
 
-// ResolveAgent resolves the interactive launcher and skill prefix for a gig role
-// by running `gig who <role> [--preset P] --json` in repoRoot (gig derives the
-// agent's session name from its working directory). An empty role is `session`.
+func resolveAgent(parent context.Context, repoRoot, role, preset, cli string) (ResolvedAgent, bool) {
+	res, usedPreset, ok := resolveGig(parent, repoRoot, role, preset, cli)
+	if !ok {
+		return ResolvedAgent{}, false
+	}
+	agent := ResolvedAgent{
+		Launcher:    shellq.QuoteArgvBare(gigStartArgv(role, usedPreset, cli)),
+		SkillPrefix: res.SkillPrefix,
+		Provider:    path.Base(res.Command.Start[0]),
+	}
+	if agent.SkillPrefix == "" {
+		agent.SkillPrefix = "/"
+	}
+	return agent, true
+}
+
+// ResolveAgent resolves the interactive launcher, provider and skill prefix for
+// a gig role by running `gig who <role> [--preset P] --json` in repoRoot. The
+// returned `gig start` command runs in the spawned pane, so gig derives the
+// agent's session name from that pane's working directory. An empty role is
+// `session`.
 // Best-effort and never errors: gig missing, failing, timing out or answering
 // malformed yields the Claude default launcher with the `/` prefix.
 func ResolveAgent(parent context.Context, repoRoot, role, preset string) ResolvedAgent {
-	res, _, ok := resolveGig(parent, repoRoot, role, preset)
+	agent, ok := resolveAgent(parent, repoRoot, role, preset, "")
 	if !ok {
 		return defaultResolvedAgent
-	}
-	agent := ResolvedAgent{Launcher: launcherWithEnv(res.Command.Start, res.Env), SkillPrefix: res.SkillPrefix}
-	if agent.SkillPrefix == "" {
-		agent.SkillPrefix = "/"
 	}
 	return agent
 }
@@ -222,7 +220,7 @@ func ResolveAgent(parent context.Context, repoRoot, role, preset string) Resolve
 // unavailable, or a CLI that cannot run headless, returns
 // DefaultHeadlessLauncher.
 func ResolveHeadlessAgent(parent context.Context, repoRoot, role, preset string) string {
-	res, usedPreset, ok := resolveGig(parent, repoRoot, role, preset)
+	res, usedPreset, ok := resolveGig(parent, repoRoot, role, preset, "")
 	if !ok {
 		return DefaultHeadlessLauncher
 	}

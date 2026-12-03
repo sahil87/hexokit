@@ -441,6 +441,7 @@ func TestResumeForkLauncher(t *testing.T) {
 	cases := []struct {
 		name     string
 		launcher string
+		provider string
 		ref      string
 		plain    bool
 		want     string
@@ -489,6 +490,7 @@ func TestResumeForkLauncher(t *testing.T) {
 		{
 			name:     "plain mode keeps the claude-only gate",
 			launcher: "codex --yolo",
+			provider: "codex",
 			ref:      validRef,
 			plain:    true,
 			wantErr:  true,
@@ -505,6 +507,7 @@ func TestResumeForkLauncher(t *testing.T) {
 			// byte-identical.
 			name:     "empty ref on a NON-claude launcher spawns normally",
 			launcher: "codex --yolo",
+			provider: "codex",
 			ref:      "",
 			want:     "codex --yolo",
 		},
@@ -543,33 +546,39 @@ func TestResumeForkLauncher(t *testing.T) {
 			// window's provider gate says nothing about the destination launcher.
 			name:     "codex launcher forks with its subcommand",
 			launcher: "codex --yolo",
+			provider: "codex",
 			ref:      validRef,
 			want:     "codex --yolo fork " + validRef,
 		},
 		{
 			name:     "gemini launcher + valid ref is a ValidationErr",
 			launcher: "gemini",
+			provider: "gemini",
 			ref:      validRef,
 			wantErr:  true,
 		},
 		{
-			// A launcher rk cannot positively identify as claude is rejected too —
-			// the word split is a gate, not a shell parser.
-			name:     "env-prefixed claude is not positively identified",
+			name:     "unknown provider + valid ref is a ValidationErr",
 			launcher: "env FOO=1 claude",
+			provider: "unknown",
 			ref:      validRef,
 			wantErr:  true,
 		},
 		{
 			name:     "empty launcher + valid ref is a ValidationErr",
 			launcher: "",
+			provider: "unknown",
 			ref:      validRef,
 			wantErr:  true,
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := resumeForkLauncher(tc.launcher, tc.ref, tc.plain)
+			provider := tc.provider
+			if provider == "" {
+				provider = "claude"
+			}
+			got, err := resumeForkLauncher(tc.launcher, provider, tc.ref, tc.plain)
 			if tc.wantErr {
 				var ec *ExitCodeError
 				if !errors.As(err, &ec) || ec.Code != ExitValidation {
@@ -626,7 +635,7 @@ func TestSpawn_ResumeForkNonClaudeLauncher(t *testing.T) {
 	if !errors.As(err, &ec) || ec.Code != ExitValidation {
 		t.Fatalf("Spawn error = %v, want an ExitValidation ExitCodeError", err)
 	}
-	if !strings.Contains(ec.Msg, "codex --yolo") {
+	if !strings.Contains(ec.Msg, "gig start session --") {
 		t.Errorf("error message = %q, want it to name the resolved launcher", ec.Msg)
 	}
 	if _, statErr := os.Stat(wtCalled); statErr == nil {
@@ -717,7 +726,7 @@ func TestSpawn_ResumeFork(t *testing.T) {
 	if readErr != nil {
 		t.Fatalf("read new-window log: %v", readErr)
 	}
-	wantFragment := "claude --dangerously-skip-permissions --resume " + ref + " --fork-session"
+	wantFragment := "gig start session -- --resume " + ref + " --fork-session"
 	if !strings.Contains(string(logged), wantFragment) {
 		t.Errorf("new-window argv missing the resume suffix %q; got %q", wantFragment, string(logged))
 	}
@@ -755,7 +764,7 @@ func TestSpawn_ResumePlain(t *testing.T) {
 	if readErr != nil {
 		t.Fatalf("read new-window log: %v", readErr)
 	}
-	wantFragment := "claude --dangerously-skip-permissions --resume " + ref
+	wantFragment := "gig start session -- --resume " + ref
 	if !strings.Contains(string(logged), wantFragment) {
 		t.Errorf("new-window argv missing the plain resume suffix %q; got %q", wantFragment, string(logged))
 	}
@@ -1203,6 +1212,7 @@ func TestBuildSpawnArgvs(t *testing.T) {
 			Panes:    []PaneSpec{{Kind: PaneKindSkill, Value: "/fab-discuss"}},
 			Layout:   "",
 			Launcher: launcher,
+			Provider: "claude",
 		}
 		got := buildSpawnArgvs(worktree, name, spec)
 		if len(got) != 1 {
@@ -1226,6 +1236,7 @@ func TestBuildSpawnArgvs(t *testing.T) {
 			},
 			Layout:   "even-horizontal",
 			Launcher: launcher,
+			Provider: "claude",
 		}
 		got := buildSpawnArgvs(worktree, name, spec)
 		if len(got) != 3 {
@@ -1259,6 +1270,7 @@ func TestBuildSpawnArgvs(t *testing.T) {
 			},
 			Layout:   "tiled",
 			Launcher: launcher,
+			Provider: "claude",
 		}
 		got := buildSpawnArgvs(worktree, name, spec)
 		if len(got) != 5 {
@@ -1279,6 +1291,7 @@ func TestBuildSpawnArgvs(t *testing.T) {
 			Panes:    []PaneSpec{{Kind: PaneKindSkill, Value: ""}},
 			Layout:   "",
 			Launcher: launcher,
+			Provider: "claude",
 		}
 		got := buildSpawnArgvs(worktree, name, spec)
 		if len(got) != 1 {
@@ -1295,6 +1308,7 @@ func TestBuildSpawnArgvs(t *testing.T) {
 			Panes:    []PaneSpec{{Kind: PaneKindCmd, Value: ""}},
 			Layout:   "",
 			Launcher: launcher,
+			Provider: "claude",
 		}
 		got := buildSpawnArgvs(worktree, name, spec)
 		if len(got) != 1 {
@@ -1314,6 +1328,7 @@ func TestBuildSpawnArgvs(t *testing.T) {
 			},
 			Layout:   "even-horizontal",
 			Launcher: launcher,
+			Provider: "claude",
 			Session:  "work",
 		}
 		got := buildSpawnArgvs(worktree, name, spec)
@@ -1434,10 +1449,10 @@ func TestSpawn_PresetFromSettings(t *testing.T) {
 		if readErr != nil {
 			t.Fatalf("read new-window log: %v", readErr)
 		}
-		if !strings.Contains(string(logged), "-i -c 'claude\nexit'") {
+		if !strings.Contains(string(logged), "-i -c 'gig start session --\nexit'") {
 			t.Errorf("blank shell string = %q, want the bare launcher wrap", string(logged))
 		}
-		if strings.Contains(string(logged), "claude '\\''") {
+		if strings.Contains(string(logged), "gig start session -- '\\''") {
 			t.Errorf("blank shell string carries a quoted positional: %q", string(logged))
 		}
 	})
@@ -1452,7 +1467,7 @@ func TestSpawn_PresetFromSettings(t *testing.T) {
 		if readErr != nil {
 			t.Fatalf("read new-window log: %v", readErr)
 		}
-		if !strings.Contains(string(logged), `claude '\''/fab-incognito'\''`) {
+		if !strings.Contains(string(logged), `gig start session -- '\''/fab-incognito'\''`) {
 			t.Errorf("incognito shell string missing the quoted skill positional: %q", string(logged))
 		}
 	})
@@ -1530,6 +1545,7 @@ func TestBuildNewWindowCaptureArgs(t *testing.T) {
 			Panes:    []PaneSpec{{Kind: PaneKindSkill, Value: "/fab-discuss"}},
 			Layout:   "",
 			Launcher: "claude",
+			Provider: "claude",
 		}
 		got := buildNewWindowCaptureArgs("/tmp/wt/alpha", "riff-alpha", spec)
 		want := []string{
@@ -1550,6 +1566,7 @@ func TestBuildNewWindowCaptureArgs(t *testing.T) {
 			Panes:    []PaneSpec{{Kind: PaneKindSkill, Value: "/fab-discuss"}},
 			Layout:   "",
 			Launcher: "claude",
+			Provider: "claude",
 			Session:  "work",
 		}
 		got := buildNewWindowCaptureArgs("/tmp/wt/alpha", "riff-alpha", spec)
@@ -1737,8 +1754,8 @@ func TestRunReceiptFanOutOrder(t *testing.T) {
 func TestSpawn_ProviderFork(t *testing.T) {
 	const ref = "5d80479e-8f25-46cd-a0d4-e51435508a37"
 	for _, tc := range []struct{ name, launcher, provider, want string }{
-		{"codex", "codex --no-alt-screen", "codex", "codex --no-alt-screen fork " + ref},
-		{"absolute codex", "/opt/bin/codex --no-alt-screen", "codex", "/opt/bin/codex --no-alt-screen fork " + ref},
+		{"codex", "codex --no-alt-screen", "codex", "gig start session -- fork " + ref},
+		{"absolute codex", "/opt/bin/codex --no-alt-screen", "codex", "gig start session -- fork " + ref},
 		{"codex with claude default", "claude --dangerously-skip-permissions", "codex", "codex fork " + ref},
 		{"claude with codex default", "codex --no-alt-screen", "claude", "claude --resume " + ref + " --fork-session"},
 	} {
@@ -1791,6 +1808,41 @@ func TestSpawn_ProviderFork(t *testing.T) {
 				t.Errorf("new-window argv missing the resume suffix %q; got %q", wantFragment, string(logged))
 			}
 		})
+	}
+}
+
+func TestSpawn_ProviderForkReResolvesThroughGig(t *testing.T) {
+	const ref = "5d80479e-8f25-46cd-a0d4-e51435508a37"
+	dir := t.TempDir()
+	log := testutil.WriteGigScript(t, dir, []testutil.GigRule{
+		{Match: "who session --json", Stdout: (testutil.GigWho{Start: []string{"claude"}}).JSON()},
+		{Match: "who session --cli codex --json", Stdout: (testutil.GigWho{Start: []string{"codex"}, SkillPrefix: "$"}).JSON()},
+	})
+	newWindowLog := filepath.Join(dir, "new-window.log")
+	testutil.WriteStub(t, dir, "tmux", stubTmuxScript(newWindowLog))
+	t.Setenv("PATH", dir)
+	t.Setenv("HOME", t.TempDir())
+
+	_, err := Spawn(context.Background(), Options{
+		RepoRoot:         t.TempDir(),
+		Where:            "checkout",
+		ResumeSessionRef: ref,
+		ForkProvider:     "codex",
+	})
+	if err != nil {
+		t.Fatalf("Spawn(fork) error: %v", err)
+	}
+	calls := testutil.ReadGigCalls(t, log)
+	if len(calls) != 2 || !reflect.DeepEqual(calls[1].Argv, []string{"who", "session", "--cli", "codex", "--json"}) {
+		t.Fatalf("gig calls = %+v, want the cross-provider re-resolution with --cli", calls)
+	}
+	logged, readErr := os.ReadFile(newWindowLog)
+	if readErr != nil {
+		t.Fatalf("read new-window log: %v", readErr)
+	}
+	want := "gig start session --cli codex -- fork " + ref
+	if !strings.Contains(string(logged), want) {
+		t.Errorf("new-window argv missing %q; got %q", want, string(logged))
 	}
 }
 

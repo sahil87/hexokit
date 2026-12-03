@@ -467,7 +467,7 @@ func TestRun_FanOutKeepsAnInitFailedWorktree(t *testing.T) {
 	stubDeliverTask(t, func(int) error { return nil })
 
 	_, err := Run(context.Background(), EffectiveSpec{
-		Count: 2, Panes: []PaneSpec{{Kind: PaneKindSkill, Value: "x"}}, Launcher: "claude", RepoRoot: t.TempDir(),
+		Count: 2, Panes: []PaneSpec{{Kind: PaneKindSkill, Value: "x"}}, Launcher: "claude", Provider: "claude", RepoRoot: t.TempDir(),
 	})
 	if err == nil {
 		t.Fatal("Run succeeded; one worktree's init failed")
