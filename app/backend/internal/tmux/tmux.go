@@ -989,6 +989,9 @@ type PaneInfo struct {
 type WindowInfo struct {
 	Index             int        `json:"index"`
 	WindowID          string     `json:"windowId"`
+	Width             int        `json:"width,omitempty"`
+	Height            int        `json:"height,omitempty"`
+	SizePinned        bool       `json:"sizePinned,omitempty"`
 	Name              string     `json:"name"`
 	WorktreePath      string     `json:"worktreePath"`
 	Activity          string     `json:"activity"` // "active" or "idle"
@@ -1733,7 +1736,13 @@ func clampWebActive(raw string, tabs int) int {
 	return n
 }
 
-// Positional field indices (0-based) of the ListWindows format string,
+const (
+	windowSizeOption     = "window-size"
+	windowSizeManual     = "manual"
+	windowSizeFieldCount = 3
+)
+
+// Positional field indices (0-based) after the size prefix of the ListWindows format string,
 // derived from MaxWebTabs so a cap raise stays a one-line change. The format
 // builder (ListWindows) spells the same order: listWindowsFixedPrefix fixed
 // fields, the MaxWebTabs URL slots, the MaxWebTabs parallel root slots, then
@@ -1765,7 +1774,8 @@ const (
 
 // parseWindows parses tmux list-windows output lines into WindowInfo structs.
 // nowUnix is the current Unix timestamp for activity threshold computation.
-// Lines carry listWindowsFixedPrefix + 2*MaxWebTabs + 10 tab-delimited fields
+// New lines prefix the width, height, and effective window-size to the
+// window record. The record carries tab-delimited fields
 // plus the legacy-note tail: window_id, window_index, window_name,
 // pane_current_path, window_activity, window_active, pane_current_command,
 // @rk_win_color, @rk_win_layout, @rk_win_web_1 .. @rk_win_web_<MaxWebTabs>,
@@ -1790,6 +1800,17 @@ func parseWindows(lines []string, nowUnix int64) []WindowInfo {
 	var windows []WindowInfo
 	for _, line := range lines {
 		parts := strings.Split(line, listDelim)
+		var width, height int
+		var sizePinned bool
+		// Older rows start with @N. Keeping their offsets also preserves the
+		// legacy note tail, which can contain any number of tabs.
+		if len(parts) >= windowSizeFieldCount+8 && !strings.HasPrefix(parts[0], "@") &&
+			strings.HasPrefix(parts[windowSizeFieldCount], "@") {
+			width = parseWindowDimension(parts[0])
+			height = parseWindowDimension(parts[1])
+			sizePinned = parts[2] == windowSizeManual
+			parts = parts[windowSizeFieldCount:]
+		}
 		if len(parts) < 8 {
 			continue
 		}
@@ -1953,6 +1974,9 @@ func parseWindows(lines []string, nowUnix int64) []WindowInfo {
 		windows = append(windows, WindowInfo{
 			Index:             index,
 			WindowID:          windowID,
+			Width:             width,
+			Height:            height,
+			SizePinned:        sizePinned,
 			Name:              parts[2],
 			WorktreePath:      parts[3],
 			Activity:          activity,
@@ -1975,6 +1999,14 @@ func parseWindows(lines []string, nowUnix int64) []WindowInfo {
 		})
 	}
 	return windows
+}
+
+func parseWindowDimension(raw string) int {
+	dimension, err := strconv.Atoi(raw)
+	if err != nil || dimension < 1 {
+		return 0
+	}
+	return dimension
 }
 
 // parseNoteValue splits a note option value ("<unix-epoch>:<text>") into its
@@ -2038,6 +2070,9 @@ func listWindows(ctx context.Context, session string, server string, strict bool
 	defer cancel()
 
 	fields := []string{
+		"#{window_width}",
+		"#{window_height}",
+		"#{" + windowSizeOption + "}",
 		"#{window_id}",
 		"#{window_index}",
 		"#{window_name}",
@@ -2826,6 +2861,13 @@ func SetWindowOption(ctx context.Context, windowID string, server, option, value
 func UnsetWindowOption(ctx context.Context, windowID string, server, option string) error {
 	_, err := tmuxExecServer(ctx, server, "set-option", "-wu", "-t", windowID, option)
 	return err
+}
+
+// ReleaseWindowSizePin restores the inherited sizing policy for a window.
+func ReleaseWindowSizePin(ctx context.Context, windowID, server string) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return UnsetWindowOption(ctx, windowID, server, windowSizeOption)
 }
 
 // GetWindowOption reads a user-defined window option on the specified server —

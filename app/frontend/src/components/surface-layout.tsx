@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { SearchAddon } from "@xterm/addon-search";
 import { Tip } from "@/components/tip";
 import { controlClass } from "@/components/control";
-import { TerminalClient } from "@/components/terminal-client";
+import { TerminalFitTile, type WindowGeometry } from "@/components/pinned-window-fit";
 import { FindBar } from "@/components/find-bar";
 import { CodeSurface } from "@/components/code-surface";
 import { IframeWindow } from "@/components/iframe-window";
@@ -478,6 +478,8 @@ function dividerFrames(
   return frames;
 }
 
+type TileWindow = ViewWindow & WindowGeometry;
+
 interface SurfaceLayoutProps {
   /** The RESOLVED layout tree (app.tsx ran the parse + degradation). */
   layout: Layout;
@@ -495,7 +497,7 @@ interface SurfaceLayoutProps {
   /** The SSE-derived window record — tile meta + renderer props (web URL,
    *  code root) narrow from it; an unavailable kind renders an empty tile body
    *  (degradation should already have dropped it). */
-  window: ViewWindow | null;
+  window: TileWindow | null;
   /** The route server's windows by id (payload-derived) — a FOREIGN leaf's
    *  tile resolves its home window's record from this map (name, status dot,
    *  code root, web tabs); a home absent from the map is dead. */
@@ -1174,7 +1176,7 @@ export function SurfaceLayout({
   // home window's map entry for a foreign leaf. A foreign home absent from
   // the map is dead — dead leaves are pruned before render, so a null here is
   // only the transient between a kill and the next payload.
-  const windowRecordFor = (id: string): ViewWindow | null =>
+  const windowRecordFor = (id: string): TileWindow | null =>
     id === windowId ? win : (windowsById?.get(id) ?? null);
   // A foreign tty tile's session: its home window's owning session (the relay
   // stream's connection identity and the focus registration's session half).
@@ -2831,36 +2833,35 @@ export function SurfaceLayout({
         const registersFocus =
           visible && (focusedKind === "tty" ? leafId === focusedId : primaryTty);
         return (
-          <div className="flex-1 min-h-0 py-0.5 px-1 flex flex-col">
-            <TerminalClient
-              sessionName={tileSessionFor(tileWinId)}
-              windowId={tileWinId}
-              server={server}
-              // A foreign tile's stream opens isolated (its home window's
-              // `_rk-iso-*` session) so it never fights the home tab's own
-              // attach; bare streams omit the flag. A POPOUT's stream
-              // isolates too (popoutTile): the popout keeps its window while
-              // the opener's session switches windows. Fixed per mount — a
-              // tile retargeting remounts (the leaf's home is in its React
-              // key).
-              isolate={foreign || popoutTile}
-              switchReceiptSource={primaryTty}
-              clearOnRide={clearOnWindowChange}
-              hidden={hidden}
-              wsRef={primaryTty ? wsRef : ttyWsRefFor(leafId)}
-              onSessionNotFound={primaryTty ? onSessionNotFound : undefined}
-              focusRef={primaryTty ? focusRef : undefined}
-              searchAddonRef={primaryTty ? searchAddonRef : undefined}
-              serializeAddonRef={primaryTty ? serializeAddonRef : undefined}
-              terminalRef={primaryTty ? ttyTerminalRef : undefined}
-              scrollLocked={scrollLocked}
-              registerFocus={registersFocus}
-              // Every tty mount feeds its TILE WINDOW's progress slot:
-              // duplicates of one window fold idempotently into it, and a
-              // foreign tty's progress renders on its own tile.
-              onProgressChange={(state, value) => handleTtyProgress(tileWinId, state, value)}
-            />
-          </div>
+          <TerminalFitTile
+            sessionName={tileSessionFor(tileWinId)}
+            windowId={tileWinId}
+            server={server}
+            pinnedWindow={windowRecordFor(tileWinId)}
+            // A foreign tile's stream opens isolated (its home window's
+            // `_rk-iso-*` session) so it never fights the home tab's own
+            // attach; bare streams omit the flag. A POPOUT's stream
+            // isolates too (popoutTile): the popout keeps its window while
+            // the opener's session switches windows. Fixed per mount — a
+            // tile retargeting remounts (the leaf's home is in its React
+            // key).
+            isolate={foreign || popoutTile}
+            switchReceiptSource={primaryTty}
+            clearOnRide={clearOnWindowChange}
+            hidden={hidden}
+            wsRef={primaryTty ? wsRef : ttyWsRefFor(leafId)}
+            onSessionNotFound={primaryTty ? onSessionNotFound : undefined}
+            focusRef={primaryTty ? focusRef : undefined}
+            searchAddonRef={primaryTty ? searchAddonRef : undefined}
+            serializeAddonRef={primaryTty ? serializeAddonRef : undefined}
+            terminalRef={primaryTty ? ttyTerminalRef : undefined}
+            scrollLocked={scrollLocked}
+            registerFocus={registersFocus}
+            // Every tty mount feeds its TILE WINDOW's progress slot:
+            // duplicates of one window fold idempotently into it, and a
+            // foreign tty's progress renders on its own tile.
+            onProgressChange={(state, value) => handleTtyProgress(tileWinId, state, value)}
+          />
         );
       }
       case "web":

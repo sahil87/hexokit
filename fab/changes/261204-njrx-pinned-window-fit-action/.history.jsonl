@@ -1,0 +1,7 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-04T03:23:21Z"}
+{"args":"Fit action for size-pinned tmux windows (tap, not automatic): detect window-level window-size manual in the window snapshot, show a one-row notice on the terminal tile when the pinned size differs from the view, and a Fit tap + palette action that removes the pin","cmd":"fab-new","event":"command","ts":"2026-12-04T03:23:21Z"}
+{"delta":"+0.0","event":"confidence","score":3.2,"trigger":"calc-score","ts":"2026-12-04T03:24:46Z"}
+{"delta":"+0.0","event":"confidence","score":3.2,"trigger":"calc-score","ts":"2026-12-04T03:24:55Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-04T03:33:27Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-04T03:33:38Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-04T04:26:13Z"}

@@ -217,6 +217,11 @@ export function setWindowOption(
   tmux(["set-option", "-w", "-t", windowId, option, value], opts);
 }
 
+/** Resize a window on the isolated rig. tmux sets window-size manual. */
+export function resizeWindow(windowId: string, width: number, height: number, opts: TmuxOptions = {}): void {
+  tmux(["resize-window", "-t", windowId, "-x", String(width), "-y", String(height)], opts);
+}
+
 /** Read a user option held at WINDOW scope (`-wvq`: empty when unset, exit 0
  *  either way — tmux exits 1 for an unknown WINDOW option only when the
  *  window id is bad, which mid-test callers should see). */

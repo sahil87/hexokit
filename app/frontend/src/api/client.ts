@@ -434,6 +434,18 @@ export async function moveWindowToSession(
   return res.json();
 }
 
+export async function fitWindow(
+  server: string,
+  windowId: string,
+): Promise<{ ok: boolean }> {
+  const res = await fetch(
+    withServer(`/api/windows/${encodeURIComponent(windowId)}/fit`, server),
+    { method: "POST" },
+  );
+  if (!res.ok) await throwOnError(res);
+  return res.json();
+}
+
 export async function renameWindow(
   server: string,
   windowId: string,

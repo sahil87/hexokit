@@ -159,6 +159,9 @@ export type ProjectSession = {
 /** A single tmux window within a session. */
 export type WindowInfo = {
   windowId: string;
+  width?: number;
+  height?: number;
+  sizePinned?: boolean;
   index: number;
   name: string;
   worktreePath: string;
