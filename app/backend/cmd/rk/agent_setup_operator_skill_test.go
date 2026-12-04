@@ -25,7 +25,7 @@ func stubClaudeOnPath(t *testing.T, present bool) {
 func runOperatorSkill(t *testing.T, home string, uninstall bool, cons consent) (string, error) {
 	t.Helper()
 	var out bytes.Buffer
-	err := applyOperatorSkill(newSinkWriters(&out, &out), bufio.NewReader(strings.NewReader("")), home, uninstall, cons)
+	err := operatorPointer.apply(newSinkWriters(&out, &out), bufio.NewReader(strings.NewReader("")), home, uninstall, cons)
 	return out.String(), err
 }
 
@@ -36,19 +36,19 @@ func TestOperatorSkillInstallBothPlacements(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, claude := range []bool{false, true} {
-		path := operatorSkillPath(home, claude)
-		if got := readFileOrEmpty(t, path); got != operatorSkillContent(claude) {
-			t.Errorf("%s =\n%s\nwant\n%s", path, got, operatorSkillContent(claude))
+		path := operatorPointer.path(home, claude)
+		if got := readFileOrEmpty(t, path); got != operatorPointer.content(claude) {
+			t.Errorf("%s =\n%s\nwant\n%s", path, got, operatorPointer.content(claude))
 		}
 	}
-	if !strings.Contains(operatorSkillContent(true), "disable-model-invocation: true") {
+	if !strings.Contains(operatorPointer.content(true), "disable-model-invocation: true") {
 		t.Error("the claude copy must disable model invocation")
 	}
-	if strings.Contains(operatorSkillContent(false), "disable-model-invocation") {
+	if strings.Contains(operatorPointer.content(false), "disable-model-invocation") {
 		t.Error("the harness-neutral copy must keep to the portable frontmatter fields")
 	}
 	for _, claude := range []bool{false, true} {
-		c := operatorSkillContent(claude)
+		c := operatorPointer.content(claude)
 		if !strings.Contains(c, "name: operator\n") || !strings.Contains(c, "rk skill operator") || !strings.Contains(c, operatorSkillMarker) {
 			t.Errorf("skill content missing name, pointer, or marker:\n%s", c)
 		}
@@ -62,10 +62,10 @@ func TestOperatorSkillClaudeCopyGatedOnPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if readFileOrEmpty(t, operatorSkillPath(home, false)) == "" {
+	if readFileOrEmpty(t, operatorPointer.path(home, false)) == "" {
 		t.Error("the ~/.agents copy is unconditional")
 	}
-	if _, err := os.Stat(filepath.Dir(operatorSkillPath(home, true))); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Dir(operatorPointer.path(home, true))); !os.IsNotExist(err) {
 		t.Errorf("no claude skills dir may be created without claude on PATH (stat err %v)", err)
 	}
 	if !strings.Contains(out, "claude binary is not on PATH") {
@@ -96,8 +96,8 @@ func TestOperatorSkillDryRunWritesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, claude := range []bool{false, true} {
-		if _, err := os.Stat(operatorSkillPath(home, claude)); !os.IsNotExist(err) {
-			t.Errorf("dry run wrote %s (stat err %v)", operatorSkillPath(home, claude), err)
+		if _, err := os.Stat(operatorPointer.path(home, claude)); !os.IsNotExist(err) {
+			t.Errorf("dry run wrote %s (stat err %v)", operatorPointer.path(home, claude), err)
 		}
 	}
 	if !strings.Contains(out, "+++ proposed") {
@@ -118,7 +118,7 @@ func TestOperatorSkillNonInteractiveRefuses(t *testing.T) {
 func TestOperatorSkillForeignFileUntouched(t *testing.T) {
 	stubClaudeOnPath(t, false)
 	home := t.TempDir()
-	path := operatorSkillPath(home, false)
+	path := operatorPointer.path(home, false)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +144,7 @@ func TestOperatorSkillUninstall(t *testing.T) {
 	if _, err := runOperatorSkill(t, home, false, consent{yes: true}); err != nil {
 		t.Fatal(err)
 	}
-	extra := filepath.Join(filepath.Dir(operatorSkillPath(home, true)), "notes.md")
+	extra := filepath.Join(filepath.Dir(operatorPointer.path(home, true)), "notes.md")
 	if err := os.WriteFile(extra, []byte("mine"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -153,14 +153,53 @@ func TestOperatorSkillUninstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, claude := range []bool{false, true} {
-		if _, err := os.Stat(operatorSkillPath(home, claude)); !os.IsNotExist(err) {
-			t.Errorf("%s survived uninstall (stat err %v)", operatorSkillPath(home, claude), err)
+		if _, err := os.Stat(operatorPointer.path(home, claude)); !os.IsNotExist(err) {
+			t.Errorf("%s survived uninstall (stat err %v)", operatorPointer.path(home, claude), err)
 		}
 	}
-	if _, err := os.Stat(filepath.Dir(operatorSkillPath(home, false))); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Dir(operatorPointer.path(home, false))); !os.IsNotExist(err) {
 		t.Errorf("empty ~/.agents operator dir not pruned (stat err %v)", err)
 	}
 	if readFileOrEmpty(t, extra) != "mine" {
 		t.Error("a user file beside the claude SKILL.md was removed")
+	}
+}
+
+func TestOperatorSkillPreservesLinkedPlacement(t *testing.T) {
+	stubClaudeOnPath(t, false)
+	home := t.TempDir()
+	path := operatorPointer.path(home, false)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(home, "managed.md")
+	content := operatorPointer.content(false) + "local revision\n"
+	if err := os.WriteFile(target, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, path); err != nil {
+		t.Fatal(err)
+	}
+	for _, uninstall := range []bool{false, true} {
+		if _, err := runOperatorSkill(t, home, uninstall, consent{yes: true}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Readlink(path); err != nil {
+			t.Fatal(err)
+		}
+		if readFileOrEmpty(t, target) != content {
+			t.Fatal("changed the linked skill")
+		}
+	}
+}
+
+func TestOperatorSkillUninstallSkipsInaccessiblePlacement(t *testing.T) {
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, ".claude"), []byte("unused"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := runOperatorSkill(t, home, true, consent{yes: true})
+	if err != nil || !strings.Contains(out, "cannot inspect") {
+		t.Fatalf("output %q, error %v", out, err)
 	}
 }

@@ -194,7 +194,7 @@ The chat topic is the static page `docs/site/skill/operator.md` (exempt from the
 *Introduced by*: 261111-jsg9-operator-run-brief-chat-skill
 
 ### `/operator` is a placed pointer to the topic
-**Decision**: `rk agent setup` places a `/operator` SKILL.md whose body only says to run `rk skill operator` and follow it; `rk operator` types `/operator` when the harness's copy is rk-owned ([agent-state](/run-kit/agent-state.md), [cli](/run-kit/architecture/cli.md)).
+**Decision**: `rk agent setup` places a `/operator` SKILL.md whose body only says to run `rk skill operator` and follow it; `rk operator` types `/operator` when the harness's copy is rk-owned ([agent-state](/run-kit/agent-state.md), [cli](/run-kit/architecture/cli.md)). The same installer places the separate [coordinator](/run-kit/coordinator.md) pointer. Setup preserves linked placements and user-owned files.
 **Why**: The chat needs an invocation that does not depend on fab's `/fab-operator`, which is being deleted; a pointer adds a slash command without copying content that could go stale.
 **Rejected**: Placing the full skill content (the stale-copy problem the topic delivery avoids).
 *Introduced by*: PR #1143 (direct change, no fab intake)

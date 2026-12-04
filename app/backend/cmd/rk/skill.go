@@ -29,6 +29,15 @@ var skillBundle []byte
 //go:embed skill/change.md
 var skillChangeTopic []byte
 
+//go:embed skill/coordinator.md
+var skillCoordinatorTopic []byte
+
+//go:embed skill/coordinator-config.md
+var skillCoordinatorConfigTopic []byte
+
+//go:embed skill/coordinator-templates.md
+var skillCoordinatorTemplatesTopic []byte
+
 // skillCronTopic holds the `cron` topic page, canonical at
 // docs/site/skill/cron.md and synced into skill/cron.md alongside the core
 // bundle. Same embed + drift-guard mechanism as the display topic, same
@@ -91,6 +100,7 @@ var skillMuxTopic []byte
 //
 //go:embed skill/restore.md
 var skillRestoreTopic []byte
+
 // skillOperatorTopic holds the `operator` topic page, canonical at
 // docs/site/skill/operator.md and synced into skill/operator.md alongside the
 // core bundle. Same embed + drift-guard mechanism as the display topic, same
@@ -113,16 +123,19 @@ const tutorialTopicName = "tutorial"
 // here; an unknown topic fails fast (usage error naming the valid topics). Add a
 // row per topic page shipped.
 var skillTopics = map[string][]byte{
-	"change":          skillChangeTopic,
-	"code":            skillCodeTopic,
-	"cron":            skillCronTopic,
-	"display":         skillDisplayTopic,
-	"gui":             skillGuiTopic,
-	"messaging":       skillMessagingTopic,
-	"mux":             skillMuxTopic,
-	"restore":         skillRestoreTopic,
-	"operator":        skillOperatorTopic,
-	tutorialTopicName: skillTutorialTopic,
+	"change":                skillChangeTopic,
+	"code":                  skillCodeTopic,
+	"coordinator":           skillCoordinatorTopic,
+	"coordinator-config":    skillCoordinatorConfigTopic,
+	"coordinator-templates": skillCoordinatorTemplatesTopic,
+	"cron":                  skillCronTopic,
+	"display":               skillDisplayTopic,
+	"gui":                   skillGuiTopic,
+	"messaging":             skillMessagingTopic,
+	"mux":                   skillMuxTopic,
+	"restore":               skillRestoreTopic,
+	"operator":              skillOperatorTopic,
+	tutorialTopicName:       skillTutorialTopic,
 }
 
 // reservedTopicsName is the toolkit-standard reserved topic: `rk skill topics`
