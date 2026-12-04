@@ -17,3 +17,7 @@
 {"cmd":"fab-continue","event":"command","ts":"2026-12-04T19:14:54Z"}
 {"action":"end","cli":"codex","duration_s":1325,"effort":"xhigh","event":"dispatch","kind":"restart","model":"gpt-6.2-sol","run":"6584c59a","rung":"pane","stage":"apply","state":"done","ts":"2026-12-04T19:35:30Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-04T19:36:15Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"restart","model":"gpt-6.2-astra","run":"75ba602a","rung":"pane","stage":"review","ts":"2026-12-04T19:38:38Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-04T19:44:21Z"}
+{"event":"review","result":"passed","ts":"2026-12-04T19:44:21Z"}
+{"action":"end","cli":"codex","duration_s":326,"effort":"xhigh","event":"dispatch","kind":"restart","model":"gpt-6.2-astra","run":"75ba602a","rung":"pane","stage":"review","state":"done","ts":"2026-12-04T19:44:04Z"}

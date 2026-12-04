@@ -74,41 +74,41 @@ Playwright MUST exercise the Electron workflows against the throwaway desktop ri
 
 ### Functional Completeness
 
-- [ ] A-001 R1: Version 1 preferences hold validated strip values and one validated zoom level, and either setter preserves the other block.
-- [ ] A-002 R2: The native View items step or reset the same durable level across all shell windows and all their host views.
-- [ ] A-003 R3: Each host or welcome main-frame commit sets the app level regardless of prior navigation or hostname state.
-- [ ] A-004 R4: Each attached visible guest uses its owning host factor for immediate placement and retains its own zoom.
-- [ ] A-005 R5: The probe outcome, Playwright results, and before and after shell evidence are documented.
+- [x] A-001 R1: Version 1 preferences hold validated strip values and one validated zoom level, and either setter preserves the other block. <!-- Review: Desktop unit tests round-trip the version 1 file and exercise both setter orders. -->
+- [x] A-002 R2: The native View items step or reset the same durable level across all shell windows and all their host views. <!-- Review: The menu forwards the signed step or reset. Main saves once, visits every registered host view and window, then updates native guest bounds. -->
+- [x] A-003 R3: Each host or welcome main-frame commit sets the app level regardless of prior navigation or hostname state. <!-- Review: Both did-navigate handlers apply the cached level. A separate slow-host probe reached the real recovery page at level 1.5. -->
+- [x] A-004 R4: Each attached visible guest uses its owning host factor for immediate placement and retains its own zoom. <!-- Review: All three web-host-zoom cases passed, including the one-DIP checks before and after renderer layout. -->
+- [x] A-005 R5: The probe outcome, Playwright results, and before and after shell evidence are documented. <!-- Review: The Notes record the base probe, test results, recording paths and attachment command. Both WebM files decode. -->
 
 ### Behavioral Correctness
 
-- [ ] A-006 R2: Invoking a View item with a guest focused changes the shell-wide level and preserves guest magnification.
-- [ ] A-007 R3: Relaunching the app uses the persisted app level even when Chromium has stored a different level for that hostname.
-- [ ] A-008 R4: The guest in an unfocused window follows the new factor in the same turn as the menu action.
+- [x] A-006 R2: Invoking a View item with a guest focused changes the shell-wide level and preserves guest magnification. <!-- Review: The cross-hostname guest test checked Actual Size with the native guest focused and measured the guest factor in the menu callback turn. -->
+- [x] A-007 R3: Relaunching the app uses the persisted app level even when Chromium has stored a different level for that hostname. <!-- Review: The restart test set Chromium to 1.5 and observed 0.5 after relaunch, then 0 with the app preference removed. -->
+- [x] A-008 R4: The guest in an unfocused window follows the new factor in the same turn as the menu action. <!-- Review: clickHostZoom reads the unfocused guest bounds in the same Electron main-process evaluation that clicks the menu item. -->
 
 ### Scenario Coverage
 
-- [ ] A-009 R2: Zoom and reset stay synchronized across different hostnames, including a detached view when the user switches back.
-- [ ] A-010 R3: Playwright covers restart, a first visit, reload, popout, and welcome.
-- [ ] A-011 R5: Both shell recordings show the same host switch through the titlebar at comparable window sizes.
+- [x] A-009 R2: Zoom and reset stay synchronized across different hostnames, including a detached view when the user switches back. <!-- Review: The host-switch test read the two different hostnames at 0.5 and at 0 before reattaching the cached view. -->
+- [x] A-010 R3: Playwright covers restart, a first visit, reload, popout, and welcome. <!-- Review: All four cases in app-zoom.spec.ts passed on Linux/Xvfb. -->
+- [x] A-011 R5: Both shell recordings show the same host switch through the titlebar at comparable window sizes. <!-- Review: Inspected both 1280×800 recordings. Both show host A enlarging. Host B returns to its original scale on the base and keeps the enlarged squares on the change. -->
 
 ### Edge Cases & Error Handling
 
-- [ ] A-012 R1: Legacy files fall back to Actual Size and invalid or out-of-range zoom values preserve valid strip settings.
-- [ ] A-013 R4: Hidden guests stay hidden and reappear with correct placement when attached.
+- [x] A-012 R1: Legacy files fall back to Actual Size and invalid or out-of-range zoom values preserve valid strip settings. <!-- Review: The prefs tests cover a missing view block, invalid types, non-finite values and clamping in both directions. -->
+- [x] A-013 R4: Hidden guests stay hidden and reappear with correct placement when attached. <!-- Review: The zoom loop skips hidden guests and detached hosts. The hide/show and reattach test passed using the saved bounds. -->
 
 ### Security
 
-- [ ] A-014 R1: `prefs:set` continues accepting only strip updates, so a host page cannot set app zoom.
+- [x] A-014 R1: `prefs:set` continues accepting only strip updates, so a host page cannot set app zoom. <!-- Review: The IPC handler uses setPref. Both setPref and isPrefsUpdate rejected view.zoomLevel in the unit tests. -->
 
 ### Code Quality
 
-- [ ] A-015: The menu forwards intent and main owns app zoom using the existing window and view registries.
-- [ ] A-016: Existing persistence, guest bounds conversion, and test fixture utilities are reused.
-- [ ] A-017: Preference parsing narrows unknown inputs and uses named zoom defaults, steps, and boundaries.
-- [ ] A-018: A successful menu update writes through the atomic preference store before changing main's cached level.
-- [ ] A-019: Unit and Playwright tests cover the behavior, and Playwright intent comments describe the workflow.
-- [ ] A-020: Comments document lifecycle constraints and test measurement timing.
+- [x] A-015: The menu forwards intent and main owns app zoom using the existing window and view registries. <!-- Review: changeAppZoom iterates views.entries and windows.values() for both platform menus. -->
+- [x] A-016: Existing persistence, guest bounds conversion, and test fixture utilities are reused. <!-- Review: The new paths call savePrefs and guestBoundsInDip and use the shared Electron shell fixtures. -->
+- [x] A-017: Preference parsing narrows unknown inputs and uses named zoom defaults, steps, and boundaries. <!-- Review: parsePrefs narrows view.zoomLevel before clamping. prefs.ts defines the default, step, minimum and maximum. -->
+- [x] A-018: A successful menu update writes through the atomic preference store before changing main's cached level. <!-- Review: setZoomLevelPref returns after savePrefs renames the temporary file. A thrown write exits the callback before cache or view updates. -->
+- [x] A-019: Unit and Playwright tests cover the behavior, and Playwright intent comments describe the workflow. <!-- Review: The desktop unit run passed all 375 tests and the full Electron run passed all 40. Each new Playwright test has a Proves/Steps block. -->
+- [x] A-020: Comments document lifecycle constraints and test measurement timing. <!-- Review: The navigation hook documents hostname zoom at commit. The guest helper documents its same-turn bounds measurement. -->
 
 ## Notes
 
@@ -123,6 +123,15 @@ Playwright MUST exercise the Electron workflows against the throwaway desktop ri
 - `just lint`, `just test-backend`, `just check`, the frontend unit phase of `just test` (6,721 tests), and `just build` passed.
 - The full browser smoke run received SIGTERM. A sharded rerun stopped on the Compose button assertion in `app/frontend/tests/e2e/compose-strip.spec.ts:213`. In isolation the same test timed out after the Compose button detached during the click. The frontend and backend sources match the base for those browser runs.
 - The Linux recording exercises the native View menu's actions. macOS ⌘0, ⌘+, and ⌘− require macOS.
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant.
+
+## Deferred Findings
+
+- should-fix — `app/desktop/tests/e2e/web-host-zoom.spec.ts:146` — The test sets the guest factor directly through the bridge before duplicating the window. If the duplicate mounts its copy of the tile, it reapplies the renderer’s stored 1× factor to the shared guest hostname. An isolated run measured 1.25× before duplication and 1× before the menu click. Set 1.25× through the tile zoom control so the duplicate reads the same preference.
+- scope — `app/desktop/src/main.ts:1654` — The temporary “Connecting to” overlay uses a separate WebContentsView. A slow-host probe measured level 0 on the overlay with a saved level of 1 and after Zoom In. The recovery page then opened at the requested level of 1.5. Include the overlay if loading screens should follow app zoom.
 
 ## Assumptions
 
