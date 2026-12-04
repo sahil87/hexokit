@@ -598,7 +598,7 @@ Validation errors and gig refusals return `400 {"error": "<message>"}`. A refusa
 
 #### `GET /api/gig/presets`
 
-`{"installed": true, "presets": [{name, source, description?, extends?, default}], "machine_default": "<name>"|"", "roles": [{name, source, by, about}], "clis": [{name, source, description?, can: {run, effort?, resume, native}}], "warnings"?}` from `gig preset ls`, `gig role ls` and `gig clis` (`source` ∈ `shipped | user | repo`; roles `shipped | registered`, in gig's order). `{"installed": false}` (200) when gig is not on `PATH`.
+`{"installed": true, "presets": [{name, source, description?, extends?, default, builtin}], "machine_default": "<name>"|"", "roles": [{name, source, by, about}], "clis": [{name, source, description?, can: {run, effort?, resume, native}}], "warnings"?}` from `gig preset ls`, `gig role ls` and `gig clis` (`source` ∈ `shipped | user | repo`; roles `shipped | registered`, in gig's order). `builtin` marks the preset gig uses when no configuration or override selects a preset. `{"installed": false}` (200) when gig is not on `PATH`.
 
 #### `GET /api/gig/presets/show?name=<preset>`
 
@@ -606,7 +606,11 @@ Runs `gig preset show <preset> --json` once. Returns `{name, source, path?, defa
 
 #### `GET /api/gig/models`
 
-`{"models": [{cli, discovery?, from?, fetched_at?, models: [{id, label?, efforts?, default?, source?}]}], "warnings"?}` from gig's model cache (`gig models`, ~15 s timeout, never `--refresh`). Its own route so a slow discovery never delays the list.
+`{"models": [{cli, discovery?, from?, fetched_at?, models: [{id, label?, efforts?, default?, source?}]}], "warnings"?}` from `gig models --json --cached` under the ordinary 5 s timeout. gig serves fresh or stale cache entries and uses CLI definitions when it has no matching cache entry.
+
+#### `POST /api/gig/models/refresh`
+
+Runs `gig models --json --refresh` under a 15 s timeout. Returns the same document as the cached read, including gig's discovery warnings. When gig refuses the request, the usual gig error response carries its message.
 
 #### `POST /api/gig/presets/put`
 

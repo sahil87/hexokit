@@ -62,6 +62,7 @@ import {
   getGigPresets,
   showGigPreset,
   getGigModels,
+  refreshGigModels,
   putGigPreset,
   duplicateGigPreset,
   renameGigPreset,
@@ -1179,6 +1180,12 @@ describe("POST verb migration + /options contract", () => {
     const doc = { models: [{ cli: "claude", models: [{ id: "opus", label: "Opus", efforts: ["low"] }] }], warnings: ["w"] };
     mswServer.use(http.get("/api/gig/models", () => HttpResponse.json(doc)));
     expect(await getGigModels()).toEqual(doc);
+  });
+
+  it("refreshGigModels POSTs /api/gig/models/refresh and returns gig's warnings", async () => {
+    const doc = { models: [], warnings: ["codex: model discovery failed"] };
+    mswServer.use(http.post("/api/gig/models/refresh", () => HttpResponse.json(doc)));
+    expect(await refreshGigModels()).toEqual(doc);
   });
 
   it("the gig write functions POST their documented bodies and resolve to the write result", async () => {

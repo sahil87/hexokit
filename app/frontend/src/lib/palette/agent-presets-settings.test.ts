@@ -21,7 +21,7 @@ function build() {
 }
 
 describe("buildPresetSettingsActions", () => {
-  it("registers the six entries with the documented labels", () => {
+  it("registers the entries with the documented labels", () => {
     expect(build().actions.map((a) => a.label)).toEqual([
       "Settings: Agent presets",
       "Settings: New agent preset…",
@@ -29,6 +29,7 @@ describe("buildPresetSettingsActions", () => {
       "Settings: Duplicate agent preset…",
       "Settings: Rename agent preset…",
       "Settings: Delete agent preset…",
+      "Settings: Refresh agent models",
     ]);
   });
 
@@ -40,6 +41,12 @@ describe("buildPresetSettingsActions", () => {
       [SETTINGS_PLACES.agentPresets],
       [SETTINGS_PLACES.newAgentPreset],
     ]);
+  });
+
+  it("opens Agents with a one-shot model refresh intent", () => {
+    const { open, byId } = build();
+    byId("settings-refresh-agent-models").onSelect();
+    expect(open).toHaveBeenCalledWith(SETTINGS_PLACES.agents, { action: "refresh-models" });
   });
 
   it("Edit agent preset offers a named-address route for keyboard users", async () => {

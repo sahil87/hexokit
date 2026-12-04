@@ -1029,12 +1029,15 @@ func TestRiffAgentPresetWithoutAGigListSkipsTheCheck(t *testing.T) {
 
 // none is always accepted, even when gig lists no preset by that name.
 func TestRiffAgentPresetNoneIsAlwaysAccepted(t *testing.T) {
-	err, _, gigLog := agentPresetRiffRun(t, "none", []riff.GigPreset{{Name: "claude"}}, nil)
+	err, tmuxLog, gigLog := agentPresetRiffRun(t, "none", []riff.GigPreset{{Name: "claude"}}, nil)
 	if err != nil {
 		t.Fatalf("runRiff: %v", err)
 	}
-	if presets, _ := gigPresetArgs(t, gigLog); !reflect.DeepEqual(presets, []string{"claude"}) {
-		t.Errorf("gig --preset = %v, want none mapped to [claude]", presets)
+	if presets, _ := gigPresetArgs(t, gigLog); len(presets) != 0 {
+		t.Errorf("gig --preset = %v, want gig's own chain when no row is marked built-in", presets)
+	}
+	if data, _ := os.ReadFile(tmuxLog); !strings.Contains(string(data), "@rk_win_agent_preset none") {
+		t.Errorf("tmux log lacks the tab-option stamp:\n%s", data)
 	}
 }
 

@@ -131,7 +131,7 @@ func TestSpawn_AgentPresetHandoff(t *testing.T) {
 	}{
 		{"group option reaches gig but is not stamped", Options{}, "codex-review", ""},
 		{"explicit pick beats the option and is stamped", Options{AgentPreset: "claude-codex"}, "claude-codex", "claude-codex"},
-		{"explicit none is stamped and maps to claude for gig", Options{AgentPreset: "none"}, "claude", "none"},
+		{"explicit none is stamped and resolves to the built-in for gig", Options{AgentPreset: "none"}, "house", "none"},
 		{"resume resolves and stamps nothing", Options{ResumeSessionRef: ref, AgentPreset: "claude"}, "", ""},
 		{"fork resolves and stamps nothing", Options{ResumeSessionRef: ref, ForkProvider: "claude"}, "", ""},
 	}
@@ -140,7 +140,7 @@ func TestSpawn_AgentPresetHandoff(t *testing.T) {
 			dir := t.TempDir()
 			tmuxLog := filepath.Join(dir, "tmux.log")
 			testutil.WriteStub(t, dir, "tmux", stubTmuxLogAll(tmuxLog, 0))
-			gigLog := testutil.WriteGig(t, dir, testutil.GigStub{})
+			gigLog := testutil.WriteGig(t, dir, testutil.GigStub{PresetLs: testutil.GigPresetsWithBuiltin("house", "house")})
 			t.Setenv("PATH", dir)
 			t.Setenv("HOME", t.TempDir())
 			var calls int

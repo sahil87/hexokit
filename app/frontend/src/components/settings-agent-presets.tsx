@@ -2,15 +2,14 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   deleteGigPreset,
   duplicateGigPreset,
-  getGigModels,
   putGigPreset,
   renameGigPreset,
-  type GigModel,
   type GigPresetRow,
   type GigPresetDefinition,
   type GigPresetWrite,
   type ServerInfo,
 } from "@/api/client";
+import { AgentModels, useAgentModels } from "@/components/settings-agent-models";
 import { DeleteConfirm, NameForm } from "@/components/settings-agent-preset-forms";
 import { PresetEditor } from "@/components/settings-agent-preset-editor";
 import { SettingsSection, smallButtonClass, type GigDocument } from "@/components/settings-agents-shared";
@@ -41,25 +40,6 @@ export type RunOp = (op: () => Promise<GigPresetWrite>) => Promise<GigPresetWrit
 
 function presetTag(preset: GigPresetRow): string {
   return isEditablePresetRow(preset) ? "yours" : preset.source;
-}
-
-/** gig's models grouped by the CLI that offers them. Read once, never
- *  refreshed from here; an unreadable list leaves every model cell on its
- *  inherit / custom options. */
-function useModelsByCli(): ReadonlyMap<string, readonly GigModel[]> {
-  const [models, setModels] = useState<ReadonlyMap<string, readonly GigModel[]>>(() => new Map());
-  useEffect(() => {
-    let cancelled = false;
-    getGigModels()
-      .then((doc) => {
-        if (!cancelled) setModels(new Map(doc.models.map((entry) => [entry.cli, entry.models])));
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-  return models;
 }
 
 function PresetList({
@@ -147,7 +127,7 @@ export function PresetsSection({
   const sectionRef = useRef<HTMLElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
 
-  const modelsByCli = useModelsByCli();
+  const agentModels = useAgentModels();
   const presets = doc.presets;
   const place = serializeSettingsAddress(address);
   const requestedName = agentPresetName(address);
@@ -240,6 +220,7 @@ export function PresetsSection({
         </button>
       }
     >
+      <AgentModels {...agentModels} />
       {newFormOpen && (
         <div data-settings-anchor={settingsAnchorPath(SETTINGS_PLACES.newAgentPreset)}>
           <NameForm
@@ -300,7 +281,7 @@ export function PresetsSection({
               presets={presets}
               roles={doc.roles}
               clis={doc.clis}
-              modelsByCli={modelsByCli}
+              modelsByCli={agentModels.modelsByCli}
               initialDefinition={initialDefinition}
               usedBy={usedBy}
               write={(name, body) => runOp(() => putGigPreset(name, body))}

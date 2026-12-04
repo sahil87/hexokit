@@ -103,11 +103,21 @@ func (s *Server) handleShowGigPreset(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, def)
 }
 
-// handleGetGigModels returns gig's cached model discovery. It is its own read
-// so a slow discovery never delays the list.
+// handleGetGigModels returns gig's cached and definition model lists.
 // GET /api/gig/models
 func (s *Server) handleGetGigModels(w http.ResponseWriter, r *http.Request) {
 	doc, err := s.gigSettingsClient().Models(r.Context())
+	s.respondGigModels(w, doc, err)
+}
+
+// handleRefreshGigModels runs gig's model discovery, updating its cache.
+// POST /api/gig/models/refresh
+func (s *Server) handleRefreshGigModels(w http.ResponseWriter, r *http.Request) {
+	doc, err := s.gigSettingsClient().RefreshModels(r.Context())
+	s.respondGigModels(w, doc, err)
+}
+
+func (s *Server) respondGigModels(w http.ResponseWriter, doc *gigsettings.ModelsDocument, err error) {
 	if err != nil {
 		s.writeGigError(w, err)
 		return

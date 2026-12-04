@@ -220,11 +220,16 @@ func itoa(n int) string {
 }
 
 // GigPresets renders a `gig preset ls --json` document for the given preset
-// names, each shaped like gig's rows (`source` shipped, `default` false).
+// names with no row marked built-in.
 func GigPresets(names ...string) string {
+	return GigPresetsWithBuiltin("", names...)
+}
+
+// GigPresetsWithBuiltin marks the named row as gig's built-in preset.
+func GigPresetsWithBuiltin(builtin string, names ...string) string {
 	rows := make([]map[string]any, 0, len(names))
 	for _, n := range names {
-		rows = append(rows, map[string]any{"name": n, "source": "shipped", "description": n + " preset", "default": false})
+		rows = append(rows, map[string]any{"name": n, "source": "shipped", "description": n + " preset", "default": false, "builtin": n == builtin && builtin != ""})
 	}
 	out, _ := json.Marshal(map[string]any{"schema": 1, "result": rows})
 	return string(out)
@@ -257,6 +262,28 @@ func GigResult(result any, warnings ...string) string {
 	}
 	out, _ := json.Marshal(map[string]any{"schema": 1, "result": result, "warnings": warnings})
 	return string(out)
+}
+
+const GigModelsFetchedAt = "2026-12-03T08:00:00Z"
+const GigModelsWarning = "codex: model discovery failed: boom; using models cached at " + GigModelsFetchedAt
+
+func GigCachedModels() GigRule {
+	return GigRule{Match: "models --json --cached", Stdout: gigModels("claude", "cache")}
+}
+
+func GigRefreshedModels() GigRule {
+	return GigRule{Match: "models --json --refresh", Stdout: gigModels("codex", "stale-cache", GigModelsWarning)}
+}
+
+func GigFailedRefresh(message string) GigRule {
+	return GigRule{Match: "models --json --refresh", Stdout: GigRefusal("operational", message), Exit: 1}
+}
+
+func gigModels(cli, from string, warnings ...string) string {
+	return GigResult([]map[string]any{{
+		"cli": cli, "discovery": cli, "from": from, "fetched_at": GigModelsFetchedAt,
+		"models": []map[string]any{{"id": "opus", "label": "Opus", "efforts": []string{"low", "high"}, "default": true, "source": "discovered"}},
+	}}, warnings...)
 }
 
 // WriteGigScript writes a fake `gig` that records every call (argv, cwd,

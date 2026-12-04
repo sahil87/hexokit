@@ -47,8 +47,8 @@ export function SettingsDialogProvider({ children, onOpenRequest }: {
   }, [isOpen]);
 
   useLayoutEffect(() => {
-    discardPresetsIntentOutside(presetName);
-  }, [isOpen, presetName]);
+    discardPresetsIntentOutside(presetName, isOpen && address.tab === "agents");
+  }, [isOpen, address.tab, presetName]);
 
   useLayoutEffect(() => {
     if (isOpen) onOpenRequest?.();

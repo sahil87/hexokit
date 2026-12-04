@@ -1,11 +1,11 @@
 import type { PaletteAction } from "@/components/command-palette";
 import type { FabAgentPreset } from "@/api/client";
 import { isEditablePresetRow } from "@/lib/agent-presets-editor";
-import type { PresetsIntent } from "@/lib/agent-presets-intent";
+import type { AgentSettingsIntent } from "@/lib/agent-presets-intent";
 import { agentPresetAddress, SETTINGS_PLACES, type SettingsAddressInput } from "@/lib/settings-address";
 
 type NamedAction = "duplicate" | "rename" | "delete";
-type OpenPresetPlace = (address: SettingsAddressInput, intent?: PresetsIntent) => void;
+type OpenPresetPlace = (address: SettingsAddressInput, intent?: AgentSettingsIntent) => void;
 
 const NAMED: { action: NamedAction; label: string; placeholder: string; changeableOnly: boolean }[] = [
   { action: "duplicate", label: "Settings: Duplicate agent preset…", placeholder: "Choose the preset to duplicate", changeableOnly: false },
@@ -75,5 +75,10 @@ export function buildPresetSettingsActions({
       },
       onSelect: () => {},
     })),
+    {
+      id: "settings-refresh-agent-models",
+      label: "Settings: Refresh agent models",
+      onSelect: () => open(SETTINGS_PLACES.agents, { action: "refresh-models" }),
+    },
   ];
 }

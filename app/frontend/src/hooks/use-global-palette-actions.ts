@@ -231,9 +231,7 @@ export function useGlobalPaletteActions(): PaletteAction[] {
         : [],
     [openSettings, gigPresetsAvailable],
   );
-  // The Presets section's own controls: open Settings > Agents on the section
-  // (list, New form, or a named preset's Duplicate/Rename/Delete). Nothing here
-  // writes — the section's form or confirm does.
+  // Settings > Agents handles preset actions and the model refresh after navigation.
   const settingsPresetEntries: PaletteAction[] = useMemo(
     () =>
       buildPresetSettingsActions({

@@ -30,6 +30,8 @@ export type WindowPresetPost = { windowId: string; server: string | null; body: 
 export type GigStub = {
   ops: GigOp[];
   windowPosts: WindowPresetPost[];
+  modelsRequests: string[];
+  failNextRefresh: (message: string) => void;
   /** The machine default right now ("" when none). */
   machineDefault: () => string;
   /** A user preset's current stored definition, or undefined. */
@@ -104,8 +106,8 @@ const SHIPPED: Array<[string, StubGigPreset]> = [
 const MODELS: GigCliModels[] = [
   {
     cli: "claude",
-    discovery: "cli",
-    from: "discovered",
+    discovery: "claude",
+    from: "cache",
     models: [
       { id: "opus", label: "Opus", efforts: OFFERED.claude, default: false, source: "discovered" },
       { id: "sonnet", label: "Sonnet", efforts: OFFERED.claude, default: true, source: "discovered" },
@@ -113,18 +115,19 @@ const MODELS: GigCliModels[] = [
   },
   {
     cli: "codex",
-    discovery: "definition",
-    from: "definition",
+    discovery: "codex",
+    from: "stale-cache",
+    fetched_at: "2026-12-03T08:00:00Z",
     models: [
       { id: "gpt-6-astra", label: "GPT-6 Astra", efforts: OFFERED.codex, default: true, source: "definition" },
       { id: "gpt-5.6-sol", label: "GPT-5.6 Sol", efforts: OFFERED.codex, default: false, source: "definition" },
       { id: "gpt-5.6-luna", label: "GPT-5.6 Luna", efforts: ["low", "medium", "ultra"], default: false, source: "definition" },
     ],
   },
-  { cli: "agy", discovery: "definition", from: "definition", models: [{ id: "gemini-3.1-pro-high", label: "Gemini 3.1 Pro", default: true, source: "definition" }] },
+  { cli: "agy", discovery: "none", from: "definition", models: [{ id: "gemini-3.1-pro-high", label: "Gemini 3.1 Pro", default: true, source: "definition" }] },
   {
     cli: "kimi",
-    discovery: "definition",
+    discovery: "none",
     from: "definition",
     models: [
       { id: "kimi-3.1-pro", label: "Kimi 3.1 Pro", default: true, source: "definition" },
@@ -164,6 +167,11 @@ export async function stubGig(
   const roles = [...SHIPPED_ROLES, ...(opts.registeredRoles ?? [])];
   const ops: GigOp[] = [];
   const windowPosts: WindowPresetPost[] = [];
+  const modelsRequests: string[] = [];
+  let refreshError: string | undefined;
+  let models = MODELS.map((entry) => entry.from === "cache"
+    ? { ...entry, fetched_at: new Date().toISOString() }
+    : entry);
 
   const shipped = (name: string) => SHIPPED.find(([n]) => n === name)?.[1];
   const definition = (name: string): StubGigPreset | undefined => shipped(name) ?? user.get(name);
@@ -191,7 +199,7 @@ export async function stubGig(
   const effortsFor = ({ cli, model }: ReturnType<typeof resolve>) => {
     const fromCli = cliDef(cli)?.can.effort;
     if (!fromCli?.length) return [];
-    const fromModel = MODELS.find((entry) => entry.cli === cli)?.models.find((entry) => entry.id === model);
+    const fromModel = models.find((entry) => entry.cli === cli)?.models.find((entry) => entry.id === model);
     return [...new Set([...fromCli, ...(fromModel?.efforts ?? [])])];
   };
 
@@ -211,8 +219,8 @@ export async function stubGig(
   };
 
   const rows = () => [
-    ...SHIPPED.map(([name, p]) => ({ name, source: "shipped", description: p.description ?? "", ...(p.extends ? { extends: p.extends } : {}), default: machineDefault === name })),
-    ...[...user].map(([name, p]) => ({ name, source: "user", description: p.description ?? "", ...(p.extends ? { extends: p.extends } : {}), default: machineDefault === name })),
+    ...SHIPPED.map(([name, p]) => ({ name, source: "shipped", builtin: name === "claude", description: p.description ?? "", ...(p.extends ? { extends: p.extends } : {}), default: machineDefault === name })),
+    ...[...user].map(([name, p]) => ({ name, source: "user", builtin: false, description: p.description ?? "", ...(p.extends ? { extends: p.extends } : {}), default: machineDefault === name })),
   ];
 
   const listDocument = (warnings: string[] = []) => ({
@@ -279,10 +287,26 @@ export async function stubGig(
         }
         await route.fulfill({ json: presetDocument(name, preset) });
       } else if (path === "models") {
-        await route.fulfill({ json: { models: MODELS, warnings: [] } });
+        modelsRequests.push("GET");
+        await route.fulfill({ json: { models, warnings: [] } });
       } else {
         await route.fallback();
       }
+      return;
+    }
+
+    if (request.method() === "POST" && path === "models/refresh") {
+      modelsRequests.push("POST");
+      if (refreshError !== undefined) {
+        const message = refreshError;
+        refreshError = undefined;
+        await fail(route, 400, message);
+        return;
+      }
+      models = models.map((entry) => entry.cli === "codex"
+        ? { ...entry, from: "discovered", fetched_at: new Date().toISOString() }
+        : entry);
+      await route.fulfill({ json: { models, warnings: ["claude: model discovery failed: service unavailable; using cached models"] } });
       return;
     }
 
@@ -396,6 +420,8 @@ export async function stubGig(
   return {
     ops,
     windowPosts,
+    modelsRequests,
+    failNextRefresh: (message) => { refreshError = message; },
     machineDefault: () => machineDefault,
     userPreset: (name) => (user.has(name) ? structuredClone(user.get(name)) : undefined),
     refuseNextWrite: (message, field) => {

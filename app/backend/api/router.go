@@ -1244,6 +1244,7 @@ func (s *Server) buildRouter() chi.Router {
 	r.Get("/api/gig/presets", s.handleGetGigPresets)
 	r.Get("/api/gig/presets/show", s.handleShowGigPreset)
 	r.Get("/api/gig/models", s.handleGetGigModels)
+	r.Post("/api/gig/models/refresh", s.handleRefreshGigModels)
 	r.Post("/api/gig/presets/put", s.handlePutGigPreset)
 	r.Post("/api/gig/presets/duplicate", s.handleDuplicateGigPreset)
 	r.Post("/api/gig/presets/rename", s.handleRenameGigPreset)

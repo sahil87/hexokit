@@ -34,8 +34,9 @@ export const GIG_MODELS: GigModelsDocument = {
   models: [
     {
       cli: "claude",
-      discovery: "cli",
-      from: "discovered",
+      discovery: "claude",
+      from: "cache",
+      fetched_at: "2026-12-04T10:00:00Z",
       models: [
         { id: "claude-opus-5-5", label: "Opus 5.5", efforts: ["low", "high"], default: true, source: "discovered" },
         { id: "claude-sonnet-5-5", label: "Sonnet 5.5", efforts: ["low", "medium", "high"], source: "discovered" },
@@ -43,15 +44,16 @@ export const GIG_MODELS: GigModelsDocument = {
     },
     {
       cli: "codex",
-      discovery: "cli",
-      from: "discovered",
+      discovery: "codex",
+      from: "stale-cache",
+      fetched_at: "2026-12-03T08:00:00Z",
       models: [{ id: "gpt-5.6-sol", label: "GPT 5.6 Sol", efforts: ["high", "xhigh"], default: true, source: "discovered" }],
     },
     { cli: "kimi", from: "definition", models: [{ id: "kimi-3.1-pro", label: "Kimi 3.1 Pro", source: "definition" }] },
   ],
 };
 
-export const CLAUDE_ROW: GigPresetRow = { name: "claude", source: "shipped", description: "All roles on Claude", default: false };
+export const CLAUDE_ROW: GigPresetRow = { name: "claude", source: "shipped", description: "All roles on Claude", default: false, builtin: true };
 export const CLAUDE_CODEX_ROW: GigPresetRow = {
   name: "claude-codex",
   source: "shipped",
