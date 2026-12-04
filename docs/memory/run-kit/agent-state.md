@@ -1,5 +1,5 @@
 ---
-description: "Agent lifecycle and session identity: the three-state tmux convention, liveness reconciliation, window rollup and duration, seven-harness runtime registry, hook binary and installer. Covers Codex effective-reviewer and question projection, root ownership, bounded read-only runtime reconciliation, fallback limits, and unknown transition epochs."
+description: "Agent lifecycle, session identity and current context usage. Covers pane options, PID reconciliation, window rollup, hook installation, Codex reviewer and pending-question projections, and Codex and Claude context measurements in CLI JSON."
 type: memory
 ---
 # Agent-State Tier (`@rk_pane_agent_state`)
@@ -23,11 +23,11 @@ Agent status splits into two tiers with distinct owners:
   written by agent-harness hooks for **any** agent (Claude, codex, copilot,
   gemini, opencode, …) in **any** directory under **any** workflow.
 
-Per constitution **Principle X — Hooks Carry Only the Underivable**, hooks push
-only ephemeral in-flight lifecycle state; everything derivable (PR links,
-branches, worktrees) is derived server-side — which is why PR links use branch→PR
-derivation (see [architecture](/run-kit/architecture.md)
-§ Backend Libraries → `internal/prstatus`, § Branch→PR Derivation). (260705-dmex)
+Under constitution **Principle X — Hooks Carry Only the Underivable**, lifecycle
+hooks report transient state and the pane’s agent-session identity. Claude’s
+opt-in status-line callback supplies effective window metadata. Readers derive
+request usage from the provider’s transcript and derive branches, worktrees and
+PR links from their owning sources. See [architecture](/run-kit/architecture.md).
 
 ## The Convention
 
@@ -68,11 +68,11 @@ boot stamp exploits (see § Boot-Ready Signal).
 
 ## Backend Native Read (`internal/tmux`)
 
-`#{@rk_pane_agent_state}` is field 8 (0-indexed) of the **12-field** `paneFormat`
+`#{@rk_pane_agent_state}` is field 8 (0-indexed) of the **13-field** `paneFormat`
 `list-panes` format string (`window_id`, `pane_id`, `pane_index`,
 `pane_current_path`, `pane_current_command`, `pane_active`, `#{@rk_agent_state}`,
 `alternate_on`, `#{@rk_pane_agent_state}`, `#{@rk_pane_chat}`,
-`#{@rk_pane_agent_session}`, `pane_pid`) —
+`#{@rk_pane_agent_session}`, `pane_pid`, `#{@rk_pane_context_window}`) —
 **dual-read** with the retired unscoped name at field 6: `parsePanes` resolves
 `agentStateRaw` as field 8 when non-empty else field 6 (lines with fewer than 12
 fields are skipped). Field 11 (`pane_pid`) is the `rk mux panes` liveness-walk
@@ -124,6 +124,33 @@ partial trust); a tmux failure (e.g. a dead pane) is the error return. It backs
 the two first-party CLI readers of the convention: the **`rk mux send`
 agent-state gate** and the **`rk mux await` observer** (both in
 [agent-messaging](/run-kit/agent-messaging.md)).
+
+### Current context usage
+
+`rk mux panes --json` carries an optional `context_usage` object on a measured
+pane. In `rk status --json`, a session’s optional `context_usage` map uses pane
+IDs as keys with the same value. Each object carries `used_tokens`,
+`capacity_tokens`, `basis`, UTC RFC 3339 `observed_at`, and the provider-prefixed
+`agent_session`. Unknown readings are omitted. Human summaries and session
+window counts retain their existing format. (3zcc)
+
+Both CLI commands verify that the exact stamped agent PID belongs to the pane’s
+process tree. The executable must match the provider, and the measured request
+must fall after the process start second. An idle session retains its last verified
+reading with its original timestamp. A future timestamp, invalid counts, unverifiable process or expired
+lookup yields unknown. The telemetry listing shares a five-second budget and
+respects a shorter caller deadline. Readers inspect a bounded 1 MiB tail of a
+stable regular file. Telemetry has no daemon or durable cache.
+
+| Basis | Source and validity |
+|---|---|
+| `codex_last_request` | The provider resolver locates the matching root rollout. A 64 KiB header establishes session ownership. The latest advancing `token_count` supplies `last_token_usage.total_tokens` and `model_context_window`. The cumulative counter distinguishes fresh usage from a rate-limit replay. Turn starts, model changes, compaction and rollback invalidate the sample. A tail that starts mid-file needs two counter observations to prove advancement. |
+| `claude_current_input` | The owner’s status-line renderer can pipe its input to the silent `rk agent hook context --agent claude`. The ephemeral `@rk_pane_context_window` option carries model, capacity, callback time, session, PID and a SHA-256 digest of the four reported usage components. Empty current usage clears the hint. The latest primary assistant response must match the session, model and digest. Its timestamp dates the reading and its input, cache-creation and cache-read counts form the numerator. Repainting the status line cannot renew the response. |
+
+Other providers have unknown usage. The status-line callback leaves the
+owner’s renderer and the regular lifecycle hooks in control of their outputs.
+The [agent-state specification](../../specs/agent-state.md#current-context-usage)
+includes the opt-in command and wire contract.
 
 ### Codex waiting reconciliation
 

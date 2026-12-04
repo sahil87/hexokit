@@ -54,7 +54,8 @@ var muxPanesCmd = &cobra.Command{
 		"excluded; a pinned window lists once, via its home session. Substrate " +
 		"facts only — no change/stage fields. Under --json each row also carries " +
 		"has_agent: true/false for shell-foreground panes (a process-tree walk for " +
-		"a live agent), null otherwise.\n\n" +
+		"a live agent), null otherwise. An optional context_usage object reports a fresh " +
+		"current window for the pane's agent session.\n\n" +
 		"--json emits the machine-readable array, wrapped in the standard " +
 		"{\"ok\":true,\"result\":…} envelope. The server resolves via the " +
 		"family's -L/--server flag (default: your own server, from $TMUX).",
@@ -106,9 +107,9 @@ type muxPanesRow struct {
 	CWD                string  `json:"cwd"`
 	AgentState         *string `json:"agent_state"`
 	AgentStateDuration *string `json:"agent_state_duration"`
-	// HasAgent is last so the preceding key set stays byte-stable for
-	// consumers that decode a prefix of the row.
-	HasAgent *bool `json:"has_agent"`
+	// Optional observations follow the existing fields.
+	HasAgent     *bool             `json:"has_agent"`
+	ContextUsage *paneContextUsage `json:"context_usage,omitempty"`
 }
 
 // runMuxPanes is the testable core: resolve server → enumerate → render
@@ -124,7 +125,7 @@ func runMuxPanes(cmd *cobra.Command) error {
 	server := muxServer()
 	sink := newSink(cmd)
 
-	rows, err := collectMuxPanes(ctx, server, muxPanesNowFn().Unix())
+	rows, err := collectMuxPanesWith(ctx, server, muxPanesNowFn(), muxPanesWindowsFn, muxPanesJSONFlag)
 	if err != nil {
 		return err
 	}
@@ -158,15 +159,11 @@ func runMuxPanes(cmd *cobra.Command) error {
 	return w.Flush()
 }
 
-// collectMuxPanes is shared by the single-server panes query and the live
+// collectMuxPanesWith is shared by the single-server panes query and the live
 // inventory. Keep visibility, state reconciliation and lazy liveness identical.
 // A failure preserves rows already observed so an inventory can report partial
 // results without presenting an unread session as empty.
-func collectMuxPanes(ctx context.Context, server string, nowUnix int64) ([]muxPanesRow, error) {
-	return collectMuxPanesWith(ctx, server, nowUnix, muxPanesWindowsFn)
-}
-
-func collectMuxPanesWith(ctx context.Context, server string, nowUnix int64, windowsFn func(context.Context, string, string) ([]tmux.WindowInfo, error)) ([]muxPanesRow, error) {
+func collectMuxPanesWith(ctx context.Context, server string, now time.Time, windowsFn func(context.Context, string, string) ([]tmux.WindowInfo, error), includeContext bool) ([]muxPanesRow, error) {
 	rows := []muxPanesRow{}
 	sessionInfos, err := muxPanesSessionsFn(ctx, server)
 	if err != nil {
@@ -209,22 +206,12 @@ func collectMuxPanesWith(ctx context.Context, server string, nowUnix int64, wind
 					state := p.AgentState.String()
 					row.AgentState = &state
 					if p.AgentStateEpoch > 0 {
-						if d := tmux.FormatAgentDuration(nowUnix - p.AgentStateEpoch); d != "" {
+						if d := tmux.FormatAgentDuration(now.Unix() - p.AgentStateEpoch); d != "" {
 							row.AgentStateDuration = &d
 						}
 					}
 				}
-				// Liveness walk, lazily: only a shell foreground leaves the
-				// question open (a wrapper shell over a live agent, or the
-				// shell left behind by one that exited). PanePID 0 has no walk
-				// root; a discovery error leaves null — the consumer decides
-				// how to treat missing evidence, and one bad row never fails
-				// the enumeration.
-				if tmux.IsShellCommand(p.Command) && p.PanePID > 0 {
-					if _, has, err := paneHasAgent(ctx, p.PanePID, p.AgentPID); err == nil {
-						row.HasAgent = &has
-					}
-				}
+				row.HasAgent, row.ContextUsage = paneAgentObservations(ctx, p, now, tmux.IsShellCommand(p.Command), includeContext)
 				rows = append(rows, row)
 			}
 		}

@@ -1,6 +1,6 @@
 # Coordinator forms
 
-Copy one form per item to the private records directory. Replace angle brackets. Assign a new attempt on rework. Link the immutable brief, evidence and prior attempt by ID. Keep captures, transcripts, credentials and raw relay text containing secrets out of every field.
+Copy one form per item to the private records directory. Replace angle brackets. Assign a new attempt on rework. Link the immutable brief, evidence and prior attempt by ID. Keep capture and transcript contents, credentials and raw relay text containing secrets out of every field.
 
 ## Worker brief
 
@@ -12,7 +12,7 @@ At a permission, trust or login prompt, stop and wait for the owner.
 Do not push, publish or perform outward actions. Keep secrets and environment values out of all output.
 Stop and report repeated failure, a needed out-of-scope edit or lost credentials.
 Task / attempt / operation ID / generation:
-Worker / host / server / pane / agent session:
+Worker: <seat> session N / host / server / pane / agent session:
 Brief revision / base SHA / worktree:
 Goal and allowed paths:
 Out of scope / protected refs:
@@ -32,7 +32,7 @@ Do not push, publish or perform outward actions. Keep secrets and environment va
 Stop and report repeated failure, a needed out-of-scope edit or lost credentials.
 Task / attempt / operation ID / generation / round:
 Fetch from approved source / approved range:
-Reviewer / family / same-family fallback if needed:
+Reviewer: <seat> session N / family / same-family fallback if needed:
 Invariants, comparison and checks:
 Verdict: PASS | PASS WITH CONDITIONS | FAIL
 Must-fix first: file:line | finding | required correction
@@ -40,11 +40,23 @@ Condition | verification command or evidence | verifier | verified head SHA
 Write verdict with brief revision, both full SHAs, reviewer and evidence to:
 ```
 
+## Seat card
+
+```text
+Seat name / private card ID:
+Role / areas owned:
+Standing rules (grant references only):
+Lessons learned / known pitfalls:
+Session history (oldest first, outgoing session updates at every handover):
+<seat> session N | handover ID | handover path | archived transcript path
+```
+
 ## Handover
 
 ```text
-<last acknowledged task> → <quiesced> → <read-only verification> → <next step>
-In a fab project, run /fab-discuss first, then read this assignment.
+You are <seat>, continuing
+Seat card → latest handover → project context (/fab-discuss in fab) → restate next step
+Outgoing: <seat> session N / incoming: <seat> session N+1 / private card path:
 Refuse and acknowledge any generation below your highest acknowledged or operation ID already done. Return the prior result ID without repeating work.
 At a permission, trust or login prompt, stop and wait for the owner.
 Do not push, publish or perform outward actions. Keep secrets and environment values out of all output.
@@ -55,6 +67,8 @@ Measured done (proof links) / open (expected):
 Rules, grant references and deadlines / open questions / registered ledgers:
 Exact next step and success signal:
 Handover path / related files / journal entry:
+Transcript: <path>
+Owner-only archive beside these notes. Incoming agents leave the link unopened.
 Replacement restatement / discrepancies / first acknowledged step:
 ```
 
@@ -87,7 +101,7 @@ Read-only reconciliation / transfer acknowledgment / handback path:
 
 ```text
 <choice> ← <evidence> → <undo>
-Event / task / attempt / actor / time:
+Event / task / attempt / actor (<seat> session N) / time:
 What / why / alternative considered:
 Class / mode / grant reference if applicable / expires:
 Owner's exact nonsecret words and source, or autonomous decision:

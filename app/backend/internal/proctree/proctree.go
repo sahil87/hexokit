@@ -122,19 +122,20 @@ func parsePSCmdlines(out string) map[int]string {
 	return m
 }
 
-// markAgentPID reclassifies the tree node carrying the instrumented agent pid
-// as agent, regardless of comm — the @rk_agent_state instrumentation is
-// authoritative over the comm heuristic table.
-func markAgentPID(nodes []Node, pid int) {
+// FindPID returns the exact stamped process if it belongs to the discovered tree.
+func FindPID(nodes []Node, pid int) *Node {
 	if pid <= 0 {
-		return
+		return nil
 	}
 	for i := range nodes {
 		if nodes[i].PID == pid {
-			nodes[i].Classification = ClassAgent
+			return &nodes[i]
 		}
-		markAgentPID(nodes[i].Children, pid)
+		if child := FindPID(nodes[i].Children, pid); child != nil {
+			return child
+		}
 	}
+	return nil
 }
 
 // hasAgent reports whether any node in the tree is classified agent
@@ -159,6 +160,8 @@ func PaneHasAgentVia(ctx context.Context, discover DiscoverFunc, pid, agentPID i
 	if err != nil {
 		return nil, false, err
 	}
-	markAgentPID(tree, agentPID)
+	if agent := FindPID(tree, agentPID); agent != nil {
+		agent.Classification = ClassAgent
+	}
 	return tree, hasAgent(tree), nil
 }

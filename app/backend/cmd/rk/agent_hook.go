@@ -14,6 +14,7 @@ import (
 
 	"rk/internal/ports"
 	"rk/internal/tmux"
+	"rk/internal/transcript"
 
 	"github.com/spf13/cobra"
 )
@@ -65,8 +66,7 @@ const agentHookAncestorHops = 5
 // clears a stale waiting/active left in the pane by a previous agent. An
 // unparseable payload skips both writes: the idle write (fail-safe against the
 // mid-turn clobber) and the agent-session stamp (no session id can be decoded).
-// The three canonical agent states plus this token are the only tokens that
-// write anything; any other is a silent no-op.
+// The separate Claude status-line context token never writes lifecycle state.
 const agentHookStampToken = "stamp"
 
 // hookStdinReadLimit bounds the stdin JSON read (~1 MiB). The hook payload is a
@@ -98,7 +98,8 @@ func newAgentHookCmd(use string) *cobra.Command {
 			"carries only a thin wrapper and all logic lives in the binary, so hook " +
 			"behavior tracks `brew upgrade hexokit` with no settings changes or session " +
 			"restarts. It no-ops outside tmux and always exits 0 (a hook must never " +
-			"fail or block the agent).",
+			"fail or block the agent). Claude status-line scripts may pipe their JSON " +
+			"to rk agent hook context --agent claude to supply the effective context window.",
 		// Args is deliberately ArbitraryArgs (not ExactArgs(1)): cobra's arg-count
 		// validators run BEFORE RunE and return a non-zero error, which would exit the
 		// process non-zero — Claude Code reads a non-zero hook exit as a warning (and 2
@@ -176,6 +177,13 @@ func runAgentHook(parent context.Context, agent, token string) {
 	// on this). No pane → not inside a tmux pane → nothing to write.
 	pane := os.Getenv("TMUX_PANE")
 	if pane == "" {
+		return
+	}
+
+	if token == "context" && agent == "claude" {
+		ctx, cancel := context.WithTimeout(parent, agentHookCmdTimeout)
+		defer cancel()
+		writeClaudeWindowHint(ctx, pane)
 		return
 	}
 
@@ -278,6 +286,17 @@ type hookInput struct {
 	Prompt         string          `json:"prompt"`
 }
 
+type claudeStatusLine struct {
+	SessionID string `json:"session_id"`
+	Model     struct {
+		ID string `json:"id"`
+	} `json:"model"`
+	ContextWindow struct {
+		Capacity int64                  `json:"context_window_size"`
+		Usage    transcript.ClaudeInput `json:"current_usage"`
+	} `json:"context_window"`
+}
+
 // hookStdinFn is a package-level seam so runAgentHook can be tested with an
 // injected reader instead of the process's real stdin.
 var hookStdinFn = func() io.Reader { return os.Stdin }
@@ -297,25 +316,27 @@ func hookStdin() io.Reader { return hookStdinFn() }
 // Every failure path returns ok=false — never an error, preserving the
 // never-fail contract.
 func readHookInput(r io.Reader) (hookInput, bool) {
+	var in hookInput
+	ok := decodeHookInput(r, &in)
+	return in, ok
+}
+
+func decodeHookInput(r io.Reader, out any) bool {
 	if r == nil {
-		return hookInput{}, false
+		return false
 	}
 	// TTY guard: skip a terminal stdin outright (manual invocation).
 	if f, ok := r.(*os.File); ok {
 		info, err := f.Stat()
 		if err != nil {
-			return hookInput{}, false
+			return false
 		}
 		if info.Mode()&os.ModeCharDevice != 0 {
-			return hookInput{}, false
+			return false
 		}
 	}
 	dec := json.NewDecoder(io.LimitReader(r, hookStdinReadLimit))
-	var in hookInput
-	if err := dec.Decode(&in); err != nil {
-		return hookInput{}, false
-	}
-	return in, true
+	return dec.Decode(out) == nil
 }
 
 // isValidSessionID mirrors internal/tmux's agent-session-ref validation

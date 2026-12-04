@@ -5176,3 +5176,21 @@ func TestParseAgentStateToken(t *testing.T) {
 		}
 	}
 }
+
+func TestContextUsagePaneOption(t *testing.T) {
+	orig := agentProcessAlive
+	t.Cleanup(func() { agentProcessAlive = orig })
+	live := true
+	agentProcessAlive = func(pid int) bool { return live && pid == 123 }
+	const hint = `{"capacity":100}`
+	base := paneLineFull("@1", "%2", 0, "/tmp", "claude", 1, "", "", "0", "idle:1234:123", "claude:ref")
+	p := parsePanes([]string{base + listDelim + hint})["@1"][0]
+	if p.ContextWindowHint != hint {
+		t.Fatal("missing capacity option")
+	}
+	live = false
+	p = parsePanes([]string{base + listDelim + hint})["@1"][0]
+	if p.ContextWindowHint != "" {
+		t.Fatal("dead PID retained capacity")
+	}
+}

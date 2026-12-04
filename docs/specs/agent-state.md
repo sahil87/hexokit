@@ -58,6 +58,59 @@ pid — is wholly unknown; readers never partially trust it.
 
 ---
 
+## Current context usage
+
+`rk mux panes --json` may include a `context_usage` object on a pane. In
+`rk status --json` a session's optional `context_usage` map uses pane IDs as
+keys and the same object as its value. Existing lifecycle state and window
+counts retain their meanings.
+
+| Field | Meaning |
+|---|---|
+| `used_tokens` | Tokens in the latest measured model context |
+| `capacity_tokens` | Effective model window in tokens, reported by the harness |
+| `basis` | `codex_last_request` or `claude_current_input` |
+| `observed_at` | UTC RFC 3339 timestamp of the measured request |
+| `agent_session` | Provider-prefixed pane session identity |
+
+A measurement is a handover hint. Readers omit it for an unknown session,
+an unverified process tree, a missing or dead agent PID, a PID outside the
+pane’s process tree, a request predating the current process, a future
+timestamp, invalid counts, or an unsupported source. An idle session retains
+its verified last reading and original observation time regardless of age.
+A compaction, model switch or session replacement invalidates the old reading.
+An explicit handover remains available at any usage.
+
+- **Codex** uses the reconciled session's root rollout. The last request's
+  `last_token_usage.total_tokens` and `model_context_window` describe one
+  window. The cumulative counter only detects a repeated usage event, which
+  cannot renew the original observation. A new turn or compaction requires
+  fresh usage. Truncated or ambiguous data yields unknown.
+- **Claude Code** supplies the effective model and `context_window_size` on
+  [status-line stdin](https://code.claude.com/docs/en/statusline). To opt in,
+  run `rk agent setup` for lifecycle hooks and pass the status-line JSON to
+  `rk agent hook context --agent claude` from the owner's status-line command.
+  The hook emits no output. For an existing Bash renderer that already reads
+  stdin into `payload`, add the following line after that read and leave the
+  render code in place:
+
+  ```bash
+  printf '%s' "$payload" | rk agent hook context --agent claude 2>/dev/null || true
+  ```
+
+  The effective model, capacity, callback time, ownership and a digest of the
+  four reported usage counts are kept in
+  the ephemeral `@rk_pane_context_window` pane option. A null or empty current
+  usage clears the hint. Readers derive input, cache-read and cache-creation
+  tokens from the latest primary assistant response when its model and usage
+  digest match the callback. The response supplies its own timestamp. A repaint leaves the observation time unchanged.
+  Fixture tests cover the join. End-to-end agreement with a live opted-in Claude
+  status line has yet to be verified. Any mismatch yields unknown.
+- Other harnesses and Claude sessions without this opt-in have unknown usage.
+  No transcript content is returned, logged or copied to another store.
+
+---
+
 ## Writer Rules
 
 Hook commands that write the option MUST:

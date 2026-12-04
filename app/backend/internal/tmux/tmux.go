@@ -702,6 +702,9 @@ const (
 // LegacyAgentSessionOption until the follow-up removal change.
 const AgentSessionOption = "@rk_pane_agent_session"
 
+// ContextWindowOption supplies Claude's status-line capacity for CLI queries.
+const ContextWindowOption = "@rk_pane_context_window"
+
 // LegacyAgentSessionOption is the retired previous name of AgentSessionOption,
 // dual-read for the deprecation window and removed by the follow-up change.
 const LegacyAgentSessionOption = "@rk_pane_chat"
@@ -954,8 +957,9 @@ type PaneInfo struct {
 	// instrumented agent's pid that cross-checks the walk. Neither is a
 	// dashboard field: they exist so `rk mux panes` can walk lazily without a
 	// per-pane tmux round trip, and the /ws/state payload must not grow.
-	PanePID  int `json:"-"`
-	AgentPID int `json:"-"`
+	PanePID           int    `json:"-"`
+	AgentPID          int    `json:"-"`
+	ContextWindowHint string `json:"-"`
 	// CwdMissing is true when Cwd is non-empty but no longer exists on disk —
 	// e.g. a worktree that was deleted (archived) out from under a still-live
 	// tmux pane. tmux keeps reporting the stale path until the shell's cwd
@@ -1589,11 +1593,8 @@ func ListClients(ctx context.Context, server string) ([]ClientInfo, error) {
 }
 
 // parsePanes parses tmux list-panes output lines into a window-id→[]PaneInfo map.
-// Lines are 11-field tab-delimited: window_id, pane_id, pane_index, cwd,
-// command, is_active, @rk_agent_state, alternate_on, @rk_pane_agent_state,
-// @rk_pane_chat, @rk_pane_agent_session. Field 0 (window_id) is consumed for
-// grouping and not stored in PaneInfo. Lines with fewer than 11 fields are
-// silently skipped. Empty input returns nil.
+// paneFormat appends the optional context-window hint after the twelve
+// original fields. Older rows remain readable.
 //
 // The grouping key is the stable window ID (@N), NOT the window index: the
 // panes come from a separate list-panes call than the windows they are joined
@@ -1696,6 +1697,9 @@ func parsePanes(lines []string) map[string][]PaneInfo {
 			AgentProvider:   agentProvider,
 			AgentSessionRef: agentSessionRef,
 			AltScreen:       altScreen,
+		}
+		if len(parts) == 13 && agentProvider == "claude" && agentPID > 0 {
+			p.ContextWindowHint = parts[12]
 		}
 		byWindow[windowID] = append(byWindow[windowID], p)
 	}
@@ -2026,7 +2030,7 @@ func parseNoteValue(raw string) (string, int64) {
 // paneFormat is the list-panes format string: window_id, pane_id, pane_index,
 // pane_current_path, pane_current_command, pane_active, @rk_agent_state,
 // alternate_on, @rk_pane_agent_state, @rk_pane_chat, @rk_pane_agent_session,
-// pane_pid (12 fields). Each pair dual-reads a retired name under its
+// pane_pid, @rk_pane_context_window (13 fields). Each pair dual-reads a retired name under its
 // scope-named successor — agent-state: field 6 (unscoped, retired) under field
 // 8; agent-session: field 9 (@rk_pane_chat) under field 10 — new wins during
 // the deprecation window (the @rk_win_note dual-read precedent); the follow-up
@@ -2048,6 +2052,7 @@ var paneFormat = strings.Join([]string{
 	"#{" + LegacyAgentSessionOption + "}",
 	"#{" + AgentSessionOption + "}",
 	"#{pane_pid}",
+	"#{" + ContextWindowOption + "}",
 }, listDelim)
 
 // ListWindows returns windows for a given session on the specified server.

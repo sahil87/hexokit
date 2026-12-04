@@ -95,6 +95,9 @@ func TestCoordinatorConfigSchema(t *testing.T) {
 	}{
 		{"shipped example", fence("yaml"), true},
 		{"empty defaults", "{}", true},
+		{"named seat with areas", "workers: [{name: 'bench / α', role: builder, areas: [tests], machine: desk, target: work, agent: harness-a}]", true},
+		{"legacy seat", "workers: [{name: original, role: builder, machine: desk, target: work, agent: harness-a}]", true},
+		{"invalid seat areas", "workers: [{name: a, role: builder, areas: tests, machine: desk, target: work, agent: harness-a}]", false},
 		{"grant reference", "standing_oks: [review-push]", true},
 		{"inline grant", "standing_oks: [{action: push}]", false},
 		{"unknown mode", "autonomy: {default: unattended}", false},
@@ -188,7 +191,39 @@ func TestCoordinatorHardRules(t *testing.T) {
 			t.Errorf("missing explicit prohibition for %s", forbidden)
 		}
 	}
+	for _, policy := range []string{"temporary ask returns to a configured smart default", "minimum pane lines needed for a current indicator, transiently and read-only", "Never forward raw text to another model or write it to any record"} {
+		if !strings.Contains(page, policy) {
+			t.Errorf("missing owner policy %q", policy)
+		}
+	}
 	if !strings.Contains(page, "If a protected question times out in auto, the deputy parks it.") {
 		t.Error("the auto-mode timeout must park a protected question")
+	}
+}
+
+func TestCoordinatorHandoverArchive(t *testing.T) {
+	page, _, err := runSkill(t, "coordinator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, phrase := range []string{"Every handover or session switch", "rk skill restore", "full transcript file", "Never push them to a results branch, sync them, or feed them to another model automatically"} {
+		if !strings.Contains(page, phrase) {
+			t.Errorf("missing installed archive instruction %q", phrase)
+		}
+	}
+	forms, _, err := runSkill(t, "coordinator-templates")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, _ := strings.Cut(forms, "## Handover\n")
+	handover, _, _ := strings.Cut(rest, "\n## ")
+	if !strings.Contains(handover, "You are <seat>, continuing\nSeat card → latest handover → project context (/fab-discuss in fab)") {
+		t.Error("replacement brief must preserve seat continuity and project startup order")
+	}
+	if !strings.Contains(forms, "## Seat card") || !strings.Contains(forms, "<seat> session N | handover ID | handover path | archived transcript path") {
+		t.Error("missing chronological seat history in the seat card")
+	}
+	if !strings.Contains(handover, "\nTranscript: <path>\n") {
+		t.Error("missing archive link in the handover form")
 	}
 }
