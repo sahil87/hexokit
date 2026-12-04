@@ -627,16 +627,7 @@ written, and both sit double-quoted inside the single-quoted `sh -c` body. The
 brew daemon re-points the launcher at every `rk serve` start — see
 [daemon-lifecycle](/run-kit/daemon-lifecycle.md) § `rk serve` Wiring.
 
-This is still the **third-generation** form by marker (` agent hook `); the
-two-path shape adds a second invocation under the same family marker, so
-`isRkEntry` replaces single-path installs in place on the next `rk agent setup`
-re-run and `--uninstall` strips every generation. Installs written earlier
-carry the single-path third-generation form (or the second-generation
-`agent-hook` literal / first-generation inlined one-liner) and keep working
-unmodified through the permanent hidden alias and the wrapper's second path —
-they gain the launcher fallback only on the next re-run, plus an agent-session
-restart (harnesses snapshot hook config at session start; `rk doctor` notes the
-single-path shape). (260815-r2wp-agent-family)
+The single-path and two-path wrappers are both third-generation installer commands. Rerunning setup replaces recognized wrappers with the current generated form. Harnesses load the updated hooks at session start. (vxpj)
 
 The interpreter is absolute like both rk paths: hooks fire under the
 harness's environment, and a bare `sh` fails on sessions whose PATH lacks /bin.
@@ -703,25 +694,8 @@ takes). The serve-time re-point, which runs from the installed daemon, uses
   (the claude/codex/gemini targets). The agy `namedHooksDoc` variant merges into
   a document whose top level is named hooks: rk owns exactly the `run-kit` key,
   holding flat PreInvocation/Stop handler arrays. (nnqu)
-- **Idempotent**: for each touched event array it **first** strips every existing
-  rk-owned entry (once per event — an event may carry multiple rk hooks, e.g.
-  `Notification` maps to both `waiting` and `idle`), **then** appends the fresh
-  entries — so a re-run replaces in place and never duplicates.
-- rk-owned entries are identified by `isRkEntry`, which
-  matches **all three generations** of the command string: the LEGACY marker
-  `rkHookMarker` (**bound to `tmux.LegacyAgentStateOption`, `@rk_agent_state` — the
-  first-generation inlined one-liner carries the retired unscoped option name,
-  so the recogniser tracks the legacy constant**), the second-generation const
-  `rkHookMarkerAgentHook` (`" agent-hook "`, spaces included so it can't match an
-  unrelated token), and the third-generation `rkHookMarkerAgentHookFamily`
-  (`" agent hook "` — the family form the installer writes today). Matching all
-  three lets a re-run strip
-  old-generation entries and replace them **in place** (no duplication), and lets
-  `--uninstall` remove **every** generation. Non-rk hooks carry no marker and
-  are preserved untouched. (`260707-qfps`; third generation `260815-r2wp-agent-family`)
-- `--uninstall` runs `unmergeHooks`, removing exactly the rk-owned entries; an
-  event array that empties is deleted, and a `hooks` object that empties is
-  deleted.
+- For Claude, Codex and Gemini, setup matches individual handlers against complete installer commands. Recognized forms include the inline `tmux set-option` state write, the `agent-hook` delegate, and the single-path or two-path `agent hook` wrappers. Reading the legacy state option as a value in another command, or adding a shell operation to a wrapper, leaves that handler user-owned.
+- Setup removes managed handlers once per touched event, then appends the configured entries. Uninstall removes managed handlers from every event and prunes groups and containers that empty as a result. In mixed groups, user handlers retain their content and order, and the group's matcher and other fields survive. Dry runs preview the same merge. (vxpj)
 - **Consent context + confirm before write**: `applyAgentHooks` (the hooks step
   `applyAgentConfig` runs — see § Installer Structure) renders a **semantic
   per-entry summary** on the interactive and `--yes` paths (`renderHooksSummary`:
@@ -1136,9 +1110,7 @@ identity lands on the first PreInvocation `active` fire). (nnqu) The claude row:
   wrapper — the positional-token `state` parameter carries the
   `stamp` literal from `h.state = agentHookStampToken`, producing
   `/bin/sh -c '[ -n "$TMUX_PANE" ] || exit 0; "<launcher>" agent hook --agent claude stamp 2>/dev/null || "<stable>" agent hook --agent claude stamp 2>/dev/null || true'`.
-  The third-generation `isRkEntry` marker
-  (`" agent hook "`) matches it, so idempotent re-run replacement and
-  `--uninstall` need no marker changes.
+  Setup recognizes the complete stamp wrapper during reinstallation and removal.
 - **SessionStart's idle write is the boot-ready signal** (see § Boot-Ready
   Signal): `idle` is semantically true of a freshly started/resumed session, and
   the stamp lands within seconds of session start — **before any prompt is
@@ -1288,9 +1260,7 @@ runs its own diff-and-confirm through the shared `consent`/`authorizeWrite` seam
 so declining or no-op-ing one does not skip the others.
 **Why**: it mutates user-global state (`~/.claude/settings.json`, the shims dir,
 shell startup files) — the user chose "explicit feels honest" over agentdock's
-silent sync. A marker-keyed idempotent merge (JSON entries for hooks, a
-marker-delimited region for the PATH block) is the only way "update rk-owned
-content in place, never touch anything else" is satisfiable.
+silent sync. Matching complete nested JSON hook commands and delimiting owned PATH blocks preserve user additions across installation and removal.
 **Rejected**: silent background sync (surprising for a user-config mutation);
 per-project install (defeats the "any session anywhere" goal — the whole point is
 user-global registration).

@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,25 +32,27 @@ stage_metrics:
     intake: {started_at: "2026-12-04T23:18:23Z", driver: fab-new, iterations: 1, completed_at: "2026-12-04T23:18:54Z"}
     apply: {started_at: "2026-12-04T23:27:30Z", driver: fab-ff, iterations: 2, completed_at: "2026-12-04T23:30:54Z"}
     review: {started_at: "2026-12-04T23:30:54Z", driver: fab-ff, iterations: 2, completed_at: "2026-12-04T23:31:53Z"}
-    hydrate: {started_at: "2026-12-04T23:31:53Z", driver: fab-ff, iterations: 1}
+    hydrate: {started_at: "2026-12-04T23:31:53Z", driver: fab-ff, iterations: 1, completed_at: "2026-12-04T23:33:04Z"}
+    ship: {started_at: "2026-12-04T23:33:04Z", driver: fab-ff, iterations: 1}
 prs:
     - https://github.com/sahil87/hexokit/pull/1261
 base_branch: 261204-j9h0-coordinator-runtime
 change_type_source: explicit
 true_impact:
-    added: 960
-    deleted: 30
-    net: 930
+    added: 1082
+    deleted: 59
+    net: 1023
     excluding:
-        added: 790
-        deleted: 30
-        net: 760
+        added: 903
+        deleted: 59
+        net: 844
     tests:
-        added: 248
+        added: 296
         deleted: 1
-        net: 247
-    computed_at: "2026-12-04T23:30:54Z"
-    computed_at_stage: apply
+        net: 295
+    computed_at: "2026-12-04T23:33:04Z"
+    computed_at_stage: hydrate
+summary: Install attended coordinator starters, private records and seat cards while preserving user hooks in shared matcher groups.
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-04T23:31:53Z
+last_updated: 2026-12-04T23:33:04Z
