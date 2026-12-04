@@ -78,6 +78,8 @@ type mockTmuxOps struct {
 	renameWindowCalled            bool
 	renameWindowWindowID          string
 	renameWindowName              string
+	releaseSizePinWindowID        string
+	releaseSizePinServer          string
 	sendKeysCalled                bool
 	sendKeysWindowID              string
 	sendKeysKeys                  string
@@ -402,6 +404,11 @@ func (m *mockTmuxOps) RenameWindow(windowID, name, server string) error {
 	m.renameWindowCalled = true
 	m.renameWindowWindowID = windowID
 	m.renameWindowName = name
+	return m.err
+}
+func (m *mockTmuxOps) ReleaseWindowSizePin(_ context.Context, windowID, server string) error {
+	m.releaseSizePinWindowID = windowID
+	m.releaseSizePinServer = server
 	return m.err
 }
 func (m *mockTmuxOps) SendKeys(windowID, keys, server string) error {

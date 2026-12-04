@@ -2,6 +2,7 @@ package tmux
 
 import (
 	"context"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -131,6 +132,69 @@ func TestManagedConfSplitUnderNarrowerClientDoesNotWedge(t *testing.T) {
 	}
 	if got := timed("aggressive-resize", "show", "-gwv", "aggressive-resize"); got != "on" {
 		t.Errorf("aggressive-resize = %q, want on", got)
+	}
+}
+
+func TestReleaseWindowSizePinResizesAttachedWindow(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not on PATH")
+	}
+	sock := testSocketName("fit")
+	run := func(timeout time.Duration, args ...string) (string, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+		return tmuxExecRawServer(ctx, sock, args...)
+	}
+	mustRun := func(args ...string) {
+		t.Helper()
+		if _, err := run(5*time.Second, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustRun("-f", "/dev/null", "new-session", "-d", "-s", "fit", "sleep", "60")
+	t.Cleanup(func() { _, _ = run(5*time.Second, "kill-server") })
+	mustRun("set-option", "-g", "status", "on")
+	mustRun("set-option", "-gw", "window-size", "smallest")
+	mustRun("set-option", "-gw", "aggressive-resize", "on")
+	mustRun("resize-window", "-t", "=fit:", "-x", "200", "-y", "50")
+
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "tmux", "-L", sock, "attach-session", "-t", "=fit")
+	cmd.Env = append(os.Environ(), "TERM=xterm-256color")
+	client, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: 57, Rows: 43})
+	if err != nil {
+		t.Fatalf("start sized tmux client: %v", err)
+	}
+	defer func() {
+		_ = client.Close()
+		cancel()
+		_ = cmd.Wait()
+	}()
+	go func() { _, _ = io.Copy(io.Discard, client) }()
+	waitForClients(t, run, 1)
+
+	readWindow := func() WindowInfo {
+		t.Helper()
+		windows, err := ListWindowsStrict(ctx, "fit", sock)
+		if err != nil || len(windows) != 1 {
+			t.Fatalf("read window: %v (got %d windows)", err, len(windows))
+		}
+		return windows[0]
+	}
+	pinned := readWindow()
+	if pinned.Width != 200 || pinned.Height != 50 || !pinned.SizePinned {
+		t.Fatalf("size before Fit = %dx%d (pinned %v)", pinned.Width, pinned.Height, pinned.SizePinned)
+	}
+	for attempt := 1; attempt <= 2; attempt++ {
+		if err := ReleaseWindowSizePin(ctx, pinned.WindowID, sock); err != nil {
+			t.Fatalf("Fit attempt %d: %v", attempt, err)
+		}
+		got := readWindow()
+		if got.Width != 57 || got.Height != 42 || got.SizePinned {
+			t.Fatalf("size after Fit %d = %dx%d (pinned %v), want 57x42 unpinned",
+				attempt, got.Width, got.Height, got.SizePinned)
+		}
 	}
 }
 

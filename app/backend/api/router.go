@@ -72,6 +72,7 @@ type TmuxOps interface {
 	MoveWindow(windowID string, targetIndex int, server string) error
 	MoveWindowToSession(windowID, dstSession, server string) error
 	RenameWindow(windowID, name, server string) error
+	ReleaseWindowSizePin(ctx context.Context, windowID, server string) error
 	SendKeys(windowID, keys, server string) error
 	SendKeysToPane(ctx context.Context, paneID, server string, keys ...string) error
 	SelectWindowInSession(session, windowID, server string) error
@@ -569,6 +570,9 @@ func (p *prodTmuxOps) MoveWindowToSession(windowID, dstSession, server string) e
 }
 func (p *prodTmuxOps) RenameWindow(windowID, name, server string) error {
 	return tmux.RenameWindow(windowID, name, server)
+}
+func (p *prodTmuxOps) ReleaseWindowSizePin(ctx context.Context, windowID, server string) error {
+	return tmux.ReleaseWindowSizePin(ctx, windowID, server)
 }
 func (p *prodTmuxOps) SendKeys(windowID, keys, server string) error {
 	return tmux.SendKeys(windowID, keys, server)
@@ -1134,6 +1138,7 @@ func (s *Server) buildRouter() chi.Router {
 	r.Post("/api/windows/{windowId}/move", s.handleWindowMove)
 	r.Post("/api/windows/{windowId}/move-to-session", s.handleWindowMoveToSession)
 	r.Post("/api/windows/{windowId}/rename", s.handleWindowRename)
+	r.Post("/api/windows/{windowId}/fit", s.handleWindowFit)
 	r.Post("/api/windows/{windowId}/options", s.handleWindowOptions)
 	r.Post("/api/windows/{windowId}/agent-preset", s.handleWindowAgentPreset)
 	// Cross-tab layout verbs — a surface is live in one tab; moving it is a

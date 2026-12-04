@@ -1185,6 +1185,43 @@ func TestParseWindowsLegacyURLFallback(t *testing.T) {
 	})
 }
 
+func TestParseWindowsSize(t *testing.T) {
+	window := windowLineFull("1", "", "", "", "", "", "", "", "", "123:two\tpart\tnote", nil)
+	for _, tc := range []struct {
+		name          string
+		fields        []string
+		width, height int
+		pinned        bool
+	}{
+		{"pinned", []string{"200", "50", "manual"}, 200, 50, true},
+		{"inherited", []string{"57", "42", "smallest"}, 57, 42, false},
+		{"empty", []string{"", "", ""}, 0, 0, false},
+		{"invalid", []string{"n/a", "999999999999999999999", "unknown"}, 0, 0, false},
+		{"invalid at-prefixed width", []string{"@invalid", "42", "manual"}, 0, 42, true},
+		{"invalid width shaped like an ID", []string{"@17", "42", "manual"}, 0, 42, true},
+		{"legacy", nil, 0, 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			line := strings.Join(append(tc.fields, window), listDelim)
+			got := parseWindows([]string{line}, 1700000000)
+			if len(got) != 1 {
+				t.Fatalf("parsed %d windows, want 1", len(got))
+			}
+			w := got[0]
+			if w.WindowID != "@0" {
+				t.Errorf("window ID = %q, want @0", w.WindowID)
+			}
+			if w.Width != tc.width || w.Height != tc.height || w.SizePinned != tc.pinned {
+				t.Errorf("size = %dx%d (pinned %v), want %dx%d (pinned %v)",
+					w.Width, w.Height, w.SizePinned, tc.width, tc.height, tc.pinned)
+			}
+			if w.Note != "two\tpart\tnote" || w.NoteEpoch != 123 {
+				t.Errorf("note = %q at %d, want the full legacy note at 123", w.Note, w.NoteEpoch)
+			}
+		})
+	}
+}
+
 // windowLineFull builds a fully-populated ListWindows-format line: the given
 // web slots (up to MaxWebTabs, the rest empty) and every trailing field placed
 // explicitly — the parse-side mirror of the format builder, so a field-offset

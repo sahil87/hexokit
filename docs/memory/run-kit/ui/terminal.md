@@ -1,5 +1,5 @@
 ---
-description: "Terminal frontend: RelayMux singleton + TerminalClient port, hidden-page stream suspension, render-pause visibility shim (hidden prop), adaptive write batching + deferred reset/clear, byte-gated window-switch slide transition, xterm addons (search find, announced WebGL fallback) + the ⇩ export menu, Option-as-Meta handling, font size preference + bundling, device-split scrollback, unicode width handling, touch scroll, ctrl-wheel/pinch font-zoom gestures, coarse-pointer focus suppression."
+description: "Terminal frontend: RelayMux and TerminalClient, hidden-page stream suspension and render pause, adaptive write batching and deferred reset, window-switch slide transition, size-pin notice and Fit action, xterm search, WebGL fallback and export, Option as Meta, font size preference and bundling, device-specific scrollback, Unicode width, touch scroll, ctrl-wheel and pinch font zoom, and coarse-pointer focus suppression."
 type: memory
 ---
 # run-kit UI — Terminal Frontend
@@ -31,6 +31,14 @@ The browser opens no `/relay/{windowId}` WebSocket per pane. A **`RelayMux` sing
 **Non-4004 `closed` self-heal.** RelayMux re-opens only on a SOCKET drop, not a stream-level `closed`, so the client owns per-stream recovery: a `closed` with code 4004 prints `[session not found]` and fires `onSessionNotFound` (redirect); a non-4004 close (4001 attach-failed, 1000 PTY-EOF/graceful) prints `[reconnecting…]` and **probes exactly ONE fresh re-open of the current window** (bounded by a `probedReopen` flag). A genuinely gone window then 4004s the probe → redirect; a transient one re-attaches. A second non-4004 close prints `[disconnected]` and stops (no spin on a hard-failing window). This is a per-pane self-heal without a per-pane reconnect loop.
 
 **Tab budget.** The tab holds a fixed **2 WebSockets** (state + terminals) and zero SSE — the e2e connection guard (`connection-budget.spec.ts`) asserts exactly this. See `architecture.md` § Terminal Relay for the backend/protocol. (260716-qf3j)
+
+### Pinned window notice and Fit
+
+On desktop and mobile, `SurfaceLayout` renders the notice for each Terminal-route tty tile whose own window snapshot has `sizePinned: true` and positive `width` and `height`. A foreign tty tile reads and targets its home window. Every pinned window with known dimensions qualifies, including one whose size matches the viewer's grid. Board panes and the quake terminal mount `TerminalClient` directly and have no notice.
+
+The row reads `Pinned 200×50 · this view 57×43 · Fit`, using the window's dimensions and the xterm grid reported by `TerminalClient` from its existing relay resize paths. The view grid is informational. The `this view` clause appears once a grid is available. The row reserves space above xterm and places Fit at the right edge, clear of the centered mobile quake tongue. On a narrow tile, Fit keeps its space while the view text truncates first, the separator hides, and the pinned-size label truncates or hides as space runs out.
+
+Fit explicitly releases the tile window's local size pin. The button has the accessible name `Fit to viewers`. The tile button and the command palette share the request and show an error toast on failure. A tile click disables its own button until the request settles. A palette request leaves the tile button enabled, so a click can send a second POST. The endpoint is idempotent, so a duplicate is harmless. The sessions snapshot controls pin state and removes the notice when the window becomes unpinned. See [Fit API](/run-kit/api-and-sockets.md) and [palette actions](/run-kit/ui/keyboard-and-palette.md#command-palette-actions).
 
 ### Terminal Write Batching (Adaptive Flush + Deferred Reset)
 
@@ -250,6 +258,12 @@ Two effects in `terminal-client.tsx` register capture-phase listeners on the ter
 While locked the soft keyboard stays down while the SGR swipe-scroll above keeps working (`touchstart`/`touchmove` still fire normally). Fine-pointer devices see zero behavior change in any lock state (the per-event coarse check passes everything through). Unit coverage lives in `terminal-client.test.tsx` (suppression before child listeners while locked, unlocked-`contextmenu` suppression on coarse pointers, fine-pointer pass-through, unlocked-`mousedown` pass-through — the tap path, backstop blurs only `.xterm` targets); e2e coverage in `app/frontend/tests/e2e/touch-focus-gate.spec.ts` (an unlocked long-press/`contextmenu` does not focus the textarea while a plain tap does). (260816-lkzv) (ngec)
 
 ## Design Decisions
+
+### The window snapshot controls pinned notice visibility
+**Decision**: Show the notice for every snapshot with a pinned window and positive dimensions. Use the xterm grid only for the informational view label.
+**Why**: A matching grid still leaves the window pinned. Snapshot fields keep visibility stable through viewport and renderer changes.
+**Rejected**: Comparing the pin with a separate full-tile grid. Such a measurement can go stale across fractional display scaling, display-scale changes and renderer fallback. It can also make the notice flicker as the row changes the available terminal height.
+*Introduced by*: 261204-njrx-pinned-window-fit-action
 
 ### A hidden page holds no tmux attach client — release streams, don't tune sizing policy
 **Decision**: When a page is hidden past `HIDDEN_RELEASE_GRACE_MS` (60 s, immediate on `pagehide`/`freeze`), `RelayMux` closes every `/ws/terminals` stream server-side and transparently re-opens them on the `visible` transition; `/ws/state` stays connected.

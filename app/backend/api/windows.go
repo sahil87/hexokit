@@ -225,6 +225,24 @@ func (s *Server) handleWindowRename(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+func (s *Server) handleWindowFit(w http.ResponseWriter, r *http.Request) {
+	windowID, ok := parseWindowID(r)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "Invalid window ID")
+		return
+	}
+
+	server := serverFromRequest(r)
+	if err := s.tmux.ReleaseWindowSizePin(r.Context(), windowID, server); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	s.initSSEHub()
+	s.sseHub.wake(server)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
 // handleWindowSelect focuses a window by its stable ID. It resolves the owning
 // (non-ephemeral) session server-side and issues a session-scoped select
 // (select-window -t <session>:@N) rather than a bare select. A bare target is

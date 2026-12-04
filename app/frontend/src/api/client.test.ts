@@ -15,6 +15,7 @@ import {
   killSession,
   createWindow,
   killWindow,
+  fitWindow,
   renameWindow,
   sendToWindow,
   sendOperatorRequest,
@@ -302,6 +303,21 @@ describe("API client", () => {
     const result = await killWindow("server-B", "@3");
     expect(result.ok).toBe(true);
     expect(capturedUrl).toMatch(/\/api\/windows\/%403\/kill\?server=server-B$/);
+  });
+
+  it("fitWindow sends a bodyless POST to the encoded window on the selected server", async () => {
+    let capturedUrl = "";
+    let capturedBody: string | undefined;
+    mswServer.use(
+      http.post("/api/windows/:windowId/fit", async ({ request }) => {
+        capturedUrl = request.url;
+        capturedBody = await request.text();
+        return HttpResponse.json({ ok: true });
+      }),
+    );
+    await expect(fitWindow("server-B", "@3")).resolves.toEqual({ ok: true });
+    expect(capturedUrl).toMatch(/\/api\/windows\/%403\/fit\?server=server-B$/);
+    expect(capturedBody).toBe("");
   });
 
   it("renameWindow sends POST /api/windows/:windowId/rename with server query", async () => {

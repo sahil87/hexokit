@@ -62,6 +62,7 @@ import { isMacroActionId, type MacroAction } from "@/lib/macros";
 import { useKeybindings } from "@/hooks/use-keybindings";
 import { useKeybindingDispatch } from "@/hooks/use-keybinding-dispatch";
 import { useMacros } from "@/hooks/use-macros";
+import { buildFitWindowActions, requestWindowFit } from "@/components/pinned-window-fit";
 import { ChromeProvider, useChromeState, useChromeDispatch, SIDEBAR_WIDTH_BOUNDS } from "@/contexts/chrome-context";
 import { ZenProvider, useZenState, useZenDispatch, zenApplies } from "@/contexts/zen-context";
 import { FocusedTerminalProvider } from "@/contexts/focused-terminal-context";
@@ -3706,6 +3707,9 @@ function AppShell() {
               onSelect: () => setShowColorPicker("window"),
             },
             ...buildTabPickerActions(server, currentWindow.windowId),
+            ...buildFitWindowActions(currentWindow, (windowId) => {
+              void requestWindowFit(server, windowId, addToast);
+            }),
             // Operator mark/unmark pair (260813-ifya) — the manual fallback for
             // the `@rk_win_role=operator` window option: Mark is listed when the
             // current window is NOT the operator, Unmark when it IS. Both POST

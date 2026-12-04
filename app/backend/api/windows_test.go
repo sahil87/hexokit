@@ -1131,6 +1131,36 @@ func TestWindowRename(t *testing.T) {
 	}
 }
 
+func TestWindowFit(t *testing.T) {
+	for _, tc := range []struct {
+		name, id, calledID, body string
+		tmuxErr                  error
+		status                   int
+	}{
+		{"success", "%401", "@1", `{"ok":true}`, nil, http.StatusOK},
+		{"invalid ID", "1", "", `{"error":"Invalid window ID"}`, nil, http.StatusBadRequest},
+		{"tmux error", "@2", "@2", `{"error":"no such window"}`, errors.New("no such window"), http.StatusInternalServerError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops := &mockTmuxOps{err: tc.tmuxErr}
+			router := newTestRouter(&mockSessionFetcher{}, ops)
+			req := httptest.NewRequest(http.MethodPost, "/api/windows/"+tc.id+"/fit?server=other", nil)
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+
+			if rec.Code != tc.status || strings.TrimSpace(rec.Body.String()) != tc.body {
+				t.Errorf("response = %d %s, want %d %s", rec.Code, rec.Body, tc.status, tc.body)
+			}
+			if ops.releaseSizePinWindowID != tc.calledID {
+				t.Errorf("released window %q, want %q", ops.releaseSizePinWindowID, tc.calledID)
+			}
+			if tc.calledID != "" && ops.releaseSizePinServer != "other" {
+				t.Errorf("released on server %q, want other", ops.releaseSizePinServer)
+			}
+		})
+	}
+}
+
 func TestWindowRenameEmptyName(t *testing.T) {
 	router := newTestRouter(&mockSessionFetcher{}, &mockTmuxOps{})
 
