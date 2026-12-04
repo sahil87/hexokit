@@ -225,27 +225,40 @@ func (r runtime) issue(s *state, g Grant) (any, error) {
 }
 
 func (r runtime) live(s *state, g Grant, shift *Shift) error {
+	_, err := r.liveTime(s, g, shift)
+	return err
+}
+
+func (r runtime) liveTime(s *state, g Grant, shift *Shift) (time.Time, error) {
+	if _, err := r.liveConfig(s, g); err != nil {
+		return time.Time{}, err
+	}
+	return r.liveDeadline(s, g, shift)
+}
+
+func (r runtime) liveConfig(s *state, g Grant) ([]byte, error) {
 	if _, ok := s.revoked[g.ID]; ok {
-		return errors.New("grant revoked")
+		return nil, errors.New("grant revoked")
 	}
-	if err := r.eligible(g.Actor == deputyActor, g.Destination); err != nil {
-		return err
-	}
+	return r.eligible(g.Actor == deputyActor, g.Destination)
+}
+
+func (r runtime) liveDeadline(s *state, g Grant, shift *Shift) (time.Time, error) {
 	now, err := r.trustedTime(s)
 	if err != nil {
-		return err
+		return time.Time{}, err
 	}
 	end, err := deadline(g.Expires)
 	if err != nil || !now.Before(end) {
-		return errors.New("grant expired")
+		return time.Time{}, errors.New("grant expired")
 	}
 	if shift != nil {
 		stop, err := deadline(shift.Expires)
 		if err != nil || stop.After(end) || !now.Before(stop) {
-			return errors.New("shift expired or outside grant deadline")
+			return time.Time{}, errors.New("shift expired or outside grant deadline")
 		}
 	}
-	return nil
+	return now.UTC(), nil
 }
 
 func (r runtime) trustedTime(s *state) (time.Time, error) {
@@ -346,7 +359,11 @@ func (r runtime) work(s *state, x Operation, v verb) (any, error) {
 }
 
 func (r runtime) syncReminder(s *state) error {
-	if err := r.reminder(s.shift, s.closed.ID); err != nil {
+	shift := s.closedShift
+	if s.shift != nil {
+		shift = *s.shift
+	}
+	if err := r.reminder(shift, s.shift != nil); err != nil {
 		return fmt.Errorf("shift generation %d recorded; reminder reconciliation required: %w", s.gen, err)
 	}
 	if !s.reminderReady {
@@ -391,7 +408,7 @@ func (r runtime) view(s *state) any {
 	}
 	result["assignments"] = ops
 	priorities := map[string]priorityRecord{}
-	effective := "ask"
+	effective, policyMode := askMode, askMode
 	liveOps := make(map[string]assignment)
 	validGrants := make(map[string]bool)
 	for id, a := range ops {
@@ -417,14 +434,23 @@ func (r runtime) view(s *state) any {
 		if g.Decision.Operation != id {
 			continue
 		}
-		m, _, err := r.grantMode(s, g, now)
-		if err == nil && modeRank(m) > modeRank(effective) {
+		admission, err := r.decisionAdmission(s, g)
+		if err != nil {
+			continue
+		}
+		if modeRank(admission.mode) > modeRank(policyMode) {
+			policyMode = admission.mode
+		}
+		p, exists := s.priorities[id]
+		m := admission.available(p, exists)
+		if modeRank(m) > modeRank(effective) {
 			effective = m
 		}
 	}
-	result["mode"] = effective
+	result["policy_mode"] = string(policyMode)
+	result["mode"] = string(effective)
 	result["priorities"] = priorities
 	result["queue_order"] = orderedQueue(liveOps, priorities)
-	result["capabilities"] = map[string]bool{"smart": modeRank(effective) >= 1, "auto": effective == "auto", "deputy": s.shift != nil && parked == "", "automatic_retirement": false, "tier3_writes": false, "failover": false}
+	result["capabilities"] = map[string]bool{"smart": modeRank(effective) >= 1, "auto": effective == autoMode, "deputy": s.shift != nil && parked == "", "automatic_retirement": false, "tier3_writes": false, "failover": false}
 	return result
 }

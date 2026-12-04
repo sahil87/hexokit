@@ -73,7 +73,7 @@ func Execute(ctx context.Context, input io.Reader, schema *jsonschema.Resolved) 
 	if config.FindGitRoot(dir) != "" {
 		return nil, errors.New("private state inside a worktree")
 	}
-	return runtime{policy: p, dir: dir, uid: uid, clock: systemClock, eligible: func(deputy bool, seat string) error { return p.checkProject(schema, deputy, seat) }, reminder: p.reconcileReminder}.run(ctx, input)
+	return runtime{policy: p, dir: dir, uid: uid, clock: systemClock, eligible: func(deputy bool, seat string) ([]byte, error) { return p.checkProject(schema, deputy, seat) }, reminder: p.reconcileReminder}.run(ctx, input)
 }
 
 func (p Policy) validate(host string, uid int) error {
@@ -250,10 +250,10 @@ func (p Policy) readProjectConfig() ([]byte, error) {
 	return readLimited(f, inputLimit)
 }
 
-func (p Policy) checkProject(schema *jsonschema.Resolved, deputy bool, seat string) error {
+func (p Policy) checkProject(schema *jsonschema.Resolved, deputy bool, seat string) ([]byte, error) {
 	data, err := p.readProjectConfig()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var cfg struct {
 		Features struct{ Deputy bool }
@@ -267,39 +267,39 @@ func (p Policy) checkProject(schema *jsonschema.Resolved, deputy bool, seat stri
 	d := yaml.NewDecoder(bytes.NewReader(data))
 	var node yaml.Node
 	if err = d.Decode(&node); err != nil {
-		return err
+		return nil, err
 	}
 	var fields map[string]any
 	if err = node.Decode(&fields); err != nil {
-		return err
+		return nil, err
 	}
 	if err = schema.Validate(fields); err != nil {
-		return fmt.Errorf("invalid coordinator project configuration: %w", err)
+		return nil, fmt.Errorf("invalid coordinator project configuration: %w", err)
 	}
 	if err = node.Decode(&cfg); err != nil {
-		return err
+		return nil, err
 	}
 	if err = d.Decode(new(any)); !errors.Is(err, io.EOF) {
-		return errors.New("ambiguous project configuration")
+		return nil, errors.New("ambiguous project configuration")
 	}
 	m, ok := cfg.Machines[p.Machine]
 	if !ok || m.Reach != "local" || deputy && (!cfg.Features.Deputy || !m.AlwaysOn || m.Sleeps) {
-		return errors.New("project has not requested a deputy on this always-on local machine or machine is unresolved")
+		return nil, errors.New("project has not requested a deputy on this always-on local machine or machine is unresolved")
 	}
 	matches := 0
 	for _, w := range cfg.Workers {
 		if w.Name == seat {
 			machine, ok := cfg.Machines[w.Machine]
 			if !ok || (machine.Reach != "local" && machine.Reach != "ssh") {
-				return errors.New("worker machine unresolved")
+				return nil, errors.New("worker machine unresolved")
 			}
 			matches++
 		}
 	}
 	if matches != 1 {
-		return errors.New("project must identify exactly one destination seat")
+		return nil, errors.New("project must identify exactly one destination seat")
 	}
-	return nil
+	return data, nil
 }
 
 type runtime struct {
@@ -308,8 +308,8 @@ type runtime struct {
 	dir      string
 	uid      int
 	clock    func() (time.Time, error)
-	eligible func(bool, string) error
-	reminder func(*Shift, string) error
+	eligible func(bool, string) ([]byte, error)
+	reminder func(Shift, bool) error
 }
 
 func (r runtime) run(ctx context.Context, input io.Reader) (any, error) {

@@ -50,7 +50,7 @@ func TestProjectGateReadsLiveMachineAndSeat(t *testing.T) {
 		if err = os.WriteFile(path, []byte(tc.cfg), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err = p.checkProject(compiled, tc.deputy, "builder"); (err == nil) != tc.ok {
+		if _, err = p.checkProject(compiled, tc.deputy, "builder"); (err == nil) != tc.ok {
 			t.Fatalf("gate result %v for %s", err, tc.cfg)
 		}
 	}

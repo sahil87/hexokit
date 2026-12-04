@@ -126,6 +126,15 @@ func ensureCoordinator(ctx context.Context, server, dir, original string, intera
 	if !filepath.IsAbs(path) {
 		return r, "", "", errors.New("tmux did not identify its socket")
 	}
+	if interactive {
+		// Kickoff delivery addresses tmux by -L. A custom -S socket may share
+		// its basename with an unrelated server (and reuse the same pane IDs).
+		actual, actualErr := os.Stat(path)
+		named, namedErr := os.Stat(filepath.Join(tmux.SocketDir(), server))
+		if actualErr != nil || namedErr != nil || !tmux.IsSocketMode(actual.Mode()) || !os.SameFile(actual, named) {
+			return r, "", "", errors.New("coordinator requires a named tmux socket for kickoff; the current socket cannot be addressed by its server label")
+		}
+	}
 	// Both -L and interactive clients resolve this directory through the server.
 	// Closing our fd releases the lock even if the launcher dies mid-creation.
 	lock, err := os.Open(filepath.Dir(path))

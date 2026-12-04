@@ -5,7 +5,7 @@ owner grants one choice → dispatcher queues task → first / later → worker 
                                       └→ question → owner answer or eligible timed fallback
 ```
 
-The choice changes the order of unacknowledged assignments in the private queue. In `status`, read `queue_order` for live work, `priorities` for the recorded choices and reversals, and `capabilities` for the current scope. Follow the deployment steps in `rk skill coordinator`.
+The choice changes the order of unacknowledged assignments in the private queue. In `status`, read `queue_order` for live work, `priorities` for the recorded choices and reversals, and `policy_mode` for the current grant’s policy ceiling. The `mode` and `capabilities` fields reflect unresolved work. A fresh assignment can be ordered directly in smart. Auto becomes available for an existing question when both deadlines are reached on the original boot under live authority. A resolved or reversed question offers no further autonomous choice. Follow the deployment steps in `rk skill coordinator`.
 
 ## Owner opt-in
 

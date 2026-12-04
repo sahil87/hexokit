@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"testing"
 
 	"rk/internal/riff"
+	"rk/internal/tmux"
 )
 
 func TestCoordinatorConcurrentLaunchPreservesSeat(t *testing.T) {
@@ -108,5 +110,52 @@ func TestCoordinatorDoesNotInvokeLinkedOperatorPointer(t *testing.T) {
 	}
 	if id := findOperatorWindowID("@1\tcoordinator\toperator"); id != "" {
 		t.Fatal("renamed coordinator claimed as an operator")
+	}
+}
+
+func TestCoordinatorRejectsDistinctSocketWithSameServerLabel(t *testing.T) {
+	base, err := os.MkdirTemp("", "rk-sock-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(base) })
+	t.Setenv("TMUX_TMPDIR", base)
+	const server = "work"
+	named := filepath.Join(tmux.SocketDir(), server)
+	custom := filepath.Join(base, "other", server)
+	for _, path := range []string{named, custom} {
+		if err = os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		l, err := net.Listen("unix", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { l.Close() })
+	}
+	for _, socket := range []string{custom, named} {
+		lookups := 0
+		run := func(_ context.Context, args, _ []string) ([]byte, error) {
+			switch args[0] {
+			case "display-message":
+				return []byte(socket), nil
+			case "list-windows":
+				lookups++
+				return []byte("@1\tcoordinator\tcoordinator"), nil
+			case "switch-client":
+				return nil, nil
+			default:
+				t.Fatalf("unexpected creation/delivery on %s: %q", socket, args)
+				return nil, nil
+			}
+		}
+		r, pane, kickoff, err := ensureCoordinator(context.Background(), server, base, socket+",1,0", true, run)
+		if socket == custom {
+			if err == nil || lookups != 0 || r.Created || pane != "" || kickoff != "" {
+				t.Fatalf("custom socket admitted: %+v %v", r, err)
+			}
+		} else if err != nil || r.Window != "@1" || lookups != 1 {
+			t.Fatalf("named socket lookup: %+v %v", r, err)
+		}
 	}
 }

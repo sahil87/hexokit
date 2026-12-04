@@ -1,13 +1,17 @@
 package cron
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
+	"reflect"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
+	"rk/internal/filelock"
 	"rk/internal/fsatomic"
 )
 
@@ -97,6 +101,41 @@ func loadForMutate(dir, slug string) (path string, entries []Entry, err error) {
 	return path, entries, nil
 }
 
+// entryTransaction serializes entry-file read/modify/write across CLI, daemon
+// and coordinator processes. The directory inode is stable across atomic
+// entry-file replacements. The tick lock may enclose this transaction; no
+// transaction acquires the tick lock or waits for a delivery.
+type entryTransaction struct {
+	lock       *os.File
+	path, slug string
+	entries    []Entry
+}
+
+func openEntries(dir, slug string) (*entryTransaction, error) {
+	if !ValidSlug(slug) {
+		return nil, fmt.Errorf("invalid server slug %q", slug)
+	}
+	if err := EnsureDir(dir); err != nil {
+		return nil, err
+	}
+	lock, err := os.Open(dir)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err = filelock.Exclusive(ctx, lock); err != nil {
+		lock.Close()
+		return nil, fmt.Errorf("cron entries lock: %w", err)
+	}
+	path, entries, err := loadForMutate(dir, slug)
+	if err != nil {
+		lock.Close()
+		return nil, err
+	}
+	return &entryTransaction{lock: lock, path: path, slug: slug, entries: entries}, nil
+}
+
 // MaxEntriesPerServer caps one server's entry file — the cron-spam guard
 // against misbehaving creators. Add refuses past it; evaluation defensively
 // processes only the first cap-many entries of a (hand-edited) larger file.
@@ -137,13 +176,16 @@ func ValidateRespawnIntent(e Entry) error {
 // server's file). The entry's ID field is ignored; the assigned entry is
 // returned.
 func Add(dir, slug string, e Entry) (Entry, error) {
-	if err := EnsureDir(dir); err != nil {
-		return Entry{}, err
-	}
-	path, entries, err := loadForMutate(dir, slug)
+	tx, err := openEntries(dir, slug)
 	if err != nil {
 		return Entry{}, err
 	}
+	defer tx.lock.Close()
+	return tx.add(e)
+}
+
+func (tx *entryTransaction) add(e Entry) (Entry, error) {
+	path, slug, entries := tx.path, tx.slug, tx.entries
 	if len(entries) >= MaxEntriesPerServer {
 		return Entry{}, errEntryCap(slug)
 	}
@@ -177,10 +219,12 @@ func Add(dir, slug string, e Entry) (Entry, error) {
 
 // Remove deletes the entry with the given id. Returns false when absent.
 func Remove(dir, slug, id string) (bool, error) {
-	path, entries, err := loadForMutate(dir, slug)
+	tx, err := openEntries(dir, slug)
 	if err != nil {
 		return false, err
 	}
+	defer tx.lock.Close()
+	path, entries := tx.path, tx.entries
 	kept := entries[:0:0]
 	found := false
 	for _, e := range entries {
@@ -204,10 +248,12 @@ func Remove(dir, slug, id string) (bool, error) {
 // the error and leaves the file untouched. Returns (Entry{}, false, nil) when
 // absent (the Remove shape). Update writes no fields of its own.
 func Update(dir, slug, id string, apply func(*Entry)) (Entry, bool, error) {
-	path, entries, err := loadForMutate(dir, slug)
+	tx, err := openEntries(dir, slug)
 	if err != nil {
 		return Entry{}, false, err
 	}
+	defer tx.lock.Close()
+	path, entries := tx.path, tx.entries
 	for i, e := range entries {
 		if e.ID != id {
 			continue
@@ -237,10 +283,12 @@ func Update(dir, slug, id string, apply func(*Entry)) (Entry, bool, error) {
 
 // setFlag flips a bool field on the entry with the given id.
 func setFlag(dir, slug, id string, set func(*Entry)) (bool, error) {
-	path, entries, err := loadForMutate(dir, slug)
+	tx, err := openEntries(dir, slug)
 	if err != nil {
 		return false, err
 	}
+	defer tx.lock.Close()
+	path, entries := tx.path, tx.entries
 	for i := range entries {
 		if entries[i].ID == id {
 			set(&entries[i])
@@ -273,4 +321,41 @@ func SetMuteLease(dir, slug, id string, until int64) (bool, error) {
 // SetPinned pins/unpins the entry with the given id. Returns false when absent.
 func SetPinned(dir, slug, id string, pinned bool) (bool, error) {
 	return setFlag(dir, slug, id, func(e *Entry) { e.Pinned = pinned })
+}
+
+// ReconcileEntry ensures the sole managed entry has the specified intent, or
+// removes that exact intent. Match identifies the family of entries the caller
+// owns. A conflicting row parks the transaction without changing any entry.
+func ReconcileEntry(dir, slug string, expected Entry, present bool, match func(Entry) bool) error {
+	tx, err := openEntries(dir, slug)
+	if err != nil {
+		return err
+	}
+	defer tx.lock.Close()
+	found := -1
+	ids := make(map[string]bool, len(tx.entries))
+	for i, e := range tx.entries {
+		if err = e.validate(); err != nil || ids[e.ID] {
+			return errors.New("invalid or duplicate cron entry; reconcile local cron file")
+		}
+		ids[e.ID] = true
+		if !match(e) {
+			continue
+		}
+		// ID is allocated on insertion. CreatedBy.At anchors the first tick;
+		// reconciling an existing reminder must preserve its original anchor.
+		e.ID = expected.ID
+		e.CreatedBy.At = expected.CreatedBy.At
+		if found != -1 || !reflect.DeepEqual(e, expected) {
+			return errors.New("ambiguous or edited cron entry")
+		}
+		found = i
+	}
+	switch {
+	case present && found == -1:
+		_, err = tx.add(expected)
+	case !present && found != -1:
+		err = saveEntries(tx.path, append(tx.entries[:found], tx.entries[found+1:]...))
+	}
+	return err
 }

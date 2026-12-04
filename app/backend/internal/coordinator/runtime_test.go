@@ -32,7 +32,7 @@ func newRig(t *testing.T) *rig {
 		}
 	}
 	p := Policy{Isolated: true, Host: "dispatch", Repo: "/srv/project", Machine: "local", Server: "project", Owner: 11001, Deputy: 11002, Workers: map[string]int{"builder / α": 11003, "reviewer": 11004}, Service: os.Getuid()}
-	h.r = runtime{policy: p, dir: dir, clock: func() (time.Time, error) { return h.now, h.clockErr }, eligible: func(bool, string) error { return nil }, reminder: func(*Shift, string) error { return nil }}
+	h.r = runtime{policy: p, dir: dir, clock: func() (time.Time, error) { return h.now, h.clockErr }, eligible: func(bool, string) ([]byte, error) { return nil, nil }, reminder: func(Shift, bool) error { return nil }}
 	h.g = Grant{ID: "g", Actor: deputyActor, Action: assignAction, Repo: p.Repo, Destination: "builder / α", Revision: strings.Repeat("a", 40), Task: "task", Limits: Limits{MaxAssignments: 1}, Expires: h.now.Add(2 * time.Hour).Format(time.RFC3339)}
 	h.shift = Shift{ID: "shift", GrantID: "g", Generation: 1, Expires: h.now.Add(time.Hour).Format(time.RFC3339)}
 	h.op = Operation{ID: "op", Task: "task", Attempt: 1, GrantID: "g", Generation: 2, Repo: p.Repo, Destination: h.g.Destination, Revision: h.g.Revision}
@@ -201,24 +201,24 @@ func TestPendingReminderCrashRecovery(t *testing.T) {
 	h := newRig(t)
 	p := h.r.policy
 	h.must(t, p.Owner, issue, h.g)
-	h.r.reminder = func(*Shift, string) error { return errors.New("disk unavailable") }
+	h.r.reminder = func(Shift, bool) error { return errors.New("disk unavailable") }
 	h.denied(t, p.Owner, handoff, h.shift)
 	h.denied(t, p.Deputy, assign, h.op)
 	report := h.must(t, p.Owner, status, struct{}{}).(map[string]any)
 	if report["generation"] != uint64(2) || report["dispatcher"] != "parked" {
 		t.Fatal(report)
 	}
-	h.r.reminder = func(*Shift, string) error { return nil }
+	h.r.reminder = func(Shift, bool) error { return nil }
 	h.must(t, p.Owner, reconcile, struct{}{})
 	h.must(t, p.Deputy, assign, h.op)
-	h.r.reminder = func(*Shift, string) error { return errors.New("cron unavailable") }
+	h.r.reminder = func(Shift, bool) error { return errors.New("cron unavailable") }
 	h.denied(t, p.Owner, cancel, stopRequest{"shift", 2})
 	h.denied(t, p.Deputy, assign, h.op)
 	x := h.shift
 	x.Generation = 3
 	x.ID = "next"
 	h.denied(t, p.Owner, handoff, x)
-	h.r.reminder = func(*Shift, string) error { return nil }
+	h.r.reminder = func(Shift, bool) error { return nil }
 	h.must(t, p.Owner, cancel, stopRequest{"shift", 2})
 	h.must(t, p.Owner, handoff, x)
 }

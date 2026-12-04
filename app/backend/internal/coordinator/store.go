@@ -20,12 +20,13 @@ const (
 )
 
 type event struct {
-	ModeChange *temporaryMode  `json:"mode_change,omitempty"`
-	Priority   *priorityRecord `json:"priority,omitempty"`
-	Kind       verb            `json:"kind"`
-	Binding    string          `json:"binding"`
-	At         time.Time       `json:"at"`
-	UID        int             `json:"uid"`
+	TimeUncertain bool            `json:"time_uncertain,omitempty"`
+	ModeChange    *temporaryMode  `json:"mode_change,omitempty"`
+	Priority      *priorityRecord `json:"priority,omitempty"`
+	Kind          verb            `json:"kind"`
+	Binding       string          `json:"binding"`
+	At            time.Time       `json:"at"`
+	UID           int             `json:"uid"`
 	*Grant
 	Grantor   string       `json:"grantor,omitempty"`
 	GrantID   string       `json:"grant_id,omitempty"`
@@ -46,6 +47,7 @@ type state struct {
 	gen           uint64
 	shift         *Shift
 	closed        stopRequest
+	closedShift   Shift
 	usedShifts    map[string]bool
 	ops           map[string]assignment
 	usage         map[string]int
@@ -167,6 +169,7 @@ func (s *state) fold(e event, p Policy) error {
 			return errors.New("invalid shift closure")
 		}
 		s.gen++
+		s.closedShift = *s.shift
 		s.closed = *e.Close
 		s.shift = nil
 		s.reminderReady = false
@@ -214,36 +217,33 @@ func (r runtime) record(s *state, e event) error {
 		return err
 	}
 	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return err
+	}
 	e.UID, e.Binding = r.uid, r.policy.binding()
-	e.At, err = r.clock()
 	switch e.Kind {
 	case setMode:
-		if err != nil || e.At.IsZero() || e.At.Before(s.last) {
-			return errors.New("clock uncertain at mode change")
+		if e.At, err = r.trustedTime(s); err != nil {
+			return err
 		}
 	case choosePriority, openQuestion:
-		if err != nil || e.At.IsZero() || e.At.Before(s.last) {
-			return errors.New("clock uncertain at decision")
-		}
 		prior, exists := s.priorities[e.Priority.ID]
-		g, mode, wait, err := r.decisionAuthority(s, e.Priority.decisionRequest, e.At, e.Kind == choosePriority && exists && !e.Priority.Automatic)
+		a, err := r.decisionAuthority(s, e.Priority.decisionRequest, e.Kind == choosePriority && exists && !e.Priority.Automatic)
 		if err != nil {
 			return err
 		}
-		if e.Priority.Automatic {
-			until, err := deadline(g.Decision.Deadline)
-			b, bootErr := r.bootTime()
-			if err != nil || bootErr != nil || mode != "auto" || prior.Boot == "" || b.id != prior.Boot || b.ns < prior.ElapsedNS || time.Duration(b.ns-prior.ElapsedNS) < wait || e.At.Before(until) || e.Priority.Choice != g.Decision.Fallback {
-				return errors.New("timed default unavailable at commit")
-			}
+		e.At = a.at
+		if e.Priority.Automatic && (!a.fallbackReady(prior) || e.Priority.Choice != a.grant.Decision.Fallback) {
+			return errors.New("timed default unavailable at commit")
 		}
-		if mode != e.Priority.Mode {
+		if a.mode != e.Priority.Mode {
 			return errors.New("mode changed before commit")
 		}
-	case issue, assign, ack, handoff:
-		if err != nil || e.At.IsZero() || e.At.Before(s.last) {
-			return errors.New("clock uncertain at commit")
+		if e.Kind == openQuestion {
+			e.Priority.Boot, e.Priority.ElapsedNS = a.boot.id, a.boot.ns
 		}
+	case issue, assign, ack, handoff:
 		var g Grant
 		var shift *Shift
 		switch {
@@ -256,14 +256,15 @@ func (r runtime) record(s *state, e event) error {
 			g = s.grants[e.Shift.GrantID]
 			shift = e.Shift
 		}
-		if err = r.live(s, g, shift); err != nil {
+		if e.At, err = r.liveTime(s, g, shift); err != nil {
 			return err
 		}
 	default:
-		// Revocation and handback only reduce authority. A rolled-back clock
-		// may never lower the high-water mark or prevent either operation.
-		if e.At.Before(s.last) {
+		// A reducing event remains ordered at the last trusted instant when
+		// the current clock cannot attest its time, including a future jump.
+		if e.At, err = r.trustedTime(s); err != nil {
 			e.At = s.last
+			e.TimeUncertain = true
 		}
 	}
 	e.At = e.At.UTC()
@@ -275,10 +276,6 @@ func (r runtime) record(s *state, e event) error {
 		e.RevokedAt = e.At.Format(time.RFC3339Nano)
 	}
 	data, err := json.Marshal(e)
-	if err != nil {
-		return err
-	}
-	st, err := f.Stat()
 	if err != nil {
 		return err
 	}

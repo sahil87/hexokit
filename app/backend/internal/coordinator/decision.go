@@ -17,10 +17,10 @@ import (
 // DecisionGrant binds exactly one reversible private scheduling decision.
 // The digest is supplied by the owner when issuing the containing grant.
 type DecisionGrant struct {
-	Operation string `json:"operation"`
-	ConfigSHA string `json:"config_sha256"`
-	Fallback  string `json:"fallback,omitempty"`
-	Deadline  string `json:"deadline,omitempty"`
+	Operation string   `json:"operation"`
+	ConfigSHA string   `json:"config_sha256"`
+	Fallback  priority `json:"fallback,omitempty"`
+	Deadline  string   `json:"deadline,omitempty"`
 }
 
 func (d DecisionGrant) validate() error {
@@ -34,34 +34,50 @@ func (d DecisionGrant) validate() error {
 	if d.Fallback == "" && d.Deadline == "" {
 		return nil
 	}
-	if !priorityChoice(d.Fallback) {
+	if !d.Fallback.valid() {
 		return errors.New("auto fallback must be first or later")
 	}
 	_, err = deadline(d.Deadline)
 	return err
 }
 
-func priorityChoice(s string) bool { return s == "first" || s == "later" }
+type priority string
+
+const (
+	priorityFirst priority = "first"
+	priorityLater priority = "later"
+	useFallback   priority = "fallback"
+)
+
+func (p priority) valid() bool { return p == priorityFirst || p == priorityLater }
+
+type autonomyMode string
+
+const (
+	askMode   autonomyMode = "ask"
+	smartMode autonomyMode = "smart"
+	autoMode  autonomyMode = "auto"
+)
 
 type temporaryMode struct {
-	ID      string `json:"id"`
-	Mode    string `json:"mode"`
-	Expires string `json:"expires_at"`
+	ID      string       `json:"id"`
+	Mode    autonomyMode `json:"mode"`
+	Expires string       `json:"expires_at"`
 }
 
 type decisionRequest struct {
-	ID         string `json:"id"`
-	Generation uint64 `json:"generation"`
-	Choice     string `json:"choice,omitempty"`
+	ID         string   `json:"id"`
+	Generation uint64   `json:"generation"`
+	Choice     priority `json:"choice,omitempty"`
 }
 
 type priorityRecord struct {
 	decisionRequest
-	Mode      string `json:"mode"`
-	Boot      string `json:"boot,omitempty"`
-	ElapsedNS int64  `json:"elapsed_ns,omitempty"`
-	Automatic bool   `json:"automatic,omitempty"`
-	Undone    bool   `json:"undone,omitempty"`
+	Mode      autonomyMode `json:"mode"`
+	Boot      string       `json:"boot,omitempty"`
+	ElapsedNS int64        `json:"elapsed_ns,omitempty"`
+	Automatic bool         `json:"automatic,omitempty"`
+	Undone    bool         `json:"undone,omitempty"`
 }
 
 // A local monotonic observation survives process restarts on the same boot.
@@ -72,25 +88,27 @@ type bootObservation struct {
 }
 
 type modeConfig struct {
+	zone  *time.Location
+	wait  time.Duration
 	Owner struct {
 		Timezone string
 		Hours    string `yaml:"working_hours"`
 	}
 	Autonomy struct {
-		Default string
-		Night   string
+		Default autonomyMode
+		Night   autonomyMode
 		Timeout string `yaml:"auto_timeout"`
 	}
 	Features struct{ Smart, Auto bool }
 }
 
-func modeRank(s string) int {
+func modeRank(s autonomyMode) int {
 	switch s {
-	case "ask":
+	case askMode:
 		return 0
-	case "smart":
+	case smartMode:
 		return 1
-	case "auto":
+	case autoMode:
 		return 2
 	default:
 		return -1
@@ -99,12 +117,9 @@ func modeRank(s string) int {
 
 var hoursPattern = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]-([01][0-9]|2[0-3]):[0-5][0-9]$`)
 
-func (r runtime) decisionConfig(g Grant) (modeConfig, error) {
+func decisionConfig(g Grant, data []byte) (modeConfig, error) {
 	var cfg modeConfig
-	data, err := r.policy.readProjectConfig()
-	if err != nil {
-		return cfg, err
-	}
+	var err error
 	if fmt.Sprintf("%x", sha256.Sum256(data)) != g.Decision.ConfigSHA {
 		return cfg, errors.New("project configuration differs from the owner's decision grant")
 	}
@@ -112,10 +127,10 @@ func (r runtime) decisionConfig(g Grant) (modeConfig, error) {
 		return cfg, err
 	}
 	if cfg.Autonomy.Default == "" {
-		cfg.Autonomy.Default = "ask"
+		cfg.Autonomy.Default = askMode
 	}
 	if cfg.Autonomy.Night == "" {
-		cfg.Autonomy.Night = "ask"
+		cfg.Autonomy.Night = askMode
 	}
 	if cfg.Autonomy.Timeout == "" {
 		cfg.Autonomy.Timeout = "30m"
@@ -123,32 +138,32 @@ func (r runtime) decisionConfig(g Grant) (modeConfig, error) {
 	if modeRank(cfg.Autonomy.Default) < 0 || modeRank(cfg.Autonomy.Night) < 0 || !hoursPattern.MatchString(cfg.Owner.Hours) || cfg.Owner.Timezone == "" {
 		return cfg, errors.New("decision configuration requires valid modes, owner hours and timezone")
 	}
+	cfg.zone, err = time.LoadLocation(cfg.Owner.Timezone)
+	if err != nil || cfg.Owner.Timezone == "Local" {
+		return cfg, errors.New("unknown owner timezone")
+	}
+	cfg.wait, err = time.ParseDuration(cfg.Autonomy.Timeout)
+	if err != nil || cfg.wait <= 0 {
+		return cfg, errors.New("invalid auto timeout")
+	}
 	return cfg, nil
 }
 
-func (c modeConfig) effective(now time.Time, override *temporaryMode) (string, time.Duration, error) {
-	zone, err := time.LoadLocation(c.Owner.Timezone)
-	if err != nil || c.Owner.Timezone == "Local" {
-		return "ask", 0, errors.New("unknown owner timezone")
-	}
-	wait, err := time.ParseDuration(c.Autonomy.Timeout)
-	if err != nil || wait <= 0 {
-		return "ask", 0, errors.New("invalid auto timeout")
-	}
+func (c modeConfig) effective(now time.Time, override *temporaryMode) (autonomyMode, time.Duration, error) {
 	mode := c.Autonomy.Default
 	if override != nil {
 		until, err := deadline(override.Expires)
 		if err != nil {
-			return "ask", 0, err
+			return askMode, 0, err
 		}
 		if now.Before(until) {
 			mode = override.Mode
 		}
 	}
 	start, end, _ := strings.Cut(c.Owner.Hours, "-")
-	hhmm := now.In(zone).Format("15:04")
+	hhmm := now.In(c.zone).Format("15:04")
 	if start == end {
-		return "ask", 0, errors.New("ambiguous working hours")
+		return askMode, 0, errors.New("ambiguous working hours")
 	}
 	day := hhmm >= start && hhmm < end
 	if start > end {
@@ -158,12 +173,12 @@ func (c modeConfig) effective(now time.Time, override *temporaryMode) (string, t
 		mode = c.Autonomy.Night
 	}
 	if !c.Features.Smart {
-		mode = "ask"
+		mode = askMode
 	}
-	if mode == "auto" && !c.Features.Auto {
-		mode = "smart"
+	if mode == autoMode && !c.Features.Auto {
+		mode = smartMode
 	}
-	return mode, wait, nil
+	return mode, c.wait, nil
 }
 
 func (r runtime) setMode(s *state, raw json.RawMessage) (any, error) {
@@ -193,36 +208,74 @@ func (r runtime) setMode(s *state, raw json.RawMessage) (any, error) {
 
 // Require a live queued operation even for a retry. Naming a seat or decision
 // cannot transfer dispatch, create an assignment or authorize an outside effect.
-func (r runtime) decisionAuthority(s *state, x decisionRequest, now time.Time, ownerAnswer bool) (Grant, string, time.Duration, error) {
+func (r runtime) decisionAuthority(s *state, x decisionRequest, ownerAnswer bool) (decisionAdmission, error) {
 	a, ok := s.ops[x.ID]
 	if !ok || a.Acknowledged || x.Generation != s.gen || a.Generation != s.gen {
-		return Grant{}, "ask", 0, errors.New("decision needs an existing current-generation assignment")
+		return decisionAdmission{}, errors.New("decision needs an existing current-generation assignment")
 	}
 	g := s.grants[a.GrantID]
 	if g.Decision.Operation != x.ID {
-		return Grant{}, "ask", 0, errors.New("grant does not authorize this decision")
+		return decisionAdmission{}, errors.New("grant does not authorize this decision")
 	}
 	allowedDeputy := r.uid == r.policy.Deputy || ownerAnswer && r.uid == r.policy.Owner
 	if s.shift == nil && (r.uid != r.policy.Owner || g.Actor != ownerActor) || s.shift != nil && (!allowedDeputy || g.Actor != deputyActor || s.shift.GrantID != g.ID || !s.reminderReady) {
-		return Grant{}, "ask", 0, errors.New("caller is not the active dispatcher")
+		return decisionAdmission{}, errors.New("caller is not the active dispatcher")
 	}
-	if err := r.live(s, g, s.shift); err != nil {
-		return Grant{}, "ask", 0, err
-	}
-	m, wait, err := r.grantMode(s, g, now)
-	return g, m, wait, err
+	return r.decisionAdmission(s, g)
 }
 
-func (r runtime) grantMode(s *state, g Grant, now time.Time) (string, time.Duration, error) {
-	cfg, err := r.decisionConfig(g)
+type decisionAdmission struct {
+	grant Grant
+	at    time.Time
+	boot  bootObservation
+	mode  autonomyMode
+	wait  time.Duration
+}
+
+func (r runtime) decisionAdmission(s *state, g Grant) (decisionAdmission, error) {
+	data, err := r.liveConfig(s, g)
 	if err != nil {
-		return "ask", 0, err
+		return decisionAdmission{}, err
+	}
+	cfg, err := decisionConfig(g, data)
+	if err != nil {
+		return decisionAdmission{}, err
+	}
+	b, err := r.bootTime()
+	if err != nil || b.ns < 0 {
+		b = bootObservation{}
+	}
+	// Sample UTC after configuration, elapsed clock and live eligibility reads.
+	now, err := r.liveDeadline(s, g, s.shift)
+	if err != nil {
+		return decisionAdmission{}, err
 	}
 	mode, wait, err := cfg.effective(now, s.override)
-	if mode == "auto" && g.Decision.Fallback == "" {
-		mode = "smart"
+	if mode == autoMode && g.Decision.Fallback == "" {
+		mode = smartMode
 	}
-	return mode, wait, err
+	return decisionAdmission{g, now, b, mode, wait}, err
+}
+
+func (a decisionAdmission) fallbackReady(prior priorityRecord) bool {
+	end, err := deadline(a.grant.Decision.Deadline)
+	return a.mode == autoMode && err == nil && !a.at.Before(end) && prior.Boot != "" &&
+		a.boot.id == prior.Boot && a.boot.ns >= prior.ElapsedNS && time.Duration(a.boot.ns-prior.ElapsedNS) >= a.wait
+}
+
+func (a decisionAdmission) available(prior priorityRecord, exists bool) autonomyMode {
+	if exists {
+		if prior.Choice == "" && a.fallbackReady(prior) {
+			return autoMode
+		}
+		return askMode
+	}
+	// An unopened question can be parked or decided directly. A timed
+	// default becomes available only on an existing, eligible question.
+	if a.mode == autoMode {
+		return smartMode
+	}
+	return a.mode
 }
 
 func (r runtime) privateDecision(s *state, v verb, raw json.RawMessage) (any, error) {
@@ -242,15 +295,11 @@ func (r runtime) privateDecision(s *state, v verb, raw json.RawMessage) (any, er
 		}
 		return s.priorities[x.ID], nil
 	}
-	now, err := r.trustedTime(s)
+	a, err := r.decisionAuthority(s, x, v == choosePriority && exists && x.Choice.valid())
 	if err != nil {
 		return nil, err
 	}
-	g, mode, wait, err := r.decisionAuthority(s, x, now, v == choosePriority && exists && priorityChoice(x.Choice))
-	if err != nil {
-		return nil, err
-	}
-	rec := priorityRecord{decisionRequest: x, Mode: mode}
+	rec := priorityRecord{decisionRequest: x, Mode: a.mode}
 	if v == openQuestion {
 		if x.Choice != "" {
 			return nil, errors.New("opening a question does not select an answer")
@@ -259,25 +308,21 @@ func (r runtime) privateDecision(s *state, v verb, raw json.RawMessage) (any, er
 			return prior, nil
 		}
 		// A question can always be parked, even without an elapsed clock.
-		if b, err := r.bootTime(); err == nil {
-			rec.Boot, rec.ElapsedNS = b.id, b.ns
-		}
+		rec.Boot, rec.ElapsedNS = a.boot.id, a.boot.ns
 	} else {
 		if prior.Undone {
 			return nil, errors.New("owner reversed this decision")
 		}
-		if x.Choice == "fallback" {
-			if mode != "auto" || !exists || !priorityChoice(g.Decision.Fallback) {
+		if x.Choice == useFallback {
+			if a.mode != autoMode || !exists || !a.grant.Decision.Fallback.valid() {
 				return nil, errors.New("fallback requires auto and an owner-eligible open question")
 			}
-			at, err := deadline(g.Decision.Deadline)
-			b, bootErr := r.bootTime()
-			if err != nil || bootErr != nil || now.Before(at) || prior.Boot == "" || b.id != prior.Boot || b.ns < prior.ElapsedNS || time.Duration(b.ns-prior.ElapsedNS) < wait {
+			if !a.fallbackReady(prior) {
 				return nil, errors.New("fallback deadline or elapsed timeout not reached on this boot")
 			}
-			rec.Choice = g.Decision.Fallback
+			rec.Choice = a.grant.Decision.Fallback
 			rec.Automatic = true
-		} else if !priorityChoice(x.Choice) || mode == "ask" && r.uid != r.policy.Owner || exists && prior.Choice == "" && r.uid != r.policy.Owner {
+		} else if !x.Choice.valid() || a.mode == askMode && r.uid != r.policy.Owner || exists && prior.Choice == "" && r.uid != r.policy.Owner {
 			return nil, errors.New("a parked question needs the owner or its eligible timed fallback")
 		}
 		if exists && prior.Choice != "" {
@@ -322,7 +367,7 @@ func (s *state) foldPriority(e event, p Policy) error {
 	if s.gen != rec.Generation || modeRank(rec.Mode) < 0 || (s.shift == nil && e.UID != p.Owner) || (s.shift != nil && (e.UID != p.Deputy && !(e.Kind == choosePriority && exists && old.Choice == "" && e.UID == p.Owner) || !s.reminderReady || s.shift.GrantID != op.GrantID)) {
 		return errors.New("invalid decision generation or dispatcher")
 	}
-	if e.Kind == openQuestion && (exists || rec.Choice != "") || e.Kind == choosePriority && (old.Choice != "" || !priorityChoice(rec.Choice)) {
+	if e.Kind == openQuestion && (exists || rec.Choice != "") || e.Kind == choosePriority && (old.Choice != "" || !rec.Choice.valid()) {
 		return errors.New("invalid scheduling decision")
 	}
 	s.priorities[rec.ID] = *rec
@@ -339,10 +384,10 @@ func orderedQueue(ops map[string]assignment, priorities map[string]priorityRecor
 	}
 	rank := func(id string) int {
 		p := priorities[id]
-		if !p.Undone && p.Choice == "first" {
+		if !p.Undone && p.Choice == priorityFirst {
 			return -1
 		}
-		if !p.Undone && p.Choice == "later" {
+		if !p.Undone && p.Choice == priorityLater {
 			return 1
 		}
 		return 0
