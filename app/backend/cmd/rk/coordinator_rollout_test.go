@@ -78,8 +78,12 @@ func TestCoordinatorRolloutLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	managed := rkHookEntry(claudeHooks()[0], testLauncherPath, "/usr/bin/rk", "claude")
-	foreign := []any{map[string]any{"type": "command", "command": "local-first agent hook context --agent claude"}, map[string]any{"type": "prompt", "prompt": "local-second"}}
-	mixed := map[string]any{"matcher": "custom", "extra": true, "hooks": []any{foreign[0], asSlice(managed["hooks"])[0], foreign[1]}}
+	foreign := []any{
+		map[string]any{"type": "command", "command": "local-first agent hook context --agent claude"},
+		map[string]any{"type": "command", "command": `tmux set-option -pt "$TMUX_PANE" @local_badge "#{@rk_agent_state}"`},
+		map[string]any{"type": "prompt", "prompt": "local-second"},
+	}
+	mixed := map[string]any{"matcher": "custom", "extra": true, "hooks": []any{foreign[0], asSlice(managed["hooks"])[0], foreign[1], foreign[2]}}
 	if err := writeSettings(settings, map[string]any{"theme": "local", "hooks": map[string]any{"PreToolUse": []any{mixed}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +97,7 @@ func TestCoordinatorRolloutLifecycle(t *testing.T) {
 		return out
 	}
 	preview := run("--coordinator", "single", "--dry-run", "--yes")
-	if readFileOrEmpty(t, settings) != before || !strings.Contains(preview, "local-first") {
+	if readFileOrEmpty(t, settings) != before || strings.Count(preview, "local-first") != 2 || strings.Count(preview, "@local_badge") != 2 {
 		t.Fatal("preview changed settings or lost foreign hook")
 	}
 	for _, path := range []string{cfg, store, filepath.Join(home, ".agents", "skills", "coordinator", "SKILL.md")} {

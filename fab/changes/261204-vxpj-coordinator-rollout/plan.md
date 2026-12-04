@@ -18,12 +18,16 @@
 
 ## Acceptance
 
-- [ ] A-001 The ordinary setup command plus the selected starter installs hooks, skill, config, private grant store, records and cards. Dry run is side-effect-free.
-- [ ] A-002 Both starters satisfy the shipped schema and protect attended defaults. Each card preserves user-selected identity, role, areas and prior history. Reruns and invalid inputs preserve user data.
-- [ ] A-003 Foreign hook handlers in mixed groups keep their original content, order and metadata after install, rerun, preview and uninstall.
-- [ ] A-004 The tutorial is discoverable and byte-identical through existing transports, and documents usable steps for both placements and private storage.
-- [ ] A-005 Unsafe paths, symlinks or user-controlled config cannot replace or authorize a trusted grant store.
+- [x] A-001 The ordinary setup command plus the selected starter installs hooks, skill, config, private grant store, records and cards. Dry run is side-effect-free. <!-- Verification: Focused combined CLI lifecycle tests verified dry-run, installation, populated private streams, records and skill placement. -->
+- [x] A-002 Both starters satisfy the shipped schema and protect attended defaults. Each card preserves user-selected identity, role, areas and prior history. Reruns and invalid inputs preserve user data. <!-- Verification: Both embedded starters pass schema checks. Existing config, independent seat identity, custom records and appended card history survive reruns. -->
+- [ ] A-003 Foreign hook handlers in mixed groups keep their original content, order and metadata after install, rerun, preview and uninstall. <!-- Verification: The synthetic CLI fixture lost a user command updating @local_badge from the legacy state value. Repair the handler ownership test. -->
+- [x] A-004 The tutorial is discoverable and byte-identical through existing transports, and documents usable steps for both placements and private storage. <!-- Verification: CLI topic discovery and canonical byte parity passed. The MCP topic allowlist includes the tutorial, which documents both host placements and the phone workflow. -->
+- [x] A-005 Unsafe paths, symlinks or user-controlled config cannot replace or authorize a trusted grant store. <!-- Verification: Checked fixed state-home selection, explicit confirmation of a distinct custom records root, no-follow and exclusive publication, and rejection of linked streams and worktree paths. -->
 
 ## Deletion Candidates
 
-None.
+None — this change adds new functionality without making existing code redundant.
+
+## Deferred Findings
+
+- should-fix — `docs/site/skill/coordinator-tutorial.md:18` — The preview delegates to the existing full settings and shell-artifact diff, which can include unrelated private environment or hook values. Describe the preview as an owner-local action and keep its output off shared terminals, reports and agent input, or provide a summary-only coordinator preview.

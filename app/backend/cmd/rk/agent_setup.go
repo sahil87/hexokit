@@ -66,21 +66,8 @@ import (
 // The cleanup path (and agentConfig.skillsDir, which locates the legacy skill)
 // is scheduled for removal one release after this change.
 
-// rkHookMarker is the LEGACY substring that identifies an rk-owned hook command:
-// the pre-indirection self-contained one-liner inlined `tmux set-option … @rk_agent_state`,
-// so the option name appearing in a command string was the "this entry is ours"
-// signal. It IS the retired option name — first-generation one-liners inline
-// the unscoped name, so the marker binds to LegacyAgentStateOption (binding it
-// to the renamed constant would stop `rk agent setup` from recognising and
-// stripping gen-1 entries).
-//
-// The NEW-generation command (agentStateHookCommand below) delegates to
-// `rk agent hook` and no longer contains the option name, so it is instead
-// identified by rkHookMarkerAgentHook (second generation) and
-// rkHookMarkerAgentHookFamily (third generation). isRkEntry matches ALL THREE
-// markers so a re-run of `rk agent setup` on the new binary strips
-// older-generation entries and replaces them in place, and `--uninstall`
-// removes every generation.
+// rkHookMarker names the option old inline state hooks wrote. Ownership is
+// determined from the whole command by rkHandlerCommand.
 const rkHookMarker = tmux.LegacyAgentStateOption
 
 // rkHookMarkerAgentHook identifies the second-generation delegating hook
@@ -1132,7 +1119,7 @@ func writeSettings(path string, m map[string]any) error {
 
 // mergeHooks installs the given hook entries under settings["hooks"], preserving
 // every non-rk entry. It is idempotent: for each (event, matcher) it first
-// removes any existing rk-owned entry (identified by rkHookMarker in a command)
+// removes existing rk-owned handlers
 // from that event's array, then appends the fresh rk entry — so a re-run
 // replaces in place and never duplicates. Non-rk entries and their order are
 // preserved. The shared nested hooks shape (claude settings.json, codex
@@ -1234,23 +1221,12 @@ func removeRkEntries(arr []any) []any {
 	return out
 }
 
-// isRkEntry reports whether a hook-entry object is rk-owned — one walk of the
-// entry's hooks[] (rkEntryCommands owns it), true when any command carries a
-// marker. Non-rk hooks carry no marker and are preserved untouched.
+// isRkEntry reports whether a hook group contains a managed handler.
 func isRkEntry(entry map[string]any) bool {
 	return len(rkEntryCommands(entry)) > 0
 }
 
-// rkEntryCommands returns the marker-carrying command strings of a hook-entry
-// object. It matches ALL THREE generations of the hook command: the LEGACY
-// self-contained one-liner (which inlined the @rk_agent_state option name →
-// rkHookMarker), the second-generation delegating one-liner (`rk agent-hook` →
-// rkHookMarkerAgentHook), and the third-generation family form (`rk agent hook`
-// → rkHookMarkerAgentHookFamily); the delegating forms no longer contain the
-// option name. Matching all three is what lets `rk agent setup` on the new
-// binary strip older-generation entries and replace them in place, and lets
-// `--uninstall` remove every generation. rk doctor's agent-hooks row consumes
-// the returned commands for generation classification.
+// rkEntryCommands returns recognized installer commands for doctor's generation check.
 func rkEntryCommands(entry map[string]any) []string {
 	if entry == nil {
 		return nil
@@ -1262,23 +1238,6 @@ func rkEntryCommands(entry map[string]any) []string {
 		}
 	}
 	return cmds
-}
-
-func rkHandlerCommand(value any) (string, bool) {
-	handler := asMap(value)
-	cmd, ok := handler["command"].(string)
-	if !ok || (handler["type"] != nil && handler["type"] != "command") {
-		return "", false
-	}
-	shellWrapper := strings.HasPrefix(cmd, "sh -c '") || strings.HasPrefix(cmd, "/bin/sh -c '")
-	if strings.Contains(cmd, rkHookMarker) {
-		return cmd, strings.HasPrefix(cmd, "tmux set-option ") || (shellWrapper && strings.Contains(cmd, "tmux set-option "))
-	}
-	// Installed delegation wrappers use --agent followed by a lifecycle state.
-	// Other harness commands may quote the marker or call the context telemetry hook.
-	rkCall := strings.HasPrefix(cmd, `"rk" `) || (shellWrapper && strings.Contains(cmd, `"$TMUX_PANE"`))
-	return cmd, rkCall && (strings.Contains(cmd, rkHookMarkerAgentHook+"--agent ") ||
-		strings.Contains(cmd, rkHookMarkerAgentHookFamily+"--agent "))
 }
 
 // --- tmux guard shim (second managed artifact) ----------------------------------

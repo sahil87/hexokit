@@ -21,6 +21,8 @@ rk agent setup --coordinator single --dry-run
 rk agent setup --coordinator single --yes
 ```
 
+Read the dry-run preview in a private terminal on the dispatch machine. It can include existing harness settings, hook commands and shell startup file contents. Keep the preview out of shared dashboards, review materials and model input.
+
 Use `paired` in both commands for the two-machine placement. Omit `--yes` to review the interactive write prompts. Confirm the config, store and records destinations. The same invocation installs the coordinator skill pointer and hooks for detected harnesses. Restart those sessions after setup and complete the harness's native hook trust review when required.
 
 On a new project setup writes the selected starter as `./coordinator.yaml`. If the project config or its fallback `~/.config/hexokit/coordinator.yaml` already exists, setup reads it and keeps its content. Set the owner's timezone and the seats’ names, roles, areas, machines, tmux servers and targets in the config. Replace the neutral harness names with the actual worker executables. Check each target on its own machine. Run the same setup command again to create any new cards. For a worker on another machine, run ordinary `rk agent setup` there for its hooks. The paired starter assumes the dispatch box is local to the coordinator.

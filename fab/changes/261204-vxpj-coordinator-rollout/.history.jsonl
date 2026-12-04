@@ -3,3 +3,6 @@
 {"cmd":"fab-ff","event":"command","ts":"2026-12-04T23:18:54Z"}
 {"action":"enter","driver":"fab-ff","event":"stage-transition","stage":"apply","ts":"2026-12-04T23:18:54Z"}
 {"action":"enter","driver":"fab-ff","event":"stage-transition","stage":"review","ts":"2026-12-04T23:26:16Z"}
+{"event":"review","result":"failed","ts":"2026-12-04T23:27:30Z"}
+{"action":"re-entry","driver":"fab-ff","event":"stage-transition","stage":"apply","ts":"2026-12-04T23:27:30Z"}
+{"action":"re-entry","driver":"fab-ff","event":"stage-transition","stage":"review","ts":"2026-12-04T23:30:54Z"}
