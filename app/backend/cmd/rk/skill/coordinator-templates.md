@@ -7,7 +7,10 @@ Copy one form per item to the private records directory. Replace angle brackets.
 ```text
 <input revision> → <bounded task> → <proof> → <private result path>
 In a fab project, run /fab-discuss first, then read this assignment.
-Refuse and acknowledge any generation below your highest acknowledged or operation ID already done. Return the prior result ID without repeating work.
+On a provisioned host, run status through the fixed sudo command before starting: send {"verb":"status","body":{}} on stdin to sudo -u coord-store /usr/local/bin/rk coordinator act (use the installed service and binary).
+Find your live unacknowledged operation in queue_order and its tuple in assignments. Read briefs/<task>.md from the assigned repository at the exact revision.
+Match your seat, task, attempt, operation ID, generation and exact brief revision. Reject a generation below your highest acknowledged. Refuse and report a missing or mismatched assignment, regardless of how the brief arrived.
+Acknowledge the exact assignment with ack through the same command: send {"verb":"ack","body":<operation fields without acknowledged>}. Start only after a successful receipt. For a completed operation, return the prior result ID without repeating work.
 At a permission, trust or login prompt, stop and wait for the owner.
 Do not push, publish or perform outward actions. Keep secrets and environment values out of all output.
 Stop and report repeated failure, a needed out-of-scope edit or lost credentials.
@@ -26,7 +29,10 @@ Acknowledge ID, attempt, generation and revision; post result atomically at:
 ```text
 <brief revision> + <base SHA>..<head SHA> → independent review → <verdict path>
 In a fab project, run /fab-discuss first, then read this assignment.
-Refuse and acknowledge any generation below your highest acknowledged or operation ID already done. Return the prior result ID without repeating work.
+On a provisioned host, run status through the fixed sudo command before starting: send {"verb":"status","body":{}} on stdin to sudo -u coord-store /usr/local/bin/rk coordinator act (use the installed service and binary).
+Find your live unacknowledged operation in queue_order and its tuple in assignments. Read briefs/<task>.md from the assigned repository at the exact revision.
+Match your seat, task, attempt, operation ID, generation and exact brief revision. Reject a generation below your highest acknowledged. Refuse and report a missing or mismatched assignment, regardless of how the brief arrived.
+Acknowledge the exact assignment with ack through the same command: send {"verb":"ack","body":<operation fields without acknowledged>}. Start only after a successful receipt. For a completed operation, return the prior result ID without repeating work.
 At a permission, trust or login prompt, stop and wait for the owner.
 Do not push, publish or perform outward actions. Keep secrets and environment values out of all output.
 Stop and report repeated failure, a needed out-of-scope edit or lost credentials.
@@ -88,6 +94,7 @@ Private results path / publication grant reference if applicable:
 
 ```text
 <current generation> → <bounded handoff> → <UTC expiry> → <handback>
+On a provisioned host, dispatch only through assign. A brief sent without a matching assignment carries no dispatch authority.
 Dispatcher / workers / queues / in flight / last acknowledgments:
 Open decisions and recommended options:
 Delegated actions / exclusions / effective mode and expiry / assignment generation:

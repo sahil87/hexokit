@@ -158,7 +158,13 @@ func execute() {
 	// output. GUI- and service-launched rk processes commonly carry no LANG.
 	tmux.EnsureUTF8Locale()
 	out := &writeTracker{w: os.Stdout}
-	activeRunLog = attachRunLog(rootCmd, out)
+	// Private coordinator status and receipts must never be copied into an
+	// operator transcript, including when an outer process exports a run log.
+	if len(os.Args) == 3 && os.Args[1] == "coordinator" && os.Args[2] == "act" {
+		rootCmd.SetOut(out)
+	} else {
+		activeRunLog = attachRunLog(rootCmd, out)
+	}
 	execCmd, err := rootCmd.ExecuteC()
 	if err != nil && !out.wrote {
 		jsonErrorEnvelope(execCmd, err)

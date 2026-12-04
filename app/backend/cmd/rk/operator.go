@@ -632,7 +632,7 @@ func findOperatorWindowID(listOutput string) string {
 		if role == operatorRoleValue {
 			return id
 		}
-		if nameHit == "" && name == operatorWindowName {
+		if nameHit == "" && name == operatorWindowName && role != coordinatorRole {
 			nameHit = id
 		}
 	}

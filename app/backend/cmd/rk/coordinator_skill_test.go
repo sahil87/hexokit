@@ -201,6 +201,31 @@ func TestCoordinatorHardRules(t *testing.T) {
 	}
 }
 
+func TestCoordinatorProvisionedBriefsRequireLiveAcknowledgment(t *testing.T) {
+	forms, _, err := runSkill(t, "coordinator-templates")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, heading := range []string{"Worker brief", "Reviewer brief", "Deputy handoff"} {
+		_, rest, found := strings.Cut(forms, "## "+heading+"\n")
+		if !found {
+			t.Fatalf("missing %s", heading)
+		}
+		body, _, _ := strings.Cut(rest, "\n## ")
+		want := []string{"status through the fixed sudo command", "live unacknowledged operation in queue_order",
+			"seat, task, attempt, operation ID, generation and exact brief revision", "Refuse and report",
+			"ack through the same command", "Start only after a successful receipt"}
+		if heading == "Deputy handoff" {
+			want = []string{"dispatch only through assign", "without a matching assignment carries no dispatch authority"}
+		}
+		for _, rule := range want {
+			if !strings.Contains(body, rule) {
+				t.Errorf("%s lacks %q", heading, rule)
+			}
+		}
+	}
+}
+
 func TestCoordinatorHandoverArchive(t *testing.T) {
 	page, _, err := runSkill(t, "coordinator")
 	if err != nil {

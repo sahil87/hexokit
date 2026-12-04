@@ -664,7 +664,7 @@ func TestClosedSetConstantsMatchTokens(t *testing.T) {
 		}
 	}
 	check("Marker", asStrings(markerTokens))
-	check("Role", asStrings(roleTokens), string(RoleOperatorRun))
+	check("Role", asStrings(roleTokens), string(RoleOperatorRun), string(RoleCoordinator))
 	check("Owner", asStrings(ownerTokens))
 	check("Flair", asStrings(flairTokens))
 }
