@@ -180,40 +180,68 @@ func TestShow_normalizesMissingMaps(t *testing.T) {
 	}
 }
 
-func TestModels_runsGigModelsWithoutRefreshAndKeepsWarnings(t *testing.T) {
-	_, log := testutil.GigScriptOnPath(t, []testutil.GigRule{{Match: "models --json", Stdout: modelsJSON}})
+func TestModels_runsCachedWithTheOrdinaryTimeout(t *testing.T) {
+	_, log := testutil.GigScriptOnPath(t, []testutil.GigRule{testutil.GigCachedModels()})
 	doc, err := gigsettings.NewClient().Models(context.Background())
 	if err != nil {
 		t.Fatalf("Models: %v", err)
 	}
-	if len(doc.Models) != 1 || doc.Models[0].CLI != "claude" || len(doc.Models[0].Models) != 1 || doc.Models[0].Models[0].ID != "opus" {
-		t.Errorf("models = %+v", doc.Models)
+	if len(doc.Models) != 1 || doc.Models[0].CLI != "claude" || doc.Models[0].From != "cache" || len(doc.Models[0].Models) != 1 || doc.Models[0].Models[0].ID != "opus" {
+		t.Fatalf("models = %+v", doc.Models)
 	}
-	if !reflect.DeepEqual(doc.Models[0].Models[0].Efforts, []string{"low", "high"}) {
-		t.Errorf("efforts = %v", doc.Models[0].Models[0].Efforts)
-	}
-	if len(doc.Warnings) != 1 || doc.Warnings[0] != "codex: discovery timed out" {
-		t.Errorf("warnings = %v", doc.Warnings)
-	}
-	for _, line := range argvLines(testutil.ReadGigCalls(t, log)) {
-		if strings.Contains(line, "--refresh") {
-			t.Errorf("gig called with --refresh: %q", line)
-		}
+	assertGigCalls(t, log, "models --json --cached")
+}
+
+func TestModels_cachedReadUsesTheSettingsTimeout(t *testing.T) {
+	testutil.GigScriptOnPath(t, []testutil.GigRule{{Match: "models", Hang: true}})
+	c := gigsettings.NewClient()
+	c.Timeout = 50 * time.Millisecond
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	_, err := c.Models(ctx)
+	var ue *gigsettings.UnavailableError
+	if !errors.As(err, &ue) || ctx.Err() != nil {
+		t.Fatalf("Models err = %v, parent err = %v; want the client timeout", err, ctx.Err())
 	}
 }
 
-func TestModels_slowDiscoveryTimesOutAsUnavailable(t *testing.T) {
-	testutil.GigScriptOnPath(t, []testutil.GigRule{{Match: "models", Hang: true}})
+func TestRefreshModels_runsDiscoveryAndReturnsWarningsOrTheGigError(t *testing.T) {
+	ctx := context.Background()
+	_, log := testutil.GigScriptOnPath(t, []testutil.GigRule{testutil.GigRefreshedModels()})
 	c := gigsettings.NewClient()
-	c.ModelsTimeout = 300 * time.Millisecond
-	start := time.Now()
-	_, err := c.Models(context.Background())
-	var ue *gigsettings.UnavailableError
-	if !errors.As(err, &ue) {
-		t.Fatalf("err = %v, want *UnavailableError", err)
+	doc, err := c.RefreshModels(ctx)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if time.Since(start) > 5*time.Second {
-		t.Errorf("timeout took %v", time.Since(start))
+	if len(doc.Models) != 1 || doc.Models[0].From != "stale-cache" || doc.Models[0].FetchedAt != testutil.GigModelsFetchedAt ||
+		!reflect.DeepEqual(doc.Warnings, []string{testutil.GigModelsWarning}) {
+		t.Errorf("refresh = %+v", doc)
+	}
+	assertGigCalls(t, log, "models --json --refresh")
+
+	const message = "no CLI answered"
+	testutil.GigScriptOnPath(t, []testutil.GigRule{testutil.GigFailedRefresh(message)})
+	_, err = c.RefreshModels(ctx)
+	var refused *gigsettings.RefusedError
+	if !errors.As(err, &refused) || refused.Message != message {
+		t.Errorf("refresh error = %v, want %q", err, message)
+	}
+}
+
+func TestRefreshModels_usesItsOwnTimeout(t *testing.T) {
+	testutil.GigScriptOnPath(t, []testutil.GigRule{{Match: "models --json --refresh", Hang: true}})
+	c := gigsettings.NewClient()
+	if c.RefreshTimeout != 15*time.Second {
+		t.Fatalf("default refresh timeout = %v, want 15s", c.RefreshTimeout)
+	}
+	c.RefreshTimeout = 50 * time.Millisecond
+	c.Timeout = 5 * time.Second
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	_, err := c.RefreshModels(ctx)
+	var ue *gigsettings.UnavailableError
+	if !errors.As(err, &ue) || ctx.Err() != nil {
+		t.Fatalf("RefreshModels err = %v, parent err = %v; want the refresh timeout", err, ctx.Err())
 	}
 }
 
@@ -639,8 +667,8 @@ func TestValidation_refusesBeforeAnyExec(t *testing.T) {
 
 // gig prints each warning both in the envelope and as a stderr `warning:` line.
 func TestReads_reportAWarningGigPrintsTwiceOnlyOnce(t *testing.T) {
-	testutil.GigScriptOnPath(t, []testutil.GigRule{{Match: "models --json", Stdout: modelsJSON, Stderr: "warning: codex: discovery timed out"}})
-	doc, err := gigsettings.NewClient().Models(context.Background())
+	testutil.GigScriptOnPath(t, []testutil.GigRule{{Match: "models --json --refresh", Stdout: modelsJSON, Stderr: "warning: codex: discovery timed out"}})
+	doc, err := gigsettings.NewClient().RefreshModels(context.Background())
 	if err != nil {
 		t.Fatalf("Models: %v", err)
 	}

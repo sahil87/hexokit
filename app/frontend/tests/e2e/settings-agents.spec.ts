@@ -89,6 +89,39 @@ const nameForm = (page: Page) => page.getByTestId("preset-name-form");
 
 test.describe("Settings dialog — Agents tab", () => {
   /**
+   * Proves: opening Agents reads cached models and marks stale data. Explicit
+   * refresh updates the list, and a failed refresh reports gig's error while
+   * keeping the last successful list visible.
+   *
+   * Steps:
+   * 1. Install the gig and fab stubs, open Agents, and check the cached sources.
+   * 2. Click Refresh models and check the updated freshness and gig warning.
+   * 3. Fail the next refresh and check the error and the previous list.
+   */
+  test("reads cached models and refreshes only on request", async ({ page }) => {
+    const gig = await stubGig(page);
+    await stubFabConfig(page);
+    await openAgentsTab(page);
+
+    const models = page.getByRole("region", { name: "Models" });
+    await expect(models.getByText(/claude.*fetched/)).toBeVisible();
+    await expect(models.getByText(/codex.*fetched/)).toContainText("refresh due");
+    await expect(models.getByText(/agy.*from its definition/)).toBeVisible();
+    expect(gig.modelsRequests).toEqual(["GET"]);
+
+    await models.getByRole("button", { name: "Refresh models" }).click();
+    await expect(models.getByText(/claude: model discovery failed/)).toBeVisible();
+    await expect(models.getByText(/codex.*fetched/)).not.toContainText("refresh due");
+
+    gig.failNextRefresh("no CLI answered");
+    await models.getByRole("button", { name: "Refresh models" }).click();
+    await expect(models.getByRole("alert")).toHaveText("no CLI answered");
+    await expect(models.getByText(/codex.*fetched/)).toBeVisible();
+    await expect(models.getByText(/codex.*fetched/)).not.toContainText("refresh due");
+    expect(gig.modelsRequests).toEqual(["GET", "POST", "POST"]);
+  });
+
+  /**
    * Proves: the palette's `Settings: Agents` entry opens the dialog on the
    * Agents tab, the rail reads General, Appearance, Agents, Shortcuts, All
    * settings, and the tab is gig's Use a preset and Presets sections plus

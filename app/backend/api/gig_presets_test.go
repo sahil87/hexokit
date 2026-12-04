@@ -208,20 +208,44 @@ func TestGigPresets_showRejectsABadNameWithoutExec(t *testing.T) {
 	}
 }
 
-func TestGigPresets_modelsAreASeparateRead(t *testing.T) {
-	_, log := testutil.GigScriptOnPath(t, []testutil.GigRule{{Match: "models --json", Stdout: testutil.GigResult([]map[string]any{
-		{"cli": "claude", "discovery": "cli", "from": "discovered", "models": []map[string]any{{"id": "opus", "label": "Opus", "efforts": []string{"low"}, "default": true, "source": "discovered"}}},
-	}, "codex: timed out")}})
+func TestGigPresets_modelsAreASeparateCachedRead(t *testing.T) {
+	_, log := testutil.GigScriptOnPath(t, []testutil.GigRule{testutil.GigCachedModels()})
 	rec := gigRequest(t, &mockTmuxOps{}, http.MethodGet, "/api/gig/models", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body.String())
 	}
 	var doc gigsettings.ModelsDocument
-	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil || len(doc.Models) != 1 || doc.Models[0].Models[0].ID != "opus" || len(doc.Warnings) != 1 {
+	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil || len(doc.Models) != 1 || doc.Models[0].From != "cache" {
 		t.Errorf("doc = %+v (%v)", doc, err)
 	}
-	if got := gigLines(t, log); !reflect.DeepEqual(got, []string{"models --json"}) {
-		t.Errorf("gig calls = %v, want only models", got)
+	if got := gigLines(t, log); !reflect.DeepEqual(got, []string{"models --json --cached"}) {
+		t.Errorf("gig calls = %v, want only the cached read", got)
+	}
+}
+
+func TestGigPresets_refreshModelsReturnsDiscoveryWarnings(t *testing.T) {
+	_, log := testutil.GigScriptOnPath(t, []testutil.GigRule{testutil.GigRefreshedModels()})
+	rec := gigRequest(t, &mockTmuxOps{}, http.MethodPost, "/api/gig/models/refresh", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var doc gigsettings.ModelsDocument
+	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil || len(doc.Models) != 1 ||
+		doc.Models[0].From != "stale-cache" || doc.Models[0].FetchedAt != testutil.GigModelsFetchedAt ||
+		!reflect.DeepEqual(doc.Warnings, []string{testutil.GigModelsWarning}) {
+		t.Errorf("doc = %+v (%v)", doc, err)
+	}
+	if got := gigLines(t, log); !reflect.DeepEqual(got, []string{"models --json --refresh"}) {
+		t.Errorf("gig calls = %v, want one refresh", got)
+	}
+}
+
+func TestGigPresets_refreshModelsMapsGigFailure(t *testing.T) {
+	const message = "no CLI answered"
+	testutil.GigScriptOnPath(t, []testutil.GigRule{testutil.GigFailedRefresh(message)})
+	rec := gigRequest(t, &mockTmuxOps{}, http.MethodPost, "/api/gig/models/refresh", "")
+	if rec.Code != http.StatusBadRequest || strings.TrimSpace(rec.Body.String()) != `{"error":"no CLI answered"}` {
+		t.Errorf("status = %d, body=%s", rec.Code, rec.Body.String())
 	}
 }
 

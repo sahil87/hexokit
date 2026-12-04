@@ -81,6 +81,7 @@ const SETTINGS_PRESET_IDS = [
   "settings-duplicate-agent-preset",
   "settings-rename-agent-preset",
   "settings-delete-agent-preset",
+  "settings-refresh-agent-models",
 ];
 
 vi.mock("@/lib/help-topics", async (importOriginal) => {
@@ -192,6 +193,7 @@ describe("useGlobalPaletteActions", () => {
       "settings-duplicate-agent-preset",
       "settings-rename-agent-preset",
       "settings-delete-agent-preset",
+      "settings-refresh-agent-models",
       "settings-all",
     ];
     expect(order.slice(0, expectInOrder.length)).toEqual(expectInOrder);

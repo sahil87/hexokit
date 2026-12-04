@@ -32,6 +32,7 @@ vi.mock("@/api/client", async (importOriginal) => ({
   getGigPresets: vi.fn(),
   showGigPreset: vi.fn(),
   getGigModels: vi.fn(),
+  refreshGigModels: vi.fn(),
   putGigPreset: vi.fn(),
   duplicateGigPreset: vi.fn(),
   renameGigPreset: vi.fn(),
@@ -46,6 +47,7 @@ import {
   duplicateGigPreset,
   getFabConfig,
   getGigModels,
+  refreshGigModels,
   getGigPresets,
   postFabConfig,
   putGigPreset,
@@ -125,6 +127,7 @@ beforeEach(() => {
   vi.mocked(getGigModels).mockResolvedValue(GIG_MODELS);
   vi.mocked(getFabConfig).mockResolvedValue(fabDoc());
   resetPresetsIntent();
+  vi.mocked(refreshGigModels).mockReset();
 });
 afterEach(cleanup);
 
@@ -325,11 +328,27 @@ describe("editor — roles", () => {
     expect(sessionModels.some((t) => t?.startsWith("Sonnet 5.5 · claude-sonnet-5-5"))).toBe(true);
   });
 
-  it("never asks gig to refresh models: it reads the cached list once for the editor", async () => {
-    await renderPanel();
-    choosePreset("night-shift");
+  it("reads the cached models once when the editor mounts under StrictMode", async () => {
+    vi.mocked(getGigPresets).mockResolvedValue(gigDoc());
+    render(<StrictMode><AddressHarness /></StrictMode>);
     await editorReady();
-    expect(getGigModels).toHaveBeenCalledWith();
+    expect(getGigModels).toHaveBeenCalledTimes(1);
+    expect(refreshGigModels).not.toHaveBeenCalled();
+  });
+
+  it("redraws the editor's model choices from an explicit refresh", async () => {
+    vi.mocked(refreshGigModels).mockResolvedValueOnce({
+      models: [{ cli: "codex", from: "discovered", models: [{ id: "new-model", label: "New model" }] }],
+    });
+    await renderPanel(gigDoc(), { address: agentPresetAddress("night-shift") });
+    await editorReady();
+    await waitFor(() => expect(optionTexts(control("review model"))).toContain("GPT 5.6 Sol · gpt-5.6-sol"));
+
+    act(() => requestPresetsIntent({ action: "refresh-models" }));
+
+    await waitFor(() => expect(optionTexts(control("review model"))).toContain("New model · new-model"));
+    expect(optionTexts(control("review model"))).not.toContain("GPT 5.6 Sol · gpt-5.6-sol");
+    expect(refreshGigModels).toHaveBeenCalledTimes(1);
   });
 
   it("lists a saved model the CLI does not offer as `<value> (not offered)`, with no tool-default option", async () => {

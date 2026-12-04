@@ -11,6 +11,7 @@ vi.mock("@/api/client", () => ({
   getGigPresets: vi.fn(),
   showGigPreset: vi.fn(),
   getGigModels: vi.fn(),
+  refreshGigModels: vi.fn(),
   putGigPreset: vi.fn(),
   duplicateGigPreset: vi.fn(),
   renameGigPreset: vi.fn(),
@@ -22,6 +23,7 @@ vi.mock("@/api/client", () => ({
 import {
   getFabConfig,
   getGigModels,
+  refreshGigModels,
   getGigPresets,
   postFabConfig,
   showGigPreset,
@@ -42,7 +44,7 @@ const select = () => screen.getByTestId("agent-preset-select") as HTMLSelectElem
 const optionTexts = (el: HTMLElement) => (el instanceof HTMLSelectElement ? Array.from(el.options).map((o) => o.textContent) : []);
 
 beforeEach(() => {
-  for (const fn of [getGigPresets, showGigPreset, getGigModels, setGigMachineDefault, getFabConfig, postFabConfig]) {
+  for (const fn of [getGigPresets, showGigPreset, getGigModels, refreshGigModels, setGigMachineDefault, getFabConfig, postFabConfig]) {
     vi.mocked(fn).mockReset();
   }
   vi.mocked(showGigPreset).mockImplementation(async (name: string) => DEFINITIONS[name]);
@@ -91,6 +93,45 @@ describe("SettingsAgentsPanel — layout", () => {
     fireEvent.change(select(), { target: { value: "claude" } });
     await waitFor(() => expect(screen.getByTestId("gig-warnings")).toHaveTextContent("after write"));
     expect(screen.getByTestId("gig-warnings")).not.toHaveTextContent("cleared");
+  });
+});
+
+describe("SettingsAgentsPanel — models", () => {
+  const models = () => within(screen.getByRole("region", { name: "Models" }));
+  const refresh = () => models().getByRole("button", { name: "Refresh models" });
+
+  it("reads cached models on open and shows their source and freshness", async () => {
+    await renderPanel();
+    expect(await models().findByText(/claude.*fetched/)).toBeInTheDocument();
+    expect(models().getByText(/codex.*fetched/)).toHaveTextContent("refresh due");
+    expect(models().getByText(/claude.*fetched/)).not.toHaveTextContent("refresh due");
+    expect(models().getByText(/kimi.*from its definition/)).toBeInTheDocument();
+    expect(getGigModels).toHaveBeenCalledTimes(1);
+    expect(refreshGigModels).not.toHaveBeenCalled();
+  });
+
+  it("redraws from refresh, shows warnings, and keeps the new list on a later failure", async () => {
+    const model = { id: "next-model", label: "Next model" };
+    vi.mocked(refreshGigModels)
+      .mockResolvedValueOnce({
+        models: [{ cli: "codex", from: "discovered", fetched_at: "2026-12-04T10:30:00Z", models: [model] }],
+        warnings: ["claude: discovery failed"],
+      })
+      .mockRejectedValueOnce(new Error("no CLI answered"));
+
+    await renderPanel();
+    await models().findByText(/codex.*fetched/);
+    fireEvent.click(refresh());
+    expect(models().getByRole("button", { name: "Refreshing…" })).toBeDisabled();
+    expect(await models().findByText("claude: discovery failed")).toBeInTheDocument();
+    expect(models().getByText(/codex.*fetched/)).not.toHaveTextContent("refresh due");
+    expect(models().queryByText(/kimi.*definition/)).not.toBeInTheDocument();
+
+    fireEvent.click(refresh());
+    expect(await models().findByRole("alert")).toHaveTextContent("no CLI answered");
+    expect(models().getByText(/codex.*fetched/)).not.toHaveTextContent("refresh due");
+    expect(models().queryByText(/kimi.*definition/)).not.toBeInTheDocument();
+    expect(refreshGigModels).toHaveBeenCalledTimes(2);
   });
 });
 

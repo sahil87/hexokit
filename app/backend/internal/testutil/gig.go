@@ -259,6 +259,28 @@ func GigResult(result any, warnings ...string) string {
 	return string(out)
 }
 
+const GigModelsFetchedAt = "2026-12-03T08:00:00Z"
+const GigModelsWarning = "codex: model discovery failed: boom; using models cached at " + GigModelsFetchedAt
+
+func GigCachedModels() GigRule {
+	return GigRule{Match: "models --json --cached", Stdout: gigModels("claude", "cache")}
+}
+
+func GigRefreshedModels() GigRule {
+	return GigRule{Match: "models --json --refresh", Stdout: gigModels("codex", "stale-cache", GigModelsWarning)}
+}
+
+func GigFailedRefresh(message string) GigRule {
+	return GigRule{Match: "models --json --refresh", Stdout: GigRefusal("operational", message), Exit: 1}
+}
+
+func gigModels(cli, from string, warnings ...string) string {
+	return GigResult([]map[string]any{{
+		"cli": cli, "discovery": cli, "from": from, "fetched_at": GigModelsFetchedAt,
+		"models": []map[string]any{{"id": "opus", "label": "Opus", "efforts": []string{"low", "high"}, "default": true, "source": "discovered"}},
+	}}, warnings...)
+}
+
 // WriteGigScript writes a fake `gig` that records every call (argv, cwd,
 // recorded env, first stdin line) and answers from rules, in order. An
 // unmatched call exits 2 with "unscripted gig call" on stderr, so a command
