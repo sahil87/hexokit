@@ -20,6 +20,8 @@ import {
   AppLayout,
 } from "@/app";
 import { availableViews, hasCode } from "@/lib/window-view";
+import { relayMux } from "@/lib/relay-mux";
+import { notifyFirstWrite } from "@/lib/window-transition";
 import type { ServerInfo } from "@/api/client";
 import { operatorRequestToast, QUEUED_OPERATOR_TOAST } from "@/lib/operator-request";
 import {
@@ -1592,7 +1594,7 @@ describe("terminal route grid key — SurfaceLayout keyed by server", () => {
     };
   };
   const readSessions = () => sessionsSnapshot;
-  function publishActiveWindow(activeId: string) {
+  function publishActiveWindow(activeId: string, waitingId?: string) {
     sessionsSnapshot = new Map(
       [...terminalRouteSessions].map(([server, sessions]) => [
         server,
@@ -1600,7 +1602,11 @@ describe("terminal route grid key — SurfaceLayout keyed by server", () => {
           makeSession({
             name: sess.name,
             windows: sess.windows.map((w) =>
-              makeWindow({ ...w, isActiveWindow: server === "srv" ? w.windowId === activeId : w.isActiveWindow }),
+              makeWindow({
+                ...w,
+                isActiveWindow: server === "srv" ? w.windowId === activeId : w.isActiveWindow,
+                agentState: server === "srv" && w.windowId === waitingId ? "waiting" : w.agentState,
+              }),
             ),
           }),
         ),
@@ -2122,6 +2128,158 @@ describe("terminal route grid key — SurfaceLayout keyed by server", () => {
     }
     const pathOf = (r: { state: { location: { pathname: string } } }) => r.state.location.pathname;
     const flush = () => act(async () => {});
+
+    const firePaletteAction = (id: string) => act(async () => {
+      const action = routePaletteRef.current?.getAllActions().find((entry) => entry.id === id);
+      expect(action).toBeDefined();
+      action?.onSelect();
+    });
+    const armTimers = () => vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"],
+    });
+    const advanceSwitch = (ms: number) => act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+    const waitingCopy = () => screen.queryByText("zsh — waiting on network");
+    const backButton = () => screen.getByRole("button", { name: "Back to zsh" });
+
+    it("keeps the confirmed switch covered on a hung POST and repeats probes until bytes arrive", async () => {
+      const probe = vi.spyOn(relayMux, "probeLiveness").mockImplementation(() => {});
+      try {
+        const router = await renderAt("/srv/0");
+        apiSpies.selectWindow.mockImplementation(() => new Promise(() => {}));
+        armTimers();
+        await firePaletteAction("window-switch-alpha-@1");
+        await act(async () => publishActiveWindow("@1"));
+
+        await advanceSwitch(300);
+        expect(screen.getByRole("status", { name: "Switching tab" })).toBeInTheDocument();
+        expect(waitingCopy()).toBeNull();
+        await advanceSwitch(4700);
+        expect(waitingCopy()).toBeInTheDocument();
+        expect(pathOf(router)).toBe("/srv/1");
+        expect(probe).toHaveBeenCalledExactlyOnceWith();
+
+        await advanceSwitch(1000);
+        expect(screen.getByText("· 6s")).toHaveAttribute("aria-hidden", "true");
+        await advanceSwitch(4000);
+        expect(probe).toHaveBeenCalledTimes(2);
+        expect(probe).toHaveBeenLastCalledWith(5000);
+
+        act(() => notifyFirstWrite());
+        expect(waitingCopy()).toBeNull();
+        expect(routePaletteRef.current?.getAllActions().some((action) => action.id === "tab-stop-waiting")).toBe(false);
+        await advanceSwitch(5000);
+        expect(probe).toHaveBeenCalledTimes(2);
+      } finally {
+        probe.mockRestore();
+      }
+    });
+
+    it("counts a pre-confirmation receipt even if the POST stays pending", async () => {
+      await renderAt("/srv/0");
+      apiSpies.selectWindow.mockImplementation(() => new Promise(() => {}));
+      armTimers();
+      await firePaletteAction("window-switch-alpha-@1");
+      await advanceSwitch(300);
+      act(() => notifyFirstWrite());
+      expect(screen.getByRole("status", { name: "Switching tab" })).toBeInTheDocument();
+
+      await act(async () => publishActiveWindow("@1"));
+      await advanceSwitch(4700);
+      expect(screen.queryByRole("status", { name: "Switching tab" })).toBeNull();
+      expect(waitingCopy()).toBeNull();
+    });
+
+    it.each(["button", "Escape", "palette"])("returns to the outgoing tab through %s", async (exit) => {
+      const router = await renderAt("/srv/0");
+      armTimers();
+      await firePaletteAction("window-switch-alpha-@1");
+      await act(async () => publishActiveWindow("@1"));
+      await advanceSwitch(5000);
+      expect(waitingCopy()).toBeInTheDocument();
+
+      if (exit === "button") {
+        fireEvent.click(backButton());
+      } else if (exit === "Escape") {
+        act(() => newSheetRef.current?.openNewSheet({ level: "tab" }));
+        fireEvent.keyDown(screen.getByTestId("mock-surface-layout"), { key: "Escape" });
+        expect(pathOf(router)).toBe("/srv/1");
+        act(() => newSheetRef.current?.closeNewSheet());
+        fireEvent.keyDown(screen.getByTestId("mock-surface-layout"), { key: "Escape" });
+      } else {
+        await firePaletteAction("tab-stop-waiting");
+      }
+      await advanceSwitch(0);
+      expect(pathOf(router)).toBe("/srv/0");
+      expect(apiSpies.selectWindow).toHaveBeenLastCalledWith("srv", "@0");
+      expect(waitingCopy()).toBeNull();
+      await advanceSwitch(300);
+      expect(screen.getByRole("status", { name: "Switching tab" })).toBeInTheDocument();
+    });
+
+    it("returns a workspace-origin switch to the workspace overview", async () => {
+      const router = createRouter({
+        routeTree: testRouteTree,
+        history: createMemoryHistory({ initialEntries: ["/srv"] }),
+      });
+      render(<RouterProvider router={router} />);
+      await waitFor(() => expect(routePaletteRef.current?.getAllActions().some(
+        (action) => action.id === "window-switch-alpha-@1",
+      )).toBe(true));
+      armTimers();
+      await firePaletteAction("window-switch-alpha-@1");
+      await act(async () => publishActiveWindow("@1"));
+      await advanceSwitch(5000);
+      fireEvent.click(screen.getByRole("button", { name: "Back to workspace overview" }));
+      await advanceSwitch(0);
+      expect(pathOf(router)).toMatch(/^\/srv\/?$/);
+      expect(waitingCopy()).toBeNull();
+    });
+
+    it("arms the grace mask for browser history on a live terminal", async () => {
+      const router = await renderAt("/srv/0");
+      await firePaletteAction("window-switch-alpha-@1");
+      await act(async () => {
+        publishActiveWindow("@1");
+        notifyFirstWrite();
+      });
+      armTimers();
+      await act(async () => router.history.back());
+      await advanceSwitch(300);
+      expect(pathOf(router)).toBe("/srv/0");
+      expect(screen.getByRole("status", { name: "Switching tab" })).toBeInTheDocument();
+
+      await act(async () => publishActiveWindow("@0"));
+      await advanceSwitch(4700);
+      expect(waitingCopy()).toBeInTheDocument();
+    });
+
+    it("arms the grace mask for a same-server waiting badge jump", async () => {
+      const router = await renderAt("/srv/0");
+      await act(async () => publishActiveWindow("@0", "@1"));
+      armTimers();
+      fireEvent.click(screen.getByRole("button", { name: "1 tab(s) in alpha waiting for input — go to next waiting" }));
+      await advanceSwitch(300);
+      expect(pathOf(router)).toBe("/srv/1");
+      expect(screen.getByRole("status", { name: "Switching tab" })).toBeInTheDocument();
+    });
+
+    it("keeps a cold deep link unmasked even when alignment stalls", async () => {
+      apiSpies.selectWindow.mockImplementation(() => new Promise(() => {}));
+      armTimers();
+      const router = createRouter({
+        routeTree: testRouteTree,
+        history: createMemoryHistory({ initialEntries: ["/srv/1"] }),
+      });
+      render(<RouterProvider router={router} />);
+      await advanceSwitch(500);
+      expect(apiSpies.selectWindow).toHaveBeenCalledWith("srv", "@1");
+      expect(screen.queryByRole("status", { name: "Switching tab" })).toBeNull();
+      await act(async () => publishActiveWindow("@1"));
+      await advanceSwitch(5000);
+      expect(waitingCopy()).toBeNull();
+    });
 
     it("an external switch after a switch confirmed before any byte moves the URL", async () => {
       const router = await renderAt("/srv/1");

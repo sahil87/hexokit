@@ -153,13 +153,14 @@ export class RelayMux {
   // liveCount() > 0 — suspended streams don't count) via syncHeartbeat().
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private outstandingPingSince: number | null = null;
+  private openedAt = 0;
   private wakeProbeTimer: ReturnType<typeof setTimeout> | null = null;
   private wakeListenersRegistered = false;
   // Hidden-page suspension grace timer (260903-xj0w) — one mux-level timer:
   // page visibility is tab-global, so per-stream timers would add state with
   // no behavioral difference.
   private graceTimer: ReturnType<typeof setTimeout> | null = null;
-  private readonly onWakeEvent = () => this.handleWake();
+  private readonly onWakeEvent = () => this.probeLiveness();
   private readonly onVisibilityEvent = () => {
     if (typeof document === "undefined") return;
     if (document.visibilityState === "visible") {
@@ -167,7 +168,7 @@ export class RelayMux {
       // Resume BEFORE the wake probe so a dead socket is judged against the
       // resumed (live) stream set and the reconnect re-opens those streams.
       this.resumeSuspended();
-      this.handleWake();
+      this.probeLiveness();
     } else if (document.visibilityState === "hidden") {
       this.startGraceTimer();
     }
@@ -276,6 +277,7 @@ export class RelayMux {
     this.ws = ws;
 
     ws.onopen = () => {
+      this.openedAt = Date.now();
       this.backoff = RECONNECT_BASE_MS;
       // Re-issue open for every live stream. On a fresh connect this is the
       // sole open; on a reconnect the mux re-attaches each stream server-side
@@ -485,12 +487,13 @@ export class RelayMux {
     this.ws.close();
   }
 
-  /** Wake probe (visibilitychange→visible / online / pageshow). No-ops with
+  /** Fast liveness probe for wake events and stalled switches. No-ops with
    *  zero live streams — the idle socket deliberately stays closed and is never
    *  resurrected. Otherwise: a pending reconnect timer fires immediately with
    *  backoff reset to base; an OPEN socket gets a probe ping with a short
-   *  deadline (any inbound frame cancels; silence force-closes). */
-  private handleWake(): void {
+   *  deadline (any inbound frame cancels; silence force-closes). An optional
+   *  minimum open age gives a fresh attachment time to deliver its redraw. */
+  probeLiveness(minOpenMs = 0): void {
     if (this.closed || this.liveCount() === 0) return;
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
@@ -499,7 +502,11 @@ export class RelayMux {
       this.connect();
       return;
     }
-    if (this.ws && this.ws.readyState === WebSocket.OPEN && !this.wakeProbeTimer) {
+    if (
+      this.ws?.readyState === WebSocket.OPEN &&
+      !this.wakeProbeTimer &&
+      Date.now() - this.openedAt >= minOpenMs
+    ) {
       this.sendPing();
       this.wakeProbeTimer = setTimeout(() => {
         this.wakeProbeTimer = null;
