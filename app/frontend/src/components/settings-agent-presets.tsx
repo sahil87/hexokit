@@ -13,6 +13,7 @@ import { AgentModels, useAgentModels } from "@/components/settings-agent-models"
 import { DeleteConfirm, NameForm } from "@/components/settings-agent-preset-forms";
 import { PresetEditor } from "@/components/settings-agent-preset-editor";
 import { SettingsSection, smallButtonClass, type GigDocument } from "@/components/settings-agents-shared";
+import type { OpenSettings } from "@/contexts/settings-dialog-context";
 import {
   duplicateName,
   isEditablePresetRow,
@@ -21,7 +22,7 @@ import {
 } from "@/lib/agent-presets-editor";
 import { onPresetsIntent, takePresetsIntent, type PresetsIntent } from "@/lib/agent-presets-intent";
 import type { ProjectSession } from "@/types";
-import { agentPresetAddress, agentPresetName, serializeSettingsAddress, settingsAnchorPath, SETTINGS_PLACES, type SettingsAddress, type SettingsAddressInput } from "@/lib/settings-address";
+import { agentPresetAddress, agentPresetName, serializeSettingsAddress, settingsAnchorPath, SETTINGS_PLACES, type SettingsAddress } from "@/lib/settings-address";
 
 /** The Presets section: the list of every machine-wide preset beside the editor
  *  for the selected one, with the inline name form (New, Duplicate, Rename) and
@@ -29,8 +30,11 @@ import { agentPresetAddress, agentPresetName, serializeSettingsAddress, settings
 
 const SECTION_JOB = "Create, edit and delete presets. Nothing here changes which preset is in use.";
 const RENAME_IN_USE_NOTE = "they follow the new name.";
+const RENAME_VERB = "Save";
+const DUPLICATE_VERB = "Create copy";
+const COPY_DESCRIPTION_PREFIX = "Copy of";
 
-type PendingAction = PresetsIntent & { place: string | undefined };
+type PendingAction = PresetsIntent & { place: string; fromIntent?: boolean };
 const NEW_PRESET_PLACE = serializeSettingsAddress(SETTINGS_PLACES.newAgentPreset);
 
 /** Queues a gig write and returns its reply. The panel updates the preset rows
@@ -82,7 +86,11 @@ function PresetList({
             aria-label={[p.name, ...(p.name === machineDefault ? ["default"] : []), presetTag(p)].join(" ")}
             aria-selected={p.name === selected}
             tabIndex={p.name === active ? 0 : -1}
-            onClick={() => onSelect(p.name)}
+            onClick={(e) => {
+              setActive(p.name);
+              if (document.activeElement !== e.currentTarget) e.currentTarget.focus({ preventScroll: true });
+              onSelect(p.name);
+            }}
             onKeyDown={(e) => {
               if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                 e.preventDefault();
@@ -120,7 +128,7 @@ export function PresetsSection({
   servers: readonly ServerInfo[];
   sessionsByServer: ReadonlyMap<string, readonly ProjectSession[]>;
   address: SettingsAddress;
-  onOpenAddress: (input: SettingsAddressInput) => void;
+  onOpenAddress: OpenSettings;
 }) {
   const [writtenPreset, setWrittenPreset] = useState<GigPresetDefinition>();
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
@@ -141,10 +149,7 @@ export function PresetsSection({
   const action = pendingAction?.place === place && pendingAction?.name === current?.name
     ? pendingAction
     : null;
-  // A one-shot name form owns arrival at the preset while its input is open.
-  const nameFormAddress = action?.action === "duplicate" || action?.action === "rename"
-    ? agentPresetAddress(action.name)
-    : undefined;
+  const headerAction = action?.action === "duplicate" || action?.action === "rename" ? action.action : undefined;
 
   // Operation completions can arrive after navigation or after the tab unmounts.
   const arrivalRef = useRef<object | null>(null);
@@ -167,10 +172,17 @@ export function PresetsSection({
     onOpenAddress(agentPresetAddress(name));
   };
 
+  const selectPreset = (name: string) => {
+    arrivalRef.current = {};
+    setPendingAction(null);
+    setWrittenPreset(undefined);
+    onOpenAddress(agentPresetAddress(name), { quiet: true });
+  };
+
   const applyIntent = (intent: PresetsIntent) => {
     if (!presets.some((preset) => preset.name === intent.name)) return;
-    setPendingAction({ ...intent, place: serializeSettingsAddress(agentPresetAddress(intent.name)) });
-    sectionRef.current?.scrollIntoView?.({ block: "start" });
+    setPendingAction({ ...intent, place: serializeSettingsAddress(agentPresetAddress(intent.name)), fromIntent: true });
+    if (intent.action === "delete") sectionRef.current?.scrollIntoView?.({ block: "start" });
   };
   const applyRef = useRef(applyIntent);
   applyRef.current = applyIntent;
@@ -234,41 +246,12 @@ export function PresetsSection({
           />
         </div>
       )}
-      {action?.action === "duplicate" && (
-        <NameForm
-          key={action.name}
-          anchor={nameFormAddress}
-          title={`Duplicate ${action.name} as`}
-          verb="Duplicate"
-          initialName={duplicateName(action.name, names)}
-          initialDescription={current?.description ?? ""}
-          askDescription
-          takenNames={names}
-          onSubmit={({ name, description }) => runAndChoose(() => duplicateGigPreset(action.name, name, description), name)}
-          onCancel={cancelAction}
-        />
-      )}
-      {action?.action === "rename" && (
-        <NameForm
-          key={action.name}
-          anchor={nameFormAddress}
-          title={`Rename ${action.name} to`}
-          verb="Rename"
-          initialName={action.name}
-          askDescription={false}
-          takenNames={names}
-          sameName={action.name}
-          note={usedBy.length > 0 ? `Used by ${usedBy.join(", ")}; ${RENAME_IN_USE_NOTE}` : undefined}
-          onSubmit={({ name }) => runAndChoose(() => renameGigPreset(action.name, name), name)}
-          onCancel={cancelAction}
-        />
-      )}
       <div className="grid grid-cols-1 min-[720px]:grid-cols-[240px_minmax(0,1fr)] gap-2.5">
         <PresetList
           presets={presets}
           selected={current?.name ?? ""}
           machineDefault={machineDefault}
-          onSelect={choose}
+          onSelect={selectPreset}
           listRef={listRef}
           anchor={requestedName && current ? undefined : SETTINGS_PLACES.agentPresets}
         />
@@ -277,7 +260,7 @@ export function PresetsSection({
             <PresetEditor
               key={current.name}
               preset={current}
-              anchor={nameFormAddress ? undefined : agentPresetAddress(current.name)}
+              anchor={agentPresetAddress(current.name)}
               presets={presets}
               roles={doc.roles}
               clis={doc.clis}
@@ -288,12 +271,45 @@ export function PresetsSection({
               onRename={() => startAction("rename", current.name)}
               onDuplicate={() => startAction("duplicate", current.name)}
               onDelete={() => startAction("delete", current.name)}
+              headerForm={action && headerAction ? {
+                action: headerAction,
+                render: ({ sourceBadge, sourceDescription, restoreTriggerFocus }) => {
+                  const rename = headerAction === "rename";
+                  const description = sourceDescription?.trim() ? sourceDescription : `${COPY_DESCRIPTION_PREFIX} ${action.name}`;
+                  return (
+                    <NameForm
+                      key={headerAction}
+                      anchor={agentPresetAddress(action.name)}
+                      title={rename ? "Editing" : `Duplicate ${action.name} as`}
+                      headerLabel={`${rename ? "Rename" : "Duplicate"} ${action.name}`}
+                      sourceBadge={rename ? sourceBadge : undefined}
+                      scrollRequest={action.fromIntent ? action : undefined}
+                      verb={rename ? RENAME_VERB : DUPLICATE_VERB}
+                      initialName={rename ? action.name : duplicateName(action.name, names)}
+                      takenNames={names}
+                      sameName={rename ? action.name : undefined}
+                      note={rename && usedBy.length > 0 ? `Used by ${usedBy.join(", ")}; ${RENAME_IN_USE_NOTE}` : undefined}
+                      onSubmit={({ name }) => {
+                        const op = rename
+                          ? () => renameGigPreset(action.name, name)
+                          : () => duplicateGigPreset(action.name, name, description);
+                        return runAndChoose(op, name);
+                      }}
+                      onCancel={() => {
+                        restoreTriggerFocus();
+                        cancelAction();
+                      }}
+                    />
+                  );
+                },
+              } : undefined}
               confirm={action?.action === "delete" ? (
                 <DeleteConfirm
                   name={action.name}
                   usedBy={usedBy}
                   onConfirm={() => runAndChoose(() => deleteGigPreset(action.name), "")}
                   onCancel={cancelAction}
+                  dismissalRef={listRef}
                 />
               ) : undefined}
             />

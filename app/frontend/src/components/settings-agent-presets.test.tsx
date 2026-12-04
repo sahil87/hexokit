@@ -11,6 +11,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, render, screen, cleanup, waitFor, fireEvent, within } from "@testing-library/react";
 import type { GigPresetDefinition, GigPresetsDocument, ServerInfo } from "@/api/client";
 import type { ProjectSession } from "@/types";
+import type { OpenSettings } from "@/contexts/settings-dialog-context";
 import { resetPresetsIntent, requestPresetsIntent } from "@/lib/agent-presets-intent";
 import {
   CLAUDE_CODEX_ROW,
@@ -59,7 +60,7 @@ import {
 type Props = Parameters<typeof SettingsAgentsPanel>[0];
 type HarnessProps = Omit<Props, "address" | "onOpenAddress"> & {
   address?: SettingsAddress;
-  onOpenAddress?: (input: SettingsAddressInput) => void;
+  onOpenAddress?: OpenSettings;
 };
 
 const toAddress = (input: SettingsAddressInput): SettingsAddress =>
@@ -78,8 +79,10 @@ function AddressHarness({ address: initial = SETTINGS_PLACES.agents, onOpenAddre
     <SettingsAgentsPanel
       {...rest}
       address={address}
-      onOpenAddress={(input) => {
-        onOpenAddress?.(input);
+      onOpenAddress={(...args) => {
+        onOpenAddress?.(...args);
+        const [input] = args;
+        if (input === undefined) return;
         setAddress(toAddress(input));
       }}
     />
@@ -96,6 +99,7 @@ const list = () => screen.getByRole("listbox", { name: "Presets" });
 const option = (name: string) => list().querySelector(`[role="option"][data-preset="${name}"]`) as HTMLElement;
 const choosePreset = (name: string) => fireEvent.click(option(name));
 const editor = () => screen.getByTestId("preset-editor");
+const nameForm = () => within(editor()).getByTestId("preset-name-form");
 const nameInput = () => screen.getByLabelText("Preset name") as HTMLInputElement;
 const descInput = () => screen.getByLabelText("Preset description") as HTMLInputElement;
 const optionTexts = (el: HTMLElement) => (el instanceof HTMLSelectElement ? Array.from(el.options).map((o) => o.textContent) : []);
@@ -722,24 +726,41 @@ describe("name form", () => {
     expect(screen.getByRole("button", { name: "+ New preset" })).toBeEnabled();
   });
 
-  it("Duplicate of a shipped preset prefills <name>-copy and its description, then copies through one request", async () => {
+  it("duplicates a shipped preset in the header with the loaded description and one request", async () => {
     const copy = { ...CLAUDE_CODEX_ROW, name: "claude-codex-copy", source: "user" };
     vi.mocked(duplicateGigPreset).mockResolvedValue(gigWrite(
       { presets: [CLAUDE_ROW, CLAUDE_CODEX_ROW, NIGHT_SHIFT_ROW, copy] },
       { ...DEFINITIONS["claude-codex"], ...copy, editable: true },
     ));
+    defineShow({ "claude-codex": { ...DEFINITIONS["claude-codex"], description: "Current description" } });
     await renderPanel();
     choosePreset("claude-codex");
+    await editorReady();
     fireEvent.click(within(editor()).getByRole("button", { name: "Duplicate" }));
     expect(screen.getByText("Duplicate claude-codex as")).toBeInTheDocument();
+    expect(nameForm()).toHaveAccessibleName("Duplicate claude-codex");
     expect(nameInput()).toHaveValue("claude-codex-copy");
-    expect(descInput()).toHaveValue("Claude session, Codex workers");
-    fireEvent.click(within(screen.getByTestId("preset-name-form")).getByRole("button", { name: "Duplicate" }));
-    await waitFor(() => expect(duplicateGigPreset).toHaveBeenCalledWith("claude-codex", "claude-codex-copy", "Claude session, Codex workers"));
+    expect(screen.queryByLabelText("Preset description")).not.toBeInTheDocument();
+    fireEvent.click(within(nameForm()).getByRole("button", { name: "Create copy" }));
+    await waitFor(() => expect(duplicateGigPreset).toHaveBeenCalledExactlyOnceWith("claude-codex", "claude-codex-copy", "Current description"));
     await waitFor(() => expect(within(editor()).getByText("claude-codex-copy")).toBeInTheDocument());
     expect(within(editor()).getByRole("button", { name: "Rename" })).toBeEnabled();
     expect(showGigPreset).not.toHaveBeenCalledWith("claude-codex-copy");
   });
+
+  it.each([["", "Copy of claude"], ["List description", "List description"]])(
+    "duplicates before the definition arrives using the list description %j",
+    async (description, expected) => {
+      vi.mocked(showGigPreset).mockReturnValue(new Promise(() => {}));
+      vi.mocked(duplicateGigPreset).mockRejectedValue(new Error("write refused"));
+      await renderPanel(gigDoc({ presets: [{ ...CLAUDE_ROW, description }] }));
+      fireEvent.click(within(editor()).getByRole("button", { name: "Duplicate" }));
+      expect(nameInput()).toHaveFocus();
+      fireEvent.click(within(nameForm()).getByRole("button", { name: "Create copy" }));
+      expect(await within(nameForm()).findByRole("alert")).toHaveTextContent("write refused");
+      expect(duplicateGigPreset).toHaveBeenCalledExactlyOnceWith("claude", "claude-copy", expected);
+    },
+  );
 
   it("reads a fresh definition if an editor opened from a write reply remounts", async () => {
     const copy = { ...CLAUDE_ROW, name: "claude-copy", source: "user" };
@@ -752,7 +773,7 @@ describe("name form", () => {
     defineShow({ [copy.name]: { ...definition, description: "Current description from gig" } });
     await renderPanel();
     fireEvent.click(within(editor()).getByRole("button", { name: "Duplicate" }));
-    fireEvent.click(within(screen.getByTestId("preset-name-form")).getByRole("button", { name: "Duplicate" }));
+    fireEvent.click(within(nameForm()).getByRole("button", { name: "Create copy" }));
     await waitFor(() => expect(within(editor()).getByText(copy.name)).toBeVisible());
     expect(control("Description")).toHaveValue(copy.description);
     expect(showGigPreset).not.toHaveBeenCalledWith(copy.name);
@@ -779,10 +800,15 @@ describe("name form", () => {
     choosePreset("night-shift");
     await editorReady();
     fireEvent.click(within(editor()).getByRole("button", { name: "Rename" }));
-    expect(screen.getByText("Rename night-shift to")).toBeInTheDocument();
+    expect(nameForm()).toHaveAccessibleName("Rename night-shift");
+    expect(within(nameForm()).getByText("Editing")).toBeVisible();
+    expect(within(nameForm()).getByText("yours")).toBeVisible();
     expect(nameInput()).toHaveValue("night-shift");
     expect(screen.queryByLabelText("Preset description")).not.toBeInTheDocument();
     expect(screen.getByText(/Used by the machine default, workspace work, group hexokit, tab main; they follow the new name\./)).toBeInTheDocument();
+    for (const name of ["Rename", "Duplicate", "Delete"]) {
+      expect(within(editor()).queryByRole("button", { name })).not.toBeInTheDocument();
+    }
   });
 
   it("Rename sends one request and opens the renamed preset; the same name just closes", async () => {
@@ -816,6 +842,24 @@ describe("name form", () => {
     fireEvent.keyDown(nameInput(), { key: "Enter" });
     expect(await within(screen.getByTestId("preset-name-form")).findByRole("alert")).toHaveTextContent("Already done");
     await waitFor(() => expect(getGigPresets).toHaveBeenCalledTimes(2));
+  });
+
+  it("validates Rename and restores the appropriate trigger after Escape or Cancel", async () => {
+    await renderPanel(gigDoc(), { address: agentPresetAddress("night-shift") });
+    await editorReady();
+    fireEvent.click(within(editor()).getByRole("button", { name: "Rename" }));
+    expect(nameInput().selectionStart).toBe(0);
+    expect(nameInput().selectionEnd).toBe("night-shift".length);
+    fireEvent.change(nameInput(), { target: { value: "has spaces" } });
+    fireEvent.click(within(nameForm()).getByRole("button", { name: "Save" }));
+    expect(within(nameForm()).getByRole("alert")).toHaveTextContent("no spaces");
+    expect(renameGigPreset).not.toHaveBeenCalled();
+    fireEvent.keyDown(nameInput(), { key: "Escape" });
+    expect(within(editor()).getByRole("button", { name: "Rename" })).toHaveFocus();
+
+    fireEvent.click(within(editor()).getByRole("button", { name: "Duplicate" }));
+    fireEvent.click(within(nameForm()).getByRole("button", { name: "Cancel" }));
+    expect(within(editor()).getByRole("button", { name: "Duplicate" })).toHaveFocus();
   });
 });
 
@@ -875,6 +919,19 @@ describe("delete confirm", () => {
 });
 
 describe("palette intents", () => {
+  it("returns focus to Rename when its still-loading definition enables the trigger", async () => {
+    let finishRead: (definition: GigPresetDefinition) => void = () => {};
+    vi.mocked(showGigPreset).mockReturnValue(new Promise((resolve) => { finishRead = resolve; }));
+    requestPresetsIntent({ action: "rename", name: "night-shift" });
+    await renderPanel(gigDoc(), { address: agentPresetAddress("night-shift") });
+    expect(nameInput()).toHaveFocus();
+    fireEvent.keyDown(nameInput(), { key: "Escape" });
+    const rename = within(editor()).getByRole("button", { name: "Rename" });
+    expect(rename).toBeDisabled();
+    await act(async () => finishRead(DEFINITIONS["night-shift"]));
+    expect(rename).toHaveFocus();
+  });
+
   it("the presets/new address opens the New form on mount", async () => {
     await renderPanel(gigDoc(), { address: SETTINGS_PLACES.newAgentPreset });
     expect(screen.getByText("New preset")).toBeInTheDocument();
@@ -885,7 +942,7 @@ describe("palette intents", () => {
     // The palette opens the preset's address and records the one-shot intent.
     requestPresetsIntent({ action: "rename", name: "night-shift" });
     await renderPanel(gigDoc(), { address: agentPresetAddress("night-shift") });
-    expect(screen.getByText("Rename night-shift to")).toBeInTheDocument();
+    expect(nameForm()).toHaveAccessibleName("Rename night-shift");
     expect(option("night-shift")).toHaveAttribute("aria-selected", "true");
 
     act(() => requestPresetsIntent({ action: "delete", name: "night-shift" }));
@@ -918,7 +975,8 @@ describe("palette intents", () => {
     });
     expect(option("night-shift")).toHaveAttribute("aria-selected", "true");
     choosePreset("claude-codex");
-    expect(onOpenAddress).toHaveBeenCalledWith(agentPresetAddress("claude-codex"));
+    expect(onOpenAddress).toHaveBeenCalledWith(agentPresetAddress("claude-codex"), { quiet: true });
+    expect(option("claude-codex")).toHaveFocus();
   });
 
   it("an unknown preset name resolves to the generic list without selecting an editor", async () => {

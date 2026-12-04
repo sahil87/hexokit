@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import {
   agentPresetName,
   parseSettingsAddress,
@@ -6,6 +6,7 @@ import {
   settingsAnchorPath,
   SETTINGS_PLACES,
   type SettingsAddressInput,
+  type SettingsTab,
 } from "@/lib/settings-address";
 import { prefersReducedMotion } from "@/lib/motion";
 import { count as overlayCount } from "@/lib/overlay-presence";
@@ -29,29 +30,36 @@ export function useSettingsAnchor(
   input: SettingsAddressInput,
   containerRef: React.RefObject<HTMLElement | null>,
   arrival = 0,
+  quietAddress?: { readonly current: string | undefined },
 ): void {
   const serialized = serializeSettingsAddress(input);
+  const previousTab = useRef<SettingsTab>(undefined);
 
   useEffect(() => {
     const address = parseSettingsAddress(serialized);
+    const tabChanged = previousTab.current !== address.tab;
+    previousTab.current = address.tab;
+    if (quietAddress?.current === serialized) return;
     const anchor = settingsAnchorPath(address);
     const fallback = agentPresetName(address) ? settingsAnchorPath(SETTINGS_PLACES.agentPresets) : undefined;
     const container = containerRef.current;
     const panel = container?.querySelector<HTMLElement>('[role="tabpanel"]:not([hidden])');
     if (!container || !panel) return;
-    panel.scrollTop = 0;
-    if (!anchor) return;
+    if (!anchor) {
+      panel.scrollTop = 0;
+      return;
+    }
 
     let flashTimer: ReturnType<typeof setTimeout> | undefined;
     let flashed: HTMLElement | undefined;
     let focused: HTMLElement | undefined;
     let keeper: MutationObserver | undefined;
 
-    const findTarget = (): HTMLElement | undefined => {
-      const targets = Array.from(panel.querySelectorAll<HTMLElement>("[data-settings-anchor]"));
-      return targets.find((element) => element.dataset.settingsAnchor === anchor) ??
-        (fallback ? targets.find((element) => element.dataset.settingsAnchor === fallback) : undefined);
-    };
+    const findAnchor = (path: string): HTMLElement | undefined =>
+      Array.from(panel.querySelectorAll<HTMLElement>("[data-settings-anchor]"))
+        .find((element) => element.dataset.settingsAnchor === path);
+    const findTarget = () => findAnchor(anchor) ?? (fallback ? findAnchor(fallback) : undefined);
+    if (tabChanged || !findAnchor(anchor)) panel.scrollTop = 0;
     const firstLive = (target: HTMLElement) => (isTabStop(target) ? target : tabStops(target)[0]);
     const mayTakeFocus = () => overlayCount("modal") <= 1 && !hasNestedModal(container);
 
@@ -119,5 +127,5 @@ export function useSettingsAnchor(
       if (flashTimer !== undefined) clearTimeout(flashTimer);
       flashed?.classList.remove("rk-settings-anchor-flash");
     };
-  }, [serialized, containerRef, arrival]);
+  }, [serialized, containerRef, arrival, quietAddress]);
 }

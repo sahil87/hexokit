@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FOCUS_OWNER_ATTR, MODAL_LAYER_SELECTOR, useFocusTrap } from "@/hooks/use-focus-trap";
 import { useOccludes } from "@/hooks/use-occludes";
 import { useInertOutside } from "@/hooks/use-inert-outside";
@@ -20,10 +20,12 @@ export type NameFormValues = { name: string; description: string };
 export function NameForm({
   anchor,
   title,
+  headerLabel,
+  sourceBadge,
+  scrollRequest,
   verb,
   initialName,
-  initialDescription = "",
-  askDescription,
+  askDescription = false,
   takenNames,
   sameName,
   note,
@@ -32,11 +34,12 @@ export function NameForm({
 }: {
   anchor?: SettingsAddress;
   title: string;
+  headerLabel?: string;
+  sourceBadge?: React.ReactNode;
+  scrollRequest?: object;
   verb: string;
   initialName: string;
-  initialDescription?: string;
-  /** New and Duplicate require a description. */
-  askDescription: boolean;
+  askDescription?: boolean;
   /** Every listed preset name (shipped or yours). */
   takenNames: readonly string[];
   /** Submitting this exact name just closes the form (a no-op rename). */
@@ -46,10 +49,15 @@ export function NameForm({
   onCancel: () => void;
 }) {
   const [name, setName] = useState(initialName);
-  const [description, setDescription] = useState(initialDescription);
+  const [description, setDescription] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const formRef = useRef<HTMLDivElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
+
+  useLayoutEffect(() => {
+    if (scrollRequest) formRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [scrollRequest]);
 
   useEffect(() => {
     const input = nameRef.current;
@@ -57,9 +65,9 @@ export function NameForm({
     // A higher modal (the command palette) that owns focus keeps it: the form
     // is the layer's focus owner, so the trap focuses it when that modal closes.
     const focusedLayer = document.activeElement?.closest(MODAL_LAYER_SELECTOR);
+    input.setSelectionRange(0, input.value.length);
     if (focusedLayer && focusedLayer !== input.closest(MODAL_LAYER_SELECTOR)) return;
     input.focus();
-    input.select();
   }, []);
 
   const submit = async () => {
@@ -85,7 +93,11 @@ export function NameForm({
     if (e.key === "Enter") {
       e.preventDefault();
       void submit();
-    } else if (e.key === "Escape") {
+    } else if (!headerLabel) onEscape(e);
+  };
+
+  const onEscape = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
       onCancel();
@@ -95,10 +107,14 @@ export function NameForm({
   const inputClass = `${textSettingInputClass} flex-1 basis-[180px] min-w-0 max-w-none p-1.5 text-xs`;
   return (
     <div
+      ref={formRef}
+      role={headerLabel ? "group" : undefined}
+      aria-label={headerLabel}
       data-testid="preset-name-form"
       {...{ [FOCUS_OWNER_ATTR]: "" }}
       data-settings-anchor={anchor && settingsAnchorPath(anchor)}
-      className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border border-accent rounded p-2"
+      onKeyDown={headerLabel ? onEscape : undefined}
+      className={`flex flex-wrap items-center gap-x-2 gap-y-1.5 ${headerLabel ? "w-full min-w-0" : "border border-accent rounded p-2"}`}
     >
       <b className="text-xs text-text-primary">{title}</b>
       <input
@@ -137,6 +153,7 @@ export function NameForm({
       <button type="button" disabled={busy} onClick={onCancel} className={smallButtonClass}>
         Cancel
       </button>
+      {sourceBadge}
       {error && (
         <div className="basis-full">
           <TextSettingError error={error} />
@@ -155,12 +172,14 @@ export function ConfirmBar({
   verb,
   onConfirm,
   onCancel,
+  dismissalRef,
 }: {
   label: string;
   message: React.ReactNode;
   verb: string;
   onConfirm: () => Promise<void>;
   onCancel: () => void;
+  dismissalRef?: React.RefObject<HTMLElement | null>;
 }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -168,7 +187,7 @@ export function ConfirmBar({
   const cancelRef = useRef<HTMLButtonElement>(null);
   useOccludes("modal", true);
   useFocusTrap(confirmRef, true, onCancel, cancelRef);
-  useInertOutside(confirmRef);
+  useInertOutside(confirmRef, dismissalRef);
 
   const confirm = async () => {
     setBusy(true);
@@ -210,11 +229,13 @@ export function DeleteConfirm({
   usedBy,
   onConfirm,
   onCancel,
+  dismissalRef,
 }: {
   name: string;
   usedBy: string[];
   onConfirm: () => Promise<void>;
   onCancel: () => void;
+  dismissalRef: React.RefObject<HTMLElement | null>;
 }) {
   return (
     <ConfirmBar
@@ -229,6 +250,7 @@ export function DeleteConfirm({
       }
       onConfirm={onConfirm}
       onCancel={onCancel}
+      dismissalRef={dismissalRef}
     />
   );
 }

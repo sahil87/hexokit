@@ -1,8 +1,8 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
-import { useRef } from "react";
+import { StrictMode, useRef } from "react";
 import { useSettingsAnchor } from "./use-settings-anchor";
-import { agentPresetAddress, settingsAnchorPath, SETTINGS_PLACES, type SettingsAddressInput } from "@/lib/settings-address";
+import { agentPresetAddress, serializeSettingsAddress, settingsAnchorPath, SETTINGS_PLACES, type SettingsAddressInput } from "@/lib/settings-address";
 
 const preset = agentPresetAddress("one");
 function Harness({ address, showPreset = true, confirm = false }: {
@@ -107,25 +107,40 @@ describe("useSettingsAnchor", () => {
     rerender(<Harness address={SETTINGS_PLACES.appearance} />);
     expect(panel.scrollTop).toBe(0);
   });
+
+  it("scrolls to an existing target from the current position on a same-tab arrival", () => {
+    mockReducedMotion(true);
+    const scroll = vi.fn();
+    window.HTMLElement.prototype.scrollIntoView = scroll;
+    const { rerender } = render(<Harness address={SETTINGS_PLACES.agents} />);
+    const panel = screen.getByRole("tabpanel");
+    panel.scrollTop = 42;
+    rerender(<Harness address={preset} />);
+    expect(panel.scrollTop).toBe(42);
+    expect(scroll).toHaveBeenCalledOnce();
+    expect(screen.getByTestId("preset-focus")).toHaveFocus();
+  });
 });
 
 /** A row whose focused control is replaced after arrival (a late lookup
  *  swaps "Enable" for "Send test"), and an unrelated control elsewhere. */
-function SwapHarness({ swapped, arrival = 0, address = SETTINGS_PLACES.notifications }: {
+function SwapHarness({ swapped, arrival = 0, address = SETTINGS_PLACES.notifications, quietAddress }: {
   swapped: boolean;
   arrival?: number;
   address?: SettingsAddressInput;
+  quietAddress?: { current: string | undefined };
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  useSettingsAnchor(address, ref, arrival);
+  useSettingsAnchor(address, ref, arrival, quietAddress);
   return (
     <div ref={ref}>
       <div role="tabpanel">
         <button data-testid="elsewhere">Elsewhere</button>
+        <button data-testid="preset" data-settings-anchor={settingsAnchorPath(preset)}>Preset</button>
         <div data-settings-anchor={settingsAnchorPath(SETTINGS_PLACES.notifications)}>
           {swapped
-            ? <button data-testid="send-test">Send test notification</button>
-            : <button data-testid="enable">Enable notifications</button>}
+            ? <button key="send-test" data-testid="send-test">Send test notification</button>
+            : <button key="enable" data-testid="enable">Enable notifications</button>}
         </div>
       </div>
     </div>
@@ -133,6 +148,50 @@ function SwapHarness({ swapped, arrival = 0, address = SETTINGS_PLACES.notificat
 }
 
 describe("useSettingsAnchor — keeping the arrival's focus", () => {
+  it("cleans up an active arrival and leaves a quiet target untouched until re-requested", async () => {
+    mockReducedMotion(false);
+    const scroll = vi.fn();
+    window.HTMLElement.prototype.scrollIntoView = scroll;
+    const quietAddress: { current: string | undefined } = { current: undefined };
+    const { rerender } = render(<SwapHarness swapped={false} quietAddress={quietAddress} />);
+    expect(screen.getByTestId("enable")).toHaveFocus();
+    expect(screen.getByTestId("enable").parentElement).toHaveClass("rk-settings-anchor-flash");
+    scroll.mockClear();
+    const panel = screen.getByRole("tabpanel");
+    panel.scrollTop = 73;
+
+    quietAddress.current = serializeSettingsAddress(preset);
+    rerender(<SwapHarness swapped={false} address={preset} quietAddress={quietAddress} />);
+    expect(screen.getByTestId("enable")).toHaveFocus();
+    rerender(<SwapHarness swapped address={preset} quietAddress={quietAddress} />);
+    await Promise.resolve();
+    expect(panel.scrollTop).toBe(73);
+    expect(scroll).not.toHaveBeenCalled();
+    expect(document.body).toHaveFocus();
+    expect(panel.querySelector(".rk-settings-anchor-flash")).toBeNull();
+
+    quietAddress.current = undefined;
+    rerender(<SwapHarness swapped address={preset} quietAddress={quietAddress} />);
+    expect(scroll).not.toHaveBeenCalled();
+
+    rerender(<SwapHarness swapped address={preset} quietAddress={quietAddress} arrival={1} />);
+    expect(scroll).toHaveBeenCalledOnce();
+    expect(screen.getByTestId("preset")).toHaveFocus();
+    expect(screen.getByTestId("preset")).toHaveClass("rk-settings-anchor-flash");
+  });
+
+  it("keeps a quiet target quiet across StrictMode effect replay", () => {
+    const scroll = vi.fn();
+    window.HTMLElement.prototype.scrollIntoView = scroll;
+    render(
+      <StrictMode>
+        <SwapHarness swapped={false} address={preset} quietAddress={{ current: serializeSettingsAddress(preset) }} />
+      </StrictMode>,
+    );
+    expect(scroll).not.toHaveBeenCalled();
+    expect(screen.getByTestId("preset")).not.toHaveFocus();
+  });
+
   it("moves focus to the row's new control when the focused one is replaced", async () => {
     mockReducedMotion(true);
     const { rerender } = render(<SwapHarness swapped={false} />);

@@ -1,5 +1,5 @@
-import { createContext, useContext, useCallback, useLayoutEffect, useMemo, useState } from "react";
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { createContext, useContext, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import { discardPresetsIntentOutside } from "@/lib/agent-presets-intent";
 import {
   agentPresetName,
@@ -15,6 +15,8 @@ import { setQuakeMachineState } from "@/lib/quake-terminal";
 
 export type { SettingsTab } from "@/lib/settings-address";
 
+export type OpenSettings = (address?: SettingsAddressInput, options?: { quiet?: boolean }) => void;
+
 export type SettingsDialogState = {
   isOpen: boolean;
   activeTab: SettingsTab;
@@ -23,7 +25,8 @@ export type SettingsDialogState = {
   /** Bumps when an explicit open names the place already showing, so the
    *  anchor resolver re-runs (focus + scroll) without a history entry. */
   arrival: number;
-  openSettings: (address?: SettingsAddressInput) => void;
+  quietAddress: { readonly current: string | undefined };
+  openSettings: OpenSettings;
   closeSettings: () => void;
   setActiveTab: (tab: SettingsTab) => void;
 };
@@ -35,12 +38,23 @@ export function SettingsDialogProvider({ children, onOpenRequest }: {
   onOpenRequest?: () => void;
 }) {
   const navigate = useNavigate();
+  const { history } = useRouter();
   const rawAddress = useSearch({ strict: false })[SETTINGS_SEARCH_KEY];
   const isOpen = rawAddress !== undefined;
   const address = useMemo(() => parseSettingsAddress(rawAddress), [rawAddress]);
   const serializedAddress = serializeSettingsAddress(address);
   const presetName = isOpen ? agentPresetName(address) : undefined;
   const [arrival, setArrival] = useState(0);
+  const quietAddress = useRef<string>(undefined);
+
+  useLayoutEffect(() => history.subscribe(({ action, location }) => {
+    if (quietAddress.current === undefined) return;
+    const sameAddress = new URLSearchParams(location.search).get(SETTINGS_SEARCH_KEY) === quietAddress.current;
+    if (action.type === "REPLACE" && sameAddress) return;
+    quietAddress.current = undefined;
+    // Traversal can return to the same Settings address on another history entry.
+    if (sameAddress && action.type !== "PUSH") setArrival((n) => n + 1);
+  }), [history]);
 
   useLayoutEffect(() => {
     if (isOpen) setQuakeMachineState("rest");
@@ -72,15 +86,23 @@ export function SettingsDialogProvider({ children, onOpenRequest }: {
     });
   }, [navigate]);
 
-  const openSettings = useCallback((input?: SettingsAddressInput) => {
+  const openSettings = useCallback<OpenSettings>((input, options) => {
+    const next = serializeSettingsAddress(input ?? SETTINGS_PLACES.general);
+    if (isOpen && options?.quiet) {
+      if (input === undefined || next === serializedAddress) return;
+      quietAddress.current = next;
+      updateSearch(next, true);
+      return;
+    }
+    quietAddress.current = undefined;
     onOpenRequest?.();
     if (isOpen && input === undefined) return;
-    const next = serializeSettingsAddress(input ?? SETTINGS_PLACES.general);
     if (!isOpen || next !== serializedAddress) updateSearch(next, isOpen);
     else setArrival((n) => n + 1);
   }, [isOpen, onOpenRequest, serializedAddress, updateSearch]);
 
   const closeSettings = useCallback(() => {
+    quietAddress.current = undefined;
     if (isOpen) updateSearch(undefined, true);
   }, [isOpen, updateSearch]);
 
@@ -91,6 +113,7 @@ export function SettingsDialogProvider({ children, onOpenRequest }: {
     address,
     serializedAddress,
     arrival,
+    quietAddress,
     openSettings,
     closeSettings,
     setActiveTab,
@@ -105,6 +128,7 @@ const INERT_SETTINGS_DIALOG: SettingsDialogState = {
   address: SETTINGS_PLACES.general,
   serializedAddress: serializeSettingsAddress(SETTINGS_PLACES.general),
   arrival: 0,
+  quietAddress: { current: undefined },
   openSettings: () => {},
   closeSettings: () => {},
   setActiveTab: () => {},

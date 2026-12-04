@@ -1,4 +1,4 @@
-import { SETTINGS_PLACES } from "@/lib/settings-address";
+import { agentPresetAddress, SETTINGS_PLACES } from "@/lib/settings-address";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup, waitFor, fireEvent, within } from "@testing-library/react";
 import type { FabConfigDocument, GigPresetsDocument } from "@/api/client";
@@ -53,6 +53,15 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("SettingsAgentsPanel — layout", () => {
+  it("passes the quiet option through from a preset row to the address opener", async () => {
+    const onOpenAddress = vi.fn();
+    vi.mocked(getGigPresets).mockResolvedValue(gigDoc());
+    vi.mocked(getFabConfig).mockResolvedValue(fabDoc());
+    render(<SettingsAgentsPanel address={SETTINGS_PLACES.agents} onOpenAddress={onOpenAddress} />);
+    const list = await screen.findByRole("listbox", { name: "Presets" });
+    fireEvent.click(within(list).getByRole("option", { name: /^night-shift/ }));
+    expect(onOpenAddress).toHaveBeenCalledExactlyOnceWith(agentPresetAddress("night-shift"), { quiet: true });
+  });
   it("renders Use a preset, Presets and Dispatch as boxed sections under the gig heading", async () => {
     await renderPanel();
     expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Use a preset", "Presets", "Dispatch"]);
