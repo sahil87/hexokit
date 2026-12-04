@@ -111,15 +111,14 @@ The settings HTTP surface lives in `api/settings.go` (see [architecture](/run-ki
 
 ## gig Agent Settings
 
-gig's machine-wide files (`~/.config/gig/`) are a config home that HexoKit **surfaces but does not own**: the Settings dialog's Agents tab ([ui/dialogs-and-state](/run-kit/ui/dialogs-and-state.md) § Agents tab) lists, edits, duplicates, renames and deletes agent presets, picks the machine default, and shows the roles, CLIs and models gig knows — and every read and write goes through gig's CLI and `--json` envelope via `internal/gigsettings` ([architecture/backend-packages](/run-kit/architecture/backend-packages.md)). The daemon never reads or rewrites gig's files (Constitution III/IV), so gig's validation, its shipped/user/repo layering and its own machine-default bookkeeping stay authoritative. The same package shares its exec runner with the spawn path (`internal/riff/gig.go`, [rk-riff](/run-kit/rk-riff.md) § Launcher Resolution), and the group, workspace and tab preset scope reaches an agent through gig's context hook ([architecture/cli](/run-kit/architecture/cli.md) § `gig-context`), never through anything Settings writes beyond gig's own files. The three config homes are disjoint: `~/.config/hexokit/config.yaml` is the `internal/settings` registry (the All-settings tab), `~/.config/gig/` is gig's, `~/.fab-kit/config.yaml` is fab's.
+gig owns the machine-wide presets and default in `~/.config/gig/`. Settings > Agents uses `internal/gigsettings` and gig's CLI for every read and write. The same runner serves the spawn path through `internal/riff/gig.go`. gig's context hook conveys workspace, group and tab preset selection to launched agents. See [Settings dialog](/run-kit/ui/dialogs-and-state.md), [backend packages](/run-kit/architecture/backend-packages.md) and [launcher resolution](/run-kit/rk-riff.md).
 
-- **Runner**: every call is `exec.CommandContext("gig", argv…)` with an argv slice, stdin only for `preset put`, stdout and stderr captured separately, `TMUX` and `TMUX_PANE` stripped from the environment (`gigsettings.Env`, so gig's context hook never answers for the daemon's own pane), and `Dir = $HOME` so the view is machine-wide — a daemon started inside a repo never sees that repo's `gig.yaml`. Only stdout is decoded, and only a `schema: 1` envelope (`{schema, result, warnings, error?}`). Timeouts: `gigsettings.Timeout` = 5 s for every call, `ModelsTimeout` = 15 s for `gig models`. gig presence is `exec.ErrNotFound` from the first exec (`ErrNotInstalled`).
-- **Reads**: the list document is `gig preset ls --json` + `gig role ls --json` + `gig clis --json`, run concurrently, and carries `{installed, presets[{name, source, description?, extends?, default}], machine_default, roles[{name, source, by, about}], clis[{name, source, description?, can{run, effort?, resume, native}}], warnings?}`; `machine_default` is the name of the row with `default: true` (empty when none). One preset's definition is `gig preset show <name> --json` (`description`, `extends`, `roles{<role>: {cli?, model?, effort?}}`, `path?`, `source`, `default`) plus `applies{<role>: {cli, model, effort}}` — one `gig who <role> --preset <name> --json` per listed role, run concurrently; a role gig cannot resolve is left out of `applies` rather than failing the read. `gig models --json` (gig's own cache; HexoKit never passes `--refresh`) is a separate read so a slow discovery never delays the list; the UI treats its failure as "no model list". gig absent yields `{"installed": false}` from the list read with no error.
-- **Writes**: every write is validated in full before any exec, then run under one package mutex (`writeMu`), and its response is a fresh list read carrying the write's warnings first. **put** — `gig preset put <name> --json` with the whole preset (`{description?, extends?, roles?}`) marshalled to stdin; gig replaces the preset and validates it as a whole, so a refused write changes nothing. **duplicate** — `gig preset cp <from> <to>`, then `gig preset show <to>`, then a `put` of the copy carrying the new description only when it differs from the copied one. **rename** / **delete** — `gig preset mv <from> <to>` / `gig preset rm <name>` around the tmux repoint described below. **use** — `gig preset use <name>`; a null name is `gig preset use --clear`.
-- **Validation before exec**: preset names pass `validate.ValidateAgentPresetName`'s identifier rule (`^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`) and are not the reserved `none`; `extends`, role keys and CLI names pass the identifier rule; `description`, `model` and `effort` are single-line, ≤ 128 characters, no control characters; `model` and `effort` additionally must not start with `-` (a flag once gig substitutes them into a command); duplicate requires a non-blank description. A role whose cli, model and effort are all empty is dropped from the body. gig does the semantic validation (shipped names, unknown CLI/role/parent, effort not offered, cycle, chain length) and HexoKit reports gig's message without duplicating the rules.
-- **Error classes**: gig exit 1 with an error envelope on stdout is a **refused write** — `RefusedError` carries `error.message` verbatim (HTTP 400) and nothing else happens (no tmux repoint). Exit 2 is `UsageError` — HexoKit built a bad argv (500, logged). A timeout, stdout that is not a schema-1 envelope, or a failure with no error envelope is `UnavailableError` (502). `ValidationError` is a pre-exec refusal (400). A multi-step operation that stops part-way is `PartialWriteError{Landed, Failed, Stderr}` (502); a failure to list the tmux options first is `BindingsError` (502, nothing changed). gig's own `warnings` and stderr `warning:` lines (e.g. `machine default "x" cleared`) are merged, de-duplicated, and returned in the response's `warnings`.
-- **Rename and delete repoint tmux bindings only**: gig repoints or clears its own `config.yaml` machine default on `mv`/`rm`. HexoKit lists every workspace (`@rk_srv_agent_preset`), group (`@rk_ses_agent_preset`) and tab (`@rk_win_agent_preset`) option naming the preset on every server `tmux.ListServers` returns — a tab seen through several grouped sessions is bound once, a server that vanished mid-listing is skipped — **before** gig runs, so a listing failure aborts with nothing changed. Then gig runs (a refusal stops here), then each bound option is set to the new name (rename) or unset (delete), stopping at the first tmux failure with a `PartialWriteError` naming the steps that landed. The tmux side is the `gigsettings.PresetBindings` interface the API implements over `internal/tmux`, so the package stays tmux-agnostic.
-- **No cache**: every GET re-runs gig and every write is followed by a fresh read whose result is the response (external writers — a shell `gig preset set`, another tool — win).
+- **Compatibility** requires gig v0.5.0 or newer for the preset editor. `rk doctor` reports an older version with an update hint. See [CLI subcommands](/run-kit/architecture/cli.md).
+- **Runner** uses `exec.CommandContext` with explicit argv, separate stdout and stderr, and stdin for `preset put`. Settings commands run from `$HOME` with `TMUX` and `TMUX_PANE` stripped. The client decodes a schema-1 envelope from stdout. Its default timeout is 5 s and the separate `gig models --json` read has a 15 s timeout.
+- **Reads** fetch the preset list, roles and CLIs concurrently through `gig preset ls --json`, `gig role ls --json` and `gig clis --json`. The preset with `default: true` supplies `machine_default`, which is empty when none is set. A missing binary yields `{"installed": false}` on the list route. Opening an existing preset issues one `gig preset show <name> --json` for stored settings, `editable`, resolved `applies` and effort `options`.
+- **Writes** validate the inputs before exec and serialize mutations under `writeMu`. A field edit sends the whole preset to `gig preset put <name> --json` on stdin. Duplicate runs `gig preset cp <from> <to> --description <text> --json` with the trimmed description as one argument. Rename and delete use `preset mv` and `preset rm`. The machine default uses `preset use <name>` or `preset use --clear`. Each successful write refreshes the rows with one `gig preset ls --json`. A field edit and a duplicate each use two gig calls. Put, duplicate and rename include the document from gig's write reply. See [API layer and sockets](/run-kit/api-and-sockets.md#gig-preset-replies).
+- **Validation** requires preset names, `extends`, role keys and CLI names to match `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`. The preset name `none` is reserved. Description, model and effort values are single-line and limited to 128 characters with no control characters. Model and effort values cannot start with a dash. Duplicate requires a non-blank description. Empty role settings drop from the put body. gig supplies semantic refusals with verbatim messages and optional field paths.
+- **Rename and delete bindings** list workspace, group and tab options across the daemon's tmux servers before gig runs. Each tab is counted once across grouped sessions, and a vanished server is skipped. A listing failure aborts before the mutating command. gig updates its machine default on `mv` or `rm`. After gig accepts the write, HexoKit repoints or clears the bound options via `gigsettings.PresetBindings`. The first binding failure stops the operation and reports the steps that landed.
 
 ## fab-kit System Config
 
@@ -444,19 +443,29 @@ See [backend-packages](/run-kit/architecture/backend-packages.md) § `internal/s
 *Introduced by*: 261202-ey33-settings-choosers-through-gig
 
 ### Settings reads and writes gig only through its CLI
-**Decision**: the gig settings client execs `gig` with an argv slice from `$HOME` with `TMUX`/`TMUX_PANE` stripped, decodes only a schema-1 stdout envelope, shares one exec runner with `internal/riff/gig.go`, holds no cache, and answers every write with a fresh list read.
+**Decision**: The gig settings client runs gig from `$HOME` with `TMUX` and `TMUX_PANE` stripped. It decodes schema-1 stdout envelopes and shares its exec runner with `internal/riff/gig.go`. Reads go to gig on demand.
 **Why**: the CLI and its JSON are gig's contract (Constitution III) and gig's files are the durable source (II); `$HOME` makes the view machine-wide, stripping the tmux pointers keeps gig's context hook from answering for the daemon's pane, and one runner means one place that starts gig.
 **Rejected**: reading `~/.config/gig/*.yaml` directly (duplicates gig's layering and validation); a second exec copy beside `riff`'s; a daemon-side cache (a shell `gig preset set` must win).
 *Introduced by*: 261202-ey33-settings-choosers-through-gig
 
+### Preset writes refresh with `preset ls` only
+
+**Decision**: Each preset write refreshes its list with one `gig preset ls --json`. The panel retains its current roles and CLIs.
+
+**Why**: Preset mutations affect the preset list and machine default. Role registration and CLI definitions have their own read paths.
+
+**Rejected**: Re-running the complete three-command Settings list read after each preset write.
+
+*Introduced by*: 261204-gaym-preset-editor-new-contract
+
 ### Settings writes whole presets through `gig preset put`
-**Decision**: every editor field change posts the full preset (gig's `show` definition with the one field changed) to `gig preset put`; duplicate is `cp` plus a `put` for a new description; rename and delete are `mv` and `rm`; the machine default is `use` / `use --clear`.
-**Why**: gig validates the whole result atomically, so a refused write changes nothing and the editor never half-applies a change; tools write whole presets and people edit fields, one exec per change.
-**Rejected**: `gig preset set|unset` per field (multiple execs per change and partial states).
+**Decision**: Each field edit builds the full preset from the editor's current gig document and submits it with `gig preset put`. Duplicate supplies the new description as part of `gig preset cp --description`.
+**Why**: gig validates the complete result before writing it. Including the description in `cp` makes a duplicate with its requested description one mutation.
+**Rejected**: Per-field `gig preset set` and `unset`, or a follow-up `put` to set a copy's description.
 *Introduced by*: 261202-ey33-settings-choosers-through-gig
 
 ### A refused write is gig's message, verbatim, with nothing else changed
-**Decision**: a gig exit 1 with an error envelope maps to HTTP 400 carrying `error.message` unchanged, and no follow-on write runs — no tmux repoint after a refused `mv` or `rm`; exit 2 is a 500, and a timeout, unreadable output or wrong schema is a 502.
+**Decision**: A gig refusal maps to HTTP 400 with the original message and the field path when present. tmux binding updates require gig to accept the rename or delete.
 **Why**: gig owns the semantic rules (effort not offered, cycle, shipped name), so its message is the most precise one and HexoKit never needs to mirror the rules; a failed gig step leaves the tmux bindings still naming the old preset, which is the consistent state.
 **Rejected**: re-deriving gig's validation in Go (drifts); repointing tmux options before gig accepts the change.
 *Introduced by*: 261202-ey33-settings-choosers-through-gig
@@ -467,10 +476,14 @@ See [backend-packages](/run-kit/architecture/backend-packages.md) § `internal/s
 **Rejected**: HexoKit rewriting gig's default (duplicates gig, Constitution III); running gig first and listing after (a listing failure would strand gig's write).
 *Introduced by*: 261202-ey33-settings-choosers-through-gig
 
-### Models and applied values are asked of gig per edited preset
-**Decision**: the editor's model options come from `gig models --json` (gig's cache, never refreshed from the UI, its own 15 s read), and a preset's dimmed "what applies" values come from `gig who <role> --preset <name> --json`, one call per listed role, fetched only for the preset open in the editor.
-**Why**: gig's discovery and resolver know each CLI's real offering and how a preset chains through `extends`, so HexoKit derives nothing (Constitution III); a slow discovery must never block the list, and resolving every preset on every read would cost one exec per role per preset.
-**Rejected**: reading a CLI's own config files (duplicates gig's adapters); deriving applied values in TS from the definition (misses `extends` and CLI defaults); resolving every preset on every read.
+### Model discovery has a separate read
+
+**Decision**: The model picker uses the independent `gig models --json` read with a 15 s timeout. The active preset's applied values come from gig's preset document.
+
+**Why**: Model discovery can be slow on a cold cache. Preset resolution and list reads have their own bounded operations.
+
+**Rejected**: Reading individual CLI config files or making model discovery part of preset resolution.
+
 *Introduced by*: 261202-ey33-settings-choosers-through-gig
 
 ### A UI-made preset always has a description

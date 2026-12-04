@@ -12,3 +12,5 @@
 {"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-04T11:03:37Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-04T11:21:57Z"}
 {"event":"review","result":"passed","ts":"2026-12-04T11:21:57Z"}
+{"cmd":"fab-continue","event":"command","ts":"2026-12-04T11:24:52Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-04T11:29:09Z"}
