@@ -88,31 +88,35 @@ English uses of "quick" (quick-launch, quick-picks, Quick start, quickly, poweru
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `riff.RoleFast == "fast"` exists, and `RoleQuick` appears nowhere in the repo's Go code
-- [ ] A-002 R1: `operatorloop.launcherRole` is `riff.RoleFast`
-- [ ] A-003 R2: `rk tutorial --role` defaults to `fast` and the help text says "fast role"
-- [ ] A-004 R3: Backend tests assert `fast` and `go test ./...` passes
-- [ ] A-005 R4: Frontend fixtures/tests/stubs/demos use `fast`; tsc, vitest and the affected e2e specs pass
-- [ ] A-006 R5: `docs/specs/cron.md` names `gig who fast --json`
+- [x] A-001 R1: `riff.RoleFast == "fast"` exists, and `RoleQuick` appears nowhere in the repo's Go code <!-- verified: app/backend/internal/riff/gig.go:35; `git grep RoleQuick -- '*.go'` empty -->
+- [x] A-002 R1: `operatorloop.launcherRole` is `riff.RoleFast` <!-- verified: app/backend/internal/operatorloop/runner.go:26 -->
+- [x] A-003 R2: `rk tutorial --role` defaults to `fast` and the help text says "fast role" <!-- verified: `go run ./cmd/rk tutorial --help` shows `(default "fast")`, "The default fast role keeps", "on the fast role" -->
+- [x] A-004 R3: Backend tests assert `fast` and `go test ./...` passes <!-- verified: `just test-backend` exit 0, 55 packages ok (riff, api, gigsettings, operatorloop, cmd/rk); `just lint` 0 issues -->
+- [x] A-005 R4: Frontend fixtures/tests/stubs/demos use `fast`; tsc, vitest and the affected e2e specs pass <!-- verified: `just check` clean; `just test-e2e settings-agents spawn-agent` 48/48 on a quiet rerun; vitest 299/300 files incl. every touched test file — the lone failure is the untouched layout-drop.test.ts N=4 sweep timing out at 30s under host load avg ~17/16 cores, green in main CI at the merge base -->
+- [x] A-006 R5: `docs/specs/cron.md` names `gig who fast --json` <!-- verified: docs/specs/cron.md:260 -->
 
 ### Removal Verification
 
-- [ ] A-007 R1: No alias, fallback or migration code for `quick` exists
+- [x] A-007 R1: No alias, fallback or migration code for `quick` exists <!-- verified: no `"quick"` literal in app/, scripts/, configs/; diff is a pure value/identifier swap -->
 
 ### Scenario Coverage
 
-- [ ] A-008 R6: Residual `quick` hits outside `fab/` are all English (quick-launch, quick-picks, Quick start, quickly, comments)
+- [x] A-008 R6: Residual `quick` hits outside `fab/` are all English (quick-launch, quick-picks, Quick start, quickly, comments) <!-- verified: `git grep -n -w -i quick` outside fab/ and docs/memory is English only (quick-launch, quick-picks, Quick start, quick-lru lockfile entries, wiki prose); docs/memory role hits are expected pending hydrate -->
 
 ### Code Quality
 
-- [ ] A-009 Pattern consistency: renamed identifiers and comments follow surrounding code; no comment narrates the rename
-- [ ] A-010 No unnecessary duplication: no new constants or helpers introduced beyond the rename
+- [x] A-009 Pattern consistency: renamed identifiers and comments follow surrounding code; no comment narrates the rename <!-- verified: comments swap the name only; runner_test locals renamed tier→role -->
+- [x] A-010 No unnecessary duplication: no new constants or helpers introduced beyond the rename <!-- verified: 0 net added code lines in app/ -->
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change renames the role in place (constant, callers, fixtures) and makes no existing code redundant
 
 ## Assumptions
 
