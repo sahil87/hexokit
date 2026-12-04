@@ -63,6 +63,10 @@ var statusCmd = &cobra.Command{
 // a stderr error — a machine consumer must never receive a partial document it
 // would parse as complete.
 func writeSessionStatusJSON(ctx context.Context, cmd *cobra.Command, server string, sessions []tmux.SessionInfo) error {
+	// The same timeout as mux panes bounds telemetry across the entire listing.
+	// Session counts can still be returned after optional enrichment times out.
+	observations, cancel := context.WithTimeout(ctx, muxCmdTimeout)
+	defer cancel()
 	now := muxPanesNowFn()
 	out := make([]statusSession, 0, len(sessions))
 	for _, s := range sessions {
@@ -73,7 +77,7 @@ func writeSessionStatusJSON(ctx context.Context, cmd *cobra.Command, server stri
 		entry := statusSession{Name: s.Name, Windows: len(windows)}
 		for _, w := range windows {
 			for _, p := range w.Panes {
-				if usage := currentPaneContext(ctx, p, now); usage != nil {
+				if _, usage := paneAgentObservations(observations, p, now, false, true); usage != nil {
 					if entry.ContextUsage == nil {
 						entry.ContextUsage = make(map[string]*paneContextUsage)
 					}

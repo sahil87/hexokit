@@ -17,6 +17,10 @@
 
 **R5**. The agent-state contract and coordinator skill MUST explain the supported sources, unknown cases and manual handover. GIVEN an unknown reading, WHEN the owner requests handover, THEN the coordinator can still perform it.
 
+**R6**. Every handover or session switch MUST archive the complete verified outgoing transcript privately beside the handover, link it by relative path, and use the existing restore matching. Archives MUST stay outside publishing, synchronization and automatic model input.
+
+**R7**. A named seat MUST survive session changes with one private card, chronological handover and archive links, stable references in records and the prescribed replacement brief order.
+
 ## Tasks
 
 ### Phase 1: Specification
@@ -34,27 +38,35 @@
 - [x] T005 Cover source, validation, reset and presentation paths in `app/backend/internal/codexstate/context_usage_test.go`, `app/backend/internal/transcript/claude_usage_test.go` and `app/backend/cmd/rk/pane_context_test.go`. <!-- R1 -->
 - [x] T006 Document operation in `app/backend/cmd/rk/skill/coordinator.md` and `docs/site/skill/coordinator.md` and run repository checks. <!-- R5 -->
 
+- [x] T007 Update session care, safety foundation, records example, handover template and embedded skill tests for private transcript archiving. <!-- R6 -->
+
+- [x] T008 Add seat declarations and templates, history, replacement startup order and regression coverage. <!-- R7 -->
+
 ## Acceptance
 
 ### Functional completeness
 
-- [ ] A-001 R1: Each measurement has positive bounded counts, basis, observation time and session identity and belongs to the reconciled live process.
-- [ ] A-002 R2: Codex reads its latest request from the root session's artifact and excludes cumulative counts, repeated counters and older contexts.
-- [ ] A-003 R3: The opt-in status-line callback supplies Claude's effective capacity and unchanged renderer output, with session, process, model and freshness checks.
-- [ ] A-004 R4: Both JSON commands expose the same measurement while existing shapes and human output remain compatible.
-- [ ] A-005 R5: The skill consumes structured readings when present and supports an explicit handover with unknown usage.
+- [x] A-001 R1: Each measurement has positive bounded counts, basis, observation time and session identity and belongs to the reconciled live process.
+- [x] A-002 R2: Codex reads its latest request from the root session's artifact and excludes cumulative counts, repeated counters and older contexts.
+- [x] A-003 R3: The opt-in status-line callback supplies Claude's effective capacity and unchanged renderer output, with session, process, model and freshness checks.
+- [x] A-004 R4: Both JSON commands expose the same measurement while existing shapes and human output remain compatible.
+- [x] A-005 R5: The skill consumes structured readings when present and supports an explicit handover with unknown usage.
 
 ### Edge cases and security
 
-- [ ] A-006 R1: Missing, stale, future, malformed, unsupported, mismatched or reset samples are absent.
-- [ ] A-007 R2: Reads are bounded and silent, and persist no transcript content.
-- [ ] A-008 R3: Existing settings and lifecycle state survive the callback and unavailable telemetry.
+- [x] A-006 R1: Missing, stale, future, malformed, unsupported, mismatched or reset samples are absent.
+- [x] A-007 R2: Reads are bounded and silent, and persist no transcript content.
+- [x] A-008 R3: Existing settings and lifecycle state survive the callback and unavailable telemetry.
 
 ### Code quality
 
-- [ ] A-009: Code composes existing resolution, reconciliation and subprocess helpers, uses bounded argv calls, and stays readable.
-- [ ] A-010: Focused tests cover the changed behavior and runtime integration paths.
-- [ ] A-011: The feature requires no daemon, database, additional durable storage or HTTP route.
+- [x] A-009: Code composes existing resolution, reconciliation and subprocess helpers, uses bounded argv calls, and stays readable.
+- [x] A-010: Focused tests cover the changed behavior and runtime integration paths.
+- [x] A-011: Context telemetry requires no daemon, database, additional durable storage or HTTP route.
+
+- [x] A-012 R6: Installed session care references restore matching, every handover links the full owner-only local archive, and the disclosure contract excludes results branches, sync and automatic model input.
+
+- [x] A-013 R7: Arbitrary seat names and areas validate, records identify the seat and session number, and the outgoing session updates its private card before same-seat continuation in the prescribed order.
 
 ## Assumptions
 
@@ -65,3 +77,7 @@
 | 3 | Confident | Combine Claude's callback model and capacity with a timestamped matching assistant request. | Repainting a status line alone cannot date a model request. | S:80 R:90 A:80 D:80 |
 
 3 assumptions (1 certain, 2 confident, 0 tentative).
+
+## Deletion Candidates
+
+None — this change adds new functionality without making existing code redundant.

@@ -38,8 +38,8 @@ func TestContextUsageJSONCommands(t *testing.T) {
 		fmt.Sprintf(`{"type":"session_meta","payload":{"id":%q,"source":"cli"}}`, contextTestRef),
 		`{"type":"turn_context","payload":{"turn_id":"turn","model":"model-a"}}`,
 		fmt.Sprintf(`{"timestamp":%q,"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":80000},"last_token_usage":{"total_tokens":200},"model_context_window":400}}}`, at))
-	p := tmux.PaneInfo{PaneID: "%1", Command: "codex", AgentPID: 123, AgentProvider: "codex", AgentSessionRef: contextTestRef}
-	f := &muxFake{paneWindows: map[string][]tmux.WindowInfo{"work": {{WindowID: "@0", Panes: []tmux.PaneInfo{p, {PaneID: "%2", Command: "sh"}}}}}, nowUnix: when.Unix() + 2}
+	p := tmux.PaneInfo{PaneID: "%1", Command: "zsh", PanePID: 42, AgentPID: 123, AgentProvider: "codex", AgentSessionRef: contextTestRef}
+	f := &muxFake{discoverTree: []processNode{{PID: 42, Children: []processNode{{PID: 123}}}}, paneWindows: map[string][]tmux.WindowInfo{"work": {{WindowID: "@0", Panes: []tmux.PaneInfo{p, {PaneID: "%2", Command: "sh"}}}}}, nowUnix: when.Unix() + 2}
 	installMuxFakes(t, f)
 	orig := paneAgentStart
 	t.Cleanup(func() { paneAgentStart = orig })
@@ -81,17 +81,39 @@ func TestContextUsageJSONCommands(t *testing.T) {
 	if !status.OK || len(status.Result) != 1 || status.Result[0].Windows != 1 || !reflect.DeepEqual(status.Result[0].ContextUsage, map[string]*paneContextUsage{"%1": want}) {
 		t.Fatalf("unexpected status projection %+v", status.Result)
 	}
+	for _, tc := range []struct {
+		name     string
+		children []processNode
+		err      error
+	}{
+		{"no live agent", nil, nil},
+		{"different live agent", []processNode{{PID: 321, Classification: "agent"}}, nil},
+		{"unreadable process tree", nil, fmt.Errorf("unreadable tree")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f.discoverTree = []processNode{{PID: 42, Children: tc.children}}
+			f.discoverErr = tc.err
+			stdout, _, err := runMuxCmd(t, "panes", "--json")
+			if err != nil || strings.Contains(stdout, `"context_usage"`) {
+				t.Fatalf("mux included unverified usage or failed: %v", err)
+			}
+			buf.Reset()
+			if err := writeSessionStatusJSON(t.Context(), cmd, "test", f.paneSessions); err != nil || strings.Contains(buf.String(), `"context_usage"`) {
+				t.Fatalf("status included unverified usage or failed: %v", err)
+			}
+		})
+	}
 	for _, elapsed := range []time.Duration{-time.Second, contextMaxAge + time.Nanosecond} {
-		if currentPaneContext(t.Context(), p, when.Add(elapsed)) != nil {
+		if readPaneContext(t.Context(), p, when.Add(elapsed)) != nil {
 			t.Fatalf("invalid age %v", elapsed)
 		}
 	}
 	start = when
-	if currentPaneContext(t.Context(), p, when) != nil {
+	if readPaneContext(t.Context(), p, when) != nil {
 		t.Fatal("sample predating current process second")
 	}
 	p.AgentPID = 0
-	if currentPaneContext(t.Context(), p, when) != nil {
+	if readPaneContext(t.Context(), p, when) != nil {
 		t.Fatal("missing PID")
 	}
 }
@@ -125,34 +147,45 @@ func TestContextUsageClaudeHookToPane(t *testing.T) {
 	}
 	p := tmux.PaneInfo{AgentProvider: "claude", AgentPID: os.Getppid(), AgentSessionRef: contextTestRef, ContextWindowHint: hint}
 	now := time.Now().UTC()
-	sample := currentPaneContext(t.Context(), p, now)
+	sample := readPaneContext(t.Context(), p, now)
 	if sample == nil || sample.Used != 15 || sample.Capacity != 100 || !sample.Observed.Equal(at) || sample.Basis != "claude_current_input" {
 		t.Fatalf("unexpected Claude observation: %+v", sample)
 	}
+	setHookStdin(t, strings.Replace(payload, `"input_tokens":10`, `"input_tokens":80`, 1))
+	runAgentHook(t.Context(), "claude", "context")
+	if len(*writes) != 2 {
+		t.Fatal("missing new callback")
+	}
+	latest := (*writes)[1]
+	p.ContextWindowHint = latest[len(latest)-1]
+	if readPaneContext(t.Context(), p, time.Now().UTC()) != nil {
+		t.Fatal("callback reporting 85 input tokens published a transcript reading of 15")
+	}
+	p.ContextWindowHint = hint
 	p.AgentPID++
-	if currentPaneContext(t.Context(), p, now) != nil {
+	if readPaneContext(t.Context(), p, now) != nil {
 		t.Fatal("accepted foreign PID")
 	}
 	p.AgentPID--
 	p.ContextWindowHint = strings.Replace(hint, "model-a", "model-b", 1)
-	if currentPaneContext(t.Context(), p, now) != nil {
+	if readPaneContext(t.Context(), p, now) != nil {
 		t.Fatal("accepted foreign model")
 	}
 	p.ContextWindowHint = hint
-	if currentPaneContext(t.Context(), p, now.Add(contextMaxAge)) != nil {
+	if readPaneContext(t.Context(), p, now.Add(contextMaxAge)) != nil {
 		t.Fatal("stale status line")
 	}
 	p.AgentSessionRef = "other"
-	if currentPaneContext(t.Context(), p, now) != nil {
+	if readPaneContext(t.Context(), p, now) != nil {
 		t.Fatal("accepted foreign session")
 	}
 	setHookStdin(t, strings.Replace(payload, usage, "null", 1))
 	runAgentHook(t.Context(), "claude", "context")
-	if len(*writes) != 2 || (*writes)[1][len((*writes)[1])-1] != "" {
+	if len(*writes) != 3 || (*writes)[2][len((*writes)[2])-1] != "" {
 		t.Fatal("compact reset retained a hint")
 	}
 	runAgentHook(t.Context(), "codex", "context")
-	if len(*writes) != 2 {
+	if len(*writes) != 3 {
 		t.Fatal("non-Claude hook modified the hint")
 	}
 }
@@ -169,5 +202,69 @@ func TestContextUsageProcessStart(t *testing.T) {
 	}
 	if !agentStartTime(t.Context(), pid, "unrelated-process").IsZero() {
 		t.Fatal("accepted a different executable")
+	}
+}
+
+func TestContextUsageDiscoveryDeadline(t *testing.T) {
+	p := tmux.PaneInfo{PaneID: "%1", Command: "zsh", PanePID: 42, AgentPID: 123, AgentProvider: "codex", AgentSessionRef: contextTestRef}
+	f := &muxFake{paneWindows: map[string][]tmux.WindowInfo{"work": {{Panes: []tmux.PaneInfo{p}}}}}
+	installMuxFakes(t, f)
+	t.Setenv("CODEX_HOME", t.TempDir())
+	muxPanesJSONFlag = true
+	for _, tc := range []struct {
+		name            string
+		status, shorter bool
+	}{
+		{"status default budget", true, false},
+		{"status short budget", true, true},
+		{"mux default budget", false, false},
+		{"mux short budget", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			var limit time.Time
+			if tc.shorter {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, 100*time.Millisecond)
+				defer cancel()
+				limit, _ = ctx.Deadline()
+			}
+			calls := 0
+			muxProcessDiscoverFn = func(walk context.Context, _ int) ([]processNode, error) {
+				calls++
+				deadline, ok := walk.Deadline()
+				if !ok || time.Until(deadline) > muxCmdTimeout {
+					t.Fatal("unbounded process discovery")
+				}
+				if tc.shorter {
+					if !deadline.Equal(limit) {
+						t.Fatal("short caller deadline changed")
+					}
+					<-walk.Done()
+				}
+				// A walk that finishes at its deadline must yield unknown.
+				return []processNode{{PID: 42, Children: []processNode{{PID: 123}}}}, nil
+			}
+			var out bytes.Buffer
+			cmd := &cobra.Command{}
+			cmd.SetOut(&out)
+			cmd.SetContext(ctx)
+			if tc.status {
+				if err := writeSessionStatusJSON(ctx, cmd, "test", f.paneSessions); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := runMuxPanes(cmd); err != nil {
+				t.Fatal(err)
+			}
+			if calls != 1 || !strings.Contains(out.String(), `"ok": true`) || strings.Contains(out.String(), `"context_usage"`) {
+				t.Fatalf("unexpected observation: calls=%d result=%s", calls, out.String())
+			}
+			if tc.status && !strings.Contains(out.String(), `"windows": 1`) {
+				t.Fatal("lost window count")
+			}
+			if !tc.status && tc.shorter && !strings.Contains(out.String(), `"has_agent": null`) {
+				t.Fatal("trusted expired process discovery")
+			}
+		})
 	}
 }

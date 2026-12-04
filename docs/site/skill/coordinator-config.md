@@ -1,6 +1,6 @@
 # Coordinator project configuration
 
-Read `./coordinator.yaml` if present, otherwise `~/.config/hexokit/coordinator.yaml`. An absent config starts local ask-mode planning. Treat invalid or ambiguous config as a reason to park the affected operation. Resolve paths relative to the project. Confine records, ledgers, handovers and results to their approved roots, including after symlink resolution. The project file describes intent and can narrow the owner's policy. It cannot designate its own trusted executor, issue grants or name a new trusted authority.
+Read `./coordinator.yaml` if present, otherwise `~/.config/hexokit/coordinator.yaml`. An absent config starts local ask-mode planning. Treat invalid or ambiguous config as a reason to park the affected operation. Expand an owner-home prefix and resolve relative paths against the project. Handovers and transcript archives require an owner-only directory outside worktrees and sync roots. Confine records, ledgers, handovers and results to their approved roots, including after symlink resolution. The project file describes intent and can narrow the owner's policy. It cannot designate its own trusted executor, issue grants or name a new trusted authority.
 
 ## Startup gates
 
@@ -30,11 +30,11 @@ Use RFC 3339 UTC instants ending in Z. Reject duplicate IDs, conflicting events 
 | failover | Per-operation capability probe, exact session identity, refusal persistence, effect reconciliation and an authorized destination for each tier. |
 | Paid work (any mode) | Atomic reservation across concurrent consumers, provider-enforced maximum and actual-cost reconciliation. Cap defaults to zero. |
 
-Check worker machine references, unique worker/ledger names, valid IANA zone, real calendar instants and increasing context thresholds. Use percentage of the current context window. Night is outside the configured working_hours interval in the owner’s timezone (including a shift spanning midnight); reject ambiguous conversions. Use explicit UTC expiry for grants and mode switches. The records and `standing_oks` contain only references. Owner-supplied rules can further narrow operations. A suggested ledger enters config only after owner approval.
+Check seat machine references, unique seat/ledger names, valid IANA zone, real calendar instants and increasing context thresholds. Use percentage of the current context window. Night is outside the configured working_hours interval in the owner’s timezone (including a shift spanning midnight); reject ambiguous conversions. Use explicit UTC expiry for grants and mode switches. The records and `standing_oks` contain only references. Owner-supplied rules can further narrow operations. A suggested ledger enters config only after owner approval.
 
 | Key | Meaning |
 |---|---|
-| `workers[].agent`, `model_family`, `role` | Harness, optional verified model family for review routing, and assigned job. Verify against the running session. |
+| `workers[]` | Declare each seat with any unique name, role and owned areas. Machine, server, target and harness locate its current session. Optional model family guides review routing. For older entries without areas, start with an empty list. |
 | `server`, `target` | tmux socket name on the named machine and pane selector within that server. Resolve to the full session identity before use. |
 | `auto_timeout`, `night` | Elapsed wait for an eligible default and effective policy outside working hours. Both are subject to the feature gates. |
 | `usage_priority_at`, `paid_cap_usd` | Usage percentage at which named priorities come first and total approved maximum spend in dollars. |
@@ -50,10 +50,10 @@ machines:
   desk: {reach: local, sleeps: true}
   build-1: {reach: ssh, host: build-1, always_on: true}
 workers:
-  - {name: builder-a, machine: build-1, server: work, target: "=work:builder-a", agent: harness-a, model_family: family-a, role: builder}
-  - {name: reviewer-a, machine: build-1, server: work, target: "=work:reviewer-a", agent: harness-b, model_family: family-b, role: reviewer}
+  - {name: builder-a, machine: build-1, server: work, target: "=work:builder-a", agent: harness-a, model_family: family-a, role: builder, areas: [backend]}
+  - {name: reviewer-a, machine: build-1, server: work, target: "=work:reviewer-a", agent: harness-b, model_family: family-b, role: reviewer, areas: [tests]}
 results: {branch: coordination, dir: results/}
-records_dir: .coordinator/
+records_dir: ~/.local/state/hexokit/coordinator/records/
 ledgers:
   - {file: DEFERRED.md, purpose: "track deferred gaps", fields: [item, reason], writer: lead, closes_when: "follow-up verified", retired: false}
 protected_branches: [main]
@@ -109,7 +109,7 @@ context: {handover_at: "70%", stop_new_at: "85%"}
         "type": "object", "additionalProperties": false, "required": ["name", "machine", "target", "agent", "role"],
         "properties": {
           "name": {"$ref": "#/$defs/text"}, "machine": {"$ref": "#/$defs/text"}, "server": {"$ref": "#/$defs/text"},
-          "target": {"$ref": "#/$defs/text"}, "agent": {"$ref": "#/$defs/text"}, "model_family": {"$ref": "#/$defs/text"}, "role": {"enum": ["builder", "measurer", "reviewer"]}
+          "target": {"$ref": "#/$defs/text"}, "agent": {"$ref": "#/$defs/text"}, "model_family": {"$ref": "#/$defs/text"}, "role": {"enum": ["builder", "measurer", "reviewer"]}, "areas": {"$ref": "#/$defs/names", "default": []}
         }
       }
     },

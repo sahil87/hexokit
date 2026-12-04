@@ -13,8 +13,8 @@ import (
 
 // Discover discovers the process tree for a given PID on Linux
 // by reading /proc filesystem entries.
-func Discover(_ context.Context, pid int) ([]Node, error) {
-	node, err := buildNodeFromProc(pid, 0)
+func Discover(ctx context.Context, pid int) ([]Node, error) {
+	node, err := buildNodeFromProc(ctx, pid, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -22,7 +22,10 @@ func Discover(_ context.Context, pid int) ([]Node, error) {
 }
 
 // buildNodeFromProc recursively builds a Node from /proc.
-func buildNodeFromProc(pid, ppid int) (Node, error) {
+func buildNodeFromProc(ctx context.Context, pid, ppid int) (Node, error) {
+	if err := ctx.Err(); err != nil {
+		return Node{}, err
+	}
 	comm := readProcFile(fmt.Sprintf("/proc/%d/comm", pid))
 	cmdline := readProcCmdline(pid)
 
@@ -36,20 +39,20 @@ func buildNodeFromProc(pid, ppid int) (Node, error) {
 	}
 
 	// Read children from /proc/<pid>/task/<tid>/children
-	childPIDs := readChildPIDs(pid)
+	childPIDs := readChildPIDs(ctx, pid)
 	for _, childPID := range childPIDs {
-		child, err := buildNodeFromProc(childPID, pid)
+		child, err := buildNodeFromProc(ctx, childPID, pid)
 		if err != nil {
-			continue // skip unreadable children
+			return Node{}, err
 		}
 		node.Children = append(node.Children, child)
 	}
 
-	return node, nil
+	return node, ctx.Err()
 }
 
 // readChildPIDs reads child PIDs from /proc/<pid>/task/<tid>/children.
-func readChildPIDs(pid int) []int {
+func readChildPIDs(ctx context.Context, pid int) []int {
 	var children []int
 	taskDir := fmt.Sprintf("/proc/%d/task", pid)
 
@@ -60,6 +63,9 @@ func readChildPIDs(pid int) []int {
 
 	seen := make(map[int]bool)
 	for _, entry := range entries {
+		if ctx.Err() != nil {
+			return nil
+		}
 		childrenFile := filepath.Join(taskDir, entry.Name(), "children")
 		data, err := os.ReadFile(childrenFile)
 		if err != nil {

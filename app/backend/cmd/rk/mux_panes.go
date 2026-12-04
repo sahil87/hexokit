@@ -211,20 +211,7 @@ func collectMuxPanesWith(ctx context.Context, server string, now time.Time, wind
 						}
 					}
 				}
-				// Liveness walk, lazily: only a shell foreground leaves the
-				// question open (a wrapper shell over a live agent, or the
-				// shell left behind by one that exited). PanePID 0 has no walk
-				// root; a discovery error leaves null — the consumer decides
-				// how to treat missing evidence, and one bad row never fails
-				// the enumeration.
-				if tmux.IsShellCommand(p.Command) && p.PanePID > 0 {
-					if _, has, err := paneHasAgent(ctx, p.PanePID, p.AgentPID); err == nil {
-						row.HasAgent = &has
-					}
-				}
-				if includeContext && (row.HasAgent == nil || *row.HasAgent) {
-					row.ContextUsage = currentPaneContext(ctx, p, now)
-				}
+				row.HasAgent, row.ContextUsage = paneAgentObservations(ctx, p, now, tmux.IsShellCommand(p.Command), includeContext)
 				rows = append(rows, row)
 			}
 		}

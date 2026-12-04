@@ -3,7 +3,10 @@ package transcript
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"time"
 )
 
@@ -13,9 +16,10 @@ type ClaudeInput struct {
 	Input   *int64 `json:"input_tokens"`
 	Created *int64 `json:"cache_creation_input_tokens"`
 	Read    *int64 `json:"cache_read_input_tokens"`
+	Output  *int64 `json:"output_tokens"`
 }
 
-func (c ClaudeInput) Within(capacity int64) int64 {
+func (c ClaudeInput) within(capacity int64) int64 {
 	var sum int64
 	for _, part := range []*int64{c.Input, c.Created, c.Read} {
 		if part == nil || *part < 0 || *part > capacity-sum {
@@ -26,9 +30,19 @@ func (c ClaudeInput) Within(capacity int64) int64 {
 	return sum
 }
 
+// MatchKey binds a status-line callback to the latest response's reported
+// input, cache and output counts without copying usage fields into tmux.
+func (c ClaudeInput) MatchKey(capacity int64) string {
+	if c.within(capacity) == 0 || c.Output == nil || *c.Output < 0 {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%d,%d,%d,%d", *c.Input, *c.Created, *c.Read, *c.Output)))
+	return hex.EncodeToString(sum[:])
+}
+
 // ClaudeCurrentInput returns the timestamped response matching the status
 // line's current model. Only primary assistant messages own a measurement.
-func ClaudeCurrentInput(ctx context.Context, path, ref, model string, capacity int64) (int64, time.Time) {
+func ClaudeCurrentInput(ctx context.Context, path, ref, model string, capacity int64, key string) (int64, time.Time) {
 	_, tail, _ := UsageTail(ctx, path, 0)
 	var used int64
 	var observed time.Time
@@ -61,8 +75,8 @@ func ClaudeCurrentInput(ctx context.Context, path, ref, model string, capacity i
 					Usage ClaudeInput `json:"usage"`
 				} `json:"message"`
 			}
-			if r.Session == ref && json.Unmarshal(line, &assistant) == nil && assistant.Message.Model == model {
-				used = assistant.Message.Usage.Within(capacity)
+			if r.Session == ref && json.Unmarshal(line, &assistant) == nil && assistant.Message.Model == model && key != "" && assistant.Message.Usage.MatchKey(capacity) == key {
+				used = assistant.Message.Usage.within(capacity)
 				observed, _ = time.Parse(time.RFC3339Nano, r.At)
 			}
 		}

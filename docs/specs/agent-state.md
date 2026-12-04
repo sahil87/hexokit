@@ -74,7 +74,8 @@ counts retain their meanings.
 | `agent_session` | Provider-prefixed pane session identity |
 
 A measurement is a handover hint. Readers omit it for an unknown session,
-missing or dead agent PID, a request predating the current process, an age over
+an unverified process tree, a missing or dead agent PID, a PID outside the
+pane’s process tree, a request predating the current process, an age over
 five minutes, a future timestamp, invalid counts, or an unsupported source.
 A compaction, model switch or session replacement invalidates the old reading.
 An explicit handover remains available at any usage.
@@ -96,11 +97,12 @@ An explicit handover remains available at any usage.
   printf '%s' "$payload" | rk agent hook context --agent claude 2>/dev/null || true
   ```
 
-  Only the effective model, capacity, callback time and ownership are kept in
+  The effective model, capacity, callback time, ownership and a digest of the
+  four reported usage counts are kept in
   the ephemeral `@rk_pane_context_window` pane option. A null or empty current
   usage clears the hint. Readers derive input, cache-read and cache-creation
-  tokens from the latest matching primary assistant response, using its own
-  timestamp. A repaint cannot extend the lifetime of that response.
+  tokens from the latest primary assistant response when its model and usage
+  digest match the callback. The response supplies its own timestamp. A repaint cannot extend the lifetime of that response.
 - Other harnesses and Claude sessions without this opt-in have unknown usage.
   No transcript content is returned, logged or copied to another store.
 

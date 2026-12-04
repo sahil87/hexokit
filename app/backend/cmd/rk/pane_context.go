@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"rk/internal/codexstate"
+	"rk/internal/proctree"
 	"rk/internal/tmux"
 	"rk/internal/transcript"
 )
@@ -51,6 +52,7 @@ type claudeWindowHint struct {
 	PID      int       `json:"pid"`
 	Capacity int64     `json:"capacity"`
 	Seen     time.Time `json:"seen"`
+	UsageKey string    `json:"usage_key"`
 }
 
 var modelIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,127}$`)
@@ -69,8 +71,9 @@ func writeClaudeWindowHint(ctx context.Context, pane string) {
 		return
 	}
 	value := ""
-	if ok && isValidSessionID(in.SessionID) && len(in.SessionID) <= 128 && modelIDPattern.MatchString(in.Model.ID) && in.ContextWindow.Usage.Within(in.ContextWindow.Capacity) > 0 {
-		hint := claudeWindowHint{Session: in.SessionID, Model: in.Model.ID, PID: pid, Capacity: in.ContextWindow.Capacity, Seen: time.Now().UTC()}
+	key := in.ContextWindow.Usage.MatchKey(in.ContextWindow.Capacity)
+	if ok && isValidSessionID(in.SessionID) && len(in.SessionID) <= 128 && modelIDPattern.MatchString(in.Model.ID) && key != "" {
+		hint := claudeWindowHint{Session: in.SessionID, Model: in.Model.ID, PID: pid, Capacity: in.ContextWindow.Capacity, Seen: time.Now().UTC(), UsageKey: key}
 		data, err := json.Marshal(hint)
 		if err != nil {
 			return
@@ -84,7 +87,32 @@ func freshContextTime(at, now time.Time) bool {
 	return !at.IsZero() && !at.After(now) && now.Sub(at) <= contextMaxAge
 }
 
-func currentPaneContext(ctx context.Context, p tmux.PaneInfo, now time.Time) *paneContextUsage {
+// Both CLI queries require a tree rooted at the pane PID to contain the exact
+// stamped PID. A different live agent can satisfy has_agent alone.
+func paneAgentObservations(ctx context.Context, p tmux.PaneInfo, now time.Time, reportLiveness, reportContext bool) (*bool, *paneContextUsage) {
+	if p.PanePID <= 0 || ctx.Err() != nil {
+		return nil, nil
+	}
+	readContext := reportContext && p.AgentPID > 0 && p.AgentSessionRef != "" &&
+		contextBasisFor(p.AgentProvider) != contextUnknown && (p.AgentProvider != "claude" || p.ContextWindowHint != "")
+	if !reportLiveness && !readContext {
+		return nil, nil
+	}
+	tree, hasAgent, err := paneHasAgent(ctx, p.PanePID, p.AgentPID)
+	if err != nil || ctx.Err() != nil {
+		return nil, nil
+	}
+	var usage *paneContextUsage
+	if readContext && proctree.FindPID(tree, p.AgentPID) != nil {
+		usage = readPaneContext(ctx, p, now)
+	}
+	if reportLiveness {
+		return &hasAgent, usage
+	}
+	return nil, usage
+}
+
+func readPaneContext(ctx context.Context, p tmux.PaneInfo, now time.Time) *paneContextUsage {
 	if ctx.Err() != nil || p.AgentPID <= 0 || p.AgentSessionRef == "" {
 		return nil
 	}
@@ -99,14 +127,14 @@ func currentPaneContext(ctx context.Context, p tmux.PaneInfo, now time.Time) *pa
 		sample.Used, sample.Capacity, sample.Observed = usage.Used, usage.Capacity, usage.At
 	case contextClaude:
 		var h claudeWindowHint
-		if json.Unmarshal([]byte(p.ContextWindowHint), &h) != nil || h.PID != p.AgentPID || h.Session != p.AgentSessionRef || h.Capacity <= 0 || !modelIDPattern.MatchString(h.Model) || !freshContextTime(h.Seen, now) {
+		if json.Unmarshal([]byte(p.ContextWindowHint), &h) != nil || h.PID != p.AgentPID || h.Session != p.AgentSessionRef || h.Capacity <= 0 || h.UsageKey == "" || !modelIDPattern.MatchString(h.Model) || !freshContextTime(h.Seen, now) {
 			return nil
 		}
 		path, err := transcript.Path(p.AgentProvider, p.AgentSessionRef)
 		if err != nil {
 			return nil
 		}
-		sample.Used, sample.Observed = transcript.ClaudeCurrentInput(ctx, path, h.Session, h.Model, h.Capacity)
+		sample.Used, sample.Observed = transcript.ClaudeCurrentInput(ctx, path, h.Session, h.Model, h.Capacity, h.UsageKey)
 		if sample.Observed.After(h.Seen) {
 			return nil
 		}
