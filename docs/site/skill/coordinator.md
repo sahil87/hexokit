@@ -7,6 +7,8 @@ Owner ↔ Lead → Ops → worker brief → result → independent review
 
 Use this procedure to coordinate named workers across machines. Use `rk skill coordinator-config` for the YAML example, schema and feature gates. Use `rk skill coordinator-templates` for every brief, decision, handover and report. Over MCP, request the same names with `skill_topic`.
 
+For an initial install and first assignment, follow `rk skill coordinator-tutorial`.
+
 ## Start or recover
 
 1. On fresh startup in a fab project run `/fab-discuss` first. Else load normal project context. Coordinators then load config, records, open decisions and latest handover. New workers then read their brief. A replacement continuing a seat uses the switch order below.

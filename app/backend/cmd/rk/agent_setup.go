@@ -588,6 +588,7 @@ func (c consent) authorizeWrite(out io.Writer, reader *bufio.Reader, dryRunNote,
 // command with identical flags and exit codes.
 func newAgentSetupCmd(use string, deprecated bool) *cobra.Command {
 	var uninstall, yes, dryRun bool
+	var starter, records string
 	c := &cobra.Command{
 		Use:          use,
 		Short:        "Install agent-harness hooks that report agent state to run-kit",
@@ -596,9 +597,21 @@ func newAgentSetupCmd(use string, deprecated bool) *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			in := cmd.InOrStdin()
-			return runAgentSetup(newSink(cmd), in, uninstall, consent{yes: yes, dryRun: dryRun, stdinIsTTY: isTerminal(in)})
+			cons := consent{yes: yes, dryRun: dryRun, stdinIsTTY: isTerminal(in)}
+			if cmd.Flags().Changed("coordinator-records") && !cmd.Flags().Changed("coordinator") {
+				return usageError(errors.New("--coordinator-records requires --coordinator"))
+			}
+			if cmd.Flags().Changed("coordinator") {
+				if uninstall {
+					return usageError(errors.New("--coordinator cannot be combined with --uninstall"))
+				}
+				return runCoordinatorRollout(newSink(cmd), in, starter, records, cons)
+			}
+			return runAgentSetup(newSink(cmd), in, uninstall, cons)
 		},
 	}
+	c.Flags().StringVar(&records, "coordinator-records", "", "Confirm the absolute private records_dir of an existing coordinator configuration")
+	c.Flags().StringVar(&starter, "coordinator", "", "Initialize coordinator records and a single or paired starter in the project directory")
 	c.Flags().BoolVar(&uninstall, "uninstall", false, "Remove the rk-owned hook entries instead of installing them")
 	c.Flags().BoolVarP(&yes, "yes", "y", false, "Write without prompting (non-interactive consent)")
 	c.Flags().BoolVar(&dryRun, "dry-run", false, "Show the diff and write nothing (wins over --yes)")
@@ -1163,7 +1176,11 @@ func unmergeHooks(settings map[string]any) {
 		return
 	}
 	for event, v := range hooksRoot {
-		arr := removeRkEntries(asSlice(v))
+		groups := asSlice(v)
+		if len(groups) == 0 {
+			continue
+		}
+		arr := removeRkEntries(groups)
 		if len(arr) == 0 {
 			delete(hooksRoot, event)
 		} else {
@@ -1194,19 +1211,25 @@ func rkHookEntry(h agentHook, launcherPath, rkPath, provider string) map[string]
 	return entry
 }
 
-// removeRkEntries returns arr with every rk-owned entry removed. An entry is
-// rk-owned if any of its command handlers carries the rkHookMarker. Non-rk
-// entries keep their relative order.
+// A matcher group may contain both managed and user-authored handlers.
 func removeRkEntries(arr []any) []any {
-	if len(arr) == 0 {
-		return arr
-	}
-	out := make([]any, 0, len(arr))
-	for _, e := range arr {
-		if isRkEntry(asMap(e)) {
-			continue
+	var out []any
+	for _, raw := range arr {
+		entry := asMap(raw)
+		handlers := asSlice(entry["hooks"])
+		var user []any
+		for _, h := range handlers {
+			if _, owned := rkHandlerCommand(h); !owned {
+				user = append(user, h)
+			}
 		}
-		out = append(out, e)
+		switch {
+		case len(user) == len(handlers):
+			out = append(out, raw)
+		case len(user) > 0:
+			entry["hooks"] = user
+			out = append(out, entry)
+		}
 	}
 	return out
 }
@@ -1234,21 +1257,28 @@ func rkEntryCommands(entry map[string]any) []string {
 	}
 	var cmds []string
 	for _, hv := range asSlice(entry["hooks"]) {
-		handler := asMap(hv)
-		if handler == nil {
-			continue
-		}
-		cmd, ok := handler["command"].(string)
-		if !ok {
-			continue
-		}
-		if strings.Contains(cmd, rkHookMarker) ||
-			strings.Contains(cmd, rkHookMarkerAgentHook) ||
-			strings.Contains(cmd, rkHookMarkerAgentHookFamily) {
+		if cmd, owned := rkHandlerCommand(hv); owned {
 			cmds = append(cmds, cmd)
 		}
 	}
 	return cmds
+}
+
+func rkHandlerCommand(value any) (string, bool) {
+	handler := asMap(value)
+	cmd, ok := handler["command"].(string)
+	if !ok || (handler["type"] != nil && handler["type"] != "command") {
+		return "", false
+	}
+	shellWrapper := strings.HasPrefix(cmd, "sh -c '") || strings.HasPrefix(cmd, "/bin/sh -c '")
+	if strings.Contains(cmd, rkHookMarker) {
+		return cmd, strings.HasPrefix(cmd, "tmux set-option ") || (shellWrapper && strings.Contains(cmd, "tmux set-option "))
+	}
+	// Installed delegation wrappers use --agent followed by a lifecycle state.
+	// Other harness commands may quote the marker or call the context telemetry hook.
+	rkCall := strings.HasPrefix(cmd, `"rk" `) || (shellWrapper && strings.Contains(cmd, `"$TMUX_PANE"`))
+	return cmd, rkCall && (strings.Contains(cmd, rkHookMarkerAgentHook+"--agent ") ||
+		strings.Contains(cmd, rkHookMarkerAgentHookFamily+"--agent "))
 }
 
 // --- tmux guard shim (second managed artifact) ----------------------------------

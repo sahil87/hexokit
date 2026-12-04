@@ -6,6 +6,7 @@ The agent skill bundle for **HexoKit** — the tmux session manager with a web U
 
 Depth for a specific job lives in topic pages. Pull one at use-time (over MCP, the `skill_topic` tool returns the same pages):
 
+- **set up coordination** → `rk skill coordinator-tutorial` (single-machine and always-on starters, private records and persistent seat cards)
 - **coordinate workers across machines** → open the server seat with `rk coordinator`, then use `rk skill coordinator` (roles, safety gates and handovers), `rk skill coordinator-config` (configuration and schema), `rk skill coordinator-templates` (briefs and reports), and `rk skill coordinator-decisions` (private queue priorities)
 - **large change through one operator** (dedicated server, worker worktrees, integration branch, PR and authorized merge) → `rk skill change`
 - **panes, iframes & visual display** → `rk skill display`
