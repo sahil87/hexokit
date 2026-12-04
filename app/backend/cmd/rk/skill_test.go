@@ -38,6 +38,9 @@ func TestSkillTopicsPrintByteIdentical(t *testing.T) {
 	}{
 		{name: "core", want: skillBundle},
 		{name: "change", topic: "change", want: skillChangeTopic},
+		{name: "coordinator", topic: "coordinator", want: skillCoordinatorTopic},
+		{name: "coordinator-config", topic: "coordinator-config", want: skillCoordinatorConfigTopic},
+		{name: "coordinator-templates", topic: "coordinator-templates", want: skillCoordinatorTemplatesTopic},
 		{name: "cron", topic: "cron", want: skillCronTopic},
 		{name: "display", topic: "display", want: skillDisplayTopic},
 		{name: "gui", topic: "gui", want: skillGuiTopic},
@@ -87,6 +90,9 @@ func TestSkillTopicsMatchCanonical(t *testing.T) {
 	}{
 		{name: "core", embedded: skillBundle, canonical: filepath.Join("..", "..", "..", "..", "docs", "site", "skill.md")},
 		{name: "change", embedded: skillChangeTopic, canonical: filepath.Join("..", "..", "..", "..", "docs", "site", "skill", "change.md")},
+		{name: "coordinator", embedded: skillCoordinatorTopic, canonical: filepath.Join("..", "..", "..", "..", "docs", "site", "skill", "coordinator.md")},
+		{name: "coordinator-config", embedded: skillCoordinatorConfigTopic, canonical: filepath.Join("..", "..", "..", "..", "docs", "site", "skill", "coordinator-config.md")},
+		{name: "coordinator-templates", embedded: skillCoordinatorTemplatesTopic, canonical: filepath.Join("..", "..", "..", "..", "docs", "site", "skill", "coordinator-templates.md")},
 		{name: "cron", embedded: skillCronTopic, canonical: filepath.Join("..", "..", "..", "..", "docs", "site", "skill", "cron.md")},
 		{name: "display", embedded: skillDisplayTopic, canonical: filepath.Join("..", "..", "..", "..", "docs", "site", "skill", "display.md")},
 		{name: "gui", embedded: skillGuiTopic, canonical: filepath.Join("..", "..", "..", "..", "docs", "site", "skill", "gui.md")},
@@ -129,6 +135,9 @@ func TestSkillTopicsWithinLineBudget(t *testing.T) {
 	}{
 		{name: "core", content: skillBundle},
 		{name: "change", content: skillChangeTopic},
+		{name: "coordinator", content: skillCoordinatorTopic},
+		{name: "coordinator-config", content: skillCoordinatorConfigTopic},
+		{name: "coordinator-templates", content: skillCoordinatorTemplatesTopic},
 		{name: "cron", content: skillCronTopic},
 		{name: "display", content: skillDisplayTopic},
 		{name: "gui", content: skillGuiTopic},
@@ -271,7 +280,7 @@ func TestSkillUnknownTopicFailsFast(t *testing.T) {
 	if exitCode(err) != exitUsage {
 		t.Errorf("skill bogus exit code = %d, want %d (usage)", exitCode(err), exitUsage)
 	}
-	for _, want := range []string{"unknown topic", "change, code, cron, display, gui, messaging, mux, operator, restore, " + tutorialTopicName} {
+	for _, want := range []string{"unknown topic", "change, code, coordinator, coordinator-config, coordinator-templates, cron, display, gui, messaging, mux, operator, restore, " + tutorialTopicName} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("skill bogus error %q missing %q", err.Error(), want)
 		}

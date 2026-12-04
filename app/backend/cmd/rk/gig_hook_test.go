@@ -94,7 +94,7 @@ func TestAgentSetupWithoutGigNotesAndContinues(t *testing.T) {
 	if !strings.Contains(data.String()+chatter.String(), "gig not installed — skipped context hook registration") {
 		t.Errorf("missing the skip note, got data %q chatter %q", data.String(), chatter.String())
 	}
-	if _, err := os.Stat(operatorSkillPath(home, false)); err != nil {
+	if _, err := os.Stat(operatorPointer.path(home, false)); err != nil {
 		t.Errorf("the other setup artifacts must still be written: %v", err)
 	}
 }
@@ -108,7 +108,7 @@ func TestAgentSetupGigFailureIsReportedAndNonFatal(t *testing.T) {
 	if !strings.Contains(chatter.String(), "hook add refused") {
 		t.Errorf("gig's message must be reported on the status channel, got chatter %q", chatter.String())
 	}
-	if _, err := os.Stat(operatorSkillPath(home, false)); err != nil {
+	if _, err := os.Stat(operatorPointer.path(home, false)); err != nil {
 		t.Errorf("a gig failure must not abort the other artifacts: %v", err)
 	}
 }

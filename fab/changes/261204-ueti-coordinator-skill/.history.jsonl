@@ -1,0 +1,6 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-04T20:45:09Z"}
+{"args":"Ship the coordinator skill, templates, schema and design specification.","cmd":"fab-new","event":"command","ts":"2026-12-04T20:45:09Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-04T20:45:30Z"}
+{"cmd":"fab-ff","event":"command","ts":"2026-12-04T20:45:40Z"}
+{"action":"enter","driver":"fab-ff","event":"stage-transition","stage":"apply","ts":"2026-12-04T20:45:40Z"}
+{"action":"enter","driver":"fab-ff","event":"stage-transition","stage":"review","ts":"2026-12-04T20:52:54Z"}

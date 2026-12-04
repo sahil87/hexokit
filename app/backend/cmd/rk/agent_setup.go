@@ -301,7 +301,7 @@ type agentConfig struct {
 	hooks    []agentHook
 	// skillsDir locates the LEGACY rk-display skill for one-release cleanup
 	// only (as {skillsDir}/rk-display/SKILL.md — see removeLegacySkill); the
-	// /operator pointer skill is placed by applyOperatorSkill, not per agent.
+	// /operator pointer skill is placed by the shared pointer installer, not per agent.
 	// An EMPTY skillsDir means "no legacy skill to clean". Scheduled for
 	// removal one release after this change.
 	skillsDir string
@@ -629,7 +629,7 @@ const agentSetupLong = "Install (or --uninstall) the hooks that write the " + tm
 	"explicit -L/-S socket is blocked via `rk mux guard`, and the /operator " +
 	"skill (~/.agents/skills/operator/SKILL.md, plus ~/.claude/skills/operator/SKILL.md " +
 	"when claude is on PATH) — a pointer to `rk skill operator` that `rk operator` " +
-	"types into the operator agent. When gig is installed it also registers the " +
+	"types into the operator agent. The /coordinator pointer follows the same placement rules and loads `rk skill coordinator`. When gig is installed it also registers the " +
 	"hexokit context hook (`gig hook add hexokit -- xk gig-context`), so a `gig` " +
 	"lookup inside any hexokit pane follows that tab's, group's or workspace's " +
 	"agent preset; --uninstall removes it (`gig hook rm hexokit`). Use --yes to write " +
@@ -694,7 +694,7 @@ func runAgentSetup(sink outputSink, in io.Reader, uninstall bool, cons consent) 
 	// must still point the launcher at the installed Homebrew binary). A declined
 	// or foreign pointer never blocks the hooks — the wrapper's second path
 	// (rkPath) covers a missing launcher. On uninstall the pointer comes off
-	// after the hooks and the gui block that reference it (only the operator
+	// after the hooks and the gui block that reference it (only the pointer
 	// skill, which does not, follows).
 	pointerState := guiPointerDeclined
 	if !uninstall {
@@ -747,9 +747,13 @@ func runAgentSetup(sink outputSink, in io.Reader, uninstall bool, cons consent) 
 	if err := applyGigContextHook(sink, reader, uninstall, cons); err != nil {
 		return err
 	}
-	// The operator pointer skill is user-global too and depends on nothing
-	// above: it only tells the agent to run `rk skill operator`.
-	return applyOperatorSkill(sink, reader, home, uninstall, cons)
+	// Install the user-global pointers after the harness-specific setup.
+	for _, skill := range []pointerSkill{operatorPointer, coordinatorPointer} {
+		if err := skill.apply(sink, reader, home, uninstall, cons); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // applyAgentConfig applies the agent's installer kind and, on BOTH the install

@@ -546,7 +546,7 @@ func operatorKickoff(agent riff.ResolvedAgent) string {
 	if err != nil {
 		return operatorKickoffFallback
 	}
-	if !operatorSkillOwned(operatorSkillPath(home, agent.Provider == "claude")) {
+	if !operatorSkillOwned(operatorPointer.path(home, agent.Provider == "claude")) {
 		return operatorKickoffFallback
 	}
 	return riff.RenderSkillRef(agent.SkillPrefix, operatorKickoffPrompt)
