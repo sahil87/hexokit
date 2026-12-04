@@ -138,17 +138,17 @@ the `builtin: true` row of the preset list the Agents panel already reads (`GigP
 
 ### Phase 3: Part 2 tests (commit `test: …` before any Part 2 code)
 
-- [ ] T010 Failing tests for the built-in preset: `app/backend/cmd/rk/gig_context_test.go` (tab/group/workspace `none` → `{"builtin":true,"source":…}` with no `preset` key; named presets unchanged with no `builtin` key); `app/backend/internal/riff/gig_test.go` (a `none` spawn runs `preset ls --json` then `who … --preset <builtin row>` with a non-`claude` built-in name, `gig start … --preset <that name>`; unreadable list / no marked row → `who` without `--preset` and a warning); `GigPresets` helper in `testutil/gig.go` gains a way to mark the built-in row; `_gig-stub.ts` preset rows carry `builtin`; frontend test for the machine-default label with and without a marked row. Commit as `test: the built-in preset from gig` <!-- R5 R6 R7 -->
+- [x] T010 Failing tests for the built-in preset: `app/backend/cmd/rk/gig_context_test.go` (tab/group/workspace `none` → `{"builtin":true,"source":…}` with no `preset` key; named presets unchanged with no `builtin` key); `app/backend/internal/riff/gig_test.go` (a `none` spawn runs `preset ls --json` then `who … --preset <builtin row>` with a non-`claude` built-in name, `gig start … --preset <that name>`; unreadable list / no marked row → `who` without `--preset` and a warning); `GigPresets` helper in `testutil/gig.go` gains a way to mark the built-in row; `_gig-stub.ts` preset rows carry `builtin`; frontend test for the machine-default label with and without a marked row. Commit as `test: the built-in preset from gig` <!-- R5 R6 R7 -->
 
 ### Phase 4: Part 2 code (commit `feat: …` after the Part 2 test commit)
 
-- [ ] T011 `app/backend/cmd/rk/gig_context.go`: `gigContextAnswer` → `Preset string json:"preset,omitempty"`, `Builtin bool json:"builtin,omitempty"`, `Source string json:"source"`; a stored `none` sets `Builtin: true` and no preset; drop the `riff` import if unused <!-- R5 -->
-- [ ] T012 `app/backend/internal/riff/gig.go`: `GigPreset.Builtin`; replace `whoPreset` with a context-taking lookup that, for `none`, reads `ListPresets(ctx, repoRoot)` and returns the `builtin` row's name (empty + `slog.Warn` when unreadable or unmarked); delete `GigBuiltinPreset`; `app/backend/internal/gigsettings/types.go`: `Preset.Builtin bool json:"builtin"` <!-- R6 -->
-- [ ] T013 `app/frontend/src/api/client.ts` (`GigPresetRow.builtin?: boolean`) and `app/frontend/src/components/settings-agents-panel.tsx`: build the unset label from the built-in row; remove the `(claude)` literal. Run Go tests, `just lint`, `npx tsc --noEmit`, frontend unit + e2e green; commit as `feat: the built-in preset from gig` <!-- R7 -->
+- [x] T011 `app/backend/cmd/rk/gig_context.go`: `gigContextAnswer` → `Preset string json:"preset,omitempty"`, `Builtin bool json:"builtin,omitempty"`, `Source string json:"source"`; a stored `none` sets `Builtin: true` and no preset; drop the `riff` import if unused <!-- R5 -->
+- [x] T012 `app/backend/internal/riff/gig.go`: `GigPreset.Builtin`; replace `whoPreset` with a context-taking lookup that, for `none`, reads `ListPresets(ctx, repoRoot)` and returns the `builtin` row's name (empty + `slog.Warn` when unreadable or unmarked); delete `GigBuiltinPreset`; `app/backend/internal/gigsettings/types.go`: `Preset.Builtin bool json:"builtin"` <!-- R6 -->
+- [x] T013 `app/frontend/src/api/client.ts` (`GigPresetRow.builtin?: boolean`) and `app/frontend/src/components/settings-agents-panel.tsx`: build the unset label from the built-in row; remove the `(claude)` literal. Run Go tests, `just lint`, `npx tsc --noEmit`, frontend unit + e2e green; commit as `feat: the built-in preset from gig` <!-- R7 -->
 
 ### Phase 5: Polish
 
-- [ ] T014 Update the demo `app/frontend/tests/demo/agents-settings.demo.ts` (or add a scene) to show the Models strip, a refresh-due CLI and a Refresh models press, so `just demo` can record the PR evidence; verify `just build` <!-- R3 R4 -->
+- [x] T014 Update the demo `app/frontend/tests/demo/agents-settings.demo.ts` (or add a scene) to show the Models strip, a refresh-due CLI and a Refresh models press, so `just demo` can record the PR evidence; verify `just build` <!-- R3 R4 -->
 
 ## Execution Order
 

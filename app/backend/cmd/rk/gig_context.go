@@ -8,7 +8,6 @@ import (
 	"os"
 	"time"
 
-	"rk/internal/riff"
 	"rk/internal/tmux"
 	"rk/internal/validate"
 
@@ -28,8 +27,9 @@ const gigContextNone = "none"
 
 // gigContextAnswer is the single JSON line gig's context hook contract expects.
 type gigContextAnswer struct {
-	Preset string `json:"preset"`
-	Source string `json:"source"`
+	Preset  string `json:"preset,omitempty"`
+	Builtin bool   `json:"builtin,omitempty"`
+	Source  string `json:"source"`
 }
 
 // gigContextCmd is the context hook `rk agent setup` registers with gig. gig
@@ -89,11 +89,10 @@ func pickGigContextAnswer(f tmux.PanePresetFacts, serverLabel string) (gigContex
 			slog.Debug("gig-context: ignoring invalid preset", "source", c.source, "reason", msg)
 			continue
 		}
-		preset := c.value
-		if preset == gigContextNone {
-			preset = riff.GigBuiltinPreset
+		if c.value == gigContextNone {
+			return gigContextAnswer{Builtin: true, Source: c.source}, true
 		}
-		return gigContextAnswer{Preset: preset, Source: c.source}, true
+		return gigContextAnswer{Preset: c.value, Source: c.source}, true
 	}
 	return gigContextAnswer{}, false
 }

@@ -1900,6 +1900,7 @@ export type GigPresetRow = {
   description?: string;
   extends?: string;
   default: boolean;
+  builtin?: boolean;
 };
 
 /** A preset as the choosers, the spawn dialog and the palette list it. */

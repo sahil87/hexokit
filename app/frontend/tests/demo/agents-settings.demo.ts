@@ -1,9 +1,8 @@
 /**
  * Demo: the Settings dialog's Agents tab — gig's machine default and fab-kit's
  * Dispatch settings edited from the dashboard. The recording opens the tab from
- * the command palette, picks the machine default (the Presets list tags it
- * `default`), changes the dispatch mode (provenance chip flips default →
- * system, reset link appears) and resets it.
+ * the command palette, refreshes the models marked due, picks the machine
+ * default, changes the dispatch mode and resets it.
  *
  * Runs only under `just demo agents-settings` (playwright.demo.config.ts —
  * testDir ./tests/demo), against the throwaway e2e rig, once per project
@@ -22,18 +21,20 @@ import { stubGig } from "../e2e/_gig-stub";
 
 test.describe("agents-settings demo", () => {
   /**
-   * Proves: a reviewer can see the Agents tab set gig's machine default and
-   * edit fab's dispatch mode with its provenance and reset.
+   * Proves: Agents shows model freshness and updates it after a refresh. The
+   * machine default and dispatch controls also reflect their saved values.
    *
    * Steps:
    * 1. Install the stateful gig and fab-config stubs; load `/`.
    * 2. Open Settings → Agents from the palette; `beat()`.
-   * 3. Pick `claude-codex` as the machine default; assert the Presets list
-   *    tags it `default`; `beat()`.
-   * 4. Pick `pane` dispatch mode; assert the system chip and reset link;
+   * 3. Show Codex's cached age and refresh-due marker. Press Refresh models
+   *    and check its new age and gig's warning. The before recording shows
+   *    the Presets section before the Models strip was available.
+   * 4. Pick `claude-codex` as the machine default and check its list tag.
+   * 5. Pick `pane` dispatch mode; assert the system chip and reset link;
    *    `beat()`; reset it; `beat()`.
    */
-  test("agents tab sets the machine default and edits the dispatch mode", async ({ page }) => {
+  test("agents tab refreshes models and edits machine settings", async ({ page }) => {
     await stubGig(page, { machineDefault: "claude" });
     await stubFabConfig(page, { systemPath: "/home/demo/.fab-kit/config.yaml" });
 
@@ -43,6 +44,22 @@ test.describe("agents-settings demo", () => {
     await page.keyboard.press("Enter");
     await expect(page.getByRole("tab", { name: "Agents" })).toHaveAttribute("aria-selected", "true");
     await beat(page);
+
+    const models = page.getByRole("region", { name: "Models" });
+    if (process.env.DEMO_VARIANT === "before") {
+      await page.getByRole("region", { name: "Presets" }).scrollIntoViewIfNeeded();
+      await expect(models).toHaveCount(0);
+      await beat(page, 1_500);
+    } else {
+      await models.scrollIntoViewIfNeeded();
+      const codex = models.getByText(/codex.*fetched/);
+      await expect(codex).toContainText("refresh due");
+      await beat(page, 1_500);
+      await models.getByRole("button", { name: "Refresh models" }).click();
+      await expect(codex).not.toContainText("refresh due");
+      await expect(models.getByText(/claude: model discovery failed/)).toBeVisible();
+      await beat(page, 1_500);
+    }
 
     const preset = page.getByTestId("agent-preset-select");
     await preset.selectOption("claude-codex");

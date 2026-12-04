@@ -55,7 +55,7 @@ const KEY_MIN_COLS = "dispatch.min_cols";
 const KEY_MIN_ROWS = "dispatch.min_rows";
 const KEY_REAP_DONE = "dispatch.reap_done";
 const DISPATCH_MODES = ["pane", "native", "headless"];
-const PRESET_UNSET_LABEL = "None — gig's built-in default (claude)";
+const PRESET_UNSET_LABEL = "None — gig's built-in default";
 const GIG_CONFIG_HINT = "~/.config/gig/ · machine-wide";
 
 const GIG_NOT_INSTALLED_MESSAGE =
@@ -356,6 +356,7 @@ function ReapDoneRow({ field, write }: { field: FabField | undefined; write: Wri
 function MachineDefaultRow({ doc, run, error, busy }: { doc: GigDocument; run: (name: string | null) => void; error: string; busy: boolean }) {
   const current = doc.machine_default;
   const listed = doc.presets.some((p) => p.name === current);
+  const builtin = doc.presets.find((p) => p.builtin)?.name;
   return (
     <PreferenceRow
       label="Machine default"
@@ -370,7 +371,7 @@ function MachineDefaultRow({ doc, run, error, busy }: { doc: GigDocument; run: (
         onChange={(e) => run(e.target.value === "" ? null : e.target.value)}
         className={`${roleSelectBase} max-w-[16rem] ${current === "" ? "text-text-secondary" : ""}`}
       >
-        <option value="">{PRESET_UNSET_LABEL}</option>
+        <option value="">{builtin ? `${PRESET_UNSET_LABEL} (${builtin})` : PRESET_UNSET_LABEL}</option>
         {current !== "" && !listed && <option value={current}>{current} (unknown)</option>}
         {doc.presets.map((p) => (
           <option key={p.name} value={p.name}>

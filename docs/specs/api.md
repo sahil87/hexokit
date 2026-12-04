@@ -598,7 +598,7 @@ Validation errors and gig refusals return `400 {"error": "<message>"}`. A refusa
 
 #### `GET /api/gig/presets`
 
-`{"installed": true, "presets": [{name, source, description?, extends?, default}], "machine_default": "<name>"|"", "roles": [{name, source, by, about}], "clis": [{name, source, description?, can: {run, effort?, resume, native}}], "warnings"?}` from `gig preset ls`, `gig role ls` and `gig clis` (`source` ∈ `shipped | user | repo`; roles `shipped | registered`, in gig's order). `{"installed": false}` (200) when gig is not on `PATH`.
+`{"installed": true, "presets": [{name, source, description?, extends?, default, builtin}], "machine_default": "<name>"|"", "roles": [{name, source, by, about}], "clis": [{name, source, description?, can: {run, effort?, resume, native}}], "warnings"?}` from `gig preset ls`, `gig role ls` and `gig clis` (`source` ∈ `shipped | user | repo`; roles `shipped | registered`, in gig's order). `builtin` marks the preset gig uses when no configuration or override selects a preset. `{"installed": false}` (200) when gig is not on `PATH`.
 
 #### `GET /api/gig/presets/show?name=<preset>`
 

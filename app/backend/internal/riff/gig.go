@@ -39,8 +39,6 @@ const (
 	// reservedPresetNone is the spawn dialog's "no preset, even the machine
 	// default" pick; gig has no such preset, so it asks for its built-in default.
 	reservedPresetNone = "none"
-	// GigBuiltinPreset is gig's own default preset, the stand-in for `none`.
-	GigBuiltinPreset = "claude"
 )
 
 // GigHookArgv returns a fresh copy of the context hook's argv.
@@ -116,12 +114,23 @@ func parseGigWho(stdout []byte, err error) (gigResult, bool) {
 	return *doc.Result, true
 }
 
-// whoPreset is the preset argument for an explicit ladder name.
-func whoPreset(preset string) string {
-	if preset == reservedPresetNone {
-		return GigBuiltinPreset
+// whoPreset resolves a ladder pick to the name passed to gig.
+func whoPreset(ctx context.Context, repoRoot, preset string) string {
+	if preset != reservedPresetNone {
+		return preset
 	}
-	return preset
+	presets, err := ListPresets(ctx, repoRoot)
+	if err != nil {
+		slog.Warn("could not read gig's built-in preset", "repo_root", repoRoot, "err", err)
+		return ""
+	}
+	for _, row := range presets {
+		if row.Builtin && row.Name != "" && validate.ValidateAgentPresetName(row.Name) == "" {
+			return row.Name
+		}
+	}
+	slog.Warn("gig did not mark a usable built-in preset", "repo_root", repoRoot)
+	return ""
 }
 
 // resolveGig asks `gig who <role> [--preset P] [--cli C] --json`. A preset gig refuses
@@ -130,7 +139,7 @@ func whoPreset(preset string) string {
 // usedPreset is the --preset value of the call that answered ("" after the
 // retry), so a launch through gig repeats exactly the lookup that succeeded.
 func resolveGig(parent context.Context, repoRoot, role, preset, cli string) (res gigResult, usedPreset string, ok bool) {
-	if preset = whoPreset(preset); preset != "" {
+	if preset = whoPreset(parent, repoRoot, preset); preset != "" {
 		out, err := runGig(parent, repoRoot, whoArgs(role, preset, cli)...)
 		if res, ok := parseGigWho(out, err); ok {
 			return res, preset, true
@@ -328,12 +337,12 @@ func GigHookRemove(parent context.Context) error {
 	return err
 }
 
-// GigPreset is one preset as the spawn dialog and the membership checks see it
-// (`gig preset ls --json` rows, trimmed to the fields they use).
+// GigPreset is a `gig preset ls --json` row used when picking an agent preset.
 type GigPreset struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
 	Source      string `json:"source"`
+	Builtin     bool   `json:"builtin"`
 }
 
 // ListPresets returns the presets `gig preset ls --json` lists, in gig's order.

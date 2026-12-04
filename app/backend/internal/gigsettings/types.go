@@ -9,6 +9,7 @@ type Preset struct {
 	Description string `json:"description,omitempty"`
 	Extends     string `json:"extends,omitempty"`
 	Default     bool   `json:"default"`
+	Builtin     bool   `json:"builtin"`
 }
 
 // Role is one `gig role ls --json` row.
