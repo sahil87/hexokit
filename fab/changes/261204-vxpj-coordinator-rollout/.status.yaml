@@ -7,15 +7,15 @@ issues: []
 progress:
     intake: done
     apply: done
-    review: active
-    hydrate: pending
+    review: done
+    hydrate: active
     ship: pending
     review-pr: pending
 plan:
     generated: true
     task_count: 6
     acceptance_count: 5
-    acceptance_completed: 4
+    acceptance_completed: 5
 confidence:
     certain: 3
     confident: 0
@@ -31,7 +31,8 @@ confidence:
 stage_metrics:
     intake: {started_at: "2026-12-04T23:18:23Z", driver: fab-new, iterations: 1, completed_at: "2026-12-04T23:18:54Z"}
     apply: {started_at: "2026-12-04T23:27:30Z", driver: fab-ff, iterations: 2, completed_at: "2026-12-04T23:30:54Z"}
-    review: {started_at: "2026-12-04T23:30:54Z", driver: fab-ff, iterations: 2}
+    review: {started_at: "2026-12-04T23:30:54Z", driver: fab-ff, iterations: 2, completed_at: "2026-12-04T23:31:53Z"}
+    hydrate: {started_at: "2026-12-04T23:31:53Z", driver: fab-ff, iterations: 1}
 prs:
     - https://github.com/sahil87/hexokit/pull/1261
 base_branch: 261204-j9h0-coordinator-runtime
@@ -52,4 +53,4 @@ true_impact:
     computed_at_stage: apply
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-04T23:30:54Z
+last_updated: 2026-12-04T23:31:53Z
