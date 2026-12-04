@@ -7,15 +7,15 @@ issues: []
 progress:
     intake: done
     apply: done
-    review: active
-    hydrate: pending
+    review: done
+    hydrate: active
     ship: pending
     review-pr: pending
 plan:
     generated: true
     task_count: 5
     acceptance_count: 6
-    acceptance_completed: 0
+    acceptance_completed: 6
 confidence:
     certain: 3
     confident: 0
@@ -30,25 +30,27 @@ confidence:
         disambiguation: 95.0
 stage_metrics:
     intake: {started_at: "2026-12-04T20:45:09Z", driver: fab-new, iterations: 1, completed_at: "2026-12-04T20:45:40Z"}
-    apply: {started_at: "2026-12-04T20:45:40Z", driver: fab-ff, iterations: 1, completed_at: "2026-12-04T20:52:54Z"}
-    review: {started_at: "2026-12-04T20:52:54Z", driver: fab-ff, iterations: 1}
-prs: []
+    apply: {started_at: "2026-12-04T20:59:23Z", driver: fab-ff, iterations: 3, completed_at: "2026-12-04T20:59:30Z"}
+    review: {started_at: "2026-12-04T20:59:30Z", driver: fab-ff, iterations: 3, completed_at: "2026-12-04T21:00:15Z"}
+    hydrate: {started_at: "2026-12-04T21:00:15Z", driver: fab-ff, iterations: 1}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1257
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 0
-    deleted: 0
-    net: 0
+    added: 1123
+    deleted: 89
+    net: 1034
     excluding:
-        added: 0
-        deleted: 0
-        net: 0
+        added: 554
+        deleted: 89
+        net: 465
     tests:
-        added: 0
-        deleted: 0
-        net: 0
-    computed_at: "2026-12-04T20:52:54Z"
+        added: 134
+        deleted: 25
+        net: 109
+    computed_at: "2026-12-04T20:59:30Z"
     computed_at_stage: apply
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-04T20:52:54Z
+last_updated: 2026-12-04T21:00:15Z

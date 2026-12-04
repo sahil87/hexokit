@@ -29,14 +29,18 @@ Authority MUST be evaluated at effect time through a worker-inaccessible grant s
 
 ## Acceptance
 
-- [ ] A-001 R1: Startup, decision and expiry rules cover lead, ops, deputy and replacement workers. Protected actions stay parked until authorized.
-- [ ] A-002 R1: The spec and topics cover context thresholds, verified switches, away queues, tier-specific delivery and review evidence, and the full ledger lifecycle.
-- [ ] A-003 R2: All eight forms and a validated example and schema are available offline. Status and handback lead with a picture, use one or two lines per section and collapse or link detail.
-- [ ] A-004 R3: CLI and MCP enumerate the topics and return canonical bytes. Setup handles both placement tiers, consent, ownership and uninstall.
-- [ ] A-005: The change uses existing install and discovery mechanisms and preserves existing operator behavior.
+- [x] A-001 R1: Startup, decision and expiry rules cover lead, ops, deputy and replacement workers. Protected actions stay parked until authorized. <!-- Verification: Verified startup order, role limits, protected decisions and deadline behavior in the installed procedure and spec. -->
+- [x] A-002 R1: The spec and topics cover context thresholds, verified switches, away queues, tier-specific delivery and review evidence, and the full ledger lifecycle. <!-- Verification: Verified the transport table binds sends to the intended host and server, and distinguishes MCP state or readiness waits from CLI file waits. The other protocol checks passed on initial review. -->
+- [x] A-003 R2: All eight forms and a validated example and schema are available offline. Status and handback lead with a picture, use one or two lines per section and collapse or link detail. <!-- Verification: Verified eight forms and both rendered report structures. TestCoordinatorConfigSchema validated the shipped example and rejected invalid inputs. -->
+- [x] A-004 R3: CLI and MCP enumerate the topics and return canonical bytes. Setup handles both placement tiers, consent, ownership and uninstall. <!-- Verification: Topic parity, discovery, tier placement, link preservation and uninstall passed. TestCoordinatorInstallIgnoresAbsentHarnessPath exercises the normal setup entry point and verifies installed portable content. -->
+- [x] A-005: The change uses existing install and discovery mechanisms and preserves existing operator behavior. <!-- Verification: The shared installer checks harness availability before inspecting its path on install. Scoped operator and coordinator tests passed, including link preservation on install and uninstall. -->
 
-- [ ] A-006 R4: All six unattended features default off and fail closed at startup without configured enforcement. All six safety foundations and corrected transport, default and telemetry semantics are explicit in the shipped skill and spec.
+- [x] A-006 R4: All six unattended features default off and fail closed at startup without configured enforcement. All six safety foundations and corrected transport, default and telemetry semantics are explicit in the shipped skill and spec. <!-- Verification: Verified the six feature gates, server binding and observer disclosure rules in the installed skill and spec. Raw captures stay with the local observer. An unavailable observer yields unknown. -->
 
 ## Assumptions
 
 0 assumptions.
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant.

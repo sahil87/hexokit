@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"rk/internal/fsatomic"
 )
 
 // Each slash command points to its versioned rk topic. The operator launcher
@@ -95,13 +97,23 @@ func (skill pointerSkill) apply(sink outputSink, reader *bufio.Reader, home stri
 	label := skill.name + " skill"
 	for _, claude := range []bool{false, true} {
 		path := skill.path(home, claude)
-		var err error
-		switch {
-		case uninstall:
-			err = skill.remove(sink, reader, path, cons)
-		case claude && !agentBinaryOnPath("claude"):
+		if !uninstall && claude && !agentBinaryOnPath("claude") {
 			sink.Notef("%s: skipped %s (the claude binary is not on PATH).\n", label, path)
-		default:
+			continue
+		}
+		// A linked skill directory or SKILL.md belongs to whoever placed the
+		// link. Following it could replace a different managed skill.
+		linked, err := linkedSkillPlacement(path)
+		if err != nil {
+			return err
+		}
+		if linked {
+			sink.Notef("%s: leaving linked placement at %s untouched.\n", label, path)
+			continue
+		}
+		if uninstall {
+			err = skill.remove(sink, reader, path, cons)
+		} else {
 			err = skill.install(sink, reader, path, skill.content(claude), cons)
 		}
 		if err != nil {
@@ -109,6 +121,22 @@ func (skill pointerSkill) apply(sink outputSink, reader *bufio.Reader, home stri
 		}
 	}
 	return nil
+}
+
+func linkedSkillPlacement(path string) (bool, error) {
+	for _, candidate := range []string{filepath.Dir(path), path} {
+		info, err := os.Lstat(candidate)
+		if os.IsNotExist(err) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // install writes one placement (0644, parents 0755). A
@@ -151,7 +179,7 @@ func (skill pointerSkill) install(sink outputSink, reader *bufio.Reader, path, d
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return fmt.Errorf("%s: create %s: %w", label, filepath.Dir(path), err)
 	}
-	if err := os.WriteFile(path, []byte(desired), 0o644); err != nil {
+	if err := fsatomic.WriteFile(path, []byte(desired), 0o644); err != nil {
 		return fmt.Errorf("%s: write %s: %w", label, path, err)
 	}
 	sink.Notef("%s: wrote %s.\n", label, path)

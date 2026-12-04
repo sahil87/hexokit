@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"os"
@@ -96,5 +97,62 @@ func TestCoordinatorConfigSchema(t *testing.T) {
 				t.Errorf("validation error = %v, want valid = %t", err, tc.valid)
 			}
 		})
+	}
+}
+
+func TestCoordinatorSetupPreservesLinkedOperator(t *testing.T) {
+	for _, linkDir := range []bool{false, true} {
+		name := "file"
+		if linkDir {
+			name = "directory"
+		}
+		t.Run(name, func(t *testing.T) {
+			home, _ := setupSandbox(t, nil)
+			source := operatorPointer.path(home, false)
+			target := coordinatorPointer.path(home, false)
+			if err := os.MkdirAll(filepath.Dir(source), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			want := operatorPointer.content(false)
+			if err := os.WriteFile(source, []byte(want), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			link, dest := target, source
+			if linkDir {
+				link, dest = filepath.Dir(target), filepath.Dir(source)
+			} else if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(dest, link); err != nil {
+				t.Fatal(err)
+			}
+			var out bytes.Buffer
+			for _, uninstall := range []bool{false, true} {
+				if err := coordinatorPointer.apply(newSinkWriters(&out, &out), bufio.NewReader(strings.NewReader("")), home, uninstall, consent{yes: true}); err != nil {
+					t.Fatal(err)
+				}
+				if readFileOrEmpty(t, source) != want {
+					t.Fatal("modified the operator pointer through coordinator alias")
+				}
+				if _, err := os.Readlink(link); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+func TestCoordinatorInstallIgnoresAbsentHarnessPath(t *testing.T) {
+	home, _ := setupSandbox(t, nil)
+	stubClaudeOnPath(t, false)
+	if err := os.WriteFile(filepath.Join(home, ".claude"), []byte("unused"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := runAgentSetup(newSinkWriters(&out, &out), strings.NewReader(""), false, consent{yes: true}); err != nil {
+		t.Fatal(err)
+	}
+	if readFileOrEmpty(t, coordinatorPointer.path(home, false)) != coordinatorPointer.content(false) {
+		t.Fatal("portable coordinator pointer missing")
 	}
 }
