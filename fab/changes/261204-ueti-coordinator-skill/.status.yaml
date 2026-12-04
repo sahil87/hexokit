@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,25 +32,27 @@ stage_metrics:
     intake: {started_at: "2026-12-04T20:45:09Z", driver: fab-new, iterations: 1, completed_at: "2026-12-04T20:45:40Z"}
     apply: {started_at: "2026-12-04T20:59:23Z", driver: fab-ff, iterations: 3, completed_at: "2026-12-04T20:59:30Z"}
     review: {started_at: "2026-12-04T20:59:30Z", driver: fab-ff, iterations: 3, completed_at: "2026-12-04T21:00:15Z"}
-    hydrate: {started_at: "2026-12-04T21:00:15Z", driver: fab-ff, iterations: 1}
+    hydrate: {started_at: "2026-12-04T21:00:15Z", driver: fab-ff, iterations: 1, completed_at: "2026-12-04T21:01:18Z"}
+    ship: {started_at: "2026-12-04T21:01:18Z", driver: fab-ff, iterations: 1}
 prs:
     - https://github.com/sahil87/hexokit/pull/1257
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 1123
-    deleted: 89
-    net: 1034
+    added: 1229
+    deleted: 95
+    net: 1134
     excluding:
-        added: 554
-        deleted: 89
-        net: 465
+        added: 646
+        deleted: 95
+        net: 551
     tests:
-        added: 134
+        added: 192
         deleted: 25
-        net: 109
-    computed_at: "2026-12-04T20:59:30Z"
-    computed_at_stage: apply
+        net: 167
+    computed_at: "2026-12-04T21:01:18Z"
+    computed_at_stage: hydrate
+summary: Ship coordinator skill topics, private coordination protocol, setup pointers and config schema.
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-04T21:00:15Z
+last_updated: 2026-12-04T21:01:18Z
