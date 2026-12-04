@@ -50,6 +50,7 @@ import {
   postFabConfig,
   putGigPreset,
   renameGigPreset,
+  setGigMachineDefault,
   showGigPreset,
 } from "@/api/client";
 
@@ -114,7 +115,7 @@ function defineShow(overrides: Record<string, GigPresetDefinition> = {}) {
 }
 
 beforeEach(() => {
-  for (const fn of [getGigPresets, showGigPreset, getGigModels, putGigPreset, duplicateGigPreset, renameGigPreset, deleteGigPreset, getFabConfig, postFabConfig]) {
+  for (const fn of [getGigPresets, showGigPreset, getGigModels, putGigPreset, duplicateGigPreset, renameGigPreset, deleteGigPreset, setGigMachineDefault, getFabConfig, postFabConfig]) {
     vi.mocked(fn).mockReset();
   }
   defineShow();
@@ -544,6 +545,19 @@ describe("editor — every change is one whole-preset put", () => {
     expect(control("review effort")).toHaveValue("xhigh");
   });
 
+  it.each(["name", "roles.ghost.effort"])("shows a refusal for %s on the sending role", async (field) => {
+    const message = "gig refused the preset change";
+    vi.mocked(putGigPreset).mockRejectedValueOnce(new ApiError(message, 400, undefined, undefined, field));
+    await renderPanel();
+    choosePreset("night-shift");
+    await editorReady();
+    fireEvent.change(control("review effort"), { target: { value: "high" } });
+    const alert = await within(screen.getByTestId("role-row-review")).findByRole("alert");
+    expect(alert).toHaveTextContent(message);
+    expect(within(editor()).getAllByRole("alert")).toEqual([alert]);
+    expect(control("review effort")).toHaveValue("xhigh");
+  });
+
   it("routes an Extends refusal to the named effort cell and clears it on the next write", async () => {
     const message = "The review CLI does not offer that effort";
     vi.mocked(putGigPreset).mockRejectedValueOnce(new ApiError(message, 400, undefined, undefined, "roles.review.effort"));
@@ -706,6 +720,30 @@ describe("name form", () => {
     await waitFor(() => expect(within(editor()).getByText("claude-codex-copy")).toBeInTheDocument());
     expect(within(editor()).getByRole("button", { name: "Rename" })).toBeEnabled();
     expect(showGigPreset).not.toHaveBeenCalledWith("claude-codex-copy");
+  });
+
+  it("reads a fresh definition if an editor opened from a write reply remounts", async () => {
+    const copy = { ...CLAUDE_ROW, name: "claude-copy", source: "user" };
+    const definition = { ...DEFINITIONS.claude, ...copy, editable: true };
+    const presets = [CLAUDE_ROW, CLAUDE_CODEX_ROW, NIGHT_SHIFT_ROW];
+    vi.mocked(duplicateGigPreset).mockResolvedValue(gigWrite({ presets: [...presets, copy] }, definition));
+    vi.mocked(setGigMachineDefault)
+      .mockResolvedValueOnce(gigWrite({ machineDefault: "claude", presets }))
+      .mockResolvedValueOnce(gigWrite({ machineDefault: "night-shift", presets: [...presets, copy] }));
+    defineShow({ [copy.name]: { ...definition, description: "Current description from gig" } });
+    await renderPanel();
+    fireEvent.click(within(editor()).getByRole("button", { name: "Duplicate" }));
+    fireEvent.click(within(screen.getByTestId("preset-name-form")).getByRole("button", { name: "Duplicate" }));
+    await waitFor(() => expect(within(editor()).getByText(copy.name)).toBeVisible());
+    expect(control("Description")).toHaveValue(copy.description);
+    expect(showGigPreset).not.toHaveBeenCalledWith(copy.name);
+
+    const machineDefault = screen.getByRole("combobox", { name: "Agent preset" });
+    fireEvent.change(machineDefault, { target: { value: "claude" } });
+    await waitFor(() => expect(screen.queryByTestId("preset-editor")).not.toBeInTheDocument());
+    fireEvent.change(machineDefault, { target: { value: "night-shift" } });
+    await waitFor(() => expect(control("Description")).toHaveValue("Current description from gig"));
+    expect(vi.mocked(showGigPreset).mock.calls.filter(([name]) => name === copy.name)).toHaveLength(1);
   });
 
   it("Duplicate makes the prefilled name unique", async () => {

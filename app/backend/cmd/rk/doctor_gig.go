@@ -8,10 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/mod/semver"
-
 	"rk/internal/gigsettings"
 	"rk/internal/riff"
+	"rk/internal/updatecheck"
 )
 
 // gigHookDoctorTimeout bounds the `gig hook ls` probe.
@@ -55,6 +54,7 @@ const (
 
 var gigVersionFn = readGigVersion
 
+// readGigVersion accepts gig's version banner or a bare token on its first non-empty line.
 func readGigVersion(ctx context.Context) (string, error) {
 	out, err := gigsettings.Exec(ctx, gigsettings.Call{Args: []string{"--version"}})
 	if err != nil {
@@ -68,6 +68,7 @@ func readGigVersion(ctx context.Context) (string, error) {
 	return version, nil
 }
 
+// gigVersionCheck enforces the preset editor version floor when gig is installed.
 func gigVersionCheck() doctorCheck {
 	const name = "gig version"
 	ctx, cancel := context.WithTimeout(context.Background(), gigVersionDoctorTimeout)
@@ -79,12 +80,11 @@ func gigVersionCheck() doctorCheck {
 	if err != nil {
 		return doctorCheck{Name: name, failLabel: name + " unreadable", Hint: err.Error()}
 	}
-	tag := "v" + strings.TrimPrefix(version, "v")
-	core := tag
-	if suffix := strings.IndexAny(tag, "-+"); suffix >= 0 {
-		core = tag[:suffix]
-	}
-	if strings.Count(core, ".") == 2 && semver.IsValid(tag) && semver.Compare(tag, minGigPresetVersion) < 0 {
+	installed := strings.TrimPrefix(version, "v")
+	minimum := strings.TrimPrefix(minGigPresetVersion, "v")
+	// AnyIncrease compares numeric components. A prerelease of the minimum
+	// version still predates that release.
+	if updatecheck.AnyIncrease(installed, minimum) || strings.HasPrefix(installed, minimum+"-") {
 		return doctorCheck{
 			Name: name, failLabel: name + " " + version,
 			Hint: "Settings > Agents preset editor needs gig " + minGigPresetVersion + " or newer. Update gig with shll update gig.",

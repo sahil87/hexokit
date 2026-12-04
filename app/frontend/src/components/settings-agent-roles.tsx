@@ -2,7 +2,15 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { GigCli, GigModel, GigPresetBody, GigPresetDefinition } from "@/api/client";
 import { TextSettingError, textSettingInputClass, useTextSettingDraft } from "@/components/text-setting-core";
 import { ResetLink, roleSelectBase } from "@/components/settings-agents-shared";
-import { withRoleField, withoutRole, type RoleCell, type RoleRowModel } from "@/lib/agent-presets-editor";
+import {
+  ROLE_FIELDS,
+  roleFieldPath,
+  withRoleField,
+  withoutRole,
+  type RoleCell,
+  type RoleField,
+  type RoleRowModel,
+} from "@/lib/agent-presets-editor";
 
 /**
  * The per-role table — role · CLI · model · effort — of one preset. Each
@@ -27,8 +35,6 @@ const modelSelectClass = `${roleSelectBase} max-w-[12rem]`;
 const MODEL_INHERIT = "";
 const MODEL_CUSTOM = "\u0000custom";
 const CUSTOM_LABEL = "Custom…";
-
-type RoleField = "cli" | "model" | "effort";
 
 const inheritLabel = (cell: RoleCell) => `↳ ${cell.applies || INHERIT_FALLBACK}`;
 
@@ -396,8 +402,8 @@ function RoleRow({
   /** Every control disabled, no reset link: a shipped preset or an unloaded definition. */
   disabled: boolean;
 }) {
-  const roleField = `roles.${row.role}`;
-  const run = (next: GigPresetBody) => void write(next, roleField).catch(() => {});
+  const rowPath = roleFieldPath(row.role);
+  const run = (next: GigPresetBody) => void write(next, rowPath).catch(() => {});
   const effectiveName = row.cli.own ?? row.cli.applies;
   const models = modelsByCli.get(effectiveName) ?? [];
   const showEffort = efforts?.length !== 0 || row.effort.own !== null;
@@ -413,9 +419,9 @@ function RoleRow({
             cell={row.cli}
             options={clis.map((c) => c.name)}
             disabled={disabled}
-            onChange={change("cli")}
+            onChange={change(ROLE_FIELDS.CLI)}
           />
-          <div className="max-w-[9rem]"><TextSettingError error={errorAt(`${roleField}.cli`)} /></div>
+          <div className="max-w-[9rem]"><TextSettingError error={errorAt(roleFieldPath(row.role, ROLE_FIELDS.CLI))} /></div>
         </td>
         <td className="py-1.5 pr-2">
           <RoleModelCell
@@ -423,11 +429,11 @@ function RoleRow({
             cell={row.model}
             models={models}
             busy={disabled}
-            pick={change("model")}
-            commit={(v) => write(withRoleField(body, row.role, "model", v), roleField)}
+            pick={change(ROLE_FIELDS.MODEL)}
+            commit={(v) => write(withRoleField(body, row.role, ROLE_FIELDS.MODEL, v), rowPath)}
           />
           <div className="max-w-[12rem]">
-            <TextSettingError error={errorAt(`${roleField}.model`) || errorAt(roleField)} />
+            <TextSettingError error={errorAt(roleFieldPath(row.role, ROLE_FIELDS.MODEL)) || errorAt(rowPath)} />
           </div>
         </td>
         <td className="py-1.5 pr-2">
@@ -437,12 +443,12 @@ function RoleRow({
               cell={row.effort}
               options={efforts ?? []}
               disabled={disabled}
-              onChange={change("effort")}
+              onChange={change(ROLE_FIELDS.EFFORT)}
             />
           ) : (
             <span role="img" aria-label={NO_EFFORT_TITLE} title={NO_EFFORT_TITLE} className="text-text-secondary">—</span>
           )}
-          <div className="max-w-[9rem]"><TextSettingError error={errorAt(`${roleField}.effort`)} /></div>
+          <div className="max-w-[9rem]"><TextSettingError error={errorAt(roleFieldPath(row.role, ROLE_FIELDS.EFFORT))} /></div>
         </td>
         <td className="py-1.5">
           {overridden && !disabled && (

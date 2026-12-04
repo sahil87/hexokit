@@ -34,8 +34,9 @@ const RENAME_IN_USE_NOTE = "they follow the new name.";
 type PendingAction = PresetsIntent & { place: string | undefined };
 const NEW_PRESET_PLACE = serializeSettingsAddress(SETTINGS_PLACES.newAgentPreset);
 
-/** Runs one gig write through the panel's queue; on success the panel shows the
- *  fresh document, on failure it re-reads gig and rethrows. */
+/** Queues a gig write and returns its reply. The panel updates the preset rows
+ *  and machine default, keeps its roles and CLIs, and refreshes the full list
+ *  before rethrowing a failed write. */
 export type RunOp = (op: () => Promise<GigPresetWrite>) => Promise<GigPresetWrite>;
 
 function presetTag(preset: GigPresetRow): string {
@@ -174,6 +175,12 @@ export function PresetsSection({
     return () => { arrivalRef.current = null; };
   }, [place, requestedName]);
 
+  const initialDefinition = current && writtenPreset?.name === requestedName ? writtenPreset : undefined;
+  useLayoutEffect(() => {
+    // The keyed editor has taken ownership of this document on mount.
+    if (initialDefinition) setWrittenPreset((preset) => preset === initialDefinition ? undefined : preset);
+  }, [initialDefinition]);
+
   const choose = (name: string, written?: GigPresetDefinition) => {
     setPendingAction(null);
     setWrittenPreset(written);
@@ -294,7 +301,7 @@ export function PresetsSection({
               roles={doc.roles}
               clis={doc.clis}
               modelsByCli={modelsByCli}
-              initialDefinition={writtenPreset?.name === requestedName ? writtenPreset : undefined}
+              initialDefinition={initialDefinition}
               usedBy={usedBy}
               write={(name, body) => runOp(() => putGigPreset(name, body))}
               onRename={() => startAction("rename", current.name)}

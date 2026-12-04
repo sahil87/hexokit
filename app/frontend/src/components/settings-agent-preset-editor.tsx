@@ -19,7 +19,9 @@ import {
 } from "@/components/settings-agents-shared";
 import { TextSettingError, textSettingInputClass, useTextSettingDraft } from "@/components/text-setting-core";
 import {
+  editorField,
   isReadOnlyPreset,
+  PRESET_FIELDS,
   presetBody,
   roleRows,
   withDescription,
@@ -39,6 +41,7 @@ const EDITABLE_NOTE = "↳ means the field is not set and the value shown is wha
 const APPLIES_NOTE = "A change applies to the next stage dispatched in every tab launched with this preset.";
 const EXTENDS_NONE_LABEL = "(none)";
 const SOURCE_SHIPPED = "shipped";
+const SOURCE_REPO = "repo";
 
 function useDefinition(name: string, initialDefinition: GigPresetDefinition | undefined) {
   const [needsRead] = useState(initialDefinition === undefined);
@@ -50,7 +53,8 @@ function useDefinition(name: string, initialDefinition: GigPresetDefinition | un
     let cancelled = false;
     // The editor is keyed by preset name, including across effect replay.
     pending.current ??= showGigPreset(name);
-    pending.current.then((def) => {
+    pending.current
+      .then((def) => {
         if (!cancelled) setDefinition(def);
       })
       .catch((err: unknown) => {
@@ -61,18 +65,6 @@ function useDefinition(name: string, initialDefinition: GigPresetDefinition | un
     };
   }, [name, needsRead]);
   return { definition, setDefinition, error };
-}
-
-function editorField(field: string | undefined, roles: readonly GigRole[]): string | undefined {
-  if (field === "description" || field === "extends") return field;
-  if (!field) return undefined;
-  const parts = field.split(".");
-  const [scope, role, setting] = parts;
-  if (scope === "roles" && roles.some(({ name }) => name === role) &&
-      (parts.length === 2 || (parts.length === 3 && (setting === "cli" || setting === "model" || setting === "effort")))) {
-    return field;
-  }
-  return undefined;
 }
 
 function PaneRow({ label, sublabel, children }: { label: string; sublabel: string; children: React.ReactNode }) {
@@ -213,7 +205,7 @@ export function PresetEditor({
     }
   };
   const source = definition?.source;
-  const readOnlyNote = source === SOURCE_SHIPPED ? SHIPPED_NOTE : source === "repo" ? REPO_NOTE : READ_ONLY_NOTE;
+  const readOnlyNote = source === SOURCE_SHIPPED ? SHIPPED_NOTE : source === SOURCE_REPO ? REPO_NOTE : READ_ONLY_NOTE;
   // Wait for editability before the arrival handler picks the first focusable control.
   const arrivalAnchor = anchor && (definition || showError) ? settingsAnchorPath(anchor) : undefined;
   return (
@@ -245,16 +237,16 @@ export function PresetEditor({
         <DescriptionRow
           value={(definition ? definition.description : preset.description) ?? ""}
           disabled={locked}
-          error={errorAt("description")}
-          commit={(text) => guardedWrite(withDescription(body, text), "description")}
+          error={errorAt(PRESET_FIELDS.DESCRIPTION)}
+          commit={(text) => guardedWrite(withDescription(body, text), PRESET_FIELDS.DESCRIPTION)}
         />
         <ExtendsRow
           name={preset.name}
           value={(definition ? definition.extends : preset.extends) ?? ""}
           presets={presets}
           disabled={locked}
-          error={errorAt("extends")}
-          commit={(parent) => guardedWrite(withExtends(body, parent), "extends")}
+          error={errorAt(PRESET_FIELDS.EXTENDS)}
+          commit={(parent) => guardedWrite(withExtends(body, parent), PRESET_FIELDS.EXTENDS)}
         />
         <RoleTable
           rows={roleRows(roles, definition)}

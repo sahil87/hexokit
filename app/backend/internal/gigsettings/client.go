@@ -221,6 +221,7 @@ func (c *Client) List(ctx context.Context) (*Document, error) {
 	return doc, nil
 }
 
+// machineDefault selects the row gig marks as the machine default.
 func machineDefault(presets []Preset) string {
 	var name string
 	for _, preset := range presets {
@@ -231,6 +232,7 @@ func machineDefault(presets []Preset) string {
 	return name
 }
 
+// refreshPresets reads just the preset rows because writes leave roles and CLIs unchanged.
 func (c *Client) refreshPresets(ctx context.Context, preset *Definition, warnings []string) (*WriteResult, error) {
 	rows := []Preset{}
 	r, err := c.read(ctx, &rows, cmdPreset, verbLs, flagJSON)
@@ -242,10 +244,11 @@ func (c *Client) refreshPresets(ctx context.Context, preset *Definition, warning
 	}
 	return &WriteResult{
 		Presets: rows, MachineDefault: machineDefault(rows), Preset: preset,
-		Warnings: dedupe(append(warnings, r.warnings...)),
+		Warnings: dedupe(append(append([]string(nil), warnings...), r.warnings...)),
 	}, nil
 }
 
+// refreshWrittenPreset preserves the write reply as the editor document even when the list is newer.
 func (c *Client) refreshWrittenPreset(ctx context.Context, r reply, args []string) (*WriteResult, error) {
 	preset, err := decodeDefinition(r, args)
 	if err != nil {
@@ -266,6 +269,7 @@ func dedupe(in []string) []string {
 	return out
 }
 
+// decodeDefinition keeps an empty effort list distinct from an unresolved role.
 func decodeDefinition(r reply, args []string) (*Definition, error) {
 	def := new(Definition)
 	if err := decodeResult(r, args, def); err != nil {
@@ -289,6 +293,7 @@ func decodeDefinition(r reply, args []string) (*Definition, error) {
 	return def, nil
 }
 
+// Show reads gig's preset document, including resolution and effort choices, in one call.
 func (c *Client) Show(ctx context.Context, name string) (*Definition, error) {
 	if err := checkPresetName(name, "Preset name"); err != nil {
 		return nil, err
@@ -343,6 +348,7 @@ func (c *Client) Put(ctx context.Context, name string, body PresetBody) (*WriteR
 	return c.refreshWrittenPreset(ctx, r, args)
 }
 
+// runWrite serializes the mutation while allowing the subsequent list read to run outside writeMu.
 func (c *Client) runWrite(ctx context.Context, stdin []byte, args []string) (reply, error) {
 	writeMu.Lock()
 	defer writeMu.Unlock()

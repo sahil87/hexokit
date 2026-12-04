@@ -6,6 +6,9 @@ import {
   MSG_NAME_REQUIRED,
   MSG_NAME_RESERVED,
   duplicateName,
+  editorField,
+  roleFieldPath,
+  ROLE_FIELDS,
   isReadOnlyPreset,
   isEditablePresetRow,
   presetBody,
@@ -167,6 +170,19 @@ describe("roleRows", () => {
   });
   it("lists the roles before the definition arrives with nothing set", () => {
     expect(roleRows(ROLES, undefined).every((r) => r.cli.own === null && r.cli.applies === "")).toBe(true);
+  });
+});
+
+describe("role field paths", () => {
+  it.each([
+    [undefined, "roles.review"],
+    [ROLE_FIELDS.CLI, "roles.review.cli"],
+    [ROLE_FIELDS.MODEL, "roles.review.model"],
+    [ROLE_FIELDS.EFFORT, "roles.review.effort"],
+  ])("round-trips %s through gig's field path", (setting, path) => {
+    const field = roleFieldPath("review", setting);
+    expect(field).toBe(path);
+    expect(editorField(field, ROLES)).toBe(path);
   });
 });
 
