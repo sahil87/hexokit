@@ -1,6 +1,6 @@
 import type { PaletteAction } from "@/components/command-palette";
 import type { FabAgentPreset } from "@/api/client";
-import { isReadOnlyPreset } from "@/lib/agent-presets-editor";
+import { isEditablePresetRow } from "@/lib/agent-presets-editor";
 import type { PresetsIntent } from "@/lib/agent-presets-intent";
 import { agentPresetAddress, SETTINGS_PLACES, type SettingsAddressInput } from "@/lib/settings-address";
 
@@ -20,7 +20,7 @@ function presetChoices(
 ) {
   return async () =>
     ((await load()) ?? [])
-      .filter((preset) => !changeableOnly || !isReadOnlyPreset(preset))
+      .filter((preset) => !changeableOnly || isEditablePresetRow(preset))
       .map((preset) => ({
         id: `settings-preset-place-${preset.name}`,
         label: preset.name,

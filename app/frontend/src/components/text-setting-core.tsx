@@ -7,10 +7,16 @@ import { INPUT_FOCUS } from "@/components/controls";
  * every text setting in the dialog (curated `TextSetting` rows and the
  * All-settings table's string/path control). Enter/blur commit, Escape
  * cancels the edit only (a second Escape closes the dialog), a commit
- * rejection renders inline (`role="alert"`) and the input keeps the typed
- * value. `commit` receives the trimmed value ("" = clear).
+ * rejection provides an inline error and keeps the typed value by default.
+ * With `followSavedValue`, the draft displays the latest saved value after
+ * success and restores the saved value on rejection. `commit` receives the
+ * trimmed value ("" = clear).
  */
-export function useTextSettingDraft(value: string, commit: (trimmed: string) => Promise<void>) {
+export function useTextSettingDraft(
+  value: string,
+  commit: (trimmed: string) => Promise<void>,
+  { followSavedValue = false } = {},
+) {
   const [draft, setDraft] = useState(value);
   const [error, setError] = useState("");
   // Follow external updates (fetch landing, another surface editing) unless
@@ -32,9 +38,10 @@ export function useTextSettingDraft(value: string, commit: (trimmed: string) => 
     commit(trimmed)
       .then(() => {
         setError("");
-        setDraft(trimmed);
+        setDraft(followSavedValue ? lastValueRef.current : trimmed);
       })
       .catch((err: unknown) => {
+        if (followSavedValue) setDraft(lastValueRef.current);
         setError(err instanceof Error && err.message ? err.message : "Failed to save");
       });
   };

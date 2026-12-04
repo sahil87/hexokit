@@ -30,6 +30,7 @@ export class ApiError extends Error {
     public readonly status: number,
     public readonly code?: string,
     public readonly windowId?: string,
+    public readonly field?: string,
   ) {
     super(message);
     this.name = "ApiError";
@@ -42,12 +43,14 @@ export async function throwOnError(res: Response): Promise<never> {
   let message = `Request failed: ${res.status}`;
   let code: string | undefined;
   let windowId: string | undefined;
+  let field: string | undefined;
   if (typeof data === "object" && data !== null) {
     if ("error" in data && typeof data.error === "string") message = data.error;
     if ("code" in data && typeof data.code === "string") code = data.code;
     if ("windowId" in data && typeof data.windowId === "string") windowId = data.windowId;
+    if ("field" in data && typeof data.field === "string") field = data.field;
   }
-  throw new ApiError(message, res.status, code, windowId);
+  throw new ApiError(message, res.status, code, windowId, field);
 }
 
 export interface HealthResponse {
@@ -1939,17 +1942,26 @@ export type GigPresetBody = {
   roles?: Record<string, GigRoleSetting>;
 };
 
-/** A preset's definition plus what `gig who <role> --preset <name>` resolves
- *  per role; a role gig could not resolve is absent from `applies`. */
+/** Gig's preset document. Unresolved roles are absent from applies and options. */
 export type GigPresetDefinition = {
   name: string;
   source: string;
   path?: string;
   default: boolean;
+  editable: boolean;
   description?: string;
   extends?: string;
   roles: Record<string, GigRoleSetting>;
   applies: Record<string, { cli: string; model: string; effort: string }>;
+  options: Record<string, { efforts: string[] }>;
+  warnings?: string[];
+};
+
+export type GigPresetWrite = {
+  presets: GigPresetRow[];
+  machine_default: string;
+  preset?: GigPresetDefinition;
+  warnings?: string[];
 };
 
 export type GigModel = { id: string; label?: string; efforts?: string[]; default?: boolean; source?: string };
@@ -1964,7 +1976,7 @@ async function gigGet<T>(path: string): Promise<T> {
   return res.json();
 }
 
-async function gigPost(path: string, body: Record<string, unknown>): Promise<GigPresetsDocument> {
+async function gigPost(path: string, body: Record<string, unknown>): Promise<GigPresetWrite> {
   const res = await fetch(`/api/gig/presets/${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -1992,27 +2004,27 @@ export function getGigModels(): Promise<GigModelsDocument> {
 
 /** Replace the whole preset `name` (creating it when new). A refusal rejects
  *  with gig's message. */
-export function putGigPreset(name: string, preset: GigPresetBody): Promise<GigPresetsDocument> {
+export function putGigPreset(name: string, preset: GigPresetBody): Promise<GigPresetWrite> {
   return gigPost("put", { name, preset });
 }
 
 /** Copy any preset (shipped included) to a new user preset. */
-export function duplicateGigPreset(from: string, to: string, description: string): Promise<GigPresetsDocument> {
+export function duplicateGigPreset(from: string, to: string, description: string): Promise<GigPresetWrite> {
   return gigPost("duplicate", { from, to, description });
 }
 
 /** Rename a user preset; tab, group and workspace options naming it follow. */
-export function renameGigPreset(from: string, to: string): Promise<GigPresetsDocument> {
+export function renameGigPreset(from: string, to: string): Promise<GigPresetWrite> {
   return gigPost("rename", { from, to });
 }
 
 /** Delete a user preset; tab, group and workspace options naming it are cleared. */
-export function deleteGigPreset(name: string): Promise<GigPresetsDocument> {
+export function deleteGigPreset(name: string): Promise<GigPresetWrite> {
   return gigPost("delete", { name });
 }
 
 /** Set the machine default; `null` clears it (gig's built-in applies). */
-export function setGigMachineDefault(name: string | null): Promise<GigPresetsDocument> {
+export function setGigMachineDefault(name: string | null): Promise<GigPresetWrite> {
   return gigPost("use", { name });
 }
 

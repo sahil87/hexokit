@@ -39,19 +39,41 @@ export function uniqueName(base: string, taken: readonly string[]): string {
 
 export const duplicateName = (source: string, taken: readonly string[]) => uniqueName(`${source}${COPY_SUFFIX}`, taken);
 
-/** Only a user preset can be edited, renamed or deleted; shipped and repo
- *  presets are gig's. */
-export const isReadOnlyPreset = (preset: { source: string; name?: string }) => preset.source !== EDITABLE_SOURCE;
+export const isReadOnlyPreset = (preset: { editable: boolean }) => !preset.editable;
+
+// `preset ls` rows carry no `editable` field.
+export const isEditablePresetRow = (preset: { source: string }) => preset.source === EDITABLE_SOURCE;
+
+// ---- gig refusal fields ----
+
+export const PRESET_FIELDS = { DESCRIPTION: "description", EXTENDS: "extends" } as const;
+export const ROLE_FIELD_PREFIX = "roles.";
+export const ROLE_FIELDS = { CLI: "cli", MODEL: "model", EFFORT: "effort" } as const;
+export type RoleField = keyof GigRoleSetting;
+const ROLE_FIELD_NAMES = Object.values(ROLE_FIELDS);
+
+export function roleFieldPath(role: string, setting?: RoleField): string {
+  const row = `${ROLE_FIELD_PREFIX}${role}`;
+  return setting ? `${row}.${setting}` : row;
+}
+
+/** Resolve to a visible editor field. Other refusals use the sending row. */
+export function editorField(field: string | undefined, roles: readonly GigRole[]): string | undefined {
+  if (field === PRESET_FIELDS.DESCRIPTION || field === PRESET_FIELDS.EXTENDS) return field;
+  if (!field?.startsWith(ROLE_FIELD_PREFIX)) return undefined;
+  const matchesRole = roles.some(({ name }) =>
+    field === roleFieldPath(name) || ROLE_FIELD_NAMES.some((setting) => field === roleFieldPath(name, setting)),
+  );
+  return matchesRole ? field : undefined;
+}
 
 // ---- the whole-preset body ----
-
-type RoleField = keyof GigRoleSetting;
 
 function nonEmptyRoles(roles: Record<string, GigRoleSetting> | undefined): Record<string, GigRoleSetting> {
   const out: Record<string, GigRoleSetting> = {};
   for (const [role, setting] of Object.entries(roles ?? {})) {
     const kept: GigRoleSetting = {};
-    for (const field of ["cli", "model", "effort"] as const) {
+    for (const field of ROLE_FIELD_NAMES) {
       const value = setting[field];
       if (value) kept[field] = value;
     }

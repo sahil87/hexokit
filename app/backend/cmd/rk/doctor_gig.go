@@ -3,10 +3,14 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 	"time"
 
+	"rk/internal/gigsettings"
 	"rk/internal/riff"
+	"rk/internal/updatecheck"
 )
 
 // gigHookDoctorTimeout bounds the `gig hook ls` probe.
@@ -41,4 +45,50 @@ func gigContextHookCheck() doctorCheck {
 		return doctorCheck{Name: name, OK: false, failLabel: name + " misregistered", Hint: "run rk agent setup to re-register"}
 	}
 	return doctorCheck{Name: name, OK: false, failLabel: name + " not registered", Hint: "run rk agent setup"}
+}
+
+const (
+	gigVersionDoctorTimeout = 2 * time.Second
+	minGigPresetVersion     = "v0.5.0"
+)
+
+var gigVersionFn = readGigVersion
+
+// readGigVersion accepts gig's version banner or a bare token on its first non-empty line.
+func readGigVersion(ctx context.Context) (string, error) {
+	out, err := gigsettings.Exec(ctx, gigsettings.Call{Args: []string{"--version"}})
+	if err != nil {
+		return "", err
+	}
+	line, _, _ := strings.Cut(strings.TrimSpace(string(out.Stdout)), "\n")
+	version := strings.TrimSpace(strings.TrimPrefix(line, "gig version "))
+	if version == "" || len(strings.Fields(version)) != 1 {
+		return "", fmt.Errorf("unrecognized gig version output: %q", line)
+	}
+	return version, nil
+}
+
+// gigVersionCheck enforces the preset editor version floor when gig is installed.
+func gigVersionCheck() doctorCheck {
+	const name = "gig version"
+	ctx, cancel := context.WithTimeout(context.Background(), gigVersionDoctorTimeout)
+	defer cancel()
+	version, err := gigVersionFn(ctx)
+	if errors.Is(err, gigsettings.ErrNotInstalled) {
+		return doctorCheck{Name: name, OK: true, Note: "gig not installed — skipped"}
+	}
+	if err != nil {
+		return doctorCheck{Name: name, failLabel: name + " unreadable", Hint: err.Error()}
+	}
+	installed := strings.TrimPrefix(version, "v")
+	minimum := strings.TrimPrefix(minGigPresetVersion, "v")
+	// AnyIncrease compares numeric components. A prerelease of the minimum
+	// version still predates that release.
+	if updatecheck.AnyIncrease(installed, minimum) || strings.HasPrefix(installed, minimum+"-") {
+		return doctorCheck{
+			Name: name, failLabel: name + " " + version,
+			Hint: "Settings > Agents preset editor needs gig " + minGigPresetVersion + " or newer. Update gig with shll update gig.",
+		}
+	}
+	return doctorCheck{Name: name, OK: true}
 }

@@ -22,6 +22,7 @@ import {
   sendServerOperatorRequest,
   startOperator,
   ApiError,
+  type GigPresetWrite,
   fetchWindowHistory,
   fetchCodeWorkspace,
   fetchCodeBridge,
@@ -1163,7 +1164,7 @@ describe("POST verb migration + /options contract", () => {
 
   it("showGigPreset GETs /api/gig/presets/show?name= with the name URL-encoded", async () => {
     let url = "";
-    const def = { name: "my preset", source: "user", default: false, roles: {}, applies: { review: { cli: "claude", model: "opus", effort: "high" } } };
+    const def = { name: "my preset", source: "user", default: false, editable: true, roles: {}, applies: { review: { cli: "claude", model: "opus", effort: "high" } }, options: { review: { efforts: ["high"] } } };
     mswServer.use(
       http.get("/api/gig/presets/show", ({ request }) => {
         url = request.url;
@@ -1180,21 +1181,23 @@ describe("POST verb migration + /options contract", () => {
     expect(await getGigModels()).toEqual(doc);
   });
 
-  it("the gig write functions POST their documented bodies and resolve to the fresh list document", async () => {
-    const fresh = { installed: true, presets: [], machine_default: "", roles: [], clis: [] };
+  it("the gig write functions POST their documented bodies and resolve to the write result", async () => {
+    const list: GigPresetWrite = { presets: [], machine_default: "", warnings: ["w"] };
+    const preset = { name: "mine", source: "user", default: false, editable: true, roles: {}, applies: {}, options: {} };
+    const fresh: GigPresetWrite = { ...list, preset };
     const calls: Array<{ path: string; method: string; body: unknown }> = [];
     mswServer.use(
       http.post("/api/gig/presets/:op", async ({ request, params }) => {
         calls.push({ path: String(params.op), method: request.method, body: await request.json() });
-        return HttpResponse.json(fresh);
+        return HttpResponse.json(params.op === "delete" || params.op === "use" ? list : fresh);
       }),
     );
     expect(await putGigPreset("mine", { description: "d", extends: "claude", roles: { review: { cli: "codex" } } })).toEqual(fresh);
-    await duplicateGigPreset("mine", "mine-copy", "Copy");
-    await renameGigPreset("mine", "yours");
-    await deleteGigPreset("mine");
-    await setGigMachineDefault("mine");
-    await setGigMachineDefault(null);
+    expect(await duplicateGigPreset("mine", "mine-copy", "Copy")).toEqual(fresh);
+    expect(await renameGigPreset("mine", "yours")).toEqual(fresh);
+    expect(await deleteGigPreset("mine")).toEqual(list);
+    expect(await setGigMachineDefault("mine")).toEqual(list);
+    expect(await setGigMachineDefault(null)).toEqual(list);
     expect(calls.map((c) => c.method)).toEqual(Array(6).fill("POST"));
     expect(calls.map((c) => [c.path, c.body])).toEqual([
       ["put", { name: "mine", preset: { description: "d", extends: "claude", roles: { review: { cli: "codex" } } } }],
@@ -1206,10 +1209,12 @@ describe("POST verb migration + /options contract", () => {
     ]);
   });
 
-  it("a refused gig write rejects with gig's message verbatim", async () => {
+  it("a refused gig write rejects with gig's message and field", async () => {
     const message = 'roles.review.effort: CLI "codex" does not offer effort "bogus" (offers: low, medium, high, xhigh)';
-    mswServer.use(http.post("/api/gig/presets/put", () => HttpResponse.json({ error: message }, { status: 400 })));
-    await expect(putGigPreset("mine", { roles: { review: { effort: "bogus" } } })).rejects.toThrow(message);
+    mswServer.use(http.post("/api/gig/presets/put", () => HttpResponse.json({ error: message, field: "roles.review.effort" }, { status: 400 })));
+    const error = await putGigPreset("mine", { roles: { review: { effort: "bogus" } } }).catch((err: unknown) => err);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ message, field: "roles.review.effort" });
   });
 
   it("a partial-write 502 from rename rejects with the daemon's message", async () => {

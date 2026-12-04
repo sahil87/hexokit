@@ -58,31 +58,31 @@ func listBindings(ctx context.Context, bindings PresetBindings, name string) ([]
 // it (gig repoints its own machine default), then repoints every listed option
 // to the new name. A gig refusal stops before any option is touched; a tmux
 // failure mid-repoint reports what landed.
-func (c *Client) Rename(ctx context.Context, from, to string, bindings PresetBindings) (*Document, error) {
+func (c *Client) Rename(ctx context.Context, from, to string, bindings PresetBindings) (*WriteResult, error) {
 	if err := checkPresetName(from, "Preset name"); err != nil {
 		return nil, err
 	}
 	if err := checkPresetName(to, "Preset name"); err != nil {
 		return nil, err
 	}
-	warnings, err := c.moveBound(ctx, bindings, from, "rename preset "+from+" to "+to,
-		[]string{cmdPreset, verbMv, from, to, flagJSON},
+	args := []string{cmdPreset, verbMv, from, to, flagJSON}
+	r, err := c.moveBound(ctx, bindings, from, "rename preset "+from+" to "+to, args,
 		func(b PresetBinding) (string, error) {
 			return "repoint " + b.Label(), bindings.Set(ctx, b, to)
 		})
 	if err != nil {
 		return nil, err
 	}
-	return c.withFresh(ctx, warnings)
+	return c.refreshWrittenPreset(ctx, r, args)
 }
 
 // Delete removes a user preset: it lists the options naming it, has gig remove
 // it (gig clears its own machine default), then clears every listed option.
-func (c *Client) Delete(ctx context.Context, name string, bindings PresetBindings) (*Document, error) {
+func (c *Client) Delete(ctx context.Context, name string, bindings PresetBindings) (*WriteResult, error) {
 	if err := checkPresetName(name, "Preset name"); err != nil {
 		return nil, err
 	}
-	warnings, err := c.moveBound(ctx, bindings, name, "delete preset "+name,
+	r, err := c.moveBound(ctx, bindings, name, "delete preset "+name,
 		[]string{cmdPreset, verbRm, name, flagJSON},
 		func(b PresetBinding) (string, error) {
 			return "clear " + b.Label(), bindings.Clear(ctx, b)
@@ -90,29 +90,29 @@ func (c *Client) Delete(ctx context.Context, name string, bindings PresetBinding
 	if err != nil {
 		return nil, err
 	}
-	return c.withFresh(ctx, warnings)
+	return c.refreshPresets(ctx, nil, r.warnings)
 }
 
 // moveBound is the shared order of rename and delete: list, gig, then apply
 // to each bound option, stopping at the first failure.
-func (c *Client) moveBound(ctx context.Context, bindings PresetBindings, name, gigStep string, gigArgs []string, apply func(PresetBinding) (string, error)) ([]string, error) {
+func (c *Client) moveBound(ctx context.Context, bindings PresetBindings, name, gigStep string, gigArgs []string, apply func(PresetBinding) (string, error)) (reply, error) {
 	writeMu.Lock()
 	defer writeMu.Unlock()
 	bound, err := listBindings(ctx, bindings, name)
 	if err != nil {
-		return nil, err
+		return reply{}, err
 	}
 	r, err := c.run(ctx, c.Timeout, nil, gigArgs...)
 	if err != nil {
-		return nil, err
+		return reply{}, err
 	}
 	landed := []string{gigStep}
 	for _, b := range bound {
 		step, err := apply(b)
 		if err != nil {
-			return nil, &PartialWriteError{Landed: landed, Failed: step, Stderr: err.Error()}
+			return reply{}, &PartialWriteError{Landed: landed, Failed: step, Stderr: err.Error()}
 		}
 		landed = append(landed, step)
 	}
-	return r.warnings, nil
+	return r, nil
 }

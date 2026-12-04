@@ -13,21 +13,20 @@ import (
 
 // gig subcommands and flags the client issues.
 const (
-	cmdPreset  = "preset"
-	cmdRole    = "role"
-	cmdClis    = "clis"
-	cmdModels  = "models"
-	cmdWho     = "who"
-	verbLs     = "ls"
-	verbShow   = "show"
-	verbPut    = "put"
-	verbCp     = "cp"
-	verbMv     = "mv"
-	verbRm     = "rm"
-	verbUse    = "use"
-	flagJSON   = "--json"
-	flagClear  = "--clear"
-	flagPreset = "--preset"
+	cmdPreset       = "preset"
+	cmdRole         = "role"
+	cmdClis         = "clis"
+	cmdModels       = "models"
+	verbLs          = "ls"
+	verbShow        = "show"
+	verbPut         = "put"
+	verbCp          = "cp"
+	verbMv          = "mv"
+	verbRm          = "rm"
+	verbUse         = "use"
+	flagJSON        = "--json"
+	flagClear       = "--clear"
+	flagDescription = "--description"
 
 	stderrWarningPrefix = "warning:"
 	codeUsage           = "usage"
@@ -62,6 +61,7 @@ type envelope struct {
 	Error    *struct {
 		Code    string `json:"code"`
 		Message string `json:"message"`
+		Field   string `json:"field"`
 	} `json:"error"`
 }
 
@@ -95,7 +95,7 @@ func (c *Client) run(ctx context.Context, timeout time.Duration, stdin []byte, a
 		return reply{}, err
 	}
 	if env.Error != nil {
-		return reply{}, &RefusedError{Message: env.Error.Message}
+		return reply{}, &RefusedError{Message: env.Error.Message, Field: env.Error.Field}
 	}
 	// gig prints each warning in the envelope and again as a stderr line.
 	warnings := append([]string{}, env.Warnings...)
@@ -122,15 +122,13 @@ func classify(err error, args []string, timeout time.Duration) error {
 	}
 	var exitErr *ExitError
 	if errors.As(err, &exitErr) {
-		message, hasEnvelope := envelopeMessage(exitErr.Stdout)
-		if message == "" {
-			message = strings.TrimSpace(string(exitErr.Stderr))
-		}
+		message, field, hasEnvelope := envelopeMessage(exitErr.Stdout)
 		switch {
 		case exitErr.Code == 2:
+			message = orDefault(message, strings.TrimSpace(string(exitErr.Stderr)))
 			return &UsageError{Message: orDefault(message, exitErr.Error())}
 		case exitErr.Code == 1 && hasEnvelope:
-			return &RefusedError{Message: message}
+			return &RefusedError{Message: message, Field: field}
 		}
 		return &UnavailableError{Msg: exitErr.Error()}
 	}
@@ -147,13 +145,13 @@ func orDefault(s, fallback string) string {
 	return fallback
 }
 
-// envelopeMessage reads the error message of an error envelope on stdout.
-func envelopeMessage(stdout []byte) (message string, ok bool) {
+// envelopeMessage reads the message and field of an error envelope on stdout.
+func envelopeMessage(stdout []byte) (message, field string, ok bool) {
 	var env envelope
 	if json.Unmarshal(stdout, &env) != nil || env.Error == nil {
-		return "", false
+		return "", "", false
 	}
-	return env.Error.Message, true
+	return env.Error.Message, env.Error.Field, true
 }
 
 func stderrWarnings(stderr []byte) []string {
@@ -218,27 +216,45 @@ func (c *Client) List(ctx context.Context) (*Document, error) {
 			return nil, err
 		}
 	}
-	for _, p := range doc.Presets {
-		if p.Default {
-			doc.MachineDefault = p.Name
-		}
-	}
+	doc.MachineDefault = machineDefault(doc.Presets)
 	doc.Warnings = presetWarn
 	return doc, nil
 }
 
-// withFresh ends a write: the response is a fresh list read carrying the
-// write's warnings first.
-func (c *Client) withFresh(ctx context.Context, warnings []string) (*Document, error) {
-	doc, err := c.List(ctx)
+// machineDefault selects the row gig marks as the machine default.
+func machineDefault(presets []Preset) string {
+	var name string
+	for _, preset := range presets {
+		if preset.Default {
+			name = preset.Name
+		}
+	}
+	return name
+}
+
+// refreshPresets reads just the preset rows because writes leave roles and CLIs unchanged.
+func (c *Client) refreshPresets(ctx context.Context, preset *Definition, warnings []string) (*WriteResult, error) {
+	rows := []Preset{}
+	r, err := c.read(ctx, &rows, cmdPreset, verbLs, flagJSON)
 	if err != nil {
 		return nil, err
 	}
-	if !doc.Installed {
-		return nil, ErrNotInstalled
+	if rows == nil {
+		rows = []Preset{}
 	}
-	doc.Warnings = dedupe(append(append([]string{}, warnings...), doc.Warnings...))
-	return doc, nil
+	return &WriteResult{
+		Presets: rows, MachineDefault: machineDefault(rows), Preset: preset,
+		Warnings: dedupe(append(append([]string(nil), warnings...), r.warnings...)),
+	}, nil
+}
+
+// refreshWrittenPreset preserves the write reply as the editor document even when the list is newer.
+func (c *Client) refreshWrittenPreset(ctx context.Context, r reply, args []string) (*WriteResult, error) {
+	preset, err := decodeDefinition(r, args)
+	if err != nil {
+		return nil, err
+	}
+	return c.refreshPresets(ctx, preset, r.warnings)
 }
 
 func dedupe(in []string) []string {
@@ -253,66 +269,45 @@ func dedupe(in []string) []string {
 	return out
 }
 
-type showResult struct {
-	Name        string                 `json:"name"`
-	Source      string                 `json:"source"`
-	Path        string                 `json:"path"`
-	Default     bool                   `json:"default"`
-	Description string                 `json:"description"`
-	Extends     string                 `json:"extends"`
-	Roles       map[string]RoleSetting `json:"roles"`
-}
-
-func (c *Client) showPreset(ctx context.Context, name string) (*Definition, error) {
-	var res showResult
-	r, err := c.read(ctx, &res, cmdPreset, verbShow, name, flagJSON)
-	if err != nil {
+// decodeDefinition keeps an empty effort list distinct from an unresolved role.
+func decodeDefinition(r reply, args []string) (*Definition, error) {
+	def := new(Definition)
+	if err := decodeResult(r, args, def); err != nil {
 		return nil, err
 	}
-	if res.Roles == nil {
-		res.Roles = map[string]RoleSetting{}
+	if def.Roles == nil {
+		def.Roles = map[string]RoleSetting{}
 	}
-	return &Definition{
-		Name: res.Name, Source: res.Source, Path: res.Path, Default: res.Default,
-		Description: res.Description, Extends: res.Extends, Roles: res.Roles,
-		Applies: map[string]Applied{}, Warnings: r.warnings,
-	}, nil
+	if def.Applies == nil {
+		def.Applies = map[string]Applied{}
+	}
+	if def.Options == nil {
+		def.Options = map[string]RoleOptions{}
+	}
+	for role, option := range def.Options {
+		if option.Efforts == nil {
+			option.Efforts = []string{}
+			def.Options[role] = option
+		}
+	}
+	return def, nil
 }
 
-// Show reads one preset's definition and, for every listed role, what applies
-// under it (one `gig who <role> --preset <name>` each, concurrently). A role
-// gig cannot resolve is left out of Applies rather than failing the read.
+// Show reads gig's preset document, including resolution and effort choices, in one call.
 func (c *Client) Show(ctx context.Context, name string) (*Definition, error) {
 	if err := checkPresetName(name, "Preset name"); err != nil {
 		return nil, err
 	}
-	def, err := c.showPreset(ctx, name)
+	args := []string{cmdPreset, verbShow, name, flagJSON}
+	r, err := c.run(ctx, c.Timeout, nil, args...)
 	if err != nil {
 		return nil, err
 	}
-	var roles []Role
-	if _, err := c.read(ctx, &roles, cmdRole, verbLs, flagJSON); err != nil {
+	def, err := decodeDefinition(r, args)
+	if err != nil {
 		return nil, err
 	}
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-	for _, role := range roles {
-		if validateRoleName(role.Name) != nil {
-			continue
-		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			var applied Applied
-			if _, err := c.read(ctx, &applied, cmdWho, role.Name, flagPreset, name, flagJSON); err != nil {
-				return
-			}
-			mu.Lock()
-			def.Applies[role.Name] = applied
-			mu.Unlock()
-		}()
-	}
-	wg.Wait()
+	def.Warnings = r.warnings
 	return def, nil
 }
 
@@ -332,8 +327,8 @@ func (c *Client) Models(ctx context.Context) (*ModelsDocument, error) {
 }
 
 // Put replaces one user preset with the whole body (gig validates it as a
-// whole and writes nothing when it refuses) and returns the fresh list.
-func (c *Client) Put(ctx context.Context, name string, body PresetBody) (*Document, error) {
+// whole and writes nothing when it refuses).
+func (c *Client) Put(ctx context.Context, name string, body PresetBody) (*WriteResult, error) {
 	if err := checkPresetName(name, "Preset name"); err != nil {
 		return nil, err
 	}
@@ -341,27 +336,27 @@ func (c *Client) Put(ctx context.Context, name string, body PresetBody) (*Docume
 	if err != nil {
 		return nil, err
 	}
-	warnings, err := c.put(ctx, name, body)
-	if err != nil {
-		return nil, err
-	}
-	return c.withFresh(ctx, warnings)
-}
-
-func (c *Client) put(ctx context.Context, name string, body PresetBody) ([]string, error) {
 	stdin, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
 	}
-	writeMu.Lock()
-	defer writeMu.Unlock()
-	r, err := c.run(ctx, c.Timeout, stdin, cmdPreset, verbPut, name, flagJSON)
-	return r.warnings, err
+	args := []string{cmdPreset, verbPut, name, flagJSON}
+	r, err := c.runWrite(ctx, stdin, args)
+	if err != nil {
+		return nil, err
+	}
+	return c.refreshWrittenPreset(ctx, r, args)
 }
 
-// Duplicate copies any preset to a new user preset, then writes the new
-// description when it differs from the copied one.
-func (c *Client) Duplicate(ctx context.Context, from, to, description string) (*Document, error) {
+// runWrite serializes the mutation while allowing the subsequent list read to run outside writeMu.
+func (c *Client) runWrite(ctx context.Context, stdin []byte, args []string) (reply, error) {
+	writeMu.Lock()
+	defer writeMu.Unlock()
+	return c.run(ctx, c.Timeout, stdin, args...)
+}
+
+// Duplicate copies a preset to a new user preset with the given description.
+func (c *Client) Duplicate(ctx context.Context, from, to, description string) (*WriteResult, error) {
 	if err := checkPresetName(from, "Preset name"); err != nil {
 		return nil, err
 	}
@@ -371,41 +366,16 @@ func (c *Client) Duplicate(ctx context.Context, from, to, description string) (*
 	if err := checkDescription(description); err != nil {
 		return nil, err
 	}
-	warnings, err := c.duplicate(ctx, from, to, strings.TrimSpace(description))
+	args := []string{cmdPreset, verbCp, from, to, flagDescription, strings.TrimSpace(description), flagJSON}
+	r, err := c.runWrite(ctx, nil, args)
 	if err != nil {
 		return nil, err
 	}
-	return c.withFresh(ctx, warnings)
-}
-
-func (c *Client) duplicate(ctx context.Context, from, to, description string) ([]string, error) {
-	writeMu.Lock()
-	defer writeMu.Unlock()
-	cp, err := c.run(ctx, c.Timeout, nil, cmdPreset, verbCp, from, to, flagJSON)
-	if err != nil {
-		return nil, err
-	}
-	warnings := cp.warnings
-	copied, err := c.showPreset(ctx, to)
-	if err != nil {
-		return warnings, &PartialWriteError{Landed: []string{"copy preset " + from + " to " + to}, Failed: "read the copy " + to, Stderr: err.Error()}
-	}
-	if copied.Description == description {
-		return warnings, nil
-	}
-	body := PresetBody{Description: description, Extends: copied.Extends, Roles: copied.Roles}
-	stdin, err := json.Marshal(body)
-	if err != nil {
-		return warnings, err
-	}
-	if _, err := c.run(ctx, c.Timeout, stdin, cmdPreset, verbPut, to, flagJSON); err != nil {
-		return warnings, &PartialWriteError{Landed: []string{"copy preset " + from + " to " + to}, Failed: "set the description of " + to, Stderr: err.Error()}
-	}
-	return warnings, nil
+	return c.refreshWrittenPreset(ctx, r, args)
 }
 
 // Use sets the machine default; an empty name clears it.
-func (c *Client) Use(ctx context.Context, name string) (*Document, error) {
+func (c *Client) Use(ctx context.Context, name string) (*WriteResult, error) {
 	args := []string{cmdPreset, verbUse, flagClear, flagJSON}
 	if name != "" {
 		if err := checkPresetName(name, "Preset name"); err != nil {
@@ -413,11 +383,9 @@ func (c *Client) Use(ctx context.Context, name string) (*Document, error) {
 		}
 		args = []string{cmdPreset, verbUse, name, flagJSON}
 	}
-	writeMu.Lock()
-	r, err := c.run(ctx, c.Timeout, nil, args...)
-	writeMu.Unlock()
+	r, err := c.runWrite(ctx, nil, args)
 	if err != nil {
 		return nil, err
 	}
-	return c.withFresh(ctx, r.warnings)
+	return c.refreshPresets(ctx, nil, r.warnings)
 }

@@ -21,7 +21,9 @@ import (
 	"rk/internal/gui"
 	"rk/internal/homemigrate"
 	"rk/internal/portpolicy"
+	"rk/internal/riff"
 	"rk/internal/settings"
+	"rk/internal/testutil"
 	"rk/internal/tmux"
 )
 
@@ -2953,4 +2955,54 @@ func TestDoctorReportHasAutostartRowAfterCronTicker(t *testing.T) {
 		return
 	}
 	t.Fatal("no cron ticker row in report")
+}
+
+func TestGigVersionCheck(t *testing.T) {
+	original := gigVersionFn
+	t.Cleanup(func() { gigVersionFn = original })
+	for _, tc := range []struct {
+		name    string
+		version string
+		err     error
+		ok      bool
+		note    string
+		hint    string
+	}{
+		{name: "missing", err: riff.ErrGigMissing, ok: true, note: "gig not installed — skipped"},
+		{name: "older", version: "v0.4.0", hint: "v0.5.0"},
+		{name: "minimum", version: "v0.5.0", ok: true},
+		{name: "build metadata", version: "v0.5.0+local-build", ok: true},
+		{name: "prerelease", version: "v0.5.0-rc.1", hint: "v0.5.0"},
+		{name: "newer", version: "v0.6.1", ok: true},
+		{name: "development", version: "dev", ok: true},
+		{name: "older short version", version: "v0.4", hint: "v0.5.0"},
+		{name: "read failure", err: fmt.Errorf("broken gig"), hint: "broken gig"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gigVersionFn = func(ctx context.Context) (string, error) {
+				if _, ok := ctx.Deadline(); !ok {
+					t.Error("gig version read has no deadline")
+				}
+				return tc.version, tc.err
+			}
+			check := gigVersionCheck()
+			if check.Name != "gig version" || check.OK != tc.ok || check.Note != tc.note || !strings.Contains(check.Hint, tc.hint) {
+				t.Errorf("check = %+v, want OK=%v, note=%q, hint containing %q", check, tc.ok, tc.note, tc.hint)
+			}
+		})
+	}
+}
+
+func TestReadGigVersionUsesVersionFlag(t *testing.T) {
+	_, log := testutil.GigScriptOnPath(t, []testutil.GigRule{{Match: "--version", Stdout: "gig version v0.5.0"}})
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	version, err := readGigVersion(ctx)
+	if err != nil || version != "v0.5.0" {
+		t.Fatalf("version = %q, err = %v", version, err)
+	}
+	calls := testutil.ReadGigCalls(t, log)
+	if len(calls) != 1 || !slices.Equal(calls[0].Argv, []string{"--version"}) {
+		t.Errorf("gig calls = %v", calls)
+	}
 }

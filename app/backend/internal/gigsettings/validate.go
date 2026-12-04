@@ -101,10 +101,3 @@ func checkDescription(s string) error {
 	}
 	return checkLine(s, "Description")
 }
-
-func validateRoleName(name string) error {
-	if msg := validate.ValidateRole(name); msg != "" {
-		return refuse(msg)
-	}
-	return nil
-}

@@ -7,7 +7,8 @@ import {
   renameGigPreset,
   type GigModel,
   type GigPresetRow,
-  type GigPresetsDocument,
+  type GigPresetDefinition,
+  type GigPresetWrite,
   type ServerInfo,
 } from "@/api/client";
 import { DeleteConfirm, NameForm } from "@/components/settings-agent-preset-forms";
@@ -15,7 +16,7 @@ import { PresetEditor } from "@/components/settings-agent-preset-editor";
 import { SettingsSection, smallButtonClass, type GigDocument } from "@/components/settings-agents-shared";
 import {
   duplicateName,
-  isReadOnlyPreset,
+  isEditablePresetRow,
   presetUsage,
   usageLabels,
 } from "@/lib/agent-presets-editor";
@@ -29,18 +30,17 @@ import { agentPresetAddress, agentPresetName, serializeSettingsAddress, settings
 
 const SECTION_JOB = "Create, edit and delete presets. Nothing here changes which preset is in use.";
 const RENAME_IN_USE_NOTE = "they follow the new name.";
-const SOURCE_SHIPPED = "shipped";
 
 type PendingAction = PresetsIntent & { place: string | undefined };
 const NEW_PRESET_PLACE = serializeSettingsAddress(SETTINGS_PLACES.newAgentPreset);
 
-/** Runs one gig write through the panel's queue; on success the panel shows the
- *  fresh document, on failure it re-reads gig and rethrows. */
-export type RunOp = (op: () => Promise<GigPresetsDocument>) => Promise<void>;
+/** Queues a gig write and returns its reply. The panel updates the preset rows
+ *  and machine default, keeps its roles and CLIs, and refreshes the full list
+ *  before rethrowing a failed write. */
+export type RunOp = (op: () => Promise<GigPresetWrite>) => Promise<GigPresetWrite>;
 
 function presetTag(preset: GigPresetRow): string {
-  if (!isReadOnlyPreset(preset)) return "yours";
-  return preset.source === SOURCE_SHIPPED ? SOURCE_SHIPPED : preset.source;
+  return isEditablePresetRow(preset) ? "yours" : preset.source;
 }
 
 /** gig's models grouped by the CLI that offers them. Read once, never
@@ -68,12 +68,14 @@ function PresetList({
   machineDefault,
   onSelect,
   listRef,
+  anchor,
 }: {
   presets: GigPresetRow[];
   selected: string;
   machineDefault: string;
   onSelect: (name: string) => void;
   listRef: React.RefObject<HTMLDivElement | null>;
+  anchor?: SettingsAddress;
 }) {
   const tabStop = selected || presets[0]?.name;
   const [active, setActive] = useState(tabStop);
@@ -85,7 +87,7 @@ function PresetList({
     items.find((el) => el.dataset.preset === next.name)?.focus();
   };
   return (
-    <div data-settings-anchor={settingsAnchorPath(SETTINGS_PLACES.agentPresets)} className="border border-border rounded min-w-0">
+    <div data-settings-anchor={anchor && settingsAnchorPath(anchor)} className="border border-border rounded min-w-0">
       <div className="px-2.5 py-2 bg-bg-card border-b border-border text-[11px] uppercase tracking-wider text-text-secondary">
         All presets
       </div>
@@ -127,7 +129,6 @@ function PresetList({
 
 export function PresetsSection({
   doc,
-  revision,
   runOp,
   servers,
   sessionsByServer,
@@ -135,14 +136,13 @@ export function PresetsSection({
   onOpenAddress,
 }: {
   doc: GigDocument;
-  /** Changes whenever the panel shows a new gig document. */
-  revision: number;
   runOp: RunOp;
   servers: readonly ServerInfo[];
   sessionsByServer: ReadonlyMap<string, readonly ProjectSession[]>;
   address: SettingsAddress;
   onOpenAddress: (input: SettingsAddressInput) => void;
 }) {
+  const [writtenPreset, setWrittenPreset] = useState<GigPresetDefinition>();
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const sectionRef = useRef<HTMLElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -171,11 +171,19 @@ export function PresetsSection({
   useLayoutEffect(() => {
     arrivalRef.current = {};
     setPendingAction((pending) => pending?.place === place ? pending : null);
+    setWrittenPreset((preset) => preset?.name === requestedName ? preset : undefined);
     return () => { arrivalRef.current = null; };
-  }, [place]);
+  }, [place, requestedName]);
 
-  const choose = (name: string) => {
+  const initialDefinition = current && writtenPreset?.name === requestedName ? writtenPreset : undefined;
+  useLayoutEffect(() => {
+    // The keyed editor has taken ownership of this document on mount.
+    if (initialDefinition) setWrittenPreset((preset) => preset === initialDefinition ? undefined : preset);
+  }, [initialDefinition]);
+
+  const choose = (name: string, written?: GigPresetDefinition) => {
     setPendingAction(null);
+    setWrittenPreset(written);
     onOpenAddress(agentPresetAddress(name));
   };
 
@@ -196,10 +204,10 @@ export function PresetsSection({
     return onPresetsIntent(take);
   }, [place, requestedName]);
 
-  const runAndChoose = async (op: () => Promise<GigPresetsDocument>, name: string) => {
+  const runAndChoose = async (op: () => Promise<GigPresetWrite>, name: string) => {
     const arrival = arrivalRef.current;
-    await runOp(op);
-    if (arrivalRef.current === arrival) choose(name);
+    const { preset } = await runOp(op);
+    if (arrivalRef.current === arrival) choose(name, preset);
   };
   // An inline action belongs to the preset it acts on: from any other place
   // (e.g. the New form at agents/presets/new) it first moves to that preset's
@@ -281,20 +289,19 @@ export function PresetsSection({
           machineDefault={machineDefault}
           onSelect={choose}
           listRef={listRef}
+          anchor={requestedName && current ? undefined : SETTINGS_PLACES.agentPresets}
         />
         {current && (
-          <div
-            data-settings-anchor={nameFormAddress ? undefined : settingsAnchorPath(agentPresetAddress(current.name))}
-            className="min-w-0"
-          >
+          <div className="min-w-0">
             <PresetEditor
               key={current.name}
               preset={current}
+              anchor={nameFormAddress ? undefined : agentPresetAddress(current.name)}
               presets={presets}
               roles={doc.roles}
               clis={doc.clis}
               modelsByCli={modelsByCli}
-              version={revision}
+              initialDefinition={initialDefinition}
               usedBy={usedBy}
               write={(name, body) => runOp(() => putGigPreset(name, body))}
               onRename={() => startAction("rename", current.name)}

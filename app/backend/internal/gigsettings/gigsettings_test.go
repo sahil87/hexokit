@@ -27,15 +27,22 @@ const (
 	clisJSON = `{"schema":1,"result":[` +
 		`{"name":"claude","source":"shipped","can":{"run":true,"effort":["low","medium","high"],"resume":true,"native":true}},` +
 		`{"name":"kimi","source":"shipped","can":{"run":true,"resume":false,"native":false}}]}`
-	showMineJSON = `{"schema":1,"result":{"name":"mine","source":"user","default":true,"description":"My preset",` +
-		`"extends":"claude","roles":{"review":{"cli":"claude","effort":"high"}}}}`
+	showMineJSON = `{"schema":1,"result":{"name":"mine","source":"user","default":true,"editable":true,"description":"My preset",` +
+		`"extends":"claude","roles":{"review":{"cli":"claude","effort":"high"}},` +
+		`"applies":{"session":{"cli":"claude","model":"opus","effort":"high"},"worker":{"cli":"claude","model":"sonnet","effort":"high"},` +
+		`"review":{"cli":"claude","model":"opus","effort":"high"},"quick":{"cli":"kimi","model":"k2","effort":""}},` +
+		`"options":{"session":{"efforts":["high"]},"worker":{"efforts":["high"]},"review":{"efforts":["high","ultra"]},"quick":{"efforts":null}}},` +
+		`"warnings":["triage: unknown CLI ghost"]}`
 	modelsJSON = `{"schema":1,"result":[{"cli":"claude","discovery":"cli","from":"discovered","fetched_at":"2026-12-02T10:00:00Z",` +
 		`"models":[{"id":"opus","label":"Opus","efforts":["low","high"],"default":true,"source":"discovered"}]}],"warnings":["codex: discovery timed out"]}`
-	putOK = `{"schema":1,"result":{"name":"mine"}}`
+	putOK = showMineJSON
 )
 
-func whoJSON(role, cli, model, effort string) string {
-	return testutil.GigResult(map[string]any{"role": role, "preset": "mine", "cli": cli, "model": model, "effort": effort})
+func assertGigCalls(t *testing.T, log string, want ...string) {
+	t.Helper()
+	if got := argvLines(testutil.ReadGigCalls(t, log)); !reflect.DeepEqual(got, want) {
+		t.Errorf("gig calls = %v, want %v", got, want)
+	}
 }
 
 func listRules() []testutil.GigRule {
@@ -131,61 +138,45 @@ func TestList_gigMissingIsNotInstalledWithoutExec(t *testing.T) {
 	}
 }
 
-func TestShow_returnsDefinitionAndWhatAppliesPerRole(t *testing.T) {
-	rules := []testutil.GigRule{
-		{Match: "preset show mine --json", Stdout: showMineJSON},
-		{Match: "role ls --json", Stdout: roleLsJSON},
-		{Match: "who session --preset mine --json", Stdout: whoJSON("session", "claude", "opus", "high")},
-		{Match: "who worker --preset mine --json", Stdout: whoJSON("worker", "claude", "sonnet", "high")},
-		{Match: "who review --preset mine --json", Stdout: whoJSON("review", "claude", "opus", "high")},
-		{Match: "who quick --preset mine --json", Stdout: whoJSON("quick", "claude", "sonnet", "medium")},
-		{Match: "who triage --preset mine --json", Stdout: whoJSON("triage", "claude", "sonnet", "high")},
-	}
-	home, log := testutil.GigScriptOnPath(t, rules)
-
+func TestShow_returnsGigDefinitionInOneCall(t *testing.T) {
+	home, log := testutil.GigScriptOnPath(t, []testutil.GigRule{{Match: "preset show mine --json", Stdout: showMineJSON}})
 	def, err := gigsettings.NewClient().Show(context.Background(), "mine")
 	if err != nil {
 		t.Fatalf("Show: %v", err)
 	}
-	if def.Name != "mine" || def.Source != "user" || def.Description != "My preset" || def.Extends != "claude" {
+	assertGigCalls(t, log, "preset show mine --json")
+	if call := testutil.ReadGigCalls(t, log)[0]; call.Cwd != home {
+		t.Errorf("gig ran in %q, want %q", call.Cwd, home)
+	}
+	if def.Name != "mine" || def.Source != "user" || !def.Editable || def.Description != "My preset" || def.Extends != "claude" {
 		t.Errorf("definition = %+v", def)
 	}
-	if got := def.Roles["review"]; got.CLI != "claude" || got.Effort != "high" || got.Model != "" {
-		t.Errorf("roles.review = %+v", got)
+	if def.Roles["review"].Effort != "high" || len(def.Applies) != 4 || def.Applies["worker"].Model != "sonnet" {
+		t.Errorf("roles = %+v, applies = %+v", def.Roles, def.Applies)
 	}
-	if len(def.Applies) != 5 {
-		t.Fatalf("applies = %+v, want one entry per listed role", def.Applies)
+	if len(def.Options) != 4 || !reflect.DeepEqual(def.Options["review"].Efforts, []string{"high", "ultra"}) ||
+		!reflect.DeepEqual(def.Options["quick"].Efforts, []string{}) {
+		t.Errorf("options = %+v", def.Options)
 	}
-	if a := def.Applies["worker"]; a.CLI != "claude" || a.Model != "sonnet" || a.Effort != "high" {
-		t.Errorf("applies.worker = %+v", a)
+	if _, ok := def.Applies["triage"]; ok {
+		t.Errorf("unresolved role in applies: %+v", def.Applies)
 	}
-	if a := def.Applies["quick"]; a.Effort != "medium" {
-		t.Errorf("applies.quick = %+v", a)
+	if _, ok := def.Options["triage"]; ok {
+		t.Errorf("unresolved role in options: %+v", def.Options)
 	}
-	for _, c := range testutil.ReadGigCalls(t, log) {
-		if c.Cwd != home {
-			t.Errorf("gig %v ran in %q, want %q", c.Argv, c.Cwd, home)
-		}
+	if !reflect.DeepEqual(def.Warnings, []string{"triage: unknown CLI ghost"}) {
+		t.Errorf("warnings = %v", def.Warnings)
 	}
 }
 
-func TestShow_aWhoFailureLeavesThatRoleUnresolved(t *testing.T) {
-	rules := []testutil.GigRule{
-		{Match: "preset show mine --json", Stdout: showMineJSON},
-		{Match: "role ls --json", Stdout: roleLsJSON},
-		{Match: "who worker --preset mine --json", Stdout: whoJSON("worker", "claude", "sonnet", "high")},
-		{Match: "who", Stdout: testutil.GigRefusal("operational", `unknown CLI "ghost"`), Exit: 1},
-	}
-	testutil.GigScriptOnPath(t, rules)
+func TestShow_normalizesMissingMaps(t *testing.T) {
+	testutil.GigScriptOnPath(t, []testutil.GigRule{{Match: "preset show mine --json", Stdout: `{"schema":1,"result":{"name":"mine","editable":true}}`}})
 	def, err := gigsettings.NewClient().Show(context.Background(), "mine")
 	if err != nil {
-		t.Fatalf("Show must survive a refused who: %v", err)
+		t.Fatal(err)
 	}
-	if _, ok := def.Applies["review"]; ok {
-		t.Errorf("applies.review = %+v, want absent", def.Applies["review"])
-	}
-	if a := def.Applies["worker"]; a.Model != "sonnet" {
-		t.Errorf("applies.worker = %+v", a)
+	if def.Roles == nil || def.Applies == nil || def.Options == nil {
+		t.Errorf("definition = %+v, want empty maps", def)
 	}
 }
 
@@ -227,7 +218,10 @@ func TestModels_slowDiscoveryTimesOutAsUnavailable(t *testing.T) {
 }
 
 func TestPut_stdinIsTheWholePresetThenAFreshListIsRead(t *testing.T) {
-	rules := append([]testutil.GigRule{{Match: "preset put mine --json", Stdout: putOK}}, listRules()...)
+	rules := []testutil.GigRule{
+		{Match: "preset put mine --json", Stdout: putOK, Stderr: "warning: put warning"},
+		{Match: "preset ls --json", Stdout: lsJSON, Stderr: "warning: put warning\nwarning: list warning"},
+	}
 	home, log := testutil.GigScriptOnPath(t, rules)
 	body := gigsettings.PresetBody{
 		Description: "d",
@@ -238,26 +232,25 @@ func TestPut_stdinIsTheWholePresetThenAFreshListIsRead(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Put: %v", err)
 	}
-	if !doc.Installed || doc.MachineDefault != "mine" {
-		t.Errorf("response must be the fresh list, got %+v", doc)
+	if len(doc.Presets) != 3 || doc.MachineDefault != "mine" || doc.Preset == nil ||
+		doc.Preset.Name != "mine" || !doc.Preset.Editable || doc.Preset.Applies["worker"].Model != "sonnet" {
+		t.Errorf("response = %+v, want the put document and refreshed rows", doc)
 	}
+	if want := []string{"triage: unknown CLI ghost", "put warning", "list warning"}; !reflect.DeepEqual(doc.Warnings, want) {
+		t.Errorf("warnings = %v, want %v", doc.Warnings, want)
+	}
+	assertGigCalls(t, log, "preset put mine --json", "preset ls --json")
 	calls := testutil.ReadGigCalls(t, log)
-	lines := argvLines(calls)
-	put := indexOf(lines, "preset put mine --json")
-	ls := indexOf(lines, "preset ls --json")
-	if put < 0 || ls < 0 || ls < put {
-		t.Fatalf("calls = %v, want put before the fresh ls", lines)
-	}
 	var sent map[string]any
-	if err := json.Unmarshal([]byte(calls[put].Stdin), &sent); err != nil {
-		t.Fatalf("stdin is not JSON: %q", calls[put].Stdin)
+	if err := json.Unmarshal([]byte(calls[0].Stdin), &sent); err != nil {
+		t.Fatalf("stdin is not JSON: %q", calls[0].Stdin)
 	}
 	want := map[string]any{"description": "d", "extends": "claude", "roles": map[string]any{"review": map[string]any{"cli": "codex", "effort": "xhigh"}}}
 	if !reflect.DeepEqual(sent, want) {
 		t.Errorf("stdin = %v, want %v", sent, want)
 	}
-	if calls[put].Cwd != home {
-		t.Errorf("put ran in %q, want %q", calls[put].Cwd, home)
+	if calls[0].Cwd != home {
+		t.Errorf("put ran in %q, want %q", calls[0].Cwd, home)
 	}
 }
 
@@ -288,47 +281,37 @@ func TestPut_dropsRolesWithNoSetting(t *testing.T) {
 	}
 }
 
-func TestDuplicate_copiesThenPutsOnlyWhenTheDescriptionDiffers(t *testing.T) {
-	cases := []struct {
-		name        string
-		description string
-		wantPut     bool
-	}{
-		{"new description", "Night review", true},
-		{"same description", "My preset", false},
+func TestDuplicate_copiesWithDescriptionAndReadsOnlyPresetList(t *testing.T) {
+	const cp = "preset cp claude-codex night --description Night shift --json"
+	copied := strings.NewReplacer(`"name":"mine"`, `"name":"night"`, "My preset", "Night shift").Replace(showMineJSON)
+	_, log := testutil.GigScriptOnPath(t, []testutil.GigRule{
+		{Match: cp, Stdout: copied}, {Match: "preset ls --json", Stdout: lsJSON},
+	})
+	doc, err := gigsettings.NewClient().Duplicate(context.Background(), "claude-codex", "night", " Night shift ")
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			rules := append([]testutil.GigRule{
-				{Match: "preset cp mine night --json", Stdout: putOK},
-				{Match: "preset show night --json", Stdout: strings.Replace(showMineJSON, `"name":"mine"`, `"name":"night"`, 1)},
-				{Match: "preset put night --json", Stdout: putOK},
-			}, listRules()...)
-			_, log := testutil.GigScriptOnPath(t, rules)
-			if _, err := gigsettings.NewClient().Duplicate(context.Background(), "mine", "night", tc.description); err != nil {
-				t.Fatalf("Duplicate: %v", err)
-			}
-			calls := testutil.ReadGigCalls(t, log)
-			lines := argvLines(calls)
-			cp, put, ls := indexOf(lines, "preset cp mine night --json"), indexOf(lines, "preset put night --json"), indexOf(lines, "preset ls --json")
-			if cp < 0 || ls < cp {
-				t.Fatalf("calls = %v, want cp then a fresh ls", lines)
-			}
-			if (put >= 0) != tc.wantPut {
-				t.Fatalf("calls = %v, put present = %v, want %v", lines, put >= 0, tc.wantPut)
-			}
-			if tc.wantPut {
-				var sent map[string]any
-				_ = json.Unmarshal([]byte(calls[put].Stdin), &sent)
-				if sent["description"] != "Night review" || sent["extends"] != "claude" || sent["roles"] == nil {
-					t.Errorf("put stdin = %q, want the copy's extends and roles with the new description", calls[put].Stdin)
-				}
-				if put < cp || put > ls {
-					t.Errorf("calls = %v, want cp, put, then ls", lines)
-				}
-			}
-		})
+	assertGigCalls(t, log, cp, "preset ls --json")
+	if got := testutil.ReadGigCalls(t, log)[0].Argv; !reflect.DeepEqual(got, []string{"preset", "cp", "claude-codex", "night", "--description", "Night shift", "--json"}) {
+		t.Errorf("cp argv = %q", got)
 	}
+	if doc.Preset == nil || doc.Preset.Name != "night" || doc.Preset.Description != "Night shift" {
+		t.Errorf("preset = %+v", doc.Preset)
+	}
+}
+
+func TestDuplicate_refusalDoesNotRefresh(t *testing.T) {
+	const cp = "preset cp mine night --description Night --json"
+	_, log := testutil.GigScriptOnPath(t, []testutil.GigRule{
+		{Match: cp, Stdout: testutil.GigRefusal("operational", "a preset named night already exists"), Exit: 1},
+	})
+	_, err := gigsettings.NewClient().Duplicate(context.Background(), "mine", "night", "Night")
+	var refused *gigsettings.RefusedError
+	var partial *gigsettings.PartialWriteError
+	if !errors.As(err, &refused) || errors.As(err, &partial) {
+		t.Errorf("Duplicate error = %v, want RefusedError", err)
+	}
+	assertGigCalls(t, log, cp)
 }
 
 func TestUse_setsAndClearsTheMachineDefaultAndPassesWarningsThrough(t *testing.T) {
@@ -353,10 +336,10 @@ func TestUse_setsAndClearsTheMachineDefaultAndPassesWarningsThrough(t *testing.T
 	if !reflect.DeepEqual(doc.Warnings, []string{`machine default "mine" cleared`}) {
 		t.Errorf("warnings = %v, want gig's stderr warning line", doc.Warnings)
 	}
-	lines := argvLines(testutil.ReadGigCalls(t, log))
-	if indexOf(lines, "preset use mine --json") < 0 || indexOf(lines, "preset use --clear --json") < 0 {
-		t.Errorf("calls = %v", lines)
+	if doc.Preset != nil {
+		t.Errorf("Use returned a preset: %+v", doc.Preset)
 	}
+	assertGigCalls(t, log, "preset use mine --json", "preset ls --json", "preset use --clear --json", "preset ls --json")
 }
 
 // bindingsFake records the order of the tmux side relative to gig's log.
@@ -405,7 +388,7 @@ var threeBindings = []gigsettings.PresetBinding{
 }
 
 func TestRename_repointsWorkspaceGroupAndTabAfterGigMv(t *testing.T) {
-	rules := append([]testutil.GigRule{{Match: "preset mv p q --json", Stdout: `{"schema":1,"result":{"name":"q"}}`}}, listRules()...)
+	rules := append([]testutil.GigRule{{Match: "preset mv p q --json", Stdout: strings.Replace(showMineJSON, `"name":"mine"`, `"name":"q"`, 1)}}, listRules()...)
 	_, log := testutil.GigScriptOnPath(t, rules)
 	fake := &bindingsFake{t: t, log: log, bound: threeBindings}
 
@@ -413,9 +396,10 @@ func TestRename_repointsWorkspaceGroupAndTabAfterGigMv(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Rename: %v", err)
 	}
-	if !doc.Installed {
-		t.Errorf("response must be the fresh list, got %+v", doc)
+	if doc.Preset == nil || doc.Preset.Name != "q" || !doc.Preset.Editable {
+		t.Errorf("rename preset = %+v", doc.Preset)
 	}
+	assertGigCalls(t, log, "preset mv p q --json", "preset ls --json")
 	want := []string{"list", "set workspace rk q", "set group dev (rk) q", "set tab @4 (rk) q"}
 	if !reflect.DeepEqual(fake.events, want) {
 		t.Errorf("events = %v, want %v", fake.events, want)
@@ -485,6 +469,10 @@ func TestDelete_clearsWorkspaceGroupAndTabAfterGigRm(t *testing.T) {
 	if !reflect.DeepEqual(doc.Warnings, []string{`machine default "p" cleared`}) {
 		t.Errorf("warnings = %v, want gig's machine-default warning passed through", doc.Warnings)
 	}
+	if doc.Preset != nil {
+		t.Errorf("Delete returned a preset: %+v", doc.Preset)
+	}
+	assertGigCalls(t, log, "preset rm p --json", "preset ls --json")
 	want := []string{"list", "clear workspace rk", "clear group dev (rk)", "clear tab @4 (rk)"}
 	if !reflect.DeepEqual(fake.events, want) {
 		t.Errorf("events = %v, want %v", fake.events, want)
@@ -658,5 +646,36 @@ func TestReads_reportAWarningGigPrintsTwiceOnlyOnce(t *testing.T) {
 	}
 	if !reflect.DeepEqual(doc.Warnings, []string{"codex: discovery timed out"}) {
 		t.Errorf("warnings = %v, want the one warning once", doc.Warnings)
+	}
+}
+
+func TestRefusal_preservesOptionalField(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		exit  int
+		field string
+	}{
+		{"nonzero exit", 1, "roles.review.effort"},
+		{"zero exit", 0, "roles.review.effort"},
+		{"no field", 1, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const message = "gig refused the write"
+			body := map[string]string{"code": "operational", "message": message}
+			if tc.field != "" {
+				body["field"] = tc.field
+			}
+			raw, err := json.Marshal(map[string]any{"schema": 1, "error": body})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, log := testutil.GigScriptOnPath(t, []testutil.GigRule{{Match: "preset put mine --json", Stdout: string(raw), Exit: tc.exit}})
+			_, err = gigsettings.NewClient().Put(context.Background(), "mine", gigsettings.PresetBody{Description: "d"})
+			var refused *gigsettings.RefusedError
+			if !errors.As(err, &refused) || refused.Message != message || refused.Field != tc.field {
+				t.Errorf("refusal = %#v (%v), want message %q and field %q", refused, err, message, tc.field)
+			}
+			assertGigCalls(t, log, "preset put mine --json")
+		})
 	}
 }

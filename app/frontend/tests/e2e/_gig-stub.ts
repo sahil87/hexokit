@@ -1,4 +1,5 @@
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
+import type { GigCliModels } from "@/api/client";
 
 // Browser-level `/api/gig/*` stub shared by the Agents-tab and agent-preset
 // e2e specs and demos. gig owns agent presets, roles, CLIs and models; the SPA
@@ -34,8 +35,8 @@ export type GigStub = {
   /** A user preset's current stored definition, or undefined. */
   userPreset: (name: string) => StubGigPreset | undefined;
   /** Makes the next write (put/duplicate/rename/delete/use) fail like a gig
-   *  refusal: HTTP 400 `{error: message}`, nothing changed. */
-  refuseNext: (message: string) => void;
+   *  refusal: HTTP 400 `{error: message, field?}`, nothing changed. */
+  refuseNextWrite: (message: string, field?: string) => void;
 };
 
 type CliDef = { name: string; can: { run: boolean; effort?: string[]; resume: boolean; native: boolean }; roles: Record<string, { model: string; effort?: string }> };
@@ -100,7 +101,7 @@ const SHIPPED: Array<[string, StubGigPreset]> = [
 
 /** Models as `gig models --json` reports them. kimi lists enough to exceed the
  *  SPA's searchable-list threshold. */
-const MODELS = [
+const MODELS: GigCliModels[] = [
   {
     cli: "claude",
     discovery: "cli",
@@ -117,7 +118,7 @@ const MODELS = [
     models: [
       { id: "gpt-6-astra", label: "GPT-6 Astra", efforts: OFFERED.codex, default: true, source: "definition" },
       { id: "gpt-5.6-sol", label: "GPT-5.6 Sol", efforts: OFFERED.codex, default: false, source: "definition" },
-      { id: "gpt-5.6-luna", label: "GPT-5.6 Luna", efforts: ["low", "medium"], default: false, source: "definition" },
+      { id: "gpt-5.6-luna", label: "GPT-5.6 Luna", efforts: ["low", "medium", "ultra"], default: false, source: "definition" },
     ],
   },
   { cli: "agy", discovery: "definition", from: "definition", models: [{ id: "gemini-3.1-pro-high", label: "Gemini 3.1 Pro", default: true, source: "definition" }] },
@@ -145,6 +146,8 @@ export async function stubGig(
   page: Page,
   opts: {
     installed?: boolean;
+    // The before recording runs the base SPA, which replaces its entire list from this reply.
+    legacyWriteReply?: boolean;
     userPresets?: Record<string, StubGigPreset>;
     machineDefault?: string;
     registeredRoles?: string[];
@@ -157,7 +160,7 @@ export async function stubGig(
     Object.entries(opts.userPresets ?? {}).map(([name, p]) => [name, structuredClone(p)]),
   );
   let machineDefault = opts.machineDefault ?? "";
-  let refusal: string | null = null;
+  let refusal: { error: string; field?: string } | null = null;
   const roles = [...SHIPPED_ROLES, ...(opts.registeredRoles ?? [])];
   const ops: GigOp[] = [];
   const windowPosts: WindowPresetPost[] = [];
@@ -185,6 +188,28 @@ export async function stubGig(
     return { cli, model: own.model ?? fallback?.model ?? "", effort: own.effort ?? fallback?.effort ?? "" };
   };
 
+  const effortsFor = ({ cli, model }: ReturnType<typeof resolve>) => {
+    const fromCli = cliDef(cli)?.can.effort;
+    if (!fromCli?.length) return [];
+    const fromModel = MODELS.find((entry) => entry.cli === cli)?.models.find((entry) => entry.id === model);
+    return [...new Set([...fromCli, ...(fromModel?.efforts ?? [])])];
+  };
+
+  const presetDocument = (name: string, preset: StubGigPreset) => {
+    const resolved = roles.map((role) => [role, resolve(role, preset)] as const).filter(([, value]) => cliDef(value.cli));
+    return {
+      name,
+      source: isShipped(name) ? "shipped" : "user",
+      default: machineDefault === name,
+      editable: !isShipped(name),
+      description: preset.description ?? "",
+      ...(preset.extends ? { extends: preset.extends } : {}),
+      roles: structuredClone(preset.roles ?? {}),
+      applies: Object.fromEntries(resolved),
+      options: Object.fromEntries(resolved.map(([role, value]) => [role, { efforts: effortsFor(value) }])),
+    };
+  };
+
   const rows = () => [
     ...SHIPPED.map(([name, p]) => ({ name, source: "shipped", description: p.description ?? "", ...(p.extends ? { extends: p.extends } : {}), default: machineDefault === name })),
     ...[...user].map(([name, p]) => ({ name, source: "user", description: p.description ?? "", ...(p.extends ? { extends: p.extends } : {}), default: machineDefault === name })),
@@ -205,26 +230,29 @@ export async function stubGig(
   });
 
   /** gig's whole-preset validation: the first refusal wins. */
-  const validate = (name: string, body: StubGigPreset): string | null => {
-    if (isShipped(name)) return `"${name}" is a shipped preset and cannot be overwritten`;
-    if (body.extends && !definition(body.extends)) return `extends: preset "${body.extends}" does not exist`;
-    const flat = flatten({ ...body, roles: body.roles });
+  const validate = (name: string, body: StubGigPreset): { error: string; field?: string } | null => {
+    if (isShipped(name)) return { error: `"${name}" is a shipped preset and cannot be overwritten` };
+    if (body.extends && !definition(body.extends)) {
+      return { error: `extends: preset "${body.extends}" does not exist`, field: "extends" };
+    }
     for (const [role, setting] of Object.entries(body.roles ?? {})) {
-      if (!roles.includes(role)) return `roles.${role}: unknown role`;
-      if (setting.cli && !cliDef(setting.cli)) return `roles.${role}.cli: unknown CLI "${setting.cli}"`;
+      if (!roles.includes(role)) return { error: `roles.${role}: unknown role`, field: `roles.${role}` };
+      if (setting.cli && !cliDef(setting.cli)) {
+        return { error: `roles.${role}.cli: unknown CLI "${setting.cli}"`, field: `roles.${role}.cli` };
+      }
       if (setting.effort) {
-        const cli = flat[role]?.cli ?? (role !== "session" ? flat.worker?.cli : undefined) ?? "claude";
-        const offered = cliDef(cli)?.can.effort;
-        if (offered && !offered.includes(setting.effort)) {
-          return `roles.${role}.effort: CLI "${cli}" does not offer effort "${setting.effort}" (offers: ${offered.join(", ")})`;
+        const values = resolve(role, body);
+        const offered = effortsFor(values);
+        if (!offered.includes(setting.effort)) {
+          const field = `roles.${role}.effort`;
+          return { error: `${field}: CLI "${values.cli}" does not offer effort "${setting.effort}" (offers: ${offered.join(", ")})`, field };
         }
       }
     }
     return null;
   };
 
-  const fail = (route: import("@playwright/test").Route, status: number, message: string) =>
-    route.fulfill({ status, json: { error: message } });
+  const fail = (route: Route, status: number, message: string) => route.fulfill({ status, json: { error: message } });
 
   await page.route(/\/api\/gig\//, async (route) => {
     const request = route.request();
@@ -249,18 +277,7 @@ export async function stubGig(
           await fail(route, 400, `preset "${name}" does not exist`);
           return;
         }
-        const applies = Object.fromEntries(roles.map((role) => [role, resolve(role, preset)]));
-        await route.fulfill({
-          json: {
-            name,
-            source: isShipped(name) ? "shipped" : "user",
-            default: machineDefault === name,
-            description: preset.description ?? "",
-            ...(preset.extends ? { extends: preset.extends } : {}),
-            roles: structuredClone(preset.roles ?? {}),
-            applies,
-          },
-        });
+        await route.fulfill({ json: presetDocument(name, preset) });
       } else if (path === "models") {
         await route.fulfill({ json: { models: MODELS, warnings: [] } });
       } else {
@@ -272,21 +289,23 @@ export async function stubGig(
     const body = (request.postDataJSON() ?? {}) as Record<string, unknown>;
     ops.push({ path, body });
     if (refusal !== null) {
-      const message = refusal;
+      const problem = refusal;
       refusal = null;
-      await fail(route, 400, message);
+      await route.fulfill({ status: 400, json: problem });
       return;
     }
     const warnings: string[] = [];
+    let written: ReturnType<typeof presetDocument> | undefined;
     if (path === "presets/put") {
       const name = String(body.name);
       const preset = structuredClone(body.preset ?? {}) as StubGigPreset;
       const problem = validate(name, preset);
       if (problem) {
-        await fail(route, 400, problem);
+        await route.fulfill({ status: 400, json: problem });
         return;
       }
       user.set(name, preset);
+      written = presetDocument(name, preset);
     } else if (path === "presets/duplicate") {
       const from = String(body.from);
       const to = String(body.to);
@@ -302,6 +321,7 @@ export async function stubGig(
       const copy = structuredClone(source);
       if (body.description) copy.description = String(body.description);
       user.set(to, copy);
+      written = presetDocument(to, copy);
     } else if (path === "presets/rename") {
       const from = String(body.from);
       const to = String(body.to);
@@ -321,6 +341,7 @@ export async function stubGig(
         machineDefault = to;
         warnings.push(`machine default "${from}" repointed to "${to}"`);
       }
+      written = presetDocument(to, moved);
       opts.onRename?.(from, to);
     } else if (path === "presets/delete") {
       const name = String(body.name);
@@ -351,7 +372,12 @@ export async function stubGig(
       await route.fallback();
       return;
     }
-    await route.fulfill({ json: listDocument(warnings) });
+    await route.fulfill({ json: opts.legacyWriteReply ? listDocument(warnings) : {
+      presets: rows(),
+      machine_default: machineDefault,
+      ...(written && { preset: written }),
+      ...(warnings.length > 0 && { warnings }),
+    } });
   });
 
   await page.route("**/api/windows/*/agent-preset*", async (route) => {
@@ -372,8 +398,8 @@ export async function stubGig(
     windowPosts,
     machineDefault: () => machineDefault,
     userPreset: (name) => (user.has(name) ? structuredClone(user.get(name)) : undefined),
-    refuseNext: (message) => {
-      refusal = message;
+    refuseNextWrite: (message, field) => {
+      refusal = { error: message, field };
     },
   };
 }

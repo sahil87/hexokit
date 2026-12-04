@@ -7,6 +7,7 @@ import {
   type FabConfigDocument,
   type FabField,
   type GigPresetsDocument,
+  type GigPresetWrite,
   type ServerInfo,
 } from "@/api/client";
 import { SETTINGS_PLACES, AGENT_PRESET_SELECT_ID, type SettingsAddress, type SettingsAddressInput } from "@/lib/settings-address";
@@ -388,7 +389,7 @@ type Context = {
 };
 
 function UsePresetSection({ doc, runOp }: { doc: GigDocument; runOp: RunOp }) {
-  const { error, busy, run } = useRowWrite((name: string | null) => runOp(() => setGigMachineDefault(name)));
+  const { error, busy, run } = useRowWrite(async (name: string | null) => { await runOp(() => setGigMachineDefault(name)); });
   return (
     <SettingsSection
       title="Use a preset"
@@ -451,9 +452,7 @@ function DispatchRows({ doc, write }: { doc: FabDocument; write: Write }) {
 
 /** One document's load state: it arrives, fails to arrive, or is still on its way. */
 type LoadState<T> = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; doc: T };
-/** `revision` counts every gig document shown, so the editor re-reads its
- *  preset after a refused write even when the re-read document looks the same. */
-type GigState = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; doc: GigPresetsDocument; revision: number };
+type GigState = LoadState<GigPresetsDocument>;
 type FabState = LoadState<FabConfigDocument>;
 
 function warningsOf(doc: { installed: boolean; warnings?: string[] }): string[] {
@@ -482,12 +481,10 @@ export function SettingsAgentsPanel({
   const [gigWarnings, setGigWarnings] = useState<string[]>([]);
   const [fabWarnings, setFabWarnings] = useState<string[]>([]);
 
-  // Every gig document — GET or write response — carries the warnings to show
-  // with it, and makes the cached machine preset list (card choosers, palette)
-  // stale.
+  // A fresh list invalidates the preset cache shared by the card choosers and palette.
   const showGig = useCallback((doc: GigPresetsDocument) => {
     invalidateMachineAgentPresets();
-    setGig((prev) => ({ status: "ready", doc, revision: prev.status === "ready" ? prev.revision + 1 : 0 }));
+    setGig({ status: "ready", doc });
     setGigWarnings(warningsOf(doc));
   }, []);
   const showFab = useCallback((doc: FabConfigDocument) => {
@@ -518,14 +515,12 @@ export function SettingsAgentsPanel({
     };
   }, [showGig, showFab]);
 
-  // Rejects on failure (the calling row shows the message); on success the
-  // whole panel re-renders from the fresh document the request returns. A
-  // failed write can have landed part-way (a rename repoints several options),
-  // so the source is re-read rather than trusting the pre-write document.
+  // Rename and delete can fail after changing gig, so recover the list before
+  // surfacing an error to the caller.
   const applyGig = useCallback(
-    async (op: () => Promise<GigPresetsDocument>) => {
+    async (op: () => Promise<GigPresetWrite>) => {
       setGigWarnings([]);
-      let next: GigPresetsDocument;
+      let next: GigPresetWrite;
       try {
         next = await op();
       } catch (err) {
@@ -534,7 +529,14 @@ export function SettingsAgentsPanel({
           .catch(() => {});
         throw err;
       }
-      showGig(next);
+      invalidateMachineAgentPresets();
+      setGig((current) => {
+        if (current.status !== "ready" || !current.doc.installed) return current;
+        const { presets, machine_default, warnings } = next;
+        return { status: "ready", doc: { ...current.doc, presets, machine_default, warnings } };
+      });
+      setGigWarnings(next.warnings ?? []);
+      return next;
     },
     [showGig],
   );
@@ -555,13 +557,12 @@ export function SettingsAgentsPanel({
     [showFab],
   );
 
-  // Writes run one at a time per source: every response is a whole document,
-  // so an overlapping older response could otherwise land after a newer one.
+  // Applying replies in write order keeps an older list from replacing a newer one.
   const gigQueue = useRef<Promise<void>>(Promise.resolve());
   const runGigOp = useCallback<RunOp>(
     (op) => {
       const run = gigQueue.current.then(() => applyGig(op));
-      gigQueue.current = run.catch(() => {});
+      gigQueue.current = run.then(() => {}, () => {});
       return run;
     },
     [applyGig],
@@ -629,7 +630,7 @@ function GigSections({
   return (
     <>
       <UsePresetSection doc={gig.doc} runOp={runOp} />
-      <PresetsSection doc={gig.doc} revision={gig.revision} runOp={runOp} {...context} address={address} onOpenAddress={onOpenAddress} />
+      <PresetsSection doc={gig.doc} runOp={runOp} {...context} address={address} onOpenAddress={onOpenAddress} />
       {warnings.length > 0 && (
         <div data-testid="gig-warnings" role="status" className="text-[10px] text-signal-yellow space-y-0.5">
           {warnings.map((w) => (

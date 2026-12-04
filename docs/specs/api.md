@@ -590,9 +590,11 @@ Invalid candidates or malformed JSON return `400`; persistence failures return `
 
 ### Gig Presets (Settings > Agents)
 
-gig owns agent CLI definitions, roles and presets; HexoKit reads and writes them only through gig's CLI. Every read re-runs `gig …--json` (`Dir = $HOME`, so a daemon started inside a repo never sees that repo's `gig.yaml`; `TMUX`/`TMUX_PANE` stripped so gig's context hook never answers for the daemon's own pane), decodes stdout only and requires `schema: 1`. No cache: every write is followed by a fresh list read whose result is the response. Reads are `GET`, writes `POST` (Constitution IX). Names pass the identifier rule (`^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`, not the reserved `none`) and role keys and CLI names pass it too; `model`, `effort` and `description` are single-line, ≤ 128 characters, no control characters (and `model`/`effort` do not start with `-`) — all checked before any exec. gig does the semantic validation (shipped names, unknown CLI/role/parent, an effort the CLI does not offer, cycles, chain length).
+gig owns agent CLI definitions, roles and presets. HexoKit reads and writes them only through gig's CLI. Every read re-runs `gig …--json` from `$HOME` so the daemon does not see its repo's `gig.yaml`. HexoKit strips `TMUX` and `TMUX_PANE` to prevent gig's context hook from answering for the daemon's pane. It decodes stdout and requires `schema: 1`. Reads are `GET` and writes are `POST` (Constitution IX). Before starting gig, HexoKit validates preset names, role keys and CLI names against the identifier rule (`^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`). The preset name `none` is reserved. `model`, `effort` and `description` must be single-line values of at most 128 characters with no control characters. `model` and `effort` cannot start with `-`. gig does the semantic validation covering shipped names, unknown CLIs, roles and parents, unsupported efforts, cycles and inheritance chain length.
 
-Errors: `400` validation or a gig refusal (exit 1 with an error envelope — `{"error": "<gig's message verbatim>"}`, nothing changed), `500` gig rejecting hexokit's usage (exit 2), `502` a timeout, non-JSON stdout, `schema != 1` or a failure without an error envelope, `503` gig not installed (writes). gig's envelope `warnings` and stderr `warning:` lines come back in the response's `warnings`.
+Successful writes return `200` with `{presets, machine_default, preset?, warnings?}`. One `gig preset ls --json` refresh supplies the rows and the machine default. The panel keeps the roles and CLIs from its current list. Put, duplicate and rename each include their returned document as `preset`. Delete and use omit it. Warnings come from gig's envelope and stderr `warning:` lines. Write warnings appear before list warnings, with duplicates removed.
+
+Validation errors and gig refusals return `400 {"error": "<message>"}`. A refusal naming a field also includes `"field"`, for example `"roles.review.effort"`. The refusal leaves the preset unchanged and uses gig's message verbatim. A gig usage error (exit 2) returns `500`. A timeout, non-JSON stdout, `schema != 1`, unreadable result or a nonzero exit without an error envelope returns `502`. Writes with gig missing return `503`.
 
 #### `GET /api/gig/presets`
 
@@ -600,7 +602,7 @@ Errors: `400` validation or a gig refusal (exit 1 with an error envelope — `{"
 
 #### `GET /api/gig/presets/show?name=<preset>`
 
-The preset's definition (`gig preset show`) — `{name, source, path?, default, description?, extends?, roles: {<role>: {cli?, model?, effort?}}}` — plus `applies: {<role>: {cli, model, effort}}`, what each listed role resolves to under the preset (one `gig who <role> --preset <name>` per role, concurrently; a role gig cannot resolve is absent).
+Runs `gig preset show <preset> --json` once. Returns `{name, source, path?, default, editable, description?, extends?, roles, applies, options, warnings?}`. Each `roles` entry contains the saved fields `{cli?, model?, effort?}`. Each `applies` entry contains resolved `{cli, model, effort}`, and `options.<role>.efforts` lists the efforts gig accepts. An empty effort array means the CLI takes no effort setting. A role gig cannot resolve is absent from `applies` and `options` and produces a warning.
 
 #### `GET /api/gig/models`
 
@@ -608,23 +610,23 @@ The preset's definition (`gig preset show`) — `{name, source, path?, default, 
 
 #### `POST /api/gig/presets/put`
 
-`{"name": "mine", "preset": {"description"?, "extends"?, "roles"?: {"<role>": {"cli"?, "model"?, "effort"?}}}}` — a whole-preset replace (`gig preset put <name>` with the marshalled preset on stdin; roles that set nothing are dropped). Response: the fresh list document.
+`{"name": "mine", "preset": {"description"?, "extends"?, "roles"?: {"<role>": {"cli"?, "model"?, "effort"?}}}}` replaces the whole preset. `gig preset put <name> --json` reads the preset on stdin, with empty role settings omitted. The reply includes the stored preset document.
 
 #### `POST /api/gig/presets/duplicate`
 
-`{"from", "to", "description"}` — `gig preset cp from to`, then (when the description differs from the copy's) a `put` of the copy with the new description. A non-blank description is required. Response: the fresh list document.
+`{"from", "to", "description"}` copies the source using one `gig preset cp <from> <to> --description <text> --json`. A non-blank description is required. The reply includes the copy's document.
 
 #### `POST /api/gig/presets/rename`
 
-`{"from", "to"}`. In order: list every workspace (`@rk_srv_agent_preset`), group (`@rk_ses_agent_preset`) and tab (`@rk_win_agent_preset`) option naming `from` on every server `tmux.ListServers` returns (a listing failure other than a gone server answers `502` "…nothing was changed…" before gig runs); `gig preset mv from to` (a refusal is `400`, nothing touched; gig repoints its own machine default and the warning is passed through); then repoint every listed option to `to`. A tmux failure mid-repoint answers `502` `{"error", "landed": [...], "failed": "<step>"}`. Response: the fresh list document.
+`{"from", "to"}` renames a user preset. HexoKit first lists every workspace (`@rk_srv_agent_preset`), group (`@rk_ses_agent_preset`) and tab (`@rk_win_agent_preset`) option naming `from` on the servers `tmux.ListServers` returns. A listing failure other than a gone server returns `502` with a message containing "nothing was changed" before gig runs. If `gig preset mv <from> <to> --json` refuses the rename, the API returns `400` and leaves all tmux options untouched. On success, HexoKit repoints each listed option and returns the renamed preset's document. gig repoints its own machine default and supplies a warning when it changes. A mid-repoint failure returns `502 {"error", "landed": [...], "failed": "<step>"}`.
 
 #### `POST /api/gig/presets/delete`
 
-`{"name"}`; same order with `gig preset rm name` and every listed option unset (gig clears its own machine default).
+`{"name"}` lists bindings, runs `gig preset rm <name> --json`, and unsets the listed options. gig clears its machine default if it named the deleted preset. The refresh reply has no `preset`.
 
 #### `POST /api/gig/presets/use`
 
-`{"name": "<preset>"}` runs `gig preset use <name>`; `{"name": null}` runs `gig preset use --clear`. Response: the fresh list document.
+`{"name": "<preset>"}` runs `gig preset use <name> --json`. `{"name": null}` runs `gig preset use --clear --json`. The refresh reply has no `preset`.
 
 #### `POST /api/windows/{windowId}/agent-preset?server=<s>`
 
