@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"rk/internal/testutil"
+
 	"gopkg.in/yaml.v3"
 )
 
@@ -83,8 +85,17 @@ func TestCoordinatorRolloutLifecycle(t *testing.T) {
 		map[string]any{"type": "command", "command": `tmux set-option -pt "$TMUX_PANE" @local_badge "#{@rk_agent_state}"`},
 		map[string]any{"type": "prompt", "prompt": "local-second"},
 	}
-	mixed := map[string]any{"matcher": "custom", "extra": true, "hooks": []any{foreign[0], asSlice(managed["hooks"])[0], foreign[1], foreign[2]}}
-	if err := writeSettings(settings, map[string]any{"theme": "local", "hooks": map[string]any{"PreToolUse": []any{mixed}}}); err != nil {
+	mixed := map[string]any{"matcher": "custom", "extra": true, "hooks": []any{
+		foreign[0], asSlice(legacyRkEntry("idle")["hooks"])[0], foreign[1],
+		asSlice(gen2RkEntry("active")["hooks"])[0], asSlice(managed["hooks"])[0], foreign[2],
+	}}
+	const envValue = "fixture-env-value"
+	const startupLine = "# fixture-startup-line"
+	startup := filepath.Join(home, ".zshenv")
+	if err := os.WriteFile(startup, []byte(startupLine+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeSettings(settings, map[string]any{"env": map[string]any{"SAMPLE": envValue}, "theme": "local", "hooks": map[string]any{"PreToolUse": []any{mixed}}}); err != nil {
 		t.Fatal(err)
 	}
 	before := readFileOrEmpty(t, settings)
@@ -97,8 +108,24 @@ func TestCoordinatorRolloutLifecycle(t *testing.T) {
 		return out
 	}
 	preview := run("--coordinator", "single", "--dry-run", "--yes")
-	if readFileOrEmpty(t, settings) != before || strings.Count(preview, "local-first") != 2 || strings.Count(preview, "@local_badge") != 2 {
-		t.Fatal("preview changed settings or lost foreign hook")
+	if readFileOrEmpty(t, settings) != before || readFileOrEmpty(t, startup) != startupLine+"\n" {
+		t.Fatal("preview changed a user file")
+	}
+	for _, private := range []string{envValue, startupLine, "local-first", "@local_badge", "local-second"} {
+		if strings.Contains(preview, private) {
+			t.Fatal("coordinator preview included private file content")
+		}
+	}
+	for _, summary := range []string{"seat cards", "PreToolUse", "rk-owned", "pending artifact updates"} {
+		if !strings.Contains(preview, summary) {
+			t.Errorf("missing coordinator preview summary %q", summary)
+		}
+	}
+	ordinary := run("--dry-run")
+	for _, private := range []string{envValue, startupLine, "local-first"} {
+		if !strings.Contains(ordinary, private) {
+			t.Fatal("ordinary setup dry run lost the requested file diff")
+		}
 	}
 	for _, path := range []string{cfg, store, filepath.Join(home, ".agents", "skills", "coordinator", "SKILL.md")} {
 		if _, err := os.Lstat(path); !os.IsNotExist(err) {
@@ -176,7 +203,7 @@ func TestCoordinatorRolloutExistingConfig(t *testing.T) {
 	if err != nil || len(cards) != 1 {
 		t.Fatal("missing opaque seat card")
 	}
-	for _, want := range []string{"bench / α", "measurer", "checks", "Standing rules", "Lessons learned", "Known pitfalls", "Session history", "Archived transcript"} {
+	for _, want := range []string{"bench / α", "measurer", "checks", "Standing rules", "Lessons learned", "Known pitfalls", "Session history", "| Session | Handover ID | Handover path | Archived transcript path |"} {
 		if !strings.Contains(readFileOrEmpty(t, cards[0]), want) {
 			t.Errorf("missing %s", want)
 		}
@@ -244,5 +271,64 @@ func TestCoordinatorRolloutDeclined(t *testing.T) {
 		if _, err := os.Lstat(path); !os.IsNotExist(err) {
 			t.Fatalf("declined setup changed %s: %v", path, err)
 		}
+	}
+}
+
+func TestCoordinatorPreviewValidationKeepsInputsPrivate(t *testing.T) {
+	home, project := rolloutSandbox(t)
+	const marker = "fixture-private-input"
+	config := filepath.Join(project, "coordinator.yaml")
+	for _, body := range []string{
+		"workers: " + marker,
+		marker + ": 1\n" + marker + ": 2\n",
+	} {
+		if err := os.WriteFile(config, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		output, err := rolloutCommand(t, "--coordinator", "single", "--dry-run")
+		if err == nil || strings.Contains(err.Error()+output, marker) {
+			t.Fatal("invalid project config must fail without revealing its contents")
+		}
+	}
+	if err := os.Remove(config); err != nil {
+		t.Fatal(err)
+	}
+	settings := filepath.Join(home, ".claude", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(settings), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(settings, []byte("{"+marker), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	output, err := rolloutCommand(t, "--coordinator", "single", "--dry-run", "--yes")
+	if err == nil || strings.Contains(err.Error()+output, marker) {
+		t.Fatal("invalid harness settings must fail without revealing their contents")
+	}
+	if _, err := os.Lstat(config); !os.IsNotExist(err) {
+		t.Fatal("validation failure wrote the starter")
+	}
+}
+
+func TestCoordinatorPreviewLeavesOwnedSkillAndGigUntouched(t *testing.T) {
+	home, _ := rolloutSandbox(t)
+	_, calls := testutil.GigOnPath(t, testutil.GigStub{})
+	path := coordinatorPointer.path(home, false)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const marker = "fixture-private-skill"
+	current := operatorSkillMarker + "\n" + marker + "\n"
+	if err := os.WriteFile(path, []byte(current), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := rolloutCommand(t, "--coordinator", "paired", "--yes", "--dry-run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, marker) || readFileOrEmpty(t, path) != current {
+		t.Fatal("coordinator preview disclosed or modified a skill file")
+	}
+	if len(testutil.ReadGigCalls(t, calls)) != 0 {
+		t.Fatal("coordinator preview invoked gig")
 	}
 }

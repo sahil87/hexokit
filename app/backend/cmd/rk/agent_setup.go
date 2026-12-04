@@ -515,6 +515,14 @@ type consent struct {
 	yes        bool
 	dryRun     bool
 	stdinIsTTY bool
+	preview    *coordinatorSetupPreview
+}
+
+// A coordinator preview reports only registry metadata and the number of writes
+// that went through the normal consent check. Full artifact output is discarded.
+type coordinatorSetupPreview struct {
+	out     io.Writer
+	updates int
 }
 
 // errNonInteractiveConsent is returned when a write is pending, neither --yes
@@ -549,6 +557,9 @@ func (c consent) diffWriter(sink outputSink) io.Writer {
 // prompt, so printing "[y/N] " there reads as a hang in an agent's transcript.
 func (c consent) authorizeWrite(out io.Writer, reader *bufio.Reader, dryRunNote, promptSuffix string) (bool, error) {
 	if c.dryRun {
+		if c.preview != nil {
+			c.preview.updates++
+		}
 		fmt.Fprintf(out, "%s\n", dryRunNote)
 		return false, nil
 	}
@@ -852,7 +863,9 @@ func applyAgentHooks(sink outputSink, reader *bufio.Reader, ac agentConfig, laun
 	// every non-rk entry, so dumping both full documents buries the prompt
 	// (~90 lines fresh-run) without adding information.
 	header := fmt.Sprintf("%s: will %s run-kit agent-state hooks in %s", ac.name, action, ac.settingsPath)
-	if cons.dryRun {
+	if cons.preview != nil {
+		renderHooksSummary(cons.preview.out, ac.name+" hook changes", ac.hooks, countRkOwned(ac, current), uninstall)
+	} else if cons.dryRun {
 		renderArtifactDiff(cons.diffWriter(sink), header, beforeJSON, afterJSON)
 	} else {
 		renderHooksSummary(cons.diffWriter(sink), header, ac.hooks, countRkOwned(ac, current), uninstall)

@@ -15,6 +15,7 @@ import (
 	"syscall"
 
 	"rk/internal/apphome"
+	"rk/internal/config"
 	"rk/internal/coordinator"
 
 	"gopkg.in/yaml.v3"
@@ -50,6 +51,7 @@ type rolloutSeat struct {
 type rollout struct {
 	project, configPath, stateHome, records string
 	newConfig                               []byte
+	missingRecords                          bool
 	seats                                   []rolloutSeat
 }
 
@@ -62,6 +64,9 @@ func prepareRollout(starter coordinatorStarter, confirmedRecords string) (rollou
 	plan.project, err = filepath.EvalSymlinks(cwd)
 	if err != nil {
 		return plan, err
+	}
+	if root := config.FindGitRoot(plan.project); root != "" {
+		plan.project = root
 	}
 	plan.stateHome, err = apphome.NewStateDir()
 	if err != nil {
@@ -86,12 +91,7 @@ func prepareRollout(starter coordinatorStarter, confirmedRecords string) (rollou
 			if err != nil {
 				return plan, err
 			}
-			// A JSON string is a valid quoted YAML scalar, even for unusual paths.
-			quoted, err := json.Marshal(plan.records)
-			if err != nil {
-				return plan, err
-			}
-			data = append(data, []byte("records_dir: "+string(quoted)+"\n")...)
+			data = append(data, []byte(recordsConfigLine(plan.records)+"\n")...)
 			plan.newConfig = data
 		default:
 			return plan, err
@@ -110,6 +110,15 @@ func prepareRollout(starter coordinatorStarter, confirmedRecords string) (rollou
 		return plan, errors.New("custom records_dir requires the owner to supply its absolute path with --coordinator-records")
 	}
 	return plan, plan.privateFiles(false)
+}
+
+// JSON string literals are also valid YAML scalars.
+func recordsConfigLine(path string) string {
+	if home, err := os.UserHomeDir(); err == nil && strings.HasPrefix(path, home+string(os.PathSeparator)) {
+		path = "~/" + strings.TrimPrefix(path, home+string(os.PathSeparator))
+	}
+	value, _ := json.Marshal(path)
+	return "records_dir: " + string(value)
 }
 
 func readRolloutConfig(path string) ([]byte, error) {
@@ -141,14 +150,14 @@ func (p *rollout) load(data []byte) error {
 	d := yaml.NewDecoder(bytes.NewReader(data))
 	var doc yaml.Node
 	if err := d.Decode(&doc); err != nil {
-		return fmt.Errorf("read coordinator config: %w", err)
+		return errors.New("invalid coordinator YAML; check the syntax of coordinator.yaml")
 	}
 	var fields map[string]any
 	if err := doc.Decode(&fields); err != nil {
-		return err
+		return errors.New("invalid coordinator YAML; expected one mapping with unique keys")
 	}
 	if err := schema.Validate(fields); err != nil {
-		return fmt.Errorf("invalid coordinator config: %w", err)
+		return errors.New("coordinator config does not match the schema; check its fields against rk skill coordinator-config")
 	}
 	if err := d.Decode(new(any)); !errors.Is(err, io.EOF) {
 		return errors.New("expected one coordinator config")
@@ -159,7 +168,7 @@ func (p *rollout) load(data []byte) error {
 		Machines map[string]any
 	}
 	if err := doc.Decode(&cfg); err != nil {
-		return err
+		return errors.New("invalid coordinator config; check the records, workers and machines fields")
 	}
 	names := map[string]bool{}
 	for _, s := range cfg.Workers {
@@ -172,6 +181,7 @@ func (p *rollout) load(data []byte) error {
 		names[s.Name] = true
 	}
 	p.seats = cfg.Workers
+	p.missingRecords = cfg.Records == ""
 	if cfg.Records != "" {
 		switch {
 		case strings.HasPrefix(cfg.Records, "~/"):
@@ -214,7 +224,7 @@ func (p rollout) privateFiles(apply bool) error {
 	}
 	for _, seat := range p.seats {
 		id := fmt.Sprintf("%x", sha256.Sum256([]byte(seat.Name)))
-		card := fmt.Sprintf("# Seat card\n\nSeat name: %q\nPrivate card ID: %s\nRole: %q\nAreas owned: %q\n\n## Standing rules (grant references only)\n\n## Lessons learned\n\n## Known pitfalls\n\n## Session history (oldest first)\n\n| Session | Handover | Archived transcript |\n|---|---|---|\n", seat.Name, id, seat.Role, seat.Areas)
+		card := fmt.Sprintf("# Seat card\n\nSeat name: %q\nPrivate card ID: %s\nRole: %q\nAreas owned: %q\n\n## Standing rules (grant references only)\n\n## Lessons learned\n\n## Known pitfalls\n\n## Session history (oldest first)\n\n| Session | Handover ID | Handover path | Archived transcript path |\n|---|---|---|---|\n", seat.Name, id, seat.Role, seat.Areas)
 		if err := coordinator.BootstrapFile(filepath.Join(p.records, "seats", id+".md"), []byte(card), apply); err != nil {
 			return err
 		}
@@ -232,6 +242,12 @@ func runCoordinatorRollout(sink outputSink, in io.Reader, starter, confirmedReco
 		return err
 	}
 	fmt.Fprintf(cons.diffWriter(sink), "Coordinator %s setup\n  config: %s\n  store: %s\n  records: %s (%d seat cards)\n", starter, plan.configPath, filepath.Join(plan.stateHome, "coordinator"), plan.records, len(plan.seats))
+	if plan.missingRecords {
+		fmt.Fprintf(cons.diffWriter(sink), "Add this line to the existing coordinator config:\n%s\n", recordsConfigLine(plan.records))
+	}
+	if plan.newConfig != nil {
+		fmt.Fprintln(cons.diffWriter(sink), "Edit the starter owner timezone, working hours, machine targets, worker harnesses and model families before dispatch.")
+	}
 	reader := bufio.NewReader(in)
 	ok, err := cons.authorizeWrite(sink.data, reader, "Coordinator preview only.", "Initialize missing coordinator files? [y/N] ")
 	if err != nil || (!ok && !cons.dryRun) {
@@ -250,6 +266,17 @@ func runCoordinatorRollout(sink outputSink, in io.Reader, starter, confirmedReco
 		if err := plan.privateFiles(true); err != nil {
 			return err
 		}
+	}
+	if cons.dryRun {
+		// Keep all harness, shell, skill and subprocess output private. Their
+		// ordinary preview may render entire files or echo local error details.
+		preview := coordinatorSetupPreview{out: sink.data}
+		cons.preview = &preview
+		if err := runAgentSetup(newSinkWriters(io.Discard, io.Discard), reader, false, cons); err != nil {
+			return errors.New("could not preview agent setup; check the installed harness settings and local setup paths")
+		}
+		fmt.Fprintf(sink.data, "Hook and skill setup checked, %d pending artifact updates. No changes written.\n", preview.updates)
+		return nil
 	}
 	return runAgentSetup(sink, reader, false, cons)
 }

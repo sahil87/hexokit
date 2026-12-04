@@ -8,6 +8,7 @@ import (
 	"syscall"
 
 	"rk/internal/config"
+	"rk/internal/shellq"
 )
 
 // BootstrapStore provisions the empty streams used by the executor. The caller
@@ -66,8 +67,14 @@ func bootstrapDirectory(path string, private, apply bool) error {
 	}
 	owned := int(sys.Uid) == os.Geteuid()
 	sticky := sys.Uid == 0 && st.Mode()&os.ModeSticky != 0
+	if private && owned && st.Mode().Perm() != 0o700 {
+		return fmt.Errorf("directory %s must be owner-only: for a dedicated private directory run chmod 700 %s and retry", path, shellq.Quote(path))
+	}
+	if owned && !sticky && st.Mode().Perm()&0o022 != 0 {
+		return fmt.Errorf("group- or world-writable path %s: if this directory is for your account alone, run chmod go-w %s and retry, or choose another private state home", path, shellq.Quote(path))
+	}
 	if (!owned && sys.Uid != 0) || (st.Mode().Perm()&0o022 != 0 && !sticky) ||
-		(private && (!owned || st.Mode().Perm() != 0o700)) {
+		(private && !owned) {
 		return fmt.Errorf("unsafe ownership or permissions on private directory path %s", path)
 	}
 	return nil

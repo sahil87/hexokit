@@ -5,8 +5,8 @@ machines:
   dispatch: {reach: local, always_on: true}
   laptop: {reach: ssh, host: laptop, sleeps: true}
 workers:
-  - {name: builder-a, machine: dispatch, server: work, target: "=work:builder-a", agent: harness-a, role: builder, areas: [implementation]}
-  - {name: reviewer-a, machine: dispatch, server: work, target: "=work:reviewer-a", agent: harness-b, role: reviewer, areas: [review]}
+  - {name: builder-a, machine: dispatch, server: work, target: "=work:builder-a", agent: harness-a, model_family: family-a, role: builder, areas: [implementation]}
+  - {name: reviewer-a, machine: dispatch, server: work, target: "=work:reviewer-a", agent: harness-b, model_family: family-b, role: reviewer, areas: [review]}
 # Setup fills records_dir with this project's private path.
 protected_branches: [main]
 standing_oks: []

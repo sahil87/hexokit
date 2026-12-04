@@ -98,7 +98,7 @@ The slash command is a pointer placed by `rk agent setup`. The procedure, nine f
 
 ## Attended setup
 
-The opt-in `rk agent setup --coordinator single|paired` installs the detected harness hooks and skill, creates the selected starter when no config exists and initializes private records, persistent seat cards and empty runtime-format streams. Preview and consent precede writes. Existing configuration, stream contents, card history and foreign handlers within shared hook groups survive reruns. The trusted store path comes from the host state home. See the [coordinator tutorial](../site/skill/coordinator-tutorial.md) for file placement, first assignment and phone response.
+The opt-in `rk agent setup --coordinator single|paired` installs the detected harness hooks and skill, creates the selected starter when no config exists and initializes private records, persistent seat cards and empty runtime-format streams. The coordinator preview reports destinations and planned artifact changes without printing configuration, hook or startup file contents. Preview and consent precede writes. Existing configuration, stream contents, card history and foreign handlers within shared hook groups survive reruns. The trusted store path comes from the host state home. See the [coordinator tutorial](../site/skill/coordinator-tutorial.md) for file placement, first assignment and phone response.
 
 ## Runtime entry points
 
