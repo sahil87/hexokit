@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "HexoKit configuration: $HOME/.config/hexokit/ via internal/apphome, RK_CONFIG_DIR override, atomic legacy-home migration and guarded cleanup, state-home assets, settings registry, gig agent presets and roles, fab dispatch config, override order (defaults, config.yaml, env, CLI flags), ports.env policy, and managed tmux.conf with multi-viewer sizing and local size pins."
+description: "HexoKit configuration: $HOME/.config/hexokit/ via internal/apphome, RK_CONFIG_DIR override, atomic legacy-home migration and guarded cleanup, state-home assets, settings registry, gig agent presets, roles and model discovery, fab dispatch config, override order (defaults, config.yaml, env, CLI flags), ports.env policy, and managed tmux.conf with multi-viewer sizing and local size pins."
 ---
 # Configuration
 
@@ -114,8 +114,9 @@ The settings HTTP surface lives in `api/settings.go` (see [architecture](/run-ki
 gig owns the machine-wide presets and default in `~/.config/gig/`. Settings > Agents uses `internal/gigsettings` and gig's CLI for every read and write. The same runner serves the spawn path through `internal/riff/gig.go`. gig's context hook conveys workspace, group and tab preset selection to launched agents. See [Settings dialog](/run-kit/ui/dialogs-and-state.md), [backend packages](/run-kit/architecture/backend-packages.md) and [launcher resolution](/run-kit/rk-riff.md).
 
 - **Compatibility** requires gig v0.5.0 or newer for the preset editor. `rk doctor` reports an older version with an update hint. See [CLI subcommands](/run-kit/architecture/cli.md).
-- **Runner** uses `exec.CommandContext` with explicit argv, separate stdout and stderr, and stdin for `preset put`. Settings commands run from `$HOME` with `TMUX` and `TMUX_PANE` stripped. The client decodes a schema-1 envelope from stdout. Its default timeout is 5 s and the separate `gig models --json` read has a 15 s timeout.
-- **Reads** fetch the preset list, roles and CLIs concurrently through `gig preset ls --json`, `gig role ls --json` and `gig clis --json`. The preset with `default: true` supplies `machine_default`, which is empty when none is set. A missing binary yields `{"installed": false}` on the list route. Opening an existing preset issues one `gig preset show <name> --json` for stored settings, `editable`, resolved `applies` and effort `options`.
+- **Runner** uses `exec.CommandContext` with explicit argv, separate stdout and stderr, and stdin for `preset put`. Settings commands run from `$HOME` with `TMUX` and `TMUX_PANE` stripped. The client decodes a schema-1 envelope from stdout. The ordinary timeout is 5 s. `RefreshTimeout` is 15 s and bounds explicit model discovery.
+- **Reads** fetch the preset list, roles and CLIs concurrently through `gig preset ls --json`, `gig role ls --json` and `gig clis --json`. The preset with `default: true` supplies `machine_default`, which is empty when none is set. The `builtin: true` row identifies gig's built-in preset independently of the machine default. A missing binary yields `{"installed": false}` on the list route. Opening an existing preset issues one `gig preset show <name> --json` for stored settings, `editable`, resolved `applies` and effort `options`.
+- **Model lists** come from `gig models --json --cached` under the ordinary 5 s timeout. gig reads fresh and stale cache entries and falls back to CLI definitions. **Refresh models** runs `gig models --json --refresh` under the 15 s bound. Discovery warnings accompany the returned lists. See [API layer and sockets](/run-kit/api-and-sockets.md) for the two routes.
 - **Writes** validate the inputs before exec and serialize mutations under `writeMu`. A field edit sends the whole preset to `gig preset put <name> --json` on stdin. Duplicate runs `gig preset cp <from> <to> --description <text> --json` with the trimmed description as one argument. Rename and delete use `preset mv` and `preset rm`. The machine default uses `preset use <name>` or `preset use --clear`. Each successful write refreshes the rows with one `gig preset ls --json`. A field edit and a duplicate each use two gig calls. Put, duplicate and rename include the document from gig's write reply. See [API layer and sockets](/run-kit/api-and-sockets.md#gig-preset-replies).
 - **Validation** requires preset names, `extends`, role keys and CLI names to match `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`. The preset name `none` is reserved. Description, model and effort values are single-line and limited to 128 characters with no control characters. Model and effort values cannot start with a dash. Duplicate requires a non-blank description. Empty role settings drop from the put body. gig supplies semantic refusals with verbatim messages and optional field paths.
 - **Rename and delete bindings** list workspace, group and tab options across the daemon's tmux servers before gig runs. Each tab is counted once across grouped sessions, and a vanished server is skipped. A listing failure aborts before the mutating command. gig updates its machine default on `mv` or `rm`. After gig accepts the write, HexoKit repoints or clears the bound options via `gigsettings.PresetBindings`. The first binding failure stops the operation and reports the steps that landed.
@@ -476,15 +477,15 @@ See [backend-packages](/run-kit/architecture/backend-packages.md) § `internal/s
 **Rejected**: HexoKit rewriting gig's default (duplicates gig, Constitution III); running gig first and listing after (a listing failure would strand gig's write).
 *Introduced by*: 261202-ey33-settings-choosers-through-gig
 
-### Model discovery has a separate read
+### Model discovery is an explicit action
 
-**Decision**: The model picker uses the independent `gig models --json` read with a 15 s timeout. The active preset's applied values come from gig's preset document.
+**Decision**: Agents reads `gig models --json --cached` under the ordinary 5 s timeout. The explicit refresh runs `gig models --json --refresh` under a 15 s bound. The active preset's applied values come from gig's preset document.
 
-**Why**: Model discovery can be slow on a cold cache. Preset resolution and list reads have their own bounded operations.
+**Why**: Discovery can take several seconds per CLI on a cold cache. The cache-only read lets Agents populate its model choices independently of discovery, and stale entries tell the user when to refresh.
 
-**Rejected**: Reading individual CLI config files or making model discovery part of preset resolution.
+**Rejected**: Running discovery on tab open or as part of preset resolution, and reading individual CLI config files.
 
-*Introduced by*: 261202-ey33-settings-choosers-through-gig
+*Introduced by*: 261204-uk2o-models-cached-builtin-preset
 
 ### A UI-made preset always has a description
 **Decision**: New and Duplicate require a non-empty description; New writes a preset holding only the description (no `extends` seeded) and the editor then sets Extends and roles.
