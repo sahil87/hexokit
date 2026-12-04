@@ -1,0 +1,57 @@
+id: cizn
+name: 261204-cizn-coordinator-owner-view
+created: 2026-12-04T22:54:46Z
+created_by: builder-b
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: active
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 3
+    acceptance_count: 4
+    acceptance_completed: 4
+confidence:
+    certain: 2
+    confident: 0
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 92.5
+        reversibility: 95.0
+        competence: 95.0
+        disambiguation: 95.0
+stage_metrics:
+    intake: {started_at: "2026-12-04T22:54:46Z", driver: fab-new, iterations: 1, completed_at: "2026-12-04T22:55:25Z"}
+    apply: {started_at: "2026-12-04T23:00:05Z", driver: fab-ff, iterations: 2, completed_at: "2026-12-04T23:00:10Z"}
+    review: {started_at: "2026-12-04T23:00:10Z", driver: fab-ff, iterations: 2, completed_at: "2026-12-04T23:00:52Z"}
+    hydrate: {started_at: "2026-12-04T23:00:52Z", driver: fab-ff, iterations: 1, completed_at: "2026-12-04T23:01:00Z"}
+    ship: {started_at: "2026-12-04T23:01:00Z", driver: fab-ff, iterations: 1}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1259
+base_branch: 261204-3zcc-agent-context-usage
+change_type_source: explicit
+true_impact:
+    added: 519
+    deleted: 4
+    net: 515
+    excluding:
+        added: 261
+        deleted: 3
+        net: 258
+    tests:
+        added: 63
+        deleted: 1
+        net: 62
+    computed_at: "2026-12-04T23:01:00Z"
+    computed_at_stage: hydrate
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-04T23:10:06Z

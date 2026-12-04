@@ -35,3 +35,7 @@ Temporary mode expiry restores the configured default, subject to current grants
 5. Transfer ownership once under a higher generation. Confirm one real step under that generation before retiring the positively idle predecessor with a matching destructive grant. (3zcc)
 
 The [design specification](../../specs/coordinator.md) defines the roles, reporting rules, gate dependencies and disclosure boundaries. (ueti)
+
+## Owner view
+
+Lead or acting ops renders the approved records projection with the installed coordinator-view topic. A dedicated presentation directory contains only its HTML. The existing Web and Terminal tiles let an owner read the visual report and directly answer a current, unique question ID from the phone. For each continuing seat the report deduplicates decisions, review rounds and committed switches and totals verified tier intervals over a UTC window. Gaps remain visible. (cizn)
