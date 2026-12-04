@@ -1970,36 +1970,39 @@ export type GigCliModels = { cli: string; discovery?: string; from?: string; fet
 
 export type GigModelsDocument = { models: GigCliModels[]; warnings?: string[] };
 
-async function gigGet<T>(path: string): Promise<T> {
-  const res = await fetch(path);
+async function gigRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = init ? await fetch(path, init) : await fetch(path);
   if (!res.ok) await throwOnError(res);
   return res.json();
 }
 
-async function gigPost(path: string, body: Record<string, unknown>): Promise<GigPresetWrite> {
-  const res = await fetch(`/api/gig/presets/${path}`, {
+function gigPost(path: string, body: Record<string, unknown>): Promise<GigPresetWrite> {
+  return gigRequest(`/api/gig/presets/${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (!res.ok) await throwOnError(res);
-  return res.json();
 }
 
 /** `gig preset ls`, `role ls` and `clis`, re-read on every call: gig's files
  *  are the only copy. `{installed:false}` when gig is not on PATH. */
 export function getGigPresets(): Promise<GigPresetsDocument> {
-  return gigGet("/api/gig/presets");
+  return gigRequest("/api/gig/presets");
 }
 
 /** One preset's definition and what applies per role. */
 export function showGigPreset(name: string): Promise<GigPresetDefinition> {
-  return gigGet(`/api/gig/presets/show?name=${encodeURIComponent(name)}`);
+  return gigRequest(`/api/gig/presets/show?name=${encodeURIComponent(name)}`);
 }
 
-/** `gig models` — a separate read: a cold discovery can be slow. */
+/** Read gig's cached models or CLI definitions without running discovery. */
 export function getGigModels(): Promise<GigModelsDocument> {
-  return gigGet("/api/gig/models");
+  return gigRequest("/api/gig/models");
+}
+
+/** Run gig model discovery and return the updated list with any warnings. */
+export function refreshGigModels(): Promise<GigModelsDocument> {
+  return gigRequest("/api/gig/models/refresh", { method: "POST" });
 }
 
 /** Replace the whole preset `name` (creating it when new). A refusal rejects

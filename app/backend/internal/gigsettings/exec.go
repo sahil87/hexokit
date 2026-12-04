@@ -18,10 +18,10 @@ import (
 
 const (
 	binary = "gig"
-	// Timeout bounds every gig call except `gig models`.
+	// Timeout bounds the ordinary settings calls.
 	Timeout = 5 * time.Second
-	// ModelsTimeout bounds `gig models`: a cold discovery can be slow.
-	ModelsTimeout = 15 * time.Second
+	// RefreshTimeout allows time for model discovery across multiple CLIs.
+	RefreshTimeout = 15 * time.Second
 	// Schema is the envelope version this code reads.
 	Schema    = 1
 	waitDelay = time.Second

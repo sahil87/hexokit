@@ -1,0 +1,8 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-04T12:33:03Z"}
+{"args":"Execute step K2 (Models without the wait; the built-in preset from gig) of the plan at /home/sahil/code/sahil87/gig/fab/plans/sahil/26-12-04-gig-settings-contract.md","cmd":"fab-new","event":"command","ts":"2026-12-04T12:33:03Z"}
+{"delta":"+2.0","event":"confidence","score":2,"trigger":"calc-score","ts":"2026-12-04T12:34:53Z"}
+{"delta":"+1.7","event":"confidence","score":3.7,"trigger":"calc-score","ts":"2026-12-04T13:05:49Z"}
+{"delta":"+0.0","event":"confidence","score":3.7,"trigger":"calc-score","ts":"2026-12-04T13:05:58Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-04T13:08:56Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-04T13:10:46Z"}
+{"cmd":"fab-continue","event":"command","ts":"2026-12-04T13:12:18Z"}

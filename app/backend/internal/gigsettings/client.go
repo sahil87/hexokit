@@ -25,6 +25,8 @@ const (
 	verbRm          = "rm"
 	verbUse         = "use"
 	flagJSON        = "--json"
+	flagCached      = "--cached"
+	flagRefresh     = "--refresh"
 	flagClear       = "--clear"
 	flagDescription = "--description"
 
@@ -41,16 +43,16 @@ var writeMu sync.Mutex
 // Client runs gig for the Settings surface. The zero value is not usable; use
 // NewClient. Timeouts are fields so tests can shorten them.
 type Client struct {
-	Timeout       time.Duration
-	ModelsTimeout time.Duration
-	home          func() (string, error)
+	Timeout        time.Duration
+	RefreshTimeout time.Duration
+	home           func() (string, error)
 }
 
 // NewClient returns a Client over the real gig binary, run from $HOME so the
 // view is machine-wide: a daemon started inside a repo never sees that repo's
 // gig.yaml.
 func NewClient() *Client {
-	return &Client{Timeout: Timeout, ModelsTimeout: ModelsTimeout, home: os.UserHomeDir}
+	return &Client{Timeout: Timeout, RefreshTimeout: RefreshTimeout, home: os.UserHomeDir}
 }
 
 // envelope is the schema-1 document gig prints with --json.
@@ -311,11 +313,20 @@ func (c *Client) Show(ctx context.Context, name string) (*Definition, error) {
 	return def, nil
 }
 
-// Models reads `gig models --json` (its cache; never --refresh from here).
+// Models reads the cached and definition model lists without running discovery.
 func (c *Client) Models(ctx context.Context) (*ModelsDocument, error) {
+	return c.readModels(ctx, c.Timeout, flagCached)
+}
+
+// RefreshModels runs discovery and returns the updated model lists and warnings.
+func (c *Client) RefreshModels(ctx context.Context) (*ModelsDocument, error) {
+	return c.readModels(ctx, c.RefreshTimeout, flagRefresh)
+}
+
+func (c *Client) readModels(ctx context.Context, timeout time.Duration, mode string) (*ModelsDocument, error) {
 	doc := &ModelsDocument{Models: []CLIModels{}}
-	args := []string{cmdModels, flagJSON}
-	r, err := c.run(ctx, c.ModelsTimeout, nil, args...)
+	args := []string{cmdModels, flagJSON, mode}
+	r, err := c.run(ctx, timeout, nil, args...)
 	if err != nil {
 		return nil, err
 	}
