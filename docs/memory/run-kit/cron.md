@@ -77,9 +77,9 @@ Every mutation wakes the SSE hub explicitly on success (`s.initSSEHub(); s.sseHu
 
 ## Entry file transactions
 
-All entry-file writers take the same exclusive flock on the cron directory inode before loading the entries. They retain it through validation and atomic file replacement. This includes CLI and API changes, operator seeding and legacy sweeping, and coordinator reminder reconciliation. The tick and edit paths take their separate `cron/.lock` first when needed. An entry transaction never acquires the tick lock. (j9h0)
+All entry-file writers take the same exclusive flock on the cron directory inode before loading the entries. They retain it through validation and atomic file replacement. This includes CLI and API changes, operator seeding and legacy sweeping. A writer waits up to two seconds for the entry transaction. The tick and edit paths take their separate `cron/.lock` first when needed. An entry transaction never acquires the tick lock. (j9h0)
 
-`cron.ReconcileEntry` compares the full managed intent inside the transaction. A matching existing entry keeps its generated cron ID and creation-time anchor. A conflicting, duplicate or invalid entry parks the operation. Coordinator handoff installs a fixed coordinator-role reminder at the deadline rounded up to a UTC minute. Handback and cancellation remove only the matching shift’s reminder and schedule. Grant and shift expiry are enforced by the [private executor](/run-kit/coordinator.md#fenced-deputy-shifts).
+The coordinator's deadline reminder is an ordinary role-targeted entry in the coordinator account's cron store on its named server. The coordinator uses `rk cron list` to check for an existing shift entry, `add` to schedule its fixed text, and `rm` with the saved ID to clean up. The executor’s private store holds grants and assignments. Reminder state has no part in its action-time checks. See [fenced deputy shifts](/run-kit/coordinator.md#fenced-deputy-shifts).
 
 ## In-Place Edit
 

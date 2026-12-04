@@ -3,7 +3,6 @@ package coordinator
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"regexp"
 	"strings"
 	"time"
@@ -24,13 +23,12 @@ const (
 	assign         verb = "assign"
 	ack            verb = "ack"
 	status         verb = "status"
-	reconcile      verb = "reconcile"
 )
 
 func parseVerb(s string) (verb, error) {
 	v := verb(s)
 	switch v {
-	case issue, revoke, handoff, handback, cancel, assign, ack, status, reconcile, setMode, openQuestion, choosePriority, undoDecision:
+	case issue, revoke, handoff, handback, cancel, assign, ack, status, setMode, openQuestion, choosePriority, undoDecision:
 		return v, nil
 	default:
 		return "", errors.New("unknown coordinator verb")
@@ -118,7 +116,7 @@ func (r runtime) permit(v verb) error {
 	isOwner := r.uid == r.policy.Owner
 	isDeputy := r.uid == r.policy.Deputy
 	switch v {
-	case issue, revoke, handoff, cancel, reconcile, setMode, undoDecision:
+	case issue, revoke, handoff, cancel, setMode, undoDecision:
 		if isOwner {
 			return nil
 		}
@@ -148,15 +146,11 @@ func (r runtime) apply(v verb, body json.RawMessage, s *state) (any, error) {
 		return r.setMode(s, body)
 	case openQuestion, choosePriority, undoDecision:
 		return r.privateDecision(s, v, body)
-	case status, reconcile:
+	case status:
 		if err := decode(body, &struct{}{}); err != nil {
 			return nil, err
 		}
-		if v == reconcile {
-			if err := r.syncReminder(s); err != nil {
-				return nil, err
-			}
-		}
+
 		return r.view(s), nil
 	case issue:
 		var g Grant
@@ -278,9 +272,7 @@ func (r runtime) transfer(s *state, x Shift) (any, error) {
 		return nil, err
 	}
 	if s.shift == nil {
-		if !s.reminderReady {
-			return nil, errors.New("previous reminder cleanup pending; reconcile before transferring")
-		}
+
 		if x.Generation != s.gen || s.usedShifts[x.ID] {
 			return nil, errors.New("stale generation or reused shift ID")
 		}
@@ -289,9 +281,6 @@ func (r runtime) transfer(s *state, x Shift) (any, error) {
 		}
 	} else if *s.shift != x {
 		return nil, errors.New("another shift holds the dispatcher")
-	}
-	if err := r.syncReminder(s); err != nil {
-		return nil, err
 	}
 	return r.view(s), nil
 }
@@ -309,9 +298,6 @@ func (r runtime) endShift(s *state, x stopRequest, v verb) (any, error) {
 			return nil, err
 		}
 	}
-	if err := r.syncReminder(s); err != nil {
-		return nil, err
-	}
 	return r.view(s), nil
 }
 
@@ -323,8 +309,8 @@ func (r runtime) work(s *state, x Operation, v verb) (any, error) {
 	actor := ownerActor
 	if s.shift != nil {
 		actor = deputyActor
-		if s.shift.GrantID != x.GrantID || !s.reminderReady {
-			return nil, errors.New("shift grant mismatch or reminder reconciliation pending")
+		if s.shift.GrantID != x.GrantID {
+			return nil, errors.New("shift grant mismatch")
 		}
 	}
 	if g.Actor != actor || v == assign && (actor == deputyActor) != (r.uid == r.policy.Deputy) {
@@ -358,20 +344,6 @@ func (r runtime) work(s *state, x Operation, v verb) (any, error) {
 	return s.ops[x.ID], nil
 }
 
-func (r runtime) syncReminder(s *state) error {
-	shift := s.closedShift
-	if s.shift != nil {
-		shift = *s.shift
-	}
-	if err := r.reminder(shift, s.shift != nil); err != nil {
-		return fmt.Errorf("shift generation %d recorded; reminder reconciliation required: %w", s.gen, err)
-	}
-	if !s.reminderReady {
-		return r.record(s, event{Kind: reconcile})
-	}
-	return nil
-}
-
 func (r runtime) view(s *state) any {
 	now, clockErr := r.trustedTime(s)
 	dispatcher := ownerActor
@@ -384,14 +356,12 @@ func (r runtime) view(s *state) any {
 		if err := r.live(s, s.grants[s.shift.GrantID], s.shift); err != nil {
 			parked = err.Error()
 		}
-		if !s.reminderReady {
-			parked = "reminder reconciliation pending"
-		}
+
 	}
 	if parked != "" {
 		dispatcher = "parked"
 	}
-	result := map[string]any{"mode": "ask", "generation": s.gen, "dispatcher": dispatcher, "time": now, "parked": parked, "reminder_reconciled": s.reminderReady}
+	result := map[string]any{"mode": "ask", "generation": s.gen, "dispatcher": dispatcher, "time": now, "parked": parked}
 	if r.uid == r.policy.Owner || r.uid == r.policy.Deputy {
 		result["shift"] = s.shift
 		result["last_closed"] = s.closed

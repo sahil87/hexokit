@@ -73,7 +73,7 @@ func Execute(ctx context.Context, input io.Reader, schema *jsonschema.Resolved) 
 	if config.FindGitRoot(dir) != "" {
 		return nil, errors.New("private state inside a worktree")
 	}
-	return runtime{policy: p, dir: dir, uid: uid, clock: systemClock, eligible: func(deputy bool, seat string) ([]byte, error) { return p.checkProject(schema, deputy, seat) }, reminder: p.reconcileReminder}.run(ctx, input)
+	return runtime{policy: p, dir: dir, uid: uid, clock: systemClock, eligible: func(deputy bool, seat string) ([]byte, error) { return p.checkProject(schema, deputy, seat) }}.run(ctx, input)
 }
 
 func (p Policy) validate(host string, uid int) error {
@@ -309,7 +309,6 @@ type runtime struct {
 	uid      int
 	clock    func() (time.Time, error)
 	eligible func(bool, string) ([]byte, error)
-	reminder func(Shift, bool) error
 }
 
 func (r runtime) run(ctx context.Context, input io.Reader) (any, error) {

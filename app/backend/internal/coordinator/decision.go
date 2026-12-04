@@ -218,7 +218,7 @@ func (r runtime) decisionAuthority(s *state, x decisionRequest, ownerAnswer bool
 		return decisionAdmission{}, errors.New("grant does not authorize this decision")
 	}
 	allowedDeputy := r.uid == r.policy.Deputy || ownerAnswer && r.uid == r.policy.Owner
-	if s.shift == nil && (r.uid != r.policy.Owner || g.Actor != ownerActor) || s.shift != nil && (!allowedDeputy || g.Actor != deputyActor || s.shift.GrantID != g.ID || !s.reminderReady) {
+	if s.shift == nil && (r.uid != r.policy.Owner || g.Actor != ownerActor) || s.shift != nil && (!allowedDeputy || g.Actor != deputyActor || s.shift.GrantID != g.ID) {
 		return decisionAdmission{}, errors.New("caller is not the active dispatcher")
 	}
 	return r.decisionAdmission(s, g)
@@ -364,7 +364,7 @@ func (s *state) foldPriority(e event, p Policy) error {
 		s.priorities[rec.ID] = old
 		return nil
 	}
-	if s.gen != rec.Generation || modeRank(rec.Mode) < 0 || (s.shift == nil && e.UID != p.Owner) || (s.shift != nil && (e.UID != p.Deputy && !(e.Kind == choosePriority && exists && old.Choice == "" && e.UID == p.Owner) || !s.reminderReady || s.shift.GrantID != op.GrantID)) {
+	if s.gen != rec.Generation || modeRank(rec.Mode) < 0 || (s.shift == nil && e.UID != p.Owner) || (s.shift != nil && (e.UID != p.Deputy && !(e.Kind == choosePriority && exists && old.Choice == "" && e.UID == p.Owner) || s.shift.GrantID != op.GrantID)) {
 		return errors.New("invalid decision generation or dispatcher")
 	}
 	if e.Kind == openQuestion && (exists || rec.Choice != "") || e.Kind == choosePriority && (old.Choice != "" || !rec.Choice.valid()) {

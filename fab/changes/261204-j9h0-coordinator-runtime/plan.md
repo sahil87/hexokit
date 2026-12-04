@@ -20,7 +20,7 @@ Only the owner MAY issue and permanently revoke bounded grants. Given a mismatch
 A transfer MUST fence the former dispatcher, bind an exact generation, journal one private assignment per operation and accept an exact acknowledgment from its intended worker. Given a restart or concurrent retry, when the dispatcher reads or retries the operation, then the same private evidence is recovered. Handback, cancellation, expiry and revocation fence further assignments.
 
 #### R5: Reminder and gates
-The runtime SHALL consult the existing project machine and deputy feature declaration and reconcile a daemon-local coordinator reminder. Given a failed cron write or cleanup, when the owner reconciles, then persisted shift evidence and independent expiry preserve one dispatcher. Ask and all six default-off switches retain their defaults.
+The runtime SHALL enforce the project machine and deputy feature gates independently of cron. Given a failed reminder add, missed fire or incomplete cleanup, when a caller requests an effect, then only live private grant, generation and deadline checks determine its authority. The ordinary coordinator account manages the reminder on its own named server. Ask and all six default-off switches retain their defaults.
 
 #### R6: Operating instructions
 The shipped reference MUST describe trust provisioning, requests, recovery, permitted effects and remaining capability gates. Given the installed topics, when a user follows the local workflow, then they can issue, transfer, assign, acknowledge and hand back without any worker pane supplying authority.
@@ -37,7 +37,7 @@ A separate owner opt-in MUST bind reversible priority decisions to one assignmen
 - [x] T003 Bind OS identity, deployment and storage in app/backend/internal/coordinator/host.go and app/backend/internal/coordinator/store.go. <!-- R2 -->
 - [x] T004 Implement exact issuance and revocation in app/backend/internal/coordinator/runtime.go. <!-- R3 -->
 - [x] T005 Implement fenced transfer, assignment, acknowledgment and recovery in app/backend/internal/coordinator/runtime.go and app/backend/internal/coordinator/runtime_test.go. <!-- R4 -->
-- [x] T006 Reconcile project feature gates and cron in app/backend/internal/coordinator/reminder.go and expose the bounded executor in app/backend/cmd/rk/coordinator.go. <!-- R5 --> <!-- rework: serialize reminder and ordinary cron mutations -->
+- [x] T006 Implement project feature gates in app/backend/internal/coordinator/host.go, serialize cron entry writers in app/backend/internal/cron/store.go and document the coordinator account’s existing cron commands in docs/site/skill/coordinator.md. <!-- R5 -->
 - [x] T007 Document deployment, operating steps and effective gates in docs/site/skill/coordinator-config.md and docs/site/skill/coordinator.md and their embedded copies. <!-- R6 -->
 
 - [x] T008 Implement and test private scheduling decisions, capability discovery, elapsed timing and the installed decision reference. <!-- R7 --> <!-- rework: report only currently executable timed defaults -->
@@ -50,7 +50,7 @@ A separate owner opt-in MUST bind reversible priority decisions to one assignmen
 - [x] A-002 R2: The executor rejects untrusted deployments, unsafe stores and principals sharing authority or worker identities. <!-- Review: Checked distinct non-root UIDs, sudo-bound entry, protected ancestry, and single-link private streams. Real Linux deployment evidence covers refusal with an unsynchronized clock. -->
 - [x] A-003 R3: An owner-issued grant has immutable scope, terminal revocation and live clock and usage checks at the effect. <!-- Review: Exact grant scope, terminal revocation and live checks passed. Reducing events retain trusted UTC on unsynchronized clocks, allowing fresh valid grants after recovery. -->
 - [x] A-004 R4: Exact retries and acknowledgments survive restart and each shift has one generation-fenced dispatcher. <!-- Review: The process-shared directory lock, journal replay, generation changes and exact worker acceptance passed scoped race tests. -->
-- [x] A-005 R5: The owner can reconcile a missed reminder, expired or cancelled shift with private status; project machine declarations and the deputy switch narrow the deployment. <!-- Review: Cron reminder creation, cleanup and ordinary cron updates share an entry transaction. A same-shift reminder with an edited deadline survives refusal. -->
+- [x] A-005 R5: The coordinator account can schedule and clean up a reminder separately from the service account. An unavailable cron store leaves grant, machine, generation and expiry checks effective.
 - [x] A-006 R6: Installed and site topics support the full bounded workflow and preserve archive, seat and disclosure rules. <!-- Review: Embedded and site instructions cover provisioning and the complete request sequence, archive access, seat protections and pane disclosure. -->
 
 ### Security and edge cases
@@ -60,10 +60,10 @@ A separate owner opt-in MUST bind reversible priority decisions to one assignmen
 
 ### Code quality
 
-- [x] A-009: Small readable Go functions compose existing CLI, tmux, cron and filesystem primitives. <!-- Review: Launcher and executor compose the existing tmux, cron, configuration and file primitives. The time-validation defects are tracked against R3 and R7. -->
+- [x] A-009: Small readable Go functions compose existing CLI, tmux and filesystem primitives; the reminder procedure uses the ordinary cron CLI.
 - [x] A-010: Subprocesses use bounded contexts and argument slices through the existing tmux abstraction. <!-- Review: Subprocesses use bounded contexts and argv. Interactive kickoff requires the named address to identify the socket used for setup. -->
 - [x] A-011: New closed sets have validated names and no new database, routes or client polling. <!-- Review: New decision modes and priority choices have named Go types and closed-set validation. The change adds no routes, database or polling. -->
-- [x] A-012: Synthetic tests cover changed behavior and durable-before-ack restart semantics. <!-- Review: Synthetic concurrent transfers, assignment retries, restart replay, worker acknowledgments and failed reminder reconciliation passed. -->
+- [x] A-012: Synthetic tests cover concurrent transfers, assignment retries, restart replay, exact acknowledgments and continued enforcement when cron is unavailable.
 
 - [x] A-013 R7: Private priority and reversal change the live queue ordering under the authenticated grant. Owner-only modes restore the configured default at expiry. An auto fallback requires both clocks, the same boot and unchanged approved policy. <!-- Review: Verified private ordering and undo, expiry and night policy. Unopened decisions report smart even with sufficient time to wait. Only an existing question that can default immediately under both clocks, the original boot and a live grant advertises auto. -->
 

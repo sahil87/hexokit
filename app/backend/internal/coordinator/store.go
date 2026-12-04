@@ -39,24 +39,23 @@ type event struct {
 }
 
 type state struct {
-	override      *temporaryMode
-	modeIDs       map[string]bool
-	priorities    map[string]priorityRecord
-	grants        map[string]Grant
-	revoked       map[string]string
-	gen           uint64
-	shift         *Shift
-	closed        stopRequest
-	closedShift   Shift
-	usedShifts    map[string]bool
-	ops           map[string]assignment
-	usage         map[string]int
-	last          time.Time
-	reminderReady bool
+	override         *temporaryMode
+	modeIDs          map[string]bool
+	priorities       map[string]priorityRecord
+	grants           map[string]Grant
+	revoked          map[string]string
+	gen              uint64
+	shift            *Shift
+	closed           stopRequest
+	usedShifts       map[string]bool
+	ops              map[string]assignment
+	usage            map[string]int
+	last             time.Time
+	legacyReceiptGen uint64
 }
 
 func (r runtime) load() (*state, error) {
-	s := &state{modeIDs: map[string]bool{}, priorities: map[string]priorityRecord{}, gen: 1, reminderReady: true, grants: map[string]Grant{}, revoked: map[string]string{}, ops: map[string]assignment{}, usage: map[string]int{}, usedShifts: map[string]bool{}}
+	s := &state{modeIDs: map[string]bool{}, priorities: map[string]priorityRecord{}, gen: 1, grants: map[string]Grant{}, revoked: map[string]string{}, ops: map[string]assignment{}, usage: map[string]int{}, usedShifts: map[string]bool{}}
 	for _, name := range []string{grantsFile, journalFile} {
 		if err := r.readStream(name, s); err != nil {
 			return nil, fmt.Errorf("private %s: %w", name, err)
@@ -163,21 +162,21 @@ func (s *state) fold(e event, p Policy) error {
 		s.gen++
 		s.shift = e.Shift
 		s.usedShifts[e.Shift.ID] = true
-		s.reminderReady = false
 	case cancel, handback:
 		if e.Close == nil || s.shift == nil || e.Close.ID != s.shift.ID || e.Close.Generation != s.gen || e.UID != p.Owner && (e.Kind != handback || e.UID != p.Deputy) {
 			return errors.New("invalid shift closure")
 		}
 		s.gen++
-		s.closedShift = *s.shift
 		s.closed = *e.Close
 		s.shift = nil
-		s.reminderReady = false
-	case reconcile:
-		if e.UID != p.Owner && e.UID != p.Deputy || s.reminderReady {
-			return errors.New("invalid reminder event")
+	case "reconcile":
+		// Earlier journals contain a receipt after cron setup or cleanup. It
+		// has no effect on authority. Only its original empty shape can replay.
+		receipt := event{Kind: e.Kind, UID: e.UID, At: e.At, Binding: e.Binding, TimeUncertain: e.TimeUncertain}
+		if e != receipt || e.UID != p.Owner && e.UID != p.Deputy || s.gen == 1 || s.gen == s.legacyReceiptGen {
+			return errors.New("invalid legacy reminder receipt")
 		}
-		s.reminderReady = true
+		s.legacyReceiptGen = s.gen
 	case assign, ack:
 		if e.Operation == nil || e.Operation.Generation != s.gen {
 			return errors.New("invalid operation generation")
@@ -189,7 +188,7 @@ func (s *state) fold(e event, p Policy) error {
 		}
 		old, exists := s.ops[x.ID]
 		if e.Kind == assign {
-			if exists || s.usage[g.ID] >= g.Limits.MaxAssignments || s.shift == nil && (e.UID != p.Owner || g.Actor != ownerActor) || s.shift != nil && (e.UID != p.Deputy || s.shift.GrantID != g.ID || !s.reminderReady) {
+			if exists || s.usage[g.ID] >= g.Limits.MaxAssignments || s.shift == nil && (e.UID != p.Owner || g.Actor != ownerActor) || s.shift != nil && (e.UID != p.Deputy || s.shift.GrantID != g.ID) {
 				return errors.New("invalid assignment")
 			}
 			s.usage[g.ID]++

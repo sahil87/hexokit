@@ -32,7 +32,7 @@ func newRig(t *testing.T) *rig {
 		}
 	}
 	p := Policy{Isolated: true, Host: "dispatch", Repo: "/srv/project", Machine: "local", Server: "project", Owner: 11001, Deputy: 11002, Workers: map[string]int{"builder / α": 11003, "reviewer": 11004}, Service: os.Getuid()}
-	h.r = runtime{policy: p, dir: dir, clock: func() (time.Time, error) { return h.now, h.clockErr }, eligible: func(bool, string) ([]byte, error) { return nil, nil }, reminder: func(Shift, bool) error { return nil }}
+	h.r = runtime{policy: p, dir: dir, clock: func() (time.Time, error) { return h.now, h.clockErr }, eligible: func(bool, string) ([]byte, error) { return nil, nil }}
 	h.g = Grant{ID: "g", Actor: deputyActor, Action: assignAction, Repo: p.Repo, Destination: "builder / α", Revision: strings.Repeat("a", 40), Task: "task", Limits: Limits{MaxAssignments: 1}, Expires: h.now.Add(2 * time.Hour).Format(time.RFC3339)}
 	h.shift = Shift{ID: "shift", GrantID: "g", Generation: 1, Expires: h.now.Add(time.Hour).Format(time.RFC3339)}
 	h.op = Operation{ID: "op", Task: "task", Attempt: 1, GrantID: "g", Generation: 2, Repo: p.Repo, Destination: h.g.Destination, Revision: h.g.Revision}
@@ -197,31 +197,76 @@ func TestConcurrentTransferAndAssignment(t *testing.T) {
 	}
 }
 
-func TestPendingReminderCrashRecovery(t *testing.T) {
+func TestShiftAuthorityIndependentOfCron(t *testing.T) {
 	h := newRig(t)
-	p := h.r.policy
-	h.must(t, p.Owner, issue, h.g)
-	h.r.reminder = func(Shift, bool) error { return errors.New("disk unavailable") }
-	h.denied(t, p.Owner, handoff, h.shift)
-	h.denied(t, p.Deputy, assign, h.op)
-	report := h.must(t, p.Owner, status, struct{}{}).(map[string]any)
-	if report["generation"] != uint64(2) || report["dispatcher"] != "parked" {
-		t.Fatal(report)
+	// The service has no cron store. An ordinary file in its place also
+	// catches accidental provisioning or access by a privileged request.
+	h.r.policy.StateHome = t.TempDir()
+	marker := filepath.Join(h.r.policy.StateHome, "cron")
+	if err := os.WriteFile(marker, []byte("unavailable"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	h.r.reminder = func(Shift, bool) error { return nil }
-	h.must(t, p.Owner, reconcile, struct{}{})
+	h.start(t)
+	p := h.r.policy
 	h.must(t, p.Deputy, assign, h.op)
-	h.r.reminder = func(Shift, bool) error { return errors.New("cron unavailable") }
-	h.denied(t, p.Owner, cancel, stopRequest{"shift", 2})
+	h.now = h.now.Add(time.Hour)
 	h.denied(t, p.Deputy, assign, h.op)
-	x := h.shift
-	x.Generation = 3
-	x.ID = "next"
-	h.denied(t, p.Owner, handoff, x)
-	h.r.reminder = func(Shift, bool) error { return nil }
-	h.must(t, p.Owner, cancel, stopRequest{"shift", 2})
-	h.must(t, p.Owner, handoff, x)
+	h.must(t, p.Owner, cancel, stopRequest{h.shift.ID, 2})
+	h.denied(t, p.Deputy, assign, h.op)
+	h.denied(t, p.Owner, verb("reconcile"), struct{}{})
+	data, err := os.ReadFile(marker)
+	if err != nil || string(data) != "unavailable" {
+		t.Fatal("executor modified cron")
+	}
 }
+
+func TestLegacyReminderReceiptReplay(t *testing.T) {
+	h := newRig(t)
+	h.start(t)
+	r := event{Kind: "reconcile", UID: h.r.policy.Owner, At: h.now, Binding: h.r.policy.binding()}
+	appendRow := func(e event) {
+		f, err := os.OpenFile(filepath.Join(h.r.dir, journalFile), os.O_APPEND|os.O_WRONLY, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if err = json.NewEncoder(f).Encode(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	appendRow(r)
+	h.must(t, h.r.policy.Deputy, assign, h.op)
+	h.must(t, h.r.policy.Deputy, handback, stopRequest{h.shift.ID, 2})
+	r.UID = h.r.policy.Deputy
+	path := filepath.Join(h.r.dir, journalFile)
+	verified, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name  string
+		alter func(*event)
+	}{
+		{"unknown event", func(e *event) { e.Kind = "unknown" }},
+		{"unexpected operation", func(e *event) { e.Operation = &h.op }},
+		{"unbound caller", func(e *event) { e.UID = h.r.policy.Workers[h.op.Destination] }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bad := r
+			tc.alter(&bad)
+			appendRow(bad)
+			h.denied(t, h.r.policy.Owner, status, struct{}{})
+			if err := os.WriteFile(path, verified, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	appendRow(r)
+	h.must(t, h.r.policy.Owner, status, struct{}{})
+	appendRow(r)
+	h.denied(t, h.r.policy.Owner, status, struct{}{})
+}
+
 func TestStoreAndPolicyFailClosed(t *testing.T) {
 	for _, mutate := range []func(*testing.T, *rig){
 		func(t *testing.T, h *rig) {
