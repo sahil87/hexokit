@@ -157,13 +157,33 @@ func TestGigContextSkipsAnInvalidStoredName(t *testing.T) {
 	}
 }
 
-func TestGigContextNoneAnswersClaude(t *testing.T) {
+func TestGigContextNoneMarksTheBuiltinAtEveryScope(t *testing.T) {
 	srv := startGigCtxServer(t)
 	srv.inside(t)
-	srv.set(t, "set-option", "-t", "=grp:", "@rk_ses_agent_preset", "codex")
+	srv.set(t, "set-option", "-s", "@rk_srv_agent_preset", "none")
+	srv.set(t, "set-option", "-t", "=grp:", "@rk_ses_agent_preset", "none")
 	srv.set(t, "set-option", "-w", "-t", "grp:tab", "@rk_win_agent_preset", "none")
-	if p, src := answer(t, execGigContext(t)); p != "claude" || src != "tab tab" {
-		t.Errorf("(%q, %q), want (claude, \"tab tab\") for a stored none", p, src)
+
+	for _, source := range []string{"tab tab", "group grp", "workspace " + filepath.Base(srv.socket)} {
+		want := fmt.Sprintf(`{"builtin":true,"source":%q}`+"\n", source)
+		if out := execGigContext(t); out != want {
+			t.Errorf("stdout = %q, want %q", out, want)
+		}
+		switch source {
+		case "tab tab":
+			srv.set(t, "set-option", "-w", "-u", "-t", "grp:tab", "@rk_win_agent_preset")
+		case "group grp":
+			srv.set(t, "set-option", "-u", "-t", "=grp:", "@rk_ses_agent_preset")
+		}
+	}
+}
+
+func TestGigContextNamedPresetKeepsItsWireShape(t *testing.T) {
+	srv := startGigCtxServer(t)
+	srv.inside(t)
+	srv.set(t, "set-option", "-w", "-t", "grp:tab", "@rk_win_agent_preset", "mine")
+	if out, want := execGigContext(t), `{"preset":"mine","source":"tab tab"}`+"\n"; out != want {
+		t.Errorf("stdout = %q, want %q", out, want)
 	}
 }
 

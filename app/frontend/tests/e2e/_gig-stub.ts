@@ -219,8 +219,8 @@ export async function stubGig(
   };
 
   const rows = () => [
-    ...SHIPPED.map(([name, p]) => ({ name, source: "shipped", description: p.description ?? "", ...(p.extends ? { extends: p.extends } : {}), default: machineDefault === name })),
-    ...[...user].map(([name, p]) => ({ name, source: "user", description: p.description ?? "", ...(p.extends ? { extends: p.extends } : {}), default: machineDefault === name })),
+    ...SHIPPED.map(([name, p]) => ({ name, source: "shipped", builtin: name === "claude", description: p.description ?? "", ...(p.extends ? { extends: p.extends } : {}), default: machineDefault === name })),
+    ...[...user].map(([name, p]) => ({ name, source: "user", builtin: false, description: p.description ?? "", ...(p.extends ? { extends: p.extends } : {}), default: machineDefault === name })),
   ];
 
   const listDocument = (warnings: string[] = []) => ({

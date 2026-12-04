@@ -220,11 +220,16 @@ func itoa(n int) string {
 }
 
 // GigPresets renders a `gig preset ls --json` document for the given preset
-// names, each shaped like gig's rows (`source` shipped, `default` false).
+// names with no row marked built-in.
 func GigPresets(names ...string) string {
+	return GigPresetsWithBuiltin("", names...)
+}
+
+// GigPresetsWithBuiltin marks the named row as gig's built-in preset.
+func GigPresetsWithBuiltin(builtin string, names ...string) string {
 	rows := make([]map[string]any, 0, len(names))
 	for _, n := range names {
-		rows = append(rows, map[string]any{"name": n, "source": "shipped", "description": n + " preset", "default": false})
+		rows = append(rows, map[string]any{"name": n, "source": "shipped", "description": n + " preset", "default": false, "builtin": n == builtin && builtin != ""})
 	}
 	out, _ := json.Marshal(map[string]any{"schema": 1, "result": rows})
 	return string(out)

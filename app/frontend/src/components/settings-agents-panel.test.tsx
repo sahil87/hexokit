@@ -190,6 +190,14 @@ describe("SettingsAgentsPanel — machine default", () => {
     expect(select()).toHaveValue("night-shift");
   });
 
+  it.each([
+    [{ name: "house", source: "shipped", default: false, builtin: true }, "None — gig's built-in default (house)"],
+    [{ name: "house", source: "shipped", default: true, builtin: false }, "None — gig's built-in default"],
+  ])("names only the preset marked built-in (%j)", async (preset, label) => {
+    await renderPanel(gigDoc({ presets: [preset], machineDefault: "house" }));
+    expect(optionTexts(select())[0]).toBe(label);
+  });
+
   it("selects None when gig has no machine default", async () => {
     await renderPanel(gigDoc({ machineDefault: "" }));
     expect(select()).toHaveValue("");

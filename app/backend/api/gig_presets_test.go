@@ -145,6 +145,25 @@ func TestGigPresets_listReadsGigAndNamesTheMachineDefault(t *testing.T) {
 	}
 }
 
+func TestGigPresets_listPreservesTheBuiltinMark(t *testing.T) {
+	rules := gigListRules()
+	rules[0].Stdout = testutil.GigPresetsWithBuiltin("house", "claude", "house")
+	testutil.GigScriptOnPath(t, rules)
+	rec := gigRequest(t, &mockTmuxOps{}, http.MethodGet, "/api/gig/presets", "")
+	var doc struct {
+		Presets []struct {
+			Name    string `json:"name"`
+			Builtin bool   `json:"builtin"`
+		} `json:"presets"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s, decode = %v", rec.Code, rec.Body, err)
+	}
+	if len(doc.Presets) != 2 || doc.Presets[0].Builtin || doc.Presets[1].Name != "house" || !doc.Presets[1].Builtin {
+		t.Errorf("presets = %+v, want only house marked built-in", doc.Presets)
+	}
+}
+
 func TestGigPresets_gigMissingIsInstalledFalseWithoutExec(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	t.Setenv("HOME", t.TempDir())

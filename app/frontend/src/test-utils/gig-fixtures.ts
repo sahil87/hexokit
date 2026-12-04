@@ -53,7 +53,7 @@ export const GIG_MODELS: GigModelsDocument = {
   ],
 };
 
-export const CLAUDE_ROW: GigPresetRow = { name: "claude", source: "shipped", description: "All roles on Claude", default: false };
+export const CLAUDE_ROW: GigPresetRow = { name: "claude", source: "shipped", description: "All roles on Claude", default: false, builtin: true };
 export const CLAUDE_CODEX_ROW: GigPresetRow = {
   name: "claude-codex",
   source: "shipped",

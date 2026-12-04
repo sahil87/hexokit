@@ -70,7 +70,6 @@ func TestResolveAgent_PresetArgument(t *testing.T) {
 		wantLauncher string
 	}{
 		{"named preset", "claude-codex", []string{"who", "worker", "--preset", "claude-codex", "--json"}, "gig start worker --preset claude-codex --"},
-		{"none maps to the built-in claude preset", "none", []string{"who", "worker", "--preset", "claude", "--json"}, "gig start worker --preset claude --"},
 		{"no preset leaves gig's own chain", "", []string{"who", "worker", "--json"}, "gig start worker --"},
 	}
 	for _, tc := range cases {
@@ -83,6 +82,59 @@ func TestResolveAgent_PresetArgument(t *testing.T) {
 			cs := calls()
 			if len(cs) != 1 || !reflect.DeepEqual(cs[0].Argv, tc.want) {
 				t.Errorf("gig calls = %+v, want one %v", cs, tc.want)
+			}
+		})
+	}
+}
+
+func TestResolveAgent_NoneUsesGigsBuiltin(t *testing.T) {
+	calls := withGig(t, testutil.GigStub{PresetLs: testutil.GigPresetsWithBuiltin("house", "claude", "house")})
+	repo := t.TempDir()
+	got := ResolveAgent(context.Background(), repo, "session", "none")
+	if want := "gig start session --preset house --"; got.Launcher != want {
+		t.Errorf("Launcher = %q, want %q", got.Launcher, want)
+	}
+	cs := calls()
+	if len(cs) != 2 || !reflect.DeepEqual(cs[0].Argv, []string{"preset", "ls", "--json"}) ||
+		!reflect.DeepEqual(cs[1].Argv, []string{"who", "session", "--preset", "house", "--json"}) {
+		t.Fatalf("gig calls = %+v, want preset ls then who with house", cs)
+	}
+	if want, _ := filepath.EvalSymlinks(repo); cs[0].Cwd != want && cs[0].Cwd != repo {
+		t.Errorf("gig preset ls cwd = %q, want %q", cs[0].Cwd, repo)
+	}
+}
+
+func TestResolveAgent_NoneFallsBackWhenTheBuiltinIsUnavailable(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		stub testutil.GigStub
+	}{
+		{"unreadable list", testutil.GigStub{PresetLsExit: 1}},
+		{"no marked row", testutil.GigStub{PresetLs: testutil.GigPresets("claude", "house")}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := withGig(t, tc.stub)
+			var warnings bytes.Buffer
+			logger := slog.Default()
+			logWriter, logFlags := log.Writer(), log.Flags()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&warnings, nil)))
+			t.Cleanup(func() {
+				slog.SetDefault(logger)
+				log.SetOutput(logWriter)
+				log.SetFlags(logFlags)
+			})
+
+			got := ResolveAgent(context.Background(), t.TempDir(), "session", "none")
+			if want := "gig start session --"; got.Launcher != want {
+				t.Errorf("Launcher = %q, want %q", got.Launcher, want)
+			}
+			cs := calls()
+			if len(cs) != 2 || !reflect.DeepEqual(cs[0].Argv, []string{"preset", "ls", "--json"}) ||
+				!reflect.DeepEqual(cs[1].Argv, []string{"who", "session", "--json"}) {
+				t.Errorf("gig calls = %+v, want preset ls then who without a preset", cs)
+			}
+			if got := warnings.String(); !strings.Contains(got, "level=WARN") || !strings.Contains(got, "built-in preset") {
+				t.Errorf("warning = %q, want a warning about the built-in preset", got)
 			}
 		})
 	}
@@ -332,19 +384,25 @@ func TestResolveHeadlessAgent_LaunchesThroughGigRun(t *testing.T) {
 }
 
 func TestResolveHeadlessAgent_CarriesTheAcceptedPreset(t *testing.T) {
-	cases := []struct{ preset, wantWho, want string }{
-		{"codex-review", "codex-review", "gig run quick --preset codex-review"},
-		{"none", "claude", "gig run quick --preset claude"},
-	}
-	for _, tc := range cases {
+	for _, tc := range []struct {
+		preset, wantWho string
+		wantCalls       [][]string
+	}{
+		{"codex-review", "codex-review", [][]string{{"who", "quick", "--preset", "codex-review", "--json"}}},
+		{"none", "house", [][]string{{"preset", "ls", "--json"}, {"who", "quick", "--preset", "house", "--json"}}},
+	} {
 		t.Run(tc.preset, func(t *testing.T) {
-			calls := withGig(t, testutil.GigStub{})
-			if got := ResolveHeadlessAgent(context.Background(), t.TempDir(), "quick", tc.preset); got != tc.want {
-				t.Errorf("ResolveHeadlessAgent = %q, want %q", got, tc.want)
+			calls := withGig(t, testutil.GigStub{PresetLs: testutil.GigPresetsWithBuiltin("house", "house")})
+			want := "gig run quick --preset " + tc.wantWho
+			if got := ResolveHeadlessAgent(context.Background(), t.TempDir(), "quick", tc.preset); got != want {
+				t.Errorf("ResolveHeadlessAgent = %q, want %q", got, want)
 			}
-			cs := calls()
-			if len(cs) != 1 || !reflect.DeepEqual(cs[0].Argv, []string{"who", "quick", "--preset", tc.wantWho, "--json"}) {
-				t.Errorf("gig calls = %+v, want one `who quick --preset %s --json`", cs, tc.wantWho)
+			var argv [][]string
+			for _, call := range calls() {
+				argv = append(argv, call.Argv)
+			}
+			if !reflect.DeepEqual(argv, tc.wantCalls) {
+				t.Errorf("gig calls = %v, want %v", argv, tc.wantCalls)
 			}
 		})
 	}
