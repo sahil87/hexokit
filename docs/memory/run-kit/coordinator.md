@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Coordinator launcher, isolated Linux executor, owner grants, fenced deputy shifts, live capabilities and private queue decisions. Covers worker seats, context thresholds, transcript archives and handover recovery."
+description: "Coordinator setup, seat cards, private records, local launcher and authenticated runtime for bounded decisions, assignments, reviews and deputy shifts."
 ---
 # Coordinator
 
@@ -38,9 +38,17 @@ Authenticated status reports historical `assignments`, current `queue_order`, re
 
 With an auto ceiling, an unopened choice reports smart. An open question reports auto only after its owner-eligible named fallback reaches both the UTC deadline and the elapsed timeout on the original boot, under current night policy, grant and shift bounds. Waiting, resolved or reversed questions offer no autonomous choice. A temporary mode override expires back to the configured default within the current grant and feature gates. Clock uncertainty parks new work. The real Linux sudo smoke verifies caller binding and the kernel’s unsynchronized-clock refusal. Positive assignment and timed-fallback coverage uses controlled clocks.
 
+## Attended setup
+
+Run `rk agent setup --coordinator single` in the project directory on the dispatch machine. Use `paired` on an always-on host with a laptop dashboard. Both starters use ask mode, zero paid budget and six disabled unattended controls. Setup reads the project's `coordinator.yaml`, falls back to the HexoKit config directory, and writes a starter in the project only when neither config exists. It also installs the skill and hooks for detected harnesses. The coordinator's `--dry-run` reports destinations and setup summaries without printing existing file bodies. `--yes` accepts the writes. The CLI and MCP `coordinator-tutorial` topic covers placement, startup and answering a question from the phone dashboard.
+
+Under the HexoKit state home, setup creates empty `coordinator/grants.jsonl` and `coordinator/assignments.jsonl` if missing. These files confer no authority. Unattended use requires the administrator's protected store, host policy and distinct identities. Project YAML cannot select the grant store.
+
+The default records directory is `coordinator/records/<project-id>/` under the state home. The project ID is the SHA-256 of the canonical worktree root (or project directory outside Git). A custom `records_dir` requires a matching absolute `--coordinator-records` argument. Records belong outside worktrees and synchronized folders. Setup creates missing journals, handover and seat directories, and cards. Reruns preserve populated files. Hook uninstallation leaves configuration and private records intact. (vxpj)
+
 ## Seats and session care
 
-Each `workers[]` entry declares a lasting seat with a unique owner- or coordinator-chosen display name, a role and owned areas. Existing entries without areas start with an empty list. A separate opaque ID locates the private seat card. Names containing punctuation or slashes remain display text. Session numbering starts at one and advances once per occupant. Decisions, ledgers and reviews identify the participant as `<seat> session N`. (3zcc)
+Each `workers[]` entry declares a lasting seat with a unique owner- or coordinator-chosen display name, a role and owned areas. Existing entries without areas start with an empty list. The SHA-256 of the seat's exact UTF-8 name locates its private card at `seats/<seat-id>.md` under the records directory. Names containing punctuation or slashes remain display text. Session numbering starts at one and advances once per occupant. Decisions, ledgers and reviews identify the participant as `<seat> session N`. (3zcc)
 
 Ops checks worker, reviewer and coordinator `context_usage` through `rk mux panes --json` or `rk status --json`. The ratio of used tokens to capacity governs the configured thresholds. At the default 70% ops requests handover, and at 85% it stops assigning new tasks. A current pane indicator can fill a missing structured reading. Unknown usage leaves explicit owner-requested handover available. See [agent state](/run-kit/agent-state.md#current-context-usage).
 

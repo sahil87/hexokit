@@ -71,16 +71,21 @@ func (r runtime) stream(name string, flags int) (*os.File, error) {
 	}
 	st, err := f.Stat()
 	if err == nil {
-		sys, ok := st.Sys().(*syscall.Stat_t)
-		if !ok || !st.Mode().IsRegular() || st.Mode().Perm() != 0o600 || int(sys.Uid) != r.policy.Service || sys.Nlink != 1 {
-			err = errors.New("store must be a private, single-link service-owned regular file (0600)")
-		}
+		err = checkPrivateFile(st, r.policy.Service)
 	}
 	if err != nil {
 		f.Close()
 		return nil, err
 	}
 	return f, nil
+}
+
+func checkPrivateFile(st os.FileInfo, uid int) error {
+	sys, ok := st.Sys().(*syscall.Stat_t)
+	if !ok || !st.Mode().IsRegular() || st.Mode().Perm() != 0o600 || int(sys.Uid) != uid || sys.Nlink != 1 {
+		return errors.New("expected a private, single-link regular file owned by the designated account (0600)")
+	}
+	return nil
 }
 
 func (r runtime) readStream(name string, s *state) error {

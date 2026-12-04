@@ -35,6 +35,9 @@ var skillCoordinatorTopic []byte
 //go:embed skill/coordinator-config.md
 var skillCoordinatorConfigTopic []byte
 
+//go:embed skill/coordinator-tutorial.md
+var skillCoordinatorTutorialTopic []byte
+
 //go:embed skill/coordinator-decisions.md
 var skillCoordinatorDecisionsTopic []byte
 
@@ -131,6 +134,7 @@ var skillTopics = map[string][]byte{
 	"coordinator":           skillCoordinatorTopic,
 	"coordinator-config":    skillCoordinatorConfigTopic,
 	"coordinator-decisions": skillCoordinatorDecisionsTopic,
+	"coordinator-tutorial":  skillCoordinatorTutorialTopic,
 	"coordinator-templates": skillCoordinatorTemplatesTopic,
 	"cron":                  skillCronTopic,
 	"display":               skillDisplayTopic,

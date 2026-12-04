@@ -1,0 +1,17 @@
+owner: {name: owner, timezone: Etc/UTC, working_hours: "09:00-17:00"}
+autonomy: {default: ask, auto_timeout: 30m, night: ask}
+features: {smart: false, auto: false, deputy: false, automatic_retirement: false, tier3_writes: false, failover: false}
+machines:
+  dispatch: {reach: local, always_on: true}
+  laptop: {reach: ssh, host: laptop, sleeps: true}
+workers:
+  - {name: builder-a, machine: dispatch, server: work, target: "=work:builder-a", agent: harness-a, model_family: family-a, role: builder, areas: [implementation]}
+  - {name: reviewer-a, machine: dispatch, server: work, target: "=work:reviewer-a", agent: harness-b, model_family: family-b, role: reviewer, areas: [review]}
+# Setup fills records_dir with this project's private path.
+protected_branches: [main]
+standing_oks: []
+ledgers: []
+results: {branch: coordination, dir: results/}
+budgets: {usage_priority_at: "80%", paid_cap_usd: 0}
+reviews: {round_limit: 3}
+context: {handover_at: "70%", stop_new_at: "85%"}

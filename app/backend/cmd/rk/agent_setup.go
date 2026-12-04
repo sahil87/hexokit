@@ -66,21 +66,8 @@ import (
 // The cleanup path (and agentConfig.skillsDir, which locates the legacy skill)
 // is scheduled for removal one release after this change.
 
-// rkHookMarker is the LEGACY substring that identifies an rk-owned hook command:
-// the pre-indirection self-contained one-liner inlined `tmux set-option … @rk_agent_state`,
-// so the option name appearing in a command string was the "this entry is ours"
-// signal. It IS the retired option name — first-generation one-liners inline
-// the unscoped name, so the marker binds to LegacyAgentStateOption (binding it
-// to the renamed constant would stop `rk agent setup` from recognising and
-// stripping gen-1 entries).
-//
-// The NEW-generation command (agentStateHookCommand below) delegates to
-// `rk agent hook` and no longer contains the option name, so it is instead
-// identified by rkHookMarkerAgentHook (second generation) and
-// rkHookMarkerAgentHookFamily (third generation). isRkEntry matches ALL THREE
-// markers so a re-run of `rk agent setup` on the new binary strips
-// older-generation entries and replaces them in place, and `--uninstall`
-// removes every generation.
+// rkHookMarker names the option old inline state hooks wrote. Ownership is
+// determined from the whole command by rkHandlerCommand.
 const rkHookMarker = tmux.LegacyAgentStateOption
 
 // rkHookMarkerAgentHook identifies the second-generation delegating hook
@@ -528,6 +515,14 @@ type consent struct {
 	yes        bool
 	dryRun     bool
 	stdinIsTTY bool
+	preview    *coordinatorSetupPreview
+}
+
+// A coordinator preview reports only registry metadata and the number of writes
+// that went through the normal consent check. Full artifact output is discarded.
+type coordinatorSetupPreview struct {
+	out     io.Writer
+	updates int
 }
 
 // errNonInteractiveConsent is returned when a write is pending, neither --yes
@@ -562,6 +557,9 @@ func (c consent) diffWriter(sink outputSink) io.Writer {
 // prompt, so printing "[y/N] " there reads as a hang in an agent's transcript.
 func (c consent) authorizeWrite(out io.Writer, reader *bufio.Reader, dryRunNote, promptSuffix string) (bool, error) {
 	if c.dryRun {
+		if c.preview != nil {
+			c.preview.updates++
+		}
 		fmt.Fprintf(out, "%s\n", dryRunNote)
 		return false, nil
 	}
@@ -588,6 +586,7 @@ func (c consent) authorizeWrite(out io.Writer, reader *bufio.Reader, dryRunNote,
 // command with identical flags and exit codes.
 func newAgentSetupCmd(use string, deprecated bool) *cobra.Command {
 	var uninstall, yes, dryRun bool
+	var starter, records string
 	c := &cobra.Command{
 		Use:          use,
 		Short:        "Install agent-harness hooks that report agent state to run-kit",
@@ -596,9 +595,21 @@ func newAgentSetupCmd(use string, deprecated bool) *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			in := cmd.InOrStdin()
-			return runAgentSetup(newSink(cmd), in, uninstall, consent{yes: yes, dryRun: dryRun, stdinIsTTY: isTerminal(in)})
+			cons := consent{yes: yes, dryRun: dryRun, stdinIsTTY: isTerminal(in)}
+			if cmd.Flags().Changed("coordinator-records") && !cmd.Flags().Changed("coordinator") {
+				return usageError(errors.New("--coordinator-records requires --coordinator"))
+			}
+			if cmd.Flags().Changed("coordinator") {
+				if uninstall {
+					return usageError(errors.New("--coordinator cannot be combined with --uninstall"))
+				}
+				return runCoordinatorRollout(newSink(cmd), in, starter, records, cons)
+			}
+			return runAgentSetup(newSink(cmd), in, uninstall, cons)
 		},
 	}
+	c.Flags().StringVar(&records, "coordinator-records", "", "Confirm the absolute private records_dir of an existing coordinator configuration")
+	c.Flags().StringVar(&starter, "coordinator", "", "Initialize coordinator records and a single or paired starter in the project directory")
 	c.Flags().BoolVar(&uninstall, "uninstall", false, "Remove the rk-owned hook entries instead of installing them")
 	c.Flags().BoolVarP(&yes, "yes", "y", false, "Write without prompting (non-interactive consent)")
 	c.Flags().BoolVar(&dryRun, "dry-run", false, "Show the diff and write nothing (wins over --yes)")
@@ -852,7 +863,9 @@ func applyAgentHooks(sink outputSink, reader *bufio.Reader, ac agentConfig, laun
 	// every non-rk entry, so dumping both full documents buries the prompt
 	// (~90 lines fresh-run) without adding information.
 	header := fmt.Sprintf("%s: will %s run-kit agent-state hooks in %s", ac.name, action, ac.settingsPath)
-	if cons.dryRun {
+	if cons.preview != nil {
+		renderHooksSummary(cons.preview.out, ac.name+" hook changes", ac.hooks, countRkOwned(ac, current), uninstall)
+	} else if cons.dryRun {
 		renderArtifactDiff(cons.diffWriter(sink), header, beforeJSON, afterJSON)
 	} else {
 		renderHooksSummary(cons.diffWriter(sink), header, ac.hooks, countRkOwned(ac, current), uninstall)
@@ -1119,7 +1132,7 @@ func writeSettings(path string, m map[string]any) error {
 
 // mergeHooks installs the given hook entries under settings["hooks"], preserving
 // every non-rk entry. It is idempotent: for each (event, matcher) it first
-// removes any existing rk-owned entry (identified by rkHookMarker in a command)
+// removes existing rk-owned handlers
 // from that event's array, then appends the fresh rk entry — so a re-run
 // replaces in place and never duplicates. Non-rk entries and their order are
 // preserved. The shared nested hooks shape (claude settings.json, codex
@@ -1163,7 +1176,11 @@ func unmergeHooks(settings map[string]any) {
 		return
 	}
 	for event, v := range hooksRoot {
-		arr := removeRkEntries(asSlice(v))
+		groups := asSlice(v)
+		if len(groups) == 0 {
+			continue
+		}
+		arr := removeRkEntries(groups)
 		if len(arr) == 0 {
 			delete(hooksRoot, event)
 		} else {
@@ -1194,57 +1211,42 @@ func rkHookEntry(h agentHook, launcherPath, rkPath, provider string) map[string]
 	return entry
 }
 
-// removeRkEntries returns arr with every rk-owned entry removed. An entry is
-// rk-owned if any of its command handlers carries the rkHookMarker. Non-rk
-// entries keep their relative order.
+// A matcher group may contain both managed and user-authored handlers.
 func removeRkEntries(arr []any) []any {
-	if len(arr) == 0 {
-		return arr
-	}
-	out := make([]any, 0, len(arr))
-	for _, e := range arr {
-		if isRkEntry(asMap(e)) {
-			continue
+	var out []any
+	for _, raw := range arr {
+		entry := asMap(raw)
+		handlers := asSlice(entry["hooks"])
+		var user []any
+		for _, h := range handlers {
+			if _, owned := rkHandlerCommand(h); !owned {
+				user = append(user, h)
+			}
 		}
-		out = append(out, e)
+		switch {
+		case len(user) == len(handlers):
+			out = append(out, raw)
+		case len(user) > 0:
+			entry["hooks"] = user
+			out = append(out, entry)
+		}
 	}
 	return out
 }
 
-// isRkEntry reports whether a hook-entry object is rk-owned — one walk of the
-// entry's hooks[] (rkEntryCommands owns it), true when any command carries a
-// marker. Non-rk hooks carry no marker and are preserved untouched.
+// isRkEntry reports whether a hook group contains a managed handler.
 func isRkEntry(entry map[string]any) bool {
 	return len(rkEntryCommands(entry)) > 0
 }
 
-// rkEntryCommands returns the marker-carrying command strings of a hook-entry
-// object. It matches ALL THREE generations of the hook command: the LEGACY
-// self-contained one-liner (which inlined the @rk_agent_state option name →
-// rkHookMarker), the second-generation delegating one-liner (`rk agent-hook` →
-// rkHookMarkerAgentHook), and the third-generation family form (`rk agent hook`
-// → rkHookMarkerAgentHookFamily); the delegating forms no longer contain the
-// option name. Matching all three is what lets `rk agent setup` on the new
-// binary strip older-generation entries and replace them in place, and lets
-// `--uninstall` remove every generation. rk doctor's agent-hooks row consumes
-// the returned commands for generation classification.
+// rkEntryCommands returns recognized installer commands for doctor's generation check.
 func rkEntryCommands(entry map[string]any) []string {
 	if entry == nil {
 		return nil
 	}
 	var cmds []string
 	for _, hv := range asSlice(entry["hooks"]) {
-		handler := asMap(hv)
-		if handler == nil {
-			continue
-		}
-		cmd, ok := handler["command"].(string)
-		if !ok {
-			continue
-		}
-		if strings.Contains(cmd, rkHookMarker) ||
-			strings.Contains(cmd, rkHookMarkerAgentHook) ||
-			strings.Contains(cmd, rkHookMarkerAgentHookFamily) {
+		if cmd, owned := rkHandlerCommand(hv); owned {
 			cmds = append(cmds, cmd)
 		}
 	}
