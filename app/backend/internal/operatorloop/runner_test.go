@@ -223,16 +223,16 @@ func TestRunLauncherAndRootResolution(t *testing.T) {
 	checkFn = changedCheck("a")
 	rootDir := t.TempDir()
 	operatorRootFn = func(context.Context, string) (string, error) { return rootDir, nil }
-	var gotRoot, gotTier string
-	resolveLauncherFn = func(_ context.Context, root, tier, _ string) string {
-		gotRoot, gotTier = root, tier
+	var gotRoot, gotRole string
+	resolveLauncherFn = func(_ context.Context, root, role, _ string) string {
+		gotRoot, gotRole = root, role
 		return "fab-resolved -p"
 	}
 	calls := stubLaunch(t, r, nil)
 	Run(context.Background(), fire())
 	c := (*calls)[0]
-	if c.cwd != rootDir || gotRoot != rootDir || gotTier != "quick" {
-		t.Errorf("cwd=%q root=%q tier=%q", c.cwd, gotRoot, gotTier)
+	if c.cwd != rootDir || gotRoot != rootDir || gotRole != "fast" {
+		t.Errorf("cwd=%q root=%q role=%q", c.cwd, gotRoot, gotRole)
 	}
 	if !strings.HasSuffix(c.shellCmd, `'sh' '-c' 'fab-resolved -p'`) {
 		t.Errorf("shell command = %s", c.shellCmd)
@@ -397,8 +397,8 @@ func TestRunCarriesTheWorkspaceAgentPreset(t *testing.T) {
 			if gotPreset != tc.preset {
 				t.Errorf("headless resolver preset = %q, want %q", gotPreset, tc.preset)
 			}
-			if gotRole != "quick" {
-				t.Errorf("headless resolver role = %q, want quick", gotRole)
+			if gotRole != "fast" {
+				t.Errorf("headless resolver role = %q, want fast", gotRole)
 			}
 			if joined := (*calls)[0].shellCmd; strings.Contains(joined, "FAB_AGENT_PRESET") {
 				t.Errorf("run window command %q carries FAB_AGENT_PRESET", joined)

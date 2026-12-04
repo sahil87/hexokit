@@ -1,0 +1,6 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-04T19:11:41Z"}
+{"args":"Coordinated rename across gig, fab-kit and hexokit: gig's shipped role quick becomes fast (no transition)","cmd":"fab-new","event":"command","ts":"2026-12-04T19:11:41Z"}
+{"delta":"+4.5","event":"confidence","score":4.5,"trigger":"calc-score","ts":"2026-12-04T19:12:56Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-04T19:16:14Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-04T19:16:59Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-04T19:46:00Z"}

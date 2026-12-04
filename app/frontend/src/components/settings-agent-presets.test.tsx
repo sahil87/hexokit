@@ -289,7 +289,7 @@ describe("editor — roles", () => {
     choosePreset("night-shift");
     await editorReady();
     const rows = screen.getAllByTestId(/^role-row-/);
-    expect(rows.map((r) => within(r).getAllByRole("cell")[0].textContent)).toEqual(["session", "worker", "review", "quick", "triage"]);
+    expect(rows.map((r) => within(r).getAllByRole("cell")[0].textContent)).toEqual(["session", "worker", "review", "fast", "triage"]);
   });
 
   it("shows what applies dimmed with ↳ for an unset field", async () => {
@@ -375,13 +375,13 @@ describe("editor — roles", () => {
   it("renders no effort select for a CLI without efforts", async () => {
     const def = DEFINITIONS["night-shift"];
     defineShow({
-      "night-shift": { ...def, roles: { quick: { cli: "kimi" } }, options: { ...def.options, quick: { efforts: [] } } },
+      "night-shift": { ...def, roles: { fast: { cli: "kimi" } }, options: { ...def.options, fast: { efforts: [] } } },
     });
     await renderPanel();
     choosePreset("night-shift");
     await editorReady();
-    const row = within(screen.getByTestId("role-row-quick"));
-    expect(row.queryByRole("combobox", { name: "quick effort" })).not.toBeInTheDocument();
+    const row = within(screen.getByTestId("role-row-fast"));
+    expect(row.queryByRole("combobox", { name: "fast effort" })).not.toBeInTheDocument();
     expect(row.getByLabelText("this CLI takes no effort setting")).toHaveAttribute("title", "this CLI takes no effort setting");
     expect(control("review effort")).toBeEnabled();
   });
@@ -391,16 +391,16 @@ describe("editor — roles", () => {
     defineShow({
       "night-shift": {
         ...def,
-        roles: { quick: { cli: "kimi", effort: "old" } },
-        options: { quick: { efforts: [] } },
+        roles: { fast: { cli: "kimi", effort: "old" } },
+        options: { fast: { efforts: [] } },
       },
     });
     await renderPanel();
     choosePreset("night-shift");
     await editorReady();
-    expect(control("quick effort")).toHaveValue("old");
-    expect(control("quick effort")).toBeEnabled();
-    expect(optionTexts(control("quick effort"))).toHaveLength(2);
+    expect(control("fast effort")).toHaveValue("old");
+    expect(control("fast effort")).toBeEnabled();
+    expect(optionTexts(control("fast effort"))).toHaveLength(2);
     expect(control("triage effort")).toBeEnabled();
     expect(optionTexts(control("triage effort"))).toHaveLength(1);
   });
@@ -431,9 +431,9 @@ describe("editor — every change is one whole-preset put", () => {
     await renderPanel();
     choosePreset("night-shift");
     await editorReady();
-    fireEvent.change(control("quick CLI"), { target: { value: "kimi" } });
+    fireEvent.change(control("fast CLI"), { target: { value: "kimi" } });
     await waitFor(() =>
-      expect(putGigPreset).toHaveBeenCalledWith("night-shift", { ...FULL, roles: { ...FULL.roles, quick: { cli: "kimi" } } }),
+      expect(putGigPreset).toHaveBeenCalledWith("night-shift", { ...FULL, roles: { ...FULL.roles, fast: { cli: "kimi" } } }),
     );
   });
 

@@ -39,7 +39,7 @@ test.describe("settings-agents-gig demo", () => {
    * 2. Open Settings → Agents; open `night-shift`; `beat()`.
    * 3. Pick effort `high` on the review row; `beat()`.
    * 4. Change Extends and show the refusal naming review effort.
-   * 5. Set quick CLI to kimi and show how the effort cell renders.
+   * 5. Set fast CLI to kimi and show how the effort cell renders.
    * 6. Click Rename; assert the form names the bindings; rename to
    *    `late-shift`; `beat()`.
    * 7. Open `scratch`, click Delete; assert the confirm names the bindings;
@@ -108,9 +108,9 @@ test.describe("settings-agents-gig demo", () => {
     await expect(effort).toHaveValue("high");
     await beat(page, 2_000);
 
-    await editor.getByLabel("quick CLI").selectOption("kimi");
-    const quick = page.getByTestId("role-row-quick");
-    const noEffort = before ? quick.getByLabel("quick effort") : quick.getByLabel("this CLI takes no effort setting");
+    await editor.getByLabel("fast CLI").selectOption("kimi");
+    const fast = page.getByTestId("role-row-fast");
+    const noEffort = before ? fast.getByLabel("fast effort") : fast.getByLabel("this CLI takes no effort setting");
     if (before) await expect(noEffort).toBeDisabled();
     await expect(noEffort).toBeVisible();
     await noEffort.scrollIntoViewIfNeeded();

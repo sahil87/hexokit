@@ -131,7 +131,7 @@ describe("whole-preset body", () => {
   });
 
   it("withRoleField creates the role entry when the role was unset", () => {
-    expect(withRoleField(presetBody(DEFINITION), "quick", "cli", "kimi").roles).toMatchObject({ quick: { cli: "kimi" } });
+    expect(withRoleField(presetBody(DEFINITION), "fast", "cli", "kimi").roles).toMatchObject({ fast: { cli: "kimi" } });
   });
 
   it("withRoleField null removes the field and drops a role left with none (reset)", () => {

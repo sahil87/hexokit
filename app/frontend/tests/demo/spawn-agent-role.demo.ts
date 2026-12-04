@@ -1,7 +1,7 @@
 /**
  * Demo: the spawn dialog's agent field lists gig's roles. Where the dialog used
  * to offer fab's tiers (`Agent Tier:`), it now offers the roles `gig role ls`
- * names — session, worker, review, quick — with `session` selected by default.
+ * names — session, worker, review, fast — with `session` selected by default.
  *
  * The recording opens the spawn dialog from the command palette (`Agent: Spawn`),
  * shows the agent field's options, and picks `review`.
@@ -25,7 +25,7 @@ const SERVER = "default";
 test.describe("spawn-agent-role demo", () => {
   /**
    * Proves: a reviewer can see the spawn dialog's agent field offer gig's roles
-   * (session, worker, review, quick) with `session` preselected, and pick one.
+   * (session, worker, review, fast) with `session` preselected, and pick one.
    *
    * Steps:
    * 1. Stub the server list, the riff-presets preflight (carrying both `tiers`
@@ -46,7 +46,7 @@ test.describe("spawn-agent-role demo", () => {
         json: {
           riff_presets: [],
           tiers: ["default", "doing", "fast", "operator", "review"],
-          roles: ["session", "worker", "review", "quick"],
+          roles: ["session", "worker", "review", "fast"],
         },
       }),
     );

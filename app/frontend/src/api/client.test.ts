@@ -1281,10 +1281,10 @@ describe("POST verb migration + /options contract", () => {
       http.get("/api/riff/presets", ({ request }) => {
         const session = new URL(request.url).searchParams.get("session");
         if (session === "none") return HttpResponse.json({ riff_presets: [] });
-        return HttpResponse.json({ riff_presets: [], roles: ["session", "worker", "review", "quick"] });
+        return HttpResponse.json({ riff_presets: [], roles: ["session", "worker", "review", "fast"] });
       }),
     );
-    expect((await getRiffPresets("s", "gig")).roles).toEqual(["session", "worker", "review", "quick"]);
+    expect((await getRiffPresets("s", "gig")).roles).toEqual(["session", "worker", "review", "fast"]);
     expect((await getRiffPresets("s", "none")).roles).toEqual([]);
   });
 

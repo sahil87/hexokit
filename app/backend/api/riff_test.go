@@ -495,7 +495,7 @@ func stubGig(t *testing.T, g testutil.GigStub) {
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
-const gigRoleLsShipped = `{"schema":1,"result":[{"name":"session","source":"shipped"},{"name":"worker","source":"shipped"},{"name":"review","source":"shipped"},{"name":"quick","source":"shipped"}]}`
+const gigRoleLsShipped = `{"schema":1,"result":[{"name":"session","source":"shipped"},{"name":"worker","source":"shipped"},{"name":"review","source":"shipped"},{"name":"fast","source":"shipped"}]}`
 
 // TestRiffPresetsRoles: the presets response carries the role names from
 // `gig role ls --json` in gig's order, for ANY git repo (no fab project needed).
@@ -513,7 +513,7 @@ func TestRiffPresetsRoles(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	if want := []string{"session", "worker", "review", "quick"}; !reflect.DeepEqual(got.Roles, want) {
+	if want := []string{"session", "worker", "review", "fast"}; !reflect.DeepEqual(got.Roles, want) {
 		t.Errorf("roles = %v, want %v", got.Roles, want)
 	}
 	if strings.Contains(rec.Body.String(), `"tiers"`) {
