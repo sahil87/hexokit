@@ -159,52 +159,61 @@ the `builtin: true` row of the preset list the Agents panel already reads (`GigP
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `Client.Models` runs `gig models --json --cached` under `gigsettings.Timeout`; no code path in the models read passes `--refresh`
-- [ ] A-002 R2: `Client.RefreshModels` and `POST /api/gig/models/refresh` exist, run `gig models --json --refresh` under `RefreshTimeout` (15 s) and return the models document with gig's warnings
-- [ ] A-003 R3: The Agents tab shows the Models strip with per-CLI source, relative fetched time and a refresh-due mark on `stale-cache` CLIs only
-- [ ] A-004 R4: Refresh models redraws the strip and the preset editor's model cells from the reply and lists gig's warnings; the palette has `Settings: Refresh agent models`
-- [ ] A-005 R5: The context hook answers a stored `none` with `{"builtin":true,"source":…}` and no `preset` key
-- [ ] A-006 R6: A `none` spawn passes the `builtin` row's name as `--preset` to `gig who` and to `gig start` / `gig run`
-- [ ] A-007 R7: The machine-default unset option names the built-in from gig's `builtin` row
+- [x] A-001 R1: `Client.Models` runs `gig models --json --cached` under `gigsettings.Timeout`; no code path in the models read passes `--refresh` — `gigsettings/client.go:317` (`readModels(ctx, c.Timeout, flagCached)`); `TestModels_runsCachedWithTheOrdinaryTimeout`, `TestModels_cachedReadUsesTheSettingsTimeout`
+- [x] A-002 R2: `Client.RefreshModels` and `POST /api/gig/models/refresh` exist, run `gig models --json --refresh` under `RefreshTimeout` (15 s) and return the models document with gig's warnings — `client.go:322`, `exec.go:24`, `api/gig_presets.go:115`, `router.go:1247`; `TestRefreshModels_*`, `TestGigPresets_refreshModels*`
+- [x] A-003 R3: The Agents tab shows the Models strip with per-CLI source, relative fetched time and a refresh-due mark on `stale-cache` CLIs only — `settings-agent-models.tsx:56-97`; panel unit test "reads cached models on open…" and e2e `reads cached models and refreshes only on request`
+- [x] A-004 R4: Refresh models redraws the strip and the preset editor's model cells from the reply and lists gig's warnings; the palette has `Settings: Refresh agent models` — `useAgentModels` feeds both the strip and `PresetEditor.modelsByCli`; `agent-presets-settings.ts:79`; tests "redraws the editor's model choices from an explicit refresh", "redraws from refresh, shows warnings…"
+- [x] A-005 R5: The context hook answers a stored `none` with `{"builtin":true,"source":…}` and no `preset` key — `cmd/rk/gig_context.go:93`; `TestGigContextNoneMarksTheBuiltinAtEveryScope` (tab, group, workspace)
+- [x] A-006 R6: A `none` spawn passes the `builtin` row's name as `--preset` to `gig who` and to `gig start` / `gig run` — `riff/gig.go:118` feeds `resolveGig`'s `usedPreset`; `TestResolveAgent_NoneUsesGigsBuiltin`, `TestResolveHeadlessAgent_CarriesTheAcceptedPreset`, `TestSpawn_AgentPresetHandoff`
+- [x] A-007 R7: The machine-default unset option names the built-in from gig's `builtin` row — `settings-agents-panel.tsx:374`; panel test "names only the preset marked built-in"
 
 ### Behavioral Correctness
 
-- [ ] A-008 R1: Opening the Agents tab no longer waits on discovery — the read is the 5 s cached call
-- [ ] A-009 R5: Hook answers for named presets are byte-identical to before (`{"preset":"<name>","source":"…"}`)
+- [x] A-008 R1: Opening the Agents tab no longer waits on discovery — the read is the 5 s cached call — same as A-001; the strip renders from the cached read only
+- [x] A-009 R5: Hook answers for named presets are byte-identical to before (`{"preset":"<name>","source":"…"}`) — `omitempty` on `Builtin`, field order preserved; `TestGigContextNamedPresetKeepsItsWireShape`
 
 ### Removal Verification
 
-- [ ] A-010 R6: `GigBuiltinPreset` and the `ModelsTimeout` name are gone; no `"claude"` literal stands in for gig's built-in in the daemon, the hook or the Settings label
+- [x] A-010 R6: `GigBuiltinPreset` and the `ModelsTimeout` name are gone; no `"claude"` literal stands in for gig's built-in in the daemon, the hook or the Settings label — grep finds neither name in `app/`; the remaining `Provider: "claude"` in `riff/gig.go:192` is the never-errors launcher floor, not the built-in preset
 
 ### Scenario Coverage
 
-- [ ] A-011 R1: A test asserts the fake gig's recorded argv for opening the tab is `models --json --cached` and contains no `--refresh`
-- [ ] A-012 R4: A test asserts Refresh passes `--refresh` and that a failed refresh shows gig's message and keeps the old list
-- [ ] A-013 R6: A test uses a built-in row not named `claude` and asserts it is followed
-- [ ] A-014 R3: A Playwright spec covers open-without-refresh and the refresh action, with intent comments
+- [x] A-011 R1: A test asserts the fake gig's recorded argv for opening the tab is `models --json --cached` and contains no `--refresh` — `TestGigPresets_modelsAreASeparateCachedRead` (exact call list) and the e2e `modelsRequests` assertion
+- [x] A-012 R4: A test asserts Refresh passes `--refresh` and that a failed refresh shows gig's message and keeps the old list — Go: `TestGigPresets_refreshModelsReturnsDiscoveryWarnings` / `…MapsGigFailure`; UI: panel unit test and e2e step 3
+- [x] A-013 R6: A test uses a built-in row not named `claude` and asserts it is followed — `house` in `TestResolveAgent_NoneUsesGigsBuiltin` and the headless/spawn tests
+- [x] A-014 R3: A Playwright spec covers open-without-refresh and the refresh action, with intent comments — `tests/e2e/settings-agents.spec.ts:101`; `just test-e2e settings-agents` 36 passed (a first run under heavy host load timed out on two tests stuck at `Loading…`, including an unchanged one; the rerun was clean)
 
 ### Edge Cases & Error Handling
 
-- [ ] A-015 R6: With `preset ls` failing or no marked row, a `none` spawn resolves without `--preset` and logs a warning; it never errors
-- [ ] A-016 R4: A refresh whose request fails leaves the previously shown models intact
-- [ ] A-017 R7: With no marked row the label reads `None — gig's built-in default`
+- [x] A-015 R6: With `preset ls` failing or no marked row, a `none` spawn resolves without `--preset` and logs a warning; it never errors — `TestResolveAgent_NoneFallsBackWhenTheBuiltinIsUnavailable`
+- [x] A-016 R4: A refresh whose request fails leaves the previously shown models intact — `useAgentModels.refresh` only sets the doc on success; unit + e2e
+- [x] A-017 R7: With no marked row the label reads `None — gig's built-in default` — panel test second case
 
 ### Code Quality
 
-- [ ] A-018 Pattern consistency: New code follows the naming and structure of `gigsettings`, `api/gig_presets.go` and the Agents components
-- [ ] A-019 No unnecessary duplication: the refresh reuses `decodeResult`, `writeGigError`, `gigGet`-style helpers and `ListPresets`; no second preset-list reader
-- [ ] A-020 Subprocess calls go through `gigsettings.Exec` / `runGig` with timeouts and argv slices
-- [ ] A-021 No magic strings: `--cached`/`--refresh` are named consts; the refresh bound is a named constant
-- [ ] A-022 No client polling: models are read on open and on the explicit action only
-- [ ] A-023 Tests-first: the branch history has a `test:` commit ahead of each part's code commit
-- [ ] A-024 Comments state constraints, not narration or change IDs
-- [ ] A-025 Every new mutating route is `POST` and is documented in `docs/specs/api.md`
+- [x] A-018 Pattern consistency: New code follows the naming and structure of `gigsettings`, `api/gig_presets.go` and the Agents components
+- [x] A-019 No unnecessary duplication: the refresh reuses `decodeResult`, `writeGigError`, `gigGet`-style helpers and `ListPresets`; no second preset-list reader — `readModels`/`respondGigModels` shared by both routes; `gigGet`/`gigPost` folded into `gigRequest`; `whoPreset` reuses `ListPresets`
+- [x] A-020 Subprocess calls go through `gigsettings.Exec` / `runGig` with timeouts and argv slices
+- [x] A-021 No magic strings: `--cached`/`--refresh` are named consts; the refresh bound is a named constant — `flagCached`, `flagRefresh`, `RefreshTimeout`
+- [x] A-022 No client polling: models are read on open and on the explicit action only
+- [x] A-023 Tests-first: the branch history has a `test:` commit ahead of each part's code commit — `63e2cfdf` → `3e9f55f0` (Part 1), `2eb00552` → `c08911c9` (Part 2); test commits touch only tests and fakes
+- [x] A-024 Comments state constraints, not narration or change IDs
+- [x] A-025 Every new mutating route is `POST` and is documented in `docs/specs/api.md` — `docs/specs/api.md:611`
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant (`useModelsByCli`, `gigGet`, `GigBuiltinPreset` and the `riff` import in `gig_context.go` were already removed by the change itself)
+
+## Deferred Findings
+
+- should-fix — `app/frontend/tests/e2e/_gig-stub.ts:298-311` — the stub's refresh reply is not gig's real shape (plan Rule 6). It keeps `claude` at `from: "cache"` while warning that claude's discovery failed, and the warning text is `…; using cached models`. Real gig serves a CLI whose refresh discovery failed as `stale-cache` with `<cli>: model discovery failed: <err>; using models cached at <time>` (gig `src/internal/models/lookup.go:150-151`, recorded in intake § Rule 6). The e2e spec and the `agents-settings` PR-evidence demo therefore show a state gig never produces: a fresh `claude` with no refresh-due mark beside a discovery-failed warning. Serve the warned CLI as `stale-cache` with the real message format, then re-check the e2e and demo assertions.
+- should-fix — `app/frontend/src/lib/agent-presets-intent.ts:28-38` — the new `refresh-models` intent branches (`takeModelsRefreshIntent`, `takePresetsIntent` refusing a refresh intent, `discardPresetsIntentOutside` keeping it only on the Agents tab) have no unit tests in `agent-presets-intent.test.ts`. No test covers the palette path where the dialog is closed (`Settings: Refresh agent models` → navigation → `useAgentModels` takes the intent on mount). Existing tests cover only the builder's `open` call and a request to an already-mounted panel. Add intent-store cases, and an e2e or panel test for the closed-dialog path.
 
 ## Assumptions
 
