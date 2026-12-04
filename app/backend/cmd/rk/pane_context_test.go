@@ -39,7 +39,7 @@ func TestContextUsageJSONCommands(t *testing.T) {
 		`{"type":"turn_context","payload":{"turn_id":"turn","model":"model-a"}}`,
 		fmt.Sprintf(`{"timestamp":%q,"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":80000},"last_token_usage":{"total_tokens":200},"model_context_window":400}}}`, at))
 	p := tmux.PaneInfo{PaneID: "%1", Command: "zsh", PanePID: 42, AgentPID: 123, AgentProvider: "codex", AgentSessionRef: contextTestRef}
-	f := &muxFake{discoverTree: []processNode{{PID: 42, Children: []processNode{{PID: 123}}}}, paneWindows: map[string][]tmux.WindowInfo{"work": {{WindowID: "@0", Panes: []tmux.PaneInfo{p, {PaneID: "%2", Command: "sh"}}}}}, nowUnix: when.Unix() + 2}
+	f := &muxFake{discoverTree: []processNode{{PID: 42, Children: []processNode{{PID: 123}}}}, paneWindows: map[string][]tmux.WindowInfo{"work": {{WindowID: "@0", Panes: []tmux.PaneInfo{p, {PaneID: "%2", Command: "sh"}}}}}, nowUnix: when.Add(24 * time.Hour).Unix()}
 	installMuxFakes(t, f)
 	orig := paneAgentStart
 	t.Cleanup(func() { paneAgentStart = orig })
@@ -103,10 +103,8 @@ func TestContextUsageJSONCommands(t *testing.T) {
 			}
 		})
 	}
-	for _, elapsed := range []time.Duration{-time.Second, contextMaxAge + time.Nanosecond} {
-		if readPaneContext(t.Context(), p, when.Add(elapsed)) != nil {
-			t.Fatalf("invalid age %v", elapsed)
-		}
+	if readPaneContext(t.Context(), p, when.Add(-time.Second)) != nil {
+		t.Fatal("accepted a future request")
 	}
 	start = when
 	if readPaneContext(t.Context(), p, when) != nil {
@@ -172,8 +170,11 @@ func TestContextUsageClaudeHookToPane(t *testing.T) {
 		t.Fatal("accepted foreign model")
 	}
 	p.ContextWindowHint = hint
-	if readPaneContext(t.Context(), p, now.Add(contextMaxAge)) != nil {
-		t.Fatal("stale status line")
+	if idle := readPaneContext(t.Context(), p, now.Add(24*time.Hour)); !reflect.DeepEqual(idle, sample) {
+		t.Fatal("idle session lost or re-dated its last verified reading")
+	}
+	if readPaneContext(t.Context(), p, at.Add(-time.Second)) != nil {
+		t.Fatal("accepted a future callback")
 	}
 	p.AgentSessionRef = "other"
 	if readPaneContext(t.Context(), p, now) != nil {

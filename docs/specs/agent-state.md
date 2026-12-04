@@ -75,8 +75,9 @@ counts retain their meanings.
 
 A measurement is a handover hint. Readers omit it for an unknown session,
 an unverified process tree, a missing or dead agent PID, a PID outside the
-pane’s process tree, a request predating the current process, an age over
-five minutes, a future timestamp, invalid counts, or an unsupported source.
+pane’s process tree, a request predating the current process, a future
+timestamp, invalid counts, or an unsupported source. An idle session retains
+its verified last reading and original observation time regardless of age.
 A compaction, model switch or session replacement invalidates the old reading.
 An explicit handover remains available at any usage.
 
@@ -102,7 +103,9 @@ An explicit handover remains available at any usage.
   the ephemeral `@rk_pane_context_window` pane option. A null or empty current
   usage clears the hint. Readers derive input, cache-read and cache-creation
   tokens from the latest primary assistant response when its model and usage
-  digest match the callback. The response supplies its own timestamp. A repaint cannot extend the lifetime of that response.
+  digest match the callback. The response supplies its own timestamp. A repaint leaves the observation time unchanged.
+  Fixture tests cover the join. End-to-end agreement with a live opted-in Claude
+  status line has yet to be verified. Any mismatch yields unknown.
 - Other harnesses and Claude sessions without this opt-in have unknown usage.
   No transcript content is returned, logged or copied to another store.
 

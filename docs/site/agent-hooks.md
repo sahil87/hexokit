@@ -18,6 +18,16 @@ Codex 0.164.0 is verified with isolated runtime exercises on 2026-10-26. The oth
 | **OpenCode** | 1.18.25 ([plugins](https://opencode.ai/docs/plugins/)) | JS plugin event stream | `~/.config/opencode/plugins/run-kit.js` | event `sessionID` (root sessions only) | session.status busy → active · permission.updated → waiting · session.idle → idle · session.created → stamp | `opencode export <id> --sanitize`, materialized per request (see gaps) | process restart |
 | **Antigravity CLI** | agy 1.1.11 ([hooks](https://antigravity.google/docs/hooks)) | named hooks in hooks.json | `~/.gemini/config/hooks.json` | `conversationId` | PreInvocation → active · Stop(fullyIdle) → idle · **no waiting signal** (see gaps) | `brain/<id>/.system_generated/logs/transcript.jsonl` (deterministic) | new sessions |
 
+## Claude context usage
+
+Run `rk agent setup` for lifecycle and session identity. In your Claude status-line renderer, after reading its JSON input into `payload`, add this line before rendering your normal status:
+
+```bash
+printf '%s' "$payload" | rk agent hook context --agent claude 2>/dev/null || true
+```
+
+The callback is silent. Look for `context_usage` on the corresponding pane in `rk mux panes --json`. A missing callback or a mismatch with the current primary response leaves the reading unknown. Fixture tests cover this path. End-to-end verification with a live opted-in status line is pending.
+
 ## Codex human attention
 
 Automatic approval review stays **active**, with a solid dot and no attention

@@ -136,8 +136,8 @@ window counts retain their existing format. (3zcc)
 
 Both CLI commands verify that the exact stamped agent PID belongs to the pane’s
 process tree. The executable must match the provider, and the measured request
-must fall after the process start second. Observations expire after five
-minutes. A future timestamp, invalid counts, unverifiable process or expired
+must fall after the process start second. An idle session retains its last verified
+reading with its original timestamp. A future timestamp, invalid counts, unverifiable process or expired
 lookup yields unknown. The telemetry listing shares a five-second budget and
 respects a shorter caller deadline. Readers inspect a bounded 1 MiB tail of a
 stable regular file. Telemetry has no daemon or durable cache.

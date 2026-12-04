@@ -17,8 +17,6 @@ import (
 	"rk/internal/transcript"
 )
 
-const contextMaxAge = 5 * time.Minute
-
 type contextBasis string
 
 const (
@@ -83,8 +81,8 @@ func writeClaudeWindowHint(ctx context.Context, pane string) {
 	_ = agentHookTmuxRun(ctx, append(args, "set-option", "-pt", pane, tmux.ContextWindowOption, value))
 }
 
-func freshContextTime(at, now time.Time) bool {
-	return !at.IsZero() && !at.After(now) && now.Sub(at) <= contextMaxAge
+func validObservationTime(at, now time.Time) bool {
+	return !at.IsZero() && !at.After(now)
 }
 
 // Both CLI queries require a tree rooted at the pane PID to contain the exact
@@ -127,7 +125,7 @@ func readPaneContext(ctx context.Context, p tmux.PaneInfo, now time.Time) *paneC
 		sample.Used, sample.Capacity, sample.Observed = usage.Used, usage.Capacity, usage.At
 	case contextClaude:
 		var h claudeWindowHint
-		if json.Unmarshal([]byte(p.ContextWindowHint), &h) != nil || h.PID != p.AgentPID || h.Session != p.AgentSessionRef || h.Capacity <= 0 || h.UsageKey == "" || !modelIDPattern.MatchString(h.Model) || !freshContextTime(h.Seen, now) {
+		if json.Unmarshal([]byte(p.ContextWindowHint), &h) != nil || h.PID != p.AgentPID || h.Session != p.AgentSessionRef || h.Capacity <= 0 || h.UsageKey == "" || !modelIDPattern.MatchString(h.Model) || !validObservationTime(h.Seen, now) {
 			return nil
 		}
 		path, err := transcript.Path(p.AgentProvider, p.AgentSessionRef)
@@ -142,7 +140,7 @@ func readPaneContext(ctx context.Context, p tmux.PaneInfo, now time.Time) *paneC
 	case contextUnknown:
 		return nil
 	}
-	if sample.Used <= 0 || sample.Used > sample.Capacity || !freshContextTime(sample.Observed, now) {
+	if sample.Used <= 0 || sample.Used > sample.Capacity || !validObservationTime(sample.Observed, now) {
 		return nil
 	}
 	start := paneAgentStart(ctx, p.AgentPID, p.AgentProvider)

@@ -38,7 +38,7 @@ Check seat machine references, unique seat/ledger names, valid IANA zone, real c
 | `server`, `target` | tmux socket name on the named machine and pane selector within that server. Resolve to the full session identity before use. |
 | `auto_timeout`, `night` | Elapsed wait for an eligible default and effective policy outside working hours. Both are subject to the feature gates. |
 | `usage_priority_at`, `paid_cap_usd` | Usage percentage at which named priorities come first and total approved maximum spend in dollars. |
-| `results.branch`, `results.dir` | Intended publication ref and per-item artifact directory. Authorization is separate from these settings. |
+| `records_dir`, `results.branch`, `results.dir` | Choose a distinct private records directory per project. The results ref and per-item directory describe a publication destination needing separate authorization. |
 
 ## Example
 
@@ -53,7 +53,7 @@ workers:
   - {name: builder-a, machine: build-1, server: work, target: "=work:builder-a", agent: harness-a, model_family: family-a, role: builder, areas: [backend]}
   - {name: reviewer-a, machine: build-1, server: work, target: "=work:reviewer-a", agent: harness-b, model_family: family-b, role: reviewer, areas: [tests]}
 results: {branch: coordination, dir: results/}
-records_dir: ~/.local/state/hexokit/coordinator/records/
+records_dir: ~/.local/state/hexokit/coordinator/records/project-a/
 ledgers:
   - {file: DEFERRED.md, purpose: "track deferred gaps", fields: [item, reason], writer: lead, closes_when: "follow-up verified", retired: false}
 protected_branches: [main]

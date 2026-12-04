@@ -7,7 +7,7 @@
 
 ### Agent state
 
-**R1**. Readers MUST return a per-pane hint containing used tokens, effective capacity, source, observation time and agent-session identity only when the last measurement belongs to the current live process and session and is at most five minutes old. GIVEN a resumed session with an observation from the previous process, WHEN the current process has yet to produce a measurement, THEN its reading is unknown.
+**R1**. Readers MUST return a per-pane hint containing used tokens, effective capacity, source, observation time and agent-session identity only when the last measurement belongs to the current live process and session and still describes that context, including after an idle interval of any duration. GIVEN a resumed session with an observation from the previous process, WHEN the current process has yet to produce a measurement, THEN its reading is unknown.
 
 **R2**. The Codex reader MUST derive a per-request observation from a bounded read of the owning root rollout. GIVEN a new turn, model switch, rollback or compaction, WHEN only the previous request's usage is replayed, THEN the reading is unknown until a fresh usage event.
 
@@ -72,7 +72,7 @@
 
 | # | Grade | Decision | Rationale | Scores |
 |---|-------|----------|-----------|--------|
-| 1 | Confident | Use five minutes as the maximum sample age. | This permits short pauses between requests while expiring unattended readings. | S:70 R:90 A:80 D:80 |
+| 1 | Confident | Keep verified idle readings with the original observation time. | Age alone does not change the context. Invalidate on changes to the session, process or window. | S:70 R:90 A:80 D:80 |
 | 2 | Certain | Include readings by pane ID in optional status session metadata. | The existing per-session window count and result array must remain compatible. | S:95 R:95 A:95 D:95 |
 | 3 | Confident | Combine Claude's callback model and capacity with a timestamped matching assistant request. | Repainting a status line alone cannot date a model request. | S:80 R:90 A:80 D:80 |
 
