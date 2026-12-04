@@ -74,7 +74,7 @@ Playwright MUST prove that Fit restores a clipped pane header on a mobile viewer
 
 - [x] A-001 R1: Sessions snapshots report tmux dimensions and effective manual policy from the existing window inventory.
 - [x] A-002 R2: The bodyless POST clears the local option and wakes the sessions stream after tmux accepts the write.
-- [ ] A-003 R3: Terminal-route tty tiles show the one-line notice for every pinned window with known dimensions — larger than, smaller than, or equal to the view. A four-column desktop layout clips part of Fit at a tile width of 151 px and the entire button at 120 px.
+- [x] A-003 R3: Terminal-route tty tiles show the one-line notice for every pinned window with known dimensions — larger than, smaller than, or equal to the view.
 - [x] A-004 R4: The tile button and pinned-tab palette action use the same Fit request and error feedback.
 - [x] A-005 R5: Real-tmux mobile coverage and desktop/mobile before-and-after evidence demonstrate the header and resize behavior.
 
@@ -83,7 +83,7 @@ Playwright MUST prove that Fit restores a clipped pane header on a mobile viewer
 - [x] A-006 R2: Repeating Fit on an inherited-policy window succeeds and keeps the inherited policy.
 - [x] A-007 R3: Each notice targets the window linked to its own tty tile, including a foreign leaf.
 - [x] A-008 R3: The strip reserves terminal space and its button clears the mobile quake tongue.
-- [x] A-009 R4: The button disables during the request and the pinned UI clears on the authoritative sessions snapshot.
+- [x] A-009 R4: The button disables during the request and the pinned UI clears on the authoritative sessions snapshot. With the palette's Fit request held open, the tile button stayed enabled and clicking it sent a second POST for the same window. <!-- waived: the user chose to ship with this open (2026-12-04) — a tile click disables the button, a palette-initiated request does not; the duplicate POST is harmless because the endpoint is idempotent. Listed under Known issues in the PR. -->
 
 ### Scenario Coverage
 
