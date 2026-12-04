@@ -6,3 +6,4 @@
 {"cmd":"fab-fff","event":"command","ts":"2026-12-04T13:08:56Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-04T13:10:46Z"}
 {"cmd":"fab-continue","event":"command","ts":"2026-12-04T13:12:18Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-04T13:37:08Z"}
