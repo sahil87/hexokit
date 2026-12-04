@@ -93,3 +93,7 @@ Ops maintains a single-writer timeline in LEDGER.md with event ID, time, actor, 
 When a category recurs, lead proposes a ledger name, purpose, entry format, writer and closing rule. The owner decides. Register approved ledgers under `ledgers` in config, link them from handovers and report new entries. Close entries with reasons. Mark retired ledgers and retain their history. Each status uses one summary sentence, up to four bullets, a next paragraph and all autonomous decisions with undo. Label claims measured or expected.
 
 The slash command is a pointer placed by `rk agent setup`. The procedure, nine forms, YAML example and schema ship as versioned CLI/MCP topics. No coordination service, database or new message bus is required. Transport contracts come from the [MCP surface](mcp.md), [messaging](agent-messaging.md), [agent state](agent-state.md), [cron](cron.md) and [CLI layering](cli-layering.md).
+
+## Owner tab and metrics
+
+The existing web tile presents an explicitly approved snapshot beside the coordinator terminal. Lead or acting ops projects status, every open question with choices, recent decisions with undo and a dated metric window. Attribute distinct decisions, review rounds, committed session switches and measured transport time on tiers 2–4 to each lasting seat. Report unobserved coverage. Keep the serving directory separate from private data. Match phone answers to current questions through the direct owner session.

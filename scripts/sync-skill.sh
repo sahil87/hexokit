@@ -25,6 +25,7 @@ sync() {
 sync "docs/site/skill.md" "$DEST_DIR/skill.md"
 sync "docs/site/skill/change.md" "$DEST_DIR/change.md"
 sync "docs/site/skill/code.md" "$DEST_DIR/code.md"
+sync "docs/site/skill/coordinator-view.md" "$DEST_DIR/coordinator-view.md"
 sync "docs/site/skill/coordinator.md" "$DEST_DIR/coordinator.md"
 sync "docs/site/skill/coordinator-config.md" "$DEST_DIR/coordinator-config.md"
 sync "docs/site/skill/coordinator-templates.md" "$DEST_DIR/coordinator-templates.md"
