@@ -36,7 +36,7 @@ stage_metrics:
     ship: {started_at: "2026-12-04T14:08:08Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T14:09:40Z"}
 prs:
     - https://github.com/sahil87/hexokit/pull/1251
-base_branch: 261204-gaym-preset-editor-new-contract
+base_branch: main
 change_type_source: explicit
 true_impact:
     added: 1228
@@ -55,4 +55,4 @@ true_impact:
 summary: reads gig model lists from cache on open, adds an explicit refresh, and follows gig's built-in preset marker
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-04T14:09:40Z
+last_updated: 2026-12-04T15:39:01Z
