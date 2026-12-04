@@ -1,0 +1,19 @@
+{"action":"enter","driver":"fab-proceed","event":"stage-transition","stage":"intake","ts":"2026-12-04T18:56:59Z"}
+{"args":"App-wide overall zoom in the desktop app (change 1 of 2): persist one zoom level in prefs.json and apply it from the main process to every host view in every window, replacing Chromium's per-hostname zoom","cmd":"fab-proceed","event":"command","ts":"2026-12-04T18:56:59Z"}
+{"delta":"+3.6","event":"confidence","score":3.6,"trigger":"calc-score","ts":"2026-12-04T18:58:37Z"}
+{"delta":"+0.0","event":"confidence","score":3.6,"trigger":"calc-score","ts":"2026-12-04T18:59:43Z"}
+{"cmd":"fab-switch","event":"command","ts":"2026-12-04T19:00:07Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-04T19:00:54Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-04T19:01:43Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-sol","run":"404ad38b","rung":"pane","stage":"apply","ts":"2026-12-04T19:02:17Z"}
+{"action":"end","cli":"codex","duration_s":5,"effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-sol","run":"404ad38b","rung":"pane","stage":"apply","state":"orphaned","ts":"2026-12-04T19:02:22Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"restart","model":"gpt-6.2-sol","run":"3cbb802f","rung":"pane","stage":"apply","ts":"2026-12-04T19:03:05Z"}
+{"action":"end","cli":"codex","duration_s":258,"effort":"xhigh","event":"dispatch","kind":"restart","model":"gpt-6.2-sol","run":"3cbb802f","rung":"pane","stage":"apply","state":"orphaned","ts":"2026-12-04T19:07:23Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"restart","model":"gpt-6.2-sol","run":"0f433ce1","rung":"pane","stage":"apply","ts":"2026-12-04T19:07:31Z"}
+{"action":"end","cli":"codex","duration_s":64,"effort":"xhigh","event":"dispatch","kind":"restart","model":"gpt-6.2-sol","run":"0f433ce1","rung":"pane","stage":"apply","state":"orphaned","ts":"2026-12-04T19:08:35Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"restart","model":"gpt-6.2-sol","run":"3983cb10","rung":"pane","stage":"apply","ts":"2026-12-04T19:08:49Z"}
+{"action":"end","cli":"codex","duration_s":171,"effort":"xhigh","event":"dispatch","kind":"restart","model":"gpt-6.2-sol","run":"3983cb10","rung":"pane","stage":"apply","state":"orphaned","ts":"2026-12-04T19:11:40Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"restart","model":"gpt-6.2-sol","run":"6584c59a","rung":"pane","stage":"apply","ts":"2026-12-04T19:13:25Z"}
+{"cmd":"fab-continue","event":"command","ts":"2026-12-04T19:14:54Z"}
+{"action":"end","cli":"codex","duration_s":1325,"effort":"xhigh","event":"dispatch","kind":"restart","model":"gpt-6.2-sol","run":"6584c59a","rung":"pane","stage":"apply","state":"done","ts":"2026-12-04T19:35:30Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-04T19:36:15Z"}

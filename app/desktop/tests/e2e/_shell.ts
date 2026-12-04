@@ -209,13 +209,31 @@ export async function findPage(
   }
 }
 
-/** The host view's Page by origin (e2e-a `localhost`, e2e-b `127.0.0.1`). */
+/** The host view's Page by origin (e2e-a `127.0.0.1`, e2e-b `localhost`). */
 export function pageByOrigin(
   app: ElectronApplication,
   origin: string,
   timeoutMs: number,
 ): Promise<Page> {
   return findPage(app, (url) => url.startsWith(`${origin}/`), timeoutMs);
+}
+
+export type ViewZoomItem = "Zoom In" | "Zoom Out" | "Actual Size";
+
+export function clickViewZoom(app: ElectronApplication, item: ViewZoomItem): Promise<void> {
+  return app.evaluate(({ Menu }, label) => {
+    const zoom = Menu.getApplicationMenu()?.items
+      .find((entry) => entry.label === "View")?.submenu?.items
+      .find((entry) => entry.label === label);
+    if (!zoom) throw new Error(`missing View menu item: ${label}`);
+    zoom.click();
+  }, item);
+}
+
+export function viewZoomLevel(app: ElectronApplication, page: Page): Promise<number | undefined> {
+  return app.evaluate(({ webContents }, url) =>
+    webContents.getAllWebContents().find((contents) => contents.getURL() === url)?.getZoomLevel(),
+  page.url());
 }
 
 /** One contentView child, read through Electron's own objects. `id`/`url`

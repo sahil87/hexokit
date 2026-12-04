@@ -165,7 +165,7 @@ import {
   ViewsState,
   watchesHostLoad,
 } from "./views";
-import { loadPrefs, setPref } from "./prefs";
+import { DEFAULT_ZOOM_LEVEL, loadPrefs, setPref, setZoomLevelPref } from "./prefs";
 import {
   addWebView,
   adoptParkedWebView,
@@ -294,6 +294,7 @@ const windowCreationOrder: number[] = [];
 /** Per-(window, host) view registry — pure logic in ./views, handles are
  *  WebContentsViews. */
 let views: ViewsState<WebContentsView> = emptyViews();
+let appZoomLevel = DEFAULT_ZOOM_LEVEL;
 
 /** Composite key for the per-(window, host) in-memory flag maps. */
 function viewKey(windowId: number, hostId: string): string {
@@ -1194,6 +1195,8 @@ function createHostView(win: BrowserWindow, hostId: string): WebContentsView {
   // A did-navigate commit is also the ONE success signal that clears the
   // load-failure flag (it never fires for Chromium's error page).
   contents.on("did-navigate", (_event, url) => {
+    // A new main document picks up Chromium's hostname zoom on commit.
+    contents.setZoomLevel(appZoomLevel);
     disarmLoadWatchdog(); // committed: the server answered
     settleLoad();
     fallbackCssKey = null;
@@ -1630,16 +1633,32 @@ function isGuestHostAttached(entry: WebViewEntry<WebContentsView>): boolean {
   return activeHostForWindow(views, entry.windowId) === entry.hostId;
 }
 
-/** Chromium shares zoom across pages in a session. Read each attached
- *  host's factor after the menu action, even in an unfocused window. */
-function reapplyGuestBoundsAfterZoom(changed: WebContents): void {
-  if (!findViewByWebContentsId(views, changed.id)) return;
+/** Update visible guest bounds before their host renderers can report a new CSS layout. */
+function reapplyGuestBoundsAfterZoom(): void {
   for (const guest of webViews.entries) {
     if (!guest.visible || !isGuestHostAttached(guest)) continue;
     const host = webContents.fromId(guest.hostContentsId);
-    if (!host || host.isDestroyed() || host.session !== changed.session) continue;
+    if (!host || host.isDestroyed()) continue;
     guest.handle.setBounds(guestBoundsInDip(guest.bounds, host.getZoomFactor()));
   }
+}
+
+function changeAppZoom(change: number | "reset"): void {
+  const requested = change === "reset" ? DEFAULT_ZOOM_LEVEL : appZoomLevel + change;
+  try {
+    appZoomLevel = setZoomLevelPref(userDataDir(), requested).view.zoomLevel;
+  } catch (error) {
+    console.error("could not save desktop zoom", error);
+    return;
+  }
+  for (const { handle } of views.entries) {
+    const contents = handle.webContents;
+    if (!contents.isDestroyed()) contents.setZoomLevel(appZoomLevel);
+  }
+  for (const win of windows.values()) {
+    if (!win.isDestroyed()) win.webContents.setZoomLevel(appZoomLevel);
+  }
+  reapplyGuestBoundsAfterZoom();
 }
 
 /**
@@ -1753,7 +1772,7 @@ function rebuildMenu(): void {
     })),
   ).map((item) => ({ windowId: item.windowId, title: item.label, focused: item.focused }));
   const callbacks: MenuCallbacks = {
-    onZoomChanged: reapplyGuestBoundsAfterZoom,
+    onZoom: changeAppZoom,
     onSwitchHost: (id) => {
       const win = focusedWindow();
       if (win) switchToHost(win, id);
@@ -3580,6 +3599,7 @@ function createWindow(bounds: WindowBounds | null): BrowserWindow {
     webPreferences: hostWebPreferences(),
   });
   const windowId = win.id;
+  win.webContents.on("did-navigate", () => win.webContents.setZoomLevel(appZoomLevel));
   // The window's own webContents only ever shows the welcome page (its
   // theme/strip needs are static) — the per-view wiring lives in
   // createHostView. Views do not auto-resize with the window, so every size
@@ -3794,6 +3814,8 @@ void app.whenReady().then(() => {
   if (!failed && retireLegacyUserData(userDataDir(), legacyUserDataDir).removed) {
     console.log(`removed legacy userData dir: ${legacyUserDataDir}`);
   }
+
+  appZoomLevel = loadPrefs(userDataDir()).view.zoomLevel;
 
   session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
     callback(ALLOWED_PERMISSIONS.has(permission));

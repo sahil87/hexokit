@@ -5,10 +5,14 @@
 # demo lane's --before temp worktree: a lockfile-faithful, offline-first
 # install (the temp tree always lacks node_modules, and a base too old for
 # the current pnpm fails as a before failure, not a corrupt store write).
+# `test` adds the unit suite after a successful compile.
 set -euo pipefail
-dir="${1:?usage: compile-desktop.sh <app-desktop-dir> [frozen]}"
+dir="${1:?usage: compile-desktop.sh <app-desktop-dir> [frozen|test]}"
 if [[ "${2:-}" == "frozen" ]]; then
   ( cd "$dir" && pnpm install --frozen-lockfile --prefer-offline && pnpm run compile )
 else
   ( cd "$dir" && { [ -d node_modules ] || pnpm install; } && pnpm run compile )
+fi
+if [[ "${2:-}" == "test" ]]; then
+  ( cd "$dir" && pnpm test )
 fi

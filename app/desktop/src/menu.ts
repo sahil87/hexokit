@@ -113,13 +113,14 @@ import {
 import { hostCycleMenuItems, type CycleDirection } from "./host-cycle";
 import { HostEntry } from "./hosts";
 import { daemonMenuModel, type DaemonMenuInfo } from "./local-daemon";
+import { ZOOM_LEVEL_STEP } from "./prefs";
 import { updateMenuItems, type UpdateMenuInfo } from "./update-check";
 
 export type { DaemonMenuInfo } from "./local-daemon";
 export type { UpdateMenuInfo } from "./update-check";
 
 export interface MenuCallbacks {
-  onZoomChanged: (contents: WebContents) => void;
+  onZoom: (change: number | "reset") => void;
   onSwitchHost: (id: string) => void;
   onAddHost: () => void;
   onRemoveHost: (id: string) => void;
@@ -157,7 +158,7 @@ const isMac = process.platform === "darwin";
 const separator: MenuItemConstructorOptions = { type: "separator" };
 
 /**
- * The webContents the View items act on. Host pages render in per-host
+ * The webContents Reload and DevTools act on. Host pages render in per-host
  * WebContentsViews (see main.ts § Host views), so the focused window's OWN
  * webContents is the hidden welcome/blank underlay whenever a host is
  * showing — the truly focused webContents (the attached view, focused by the
@@ -169,13 +170,6 @@ function focusedWebContents(): WebContents | undefined {
     webContents.getFocusedWebContents() ??
     BrowserWindow.getFocusedWindow()?.webContents
   );
-}
-
-function zoomFocused(callbacks: MenuCallbacks, change: number | "reset"): void {
-  const contents = focusedWebContents();
-  if (!contents) return;
-  contents.setZoomLevel(change === "reset" ? 0 : contents.getZoomLevel() + change);
-  callbacks.onZoomChanged(contents);
 }
 
 /**
@@ -297,10 +291,10 @@ function viewMenu(callbacks: MenuCallbacks): MenuItemConstructorOptions {
         {
           label: "Actual Size",
           accelerator: "CmdOrCtrl+0", // ⌘0
-          click: () => zoomFocused(callbacks, "reset"),
+          click: () => callbacks.onZoom("reset"),
         },
-        { label: "Zoom In", accelerator: "CmdOrCtrl+Plus", click: () => zoomFocused(callbacks, 0.5) }, // ⌘+
-        { label: "Zoom Out", accelerator: "CmdOrCtrl+-", click: () => zoomFocused(callbacks, -0.5) }, // ⌘−
+        { label: "Zoom In", accelerator: "CmdOrCtrl+Plus", click: () => callbacks.onZoom(ZOOM_LEVEL_STEP) }, // ⌘+
+        { label: "Zoom Out", accelerator: "CmdOrCtrl+-", click: () => callbacks.onZoom(-ZOOM_LEVEL_STEP) }, // ⌘−
         { type: "separator" },
         { role: "togglefullscreen" }, // ⌃⌘F
       ],
@@ -325,9 +319,9 @@ function viewMenu(callbacks: MenuCallbacks): MenuItemConstructorOptions {
         click: () => focusedWebContents()?.toggleDevTools(),
       },
       { type: "separator" },
-      { label: "Actual Size", click: () => zoomFocused(callbacks, "reset") },
-      { label: "Zoom In", click: () => zoomFocused(callbacks, 0.5) },
-      { label: "Zoom Out", click: () => zoomFocused(callbacks, -0.5) },
+      { label: "Actual Size", click: () => callbacks.onZoom("reset") },
+      { label: "Zoom In", click: () => callbacks.onZoom(ZOOM_LEVEL_STEP) },
+      { label: "Zoom Out", click: () => callbacks.onZoom(-ZOOM_LEVEL_STEP) },
       { type: "separator" },
       { role: "togglefullscreen" }, // F11
     ],
