@@ -107,7 +107,7 @@ func readInventoryServer(ctx context.Context, server string, now int64) muxInven
 	if facts != nil {
 		r.Sessions = facts
 	}
-	rows, err := collectMuxPanesWith(ctx, server, now, muxInventoryWindowsFn)
+	rows, err := collectMuxPanesWith(ctx, server, time.Unix(now, 0), muxInventoryWindowsFn, false)
 	r.PaneCount = len(rows)
 	for _, p := range rows {
 		if muxInventoryAgentsOnlyFlag && !inventoryAgentPane(p) {

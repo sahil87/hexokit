@@ -18,8 +18,9 @@ var statusJSON bool
 // versionless contract for callers: session name plus its window count. New
 // fields, if ever added, are added as optional so consumers never break.
 type statusSession struct {
-	Name    string `json:"name"`
-	Windows int    `json:"windows"`
+	Name         string                       `json:"name"`
+	Windows      int                          `json:"windows"`
+	ContextUsage map[string]*paneContextUsage `json:"context_usage,omitempty"`
 }
 
 var statusCmd = &cobra.Command{
@@ -62,13 +63,25 @@ var statusCmd = &cobra.Command{
 // a stderr error — a machine consumer must never receive a partial document it
 // would parse as complete.
 func writeSessionStatusJSON(ctx context.Context, cmd *cobra.Command, server string, sessions []tmux.SessionInfo) error {
+	now := muxPanesNowFn()
 	out := make([]statusSession, 0, len(sessions))
 	for _, s := range sessions {
-		windows, err := tmux.ListWindows(ctx, s.Name, server)
+		windows, err := muxPanesWindowsFn(ctx, s.Name, server)
 		if err != nil {
 			return fmt.Errorf("listing windows for session %q: %w", s.Name, err)
 		}
-		out = append(out, statusSession{Name: s.Name, Windows: len(windows)})
+		entry := statusSession{Name: s.Name, Windows: len(windows)}
+		for _, w := range windows {
+			for _, p := range w.Panes {
+				if usage := currentPaneContext(ctx, p, now); usage != nil {
+					if entry.ContextUsage == nil {
+						entry.ContextUsage = make(map[string]*paneContextUsage)
+					}
+					entry.ContextUsage[p.PaneID] = usage
+				}
+			}
+		}
+		out = append(out, entry)
 	}
 
 	if err := newSink(cmd).Envelope(out, nil); err != nil {
@@ -78,5 +91,5 @@ func writeSessionStatusJSON(ctx context.Context, cmd *cobra.Command, server stri
 }
 
 func init() {
-	statusCmd.Flags().BoolVar(&statusJSON, "json", false, "Emit the session summary as JSON to stdout, wrapped in the {\"ok\",\"result\"} envelope")
+	statusCmd.Flags().BoolVar(&statusJSON, "json", false, "Emit the session summary as JSON in the {\"ok\",\"result\"} envelope, with context_usage keyed by pane ID when available")
 }

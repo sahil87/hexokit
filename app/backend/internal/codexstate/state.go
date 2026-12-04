@@ -202,6 +202,10 @@ func codexTranscriptOwner(head []byte, sessionID string) (valid, reject bool) {
 	if !complete {
 		return false, false
 	}
+	return codexRecordOwner(line, sessionID)
+}
+
+func codexRecordOwner(line []byte, sessionID string) (valid, reject bool) {
 	var meta struct {
 		Type    string `json:"type"`
 		Payload struct {

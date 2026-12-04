@@ -58,6 +58,54 @@ pid — is wholly unknown; readers never partially trust it.
 
 ---
 
+## Current context usage
+
+`rk mux panes --json` may include a `context_usage` object on a pane. In
+`rk status --json` a session's optional `context_usage` map uses pane IDs as
+keys and the same object as its value. Existing lifecycle state and window
+counts retain their meanings.
+
+| Field | Meaning |
+|---|---|
+| `used_tokens` | Tokens in the latest measured model context |
+| `capacity_tokens` | Effective model window in tokens, reported by the harness |
+| `basis` | `codex_last_request` or `claude_current_input` |
+| `observed_at` | UTC RFC 3339 timestamp of the measured request |
+| `agent_session` | Provider-prefixed pane session identity |
+
+A measurement is a handover hint. Readers omit it for an unknown session,
+missing or dead agent PID, a request predating the current process, an age over
+five minutes, a future timestamp, invalid counts, or an unsupported source.
+A compaction, model switch or session replacement invalidates the old reading.
+An explicit handover remains available at any usage.
+
+- **Codex** uses the reconciled session's root rollout. The last request's
+  `last_token_usage.total_tokens` and `model_context_window` describe one
+  window. The cumulative counter only detects a repeated usage event, which
+  cannot renew the original observation. A new turn or compaction requires
+  fresh usage. Truncated or ambiguous data yields unknown.
+- **Claude Code** supplies the effective model and `context_window_size` on
+  [status-line stdin](https://code.claude.com/docs/en/statusline). To opt in,
+  run `rk agent setup` for lifecycle hooks and pass the status-line JSON to
+  `rk agent hook context --agent claude` from the owner's status-line command.
+  The hook emits no output. For an existing Bash renderer that already reads
+  stdin into `payload`, add the following line after that read and leave the
+  render code in place:
+
+  ```bash
+  printf '%s' "$payload" | rk agent hook context --agent claude 2>/dev/null || true
+  ```
+
+  Only the effective model, capacity, callback time and ownership are kept in
+  the ephemeral `@rk_pane_context_window` pane option. A null or empty current
+  usage clears the hint. Readers derive input, cache-read and cache-creation
+  tokens from the latest matching primary assistant response, using its own
+  timestamp. A repaint cannot extend the lifetime of that response.
+- Other harnesses and Claude sessions without this opt-in have unknown usage.
+  No transcript content is returned, logged or copied to another store.
+
+---
+
 ## Writer Rules
 
 Hook commands that write the option MUST:

@@ -1,0 +1,9 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-04T22:13:46Z"}
+{"args":"Expose current context occupancy through agent state in mux panes and status.","cmd":"fab-new","event":"command","ts":"2026-12-04T22:13:47Z"}
+{"delta":"+4.9","event":"confidence","score":4.9,"trigger":"calc-score","ts":"2026-12-04T22:14:06Z"}
+{"cmd":"fab-ff","event":"command","ts":"2026-12-04T22:14:06Z"}
+{"action":"enter","driver":"fab-ff","event":"stage-transition","stage":"apply","ts":"2026-12-04T22:14:06Z"}
+{"cmd":"fab-continue","event":"command","ts":"2026-12-04T22:14:34Z"}
+{"action":"start","event":"dispatch","kind":"fresh","run":"4e74b3e2","rung":"native","stage":"apply","ts":"2026-12-04T22:14:43Z"}
+{"action":"end","duration_s":373,"event":"dispatch","kind":"fresh","run":"4e74b3e2","rung":"native","stage":"apply","state":"done","ts":"2026-12-04T22:20:56Z"}
+{"action":"enter","driver":"fab-ff","event":"stage-transition","stage":"review","ts":"2026-12-04T22:20:56Z"}
