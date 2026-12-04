@@ -38,15 +38,17 @@ test.describe("settings-agents-gig demo", () => {
    *    and a workspace, group and tab bound to them; load `/default/1`.
    * 2. Open Settings → Agents; open `night-shift`; `beat()`.
    * 3. Pick effort `high` on the review row; `beat()`.
-   * 4. Make gig refuse the next write, pick `xhigh`; assert the message shows
-   *    inline on that row; `beat()`.
-   * 5. Click Rename; assert the form names the bindings; rename to
+   * 4. Change Extends and show the refusal naming review effort.
+   * 5. Set quick CLI to kimi and show how the effort cell renders.
+   * 6. Click Rename; assert the form names the bindings; rename to
    *    `late-shift`; `beat()`.
-   * 6. Open `scratch`, click Delete; assert the confirm names the bindings;
+   * 7. Open `scratch`, click Delete; assert the confirm names the bindings;
    *    confirm; assert `scratch` is gone; `beat()`.
    */
   test("editing a role, a refused write, then rename and delete with bindings", async ({ page }) => {
+    const before = process.env.DEMO_VARIANT === "before";
     const gig = await stubGig(page, {
+      legacyWriteReply: before,
       machineDefault: "claude",
       userPresets: {
         "night-shift": { description: "Overnight", extends: "claude", roles: { review: { cli: "codex" } } },
@@ -98,11 +100,21 @@ test.describe("settings-agents-gig demo", () => {
     expect(gig.ops.at(-1)?.path).toBe("presets/put");
     await beat(page, 1_500);
 
-    gig.refuseNext(REFUSAL);
-    await effort.selectOption("xhigh");
-    await expect(page.getByTestId("role-row-review").getByRole("alert")).toHaveText(REFUSAL);
+    gig.refuseNextWrite(REFUSAL, "roles.review.effort");
+    await editor.getByLabel("Extends").selectOption("claude-codex");
+    const refusal = (before ? editor : page.getByTestId("role-row-review")).getByRole("alert");
+    await expect(refusal).toHaveText(REFUSAL);
+    await refusal.scrollIntoViewIfNeeded();
     await expect(effort).toHaveValue("high");
     await beat(page, 2_000);
+
+    await editor.getByLabel("quick CLI").selectOption("kimi");
+    const quick = page.getByTestId("role-row-quick");
+    const noEffort = before ? quick.getByLabel("quick effort") : quick.getByLabel("this CLI takes no effort setting");
+    if (before) await expect(noEffort).toBeDisabled();
+    await expect(noEffort).toBeVisible();
+    await noEffort.scrollIntoViewIfNeeded();
+    await beat(page, 1_500);
 
     await editor.getByRole("button", { name: "Rename" }).click();
     const form = page.getByTestId("preset-name-form");

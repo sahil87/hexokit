@@ -229,17 +229,17 @@ test.describe("Settings dialog — Agents tab", () => {
 
   /**
    * Proves: the model list offers the effective CLI's models as `label · id`,
-   * picking one writes it, and the effort options then narrow to that model's
-   * own efforts.
+   * picking one writes it, and the effort options include that model's
+   * additional efforts.
    *
    * Steps:
    * 1. Stub gig with `mine`; open Agents and select `mine`.
    * 2. Assert the review model list offers gpt-5.6-sol and gpt-5.6-luna as
    *    `label · id` and a Custom… entry.
    * 3. Pick gpt-5.6-luna; assert the put carries review.model.
-   * 4. Assert the effort select now offers only luna's efforts.
+   * 4. Assert the effort select adds luna's ultra to the CLI's efforts.
    */
-  test("a model pick writes and narrows the effort options to that model", async ({ page }) => {
+  test("a model pick writes and adds the model's efforts", async ({ page }) => {
     const gig = await stubGig(page, { userPresets: { mine: MINE } });
     await stubFabConfig(page);
     await openAgentsTab(page);
@@ -252,18 +252,18 @@ test.describe("Settings dialog — Agents tab", () => {
     await expect.poll(() => gig.ops.length).toBe(1);
     const sent = gig.ops[0].body.preset as StubGigPreset;
     expect(sent.roles?.review).toEqual({ cli: "codex", model: "gpt-5.6-luna" });
-    await expect(editor(page).getByLabel("review effort").locator("option")).toHaveText(["↳ xhigh", "low", "medium"]);
+    await expect(editor(page).getByLabel("review effort").locator("option")).toHaveText(["↳ xhigh", "low", "medium", "high", "xhigh", "ultra"]);
   });
 
   /**
-   * Proves: a CLI that lists no efforts disables the role's effort select.
+   * Proves: a CLI that lists no efforts shows a placeholder for the role.
    *
    * Steps:
    * 1. Stub gig with `mine`; open Agents and select `mine`.
    * 2. Set the worker CLI to kimi.
-   * 3. Assert the worker effort select is disabled and explains why.
+   * 3. Assert the worker's effort cell has the placeholder and no select.
    */
-  test("a CLI without efforts disables the effort select", async ({ page }) => {
+  test("a CLI without efforts has no effort select", async ({ page }) => {
     const gig = await stubGig(page, { userPresets: { mine: MINE } });
     await stubFabConfig(page);
     await openAgentsTab(page);
@@ -271,11 +271,9 @@ test.describe("Settings dialog — Agents tab", () => {
 
     await editor(page).getByLabel("worker CLI").selectOption("kimi");
     await expect.poll(() => gig.ops.length).toBe(1);
-    const effort = editor(page).getByLabel("worker effort");
-    await expect(effort).toBeDisabled();
-    await expect(
-      editor(page).getByTitle("this CLI takes no effort setting").or(editor(page).getByText("this CLI takes no effort setting")).first(),
-    ).toBeAttached();
+    const worker = page.getByTestId("role-row-worker");
+    await expect(worker.getByLabel("this CLI takes no effort setting")).toBeVisible();
+    await expect(worker.getByRole("combobox", { name: "worker effort" })).toHaveCount(0);
   });
 
   /**
@@ -316,19 +314,19 @@ test.describe("Settings dialog — Agents tab", () => {
   });
 
   /**
-   * Proves: a write gig refuses shows gig's message verbatim inline in the
-   * editor, changes nothing in gig, and the panel re-reads gig afterwards.
+   * Proves: a refusal of an Extends change appears at the review effort cell
+   * gig names. The editor keeps its values while the panel refreshes the list.
    *
    * Steps:
    * 1. Stub gig with `mine`; count `GET /api/gig/presets` requests; open
    *    Agents and select `mine`.
    * 2. Arm the stub to refuse the next write with gig's unsupported-effort
-   *    message; pick the review effort `high`.
-   * 3. Assert the editor shows the message in an alert, the stored preset is
-   *    unchanged and the effort select is back to unset.
+   *    message and field; change Extends.
+   * 3. Assert the review effort cell contains the only alert, the stored
+   *    preset is unchanged, and Extends and review effort keep their values.
    * 4. Assert the list was read again after the refusal.
    */
-  test("a refused write shows gig's message inline and re-reads", async ({ page }) => {
+  test("a refusal appears on the named field and refreshes the list", async ({ page }) => {
     const gig = await stubGig(page, { userPresets: { mine: MINE } });
     await stubFabConfig(page);
     let reads = 0;
@@ -341,10 +339,16 @@ test.describe("Settings dialog — Agents tab", () => {
     const before = reads;
 
     const message = 'roles.review.effort: CLI "codex" does not offer effort "bogus" (offers: low, medium, high, xhigh)';
-    gig.refuseNext(message);
-    await editor(page).getByLabel("review effort").selectOption("high");
+    gig.refuseNextWrite(message, "roles.review.effort");
+    const parent = editor(page).getByLabel("Extends");
+    await parent.selectOption("claude-codex");
 
-    await expect(editor(page).getByRole("alert")).toHaveText(message);
+    const reviewEffort = page.getByTestId("role-row-review").getByRole("cell").filter({
+      has: page.getByRole("combobox", { name: "review effort" }),
+    });
+    await expect(reviewEffort.getByRole("alert")).toHaveText(message);
+    await expect(editor(page).getByRole("alert")).toHaveCount(1);
+    await expect(parent).toHaveValue("claude");
     expect(gig.userPreset("mine")).toEqual(MINE);
     await expect(editor(page).getByLabel("review effort")).toHaveValue("");
     await expect.poll(() => reads).toBeGreaterThan(before);

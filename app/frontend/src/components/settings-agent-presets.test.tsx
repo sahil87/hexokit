@@ -21,12 +21,14 @@ import {
   SOLO_ROW,
   fabDoc,
   gigDoc,
+  gigWrite,
 } from "@/test-utils/gig-fixtures";
 import { SettingsAgentsPanel } from "./settings-agents-panel";
 
 // The panel reaches the daemon only through these functions; mocking them keeps
 // every test off the network, off the real ~/.config/gig and off ~/.fab-kit.
-vi.mock("@/api/client", () => ({
+vi.mock("@/api/client", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/api/client")>(),
   getGigPresets: vi.fn(),
   showGigPreset: vi.fn(),
   getGigModels: vi.fn(),
@@ -39,6 +41,7 @@ vi.mock("@/api/client", () => ({
   postFabConfig: vi.fn(),
 }));
 import {
+  ApiError,
   deleteGigPreset,
   duplicateGigPreset,
   getFabConfig,
@@ -115,6 +118,9 @@ beforeEach(() => {
     vi.mocked(fn).mockReset();
   }
   defineShow();
+  vi.mocked(putGigPreset).mockImplementation(async (name, body) =>
+    gigWrite({}, { ...DEFINITIONS[name], description: body.description, extends: body.extends, roles: body.roles ?? {} }),
+  );
   vi.mocked(getGigModels).mockResolvedValue(GIG_MODELS);
   vi.mocked(getFabConfig).mockResolvedValue(fabDoc());
   resetPresetsIntent();
@@ -168,7 +174,7 @@ describe("preset list", () => {
     await renderPanel();
     choosePreset("night-shift");
     expect(within(editor()).getByText("night-shift")).toBeInTheDocument();
-    expect(within(editor()).getByText("yours")).toBeInTheDocument();
+    expect(await within(editor()).findByText("yours")).toBeInTheDocument();
     expect(option("night-shift")).toHaveAttribute("aria-selected", "true");
     await waitFor(() => expect(showGigPreset).toHaveBeenCalledWith("night-shift"));
   });
@@ -191,6 +197,7 @@ describe("preset list", () => {
     choosePreset("claude");
     expect(screen.queryByTestId("preset-name-form")).not.toBeInTheDocument();
     choosePreset("night-shift");
+    await editorReady();
     fireEvent.click(within(editor()).getByRole("button", { name: "Delete" }));
     expect(screen.getByRole("alertdialog", { name: "Delete preset" })).toBeInTheDocument();
     choosePreset("claude");
@@ -213,6 +220,24 @@ describe("editor — shipped and yours", () => {
     expect(within(ed).getByRole("button", { name: "Rename" })).toBeDisabled();
     expect(within(ed).getByRole("button", { name: "Delete" })).toBeDisabled();
     expect(within(ed).getByRole("button", { name: "Duplicate" })).toBeEnabled();
+  });
+
+  it("locks writes while a definition loads and honors a read-only user document", async () => {
+    let resolveDefinition: (def: GigPresetDefinition) => void = () => {};
+    vi.mocked(showGigPreset).mockImplementation((name) =>
+      name === "night-shift" ? new Promise((resolve) => { resolveDefinition = resolve; }) : Promise.resolve(DEFINITIONS[name]),
+    );
+    await renderPanel();
+    choosePreset("night-shift");
+    const rename = within(editor()).getByRole("button", { name: "Rename" });
+    const remove = within(editor()).getByRole("button", { name: "Delete" });
+    expect(rename).toBeDisabled();
+    expect(remove).toBeDisabled();
+    expect(control("Extends")).toBeDisabled();
+    await act(async () => resolveDefinition({ ...DEFINITIONS["night-shift"], editable: false }));
+    expect(rename).toBeDisabled();
+    expect(remove).toBeDisabled();
+    for (const select of within(editor()).getAllByRole("combobox")) expect(select).toBeDisabled();
   });
 
   it("renders your preset editable with its own values and the save-as-you-go note", async () => {
@@ -263,7 +288,7 @@ describe("editor — roles", () => {
     expect(rows.map((r) => within(r).getAllByRole("cell")[0].textContent)).toEqual(["session", "worker", "review", "quick", "triage"]);
   });
 
-  it("shows what applies dimmed with ↳ for an unset field, from gig who", async () => {
+  it("shows what applies dimmed with ↳ for an unset field", async () => {
     await renderPanel();
     choosePreset("night-shift");
     await editorReady();
@@ -276,11 +301,11 @@ describe("editor — roles", () => {
     expect(optionTexts(review.getByLabelText("review model") as HTMLElement)[0]).toBe("↳ inherit (gpt-5.6-sol)");
   });
 
-  it("asks gig who for the preset on screen only: show is read when the editor opens", async () => {
+  it("reads the definition once when the editor opens", async () => {
     await renderPanel();
     await editorReady();
     expect(showGigPreset).toHaveBeenCalledWith("claude");
-    expect(showGigPreset).not.toHaveBeenCalledWith("night-shift");
+    expect(showGigPreset).toHaveBeenCalledTimes(1);
   });
 
   it("offers the CLIs gig lists, and the model list of the row's effective CLI as `label · id`", async () => {
@@ -317,27 +342,45 @@ describe("editor — roles", () => {
     expect(control("review model")).toHaveValue("old-model");
   });
 
-  it("effort options are the selected model's efforts, else the CLI's", async () => {
-    defineShow({
-      "night-shift": { ...DEFINITIONS["night-shift"], roles: { review: { cli: "codex", model: "gpt-5.6-sol" }, quick: { cli: "claude" } } },
-    });
+  it("offers model-specific efforts from gig even when the model is inherited", async () => {
     await renderPanel();
     choosePreset("night-shift");
     await editorReady();
-    expect(optionTexts(control("review effort")).slice(1)).toEqual(["high", "xhigh"]);
-    expect(optionTexts(control("quick effort")).slice(1)).toEqual(["low", "medium", "high", "xhigh"]);
+    expect(control("review model")).toHaveValue("");
+    expect(optionTexts(control("review effort")).slice(1)).toEqual(["low", "medium", "high", "xhigh", "ultra"]);
   });
 
-  it("disables effort with a reason for a CLI that lists no efforts", async () => {
+  it("renders no effort select for a CLI without efforts", async () => {
+    const def = DEFINITIONS["night-shift"];
     defineShow({
-      "night-shift": { ...DEFINITIONS["night-shift"], roles: { quick: { cli: "kimi" } } },
+      "night-shift": { ...def, roles: { quick: { cli: "kimi" } }, options: { ...def.options, quick: { efforts: [] } } },
     });
     await renderPanel();
     choosePreset("night-shift");
     await editorReady();
-    expect(control("quick effort")).toBeDisabled();
-    expect(control("quick effort")).toHaveAttribute("title", "this CLI takes no effort setting");
+    const row = within(screen.getByTestId("role-row-quick"));
+    expect(row.queryByRole("combobox", { name: "quick effort" })).not.toBeInTheDocument();
+    expect(row.getByLabelText("this CLI takes no effort setting")).toHaveAttribute("title", "this CLI takes no effort setting");
     expect(control("review effort")).toBeEnabled();
+  });
+
+  it("keeps a saved effort clearable and leaves unresolved roles unlocked", async () => {
+    const def = DEFINITIONS["night-shift"];
+    defineShow({
+      "night-shift": {
+        ...def,
+        roles: { quick: { cli: "kimi", effort: "old" } },
+        options: { quick: { efforts: [] } },
+      },
+    });
+    await renderPanel();
+    choosePreset("night-shift");
+    await editorReady();
+    expect(control("quick effort")).toHaveValue("old");
+    expect(control("quick effort")).toBeEnabled();
+    expect(optionTexts(control("quick effort"))).toHaveLength(2);
+    expect(control("triage effort")).toBeEnabled();
+    expect(optionTexts(control("triage effort"))).toHaveLength(1);
   });
 });
 
@@ -349,7 +392,6 @@ describe("editor — every change is one whole-preset put", () => {
   };
 
   it("an effort pick sends the whole preset with just that field changed, and posts nothing to fab", async () => {
-    vi.mocked(putGigPreset).mockResolvedValue(gigDoc());
     await renderPanel();
     choosePreset("night-shift");
     await editorReady();
@@ -364,7 +406,6 @@ describe("editor — every change is one whole-preset put", () => {
   });
 
   it("a CLI pick on an unset role adds that role to the body", async () => {
-    vi.mocked(putGigPreset).mockResolvedValue(gigDoc());
     await renderPanel();
     choosePreset("night-shift");
     await editorReady();
@@ -375,7 +416,6 @@ describe("editor — every change is one whole-preset put", () => {
   });
 
   it("a model pick commits the model's id, not its display text", async () => {
-    vi.mocked(putGigPreset).mockResolvedValue(gigDoc());
     await renderPanel();
     choosePreset("night-shift");
     await editorReady();
@@ -389,7 +429,6 @@ describe("editor — every change is one whole-preset put", () => {
   });
 
   it("Custom… swaps to a text input that commits on Enter as the model", async () => {
-    vi.mocked(putGigPreset).mockResolvedValue(gigDoc());
     await renderPanel();
     choosePreset("night-shift");
     await editorReady();
@@ -409,7 +448,6 @@ describe("editor — every change is one whole-preset put", () => {
   });
 
   it("choosing inherit on a set field removes just that field", async () => {
-    vi.mocked(putGigPreset).mockResolvedValue(gigDoc());
     await renderPanel();
     choosePreset("night-shift");
     await editorReady();
@@ -423,7 +461,6 @@ describe("editor — every change is one whole-preset put", () => {
   });
 
   it("the row reset appears only for a row with its own values and drops the whole role", async () => {
-    vi.mocked(putGigPreset).mockResolvedValue(gigDoc());
     await renderPanel();
     choosePreset("night-shift");
     await editorReady();
@@ -433,7 +470,6 @@ describe("editor — every change is one whole-preset put", () => {
   });
 
   it("Extends offers (none) and the other listed presets, and writes the whole preset with the new parent", async () => {
-    vi.mocked(putGigPreset).mockResolvedValue(gigDoc());
     await renderPanel();
     choosePreset("night-shift");
     await editorReady();
@@ -445,7 +481,6 @@ describe("editor — every change is one whole-preset put", () => {
   });
 
   it("commits the description on Enter and changes nothing else", async () => {
-    vi.mocked(putGigPreset).mockResolvedValue(gigDoc());
     await renderPanel();
     choosePreset("night-shift");
     await editorReady();
@@ -457,7 +492,7 @@ describe("editor — every change is one whole-preset put", () => {
   });
 
   it("has no last-field guard: clearing the only field of a description-only preset is a valid empty preset", async () => {
-    vi.mocked(putGigPreset).mockResolvedValue(gigDoc({ presets: [CLAUDE_ROW, CLAUDE_CODEX_ROW, NIGHT_SHIFT_ROW, { ...SOLO_ROW, description: undefined }] }));
+    vi.mocked(putGigPreset).mockResolvedValue(gigWrite({ presets: [CLAUDE_ROW, CLAUDE_CODEX_ROW, NIGHT_SHIFT_ROW, { ...SOLO_ROW, description: undefined }] }, { ...DEFINITIONS.solo, description: undefined }));
     await renderPanel(gigDoc({ presets: [CLAUDE_ROW, CLAUDE_CODEX_ROW, NIGHT_SHIFT_ROW, SOLO_ROW] }));
     choosePreset("solo");
     await editorReady();
@@ -468,15 +503,28 @@ describe("editor — every change is one whole-preset put", () => {
     expect(screen.queryByText(/needs at least one setting/)).not.toBeInTheDocument();
   });
 
-  it("re-renders from the returned document and re-reads the preset's definition after a write", async () => {
-    vi.mocked(putGigPreset).mockResolvedValue(gigDoc({ presets: [CLAUDE_ROW, CLAUDE_CODEX_ROW, { ...NIGHT_SHIFT_ROW, description: "Late nights" }] }));
+  it("redraws from one put without re-reading gig and keeps the list roles and CLIs", async () => {
+    const def = DEFINITIONS["night-shift"];
+    vi.mocked(putGigPreset).mockResolvedValue(gigWrite({
+      presets: [CLAUDE_ROW, CLAUDE_CODEX_ROW, NIGHT_SHIFT_ROW, SOLO_ROW],
+      warnings: ["gig warning"],
+    }, {
+      ...def,
+      roles: { ...def.roles, review: { cli: "codex", effort: "high" } },
+      options: { ...def.options, review: { efforts: ["low", "high", "ultra"] } },
+    }));
     await renderPanel();
     choosePreset("night-shift");
     await editorReady();
-    const before = vi.mocked(showGigPreset).mock.calls.filter(([n]) => n === "night-shift").length;
     fireEvent.change(control("review effort"), { target: { value: "high" } });
-    await waitFor(() => expect(putGigPreset).toHaveBeenCalled());
-    await waitFor(() => expect(vi.mocked(showGigPreset).mock.calls.filter(([n]) => n === "night-shift").length).toBeGreaterThan(before));
+    await waitFor(() => expect(control("review effort")).toHaveValue("high"));
+    expect(optionTexts(control("review effort")).slice(1)).toEqual(["low", "high", "ultra"]);
+    expect(option("solo")).toBeInTheDocument();
+    expect(screen.getAllByTestId(/^role-row-/)).toHaveLength(5);
+    expect(optionTexts(control("review CLI"))).toContain("kimi");
+    expect(screen.getByTestId("gig-warnings")).toHaveTextContent("gig warning");
+    expect(putGigPreset).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(showGigPreset).mock.calls.filter(([n]) => n === "night-shift")).toHaveLength(1);
     expect(getGigPresets).toHaveBeenCalledTimes(1);
   });
 
@@ -490,8 +538,25 @@ describe("editor — every change is one whole-preset put", () => {
     expect(await within(screen.getByTestId("role-row-review")).findByRole("alert")).toHaveTextContent(message);
     expect(within(screen.getByTestId("role-row-worker")).queryByRole("alert")).not.toBeInTheDocument();
     await waitFor(() => expect(getGigPresets).toHaveBeenCalledTimes(2));
-    expect(vi.mocked(showGigPreset).mock.calls.filter(([n]) => n === "night-shift").length).toBeGreaterThanOrEqual(2);
+    expect(vi.mocked(showGigPreset).mock.calls.filter(([n]) => n === "night-shift").length).toBe(1);
     expect(control("review effort")).toHaveValue("xhigh");
+  });
+
+  it("routes an Extends refusal to the named effort cell and clears it on the next write", async () => {
+    const message = "The review CLI does not offer that effort";
+    vi.mocked(putGigPreset).mockRejectedValueOnce(new ApiError(message, 400, undefined, undefined, "roles.review.effort"));
+    await renderPanel();
+    choosePreset("night-shift");
+    await editorReady();
+    fireEvent.change(control("Extends"), { target: { value: "claude-codex" } });
+    const alert = await within(editor()).findByRole("alert");
+    expect(alert).toHaveTextContent(message);
+    expect(alert.closest("td")).toContainElement(control("review effort"));
+    expect(within(editor()).getAllByRole("alert")).toHaveLength(1);
+    expect(control("Extends")).toHaveValue("claude");
+    expect(control("review effort")).toHaveValue("xhigh");
+    fireEvent.change(control("review effort"), { target: { value: "high" } });
+    await waitFor(() => expect(within(editor()).queryByRole("alert")).not.toBeInTheDocument());
   });
 
   it("shows gig's refusal of an Extends change (cycle) inline in the editor", async () => {
@@ -586,8 +651,7 @@ describe("name form", () => {
 
   it("creates a description-only preset with one put on Enter and opens it", async () => {
     const created = { name: "late-shift", description: "Later", source: "user", default: false };
-    vi.mocked(putGigPreset).mockResolvedValue(gigDoc({ presets: [CLAUDE_ROW, CLAUDE_CODEX_ROW, NIGHT_SHIFT_ROW, created] }));
-    defineShow({ "late-shift": { name: "late-shift", source: "user", default: false, description: "Later", roles: {}, applies: DEFINITIONS.claude.applies } });
+    vi.mocked(putGigPreset).mockResolvedValue(gigWrite({ presets: [CLAUDE_ROW, CLAUDE_CODEX_ROW, NIGHT_SHIFT_ROW, created] }, { ...DEFINITIONS.solo, ...created }));
     await renderPanel();
     openNew();
     fireEvent.change(nameInput(), { target: { value: "late-shift" } });
@@ -595,6 +659,8 @@ describe("name form", () => {
     fireEvent.keyDown(descInput(), { key: "Enter" });
     await waitFor(() => expect(putGigPreset).toHaveBeenCalledWith("late-shift", { description: "Later" }));
     await waitFor(() => expect(within(editor()).getByText("late-shift")).toBeInTheDocument());
+    expect(control("Description")).toHaveValue("Later");
+    expect(showGigPreset).not.toHaveBeenCalledWith("late-shift");
     expect(screen.queryByTestId("preset-name-form")).not.toBeInTheDocument();
   });
 
@@ -622,12 +688,11 @@ describe("name form", () => {
   });
 
   it("Duplicate of a shipped preset prefills <name>-copy and its description, then copies through one request", async () => {
-    vi.mocked(duplicateGigPreset).mockResolvedValue(
-      gigDoc({ presets: [CLAUDE_ROW, CLAUDE_CODEX_ROW, NIGHT_SHIFT_ROW, { name: "claude-codex-copy", source: "user", description: "Claude session, Codex workers", default: false }] }),
-    );
-    defineShow({
-      "claude-codex-copy": { ...DEFINITIONS["claude-codex"], name: "claude-codex-copy", source: "user" },
-    });
+    const copy = { ...CLAUDE_CODEX_ROW, name: "claude-codex-copy", source: "user" };
+    vi.mocked(duplicateGigPreset).mockResolvedValue(gigWrite(
+      { presets: [CLAUDE_ROW, CLAUDE_CODEX_ROW, NIGHT_SHIFT_ROW, copy] },
+      { ...DEFINITIONS["claude-codex"], ...copy, editable: true },
+    ));
     await renderPanel();
     choosePreset("claude-codex");
     fireEvent.click(within(editor()).getByRole("button", { name: "Duplicate" }));
@@ -637,6 +702,8 @@ describe("name form", () => {
     fireEvent.click(within(screen.getByTestId("preset-name-form")).getByRole("button", { name: "Duplicate" }));
     await waitFor(() => expect(duplicateGigPreset).toHaveBeenCalledWith("claude-codex", "claude-codex-copy", "Claude session, Codex workers"));
     await waitFor(() => expect(within(editor()).getByText("claude-codex-copy")).toBeInTheDocument());
+    expect(within(editor()).getByRole("button", { name: "Rename" })).toBeEnabled();
+    expect(showGigPreset).not.toHaveBeenCalledWith("claude-codex-copy");
   });
 
   it("Duplicate makes the prefilled name unique", async () => {
@@ -651,6 +718,7 @@ describe("name form", () => {
       sessionsByServer: new Map([["default", [session("hexokit", "night-shift", [{ windowId: "@1", name: "main", agentPreset: "night-shift" }])]]]),
     });
     choosePreset("night-shift");
+    await editorReady();
     fireEvent.click(within(editor()).getByRole("button", { name: "Rename" }));
     expect(screen.getByText("Rename night-shift to")).toBeInTheDocument();
     expect(nameInput()).toHaveValue("night-shift");
@@ -660,11 +728,11 @@ describe("name form", () => {
 
   it("Rename sends one request and opens the renamed preset; the same name just closes", async () => {
     vi.mocked(renameGigPreset).mockResolvedValue(
-      gigDoc({ machineDefault: "late-shift", presets: [CLAUDE_ROW, CLAUDE_CODEX_ROW, { ...NIGHT_SHIFT_ROW, name: "late-shift" }] }),
+      gigWrite({ machineDefault: "late-shift", presets: [CLAUDE_ROW, CLAUDE_CODEX_ROW, { ...NIGHT_SHIFT_ROW, name: "late-shift" }] }, { ...DEFINITIONS["night-shift"], name: "late-shift" }),
     );
-    defineShow({ "late-shift": { ...DEFINITIONS["night-shift"], name: "late-shift" } });
     await renderPanel();
     choosePreset("night-shift");
+    await editorReady();
     fireEvent.click(within(editor()).getByRole("button", { name: "Rename" }));
     fireEvent.keyDown(nameInput(), { key: "Enter" });
     expect(renameGigPreset).not.toHaveBeenCalled();
@@ -676,12 +744,14 @@ describe("name form", () => {
     await waitFor(() => expect(renameGigPreset).toHaveBeenCalledWith("night-shift", "late-shift"));
     await waitFor(() => expect(within(editor()).getByText("late-shift")).toBeInTheDocument());
     expect(option("late-shift")).toHaveTextContent("default");
+    expect(showGigPreset).not.toHaveBeenCalledWith("late-shift");
   });
 
   it("a refused or partial rename shows gig's message inline and re-reads the panel", async () => {
     vi.mocked(renameGigPreset).mockRejectedValue(new Error("repoint group hexokit (default) failed: no such session. Already done: rename preset night-shift to late-shift"));
     await renderPanel();
     choosePreset("night-shift");
+    await editorReady();
     fireEvent.click(within(editor()).getByRole("button", { name: "Rename" }));
     fireEvent.change(nameInput(), { target: { value: "late-shift" } });
     fireEvent.keyDown(nameInput(), { key: "Enter" });
@@ -697,6 +767,7 @@ describe("delete confirm", () => {
       sessionsByServer: new Map([["default", [session("hexokit", "night-shift", [{ windowId: "@1", name: "main", agentPreset: "night-shift" }])]]]),
     });
     choosePreset("night-shift");
+    await editorReady();
     fireEvent.click(within(editor()).getByRole("button", { name: "Delete" }));
     const confirm = screen.getByRole("alertdialog", { name: "Delete preset" });
     expect(confirm).toHaveTextContent("Delete night-shift?");
@@ -708,9 +779,10 @@ describe("delete confirm", () => {
   });
 
   it("deletes an unused preset in one request and selects the first remaining", async () => {
-    vi.mocked(deleteGigPreset).mockResolvedValue(gigDoc());
+    vi.mocked(deleteGigPreset).mockResolvedValue(gigWrite());
     await renderPanel(gigDoc({ presets: [CLAUDE_ROW, CLAUDE_CODEX_ROW, NIGHT_SHIFT_ROW, SOLO_ROW] }));
     choosePreset("solo");
+    await editorReady();
     fireEvent.click(within(editor()).getByRole("button", { name: "Delete" }));
     const confirm = screen.getByRole("alertdialog", { name: "Delete preset" });
     expect(confirm).toHaveTextContent("Delete solo?");
@@ -726,6 +798,7 @@ describe("delete confirm", () => {
     vi.mocked(deleteGigPreset).mockRejectedValue(new Error("clear tab @1 (default) failed: tmux refused"));
     await renderPanel();
     choosePreset("night-shift");
+    await editorReady();
     fireEvent.click(within(editor()).getByRole("button", { name: "Delete" }));
     fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete" }));
     expect(await within(screen.getByRole("alertdialog")).findByRole("alert")).toHaveTextContent("tmux refused");
@@ -735,6 +808,7 @@ describe("delete confirm", () => {
   it("Escape cancels the confirm", async () => {
     await renderPanel();
     choosePreset("night-shift");
+    await editorReady();
     fireEvent.click(within(editor()).getByRole("button", { name: "Delete" }));
     fireEvent.keyDown(screen.getByRole("alertdialog"), { key: "Escape" });
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();

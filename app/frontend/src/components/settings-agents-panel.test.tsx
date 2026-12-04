@@ -2,7 +2,7 @@ import { SETTINGS_PLACES } from "@/lib/settings-address";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup, waitFor, fireEvent, within } from "@testing-library/react";
 import type { FabConfigDocument, GigPresetsDocument } from "@/api/client";
-import { DEFINITIONS, GIG_MODELS, fabDoc, fabField, gigDoc } from "@/test-utils/gig-fixtures";
+import { DEFINITIONS, GIG_MODELS, fabDoc, fabField, gigDoc, gigWrite } from "@/test-utils/gig-fixtures";
 import { SettingsAgentsPanel } from "./settings-agents-panel";
 
 // The panel reaches the daemon only through these functions; mocking them keeps
@@ -85,7 +85,7 @@ describe("SettingsAgentsPanel — layout", () => {
   });
 
   it("shows gig's warnings on load and replaces them with a write's own", async () => {
-    vi.mocked(setGigMachineDefault).mockResolvedValue(gigDoc({ machineDefault: "claude", warnings: ["after write"] }));
+    vi.mocked(setGigMachineDefault).mockResolvedValue(gigWrite({ machineDefault: "claude", warnings: ["after write"] }));
     await renderPanel(gigDoc({ warnings: ['machine default "x" cleared'] }));
     expect(screen.getByTestId("gig-warnings")).toHaveTextContent('machine default "x" cleared');
     fireEvent.change(select(), { target: { value: "claude" } });
@@ -155,7 +155,7 @@ describe("SettingsAgentsPanel — machine default", () => {
   });
 
   it("choosing a preset sends it to gig and re-renders from the returned document, tagging the new default", async () => {
-    vi.mocked(setGigMachineDefault).mockResolvedValue(gigDoc({ machineDefault: "claude" }));
+    vi.mocked(setGigMachineDefault).mockResolvedValue(gigWrite({ machineDefault: "claude" }));
     await renderPanel();
     fireEvent.change(select(), { target: { value: "claude" } });
     await waitFor(() => expect(setGigMachineDefault).toHaveBeenCalledWith("claude"));
@@ -167,7 +167,7 @@ describe("SettingsAgentsPanel — machine default", () => {
   });
 
   it("choosing None clears the machine default with a null name", async () => {
-    vi.mocked(setGigMachineDefault).mockResolvedValue(gigDoc({ machineDefault: "" }));
+    vi.mocked(setGigMachineDefault).mockResolvedValue(gigWrite({ machineDefault: "" }));
     await renderPanel();
     fireEvent.change(select(), { target: { value: "" } });
     await waitFor(() => expect(setGigMachineDefault).toHaveBeenCalledWith(null));
@@ -199,7 +199,7 @@ describe("SettingsAgentsPanel — machine default", () => {
   });
 
   it("a gig write never touches fab's config", async () => {
-    vi.mocked(setGigMachineDefault).mockResolvedValue(gigDoc({ machineDefault: "claude" }));
+    vi.mocked(setGigMachineDefault).mockResolvedValue(gigWrite({ machineDefault: "claude" }));
     await renderPanel();
     fireEvent.change(select(), { target: { value: "claude" } });
     await waitFor(() => expect(setGigMachineDefault).toHaveBeenCalled());

@@ -7,6 +7,7 @@ import {
   MSG_NAME_RESERVED,
   duplicateName,
   isReadOnlyPreset,
+  isEditablePresetRow,
   presetBody,
   presetNameError,
   presetUsage,
@@ -22,6 +23,8 @@ const DEFINITION: GigPresetDefinition = {
   name: "night-shift",
   source: "user",
   default: false,
+  editable: true,
+  options: {},
   description: "Overnight",
   extends: "claude",
   roles: { review: { cli: "codex", effort: "xhigh" }, worker: { model: "gpt-6" } },
@@ -112,7 +115,7 @@ describe("whole-preset body", () => {
       extends: "claude",
       roles: { review: { cli: "codex", effort: "xhigh" }, worker: { model: "gpt-6" } },
     });
-    expect(presetBody({ name: "x", source: "user", default: false, roles: {}, applies: {} })).toEqual({});
+    expect(presetBody({ name: "x", source: "user", default: false, editable: true, roles: {}, applies: {}, options: {} })).toEqual({});
   });
 
   it("withRoleField changes exactly one field and leaves the rest of the preset untouched", () => {
@@ -167,10 +170,15 @@ describe("roleRows", () => {
   });
 });
 
-describe("isReadOnlyPreset", () => {
-  it("only a user preset is editable; shipped and repo presets are read-only", () => {
-    expect(isReadOnlyPreset({ name: "a", source: "user" })).toBe(false);
-    expect(isReadOnlyPreset({ name: "a", source: "shipped" })).toBe(true);
-    expect(isReadOnlyPreset({ name: "a", source: "repo" })).toBe(true);
+describe("preset editability", () => {
+  it("honors editable on a definition regardless of its source", () => {
+    expect(isReadOnlyPreset({ ...DEFINITION, source: "shipped", editable: true })).toBe(false);
+    expect(isReadOnlyPreset({ ...DEFINITION, source: "user", editable: false })).toBe(true);
+  });
+
+  it("only considers user list rows editable", () => {
+    expect(isEditablePresetRow({ source: "user" })).toBe(true);
+    expect(isEditablePresetRow({ source: "shipped" })).toBe(false);
+    expect(isEditablePresetRow({ source: "repo" })).toBe(false);
   });
 });

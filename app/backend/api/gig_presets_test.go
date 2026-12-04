@@ -26,8 +26,10 @@ const (
 		`{"name":"mine","source":"user","description":"My preset","extends":"claude","default":true}]}`
 	gigRoleLs = `{"schema":1,"result":[{"name":"session","source":"shipped","by":[],"about":""},{"name":"review","source":"shipped","by":[],"about":""}]}`
 	gigClis   = `{"schema":1,"result":[{"name":"claude","source":"shipped","can":{"run":true,"effort":["low","high"],"resume":true,"native":true}}]}`
-	gigShow   = `{"schema":1,"result":{"name":"mine","source":"user","default":true,"description":"My preset","extends":"claude","roles":{"review":{"cli":"claude"}}}}`
-	gigOK     = `{"schema":1,"result":{"name":"mine"}}`
+	gigShow   = `{"schema":1,"result":{"name":"mine","source":"user","default":true,"editable":true,"description":"My preset","extends":"claude",` +
+		`"roles":{"review":{"cli":"claude"}},"applies":{"review":{"effort":"xhigh"},"session":{"model":"opus"}},` +
+		`"options":{"review":{"efforts":["high","xhigh"]},"session":{"efforts":[]}}}}`
+	gigOK = gigShow
 )
 
 func gigListRules() []testutil.GigRule {
@@ -60,6 +62,39 @@ func gigDoc(t *testing.T, rec *httptest.ResponseRecorder) gigsettings.Document {
 	var doc gigsettings.Document
 	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
 		t.Fatalf("body is not a list document: %v (%s)", err, rec.Body.String())
+	}
+	return doc
+}
+
+func gigWrite(t *testing.T, rec *httptest.ResponseRecorder, name string) gigsettings.WriteResult {
+	t.Helper()
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var doc gigsettings.WriteResult
+	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(rec.Body.Bytes(), &fields); err != nil {
+		t.Fatal(err)
+	}
+	for key := range fields {
+		switch key {
+		case "presets", "machine_default", "preset", "warnings":
+		default:
+			t.Errorf("unexpected key %s in %v", key, fields)
+		}
+	}
+	if len(doc.Presets) != 3 || doc.MachineDefault != "mine" {
+		t.Errorf("write list = %+v", doc)
+	}
+	if name == "" {
+		if _, ok := fields["preset"]; ok {
+			t.Errorf("unexpected preset in %s", rec.Body)
+		}
+	} else if doc.Preset == nil || doc.Preset.Name != name || !doc.Preset.Editable {
+		t.Errorf("preset = %+v, want editable %q", doc.Preset, name)
 	}
 	return doc
 }
@@ -137,17 +172,17 @@ func TestGigPresets_everyWriteWithGigMissingFailsWithoutExec(t *testing.T) {
 }
 
 func TestGigPresets_showReturnsDefinitionAndApplies(t *testing.T) {
-	testutil.GigScriptOnPath(t, gigRules(
-		testutil.GigRule{Match: "preset show mine --json", Stdout: gigShow},
-		testutil.GigRule{Match: "who session --preset mine --json", Stdout: testutil.GigResult(map[string]any{"cli": "claude", "model": "opus", "effort": "high"})},
-		testutil.GigRule{Match: "who review --preset mine --json", Stdout: testutil.GigResult(map[string]any{"cli": "claude", "model": "opus", "effort": "xhigh"})},
-	))
+	testutil.GigScriptOnPath(t, []testutil.GigRule{{Match: "preset show mine --json", Stdout: gigShow}})
 	rec := gigRequest(t, &mockTmuxOps{}, http.MethodGet, "/api/gig/presets/show?name=mine", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body.String())
 	}
 	var def struct {
-		Name        string                       `json:"name"`
+		Name     string `json:"name"`
+		Editable bool   `json:"editable"`
+		Options  map[string]struct {
+			Efforts []string `json:"efforts"`
+		} `json:"options"`
 		Source      string                       `json:"source"`
 		Description string                       `json:"description"`
 		Extends     string                       `json:"extends"`
@@ -157,7 +192,7 @@ func TestGigPresets_showReturnsDefinitionAndApplies(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &def); err != nil {
 		t.Fatal(err)
 	}
-	if def.Name != "mine" || def.Extends != "claude" || def.Roles["review"]["cli"] != "claude" {
+	if def.Name != "mine" || !def.Editable || !reflect.DeepEqual(def.Options["review"].Efforts, []string{"high", "xhigh"}) || def.Extends != "claude" || def.Roles["review"]["cli"] != "claude" {
 		t.Errorf("definition = %+v", def)
 	}
 	if def.Applies["review"]["effort"] != "xhigh" || def.Applies["session"]["model"] != "opus" {
@@ -193,10 +228,7 @@ func TestGigPresets_modelsAreASeparateRead(t *testing.T) {
 func TestGigPresets_putSendsTheWholePresetAndReturnsTheFreshList(t *testing.T) {
 	_, log := testutil.GigScriptOnPath(t, gigRules(testutil.GigRule{Match: "preset put mine --json", Stdout: gigOK}))
 	body := `{"name":"mine","preset":{"description":"d","roles":{"review":{"cli":"codex"}}}}`
-	doc := gigDoc(t, gigRequest(t, &mockTmuxOps{}, http.MethodPost, "/api/gig/presets/put", body))
-	if !doc.Installed || doc.MachineDefault != "mine" {
-		t.Errorf("response must be the fresh list: %+v", doc)
-	}
+	gigWrite(t, gigRequest(t, &mockTmuxOps{}, http.MethodPost, "/api/gig/presets/put", body), "mine")
 	calls := testutil.ReadGigCalls(t, log)
 	if len(calls) < 2 || strings.Join(calls[0].Argv, " ") != "preset put mine --json" {
 		t.Fatalf("calls = %v", gigLines(t, log))
@@ -214,14 +246,29 @@ func TestGigPresets_putSendsTheWholePresetAndReturnsTheFreshList(t *testing.T) {
 
 func TestGigPresets_aRefusedWriteIs400WithGigsMessageVerbatim(t *testing.T) {
 	msg := `roles.review.effort: CLI "codex" does not offer effort "bogus" (offers: low, medium, high, xhigh)`
-	_, log := testutil.GigScriptOnPath(t, gigRules(testutil.GigRule{Match: "preset put", Stdout: testutil.GigRefusal("operational", msg), Stderr: msg, Exit: 1}))
+	_, log := testutil.GigScriptOnPath(t, gigRules(testutil.GigRule{Match: "preset put", Stdout: `{"schema":1,"error":{"code":"operational","message":"roles.review.effort: CLI \"codex\" does not offer effort \"bogus\" (offers: low, medium, high, xhigh)","field":"roles.review.effort"}}`, Stderr: msg, Exit: 1}))
 	rec := gigRequest(t, &mockTmuxOps{}, http.MethodPost, "/api/gig/presets/put",
 		`{"name":"mine","preset":{"description":"d","roles":{"review":{"cli":"codex","effort":"bogus"}}}}`)
 	if rec.Code != http.StatusBadRequest || errorOf(t, rec) != msg {
 		t.Fatalf("got %d %s, want 400 with gig's message verbatim", rec.Code, rec.Body.String())
 	}
+	var body map[string]string
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || !reflect.DeepEqual(body, map[string]string{"error": msg, "field": "roles.review.effort"}) {
+		t.Errorf("body = %v (%v)", body, err)
+	}
+
 	if hasGigCall(t, log, "preset ls") {
 		t.Errorf("a list was read after a refused write: %v", gigLines(t, log))
+	}
+}
+
+func TestGigPresets_refusalWithoutFieldOmitsTheKey(t *testing.T) {
+	const msg = "preset is read-only"
+	testutil.GigScriptOnPath(t, gigRules(testutil.GigRule{Match: "preset put", Stdout: testutil.GigRefusal("operational", msg), Exit: 1}))
+	rec := gigRequest(t, &mockTmuxOps{}, http.MethodPost, "/api/gig/presets/put", `{"name":"mine","preset":{"description":"d"}}`)
+	var body map[string]string
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || rec.Code != http.StatusBadRequest || !reflect.DeepEqual(body, map[string]string{"error": msg}) {
+		t.Errorf("got %d %s (%v)", rec.Code, rec.Body, err)
 	}
 }
 
@@ -283,17 +330,12 @@ func TestGigPresets_validationIs400WithoutExec(t *testing.T) {
 }
 
 func TestGigPresets_duplicateRunsCpThenReadsFresh(t *testing.T) {
-	_, log := testutil.GigScriptOnPath(t, gigRules(
-		testutil.GigRule{Match: "preset cp mine night --json", Stdout: gigOK},
-		testutil.GigRule{Match: "preset show night --json", Stdout: strings.Replace(gigShow, `"name":"mine"`, `"name":"night"`, 1)},
-		testutil.GigRule{Match: "preset put night --json", Stdout: gigOK},
-	))
-	doc := gigDoc(t, gigRequest(t, &mockTmuxOps{}, http.MethodPost, "/api/gig/presets/duplicate", `{"from":"mine","to":"night","description":"Night"}`))
-	if !doc.Installed {
-		t.Errorf("doc = %+v", doc)
-	}
-	lines := gigLines(t, log)
-	if lines[0] != "preset cp mine night --json" || !hasGigCall(t, log, "preset put night --json") || !hasGigCall(t, log, "preset ls --json") {
+	const cp = "preset cp mine night --description Night --json"
+	_, log := testutil.GigScriptOnPath(t, gigRules(testutil.GigRule{
+		Match: cp, Stdout: strings.NewReplacer(`"name":"mine"`, `"name":"night"`, "My preset", "Night").Replace(gigShow),
+	}))
+	gigWrite(t, gigRequest(t, &mockTmuxOps{}, http.MethodPost, "/api/gig/presets/duplicate", `{"from":"mine","to":"night","description":"Night"}`), "night")
+	if lines := gigLines(t, log); !reflect.DeepEqual(lines, []string{cp, "preset ls --json"}) {
 		t.Errorf("calls = %v", lines)
 	}
 }
@@ -303,8 +345,8 @@ func TestGigPresets_useSetsAndClears(t *testing.T) {
 		testutil.GigRule{Match: "preset use claude --json", Stdout: `{"schema":1,"result":{"preset":"claude"}}`},
 		testutil.GigRule{Match: "preset use --clear --json", Stdout: `{"schema":1,"result":{"preset":""}}`, Stderr: `warning: machine default "mine" cleared`},
 	))
-	gigDoc(t, gigRequest(t, &mockTmuxOps{}, http.MethodPost, "/api/gig/presets/use", `{"name":"claude"}`))
-	doc := gigDoc(t, gigRequest(t, &mockTmuxOps{}, http.MethodPost, "/api/gig/presets/use", `{"name":null}`))
+	gigWrite(t, gigRequest(t, &mockTmuxOps{}, http.MethodPost, "/api/gig/presets/use", `{"name":"claude"}`), "")
+	doc := gigWrite(t, gigRequest(t, &mockTmuxOps{}, http.MethodPost, "/api/gig/presets/use", `{"name":null}`), "")
 	if !reflect.DeepEqual(doc.Warnings, []string{`machine default "mine" cleared`}) {
 		t.Errorf("warnings = %v", doc.Warnings)
 	}
@@ -361,10 +403,10 @@ func (g *gigBindingTmux) ListWindows(_ context.Context, session, server string) 
 }
 
 func TestGigPresets_renameRepointsWorkspaceGroupAndTabs(t *testing.T) {
-	_, log := testutil.GigScriptOnPath(t, gigRules(testutil.GigRule{Match: "preset mv p q --json", Stdout: `{"schema":1,"result":{"name":"q"}}`, Stderr: `warning: machine default "p" repointed to "q"`}))
+	_, log := testutil.GigScriptOnPath(t, gigRules(testutil.GigRule{Match: "preset mv p q --json", Stdout: strings.Replace(gigShow, `"name":"mine"`, `"name":"q"`, 1), Stderr: `warning: machine default "p" repointed to "q"`}))
 	ops := newGigBindingTmux()
 	rec := gigRequest(t, ops, http.MethodPost, "/api/gig/presets/rename", `{"from":"p","to":"q"}`)
-	doc := gigDoc(t, rec)
+	doc := gigWrite(t, rec, "q")
 	if len(doc.Warnings) != 1 || !strings.Contains(doc.Warnings[0], `repointed to "q"`) {
 		t.Errorf("warnings = %v, want gig's machine-default warning passed through", doc.Warnings)
 	}
@@ -386,7 +428,7 @@ func TestGigPresets_renameRepointsWorkspaceGroupAndTabs(t *testing.T) {
 func TestGigPresets_deleteClearsWorkspaceGroupAndTabs(t *testing.T) {
 	testutil.GigScriptOnPath(t, gigRules(testutil.GigRule{Match: "preset rm p --json", Stdout: `{"schema":1,"result":{"name":"p"}}`}))
 	ops := newGigBindingTmux()
-	gigDoc(t, gigRequest(t, ops, http.MethodPost, "/api/gig/presets/delete", `{"name":"p"}`))
+	gigWrite(t, gigRequest(t, ops, http.MethodPost, "/api/gig/presets/delete", `{"name":"p"}`), "")
 	want := []string{
 		"unset-server rk",
 		"unset-session dev rk",

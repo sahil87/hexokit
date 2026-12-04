@@ -5,6 +5,7 @@ import type {
   GigModelsDocument,
   GigPresetDefinition,
   GigPresetRow,
+  GigPresetWrite,
   GigPresetsDocument,
   GigRole,
 } from "@/api/client";
@@ -75,6 +76,14 @@ export function gigDoc(over: Partial<GigDoc> & { machineDefault?: string } = {})
   };
 }
 
+export function gigWrite(over: Parameters<typeof gigDoc>[0] = {}, preset?: GigPresetDefinition): GigPresetWrite {
+  const { presets, machine_default, warnings } = gigDoc(over);
+  return { presets, machine_default, ...(preset && { preset }), ...(warnings && { warnings }) };
+}
+
+const CLAUDE_OPTIONS = Object.fromEntries(GIG_ROLES.map(({ name }) => [name, { efforts: ["low", "medium", "high", "xhigh"] }]));
+const CODEX_OPTIONS = { efforts: ["low", "medium", "high", "xhigh", "ultra"] };
+
 const APPLIES = {
   session: { cli: "claude", model: "claude-opus-5-5", effort: "high" },
   worker: { cli: "claude", model: "claude-sonnet-5-5", effort: "high" },
@@ -83,39 +92,45 @@ const APPLIES = {
   triage: { cli: "claude", model: "claude-sonnet-5-5", effort: "high" },
 };
 
-/** What `gig preset show` plus the per-role `gig who` answer for each fixture preset. */
+/** What gig returns in the preset document for each fixture. */
 export const DEFINITIONS: Record<string, GigPresetDefinition> = {
   claude: {
     name: "claude",
     source: "shipped",
+    editable: false,
     default: false,
     description: "All roles on Claude",
     roles: { session: { cli: "claude" }, worker: { cli: "claude" } },
     applies: APPLIES,
+    options: CLAUDE_OPTIONS,
   },
   "claude-codex": {
     name: "claude-codex",
     source: "shipped",
+    editable: false,
     default: false,
     description: "Claude session, Codex workers",
     extends: "claude",
     roles: { worker: { cli: "codex" } },
+    options: { ...CLAUDE_OPTIONS, worker: CODEX_OPTIONS },
     applies: { ...APPLIES, worker: { cli: "codex", model: "gpt-5.6-sol", effort: "high" } },
   },
   "night-shift": {
     name: "night-shift",
     source: "user",
+    editable: true,
     default: true,
     description: "Overnight",
     extends: "claude",
     roles: { review: { cli: "codex", effort: "xhigh" }, worker: { cli: "codex" } },
+    options: { ...CLAUDE_OPTIONS, worker: CODEX_OPTIONS, review: CODEX_OPTIONS },
     applies: {
       ...APPLIES,
       worker: { cli: "codex", model: "gpt-5.6-sol", effort: "high" },
       review: { cli: "codex", model: "gpt-5.6-sol", effort: "xhigh" },
     },
   },
-  solo: { name: "solo", source: "user", default: false, description: "Just a description", roles: {}, applies: APPLIES },
+  solo: { name: "solo", source: "user", default: false, description: "Just a description", roles: {}, editable: true, applies: APPLIES, options: CLAUDE_OPTIONS },
 };
 
 export const FAB_SYSTEM_PATH = "/home/u/.fab-kit/config.yaml";
