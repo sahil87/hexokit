@@ -235,7 +235,7 @@ type TerminalClientProps = {
    * need `terminal.buffer`, which no addon seam exposes.
    */
   terminalRef?: React.MutableRefObject<Terminal | null>;
-  onGridChange?: (terminal: Terminal) => void;
+  onGridChange?: (cols: number, rows: number) => void;
   /**
    * Fires with the progress addon's tracked OSC 9;4 state on every change.
    * The scaffold does no throttling or rendering — consumers own both.
@@ -395,7 +395,6 @@ export function TerminalClient({
     fitAddonRef.current?.fit();
     xtermRef.current?.scrollToBottom();
     const term = xtermRef.current;
-    if (term) onGridChangeRef.current?.(term);
     const ws = wsRef.current as ResizableSocket | null;
     if (ws?.readyState === WebSocket.OPEN && term) {
       // Prefer the adapter's dedicated resize op — resizes must NOT share the
@@ -409,6 +408,7 @@ export function TerminalClient({
           JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }),
         );
       }
+      onGridChangeRef.current?.(term.cols, term.rows);
     }
   }, [wsRef]);
 
@@ -1440,8 +1440,8 @@ export function TerminalClient({
           flushRafId = null;
         }
         fitAddonRef.current?.fit();
-        onGridChangeRef.current?.(terminal);
         stream.resize(terminal.cols, terminal.rows);
+        onGridChangeRef.current?.(terminal.cols, terminal.rows);
       });
 
       stream.onData((chunk) => {

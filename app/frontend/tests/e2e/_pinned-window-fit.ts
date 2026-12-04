@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { expect, type Page } from "@playwright/test";
 import { READY_TIMEOUT } from "./_ready";
 import {
@@ -11,19 +12,12 @@ import {
 } from "./_tmux";
 
 export const FIT_PANE_HEADER = "Pinned fixture pane header";
-export const FIT_BUTTON_LABEL = "Remove the size pin so this tab follows its viewers";
+export const FIT_BUTTON_LABEL = "Fit to viewers";
 const CURSOR_MARKER = "Cursor at bottom";
+const PINNED_FIXTURE_SCRIPT = fileURLToPath(new URL("./_pinned-window-fit.sh", import.meta.url));
 
 export function createPinnedFitWindow(session: string): string {
-  // Wait for the harness to pin the window before painting at its bottom.
-  const command = String.raw`sh -c 'read -r ready
-    i=1
-    while [ "$i" -lt 49 ]; do
-      printf "\033[%s;1H%02d  Long terminal output in a wide pinned window. Each line extends beyond the smaller viewer." "$i" "$i"
-      i=$((i + 1))
-    done
-    printf "\033[49;1H%s\r" "${CURSOR_MARKER}"
-    exec sleep 600'`;
+  const command = ["sh", PINNED_FIXTURE_SCRIPT, CURSOR_MARKER];
   createSession(session, { windows: [{ name: "pinned-window", command }] });
   const windowId = listWindows(session)[0].windowId;
   setWindowOption(windowId, "pane-border-status", "top");

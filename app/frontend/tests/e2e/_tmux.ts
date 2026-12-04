@@ -24,8 +24,8 @@
  *
  * All subprocess calls use `execFileSync` with argument arrays — no shell
  * string construction, so window names and idle commands need no quoting.
- * A window `command` is passed through as a single tmux argument; tmux runs
- * it via `sh -c`, exactly as the previous shell-string copies did.
+ * A string `command` is passed as a single tmux argument for shell execution.
+ * An argument array with multiple entries executes directly through tmux.
  */
 import { execFileSync } from "node:child_process";
 
@@ -44,11 +44,10 @@ export interface TmuxOptions {
   server?: string;
 }
 
-/** A named window to create, optionally running `command` in its pane
- *  (e.g. an idle `sh -c 'sleep 300'` keeping the pane stable). */
+/** A named window to create, optionally running `command` in its pane. */
 export interface WindowSpec {
   name: string;
-  command?: string;
+  command?: string | readonly string[];
 }
 
 /** Run a tmux command against the given server and return its stdout.
@@ -93,7 +92,7 @@ export function createSession(
     const args = ["new-session", "-d", "-s", session, "-x", "80", "-y", "24"];
     if (first) {
       args.push("-n", first.name);
-      if (first.command) args.push(first.command);
+      if (first.command) args.push(...(typeof first.command === "string" ? [first.command] : first.command));
     }
     tmux(args, opts);
     // Convention: every server the specs birth carries the @rk_srv_ephemeral
@@ -131,8 +130,8 @@ export function killServer(server: string): void {
 }
 
 export interface NewWindowOptions extends TmuxOptions {
-  /** Shell command for the new window's pane (tmux runs it via `sh -c`). */
-  command?: string;
+  /** Command for the new window's pane, using the same form as WindowSpec. */
+  command?: WindowSpec["command"];
   /** Start directory for the new window's pane (tmux `-c`) — e.g. `/tmp` for
    *  a non-repo cwd (its code folder falls back to the raw cwd, so it stays
    *  code-capable — no longer the availability-negative case). */
@@ -148,7 +147,7 @@ export function newWindow(
 ): void {
   const args = ["new-window", "-t", `=${session}:`, "-n", name];
   if (opts.cwd) args.push("-c", opts.cwd);
-  if (opts.command) args.push(opts.command);
+  if (opts.command) args.push(...(typeof opts.command === "string" ? [opts.command] : opts.command));
   tmux(args, opts);
 }
 

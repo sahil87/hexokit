@@ -1,5 +1,4 @@
-import { useRef, useState, type ComponentProps, type Ref } from "react";
-import type { Terminal } from "@xterm/xterm";
+import { useState, type ComponentProps } from "react";
 import { fitWindow } from "@/api/client";
 import type { PaletteAction } from "@/components/command-palette";
 import { Control } from "@/components/control";
@@ -8,15 +7,13 @@ import { Tip } from "@/components/tip";
 import { useToast } from "@/components/toast";
 import type { WindowInfo } from "@/types";
 
-const TMUX_STATUS_LINES = 1;
-const FIT_LABEL = "Remove the size pin so this tab follows its viewers";
+const FIT_TOOLTIP = "Remove the size pin so this tab follows its viewers";
 
 export type WindowGeometry = Pick<WindowInfo, "width" | "height" | "sizePinned">;
 
 type Grid = {
   cols: number;
   rows: number;
-  rowsWithoutNotice: number;
 };
 
 export async function requestWindowFit(
@@ -48,18 +45,16 @@ export function PinnedWindowFit({
   windowId,
   window,
   grid,
-  rowRef,
 }: {
   server: string;
   windowId: string;
   window: WindowGeometry | null;
   grid: Grid | null;
-  rowRef?: Ref<HTMLDivElement>;
 }) {
   const { addToast } = useToast();
   const [pending, setPending] = useState(false);
-  if (!window?.sizePinned || !window.width || !window.height || !grid ||
-      (window.width === grid.cols && window.height === grid.rowsWithoutNotice - TMUX_STATUS_LINES)) {
+  const { sizePinned, width = 0, height = 0 } = window ?? {};
+  if (sizePinned !== true || !(width > 0 && height > 0)) {
     return null;
   }
 
@@ -73,16 +68,16 @@ export function PinnedWindowFit({
   };
 
   return (
-    <div ref={rowRef} className="flex shrink-0 items-center gap-1.5 whitespace-nowrap px-1 font-mono text-xs text-text-secondary">
-      <span className="shrink-0">Pinned {window.width}×{window.height}</span>
-      <span className="min-w-0 flex-1 truncate">· this view {grid.cols}×{grid.rows}</span>
-      <span aria-hidden="true">·</span>
-      <Tip label={FIT_LABEL}>
+    <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap px-1 font-mono text-xs text-text-secondary">
+      <span className="shrink-0">Pinned {width}×{height}</span>
+      {grid && <span className="min-w-0 flex-1 truncate">· this view {grid.cols}×{grid.rows}</span>}
+      <span className="ml-auto" aria-hidden="true">·</span>
+      <Tip label={FIT_TOOLTIP}>
         <Control
           variant="icon"
           box="height"
           className="min-w-10 shrink-0 px-2 text-text-primary"
-          aria-label={FIT_LABEL}
+          aria-label="Fit to viewers"
           disabled={pending}
           onClick={fit}
         >
@@ -99,27 +94,11 @@ export function TerminalFitTile({
 }: Omit<ComponentProps<typeof TerminalClient>, "onGridChange"> & {
   pinnedWindow: WindowGeometry | null;
 }) {
-  const noticeRef = useRef<HTMLDivElement>(null);
   const [grid, setGrid] = useState<Grid | null>(null);
 
-  const handleGridChange = (terminal: Terminal) => {
-    const viewport = terminal.element?.parentElement;
-    if (!viewport?.clientHeight || !viewport.clientWidth) return;
-    const { cols, rows } = terminal;
-    let rowsWithoutNotice = rows;
-    if (noticeRef.current) {
-      // Use the full tile height to keep the notice stable as it reserves space.
-      // The rendered screen spans exactly `rows` cells vertically.
-      const screenHeight = terminal.element?.querySelector(".xterm-screen")?.getBoundingClientRect().height;
-      if (screenHeight) {
-        const rowHeight = screenHeight / rows;
-        rowsWithoutNotice = Math.floor((viewport.clientHeight + noticeRef.current.offsetHeight) / rowHeight);
-      }
-    }
+  const onGridChange = (cols: number, rows: number) => {
     setGrid((previous) =>
-      previous?.cols === cols && previous.rows === rows && previous.rowsWithoutNotice === rowsWithoutNotice
-        ? previous
-        : { cols, rows, rowsWithoutNotice },
+      previous?.cols === cols && previous.rows === rows ? previous : { cols, rows },
     );
   };
 
@@ -131,9 +110,8 @@ export function TerminalFitTile({
         windowId={terminalProps.windowId}
         window={pinnedWindow}
         grid={grid}
-        rowRef={noticeRef}
       />
-      <TerminalClient {...terminalProps} onGridChange={handleGridChange} />
+      <TerminalClient {...terminalProps} onGridChange={onGridChange} />
     </div>
   );
 }

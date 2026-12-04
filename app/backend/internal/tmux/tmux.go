@@ -1802,10 +1802,9 @@ func parseWindows(lines []string, nowUnix int64) []WindowInfo {
 		parts := strings.Split(line, listDelim)
 		var width, height int
 		var sizePinned bool
-		// Older rows start with @N. Keeping their offsets also preserves the
-		// legacy note tail, which can contain any number of tabs.
-		if len(parts) >= windowSizeFieldCount+8 && !strings.HasPrefix(parts[0], "@") &&
-			strings.HasPrefix(parts[windowSizeFieldCount], "@") {
+		// The ID at the end of the size prefix distinguishes current records
+		// from older records, which carry the pane path at that position.
+		if len(parts) >= windowSizeFieldCount+8 && ValidWindowID(parts[windowSizeFieldCount]) {
 			width = parseWindowDimension(parts[0])
 			height = parseWindowDimension(parts[1])
 			sizePinned = parts[2] == windowSizeManual

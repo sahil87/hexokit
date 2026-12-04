@@ -121,12 +121,8 @@ No polling after the call (code-quality anti-pattern): the changed `width`/`heig
 
 A one-row notice at the top of the tty tile on the Terminal route (the `case "tty"` branch of `surface-layout.tsx`, which wraps `TerminalClient`), on both desktop and mobile.
 
-**When it renders** — both conditions hold:
-
-1. the tile's window has `sizePinned === true`, and
-2. the window's size differs from what this view would get unpinned: `width !== cols` or `height !== rows − statusLines`, where `cols`/`rows` are the tile's live xterm grid and `statusLines` is the tmux status line the attach client spends (1 under the managed conf — a client of 57×43 yields a 57×42 window).
-
-Condition 2 covers both directions: a pinned window larger than the view (the phone case — content is clipped) and a pinned window smaller than the view (a desktop tile showing a small pinned window with tmux's margin fill). It must NOT fire for a pinned window that already matches the view. Until the terminal has a measured grid, render nothing.
+**When it renders** — the tile's window has `sizePinned === true` and known `width`/`height`. Visibility depends on those snapshot fields only: it never depends on the terminal's grid, cell metrics, renderer or display scale, and a pinned window that happens to match the view still shows the notice (it is still pinned and will not follow its viewers).
+<!-- clarified: the original rule also required the pinned size to differ from the view's grid; three review cycles showed that comparison needs a separately computed full-tile grid that goes stale (fractional display scale, renderer loss, display-scale change) and can make the notice flicker, so the rule was reduced to the snapshot fields — see plan.md R3 -->
 
 **Copy** (monospace, one row, never wraps — truncate the middle clause first on a narrow tile):
 
@@ -134,7 +130,7 @@ Condition 2 covers both directions: a pinned window larger than the view (the ph
 Pinned 200×50 · this view 57×43 · Fit
 ```
 
-`200×50` is the window's `width×height`; `57×43` is the view's grid. `Fit` is a button built from the shared `Control` primitive (touch target per the `coarse:` sizing conventions), with a tooltip/aria-label that says what it does: "Remove the size pin so this tab follows its viewers".
+`200×50` is the window's `width×height`; `57×43` is the view's current grid, shown for information only and omitted while unknown. `Fit` is a button built from the shared `Control` primitive (touch target per the `coarse:` sizing conventions), with a tooltip/aria-label that says what it does: "Remove the size pin so this tab follows its viewers".
 
 **Behavior of Fit**: calls `fitWindow(server, windowId)`. While the request is in flight the button is disabled. On success nothing is set locally — the next SSE snapshot reports `sizePinned: false` and the notice unmounts. On failure, a toast with the error (existing toast pattern); the notice stays.
 
@@ -155,14 +151,14 @@ Constitution V: every UI-reachable action is registered in the palette. Add a pa
 
 - **Go unit**: `parseWindows` parses the three new fields (pinned, unpinned, empty/unparsable values); the Fit handler (invalid ID → 400, success → 200, tmux error → 500) using the existing handler-test seam.
 - **Go real-tmux test**: a pinned window under a smaller client resizes after the release call, in the style of `internal/tmux/pane_status_wedge_test.go` (private socket, never the user's server).
-- **Frontend unit** (Vitest): notice visibility matrix (pinned × matching/larger/smaller × no grid yet), Fit click calls the client and disables in flight, palette action presence gated on `sizePinned`.
+- **Frontend unit** (Vitest): notice visibility (pinned / unpinned / unknown dimensions; view clause omitted with no grid), Fit click calls the client and disables in flight, palette action presence gated on `sizePinned`.
 - **Playwright e2e** (`app/frontend/tests/e2e/`, run through `just test-e2e` / `just pw` only): on the e2e tmux socket, pin a window (`set-option -w window-size manual` + `resize-window -x 200 -y 50`), open it at the mobile viewport, assert the notice text and that the pane header line is not visible; tap Fit; assert the notice is gone and the header line is visible. Each `test()` carries the **Proves:**/**Steps:** JSDoc block and the file opens with the shared-setup header comment (Constitution § Test Intent Comments).
 - **PR evidence** (Constitution § PR Evidence): `just demo <name> --before` recordings on both desktop (1280×800) and mobile (375×812) projects — Before shows the clipped pinned window on the base branch, After shows the notice, the tap, and the reflowed window. Web lane only; no shell-lane recording is required unless the diff touches `app/desktop/src/` or shell-only SPA paths.
 - Verification gates per `fab/project/code-quality.md`: `just lint`, backend tests, frontend type check, `just test`, `just build`.
 
 ## Affected Memory
 
-- `run-kit/ui/terminal`: (modify) the pinned-size notice — render conditions, the status-line-adjusted comparison, Fit behavior, and the placement relative to the mobile tongue
+- `run-kit/ui/terminal`: (modify) the pinned-size notice — snapshot-based visibility, the informational viewer grid, Fit behavior, and placement relative to the mobile tongue
 - `run-kit/api-and-sockets`: (modify) the `POST /api/windows/{windowId}/fit` row and the `fitWindow` client function; the three new window fields on the sessions payload
 - `run-kit/tmux-sessions`: (modify) the derived `width`/`height`/`sizePinned` window fields and the `#{window-size}` format read
 - `run-kit/configuration`: (modify) § Multi-viewer sizing guard — a window-level `window-size manual` pin escapes the guard; Fit is the user-driven way back under it
@@ -180,7 +176,6 @@ Constitution V: every UI-reachable action is registered in the palette. Add a pa
 ## Open Questions
 
 - Does the tty tile already have access to the terminal's live `cols`/`rows`, or does `TerminalClient` need a small callback/ref addition to expose them? (Plan-level; either is acceptable.)
-- Where does the frontend get `statusLines` — a constant 1 matching the managed conf, or a derived per-server value? (See assumption 9.)
 
 ## Assumptions
 
@@ -194,7 +189,7 @@ Constitution V: every UI-reachable action is registered in the palette. Add a pa
 | 6 | Confident | The notice is a one-row, non-overlay strip at the top of the Terminal-route tty tile, on desktop and mobile | Proposed in discussion and not contested; the top of the tile is where the missing header is | S:75 R:80 A:70 D:65 |
 | 7 | Confident | Notice copy is `Pinned {W}×{H} · this view {cols}×{rows} · Fit` | Proposed in discussion; copy is trivially changed later | S:70 R:95 A:65 D:60 |
 | 8 | Confident | Endpoint is `POST /api/windows/{windowId}/fit`, no body, idempotent, `{"ok":true}` | Follows the existing window-verb routes and Constitution IX; name not discussed | S:55 R:80 A:80 D:65 |
-| 9 | Confident | "Matches the view" compares against `cols × (rows − statusLines)`, with `statusLines` = 1 (the managed conf's single status line) | Observed: a 57x43 client yields a 57x42 window; a multi-line status on a non-managed server would show the notice on an already-fitting pinned window, which is harmless | S:45 R:85 A:75 D:60 |
+| 9 | Confident | The notice shows on every pinned window with known dimensions; it is not compared with the view's grid | Revised during review rework: the comparison needed a separately computed full-tile grid that went stale in three different ways; a pinned window that matches the view is still pinned | S:45 R:85 A:75 D:60 |
 | 10 | Confident | JSON field names are `width`, `height`, `sizePinned` on the window object | Matches the payload's camelCase style; not discussed | S:50 R:85 A:80 D:65 |
 | 11 | Confident | Palette action is `Tab: Fit to Viewers` (id `window-fit-size`), listed only while the current window is pinned | Constitution V requires the registration; label follows the existing `Tab:` prefix; wording not discussed | S:50 R:90 A:70 D:55 |
 | 12 | Confident | Board panes and the quake terminal do not show the notice in v1 | Not discussed; the reported case is the Terminal route, and a row is costly in compact board panes | S:35 R:85 A:60 D:55 |

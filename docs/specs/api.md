@@ -124,6 +124,9 @@ Returns all tmux sessions with their windows, enriched with fab-kit state where 
 | `worktreePath` | `string` | Absolute path from `pane_current_path` |
 | `activity` | `"active" \| "idle"` | Active if tmux activity within last 10 seconds |
 | `isActiveWindow` | `bool` | Whether this is the currently selected tmux window |
+| `width` | `int?` | tmux window width in columns. Omitted when unavailable. |
+| `height` | `int?` | tmux window height in rows. Omitted when unavailable. |
+| `sizePinned` | `bool?` | Present as `true` when the effective tmux `window-size` policy is `manual`. |
 | `fabChange` | `string?` | Active change name from `.fab-status.yaml`, omitted if no active change |
 | `fabStage` | `string?` | Current active stage (first `active` entry in `.fab-status.yaml` `progress` map), omitted if no active change |
 | `fabDisplayState` | `string?` | Pipeline state of the displayed stage from `fab pane map` `display_state` — one of `active`, `ready`, `done`, `failed`, `pending`, `skipped`; omitted when fab reports `null` or the field is absent (fab < 2.1.7) |
@@ -276,6 +279,14 @@ Send keystrokes to a window.
 ```json
 { "ok": true }
 ```
+
+#### `POST /api/windows/{windowId}/fit?server=<server>`
+
+Clear the window-local tmux `window-size` option so the window inherits its sizing policy. The request has no body. The window ID uses tmux's `@<digits>` format. The `server` query parameter selects the tmux server.
+
+- `200` `{"ok":true}` after tmux accepts the change, including when the option is already unset. The sessions stream refreshes after success.
+- `400` `{"error":"Invalid window ID"}` for a malformed ID.
+- `500` `{"error":"<message>"}` for a tmux error, including a window that no longer exists.
 
 #### `POST /api/windows/move-block?server=<server>`
 
@@ -981,6 +992,7 @@ omit `Origin`.
 | `POST` | `/api/updates/check` | `update.go` | On-demand update check (inline checker pass, synchronous verdict) |
 | `WS` | `/ws/terminals` | `terminals_ws.go` | Terminals mux (all pane relays, one socket/tab) |
 | `WS` | `/ws/tunnel` | `tunnel_ws.go` | Byte tunnel to `host:port` for the desktop web tile (§ Tunnel) |
+| `POST` | `/api/windows/{windowId}/fit` | `windows.go` | Clear the window-local tmux size option |
 | `POST` | `/api/windows/move-block` | `moveblock.go` | Move windows as a contiguous block before a target (`{windowIds, beforeWindowId}`) |
 | `POST` | `/api/windows/:windowId/send` | `send.go` | Compose-strip send into a window's pane (the injection engine's HTTP door) |
 | `POST` | `/api/layout/borrow` | `layout_borrow.go` | Move a surface leaf into a tab (`{to, leaf, tree}`); the current holder's tree-minus-leaf and the target's tree write in one chained tmux invocation |

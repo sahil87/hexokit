@@ -7,8 +7,8 @@ import { buildFitWindowActions, PinnedWindowFit } from "./pinned-window-fit";
 vi.mock("@/api/client", () => ({ fitWindow: vi.fn() }));
 
 const pinned = { sizePinned: true, width: 200, height: 50 };
-const grid = { cols: 57, rows: 43, rowsWithoutNotice: 43 };
-const fitName = "Remove the size pin so this tab follows its viewers";
+const grid = { cols: 57, rows: 43 };
+const fitName = "Fit to viewers";
 
 function mount(window: Parameters<typeof PinnedWindowFit>[0]["window"], view: typeof grid | null = grid) {
   return render(
@@ -24,19 +24,23 @@ afterEach(() => {
 
 describe("Pinned window notice", () => {
   it.each([
-    { name: "larger pinned window", window: pinned, view: grid, shown: true },
-    { name: "smaller pinned window", window: { ...pinned, width: 40, height: 20 }, view: grid, shown: true },
-    { name: "unpinned window", window: { ...pinned, sizePinned: false }, view: grid, shown: false },
-    { name: "matching pinned window", window: { ...pinned, width: 57, height: 42 }, view: grid, shown: false },
-    { name: "matching the grid after the notice shrinks it", window: { ...pinned, width: 57, height: 39 },
-      view: { ...grid, rows: 40 }, shown: true },
-    { name: "matching the full tile with a notice showing", window: { ...pinned, width: 57, height: 42 },
-      view: { ...grid, rows: 40 }, shown: false },
-    { name: "no grid", window: pinned, view: null, shown: false },
-    { name: "unknown window size", window: { sizePinned: true }, view: grid, shown: false },
-  ])("shows the action as expected for $name", ({ window, view, shown }) => {
-    mount(window, view);
+    { name: "larger pinned window", window: pinned, shown: true },
+    { name: "smaller pinned window", window: { ...pinned, width: 40, height: 20 }, shown: true },
+    { name: "matching pinned window", window: { ...pinned, width: grid.cols, height: grid.rows }, shown: true },
+    { name: "unpinned window", window: { ...pinned, sizePinned: false }, shown: false },
+    { name: "unknown width", window: { ...pinned, width: undefined }, shown: false },
+    { name: "unknown height", window: { ...pinned, height: undefined }, shown: false },
+    { name: "nonpositive dimensions", window: { ...pinned, width: 0, height: -1 }, shown: false },
+  ])("shows the action as expected for $name", ({ window, shown }) => {
+    mount(window);
     expect(screen.queryByRole("button", { name: fitName }) !== null).toBe(shown);
+  });
+
+  it("shows Fit and the pinned dimensions while the view grid is unknown", () => {
+    mount(pinned, null);
+    expect(screen.getByText("Pinned 200×50")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: fitName })).toBeEnabled();
+    expect(screen.queryByText(/this view/)).not.toBeInTheDocument();
   });
 
   it("posts once while pending and waits for the unpinned snapshot", async () => {
