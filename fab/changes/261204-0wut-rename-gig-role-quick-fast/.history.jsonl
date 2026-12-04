@@ -9,3 +9,4 @@
 {"action":"end","cli":"claude","duration_s":872,"effort":"xhigh","event":"dispatch","kind":"fresh","model":"opus","run":"c8bbafbb","rung":"pane","stage":"review","state":"done","ts":"2026-12-04T20:01:43Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-04T20:01:54Z"}
 {"event":"review","result":"passed","ts":"2026-12-04T20:01:54Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-04T20:02:37Z"}

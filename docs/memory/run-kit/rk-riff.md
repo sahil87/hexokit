@@ -395,10 +395,10 @@ gig is the only owner of which agent CLI, model and effort a **role** gets and o
 | Launch site | gig role |
 |---|---|
 | `rk operator` chat | `orchestrator` (`RoleOrchestrator`), with `session` for an unregistered role |
-| Operator unattended runs | `quick` (`RoleQuick`), headless |
+| Operator unattended runs | `fast` (`RoleFast`), headless |
 | Spawned tabs via `POST /api/riff` and `rk riff` | `session` (`DefaultRole`), overridable per spawn via the dialog's `role` field |
 | Autopilot skill prefix and ordinary Fab pipeline sessions | `session` |
-| `rk tutorial` | `quick` by default (`--role`) |
+| `rk tutorial` | `fast` by default (`--role`) |
 
 Tab auto-naming sends its request to the running operator chat.
 
@@ -461,7 +461,7 @@ No integration tests invoke real `wt`/`tmux` — the pure helpers remain the uni
 
 ## Related Files
 
-- `app/backend/internal/riff/gig.go` — the only place rk execs `gig` for the spawn path: `runGig` (a wrapper over the shared `gigsettings.Exec`: `GigTimeout`, `Dir` = target repo, stdout only, `TMUX`/`TMUX_PANE` stripped), `ResolveAgent`/`ResolveAgentOr`/`ResolveLauncher`/`ResolveHeadlessAgent`/`ResolvedAgent`/`DefaultResolvedAgent`, the pure `parseGigWho`/`gigStartArgv`/`gigRunArgv`/`whoArgs` seams, built-in resolution through `whoPreset`, and the internal `resolveAgent` cross-provider re-resolution seam, `ListRoles`, `ListPresets`/`CheckPresetMember`/`CheckPickedPreset`, `GigInstalled`/`GigHooks`/`GigHookAdd`/`GigHookRemove`, and the `DefaultRole`/`RoleOrchestrator`/`RoleQuick`/`GigHookName` consts
+- `app/backend/internal/riff/gig.go` — the only place rk execs `gig` for the spawn path: `runGig` (a wrapper over the shared `gigsettings.Exec`: `GigTimeout`, `Dir` = target repo, stdout only, `TMUX`/`TMUX_PANE` stripped), `ResolveAgent`/`ResolveAgentOr`/`ResolveLauncher`/`ResolveHeadlessAgent`/`ResolvedAgent`/`DefaultResolvedAgent`, the pure `parseGigWho`/`gigStartArgv`/`gigRunArgv`/`whoArgs` seams, built-in resolution through `whoPreset`, and the internal `resolveAgent` cross-provider re-resolution seam, `ListRoles`, `ListPresets`/`CheckPresetMember`/`CheckPickedPreset`, `GigInstalled`/`GigHooks`/`GigHookAdd`/`GigHookRemove`, and the `DefaultRole`/`RoleOrchestrator`/`RoleFast`/`GigHookName` consts
 - `app/backend/internal/riff/riff.go` — engine entry (`Spawn`/`SpawnPrepared`/`SpawnObserved`/`Run`/`Options`/`Result`/`SpawnReceipt`/`OpenedWindow`/`EffectiveSpec` incl. its `Provider` and `SkillPrefix` fields), `collectPaneIDs` (the best-effort pane derivation), the wt receipt decode + `WtCreateError`/`KeptWorktree`, `runWtCreate`/`buildWtCreateArgs`, `spawnRiffReturningName`/`windowNameBase`, targeting seam (`tmuxArgv`/`childEnv`), the `Where`/`WorktreeName`/`WindowNameBase`/`Role`/`ResumeSessionRef` inputs + `whereWorktree`/`whereCheckout` consts + `Options.isCheckout()`, the `loadRiffPresets` riff-preset-source seam, fan-out + rollback, and the `WtTimeout`/`TmuxTimeout`/`DefaultLauncher`/`DefaultRiffSkill` (alias of `settings.RiffDiscussSkill`) + `ExitCodeError`/`Exit*` consts
 - `app/backend/internal/riff/spec.go` — `RiffPreset{Name, Skill}` + `Panes()`, `ResolveActiveRiffPreset`, `ResolveEffectiveSpec`, `ApplySkillPrefix`, `composePanes`, `joinRiffPresetNames`
 - `app/backend/internal/riff/shell.go` — `buildSkillShellString`/`buildCmdShellString`/`paneShellString`, the exported `SkillPaneCommand` delegate (consumed by `rk tutorial` and `rk operator`, 260903-7ajq, 260903-a8e4), `RenderSkillRef`/`skillRefRe` (the provider skill-prefix renderer), `buildSpawnArgvs`/`buildNewWindowCaptureArgs`, `sessionTarget`/`windowTarget`, `parsePaneID`, `resumeForkLauncher` + the engine-local `sessionUUIDRe`/`forkLauncherCommand` (260806-s4av)
@@ -538,7 +538,7 @@ No integration tests invoke real `wt`/`tmux` — the pure helpers remain the uni
 ### The operator chat uses gig's orchestrator role
 **Decision**. The chat resolves gig's shipped `orchestrator` role. The chat resolves `session` when gig reports the requested role as unregistered or omits its registration flag.
 **Why**. By default, gig gives `orchestrator` the session's CLI with a less expensive model at medium effort. gig assigns unknown roles to the worker, so resolving `session` on those answers keeps the chat on the session's CLI on older installations.
-**Rejected**. `worker` is tuned for implementation and can use a different preset CLI. `quick` is too light for a chat that can merge pull requests and write instructions for later runs. Using it for chat would also tie chat and unattended runs to the same model choice. A HexoKit-registered role would follow the worker's CLI.
+**Rejected**. `worker` is tuned for implementation and can use a different preset CLI. `fast` is too light for a chat that can merge pull requests and write instructions for later runs. Using it for chat would also tie chat and unattended runs to the same model choice. A HexoKit-registered role would follow the worker's CLI.
 *Introduced by*: 261203-55cg-operator-chat-orchestrator-role
 
 ### Interactive launches run `gig start`; `who` supplies the provider and skill prefix
