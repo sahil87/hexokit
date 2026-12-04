@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-04T03:23:21Z", driver: fab-new, iterations: 1, completed_at: "2026-12-04T03:33:38Z"}
     apply: {started_at: "2026-12-04T05:52:09Z", driver: fab-continue, iterations: 6, completed_at: "2026-12-04T05:58:50Z"}
     review: {started_at: "2026-12-04T05:58:50Z", driver: fab-continue, iterations: 6, completed_at: "2026-12-04T06:04:07Z"}
-    hydrate: {started_at: "2026-12-04T06:04:07Z", driver: fab-continue, iterations: 1}
+    hydrate: {started_at: "2026-12-04T06:04:07Z", driver: fab-continue, iterations: 1, completed_at: "2026-12-04T06:09:24Z"}
+    ship: {started_at: "2026-12-04T06:09:24Z", driver: fab-continue, iterations: 1}
 prs: []
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 1116
+    added: 1174
     deleted: 44
-    net: 1072
+    net: 1130
     excluding:
-        added: 701
+        added: 753
         deleted: 44
-        net: 657
+        net: 709
     tests:
-        added: 249
+        added: 298
         deleted: 0
-        net: 249
-    computed_at: "2026-12-04T05:58:50Z"
-    computed_at_stage: apply
+        net: 298
+    computed_at: "2026-12-04T06:09:24Z"
+    computed_at_stage: hydrate
+summary: Shows a Fit action for size-pinned terminal windows and clears the local tmux size override on request.
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-04T06:04:07Z
+last_updated: 2026-12-04T06:09:24Z

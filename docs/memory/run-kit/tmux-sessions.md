@@ -1,5 +1,5 @@
 ---
-description: "Session enumeration + group filtering; list-clients viewers; direct-attach relay + 90 s liveness deadline; pin/iso link sessions (_rk-pin-*/_rk-iso-*); operator home _rk-operator + operator-run windows; _rk-* role taxonomy; server-birth CWD pin; @N addressing; exact-match =name: targets; sort-windows; auto-naming; SSE dead-server reap; @rk_srv_* provenance; @rk_<scope>_<name> option registry (incl. @rk_gui_* stamps) + migration sweep; fab-tier + operator-watchlist window derivations."
+description: "Session enumeration and group filtering, list-clients viewers, direct-attach relay and 90 s liveness, board and isolated link sessions (_rk-pin-*/_rk-iso-*), operator home and run windows, role taxonomy, server-birth CWD, @N addressing and exact-match targets, window sizing and Fit, sorting and auto-naming, dead-server reap, @rk_srv_* provenance, scoped tmux options and migration, fab-tier and operator-watchlist derivation."
 type: memory
 ---
 # tmux Session Enumeration
@@ -266,6 +266,14 @@ Session and window names carry a **two-tier validation contract** in `internal/v
 **The same discipline holds outside Go**: the Playwright fixture `app/frontend/tests/e2e/_tmux.ts` composes `=${session}:` for its window-scoped commands (`new-window`, `list-windows`), so specs seeding real tmux state cannot hit the misroute either — the hazard is a property of tmux's target grammar, not of the Go layer. See `architecture.md` § Playwright E2E Tests.
 
 **riff alignment**: `internal/riff`'s daemon-path spawn targets go through the same exact forms — it imports `rk/internal/tmux` (no import cycle; `tmux` imports only `validate`/stdlib). `sessionTarget(spec)` returns `tmux.ExactSessionTarget(spec.Session)` on the daemon path (the same `new-window -t` misroute vector `CreateWindow` guards against), `windowTarget(spec, name)` returns `=session:name` (the window-name part stays **non-exact** — riff uniquifies window names within the session pre-spawn, so the cross-session hazard is only the session part), and the `listWindowNames` collision probe targets `=session:`. The CLI path (empty `spec.Session`) is unscoped (`""`/bare `name`). See [rk-riff](/run-kit/rk-riff.md) § Server + Session Targeting Seam.
+
+### Window geometry and size policy
+
+`ListWindows` reads `#{window_width}`, `#{window_height}`, and `#{window-size}` in its existing `list-windows` call. The option format resolves the effective policy, including a window-local override or the inherited global value. The tab-delimited record starts with those three values, followed by the window ID. `parseWindows` recognizes the size prefix by the ID at that position, accepts records without the prefix, and preserves tabs in the trailing legacy note.
+
+`WindowInfo.Width` and `.Height` hold columns and rows. Missing, malformed, or nonpositive values become zero. `WindowInfo.SizePinned` is true for effective `manual` and false for every other value, including an unknown or missing policy. Zero dimensions and a false pin are omitted from the JSON snapshot.
+
+`ReleaseWindowSizePin` uses `UnsetWindowOption` with a five-second timeout to run `set-option -wu -t <windowId> window-size` on the selected server. Unsetting the local option lets tmux resize the window for its attached viewers under the inherited policy. A server with global `window-size manual` still reports an effective pin after Fit because the operation clears only the local option. See [multi-viewer sizing](/run-kit/configuration.md#multi-viewer-sizing-guard-window-size-smallest--aggressive-resize-on).
 
 ### Pane join keyed by window id (not index)
 
