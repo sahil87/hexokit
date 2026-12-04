@@ -16,13 +16,15 @@ Fresh sessions in fab projects begin with `/fab-discuss`. Coordinators read proj
 
 - A worker-editable record can reference a grant. The action-time check belongs to the owner-controlled executor on the dispatch host.
 - Assignment generations fence old owners. A result must match the operation, attempt, generation and brief revision. Review conditions attach to the exact candidate head.
-- The transport binds the host, server, pane and agent session. A refused action cannot retry on another tier. Raw pane captures stay transient. The coordinator records derived observations and keeps handover archives in the owner’s private records.
+- The transport binds the host, server, pane and agent session. A refused action cannot retry on another tier. The coordinator may read the minimum pane lines needed for identity, context, prompt or dialog classification and quiescence. Raw pane captures stay transient and outside other models’ input. The coordinator records derived observations and keeps handover archives in the owner’s private records.
 
 ## Seats and session care
 
 Each `workers[]` entry declares a lasting seat with a unique owner- or coordinator-chosen display name, a role and owned areas. Existing entries without areas start with an empty list. A separate opaque ID locates the private seat card. Names containing punctuation or slashes remain display text. Session numbering starts at one and advances once per occupant. Decisions, ledgers and reviews identify the participant as `<seat> session N`. (3zcc)
 
 Ops checks worker, reviewer and coordinator `context_usage` through `rk mux panes --json` or `rk status --json`. The ratio of used tokens to capacity governs the configured thresholds. At the default 70% ops requests handover, and at 85% it stops assigning new tasks. A current pane indicator can fill a missing structured reading. Unknown usage leaves explicit owner-requested handover available. See [agent state](/run-kit/agent-state.md#current-context-usage).
+
+Temporary mode expiry restores the configured default, subject to current grants and feature gates. The configured default is the maximum authority available at expiry.
 
 ## Handover and replacement
 

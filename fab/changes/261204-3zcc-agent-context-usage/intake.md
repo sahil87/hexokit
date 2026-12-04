@@ -20,6 +20,8 @@ Owner amendment A7 adds a private full transcript archive at every handover and 
 
 A8 gives workers lasting named seats across resets. Configuration declares each seat, an outgoing session maintains its private card and archive history, and a replacement receives the same seat name, card and latest handover before loading project context.
 
+A9 corrects the earlier mode expiry and pane inspection contracts. At expiry restore the configured default within its gates. Permit minimal, read-only, transient pane text for context, identity and prompt or dialog classification. Exclude raw text from records and model transfers.
+
 ## Affected Memory
 
 - `run-kit/agent-state`: (modify) observation ownership, validity and JSON projection.

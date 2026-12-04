@@ -21,6 +21,8 @@
 
 **R7**. A named seat MUST survive session changes with one private card, chronological handover and archive links, stable references in records and the prescribed replacement brief order.
 
+**R8**. Mode expiry MUST restore the configured default within its gates. Session care and transport MAY transiently read the minimum pane lines needed. Raw pane text MUST stay out of records and other models.
+
 ## Tasks
 
 ### Phase 1: Specification
@@ -41,6 +43,8 @@
 - [x] T007 Update session care, safety foundation, records example, handover template and embedded skill tests for private transcript archiving. <!-- R6 -->
 
 - [x] T008 Add seat declarations and templates, history, replacement startup order and regression coverage. <!-- R7 -->
+
+- [x] T009 Align mode expiry, pane inspection, installed topics and the PR description with the owner decisions. <!-- R8 -->
 
 ## Acceptance
 
@@ -67,6 +71,8 @@
 - [x] A-012 R6: Installed session care references restore matching, every handover links the full owner-only local archive, and the disclosure contract excludes results branches, sync and automatic model input.
 
 - [x] A-013 R7: Arbitrary seat names and areas validate, records identify the seat and session number, and the outgoing session updates its private card before same-seat continuation in the prescribed order.
+
+- [x] A-014 R8: The installed skill describes temporary ask returning to an authorized smart default, and both session care and transport limit read-only pane inspection and exclude raw retention and model transfer.
 
 ## Assumptions
 

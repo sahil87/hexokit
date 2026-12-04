@@ -191,6 +191,11 @@ func TestCoordinatorHardRules(t *testing.T) {
 			t.Errorf("missing explicit prohibition for %s", forbidden)
 		}
 	}
+	for _, policy := range []string{"temporary ask returns to a configured smart default", "minimum pane lines needed for a current indicator, transiently and read-only", "Never forward raw text to another model or write it to any record"} {
+		if !strings.Contains(page, policy) {
+			t.Errorf("missing owner policy %q", policy)
+		}
+	}
 	if !strings.Contains(page, "If a protected question times out in auto, the deputy parks it.") {
 		t.Error("the auto-mode timeout must park a protected question")
 	}
