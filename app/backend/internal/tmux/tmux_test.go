@@ -1605,8 +1605,8 @@ func TestRoleCarriersToClear(t *testing.T) {
 			nil,
 		},
 		{
-			"operator-run windows sit outside the radio and are never cleared",
-			[]string{"@3" + listDelim + "operator", "@4" + listDelim + RoleOperatorRun.String()},
+			"operator creation keeps independent coordinator and run windows",
+			[]string{"@3" + listDelim + "operator", "@4" + listDelim + RoleOperatorRun.String(), "@5" + listDelim + validate.RoleCoordinator.String()},
 			"@9",
 			[]string{"@3"},
 		},

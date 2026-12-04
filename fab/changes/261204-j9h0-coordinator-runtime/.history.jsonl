@@ -1,0 +1,9 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-04T23:00:39Z"}
+{"args":"Coordinator launcher, scoped owner grants and fenced deputy shifts","cmd":"fab-new","event":"command","ts":"2026-12-04T23:00:39Z"}
+{"delta":"+0.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-04T23:01:05Z"}
+{"action":"enter","driver":"fab-ff","event":"stage-transition","stage":"apply","ts":"2026-12-04T23:01:11Z"}
+{"action":"start","event":"dispatch","kind":"fresh","run":"85d167a9","rung":"native","stage":"apply","ts":"2026-12-04T23:01:11Z"}
+{"cmd":"fab-discuss","event":"command","ts":"2026-12-04T23:01:29Z"}
+{"cmd":"fab-continue","event":"command","ts":"2026-12-04T23:03:21Z"}
+{"action":"end","duration_s":890,"event":"dispatch","kind":"fresh","run":"85d167a9","rung":"native","stage":"apply","state":"done","ts":"2026-12-04T23:16:01Z"}
+{"action":"enter","driver":"fab-ff","event":"stage-transition","stage":"review","ts":"2026-12-04T23:16:01Z"}

@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"syscall"
 	"time"
 
 	"rk/internal/apphome"
 	"rk/internal/cron"
+	"rk/internal/filelock"
 	"rk/internal/fsatomic"
 	"rk/internal/tmux"
 
@@ -22,9 +22,6 @@ const (
 	// (notes can carry agent output).
 	dirMode  = 0o700
 	fileMode = 0o600
-
-	// lockPoll is the retry interval while waiting for the sidecar lock.
-	lockPoll = 25 * time.Millisecond
 
 	// DefaultServer is the label of tmux's default server; it is the only one
 	// whose state file may be resolved without a known socket path.
@@ -248,23 +245,14 @@ func acquireLock(lockPath string) (release func(), err error) {
 	if err != nil {
 		return nil, fmt.Errorf("cannot open lock %s: %w", lockPath, err)
 	}
-	deadline := time.Now().Add(lockTimeout)
-	for {
-		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-		if err == nil {
-			return func() {
-				_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
-				_ = f.Close()
-			}, nil
-		}
-		if !errors.Is(err, syscall.EWOULDBLOCK) {
-			_ = f.Close()
-			return nil, fmt.Errorf("cannot lock %s: %w", lockPath, err)
-		}
-		if !time.Now().Before(deadline) {
-			_ = f.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), lockTimeout)
+	defer cancel()
+	if err := filelock.Exclusive(ctx, f); err != nil {
+		_ = f.Close()
+		if errors.Is(err, context.DeadlineExceeded) {
 			return nil, fmt.Errorf("%w: %s held past %s", ErrBusy, lockPath, lockTimeout)
 		}
-		time.Sleep(lockPoll)
+		return nil, fmt.Errorf("cannot lock %s: %w", lockPath, err)
 	}
+	return func() { _ = f.Close() }, nil
 }

@@ -2920,7 +2920,7 @@ var roleCarriersFormat = strings.Join([]string{"#{window_id}", "#{" + RoleOption
 
 // roleCarriersToClear parses roleCarriersFormat lines into the window IDs whose
 // RoleOption must be unset: every window carrying a non-empty role except
-// keepWindowID, except operator-run windows (outside the radio). Pure so the
+// keepWindowID, except launcher-owned run and coordinator windows (outside the radio). Pure so the
 // radio rule is unit-testable without a live server.
 func roleCarriersToClear(lines []string, keepWindowID string) []string {
 	var out []string
@@ -2931,7 +2931,7 @@ func roleCarriersToClear(lines []string, keepWindowID string) []string {
 		}
 		id := strings.TrimSpace(parts[0])
 		role := strings.TrimSpace(parts[1])
-		if id == "" || id == keepWindowID || role == "" || role == RoleOperatorRun.String() {
+		if id == "" || id == keepWindowID || role == "" || role == RoleOperatorRun.String() || role == validate.RoleCoordinator.String() {
 			continue
 		}
 		out = append(out, id)

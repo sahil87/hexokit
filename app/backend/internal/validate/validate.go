@@ -318,6 +318,7 @@ const (
 	RoleNone        Role = ""
 	RoleOperator    Role = "operator"
 	RoleOperatorRun Role = "operator-run"
+	RoleCoordinator Role = "coordinator"
 )
 
 // String returns the stored option value.
@@ -418,8 +419,11 @@ func ParseRole(s string) (Role, error) {
 }
 
 // ParseStoredRole parses a raw @rk_win_role value read back from tmux: the
-// user-settable set plus the stored-only RoleOperatorRun.
+// user-settable set plus the launcher-owned roles.
 func ParseStoredRole(s string) (Role, error) {
+	if s == RoleCoordinator.String() {
+		return RoleCoordinator, nil
+	}
 	if s == string(RoleOperatorRun) {
 		return RoleOperatorRun, nil
 	}
