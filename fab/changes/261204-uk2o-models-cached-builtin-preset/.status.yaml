@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-04T13:10:46Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T13:37:08Z"}
     review: {started_at: "2026-12-04T13:37:08Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T14:03:26Z"}
     hydrate: {started_at: "2026-12-04T14:03:26Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T14:08:08Z"}
-    ship: {started_at: "2026-12-04T14:08:08Z", driver: fab-fff, iterations: 1}
-prs: []
+    ship: {started_at: "2026-12-04T14:08:08Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T14:09:40Z"}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1251
 base_branch: 261204-gaym-preset-editor-new-contract
 change_type_source: explicit
 true_impact:
-    added: 1179
-    deleted: 165
-    net: 1014
+    added: 1228
+    deleted: 196
+    net: 1032
     excluding:
         added: 631
         deleted: 163
@@ -49,9 +50,9 @@ true_impact:
         added: 252
         deleted: 53
         net: 199
-    computed_at: "2026-12-04T14:08:08Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-04T14:09:40Z"
+    computed_at_stage: ship
 summary: reads gig model lists from cache on open, adds an explicit refresh, and follows gig's built-in preset marker
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-04T14:08:08Z
+last_updated: 2026-12-04T14:09:40Z
