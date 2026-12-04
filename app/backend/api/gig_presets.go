@@ -14,7 +14,7 @@ import (
 // gig_presets.go — the Settings > Agents routes over gig's preset, role, CLI
 // and model commands. Reads are GET and re-run gig every time; every write is
 // POST (Constitution IX), is validated before any exec, and answers with a
-// fresh list read. A gig refusal is a 400 carrying gig's message verbatim.
+// preset list refresh. A gig refusal carries gig's message and optional field.
 
 // gigSettingsClient returns the injected gig wrapper, or the real one.
 func (s *Server) gigSettingsClient() *gigsettings.Client {
@@ -38,7 +38,11 @@ func (s *Server) writeGigError(w http.ResponseWriter, err error) {
 	case errors.As(err, &ve):
 		writeError(w, http.StatusBadRequest, ve.Msg)
 	case errors.As(err, &re):
-		writeError(w, http.StatusBadRequest, re.Message)
+		body := struct {
+			Error string `json:"error"`
+			Field string `json:"field,omitempty"`
+		}{Error: re.Message, Field: re.Field}
+		writeJSON(w, http.StatusBadRequest, body)
 	case errors.As(err, &ue):
 		s.logger.Error("gig rejected hexokit's usage", "message", ue.Message)
 		writeError(w, http.StatusInternalServerError, ue.Message)
@@ -59,8 +63,7 @@ func (s *Server) writeGigError(w http.ResponseWriter, err error) {
 	}
 }
 
-// respondGigDocument writes an operation's fresh list, or the mapped error.
-func (s *Server) respondGigDocument(w http.ResponseWriter, doc *gigsettings.Document, err error) {
+func (s *Server) respondGigWrite(w http.ResponseWriter, doc *gigsettings.WriteResult, err error) {
 	if err != nil {
 		s.writeGigError(w, err)
 		return
@@ -82,11 +85,14 @@ func decodeGigBody(w http.ResponseWriter, r *http.Request, v any) bool {
 // GET /api/gig/presets
 func (s *Server) handleGetGigPresets(w http.ResponseWriter, r *http.Request) {
 	doc, err := s.gigSettingsClient().List(r.Context())
-	s.respondGigDocument(w, doc, err)
+	if err != nil {
+		s.writeGigError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, doc)
 }
 
-// handleShowGigPreset returns one preset's definition plus what applies per
-// role under it.
+// handleShowGigPreset returns gig's document for one preset.
 // GET /api/gig/presets/show?name=<preset>
 func (s *Server) handleShowGigPreset(w http.ResponseWriter, r *http.Request) {
 	def, err := s.gigSettingsClient().Show(r.Context(), r.URL.Query().Get("name"))
@@ -120,7 +126,7 @@ func (s *Server) handlePutGigPreset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	doc, err := s.gigSettingsClient().Put(r.Context(), body.Name, body.Preset)
-	s.respondGigDocument(w, doc, err)
+	s.respondGigWrite(w, doc, err)
 }
 
 // handleDuplicateGigPreset copies a listed preset (shipped or yours) to a new
@@ -136,7 +142,7 @@ func (s *Server) handleDuplicateGigPreset(w http.ResponseWriter, r *http.Request
 		return
 	}
 	doc, err := s.gigSettingsClient().Duplicate(r.Context(), body.From, body.To, body.Description)
-	s.respondGigDocument(w, doc, err)
+	s.respondGigWrite(w, doc, err)
 }
 
 // handleRenameGigPreset renames one of your presets; every workspace, group
@@ -153,7 +159,7 @@ func (s *Server) handleRenameGigPreset(w http.ResponseWriter, r *http.Request) {
 	}
 	doc, err := s.gigSettingsClient().Rename(r.Context(), body.From, body.To, s.presetBindings())
 	s.afterPresetBindingsChange(err)
-	s.respondGigDocument(w, doc, err)
+	s.respondGigWrite(w, doc, err)
 }
 
 // handleDeleteGigPreset removes one of your presets; every workspace, group
@@ -168,7 +174,7 @@ func (s *Server) handleDeleteGigPreset(w http.ResponseWriter, r *http.Request) {
 	}
 	doc, err := s.gigSettingsClient().Delete(r.Context(), body.Name, s.presetBindings())
 	s.afterPresetBindingsChange(err)
-	s.respondGigDocument(w, doc, err)
+	s.respondGigWrite(w, doc, err)
 }
 
 // handleUseGigPreset sets the machine default; null clears it.
@@ -185,7 +191,7 @@ func (s *Server) handleUseGigPreset(w http.ResponseWriter, r *http.Request) {
 		name = *body.Name
 	}
 	doc, err := s.gigSettingsClient().Use(r.Context(), name)
-	s.respondGigDocument(w, doc, err)
+	s.respondGigWrite(w, doc, err)
 }
 
 // partialWriteBody is the 502 body of a multi-step operation that stopped at

@@ -31,15 +31,14 @@ import (
 //
 // It also installs a package-wide autostartStatusFn fake: every test that runs
 // runDoctorChecks would otherwise reach the real service manager
-// (systemctl/loginctl) through the doctor autostart row. gigHooksFn is faked
-// the same way: the doctor's gig row would otherwise run the machine's real gig
-// and read its real ~/.config/gig; the gig-hook tests restore the real seam
-// against a fake gig on PATH.
+// (systemctl/loginctl) through the doctor autostart row. The doctor gig
+// seams also keep unrelated tests off the host's gig binary and config.
 func TestMain(m *testing.M) {
 	autostartStatusFn = func(context.Context) (autostart.Status, error) {
 		return autostart.Status{}, nil
 	}
 	gigHooksFn = func(context.Context) ([]riff.GigHook, error) { return nil, riff.ErrGigMissing }
+	gigVersionFn = func(context.Context) (string, error) { return "", riff.ErrGigMissing }
 	code := m.Run()
 	sweepDeadTestSockets()
 	os.Exit(code)

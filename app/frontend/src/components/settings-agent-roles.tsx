@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
-import type { GigCli, GigModel, GigPresetBody } from "@/api/client";
+import type { GigCli, GigModel, GigPresetBody, GigPresetDefinition } from "@/api/client";
 import { TextSettingError, textSettingInputClass, useTextSettingDraft } from "@/components/text-setting-core";
-import { ResetLink, roleSelectBase, useRowWrite } from "@/components/settings-agents-shared";
+import { ResetLink, roleSelectBase } from "@/components/settings-agents-shared";
 import { withRoleField, withoutRole, type RoleCell, type RoleRowModel } from "@/lib/agent-presets-editor";
 
 /**
@@ -39,14 +39,12 @@ function RoleSelect({
   cell,
   options,
   disabled,
-  title,
   onChange,
 }: {
   label: string;
   cell: RoleCell;
   options: string[];
   disabled: boolean;
-  title?: string;
   onChange: (value: string | null) => void;
 }) {
   const withOwn = cell.own !== null && !options.includes(cell.own) ? [...options, cell.own] : options;
@@ -55,7 +53,6 @@ function RoleSelect({
       aria-label={label}
       value={cell.own ?? ""}
       disabled={disabled}
-      title={title}
       onChange={(e) => onChange(e.target.value === "" ? null : e.target.value)}
       className={`${roleSelectClass} ${cell.own === null ? "text-text-secondary" : ""}`}
     >
@@ -114,16 +111,17 @@ function matchesModelFilter(o: ModelOption, query: string): boolean {
 }
 
 /** Free-text model entry: Enter/blur commit (blank unsets), and the cell goes
- *  back to the list on a successful commit, an unchanged draft, or Escape. A
- *  failed commit keeps the draft and shows gig's message. */
+ *  back to the list on a successful commit, an unchanged draft, or Escape. */
 function CustomModelInput({
   role,
   cell,
+  busy,
   commit,
   onDone,
 }: {
   role: string;
   cell: RoleCell;
+  busy: boolean;
   commit: (value: string | null) => Promise<void>;
   onDone: () => void;
 }) {
@@ -136,15 +134,15 @@ function CustomModelInput({
     leaving.current = true;
     onDone();
   };
-  const { draft, error, handleCommit, onChange } = useTextSettingDraft(value, async (trimmed) => {
+  const { draft, handleCommit, onChange } = useTextSettingDraft(value, async (trimmed) => {
     await commit(trimmed === "" ? null : trimmed);
     leave();
-  });
+  }, { followSavedValue: true });
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
   const finish = () => {
-    if (leaving.current) return;
+    if (leaving.current || busy) return;
     if (draft.trim() === value.trim()) leave();
     else handleCommit();
   };
@@ -155,6 +153,7 @@ function CustomModelInput({
         type="text"
         aria-label={`${role} model`}
         value={draft}
+        disabled={busy}
         placeholder={inheritLabel(cell)}
         onChange={onChange}
         onBlur={finish}
@@ -170,7 +169,6 @@ function CustomModelInput({
         }}
         className={`${textSettingInputClass} max-w-[12rem] p-1 text-xs`}
       />
-      <TextSettingError error={error} />
     </span>
   );
 }
@@ -341,14 +339,14 @@ function RoleModelCell({
   cell: RoleCell;
   models: readonly GigModel[];
   busy: boolean;
-  /** List pick — goes through the row's write state. */
+  /** List selections commit immediately. */
   pick: (value: string | null) => void;
-  /** Free-text commit — rejects so the input keeps the draft and the error. */
+  /** Free-text commit — rejects so the input stays open. */
   commit: (value: string | null) => Promise<void>;
 }) {
   const [custom, setCustom] = useState(false);
   if (custom) {
-    return <CustomModelInput role={role} cell={cell} commit={commit} onDone={() => setCustom(false)} />;
+    return <CustomModelInput role={role} cell={cell} busy={busy} commit={commit} onDone={() => setCustom(false)} />;
   }
   const options = modelOptions(cell, models);
   const choose = (v: string) => {
@@ -377,45 +375,33 @@ function RoleModelCell({
   );
 }
 
-/** The efforts a row can pick: the efforts of the model the preset itself pins
- *  (when the CLI's list has them), else the CLI's own. An unknown effective
- *  CLI (its `applies` not read yet) never locks the select. */
-function effortChoices(
-  effectiveCli: GigCli | undefined,
-  models: readonly GigModel[],
-  ownModel: string | null,
-): { options: string[]; takesEffort: boolean } {
-  if (!effectiveCli) return { options: [], takesEffort: true };
-  const pinned = ownModel === null ? undefined : models.find((m) => m.id === ownModel);
-  if (pinned?.efforts && pinned.efforts.length > 0) return { options: pinned.efforts, takesEffort: true };
-  const options = effectiveCli.can.effort ?? [];
-  return { options, takesEffort: options.length > 0 };
-}
-
 function RoleRow({
   row,
+  efforts,
   clis,
   modelsByCli,
   body,
   write,
+  errorAt,
   disabled,
 }: {
   row: RoleRowModel;
+  efforts?: string[];
   clis: readonly GigCli[];
   modelsByCli: ReadonlyMap<string, readonly GigModel[]>;
   /** The preset's current whole body — what each change edits and re-sends. */
   body: GigPresetBody;
-  write: (body: GigPresetBody) => Promise<void>;
+  write: (body: GigPresetBody, sendingField: string) => Promise<void>;
+  errorAt: (field: string) => string;
   /** Every control disabled, no reset link: a shipped preset or an unloaded definition. */
   disabled: boolean;
 }) {
-  const { error, run, busy: writing } = useRowWrite(write);
-  const busy = writing || disabled;
+  const roleField = `roles.${row.role}`;
+  const run = (next: GigPresetBody) => void write(next, roleField).catch(() => {});
   const effectiveName = row.cli.own ?? row.cli.applies;
-  const effectiveCli = clis.find((c) => c.name === effectiveName);
   const models = modelsByCli.get(effectiveName) ?? [];
-  const { options: efforts, takesEffort } = effortChoices(effectiveCli, models, row.model.own);
-  const change = (field: RoleField) => (value: string | null) => void run(withRoleField(body, row.role, field, value));
+  const showEffort = efforts?.length !== 0 || row.effort.own !== null;
+  const change = (field: RoleField) => (value: string | null) => run(withRoleField(body, row.role, field, value));
   const overridden = row.cli.own !== null || row.model.own !== null || row.effort.own !== null;
   return (
     <>
@@ -426,37 +412,41 @@ function RoleRow({
             label={`${row.role} CLI`}
             cell={row.cli}
             options={clis.map((c) => c.name)}
-            disabled={busy}
+            disabled={disabled}
             onChange={change("cli")}
           />
+          <div className="max-w-[9rem]"><TextSettingError error={errorAt(`${roleField}.cli`)} /></div>
         </td>
         <td className="py-1.5 pr-2">
           <RoleModelCell
             role={row.role}
             cell={row.model}
             models={models}
-            busy={busy}
+            busy={disabled}
             pick={change("model")}
-            commit={(v) => write(withRoleField(body, row.role, "model", v))}
+            commit={(v) => write(withRoleField(body, row.role, "model", v), roleField)}
           />
-          {/* In the row itself, so a refusal reads as that role's. */}
           <div className="max-w-[12rem]">
-            <TextSettingError error={error} />
+            <TextSettingError error={errorAt(`${roleField}.model`) || errorAt(roleField)} />
           </div>
         </td>
         <td className="py-1.5 pr-2">
-          <RoleSelect
-            label={`${row.role} effort`}
-            cell={row.effort}
-            options={efforts}
-            disabled={busy || !takesEffort}
-            title={takesEffort ? undefined : NO_EFFORT_TITLE}
-            onChange={change("effort")}
-          />
+          {showEffort ? (
+            <RoleSelect
+              label={`${row.role} effort`}
+              cell={row.effort}
+              options={efforts ?? []}
+              disabled={disabled}
+              onChange={change("effort")}
+            />
+          ) : (
+            <span role="img" aria-label={NO_EFFORT_TITLE} title={NO_EFFORT_TITLE} className="text-text-secondary">—</span>
+          )}
+          <div className="max-w-[9rem]"><TextSettingError error={errorAt(`${roleField}.effort`)} /></div>
         </td>
         <td className="py-1.5">
           {overridden && !disabled && (
-            <ResetLink label={`Reset ${row.role}`} busy={busy} onReset={() => void run(withoutRole(body, row.role))} />
+            <ResetLink label={`Reset ${row.role}`} busy={disabled} onReset={() => run(withoutRole(body, row.role))} />
           )}
         </td>
       </tr>
@@ -466,19 +456,23 @@ function RoleRow({
 
 export function RoleTable({
   rows,
+  options,
   clis,
   modelsByCli,
   body,
   write,
+  errorAt,
   disabled,
   title,
   hint,
 }: {
   rows: RoleRowModel[];
+  options?: GigPresetDefinition["options"];
   clis: readonly GigCli[];
   modelsByCli: ReadonlyMap<string, readonly GigModel[]>;
   body: GigPresetBody;
-  write: (body: GigPresetBody) => Promise<void>;
+  write: (body: GigPresetBody, sendingField: string) => Promise<void>;
+  errorAt: (field: string) => string;
   disabled: boolean;
   title: string;
   hint: React.ReactNode;
@@ -503,7 +497,7 @@ export function RoleTable({
           </thead>
           <tbody>
             {rows.map((row) => (
-              <RoleRow key={row.role} row={row} clis={clis} modelsByCli={modelsByCli} body={body} write={write} disabled={disabled} />
+              <RoleRow key={row.role} row={row} efforts={options?.[row.role]?.efforts} clis={clis} modelsByCli={modelsByCli} body={body} write={write} errorAt={errorAt} disabled={disabled} />
             ))}
           </tbody>
         </table>

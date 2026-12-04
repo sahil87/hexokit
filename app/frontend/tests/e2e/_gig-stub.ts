@@ -1,4 +1,5 @@
 import type { Page, Route } from "@playwright/test";
+import type { GigCliModels } from "@/api/client";
 
 // Browser-level `/api/gig/*` stub shared by the Agents-tab and agent-preset
 // e2e specs and demos. gig owns agent presets, roles, CLIs and models; the SPA
@@ -100,7 +101,7 @@ const SHIPPED: Array<[string, StubGigPreset]> = [
 
 /** Models as `gig models --json` reports them. kimi lists enough to exceed the
  *  SPA's searchable-list threshold. */
-const MODELS = [
+const MODELS: GigCliModels[] = [
   {
     cli: "claude",
     discovery: "cli",
@@ -188,9 +189,10 @@ export async function stubGig(
   };
 
   const effortsFor = ({ cli, model }: ReturnType<typeof resolve>) => {
-    const fromCli = cliDef(cli)?.can.effort ?? [];
+    const fromCli = cliDef(cli)?.can.effort;
+    if (!fromCli?.length) return [];
     const fromModel = MODELS.find((entry) => entry.cli === cli)?.models.find((entry) => entry.id === model);
-    return [...new Set([...fromCli, ...(fromModel && "efforts" in fromModel ? fromModel.efforts ?? [] : [])])];
+    return [...new Set([...fromCli, ...(fromModel?.efforts ?? [])])];
   };
 
   const presetDocument = (name: string, preset: StubGigPreset) => {

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { StrictMode, useState } from "react";
 import {
   agentPresetAddress,
   parseSettingsAddress,
@@ -302,7 +302,9 @@ describe("editor — roles", () => {
   });
 
   it("reads the definition once when the editor opens", async () => {
-    await renderPanel();
+    vi.mocked(getGigPresets).mockResolvedValue(gigDoc());
+    render(<StrictMode><AddressHarness /></StrictMode>);
+    await screen.findByTestId("preset-editor");
     await editorReady();
     expect(showGigPreset).toHaveBeenCalledWith("claude");
     expect(showGigPreset).toHaveBeenCalledTimes(1);

@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  ApiError,
   showGigPreset,
   type GigCli,
   type GigModel,
   type GigPresetBody,
   type GigPresetDefinition,
   type GigPresetRow,
+  type GigPresetWrite,
   type GigRole,
 } from "@/api/client";
 import { RoleTable } from "@/components/settings-agent-roles";
@@ -14,7 +16,6 @@ import {
   errorMessage,
   roleSelectBase,
   smallButtonClass,
-  useRowWrite,
 } from "@/components/settings-agents-shared";
 import { TextSettingError, textSettingInputClass, useTextSettingDraft } from "@/components/text-setting-core";
 import {
@@ -24,6 +25,7 @@ import {
   withDescription,
   withExtends,
 } from "@/lib/agent-presets-editor";
+import { settingsAnchorPath, type SettingsAddress } from "@/lib/settings-address";
 
 /** The editor pane of the Presets section: one preset's description, parent and
  *  role table. Every change is one whole-preset write — the definition gig
@@ -32,41 +34,45 @@ import {
 
 const SHIPPED_NOTE = "Shipped presets are read-only. Duplicate this one to change it.";
 const REPO_NOTE = "Repo presets are read-only. Duplicate this one to change it.";
+const READ_ONLY_NOTE = "This preset is read-only. Duplicate this one to change it.";
 const EDITABLE_NOTE = "↳ means the field is not set and the value shown is what applies. Each change is saved as you make it.";
 const APPLIES_NOTE = "A change applies to the next stage dispatched in every tab launched with this preset.";
 const EXTENDS_NONE_LABEL = "(none)";
 const SOURCE_SHIPPED = "shipped";
 
-function tagFor(preset: GigPresetRow): string {
-  if (!isReadOnlyPreset(preset)) return "yours";
-  return preset.source === SOURCE_SHIPPED ? "shipped · read-only" : `${preset.source} · read-only`;
-}
-
-/** The definition gig reports for the preset on screen, re-read whenever the
- *  panel's list document changes (an edit anywhere can move what applies).
- *  `ready` is false from a change until the re-read lands, so no write is
- *  built from a definition older than the list. */
-function useDefinition(name: string, version: unknown): { definition: GigPresetDefinition | undefined; ready: boolean; error: string } {
-  const [state, setState] = useState<{ name: string; version: unknown; definition?: GigPresetDefinition; error: string } | null>(null);
+function useDefinition(name: string, initialDefinition: GigPresetDefinition | undefined) {
+  const [needsRead] = useState(initialDefinition === undefined);
+  const [definition, setDefinition] = useState(initialDefinition);
+  const [error, setError] = useState("");
+  const pending = useRef<Promise<GigPresetDefinition> | undefined>(undefined);
   useEffect(() => {
+    if (!needsRead) return;
     let cancelled = false;
-    showGigPreset(name)
-      .then((definition) => {
-        if (!cancelled) setState({ name, version, definition, error: "" });
+    // The editor is keyed by preset name, including across effect replay.
+    pending.current ??= showGigPreset(name);
+    pending.current.then((def) => {
+        if (!cancelled) setDefinition(def);
       })
       .catch((err: unknown) => {
-        if (!cancelled) setState({ name, version, error: errorMessage(err) });
+        if (!cancelled) setError(errorMessage(err));
       });
     return () => {
       cancelled = true;
     };
-  }, [name, version]);
-  const current = state !== null && state.name === name ? state : null;
-  return {
-    definition: current?.definition,
-    ready: current !== null && current.version === version && current.definition !== undefined,
-    error: current?.error ?? "",
-  };
+  }, [name, needsRead]);
+  return { definition, setDefinition, error };
+}
+
+function editorField(field: string | undefined, roles: readonly GigRole[]): string | undefined {
+  if (field === "description" || field === "extends") return field;
+  if (!field) return undefined;
+  const parts = field.split(".");
+  const [scope, role, setting] = parts;
+  if (scope === "roles" && roles.some(({ name }) => name === role) &&
+      (parts.length === 2 || (parts.length === 3 && (setting === "cli" || setting === "model" || setting === "effort")))) {
+    return field;
+  }
+  return undefined;
 }
 
 function PaneRow({ label, sublabel, children }: { label: string; sublabel: string; children: React.ReactNode }) {
@@ -84,13 +90,15 @@ function PaneRow({ label, sublabel, children }: { label: string; sublabel: strin
 function DescriptionRow({
   value,
   disabled,
+  error,
   commit,
 }: {
   value: string;
   disabled: boolean;
+  error: string;
   commit: (text: string) => Promise<void>;
 }) {
-  const { draft, error, handleCommit, onChange, onKeyDown } = useTextSettingDraft(value, commit);
+  const { draft, handleCommit, onChange, onKeyDown } = useTextSettingDraft(value, commit, { followSavedValue: true });
   return (
     <PaneRow label="Description" sublabel="shown wherever a preset is picked">
       <input
@@ -113,23 +121,24 @@ function ExtendsRow({
   value,
   presets,
   disabled,
+  error,
   commit,
 }: {
   name: string;
   value: string;
   presets: readonly GigPresetRow[];
   disabled: boolean;
+  error: string;
   commit: (parent: string) => Promise<void>;
 }) {
-  const { error, busy, run } = useRowWrite(commit);
   const others = presets.map((p) => p.name).filter((n) => n !== name);
   return (
     <PaneRow label="Extends" sublabel="a preset whose roles this one builds on">
       <select
         aria-label="Extends"
         value={value}
-        disabled={disabled || busy}
-        onChange={(e) => void run(e.target.value)}
+        disabled={disabled}
+        onChange={(e) => void commit(e.target.value).catch(() => {})}
         className={`${roleSelectBase} max-w-[16rem] ${value === "" ? "text-text-secondary" : ""}`}
       >
         <option value="">{EXTENDS_NONE_LABEL}</option>
@@ -147,11 +156,12 @@ function ExtendsRow({
 
 export function PresetEditor({
   preset,
+  anchor,
   presets,
   roles,
   clis,
   modelsByCli,
-  version,
+  initialDefinition,
   usedBy,
   write,
   onRename,
@@ -160,53 +170,71 @@ export function PresetEditor({
   confirm,
 }: {
   preset: GigPresetRow;
+  anchor?: SettingsAddress;
   /** Every listed preset — the Extends select's options. */
   presets: readonly GigPresetRow[];
   roles: readonly GigRole[];
   clis: readonly GigCli[];
   modelsByCli: ReadonlyMap<string, readonly GigModel[]>;
-  /** Changes whenever the panel's list document is replaced. */
-  version: unknown;
+  initialDefinition?: GigPresetDefinition;
   /** Where the preset is used, in words ("the machine default", "group hexokit"). */
   usedBy: string[];
-  write: (name: string, body: GigPresetBody) => Promise<void>;
+  write: (name: string, body: GigPresetBody) => Promise<GigPresetWrite>;
   onRename: () => void;
   onDuplicate: () => void;
   onDelete: () => void;
   /** The delete confirm, shown at the top of the pane while open. */
   confirm?: React.ReactNode;
 }) {
-  const readOnly = isReadOnlyPreset(preset);
-  const { definition, ready, error: showError } = useDefinition(preset.name, version);
+  const { definition, setDefinition, error: showError } = useDefinition(preset.name, initialDefinition);
+  const readOnly = definition ? isReadOnlyPreset(definition) : false;
   const [writing, setWriting] = useState(false);
-  const locked = readOnly || !ready || writing;
+  const writeInFlight = useRef(false);
+  const [refusal, setRefusal] = useState<{ field: string; message: string }>();
+  const errorAt = (field: string) => refusal?.field === field ? refusal.message : "";
+  const locked = !definition || readOnly || writing;
   const body = useMemo(() => (definition ? presetBody(definition) : {}), [definition]);
-  // One write at a time: a second edit built from the definition before the
-  // first one's re-read would send the first back.
-  const guardedWrite = async (next: GigPresetBody) => {
+  // Two edits built from the same whole-preset body can overwrite one another.
+  const guardedWrite = async (next: GigPresetBody, sendingField: string) => {
+    if (writeInFlight.current) return;
+    writeInFlight.current = true;
     setWriting(true);
+    setRefusal(undefined);
     try {
-      await write(preset.name, next);
+      const result = await write(preset.name, next);
+      if (result.preset) setDefinition(result.preset);
+    } catch (err) {
+      const field = editorField(err instanceof ApiError ? err.field : undefined, roles);
+      setRefusal({ field: field ?? sendingField, message: errorMessage(err) });
+      throw err;
     } finally {
+      writeInFlight.current = false;
       setWriting(false);
     }
   };
-  const note = readOnly ? (preset.source === SOURCE_SHIPPED ? SHIPPED_NOTE : REPO_NOTE) : EDITABLE_NOTE;
+  const source = definition?.source;
+  const readOnlyNote = source === SOURCE_SHIPPED ? SHIPPED_NOTE : source === "repo" ? REPO_NOTE : READ_ONLY_NOTE;
+  // Wait for editability before the arrival handler picks the first focusable control.
+  const arrivalAnchor = anchor && (definition || showError) ? settingsAnchorPath(anchor) : undefined;
   return (
-    <div data-testid="preset-editor" className="border border-border rounded min-w-0">
+    <div data-testid="preset-editor" data-settings-anchor={arrivalAnchor} className="border border-border rounded min-w-0">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 px-2.5 py-2 bg-bg-card border-b border-border">
         <span className="text-xs text-text-primary">
           Editing <b>{preset.name}</b>
         </span>
-        <span className="px-1 py-px border border-border rounded text-[9px] uppercase tracking-wide text-text-secondary">{tagFor(preset)}</span>
+        {definition && (
+          <span className="px-1 py-px border border-border rounded text-[9px] uppercase tracking-wide text-text-secondary">
+            {readOnly ? `${definition.source} · read-only` : "yours"}
+          </span>
+        )}
         <span className="ml-auto flex flex-wrap gap-1.5">
-          <button type="button" disabled={readOnly} onClick={onRename} className={smallButtonClass}>
+          <button type="button" disabled={locked} onClick={onRename} className={smallButtonClass}>
             Rename
           </button>
           <button type="button" onClick={onDuplicate} className={smallButtonClass}>
             Duplicate
           </button>
-          <button type="button" disabled={readOnly} onClick={onDelete} className={dangerButtonClass}>
+          <button type="button" disabled={locked} onClick={onDelete} className={dangerButtonClass}>
             Delete
           </button>
         </span>
@@ -215,30 +243,36 @@ export function PresetEditor({
         {confirm}
         <TextSettingError error={showError} />
         <DescriptionRow
-          value={definition?.description ?? preset.description ?? ""}
+          value={(definition ? definition.description : preset.description) ?? ""}
           disabled={locked}
-          commit={(text) => guardedWrite(withDescription(body, text))}
+          error={errorAt("description")}
+          commit={(text) => guardedWrite(withDescription(body, text), "description")}
         />
         <ExtendsRow
           name={preset.name}
-          value={definition?.extends ?? preset.extends ?? ""}
+          value={(definition ? definition.extends : preset.extends) ?? ""}
           presets={presets}
           disabled={locked}
-          commit={(parent) => guardedWrite(withExtends(body, parent))}
+          error={errorAt("extends")}
+          commit={(parent) => guardedWrite(withExtends(body, parent), "extends")}
         />
         <RoleTable
           rows={roleRows(roles, definition)}
+          options={definition?.options}
           clis={clis}
           modelsByCli={modelsByCli}
           body={body}
           write={guardedWrite}
+          errorAt={errorAt}
           disabled={locked}
           title="Roles"
           hint="CLI, model and effort per role. Leave a field unset to use what applies."
         />
-        <p data-testid="preset-editor-note" className="text-[10px] text-text-secondary leading-relaxed">
-          {note}
-        </p>
+        {definition && (
+          <p data-testid="preset-editor-note" className="text-[10px] text-text-secondary leading-relaxed">
+            {readOnly ? readOnlyNote : EDITABLE_NOTE}
+          </p>
+        )}
         <p data-testid="preset-usage-note" className="text-[10px] text-text-secondary leading-relaxed">
           {usedBy.length > 0 ? `Used by ${usedBy.join(", ")}.` : "Not used anywhere yet."} {APPLIES_NOTE}
         </p>

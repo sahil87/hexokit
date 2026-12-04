@@ -172,8 +172,10 @@ describe("roleRows", () => {
 
 describe("preset editability", () => {
   it("honors editable on a definition regardless of its source", () => {
-    expect(isReadOnlyPreset({ ...DEFINITION, source: "shipped", editable: true })).toBe(false);
-    expect(isReadOnlyPreset({ ...DEFINITION, source: "user", editable: false })).toBe(true);
+    const editable = { ...DEFINITION, source: "shipped", editable: true };
+    const readOnly = { ...DEFINITION, source: "user", editable: false };
+    expect(isReadOnlyPreset(editable)).toBe(false);
+    expect(isReadOnlyPreset(readOnly)).toBe(true);
   });
 
   it("only considers user list rows editable", () => {

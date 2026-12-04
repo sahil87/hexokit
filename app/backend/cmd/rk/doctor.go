@@ -132,6 +132,12 @@ func runDoctorChecks() doctorReport {
 		report.OK = false
 	}
 
+	gigVersion := gigVersionCheck()
+	report.Checks = append(report.Checks, gigVersion)
+	if !gigVersion.OK {
+		report.OK = false
+	}
+
 	// pr hooks: one row per repo in operator.pr_hooks (or a single off row).
 	// Always OK-shaped — see prHooksDoctorChecks.
 	report.Checks = append(report.Checks, prHooksDoctorChecks()...)

@@ -9,9 +9,11 @@ type ValidationError struct{ Msg string }
 
 func (e *ValidationError) Error() string { return e.Msg }
 
-// RefusedError is a write gig refused (exit 1 with an error envelope); nothing
-// changed. Message is gig's own text (HTTP 400).
-type RefusedError struct{ Message string }
+// RefusedError carries gig's message and optional field from an error envelope.
+type RefusedError struct {
+	Message string
+	Field   string
+}
 
 func (e *RefusedError) Error() string { return e.Message }
 

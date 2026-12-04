@@ -3,9 +3,14 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 	"time"
 
+	"golang.org/x/mod/semver"
+
+	"rk/internal/gigsettings"
 	"rk/internal/riff"
 )
 
@@ -41,4 +46,49 @@ func gigContextHookCheck() doctorCheck {
 		return doctorCheck{Name: name, OK: false, failLabel: name + " misregistered", Hint: "run rk agent setup to re-register"}
 	}
 	return doctorCheck{Name: name, OK: false, failLabel: name + " not registered", Hint: "run rk agent setup"}
+}
+
+const (
+	gigVersionDoctorTimeout = 2 * time.Second
+	minGigPresetVersion     = "v0.5.0"
+)
+
+var gigVersionFn = readGigVersion
+
+func readGigVersion(ctx context.Context) (string, error) {
+	out, err := gigsettings.Exec(ctx, gigsettings.Call{Args: []string{"--version"}})
+	if err != nil {
+		return "", err
+	}
+	line, _, _ := strings.Cut(strings.TrimSpace(string(out.Stdout)), "\n")
+	version := strings.TrimSpace(strings.TrimPrefix(line, "gig version "))
+	if version == "" || len(strings.Fields(version)) != 1 {
+		return "", fmt.Errorf("unrecognized gig version output: %q", line)
+	}
+	return version, nil
+}
+
+func gigVersionCheck() doctorCheck {
+	const name = "gig version"
+	ctx, cancel := context.WithTimeout(context.Background(), gigVersionDoctorTimeout)
+	defer cancel()
+	version, err := gigVersionFn(ctx)
+	if errors.Is(err, gigsettings.ErrNotInstalled) {
+		return doctorCheck{Name: name, OK: true, Note: "gig not installed — skipped"}
+	}
+	if err != nil {
+		return doctorCheck{Name: name, failLabel: name + " unreadable", Hint: err.Error()}
+	}
+	tag := "v" + strings.TrimPrefix(version, "v")
+	core := tag
+	if suffix := strings.IndexAny(tag, "-+"); suffix >= 0 {
+		core = tag[:suffix]
+	}
+	if strings.Count(core, ".") == 2 && semver.IsValid(tag) && semver.Compare(tag, minGigPresetVersion) < 0 {
+		return doctorCheck{
+			Name: name, failLabel: name + " " + version,
+			Hint: "Settings > Agents preset editor needs gig " + minGigPresetVersion + " or newer. Update gig with shll update gig.",
+		}
+	}
+	return doctorCheck{Name: name, OK: true}
 }

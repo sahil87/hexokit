@@ -1108,7 +1108,8 @@ test.describe("Settings dialog — Agents tab", () => {
    *
    * Steps:
    * 1. Hold the fab response for 8.7 seconds and open the named preset URL in a short viewport.
-   * 2. Check that the loaded editor flashes, its Rename control takes focus, and the panel scrolls.
+   * 2. Hold the preset document and verify Rename is disabled while it loads.
+   * 3. Release the document and check the editor flashes, focuses Rename and scrolls into view.
    */
   test("a named preset still receives arrival treatment after a late fab response", async ({ page }) => {
     test.setTimeout(25_000);
@@ -1120,14 +1121,25 @@ test.describe("Settings dialog — Agents tab", () => {
       await new Promise((resolve) => setTimeout(resolve, 8_700));
       await route.fallback();
     });
+    const presetGate = gate();
+    await page.route(/\/api\/gig\/presets\/show\?name=mine$/, async (route) => {
+      await presetGate.promise;
+      await route.fallback();
+    });
     const place = agentPresetAddress("mine");
     const search = new URLSearchParams({ [SETTINGS_SEARCH_KEY]: serializeSettingsAddress(place) });
     await page.goto(`/?${search}`);
     const panel = page.getByRole("tabpanel", { name: "Agents" });
     await expect(panel.getByText("Loading…", { exact: true })).toBeVisible();
+    const rename = editor(page).getByRole("button", { name: "Rename" });
+    try {
+      await expect(rename).toBeDisabled({ timeout: 12_000 });
+    } finally {
+      presetGate.resolve();
+    }
     const selector = `[data-settings-anchor="${settingsAnchorPath(place)}"]`;
     await page.waitForFunction((anchor) => document.querySelector(anchor)?.classList.contains("rk-settings-anchor-flash"), selector, { timeout: 12_000 });
-    await expect(editor(page).getByRole("button", { name: "Rename" })).toBeFocused();
+    await expect(rename).toBeFocused();
     await expect.poll(() => panel.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
   });
 

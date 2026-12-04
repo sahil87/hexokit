@@ -39,9 +39,10 @@ export function uniqueName(base: string, taken: readonly string[]): string {
 
 export const duplicateName = (source: string, taken: readonly string[]) => uniqueName(`${source}${COPY_SUFFIX}`, taken);
 
-/** Only a user preset can be edited, renamed or deleted; shipped and repo
- *  presets are gig's. */
-export const isReadOnlyPreset = (preset: { source: string; name?: string }) => preset.source !== EDITABLE_SOURCE;
+export const isReadOnlyPreset = (preset: { editable: boolean }) => !preset.editable;
+
+// `preset ls` rows carry no `editable` field.
+export const isEditablePresetRow = (preset: { source: string }) => preset.source === EDITABLE_SOURCE;
 
 // ---- the whole-preset body ----
 

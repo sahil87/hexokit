@@ -2,7 +2,6 @@ package cron
 
 import (
 	"os"
-	"os/user"
 	"path/filepath"
 	"testing"
 )
@@ -143,15 +142,13 @@ func TestFabOperatorStatePath(t *testing.T) {
 	}
 
 	t.Setenv("XDG_STATE_HOME", "")
-	u, err := user.Current()
-	if err != nil || u.HomeDir == "" {
-		t.Skip("no home dir")
-	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
 	p, err = FabOperatorStatePath("dev")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := filepath.Join(u.HomeDir, ".local", "state", "fab", "operator", "dev.yaml"); p != want {
+	if want := filepath.Join(home, ".local", "state", "fab", "operator", "dev.yaml"); p != want {
 		t.Errorf("fallback path = %q, want %q", p, want)
 	}
 }

@@ -81,17 +81,34 @@ type Applied struct {
 	Effort string `json:"effort"`
 }
 
-// Definition is `gig preset show` plus, per listed role, what applies.
+// RoleOptions describes the effort settings gig accepts for a resolved role.
+type RoleOptions struct {
+	Efforts []string `json:"efforts"`
+}
+
+// Definition is gig's document for a preset, including its stored values and
+// what applies to each resolved role.
 type Definition struct {
 	Name        string                 `json:"name"`
 	Source      string                 `json:"source"`
 	Path        string                 `json:"path,omitempty"`
 	Default     bool                   `json:"default"`
+	Editable    bool                   `json:"editable"`
 	Description string                 `json:"description,omitempty"`
 	Extends     string                 `json:"extends,omitempty"`
 	Roles       map[string]RoleSetting `json:"roles"`
 	Applies     map[string]Applied     `json:"applies"`
+	Options     map[string]RoleOptions `json:"options"`
 	Warnings    []string               `json:"warnings,omitempty"`
+}
+
+// WriteResult carries the refreshed preset rows and the written preset, when
+// the operation produces one. Roles and CLIs are independent of preset writes.
+type WriteResult struct {
+	Presets        []Preset    `json:"presets"`
+	MachineDefault string      `json:"machine_default"`
+	Preset         *Definition `json:"preset,omitempty"`
+	Warnings       []string    `json:"warnings,omitempty"`
 }
 
 // Model is one model a CLI offers.
