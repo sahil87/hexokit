@@ -104,6 +104,10 @@ func (skill pointerSkill) apply(sink outputSink, reader *bufio.Reader, home stri
 		// A linked skill directory or SKILL.md belongs to whoever placed the
 		// link. Following it could replace a different managed skill.
 		linked, err := linkedSkillPlacement(path)
+		if err != nil && uninstall {
+			sink.Notef("%s: cannot inspect %s (%v) — leaving it untouched.\n", label, path, err)
+			continue
+		}
 		if err != nil {
 			return err
 		}

@@ -164,3 +164,42 @@ func TestOperatorSkillUninstall(t *testing.T) {
 		t.Error("a user file beside the claude SKILL.md was removed")
 	}
 }
+
+func TestOperatorSkillPreservesLinkedPlacement(t *testing.T) {
+	stubClaudeOnPath(t, false)
+	home := t.TempDir()
+	path := operatorPointer.path(home, false)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(home, "managed.md")
+	content := operatorPointer.content(false) + "local revision\n"
+	if err := os.WriteFile(target, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, path); err != nil {
+		t.Fatal(err)
+	}
+	for _, uninstall := range []bool{false, true} {
+		if _, err := runOperatorSkill(t, home, uninstall, consent{yes: true}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Readlink(path); err != nil {
+			t.Fatal(err)
+		}
+		if readFileOrEmpty(t, target) != content {
+			t.Fatal("changed the linked skill")
+		}
+	}
+}
+
+func TestOperatorSkillUninstallSkipsInaccessiblePlacement(t *testing.T) {
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, ".claude"), []byte("unused"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := runOperatorSkill(t, home, true, consent{yes: true})
+	if err != nil || !strings.Contains(out, "cannot inspect") {
+		t.Fatalf("output %q, error %v", out, err)
+	}
+}

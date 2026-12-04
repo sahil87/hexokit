@@ -6,6 +6,11 @@ Copy one form per item to the private records directory. Replace angle brackets.
 
 ```text
 <input revision> → <bounded task> → <proof> → <private result path>
+In a fab project, run /fab-discuss first, then read this assignment.
+Refuse and acknowledge any generation below your highest acknowledged or operation ID already done. Return the prior result ID without repeating work.
+At a permission, trust or login prompt, stop and wait for the owner.
+Do not push, publish or perform outward actions. Keep secrets and environment values out of all output.
+Stop and report repeated failure, a needed out-of-scope edit or lost credentials.
 Task / attempt / operation ID / generation:
 Worker / host / server / pane / agent session:
 Brief revision / base SHA / worktree:
@@ -20,6 +25,11 @@ Acknowledge ID, attempt, generation and revision; post result atomically at:
 
 ```text
 <brief revision> + <base SHA>..<head SHA> → independent review → <verdict path>
+In a fab project, run /fab-discuss first, then read this assignment.
+Refuse and acknowledge any generation below your highest acknowledged or operation ID already done. Return the prior result ID without repeating work.
+At a permission, trust or login prompt, stop and wait for the owner.
+Do not push, publish or perform outward actions. Keep secrets and environment values out of all output.
+Stop and report repeated failure, a needed out-of-scope edit or lost credentials.
 Task / attempt / operation ID / generation / round:
 Fetch from approved source / approved range:
 Reviewer / family / same-family fallback if needed:
@@ -34,6 +44,11 @@ Write verdict with brief revision, both full SHAs, reviewer and evidence to:
 
 ```text
 <last acknowledged task> → <quiesced> → <read-only verification> → <next step>
+In a fab project, run /fab-discuss first, then read this assignment.
+Refuse and acknowledge any generation below your highest acknowledged or operation ID already done. Return the prior result ID without repeating work.
+At a permission, trust or login prompt, stop and wait for the owner.
+Do not push, publish or perform outward actions. Keep secrets and environment values out of all output.
+Stop and report repeated failure, a needed out-of-scope edit or lost credentials.
 Session tuple / assignment / generation / last acknowledged operation:
 Branch, full SHA, dirty paths, background jobs and their disposition:
 Measured done (proof links) / open (expected):

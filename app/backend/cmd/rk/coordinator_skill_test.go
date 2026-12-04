@@ -65,6 +65,22 @@ func TestCoordinatorConfigSchema(t *testing.T) {
 		}
 		return body
 	}
+	var example struct {
+		Autonomy struct{ Default string }
+		Features map[string]bool
+	}
+	if err := yaml.Unmarshal([]byte(fence("yaml")), &example); err != nil {
+		t.Fatal(err)
+	}
+	features := []string{"smart", "auto", "deputy", "automatic_retirement", "tier3_writes", "failover"}
+	if example.Autonomy.Default != "ask" || len(example.Features) != len(features) {
+		t.Fatal("expected attended ask with six explicit switches")
+	}
+	for _, name := range features {
+		if enabled, present := example.Features[name]; !present || enabled {
+			t.Errorf("example must explicitly disable %s", name)
+		}
+	}
 	var schema jsonschema.Schema
 	if err := json.Unmarshal([]byte(fence("json")), &schema); err != nil {
 		t.Fatal(err)
@@ -154,5 +170,25 @@ func TestCoordinatorInstallIgnoresAbsentHarnessPath(t *testing.T) {
 	}
 	if readFileOrEmpty(t, coordinatorPointer.path(home, false)) != coordinatorPointer.content(false) {
 		t.Fatal("portable coordinator pointer missing")
+	}
+}
+
+func TestCoordinatorHardRules(t *testing.T) {
+	page, _, err := runSkill(t, "coordinator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, after, found := strings.Cut(page, "## Hard rules\n")
+	rules, _, _ := strings.Cut(after, "\n## ")
+	if !found {
+		t.Fatal("missing hard rules")
+	}
+	for _, forbidden := range []string{"`--key`", "`rk mux send --force`", "`rk mux kill --force`"} {
+		if !strings.Contains(rules, forbidden) {
+			t.Errorf("missing explicit prohibition for %s", forbidden)
+		}
+	}
+	if !strings.Contains(page, "If a protected question times out in auto, the deputy parks it.") {
+		t.Error("the auto-mode timeout must park a protected question")
 	}
 }
