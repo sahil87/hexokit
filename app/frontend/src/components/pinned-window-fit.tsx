@@ -68,15 +68,18 @@ export function PinnedWindowFit({
   };
 
   return (
-    <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap px-1 font-mono text-xs text-text-secondary">
-      <span className="shrink-0">Pinned {width}×{height}</span>
-      {grid && <span className="min-w-0 flex-1 truncate">· this view {grid.cols}×{grid.rows}</span>}
-      <span className="ml-auto" aria-hidden="true">·</span>
+    <div className="@container/fit flex shrink-0 items-center justify-end whitespace-nowrap font-mono text-xs text-text-secondary">
+      {/* The pinned label gets first claim on the text space left by Fit. */}
+      <div className="flex min-w-0 flex-1 items-center pl-1 @max-[5rem]/fit:hidden">
+        <span className="max-w-full shrink-0 truncate">Pinned {width}×{height}</span>
+        {grid && <span className="min-w-0 flex-1 truncate indent-1.5">· this view {grid.cols}×{grid.rows}</span>}
+      </div>
+      <span className="shrink-0 px-1.5 @max-[10rem]/fit:hidden" aria-hidden="true">·</span>
       <Tip label={FIT_TOOLTIP}>
         <Control
           variant="icon"
           box="height"
-          className="min-w-10 shrink-0 px-2 text-text-primary"
+          className="mr-1 w-10 max-w-full shrink-0 overflow-hidden text-text-primary @max-[3rem]/fit:mr-0"
           aria-label="Fit to viewers"
           disabled={pending}
           onClick={fit}
