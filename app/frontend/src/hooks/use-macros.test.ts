@@ -46,14 +46,12 @@ describe("useMacros", () => {
     expect(localStorage.getItem(MACROS_STORAGE_KEY)).toBe(raw);
   });
 
-  it("addMacro persists, uniquifies the id, and re-renders", () => {
+  it("addMacro persists immediately in a browser, uniquifies the id, and re-renders", () => {
     const { result } = renderHook(() => useMacros());
-    let first = "";
-    let second = "";
+    let first: string = "";
+    let second: string = "";
     act(() => {
       first = result.current.addMacro("discuss", { type: "riff", riff_preset: "discuss" });
-    });
-    act(() => {
       second = result.current.addMacro("discuss", { type: "riff", riff_preset: "discuss" });
     });
     expect(first).toBe("macro:discuss");

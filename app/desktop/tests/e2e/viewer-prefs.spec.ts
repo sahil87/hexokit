@@ -28,9 +28,11 @@ const test = base.extend<{ profile: string; path: string }>({
   },
   path: async ({}, use, info) => {
     const name = `viewer-prefs-${info.testId.slice(-12)}`;
-    createSession(name);
+    createSession(name, { windows: ["Viewer preferences"] });
     try {
-      await use(terminalPath(name));
+      const path = terminalPath(name);
+      expect(path).toMatch(/%40\d+$/);
+      await use(path);
     } finally {
       killSession(name);
     }

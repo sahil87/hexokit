@@ -437,6 +437,25 @@ describe("ChromeProvider desktop viewer preferences", () => {
     expect(app.seed).not.toHaveBeenCalled();
   });
 
+  it("persists a font step before a strip-only shell replies, even across a reload", async () => {
+    let reply: (value: unknown) => void = () => {};
+    const pending = new Promise((resolve) => { reply = resolve; });
+    const set = vi.fn();
+    Object.assign(window, {
+      runkitShell: { version: "test", platform: "linux", prefs: { get: () => pending, set } },
+    });
+
+    const first = renderConsumer();
+    click("inc");
+    expect(size()).toBe(14);
+    expect(localStorage.getItem(FONT_KEY)).toBe("14");
+    first.unmount();
+    renderConsumer();
+    expect(size()).toBe(14);
+    await act(async () => reply({ ok: true, prefs: { strip: { effect: "glow", motion: "slide" } } }));
+    expect(set).not.toHaveBeenCalled();
+  });
+
   it("still persists an automatic close in a browser", () => {
     render(<ChromeProvider><SidebarConsumer /></ChromeProvider>);
     click("dismiss");

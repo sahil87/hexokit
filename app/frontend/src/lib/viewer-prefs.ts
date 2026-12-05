@@ -1,5 +1,5 @@
 import { isBindingTier, type BindingOverride, type BindingOverrides } from "./keybindings";
-import { isMacroActionId, type MacroAction } from "./macros";
+import { isMacroActionId, sameMacroAction, type MacroAction } from "./macros";
 
 // Keep the bounds and shortcut limits aligned with app/desktop/src/prefs.ts.
 export const TERMINAL_FONT_BOUNDS = { min: 8, max: 24, step: 1 };
@@ -73,6 +73,22 @@ export function parseViewerShortcuts(value: unknown): ViewerShortcuts | undefine
     ids.add(macro.actionId);
   }
   return { overrides: Object.fromEntries(overrides), macros };
+}
+
+/** IPC gives each snapshot new objects even when the shortcut values match. */
+export function sameViewerShortcuts(a: ViewerShortcuts | undefined, b: ViewerShortcuts | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.macros.length !== b.macros.length) return false;
+  const entries = Object.entries(a.overrides);
+  if (entries.length !== Object.keys(b.overrides).length) return false;
+  for (const [id, combo] of entries) {
+    if (!Object.hasOwn(b.overrides, id)) return false;
+    const other = b.overrides[id];
+    if (combo !== other && (!combo || !other || combo.code !== other.code || combo.tier !== other.tier)) {
+      return false;
+    }
+  }
+  return a.macros.every((macro, index) => sameMacroAction(macro, b.macros[index]));
 }
 
 export function clampViewerNumber(value: number, bounds: { min: number; max: number }): number {

@@ -838,6 +838,12 @@ export function setShellViewerPref<K extends ViewerPrefKey>(key: K, value: Viewe
   return writeAppPref(`viewer.${key}`, value);
 }
 
+/** Viewer prefs and the seed invoker shipped together. The get payload still
+ * determines whether the app store is available. */
+export function hasShellViewerSeed(): boolean {
+  return typeof bridgeGroup("prefs")?.seed === "function";
+}
+
 export async function seedShellViewerPrefs(entries: ViewerPrefs): Promise<boolean> {
   const seed = bridgeGroup("prefs")?.seed;
   if (typeof seed !== "function") return false;

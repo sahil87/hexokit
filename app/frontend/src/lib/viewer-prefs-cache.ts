@@ -44,11 +44,11 @@ export function readViewerSeed(): ViewerPrefs {
   }) ?? {};
 }
 
-export function cacheViewerPrefs(prefs: ViewerPrefs): void {
+export function cacheViewerPrefs(prefs: ViewerPrefs, shortcutsChanged: boolean): void {
   if (prefs.terminalFontSize !== undefined) writeCachedViewerValue(TERMINAL_FONT_STORAGE_KEY, prefs.terminalFontSize);
   if (prefs.sidebarOpen !== undefined) writeCachedViewerValue(SIDEBAR_OPEN_STORAGE_KEY, prefs.sidebarOpen);
   if (prefs.sidebarWidth !== undefined) writeCachedViewerValue(SIDEBAR_WIDTH_STORAGE_KEY, prefs.sidebarWidth);
-  if (prefs.shortcuts !== undefined) {
+  if (shortcutsChanged && prefs.shortcuts !== undefined) {
     writeStoredOverrides(prefs.shortcuts.overrides);
     writeStoredMacros(prefs.shortcuts.macros);
   }

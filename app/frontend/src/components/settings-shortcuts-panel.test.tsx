@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, cleanup, within, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup, within, waitFor, act } from "@testing-library/react";
 import {
   SettingsShortcutsPanel,
   resetShortcutsPanelViewPrefs,
@@ -510,7 +510,7 @@ describe("SettingsShortcutsPanel CUSTOM section (260730-hbyh)", () => {
     expect(screen.queryByText("missing riff preset")).toBeNull();
   });
 
-  it("add flow: pick a target, name it, add — macro persists and capture arms", () => {
+  it("add flow: pick a target, name it, add — macro persists and capture arms", async () => {
     renderWithTargets();
     fireEvent.click(screen.getByText("+ bind a key to a palette action or riff preset…"));
     // Target list offers riff presets + palette actions (macros excluded).
@@ -532,12 +532,86 @@ describe("SettingsShortcutsPanel CUSTOM section (260730-hbyh)", () => {
       },
     ]);
     // Capture armed on the fresh row.
-    expect(screen.getByText("press keys…")).toBeInTheDocument();
+    expect(await screen.findByText("press keys…")).toBeInTheDocument();
     // Land a chord — the combo persists as an ordinary keybindings diff.
     fireEvent.keyDown(window, { code: "KeyD", key: "D", shiftKey: true, ctrlKey: true });
     expect(JSON.parse(localStorage.getItem(KEYBINDINGS_STORAGE_KEY) ?? "{}")).toEqual({
       "macro:riff-discuss": { code: "KeyD", tier: "shifted" },
     });
+  });
+
+  it("keeps the existing chord when the shell refuses a macro at the limit", async () => {
+    const shortcuts = {
+      overrides: { "window-next": { code: "F9", tier: "shifted" } },
+      macros: Array.from({ length: 100 }, (_, i) => ({ ...DISCUSS, actionId: `macro:stored-${i}`, label: `Stored ${i}` })),
+    };
+    let reply: (ack: unknown) => void = () => {};
+    const set = vi.fn().mockImplementationOnce(() => new Promise((resolve) => { reply = resolve; }));
+    set.mockResolvedValue({ ok: true });
+    window.runkitShell = {
+      version: "test", platform: "linux",
+      prefs: { get: async () => ({ ok: true, prefs: { viewer: { shortcuts } } }), set },
+    };
+    renderWithTargets();
+    await screen.findByText("Stored 99");
+    fireEvent.click(screen.getByText("+ bind a key to a palette action or riff preset…"));
+    fireEvent.click(screen.getByText("palette: Window: Create", { exact: true }));
+    fireEvent.change(screen.getByLabelText("Macro name"), { target: { value: "Overflow" } });
+    fireEvent.click(screen.getByText("add + capture key"));
+    expect(screen.queryByText("press keys…")).toBeNull();
+    await act(async () => reply({ ok: false, error: "Invalid request" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not save the macro.");
+
+    fireEvent.keyDown(window, { code: "F9", key: "F9", shiftKey: true, ctrlKey: true });
+    expect(set).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Change binding for Next tab" })).toHaveTextContent("F9");
+    expect(screen.queryByText("Overflow", { exact: true })).toBeNull();
+  });
+
+  it("replays a rebind made before the first app snapshot without erasing unrelated macros", async () => {
+    const shortcuts = {
+      overrides: { "window-next": { code: "F9", tier: "shifted" } },
+      macros: [DISCUSS],
+    };
+    localStorage.setItem(KEYBINDINGS_STORAGE_KEY, JSON.stringify(shortcuts.overrides));
+    let reply: (ack: unknown) => void = () => {};
+    const get = vi.fn(() => new Promise((resolve) => { reply = resolve; }));
+    const set = vi.fn().mockResolvedValue({ ok: true });
+    window.runkitShell = {
+      version: "test", platform: "linux",
+      prefs: { get, set, seed: vi.fn() },
+    };
+    renderWithTargets();
+    const nextTab = screen.getByRole("button", { name: "Change binding for Next tab" });
+    expect(nextTab).toBeEnabled();
+    fireEvent.click(nextTab);
+    fireEvent.keyDown(window, { code: "F10", key: "F10", shiftKey: true, ctrlKey: true });
+    expect(set).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Change binding for Next tab" })).toHaveTextContent("F10");
+
+    await act(async () => reply({ ok: true, prefs: { viewer: { shortcuts } } }));
+    expect(set).toHaveBeenCalledExactlyOnceWith("viewer.shortcuts", {
+      ...shortcuts,
+      overrides: { "window-next": { code: "F10", tier: "shifted" } },
+    });
+    await act(async () => {});
+  });
+
+  it("saves a rebind immediately while a strip-only shell is still replying", async () => {
+    let reply: (ack: unknown) => void = () => {};
+    const set = vi.fn();
+    window.runkitShell = {
+      version: "test", platform: "linux",
+      prefs: { get: () => new Promise((resolve) => { reply = resolve; }), set },
+    };
+    renderWithTargets();
+    fireEvent.click(screen.getByRole("button", { name: "Change binding for Next tab" }));
+    fireEvent.keyDown(window, { code: "F10", key: "F10", shiftKey: true, ctrlKey: true });
+    expect(JSON.parse(localStorage.getItem(KEYBINDINGS_STORAGE_KEY) ?? "{}")).toEqual({
+      "window-next": { code: "F10", tier: "shifted" },
+    });
+    await act(async () => reply({ ok: true, prefs: { strip: { effect: "glow", motion: "slide" } } }));
+    expect(set).not.toHaveBeenCalled();
   });
 
   it("delete removes the macro definition and its keybindings diff", () => {
