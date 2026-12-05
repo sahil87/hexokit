@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-05T20:02:47Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T20:15:43Z"}
     review: {started_at: "2026-12-05T20:15:43Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-05T20:20:31Z"}
     hydrate: {started_at: "2026-12-05T20:20:31Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T20:24:34Z"}
-    ship: {started_at: "2026-12-05T20:24:34Z", driver: fab-fff, iterations: 1}
-prs: []
+    ship: {started_at: "2026-12-05T20:24:34Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T20:26:16Z"}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1291
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 2532
-    deleted: 329
-    net: 2203
+    added: 2595
+    deleted: 361
+    net: 2234
     excluding:
         added: 1995
         deleted: 329
@@ -49,9 +50,9 @@ true_impact:
         added: 385
         deleted: 66
         net: 319
-    computed_at: "2026-12-05T20:24:34Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-05T20:26:16Z"
+    computed_at_stage: ship
 summary: Zoom row and terminal zoom chords (⌥⌘= − 0), desktop view.change bridge, Settings Zoom group, names-only grouped agent preset chooser, Built-in/Custom presets list
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-05T20:24:34Z
+last_updated: 2026-12-05T20:26:16Z
