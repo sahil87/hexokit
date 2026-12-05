@@ -74,6 +74,7 @@ JSON field names (`hostId` in `--all --json` rows, every field of the records un
 | none (resolve and `--all`) | ``error: no live editor — open the code lens on %s (or check `rk doctor`)`` |
 | single-editor fallback note | `using editor %s (%s)` |
 | `--all --json` verdict message | `at least one editor failed` |
+| `--json` envelope `error.message` on a resolution failure (ambiguous, unknown id, none; also the empty `--all` path) | the same editor wording as the stderr line for that case, never `no code-bridge host` or `multiple code-bridge hosts` |
 | `rk doctor` code-bridge row | `installed v%s; %d live editor(s)` and `live editor count unavailable — enumeration failed` |
 
 The `rk code` `Long` MUST define the term once: an editor is one open code-server window with the extension active; the bridge's own records call it a host (`hostId` in JSON output). Flag usage strings MUST contain no backticks. The candidate lists printed under the ambiguous and unknown-id errors keep their layout.
@@ -85,6 +86,11 @@ The `rk code` `Long` MUST define the term once: an editor is one open code-serve
 - **GIVEN** no live editor
 - **WHEN** `rk code exec x --folder /nope` runs
 - **THEN** stderr reads ``error: no live editor — open the code lens on /nope (or check `rk doctor`)``, exit 1
+
+- **GIVEN** no live editor
+- **WHEN** `rk code exec x --editor unknown --json` runs, directly or through the MCP `code_exec` tool
+- **THEN** the exit code is 1 and the envelope's `error.message` says "editor" and does not contain `code-bridge host`
+- **AND** the envelope shape, the exit code and `errors.Is(err, codebridge.ErrNoHost)` for callers are unchanged
 
 - **GIVEN** an installed bridge with two live editors
 - **WHEN** `rk doctor` renders the `code bridge` row
@@ -170,66 +176,73 @@ The `code_exec` policy row MUST map input `editor` to flag `--editor` at the sam
 - [x] T010 [P] Update `app/backend/cmd/rk/help_dump_test.go` (the `code` subtree is exactly `exec`, `editors`, `commands`, count 3) and `app/backend/cmd/rk/doctor_test.go` (lines 1546, 1557, 1566: `live editor(s)` and the unavailable text). <!-- R2 -->
 - [x] T011 [P] Add `TestCodeExecEditorArgRenamed` in `app/backend/internal/mcp/exec_test.go`, in the shape of `TestRiffPresetArgRenamed`: `{"command":"x","editor":"aa01"}` validates and builds `code exec x --editor aa01 --json`; `{"command":"x","host":"aa01"}` fails with `unknown argument "host"`. <!-- R7 -->
 
+- [x] T017 In `app/backend/cmd/rk/code.go`: make every resolution-failure path (`codeResolveError` for the ambiguous, unknown-id and none cases, and the empty `--all` path in `runCodeExecAll`) return an error whose message uses the editor wording of its stderr line, so the `--json` envelope and the MCP `code_exec` response no longer read `no code-bridge host` / `multiple code-bridge hosts`. Keep the `internal/codebridge` sentinels, their text and their identifiers as they are, keep `errors.Is` against them working for any caller that relies on it, and keep the exit code and envelope shape. Add tests in `app/backend/cmd/rk/code_test.go` that pin the envelope `error.message` for each case. <!-- R5 --> <!-- rework: review cycle 1 — the JSON error message still said code-bridge host -->
+
 ### Phase 4: Polish
 
 - [x] T012 Edit `docs/site/skill/code.md` (gate at line 11, the `rk code editors` section with its defining sentence, the resolution list, the exit-code line, the quoted `using editor <id> (<folder>)` note, the doctor-row line) and `docs/site/skill.md` line 63, then run `./scripts/sync-skill.sh` to regenerate `app/backend/cmd/rk/skill/code.md` and `app/backend/cmd/rk/skill/skill.md`. Keep `<hostId>` and `{hostId, folder, response}`. Check the changed pages against `shll standards skill` (static, byte-identical to the canonical file, at most 150 lines). <!-- R8 -->
 - [x] T013 [P] Edit `docs/specs/code-bridge.md`: § CLI surface, § Host resolution (step 1 `--editor`; step 3 "With no `--editor`/`--tab`/`--folder`"), the listing verb, the P2 row, line 248; add the one-line definition of "editor". Architecture text and the diagram stay. <!-- R9 -->
 - [x] T014 [P] Edit `docs/specs/mcp.md` (`code editors` at lines 116 and 339; one sentence beside the riff sentence that the `code_exec` input `editor` was `host`, not aliased, rejected by the strict schema), `docs/specs/cli-layering.md` (record `rk code editors` ← `rk code hosts` with its deprecation alias and `--editor` ← `--host` with no alias, where the other moves are recorded), `docs/specs/ui-state.md` line 364 (`# editor = the one registered with tab @N`). <!-- R9 -->
 - [x] T015 Add `"code"` to the topic list of `TestSkillTopicCommandsResolve` in `app/backend/cmd/rk/skill_test.go` only if the page's existing fenced examples pass without changes to the test's parser; otherwise leave the test as is and record why in the result summary. <!-- R8 -->
-- [x] T016 Run the gates and fix what they find: `just lint`, then the touched packages' tests from `app/backend` (`go test ./cmd/rk/ ./internal/mcp/ ./internal/codebridge/ ./internal/homemigrate/`). Sweep for leftovers: `grep -rn -- '--host' app/backend/cmd/rk/code*.go docs/site docs/specs/code-bridge.md` and `grep -rn 'code hosts' app/backend docs/site docs/specs` must show only the hidden alias, its test, and the `cli-layering.md` / `mcp.md` rename records. Do not edit Go source while a test run is in flight (`TestSkillRestoreProcedureE2E` rebuilds the binary mid-run). <!-- R4 -->
+- [x] T018 Fix the comment in `app/backend/internal/codebridge/resolve.go` (line 128) that quotes the fallback notice as "using host …"; the CLI prints "using editor …". <!-- R6 --> <!-- rework: review cycle 1 -->
+- [x] T019 In `docs/site/skill/code.md`, keep the page to the rename: restore the facts the rewording dropped (the own-tab step is skipped silently outside tmux; the prefix match is path-component aware; tab-less editors are user-opened windows and the `?folder=` degrade path; HexoKit is optional, so the gate comes first), and state that an exact folder match must be unique — several editors on the same folder are ambiguous and are picked with `--editor <id>`. Then rerun `./scripts/sync-skill.sh`; the page stays at 150 lines or fewer. <!-- R8 --> <!-- rework: review cycle 1 -->
+- [x] T016 Run the gates and fix what they find: `just lint`, then the touched packages' tests from `app/backend` (`go test ./cmd/rk/ ./internal/mcp/ ./internal/codebridge/ ./internal/homemigrate/`). Sweep for leftovers: `grep -rn -- '--host' app/backend/cmd/rk/code*.go docs/site docs/specs/code-bridge.md` and `grep -rn 'code hosts' app/backend docs/site docs/specs` must show only the hidden alias, its test, and the `cli-layering.md` / `mcp.md` rename records. Do not edit Go source while a test run is in flight (`TestSkillRestoreProcedureE2E` rebuilds the binary mid-run). <!-- R4 --> <!-- rework: review cycle 1 — rerun after T017–T019 -->
 
 ## Execution Order
 
 - T001 → T002 → T003 touch the same file and run in that order; T007–T009 depend on them.
 - T012's sync step must run after both canonical skill files are edited and before T015/T016.
+- T017, T018 and T019 were added in review cycle 1 and run before T016.
 - T016 runs last.
 
 ## Acceptance
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `rk code exec` and `rk code commands` register `--editor`, its value reaches `codebridge.Selector.HostID`, and the `editor`/`folder`, `tab`/`editor`, `tab`/`folder` exclusions are declared on both verbs
-- [ ] A-002 R2: `rk code editors [--json]` exists and prints the same rows and envelope the former `hosts` verb printed
-- [ ] A-003 R3: `rk code hosts` is a separate hidden, deprecated command instance sharing the listing core, registered before the `usageArgs` wrap loop
-- [ ] A-004 R5: every string in the R5 table reads as specified in `code.go` and `doctor.go`, and the `rk code` `Long` defines "editor" once
-- [ ] A-005 R6: the listed `cmd/rk` identifiers and tests are renamed, the listed bridge-host helpers are not, and no comment names the retired flag or verb as current
-- [ ] A-006 R7: the `code_exec` row maps `editor` → `--editor` at the same position, with no `host` input
-- [ ] A-007 R8: both canonical skill pages use `--editor` / `rk code editors`, define the term once, and the embedded copies match byte for byte
-- [ ] A-008 R9: `code-bridge.md`, `mcp.md`, `cli-layering.md` and `ui-state.md` record the rename as specified; `README.md` is untouched
+- [x] A-001 R1: `rk code exec` and `rk code commands` register `--editor`, its value reaches `codebridge.Selector.HostID`, and the `editor`/`folder`, `tab`/`editor`, `tab`/`folder` exclusions are declared on both verbs
+- [x] A-002 R2: `rk code editors [--json]` exists and prints the same rows and envelope the former `hosts` verb printed <!-- Verified against the merge-base binary with two live editors and one dead record. Both listing formats matched byte for byte and all three commands pruned the dead record. -->
+- [x] A-003 R3: `rk code hosts` is a separate hidden, deprecated command instance sharing the listing core, registered before the `usageArgs` wrap loop
+- [x] A-004 R5: every string in the R5 table reads as specified in `code.go` and `doctor.go`, and the `rk code` `Long` defines "editor" once <!-- The built CLI returned the R5 diagnostic in stderr and JSON for ambiguous selection, an unknown ID, an empty registry and empty fan-out. Candidate rows retained their original columns. -->
+- [x] A-005 R6: the listed `cmd/rk` identifiers and tests are renamed, the listed bridge-host helpers are not, and no comment names the retired flag or verb as current
+- [x] A-006 R7: the `code_exec` row maps `editor` → `--editor` at the same position, with no `host` input
+- [x] A-007 R8: both canonical skill pages use `--editor` / `rk code editors`, define the term once, and the embedded copies match byte for byte <!-- The rebuilt CLI served the canonical 93-line code topic byte for byte. It documents explicit ID selection for tabless editors, unique exact folder matches, component-aware prefixes, the own-tab fallback and the optional HexoKit gate. The core was verified on the initial pass. -->
+- [x] A-008 R9: `code-bridge.md`, `mcp.md`, `cli-layering.md` and `ui-state.md` record the rename as specified; `README.md` is untouched <!-- The five memory topics listed in the intake still describe the previous interface and are due for hydration. -->
+
+- [x] A-028 R5: on every resolution-failure path the `--json` envelope `error.message` (and so the MCP `code_exec` error) uses editor wording, a test pins it for each case, and the exit code, envelope shape and `internal/codebridge` sentinels are unchanged <!-- TestCodeExecResolutionErrorEnvelope passed all four cases, including exit 1 and errors.Is for the original sentinels. A stdio MCP code_exec call with editor=unknown returned the operational message “no editor with id unknown”. -->
 
 ### Behavioral Correctness
 
-- [ ] A-009 R1: `--host` on either code verb is a usage error (exit 2) with no special hint, covered by a test
-- [ ] A-010 R5: the ambiguous-resolution error prints `pass --editor to pick one` and a test asserts it
-- [ ] A-011 R4: no JSON key, stdout layout, exit code, registry path or `internal/codebridge` identifier changed; `app/code-bridge/` and `app/frontend/` have no diff
+- [x] A-009 R1: `--host` on either code verb is a usage error (exit 2) with no special hint, covered by a test
+- [x] A-010 R5: the ambiguous-resolution error prints `pass --editor to pick one` and a test asserts it
+- [x] A-011 R4: no JSON key, stdout layout, exit code, registry path or `internal/codebridge` identifier changed; `app/code-bridge/` and `app/frontend/` have no diff
 
 ### Removal Verification
 
-- [ ] A-012 R1: no `"host"` flag registration remains under `app/backend/cmd/rk`, and no `codeExecHostFlag` / `codeCmdsHostFlag` / `codeHostsCmd` / `runCodeHosts` identifier remains
-- [ ] A-013 R7: no `{Name: "host", Flag: "--host"}` arg remains in `app/backend/internal/mcp/policy.go`
+- [x] A-012 R1: no `"host"` flag registration remains under `app/backend/cmd/rk`, and no `codeExecHostFlag` / `codeCmdsHostFlag` / `codeHostsCmd` / `runCodeHosts` identifier remains
+- [x] A-013 R7: no `{Name: "host", Flag: "--host"}` arg remains in `app/backend/internal/mcp/policy.go`
 
 ### Scenario Coverage
 
-- [ ] A-014 R3: a test proves the alias prints the same stdout as `editors`, exits 0, prints the deprecation pointer, and that `editors` prints none; `hosts --json` yields one clean envelope
-- [ ] A-015 R2: `help_dump_test.go` pins the `code` subtree at exactly `exec`, `editors`, `commands`
-- [ ] A-016 R7: `TestCodeExecEditorArgRenamed` covers both the accepted `editor` input and the rejected `host` input
-- [ ] A-017 R5: `doctor_test.go` pins `live editor(s)` and the unavailable text
-- [ ] A-018 R8: `TestSkillTopicsMatchCanonical` and `TestSkillTopicsWithinLineBudget` pass
+- [x] A-014 R3: a test proves the alias prints the same stdout as `editors`, exits 0, prints the deprecation pointer, and that `editors` prints none; `hosts --json` yields one clean envelope <!-- Also compared the built CLI with zero, one and two live editors. Both spellings produced identical stdout, and only the alias emitted the deprecation on stderr. -->
+- [x] A-015 R2: `help_dump_test.go` pins the `code` subtree at exactly `exec`, `editors`, `commands`
+- [x] A-016 R7: `TestCodeExecEditorArgRenamed` covers both the accepted `editor` input and the rejected `host` input
+- [x] A-017 R5: `doctor_test.go` pins `live editor(s)` and the unavailable text
+- [x] A-018 R8: `TestSkillTopicsMatchCanonical` and `TestSkillTopicsWithinLineBudget` pass
 
 ### Edge Cases & Error Handling
 
-- [ ] A-019 R1: an `--editor` id that matches nothing stays operational (exit 1) and still lists the live ids
-- [ ] A-020 R3: a stray positional on `rk code hosts` and on `rk code editors` is a usage error (exit 2)
-- [ ] A-021 R5: no flag usage string in `code.go` contains a backtick
-- [ ] A-022 R4: `TestMCPTableResolves`, `TestTableShape`, `TestMutationAnnotations` pass unchanged
+- [x] A-019 R1: an `--editor` id that matches nothing stays operational (exit 1) and still lists the live ids
+- [x] A-020 R3: a stray positional on `rk code hosts` and on `rk code editors` is a usage error (exit 2)
+- [x] A-021 R5: no flag usage string in `code.go` contains a backtick
+- [x] A-022 R4: `TestMCPTableResolves`, `TestTableShape`, `TestMutationAnnotations` pass unchanged
 
 ### Code Quality
 
-- [ ] A-023 Pattern consistency: the alias follows the existing two-instance constructor pattern (`newInitConfCmd`); new tests follow the shape of their named models
-- [ ] A-024 No unnecessary duplication: the two listing instances share one `RunE` core; no message string is duplicated where a shared one existed
-- [ ] A-025 Comment discipline: comments state constraints, not narration, and cite no change IDs or PR numbers
-- [ ] A-026 Tests cover the changed behaviour: the retired flag, the alias contract, the `--editor` hint and the MCP rename each have a test
-- [ ] A-027 Gates: `just lint` is clean and the touched packages' tests pass
+- [x] A-023 Pattern consistency: the alias follows the existing two-instance constructor pattern (`newInitConfCmd`); new tests follow the shape of their named models
+- [x] A-024 No unnecessary duplication: the two listing instances share one `RunE` core; no message string is duplicated where a shared one existed
+- [x] A-025 Comment discipline: comments state constraints, not narration, and cite no change IDs or PR numbers
+- [x] A-026 Tests cover the changed behaviour: the retired flag, the alias contract, the `--editor` hint and the MCP rename each have a test
+- [x] A-027 Gates: `just lint` is clean and the touched packages' tests pass <!-- Lint reported zero issues. The four-package run passed all tests except TestMCPEndToEnd, which reported submit_unverified at mcp_e2e_test.go:338 and passed on the prescribed isolated rerun. The focused rename checks also passed. -->
 
 ## Notes
 
@@ -238,6 +251,14 @@ The `code_exec` policy row MUST map input `editor` to flag `--editor` at the sam
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
 - The intake lists nine recommendations as awaiting the owner's confirmation (rows 2–9 and 13 of its `## Assumptions`). This plan implements all nine as recommended.
 - PR evidence: nothing is observable in the web UI or the desktop shell; the PR states `No recording: CLI only`.
+
+## Deletion Candidates
+
+- None. The retired flag bindings are gone and both listing commands use the same handler.
+
+## Deferred Findings
+
+- should-fix — `docs/site/skill/code.md:64` — For plain `--all` output, change “row per editor” to “row per successful editor”. With two editors and one failure, stdout contained one row. The JSON result contained both editors.
 
 ## Assumptions
 

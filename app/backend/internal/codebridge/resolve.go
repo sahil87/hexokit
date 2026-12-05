@@ -125,7 +125,7 @@ func folderPrefixMatch(folder, target string) bool {
 // Folder match — several exact matches are ambiguous, carrying the colliding
 // hosts — then the record whose folder is the longest path-component-aware
 // prefix of the target; (4) no match and exactly one live host → that host
-// with fallback=true so the caller can print the "using host …" note;
+// with fallback=true so the caller can print the "using editor …" note;
 // several → ErrAmbiguous, none → ErrNoHost, both as a *HostListError carrying
 // the live set. The ctx parameter is reserved; the hosts slice is expected to
 // be pre-verified by LiveHosts.

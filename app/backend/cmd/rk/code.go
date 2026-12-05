@@ -380,36 +380,48 @@ func codeTabTarget(ctx context.Context, sink outputSink, tab string) (windowID, 
 	return windowID, server, codeRoot, nil
 }
 
-// codeResolveError prints the resolution failure — the ambiguous case lists
-// the live hosts, the none case prints the open-the-lens hint — and keeps
-// cobra's own Error: line from duplicating it.
+// codeResolutionError keeps the bridge error available for classification
+// while the JSON envelope uses the CLI diagnostic.
+type codeResolutionError struct {
+	message string
+	err     error
+}
+
+func (e codeResolutionError) Error() string { return e.message }
+func (e codeResolutionError) Unwrap() error { return e.err }
+
+// codeResolveError reports the failure on stderr, with candidates where
+// available. The returned error carries the same message for the envelope.
 func codeResolveError(cmd *cobra.Command, sel codebridge.Selector, err error) error {
-	w := cmd.ErrOrStderr()
-	var hle *codebridge.HostListError
+	var message string
+	ambiguous := errors.Is(err, codebridge.ErrAmbiguous)
 	switch {
-	case errors.Is(err, codebridge.ErrAmbiguous):
-		fmt.Fprintln(w, "error: multiple live editors — pass --editor to pick one:")
-		if errors.As(err, &hle) {
-			for _, h := range hle.Hosts {
-				fmt.Fprintf(w, "  %s  %s  %s\n", h.HostID, h.Folder, optionalColumn(h.Tab))
-			}
-		}
+	case ambiguous:
+		message = "multiple live editors — pass --editor to pick one:"
 	case errors.Is(err, codebridge.ErrNoHost):
 		if sel.HostID != "" {
-			fmt.Fprintf(w, "error: no editor with id %s\n", sel.HostID)
-			if errors.As(err, &hle) {
-				for _, h := range hle.Hosts {
-					fmt.Fprintf(w, "  %s  %s\n", h.HostID, h.Folder)
-				}
-			}
+			message = fmt.Sprintf("no editor with id %s", sel.HostID)
 		} else {
-			fmt.Fprintf(w, "error: no live editor — open the code lens on %s (or check `rk doctor`)\n", sel.Folder)
+			message = fmt.Sprintf("no live editor — open the code lens on %s (or check `rk doctor`)", sel.Folder)
 		}
 	default:
 		return err
 	}
+
+	w := cmd.ErrOrStderr()
+	fmt.Fprintln(w, "error:", message)
+	var hle *codebridge.HostListError
+	if (ambiguous || sel.HostID != "") && errors.As(err, &hle) {
+		for _, h := range hle.Hosts {
+			if ambiguous {
+				fmt.Fprintf(w, "  %s  %s  %s\n", h.HostID, h.Folder, optionalColumn(h.Tab))
+			} else {
+				fmt.Fprintf(w, "  %s  %s\n", h.HostID, h.Folder)
+			}
+		}
+	}
 	cmd.SilenceErrors = true
-	return err
+	return codeResolutionError{message: message, err: err}
 }
 
 // codeCallHost sends one request to a host. The Go deadline adds
@@ -542,9 +554,7 @@ func runCodeExecAll(cmd *cobra.Command, sink outputSink, ctx context.Context, li
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(cmd.ErrOrStderr(), "error: no live editor — open the code lens on %s (or check `rk doctor`)\n", folder)
-		cmd.SilenceErrors = true
-		return codebridge.ErrNoHost
+		return codeResolveError(cmd, codebridge.Selector{Folder: folder}, codebridge.ErrNoHost)
 	}
 
 	results := make([]codeAllResult, 0, len(live))

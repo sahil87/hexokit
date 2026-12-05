@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -167,10 +168,10 @@ func withCodeEmbedded(t *testing.T, version string, ok bool) {
 	codeEmbeddedFn = func() ([]byte, string, bool) { return []byte("vsix"), version, ok }
 }
 
-// runCodeCmd drives `rk code <args...>` through the real cobra Execute() seam
-// (the present_test.go runPresentCmd pattern) so arg/flag validation and exit
-// classification run exactly as in production. The code children's flags and
-// the root persistent --quiet are reset before and after so no state bleeds.
+// runCodeCmd drives `rk code <args...>` through Cobra's ExecuteC
+// and uses the same fallback for JSON errors as execute. The code children's
+// flags and the root persistent --quiet are reset before and after so no state
+// bleeds.
 func runCodeCmd(t *testing.T, args ...string) (string, string, error) {
 	t.Helper()
 	resetRootFlagState(t)
@@ -184,7 +185,10 @@ func runCodeCmd(t *testing.T, args ...string) (string, string, error) {
 		rootCmd.SetErr(nil)
 		rootCmd.SetArgs(nil)
 	})
-	err := rootCmd.Execute()
+	executed, err := rootCmd.ExecuteC()
+	if err != nil && stdout.Len() == 0 {
+		jsonErrorEnvelope(executed, err)
+	}
 	return stdout.String(), stderr.String(), err
 }
 
@@ -440,6 +444,44 @@ func TestCodeExecAmbiguousHostsListThem(t *testing.T) {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("stderr = %q, want it to contain %q", stderr, want)
 		}
+	}
+}
+
+func TestCodeExecResolutionErrorEnvelope(t *testing.T) {
+	const noEditor = "no live editor — open the code lens on /nope (or check `rk doctor`)"
+	cases := []struct {
+		name    string
+		flags   []string
+		live    bool
+		cause   error
+		message string
+	}{
+		{"ambiguous", []string{"--folder", "/nope"}, true, codebridge.ErrAmbiguous, "multiple live editors — pass --editor to pick one:"},
+		{"unknown id", []string{"--editor", "unknown"}, false, codebridge.ErrNoHost, "no editor with id unknown"},
+		{"no editor", []string{"--folder", "/nope"}, false, codebridge.ErrNoHost, noEditor},
+		{"empty all", []string{"--all"}, false, codebridge.ErrNoHost, noEditor},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			stateHome := installCodeBridgeEnv(t)
+			withCodeTargetFolder(t, "/nope")
+			if tc.live {
+				startFakeCodeHost(t, stateHome, "aa01", "/a", "3.19.0", codeStartedAgo(time.Minute))
+				startFakeCodeHost(t, stateHome, "bb02", "/b", "3.19.0", codeStartedAgo(time.Minute))
+			}
+
+			stdout, stderr, err := runCodeCmd(t, append([]string{"exec", "x", "--json"}, tc.flags...)...)
+			if exitCode(err) != 1 || !errors.Is(err, tc.cause) {
+				t.Errorf("err = %v (exit %d), want exit 1 and cause %v", err, exitCode(err), tc.cause)
+			}
+			want := fmt.Sprintf("{\n  \"ok\": false,\n  \"error\": {\n    \"code\": \"operational\",\n    \"message\": %q\n  }\n}\n", tc.message)
+			if stdout != want {
+				t.Errorf("stdout = %q, want %q", stdout, want)
+			}
+			if firstLine, _, _ := strings.Cut(stderr, "\n"); firstLine != "error: "+tc.message {
+				t.Errorf("first stderr line = %q, want error: %s", firstLine, tc.message)
+			}
+		})
 	}
 }
 
