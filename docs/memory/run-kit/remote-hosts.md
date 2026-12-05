@@ -1,5 +1,5 @@
 ---
-description: "SSH-only remote hosts and the rk remote commands. Covers remotes.yaml v1, stable local ports 3100–3199, tmux-owned SSH tunnels, idempotent bootstrap and connect, store validation, loopback binding, and MCP client access through a registered tunnel."
+description: "SSH-only remote hosts and the rk remote commands. Covers remotes.yaml v1, stable local ports 3100–3199, tmux-owned SSH tunnels, idempotent bootstrap and connect, store validation, loopback binding, and MCP access for --host through a registered tunnel."
 type: memory
 ---
 # SSH-Only Remote Hosts (`rk remote`)
@@ -76,7 +76,7 @@ Placing tunnels on the **rk-daemon** socket makes them invisible to the dashboar
 
 The same `-L` forward also carries the desktop shell's web-tile tunnel WebSockets: the shell's `proxy` web mode terminates Chromium's proxy protocol at a desktop-local loopback listener and tunnels each connection to the remote rk's `GET /ws/tunnel` endpoint through the viewer-side tunnel origin `http://127.0.0.1:<lp>` ([api-and-sockets](/run-kit/api-and-sockets.md) § Tunnel, [desktop-shell](/run-kit/desktop-shell.md) § Web Views → Per-host proxy modes) — no new forward and no second exposed port.
 
-`rk mcp tools --host <name>` and `rk mcp call <tool> --host <name>` use the same forward. The resolver loads the validated remote store, finds the entry by name or target, and adds `/mcp` to `Remote.Origin()` (`http://127.0.0.1:<lp>`). The client relies on an existing tunnel. A refused connection includes a hint to run `rk remote connect <name>`. See [MCP client host selection](/run-kit/mcp.md#host-selection).
+The root `--host <name>` uses the same forward for dispatchable verbs and both MCP client commands. For example, `rk mux panes -L work --json --host build-1` lists panes on the registered host's `work` server. The resolver loads the validated remote store, finds the entry by name or target, and adds `/mcp` to `Remote.Origin()` (`http://127.0.0.1:<lp>`). The client relies on an existing tunnel. A refused connection includes a hint to run `rk remote connect <name>`. See [MCP client host selection](/run-kit/mcp.md#host-selection).
 
 #### Scenario: A dead tunnel reads as down and heals via connect
 - **GIVEN** a connected remote whose window is killed externally

@@ -25,6 +25,8 @@
 
 Root noise is reduced by two mechanisms: **families** (for human-facing verbs, mirroring `fab config`/`fab pane`) and **hiding** (for machine-invoked plumbing — zero migration cost). Only obvious groupings; flagship conversation verbs stay flat.
 
+The persistent root flag `--host <name|url>` dispatches allowlisted verbs through a remote daemon's MCP endpoint. [Remote verb dispatch](mcp.md#--host-on-ordinary-verbs).
+
 ### The `rk mux` family (tmux substrate)
 
 | Member | From | Cost |
@@ -78,7 +80,7 @@ the daemon.
 - **Conversation verbs**: `present`, `browse`, `notify`, `riff`.
 - **Lifecycle core**: `serve` (default), `daemon` (already a family), `url`, `status`, `doctor`, `update`.
 - **Client families**: `desktop`, `code-server`, `remote` — already families; no super-family.
-- **`mcp`** serves MCP over stdio for connectors (`ssh <box> rk mcp`). Use `rk mcp tools` to list a daemon's tools and `rk mcp call` to run one over HTTP. [MCP transports and client](mcp.md#transports).
+- **`mcp`** serves MCP over stdio for connectors (`ssh <box> rk mcp`). Use `rk mcp tools` to list a daemon's tools and `rk mcp call` to run one over HTTP. Both use the root `--host` flag and default to the local daemon. [MCP transports and client](mcp.md#client).
 - **`board`**: a new flat family (see § New families for API-only capabilities) — flat like `tab`, whose `@N` grammar it shares.
 - **`context`** is a flat root family. `save`, `load`, and `list` work directly with private handoff notes in the state home and need only the CLI.
 

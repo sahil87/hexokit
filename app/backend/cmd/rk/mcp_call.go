@@ -15,7 +15,6 @@ import (
 const mcpInputLimit = 1 << 20
 
 var (
-	mcpCallHost  string
 	mcpCallInput string
 
 	mcpCallCmd = &cobra.Command{
@@ -37,14 +36,14 @@ func runMCPCall(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return sink.Envelope(nil, err)
 	}
-	host, err := resolveMCPHost(cmd.Context(), mcpCallHost, cmd.Flags().Changed("host"))
+	host, err := resolveCommandMCPHost(cmd)
 	if err != nil {
 		return writeMCPError(sink, true, mcpHostError(host, err))
 	}
 	client := mcpclient.Client{Endpoint: host.endpoint, Version: displayVersion()}
 	reply, err := client.CallTool(cmd.Context(), args[0], input)
 	if err != nil {
-		return writeMCPError(sink, true, mcpClientError(host, mcpCallHost, err))
+		return writeMCPError(sink, true, mcpClientError(host, commandHost, err))
 	}
 	if reply.Omitted > 0 {
 		suffix := "s"
