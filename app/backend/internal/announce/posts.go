@@ -13,8 +13,6 @@ const (
 	postPage     = "index.html"
 	sharedDir    = "_shared"
 	templateDir  = "_templates"
-	// Templates use the same relative paths as the release folders they seed.
-	postMount = "post"
 )
 
 type PostStatus string
@@ -43,6 +41,7 @@ type postMetadata struct {
 
 type postSource struct {
 	folder string
+	id     string
 	minor  string
 	meta   postMetadata
 	files  map[string]struct{}
@@ -62,6 +61,7 @@ func readPostTree(source fs.FS) (postTree, error) {
 	var tree postTree
 	var problems []error
 	var hasTemplates bool
+	reserved := make(map[string]bool)
 	for _, entry := range entries {
 		switch entry.Name() {
 		case sharedDir:
@@ -89,8 +89,9 @@ func readPostTree(source fs.FS) (postTree, error) {
 			problems = append(problems, fmt.Errorf("%s: expected a post directory named with a valid post id", name))
 			continue
 		}
-		post, err := readPost(source, name, minor, tree.shared)
+		post, err := readPost(source, name, name, minor, tree.shared)
 		tree.posts = append(tree.posts, post)
+		reserved[name] = true
 		problems = append(problems, err)
 	}
 
@@ -101,13 +102,30 @@ func readPostTree(source fs.FS) (postTree, error) {
 	if err != nil {
 		problems = append(problems, err)
 	}
+	next := 1
 	for _, entry := range templates {
-		folder := path.Join(templateDir, entry.Name())
+		name := entry.Name()
+		if strings.HasPrefix(name, "_") {
+			continue
+		}
+		folder := path.Join(templateDir, name)
+		if strings.HasPrefix(name, ".") {
+			problems = append(problems, fmt.Errorf("%s: dot-prefixed template folders are not allowed", folder))
+			continue
+		}
 		if !entry.IsDir() {
 			problems = append(problems, fmt.Errorf("%s: expected a template directory", folder))
 			continue
 		}
-		post, err := readPost(source, folder, "", tree.shared)
+		// Allocate before checking references so preview and the validator
+		// agree on the directory from which the browser loads the page.
+		id := fmt.Sprintf("0.0-template%d", next)
+		for reserved[id] {
+			next++
+			id = fmt.Sprintf("0.0-template%d", next)
+		}
+		next++
+		post, err := readPost(source, folder, id, "", tree.shared)
 		tree.templates = append(tree.templates, post)
 		problems = append(problems, err)
 		if post.meta.status == PostPublished {
@@ -117,9 +135,9 @@ func readPostTree(source fs.FS) (postTree, error) {
 	return tree, errors.Join(problems...)
 }
 
-func readPost(source fs.FS, folder, minor string, shared map[string]struct{}) (postSource, error) {
+func readPost(source fs.FS, folder, id, minor string, shared map[string]struct{}) (postSource, error) {
 	files, size, err := postFiles(source, folder)
-	post := postSource{folder: folder, minor: minor, files: files}
+	post := postSource{folder: folder, id: id, minor: minor, files: files}
 	problems := []error{err}
 	if size > maxPostBytes {
 		problems = append(problems, fmt.Errorf("%s: folder totals %d bytes, over the %d-byte limit", folder, size, maxPostBytes))
@@ -135,7 +153,7 @@ func readPost(source fs.FS, folder, minor string, shared map[string]struct{}) (p
 	} else {
 		problems = append(problems, err)
 	}
-	return post, errors.Join(append(problems, checkFiles(source, folder, postMount, files, shared))...)
+	return post, errors.Join(append(problems, checkFiles(source, folder, id, files, shared))...)
 }
 
 func postFiles(source fs.FS, folder string) (map[string]struct{}, int64, error) {
@@ -145,6 +163,13 @@ func postFiles(source fs.FS, folder string) (map[string]struct{}, int64, error) 
 	err := fs.WalkDir(source, folder, func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			problems = append(problems, err)
+			return nil
+		}
+		if strings.HasPrefix(entry.Name(), ".") {
+			problems = append(problems, fmt.Errorf("%s: dot-prefixed paths are omitted by the Pages upload", name))
+			if entry.IsDir() {
+				return fs.SkipDir
+			}
 			return nil
 		}
 		if entry.IsDir() {
@@ -161,8 +186,10 @@ func postFiles(source fs.FS, folder string) (map[string]struct{}, int64, error) 
 		}
 		total += info.Size()
 		switch path.Ext(name) {
-		case ".html", ".css", ".js", ".mjs", ".webp", ".svg", ".webm", ".woff", ".woff2":
+		case ".html", ".css", ".js", ".webp", ".svg", ".webm", ".woff", ".woff2":
 			files[strings.TrimPrefix(name, folder+"/")] = struct{}{}
+		case ".mjs":
+			problems = append(problems, fmt.Errorf("%s: module scripts are not supported in posts", name))
 		default:
 			problems = append(problems, fmt.Errorf("%s: unsupported file type (use WebP or SVG images and WebM video)", name))
 		}
@@ -173,20 +200,20 @@ func postFiles(source fs.FS, folder string) (map[string]struct{}, int64, error) 
 
 // PublishedPost checks the exact release minor with the same metadata parser
 // used by the generator.
-func PublishedPost(source fs.FS, id string) error {
+func PublishedPost(source fs.FS, id string) (bool, error) {
 	if minor, ok := ParsePostID(id); !ok || minor != id {
-		return fmt.Errorf("%q is not a release minor", id)
+		return false, fmt.Errorf("%q is not a release minor", id)
 	}
 	data, err := fs.ReadFile(source, path.Join(id, postPage))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	meta, err := readPostMetadata(string(data))
 	if err != nil {
-		return err
+		return false, err
 	}
-	if meta.status != PostPublished {
-		return fmt.Errorf("%s is a draft", id)
-	}
-	return nil
+	return meta.status == PostPublished, nil
 }

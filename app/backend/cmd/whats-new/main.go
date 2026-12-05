@@ -28,8 +28,14 @@ func main() {
 	log.SetFlags(0)
 	dir := os.DirFS(*source)
 	if *checkPublished != "" {
-		if err := announce.PublishedPost(dir, *checkPublished); err != nil {
+		published, err := announce.PublishedPost(dir, *checkPublished)
+		if err != nil {
 			log.Fatal(err)
+		}
+		if published {
+			fmt.Println("published")
+		} else {
+			fmt.Println("unpublished")
 		}
 		return
 	}

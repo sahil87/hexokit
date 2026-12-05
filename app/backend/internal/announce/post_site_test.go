@@ -14,17 +14,23 @@ var fixtureTime = time.Date(2026, time.December, 20, 10, 0, 0, 0, time.UTC)
 func fixturePosts() fstest.MapFS {
 	draft := strings.ReplaceAll(goodPost, "published", "draft")
 	suffix := strings.ReplaceAll(goodPost, "Three tools changed &amp; one noticed.", "A follow-up for the toolkit")
-	return fstest.MapFS{
-		"10.1/index.html":             {Data: []byte(goodPost)},
-		"3.26-b/index.html":           {Data: []byte(suffix)},
-		"3.26/index.html":             {Data: []byte(goodPost)},
-		"3.26/thumb.webp":             {Data: []byte("thumbnail")},
-		"3.9/index.html":              {Data: []byte(goodPost)},
-		"3.100/index.html":            {Data: []byte(draft)},
-		"_templates/map/index.html":   {Data: []byte(draft)},
+	posts := fstest.MapFS{
+		"10.1/index.html":           {Data: []byte(goodPost)},
+		"3.26-b/index.html":         {Data: []byte(suffix)},
+		"3.26/index.html":           {Data: []byte(goodPost)},
+		"3.26/thumb.webp":           {Data: []byte("thumbnail")},
+		"3.9/index.html":            {Data: []byte(goodPost)},
+		"3.100/index.html":          {Data: []byte(draft)},
+		"_templates/map/index.html": {Data: []byte(draft)},
+		"_templates/_support/index.html": {
+			Data: []byte(strings.ReplaceAll(draft, "Three tools changed &amp; one noticed.", "Private template support")),
+		},
 		"_internal/ignore/index.html": {Data: []byte("ignored")},
-		"_shared/banner.css":          {Data: []byte("body { color: CanvasText; }")},
 	}
+	for name, file := range sharedPostFixtures() {
+		posts[name] = file
+	}
+	return posts
 }
 
 func TestPostSiteGolden(t *testing.T) {
@@ -57,10 +63,21 @@ func TestPostSitePreview(t *testing.T) {
 	output := t.TempDir()
 	source := fixturePosts()
 	source["0.0-template1/index.html"] = &fstest.MapFile{Data: []byte(goodPost)}
+	template := source["_templates/map/index.html"]
+	template.Data = []byte(strings.Replace(string(template.Data), "</body>",
+		`<img src="../0.0-template2/icon.svg" alt="Demo"></body>`, 1))
+	source["_templates/map/icon.svg"] = &fstest.MapFile{Data: []byte("<svg/>")}
 	if err := WritePostSite(source, output, true, fixtureTime); err != nil {
 		t.Fatal(err)
 	}
 	feed := siteFile(t, output, "index.json")
+	archive := siteFile(t, output, "index.html")
+	if strings.Contains(feed, "Private template support") || strings.Contains(archive, "Private template support") {
+		t.Error("preview listed a reserved template directory")
+	}
+	if _, err := os.Stat(filepath.Join(output, "0.0-template3")); !os.IsNotExist(err) {
+		t.Errorf("preview copied a reserved template directory: %v", err)
+	}
 	for _, id := range []string{"3.100", "0.0-template1", "0.0-template2"} {
 		if _, ok := ParsePostID(id); !ok || !strings.Contains(feed, `"id": "`+id+`"`) {
 			t.Errorf("preview feed missing valid ID %s: %s", id, feed)
@@ -76,7 +93,8 @@ func TestPostSitePreview(t *testing.T) {
 
 func TestPostSiteEmpty(t *testing.T) {
 	output := filepath.Join(t.TempDir(), "_site")
-	source := fstest.MapFS{"_templates/map/index.html": fixturePosts()["_templates/map/index.html"]}
+	source := sharedPostFixtures()
+	source["_templates/map/index.html"] = fixturePosts()["_templates/map/index.html"]
 	if err := WritePostSite(source, output, false, fixtureTime); err != nil {
 		t.Fatal(err)
 	}

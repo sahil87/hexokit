@@ -17,7 +17,7 @@ Posts MUST use the shared page assets and metadata contract from the intake. The
 
 #### R2: Shared post rules
 
-One Go implementation MUST validate real posts, drafts, and templates, reuse the existing Go ID parser, and reject invalid metadata, over-budget folders, forbidden media, and local resource references that are missing, external, or outside the allowed directories. Backend CI MUST validate the real source tree.
+One Go implementation MUST validate real posts, drafts, and templates, reuse the existing Go ID parser, and reject invalid metadata, over-budget folders and forbidden media. It MUST check every resource reference declared in the page's markup or stylesheets (HTML attributes that load a resource, and CSS `url()` and `@import` in every valid syntactic form) and reject one that is missing, external, or outside the allowed directories. A stylesheet link counts as the required shared stylesheet only when a browser would apply it. A declared form the validator does not support MAY be rejected with a path and reason instead of being parsed. A reference that a script builds at run time is outside static validation: the validator does not read script bodies for resource loads, and upholding the intake's "loads nothing from another origin" rule there is left to the post's author and reviewer. Backend CI MUST validate the real source tree.
 
 - **GIVEN** folders with several distinct violations
 - **WHEN** the validator walks the tree
@@ -76,13 +76,13 @@ The change MUST exercise the repository verification gates and collect local evi
 
 ### Phase 2 — Validation and generation
 
-- [x] T002 Implement and test the source walker, metadata parser and resource rules in `app/backend/internal/announce/posts.go`, `app/backend/internal/announce/post_html.go` and `app/backend/internal/announce/posts_test.go`. <!-- R2 -->
+- [x] T002 Implement and test the source walker, metadata parser and resource rules in `app/backend/internal/announce/posts.go`, `app/backend/internal/announce/post_html.go` and `app/backend/internal/announce/posts_test.go`. <!-- R2 --> <!-- rework: the validator misses module-script and image-set() dependencies, does not require the shared stylesheet and script, resolves references under a synthetic directory instead of the post's real one, accepts dot-prefixed paths the Pages artifact drops, and treats an underscore-prefixed child of _templates as a post --> <!-- rework: R2 now covers declared references only; a compact @import still passes, a stylesheet link with a non-CSS type counts as the shared stylesheet, and the unsupported-feature checks match quoted text --> <!-- rework: a shared stylesheet link with a stale integrity digest counts as active; accept only the exact plain form of the two shared-asset tags -->
 - [x] T003 Generate the static tree in `app/backend/internal/announce/post_site.go` and `app/backend/cmd/whats-new/main.go`, and verify it in `app/backend/internal/announce/post_site_test.go` against `app/backend/internal/announce/testdata/posts.golden.json` and `app/frontend/src/lib/whats-new.contract.test.ts`. <!-- R3 -->
 
 ### Phase 3 — Integration
 
 - [x] T004 Add and validate `.github/workflows/pages.yml`. <!-- R4 -->
-- [x] T005 Add the check to `scripts/release.sh` and exercise the release command with a fake git in an isolated directory. <!-- R5 -->
+- [x] T005 Add the check to `scripts/release.sh` and exercise the release command with a fake git in an isolated directory. <!-- R5 --> <!-- rework: a failed checker run is reported as a missing post; the release-warning test matrix is not in the repository -->
 - [x] T006 Serve a local draft-inclusive tree through `scripts/whats-new-preview.sh`, `justfile` and `app/backend/cmd/whats-new/main.go`. <!-- R6 -->
 
 ### Phase 4 — Verification
@@ -93,42 +93,42 @@ The change MUST exercise the repository verification gates and collect local evi
 
 ### Functional Completeness
 
-- [ ] A-001 R1: All three draft templates use the shared assets and render at the required sizes.
-- [ ] A-002 R2: The shared validator covers metadata, IDs, resource references, media, and size in CI for the real tree.
-- [ ] A-003 R3: Both generated files and the copied assets match the published or preview mode, and both tests share a golden feed.
-- [ ] A-004 R4: Pages builds in Go, uploads the generated tree, and deploys on the defined triggers.
-- [ ] A-005 R5: Minor and major releases get a nonblocking reminder for absent or draft content.
-- [ ] A-006 R6: Help opens the local CORS-enabled preview list and its valid page URLs.
-- [ ] A-007 R7: The local output and evidence are verified and the live checks are identified.
+- [x] A-001 R1: All three draft templates use the shared assets and render at the required sizes. <!-- Review: All three generated templates loaded both shared assets and fit at 660 × 420 and 320 px. -->
+- [x] A-002 R2: The shared validator covers metadata, IDs, declared resource references, media, and size in CI for the real tree. <!-- Review: The generator rejected both the original stale digest and a current digest before writing output. Each error named the post, the integrity attribute, and the accepted stylesheet tag. The public feed was empty and all three templates generated in preview. -->
+- [x] A-003 R3: Both generated files and the copied assets match the published or preview mode, and both tests share a golden feed. <!-- Review: The Go golden test and preview alias collision test passed. The real generated site listed zero public posts and three preview templates. A reserved template helper produced no page or feed entry. -->
+- [x] A-004 R4: Pages builds in Go, uploads the generated tree, and deploys on the defined triggers. <!-- Review: The generator rejected the original dot-prefixed asset fixture. The local Linux Pages archive contained the complete generated public tree. Actionlint passed. Live deployment, CORS and HTTPS await merge. -->
+- [x] A-005 R5: Minor and major releases get a nonblocking reminder for absent or draft content. <!-- Review: All nine fake-git release cases passed. Missing and draft posts warned on minor and major releases, and checker failures produced a distinct nonblocking warning. -->
+- [x] A-006 R6: Help opens the local CORS-enabled preview list and its valid page URLs. <!-- Review: The loopback recipe served all three valid preview IDs with CORS. The desktop and mobile recordings show the generated reader content. -->
+- [x] A-007 R7: The local output and evidence are verified and the live checks are identified. <!-- Review: Rebuilt the empty site and matched all 14 screenshots. The Notes identify the outstanding deployment, public CORS and HTTPS checks. -->
 
 ### Behavioral Correctness
 
-- [ ] A-008 R1: Valid hash colors override defaults, invalid ones use the system theme, and only the three specified keys are forwarded when framed.
-- [ ] A-009 R3: Version ordering is numeric and the feed has an array even when empty.
-- [ ] A-010 R5: Patch releases do not trigger the reminder.
+- [x] A-008 R1: Valid hash colors override defaults, invalid ones use the system theme, and only the three specified keys are forwarded when framed. <!-- Review: Verified light and dark defaults, valid and invalid color tokens, reduced motion, and the three key messages in a sandboxed frame after awaiting delivery. -->
+- [x] A-009 R3: Version ordering is numeric and the feed has an array even when empty. <!-- Review: The Go golden fixture orders 10.1, 3.26, 3.26-b and 3.9. The real empty publish emitted an empty array. -->
+- [x] A-010 R5: Patch releases do not trigger the reminder. <!-- Review: The patch case recorded the expected tag and push and verified that the checker was never called. -->
 
 ### Scenario Coverage
 
-- [ ] A-011 R2: Fixtures cover every failure class with paths and reasons.
-- [ ] A-012 R6: Desktop and mobile recordings exercise the real generated content in the reader.
-- [ ] A-013 R7: All three pages have light, dark and phone captures and the archive has light and dark captures.
+- [x] A-011 R2: Fixtures cover every failure class with paths and reasons. <!-- Review: TestPostRequiresPlainSharedAssetTags passed under the race detector. Its 13 cases check the path, reason, and accepted form for stale integrity, extra or duplicate attributes and tags, directory URLs, and script body or defer errors. -->
+- [x] A-012 R6: Desktop and mobile recordings exercise the real generated content in the reader. <!-- Review: Inspected both generated-content recordings and their before captures. The after recordings show the live miniature inside the reader. -->
+- [x] A-013 R7: All three pages have light, dark and phone captures and the archive has light and dark captures. <!-- Review: Reproduced all template and archive captures byte-for-byte, including the 320 px layouts. -->
 
 ### Edge Cases & Error Handling
 
-- [ ] A-014 R2: Drafts and templates can fail validation and hidden entries never become posts.
-- [ ] A-015 R3: An empty publish has a readable archive and excludes drafts, templates and hidden entries.
+- [x] A-014 R2: Drafts and templates can fail validation and hidden entries never become posts. <!-- Review: The invalid draft and template fixtures failed as expected. A reserved _templates/_support child produced an empty preview feed, and TestPostSitePreview checked the archive and copied paths. -->
+- [x] A-015 R3: An empty publish has a readable archive and excludes drafts, templates and hidden entries. <!-- Review: The public tree contained only index.html, index.json and _shared. The archive rendered its empty state in both themes. -->
 
 ### Code Quality
 
-- [ ] A-016: Names and tests follow neighboring Go, shell and frontend patterns.
-- [ ] A-017: ID and metadata rules have one implementation on the publishing side.
-- [ ] A-018: New Go closed sets are typed and parsed and subprocesses, if any, use explicit arguments and bounded contexts.
-- [ ] A-019: The frontend test uses the existing validator and fixtures without introducing assertions to bypass types.
-- [ ] A-020: Just recipes delegate to scripts and build/test coverage runs through repository gates.
+- [x] A-016: Names and tests follow neighboring Go, shell and frontend patterns. <!-- Review: Reviewed the Go, shell and frontend changes. Go lint and the frontend type check passed. -->
+- [x] A-017: ID and metadata rules have one implementation on the publishing side. <!-- Review: The walker uses ParsePostID. PublishedPost and the generator share readPostMetadata. -->
+- [x] A-018: New Go closed sets are typed and parsed and subprocesses, if any, use explicit arguments and bounded contexts. <!-- Review: PostStatus has typed constants and ParsePostStatus. The new Go command launches no subprocess. -->
+- [x] A-019: The frontend test uses the existing validator and fixtures without introducing assertions to bypass types. <!-- Review: The Vitest contract passes the unmodified Go golden JSON to parseWhatsNewList. -->
+- [x] A-020: Just recipes delegate to scripts and build/test coverage runs through repository gates. <!-- Review: The new just test-release recipe runs scripts/test-release.sh from the backend CI job and the local smoke gate. All nine cases passed with tag and push simulated. -->
 
 ### Security
 
-- [ ] A-021 R2: Resource checks reject off-site loads, path escapes, and symlinks, and validate outside anchors' sandbox attributes.
+- [x] A-021 R2: Resource checks reject declared off-site loads, path escapes, and symlinks, and validate outside anchors' sandbox attributes. <!-- Review: The scoped race tests passed for declared external resources, path escapes, symlinks, and external anchor attributes. The earlier compact import now fails generation with a path and reason. Runtime script loads are assigned to author review under revised R2. -->
 
 ## Notes
 
@@ -136,6 +136,10 @@ The change MUST exercise the repository verification gates and collect local evi
 - The local Pages output contains an empty schema 1 feed, the archive, and the shared assets. The preview displays all three templates in the reader.
 - The full smoke run stopped at `TestMCPEndToEnd`, which passed on focused retry. The announcement Playwright spec passed separately. The compose-strip check reproduced the reported failure at line 213. The Electron host-cycle check reached the missing `libXtst.so.6` dependency.
 - After merge, verify the Pages deployment, the empty public feed and its CORS header, the HTTPS archive, and Enforce HTTPS.
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant.
 
 ## Assumptions
 

@@ -100,35 +100,26 @@ func buildPostSite(tree postTree, source fs.FS, directory string, includeDrafts 
 		}
 	}
 	feed := postFeed{Schema: 1, GeneratedAt: generatedAt.UTC(), Posts: make([]postListing, 0)}
-	copyPost := func(post postSource, id string) error {
-		if err := copyPostFolder(source, post.folder, filepath.Join(directory, id)); err != nil {
+	copyPost := func(post postSource) error {
+		if err := copyPostFolder(source, post.folder, filepath.Join(directory, post.id)); err != nil {
 			return err
 		}
 		_, hasThumb := post.files["thumb.webp"]
-		feed.Posts = append(feed.Posts, postListing{ID: id, Title: post.meta.title, Teaser: post.meta.teaser, Thumb: hasThumb})
+		feed.Posts = append(feed.Posts, postListing{ID: post.id, Title: post.meta.title, Teaser: post.meta.teaser, Thumb: hasThumb})
 		return nil
 	}
 
 	slices.SortFunc(tree.posts, comparePosts)
-	reserved := make(map[string]bool)
 	for _, post := range tree.posts {
-		reserved[post.folder] = true
 		if includeDrafts || post.meta.status == PostPublished {
-			if err := copyPost(post, post.folder); err != nil {
+			if err := copyPost(post); err != nil {
 				return err
 			}
 		}
 	}
 	if includeDrafts {
-		next := 1
 		for _, post := range tree.templates {
-			id := fmt.Sprintf("0.0-template%d", next)
-			for reserved[id] {
-				next++
-				id = fmt.Sprintf("0.0-template%d", next)
-			}
-			next++
-			if err := copyPost(post, id); err != nil {
+			if err := copyPost(post); err != nil {
 				return err
 			}
 		}

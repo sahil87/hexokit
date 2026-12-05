@@ -46,6 +46,9 @@ jobs:
       - name: Lint
         run: just lint
 
+      - name: Test release reminders
+        run: just test-release
+
       # The whole backend suite runs once, under the race detector — there is no
       # separate plain run.
       - name: Run backend tests under -race

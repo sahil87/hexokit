@@ -88,9 +88,13 @@ build-desktop *args:
 
 # ─── Test ────────────────────────────────────────────────────
 
-# Run all tests (backend + frontend + e2e) with phase banners + per-run log
+# Run all tests with phase banners + per-run log
 test:
     @scripts/test-all.sh
+
+# Run the release reminder checks with fake git
+test-release:
+    scripts/test-release.sh
 
 # Run Go tests
 test-backend: _ensure-tmux-conf
