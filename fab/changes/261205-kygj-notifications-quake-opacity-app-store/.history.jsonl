@@ -25,3 +25,4 @@
 {"cmd":"fab-continue","event":"command","ts":"2026-12-05T09:14:35Z"}
 {"action":"end","cli":"codex","duration_s":362,"effort":"xhigh","event":"dispatch","kind":"reuse","model":"gpt-6.2-sol","run":"b09935d4","rung":"pane","stage":"hydrate","state":"done","ts":"2026-12-05T09:16:27Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-05T09:16:56Z"}
+{"action":"start","cli":"codex","effort":"low","event":"dispatch","kind":"fresh","model":"gpt-5.6-luna","run":"af50008a","rung":"pane","stage":"ship","ts":"2026-12-05T09:17:12Z"}
