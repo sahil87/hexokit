@@ -159,46 +159,46 @@ hours after it is first shown, consistent with the notice text. No other content
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `announce.Registry()` returns exactly one entry, with ID `TelemetryNoticeID`, kind `KindMustSee`, the approved title and body verbatim, and the two specified links
-- [ ] A-002 R2: `daemonTelemetryConfig()` returns a gate that reports `FirstShownAt(TelemetryNoticeID)` from the announcements state file, and `closedTelemetryNotice` is gone
-- [ ] A-003 R3: with a missing, malformed or unresolvable state file the gate reports "not shown"
-- [ ] A-004 R4: `rk telemetry status` reports the waiting, grace-period and on states as the notice ages
-- [ ] A-005 R5: every automated rig starts with the notice dismissed through shared test infrastructure
-- [ ] A-006 R6: a notice e2e spec and a demo spec exist and pass on desktop and mobile
-- [ ] A-007 R7: `docs/site/telemetry.md` describes the notice and the 24-hour start
+- [x] A-001 R1: `announce.Registry()` returns exactly one entry, with ID `TelemetryNoticeID`, kind `KindMustSee`, the approved title and body verbatim, and the two specified links <!-- Review: The title (39 bytes) and body (199 bytes) match R1 and the Playwright fixture byte for byte. The latest tag is v3.26.3 and the notice has Since 3.26.4. -->
+- [x] A-002 R2: `daemonTelemetryConfig()` returns a gate that reports `FirstShownAt(TelemetryNoticeID)` from the announcements state file, and `closedTelemetryNotice` is gone <!-- Review: Both the daemon and the CLI call daemonTelemetryConfig(). Store.FirstShownAt opens the announcements file on every read. The prior empty registry and closed gate are still described in the two memory topics slated for hydrate. -->
+- [x] A-003 R3: with a missing, malformed or unresolvable state file the gate reports "not shown" <!-- Review: The real-store tests cover a missing file, invalid JSON, an unknown schema, a zero timestamp and an unavailable path. -->
+- [x] A-004 R4: `rk telemetry status` reports the waiting, grace-period and on states as the notice ages <!-- Review: TestTelemetryCLIStatusUsesAnnouncementState checks the CLI output before the mark, one nanosecond before the deadline, and exactly at the deadline. -->
+- [x] A-005 R5: every automated rig starts with the notice dismissed through shared test infrastructure <!-- Review: scripts/test-e2e.sh calls make_state_home for the single rig and each multi-worker rig. Desktop e2e, web demo and shell demo all use this harness. just pw attaches to an existing daemon. The headless Go home-migration test boots a prepopulated legacy install and opens no viewer. -->
+- [x] A-006 R6: a notice e2e spec and a demo spec exist and pass on desktop and mobile <!-- Review: All four notice cases and both desktop/mobile demos passed in review. The before/after recordings exist. The demo uses the fixture for the notice and the real daemon for the preference. -->
+- [x] A-007 R7: `docs/site/telemetry.md` describes the notice and the 24-hour start
 
 ### Behavioral Correctness
 
-- [ ] A-008 R2: on a release build with the notice never shown, status still reads `off — waiting for the in-app notice to be shown` and nothing is sent
-- [ ] A-009 R1: the notice body's "24 hours" matches `telemetry.GracePeriod`
+- [x] A-008 R2: on a release build with the notice never shown, status still reads `off — waiting for the in-app notice to be shown` and nothing is sent <!-- Review: TestTelemetryDueConditions verifies an unseen notice suppresses both a ping and creation of an install ID. -->
+- [x] A-009 R1: the notice body's "24 hours" matches `telemetry.GracePeriod`
 
 ### Removal Verification
 
-- [ ] A-010 R2: no always-closed gate type remains wired into `daemonTelemetryConfig()`
+- [x] A-010 R2: no always-closed gate type remains wired into `daemonTelemetryConfig()`
 
 ### Scenario Coverage
 
-- [ ] A-011 R3: Go tests cover the gate before any mark, inside the grace period, after it, and with a corrupt file, using the real `announce.Store`
-- [ ] A-012 R6: the e2e spec asserts the approved title and body, the `Settings` destination, and the `dismiss` call
-- [ ] A-013 R1: a test proves the `announcements` slot (or `Store.Snapshot`) carries the notice undismissed on a fresh state file
+- [x] A-011 R3: Go tests cover the gate before any mark, inside the grace period, after it, and with a corrupt file, using the real `announce.Store`
+- [x] A-012 R6: the e2e spec asserts the approved title and body, the `Settings` destination, and the `dismiss` call <!-- Review: Both viewports exercised the all/telemetry.enabled URL, visible switch, shown and dismiss marks, and a reload after dismissal. -->
+- [x] A-013 R1: a test proves the `announcements` slot (or `Store.Snapshot`) carries the notice undismissed on a fresh state file
 
 ### Edge Cases & Error Handling
 
-- [ ] A-014 R3: the CLI and the daemon agree on the gate when the state file changes on disk between calls
-- [ ] A-015 R5: the control-gallery screenshot baselines are unchanged and no unrelated spec sees a reader
+- [x] A-014 R3: the CLI and the daemon agree on the gate when the state file changes on disk between calls
+- [x] A-015 R5: the control-gallery screenshot baselines are unchanged and no unrelated spec sees a reader <!-- Review: The diff contains no baseline edits. T011 records byte-identical gallery captures on the base and change. The real-socket telemetry settings spec passed on desktop and mobile. -->
 
 ### Code Quality
 
-- [ ] A-016 Pattern consistency: new code follows the naming and structure of `internal/announce`, `internal/telemetry` and `cmd/rk`
-- [ ] A-017 No unnecessary duplication: the notice ID is defined once and reused by the registry, the gate and Go tests
-- [ ] A-018 No magic strings: the notice ID is a named constant; no change IDs or PR numbers in comments
-- [ ] A-019 Tests cover the added behaviour; every new Playwright `test()` carries the intent JSDoc and the spec file a header comment
-- [ ] A-020 No product-code switch, env var or build condition hides the notice for tests
-- [ ] A-021 The verification gates pass through `just` recipes (`just lint`, backend tests, frontend type check, `just test`, `just build`)
+- [x] A-016 Pattern consistency: new code follows the naming and structure of `internal/announce`, `internal/telemetry` and `cmd/rk`
+- [x] A-017 No unnecessary duplication: the notice ID is defined once and reused by the registry, the gate and Go tests
+- [x] A-018 No magic strings: the notice ID is a named constant; no change IDs or PR numbers in comments
+- [x] A-019 Tests cover the added behaviour; every new Playwright `test()` carries the intent JSDoc and the spec file a header comment
+- [x] A-020 No product-code switch, env var or build condition hides the notice for tests
+- [x] A-021 The verification gates pass through `just` recipes (`just lint`, backend tests, frontend type check, `just test`, `just build`) <!-- Review: Open. The full just test run recorded under T011 exited 1 on the two gallery snapshots and three Xvnc GUI cases also seen on base. The review reran lint, the frontend type check, affected Go tests and 15 browser tests successfully. A separate full backend rerun ended on SIGTERM after the API package passed. T011 records an earlier full backend pass. CI verification remains pending. --> <!-- Sequencer: met on CI. All checks on PR #1287 passed at commit 62bc4027, the reviewed tree: Backend (go test), Frontend (vitest + tsc), Code bridge, E2E shards 1-4 (including control-gallery), Desktop, and the CI gate. `just lint` and `just build` passed locally under T011. The five local browser failures reproduce on the base commit and do not occur on CI. -->
 
 ### Security
 
-- [ ] A-022 R3: no test or code path in this change can contact the real collector, and the gate cannot open without a durable `first_shown_at`
+- [x] A-022 R3: no test or code path in this change can contact the real collector, and the gate cannot open without a durable `first_shown_at` <!-- Review: Only the release workflow stamps the production collector URL. The CLI test uses a loopback HTTP server, the browser rigs build without a collector URL, and a missing or zero first_shown_at closes the gate. -->
 
 ## Notes
 
@@ -206,6 +206,15 @@ hours after it is first shown, consistent with the notice text. No other content
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
 - **T011 local verification, recorded as observed (2026-12-05, shared dev box under heavy load).** Passed: `just setup`, `just lint`, `just test-backend` (on rerun), `just check`, the backend, release and frontend-unit phases of `just test` (6,867 frontend tests, with Vitest limited to four workers), `just build`, all four telemetry-notice Playwright tests, and the before/after demos on desktop and mobile. The full browser phase of `just test` exited 1: 694 passed, 6 flaky, 2 skipped, 5 failed. The five failures are not caused by this change: both control-gallery captures differ from the committed baselines by 56 anti-aliasing pixels, and the captures are byte-identical to captures taken on the base commit `59646386` (verified by the sequencer with `cmp`); the committed baselines are unchanged. Three real-Xvnc GUI cases could not reach the GUI, and a representative one fails at the same reachability check on the base. The worker returned `status: failure` for T011 on the non-zero exit; the sequencer marked the task done on this evidence, with CI on the PR as the arbiter for the browser suite.
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant.
+
+## Deferred Findings
+
+- scope — `app/backend/internal/announce/registry.go:47` — The approved “Once a day” wording understates how often a report may be sent. A new client kind can trigger a second successful ping on the same UTC day, as documented in `docs/site/telemetry.md:5` and exercised in `app/backend/internal/telemetry/sender_test.go:200`. Revising the notice requires fresh copy approval.
+- should-fix — `app/frontend/tests/demo/telemetry-notice.demo.ts:22` — The recording selects an empty or populated notice list from the before/after flag. Both recordings could therefore look correct against the same binary. Source the entries from the running build’s announcements slot and replay them as undismissed in the fixture so each recording reflects the build it exercises.
 
 ## Assumptions
 
