@@ -18,3 +18,4 @@
 {"action":"end","cli":"codex","duration_s":95,"effort":"xhigh","event":"dispatch","kind":"continuation","model":"gpt-6.2-astra","run":"7193bb52","rung":"pane","stage":"review","state":"done","ts":"2026-12-05T11:51:21Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-05T11:51:35Z"}
 {"event":"review","result":"passed","ts":"2026-12-05T11:51:35Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-05T11:53:49Z"}
