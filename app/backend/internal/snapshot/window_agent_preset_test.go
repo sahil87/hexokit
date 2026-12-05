@@ -29,6 +29,29 @@ func TestWindowOptionOpsAgentPreset(t *testing.T) {
 	}
 }
 
+// Capture, JSON storage, and restore carry the PR nudge options together.
+func TestSnapshotPRNudgeOptionsRoundTrip(t *testing.T) {
+	const stamp = `{"pr":"https://github.com/example/repo/pull/1","ci":{"head":"001","rounds":1}}`
+	window := layoutWindowToSnapshot(tmux.LayoutWindow{PRNudge: "off", PRNudgeState: stamp}, nil)
+	raw, err := json.Marshal(window)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restored Window
+	if err := json.Unmarshal(raw, &restored); err != nil {
+		t.Fatal(err)
+	}
+	ops := WindowOptionOps(restored)
+	for key, want := range map[string]string{tmux.PRNudgeOption: "off", tmux.PRNudgeStateOption: stamp} {
+		if got, ok := opValue(ops, key); !ok || got != want {
+			t.Errorf("%s = %q, want %q", key, got, want)
+		}
+		if _, ok := opValue(WindowOptionOps(Window{}), key); ok {
+			t.Errorf("missing %s should stay unset", key)
+		}
+	}
+}
+
 // Capture → JSON → decode → restore ops keeps the tab option; an older
 // snapshot document without the key restores with no option.
 func TestSnapshotAgentPresetRoundTrip(t *testing.T) {

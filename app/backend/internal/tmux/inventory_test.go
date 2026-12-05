@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +29,50 @@ func TestListWindowsStrict(t *testing.T) {
 	}
 	if _, err := ListWindows(ctx, "missing", server); err != nil {
 		t.Fatalf("dashboard tolerance changed: %v", err)
+	}
+}
+
+// Both window projections read the option pair, including a JSON stamp with
+// delimiters of its own. Malformed option text cannot split a window line.
+func TestListPRNudgeWindowOptions(t *testing.T) {
+	server, session := withRealSessionTmux(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	windows, err := ListWindowsStrict(ctx, session, server)
+	if err != nil || len(windows) == 0 {
+		t.Fatalf("list windows: %+v, %v", windows, err)
+	}
+	id := windows[0].WindowID
+	if err := SetWindowOption(ctx, id, server, PRNudgeOption, "off"); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		raw, want string
+	}{
+		{`{"pr":"https://github.com/example/repo/pull/7","ci":{"head":"abcd","rounds":1}}`, `{"pr":"https://github.com/example/repo/pull/7","ci":{"head":"abcd","rounds":1}}`},
+		{"broken\tstamp\nwith another line", "invalid"},
+	} {
+		if err := SetWindowOption(ctx, id, server, PRNudgeStateOption, tc.raw); err != nil {
+			t.Fatal(err)
+		}
+		windows, err := ListWindowsStrict(ctx, session, server)
+		if err != nil || len(windows) != 2 || windows[0].PRNudge != "off" || windows[0].PRNudgeState != tc.want {
+			t.Fatalf("window options: %+v, %v", windows, err)
+		}
+		layout, ok, err := ListLayoutWindow(ctx, server, id)
+		if err != nil || !ok || layout.PRNudge != "off" || layout.PRNudgeState != tc.want {
+			t.Fatalf("layout options: %+v, %v", layout, err)
+		}
+		if tc.raw == tc.want {
+			opts, err := ShowWindowOptions(ctx, id, server)
+			got := opts[PRNudgeStateOption]
+			if unquoted, err := strconv.Unquote(got); err == nil {
+				got = unquoted
+			}
+			if err != nil || got != tc.raw {
+				t.Fatalf("tab show options: %+v, %v", opts, err)
+			}
+		}
 	}
 }
 

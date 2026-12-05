@@ -365,7 +365,8 @@ To run run-kit as a background daemon, see 'run-kit daemon start' (and the rest 
 		started := time.Now().Unix()
 
 		supervisor := tmuxctl.NewSupervisor(api.NewHubSinkFactory())
-		router, apiServer := api.NewRouterAndServer(ctx, logger, cfg)
+		allowBackgroundActuation := managedPollingEnabled()
+		router, apiServer := api.NewRouterAndServer(ctx, logger, cfg, allowBackgroundActuation)
 
 		// Expose the running version to clients over SSE (server-global
 		// `event: version`, replayed on connect) and wire the periodic update
@@ -475,7 +476,7 @@ To run run-kit as a background daemon, see 'run-kit daemon start' (and the rest 
 		}
 		// Dev builds share the installed daemon's sockets. Acting on
 		// those servers in the background requires explicit opt-in.
-		if managedPollingEnabled() {
+		if allowBackgroundActuation {
 			apiServer.WatchManagedSockets(ctx, supervisor)
 		}
 

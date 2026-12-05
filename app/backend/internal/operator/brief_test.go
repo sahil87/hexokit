@@ -504,7 +504,7 @@ func TestBriefRules_ConflictsRouteToTheAuthoringPane(t *testing.T) {
 		"In any mode, when a PR item's `mergeable` is `CONFLICTING` or its `mergeStateStatus` is `DIRTY`",
 		"Read the item with `rk operator track show -L <server> <id> --json`.",
 		"Take `<owner/name>` from the `--repo` argument in its `probe.argv` and use it for every lookup.",
-		"Run `gh pr view <n> --repo <owner/name> --json baseRefName,state,mergeable`.",
+		"Run `gh pr view <n> --repo <owner/name> --json baseRefName,state,mergeable,url,headRefOid`.",
 		"On each successful lookup, check `state` first. If the PR is `CLOSED` or `MERGED`, stop quietly. " +
 			"For an `OPEN` PR with `mergeable: UNKNOWN`, repeat the lookup once.",
 		"If the probe lacks an explicit repository, either lookup fails, or the `OPEN` PR still reports `mergeable: UNKNOWN` after the re-read, " +
@@ -513,6 +513,7 @@ func TestBriefRules_ConflictsRouteToTheAuthoringPane(t *testing.T) {
 		"For any other result, note what the lookup returned and stop on the item.",
 		"Use the returned `baseRefName` for `<base>`.", "queue item named by `scope.item`",
 		"If `scope.item` is missing, including for a reused hand-tracked PR, go to step 2.",
+		"Run the PR watch check with kind `conflict` before sending the fix request.",
 		"1. If the authoring pane is alive and idle, use Pre-send validation to send the fix request.",
 		"PR #<n> conflicts with `origin/<base>`. Fetch, rebase onto `origin/<base>`, resolve the conflicts, run the tests, and push with `--force-with-lease`.",
 		"2. Otherwise, use the temporary-worktree resolution in Merging, one round.",
@@ -521,6 +522,24 @@ func TestBriefRules_ConflictsRouteToTheAuthoringPane(t *testing.T) {
 	} {
 		if !strings.Contains(rule, want) {
 			t.Errorf("Conflicts missing %q", want)
+		}
+	}
+}
+
+func TestBriefRules_PRWatchDefersCurrentNudges(t *testing.T) {
+	rules := strings.Join(strings.Fields(briefRules), " ")
+	for _, want := range []string{
+		"For a red required check, run the PR watch check below with kind `ci` before sending a fix request.",
+		"`rk tab show -L <server> @N --json`",
+		`result["@rk_win_pr_nudge_state"]`,
+		"unquoting the tmux string first if it is quoted",
+		"`gh pr view <n> --repo <owner/name> --json url,headRefOid`",
+		"the stamp's `pr` matches that URL and `kinds.ci` or `kinds.conflict`",
+		"records that head with fewer than 3 rounds, note on the item that the daemon nudged the agent and leave it.",
+		"A missing or invalid stamp, a different PR or head, a reached cap, or a dead pane leaves the fix-request, recovery, and escalation rules in effect.",
+	} {
+		if !strings.Contains(rules, want) {
+			t.Errorf("PR watch rule missing %q", want)
 		}
 	}
 }

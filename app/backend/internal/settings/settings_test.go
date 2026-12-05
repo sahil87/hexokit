@@ -47,6 +47,20 @@ func TestParseMissing(t *testing.T) {
 	}
 }
 
+// A config-file opt-out survives rewriting and null restores the on default.
+func TestPRNudgeSettingRoundTrip(t *testing.T) {
+	if !Default().PRNudge || !parse("pr_nudge: invalid\n").PRNudge {
+		t.Fatal("missing or unrecognized pr_nudge should default to on")
+	}
+	s := parse("pr_nudge: false\n")
+	if s.PRNudge || parse(serialize(s)).PRNudge {
+		t.Fatal("pr_nudge opt-out did not round-trip")
+	}
+	if err := ApplyValue(&s, PRNudgeKey, json.RawMessage("null")); err != nil || !s.PRNudge {
+		t.Fatalf("null should restore the default-on setting: %v", err)
+	}
+}
+
 func TestParseValid(t *testing.T) {
 	s := parse("theme: dracula\ntheme_dark: dracula\ntheme_light: solarized-light\n")
 	if s.Theme != "dracula" {
@@ -117,7 +131,8 @@ func TestSaveAndLoad(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
 
-	s := Settings{Theme: "system", ThemeDark: "dracula", ThemeLight: "solarized-light", CronTicker: true, EasterEggs: true, TelemetryEnabled: true, WhatsNew: true}
+	s := Default()
+	s.ThemeDark, s.ThemeLight = "dracula", "solarized-light"
 	if err := Save(s); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -186,7 +201,9 @@ func TestLoadMissingFile(t *testing.T) {
 }
 
 func TestSerialize(t *testing.T) {
-	got := serialize(Settings{Theme: "catppuccin-mocha", ThemeDark: "catppuccin-mocha", ThemeLight: "github-light", CronTicker: true, EasterEggs: true, TelemetryEnabled: true, WhatsNew: true})
+	s := Default()
+	s.Theme, s.ThemeDark, s.ThemeLight = "catppuccin-mocha", "catppuccin-mocha", "github-light"
+	got := serialize(s)
 	want := "theme: catppuccin-mocha\ntheme_dark: catppuccin-mocha\ntheme_light: github-light\n"
 	if got != want {
 		t.Errorf("serialize = %q, want %q", got, want)
@@ -368,7 +385,7 @@ func TestParseOptionalSettings(t *testing.T) {
 }
 
 func TestSerializeOptionalSettings(t *testing.T) {
-	base := Settings{Theme: "system", ThemeDark: "default-dark", ThemeLight: "default-light", CronTicker: true, EasterEggs: true, TelemetryEnabled: true, WhatsNew: true}
+	base := Default()
 	cases := []struct {
 		name   string
 		mutate func(*Settings)
@@ -439,7 +456,7 @@ func TestSerializeOptionalSettings(t *testing.T) {
 }
 
 func TestSerializeEmptyOptionalSettingsIsByteIdentical(t *testing.T) {
-	got := serialize(Settings{Theme: "system", ThemeDark: "default-dark", ThemeLight: "default-light", CronTicker: true, EasterEggs: true, TelemetryEnabled: true, WhatsNew: true, LogLevel: "info"})
+	got := serialize(Default())
 	want := "theme: system\ntheme_dark: default-dark\ntheme_light: default-light\n"
 	if got != want {
 		t.Errorf("serialize with optional defaults = %q, want %q", got, want)
@@ -519,6 +536,7 @@ func TestOptionalSettingRoundTrips(t *testing.T) {
 		"port":                    registryValueFixture(`4000`, 4000, `3000`, 3000, nil),
 		"instance_name":           stringValueFixture("my-box", "dev mini", SetInstanceName, GetInstanceName),
 		"auto_name":               registryValueFixture(`true`, true, `false`, false, false),
+		PRNudgeKey:                registryValueFixture(`false`, false, `true`, true, true),
 		"cron_ticker":             registryValueFixture(`false`, false, `true`, true, true),
 		"easter_eggs":             registryValueFixture(`false`, false, `true`, true, true),
 		TelemetryEnabledKey:       registryValueFixture(`false`, false, `true`, true, true),

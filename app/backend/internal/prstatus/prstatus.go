@@ -45,6 +45,28 @@ const ghTimeout = 10 * time.Second
 // workflow; the cap keeps the single call bounded.
 const prFetchLimit = 100
 
+// Mergeability is GitHub's mergeable field. The zero value is absent data.
+type Mergeability string
+
+const (
+	Mergeable   Mergeability = "MERGEABLE"
+	Conflicting Mergeability = "CONFLICTING"
+	Unknown     Mergeability = "UNKNOWN"
+)
+
+func ParseMergeability(raw string) Mergeability {
+	switch raw {
+	case string(Mergeable):
+		return Mergeable
+	case string(Conflicting):
+		return Conflicting
+	case string(Unknown):
+		return Unknown
+	default:
+		return ""
+	}
+}
+
 // PRStatus is the collapsed, display-ready status for one pull request.
 type PRStatus struct {
 	Number         int       // PR number
@@ -54,6 +76,8 @@ type PRStatus struct {
 	Checks         string    // pass | fail | pending | none
 	ReviewDecision string    // approved | changes_requested | review_required | none
 	FetchedAt      time.Time // when this status was fetched
+	Mergeable      Mergeability
+	HeadOid        string
 }
 
 // ViewerPR is one PR from the viewer-wide batched fetch, projected down to what
@@ -184,6 +208,8 @@ func (c *Collector) Seed(byURL map[string]PRStatus, viewerPRs []ViewerPR) {
 	if len(byURL) > 0 && len(c.byURL) == 0 {
 		next := make(map[string]PRStatus, len(byURL))
 		for url, p := range byURL {
+			// Only a live fetch may supply tracker inputs.
+			p.Mergeable, p.HeadOid = "", ""
 			next[url] = p
 		}
 		c.byURL = next
@@ -318,6 +344,8 @@ func (c *Collector) refresh(ctx context.Context) {
 			Checks:         mapChecks(p.rollupState()),
 			ReviewDecision: mapReview(p.ReviewDecision),
 			FetchedAt:      now,
+			Mergeable:      ParseMergeability(p.Mergeable),
+			HeadOid:        p.HeadRefOid,
 		}
 	}
 
@@ -420,6 +448,7 @@ const ghQuery = `query($limit: Int!) {
         updatedAt
         headRefName
         headRefOid
+        mergeable
         headRepository { nameWithOwner }
         commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
       }
@@ -467,6 +496,7 @@ type ghPR struct {
 	UpdatedAt      time.Time `json:"updatedAt"`
 	HeadRefName    string    `json:"headRefName"`
 	HeadRefOid     string    `json:"headRefOid"`
+	Mergeable      string    `json:"mergeable"`
 	HeadRepository *struct {
 		NameWithOwner string `json:"nameWithOwner"`
 	} `json:"headRepository"`

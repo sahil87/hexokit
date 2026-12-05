@@ -201,6 +201,25 @@ var ErrWebTabRange = errors.New("web tab index out of range")
 // Modes are manual/auto/blocked, stages are 1/2/3, and a bare mode is stage 1.
 const MarkerOption = "@rk_win_marker"
 
+const (
+	PRNudgeOption      = "@rk_win_pr_nudge"
+	PRNudgeStateOption = "@rk_win_pr_nudge_state"
+
+	// A prefix keeps the old offsets and free-text legacy note tail readable.
+	listPRNudgePrefix = "pr-nudge-options"
+	listPRNudgeFields = 3
+)
+
+// Treat manually written control characters as an invalid value so a bad
+// option cannot shift the tab-delimited fields or corrupt the next record.
+func prNudgeFormat() string {
+	option := func(key string) string {
+		ref := "#{" + key + "}"
+		return "#{?#{m/r:[[:cntrl:]]," + ref + "},invalid," + ref + "}"
+	}
+	return strings.Join([]string{listPRNudgePrefix, option(PRNudgeOption), option(PRNudgeStateOption)}, listDelim)
+}
+
 // legacyMarkerValues is the forward map from the flat pre-mode:stage marker
 // tokens onto the mode × stage model. Stripe tokens carry manual stages; the
 // two texture tokens carry blocked stages.
@@ -1058,7 +1077,11 @@ type WindowInfo struct {
 	// PrChecks/PrReview: set on a URL-keyed snapshot hit, reset to nil on a miss.
 	// Surfaced in the StatusDotTip as an ambient "checked Xs ago" freshness
 	// line; a manual refresh visibly resets it.
-	PrFetchedAt *time.Time `json:"prFetchedAt,omitempty"`
+	PrFetchedAt  *time.Time `json:"prFetchedAt,omitempty"`
+	PrMergeable  string     `json:"-"`
+	PrHeadOid    string     `json:"-"`
+	PRNudge      string     `json:"-"`
+	PRNudgeState string     `json:"-"`
 	// Layout is the tab's surface layout, sourced from the LayoutOption window
 	// user option (a split tree, e.g. "h(tty,v(code,web))"; legacy preset
 	// strings still parse). "" (unset) renders the bare tty leaf. Read-side is
@@ -1807,6 +1830,11 @@ func parseWindows(lines []string, nowUnix int64) []WindowInfo {
 	var windows []WindowInfo
 	for _, line := range lines {
 		parts := strings.Split(line, listDelim)
+		var prNudge, prNudgeState string
+		if len(parts) >= listPRNudgeFields && parts[0] == listPRNudgePrefix {
+			prNudge, prNudgeState = parts[1], parts[2]
+			parts = parts[listPRNudgeFields:]
+		}
 		var width, height int
 		var sizePinned bool
 		// The ID at the end of the size prefix distinguishes current records
@@ -2002,6 +2030,8 @@ func parseWindows(lines []string, nowUnix int64) []WindowInfo {
 			Note:              note,
 			NoteEpoch:         noteEpoch,
 			AgentPreset:       agentPreset,
+			PRNudge:           prNudge,
+			PRNudgeState:      prNudgeState,
 		})
 	}
 	return windows
@@ -2119,7 +2149,7 @@ func listWindows(ctx context.Context, session string, server string, strict bool
 		"#{"+WindowAgentPresetOption+"}",
 		"#{"+legacyNoteOption+"}",
 	)
-	format := strings.Join(fields, listDelim)
+	format := prNudgeFormat() + listDelim + strings.Join(fields, listDelim)
 
 	lines, err := tmuxExecList(ctx, server, "list-windows", "-t", ExactSessionTarget(session), "-F", format)
 	if err != nil {

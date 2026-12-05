@@ -144,7 +144,7 @@ func TestNewRouterAndServer_UsesInjectedConfigSnapshot(t *testing.T) {
 	t.Cleanup(cancel)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 
-	_, s := NewRouterAndServer(ctx, logger, cfg)
+	_, s := NewRouterAndServer(ctx, logger, cfg, false)
 	if s.listenPort != 6123 {
 		t.Errorf("listenPort = %d, want 6123 (the caller's snapshot, not the on-disk 6001)", s.listenPort)
 	}

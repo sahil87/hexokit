@@ -1,6 +1,8 @@
 package api
 
 import (
+	"bytes"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -8,6 +10,33 @@ import (
 	"rk/internal/sessions"
 	"rk/internal/tmux"
 )
+
+// The tracker fields do not change the wire payload or persist across a join miss.
+func TestAttachPRStatusNudgeInputsArePrivate(t *testing.T) {
+	snap := map[string]prstatus.PRStatus{"url": {State: "open"}}
+	h := &sseHub{prStatus: stubSnapshotter{snap: snap}}
+	sess := []sessions.ProjectSession{{Windows: []tmux.WindowInfo{{PrURL: strp("url")}}}}
+	h.attachPRStatus(sess)
+	before, err := json.Marshal(sess)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap["url"] = prstatus.PRStatus{State: "open", Mergeable: prstatus.Conflicting, HeadOid: "abcdefg"}
+	h.attachPRStatus(sess)
+	w := &sess[0].Windows[0]
+	if w.PrMergeable != "CONFLICTING" || w.PrHeadOid != "abcdefg" {
+		t.Fatalf("missing tracker fields: %+v", w)
+	}
+	after, err := json.Marshal(sess)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatalf("sessions JSON changed: %s -> %s (%v)", before, after, err)
+	}
+	delete(snap, "url")
+	h.attachPRStatus(sess)
+	if w.PrHeadOid != "" || w.PrMergeable != "" || w.PrFetchedAt != nil {
+		t.Fatalf("stale tracker fields: %+v", w)
+	}
+}
 
 // stubSnapshotter implements PRStatusSnapshotter with a canned map.
 type stubSnapshotter struct {
