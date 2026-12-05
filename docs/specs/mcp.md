@@ -226,6 +226,9 @@ Rules:
   stdout verbatim and maps exit code → `isError` (the interim form for verbs without
   `--json`). `result: image` reads the PNG at the path the verb printed and returns an
   image content block plus the JSON (`gui_shot`).
+- A call whose arguments fail validation against the row never execs: it returns
+  `isError:true` with `{"code":"usage","message":…}`, the message one line naming
+  the offending input.
 - **Drift guard.** A startup test asserts every row's `path` resolves to a live Cobra
   command and every `flag` exists on it. A renamed or re-flagged verb fails the build,
   never the model.

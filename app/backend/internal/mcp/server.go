@@ -69,7 +69,7 @@ func (s *Server) handler(res Resolved) mcpsdk.ToolHandler {
 	return func(ctx context.Context, req *mcpsdk.CallToolRequest) (*mcpsdk.CallToolResult, error) {
 		args, err := ValidateArgs(row, req.Params.Arguments)
 		if err != nil {
-			return errorText(err.Error()), nil
+			return usageError(err.Error()), nil
 		}
 		stdin := ""
 		if row.Stdin != "" {

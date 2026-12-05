@@ -194,6 +194,17 @@ func TestMCPEndToEnd(t *testing.T) {
 		}
 		return tc.Text
 	}
+	// rejection returns the message of a usage error document — the shape of
+	// every call ValidateArgs rejects before exec — or fails the test.
+	rejection := func(res *mcpsdk.CallToolResult) string {
+		t.Helper()
+		text := textOf(res)
+		var doc map[string]string
+		if err := json.Unmarshal([]byte(text), &doc); err != nil || !res.IsError || doc["code"] != "usage" {
+			t.Fatalf("want an IsError usage document, got IsError %v, text %q", res.IsError, text)
+		}
+		return doc["message"]
+	}
 
 	// sessions: the isolated server's boot session appears in the bare JSON.
 	res := call("sessions", map[string]any{"server": server})
@@ -313,7 +324,6 @@ func TestMCPEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ dir, message string }{
-		{"relative/repo", "must match ^/"},
 		{filepath.Join(fixtureDir, "missing"), "does not exist"},
 		{fixtureFile, "not a directory"},
 	} {
@@ -321,6 +331,10 @@ func TestMCPEndToEnd(t *testing.T) {
 		if !res.IsError || !strings.Contains(textOf(res), tc.message) {
 			t.Fatalf("operator directory %q: want %q error, got %+v", tc.dir, tc.message, res)
 		}
+	}
+	res = call("operator", map[string]any{"server": changeServer, "dir": "relative/repo"})
+	if msg, want := rejection(res), `argument "dir" must match ^/`; msg != want {
+		t.Errorf("operator relative dir message = %q, want %q", msg, want)
 	}
 	res = call("inventory", map[string]any{"server": changeServer})
 	if err := json.Unmarshal([]byte(textOf(res)), &inventory); err != nil {
@@ -389,8 +403,8 @@ func TestMCPEndToEnd(t *testing.T) {
 
 	// Negative 1: the schema pattern rejects a bogus target before exec.
 	res = call("capture", map[string]any{"server": server, "target": "bogus"})
-	if !res.IsError || !strings.Contains(textOf(res), `"target"`) {
-		t.Errorf("bogus target = IsError %v, text %q", res.IsError, textOf(res))
+	if msg, want := rejection(res), `argument "target" must match ^(%\d+|@\d+|=.+:.+)$`; msg != want {
+		t.Errorf("bogus target message = %q, want %q", msg, want)
 	}
 
 	// Negative 2: a well-formed but nonexistent pane surfaces the verb's stderr.
@@ -405,19 +419,22 @@ func TestMCPEndToEnd(t *testing.T) {
 	// Negative 3: answer's key input is a closed enum — a control chord is
 	// rejected by the schema before exec.
 	res = call("answer", map[string]any{"server": server, "target": pane, "key": "C-c"})
-	if !res.IsError || !strings.Contains(textOf(res), `"key"`) {
-		t.Errorf("key C-c = IsError %v, text %q, want a schema rejection", res.IsError, textOf(res))
+	if msg := rejection(res); !strings.HasPrefix(msg, `argument "key" must be one of `) {
+		t.Errorf("key C-c message = %q, want the enum rejection", msg)
 	}
 
 	// Negative 4: answer requires exactly one payload — both and neither are
 	// rejected by the one-of check before exec.
-	for name, args := range map[string]map[string]any{
-		"both":    {"server": server, "target": pane, "message": "yes", "key": "Enter"},
-		"neither": {"server": server, "target": pane},
+	for name, tc := range map[string]struct {
+		args map[string]any
+		got  int
+	}{
+		"both":    {map[string]any{"server": server, "target": pane, "message": "yes", "key": "Enter"}, 2},
+		"neither": {map[string]any{"server": server, "target": pane}, 0},
 	} {
-		res = call("answer", args)
-		if !res.IsError || !strings.Contains(textOf(res), "exactly one") {
-			t.Errorf("answer with %s payload = IsError %v, text %q, want the one-of rejection", name, res.IsError, textOf(res))
+		want := fmt.Sprintf(`exactly one of "message", "key" is required, got %d`, tc.got)
+		if msg := rejection(call("answer", tc.args)); msg != want {
+			t.Errorf("answer with %s payload message = %q, want %q", name, msg, want)
 		}
 	}
 

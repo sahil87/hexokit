@@ -302,3 +302,10 @@ func textResult(text string, isError bool) *mcpsdk.CallToolResult {
 func errorText(text string) *mcpsdk.CallToolResult {
 	return textResult(text, true)
 }
+
+// usageError is the error document for a call rejected before exec: the
+// caller's mistake, so code is usage (docs/specs/mcp.md § Envelope).
+func usageError(msg string) *mcpsdk.CallToolResult {
+	errDoc, _ := json.Marshal(map[string]string{"code": "usage", "message": msg})
+	return errorText(string(errDoc))
+}
