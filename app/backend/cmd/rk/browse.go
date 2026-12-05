@@ -24,12 +24,13 @@ import (
 )
 
 const (
-	browserShimName = "rk-browser"
-	xdgOpenName     = "xdg-open"
-	macOpener       = "/usr/bin/open"
-	browserMarker   = "managed-by: rk agent-setup (browser shim)"
-	xdgOpenMarker   = "managed-by: rk agent-setup (xdg-open shim)"
-	browseTimeout   = 5 * time.Second
+	browserShimName  = "rk-browser"
+	xdgOpenName      = "xdg-open"
+	macOpener        = "/usr/bin/open"
+	browserMarker    = "managed-by: rk agent-setup (browser shim)"
+	xdgOpenMarker    = "managed-by: rk agent-setup (xdg-open shim)"
+	browseTimeout    = 5 * time.Second
+	browseReceiptMax = 128 << 10
 )
 
 var browseCmd = &cobra.Command{
@@ -38,6 +39,7 @@ var browseCmd = &cobra.Command{
 	Long: "Open an HTTP, HTTPS or file URL, or a :PORT target, in the calling tab's web strip. " +
 		"Outside a covered pane or if the daemon is unreachable, use the platform opener. " +
 		"Other opener arguments pass through. JavaScript and data URLs are refused. " +
+		"On macOS, direct /usr/bin/open calls open on the Mac host. " +
 		"See 'rk help browse' for this help.",
 	Example:            "  rk browse https://example.com\n  rk browse :4321",
 	DisableFlagParsing: true,
@@ -84,37 +86,42 @@ func runBrowse(cmd *cobra.Command, args []string) error {
 	if err != nil || validate.ValidateWindowID(window, "Window ID") != "" {
 		return browsePassThrough(args)
 	}
-	reached, err := postBrowserOpen(ctx, origin, window, server, pane, args[0])
+	reached, full, err := postBrowserOpen(ctx, origin, window, server, pane, args[0])
 	if !reached {
 		return browsePassThrough(args)
+	}
+	if full {
+		fmt.Fprintf(cmd.ErrOrStderr(), "Web strip is full. Agent link: %s\n", args[0])
 	}
 	return err
 }
 
-func postBrowserOpen(ctx context.Context, origin, window, server, pane, rawURL string) (bool, error) {
+func postBrowserOpen(ctx context.Context, origin, window, server, pane, rawURL string) (reached, full bool, err error) {
 	payload, err := json.Marshal(map[string]string{"url": rawURL, "pane": pane, "server": server})
 	if err != nil {
-		return true, err
+		return true, false, err
 	}
 	endpoint := origin + "/api/windows/" + url.PathEscape(window) + "/open-url"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	if err != nil {
-		return true, err
+		return true, false, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := browseClient.Do(req)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		var failure struct{ Error string }
 		if json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&failure) == nil && failure.Error != "" {
-			return true, fmt.Errorf("open URL in %s: %s", window, failure.Error)
+			return true, false, fmt.Errorf("open URL in %s: %s", window, failure.Error)
 		}
-		return true, fmt.Errorf("open URL in %s: %s", window, resp.Status)
+		return true, false, fmt.Errorf("open URL in %s: %s", window, resp.Status)
 	}
-	return true, nil
+	var receipt struct{ Shown *bool }
+	err = json.NewDecoder(io.LimitReader(resp.Body, browseReceiptMax)).Decode(&receipt)
+	return true, err == nil && receipt.Shown != nil && !*receipt.Shown, nil
 }
 
 func browserShimDir() string {

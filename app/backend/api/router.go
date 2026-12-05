@@ -296,10 +296,6 @@ type Server struct {
 	// SSE version slot.
 	version string
 
-	// layoutWriteMu serializes server-side changes that depend on the current
-	// layout or web strip, including borrow/return and agent browser opens.
-	layoutWriteMu sync.Mutex
-
 	// Manual status-refresh (POST /api/status/refresh) — the single frequency
 	// choke point for forced refreshes of BOTH PR pollers.
 	//
@@ -541,6 +537,11 @@ type prodSessionFetcher struct {
 
 func (p *prodSessionFetcher) FetchSessions(ctx context.Context, server string) ([]sessions.ProjectSession, error) {
 	return sessions.FetchSessions(ctx, server, p.provider, p.resolver)
+}
+
+// ListWindowLayouts is the tmux-only read for mutation-lock holders.
+func (p *prodSessionFetcher) ListWindowLayouts(ctx context.Context, server string) ([]tmux.WindowInfo, error) {
+	return tmux.ListServerWindowLayouts(ctx, server)
 }
 
 // prodTmuxOps wraps the tmux package for production use.

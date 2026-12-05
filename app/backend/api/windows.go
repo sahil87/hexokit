@@ -735,30 +735,58 @@ func (s *Server) handleWindowOptions(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	s.layoutWriteMu.Lock()
-	defer s.layoutWriteMu.Unlock()
-
 	server := serverFromRequest(r)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+
+	changed, status, err := s.applyWindowOptions(ctx, windowID, server, body.Options)
+	if err != nil {
+		writeError(w, status, err.Error())
+		return
+	}
+	if changed {
+		// set-option emits no control-mode event. Wake the hub to surface
+		// the change on the next poll pass.
+		s.initSSEHub()
+		s.sseHub.wake(server)
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) applyWindowOptions(ctx context.Context, windowID, server string, input map[string]*string) (bool, int, error) {
+	// Scope lock waiting to the same budget as the read and write.
+	// The server mutation lock covers web-strip, layout and operator-role
+	// writes from the first read through the final tmux write, including the
+	// role's physical move. It is released when this function returns, before
+	// the handler writes the response or wakes viewers.
+	var needsFamily, locks bool
+	for key := range input {
+		_, slot := webTabIndex(key)
+		needsFamily = needsFamily || slot || key == optKeyWebActive || key == optKeyLegacyURL || key == optKeyLegacyLens
+		locks = locks || needsFamily || key == optKeyLayout || key == optKeyRole
+	}
+	if locks {
+		locked, release, err := tmux.LockWebTabs(ctx, windowID, server)
+		if err != nil {
+			return false, http.StatusInternalServerError, err
+		}
+		defer release()
+		ctx = locked
+	}
 
 	// Legacy-key translation and family-relative validation both need the
 	// window's current web-tab family — read once, only when a family-relative
 	// key is present.
 	var fam tmux.WebTabFamily
-	for key := range body.Options {
-		if _, isSlot := webTabIndex(key); isSlot || key == optKeyWebActive || key == optKeyLegacyURL || key == optKeyLegacyLens {
-			var err error
-			fam, err = webTabFamilyFn(ctx, windowID, server)
-			if err != nil {
-				writeError(w, http.StatusInternalServerError, err.Error())
-				return
-			}
-			break
+	if needsFamily {
+		var err error
+		fam, err = webTabFamilyFn(ctx, windowID, server)
+		if err != nil {
+			return false, http.StatusInternalServerError, err
 		}
 	}
 
-	options, armActive := translateLegacyOptionKeys(body.Options, fam)
+	options, armActive := translateLegacyOptionKeys(input, fam)
 
 	// Validate-all-then-execute: a single invalid key aborts with zero tmux
 	// calls. appending (computed batch-wide first — map iteration order is
@@ -774,20 +802,17 @@ func (s *Server) handleWindowOptions(w http.ResponseWriter, r *http.Request) {
 	for key, value := range options {
 		if op, isClosed, errMsg := parseClosedSetOp(key, value); isClosed {
 			if errMsg != "" {
-				writeError(w, http.StatusBadRequest, errMsg)
-				return
+				return false, http.StatusBadRequest, errors.New(errMsg)
 			}
 			closedOps[key] = op
 			continue
 		}
 		if errMsg := validateWindowOption(key, value, fam, appending); errMsg != "" {
-			writeError(w, http.StatusBadRequest, errMsg)
-			return
+			return false, http.StatusBadRequest, errors.New(errMsg)
 		}
 	}
 	if mixedWebRemoveBatch(options) {
-		writeError(w, http.StatusBadRequest, "a web tab removal (null) cannot be combined with other web-tab writes in one request")
-		return
+		return false, http.StatusBadRequest, errors.New("a web tab removal (null) cannot be combined with other web-tab writes in one request")
 	}
 
 	// Live-in-one-place check (a layout write introducing a foreign leaf
@@ -797,26 +822,25 @@ func (s *Server) handleWindowOptions(w http.ResponseWriter, r *http.Request) {
 		if tree, err := layoutspec.Parse(*value); err == nil && tree.HasForeign() {
 			windows, err := s.fetchServerWindows(ctx, server)
 			if err != nil {
-				writeError(w, http.StatusInternalServerError, err.Error())
-				return
+				return false, http.StatusInternalServerError, err
 			}
 			if err := tmux.CheckLiveInOnePlace(tree, windowID, windows); err != nil {
 				var held *tmux.LeafHeldError
 				if errors.As(err, &held) {
-					writeError(w, http.StatusConflict, err.Error())
-					return
+					return false, http.StatusConflict, err
 				}
-				writeError(w, http.StatusBadRequest, err.Error())
-				return
+				return false, http.StatusBadRequest, err
 			}
 		}
 	}
 
 	ops, removeSlots, roleSet, roleClear := buildWindowOptionOps(options, closedOps, armActive)
+	if appending {
+		ops = append(fam.MaterializeLegacySlot(), ops...)
+	}
 
 	if len(ops) == 0 && len(removeSlots) == 0 {
-		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
-		return
+		return false, http.StatusOK, nil
 	}
 
 	// Setting @rk_win_role=operator is a server-scoped radio: clear the role from
@@ -827,19 +851,16 @@ func (s *Server) handleWindowOptions(w http.ResponseWriter, r *http.Request) {
 		var err error
 		displaced, err = s.tmux.ClearWindowRoleExceptOnServer(ctx, server, windowID)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
+			return false, http.StatusInternalServerError, err
 		}
 	}
 
 	if err := s.tmux.SetWindowOptions(ctx, windowID, server, ops); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
+		return false, http.StatusInternalServerError, err
 	}
 	for _, n := range removeSlots {
 		if err := webRemoveFn(ctx, windowID, server, n); err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
+			return false, http.StatusInternalServerError, err
 		}
 	}
 
@@ -852,33 +873,21 @@ func (s *Server) handleWindowOptions(w http.ResponseWriter, r *http.Request) {
 		// last window, and ensure-before-move recreates it.
 		for _, id := range displaced {
 			if err := s.tmux.DemoteWindowFromOperatorSessionOnServer(ctx, server, id); err != nil {
-				writeError(w, http.StatusInternalServerError, err.Error())
-				return
+				return false, http.StatusInternalServerError, err
 			}
 		}
 		if err := s.tmux.MoveWindowIntoOperatorSessionOnServer(ctx, server, windowID); err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
+			return false, http.StatusInternalServerError, err
 		}
 	} else if roleClear {
 		// Demote: a member of the operator session moves out to its cwd-basename
 		// session; a non-member is a plain unset (no-op move).
 		if err := s.tmux.DemoteWindowFromOperatorSessionOnServer(ctx, server, windowID); err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
+			return false, http.StatusInternalServerError, err
 		}
 	}
 
-	// Wake the SSE hub so the option change (color/marker/note/layout/web-tab
-	// family) surfaces on the next poll pass instead of the 12s safety tick —
-	// set-option is invisible to the tmuxctl control-mode parser, so no
-	// subscriber notification fires. Mirrors handleSessionOrderPost's
-	// initSSEHub-then-hub-call pattern; initSSEHub is idempotent. Only reached
-	// on a successful tmux write (validation/tmux errors returned early above).
-	s.initSSEHub()
-	s.sseHub.wake(server)
-
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	return true, http.StatusOK, nil
 }
 
 func (s *Server) handleWindowKeys(w http.ResponseWriter, r *http.Request) {

@@ -60,8 +60,7 @@ the daemon.
 |--------|-------|-------|
 | `rk operator request <template> [--window @N] [--text] [--session] [--list] [--json]` | `POST /api/windows/{windowId}/operator-request`, `POST /api/operator-request` | Subcommand of the existing `operator` verb; `--list` prints the closed template registry; busy ⇒ `queued:true` in the receipt for templates without `chatDelivery` (`user-message` skips the busy gate and queue by design) — a door onto the existing request lane, not a new one |
 | `rk board show [name] [--json]` · `pin <name> <@N>` · `unpin <name> <@N>` · `reorder <name> <@N> [--before] [--after]` | `GET /api/boards[/{name}]`, `POST /api/boards/{name}/pin\|unpin\|reorder` | New flat root family (like `tab`, sharing its `@N` grammar); `-L` fills the routes' `server` field |
-
-| `rk browse <url>` | `POST /api/windows/{windowId}/open-url` | Opens a link in the calling pane's tab through its server's stamped origin. Installed browser shims invoke this literal verb, so a future rename must retain a permanent silent alias. |
+| `rk browse <url>` | `POST /api/windows/{windowId}/open-url` | Opens a link in the calling pane's tab through its server's stamped origin. Installed browser shims invoke this literal verb, so a future rename must retain a permanent silent alias. On macOS, direct `/usr/bin/open` calls open on the Mac host. |
 
 ### Hidden plumbing (visible today, machine-invoked)
 

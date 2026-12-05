@@ -2,8 +2,12 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
+	"strings"
 )
 
 const browserShimTemplate = `#!/bin/sh
@@ -131,4 +135,24 @@ func applyManagedShims(sink outputSink, reader *bufio.Reader, home, zdotdir, rkP
 		return nil
 	}
 	return applyTmuxGuardPathBlocks(sink, reader, home, zdotdir, uninstall, cons)
+}
+
+// readShimEntry inspects the directory entry before reading. A symlink
+// belongs to the user even when it points at a marked shim or a missing file.
+func readShimEntry(path string) (string, os.FileInfo, error) {
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil, nil
+	}
+	if err != nil || !info.Mode().IsRegular() {
+		return "", info, err
+	}
+	data, err := os.ReadFile(path)
+	return string(data), info, err
+}
+
+func hasShimOwnership(content, marker string) bool {
+	_, rest, _ := strings.Cut(content, "\n")
+	header, _, _ := strings.Cut(rest, "\n")
+	return header == "# "+marker
 }

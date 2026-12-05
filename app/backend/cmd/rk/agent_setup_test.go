@@ -1596,7 +1596,7 @@ func TestTmuxShimUnreadableStartupFileContinues(t *testing.T) {
 // path that cannot be read (here: a directory) must not hard-fail --uninstall
 // — the PATH blocks must still be stripped, or PATH would keep fronting every
 // tmux invocation with a file rk cannot vouch for.
-func TestTmuxShimUninstallUnreadableShimContinues(t *testing.T) {
+func TestTmuxShimUninstallLeavesForeignDirectory(t *testing.T) {
 	home := t.TempDir()
 	installShim(t, home, "/opt/homebrew/bin/rk")
 	shim := tmuxShimPath(home)
@@ -1612,8 +1612,8 @@ func TestTmuxShimUninstallUnreadableShimContinues(t *testing.T) {
 	if err := applyTmuxShim(sink, bufio.NewReader(strings.NewReader("")), home, "", "", true, consent{yes: true}); err != nil {
 		t.Fatalf("an unreadable shim path must not abort --uninstall, got: %v", err)
 	}
-	if !strings.Contains(out.String(), "cannot read") {
-		t.Errorf("expected a cannot-read skip note, got: %q", out.String())
+	if !strings.Contains(out.String(), "ownership header") {
+		t.Errorf("expected an ownership skip note, got: %q", out.String())
 	}
 	if _, err := os.Stat(shim); err != nil {
 		t.Errorf("the unreadable occupant must be left in place; stat err = %v", err)

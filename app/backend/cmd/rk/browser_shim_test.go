@@ -119,3 +119,55 @@ func TestBrowserShimWaitsForRkDuringRelink(t *testing.T) {
 		t.Fatalf("exec after relink = %+v", got)
 	}
 }
+
+func TestManagedBrowserShimRequiresOwnedRegularEntry(t *testing.T) {
+	for _, kind := range []string{"marker-in-script-body", "dangling-symlink", "symlink-to-owned-file"} {
+		t.Run(kind, func(t *testing.T) {
+			home := t.TempDir()
+			dir := rkShimsDir(home)
+			path := filepath.Join(dir, browserShimName)
+			const rk = "/opt/example/bin/rk"
+			script := browserShimScript(rk, browserMarker, false)
+			custom := strings.Replace(script, "# "+browserMarker, "# my script", 1)
+			if !strings.Contains(custom, browserMarker) {
+				t.Fatal("expected the fallback body to retain the marker literal")
+			}
+			var target string
+			switch kind {
+			case "marker-in-script-body":
+				writeStub(t, dir, browserShimName, custom, 0o755)
+			case "dangling-symlink", "symlink-to-owned-file":
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				target = filepath.Join(home, "opener")
+				if kind == "symlink-to-owned-file" {
+					writeStub(t, home, "opener", script, 0o755)
+				}
+				if err := os.Symlink(target, path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var out bytes.Buffer
+			sink := newSinkWriters(&out, &out)
+			reader := bufio.NewReader(strings.NewReader(""))
+			if installed, err := installManagedShim(sink, reader, path, browserMarker, "browser opener", browserShimName, script, consent{yes: true}); installed || err != nil {
+				t.Fatalf("install over foreign entry = %v, %v", installed, err)
+			}
+			note, hint := browserShimStatus(dir, browserShimName, browserMarker, nil, nil)
+			if !strings.Contains(note, "non-rk file") || hint != "" {
+				t.Errorf("doctor note = %q, hint = %q", note, hint)
+			}
+			if err := removeManagedShim(sink, reader, path, browserMarker, "browser opener", browserShimName, consent{yes: true}); err != nil {
+				t.Fatal(err)
+			}
+			if target == "" {
+				if got := readFileOrEmpty(t, path); got != custom {
+					t.Fatal("custom shim content changed")
+				}
+			} else if got, err := os.Readlink(path); err != nil || got != target {
+				t.Fatalf("foreign symlink changed: %q, %v", got, err)
+			}
+		})
+	}
+}

@@ -52,7 +52,8 @@ still open on the host.
 The browser tile offers **Open in browser** when a site refuses iframe
 embedding. The desktop app's default Chromium engine renders the page in the
 tile. A full strip keeps its existing tabs and sends a notification with the
-link.
+link. The full target also prints to the agent's stderr so it remains available
+when a push preview is shortened.
 
 ## Iteration
 

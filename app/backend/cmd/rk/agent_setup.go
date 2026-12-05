@@ -1418,11 +1418,12 @@ func applyTmuxShim(sink outputSink, reader *bufio.Reader, home, zdotdir, rkPath 
 // write); false means a foreign file or a declined write — the caller must
 // not install the PATH block in front of either.
 func installManagedShim(sink outputSink, reader *bufio.Reader, shimPath, marker, label, name, desired string, cons consent) (bool, error) {
-	current, exists, err := readFileIfExists(shimPath)
+	current, info, err := readShimEntry(shimPath)
 	if err != nil {
 		return false, fmt.Errorf("%s: read %s: %w", label, shimPath, err)
 	}
-	if exists && !strings.Contains(current, marker) {
+	exists := info != nil
+	if exists && !hasShimOwnership(current, marker) {
 		// Chatter — rk only overwrites files it owns.
 		sink.Notef("%s: %s exists without the %q marker — leaving it untouched (rk only overwrites files it owns).\n", label, shimPath, marker)
 		return false, nil
@@ -1432,7 +1433,7 @@ func installManagedShim(sink outputSink, reader *bufio.Reader, shimPath, marker,
 		// that lost its exec bit (a stray chmod 0644) still fronts every PATH
 		// resolution, and each tmux call dies "Permission denied". Repair the
 		// bit on rk's own artifact before reporting the shim in place.
-		if info, statErr := os.Stat(shimPath); statErr == nil && info.Mode().Perm()&0o111 == 0 {
+		if info.Mode().Perm()&0o111 == 0 {
 			if cons.dryRun {
 				sink.Notef("%s: dry run — %s lost its exec bit (would chmod 0755).\n", label, shimPath)
 				return true, nil
@@ -1491,24 +1492,24 @@ func installManagedShim(sink outputSink, reader *bufio.Reader, shimPath, marker,
 // removeManagedShim removes a marker-owned shim on --uninstall. An absent
 // shim is silent (a machine that never installed it must see zero output); a
 // marker-less file is left untouched with a skip note; a file that cannot be
-// READ (unreadable, or a directory occupying its path) is likewise skipped
+// read is likewise skipped
 // with a note rather than aborting — ownership is unknowable, and hard-failing
 // here would leave the PATH blocks in place, wiring PATH at a file rk cannot
 // vouch for; a marker-owned shim is removed on consent. The shims dir is
 // pruned afterwards if empty (best effort).
 func removeManagedShim(sink outputSink, reader *bufio.Reader, shimPath, marker, label, name string, cons consent) error {
-	current, exists, err := readFileIfExists(shimPath)
+	current, info, err := readShimEntry(shimPath)
 	if err != nil {
 		sink.Notef("%s: %s: cannot read (%v) — leaving it untouched and continuing with the PATH blocks (repair or remove it by hand, then re-run).\n", label, shimPath, err)
 		return nil
 	}
-	if !exists {
+	if info == nil {
 		return nil
 	}
 	// A marker-less file — including a zero-byte one (existence, not content,
 	// is what makes it the user's) — is never removed.
-	if !strings.Contains(current, marker) {
-		sink.Notef("%s: %s was rewritten without the %q marker — leaving it untouched (rk only removes files it owns).\n", label, shimPath, marker)
+	if !hasShimOwnership(current, marker) {
+		sink.Notef("%s: %s has no %q ownership header — leaving it untouched (rk only removes files it owns).\n", label, shimPath, marker)
 		return nil
 	}
 

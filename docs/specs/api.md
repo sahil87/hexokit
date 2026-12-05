@@ -316,17 +316,26 @@ Move a set of windows into the target window's session as one contiguous block i
 `rk browse` sends `{"url":"https://example.com/report","pane":"%12","server":"work"}`.
 The daemon validates the window, pane, server name and target, and verifies that
 the pane belongs to that window. HTTP and HTTPS URLs, local `file://` URLs, and
-`:PORT` targets use the present parser. The daemon writes the web strip, layout
+`:PORT` targets use the present parser. The port proxy handles plaintext URLs
+for `localhost`, `127.0.0.1` and `::1`. Browser fragments survive normalization.
+A `file://` URL's query is not kept: the present route serves files by path and
+owns their query for its cache-buster (pages should keep state in the fragment).
+When the calling tab's web surface is on loan to another tab, the open takes it
+back home.
+The daemon writes the web strip, layout
 and selected slot to tmux before returning `200 {"ok":true,"shown":true}`.
 A duplicate selects the existing slot. A full strip stays intact and returns
-`200 {"ok":true,"shown":false}` after issuing a notice. Invalid input returns
-`400`. A missing pane or pane/window mismatch returns `404`.
+`200 {"ok":true,"shown":false,"url":"<original target>"}` after issuing a notice.
+`rk browse` prints the full target to stderr with a successful exit. Invalid
+input returns `400`. A missing pane or pane/window mismatch returns `404`.
+On macOS, direct `/usr/bin/open` calls open on the Mac host.
 
 With a subscriber to the calling server, the state socket sends one host-global
 `open-url` event per connection with `server`, `windowId`, `tabName` and `host`.
 For a full strip, the payload also includes `fullUrl`. With zero subscribers
 to the calling server, the daemon sends Web Push with a same-origin tab route
-using the canonical `/{server}/{N}` URL.
+using the canonical `/{server}/{N}` URL. Full-strip push bodies retain the
+host and may shorten the target to fit the payload budget.
 
 #### `POST /api/windows/:windowId/send`
 

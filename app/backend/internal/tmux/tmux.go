@@ -3196,10 +3196,21 @@ func appendOptionOps(args []string, target string, ops []WindowOptionOp) []strin
 		}
 		args = append(args, op.Key)
 		if op.Value != nil {
-			args = append(args, *op.Value)
+			args = append(args, escapeTrailingSeparator(*op.Value))
 		}
 	}
 	return args
+}
+
+// escapeTrailingSeparator keeps a value's final ";" literal. tmux's argv
+// parser treats an argument ending in ";" as a command separator and drops the
+// character, and reads a trailing "\;" as a literal ";" — so a URL fragment
+// or query ending in ";" would otherwise lose it on every option write.
+func escapeTrailingSeparator(value string) string {
+	if strings.HasSuffix(value, ";") {
+		return value[:len(value)-1] + `\;`
+	}
+	return value
 }
 
 // WindowOptionOpsArgv is the tmux argv (server prefix not included) that applies
@@ -3252,10 +3263,9 @@ func buildSetWindowLayoutsArgv(pairs []WindowLayoutWrite) []string {
 // \;-chained tmux invocation — the borrow/return write contract. The chain is
 // ordered, not atomic: pairs apply in slice order (the caller puts the
 // holder's removal first, so the leaf is never added to the target while the
-// holder still shows it), and the api endpoints serialize the requests behind
-// a per-server lock (layoutWriteMu in api/layout_borrow.go), but a reader
-// polling between the chained writes can transiently observe the intermediate
-// state. A no-op (empty pairs) issues no tmux call.
+// holder still shows it). The API holds LockLayoutTransfer from the initial
+// snapshot through this write. A reader polling between writes can observe
+// the intermediate state. Empty pairs issue no tmux call.
 func SetWindowLayouts(ctx context.Context, server string, pairs []WindowLayoutWrite) error {
 	if len(pairs) == 0 {
 		return nil

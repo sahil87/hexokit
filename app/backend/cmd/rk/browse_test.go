@@ -100,3 +100,22 @@ func TestBrowsePassThroughSkipsShims(t *testing.T) {
 		}
 	}
 }
+
+func TestBrowsePrintsCompleteFullStripTarget(t *testing.T) {
+	t.Setenv("TMUX_PANE", "%12")
+	target := "https://example.test/" + strings.Repeat("a", 5<<10)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "shown": false, "url": target})
+	}))
+	defer srv.Close()
+	stubBrowsePane(t, srv.URL)
+	var stderr strings.Builder
+	cmd := &cobra.Command{}
+	cmd.SetErr(&stderr)
+	if err := runBrowse(cmd, []string{target}); err != nil {
+		t.Fatal(err)
+	}
+	if got := stderr.String(); got != "Web strip is full. Agent link: "+target+"\n" {
+		t.Fatalf("stderr length = %d, missing full target", len(got))
+	}
+}

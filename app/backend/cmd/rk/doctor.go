@@ -1028,7 +1028,7 @@ func codeBridgeCheck(extensionsDir string, embeddedVersion string, listHosts fun
 func tmuxGuardShimCheck(home, pathEnv string, lookPath func(string) (string, error)) doctorCheck {
 	check := doctorCheck{Name: "tmux-guard shim", failLabel: "tmux-guard shim", OK: true}
 	shimPath := tmuxShimPath(home)
-	content, exists, err := readFileIfExists(shimPath)
+	content, shimInfo, err := readShimEntry(shimPath)
 	if err != nil {
 		// NOT the absent case: a file EXISTS at the shim path but cannot be
 		// read. PATH resolution does not need read permission, so this file
@@ -1039,11 +1039,11 @@ func tmuxGuardShimCheck(home, pathEnv string, lookPath func(string) (string, err
 		check.Hint = fmt.Sprintf("unreadable file at %s (%v) — PATH may still resolve tmux to it; fix its permissions (chmod 0755) or remove it, then re-run `rk doctor`", shimPath, err)
 		return check
 	}
-	if !exists {
+	if shimInfo == nil {
 		check.Note = "not installed (optional — install with `rk agent setup`)"
 		return check
 	}
-	if !strings.Contains(content, tmuxShimMarker) {
+	if !hasShimOwnership(content, tmuxShimMarker) {
 		check.Note = fmt.Sprintf("not installed (a non-rk file occupies %s — rk only recognizes shims it owns)", shimPath)
 		return check
 	}
@@ -1127,15 +1127,18 @@ func browserShimCheck(home, pathEnv string, lookPath func(string) (string, error
 
 func browserShimStatus(dir, name, marker string, lookPath func(string) (string, error), getenv func(string) string) (note, hint string) {
 	path := filepath.Join(dir, name)
-	content, exists, err := readFileIfExists(path)
+	content, shimInfo, err := readShimEntry(path)
 	if err != nil {
 		return "", fmt.Sprintf("unreadable shim at %s (%v), fix its permissions (chmod 0755) or repair the path", path, err)
 	}
-	if !exists {
+	if shimInfo == nil {
 		return name + " not installed (optional, install with `rk agent setup`)", ""
 	}
-	if !strings.Contains(content, marker) {
+	if !hasShimOwnership(content, marker) {
 		return fmt.Sprintf("%s not installed (a non-rk file occupies %s)", name, path), ""
+	}
+	if shimInfo.Mode().Perm()&0o111 == 0 {
+		return "", fmt.Sprintf("shim at %s is not executable, restore permissions with chmod 0755 or rerun `rk agent setup`", path)
 	}
 	target := tmuxShimExecTarget(content)
 	info, err := os.Stat(target)

@@ -238,61 +238,26 @@ func resolveTabAddr(ctx context.Context, arg, serverFlag string) (tabaddr.Addr, 
 	return addr, windowID, server, err
 }
 
-// tabSetWindowOptionsFn is the @rk_win_* write seam for the whole rk tab
-// family (tab layout, tab code set, and webAddShow's --show arm); webSelectFn
-// is the select seam behind --show. Package-level so tests drive the write
-// paths without a live server (the present*Fn pattern); the defaults delegate
-// to internal/tmux.
+// Option and web-show seams for CLI callers exercised without a live tmux server.
 var (
-	tabSetWindowOptionsFn = func(ctx context.Context, windowID, server string, ops []tmux.WindowOptionOp) error {
-		return tmux.SetWindowOptions(ctx, windowID, server, ops)
-	}
-	webSelectFn = func(ctx context.Context, windowID, server string, n int) error {
-		return tmux.WebSelect(ctx, windowID, server, n)
-	}
+	tabSetWindowOptionsFn = tmux.SetWindowOptions
+	presentWebAddShowFn   = tmux.WebAddShow
 )
 
-// webAddShow is the one code path behind `rk tab web add` and `rk present`:
-// add the target to windowID's web-tab family via WebAdd and, under show,
-// ensure web is in the window's layout as a BARE leaf — a foreign @N/web tile
-// does not count (it tiles another window's surface) — growing through the
-// ordinary table (a full 3-tile layout without web replaces its LAST slot —
-// slot A is never touched — so a show never fails on a full layout), and
-// select the added tab.
-// Returns the slot index and the resolved URL of that slot.
+// webAddShow gives tab web add and present the same mutation and error contract.
 func webAddShow(ctx context.Context, windowID, server string, target present.Target, show bool) (index int, url string, err error) {
-	fam, err := presentReadFamilyFn(ctx, windowID, server)
-	if err != nil {
-		return 0, "", fmt.Errorf("read web-tab family for %s: %w", windowID, err)
-	}
-	root := ""
-	if target.NeedsRoot() {
-		root = target.Root
-	}
-	index, _, err = presentWebAddFn(ctx, windowID, server, target.URL(server, root, presentNowFn), root)
-	if err != nil {
-		if errors.Is(err, tmux.ErrWebTabsFull) {
-			return 0, "", fmt.Errorf("web tabs full (%d) on %s — rm one first", tmux.MaxWebTabs, windowID)
-		}
-		return 0, "", fmt.Errorf("attach to window %s: %w", windowID, err)
-	}
+	root := target.Root
 	url = target.URL(server, root, presentNowFn)
-
-	if !show {
-		return index, url, nil
+	add := presentWebAddFn
+	if show {
+		add = presentWebAddShowFn
 	}
-
-	layout, err := tmux.LayoutShowingWeb(fam.Layout)
+	index, _, err = add(ctx, windowID, server, url, root)
+	if errors.Is(err, tmux.ErrWebTabsFull) {
+		return 0, "", fmt.Errorf("web tabs full (%d) on %s — rm one first", tmux.MaxWebTabs, windowID)
+	}
 	if err != nil {
-		return 0, "", fmt.Errorf("show web on window %s: %w", windowID, err)
-	}
-	if layout != "" {
-		if err := tabSetWindowOptionsFn(ctx, windowID, server, []tmux.WindowOptionOp{{Key: tmux.LayoutOption, Value: &layout}}); err != nil {
-			return 0, "", fmt.Errorf("write layout for window %s: %w", windowID, err)
-		}
-	}
-	if err := webSelectFn(ctx, windowID, server, index); err != nil {
-		return 0, "", fmt.Errorf("select web tab %d on %s: %w", index, windowID, err)
+		return 0, "", fmt.Errorf("attach to window %s: %w", windowID, err)
 	}
 	return index, url, nil
 }

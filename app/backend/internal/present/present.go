@@ -71,7 +71,12 @@ func (k Kind) String() string {
 var portPattern = regexp.MustCompile(`^:([0-9]+)$`)
 
 func isLoopbackHost(host string) bool {
-	return strings.EqualFold(host, "localhost") || net.ParseIP(host).IsLoopback()
+	switch strings.ToLower(host) {
+	case "localhost", "127.0.0.1", "::1":
+		return true
+	default:
+		return false
+	}
 }
 
 // Target is a resolved `rk present` argument.

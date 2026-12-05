@@ -3195,7 +3195,7 @@ func TestBrowserShimDoctorStates(t *testing.T) {
 	if err := os.Mkdir(browser, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	check(dir, look, env, false, "unreadable shim")
+	check(dir, look, env, true, "non-rk file")
 	if err := os.Remove(browser); err != nil {
 		t.Fatal(err)
 	}

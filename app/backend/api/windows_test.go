@@ -474,6 +474,41 @@ func TestWindowOptionsSetRoleOperator(t *testing.T) {
 	}
 }
 
+// The role write and the physical move into the operator session form one
+// transaction under the server mutation lock: an independent mutation cannot
+// interleave between them, and the lock is released before the response.
+func TestWindowOptionsRoleMoveHoldsServerMutationLock(t *testing.T) {
+	t.Setenv("TMUX_TMPDIR", t.TempDir())
+	var probed bool
+	var lockedServer string
+	ops := &mockTmuxOps{moveInOperatorHook: func(_ context.Context, server string) {
+		probed = true
+		lockedServer = server
+		probe, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		defer cancel()
+		if _, release, err := tmux.LockServerMutations(probe, server); !errors.Is(err, context.DeadlineExceeded) {
+			if release != nil {
+				release()
+			}
+			t.Errorf("independent mutation entered during the operator move: %v", err)
+		}
+	}}
+	rec := postOptions(t, ops, "@7", `{"options":{"@rk_win_role":"operator","@rk_win_layout":"tty"}}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body=%s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	if !probed {
+		t.Fatal("operator move did not run")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	_, release, err := tmux.LockServerMutations(ctx, lockedServer)
+	if err != nil {
+		t.Fatalf("lock still held after the response: %v", err)
+	}
+	release()
+}
+
 // Setting operator with a displaced carrier demotes the displaced window out
 // of the operator session before moving the new operator in.
 func TestWindowOptionsSetRoleOperatorDemotesDisplaced(t *testing.T) {
