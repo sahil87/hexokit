@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Anonymous HexoKit usage telemetry: v1 payload, client buckets, release and notice gates, durable daily delivery, retirement, opt-out, and status."
+description: "Anonymous HexoKit usage telemetry: v1 payload, client buckets, the release gate and on-disk notice grace period, durable daily delivery, retirement, opt-out, and status."
 ---
 # Anonymous Usage Telemetry
 
@@ -8,7 +8,7 @@ description: "Anonymous HexoKit usage telemetry: v1 payload, client buckets, rel
 
 ## Overview
 
-`internal/telemetry` measures installations with a connected UI client on a UTC day. `rk serve` runs the sender in a daemon goroutine and wires the recorder into `/ws/state`. The shipped notice gate is closed.
+`internal/telemetry` measures installations with a connected UI client on a UTC day. `rk serve` runs the sender in a daemon goroutine and wires the recorder into `/ws/state`.
 
 ## Requirements
 
@@ -27,7 +27,7 @@ Terminal `deviceClass` delegates to the same marker scanner through `clientkind.
 
 ### Requirement: Delivery eligibility
 
-Sending requires an enabled live preference, a nonempty release-stamped collector URL, a numeric `major.minor.patch` release version with up to four digits per component, a shown notice plus 24 hours, and a version above any recorded retirement. The current UTC day must have an unacknowledged client kind and room in its attempt budget. The running daemon obtains the notice timestamp and shown flag from `NoticeGate.ShownAt()`. The configured `closedTelemetryNotice` always returns `(time.Time{}, false)`.
+Sending requires an enabled live preference, a nonempty release-stamped collector URL, a numeric `major.minor.patch` release version with up to four digits per component, an elapsed notice grace period, and a version above any recorded retirement. The current UTC day must have an unacknowledged client kind and room in its attempt budget.
 
 The recorder keeps live counts and the distinct kinds observed on its current UTC day. The observation day advances only forward, and rollover seeds the next day from live connections. Each send waits for a 60-second debounce. A lock timeout after the debounce elapses leaves it elapsed so the next natural trigger can attempt the reservation immediately. Each day permits up to 12 attempts, carrying a cumulative set of up to 12 distinct client kinds per request.
 
@@ -36,6 +36,12 @@ The recorder keeps live counts and the distinct kinds observed on its current UT
 - **GIVEN** an eligible daemon and a live client across UTC midnight
 - **WHEN** the sender observes the new day
 - **THEN** the client counts toward the new day's set, and an older acknowledgement leaves the new observations intact
+
+### Requirement: Notice grace period
+
+Both `rk serve` and `rk telemetry status` obtain the gate from `daemonTelemetryConfig()`. Each builds its own `announce.Store` at `apphome.AnnouncementsPath()`. The gate calls `Store.FirstShownAt(announce.TelemetryNoticeID)` on each check, reading `<state>/announcements.json` from disk. An unresolvable path, a missing, unreadable, or malformed file, an unknown schema, or a missing or zero `first_shown_at` keeps the gate closed. A valid first-shown mark starts a 24-hour grace period. [Announcement marks](/run-kit/announcements.md#host-marks-and-delivery)
+
+When the other eligibility checks pass, status reports `off — waiting for the in-app notice to be shown` before the mark, `off — notice shown <time>; sending starts <deadline>` during the grace period, and `on` at or after the deadline. Status formats both times in UTC using RFC 3339.
 
 ### Requirement: Payload and collector responses
 
@@ -70,7 +76,7 @@ Status reads atomically published state without taking the lock. It checks state
 
 ## Scope Limits
 
-The feature covers HexoKit UI connections. Notice delivery and gate activation belong to the announcements integration. The registry preference has no environment override. The CLI status command is the telemetry diagnostic surface. The collector contract and service are owned separately. [Private collector repository and `docs/contract-v1.md`](https://github.com/sahil87/hexokit-telemetry/blob/HEAD/docs/contract-v1.md)
+The feature covers HexoKit UI connections. The registry preference has no environment override. The CLI status command is the telemetry diagnostic surface. The collector contract and service are owned separately. [Private collector repository and `docs/contract-v1.md`](https://github.com/sahil87/hexokit-telemetry/blob/HEAD/docs/contract-v1.md)
 
 Direct edits or deletions of telemetry state and preference changes that the daemon never observes are outside the cleanup contract. Interrupted writes and lock contention can leave temp files in an unlistable directory, miss or add a daily ping, or leave status temporarily stale. A restart before an outstanding retirement write succeeds can lead to one more POST that returns `410`.
 
@@ -96,11 +102,11 @@ Direct edits or deletions of telemetry state and preference changes that the dae
 
 *Introduced by*: 261205-xlqa-anonymous-usage-telemetry
 
-### Closed notice gate at the daemon boundary
+### Notice before collection
 
-**Decision**: Wire a closed production gate and exercise the open path with an injected notice timestamp.
+**Decision**: Require a durable first-shown mark and a 24-hour grace period before a release can send telemetry.
 
-**Why**: A recorded notice and its grace period are prerequisites for collection. The release-stamped URL establishes a destination but supplies no evidence that a client has seen the notice.
+**Why**: The grace period gives viewers time to turn off telemetry after seeing the notice.
 
 **Rejected**: Treating build eligibility or the default-on preference as proof of notice.
 
