@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,23 +32,25 @@ stage_metrics:
     intake: {started_at: "2026-12-05T10:04:21Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-05T10:11:13Z"}
     apply: {started_at: "2026-12-05T12:16:05Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-05T12:25:02Z"}
     review: {started_at: "2026-12-05T12:25:02Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-05T12:27:07Z"}
-    hydrate: {started_at: "2026-12-05T12:27:07Z", driver: fab-fff, iterations: 1}
+    hydrate: {started_at: "2026-12-05T12:27:07Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T12:33:37Z"}
+    ship: {started_at: "2026-12-05T12:33:37Z", driver: fab-fff, iterations: 1}
 prs: []
 base_branch: main
 true_impact:
-    added: 774
-    deleted: 227
-    net: 547
+    added: 918
+    deleted: 232
+    net: 686
     excluding:
-        added: 397
-        deleted: 227
-        net: 170
+        added: 485
+        deleted: 232
+        net: 253
     tests:
         added: 199
         deleted: 154
         net: 45
-    computed_at: "2026-12-05T12:25:03Z"
-    computed_at_stage: apply
+    computed_at: "2026-12-05T12:33:38Z"
+    computed_at_stage: hydrate
+summary: Keep the viewed tab stable during group renames and refresh snapshots on tmux session rename events
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-05T12:27:07Z
+last_updated: 2026-12-05T12:33:38Z
