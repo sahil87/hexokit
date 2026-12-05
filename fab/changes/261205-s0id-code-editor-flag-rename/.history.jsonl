@@ -26,3 +26,4 @@
 {"action":"start","cli":"codex","effort":"low","event":"dispatch","kind":"fresh","model":"gpt-5.6-luna","run":"8ee468dc","rung":"pane","stage":"ship","ts":"2026-12-05T19:05:13Z"}
 {"action":"end","cli":"codex","duration_s":10,"effort":"low","event":"dispatch","kind":"fresh","model":"gpt-5.6-luna","run":"8ee468dc","rung":"pane","stage":"ship","state":"orphaned","ts":"2026-12-05T19:05:23Z"}
 {"action":"start","cli":"codex","effort":"low","event":"dispatch","kind":"restart","model":"gpt-5.6-luna","run":"8498593a","rung":"pane","stage":"ship","ts":"2026-12-05T19:05:45Z"}
+{"action":"end","cli":"codex","duration_s":79,"effort":"low","event":"dispatch","kind":"restart","model":"gpt-5.6-luna","run":"8498593a","rung":"pane","stage":"ship","state":"done","ts":"2026-12-05T19:07:04Z"}
