@@ -2343,6 +2343,105 @@ describe("TopBar", () => {
       }
     });
 
+    describe("View-section zoom rows", () => {
+      afterEach(() => {
+        delete window.runkitShell;
+      });
+
+      function installZoomShell(change?: (step: string) => Promise<unknown>) {
+        window.runkitShell = {
+          version: "test",
+          platform: "linux",
+          prefs: {
+            get: async () => ({ ok: true, prefs: { viewer: {}, view: { zoomLevel: 0.5 } } }),
+            set: vi.fn(),
+          },
+          view: { onZoomChanged: () => () => {}, ...(change ? { change } : {}) },
+        };
+      }
+
+      function openViewMenu() {
+        act(() => fireEvent.click(screen.getByLabelText("More controls")));
+        return within(screen.getByRole("menu", { name: "More controls" }));
+      }
+
+      it("orders Fixed width · Terminal · App zoom, with a one-line Terminal label and no Font settings link", () => {
+        renderTopBar();
+        const menu = openViewMenu();
+        const fixedWidth = menu.getByRole("menuitemcheckbox", { name: /Fixed width/ });
+        const terminal = menu.getByRole("group", { name: "Terminal font size" });
+        const appZoom = menu.getByRole("group", { name: "App zoom" });
+        expect(Boolean(fixedWidth.compareDocumentPosition(terminal) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+        expect(Boolean(terminal.compareDocumentPosition(appZoom) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+        const label = within(terminal).getByText("Terminal");
+        expect(label).toHaveClass("whitespace-nowrap");
+        expect(menu.queryByText("Terminal font")).not.toBeInTheDocument();
+        expect(menu.queryByText("Font settings")).not.toBeInTheDocument();
+      });
+
+      it("opens Settings at the Zoom group from each row's icon-only cog and closes the menu", () => {
+        renderTopBarWithSettingsProbe();
+        const menu = openViewMenu();
+        const cogs = menu.getAllByRole("button", { name: "Zoom settings" });
+        expect(cogs).toHaveLength(1);
+        expect(cogs[0]).toHaveAttribute("data-menuitem");
+        expect(cogs[0]).toHaveTextContent("");
+        fireEvent.click(cogs[0]);
+        expect(screen.getByTestId("settings-open-state")).toHaveTextContent("open:appearance");
+        expect(screen.queryByRole("menu", { name: "More controls" })).not.toBeInTheDocument();
+      });
+
+      it("names the terminal steppers in tooltips and shows no chord where none is bound", () => {
+        vi.useFakeTimers();
+        try {
+          renderTopBar();
+          const menu = openViewMenu();
+          const bigger = menu.getByRole("button", { name: "Increase terminal font" });
+          act(() => {
+            fireEvent.mouseEnter(bigger);
+            vi.advanceTimersByTime(TIP_OPEN_DELAY_MS);
+          });
+          const tooltip = screen.getByRole("tooltip");
+          expect(tooltip).toHaveTextContent("Bigger terminal text");
+          expect(tooltip.querySelector("kbd")).toBeNull();
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it("shows the browser variant read-only: dim label, the word browser, keycaps, no buttons", () => {
+        renderTopBar();
+        const appZoom = within(openViewMenu().getByRole("group", { name: "App zoom" }));
+        expect(appZoom.getByText("browser")).toBeInTheDocument();
+        expect(appZoom.getByText("Ctrl+=")).toBeInTheDocument();
+        expect(appZoom.getByText("Ctrl+−")).toBeInTheDocument();
+        expect(appZoom.queryByRole("button")).not.toBeInTheDocument();
+      });
+
+      it("shows a desktop app without view.change read-only, with no browser word and no buttons", () => {
+        installZoomShell();
+        renderTopBar();
+        const appZoom = within(openViewMenu().getByRole("group", { name: "App zoom" }));
+        expect(appZoom.queryByText("browser")).not.toBeInTheDocument();
+        expect(appZoom.getByText("Ctrl+=")).toBeInTheDocument();
+        expect(appZoom.queryByRole("button")).not.toBeInTheDocument();
+      });
+
+      it("steps the shell zoom live from the menu and keeps the menu open", async () => {
+        const change = vi.fn((_step: string) => Promise.resolve({ ok: true }));
+        installZoomShell(change);
+        renderTopBar();
+        const menu = openViewMenu();
+        const appZoom = within(menu.getByRole("group", { name: "App zoom" }));
+        expect(await appZoom.findByText("110%")).toBeInTheDocument();
+        fireEvent.click(appZoom.getByRole("button", { name: "Zoom in" }));
+        fireEvent.click(appZoom.getByRole("button", { name: "Zoom out" }));
+        expect(change.mock.calls.map(([step]) => step)).toEqual(["in", "out"]);
+        expect(screen.getByRole("menu", { name: "More controls" })).toBeInTheDocument();
+        expect(menu.getAllByRole("button", { name: "Zoom settings" })).toHaveLength(2);
+      });
+    });
+
     it("the Help App-section row is a safe external link to the shared HELP_URL", () => {
       renderTopBar();
       act(() => fireEvent.click(screen.getByLabelText("More controls")));

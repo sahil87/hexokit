@@ -330,6 +330,7 @@ describe("useGlobalPaletteActions", () => {
     ["settings-new-agent-preset", SETTINGS_PLACES.newAgentPreset],
     ["settings-theme", SETTINGS_PLACES.theme],
     ["settings-host-color", SETTINGS_PLACES.hostColor],
+    ["settings-zoom", SETTINGS_PLACES.zoom],
     ["settings-terminal-font", SETTINGS_PLACES.terminalFont],
     ["settings-autostart", SETTINGS_PLACES.autostart],
     ["settings-ssh-host", SETTINGS_PLACES.sshHost],
@@ -1058,5 +1059,33 @@ describe("useGlobalPaletteActions — workspace header entries", () => {
     expect(toggle).toHaveBeenCalledWith("beta");
     unregister();
     raf.mockRestore();
+  });
+});
+
+describe("useGlobalPaletteActions — App zoom actions", () => {
+  afterEach(() => {
+    delete window.runkitShell;
+  });
+
+  it("registers no app-zoom entry in a plain browser or on a shell without view.change", () => {
+    renderHook();
+    expect(ids()).not.toContain("app-zoom-in");
+    window.runkitShell = { version: "1.2.3", platform: "darwin", view: { onZoomChanged: () => () => {} } };
+    renderHook();
+    expect(ids()).not.toContain("app-zoom-out");
+  });
+
+  it("registers App zoom in / out and Reset app zoom when the bridge steps the zoom", () => {
+    const change = vi.fn((_step: string) => Promise.resolve({ ok: true }));
+    window.runkitShell = { version: "1.2.3", platform: "darwin", view: { change } };
+    renderHook();
+    const labels = ["app-zoom-in", "app-zoom-out", "app-zoom-reset"].map(
+      (id) => captured.find((a) => a.id === id)?.label,
+    );
+    expect(labels).toEqual(["App zoom in", "App zoom out", "Reset app zoom"]);
+    act(() => captured.find((a) => a.id === "app-zoom-in")?.onSelect());
+    act(() => captured.find((a) => a.id === "app-zoom-out")?.onSelect());
+    act(() => captured.find((a) => a.id === "app-zoom-reset")?.onSelect());
+    expect(change.mock.calls.map(([step]) => step)).toEqual(["in", "out", "reset"]);
   });
 });

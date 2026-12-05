@@ -39,14 +39,18 @@ test("desktop scope labels and live View menu zoom", async ({ app, hostPage: pag
   await beat(page, 1_300);
   if (!BEFORE) await local.click();
 
-  await settings.getByRole("tab", { name: "All settings" }).click();
-  await settings.getByRole("searchbox", { name: "Search settings" }).fill("Overall zoom");
-  const elsewhere = settings.getByRole("region", { name: "Kept elsewhere" });
-  await expect(elsewhere).toHaveCount(BEFORE ? 0 : 1);
-  if (!BEFORE) await expect(elsewhere).toContainText("100%");
+  // The Zoom group's App zoom row follows the View menu's zoom live; the base
+  // lists the level read-only under All settings, so the pair shows the same
+  // View-menu action repainting each.
+  if (BEFORE) {
+    await settings.getByRole("tab", { name: "All settings" }).click();
+    await settings.getByRole("searchbox", { name: "Search settings" }).fill("Overall zoom");
+  }
+  const zoom = settings.getByRole("region", { name: BEFORE ? "Kept elsewhere" : "Zoom" });
+  if (!BEFORE) await expect(zoom).toContainText("100%");
   await beat(page, 1_000);
   await clickViewZoom(app, "Zoom In");
   await expect.poll(() => viewZoomLevel(app, page)).toBeCloseTo(0.5);
-  if (!BEFORE) await expect(elsewhere).toContainText("110%");
+  if (!BEFORE) await expect(zoom).toContainText("110%");
   await beat(page, 1_800);
 });

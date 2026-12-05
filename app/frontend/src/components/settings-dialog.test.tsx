@@ -401,9 +401,14 @@ describe("SettingsDialog", () => {
     expect(document.querySelector("select")).toBeNull();
     expect(screen.getByRole("radiogroup", { name: "Host color" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Increase terminal font" })).toBeInTheDocument();
+    const zoom = screen.getByRole("region", { name: "Zoom" });
+    expect(within(zoom).getByText("hexokit-terminal-font-size")).toBeInTheDocument();
+    expect(within(zoom).getByText("Terminal text")).toBeInTheDocument();
+    expect(within(zoom).getByText("Your browser controls this")).toBeInTheDocument();
+    expect(within(zoom).queryByRole("button", { name: "Zoom in" })).not.toBeInTheDocument();
     const terminal = screen.getByRole("region", { name: "Terminal" });
-    expect(within(terminal).getByText("hexokit-terminal-font-size")).toBeInTheDocument();
-    expect(within(terminal).getAllByRole("img", { name: "Stored in this browser, for mac-mini" })).toHaveLength(2);
+    expect(within(zoom).getAllByRole("img", { name: "Stored in this browser, for mac-mini" })).toHaveLength(1);
+    expect(within(terminal).getAllByRole("img", { name: "Stored in this browser, for mac-mini" })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: /HexoKit Desktop/ })).not.toBeInTheDocument();
   });
 
@@ -419,10 +424,10 @@ describe("SettingsDialog", () => {
     });
     renderDialog();
     selectTab("Appearance");
+    const zoom = within(screen.getByRole("region", { name: "Zoom" }));
     const terminal = within(screen.getByRole("region", { name: "Terminal" }));
-    const key = await terminal.findByText("viewer.terminalFontSize");
+    const key = await zoom.findByText("viewer.terminalFontSize");
     expect(key.closest("[data-setting-scope]")).toHaveAttribute("data-setting-scope", "app");
-    expect(terminal.getByText("8–24px")).toBeInTheDocument();
     expect(terminal.getByText("hexokit-quake-terminal-opacity").closest("[data-setting-scope]"))
       .toHaveAttribute("data-setting-scope", "local");
   });
@@ -811,8 +816,68 @@ describe("SettingsDialog", () => {
     expect(screen.getByText("13px")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Increase terminal font" }));
     expect(screen.getByText("14px")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reset terminal font" }));
     expect(screen.getByText("13px")).toBeInTheDocument();
+  });
+
+  describe("Appearance › Zoom group", () => {
+    const zoomPrefs = (level: number) => ({
+      get: async () => ({ ok: true, prefs: { viewer: {}, view: { zoomLevel: level } } }),
+      set: vi.fn(),
+    });
+
+    it("lists Terminal text and a read-only App zoom row with the browser chords outside the shell", () => {
+      renderDialog();
+      selectTab("Appearance");
+      const zoom = within(screen.getByRole("region", { name: "Zoom" }));
+      expect(zoom.getByText("Terminals only")).toBeInTheDocument();
+      expect(zoom.getByText("Your browser controls this")).toBeInTheDocument();
+      for (const chord of ["Ctrl+=", "Ctrl+−", "Ctrl+0"]) expect(zoom.getByText(chord)).toBeInTheDocument();
+    });
+
+    it("steps the app zoom from the row when the shell carries view.change", async () => {
+      const change = vi.fn(async (_step: string) => ({ ok: true }));
+      window.runkitShell = {
+        version: "test",
+        platform: "linux",
+        prefs: zoomPrefs(0.5),
+        view: { onZoomChanged: () => () => {}, change },
+      };
+      renderDialog();
+      selectTab("Appearance");
+      const zoom = within(screen.getByRole("region", { name: "Zoom" }));
+      expect(await zoom.findByText("110%")).toBeInTheDocument();
+      expect(zoom.getByText("view.zoomLevel").closest("[data-setting-scope]")).toHaveAttribute("data-setting-scope", "app");
+      fireEvent.click(zoom.getByRole("button", { name: "Zoom in" }));
+      fireEvent.click(zoom.getByRole("button", { name: "Zoom out" }));
+      fireEvent.click(zoom.getByRole("button", { name: "Reset app zoom" }));
+      expect(change.mock.calls.map(([step]) => step)).toEqual(["in", "out", "reset"]);
+    });
+
+    it("points an older shell at the View menu with no buttons", async () => {
+      window.runkitShell = {
+        version: "test",
+        platform: "linux",
+        prefs: zoomPrefs(0),
+        view: { onZoomChanged: () => () => {} },
+      };
+      renderDialog();
+      selectTab("Appearance");
+      const zoom = within(screen.getByRole("region", { name: "Zoom" }));
+      expect(zoom.getByText("Use the View menu")).toBeInTheDocument();
+      expect(zoom.queryByRole("button", { name: "Zoom in" })).not.toBeInTheDocument();
+    });
+
+    it("lands the old terminal-font place on the Terminal text row and the zoom place on the group", () => {
+      renderDialog(makeInstanceName(), "appearance");
+      const anchors = Array.from(document.querySelectorAll("[data-settings-anchor]")).map(
+        (el) => el.getAttribute("data-settings-anchor"),
+      );
+      expect(anchors).toEqual(expect.arrayContaining(["zoom", "terminal-font"]));
+      expect(
+        document.querySelector('[data-settings-anchor="terminal-font"]')?.closest('[data-settings-anchor="zoom"]'),
+      ).not.toBeNull();
+    });
   });
 
   describe("Host color row (Appearance → Theme and colour)", () => {
@@ -1161,6 +1226,22 @@ describe("SettingsDialog", () => {
       expect(elsewhere.getByText("Overall zoom")).toBeInTheDocument();
       expect(elsewhere.getByText("View menu")).toBeInTheDocument();
       expect(elsewhere.queryByText(/%/)).not.toBeInTheDocument();
+    });
+
+    it("drops Overall zoom from Kept elsewhere once the shell can step its zoom", async () => {
+      window.runkitShell = {
+        version: "test",
+        platform: "linux",
+        prefs: {
+          get: async () => ({ ok: true, prefs: { viewer: {}, view: { zoomLevel: 0.5 } } }),
+          set: vi.fn(),
+        },
+        view: { onZoomChanged: () => () => {}, change: vi.fn(async () => ({ ok: true })) },
+      };
+      renderDialog(makeInstanceName(), "all");
+      const elsewhere = within(screen.getByRole("region", { name: "Kept elsewhere" }));
+      await elsewhere.findByText("viewer.sidebarOpen");
+      expect(elsewhere.queryByText("Overall zoom")).not.toBeInTheDocument();
     });
 
     it.each([

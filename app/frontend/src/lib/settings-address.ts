@@ -34,6 +34,7 @@ export const SETTINGS_PLACES = {
   theme: { tab: "appearance", section: "theme" },
   hostColor: { tab: "appearance", section: "host-color" },
   strip: { tab: "appearance", section: "strip" },
+  zoom: { tab: "appearance", section: "zoom" },
   terminalFont: { tab: "appearance", section: "terminal-font" },
   quake: { tab: "appearance", section: "quake" },
   agentDefault: { tab: "agents", section: "default" },

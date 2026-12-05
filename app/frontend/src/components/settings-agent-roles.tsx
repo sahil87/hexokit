@@ -413,7 +413,7 @@ function RoleRow({
   body: GigPresetBody;
   write: (body: GigPresetBody, sendingField: string) => Promise<void>;
   errorAt: (field: string) => string;
-  /** Every control disabled, no reset link: a shipped preset or an unloaded definition. */
+  /** Every control disabled, no reset link: a built-in preset or an unloaded definition. */
   disabled: boolean;
   cliRef?: Ref<HTMLSelectElement>;
 }) {

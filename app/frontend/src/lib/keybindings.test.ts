@@ -67,6 +67,9 @@ describe("DEFAULT_BINDINGS integrity", () => {
       "create-window": "KeyT",
       "kill-window": "KeyW",
       "reopen-window": "",
+      "terminal-font-increase": "",
+      "terminal-font-decrease": "",
+      "terminal-font-reset": "",
       "new-app-window": "",
       "close-app-window": "",
       "compose-toggle": "KeyE",
@@ -822,6 +825,9 @@ describe("palette parity invariant", () => {
     "create-window": ["create-window"], // Tab: Create
     "kill-window": ["kill-window"], // Tab: Kill
     "reopen-window": ["reopen-window"], // Tab: Reopen closed (stack-gated)
+    "terminal-font-increase": ["terminal-font-increase"], // Increase terminal font
+    "terminal-font-decrease": ["terminal-font-decrease"], // Decrease terminal font
+    "terminal-font-reset": ["terminal-font-reset"], // Reset terminal font
     "new-app-window": ["new-app-window"], // App: New Window (shell-gated)
     "close-app-window": ["close-app-window"], // App: Close Window (shell-gated)
     "compose-toggle": ["text-input", "compose-focus"],
@@ -2885,5 +2891,83 @@ describe("focusIsEngaged (the restore router's first-visit guard)", () => {
     const editable = mount("<div></div>");
     editable.contentEditable = "true";
     expect(focusIsEngaged(editable)).toBe(true);
+  });
+});
+
+describe("terminal-only zoom chords", () => {
+  const ZOOM_CHORDS = [
+    { id: "terminal-font-increase", code: "Equal", keycap: "⌥⌘=", label: "Bigger terminal text" },
+    { id: "terminal-font-decrease", code: "Minus", keycap: "⌥⌘-", label: "Smaller terminal text" },
+    { id: "terminal-font-reset", code: "Digit0", keycap: "⌥⌘0", label: "Reset terminal text" },
+  ] as const;
+
+  it("resolves to ⌥⌘ = / − / 0 on both mac hosts, as defaults", () => {
+    for (const host of [SHELL_MAC, BROWSER_MAC]) {
+      const bindings = resolved(host);
+      for (const { id, code, keycap, label } of ZOOM_CHORDS) {
+        expect(byId(bindings, id)).toMatchObject({
+          code,
+          tier: "optcmd",
+          enabled: true,
+          isDefault: true,
+          scope: "global",
+          ignoreInputs: true,
+          label,
+        });
+        expect(formatCombo({ code, tier: "optcmd" }, "mac")).toBe(keycap);
+      }
+    }
+  });
+
+  it("ships no default chord on Win/Linux, and a rebind takes effect", () => {
+    for (const host of [SHELL_OTHER, BROWSER_OTHER]) {
+      for (const { id } of ZOOM_CHORDS) {
+        expect(byId(resolved(host), id)).toMatchObject({ enabled: false, disabledReason: "user" });
+      }
+    }
+    const rebound = resolved(SHELL_OTHER, { "terminal-font-increase": { code: "KeyU", tier: "cmd" } });
+    expect(byId(rebound, "terminal-font-increase")).toMatchObject({ code: "KeyU", enabled: true });
+  });
+
+  it("matches only with Alt+Meta, so the shell's ⌘= / ⌘− zoom accelerators stay separate", () => {
+    const bindings = resolved(SHELL_MAC);
+    for (const { id, code } of ZOOM_CHORDS) {
+      expect(
+        findMatches(chord({ code, metaKey: true, altKey: true }), bindings).map((b) => b.actionId),
+      ).toEqual([id]);
+      expect(findMatches(chord({ code, metaKey: true }), bindings)).toEqual([]);
+      expect(findMatches(chord({ code, metaKey: true, altKey: true, shiftKey: true }), bindings)).toEqual([]);
+      expect(findMatches(chord({ code, ctrlKey: true, altKey: true }), bindings)).toEqual([]);
+    }
+  });
+
+  it("is refused by the terminal on mac so a focused pane never receives it", () => {
+    const bindings = resolved(SHELL_MAC);
+    for (const { code } of ZOOM_CHORDS) {
+      expect(
+        shouldRefuseTerminalChord(chord({ code, metaKey: true, altKey: true }), bindings, "mac"),
+      ).toBe(true);
+    }
+  });
+
+  it("captures ⌥⌘ + = / − / 0 as optcmd combos on mac and refuses Alt chords elsewhere", () => {
+    for (const { code } of ZOOM_CHORDS) {
+      expect(captureFromEvent(chord({ code, metaKey: true, altKey: true }), "mac")).toEqual({
+        code,
+        tier: "optcmd",
+      });
+      expect(captureFromEvent(chord({ code, ctrlKey: true, altKey: true }), "other")).toBeNull();
+    }
+  });
+
+  it("collides with no other default binding", () => {
+    expect(findConflicts(resolved(SHELL_MAC))).toEqual([]);
+    expect(findConflicts(resolved(BROWSER_MAC))).toEqual([]);
+  });
+
+  it("hints the effective chord for a palette action id", () => {
+    const byAction = new Map(resolved(SHELL_MAC).map((b) => [b.actionId, b]));
+    const [action] = withShortcutHints([{ id: "terminal-font-increase" }], byAction, "mac");
+    expect(action.shortcut).toBe("⌥⌘=");
   });
 });

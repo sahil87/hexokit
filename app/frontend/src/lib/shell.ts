@@ -14,6 +14,7 @@
  */
 
 import { getHealth } from "@/api/client";
+import type { AppZoomStep } from "./app-zoom";
 import { parseStripPrefs, type StripPrefs } from "./shell-strip";
 import { parseViewerPrefs, type ViewerPrefs, type ViewerPrefKey, type ViewerPrefValue } from "./viewer-prefs";
 import { daemonLoopbackOrigin, type WebNativeMode } from "./web-url";
@@ -838,6 +839,24 @@ export function onShellZoomChange(handler: (level: number) => void): (() => void
   return trySubscribe("view", "onZoomChanged", (level) => {
     if (typeof level === "number" && Number.isFinite(level)) handler(level);
   });
+}
+
+/** True when the shell carries `view.change` — absent in a browser and in a
+ *  desktop app older than the zoom stepper bridge. */
+export function canChangeShellZoom(): boolean {
+  return typeof bridgeGroup("view")?.change === "function";
+}
+
+/** Step the desktop app's zoom. Resolves `false` on absence, rejection or a
+ *  non-ok reply; the new level arrives through `onShellZoomChange`. */
+export async function changeShellZoom(step: AppZoomStep): Promise<boolean> {
+  const change = bridgeGroup("view")?.change;
+  if (typeof change !== "function") return false;
+  try {
+    return isOkResult(await change(step));
+  } catch {
+    return false;
+  }
 }
 
 async function writeAppPref(key: string, value: unknown): Promise<boolean> {

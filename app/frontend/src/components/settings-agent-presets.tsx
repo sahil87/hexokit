@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   deleteGigPreset,
   duplicateGigPreset,
@@ -14,6 +14,7 @@ import { DeleteConfirm, NameForm } from "@/components/settings-agent-preset-form
 import { PresetEditor } from "@/components/settings-agent-preset-editor";
 import { GIG_CONFIG_PATH, SettingsSection, smallButtonClass, type GigDocument } from "@/components/settings-agents-shared";
 import type { OpenSettings } from "@/contexts/settings-dialog-context";
+import { presetGroup, presetKindWord } from "@/lib/agent-presets";
 import {
   duplicateName,
   isEditablePresetRow,
@@ -42,8 +43,39 @@ const NEW_PRESET_PLACE = serializeSettingsAddress(SETTINGS_PLACES.newAgentPreset
  *  before rethrowing a failed write. */
 export type RunOp = (op: () => Promise<GigPresetWrite>) => Promise<GigPresetWrite>;
 
-function presetTag(preset: GigPresetRow): string {
-  return isEditablePresetRow(preset) ? "yours" : preset.source;
+type ListGroup = { key: "built-in" | "repo" | "custom"; heading: string; readOnly: boolean; rows: GigPresetRow[] };
+
+const GROUP_HEADINGS: Record<ListGroup["key"], { heading: string; readOnly: boolean }> = {
+  "built-in": { heading: "Built-in · read-only", readOnly: true },
+  repo: { heading: "Repo · read-only", readOnly: true },
+  custom: { heading: "Custom", readOnly: false },
+};
+
+/** Rows under their kind's heading — Built-in, Repo (when present), Custom —
+ *  each in gig's order. */
+function groupPresets(presets: readonly GigPresetRow[]): ListGroup[] {
+  return (["built-in", "repo", "custom"] as const)
+    .map((key) => ({ key, ...GROUP_HEADINGS[key], rows: presets.filter((p) => presetGroup(p.source) === key) }))
+    .filter((group) => group.rows.length > 0);
+}
+
+function rowAriaLabel(preset: GigPresetRow, machineDefault: string): string {
+  const readOnly = !isEditablePresetRow(preset);
+  return [
+    preset.name,
+    ...(preset.name === machineDefault ? ["default"] : []),
+    presetKindWord(preset.source),
+    ...(readOnly ? ["read-only"] : []),
+  ].join(" ");
+}
+
+function LockGlyph() {
+  return (
+    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+      <rect x="4" y="11" width="16" height="10" rx="1" />
+      <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+    </svg>
+  );
 }
 
 function PresetList({
@@ -61,11 +93,13 @@ function PresetList({
   listRef: React.RefObject<HTMLDivElement | null>;
   anchor?: SettingsAddress;
 }) {
-  const tabStop = selected || presets[0]?.name;
+  const groups = useMemo(() => groupPresets(presets), [presets]);
+  const displayOrder = useMemo(() => groups.flatMap((group) => group.rows), [groups]);
+  const tabStop = selected || displayOrder[0]?.name;
   const [active, setActive] = useState(tabStop);
   useLayoutEffect(() => setActive(tabStop), [tabStop]);
   const move = (from: number, step: number) => {
-    const next = presets[(from + step + presets.length) % presets.length];
+    const next = displayOrder[(from + step + displayOrder.length) % displayOrder.length];
     setActive(next.name);
     const items = Array.from(listRef.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? []);
     items.find((el) => el.dataset.preset === next.name)?.focus();
@@ -73,42 +107,58 @@ function PresetList({
   return (
     <div data-settings-anchor={anchor && settingsAnchorPath(anchor)} className="border border-border rounded min-w-0">
       <div className="px-2.5 py-2 bg-bg-card border-b border-border text-[11px] uppercase tracking-wider text-text-secondary">
-        All presets
+        Presets
       </div>
       <div ref={listRef} role="listbox" aria-label="Presets" className="flex flex-col p-1 gap-0.5">
-        {presets.map((p, i) => (
-          <button
-            key={p.name}
-            type="button"
-            role="option"
-            data-preset={p.name}
-            // Spoken as "<name> default shipped": the tags are separate spans.
-            aria-label={[p.name, ...(p.name === machineDefault ? ["default"] : []), presetTag(p)].join(" ")}
-            aria-selected={p.name === selected}
-            tabIndex={p.name === active ? 0 : -1}
-            onClick={(e) => {
-              setActive(p.name);
-              if (document.activeElement !== e.currentTarget) e.currentTarget.focus({ preventScroll: true });
-              onSelect(p.name);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-                e.preventDefault();
-                move(i, e.key === "ArrowDown" ? 1 : -1);
-              }
-            }}
-            className={`flex items-center gap-2 px-2 py-1.5 rounded text-left text-xs border focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
-              p.name === selected ? "border-accent text-text-primary bg-bg-card" : "border-transparent text-text-secondary hover:text-text-primary"
-            }`}
-          >
-            <span className="flex-1 min-w-0 truncate">{p.name}</span>
-            {p.name === machineDefault && (
-              <span className="px-1 py-px border border-accent rounded text-[9px] uppercase tracking-wide text-accent">default</span>
-            )}
-            <span className="px-1 py-px border border-border rounded text-[9px] uppercase tracking-wide text-text-secondary">
-              {presetTag(p)}
-            </span>
-          </button>
+        {groups.map((group, groupIndex) => (
+          <Fragment key={group.key}>
+            <div
+              role="presentation"
+              className={`flex items-center gap-1.5 px-2 pb-1 text-[10px] uppercase tracking-widest text-text-secondary ${
+                groupIndex === 0 ? "pt-1.5" : "mt-1 border-t border-border pt-2.5"
+              }`}
+            >
+              {group.readOnly && <LockGlyph />}
+              {group.heading}
+            </div>
+            {group.rows.map((p) => {
+              const i = displayOrder.indexOf(p);
+              const dim = group.readOnly;
+              return (
+                <button
+                  key={p.name}
+                  type="button"
+                  role="option"
+                  data-preset={p.name}
+                  // Spoken as "<name> default built-in read-only": the default tag is a separate span.
+                  aria-label={rowAriaLabel(p, machineDefault)}
+                  aria-selected={p.name === selected}
+                  tabIndex={p.name === active ? 0 : -1}
+                  onClick={(e) => {
+                    setActive(p.name);
+                    if (document.activeElement !== e.currentTarget) e.currentTarget.focus({ preventScroll: true });
+                    onSelect(p.name);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                      e.preventDefault();
+                      move(i, e.key === "ArrowDown" ? 1 : -1);
+                    }
+                  }}
+                  className={`flex items-center gap-2 px-2 py-1.5 rounded text-left text-xs border focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
+                    p.name === selected
+                      ? `border-accent bg-bg-card ${dim ? "text-text-secondary" : "text-text-primary"}`
+                      : `border-transparent hover:text-text-primary ${dim ? "text-text-secondary" : "text-text-primary"}`
+                  }`}
+                >
+                  <span className="flex-1 min-w-0 truncate">{p.name}</span>
+                  {p.name === machineDefault && (
+                    <span className="px-1 py-px border border-accent rounded text-[9px] uppercase tracking-wide text-accent">default</span>
+                  )}
+                </button>
+              );
+            })}
+          </Fragment>
         ))}
       </div>
     </div>
@@ -142,7 +192,7 @@ export function PresetsSection({
   const requestedName = agentPresetName(address);
   const current = requestedName !== undefined
     ? presets.find((preset) => preset.name === requestedName)
-    : presets[0];
+    : groupPresets(presets)[0]?.rows[0];
   const names = useMemo(() => presets.map((p) => p.name), [presets]);
   const machineDefault = doc.machine_default;
   const usedBy = current ? usageLabels(presetUsage(current.name, machineDefault, servers, sessionsByServer)) : [];

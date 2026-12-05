@@ -201,24 +201,28 @@ test.describe("Settings dialog — Agents tab", () => {
 
   /**
    * Proves: the machine default select shows a default gig no longer lists as
-   * `<name> (unknown)` so it can still be cleared, and the list tags shipped
-   * and user presets.
+   * `<name> (unknown)` so it can still be cleared, and the list groups built-in
+   * and custom presets.
    *
    * Steps:
    * 1. Stub gig with a machine default `ghost` that is not listed.
    * 2. Open the Agents tab.
    * 3. Assert the select reads `ghost (unknown)`.
-   * 4. Assert the list tags claude `shipped` and the user preset `yours`.
+   * 4. Assert claude sits under `Built-in · read-only` and the user preset
+   *    under `Custom`, with no per-row kind tag.
    */
-  test("an unlisted machine default reads unknown and the list tags shipped and yours", async ({ page }) => {
+  test("an unlisted machine default reads unknown and the list groups built-in and custom", async ({ page }) => {
     await stubGig(page, { userPresets: { mine: MINE }, machineDefault: "ghost" });
     await stubFabConfig(page);
     await openAgentsTab(page);
 
     const preset = page.getByTestId("agent-preset-select");
     await expect(preset.locator("option:checked")).toHaveText("ghost (unknown)");
-    await expect(option(page, "claude")).toContainText("shipped");
-    await expect(option(page, "mine")).toContainText("yours");
+    const list = page.getByRole("listbox", { name: "Presets" });
+    await expect(list.getByText("Built-in · read-only")).toBeVisible();
+    await expect(list.getByText("Custom", { exact: true })).toBeVisible();
+    await expect(option(page, "claude")).toHaveAccessibleName("claude built-in read-only");
+    await expect(option(page, "mine")).toHaveAccessibleName("mine custom");
   });
 
   /**
@@ -412,7 +416,7 @@ test.describe("Settings dialog — Agents tab", () => {
      *    preset`.
      * 2. Type `night-shift` and a description; press Enter. Assert the single
      *    put holds only the description and that the editor reads `Editing
-     *    night-shift` tagged `yours`.
+     *    night-shift` badged `custom`.
      * 3. Set the review CLI to codex; assert the put carries the description
      *    and review {cli: codex}.
      * 4. Open Duplicate in the editor header, check its prefilled name and
@@ -435,7 +439,7 @@ test.describe("Settings dialog — Agents tab", () => {
       await page.getByLabel("Preset description").fill("Overnight runs");
       await page.keyboard.press("Enter");
       await expect(editor(page)).toContainText("Editing night-shift");
-      await expect(editor(page)).toContainText("yours");
+      await expect(editor(page)).toContainText("custom");
       expect(gig.ops).toEqual([{ path: "presets/put", body: { name: "night-shift", preset: { description: "Overnight runs" } } }]);
 
       await editor(page).getByLabel("review CLI").selectOption("codex");
@@ -471,7 +475,7 @@ test.describe("Settings dialog — Agents tab", () => {
       await expect.poll(() => gig.ops.at(-1)?.path).toBe("presets/delete");
       expect(gig.ops.at(-1)).toEqual({ path: "presets/delete", body: { name: "late-shift" } });
       await expect(option(page, "late-shift")).toHaveCount(0);
-      await expect(editor(page)).toContainText("Editing claude");
+      await expect(editor(page)).toContainText("Viewing claude");
     });
 
     /**
@@ -515,8 +519,8 @@ test.describe("Settings dialog — Agents tab", () => {
       const selected = option(page, "claude-codex");
       await selected.click();
       await expect.poll(() => settingsParam(page)).toBe("agents/preset/claude-codex");
-      await expect(editor(page)).toContainText("Editing claude-codex");
-      await expect(editor(page)).toContainText("shipped · read-only");
+      await expect(editor(page)).toContainText("Viewing claude-codex");
+      await expect(editor(page)).toContainText("built-in · read-only");
       await expect(nameForm(page)).toHaveCount(0);
       await expect(selected).toBeFocused();
       expect(await panel.getAttribute("data-selection-flashed")).toBeNull();
@@ -598,7 +602,7 @@ test.describe("Settings dialog — Agents tab", () => {
     const scrollTop = await atClick;
     expect(scrollTop).toBeGreaterThan(0);
     await expect.poll(() => settingsParam(page)).toBe("agents/preset/claude");
-    await expect(editor(page)).toContainText("Editing claude");
+    await expect(editor(page)).toContainText("Viewing claude");
     await expect(row).toBeFocused();
     await expect(panel.locator(".rk-settings-anchor-flash")).toHaveCount(0);
     await page.waitForTimeout(700);
@@ -687,36 +691,38 @@ test.describe("Settings dialog — Agents tab", () => {
   });
 
   /**
-   * Proves: a shipped preset renders read-only with only Duplicate enabled,
-   * and Duplicate is the way to change one: the copy is editable and keeps the
-   * shipped preset's extends and roles.
+   * Proves: a built-in preset renders read-only with only Duplicate as custom
+   * available, and that is the way to change one: the copy is editable and
+   * keeps the built-in preset's extends and roles.
    *
    * Steps:
    * 1. Stub gig; open the Agents tab; open `claude-codex`.
    * 2. Assert the read-only tag and note, the disabled description, Extends
-   *    and role controls, and disabled Rename / Delete.
-   * 3. Open Duplicate in the header and press Enter on the prefilled name;
-   *    assert the duplicate request carries the shipped description.
-   * 4. Assert the copy is `yours`, its description is editable, Extends reads
+   *    and role controls, and no Rename / Delete.
+   * 3. Open Duplicate as custom in the header and press Enter on the
+   *    prefilled name; assert the duplicate request carries the built-in
+   *    description.
+   * 4. Assert the copy is `custom`, its description is editable, Extends reads
    *    claude and its worker CLI reads codex.
    */
-  test("a shipped preset is read-only until it is duplicated", async ({ page }) => {
+  test("a built-in preset is read-only until it is duplicated", async ({ page }) => {
     const gig = await stubGig(page);
     await stubFabConfig(page);
     await openAgentsTab(page);
 
     await option(page, "claude-codex").click();
-    await expect(editor(page)).toContainText("shipped · read-only");
+    await expect(editor(page)).toContainText("Viewing claude-codex");
+    await expect(editor(page)).toContainText("built-in · read-only");
     await expect(editor(page).getByTestId("preset-editor-note")).toHaveText(
-      "Shipped presets are read-only. Duplicate this one to change it.",
+      "Built-in presets are read-only. Duplicate this one to change it.",
     );
     await expect(editor(page).getByLabel("Description")).toBeDisabled();
     await expect(editor(page).getByLabel("Extends")).toBeDisabled();
     await expect(editor(page).getByLabel("worker CLI")).toBeDisabled();
-    await expect(editor(page).getByRole("button", { name: "Rename" })).toBeDisabled();
-    await expect(editor(page).getByRole("button", { name: "Delete" })).toBeDisabled();
+    await expect(editor(page).getByRole("button", { name: "Rename" })).toHaveCount(0);
+    await expect(editor(page).getByRole("button", { name: "Delete" })).toHaveCount(0);
 
-    await editor(page).getByRole("button", { name: "Duplicate" }).click();
+    await editor(page).getByRole("button", { name: "Duplicate as custom" }).click();
     await expect(editor(page).getByRole("group", { name: "Duplicate claude-codex" }).getByLabel("Preset name")).toHaveValue("claude-codex-copy");
     await page.keyboard.press("Enter");
     await expect(editor(page)).toContainText("Editing claude-codex-copy");
@@ -724,7 +730,7 @@ test.describe("Settings dialog — Agents tab", () => {
       path: "presets/duplicate",
       body: { from: "claude-codex", to: "claude-codex-copy", description: "Session on Claude; workers on Codex" },
     });
-    await expect(editor(page)).toContainText("yours");
+    await expect(editor(page)).toContainText("custom");
     await expect(editor(page).getByLabel("Description")).toBeEnabled();
     await expect(editor(page).getByLabel("Extends")).toHaveValue("claude");
     await expect(editor(page).getByLabel("worker CLI")).toHaveValue("codex");
@@ -813,7 +819,7 @@ test.describe("Settings dialog — Agents tab", () => {
     await expect(row.getByRole("combobox")).toHaveCount(0);
     await expect(apply).toHaveCount(0);
 
-    await pane.getByRole("button", { name: "Duplicate" }).click();
+    await pane.getByRole("button", { name: "Duplicate as custom" }).click();
     await nameForm(page).getByLabel("Preset name").press("Enter");
     await expect(nameForm(page).getByRole("alert")).toHaveText(STALE_ROLE_REFUSAL);
     expect(gig.userPreset(`${repo}-copy`)).toBeUndefined();
@@ -1138,7 +1144,7 @@ test.describe("Settings dialog — Agents tab", () => {
   /**
    * Proves: the palette reaches the Presets section: `Settings: New agent
    * preset…` opens the New form focused, and `Settings: Rename agent preset…`
-   * offers only your presets (never a shipped one) and opens Rename for the
+   * offers only your presets (never a built-in one) and opens Rename for the
    * one picked.
    *
    * Steps:
@@ -1146,7 +1152,7 @@ test.describe("Settings dialog — Agents tab", () => {
    *    preset…`.
    * 2. Assert the dialog is on Agents and the name input is focused.
    * 3. Close the dialog; run `Settings: Rename agent preset…`.
-   * 4. Assert the sub-step lists `night-shift` but no shipped preset; pick it.
+   * 4. Assert the sub-step lists `night-shift` but no built-in preset; pick it.
    * 5. Release the Agents load while still holding the preset definition.
    *    Check that the header form is in view and its name input owns focus.
    * 6. Release the definition and verify focus stays on the input and
@@ -1199,7 +1205,7 @@ test.describe("Settings dialog — Agents tab", () => {
     } finally {
       definitionGate.resolve();
     }
-    await expect(form.getByText("yours")).toBeVisible();
+    await expect(form.getByText("custom")).toBeVisible();
     await expect(input).toBeFocused();
     expect(gig.ops).toEqual([]);
   });
@@ -1337,18 +1343,18 @@ test.describe("Settings dialog — Agents tab", () => {
   });
 
   /**
-   * Proves: the shipped preset anchor skips its disabled Rename control.
+   * Proves: a built-in preset anchor lands on Duplicate as custom, its only action.
    *
    * Steps:
-   * 1. Seed gig and open a shipped preset by name.
-   * 2. Assert Rename is disabled and Duplicate holds focus.
+   * 1. Seed gig and open a built-in preset by name.
+   * 2. Assert there is no Rename and Duplicate as custom holds focus.
    */
-  test("a shipped preset deep link focuses Duplicate", async ({ page }) => {
+  test("a built-in preset deep link focuses Duplicate as custom", async ({ page }) => {
     await stubGig(page);
     await stubFabConfig(page);
     await page.goto("/?settings=agents/preset/claude");
-    await expect(editor(page).getByRole("button", { name: "Rename" })).toBeDisabled();
-    await expect(editor(page).getByRole("button", { name: "Duplicate" })).toBeFocused();
+    await expect(editor(page).getByRole("button", { name: "Rename" })).toHaveCount(0);
+    await expect(editor(page).getByRole("button", { name: "Duplicate as custom" })).toBeFocused();
   });
 
   /**

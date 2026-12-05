@@ -34,7 +34,11 @@
  *     `get` and both change subscriptions carry the shared snapshot.
  *     `onViewerChange` signals support for notifications and quake opacity.
  *     Gated like `servers:*`.
- *   - `view`: subscribes to the app zoom level set by the native View menu.
+ *   - `view`: subscribes to the app zoom level (`onZoomChanged`) and asks the
+ *     shell to step it (`change("in" | "out" | "reset")` → `view:zoom-change`,
+ *     gated and validated main-side; main keeps the step size and clamping).
+ *     Additive: an older shell lacks `change`, and the SPA narrows its presence
+ *     before rendering zoom buttons.
  *   - `web`: the web tile's native engine — create/destroy/park/bounds/
  *     visible/load/reload plus the parity invokers back/forward/find/
  *     stopFind/zoom/chords/devtools for the `web:*` channels, the per-host
@@ -165,6 +169,8 @@ contextBridge.exposeInMainWorld("runkitShell", {
       ipcRenderer.on("view:zoom-changed", listener);
       return () => ipcRenderer.removeListener("view:zoom-changed", listener);
     },
+    change: (step: "in" | "out" | "reset"): Promise<unknown> =>
+      ipcRenderer.invoke("view:zoom-change", step),
   },
   web: {
     // create: `identity` is the optional retention identity (see the group

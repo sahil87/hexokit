@@ -865,28 +865,28 @@ test.describe("Settings dialog", () => {
   });
 
   /**
-   * Proves: Font settings closes the overflow menu and reaches the palette entry's destination.
+   * Proves: the Terminal row's zoom-settings cog closes the overflow menu and reaches the palette entry's destination.
    *
    * Steps:
-   * 1. Open the terminal's More controls menu and click Font settings.
-   * 2. Verify the menu closes and the URL points to the terminal font row.
-   * 3. Close Settings, run the palette twin, and verify the same URL.
+   * 1. Open the terminal's More controls menu and click the Zoom settings cog.
+   * 2. Verify the menu closes and the URL points to the Zoom group.
+   * 3. Close Settings, run the Settings: Zoom palette entry, and verify the same URL.
    */
-  test("Font settings closes More controls and matches the palette destination", async ({ page }) => {
+  test("Zoom settings closes More controls and matches the palette destination", async ({ page }) => {
     const win = await resolveWindow(page, TMUX_SERVER, TEST_SESSION, "win-a");
     await page.goto(`/${TMUX_SERVER}/${win.windowId.slice(1)}`);
     const dialog = page.getByRole("dialog", { name: "Settings" });
     const menu = page.getByRole("menu", { name: "More controls" });
-    const address = serializeSettingsAddress(SETTINGS_PLACES.terminalFont);
+    const address = serializeSettingsAddress(SETTINGS_PLACES.zoom);
 
     await page.getByRole("button", { name: "More controls" }).click();
-    await menu.getByRole("button", { name: "Font settings" }).click();
+    await menu.getByRole("button", { name: "Zoom settings" }).click();
     await expect(menu).toHaveCount(0);
     await expect.poll(() => new URL(page.url()).searchParams.get(SETTINGS_SEARCH_KEY)).toBe(address);
 
     await dialog.getByRole("button", { name: "Close settings" }).click();
     await expect(dialog).toHaveCount(0);
-    await selectPaletteEntry(page, "Settings: Terminal font");
+    await selectPaletteEntry(page, "Settings: Zoom");
     await expect.poll(() => new URL(page.url()).searchParams.get(SETTINGS_SEARCH_KEY)).toBe(address);
   });
 

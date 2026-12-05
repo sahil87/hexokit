@@ -95,9 +95,17 @@ export function ScopeHeading({ label, hint }: { label: string; hint: string }) {
   );
 }
 
-export function SettingsTopic({ label, children }: { label: string; children: React.ReactNode }) {
+export function SettingsTopic({
+  label,
+  anchor,
+  children,
+}: {
+  label: string;
+  anchor?: SettingsAddress;
+  children: React.ReactNode;
+}) {
   return (
-    <section aria-label={label}>
+    <section aria-label={label} data-settings-anchor={anchor && settingsAnchorPath(anchor)}>
       <ScopeHeading label={label} hint="" />
       <div className="divide-y divide-border/40">{children}</div>
     </section>

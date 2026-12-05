@@ -1,8 +1,8 @@
 /**
  * Demo: a tab can carry its own agent preset. Its flyout card names the
  * effective preset and where it comes from (here the group's), the `Agent
- * preset…` row opens the same chooser a group has — `inherit` reads `uses
- * claude-codex (from group)` — picking a preset puts a marker on the tab row,
+ * preset…` row opens the same chooser a group has — `inherit` reads `→
+ * claude-codex · group` — picking a preset puts a marker on the tab row,
  * and `Tab: Clear Agent Preset` from the command palette removes it again.
  *
  * Runs only under `just demo tab-agent-preset` (playwright.demo.config.ts —
@@ -75,8 +75,8 @@ test.describe("tab-agent-preset demo", () => {
    *    load `/default/1` (open the drawer on mobile).
    * 2. Open the tab's card; assert the line reads `claude-codex · from group`;
    *    `beat()`.
-   * 3. Click `Agent preset…`; assert `inherit` reads `uses claude-codex (from
-   *    group)`; `beat()`.
+   * 3. Click `Agent preset…`; assert `inherit` reads `→ claude-codex ·
+   *    group`; `beat()`.
    * 4. Pick `codex-review`; assert the window route got it and the row shows
    *    the marker; `beat()`.
    * 5. Run `Tab: Clear Agent Preset` from the palette; assert the marker is
@@ -117,7 +117,7 @@ test.describe("tab-agent-preset demo", () => {
     await beat(page, 1_500);
     await card.getByTestId("row-flyout-agent-preset-action").click();
     const chooser = page.getByRole("radiogroup", { name: "Agent preset for main" });
-    await expect(chooser.getByText("uses claude-codex (from group)")).toBeVisible();
+    await expect(chooser.getByText("→ claude-codex · group")).toBeVisible();
     await beat(page, 1_800);
     await chooser.getByRole("radio", { name: /^codex-review/ }).click();
     await expect.poll(() => tabPreset).toBe("codex-review");

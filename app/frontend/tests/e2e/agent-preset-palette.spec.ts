@@ -27,8 +27,8 @@ import { mockStateSocket } from "./_state-socket-mock";
 const SERVER = "default";
 
 const PRESETS = [
-  { name: "claude", description: "All roles on Claude", source: "built-in" },
-  { name: "codex-review", description: "Only the review role on Codex", source: "built-in" },
+  { name: "claude", description: "All roles on Claude", source: "shipped" },
+  { name: "codex-review", description: "Only the review role on Codex", source: "shipped" },
 ];
 
 type Mock = {

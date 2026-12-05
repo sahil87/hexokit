@@ -114,4 +114,5 @@ export function SettingsSection({
 
 /** The small bordered button the preset controls share. */
 export const smallButtonClass = `px-2 py-1 border border-border rounded text-xs text-text-primary hover:border-accent disabled:opacity-40 disabled:hover:border-border ${INPUT_FOCUS}`;
+export const primaryButtonClass = `px-2 py-1 border border-accent rounded text-xs text-accent hover:bg-accent/10 disabled:opacity-40 ${INPUT_FOCUS}`;
 export const dangerButtonClass = `px-2 py-1 border border-signal-red rounded text-xs text-signal-red hover:bg-signal-red/10 disabled:opacity-40 ${INPUT_FOCUS}`;

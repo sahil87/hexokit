@@ -19,7 +19,7 @@ export const MSG_DESCRIPTION_REQUIRED = "Add a one-line description; it is shown
 export const nameTakenMessage = (name: string) => `A preset named ${name} already exists.`;
 
 /** The reason a name cannot be used, or "" when it can. `taken` is every listed
- *  preset name (shipped or yours). */
+ *  preset name (built-in, repo or custom). */
 export function presetNameError(name: string, taken: readonly string[]): string {
   if (name === "") return MSG_NAME_REQUIRED;
   if (name.length > PRESET_NAME_MAX || !PRESET_NAME_PATTERN.test(name)) return MSG_NAME_CHARS;

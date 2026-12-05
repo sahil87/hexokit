@@ -14,6 +14,8 @@ describe("settings address grammar", () => {
   it.each([
     ["general", SETTINGS_PLACES.general],
     ["appearance/theme", SETTINGS_PLACES.theme],
+    ["appearance/zoom", SETTINGS_PLACES.zoom],
+    ["appearance/terminal-font", SETTINGS_PLACES.terminalFont],
     ["agents/preset/night-shift", agentPresetAddress("night-shift")],
     ["agents/presets/new", SETTINGS_PLACES.newAgentPreset],
     ["shortcuts/quake-terminal", { tab: "shortcuts", section: "quake-terminal" }],

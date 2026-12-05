@@ -320,6 +320,17 @@ export function TerminalFontGlyph() {
   );
 }
 
+/** App zoom — lucide zoom-in (magnifier with a plus), the whole-window
+ *  counterpart of the `Aa` terminal-text glyph. */
+export function MagnifierPlusGlyph() {
+  return (
+    <ControlGlyph name="app-zoom">
+      <circle cx="11" cy="11" r="7" />
+      <path d="M21 21l-4.3-4.3M11 8v6M8 11h6" />
+    </ControlGlyph>
+  );
+}
+
 /** Layout chip face (260812-ab5v R9) — the ▦ preset-grid pictogram: a rounded
  *  frame quartered into a 2×2 tile grid ("the center is a layout of tiles").
  *  14-viewBox/1.5-stroke, the AutofitGlyph register (a tile-frame sibling). */

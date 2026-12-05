@@ -165,7 +165,7 @@ import {
   ViewsState,
   watchesHostLoad,
 } from "./views";
-import { DEFAULT_ZOOM_LEVEL, loadPrefs, prefChangeChannels, seedViewerPrefs, setPref, setZoomLevelPref } from "./prefs";
+import { DEFAULT_ZOOM_LEVEL, loadPrefs, parseZoomStep, prefChangeChannels, seedViewerPrefs, setPref, setZoomLevelPref, zoomChangeFor } from "./prefs";
 import {
   addWebView,
   adoptParkedWebView,
@@ -3200,6 +3200,16 @@ function registerIpcHandlers(): void {
     const next = setPref(userDataDir(), payload.key, payload.value);
     if (next === null) return { ok: false, error: "Invalid request" };
     for (const channel of prefChangeChannels([payload.key])) broadcastToHostViews(channel, next);
+    return { ok: true };
+  });
+
+  // view:zoom-change — the page asks for an app-zoom step; main keeps owning
+  // the step size, clamping, persistence and the `view:zoom-changed` broadcast.
+  ipcMain.handle("view:zoom-change", (event, step: unknown): IpcResult => {
+    if (!isHostsSender(event)) return { ok: false, error: "Not allowed" };
+    const parsed = parseZoomStep(step);
+    if (parsed === null) return { ok: false, error: "Invalid request" };
+    changeAppZoom(zoomChangeFor(parsed));
     return { ok: true };
   });
 

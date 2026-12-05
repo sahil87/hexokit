@@ -48,6 +48,7 @@ import {
   FixedWidthGlyph,
   AutofitGlyph,
   TerminalFontGlyph,
+  MagnifierPlusGlyph,
 } from "@/components/top-bar-icons";
 import { LayoutChip, LayoutMenuRows } from "@/components/layout-chip";
 import { QuakeLauncher, QuakeLauncherFocusCapture } from "@/components/quake-launcher";
@@ -59,6 +60,7 @@ import type { GuiQuality } from "@/lib/gui-posture";
 import { GuiToolbarMobileOverflow } from "@/components/gui-toolbar";
 import { deriveCrumbsCollapsed } from "@/lib/crumb-collapse";
 import { useKeybindings } from "@/hooks/use-keybindings";
+import { useAppZoom } from "@/hooks/use-app-zoom";
 import { useOccludes } from "@/hooks/use-occludes";
 import { formatCombo } from "@/lib/keybindings";
 import type { Layout, SurfaceKind, TemplateName } from "@/lib/surface-layout";
@@ -1156,6 +1158,18 @@ export function TopBar({
       menuGroup: "view",
       barRender: () => null,
       menuRender: () => <TerminalFontMenuRow />,
+    },
+    // App zoom — MENU-ONLY, directly under Terminal: the desktop shell's
+    // whole-window zoom as a live stepper, or a read-only chord hint where the
+    // page cannot set it (browser, older shell). Palette parity: `App zoom
+    // in/out`, `Reset app zoom` (shell with `view.change`).
+    {
+      id: "app-zoom",
+      modes: ["terminal", "board"],
+      menuOnly: true,
+      menuGroup: "view",
+      barRender: () => null,
+      menuRender: () => <AppZoomMenuRow />,
     },
     // Board-only autofit — stays IN-BAR (the one board L2 survivor; it is a
     // per-board working control, not a sticky device preference).
@@ -3136,41 +3150,118 @@ function FixedWidthMenuRow() {
   );
 }
 
-/** Terminal-font stepper row — inline `−` / value / `+` operating on the
- *  ChromeContext terminalFontSize (TERMINAL_FONT_BOUNDS-clamped); the
- *  control's only chrome rendering since the in-bar Aa popover form was
- *  deleted (260814-6b0j — reset lives in the palette + settings dialog). The
- *  `−` button is the row's first focusable element, so keyboard nav lands
- *  there. */
-function TerminalFontMenuRow() {
-  const { terminalFontSize } = useChromeState();
-  const { increaseTerminalFont, decreaseTerminalFont } = useChromeDispatch();
-  const { openSettings } = useSettingsDialog();
-  const atMin = terminalFontSize <= TERMINAL_FONT_BOUNDS.min;
-  const atMax = terminalFontSize >= TERMINAL_FONT_BOUNDS.max;
-  const stepClass = controlClass({ variant: "icon", glint: false, disabled: false });
+/** Shared geometry of the menu's two zoom rows: glyph · one-line label ·
+ *  trailing controls. The label never wraps (`whitespace-nowrap`) and the gap
+ *  tightens on coarse pointers so the 40px touch buttons still fit the menu. */
+const ZOOM_ROW_CLASS = "flex items-center gap-2 coarse:gap-1 px-2.5 py-1.5 text-xs text-text-secondary";
+const ZOOM_ROW_LABEL_CLASS = "flex-1 min-w-0 whitespace-nowrap";
+const ZOOM_ROW_VALUE_CLASS = "min-w-[4ch] text-center tabular-nums text-text-primary select-none";
+const ZOOM_GHOST_BUTTON_REST = "border-transparent text-text-secondary hover:text-text-primary hover:border-border";
+
+/** The row's keycap list for the read-only App zoom variants. */
+function ZoomKeycaps({ chords }: { chords: readonly string[] }) {
   return (
-    <div role="group" aria-label="Terminal font size" className="flex items-center gap-2 px-2.5 py-1.5 text-xs text-text-secondary">
-      <TerminalFontGlyph />
-      <span className="flex-1">Terminal font</span>
-      <button type="button" tabIndex={-1} onClick={decreaseTerminalFont} disabled={atMin} aria-label="Decrease terminal font" className={stepClass}>
-        −
-      </button>
-      <span className="min-w-[4ch] text-center tabular-nums text-text-primary select-none" aria-label={`Terminal font size ${terminalFontSize} pixels`}>
-        {terminalFontSize}px
-      </span>
-      <button type="button" tabIndex={-1} onClick={increaseTerminalFont} disabled={atMax} aria-label="Increase terminal font" className={stepClass}>
-        +
-      </button>
+    <>
+      {chords.map((chord) => (
+        <kbd key={chord} aria-hidden="true" className={MENU_ROW_KBD_CLASS}>
+          {chord}
+        </kbd>
+      ))}
+    </>
+  );
+}
+
+/** Icon-only ghost cog that closes the menu and opens Settings › Appearance ›
+ *  Zoom. `data-menuitem` makes the menu's click handler close the menu and puts
+ *  it in the keyboard roving order. */
+function ZoomSettingsButton() {
+  const { openSettings } = useSettingsDialog();
+  return (
+    <Tip label="Zoom settings">
       <button
         type="button"
         data-menuitem
         tabIndex={-1}
-        onClick={() => openSettings(SETTINGS_PLACES.terminalFont)}
-        className="ml-1 text-[11px] text-accent hover:underline"
+        aria-label="Zoom settings"
+        onClick={() => openSettings(SETTINGS_PLACES.zoom)}
+        className={controlClass({ variant: "icon", glint: false, rest: ZOOM_GHOST_BUTTON_REST })}
       >
-        Font settings
+        <GearIcon size={14} />
       </button>
+    </Tip>
+  );
+}
+
+/** Terminal-font stepper row — one line: `Aa` glyph, `Terminal`, inline
+ *  `−` / value / `+` operating on the ChromeContext terminalFontSize
+ *  (TERMINAL_FONT_BOUNDS-clamped), then the zoom-settings cog. The `−`/`+`
+ *  tooltips name the action and its effective chord (none on Win/Linux until
+ *  bound). Reset lives in the palette, the chord and Settings. */
+function TerminalFontMenuRow() {
+  const { terminalFontSize } = useChromeState();
+  const { increaseTerminalFont, decreaseTerminalFont } = useChromeDispatch();
+  const smallerChord = useActionChord("terminal-font-decrease");
+  const biggerChord = useActionChord("terminal-font-increase");
+  const atMin = terminalFontSize <= TERMINAL_FONT_BOUNDS.min;
+  const atMax = terminalFontSize >= TERMINAL_FONT_BOUNDS.max;
+  const stepClass = controlClass({ variant: "icon", glint: false, disabled: false });
+  return (
+    <div role="group" aria-label="Terminal font size" className={ZOOM_ROW_CLASS}>
+      <TerminalFontGlyph />
+      <span className={ZOOM_ROW_LABEL_CLASS}>Terminal</span>
+      <Tip label="Smaller terminal text" kbd={smallerChord}>
+        <button type="button" tabIndex={-1} onClick={decreaseTerminalFont} disabled={atMin} aria-label="Decrease terminal font" className={stepClass}>
+          −
+        </button>
+      </Tip>
+      <span className={ZOOM_ROW_VALUE_CLASS} aria-label={`Terminal font size ${terminalFontSize} pixels`}>
+        {terminalFontSize}px
+      </span>
+      <Tip label="Bigger terminal text" kbd={biggerChord}>
+        <button type="button" tabIndex={-1} onClick={increaseTerminalFont} disabled={atMax} aria-label="Increase terminal font" className={stepClass}>
+          +
+        </button>
+      </Tip>
+      <ZoomSettingsButton />
+    </div>
+  );
+}
+
+/** App-zoom row, directly under Terminal. With the desktop bridge it is a live
+ *  `−` / percent / `+` stepper over the shell's whole-window zoom; in a browser
+ *  or an older desktop app it is a read-only hint naming the native zoom chords
+ *  (a page cannot read or set the browser's zoom), with no dead buttons. */
+function AppZoomMenuRow() {
+  const zoom = useAppZoom();
+  if (zoom.mode !== "live") {
+    return (
+      <div role="group" aria-label="App zoom" className={`${ZOOM_ROW_CLASS} text-text-secondary/70`}>
+        <MagnifierPlusGlyph />
+        <span className={ZOOM_ROW_LABEL_CLASS}>App zoom</span>
+        {zoom.mode === "browser" && <span>browser</span>}
+        <ZoomKeycaps chords={[zoom.chords.in, zoom.chords.out]} />
+      </div>
+    );
+  }
+  const stepClass = controlClass({ variant: "icon", glint: false, disabled: false });
+  return (
+    <div role="group" aria-label="App zoom" className={ZOOM_ROW_CLASS}>
+      <MagnifierPlusGlyph />
+      <span className={ZOOM_ROW_LABEL_CLASS}>App zoom</span>
+      <Tip label="Zoom out" kbd={zoom.chords.out}>
+        <button type="button" tabIndex={-1} onClick={() => zoom.step("out")} disabled={zoom.atMin} aria-label="Zoom out" className={stepClass}>
+          −
+        </button>
+      </Tip>
+      <span className={ZOOM_ROW_VALUE_CLASS} aria-label={zoom.percent ? `App zoom ${zoom.percent}` : "App zoom"}>
+        {zoom.percent ?? "…"}
+      </span>
+      <Tip label="Zoom in" kbd={zoom.chords.in}>
+        <button type="button" tabIndex={-1} onClick={() => zoom.step("in")} disabled={zoom.atMax} aria-label="Zoom in" className={stepClass}>
+          +
+        </button>
+      </Tip>
+      <ZoomSettingsButton />
     </div>
   );
 }

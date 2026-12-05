@@ -425,6 +425,7 @@ export function AppLayout() {
  *  (which consume the settings-dialog context) can be built above the
  *  `PaletteActionsProvider` they feed. */
 function AppLayoutContent() {
+  const { increaseTerminalFont, decreaseTerminalFont, resetTerminalFont } = useChromeDispatch();
   const { preview, readPreview, dismissPreview } = useAnnouncements();
   const previewPlacement = useAnnouncementPreviewPlacement();
   useShellNotifications();
@@ -501,6 +502,11 @@ function AppLayoutContent() {
     // the seam navigates to the operator window's terminal route. The
     // layout-mounted quake terminal owns the fork, this only dispatches.
     "quake-terminal": () => requestQuakeTerminal({ action: "toggle" }),
+    // Terminal-text zoom works wherever terminals render (window routes and
+    // boards) and is a viewer preference, so the layout owns the chord.
+    "terminal-font-increase": increaseTerminalFont,
+    "terminal-font-decrease": decreaseTerminalFont,
+    "terminal-font-reset": resetTerminalFont,
   });
 
   // Zen hide seam (260820-o8cr R2): the zen flag crosses the root-layout
