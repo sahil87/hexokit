@@ -1,5 +1,6 @@
+import { notifyLocalStorageKey, subscribeLocalStorageKey } from "@/lib/local-storage-subscription";
 import { isShell } from "@/lib/shell";
-import { readCachedShellNotifications, writeCachedShellNotifications } from "@/lib/viewer-prefs-cache";
+import { readCachedShellNotifications, SHELL_NOTIFICATIONS_KEY, writeCachedShellNotifications } from "@/lib/viewer-prefs-cache";
 import { getViewerPrefsSnapshot } from "@/lib/viewer-prefs-store";
 
 export { SHELL_NOTIFICATIONS_KEY } from "@/lib/viewer-prefs-cache";
@@ -67,7 +68,14 @@ export function isShellNotificationsEnabled(): boolean {
   return readCachedShellNotifications();
 }
 
-export { writeCachedShellNotifications as setShellNotificationsEnabled };
+export function setShellNotificationsEnabled(on: boolean): void {
+  writeCachedShellNotifications(on);
+  notifyLocalStorageKey(SHELL_NOTIFICATIONS_KEY);
+}
+
+export function subscribeLocalShellNotifications(listener: () => void): () => void {
+  return subscribeLocalStorageKey(SHELL_NOTIFICATIONS_KEY, listener);
+}
 
 export function claimNotification(id: string, store: ClaimStore): boolean {
   const normalized = id.trim();

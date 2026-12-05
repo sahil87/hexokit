@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { ToastProvider } from "@/components/toast";
-import { setShellNotificationsEnabled, showShellNotification } from "@/lib/shell-notifications";
+import { setShellNotificationsEnabled, SHELL_NOTIFICATIONS_KEY, showShellNotification } from "@/lib/shell-notifications";
 import { usePushSubscription } from "./use-push-subscription";
 
 const getPushState = vi.fn();
@@ -59,20 +59,39 @@ describe("usePushSubscription", () => {
     setShell(false);
   });
 
-  it("derives shell state from the pref and enables without PushManager", async () => {
+  it("enables without PushManager and updates the palette in the same view", async () => {
     setShell(true);
     const { result } = renderHook(() => usePushSubscription(), { wrapper: Wrapper });
+    const { result: palette } = renderHook(() => usePushSubscription(), { wrapper: Wrapper });
 
     expect(result.current.state).toBe("default");
-    expect(result.current.actions[0]?.label).toBe("Notifications: Enable notifications");
+    expect(palette.current.actions[0]?.label).toBe("Notifications: Enable notifications");
     await act(async () => {
       await result.current.enable();
     });
 
     expect(result.current.state).toBe("subscribed");
+    expect(palette.current.actions.map(({ label }) => label)).toEqual([
+      "Notifications: Enabled ✓",
+      "Notifications: Send test notification",
+    ]);
     expect(localStorage.getItem("hexokit-shell-notifications")).toBe("on");
     expect(enablePushSubscription).not.toHaveBeenCalled();
     expect(screen.getByRole("alert")).toHaveTextContent("Notifications enabled");
+  });
+
+  it("updates an already-open shell consumer after a same-origin storage event", () => {
+    setShell(true);
+    const { result } = renderHook(() => usePushSubscription(), { wrapper: Wrapper });
+    expect(result.current.state).toBe("default");
+
+    localStorage.setItem(SHELL_NOTIFICATIONS_KEY, "on");
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", {
+        key: SHELL_NOTIFICATIONS_KEY, newValue: "on", storageArea: localStorage,
+      }));
+    });
+    expect(result.current.state).toBe("subscribed");
   });
 
   it("sends the shell test directly through Notification", async () => {

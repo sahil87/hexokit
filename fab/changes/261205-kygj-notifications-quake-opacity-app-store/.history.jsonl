@@ -9,3 +9,15 @@
 {"cmd":"fab-continue","event":"command","ts":"2026-12-05T08:12:01Z"}
 {"action":"end","cli":"codex","duration_s":1794,"effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-sol","run":"93b958ae","rung":"pane","stage":"apply","state":"done","ts":"2026-12-05T08:39:43Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-05T08:40:12Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"restart","model":"gpt-6.2-astra","run":"469f0e23","rung":"pane","stage":"review","ts":"2026-12-05T08:42:02Z"}
+{"cmd":"fab-continue","event":"command","ts":"2026-12-05T08:42:57Z"}
+{"action":"end","cli":"codex","duration_s":785,"effort":"xhigh","event":"dispatch","kind":"restart","model":"gpt-6.2-astra","run":"469f0e23","rung":"pane","stage":"review","state":"done","ts":"2026-12-05T08:55:07Z"}
+{"event":"review","result":"failed","ts":"2026-12-05T08:55:54Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-05T08:55:54Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"continuation","model":"gpt-6.2-sol","run":"358b881d","rung":"pane","stage":"apply","ts":"2026-12-05T08:55:56Z"}
+{"action":"end","cli":"codex","duration_s":664,"effort":"xhigh","event":"dispatch","kind":"continuation","model":"gpt-6.2-sol","run":"358b881d","rung":"pane","stage":"apply","state":"done","ts":"2026-12-05T09:07:00Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-05T09:07:25Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"continuation","model":"gpt-6.2-astra","run":"c552e7d8","rung":"pane","stage":"review","ts":"2026-12-05T09:07:27Z"}
+{"action":"end","cli":"codex","duration_s":134,"effort":"xhigh","event":"dispatch","kind":"continuation","model":"gpt-6.2-astra","run":"c552e7d8","rung":"pane","stage":"review","state":"done","ts":"2026-12-05T09:09:41Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-05T09:10:16Z"}
+{"event":"review","result":"passed","ts":"2026-12-05T09:10:16Z"}

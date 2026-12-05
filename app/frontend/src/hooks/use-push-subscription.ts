@@ -11,6 +11,7 @@ import { isShell, setShellViewerPref } from "@/lib/shell";
 import {
   isShellNotificationsEnabled,
   setShellNotificationsEnabled,
+  subscribeLocalShellNotifications,
 } from "@/lib/shell-notifications";
 import { getViewerPrefsSnapshot, useViewerPrefs } from "@/lib/viewer-prefs-store";
 
@@ -37,12 +38,13 @@ export function usePushSubscription(): {
   const appWide = shell && viewer.sharesNotificationsAndOpacity;
   const state = appWide ? (isShellNotificationsEnabled() ? "subscribed" : "default") : localState;
 
-  // Resolve the initial state once on mount (without prompting the user). The
-  // underlying getPushState() is timeout-guarded, so this never hangs.
   useEffect(() => {
     if (shell) {
-      setState(isShellNotificationsEnabled() ? "subscribed" : "default");
-      return;
+      if (appWide) return;
+      const refresh = () => setState(isShellNotificationsEnabled() ? "subscribed" : "default");
+      const unsubscribe = subscribeLocalShellNotifications(refresh);
+      refresh();
+      return unsubscribe;
     }
     let cancelled = false;
     getPushState().then((s) => {
@@ -51,7 +53,7 @@ export function usePushSubscription(): {
     return () => {
       cancelled = true;
     };
-  }, [shell]);
+  }, [shell, appWide]);
 
   const enable = useCallback(async () => {
     if (shell) {
@@ -68,7 +70,6 @@ export function usePushSubscription(): {
         addToast("Could not save the notification preference — storage is blocked", "error");
         return;
       }
-      setState("subscribed");
       addToast("Notifications enabled", "info");
       return;
     }
