@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,13 +33,14 @@ stage_metrics:
     apply: {started_at: "2026-12-05T20:23:57Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-05T20:39:40Z"}
     review: {started_at: "2026-12-05T20:39:40Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-05T20:48:54Z"}
     hydrate: {started_at: "2026-12-05T20:48:54Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T20:54:29Z"}
-    ship: {started_at: "2026-12-05T20:54:29Z", driver: fab-fff, iterations: 1}
-prs: []
+    ship: {started_at: "2026-12-05T20:54:29Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T20:57:02Z"}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1292
 base_branch: main
 true_impact:
-    added: 2463
-    deleted: 8
-    net: 2455
+    added: 2552
+    deleted: 53
+    net: 2499
     excluding:
         added: 1730
         deleted: 3
@@ -48,10 +49,10 @@ true_impact:
         added: 956
         deleted: 0
         net: 956
-    computed_at: "2026-12-05T20:54:29Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-05T20:57:02Z"
+    computed_at_stage: ship
 change_type_source: explicit
 summary: Documents the rk MCP HTTP client, host selection, tool listings and calls, and their transport and output contracts.
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-05T20:54:29Z
+last_updated: 2026-12-05T20:57:02Z
