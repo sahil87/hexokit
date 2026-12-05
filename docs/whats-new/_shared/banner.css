@@ -28,7 +28,7 @@ body {
   margin: 0;
   color: var(--bn-fg);
   background: var(--bn-bg);
-  font: 14px / 1.5 system-ui, sans-serif;
+  font: 13px / 1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
   overflow-wrap: anywhere;
 }
 
