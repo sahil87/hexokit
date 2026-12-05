@@ -868,6 +868,27 @@ test.describe("Settings dialog — Agents tab", () => {
   });
 
   /**
+   * Proves: a failed gig request keeps its error in the host-marked Presets
+   * box with the gig config directory, while Dispatch remains available.
+   *
+   * Steps:
+   * 1. Return HTTP 502 for the gig list, stub fab, and open the Agents tab.
+   * 2. Check the alert, config directory and scope on the Presets box.
+   * 3. Check that the Dispatch mode row still renders.
+   */
+  test("a gig list failure stays inside the host-marked Presets box", async ({ page }) => {
+    await page.route("**/api/gig/presets", (route) => route.fulfill({ status: 502, body: "gig unavailable" }));
+    await stubFabConfig(page);
+    await openAgentsTab(page);
+
+    const presets = page.getByRole("region", { name: "Presets" });
+    await expect(presets.getByRole("alert")).toBeVisible();
+    await expect(presets.getByText("~/.config/gig/")).toBeVisible();
+    await expect(presets.locator("..")).toHaveAttribute("data-setting-scope", "host");
+    await expect(page.getByTestId("fab-row-dispatch.mode")).toBeVisible();
+  });
+
+  /**
    * Proves: with fab missing the Dispatch section shows fab's not-installed
    * line while the gig sections still render and work.
    *

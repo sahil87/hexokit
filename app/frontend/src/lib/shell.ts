@@ -15,7 +15,7 @@
 
 import { getHealth } from "@/api/client";
 import { parseStripPrefs, type StripPrefs } from "./shell-strip";
-import { parseAppViewerSnapshot, type AppViewerSnapshot, type ViewerPrefs, type ViewerPrefKey, type ViewerPrefValue } from "./viewer-prefs";
+import { parseViewerPrefs, type ViewerPrefs, type ViewerPrefKey, type ViewerPrefValue } from "./viewer-prefs";
 import { daemonLoopbackOrigin, type WebNativeMode } from "./web-url";
 
 export interface RunkitShell {
@@ -728,29 +728,38 @@ function bridgeGroup(name: string): Record<string, unknown> | null {
   return Object.fromEntries(Object.entries(group));
 }
 
-/** Subscribe through a group's `on…` member; the disposer is ALWAYS callable. */
-function subscribe(
+/** Register a bridge listener and report whether it returned a usable disposer. */
+function trySubscribe(
   groupName: string,
   member: string,
   listener: (payload: unknown) => void,
-): () => void {
+): (() => void) | null {
   const group = bridgeGroup(groupName);
   const on = group?.[member];
-  if (typeof on !== "function") return () => {};
+  if (typeof on !== "function") return null;
   let dispose: unknown;
   try {
     dispose = on(listener);
   } catch {
-    return () => {};
+    return null;
   }
+  if (typeof dispose !== "function") return null;
   return () => {
-    if (typeof dispose !== "function") return;
     try {
       dispose();
     } catch {
       // A failed teardown leaves nothing the page can act on.
     }
   };
+}
+
+/** Shared bridge subscribers can always call the returned disposer. */
+function subscribe(
+  groupName: string,
+  member: string,
+  listener: (payload: unknown) => void,
+): () => void {
+  return trySubscribe(groupName, member, listener) ?? (() => {});
 }
 
 /** True when the shell pushes `servers:changed` (the strip then skips its
@@ -816,6 +825,21 @@ export async function getShellStripPrefs(): Promise<StripPrefs | null> {
   return parseStripPrefs(await getAppPrefs());
 }
 
+export async function getShellZoomLevel(): Promise<number | undefined> {
+  const prefs = await getAppPrefs();
+  if (typeof prefs !== "object" || prefs === null || !("view" in prefs)) return;
+  const view = prefs.view;
+  if (typeof view !== "object" || view === null || !("zoomLevel" in view)) return;
+  const level = view.zoomLevel;
+  if (typeof level === "number" && Number.isFinite(level)) return level;
+}
+
+export function onShellZoomChange(handler: (level: number) => void): (() => void) | null {
+  return trySubscribe("view", "onZoomChanged", (level) => {
+    if (typeof level === "number" && Number.isFinite(level)) handler(level);
+  });
+}
+
 async function writeAppPref(key: string, value: unknown): Promise<boolean> {
   const set = bridgeGroup("prefs")?.set;
   if (typeof set !== "function") return false;
@@ -830,8 +854,8 @@ export function setShellPref(key: "strip.effect" | "strip.motion", value: string
   return writeAppPref(key, value);
 }
 
-export async function getShellAppViewerSnapshot(): Promise<AppViewerSnapshot | null> {
-  return parseAppViewerSnapshot(await getAppPrefs());
+export async function getShellViewerPrefs(): Promise<ViewerPrefs | null> {
+  return parseViewerPrefs(await getAppPrefs());
 }
 
 export function setShellViewerPref<K extends ViewerPrefKey>(key: K, value: ViewerPrefValue<K>): Promise<boolean> {
@@ -854,9 +878,9 @@ export async function seedShellViewerPrefs(entries: ViewerPrefs): Promise<boolea
   }
 }
 
-export function onShellAppViewerChange(handler: (prefs: AppViewerSnapshot) => void): () => void {
+export function onShellViewerPrefsChange(handler: (prefs: ViewerPrefs) => void): () => void {
   return subscribe("prefs", "onChange", (payload) => {
-    const prefs = parseAppViewerSnapshot(payload);
+    const prefs = parseViewerPrefs(payload);
     if (prefs) handler(prefs);
   });
 }

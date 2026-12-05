@@ -312,7 +312,7 @@ describe("ChromeProvider desktop viewer preferences", () => {
     return {
       set, seed,
       reply: (prefs: object) => act(async () => reply({ ok: true, prefs })),
-      push: (viewer: object, zoomLevel?: number) => act(() => push({ viewer, view: { zoomLevel } })),
+      push: (viewer: object) => act(() => push({ viewer })),
       broadcast: (viewer: object) => push({ viewer }),
     };
   }
@@ -423,18 +423,6 @@ describe("ChromeProvider desktop viewer preferences", () => {
     click("commit drag");
     expect(app.set).toHaveBeenLastCalledWith("viewer.sidebarWidth", 280);
     await act(async () => app.broadcast({ sidebarOpen: false, sidebarWidth: 280 }));
-  });
-
-  it("keeps a dismissed sidebar closed during a View-menu zoom broadcast", async () => {
-    const app = shell();
-    const viewer = { sidebarOpen: true, sidebarWidth: 235 };
-    render(<ChromeProvider><SidebarConsumer /></ChromeProvider>);
-    await app.reply({ viewer, view: { zoomLevel: 0 } });
-    click("dismiss");
-    app.push(viewer, 0.5);
-    expect(screen.getByTestId("sidebar")).toHaveTextContent("closed 235");
-    app.push({ ...viewer, sidebarWidth: 240 }, 0.5);
-    expect(screen.getByTestId("sidebar")).toHaveTextContent("open 240");
   });
 
   it("keeps localStorage persistence when an older shell lacks the viewer block", async () => {

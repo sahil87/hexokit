@@ -89,11 +89,15 @@ describe("SettingsAgentsPanel — layout", () => {
     expect(getFabConfig).toHaveBeenCalledTimes(2);
   });
 
-  it("surfaces a gig load failure inline", async () => {
+  it("shows a gig load failure in the host-marked Presets box", async () => {
     vi.mocked(getGigPresets).mockRejectedValue(new Error("Request failed: 502"));
     vi.mocked(getFabConfig).mockResolvedValue(fabDoc());
     render(<SettingsAgentsPanel address={SETTINGS_PLACES.agents} onOpenAddress={() => {}} />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("Request failed: 502");
+    const presets = await screen.findByRole("region", { name: "Presets" });
+    expect(within(presets).getByRole("alert")).toHaveTextContent("Request failed: 502");
+    expect(within(presets).getByText("~/.config/gig/")).toBeInTheDocument();
+    const box = presets.closest<HTMLElement>("[data-setting-scope]")!;
+    expect(within(box).getByRole("img", { name: "Stored on this host (this host)" })).toBeInTheDocument();
   });
 
   it("shows gig's warnings on load and replaces them with a write's own", async () => {

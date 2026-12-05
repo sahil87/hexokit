@@ -51,7 +51,12 @@ Shortcuts MUST retain its section layout. Rebindable and macro rows MUST carry l
 
 #### R6 — All settings and live zoom
 
-Each editable registry row MUST carry the host mark. A searchable Kept elsewhere group MUST show read-only sidebar open and width values, their scope and where to change them. The group MUST show overall zoom in the shell and display its live percentage from the app prefs snapshot. Desktop zoom changes MUST broadcast the saved snapshot. The View menu owns zoom writes.
+Each editable registry row MUST carry the host mark. A searchable Kept elsewhere group MUST show read-only sidebar open and width values, their scope and where to change them. The group MUST show overall zoom in the shell. The View menu owns zoom writes; a page can never write zoom.
+
+Live zoom is a capability, and mixed versions MUST behave like the older side:
+
+- **R6a — dedicated event.** The desktop app MUST tell pages about a zoom change through a dedicated event that carries only the zoom level, exposed by the preload bridge as a subscription. It MUST NOT send a `prefs:changed` viewer snapshot for a zoom change: pages built before this change treat every viewer snapshot as a preference edit (a dismissed sidebar drawer reopens), so a host still serving an older page MUST see exactly what it saw on the previous desktop app.
+- **R6b — capability-gated number.** The page MUST show the percentage only when the desktop app offers that subscription. It reads the starting level from the prefs snapshot and follows the event afterwards. On a desktop app without the subscription (it may still return `view.zoomLevel` in its snapshot but never announces changes) the line MUST show where zoom is changed and no number, never a value that can go stale.
 
 - **GIVEN** All settings open on a compatible desktop shell
 - **WHEN** the viewer changes Overall zoom with a View-menu accelerator
@@ -90,9 +95,9 @@ Verification MUST cover scope wording, scope representation, panel assignments, 
 ### Phase 2 — Panel implementation
 
 - [x] T003 Group curated rows and render storage keys in `app/frontend/src/components/settings-dialog.tsx`, `app/frontend/src/components/settings-strip-prefs.tsx`, `app/frontend/src/components/settings-openai-mcp.tsx`, `app/frontend/src/components/settings-autostart-row.tsx`, `app/frontend/src/components/settings-host-color.tsx` and `app/frontend/src/lib/shell-notifications.ts`, with colocated tests. <!-- R3 -->
-- [x] T004 Mark the existing boxes and show their paths in `app/frontend/src/components/settings-agents-panel.tsx`, `app/frontend/src/components/settings-agents-shared.tsx` and `app/frontend/src/components/settings-agent-presets.tsx`, with colocated tests. <!-- R4 -->
+- [x] T004 Mark the existing boxes and show their paths in `app/frontend/src/components/settings-agents-panel.tsx`, `app/frontend/src/components/settings-agents-shared.tsx` and `app/frontend/src/components/settings-agent-presets.tsx`, with colocated tests. <!-- R4 --> <!-- rework (cycle 1): a failed GET /api/gig/presets (e.g. 502) must render its error inside the host-marked Presets box, like the uninstalled-gig state (settings-agents-panel.tsx:621) -->
 - [x] T005 Mark shortcuts and macros and simplify the footer in `app/frontend/src/components/settings-shortcuts-panel.tsx`, with colocated tests. <!-- R5 -->
-- [x] T006 Mark registry rows and add live read-only values in `app/frontend/src/components/settings-all-panel.tsx`; carry zoom through `app/frontend/src/lib/viewer-prefs.ts`, `app/frontend/src/lib/viewer-prefs-store.ts`, `app/frontend/src/lib/shell.ts` and `app/desktop/src/main.ts`, with colocated tests. <!-- R6 -->
+- [x] T006 Mark registry rows and add live read-only values in `app/frontend/src/components/settings-all-panel.tsx`; carry zoom through `app/frontend/src/lib/viewer-prefs.ts`, `app/frontend/src/lib/viewer-prefs-store.ts`, `app/frontend/src/lib/shell.ts` and `app/desktop/src/main.ts`, with colocated tests. <!-- R6 --> <!-- rework (cycle 1, revised R6): deliver zoom through a dedicated subscribe-only event (R6a) instead of a prefs:changed snapshot; gate the percentage on that capability (R6b) --> <!-- rework (cycle 2): if subscribing to the zoom event fails, the hook must fall back to the no-number line instead of showing an initial value that can go stale (use-shell-zoom-level.ts:15, shell.ts:833) -->
 
 ### Phase 3 — Integration and evidence
 
@@ -102,49 +107,49 @@ Verification MUST cover scope wording, scope representation, panel assignments, 
 
 ### Functional Completeness
 
-- [ ] A-001 R1: One scope vocabulary and one accessible mark component are used across all panels.
-- [ ] A-002 R2: The scope strip reflects the current surface, host and app capabilities.
-- [ ] A-003 R3: General and Appearance are grouped by topic with the assigned storage marks and key lines.
-- [ ] A-004 R4: All three Agents boxes identify host storage and show the appropriate paths.
-- [ ] A-005 R5: Shortcuts distinguishes per-host viewer overrides, host tmux keys and shell accelerators.
-- [ ] A-006 R6: All settings retains editable registry rows and exposes three applicable read-only live values.
-- [ ] A-007 R7: Browser desktop, browser mobile and shell changes have comparable before and after recordings and documented verification.
+- [x] A-001 R1: One scope vocabulary and one accessible mark component are used across all panels.
+- [x] A-002 R2: The scope strip reflects the current surface, host and app capabilities.
+- [x] A-003 R3: General and Appearance are grouped by topic with the assigned storage marks and key lines.
+- [x] A-004 R4: All three Agents boxes identify host storage and show the appropriate paths. <!-- Review: The HTTP 502 probe saw the alert inside the host-marked Presets box. The box displays ~/.config/gig/. -->
+- [x] A-005 R5: Shortcuts distinguishes per-host viewer overrides, host tmux keys and shell accelerators.
+- [x] A-006 R6: All settings retains editable registry rows and exposes the read-only sidebar values and, in the desktop app, overall zoom; the zoom percentage appears only when the desktop app offers live zoom updates and never goes stale. <!-- Review: The original throwing-registration fixture kept “View menu” visible without a percentage before and after the stored zoom changed to level 0.5. The 808bc793 shell showed the same fallback. With a working subscription, the current shell updated the row from 100% to 110%. See .fab-dispatch/5n1y/review-cycle2-registration.log, review-cycle2-mixed.log and review-cycle2-matched.log. -->
+- [x] A-007 R7: Browser desktop, browser mobile and shell changes have comparable before and after recordings and documented verification. <!-- Review: Verified all six recordings. The recorded base e935b96b and the review merge base 808bc793 have identical application sources. -->
 
 ### Behavioral Correctness
 
-- [ ] A-008 R2: Keyboard toggling dims nonmatching rows without disabling controls, persists across tabs and resets on dialog close.
-- [ ] A-009 R3: Settings continue to write to their existing stores and anchors resolve by their existing IDs.
-- [ ] A-010 R6: Search filters both registry and read-only rows, and the live zoom update uses the saved desktop snapshot.
+- [x] A-008 R2: Keyboard toggling dims nonmatching rows without disabling controls, persists across tabs and resets on dialog close.
+- [x] A-009 R3: Settings continue to write to their existing stores and anchors resolve by their existing IDs. <!-- Review: Existing store writes and deep links passed the initial review. The 375px mixed-version probe now keeps Navigation dismissed during View-menu zoom. -->
+- [x] A-010 R6: Search filters both registry and read-only rows, and zoom changes reach the page through the dedicated zoom event, not a viewer preference snapshot. <!-- Review: Search passed in the browser Settings suite. The current Electron pairing updated the open zoom row from 100% to 110% through view:zoom-changed. A component test also verified that a late initial reply cannot overwrite a newer event. -->
 
 ### Removal Verification
 
-- [ ] A-011 R5: The shortcuts storage footer is gone and reset all remains available.
+- [x] A-011 R5: The shortcuts storage footer is gone and reset all remains available.
 
 ### Scenario Coverage
 
-- [ ] A-012 R7: Playwright exercises narrow browser layout and scope spotlight, and shell evidence exercises the View menu update.
+- [x] A-012 R7: Playwright exercises narrow browser layout and scope spotlight, and shell evidence exercises the View menu update.
 
 ### Edge Cases & Error Handling
 
-- [ ] A-013 R1: A host without an accent retains a neutral mark and an accessible name.
-- [ ] A-014 R2: A shell without compatible preference capabilities hides the app cell and retains local fallback.
-- [ ] A-015 R4: Missing gig or fab leaves the relevant box marked as host scope.
+- [x] A-013 R1: A host without an accent retains a neutral mark and an accessible name.
+- [x] A-014 R2: A shell without compatible preference capabilities hides the app cell and retains local fallback.
+- [x] A-015 R4: Missing gig or fab leaves the relevant box marked as host scope. <!-- Review: Missing tools retain host rails. A failed gig request now uses the same marked Presets box. -->
 
 ### Code Quality
 
-- [ ] A-016: Settings pieces use readable functions and the existing component and store patterns.
-- [ ] A-017: Shared scope behavior is composed across the existing row types without per-panel copies.
-- [ ] A-018: Preference payloads are narrowed at the data boundary.
-- [ ] A-019: Writes follow the existing durable owner, and zoom updates arrive as events.
-- [ ] A-020: Semantic scope names and bounded display constants are used consistently.
-- [ ] A-021: Settings remains the existing overlay addressed through its existing route search parameter.
-- [ ] A-022: New comments explain constraints and tests describe user-visible behavior.
-- [ ] A-023: The UI change has colocated tests, Playwright coverage and repository demo recordings.
+- [x] A-016: Settings pieces use readable functions and the existing component and store patterns.
+- [x] A-017: Shared scope behavior is composed across the existing row types without per-panel copies.
+- [x] A-018: Preference payloads are narrowed at the data boundary.
+- [x] A-019: Writes follow the existing durable owner, zoom updates arrive as events, and a page built before this change behaves on the new desktop app exactly as on the previous one. <!-- Review: Zoom publishes a numeric level after the main process saves it. The bridge exposes a subscription and its disposer, and the preference writer still rejects view.zoomLevel. The 808bc793 page in the new shell kept its dismissed drawer closed. The app-zoom Electron test also confirmed that zoom emits zero viewer preference snapshots. -->
+- [x] A-020: Semantic scope names and bounded display constants are used consistently.
+- [x] A-021: Settings remains the existing overlay addressed through its existing route search parameter.
+- [x] A-022: New comments explain constraints and tests describe user-visible behavior.
+- [x] A-023: The UI change has colocated tests, Playwright coverage and repository demo recordings. <!-- Review: Cycle 2 passed just check and all 6,800 frontend tests, including the throwing-listener and missing-disposer cases. Six Playwright checks passed across the registration fault, both mixed-version pairings, both matched-version controls and the gig HTTP 502 response. The previous review also passed 378 desktop unit tests, 63 browser Settings tests and seven desktop zoom and viewer preference tests. -->
 
 ## Notes
 
 - General includes the real daemon and connector rows and uses the current service name for Daemon autostart. Agents retains the three existing boxes. A missing gig install displays its instruction in a single host-marked Presets box. Dispatch uses the returned fab system path, shortening standard home prefixes. These are the UI adaptations specified in the intake.
-- All settings retains its editable registry list and uses a searchable Kept elsewhere group for the sidebar and shell zoom. The sidebar lines show the current viewer state. Older shells without a readable zoom snapshot show Unavailable. This follows the intake's agreed list layout in place of the study's table.
+- All settings retains its editable registry list and uses a searchable Kept elsewhere group for the sidebar and shell zoom. The sidebar lines show the current viewer state. Shells without a zoom subscription show where to change zoom. This follows the intake's agreed list layout in place of the study's table.
 - During hydrate, record the dialog-local spotlight as the user-approved Constitution V exception in `run-kit/ui/dialogs-and-state`.
 - The Control primitive and control gallery were outside the changed surface.
 
@@ -167,7 +172,7 @@ Verification MUST cover scope wording, scope representation, panel assignments, 
 
 `just demo settings-scope --before e935b96be780f067df4ea586f290f9b5f24b84a0` passed both web viewport projects and the private-Xvfb Electron project on both revisions. The recordings show the host and browser marks, the spotlight across tabs, the app and Only here labels, and the live zoom change from 100% to 110%. The browser recording uses the mobile viewport of 375×812 and the desktop viewport of 1280×800. Electron was recorded at 1280×800.
 
-| Surface | Before | After |
+| Surface | Before (base e935b96b) | After (apply rework, cycle 1) |
 |---|---|---|
 | Browser desktop | `.demo/settings-scope-before-desktop.webm` | `.demo/settings-scope-after-desktop.webm` |
 | Browser mobile | `.demo/settings-scope-before-mobile.webm` | `.demo/settings-scope-after-mobile.webm` |
@@ -176,6 +181,30 @@ Verification MUST cover scope wording, scope representation, panel assignments, 
 ```sh
 gh pr edit --attach .demo/settings-scope-before-desktop.webm --attach .demo/settings-scope-before-mobile.webm --attach .demo/settings-scope-before-shell.webm --attach .demo/settings-scope-after-desktop.webm --attach .demo/settings-scope-after-mobile.webm --attach .demo/settings-scope-after-shell.webm
 ```
+
+
+### Apply rework, cycle 1
+
+- The desktop app publishes saved zoom changes through `view:zoom-changed`. The preload exposes the subscription as `view.onZoomChanged`. All settings reads the initial level only on shells that expose the subscription and gives a newer event precedence over the initial reply. The viewer preference store again handles only viewer preferences.
+- A failed gig presets request renders its alert in the host-marked Presets box with `~/.config/gig/`. The duplicate scope and footer assertions were removed from the Shortcuts keycap-platform test.
+- `just check` and `just lint` passed.
+- `VITEST_MAX_WORKERS=3 just test-frontend` passed all 6,798 tests, including the older-shell fallback, live zoom update and initial-read race.
+- `CI=true RK_E2E_WORKERS=2 just test-e2e settings-dialog.spec.ts settings-agents.spec.ts` passed all 63 tests, including the gig 502 scenario.
+- `just test-desktop-unit` passed all 378 tests. `just test-desktop-e2e app-zoom.spec.ts viewer-prefs.spec.ts --repeat-each=2` passed all 14 checks, including both runs of the dismissed-drawer regression. The desktop rig used the local `libXtst.so.6` via `LD_LIBRARY_PATH`.
+- Re-recorded all six videos with `just demo settings-scope --before e935b96be780f067df4ea586f290f9b5f24b84a0`. Both browser projects and the Electron project passed against both revisions. The revised Electron recording confirms the View menu updates the open Settings line from 100% to 110%. The refreshed files use the paths and attachment command above.
+
+
+### Apply rework, cycle 2
+
+- The zoom bridge returns a disposer after successful registration. The hook starts the initial read after receiving that disposer and can publish any zoom event received during registration. Failed registration leaves the View menu guidance visible without a percentage. The shared helper still gives its other callers a callable fallback disposer.
+- Added two Settings unit cases that reproduced the failure before the fix. A throwing registration exposed 100% from the snapshot, and a registration that emitted a level without returning a disposer exposed 110%. The expected failures are in `.fab-dispatch/5n1y/rework-cycle2-red.log`.
+- `just check` passed. `VITEST_MAX_WORKERS=3 just test-frontend` passed all 6,800 tests on the standalone retry after the first verification run was interrupted.
+- `just test-desktop-unit` passed all 378 tests. The final `just test-desktop-e2e app-zoom.spec.ts viewer-prefs.spec.ts` run passed all seven tests, including the dismissed-drawer regression. The repeated run also passed 14 tests. The desktop rig used the local `libXtst.so.6` via `LD_LIBRARY_PATH`.
+- The cycle 1 recordings cover the successful registration workflow and remain the evidence for that workflow.
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant.
 
 ## Assumptions
 

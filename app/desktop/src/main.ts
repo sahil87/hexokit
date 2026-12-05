@@ -1646,10 +1646,8 @@ function reapplyGuestBoundsAfterZoom(): void {
 function changeAppZoom(change: number | "reset"): void {
   const requested = change === "reset" ? DEFAULT_ZOOM_LEVEL : appZoomLevel + change;
   const previous = appZoomLevel;
-  let prefs: ReturnType<typeof setZoomLevelPref>;
   try {
-    prefs = setZoomLevelPref(userDataDir(), requested);
-    appZoomLevel = prefs.view.zoomLevel;
+    appZoomLevel = setZoomLevelPref(userDataDir(), requested).view.zoomLevel;
   } catch (error) {
     console.error("could not save desktop zoom", error);
     return;
@@ -1662,7 +1660,7 @@ function changeAppZoom(change: number | "reset"): void {
     if (!win.isDestroyed()) win.webContents.setZoomLevel(appZoomLevel);
   }
   reapplyGuestBoundsAfterZoom();
-  if (appZoomLevel !== previous) broadcastToHostViews("prefs:changed", prefs);
+  if (appZoomLevel !== previous) broadcastToHostViews("view:zoom-changed", appZoomLevel);
 }
 
 /**

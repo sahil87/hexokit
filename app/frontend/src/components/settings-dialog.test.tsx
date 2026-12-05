@@ -1081,28 +1081,104 @@ describe("SettingsDialog", () => {
       expect(screen.queryByText(/No settings match/)).toBeNull();
     });
 
-    it("updates the shell zoom line in place on a prefs broadcast", async () => {
-      let broadcast: (payload: unknown) => void = () => {};
-      const set = vi.fn();
+    it("shows where to change zoom on an older shell that returns a snapshot without live updates", async () => {
+      window.runkitShell = {
+        version: "test",
+        platform: "linux",
+        prefs: {
+          get: async () => ({ ok: true, prefs: { viewer: {}, view: { zoomLevel: 0.5 } } }),
+          set: vi.fn(),
+        },
+      };
+      renderDialog(makeInstanceName(), "all");
+      const elsewhere = within(screen.getByRole("region", { name: "Kept elsewhere" }));
+      await elsewhere.findByText("viewer.sidebarOpen");
+      expect(elsewhere.getByText("Overall zoom")).toBeInTheDocument();
+      expect(elsewhere.getByText("View menu")).toBeInTheDocument();
+      expect(elsewhere.queryByText(/%/)).not.toBeInTheDocument();
+    });
+
+    it.each([
+      {
+        outcome: "throws",
+        register: () => { throw new Error("Zoom listener registration failed"); },
+      },
+      {
+        outcome: "returns without a disposer",
+        register: (listener: (level: number) => void) => { listener(0.5); },
+      },
+    ])("shows the View menu without a percentage when zoom registration $outcome", async ({ register }) => {
+      const onZoomChanged = vi.fn(register);
       window.runkitShell = {
         version: "test",
         platform: "linux",
         prefs: {
           get: async () => ({ ok: true, prefs: { viewer: {}, view: { zoomLevel: 0 } } }),
-          onChange: (listener: typeof broadcast) => { broadcast = listener; return () => {}; },
-          set,
+          set: vi.fn(),
         },
+        view: { onZoomChanged },
       };
       renderDialog(makeInstanceName(), "all");
+      const elsewhere = within(screen.getByRole("region", { name: "Kept elsewhere" }));
+      await elsewhere.findByText("viewer.sidebarOpen");
+      expect(onZoomChanged).toHaveBeenCalledOnce();
+      expect(elsewhere.getByText("Overall zoom")).toBeInTheDocument();
+      expect(elsewhere.getByText("View menu")).toBeInTheDocument();
+      expect(elsewhere.queryByText(/%/)).not.toBeInTheDocument();
+    });
+
+    it("reads the starting shell zoom and follows the dedicated event", async () => {
+      let zoomChanged: (level: unknown) => void = () => {};
+      let prefsChanged: (prefs: unknown) => void = () => {};
+      const set = vi.fn();
+      const unsubscribe = vi.fn();
+      window.runkitShell = {
+        version: "test",
+        platform: "linux",
+        prefs: {
+          get: async () => ({ ok: true, prefs: { viewer: {}, view: { zoomLevel: 0 } } }),
+          onChange: (listener: typeof prefsChanged) => { prefsChanged = listener; return () => {}; },
+          set,
+        },
+        view: {
+          onZoomChanged: (listener: typeof zoomChanged) => { zoomChanged = listener; return unsubscribe; },
+        },
+      };
+      const { unmount } = renderDialog(makeInstanceName(), "all");
       const elsewhere = within(screen.getByRole("region", { name: "Kept elsewhere" }));
       expect(await elsewhere.findByText("100%")).toBeInTheDocument();
       expect(elsewhere.getByText("Overall zoom").closest("[data-setting-scope]"))
         .toHaveAttribute("data-setting-scope", "app");
       expect(elsewhere.getAllByText("Stored in")).toHaveLength(3);
-      act(() => broadcast({ viewer: {}, view: { zoomLevel: 0.5 } }));
+      act(() => prefsChanged({ viewer: {}, view: { zoomLevel: 1 } }));
+      act(() => zoomChanged("0.5"));
+      expect(elsewhere.getByText("100%")).toBeInTheDocument();
+      act(() => zoomChanged(0.5));
       expect(elsewhere.getByText("110%")).toBeInTheDocument();
       expect(elsewhere.getByText("View menu")).toBeInTheDocument();
       expect(set).not.toHaveBeenCalled();
+      unmount();
+      expect(unsubscribe).toHaveBeenCalledOnce();
+    });
+
+    it("keeps a live zoom update that arrives during the initial snapshot read", async () => {
+      let zoomChanged: (level: number) => void = () => {};
+      let reply: (snapshot: unknown) => void = () => {};
+      const pending = new Promise((resolve) => { reply = resolve; });
+      window.runkitShell = {
+        version: "test",
+        platform: "linux",
+        prefs: { get: () => pending, set: vi.fn() },
+        view: {
+          onZoomChanged: (listener: typeof zoomChanged) => { zoomChanged = listener; return () => {}; },
+        },
+      };
+      renderDialog(makeInstanceName(), "all");
+      const elsewhere = within(screen.getByRole("region", { name: "Kept elsewhere" }));
+      expect(elsewhere.queryByText(/%/)).not.toBeInTheDocument();
+      act(() => zoomChanged(0.5));
+      await act(async () => reply({ ok: true, prefs: { viewer: {}, view: { zoomLevel: 0 } } }));
+      expect(elsewhere.getByText("110%")).toBeInTheDocument();
     });
 
     it("search filters rows over key/description/category and hides emptied headers", async () => {

@@ -2,7 +2,7 @@ import { ScopeRow, useSettingsScope } from "@/components/settings-scope-mark";
 import { scopeInfo, type ScopeContext, type SettingScope } from "@/lib/settings-scope";
 import { useChromeState } from "@/contexts/chrome-context";
 import { useViewerPrefs } from "@/lib/viewer-prefs-store";
-import { zoomPercentage } from "@/lib/viewer-prefs";
+import { useShellZoomLevel } from "@/hooks/use-shell-zoom-level";
 import { SIDEBAR_OPEN_STORAGE_KEY, SIDEBAR_WIDTH_STORAGE_KEY } from "@/lib/viewer-prefs-cache";
 import { registrySettingAddress, settingsAnchorPath } from "@/lib/settings-address";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -41,6 +41,7 @@ import { GuiWMPicker } from "@/components/gui-wm-picker";
 /** The fixed config-root path — displayable as a constant because Phase 1
  *  pinned the root (`~/.config/hexokit/`); no API resolves it. */
 const CONFIG_YAML_PATH = "~/.config/hexokit/config.yaml";
+const CHROMIUM_ZOOM_BASE = 1.2;
 
 function titleCase(s: string): string {
   return s.length === 0 ? s : s.charAt(0).toUpperCase() + s.slice(1);
@@ -401,7 +402,7 @@ function ConfigYamlFooter() {
 
 type ReadOnlySetting = {
   label: string;
-  value: string;
+  value?: string;
   key: string;
   scope: SettingScope;
   changedFrom: string;
@@ -410,7 +411,8 @@ type ReadOnlySetting = {
 function useReadOnlySettings(): ReadOnlySetting[] {
   const { surface } = useSettingsScope();
   const { sidebarOpen, sidebarWidth } = useChromeState();
-  const { confirmed, zoomLevel } = useViewerPrefs();
+  const { confirmed } = useViewerPrefs();
+  const zoomLevel = useShellZoomLevel();
   const scope: SettingScope = confirmed !== null ? "app" : "local";
   const entries: ReadOnlySetting[] = [
     {
@@ -431,7 +433,7 @@ function useReadOnlySettings(): ReadOnlySetting[] {
   if (surface === "shell") {
     entries.unshift({
       label: "Overall zoom",
-      value: zoomLevel === undefined ? "Unavailable" : `${zoomPercentage(zoomLevel)}%`,
+      value: zoomLevel === undefined ? undefined : `${Math.round(100 * CHROMIUM_ZOOM_BASE ** zoomLevel)}%`,
       key: "view.zoomLevel",
       scope: "app",
       changedFrom: "View menu",
@@ -448,7 +450,7 @@ function KeptElsewhere({ entries, context }: { entries: ReadOnlySetting[]; conte
       <div className="divide-y divide-border/40">
         {entries.map((entry) => (
           <PreferenceRow key={entry.key} label={entry.label} scope={entry.scope} meta={entry.key}>
-            <div className="text-xs text-text-primary">{entry.value}</div>
+            {entry.value && <div className="text-xs text-text-primary">{entry.value}</div>}
             <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-2 text-[10px] text-text-secondary">
               <dt>Stored in</dt>
               <dd>{scopeInfo(entry.scope, context).name}</dd>
@@ -477,7 +479,7 @@ export function SettingsAllPanel({ registry, initialQuery }: { registry: Setting
   const context = useSettingsScope();
   const keptElsewhere = useReadOnlySettings().filter((entry) =>
     [entry.label, entry.value, entry.key, entry.changedFrom, scopeInfo(entry.scope, context).name, "Kept elsewhere"]
-      .some((field) => field.toLowerCase().includes(q)),
+      .some((field) => field?.toLowerCase().includes(q)),
   );
 
   const groups = useMemo(() => {

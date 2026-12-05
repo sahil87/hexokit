@@ -618,18 +618,15 @@ function GigSections({
   address: SettingsAddress;
   onOpenAddress: OpenSettings;
 }) {
-  if (gig.status === "error") {
-    return (
-      <p role="alert" className="text-xs text-signal-red">
-        {gig.message}
-      </p>
-    );
-  }
-  if (!gig.doc.installed) {
+  if (gig.status === "error" || !gig.doc.installed) {
     return (
       <SettingsSection title="Presets" job="Manage this host's agent presets." storagePath={GIG_CONFIG_PATH}
         testId="presets-section">
-        <p data-testid="gig-not-installed" className="text-xs text-text-secondary">{GIG_NOT_INSTALLED_MESSAGE}</p>
+        {gig.status === "error" ? (
+          <p role="alert" className="text-xs text-signal-red">{gig.message}</p>
+        ) : (
+          <p data-testid="gig-not-installed" className="text-xs text-text-secondary">{GIG_NOT_INSTALLED_MESSAGE}</p>
+        )}
       </SettingsSection>
     );
   }

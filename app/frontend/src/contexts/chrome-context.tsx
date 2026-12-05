@@ -192,7 +192,7 @@ export function ChromeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const dismissSidebar = useCallback(() => {
-    // A viewer preference broadcast supersedes a transient dismissal in this view.
+    // An app broadcast supersedes a transient dismissal in this view.
     setDismissedAt(getViewerPrefsSnapshot().broadcastCount);
     writeBrowserViewerPref(() => {
       writeCachedViewerValue(SIDEBAR_OPEN_STORAGE_KEY, false);

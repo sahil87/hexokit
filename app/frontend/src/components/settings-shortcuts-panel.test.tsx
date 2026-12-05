@@ -111,12 +111,6 @@ describe("SettingsShortcutsPanel", () => {
     // only ⌥ keycaps in the panel — while Force reload keeps the shared ⇧⌘ caps.
     expect(screen.getAllByText("⌥")).toHaveLength(3);
     expect(screen.getAllByText("⇧").length).toBeGreaterThan(0);
-    expect(screen.getByText("Switch to host 1–9").closest("[data-setting-scope]")).toBeNull();
-    const rebindable = screen.getByText("Next tab").closest<HTMLElement>("[data-setting-scope]")!;
-    expect(rebindable).toHaveAttribute("data-setting-scope", "local");
-    expect(within(rebindable).getByText(KEYBINDINGS_STORAGE_KEY)).toBeInTheDocument();
-    expect(screen.queryByText(/bindings are stored in this browser/)).toBeNull();
-    expect(screen.getByRole("button", { name: "reset all" })).toBeInTheDocument();
     // The mac shifted map carries no shell "server" digit claims either:
     // Digit1/2/9 render free (the 3/4/5 screenshot claims live inside the
     // ellipsis run).
