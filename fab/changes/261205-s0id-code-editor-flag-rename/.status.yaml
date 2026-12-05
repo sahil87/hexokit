@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,13 +33,14 @@ stage_metrics:
     apply: {started_at: "2026-12-05T18:49:39Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-05T18:56:14Z"}
     review: {started_at: "2026-12-05T18:56:14Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-05T18:58:05Z"}
     hydrate: {started_at: "2026-12-05T18:58:05Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T19:04:26Z"}
-    ship: {started_at: "2026-12-05T19:04:26Z", driver: fab-fff, iterations: 1}
-prs: []
+    ship: {started_at: "2026-12-05T19:04:26Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T19:06:54Z"}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1289
 base_branch: main
 true_impact:
-    added: 718
-    deleted: 226
-    net: 492
+    added: 801
+    deleted: 293
+    net: 508
     excluding:
         added: 350
         deleted: 177
@@ -48,9 +49,9 @@ true_impact:
         added: 191
         deleted: 61
         net: 130
-    computed_at: "2026-12-05T19:04:26Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-05T19:06:54Z"
+    computed_at_stage: ship
 summary: Use editor selection in rk code and MCP, keep the hidden hosts listing alias, and align resolution diagnostics across stderr and JSON.
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-05T19:04:26Z
+last_updated: 2026-12-05T19:06:54Z
