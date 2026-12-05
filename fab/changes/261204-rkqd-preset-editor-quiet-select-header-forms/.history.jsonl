@@ -19,3 +19,6 @@
 {"action":"end","cli":"codex","duration_s":604,"effort":"xhigh","event":"dispatch","kind":"continuation","model":"gpt-6.2-astra","run":"73761ea8","rung":"pane","stage":"review","state":"done","ts":"2026-12-05T03:16:21Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-05T03:16:38Z"}
 {"event":"review","result":"passed","ts":"2026-12-05T03:16:38Z"}
+{"action":"start","event":"dispatch","kind":"reuse","run":"217eccd7","rung":"pane","stage":"hydrate","ts":"2026-12-05T03:17:28Z"}
+{"action":"end","duration_s":318,"event":"dispatch","kind":"reuse","run":"217eccd7","rung":"pane","stage":"hydrate","state":"done","ts":"2026-12-05T03:22:46Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-05T03:23:07Z"}
