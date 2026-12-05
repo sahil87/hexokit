@@ -1,5 +1,5 @@
 ---
-description: "Keyboard shortcuts: tiers, the e.code rule, defaults, restrictions, macros, overrides, claimed keys, Shortcuts tab. Palette registration and search, switch-wait controls, Settings addresses and in-context twins, tab/group/workspace agent presets, recovery, server lifecycle and color, operator requests, window identity, Fit to Viewers, session sorting, cron, web zoom and tabs, Help topics, tile pop-out, GUI actions, Code follow/reload, Tab Marker/Reopen, and Easter eggs."
+description: "Keyboard shortcuts: tiers, the e.code rule, defaults, restrictions, macros, overrides, claimed keys, Shortcuts tab. Palette registration and search, switch-wait controls, Settings addresses and in-context twins, tab/group/workspace agent presets, recovery, server lifecycle and color, operator requests, window identity, Fit to Viewers, session sorting, cron, web zoom and tabs, Help topics, What's new, tile pop-out, GUI actions, Code follow/reload, Tab Marker/Reopen, and Easter eggs."
 type: memory
 ---
 # run-kit UI — Keyboard & Palette
@@ -301,6 +301,17 @@ The Strip appearance entry uses the same desktop-shell prefs capability as the p
 **Settings preset-section palette actions** come from `buildPresetSettingsActions` (`lib/palette/agent-presets-settings.ts`) while gig can list presets. **Settings: Agent presets** focuses the list. **Settings: New agent preset…** opens `agents/presets/new` and focuses the name input. **Settings: Edit agent preset…** uses a single-select `subList` over the machine preset list to open the chosen named editor. **Duplicate**, **Rename** and **Delete** use the same picker and open the chosen address with a matching one-shot intent, which the editor consumes to show its form or confirm. Rename and Delete list user-owned presets. Writes run through the form or confirm. (3n73)
 
 ### Command Palette Actions
+
+**Announcements** are layout-global via `buildAnnouncementActions` in `lib/palette/announcements.ts`.
+
+| Action | ID | Availability |
+|---|---|---|
+| `Help: What's new` | `whats-new` | Always. Opens the reader and fetches the list on demand. |
+| `Announcements: Dismiss` | `announcement-dismiss` | While the preview is visible. |
+| `Announcements: Older post` | `announcement-older` | While the reader has an older item. |
+| `Announcements: Newer post` | `announcement-newer` | While the reader has a newer item. |
+
+[Announcement selection and reader](/run-kit/announcements.md#preview-and-reader)
 
 **Tmux server-switch palette entries** (`serverActions`, `app.tsx`): one `Workspace: Switch to {name}` action per tmux server — **unquoted** name, ids `switch-server-{name}`, the current server suffixed ` (current)` and a no-op when selected. Selecting an entry resolves a landing window for the target server via the shared pure `resolveServerLandingWindow` (`lib/last-window-per-server.ts` — the remembered `hexokit-last-window:{server}` window, validated against the live snapshot and accepted optimistically when that server's stream has not attached, else the `deriveEffectiveSessionOrder`-based derived pick) and pushes `/$server/$window`, falling back to bare `/$server` (the session-tiles overview) when nothing resolves. The quoted `Host: Switch to "<name>"` variant below is a different operation — a desktop-shell whole-instance URL swap, not an SPA navigation — and performs no landing-window resolution. Full contract: [routes-and-shell](/run-kit/ui/routes-and-shell.md) § URL as Resumable Bookmark. (260818-54lp-restore-window-on-server-switch)
 
