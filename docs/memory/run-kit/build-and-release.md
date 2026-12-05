@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Version management (VERSION file + ldflags), build pipeline (Vite dist copied into embed.FS), release flow & CI/CD (GitHub Releases, desktop packages as dependent jobs), Homebrew distribution via prebuilt binaries — including the install_formula unlink→install→link→cleanup ordering and which rk path is live in each upgrade phase."
+description: "Version management (VERSION file + ldflags), release-only telemetry URL, build pipeline (Vite dist copied into embed.FS), release flow & CI/CD (GitHub Releases, desktop packages as dependent jobs), Homebrew distribution via prebuilt binaries — including the install_formula unlink→install→link→cleanup ordering and which rk path is live in each upgrade phase."
 ---
 # Build & Release
 
@@ -42,6 +42,8 @@ Output: `dist/rk` — single static binary with embedded frontend assets, the co
 **`release` job** steps: checkout → setup Go (from `go.mod`) → setup Node 20 + pnpm → install frontend deps → build frontend → copy dist to backend → build and package the code-bridge extension with the release version → copy the VSIX + `VERSION` sidecar into `app/backend/build/codebridge/` → cross-compile 4 targets → create GitHub Release with tarballs → update Homebrew tap. The PR CI workflow (`.github/workflows/ci.yml`) carries a `Code bridge (tsc + node --test)` job (`pnpm install --frozen-lockfile`, `npx tsc --noEmit`, `pnpm test` in `app/code-bridge/`) wired into the ci-gate's required-jobs list (`needs: [backend, frontend, e2e, code-bridge]`).
 
 Cross-compile targets: `darwin/arm64`, `darwin/amd64`, `linux/arm64`, `linux/amd64`. Each target built with `CGO_ENABLED=0` and ldflags. Output: `rk-{os}-{arch}.tar.gz` tarballs uploaded to GitHub Release via `softprops/action-gh-release`.
+
+The `release` job in `.github/workflows/release.yml` stamps `-X main.telemetryURL=https://telemetry.hexokit.com/v1/ping` into each released backend binary. Local `go build`, `just dev`, and `scripts/build.sh` leave the URL empty, including source builds that stamp a numeric version. A release URL supplies the destination. Eligibility also depends on the notice gate and the local preference. [Anonymous usage telemetry](/run-kit/telemetry.md#requirement-delivery-eligibility)
 
 **Job-level `tag`/`version` outputs**: the `release` job promotes its `Extract version from tag` step (`id: version`) outputs to job outputs — `tag: ${{ steps.version.outputs.tag }}`, `version: ${{ steps.version.outputs.version }}`. That step already resolves both trigger paths (tag-push via `${GITHUB_REF#refs/tags/}`, workflow_dispatch via `steps.create_tag.outputs.tag` — the tag `scripts/release.sh` just created), so downstream jobs get the authoritative tag/version regardless of how the run started.
 

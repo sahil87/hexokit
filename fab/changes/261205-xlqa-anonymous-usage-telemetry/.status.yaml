@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,23 +32,25 @@ stage_metrics:
     intake: {started_at: "2026-12-05T06:06:34Z", driver: fab-draft, iterations: 1, completed_at: "2026-12-05T07:35:15Z"}
     apply: {started_at: "2026-12-05T12:16:30Z", driver: fab-fff, iterations: 12, completed_at: "2026-12-05T12:20:25Z"}
     review: {started_at: "2026-12-05T12:20:25Z", driver: fab-fff, iterations: 12, completed_at: "2026-12-05T12:22:47Z"}
-    hydrate: {started_at: "2026-12-05T12:22:47Z", driver: fab-fff, iterations: 1}
+    hydrate: {started_at: "2026-12-05T12:22:47Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T12:29:41Z"}
+    ship: {started_at: "2026-12-05T12:29:41Z", driver: fab-fff, iterations: 1}
 prs: []
 true_impact:
-    added: 4132
-    deleted: 169
-    net: 3963
+    added: 4382
+    deleted: 170
+    net: 4212
     excluding:
-        added: 3796
+        added: 4017
         deleted: 159
-        net: 3637
+        net: 3858
     tests:
-        added: 1990
+        added: 2178
         deleted: 12
-        net: 1978
-    computed_at: "2026-12-05T12:20:25Z"
-    computed_at_stage: apply
+        net: 2166
+    computed_at: "2026-12-05T12:29:41Z"
+    computed_at_stage: hydrate
 change_type_source: explicit
+summary: Adds anonymous HexoKit usage telemetry with a closed notice gate, durable daily reservations, local opt-out, and status
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-05T12:22:47Z
+last_updated: 2026-12-05T12:29:41Z
