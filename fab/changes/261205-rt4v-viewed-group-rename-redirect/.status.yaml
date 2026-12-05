@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,13 +33,14 @@ stage_metrics:
     apply: {started_at: "2026-12-05T12:16:05Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-05T12:25:02Z"}
     review: {started_at: "2026-12-05T12:25:02Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-05T12:27:07Z"}
     hydrate: {started_at: "2026-12-05T12:27:07Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T12:33:37Z"}
-    ship: {started_at: "2026-12-05T12:33:37Z", driver: fab-fff, iterations: 1}
-prs: []
+    ship: {started_at: "2026-12-05T12:33:37Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T12:40:38Z"}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1272
 base_branch: main
 true_impact:
-    added: 918
-    deleted: 232
-    net: 686
+    added: 951
+    deleted: 243
+    net: 708
     excluding:
         added: 485
         deleted: 232
@@ -48,9 +49,9 @@ true_impact:
         added: 199
         deleted: 154
         net: 45
-    computed_at: "2026-12-05T12:33:38Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-05T12:40:38Z"
+    computed_at_stage: ship
 summary: Keep the viewed tab stable during group renames and refresh snapshots on tmux session rename events
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-05T12:33:38Z
+last_updated: 2026-12-05T12:40:38Z
