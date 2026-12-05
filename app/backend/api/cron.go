@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -58,6 +59,7 @@ type cronScheduleJSON struct {
 	Max      string `json:"max,omitempty"`
 	Expr     string `json:"expr,omitempty"`
 	CatchUp  string `json:"catchUp,omitempty"`
+	At       int64  `json:"at,omitempty"` // a one-shot's fire time, unix seconds
 }
 
 type cronWakeOnJSON struct {
@@ -97,6 +99,7 @@ func cronEntryToJSON(e cron.Entry, d cron.DerivedEntry, now time.Time) cronEntry
 			Max:      cronDur(e.Schedule.Max),
 			Expr:     e.Schedule.Expr,
 			CatchUp:  e.Schedule.CatchUp,
+			At:       e.Schedule.At,
 		},
 		Target: cronTargetJSON{
 			Kind:    e.Target.Kind,
@@ -145,7 +148,9 @@ func cronLogDiagnostics(server string, diags []cron.Diagnostic) {
 const maxCronDeliveries = 50
 
 // cronDeliveryJSON is the wire shape for one delivery-log line, with `name`
-// joined from the current entries (empty when the entry was since deleted).
+// joined from the current entries; for a since-deleted entry it falls back to
+// the name the line itself carries (a one-shot's lines do — the tick removes
+// the entry after its fire) and is otherwise empty.
 type cronDeliveryJSON struct {
 	TS      int64  `json:"ts"`
 	Entry   string `json:"entry"`
@@ -153,6 +158,8 @@ type cronDeliveryJSON struct {
 	Target  string `json:"target"`
 	Reason  string `json:"reason"`
 	Outcome string `json:"outcome"`
+	// Late is how many seconds past its time a one-shot's line was written.
+	Late int64 `json:"late,omitempty"`
 	// Run is the operator-loop run id behind a transcribed outcome; RunLog is
 	// that run's log file and Transcript the provider transcript, each only
 	// while the run record still exists (records are pruned to the newest 50).
@@ -202,13 +209,18 @@ func cronDeliveriesToJSON(log []cron.LogLine, entries []cron.Entry, runs func(ru
 	out := make([]cronDeliveryJSON, 0, min(len(log), maxCronDeliveries))
 	for i := len(log) - 1; i >= 0 && len(out) < maxCronDeliveries; i-- {
 		l := log[i]
+		name, live := names[l.Entry]
+		if !live {
+			name = l.Name
+		}
 		d := cronDeliveryJSON{
 			TS:      l.TS,
 			Entry:   l.Entry,
-			Name:    names[l.Entry],
+			Name:    name,
 			Target:  l.Target,
 			Reason:  l.Reason,
 			Outcome: l.Outcome,
+			Late:    l.Late,
 			Run:     l.Run,
 		}
 		if l.Run != "" && runs != nil {
@@ -272,7 +284,9 @@ func (s *Server) handleCronList(w http.ResponseWriter, r *http.Request) {
 }
 
 // cronScheduleBody is the schedule field shape of the create and edit bodies:
-// kind plus its parameters, durations as Go strings ("60s", "30m").
+// kind plus its parameters, durations as Go strings ("60s", "30m"). A one-shot
+// (kind once) names its time with exactly one of `at` (unix seconds) or `in`
+// (a duration from now, resolved here so a browser's clock never sets it).
 type cronScheduleBody struct {
 	Kind     string `json:"kind"`
 	Interval string `json:"interval"`
@@ -280,6 +294,11 @@ type cronScheduleBody struct {
 	Max      string `json:"max"`
 	Expr     string `json:"expr"`
 	CatchUp  string `json:"catchUp"`
+	// Raw messages carry key presence apart from the value: a body that sends
+	// both keys, or either on a kind that takes neither, is rejected even
+	// when a value is zero, empty or null.
+	At json.RawMessage `json:"at"`
+	In json.RawMessage `json:"in"`
 }
 
 // cronCreateBody is the POST /api/cron/create body — the `rk cron add` schema
@@ -302,9 +321,15 @@ type cronCreateBody struct {
 }
 
 // parseCronSchedule converts a body schedule into the schema shape, parsing
-// the duration strings; a bad duration is the caller's 400.
-func parseCronSchedule(b cronScheduleBody) (cron.Schedule, error) {
+// the duration strings and fixing a one-shot's time against now; a bad
+// duration or one-shot time is the caller's 400.
+func parseCronSchedule(b cronScheduleBody, now time.Time) (cron.Schedule, error) {
 	sched := cron.Schedule{Kind: b.Kind, Expr: b.Expr, CatchUp: b.CatchUp}
+	at, err := parseCronOnceTime(b, now)
+	if err != nil {
+		return cron.Schedule{}, err
+	}
+	sched.At = at
 	for _, dur := range []struct {
 		dst *cron.Duration
 		raw string
@@ -325,6 +350,52 @@ func parseCronSchedule(b cronScheduleBody) (cron.Schedule, error) {
 	return sched, nil
 }
 
+// parseCronOnceTime resolves a one-shot body's fire time: exactly one of `at`
+// and `in`, and the result must be in the future. Any other kind must carry
+// neither (zero, nil).
+func parseCronOnceTime(b cronScheduleBody, now time.Time) (int64, error) {
+	hasAt, hasIn := len(b.At) > 0, len(b.In) > 0
+	if b.Kind != cron.ScheduleOnce {
+		if hasAt || hasIn {
+			return 0, fmt.Errorf("at and in only apply to kind %s, got kind %q", cron.ScheduleOnce, b.Kind)
+		}
+		return 0, nil
+	}
+	switch {
+	case hasAt && hasIn:
+		return 0, fmt.Errorf("a once schedule takes at or in, not both")
+	case hasIn:
+		var in string
+		if isJSONNull(b.In) || json.Unmarshal(b.In, &in) != nil {
+			return 0, fmt.Errorf("in must be a duration string like \"20m\"")
+		}
+		d, err := time.ParseDuration(in)
+		if err != nil {
+			return 0, fmt.Errorf("bad duration %q: %w", in, err)
+		}
+		if d <= 0 {
+			return 0, fmt.Errorf("in must be a positive duration, got %s", in)
+		}
+		return now.Add(d).Unix(), nil
+	case hasAt:
+		var at int64
+		if isJSONNull(b.At) || json.Unmarshal(b.At, &at) != nil {
+			return 0, fmt.Errorf("at must be a whole number of unix seconds")
+		}
+		if err := cron.ValidateOnceTime(at, now); err != nil {
+			return 0, err
+		}
+		return at, nil
+	}
+	return 0, fmt.Errorf("a once schedule needs at (unix seconds) or in (a duration)")
+}
+
+// isJSONNull reports whether a raw JSON value is the literal null — a key
+// that is present but carries no value.
+func isJSONNull(raw json.RawMessage) bool {
+	return bytes.Equal(bytes.TrimSpace(raw), []byte("null"))
+}
+
 // handleCronCreate serves POST /api/cron/create: validate + persist via
 // cron.Add (validation failure ⇒ 400 with the underlying error text), then
 // wake the SSE hub and return the created entry (assigned id included) at 201.
@@ -335,7 +406,7 @@ func (s *Server) handleCronCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sched, err := parseCronSchedule(body.Schedule)
+	sched, err := parseCronSchedule(body.Schedule, s.now())
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -599,7 +670,7 @@ func (s *Server) handleCronEdit(w http.ResponseWriter, r *http.Request) {
 	}
 	var sched *cron.Schedule
 	if body.Schedule != nil {
-		parsed, err := parseCronSchedule(*body.Schedule)
+		parsed, err := parseCronSchedule(*body.Schedule, s.now())
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return

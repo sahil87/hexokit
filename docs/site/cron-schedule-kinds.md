@@ -1,14 +1,14 @@
-# Cron Schedule Kinds — Four Ways a Clock Can Wake an Agent
+# Cron Schedule Kinds — Five Ways a Clock Can Wake an Agent
 
 > [← Back to the README](https://github.com/sahil87/hexokit/blob/main/README.md)
 
-An interactive explainer for `rk cron`: the three schedule kinds (`every`, `cron`, `backoff`) and the `wake_on` edge trigger, each as an animated timeline you can play, restart, and change the rules of — plus the `deliver` policy that decides what happens when the agent is busy at fire time. Companion to the [cron spec](https://github.com/sahil87/hexokit/blob/main/docs/specs/cron.md).
+An interactive explainer for `rk cron`: the four schedule kinds (`every`, `cron`, `once`, `backoff`) and the `wake_on` edge trigger, each as an animated timeline you can play, restart, and change the rules of — plus the `deliver` policy that decides what happens when the agent is busy at fire time. Companion to the [cron spec](https://github.com/sahil87/hexokit/blob/main/docs/specs/cron.md).
 
 <div class="rk-cron-clocks not-content"><div class="wrap">
   <header>
     <div class="eyebrow">HexoKit · rk cron</div>
-    <div class="title" role="heading" aria-level="2">Four ways a clock can wake an agent</div>
-    <p>An <code>rk cron</code> entry is a small intent file: <em>what</em> text to deliver, <em>which</em> pane to deliver it to, and <em>when</em>. The “when” comes in three schedule kinds plus one optional edge trigger, and a <code>deliver</code> policy on the entry says what to do if the agent is busy at that moment — send anyway, hold until idle, or skip the fire. A ticker polls every 30 seconds and asks a pure function, “given the entries, the delivery log and the panes’ agent states on disk right now, what is due?” Nothing is remembered in memory, so a restart never loses the clock.</p>
+    <div class="title" role="heading" aria-level="2">Five ways a clock can wake an agent</div>
+    <p>An <code>rk cron</code> entry is a small intent file: <em>what</em> text to deliver, <em>which</em> pane to deliver it to, and <em>when</em>. The “when” comes in four schedule kinds plus one optional edge trigger, and a <code>deliver</code> policy on the entry says what to do if the agent is busy at that moment — send anyway, hold until idle, or skip the fire. A ticker polls every 30 seconds and asks a pure function, “given the entries, the delivery log and the panes’ agent states on disk right now, what is due?” Nothing is remembered in memory, so a restart never loses the clock.</p>
     <div class="legend">
       <span><i class="dot" style="background:var(--sched)"></i> schedule fire</span>
       <span><i class="dot" style="background:var(--wake)"></i> wake fire</span>
@@ -74,6 +74,35 @@ An interactive explainer for `rk cron`: the three schedule kinds (`every`, `cron
       </div>
     </div>
   </section>
+  <!-- ===================== ONCE ===================== -->
+  <section class="panel" id="p-once">
+    <div class="panel-head">
+      <h2>once <small>one-shot timer</small></h2>
+      <div class="add">rk cron add "re-check the deploy" --in 20m</div>
+    </div>
+    <div class="panel-body">
+      <div class="stage">
+        <canvas id="c-once" height="218" aria-label="Timeline of a one-shot timer set for minute 20, with the agent's state strip and the entry's life in the entry file"></canvas>
+        <div class="controls">
+          <button class="primary" data-act="play">Play</button>
+          <button data-act="restart">Restart</button>
+          <button data-toggle="outage" aria-pressed="false">Daemon down 15–28 min</button>
+          <button data-toggle="busy" aria-pressed="false">Agent busy 18–26 min</button>
+          <div class="readout" data-readout></div>
+        </div>
+      </div>
+      <div class="rule">
+        <p>A timer that fires one time. <code>--in 20m</code> is turned into an absolute time when the entry is added, so a daemon restart does not move it. <code>--at</code> takes an RFC 3339 time instead. The entry fires once its time has passed, and it is then <strong>removed from the entry file</strong>. The delivery log keeps the record.</p>
+        <h3>What to notice</h3>
+        <ul>
+          <li>A one-shot is never skipped. If the daemon was down when the time passed, it fires late on the first poll after the daemon is back, and the log line records how late it was. A <code>cron</code> occurrence in the same spot is logged <code>missed</code>.</li>
+          <li>The default <code>deliver</code> policy is <code>when-idle</code>. If the agent is busy when the time comes, the fire is held until the agent is idle. This hold has no 2-hour limit.</li>
+          <li>With <code>skip-if-busy</code>, a busy agent means the timer is dropped and logged <code>skipped-busy</code>. The entry is still removed.</li>
+          <li>A muted one-shot stays in the entry file. It fires when unmuted, if its time has passed.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
   <!-- ===================== BACKOFF ===================== -->
   <section class="panel" id="p-backoff">
     <div class="panel-head">
@@ -106,7 +135,7 @@ An interactive explainer for `rk cron`: the three schedule kinds (`every`, `cron
   <!-- ===================== WAKE ===================== -->
   <section class="panel" id="p-wake">
     <div class="panel-head">
-      <h2>wake_on <small>edge trigger, OR’d onto any schedule</small></h2>
+      <h2>wake_on <small>edge trigger, OR’d onto any repeating schedule</small></h2>
       <div class="add">wake_on: { event: agent-state-change, scope: server, debounce: 60s }</div>
     </div>
     <div class="panel-body">
@@ -178,13 +207,14 @@ pinned:   true</code></pre>
         <tbody>
           <tr><td>every</td><td>the gap since the last delivery reaches the interval</td><td>plain heartbeats, polling a queue</td></tr>
           <tr><td>cron</td><td>a wall-clock occurrence arrives (missed ones skipped unless <code>catch_up: once</code>)</td><td>“09:00 every day”, weekly reports</td></tr>
+          <tr><td>once</td><td>its one set time has passed (late if the daemon was down, never skipped), then the entry is removed</td><td>“re-check this in 20 minutes”</td></tr>
           <tr><td>backoff</td><td>the doubling ladder from the last <em>genuine</em> idle moment comes due</td><td>attention that should fade while quiet</td></tr>
           <tr><td>backoff, min = max<br>(<code>--idle-every</code>)</td><td>X after the last genuine idle moment, then every X while it stays quiet</td><td>reminders that wait for quiet</td></tr>
           <tr><td>wake_on</td><td>another pane finished, asked something, or vanished</td><td>reacting within seconds instead of a poll</td></tr>
         </tbody>
       </table>
       <p style="margin-top:14px;font-size:14px;color:var(--ink-3)">The flat ladder’s fixed-grid cousin is <code>--every X --deliver skip-if-busy</code>: it fires only at grid points where the agent happens to be idle, skipping busy boundaries instead of waiting out a fresh X of quiet — the deliver panel above shows the difference.</p>
-      <p style="margin-top:14px;font-size:14px;color:var(--ink-3)">All four are evaluated by the same 30-second poll, so any fire lands up to 30 s after it came due. Every payload must tolerate being delivered twice; a restart may re-fire one due tick.</p>
+      <p style="margin-top:14px;font-size:14px;color:var(--ink-3)">All five are evaluated by the same 30-second poll, so any fire lands up to 30 s after it came due. Every payload must tolerate being delivered twice; a restart may re-fire one due tick.</p>
     </div>
   </section>
 </div>
@@ -502,6 +532,78 @@ pinned:   true</code></pre>
         fire(ctx, x, 58, css('--sched'), t - f.t, self.pulseSpan, f.label || '09:00', css('--ink-2'));
       }
       playhead(ctx, w, h, t, dur, 24, yAxis + 6);
+    },
+  });
+  /* ================= ONCE ================= */
+  // 40 sim minutes. One entry added at 0 with --in 20m (stored as an absolute time, minute 20).
+  // st.outage: daemon down 15–28. st.busy: agent busy (active) 18–26; deliver is when-idle, the one-shot default.
+  new Sim('p-once', 'c-once', {
+    duration: 40, speed: 4, // 10 s
+    initial: () => ({ outage: false, busy: false }),
+    compute: (st) => {
+      const at = 20, out = st.outage ? [15, 28] : null, busy = st.busy ? [18, 26] : null;
+      // the first poll at or after the set time with the daemon up: a one-shot is late, never skipped
+      let poll = at;
+      if (out && poll >= out[0] && poll < out[1]) poll = out[1];
+      // when-idle holds a busy-pane fire until the agent goes idle; a one-shot's hold has no bound
+      let t = poll, heldFrom = null;
+      if (busy && poll >= busy[0] && poll < busy[1]) { heldFrom = poll; t = busy[1]; }
+      // the fire is logged once, then the entry is removed: the entry's life ends at t
+      return { at, out, busy, heldFrom, fires: [{ t, late: t - at }] };
+    },
+    readout: (t, m) => {
+      const f = m.fires[0], now = `t = <b>${fmtMin(t)}</b>`;
+      if (t >= f.t) return `${now} · fired at <b>${fmtMin(f.t)}</b>, <b>${f.late ? `${fmtMin(f.late)} late` : 'on time'}</b> · entry removed`;
+      if (t >= m.at) return `${now} · <b>${fmtMin(t - m.at)}</b> past due · ${m.heldFrom != null && t >= m.heldFrom ? 'held, agent busy' : 'daemon down'}`;
+      return `${now} · due in <b>${fmtMin(m.at - t)}</b>`;
+    },
+    draw(ctx, w, h, t, m, self) {
+      self.pulseSpan = 1.5;
+      const dur = 40, yFire = 74, yAxis = 116, yStrip = 152, yEntry = 192;
+      const f = m.fires[0], fired = f.t <= t, x = xOf(f.t, dur, w);
+      const label = (text, lx, ly, color, align, base) => { ctx.fillStyle = color; ctx.font = `11px ${css('--mono')}`; ctx.textAlign = align; ctx.textBaseline = base; ctx.fillText(text, lx, ly); };
+      if (m.out) region(ctx, w, dur, m.out[0], m.out[1], 34, yAxis + 2, 'daemon down');
+      axis(ctx, w, yAxis, dur, 5, v => `${v}m`);
+      // the set time as a faint target, the same mark as the cron panel's 09:00 lines
+      const xAt = xOf(m.at, dur, w);
+      ctx.strokeStyle = css('--line'); ctx.lineWidth = 1; ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.moveTo(xAt + .5, yFire - 14); ctx.lineTo(xAt + .5, yAxis); ctx.stroke(); ctx.setLineDash([]);
+      // the fire's stem runs down to the entry track: the fire is what ends the entry
+      if (fired) { stem(ctx, x, yFire, yAxis, css('--sched-soft')); stem(ctx, x, yAxis, yEntry, css('--line')); }
+      const segs = m.busy ? [{ a: m.busy[0], b: m.busy[1], state: 'active' }] : [];
+      strip(ctx, w, dur, yStrip, 10, segs, t, 'agent pane  @rk_pane_agent_state');
+      // the entry's life in the entry file: from `rk cron add` at 0 until its one fire is logged
+      label('entry in the entry file', PAD.l, yEntry - 3, css('--ink-2'), 'left', 'bottom');
+      const xEnd = xOf(Math.min(t, f.t), dur, w);
+      ctx.fillStyle = css('--sched-soft'); ctx.fillRect(PAD.l, yEntry, Math.max(1.5, xEnd - PAD.l), 10);
+      if (fired) {
+        ctx.fillStyle = css('--sched'); ctx.fillRect(xEnd - 1, yEntry - 3, 2, 16);
+        ctx.font = `11px ${css('--mono')}`;
+        // beside the end of the track; the short form when the long one would run into the right edge
+        const gone = xEnd + 8 + ctx.measureText('entry removed').width <= w - PAD.r - 6 ? 'entry removed' : 'removed';
+        label(gone, xEnd + 8, yEntry + 5, css('--ink-2'), 'left', 'middle');
+      }
+      if (m.heldFrom != null && m.heldFrom <= t) {
+        const xh = xOf(m.heldFrom, dur, w);
+        fire(ctx, xh, yFire, css('--wake'), 0, 0, 'held', css('--ink-2'), true);
+        if (fired) {
+          ctx.strokeStyle = css('--wake'); ctx.setLineDash([3, 3]); ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(xh + 7, yFire + .5); ctx.lineTo(x - 7, yFire + .5); ctx.stroke(); ctx.setLineDash([]);
+          fire(ctx, x, yFire, css('--sched'), t - f.t, self.pulseSpan, '', css('--ink-2'));
+          // lift the label a line when the two dots sit too close for both labels to fit side by side
+          ctx.font = `11px ${css('--mono')}`;
+          const tight = x - xh < (ctx.measureText('held').width + ctx.measureText('delivered when idle').width) / 2 + 10;
+          label('delivered when idle', x, yFire - (tight ? 26 : 10), css('--ink-2'), 'center', 'bottom');
+        }
+      } else if (fired) {
+        fire(ctx, x, yFire, css('--sched'), t - f.t, self.pulseSpan, f.late ? '' : 'fires once', css('--ink-2'));
+        if (f.late) {
+          // a late fire sits on the outage's right edge, so its label goes beside the dot, clear of the dashed border
+          ctx.font = `11px ${css('--mono')}`;
+          const full = `fires ${fmtMin(f.late)} late`, fits = x + 12 + ctx.measureText(full).width <= w - PAD.r;
+          label(fits ? full : `${fmtMin(f.late)} late`, x + 12, yFire, css('--ink-2'), 'left', 'middle');
+        }
+      }
+      playhead(ctx, w, h, t, dur, 24, yEntry + 14);
     },
   });
   /* ================= BACKOFF ================= */

@@ -214,3 +214,23 @@ func TestDeriveEntryOrphaned(t *testing.T) {
 		})
 	}
 }
+
+// TestDeriveEntryOnce: a one-shot's next fire is its time — in the past once
+// due — and it has none once its fire is logged.
+func TestDeriveEntryOnce(t *testing.T) {
+	at := backoffBase
+	e := onceEntry(at)
+	facts := TargetFacts{PaneID: "%42", AgentState: "idle", StateEpoch: at.Unix()}
+
+	for _, now := range []time.Time{at.Add(-time.Hour), at.Add(time.Hour)} {
+		d := DeriveEntry(e, nil, facts, now)
+		if !d.HasNextFire || !d.NextFire.Equal(at) {
+			t.Errorf("now %v: NextFire = %v (has %v), want %v", now, d.NextFire, d.HasNextFire, at)
+		}
+	}
+
+	log := []LogLine{onceLine(e, at, "delivered")}
+	if d := DeriveEntry(e, log, facts, at.Add(time.Minute)); d.HasNextFire || d.LastFired != at.Unix() {
+		t.Errorf("spent: HasNextFire = %v LastFired = %d, want false / %d", d.HasNextFire, d.LastFired, at.Unix())
+	}
+}

@@ -247,7 +247,7 @@ export function CronEntryDetailSheet({
         <div className={`${rowClass} border-t border-border`}>
           <span className={labelClass}>Deliver</span>
           <span className={valueClass} data-testid="cron-entry-deliver">
-            {describeDeliver(entry.deliver)}
+            {describeDeliver(entry.deliver, entry.schedule.kind)}
           </span>
         </div>
         {/* The whole row is the switch hit target — the phone affordance. */}

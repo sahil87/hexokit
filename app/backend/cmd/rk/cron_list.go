@@ -83,7 +83,8 @@ type cronListRecord struct {
 
 // cronListSchedule is the --json projection of cron.Schedule: kind is always
 // present, the parameters only when the entry sets them (each kind uses a
-// different subset — every: interval; backoff: min/max; cron: expr/catch_up).
+// different subset — every: interval; backoff: min/max; cron: expr/catch_up;
+// once: at, in unix seconds like last_fired).
 type cronListSchedule struct {
 	Kind     string `json:"kind"`
 	Interval string `json:"interval,omitempty"`
@@ -91,6 +92,7 @@ type cronListSchedule struct {
 	Max      string `json:"max,omitempty"`
 	Expr     string `json:"expr,omitempty"`
 	CatchUp  string `json:"catch_up,omitempty"`
+	At       int64  `json:"at,omitempty"`
 }
 
 // cronListWakeOn is the --json projection of cron.WakeOn.
@@ -117,6 +119,7 @@ func newCronListSchedule(s cron.Schedule) cronListSchedule {
 		Max:      cronListDur(s.Max),
 		Expr:     s.Expr,
 		CatchUp:  s.CatchUp,
+		At:       s.At,
 	}
 }
 

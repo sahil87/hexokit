@@ -1,11 +1,17 @@
 // Pure schedule-to-sentence helper for the cron UI (the Cron List row
-// summaries and the entry detail sheet share it). Dependency-free leaf module
-// (the router-url.ts convention): the input type is declared locally and
-// structural, so api/client.ts's CronEntry is assignable without an import
-// edge.
+// summaries and the entry detail sheet share it). Leaf module (the
+// router-url.ts convention): its one import is the equally pure lib/format.ts,
+// and the input type is declared locally and structural, so api/client.ts's
+// CronEntry is assignable without an import edge.
+
+import { formatLocalDateTime } from "@/lib/format";
 
 /** The `run` value that marks the target-less operator-loop entry. */
 export const OPERATOR_LOOP_RUN = "operator-loop";
+
+/** The schedule `kind` of a one-shot: fires once at `at`, then the entry is
+ *  removed. */
+export const SCHEDULE_KIND_ONCE = "once";
 
 /** The schedule/wakeOn slice of a cron entry this helper reads. */
 export type CronScheduleLike = {
@@ -17,6 +23,8 @@ export type CronScheduleLike = {
     min?: string;
     max?: string;
     expr?: string;
+    /** Kind `once`: the fire time in unix seconds. */
+    at?: number;
   };
   wakeOn?: { event: string; scope?: string; debounce?: string } | null;
 };
@@ -75,13 +83,22 @@ export function humanizeDuration(raw: string): string {
   return seconds === null ? raw : humanizeSeconds(seconds);
 }
 
+/** A one-shot's schedule sentence: "once at 2026-12-05 18:30" in the viewer's
+ *  time zone. A missing or non-positive `at` reads "once at an unknown time" —
+ *  never a fabricated one. Exported for the edit dialog's stored-time hint. */
+export function describeOnceAt(at?: number): string {
+  return at !== undefined && at > 0
+    ? `once at ${formatLocalDateTime(at)}`
+    : "once at an unknown time";
+}
+
 /**
  * Translate an entry's schedule (and wakeOn, when present) into a plain-words
  * sentence: `{kind:"every", interval:"1h"}` → "every hour"; `{kind:"backoff",
  * min:"60s", max:"30m"}` → "backs off from 1 minute up to 30 minutes since
  * last activity"; `{kind:"cron", expr}` → the raw expression ("cron
- * expression" when empty). Unknown kinds render their raw kind, never a
- * fabricated phrasing.
+ * expression" when empty); `{kind:"once", at}` → "once at {local date and
+ * time}". Unknown kinds render their raw kind, never a fabricated phrasing.
  */
 export function describeSchedule(entry: CronScheduleLike): string {
   const { schedule } = entry;
@@ -116,6 +133,9 @@ export function describeSchedule(entry: CronScheduleLike): string {
       base = expr || "cron expression";
       break;
     }
+    case SCHEDULE_KIND_ONCE:
+      base = describeOnceAt(schedule.at);
+      break;
     default:
       base = `unknown schedule (${schedule.kind || "unset"})`;
   }
@@ -132,15 +152,21 @@ export function describeSchedule(entry: CronScheduleLike): string {
  * the agent is busy". Unknown values render raw, never a fabricated phrasing
  * (the describeSchedule unknown-kind precedent) — the wire type stays
  * `string`; this helper is the one place that knows the enum.
+ *
+ * `kind` is the entry's schedule kind: a `once` entry's `when-idle` hold has
+ * no expiry (the server never drops a held one-shot), so its sentence carries
+ * no "(up to 2h)" bound.
  */
-export function describeDeliver(deliver?: string): string {
+export function describeDeliver(deliver?: string, kind?: string): string {
   switch (deliver) {
     case undefined:
     case "":
     case "immediate":
       return "delivered immediately";
     case "when-idle":
-      return "held until the agent is idle (up to 2h)";
+      return kind === SCHEDULE_KIND_ONCE
+        ? "held until the agent is idle"
+        : "held until the agent is idle (up to 2h)";
     case "skip-if-busy":
       return "skipped when the agent is busy";
     default:

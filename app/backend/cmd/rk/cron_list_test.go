@@ -442,3 +442,45 @@ entries:
 		t.Errorf("run key must appear only on the loop record:\n%s", stdout)
 	}
 }
+
+// TestCronListOnce: a one-shot renders its time as RFC 3339 in the table and
+// summary, and as unix seconds on the structured schedule.
+func TestCronListOnce(t *testing.T) {
+	dir := stubCronDir(t)
+	stubCronTMUX(t)
+	writeCronFixture(t, dir, "work", `
+entries:
+  - id: k7q2
+    name: re-check
+    schedule: { kind: once, at: 1796475600 }
+    target: { kind: role, role: conductor }
+    payload: "re-check the deploy"
+    deliver: when-idle
+    created_by: { pane: "%12", at: 1796474400 }
+`)
+	summary := "once " + time.Unix(1796475600, 0).Format(time.RFC3339)
+
+	stdout, _, err := runCronCmd(t, "list")
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if !strings.Contains(stdout, summary) || !strings.Contains(stdout, "when-idle") {
+		t.Errorf("list = %q, want the %q schedule and the when-idle policy", stdout, summary)
+	}
+
+	stdout, _, err = runCronCmd(t, "list", "--json")
+	if err != nil {
+		t.Fatalf("list --json: %v", err)
+	}
+	var records []cronListRecord
+	unwrapEnvelopeResult(t, stdout, &records)
+	if len(records) != 1 {
+		t.Fatalf("records = %d, want 1", len(records))
+	}
+	if got := records[0].Schedule; got != (cronListSchedule{Kind: "once", At: 1796475600}) {
+		t.Errorf("schedule = %+v, want kind once with at", got)
+	}
+	if records[0].ScheduleSummary != summary {
+		t.Errorf("schedule_summary = %q, want %q", records[0].ScheduleSummary, summary)
+	}
+}

@@ -165,6 +165,20 @@ func TestCronAddScheduleFlagMatrix(t *testing.T) {
 		{"bad if-absent", []string{"add", "x", "--every", "1h", "--if-absent", "poke"}, "invalid --if-absent value"},
 		{"cron wrong field count", []string{"add", "x", "--cron", "0 3 *"}, "--cron must be a 5-field cron expression"},
 		{"cron empty", []string{"add", "x", "--cron", ""}, "--cron must be a 5-field cron expression"},
+		{"in with every", []string{"add", "x", "--in", "5m", "--every", "1h"}, "exactly one schedule flag"},
+		{"in with at", []string{"add", "x", "--in", "5m", "--at", "2030-01-01T00:00:00Z"}, "exactly one schedule flag"},
+		{"zero in", []string{"add", "x", "--in", "0s"}, "--in must be a positive duration"},
+		{"negative in", []string{"add", "x", "--in", "-5m"}, "--in must be a positive duration"},
+		{"in with catch-up", []string{"add", "x", "--in", "5m", "--catch-up", "once"}, "--catch-up only applies with --cron"},
+		{"in with min", []string{"add", "x", "--in", "5m", "--min", "1m"}, "--min/--max only apply with --backoff"},
+		{"at not RFC 3339", []string{"add", "x", "--at", "tomorrow 9am"}, "want an RFC 3339 time"},
+		{"at without a zone", []string{"add", "x", "--at", "2030-01-01T00:00:00"}, "want an RFC 3339 time"},
+		{"at in the past", []string{"add", "x", "--at", "2020-01-01T00:00:00Z"}, "must be in the future"},
+		{"at with a one-digit hour", []string{"add", "x", "--at", "2030-01-01T9:25:00Z"}, "want an RFC 3339 time"},
+		{"at with an offset outside a day", []string{"add", "x", "--at", "2030-01-01T09:25:00+24:60"}, "want an RFC 3339 time"},
+		{"in with wake-on", []string{"add", "x", "--in", "30m", "--wake-on", "agent-state-change"}, "--wake-on does not apply with --in/--at"},
+		{"at with wake-on", []string{"add", "x", "--at", "2030-01-01T00:00:00Z", "--wake-on", "agent-state-change"}, "--wake-on does not apply with --in/--at"},
+		{"at in the future is legal", []string{"add", "x", "--at", "2030-01-01T00:00:00Z"}, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -890,6 +904,13 @@ func TestCronAddHelpText(t *testing.T) {
 		"the count restarts on genuine activity",
 		"skip-if-busy",
 		"validated at add time and enforced at fire time",
+		"--in <dur>",
+		"--at <time>",
+		"its entry is then removed",
+		"fires late on the next tick",
+		"Its first logged outcome is final",
+		"when-idle for a one-shot",
+		"--wake-on does not combine with a one-shot",
 	} {
 		if !strings.Contains(cronAddCmd.Long, want) {
 			t.Errorf("add Long missing %q", want)
@@ -923,7 +944,13 @@ func TestCronAddHelpText(t *testing.T) {
 	if rf := cronAddCmd.Flags().Lookup("role"); rf == nil || !strings.Contains(rf.Usage, "@rk_win_role") {
 		t.Errorf("--role usage = %q, want the @rk_win_role wording", rf.Usage)
 	}
-	for _, want := range []string{"not a system cron", "never run as a command", "--idle-every"} {
+	if !strings.Contains(cronAddCmd.Use, "--in <dur> | --at <time>") {
+		t.Errorf("add Use = %q, want the one-shot flags in the schedule-flag alternation", cronAddCmd.Use)
+	}
+	if df := cronAddCmd.Flags().Lookup("deliver"); df == nil || df.DefValue != "" || !strings.Contains(df.Usage, "when-idle with --in/--at") {
+		t.Errorf("--deliver = %+v, want no static default and both defaults named in the usage", df)
+	}
+	for _, want := range []string{"not a system cron", "never run as a command", "--idle-every", "`--in` / `--at`"} {
 		if !strings.Contains(cronCmd.Long, want) {
 			t.Errorf("the cron parent Long must carry %q", want)
 		}
@@ -992,5 +1019,60 @@ func TestCronAddJSONUsageError(t *testing.T) {
 	}
 	if doc.OK || doc.Error.Code != "usage" {
 		t.Errorf("envelope = %q, want ok:false usage", stdout)
+	}
+}
+
+// TestCronAddIn: --in is resolved against the clock when the command runs, so
+// the stored one-shot carries an absolute time; with no --deliver it is stored
+// as when-idle, and the receipt renders the time as RFC 3339.
+func TestCronAddIn(t *testing.T) {
+	dir := stubCronDir(t)
+	stubCronTMUX(t)
+	stubCronAddSeams(t, "", nil)
+	t.Setenv("TMUX_PANE", "%12")
+
+	stdout, _, err := runCronCmd(t, "add", "re-check the deploy", "--in", "20m", "--role", "conductor")
+	if err != nil {
+		t.Fatalf("add: %v", err)
+	}
+	entries := loadCronEntries(t, dir, "work")
+	if len(entries) != 1 {
+		t.Fatalf("entries = %d, want 1", len(entries))
+	}
+	e := entries[0]
+	wantAt := int64(cronAddFixedNow + 20*60)
+	if e.Schedule != (cron.Schedule{Kind: cron.ScheduleOnce, At: wantAt}) {
+		t.Errorf("schedule = %+v, want once at %d", e.Schedule, wantAt)
+	}
+	if e.Deliver != cron.DeliverWhenIdle {
+		t.Errorf("deliver = %q, want the one-shot default when-idle", e.Deliver)
+	}
+	if e.Target != (cron.Target{Kind: cron.TargetRole, Role: "conductor"}) {
+		t.Errorf("target = %+v, want role conductor", e.Target)
+	}
+	wantLine := fmt.Sprintf("%s re-check the deploy [once %s -> role:conductor]", e.ID, time.Unix(wantAt, 0).Format(time.RFC3339))
+	if !strings.Contains(stdout, wantLine) {
+		t.Errorf("stdout = %q, want %q", stdout, wantLine)
+	}
+}
+
+// TestCronAddAt: --at stores the parsed instant whatever zone it was written
+// in, and an explicit --deliver beats the one-shot default.
+func TestCronAddAt(t *testing.T) {
+	dir := stubCronDir(t)
+	stubCronTMUX(t)
+	stubCronAddSeams(t, "", nil)
+	t.Setenv("TMUX_PANE", "%12")
+
+	if _, _, err := runCronCmd(t, "add", "standup", "--at", "2030-01-01T09:25:00+05:30", "--deliver", "skip-if-busy"); err != nil {
+		t.Fatalf("add: %v", err)
+	}
+	e := loadCronEntries(t, dir, "work")[0]
+	want := time.Date(2030, 1, 1, 3, 55, 0, 0, time.UTC).Unix()
+	if e.Schedule != (cron.Schedule{Kind: cron.ScheduleOnce, At: want}) {
+		t.Errorf("schedule = %+v, want once at %d", e.Schedule, want)
+	}
+	if e.Deliver != cron.DeliverSkipIfBusy {
+		t.Errorf("deliver = %q, want the explicit skip-if-busy", e.Deliver)
 	}
 }

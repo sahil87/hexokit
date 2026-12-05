@@ -16,7 +16,9 @@ import (
 // schedule flags are add's mutually-exclusive set via the shared
 // cronScheduleFromFlags parser — zero schedule flags keeps the stored
 // schedule, and --backoff --min/--max replaces the whole ladder (60s/30m
-// defaults for the knob not given). Target and creator are immutable:
+// defaults for the knob not given). --in/--at replace the schedule with a
+// one-shot (re-arming one, or turning a repeating entry into one); the stored
+// deliver policy is kept either way. Target and creator are immutable:
 // --role/--session/--pane are deliberately not defined here (a retarget is a
 // different entry — rm + add). The write goes through cron.Edit (the tick
 // flock, the validated merge, and the `rescheduled` log line when the
@@ -30,6 +32,8 @@ var (
 	cronEditBackoff      bool
 	cronEditCronExpr     string
 	cronEditCatchUp      string
+	cronEditIn           time.Duration
+	cronEditAt           string
 	cronEditMin          time.Duration
 	cronEditMax          time.Duration
 	cronEditName         string
@@ -42,15 +46,20 @@ var (
 )
 
 var cronEditCmd = &cobra.Command{
-	Use:   `edit <id> [--every <dur> | --idle-every <dur> | --backoff [--min <dur>] [--max <dur>] | --cron "<expr>" [--catch-up once]] [--deliver <policy>] [--name <n>] [--if-absent <policy>] [--respawn <arg>…] [--wake-on <event>|none [--wake-scope <s>] [--wake-debounce <dur>]]`,
+	Use:   `edit <id> [--every <dur> | --idle-every <dur> | --backoff [--min <dur>] [--max <dur>] | --cron "<expr>" [--catch-up once] | --in <dur> | --at <time>] [--deliver <policy>] [--name <n>] [--if-absent <policy>] [--respawn <arg>…] [--wake-on <event>|none [--wake-scope <s>] [--wake-debounce <dur>]]`,
 	Short: "Edit a cron entry's schedule or policies in place",
 	Long: "Edit the cron entry with the given id in the resolved server's " +
 		"intent file, keeping its id and delivery-log history. Each flag given " +
 		"REPLACES that field; omitted fields keep their values; at least one " +
 		"flag is required. The schedule flags are add's mutually-exclusive set " +
-		"(--every, --idle-every, --backoff, --cron): pass none to keep the " +
+		"(--every, --idle-every, --backoff, --cron, --in, --at): pass none to keep the " +
 		"stored schedule; --backoff --min/--max replaces the whole ladder " +
-		"(60s/30m defaults for the knob not given). A change to the schedule " +
+		"(60s/30m defaults for the knob not given). --in <dur> or --at <time> " +
+		"replaces the schedule with a one-shot, re-arming one or turning a " +
+		"repeating entry into one; the stored --deliver policy is kept, so " +
+		"pass --deliver when-idle as well if the one-shot should wait for an " +
+		"idle agent. A one-shot carries no --wake-on: clear it with --wake-on " +
+		"none in the same edit. A change to the schedule " +
 		"or the deliver policy logs a `rescheduled` line — the anchor reset: " +
 		"every/cron then count from the edit and a backoff streak restarts " +
 		"from the target's idle epoch. Target and creator are immutable: " +
@@ -64,6 +73,7 @@ var cronEditCmd = &cobra.Command{
 	Example: `  rk cron edit a3f9 --idle-every 3m
   rk cron edit a3f9 --deliver skip-if-busy
   rk cron edit a3f9 --backoff --min 2m --max 10m
+  rk cron edit k7q2 --in 45m
   rk cron edit a3f9 --wake-on agent-state-change --wake-debounce 2m
   rk cron edit a3f9 --wake-on none
   rk cron edit a3f9 --name "morning digest"`,
@@ -82,6 +92,8 @@ func init() {
 	f.DurationVar(&cronEditMax, "max", 30*time.Minute, "Backoff ladder maximum gap (with --backoff)")
 	f.StringVar(&cronEditCronExpr, "cron", "", "Replace the schedule with a 5-field cron expression (daemon local time)")
 	f.StringVar(&cronEditCatchUp, "catch-up", "", "With --cron: fire once late after a gap (only: once)")
+	f.DurationVar(&cronEditIn, "in", 0, "Replace the schedule with a one-shot, this long from now (Go duration, e.g. 20m)")
+	f.StringVar(&cronEditAt, "at", "", "Replace the schedule with a one-shot at this RFC 3339 time")
 	f.StringVar(&cronEditDeliver, "deliver", "", "Replace the delivery policy: immediate|when-idle|skip-if-busy")
 	f.StringVar(&cronEditName, "name", "", "Replace the display name")
 	f.StringVar(&cronEditIfAbsent, "if-absent", "", "Replace the absent-target policy: skip|notify|respawn (a non-respawn value clears the respawn argv)")
@@ -100,6 +112,8 @@ func runCronEdit(cmd *cobra.Command, id string) error {
 		max:       cronEditMax,
 		cronExpr:  cronEditCronExpr,
 		catchUp:   cronEditCatchUp,
+		in:        cronEditIn,
+		at:        cronEditAt,
 	})
 	if err != nil {
 		return err
@@ -167,6 +181,9 @@ func runCronEdit(cmd *cobra.Command, id string) error {
 		apply(&merged)
 		if flags.Changed("respawn") && len(merged.Respawn) > 0 && merged.IfAbsent != cron.IfAbsentRespawn {
 			return usageError(fmt.Errorf("--respawn only applies with --if-absent respawn"))
+		}
+		if err := cronOnceWakeOnUsage(merged.Schedule, merged.WakeOn); err != nil {
+			return err
 		}
 		if err := cron.ValidateRespawnIntent(merged); err != nil {
 			return usageError(fmt.Errorf("%w — pass repeatable --respawn <arg>", err))

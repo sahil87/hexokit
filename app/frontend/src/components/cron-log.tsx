@@ -9,6 +9,18 @@ import type { CronDelivery } from "@/api/client";
 // The operator-loop entry's `run` value (CronEntry.run).
 const OPERATOR_LOOP_RUN = "operator-loop";
 
+// A one-shot's lateness shows from a minute up: the tick runs on its own
+// cadence, so a few seconds past the scheduled time is on time.
+const LATE_SUFFIX_MIN_SECONDS = 60;
+
+/** The outcome cell's text: the raw outcome, plus ` · {duration} late` on a
+ *  one-shot's line that fired a minute or more past its time. */
+function outcomeLabel(delivery: CronDelivery): string {
+  return delivery.late !== undefined && delivery.late >= LATE_SUFFIX_MIN_SECONDS
+    ? `${delivery.outcome} · ${formatDuration(delivery.late)} late`
+    : delivery.outcome;
+}
+
 /**
  * The Cron segment's deliveries half — the server's delivery log, nothing
  * else: every line of `useCronData(server).deliveries` (fires, `missed`, `skipped-absent`,
@@ -28,8 +40,11 @@ const OPERATOR_LOOP_RUN = "operator-loop";
  * Tapping a row whose entry still exists opens the entry detail sheet; a line
  * for a since-deleted entry stays valid history but opens nothing (the sheet
  * needs the live entry) — the inert row carries no role, tabIndex, or
- * handlers. `inline` (the desktop drawer mount) makes the root `relative` so
- * the sheet's in-container variant anchors to it, and forwards the flag.
+ * handlers. A fired one-shot's line is always such a row (the entry is removed
+ * after its fire); its outcome cell also says how late the fire was, and the
+ * column still sorts on the raw outcome. `inline` (the desktop drawer mount)
+ * makes the root `relative` so the sheet's in-container variant anchors to it,
+ * and forwards the flag.
  *
  * An unresolvable server degrades to the quake terminal's absent/hint state
  * (a centered hint line) and fires no request.
@@ -70,7 +85,7 @@ export function CronLog({ server, inline = false }: { server: string; inline?: b
         size: 320,
         minSize: 80,
         className: "truncate text-text-secondary",
-        cell: (delivery) => delivery.outcome,
+        cell: outcomeLabel,
       },
       {
         id: "when",

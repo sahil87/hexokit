@@ -105,9 +105,9 @@ func loadForMutate(dir, slug string) (path string, entries []Entry, err error) {
 // entry-file replacements. The tick lock may enclose this transaction; no
 // transaction acquires the tick lock or waits for a delivery.
 type entryTransaction struct {
-	lock       *os.File
-	path, slug string
-	entries    []Entry
+	lock            *os.File
+	dir, path, slug string
+	entries         []Entry
 }
 
 // ErrEntriesBusy is returned when the entry lock stays held past the wait.
@@ -143,7 +143,7 @@ func openEntries(dir, slug string, wait time.Duration) (*entryTransaction, error
 		lock.Close()
 		return nil, err
 	}
-	return &entryTransaction{lock: lock, path: path, slug: slug, entries: entries}, nil
+	return &entryTransaction{lock: lock, dir: dir, path: path, slug: slug, entries: entries}, nil
 }
 
 // MaxEntriesPerServer caps one server's entry file — the cron-spam guard
@@ -182,6 +182,24 @@ func ValidateRespawnIntent(e Entry) error {
 	return nil
 }
 
+// newIDFn is the id generator seam; tests observe the taken set through it.
+var newIDFn = newID
+
+// takenIDs is the set of ids a new entry may not take: the current entries'
+// ids, and every id that still has a line in the delivery log. Without the
+// second, a new entry could inherit a removed entry's history — its
+// last-delivery anchor, its orphan streak.
+func takenIDs(entries []Entry, log []LogLine) map[string]bool {
+	taken := make(map[string]bool, len(entries))
+	for _, e := range entries {
+		taken[e.ID] = true
+	}
+	for _, l := range log {
+		taken[l.Entry] = true
+	}
+	return taken
+}
+
 // Add appends an entry, generating its 4-char id (uniqueness within the
 // server's file). The entry's ID field is ignored; the assigned entry is
 // returned.
@@ -199,15 +217,25 @@ func (tx *entryTransaction) add(e Entry) (Entry, error) {
 	if len(entries) >= MaxEntriesPerServer {
 		return Entry{}, errEntryCap(slug)
 	}
-	taken := make(map[string]bool, len(entries))
-	for _, existing := range entries {
-		taken[existing.ID] = true
+	logPath, err := LogPath(tx.dir, slug)
+	if err != nil {
+		return Entry{}, err
 	}
-	id, err := newID(taken)
+	history, err := readLogStrict(logPath)
+	if err != nil {
+		return Entry{}, fmt.Errorf("reading the delivery log to pick an unused entry id: %w", err)
+	}
+	id, err := newIDFn(takenIDs(entries, history))
 	if err != nil {
 		return Entry{}, err
 	}
 	e.ID = id
+	// A one-shot's whole value is its single delivery, so it waits for an
+	// idle agent unless the caller chose a policy. The stored value is
+	// explicit: an empty deliver keeps meaning immediate wherever it is read.
+	if e.Schedule.Kind == ScheduleOnce && e.Deliver == "" {
+		e.Deliver = DeliverWhenIdle
+	}
 	if err := e.validate(); err != nil {
 		return Entry{}, err
 	}

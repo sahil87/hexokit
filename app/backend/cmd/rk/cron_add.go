@@ -19,8 +19,11 @@ import (
 // intent file. Exactly one schedule flag is required: --every <dur>,
 // --idle-every <dur> (sugar for a flat backoff ladder, min = max), bare
 // --backoff (a ladder keyed on the target pane's idle epoch, min/max
-// refinable), or --cron "<expr>" (a 5-field expression in the daemon's local
-// time, validated at add time; --catch-up once fires once late after a gap).
+// refinable), --cron "<expr>" (a 5-field expression in the daemon's local
+// time, validated at add time; --catch-up once fires once late after a gap),
+// or the one-shot pair --in <dur> / --at <RFC 3339 time> (fires once; the
+// entry is then removed). --in is resolved to an absolute time here, so a
+// daemon restart never moves it.
 // Inside a tmux pane the creator is auto-captured ($TMUX_PANE + now, plus the
 // pane's agent-session ref when one is stamped) and the target defaults down
 // the ladder: the caller window's role when it carries any @rk_win_role, else
@@ -39,6 +42,8 @@ var (
 	cronAddBackoff      bool
 	cronAddCronExpr     string
 	cronAddCatchUp      string
+	cronAddIn           time.Duration
+	cronAddAt           string
 	cronAddMin          time.Duration
 	cronAddMax          time.Duration
 	cronAddName         string
@@ -66,7 +71,7 @@ type cronAddReceipt struct {
 }
 
 var cronAddCmd = &cobra.Command{
-	Use:   `add <prompt> --every <dur> | --idle-every <dur> | --backoff | --cron "<expr>"`,
+	Use:   `add <prompt> --every <dur> | --idle-every <dur> | --backoff | --cron "<expr>" | --in <dur> | --at <time>`,
 	Short: "Add a cron entry to the server's intent file",
 	Long: "Add a cron entry delivering <prompt> on a schedule. The prompt is text for an " +
 		"agent, not a command: at fire time rk types it into the target agent's chat through the " +
@@ -78,16 +83,28 @@ var cronAddCmd = &cobra.Command{
 		"restarts on genuine activity and the clock's own deliveries never " +
 		"restart it), --backoff (a backoff ladder keyed on the target " +
 		"pane's idle epoch — resets on genuine activity, continues otherwise; " +
-		"60s→30m by default, refine with --min/--max), or --cron \"<expr>\" (a " +
+		"60s→30m by default, refine with --min/--max), --cron \"<expr>\" (a " +
 		"5-field expression in the daemon's local time, validated at add time; " +
-		"--catch-up once fires once late after a gap). Run inside a tmux " +
+		"--catch-up once fires once late after a gap), or a one-shot: --in <dur> " +
+		"(once, that long from now) or --at <time> (once, at an RFC 3339 time " +
+		"such as 2026-12-06T09:25:00+05:30, which must be in the future). " +
+		"A one-shot fires one time and its entry is then removed; the delivery " +
+		"log keeps the record. If no tick ran when its time passed, it fires " +
+		"late on the next tick. Its first logged outcome is final, including a " +
+		"failed send, a skip-if-busy drop and an absent target; the one " +
+		"exception is a --respawn command that succeeds, after which the " +
+		"entry stays until the revived agent has the prompt. " +
+		"Run inside a tmux " +
 		"pane, the creator is auto-captured from $TMUX_PANE and the target defaults " +
 		"to your window's role when it carries any @rk_win_role, else your " +
 		"pane's agent session, else your own pane; --role <role>, --session <ref>, " +
 		"or --pane %N override (mutually exclusive). Outside tmux, --role, " +
 		"--session, or --pane is required. --name defaults to a prompt prefix; " +
 		"--deliver (immediate | when-idle | skip-if-busy) and --if-absent are " +
-		"validated at add time and enforced at fire time. " +
+		"validated at add time and enforced at fire time. --deliver defaults " +
+		"to immediate, and to when-idle for a one-shot, which is then held " +
+		"until the agent is idle with no time limit. --wake-on does not " +
+		"combine with a one-shot. " +
 		"--wake-on <event> adds the reactive channel: the entry also fires " +
 		"when an agent in scope goes waiting/idle or vanishes, in addition to " +
 		"the schedule; --wake-scope sets the fingerprint scope (server) and " +
@@ -104,6 +121,8 @@ var cronAddCmd = &cobra.Command{
   rk cron add "tick" --backoff --min 2m --max 30m
   rk cron add "nightly" --cron "0 3 * * *" --role operator
   rk cron add "morning digest" --cron "0 9 * * *" --deliver skip-if-busy
+  rk cron add "re-check the deploy and report" --in 20m --role operator
+  rk cron add "standup in five" --at 2026-12-06T09:25:00+05:30
   rk cron add "anything waiting on me? one line" --backoff --min 3m --max 24m --wake-on agent-state-change --deliver skip-if-busy --session 4fe2abc-1c3b-4f7e-9a2d-8b5c4e1f0a37 --if-absent respawn
   rk cron add "follow up" --every 2h --session 4fe2abc-1c3b-4f7e-9a2d-8b5c4e1f0a37`,
 	Args: usageArgs(cobra.ExactArgs(1)),
@@ -119,10 +138,12 @@ func init() {
 	f.BoolVar(&cronAddBackoff, "backoff", false, "Fire on a backoff ladder keyed on the target pane's idle epoch — resets on genuine activity, continues otherwise (60s→30m by default; refine with --min/--max)")
 	f.StringVar(&cronAddCronExpr, "cron", "", "Fire on a 5-field cron expression (daemon local time, validated at add time)")
 	f.StringVar(&cronAddCatchUp, "catch-up", "", "With --cron: fire once late after a gap (only: once)")
+	f.DurationVar(&cronAddIn, "in", 0, "Fire once, this long from now (Go duration, e.g. 20m); the entry is then removed")
+	f.StringVar(&cronAddAt, "at", "", "Fire once at this RFC 3339 time (e.g. 2026-12-06T09:25:00+05:30); the entry is then removed")
 	f.DurationVar(&cronAddMin, "min", time.Minute, "Backoff ladder minimum gap (with --backoff)")
 	f.DurationVar(&cronAddMax, "max", 30*time.Minute, "Backoff ladder maximum gap (with --backoff)")
 	f.StringVar(&cronAddName, "name", "", "Display name (default: a prompt prefix)")
-	f.StringVar(&cronAddDeliver, "deliver", cron.DeliverImmediate, "Delivery policy: immediate|when-idle|skip-if-busy")
+	f.StringVar(&cronAddDeliver, "deliver", "", "Delivery policy: immediate|when-idle|skip-if-busy (default immediate; when-idle with --in/--at)")
 	f.StringVar(&cronAddIfAbsent, "if-absent", cron.IfAbsentSkip, "Absent-target policy: skip|notify|respawn")
 	f.StringArrayVar(&cronAddRespawn, "respawn", nil, "With --if-absent respawn: one argv element of the respawn command per occurrence (repeatable; {server} resolves to the entry's server at fire time)")
 	f.BoolVar(&cronAddPinned, "pinned", false, "Pin the entry (exempt from orphan expiry)")
@@ -173,7 +194,8 @@ func runCronAdd(cmd *cobra.Command, payload string) error {
 	if err != nil {
 		return err
 	}
-	if err := cronAddValidateEnum("--deliver", cronAddDeliver, cron.DeliverImmediate, cron.DeliverWhenIdle, cron.DeliverSkipIfBusy); err != nil {
+	deliver, err := cronAddDeliverPolicy(cmd, schedule)
+	if err != nil {
 		return err
 	}
 	if err := cronAddValidateEnum("--if-absent", cronAddIfAbsent, cron.IfAbsentSkip, cron.IfAbsentNotify, cron.IfAbsentRespawn); err != nil {
@@ -184,6 +206,9 @@ func runCronAdd(cmd *cobra.Command, payload string) error {
 	}
 	wakeOn, err := cronWakeOnFromFlags(cmd, cronAddWakeOn, cronAddWakeScope, cronAddWakeDebounce, false)
 	if err != nil {
+		return err
+	}
+	if err := cronOnceWakeOnUsage(schedule, wakeOn); err != nil {
 		return err
 	}
 
@@ -230,7 +255,7 @@ func runCronAdd(cmd *cobra.Command, payload string) error {
 		Schedule:  schedule,
 		Target:    target,
 		Payload:   payload,
-		Deliver:   cronAddDeliver,
+		Deliver:   deliver,
 		IfAbsent:  cronAddIfAbsent,
 		Respawn:   respawn,
 		Pinned:    cronAddPinned,
@@ -253,10 +278,42 @@ func runCronAdd(cmd *cobra.Command, payload string) error {
 	return nil
 }
 
-// cronScheduleExactlyOne is the four-way schedule-flag exclusion shared by
+// cronAddDeliverPolicy resolves the entry's deliver policy: an explicit
+// --deliver is validated and kept; unset, a repeating entry stores immediate
+// and a one-shot passes the empty policy, which cron.Add stores as when-idle
+// (the one place that default lives, so the HTTP API agrees).
+func cronAddDeliverPolicy(cmd *cobra.Command, schedule cron.Schedule) (string, error) {
+	if cmd.Flags().Changed("deliver") {
+		if err := cronAddValidateEnum("--deliver", cronAddDeliver, cron.DeliverImmediate, cron.DeliverWhenIdle, cron.DeliverSkipIfBusy); err != nil {
+			return "", err
+		}
+		return cronAddDeliver, nil
+	}
+	if schedule.Kind == cron.ScheduleOnce {
+		return "", nil
+	}
+	return cron.DeliverImmediate, nil
+}
+
+// cronOnceWakeOnUsage is the usage-error form of the schema rule that a
+// one-shot carries no wake_on, shared by add and edit so the caller sees
+// which flags to drop.
+func cronOnceWakeOnUsage(schedule cron.Schedule, wakeOn *cron.WakeOn) error {
+	if schedule.Kind == cron.ScheduleOnce && wakeOn != nil {
+		return usageError(fmt.Errorf("--wake-on does not apply with --in/--at: a one-shot fires at its time only"))
+	}
+	return nil
+}
+
+// cronScheduleFlagNames is the mutually exclusive schedule-flag set shared by
 // `add` (which requires exactly one) and `edit` (which rejects more than one;
 // zero means "keep the stored schedule").
-const cronScheduleExactlyOne = "exactly one schedule flag is required: --every, --idle-every, --backoff, or --cron"
+var cronScheduleFlagNames = []string{"every", "idle-every", "backoff", "cron", "in", "at"}
+
+const cronScheduleExactlyOne = "exactly one schedule flag is required: --every, --idle-every, --backoff, --cron, --in, or --at"
+
+// cronAtExample is the --at form shown in usage errors.
+const cronAtExample = "2026-12-06T09:25:00+05:30"
 
 // cronScheduleFlags carries the raw schedule-flag values of one verb (`add`
 // and `edit` bind their own flag vars); the Changed bits are read off the
@@ -268,6 +325,8 @@ type cronScheduleFlags struct {
 	max       time.Duration
 	cronExpr  string
 	catchUp   string
+	in        time.Duration
+	at        string
 }
 
 // cronAddSchedule is the add-side wrapper over the shared parser: exactly one
@@ -280,6 +339,8 @@ func cronAddSchedule(cmd *cobra.Command) (cron.Schedule, error) {
 		max:       cronAddMax,
 		cronExpr:  cronAddCronExpr,
 		catchUp:   cronAddCatchUp,
+		in:        cronAddIn,
+		at:        cronAddAt,
 	})
 	if err != nil {
 		return cron.Schedule{}, err
@@ -292,15 +353,16 @@ func cronAddSchedule(cmd *cobra.Command) (cron.Schedule, error) {
 
 // cronScheduleFromFlags validates the schedule flag set and builds the
 // schedule, returning set=false when no schedule flag was given (edit's
-// "keep the schedule" case). At most one of --every/--idle-every/--backoff/
-// --cron may be set; --min/--max and --catch-up are legal only alongside
-// --backoff and --cron respectively. --idle-every d is sugar for a flat
-// backoff ladder {backoff, d, d}. The 5-field count is a friendlier
-// usage-error pre-check; validate() (ParseStandard) stays the authority on
-// what parses.
+// "keep the schedule" case). At most one of cronScheduleFlagNames may be
+// set; --min/--max and --catch-up are legal only alongside --backoff and
+// --cron respectively. --idle-every d is sugar for a flat backoff ladder
+// {backoff, d, d}. The 5-field count is a friendlier usage-error pre-check;
+// validate() (ParseStandard) stays the authority on what parses. --in and
+// --at both build a one-shot whose absolute time is fixed here, against
+// cronNowFn.
 func cronScheduleFromFlags(cmd *cobra.Command, f cronScheduleFlags) (cron.Schedule, bool, error) {
 	set := 0
-	for _, name := range []string{"every", "idle-every", "backoff", "cron"} {
+	for _, name := range cronScheduleFlagNames {
 		if cmd.Flags().Changed(name) {
 			set++
 		}
@@ -347,6 +409,20 @@ func cronScheduleFromFlags(cmd *cobra.Command, f cronScheduleFlags) (cron.Schedu
 			return cron.Schedule{}, false, usageError(fmt.Errorf("--cron must be a 5-field cron expression, got %q", f.cronExpr))
 		}
 		return cron.Schedule{Kind: cron.ScheduleCron, Expr: f.cronExpr, CatchUp: f.catchUp}, true, nil
+	case cmd.Flags().Changed("in"):
+		if f.in <= 0 {
+			return cron.Schedule{}, false, usageError(fmt.Errorf("--in must be a positive duration, got %s", f.in))
+		}
+		return cron.Schedule{Kind: cron.ScheduleOnce, At: cronNowFn().Add(f.in).Unix()}, true, nil
+	case cmd.Flags().Changed("at"):
+		at, err := cron.ParseOnceTime(f.at)
+		if err != nil {
+			return cron.Schedule{}, false, usageError(fmt.Errorf("invalid --at value %q: want an RFC 3339 time like %s", f.at, cronAtExample))
+		}
+		if err := cron.ValidateOnceTime(at, cronNowFn()); err != nil {
+			return cron.Schedule{}, false, usageError(fmt.Errorf("--at: %w", err))
+		}
+		return cron.Schedule{Kind: cron.ScheduleOnce, At: at}, true, nil
 	}
 	return cron.Schedule{}, false, nil
 }

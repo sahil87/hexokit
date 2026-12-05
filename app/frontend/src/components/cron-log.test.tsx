@@ -163,6 +163,61 @@ describe("CronLog", () => {
   });
 });
 
+describe("CronLog one-shot lateness", () => {
+  const line = (entry: string, late?: number) => ({
+    ts: NOW_SEC - 540,
+    entry,
+    name: `timer ${entry}`,
+    target: "%1",
+    reason: "schedule",
+    outcome: "delivered",
+    ...(late === undefined ? {} : { late }),
+  });
+
+  it("appends the lateness from a minute up, and nothing below it", async () => {
+    installFetch({
+      entries: [],
+      deliveries: [line("late", 600), line("edge", 60), line("jitter", 59), line("ontime")],
+    });
+    renderLog(SERVER);
+    expect(await screen.findByTestId("cron-delivery-row-late")).toHaveTextContent(
+      "delivered · 10m late",
+    );
+    expect(screen.getByTestId("cron-delivery-row-edge")).toHaveTextContent("delivered · 1m late");
+    expect(screen.getByTestId("cron-delivery-row-jitter")).not.toHaveTextContent("late");
+    expect(screen.getByTestId("cron-delivery-row-ontime")).not.toHaveTextContent("late");
+  });
+
+  it("labels a removed one-shot's row with the name its log line carries", async () => {
+    installFetch({ entries: [], deliveries: [line("k7q2", 7200)] });
+    renderLog(SERVER);
+    const row = await screen.findByTestId("cron-delivery-row-k7q2");
+    expect(row).toHaveTextContent("timer k7q2");
+    expect(row).toHaveTextContent("delivered · 2h late");
+    // The entry is gone, so the row is history, not a way into a sheet.
+    expect(row).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("sorts the outcome column on the raw outcome, not the late suffix", async () => {
+    // Three `delivered` lines tie on the raw outcome, so an ascending sort
+    // keeps the API order; sorting on the rendered text would reverse it
+    // ("delivered" < "delivered · 10m late" < "delivered · 2h late").
+    installFetch({
+      entries: [],
+      deliveries: [line("first", 7200), line("second", 600), line("third")],
+    });
+    renderLog(SERVER);
+    await screen.findByTestId("cron-delivery-row-first");
+    fireEvent.click(screen.getByLabelText("Sort by outcome"));
+    expect(screen.getByText("outcome").closest("th")).toHaveAttribute("aria-sort", "ascending");
+    expect(rowOrder()).toEqual([
+      "cron-delivery-row-first",
+      "cron-delivery-row-second",
+      "cron-delivery-row-third",
+    ]);
+  });
+});
+
 describe("CronLog operator-loop runs", () => {
   it("opens a run delivery's sheet with the run id, outcome and run log path", async () => {
     const loop: CronEntry = {

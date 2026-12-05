@@ -1,0 +1,58 @@
+id: nq9p
+name: 261205-nq9p-cron-one-shot-timer
+created: 2026-12-05T15:20:15Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 23
+    acceptance_count: 25
+    acceptance_completed: 25
+confidence:
+    certain: 5
+    confident: 10
+    tentative: 0
+    unresolved: 0
+    score: 3.3
+    fuzzy: true
+    dimensions:
+        signal: 68.7
+        reversibility: 79.0
+        competence: 77.3
+        disambiguation: 71.0
+stage_metrics:
+    intake: {started_at: "2026-12-05T15:20:15Z", driver: fab-new, iterations: 1, completed_at: "2026-12-05T15:23:55Z"}
+    apply: {started_at: "2026-12-05T19:23:05Z", driver: fab-fff, iterations: 6, completed_at: "2026-12-05T19:24:18Z"}
+    review: {started_at: "2026-12-05T19:24:18Z", driver: fab-fff, iterations: 6, completed_at: "2026-12-05T19:26:47Z"}
+    hydrate: {started_at: "2026-12-05T19:26:47Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T19:34:59Z"}
+    ship: {started_at: "2026-12-05T19:34:59Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T19:39:13Z"}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1283
+base_branch: main
+true_impact:
+    added: 4601
+    deleted: 242
+    net: 4359
+    excluding:
+        added: 3492
+        deleted: 163
+        net: 3329
+    tests:
+        added: 2075
+        deleted: 41
+        net: 2034
+    computed_at: "2026-12-05T19:39:13Z"
+    computed_at_stage: ship
+change_type_source: explicit
+summary: Document cron one-shot timers across scheduling, receipt recovery, CLI, HTTP, MCP, and the Console UI
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-05T19:39:13Z

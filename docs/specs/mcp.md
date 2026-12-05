@@ -214,8 +214,9 @@ The two action-enum tools (`board`, `tab_web`) share one shape: a positional
 `action` enum on the parent path, the flags **persistent on the parent** (the
 drift guard resolves flags on the row's path), and per-action required-ness
 enforced by the verb's own usage errors and stated in the row's description.
-A duration-string input (e.g. `cron_add`'s `every`) is `type: string` with a
-Go-duration pattern over a pflag `duration` flag.
+A duration-string input (e.g. `cron_add`'s `every` or `in`) is `type: string` with a
+Go-duration pattern over a pflag `duration` flag. A time input (`cron_add`'s
+`at`) is `type: string` with an RFC 3339 pattern whose zone is mandatory.
 
 Rules:
 
@@ -274,7 +275,7 @@ not this spec's.
 | Spawn | `new_window` | `tab new [--session =S] [--cwd] [--name] [--layout]` | — | yes (`--json`; a bare document until the envelope lands) |
 | Spawn | `operator` | `operator [--workers] [--dir /abs/path] [-L]` | idem | yes (`--json`) |
 | Spawn | `snapshot_restore` | `mux snapshot restore <server> [--at <unix>]` | — | no (text report) |
-| Spawn | `cron_add` | `cron add <prompt> (--every\|--backoff\|--cron) (--pane\|--session\|--role)` | — | yes (`--json`) |
+| Spawn | `cron_add` | `cron add <prompt> (--every\|--backoff\|--cron\|--in\|--at) (--pane\|--session\|--role)` | — | yes (`--json`) |
 | Steer UI | `tab_layout` | `tab layout @N [L \| --add S \| --rm S \| --promote S \| --cycle]` | — | yes (`--json`) |
 | Steer UI | `tab_web` | `tab web add\|rm\|select\|mv` (action enum) | — | yes (`--json`) |
 | Steer UI | `tab_code` | `tab code set @N <folder>` | — | yes (`--json`) |

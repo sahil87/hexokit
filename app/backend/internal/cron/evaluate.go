@@ -17,6 +17,20 @@ type Diagnostic struct {
 	Detail  string
 }
 
+// Diagnostic reasons for one-shots: DiagOnceSpent marks one skipped because
+// its fire is already logged, DiagOnceRemoveFailed a spent one the tick could
+// not remove (it retries on the next tick).
+const (
+	DiagOnceSpent        = "once-spent"
+	DiagOnceRemoveFailed = "once-remove-failed"
+	// DiagOnceHistoryUnreadable marks a one-shot held back because the
+	// delivery log could not be read: whether it has already fired is unknown.
+	DiagOnceHistoryUnreadable = "once-history-unreadable"
+	// DiagLogUnreadable marks a server whose delivery log exists but could not
+	// be read this tick.
+	DiagLogUnreadable = "log-unreadable"
+)
+
 // FireReason is why a fire is due: the schedule predicate, the wake edge, or a
 // trigger marker (TriggerFireReason).
 type FireReason string
@@ -60,9 +74,10 @@ type Fire struct {
 	// other schedules).
 	Rung int
 	// DueAt is the scheduled time the fire came due (every: anchor+interval;
-	// backoff: the ladder's next-fire; cron: the occurrence; wake fires and
-	// catch-up late fires: now). It feeds the deliverer's when-idle hold
-	// bound, so a held fire expires on ITS schedule time, not the tick's.
+	// backoff: the ladder's next-fire; cron: the occurrence; wake fires,
+	// catch-up late fires and one-shots: now). It feeds the deliverer's
+	// when-idle hold bound, so a held fire expires on ITS schedule time, not
+	// the tick's — and a fire that carries now never expires.
 	DueAt time.Time
 	At    time.Time
 }
@@ -87,6 +102,10 @@ type EvalInput struct {
 	// entry does not fire while its run is going (the runner's own busy gate
 	// stays as the race backstop).
 	RunInFlight bool
+	// LogUnreadable reports that the delivery log exists but could not be read,
+	// so Log is empty for want of access, not for want of history. One-shots
+	// are held back while it is set: their receipts live only in the log.
+	LogUnreadable bool
 	// TriggerReason is the pending trigger marker's reason ("" when none). It
 	// makes the server's loop entry due once — after the muted and in-flight
 	// suppressions, which still win.
@@ -129,6 +148,21 @@ func Evaluate(in EvalInput) EvalResult {
 		}
 		diag := func(reason, detail string) {
 			res.Diags = append(res.Diags, Diagnostic{Server: in.Server, EntryID: e.ID, Reason: reason, Detail: detail})
+		}
+
+		// A spent one-shot is only waiting for the tick to remove it. The check
+		// precedes the muted gate so removal never depends on the mute state.
+		// With the log unreadable, spent cannot be told from unspent, and a
+		// late fire is the lesser harm than a second one.
+		if e.Schedule.Kind == ScheduleOnce {
+			if in.LogUnreadable {
+				diag(DiagOnceHistoryUnreadable, "delivery log unreadable; the one-shot waits until its history can be read")
+				continue
+			}
+			if onceSpent(e, in.Log) {
+				diag(DiagOnceSpent, "the one-shot's fire is logged; removal pending")
+				continue
+			}
 		}
 
 		if e.EffectivelyMuted(in.Now) {
@@ -188,6 +222,11 @@ func Evaluate(in EvalInput) EvalResult {
 			}
 		case ScheduleCron:
 			schedDue, missed, dueAt = cronScheduleDue(e, in.Log, in.Now)
+		case ScheduleOnce:
+			// A spent one-shot never reaches this switch. dueAt stays now: a
+			// one-shot is never dropped for lateness, so it opts out of the
+			// when-idle hold bound.
+			schedDue = onceTimePassed(e, in.Now)
 		default:
 			diag("unknown-schedule-kind", e.Schedule.Kind)
 		}

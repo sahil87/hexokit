@@ -21,6 +21,9 @@ const (
 	ScheduleEvery   = "every"
 	ScheduleBackoff = "backoff"
 	ScheduleCron    = "cron"
+	// ScheduleOnce fires one time, at Schedule.At, and the tick then removes the
+	// entry (once.go).
+	ScheduleOnce = "once"
 )
 
 // Target kinds.
@@ -100,7 +103,7 @@ func (d Duration) MarshalYAML() (any, error) {
 // Schedule is the entry's timing predicate. every carries Interval; backoff
 // carries Min + Max (the ladder is keyed on the target pane's idle epoch);
 // cron carries a 5-field Expr, with CatchUp ("once") opting into one late fire
-// per missed gap.
+// per missed gap; once carries At, an absolute fire time in unix seconds.
 type Schedule struct {
 	Kind     string   `yaml:"kind"`
 	Interval Duration `yaml:"interval,omitempty"`
@@ -108,6 +111,7 @@ type Schedule struct {
 	Max      Duration `yaml:"max,omitempty"`
 	Expr     string   `yaml:"expr,omitempty"`
 	CatchUp  string   `yaml:"catch_up,omitempty"`
+	At       int64    `yaml:"at,omitempty"`
 }
 
 // WakeOn is the edge trigger OR'd with the schedule: fire when the named
@@ -191,6 +195,10 @@ func (e Entry) validateLoop() error {
 		return fmt.Errorf("unknown run value %q (only %q)", e.Run, RunOperatorLoop)
 	}
 	switch {
+	case e.Schedule.Kind == ScheduleOnce:
+		// The tick removes a fired one-shot, and the seeder would then
+		// re-create the loop entry with its default ladder.
+		return fmt.Errorf("run %q entry must not use schedule kind %q", e.Run, ScheduleOnce)
 	case e.Payload != "":
 		return fmt.Errorf("run %q entry must not carry a payload", e.Run)
 	case e.Target != (Target{}):
@@ -223,10 +231,26 @@ func (e Entry) validateSchedule() error {
 		if _, err := robfigcron.ParseStandard(e.Schedule.Expr); err != nil {
 			return fmt.Errorf("cron expression %q does not parse: %w", e.Schedule.Expr, err)
 		}
+	case ScheduleOnce:
+		// The time is never compared with the clock here: an entry whose time
+		// has passed must keep loading, or a late one-shot could never fire.
+		if e.Schedule.At <= 0 {
+			return fmt.Errorf("once schedule needs a positive at (unix seconds)")
+		}
 	case "":
 		return fmt.Errorf("missing schedule kind")
 	default:
 		return fmt.Errorf("unknown schedule kind %q", e.Schedule.Kind)
+	}
+	if e.Schedule.At != 0 && e.Schedule.Kind != ScheduleOnce {
+		return fmt.Errorf("at only applies to kind once, got kind %q", e.Schedule.Kind)
+	}
+	// A wake fire that is held or answered by a respawn has consumed its edge
+	// without delivering, and a one-shot has no later schedule point to fall
+	// back on before its own time. Until an event can stay pending, the two
+	// do not combine.
+	if e.Schedule.Kind == ScheduleOnce && e.WakeOn != nil {
+		return fmt.Errorf("wake_on does not apply to a once schedule")
 	}
 	// catch_up is cron-kind-only: interval/idle-anchored schedules have no
 	// occurrences to catch up on.

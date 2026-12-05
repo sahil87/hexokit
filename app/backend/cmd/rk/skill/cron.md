@@ -10,9 +10,9 @@ command -v rk >/dev/null 2>&1 || exit 0
 
 ## What a cron entry is
 
-An entry is **a prompt plus a schedule**, stored in the resolved server's intent file (`$XDG_STATE_HOME/hexokit/cron/<server>.yaml`). This is not a system cron: **nothing is ever executed**. At fire time rk types the prompt into the target agent's chat through the injection engine and presses Enter, exactly as if a person had typed it — to run a command, ask the agent to run it in the prompt text. A daemon ticker evaluates the entries; an occurrence the daemon was down for is logged `missed`, never fired late — except a `--cron` entry with `--catch-up once`, which fires once late after a gap.
+An entry is **a prompt plus a schedule**, stored in the resolved server's intent file (`$XDG_STATE_HOME/hexokit/cron/<server>.yaml`). This is not a system cron: **nothing is ever executed**. At fire time rk types the prompt into the target agent's chat through the injection engine and presses Enter, exactly as if a person had typed it — to run a command, ask the agent to run it in the prompt text. A daemon ticker evaluates the entries; an occurrence the daemon was down for is logged `missed`, never fired late. There are two exceptions: a `--cron` entry with `--catch-up once` fires once late after a gap, and a one-shot (`--in` / `--at`) always fires late rather than never.
 
-Reach for it for **periodic checks** ("check on PR #123 every 30 minutes"), **idle nudges** ("if the build session has been quiet for 5m, ask it for a status"), **wall-clock reminders** ("remind me at 9am"), and wake-on-state work — a backoff ladder plus `--wake-on agent-state-change` reviews when agents finish instead of polling. The operator's clock is the daemon-seeded `operator loop` entry (on a server with rk's operator state file; it mutes any older typed `operator tick` entry). It has no target or prompt — it runs a check and, only on a change, a one-shot run — and appears in `rk cron list` with target `operator loop`; tune it with `rk cron edit`/`mute`, but `rk cron add` cannot create it.
+Reach for it for **periodic checks** ("check on PR #123 every 30 minutes"), **idle nudges** ("if the build session has been quiet for 5m, ask it for a status"), **wall-clock reminders** ("remind me at 9am"), **one-shot timers** ("wake me in 20 minutes to re-check the deploy"), and wake-on-state work — a backoff ladder plus `--wake-on agent-state-change` reviews when agents finish instead of polling. The operator's clock is the daemon-seeded `operator loop` entry (on a server with rk's operator state file; it mutes any older typed `operator tick` entry). It has no target or prompt — it runs a check and, only on a change, a one-shot run — and appears in `rk cron list` with target `operator loop`; tune it with `rk cron edit`/`mute`, but `rk cron add` cannot create it.
 
 ## `rk cron add` — one prompt, one schedule
 
@@ -21,6 +21,7 @@ rk cron add "check PRs" --every 1h
 rk cron add "wake up" --idle-every 3m
 rk cron add "tick" --backoff --min 2m --max 30m
 rk cron add "standup" --cron "0 9 * * *" --catch-up once
+rk cron add "re-check the deploy and report" --in 20m
 rk cron add "anything waiting on me? one line" --backoff --min 3m --max 24m --wake-on agent-state-change --deliver skip-if-busy --session 4fe2abc-1c3b-4f7e-9a2d-8b5c4e1f0a37 --if-absent respawn
 ```
 
@@ -30,12 +31,23 @@ Exactly one schedule flag per entry:
 - `--idle-every <dur>` — fire every `<dur>` of agent quiet: a flat backoff ladder whose count restarts on genuine activity (the clock's own deliveries never restart it).
 - `--backoff [--min <dur>] [--max <dur>]` — a backoff ladder keyed on the target pane's idle epoch — resets on genuine activity, continues otherwise; `60s`→`30m` by default.
 - `--cron "<expr>"` — a 5-field cron expression in the daemon's local time, validated at add time; `--catch-up once` opts into one late fire after a gap.
+- `--in <dur>` or `--at <time>` — a **one-shot**: it fires once and its entry is then removed. `--in 20m` is turned into an absolute time when you add it, so a daemon restart does not move it. `--at` takes an RFC 3339 time with a zone (`2026-12-06T09:25:00+05:30`, or the output of `date -Iseconds -d '+2 hours'`) and must be in the future.
 
 The wake flags add the reactive channel, OR'd with the schedule:
 
 - `--wake-on agent-state-change` — the entry also fires on an actionable agent-state edge: a pane in scope going `waiting`/`idle` or vanishing (a pane going `active` never fires — an agent starting work needs nobody).
 - `--wake-scope server` — the fingerprint scope (today only `server`).
 - `--wake-debounce <dur>` (default `60s`) — hold the fire this long after the entry's own newest delivery; a burst coalesces into one fire. The knobs are a usage error without `--wake-on`. On `edit`, `--wake-on <event>` replaces the whole block and `--wake-on none` clears it.
+
+### One-shot timers
+
+Use a one-shot when you want one wake-up, not a cadence; a repeating entry that you plan to `rm` after its first fire is the wrong tool.
+
+- **It fires late rather than never.** If the daemon was down, or the entry was muted, when its time passed, it fires on the first tick after that.
+- **It waits for an idle agent by default.** `--deliver` defaults to `when-idle` for a one-shot, and the hold has no time limit. Pass `--deliver immediate` to type into a busy agent, or `--deliver skip-if-busy` to drop the timer if the agent is busy at that moment.
+- **Its first logged outcome is final.** After `delivered`, `failed`, `skipped-busy`, `skipped-absent`, `notified-absent` or `rate-capped` the entry is removed and is not retried. The one exception is a `--respawn` command: it brings the target back and delivers nothing, so the entry stays and the revived agent gets the prompt on the next tick. (A session target resumed without a command gets the prompt as part of the resume, and that settles the timer.)
+- **The delivery log is the record.** The entry no longer appears in `rk cron list`; the Cron Log line keeps its name, its outcome and how late it fired.
+- `--wake-on` does not combine with a one-shot: it fires at its time only.
 
 `--name` defaults to a prompt prefix. Success prints `<id> <name> [<schedule> -> <target>]`; `--json` prints the receipt `{"id","name","schedule","target"}` (the same four fields, as the same strings).
 
@@ -51,7 +63,7 @@ Run inside a tmux pane, the target defaults down a ladder — your window's role
 
 ## Delivery and absent-target policies
 
-- `--deliver immediate|when-idle|skip-if-busy` (default `immediate`): `when-idle` holds the fire while the target pane's agent reads busy; `skip-if-busy` reads the state once at due time and drops a busy-pane fire (logged `skipped-busy`).
+- `--deliver immediate|when-idle|skip-if-busy` (default `immediate`; `when-idle` for a one-shot): `when-idle` holds the fire while the target pane's agent reads busy; `skip-if-busy` reads the state once at due time and drops a busy-pane fire (logged `skipped-busy`).
 - `--if-absent skip|notify|respawn` (default `skip`): the disposition of a due fire whose target doesn't resolve. With `respawn`, repeat `--respawn <arg>` to give the command that brings the target back — one argv element per occurrence; the exact text `{server}` in any element is replaced with the entry's stamped server name at fire time. An argv is required for role and pane targets, optional for session targets (which default to resuming the closed session).
 
 ## Managing entries
@@ -63,6 +75,7 @@ rk cron mute a3f9 --for 2h         # lease: muted until now+2h, resumes on its o
 rk cron mute a3f9 --off            # unmute (clears flag and lease)
 rk cron pin a3f9                   # exempt from orphan expiry; --off unpins
 rk cron edit a3f9 --idle-every 3m  # replace one field in place, keeping id + history
+rk cron edit k7q2 --in 45m         # re-arm a one-shot (keeps its stored --deliver policy)
 rk cron rm a3f9                    # remove by id
 ```
 
@@ -81,6 +94,9 @@ rk cron add "post a status line on where you are" --idle-every 5m --session 4fe2
 
 # A 9am wall-clock reminder, catching up once if the daemon was down:
 rk cron add "morning standup soon — summarize what I have open" --cron "0 9 * * *" --catch-up once --role operator
+
+# One wake-up in 20 minutes, then the entry is gone (waits for this agent to be idle):
+rk cron add "re-check the deploy with gh run list and tell me the result" --in 20m
 
 # Mute the operator loop for 2h (the lease lapses on its own):
 rk cron mute "$(rk cron list --json | jq -r '.result[] | select(.name == "operator loop") | .id')" --for 2h

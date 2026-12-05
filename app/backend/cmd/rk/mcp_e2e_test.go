@@ -556,6 +556,23 @@ func TestMCPEndToEnd(t *testing.T) {
 		t.Fatalf("cron_add receipt = %+v, want an id with schedule/target", addRcpt)
 	}
 
+	// A one-shot through the same row: `in` reaches --in and the receipt
+	// renders the absolute time.
+	res = call("cron_add", map[string]any{"server": server, "prompt": "re-check the deploy", "in": "20m", "role": "operator"})
+	if res.IsError {
+		t.Fatalf("cron_add (in) IsError: %s", textOf(res))
+	}
+	var onceRcpt struct {
+		ID       string `json:"id"`
+		Schedule string `json:"schedule"`
+	}
+	if err := json.Unmarshal([]byte(textOf(res)), &onceRcpt); err != nil {
+		t.Fatalf("cron_add (in) text is not the receipt: %v\n%s", err, textOf(res))
+	}
+	if onceRcpt.ID == "" || !strings.HasPrefix(onceRcpt.Schedule, "once ") {
+		t.Fatalf("cron_add (in) receipt = %+v, want an id and a `once <time>` schedule", onceRcpt)
+	}
+
 	res = call("cron_mute", map[string]any{"server": server, "id": addRcpt.ID, "for": "30m"})
 	if res.IsError {
 		t.Fatalf("cron_mute IsError: %s", textOf(res))

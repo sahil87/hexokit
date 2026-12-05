@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { describeDeliver, describeSchedule, humanizeDuration } from "./cron-schedule";
+import {
+  describeDeliver,
+  describeOnceAt,
+  describeSchedule,
+  humanizeDuration,
+} from "./cron-schedule";
+
+// A one-shot's fire time built from LOCAL calendar fields, so the expected
+// sentence holds in whatever zone the suite runs.
+const ONCE_AT = Math.floor(new Date(2026, 11, 6, 9, 25).getTime() / 1000);
+const ONCE_SENTENCE = "once at 2026-12-06 09:25";
 
 describe("humanizeDuration", () => {
   it.each([
@@ -74,6 +84,33 @@ describe("describeSchedule", () => {
   it("renders an unknown kind without fabricating a phrasing", () => {
     expect(describeSchedule({ schedule: { kind: "weird" } })).toBe("unknown schedule (weird)");
   });
+
+  it("describes a one-shot as once at its local date and time", () => {
+    expect(describeSchedule({ schedule: { kind: "once", at: ONCE_AT } })).toBe(ONCE_SENTENCE);
+  });
+
+  it("never fabricates a time for a one-shot without a usable at", () => {
+    expect(describeSchedule({ schedule: { kind: "once" } })).toBe("once at an unknown time");
+    expect(describeSchedule({ schedule: { kind: "once", at: 0 } })).toBe(
+      "once at an unknown time",
+    );
+  });
+
+  it("appends wakeOn to a one-shot like any other kind", () => {
+    expect(
+      describeSchedule({
+        schedule: { kind: "once", at: ONCE_AT },
+        wakeOn: { event: "agent-state-change" },
+      }),
+    ).toBe(`${ONCE_SENTENCE}; wakes on agent-state-change`);
+  });
+});
+
+describe("describeOnceAt", () => {
+  it("is the one-shot sentence describeSchedule renders", () => {
+    expect(describeOnceAt(ONCE_AT)).toBe(ONCE_SENTENCE);
+    expect(describeOnceAt(undefined)).toBe("once at an unknown time");
+  });
 });
 
 describe("describeDeliver", () => {
@@ -85,6 +122,19 @@ describe("describeDeliver", () => {
 
   it("describes when-idle as held until idle, bounded by the hold window", () => {
     expect(describeDeliver("when-idle")).toBe("held until the agent is idle (up to 2h)");
+  });
+
+  it("drops the hold bound for when-idle on a one-shot, and only there", () => {
+    expect(describeDeliver("when-idle", "once")).toBe("held until the agent is idle");
+    expect(describeDeliver("when-idle", "every")).toBe(
+      "held until the agent is idle (up to 2h)",
+    );
+  });
+
+  it("words the other policies the same on a one-shot", () => {
+    expect(describeDeliver("immediate", "once")).toBe("delivered immediately");
+    expect(describeDeliver("", "once")).toBe("delivered immediately");
+    expect(describeDeliver("skip-if-busy", "once")).toBe("skipped when the agent is busy");
   });
 
   it("describes skip-if-busy as skipped when busy", () => {

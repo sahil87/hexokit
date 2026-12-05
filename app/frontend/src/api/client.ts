@@ -2312,13 +2312,19 @@ export async function getRiffPresets(
 
 /** One cron schedule on the wire (the on-disk YAML's kind + params, camelCase).
  *  Which param fields are populated depends on `kind`: every → `interval`,
- *  backoff → `min`/`max`, cron → `expr`. */
+ *  backoff → `min`/`max`, cron → `expr`, once → `at`. */
 export interface CronSchedule {
   kind: string;
   interval?: string;
   min?: string;
   max?: string;
   expr?: string;
+  /** The one-shot's fire time (unix seconds). Read shape always carries it for
+   *  kind `once`; a create/edit body sends it OR `in`, never both. */
+  at?: number;
+  /** Request-only: a Go duration ("20m") the server resolves to `at` against
+   *  its own clock. Never present on a read. */
+  in?: string;
 }
 
 /** Optional wake-on-event clause (`wake_on` in the entry file). */
@@ -2330,7 +2336,9 @@ export interface CronWakeOn {
 
 /** One cron entry as GET /api/cron serves it: the intent fields plus the
  *  derived facts. `lastFired` is unix seconds, 0 = never; `nextFire` is
- *  present only when the evaluator computed one (absent = "unknown"). */
+ *  present only when the evaluator computed one (absent = "unknown"). On a
+ *  `once` entry `nextFire` equals `schedule.at` until the fire is logged,
+ *  then it is absent. */
 export interface CronEntry {
   id: string;
   name?: string;
@@ -2367,7 +2375,9 @@ export interface CronEntry {
 
 /** One delivery-log line from GET /api/cron's `deliveries` array
  *  (most-recent-first, capped server-side). `name` is joined from the entry
- *  when it still exists — empty for a since-deleted entry. */
+ *  when it still exists, else it is the name the log line itself recorded (a
+ *  fired `once` entry is removed, and its line keeps the name) — empty for
+ *  any other since-deleted entry. */
 export interface CronDelivery {
   ts: number;
   entry: string;
@@ -2375,6 +2385,9 @@ export interface CronDelivery {
   target: string;
   reason: string;
   outcome: string;
+  /** Whole seconds between a `once` entry's scheduled time and the tick that
+   *  wrote this line; present only when positive. */
+  late?: number;
   /** Operator-loop run id behind a `ran`/`run-failed`/`run-lost` outcome;
    *  `runLog` is that run's log file path and `transcript` the provider
    *  transcript path — each present only while the run record still exists. */
@@ -2575,7 +2588,9 @@ export async function postOperatorWake(server: string, reason?: string): Promise
 
 /** Body for POST /api/cron/create — the `rk cron add` schema fields in
  *  camelCase. `target` defaults server-side only through validation, so the
- *  caller always sends one (the dialog targets role "operator"). */
+ *  caller always sends one (the dialog targets role "operator"). A `once`
+ *  schedule carries exactly one of `in` / `at`, and an absent `deliver` on it
+ *  is stored as `when-idle` (`immediate` for every other kind). */
 export interface CronCreateBody {
   name?: string;
   schedule: CronSchedule;
@@ -2620,7 +2635,9 @@ export async function muteCron(
 }
 
 /** Body for POST /api/cron/edit — only the fields being changed, alongside
- *  `id`. `respawn: []` clears the stored argv. */
+ *  `id`. `respawn: []` clears the stored argv. A `once` schedule here re-arms
+ *  the entry (same `in` / `at` rule as create); omit `schedule` to keep the
+ *  stored time. */
 export interface CronEditBody {
   id: string;
   name?: string;

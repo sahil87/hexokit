@@ -137,6 +137,18 @@ describe("CronEntryDetailSheet", () => {
     expect(screen.getByTestId("cron-entry-deliver")).toHaveTextContent("delivered immediately");
   });
 
+  it("a one-shot's when-idle Deliver row carries no hold bound", () => {
+    installFetch();
+    renderSheet({
+      ...ENTRY,
+      schedule: { kind: "once", at: 1_800_000_000 },
+      deliver: "when-idle",
+    });
+    const deliver = screen.getByTestId("cron-entry-deliver");
+    expect(deliver).toHaveTextContent("held until the agent is idle");
+    expect(deliver).not.toHaveTextContent("up to 2h");
+  });
+
   it("mute toggle POSTs the flipped value and reflects it optimistically", async () => {
     const { calls } = installFetch();
     renderSheet();
