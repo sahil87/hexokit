@@ -154,19 +154,14 @@ function ThemePairControl() {
   );
 }
 
-/** Quake terminal opacity: the desktop drawer's glass background. A
- *  per-viewer localStorage resident like the terminal font — NOT a registry
- *  key (the registry is per-instance daemon config; glass is per-eye). The
- *  slider honors the 0.5–1.0 clamp; 100% disables the backdrop blur
- *  entirely. The open quake terminal reflects changes live via the store's pub/sub. */
-function QuakeOpacityControl() {
+function QuakeOpacityControl({ appWide }: { appWide: boolean }) {
   const [opacity, setOpacity] = useQuakeOpacity();
   return (
     <PreferenceRow
       label="Quake terminal opacity"
       sublabel="Desktop quake terminal background; 100% turns off the blur"
-      meta={QUAKE_OPACITY_KEY}
-      scope="local"
+      meta={appWide ? "viewer.quakeOpacity" : QUAKE_OPACITY_KEY}
+      scope={appWide ? "app" : "local"}
       htmlFor="settings-quake-opacity"
       anchor={SETTINGS_PLACES.quake}
     >
@@ -248,9 +243,11 @@ function TerminalFontControl({ appWide }: { appWide: boolean }) {
  * state keeps the row with a "Not supported in this browser" note.
  */
 function NotificationsControl() {
-  const { state, enable, sendTest } = usePushSubscription();
+  const { state, enable, sendTest, appWide } = usePushSubscription();
   const { surface, hostName } = useSettingsScope();
   const shell = surface === "shell";
+  const localSublabel = shell ? `OS notifications for ${hostName}` : `Web Push to this browser for ${hostName}`;
+  const localMeta = shell ? SHELL_NOTIFICATIONS_KEY : "Web Push subscription";
   const subscribed = state === "subscribed";
   const denied = state === "denied";
 
@@ -260,9 +257,9 @@ function NotificationsControl() {
   return (
     <PreferenceRow
       label="Notifications"
-      sublabel={shell ? `OS notifications for ${hostName}` : `Web Push to this browser for ${hostName}`}
-      meta={shell ? SHELL_NOTIFICATIONS_KEY : "Web Push subscription"}
-      scope="local"
+      sublabel={appWide ? "OS notifications from this app" : localSublabel}
+      meta={appWide ? "viewer.shellNotifications" : localMeta}
+      scope={appWide ? "app" : "local"}
       anchor={SETTINGS_PLACES.notifications}
     >
       {state === "unsupported" && !shell ? (
@@ -619,7 +616,7 @@ function GeneralPanel({
 }
 
 function AppearancePanel() {
-  const appWide = useViewerPrefs().confirmed !== null;
+  const { confirmed, sharesNotificationsAndOpacity } = useViewerPrefs();
   const { surface } = useSettingsScope();
   const stripPrefs = useStripPrefs();
   return (
@@ -634,8 +631,8 @@ function AppearancePanel() {
         </SettingsTopic>
       )}
       <SettingsTopic label="Terminal">
-        <TerminalFontControl appWide={appWide} />
-        <QuakeOpacityControl />
+        <TerminalFontControl appWide={confirmed !== null} />
+        <QuakeOpacityControl appWide={sharesNotificationsAndOpacity} />
       </SettingsTopic>
     </div>
   );

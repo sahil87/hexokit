@@ -178,7 +178,7 @@ export function ChromeProvider({ children }: { children: React.ReactNode }) {
   const [dismissedAt, setDismissedAt] = useState<number | null>(null);
   const [dragWidth, setDragWidth] = useState<number | null>(null);
   const appWide = viewer.confirmed !== null;
-  const sidebarOpen = dismissedAt !== viewer.broadcastCount &&
+  const sidebarOpen = dismissedAt !== viewer.sidebarOpenRevision &&
     (viewer.effective.sidebarOpen ?? (appWide ? defaultSidebarOpen : localSidebarOpen));
   const sidebarWidth = dragWidth ?? viewer.effective.sidebarWidth ??
     (appWide ? SIDEBAR_WIDTH_BOUNDS.default : localSidebarWidth);
@@ -192,8 +192,7 @@ export function ChromeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const dismissSidebar = useCallback(() => {
-    // An app broadcast supersedes a transient dismissal in this view.
-    setDismissedAt(getViewerPrefsSnapshot().broadcastCount);
+    setDismissedAt(getViewerPrefsSnapshot().sidebarOpenRevision);
     writeBrowserViewerPref(() => {
       writeCachedViewerValue(SIDEBAR_OPEN_STORAGE_KEY, false);
       setLocalSidebarOpen(false);

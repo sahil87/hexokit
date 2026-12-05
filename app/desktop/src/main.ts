@@ -165,7 +165,7 @@ import {
   ViewsState,
   watchesHostLoad,
 } from "./views";
-import { DEFAULT_ZOOM_LEVEL, loadPrefs, seedViewerPrefs, setPref, setZoomLevelPref } from "./prefs";
+import { DEFAULT_ZOOM_LEVEL, loadPrefs, prefChangeChannels, seedViewerPrefs, setPref, setZoomLevelPref } from "./prefs";
 import {
   addWebView,
   adoptParkedWebView,
@@ -3193,12 +3193,13 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle("prefs:set", (event, payload: unknown): IpcResult => {
     if (!isHostsSender(event)) return { ok: false, error: "Not allowed" };
-    if (typeof payload !== "object" || payload === null || !("key" in payload) || !("value" in payload)) {
+    if (typeof payload !== "object" || payload === null ||
+        !("key" in payload) || typeof payload.key !== "string" || !("value" in payload)) {
       return { ok: false, error: "Invalid request" };
     }
     const next = setPref(userDataDir(), payload.key, payload.value);
     if (next === null) return { ok: false, error: "Invalid request" };
-    broadcastToHostViews("prefs:changed", next);
+    for (const channel of prefChangeChannels([payload.key])) broadcastToHostViews(channel, next);
     return { ok: true };
   });
 
@@ -3206,7 +3207,7 @@ function registerIpcHandlers(): void {
     if (!isHostsSender(event)) return { ok: false, error: "Not allowed" };
     const result = seedViewerPrefs(userDataDir(), entries);
     if (result === null) return { ok: false, error: "Invalid request" };
-    if (result.changed) broadcastToHostViews("prefs:changed", result.prefs);
+    for (const channel of prefChangeChannels(result.changedKeys)) broadcastToHostViews(channel, result.prefs);
     return { ok: true };
   });
 

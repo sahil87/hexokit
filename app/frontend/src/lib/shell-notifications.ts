@@ -1,6 +1,8 @@
 import { isShell } from "@/lib/shell";
+import { readCachedShellNotifications, writeCachedShellNotifications } from "@/lib/viewer-prefs-cache";
+import { getViewerPrefsSnapshot } from "@/lib/viewer-prefs-store";
 
-export const SHELL_NOTIFICATIONS_KEY = "hexokit-shell-notifications";
+export { SHELL_NOTIFICATIONS_KEY } from "@/lib/viewer-prefs-cache";
 const CLAIM_PREFIX = "hexokit-notify-claim-";
 const CLAIM_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const CLAIM_KEEP_LIMIT = 32;
@@ -60,26 +62,12 @@ export function sameOriginPath(value: unknown): string | null {
 }
 
 export function isShellNotificationsEnabled(): boolean {
-  if (typeof window === "undefined") return false;
-  try {
-    return window.localStorage.getItem(SHELL_NOTIFICATIONS_KEY) === "on";
-  } catch {
-    return false;
-  }
+  const { confirmed, effective, sharesNotificationsAndOpacity } = getViewerPrefsSnapshot();
+  if (sharesNotificationsAndOpacity && confirmed !== null) return effective.shellNotifications ?? false;
+  return readCachedShellNotifications();
 }
 
-export function setShellNotificationsEnabled(on: boolean): void {
-  if (typeof window === "undefined") return;
-  try {
-    if (on) {
-      window.localStorage.setItem(SHELL_NOTIFICATIONS_KEY, "on");
-    } else {
-      window.localStorage.removeItem(SHELL_NOTIFICATIONS_KEY);
-    }
-  } catch {
-    // A blocked preference store leaves notifications disabled.
-  }
-}
+export { writeCachedShellNotifications as setShellNotificationsEnabled };
 
 export function claimNotification(id: string, store: ClaimStore): boolean {
   const normalized = id.trim();

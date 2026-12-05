@@ -1,11 +1,14 @@
 // Keep the bounds aligned with app/desktop/src/prefs.ts.
 export const TERMINAL_FONT_BOUNDS = { min: 8, max: 24, step: 1 };
 export const SIDEBAR_WIDTH_BOUNDS = { default: 220, min: 160, max: 400 };
+export const QUAKE_OPACITY_BOUNDS = { min: 0.5, max: 1 };
 
 interface ViewerValues {
   terminalFontSize: number | null;
   sidebarOpen: boolean;
   sidebarWidth: number;
+  shellNotifications: boolean;
+  quakeOpacity: number;
 }
 
 export type ViewerPrefs = Partial<ViewerValues>;
@@ -36,5 +39,8 @@ export function parseViewerPrefs(payload: unknown): ViewerPrefs | null {
   if (font !== undefined) prefs.terminalFontSize = font;
   if (typeof viewer.sidebarOpen === "boolean") prefs.sidebarOpen = viewer.sidebarOpen;
   if (width !== undefined) prefs.sidebarWidth = width;
+  if (typeof viewer.shellNotifications === "boolean") prefs.shellNotifications = viewer.shellNotifications;
+  const opacity = parseNumber(viewer.quakeOpacity, QUAKE_OPACITY_BOUNDS);
+  if (opacity !== undefined) prefs.quakeOpacity = opacity;
   return prefs;
 }

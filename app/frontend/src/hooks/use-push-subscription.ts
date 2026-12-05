@@ -7,11 +7,12 @@ import {
   sendTestNotification,
   type PushState,
 } from "@/lib/push";
-import { isShell } from "@/lib/shell";
+import { isShell, setShellViewerPref } from "@/lib/shell";
 import {
   isShellNotificationsEnabled,
   setShellNotificationsEnabled,
 } from "@/lib/shell-notifications";
+import { getViewerPrefsSnapshot, useViewerPrefs } from "@/lib/viewer-prefs-store";
 
 const TEST_NOTIFICATION_BODY = "Test notification — if you can see this, delivery works.";
 
@@ -27,10 +28,14 @@ export function usePushSubscription(): {
   enable: () => Promise<void>;
   sendTest: () => Promise<void>;
   actions: PaletteAction[];
+  appWide: boolean;
 } {
-  const [state, setState] = useState<PushState>("default");
+  const [localState, setState] = useState<PushState>("default");
   const { addToast } = useToast();
   const shell = isShell();
+  const viewer = useViewerPrefs();
+  const appWide = shell && viewer.sharesNotificationsAndOpacity;
+  const state = appWide ? (isShellNotificationsEnabled() ? "subscribed" : "default") : localState;
 
   // Resolve the initial state once on mount (without prompting the user). The
   // underlying getPushState() is timeout-guarded, so this never hangs.
@@ -50,6 +55,12 @@ export function usePushSubscription(): {
 
   const enable = useCallback(async () => {
     if (shell) {
+      if (getViewerPrefsSnapshot().sharesNotificationsAndOpacity) {
+        const saved = await setShellViewerPref("shellNotifications", true);
+        if (saved) addToast("Notifications enabled", "info");
+        else addToast("Could not save the notification preference", "error");
+        return;
+      }
       setShellNotificationsEnabled(true);
       // The pref write swallows storage errors; read it back so a blocked
       // localStorage never leaves the UI claiming notifications are on.
@@ -131,5 +142,5 @@ export function usePushSubscription(): {
     return list;
   }, [state, enable, sendTest, shell]);
 
-  return { state, enable, sendTest, actions };
+  return { state, enable, sendTest, actions, appWide };
 }

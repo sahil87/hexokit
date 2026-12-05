@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { ToastProvider } from "@/components/toast";
-import { setShellNotificationsEnabled } from "@/lib/shell-notifications";
+import { setShellNotificationsEnabled, showShellNotification } from "@/lib/shell-notifications";
 import { usePushSubscription } from "./use-push-subscription";
 
 const getPushState = vi.fn();
@@ -92,6 +92,44 @@ describe("usePushSubscription", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Test notification sent — check your desktop",
     );
+  });
+
+  it("awaits a saved app enable and follows live changes for the palette and delivery", async () => {
+    let push: (payload: unknown) => void = () => {};
+    const set = vi.fn()
+      .mockResolvedValueOnce({ ok: false })
+      .mockImplementationOnce(async () => {
+        push({ viewer: { shellNotifications: true } });
+        return { ok: true };
+      });
+    window.runkitShell = {
+      version: "test",
+      platform: "linux",
+      prefs: {
+        get: async () => ({ ok: true, prefs: { viewer: { shellNotifications: false } } }),
+        onViewerChange: (receive: typeof push) => { push = receive; return () => {}; },
+        set,
+      },
+    };
+    const { result } = renderHook(() => usePushSubscription(), { wrapper: Wrapper });
+    await waitFor(() => expect(result.current.appWide).toBe(true));
+    await act(async () => result.current.enable());
+    expect(set).toHaveBeenCalledWith("viewer.shellNotifications", true);
+    expect(result.current.state).toBe("default");
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not save the notification preference");
+    expect(localStorage.getItem("hexokit-shell-notifications")).toBeNull();
+
+    await act(async () => result.current.enable());
+    expect(result.current.state).toBe("subscribed");
+    expect(result.current.actions[0]?.label).toBe("Notifications: Enabled ✓");
+    localStorage.removeItem("hexokit-shell-notifications");
+    expect(showShellNotification({ title: "Delivered" }, vi.fn())).toBe(true);
+
+    act(() => push({ viewer: { shellNotifications: false } }));
+    expect(result.current.state).toBe("default");
+    localStorage.setItem("hexokit-shell-notifications", "on");
+    expect(showShellNotification({ title: "Suppressed" }, vi.fn())).toBe(false);
+    expect(notifications.map(({ title }) => title)).toEqual(["Delivered"]);
   });
 
   it("requires shell opt-in before a test notification", async () => {

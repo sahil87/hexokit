@@ -28,6 +28,8 @@ interface ViewerValues {
   terminalFontSize: number | null;
   sidebarOpen: boolean;
   sidebarWidth: number;
+  shellNotifications: boolean;
+  quakeOpacity: number;
 }
 
 /** An absent key is seedable. An explicit null font is a saved reset. */
@@ -74,6 +76,7 @@ export function isStripMotion(value: unknown): value is StripMotion {
 // Keep these viewer bounds aligned with app/frontend/src/lib/viewer-prefs.ts.
 const FONT_BOUNDS = { min: 8, max: 24 };
 const WIDTH_BOUNDS = { min: 160, max: 400 };
+const QUAKE_OPACITY_BOUNDS = { min: 0.5, max: 1 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   if (typeof value !== "object" || value === null) return false;
@@ -91,6 +94,8 @@ const VIEWER_VALIDATORS: { [K in keyof ViewerValues]: (value: unknown) => Viewer
   terminalFontSize: (value) => value === null ? null : parseBoundedNumber(value, FONT_BOUNDS),
   sidebarOpen: (value) => typeof value === "boolean" ? value : undefined,
   sidebarWidth: (value) => parseBoundedNumber(value, WIDTH_BOUNDS),
+  shellNotifications: (value) => typeof value === "boolean" ? value : undefined,
+  quakeOpacity: (value) => parseBoundedNumber(value, QUAKE_OPACITY_BOUNDS),
 };
 
 function isViewerKey(key: string): key is ViewerKey {
@@ -168,7 +173,7 @@ export function setPref(dir: string, key: unknown, value: unknown): ShellPrefs |
 }
 
 /** Validate the batch before changing anything and fill absent keys in one write. */
-export function seedViewerPrefs(dir: string, entries: unknown): { prefs: ShellPrefs; changed: boolean } | null {
+export function seedViewerPrefs(dir: string, entries: unknown): { prefs: ShellPrefs; changedKeys: string[] } | null {
   if (!isRecord(entries)) return null;
   const seed: ViewerPrefs = {};
   for (const [key, raw] of Object.entries(entries)) {
@@ -176,10 +181,20 @@ export function seedViewerPrefs(dir: string, entries: unknown): { prefs: ShellPr
   }
   const prefs = loadPrefs(dir);
   const missing = Object.entries(seed).filter(([key]) => !Object.hasOwn(prefs.viewer, key));
-  if (missing.length === 0) return { prefs, changed: false };
-  Object.assign(prefs.viewer, Object.fromEntries(missing));
-  savePrefs(dir, prefs);
-  return { prefs, changed: true };
+  if (missing.length > 0) {
+    Object.assign(prefs.viewer, Object.fromEntries(missing));
+    savePrefs(dir, prefs);
+  }
+  return { prefs, changedKeys: missing.map(([key]) => `viewer.${key}`) };
+}
+
+export function prefChangeChannels(keys: readonly string[]): Set<"prefs:changed" | "prefs:viewer-changed"> {
+  // Older host pages treat every prefs:changed event as a reason to reopen
+  // their sidebar. These two preferences have their own subscription.
+  const channels = keys.map((key) => key === "viewer.shellNotifications" || key === "viewer.quakeOpacity"
+    ? "prefs:viewer-changed"
+    : "prefs:changed");
+  return new Set(channels);
 }
 
 export function setZoomLevelPref(dir: string, level: number): ShellPrefs {

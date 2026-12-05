@@ -31,7 +31,9 @@
  *     Gated and view-resolved exactly like `badge:*`.
  *   - `prefs`: the desktop app's strip and viewer preferences. Main validates
  *     `set(key, value)` and `seed(entries)`, and seeds only absent viewer keys.
- *     `get` and `onChange` carry the shared snapshot. Gated like `servers:*`.
+ *     `get` and both change subscriptions carry the shared snapshot.
+ *     `onViewerChange` signals support for notifications and quake opacity.
+ *     Gated like `servers:*`.
  *   - `view`: subscribes to the app zoom level set by the native View menu.
  *   - `web`: the web tile's native engine — create/destroy/park/bounds/
  *     visible/load/reload plus the parity invokers back/forward/find/
@@ -150,6 +152,11 @@ contextBridge.exposeInMainWorld("runkitShell", {
       const listener = (_event: unknown, payload: unknown): void => handler(payload);
       ipcRenderer.on("prefs:changed", listener);
       return () => ipcRenderer.removeListener("prefs:changed", listener);
+    },
+    onViewerChange: (handler: (payload: unknown) => void): (() => void) => {
+      const listener = (_event: unknown, payload: unknown): void => handler(payload);
+      ipcRenderer.on("prefs:viewer-changed", listener);
+      return () => ipcRenderer.removeListener("prefs:viewer-changed", listener);
     },
   },
   view: {

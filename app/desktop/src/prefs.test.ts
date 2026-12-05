@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   defaultPrefs,
+  prefChangeChannels,
   seedViewerPrefs,
   loadPrefs,
   savePrefs,
@@ -165,16 +166,48 @@ test("the retired shortcuts key is ignored on load and rejected on set and seed"
   assert.deepEqual(JSON.parse(readFileSync(path, "utf8")).viewer, { terminalFontSize: 15, sidebarWidth: 260 });
 });
 
-test("seed fills only absent keys, keeps explicit null, and reports whether it wrote", () => {
+test("seed fills only absent keys, keeps explicit null, and reports the keys it wrote", () => {
   const dir = tmpDataDir();
   assert.equal(seedViewerPrefs(dir, { sidebarOpen: false, unknown: 42 }), null);
   assert.deepEqual(readdirSync(dir), []);
-  assert.equal(seedViewerPrefs(dir, { terminalFontSize: null, sidebarWidth: 200 })?.changed, true);
+  assert.deepEqual(seedViewerPrefs(dir, { terminalFontSize: null, sidebarWidth: 200 })?.changedKeys, [
+    "viewer.terminalFontSize", "viewer.sidebarWidth",
+  ]);
   const result = seedViewerPrefs(dir, { terminalFontSize: 15, sidebarWidth: 300, sidebarOpen: false });
   assert.deepEqual(result, {
-    changed: true,
+    changedKeys: ["viewer.sidebarOpen"],
     prefs: { ...defaultPrefs(), viewer: { terminalFontSize: null, sidebarWidth: 200, sidebarOpen: false } },
   });
-  assert.equal(seedViewerPrefs(dir, { terminalFontSize: 18, sidebarOpen: true })?.changed, false);
+  assert.deepEqual(seedViewerPrefs(dir, { terminalFontSize: 18, sidebarOpen: true })?.changedKeys, []);
   assert.deepEqual(loadPrefs(dir), result?.prefs);
+});
+
+test("notification and quake values round-trip with validation and opacity clamping", () => {
+  const dir = tmpDataDir();
+  writeFileSync(join(dir, "prefs.json"), '{"viewer":{"sidebarOpen":true,"shellNotifications":1,"quakeOpacity":1e309}}');
+  assert.deepEqual(loadPrefs(dir).viewer, { sidebarOpen: true });
+  assert.equal(setPref(dir, "viewer.shellNotifications", "on"), null);
+  assert.equal(setPref(dir, "viewer.quakeOpacity", NaN), null);
+  assert.equal(setPref(dir, "viewer.quakeOpacity", "0.7"), null);
+  assert.equal(seedViewerPrefs(dir, { shellNotifications: true, quakeOpacity: Infinity }), null);
+  assert.deepEqual(loadPrefs(dir).viewer, { sidebarOpen: true });
+  assert.equal(setPref(dir, "viewer.quakeOpacity", 4)?.viewer.quakeOpacity, 1);
+  assert.equal(setPref(dir, "viewer.quakeOpacity", -1)?.viewer.quakeOpacity, 0.5);
+  setPref(dir, "viewer.quakeOpacity", 0.77);
+  setPref(dir, "viewer.shellNotifications", false);
+  assert.deepEqual(loadPrefs(dir).viewer, { sidebarOpen: true, shellNotifications: false, quakeOpacity: 0.77 });
+});
+
+test("new keys use only their dedicated channel, including seeds that skip present keys", () => {
+  const dir = tmpDataDir();
+  setPref(dir, "viewer.shellNotifications", false);
+  setPref(dir, "viewer.sidebarOpen", true);
+  const seed = seedViewerPrefs(dir, { sidebarOpen: false, shellNotifications: true, quakeOpacity: 0.8 });
+  assert.deepEqual(seed?.prefs.viewer, { sidebarOpen: true, shellNotifications: false, quakeOpacity: 0.8 });
+  assert.deepEqual(prefChangeChannels(seed?.changedKeys ?? []), new Set(["prefs:viewer-changed"]));
+  assert.deepEqual(prefChangeChannels(["viewer.shellNotifications"]), new Set(["prefs:viewer-changed"]));
+  const mixed = seedViewerPrefs(tmpDataDir(), { sidebarWidth: 255, shellNotifications: false, quakeOpacity: 0.8 });
+  assert.deepEqual(prefChangeChannels(mixed?.changedKeys ?? []), new Set(["prefs:changed", "prefs:viewer-changed"]));
+  assert.deepEqual(prefChangeChannels(["strip.effect"]), new Set(["prefs:changed"]));
+  assert.deepEqual(prefChangeChannels([]), new Set());
 });
