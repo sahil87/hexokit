@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-05T15:25:41Z", driver: fab-fff, iterations: 4, completed_at: "2026-12-05T15:35:25Z"}
     review: {started_at: "2026-12-05T15:35:25Z", driver: fab-fff, iterations: 4, completed_at: "2026-12-05T15:37:09Z"}
     hydrate: {started_at: "2026-12-05T15:37:09Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T15:47:37Z"}
-    ship: {started_at: "2026-12-05T15:47:37Z", driver: fab-fff, iterations: 1}
-prs: []
+    ship: {started_at: "2026-12-05T15:47:37Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T15:47:45Z"}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1276
 change_type_source: explicit
 base_branch: 261205-w11i-version-announcement-banners
 true_impact:
-    added: 2007
-    deleted: 15
-    net: 1992
+    added: 2074
+    deleted: 34
+    net: 2040
     excluding:
         added: 1478
         deleted: 5
@@ -49,9 +50,9 @@ true_impact:
         added: 355
         deleted: 0
         net: 355
-    computed_at: "2026-12-05T15:47:37Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-05T15:47:45Z"
+    computed_at_stage: ship
 summary: Publish validated What's new posts through GitHub Pages with a draft preview and release reminders
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-05T15:47:37Z
+last_updated: 2026-12-05T15:47:45Z
