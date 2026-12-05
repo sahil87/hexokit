@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchWhatsNew, isPostID, loadAmbientWhatsNew, parseWhatsNewList, WHATS_NEW_BASE } from "./whats-new";
+import { fetchWhatsNew, isPostID, loadAmbientWhatsNew, watchAmbientWhatsNew, parseWhatsNewList, WHATS_NEW_BASE } from "./whats-new";
 
 const post = { id: "3.1-b", title: "A post", teaser: "More", thumb: false };
 const list = { schema: 1, posts: [post] };
@@ -49,6 +49,84 @@ describe("what's-new feed", () => {
     await fetchWhatsNew();
     await fetchWhatsNew();
     expect(fetch).toHaveBeenCalledTimes(5);
+  });
+
+  it("keeps a peer tab's last good list while it refreshes, then follows its completed attempt", async () => {
+    const minor = "7.2";
+    const key = `hexokit-whats-new-feed:${WHATS_NEW_BASE}:${minor}`;
+    const attemptedAt = Date.now();
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    localStorage.setItem(key, JSON.stringify({ attemptedAt, status: "pending", posts: [post] }));
+    const onPosts = vi.fn();
+    const unsubscribe = watchAmbientWhatsNew(minor, onPosts);
+    try {
+      expect(onPosts).toHaveBeenLastCalledWith([post]);
+      const refreshed = { ...post, title: "Refreshed" };
+      const update = (status: "succeeded" | "failed") => {
+        const newValue = JSON.stringify({ attemptedAt, status, posts: [refreshed] });
+        localStorage.setItem(key, newValue);
+        window.dispatchEvent(new StorageEvent("storage", { key, newValue, storageArea: localStorage }));
+      };
+      update("succeeded");
+      expect(onPosts).toHaveBeenLastCalledWith([refreshed]);
+      await Promise.resolve();
+      expect(onPosts).toHaveBeenLastCalledWith([refreshed]);
+      update("failed");
+      expect(onPosts).toHaveBeenLastCalledWith(null);
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it("delivers a successful response when only the pending cache write fits", async () => {
+    const minor = "7.3";
+    const key = `hexokit-whats-new-feed:${WHATS_NEW_BASE}:${minor}`;
+    const realSetItem = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, itemKey, value) {
+      if (itemKey === key && JSON.parse(value).status === "succeeded") {
+        throw new DOMException("Storage is full", "QuotaExceededError");
+      }
+      realSetItem.call(this, itemKey, value);
+    });
+    const fetch = vi.fn(async () => Response.json(list));
+    vi.stubGlobal("fetch", fetch);
+    const onPosts = vi.fn();
+    const unsubscribe = watchAmbientWhatsNew(minor, onPosts);
+    try {
+      await expect(loadAmbientWhatsNew(minor)).resolves.toEqual([post]);
+      expect(JSON.parse(localStorage.getItem(key) ?? "null")).toMatchObject({ status: "pending" });
+      expect(onPosts).toHaveBeenLastCalledWith([post]);
+      await expect(loadAmbientWhatsNew(minor)).resolves.toEqual([post]);
+      expect(fetch).toHaveBeenCalledTimes(1);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it("settles simultaneous storage claims when IndexedDB is unavailable", async () => {
+    vi.stubGlobal("indexedDB", undefined);
+    vi.resetModules();
+    const otherTab = await import("./whats-new");
+    const minor = "7.4";
+    const key = `hexokit-whats-new-feed:${WHATS_NEW_BASE}:${minor}`;
+    const realGetItem = Storage.prototype.getItem;
+    let staleReads = 4;
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (this: Storage, itemKey) {
+      // Both tabs saw an empty cache before either got the other tab's write.
+      if (itemKey === key && staleReads > 0) {
+        staleReads--;
+        return null;
+      }
+      return realGetItem.call(this, itemKey);
+    });
+    const fetch = vi.fn(async () => Response.json(list));
+    vi.stubGlobal("fetch", fetch);
+    await Promise.all([loadAmbientWhatsNew(minor), otherTab.loadAmbientWhatsNew(minor)]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await expect(loadAmbientWhatsNew(minor)).resolves.toEqual([post]);
+    await expect(otherTab.loadAmbientWhatsNew(minor)).resolves.toEqual([post]);
   });
 
   it("rate-limits unsuccessful ambient attempts and handles bad responses", async () => {

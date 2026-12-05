@@ -22,6 +22,9 @@ export async function mockAnnouncements(
   options: {
     slot?: Partial<AnnouncementSlot>;
     failList?: boolean;
+    deferSlot?: boolean;
+    feedGate?: Promise<void>;
+    failMutations?: boolean;
     injectSlot?: (slot: AnnouncementSlot) => Promise<(slot: AnnouncementSlot) => void | Promise<void>>;
   } = {},
 ) {
@@ -32,13 +35,14 @@ export async function mockAnnouncements(
   const mutations: string[] = [];
   let broadcast: (next: AnnouncementSlot) => void | Promise<void> = emitAnnouncements;
   if (options.injectSlot) broadcast = await options.injectSlot(slot);
-  else await mockStateSocket(page, { announcements: slot });
+  else await mockStateSocket(page, { announcements: options.deferSlot ? undefined : slot });
 
   // Every request to the release origin is either served here or aborted.
   await page.route(`${BASE}**`, async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/index.json") {
       listRequests++;
+      if (options.feedGate) await options.feedGate;
       await route.fulfill({
         status: options.failList ? 503 : 200,
         headers: { "access-control-allow-origin": "*" },
@@ -83,6 +87,10 @@ export async function mockAnnouncements(
   await page.route("**/api/announcements/**", async (route) => {
     const path = new URL(route.request().url()).pathname.slice("/api/announcements/".length);
     mutations.push(path);
+    if (options.failMutations) {
+      await route.fulfill({ status: 500, json: { error: "Could not save announcement" } });
+      return;
+    }
     await route.fulfill({ json: { status: "ok" } });
     const match = /^posts\/([^/]+)\/read$/.exec(path);
     if (match?.[1]) await updateSlot({ posts_read: [...slot.posts_read, match[1]] });

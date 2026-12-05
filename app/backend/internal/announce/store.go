@@ -2,20 +2,22 @@ package announce
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"slices"
-	"sync"
 	"time"
 
+	"rk/internal/filelock"
 	"rk/internal/fsatomic"
 )
 
 const (
-	stateSchema  = 1
-	maxPostMarks = 64
+	stateSchema   = 1
+	maxPostMarks  = 64
+	stateLockWait = 2 * time.Second
 )
 
 var ErrUnknownNotice = errors.New("unknown announcement")
@@ -45,7 +47,6 @@ type Store struct {
 	path    string
 	entries []Entry
 	now     func() time.Time
-	mu      sync.Mutex
 }
 
 func NewStore(path string, entries []Entry) *Store {
@@ -53,8 +54,6 @@ func NewStore(path string, entries []Entry) *Store {
 }
 
 func (s *Store) FirstShownAt(id string) (time.Time, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	st, _ := s.load()
 	at := st.Entries[id].FirstShownAt
 	if at == nil {
@@ -65,8 +64,6 @@ func (s *Store) FirstShownAt(id string) (time.Time, bool) {
 
 // Snapshot returns every notice, newest release first, and the current read marks.
 func (s *Store) Snapshot() ([]Notice, []string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	st, _ := s.load()
 	notices := make([]Notice, 0, len(s.entries))
 	for _, entry := range s.entries {
@@ -142,6 +139,11 @@ func (s *Store) load() (state, error) {
 	if st.Posts == nil {
 		st.Posts = make(map[string]postMark)
 	}
+	for id, mark := range st.Posts {
+		if mark.ReadAt.IsZero() {
+			delete(st.Posts, id)
+		}
+	}
 	if len(st.Posts) > maxPostMarks {
 		for _, id := range newestPostMarks(st.Posts)[maxPostMarks:] {
 			delete(st.Posts, id)
@@ -151,8 +153,23 @@ func (s *Store) load() (state, error) {
 }
 
 func (s *Store) update(change func(*state, time.Time) bool) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	dir := filepath.Dir(s.path)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	// The parent inode survives atomic replacements of announcements.json.
+	lock, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), stateLockWait)
+	defer cancel()
+	if err := filelock.Exclusive(ctx, lock); err != nil {
+		return err
+	}
+
 	st, err := s.load()
 	if err != nil {
 		return err
@@ -167,9 +184,6 @@ func (s *Store) update(change func(*state, time.Time) bool) error {
 	}
 	data, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(s.path), 0700); err != nil {
 		return err
 	}
 	return fsatomic.WriteFile(s.path, append(data, '\n'), 0600)

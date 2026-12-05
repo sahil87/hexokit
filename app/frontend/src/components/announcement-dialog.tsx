@@ -39,7 +39,7 @@ type Props = {
   item: AnnouncementItem | undefined;
   position: number;
   count: number;
-  status: "loading" | "ready" | "error";
+  status: "loading" | "waiting-for-version" | "ready" | "error";
   themeHash: string;
   onClose: () => void;
   onOlder: () => void;
@@ -107,6 +107,7 @@ export function AnnouncementDialog({
       }}
     >
       {status === "loading" && <p className="px-1 py-3 text-xs" role="status">Loading what's new…</p>}
+      {status === "waiting-for-version" && <p className="px-1 py-3 text-xs" role="status">Waiting for the host version…</p>}
       {status === "error" && (
         <p className="px-1 pb-3 text-xs" role="status">
           Could not load what's new{" · "}

@@ -100,12 +100,13 @@ export function announcementKey(item: AnnouncementItem): string {
 }
 
 export function announcementHistory(slot: AnnouncementSlot | null, posts: WhatsNewPost[]): AnnouncementItem[] {
-  const minor = slot?.minor ?? "";
+  if (!slot) return [];
+  const { minor } = slot;
   const hosted: AnnouncementItem[] = posts
     .filter((post) => !minor || compareVersions(postMinor(post.id), minor) <= 0)
     .reverse() // Feed is newest first. A stable sort retains this tie order.
     .map((post) => ({ type: "post", post }));
-  const notices: AnnouncementItem[] = [...(slot?.entries ?? [])].reverse().map((notice) => ({ type: "notice", notice }));
+  const notices: AnnouncementItem[] = [...slot.entries].reverse().map((notice) => ({ type: "notice", notice }));
   const version = (item: AnnouncementItem) => item.type === "notice" ? item.notice.since : postMinor(item.post.id);
   return [...hosted, ...notices].sort((a, b) => compareVersions(version(a), version(b)));
 }

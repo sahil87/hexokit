@@ -109,7 +109,7 @@ test("palette dismissal updates the host mark", async ({ page }) => {
  * Steps:
  * 1. Load a host with a notice and the feed setting off.
  * 2. Verify the native dialog reports shown and follow its settings link.
- * 3. Confirm the URL and dismissal mark, and close the settings overlay.
+ * 3. Confirm the URL and dismissal mark, wait for Settings to take focus, then press Escape.
  * 4. Inject a new notice and verify it appears as a small form.
  */
 test("must-see notice opens on load and later notices use the preview", async ({ page }) => {
@@ -123,6 +123,9 @@ test("must-see notice opens on load and later notices use the preview", async ({
   await expect(page).toHaveURL(/\?settings=general/);
   await expect(dialog).toBeHidden();
   await expect.poll(() => fake.mutations).toEqual([`${notice.id}/shown`, `${notice.id}/dismiss`]);
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await expect(settings).toBeVisible();
+  await expect(settings.locator(":focus")).toHaveCount(1);
   await page.keyboard.press("Escape");
   await expect(page).not.toHaveURL(/\?settings=/);
   fake.updateSlot({ entries: [{ ...notice, id: "another-notice", title: "A later notice" }] });
@@ -152,4 +155,134 @@ test("feed failure is quiet until Help opens the reader", async ({ page }) => {
   await expect(dialog.getByRole("link", { name: "Open archive" })).toHaveAttribute("href", "https://releases.hexokit.com/");
   await expect(dialog.getByRole("heading", { name: notice.title })).toBeVisible();
   expect(fake.mutations).toEqual([]);
+});
+
+/**
+ * Proves: Help can fetch the list before the host slot arrives, and it waits
+ * for the host version before loading any post frame.
+ *
+ * Steps:
+ * 1. Hold the replay, open What's new, and wait for the loaded list.
+ * 2. Verify that the reader waits for the version with no post iframe.
+ * 3. Send the 3.27 release slot and verify that Help opens 3.27 with 3.26 in history.
+ */
+test("Help waits for the host minor before loading a post frame", async ({ page }) => {
+  const fake = await mockAnnouncements(page, { deferSlot: true, slot: { whats_new: false } });
+  await page.goto("/");
+  await page.getByRole("button", { name: "More controls" }).click();
+  await page.getByRole("menuitem", { name: "What's new" }).click();
+  const reader = page.getByRole("dialog", { name: "What's new" });
+  await expect(reader.getByText("Waiting for the host version…")).toBeVisible();
+  await expect(reader.locator("iframe")).toHaveCount(0);
+
+  await fake.updateSlot({});
+  await expect(reader.locator("iframe")).toHaveAttribute("title", newestTitle);
+  await expect(reader.getByText("2 of 2")).toBeVisible();
+  expect(fake.requests()).toBe(1);
+});
+
+/**
+ * Proves: an open second tab uses the last good list while the first tab
+ * refreshes it, then picks up the completed list without a second fetch.
+ *
+ * Steps:
+ * 1. Start a stalled refresh with an older good list in browser storage.
+ * 2. Open another tab and check that it shows the cached post.
+ * 3. Release the fetch and verify the refreshed title in both tabs.
+ */
+test("open tabs share the cached post and its completed refresh", async ({ page, context }) => {
+  const cachedTitle = "An announcement from the last good feed";
+  await page.addInitScript((title) => {
+    localStorage.setItem("hexokit-whats-new-feed:https://releases.hexokit.com/:3.27", JSON.stringify({
+      attemptedAt: Date.now() - 25 * 60 * 60 * 1000,
+      succeeded: true,
+      posts: [{ id: "3.27", title, teaser: "Cached teaser", thumb: false }],
+    }));
+  }, cachedTitle);
+  const { promise: feedGate, resolve: releaseFeed } = Promise.withResolvers<void>();
+  const first = await mockAnnouncements(page, { feedGate });
+  try {
+    await page.goto("/");
+    await expect.poll(first.requests).toBe(1);
+    const secondTab = await context.newPage();
+    const second = await mockAnnouncements(secondTab);
+    await secondTab.goto("/");
+    const preview = (viewer: typeof page) => viewer.getByRole("complementary", { name: "Announcement" });
+    await expect(preview(secondTab)).toContainText(cachedTitle);
+    expect(second.requests()).toBe(0);
+
+    releaseFeed();
+    await expect(preview(page)).toContainText(newestTitle);
+    await expect(preview(secondTab)).toContainText(newestTitle);
+    expect(second.requests()).toBe(0);
+  } finally {
+    releaseFeed();
+  }
+});
+
+/**
+ * Proves: two open tabs claim one ambient fetch even when both initially
+ * see an empty cache and the secure-context Web Locks API is unavailable.
+ *
+ * Steps:
+ * 1. Open two same-origin tabs with the slot held and an empty initial cache read.
+ * 2. Replay the release slot to both tabs.
+ * 3. Verify that both render the post and that one request served them.
+ */
+test("simultaneous tabs claim one announcement fetch on HTTP", async ({ page, context }) => {
+  await context.addInitScript(() => {
+    Object.defineProperty(navigator, "locks", { value: undefined });
+    const getItem = Storage.prototype.getItem;
+    let firstRead = true;
+    Storage.prototype.getItem = function (key) {
+      if (firstRead && key === "hexokit-whats-new-feed:https://releases.hexokit.com/:3.27") {
+        firstRead = false;
+        return null;
+      }
+      return getItem.call(this, key);
+    };
+  });
+  const otherTab = await context.newPage();
+  const first = await mockAnnouncements(page, { deferSlot: true });
+  const second = await mockAnnouncements(otherTab, { deferSlot: true });
+  await Promise.all([page.goto("/"), otherTab.goto("/")]);
+  for (const tab of [page, otherTab]) {
+    await expect(tab.getByRole("button", { name: "More controls" })).toBeVisible();
+  }
+
+  await first.updateSlot({});
+  for (const tab of [page, otherTab]) {
+    await expect(tab.getByRole("complementary", { name: "Announcement" })).toContainText(newestTitle);
+  }
+  expect(first.requests() + second.requests()).toBe(1);
+});
+
+/**
+ * Proves: the desktop card clears a growing error toast stack and returns to
+ * its prior position as the stack closes.
+ *
+ * Steps:
+ * 1. Load the desktop card and record its resting bottom edge.
+ * 2. Trigger two failed dismissals and check the card clears the two toasts.
+ * 3. Advance the toast timers and verify the card returns to its resting edge.
+ */
+test("desktop card clears a growing toast stack", async ({ page }) => {
+  await page.clock.install();
+  await mockAnnouncements(page, { failMutations: true });
+  await page.goto("/");
+  const preview = page.getByRole("complementary", { name: "Announcement" });
+  await expect(preview).toHaveAttribute("data-announcement-preview", "card");
+  const cardBottom = () => preview.evaluate((card) => card.getBoundingClientRect().bottom);
+  const restingBottom = await cardBottom();
+  const dismiss = preview.getByRole("button", { name: "Dismiss announcement" });
+  const stack = page.getByTestId("toast-stack");
+  await dismiss.click();
+  await expect(stack.getByRole("alert")).toHaveCount(1);
+  await dismiss.click();
+  await expect(stack.getByRole("alert")).toHaveCount(2);
+  await expect.poll(async () => (await stack.evaluate((el) => el.getBoundingClientRect().top)) - (await cardBottom())).toBeGreaterThanOrEqual(11);
+
+  await page.clock.fastForward(4_100);
+  await expect(stack).toBeHidden();
+  await expect.poll(cardBottom).toBeCloseTo(restingBottom);
 });

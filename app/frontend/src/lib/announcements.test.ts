@@ -27,6 +27,11 @@ describe("announcements", () => {
     expect(announcementHistory({ ...slot, minor: "" }, posts).at(-1)).toEqual({ type: "post", post: posts[0] });
   });
 
+  it("withholds hosted posts until an explicit release or development slot arrives", () => {
+    expect(announcementHistory(null, posts)).toEqual([]);
+    expect(announcementHistory({ ...slot, minor: "" }, posts).at(-1)).toEqual({ type: "post", post: posts[0] });
+  });
+
   it("accepts only the supported notice link forms and skips malformed entries", () => {
     expect(noticeLinkKind("?settings=general")).toBe("search");
     expect(noticeLinkKind("https://example.com/help")).toBe("external");

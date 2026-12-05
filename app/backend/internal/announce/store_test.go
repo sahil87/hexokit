@@ -1,11 +1,13 @@
 package announce
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -162,5 +164,73 @@ func TestParsePostIDAndMinor(t *testing.T) {
 		if got := MinorVersion(version); got != want {
 			t.Errorf("MinorVersion(%q) = %q; want %q", version, got, want)
 		}
+	}
+}
+
+func TestConcurrentStoresPreserveBothPostMarks(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "announcements.json")
+	first, second := NewStore(path, Registry()), NewStore(path, Registry())
+	loaded, release := make(chan struct{}), make(chan struct{})
+	first.now = func() time.Time {
+		close(loaded)
+		<-release
+		return time.Now()
+	}
+
+	firstDone, secondDone := make(chan error, 1), make(chan error, 1)
+	go func() { firstDone <- first.MarkRead("3.26") }()
+	select {
+	case <-loaded:
+	case err := <-firstDone:
+		close(release)
+		t.Fatalf("first writer did not reach the update: %v", err)
+	}
+	go func() { secondDone <- second.MarkRead("3.27") }()
+	select {
+	case err := <-secondDone:
+		close(release)
+		<-firstDone
+		t.Fatalf("second writer returned while the first held the transaction: %v", err)
+	case <-time.After(100 * time.Millisecond):
+		close(release)
+	}
+	if err := <-firstDone; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-secondDone; err != nil {
+		t.Fatal(err)
+	}
+	_, posts := NewStore(path, Registry()).Snapshot()
+	if len(posts) != 2 || !slices.Contains(posts, "3.26") || !slices.Contains(posts, "3.27") {
+		t.Fatalf("both acknowledged reads must survive: %v", posts)
+	}
+}
+
+func TestPostMarkRequiresReadTimestamp(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "announcements.json")
+	data := `{"schema":1,"posts":{"3.26":{"read_at":"2026-12-05T13:00:00Z"},"3.27":{},"3.28":{"read_at":null},"3.29":{"read_at":"0001-01-01T00:00:00Z"}}}`
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s := NewStore(path, Registry())
+	_, posts := s.Snapshot()
+	if !slices.Equal(posts, []string{"3.26"}) {
+		t.Fatalf("only the timestamped mark should be readable: %v", posts)
+	}
+	now := time.Date(2026, 12, 5, 14, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	if err := s.MarkRead("3.27"); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st state
+	if err := json.Unmarshal(saved, &st); err != nil {
+		t.Fatal(err)
+	}
+	if !st.Posts["3.27"].ReadAt.Equal(now) || st.Posts["3.26"].ReadAt.IsZero() {
+		t.Fatalf("repair must persist a new timestamp and preserve valid marks: %s", saved)
 	}
 }

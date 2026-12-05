@@ -6,7 +6,7 @@ import { useAnnouncementSlot } from "@/contexts/session-context";
 import {
   announcementHistory, announcementKey, firstUnreadNotice, pickAnnouncement, type AnnouncementItem,
 } from "@/lib/announcements";
-import { fetchWhatsNew, loadAmbientWhatsNew, type WhatsNewPost } from "@/lib/whats-new";
+import { fetchWhatsNew, watchAmbientWhatsNew, type WhatsNewPost } from "@/lib/whats-new";
 
 type Reader = {
   selected: string | null;
@@ -51,11 +51,9 @@ export function AnnouncementsProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!enabledMinor) return;
-    let active = true;
-    void loadAmbientWhatsNew(enabledMinor).then((posts) => {
-      if (active) setAmbient({ minor: enabledMinor, posts: posts ?? [] });
+    return watchAmbientWhatsNew(enabledMinor, (posts) => {
+      setAmbient({ minor: enabledMinor, posts: posts ?? NO_POSTS });
     });
-    return () => { active = false; };
   }, [enabledMinor]);
 
   const mark = useCallback((id: string, action: "shown" | "dismiss" | "read") => {
@@ -156,7 +154,7 @@ export function AnnouncementsProvider({ children }: { children: ReactNode }) {
           item={history[index]}
           position={index + 1}
           count={history.length}
-          status={reader.status}
+          status={reader.status === "ready" && !slot ? "waiting-for-version" : reader.status}
           themeHash={reader.themeHash}
           onClose={close}
           onOlder={older}

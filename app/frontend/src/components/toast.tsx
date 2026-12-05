@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useCallback, useEffect, useRef } from "react";
+import { createContext, useContext, useState, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { useIsMobile } from "@/hooks/use-is-mobile";
 
 type ToastVariant = "error" | "info";
@@ -67,7 +67,28 @@ export function useOptionalToast(): ToastContextType | null {
 
 function ToastContainer({ toasts, onRemove }: { toasts: ToastEntry[]; onRemove: (id: string) => void }) {
   const isMobile = useIsMobile();
-  if (toasts.length === 0) return null;
+  const stackRef = useRef<HTMLDivElement>(null);
+  const hasToasts = toasts.length > 0;
+  useLayoutEffect(() => {
+    const stack = stackRef.current;
+    if (!hasToasts || isMobile || !stack) return;
+
+    const root = document.documentElement;
+    const property = "--rk-toast-stack-clearance";
+    const measure = () => {
+      const bottom = Number.parseFloat(getComputedStyle(stack).bottom) || 0;
+      root.style.setProperty(property, `${stack.getBoundingClientRect().height + bottom}px`);
+    };
+    // The stack can gain rows or wrap without remounting.
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
+    observer?.observe(stack, { box: "border-box" });
+    return () => {
+      observer?.disconnect();
+      root.style.removeProperty(property);
+    };
+  }, [hasToasts, isMobile]);
+  if (!hasToasts) return null;
 
   // Desktop: anchored over the status bar's right end, the least interactive
   // chrome — a native web view in the desktop shell paints above the SPA, so
@@ -77,6 +98,7 @@ function ToastContainer({ toasts, onRemove }: { toasts: ToastEntry[]; onRemove: 
   const anchor = isMobile ? "bottom-4 right-4" : "bottom-1 right-2";
   return (
     <div
+      ref={stackRef}
       data-testid="toast-stack"
       className={`fixed ${anchor} z-50 flex flex-col gap-2 pointer-events-none`}
       aria-live="polite"
