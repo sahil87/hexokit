@@ -24,17 +24,17 @@ func resolve(t *testing.T, hosts []HostRecord, sel Selector) (HostRecord, bool, 
 func TestResolveExactHostID(t *testing.T) {
 	h, fallback, err := resolve(t, scenarioHosts, Selector{HostID: "bbb"})
 	if err != nil || h.HostID != "bbb" || fallback {
-		t.Errorf("Resolve(--host bbb) = (%v, %v, %v)", h, fallback, err)
+		t.Errorf("Resolve(--editor bbb) = (%v, %v, %v)", h, fallback, err)
 	}
 }
 
 func TestResolveUnknownHostIDIsNoHost(t *testing.T) {
-	// An explicit --host that matches nothing is an error — the single-host
+	// An explicit --editor that matches nothing is an error — the single-host
 	// fallback must not silently retarget an explicit choice.
 	_, _, err := resolve(t, scenarioHosts[:1], Selector{HostID: "nope"})
 	var hl *HostListError
 	if !errors.Is(err, ErrNoHost) || !errors.As(err, &hl) || len(hl.Hosts) != 1 {
-		t.Errorf("Resolve(--host nope) err = %v", err)
+		t.Errorf("Resolve(--editor nope) err = %v", err)
 	}
 }
 

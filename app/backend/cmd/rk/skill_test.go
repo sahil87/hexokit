@@ -382,7 +382,7 @@ var skillTopicSeparators = []string{" #", " |", "&&", ";", ")", " >", " <"}
 
 // Fenced examples must name commands and flags from the live tree.
 func TestSkillTopicCommandsResolve(t *testing.T) {
-	for _, topic := range []string{"restore", "context"} {
+	for _, topic := range []string{"restore", "context", "code"} {
 		t.Run(topic, func(t *testing.T) {
 			assertSkillTopicExamples(t, skillTopics[topic])
 		})

@@ -441,3 +441,20 @@ func TestRiffPresetArgRenamed(t *testing.T) {
 		t.Errorf("legacy preset argument: err = %v, want unknown argument \"preset\"", err)
 	}
 }
+
+func TestCodeExecEditorArgRenamed(t *testing.T) {
+	row := findRow(t, "code_exec")
+	args, err := ValidateArgs(row, json.RawMessage(`{"command":"x","editor":"aa01"}`))
+	if err != nil {
+		t.Fatalf("editor rejected: %v", err)
+	}
+	want := []string{"code", "exec", "x", "--editor", "aa01", "--json"}
+	if got := BuildArgv(row, args); !reflect.DeepEqual(got, want) {
+		t.Errorf("argv = %v, want %v", got, want)
+	}
+
+	_, err = ValidateArgs(row, json.RawMessage(`{"command":"x","host":"aa01"}`))
+	if err == nil || !strings.Contains(err.Error(), `unknown argument "host"`) {
+		t.Errorf("legacy host argument: err = %v, want unknown argument \"host\"", err)
+	}
+}

@@ -1535,7 +1535,7 @@ func TestCodeBridgeCheckNotInstalled(t *testing.T) {
 }
 
 // TestCodeBridgeCheckInstalledWithLiveHosts pins the installed row: version
-// plus live host count, and no bundled-is-newer clause when the embedded
+// plus live editor count, and no bundled-is-newer clause when the embedded
 // version matches.
 func TestCodeBridgeCheckInstalledWithLiveHosts(t *testing.T) {
 	dir := writeBridgeFixture(t, "1.2.3")
@@ -1543,7 +1543,7 @@ func TestCodeBridgeCheckInstalledWithLiveHosts(t *testing.T) {
 	if !c.OK {
 		t.Errorf("installed row must stay OK, got %+v", c)
 	}
-	if want := "installed v1.2.3; 2 live host(s)"; c.Note != want {
+	if want := "installed v1.2.3; 2 live editor(s)"; c.Note != want {
 		t.Errorf("note = %q, want %q", c.Note, want)
 	}
 }
@@ -1554,7 +1554,7 @@ func TestCodeBridgeCheckBundledNewer(t *testing.T) {
 	dir := writeBridgeFixture(t, "1.2.3")
 
 	newer := codeBridgeCheck(dir, "1.3.0", func() (int, error) { return 0, nil })
-	want := "installed v1.2.3; 0 live host(s); bundled v1.3.0 is newer — run rk code-server update"
+	want := "installed v1.2.3; 0 live editor(s); bundled v1.3.0 is newer — run rk code-server update"
 	if newer.Note != want {
 		t.Errorf("note = %q, want %q", newer.Note, want)
 	}
@@ -1563,7 +1563,7 @@ func TestCodeBridgeCheckBundledNewer(t *testing.T) {
 	if strings.Contains(devBuild.Note, "bundled") {
 		t.Errorf("dev-build note = %q, want no bundled-is-newer clause", devBuild.Note)
 	}
-	if want := "installed v1.2.3; 1 live host(s)"; devBuild.Note != want {
+	if want := "installed v1.2.3; 1 live editor(s)"; devBuild.Note != want {
 		t.Errorf("dev-build note = %q, want %q", devBuild.Note, want)
 	}
 }
@@ -1576,8 +1576,8 @@ func TestCodeBridgeCheckEnumerationError(t *testing.T) {
 	if !c.OK {
 		t.Errorf("enumeration error must never fail the row, got %+v", c)
 	}
-	if !strings.Contains(c.Note, "installed v1.2.3") || !strings.Contains(c.Note, "socket dir unreadable") {
-		t.Errorf("note = %q, want the installed version plus the failure", c.Note)
+	if want := "installed v1.2.3; live editor count unavailable — enumeration failed: socket dir unreadable"; c.Note != want {
+		t.Errorf("note = %q, want %q", c.Note, want)
 	}
 }
 

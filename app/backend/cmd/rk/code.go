@@ -29,10 +29,10 @@ import (
 // (internal/codebridge.LiveHosts), never cached (Constitution II).
 //
 // Exit codes follow the toolkit convention (Principle 4): 0 ok, 1 operational
-// (no host, dial failure, timeout/threw/unknown-command/bad-request), 2 usage
-// (missing command, --host with --folder, unknown flag). Output follows the
+// (no editor, dial failure, timeout/threw/unknown-command/bad-request), 2 usage
+// (missing command, --editor with --folder, unknown flag). Output follows the
 // sink convention: result data is Dataf (stdout, survives --quiet); the
-// using-host note, prune notices, and the version-skew warning are Notef
+// using-editor note, prune notices, and the version-skew warning are Notef
 // (stderr); error lines are ungated stderr writes in the
 // `error: <kind>: <message>` form, so they always survive --quiet.
 
@@ -51,44 +51,44 @@ const (
 
 var (
 	codeExecFolderFlag  string
-	codeExecHostFlag    string
+	codeExecEditorFlag  string
 	codeExecTabFlag     string
 	codeExecAllFlag     bool
 	codeExecTimeoutFlag time.Duration
 	codeExecJSONFlag    bool
-	codeHostsJSONFlag   bool
 	codeCmdsFolderFlag  string
-	codeCmdsHostFlag    string
+	codeCmdsEditorFlag  string
 	codeCmdsTabFlag     string
 )
 
 var codeCmd = &cobra.Command{
 	Use:   "code",
-	Short: "Run VS Code commands in the code lens editor from the shell",
+	Short: "Run VS Code commands in an editor from the shell",
 	Long: `Act inside the code-server editor behind the dashboard's /code lens.
 
 The rk-code-bridge extension (installed by 'rk code-server install') opens a
 same-user Unix socket per open folder and registers a host record under the
 run-kit state dir; these subcommands are the shell side of that channel.
-'exec' runs any palette command by id, 'hosts' lists the live hosts, and
-'commands' lists what a host's palette can do.
+An editor is one open code-server window with the extension active. The
+bridge's own records call it a host (hostId in JSON output).
+'exec' runs any palette command by id, 'editors' lists the live editors, and
+'commands' lists what an editor's palette can do.
 
 The bridge is local-only and same-user by design: sockets live under the
 user's state dir with 0600 permissions and nothing is ever bound to TCP.
 
 Subcommands:
-  exec      Run a VS Code command on the resolved host
-  hosts     List live code-bridge hosts (pruning dead records)
-  commands  List the command ids a host can execute
+  exec      Run a VS Code command on the resolved editor
+  editors   List live editors (pruning dead records)
+  commands  List the command ids an editor can execute
 
 See 'run-kit code <subcommand> --help' for details.`,
 }
 
 var codeExecCmd = &cobra.Command{
 	Use:   "exec <command> [json-arg…]",
-	Short: "Execute a VS Code command in a code-bridge host",
-	Long: `Execute a VS Code command (any palette command id) inside a code-bridge
-host — one code-server window with the rk-code-bridge extension active — and
+	Short: "Execute a VS Code command in an editor",
+	Long: `Execute a VS Code command (any palette command id) in an editor and
 print its result.
 
 Each positional after the command id is parsed as a JSON literal: numbers
@@ -97,49 +97,84 @@ is rewritten to a vscode.Uri by the extension), and anything that is not
 valid JSON is sent as a string, so bare words work. A literal '--' ends flag
 parsing, so negative numbers and dash-prefixed strings pass as args.
 
-Host resolution: --host wins; then --tab (a direct match on the tab identity,
+Editor resolution: --editor wins; then --tab (a direct match on the tab identity,
 with the tab's @rk_win_code_root as the folder fallback; an empty root falls
 through to the cwd default with a note); then --folder (default: the caller's
 own tab when inside tmux, then the git toplevel of the cwd) matched exact,
-then longest-prefix, against the hosts' folders; then a single live host as
-fallback. --all fans out to every live host (ignoring --tab).
+then longest-prefix, against the editors' folders; then a single live editor
+as fallback. --all fans out to every live editor (ignoring --tab).
 
 Output: the result JSON on stdout ('null' prints null); --json wraps the
 bridge response envelope verbatim in the standard {"ok":true,"result":…}
 envelope — the outer ok is rk's, the inner the bridge's (with --all, a JSON
-array of {hostId, folder, response}, ok:false when any host failed).
-Exit codes: 0 ok; 1 operational (no host, dial failure, timeout, threw,
+array of {hostId, folder, response}, ok:false when any editor failed).
+Exit codes: 0 ok; 1 operational (no editor, dial failure, timeout, threw,
 unknown-command, bad-request); 2 usage. On unknown-command the closest
-matches from the host's command list print as a did-you-mean list on stderr.`,
+matches from the editor's command list print as a did-you-mean list on stderr.`,
 	Args:         cobra.MinimumNArgs(1),
 	SilenceUsage: true,
 	RunE:         runCodeExec,
 }
 
-var codeHostsCmd = &cobra.Command{
-	Use:   "hosts [--json]",
-	Short: "List live code-bridge hosts",
-	Long: `List the live code-bridge hosts as aligned rows (ID FOLDER TAB SERVER
-PID AGE EXT; TAB/SERVER are the host's tab identity, '-' for a host opened
+var (
+	codeEditorsCmd      = newCodeEditorsCmd("editors [--json]", false)
+	codeEditorsAliasCmd = newCodeEditorsCmd("hosts [--json]", true)
+)
+
+func newCodeEditorsCmd(use string, deprecated bool) *cobra.Command {
+	var jsonOutput bool
+	cmd := &cobra.Command{
+		Use:   use,
+		Short: "List live editors",
+		Long: `List the live editors as aligned rows (ID FOLDER TAB SERVER PID AGE
+EXT; TAB/SERVER are the editor's tab identity, '-' for an editor opened
 without one, age humanised from the record's startedAt) on stdout.
 
 Liveness is re-derived on every call: a record counts only when its pid is
 alive AND its socket answers a ping within 2s; records failing either check
-are pruned as a side effect. Zero hosts prints nothing ([] under --json) and
-exits 0. --json prints the host records as a JSON array inside the standard
-{"ok":true,"result":…} envelope.`,
-	Args:         cobra.NoArgs,
-	SilenceUsage: true,
-	RunE:         runCodeHosts,
+are pruned as a side effect. With zero editors, the command prints nothing
+([] under --json) and exits 0. --json prints the host records as a JSON array
+inside the standard {"ok":true,"result":…} envelope.`,
+		Args:         cobra.NoArgs,
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return runCodeEditors(cmd, jsonOutput)
+		},
+	}
+	cmd.Flags().BoolVar(&jsonOutput, "json", false,
+		"Print the host records as a JSON array inside the {\"ok\",\"result\"} envelope")
+	if deprecated {
+		cmd.Hidden = true
+		cmd.Deprecated = "use `rk code editors` instead"
+		cmd.SetOut(codeEditorsAliasOutput{
+			cmd:     cmd,
+			warning: fmt.Sprintf("Command %q is deprecated, %s\n", cmd.Name(), cmd.Deprecated),
+		})
+	}
+	return cmd
+}
+
+// Cobra sends deprecations to its configured output writer. Route the alias
+// warning to stderr so the listing and JSON envelope keep stdout clean.
+type codeEditorsAliasOutput struct {
+	cmd     *cobra.Command
+	warning string
+}
+
+func (w codeEditorsAliasOutput) Write(p []byte) (int, error) {
+	if string(p) == w.warning {
+		return w.cmd.ErrOrStderr().Write(p)
+	}
+	return w.cmd.Parent().OutOrStdout().Write(p)
 }
 
 var codeCommandsCmd = &cobra.Command{
 	Use:   "commands [--folder <path>]",
-	Short: "List the command ids a code-bridge host can execute",
-	Long: `Resolve a code-bridge host exactly like 'rk code exec' (--host wins, then
+	Short: "List the command ids an editor can execute",
+	Long: `Resolve an editor exactly like 'rk code exec' (--editor wins, then
 --tab — a direct tab-identity match plus the tab's @rk_win_code_root — then
 --folder or the default: the caller's own tab inside tmux, else the git
-toplevel of the cwd, then the single-host fallback), ask
+toplevel of the cwd, then the single-editor fallback), ask
 it for the full vscode.commands.getCommands(true) list, and print one command
 id per line, sorted — a grep-able view of what the palette can do.`,
 	Args:         cobra.NoArgs,
@@ -151,38 +186,36 @@ func init() {
 	// Flag help strings carry no backticks: pflag treats backtick-quoted text
 	// in a usage string as the metavar name.
 	codeExecCmd.Flags().StringVar(&codeExecFolderFlag, "folder", "",
-		"Target host by workspace folder (default: git toplevel of the cwd)")
-	codeExecCmd.Flags().StringVar(&codeExecHostFlag, "host", "",
-		"Target host by id (see rk code hosts)")
+		"Target the editor by workspace folder (default: git toplevel of the cwd)")
+	codeExecCmd.Flags().StringVar(&codeExecEditorFlag, "editor", "",
+		"Target the editor by id (see rk code editors)")
 	codeExecCmd.Flags().StringVar(&codeExecTabFlag, "tab", "",
-		"Target the host whose folder is the tab's @rk_win_code_root (bare --tab = the caller's own tab; pass @N for another; --all ignores it)")
+		"Target the editor whose folder is the tab's @rk_win_code_root (bare --tab = the caller's own tab; pass @N for another; --all ignores it)")
 	codeExecCmd.Flags().Lookup("tab").NoOptDefVal = presentFlagAuto
 	codeExecCmd.Flags().BoolVar(&codeExecAllFlag, "all", false,
-		"Fan out to every live host")
+		"Fan out to every live editor")
 	codeExecCmd.Flags().DurationVar(&codeExecTimeoutFlag, "timeout", codeDefaultTimeout,
 		"Timeout the extension enforces on the command (the Go deadline adds 2s)")
 	codeExecCmd.Flags().BoolVar(&codeExecJSONFlag, "json", false,
 		"Print the bridge response nested under result in the {\"ok\",\"result\"} envelope instead of the bare result")
-	codeExecCmd.MarkFlagsMutuallyExclusive("host", "folder")
-	codeExecCmd.MarkFlagsMutuallyExclusive("tab", "host")
+	codeExecCmd.MarkFlagsMutuallyExclusive("editor", "folder")
+	codeExecCmd.MarkFlagsMutuallyExclusive("tab", "editor")
 	codeExecCmd.MarkFlagsMutuallyExclusive("tab", "folder")
 
-	codeHostsCmd.Flags().BoolVar(&codeHostsJSONFlag, "json", false,
-		"Print the host records as a JSON array inside the {\"ok\",\"result\"} envelope")
-
 	codeCommandsCmd.Flags().StringVar(&codeCmdsFolderFlag, "folder", "",
-		"Target host by workspace folder (default: git toplevel of the cwd)")
-	codeCommandsCmd.Flags().StringVar(&codeCmdsHostFlag, "host", "",
-		"Target host by id (see rk code hosts)")
+		"Target the editor by workspace folder (default: git toplevel of the cwd)")
+	codeCommandsCmd.Flags().StringVar(&codeCmdsEditorFlag, "editor", "",
+		"Target the editor by id (see rk code editors)")
 	codeCommandsCmd.Flags().StringVar(&codeCmdsTabFlag, "tab", "",
-		"Target the host whose folder is the tab's @rk_win_code_root (bare --tab = the caller's own tab; pass @N for another)")
+		"Target the editor whose folder is the tab's @rk_win_code_root (bare --tab = the caller's own tab; pass @N for another)")
 	codeCommandsCmd.Flags().Lookup("tab").NoOptDefVal = presentFlagAuto
-	codeCommandsCmd.MarkFlagsMutuallyExclusive("host", "folder")
-	codeCommandsCmd.MarkFlagsMutuallyExclusive("tab", "host")
+	codeCommandsCmd.MarkFlagsMutuallyExclusive("editor", "folder")
+	codeCommandsCmd.MarkFlagsMutuallyExclusive("tab", "editor")
 	codeCommandsCmd.MarkFlagsMutuallyExclusive("tab", "folder")
 
 	codeCmd.AddCommand(codeExecCmd)
-	codeCmd.AddCommand(codeHostsCmd)
+	codeCmd.AddCommand(codeEditorsCmd)
+	codeCmd.AddCommand(codeEditorsAliasCmd)
 	codeCmd.AddCommand(codeCommandsCmd)
 
 	// Arg-count violations on the children are usage-class (exit 2). root.go's
@@ -280,10 +313,10 @@ var codeGetWindowOptionFn = func(ctx context.Context, windowID, server, option s
 	return tmux.GetWindowOption(ctx, windowID, server, option)
 }
 
-// resolveCodeHost maps the --host/--tab/--folder flags (and the own-tab /
+// resolveCodeHost maps the --editor/--tab/--folder flags (and the own-tab /
 // git-toplevel defaults) onto codebridge.Resolve, renders the failure
-// classes, and applies the using-host note (single-host fallback) and the
-// version-skew warning to the chosen host. Order: --host wins; --tab sets the
+// classes, and applies the using-editor note (single-host fallback) and the
+// version-skew warning to the chosen host. Order: --editor wins; --tab sets the
 // tab-direct selector from the resolved address AND the tab's
 // @rk_win_code_root as the folder fallback (empty root falls through to the
 // cwd default with a note); an explicit --folder; with no flags at all, a
@@ -320,7 +353,7 @@ func resolveCodeHost(cmd *cobra.Command, sink outputSink, ctx context.Context, l
 		return codebridge.HostRecord{}, codeResolveError(cmd, sel, err)
 	}
 	if fallback {
-		sink.Notef("using host %s (%s)\n", host.HostID, host.Folder)
+		sink.Notef("using editor %s (%s)\n", host.HostID, host.Folder)
 	}
 	codeSkewWarn(sink, host)
 	return host, nil
@@ -355,7 +388,7 @@ func codeResolveError(cmd *cobra.Command, sel codebridge.Selector, err error) er
 	var hle *codebridge.HostListError
 	switch {
 	case errors.Is(err, codebridge.ErrAmbiguous):
-		fmt.Fprintln(w, "error: multiple live code-bridge hosts — pass --host to pick one:")
+		fmt.Fprintln(w, "error: multiple live editors — pass --editor to pick one:")
 		if errors.As(err, &hle) {
 			for _, h := range hle.Hosts {
 				fmt.Fprintf(w, "  %s  %s  %s\n", h.HostID, h.Folder, optionalColumn(h.Tab))
@@ -363,14 +396,14 @@ func codeResolveError(cmd *cobra.Command, sel codebridge.Selector, err error) er
 		}
 	case errors.Is(err, codebridge.ErrNoHost):
 		if sel.HostID != "" {
-			fmt.Fprintf(w, "error: no code-bridge host with id %s\n", sel.HostID)
+			fmt.Fprintf(w, "error: no editor with id %s\n", sel.HostID)
 			if errors.As(err, &hle) {
 				for _, h := range hle.Hosts {
 					fmt.Fprintf(w, "  %s  %s\n", h.HostID, h.Folder)
 				}
 			}
 		} else {
-			fmt.Fprintf(w, "error: no code-bridge host — open the code lens on %s (or check `rk doctor`)\n", sel.Folder)
+			fmt.Fprintf(w, "error: no live editor — open the code lens on %s (or check `rk doctor`)\n", sel.Folder)
 		}
 	default:
 		return err
@@ -472,7 +505,7 @@ func runCodeExec(cmd *cobra.Command, args []string) error {
 		return runCodeExecAll(cmd, sink, ctx, live, args[0], codebridge.ParseArgs(args[1:]))
 	}
 
-	host, err := resolveCodeHost(cmd, sink, ctx, live, codeExecHostFlag, codeExecFolderFlag, codeExecTabFlag)
+	host, err := resolveCodeHost(cmd, sink, ctx, live, codeExecEditorFlag, codeExecFolderFlag, codeExecTabFlag)
 	if err != nil {
 		return err
 	}
@@ -509,7 +542,7 @@ func runCodeExecAll(cmd *cobra.Command, sink outputSink, ctx context.Context, li
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(cmd.ErrOrStderr(), "error: no code-bridge host — open the code lens on %s (or check `rk doctor`)\n", folder)
+		fmt.Fprintf(cmd.ErrOrStderr(), "error: no live editor — open the code lens on %s (or check `rk doctor`)\n", folder)
 		cmd.SilenceErrors = true
 		return codebridge.ErrNoHost
 	}
@@ -547,7 +580,7 @@ func runCodeExecAll(cmd *cobra.Command, sink outputSink, ctx context.Context, li
 	var verdictErr error
 	if failed {
 		cmd.SilenceErrors = true
-		verdictErr = errors.New("at least one host failed")
+		verdictErr = errors.New("at least one editor failed")
 	}
 	if codeExecJSONFlag {
 		return sink.Envelope(results, verdictErr)
@@ -555,20 +588,20 @@ func runCodeExecAll(cmd *cobra.Command, sink outputSink, ctx context.Context, li
 	return verdictErr
 }
 
-func runCodeHosts(cmd *cobra.Command, _ []string) error {
+func runCodeEditors(cmd *cobra.Command, jsonOutput bool) error {
 	sink := newSink(cmd)
 	live, err := codeLiveHosts(codeContext(cmd), sink)
 	if err != nil {
 		return err
 	}
-	if codeHostsJSONFlag {
+	if jsonOutput {
 		if live == nil {
 			live = []codebridge.HostRecord{}
 		}
 		return sink.Envelope(live, nil)
 	}
 	if len(live) == 0 {
-		return nil // zero hosts print nothing (still exit 0)
+		return nil // zero editors print nothing (still exit 0)
 	}
 	var buf bytes.Buffer
 	tw := tabwriter.NewWriter(&buf, 0, 0, 2, ' ', 0)
@@ -583,7 +616,7 @@ func runCodeHosts(cmd *cobra.Command, _ []string) error {
 	return nil
 }
 
-// codeAge humanises a record's startedAt (RFC 3339) for the hosts table. A
+// codeAge humanises a record's startedAt (RFC 3339) for the editors table. A
 // malformed timestamp renders as unknown rather than breaking the listing.
 func codeAge(startedAt string, now time.Time) string {
 	t, err := time.Parse(time.RFC3339, startedAt)
@@ -613,7 +646,7 @@ func runCodeCommands(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	host, err := resolveCodeHost(cmd, sink, ctx, live, codeCmdsHostFlag, codeCmdsFolderFlag, codeCmdsTabFlag)
+	host, err := resolveCodeHost(cmd, sink, ctx, live, codeCmdsEditorFlag, codeCmdsFolderFlag, codeCmdsTabFlag)
 	if err != nil {
 		return err
 	}

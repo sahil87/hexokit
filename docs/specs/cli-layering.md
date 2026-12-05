@@ -49,6 +49,13 @@ Root noise is reduced by two mechanisms: **families** (for human-facing verbs, m
 
 `role` stays at root — it marks the operator window, an operator-workflow verb, not instrumentation.
 
+### The `rk code` family (editor commands)
+
+| Member | From | Cost |
+|--------|------|------|
+| `rk code editors` | `rk code hosts` | Rename with a hidden deprecation alias |
+| `--editor` on `rk code exec` and `rk code commands` | `--host` | Flag rename. The name `--host` is reserved for the root flag, so it has no local alias. |
+
 ### New families for API-only capabilities
 
 Rule: **a capability that exists only as a daemon route gets a CLI verb before it gets

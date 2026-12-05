@@ -222,13 +222,13 @@ func TestCaptureNodeRealTreeSelfExcludesAndDepth(t *testing.T) {
 	if !ok {
 		t.Fatal("code should be present in the real tree")
 	}
-	for _, name := range []string{"exec", "hosts", "commands"} {
+	for _, name := range []string{"exec", "editors", "commands"} {
 		if _, ok := childByName(code, name); !ok {
 			t.Errorf("code should have its %q subcommand captured", name)
 		}
 	}
 	if len(code.Commands) != 3 {
-		t.Errorf("code has %d captured subcommands, want exactly 3 (exec, hosts, commands)", len(code.Commands))
+		t.Errorf("code has %d captured subcommands, want exactly 3 (exec, editors, commands)", len(code.Commands))
 	}
 
 	// The moved/hidden root forms are excluded from the dump: the three mux
