@@ -1,0 +1,6 @@
+{"action":"enter","driver":"fab-draft","event":"stage-transition","stage":"intake","ts":"2026-12-05T06:06:34Z"}
+{"args":"Telemetry: the daemon sends one anonymous ping per active UTC day to telemetry.hexokit.com (random install ID, client kinds, settings opt-out, rk telemetry CLI, public docs page); dormant behind a notice gate","cmd":"fab-draft","event":"command","ts":"2026-12-05T06:06:34Z"}
+{"delta":"+3.0","event":"confidence","score":3,"trigger":"calc-score","ts":"2026-12-05T06:10:14Z"}
+{"delta":"+0.0","event":"confidence","score":3,"trigger":"calc-score","ts":"2026-12-05T06:10:19Z"}
+{"delta":"-0.1","event":"confidence","score":2.9,"trigger":"calc-score","ts":"2026-12-05T06:10:48Z"}
+{"delta":"+1.1","event":"confidence","score":4,"trigger":"calc-score","ts":"2026-12-05T06:15:47Z"}

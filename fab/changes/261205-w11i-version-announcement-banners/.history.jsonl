@@ -1,0 +1,6 @@
+{"action":"enter","driver":"fab-draft","event":"stage-transition","stage":"intake","ts":"2026-12-05T06:06:33Z"}
+{"args":"Announcements: a daemon-backed banner mechanism for communicating with users on version upgrades (compiled-in entries, per-host dismissal, palette entry)","cmd":"fab-draft","event":"command","ts":"2026-12-05T06:06:33Z"}
+{"delta":"+3.4","event":"confidence","score":3.4,"trigger":"calc-score","ts":"2026-12-05T06:10:14Z"}
+{"delta":"+0.0","event":"confidence","score":3.4,"trigger":"calc-score","ts":"2026-12-05T06:10:19Z"}
+{"delta":"+0.0","event":"confidence","score":3.4,"trigger":"calc-score","ts":"2026-12-05T06:10:48Z"}
+{"delta":"+0.6","event":"confidence","score":4,"trigger":"calc-score","ts":"2026-12-05T06:15:47Z"}
