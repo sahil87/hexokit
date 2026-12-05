@@ -29,3 +29,7 @@
 {"action":"exit","driver":"fab-fff","duration_s":231,"event":"stage-transition","stage":"review","state":"done","ts":"2026-12-05T21:48:27Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-05T21:48:27Z"}
 {"event":"review","result":"passed","ts":"2026-12-05T21:48:27Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"reuse","model":"gpt-6.2-sol","run":"5a500977","rung":"pane","stage":"hydrate","ts":"2026-12-05T21:48:55Z"}
+{"action":"end","cli":"codex","duration_s":413,"effort":"xhigh","event":"dispatch","kind":"reuse","model":"gpt-6.2-sol","run":"5a500977","rung":"pane","stage":"hydrate","state":"done","ts":"2026-12-05T21:55:48Z"}
+{"action":"exit","driver":"fab-fff","duration_s":454,"event":"stage-transition","stage":"hydrate","state":"done","ts":"2026-12-05T21:56:01Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-05T21:56:01Z"}
