@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-05T08:05:26Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-05T08:09:22Z"}
     apply: {started_at: "2026-12-05T08:55:54Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-05T09:07:25Z"}
     review: {started_at: "2026-12-05T09:07:25Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-05T09:10:16Z"}
-    hydrate: {started_at: "2026-12-05T09:10:16Z", driver: fab-fff, iterations: 1}
+    hydrate: {started_at: "2026-12-05T09:10:16Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T09:16:56Z"}
+    ship: {started_at: "2026-12-05T09:16:56Z", driver: fab-fff, iterations: 1}
 prs: []
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 1075
-    deleted: 110
-    net: 965
+    added: 1173
+    deleted: 161
+    net: 1012
     excluding:
-        added: 603
-        deleted: 110
-        net: 493
+        added: 671
+        deleted: 161
+        net: 510
     tests:
         added: 116
         deleted: 12
         net: 104
-    computed_at: "2026-12-05T09:07:25Z"
-    computed_at_stage: apply
+    computed_at: "2026-12-05T09:16:56Z"
+    computed_at_stage: hydrate
+summary: Share desktop notifications and quake opacity across hosts, sync local notification opt-in across views, and preserve sidebar dismissals through unrelated preference updates.
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-05T09:10:16Z
+last_updated: 2026-12-05T09:16:56Z
