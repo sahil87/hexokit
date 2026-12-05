@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Version management (VERSION file + ldflags), release-only telemetry URL, build pipeline (Vite dist copied into embed.FS), release flow & CI/CD (GitHub Releases, desktop packages as dependent jobs), Homebrew distribution via prebuilt binaries — including the install_formula unlink→install→link→cleanup ordering and which rk path is live in each upgrade phase."
+description: "Tag-driven versioning, build-time ldflags and telemetry URL, GitHub Releases and desktop packaging, What's new publishing and preview on GitHub Pages, release post reminders, and Homebrew distribution from prebuilt binaries."
 ---
 # Build & Release
 
@@ -8,8 +8,8 @@ description: "Version management (VERSION file + ldflags), release-only telemetr
 
 ## Version Management
 
-- **Source of truth**: `VERSION` file at repo root — plain semver string (e.g., `0.1.0`), no `v` prefix
-- **Build injection**: `scripts/build.sh` reads `VERSION` and passes `-X main.version=$(cat VERSION)` via ldflags
+- Git tags of the form `vMAJOR.MINOR.PATCH` supply the release version. The release workflow strips the `v` and passes the version through `-X main.version=...`.
+- `scripts/build.sh` uses the nearest reachable tag from `git describe --tags --abbrev=0`, strips the `v`, and falls back to `0.0.0-dev`.
 - **Go variable**: `var version = "dev"` in `root.go` — defaults to `"dev"` for local `go build` without ldflags
 - **Displayed by**: the `--version`/`-v` global flag (Cobra built-in — there is no `version` subcommand; `rk version` exits 1 `unknown command`); also read by `rk update` (shows current version, compares with latest via `brew info --json=v2`)
 - **Version output string**: every invocation name (`rk --version`, `run-kit --version`) prints `hexokit version <v>` (dev builds: `hexokit version dev`). The string flows from Cobra's version template, which prints the root's display name (`Use: "hexokit"`), so it is invocation-name-agnostic — no per-name divergence. The first word is the root command name, which is also the formula (`sahil87/tap/hexokit`) and shll roster name; the shll version standard's `<word> version <rest>` parse is word-agnostic, so probes are unaffected (260709-gidk-swap-canonical-cli-name-run-kit, 260911-mvuv-hexokit-brand-surfaces)
@@ -22,8 +22,8 @@ description: "Version management (VERSION file + ldflags), release-only telemetr
 
 1. `cd app/frontend && pnpm build` — produces `app/frontend/dist/` from two Vite entries: `index.html` (the SPA) and `viewer.html` (the `/present` document viewer shell — `app/frontend/src/viewer/`, served by the Go backend from the embedded FS; see [api-and-sockets](/run-kit/api-and-sockets.md) § API Layer → `/present/{server}/{roothash}/*`). Chunk splitting: `xterm` chunk for `@xterm/xterm`, `@xterm/addon-fit`, `@xterm/addon-web-links`; `router` chunk for `@tanstack/react-router`; plus lazy-loaded component chunks for `CommandPalette`, `ThemeSelector`, `NewSheet`. The viewer's format code stays in lazy chunks — markdown rendering (markdown-it) with mermaid loaded only when a document carries a ` ```mermaid ` fence, and the excalidraw renderer on the pinned `@excalidraw/utils@0.1.4` utility-only package (exact pin; no editor/React code in its import graph) loaded only for `.excalidraw` URLs. Every viewer asset is same-origin embedded build output — no CDN, no remote fonts: the utils bundle inlines every font family (including the CJK Xiaolai subsets) as base64 woff2 data URIs, which is what makes that lazy chunk ~19.6MB (§ Design Decisions). `zustand` is bundled as a production dependency. (260908-krov-present-viewer-shell)
 2. Copy `app/frontend/dist/` → `app/backend/build/frontend/` (Go embed cannot reference `../` paths)
-3. Build + package the code-bridge extension (`pnpm install --frozen-lockfile && pnpm run build && pnpm run package -- <version>` in `app/code-bridge/`) and copy the VSIX + a `VERSION` sidecar into `app/backend/build/codebridge/` (see [code-bridge](/run-kit/code-bridge.md) § Distribution)
-4. Read version from the latest git tag (`git describe --tags`, fallback `0.0.0-dev`)
+3. Resolve the version from the nearest reachable Git tag (`git describe --tags --abbrev=0`, fallback `0.0.0-dev`).
+4. Build and package the code-bridge extension (`pnpm install --frozen-lockfile && pnpm run build && pnpm run package -- <version>` in `app/code-bridge/`) and copy the VSIX and a `VERSION` sidecar into `app/backend/build/codebridge/`. [Code bridge distribution](/run-kit/code-bridge.md#distribution)
 5. `CGO_ENABLED=0 go build -ldflags "-X main.version=${VERSION}" -o ../../dist/rk ./cmd/rk`
 
 Output: `dist/rk` — single static binary with embedded frontend assets, the code-bridge VSIX, tmux config, and baked-in version.
@@ -35,7 +35,9 @@ Output: `dist/rk` — single static binary with embedded frontend assets, the co
 
 ## Release Flow & CI/CD
 
-**Release script** (`scripts/release.sh`): accepts bump level (`patch`/`minor`/`major`), increments `VERSION` file semver, commits with message `v{version}`, creates git tag `v{version}`, pushes commit + tag. Tag push triggers CI.
+The release script `scripts/release.sh` requires a clean worktree on a branch. It computes the next `patch`, `minor`, or `major` version from the highest version-sorted `v*` tag, with `v0.0.0` as the fallback. It creates `v{version}` at HEAD and pushes the tag to `origin`. A tag push triggers the release workflow.
+
+Minor and major bumps check `docs/whats-new/<MAJOR.MINOR>/index.html` for the exact upcoming minor before tagging. A missing or draft post produces a nonblocking reminder. A checker failure or invalid post metadata produces a separate nonblocking warning. Patch bumps skip the post check. The fake-Git matrix in `scripts/test-release.sh` verifies the warnings and the simulated tag and push through `just test-release`, which runs in both `just test` and backend CI.
 
 **GitHub Actions** (`.github/workflows/release.yml`): two triggers — `v*` tag push (allowed from any ref) and `workflow_dispatch` with a `bump` choice input (guarded to `main` by the `release` job's `if:`). Four jobs: `release` (ubuntu) plus three desktop-packaging jobs — `desktop-macos` (macOS), `desktop-linux` (ubuntu), and `desktop-windows` (Windows).
 
@@ -76,6 +78,12 @@ None of the three carries an extra `if:` (skip propagates through `needs: releas
 
 **Homebrew tap update** (the **final** step in the `release` job): computes SHA256 for all 4 tarballs, clones `sahil87/homebrew-tap` via the `HOMEBREW_TAP_TOKEN` secret (exported as `TAP_TOKEN`), generates `Formula/hexokit.rb` from `.github/formula-template.rb` (placeholder substitution via `sed`), stages only that file, commits with message `hexokit ${version}`, and pushes. The output path/filename and commit message follow the `hexokit` formula name; the step never writes or deletes `Formula/run-kit.rb` (the tap retired it in its own repo). Tarball artifact names are `rk-{os}-{arch}.tar.gz` with a single `rk` member (the physical binary keeps its `rk` name; the formula renames it at install time). (260709-gidk-swap-canonical-cli-name-run-kit, 260926-tza7-hexokit-formula-release)
 
+
+## What's new publishing
+
+`.github/workflows/pages.yml` publishes the archive and feed for `https://releases.hexokit.com/` independently of binary releases. It runs on pushes to `main` that change `docs/whats-new/`, the generator command or its `internal/announce` package, the backend Go module files, or the workflow. Manual dispatch also builds from `main`. The build job runs `go run ./cmd/whats-new --output ../../_site` from `app/backend` and uploads `_site/` as the Pages artifact. The deploy job publishes it through the `github-pages` environment. [Hosted post authoring](/run-kit/announcements.md#hosted-post-authoring)
+
+`just whats-new-preview` builds the generator and serves its draft-inclusive tree from a temporary directory on a free loopback port. The preview server emits `Access-Control-Allow-Origin: *` and `Cache-Control: no-store`. It prints a command to start `just dev` with `VITE_WHATS_NEW_BASE` pointed at that tree. Open Help → What's new in the dev app to review drafts and templates. Templates use preview-only `0.0-templateN` IDs that skip collisions with authored post IDs. The preview script removes its temporary directory on exit.
 
 ## Homebrew Distribution
 
@@ -135,10 +143,10 @@ Install flow: `brew install sahil87/tap/hexokit` (fully qualified — the shll m
 **Rejected**: CDN font fallbacks (violates the offline contract); shipping font files through `public/` copies plus an asset-path mechanism (extra build wiring for assets the bundle already carries); a hard bundle-size budget (none exists).
 *Introduced by*: 260908-krov-present-viewer-shell
 
-### VERSION file + ldflags over Go constant
-**Decision**: Version sourced from the `VERSION` file, injected via `-X main.version=...`.
-**Why**: Shell scripts can read/write plain text. No code changes for version bumps.
-**Rejected**: Go constant (requires code change per release).
+### Version injection at build time
+**Decision**: The build injects its selected version through `-X main.version=...`.
+**Why**: Release tagging supplies the version without a source edit.
+**Rejected**: A Go constant that changes for each release.
 *Introduced by*: 260317-ukyz-homebrew-deployment
 
 ### Version rides the state socket; no `GET /api/version`

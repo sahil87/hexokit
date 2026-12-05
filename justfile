@@ -53,6 +53,10 @@ build:
 release bump="patch":
     scripts/release.sh {{bump}}
 
+# Serve the What's new posts, drafts and templates for local review
+whats-new-preview:
+    scripts/whats-new-preview.sh
+
 # Build and run production binary
 prod:
     just build
@@ -84,9 +88,13 @@ build-desktop *args:
 
 # ─── Test ────────────────────────────────────────────────────
 
-# Run all tests (backend + frontend + e2e) with phase banners + per-run log
+# Run all tests with phase banners + per-run log
 test:
     @scripts/test-all.sh
+
+# Run the release reminder checks with fake git
+test-release:
+    scripts/test-release.sh
 
 # Run Go tests
 test-backend: _ensure-tmux-conf
