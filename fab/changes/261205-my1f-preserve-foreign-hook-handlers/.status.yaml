@@ -1,0 +1,54 @@
+id: my1f
+name: 261205-my1f-preserve-foreign-hook-handlers
+created: 2026-12-05T10:30:52Z
+created_by: sahil-noon
+change_type: fix
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: active
+    hydrate: pending
+    ship: pending
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 5
+    acceptance_count: 15
+    acceptance_completed: 0
+confidence:
+    certain: 4
+    confident: 5
+    tentative: 0
+    unresolved: 0
+    score: 4.6
+    fuzzy: true
+    dimensions:
+        signal: 77.2
+        reversibility: 85.0
+        competence: 83.9
+        disambiguation: 78.9
+stage_metrics:
+    intake: {started_at: "2026-12-05T10:30:52Z", driver: fab-new, iterations: 1, completed_at: "2026-12-05T10:33:40Z"}
+    apply: {started_at: "2026-12-05T10:33:40Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T11:04:23Z"}
+    review: {started_at: "2026-12-05T11:04:23Z", driver: fab-fff, iterations: 1}
+prs: []
+change_type_source: explicit
+base_branch: main
+true_impact:
+    added: 580
+    deleted: 104
+    net: 476
+    excluding:
+        added: 561
+        deleted: 60
+        net: 501
+    tests:
+        added: 437
+        deleted: 0
+        net: 437
+    computed_at: "2026-12-05T11:04:23Z"
+    computed_at_stage: apply
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-05T11:04:23Z
