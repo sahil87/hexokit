@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Host-scoped must-see notices and the versioned What's new feed. Covers the compiled registry, durable marks, state socket and POST routes, browser feed validation and cross-tab caching, preview selection, and the reader's iframe contract."
+description: "Compiled must-see notices and hosted What's new posts. Covers the registry, durable marks, state socket and POST routes, post authoring and validation, the generated feed and archive, browser caching, and the reader's iframe contract."
 ---
 # Announcements
 
@@ -26,11 +26,39 @@ The host-global `announcements` slot on `/ws/state` carries `{minor, whats_new, 
 
 The routes return `200 {"status":"ok"}` on success. Malformed, reserved, or unknown notice IDs return `404`. Invalid post IDs return `400`. An unavailable store returns `503` and a persistence failure returns `500`. Post IDs are validated by shape on the host. [API and sockets](/run-kit/api-and-sockets.md#host-global-announcements-slot)
 
+## Hosted post authoring
+
+`docs/whats-new/` holds hand-authored HTML pages for minor releases. A post directory uses the post ID as its name and serves `index.html`. Directories and files prefixed with `_` at the source root are reserved. `_shared/` holds the common stylesheet and script. `_templates/` holds the `live-miniature`, `toolkit-map`, and `compiler-warnings` drafts. Underscore-prefixed template entries are reserved for support files.
+
+| Required head field | Contract |
+|---|---|
+| `<title>` | Feed title, up to 80 Unicode code points. |
+| `<meta name="description">` | Feed teaser, up to 160 Unicode code points. |
+| `<meta name="hexokit:status">` | `draft` or `published`. A reviewed post enters the public feed and archive when its status is `published`. |
+| `<meta name="robots">` | `noindex`. |
+
+Each post and template includes exactly one of each shared asset declaration.
+
+```html
+<link rel="stylesheet" href="../_shared/banner.css">
+<script src="../_shared/banner.js" defer></script>
+```
+
+The link permits `type="text/css"` as its sole optional attribute. The script requires an empty body. Duplicate tags, duplicate attributes, and extra attributes such as `integrity`, `media`, and `async` fail validation. The validator resolves both paths from the emitted page.
+
+The post directory budget is 1,000,000 bytes. Images use WebP or SVG, and `img` elements require alt text. Video uses WebM with a poster, `muted`, `playsinline`, and `loop`. The shared script manages playback, leaving the poster visible under reduced motion. Outside anchors open with `target="_blank"` and `rel="noopener"`.
+
+The Go validator checks each post and template, including drafts. It checks files and declared references in HTML, SVG, and CSS against the generated post directory or `_shared/`. External resource URLs, symlinks, dot-prefixed paths, module scripts, CSS `@import`, `image-set()`, and escapes in CSS resource syntax fail validation. Authors and reviewers verify that resources loaded dynamically by scripts stay within the same asset boundary.
+
 ## Hosted feed
 
 `app/frontend/src/lib/whats-new.ts` uses `https://releases.hexokit.com/` by default. `VITE_WHATS_NEW_BASE` overrides the base at build time. The browser derives `index.json`, `{id}/`, and `{id}/thumb.webp` from that base. IDs match `^[0-9]{1,3}\.[0-9]{1,4}(?:-[a-z0-9]{1,16})?$`. The part before the optional suffix is the post's release minor.
 
-The list is a schema `1` object with `posts` ordered newest first and an optional informational `generated_at`. Each post supplies a valid `id`, string `title` and `teaser`, and boolean `thumb`. The client drops invalid entries and repetitions after the first valid entry for an ID, truncates title and teaser to 80 and 160 Unicode code points, and renders both as text. List fetches require HTTP `200` and use a five-second timeout, `credentials: "omit"`, `referrerPolicy: "no-referrer"`, and `cache: "no-cache"`.
+The Go generator emits `index.json` in schema `1` with a UTC `generated_at` and a `posts` array. Each entry contains `id`, `title`, `teaser`, and `thumb`. The thumbnail flag reflects the presence of `thumb.webp`. Major and minor numbers sort newest first. Within the same minor, the bare ID precedes suffixed IDs. The public tree contains published pages and shared assets. Its light/dark `index.html` archive links each listed version and shows its title and teaser. An empty feed uses `"posts": []`. [What's new publishing](/run-kit/build-and-release.md#whats-new-publishing)
+
+The browser accepts `generated_at` as optional information. It drops invalid entries and repetitions after the first valid entry for an ID, truncates title and teaser to 80 and 160 Unicode code points, and renders both as text. List fetches require HTTP `200` and use a five-second timeout, `credentials: "omit"`, `referrerPolicy: "no-referrer"`, and `cache: "no-cache"`.
+
+`TestWhatsNewSourceTree` validates the real `docs/whats-new/` in the backend test suite. `TestPostSiteGolden` checks generated JSON against `posts.golden.json`, which the frontend validator also consumes in `whats-new.contract.test.ts`.
 
 Ambient loading requires an enabled setting and a nonempty running minor. It allows one attempt per rolling 24 hours for each browser origin, feed base, and minor. An IndexedDB read-write transaction reserves the attempt across tabs, including viewers on plain HTTP. A best-effort localStorage token claim covers browsers where IndexedDB is unavailable. localStorage keeps the attempt state and last successful list, and storage subscriptions deliver changes within and across tabs. A pending refresh can display the last successful list. Failure silences the ambient preview and counts toward the limit. The initiating tab keeps the completed result in memory if localStorage rejects the write. Ambient loading runs when the enabled minor becomes available.
 
@@ -52,4 +80,6 @@ The reader renders compiled notice text inline. HTTPS notice links open in a new
 
 The post iframe uses the feed title as its accessible name and loads `{id}/` with `referrerPolicy="no-referrer"` and `sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"`. The reader samples the app theme on open and encodes it in the URL fragment as `mode=light|dark` and the `bg`, `fg`, `muted`, `line`, and `accent` tokens. Each color is included when it is a six-digit hex value and encoded lowercase without `#`.
 
-The reader accepts a `postMessage` from the current iframe's window with exactly the fields `source: "hexokit-whats-new"`, `type: "key"`, and `key: "Escape" | "ArrowLeft" | "ArrowRight"`. These keys invoke the same close and paging actions as the reader controls.
+The templates fit a 660 × 420 px viewport and remain usable at 320 px wide. `banner.js` applies valid fragment colors to the `--bn-*` CSS variables. Missing and invalid colors fall back to the stylesheet's system-theme palette. Reduced-motion styles leave the content in its resting state.
+
+The shared script forwards unmodified Escape, Left Arrow, and Right Arrow in a framed page. The reader accepts a `postMessage` from the current iframe's window with exactly the fields `source: "hexokit-whats-new"`, `type: "key"`, and `key: "Escape" | "ArrowLeft" | "ArrowRight"`. These keys invoke the same close and paging actions as the reader controls.
