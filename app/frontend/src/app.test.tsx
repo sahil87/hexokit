@@ -37,7 +37,8 @@ import type { InstanceAccent } from "@/contexts/instance-accent-context";
 import { ChromeProvider } from "@/contexts/chrome-context";
 import { ZenProvider, useZenDispatch } from "@/contexts/zen-context";
 import { FocusedTerminalProvider } from "@/contexts/focused-terminal-context";
-import { OptimisticProvider } from "@/contexts/optimistic-context";
+import { OptimisticProvider, useOptimisticContext } from "@/contexts/optimistic-context";
+import { useWindowStore } from "@/store/window-store";
 import { TopBarSlotProvider, useTopBarSlot } from "@/contexts/top-bar-slot-context";
 import { FocusedPaneProvider } from "@/contexts/focused-pane-context";
 import { ServerDialogsProvider } from "@/contexts/server-dialogs-context";
@@ -1542,6 +1543,12 @@ describe("terminal route grid key — SurfaceLayout keyed by server", () => {
     return null;
   }
 
+  const optimisticRef: { current: ReturnType<typeof useOptimisticContext> | null } = { current: null };
+  function OptimisticProbe() {
+    optimisticRef.current = useOptimisticContext();
+    return null;
+  }
+
   // Per-test overlay on the harness's session context (reset in afterEach) —
   // the popout-posture tests model a server whose slice exists before its
   // first real snapshot.
@@ -1648,6 +1655,7 @@ describe("terminal route grid key — SurfaceLayout keyed by server", () => {
                 <ZenProbe />
                 <FocusedTerminalProvider>
                   <OptimisticProvider>
+                    <OptimisticProbe />
                     <TopBarSlotProvider>
                       <TopBarSlotProbe />
                       <FocusedPaneProvider>
@@ -2144,6 +2152,10 @@ describe("terminal route grid key — SurfaceLayout keyed by server", () => {
     }
     const pathOf = (r: { state: { location: { pathname: string } } }) => r.state.location.pathname;
     const flush = () => act(async () => {});
+    const publishGroups = (groups: ReturnType<typeof makeSession>[]) => {
+      sessionsSnapshot = new Map(sessionsSnapshot).set("srv", groups);
+      for (const listener of sessionsListeners) listener();
+    };
 
     const firePaletteAction = (id: string) => act(async () => {
       const action = routePaletteRef.current?.getAllActions().find((entry) => entry.id === id);
@@ -2665,6 +2677,145 @@ describe("terminal route grid key — SurfaceLayout keyed by server", () => {
       await waitFor(() => expect(pathOf(router)).toBe("/srv/1"));
       expect(router.state.location.search).toEqual({ settings: "appearance/theme" });
       expect(router.state.location.hash).toBe("marker");
+    });
+
+    it.each(["external", "in-app"])("stays on the viewed tab after an %s group rename and redirects on a later kill", async (renameSource) => {
+      const router = await renderAt("/srv/0");
+      await waitFor(() => expect(topBarSlotRef.current?.currentSession?.name).toBe("alpha"));
+
+      if (renameSource === "in-app") {
+        act(() => optimisticRef.current!.markRenamed("session", "srv", "alpha", "renamed"));
+        expect(topBarSlotRef.current?.currentSession?.name).toBe("renamed");
+        expect(pathOf(router)).toBe("/srv/0");
+      }
+
+      const [alpha] = terminalRouteSessions.get("srv")!;
+      await act(async () => publishGroups([{ ...alpha, name: "renamed" }]));
+      expect(pathOf(router)).toBe("/srv/0");
+      expect(topBarSlotRef.current?.currentSession?.name).toBe("renamed");
+
+      await act(async () => publishGroups([]));
+      await waitFor(() => expect(pathOf(router)).toBe("/srv"));
+    });
+
+    it("stays on the viewed tab when it moves into a different group", async () => {
+      const router = await renderAt("/srv/0");
+      await waitFor(() => expect(topBarSlotRef.current?.currentSession?.name).toBe("alpha"));
+
+      const [alpha] = terminalRouteSessions.get("srv")!;
+      const [viewed, sibling, ...otherWindows] = alpha.windows;
+      await act(async () => publishGroups([
+        { ...alpha, windows: [{ ...sibling, isActiveWindow: true }, ...otherWindows] },
+        makeSession({ name: "destination", windows: [viewed] }),
+      ]));
+      expect(pathOf(router)).toBe("/srv/0");
+      expect(topBarSlotRef.current?.currentSession?.name).toBe("destination");
+    });
+
+    it("follows the destination's active tab after a detached external move", async () => {
+      const [alpha] = terminalRouteSessions.get("srv")!;
+      const [viewed, sibling, ...otherWindows] = alpha.windows;
+      const activeTab = makeWindow({ windowId: "@3", index: 0, isActiveWindow: true });
+      const destination = makeSession({ name: "destination", windows: [activeTab] });
+      publishGroups([alpha, destination]);
+      const router = await renderAt("/srv/0");
+      await waitFor(() => expect(topBarSlotRef.current?.currentSession?.name).toBe("alpha"));
+
+      const paths = [pathOf(router)];
+      const unsubscribe = router.history.subscribe(({ location }) => paths.push(location.pathname));
+      try {
+        await act(async () => publishGroups([
+          { ...alpha, windows: [{ ...sibling, isActiveWindow: true }, ...otherWindows] },
+          { ...destination, windows: [activeTab, { ...viewed, index: 1, isActiveWindow: false }] },
+        ]));
+        await waitFor(() => expect(pathOf(router)).toBe("/srv/3"));
+        expect(paths).toEqual(["/srv/0", "/srv/3"]);
+      } finally {
+        unsubscribe();
+      }
+    });
+
+    it("uses the renamed group's surviving tab when the viewed tab is closed", async () => {
+      const router = await renderAt("/srv/0");
+      await waitFor(() => expect(topBarSlotRef.current?.currentSession?.name).toBe("alpha"));
+
+      const [alpha] = terminalRouteSessions.get("srv")!;
+      const renamed = { ...alpha, name: "renamed" };
+      await act(async () => publishGroups([renamed]));
+      expect(topBarSlotRef.current?.currentSession?.name).toBe("renamed");
+
+      await act(async () => publishGroups([{ ...renamed, windows: renamed.windows.slice(1) }]));
+      await waitFor(() => expect(pathOf(router)).toBe("/srv/1"));
+    });
+
+    it("redirects immediately when the window store marks the viewed tab killed", async () => {
+      const router = await renderAt("/srv/0");
+      await waitFor(() => expect(topBarSlotRef.current?.currentSession?.name).toBe("alpha"));
+
+      act(() => useWindowStore.getState().killWindow("srv", "alpha", "@0"));
+      await waitFor(() => expect(pathOf(router)).toBe("/srv/1"));
+      act(() => useWindowStore.getState().restoreWindow("srv", "alpha", "@0"));
+    });
+
+    it.each(["retained", "cleared"])("redirects immediately on a group kill with its store entries %s", async (storeEntries) => {
+      const router = await renderAt("/srv/0");
+      await waitFor(() => expect(topBarSlotRef.current?.currentSession?.name).toBe("alpha"));
+
+      act(() => {
+        optimisticRef.current!.markKilled("session", "srv", "alpha");
+        if (storeEntries === "cleared") useWindowStore.getState().clearSession("srv", "alpha");
+      });
+      await waitFor(() => expect(pathOf(router)).toBe("/srv"));
+    });
+
+    it.each([
+      { description: "opens the workspace", killedGroup: "zeta", path: "/srv" },
+      { description: "keeps the viewed tab open", killedGroup: "alpha", path: "/srv/0" },
+    ])("$description when $killedGroup is marked killed and both groups link the viewed tab", async ({
+      killedGroup, path,
+    }) => {
+      const [alpha] = terminalRouteSessions.get("srv")!;
+      const zeta = makeSession({
+        name: "zeta",
+        windows: [
+          makeWindow({ windowId: "@3", index: 0 }),
+          { ...alpha.windows[0], index: 1 },
+        ],
+      });
+      publishGroups([alpha, zeta]);
+      const router = await renderAt("/srv/0");
+      await waitFor(() => expect(topBarSlotRef.current?.currentSession?.name).toBe("zeta"));
+
+      await act(async () => optimisticRef.current!.markKilled("session", "srv", killedGroup));
+      expect(pathOf(router)).toBe(path);
+    });
+
+    it("renaming to the name of a different, already closed group keeps the route", async () => {
+      const [alpha] = terminalRouteSessions.get("srv")!;
+      const beta = makeSession({
+        name: "beta",
+        windows: [makeWindow({ windowId: "@3", index: 0, isActiveWindow: true })],
+      });
+      publishGroups([alpha, beta]);
+      const router = await renderAt("/srv/0");
+      await waitFor(() => expect(topBarSlotRef.current?.currentSession?.name).toBe("alpha"));
+
+      act(() => {
+        optimisticRef.current!.markKilled("session", "srv", "beta");
+        useWindowStore.getState().clearSession("srv", "beta");
+      });
+      await act(async () => publishGroups([alpha]));
+      expect(pathOf(router)).toBe("/srv/0");
+
+      await act(async () => optimisticRef.current!.markRenamed("session", "srv", "alpha", "beta"));
+      expect(topBarSlotRef.current?.currentSession?.name).toBe("beta");
+      expect(pathOf(router)).toBe("/srv/0");
+    });
+
+    it("keeps a fresh terminal URL while its window has never been observed", async () => {
+      const router = await renderAt("/srv/9");
+      await flush();
+      expect(pathOf(router)).toBe("/srv/9");
     });
 
     it("clearOnWindowChange is true for an overlay-held ride and false for an SSE-driven one", async () => {

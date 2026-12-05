@@ -347,7 +347,7 @@ func (c *Client) dispatch(ev Event) {
 		c.sink.OnWindowClose(v.WindowID)
 	case WindowRenamedEvent:
 		c.sink.OnWindowRenamed(v.WindowID, v.Name)
-	case SessionsChangedEvent:
+	case SessionsChangedEvent, SessionRenamedEvent:
 		c.sink.OnSessionsChanged()
 	case UnlinkedWindowEvent:
 		// A window changed in a session this client is not attached to. No

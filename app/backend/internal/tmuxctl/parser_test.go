@@ -65,6 +65,20 @@ func TestParseLine_SessionsChanged(t *testing.T) {
 	}
 }
 
+func TestParseLine_SessionRenamed(t *testing.T) {
+	ev := ParseLine("%session-renamed $3 my new name")
+	want := SessionRenamedEvent{SessionID: "$3", Name: "my new name"}
+	if ev != want {
+		t.Fatalf("ParseLine = %#v, want %#v", ev, want)
+	}
+	if ev := ParseLine("%session-renamed $3"); ev != (MalformedEvent{Raw: "%session-renamed $3"}) {
+		t.Errorf("missing rename name: got %#v, want MalformedEvent", ev)
+	}
+	if ev := ParseLine("%session-changed $1 name"); ev != (IgnoredEvent{}) {
+		t.Errorf("attach notification: got %#v, want IgnoredEvent", ev)
+	}
+}
+
 func TestParseLine_LayoutChange(t *testing.T) {
 	resetLoggedUnknowns()
 	ev := ParseLine("%layout-change @42 layout-str vis-layout-str window-flags")

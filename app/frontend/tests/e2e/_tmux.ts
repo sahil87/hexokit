@@ -119,6 +119,11 @@ export function killSession(session: string, opts: TmuxOptions = {}): void {
   }
 }
 
+/** Rename an exact-match session on the isolated rig. */
+export function renameSession(session: string, name: string, opts: TmuxOptions = {}): void {
+  tmux(["rename-session", "-t", `=${session}`, name], opts);
+}
+
 /** Best-effort `kill-server` — teardown for scratch second servers (A/B
  *  specs). Only ever aim this at a spec-created scratch socket. */
 export function killServer(server: string): void {

@@ -196,7 +196,7 @@ import { ScreenBreakController } from "@/components/screen-break";
 import { registerGlass } from "@/lib/screen-break-store";
 import { SessionProvider } from "@/contexts/session-context";
 import { ToastProvider } from "@/components/toast";
-import { OptimisticProvider } from "@/contexts/optimistic-context";
+import { OptimisticProvider, useOptimisticContext } from "@/contexts/optimistic-context";
 import { useDialogState } from "@/hooks/use-dialog-state";
 import { useOccludes } from "@/hooks/use-occludes";
 import { useSplitPane } from "@/hooks/use-split-pane";
@@ -278,7 +278,7 @@ import { HELP_TOPIC_EVENT, isHelpTopic } from "@/lib/help-topics";
 import { useBrowserTitle } from "@/hooks/use-browser-title";
 import { usePushSubscription } from "@/hooks/use-push-subscription";
 import { useShellNotifications } from "@/hooks/use-shell-notifications";
-import { useWindowStore } from "@/store/window-store";
+import { entryKey, useWindowStore } from "@/store/window-store";
 import { useForkWindow } from "@/hooks/use-fork-window";
 import { SETTINGS_PLACES, validateAppLayoutSearch } from "@/lib/settings-address";
 
@@ -971,6 +971,12 @@ function AppShell() {
   // The route no longer carries a session segment — the owning session is
   // derived from the SSE snapshot below (see `currentSession`).
   const windowParam = params.window;
+  const { killed } = useOptimisticContext();
+  const windowEntry = useWindowStore((s) =>
+    windowParam ? s.entries.get(entryKey(server, windowParam)) : undefined,
+  );
+  const realSessionName = windowEntry?.session;
+  const windowKilled = windowEntry?.killed === true;
 
   // Derive the owning session + window from the SSE snapshot by locating the
   // URL's window id (@N) within `sessions[].windows[]`. The snapshot carries
@@ -2611,33 +2617,41 @@ function AppShell() {
     setCurrentWindow(currentWindow);
   }, [currentSession, currentWindow, setCurrentSession, setCurrentWindow]);
 
-  // Track whether the URL's (session, window) pair has been observed as valid
-  // in SSE data since the last server/session/window URL change. Gates the
-  // "gone" redirect so a stale-cached or partially-populated first SSE payload
-  // (missing the freshly-navigated session, or reporting it with an empty
-  // windows list) can't bounce the user to the dashboard before the real data
-  // arrives.
-  const lastSeenWindowRef = useRef<{ server: string; windowId: string; sessionName: string } | null>(null);
+  // Remember the owning group once the route resolves, so the kill redirect
+  // has a fallback even after the window disappears from the snapshot.
+  const lastSeenWindowRef = useRef<{
+    server: string;
+    windowId: string;
+    sessionName: string;
+    realSessionName: string;
+  } | null>(null);
   useEffect(() => {
     const lastSeen = lastSeenWindowRef.current;
-    if (windowParam && sessionName) {
-      lastSeenWindowRef.current = { server, windowId: windowParam, sessionName };
+    if (windowParam && sessionName && realSessionName !== undefined) {
+      lastSeenWindowRef.current = { server, windowId: windowParam, sessionName, realSessionName };
     } else if (lastSeen?.server !== server || lastSeen.windowId !== windowParam) {
       lastSeenWindowRef.current = null;
     }
-  }, [server, sessionName, windowParam]);
+  }, [server, sessionName, realSessionName, windowParam]);
 
-  // The owning session is no longer derivable from the window after it dies.
   // Only a window previously seen on this route can trigger a kill redirect.
   useEffect(() => {
     const lastSeen = lastSeenWindowRef.current;
-    if (popoutPosture || !lastSeen) return;
-    const survivingSession = sessions.find((session) => session.name === lastSeen.sessionName);
+    if (popoutPosture || !lastSeen || !windowParam) return;
+    // The store files linked windows under the group shown in the merged list.
+    // Its real name matches kill marks even while the breadcrumb shows a rename.
+    const killSessionName = realSessionName ?? lastSeen.realSessionName;
+    const groupKilled = killed.some((entry) =>
+      entry.type === "session" && entry.server === server && entry.identifier === killSessionName,
+    );
+    const survivingSession = groupKilled
+      ? undefined
+      : sessions.find((session) => session.name === lastSeen.sessionName);
     const target = computeKillRedirect({
       sessionName: lastSeen.sessionName,
-      windowId: windowParam,
       currentSessionWindows: survivingSession?.windows ?? null,
-      currentWindowExists: !!currentWindow,
+      rawWindowExists: rawWindowIds.has(windowParam),
+      optimisticallyKilled: windowKilled || groupKilled,
       isConnected,
     });
     if (!target) return;
@@ -2653,7 +2667,7 @@ function AppShell() {
     } else {
       navigate({ to: "/$server", params: { server }, search: validateAppLayoutSearch, hash: true, replace: true });
     }
-  }, [windowParam, sessions, currentWindow, isConnected, navigate, server, popoutPosture]);
+  }, [windowParam, sessions, rawWindowIds, killed, realSessionName, windowKilled, isConnected, navigate, server, popoutPosture]);
 
   // Active window sync (truth = tmux). The SSE-derived `activeWindow`
   // drives the sidebar selection (see `WindowRow.isSelected`) and the URL

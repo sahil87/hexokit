@@ -59,6 +59,12 @@ type WindowRenamedEvent struct {
 // SessionsChangedEvent is emitted when the session list changes (`%sessions-changed`).
 type SessionsChangedEvent struct{}
 
+// SessionRenamedEvent is emitted on session rename (`%session-renamed $sid name`).
+type SessionRenamedEvent struct {
+	SessionID string
+	Name      string
+}
+
 // UnlinkedWindowEvent is emitted for window add/close/rename in a session the
 // control client is NOT attached to (`%unlinked-window-add @wid`,
 // `%unlinked-window-close @wid`, `%unlinked-window-renamed @wid name`). tmux
@@ -108,6 +114,7 @@ func (WindowAddEvent) isEvent()             {}
 func (WindowCloseEvent) isEvent()           {}
 func (WindowRenamedEvent) isEvent()         {}
 func (SessionsChangedEvent) isEvent()       {}
+func (SessionRenamedEvent) isEvent()        {}
 func (UnlinkedWindowEvent) isEvent()        {}
 func (LayoutChangeEvent) isEvent()          {}
 func (UnknownEvent) isEvent()               {}
@@ -210,6 +217,12 @@ func ParseLine(line string) Event {
 		return UnlinkedWindowEvent{}
 	case "sessions-changed":
 		return SessionsChangedEvent{}
+	case "session-renamed":
+		sid, n, ok := splitTwo(rest)
+		if !ok {
+			return MalformedEvent{Raw: line}
+		}
+		return SessionRenamedEvent{SessionID: sid, Name: n}
 	case "layout-change":
 		// Format: @wid layout vis flags. Only @wid is needed in v1; the
 		// remaining fields are tolerated when present but absence of them
