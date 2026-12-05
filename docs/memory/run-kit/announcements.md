@@ -1,12 +1,14 @@
 ---
 type: memory
-description: "Compiled must-see notices and hosted What's new posts. Covers the registry, durable marks, state socket and POST routes, post authoring and validation, the generated feed and archive, browser caching, and the reader's iframe contract."
+description: "Compiled notices, including the must-see telemetry notice, and hosted What's new posts. Covers the registry, durable marks, state socket and POST routes, post validation, the generated feed and archive, browser caching, and the reader's iframe contract."
 ---
 # Announcements
 
 ## Compiled notices
 
-`app/backend/internal/announce/registry.go` defines the compiled `Registry()`, which is empty. Each notice has `id`, `since`, `kind`, `title`, `body`, and `links`. `kind` accepts `must-see`. `since` is a bare `MAJOR.MINOR.PATCH` release used for numeric ordering. IDs are stable and unique, match `^[a-z0-9-]{1,48}$`, and reserve `posts` for the read endpoint. The registry invariant test caps the plain-text title at 60 Unicode code points, the plain-text body at 240, and links at two `{label, href}` pairs. Links are HTTPS URLs or `?` search-parameter links.
+`app/backend/internal/announce/registry.go` defines the compiled `Registry()`. Each notice has `id`, `since`, `kind`, `title`, `body`, and `links`. `kind` accepts `must-see`. `since` is a bare `MAJOR.MINOR.PATCH` release used for numeric ordering. IDs are stable and unique, match `^[a-z0-9-]{1,48}$`, and reserve `posts` for the read endpoint. The registry invariant test caps the plain-text title at 60 Unicode code points, the plain-text body at 240, and links at two `{label, href}` pairs. Links are HTTPS URLs or `?` search-parameter links.
+
+The registry contains one `must-see` notice with ID `telemetry-notice` (`announce.TelemetryNoticeID`) and `since` set to `3.26.4`. **What is sent** links to `https://hexokit.com/docs/telemetry/`. **Settings** opens the overlay at `telemetry.enabled` via `?settings=all/telemetry.enabled`. The saved first-shown mark starts the 24-hour grace period. [Telemetry notice gate](/run-kit/telemetry.md#requirement-notice-grace-period)
 
 All compiled notices appear in history, including dismissed notices. Any undismissed notice is eligible regardless of the hosted-feed setting. The newest eligible notice takes priority in automatic selection.
 

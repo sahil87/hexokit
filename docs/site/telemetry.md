@@ -1,6 +1,6 @@
 # Anonymous usage telemetry
 
-HexoKit uses anonymous usage telemetry to count active installations and understand which platforms and client types people use. Telemetry is enabled by default in Settings. Official release builds start sending 24 hours after the in-app telemetry notice is first shown on that installation.
+HexoKit uses anonymous usage telemetry to count active installations and understand which platforms and client types people use. Telemetry is enabled by default in Settings. HexoKit first displays an in-app telemetry notice. Official release builds start sending 24 hours after that notice first appears on the installation.
 
 A UTC day with a connected browser or desktop shell qualifies for a ping. A client that stays connected across UTC midnight counts on both days. The daemon can send another ping when it sees a new client kind that day. Each ping includes the cumulative set of up to 12 client kinds. The daemon waits one minute before sending to group clients that connect together and makes at most 12 attempts per UTC day.
 

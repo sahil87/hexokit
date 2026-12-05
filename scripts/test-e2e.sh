@@ -136,7 +136,8 @@ without_lock_fd() {
 # fallback for the interactive `just pw` lane, which sets no RK_CONFIG_DIR.
 E2E_STATE_HOME="$(mktemp -d)"
 
-# Lay out one rig's state home: the settings config dir plus a data home
+# Lay out one rig's state home: the settings config dir, the dismissed
+# telemetry notice, and a data home
 # carrying a fixture code-bridge extension manifest. The manifest gives the
 # code-bridge status route a deterministic `installed: true`: the backend
 # derives it from codeserver.ExtensionsDir, the rig's ONLY reader of
@@ -147,7 +148,14 @@ E2E_STATE_HOME="$(mktemp -d)"
 make_state_home() {
   local root="$1"
   local ext_dir="$root/data/code-server/extensions/run-kit.rk-code-bridge-0.0.0-e2e"
-  mkdir -p "$root/config" "$ext_dir"
+  local now
+  now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  mkdir -p "$root/config" "$root/hexokit" "$ext_dir"
+  # A fresh modal would intercept interaction in specs that use the real socket.
+  (umask 077; cat > "$root/hexokit/announcements.json" <<JSON
+{"schema":1,"entries":{"telemetry-notice":{"first_shown_at":"$now","dismissed_at":"$now"}},"posts":{}}
+JSON
+  )
   printf '%s' '{"name":"rk-code-bridge","publisher":"run-kit","version":"0.0.0-e2e"}' \
     > "$ext_dir/package.json"
 }

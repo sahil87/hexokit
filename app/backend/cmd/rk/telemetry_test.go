@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"rk/internal/announce"
 	"rk/internal/apphome"
 	"rk/internal/fsatomic"
 	"rk/internal/settings"
@@ -99,6 +100,81 @@ func TestTelemetryCLIStatusReasons(t *testing.T) {
 				t.Errorf("missing empty-install status: %s", &out)
 			}
 		})
+	}
+}
+
+func TestTelemetryCLIStatusUsesAnnouncementState(t *testing.T) {
+	isolateTelemetryCLI(t)
+	path, err := apphome.AnnouncementsPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	collector := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("status contacted the collector")
+	}))
+	t.Cleanup(collector.Close)
+
+	cfg := daemonTelemetryConfig()
+	cfg.URL = collector.URL + "/v1/ping"
+	cfg.Version = "v3.26.4"
+	waiting := "off — waiting for the in-app notice to be shown"
+	assertStatus := func(now time.Time, want string) {
+		t.Helper()
+		cmd := findChildCmd(newTelemetryCmd(), "status")
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		if err := runTelemetryStatus(cmd, cfg, now); err != nil {
+			t.Fatal(err)
+		}
+		if first, _, _ := strings.Cut(out.String(), "\n"); first != want {
+			t.Errorf("status = %q, want %q", first, want)
+		}
+	}
+	assertClosed := func() {
+		t.Helper()
+		if at, ok := cfg.Gate.ShownAt(); ok || !at.IsZero() {
+			t.Errorf("gate = (%v, %t), want zero time and false", at, ok)
+		}
+		assertStatus(time.Now(), waiting)
+	}
+
+	assertClosed()
+	beforeMark := time.Now()
+	if err := announce.NewStore(path, announce.Registry()).MarkShown(announce.TelemetryNoticeID); err != nil {
+		t.Fatal(err)
+	}
+	shown, ok := cfg.Gate.ShownAt()
+	if !ok || shown.Before(beforeMark) || shown.After(time.Now()) {
+		t.Fatalf("gate first shown = (%v, %t), want the persisted mark", shown, ok)
+	}
+	if at, ok := daemonTelemetryConfig().Gate.ShownAt(); !ok || !at.Equal(shown) {
+		t.Fatalf("fresh gate first shown = (%v, %t), want %v", at, ok, shown)
+	}
+	start := shown.Add(telemetry.GracePeriod)
+	assertStatus(start.Add(-time.Nanosecond), "off — notice shown "+shown.UTC().Format(time.RFC3339)+"; sending starts "+start.UTC().Format(time.RFC3339))
+	assertStatus(start, "on")
+
+	for _, data := range []string{
+		`{"schema":1,"entries":{`,
+		fmt.Sprintf(`{"schema":2,"entries":{%q:{"first_shown_at":"2026-12-05T12:00:00Z"}}}`, announce.TelemetryNoticeID),
+		fmt.Sprintf(`{"schema":1,"entries":{%q:{"first_shown_at":"0001-01-01T00:00:00Z"}}}`, announce.TelemetryNoticeID),
+	} {
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		assertClosed()
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	assertClosed()
+}
+
+func TestTelemetryNoticePathUnavailable(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", "")
+	t.Setenv("HOME", "")
+	if at, ok := daemonTelemetryConfig().Gate.ShownAt(); ok || !at.IsZero() {
+		t.Fatalf("gate with unavailable path = (%v, %t), want zero time and false", at, ok)
 	}
 }
 

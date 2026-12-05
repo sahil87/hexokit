@@ -11,6 +11,18 @@ export const notice: AnnouncementNotice = {
   links: [{ label: "Host settings", href: "?settings=general" }],
   dismissed: false,
 };
+export const telemetryNotice: AnnouncementNotice = {
+  id: "telemetry-notice",
+  kind: "must-see",
+  since: "3.26.4",
+  title: "HexoKit now sends anonymous usage pings",
+  body: "Once a day while you use it, this install reports its version, platform and the kind of client connected. No names, paths or terminal content. Sending starts 24 hours after this notice first appears.",
+  links: [
+    { label: "What is sent", href: "https://hexokit.com/docs/telemetry/" },
+    { label: "Settings", href: "?settings=all/telemetry.enabled" },
+  ],
+  dismissed: false,
+};
 const posts = [
   { id: "3.28", title: "A future post", teaser: "Coming later", thumb: false },
   { id: "3.27", title: newestTitle, teaser: "Browse the release highlights and catch up on older posts.", thumb: false },
@@ -28,7 +40,7 @@ export async function mockAnnouncements(
     injectSlot?: (slot: AnnouncementSlot) => Promise<(slot: AnnouncementSlot) => void | Promise<void>>;
   } = {},
 ) {
-  let slot: AnnouncementSlot = {
+  const slot: AnnouncementSlot = {
     minor: "3.27", whats_new: true, entries: [], posts_read: [], ...options.slot,
   };
   let listRequests = 0;
@@ -81,7 +93,8 @@ export async function mockAnnouncements(
   });
 
   const updateSlot = (patch: Partial<AnnouncementSlot>) => {
-    slot = { ...slot, ...patch };
+    // Reconnecting sockets replay the latest marks from this same slot.
+    Object.assign(slot, patch);
     return broadcast(slot);
   };
   await page.route("**/api/announcements/**", async (route) => {
