@@ -764,18 +764,11 @@ export function TerminalClient({
   // the ResizeObserver never fires; without the explicit sync tmux would keep
   // rendering at the old grid (stale columns, dead space) until a remount.
   //
-  // Skips the first run after (re)mount: the init effect already constructs the
-  // terminal at the current size and fits it, so re-fitting + re-sending resize
-  // here would be redundant (and would fire before the WebSocket is open). Only
-  // an actual post-mount change of `terminalFontSize` needs this path.
-  const lastAppliedFontSize = useRef<number | null>(null);
+  // The preference can arrive while init awaits font loading. Check the
+  // instance's actual size on readiness as well as on later changes.
   useEffect(() => {
     const term = xtermRef.current;
-    if (!term) return;
-    if (lastAppliedFontSize.current === terminalFontSize) return;
-    const isFirstRun = lastAppliedFontSize.current === null;
-    lastAppliedFontSize.current = terminalFontSize;
-    if (isFirstRun) return; // init effect already applied the mount-time size
+    if (!term || term.options.fontSize === terminalFontSize) return;
     term.options.fontSize = terminalFontSize;
     fitAndSync();
   }, [terminalFontSize, terminalReady, fitAndSync]);

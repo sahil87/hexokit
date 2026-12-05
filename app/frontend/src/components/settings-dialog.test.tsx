@@ -368,8 +368,26 @@ describe("SettingsDialog", () => {
     expect(document.querySelector("select")).toBeNull();
     expect(screen.getByRole("radiogroup", { name: "Host color" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Increase terminal font" })).toBeInTheDocument();
-    // THIS APP is shell-only: a browser has no desktop-app prefs.
+    expect(within(screen.getByRole("region", { name: "This device settings" })).getByText("Terminal font size")).toBeInTheDocument();
     expect(screen.queryByText("This app")).not.toBeInTheDocument();
+  });
+
+  it("groups the terminal font with app preferences after the shell reports viewer support", async () => {
+    Object.assign(window, {
+      runkitShell: {
+        version: "test", platform: "linux",
+        prefs: {
+          get: async () => ({ ok: true, prefs: { viewer: {}, strip: { effect: "glow", motion: "slide" } } }),
+          set: vi.fn(),
+        },
+      },
+    });
+    renderDialog();
+    selectTab("Appearance");
+    const app = await screen.findByRole("region", { name: "This app settings" });
+    await waitFor(() => expect(within(app).getByText("Terminal font size")).toBeInTheDocument());
+    expect(within(app).getByText("8–24px")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "This device settings" })).queryByText("Terminal font size")).toBeNull();
   });
 
   it("the quake-terminal-opacity row is a localStorage-backed This-device resident — no settings API call", () => {

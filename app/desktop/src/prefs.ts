@@ -24,13 +24,21 @@ export type StripEffect = (typeof STRIP_EFFECTS)[number];
 export const STRIP_MOTIONS = ["slide", "sweep", "cut"] as const;
 export type StripMotion = (typeof STRIP_MOTIONS)[number];
 
+interface ViewerValues {
+  terminalFontSize: number | null;
+  sidebarOpen: boolean;
+  sidebarWidth: number;
+}
+
+/** An absent key is seedable. An explicit null font is a saved reset. */
+type ViewerPrefs = Partial<ViewerValues>;
+type ViewerKey = keyof ViewerValues;
+
 export interface ShellPrefs {
   strip: { effect: StripEffect; motion: StripMotion };
   view: { zoomLevel: number };
+  viewer: ViewerPrefs;
 }
-
-/** The preference keys `prefs:set` accepts. */
-export type PrefKey = "strip.effect" | "strip.motion";
 
 const FILE_NAME = "prefs.json";
 
@@ -51,6 +59,7 @@ export function defaultPrefs(): ShellPrefs {
   return {
     strip: { effect: DEFAULT_STRIP_EFFECT, motion: DEFAULT_STRIP_MOTION },
     view: { zoomLevel: DEFAULT_ZOOM_LEVEL },
+    viewer: {},
   };
 }
 
@@ -62,14 +71,37 @@ export function isStripMotion(value: unknown): value is StripMotion {
   return typeof value === "string" && STRIP_MOTIONS.some((m) => m === value);
 }
 
-/** Closed-set validation of one `prefs:set` request. */
-export function isPrefsUpdate(
-  key: unknown,
-  value: unknown,
-): key is PrefKey {
-  if (key === "strip.effect") return isStripEffect(value);
-  if (key === "strip.motion") return isStripMotion(value);
-  return false;
+// Keep these viewer bounds aligned with app/frontend/src/lib/viewer-prefs.ts.
+const FONT_BOUNDS = { min: 8, max: 24 };
+const WIDTH_BOUNDS = { min: 160, max: 400 };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== "object" || value === null) return false;
+  const prototype: unknown = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+function parseBoundedNumber(value: unknown, bounds: { min: number; max: number }): number | undefined {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return Math.min(bounds.max, Math.max(bounds.min, value));
+  }
+}
+
+const VIEWER_VALIDATORS: { [K in keyof ViewerValues]: (value: unknown) => ViewerValues[K] | undefined } = {
+  terminalFontSize: (value) => value === null ? null : parseBoundedNumber(value, FONT_BOUNDS),
+  sidebarOpen: (value) => typeof value === "boolean" ? value : undefined,
+  sidebarWidth: (value) => parseBoundedNumber(value, WIDTH_BOUNDS),
+};
+
+function isViewerKey(key: string): key is ViewerKey {
+  return Object.hasOwn(VIEWER_VALIDATORS, key);
+}
+
+function applyViewerValue<K extends ViewerKey>(viewer: ViewerPrefs, key: K, raw: unknown): boolean {
+  const value = VIEWER_VALIDATORS[key](raw);
+  if (value === undefined) return false;
+  viewer[key] = value;
+  return true;
 }
 
 function parsePrefs(value: unknown): ShellPrefs {
@@ -84,6 +116,11 @@ function parsePrefs(value: unknown): ShellPrefs {
     const view = value.view;
     if ("zoomLevel" in view && typeof view.zoomLevel === "number") {
       prefs.view.zoomLevel = clampZoomLevel(view.zoomLevel);
+    }
+  }
+  if ("viewer" in value && isRecord(value.viewer)) {
+    for (const [key, raw] of Object.entries(value.viewer)) {
+      if (isViewerKey(key)) applyViewerValue(prefs.viewer, key, raw);
     }
   }
   return prefs;
@@ -115,16 +152,34 @@ export function savePrefs(dir: string, prefs: ShellPrefs): void {
 
 /**
  * Apply one validated update and persist it. Returns the new prefs, or null
- * when the (key, value) pair is outside the closed sets (nothing written).
+ * when the key or value is invalid (nothing written).
  */
 export function setPref(dir: string, key: unknown, value: unknown): ShellPrefs | null {
-  if (!isPrefsUpdate(key, value)) return null;
+  if (typeof key !== "string") return null;
   const prefs = loadPrefs(dir);
   if (key === "strip.effect" && isStripEffect(value)) prefs.strip.effect = value;
   else if (key === "strip.motion" && isStripMotion(value)) prefs.strip.motion = value;
-  else return null;
+  else if (key.startsWith("viewer.")) {
+    const viewerKey = key.slice("viewer.".length);
+    if (!isViewerKey(viewerKey) || !applyViewerValue(prefs.viewer, viewerKey, value)) return null;
+  } else return null;
   savePrefs(dir, prefs);
   return prefs;
+}
+
+/** Validate the batch before changing anything and fill absent keys in one write. */
+export function seedViewerPrefs(dir: string, entries: unknown): { prefs: ShellPrefs; changed: boolean } | null {
+  if (!isRecord(entries)) return null;
+  const seed: ViewerPrefs = {};
+  for (const [key, raw] of Object.entries(entries)) {
+    if (!isViewerKey(key) || !applyViewerValue(seed, key, raw)) return null;
+  }
+  const prefs = loadPrefs(dir);
+  const missing = Object.entries(seed).filter(([key]) => !Object.hasOwn(prefs.viewer, key));
+  if (missing.length === 0) return { prefs, changed: false };
+  Object.assign(prefs.viewer, Object.fromEntries(missing));
+  savePrefs(dir, prefs);
+  return { prefs, changed: true };
 }
 
 export function setZoomLevelPref(dir: string, level: number): ShellPrefs {

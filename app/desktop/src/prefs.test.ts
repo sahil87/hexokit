@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   defaultPrefs,
-  isPrefsUpdate,
+  seedViewerPrefs,
   loadPrefs,
   savePrefs,
   setPref,
@@ -25,6 +25,7 @@ test("loadPrefs defaults to glow, slide and Actual Size for a missing file", () 
   assert.deepEqual(loadPrefs(tmpDataDir()), {
     strip: { effect: "glow", motion: "slide" },
     view: { zoomLevel: 0 },
+    viewer: {},
   });
 });
 
@@ -44,6 +45,7 @@ test("loadPrefs falls back per key: an unknown value keeps the other key", () =>
   assert.deepEqual(loadPrefs(dir), {
     strip: { effect: "glow", motion: "cut" },
     view: { zoomLevel: 0 },
+    viewer: {},
   });
 });
 
@@ -55,7 +57,7 @@ test("loadPrefs tolerates a wrong-shape strip value", () => {
 
 test("savePrefs round-trips and leaves no tmp file behind", () => {
   const dir = tmpDataDir();
-  const prefs = { strip: { effect: "hex", motion: "sweep" }, view: { zoomLevel: 1.25 } } as const;
+  const prefs = { strip: { effect: "hex", motion: "sweep" }, view: { zoomLevel: 1.25 }, viewer: {} } as const;
   savePrefs(dir, prefs);
   assert.deepEqual(loadPrefs(dir), prefs);
   assert.deepEqual(readdirSync(dir), ["prefs.json"]);
@@ -81,14 +83,6 @@ test("setPref rejects keys and values outside the closed sets without writing", 
   assert.deepEqual(readdirSync(dir), []);
 });
 
-test("isPrefsUpdate pairs each key with its own closed set", () => {
-  assert.equal(isPrefsUpdate("strip.effect", "flat"), true);
-  assert.equal(isPrefsUpdate("strip.effect", "cut"), false);
-  assert.equal(isPrefsUpdate("strip.motion", "cut"), true);
-  assert.equal(isPrefsUpdate("strip.motion", "flat"), false);
-  assert.equal(isPrefsUpdate("view.zoomLevel", 1), false);
-});
-
 test("loadPrefs validates stored zoom independently of strip settings", () => {
   const dir = tmpDataDir();
   const path = join(dir, "prefs.json");
@@ -101,7 +95,7 @@ test("loadPrefs validates stored zoom independently of strip settings", () => {
     ["null", 0],
   ] as const) {
     writeFileSync(path, `{"strip":${JSON.stringify(strip)},"view":{"zoomLevel":${rawLevel}}}`);
-    assert.deepEqual(loadPrefs(dir), { strip, view: { zoomLevel } });
+    assert.deepEqual(loadPrefs(dir), { strip, view: { zoomLevel }, viewer: {} });
   }
 });
 
@@ -111,11 +105,76 @@ test("strip and zoom updates preserve each other", () => {
   assert.deepEqual(setZoomLevelPref(dir, 100), {
     strip: { effect: "edge", motion: "slide" },
     view: { zoomLevel: ZOOM_LEVEL_MAX },
+    viewer: {},
   });
   assert.equal(setPref(dir, "strip.motion", "cut")?.view.zoomLevel, ZOOM_LEVEL_MAX);
   assert.deepEqual(setZoomLevelPref(dir, NaN), {
     strip: { effect: "edge", motion: "cut" },
     view: { zoomLevel: 0 },
+    viewer: {},
   });
   assert.equal(loadPrefs(dir).view.zoomLevel, 0);
+});
+
+test("viewer keys round-trip with clamping and retain the other preference blocks", () => {
+  const dir = tmpDataDir();
+  setPref(dir, "strip.motion", "cut");
+  setZoomLevelPref(dir, 2);
+  setPref(dir, "viewer.terminalFontSize", 100);
+  setPref(dir, "viewer.sidebarOpen", false);
+  setPref(dir, "viewer.sidebarWidth", -100);
+  const prefs = loadPrefs(dir);
+  assert.deepEqual(prefs, {
+    strip: { effect: "glow", motion: "cut" },
+    view: { zoomLevel: 2 },
+    viewer: { terminalFontSize: 24, sidebarOpen: false, sidebarWidth: 160 },
+  });
+  assert.equal(setPref(dir, "viewer.sidebarWidth", 500)?.viewer.sidebarWidth, 400);
+  assert.equal(setPref(dir, "viewer.terminalFontSize", 0)?.viewer.terminalFontSize, 8);
+  assert.equal(setPref(dir, "viewer.terminalFontSize", null)?.viewer.terminalFontSize, null);
+  assert.equal(loadPrefs(dir).viewer.terminalFontSize, null);
+  assert.equal(JSON.parse(readFileSync(join(dir, "prefs.json"), "utf8")).version, 1);
+});
+
+test("invalid viewer values leave adjacent keys and the other blocks intact", () => {
+  const dir = tmpDataDir();
+  writeFileSync(join(dir, "prefs.json"), '{"strip":{"motion":"cut"},"view":{"zoomLevel":1},"viewer":{"terminalFontSize":1e309,"sidebarOpen":"false","sidebarWidth":260}}');
+  const expected = { strip: { effect: "glow", motion: "cut" }, view: { zoomLevel: 1 }, viewer: { sidebarWidth: 260 } };
+  assert.deepEqual(loadPrefs(dir), expected);
+  assert.equal(setPref(dir, "viewer.terminalFontSize", Infinity), null);
+  assert.equal(setPref(dir, "viewer.sidebarWidth", "240"), null);
+  assert.equal(setPref(dir, "viewer.sidebarOpen", 0), null);
+  assert.equal(setPref(dir, "viewer.unknown", true), null);
+  assert.equal(setPref(dir, "viewer.__proto__", {}), null);
+  assert.deepEqual(loadPrefs(dir), expected);
+});
+
+test("the retired shortcuts key is ignored on load and rejected on set and seed", () => {
+  const dir = tmpDataDir();
+  const path = join(dir, "prefs.json");
+  const shortcuts = { overrides: {}, macros: [] };
+  const stored = JSON.stringify({ version: 1, viewer: { terminalFontSize: 15, shortcuts } });
+  writeFileSync(path, stored);
+
+  assert.deepEqual(loadPrefs(dir).viewer, { terminalFontSize: 15 });
+  assert.equal(setPref(dir, "viewer.shortcuts", shortcuts), null);
+  assert.equal(seedViewerPrefs(dir, { sidebarOpen: false, shortcuts }), null);
+  assert.equal(readFileSync(path, "utf8"), stored);
+
+  assert.deepEqual(setPref(dir, "viewer.sidebarWidth", 260)?.viewer, { terminalFontSize: 15, sidebarWidth: 260 });
+  assert.deepEqual(JSON.parse(readFileSync(path, "utf8")).viewer, { terminalFontSize: 15, sidebarWidth: 260 });
+});
+
+test("seed fills only absent keys, keeps explicit null, and reports whether it wrote", () => {
+  const dir = tmpDataDir();
+  assert.equal(seedViewerPrefs(dir, { sidebarOpen: false, unknown: 42 }), null);
+  assert.deepEqual(readdirSync(dir), []);
+  assert.equal(seedViewerPrefs(dir, { terminalFontSize: null, sidebarWidth: 200 })?.changed, true);
+  const result = seedViewerPrefs(dir, { terminalFontSize: 15, sidebarWidth: 300, sidebarOpen: false });
+  assert.deepEqual(result, {
+    changed: true,
+    prefs: { ...defaultPrefs(), viewer: { terminalFontSize: null, sidebarWidth: 200, sidebarOpen: false } },
+  });
+  assert.equal(seedViewerPrefs(dir, { terminalFontSize: 18, sidebarOpen: true })?.changed, false);
+  assert.deepEqual(loadPrefs(dir), result?.prefs);
 });

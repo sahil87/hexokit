@@ -940,7 +940,7 @@ Both suites exercise the layout model on the same real-tmux port-3020 rig, drivi
 
 ### Popout is a viewer posture, never a layout write
 **Decision**: the opener hides the popped leaf only in its own render via localStorage `rk-layout-popped:{server}:{@N}`; `@rk_win_layout` is untouched by pop-out and pop-in, and the two windows coordinate over a same-origin BroadcastChannel.
-**Why**: popping a tile out on one machine must not rearrange the tab for other viewers or agents reading the shared layout (Constitution II/IV per-viewer state lives in localStorage).
+**Why**: The popout applies to the opener's render. Keeping its state in same-origin storage preserves the shared layout for other viewers and agents.
 **Rejected**: writing popout into `@rk_win_layout` — hides the tile for every viewer.
 *Introduced by*: 260925-3v9l-surface-popout
 

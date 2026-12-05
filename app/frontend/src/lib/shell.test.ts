@@ -21,6 +21,7 @@ import {
   destroyShellWebView,
   findShellWebView,
   getShellStripPrefs,
+  getShellViewerPrefs,
   goBackShellWebView,
   goForwardShellWebView,
   isShell,
@@ -28,6 +29,7 @@ import {
   loadShellWebView,
   onShellAttached,
   onShellPrefsChange,
+  onShellViewerPrefsChange,
   onShellServersChanged,
   onShellWebEvent,
   openShellWebViewDevTools,
@@ -49,6 +51,8 @@ import {
   setShellBadge,
   setShellNameplate,
   setShellPref,
+  setShellViewerPref,
+  seedShellViewerPrefs,
   shellInfo,
   shellPopout,
   shellWebMode,
@@ -1121,5 +1125,50 @@ describe("shell app prefs", () => {
     push?.(undefined);
     expect(handler).toHaveBeenCalledTimes(1);
     expect(handler).toHaveBeenCalledWith({ effect: "scan", motion: "slide" });
+  });
+});
+
+describe("shell viewer prefs", () => {
+  it("narrows the viewer payload independently of the strip", async () => {
+    for (const [viewer, expected] of [
+      [undefined, null],
+      [[], null],
+      [{}, {}],
+      [{ terminalFontSize: null, sidebarOpen: "yes", sidebarWidth: 900 }, { terminalFontSize: null, sidebarWidth: 400 }],
+      [{ terminalFontSize: Infinity, unknown: true }, {}],
+    ]) {
+      shellWith({ prefs: { get: async () => ({ ok: true, prefs: { viewer } }) } });
+      expect(await getShellViewerPrefs()).toEqual(expected);
+    }
+  });
+
+  it("writes viewer namespaces and handles absent, malformed, and rejecting invokers", async () => {
+    expect(await setShellViewerPref("sidebarOpen", true)).toBe(false);
+    expect(await seedShellViewerPrefs({})).toBe(false);
+    const set = vi.fn().mockResolvedValue({ ok: true });
+    const seed = vi.fn().mockResolvedValue({ ok: true });
+    shellWith({ prefs: { set, seed } });
+    expect(await setShellViewerPref("terminalFontSize", null)).toBe(true);
+    expect(set).toHaveBeenCalledWith("viewer.terminalFontSize", null);
+    expect(await seedShellViewerPrefs({ sidebarWidth: 260 })).toBe(true);
+    expect(seed).toHaveBeenCalledWith({ sidebarWidth: 260 });
+    set.mockResolvedValue({ ok: false });
+    seed.mockRejectedValue(new Error("unavailable"));
+    expect(await setShellViewerPref("sidebarWidth", 270)).toBe(false);
+    expect(await seedShellViewerPrefs({})).toBe(false);
+  });
+
+  it("ignores malformed broadcasts and disposes the subscription", () => {
+    let push: (raw: unknown) => void = () => {};
+    const dispose = vi.fn();
+    shellWith({ prefs: { onChange: (listen: typeof push) => { push = listen; return dispose; } } });
+    const receive = vi.fn();
+    const off = onShellViewerPrefsChange(receive);
+    push({ viewer: null });
+    push({ strip: { effect: "glow", motion: "slide" } });
+    push({ viewer: { sidebarOpen: false } });
+    expect(receive).toHaveBeenCalledExactlyOnceWith({ sidebarOpen: false });
+    off();
+    expect(dispose).toHaveBeenCalledOnce();
   });
 });

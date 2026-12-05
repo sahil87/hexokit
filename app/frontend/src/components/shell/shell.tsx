@@ -44,8 +44,7 @@ export { STAGE_PADDING_PX, STAGE_COLUMN_GAP_PX };
  * listener registers once per mount.
  *
  * The chord is inert when the Shell renders no sidebar children (the popout
- * posture): `setSidebarOpen` writes the shared `hexokit-sidebar-open`
- * preference, which a sidebar-less window must never flip.
+ * posture) so a sidebar-less window cannot flip the shared preference.
  */
 function useSidebarKeyboardToggle(
   sidebarRef: RefObject<HTMLElement | null>,
@@ -228,7 +227,7 @@ export function Shell({
   statusBarChildren?: ReactNode;
 }) {
   const { sidebarOpen, sidebarWidth } = useChromeState();
-  const { setSidebarOpen } = useChromeDispatch();
+  const { dismissSidebar } = useChromeDispatch();
   const isMobile = useIsMobile();
   const drawerRef = useRef<HTMLElement>(null);
   const sidebarAsideRef = useRef<HTMLElement>(null);
@@ -250,7 +249,7 @@ export function Shell({
   // contract. Active ONLY for the mobile overlay — the desktop sidebar lives in
   // the grid and is never a modal, so its Tab navigation is unchanged.
   const drawerActive = isMobile && sidebarOpen && !!sidebarChildren;
-  useFocusTrap(drawerRef, drawerActive, () => setSidebarOpen(false));
+  useFocusTrap(drawerRef, drawerActive, dismissSidebar);
   useOccludes("modal", drawerActive);
 
   // Desktop: outer rows `"stage" / "statusbar"` — the stage nested grid owns
@@ -378,9 +377,9 @@ export function Shell({
           Implementation: a grid child spanning both rows (content +
           bottombar, `gridRow: "1 / 3"`) hosts the absolutely-positioned
           backdrop and aside.
-          Backdrop tap and explicit close both fire `setSidebarOpen(false)`.
+          Backdrop and Escape dismiss the drawer.
           Destination-tap auto-close lives in the consumer (Sidebar callbacks
-          already invoke `setSidebarOpen(false)` after navigation). */}
+          already dismiss it after navigation). */}
       {isMobile && sidebarOpen && sidebarChildren && (
         <div
           style={{ gridRow: "1 / 3", gridColumn: 1, position: "relative" }}
@@ -389,7 +388,7 @@ export function Shell({
           <div
             className="absolute inset-0 z-40 bg-black/50 pointer-events-auto"
             aria-hidden="true"
-            onClick={() => setSidebarOpen(false)}
+            onClick={dismissSidebar}
           />
           <aside
             ref={drawerRef}

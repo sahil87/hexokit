@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor, act } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { Shell, STAGE_PADDING_PX, STAGE_COLUMN_GAP_PX } from "./shell";
 import { ChromeProvider } from "@/contexts/chrome-context";
@@ -69,6 +69,7 @@ describe("Shell", () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+    delete window.runkitShell;
   });
 
   it("renders the universal desktop stage (sidebar + content + bottombar on the inset ground) with the statusbar as a full-width outer row", () => {
@@ -314,8 +315,48 @@ describe("Shell", () => {
       renderShell({ open: true, mobile: true, sidebarChildren: trapChildren() });
       expect(screen.getByRole("dialog")).toBeInTheDocument();
       fireEvent.keyDown(document, { key: "Escape" });
-      // setSidebarOpen(false) unmounts the overlay.
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    it("persists the sidebar chord and keeps Escape and backdrop dismissals local in the shell", async () => {
+      let broadcast: (prefs: unknown) => void = () => {};
+      const set = vi.fn(async (_key: string, open: boolean) => {
+        broadcast({ viewer: { sidebarOpen: open } });
+        return { ok: true };
+      });
+      const get = vi.fn(async () => ({ ok: true, prefs: { viewer: { sidebarOpen: true } } }));
+      Object.assign(window, {
+        runkitShell: {
+          version: "test", platform: "linux",
+          prefs: {
+            get, set,
+            onChange: (listener: typeof broadcast) => { broadcast = listener; return () => {}; },
+          },
+        },
+      });
+      renderShell({ open: true, mobile: true, sidebarChildren: trapChildren() });
+      await act(async () => {});
+      expect(get).toHaveBeenCalledOnce();
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(screen.queryByRole("dialog", { name: "Navigation" })).toBeNull();
+      expect(set).not.toHaveBeenCalled();
+      expect(localStorage.getItem("hexokit-sidebar-open")).toBe("true");
+
+      const chord = { code: "KeyB", key: "B", shiftKey: true, ctrlKey: true };
+      fireEvent.keyDown(window, chord);
+      await waitFor(() => expect(screen.getByRole("dialog", { name: "Navigation" })).toBeInTheDocument());
+      expect(set).toHaveBeenLastCalledWith("viewer.sidebarOpen", true);
+      const backdrop = screen.getByRole("dialog", { name: "Navigation" }).previousElementSibling;
+      if (!backdrop) throw new Error("missing drawer backdrop");
+      fireEvent.click(backdrop);
+      expect(screen.queryByRole("dialog", { name: "Navigation" })).toBeNull();
+      expect(set).toHaveBeenCalledTimes(1);
+      expect(localStorage.getItem("hexokit-sidebar-open")).toBe("true");
+
+      await act(async () => fireEvent.keyDown(window, chord));
+      await act(async () => fireEvent.keyDown(window, chord));
+      expect(set).toHaveBeenLastCalledWith("viewer.sidebarOpen", false);
+      expect(localStorage.getItem("hexokit-sidebar-open")).toBe("false");
     });
 
     it("wraps Tab from the last focusable to the first", () => {

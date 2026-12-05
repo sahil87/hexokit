@@ -29,10 +29,9 @@
  *     agents?}`, strictly validated main-side) of its host's identity for the
  *     strip's hover preview of a background host; joined into `servers:list`.
  *     Gated and view-resolved exactly like `badge:*`.
- *   - `prefs`: the desktop app's own preferences (strip effect/motion) —
- *     `get`, `set(key, value)` (closed-set validated main-side), and
- *     `onChange` on the `prefs:changed` broadcast every host view receives.
- *     Gated like `servers:*`. Additive: older SPAs never call it.
+ *   - `prefs`: the desktop app's strip and viewer preferences. Main validates
+ *     `set(key, value)` and `seed(entries)`, and seeds only absent viewer keys.
+ *     `get` and `onChange` carry the shared snapshot. Gated like `servers:*`.
  *   - `web`: the web tile's native engine — create/destroy/park/bounds/
  *     visible/load/reload plus the parity invokers back/forward/find/
  *     stopFind/zoom/chords/devtools for the `web:*` channels, the per-host
@@ -143,8 +142,9 @@ contextBridge.exposeInMainWorld("runkitShell", {
   },
   prefs: {
     get: (): Promise<unknown> => ipcRenderer.invoke("prefs:get"),
-    set: (key: string, value: string): Promise<unknown> =>
+    set: (key: string, value: unknown): Promise<unknown> =>
       ipcRenderer.invoke("prefs:set", { key, value }),
+    seed: (entries: unknown): Promise<unknown> => ipcRenderer.invoke("prefs:seed", entries),
     onChange: (handler: (payload: unknown) => void): (() => void) => {
       const listener = (_event: unknown, payload: unknown): void => handler(payload);
       ipcRenderer.on("prefs:changed", listener);

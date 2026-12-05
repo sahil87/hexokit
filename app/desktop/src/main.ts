@@ -165,7 +165,7 @@ import {
   ViewsState,
   watchesHostLoad,
 } from "./views";
-import { DEFAULT_ZOOM_LEVEL, loadPrefs, setPref, setZoomLevelPref } from "./prefs";
+import { DEFAULT_ZOOM_LEVEL, loadPrefs, seedViewerPrefs, setPref, setZoomLevelPref } from "./prefs";
 import {
   addWebView,
   adoptParkedWebView,
@@ -3182,11 +3182,8 @@ function registerIpcHandlers(): void {
     return { ok: true };
   });
 
-  // prefs:* — the desktop app's own preferences (strip effect/motion), gated
-  // like `servers:*`. `prefs:set` validates against the closed sets, persists
-  // to prefs.json, then broadcasts the full prefs to EVERY host view in every
-  // window so all strips update live (a choice made on one host applies to
-  // all of them).
+  // Registered hosts share app preferences. Validate each value in main and
+  // persist before broadcasting to every host view, including detached views.
   ipcMain.handle("prefs:get", (event): { ok: true; prefs: ReturnType<typeof loadPrefs> } | { ok: false; error: string } => {
     if (!isHostsSender(event)) return { ok: false, error: "Not allowed" };
     return { ok: true, prefs: loadPrefs(userDataDir()) };
@@ -3200,6 +3197,14 @@ function registerIpcHandlers(): void {
     const next = setPref(userDataDir(), payload.key, payload.value);
     if (next === null) return { ok: false, error: "Invalid request" };
     broadcastToHostViews("prefs:changed", next);
+    return { ok: true };
+  });
+
+  ipcMain.handle("prefs:seed", (event, entries: unknown): IpcResult => {
+    if (!isHostsSender(event)) return { ok: false, error: "Not allowed" };
+    const result = seedViewerPrefs(userDataDir(), entries);
+    if (result === null) return { ok: false, error: "Invalid request" };
+    if (result.changed) broadcastToHostViews("prefs:changed", result.prefs);
     return { ok: true };
   });
 

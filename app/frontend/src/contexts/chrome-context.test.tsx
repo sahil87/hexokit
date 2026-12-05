@@ -279,3 +279,186 @@ describe("ChromeProvider boolean preferences", () => {
     expect(screen.getByTestId("compose-defaulted").textContent).toBe("false");
   });
 });
+
+describe("ChromeProvider desktop viewer preferences", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    mockViewport(false);
+  });
+
+  afterEach(() => {
+    cleanup();
+    delete window.runkitShell;
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  });
+
+  function shell() {
+    let reply: (value: unknown) => void = () => {};
+    const pending = new Promise((resolve) => { reply = resolve; });
+    let push: (value: unknown) => void = () => {};
+    const seed = vi.fn().mockResolvedValue({ ok: true });
+    const set = vi.fn().mockResolvedValue({ ok: true });
+    Object.assign(window, {
+      runkitShell: {
+        version: "test", platform: "linux",
+        prefs: {
+          get: () => pending,
+          onChange: (receive: typeof push) => { push = receive; return () => {}; },
+          set, seed,
+        },
+      },
+    });
+    return {
+      set, seed,
+      reply: (prefs: object) => act(async () => reply({ ok: true, prefs })),
+      push: (viewer: object) => act(() => push({ viewer })),
+      broadcast: (viewer: object) => push({ viewer }),
+    };
+  }
+
+  function SidebarConsumer() {
+    const { sidebarOpen, sidebarWidth } = useChromeState();
+    const { dismissSidebar, setSidebarOpen, setSidebarWidth, persistSidebarWidth } = useChromeDispatch();
+    return (
+      <>
+        <output data-testid="sidebar">{sidebarOpen ? "open" : "closed"} {sidebarWidth}</output>
+        <button onClick={dismissSidebar}>dismiss</button>
+        <button onClick={() => setSidebarOpen(!sidebarOpen)}>toggle</button>
+        <button onClick={() => setSidebarWidth(280)}>drag</button>
+        <button onClick={() => persistSidebarWidth(280)}>commit drag</button>
+      </>
+    );
+  }
+
+  it("paints cached values, honors a saved reset, and follows app changes", async () => {
+    localStorage.setItem(FONT_KEY, "17");
+    localStorage.setItem("hexokit-sidebar-width", "250");
+    const app = shell();
+    renderConsumer();
+    expect(size()).toBe(17);
+    await app.reply({ viewer: { terminalFontSize: null } });
+    expect(size()).toBe(13);
+    expect(localStorage.getItem(FONT_KEY)).toBeNull();
+    expect(app.seed).toHaveBeenCalledExactlyOnceWith({ sidebarWidth: 250 });
+    app.push({ terminalFontSize: 21, sidebarWidth: 250 });
+    expect(size()).toBe(21);
+    expect(localStorage.getItem(FONT_KEY)).toBe("21");
+  });
+
+  it("seeds only present local values and prefers a broadcast received during get", async () => {
+    const app = shell();
+    localStorage.setItem(FONT_KEY, "16");
+    renderConsumer();
+    app.push({ terminalFontSize: 20 });
+    await app.reply({ viewer: {} });
+    expect(size()).toBe(20);
+    expect(app.seed).not.toHaveBeenCalled();
+  });
+
+  it("queues early font edits for the detected shell and composes rapid steps", async () => {
+    const app = shell();
+    const finish: (() => void)[] = [];
+    app.set.mockImplementation(() => new Promise((resolve) => {
+      finish.push(() => resolve({ ok: true }));
+    }));
+    renderConsumer();
+    click("inc");
+    await app.reply({ viewer: { terminalFontSize: 13 } });
+    expect(size()).toBe(14);
+    click("inc");
+    click("inc");
+    expect(size()).toBe(16);
+    expect(app.set.mock.calls).toEqual([
+      ["viewer.terminalFontSize", 14],
+      ["viewer.terminalFontSize", 15],
+      ["viewer.terminalFontSize", 16],
+    ]);
+    await act(async () => {
+      app.broadcast({ terminalFontSize: 14 });
+      finish[0]();
+      app.broadcast({ terminalFontSize: 15 });
+      finish[1]();
+    });
+    expect(size()).toBe(16);
+    expect(localStorage.getItem(FONT_KEY)).toBe("15");
+    await act(async () => {
+      app.broadcast({ terminalFontSize: 16 });
+      finish[2]();
+    });
+    click("reset");
+    expect(size()).toBe(13);
+    expect(app.set).toHaveBeenLastCalledWith("viewer.terminalFontSize", null);
+  });
+
+  it("brings back the confirmed value when a write is refused", async () => {
+    const app = shell();
+    let rejectWrite: (value: unknown) => void = () => {};
+    app.set.mockImplementation(() => new Promise((resolve) => { rejectWrite = resolve; }));
+    renderConsumer();
+    await app.reply({ viewer: { terminalFontSize: 17 } });
+    click("inc");
+    expect(size()).toBe(18);
+    await act(async () => rejectWrite({ ok: false }));
+    expect(size()).toBe(17);
+    expect(localStorage.getItem(FONT_KEY)).toBe("17");
+  });
+
+  it("keeps automatic closes transient and saves manual changes and completed drags", async () => {
+    const app = shell();
+    render(<ChromeProvider><SidebarConsumer /></ChromeProvider>);
+    await app.reply({ viewer: { sidebarOpen: true, sidebarWidth: 235 } });
+    click("dismiss");
+    expect(screen.getByTestId("sidebar")).toHaveTextContent("closed 235");
+    expect(app.set).not.toHaveBeenCalled();
+    expect(localStorage.getItem("hexokit-sidebar-open")).toBe("true");
+    app.push({ sidebarOpen: true, sidebarWidth: 240 });
+    expect(screen.getByTestId("sidebar")).toHaveTextContent("open 240");
+    click("toggle");
+    expect(app.set).toHaveBeenLastCalledWith("viewer.sidebarOpen", false);
+    app.push({ sidebarOpen: false, sidebarWidth: 240 });
+    click("drag");
+    expect(screen.getByTestId("sidebar")).toHaveTextContent("closed 280");
+    expect(app.set).toHaveBeenCalledTimes(1);
+    click("commit drag");
+    expect(app.set).toHaveBeenLastCalledWith("viewer.sidebarWidth", 280);
+    await act(async () => app.broadcast({ sidebarOpen: false, sidebarWidth: 280 }));
+  });
+
+  it("keeps localStorage persistence when an older shell lacks the viewer block", async () => {
+    const app = shell();
+    render(<ChromeProvider><FontConsumer /><SidebarConsumer /></ChromeProvider>);
+    click("dismiss");
+    await app.reply({ strip: { effect: "glow", motion: "slide" } });
+    click("inc");
+    expect(localStorage.getItem("hexokit-sidebar-open")).toBe("false");
+    expect(localStorage.getItem(FONT_KEY)).toBe("14");
+    expect(app.set).not.toHaveBeenCalled();
+    expect(app.seed).not.toHaveBeenCalled();
+  });
+
+  it("persists a font step before a strip-only shell replies, even across a reload", async () => {
+    let reply: (value: unknown) => void = () => {};
+    const pending = new Promise((resolve) => { reply = resolve; });
+    const set = vi.fn();
+    Object.assign(window, {
+      runkitShell: { version: "test", platform: "linux", prefs: { get: () => pending, set } },
+    });
+
+    const first = renderConsumer();
+    click("inc");
+    expect(size()).toBe(14);
+    expect(localStorage.getItem(FONT_KEY)).toBe("14");
+    first.unmount();
+    renderConsumer();
+    expect(size()).toBe(14);
+    await act(async () => reply({ ok: true, prefs: { strip: { effect: "glow", motion: "slide" } } }));
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it("still persists an automatic close in a browser", () => {
+    render(<ChromeProvider><SidebarConsumer /></ChromeProvider>);
+    click("dismiss");
+    expect(localStorage.getItem("hexokit-sidebar-open")).toBe("false");
+  });
+});
