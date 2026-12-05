@@ -12,7 +12,7 @@ import {
   stampWebTab,
   TMUX_SERVER,
 } from "../../../frontend/tests/e2e/_tmux";
-import { hostOrigins, launchShell, pageByOrigin, seedHosts, startGuestStub, viewTree } from "./_shell";
+import { hostOrigins, launchShell, pageByOrigin, seedHosts, startGuestStub, viewTree, type ViewZoomItem } from "./_shell";
 
 export const READY_TIMEOUT = process.env.CI ? 20_000 : 10_000;
 
@@ -64,44 +64,52 @@ export const test = base.extend<{
   },
 });
 
-/** Invoke the native menu item with the host focused. Read the placement
+/** Invoke the native menu item with the requested view focused. Read the placement
  *  in the same main-process turn, before the renderer can send new bounds. */
 export async function clickHostZoom(
   app: ElectronApplication,
   host: Page,
-  item: "Zoom In" | "Zoom Out" | "Actual Size",
+  item: ViewZoomItem,
   guestId: number,
+  focus: "host" | "guest" = "host",
 ) {
-  const { windowId, hostId } = await app.evaluate(({ BrowserWindow, WebContentsView }, { hostUrl, guestId }) => {
+  const { windowId, hostId } = await app.evaluate(({ BrowserWindow, WebContentsView }, { hostUrl, guestId, focus }) => {
     const windows = BrowserWindow.getAllWindows();
-    const win = windows.find((window) => window.contentView.children.some(
-      (view) => view instanceof WebContentsView && view.webContents.id === guestId,
+    const layers = (win: Electron.BrowserWindow) =>
+      win.contentView.children.filter((view) => view instanceof WebContentsView);
+    const guestWindow = windows.find((win) => layers(win).some(
+      (view) => view.webContents.id === guestId,
     ));
-    const layers = win?.contentView.children.filter((view) => view instanceof WebContentsView);
-    const hostView = layers?.find((view) => view.webContents.getURL() === hostUrl);
+    const hostIn = (win: Electron.BrowserWindow) =>
+      layers(win).find((view) => view.webContents.getURL() === hostUrl);
+    const win = guestWindow && hostIn(guestWindow) ? guestWindow : windows.find(hostIn);
+    const hostView = win && hostIn(win);
     if (!win || !hostView) throw new Error("host view is missing");
-    win.focus();
+    (focus === "guest" ? guestWindow : win)?.focus();
     return { windowId: win.id, hostId: hostView.webContents.id };
-  }, { hostUrl: host.url(), guestId });
+  }, { hostUrl: host.url(), guestId, focus });
 
+  const focusedId = focus === "guest" ? guestId : hostId;
   await expect.poll(() => app.evaluate(({ webContents }, id) => {
     webContents.fromId(id)?.focus();
     return webContents.getFocusedWebContents()?.id;
-  }, hostId)).toBe(hostId);
+  }, focusedId)).toBe(focusedId);
 
   return app.evaluate(({ BrowserWindow, Menu, WebContentsView, webContents }, { windowId, hostId, item, guestId }) => {
     const win = BrowserWindow.fromId(windowId);
     const contents = webContents.fromId(hostId);
-    const guest = win?.contentView.children.find(
-      (view) => view instanceof WebContentsView && view.webContents.id === guestId,
-    );
+    const guest = BrowserWindow.getAllWindows().flatMap((window) => window.contentView.children)
+      .find((view) => view instanceof WebContentsView && view.webContents.id === guestId);
     const menuItem = Menu.getApplicationMenu()?.items
       .find(({ label }) => label === "View")?.submenu?.items
       .find(({ label }) => label === item);
-    if (!win || !contents || !guest || !menuItem) throw new Error("host, guest or zoom menu item is missing");
+    if (!win || !contents || !(guest instanceof WebContentsView) || !menuItem) {
+      throw new Error("host, guest or zoom menu item is missing");
+    }
     menuItem.click();
     return {
       factor: contents.getZoomFactor(),
+      guestFactor: guest.webContents.getZoomFactor(),
       bounds: guest.getBounds(),
       peers: BrowserWindow.getAllWindows().filter((window) => window !== win).flatMap((window) =>
         window.contentView.children

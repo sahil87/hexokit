@@ -128,3 +128,51 @@ test("shared host zoom re-places guests in both windows", async ({ tile }) => {
   expect(peerGuest).toBeDefined();
   expect(maximumEdgeError(peerGuest!.bounds, peerSlot, factor)).toBeLessThanOrEqual(EDGE_TOLERANCE_DIP);
 });
+
+/**
+ * Proves: app zoom re-places a visible guest even when another hostname
+ * has focus, and View menu zoom leaves the tile's magnification intact
+ * even when the guest itself has focus.
+ * Steps:
+ * 1. Set a distinct tile zoom and open another window on the second hostname.
+ * 2. Zoom in on the second host and check the first guest's bounds in the menu turn.
+ * 3. Focus the guest, use Actual Size, and check its placement and magnification again.
+ */
+test("app zoom re-places guests across hostnames and preserves tile zoom", async ({ tile }) => {
+  const { app, host, guestOrigin } = tile;
+  const guestId = (await guestView(app, guestOrigin))!.id!;
+  const tileZoom = 1.25;
+  const key = await host.getByTestId("web-native-placeholder").getAttribute("data-tab-key");
+  expect(await host.evaluate(({ key, tileZoom }) =>
+    Reflect.get(window, "runkitShell").web.zoom(key, tileZoom), { key, tileZoom },
+  )).toEqual({ ok: true });
+
+  const duplicate = app.waitForEvent("window", {
+    predicate: (page) => page !== host && page.url().startsWith(`${hostOrigins().a}/`),
+  });
+  expect(await host.evaluate(() => Reflect.get(window, "runkitShell").windows.newWindow()))
+    .toEqual({ ok: true });
+  expect(await (await duplicate).evaluate(() => Reflect.get(window, "runkitShell").servers.switch("e2e-b")))
+    .toEqual({ ok: true });
+  const other = await pageByOrigin(app, hostOrigins().b, READY_TIMEOUT);
+
+  const initialSlot = await cssSlot(host);
+  const zoomed = await clickHostZoom(app, other, "Zoom In", guestId);
+  expect(zoomed.factor).toBeCloseTo(1.2 ** 0.5);
+  expect(zoomed.guestFactor).toBeCloseTo(tileZoom);
+  expect(maximumEdgeError(zoomed.bounds, initialSlot, zoomed.factor)).toBeLessThanOrEqual(EDGE_TOLERANCE_DIP);
+  await expect.poll(async () => {
+    const slot = await cssSlot(host);
+    const current = await app.evaluate(({ BrowserWindow, WebContentsView }, id) =>
+      BrowserWindow.getAllWindows().flatMap((win) => win.contentView.children)
+        .find((view) => view instanceof WebContentsView && view.webContents.id === id)?.getBounds(),
+    guestId);
+    return current ? maximumEdgeError(current, slot, zoomed.factor) : Infinity;
+  }).toBeLessThanOrEqual(EDGE_TOLERANCE_DIP);
+
+  const zoomedSlot = await cssSlot(host);
+  const reset = await clickHostZoom(app, host, "Actual Size", guestId, "guest");
+  expect(reset.factor).toBeCloseTo(1);
+  expect(reset.guestFactor).toBeCloseTo(tileZoom);
+  expect(maximumEdgeError(reset.bounds, zoomedSlot, reset.factor)).toBeLessThanOrEqual(EDGE_TOLERANCE_DIP);
+});

@@ -1,0 +1,58 @@
+id: ctk1
+name: 261204-ctk1-app-wide-desktop-zoom
+created: 2026-12-04T18:56:59Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 6
+    acceptance_count: 20
+    acceptance_completed: 20
+confidence:
+    certain: 6
+    confident: 8
+    tentative: 0
+    unresolved: 0
+    score: 3.6
+    fuzzy: true
+    dimensions:
+        signal: 72.9
+        reversibility: 81.4
+        competence: 76.4
+        disambiguation: 71.8
+stage_metrics:
+    intake: {started_at: "2026-12-04T18:56:59Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-04T19:01:43Z"}
+    apply: {started_at: "2026-12-04T19:01:43Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T19:36:15Z"}
+    review: {started_at: "2026-12-04T19:36:15Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T19:44:21Z"}
+    hydrate: {started_at: "2026-12-04T19:44:21Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T19:53:48Z"}
+    ship: {started_at: "2026-12-04T19:53:48Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T19:55:51Z"}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1255
+base_branch: main
+change_type_source: explicit
+true_impact:
+    added: 936
+    deleted: 81
+    net: 855
+    excluding:
+        added: 486
+        deleted: 59
+        net: 427
+    tests:
+        added: 292
+        deleted: 12
+        net: 280
+    computed_at: "2026-12-04T19:55:52Z"
+    computed_at_stage: ship
+summary: Persist one desktop zoom level across host views and keep native guests aligned
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-04T19:55:52Z

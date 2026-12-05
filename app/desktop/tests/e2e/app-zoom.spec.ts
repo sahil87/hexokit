@@ -1,0 +1,186 @@
+/**
+ * Each test launches the real Electron shell on the throwaway rig with
+ * a temporary userData profile and two hostnames on the same rig port.
+ * The native window uses its default size and no requests are stubbed.
+ * Relaunches reuse the test's profile, and every test cleans up its own
+ * profile and any tmux session it creates.
+ */
+import { expect, test as base, type ElectronApplication, type Page } from "@playwright/test";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createSession, killSession, listWindows, TMUX_SERVER } from "../../../frontend/tests/e2e/_tmux";
+import {
+  attachedOrigin,
+  clickViewZoom,
+  findPage,
+  hostOrigins,
+  launchShell,
+  pageByOrigin,
+  seedHosts,
+  viewZoomLevel,
+} from "./_shell";
+
+const READY_TIMEOUT = process.env.CI ? 20_000 : 10_000;
+const { a, b } = hostOrigins();
+
+const test = base.extend<{
+  profile: string;
+  shell: { app: ElectronApplication; host: Page };
+}>({
+  profile: async ({}, use) => {
+    const profile = mkdtempSync(join(tmpdir(), "rk-app-zoom-"));
+    try {
+      seedHosts(profile);
+      await use(profile);
+    } finally {
+      rmSync(profile, { recursive: true, force: true });
+    }
+  },
+  shell: async ({ profile }, use) => {
+    const app = await launchShell(profile);
+    try {
+      await use({ app, host: await pageByOrigin(app, a, READY_TIMEOUT) });
+    } finally {
+      await app.close();
+    }
+  },
+});
+
+function expectZoom(app: ElectronApplication, page: Page, level: number) {
+  return expect.poll(() => viewZoomLevel(app, page), { timeout: READY_TIMEOUT }).toBeCloseTo(level);
+}
+
+async function switchHost(app: ElectronApplication, page: Page, origin: string): Promise<Page> {
+  await page.locator('[data-testid="shell-host-square"]:not([aria-current="true"])').click();
+  await expect.poll(() => attachedOrigin(app), { timeout: READY_TIMEOUT }).toBe(origin);
+  return pageByOrigin(app, origin, READY_TIMEOUT);
+}
+
+async function setChromiumZoom(app: ElectronApplication, page: Page, level: number): Promise<void> {
+  await app.evaluate(({ webContents }, { url, level }) => {
+    const contents = webContents.getAllWebContents().find((view) => view.getURL() === url);
+    if (!contents) throw new Error(`missing contents for ${url}`);
+    contents.setZoomLevel(level);
+  }, { url: page.url(), level });
+}
+
+/**
+ * Proves: Zoom In and Actual Size apply across distinct hostnames and to a
+ * host which is detached at the time of the action.
+ * Steps:
+ * 1. Visit both hosts at Actual Size and switch back to the first.
+ * 2. Zoom in, check both levels, and switch to the second host.
+ * 3. Use Actual Size, check both levels, and switch back to the first host.
+ */
+test("View menu zoom and reset follow the user across hostnames", async ({ shell }) => {
+  const { app, host } = shell;
+  const other = await switchHost(app, host, b);
+  await expectZoom(app, host, 0);
+  await expectZoom(app, other, 0);
+  await switchHost(app, other, a);
+
+  await clickViewZoom(app, "Zoom In");
+  await expectZoom(app, host, 0.5);
+  await expectZoom(app, other, 0.5);
+  await switchHost(app, host, b);
+
+  await clickViewZoom(app, "Actual Size");
+  await expectZoom(app, host, 0);
+  await expectZoom(app, other, 0);
+  await switchHost(app, other, a);
+});
+
+/**
+ * Proves: on restart, the persisted app preference takes precedence over
+ * the Chromium hostname level. A legacy profile opens at Actual Size.
+ * Steps:
+ * 1. Zoom in and read the saved version 1 prefs file.
+ * 2. Set a conflicting Chromium level, close the shell, and relaunch the same profile.
+ * 3. Set another conflicting Chromium level and remove the app preference before
+ *    the next launch. Check that the host opens at Actual Size.
+ */
+test("zoom persists across restart and takes precedence over Chromium", async ({ profile }) => {
+  const prefsFile = join(profile, "prefs.json");
+  let app = await launchShell(profile);
+  try {
+    let host = await pageByOrigin(app, a, READY_TIMEOUT);
+    await clickViewZoom(app, "Zoom In");
+    expect(JSON.parse(readFileSync(prefsFile, "utf8"))).toMatchObject({
+      version: 1,
+      view: { zoomLevel: 0.5 },
+    });
+    await setChromiumZoom(app, host, 1.5);
+    await expectZoom(app, host, 1.5);
+    await app.close();
+
+    app = await launchShell(profile);
+    host = await pageByOrigin(app, a, READY_TIMEOUT);
+    await expectZoom(app, host, 0.5);
+    await setChromiumZoom(app, host, 1.5);
+    await app.close();
+    rmSync(prefsFile);
+
+    app = await launchShell(profile);
+    await expectZoom(app, await pageByOrigin(app, a, READY_TIMEOUT), 0);
+  } finally {
+    await app.close();
+  }
+});
+
+/**
+ * Proves: first visits, reloads, and newly opened popouts use the app level
+ * when their main document commits.
+ * Steps:
+ * 1. Zoom in on the first host and visit the second host for the first time.
+ * 2. Give the second hostname a different Chromium level and reload its page.
+ * 3. Give the hostname a different level again, open a popout, and check its level.
+ */
+test("a first visit, reload and popout use the app level", async ({ shell }) => {
+  const { app, host } = shell;
+  const session = `app-zoom-popout-${Date.now()}`;
+  createSession(session);
+  try {
+    await clickViewZoom(app, "Zoom In");
+    const other = await switchHost(app, host, b);
+    await expectZoom(app, other, 0.5);
+
+    await setChromiumZoom(app, other, 1.5);
+    await expectZoom(app, other, 1.5);
+    await other.reload();
+    await expectZoom(app, other, 0.5);
+
+    const [{ windowId }] = listWindows(session);
+    const route = `/${TMUX_SERVER}/${encodeURIComponent(windowId)}?pop=tty`;
+    await setChromiumZoom(app, other, 1.5);
+    expect(await other.evaluate((route) =>
+      Reflect.get(window, "runkitShell").windows.popout({ route }), route,
+    )).toMatchObject({ ok: true });
+    const popout = await findPage(app, (url) => url.startsWith(b) && url.includes("?pop=tty"), READY_TIMEOUT);
+    await expectZoom(app, popout, 0.5);
+  } finally {
+    killSession(session);
+  }
+});
+
+/**
+ * Proves: the View menu controls the welcome page, including after a navigation commit.
+ * Steps:
+ * 1. Launch a profile with no registered hosts and wait for the welcome page.
+ * 2. Zoom in from welcome, change its Chromium zoom, and reload it.
+ * 3. Check that the welcome page returns to the app zoom.
+ */
+test("the welcome page uses the same zoom preference", async ({ profile }) => {
+  rmSync(join(profile, "hosts.json"));
+  const app = await launchShell(profile);
+  try {
+    const welcome = await findPage(app, (url) => url.endsWith("/welcome.html"), READY_TIMEOUT);
+    await clickViewZoom(app, "Zoom In");
+    await expectZoom(app, welcome, 0.5);
+    await setChromiumZoom(app, welcome, 1.5);
+    await welcome.reload();
+    await expectZoom(app, welcome, 0.5);
+  } finally {
+    await app.close();
+  }
+});

@@ -107,6 +107,10 @@ test-frontend:
 test-e2e *args:
     scripts/test-e2e.sh {{args}}
 
+# Compile the desktop shell and run its Node unit tests
+test-desktop-unit:
+    scripts/compile-desktop.sh app/desktop test
+
 # Run the desktop shell's Playwright Electron e2e lane against this worktree's derived rig (xvfb-run when headless)
 test-desktop-e2e *args:
     scripts/test-desktop-e2e.sh {{args}}

@@ -5,8 +5,8 @@
  * shell, so a choice made on one host would vanish on switching) nor in a
  * host's config.yaml (the app is not a property of any host).
  *
- * Today's keys are the titlebar strip's `strip.effect` and `strip.motion`
- * (closed sets below; the SPA's lib/shell-strip.ts mirrors them).
+ * The SPA mirrors the titlebar strip's effect and motion sets in
+ * lib/shell-strip.ts. The View menu owns `view.zoomLevel`.
  *
  * Deliberately electron-free — the data directory is a parameter (main.ts
  * passes `app.getPath('userData')`), the `windows.ts` discipline: tmp-file-
@@ -26,6 +26,7 @@ export type StripMotion = (typeof STRIP_MOTIONS)[number];
 
 export interface ShellPrefs {
   strip: { effect: StripEffect; motion: StripMotion };
+  view: { zoomLevel: number };
 }
 
 /** The preference keys `prefs:set` accepts. */
@@ -35,9 +36,22 @@ const FILE_NAME = "prefs.json";
 
 export const DEFAULT_STRIP_EFFECT: StripEffect = "glow";
 export const DEFAULT_STRIP_MOTION: StripMotion = "slide";
+export const DEFAULT_ZOOM_LEVEL = 0;
+export const ZOOM_LEVEL_STEP = 0.5;
+// The menu's half-level steps nearest Chromium's 0.25× and 5× limits.
+export const ZOOM_LEVEL_MIN = -7.5;
+export const ZOOM_LEVEL_MAX = 8.5;
+
+export function clampZoomLevel(level: number): number {
+  if (!Number.isFinite(level)) return DEFAULT_ZOOM_LEVEL;
+  return Math.min(ZOOM_LEVEL_MAX, Math.max(ZOOM_LEVEL_MIN, level));
+}
 
 export function defaultPrefs(): ShellPrefs {
-  return { strip: { effect: DEFAULT_STRIP_EFFECT, motion: DEFAULT_STRIP_MOTION } };
+  return {
+    strip: { effect: DEFAULT_STRIP_EFFECT, motion: DEFAULT_STRIP_MOTION },
+    view: { zoomLevel: DEFAULT_ZOOM_LEVEL },
+  };
 }
 
 export function isStripEffect(value: unknown): value is StripEffect {
@@ -61,12 +75,17 @@ export function isPrefsUpdate(
 function parsePrefs(value: unknown): ShellPrefs {
   const prefs = defaultPrefs();
   if (typeof value !== "object" || value === null) return prefs;
-  if (!("strip" in value) || typeof value.strip !== "object" || value.strip === null) {
-    return prefs;
+  if ("strip" in value && typeof value.strip === "object" && value.strip !== null) {
+    const strip = value.strip;
+    if ("effect" in strip && isStripEffect(strip.effect)) prefs.strip.effect = strip.effect;
+    if ("motion" in strip && isStripMotion(strip.motion)) prefs.strip.motion = strip.motion;
   }
-  const strip = value.strip;
-  if ("effect" in strip && isStripEffect(strip.effect)) prefs.strip.effect = strip.effect;
-  if ("motion" in strip && isStripMotion(strip.motion)) prefs.strip.motion = strip.motion;
+  if ("view" in value && typeof value.view === "object" && value.view !== null) {
+    const view = value.view;
+    if ("zoomLevel" in view && typeof view.zoomLevel === "number") {
+      prefs.view.zoomLevel = clampZoomLevel(view.zoomLevel);
+    }
+  }
   return prefs;
 }
 
@@ -104,6 +123,13 @@ export function setPref(dir: string, key: unknown, value: unknown): ShellPrefs |
   if (key === "strip.effect" && isStripEffect(value)) prefs.strip.effect = value;
   else if (key === "strip.motion" && isStripMotion(value)) prefs.strip.motion = value;
   else return null;
+  savePrefs(dir, prefs);
+  return prefs;
+}
+
+export function setZoomLevelPref(dir: string, level: number): ShellPrefs {
+  const prefs = loadPrefs(dir);
+  prefs.view.zoomLevel = clampZoomLevel(level);
   savePrefs(dir, prefs);
   return prefs;
 }
