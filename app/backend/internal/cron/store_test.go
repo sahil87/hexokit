@@ -570,3 +570,52 @@ func TestLoopEntryMutationsWork(t *testing.T) {
 		t.Fatalf("rm: %v %v", ok, err)
 	}
 }
+
+func TestConcurrentEntryUpdateAndAdd(t *testing.T) {
+	dir := t.TempDir()
+	const server = "work"
+	ordinary := Entry{Name: "ordinary", Target: Target{Kind: TargetRole, Role: "operator"}, Payload: "check", Schedule: Schedule{Kind: ScheduleEvery, Interval: Duration{Duration: time.Hour}}}
+	first, err := Add(dir, server, ordinary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	locked := make(chan struct{})
+	release := make(chan struct{})
+	done := make(chan error, 3)
+	go func() {
+		_, _, err := Update(dir, server, first.ID, func(e *Entry) { close(locked); <-release; e.Name = "updated" })
+		done <- err
+	}()
+	<-locked
+	go func() { _, err := Add(dir, server, ordinary); done <- err }()
+	go func() {
+		second := ordinary
+		second.Name = "additional"
+		_, err := Add(dir, server, second)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		close(release)
+		t.Fatalf("a writer bypassed the in-flight entry transaction: %v", err)
+	case <-time.After(100 * time.Millisecond):
+		close(release)
+	}
+	for range 3 {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	path, _ := EntriesPath(dir, server)
+	entries, diags := LoadEntries(path)
+	if len(diags) != 0 || len(entries) != 3 {
+		t.Fatalf("lost concurrent entry update: %+v %v", entries, diags)
+	}
+	seen := map[string]bool{}
+	for _, e := range entries {
+		seen[e.Name] = true
+	}
+	if !seen["updated"] || !seen["ordinary"] || !seen["additional"] {
+		t.Fatal(seen)
+	}
+}
