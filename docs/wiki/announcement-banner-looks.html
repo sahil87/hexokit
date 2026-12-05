@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Announcement Banner Looks</title>
+<style>
+:root {
+  --bg: #f6f6f4; --fg: #1d1d1b; --muted: #6b6b66; --line: #d9d9d4; --card: #ffffff; --accent: #2f7d4f; --warn: #a3621a;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #15161a; --fg: #e6e6e2; --muted: #9a9a94; --line: #2c2e35; --card: #1c1e23; --accent: #6fcf8f; --warn: #e0b85a; }
+}
+:root[data-theme="dark"] { --bg: #15161a; --fg: #e6e6e2; --muted: #9a9a94; --line: #2c2e35; --card: #1c1e23; --accent: #6fcf8f; --warn: #e0b85a; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; }
+main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 72px; }
+h1 { font-size: 18px; margin: 0 0 4px; }
+h2 { font-size: 15px; margin: 36px 0 4px; }
+h3 { font-size: 13px; margin: 26px 0 2px; }
+h4.lbl { font-size: 12px; margin: 16px 0 6px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+p { margin: 4px 0 10px; color: var(--muted); max-width: 78ch; }
+p b, li b { color: var(--fg); font-weight: 600; }
+ul, ol { margin: 4px 0 10px; padding-left: 20px; color: var(--muted); max-width: 78ch; }
+li { margin: 3px 0; }
+code { font-size: 12px; background: color-mix(in srgb, var(--fg) 8%, transparent); padding: 0 3px; border-radius: 3px; }
+.summary { border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 6px; background: var(--card); padding: 10px 14px; margin: 14px 0 6px; }
+.summary ul { margin: 0; color: var(--fg); }
+.bar { position: sticky; top: 0; z-index: 9; display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); margin: 12px 0; }
+.bar label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+.seg button { font: inherit; background: none; color: var(--fg); border: 0; padding: 3px 9px; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+.plain { font: inherit; background: none; color: var(--fg); border: 1px solid var(--line); border-radius: 4px; padding: 3px 9px; cursor: pointer; }
+.stats { font-size: 12px; color: var(--muted); margin: 6px 0 0; }
+.stats b { color: var(--fg); font-weight: 600; }
+.scroll { overflow-x: auto; }
+table.t { border-collapse: collapse; width: 100%; font-size: 12px; min-width: 640px; }
+table.t th, table.t td { text-align: left; vertical-align: top; padding: 6px 8px; border-top: 1px solid var(--line); }
+table.t th { color: var(--muted); font-weight: 600; border-top: 0; }
+table.t td.m { color: var(--muted); }
+.tag { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 3px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; vertical-align: 1px; }
+.tag.rec { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
+.tag.no { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 50%, transparent); }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 820px) { .two { grid-template-columns: 1fr; } }
+.two > div { min-width: 0; }
+.box { border: 1px solid var(--line); border-radius: 6px; background: var(--card); padding: 10px 14px; }
+.box h4 { margin: 0 0 4px; font-size: 12px; }
+.box ul { margin: 0; }
+
+/* ── app mock ─────────────────────────────────────────────────────────── */
+.app[data-t="dark"]  { --abg:#0f1115; --achrome:#181b21; --afg:#d7dae0; --amuted:#7d8490; --aline:#2a2e37; --agreen:#5fd38d; --ayellow:#e0b85a; --acard:#1d2027; }
+.app[data-t="light"] { --abg:#fbfbf9; --achrome:#eeeeea; --afg:#22241f; --amuted:#6d7068; --aline:#d5d6cf; --agreen:#1f7a45; --ayellow:#8a6410; --acard:#ffffff; }
+.app { position: relative; display: flex; flex-direction: column; height: 400px; margin: 8px auto 0; border: 1px solid var(--aline); border-radius: 8px; overflow: hidden; background: var(--abg); color: var(--afg); font-size: 12px; line-height: 1.45; }
+.app.phone { width: 375px; max-width: 100%; height: 640px; }
+.app button { font: inherit; color: inherit; cursor: pointer; }
+.tb { flex: none; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 8px; background: var(--achrome); border-bottom: 1px solid var(--aline); }
+.tb .crumb { color: var(--amuted); }
+.tb .head { flex: 1; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tb .head span { color: var(--amuted); }
+.tb .btn { height: 26px; min-width: 26px; padding: 0 7px; background: none; border: 1px solid var(--aline); border-radius: 4px; }
+.app.phone .hide-phone, .app.phone .tb .crumb, .app.phone .sb { display: none; }
+.app.phone .tb .head { text-align: left; }
+.mid { flex: 1 1 0; min-height: 0; display: flex; position: relative; }
+.sb { flex: 0 0 190px; display: flex; flex-direction: column; background: var(--achrome); border-right: 1px solid var(--aline); padding: 6px; min-height: 0; }
+.sb .grp { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--amuted); padding: 4px 4px 2px; }
+.sb .w { display: flex; gap: 6px; align-items: center; padding: 3px 4px; border-radius: 3px; color: var(--amuted); white-space: nowrap; }
+.sb .w.on { background: color-mix(in srgb, var(--agreen) 12%, transparent); color: var(--afg); }
+.sb .w i { width: 7px; height: 7px; border-radius: 50%; background: var(--amuted); flex: none; }
+.sb .w.on i { background: var(--agreen); }
+.sb .fill { flex: 1; }
+.term { flex: 1 1 0; min-width: 0; min-height: 0; margin: 0; padding: 8px 10px; overflow: hidden; color: var(--amuted); font: inherit; white-space: pre; }
+.term b { color: var(--agreen); font-weight: 400; }
+.ver { font-size: 10px; letter-spacing: .04em; color: var(--agreen); border: 1px solid currentColor; border-radius: 3px; padding: 0 5px; white-space: nowrap; flex: none; }
+.act { height: 24px; min-width: 24px; padding: 0 8px; background: none; border: 1px solid var(--aline); border-radius: 4px; white-space: nowrap; flex: none; }
+.app.phone .act { min-height: 36px; min-width: 36px; }
+.act:hover, .act:focus-visible { border-color: var(--agreen); color: var(--agreen); outline: none; }
+.act:disabled { opacity: .35; cursor: default; }
+.tooltag { font-size: 10px; border: 1px solid var(--aline); border-radius: 3px; padding: 0 5px; color: var(--amuted); white-space: nowrap; }
+.hosted { position: relative; min-width: 0; }
+.app.outline .hosted { outline: 1px dashed var(--ayellow); outline-offset: 2px; }
+.app.outline .hosted::before { content: "iframe"; position: absolute; right: 0; top: -1px; z-index: 2; font-size: 9px; line-height: 12px; padding: 0 4px; background: var(--ayellow); color: var(--abg); border-radius: 0 0 0 3px; }
+.gone { display: none !important; }
+
+/* 1 ticker */
+.ticker { flex: none; display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border-bottom: 1px solid var(--aline); background: color-mix(in srgb, var(--agreen) 7%, var(--abg)); }
+.ticker .hosted { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ticker .hosted span, .thumb .hosted .txt span { color: var(--amuted); }
+.app.phone .ticker { height: 44px; }
+.app.phone .ticker .hosted span { display: none; }
+/* 2 compiler warning */
+.cwarn { flex: none; display: flex; align-items: flex-start; gap: 10px; padding: 6px 10px; border-bottom: 1px solid var(--aline); background: var(--abg); }
+.cwarn .hosted { flex: 1; }
+.cwarn .l { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.app.phone .cwarn .l { white-space: normal; }
+.cwarn .w { color: var(--ayellow); font-weight: 600; }
+.cwarn .n { color: var(--agreen); }
+.cwarn .f, .cwarn .l2 { color: var(--amuted); }
+/* 3 thumb strip */
+.thumb { flex: none; display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-bottom: 1px solid var(--aline); background: color-mix(in srgb, var(--agreen) 7%, var(--abg)); }
+.thumb .hosted { flex: 1; display: flex; align-items: center; gap: 10px; }
+.thumb .media { flex: 0 0 92px; }
+.thumb .txt { min-width: 0; }
+.thumb .txt b, .thumb .txt span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.app.phone .thumb .media { flex-basis: 64px; }
+.app.phone .thumb .txt b { white-space: normal; }
+.app.phone .thumb .txt span { display: none; }
+/* 4 hero */
+.hero { flex: none; padding: 10px; border-bottom: 1px solid var(--aline); background: var(--acard); }
+.hero .hosted { display: flex; flex-wrap: wrap; gap: 12px; }
+.hero .media { flex: 0 0 200px; }
+.hero .body { flex: 1 1 220px; min-width: 0; }
+.app.phone .hero .media { flex: 1 1 100%; }
+.pcard h5 { margin: 2px 0 3px; font-size: 13px; font-weight: 600; }
+.pcard p { margin: 0 0 6px; color: var(--amuted); max-width: none; }
+.items { display: flex; flex-direction: column; gap: 3px; }
+.items div { display: flex; gap: 8px; align-items: baseline; }
+.foot { display: flex; align-items: center; gap: 6px; margin-top: 8px; color: var(--amuted); }
+.foot .sp { flex: 1; text-align: center; }
+/* 5 corner card */
+.corner { position: absolute; right: 10px; bottom: 10px; width: 270px; max-width: calc(100% - 20px); background: var(--acard); border: 1px solid var(--aline); border-radius: 8px; padding: 8px; box-shadow: 0 10px 28px rgb(0 0 0 / .35); }
+.chead { display: flex; align-items: center; gap: 6px; color: var(--amuted); font-size: 11px; margin-bottom: 6px; }
+.chead .sp { flex: 1; }
+/* 6 sidebar card */
+.scard { border: 1px solid var(--aline); border-radius: 6px; background: var(--acard); padding: 6px; }
+.scard h5 { font-size: 12px; }
+.scard .foot { margin-top: 6px; }
+
+.media { position: relative; aspect-ratio: 16 / 9; border: 1px solid var(--aline); border-radius: 5px; background: var(--abg); overflow: hidden; display: grid; place-items: center; }
+.m-drawer .win { position: relative; width: 72%; height: 74%; border: 1px solid var(--aline); border-radius: 3px; overflow: hidden; }
+.m-drawer .dr { position: absolute; inset: 0 0 45% 0; background: var(--achrome); border-bottom: 2px solid var(--agreen); animation: mdrawer 3.6s ease-in-out infinite; }
+@keyframes mdrawer { 0%, 15% { transform: translateY(-105%); } 35%, 75% { transform: translateY(0); } 95%, 100% { transform: translateY(-105%); } }
+.m-kit { display: flex; gap: 8%; width: 100%; height: 100%; align-items: center; justify-content: center; }
+.m-kit span { width: 22%; aspect-ratio: 1; border: 1px solid var(--aline); border-radius: 4px; animation: mkit 2.4s ease-in-out infinite; }
+.m-kit span:nth-child(2) { animation-delay: .8s; }
+.m-kit span:nth-child(3) { animation-delay: 1.6s; }
+@keyframes mkit { 0%, 60%, 100% { border-color: var(--aline); background: none; } 20% { border-color: var(--agreen); background: color-mix(in srgb, var(--agreen) 25%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .media * { animation: none !important; } }
+
+/* ── minors timeline ──────────────────────────────────────────────────── */
+.mt { position: relative; height: 54px; margin: 14px 6px 4px; border-bottom: 1px solid var(--line); min-width: 600px; }
+.mt .p { position: absolute; bottom: -5px; width: 9px; height: 9px; margin-left: -4px; border-radius: 50%; background: var(--accent); }
+.mt .p span { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 11px; text-align: center; line-height: 1.3; }
+.mt .p span i { display: block; font-style: normal; color: var(--muted); }
+.mt .g { position: absolute; bottom: 4px; font-size: 10px; color: var(--muted); transform: translateX(-50%); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Announcement banner: six looks, and hosting on hexokit.com</h1>
+  <p>Design study (261205 discussion) for the change <code>261205-w11i-version-announcement-banners</code>. It follows <a href="announcement-feed-studies.html" style="color:inherit">Announcement Feed Studies</a> and takes on two new rules: a banner belongs to a <b>minor release</b>, never a patch release, and its content may be <b>hosted on hexokit.com and shown in an iframe</b>. Status: proposal, nothing built. Sample copy is illustrative.</p>
+
+  <p><b>Next:</b> <a href="announcement-banner-content.html" style="color:inherit">Announcement Banner Content</a> adds a large banner that the corner card opens, and shows seven examples of the graphics, copy and animation inside it. It replaces recommendation 5 below (opening the post in the web tile).</p>
+
+  <div class="summary">
+    <ul>
+      <li><b>Six looks below</b>, each drawn at true size in the app. Three sit under the top bar, one floats in a corner, one lives in the sidebar, and one is written as a compiler warning.</li>
+      <li><b>Pick: the sidebar card on desktop, the ticker everywhere else.</b> The card has room for media and the <code>‹ ›</code> history and takes no terminal rows. If one look for every screen is preferred, the thumbnail strip is it.</li>
+      <li><b>Hosting on hexokit.com works for ordinary posts</b> and makes copy editable without a release. It should not carry the telemetry notice; section 3 says why.</li>
+      <li><b>Minor releases fit a banner well.</b> The last six came 8 to 28 days apart.</li>
+    </ul>
+  </div>
+
+  <h2>1 · Six looks</h2>
+  <p>Every frame is the same app at the same moment. Use the bar to switch the post, the viewport and the theme. "Outline the iframe" marks the part hexokit.com would serve; everything outside the outline (version tag, Read, dismiss, <code>‹ ›</code>) stays part of the app. The <code>×</code> buttons work. The animated boxes stand in for a real recording.</p>
+
+  <div class="bar">
+    <span>Post:</span><span class="seg" id="segPost"></span>
+    <span>Viewport:</span><span class="seg" id="segView"></span>
+    <span>Theme:</span><span class="seg" id="segTheme"></span>
+    <label><input type="checkbox" id="outline"> Outline the iframe</label>
+    <button class="plain" id="reset">Reset</button>
+  </div>
+
+  <div id="gallery"></div>
+
+  <h2>2 · Side by side</h2>
+  <div class="scroll">
+  <table class="t">
+    <tr><th>Look</th><th>Terminal rows it takes (desktop / phone)</th><th>Media</th><th><code>‹ ›</code> in place</th><th>Notes</th></tr>
+    <tbody id="cmp"></tbody>
+  </table>
+  </div>
+  <p>The row counts are measured from the frames above at 17 px per row, so they change with the post and viewport you pick.</p>
+
+  <h2>3 · If hexokit.com hosts the content</h2>
+  <p>The app would stop carrying posts. For its own minor version it loads one page, for example <code>hexokit.com/whats-new/3.26/?embed=card</code>, into an iframe. The page says it is ready with a message to the app; only then does the banner appear.</p>
+  <div class="two">
+    <div class="box">
+      <h4>Served by hexokit.com (inside the iframe)</h4>
+      <ul>
+        <li>Title, teaser, body, media, tool tags.</li>
+        <li>The look of the post itself, in the size the app asked for (<code>strip</code>, <code>card</code>, or the full page).</li>
+        <li>A "ready" message carrying the post's id and the ids of the older and newer posts.</li>
+      </ul>
+    </div>
+    <div class="box">
+      <h4>Stays in the app (native)</h4>
+      <ul>
+        <li>Whether to show a banner at all: the minor version, the read mark, the off switch.</li>
+        <li>Read, dismiss and <code>‹ ›</code>, so they work from the keyboard and the palette and the frame cannot trap focus.</li>
+        <li>The must-see notice, compiled in as the intake describes.</li>
+      </ul>
+    </div>
+  </div>
+  <h4 class="lbl">What it buys and what it costs</h4>
+  <div class="scroll">
+  <table class="t">
+    <tr><th>Gain</th><th>Cost</th></tr>
+    <tr><td>Copy and media can be fixed or replaced at any time, with no release.</td><td class="m">The earlier decision "nothing is fetched remotely" is reversed for ordinary posts.</td></tr>
+    <tr><td>No media in the binary, so no size limit and no retention rule.</td><td class="m">A browser with no internet shows no banner. A daemon on a private network is fine; it is the browser that loads the page.</td></tr>
+    <tr><td>Reading a post and browsing history can reuse the Help topics path: the page opens in the tab's web tile, or in a browser tab. No reader to build.</td><td class="m">Each load tells the web host an IP address and the minor version. It happens only while a post is unread, and it should be listed on the "what is sent" page.</td></tr>
+    <tr><td>The same pages are the public "what's new" archive.</td><td class="m">The page has to match the user's theme. The app passes its colors in the URL or in a message; the page cannot read them itself.</td></tr>
+    <tr><td>A post can be written after the release ships.</td><td class="m">The site needs a bare page layout with no navigation, at fixed sizes. The site is built outside this repo, so that is work there.</td></tr>
+    <tr><td></td><td class="m">Whoever controls hexokit.com can put content inside the app's chrome. A sandboxed iframe limits that to what is drawn in the frame.</td></tr>
+  </table>
+  </div>
+  <h4 class="lbl">Why the telemetry notice stays compiled in</h4>
+  <ul>
+    <li>The daemon starts sending only after the notice has been shown. An iframe that failed to load has not shown anything, and the app cannot reliably tell a loaded page from an error page without the ready message. A compiled-in notice is always shown when the app says so.</li>
+    <li>A notice about network requests should not itself begin with a network request to our site.</li>
+    <li>It has to work on a machine with no internet.</li>
+  </ul>
+  <p>So the two kinds separate cleanly. The intake as written (compiled in, plain text, two links, a native strip) becomes the must-see lane with almost no change. The hosted iframe becomes a second lane for release posts and spotlights, and it waits until any must-see notice has been dismissed.</p>
+
+  <h2>4 · Minor releases only</h2>
+  <p>One post per minor version. Patch releases never trigger a banner. The app asks for the page that matches its own minor; if the page does not exist yet, no ready message arrives and nothing is shown.</p>
+  <div class="scroll">
+    <div class="mt">
+      <div class="p" style="left:6.6%"><span>3.20<i>Sep 16</i></span></div>
+      <div class="p" style="left:20.9%"><span>3.21<i>Sep 29</i></span></div>
+      <div class="p" style="left:51.6%"><span>3.22<i>Oct 27</i></span></div>
+      <div class="p" style="left:74.7%"><span>3.23<i>Nov 17</i></span></div>
+      <div class="p" style="left:83.5%"><span>3.24<i>Nov 25</i></span></div>
+      <div class="p" style="left:92.3%"><span>3.25<i>Dec 3</i></span></div>
+      <div class="g" style="left:13.7%">13 d</div><div class="g" style="left:36.2%">28 d</div><div class="g" style="left:63.1%">21 d</div><div class="g" style="left:79.1%">8 d</div><div class="g" style="left:87.9%">8 d</div>
+    </div>
+  </div>
+  <p>These are the real first-tag dates of the last six minors. A banner at each is roughly one every two weeks, with one four-week gap.</p>
+  <ul>
+    <li><b>Spotlights fill thin releases.</b> Posts about existing features are written ahead and wait as drafts. When a minor has little news, the next spotlight becomes that minor's post.</li>
+    <li><b>The read mark is kept per post id</b>, which the ready message supplies, not per version. That leaves room to put a second post on the same minor later without changing the app, if the gaps feel too long.</li>
+    <li><b>A new install</b> sees the post for its current minor once, then one per minor after that.</li>
+    <li><b>If content is compiled in instead</b>, the same rule holds with <code>since: "3.26"</code> on each post and a test that allows one post per minor.</li>
+  </ul>
+
+  <h2>5 · Recommendation and questions</h2>
+  <div class="scroll">
+  <table class="t">
+    <tr><th>#</th><th>Proposed</th><th>Why</th></tr>
+    <tr><td class="m">1</td><td>Look 6 (sidebar card) when the sidebar is open on desktop; look 1 (ticker) otherwise</td><td class="m">The card costs no terminal rows and holds media and <code>‹ ›</code>; the ticker is the smallest fallback</td></tr>
+    <tr><td class="m">2</td><td>Look 2 (compiler warning) as an optional style for a spotlight, not a seventh layout</td><td class="m">It is the ticker with different copy; it carries the self-deprecating voice with no media</td></tr>
+    <tr><td class="m">3</td><td>Ordinary posts hosted on hexokit.com in a sandboxed iframe with a ready message</td><td class="m">Iteration without a release was the main ask</td></tr>
+    <tr><td class="m">4</td><td>Must-see notices compiled in and native</td><td class="m">The telemetry gate depends on the notice really being shown</td></tr>
+    <tr><td class="m">5</td><td>Read and history open the hosted page in the web tile, as Help topics do</td><td class="m">Removes the reader and the media route from this change</td></tr>
+    <tr><td class="m">6</td><td>One post per minor; read mark per post id</td><td class="m">Your rule, with room to add a mid-cycle post later</td></tr>
+  </table>
+  </div>
+  <ol>
+    <li><b>Which look?</b> The sidebar card with a ticker fallback is two layouts. The thumbnail strip (look 3) is one layout for every screen.</li>
+    <li><b>Is the hosted and compiled-in split acceptable</b>, or should everything be one or the other?</li>
+    <li><b>May an old version be told about a newer minor's post</b> ("3.27 is out, here is what is in it")? Hosting makes it possible; the update chip already says a new version exists.</li>
+    <li><b>Who builds the bare page layout on the site?</b> That work is outside this repo and the banner cannot ship before it.</li>
+  </ol>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function fmt(s) { return esc(s).replace(/`([^`]+)`/g, "<code>$1</code>"); }
+
+  var POSTS = {
+    roundup: { ver: "3.26", media: "kit", tools: ["hexokit", "fab-kit", "gig"],
+      title: "Three tools changed. One of them on purpose.",
+      teaser: "A roundup across hexokit, fab-kit and gig.",
+      lede: "A busy two weeks, by which we mean we renamed something again.",
+      items: [["hexokit", "A host keeps its color when you change theme."], ["fab-kit", "The draft pull request opens when the code is written."], ["gig", "The `quick` role is now called `fast`."]],
+      warn: ["3 tools changed, 1 of them intentionally", "-Wrelease-3.26", "gig role `quick` is now `fast`. Again."] },
+    spot: { ver: "3.27", media: "drawer", tools: ["hexokit"],
+      title: "There is a drop-down terminal. We told no one.",
+      teaser: "Press `⌘J`. It has been there since September.",
+      lede: "A terminal that drops from the top of the window on any page. We shipped it and forgot to mention it.",
+      items: [["hexokit", "`⌘J` opens and closes it from any page."]],
+      warn: ["feature `drop-down terminal` shipped in September but never announced", "-Wunannounced", "press `⌘J`"] }
+  };
+  var LOOKS = [
+    { id: "ticker", name: "1 · Ticker", media: "none", pager: "no", desc: "One line under the top bar: version, title, teaser, Read, dismiss. The smallest thing that can carry a joke.", note: "Cheapest to build. On a phone the teaser is dropped." },
+    { id: "cwarn", name: "2 · Compiler warning", media: "none", pager: "no", desc: "The same slot, written the way a compiler complains. The post is the joke; there is no media.", note: "A copy style more than a layout. Suits spotlights about features nobody found." },
+    { id: "thumb", name: "3 · Thumbnail strip", media: "small, looping", pager: "no", desc: "Two lines with a small looping thumbnail. Read opens the full post.", note: "One layout for every screen. The thumbnail is too small to explain a feature by itself." },
+    { id: "hero", name: "4 · Hero card", media: "full", pager: "yes", desc: "The whole post in the page flow, with the pager under it. Nothing is hidden, and the terminal pays for it.", note: "Takes more than half the screen on a phone." },
+    { id: "corner", name: "5 · Corner card", media: "full", pager: "yes", desc: "A floating card at the bottom right, with media, the pager and Read. It takes no rows but covers a corner of the terminal.", note: "Breaks the earlier rule that a banner never covers the terminal. On a phone it covers most of it." },
+    { id: "scard", name: "6 · Sidebar card", media: "medium", pager: "yes", desc: "A card at the foot of the sidebar. It takes no terminal rows and covers nothing. With the sidebar closed, or on a phone, it falls back to the ticker.", note: "Needs the ticker as a fallback, so it is two layouts.", rec: true }
+  ];
+  var st = { post: "roundup", view: "desktop", theme: "dark", outline: false, gone: {} };
+  var TERM = "$ just test-backend\n<b>ok</b>   hexokit/api              2.114s\n<b>ok</b>   hexokit/internal/tmux     0.842s\n<b>ok</b>   hexokit/internal/announce 0.031s\n$ git status\nOn branch w11i\nnothing to commit, working tree clean\n$ just build\nbuilding frontend…\nbuilding rk…\n<b>done</b> bin/rk\n$ just test-frontend\n<b>ok</b>   6812 tests\n$ git log --oneline -3\n81ae46eb chore: upgrade fab kit\n808bc793 docs: intakes for banners\ne935b96b feat: prefs follow the user\n$ _";
+
+  function media(p) {
+    var inner = p.media === "kit" ? "<span></span><span></span><span></span>" : '<div class="win"><div class="dr"></div></div>';
+    return '<div class="media m-' + p.media + '" role="img" aria-label="Placeholder for the post\'s video">' + inner + "</div>";
+  }
+  function ver(p) { return '<span class="ver">' + p.ver + "</span>"; }
+  function x(id) { return '<button class="act" type="button" data-x="' + id + '" aria-label="Dismiss">×</button>'; }
+  function tools(p) { return p.tools.map(function (t) { return '<span class="tooltag">' + esc(t) + "</span>"; }).join(" "); }
+  function pager(p, id, withRead) {
+    return '<div class="foot"><button class="act" type="button" aria-label="Older post">‹</button><span class="sp">' + p.ver + "</span>" +
+      '<button class="act" type="button" aria-label="Newer post" disabled>›</button>' + (withRead ? '<button class="act" type="button">Read</button>' : "") + "</div>";
+  }
+  function tickerHtml(p, id) {
+    return '<div class="ticker" data-b="' + id + '">' + ver(p) + '<span class="hosted"><b>' + fmt(p.title) + "</b> <span>" + fmt(p.teaser) + "</span></span>" +
+      '<button class="act" type="button">Read</button>' + x(id) + "</div>";
+  }
+  function banner(look, p) {
+    var id = look.id, phone = st.view === "phone", top = "", side = "", over = "";
+    if (id === "ticker" || (id === "scard" && phone)) top = tickerHtml(p, id);
+    else if (id === "cwarn") {
+      top = '<div class="cwarn" data-b="' + id + '"><div class="hosted"><div class="l"><span class="w">warning:</span> ' + fmt(p.warn[0]) + ' <span class="f">[' + esc(p.warn[1]) + "]</span></div>" +
+        '<div class="l l2"><span class="n">note:</span> ' + fmt(p.warn[2]) + "</div></div>" + '<button class="act" type="button">Read</button>' + x(id) + "</div>";
+    } else if (id === "thumb") {
+      top = '<div class="thumb" data-b="' + id + '"><div class="hosted">' + media(p) + '<div class="txt"><b>' + fmt(p.title) + "</b><span>" + fmt(p.teaser) + "</span></div></div>" +
+        ver(p) + '<button class="act" type="button">Read</button>' + x(id) + "</div>";
+    } else if (id === "hero") {
+      top = '<div class="hero pcard" data-b="' + id + '"><div class="hosted">' + media(p) + '<div class="body"><h5>' + fmt(p.title) + "</h5><p>" + fmt(p.lede) + '</p><div class="items">' +
+        p.items.map(function (it) { return '<div><span class="tooltag">' + esc(it[0]) + "</span><span>" + fmt(it[1]) + "</span></div>"; }).join("") + "</div></div></div>" +
+        '<div class="foot"><button class="act" type="button" aria-label="Older post">‹</button><span>' + p.ver + '</span><button class="act" type="button" aria-label="Newer post" disabled>›</button><span class="sp"></span><button class="act" type="button" data-x="' + id + '">Dismiss</button></div></div>';
+    } else if (id === "corner") {
+      over = '<div class="corner pcard" data-b="' + id + '"><div class="chead"><span>What\'s new</span>' + ver(p) + '<span class="sp"></span>' + x(id) + '</div><div class="hosted">' + media(p) +
+        '<h5 style="margin-top:6px">' + fmt(p.title) + "</h5><p>" + fmt(p.teaser) + "</p></div>" + pager(p, id, true) + "</div>";
+    } else if (id === "scard") {
+      side = '<div class="scard pcard" data-b="' + id + '"><div class="chead"><span>What\'s new</span><span class="sp"></span>' + x(id) + '</div><div class="hosted">' + media(p) +
+        '<h5 style="margin-top:5px">' + fmt(p.title) + "</h5></div>" + pager(p, id, true) + "</div>";
+    }
+    return { top: top, side: side, over: over };
+  }
+  function frame(look, p) {
+    var b = st.gone[look.id] ? { top: "", side: "", over: "" } : banner(look, p);
+    return '<div class="app' + (st.view === "phone" ? " phone" : "") + (st.outline ? " outline" : "") + '" data-t="' + st.theme + '" data-look="' + look.id + '">' +
+      '<div class="tb"><button class="btn" type="button" tabindex="-1">≡</button><span class="crumb">hexokit ▸ dev ▸</span><span class="head"><span>Tab: </span>build</span>' +
+      '<button class="btn hide-phone" type="button" tabindex="-1">Open</button><button class="btn hide-phone" type="button" tabindex="-1">Split</button><button class="btn" type="button" tabindex="-1">⌄</button></div>' +
+      b.top + '<div class="mid"><aside class="sb"><div class="grp">dev</div><div class="w on"><i></i>build</div><div class="w"><i></i>api</div><div class="w"><i></i>docs</div>' +
+      '<div class="grp">ops</div><div class="w"><i></i>deploy</div><div class="fill"></div>' + b.side + "</aside>" +
+      '<pre class="term">' + TERM + "</pre>" + b.over + "</div></div>";
+  }
+  // Rows the banner takes from the terminal: the bare frame's terminal height minus this frame's.
+  function measure(lookId, view) {
+    var host = document.createElement("div");
+    host.style.cssText = "position:absolute;left:-9999px;top:0;width:" + (view === "phone" ? 375 : 1066) + "px";
+    var saveView = st.view, saveGone = st.gone;
+    st.view = view; st.gone = {};
+    var look = LOOKS.filter(function (l) { return l.id === lookId; })[0];
+    host.innerHTML = frame(look, POSTS[st.post]);
+    st.gone = { x: 1 }; st.gone[lookId] = true;
+    host.innerHTML += frame(look, POSTS[st.post]);
+    document.body.appendChild(host);
+    var terms = host.querySelectorAll(".term");
+    var rows = Math.round((terms[1].getBoundingClientRect().height - terms[0].getBoundingClientRect().height) / 17);
+    var c = host.querySelector(".corner"), cover = "";
+    if (c) { var r = c.getBoundingClientRect(); cover = Math.round(r.width) + " × " + Math.round(r.height) + " px covered"; }
+    document.body.removeChild(host);
+    st.view = saveView; st.gone = saveGone;
+    return { rows: rows, cover: cover };
+  }
+  function render() {
+    var p = POSTS[st.post], g = "", c = "";
+    LOOKS.forEach(function (look) {
+      var d = measure(look.id, "desktop"), ph = measure(look.id, "phone");
+      var cur = st.view === "phone" ? ph : d;
+      g += "<h3>" + esc(look.name) + (look.rec ? ' <span class="tag rec">recommended on desktop</span>' : "") + "</h3><p>" + esc(look.desc) + "</p>" + frame(look, p) +
+        '<p class="stats">Takes <b>' + cur.rows + " terminal row" + (cur.rows === 1 ? "" : "s") + "</b> at this viewport" + (cur.cover ? ", with <b>" + cur.cover + "</b>" : "") + ".</p>";
+      c += "<tr><td>" + esc(look.name) + (look.rec ? ' <span class="tag rec">pick</span>' : "") + '</td><td class="m">' + d.rows + " / " + ph.rows + (d.cover ? " (covers " + d.cover.replace(" covered", "") + " / " + ph.cover.replace(" covered", "") + ")" : "") +
+        '</td><td class="m">' + look.media + '</td><td class="m">' + look.pager + '</td><td class="m">' + esc(look.note) + "</td></tr>";
+    });
+    $("gallery").innerHTML = g;
+    $("cmp").innerHTML = c;
+  }
+  $("gallery").addEventListener("click", function (e) {
+    var t = e.target.closest("[data-x]");
+    if (!t) return;
+    st.gone[t.dataset.x] = true; render();
+  });
+  function seg(id, key, opts) {
+    var el = $(id);
+    function paint() { Array.prototype.forEach.call(el.children, function (b) { b.setAttribute("aria-pressed", String(b.dataset.v === st[key])); }); }
+    opts.forEach(function (o) {
+      var b = document.createElement("button");
+      b.type = "button"; b.textContent = o[1]; b.dataset.v = o[0];
+      b.addEventListener("click", function () { st[key] = o[0]; paint(); render(); });
+      el.appendChild(b);
+    });
+    paint();
+  }
+  if (window.matchMedia && window.matchMedia("(max-width: 520px)").matches) st.view = "phone";
+  seg("segPost", "post", [["roundup", "3.26 roundup"], ["spot", "3.27 spotlight"]]);
+  seg("segView", "view", [["desktop", "desktop"], ["phone", "phone 375"]]);
+  seg("segTheme", "theme", [["dark", "dark"], ["light", "light"]]);
+  $("outline").addEventListener("change", function (e) { st.outline = e.target.checked; render(); });
+  $("reset").addEventListener("click", function () { st.gone = {}; render(); });
+  render();
+})();
+</script>
+</body>
+</html>

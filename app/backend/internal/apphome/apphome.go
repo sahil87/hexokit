@@ -69,6 +69,11 @@ func TelemetryPath() (string, error) {
 	return stateLeaf("telemetry.json")
 }
 
+// AnnouncementsPath is the host's notice and post marks file.
+func AnnouncementsPath() (string, error) {
+	return stateLeaf("announcements.json")
+}
+
 // PushSubscriptionsPath is the web-push subscription store.
 func PushSubscriptionsPath() (string, error) {
 	return stateLeaf("push-subscriptions.json")

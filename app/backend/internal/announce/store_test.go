@@ -1,0 +1,166 @@
+package announce
+
+import (
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf8"
+)
+
+func TestRegistryInvariants(t *testing.T) {
+	seen := make(map[string]bool)
+	bareRelease := regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
+	for _, entry := range Registry() {
+		if !ValidNoticeID(entry.ID) || seen[entry.ID] {
+			t.Errorf("invalid or repeated notice ID %q", entry.ID)
+		}
+		seen[entry.ID] = true
+		if _, ok := releaseParts(entry.Since); !ok || !bareRelease.MatchString(entry.Since) {
+			t.Errorf("invalid notice release %q", entry.Since)
+		}
+		if _, err := ParseKind(string(entry.Kind)); err != nil {
+			t.Error(err)
+		}
+		if utf8.RuneCountInString(entry.Title) > 60 || utf8.RuneCountInString(entry.Body) > 240 || len(entry.Links) > 2 {
+			t.Errorf("notice %q exceeds copy or link limits", entry.ID)
+		}
+		for _, link := range entry.Links {
+			parsed, err := url.Parse(link.Href)
+			if !strings.HasPrefix(link.Href, "?") && (err != nil || parsed.Scheme != "https" || parsed.Host == "") {
+				t.Errorf("invalid notice href %q", link.Href)
+			}
+		}
+	}
+	if _, err := ParseKind("post"); err == nil {
+		t.Fatal("unrecognized kind accepted")
+	}
+}
+
+func TestNoticeMarksAndExternalEdits(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state", "announcements.json")
+	s := NewStore(path, []Entry{
+		{ID: "older", Since: "3.9.9", Kind: KindMustSee},
+		{ID: "newer", Since: "3.10.0", Kind: KindMustSee},
+	})
+	now := time.Date(2026, 12, 5, 13, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	notices, posts := s.Snapshot()
+	if len(notices) != 2 || notices[0].ID != "newer" || notices[0].Dismissed || len(posts) != 0 {
+		t.Fatalf("unexpected fresh state: %v, %v", notices, posts)
+	}
+	if err := s.MarkShown("newer"); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(saved), now.Format(time.RFC3339)) {
+		t.Fatalf("missing saved timestamp: %s, %v", saved, err)
+	}
+	info, err := os.Stat(path)
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("state file must be 0600: %v, %v", info, err)
+	}
+	first := now
+	now = now.Add(time.Hour)
+	if err := s.MarkShown("newer"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Dismiss("newer"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Dismiss("older"); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := s.FirstShownAt("newer"); !ok || !got.Equal(first) {
+		t.Fatalf("first-shown was overwritten: %v", got)
+	}
+	if got, ok := s.FirstShownAt("older"); !ok || !got.Equal(now) {
+		t.Fatalf("dismissal did not set first-shown: %v", got)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(time.Hour)
+	if err := s.Dismiss("newer"); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || string(before) != string(after) {
+		t.Fatalf("repeat dismissal changed file: %v", err)
+	}
+	notices, _ = s.Snapshot()
+	if !notices[0].Dismissed || !notices[1].Dismissed {
+		t.Fatalf("dismissals missing: %v", notices)
+	}
+	if err := os.WriteFile(path, []byte(`{"schema":1,"posts":{"3.26":{"read_at":"2026-12-05T13:00:00Z"}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	notices, posts = s.Snapshot()
+	if notices[0].Dismissed || len(posts) != 1 || posts[0] != "3.26" {
+		t.Fatalf("ignored external edit: %v, %v", notices, posts)
+	}
+	if _, ok := s.FirstShownAt("newer"); ok {
+		t.Fatal("first-shown survived external replacement")
+	}
+	if err := os.WriteFile(path, []byte(`{"schema":1,"posts":{`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	notices, posts = s.Snapshot()
+	if notices[0].Dismissed || len(posts) != 0 {
+		t.Fatalf("corrupt state did not reset: %v, %v", notices, posts)
+	}
+}
+
+func TestPostMarksCappedAndIdempotent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "announcements.json")
+	s := NewStore(path, Registry())
+	now := time.Date(2026, 12, 5, 13, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	for minor := 0; minor <= maxPostMarks; minor++ {
+		now = now.Add(time.Second)
+		if err := s.MarkRead(fmt.Sprintf("3.%d", minor)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st, err := s.load()
+	if err != nil || len(st.Posts) != maxPostMarks {
+		t.Fatalf("got %d marks, err %v", len(st.Posts), err)
+	}
+	if _, ok := st.Posts["3.0"]; ok {
+		t.Fatal("oldest mark survived eviction")
+	}
+	last := fmt.Sprintf("3.%d", maxPostMarks)
+	if got := st.Posts[last].ReadAt; !got.Equal(now) {
+		t.Fatalf("last mark not saved: %v", got)
+	}
+	now = now.Add(time.Hour)
+	if err := s.MarkRead(last); err != nil {
+		t.Fatal(err)
+	}
+	after, err := s.load()
+	if err != nil || after.Posts[last] != st.Posts[last] {
+		t.Fatalf("repeat read changed the mark: %v", err)
+	}
+}
+
+func TestParsePostIDAndMinor(t *testing.T) {
+	for id, want := range map[string]string{
+		"3.26": "3.26", "3.26-b1": "3.26", "123.1234": "123.1234",
+		"1234.2": "", "3.12345": "", "3.26-": "", "3.26-A": "", "3.26.1": "",
+		"3.26-updatedupdateme": "3.26", "3.26-updatedupdateme12": "", "../3.26": "", "3.26\n": "",
+	} {
+		if got, ok := ParsePostID(id); got != want || ok != (want != "") {
+			t.Errorf("ParsePostID(%q) = %q, %v; want %q", id, got, ok, want)
+		}
+	}
+	for version, want := range map[string]string{"v3.26.2": "3.26", "3.26.0-rc.1+test": "3.26", "dev": "", "3.26.bad": ""} {
+		if got := MinorVersion(version); got != want {
+			t.Errorf("MinorVersion(%q) = %q; want %q", version, got, want)
+		}
+	}
+}

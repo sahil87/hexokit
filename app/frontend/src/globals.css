@@ -30,6 +30,10 @@
   --rk-status-bar-height: 24px;
 }
 
+.rk-app-stage:has(.rk-status-bar) > .rk-announcement-card {
+  bottom: calc(var(--rk-status-bar-height) + 12px);
+}
+
 /* Settings fills the stage but never the desktop status bar, wherever the
    route mounts it (inside Shell's statusbar row, or directly on Host). */
 .rk-app-stage:has(.rk-status-bar) > .rk-settings-overlay {

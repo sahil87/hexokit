@@ -1,0 +1,3 @@
+{"action":"enter","driver":"fab-draft","event":"stage-transition","stage":"intake","ts":"2026-12-05T12:26:42Z"}
+{"args":"Publishing side of the what's-new banners: the docs/whats-new posts folder, shared styles and three templates, post checks and the list generator, the GitHub Pages workflow for releases.hexokit.com, the release reminder and the draft preview (follows 261205-w11i-version-announcement-banners)","cmd":"fab-draft","event":"command","ts":"2026-12-05T12:26:42Z"}
+{"delta":"+4.3","event":"confidence","score":4.3,"trigger":"calc-score","ts":"2026-12-05T12:28:21Z"}

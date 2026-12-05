@@ -44,6 +44,7 @@ export type StateSocketMockOptions = {
    *  are the run-kit row (empty when run-kit is not matched). An empty
    *  `{tools:[],key:""}` is a cleared verdict (chip hides). */
   updateAvailable?: unknown;
+  announcements?: unknown;
   /** Optional server-order slot ({order:[...]}) delivered on hello. */
   serverOrder?: unknown;
   /** Optional board-order slot ({order:[...]}) delivered on hello. */
@@ -63,6 +64,11 @@ const liveSockets = new Set<{ send(text: string): void }>();
  *  `enabled`/`reachable` mid-test without a reload). */
 export function emitGui(payload: unknown): void {
   const frame = JSON.stringify({ op: "event", kind: "global", type: "gui", data: payload });
+  for (const ws of liveSockets) ws.send(frame);
+}
+
+export function emitAnnouncements(payload: unknown): void {
+  const frame = JSON.stringify({ op: "event", kind: "global", type: "announcements", data: payload });
   for (const ws of liveSockets) ws.send(frame);
 }
 
@@ -110,6 +116,7 @@ export async function mockStateSocket(page: Page, opts: StateSocketMockOptions =
           if (opts.boardOrder !== undefined) emitGlobal("board-order", opts.boardOrder);
           if (opts.version !== undefined) emitGlobal("version", opts.version);
           if (opts.updateAvailable !== undefined) emitGlobal("update-available", opts.updateAvailable);
+          if (opts.announcements !== undefined) emitGlobal("announcements", opts.announcements);
           if (opts.gui !== undefined) emitGlobal("gui", opts.gui);
           break;
         case "subscribe":

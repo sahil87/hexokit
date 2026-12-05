@@ -1,0 +1,176 @@
+package announce
+
+import (
+	"cmp"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+	"time"
+
+	"rk/internal/fsatomic"
+)
+
+const (
+	stateSchema  = 1
+	maxPostMarks = 64
+)
+
+var ErrUnknownNotice = errors.New("unknown announcement")
+var ErrInvalidPost = errors.New("invalid post ID")
+
+type noticeMark struct {
+	FirstShownAt *time.Time `json:"first_shown_at,omitempty"`
+	DismissedAt  *time.Time `json:"dismissed_at,omitempty"`
+}
+
+type postMark struct {
+	ReadAt time.Time `json:"read_at"`
+}
+
+type state struct {
+	Schema  int                   `json:"schema"`
+	Entries map[string]noticeMark `json:"entries"`
+	Posts   map[string]postMark   `json:"posts"`
+}
+
+type Notice struct {
+	Entry
+	Dismissed bool `json:"dismissed"`
+}
+
+type Store struct {
+	path    string
+	entries []Entry
+	now     func() time.Time
+	mu      sync.Mutex
+}
+
+func NewStore(path string, entries []Entry) *Store {
+	return &Store{path: path, entries: newestFirst(entries), now: time.Now}
+}
+
+func (s *Store) FirstShownAt(id string) (time.Time, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st, _ := s.load()
+	at := st.Entries[id].FirstShownAt
+	if at == nil {
+		return time.Time{}, false
+	}
+	return *at, true
+}
+
+// Snapshot returns every notice, newest release first, and the current read marks.
+func (s *Store) Snapshot() ([]Notice, []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st, _ := s.load()
+	notices := make([]Notice, 0, len(s.entries))
+	for _, entry := range s.entries {
+		entry.Links = append([]Link{}, entry.Links...)
+		notices = append(notices, Notice{Entry: entry, Dismissed: st.Entries[entry.ID].DismissedAt != nil})
+	}
+	return notices, newestPostMarks(st.Posts)
+}
+
+func (s *Store) MarkShown(id string) error { return s.markNotice(id, false) }
+
+func (s *Store) Dismiss(id string) error { return s.markNotice(id, true) }
+
+func (s *Store) markNotice(id string, dismiss bool) error {
+	if !ValidNoticeID(id) || !slices.ContainsFunc(s.entries, func(entry Entry) bool { return entry.ID == id }) {
+		return ErrUnknownNotice
+	}
+	return s.update(func(st *state, now time.Time) bool {
+		mark := st.Entries[id]
+		if mark.FirstShownAt != nil && (!dismiss || mark.DismissedAt != nil) {
+			return false
+		}
+		if mark.FirstShownAt == nil {
+			mark.FirstShownAt = &now
+		}
+		if dismiss && mark.DismissedAt == nil {
+			mark.DismissedAt = &now
+		}
+		st.Entries[id] = mark
+		return true
+	})
+}
+
+func (s *Store) MarkRead(id string) error {
+	if _, ok := ParsePostID(id); !ok {
+		return ErrInvalidPost
+	}
+	return s.update(func(st *state, now time.Time) bool {
+		if _, exists := st.Posts[id]; exists {
+			return false
+		}
+		st.Posts[id] = postMark{ReadAt: now}
+		return true
+	})
+}
+
+func newestPostMarks(posts map[string]postMark) []string {
+	ids := make([]string, 0, len(posts))
+	for id := range posts {
+		ids = append(ids, id)
+	}
+	slices.SortFunc(ids, func(a, b string) int {
+		if order := posts[b].ReadAt.Compare(posts[a].ReadAt); order != 0 {
+			return order
+		}
+		return cmp.Compare(a, b)
+	})
+	return ids
+}
+
+func (s *Store) load() (state, error) {
+	var st state
+	data, err := os.ReadFile(s.path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return st, err
+	}
+	if err != nil || json.Unmarshal(data, &st) != nil || st.Schema != stateSchema {
+		st = state{Schema: stateSchema}
+	}
+	if st.Entries == nil {
+		st.Entries = make(map[string]noticeMark)
+	}
+	if st.Posts == nil {
+		st.Posts = make(map[string]postMark)
+	}
+	if len(st.Posts) > maxPostMarks {
+		for _, id := range newestPostMarks(st.Posts)[maxPostMarks:] {
+			delete(st.Posts, id)
+		}
+	}
+	return st, nil
+}
+
+func (s *Store) update(change func(*state, time.Time) bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st, err := s.load()
+	if err != nil {
+		return err
+	}
+	if !change(&st, s.now().UTC()) {
+		return nil
+	}
+	if len(st.Posts) > maxPostMarks {
+		for _, id := range newestPostMarks(st.Posts)[maxPostMarks:] {
+			delete(st.Posts, id)
+		}
+	}
+	data, err := json.MarshalIndent(st, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(s.path), 0700); err != nil {
+		return err
+	}
+	return fsatomic.WriteFile(s.path, append(data, '\n'), 0600)
+}

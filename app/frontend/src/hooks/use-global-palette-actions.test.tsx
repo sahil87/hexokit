@@ -183,6 +183,7 @@ describe("useGlobalPaletteActions", () => {
       "help-topic-gui",
       "help-topic-merge-topologies",
       "help-topic-fkf",
+      "whats-new",
       "settings-open",
       "settings-appearance",
       "settings-agents",

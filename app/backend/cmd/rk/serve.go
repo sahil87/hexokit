@@ -19,6 +19,8 @@ import (
 	"time"
 
 	"rk/api"
+	"rk/internal/announce"
+	"rk/internal/apphome"
 	"rk/internal/config"
 	"rk/internal/cron"
 	"rk/internal/daemon"
@@ -357,6 +359,11 @@ To run run-kit as a background daemon, see 'run-kit daemon start' (and the rest 
 		// and the post-restart auto-reload. The checker suppresses itself for the
 		// "dev" sentinel / unparseable versions and is bound to the serve context.
 		apiServer.SetVersion(version, newBootID(), selfBrew, started, cfg.Port)
+		if path, err := apphome.AnnouncementsPath(); err != nil {
+			logger.Warn("announcements state path unavailable", "error", err)
+		} else {
+			apiServer.SetAnnouncements(announce.NewStore(path, announce.Registry()))
+		}
 		updateChecker := updatecheck.New(version, selfBrew)
 		updateChecker.OnQualify = apiServer.WireUpdateAvailableBroadcast()
 		updateChecker.Start(ctx)

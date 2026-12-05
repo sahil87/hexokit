@@ -7,11 +7,13 @@ type DialogProps = {
   onClose: () => void;
   children: React.ReactNode;
   /** `sm` (default) keeps the phone-card width; `sheet` centers at ≈520px
-   *  from `sm` up and bottom-docks below it. */
-  size?: "sm" | "sheet";
+   *  (`wide-sheet` at 720px) from `sm` up and bottom-docks below it. */
+  size?: "sm" | "sheet" | "wide-sheet";
+  headerEnd?: React.ReactNode;
+  onKeyDown?: React.KeyboardEventHandler<HTMLDivElement>;
 };
 
-export function Dialog({ title, onClose, children, size = "sm" }: DialogProps) {
+export function Dialog({ title, onClose, children, size = "sm", headerEnd, onKeyDown }: DialogProps) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
 
@@ -24,12 +26,12 @@ export function Dialog({ title, onClose, children, size = "sm" }: DialogProps) {
 
   // max-h + overflow-y keep tall dialogs scrollable inside short viewports
   // instead of clipping off-screen; the calc offset matches the p-4 gutter.
-  const sizing = size === "sheet"
-    ? "max-w-none sm:max-w-[520px] max-h-[calc(100vh-2rem)] overflow-y-auto rounded-b-none sm:rounded-b-lg"
+  const sheet = size !== "sm";
+  const maxWidth = size === "wide-sheet" ? "sm:max-w-[720px]" : "sm:max-w-[520px]";
+  const sizing = sheet
+    ? `max-w-none ${maxWidth} max-h-[calc(100vh-2rem)] overflow-y-auto rounded-b-none sm:rounded-b-lg`
     : "max-w-sm max-h-[calc(100vh-2rem)] overflow-y-auto";
-  // The sheet hugs the bottom edge below `sm` (no side/bottom gutter); every
-  // other size keeps the centered p-4 gutter.
-  const placement = size === "sheet" ? "items-end p-0 sm:items-center sm:p-4" : "items-center p-4";
+  const placement = sheet ? "items-end p-0 sm:items-center sm:p-4" : "items-center p-4";
 
   return (
     <div
@@ -44,8 +46,14 @@ export function Dialog({ title, onClose, children, size = "sm" }: DialogProps) {
         aria-labelledby={titleId}
         className={`relative bg-bg-primary border border-border rounded-lg p-3 w-full ${sizing} shadow-2xl text-[11px]`}
         onClick={(e) => e.stopPropagation()}
+        onKeyDown={onKeyDown}
       >
-        <h2 id={titleId} className="text-xs font-medium mb-2.5">{title}</h2>
+        {headerEnd ? (
+          <div className="mb-2 flex items-center gap-2">
+            <h2 id={titleId} className="text-sm font-semibold">{title}</h2>
+            {headerEnd}
+          </div>
+        ) : <h2 id={titleId} className="text-xs font-medium mb-2.5">{title}</h2>}
         {children}
       </div>
     </div>

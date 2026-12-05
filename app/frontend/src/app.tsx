@@ -1,3 +1,5 @@
+import { AnnouncementsProvider, useAnnouncements } from "@/contexts/announcements-context";
+import { AnnouncementPreview, useAnnouncementPreviewPlacement } from "@/components/announcement-preview";
 import { lazy, Suspense, useEffect, useRef, useMemo, useState, useCallback, useSyncExternalStore } from "react";
 import { useNavigate, useMatches, useSearch, useLocation, useRouter, Outlet } from "@tanstack/react-router";
 import {
@@ -410,7 +412,9 @@ export function AppLayout() {
     <SettingsDialogProvider onOpenRequest={dismissMobileNavigation}>
       <ServerDialogsProvider>
         <NewSheetProvider>
-          <AppLayoutContent />
+          <AnnouncementsProvider>
+            <AppLayoutContent />
+          </AnnouncementsProvider>
         </NewSheetProvider>
       </ServerDialogsProvider>
     </SettingsDialogProvider>
@@ -421,6 +425,8 @@ export function AppLayout() {
  *  (which consume the settings-dialog context) can be built above the
  *  `PaletteActionsProvider` they feed. */
 function AppLayoutContent() {
+  const { preview, readPreview, dismissPreview } = useAnnouncements();
+  const previewPlacement = useAnnouncementPreviewPlacement();
   useShellNotifications();
 
   // The GUI off-confirm (spec gui.md § The switch): ONE dialog mount at this
@@ -562,6 +568,9 @@ function AppLayoutContent() {
         )}
         {!hideTopBar && <RootTopBar />}
       </div>
+      {!popoutChromeless && preview && previewPlacement === "ticker" && (
+        <AnnouncementPreview item={preview} placement="ticker" onRead={readPreview} onDismiss={dismissPreview} />
+      )}
       <div className="rk-app-stage relative flex-1 min-h-0">
         <Suspense fallback={null}>
           <Outlet />
@@ -590,6 +599,9 @@ function AppLayoutContent() {
         <Suspense fallback={null}>
           <SettingsDialog />
         </Suspense>
+        {!popoutChromeless && preview && previewPlacement === "card" && (
+          <AnnouncementPreview item={preview} placement="card" onRead={readPreview} onDismiss={dismissPreview} />
+        )}
       </div>
     </div>
     {/* The ONE server create/kill dialog mount (260811-239r) — every route's

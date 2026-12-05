@@ -1,3 +1,4 @@
+import { useReportNativeGuest } from "@/lib/native-guest-presence";
 /**
  * The native web-frame engine — the web tile's content rendered by the
  * desktop shell's Chromium (`WebContentsView`) instead of an `<iframe>`.
@@ -452,6 +453,7 @@ export function WebFrameNative({
   // move → idle edge before re-showing.
   const wantVisible =
     active && !overlayOpen && rectNonZero && tileError === null && posture !== "move";
+  useReportNativeGuest(active && rectNonZero && tileError === null);
   wantVisibleRef.current = wantVisible;
   useEffect(() => {
     // Pre-create the guest does not exist yet — the post-create block sends

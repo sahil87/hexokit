@@ -1,0 +1,94 @@
+import type { Page } from "@playwright/test";
+import type { AnnouncementNotice, AnnouncementSlot } from "../../src/lib/announcements";
+import { emitAnnouncements, mockStateSocket } from "./_state-socket-mock";
+
+const BASE = "https://releases.hexokit.com/";
+export const newestTitle = "A smaller way to find the bigger changes";
+export const olderTitle = "The previous what's-new post";
+export const notice: AnnouncementNotice = {
+  id: "test-notice", kind: "must-see", since: "3.27.1",
+  title: "A notice about this host", body: "A change you should see.",
+  links: [{ label: "Host settings", href: "?settings=general" }],
+  dismissed: false,
+};
+const posts = [
+  { id: "3.28", title: "A future post", teaser: "Coming later", thumb: false },
+  { id: "3.27", title: newestTitle, teaser: "Browse the release highlights and catch up on older posts.", thumb: false },
+  { id: "3.26", title: olderTitle, teaser: "Older release highlights.", thumb: false },
+];
+
+export async function mockAnnouncements(
+  page: Page,
+  options: {
+    slot?: Partial<AnnouncementSlot>;
+    failList?: boolean;
+    injectSlot?: (slot: AnnouncementSlot) => Promise<(slot: AnnouncementSlot) => void | Promise<void>>;
+  } = {},
+) {
+  let slot: AnnouncementSlot = {
+    minor: "3.27", whats_new: true, entries: [], posts_read: [], ...options.slot,
+  };
+  let listRequests = 0;
+  const mutations: string[] = [];
+  let broadcast: (next: AnnouncementSlot) => void | Promise<void> = emitAnnouncements;
+  if (options.injectSlot) broadcast = await options.injectSlot(slot);
+  else await mockStateSocket(page, { announcements: slot });
+
+  // Every request to the release origin is either served here or aborted.
+  await page.route(`${BASE}**`, async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/index.json") {
+      listRequests++;
+      await route.fulfill({
+        status: options.failList ? 503 : 200,
+        headers: { "access-control-allow-origin": "*" },
+        json: { schema: 1, generated_at: "2026-12-05T12:00:00Z", posts },
+      });
+      return;
+    }
+    const post = posts.find(({ id }) => path === `/${id}/`);
+    if (!post) {
+      await route.abort();
+      return;
+    }
+    await route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><meta charset="utf-8"><style>
+        body { margin: 0; padding: 24px; font: 16px system-ui; color: var(--fg); background: var(--bg) }
+        h1 { max-width: 24ch; margin-top: 12px; font-size: clamp(24px, 6vw, 38px); }
+        small { color: var(--accent); font: 12px monospace }
+        button { color: inherit; border: 1px solid var(--line); background: transparent; padding: 8px; border-radius: 4px }
+      </style>
+      <small>HEXOKIT ${post.id}</small><h1>${post.title.replaceAll("&", "&amp;").replaceAll("<", "&lt;")}</h1>
+      <p>${post.teaser}</p><button>Focus post</button>
+      <script>
+        const theme = new URLSearchParams(location.hash.slice(1));
+        for (const name of ["bg", "fg", "line", "accent"]) {
+          const hex = theme.get(name);
+          if (/^[0-9a-f]{6}$/.test(hex)) document.documentElement.style.setProperty("--" + name, "#" + hex);
+        }
+        addEventListener("keydown", (event) => {
+          if (["Escape", "ArrowLeft", "ArrowRight"].includes(event.key)) {
+            parent.postMessage({source:"hexokit-whats-new", type:"key", key:event.key}, "*");
+          }
+        });
+      </script>`,
+    });
+  });
+
+  const updateSlot = (patch: Partial<AnnouncementSlot>) => {
+    slot = { ...slot, ...patch };
+    return broadcast(slot);
+  };
+  await page.route("**/api/announcements/**", async (route) => {
+    const path = new URL(route.request().url()).pathname.slice("/api/announcements/".length);
+    mutations.push(path);
+    await route.fulfill({ json: { status: "ok" } });
+    const match = /^posts\/([^/]+)\/read$/.exec(path);
+    if (match?.[1]) await updateSlot({ posts_read: [...slot.posts_read, match[1]] });
+    if (path.endsWith("/dismiss")) {
+      await updateSlot({ entries: slot.entries.map((entry) => path === `${entry.id}/dismiss` ? { ...entry, dismissed: true } : entry) });
+    }
+  });
+  return { mutations, requests: () => listRequests, updateSlot };
+}
