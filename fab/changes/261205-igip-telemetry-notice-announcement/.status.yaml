@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-05T17:10:11Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T18:18:18Z"}
     review: {started_at: "2026-12-05T18:18:18Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T18:28:43Z"}
     hydrate: {started_at: "2026-12-05T18:28:43Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T18:33:15Z"}
-    ship: {started_at: "2026-12-05T18:33:15Z", driver: fab-fff, iterations: 1}
-prs: []
+    ship: {started_at: "2026-12-05T18:33:15Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T18:35:44Z"}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1287
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 719
-    deleted: 131
-    net: 588
+    added: 751
+    deleted: 146
+    net: 605
     excluding:
         added: 290
         deleted: 9
@@ -49,9 +50,9 @@ true_impact:
         added: 181
         deleted: 1
         net: 180
-    computed_at: "2026-12-05T18:33:15Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-05T18:35:44Z"
+    computed_at_stage: ship
 summary: Add the telemetry notice, use its on-disk first-shown mark for the 24-hour sending gate, and seed its dismissal in automated test rigs.
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-05T18:33:15Z
+last_updated: 2026-12-05T18:35:44Z
