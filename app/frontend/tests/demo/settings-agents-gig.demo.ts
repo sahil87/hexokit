@@ -40,7 +40,7 @@ test.describe("settings-agents-gig demo", () => {
    * 3. Pick effort `high` on the review row; `beat()`.
    * 4. Change Extends and show the refusal naming review effort.
    * 5. Set fast CLI to kimi and show how the effort cell renders.
-   * 6. Click Rename; assert the form names the bindings; rename to
+   * 6. Open Rename in the editor header; check the bindings and save
    *    `late-shift`; `beat()`.
    * 7. Open `scratch`, click Delete; assert the confirm names the bindings;
    *    confirm; assert `scratch` is gone; `beat()`.
@@ -117,12 +117,12 @@ test.describe("settings-agents-gig demo", () => {
     await beat(page, 1_500);
 
     await editor.getByRole("button", { name: "Rename" }).click();
-    const form = page.getByTestId("preset-name-form");
+    const form = (before ? page : editor).getByTestId("preset-name-form");
     await expect(form).toContainText("workspace default");
     await expect(form).toContainText("group dev");
     await beat(page, 1_500);
-    await page.getByLabel("Preset name").fill("late-shift");
-    await page.keyboard.press("Enter");
+    await form.getByLabel("Preset name").fill("late-shift");
+    await form.getByRole("button", { name: before ? "Rename" : "Save", exact: true }).click();
     await expect(editor).toContainText("Editing late-shift");
     await beat(page, 1_500);
 

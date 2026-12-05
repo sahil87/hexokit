@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { useLayoutEffect } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import {
   createMemoryHistory,
@@ -12,15 +13,24 @@ import { SettingsDialogProvider, useSettingsDialog } from "./settings-dialog-con
 import { getQuakeMachineState, setQuakeMachineState } from "@/lib/quake-terminal";
 import { agentPresetAddress, SETTINGS_PLACES, validateAppLayoutSearch } from "@/lib/settings-address";
 
+const cancelArrival = vi.fn();
+
 function Probe() {
-  const { isOpen, activeTab, serializedAddress, openSettings, closeSettings, setActiveTab } = useSettingsDialog();
+  const { isOpen, activeTab, serializedAddress, arrival, quietAddress, cancelArrivalRef, openSettings, closeSettings, setActiveTab } = useSettingsDialog();
+  useLayoutEffect(() => {
+    cancelArrivalRef.current = cancelArrival;
+    return () => { cancelArrivalRef.current = null; };
+  }, [cancelArrivalRef]);
   return (
     <div>
       <span data-testid="state">{isOpen ? "open" : "closed"}</span>
       <span data-testid="tab">{activeTab}</span>
       <span data-testid="address">{serializedAddress}</span>
+      <span data-testid="arrival">{arrival}</span>
+      <span data-testid="quiet-address">{quietAddress.current}</span>
       <button onClick={() => openSettings()}>open</button>
       <button onClick={() => openSettings(agentPresetAddress("one"))}>open-named</button>
+      <button onClick={() => openSettings(agentPresetAddress("one"), { quiet: true })}>select-named</button>
       <button onClick={() => setActiveTab(SETTINGS_PLACES.shortcuts.tab)}>tab-shortcuts</button>
       <button onClick={closeSettings}>close</button>
     </div>
@@ -53,10 +63,59 @@ function click(name: string) {
 
 afterEach(() => {
   cleanup();
+  cancelArrival.mockClear();
   setQuakeMachineState("rest");
 });
 
 describe("SettingsDialogContext URL adapter", () => {
+  it("cancels the showing address's arrival without changing the location or arrival counter", async () => {
+    const { history, router } = await renderAt("/?settings=agents/preset/one");
+    const location = router.state.location;
+    expect(cancelArrival).not.toHaveBeenCalled();
+
+    click("select-named");
+    expect(cancelArrival).toHaveBeenCalledOnce();
+    expect(router.state.location).toBe(location);
+    expect(history.length).toBe(1);
+    expect(screen.getByTestId("arrival")).toHaveTextContent("0");
+  });
+
+  it("replaces quietly and only reruns the arrival for an explicit re-request", async () => {
+    const { history, router } = await renderAt("/?settings=agents/preset/two");
+    click("select-named");
+    await waitFor(() => expect(screen.getByTestId("address")).toHaveTextContent("agents/preset/one"));
+    expect(history.length).toBe(1);
+    expect(screen.getByTestId("arrival")).toHaveTextContent("0");
+    expect(screen.getByTestId("quiet-address")).toHaveTextContent("agents/preset/one");
+
+    const location = router.state.location;
+    click("select-named");
+    expect(router.state.location).toBe(location);
+    expect(screen.getByTestId("arrival")).toHaveTextContent("0");
+
+    click("open-named");
+    expect(screen.getByTestId("arrival")).toHaveTextContent("1");
+    expect(screen.getByTestId("quiet-address")).toBeEmptyDOMElement();
+  });
+
+  it("opens normally if closed and forgets a quiet selection on Back and Forward", async () => {
+    const { history } = await renderAt();
+    click("select-named");
+    await waitFor(() => expect(screen.getByTestId("state")).toHaveTextContent("open"));
+    expect(screen.getByTestId("quiet-address")).toBeEmptyDOMElement();
+    expect(history.length).toBe(2);
+
+    act(() => history.replace("/?settings=agents/preset/two"));
+    await waitFor(() => expect(screen.getByTestId("address")).toHaveTextContent("agents/preset/two"));
+    click("select-named");
+    await waitFor(() => expect(screen.getByTestId("quiet-address")).toHaveTextContent("agents/preset/one"));
+    act(() => history.back());
+    await waitFor(() => expect(screen.getByTestId("state")).toHaveTextContent("closed"));
+    act(() => history.forward());
+    await waitFor(() => expect(screen.getByTestId("address")).toHaveTextContent("agents/preset/one"));
+    expect(screen.getByTestId("quiet-address")).toBeEmptyDOMElement();
+  });
+
   it("pushes on open, replaces in-place updates, and preserves unrelated search on Back", async () => {
     const { history, router } = await renderAt("/?view=web");
     expect(screen.getByTestId("state")).toHaveTextContent("closed");

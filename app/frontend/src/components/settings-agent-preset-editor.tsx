@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ApiError,
   showGigPreset,
@@ -42,6 +42,15 @@ const APPLIES_NOTE = "A change applies to the next stage dispatched in every tab
 const EXTENDS_NONE_LABEL = "(none)";
 const SOURCE_SHIPPED = "shipped";
 const SOURCE_REPO = "repo";
+
+type HeaderForm = {
+  action: "rename" | "duplicate";
+  render: (details: {
+    sourceBadge: React.ReactNode;
+    sourceDescription: string | undefined;
+    restoreTriggerFocus: () => void;
+  }) => React.ReactNode;
+};
 
 function useDefinition(name: string, initialDefinition: GigPresetDefinition | undefined) {
   const [needsRead] = useState(initialDefinition === undefined);
@@ -159,6 +168,7 @@ export function PresetEditor({
   onRename,
   onDuplicate,
   onDelete,
+  headerForm,
   confirm,
 }: {
   preset: GigPresetRow;
@@ -175,16 +185,31 @@ export function PresetEditor({
   onRename: () => void;
   onDuplicate: () => void;
   onDelete: () => void;
+  headerForm?: HeaderForm;
   /** The delete confirm, shown at the top of the pane while open. */
   confirm?: React.ReactNode;
 }) {
   const { definition, setDefinition, error: showError } = useDefinition(preset.name, initialDefinition);
+  const renameRef = useRef<HTMLButtonElement>(null);
+  const duplicateRef = useRef<HTMLButtonElement>(null);
+  const returnTo = useRef<HeaderForm["action"] | null>(null);
+  const formOpen = headerForm !== undefined;
   const readOnly = definition ? isReadOnlyPreset(definition) : false;
   const [writing, setWriting] = useState(false);
   const writeInFlight = useRef(false);
   const [refusal, setRefusal] = useState<{ field: string; message: string }>();
   const errorAt = (field: string) => refusal?.field === field ? refusal.message : "";
   const locked = !definition || readOnly || writing;
+  useLayoutEffect(() => {
+    if (formOpen || !returnTo.current) return;
+    const trigger = returnTo.current === "rename" ? renameRef.current : duplicateRef.current;
+    // A palette action can enter and leave Rename before its trigger is enabled.
+    if (document.activeElement !== document.body) returnTo.current = null;
+    else if (trigger && !trigger.disabled) {
+      returnTo.current = null;
+      trigger.focus({ preventScroll: true });
+    }
+  }, [formOpen, locked]);
   const body = useMemo(() => (definition ? presetBody(definition) : {}), [definition]);
   // Two edits built from the same whole-preset body can overwrite one another.
   const guardedWrite = async (next: GigPresetBody, sendingField: string) => {
@@ -205,31 +230,40 @@ export function PresetEditor({
     }
   };
   const source = definition?.source;
+  const sourceBadge = definition && (
+    <span className="px-1 py-px border border-border rounded text-[9px] uppercase tracking-wide text-text-secondary">
+      {readOnly ? `${definition.source} · read-only` : "yours"}
+    </span>
+  );
   const readOnlyNote = source === SOURCE_SHIPPED ? SHIPPED_NOTE : source === SOURCE_REPO ? REPO_NOTE : READ_ONLY_NOTE;
   // Wait for editability before the arrival handler picks the first focusable control.
-  const arrivalAnchor = anchor && (definition || showError) ? settingsAnchorPath(anchor) : undefined;
+  const arrivalAnchor = !formOpen && anchor && (definition || showError) ? settingsAnchorPath(anchor) : undefined;
   return (
     <div data-testid="preset-editor" data-settings-anchor={arrivalAnchor} className="border border-border rounded min-w-0">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 px-2.5 py-2 bg-bg-card border-b border-border">
-        <span className="text-xs text-text-primary">
-          Editing <b>{preset.name}</b>
-        </span>
-        {definition && (
-          <span className="px-1 py-px border border-border rounded text-[9px] uppercase tracking-wide text-text-secondary">
-            {readOnly ? `${definition.source} · read-only` : "yours"}
-          </span>
+        {headerForm ? headerForm.render({
+          sourceBadge,
+          sourceDescription: definition ? definition.description : preset.description,
+          restoreTriggerFocus: () => { returnTo.current = headerForm.action; },
+        }) : (
+          <>
+            <span className="text-xs text-text-primary">
+              Editing <b>{preset.name}</b>
+            </span>
+            {sourceBadge}
+            <span className="ml-auto flex flex-wrap gap-1.5">
+              <button ref={renameRef} type="button" disabled={locked} onClick={onRename} className={smallButtonClass}>
+                Rename
+              </button>
+              <button ref={duplicateRef} type="button" onClick={onDuplicate} className={smallButtonClass}>
+                Duplicate
+              </button>
+              <button type="button" disabled={locked} onClick={onDelete} className={dangerButtonClass}>
+                Delete
+              </button>
+            </span>
+          </>
         )}
-        <span className="ml-auto flex flex-wrap gap-1.5">
-          <button type="button" disabled={locked} onClick={onRename} className={smallButtonClass}>
-            Rename
-          </button>
-          <button type="button" onClick={onDuplicate} className={smallButtonClass}>
-            Duplicate
-          </button>
-          <button type="button" disabled={locked} onClick={onDelete} className={dangerButtonClass}>
-            Delete
-          </button>
-        </span>
       </div>
       <div className="px-2.5 py-2 flex flex-col gap-1">
         {confirm}

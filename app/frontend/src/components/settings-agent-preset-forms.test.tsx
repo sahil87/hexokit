@@ -16,7 +16,7 @@ function SettingsWithForm({ palette, showForm = true }: { palette: boolean; show
       )}
       <div role="dialog" aria-modal="true" aria-label="Settings">
         {showForm && (
-          <NameForm title="New preset" verb="Create" initialName="" askDescription takenNames={[]} onSubmit={noop} onCancel={() => {}} />
+          <NameForm title="Editing" headerLabel="Rename night-shift" verb="Save" initialName="night-shift" takenNames={[]} onSubmit={noop} onCancel={() => {}} />
         )}
       </div>
     </div>
@@ -27,6 +27,7 @@ describe("NameForm initial focus", () => {
   it("focuses its name field when mounted inside the focused layer", () => {
     render(<SettingsWithForm palette={false} />);
     expect(screen.getByLabelText("Preset name")).toHaveFocus();
+    expect(screen.getByRole("group", { name: "Rename night-shift" })).toHaveAttribute("data-focus-owner");
   });
 
   it("leaves focus in a higher modal (the command palette) that owns it when the form mounts", () => {

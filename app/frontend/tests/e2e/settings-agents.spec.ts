@@ -406,9 +406,10 @@ test.describe("Settings dialog — Agents tab", () => {
      *    night-shift` tagged `yours`.
      * 3. Set the review CLI to codex; assert the put carries the description
      *    and review {cli: codex}.
-     * 4. Click Duplicate and press Enter on the prefilled `night-shift-copy`;
-     *    assert the duplicate request and that the copy keeps the review CLI.
-     * 5. Click Rename, type `late-shift`, press Enter; assert the rename
+     * 4. Open Duplicate in the editor header, check its prefilled name and
+     *    submit with Create copy; assert the request, the copy's review CLI
+     *    and the arrival focus on its Rename button.
+     * 5. Open Rename in the header and save `late-shift`; assert the rename
      *    request and the list.
      * 6. Click Delete, confirm; assert the delete request, that `late-shift`
      *    is gone and the first preset is open.
@@ -436,18 +437,22 @@ test.describe("Settings dialog — Agents tab", () => {
       });
 
       await editor(page).getByRole("button", { name: "Duplicate" }).click();
-      await expect(page.getByLabel("Preset name")).toHaveValue("night-shift-copy");
-      await page.keyboard.press("Enter");
+      const duplicate = editor(page).getByRole("group", { name: "Duplicate night-shift" });
+      await expect(duplicate.getByRole("textbox", { name: "Preset name" })).toHaveValue("night-shift-copy");
+      await expect(duplicate.getByRole("textbox", { name: "Preset description" })).toHaveCount(0);
+      await duplicate.getByRole("button", { name: "Create copy" }).click();
       await expect(editor(page)).toContainText("Editing night-shift-copy");
       await expect(editor(page).getByLabel("review CLI")).toHaveValue("codex");
+      await expect(editor(page).getByRole("button", { name: "Rename" })).toBeFocused();
       expect(gig.ops.at(-1)).toEqual({
         path: "presets/duplicate",
         body: { from: "night-shift", to: "night-shift-copy", description: "Overnight runs" },
       });
 
       await editor(page).getByRole("button", { name: "Rename" }).click();
-      await page.getByLabel("Preset name").fill("late-shift");
-      await page.keyboard.press("Enter");
+      const rename = editor(page).getByRole("group", { name: "Rename night-shift-copy" });
+      await rename.getByRole("textbox", { name: "Preset name" }).fill("late-shift");
+      await rename.getByRole("button", { name: "Save" }).click();
       await expect(editor(page)).toContainText("Editing late-shift");
       expect(gig.ops.at(-1)).toEqual({ path: "presets/rename", body: { from: "night-shift-copy", to: "late-shift" } });
       await expect(page.getByRole("listbox", { name: "Presets" }).getByRole("option")).toHaveCount(6);
@@ -459,7 +464,218 @@ test.describe("Settings dialog — Agents tab", () => {
       await expect(option(page, "late-shift")).toHaveCount(0);
       await expect(editor(page)).toContainText("Editing claude");
     });
+
+    /**
+     * Proves: selecting a preset in place preserves the scrolled panel and
+     * leaves focus in the list, even with a form or confirmation open.
+     *
+     * Steps:
+     * 1. Enable motion and open the deep link to `mine`. Verify the arrival
+     *    flashes, wait for it to clear, then open the Rename form.
+     * 2. Scroll the list into view and select `claude-codex`. Check the URL,
+     *    editor, row focus, scroll position and absence of an arrival flash.
+     * 3. Move to `claude-kimi` with ArrowDown without selecting it, then use
+     *    Space and Enter to select the focused rows.
+     * 4. Open Delete for `mine` and pick another row. Check that the confirm
+     *    closes, focus stays on the row and nothing was written.
+     */
+    test(`selects presets in place in a scrolled panel (${viewport.name})`, async ({ page }) => {
+      const gig = await stubGig(page, { userPresets: { mine: MINE } });
+      await stubFabConfig(page);
+      await page.setViewportSize(viewport.size);
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await page.goto("/?settings=agents/preset/mine");
+      const panel = page.getByRole("tabpanel", { name: "Agents" });
+      const list = page.getByRole("listbox", { name: "Presets" });
+      const flash = panel.locator(".rk-settings-anchor-flash");
+
+      await expect(editor(page)).toHaveClass(/rk-settings-anchor-flash/);
+      await expect(flash).toHaveCount(0);
+      await editor(page).getByRole("button", { name: "Rename" }).click();
+      await expect(editor(page).getByRole("group", { name: "Rename mine" })).toBeVisible();
+      await list.evaluate((node) => node.scrollIntoView({ block: "start" }));
+      const scrollTop = await panel.evaluate((node) => node.scrollTop);
+      expect(scrollTop).toBeGreaterThan(0);
+      await panel.evaluate((node) => {
+        const watchFlash = new MutationObserver(() => {
+          if (node.querySelector(".rk-settings-anchor-flash")) node.setAttribute("data-selection-flashed", "true");
+        });
+        watchFlash.observe(node, { attributes: true, attributeFilter: ["class"], childList: true, subtree: true });
+      });
+
+      const selected = option(page, "claude-codex");
+      await selected.click();
+      await expect.poll(() => settingsParam(page)).toBe("agents/preset/claude-codex");
+      await expect(editor(page)).toContainText("Editing claude-codex");
+      await expect(editor(page)).toContainText("shipped · read-only");
+      await expect(nameForm(page)).toHaveCount(0);
+      await expect(selected).toBeFocused();
+      expect(await panel.getAttribute("data-selection-flashed")).toBeNull();
+      expect(await panel.evaluate((node) => node.scrollTop)).toBe(scrollTop);
+
+      const next = option(page, "claude-kimi");
+      await page.keyboard.press("ArrowDown");
+      await expect(next).toBeFocused();
+      await expect(selected).toHaveAttribute("aria-selected", "true");
+      await page.keyboard.press("Space");
+      await expect(next).toHaveAttribute("aria-selected", "true");
+      await page.keyboard.press("ArrowUp");
+      await page.keyboard.press("Enter");
+      await expect(selected).toHaveAttribute("aria-selected", "true");
+
+      await option(page, "mine").click();
+      await editor(page).getByRole("button", { name: "Delete" }).click();
+      const confirm = editor(page).getByRole("alertdialog", { name: "Delete preset" });
+      await expect(confirm).toBeVisible();
+      await next.click();
+      await expect(confirm).toHaveCount(0);
+      await expect(next).toBeFocused();
+      expect(gig.ops).toEqual([]);
+    });
   }
+
+  /**
+   * Proves: on a phone, choosing a visible row while a deep-link arrival is
+   * moving the panel stops that scroll at the position shown at the click.
+   *
+   * Steps:
+   * 1. Enable motion at 375px, hold the definition and open the `mine` link.
+   * 2. Release the definition. While the panel is scrolling and the `claude`
+   *    row is visible, click it and capture the panel's offset at that frame.
+   * 3. Check the new URL, editor and row focus. After the animation window,
+   *    verify the offset is still the captured value and there is no flash.
+   */
+  test("quiet selection stops a previous arrival mid-scroll on a phone", async ({ page }) => {
+    await stubGig(page, { userPresets: { mine: MINE } });
+    await stubFabConfig(page);
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    const read = gate();
+    await page.route(/\/api\/gig\/presets\/show\?name=mine$/, async (route) => {
+      await read.promise;
+      await route.fallback();
+    });
+
+    await page.goto("/?settings=agents/preset/mine");
+    const row = option(page, "claude");
+    const panel = page.getByRole("tabpanel", { name: "Agents" });
+    await expect(row).toBeVisible();
+    const atClick = row.evaluate((button) => {
+      const panel = button.closest<HTMLElement>('[role="tabpanel"]');
+      if (!(button instanceof HTMLButtonElement) || !panel) throw new Error("Preset row is outside the panel");
+      // A locator click would wait for the moving row to become stable.
+      return new Promise<number>((resolve, reject) => {
+        const deadline = performance.now() + 3_000;
+        let previous = panel.scrollTop;
+        const clickWhileMoving = () => {
+          const top = panel.scrollTop;
+          const row = button.getBoundingClientRect();
+          const viewport = panel.getBoundingClientRect();
+          if (top > previous && row.top >= viewport.top && row.bottom <= viewport.bottom &&
+              panel.querySelector(".rk-settings-anchor-flash")) {
+            button.click();
+            resolve(top);
+          } else if (performance.now() >= deadline) {
+            reject(new Error("No visible list row during the smooth arrival"));
+          } else {
+            previous = top;
+            requestAnimationFrame(clickWhileMoving);
+          }
+        };
+        requestAnimationFrame(clickWhileMoving);
+      });
+    });
+    read.resolve();
+    const scrollTop = await atClick;
+    expect(scrollTop).toBeGreaterThan(0);
+    await expect.poll(() => settingsParam(page)).toBe("agents/preset/claude");
+    await expect(editor(page)).toContainText("Editing claude");
+    await expect(row).toBeFocused();
+    await expect(panel.locator(".rk-settings-anchor-flash")).toHaveCount(0);
+    await page.waitForTimeout(700);
+    expect(await panel.evaluate((node) => node.scrollTop)).toBe(scrollTop);
+  });
+
+  /**
+   * Proves: reselecting the row a deep link already names keeps row focus
+   * when the delayed definition publishes its editor anchor.
+   *
+   * Steps:
+   * 1. With motion enabled, open the `mine` link while holding the definition.
+   * 2. Click the selected `mine` row and verify the URL and row focus.
+   * 3. Release the definition and check Rename is enabled, row focus remains,
+   *    and the editor does not flash.
+   */
+  test("reselecting the showing preset cancels its pending arrival", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await stubGig(page, { userPresets: { mine: MINE } });
+    await stubFabConfig(page);
+    const read = gate();
+    await page.route(/\/api\/gig\/presets\/show\?name=mine$/, async (route) => {
+      await read.promise;
+      await route.fallback();
+    });
+
+    await page.goto("/?settings=agents/preset/mine");
+    const row = option(page, "mine");
+    const rename = editor(page).getByRole("button", { name: "Rename" });
+    try {
+      await expect(rename).toBeDisabled();
+      await expect(row).toHaveAttribute("aria-selected", "true");
+      await row.click();
+      await expect(row).toBeFocused();
+      expect(settingsParam(page)).toBe("agents/preset/mine");
+    } finally {
+      read.resolve();
+    }
+    await expect(rename).toBeEnabled();
+    await expect(row).toBeFocused();
+    await expect(editor(page)).not.toHaveClass(/rk-settings-anchor-flash/);
+  });
+
+  /**
+   * Proves: reselecting the source row during a Rename write still opens the
+   * renamed preset as a full arrival when the response succeeds.
+   *
+   * Steps:
+   * 1. Open `mine` and submit `renamed` with the write response held.
+   * 2. Reselect `mine` and confirm the form closes while its row keeps focus.
+   * 3. Release the response and check the new address, selected row, and
+   *    arrival focus on the renamed editor's Rename button.
+   */
+  test("reselecting the source during Rename preserves the completion arrival", async ({ page }) => {
+    const gig = await stubGig(page, { userPresets: { mine: MINE } });
+    await stubFabConfig(page);
+    const write = gate();
+    const renameURL = "**/api/gig/presets/rename";
+    await page.route(renameURL, async (route) => {
+      await write.promise;
+      await route.fallback();
+    });
+
+    await page.goto("/?settings=agents/preset/mine");
+    const rename = editor(page).getByRole("button", { name: "Rename" });
+    await rename.click();
+    await nameForm(page).getByLabel("Preset name").fill("renamed");
+    try {
+      await Promise.all([
+        page.waitForRequest(renameURL),
+        nameForm(page).getByRole("button", { name: "Save" }).click(),
+      ]);
+      const row = option(page, "mine");
+      await expect(row).toHaveAttribute("aria-selected", "true");
+      await row.click();
+      await expect(nameForm(page)).toHaveCount(0);
+      await expect(row).toBeFocused();
+    } finally {
+      write.resolve();
+    }
+    await expect.poll(() => settingsParam(page)).toBe("agents/preset/renamed");
+    await expect(option(page, "renamed")).toHaveAttribute("aria-selected", "true");
+    await expect(editor(page)).toContainText("Editing renamed");
+    await expect(rename).toBeFocused();
+    expect(gig.ops).toEqual([{ path: "presets/rename", body: { from: "mine", to: "renamed" } }]);
+  });
 
   /**
    * Proves: a shipped preset renders read-only with only Duplicate enabled,
@@ -470,8 +686,8 @@ test.describe("Settings dialog — Agents tab", () => {
    * 1. Stub gig; open the Agents tab; open `claude-codex`.
    * 2. Assert the read-only tag and note, the disabled description, Extends
    *    and role controls, and disabled Rename / Delete.
-   * 3. Click Duplicate, press Enter on the prefilled name; assert the
-   *    duplicate request carries the shipped description.
+   * 3. Open Duplicate in the header and press Enter on the prefilled name;
+   *    assert the duplicate request carries the shipped description.
    * 4. Assert the copy is `yours`, its description is editable, Extends reads
    *    claude and its worker CLI reads codex.
    */
@@ -492,7 +708,7 @@ test.describe("Settings dialog — Agents tab", () => {
     await expect(editor(page).getByRole("button", { name: "Delete" })).toBeDisabled();
 
     await editor(page).getByRole("button", { name: "Duplicate" }).click();
-    await expect(page.getByLabel("Preset name")).toHaveValue("claude-codex-copy");
+    await expect(editor(page).getByRole("group", { name: "Duplicate claude-codex" }).getByLabel("Preset name")).toHaveValue("claude-codex-copy");
     await page.keyboard.press("Enter");
     await expect(editor(page)).toContainText("Editing claude-codex-copy");
     expect(gig.ops[0]).toEqual({
@@ -558,8 +774,9 @@ test.describe("Settings dialog — Agents tab", () => {
    *    route and select `mine`.
    * 2. Assert the usage note reads the machine default, workspace default,
    *    group dev and tab main.
-   * 3. Click Rename; assert the form's note names the same four bindings and
-   *    says they follow the new name; submit `mine-2`.
+   * 3. Open Rename in the editor header; check the note names the bindings
+   *    and says they follow the new name. Escape, verify focus returns to
+   *    Rename, then reopen it and submit `mine-2`.
    * 4. Assert the rename request, the editor on `mine-2` and the machine
    *    default select following it.
    */
@@ -574,9 +791,15 @@ test.describe("Settings dialog — Agents tab", () => {
     const usage = page.getByTestId("preset-usage-note");
     for (const binding of bindings) await expect(usage).toContainText(binding);
 
-    await editor(page).getByRole("button", { name: "Rename" }).click();
-    for (const binding of bindings) await expect(nameForm(page)).toContainText(binding);
-    await expect(nameForm(page)).toContainText("follow the new name");
+    const renameButton = editor(page).getByRole("button", { name: "Rename" });
+    const renameForm = editor(page).getByRole("group", { name: "Rename mine" });
+    await renameButton.click();
+    for (const binding of bindings) await expect(renameForm).toContainText(binding);
+    await expect(renameForm).toContainText("follow the new name");
+    await page.keyboard.press("Escape");
+    await expect(renameForm).toHaveCount(0);
+    await expect(renameButton).toBeFocused();
+    await renameButton.click();
     await page.getByLabel("Preset name").fill("mine-2");
     await page.keyboard.press("Enter");
     await expect(editor(page)).toContainText("Editing mine-2");
@@ -780,8 +1003,10 @@ test.describe("Settings dialog — Agents tab", () => {
    * 2. Assert the dialog is on Agents and the name input is focused.
    * 3. Close the dialog; run `Settings: Rename agent preset…`.
    * 4. Assert the sub-step lists `night-shift` but no shipped preset; pick it.
-   * 5. Release the Agents load and let deferred arrival work run. Assert the
-   *    Rename input keeps focus and nothing was written.
+   * 5. Release the Agents load while still holding the preset definition.
+   *    Check that the header form is in view and its name input owns focus.
+   * 6. Release the definition and verify focus stays on the input and
+   *    nothing was written.
    */
   test("palette entries open the New form and a preset's Rename form", async ({ page }) => {
     const gig = await stubGig(page, { userPresets: { "night-shift": { description: "Overnight runs" } } });
@@ -799,8 +1024,13 @@ test.describe("Settings dialog — Agents tab", () => {
     await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
 
     const fabGate = gate();
+    const definitionGate = gate();
     await page.route("**/api/fab-config", async (route) => {
       await fabGate.promise;
+      await route.fallback();
+    });
+    await page.route("**/api/gig/presets/show?*", async (route) => {
+      await definitionGate.promise;
       await route.fallback();
     });
     palette = await openPalette(page);
@@ -815,10 +1045,18 @@ test.describe("Settings dialog — Agents tab", () => {
     } finally {
       fabGate.resolve();
     }
-    await expect(page.getByText("Rename night-shift to")).toBeVisible({ timeout: 10_000 });
-    await expect(editor(page)).toContainText("Editing night-shift");
-    await page.clock.runFor(100);
-    await expect(nameForm(page).getByRole("textbox", { name: "Preset name" })).toBeFocused();
+    const form = editor(page).getByRole("group", { name: "Rename night-shift" });
+    const input = form.getByRole("textbox", { name: "Preset name" });
+    try {
+      await expect(input).toHaveValue("night-shift");
+      await page.clock.runFor(100);
+      await expect(form).toBeInViewport();
+      await expect(input).toBeFocused();
+    } finally {
+      definitionGate.resolve();
+    }
+    await expect(form.getByText("yours")).toBeVisible();
+    await expect(input).toBeFocused();
     expect(gig.ops).toEqual([]);
   });
 

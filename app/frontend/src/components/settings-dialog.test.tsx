@@ -526,6 +526,27 @@ describe("SettingsDialog", () => {
     await waitFor(() => expect(getFabConfig).toHaveBeenCalledTimes(2));
   });
 
+  it("preserves the panel scroll on a quiet address change, then resets on an arrival at the missing target", async () => {
+    const missing = { tab: "agents", section: "not-present" } as const;
+    function Links() {
+      const { openSettings } = useSettingsDialog();
+      return (
+        <>
+          <button onClick={() => openSettings(missing, { quiet: true })}>Select quietly</button>
+          <button onClick={() => openSettings(missing)}>Open target</button>
+        </>
+      );
+    }
+    renderDialog(makeInstanceName(), "agents", <Links />);
+    await screen.findByTestId("gig-not-installed");
+    const panel = screen.getByRole("tabpanel");
+    panel.scrollTop = 50;
+    fireEvent.click(screen.getByRole("button", { name: "Select quietly" }));
+    expect(panel.scrollTop).toBe(50);
+    fireEvent.click(screen.getByRole("button", { name: "Open target" }));
+    expect(panel.scrollTop).toBe(0);
+  });
+
   it("a deep-linked open lands on the requested tab", () => {
     renderDialog(makeInstanceName(), "shortcuts");
     expect(screen.getByRole("tab", { name: "Shortcuts" })).toHaveAttribute("aria-selected", "true");

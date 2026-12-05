@@ -10,7 +10,8 @@ import {
   type GigPresetWrite,
   type ServerInfo,
 } from "@/api/client";
-import { SETTINGS_PLACES, AGENT_PRESET_SELECT_ID, type SettingsAddress, type SettingsAddressInput } from "@/lib/settings-address";
+import { SETTINGS_PLACES, AGENT_PRESET_SELECT_ID, type SettingsAddress } from "@/lib/settings-address";
+import type { OpenSettings } from "@/contexts/settings-dialog-context";
 import { invalidateMachineAgentPresets } from "@/lib/agent-presets";
 import { controlClass } from "@/components/control";
 import { INPUT_FOCUS } from "@/components/controls";
@@ -475,7 +476,7 @@ export function SettingsAgentsPanel({
   servers?: readonly ServerInfo[];
   sessionsByServer?: ReadonlyMap<string, readonly ProjectSession[]>;
   address: SettingsAddress;
-  onOpenAddress: (input: SettingsAddressInput) => void;
+  onOpenAddress: OpenSettings;
 }) {
   const [gig, setGig] = useState<GigState>({ status: "loading" });
   const [fab, setFab] = useState<FabState>({ status: "loading" });
@@ -612,7 +613,7 @@ function GigSections({
   warnings: string[];
   context: Context;
   address: SettingsAddress;
-  onOpenAddress: (input: SettingsAddressInput) => void;
+  onOpenAddress: OpenSettings;
 }) {
   if (gig.status === "error") {
     return (

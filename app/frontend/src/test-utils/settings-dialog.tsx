@@ -1,10 +1,9 @@
-import { useState, type ReactNode } from "react";
-import { SettingsDialogContext } from "@/contexts/settings-dialog-context";
+import { useMemo, useRef, useState, type ReactNode } from "react";
+import { SettingsDialogContext, type OpenSettings } from "@/contexts/settings-dialog-context";
 import {
   parseSettingsAddress,
   serializeSettingsAddress,
   SETTINGS_PLACES,
-  type SettingsAddressInput,
 } from "@/lib/settings-address";
 
 export function TestSettingsDialogProvider({ children, onSearchChange }: {
@@ -13,14 +12,24 @@ export function TestSettingsDialogProvider({ children, onSearchChange }: {
 }) {
   const [settings, setSettings] = useState<string>();
   const [arrival, setArrival] = useState(0);
-  const address = parseSettingsAddress(settings);
+  const address = useMemo(() => parseSettingsAddress(settings), [settings]);
+  const quietAddress = useRef<string>(undefined);
+  const cancelArrivalRef = useRef<(() => void) | null>(null);
   const update = (next: string | undefined) => {
     setSettings(next);
     onSearchChange?.(next === undefined ? {} : { settings: next });
   };
-  const openSettings = (input?: SettingsAddressInput) => {
-    if (input === undefined && settings !== undefined) return;
+  const openSettings: OpenSettings = (input, options) => {
     const next = serializeSettingsAddress(input ?? SETTINGS_PLACES.general);
+    if (settings !== undefined && options?.quiet) {
+      if (input === undefined) return;
+      quietAddress.current = next;
+      cancelArrivalRef.current?.();
+      if (next !== settings) update(next);
+      return;
+    }
+    quietAddress.current = undefined;
+    if (input === undefined && settings !== undefined) return;
     // Like production, re-requesting the place already showing is an arrival,
     // not a navigation; `onSearchChange` still reports every requested place.
     if (next === settings) {
@@ -35,9 +44,14 @@ export function TestSettingsDialogProvider({ children, onSearchChange }: {
       address,
       serializedAddress: serializeSettingsAddress(address),
       arrival,
+      quietAddress,
+      cancelArrivalRef,
       openSettings,
-      closeSettings: () => update(undefined),
-      setActiveTab: openSettings,
+      closeSettings: () => {
+        quietAddress.current = undefined;
+        update(undefined);
+      },
+      setActiveTab: (tab) => openSettings(tab),
     }}>
       {children}
     </SettingsDialogContext.Provider>
