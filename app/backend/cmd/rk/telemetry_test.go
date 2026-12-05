@@ -173,12 +173,17 @@ func TestTelemetryCLIVerbsAndJSON(t *testing.T) {
 	}
 }
 
-func TestTelemetryCLIDisableKeepsRetirement(t *testing.T) {
+func TestTelemetryCLIDisableKeepsRetirementWithoutListingStateDir(t *testing.T) {
 	path := isolateTelemetryCLI(t)
 	seedTelemetryCLI(t, path, "2.14.0")
 	if err := os.Chmod(path, 0644); err != nil {
 		t.Fatal(err)
 	}
+	dir := filepath.Dir(path)
+	if err := os.Chmod(dir, 0300); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0700) })
 	cmd := newTelemetryCmd()
 	cmd.SetOut(&bytes.Buffer{})
 	cmd.SetArgs([]string{"disable"})

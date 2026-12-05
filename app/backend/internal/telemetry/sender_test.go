@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -537,7 +538,7 @@ func TestTelemetryObservedOptOutRetriesFailedDelete(t *testing.T) {
 	next := testNow.Add(2 * debounce)
 	s.step(context.Background(), next)
 	status, err := ReadStatus(s.cfg, next)
-	if err != nil || status.Enabled || status.Reason != "disabled in settings and local telemetry state could not be removed" {
+	if err != nil || status.Enabled || !strings.HasPrefix(status.Reason, "telemetry state cannot be updated (access ") {
 		t.Fatalf("status after failed cleanup = %+v, %v", status, err)
 	}
 
@@ -568,14 +569,122 @@ func TestTelemetryObservedOptOutRetriesFailedTempCleanup(t *testing.T) {
 	s := senderAt("")
 	s.step(context.Background(), testNow)
 	status, err := ReadStatus(s.cfg, testNow)
-	if err != nil || status.Enabled || status.Reason != "disabled in settings and local telemetry state could not be removed" {
+	if err != nil || status.Enabled || !strings.HasPrefix(status.Reason, "telemetry state cannot be updated (access ") {
 		t.Fatalf("status after failed temp cleanup = %+v, %v", status, err)
 	}
 
+	setEnabled(t, true)
 	restore()
+	status, err = ReadStatus(s.cfg, testNow)
+	if err != nil || status.Enabled || status.Reason != "local telemetry temporary files are still on disk" {
+		t.Fatalf("status after re-enabling with a leftover temp file = %+v, %v", status, err)
+	}
+
 	s.step(context.Background(), testNow.Add(tickPeriod))
 	if _, err := os.Stat(temp); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("next trigger left a telemetry temp file: %v", err)
+	}
+}
+
+func TestTelemetrySendsAndOptsOutWithoutListingStateDir(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can list a directory without read permission")
+	}
+	path := isolateTelemetry(t)
+	dir := filepath.Dir(path)
+	if err := os.Chmod(dir, 0300); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0700) })
+	url, calls := testCollector(t, http.StatusNoContent)
+	s := senderAt(url)
+	before, err := ReadStatus(s.cfg, testNow)
+	if err != nil || !before.Enabled || before.Reason != "" || before.InstallID != "" {
+		t.Errorf("status before sending = %+v, %v", before, err)
+	}
+	if _, err := os.Stat(stateLockPath(path)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("status created a sidecar before sending: %v", err)
+	}
+	s.recorder.connect(testNow, chrome)
+	s.sendAtTestTime(testNow)
+	ping := takePing(t, calls)
+	after, err := ReadStatus(s.cfg, testNow.Add(debounce))
+	if err != nil || !after.Enabled || after.Reason != "" || after.InstallID != ping.InstallID ||
+		after.SentDay != testNow.Format(time.DateOnly) || !reflect.DeepEqual(after.SentClients, ping.Clients) {
+		t.Fatalf("status after 204 = %+v, %v", after, err)
+	}
+
+	setEnabled(t, false)
+	if err := s.OptOut(); err != nil {
+		t.Fatalf("opt-out with an unlistable state directory: %v", err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("opt-out left canonical state on disk: %v", err)
+	}
+	next := testNow.Add(2 * debounce)
+	status, err := ReadStatus(s.cfg, next)
+	if err != nil || status.Enabled || status.Reason != "disabled in settings" ||
+		status.InstallID != "" || status.SentDay != "" || len(status.SentClients) != 0 {
+		t.Fatalf("status after opt-out = %+v, %v", status, err)
+	}
+
+	setEnabled(t, true)
+	status, err = ReadStatus(s.cfg, next)
+	if err != nil || !status.Enabled || status.Reason != "" || status.InstallID != "" {
+		t.Fatalf("status after re-enable = %+v, %v", status, err)
+	}
+	s.sendAtTestTime(next)
+	if renewed := takePing(t, calls); renewed.InstallID == ping.InstallID {
+		t.Fatal("re-enabled sender reused the old install ID")
+	}
+}
+
+func TestTelemetryStatusReportsReadOnlyLockAfterOptOut(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can open a read-only lock file for writing")
+	}
+	path := isolateTelemetry(t)
+	url, calls := testCollector(t, http.StatusNoContent)
+	s := senderAt(url)
+	s.recorder.connect(testNow, chrome)
+	s.sendAtTestTime(testNow)
+	old := takePing(t, calls)
+
+	lock := stateLockPath(path)
+	if err := os.Chmod(lock, 0400); err != nil {
+		t.Fatal(err)
+	}
+	setEnabled(t, false)
+	if err := s.OptOut(); !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("opt-out with a read-only lock returned %v", err)
+	}
+	for _, enabled := range []bool{false, true} {
+		setEnabled(t, enabled)
+		next := testNow.Add(2 * debounce)
+		s.step(context.Background(), next)
+		status, err := ReadStatus(s.cfg, next)
+		if err != nil || status.Enabled || !strings.HasPrefix(status.Reason, "telemetry state cannot be updated (open telemetry.json.lock:") || status.InstallID != old.InstallID {
+			t.Errorf("status with preference %t and cleanup pending = %+v, %v", enabled, status, err)
+		}
+	}
+	requireNoPing(t, calls)
+	if err := os.Chmod(lock, 0600); err != nil {
+		t.Fatal(err)
+	}
+	s.sendAtTestTime(testNow.Add(3 * debounce))
+	if ping := takePing(t, calls); ping.InstallID == old.InstallID {
+		t.Fatal("sender reused the old install ID after cleanup")
+	}
+}
+
+func TestTelemetryStatusReportsUnreadableStateFile(t *testing.T) {
+	path := isolateTelemetry(t)
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	status, err := ReadStatus(senderAt("").cfg, testNow)
+	if err != nil || status.Enabled || !strings.HasPrefix(status.Reason, "telemetry state cannot be updated (read telemetry.json:") {
+		t.Fatalf("status with an unreadable state file = %+v, %v", status, err)
 	}
 }
 
@@ -897,23 +1006,61 @@ func TestTelemetryCLIDisableWaitsForRetirementWrite(t *testing.T) {
 	}
 }
 
-func TestTelemetryOptOutKeepsPreferredRetirement(t *testing.T) {
-	for _, tc := range []struct{ name, stored, observed, running, want string }{
-		{"higher minor", "2.9.0", "2.10.0", "2.11.0", "2.10.0"},
-		{"higher patch", "2.14.12", "2.14.9", "2.15.0", "2.14.12"},
-		{"running observed", "2.15.0", "2.14.0", "2.14.0", "2.14.0"},
-		{"running stored", "2.14.0", "2.15.0", "2.14.0", "2.14.0"},
+func TestTelemetryOptOutKeepsHighestRetirement(t *testing.T) {
+	for _, tc := range []struct{ name, stored, observed, want string }{
+		{"higher major", "9.2.0", "10.1.0", "10.1.0"},
+		{"higher minor", "2.9.0", "2.10.0", "2.10.0"},
+		{"higher patch on disk", "2.14.12", "2.14.9", "2.14.12"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := isolateTelemetry(t)
 			if err := writeState(path, state{Schema: schemaVersion, InstallID: newInstallID(), RetiredVersion: tc.stored}); err != nil {
 				t.Fatal(err)
 			}
-			if err := forgetState(path, tc.observed, tc.running); err != nil {
+			if err := forgetState(path, tc.observed); err != nil {
 				t.Fatal(err)
 			}
 			assertRetiredOnly(t, path, tc.want)
 		})
+	}
+}
+
+func TestTelemetryOptOutKeepsNewerSendersRetirement(t *testing.T) {
+	path := isolateTelemetry(t)
+	url, calls := testCollector(t, http.StatusGone)
+	older := senderAt(url)
+	newer := senderAt(url)
+	newer.cfg.Version = "v2.15.0"
+	older.recorder.connect(testNow, chrome)
+	older.sendAtTestTime(testNow)
+	if ping := takePing(t, calls); ping.Version != "2.14.0" {
+		t.Fatalf("first sender posted as %s", ping.Version)
+	}
+	newer.recorder.connect(testNow, safari)
+	newer.sendAtTestTime(testNow)
+	if ping := takePing(t, calls); ping.Version != "2.15.0" {
+		t.Fatalf("second sender posted as %s", ping.Version)
+	}
+
+	setEnabled(t, false)
+	if err := Forget(); err != nil {
+		t.Fatal(err)
+	}
+	assertRetiredOnly(t, path, "2.15.0")
+	next := testNow.Add(2 * debounce)
+	older.step(context.Background(), next)
+	assertRetiredOnly(t, path, "2.15.0")
+
+	setEnabled(t, true)
+	for _, cfg := range []Config{newer.cfg, older.cfg} {
+		status, err := ReadStatus(cfg, next)
+		if err != nil || status.Enabled || status.Reason != "the collector asked this version to stop" {
+			t.Errorf("status for version %s with a 2.15.0 retirement = %+v, %v", cfg.Version, status, err)
+		}
+		restarted := New(cfg)
+		restarted.recorder.connect(next, safari)
+		restarted.sendAtTestTime(next)
+		requireNoPing(t, calls)
 	}
 }
 

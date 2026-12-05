@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"rk/internal/fsatomic"
 )
 
@@ -76,8 +78,14 @@ func saveAt(path string, s Settings) error {
 	case !errors.Is(err, os.ErrNotExist):
 		return err
 	}
-	if info != nil && !info.Mode().IsRegular() {
-		return fmt.Errorf("settings path %s is not a regular file", path)
+	if info != nil {
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("settings path %s is not a regular file", path)
+		}
+		// Rename checks the directory's permissions rather than the file's.
+		if err := unix.Faccessat(unix.AT_FDCWD, path, unix.W_OK, unix.AT_EACCESS); err != nil {
+			return &os.PathError{Op: "access", Path: path, Err: err}
+		}
 	}
 	if err := fsatomic.WriteFile(path, []byte(serialize(s)), mode); err != nil {
 		return err

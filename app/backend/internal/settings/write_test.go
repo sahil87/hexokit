@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -117,6 +118,41 @@ func TestUpdatePreservesConfigSymlink(t *testing.T) {
 	}
 	if got := Load(); got.TelemetryEnabled || got.InstanceName != name {
 		t.Fatalf("linked settings = %+v", got)
+	}
+}
+
+func TestUpdateRejectsReadOnlyConfig(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can write to a read-only file")
+	}
+	for _, kind := range []string{"regular file", "symlink target"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Setenv(ConfigDirEnv, t.TempDir())
+			path, err := configPath()
+			if err != nil {
+				t.Fatal(err)
+			}
+			target := path
+			if kind == "symlink target" {
+				target = filepath.Join(t.TempDir(), "managed.yaml")
+				if err := os.Symlink(target, path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			const before = "telemetry.enabled: false\n"
+			if err := os.WriteFile(target, []byte(before), 0444); err != nil {
+				t.Fatal(err)
+			}
+			if err := Update(func(s *Settings) (bool, error) {
+				s.TelemetryEnabled = true
+				return true, nil
+			}); !errors.Is(err, os.ErrPermission) {
+				t.Errorf("update returned %v, want a permission error", err)
+			}
+			if data, err := os.ReadFile(path); err != nil || string(data) != before {
+				t.Fatalf("read-only config changed to %q: %v", data, err)
+			}
+		})
 	}
 }
 

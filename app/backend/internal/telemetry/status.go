@@ -1,6 +1,8 @@
 package telemetry
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +14,7 @@ import (
 	"rk/internal/clientkind"
 	"rk/internal/fsatomic"
 	"rk/internal/settings"
+	"rk/internal/updatecheck"
 )
 
 // NoticeGate reports when the telemetry notice was first shown to any client.
@@ -33,8 +36,13 @@ func (cfg Config) releaseVersion() string {
 	return strings.TrimPrefix(cfg.Version, "v")
 }
 
+func (cfg Config) retiredBy(retiredVersion string) bool {
+	version := cfg.releaseVersion()
+	return retiredVersion != "" && versionPattern.MatchString(version) && !updatecheck.AnyIncrease(retiredVersion, version)
+}
+
 func (cfg Config) offReason(enabled bool, now time.Time, retiredVersion string) string {
-	if retiredVersion != "" && retiredVersion == cfg.releaseVersion() {
+	if cfg.retiredBy(retiredVersion) {
 		return "the collector asked this version to stop"
 	}
 	if !enabled {
@@ -72,33 +80,31 @@ func ReadStatus(cfg Config, now time.Time) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	stored, err := readState(path)
-	if err != nil {
-		return Status{}, err
+	stored, present, stateErr := readStateFile(path)
+	if stateErr == nil {
+		stateErr = checkStateUpdate(path)
 	}
 	enabled, preferenceErr := settings.LoadTelemetryPreference()
-	reason := "settings could not be read"
-	if preferenceErr == nil {
-		reason = cfg.offReason(enabled, now, stored.RetiredVersion)
-		_, statErr := os.Lstat(path)
-		cleanupNeeded := !enabled && statErr == nil && !stored.retirementOnly()
-		if !enabled && !cleanupNeeded {
-			temps, err := fsatomic.TempFiles(path)
-			if err != nil {
-				return Status{}, err
-			}
-			cleanupNeeded = len(temps) > 0
+	var reason string
+	switch {
+	case stateErr != nil:
+		var pathErr *os.PathError
+		if errors.As(stateErr, &pathErr) {
+			reason = fmt.Sprintf("telemetry state cannot be updated (%s %s: %v)", pathErr.Op, filepath.Base(pathErr.Path), pathErr.Err)
+		} else {
+			reason = fmt.Sprintf("telemetry state cannot be updated (%v)", stateErr)
 		}
-		if cleanupNeeded || (statErr == nil && reason == "") {
-			unwritable := unix.Access(filepath.Dir(path), unix.W_OK|unix.X_OK) != nil
-			switch {
-			case cleanupNeeded && unwritable:
-				reason = "disabled in settings and local telemetry state could not be removed"
-			case cleanupNeeded:
-				reason = "disabled in settings and local telemetry state is still on disk"
-			case reason == "" && unwritable:
-				reason = "local telemetry state is not writable"
-			}
+	case preferenceErr != nil:
+		reason = "settings could not be read"
+	default:
+		reason = cfg.offReason(enabled, now, stored.RetiredVersion)
+		// A directory listing can reveal temp files, but sending needs only search and write access.
+		temps, _ := fsatomic.TempFiles(path)
+		switch {
+		case !enabled && (len(temps) > 0 || (present && !stored.retirementOnly())):
+			reason = "disabled in settings and local telemetry state is still on disk"
+		case len(temps) > 0:
+			reason = "local telemetry temporary files are still on disk"
 		}
 	}
 	clients := stored.SentClients
@@ -109,4 +115,25 @@ func ReadStatus(cfg Config, now time.Time) (Status, error) {
 		Enabled: reason == "", Reason: reason, InstallID: stored.InstallID,
 		SentDay: stored.SentDay, SentClients: clients,
 	}, nil
+}
+
+func checkStateUpdate(path string) error {
+	// The sender creates a missing state directory when it first reserves a ping.
+	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
+		err := unix.Faccessat(unix.AT_FDCWD, dir, unix.W_OK|unix.X_OK, unix.AT_EACCESS)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, os.ErrNotExist) || dir == filepath.Dir(dir) {
+			return &os.PathError{Op: "access", Path: dir, Err: err}
+		}
+	}
+	lock, err := os.OpenFile(stateLockPath(path), os.O_RDWR, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil // A future writer can create the sidecar in the state directory.
+	}
+	if err != nil {
+		return err
+	}
+	return lock.Close()
 }

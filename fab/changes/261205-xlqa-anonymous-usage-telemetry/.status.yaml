@@ -7,15 +7,15 @@ issues: []
 progress:
     intake: done
     apply: done
-    review: active
-    hydrate: pending
+    review: done
+    hydrate: active
     ship: pending
     review-pr: pending
 plan:
     generated: true
     task_count: 8
     acceptance_count: 22
-    acceptance_completed: 17
+    acceptance_completed: 22
 confidence:
     certain: 12
     confident: 7
@@ -30,24 +30,25 @@ confidence:
         disambiguation: 80.5
 stage_metrics:
     intake: {started_at: "2026-12-05T06:06:34Z", driver: fab-draft, iterations: 1, completed_at: "2026-12-05T07:35:15Z"}
-    apply: {started_at: "2026-12-05T11:42:46Z", driver: fab-continue, iterations: 9, completed_at: "2026-12-05T11:49:32Z"}
-    review: {started_at: "2026-12-05T11:49:32Z", driver: fab-continue, iterations: 9}
+    apply: {started_at: "2026-12-05T12:16:30Z", driver: fab-fff, iterations: 12, completed_at: "2026-12-05T12:20:25Z"}
+    review: {started_at: "2026-12-05T12:20:25Z", driver: fab-fff, iterations: 12, completed_at: "2026-12-05T12:22:47Z"}
+    hydrate: {started_at: "2026-12-05T12:22:47Z", driver: fab-fff, iterations: 1}
 prs: []
 true_impact:
-    added: 3683
-    deleted: 168
-    net: 3515
+    added: 4132
+    deleted: 169
+    net: 3963
     excluding:
-        added: 3379
-        deleted: 158
-        net: 3221
+        added: 3796
+        deleted: 159
+        net: 3637
     tests:
-        added: 1706
+        added: 1990
         deleted: 12
-        net: 1694
-    computed_at: "2026-12-05T11:49:32Z"
+        net: 1978
+    computed_at: "2026-12-05T12:20:25Z"
     computed_at_stage: apply
 change_type_source: explicit
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-05T11:49:32Z
+last_updated: 2026-12-05T12:22:47Z

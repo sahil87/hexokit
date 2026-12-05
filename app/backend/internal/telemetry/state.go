@@ -30,16 +30,21 @@ type state struct {
 }
 
 func readState(path string) (state, error) {
+	stored, _, err := readStateFile(path)
+	return stored, err
+}
+
+func readStateFile(path string) (state, bool, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return state{}, nil
+		return state{}, false, nil
 	}
 	if err != nil {
-		return state{}, err
+		return state{}, false, err
 	}
 	var stored state
 	if err := json.Unmarshal(data, &stored); err != nil || !stored.valid() {
-		return state{}, nil
+		return state{}, true, nil
 	}
 	if stored.AttemptDay == "" && stored.SentDay != "" {
 		// Older files used the same day for the attempt budget and history.
@@ -49,7 +54,7 @@ func readState(path string) (state, error) {
 			stored.SentDay = ""
 		}
 	}
-	return stored, nil
+	return stored, true, nil
 }
 
 func (s state) retirementOnly() bool {
@@ -98,8 +103,10 @@ func writeState(path string, s state) error {
 	return fsatomic.WriteFile(path, append(data, '\n'), 0600)
 }
 
+func stateLockPath(path string) string { return path + ".lock" }
+
 func lockState(path string) (func(), error) {
-	return fsatomic.AcquireLock(path+".lock", stateLockWait, stateLockPoll)
+	return fsatomic.AcquireLock(stateLockPath(path), stateLockWait, stateLockPoll)
 }
 
 // Forget clears identity and history after the CLI saves an opt-out.
@@ -108,10 +115,10 @@ func Forget() error {
 	if err != nil {
 		return err
 	}
-	return forgetState(path, "", "")
+	return forgetState(path, "")
 }
 
-func forgetState(path, retiredVersion, runningVersion string) error {
+func forgetState(path, retiredVersion string) error {
 	release, err := lockState(path)
 	if errors.Is(err, os.ErrNotExist) && retiredVersion == "" {
 		return nil
@@ -121,10 +128,9 @@ func forgetState(path, retiredVersion, runningVersion string) error {
 	}
 	defer release()
 
-	temps, err := fsatomic.TempFiles(path)
-	if err != nil {
-		return err
-	}
+	// A directory with write and search permissions can support canonical cleanup
+	// even when it cannot be listed for the temp-file sweep.
+	temps, _ := fsatomic.TempFiles(path)
 	for _, temp := range temps {
 		if err := os.Remove(temp); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
@@ -134,7 +140,7 @@ func forgetState(path, retiredVersion, runningVersion string) error {
 	if err != nil {
 		return err
 	}
-	retiredVersion = preferredRetirement(stored.RetiredVersion, retiredVersion, runningVersion)
+	retiredVersion = newestRetirement(stored.RetiredVersion, retiredVersion)
 	if retiredVersion != "" {
 		if stored.retirementOnly() && stored.RetiredVersion == retiredVersion {
 			return nil
@@ -148,17 +154,9 @@ func forgetState(path, retiredVersion, runningVersion string) error {
 	return err
 }
 
-func preferredRetirement(stored, observed, runningVersion string) string {
-	switch {
-	case observed == "":
-		return stored
-	case stored == "" || observed == runningVersion:
+func newestRetirement(stored, observed string) string {
+	if observed != "" && (stored == "" || updatecheck.AnyIncrease(stored, observed)) {
 		return observed
-	case stored == runningVersion:
-		return stored
-	case updatecheck.AnyIncrease(stored, observed):
-		return observed
-	default:
-		return stored
 	}
+	return stored
 }

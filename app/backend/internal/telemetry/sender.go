@@ -72,7 +72,7 @@ func (s *Sender) OptOut() error {
 	if err != nil {
 		return err
 	}
-	return forgetState(path, "", s.cfg.releaseVersion())
+	return forgetState(path, "")
 }
 
 // Run processes connections, UTC rollover and retries in one sender goroutine.
@@ -169,7 +169,7 @@ func (s *Sender) cleanUp(path string) bool {
 	}
 	s.sendAt = time.Time{}
 	s.retry = retryTrigger{}
-	if err := forgetState(path, s.retiredVersion, s.cfg.releaseVersion()); err != nil {
+	if err := forgetState(path, s.retiredVersion); err != nil {
 		slog.Debug("telemetry: forget install state", "error", err)
 	} else {
 		s.cleanupPending = false
@@ -208,7 +208,7 @@ func (s *Sender) attempt(ctx context.Context, now time.Time, path string, today 
 		return err
 	}
 	current, err := readState(path)
-	if err != nil || current.InstallID != ping.InstallID {
+	if err != nil || current.InstallID != ping.InstallID || s.cfg.retiredBy(current.RetiredVersion) {
 		return err
 	}
 	code, err := s.post(ctx, ping)
@@ -324,7 +324,7 @@ func (s *Sender) writeResponse(path string, response collectorResponse) error {
 	if response.code == http.StatusGone {
 		// A concurrent opt-out may have erased the reservation. Persist the
 		// retirement from the response without restoring the deleted ID.
-		retired := preferredRetirement(current.RetiredVersion, response.ping.Version, s.cfg.releaseVersion())
+		retired := newestRetirement(current.RetiredVersion, response.ping.Version)
 		if current.RetiredVersion == retired {
 			return nil
 		}
