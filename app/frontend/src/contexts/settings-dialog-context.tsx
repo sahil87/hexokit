@@ -26,6 +26,7 @@ export type SettingsDialogState = {
    *  anchor resolver re-runs (focus + scroll) without a history entry. */
   arrival: number;
   quietAddress: { readonly current: string | undefined };
+  cancelArrivalRef: React.RefObject<(() => void) | null>;
   openSettings: OpenSettings;
   closeSettings: () => void;
   setActiveTab: (tab: SettingsTab) => void;
@@ -46,6 +47,7 @@ export function SettingsDialogProvider({ children, onOpenRequest }: {
   const presetName = isOpen ? agentPresetName(address) : undefined;
   const [arrival, setArrival] = useState(0);
   const quietAddress = useRef<string>(undefined);
+  const cancelArrivalRef = useRef<(() => void) | null>(null);
 
   useLayoutEffect(() => history.subscribe(({ action, location }) => {
     if (quietAddress.current === undefined) return;
@@ -89,9 +91,10 @@ export function SettingsDialogProvider({ children, onOpenRequest }: {
   const openSettings = useCallback<OpenSettings>((input, options) => {
     const next = serializeSettingsAddress(input ?? SETTINGS_PLACES.general);
     if (isOpen && options?.quiet) {
-      if (input === undefined || next === serializedAddress) return;
+      if (input === undefined) return;
       quietAddress.current = next;
-      updateSearch(next, true);
+      cancelArrivalRef.current?.();
+      if (next !== serializedAddress) updateSearch(next, true);
       return;
     }
     quietAddress.current = undefined;
@@ -114,6 +117,7 @@ export function SettingsDialogProvider({ children, onOpenRequest }: {
     serializedAddress,
     arrival,
     quietAddress,
+    cancelArrivalRef,
     openSettings,
     closeSettings,
     setActiveTab,
@@ -129,6 +133,7 @@ const INERT_SETTINGS_DIALOG: SettingsDialogState = {
   serializedAddress: serializeSettingsAddress(SETTINGS_PLACES.general),
   arrival: 0,
   quietAddress: { current: undefined },
+  cancelArrivalRef: { current: null },
   openSettings: () => {},
   closeSettings: () => {},
   setActiveTab: () => {},

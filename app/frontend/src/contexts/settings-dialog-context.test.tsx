@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { useLayoutEffect } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import {
   createMemoryHistory,
@@ -12,8 +13,14 @@ import { SettingsDialogProvider, useSettingsDialog } from "./settings-dialog-con
 import { getQuakeMachineState, setQuakeMachineState } from "@/lib/quake-terminal";
 import { agentPresetAddress, SETTINGS_PLACES, validateAppLayoutSearch } from "@/lib/settings-address";
 
+const cancelArrival = vi.fn();
+
 function Probe() {
-  const { isOpen, activeTab, serializedAddress, arrival, quietAddress, openSettings, closeSettings, setActiveTab } = useSettingsDialog();
+  const { isOpen, activeTab, serializedAddress, arrival, quietAddress, cancelArrivalRef, openSettings, closeSettings, setActiveTab } = useSettingsDialog();
+  useLayoutEffect(() => {
+    cancelArrivalRef.current = cancelArrival;
+    return () => { cancelArrivalRef.current = null; };
+  }, [cancelArrivalRef]);
   return (
     <div>
       <span data-testid="state">{isOpen ? "open" : "closed"}</span>
@@ -56,10 +63,23 @@ function click(name: string) {
 
 afterEach(() => {
   cleanup();
+  cancelArrival.mockClear();
   setQuakeMachineState("rest");
 });
 
 describe("SettingsDialogContext URL adapter", () => {
+  it("cancels the showing address's arrival without changing the location or arrival counter", async () => {
+    const { history, router } = await renderAt("/?settings=agents/preset/one");
+    const location = router.state.location;
+    expect(cancelArrival).not.toHaveBeenCalled();
+
+    click("select-named");
+    expect(cancelArrival).toHaveBeenCalledOnce();
+    expect(router.state.location).toBe(location);
+    expect(history.length).toBe(1);
+    expect(screen.getByTestId("arrival")).toHaveTextContent("0");
+  });
+
   it("replaces quietly and only reruns the arrival for an explicit re-request", async () => {
     const { history, router } = await renderAt("/?settings=agents/preset/two");
     click("select-named");

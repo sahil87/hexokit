@@ -165,10 +165,10 @@ A demo spec under `tests/demo/` MUST show (1) selecting several presets with the
 
 ### Phase 2: Core Implementation
 
-- [x] T002 Add the `quiet` option and the in-memory quiet record to `openSettings` in `src/contexts/settings-dialog-context.tsx` (`SettingsDialogState`, provider, `INERT_SETTINGS_DIALOG`); expose the record so the resolver can read it without it being an effect dependency; mirror the option in `src/test-utils/settings-dialog.tsx` <!-- R1 -->
-- [x] T003 Honor the quiet record in `src/hooks/use-settings-anchor.ts` and pass it from `src/components/settings-dialog.tsx` (the `useSettingsAnchor(address, overlayRef, arrival)` call) <!-- R2 -->
+- [x] T002 Add the `quiet` option and the in-memory quiet record to `openSettings` in `src/contexts/settings-dialog-context.tsx` (`SettingsDialogState`, provider, `INERT_SETTINGS_DIALOG`); expose the record so the resolver can read it without it being an effect dependency; mirror the option in `src/test-utils/settings-dialog.tsx` <!-- R1 --> <!-- rework: a quiet request for the place already showing must cancel a pending arrival there without changing the URL or bumping arrival (A-013) -->
+- [x] T003 Honor the quiet record in `src/hooks/use-settings-anchor.ts` and pass it from `src/components/settings-dialog.tsx` (the `useSettingsAnchor(address, overlayRef, arrival)` call) <!-- R2 --> <!-- rework: a quiet selection must cancel the previous arrival's in-flight smooth scroll and its pending-target observer (A-004, A-013) -->
 - [x] T004 Replace the unconditional `panel.scrollTop = 0` in `src/hooks/use-settings-anchor.ts` with the R3 rule (tab-top request, tab change/open, or target absent at arrival) <!-- R3 -->
-- [x] T005 Widen the `onOpenAddress` prop type through `src/components/settings-agents-panel.tsx` and `src/components/settings-agent-presets.tsx`; give `PresetList` its own selection handler in `settings-agent-presets.tsx` that clears `pendingAction`/`writtenPreset`, requests the address quietly and focuses the selected row; keep `runAndChoose`, `startAction`, `+ New preset` and Cancel-New non-quiet <!-- R4, R5 -->
+- [x] T005 Widen the `onOpenAddress` prop type through `src/components/settings-agents-panel.tsx` and `src/components/settings-agent-presets.tsx`; give `PresetList` its own selection handler in `settings-agent-presets.tsx` that clears `pendingAction`/`writtenPreset`, requests the address quietly and focuses the selected row; keep `runAndChoose`, `startAction`, `+ New preset` and Cancel-New non-quiet <!-- R4, R5 --> <!-- rework: a click on the still-selected row during a pending Rename or Duplicate write must not drop the completion's destination request (A-005) -->
 - [x] T006 Give `NameForm` in `src/components/settings-agent-preset-forms.tsx` an in-header presentation: labelled group, optional leading title, no description input when not asked, `FOCUS_OWNER_ATTR` and the initial-focus rule kept, full-width error and note rows <!-- R6, R11 -->
 - [x] T007 Add a header-form slot to `PresetEditor` in `src/components/settings-agent-preset-editor.tsx`: when set it replaces the name (Rename) or the whole `Editing <name>` label (Duplicate) and the three buttons; hold refs to Rename and Duplicate and return focus to the right one when the form closes <!-- R6, R10 -->
 - [x] T008 In `src/components/settings-agent-presets.tsx` render the Rename and Duplicate forms through the editor's header slot with verbs `Save` / `Create copy`; drop the description input from Duplicate and send the source description or `Copy of <name>`; keep the New form as the bar above the list; keep the form as the arrival anchor owner while open; make `applyIntent` bring the form into view <!-- R7, R8, R9 -->
@@ -176,9 +176,9 @@ A demo spec under `tests/demo/` MUST show (1) selecting several presets with the
 ### Phase 3: Integration & Edge Cases
 
 - [x] T009 [P] Extend `src/contexts/settings-dialog-context.test.tsx` for the quiet option (replace without arrival, no-op on the showing place, non-quiet afterwards arrives) <!-- R1 -->
-- [x] T010 [P] Extend `src/hooks/use-settings-anchor.test.tsx`: quiet change does not reset/scroll/focus/flash and ends the previous keeper and flash; explicit re-request of a quietly selected place is a full arrival; R3 cases (target present keeps scroll, tab-top and missing target reset) <!-- R2 -->
-- [x] T011 [P] Update `src/components/settings-agent-presets.test.tsx`, `src/components/settings-agent-preset-forms.test.tsx`, `src/components/settings-agents-panel.test.tsx` and `src/components/settings-dialog.test.tsx` for quiet list selection, the in-header forms, the labels, Duplicate's description, focus return and the accessible group name <!-- R12 -->
-- [x] T012 Update `tests/e2e/settings-agents.spec.ts` (create/edit/duplicate/rename/delete, shipped read-only, rename bindings, palette entries) and add a test for in-place list selection (scrollTop kept, focus on the row, no flash, URL updated, ArrowDown continues); check `tests/e2e/settings-dialog.spec.ts` against R3; update intent comments <!-- R12 -->
+- [x] T010 [P] Extend `src/hooks/use-settings-anchor.test.tsx`: quiet change does not reset/scroll/focus/flash and ends the previous keeper and flash; explicit re-request of a quietly selected place is a full arrival; R3 cases (target present keeps scroll, tab-top and missing target reset) <!-- R2 --> <!-- rework: cover cancelling an in-flight smooth scroll and a pending-target observer on a quiet selection -->
+- [x] T011 [P] Update `src/components/settings-agent-presets.test.tsx`, `src/components/settings-agent-preset-forms.test.tsx`, `src/components/settings-agents-panel.test.tsx` and `src/components/settings-dialog.test.tsx` for quiet list selection, the in-header forms, the labels, Duplicate's description, focus return and the accessible group name <!-- R12 --> <!-- rework: cover reselecting the showing row during a held definition read and during a held rename write -->
+- [x] T012 Update `tests/e2e/settings-agents.spec.ts` (create/edit/duplicate/rename/delete, shipped read-only, rename bindings, palette entries) and add a test for in-place list selection (scrollTop kept, focus on the row, no flash, URL updated, ArrowDown continues); check `tests/e2e/settings-dialog.spec.ts` against R3; update intent comments <!-- R12 --> <!-- rework: run the no-flash selection assertion with motion enabled after proving a real arrival flashes; add the 375 px mid-arrival click case -->
 - [x] T013 Update `tests/demo/settings-agents-gig.demo.ts` for the header form and add `tests/demo/preset-editor-select-forms.demo.ts` covering list selection with the panel scrolled plus Rename → Save and Duplicate → Create copy, branching on `DEMO_VARIANT` <!-- R13 -->
 
 ### Phase 4: Polish
@@ -196,51 +196,150 @@ A demo spec under `tests/demo/` MUST show (1) selecting several presets with the
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `openSettings` accepts `{ quiet }`; a quiet request replaces the address without incrementing `arrival`, and the inert default and the test provider accept the option
-- [ ] A-002 R2: `useSettingsAnchor` performs no scroll reset, scroll-into-view, focus, keeper or flash for a quietly reached address
-- [ ] A-003 R3: The pre-scroll reset runs only for a tab-top request, a tab change/open or an absent target
-- [ ] A-004 R4: Selecting a list row updates `?settings=` to the preset, shows its editor, and leaves scroll position and row focus unchanged
-- [ ] A-005 R5: Completion, `startAction`, `+ New preset` and Cancel-New request their address without `quiet`
-- [ ] A-006 R6: The Rename form renders inside `preset-editor`'s header with the prefilled, selected name input and Save / Cancel; the three header buttons are absent while it is open
-- [ ] A-007 R7: The Duplicate form renders in the header as `Duplicate <name> as` with Create copy / Cancel and no description input
-- [ ] A-008 R8: The New form is a bar above the list with Create and a required description; Delete's confirm renders in the pane body
-- [ ] A-009 R9: A palette Rename/Duplicate intent opens the header form with focus in the name input and the form in view
-- [ ] A-010 R10: Cancel and Escape close the form and focus the button it replaced
-- [ ] A-011 R11: The header form is a group named `Rename <name>` / `Duplicate <name>` and the four test hooks are present
-- [ ] A-012 R13: `tests/demo/preset-editor-select-forms.demo.ts` exists, branches on `DEMO_VARIANT`, and `settings-agents-gig.demo.ts` matches the new UI
+- [x] A-001 R1: `openSettings` accepts `{ quiet }`; a quiet request replaces the address without incrementing `arrival`, and the inert default and the test provider accept the option
+
+  The URL-adapter tests verify history replacement for a different quiet address. For the displayed address, reselection cancels pending arrival work and preserves the router location, history length and arrival counter.
+
+- [x] A-002 R2: `useSettingsAnchor` performs no scroll reset, scroll-into-view, focus, keeper or flash for a quietly reached address
+
+  A quiet request invokes the active resolver’s cleanup synchronously, including for the displayed address. The pending-target, focus-keeper and StrictMode tests cover cleanup and replay.
+
+- [x] A-003 R3: The pre-scroll reset runs only for a tab-top request, a tab change/open or an absent target
+
+  The resolver checks the tab, anchor and target presence. Same-tab target, tab-top and missing-target unit cases passed.
+
+- [x] A-004 R4: Selecting a list row updates `?settings=` to the preset, shows its editor, and leaves scroll position and row focus unchanged
+
+  The 375 px browser test kept the URL, editor and row focus aligned and held the panel at the offset recorded during the click. In an independent Chromium pointer check, `scrollTop` was 269 at selection and still 269 after the previous animation would have finished. `use-settings-anchor.ts` stops that animation with an instant scroll to the current position. Dismissing New can still change the numeric offset as the browser keeps the selected row at the same screen coordinate when the form bar disappears.
+
+- [x] A-005 R5: Completion, `startAction`, `+ New preset` and Cancel-New request their address without `quiet`
+
+  `selectPreset` now invalidates the pending write only when the destination changes. After a held rename from `mine` to `renamed`, reselecting `mine` led to the new URL, selected row and editor with Rename focused. The unit case for choosing a different row kept that row selected when the response arrived.
+
+- [x] A-006 R6: The Rename form renders inside `preset-editor`'s header with the prefilled, selected name input and Save / Cancel; the three header buttons are absent while it is open
+
+  The header slot replaces all three triggers. The Rename unit cases verify the badge, selected name and Save/Cancel controls.
+
+- [x] A-007 R7: The Duplicate form renders in the header as `Duplicate <name> as` with Create copy / Cancel and no description input
+
+  The shipped-preset unit and browser cases verify the labelled Duplicate group, unique prefill, Create copy, and absence of a description input.
+
+- [x] A-008 R8: The New form is a bar above the list with Create and a required description; Delete's confirm renders in the pane body
+
+  Inspected the New form before the grid and the Delete confirm in the editor body. Both viewport workflows passed.
+
+- [x] A-009 R9: A palette Rename/Duplicate intent opens the header form with focus in the name input and the form in view
+
+  The palette test held the definition response and verified the Rename group in the viewport with input focus. Duplicate uses the same form and intent scroll.
+
+- [x] A-010 R10: Cancel and Escape close the form and focus the button it replaced
+
+  The unit tests verify Rename after Escape and Duplicate after Cancel, including delayed enablement. The browser also verified Escape kept Settings open.
+
+- [x] A-011 R11: The header form is a group named `Rename <name>` / `Duplicate <name>` and the four test hooks are present
+
+  The shared form provides the group name and input labels. The editor and form test IDs are exercised by both viewport workflows.
+
+- [x] A-012 R13: `tests/demo/preset-editor-select-forms.demo.ts` exists, branches on `DEMO_VARIANT`, and `settings-agents-gig.demo.ts` matches the new UI
+
+  The demo branches on `DEMO_VARIANT`, and the gig demo targets the header. All four before/after recordings contain a video stream of more than 12 seconds.
+
 
 ### Behavioral Correctness
 
-- [ ] A-013 R4: A click on a list row no longer moves focus to the editor's Rename/Duplicate button and no longer flashes the editor
-- [ ] A-014 R1: A click on the already-selected row no longer re-runs the arrival (no `arrival` increment)
-- [ ] A-015 R7: Duplicate sends the source description without asking for one
-- [ ] A-016 R6: Opening Rename or Duplicate no longer inserts a bar above the list + editor grid
+- [x] A-013 R4: A click on a list row no longer moves focus to the editor's Rename/Duplicate button and no longer flashes the editor
+
+  With the deep-linked `mine` definition held, reselecting its row canceled the pending observer. In Chromium, releasing the response enabled Rename while the row kept focus and the editor stayed free of the flash class.
+
+- [x] A-014 R1: A click on the already-selected row no longer re-runs the arrival (no `arrival` increment)
+
+  The URL-adapter test verifies that same-place reselection cancels the active resolver while retaining the same history location, history length and arrival counter.
+
+- [x] A-015 R7: Duplicate sends the source description without asking for one
+
+  The shipped-preset write test verifies exactly one request with the loaded source description. The pending-read case uses the list description.
+
+- [x] A-016 R6: Opening Rename or Duplicate no longer inserts a bar above the list + editor grid
+
+  The Rename and Duplicate forms share the editor header slot. New is the only form rendered above the grid.
+
 
 ### Scenario Coverage
 
-- [ ] A-017 R2: A unit test shows a quiet change after an arrival stops the previous focus-keeper and removes a flash in flight
-- [ ] A-018 R4: An e2e test selects presets with the panel scrolled and asserts `scrollTop`, row focus, absence of the flash class, the URL, and ArrowDown continuing in the list
-- [ ] A-019 R12: The deep-link, late-fab-response, phone-drawer and missing-preset e2e cases pass unchanged
-- [ ] A-020 R6: Unit tests cover same-name close, a name refusal with no request, the in-use note and an inline write refusal in the header form
+- [x] A-017 R2: A unit test shows a quiet change after an arrival stops the previous focus-keeper and removes a flash in flight
+
+  The hook test verifies cleanup of the previous focus-keeper, flash and scroll. Replacing the old focused control after quiet selection leaves focus on the body.
+
+- [x] A-018 R4: An e2e test selects presets with the panel scrolled and asserts `scrollTop`, row focus, absence of the flash class, the URL, and ArrowDown continuing in the list
+
+  The desktop and phone browser cases enable motion, observe a real deep-link flash, and watch for a flash throughout quiet selection. Both passed the URL, focus, scroll and ArrowDown checks.
+
+- [x] A-019 R12: The deep-link, late-fab-response, phone-drawer and missing-preset e2e cases pass unchanged
+
+  The unchanged deep-link, reload, delayed-response, phone-drawer and missing-preset cases passed in the two-spec run.
+
+- [x] A-020 R6: Unit tests cover same-name close, a name refusal with no request, the in-use note and an inline write refusal in the header form
+
+  The Rename unit cases exercise same-name dismissal, invalid-name refusal without a request, the binding note and a write error inside the form.
+
 
 ### Edge Cases & Error Handling
 
-- [ ] A-021 R1: A non-quiet request for a quietly selected place is a full arrival; a quiet request while Settings is closed opens it normally
-- [ ] A-022 R7: Duplicating a preset with a blank description sends `Copy of <name>`
-- [ ] A-023 R9: The header form opens and takes focus while the editor's definition is still loading
-- [ ] A-024 R3: A same-tab request for the tab top and for a missing section still resets scroll to the top
-- [ ] A-025 R4: Selecting a row while a Rename form or Delete confirm is open closes it
+- [x] A-021 R1: A non-quiet request for a quietly selected place is a full arrival; a quiet request while Settings is closed opens it normally
+
+  The URL-adapter tests cover a quiet open from closed, explicit same-place re-request and Back/Forward. The hook test verifies focus and flash on re-request.
+
+- [x] A-022 R7: Duplicating a preset with a blank description sends `Copy of <name>`
+
+  The pending-definition Duplicate unit test verifies exactly one write carrying `Copy of claude` for a blank list description.
+
+- [x] A-023 R9: The header form opens and takes focus while the editor's definition is still loading
+
+  The gated palette browser test observed the focused name input before releasing the preset definition and checked it again afterward.
+
+- [x] A-024 R3: A same-tab request for the tab top and for a missing section still resets scroll to the top
+
+  The hook test seeded a nonzero scroll position for a missing same-tab section and a tab-top request. Both reset it.
+
+- [x] A-025 R4: Selecting a row while a Rename form or Delete confirm is open closes it
+
+  The updated desktop and phone cases passed with motion enabled. Choosing another row dismissed the open Rename form or Delete confirm and kept focus on that row.
+
 
 ### Code Quality
 
-- [ ] A-026 Pattern consistency: New code follows the naming and structural patterns of the surrounding settings components (slot props like `confirm`, shared button classes)
-- [ ] A-027 No unnecessary duplication: One `NameForm` serves New, Rename and Duplicate; no second form component or copied validation
-- [ ] A-028 Readability: No god functions; `PresetsSection`, `PresetEditor` and `useSettingsAnchor` stay readable after the change
-- [ ] A-029 Type narrowing: No new `as` casts where a guard or discriminated union works
-- [ ] A-030 Named constants: New user-visible strings (`Save`, `Create copy`, `Copy of`) are named constants, not repeated literals
-- [ ] A-031 Comments: New comments state constraints the code cannot show; none narrate, address the reviewer or cite change IDs / PR numbers
-- [ ] A-032 Tests included: The changed behavior is covered by unit tests and Playwright e2e tests with intent comments
-- [ ] A-033 No client polling and no new routes are introduced
+- [x] A-026 Pattern consistency: New code follows the naming and structural patterns of the surrounding settings components (slot props like `confirm`, shared button classes)
+
+  The header slot uses the existing form, button classes and confirm-slot convention.
+
+- [x] A-027 No unnecessary duplication: One `NameForm` serves New, Rename and Duplicate; no second form component or copied validation
+
+  New, Rename and Duplicate use `NameForm`, `presetNameError` and the same submit/error path.
+
+- [x] A-028 Readability: No god functions; `PresetsSection`, `PresetEditor` and `useSettingsAnchor` stay readable after the change
+
+  Reviewed the section’s navigation handlers, editor header slot and anchor effect. The form validation and persistence paths remain identifiable.
+
+- [x] A-029 Type narrowing: No new `as` casts where a guard or discriminated union works
+
+  `just check` passed. The new test’s `as const` preserves literal types, and no new unchecked narrowing cast was introduced.
+
+- [x] A-030 Named constants: New user-visible strings (`Save`, `Create copy`, `Copy of`) are named constants, not repeated literals
+
+  `RENAME_VERB`, `DUPLICATE_VERB` and `COPY_DESCRIPTION_PREFIX` define the three labels in `settings-agent-presets.tsx`.
+
+- [x] A-031 Comments: New comments state constraints the code cannot show; none narrate, address the reviewer or cite change IDs / PR numbers
+
+  The new focus and history comments explain delayed trigger enablement and same-address traversal. The Playwright comments describe the scenarios and steps.
+
+- [x] A-032 Tests included: The changed behavior is covered by unit tests and Playwright e2e tests with intent comments
+
+  The three new Playwright cases passed, and each has a Proves/Steps comment. The initial runs had two unit failures and two browser timeouts. The full unit rerun passed all 6,737 tests with three workers. The two browser cases passed with the original timeout on rerun, bringing coverage to 61 of 61.
+
+- [x] A-033 No client polling and no new routes are introduced
+
+  The production diff uses the existing route search parameter, history subscription and observer lifecycle.
+
 
 ## Notes
 
@@ -273,6 +372,14 @@ The recordings show scrolled preset selection, Rename → Save, and Duplicate �
 ```sh
 gh pr edit --attach .demo/preset-editor-select-forms-before-desktop.webm --attach .demo/preset-editor-select-forms-before-mobile.webm --attach .demo/preset-editor-select-forms-after-desktop.webm --attach .demo/preset-editor-select-forms-after-mobile.webm
 ```
+
+## Deletion Candidates
+
+- `app/frontend/src/components/settings-agent-presets.tsx:169` — After the list gained its own selection handler, `runAndChoose` became the sole caller of `choose`. Its three success updates could live beside the completion guard.
+
+## Deferred Findings
+
+- should-fix — `docs/memory/run-kit/ui/dialogs-and-state.md:189` — During hydrate, update the scroll-reset rule and quiet list selection, the form layout and copy description at line 231, and the preset-list exception to Delete’s inert layer in docs/memory/run-kit/ui/focus-ownership.md:61.
 
 ## Assumptions
 

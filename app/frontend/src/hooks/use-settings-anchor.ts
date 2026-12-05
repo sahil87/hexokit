@@ -31,6 +31,7 @@ export function useSettingsAnchor(
   containerRef: React.RefObject<HTMLElement | null>,
   arrival = 0,
   quietAddress?: { readonly current: string | undefined },
+  cancelArrivalRef?: React.RefObject<(() => void) | null>,
 ): void {
   const serialized = serializeSettingsAddress(input);
   const previousTab = useRef<SettingsTab>(undefined);
@@ -54,6 +55,8 @@ export function useSettingsAnchor(
     let flashed: HTMLElement | undefined;
     let focused: HTMLElement | undefined;
     let keeper: MutationObserver | undefined;
+    let scrolling = false;
+    const endScroll = () => { scrolling = false; };
 
     const findAnchor = (path: string): HTMLElement | undefined =>
       Array.from(panel.querySelectorAll<HTMLElement>("[data-settings-anchor]"))
@@ -93,6 +96,10 @@ export function useSettingsAnchor(
       if (!target) return false;
 
       const reduced = prefersReducedMotion();
+      if (!reduced) {
+        scrolling = true;
+        panel.addEventListener("scrollend", endScroll, { once: true });
+      }
       target.scrollIntoView?.({ block: "center", behavior: reduced ? "auto" : "smooth" });
       if (mayTakeFocus()) {
         const focusTarget = firstLive(target);
@@ -113,6 +120,21 @@ export function useSettingsAnchor(
     const observer = new MutationObserver(() => {
       if (resolve()) observer.disconnect();
     });
+    const cancel = () => {
+      if (cancelArrivalRef?.current === cancel) cancelArrivalRef.current = null;
+      observer.disconnect();
+      stopKeeping();
+      if (flashTimer !== undefined) clearTimeout(flashTimer);
+      flashed?.classList.remove("rk-settings-anchor-flash");
+      panel.removeEventListener("scrollend", endScroll);
+      // Stopping a native smooth scroll takes an instant scroll to the position
+      // the user sees now, even when neither coordinate needs to change.
+      if (scrolling) {
+        scrolling = false;
+        panel.scrollTo?.({ top: panel.scrollTop, left: panel.scrollLeft, behavior: "instant" });
+      }
+    };
+    if (cancelArrivalRef) cancelArrivalRef.current = cancel;
     if (!resolve()) {
       observer.observe(panel, {
         childList: true,
@@ -121,11 +143,6 @@ export function useSettingsAnchor(
         attributeFilter: ["data-settings-anchor"],
       });
     }
-    return () => {
-      observer.disconnect();
-      stopKeeping();
-      if (flashTimer !== undefined) clearTimeout(flashTimer);
-      flashed?.classList.remove("rk-settings-anchor-flash");
-    };
-  }, [serialized, containerRef, arrival, quietAddress]);
+    return cancel;
+  }, [serialized, containerRef, arrival, quietAddress, cancelArrivalRef]);
 }

@@ -187,6 +187,23 @@ describe("preset list", () => {
     await waitFor(() => expect(showGigPreset).toHaveBeenCalledWith("night-shift"));
   });
 
+  it("keeps the showing row focused while its definition finishes loading", async () => {
+    let finishRead: (definition: GigPresetDefinition) => void = () => {};
+    vi.mocked(showGigPreset).mockReturnValue(new Promise((resolve) => { finishRead = resolve; }));
+    const address = agentPresetAddress("night-shift");
+    const onOpenAddress = vi.fn();
+    await renderPanel(gigDoc(), { address, onOpenAddress });
+    const rename = within(editor()).getByRole("button", { name: "Rename" });
+    expect(rename).toBeDisabled();
+
+    choosePreset("night-shift");
+    expect(onOpenAddress).toHaveBeenCalledExactlyOnceWith(address, { quiet: true });
+    await act(async () => finishRead(DEFINITIONS["night-shift"]));
+    expect(rename).toBeEnabled();
+    expect(option("night-shift")).toHaveFocus();
+    expect(showGigPreset).toHaveBeenCalledExactlyOnceWith("night-shift");
+  });
+
   it("arrow keys move focus within the list and wrap", async () => {
     await renderPanel();
     option("claude").focus();
@@ -830,6 +847,36 @@ describe("name form", () => {
     await waitFor(() => expect(within(editor()).getByText("late-shift")).toBeInTheDocument());
     expect(option("late-shift")).toHaveTextContent("default");
     expect(showGigPreset).not.toHaveBeenCalledWith("late-shift");
+  });
+
+  it.each([
+    { clicked: "night-shift", selected: "late-shift" },
+    { clicked: "claude", selected: "claude" },
+  ])("keeps $selected selected when Rename finishes after clicking $clicked", async ({ clicked, selected }) => {
+    const written = { ...DEFINITIONS["night-shift"], name: "late-shift" };
+    const response = gigWrite({ presets: [CLAUDE_ROW, { ...NIGHT_SHIFT_ROW, name: written.name }] }, written);
+    let finishWrite = () => {};
+    vi.mocked(renameGigPreset).mockReturnValue(new Promise((resolve) => {
+      finishWrite = () => resolve(response);
+    }));
+    const onOpenAddress = vi.fn();
+    await renderPanel(gigDoc(), { address: agentPresetAddress("night-shift"), onOpenAddress });
+    await editorReady();
+    fireEvent.click(within(editor()).getByRole("button", { name: "Rename" }));
+    fireEvent.change(nameInput(), { target: { value: written.name } });
+    fireEvent.keyDown(nameInput(), { key: "Enter" });
+    await waitFor(() => expect(renameGigPreset).toHaveBeenCalledExactlyOnceWith("night-shift", written.name));
+
+    choosePreset(clicked);
+    expect(screen.queryByTestId("preset-name-form")).not.toBeInTheDocument();
+    expect(option(clicked)).toHaveFocus();
+    await act(async () => finishWrite());
+
+    expect(option(selected)).toHaveAttribute("aria-selected", "true");
+    expect(editor()).toHaveTextContent(`Editing ${selected}`);
+    expect(onOpenAddress.mock.calls).toEqual(clicked === "night-shift"
+      ? [[agentPresetAddress(clicked), { quiet: true }], [agentPresetAddress(written.name)]]
+      : [[agentPresetAddress(clicked), { quiet: true }]]);
   });
 
   it("a refused or partial rename shows gig's message inline and re-reads the panel", async () => {

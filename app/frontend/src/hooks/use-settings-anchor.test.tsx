@@ -5,13 +5,14 @@ import { useSettingsAnchor } from "./use-settings-anchor";
 import { agentPresetAddress, serializeSettingsAddress, settingsAnchorPath, SETTINGS_PLACES, type SettingsAddressInput } from "@/lib/settings-address";
 
 const preset = agentPresetAddress("one");
-function Harness({ address, showPreset = true, confirm = false }: {
+function Harness({ address, showPreset = true, confirm = false, cancelArrivalRef }: {
   address: SettingsAddressInput;
   showPreset?: boolean;
   confirm?: boolean;
+  cancelArrivalRef?: React.RefObject<(() => void) | null>;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  useSettingsAnchor(address, ref);
+  useSettingsAnchor(address, ref, 0, undefined, cancelArrivalRef);
   return (
     <div ref={ref}>
       <div role="tabpanel">
@@ -90,6 +91,24 @@ describe("useSettingsAnchor", () => {
     expect(screen.getByTestId("theme")).toHaveFocus();
   });
 
+  it("cancels a pending lookup when the selected address stays the same", async () => {
+    mockReducedMotion(false);
+    const scroll = vi.fn();
+    window.HTMLElement.prototype.scrollIntoView = scroll;
+    const cancelArrivalRef: React.RefObject<(() => void) | null> = { current: null };
+    const { rerender } = render(<Harness address={preset} showPreset={false} cancelArrivalRef={cancelArrivalRef} />);
+    const row = screen.getByTestId("theme");
+    row.focus();
+    expect(cancelArrivalRef.current).toBeTypeOf("function");
+    cancelArrivalRef.current?.();
+    expect(cancelArrivalRef.current).toBeNull();
+    rerender(<Harness address={preset} cancelArrivalRef={cancelArrivalRef} />);
+    await Promise.resolve();
+    expect(row).toHaveFocus();
+    expect(scroll).not.toHaveBeenCalled();
+    expect(screen.getByTestId("preset")).not.toHaveClass("rk-settings-anchor-flash");
+  });
+
   it("resets scroll once per arrival, including a move to the same tab's top", async () => {
     mockReducedMotion(true);
     const { rerender } = render(<Harness address={SETTINGS_PLACES.theme} />);
@@ -159,6 +178,9 @@ describe("useSettingsAnchor — keeping the arrival's focus", () => {
     scroll.mockClear();
     const panel = screen.getByRole("tabpanel");
     panel.scrollTop = 73;
+    panel.scrollLeft = 4;
+    const stopScroll = vi.fn();
+    panel.scrollTo = stopScroll;
 
     quietAddress.current = serializeSettingsAddress(preset);
     rerender(<SwapHarness swapped={false} address={preset} quietAddress={quietAddress} />);
@@ -166,6 +188,7 @@ describe("useSettingsAnchor — keeping the arrival's focus", () => {
     rerender(<SwapHarness swapped address={preset} quietAddress={quietAddress} />);
     await Promise.resolve();
     expect(panel.scrollTop).toBe(73);
+    expect(stopScroll).toHaveBeenCalledExactlyOnceWith({ top: 73, left: 4, behavior: "instant" });
     expect(scroll).not.toHaveBeenCalled();
     expect(document.body).toHaveFocus();
     expect(panel.querySelector(".rk-settings-anchor-flash")).toBeNull();

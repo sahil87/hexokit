@@ -470,7 +470,8 @@ test.describe("Settings dialog — Agents tab", () => {
      * leaves focus in the list, even with a form or confirmation open.
      *
      * Steps:
-     * 1. Open Agents and select `mine`, then open its Rename form.
+     * 1. Enable motion and open the deep link to `mine`. Verify the arrival
+     *    flashes, wait for it to clear, then open the Rename form.
      * 2. Scroll the list into view and select `claude-codex`. Check the URL,
      *    editor, row focus, scroll position and absence of an arrival flash.
      * 3. Move to `claude-kimi` with ArrowDown without selecting it, then use
@@ -482,24 +483,34 @@ test.describe("Settings dialog — Agents tab", () => {
       const gig = await stubGig(page, { userPresets: { mine: MINE } });
       await stubFabConfig(page);
       await page.setViewportSize(viewport.size);
-      await openAgentsTab(page);
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await page.goto("/?settings=agents/preset/mine");
       const panel = page.getByRole("tabpanel", { name: "Agents" });
       const list = page.getByRole("listbox", { name: "Presets" });
+      const flash = panel.locator(".rk-settings-anchor-flash");
 
-      await option(page, "mine").click();
+      await expect(editor(page)).toHaveClass(/rk-settings-anchor-flash/);
+      await expect(flash).toHaveCount(0);
       await editor(page).getByRole("button", { name: "Rename" }).click();
       await expect(editor(page).getByRole("group", { name: "Rename mine" })).toBeVisible();
       await list.evaluate((node) => node.scrollIntoView({ block: "start" }));
       const scrollTop = await panel.evaluate((node) => node.scrollTop);
       expect(scrollTop).toBeGreaterThan(0);
+      await panel.evaluate((node) => {
+        const watchFlash = new MutationObserver(() => {
+          if (node.querySelector(".rk-settings-anchor-flash")) node.setAttribute("data-selection-flashed", "true");
+        });
+        watchFlash.observe(node, { attributes: true, attributeFilter: ["class"], childList: true, subtree: true });
+      });
 
       const selected = option(page, "claude-codex");
       await selected.click();
       await expect.poll(() => settingsParam(page)).toBe("agents/preset/claude-codex");
       await expect(editor(page)).toContainText("Editing claude-codex");
+      await expect(editor(page)).toContainText("shipped · read-only");
       await expect(nameForm(page)).toHaveCount(0);
       await expect(selected).toBeFocused();
-      await expect(panel.locator(".rk-settings-anchor-flash")).toHaveCount(0);
+      expect(await panel.getAttribute("data-selection-flashed")).toBeNull();
       expect(await panel.evaluate((node) => node.scrollTop)).toBe(scrollTop);
 
       const next = option(page, "claude-kimi");
@@ -522,6 +533,149 @@ test.describe("Settings dialog — Agents tab", () => {
       expect(gig.ops).toEqual([]);
     });
   }
+
+  /**
+   * Proves: on a phone, choosing a visible row while a deep-link arrival is
+   * moving the panel stops that scroll at the position shown at the click.
+   *
+   * Steps:
+   * 1. Enable motion at 375px, hold the definition and open the `mine` link.
+   * 2. Release the definition. While the panel is scrolling and the `claude`
+   *    row is visible, click it and capture the panel's offset at that frame.
+   * 3. Check the new URL, editor and row focus. After the animation window,
+   *    verify the offset is still the captured value and there is no flash.
+   */
+  test("quiet selection stops a previous arrival mid-scroll on a phone", async ({ page }) => {
+    await stubGig(page, { userPresets: { mine: MINE } });
+    await stubFabConfig(page);
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    const read = gate();
+    await page.route(/\/api\/gig\/presets\/show\?name=mine$/, async (route) => {
+      await read.promise;
+      await route.fallback();
+    });
+
+    await page.goto("/?settings=agents/preset/mine");
+    const row = option(page, "claude");
+    const panel = page.getByRole("tabpanel", { name: "Agents" });
+    await expect(row).toBeVisible();
+    const atClick = row.evaluate((button) => {
+      const panel = button.closest<HTMLElement>('[role="tabpanel"]');
+      if (!(button instanceof HTMLButtonElement) || !panel) throw new Error("Preset row is outside the panel");
+      // A locator click would wait for the moving row to become stable.
+      return new Promise<number>((resolve, reject) => {
+        const deadline = performance.now() + 3_000;
+        let previous = panel.scrollTop;
+        const clickWhileMoving = () => {
+          const top = panel.scrollTop;
+          const row = button.getBoundingClientRect();
+          const viewport = panel.getBoundingClientRect();
+          if (top > previous && row.top >= viewport.top && row.bottom <= viewport.bottom &&
+              panel.querySelector(".rk-settings-anchor-flash")) {
+            button.click();
+            resolve(top);
+          } else if (performance.now() >= deadline) {
+            reject(new Error("No visible list row during the smooth arrival"));
+          } else {
+            previous = top;
+            requestAnimationFrame(clickWhileMoving);
+          }
+        };
+        requestAnimationFrame(clickWhileMoving);
+      });
+    });
+    read.resolve();
+    const scrollTop = await atClick;
+    expect(scrollTop).toBeGreaterThan(0);
+    await expect.poll(() => settingsParam(page)).toBe("agents/preset/claude");
+    await expect(editor(page)).toContainText("Editing claude");
+    await expect(row).toBeFocused();
+    await expect(panel.locator(".rk-settings-anchor-flash")).toHaveCount(0);
+    await page.waitForTimeout(700);
+    expect(await panel.evaluate((node) => node.scrollTop)).toBe(scrollTop);
+  });
+
+  /**
+   * Proves: reselecting the row a deep link already names keeps row focus
+   * when the delayed definition publishes its editor anchor.
+   *
+   * Steps:
+   * 1. With motion enabled, open the `mine` link while holding the definition.
+   * 2. Click the selected `mine` row and verify the URL and row focus.
+   * 3. Release the definition and check Rename is enabled, row focus remains,
+   *    and the editor does not flash.
+   */
+  test("reselecting the showing preset cancels its pending arrival", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await stubGig(page, { userPresets: { mine: MINE } });
+    await stubFabConfig(page);
+    const read = gate();
+    await page.route(/\/api\/gig\/presets\/show\?name=mine$/, async (route) => {
+      await read.promise;
+      await route.fallback();
+    });
+
+    await page.goto("/?settings=agents/preset/mine");
+    const row = option(page, "mine");
+    const rename = editor(page).getByRole("button", { name: "Rename" });
+    try {
+      await expect(rename).toBeDisabled();
+      await expect(row).toHaveAttribute("aria-selected", "true");
+      await row.click();
+      await expect(row).toBeFocused();
+      expect(settingsParam(page)).toBe("agents/preset/mine");
+    } finally {
+      read.resolve();
+    }
+    await expect(rename).toBeEnabled();
+    await expect(row).toBeFocused();
+    await expect(editor(page)).not.toHaveClass(/rk-settings-anchor-flash/);
+  });
+
+  /**
+   * Proves: reselecting the source row during a Rename write still opens the
+   * renamed preset as a full arrival when the response succeeds.
+   *
+   * Steps:
+   * 1. Open `mine` and submit `renamed` with the write response held.
+   * 2. Reselect `mine` and confirm the form closes while its row keeps focus.
+   * 3. Release the response and check the new address, selected row, and
+   *    arrival focus on the renamed editor's Rename button.
+   */
+  test("reselecting the source during Rename preserves the completion arrival", async ({ page }) => {
+    const gig = await stubGig(page, { userPresets: { mine: MINE } });
+    await stubFabConfig(page);
+    const write = gate();
+    const renameURL = "**/api/gig/presets/rename";
+    await page.route(renameURL, async (route) => {
+      await write.promise;
+      await route.fallback();
+    });
+
+    await page.goto("/?settings=agents/preset/mine");
+    const rename = editor(page).getByRole("button", { name: "Rename" });
+    await rename.click();
+    await nameForm(page).getByLabel("Preset name").fill("renamed");
+    try {
+      await Promise.all([
+        page.waitForRequest(renameURL),
+        nameForm(page).getByRole("button", { name: "Save" }).click(),
+      ]);
+      const row = option(page, "mine");
+      await expect(row).toHaveAttribute("aria-selected", "true");
+      await row.click();
+      await expect(nameForm(page)).toHaveCount(0);
+      await expect(row).toBeFocused();
+    } finally {
+      write.resolve();
+    }
+    await expect.poll(() => settingsParam(page)).toBe("agents/preset/renamed");
+    await expect(option(page, "renamed")).toHaveAttribute("aria-selected", "true");
+    await expect(editor(page)).toContainText("Editing renamed");
+    await expect(rename).toBeFocused();
+    expect(gig.ops).toEqual([{ path: "presets/rename", body: { from: "mine", to: "renamed" } }]);
+  });
 
   /**
    * Proves: a shipped preset renders read-only with only Duplicate enabled,

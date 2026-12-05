@@ -173,10 +173,11 @@ export function PresetsSection({
   };
 
   const selectPreset = (name: string) => {
-    arrivalRef.current = {};
+    const next = agentPresetAddress(name);
+    if (serializeSettingsAddress(next) !== place) arrivalRef.current = {};
     setPendingAction(null);
     setWrittenPreset(undefined);
-    onOpenAddress(agentPresetAddress(name), { quiet: true });
+    onOpenAddress(next, { quiet: true });
   };
 
   const applyIntent = (intent: PresetsIntent) => {

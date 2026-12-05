@@ -14,6 +14,7 @@ export function TestSettingsDialogProvider({ children, onSearchChange }: {
   const [arrival, setArrival] = useState(0);
   const address = useMemo(() => parseSettingsAddress(settings), [settings]);
   const quietAddress = useRef<string>(undefined);
+  const cancelArrivalRef = useRef<(() => void) | null>(null);
   const update = (next: string | undefined) => {
     setSettings(next);
     onSearchChange?.(next === undefined ? {} : { settings: next });
@@ -21,9 +22,10 @@ export function TestSettingsDialogProvider({ children, onSearchChange }: {
   const openSettings: OpenSettings = (input, options) => {
     const next = serializeSettingsAddress(input ?? SETTINGS_PLACES.general);
     if (settings !== undefined && options?.quiet) {
-      if (input === undefined || next === settings) return;
+      if (input === undefined) return;
       quietAddress.current = next;
-      update(next);
+      cancelArrivalRef.current?.();
+      if (next !== settings) update(next);
       return;
     }
     quietAddress.current = undefined;
@@ -43,6 +45,7 @@ export function TestSettingsDialogProvider({ children, onSearchChange }: {
       serializedAddress: serializeSettingsAddress(address),
       arrival,
       quietAddress,
+      cancelArrivalRef,
       openSettings,
       closeSettings: () => {
         quietAddress.current = undefined;
