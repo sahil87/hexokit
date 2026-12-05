@@ -1,13 +1,12 @@
 import { useSyncExternalStore } from "react";
 import { canUseShellPrefs, getShellViewerPrefs, hasShellViewerSeed, onShellViewerPrefsChange, seedShellViewerPrefs, setShellViewerPref } from "./shell";
 import { cacheViewerPrefs, readViewerSeed } from "./viewer-prefs-cache";
-import { sameViewerShortcuts, type ViewerPrefs, type ViewerPrefKey, type ViewerPrefValue, type ViewerShortcuts } from "./viewer-prefs";
+import type { ViewerPrefs, ViewerPrefKey, ViewerPrefValue } from "./viewer-prefs";
 
 type Snapshot = {
   confirmed: ViewerPrefs | null;
   effective: ViewerPrefs;
   broadcastCount: number;
-  shortcutsLoading: boolean;
 };
 
 type Edit = {
@@ -15,7 +14,7 @@ type Edit = {
   send: () => Promise<boolean>;
 };
 
-const EMPTY: Snapshot = { confirmed: null, effective: {}, broadcastCount: 0, shortcutsLoading: false };
+const EMPTY: Snapshot = { confirmed: null, effective: {}, broadcastCount: 0 };
 let snapshot = EMPTY;
 let confirmed: ViewerPrefs | null = null;
 let broadcastCount = 0;
@@ -34,38 +33,30 @@ export function getViewerPrefsSnapshot(): Snapshot {
 function publish(): void {
   const effective = { ...seedProjection, ...confirmed };
   for (const edit of edits.values()) Object.assign(effective, edit.projection);
-  snapshot = {
-    confirmed, effective, broadcastCount,
-    shortcutsLoading: (probing && (maySupportViewer || confirmed !== null)) ||
-      (seedProjection.shortcuts !== undefined && confirmed?.shortcuts === undefined),
-  };
+  snapshot = { confirmed, effective, broadcastCount };
   for (const listener of listeners) listener();
 }
 
 function receive(prefs: ViewerPrefs): void {
-  const previousShortcuts = confirmed?.shortcuts;
-  const shortcutsChanged = !sameViewerShortcuts(previousShortcuts, prefs.shortcuts);
-  confirmed = !shortcutsChanged && previousShortcuts ? { ...prefs, shortcuts: previousShortcuts } : prefs;
-  cacheViewerPrefs(prefs, shortcutsChanged);
+  confirmed = prefs;
+  cacheViewerPrefs(prefs);
   publish();
 }
 
-async function sendEdit(key: ViewerPrefKey, edit: Edit): Promise<boolean> {
+async function sendEdit(key: ViewerPrefKey, edit: Edit): Promise<void> {
   // Main sends the confirmed snapshot before acknowledging a write. Keep the
   // latest local edit visible while earlier broadcasts are still in flight.
-  const accepted = await edit.send();
+  await edit.send();
   if (edits.get(key) === edit) {
     edits.delete(key);
     publish();
   }
-  return accepted;
 }
 
 function connect(): () => void {
   if (!canUseShellPrefs()) return () => {};
   probing = true;
   maySupportViewer = hasShellViewerSeed();
-  publish();
   let active = true;
   const cached = readViewerSeed();
   const dispose = onShellViewerPrefsChange((prefs) => {
@@ -107,7 +98,7 @@ function connect(): () => void {
   };
 }
 
-export function subscribeViewerPrefs(listener: () => void): () => void {
+function subscribeViewerPrefs(listener: () => void): () => void {
   listeners.add(listener);
   disconnect ??= connect();
   return () => {
@@ -130,7 +121,7 @@ export function useViewerPrefs(): Snapshot {
   return useSyncExternalStore(subscribeViewerPrefs, getViewerPrefsSnapshot, () => EMPTY);
 }
 
-export function writeViewerPref<K extends Exclude<ViewerPrefKey, "shortcuts">>(
+export function writeViewerPref<K extends ViewerPrefKey>(
   key: K,
   value: ViewerPrefValue<K>,
   useLocal: () => void,
@@ -147,17 +138,6 @@ export function writeViewerPref<K extends Exclude<ViewerPrefKey, "shortcuts">>(
   edits.set(key, edit);
   publish();
   if (!probing) void sendEdit(key, edit);
-}
-
-export async function persistViewerShortcuts(shortcuts: ViewerShortcuts): Promise<boolean> {
-  const previous = confirmed?.shortcuts;
-  const accepted = await setShellViewerPref("shortcuts", shortcuts);
-  // Main normally broadcasts before acknowledging. If the acknowledgement
-  // arrives first, it also confirms this write. Keep any newer shortcut snapshot.
-  if (accepted && confirmed && confirmed.shortcuts === previous) {
-    receive({ ...confirmed, shortcuts });
-  }
-  return accepted;
 }
 
 /** Automatic drawer dismissals are transient once the shell reports viewer prefs. */

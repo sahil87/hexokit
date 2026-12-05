@@ -10,7 +10,7 @@ export function terminalPath(session: string): string {
   return `/${TMUX_SERVER}/${encodeURIComponent(windowId)}`;
 }
 
-export async function openTerminal(page: Page, path: string, settings?: "appearance/terminal-font" | "shortcuts"): Promise<void> {
+export async function openTerminal(page: Page, path: string, settings?: "appearance/terminal-font"): Promise<void> {
   const url = new URL(path, page.url());
   if (settings) url.searchParams.set("settings", settings);
   await page.goto(url.href);

@@ -1135,7 +1135,7 @@ describe("shell viewer prefs", () => {
       [[], null],
       [{}, {}],
       [{ terminalFontSize: null, sidebarOpen: "yes", sidebarWidth: 900 }, { terminalFontSize: null, sidebarWidth: 400 }],
-      [{ terminalFontSize: Infinity, shortcuts: { overrides: {}, macros: [{ kind: "macro" }] } }, {}],
+      [{ terminalFontSize: Infinity, unknown: true }, {}],
     ]) {
       shellWith({ prefs: { get: async () => ({ ok: true, prefs: { viewer } }) } });
       expect(await getShellViewerPrefs()).toEqual(expected);

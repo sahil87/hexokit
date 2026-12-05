@@ -1,5 +1,3 @@
-import { parseOverrides, writeStoredOverrides, KEYBINDINGS_STORAGE_KEY } from "./keybindings";
-import { parseMacros, writeStoredMacros, MACROS_STORAGE_KEY } from "./macros";
 import { parseViewerPrefs, type ViewerPrefs } from "./viewer-prefs";
 
 export const SIDEBAR_OPEN_STORAGE_KEY = "hexokit-sidebar-open";
@@ -31,25 +29,17 @@ export function writeCachedViewerValue(key: string, value: number | boolean | nu
 }
 
 export function readViewerSeed(): ViewerPrefs {
-  const overrides = parseOverrides(readCached(KEYBINDINGS_STORAGE_KEY));
-  const macros = parseMacros(readCached(MACROS_STORAGE_KEY));
-  const shortcuts = Object.keys(overrides).length > 0 || macros.length > 0 ? { overrides, macros } : undefined;
   return parseViewerPrefs({
     viewer: {
       terminalFontSize: readCachedViewerNumber(TERMINAL_FONT_STORAGE_KEY),
       sidebarOpen: readCachedSidebarOpen(),
       sidebarWidth: readCachedViewerNumber(SIDEBAR_WIDTH_STORAGE_KEY),
-      shortcuts,
     },
   }) ?? {};
 }
 
-export function cacheViewerPrefs(prefs: ViewerPrefs, shortcutsChanged: boolean): void {
+export function cacheViewerPrefs(prefs: ViewerPrefs): void {
   if (prefs.terminalFontSize !== undefined) writeCachedViewerValue(TERMINAL_FONT_STORAGE_KEY, prefs.terminalFontSize);
   if (prefs.sidebarOpen !== undefined) writeCachedViewerValue(SIDEBAR_OPEN_STORAGE_KEY, prefs.sidebarOpen);
   if (prefs.sidebarWidth !== undefined) writeCachedViewerValue(SIDEBAR_WIDTH_STORAGE_KEY, prefs.sidebarWidth);
-  if (shortcutsChanged && prefs.shortcuts !== undefined) {
-    writeStoredOverrides(prefs.shortcuts.overrides);
-    writeStoredMacros(prefs.shortcuts.macros);
-  }
 }

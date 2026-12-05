@@ -24,26 +24,14 @@ export type StripEffect = (typeof STRIP_EFFECTS)[number];
 export const STRIP_MOTIONS = ["slide", "sweep", "cut"] as const;
 export type StripMotion = (typeof STRIP_MOTIONS)[number];
 
-const BINDING_TIERS = ["shifted", "cmd", "ctrl", "optcmd"] as const;
-type BindingTier = (typeof BINDING_TIERS)[number];
-type BindingOverride = { code: string; tier: BindingTier } | null;
-type MacroTarget = { type: "riff"; riff_preset: string } | { type: "palette"; paletteActionId: string };
-type Macro = { actionId: string; kind: "macro"; label: string; target: MacroTarget };
-
-export interface ViewerShortcuts {
-  overrides: Record<string, BindingOverride>;
-  macros: Macro[];
-}
-
 interface ViewerValues {
   terminalFontSize: number | null;
   sidebarOpen: boolean;
   sidebarWidth: number;
-  shortcuts: ViewerShortcuts;
 }
 
 /** An absent key is seedable. An explicit null font is a saved reset. */
-export type ViewerPrefs = Partial<ViewerValues>;
+type ViewerPrefs = Partial<ViewerValues>;
 type ViewerKey = keyof ViewerValues;
 
 export interface ShellPrefs {
@@ -51,9 +39,6 @@ export interface ShellPrefs {
   view: { zoomLevel: number };
   viewer: ViewerPrefs;
 }
-
-/** The preference keys `prefs:set` accepts. */
-export type PrefKey = "strip.effect" | "strip.motion" | `viewer.${ViewerKey}`;
 
 const FILE_NAME = "prefs.json";
 
@@ -86,65 +71,14 @@ export function isStripMotion(value: unknown): value is StripMotion {
   return typeof value === "string" && STRIP_MOTIONS.some((m) => m === value);
 }
 
-// Keep these viewer bounds and the shortcut validation contract aligned with
-// app/frontend/src/lib/viewer-prefs.ts and its keybindings tier registry.
+// Keep these viewer bounds aligned with app/frontend/src/lib/viewer-prefs.ts.
 const FONT_BOUNDS = { min: 8, max: 24 };
 const WIDTH_BOUNDS = { min: 160, max: 400 };
-const MAX_OVERRIDES = 256;
-const MAX_MACROS = 100;
-const MAX_TEXT_LENGTH = 128;
-const BINDING_CODE = /^[A-Za-z0-9]{1,32}$/;
-const MACRO_PREFIX = "macro:";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   if (typeof value !== "object" || value === null) return false;
   const prototype: unknown = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
-}
-
-function boundedText(value: unknown): value is string {
-  return typeof value === "string" && value.length > 0 && value.length <= MAX_TEXT_LENGTH;
-}
-
-function parseOverride(value: unknown): BindingOverride | undefined {
-  if (value === null) return null;
-  if (!isRecord(value) || typeof value.code !== "string" || !BINDING_CODE.test(value.code)) return;
-  const tier = BINDING_TIERS.find((entry) => entry === value.tier);
-  if (tier !== undefined) return { code: value.code, tier };
-}
-
-function parseMacro(value: unknown): Macro | undefined {
-  if (!isRecord(value) || value.kind !== "macro" || !boundedText(value.actionId) ||
-      !value.actionId.startsWith(MACRO_PREFIX) || !boundedText(value.label) || !isRecord(value.target)) return;
-  const { actionId, label, target } = value;
-  if (target.type === "riff" && boundedText(target.riff_preset)) {
-    return { actionId, kind: "macro", label, target: { type: "riff", riff_preset: target.riff_preset } };
-  }
-  if (target.type === "palette" && boundedText(target.paletteActionId) &&
-      !target.paletteActionId.startsWith(MACRO_PREFIX)) {
-    return { actionId, kind: "macro", label, target: { type: "palette", paletteActionId: target.paletteActionId } };
-  }
-}
-
-function parseShortcuts(value: unknown): ViewerShortcuts | undefined {
-  if (!isRecord(value) || !isRecord(value.overrides) || !Array.isArray(value.macros)) return;
-  const entries = Object.entries(value.overrides);
-  if (entries.length > MAX_OVERRIDES || value.macros.length > MAX_MACROS) return;
-  const overrides: [string, BindingOverride][] = [];
-  for (const [id, raw] of entries) {
-    const override = parseOverride(raw);
-    if (!boundedText(id) || override === undefined) return;
-    overrides.push([id, override]);
-  }
-  const macros: Macro[] = [];
-  const ids = new Set<string>();
-  for (const raw of value.macros) {
-    const macro = parseMacro(raw);
-    if (macro === undefined || ids.has(macro.actionId)) return;
-    macros.push(macro);
-    ids.add(macro.actionId);
-  }
-  return { overrides: Object.fromEntries(overrides), macros };
 }
 
 function parseBoundedNumber(value: unknown, bounds: { min: number; max: number }): number | undefined {
@@ -157,7 +91,6 @@ const VIEWER_VALIDATORS: { [K in keyof ViewerValues]: (value: unknown) => Viewer
   terminalFontSize: (value) => value === null ? null : parseBoundedNumber(value, FONT_BOUNDS),
   sidebarOpen: (value) => typeof value === "boolean" ? value : undefined,
   sidebarWidth: (value) => parseBoundedNumber(value, WIDTH_BOUNDS),
-  shortcuts: parseShortcuts,
 };
 
 function isViewerKey(key: string): key is ViewerKey {

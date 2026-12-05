@@ -173,13 +173,6 @@ export function makeMacroActionId(label: string, existingIds: Iterable<string>):
   }
 }
 
-export function sameMacroAction(a: MacroAction, b: MacroAction): boolean {
-  if (a.actionId !== b.actionId || a.label !== b.label) return false;
-  return a.target.type === "riff"
-    ? b.target.type === "riff" && a.target.riff_preset === b.target.riff_preset
-    : b.target.type === "palette" && a.target.paletteActionId === b.target.paletteActionId;
-}
-
 /**
  * Project a macro into a registry KeyBinding. Macros ship NO default combo —
  * `code: ""` resolves unbound unless a `hexokit-keybindings` override supplies

@@ -1,59 +1,93 @@
-import { makeMacroActionId, type MacroAction, type MacroTarget } from "@/lib/macros";
-import { editShortcuts, readShortcuts, useShortcuts } from "@/lib/shortcuts-store";
+import { useCallback, useEffect, useState } from "react";
+import {
+  MACROS_STORAGE_KEY,
+  makeMacroActionId,
+  migrateLegacyMacros,
+  readStoredMacros,
+  writeStoredMacros,
+  type MacroAction,
+  type MacroTarget,
+} from "@/lib/macros";
+import { readStoredOverrides, writeStoredOverrides } from "@/lib/keybindings";
+
+/**
+ * Reactive macro store (260730-hbyh). Thin React integration over the pure
+ * `lib/macros.ts` model: reads the per-device macro definitions from
+ * `localStorage["hexokit-macros"]` and keeps every subscriber in sync — the
+ * same in-module pub/sub + native `storage`-event pattern as
+ * `use-keybindings.ts` (which composes this hook so macro bindings ride the
+ * shared effective map).
+ *
+ * A macro's KEY COMBO is not stored here — it lives as an ordinary override
+ * entry in `localStorage["hexokit-keybindings"]` keyed by the macro's actionId.
+ * `removeMacro` therefore also drops that diff entry (no orphaned overrides;
+ * a later same-slug macro must not inherit a ghost combo). `useKeybindings`
+ * re-reads override storage whenever macros change, so the cleanup is visible
+ * without a keybinding-store notification.
+ */
+
+const subscribers = new Set<(macros: MacroAction[]) => void>();
+
+function persistMacros(macros: MacroAction[]): void {
+  writeStoredMacros(macros);
+  for (const listener of subscribers) listener(macros);
+}
 
 export type UseMacros = {
   /** The stored macro definitions, in insertion order. */
   macros: MacroAction[];
-  /** Create a macro and return its action id synchronously. */
+  /** Create a macro (id derived from the label, uniquified). Returns its actionId. */
   addMacro: (label: string, target: MacroTarget) => string;
-  /** Resolve with the action id once the store accepts the macro. */
-  addMacroWithConfirmation: (label: string, target: MacroTarget) => Promise<string | null>;
-  /** Delete a macro and its binding override. */
+  /** Delete a macro AND its `hexokit-keybindings` diff entry. */
   removeMacro: (actionId: string) => void;
 };
 
-function createMacro(label: string, target: MacroTarget, onSettled?: (id: string | null) => void): string {
-  const actionId = makeMacroActionId(label, readShortcuts().macros.map((macro) => macro.actionId));
-  const macro: MacroAction = { actionId, kind: "macro", label, target };
-  editShortcuts({
-    creates: macro,
-    apply: (current) => {
-      if (current.macros.some((entry) => entry.actionId === actionId)) return;
-      return { next: { ...current, macros: [...current.macros, macro] }, changed: ["macros"] };
-    },
-    onSettled: (accepted) => onSettled?.(accepted ? actionId : null),
-  });
-  return actionId;
-}
-
-function addMacro(label: string, target: MacroTarget): string {
-  return createMacro(label, target);
-}
-
-function addMacroWithConfirmation(label: string, target: MacroTarget): Promise<string | null> {
-  return new Promise((resolve) => { createMacro(label, target, resolve); });
-}
-
-function removeMacro(actionId: string): void {
-  const macro = readShortcuts().macros.find((entry) => entry.actionId === actionId);
-  editShortcuts({
-    requires: macro,
-    apply: ({ macros, overrides }) => {
-      const changed: ("macros" | "overrides")[] = [];
-      if (macro) changed.push("macros");
-      if (Object.hasOwn(overrides, actionId)) changed.push("overrides");
-      if (changed.length === 0) return;
-      const next = { ...overrides };
-      delete next[actionId];
-      return {
-        next: { overrides: next, macros: macro ? macros.filter((entry) => entry.actionId !== actionId) : macros },
-        changed,
-      };
-    },
-  });
-}
-
 export function useMacros(): UseMacros {
-  const { macros } = useShortcuts();
-  return { macros, addMacro, addMacroWithConfirmation, removeMacro };
+  const [macros, setMacros] = useState<MacroAction[]>(readStoredMacros);
+
+  useEffect(() => {
+    // Legacy riff targets (`preset`) are read as `riff_preset` already; this
+    // rewrites storage once so the legacy reader can eventually be dropped.
+    migrateLegacyMacros();
+    const onNotify = (next: MacroAction[]) => setMacros(next);
+    subscribers.add(onNotify);
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== MACROS_STORAGE_KEY) return;
+      setMacros(readStoredMacros());
+    };
+    window.addEventListener("storage", onStorage);
+    // Resync in case another subscriber wrote between mount and effect.
+    setMacros(readStoredMacros());
+    return () => {
+      subscribers.delete(onNotify);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, []);
+
+  const addMacro = useCallback((label: string, target: MacroTarget): string => {
+    // Compute against the CURRENT stored list (not the possibly-stale render
+    // snapshot) so rapid successive adds compose correctly.
+    const current = readStoredMacros();
+    const actionId = makeMacroActionId(
+      label,
+      current.map((m) => m.actionId),
+    );
+    persistMacros([...current, { actionId, kind: "macro", label, target }]);
+    return actionId;
+  }, []);
+
+  const removeMacro = useCallback((actionId: string) => {
+    const current = readStoredMacros();
+    const next = current.filter((m) => m.actionId !== actionId);
+    if (next.length !== current.length) persistMacros(next);
+    // Drop the macro's combo diff so a future same-id macro starts unbound.
+    const overrides = readStoredOverrides();
+    if (Object.prototype.hasOwnProperty.call(overrides, actionId)) {
+      const trimmed = { ...overrides };
+      delete trimmed[actionId];
+      writeStoredOverrides(trimmed);
+    }
+  }, []);
+
+  return { macros, addMacro, removeMacro };
 }

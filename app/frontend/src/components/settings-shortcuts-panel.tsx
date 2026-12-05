@@ -1,5 +1,4 @@
 import { settingsAnchorPath, shortcutAddress } from "@/lib/settings-address";
-import { useViewerPrefs } from "@/lib/viewer-prefs-store";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { INPUT_FOCUS } from "@/components/controls";
 import { useKeybindings } from "@/hooks/use-keybindings";
@@ -253,10 +252,9 @@ export function SettingsShortcutsPanel({
    *  the add flow). */
   riffPresetNames?: readonly string[] | null;
 }) {
-  const { bindings, byAction, overrides, host, setBindingWithConfirmation, resetBinding, resetAll } =
+  const { bindings, byAction, overrides, host, setBinding, resetBinding, resetAll } =
     useKeybindings();
-  const { macros, addMacroWithConfirmation, removeMacro } = useMacros();
-  const appWide = useViewerPrefs().confirmed !== null;
+  const { macros, addMacro, removeMacro } = useMacros();
 
   // Display platform for keycap rendering — a VIEW toggle only (capture always
   // reads the physical host platform). Initialized from the detected host,
@@ -288,8 +286,6 @@ export function SettingsShortcutsPanel({
   const [addQuery, setAddQuery] = useState("");
   const [addTarget, setAddTarget] = useState<{ label: string; target: MacroTarget } | null>(null);
   const [addName, setAddName] = useState("");
-  const [addFailed, setAddFailed] = useState(false);
-  const [addingMacro, setAddingMacro] = useState(false);
 
   // Section anchors for the jump-nav chips (260801-sm6g).
   const sectionRefs = useRef<Partial<Record<JumpSectionId, HTMLElement | null>>>({});
@@ -327,7 +323,7 @@ export function SettingsShortcutsPanel({
   // global dispatcher, and the legacy listeners; Esc cancels the capture only
   // (the dialog does NOT close).
   useEffect(() => {
-    if (!capturingId || !byAction.has(capturingId)) return;
+    if (!capturingId) return;
     const actionId = capturingId;
     function onCaptureKey(e: KeyboardEvent) {
       e.preventDefault();
@@ -339,34 +335,31 @@ export function SettingsShortcutsPanel({
       const combo = captureFromEvent(e, host.platform);
       if (!combo) return; // modifier-only / tier-less press — keep capturing
       const self = byAction.get(actionId);
-      setBindingWithConfirmation(actionId, combo, (saved) => {
-        if (!saved) return;
-        const { stolenFrom } = saved;
-        // Tier-aware claim match (260730-n789): the mac ⌘ tier carries its own
-        // claimed set (shell menu accelerators / browser-reserved keys).
-        const claimed = claimedKeys(host.platform, host.shell).find(
-          (c) => c.tier === combo.tier && c.code === combo.code,
-        );
-        if (stolenFrom) {
-          const victim = byAction.get(stolenFrom);
-          setNotice({
-            actionId,
-            text: `⚠ took ${formatCombo(combo, host.platform)} from “${victim?.label ?? stolenFrom}” — it is now unbound (rebind or reset it)`,
-          });
-        } else if (claimed) {
-          setNotice({
-            actionId,
-            text: `⚠ ${formatCombo(combo, host.platform)} is claimed by ${claimed.owner} (${claimed.label}) — it may never reach ${self?.label ?? "this action"}`,
-          });
-        } else {
-          setNotice(null);
-        }
-      });
+      const stolenFrom = setBinding(actionId, combo);
+      // Tier-aware claim match (260730-n789): the mac ⌘ tier carries its own
+      // claimed set (shell menu accelerators / browser-reserved keys).
+      const claimed = claimedKeys(host.platform, host.shell).find(
+        (c) => c.tier === combo.tier && c.code === combo.code,
+      );
+      if (stolenFrom) {
+        const victim = byAction.get(stolenFrom);
+        setNotice({
+          actionId,
+          text: `⚠ took ${formatCombo(combo, host.platform)} from “${victim?.label ?? stolenFrom}” — it is now unbound (rebind or reset it)`,
+        });
+      } else if (claimed) {
+        setNotice({
+          actionId,
+          text: `⚠ ${formatCombo(combo, host.platform)} is claimed by ${claimed.owner} (${claimed.label}) — it may never reach ${self?.label ?? "this action"}`,
+        });
+      } else {
+        setNotice(null);
+      }
       setCapturingId(null);
     }
     window.addEventListener("keydown", onCaptureKey, { capture: true });
     return () => window.removeEventListener("keydown", onCaptureKey, { capture: true });
-  }, [capturingId, host, byAction, setBindingWithConfirmation]);
+  }, [capturingId, host, byAction, setBinding]);
 
   // Per-tier map key states: keycaps/claims follow the DISPLAY platform, the
   // bound/custom states come from the HOST-effective map (the toggle is a
@@ -507,24 +500,16 @@ export function SettingsShortcutsPanel({
     );
   });
 
-  const handleAddMacro = async () => {
-    if (addingMacro || !addTarget || !addName.trim()) return;
-    setCapturingId(null);
-    setAddFailed(false);
-    setAddingMacro(true);
-    const actionId = await addMacroWithConfirmation(addName.trim(), addTarget.target);
-    setAddingMacro(false);
-    if (actionId === null) {
-      setAddFailed(true);
-      return;
-    }
+  const handleAddMacro = () => {
+    if (!addTarget || !addName.trim()) return;
+    const actionId = addMacro(addName.trim(), addTarget.target);
     setAddOpen(false);
     setAddQuery("");
     setAddTarget(null);
     setAddName("");
     setNotice(null);
     // Arm capture on the fresh row — "name it, capture a key" in one flow.
-    setCapturingId((current) => current ?? actionId);
+    setCapturingId(actionId);
   };
 
   const handleDeleteMacro = (macro: MacroAction) => {
@@ -918,7 +903,7 @@ export function SettingsShortcutsPanel({
                     {missingRiffPreset && (
                       <span
                         className="flex-none text-[9.5px] tracking-wider uppercase px-2 py-px rounded-full border border-red-500/60 text-red-500"
-                        title={`riff preset “${m.target.type === "riff" ? m.target.riff_preset : ""}” is missing on this host. Running the macro here shows an error.`}
+                        title={`riff preset “${m.target.type === "riff" ? m.target.riff_preset : ""}” is not among this group's riff presets — running the macro will fail with an error toast`}
                       >
                         missing riff preset
                       </span>
@@ -1028,16 +1013,14 @@ export function SettingsShortcutsPanel({
                   <button
                     type="button"
                     onClick={handleAddMacro}
-                    disabled={addingMacro || !addTarget || !addName.trim()}
+                    disabled={!addTarget || !addName.trim()}
                     className="rk-glint flex-none text-[11px] px-3 py-1 rounded border border-border text-text-primary disabled:opacity-40 hover:border-accent-green hover:text-accent-green"
                   >
                     add + capture key
                   </button>
                   <button
                     type="button"
-                    disabled={addingMacro}
                     onClick={() => {
-                      setAddFailed(false);
                       setAddOpen(false);
                       setAddQuery("");
                       setAddTarget(null);
@@ -1048,7 +1031,6 @@ export function SettingsShortcutsPanel({
                     cancel
                   </button>
                 </div>
-                {addFailed && <p role="alert" className="text-red-500">Could not save the macro.</p>}
               </div>
             )}
           </section>
@@ -1131,13 +1113,9 @@ export function SettingsShortcutsPanel({
       {/* ── footer ─────────────────────────────────────── */}
       <div className="flex items-center gap-2.5 py-3 border-t border-border text-[11px] text-text-secondary flex-wrap">
         <span>
-          {appWide ? (
-            <>app &amp; custom bindings are stored in HexoKit Desktop{" "}
-              <span className="opacity-60">(prefs.json · viewer.shortcuts)</span> and apply to every host</>
-          ) : (
-            <>app &amp; custom bindings are stored in this browser{" "}
-              <span className="opacity-60">(localStorage · hexokit-keybindings)</span></>
-          )}{" "}· tmux keys are read live from the server
+          app &amp; custom bindings are stored in this browser{" "}
+          <span className="opacity-60">(localStorage · hexokit-keybindings)</span> · tmux keys
+          are read live from the server
         </span>
         <span className="flex-1" />
         <button

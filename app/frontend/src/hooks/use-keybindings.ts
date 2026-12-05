@@ -1,20 +1,47 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   DEFAULT_BINDINGS,
+  KEYBINDINGS_STORAGE_KEY,
   applyCapture,
   detectPlatform,
+  readStoredOverrides,
   resolveBindings,
+  writeStoredOverrides,
   type BindingCombo,
   type BindingHost,
   type BindingOverrides,
   type EffectiveBinding,
   type KeyBinding,
 } from "@/lib/keybindings";
-import { isMacroActionId, macroToBinding } from "@/lib/macros";
-import { editShortcuts, readShortcuts, useShortcuts } from "@/lib/shortcuts-store";
+import { macroToBinding, readStoredMacros } from "@/lib/macros";
+import { useMacros } from "@/hooks/use-macros";
 import { isShell } from "@/lib/shell";
 
-type CaptureConfirmation = (saved: { stolenFrom: string | null } | null) => void;
+/**
+ * Reactive keybinding store (260730-g40a). Thin React integration over the
+ * pure `lib/keybindings.ts` registry: reads the per-device override diffs
+ * from `localStorage["hexokit-keybindings"]`, resolves the effective map for
+ * this host, and keeps every subscriber in sync.
+ *
+ * Same-tab reactivity uses an in-module pub/sub (the
+ * `use-local-storage-enum.ts` pattern — the native `storage` event fires only
+ * across tabs); cross-tab sync rides `storage` for free. All writes funnel
+ * through `persist()` so subscribers can never miss an update.
+ *
+ * MACRO-AWARE (260730-hbyh): the effective map resolves over the builtin
+ * defaults PLUS the stored macros (`lib/macros.ts`, projected via
+ * `macroToBinding` — keyless defaults whose combos live solely in the
+ * override diffs). Because macros ride this one map, the dispatcher, palette
+ * hints, the overlay tier-map, the terminal seam, and steal-with-warning all
+ * see them with no consumer changes.
+ */
+
+const subscribers = new Set<(overrides: BindingOverrides) => void>();
+
+function persist(overrides: BindingOverrides): void {
+  writeStoredOverrides(overrides);
+  for (const listener of subscribers) listener(overrides);
+}
 
 export type UseKeybindings = {
   /** The effective map for this host, in registry (display) order. */
@@ -30,10 +57,6 @@ export type UseKeybindings = {
    * actionId the combo was taken from (now unbound) or null.
    */
   setBinding: (actionId: string, combo: BindingCombo) => string | null;
-  /** Report the saved capture result, or null if the edit was discarded. */
-  setBindingWithConfirmation: (
-    actionId: string, combo: BindingCombo, onSettled: CaptureConfirmation,
-  ) => void;
   /** Drop one action's diff (restore its default). */
   resetBinding: (actionId: string) => void;
   /** Drop every diff. */
@@ -48,7 +71,31 @@ export function useKeybindings(): UseKeybindings {
     [],
   );
 
-  const { overrides, macros } = useShortcuts();
+  const [overrides, setOverrides] = useState<BindingOverrides>(readStoredOverrides);
+  const { macros } = useMacros();
+
+  useEffect(() => {
+    const onNotify = (next: BindingOverrides) => setOverrides(next);
+    subscribers.add(onNotify);
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== KEYBINDINGS_STORAGE_KEY) return;
+      setOverrides(readStoredOverrides());
+    };
+    window.addEventListener("storage", onStorage);
+    // Resync in case another subscriber wrote between mount and effect.
+    setOverrides(readStoredOverrides());
+    return () => {
+      subscribers.delete(onNotify);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, []);
+
+  // A macro change can carry an override-store side effect (`removeMacro`
+  // drops the deleted macro's diff without a keybinding-store notification) —
+  // re-read override storage so the two stores can never drift in-memory.
+  useEffect(() => {
+    setOverrides(readStoredOverrides());
+  }, [macros]);
 
   const defaults = useMemo<KeyBinding[]>(
     () => [...DEFAULT_BINDINGS, ...macros.map(macroToBinding)],
@@ -65,52 +112,39 @@ export function useKeybindings(): UseKeybindings {
     [bindings],
   );
 
-  const captureBinding = useCallback(
-    (actionId: string, combo: BindingCombo, onSettled?: CaptureConfirmation): string | null => {
-      const bindingMacro = isMacroActionId(actionId);
-      const macro = bindingMacro ? readShortcuts().macros.find((entry) => entry.actionId === actionId) : undefined;
-      if (bindingMacro && !macro) {
-        onSettled?.(null);
-        return null;
-      }
-      let stolenFrom: string | null = null;
-      editShortcuts({
-        requires: macro,
-        apply: ({ overrides, macros }) => {
-          const freshDefaults = [...DEFAULT_BINDINGS, ...macros.map(macroToBinding)];
-          const effective = resolveBindings(freshDefaults, overrides, host);
-          const capture = applyCapture(effective, overrides, actionId, combo, host, freshDefaults);
-          stolenFrom = capture.stolenFrom;
-          return { next: { overrides: capture.overrides, macros }, changed: ["overrides"] };
-        },
-        onSettled: (accepted) => onSettled?.(accepted ? { stolenFrom } : null),
-      });
+  const setBinding = useCallback(
+    (actionId: string, combo: BindingCombo): string | null => {
+      // Compute against the CURRENT stored diffs AND macros (not the possibly-
+      // stale render snapshot) so rapid successive captures compose correctly
+      // and macro-owned combos are steal-detected.
+      const current = readStoredOverrides();
+      const freshDefaults = [...DEFAULT_BINDINGS, ...readStoredMacros().map(macroToBinding)];
+      const effective = resolveBindings(freshDefaults, current, host);
+      const { overrides: next, stolenFrom } = applyCapture(
+        effective,
+        current,
+        actionId,
+        combo,
+        host,
+        freshDefaults,
+      );
+      persist(next);
       return stolenFrom;
     },
     [host],
   );
 
-  const setBinding = useCallback((actionId: string, combo: BindingCombo) => {
-    return captureBinding(actionId, combo);
-  }, [captureBinding]);
-
   const resetBinding = useCallback((actionId: string) => {
-    editShortcuts({
-      requires: isMacroActionId(actionId) ? readShortcuts().macros.find((entry) => entry.actionId === actionId) : undefined,
-      apply: ({ overrides, macros }) => {
-        if (!Object.hasOwn(overrides, actionId)) return;
-        const next = { ...overrides };
-        delete next[actionId];
-        return { next: { overrides: next, macros }, changed: ["overrides"] };
-      },
-    });
+    const current = readStoredOverrides();
+    if (!Object.prototype.hasOwnProperty.call(current, actionId)) return;
+    const next = { ...current };
+    delete next[actionId];
+    persist(next);
   }, []);
 
   const resetAll = useCallback(() => {
-    editShortcuts({
-      apply: ({ macros }) => ({ next: { overrides: {}, macros }, changed: ["overrides"] }),
-    });
+    persist({});
   }, []);
 
-  return { bindings, byAction, overrides, host, setBinding, setBindingWithConfirmation: captureBinding, resetBinding, resetAll };
+  return { bindings, byAction, overrides, host, setBinding, resetBinding, resetAll };
 }

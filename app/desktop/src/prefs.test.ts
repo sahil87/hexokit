@@ -116,15 +116,6 @@ test("strip and zoom updates preserve each other", () => {
   assert.equal(loadPrefs(dir).view.zoomLevel, 0);
 });
 
-const macro = {
-  actionId: "macro:demo",
-  kind: "macro",
-  label: "Demo",
-  target: { type: "riff", riff_preset: "demo" },
-};
-const binding = { code: "KeyQ", tier: "cmd" };
-const shortcuts = { overrides: { "macro:demo": binding, "some-action": null }, macros: [macro] };
-
 test("viewer keys round-trip with clamping and retain the other preference blocks", () => {
   const dir = tmpDataDir();
   setPref(dir, "strip.motion", "cut");
@@ -132,12 +123,11 @@ test("viewer keys round-trip with clamping and retain the other preference block
   setPref(dir, "viewer.terminalFontSize", 100);
   setPref(dir, "viewer.sidebarOpen", false);
   setPref(dir, "viewer.sidebarWidth", -100);
-  setPref(dir, "viewer.shortcuts", shortcuts);
   const prefs = loadPrefs(dir);
   assert.deepEqual(prefs, {
     strip: { effect: "glow", motion: "cut" },
     view: { zoomLevel: 2 },
-    viewer: { terminalFontSize: 24, sidebarOpen: false, sidebarWidth: 160, shortcuts },
+    viewer: { terminalFontSize: 24, sidebarOpen: false, sidebarWidth: 160 },
   });
   assert.equal(setPref(dir, "viewer.sidebarWidth", 500)?.viewer.sidebarWidth, 400);
   assert.equal(setPref(dir, "viewer.terminalFontSize", 0)?.viewer.terminalFontSize, 8);
@@ -148,7 +138,7 @@ test("viewer keys round-trip with clamping and retain the other preference block
 
 test("invalid viewer values leave adjacent keys and the other blocks intact", () => {
   const dir = tmpDataDir();
-  writeFileSync(join(dir, "prefs.json"), '{"strip":{"motion":"cut"},"view":{"zoomLevel":1},"viewer":{"terminalFontSize":1e309,"sidebarOpen":"false","sidebarWidth":260,"shortcuts":[]}}');
+  writeFileSync(join(dir, "prefs.json"), '{"strip":{"motion":"cut"},"view":{"zoomLevel":1},"viewer":{"terminalFontSize":1e309,"sidebarOpen":"false","sidebarWidth":260}}');
   const expected = { strip: { effect: "glow", motion: "cut" }, view: { zoomLevel: 1 }, viewer: { sidebarWidth: 260 } };
   assert.deepEqual(loadPrefs(dir), expected);
   assert.equal(setPref(dir, "viewer.terminalFontSize", Infinity), null);
@@ -159,32 +149,20 @@ test("invalid viewer values leave adjacent keys and the other blocks intact", ()
   assert.deepEqual(loadPrefs(dir), expected);
 });
 
-test("shortcut validation rejects the entire value and projects accepted fields", () => {
+test("the retired shortcuts key is ignored on load and rejected on set and seed", () => {
   const dir = tmpDataDir();
-  const projected = {
-    overrides: { "macro:demo": { ...binding, extra: false }, "some-action": null },
-    macros: [{ ...macro, extra: 1, target: { ...macro.target, extra: 1 } }],
-    extra: true,
-  };
-  assert.deepEqual(setPref(dir, "viewer.shortcuts", projected)?.viewer.shortcuts, shortcuts);
-  const invalid = [
-    { ...shortcuts, overrides: Object.fromEntries(Array.from({ length: 257 }, (_, i) => [String(i), null])) },
-    { ...shortcuts, macros: Array.from({ length: 101 }, (_, i) => ({ ...macro, actionId: `macro:m${i}` })) },
-    { ...shortcuts, overrides: { id: { ...binding, tier: "bare" } } },
-    { ...shortcuts, overrides: { id: { ...binding, code: "Key-Q" } } },
-    { ...shortcuts, overrides: { ["x".repeat(129)]: binding } },
-    { ...shortcuts, macros: [{ ...macro, actionId: "builtin" }] },
-    { ...shortcuts, macros: [macro, macro] },
-    { ...shortcuts, macros: [{ ...macro, label: "" }] },
-    { ...shortcuts, macros: [{ ...macro, target: { type: "palette", paletteActionId: "macro:other" } }] },
-  ];
-  for (const value of invalid) {
-    assert.equal(setPref(dir, "viewer.shortcuts", value), null);
-    assert.deepEqual(loadPrefs(dir).viewer.shortcuts, shortcuts);
-  }
-  const newAction = { ...macro, target: { type: "palette", paletteActionId: "newer-palette-action" } };
-  assert.deepEqual(setPref(dir, "viewer.shortcuts", { overrides: {}, macros: [newAction] })?.viewer.shortcuts,
-    { overrides: {}, macros: [newAction] });
+  const path = join(dir, "prefs.json");
+  const shortcuts = { overrides: {}, macros: [] };
+  const stored = JSON.stringify({ version: 1, viewer: { terminalFontSize: 15, shortcuts } });
+  writeFileSync(path, stored);
+
+  assert.deepEqual(loadPrefs(dir).viewer, { terminalFontSize: 15 });
+  assert.equal(setPref(dir, "viewer.shortcuts", shortcuts), null);
+  assert.equal(seedViewerPrefs(dir, { sidebarOpen: false, shortcuts }), null);
+  assert.equal(readFileSync(path, "utf8"), stored);
+
+  assert.deepEqual(setPref(dir, "viewer.sidebarWidth", 260)?.viewer, { terminalFontSize: 15, sidebarWidth: 260 });
+  assert.deepEqual(JSON.parse(readFileSync(path, "utf8")).viewer, { terminalFontSize: 15, sidebarWidth: 260 });
 });
 
 test("seed fills only absent keys, keeps explicit null, and reports whether it wrote", () => {

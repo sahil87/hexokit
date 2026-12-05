@@ -1,5 +1,8 @@
 # Intake: Per-viewer preferences follow the user across hosts in the desktop app
 
+> **Scope change — 2026-12-05 (user decision).** Keybindings and macros are **removed from this change** and move to a follow-up change. After the automatic rework budget (three rounds) and one extra user-approved round, review still found defects, every one of them in the combined shortcut store (edits racing in-flight writes, the start-up window before the app's value loads, refusal recovery). The user had chosen, when asked, to split in that case: this change ships **terminal font size and sidebar open/width only**; keybindings and macros stay in per-origin localStorage exactly as on the base branch. Everything below about the `viewer.shortcuts` key, shortcut/macro validation limits, the combined shortcut store, legacy shortcut normalization before seeding, the Shortcuts footer hint and the missing-preset badge wording is **superseded** and kept only as background for the follow-up. The decisions that still apply: desktop app only; one app-wide value, no per-host override; `viewer` block in `prefs.json` with per-key validation (font null or 8–24px, sidebar width 160–400px); capability detection from the `prefs:get` payload; localStorage as first-paint cache; absent-vs-reset for font; main-side set-if-absent seeding; only manual sidebar toggles save app-wide; cross-host writes accepted with main-side validation; the Constitution IV amendment.
+
+
 **Change**: 261204-sfqw-viewer-prefs-follow-across-hosts
 **Created**: 2026-12-04
 
