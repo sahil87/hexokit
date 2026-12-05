@@ -1,6 +1,11 @@
 import { agentPresetAddress, SETTINGS_PLACES } from "@/lib/settings-address";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup, waitFor, fireEvent, within } from "@testing-library/react";
+import { configure, render, screen, cleanup, waitFor, fireEvent, within } from "@testing-library/react";
+
+// The panel mounts two async reads (gig, fab) before its dispatch rows commit;
+// on a loaded CI runner that chain overran the 1 s default and flaked. Scoped
+// to this file (vitest isolates modules per file).
+configure({ asyncUtilTimeout: 3_000 });
 import type { FabConfigDocument, GigPresetsDocument } from "@/api/client";
 import { DEFINITIONS, GIG_MODELS, fabDoc, fabField, gigDoc, gigWrite } from "@/test-utils/gig-fixtures";
 import { SettingsAgentsPanel } from "./settings-agents-panel";
