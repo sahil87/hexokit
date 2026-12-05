@@ -206,6 +206,31 @@ func TestClient_DispatchAndGenerationBump(t *testing.T) {
 	_ = c.Close()
 }
 
+func TestClient_SessionRenameBumpsGenerationAndRefreshesGroups(t *testing.T) {
+	sink := &recordingSink{}
+	rwc := newPipeReaderFromBytes([]byte("%begin 1 1 0\n%session-renamed $1 beta\n"))
+	dial := func(ctx context.Context, socket string) (*exec.Cmd, io.ReadWriteCloser, error) {
+		return &exec.Cmd{}, rwc, nil
+	}
+	c, err := openWith(context.Background(), "test", sink, dial, realSleep)
+	if err != nil {
+		t.Fatalf("openWith: %v", err)
+	}
+	defer c.Close()
+
+	testutil.MustWaitUntil(t, 2*time.Second, func() bool { return c.Generation() != 0 },
+		"generation never advanced on %%session-renamed")
+	if got := c.Generation(); got != 1 {
+		t.Errorf("generation = %d, want 1", got)
+	}
+
+	sink.mu.Lock()
+	defer sink.mu.Unlock()
+	if sink.sessionsChanged != 1 {
+		t.Errorf("sessionsChanged = %d, want 1", sink.sessionsChanged)
+	}
+}
+
 // TestClient_UnlinkedWindowBumpsGeneration verifies the SSE-sync fix: a
 // %unlinked-window-* notification (a window change in a session this client is
 // not attached to) advances the generation counter so the SSE hub rebuilds its

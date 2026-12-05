@@ -1,0 +1,9 @@
+{"action":"enter","driver":"fab-proceed","event":"stage-transition","stage":"intake","ts":"2026-12-05T10:04:21Z"}
+{"args":"Renaming the group you are viewing bounces you to the Workspace overview: fix the frontend kill-redirect firing on the one stale render after a session-name change (regression from #1243), and handle tmux %session-renamed in the tmuxctl parser/dispatch so the SSE snapshot rebuilds immediately instead of waiting for the 12s safety poll","cmd":"fab-proceed","event":"command","ts":"2026-12-05T10:04:21Z"}
+{"delta":"+4.1","event":"confidence","score":4.1,"trigger":"calc-score","ts":"2026-12-05T10:09:25Z"}
+{"cmd":"fab-switch","event":"command","ts":"2026-12-05T10:10:07Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-05T10:10:59Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-05T10:11:13Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-sol","run":"5f5fb2c4","rung":"pane","stage":"apply","ts":"2026-12-05T10:12:18Z"}
+{"action":"end","cli":"codex","duration_s":3059,"effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-sol","run":"5f5fb2c4","rung":"pane","stage":"apply","state":"done","ts":"2026-12-05T11:03:17Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-05T11:47:01Z"}
