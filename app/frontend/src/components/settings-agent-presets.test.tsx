@@ -18,7 +18,10 @@ import {
   CLAUDE_ROW,
   DEFINITIONS,
   GIG_MODELS,
+  GIG_ROLES,
+  LEGACY_PRESET_ROW,
   NIGHT_SHIFT_ROW,
+  SAVED_KIMI_MODEL,
   SOLO_ROW,
   fabDoc,
   gigDoc,
@@ -623,6 +626,206 @@ describe("editor — every change is one whole-preset put", () => {
     fireEvent.change(control("Extends"), { target: { value: "claude-codex" } });
     expect(await within(editor()).findByRole("alert")).toHaveTextContent("would make a cycle");
     expect(control("Extends")).toHaveValue("claude");
+  });
+});
+
+describe("unknown saved roles", () => {
+  const name = LEGACY_PRESET_ROW.name;
+  const definition = DEFINITIONS[name];
+  const { quick, ...known } = definition.roles;
+  const unknownRow = () => screen.getByTestId("unknown-role-row-quick");
+  const choice = () => control("What to do with quick");
+  const apply = () => within(editor()).getByRole("button", { name: "Apply" });
+
+  async function openLegacyPreset(doc: GigPresetDefinition = definition) {
+    const presets = [CLAUDE_ROW, { ...LEGACY_PRESET_ROW, source: doc.source }];
+    defineShow({ [name]: doc });
+    vi.mocked(putGigPreset).mockImplementation(async (_name, body) =>
+      gigWrite({ presets }, { ...doc, ...body, roles: body.roles ?? {} }),
+    );
+    await renderPanel(gigDoc({ presets }));
+    choosePreset(name);
+    await screen.findByTestId("unknown-role-row-quick");
+  }
+
+  function chooseRemove(select: HTMLSelectElement) {
+    const remove = within(select).getByRole<HTMLOptionElement>("option", { name: "Remove" });
+    fireEvent.change(select, { target: { value: remove.value } });
+  }
+
+  async function refreshRoster(roles: typeof GIG_ROLES) {
+    vi.mocked(putGigPreset).mockRejectedValueOnce(new Error("gig refused the edit"));
+    vi.mocked(getGigPresets).mockResolvedValueOnce(gigDoc({ presets: [CLAUDE_ROW, LEGACY_PRESET_ROW], roles }));
+    fireEvent.change(control("fast CLI"), { target: { value: "claude" } });
+    await within(editor()).findByRole("alert");
+  }
+
+  it("shows saved values below known roles before any write", async () => {
+    await openLegacyPreset();
+    const row = within(unknownRow());
+    expect(unknownRow().previousElementSibling).toHaveAttribute("data-testid", "role-row-triage");
+    expect(row.getByRole("rowheader")).toHaveTextContent("quick (unknown)");
+    const [cli, model, effort] = row.getAllByRole("cell");
+    expect(cli).toHaveTextContent("kimi");
+    expect(model).toHaveTextContent(SAVED_KIMI_MODEL);
+    expect(within(effort).getByLabelText("not set")).toHaveTextContent("—");
+    expect(row.getAllByRole("combobox")).toEqual([choice()]);
+    expect(row.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.getByTestId("unknown-roles-note")).toHaveTextContent("including rename and duplicate");
+    expect(apply()).toBeDisabled();
+    expect(putGigPreset).not.toHaveBeenCalled();
+  });
+
+  it("shows the unknown row and read-only note without repair controls", async () => {
+    await openLegacyPreset({ ...definition, source: "repo", editable: false });
+    expect(within(unknownRow()).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(screen.getByTestId("unknown-roles-note")).toHaveTextContent("their settings are ignored.");
+    expect(screen.getByTestId("unknown-roles-note")).not.toHaveTextContent("Choose");
+    expect(screen.getByTestId("preset-editor-note")).toHaveTextContent(
+      "Repo presets are read-only. gig refuses to duplicate this preset while it contains unknown roles.",
+    );
+    expect(within(editor()).queryByRole("button", { name: "Apply" })).not.toBeInTheDocument();
+    expect(within(editor()).getByRole("button", { name: "Duplicate" })).toBeEnabled();
+  });
+
+  it("removes the stale key in one put and focuses the last known CLI", async () => {
+    await openLegacyPreset();
+    chooseRemove(choice());
+    expect(putGigPreset).not.toHaveBeenCalled();
+    fireEvent.click(apply());
+    await waitFor(() => expect(screen.queryByTestId("unknown-role-row-quick")).not.toBeInTheDocument());
+    expect(putGigPreset).toHaveBeenCalledExactlyOnceWith(name, {
+      description: definition.description, extends: definition.extends, roles: known,
+    });
+    expect(control("triage CLI")).toHaveFocus();
+  });
+
+  it("moves all saved settings to the chosen target and focuses its CLI", async () => {
+    await openLegacyPreset();
+    expect(optionTexts(choice())).toContain("Move to fast (replaces its settings)");
+    fireEvent.change(choice(), { target: { value: "fast" } });
+    expect(putGigPreset).not.toHaveBeenCalled();
+    fireEvent.click(apply());
+    await waitFor(() => expect(control("fast CLI")).toHaveValue("kimi"));
+    expect(putGigPreset).toHaveBeenCalledExactlyOnceWith(name, {
+      description: definition.description, extends: definition.extends, roles: { ...known, fast: quick },
+    });
+    expect(control("fast model")).toHaveValue(SAVED_KIMI_MODEL);
+    expect(screen.queryByTestId("unknown-role-row-quick")).not.toBeInTheDocument();
+    expect(control("fast CLI")).toHaveFocus();
+  });
+
+  it("waits for every choice and disables targets already picked by another row", async () => {
+    await openLegacyPreset({ ...definition, roles: { ...definition.roles, retired: { cli: "claude" } } });
+    fireEvent.change(choice(), { target: { value: "fast" } });
+    expect(apply()).toBeDisabled();
+    const other = control("What to do with retired");
+    expect(within(other).getByRole("option", { name: /Move to fast/ })).toBeDisabled();
+    chooseRemove(other);
+    expect(apply()).toBeEnabled();
+    fireEvent.click(apply());
+    await waitFor(() => expect(screen.queryAllByTestId(/^unknown-role-row-/)).toHaveLength(0));
+    expect(putGigPreset).toHaveBeenCalledExactlyOnceWith(name, {
+      description: definition.description, extends: definition.extends, roles: { ...known, fast: quick },
+    });
+  });
+
+  it("keeps the saved values of a re-registered role with a staged removal", async () => {
+    await openLegacyPreset({ ...definition, roles: { ...definition.roles, retired: { cli: "claude" } } });
+    chooseRemove(choice());
+    await refreshRoster([...GIG_ROLES, { name: "quick", source: "registered", by: ["test"], about: "" }]);
+
+    expect(screen.queryByTestId("unknown-role-row-quick")).not.toBeInTheDocument();
+    expect(control("quick CLI")).toHaveValue("kimi");
+    expect(control("quick model")).toHaveValue(SAVED_KIMI_MODEL);
+    chooseRemove(control("What to do with retired"));
+    fireEvent.click(apply());
+    await waitFor(() => expect(screen.queryByTestId("unknown-role-row-retired")).not.toBeInTheDocument());
+    expect(putGigPreset).toHaveBeenCalledTimes(2);
+    expect(putGigPreset).toHaveBeenLastCalledWith(name, {
+      description: definition.description, extends: definition.extends, roles: definition.roles,
+    });
+  });
+
+  it("requires a new choice when a staged move's target leaves the roster", async () => {
+    await openLegacyPreset();
+    fireEvent.change(choice(), { target: { value: "triage" } });
+    expect(apply()).toBeEnabled();
+    await refreshRoster(GIG_ROLES.filter(({ name }) => name !== "triage"));
+
+    expect(choice()).toHaveValue("");
+    expect(apply()).toBeDisabled();
+    fireEvent.click(apply());
+    expect(putGigPreset).toHaveBeenCalledTimes(1);
+    await refreshRoster(GIG_ROLES);
+    expect(within(choice()).getByRole("option", { name: "Move to triage" })).toBeInTheDocument();
+    expect(choice()).toHaveValue("");
+    expect(apply()).toBeDisabled();
+  });
+
+  it.each(["Rename", "Duplicate"])("locks preset edits during a pending %s and keeps the staged choice if it fails", async (action) => {
+    const mutate = action === "Rename" ? vi.mocked(renameGigPreset) : vi.mocked(duplicateGigPreset);
+    let refuse = () => {};
+    mutate.mockReturnValue(new Promise((_, reject) => {
+      refuse = () => reject(new Error("gig refused the header write"));
+    }));
+    await openLegacyPreset();
+    fireEvent.change(choice(), { target: { value: "fast" } });
+    fireEvent.click(within(editor()).getByRole("button", { name: action }));
+    fireEvent.change(nameInput(), { target: { value: `${name}-edited` } });
+    fireEvent.keyDown(nameInput(), { key: "Enter" });
+    await waitFor(() => expect(mutate).toHaveBeenCalledOnce());
+
+    expect(choice()).toBeDisabled();
+    expect(apply()).toBeDisabled();
+    expect(control("fast CLI")).toBeDisabled();
+    fireEvent.click(apply());
+    expect(putGigPreset).not.toHaveBeenCalled();
+
+    await act(async () => refuse());
+    expect(within(nameForm()).getByRole("alert")).toHaveTextContent("gig refused the header write");
+    expect(choice()).toBeEnabled();
+    expect(choice()).toHaveValue("fast");
+    expect(apply()).toBeEnabled();
+  });
+
+  it.each(["roles.quick", "roles.quick.cli", "roles.quick.model", "roles.quick.effort"])(
+    "shows a refusal for %s on the unknown row when another role is edited",
+    async (field) => {
+      const message = `${field}: gig refused this saved role`;
+      vi.mocked(putGigPreset).mockRejectedValueOnce(new ApiError(message, 400, undefined, undefined, field));
+      await openLegacyPreset();
+      fireEvent.change(control("fast CLI"), { target: { value: "claude" } });
+      const alert = await within(unknownRow()).findByRole("alert");
+      expect(alert).toHaveTextContent(message);
+      expect(within(editor()).getAllByRole("alert")).toEqual([alert]);
+      expect(control("fast CLI")).toHaveValue("codex");
+    },
+  );
+
+  it("keeps the chosen move after a refusal naming the target effort", async () => {
+    const message = "gig refused the effort";
+    vi.mocked(putGigPreset).mockRejectedValueOnce(new ApiError(message, 400, undefined, undefined, "roles.fast.effort"));
+    await openLegacyPreset();
+    fireEvent.change(choice(), { target: { value: "fast" } });
+    fireEvent.click(apply());
+    const alert = await within(screen.getByTestId("role-row-fast")).findByRole("alert");
+    expect(alert).toHaveTextContent(message);
+    expect(alert.closest("td")).toContainElement(control("fast effort"));
+    expect(choice()).toHaveValue("fast");
+    expect(control("fast CLI")).toHaveValue("codex");
+    expect(apply()).toBeEnabled();
+  });
+
+  it("shows an unnamed repair refusal beside Apply", async () => {
+    vi.mocked(putGigPreset).mockRejectedValueOnce(new Error("gig refused the repair"));
+    await openLegacyPreset();
+    fireEvent.change(choice(), { target: { value: "fast" } });
+    fireEvent.click(apply());
+    const alert = await within(editor()).findByRole("alert");
+    expect(alert).toHaveTextContent("gig refused the repair");
+    expect(alert.closest("td")).toContainElement(apply());
+    expect(choice()).toHaveValue("fast");
   });
 });
 

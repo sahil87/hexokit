@@ -24,6 +24,7 @@ import {
   PRESET_FIELDS,
   presetBody,
   roleRows,
+  unknownRoleRows,
   withDescription,
   withExtends,
 } from "@/lib/agent-presets-editor";
@@ -34,10 +35,13 @@ import { settingsAnchorPath, type SettingsAddress } from "@/lib/settings-address
  *  just reported, with that one field changed; unset fields show what applies,
  *  dimmed with ↳. A shipped (or repo) preset renders every control disabled. */
 
-const SHIPPED_NOTE = "Shipped presets are read-only. Duplicate this one to change it.";
-const REPO_NOTE = "Repo presets are read-only. Duplicate this one to change it.";
-const READ_ONLY_NOTE = "This preset is read-only. Duplicate this one to change it.";
-const EDITABLE_NOTE = "↳ means the field is not set and the value shown is what applies. Each change is saved as you make it.";
+const SHIPPED_NOTE = "Shipped presets are read-only.";
+const REPO_NOTE = "Repo presets are read-only.";
+const READ_ONLY_NOTE = "This preset is read-only.";
+const DUPLICATE_NOTE = "Duplicate this one to change it.";
+const UNKNOWN_ROLE_DUPLICATE_NOTE = "gig refuses to duplicate this preset while it contains unknown roles.";
+const INHERIT_NOTE = "↳ means the field is not set and the value shown is what applies.";
+const SAVE_NOTE = "Each change is saved as you make it.";
 const APPLIES_NOTE = "A change applies to the next stage dispatched in every tab launched with this preset.";
 const EXTENDS_NONE_LABEL = "(none)";
 const SOURCE_SHIPPED = "shipped";
@@ -165,6 +169,7 @@ export function PresetEditor({
   initialDefinition,
   usedBy,
   write,
+  headerWriting,
   onRename,
   onDuplicate,
   onDelete,
@@ -182,6 +187,7 @@ export function PresetEditor({
   /** Where the preset is used, in words ("the machine default", "group hexokit"). */
   usedBy: string[];
   write: (name: string, body: GigPresetBody) => Promise<GigPresetWrite>;
+  headerWriting: boolean;
   onRename: () => void;
   onDuplicate: () => void;
   onDelete: () => void;
@@ -199,7 +205,7 @@ export function PresetEditor({
   const writeInFlight = useRef(false);
   const [refusal, setRefusal] = useState<{ field: string; message: string }>();
   const errorAt = (field: string) => refusal?.field === field ? refusal.message : "";
-  const locked = !definition || readOnly || writing;
+  const locked = !definition || readOnly || writing || headerWriting;
   useLayoutEffect(() => {
     if (formOpen || !returnTo.current) return;
     const trigger = returnTo.current === "rename" ? renameRef.current : duplicateRef.current;
@@ -209,11 +215,13 @@ export function PresetEditor({
       returnTo.current = null;
       trigger.focus({ preventScroll: true });
     }
-  }, [formOpen, locked]);
+  }, [formOpen, headerWriting, locked]);
   const body = useMemo(() => (definition ? presetBody(definition) : {}), [definition]);
+  const knownRows = roleRows(roles, definition);
+  const unknownRows = unknownRoleRows(roles, definition);
   // Two edits built from the same whole-preset body can overwrite one another.
   const guardedWrite = async (next: GigPresetBody, sendingField: string) => {
-    if (writeInFlight.current) return;
+    if (writeInFlight.current || headerWriting) return;
     writeInFlight.current = true;
     setWriting(true);
     setRefusal(undefined);
@@ -221,7 +229,7 @@ export function PresetEditor({
       const result = await write(preset.name, next);
       if (result.preset) setDefinition(result.preset);
     } catch (err) {
-      const field = editorField(err instanceof ApiError ? err.field : undefined, roles);
+      const field = editorField(err instanceof ApiError ? err.field : undefined, [...knownRows, ...unknownRows].map(({ role }) => role));
       setRefusal({ field: field ?? sendingField, message: errorMessage(err) });
       throw err;
     } finally {
@@ -236,6 +244,7 @@ export function PresetEditor({
     </span>
   );
   const readOnlyNote = source === SOURCE_SHIPPED ? SHIPPED_NOTE : source === SOURCE_REPO ? REPO_NOTE : READ_ONLY_NOTE;
+  const duplicateNote = unknownRows.length > 0 ? UNKNOWN_ROLE_DUPLICATE_NOTE : DUPLICATE_NOTE;
   // Wait for editability before the arrival handler picks the first focusable control.
   const arrivalAnchor = !formOpen && anchor && (definition || showError) ? settingsAnchorPath(anchor) : undefined;
   return (
@@ -255,7 +264,7 @@ export function PresetEditor({
               <button ref={renameRef} type="button" disabled={locked} onClick={onRename} className={smallButtonClass}>
                 Rename
               </button>
-              <button ref={duplicateRef} type="button" onClick={onDuplicate} className={smallButtonClass}>
+              <button ref={duplicateRef} type="button" disabled={headerWriting} onClick={onDuplicate} className={smallButtonClass}>
                 Duplicate
               </button>
               <button type="button" disabled={locked} onClick={onDelete} className={dangerButtonClass}>
@@ -283,7 +292,8 @@ export function PresetEditor({
           commit={(parent) => guardedWrite(withExtends(body, parent), PRESET_FIELDS.EXTENDS)}
         />
         <RoleTable
-          rows={roleRows(roles, definition)}
+          rows={knownRows}
+          unknownRows={unknownRows}
           options={definition?.options}
           clis={clis}
           modelsByCli={modelsByCli}
@@ -291,12 +301,13 @@ export function PresetEditor({
           write={guardedWrite}
           errorAt={errorAt}
           disabled={locked}
+          readOnly={readOnly}
           title="Roles"
           hint="CLI, model and effort per role. Leave a field unset to use what applies."
         />
         {definition && (
           <p data-testid="preset-editor-note" className="text-[10px] text-text-secondary leading-relaxed">
-            {readOnly ? readOnlyNote : EDITABLE_NOTE}
+            {readOnly ? `${readOnlyNote} ${duplicateNote}` : `${INHERIT_NOTE}${unknownRows.length === 0 ? ` ${SAVE_NOTE}` : ""}`}
           </p>
         )}
         <p data-testid="preset-usage-note" className="text-[10px] text-text-secondary leading-relaxed">
