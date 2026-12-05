@@ -232,6 +232,7 @@ func TestSSEHubOpenAIMCPEmitsOnRefresh(t *testing.T) {
 		return daemon.OpenAIMCPStatus{Enabled: true, TunnelIDSet: true, KeySet: true, State: state}
 	}
 
+	startTestPoll(t, hub)
 	client := hub.addTestClient(make(chan hubEvent, 64), metricsOnlyServer)
 	defer hub.removeClient(client)
 	time.Sleep(200 * time.Millisecond)

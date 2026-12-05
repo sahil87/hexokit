@@ -590,6 +590,7 @@ func newKickoffExitServer(t *testing.T) (*Server, *sseClient) {
 	s.initSSEHub()
 	// A long safety interval so no timer-driven poll lands mid-assertion.
 	s.sseHub.safetyInterval = 5 * time.Second
+	startTestPoll(t, s.sseHub)
 	client := s.sseHub.addTestClient(make(chan hubEvent, 16), "default")
 	t.Cleanup(func() { s.sseHub.removeClient(client) })
 	// Let the bootstrap poll pass complete before draining.

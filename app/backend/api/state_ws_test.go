@@ -235,6 +235,7 @@ func TestStateWS_GoneFrameOnReap(t *testing.T) {
 	hub.safetyInterval = 50 * time.Millisecond
 
 	sc := newTestStateConn(hub, "conn-1", 16)
+	startTestPoll(t, hub)
 	hub.stateSubscribe(sc, clientMsg{Op: opSubscribe, Kind: kindServer, Key: "dead", Req: 1})
 	t.Cleanup(func() { hub.dropStateConn(sc) })
 
@@ -262,6 +263,38 @@ func TestStateWS_GoneFrameOnReap(t *testing.T) {
 	hub.mu.RUnlock()
 	if stillSubbed {
 		t.Error("subscription not detached after gone reap")
+	}
+}
+
+// A concurrent reap either follows a complete replay and its matching ack,
+// or wins before registration and the new subscription gets an empty ack.
+func TestStateWS_SubscribeAckOrderedWithReap(t *testing.T) {
+	const server = "managed"
+	const snapshot = `[{"name":"old"}]`
+	for i := 0; i < 100; i++ {
+		hub := newSSEHub(&slowSessionFetcher{}, nil, nil, nil)
+		hub.previousJSON[server] = snapshot
+		sc := newTestStateConn(hub, "conn-1", 16)
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			hub.mu.Lock()
+			hub.reapServerLocked(server)
+			hub.mu.Unlock()
+		})
+		hub.stateSubscribe(sc, clientMsg{Op: opSubscribe, Kind: kindServer, Key: server, Req: 1})
+		wg.Wait()
+		frames := decodeEnvelopes(drainFrames(sc.ch))
+		if len(frames) == 1 && rawStr(frames[0], "op") == "ack" && string(frames[0]["snapshot"]) == "null" {
+			if sc.subs[server] == nil {
+				t.Fatal("subscribe after the reap did not register")
+			}
+			continue
+		}
+		if len(frames) != 3 || rawStr(frames[0], "type") != "sessions" ||
+			rawStr(frames[1], "op") != "ack" || string(frames[1]["snapshot"]) != snapshot ||
+			rawStr(frames[2], "op") != "gone" || sc.subs[server] != nil {
+			t.Fatalf("subscribe and reap frames = %v", frames)
+		}
 	}
 }
 
@@ -440,6 +473,7 @@ func TestStateWS_MetricsSubscriptionReceivesBroadcast(t *testing.T) {
 	hub.safetyInterval = 50 * time.Millisecond
 
 	sc := newTestStateConn(hub, "conn-1", 32)
+	startTestPoll(t, hub)
 	hub.stateSubscribe(sc, clientMsg{Op: opSubscribe, Kind: kindMetrics, Req: 1})
 	t.Cleanup(func() { hub.dropStateConn(sc) })
 
@@ -465,7 +499,9 @@ func TestStateWS_EndToEndHelloSubscribe(t *testing.T) {
 	sf := &slowSessionFetcher{result: []sessions.ProjectSession{
 		{Name: "s1", Windows: []tmux.WindowInfo{{Index: 0, Name: "w0"}}},
 	}}
-	router := newTestRouter(sf, &mockTmuxOps{})
+	router, server := NewTestRouterAndServer(slog.Default(), sf, &mockTmuxOps{}, "test-host")
+	server.initSSEHub()
+	startTestPoll(t, server.sseHub)
 	srv := httptest.NewServer(router)
 	defer srv.Close()
 
@@ -572,9 +608,9 @@ func TestStateWS_ConcurrentGlobalBroadcast(t *testing.T) {
 // The test models the poll loop's exact critical section (update previousJSON +
 // fan out a `sessions` frame to h.clients[key], under h.mu — sse.go poll loop)
 // with a monotonically increasing tick value, racing it against stateSubscribe
-// over many iterations. It disables the real poll goroutine (h.polling=true so
-// addClient does not spawn it) so the writer goroutine is the sole previousJSON
-// mutator, keeping the tick sequence monotonic. For each iteration it scans the
+// over many iterations. The test leaves the hub's poll loop stopped so the
+// writer goroutine is the sole previousJSON mutator, keeping the tick sequence
+// monotonic. For each iteration it scans the
 // channel and asserts the ack's snapshot tick is not older than any sessions
 // frame that precedes the ack.
 func TestStateWS_SubscribeAckNotStaleUnderPollInterleave(t *testing.T) {
@@ -597,13 +633,7 @@ func TestStateWS_SubscribeAckNotStaleUnderPollInterleave(t *testing.T) {
 	const iterations = 400
 	for iter := 0; iter < iterations; iter++ {
 		hub := newSSEHub(&slowSessionFetcher{}, nil, nil, nil)
-		// Prevent the real poll goroutine from starting inside addClient, so the
-		// writer goroutine below is the ONLY mutator of previousJSON["srv"] and its
-		// tick sequence stays monotonic.
-		hub.mu.Lock()
-		hub.polling = true
 		hub.previousJSON["srv"] = tickJSON(0)
-		hub.mu.Unlock()
 
 		sc := newTestStateConn(hub, "conn-1", 4096)
 

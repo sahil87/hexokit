@@ -155,7 +155,8 @@ func TestPollEmitsPreviewEvent(t *testing.T) {
 	}
 
 	c := &sseClient{ch: make(chan hubEvent, 32), server: "srv", connID: "abc", expanded: map[string]bool{"a": true}}
-	hub.addClient(c) // starts poll goroutine
+	startTestPoll(t, hub)
+	hub.addClient(c)
 
 	gotPreview := false
 	deadline := time.After(3 * time.Second)

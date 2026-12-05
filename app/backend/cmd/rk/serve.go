@@ -232,6 +232,12 @@ func startGHHooksWatcher(ctx context.Context) {
 // ghHooksWatchFn is the watch's seam (tests stub it).
 var ghHooksWatchFn = daemon.WatchGHHooksSettings
 
+const devAlwaysOnEnv = "RK_DEV_ALWAYS_ON"
+
+func managedPollingEnabled() bool {
+	return version != "dev" || os.Getenv(devAlwaysOnEnv) == "1"
+}
+
 // migrateHomesUnlessDev runs the one-time run-kit → hexokit home migration at
 // daemon start — before config.Load and tmux.EnsureConfig read anything — and
 // then re-resolves the tmux managed-conf path: tmux.DefaultConfigPath was
@@ -358,6 +364,7 @@ To run run-kit as a background daemon, see 'run-kit daemon start' (and the rest 
 		// whole boot sequence counts toward uptime.
 		started := time.Now().Unix()
 
+		supervisor := tmuxctl.NewSupervisor(api.NewHubSinkFactory())
 		router, apiServer := api.NewRouterAndServer(ctx, logger, cfg)
 
 		// Expose the running version to clients over SSE (server-global
@@ -395,8 +402,6 @@ To run run-kit as a background daemon, see 'run-kit daemon start' (and the rest 
 		//
 		// Per-socket Open failures (PTY unavailable, etc.) are logged
 		// inside the Supervisor and never block startup.
-		supervisor := tmuxctl.NewSupervisor(api.NewHubSinkFactory())
-
 		// Inject this deployment's origin (derived from the same config the
 		// server binds with) so every supervisor dial stamps @rk_srv_origin on the
 		// covered tmux server — pane-side `rk url`/`rk notify` resolve it from
@@ -458,14 +463,20 @@ To run run-kit as a background daemon, see 'run-kit daemon start' (and the rest 
 		// operator.pr_hooks takes effect without a daemon restart.
 		startGHHooksWatcher(ctx)
 
-		if err := supervisor.Start(ctx); err != nil {
-			slog.Warn("tmuxctl supervisor failed to start; falling back to safety-net poll", "err", err)
+		supervisorErr := supervisor.Start(ctx)
+		if supervisorErr != nil {
+			slog.Warn("tmuxctl supervisor failed to start; falling back to safety-net poll", "err", supervisorErr)
 		} else {
-			apiServer.SetWindowChangeSubscriber(api.NewSupervisorSubscriber(supervisor))
 			// Thread the per-socket active-window trackers into the fetch path
 			// so FetchSessions derives isActiveWindow from control-mode events
 			// (Tier 1), falling back to the base pointer (Tier 2) per group.
 			apiServer.SetActiveWindowProvider(supervisor)
+			apiServer.SetWindowChangeSubscriber(api.NewSupervisorSubscriber(supervisor))
+		}
+		// Dev builds share the installed daemon's sockets. Acting on
+		// those servers in the background requires explicit opt-in.
+		if managedPollingEnabled() {
+			apiServer.WatchManagedSockets(ctx, supervisor)
 		}
 
 		addr := fmt.Sprintf("%s:%d", cfg.Host, cfg.Port)
@@ -489,11 +500,13 @@ To run run-kit as a background daemon, see 'run-kit daemon start' (and the rest 
 		// connections close cleanly before the HTTP server shuts down.
 		// Stop errors are logged but do not block shutdown — matches the
 		// daemon-log graceful-degradation pattern from PR #197.
-		supCtx, supCancel := context.WithTimeout(context.Background(), 5*time.Second)
-		if err := supervisor.Stop(supCtx); err != nil {
-			slog.Warn("tmuxctl supervisor stop error", "err", err)
+		if supervisorErr == nil {
+			supCtx, supCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			if err := supervisor.Stop(supCtx); err != nil {
+				slog.Warn("tmuxctl supervisor stop error", "err", err)
+			}
+			supCancel()
 		}
-		supCancel()
 
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
