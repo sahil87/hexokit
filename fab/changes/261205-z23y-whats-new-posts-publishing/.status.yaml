@@ -37,7 +37,7 @@ stage_metrics:
 prs:
     - https://github.com/sahil87/hexokit/pull/1276
 change_type_source: explicit
-base_branch: 261205-w11i-version-announcement-banners
+base_branch: main
 true_impact:
     added: 2074
     deleted: 34
@@ -55,4 +55,4 @@ true_impact:
 summary: Publish validated What's new posts through GitHub Pages with a draft preview and release reminders
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-05T15:47:45Z
+last_updated: 2026-12-05T16:22:46Z
