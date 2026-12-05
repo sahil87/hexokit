@@ -101,6 +101,8 @@ Both verbs take a local `--host <name|url>` flag, resolved by one function in `c
 
 The resolver also returns what kind of host it resolved (remote name, URL, local) so the unreachable hint can differ.
 
+A `--host` flag that is supplied with an empty value is a usage error; only an absent flag selects the local daemon. The example URL printed in the unknown-name message MUST itself be a value the resolver accepts (for a lookup key that cannot be an HTTP host, such as `user@box`, a generic example is used).
+
 - **GIVEN** a remotes store holding `build-1` on local port 3101
 - **WHEN** `--host build-1` is resolved
 - **THEN** the endpoint is `http://127.0.0.1:3101/mcp`
@@ -222,24 +224,25 @@ Both verbs MUST map client errors as below. `rk mcp call` always reports them as
 
 ### Phase 2: Core Implementation
 
-- [x] T002 Implement `Client.ListTools` and `Client.CallTool` in `app/backend/internal/mcpclient/client.go` over the SDK client (one session per call, default HTTP client with the connect timeout, no `Origin`) <!-- R1 R2 R3 R4 -->
-- [x] T003 Add `app/backend/internal/mcpclient/errors.go` with `UnreachableError`, `TimeoutError`, `UnknownToolError`, `ProtocolError` and the classifier the two methods use <!-- R5 -->
+- [x] T002 Implement `Client.ListTools` and `Client.CallTool` in `app/backend/internal/mcpclient/client.go` over the SDK client (one session per call, default HTTP client with the connect timeout, no `Origin`) <!-- R1 R2 R3 R4 --> <!-- rework: listing must not crash on a null tool entry (return ProtocolError), and must stop on its deadline and on a repeated page cursor -->
+- [x] T003 Add `app/backend/internal/mcpclient/errors.go` with `UnreachableError`, `TimeoutError`, `UnknownToolError`, `ProtocolError` and the classifier the two methods use <!-- R5 --> <!-- rework: classify the failing request by itself: a refused dial after an earlier answered request is UnreachableError, not ProtocolError -->
 - [x] T004 [P] Add `app/backend/internal/mcpclient/envelope.go` with `ErrorDoc` and `Result.Envelope()`, and `envelope_test.go` covering every mapping row plus `null` and nested documents <!-- R6 -->
-- [x] T005 Add `app/backend/internal/mcpclient/client_test.go`: round trip against `mcp.New(...).HTTPHandler(mcp.NewOriginPolicy(nil), …)` in `httptest` with a small table and a stub executable; the POST-only / no-`Origin` / no-session recorder; the four error classes; the timeout <!-- R1 R2 R3 R4 R5 -->
-- [x] T006 Add `app/backend/cmd/rk/mcp_client.go`: the `--host` resolver (URL, remote name, local default, host kind), the shared mapping from client errors to message / hint / reason / exit class, and `mcp_client_test.go` for the resolver <!-- R8 R12 -->
+- [x] T005 Add `app/backend/internal/mcpclient/client_test.go`: round trip against `mcp.New(...).HTTPHandler(mcp.NewOriginPolicy(nil), …)` in `httptest` with a small table and a stub executable; the POST-only / no-`Origin` / no-session recorder; the four error classes; the timeout <!-- R1 R2 R3 R4 R5 --> <!-- rework: add tests for a null tool entry, a repeated cursor past the deadline, an unreachable second request, and a multi-text-block result (join order and separator) -->
+- [x] T006 Add `app/backend/cmd/rk/mcp_client.go`: the `--host` resolver (URL, remote name, local default, host kind), the shared mapping from client errors to message / hint / reason / exit class, and `mcp_client_test.go` for the resolver <!-- R8 R12 --> <!-- rework: an explicit empty --host is a usage error, not the local default; the example URL in the unknown-host message must itself be accepted by the resolver -->
 - [x] T007 Add `app/backend/cmd/rk/mcp_tools.go`: the `tools` verb (table, `--json`, name filter) <!-- R9 -->
-- [x] T008 Add `app/backend/cmd/rk/mcp_call.go`: the `call` verb (`--input`, stdin, envelope output, exit codes, the image note) <!-- R10 R11 -->
+- [x] T008 Add `app/backend/cmd/rk/mcp_call.go`: the `call` verb (`--input`, stdin, envelope output, exit codes, the image note) <!-- R10 R11 --> <!-- rework: trim only JSON whitespace from --input so form feed, NBSP and similar are rejected before any request -->
 - [x] T009 Register both children in `app/backend/cmd/rk/mcp.go` and update `mcpCmd`'s `Short`/`Long` <!-- R7 -->
 
 ### Phase 3: Integration & Edge Cases
 
-- [x] T010 Add `app/backend/cmd/rk/mcp_tools_test.go` and `mcp_call_test.go`: the verbs driven through Cobra against a server over the real `mcp.Table` and `rootCmd` with a stub executable; tool names equal `server.Tools()`; filter; ok and `ok:false` round trips with exit codes; `--input` forms; unreachable and unknown-tool envelopes; help-dump shows the two children <!-- R7 R9 R10 R11 R12 -->
+- [x] T010 Add `app/backend/cmd/rk/mcp_tools_test.go` and `mcp_call_test.go`: the verbs driven through Cobra against a server over the real `mcp.Table` and `rootCmd` with a stub executable; tool names equal `server.Tools()`; filter; ok and `ok:false` round trips with exit codes; `--input` forms; unreachable and unknown-tool envelopes; help-dump shows the two children <!-- R7 R9 R10 R11 R12 --> <!-- rework: cover explicit empty --host on both verbs, non-JSON-whitespace --input, the unreachable-after-discovery envelope, and assert the full example URL -->
 
 ### Phase 4: Polish
 
 - [x] T011 [P] Add the `## Client` section, the `## Roles` row and the stdio pointer to `docs/specs/mcp.md`; update the `mcp` bullet in `docs/specs/cli-layering.md` <!-- R13 -->
 - [x] T012 [P] Add the Capabilities line to `docs/site/skill.md`, run `scripts/sync-skill.sh`, and update the `rk mcp` row in `README.md` <!-- R13 -->
-- [x] T013 Run `just lint`, `just test-backend` and `just build` from the repo root and fix what they report (do not edit source while `just test-backend` runs; it takes 8–10 minutes on this machine) <!-- R1 R7 R13 -->
+- [x] T014 Make the unknown-host example URL always resolver-valid in `app/backend/cmd/rk/mcp_client.go` (`mcpExampleURL`), with a test in `mcp_client_test.go` that feeds each printed example back through `resolveMCPHost` <!-- R8 -->
+- [x] T013 Run `just lint`, `just test-backend` and `just build` from the repo root and fix what they report (do not edit source while `just test-backend` runs; it takes 8–10 minutes on this machine) <!-- R1 R7 R13 --> <!-- rework: re-run the gates after the rework -->
 
 ## Execution Order
 
@@ -252,52 +255,64 @@ Both verbs MUST map client errors as below. `rk mcp call` always reports them as
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `internal/mcpclient` uses the SDK client with `DisableStandaloneSSE` and no retries, sets no `Origin`, holds no state between calls, and contains no hand-written JSON-RPC
-- [ ] A-002 R2: `ListTools` returns the server name and version and the tools sorted by name with schema and annotations
-- [ ] A-003 R3: `CallTool` returns text, the error flag and the count of non-text blocks; a tool error is a result, not a Go error
-- [ ] A-004 R4: The three timeout constants exist with the stated values, derived from `mcp.ToolTimeoutCap`, and both methods bound themselves
-- [ ] A-005 R5: The four error types exist, unwrap to their cause, and unknown-tool detection uses the typed JSON-RPC error
-- [ ] A-006 R6: `Result.Envelope()` implements the four mapping rows
-- [ ] A-007 R7: `rk mcp tools` and `rk mcp call` are visible children of `mcp`; bare `rk mcp` is unchanged; no policy row was added
-- [ ] A-008 R8: `--host` resolves a URL, a remote name and the local default as specified, and rejects an unknown name as usage
-- [ ] A-009 R9: `rk mcp tools` prints the table, the `--json` envelope and honours the name filter
-- [ ] A-010 R10: `rk mcp call` accepts `--input` as an object, from stdin with the cap, and defaults to `{}`
-- [ ] A-011 R11: `rk mcp call` prints exactly one envelope through the existing encoder and exits 0 / 1 / 2 by the rule
-- [ ] A-012 R12: Each failure case carries the stated class, reason, message and hint on both verbs
-- [ ] A-013 R13: The spec section, the cli-layering bullet, the skill bundle line (synced) and the README row are present and match the shipped behaviour
+- [x] A-001 R1: `internal/mcpclient` uses the SDK client with `DisableStandaloneSSE` and no retries, sets no `Origin`, holds no state between calls, and contains no hand-written JSON-RPC
+- [x] A-002 R2: `ListTools` returns the server name and version and the tools sorted by name with schema and annotations
+- [x] A-003 R3: `CallTool` returns text, the error flag and the count of non-text blocks; a tool error is a result, not a Go error
+- [x] A-004 R4: The three timeout constants exist with the stated values, derived from `mcp.ToolTimeoutCap`, and both methods bound themselves
+  `listToolPages` checks the context before fetching and after processing each page. `TestClientToolPages` covers a cursor cycle, and `TestListToolPagesStopsBetweenPages` verifies cancellation.
+- [x] A-005 R5: The four error types exist, unwrap to their cause, and unknown-tool detection uses the typed JSON-RPC error
+- [x] A-006 R6: `Result.Envelope()` implements the four mapping rows
+- [x] A-007 R7: `rk mcp tools` and `rk mcp call` are visible children of `mcp`; bare `rk mcp` is unchanged; no policy row was added
+- [x] A-008 R8: `--host` resolves a URL, a remote name and the local default as specified, and rejects an unknown name as usage
+  Both verbs pass Cobra’s `Changed("host")` flag to `resolveMCPHost`. Only omission selects the local daemon. `TestResolveMCPHost` verifies URL, remote, and local resolution.
+- [x] A-009 R9: `rk mcp tools` prints the table, the `--json` envelope and honours the name filter
+- [x] A-010 R10: `rk mcp call` accepts `--input` as an object, from stdin with the cap, and defaults to `{}`
+  `readMCPInput` trims only the four JSON whitespace characters. `TestMCPCallRejectsInputBeforeRequest` checks form feed and nonbreaking space through the CLI and asserts zero requests.
+- [x] A-011 R11: `rk mcp call` prints exactly one envelope through the existing encoder and exits 0 / 1 / 2 by the rule
+- [x] A-012 R12: Each failure case carries the stated class, reason, message and hint on both verbs
+  `validateToolEntries` rejects null tools before SDK filtering. `TestClientToolPages` verifies the protocol error. `TestMCPUnreachableAfterDiscovery` verifies that both verbs retain the unreachable reason, URL hint, and exit 1 after a later refused dial.
+- [x] A-013 R13: The spec section, the cli-layering bullet, the skill bundle line (synced) and the README row are present and match the shipped behaviour
+  The client spec documents the empty-host, JSON whitespace, null-tool, and cursor-cycle behavior. The CLI layering spec and README describe both verbs, and the embedded skill matches the 122-line canonical bundle.
 
 ### Scenario Coverage
 
-- [ ] A-014 R1: A test asserts POST only, no `Origin`, no `Mcp-Session-Id`, against the real `HTTPHandler` with the empty origin allowlist
-- [ ] A-015 R9: A test lists tools through the Cobra verb against the real `mcp.Table` and compares the names with `server.Tools()`
-- [ ] A-016 R11: Tests cover an `ok:true` and an `ok:false` usage round trip through `rk mcp call` with their exit codes
-- [ ] A-017 R8: Tests cover the remote-name, URL (with and without a path), omitted and unknown-name cases
+- [x] A-014 R1: A test asserts POST only, no `Origin`, no `Mcp-Session-Id`, against the real `HTTPHandler` with the empty origin allowlist
+- [x] A-015 R9: A test lists tools through the Cobra verb against the real `mcp.Table` and compares the names with `server.Tools()`
+- [x] A-016 R11: Tests cover an `ok:true` and an `ok:false` usage round trip through `rk mcp call` with their exit codes
+- [x] A-017 R8: Tests cover the remote-name, URL (with and without a path), omitted and unknown-name cases
 
 ### Edge Cases & Error Handling
 
-- [ ] A-018 R5: Unreachable, timeout, protocol and unknown-tool each have a test at the package level
-- [ ] A-019 R10: A non-object `--input` exits 2 and a test shows no request reached the server
-- [ ] A-020 R11: A result with a non-text block produces the stderr note and still prints the envelope
-- [ ] A-021 R12: An unreachable endpoint through `rk mcp call` yields `reason:"unreachable"`, the hint for its host kind, and exit 1
+- [x] A-029 R8: An explicit empty `--host` exits 2 on both verbs with no request made, and every example URL the unknown-host message prints is accepted by the resolver
+  `TestMCPExplicitEmptyHost` checks exit 2 and zero requests for both verbs. `TestMCPUnknownHostExamples` compares the full printed URL and feeds it back through the resolver, including the host:port and SSH-target cases.
+- [x] A-018 R5: Unreachable, timeout, protocol and unknown-tool each have a test at the package level
+- [x] A-019 R10: A non-object `--input` exits 2 and a test shows no request reached the server
+- [x] A-020 R11: A result with a non-text block produces the stderr note and still prints the envelope
+- [x] A-021 R12: An unreachable endpoint through `rk mcp call` yields `reason:"unreachable"`, the hint for its host kind, and exit 1
 
 ### Code Quality
 
-- [ ] A-022 Pattern consistency: The new verbs follow the `cmd/rk` family idioms (`usageArgs`, `SilenceUsage`, `newSink`, package-level seams for tests, the envelope helpers) and the new package follows `internal/` conventions
-- [ ] A-023 No unnecessary duplication: The envelope is written through `output.go`'s encoder; `mcp.ToolTimeoutCap`, `mcp.HTTPRoutePath`, `remote.File.Find` and `resolveOrigin` are reused, not copied
-- [ ] A-024 Named constants: Timeouts, the stdin cap and the description width are named constants, not literals
-- [ ] A-025 Focused functions: No new function exceeds about 50 lines without a clear reason
-- [ ] A-026 Comments state constraints: New comments explain invariants and cross-file contracts; none narrates the next line or cites a change ID or PR number
-- [ ] A-027 Tests included: Every new behaviour has a test, and `just lint`, `just test-backend` and `just build` pass
+- [x] A-022 Pattern consistency: The new verbs follow the `cmd/rk` family idioms (`usageArgs`, `SilenceUsage`, `newSink`, package-level seams for tests, the envelope helpers) and the new package follows `internal/` conventions
+- [x] A-023 No unnecessary duplication: The envelope is written through `output.go`'s encoder; `mcp.ToolTimeoutCap`, `mcp.HTTPRoutePath`, `remote.File.Find` and `resolveOrigin` are reused, not copied
+- [x] A-024 Named constants: Timeouts, the stdin cap and the description width are named constants, not literals
+- [x] A-025 Focused functions: No new function exceeds about 50 lines without a clear reason
+- [x] A-026 Comments state constraints: New comments explain invariants and cross-file contracts; none narrates the next line or cites a change ID or PR number
+- [x] A-027 Tests included: Every new behaviour has a test, and `just lint`, `just test-backend` and `just build` pass
+  `TestClientJoinsTextBlocks` verifies three text blocks in order with newline separators and counts an intervening image as omitted. `GOFLAGS=-p=2 just test-backend` and `just lint` passed in re-review. The apply worker recorded a successful `just build` on this source snapshot. The re-review build and retry stopped in Vite because the shared filesystem was full (ENOSPC).
 
 ### Security
 
-- [ ] A-028 R8: The endpoint is built only from a validated http(s) URL, the validated remotes store, or `resolveOrigin`; the client starts no subprocess and sends no credentials
+- [x] A-028 R8: The endpoint is built only from a validated http(s) URL, the validated remotes store, or `resolveOrigin`; the client starts no subprocess and sends no credentials
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant.
 
 ## Assumptions
 

@@ -38,7 +38,7 @@ func TestResolveMCPHost(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.raw, func(t *testing.T) {
-			host, err := resolveMCPHost(t.Context(), tt.raw)
+			host, err := resolveMCPHost(t.Context(), tt.raw, tt.raw != "")
 			if err != nil || host != tt.want {
 				t.Errorf("resolveMCPHost(%q) = %+v, %v; want %+v", tt.raw, host, err, tt.want)
 			}
@@ -51,19 +51,43 @@ func TestResolveMCPHostUsageErrors(t *testing.T) {
 		remote.Remote{Name: "b", Target: "build-b", LocalPort: 3102},
 		remote.Remote{Name: "a", Target: "build-a", LocalPort: 3101},
 	)
-	for _, raw := range []string{"nope", "box:6123", "ssh://box", "http:///mcp", "https://:6123", "http://user:password@box"} {
+	for _, raw := range []string{"", "ssh://box", "http:///mcp", "https://:6123", "http://user:password@box"} {
 		t.Run(raw, func(t *testing.T) {
-			host, err := resolveMCPHost(t.Context(), raw)
+			_, err := resolveMCPHost(t.Context(), raw, true)
 			if exitCode(err) != exitUsage {
 				t.Fatalf("resolveMCPHost(%q) = %v, want usage error", raw, err)
 			}
-			example := map[string]string{"nope": "http://nope:6123", "box:6123": "http://box:6123"}[raw]
-			if example != "" {
-				doc := mcpHostError(host, err)
-				if !strings.Contains(doc.Message, "registered remotes: a, b; or pass a full URL such as "+example) ||
-					doc.Hint != "rk remote list" {
-					t.Errorf("unknown host diagnostic = %+v", doc)
-				}
+		})
+	}
+}
+
+func TestMCPUnknownHostExamples(t *testing.T) {
+	useMCPRemotes(t,
+		remote.Remote{Name: "b", Target: "build-b", LocalPort: 3102},
+		remote.Remote{Name: "a", Target: "build-a", LocalPort: 3101},
+	)
+	for _, tt := range []struct{ raw, example string }{
+		{"nope", "http://nope:6123"},
+		{"box:6123", "http://box:6123"},
+		{"[::1]:6124", "http://[::1]:6124"},
+		{"user@box", "http://box:6123"},
+		{"box:invalid", "http://box:6123"},
+		{"with spaces", "http://box:6123"},
+		{":6123", "http://box:6123"},
+	} {
+		t.Run(tt.raw, func(t *testing.T) {
+			host, err := resolveMCPHost(t.Context(), tt.raw, true)
+			if exitCode(err) != exitUsage {
+				t.Fatalf("resolveMCPHost(%q) = %v, want usage error", tt.raw, err)
+			}
+			doc := mcpHostError(host, err)
+			_, example, found := strings.Cut(doc.Message, "registered remotes: a, b; or pass a full URL such as ")
+			if !found || example != tt.example || doc.Hint != "rk remote list" {
+				t.Fatalf("unknown host diagnostic = %+v, want complete example URL %q", doc, tt.example)
+			}
+			resolved, err := resolveMCPHost(t.Context(), example, true)
+			if err != nil || resolved.kind != mcpHostURL || resolved.endpoint != example+"/mcp" {
+				t.Errorf("printed example %q resolves to %+v, %v", example, resolved, err)
 			}
 		})
 	}
@@ -71,7 +95,7 @@ func TestResolveMCPHostUsageErrors(t *testing.T) {
 
 func TestResolveMCPHostEmptyStore(t *testing.T) {
 	useMCPRemotes(t)
-	_, err := resolveMCPHost(t.Context(), "nope")
+	_, err := resolveMCPHost(t.Context(), "nope", true)
 	if exitCode(err) != exitUsage || !strings.Contains(err.Error(), "no remotes are registered") {
 		t.Fatalf("resolveMCPHost = %v, want usage error describing the empty store", err)
 	}

@@ -469,12 +469,15 @@ HTTP POST only and carry no `Origin` header. Transport retries are disabled.
 - `rk mcp call <tool> [--host <name|url>] [--input '<json>' | --input -]`
   runs a tool and can change remote state. Check the annotations in
   `rk mcp tools --json`. Input defaults to `{}` and must be a JSON object.
-  Use `--input -` to read up to 1 MiB from stdin.
+  Use `--input -` to read up to 1 MiB from stdin. Object input accepts the
+  whitespace defined by JSON (space, tab, line feed, and carriage return).
 
 Both commands accept an HTTP(S) URL. An empty path or `/` becomes `/mcp`,
 and a custom path is used as given. URLs with embedded credentials are rejected.
 A registered `rk remote` name uses its local tunnel origin plus `/mcp`.
-Omit `--host` to use the local endpoint printed by `rk url --mcp`.
+Omit `--host` to use the local endpoint printed by `rk url --mcp`. An explicit
+empty value is a usage error. An unknown name lists registered remotes and
+shows an example HTTP URL that can be passed to `--host`.
 
 `rk mcp call` joins text blocks with newlines and rebuilds one JSON envelope
 from the text and the MCP `isError` flag. Non-text blocks produce a note on stderr.
@@ -493,6 +496,8 @@ and diagnostics on stderr in table mode.
 
 Connection attempts have a 5 s TCP dial timeout. Listings have a 15 s deadline
 and calls have a 50 s deadline, 5 s beyond the server's tool timeout cap.
+Listings stop with a protocol error if a page contains a null tool or
+repeats a cursor.
 Both client verbs are excluded from the MCP tool policy.
 
 ## Security mapping

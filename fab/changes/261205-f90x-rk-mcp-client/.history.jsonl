@@ -10,3 +10,17 @@
 {"action":"enter","driver":"fab-continue","event":"stage-transition","stage":"review","ts":"2026-12-05T16:05:09Z"}
 {"delta":"+0.0","event":"confidence","score":3.4,"trigger":"calc-score","ts":"2026-12-05T20:08:10Z"}
 {"cmd":"fab-fff","event":"command","ts":"2026-12-05T20:11:18Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-astra","run":"7b1a96e4","rung":"pane","stage":"review","ts":"2026-12-05T20:15:41Z"}
+{"cmd":"fab-continue","event":"command","ts":"2026-12-05T20:16:07Z"}
+{"action":"end","cli":"codex","duration_s":444,"effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-astra","run":"7b1a96e4","rung":"pane","stage":"review","state":"done","ts":"2026-12-05T20:23:05Z"}
+{"event":"review","result":"failed","ts":"2026-12-05T20:23:57Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-05T20:23:57Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"continuation","model":"gpt-6.2-sol","run":"af077cda","rung":"pane","stage":"apply","ts":"2026-12-05T20:24:35Z"}
+{"cmd":"fab-continue","event":"command","ts":"2026-12-05T20:26:38Z"}
+{"action":"end","cli":"codex","duration_s":892,"effort":"xhigh","event":"dispatch","kind":"continuation","model":"gpt-6.2-sol","run":"af077cda","rung":"pane","stage":"apply","state":"done","ts":"2026-12-05T20:39:27Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-05T20:39:40Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"continuation","model":"gpt-6.2-astra","run":"6e4a0b4c","rung":"pane","stage":"review","ts":"2026-12-05T20:39:59Z"}
+{"cmd":"fab-continue","event":"command","ts":"2026-12-05T20:40:10Z"}
+{"action":"end","cli":"codex","duration_s":464,"effort":"xhigh","event":"dispatch","kind":"continuation","model":"gpt-6.2-astra","run":"6e4a0b4c","rung":"pane","stage":"review","state":"done","ts":"2026-12-05T20:47:43Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-05T20:48:54Z"}
+{"event":"review","result":"passed","ts":"2026-12-05T20:48:54Z"}

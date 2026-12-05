@@ -69,7 +69,7 @@ esac
 		doc    *envelopeError
 	}{
 		{tool: "status", result: `{"sessions":[]}`},
-		{tool: "panes", flags: []string{"--input", "-"}, stdin: `{"server":"work"}`, result: `{"server":"work"}`},
+		{tool: "panes", flags: []string{"--input", "-"}, stdin: " \t\r\n{\"server\":\"work\"}\n", result: `{"server":"work"}`},
 		{tool: "capture", flags: []string{"--input", `{"target":"%3"}`}, code: 2,
 			doc: &envelopeError{Code: "usage", Message: "bad target", Hint: "retry", Reason: "bad_target"}},
 		{tool: "capture", code: 2, doc: &envelopeError{Code: "usage", Message: `missing required argument "target"`}},
@@ -106,6 +106,8 @@ func TestMCPCallRejectsInputBeforeRequest(t *testing.T) {
 		{"null", "null", ""},
 		{"empty", "", ""},
 		{"malformed", "{", ""},
+		{"form feed", "\f{}\f", ""},
+		{"non-breaking space on stdin", "-", "\u00a0{}\u00a0"},
 		{"oversized stdin", "-", "{}" + strings.Repeat(" ", mcpInputLimit-1)},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -177,5 +179,66 @@ func TestMCPCallImageNote(t *testing.T) {
 	}
 	if want := "note: 1 image block not shown (rk mcp call prints text content only)\n"; stderr != want {
 		t.Errorf("stderr = %q, want %q", stderr, want)
+	}
+}
+
+func TestMCPExplicitEmptyHost(t *testing.T) {
+	var hits atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer server.Close()
+	pointConfigAt(t, server.URL)
+	for _, args := range [][]string{
+		{"call", "status", "--host", ""},
+		{"tools", "--host=", "--json"},
+		{"tools", "--host="},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			out, stderr, err := runMCPCmd(t, "", args...)
+			if exitCode(err) != exitUsage || hits.Load() != 0 {
+				t.Fatalf("empty host: exit=%d, requests=%d, err=%v", exitCode(err), hits.Load(), err)
+			}
+			const message = "mcp: --host cannot be empty"
+			if args[0] == "tools" && len(args) == 2 {
+				if out != "" || !strings.Contains(stderr, message) {
+					t.Errorf("human diagnostic: stdout=%q stderr=%q", out, stderr)
+				}
+				return
+			}
+			if doc := readMCPEnvelope(t, out, 2).Error; doc.Message != message {
+				t.Errorf("empty host diagnostic = %+v", doc)
+			}
+		})
+	}
+}
+
+func TestMCPUnreachableAfterDiscovery(t *testing.T) {
+	for _, args := range [][]string{{"call", "status"}, {"tools", "--json"}} {
+		t.Run(args[0], func(t *testing.T) {
+			_, handler := newMCPCommandHandler(t, "exit 99")
+			var hits atomic.Int32
+			server := httptest.NewUnstartedServer(nil)
+			server.Config.SetKeepAlivesEnabled(false)
+			server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				hits.Add(1)
+				// Finish discovery on this connection, then refuse the verb's next dial.
+				server.Listener.Close()
+				handler.ServeHTTP(w, req)
+			})
+			server.Start()
+			defer server.Close()
+
+			out, _, err := runMCPCmd(t, "", append(args, "--host", server.URL)...)
+			if exitCode(err) != 1 || hits.Load() != 1 {
+				t.Fatalf("exit=%d, requests=%d, err=%v", exitCode(err), hits.Load(), err)
+			}
+			doc := readMCPEnvelope(t, out, 1).Error
+			if doc.Reason != "unreachable" || !strings.HasPrefix(doc.Message, "mcp: no answer from "+server.URL+mcp.HTTPRoutePath+" (") ||
+				!strings.HasPrefix(doc.Hint, "check the address") {
+				t.Errorf("unreachable after discovery = %+v", doc)
+			}
+		})
 	}
 }

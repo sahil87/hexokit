@@ -37,7 +37,7 @@ func runMCPCall(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return sink.Envelope(nil, err)
 	}
-	host, err := resolveMCPHost(cmd.Context(), mcpCallHost)
+	host, err := resolveMCPHost(cmd.Context(), mcpCallHost, cmd.Flags().Changed("host"))
 	if err != nil {
 		return writeMCPError(sink, true, mcpHostError(host, err))
 	}
@@ -74,7 +74,7 @@ func readMCPInput(input string, stdin io.Reader) (json.RawMessage, error) {
 	if len(raw) > mcpInputLimit {
 		return nil, usageError(errors.New("mcp: --input exceeds 1 MiB"))
 	}
-	raw = bytes.TrimSpace(raw)
+	raw = bytes.Trim(raw, " \t\r\n")
 	if len(raw) == 0 || raw[0] != '{' || !json.Valid(raw) {
 		return nil, usageError(errors.New("mcp: --input must be a JSON object"))
 	}

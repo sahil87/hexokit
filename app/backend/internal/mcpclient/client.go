@@ -78,25 +78,50 @@ func (c *Client) ListTools(ctx context.Context) (Listing, error) {
 	if info == nil {
 		return Listing{}, classify(errors.New("missing MCP server info"))
 	}
-	list := Listing{Server: ServerInfo{Name: info.Name, Version: info.Version}, Tools: []Tool{}}
-	for tool, err := range session.Tools(ctx, nil) {
-		if err != nil {
-			return Listing{}, classify(err)
-		}
-		entry, err := listedTool(tool)
-		if err != nil {
-			return Listing{}, classify(err)
-		}
-		list.Tools = append(list.Tools, entry)
+	tools, err := listToolPages(ctx, session.ListTools)
+	if err != nil {
+		return Listing{}, classify(err)
 	}
-	slices.SortFunc(list.Tools, func(a, b Tool) int { return strings.Compare(a.Name, b.Name) })
-	return list, nil
+	slices.SortFunc(tools, func(a, b Tool) int { return strings.Compare(a.Name, b.Name) })
+	return Listing{Server: ServerInfo{Name: info.Name, Version: info.Version}, Tools: tools}, nil
+}
+
+func listToolPages(ctx context.Context, fetch func(context.Context, *mcpsdk.ListToolsParams) (*mcpsdk.ListToolsResult, error)) ([]Tool, error) {
+	tools := []Tool{}
+	seen := make(map[string]struct{})
+	params := &mcpsdk.ListToolsParams{}
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		page, err := fetch(ctx, params)
+		if err != nil {
+			return nil, err
+		}
+		for _, tool := range page.Tools {
+			entry, err := listedTool(tool)
+			if err != nil {
+				return nil, err
+			}
+			tools = append(tools, entry)
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		cursor := page.NextCursor
+		if cursor == "" {
+			return tools, nil
+		}
+		// A repeated cursor can resolve from the SDK cache without an HTTP request.
+		if _, repeated := seen[cursor]; repeated {
+			return nil, fmt.Errorf("MCP tools/list repeated page cursor %q", cursor)
+		}
+		seen[cursor] = struct{}{}
+		params.Cursor = cursor
+	}
 }
 
 func listedTool(tool *mcpsdk.Tool) (Tool, error) {
-	if tool == nil {
-		return Tool{}, errors.New("empty tool entry in MCP listing")
-	}
 	entry := Tool{Name: tool.Name, Description: tool.Description}
 	schema, err := json.Marshal(tool.InputSchema)
 	if err != nil {
@@ -167,20 +192,36 @@ func (c *Client) connect(ctx context.Context, transport *postTransport) (*mcpsdk
 		&mcpsdk.Implementation{Name: "run-kit", Version: c.Version},
 		&mcpsdk.ClientOptions{Capabilities: &mcpsdk.ClientCapabilities{}},
 	)
+	client.AddSendingMiddleware(validateToolEntries)
 	return client.Connect(ctx, &mcpsdk.StreamableClientTransport{
 		Endpoint: c.Endpoint, HTTPClient: &httpClient,
 		DisableStandaloneSSE: true, MaxRetries: -1,
 	}, nil)
 }
 
-// postTransport keeps SDK requests on the stateless transport and records
-// whether a failure occurred before the peer answered.
+// The SDK filters tool annotations after its sending middleware runs. Reject
+// null entries here because the filter expects every decoded tool to exist.
+func validateToolEntries(next mcpsdk.MethodHandler) mcpsdk.MethodHandler {
+	return func(ctx context.Context, method string, req mcpsdk.Request) (mcpsdk.Result, error) {
+		result, err := next(ctx, method, req)
+		if page, ok := result.(*mcpsdk.ListToolsResult); ok {
+			for _, tool := range page.Tools {
+				if tool == nil {
+					return nil, errors.New("empty tool entry in MCP listing")
+				}
+			}
+		}
+		return result, err
+	}
+}
+
+// postTransport keeps SDK requests on the stateless transport and tracks
+// connectivity for the current POST even if the SDK returns a context error.
 type postTransport struct {
 	ctx                  context.Context
 	next                 http.RoundTripper
 	closeIdleConnections func()
-	connected            atomic.Bool
-	answered             atomic.Bool
+	lastConnected        atomic.Pointer[atomic.Bool]
 }
 
 func (c *Client) newTransport(ctx context.Context) *postTransport {
@@ -204,12 +245,16 @@ func (t *postTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.Method != http.MethodPost {
 		return nil, fmt.Errorf("stateless MCP transport does not support %s", req.Method)
 	}
+	connected := new(atomic.Bool)
+	t.lastConnected.Store(connected)
 	ctx := httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{
-		GotConn: func(httptrace.GotConnInfo) { t.connected.Store(true) },
+		GotConn: func(httptrace.GotConnInfo) { connected.Store(true) },
 	})
 	resp, err := t.next.RoundTrip(req.WithContext(ctx))
 	if resp != nil {
-		t.answered.Store(true)
+		connected.Store(true)
+	} else if err != nil {
+		err = &unansweredRequestError{err: err}
 	}
 	return resp, err
 }

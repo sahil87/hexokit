@@ -32,7 +32,7 @@ var (
 
 func runMCPTools(cmd *cobra.Command, args []string) error {
 	sink := newSink(cmd)
-	host, err := resolveMCPHost(cmd.Context(), mcpToolsHost)
+	host, err := resolveMCPHost(cmd.Context(), mcpToolsHost, cmd.Flags().Changed("host"))
 	if err != nil {
 		return writeMCPError(sink, mcpToolsJSON, mcpHostError(host, err))
 	}

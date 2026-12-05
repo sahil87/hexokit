@@ -28,14 +28,17 @@ type mcpHost struct {
 	remoteName string
 }
 
-func resolveMCPHost(ctx context.Context, raw string) (mcpHost, error) {
-	if raw == "" {
+func resolveMCPHost(ctx context.Context, raw string, supplied bool) (mcpHost, error) {
+	if !supplied {
 		return mcpHost{endpoint: resolveOrigin(ctx) + mcp.HTTPRoutePath, kind: mcpHostLocal}, nil
+	}
+	if raw == "" {
+		return mcpHost{}, usageError(errors.New("mcp: --host cannot be empty"))
 	}
 	if strings.ContainsAny(raw, "/?#") {
 		host := mcpHost{kind: mcpHostURL}
-		u, err := url.Parse(raw)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil {
+		u := parseMCPURL(raw)
+		if u == nil {
 			return host, usageError(errors.New("mcp: --host needs an http:// or https:// URL with a host and no credentials"))
 		}
 		if u.EscapedPath() == "" || u.EscapedPath() == "/" {
@@ -45,6 +48,14 @@ func resolveMCPHost(ctx context.Context, raw string) (mcpHost, error) {
 		return host, nil
 	}
 	return resolveMCPRemote(raw)
+}
+
+func parseMCPURL(raw string) *url.URL {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil {
+		return nil
+	}
+	return u
 }
 
 func resolveMCPRemote(raw string) (mcpHost, error) {
@@ -77,10 +88,14 @@ func resolveMCPRemote(raw string) (mcpHost, error) {
 // mcpExampleURL turns a rejected bare host into the URL form --host accepts:
 // host:port keeps its port, a bare name gets the default daemon port.
 func mcpExampleURL(raw string) string {
-	if strings.Contains(raw, ":") {
-		return "http://" + raw
+	example := "http://" + raw
+	if !strings.Contains(raw, ":") {
+		example += fmt.Sprintf(":%d", portpolicy.DaemonDefault)
 	}
-	return fmt.Sprintf("http://%s:%d", raw, portpolicy.DaemonDefault)
+	if parseMCPURL(example) != nil {
+		return example
+	}
+	return fmt.Sprintf("http://box:%d", portpolicy.DaemonDefault)
 }
 
 func mcpHostError(host mcpHost, err error) envelopeError {

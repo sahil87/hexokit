@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
-	"net/url"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -63,13 +61,22 @@ func (c *Client) unknownTool(tool string, err error) *UnknownToolError {
 	return nil
 }
 
+// unansweredRequestError follows the transport error through the SDK so a
+// successful discovery cannot mask a later request's connection failure.
+type unansweredRequestError struct{ err error }
+
+func (e *unansweredRequestError) Error() string { return e.err.Error() }
+func (e *unansweredRequestError) Unwrap() error { return e.err }
+
 func (c *Client) classify(ctx context.Context, transport *postTransport, tool string, timeout time.Duration, err error) error {
-	if errors.Is(context.Cause(ctx), errMethodDeadline) && (transport.connected.Load() || transport.answered.Load()) {
-		return &TimeoutError{Endpoint: c.Endpoint, Tool: tool, After: timeout, Err: err}
+	if errors.Is(context.Cause(ctx), errMethodDeadline) {
+		if connected := transport.lastConnected.Load(); connected != nil && connected.Load() {
+			return &TimeoutError{Endpoint: c.Endpoint, Tool: tool, After: timeout, Err: err}
+		}
+		return &UnreachableError{Endpoint: c.Endpoint, Err: err}
 	}
-	var urlErr *url.Error
-	var netErr net.Error
-	if !transport.answered.Load() && (errors.As(err, &urlErr) || errors.As(err, &netErr)) {
+	var unanswered *unansweredRequestError
+	if errors.As(err, &unanswered) {
 		return &UnreachableError{Endpoint: c.Endpoint, Err: err}
 	}
 	return &ProtocolError{Endpoint: c.Endpoint, Err: err}

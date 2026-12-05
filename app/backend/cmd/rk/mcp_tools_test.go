@@ -19,6 +19,14 @@ import (
 
 func serveMCPCommands(t *testing.T, stub string) (*mcp.Server, string) {
 	t.Helper()
+	server, handler := newMCPCommandHandler(t, stub)
+	httpServer := httptest.NewServer(handler)
+	t.Cleanup(httpServer.Close)
+	return server, httpServer.URL
+}
+
+func newMCPCommandHandler(t *testing.T, stub string) (*mcp.Server, http.Handler) {
+	t.Helper()
 	dir := t.TempDir()
 	testutil.WriteStub(t, dir, "rk-stub", "#!/bin/sh\n"+stub)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -28,9 +36,7 @@ func serveMCPCommands(t *testing.T, stub string) (*mcp.Server, string) {
 	}
 	mux := http.NewServeMux()
 	mux.Handle(mcp.HTTPRoutePath, server.HTTPHandler(mcp.NewOriginPolicy(nil), logger))
-	httpServer := httptest.NewServer(mux)
-	t.Cleanup(httpServer.Close)
-	return server, httpServer.URL
+	return server, mux
 }
 
 func runMCPCmd(t *testing.T, stdin string, args ...string) (string, string, error) {
