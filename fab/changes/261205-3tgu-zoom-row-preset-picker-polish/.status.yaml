@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,13 +33,14 @@ stage_metrics:
     apply: {started_at: "2026-12-05T19:32:00Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-05T19:38:41Z"}
     review: {started_at: "2026-12-05T19:38:41Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-05T19:40:31Z"}
     hydrate: {started_at: "2026-12-05T19:40:31Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T19:49:36Z"}
-    ship: {started_at: "2026-12-05T19:49:36Z", driver: fab-fff, iterations: 1}
-prs: []
+    ship: {started_at: "2026-12-05T19:49:36Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T19:54:18Z"}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1290
 base_branch: main
 true_impact:
-    added: 1754
-    deleted: 337
-    net: 1417
+    added: 1857
+    deleted: 414
+    net: 1443
     excluding:
         added: 1325
         deleted: 337
@@ -48,10 +49,10 @@ true_impact:
         added: 506
         deleted: 68
         net: 438
-    computed_at: "2026-12-05T19:49:36Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-05T19:54:18Z"
+    computed_at_stage: ship
 change_type_source: explicit
 summary: Add terminal zoom shortcuts, desktop app zoom controls, and grouped agent preset selection and editing.
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-05T19:49:36Z
+last_updated: 2026-12-05T19:54:18Z
