@@ -12,7 +12,7 @@ import { serializeSettingsAddress, SETTINGS_PLACES, SETTINGS_SEARCH_KEY } from "
  * overlay), mounted once at AppLayout so it opens on every route
  * (server routes AND `/board/$name`, which renders no AppShell), triggered
  * from the command palette and the top-bar gear, with a visible
- * This-host/This-device persistence-scope split INSIDE each tab, and
+ * scope strip and per-row storage marks inside Settings, and
  * host-scoped edits persisting through `/api/settings`. These tests prove the
  * intake-level behaviors:
  *   1. palette-open on a server route — General by default (name/SSH/
@@ -132,7 +132,7 @@ test.describe("Settings dialog", () => {
   /**
    * Proves: the "Settings: Open" palette action opens the single
    * AppLayout-mounted dialog on a server route ON THE GENERAL TAB (the
-   * default), the General tab shows its scope-split controls (instance name,
+   * default), the General tab shows its topic-grouped controls (instance name,
    * SSH host, notifications), clicking the Appearance tab reveals its
    * controls (accent color, the inline theme picker — a trigger naming the
    * active theme that opens a search-field popover listing themes with both
@@ -145,8 +145,7 @@ test.describe("Settings dialog", () => {
    * 2. `openPalette` → type `Settings: Open` → Enter.
    * 3. Assert the `Settings` dialog is visible with the General tab
    *    `aria-selected`.
-   * 4. Assert "This host" and "This device" section labels render, plus the
-   *    Instance name input, SSH host input, and the `Notifications` label.
+   * 4. Assert the browser scope strip, Identity inputs and Notifications topic render.
    * 5. Click the Appearance tab; assert the `Host color` swatch radiogroup
    *    and the theme trigger render while the Themes listbox stays hidden
    *    (collapsed at rest); click the trigger and assert the search combobox
@@ -162,21 +161,19 @@ test.describe("Settings dialog", () => {
     await openPaletteSettings(page);
     await expectDialogOpen(page);
 
-    // General (the tab-less default): instance name + SSH host under This
-    // host, notifications under This device. Scope to the dialog: the
-    // sidebar HOST panel carries its own host-color picker.
     const dialog = page.getByRole("dialog", { name: "Settings" });
     await expect(dialog.getByRole("tab", { name: "General" })).toHaveAttribute(
       "aria-selected",
       "true",
     );
-    await expect(dialog.getByText("This host")).toBeVisible();
-    await expect(dialog.getByText("This device")).toBeVisible();
+    const scopes = dialog.getByRole("group", { name: "Where settings are stored" });
+    await expect(scopes.getByRole("button")).toHaveCount(2);
+    await expect(scopes.getByRole("button", { name: "This browser" })).toBeVisible();
     await expect(dialog.getByLabel("Instance name")).toBeVisible();
     await expect(dialog.getByLabel("SSH host")).toBeVisible();
-    await expect(dialog.getByText("Notifications", { exact: true })).toBeVisible();
+    await expect(dialog.getByRole("region", { name: "Notifications" })).toBeVisible();
 
-    // The Appearance tab keeps its own scope split. The theme control is the
+    // The Appearance tab has topic groups with their own marks. The theme control is the
     // shared searchable picker (260819-qkow): at rest a trigger names the
     // ACTIVE theme; clicking it opens the search field with the list in a
     // popover, where both preferred slots (dark + light) carry a check.
@@ -207,7 +204,7 @@ test.describe("Settings dialog", () => {
    * with roving tabindex (the active tab is the list's only Tab stop); each
    * setting is a preference row — a `min-[480px]:grid-cols-[190px_1fr]` grid
    * (label column left, control column right); and the Notifications row
-   * (moved from the retired top-bar bell) renders under This device on the
+   * renders with a browser scope mark on the
    * General tab with its test-send button and setup-guide link. Status text
    * varies by browser permission state, so only state-independent contents
    * are asserted here (state-by-state behavior is unit-tested).
@@ -258,7 +255,7 @@ test.describe("Settings dialog", () => {
     // This-device scope on the General tab: label, subscribed-gated test
     // button, and the setup guide link. Status text varies by browser
     // permission state, so only the state-independent contents are asserted.
-    await expect(dialog.getByText("Notifications", { exact: true })).toBeVisible();
+    await expect(dialog.getByRole("region", { name: "Notifications" })).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Send test notification" })).toBeVisible();
     const guide = dialog.getByRole("link", { name: /Setup & troubleshooting guide/ });
     await expect(guide).toBeVisible();
@@ -348,6 +345,52 @@ test.describe("Settings dialog", () => {
   });
 
   /**
+   * Proves: at 375px the browser scope strip is a single row with accessible
+   * descriptions. Keyboard spotlight follows the viewer across tabs and
+   * dims rows without disabling them, even on the stacked layout.
+   *
+   * Steps:
+   * 1. Set a narrow viewport and reduced motion, and open Settings on General.
+   * 2. Check that the scope buttons share a horizontal row and retain their descriptions.
+   * 3. Tab to the local scope and press Space. Check the host row is dimmed with a gutter and remains editable.
+   * 4. Switch to Appearance and confirm a local row stays visible. Press Enter to clear the spotlight.
+   */
+  test("browser scope spotlight is keyboard operable on narrow screens", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/${TMUX_SERVER}?settings=general`);
+    const dialog = page.getByRole("dialog", { name: "Settings" });
+    const strip = dialog.getByRole("group", { name: "Where settings are stored" });
+    const host = strip.getByRole("button", { name: /this host/ });
+    const local = strip.getByRole("button", { name: "This browser" });
+    await expect(local).toHaveAccessibleDescription(/saved in this browser for .+ · not shared/);
+    const hostBox = await host.boundingBox();
+    const localBox = await local.boundingBox();
+    expect(hostBox?.y).toBe(localBox?.y);
+    expect(localBox?.x).toBeGreaterThan(hostBox!.x);
+
+    await host.focus();
+    await page.keyboard.press("Tab");
+    await expect(local).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(local).toHaveAttribute("aria-pressed", "true");
+    const input = dialog.getByRole("textbox", { name: "Instance name" });
+    const row = dialog.getByRole("region", { name: "Identity" }).locator("[data-setting-scope]").first();
+    await expect(row).toHaveCSS("opacity", "0.28");
+    await expect(row).toHaveCSS("padding-left", "22px");
+    await expect(row).toHaveCSS("transition-property", "none");
+    await expect(input).toBeEditable();
+
+    await dialog.getByRole("tab", { name: "Appearance" }).click();
+    await expect(dialog.locator("[data-setting-scope=local]").first()).toHaveCSS("opacity", "1");
+    await expect(dialog.locator("[data-setting-scope=host]").first()).toHaveCSS("opacity", "0.28");
+    await local.focus();
+    await page.keyboard.press("Enter");
+    await expect(local).toHaveAttribute("aria-pressed", "false");
+    await expect(dialog.locator("[data-setting-scope=host]").first()).toHaveCSS("opacity", "1");
+  });
+
+  /**
    * Proves: the dialog is reachable on the board route — the whole point of
    * the AppLayout mount, since `/board/$name` does not render AppShell and
    * mounts its own palette (`boardRouteActions`) — and the BOARD shell's
@@ -389,8 +432,8 @@ test.describe("Settings dialog", () => {
       await openPaletteSettings(page);
       await expectDialogOpen(page);
       const dialog = page.getByRole("dialog", { name: "Settings" });
-      await expect(dialog.getByText("This host")).toBeVisible();
-      await expect(dialog.getByText("This device")).toBeVisible();
+      await expect(dialog.getByRole("button", { name: "This browser" })).toBeVisible();
+      await expect(dialog.getByRole("region", { name: "Identity" })).toBeVisible();
 
       // The board shell's `shortcuts-overlay` chord handler resolves the same
       // global entry: ⇧Ctrl+/ switches the open dialog to the Shortcuts tab
@@ -585,7 +628,7 @@ test.describe("Settings dialog", () => {
   });
 
   /**
-   * Proves: the General tab's curated `Easter eggs` switch (This host,
+   * Proves: the General tab's curated `Easter eggs` switch (Behaviour,
    * directly after Auto-name tabs) persists through the live API: clicking it
    * POSTs the negation of its current value which `GET /api/settings` then
    * serves back, and clicking again round-trips to the initial value. The
@@ -635,7 +678,7 @@ test.describe("Settings dialog", () => {
   });
 
   /**
-   * Proves: Settings → General → This host shows the daemon autostart state
+   * Proves: Settings → General → Daemon shows the autostart state
    * read-only, with the exact commands to turn it on and off and the
    * platform note, and offers no control that would change it.
    * `/api/daemon/autostart` is stubbed via `page.route` so the test never

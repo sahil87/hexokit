@@ -1,12 +1,12 @@
 /**
  * Each test launches the real Electron shell on the throwaway rig with
  * a temporary userData profile and two hostnames on the same rig port.
- * The native window uses its default size and no requests are stubbed.
+ * The drawer test emulates a narrow viewport. All requests use the rig.
  * Relaunches reuse the test's profile, and every test cleans up its own
  * profile and any tmux session it creates.
  */
 import { expect, test as base, type ElectronApplication, type Page } from "@playwright/test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSession, killSession, listWindows, TMUX_SERVER } from "../../../frontend/tests/e2e/_tmux";
@@ -89,6 +89,47 @@ test("View menu zoom and reset follow the user across hostnames", async ({ shell
   await expectZoom(app, host, 0);
   await expectZoom(app, other, 0);
   await switchHost(app, other, a);
+});
+
+/**
+ * Proves: a host page listening only to shared preferences keeps its
+ * dismissed navigation drawer closed during a View-menu zoom.
+ * Steps:
+ * 1. Seed an open sidebar, launch the shell and open a terminal at 375px.
+ * 2. Dismiss the drawer with Escape and observe preference snapshots.
+ * 3. Use Zoom In, check Chromium's level, and verify the page receives no
+ *    preference snapshot and the drawer stays closed.
+ */
+test("View menu zoom leaves a dismissed drawer closed without a prefs snapshot", async ({ profile }) => {
+  writeFileSync(join(profile, "prefs.json"), JSON.stringify({ version: 1, viewer: { sidebarOpen: true } }));
+  const app = await launchShell(profile);
+  const session = `app-zoom-drawer-${Date.now()}`;
+  try {
+    createSession(session);
+    const [{ windowId }] = listWindows(session);
+    const host = await pageByOrigin(app, a, READY_TIMEOUT);
+    await host.setViewportSize({ width: 375, height: 800 });
+    await host.goto(`${a}/${TMUX_SERVER}/${encodeURIComponent(windowId)}`);
+    const drawer = host.getByRole("dialog", { name: "Navigation" });
+    await expect(drawer).toBeVisible();
+
+    await host.keyboard.press("Escape");
+    await expect(drawer).toHaveCount(0);
+    await host.evaluate(() => {
+      const snapshots: unknown[] = [];
+      Reflect.get(window, "runkitShell").prefs.onChange((snapshot: unknown) => snapshots.push(snapshot));
+      Reflect.set(window, "testZoomPrefsSnapshots", snapshots);
+    });
+
+    await clickViewZoom(app, "Zoom In");
+    await expectZoom(app, host, 0.5);
+    await host.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    expect(await host.evaluate(() => Reflect.get(window, "testZoomPrefsSnapshots"))).toEqual([]);
+    await expect(drawer).toHaveCount(0);
+  } finally {
+    await app.close();
+    killSession(session);
+  }
 });
 
 /**

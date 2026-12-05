@@ -89,6 +89,7 @@ export async function getHealth(): Promise<HealthResponse> {
 export interface DaemonAutostartStatus {
   /** `linux` / `darwin` — the backend that answered. */
   platform?: string;
+  name?: string;
   registered: boolean;
   enabled: boolean;
   starts_at: string;

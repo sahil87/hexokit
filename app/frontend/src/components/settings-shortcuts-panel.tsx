@@ -1,5 +1,6 @@
 import { settingsAnchorPath, shortcutAddress } from "@/lib/settings-address";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ScopeRow } from "@/components/settings-scope-mark";
 import { INPUT_FOCUS } from "@/components/controls";
 import { useKeybindings } from "@/hooks/use-keybindings";
 import { useMacros } from "@/hooks/use-macros";
@@ -11,6 +12,7 @@ import {
   comboParts,
   formatCombo,
   keyLabel,
+  KEYBINDINGS_STORAGE_KEY,
   type BindingPlatform,
   type BindingScope,
   type BindingTier,
@@ -19,6 +21,7 @@ import {
 import {
   isMacroActionId,
   macroCommandPreview,
+  MACROS_STORAGE_KEY,
   type MacroAction,
   type MacroTarget,
 } from "@/lib/macros";
@@ -138,15 +141,17 @@ function LockedRow({
   seq,
   lockTitle,
   lockAria,
+  hostBinding,
 }: {
   label: string;
   description?: string;
   seq: (string[] | "then")[];
   lockTitle: string;
   lockAria: string;
+  hostBinding?: boolean;
 }) {
   return (
-    <div className="flex items-center gap-2.5 px-2 py-1.5 rounded hover:bg-bg-inset/70">
+    <ScopeRow scope={hostBinding ? "host" : undefined} className="flex items-center gap-2.5 px-2 py-1.5 rounded hover:bg-bg-inset/70">
       <span className="w-1.5 h-1.5 flex-none" />
       <span className="flex-1 min-w-0 truncate">
         {label}
@@ -173,7 +178,7 @@ function LockedRow({
       >
         🔒
       </span>
-    </div>
+    </ScopeRow>
   );
 }
 
@@ -612,24 +617,27 @@ export function SettingsShortcutsPanel({
     // drops the repeated label so the pair reads as one action.
     const isAlias = b.aliasOf != null;
     return (
-      <div key={b.actionId} data-actionid={b.actionId} data-settings-anchor={settingsAnchorPath(shortcutAddress(b.actionId))}>
+      <ScopeRow scope="local" key={b.actionId} data-actionid={b.actionId} data-settings-anchor={settingsAnchorPath(shortcutAddress(b.actionId))}>
         <div className="group flex items-center gap-2.5 px-2 py-1.5 rounded hover:bg-bg-inset/70">
           <span
             className={`w-1.5 h-1.5 rounded-full flex-none ${modified ? "bg-accent" : "bg-transparent"}`}
             title={modified ? "modified from default" : undefined}
           />
-          <span className={`flex-1 min-w-0 truncate ${isAlias ? "pl-4 text-text-secondary" : ""}`}>
-            {isAlias ? (
-              <span className="text-[11px]">↳ also</span>
-            ) : (
-              <>
-                {b.label}
-                {b.description && (
-                  <span className="text-[11px] text-text-secondary"> — {b.description}</span>
-                )}
-              </>
-            )}
-          </span>
+          <div className={`flex-1 min-w-0 ${isAlias ? "pl-4 text-text-secondary" : ""}`}>
+            <p className="truncate">
+              {isAlias ? (
+                <span className="text-[11px]">↳ also</span>
+              ) : (
+                <>
+                  {b.label}
+                  {b.description && (
+                    <span className="text-[11px] text-text-secondary"> — {b.description}</span>
+                  )}
+                </>
+              )}
+            </p>
+            <code className="block break-words text-[10px] text-text-secondary/70">{KEYBINDINGS_STORAGE_KEY}</code>
+          </div>
           {!isAlias && <ScopeBadge scope={b.scope} />}
           {b.disabledReason === "user" ? (
             <button
@@ -684,7 +692,7 @@ export function SettingsShortcutsPanel({
             {notice.text}
           </div>
         )}
-      </div>
+      </ScopeRow>
     );
   };
 
@@ -890,12 +898,15 @@ export function SettingsShortcutsPanel({
                 riffPresetNames != null &&
                 !riffPresetNames.includes(m.target.riff_preset);
               return (
-                <div key={m.actionId} data-actionid={m.actionId} data-settings-anchor={settingsAnchorPath(shortcutAddress(m.actionId))}>
+                <ScopeRow scope="local" key={m.actionId} data-actionid={m.actionId} data-settings-anchor={settingsAnchorPath(shortcutAddress(m.actionId))}>
                   <div className="group flex items-center gap-2.5 px-2 py-1.5 rounded hover:bg-bg-inset/70">
                     <span className="w-1.5 h-1.5 rounded-full flex-none bg-transparent" />
-                    <span className="flex-1 min-w-0 truncate">{m.label}</span>
+                    <div className="flex-1 min-w-0">
+                      <p className="truncate">{m.label}</p>
+                      <code className="block break-words text-[10px] text-text-secondary/70">{MACROS_STORAGE_KEY}</code>
+                    </div>
                     <span
-                      className="flex-none max-w-[46ch] truncate font-mono text-[11px] text-text-secondary bg-bg-inset border border-border rounded px-2 py-px"
+                      className="flex-none max-w-[35%] min-[480px]:max-w-[46ch] truncate font-mono text-[11px] text-text-secondary bg-bg-inset border border-border rounded px-2 py-px"
                       title={macroCommandPreview(m.target)}
                     >
                       {macroCommandPreview(m.target)}
@@ -958,7 +969,7 @@ export function SettingsShortcutsPanel({
                       {notice.text}
                     </div>
                   )}
-                </div>
+                </ScopeRow>
               );
             })}
             {canAddMacro && !addOpen && (
@@ -1075,6 +1086,7 @@ export function SettingsShortcutsPanel({
                     key={`root-${row.label}`}
                     label={row.label}
                     seq={row.keys.map((k) => tmuxKeyCaps(k, displayPlatform))}
+                    hostBinding
                     lockAria="Locked — a tmux binding, pressed inside the pane"
                     lockTitle="tmux binding — pressed inside the pane"
                   />
@@ -1093,6 +1105,7 @@ export function SettingsShortcutsPanel({
                       "then",
                       ...row.keys.map((k) => tmuxKeyCaps(k, displayPlatform)),
                     ]}
+                    hostBinding
                     lockAria="Locked — a tmux binding, pressed inside the pane"
                     lockTitle="tmux binding — pressed inside the pane"
                   />
@@ -1110,14 +1123,7 @@ export function SettingsShortcutsPanel({
         )}
       </div>
 
-      {/* ── footer ─────────────────────────────────────── */}
-      <div className="flex items-center gap-2.5 py-3 border-t border-border text-[11px] text-text-secondary flex-wrap">
-        <span>
-          app &amp; custom bindings are stored in this browser{" "}
-          <span className="opacity-60">(localStorage · hexokit-keybindings)</span> · tmux keys
-          are read live from the server
-        </span>
-        <span className="flex-1" />
+      <div className="flex justify-end py-3 border-t border-border">
         <button
           type="button"
           onClick={() => {

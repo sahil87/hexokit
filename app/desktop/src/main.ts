@@ -1645,6 +1645,7 @@ function reapplyGuestBoundsAfterZoom(): void {
 
 function changeAppZoom(change: number | "reset"): void {
   const requested = change === "reset" ? DEFAULT_ZOOM_LEVEL : appZoomLevel + change;
+  const previous = appZoomLevel;
   try {
     appZoomLevel = setZoomLevelPref(userDataDir(), requested).view.zoomLevel;
   } catch (error) {
@@ -1659,6 +1660,7 @@ function changeAppZoom(change: number | "reset"): void {
     if (!win.isDestroyed()) win.webContents.setZoomLevel(appZoomLevel);
   }
   reapplyGuestBoundsAfterZoom();
+  if (appZoomLevel !== previous) broadcastToHostViews("view:zoom-changed", appZoomLevel);
 }
 
 /**

@@ -37,6 +37,7 @@ export function HostColorControl() {
       label="Host color"
       sublabel="Fixed hue × lightness cells, identical on every theme. Numbers mark cells used by other connected hosts."
       meta="instance_color"
+      scope="host"
       anchor={SETTINGS_PLACES.hostColor}
     >
       <div

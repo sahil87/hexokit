@@ -1,6 +1,6 @@
 import { isShell } from "@/lib/shell";
 
-const SHELL_NOTIFICATIONS_KEY = "hexokit-shell-notifications";
+export const SHELL_NOTIFICATIONS_KEY = "hexokit-shell-notifications";
 const CLAIM_PREFIX = "hexokit-notify-claim-";
 const CLAIM_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const CLAIM_KEEP_LIMIT = 32;

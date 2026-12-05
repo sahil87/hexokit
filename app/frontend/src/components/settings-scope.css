@@ -1,0 +1,163 @@
+.settings-scope-mark {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  flex: none;
+}
+
+.settings-scope-mark[data-scope-mark="host"] {
+  background: var(--settings-host-color, var(--color-text-secondary));
+  border: 1px solid color-mix(in srgb, var(--color-text-primary) 35%, transparent);
+  border-radius: 3px;
+}
+
+.settings-scope-mark[data-scope-mark="app"] {
+  background: var(--color-text-primary);
+  clip-path: polygon(50% 0, 95% 25%, 95% 75%, 50% 100%, 5% 75%, 5% 25%);
+}
+
+.settings-scope-mark[data-scope-mark="local"] {
+  border: 1.5px dashed var(--color-text-secondary);
+  border-radius: 50%;
+}
+
+.settings-scope-row {
+  transition: opacity 150ms;
+}
+
+.settings-scope-row[data-scope-dimmed] {
+  opacity: .28;
+}
+
+.settings-scope-row[data-setting-scope] {
+  position: relative;
+  padding-left: 22px;
+}
+
+.settings-scope-row[data-setting-scope]::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 6px;
+  pointer-events: none;
+}
+
+.settings-scope-row[data-setting-scope="host"]::before {
+  border-left: 3px solid var(--settings-host-color, var(--color-text-secondary));
+}
+
+.settings-scope-row[data-setting-scope="app"]::before {
+  border-left: 3px double var(--color-text-primary);
+  top: 28px;
+}
+
+.settings-scope-row[data-setting-scope="local"]::before {
+  border-left: 2px dotted var(--color-text-secondary);
+}
+
+.settings-scope-row > .settings-scope-mark {
+  position: absolute;
+  left: 1px;
+  top: 12px;
+}
+
+.settings-scope-row > .settings-scope-mark:is([data-scope-mark="host"], [data-scope-mark="local"]) {
+  background-color: var(--color-bg-primary);
+  box-shadow: 0 0 0 2px var(--color-bg-primary);
+}
+
+.settings-scope-row > .settings-scope-mark[data-scope-mark="host"] {
+  background-color: var(--settings-host-color, var(--color-text-secondary));
+}
+
+.settings-scope-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  flex-shrink: 0;
+  gap: 1px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-border);
+}
+
+.settings-scope-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 12px;
+  background: var(--color-bg-card);
+  text-align: left;
+  cursor: pointer;
+}
+
+.settings-scope-cell[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--color-accent-green) 14%, var(--color-bg-card));
+}
+
+.settings-scope-cell:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+.settings-scope-cell-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.settings-scope-cell-name {
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+.settings-scope-cell-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.settings-scope-cell-hint,
+.settings-scope-cell-role {
+  color: var(--color-text-secondary);
+  font-size: 10px;
+}
+
+@media (width < 480px) {
+  .settings-scope-strip {
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-template-columns: none;
+  }
+
+  .settings-scope-cell {
+    justify-content: center;
+    min-height: 36px;
+    padding: 6px 8px;
+  }
+
+  .settings-scope-cell-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .settings-scope-cell-role,
+  .settings-scope-cell-hint {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-scope-row {
+    transition: none;
+  }
+}
+
+.settings-scope-box .settings-scope-row[data-scope-dimmed] {
+  opacity: 1;
+}

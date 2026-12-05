@@ -58,7 +58,12 @@ describe("SettingsShortcutsPanel", () => {
     // Scope badges (terminal + board rows carry pills)
     expect(screen.getAllByText("terminal").length).toBeGreaterThan(0);
     // Locked shell rows (accelerators owned by the shell menu)
-    expect(screen.getByText("Switch to host 1–9")).toBeInTheDocument();
+    expect(screen.getByText("Switch to host 1–9").closest("[data-setting-scope]")).toBeNull();
+    const rebindable = screen.getByText("Next tab").closest<HTMLElement>("[data-setting-scope]")!;
+    expect(rebindable).toHaveAttribute("data-setting-scope", "local");
+    expect(within(rebindable).getByText(KEYBINDINGS_STORAGE_KEY)).toBeInTheDocument();
+    expect(screen.queryByText(/bindings are stored in this browser/)).toBeNull();
+    expect(screen.getByRole("button", { name: "reset all" })).toBeInTheDocument();
     expect(
       screen.getAllByLabelText("Locked — bound by the desktop shell menu").length,
     ).toBeGreaterThan(0);
@@ -106,7 +111,6 @@ describe("SettingsShortcutsPanel", () => {
     // only ⌥ keycaps in the panel — while Force reload keeps the shared ⇧⌘ caps.
     expect(screen.getAllByText("⌥")).toHaveLength(3);
     expect(screen.getAllByText("⇧").length).toBeGreaterThan(0);
-    expect(screen.getByText("Switch to host 1–9")).toBeInTheDocument();
     // The mac shifted map carries no shell "server" digit claims either:
     // Digit1/2/9 render free (the 3/4/5 screenshot claims live inside the
     // ellipsis run).
@@ -334,6 +338,7 @@ describe("SettingsShortcutsPanel merged view (260801-sm6g)", () => {
     // Prefix rows render as a sequence: Ctrl S then \.
     expect(within(tmux).getByText("Split horizontally")).toBeInTheDocument();
     expect(within(tmux).getByText("then")).toBeInTheDocument();
+    expect(within(tmux).getAllByRole("img", { name: "Stored on this host (this host)" })).toHaveLength(3);
     // Every tmux row is locked (read-only — pressed inside the pane).
     expect(
       within(tmux).getAllByLabelText("Locked — a tmux binding, pressed inside the pane"),
@@ -470,7 +475,9 @@ describe("SettingsShortcutsPanel CUSTOM section (260730-hbyh)", () => {
     localStorage.setItem("hexokit-macros", JSON.stringify([DISCUSS]));
     renderWithTargets();
     expect(screen.getByText("CUSTOM")).toBeInTheDocument();
-    expect(screen.getByText("riff: discuss")).toBeInTheDocument();
+    const row = screen.getByText("riff: discuss").closest("[data-setting-scope]");
+    expect(row).toHaveAttribute("data-setting-scope", "local");
+    expect(screen.getByText("hexokit-macros")).toBeInTheDocument();
     expect(screen.getByText("rk riff --riff-preset discuss")).toBeInTheDocument();
     // No combo diff stored → unbound affordance.
     expect(screen.getByTitle("unbound — click to bind")).toBeInTheDocument();

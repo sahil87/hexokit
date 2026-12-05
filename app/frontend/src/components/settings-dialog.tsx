@@ -17,6 +17,7 @@ import {
 import { useSettingsDialog, type SettingsTab } from "@/contexts/settings-dialog-context";
 import { registrySettingKey, SETTINGS_PLACES, SETTINGS_TABS, type SettingsAddress } from "@/lib/settings-address";
 import { useGuiOffRequest } from "@/contexts/gui-off-context";
+import { useInstanceAccent } from "@/contexts/instance-accent-context";
 import { useInstanceName } from "@/contexts/instance-name-context";
 import { useSessionContext } from "@/contexts/session-context";
 import { usePaletteActions } from "@/contexts/palette-actions-context";
@@ -27,12 +28,17 @@ import { NOTIFICATIONS_HELP_URL } from "@/components/global-chrome";
 import { ThemePickerList } from "@/components/theme-picker-list";
 import { getRiffPresets } from "@/api/client";
 import {
+  QUAKE_OPACITY_KEY,
   QUAKE_OPACITY_MAX,
   QUAKE_OPACITY_MIN,
   useQuakeOpacity,
 } from "@/lib/quake-terminal";
 import { isMacroActionId } from "@/lib/macros";
-import { isShell } from "@/lib/shell";
+import { canUseShellPrefs, isShell } from "@/lib/shell";
+import { useStripPrefs } from "@/hooks/use-strip-prefs";
+import { SHELL_NOTIFICATIONS_KEY } from "@/lib/shell-notifications";
+import { TERMINAL_FONT_STORAGE_KEY } from "@/lib/viewer-prefs-cache";
+import { scopeAccentStyle, SettingsScopeProvider, SettingsScopeStrip, useSettingsScope } from "@/components/settings-scope-mark";
 import { useSettingsRegistry, type SettingsRegistry } from "@/components/settings-registry-seam";
 import { SettingsAllPanel, BoolToggle, CopyValueButton } from "@/components/settings-all-panel";
 import { mcpEndpointUrl } from "@/lib/mcp-endpoint";
@@ -41,43 +47,11 @@ import {
   useTextSettingDraft,
   textSettingInputClass,
   TextSettingError,
-  ScopeHeading,
+  SettingsTopic,
   PreferenceRow,
 } from "@/components/text-setting-core";
 import { SettingsAgentsPanel } from "@/components/settings-agents-panel";
 import { OpenAIMCPSettingsRows } from "@/components/settings-openai-mcp";
-
-/**
- * VS Code-style settings dialog (260723-o7q8; desktop preference-pane layout
- * 260724-6j1v; TABBED in 260818-bncw), rendered ONCE in `AppLayout` so it
- * exists on every page — server routes, terminals, boards, and the host page.
- *
- * Four topic tabs — **General** (instance name, SSH host, MCP endpoint, notifications),
- * **Appearance** (theme pair, host color, desktop-app strip prefs, terminal font size), **Agents**
- * (gig's agent presets via the gig CLI and fab-kit's dispatch settings via the fab CLI, `SettingsAgentsPanel`),
- * **Shortcuts** (the ported shortcuts-overlay body, `SettingsShortcutsPanel`) — each keeping
- * the persistence-scope `ScopeHeading` groups inside the tab (both General and
- * Appearance mix This host / This app / This device). The tab list is ONE
- * `role="tablist"` markup with roving-tabindex arrow-key nav: a vertical left
- * rail at ≥480px, a horizontal scrollable strip under the title below (the
- * `min-[480px]:` variant — ONE code path, no mobile fork). The stage-filling
- * absolute overlay keeps the rail stable between short and tall panels;
- * each tab panel owns its own internal scroll.
- *
- * Controls REUSE the existing models rather than rebuilding them: the host
- * color picker shares the HOST-panel's Host color hue set and descriptor model, the theme pair
- * drives the existing `setTheme()` wiring, the font stepper is the shared
- * `ChromeContext` control, and the Notifications block is
- * `usePushSubscription`. Open/close/tab state lives in
- * `SettingsDialogContext`. Its address controls both open state and the active
- * tab.
- */
-
-/** Scope heading — a full-width underlined rule: uppercase scope name left,
- *  storage hint right-aligned on the same line (6j1v). The definition lives in
- *  `text-setting-core.tsx` (shared with the All-settings panel); re-exported
- *  here for the dialog's historical import sites. */
-export { ScopeHeading } from "@/components/text-setting-core";
 
 /**
  * A labeled text setting committed on Enter/blur (the window-rename
@@ -92,6 +66,7 @@ function TextSetting({
   value,
   placeholder,
   hint,
+  meta,
   anchor,
   commit,
 }: {
@@ -100,13 +75,14 @@ function TextSetting({
   value: string;
   placeholder: string;
   hint?: string;
+  meta: string;
   anchor?: SettingsAddress;
   commit: (trimmed: string) => Promise<void>;
 }) {
   const { draft, error, handleCommit, onChange, onKeyDown } = useTextSettingDraft(value, commit);
 
   return (
-    <PreferenceRow label={label} sublabel={hint} htmlFor={id} anchor={anchor}>
+    <PreferenceRow label={label} sublabel={hint} meta={meta} scope="host" htmlFor={id} anchor={anchor}>
       <input
         id={id}
         type="text"
@@ -147,7 +123,13 @@ function ThemePairControl() {
   );
 
   return (
-    <PreferenceRow label="Theme" sublabel="Mode plus the theme each mode resolves to" anchor={SETTINGS_PLACES.theme}>
+    <PreferenceRow
+      label="Theme"
+      sublabel="Mode plus the theme each mode resolves to"
+      meta="theme · theme_dark · theme_light"
+      scope="host"
+      anchor={SETTINGS_PLACES.theme}
+    >
       <div className="flex gap-1.5 mb-2" role="group" aria-label="Theme mode">
         {modeButton("system", "System", () => setTheme("system"))}
         {modeButton("light", "Light", () => setTheme(themeLight))}
@@ -183,6 +165,8 @@ function QuakeOpacityControl() {
     <PreferenceRow
       label="Quake terminal opacity"
       sublabel="Desktop quake terminal background; 100% turns off the blur"
+      meta={QUAKE_OPACITY_KEY}
+      scope="local"
       htmlFor="settings-quake-opacity"
       anchor={SETTINGS_PLACES.quake}
     >
@@ -214,7 +198,9 @@ function TerminalFontControl({ appWide }: { appWide: boolean }) {
   return (
     <PreferenceRow
       label="Terminal font size"
-      sublabel={`${TERMINAL_FONT_BOUNDS.min}–${TERMINAL_FONT_BOUNDS.max}px${appWide ? "" : ", stored in this browser only"}`}
+      sublabel={`${TERMINAL_FONT_BOUNDS.min}–${TERMINAL_FONT_BOUNDS.max}px`}
+      meta={appWide ? "viewer.terminalFontSize" : TERMINAL_FONT_STORAGE_KEY}
+      scope={appWide ? "app" : "local"}
       anchor={SETTINGS_PLACES.terminalFont}
     >
       <div className="flex items-center gap-1.5">
@@ -263,7 +249,8 @@ function TerminalFontControl({ appWide }: { appWide: boolean }) {
  */
 function NotificationsControl() {
   const { state, enable, sendTest } = usePushSubscription();
-  const shell = isShell();
+  const { surface, hostName } = useSettingsScope();
+  const shell = surface === "shell";
   const subscribed = state === "subscribed";
   const denied = state === "denied";
 
@@ -273,7 +260,9 @@ function NotificationsControl() {
   return (
     <PreferenceRow
       label="Notifications"
-      sublabel={shell ? "OS notifications from this app" : "Web Push to this browser"}
+      sublabel={shell ? `OS notifications for ${hostName}` : `Web Push to this browser for ${hostName}`}
+      meta={shell ? SHELL_NOTIFICATIONS_KEY : "Web Push subscription"}
+      scope="local"
       anchor={SETTINGS_PLACES.notifications}
     >
       {state === "unsupported" && !shell ? (
@@ -421,7 +410,11 @@ export function SettingsDialog() {
  *  run on mount without any reopen-staleness bookkeeping. */
 function SettingsDialogBody({ onClose }: { onClose: () => void }) {
   const { activeTab, address, arrival, quietAddress, cancelArrivalRef, setActiveTab } = useSettingsDialog();
-  const { hostname, instanceName } = useInstanceName();
+  const { hostname, instanceName, displayName } = useInstanceName();
+  const { stripeHex } = useInstanceAccent();
+  const { confirmed } = useViewerPrefs();
+  const shell = isShell();
+  const appAvailable = shell && (canUseShellPrefs() || confirmed !== null);
   const overlayRef = useRef<HTMLDivElement>(null);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
   const higherModalOpen = useSyncExternalStore(
@@ -460,59 +453,67 @@ function SettingsDialogBody({ onClose }: { onClose: () => void }) {
   const registry = useSettingsRegistry({ requestGuiOff: useGuiOffRequest()?.request });
 
   return (
-    <div
-      ref={overlayRef}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="settings-title"
-      className="rk-settings-overlay absolute inset-0 z-30 flex flex-col bg-bg-primary text-[11px]"
+    <SettingsScopeProvider
+      surface={shell ? "shell" : "browser"}
+      hostName={displayName || window.location.hostname || "this host"}
+      appAvailable={appAvailable}
     >
-      <div className="flex shrink-0 items-center border-b border-border px-3 py-2.5">
-        <h2 id="settings-title" className="text-xs font-medium">Settings</h2>
-        <button
-          type="button"
-          aria-label="Close settings"
-          onClick={onClose}
-          className={`ml-auto ${controlClass({ variant: "icon" })}`}
-        >
-          ✕
-        </button>
-      </div>
-      <TipGroup>
-        <div className="flex flex-1 min-h-0 flex-col gap-3 p-3 min-[480px]:flex-row">
-          <SettingsTabList activeTab={activeTab} onSelect={setActiveTab} />
-          {/* One stable tabpanel per tab so every tab's `aria-controls` target
-              exists; inactive panels are `hidden`, content stays mount-gated. */}
-          {SETTINGS_TABS.map((tab) => {
-            const active = tab === activeTab;
-            return (
-              <div
-                key={tab}
-                role="tabpanel"
-                id={`settings-panel-${tab}`}
-                aria-labelledby={`settings-tab-${tab}`}
-                hidden={!active}
-                className="flex-1 min-w-0 min-h-0 overflow-y-auto"
-              >
-                <div className={tab === "general" || tab === "appearance" ? "max-w-3xl" : undefined}>
-                  {active && tab === "general" && (
-                    <GeneralPanel
-                      hostname={hostname}
-                      instanceName={instanceName}
-                      registry={registry}
-                    />
-                  )}
-                  {active && tab === "appearance" && <AppearancePanel />}
-                  {active && tab === "agents" && <AgentsTabPanel />}
-                  {active && tab === "all" && <SettingsAllPanel registry={registry} initialQuery={registrySettingKey(address)} />}
-                  {active && tab === "shortcuts" && <ShortcutsTabPanel />}
-                </div>
-              </div>
-            );
-          })}
+      <div
+        ref={overlayRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="settings-title"
+        style={scopeAccentStyle(stripeHex)}
+        className="rk-settings-overlay absolute inset-0 z-30 flex flex-col bg-bg-primary text-[11px]"
+      >
+        <div className="flex shrink-0 items-center border-b border-border px-3 py-2.5">
+          <h2 id="settings-title" className="text-xs font-medium">Settings</h2>
+          <button
+            type="button"
+            aria-label="Close settings"
+            onClick={onClose}
+            className={`ml-auto ${controlClass({ variant: "icon" })}`}
+          >
+            ✕
+          </button>
         </div>
-      </TipGroup>
-    </div>
+        <SettingsScopeStrip />
+        <TipGroup>
+          <div className="flex flex-1 min-h-0 flex-col gap-3 p-3 min-[480px]:flex-row">
+            <SettingsTabList activeTab={activeTab} onSelect={setActiveTab} />
+            {/* One stable tabpanel per tab so every tab's `aria-controls` target
+                exists; inactive panels are `hidden`, content stays mount-gated. */}
+            {SETTINGS_TABS.map((tab) => {
+              const active = tab === activeTab;
+              return (
+                <div
+                  key={tab}
+                  role="tabpanel"
+                  id={`settings-panel-${tab}`}
+                  aria-labelledby={`settings-tab-${tab}`}
+                  hidden={!active}
+                  className="flex-1 min-w-0 min-h-0 overflow-y-auto"
+                >
+                  <div className={tab === "general" || tab === "appearance" ? "max-w-3xl" : undefined}>
+                    {active && tab === "general" && (
+                      <GeneralPanel
+                        hostname={hostname}
+                        instanceName={instanceName}
+                        registry={registry}
+                      />
+                    )}
+                    {active && tab === "appearance" && <AppearancePanel />}
+                    {active && tab === "agents" && <AgentsTabPanel />}
+                    {active && tab === "all" && <SettingsAllPanel registry={registry} initialQuery={registrySettingKey(address)} />}
+                    {active && tab === "shortcuts" && <ShortcutsTabPanel />}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </TipGroup>
+      </div>
+    </SettingsScopeProvider>
   );
 }
 
@@ -550,95 +551,93 @@ function GeneralPanel({
   const autoNameEntry = registry.entries.find((e) => e.key === "auto_name");
   const easterEggsEntry = registry.entries.find((e) => e.key === "easter_eggs");
   return (
-    <>
-      <section aria-label="This host settings">
-        <ScopeHeading label="This host" hint="stored on this instance, shared by every device" />
-        {/* Hairline separators between rows — a low-opacity border (6j1v). */}
-        <div className="divide-y divide-border/40">
-          <TextSetting
-            id="settings-instance-name"
-            label="Instance name"
-            value={instanceName ?? ""}
-            placeholder={hostname || "hostname"}
-            hint="Display name for this instance; empty uses the hostname"
-            anchor={SETTINGS_PLACES.instanceName}
-            commit={(trimmed) => registry.commitSetting("instance_name", trimmed === "" ? null : trimmed)}
-          />
-          <TextSetting
-            id="settings-ssh-host"
-            label="SSH host"
-            value={sshHost}
-            placeholder="alias or user@host"
-            hint="Used verbatim in editor deeplinks; empty derives user@hostname"
-            anchor={SETTINGS_PLACES.sshHost}
-            commit={(trimmed) => registry.commitSetting("ssh_host", trimmed === "" ? null : trimmed)}
-          />
-          <McpEndpointRow />
-          <DaemonAutostartRow />
-          <OpenAIMCPSettingsRows registry={registry} />
-          <PreferenceRow
+    <div className="space-y-4">
+      <SettingsTopic label="Identity">
+        <TextSetting
+          id="settings-instance-name"
+          label="Instance name"
+          meta="instance_name"
+          value={instanceName ?? ""}
+          placeholder={hostname || "hostname"}
+          hint="Display name for this instance; empty uses the hostname"
+          anchor={SETTINGS_PLACES.instanceName}
+          commit={(trimmed) => registry.commitSetting("instance_name", trimmed === "" ? null : trimmed)}
+        />
+        <TextSetting
+          id="settings-ssh-host"
+          label="SSH host"
+          meta="ssh_host"
+          value={sshHost}
+          placeholder="alias or user@host"
+          hint="Used verbatim in editor deeplinks; empty derives user@hostname"
+          anchor={SETTINGS_PLACES.sshHost}
+          commit={(trimmed) => registry.commitSetting("ssh_host", trimmed === "" ? null : trimmed)}
+        />
+      </SettingsTopic>
+      <SettingsTopic label="Connections">
+        <McpEndpointRow />
+        <OpenAIMCPSettingsRows registry={registry} />
+      </SettingsTopic>
+      <DaemonAutostartRow />
+      <SettingsTopic label="Behaviour">
+        <PreferenceRow
+          label="Auto-name tabs"
+          sublabel={autoNameEntry?.description}
+          meta="auto_name"
+          scope="host"
+          htmlFor="settings-auto-name"
+          anchor={SETTINGS_PLACES.autoName}
+        >
+          <BoolToggle
+            id="settings-auto-name"
             label="Auto-name tabs"
-            sublabel={autoNameEntry?.description}
-            htmlFor="settings-auto-name"
-            anchor={SETTINGS_PLACES.autoName}
-          >
-            <BoolToggle
-              id="settings-auto-name"
-              label="Auto-name tabs"
-              on={registry.settingValue("auto_name") === true}
-              commit={(on) => registry.commitSetting("auto_name", on)}
-            />
-          </PreferenceRow>
-          <PreferenceRow
+            on={registry.settingValue("auto_name") === true}
+            commit={(on) => registry.commitSetting("auto_name", on)}
+          />
+        </PreferenceRow>
+        <PreferenceRow
+          label="Easter eggs"
+          sublabel={easterEggsEntry?.description}
+          meta="easter_eggs"
+          scope="host"
+          htmlFor="settings-easter-eggs"
+          anchor={SETTINGS_PLACES.easterEggs}
+        >
+          <BoolToggle
+            id="settings-easter-eggs"
             label="Easter eggs"
-            sublabel={easterEggsEntry?.description}
-            htmlFor="settings-easter-eggs"
-            anchor={SETTINGS_PLACES.easterEggs}
-          >
-            {/* `!== false` reads ON before the fetch resolves and when the key
-                is absent — the registry default is on. */}
-            <BoolToggle
-              id="settings-easter-eggs"
-              label="Easter eggs"
-              on={registry.settingValue("easter_eggs") !== false}
-              commit={(on) => registry.commitSetting("easter_eggs", on)}
-            />
-          </PreferenceRow>
-        </div>
-      </section>
-
-      <section aria-label="This device settings" className="mt-4">
-        <ScopeHeading label="This device" hint="stored in this browser only" />
-        <div className="divide-y divide-border/40">
-          <NotificationsControl />
-        </div>
-      </section>
-    </>
+            on={registry.settingValue("easter_eggs") !== false}
+            commit={(on) => registry.commitSetting("easter_eggs", on)}
+          />
+        </PreferenceRow>
+      </SettingsTopic>
+      <SettingsTopic label="Notifications">
+        <NotificationsControl />
+      </SettingsTopic>
+    </div>
   );
 }
 
 function AppearancePanel() {
   const appWide = useViewerPrefs().confirmed !== null;
+  const { surface } = useSettingsScope();
+  const stripPrefs = useStripPrefs();
   return (
-    <>
-      <section aria-label="This host settings">
-        <ScopeHeading label="This host" hint="stored on this instance, shared by every device" />
-        <div className="divide-y divide-border/40">
-          <ThemePairControl />
-          <HostColorControl />
-        </div>
-      </section>
-
-      <SettingsAppPrefs>{appWide && <TerminalFontControl appWide />}</SettingsAppPrefs>
-
-      <section aria-label="This device settings" className="mt-4">
-        <ScopeHeading label="This device" hint="stored in this browser only" />
-        <div className="divide-y divide-border/40">
-          {!appWide && <TerminalFontControl appWide={false} />}
-          <QuakeOpacityControl />
-        </div>
-      </section>
-    </>
+    <div className="space-y-4">
+      <SettingsTopic label="Theme and colour">
+        <ThemePairControl />
+        <HostColorControl />
+      </SettingsTopic>
+      {surface === "shell" && stripPrefs.canSet && (
+        <SettingsTopic label="Titlebar">
+          <SettingsAppPrefs prefs={stripPrefs} />
+        </SettingsTopic>
+      )}
+      <SettingsTopic label="Terminal">
+        <TerminalFontControl appWide={appWide} />
+        <QuakeOpacityControl />
+      </SettingsTopic>
+    </div>
   );
 }
 

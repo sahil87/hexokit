@@ -1,6 +1,7 @@
 import { settingsAnchorPath, type SettingsAddress } from "@/lib/settings-address";
 import { useCallback, useState } from "react";
 import type { FabConfigDocument, FabOrigin, GigPresetsDocument } from "@/api/client";
+import { ScopeRow } from "@/components/settings-scope-mark";
 import { INPUT_FOCUS } from "@/components/controls";
 
 /** Pieces the Agents tab's modules share: the fab and gig document types, the
@@ -10,6 +11,8 @@ export type FabDocument = Extract<FabConfigDocument, { installed: true }>;
 export type GigDocument = Extract<GigPresetsDocument, { installed: true }>;
 export type Patch = Record<string, string | number | boolean | null>;
 export type Write = (patch: Patch) => Promise<void>;
+
+export const GIG_CONFIG_PATH = "~/.config/gig/";
 
 export const roleSelectBase = `bg-transparent text-text-primary p-1 border border-border rounded text-xs ${INPUT_FOCUS}`;
 
@@ -78,6 +81,7 @@ export function useRowWrite<T = Patch>(write: (arg: T) => Promise<void>) {
 export function SettingsSection({
   title,
   job,
+  storagePath,
   testId,
   action,
   sectionRef,
@@ -86,6 +90,7 @@ export function SettingsSection({
 }: {
   title: string;
   job: string;
+  storagePath?: string;
   testId: string;
   action?: React.ReactNode;
   sectionRef?: React.Ref<HTMLElement>;
@@ -93,14 +98,17 @@ export function SettingsSection({
   children: React.ReactNode;
 }) {
   return (
-    <section ref={sectionRef} aria-label={title} data-testid={testId} data-settings-anchor={anchor && settingsAnchorPath(anchor)} className="border border-border rounded overflow-hidden">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2.5 py-2 bg-bg-card border-b border-border">
-        <h3 className="text-[11px] uppercase tracking-wider font-medium text-text-primary">{title}</h3>
-        <p className="text-[11px] text-text-secondary flex-1 basis-[240px] min-w-0">{job}</p>
-        {action}
-      </div>
-      <div className="px-2.5 py-3 flex flex-col gap-2.5">{children}</div>
-    </section>
+    <ScopeRow scope="host" className="settings-scope-box">
+      <section ref={sectionRef} aria-label={title} data-testid={testId} data-settings-anchor={anchor && settingsAnchorPath(anchor)} className="border border-border rounded overflow-hidden">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2.5 py-2 bg-bg-card border-b border-border">
+          <h3 className="text-[11px] uppercase tracking-wider font-medium text-text-primary">{title}</h3>
+          <p className="text-[11px] text-text-secondary flex-1 basis-[240px] min-w-0">{job}</p>
+          {storagePath && <code className="text-[10px] text-text-secondary break-all">{storagePath}</code>}
+          {action}
+        </div>
+        <div className="px-2.5 py-3 flex flex-col gap-2.5">{children}</div>
+      </section>
+    </ScopeRow>
   );
 }
 

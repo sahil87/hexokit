@@ -344,20 +344,52 @@ describe("SettingsDialog", () => {
       "All settings",
     ]);
     expect(screen.getByRole("tab", { name: "General" })).toHaveAttribute("aria-selected", "true");
-    // General = instance name + SSH host (This host), notifications (This device).
-    expect(screen.getByText("This host")).toBeInTheDocument();
-    expect(screen.getByText("This device")).toBeInTheDocument();
-    expect(screen.getByLabelText("Instance name")).toBeInTheDocument();
-    expect(screen.getByLabelText("SSH host")).toBeInTheDocument();
-    expect(screen.getByText("Notifications")).toBeInTheDocument();
+    const strip = screen.getByRole("group", { name: "Where settings are stored" });
+    expect(within(strip).getAllByRole("button")).toHaveLength(2);
+    expect(within(strip).getByRole("button", { name: "mac-mini · this host" }))
+      .toHaveAccessibleDescription("saved on mac-mini · same on every device that opens it");
+    expect(within(strip).getByRole("button", { name: "This browser" }))
+      .toHaveAccessibleDescription("saved in this browser for mac-mini · not shared");
+    const dialog = screen.getByRole("dialog", { name: "Settings" });
+    expect(dialog.style.getPropertyValue("--settings-host-color")).toBe("");
+    const identity = screen.getByRole("region", { name: "Identity" });
+    const instance = within(identity).getByLabelText("Instance name").closest("[data-setting-scope]")!;
+    expect(instance).toHaveAttribute("data-setting-scope", "host");
+    expect(within(identity).getAllByRole("img", { name: "Stored on mac-mini (this host)" })).toHaveLength(2);
+    expect(within(identity).getByText("instance_name")).toBeInTheDocument();
+    expect(within(identity).getByLabelText("SSH host")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Notifications" })).getByText("Web Push to this browser for mac-mini")).toBeInTheDocument();
   });
 
-  it("the Appearance tab carries the theme control + host color (This host) and terminal font (This device)", () => {
+  it("keeps the spotlight across tabs, dims unmarked rows and resets on close", () => {
+    function Reopen() {
+      const { openSettings } = useSettingsDialog();
+      return <button onClick={() => openSettings()}>Reopen</button>;
+    }
+    renderDialog(undefined, "general", <Reopen />);
+    const local = screen.getByRole("button", { name: "This browser" });
+    fireEvent.click(local);
+    expect(local).toHaveAttribute("aria-pressed", "true");
+    const endpoint = screen.getByTestId("settings-mcp-endpoint");
+    expect(endpoint.closest("[data-scope-dimmed]")).not.toBeNull();
+    expect(endpoint.closest("[data-setting-scope]")).toBeNull();
+    expect(screen.getByLabelText("Instance name")).toBeEnabled();
+    selectTab("Appearance");
+    expect(screen.getByRole("radiogroup", { name: "Host color" }).closest("[data-scope-dimmed]")).not.toBeNull();
+    expect(screen.getByRole("slider", { name: "Quake terminal opacity" }).closest("[data-scope-dimmed]")).toBeNull();
+    fireEvent.click(local);
+    expect(local).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(local);
+    fireEvent.click(screen.getByRole("button", { name: "Close settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reopen" }));
+    expect(screen.getByRole("button", { name: "This browser" })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("groups Appearance rows by topic and identifies the browser font store", () => {
     renderDialog();
     selectTab("Appearance");
     expect(screen.getByRole("tab", { name: "Appearance" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByText("This host")).toBeInTheDocument();
-    expect(screen.getByText("This device")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Theme and colour" })).toBeInTheDocument();
     expect(screen.getByRole("group", { name: "Theme mode" })).toBeInTheDocument();
     // The theme picker is the shared searchable core rendered inline — the
     // per-mode <select>s are gone. At rest a trigger shows the ACTIVE theme;
@@ -368,11 +400,13 @@ describe("SettingsDialog", () => {
     expect(document.querySelector("select")).toBeNull();
     expect(screen.getByRole("radiogroup", { name: "Host color" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Increase terminal font" })).toBeInTheDocument();
-    expect(within(screen.getByRole("region", { name: "This device settings" })).getByText("Terminal font size")).toBeInTheDocument();
-    expect(screen.queryByText("This app")).not.toBeInTheDocument();
+    const terminal = screen.getByRole("region", { name: "Terminal" });
+    expect(within(terminal).getByText("hexokit-terminal-font-size")).toBeInTheDocument();
+    expect(within(terminal).getAllByRole("img", { name: "Stored in this browser, for mac-mini" })).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: /HexoKit Desktop/ })).not.toBeInTheDocument();
   });
 
-  it("groups the terminal font with app preferences after the shell reports viewer support", async () => {
+  it("marks the terminal font as app storage after the shell reports viewer support", async () => {
     Object.assign(window, {
       runkitShell: {
         version: "test", platform: "linux",
@@ -384,13 +418,15 @@ describe("SettingsDialog", () => {
     });
     renderDialog();
     selectTab("Appearance");
-    const app = await screen.findByRole("region", { name: "This app settings" });
-    await waitFor(() => expect(within(app).getByText("Terminal font size")).toBeInTheDocument());
-    expect(within(app).getByText("8–24px")).toBeInTheDocument();
-    expect(within(screen.getByRole("region", { name: "This device settings" })).queryByText("Terminal font size")).toBeNull();
+    const terminal = within(screen.getByRole("region", { name: "Terminal" }));
+    const key = await terminal.findByText("viewer.terminalFontSize");
+    expect(key.closest("[data-setting-scope]")).toHaveAttribute("data-setting-scope", "app");
+    expect(terminal.getByText("8–24px")).toBeInTheDocument();
+    expect(terminal.getByText("hexokit-quake-terminal-opacity").closest("[data-setting-scope]"))
+      .toHaveAttribute("data-setting-scope", "local");
   });
 
-  it("the quake-terminal-opacity row is a localStorage-backed This-device resident — no settings API call", () => {
+  it("stores quake terminal opacity in localStorage", () => {
     renderDialog();
     selectTab("Appearance");
 
@@ -633,10 +669,10 @@ describe("SettingsDialog", () => {
     expect(input.value).toBe("dev box");
   });
 
-  it("General → This host shows the MCP endpoint from the page origin and copies it", async () => {
+  it("General → Connections shows the MCP endpoint from the page origin and copies it", async () => {
     renderDialog();
     const expected = `${window.location.origin}/mcp`;
-    const hostSection = screen.getByRole("region", { name: "This host settings" });
+    const hostSection = screen.getByRole("region", { name: "Connections" });
     expect(within(hostSection).getByTestId("settings-mcp-endpoint")).toHaveTextContent(expected);
 
     const button = within(hostSection).getByRole("button", { name: "Copy MCP endpoint" });
@@ -645,9 +681,9 @@ describe("SettingsDialog", () => {
     await waitFor(() => expect(button).toHaveTextContent("Copied"));
   });
 
-  it("General → This host shows the read-only daemon autostart row with the on/off commands", async () => {
+  it("General → Daemon shows the read-only daemon autostart row with the on/off commands", async () => {
     renderDialog();
-    const hostSection = screen.getByRole("region", { name: "This host settings" });
+    const hostSection = await screen.findByRole("region", { name: "Daemon" });
     expect(await within(hostSection).findByTestId("settings-daemon-autostart-state")).toHaveTextContent("off");
     const button = within(hostSection).getByRole("button", { name: "Copy rk daemon autostart on" });
     fireEvent.click(button);
@@ -670,7 +706,7 @@ describe("SettingsDialog", () => {
     expect(value.setInstanceName).toHaveBeenCalledWith(null);
   });
 
-  describe("Easter eggs row (General → This host)", () => {
+  describe("Easter eggs row (General → Behaviour)", () => {
     const EGG_DESC = "Shows the screen-break Easter eggs: the fist and the eye.";
 
     it("renders checked with the registry description; clicking it commits easter_eggs: false", async () => {
@@ -716,7 +752,7 @@ describe("SettingsDialog", () => {
     expect(screen.getByText("13px")).toBeInTheDocument();
   });
 
-  describe("Host color row (This host)", () => {
+  describe("Host color row (Appearance → Theme and colour)", () => {
     function renderWithAccent(accent: Partial<InstanceAccent>) {
       return render(
         <ThemeProvider>
@@ -797,7 +833,7 @@ describe("SettingsDialog", () => {
     });
   });
 
-  describe("This app group (desktop shell only)", () => {
+  describe("Titlebar topic (desktop shell only)", () => {
     function shellWithPrefs(prefs = { strip: { effect: "glow", motion: "slide" } }) {
       const set = vi.fn().mockResolvedValue({ ok: true });
       window.runkitShell = {
@@ -808,14 +844,19 @@ describe("SettingsDialog", () => {
       return set;
     }
 
-    it("renders between This host and This device with seven effect cards and three motion chips", async () => {
+    it("shows the Titlebar topic and orders the three shell scopes", async () => {
       shellWithPrefs();
       renderDialog(undefined, "appearance");
       const group = await screen.findByRole("group", { name: "Host strip effect" });
       expect(within(group).getAllByRole("button")).toHaveLength(7);
       expect(screen.getByRole("group", { name: "On switch" })).toBeInTheDocument();
-      const headings = screen.getAllByText(/^This (host|app|device)$/).map((el) => el.textContent);
-      expect(headings).toEqual(["This host", "This app", "This device"]);
+      expect(within(screen.getByRole("group", { name: "Where settings are stored" })).getAllByRole("button"))
+        .toEqual([
+          screen.getByRole("button", { name: "HexoKit Desktop · this app" }),
+          screen.getByRole("button", { name: "mac-mini · this host" }),
+          screen.getByRole("button", { name: "Only here" }),
+        ]);
+      expect(screen.getByRole("region", { name: "Titlebar" })).toContainElement(group);
       await waitFor(() =>
         expect(within(group).getByRole("button", { name: "Glow" })).toHaveAttribute("aria-pressed", "true"),
       );
@@ -842,7 +883,7 @@ describe("SettingsDialog", () => {
     it("is hidden on a shell without the prefs invokers (defaults apply)", () => {
       window.runkitShell = { version: "1.0.0", platform: "linux" };
       renderDialog(undefined, "appearance");
-      expect(screen.queryByText("This app")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /HexoKit Desktop/ })).not.toBeInTheDocument();
     });
   });
 
@@ -870,7 +911,7 @@ describe("SettingsDialog", () => {
 
     it("shows the not-subscribed status with Enable and a disabled test button", async () => {
       await renderWithPushState("default");
-      expect(screen.getByText("Notifications")).toBeInTheDocument();
+      expect(screen.getByRole("region", { name: "Notifications" })).toBeInTheDocument();
       expect(await screen.findByText("Not subscribed")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Enable notifications" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Send test notification" })).toBeDisabled();
@@ -926,7 +967,7 @@ describe("SettingsDialog", () => {
       renderDialog();
 
       expect(await screen.findByText("Not enabled")).toBeInTheDocument();
-      expect(screen.getByText("OS notifications from this app")).toBeInTheDocument();
+      expect(screen.getByText("OS notifications for mac-mini")).toBeInTheDocument();
       expect(screen.queryByText(/Re-allow notifications for this site/)).not.toBeInTheDocument();
       expect(
         screen.queryByRole("link", { name: /Setup & troubleshooting guide/ }),
@@ -1015,11 +1056,129 @@ describe("SettingsDialog", () => {
         "setting-row-log_level",
         "Layout",
         "setting-row-board_order",
+        "Kept elsewhere",
       ]);
       // The escape-hatch footer carries the constant config path + copy button.
       expect(screen.getByTestId("settings-config-path-footer")).toHaveTextContent(
         "~/.config/hexokit/config.yaml",
       );
+    });
+
+    it("shows read-only browser sidebar values and filters them with registry rows", async () => {
+      vi.mocked(getSettingsEntries).mockResolvedValue(allSettingsFixture());
+      renderDialog(makeInstanceName(), "all");
+      const registry = await screen.findByTestId("setting-row-auto_name");
+      expect(registry).toHaveAttribute("data-setting-scope", "host");
+      const elsewhere = screen.getByRole("region", { name: "Kept elsewhere" });
+      expect(within(elsewhere).getByText("Sidebar open")).toBeInTheDocument();
+      expect(within(elsewhere).getByText("Sidebar width")).toBeInTheDocument();
+      expect(within(elsewhere).getAllByText("This browser")).toHaveLength(2);
+      expect(within(elsewhere).queryByText("Overall zoom")).toBeNull();
+      fireEvent.change(screen.getByRole("searchbox", { name: "Search settings" }), { target: { value: "drag" } });
+      expect(screen.queryByTestId("setting-row-auto_name")).toBeNull();
+      expect(within(elsewhere).queryByText("Sidebar open")).toBeNull();
+      expect(within(elsewhere).getByText("Drag the sidebar edge")).toBeInTheDocument();
+      expect(screen.queryByText(/No settings match/)).toBeNull();
+    });
+
+    it("shows where to change zoom on an older shell that returns a snapshot without live updates", async () => {
+      window.runkitShell = {
+        version: "test",
+        platform: "linux",
+        prefs: {
+          get: async () => ({ ok: true, prefs: { viewer: {}, view: { zoomLevel: 0.5 } } }),
+          set: vi.fn(),
+        },
+      };
+      renderDialog(makeInstanceName(), "all");
+      const elsewhere = within(screen.getByRole("region", { name: "Kept elsewhere" }));
+      await elsewhere.findByText("viewer.sidebarOpen");
+      expect(elsewhere.getByText("Overall zoom")).toBeInTheDocument();
+      expect(elsewhere.getByText("View menu")).toBeInTheDocument();
+      expect(elsewhere.queryByText(/%/)).not.toBeInTheDocument();
+    });
+
+    it.each([
+      {
+        outcome: "throws",
+        register: () => { throw new Error("Zoom listener registration failed"); },
+      },
+      {
+        outcome: "returns without a disposer",
+        register: (listener: (level: number) => void) => { listener(0.5); },
+      },
+    ])("shows the View menu without a percentage when zoom registration $outcome", async ({ register }) => {
+      const onZoomChanged = vi.fn(register);
+      window.runkitShell = {
+        version: "test",
+        platform: "linux",
+        prefs: {
+          get: async () => ({ ok: true, prefs: { viewer: {}, view: { zoomLevel: 0 } } }),
+          set: vi.fn(),
+        },
+        view: { onZoomChanged },
+      };
+      renderDialog(makeInstanceName(), "all");
+      const elsewhere = within(screen.getByRole("region", { name: "Kept elsewhere" }));
+      await elsewhere.findByText("viewer.sidebarOpen");
+      expect(onZoomChanged).toHaveBeenCalledOnce();
+      expect(elsewhere.getByText("Overall zoom")).toBeInTheDocument();
+      expect(elsewhere.getByText("View menu")).toBeInTheDocument();
+      expect(elsewhere.queryByText(/%/)).not.toBeInTheDocument();
+    });
+
+    it("reads the starting shell zoom and follows the dedicated event", async () => {
+      let zoomChanged: (level: unknown) => void = () => {};
+      let prefsChanged: (prefs: unknown) => void = () => {};
+      const set = vi.fn();
+      const unsubscribe = vi.fn();
+      window.runkitShell = {
+        version: "test",
+        platform: "linux",
+        prefs: {
+          get: async () => ({ ok: true, prefs: { viewer: {}, view: { zoomLevel: 0 } } }),
+          onChange: (listener: typeof prefsChanged) => { prefsChanged = listener; return () => {}; },
+          set,
+        },
+        view: {
+          onZoomChanged: (listener: typeof zoomChanged) => { zoomChanged = listener; return unsubscribe; },
+        },
+      };
+      const { unmount } = renderDialog(makeInstanceName(), "all");
+      const elsewhere = within(screen.getByRole("region", { name: "Kept elsewhere" }));
+      expect(await elsewhere.findByText("100%")).toBeInTheDocument();
+      expect(elsewhere.getByText("Overall zoom").closest("[data-setting-scope]"))
+        .toHaveAttribute("data-setting-scope", "app");
+      expect(elsewhere.getAllByText("Stored in")).toHaveLength(3);
+      act(() => prefsChanged({ viewer: {}, view: { zoomLevel: 1 } }));
+      act(() => zoomChanged("0.5"));
+      expect(elsewhere.getByText("100%")).toBeInTheDocument();
+      act(() => zoomChanged(0.5));
+      expect(elsewhere.getByText("110%")).toBeInTheDocument();
+      expect(elsewhere.getByText("View menu")).toBeInTheDocument();
+      expect(set).not.toHaveBeenCalled();
+      unmount();
+      expect(unsubscribe).toHaveBeenCalledOnce();
+    });
+
+    it("keeps a live zoom update that arrives during the initial snapshot read", async () => {
+      let zoomChanged: (level: number) => void = () => {};
+      let reply: (snapshot: unknown) => void = () => {};
+      const pending = new Promise((resolve) => { reply = resolve; });
+      window.runkitShell = {
+        version: "test",
+        platform: "linux",
+        prefs: { get: () => pending, set: vi.fn() },
+        view: {
+          onZoomChanged: (listener: typeof zoomChanged) => { zoomChanged = listener; return () => {}; },
+        },
+      };
+      renderDialog(makeInstanceName(), "all");
+      const elsewhere = within(screen.getByRole("region", { name: "Kept elsewhere" }));
+      expect(elsewhere.queryByText(/%/)).not.toBeInTheDocument();
+      act(() => zoomChanged(0.5));
+      await act(async () => reply({ ok: true, prefs: { viewer: {}, view: { zoomLevel: 0 } } }));
+      expect(elsewhere.getByText("110%")).toBeInTheDocument();
     });
 
     it("search filters rows over key/description/category and hides emptied headers", async () => {
