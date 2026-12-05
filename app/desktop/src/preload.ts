@@ -34,7 +34,8 @@
  *     `get` and both change subscriptions carry the shared snapshot.
  *     `onViewerChange` signals support for notifications and quake opacity.
  *     Gated like `servers:*`.
- *   - `view`: subscribes to the app zoom level set by the native View menu.
+ *   - `view`: subscribes to app zoom and requests in/out/reset through
+ *     `view:zoom-change`, gated like `servers:*`.
  *   - `web`: the web tile's native engine — create/destroy/park/bounds/
  *     visible/load/reload plus the parity invokers back/forward/find/
  *     stopFind/zoom/chords/devtools for the `web:*` channels, the per-host
@@ -160,6 +161,8 @@ contextBridge.exposeInMainWorld("runkitShell", {
     },
   },
   view: {
+    change: (step: "in" | "out" | "reset"): Promise<unknown> =>
+      ipcRenderer.invoke("view:zoom-change", step),
     onZoomChanged: (handler: (level: unknown) => void): (() => void) => {
       const listener = (_event: unknown, level: unknown): void => handler(level);
       ipcRenderer.on("view:zoom-changed", listener);

@@ -1,5 +1,6 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { stubGig } from "./_gig-stub";
+import { stubFabConfig } from "./_fab-config-stub";
 import { emitSessions, mockStateSocket } from "./_state-socket-mock";
 
 // Agent-preset controls on the tab, group and workspace cards. Everything is
@@ -15,8 +16,8 @@ import { emitSessions, mockStateSocket } from "./_state-socket-mock";
 
 const SERVER = "default";
 const PRESETS = [
-  { name: "claude", description: "All roles on Claude", source: "built-in" },
-  { name: "codex-review", description: "Only the review role on Codex", source: "built-in" },
+  { name: "claude", description: "All roles on Claude", source: "shipped" },
+  { name: "codex-review", description: "Only the review role on Codex", source: "user" },
 ];
 
 const CODEX_REVIEW = { description: "Only the review role on Codex", roles: { review: { cli: "codex" } } };
@@ -332,9 +333,9 @@ test.describe("tab agent preset", () => {
   });
 
   for (const scenario of [
-    { name: "group", options: { groupPreset: "codex-review", workspacePreset: "claude" }, uses: "uses codex-review (from group)" },
-    { name: "workspace", options: { workspacePreset: "codex-review" }, uses: "uses codex-review (from workspace)" },
-    { name: "machine default", options: {}, uses: "uses claude (machine default)" },
+    { name: "group", options: { groupPreset: "codex-review", workspacePreset: "claude" }, uses: "→ codex-review · group" },
+    { name: "workspace", options: { workspacePreset: "codex-review" }, uses: "→ codex-review · workspace" },
+    { name: "machine default", options: {}, uses: "→ claude · machine default" },
   ]) {
     /**
      * Proves: the tab chooser's inherit entry resolves down the ladder tab >
@@ -581,4 +582,50 @@ test.describe("agent preset cards on coarse pointers", () => {
     await expect.poll(() => tabPosts.length).toBe(1);
     expect(tabPosts[0]).toMatchObject({ windowId: "@1", body: { agent_preset: "none" } });
   });
+});
+
+/**
+ * Proves: compact grouped rows expose their descriptions on hover and
+ * keyboard focus, and all three management controls reach Agents settings.
+ *
+ * Steps:
+ * 1. Open the tab chooser and check Built-in and Custom headings and radio order.
+ * 2. Hover a preset and check the description card and accessible description.
+ * 3. Focus another choice using the arrow keys and use comma to open Settings.
+ * 4. Repeat using the header cog and the pinned footer.
+ */
+test("compact preset chooser keeps three ways into Agents settings", async ({ page }) => {
+  test.slow();
+  await mockBackend(page, { groupPreset: "claude" });
+  await stubFabConfig(page);
+  await gotoTerminal(page);
+  const chooser = await openTabChooser(page);
+  await expect(chooser.getByText("Built-in", { exact: true })).toBeVisible();
+  await expect(chooser.getByText("Custom", { exact: true })).toBeVisible();
+  const inherit = chooser.getByRole("radio", { name: /^inherit/ });
+  const builtIn = chooser.getByRole("radio", { name: "claude", exact: true });
+  const custom = chooser.getByRole("radio", { name: "codex-review", exact: true });
+  const description = page.getByTestId("preset-description-card");
+  await expect(inherit).toBeFocused();
+  await expect(custom).toHaveAccessibleDescription("Only the review role on Codex");
+  await custom.hover();
+  await expect(description).toHaveText(/codex-review.*Only the review role on Codex/);
+  await page.keyboard.press("ArrowDown");
+  await expect(builtIn).toBeFocused();
+  await expect(description).toHaveText(/claude.*All roles on Claude/);
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowUp");
+  await expect(chooser.getByRole("radio", { name: /^none/ })).toBeFocused();
+
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  for (const method of ["comma", "header", "footer"]) {
+    if (method !== "comma") await openTabChooser(page);
+    await expect(chooser).toBeVisible();
+    if (method === "comma") await page.keyboard.press(",");
+    else await page.getByRole("button", { name: method === "header" ? "Manage presets" : "Manage presets…", exact: true }).click();
+    await expect(chooser).toHaveCount(0);
+    await expect(dialog.getByRole("tab", { name: "Agents" })).toHaveAttribute("aria-selected", "true");
+    await expect.poll(() => new URL(page.url()).searchParams.get("settings")).toBe("agents/preset/claude");
+    await dialog.getByRole("button", { name: "Close settings" }).click();
+  }
 });

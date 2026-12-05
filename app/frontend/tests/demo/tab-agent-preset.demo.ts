@@ -117,7 +117,7 @@ test.describe("tab-agent-preset demo", () => {
     await beat(page, 1_500);
     await card.getByTestId("row-flyout-agent-preset-action").click();
     const chooser = page.getByRole("radiogroup", { name: "Agent preset for main" });
-    await expect(chooser.getByText("uses claude-codex (from group)")).toBeVisible();
+    await expect(chooser.getByText(/claude-codex.*group/)).toBeVisible();
     await beat(page, 1_800);
     await chooser.getByRole("radio", { name: /^codex-review/ }).click();
     await expect.poll(() => tabPreset).toBe("codex-review");

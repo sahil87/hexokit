@@ -5511,6 +5511,9 @@ function AppShell() {
       "session-prev": fromPalette("session-prev"),
       "session-next": fromPalette("session-next"),
       "shortcuts-overlay": fromPalette("shortcuts-overlay"),
+      "terminal-font-increase": fromPalette("terminal-font-increase"),
+      "terminal-font-decrease": fromPalette("terminal-font-decrease"),
+      "terminal-font-reset": fromPalette("terminal-font-reset"),
       // ⌘I (mac) / ⇧Ctrl+E compose (R6) — stateful on the strip's live focus
       // (the `compose-strip-events` module store). The three-arm body (off →
       // toggle on; on + unfocused → focus with a decline falling back to the

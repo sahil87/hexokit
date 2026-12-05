@@ -166,6 +166,7 @@ import {
   watchesHostLoad,
 } from "./views";
 import { DEFAULT_ZOOM_LEVEL, loadPrefs, prefChangeChannels, seedViewerPrefs, setPref, setZoomLevelPref } from "./prefs";
+import { requestAppZoom } from "./view-zoom";
 import {
   addWebView,
   adoptParkedWebView,
@@ -1643,14 +1644,14 @@ function reapplyGuestBoundsAfterZoom(): void {
   }
 }
 
-function changeAppZoom(change: number | "reset"): void {
+function changeAppZoom(change: number | "reset"): boolean {
   const requested = change === "reset" ? DEFAULT_ZOOM_LEVEL : appZoomLevel + change;
   const previous = appZoomLevel;
   try {
     appZoomLevel = setZoomLevelPref(userDataDir(), requested).view.zoomLevel;
   } catch (error) {
     console.error("could not save desktop zoom", error);
-    return;
+    return false;
   }
   for (const { handle } of views.entries) {
     const contents = handle.webContents;
@@ -1661,6 +1662,7 @@ function changeAppZoom(change: number | "reset"): void {
   }
   reapplyGuestBoundsAfterZoom();
   if (appZoomLevel !== previous) broadcastToHostViews("view:zoom-changed", appZoomLevel);
+  return true;
 }
 
 /**
@@ -3190,6 +3192,10 @@ function registerIpcHandlers(): void {
     if (!isHostsSender(event)) return { ok: false, error: "Not allowed" };
     return { ok: true, prefs: loadPrefs(userDataDir()) };
   });
+
+  ipcMain.handle("view:zoom-change", (event, step: unknown): IpcResult =>
+    requestAppZoom(isHostsSender(event), step, changeAppZoom),
+  );
 
   ipcMain.handle("prefs:set", (event, payload: unknown): IpcResult => {
     if (!isHostsSender(event)) return { ok: false, error: "Not allowed" };

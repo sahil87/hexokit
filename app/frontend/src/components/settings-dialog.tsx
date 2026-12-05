@@ -38,7 +38,9 @@ import { isMacroActionId } from "@/lib/macros";
 import { canUseShellPrefs, isShell } from "@/lib/shell";
 import { useStripPrefs } from "@/hooks/use-strip-prefs";
 import { SHELL_NOTIFICATIONS_KEY } from "@/lib/shell-notifications";
-import { TERMINAL_FONT_STORAGE_KEY } from "@/lib/viewer-prefs-cache";
+import { useKeybindings } from "@/hooks/use-keybindings";
+import { chordHintFor } from "@/lib/keybindings";
+import { AppZoomPreference, ZoomKeycaps, ZoomStepper } from "@/components/zoom-controls";
 import { scopeAccentStyle, SettingsScopeProvider, SettingsScopeStrip, useSettingsScope } from "@/components/settings-scope-mark";
 import { useSettingsRegistry, type SettingsRegistry } from "@/components/settings-registry-seam";
 import { SettingsAllPanel, BoolToggle, CopyValueButton } from "@/components/settings-all-panel";
@@ -188,49 +190,25 @@ function QuakeOpacityControl({ appWide }: { appWide: boolean }) {
 function TerminalFontControl({ appWide }: { appWide: boolean }) {
   const { terminalFontSize } = useChromeState();
   const { increaseTerminalFont, decreaseTerminalFont, resetTerminalFont } = useChromeDispatch();
-  const stepBtn =
-    "min-w-[24px] min-h-[24px] coarse:min-w-[30px] coarse:min-h-[30px] border border-border rounded text-text-secondary hover:border-text-secondary hover:text-text-primary transition-colors flex items-center justify-center";
+  const { bindings, host } = useKeybindings();
+  const increase = chordHintFor("terminal-font-increase", bindings, host.platform);
+  const decrease = chordHintFor("terminal-font-decrease", bindings, host.platform);
+  const reset = chordHintFor("terminal-font-reset", bindings, host.platform);
+  const chords = [increase, decrease, reset].filter((chord) => chord !== undefined);
 
   return (
     <PreferenceRow
-      label="Terminal font size"
-      sublabel={`${TERMINAL_FONT_BOUNDS.min}–${TERMINAL_FONT_BOUNDS.max}px`}
-      meta={appWide ? "viewer.terminalFontSize" : TERMINAL_FONT_STORAGE_KEY}
+      label="Terminal text"
+      sublabel={<>Terminals only{chords.length > 0 && <> · <ZoomKeycaps chords={chords} /></>}</>}
       scope={appWide ? "app" : "local"}
       anchor={SETTINGS_PLACES.terminalFont}
     >
-      <div className="flex items-center gap-1.5">
-        <Tip label="Decrease terminal font">
-          <button
-            type="button"
-            onClick={decreaseTerminalFont}
-            aria-label="Decrease terminal font"
-            className={stepBtn}
-          >
-            −
-          </button>
-        </Tip>
-        <span className="text-xs text-text-primary min-w-[4ch] text-center" aria-live="polite">
-          {terminalFontSize}px
-        </span>
-        <Tip label="Increase terminal font">
-          <button
-            type="button"
-            onClick={increaseTerminalFont}
-            aria-label="Increase terminal font"
-            className={stepBtn}
-          >
-            +
-          </button>
-        </Tip>
-        <button
-          type="button"
-          onClick={resetTerminalFont}
-          className="ml-2 px-2 py-1 border border-border rounded text-xs text-text-secondary hover:border-text-secondary hover:text-text-primary transition-colors"
-        >
-          Reset
-        </button>
-      </div>
+      <ZoomStepper
+        value={`${terminalFontSize}px`}
+        out={{ label: "Decrease terminal font", tooltip: "Smaller terminal text", chord: decrease, run: decreaseTerminalFont, disabled: terminalFontSize <= TERMINAL_FONT_BOUNDS.min }}
+        in={{ label: "Increase terminal font", tooltip: "Bigger terminal text", chord: increase, run: increaseTerminalFont, disabled: terminalFontSize >= TERMINAL_FONT_BOUNDS.max }}
+        reset={{ label: "Reset terminal text", chord: reset, run: resetTerminalFont }}
+      />
     </PreferenceRow>
   );
 }
@@ -664,8 +642,11 @@ function AppearancePanel() {
           <SettingsAppPrefs prefs={stripPrefs} />
         </SettingsTopic>
       )}
-      <SettingsTopic label="Terminal">
+      <SettingsTopic label="Zoom" anchor={SETTINGS_PLACES.zoom}>
         <TerminalFontControl appWide={confirmed !== null} />
+        <AppZoomPreference />
+      </SettingsTopic>
+      <SettingsTopic label="Terminal">
         <QuakeOpacityControl appWide={sharesNotificationsAndOpacity} />
       </SettingsTopic>
     </div>

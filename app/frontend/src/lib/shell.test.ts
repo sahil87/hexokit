@@ -2,6 +2,8 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import {
   addShellHost,
   addShellHostDirect,
+  canChangeShellZoom,
+  changeShellZoom,
   canAddShellHost,
   canAddShellHostDirect,
   canCloseShellWindow,
@@ -58,6 +60,24 @@ import {
   shellWebMode,
   switchShellServer,
 } from "./shell";
+
+describe("app zoom capability", () => {
+  it("detects the change member separately from the zoom subscription", async () => {
+    expect(canChangeShellZoom()).toBe(false);
+    expect(await changeShellZoom("in")).toBe(false);
+    window.runkitShell = { version: "1", platform: "darwin", view: { onZoomChanged: vi.fn() } };
+    expect(canChangeShellZoom()).toBe(false);
+    expect(await changeShellZoom("out")).toBe(false);
+
+    const change = vi.fn().mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: false }).mockRejectedValueOnce(new Error());
+    window.runkitShell = { version: "2", platform: "darwin", view: { change } };
+    expect(canChangeShellZoom()).toBe(true);
+    expect(await changeShellZoom("in")).toBe(true);
+    expect(await changeShellZoom("out")).toBe(false);
+    expect(await changeShellZoom("reset")).toBe(false);
+    expect(change.mock.calls).toEqual([["in"], ["out"], ["reset"]]);
+  });
+});
 
 // The desktop shell injects window.runkitShell at runtime via its preload
 // contextBridge — nothing type-level guarantees the shape, so these tests

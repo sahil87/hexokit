@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
+import { buildWebChordTable } from "./web-chord-table";
 import {
   DEFAULT_BINDINGS,
   KEYBINDINGS_STORAGE_KEY,
@@ -83,6 +84,9 @@ describe("DEFAULT_BINDINGS integrity", () => {
       "host-strip-focus": "KeyH",
       "host-menu-open": "",
       "shortcuts-overlay": "Slash",
+      "terminal-font-increase": "",
+      "terminal-font-decrease": "",
+      "terminal-font-reset": "",
       "settings-open": "Comma",
       "sidebar-toggle": "KeyB",
       "quake-terminal": "KeyJ",
@@ -845,6 +849,9 @@ describe("palette parity invariant", () => {
     "tty-toggle": ["tile-show-tty", "tile-hide-tty", "tile-focus-tty"],
     "web-toggle": ["tile-show-web", "tile-hide-web", "tile-focus-web"],
     "gui-toggle": ["tile-show-gui", "tile-hide-gui", "tile-focus-gui"],
+    "terminal-font-increase": ["terminal-font-increase"],
+    "terminal-font-decrease": ["terminal-font-decrease"],
+    "terminal-font-reset": ["terminal-font-reset"],
     "gui-zoom-in": ["gui-zoom-in"], // GUI: Zoom in
     "gui-zoom-out": ["gui-zoom-out"], // GUI: Zoom out
     "gui-zoom-fit": ["gui-zoom-fit"], // GUI: Zoom to fit
@@ -2885,5 +2892,32 @@ describe("focusIsEngaged (the restore router's first-visit guard)", () => {
     const editable = mount("<div></div>");
     editable.contentEditable = "true";
     expect(focusIsEngaged(editable)).toBe(true);
+  });
+});
+
+describe("terminal text zoom chords", () => {
+  it.each([
+    ["increase", "Equal", "⌥⌘="],
+    ["decrease", "Minus", "⌥⌘−"],
+    ["reset", "Digit0", "⌥⌘0"],
+  ])("resolves %s on macOS, including terminal refusal and native web reclaim", (action, code, hint) => {
+    const id = `terminal-font-${action}`;
+    const combo = { code, tier: "optcmd" as const };
+    const event = chord({ code, metaKey: true, altKey: true });
+    for (const host of [BROWSER_MAC, SHELL_MAC]) {
+      const bindings = resolved(host);
+      expect(byId(bindings, id)).toMatchObject({ ...combo, enabled: true, scope: "global", ignoreInputs: true });
+      expect(chordHintFor(id, bindings, "mac")).toBe(hint);
+      expect(captureFromEvent(event, "mac")).toEqual(combo);
+      expect(findMatches(event, bindings).map((match) => match.actionId)).toContain(id);
+      expect(shouldRefuseTerminalChord(event, bindings, "mac")).toBe(true);
+      expect(findMatches(chord({ code, metaKey: true }), bindings).map((match) => match.actionId)).not.toContain(id);
+      expect(buildWebChordTable(bindings)).toContainEqual({ code, ctrl: false, meta: true, alt: true, shift: false });
+      expect(applyCapture(bindings, { [id]: null }, id, combo, host).overrides).toEqual({});
+    }
+    expect(byId(resolved(BROWSER_OTHER), id).enabled).toBe(false);
+    const rebound = { code: "KeyU", tier: "shifted" as const };
+    const { overrides } = applyCapture(resolved(BROWSER_OTHER), {}, id, rebound, BROWSER_OTHER);
+    expect(byId(resolved(BROWSER_OTHER, overrides), id)).toMatchObject({ ...rebound, enabled: true });
   });
 });

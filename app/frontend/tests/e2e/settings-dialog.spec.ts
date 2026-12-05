@@ -865,29 +865,39 @@ test.describe("Settings dialog", () => {
   });
 
   /**
-   * Proves: Font settings closes the overflow menu and reaches the palette entry's destination.
+   * Proves: the Zoom settings cog closes the overflow menu and reaches the
+   * palette destination. The legacy terminal-font deep link still focuses
+   * the terminal control in the Zoom group.
    *
    * Steps:
-   * 1. Open the terminal's More controls menu and click Font settings.
-   * 2. Verify the menu closes and the URL points to the terminal font row.
-   * 3. Close Settings, run the palette twin, and verify the same URL.
+   * 1. Open More controls and click the Zoom settings cog.
+   * 2. Verify the menu closes and the Zoom group appears at its new address.
+   * 3. Open Settings: Zoom from the palette and verify the same address.
+   * 4. Open the legacy palette entry and verify focus lands in the Zoom group.
    */
-  test("Font settings closes More controls and matches the palette destination", async ({ page }) => {
+  test("the Zoom cog, palette action and legacy link open the Zoom group", async ({ page }) => {
     const win = await resolveWindow(page, TMUX_SERVER, TEST_SESSION, "win-a");
     await page.goto(`/${TMUX_SERVER}/${win.windowId.slice(1)}`);
     const dialog = page.getByRole("dialog", { name: "Settings" });
     const menu = page.getByRole("menu", { name: "More controls" });
-    const address = serializeSettingsAddress(SETTINGS_PLACES.terminalFont);
+    const zoom = dialog.getByRole("region", { name: "Zoom", exact: true });
+    const address = serializeSettingsAddress(SETTINGS_PLACES.zoom);
 
     await page.getByRole("button", { name: "More controls" }).click();
-    await menu.getByRole("button", { name: "Font settings" }).click();
+    await menu.getByRole("button", { name: "Zoom settings" }).click();
     await expect(menu).toHaveCount(0);
+    await expect.poll(() => new URL(page.url()).searchParams.get(SETTINGS_SEARCH_KEY)).toBe(address);
+    await expect(zoom.getByText("Your browser controls this")).toBeVisible();
+
+    await dialog.getByRole("button", { name: "Close settings" }).click();
+    await selectPaletteEntry(page, "Settings: Zoom");
     await expect.poll(() => new URL(page.url()).searchParams.get(SETTINGS_SEARCH_KEY)).toBe(address);
 
     await dialog.getByRole("button", { name: "Close settings" }).click();
-    await expect(dialog).toHaveCount(0);
     await selectPaletteEntry(page, "Settings: Terminal font");
-    await expect.poll(() => new URL(page.url()).searchParams.get(SETTINGS_SEARCH_KEY)).toBe(address);
+    await expect.poll(() => new URL(page.url()).searchParams.get(SETTINGS_SEARCH_KEY))
+      .toBe(serializeSettingsAddress(SETTINGS_PLACES.terminalFont));
+    await expect(zoom.getByRole("button", { name: "Decrease terminal font" })).toBeFocused();
   });
 
   /**

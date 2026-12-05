@@ -41,12 +41,11 @@ test("desktop scope labels and live View menu zoom", async ({ app, hostPage: pag
 
   await settings.getByRole("tab", { name: "All settings" }).click();
   await settings.getByRole("searchbox", { name: "Search settings" }).fill("Overall zoom");
-  const elsewhere = settings.getByRole("region", { name: "Kept elsewhere" });
-  await expect(elsewhere).toHaveCount(BEFORE ? 0 : 1);
-  if (!BEFORE) await expect(elsewhere).toContainText("100%");
+  if (!BEFORE) await expect(settings.getByText(/^(App|Overall) zoom$/)).toBeVisible();
+  if (!BEFORE) await expect(settings.getByText("100%", { exact: true })).toBeVisible();
   await beat(page, 1_000);
   await clickViewZoom(app, "Zoom In");
   await expect.poll(() => viewZoomLevel(app, page)).toBeCloseTo(0.5);
-  if (!BEFORE) await expect(elsewhere).toContainText("110%");
+  if (!BEFORE) await expect(settings.getByText("110%", { exact: true })).toBeVisible();
   await beat(page, 1_800);
 });

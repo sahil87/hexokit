@@ -840,6 +840,22 @@ export function onShellZoomChange(handler: (level: number) => void): (() => void
   });
 }
 
+export type ShellZoomStep = "in" | "out" | "reset";
+
+export function canChangeShellZoom(): boolean {
+  return typeof bridgeGroup("view")?.change === "function";
+}
+
+export async function changeShellZoom(step: ShellZoomStep): Promise<boolean> {
+  const change = bridgeGroup("view")?.change;
+  if (typeof change !== "function") return false;
+  try {
+    return isOkResult(await change(step));
+  } catch {
+    return false;
+  }
+}
+
 async function writeAppPref(key: string, value: unknown): Promise<boolean> {
   const set = bridgeGroup("prefs")?.set;
   if (typeof set !== "function") return false;

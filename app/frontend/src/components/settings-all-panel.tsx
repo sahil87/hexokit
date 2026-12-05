@@ -3,6 +3,8 @@ import { scopeInfo, type ScopeContext, type SettingScope } from "@/lib/settings-
 import { useChromeState } from "@/contexts/chrome-context";
 import { useViewerPrefs } from "@/lib/viewer-prefs-store";
 import { useShellZoomLevel } from "@/hooks/use-shell-zoom-level";
+import { AppZoomPreference, APP_ZOOM_PREF_KEY, formatAppZoom } from "@/components/zoom-controls";
+import { canChangeShellZoom } from "@/lib/shell";
 import { SIDEBAR_OPEN_STORAGE_KEY, SIDEBAR_WIDTH_STORAGE_KEY } from "@/lib/viewer-prefs-cache";
 import { registrySettingAddress, settingsAnchorPath } from "@/lib/settings-address";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -41,7 +43,6 @@ import { GuiWMPicker } from "@/components/gui-wm-picker";
 /** The fixed config-root path — displayable as a constant because Phase 1
  *  pinned the root (`~/.config/hexokit/`); no API resolves it. */
 const CONFIG_YAML_PATH = "~/.config/hexokit/config.yaml";
-const CHROMIUM_ZOOM_BASE = 1.2;
 
 function titleCase(s: string): string {
   return s.length === 0 ? s : s.charAt(0).toUpperCase() + s.slice(1);
@@ -430,11 +431,11 @@ function useReadOnlySettings(): ReadOnlySetting[] {
       changedFrom: "Drag the sidebar edge",
     },
   ];
-  if (surface === "shell") {
+  if (surface === "shell" && !canChangeShellZoom()) {
     entries.unshift({
       label: "Overall zoom",
-      value: zoomLevel === undefined ? undefined : `${Math.round(100 * CHROMIUM_ZOOM_BASE ** zoomLevel)}%`,
-      key: "view.zoomLevel",
+      value: zoomLevel === undefined ? undefined : formatAppZoom(zoomLevel),
+      key: APP_ZOOM_PREF_KEY,
       scope: "app",
       changedFrom: "View menu",
     });
@@ -477,6 +478,8 @@ export function SettingsAllPanel({ registry, initialQuery }: { registry: Setting
   const { query } = search;
   const q = query.trim().toLowerCase();
   const context = useSettingsScope();
+  const showAppZoom = canChangeShellZoom() &&
+    ["app zoom", "overall zoom", APP_ZOOM_PREF_KEY.toLowerCase(), "app preferences"].some((field) => field.includes(q));
   const keptElsewhere = useReadOnlySettings().filter((entry) =>
     [entry.label, entry.value, entry.key, entry.changedFrom, scopeInfo(entry.scope, context).name, "Kept elsewhere"]
       .some((field) => field?.toLowerCase().includes(q)),
@@ -511,7 +514,7 @@ export function SettingsAllPanel({ registry, initialQuery }: { registry: Setting
         onChange={(e) => setSearch({ initial: resolvedQuery, query: e.target.value })}
         className={`w-full max-w-[320px] bg-transparent text-text-primary p-2 mb-3 border border-border rounded ${INPUT_FOCUS} placeholder:text-text-secondary`}
       />
-      {(registry.entries.length === 0 || (groups.length === 0 && keptElsewhere.length === 0)) && (
+      {(!showAppZoom && (registry.entries.length === 0 || (groups.length === 0 && keptElsewhere.length === 0))) && (
         <p className="text-xs text-text-secondary py-2">
           {registry.entries.length === 0 ? "Loading settings…" : `No settings match “${query}”`}
         </p>
@@ -532,6 +535,12 @@ export function SettingsAllPanel({ registry, initialQuery }: { registry: Setting
           </div>
         </section>
       ))}
+      {showAppZoom && (
+        <section aria-label="App preferences">
+          <ScopeHeading label="App preferences" hint="" />
+          <AppZoomPreference />
+        </section>
+      )}
       <KeptElsewhere entries={keptElsewhere} context={context} />
       <ConfigYamlFooter />
     </div>

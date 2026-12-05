@@ -68,9 +68,9 @@ describe("AgentPresetChooser", () => {
     renderChooser({ workspace: "codex-workers", session: "proj" });
     const group = await screen.findByRole("radiogroup", { name: "Agent preset for proj" });
     await waitFor(() => expect(group.querySelectorAll('[role="radio"]')).toHaveLength(5));
-    expect(screen.getByText("uses codex-workers (from workspace)")).toBeInTheDocument();
-    expect(screen.getByText("Only review on Codex")).toBeInTheDocument();
-    expect(screen.getByText("no preset, even the machine default")).toBeInTheDocument();
+    expect(screen.getByText("→ codex-workers · workspace")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "codex-review" })).toHaveAccessibleDescription("Only review on Codex");
+    expect(screen.getByText("not even the default")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /inherit/ })).toHaveAttribute("aria-checked", "true");
     expect(screen.getByText("Applies to tabs created from now on. Running tabs keep theirs.")).toBeInTheDocument();
   });
@@ -163,9 +163,9 @@ describe("AgentPresetChooser", () => {
     });
 
     it.each([
-      [{ group: "codex-review", workspace: "codex-workers" }, "uses codex-review (from group)"],
-      [{ workspace: "codex-workers" }, "uses codex-workers (from workspace)"],
-      [{}, "uses claude (machine default)"],
+      [{ group: "codex-review", workspace: "codex-workers" }, "→ codex-review · group"],
+      [{ workspace: "codex-workers" }, "→ codex-workers · workspace"],
+      [{}, "→ claude · machine default"],
     ])("inherit reads the ladder below the tab: %j", async (args, expected) => {
       renderChooser({ kind: "Tab", entityName: "build", session: "proj", ...args });
       expect(await screen.findByText(expected)).toBeInTheDocument();
@@ -174,7 +174,7 @@ describe("AgentPresetChooser", () => {
     it("says gig's defaults when no rung supplies a preset", async () => {
       vi.mocked(loadMachineAgentPresetInfo).mockResolvedValue({ presets: PRESETS });
       renderChooser({ kind: "Tab", entityName: "build", session: "proj" });
-      expect(await screen.findByText("uses none (gig's defaults)")).toBeInTheDocument();
+      expect(await screen.findByText("→ none · gig's defaults")).toBeInTheDocument();
     });
 
     it("checks the tab's own preset instead of inherit, and picks send null / the name / none", async () => {
@@ -192,6 +192,6 @@ describe("AgentPresetChooser", () => {
 
   it("a Group chooser's inherit text is unchanged: workspace, then machine default", async () => {
     renderChooser({ session: "proj", workspace: "codex-workers" });
-    expect(await screen.findByText("uses codex-workers (from workspace)")).toBeInTheDocument();
+    expect(await screen.findByText("→ codex-workers · workspace")).toBeInTheDocument();
   });
 });

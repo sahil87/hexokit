@@ -237,10 +237,10 @@ test.describe("Agent preset palette actions", () => {
    * 2. Open the palette, search `Tab: Clear Agent Preset`; assert the row is
    *    offered and press Enter.
    * 3. Assert the window route received { agent_preset: null } for `@1`.
-   * 4. Reload against a tab with no preset of its own (the group has one);
+   * 4. Open a fresh view with a tab with no preset of its own (the group has one);
    *    assert the Clear row is absent while `Tab: Set Agent Preset…` remains.
    */
-  test("Tab: Clear Agent Preset exists only when the tab has its own and POSTs null", async ({ page }) => {
+  test("Tab: Clear Agent Preset exists only when the tab has its own and POSTs null", async ({ page, context }) => {
     const set = await mockBackend(page, { tabPreset: "codex-review" });
     await gotoTerminal(page);
 
@@ -250,13 +250,12 @@ test.describe("Agent preset palette actions", () => {
     await expect.poll(() => set.tabPosts().length).toBe(1);
     expect(set.tabPosts()[0]).toMatchObject({ windowId: "@1", body: { agent_preset: null } });
 
-    await page.unrouteAll({ behavior: "ignoreErrors" });
-    await mockBackend(page, { groupPreset: "claude" });
-    await page.reload();
-    await expect(page.getByText("main").first()).toBeVisible({ timeout: 10_000 });
-    await searchPalette(page, "Agent Preset");
-    await expect(page.getByRole("option", { name: "Tab: Set Agent Preset…" })).toBeVisible({ timeout: 5_000 });
-    await expect(page.getByRole("option", { name: "Tab: Clear Agent Preset" })).toHaveCount(0);
+    const inherited = await context.newPage();
+    await mockBackend(inherited, { groupPreset: "claude" });
+    await gotoTerminal(inherited);
+    await searchPalette(inherited, "Agent Preset");
+    await expect(inherited.getByRole("option", { name: "Tab: Set Agent Preset…" })).toBeVisible({ timeout: 5_000 });
+    await expect(inherited.getByRole("option", { name: "Tab: Clear Agent Preset" })).toHaveCount(0);
   });
 
   /**

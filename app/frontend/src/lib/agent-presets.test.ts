@@ -109,31 +109,32 @@ describe("preset display and choices", () => {
 
   it("builds inherit, presets and none with descriptions and the current choice", () => {
     const choices = buildAgentPresetChoices({
-      presets: PRESETS,
+      presets: [PRESETS[2], PRESETS[0], { name: "team", source: "repo" }, PRESETS[1]],
       inherited: resolveAgentPreset({ workspace: "codex-workers" }),
     });
 
-    expect(choices.map(({ value, label, description, checked }) => ({ value, label, description, checked }))).toEqual([
-      { value: null, label: "inherit", description: "uses codex-workers (from workspace)", checked: true },
-      { value: "claude", label: "claude", description: "All roles on Claude", checked: false },
-      { value: "codex-review", label: "codex-review", description: "Only review on Codex", checked: false },
-      { value: "codex-workers", label: "codex-workers", description: undefined, checked: false },
-      { value: "none", label: "none", description: "no preset, even the machine default", checked: false },
+    expect(choices).toEqual([
+      { value: null, label: "inherit", hint: "→ codex-workers · workspace", checked: true },
+      { value: "claude", label: "claude", group: "Built-in", description: "All roles on Claude", checked: false },
+      { value: "team", label: "team", group: "Repo", description: undefined, checked: false },
+      { value: "codex-workers", label: "codex-workers", group: "Custom", description: undefined, checked: false },
+      { value: "codex-review", label: "codex-review", group: "Custom", description: "Only review on Codex", checked: false },
+      { value: "none", label: "none", hint: "not even the default", checked: false },
     ]);
   });
 
-  it("uses gig's defaults in the inherit description", () => {
+  it("uses gig's defaults in the inherit hint", () => {
     const [inherit] = buildAgentPresetChoices({ presets: PRESETS, inherited: resolveAgentPreset({}) });
-    expect(inherit.description).toBe("uses none (gig's defaults)");
+    expect(inherit.hint).toBe("→ none · gig's defaults");
   });
 
   it.each([
-    [{ group: "codex-review", workspace: "claude", machineDefault: "claude" }, "uses codex-review (from group)"],
-    [{ workspace: "codex-workers", machineDefault: "claude" }, "uses codex-workers (from workspace)"],
-    [{ machineDefault: "claude" }, "uses claude (machine default)"],
+    [{ group: "codex-review", workspace: "claude", machineDefault: "claude" }, "→ codex-review · group"],
+    [{ workspace: "codex-workers", machineDefault: "claude" }, "→ codex-workers · workspace"],
+    [{ machineDefault: "claude" }, "→ claude · machine default"],
   ])("the tab chooser's inherit entry reads the ladder below the tab: %j", (args, expected) => {
     const [inherit] = buildAgentPresetChoices({ presets: PRESETS, inherited: resolveAgentPreset(args) });
-    expect(inherit.description).toBe(expected);
+    expect(inherit.hint).toBe(expected);
   });
 
   it.each(["codex-review", "none"])("marks the own value %s", (own) => {

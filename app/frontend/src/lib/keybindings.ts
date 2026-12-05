@@ -21,17 +21,16 @@
  * Matching is on `KeyboardEvent.code` — layout-independent, and it sidesteps
  * the shifted-accelerator character-resolution flakiness the desktop shell
  * docs flag (`app/desktop/src/menu.ts`). Alt chords are never matched, with one
- * exception: the mac-only `optcmd` tier (⌥⌘ + a letter, no Shift/Ctrl). Option
- * composes characters, so no other tier admits Alt. The mac desktop shell
- * parks its Hosts-switcher accelerators on ⌥⌘1–9 — digits, which this registry
- * never binds; an `optcmd` binding must avoid every shell ⌥⌘ accelerator
+ * exception: the mac-only `optcmd` tier (⌥⌘ with no Shift/Ctrl), used for
+ * letter chords and terminal zoom (=, −, 0). Option composes characters, so
+ * no other tier admits Alt. An `optcmd` default avoids the shell accelerators
  * (⌥⌘H hide-others, ⌥⌘I devtools, ⌥⌘1–9, ⌥⌘←/→ host cycling).
  */
 
 import type { ViewName } from "./window-view";
 
 /**
- * The three chord tiers:
+ * The chord tiers:
  * - `shifted` — `Shift+CmdOrCtrl` (the run-kit action tier; uniform per intake
  *   decision (B): letter consistency over chord weight).
  * - `cmd` — unshifted `CmdOrCtrl` (legacy punctuation chords: ⌘K ⌘; ⌘[⌘]).
@@ -43,6 +42,8 @@ import type { ViewName } from "./window-view";
  *   keeps plain Ctrl with the pane under terminal focus); the tier otherwise
  *   keeps a mac chord capture reading plain Ctrl distinct from ⌘ (macOS
  *   window/system territory the page must not claim).
+ * - `optcmd` — macOS Option+Command without Ctrl or Shift. Matches physical
+ *   codes including Equal, Minus and Digit0.
  */
 export type BindingTier = "shifted" | "cmd" | "ctrl" | "optcmd";
 
@@ -68,7 +69,7 @@ export type BindingCombo = { code: string; tier: BindingTier };
 export type KeyBinding = {
   /** Stable id; doubles as the palette action id where one exists. */
   actionId: string;
-  /** `KeyboardEvent.code` — layout-independent ("KeyN", "BracketLeft"). */
+  /** Base `KeyboardEvent.code` ("KeyN", "BracketLeft"), or "" for a keyless default. */
   code: string;
   /** Base (Windows/Linux) default tier. */
   tier: BindingTier;
@@ -421,6 +422,9 @@ export const DEFAULT_BINDINGS: readonly KeyBinding[] = [
   { actionId: "gui-zoom-in", code: "Equal", tier: "ctrl", scope: "terminal", kind: "builtin", label: "Zoom GUI in", mapLabel: "gui +", ignoreInputs: true, guiOnly: true },
   { actionId: "gui-zoom-out", code: "Minus", tier: "ctrl", scope: "terminal", kind: "builtin", label: "Zoom GUI out", mapLabel: "gui −", ignoreInputs: true, guiOnly: true },
   { actionId: "gui-zoom-fit", code: "Digit0", tier: "ctrl", scope: "terminal", kind: "builtin", label: "Zoom GUI to fit", mapLabel: "gui fit", ignoreInputs: true, guiOnly: true },
+  { actionId: "terminal-font-increase", code: "", tier: "shifted", macCode: "Equal", macTier: "optcmd", scope: "global", kind: "builtin", label: "Bigger terminal text", mapLabel: "term +", ignoreInputs: true },
+  { actionId: "terminal-font-decrease", code: "", tier: "shifted", macCode: "Minus", macTier: "optcmd", scope: "global", kind: "builtin", label: "Smaller terminal text", mapLabel: "term −", ignoreInputs: true },
+  { actionId: "terminal-font-reset", code: "", tier: "shifted", macCode: "Digit0", macTier: "optcmd", scope: "global", kind: "builtin", label: "Reset terminal text", mapLabel: "term 0", ignoreInputs: true },
   // ⌘⇧G/Ctrl+Shift+G keyboard capture (the gui chord gate's escape hatch):
   // while capture is latched the reclaim predicate narrows to THIS actionId
   // alone, so every other chord falls through the gui canvas's capture-phase
@@ -1087,7 +1091,7 @@ export function comboParts(combo: BindingCombo, platform: BindingPlatform): stri
       case "ctrl":
         return ["Ctrl", key];
       case "optcmd":
-        return ["⌥", "⌘", key];
+        return ["⌥", "⌘", combo.code === "Minus" ? "−" : key];
     }
   }
   switch (combo.tier) {

@@ -14,7 +14,7 @@ import { closePane } from "@/api/client";
 import { useWindowRename } from "@/hooks/use-window-rename";
 import { finalizeSafeName, toSafeWindowName } from "@/lib/names";
 import { prefersReducedMotion } from "@/lib/motion";
-import { isShell } from "@/lib/shell";
+import { canChangeShellZoom, isShell } from "@/lib/shell";
 import { WaitingBadge } from "@/components/waiting-badge";
 import { Tip, TipGroup } from "@/components/tip";
 import { OpenButton, OpenMenuRows } from "@/components/open-button";
@@ -48,7 +48,9 @@ import {
   FixedWidthGlyph,
   AutofitGlyph,
   TerminalFontGlyph,
+  AppZoomGlyph,
 } from "@/components/top-bar-icons";
+import { appZoomChords, AppZoomStepper, ZoomKeycaps, ZoomStepper } from "@/components/zoom-controls";
 import { LayoutChip, LayoutMenuRows } from "@/components/layout-chip";
 import { QuakeLauncher, QuakeLauncherFocusCapture } from "@/components/quake-launcher";
 import { useIsMobile } from "@/hooks/use-is-mobile";
@@ -1144,11 +1146,6 @@ export function TopBar({
       barRender: () => null,
       menuRender: () => <FixedWidthMenuRow />,
     },
-    // Terminal-font — MENU-ONLY as of 260731-oiho (sticky per-device
-    // preference; also lives in the settings dialog and the palette's
-    // `Increase/Decrease/Reset terminal font`). The in-bar Aa popover form —
-    // the reset stepper's last chrome home — was deleted (260814-6b0j); reset
-    // stays reachable via the palette and the settings dialog.
     {
       id: "terminal-font",
       modes: ["terminal", "board"],
@@ -1156,6 +1153,14 @@ export function TopBar({
       menuGroup: "view",
       barRender: () => null,
       menuRender: () => <TerminalFontMenuRow />,
+    },
+    {
+      id: "app-zoom",
+      modes: ["terminal", "board"],
+      menuOnly: true,
+      menuGroup: "view",
+      barRender: () => null,
+      menuRender: () => <AppZoomMenuRow />,
     },
     // Board-only autofit — stays IN-BAR (the one board L2 survivor; it is a
     // per-board working control, not a sticky device preference).
@@ -3136,41 +3141,65 @@ function FixedWidthMenuRow() {
   );
 }
 
-/** Terminal-font stepper row — inline `−` / value / `+` operating on the
- *  ChromeContext terminalFontSize (TERMINAL_FONT_BOUNDS-clamped); the
- *  control's only chrome rendering since the in-bar Aa popover form was
- *  deleted (260814-6b0j — reset lives in the palette + settings dialog). The
- *  `−` button is the row's first focusable element, so keyboard nav lands
- *  there. */
-function TerminalFontMenuRow() {
-  const { terminalFontSize } = useChromeState();
-  const { increaseTerminalFont, decreaseTerminalFont } = useChromeDispatch();
+const ZOOM_MENU_ROW = "flex items-center gap-1.5 px-2.5 py-1.5 text-xs whitespace-nowrap";
+
+function ZoomSettingsButton() {
   const { openSettings } = useSettingsDialog();
-  const atMin = terminalFontSize <= TERMINAL_FONT_BOUNDS.min;
-  const atMax = terminalFontSize >= TERMINAL_FONT_BOUNDS.max;
-  const stepClass = controlClass({ variant: "icon", glint: false, disabled: false });
   return (
-    <div role="group" aria-label="Terminal font size" className="flex items-center gap-2 px-2.5 py-1.5 text-xs text-text-secondary">
-      <TerminalFontGlyph />
-      <span className="flex-1">Terminal font</span>
-      <button type="button" tabIndex={-1} onClick={decreaseTerminalFont} disabled={atMin} aria-label="Decrease terminal font" className={stepClass}>
-        −
-      </button>
-      <span className="min-w-[4ch] text-center tabular-nums text-text-primary select-none" aria-label={`Terminal font size ${terminalFontSize} pixels`}>
-        {terminalFontSize}px
-      </span>
-      <button type="button" tabIndex={-1} onClick={increaseTerminalFont} disabled={atMax} aria-label="Increase terminal font" className={stepClass}>
-        +
-      </button>
+    <Tip label="Zoom settings">
       <button
         type="button"
         data-menuitem
         tabIndex={-1}
-        onClick={() => openSettings(SETTINGS_PLACES.terminalFont)}
-        className="ml-1 text-[11px] text-accent hover:underline"
+        aria-label="Zoom settings"
+        onClick={() => openSettings(SETTINGS_PLACES.zoom)}
+        className={controlClass({ variant: "icon", glint: false, rest: "border-transparent text-text-secondary hover:bg-bg-card hover:text-text-primary", className: "shrink-0" })}
       >
-        Font settings
+        <GearIcon />
       </button>
+    </Tip>
+  );
+}
+
+function TerminalFontMenuRow() {
+  const { terminalFontSize } = useChromeState();
+  const { increaseTerminalFont, decreaseTerminalFont } = useChromeDispatch();
+  const increaseChord = useActionChord("terminal-font-increase");
+  const decreaseChord = useActionChord("terminal-font-decrease");
+  return (
+    <div role="group" aria-label="Terminal font size" className={ZOOM_MENU_ROW}>
+      <TerminalFontGlyph />
+      <span className="flex-1 whitespace-nowrap">Terminal</span>
+      <ZoomStepper
+        value={`${terminalFontSize}px`}
+        valueLabel={`Terminal font size ${terminalFontSize} pixels`}
+        out={{ label: "Decrease terminal font", tooltip: "Smaller terminal text", chord: decreaseChord, run: decreaseTerminalFont, disabled: terminalFontSize <= TERMINAL_FONT_BOUNDS.min }}
+        in={{ label: "Increase terminal font", tooltip: "Bigger terminal text", chord: increaseChord, run: increaseTerminalFont, disabled: terminalFontSize >= TERMINAL_FONT_BOUNDS.max }}
+      />
+      <ZoomSettingsButton />
+    </div>
+  );
+}
+
+function AppZoomMenuRow() {
+  const { host } = useKeybindings();
+  const chords = appZoomChords(host.platform);
+  const editable = canChangeShellZoom();
+  return (
+    <div role="group" aria-label="App zoom" className={`${ZOOM_MENU_ROW} ${editable ? "" : "text-text-secondary"}`}>
+      <AppZoomGlyph />
+      <span className="flex-1 whitespace-nowrap">App zoom</span>
+      {editable ? (
+        <>
+          <AppZoomStepper chords={chords} />
+          <ZoomSettingsButton />
+        </>
+      ) : (
+        <>
+          {!isShell() && <span>browser</span>}
+          <ZoomKeycaps chords={[chords.in, chords.out]} />
+        </>
+      )}
     </div>
   );
 }

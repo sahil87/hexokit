@@ -401,9 +401,11 @@ describe("SettingsDialog", () => {
     expect(document.querySelector("select")).toBeNull();
     expect(screen.getByRole("radiogroup", { name: "Host color" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Increase terminal font" })).toBeInTheDocument();
-    const terminal = screen.getByRole("region", { name: "Terminal" });
-    expect(within(terminal).getByText("hexokit-terminal-font-size")).toBeInTheDocument();
-    expect(within(terminal).getAllByRole("img", { name: "Stored in this browser, for mac-mini" })).toHaveLength(2);
+    const zoom = within(screen.getByRole("region", { name: /^Zoom$/ }));
+    expect(zoom.getByText("Terminal text")).toBeInTheDocument();
+    expect(zoom.getByRole("img", { name: "Stored in this browser, for mac-mini" })).toBeInTheDocument();
+    expect(zoom.getByText("Your browser controls this")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /^Terminal$/ })).toContainElement(screen.getByRole("slider", { name: "Quake terminal opacity" }));
     expect(screen.queryByRole("button", { name: /HexoKit Desktop/ })).not.toBeInTheDocument();
   });
 
@@ -419,12 +421,43 @@ describe("SettingsDialog", () => {
     });
     renderDialog();
     selectTab("Appearance");
-    const terminal = within(screen.getByRole("region", { name: "Terminal" }));
-    const key = await terminal.findByText("viewer.terminalFontSize");
-    expect(key.closest("[data-setting-scope]")).toHaveAttribute("data-setting-scope", "app");
-    expect(terminal.getByText("8–24px")).toBeInTheDocument();
+    const zoom = within(screen.getByRole("region", { name: /^Zoom$/ }));
+    await waitFor(() => expect(zoom.getByText("Terminal text").closest("[data-setting-scope]")).toHaveAttribute("data-setting-scope", "app"));
+    expect(zoom.getByText("Use the View menu")).toBeInTheDocument();
+    const terminal = within(screen.getByRole("region", { name: /^Terminal$/ }));
     expect(terminal.getByText("hexokit-quake-terminal-opacity").closest("[data-setting-scope]"))
       .toHaveAttribute("data-setting-scope", "local");
+  });
+
+  it("shows editable app zoom in Appearance and All settings at the live clamp bounds", async () => {
+    const change = vi.fn().mockResolvedValue({ ok: true });
+    let onZoomChanged: (level: number) => void = () => {};
+    window.runkitShell = {
+      version: "test",
+      platform: "linux",
+      prefs: { get: async () => ({ ok: true, prefs: { view: { zoomLevel: -7.5 } } }) },
+      view: {
+        change,
+        onZoomChanged: (receive: typeof onZoomChanged) => {
+          onZoomChanged = receive;
+          return () => {};
+        },
+      },
+    };
+    renderDialog();
+    selectTab("Appearance");
+    const zoom = within(screen.getByRole("region", { name: /^Zoom$/ }));
+    await waitFor(() => expect(zoom.getByRole("button", { name: "Zoom out" })).toBeDisabled());
+    expect(zoom.getByText("App zoom").closest("[data-setting-scope]")).toHaveAttribute("data-setting-scope", "app");
+    act(() => onZoomChanged(8.5));
+    expect(zoom.getByRole("button", { name: "Zoom in" })).toBeDisabled();
+    fireEvent.click(zoom.getByRole("button", { name: "Reset app zoom" }));
+    expect(change).toHaveBeenCalledWith("reset");
+
+    selectTab("All settings");
+    const settings = within(screen.getByRole("tabpanel", { name: "All settings" }));
+    expect(settings.getByRole("region", { name: "App preferences" })).toContainElement(settings.getByRole("button", { name: "Zoom in" }));
+    expect(settings.queryByText("Overall zoom")).not.toBeInTheDocument();
   });
 
   it("stores quake terminal opacity in localStorage", () => {
@@ -811,7 +844,7 @@ describe("SettingsDialog", () => {
     expect(screen.getByText("13px")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Increase terminal font" }));
     expect(screen.getByText("14px")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reset terminal text" }));
     expect(screen.getByText("13px")).toBeInTheDocument();
   });
 

@@ -92,6 +92,60 @@ test("View menu zoom and reset follow the user across hostnames", async ({ shell
 });
 
 /**
+ * Proves: the SPA zoom controls share the native View menu's durable
+ * app-wide level while terminal text keeps its separate preference.
+ *
+ * Steps:
+ * 1. Open a terminal at Actual Size and visit both hosts.
+ * 2. Step App zoom in in More controls and check its live percentage,
+ *    both renderers and the saved preference.
+ * 3. Step only terminal text and check the app level stays put.
+ * 4. Open Zoom settings with the app cog and reset app zoom there.
+ * 5. Use the native View menu and check the Settings readout updates.
+ */
+test("menu and Settings app zoom step and reset the real shell", async ({ shell, profile }) => {
+  const { app, host } = shell;
+  const session = `app-zoom-controls-${Date.now()}`;
+  createSession(session);
+  try {
+    const [{ windowId }] = listWindows(session);
+    await host.goto(`${a}/${TMUX_SERVER}/${encodeURIComponent(windowId)}`);
+    const other = await switchHost(app, host, b);
+    await switchHost(app, other, a);
+    await host.getByRole("button", { name: "More controls" }).click();
+    const menu = host.getByRole("menu", { name: "More controls" });
+    const appZoom = menu.getByRole("group", { name: "App zoom" });
+    const terminal = menu.getByRole("group", { name: "Terminal font size" });
+    await expect(appZoom).toContainText("100%");
+    await appZoom.getByRole("button", { name: "Zoom in" }).click();
+    await expect(appZoom).toContainText("110%");
+    await expectZoom(app, host, 0.5);
+    await expectZoom(app, other, 0.5);
+    expect(JSON.parse(readFileSync(join(profile, "prefs.json"), "utf8"))).toMatchObject({
+      view: { zoomLevel: 0.5 },
+    });
+
+    const before = Number.parseInt(await terminal.locator('[aria-live="polite"]').innerText(), 10);
+    await terminal.getByRole("button", { name: "Increase terminal font" }).click();
+    await expect(terminal).toContainText(`${before + 1}px`);
+    await expect(appZoom).toContainText("110%");
+
+    await appZoom.getByRole("button", { name: "Zoom settings" }).click();
+    await expect(menu).toHaveCount(0);
+    const zoom = host.getByRole("region", { name: "Zoom", exact: true });
+    await expect(zoom).toContainText("110%");
+    await zoom.getByRole("button", { name: "Reset app zoom" }).click();
+    await expect(zoom).toContainText("100%");
+    await expectZoom(app, other, 0);
+    await expect(zoom).toContainText(`${before + 1}px`);
+    await clickViewZoom(app, "Zoom Out");
+    await expect(zoom).toContainText("91%");
+  } finally {
+    killSession(session);
+  }
+});
+
+/**
  * Proves: a host page listening only to shared preferences keeps its
  * dismissed navigation drawer closed during a View-menu zoom.
  * Steps:

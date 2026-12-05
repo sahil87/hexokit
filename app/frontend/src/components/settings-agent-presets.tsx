@@ -12,6 +12,7 @@ import {
 import { AgentModels, useAgentModels } from "@/components/settings-agent-models";
 import { DeleteConfirm, NameForm } from "@/components/settings-agent-preset-forms";
 import { PresetEditor } from "@/components/settings-agent-preset-editor";
+import { groupAgentPresets } from "@/lib/agent-presets";
 import { GIG_CONFIG_PATH, SettingsSection, smallButtonClass, type GigDocument } from "@/components/settings-agents-shared";
 import type { OpenSettings } from "@/contexts/settings-dialog-context";
 import {
@@ -42,8 +43,13 @@ const NEW_PRESET_PLACE = serializeSettingsAddress(SETTINGS_PLACES.newAgentPreset
  *  before rethrowing a failed write. */
 export type RunOp = (op: () => Promise<GigPresetWrite>) => Promise<GigPresetWrite>;
 
-function presetTag(preset: GigPresetRow): string {
-  return isEditablePresetRow(preset) ? "yours" : preset.source;
+function PresetGroupLock() {
+  return (
+    <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <rect x="5" y="11" width="14" height="10" rx="2" />
+      <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+    </svg>
+  );
 }
 
 function PresetList({
@@ -61,54 +67,61 @@ function PresetList({
   listRef: React.RefObject<HTMLDivElement | null>;
   anchor?: SettingsAddress;
 }) {
-  const tabStop = selected || presets[0]?.name;
+  const groups = useMemo(() => groupAgentPresets(presets), [presets]);
+  const displayOrder = useMemo(() => groups.flatMap((group) => group.presets.map((preset) => preset.name)), [groups]);
+  const tabStop = selected || displayOrder[0];
   const [active, setActive] = useState(tabStop);
   useLayoutEffect(() => setActive(tabStop), [tabStop]);
-  const move = (from: number, step: number) => {
-    const next = presets[(from + step + presets.length) % presets.length];
-    setActive(next.name);
+  const move = (from: string, step: number) => {
+    const index = displayOrder.indexOf(from);
+    const next = displayOrder[(index + step + displayOrder.length) % displayOrder.length];
+    setActive(next);
     const items = Array.from(listRef.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? []);
-    items.find((el) => el.dataset.preset === next.name)?.focus();
+    items.find((el) => el.dataset.preset === next)?.focus();
   };
   return (
     <div data-settings-anchor={anchor && settingsAnchorPath(anchor)} className="border border-border rounded min-w-0">
       <div className="px-2.5 py-2 bg-bg-card border-b border-border text-[11px] uppercase tracking-wider text-text-secondary">
-        All presets
+        Presets
       </div>
       <div ref={listRef} role="listbox" aria-label="Presets" className="flex flex-col p-1 gap-0.5">
-        {presets.map((p, i) => (
-          <button
-            key={p.name}
-            type="button"
-            role="option"
-            data-preset={p.name}
-            // Spoken as "<name> default shipped": the tags are separate spans.
-            aria-label={[p.name, ...(p.name === machineDefault ? ["default"] : []), presetTag(p)].join(" ")}
-            aria-selected={p.name === selected}
-            tabIndex={p.name === active ? 0 : -1}
-            onClick={(e) => {
-              setActive(p.name);
-              if (document.activeElement !== e.currentTarget) e.currentTarget.focus({ preventScroll: true });
-              onSelect(p.name);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-                e.preventDefault();
-                move(i, e.key === "ArrowDown" ? 1 : -1);
-              }
-            }}
-            className={`flex items-center gap-2 px-2 py-1.5 rounded text-left text-xs border focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
-              p.name === selected ? "border-accent text-text-primary bg-bg-card" : "border-transparent text-text-secondary hover:text-text-primary"
-            }`}
-          >
-            <span className="flex-1 min-w-0 truncate">{p.name}</span>
-            {p.name === machineDefault && (
-              <span className="px-1 py-px border border-accent rounded text-[9px] uppercase tracking-wide text-accent">default</span>
-            )}
-            <span className="px-1 py-px border border-border rounded text-[9px] uppercase tracking-wide text-text-secondary">
-              {presetTag(p)}
-            </span>
-          </button>
+        {groups.map((group) => (
+          <div key={group.label} role="group" aria-label={group.label} className="flex flex-col gap-0.5 border-border/50 not-first:border-t not-first:mt-1">
+            <div aria-hidden="true" className="flex items-center gap-1.5 px-2 pb-0.5 pt-2 text-[10px] uppercase tracking-wider text-text-secondary">
+              {group.label !== "Custom" && <PresetGroupLock />}
+              {group.label}{group.label !== "Custom" && " · read-only"}
+            </div>
+            {group.presets.map((p) => (
+              <button
+                key={p.name}
+                type="button"
+                role="option"
+                data-preset={p.name}
+                aria-label={`${p.name}${p.name === machineDefault ? " default" : ""} ${group.label.toLowerCase()}${isEditablePresetRow(p) ? "" : " read-only"}`}
+                aria-selected={p.name === selected}
+                tabIndex={p.name === active ? 0 : -1}
+                onClick={(e) => {
+                  setActive(p.name);
+                  if (document.activeElement !== e.currentTarget) e.currentTarget.focus({ preventScroll: true });
+                  onSelect(p.name);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                    e.preventDefault();
+                    move(p.name, e.key === "ArrowDown" ? 1 : -1);
+                  }
+                }}
+                className={`flex items-center gap-2 px-2 py-1.5 rounded text-left text-xs border focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
+                  p.name === selected ? "border-accent bg-bg-card" : "border-transparent hover:bg-bg-card"
+                } ${isEditablePresetRow(p) ? "text-text-primary" : "text-text-secondary"}`}
+              >
+                <span className="flex-1 min-w-0 truncate">{p.name}</span>
+                {p.name === machineDefault && (
+                  <span className="px-1 py-px border border-accent rounded text-[9px] uppercase tracking-wide text-accent">default</span>
+                )}
+              </button>
+            ))}
+          </div>
         ))}
       </div>
     </div>

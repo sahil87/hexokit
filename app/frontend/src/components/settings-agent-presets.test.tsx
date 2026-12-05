@@ -162,7 +162,7 @@ describe("section layout", () => {
 });
 
 describe("preset list", () => {
-  it("lists every preset gig lists, tagging the machine default and each shipped or yours", async () => {
+  it("lists every preset gig lists, grouping Built-in and Custom and tagging the machine default", async () => {
     await renderPanel();
     expect(Array.from(list().querySelectorAll('[role="option"]')).map((o) => (o as HTMLElement).dataset.preset)).toEqual([
       "claude",
@@ -170,19 +170,23 @@ describe("preset list", () => {
       "night-shift",
     ]);
     expect(option("night-shift")).toHaveTextContent("default");
-    expect(option("night-shift")).toHaveTextContent("yours");
-    expect(option("claude")).toHaveTextContent("shipped");
+    expect(option("night-shift")).toHaveAccessibleName("night-shift default custom");
+    expect(option("claude")).toHaveAccessibleName("claude built-in read-only");
+    expect(option("claude")).toHaveClass("text-text-secondary", "border-accent");
+    expect(option("night-shift")).toHaveClass("text-text-primary");
+    expect(within(list()).getByText("Built-in · read-only")).toBeInTheDocument();
     expect(option("claude")).not.toHaveTextContent("default");
     expect(option("night-shift")).toHaveAttribute("aria-selected", "false");
     expect(option("claude")).toHaveAttribute("aria-selected", "true");
   });
 
-  it("tags a repo-source preset and treats it as read-only", async () => {
+  it("groups a repo-source preset and treats it as read-only", async () => {
     await renderPanel(gigDoc({ presets: [CLAUDE_ROW, { name: "team", source: "repo", description: "Project", default: false }] }));
-    expect(option("team")).toHaveTextContent("repo");
+    expect(option("team")).toHaveAccessibleName("team repo read-only");
+    expect(within(list()).getByText("Repo · read-only")).toBeInTheDocument();
     choosePreset("team");
-    expect(within(editor()).getByRole("button", { name: "Rename" })).toBeDisabled();
-    expect(within(editor()).getByRole("button", { name: "Delete" })).toBeDisabled();
+    expect(within(editor()).queryByRole("button", { name: "Rename" })).not.toBeInTheDocument();
+    expect(within(editor()).queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
     expect(within(editor()).getByLabelText("Description")).toBeDisabled();
   });
 
@@ -190,7 +194,7 @@ describe("preset list", () => {
     await renderPanel();
     choosePreset("night-shift");
     expect(within(editor()).getByText("night-shift")).toBeInTheDocument();
-    expect(await within(editor()).findByText("yours")).toBeInTheDocument();
+    expect(await within(editor()).findByText("custom")).toBeInTheDocument();
     expect(option("night-shift")).toHaveAttribute("aria-selected", "true");
     await waitFor(() => expect(showGigPreset).toHaveBeenCalledWith("night-shift"));
   });
@@ -244,15 +248,15 @@ describe("editor — shipped and yours", () => {
     choosePreset("claude-codex");
     await editorReady();
     const ed = editor();
-    expect(within(ed).getByText("shipped · read-only")).toBeInTheDocument();
-    expect(within(ed).getByTestId("preset-editor-note")).toHaveTextContent("Shipped presets are read-only. Duplicate this one to change it.");
+    expect(within(ed).getByText("built-in · read-only")).toBeInTheDocument();
+    expect(within(ed).getByTestId("preset-editor-note")).toHaveTextContent("Built-in presets are read-only. Duplicate this one to change it.");
     expect(within(ed).getByLabelText("Description")).toBeDisabled();
     expect(within(ed).getByLabelText("Extends")).toBeDisabled();
     for (const control of within(ed).getAllByRole("combobox")) expect(control).toBeDisabled();
     expect(within(ed).queryByRole("button", { name: /^Reset / })).not.toBeInTheDocument();
-    expect(within(ed).getByRole("button", { name: "Rename" })).toBeDisabled();
-    expect(within(ed).getByRole("button", { name: "Delete" })).toBeDisabled();
-    expect(within(ed).getByRole("button", { name: "Duplicate" })).toBeEnabled();
+    expect(within(ed).queryByRole("button", { name: "Rename" })).not.toBeInTheDocument();
+    expect(within(ed).queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+    expect(within(ed).getByRole("button", { name: "Duplicate as custom" })).toBeEnabled();
   });
 
   it("locks writes while a definition loads and honors a read-only user document", async () => {
@@ -268,8 +272,8 @@ describe("editor — shipped and yours", () => {
     expect(remove).toBeDisabled();
     expect(control("Extends")).toBeDisabled();
     await act(async () => resolveDefinition({ ...DEFINITIONS["night-shift"], editable: false }));
-    expect(rename).toBeDisabled();
-    expect(remove).toBeDisabled();
+    expect(rename).not.toBeInTheDocument();
+    expect(remove).not.toBeInTheDocument();
     for (const select of within(editor()).getAllByRole("combobox")) expect(select).toBeDisabled();
   });
 
@@ -278,7 +282,7 @@ describe("editor — shipped and yours", () => {
     choosePreset("night-shift");
     await editorReady();
     const ed = editor();
-    expect(within(ed).getByText("yours")).toBeInTheDocument();
+    expect(within(ed).getByText("custom")).toBeInTheDocument();
     expect(within(ed).getByLabelText("Description")).toHaveValue("Overnight");
     expect(within(ed).getByLabelText("Extends")).toHaveValue("claude");
     expect(within(ed).getByLabelText("worker CLI")).toHaveValue("codex");
@@ -690,7 +694,7 @@ describe("unknown saved roles", () => {
       "Repo presets are read-only. gig refuses to duplicate this preset while it contains unknown roles.",
     );
     expect(within(editor()).queryByRole("button", { name: "Apply" })).not.toBeInTheDocument();
-    expect(within(editor()).getByRole("button", { name: "Duplicate" })).toBeEnabled();
+    expect(within(editor()).getByRole("button", { name: "Duplicate as custom" })).toBeEnabled();
   });
 
   it("removes the stale key in one put and focuses the last known CLI", async () => {
@@ -881,7 +885,7 @@ describe("name form", () => {
     await renderPanel();
     openNew();
     expect(screen.getByText("New preset")).toBeInTheDocument();
-    expect(nameInput()).toHaveFocus();
+    await waitFor(() => expect(nameInput()).toHaveFocus());
     expect(nameInput()).toHaveAttribute("placeholder", "name, e.g. night-shift");
     expect(nameInput()).toHaveAttribute("maxlength", "64");
     expect(screen.getByRole("button", { name: "+ New preset" })).toBeDisabled();
@@ -961,7 +965,7 @@ describe("name form", () => {
     await renderPanel();
     choosePreset("claude-codex");
     await editorReady();
-    fireEvent.click(within(editor()).getByRole("button", { name: "Duplicate" }));
+    fireEvent.click(within(editor()).getByRole("button", { name: "Duplicate as custom" }));
     expect(screen.getByText("Duplicate claude-codex as")).toBeInTheDocument();
     expect(nameForm()).toHaveAccessibleName("Duplicate claude-codex");
     expect(nameInput()).toHaveValue("claude-codex-copy");
@@ -979,7 +983,7 @@ describe("name form", () => {
       vi.mocked(showGigPreset).mockReturnValue(new Promise(() => {}));
       vi.mocked(duplicateGigPreset).mockRejectedValue(new Error("write refused"));
       await renderPanel(gigDoc({ presets: [{ ...CLAUDE_ROW, description }] }));
-      fireEvent.click(within(editor()).getByRole("button", { name: "Duplicate" }));
+      fireEvent.click(within(editor()).getByRole("button", { name: "Duplicate as custom" }));
       expect(nameInput()).toHaveFocus();
       fireEvent.click(within(nameForm()).getByRole("button", { name: "Create copy" }));
       expect(await within(nameForm()).findByRole("alert")).toHaveTextContent("write refused");
@@ -997,7 +1001,7 @@ describe("name form", () => {
       .mockResolvedValueOnce(gigWrite({ machineDefault: "night-shift", presets: [...presets, copy] }));
     defineShow({ [copy.name]: { ...definition, description: "Current description from gig" } });
     await renderPanel();
-    fireEvent.click(within(editor()).getByRole("button", { name: "Duplicate" }));
+    fireEvent.click(within(editor()).getByRole("button", { name: "Duplicate as custom" }));
     fireEvent.click(within(nameForm()).getByRole("button", { name: "Create copy" }));
     await waitFor(() => expect(within(editor()).getByText(copy.name)).toBeVisible());
     expect(control("Description")).toHaveValue(copy.description);
@@ -1013,7 +1017,7 @@ describe("name form", () => {
 
   it("Duplicate makes the prefilled name unique", async () => {
     await renderPanel(gigDoc({ presets: [CLAUDE_ROW, { name: "claude-copy", source: "user", description: "d", default: false }] }));
-    fireEvent.click(within(editor()).getByRole("button", { name: "Duplicate" }));
+    fireEvent.click(within(editor()).getByRole("button", { name: "Duplicate as custom" }));
     expect(nameInput()).toHaveValue("claude-copy-2");
   });
 
@@ -1027,7 +1031,7 @@ describe("name form", () => {
     fireEvent.click(within(editor()).getByRole("button", { name: "Rename" }));
     expect(nameForm()).toHaveAccessibleName("Rename night-shift");
     expect(within(nameForm()).getByText("Editing")).toBeVisible();
-    expect(within(nameForm()).getByText("yours")).toBeVisible();
+    expect(within(nameForm()).getByText("custom")).toBeVisible();
     expect(nameInput()).toHaveValue("night-shift");
     expect(screen.queryByLabelText("Preset description")).not.toBeInTheDocument();
     expect(screen.getByText(/Used by the machine default, workspace work, group hexokit, tab main; they follow the new name\./)).toBeInTheDocument();
@@ -1081,7 +1085,7 @@ describe("name form", () => {
     await act(async () => finishWrite());
 
     expect(option(selected)).toHaveAttribute("aria-selected", "true");
-    expect(editor()).toHaveTextContent(`Editing ${selected}`);
+    expect(editor()).toHaveTextContent(`${selected === "claude" ? "Viewing" : "Editing"} ${selected}`);
     expect(onOpenAddress.mock.calls).toEqual(clicked === "night-shift"
       ? [[agentPresetAddress(clicked), { quiet: true }], [agentPresetAddress(written.name)]]
       : [[agentPresetAddress(clicked), { quiet: true }]]);
@@ -1217,7 +1221,7 @@ describe("palette intents", () => {
     const onOpenAddress = vi.fn();
     await renderPanel(gigDoc(), { address: SETTINGS_PLACES.newAgentPreset, onOpenAddress });
     expect(screen.getByText("New preset")).toBeInTheDocument();
-    fireEvent.click(within(editor()).getByRole("button", { name: "Duplicate" }));
+    fireEvent.click(within(editor()).getByRole("button", { name: "Duplicate as custom" }));
     expect(onOpenAddress).toHaveBeenLastCalledWith(agentPresetAddress("claude"));
     expect(await screen.findByText("Duplicate claude as")).toBeInTheDocument();
     expect(screen.queryByText("New preset")).not.toBeInTheDocument();

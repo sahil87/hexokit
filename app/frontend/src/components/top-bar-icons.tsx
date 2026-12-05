@@ -146,6 +146,15 @@ export function ZoomGlyph() {
   );
 }
 
+export function AppZoomGlyph() {
+  return (
+    <ControlGlyph name="app-zoom">
+      <circle cx="11" cy="11" r="7" />
+      <path d="m21 21-5-5M11 8v6M8 11h6" />
+    </ControlGlyph>
+  );
+}
+
 /** Tile close — bare crossed lines. Deliberately NOT boxed: the boxed
  *  square-x is Close Pane's shape (`ClosePaneBoxedGlyph`), and the two
  *  destructive closes in one header never share a shape (the close-distinction

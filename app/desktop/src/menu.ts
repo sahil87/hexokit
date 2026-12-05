@@ -28,12 +28,10 @@
  * Why the mac shell tier is ⌥⌘, not ⇧⌘: ⇧⌘3/⇧⌘4/⇧⌘5 are macOS system-wide
  * screenshot shortcuts, and system shortcuts intercept BEFORE app menu
  * accelerators — with 3+ hosts configured, keyboard-switching to hosts 3–5
- * took screenshots instead of switching. ⌥⌘ is territory the page will
- * never claim: the SPA keybinding registry deliberately excludes Option
- * from every chord tier (macOS composes characters with it — see
- * `app/frontend/src/lib/keybindings.ts`), and the shell's only other ⌥⌘
- * bindings are the ⌥⌘H hideOthers and ⌥⌘I devtools roles and the ⌥⌘←/⌥⌘→
- * Previous/Next Host items. Windows/Linux reach the same unclaimability
+ * took screenshots instead of switching. The SPA's mac-only Option+Command
+ * bindings avoid the shell's host chords, ⌥⌘H hideOthers and ⌥⌘I devtools.
+ * The native View zoom accelerators omit Option, leaving ⌥⌘=/−/0 to the SPA
+ * for terminal text. Windows/Linux reach the same unclaimability
  * with plain Alt+digits: the registry
  * excludes Alt from every chord tier too, while Ctrl+Alt stays off the
  * table (AltGr on many European layouts — Ctrl+Alt+digit would steal

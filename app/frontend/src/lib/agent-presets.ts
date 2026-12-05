@@ -19,8 +19,26 @@ export type AgentPresetChoice = {
   value: string | null;
   label: string;
   description?: string;
+  hint?: string;
+  group?: PresetGroup;
   checked: boolean;
 };
+
+const PRESET_GROUPS = ["Built-in", "Repo", "Custom"] as const;
+type PresetGroup = (typeof PRESET_GROUPS)[number];
+
+export function presetSourceLabel(source: string): PresetGroup {
+  if (source === "shipped") return "Built-in";
+  if (source === "user") return "Custom";
+  return "Repo";
+}
+
+export function groupAgentPresets<T extends { source: string }>(presets: readonly T[]) {
+  return PRESET_GROUPS.map((label) => ({
+    label,
+    presets: presets.filter((preset) => presetSourceLabel(preset.source) === label),
+  })).filter((group) => group.presets.length > 0);
+}
 
 /** How long the machine-wide preset info is reused before the next read. gig's
  *  files only change when gig or the Settings tab writes them, so a short window
@@ -151,19 +169,20 @@ export function buildAgentPresetChoices({
     {
       value: null,
       label: "inherit",
-      description: `uses ${displayAgentPresetName(inherited.name, presets)} (${inherited.source})`,
+      hint: `→ ${displayAgentPresetName(inherited.name, presets)} · ${inherited.source.replace(/^from /, "")}`,
       checked: !own,
     },
-    ...(presets ?? []).map((preset) => ({
+    ...groupAgentPresets(presets ?? []).flatMap(({ label: group, presets: rows }) => rows.map((preset) => ({
       value: preset.name,
       label: preset.name,
-      description: preset.description,
+      description: preset.description?.trim() || undefined,
+      group,
       checked: own === preset.name,
-    })),
+    }))),
     {
       value: NO_AGENT_PRESET,
       label: NO_AGENT_PRESET,
-      description: "no preset, even the machine default",
+      hint: "not even the default",
       checked: own === NO_AGENT_PRESET,
     },
   ];

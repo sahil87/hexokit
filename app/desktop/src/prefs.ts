@@ -6,7 +6,8 @@
  * host's config.yaml (the app is not a property of any host).
  *
  * The SPA mirrors the titlebar strip's effect and motion sets in
- * lib/shell-strip.ts. The View menu owns `view.zoomLevel`.
+ * lib/shell-strip.ts. The native View menu and the SPA's view bridge write
+ * `view.zoomLevel` through the same main-process zoom handler.
  *
  * Deliberately electron-free — the data directory is a parameter (main.ts
  * passes `app.getPath('userData')`), the `windows.ts` discipline: tmp-file-

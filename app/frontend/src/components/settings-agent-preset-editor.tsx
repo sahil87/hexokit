@@ -20,6 +20,7 @@ import {
 import { TextSettingError, textSettingInputClass, useTextSettingDraft } from "@/components/text-setting-core";
 import {
   editorField,
+  isEditablePresetRow,
   isReadOnlyPreset,
   PRESET_FIELDS,
   presetBody,
@@ -28,6 +29,7 @@ import {
   withDescription,
   withExtends,
 } from "@/lib/agent-presets-editor";
+import { presetSourceLabel } from "@/lib/agent-presets";
 import { settingsAnchorPath, type SettingsAddress } from "@/lib/settings-address";
 
 /** The editor pane of the Presets section: one preset's description, parent and
@@ -35,7 +37,7 @@ import { settingsAnchorPath, type SettingsAddress } from "@/lib/settings-address
  *  just reported, with that one field changed; unset fields show what applies,
  *  dimmed with ↳. A shipped (or repo) preset renders every control disabled. */
 
-const SHIPPED_NOTE = "Shipped presets are read-only.";
+const BUILT_IN_NOTE = "Built-in presets are read-only.";
 const REPO_NOTE = "Repo presets are read-only.";
 const READ_ONLY_NOTE = "This preset is read-only.";
 const DUPLICATE_NOTE = "Duplicate this one to change it.";
@@ -200,7 +202,7 @@ export function PresetEditor({
   const duplicateRef = useRef<HTMLButtonElement>(null);
   const returnTo = useRef<HeaderForm["action"] | null>(null);
   const formOpen = headerForm !== undefined;
-  const readOnly = definition ? isReadOnlyPreset(definition) : false;
+  const readOnly = definition ? isReadOnlyPreset(definition) : !isEditablePresetRow(preset);
   const [writing, setWriting] = useState(false);
   const writeInFlight = useRef(false);
   const [refusal, setRefusal] = useState<{ field: string; message: string }>();
@@ -237,13 +239,13 @@ export function PresetEditor({
       setWriting(false);
     }
   };
-  const source = definition?.source;
-  const sourceBadge = definition && (
+  const source = definition?.source ?? preset.source;
+  const sourceBadge = (
     <span className="px-1 py-px border border-border rounded text-[9px] uppercase tracking-wide text-text-secondary">
-      {readOnly ? `${definition.source} · read-only` : "yours"}
+      {readOnly ? `${presetSourceLabel(source).toLowerCase()} · read-only` : "custom"}
     </span>
   );
-  const readOnlyNote = source === SOURCE_SHIPPED ? SHIPPED_NOTE : source === SOURCE_REPO ? REPO_NOTE : READ_ONLY_NOTE;
+  const readOnlyNote = source === SOURCE_SHIPPED ? BUILT_IN_NOTE : source === SOURCE_REPO ? REPO_NOTE : READ_ONLY_NOTE;
   const duplicateNote = unknownRows.length > 0 ? UNKNOWN_ROLE_DUPLICATE_NOTE : DUPLICATE_NOTE;
   // Wait for editability before the arrival handler picks the first focusable control.
   const arrivalAnchor = !formOpen && anchor && (definition || showError) ? settingsAnchorPath(anchor) : undefined;
@@ -257,20 +259,31 @@ export function PresetEditor({
         }) : (
           <>
             <span className="text-xs text-text-primary">
-              Editing <b>{preset.name}</b>
+              {readOnly ? "Viewing" : "Editing"} <b>{preset.name}</b>
             </span>
             {sourceBadge}
-            <span className="ml-auto flex flex-wrap gap-1.5">
-              <button ref={renameRef} type="button" disabled={locked} onClick={onRename} className={smallButtonClass}>
-                Rename
-              </button>
-              <button ref={duplicateRef} type="button" disabled={headerWriting} onClick={onDuplicate} className={smallButtonClass}>
-                Duplicate
-              </button>
-              <button type="button" disabled={locked} onClick={onDelete} className={dangerButtonClass}>
-                Delete
-              </button>
-            </span>
+            {readOnly ? (
+              <div className="basis-full space-y-2">
+                <p data-testid="preset-editor-note" className="text-[10px] text-text-secondary leading-relaxed">
+                  {readOnlyNote} {duplicateNote}
+                </p>
+                <button ref={duplicateRef} type="button" disabled={headerWriting} onClick={onDuplicate} className={`${smallButtonClass} border-accent-green text-accent-green`}>
+                  Duplicate as custom
+                </button>
+              </div>
+            ) : (
+              <span className="ml-auto flex flex-wrap gap-1.5">
+                <button ref={renameRef} type="button" disabled={locked} onClick={onRename} className={smallButtonClass}>
+                  Rename
+                </button>
+                <button ref={duplicateRef} type="button" disabled={headerWriting} onClick={onDuplicate} className={smallButtonClass}>
+                  Duplicate
+                </button>
+                <button type="button" disabled={locked} onClick={onDelete} className={dangerButtonClass}>
+                  Delete
+                </button>
+              </span>
+            )}
           </>
         )}
       </div>
@@ -305,9 +318,9 @@ export function PresetEditor({
           title="Roles"
           hint="CLI, model and effort per role. Leave a field unset to use what applies."
         />
-        {definition && (
+        {definition && !readOnly && (
           <p data-testid="preset-editor-note" className="text-[10px] text-text-secondary leading-relaxed">
-            {readOnly ? `${readOnlyNote} ${duplicateNote}` : `${INHERIT_NOTE}${unknownRows.length === 0 ? ` ${SAVE_NOTE}` : ""}`}
+            {INHERIT_NOTE}{unknownRows.length === 0 ? ` ${SAVE_NOTE}` : ""}
           </p>
         )}
         <p data-testid="preset-usage-note" className="text-[10px] text-text-secondary leading-relaxed">
