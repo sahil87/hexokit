@@ -31,3 +31,4 @@
 {"action":"start","cli":"codex","effort":"low","event":"dispatch","kind":"fresh","model":"gpt-5.6-luna","run":"18739cc4","rung":"pane","stage":"ship","ts":"2026-12-05T20:55:09Z"}
 {"action":"end","cli":"codex","duration_s":6,"effort":"low","event":"dispatch","kind":"fresh","model":"gpt-5.6-luna","run":"18739cc4","rung":"pane","stage":"ship","state":"orphaned","ts":"2026-12-05T20:55:15Z"}
 {"action":"start","cli":"codex","effort":"low","event":"dispatch","kind":"restart","model":"gpt-5.6-luna","run":"68f80bbd","rung":"pane","stage":"ship","ts":"2026-12-05T20:56:01Z"}
+{"action":"end","cli":"codex","duration_s":71,"effort":"low","event":"dispatch","kind":"restart","model":"gpt-5.6-luna","run":"68f80bbd","rung":"pane","stage":"ship","state":"done","ts":"2026-12-05T20:57:12Z"}
