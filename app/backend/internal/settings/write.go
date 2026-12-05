@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"syscall"
 	"time"
 
 	"rk/internal/fsatomic"
@@ -48,25 +47,12 @@ func withWriteLock(write func(path string) error) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(configLockPath(path), os.O_CREATE|os.O_RDWR, 0600)
+	release, err := fsatomic.AcquireLock(configLockPath(path), writeLockWait, writeLockPoll)
 	if err != nil {
-		return fmt.Errorf("open settings lock: %w", err)
+		return fmt.Errorf("settings lock: %w", err)
 	}
-	defer f.Close()
-	deadline := time.Now().Add(writeLockWait)
-	for {
-		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-		if err == nil {
-			return write(path)
-		}
-		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EINTR) {
-			return fmt.Errorf("lock settings: %w", err)
-		}
-		if !time.Now().Before(deadline) {
-			return fmt.Errorf("settings lock is busy: %w", err)
-		}
-		time.Sleep(writeLockPoll)
-	}
+	defer release()
+	return write(path)
 }
 
 func saveAt(path string, s Settings) error {

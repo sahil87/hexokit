@@ -9,6 +9,12 @@ import (
 	"rk/internal/apphome"
 	"rk/internal/clientkind"
 	"rk/internal/fsatomic"
+	"rk/internal/updatecheck"
+)
+
+const (
+	stateLockWait = 2 * time.Second
+	stateLockPoll = 10 * time.Millisecond
 )
 
 type state struct {
@@ -92,23 +98,43 @@ func writeState(path string, s state) error {
 	return fsatomic.WriteFile(path, append(data, '\n'), 0600)
 }
 
+func lockState(path string) (func(), error) {
+	return fsatomic.AcquireLock(path+".lock", stateLockWait, stateLockPoll)
+}
+
 // Forget clears identity and history after the CLI saves an opt-out.
 func Forget() error {
 	path, err := apphome.TelemetryPath()
 	if err != nil {
 		return err
 	}
-	return forgetState(path, "")
+	return forgetState(path, "", "")
 }
 
-func forgetState(path, retiredVersion string) error {
+func forgetState(path, retiredVersion, runningVersion string) error {
+	release, err := lockState(path)
+	if errors.Is(err, os.ErrNotExist) && retiredVersion == "" {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer release()
+
+	temps, err := fsatomic.TempFiles(path)
+	if err != nil {
+		return err
+	}
+	for _, temp := range temps {
+		if err := os.Remove(temp); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
 	stored, err := readState(path)
 	if err != nil {
 		return err
 	}
-	if retiredVersion == "" {
-		retiredVersion = stored.RetiredVersion
-	}
+	retiredVersion = preferredRetirement(stored.RetiredVersion, retiredVersion, runningVersion)
 	if retiredVersion != "" {
 		if stored.retirementOnly() && stored.RetiredVersion == retiredVersion {
 			return nil
@@ -120,4 +146,19 @@ func forgetState(path, retiredVersion string) error {
 		return nil
 	}
 	return err
+}
+
+func preferredRetirement(stored, observed, runningVersion string) string {
+	switch {
+	case observed == "":
+		return stored
+	case stored == "" || observed == runningVersion:
+		return observed
+	case stored == runningVersion:
+		return stored
+	case updatecheck.AnyIncrease(stored, observed):
+		return observed
+	default:
+		return stored
+	}
 }

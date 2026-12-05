@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"rk/internal/apphome"
+	"rk/internal/fsatomic"
 	"rk/internal/settings"
 	"rk/internal/telemetry"
 )
@@ -103,6 +105,15 @@ func TestTelemetryCLIStatusReasons(t *testing.T) {
 func TestTelemetryCLIVerbsAndJSON(t *testing.T) {
 	path := isolateTelemetryCLI(t)
 	seedTelemetryCLI(t, path, "")
+	seedTelemetryCLI(t, path+".tmp-123-0", "")
+	seedTelemetryCLI(t, path+".tmp-456-100", "")
+	dir := filepath.Dir(path)
+	unrelated := []string{"telemetry.json.tmp-123-0.bak", "telemetry.json.tmp-123-01", "other.json.tmp-123-0"}
+	for _, name := range unrelated {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("keep"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	run := func(args ...string) string {
 		t.Helper()
 		cmd := newTelemetryCmd()
@@ -126,6 +137,32 @@ func TestTelemetryCLIVerbsAndJSON(t *testing.T) {
 	}
 	if out := run("disable"); !strings.Contains(out, "Telemetry disabled") || strings.Count(out, "\n") != 1 || settings.Load().TelemetryEnabled {
 		t.Fatalf("disable output or setting was wrong: %q", out)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		data, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(data, []byte(telemetryTestID)) {
+			t.Errorf("disable left the install ID in %s", entry.Name())
+		}
+	}
+	for _, name := range unrelated {
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil || string(data) != "keep" {
+			t.Errorf("disable changed %s: %q, %v", name, data, err)
+		}
+	}
+	if err := json.Unmarshal([]byte(run("status", "--json")), &report); err != nil {
+		t.Fatal(err)
+	}
+	if !report.OK || report.Result.Enabled || report.Result.Reason != "disabled in settings" ||
+		report.Result.InstallID != "" || report.Result.SentDay != "" || len(report.Result.SentClients) != 0 {
+		t.Fatalf("unexpected JSON status after disable: %+v", report)
 	}
 	if out := run("enable"); !strings.Contains(out, "Telemetry enabled") || strings.Count(out, "\n") != 1 || !settings.Load().TelemetryEnabled {
 		t.Fatalf("enable output or setting was wrong: %q", out)
@@ -171,6 +208,38 @@ func TestTelemetryCLIDisableKeepsRetirement(t *testing.T) {
 	}
 	if line, _, _ := strings.Cut(out.String(), "\n"); line != "off — the collector asked this version to stop" {
 		t.Fatalf("status after disable = %q", line)
+	}
+}
+
+func TestTelemetryCLIStatusReadsWhileDisableTimesOut(t *testing.T) {
+	path := isolateTelemetryCLI(t)
+	seedTelemetryCLI(t, path, "2.14.0")
+	release, err := fsatomic.AcquireLock(path+".lock", time.Second, 10*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(release)
+
+	cfg := telemetry.Config{Version: "v2.14.0"}
+	status, err := telemetry.ReadStatus(cfg, time.Now())
+	if err != nil || status.InstallID != telemetryTestID || status.Reason != "the collector asked this version to stop" {
+		t.Fatalf("status while writer holds the lock = %+v, %v", status, err)
+	}
+	var out bytes.Buffer
+	if err := setTelemetryEnabled(&out, false); !errors.Is(err, fsatomic.ErrLockTimeout) || out.Len() != 0 {
+		t.Fatalf("disable while writer holds the lock = %q, %v", &out, err)
+	}
+	if enabled, err := settings.LoadTelemetryPreference(); err != nil || enabled {
+		t.Fatalf("saved opt-out after lock timeout = %t, %v", enabled, err)
+	}
+	release()
+	if err := setTelemetryEnabled(&out, false); err != nil {
+		t.Fatal(err)
+	}
+	status, err = telemetry.ReadStatus(cfg, time.Now())
+	if err != nil || status.InstallID != "" || status.SentDay != "" || len(status.SentClients) != 0 ||
+		status.Reason != "the collector asked this version to stop" {
+		t.Fatalf("status after disable retry = %+v, %v", status, err)
 	}
 }
 

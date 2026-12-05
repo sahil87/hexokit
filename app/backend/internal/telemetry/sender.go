@@ -10,11 +10,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"sync"
 	"time"
 
 	"rk/internal/apphome"
 	"rk/internal/clientkind"
+	"rk/internal/fsatomic"
 )
 
 const (
@@ -29,16 +29,18 @@ type Sender struct {
 	recorder *Recorder
 	client   *http.Client
 
-	// The immediate Settings opt-out shares this mutex with the sender loop's
-	// filesystem operations and access to the last observed retirement.
-	stateMu sync.Mutex
+	sendAt          time.Time
+	sendDay         string
+	retry           retryTrigger
+	cleanupPending  bool
+	retiredVersion  string
+	pendingResponse *collectorResponse
+}
 
-	sendAt            time.Time
-	sendDay           string
-	retry             retryTrigger
-	cleanupPending    bool
-	retiredVersion    string
-	retirementPending bool
+type collectorResponse struct {
+	day  string
+	ping payload
+	code int
 }
 
 type retryTrigger struct {
@@ -70,7 +72,7 @@ func (s *Sender) OptOut() error {
 	if err != nil {
 		return err
 	}
-	return s.forgetState(path)
+	return forgetState(path, "", s.cfg.releaseVersion())
 }
 
 // Run processes connections, UTC rollover and retries in one sender goroutine.
@@ -78,10 +80,12 @@ func (s *Sender) Run(ctx context.Context) {
 	ticker := time.NewTicker(tickPeriod)
 	defer ticker.Stop()
 	for ctx.Err() == nil {
-		s.step(ctx, time.Now())
+		now := time.Now()
+		s.step(ctx, now)
 		var timer *time.Timer
 		var due <-chan time.Time
-		if !s.sendAt.IsZero() {
+		// A reservation blocked by the lock waits for the next natural trigger.
+		if s.sendAt.After(now) {
 			timer = time.NewTimer(time.Until(s.sendAt))
 			due = timer.C
 		}
@@ -104,9 +108,9 @@ func (s *Sender) step(ctx context.Context, now time.Time) {
 		s.sendAt = time.Time{}
 		return
 	}
-	retirementErr := s.persistRetirement(path)
-	if retirementErr != nil {
-		slog.Debug("telemetry: record collector retirement", "error", retirementErr)
+	responseErr := s.persistResponse(path)
+	if responseErr != nil {
+		slog.Debug("telemetry: record collector response", "error", responseErr)
 	}
 	today, err := s.recorder.snapshot(now)
 	s.cleanUp(path)
@@ -115,7 +119,7 @@ func (s *Sender) step(ctx context.Context, now time.Time) {
 		s.sendAt = time.Time{}
 		return
 	}
-	if !today.enabled || s.cleanupPending || retirementErr != nil ||
+	if !today.enabled || s.cleanupPending || responseErr != nil ||
 		s.cfg.offReason(true, now, s.retiredVersion) != "" ||
 		len(today.clients) == 0 || s.retry.waiting(today, now) {
 		s.sendAt = time.Time{}
@@ -136,13 +140,18 @@ func (s *Sender) step(ctx context.Context, now time.Time) {
 	if now.Before(s.sendAt) {
 		return
 	}
-	s.sendAt = time.Time{}
 	err = s.attempt(ctx, now, path, today)
+	lockTimedOut := errors.Is(err, fsatomic.ErrLockTimeout)
+	if !lockTimedOut || s.pendingResponse != nil {
+		s.sendAt = time.Time{}
+	}
 	if s.cleanUp(path) {
 		return
 	}
 	if err != nil {
-		s.retry = retryTrigger{today.day, today.connections, now.Add(retryPeriod)}
+		if s.pendingResponse == nil && !lockTimedOut {
+			s.retry = retryTrigger{today.day, today.connections, now.Add(retryPeriod)}
+		}
 		slog.Debug("telemetry: delivery failed", "error", err)
 	}
 }
@@ -160,18 +169,12 @@ func (s *Sender) cleanUp(path string) bool {
 	}
 	s.sendAt = time.Time{}
 	s.retry = retryTrigger{}
-	if err := s.forgetState(path); err != nil {
+	if err := forgetState(path, s.retiredVersion, s.cfg.releaseVersion()); err != nil {
 		slog.Debug("telemetry: forget install state", "error", err)
 	} else {
 		s.cleanupPending = false
 	}
 	return true
-}
-
-func (s *Sender) forgetState(path string) error {
-	s.stateMu.Lock()
-	defer s.stateMu.Unlock()
-	return forgetState(path, s.retiredVersion)
 }
 
 func (s *Sender) eligibleClients(now time.Time, today observation, stored state) []clientkind.Kind {
@@ -209,48 +212,41 @@ func (s *Sender) attempt(ctx context.Context, now time.Time, path string, today 
 		return err
 	}
 	code, err := s.post(ctx, ping)
-	if code == http.StatusGone {
-		s.stateMu.Lock()
-		s.retiredVersion = ping.Version
-		s.stateMu.Unlock()
-		s.retirementPending = true
-		err = s.persistRetirement(path)
-	}
-	if err != nil || code == http.StatusGone {
+	if err != nil {
 		_, preferenceErr := s.recorder.canSend()
 		return errors.Join(err, preferenceErr)
 	}
+	if code == http.StatusGone {
+		s.retiredVersion = ping.Version
+	}
 	s.retry = retryTrigger{}
-	return s.acknowledge(path, today.day, ping, code)
+	s.pendingResponse = &collectorResponse{day: today.day, ping: ping, code: code}
+	return s.persistResponse(path)
 }
 
-func (s *Sender) persistRetirement(path string) error {
-	if !s.retirementPending {
+func (s *Sender) persistResponse(path string) error {
+	if s.pendingResponse == nil {
 		return nil
 	}
-	s.stateMu.Lock()
-	defer s.stateMu.Unlock()
-	current, err := readState(path)
-	if err != nil {
-		return err
+	if err := s.writeResponse(path, *s.pendingResponse); err != nil {
+		_, preferenceErr := s.recorder.canSend()
+		return errors.Join(err, preferenceErr)
 	}
-	// If the CLI erased the reservation while the request was in flight,
-	// persist the retirement without restoring the deleted identity.
-	if current.RetiredVersion != s.retiredVersion {
-		current.RetiredVersion = s.retiredVersion
-		if err := writeState(path, current); err != nil {
-			return err
-		}
-	}
-	s.retirementPending = false
+	s.pendingResponse = nil
 	return nil
 }
 
 // reserve persists the identity and counts the attempt before making the POST.
 // A daemon crash or a retryable response still consumes one slot that day.
 func (s *Sender) reserve(now time.Time, path string, today observation) (payload, error) {
-	s.stateMu.Lock()
-	defer s.stateMu.Unlock()
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return payload{}, err
+	}
+	release, err := lockState(path)
+	if err != nil {
+		return payload{}, err
+	}
+	defer release()
 	if enabled, err := s.recorder.canSend(); err != nil || !enabled {
 		return payload{}, err
 	}
@@ -261,9 +257,6 @@ func (s *Sender) reserve(now time.Time, path string, today observation) (payload
 	clients := s.eligibleClients(now, today, current)
 	if len(clients) == 0 {
 		return payload{}, nil
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return payload{}, err
 	}
 	if current.InstallID == "" {
 		current.Schema = schemaVersion
@@ -311,23 +304,43 @@ func (s *Sender) post(ctx context.Context, ping payload) (int, error) {
 	}
 }
 
-func (s *Sender) acknowledge(path, day string, ping payload, code int) error {
-	s.stateMu.Lock()
-	defer s.stateMu.Unlock()
-	if enabled, err := s.recorder.canSend(); err != nil || !enabled {
+func (s *Sender) writeResponse(path string, response collectorResponse) error {
+	release, err := lockState(path)
+	if err != nil {
 		return err
+	}
+	defer release()
+
+	// A preference read failure blocks future sends, while a response for
+	// the current reservation can still be recorded.
+	enabled, preferenceErr := s.recorder.canSend()
+	if response.code != http.StatusGone && preferenceErr == nil && !enabled {
+		return nil
 	}
 	current, err := readState(path)
-	if err != nil || current.InstallID != ping.InstallID || current.AttemptDay != day {
+	if err != nil {
 		return err
 	}
-	current.Acknowledged = mergeKinds(current.Acknowledged, ping.Clients)
-	if code == http.StatusNoContent {
-		if current.SentDay != day {
+	if response.code == http.StatusGone {
+		// A concurrent opt-out may have erased the reservation. Persist the
+		// retirement from the response without restoring the deleted ID.
+		retired := preferredRetirement(current.RetiredVersion, response.ping.Version, s.cfg.releaseVersion())
+		if current.RetiredVersion == retired {
+			return nil
+		}
+		current.RetiredVersion = retired
+		return writeState(path, current)
+	}
+	if current.InstallID != response.ping.InstallID || current.AttemptDay != response.day {
+		return nil
+	}
+	current.Acknowledged = mergeKinds(current.Acknowledged, response.ping.Clients)
+	if response.code == http.StatusNoContent {
+		if current.SentDay != response.day {
 			current.SentClients = nil
 		}
-		current.SentDay = day
-		current.SentClients = mergeKinds(current.SentClients, ping.Clients)
+		current.SentDay = response.day
+		current.SentClients = mergeKinds(current.SentClients, response.ping.Clients)
 	}
 	return writeState(path, current)
 }

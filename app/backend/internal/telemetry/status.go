@@ -10,6 +10,7 @@ import (
 
 	"rk/internal/apphome"
 	"rk/internal/clientkind"
+	"rk/internal/fsatomic"
 	"rk/internal/settings"
 )
 
@@ -65,7 +66,7 @@ type Status struct {
 	SentClients []clientkind.Kind `json:"sent_clients"`
 }
 
-// ReadStatus reads local state without creating an identity or starting a sender.
+// ReadStatus reads the atomically written state without taking the writer lock.
 func ReadStatus(cfg Config, now time.Time) (Status, error) {
 	path, err := apphome.TelemetryPath()
 	if err != nil {
@@ -79,9 +80,17 @@ func ReadStatus(cfg Config, now time.Time) (Status, error) {
 	reason := "settings could not be read"
 	if preferenceErr == nil {
 		reason = cfg.offReason(enabled, now, stored.RetiredVersion)
-		if _, err := os.Lstat(path); err == nil {
+		_, statErr := os.Lstat(path)
+		cleanupNeeded := !enabled && statErr == nil && !stored.retirementOnly()
+		if !enabled && !cleanupNeeded {
+			temps, err := fsatomic.TempFiles(path)
+			if err != nil {
+				return Status{}, err
+			}
+			cleanupNeeded = len(temps) > 0
+		}
+		if cleanupNeeded || (statErr == nil && reason == "") {
 			unwritable := unix.Access(filepath.Dir(path), unix.W_OK|unix.X_OK) != nil
-			cleanupNeeded := !enabled && !stored.retirementOnly()
 			switch {
 			case cleanupNeeded && unwritable:
 				reason = "disabled in settings and local telemetry state could not be removed"

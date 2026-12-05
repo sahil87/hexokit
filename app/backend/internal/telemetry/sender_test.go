@@ -555,6 +555,30 @@ func TestTelemetryObservedOptOutRetriesFailedDelete(t *testing.T) {
 	}
 }
 
+func TestTelemetryObservedOptOutRetriesFailedTempCleanup(t *testing.T) {
+	path := isolateTelemetry(t)
+	temp := path + ".tmp-123-0"
+	if err := os.WriteFile(temp, []byte(newInstallID()), 0600); err != nil {
+		t.Fatal(err)
+	}
+	release := holdStateLock(t, path)
+	release()
+	restore := makeStateDirReadOnly(t, path)
+	setEnabled(t, false)
+	s := senderAt("")
+	s.step(context.Background(), testNow)
+	status, err := ReadStatus(s.cfg, testNow)
+	if err != nil || status.Enabled || status.Reason != "disabled in settings and local telemetry state could not be removed" {
+		t.Fatalf("status after failed temp cleanup = %+v, %v", status, err)
+	}
+
+	restore()
+	s.step(context.Background(), testNow.Add(tickPeriod))
+	if _, err := os.Stat(temp); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("next trigger left a telemetry temp file: %v", err)
+	}
+}
+
 func TestTelemetryDoesNotSendWhenReservationCannotBeWritten(t *testing.T) {
 	path := isolateTelemetry(t)
 	url, calls := testCollector(t, http.StatusNoContent)
@@ -675,6 +699,40 @@ func TestTelemetryObservesHandEditedOptOutDuringAcknowledgement(t *testing.T) {
 	}
 }
 
+func TestTelemetryRecordsAcknowledgementDespiteSettingsReadError(t *testing.T) {
+	for _, code := range []int{http.StatusNoContent, http.StatusBadRequest} {
+		t.Run(http.StatusText(code), func(t *testing.T) {
+			path := isolateTelemetry(t)
+			s, resume := pauseDelivery(t, code, testNow)
+			cfg := filepath.Join(os.Getenv(settings.ConfigDirEnv), "config.yaml")
+			if err := os.Mkdir(cfg, 0700); err != nil {
+				t.Fatal(err)
+			}
+			first := resume()
+			stored := mustReadState(t, path)
+			if stored.InstallID != first.InstallID || stored.SentCount != 1 || !reflect.DeepEqual(stored.Acknowledged, first.Clients) {
+				t.Fatalf("state after HTTP %d = %+v", code, stored)
+			}
+			if code == http.StatusNoContent {
+				if stored.SentDay != testNow.Format(time.DateOnly) || !reflect.DeepEqual(stored.SentClients, first.Clients) {
+					t.Fatalf("confirmed history after 204 = %+v", stored)
+				}
+			} else if stored.SentDay != "" || len(stored.SentClients) != 0 {
+				t.Fatalf("rejected payload appeared in confirmed history: %+v", stored)
+			}
+			if err := os.Remove(cfg); err != nil {
+				t.Fatal(err)
+			}
+			url, calls := testCollector(t, http.StatusNoContent)
+			s.cfg.URL = url
+			next := testNow.Add(2 * debounce)
+			s.recorder.connect(next, chrome)
+			s.sendAtTestTime(next)
+			requireNoPing(t, calls)
+		})
+	}
+}
+
 func TestTelemetryRetirementSurvivesSettingsContentionAndReadFailure(t *testing.T) {
 	for _, scenario := range []string{"write lock held", "unreadable settings"} {
 		t.Run(scenario, func(t *testing.T) {
@@ -776,6 +834,163 @@ func TestTelemetryRetirementSurvivesOptOut(t *testing.T) {
 				t.Fatalf("state after restart = %+v", got)
 			}
 		})
+	}
+}
+
+func holdStateLock(t *testing.T, path string) func() {
+	t.Helper()
+	release, err := lockState(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(release)
+	return release
+}
+
+func TestTelemetryCLIDisableWaitsForRetirementWrite(t *testing.T) {
+	for _, previous := range []string{"", "2.13.0"} {
+		t.Run("previous retirement "+previous, func(t *testing.T) {
+			path := isolateTelemetry(t)
+			url, calls := testCollector(t, http.StatusGone)
+			s := senderAt(url)
+			release := holdStateLock(t, path)
+			stored := state{Schema: schemaVersion, InstallID: newInstallID(), SentDay: testNow.Format(time.DateOnly),
+				SentClients: []clientkind.Kind{chrome}, SentCount: 1, RetiredVersion: previous}
+			if err := writeState(path, stored); err != nil {
+				t.Fatal(err)
+			}
+			code, err := s.post(context.Background(), s.cfg.payload(stored.InstallID, stored.SentClients))
+			if err != nil || code != http.StatusGone {
+				t.Fatalf("collector response = %d, %v", code, err)
+			}
+			retired := takePing(t, calls).Version
+
+			setEnabled(t, false)
+			done := make(chan error, 1)
+			go func() { done <- Forget() }()
+			select {
+			case err := <-done:
+				t.Fatalf("CLI finished before the daemon released the lock: %v", err)
+			case <-time.After(5 * stateLockPoll):
+			}
+			stored.RetiredVersion = retired
+			if err := writeState(path, stored); err != nil {
+				t.Fatal(err)
+			}
+			release()
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Fatal(err)
+				}
+			case <-time.After(stateLockWait):
+				t.Fatal("CLI did not finish after the daemon released the lock")
+			}
+			assertRetiredOnly(t, path, retired)
+
+			setEnabled(t, true)
+			restarted := senderAt(url)
+			restarted.recorder.connect(testNow, safari)
+			restarted.sendAtTestTime(testNow)
+			requireNoPing(t, calls)
+		})
+	}
+}
+
+func TestTelemetryOptOutKeepsPreferredRetirement(t *testing.T) {
+	for _, tc := range []struct{ name, stored, observed, running, want string }{
+		{"higher minor", "2.9.0", "2.10.0", "2.11.0", "2.10.0"},
+		{"higher patch", "2.14.12", "2.14.9", "2.15.0", "2.14.12"},
+		{"running observed", "2.15.0", "2.14.0", "2.14.0", "2.14.0"},
+		{"running stored", "2.14.0", "2.15.0", "2.14.0", "2.14.0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := isolateTelemetry(t)
+			if err := writeState(path, state{Schema: schemaVersion, InstallID: newInstallID(), RetiredVersion: tc.stored}); err != nil {
+				t.Fatal(err)
+			}
+			if err := forgetState(path, tc.observed, tc.running); err != nil {
+				t.Fatal(err)
+			}
+			assertRetiredOnly(t, path, tc.want)
+		})
+	}
+}
+
+func TestTelemetryReservationRetriesAfterLockTimeout(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		releaseAt time.Time
+	}{
+		{"same day", testNow.Add(2 * debounce)},
+		{"before UTC rollover", time.Date(2026, 12, 6, 23, 59, 20, 0, time.UTC)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := isolateTelemetry(t)
+			url, calls := testCollector(t, http.StatusNoContent)
+			s := senderAt(url)
+			start := tc.releaseAt.Add(-debounce - stateLockWait)
+			s.recorder.connect(start, chrome)
+			release := holdStateLock(t, path)
+			s.sendAtTestTime(start)
+			requireNoPing(t, calls)
+			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("timed-out reservation changed state: %v", err)
+			}
+			release()
+			connectAt := tc.releaseAt.Add(time.Second)
+			s.recorder.connect(connectAt, safari)
+			s.step(context.Background(), connectAt)
+			if sent := takePing(t, calls); !reflect.DeepEqual(sent.Clients, []clientkind.Kind{chrome, safari}) {
+				t.Fatalf("first trigger after lock release sent %+v", sent)
+			}
+			if got := mustReadState(t, path); got.SentCount != 1 || got.SentDay != start.Format(time.DateOnly) {
+				t.Fatalf("first trigger after lock release recorded %+v", got)
+			}
+		})
+	}
+}
+
+func TestTelemetryRetainsCollectorResponseAfterLockTimeout(t *testing.T) {
+	for _, code := range []int{http.StatusNoContent, http.StatusGone} {
+		t.Run(http.StatusText(code), func(t *testing.T) {
+			path := isolateTelemetry(t)
+			s, resume := pauseDelivery(t, code, testNow)
+			release := holdStateLock(t, path)
+			first := resume()
+			if s.pendingResponse == nil || s.pendingResponse.code != code {
+				t.Fatalf("response after lock timeout = %+v", s.pendingResponse)
+			}
+			if stored := mustReadState(t, path); stored.InstallID != first.InstallID ||
+				stored.SentDay != "" || stored.RetiredVersion != "" {
+				t.Fatalf("state changed while lock was held: %+v", stored)
+			}
+			release()
+			url, calls := testCollector(t, http.StatusNoContent)
+			s.cfg.URL = url
+			s.sendAtTestTime(testNow.Add(2 * debounce))
+			requireNoPing(t, calls)
+			stored := mustReadState(t, path)
+			if code == http.StatusGone && stored.RetiredVersion != first.Version {
+				t.Fatalf("retirement after next trigger = %+v", stored)
+			}
+			if code == http.StatusNoContent && (stored.SentDay != testNow.Format(time.DateOnly) ||
+				!reflect.DeepEqual(stored.SentClients, first.Clients)) {
+				t.Fatalf("acknowledgement after next trigger = %+v", stored)
+			}
+		})
+	}
+}
+
+func assertRetiredOnly(t *testing.T, path, version string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertKeys(t, data, []string{"retired_version"})
+	if got := mustReadState(t, path).RetiredVersion; got != version {
+		t.Fatalf("stored retirement = %q, want %q", got, version)
 	}
 }
 
