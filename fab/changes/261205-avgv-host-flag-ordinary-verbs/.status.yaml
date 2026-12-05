@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-05T21:18:19Z", driver: fab-new, iterations: 1, completed_at: "2026-12-05T21:23:06Z", first_started_at: "2026-12-05T21:18:19Z", active_s: 230}
     apply: {started_at: "2026-12-05T22:05:27Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-05T22:15:51Z", first_started_at: "2026-12-05T21:23:06Z", active_s: 2203}
     review: {started_at: "2026-12-05T22:15:51Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-05T22:31:35Z", first_started_at: "2026-12-05T21:49:25Z", active_s: 1906}
-    hydrate: {started_at: "2026-12-05T22:31:35Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-05T22:31:35Z"}
+    hydrate: {started_at: "2026-12-05T22:31:35Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T22:36:49Z", first_started_at: "2026-12-05T22:31:35Z", active_s: 314}
+    ship: {started_at: "2026-12-05T22:36:49Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-05T22:36:49Z"}
 prs: []
 base_branch: 261205-f90x-rk-mcp-client
 change_type_source: explicit
 true_impact:
-    added: 1998
-    deleted: 40
-    net: 1958
+    added: 2225
+    deleted: 47
+    net: 2178
     excluding:
-        added: 1280
-        deleted: 31
-        net: 1249
+        added: 1431
+        deleted: 36
+        net: 1395
     tests:
-        added: 674
-        deleted: 16
-        net: 658
-    computed_at: "2026-12-05T22:15:51Z"
-    computed_at_stage: apply
+        added: 819
+        deleted: 18
+        net: 801
+    computed_at: "2026-12-05T22:36:49Z"
+    computed_at_stage: hydrate
+summary: Dispatch allowlisted rk verbs over the root --host flag with local validation and a marker scoped to the MCP tool process
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-05T22:31:35Z
+last_updated: 2026-12-05T22:36:49Z
