@@ -56,7 +56,7 @@ const CLIS: CliDef[] = [
       session: { model: "opus", effort: "high" },
       worker: { model: "sonnet", effort: "high" },
       review: { model: "opus", effort: "high" },
-      quick: { model: "sonnet", effort: "medium" },
+      fast: { model: "sonnet", effort: "medium" },
     },
   },
   {
@@ -66,7 +66,7 @@ const CLIS: CliDef[] = [
       session: { model: "gpt-6-astra", effort: "high" },
       worker: { model: "gpt-6-astra", effort: "high" },
       review: { model: "gpt-5.6-sol", effort: "xhigh" },
-      quick: { model: "gpt-5.6-luna", effort: "low" },
+      fast: { model: "gpt-5.6-luna", effort: "low" },
     },
   },
   {
@@ -76,7 +76,7 @@ const CLIS: CliDef[] = [
       session: { model: "gemini-3.1-pro-high" },
       worker: { model: "gemini-3.1-pro-high" },
       review: { model: "gemini-3.1-pro-high" },
-      quick: { model: "gemini-3.6-flash-low" },
+      fast: { model: "gemini-3.6-flash-low" },
     },
   },
   {
@@ -86,12 +86,12 @@ const CLIS: CliDef[] = [
       session: { model: "kimi-3.1-pro" },
       worker: { model: "kimi-3.1-pro" },
       review: { model: "kimi-3.1-pro" },
-      quick: { model: "kimi-3.1-pro" },
+      fast: { model: "kimi-3.1-pro" },
     },
   },
 ];
 
-const SHIPPED_ROLES = ["session", "worker", "review", "quick"];
+const SHIPPED_ROLES = ["session", "worker", "review", "fast"];
 
 /** Shipped presets in gig's order; read-only. */
 const SHIPPED: Array<[string, StubGigPreset]> = [

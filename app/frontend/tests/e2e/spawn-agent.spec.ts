@@ -25,7 +25,7 @@ import { mockStateSocket } from "./_state-socket-mock";
 // stubbed. The riff-endpoint mocks use TRAILING `*` globs because the
 // client's withServer appends `?server=` — a no-star glob would silently
 // fall through and hit live tmux. GIG_ROLES mirrors the roles
-// `gig role ls` ships (`session, worker, review, quick`); the presets mock
+// `gig role ls` ships (`session, worker, review, fast`); the presets mock
 // returns these as `roles` unless a test overrides them.
 // gotoTerminal(page) navigates to `/default/1` and waits for the "main"
 // window to render (the state-socket payload landed). openViaPalette opens
@@ -61,7 +61,7 @@ function sessionsPayload() {
 }
 
 // The roles gig ships, in `gig role ls` order.
-const GIG_ROLES = ["session", "worker", "review", "quick"];
+const GIG_ROLES = ["session", "worker", "review", "fast"];
 
 type RiffMock = {
   // When set, POST /api/riff fulfills with this status + body.

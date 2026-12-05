@@ -30,9 +30,9 @@ const (
 	// coordinates other agents. gig resolves it on the session's CLI with a
 	// lighter model.
 	RoleOrchestrator = "orchestrator"
-	// RoleQuick is the role of unattended and small runs (the operator's
+	// RoleFast is the role of unattended and small runs (the operator's
 	// headless runs, the tutorial tour agent).
-	RoleQuick = "quick"
+	RoleFast = "fast"
 	// GigHookName and GigHookArgv are the context hook `rk agent setup`
 	// registers: gig runs it in a pane to learn that pane's preset.
 	GigHookName = "hexokit"

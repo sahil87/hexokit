@@ -16,7 +16,7 @@ const getRiffPresets = client.getRiffPresets as unknown as ReturnType<typeof vi.
 const spawnRiff = client.spawnRiff as unknown as ReturnType<typeof vi.fn>;
 
 // The role names `gig role ls` lists, shipped roles first.
-const GIG_ROLES = ["session", "worker", "review", "quick"];
+const GIG_ROLES = ["session", "worker", "review", "fast"];
 
 // The dialog takes an explicit `server` prop (no SessionContext read since gsmu),
 // so tests supply the target server directly — this is also what enables the

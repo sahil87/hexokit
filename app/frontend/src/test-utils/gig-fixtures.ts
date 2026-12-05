@@ -20,7 +20,7 @@ export const GIG_ROLES: GigRole[] = [
   { name: "session", source: "shipped", by: [], about: "who you talk to" },
   { name: "worker", source: "shipped", by: [], about: "who does the work" },
   { name: "review", source: "shipped", by: [], about: "who checks the work" },
-  { name: "quick", source: "shipped", by: [], about: "who does the small stuff" },
+  { name: "fast", source: "shipped", by: [], about: "who does the small stuff" },
   { name: "triage", source: "registered", by: ["hexokit"], about: "sorts incoming work" },
 ];
 
@@ -90,7 +90,7 @@ const APPLIES = {
   session: { cli: "claude", model: "claude-opus-5-5", effort: "high" },
   worker: { cli: "claude", model: "claude-sonnet-5-5", effort: "high" },
   review: { cli: "claude", model: "claude-opus-5-5", effort: "high" },
-  quick: { cli: "claude", model: "claude-sonnet-5-5", effort: "medium" },
+  fast: { cli: "claude", model: "claude-sonnet-5-5", effort: "medium" },
   triage: { cli: "claude", model: "claude-sonnet-5-5", effort: "high" },
 };
 

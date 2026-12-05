@@ -147,7 +147,7 @@ test.describe("Settings dialog — Agents tab", () => {
     await expect(page.getByText("~/.config/gig/ · machine-wide")).toBeVisible();
     await expect(page.getByRole("heading", { level: 3 })).toHaveText(["Use a preset", "Presets", "Dispatch"]);
     await expect(editor(page).getByTestId(/^role-row-/)).toHaveCount(4);
-    for (const role of ["session", "worker", "review", "quick"]) {
+    for (const role of ["session", "worker", "review", "fast"]) {
       await expect(editor(page).getByTestId(`role-row-${role}`)).toBeVisible();
     }
     await expect(page.getByTestId("leftover-settings")).toHaveCount(0);

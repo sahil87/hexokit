@@ -23,7 +23,7 @@ import (
 // fire does.
 
 // launcherRole is the gig role the run resolves its headless launcher from.
-const launcherRole = riff.RoleQuick
+const launcherRole = riff.RoleFast
 
 // wrapperVerb is the hidden `rk operator run-exec` argv that runs inside the
 // window.

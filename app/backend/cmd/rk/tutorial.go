@@ -70,7 +70,7 @@ tmux session, running an agent that walks you through run-kit chapter by chapter
 
 The agent launcher is resolved for the --role gig role via 'gig who <role>
 --json'; when gig is absent or resolution fails, the plain default launcher
-(claude --dangerously-skip-permissions) is used. The default quick role keeps
+(claude --dangerously-skip-permissions) is used. The default fast role keeps
 the tour's short narration beats snappy. Once the agent has booted, the
 kickoff prompt is typed into it and submitted; if that delivery cannot be
 verified (an unusually slow boot, a first-run dialog), the command says
@@ -85,7 +85,7 @@ Prerequisites:
     run-kit dashboard, create a session/window, and run this inside it.
 
 Examples:
-  run-kit tutorial               # open (or return to) the tour on the quick role
+  run-kit tutorial               # open (or return to) the tour on the fast role
   run-kit tutorial --role worker # run the tour on another gig role
 
 Exit codes:
@@ -97,7 +97,7 @@ Exit codes:
 }
 
 func init() {
-	tutorialCmd.Flags().StringVar(&tutorialRoleFlag, "role", riff.RoleQuick, "gig role the tour agent's launcher resolves from")
+	tutorialCmd.Flags().StringVar(&tutorialRoleFlag, "role", riff.RoleFast, "gig role the tour agent's launcher resolves from")
 }
 
 // tutorial*Fn are package-level seams so runTutorial can be tested without a

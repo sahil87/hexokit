@@ -86,7 +86,7 @@ func stubTutorialSeams(t *testing.T, listOutput string) *tutorialStub {
 	tutorialResolveLauncherFn = func(_ context.Context, rr, tr string) string {
 		s.repoRoot = rr
 		s.tier = tr
-		return "gig start quick --"
+		return "gig start fast --"
 	}
 	tutorialDeliverFn = func(_ context.Context, _ *inject.Engine, _ inject.Tmux, server, paneID, text string, _ inject.ReadyOpts) (inject.Readiness, error) {
 		s.deliverCalls = append(s.deliverCalls, tutorialDelivery{server: server, paneID: paneID, text: text})
@@ -149,26 +149,26 @@ func TestTutorialOutsideTmuxErrors(t *testing.T) {
 	}
 }
 
-// The --role flag's declared default is "quick"; the fab-era --tier flag is gone.
+// The --role flag's declared default is "fast"; the fab-era --tier flag is gone.
 func TestTutorialRoleFlagDefault(t *testing.T) {
 	f := tutorialCmd.Flags().Lookup("role")
 	if f == nil {
 		t.Fatal("tutorialCmd has no --role flag")
 	}
-	if f.DefValue != "quick" {
-		t.Errorf("--role default = %q, want %q", f.DefValue, "quick")
+	if f.DefValue != "fast" {
+		t.Errorf("--role default = %q, want %q", f.DefValue, "fast")
 	}
 	if tutorialCmd.Flags().Lookup("tier") != nil {
 		t.Error("tutorialCmd still has the --tier flag")
 	}
 }
 
-// The --role value reaches launcher resolution verbatim — default "quick" when
+// The --role value reaches launcher resolution verbatim — default "fast" when
 // the flag is omitted, the override when set.
 func TestTutorialRolePlumbing(t *testing.T) {
 	resetTutorialRole(t)
 	for _, tc := range []struct{ name, flagValue, want string }{
-		{"default quick", "quick", "quick"},
+		{"default fast", "fast", "fast"},
 		{"override", "review", "review"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -287,7 +287,7 @@ func TestTutorialSelectsExistingWindow(t *testing.T) {
 // caller's server. No degrade note is printed on the happy path.
 func TestTutorialOpensNewWindowAndDeliversKickoff(t *testing.T) {
 	resetTutorialRole(t)
-	_ = tutorialCmd.Flags().Set("role", "quick")
+	_ = tutorialCmd.Flags().Set("role", "fast")
 	s := stubTutorialSeams(t, "@3\tother\n")
 	cmd, outBuf, errBuf := tutorialTestCmd()
 	if err := runTutorial(cmd); err != nil {
@@ -309,7 +309,7 @@ func TestTutorialOpensNewWindowAndDeliversKickoff(t *testing.T) {
 	}
 	wantNewWindow := []string{
 		"new-window", "-P", "-F", "#{pane_id}", "-c", cwd, "-n", "tutorial",
-		`${SHELL:-/bin/sh} -i -c 'gig start quick --` + "\nexit'; exec \"${SHELL:-/bin/sh}\"",
+		`${SHELL:-/bin/sh} -i -c 'gig start fast --` + "\nexit'; exec \"${SHELL:-/bin/sh}\"",
 	}
 	if strings.Join(newWindow, " ") != strings.Join(wantNewWindow, " ") {
 		t.Errorf("new-window argv =\n  %v\nwant\n  %v", newWindow, wantNewWindow)
@@ -327,7 +327,7 @@ func TestTutorialOpensNewWindowAndDeliversKickoff(t *testing.T) {
 	}
 
 	out := outBuf.String()
-	if !strings.Contains(out, "tutorial") || !strings.Contains(out, "quick") {
+	if !strings.Contains(out, "tutorial") || !strings.Contains(out, "fast") {
 		t.Errorf("stdout = %q, want a launch report naming the window and role", out)
 	}
 	if errBuf.Len() != 0 {

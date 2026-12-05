@@ -22,7 +22,7 @@ const (
 		`{"name":"session","source":"shipped","by":[],"about":"who you talk to"},` +
 		`{"name":"worker","source":"shipped","by":[],"about":"who does the work"},` +
 		`{"name":"review","source":"shipped","by":[],"about":"who checks the work"},` +
-		`{"name":"quick","source":"shipped","by":[],"about":"who does the small stuff"},` +
+		`{"name":"fast","source":"shipped","by":[],"about":"who does the small stuff"},` +
 		`{"name":"triage","source":"registered","by":["hexokit"],"about":"sorts incoming work"}]}`
 	clisJSON = `{"schema":1,"result":[` +
 		`{"name":"claude","source":"shipped","can":{"run":true,"effort":["low","medium","high"],"resume":true,"native":true}},` +
@@ -30,8 +30,8 @@ const (
 	showMineJSON = `{"schema":1,"result":{"name":"mine","source":"user","default":true,"editable":true,"description":"My preset",` +
 		`"extends":"claude","roles":{"review":{"cli":"claude","effort":"high"}},` +
 		`"applies":{"session":{"cli":"claude","model":"opus","effort":"high"},"worker":{"cli":"claude","model":"sonnet","effort":"high"},` +
-		`"review":{"cli":"claude","model":"opus","effort":"high"},"quick":{"cli":"kimi","model":"k2","effort":""}},` +
-		`"options":{"session":{"efforts":["high"]},"worker":{"efforts":["high"]},"review":{"efforts":["high","ultra"]},"quick":{"efforts":null}}},` +
+		`"review":{"cli":"claude","model":"opus","effort":"high"},"fast":{"cli":"kimi","model":"k2","effort":""}},` +
+		`"options":{"session":{"efforts":["high"]},"worker":{"efforts":["high"]},"review":{"efforts":["high","ultra"]},"fast":{"efforts":null}}},` +
 		`"warnings":["triage: unknown CLI ghost"]}`
 	modelsJSON = `{"schema":1,"result":[{"cli":"claude","discovery":"cli","from":"discovered","fetched_at":"2026-12-02T10:00:00Z",` +
 		`"models":[{"id":"opus","label":"Opus","efforts":["low","high"],"default":true,"source":"discovered"}]}],"warnings":["codex: discovery timed out"]}`
@@ -155,7 +155,7 @@ func TestShow_returnsGigDefinitionInOneCall(t *testing.T) {
 		t.Errorf("roles = %+v, applies = %+v", def.Roles, def.Applies)
 	}
 	if len(def.Options) != 4 || !reflect.DeepEqual(def.Options["review"].Efforts, []string{"high", "ultra"}) ||
-		!reflect.DeepEqual(def.Options["quick"].Efforts, []string{}) {
+		!reflect.DeepEqual(def.Options["fast"].Efforts, []string{}) {
 		t.Errorf("options = %+v", def.Options)
 	}
 	if _, ok := def.Applies["triage"]; ok {

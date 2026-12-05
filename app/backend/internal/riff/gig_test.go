@@ -157,7 +157,7 @@ func TestResolveAgent_CLIArgument(t *testing.T) {
 
 func TestResolveLauncherUsesGigStart(t *testing.T) {
 	withGig(t, testutil.GigStub{})
-	if got, want := ResolveLauncher(context.Background(), t.TempDir(), "quick", ""), "gig start quick --"; got != want {
+	if got, want := ResolveLauncher(context.Background(), t.TempDir(), "fast", ""), "gig start fast --"; got != want {
 		t.Errorf("ResolveLauncher = %q, want %q", got, want)
 	}
 }
@@ -283,7 +283,7 @@ func TestResolveAgent_StripsTmuxEnvFromGig(t *testing.T) {
 	t.Setenv("FAB_AGENT_PRESET", "ambient")
 	calls := withGig(t, testutil.GigStub{})
 	ResolveAgent(context.Background(), t.TempDir(), "session", "claude")
-	ResolveHeadlessAgent(context.Background(), t.TempDir(), "quick", "")
+	ResolveHeadlessAgent(context.Background(), t.TempDir(), "fast", "")
 	cs := calls()
 	if len(cs) != 2 {
 		t.Fatalf("gig calls = %d, want 2", len(cs))
@@ -327,7 +327,7 @@ func TestResolveAgent_FallsBackToTheDefaultLauncher(t *testing.T) {
 			if got := ResolveLauncher(context.Background(), "", "session", ""); got != DefaultLauncher {
 				t.Errorf("ResolveLauncher = %q, want %q", got, DefaultLauncher)
 			}
-			if got := ResolveHeadlessAgent(context.Background(), "", "quick", ""); got != DefaultHeadlessLauncher {
+			if got := ResolveHeadlessAgent(context.Background(), "", "fast", ""); got != DefaultHeadlessLauncher {
 				t.Errorf("ResolveHeadlessAgent = %q, want %q", got, DefaultHeadlessLauncher)
 			}
 		})
@@ -372,12 +372,12 @@ func TestResolveHeadlessAgent_LaunchesThroughGigRun(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := withGig(t, testutil.GigStub{Who: tc.who})
-			if got, want := ResolveHeadlessAgent(context.Background(), t.TempDir(), "quick", ""), "gig run quick"; got != want {
+			if got, want := ResolveHeadlessAgent(context.Background(), t.TempDir(), "fast", ""), "gig run fast"; got != want {
 				t.Errorf("ResolveHeadlessAgent = %q, want %q", got, want)
 			}
 			cs := calls()
-			if len(cs) != 1 || !reflect.DeepEqual(cs[0].Argv, []string{"who", "quick", "--json"}) {
-				t.Errorf("gig calls = %+v, want `who quick --json`", cs)
+			if len(cs) != 1 || !reflect.DeepEqual(cs[0].Argv, []string{"who", "fast", "--json"}) {
+				t.Errorf("gig calls = %+v, want `who fast --json`", cs)
 			}
 		})
 	}
@@ -388,13 +388,13 @@ func TestResolveHeadlessAgent_CarriesTheAcceptedPreset(t *testing.T) {
 		preset, wantWho string
 		wantCalls       [][]string
 	}{
-		{"codex-review", "codex-review", [][]string{{"who", "quick", "--preset", "codex-review", "--json"}}},
-		{"none", "house", [][]string{{"preset", "ls", "--json"}, {"who", "quick", "--preset", "house", "--json"}}},
+		{"codex-review", "codex-review", [][]string{{"who", "fast", "--preset", "codex-review", "--json"}}},
+		{"none", "house", [][]string{{"preset", "ls", "--json"}, {"who", "fast", "--preset", "house", "--json"}}},
 	} {
 		t.Run(tc.preset, func(t *testing.T) {
 			calls := withGig(t, testutil.GigStub{PresetLs: testutil.GigPresetsWithBuiltin("house", "house")})
-			want := "gig run quick --preset " + tc.wantWho
-			if got := ResolveHeadlessAgent(context.Background(), t.TempDir(), "quick", tc.preset); got != want {
+			want := "gig run fast --preset " + tc.wantWho
+			if got := ResolveHeadlessAgent(context.Background(), t.TempDir(), "fast", tc.preset); got != want {
 				t.Errorf("ResolveHeadlessAgent = %q, want %q", got, want)
 			}
 			var argv [][]string
@@ -417,14 +417,14 @@ func TestResolveHeadlessAgent_EmptyRoleIsSession(t *testing.T) {
 
 func TestResolveHeadlessAgent_CannotRunFallsBack(t *testing.T) {
 	withGig(t, testutil.GigStub{Who: testutil.GigWho{NoRun: true}})
-	if got := ResolveHeadlessAgent(context.Background(), t.TempDir(), "quick", ""); got != DefaultHeadlessLauncher {
+	if got := ResolveHeadlessAgent(context.Background(), t.TempDir(), "fast", ""); got != DefaultHeadlessLauncher {
 		t.Errorf("can.run=false: got %q, want %q", got, DefaultHeadlessLauncher)
 	}
 }
 
 func TestResolveHeadlessAgent_StalePresetRetries(t *testing.T) {
 	calls := withGig(t, testutil.GigStub{FailPreset: "gone"})
-	if got, want := ResolveHeadlessAgent(context.Background(), t.TempDir(), "quick", "gone"), "gig run quick"; got != want {
+	if got, want := ResolveHeadlessAgent(context.Background(), t.TempDir(), "fast", "gone"), "gig run fast"; got != want {
 		t.Errorf("ResolveHeadlessAgent = %q, want %q (the refused preset dropped, as in the retry)", got, want)
 	}
 	if n := len(calls()); n != 2 {
@@ -433,9 +433,9 @@ func TestResolveHeadlessAgent_StalePresetRetries(t *testing.T) {
 }
 
 func TestListRolesFromGig(t *testing.T) {
-	withGig(t, testutil.GigStub{RoleLs: `{"schema":1,"result":[{"name":"session","source":"shipped"},{"name":"worker","source":"shipped"},{"name":"review","source":"shipped"},{"name":"quick","source":"shipped"},{"name":"triage","source":"registered","by":"fab"}]}`})
+	withGig(t, testutil.GigStub{RoleLs: `{"schema":1,"result":[{"name":"session","source":"shipped"},{"name":"worker","source":"shipped"},{"name":"review","source":"shipped"},{"name":"fast","source":"shipped"},{"name":"triage","source":"registered","by":"fab"}]}`})
 	got := ListRoles(context.Background(), t.TempDir())
-	if want := []string{"session", "worker", "review", "quick", "triage"}; !reflect.DeepEqual(got, want) {
+	if want := []string{"session", "worker", "review", "fast", "triage"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("ListRoles = %v, want %v (gig's order)", got, want)
 	}
 }
@@ -470,7 +470,7 @@ func TestNoFabAgentExecAnywhere(t *testing.T) {
 	t.Setenv("PATH", dir)
 	t.Setenv("HOME", t.TempDir())
 	ResolveAgent(context.Background(), dir, "session", "claude")
-	ResolveHeadlessAgent(context.Background(), dir, "quick", "")
+	ResolveHeadlessAgent(context.Background(), dir, "fast", "")
 	if data, _ := os.ReadFile(log); strings.TrimSpace(string(data)) != "" {
 		t.Errorf("fab was invoked: %q", data)
 	}
