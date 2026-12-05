@@ -24,6 +24,7 @@ import {
   PRESET_FIELDS,
   presetBody,
   roleRows,
+  unknownRoleRows,
   withDescription,
   withExtends,
 } from "@/lib/agent-presets-editor";
@@ -37,7 +38,8 @@ import { settingsAnchorPath, type SettingsAddress } from "@/lib/settings-address
 const SHIPPED_NOTE = "Shipped presets are read-only. Duplicate this one to change it.";
 const REPO_NOTE = "Repo presets are read-only. Duplicate this one to change it.";
 const READ_ONLY_NOTE = "This preset is read-only. Duplicate this one to change it.";
-const EDITABLE_NOTE = "↳ means the field is not set and the value shown is what applies. Each change is saved as you make it.";
+const INHERIT_NOTE = "↳ means the field is not set and the value shown is what applies.";
+const SAVE_NOTE = "Each change is saved as you make it.";
 const APPLIES_NOTE = "A change applies to the next stage dispatched in every tab launched with this preset.";
 const EXTENDS_NONE_LABEL = "(none)";
 const SOURCE_SHIPPED = "shipped";
@@ -211,6 +213,8 @@ export function PresetEditor({
     }
   }, [formOpen, locked]);
   const body = useMemo(() => (definition ? presetBody(definition) : {}), [definition]);
+  const knownRows = roleRows(roles, definition);
+  const unknownRows = unknownRoleRows(roles, definition);
   // Two edits built from the same whole-preset body can overwrite one another.
   const guardedWrite = async (next: GigPresetBody, sendingField: string) => {
     if (writeInFlight.current) return;
@@ -221,7 +225,7 @@ export function PresetEditor({
       const result = await write(preset.name, next);
       if (result.preset) setDefinition(result.preset);
     } catch (err) {
-      const field = editorField(err instanceof ApiError ? err.field : undefined, roles);
+      const field = editorField(err instanceof ApiError ? err.field : undefined, [...knownRows, ...unknownRows].map(({ role }) => role));
       setRefusal({ field: field ?? sendingField, message: errorMessage(err) });
       throw err;
     } finally {
@@ -283,7 +287,8 @@ export function PresetEditor({
           commit={(parent) => guardedWrite(withExtends(body, parent), PRESET_FIELDS.EXTENDS)}
         />
         <RoleTable
-          rows={roleRows(roles, definition)}
+          rows={knownRows}
+          unknownRows={unknownRows}
           options={definition?.options}
           clis={clis}
           modelsByCli={modelsByCli}
@@ -291,12 +296,13 @@ export function PresetEditor({
           write={guardedWrite}
           errorAt={errorAt}
           disabled={locked}
+          readOnly={readOnly}
           title="Roles"
           hint="CLI, model and effort per role. Leave a field unset to use what applies."
         />
         {definition && (
           <p data-testid="preset-editor-note" className="text-[10px] text-text-secondary leading-relaxed">
-            {readOnly ? readOnlyNote : EDITABLE_NOTE}
+            {readOnly ? readOnlyNote : `${INHERIT_NOTE}${unknownRows.length === 0 ? ` ${SAVE_NOTE}` : ""}`}
           </p>
         )}
         <p data-testid="preset-usage-note" className="text-[10px] text-text-secondary leading-relaxed">

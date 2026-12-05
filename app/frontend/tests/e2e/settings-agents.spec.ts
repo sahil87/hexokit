@@ -4,6 +4,7 @@ import { stubFabConfig } from "./_fab-config-stub";
 import { stubGig, type StubGigPreset } from "./_gig-stub";
 import { mockStateSocket } from "./_state-socket-mock";
 import { agentPresetAddress, serializeSettingsAddress, settingsAnchorPath, SETTINGS_SEARCH_KEY } from "../../src/lib/settings-address";
+import { DEFINITIONS, LEGACY_PRESET_ROW, SAVED_KIMI_MODEL } from "../../src/test-utils/gig-fixtures";
 
 /**
  * Settings dialog — the Agents tab. Agent presets, the machine default, roles,
@@ -24,6 +25,8 @@ import { agentPresetAddress, serializeSettingsAddress, settingsAnchorPath, SETTI
  * state. The Spawn agent link also stubs the riff preflight. Arrival tests
  * hold the fab response to exercise loading. The phone tests run at 375px.
  * Most editor tests seed `mine` (extends claude, review on codex) through gig.
+ * Unknown-role tests seed an obsolete key through the same stub, including
+ * a repo preset at phone width.
  */
 
 const SERVER = "default";
@@ -32,6 +35,12 @@ const MINE: StubGigPreset = {
   extends: "claude",
   roles: { review: { cli: "codex" } },
 };
+const LEGACY: StubGigPreset = {
+  description: LEGACY_PRESET_ROW.description,
+  extends: LEGACY_PRESET_ROW.extends,
+  roles: DEFINITIONS[LEGACY_PRESET_ROW.name].roles,
+};
+const STALE_ROLE_REFUSAL = 'roles.quick: "quick" is not a known role (known: session, worker, review, fast)';
 
 async function openAgentsTab(page: Page, path = "/") {
   await page.goto(path);
@@ -719,6 +728,120 @@ test.describe("Settings dialog — Agents tab", () => {
     await expect(editor(page).getByLabel("Description")).toBeEnabled();
     await expect(editor(page).getByLabel("Extends")).toHaveValue("claude");
     await expect(editor(page).getByLabel("worker CLI")).toHaveValue("codex");
+  });
+
+  /**
+   * Proves: a stale role is visible on load, receives gig's refusal, and can
+   * be moved with the keyboard so ordinary field edits work again.
+   *
+   * Steps:
+   * 1. Open an editable preset with an obsolete role and check the row and note.
+   * 2. Change a known CLI and check the refusal and unchanged stored preset.
+   * 3. Stage Move to fast and activate Apply by keyboard. Check the single put,
+   *    the removed row and focus on fast CLI.
+   * 4. Edit the description and check that gig saved it.
+   */
+  test("moves an unknown role to fast using the keyboard", async ({ page }) => {
+    const name = LEGACY_PRESET_ROW.name;
+    const gig = await stubGig(page, { userPresets: { [name]: LEGACY } });
+    await stubFabConfig(page);
+    await openAgentsTab(page);
+    await option(page, name).click();
+    const pane = editor(page);
+    const row = pane.getByTestId("unknown-role-row-quick");
+    const fast = pane.getByLabel("fast CLI");
+    const apply = pane.getByRole("button", { name: "Apply", exact: true });
+    await expect(row).toContainText(SAVED_KIMI_MODEL);
+    await expect(pane.getByTestId("unknown-roles-note")).toContainText("including rename and duplicate");
+    await expect(apply).toBeDisabled();
+    expect(gig.ops).toHaveLength(0);
+
+    await fast.selectOption("claude");
+    await expect(row.getByRole("alert")).toHaveText(STALE_ROLE_REFUSAL);
+    await expect(pane.getByRole("alert")).toHaveCount(1);
+    expect(gig.userPreset(name)).toEqual(LEGACY);
+
+    const choice = row.getByLabel("What to do with quick");
+    await choice.focus();
+    await page.keyboard.press("End");
+    await expect(choice).toHaveValue("fast");
+    expect(gig.ops).toHaveLength(1);
+    await page.keyboard.press("Tab");
+    await expect(apply).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(row).toHaveCount(0);
+    await expect(fast).toHaveValue("kimi");
+    await expect(fast).toBeFocused();
+    const repaired = {
+      ...LEGACY,
+      roles: { worker: { cli: "codex" }, fast: { cli: "kimi", model: SAVED_KIMI_MODEL } },
+    };
+    expect(gig.ops.slice(1)).toEqual([{ path: "presets/put", body: { name, preset: repaired } }]);
+
+    const description = pane.getByLabel("Description");
+    await description.fill("Repaired preset");
+    await description.press("Enter");
+    await expect.poll(() => gig.userPreset(name)).toEqual({ ...repaired, description: "Repaired preset" });
+  });
+
+  /**
+   * Proves: a phone user can reach the repair without sideways scrolling,
+   * while a read-only preset shows its saved settings and explains them.
+   *
+   * Steps:
+   * 1. Open a read-only repo preset at 375px. Check the row and read-only note.
+   * 2. Submit its Duplicate form, then the editable preset's Rename form.
+   *    Check gig's message in both forms and that no preset was changed.
+   * 3. Check the editable role label, action, note and Apply fit within the
+   *    table's visible width at its initial horizontal position.
+   * 4. Select Remove and apply. Check the existing fast settings stay saved.
+   */
+  test("removes an unknown role on a phone and explains it on a read-only preset", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    const name = LEGACY_PRESET_ROW.name;
+    const repo = "repo-stale";
+    const gig = await stubGig(page, { userPresets: { [name]: LEGACY }, repoPresets: { [repo]: LEGACY } });
+    await stubFabConfig(page);
+    await openAgentsTab(page);
+    const pane = editor(page);
+    const row = pane.getByTestId("unknown-role-row-quick");
+    const note = pane.getByTestId("unknown-roles-note");
+    const apply = pane.getByRole("button", { name: "Apply", exact: true });
+    await option(page, repo).click();
+    await expect(row.getByRole("rowheader")).toHaveText("quick (unknown)");
+    await expect(note).toHaveText("gig does not know the roles marked (unknown), so their settings are ignored.");
+    await expect(row.getByRole("combobox")).toHaveCount(0);
+    await expect(apply).toHaveCount(0);
+
+    await pane.getByRole("button", { name: "Duplicate" }).click();
+    await nameForm(page).getByLabel("Preset name").press("Enter");
+    await expect(nameForm(page).getByRole("alert")).toHaveText(STALE_ROLE_REFUSAL);
+    expect(gig.userPreset(`${repo}-copy`)).toBeUndefined();
+    await nameForm(page).getByRole("button", { name: "Cancel" }).click();
+    await option(page, name).click();
+    await pane.getByRole("button", { name: "Rename" }).click();
+    await nameForm(page).getByLabel("Preset name").fill("renamed");
+    await nameForm(page).getByLabel("Preset name").press("Enter");
+    await expect(nameForm(page).getByRole("alert")).toHaveText(STALE_ROLE_REFUSAL);
+    expect(gig.userPreset("renamed")).toBeUndefined();
+    expect(gig.userPreset(name)).toEqual(LEGACY);
+    await nameForm(page).getByRole("button", { name: "Cancel" }).click();
+
+    const choice = row.getByLabel("What to do with quick");
+    const wrap = pane.getByTestId("role-table-wrap");
+    await expect(wrap).toHaveJSProperty("scrollLeft", 0);
+    const bounds = (await wrap.boundingBox())!;
+    for (const locator of [row.getByText("quick (unknown)", { exact: true }), choice, note, apply]) {
+      const box = (await locator.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(bounds.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(bounds.x + bounds.width + 1);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+
+    await choice.selectOption({ label: "Remove" });
+    await apply.click();
+    await expect(row).toHaveCount(0);
+    expect(gig.userPreset(name)?.roles).toEqual({ worker: { cli: "codex" }, fast: { cli: "codex", effort: "low" } });
   });
 
   /**

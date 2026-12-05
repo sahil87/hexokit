@@ -1,0 +1,11 @@
+{"action":"enter","driver":"fab-proceed","event":"stage-transition","stage":"intake","ts":"2026-12-05T11:36:11Z"}
+{"args":"Check this error - happened after the \"quick\" -\u003e \"fast\" migration. And send PR to fix. [Settings \u003e Agents \u003e Presets, editing user preset opus-codex-kimi; under the fast role row: roles.quick: \"quick\" is not a known role (known: session, orchestrator, worker, review, fast)]. Fix: the preset editor's role table shows a row for every role key the preset saves that gig's role list lacks, with Remove and Move-to-known-role actions (one whole-preset put each), and routes a refusal naming such a role to that row.","cmd":"fab-proceed","event":"command","ts":"2026-12-05T11:36:11Z"}
+{"delta":"+3.0","event":"confidence","score":3,"trigger":"calc-score","ts":"2026-12-05T11:41:43Z"}
+{"delta":"+0.0","event":"confidence","score":3,"trigger":"calc-score","ts":"2026-12-05T11:42:21Z"}
+{"cmd":"fab-switch","event":"command","ts":"2026-12-05T11:43:02Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-05T11:43:45Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-05T11:43:56Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-sol","run":"17a30e53","rung":"pane","stage":"apply","ts":"2026-12-05T11:44:39Z"}
+{"cmd":"fab-continue","event":"command","ts":"2026-12-05T11:45:12Z"}
+{"action":"end","cli":"codex","duration_s":2740,"effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-sol","run":"17a30e53","rung":"pane","stage":"apply","state":"done","ts":"2026-12-05T12:30:19Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-05T12:32:09Z"}

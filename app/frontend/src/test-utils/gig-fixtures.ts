@@ -12,7 +12,7 @@ import type {
 
 /** Canned gig documents for the Settings > Agents tests: the four shipped
  *  roles plus one registered, three CLIs (one without an effort setting), the
- *  shipped presets and one user preset, and fab's dispatch document. */
+ *  shipped and user presets, and fab's dispatch document. */
 
 export type GigDoc = Extract<GigPresetsDocument, { installed: true }>;
 
@@ -63,6 +63,14 @@ export const CLAUDE_CODEX_ROW: GigPresetRow = {
 };
 export const NIGHT_SHIFT_ROW: GigPresetRow = { name: "night-shift", source: "user", description: "Overnight", extends: "claude", default: false };
 export const SOLO_ROW: GigPresetRow = { name: "solo", source: "user", description: "Just a description", default: false };
+export const LEGACY_PRESET_ROW: GigPresetRow = {
+  name: "legacy-preset",
+  source: "user",
+  description: "Kimi for small work",
+  extends: "claude",
+  default: false,
+};
+export const SAVED_KIMI_MODEL = "openrouter/moonshotai/kimi-k3.1-pro";
 
 /** The list gig answers with `machineDefault` marked, in gig's order. */
 export function gigDoc(over: Partial<GigDoc> & { machineDefault?: string } = {}): GigDoc {
@@ -133,6 +141,17 @@ export const DEFINITIONS: Record<string, GigPresetDefinition> = {
     },
   },
   solo: { name: "solo", source: "user", default: false, description: "Just a description", roles: {}, editable: true, applies: APPLIES, options: CLAUDE_OPTIONS },
+  [LEGACY_PRESET_ROW.name]: {
+    ...LEGACY_PRESET_ROW,
+    editable: true,
+    roles: { worker: { cli: "codex" }, fast: { cli: "codex", effort: "low" }, quick: { cli: "kimi", model: SAVED_KIMI_MODEL } },
+    options: { ...CLAUDE_OPTIONS, worker: CODEX_OPTIONS, fast: CODEX_OPTIONS },
+    applies: {
+      ...APPLIES,
+      worker: { cli: "codex", model: "gpt-5.6-sol", effort: "high" },
+      fast: { cli: "codex", model: "gpt-5.6-luna", effort: "low" },
+    },
+  },
 };
 
 export const FAB_SYSTEM_PATH = "/home/u/.fab-kit/config.yaml";

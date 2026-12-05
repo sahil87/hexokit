@@ -1,27 +1,37 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from "react";
 import type { GigCli, GigModel, GigPresetBody, GigPresetDefinition } from "@/api/client";
 import { TextSettingError, textSettingInputClass, useTextSettingDraft } from "@/components/text-setting-core";
-import { ResetLink, roleSelectBase } from "@/components/settings-agents-shared";
+import { ResetLink, roleSelectBase, smallButtonClass } from "@/components/settings-agents-shared";
 import {
   ROLE_FIELDS,
+  ROLE_RESOLUTION,
   roleFieldPath,
   withRoleField,
   withoutRole,
+  withUnknownRolesResolved,
   type RoleCell,
   type RoleField,
   type RoleRowModel,
+  type UnknownRoleResolution,
+  type UnknownRoleRow,
 } from "@/lib/agent-presets-editor";
 
 /**
  * The per-role table — role · CLI · model · effort — of one preset. Each
- * control commits one whole-preset body (the editor's current body with that
- * one field changed) through `write`; an unset cell shows what applies, dimmed
- * with ↳. Model choices are the row's effective CLI's, from gig's cached list.
+ * known-role edit commits one whole-preset body through `write`. Repairs of
+ * unknown roles commit together because gig validates the whole preset.
  */
 
 const INHERIT_FALLBACK = "inherit";
 const NO_EFFORT_TITLE = "this CLI takes no effort setting";
 const MODEL_TEXT_SEPARATOR = " · ";
+const UNKNOWN_ROLES_NOTE = "gig does not know the roles marked (unknown), so their settings are ignored.";
+const REPAIR_NOTE = "gig refuses every change to this preset, including rename and duplicate, until each unknown role is moved to a known role or removed. Choose what to do with each, then Apply.";
+const REPAIR_FIELD = "resolveUnknownRoles";
+const CHOOSE_ROLE_ACTION = "";
+// A colon cannot occur in a role name.
+const REMOVE_ROLE_ACTION = ":remove";
+const UNSET_ROLE_VALUE = "not set";
 // Above this many models (kimi lists hundreds) the model cell is a searchable
 // list instead of a native select.
 const SEARCHABLE_MODEL_THRESHOLD = 30;
@@ -46,16 +56,19 @@ function RoleSelect({
   options,
   disabled,
   onChange,
+  selectRef,
 }: {
   label: string;
   cell: RoleCell;
   options: string[];
   disabled: boolean;
   onChange: (value: string | null) => void;
+  selectRef?: Ref<HTMLSelectElement>;
 }) {
   const withOwn = cell.own !== null && !options.includes(cell.own) ? [...options, cell.own] : options;
   return (
     <select
+      ref={selectRef}
       aria-label={label}
       value={cell.own ?? ""}
       disabled={disabled}
@@ -390,6 +403,7 @@ function RoleRow({
   write,
   errorAt,
   disabled,
+  cliRef,
 }: {
   row: RoleRowModel;
   efforts?: string[];
@@ -401,6 +415,7 @@ function RoleRow({
   errorAt: (field: string) => string;
   /** Every control disabled, no reset link: a shipped preset or an unloaded definition. */
   disabled: boolean;
+  cliRef?: Ref<HTMLSelectElement>;
 }) {
   const rowPath = roleFieldPath(row.role);
   const run = (next: GigPresetBody) => void write(next, rowPath).catch(() => {});
@@ -415,6 +430,7 @@ function RoleRow({
         <td className="py-1.5 pr-2 text-text-primary">{row.role}</td>
         <td className="py-1.5 pr-2">
           <RoleSelect
+            selectRef={cliRef}
             label={`${row.role} CLI`}
             cell={row.cli}
             options={clis.map((c) => c.name)}
@@ -460,8 +476,76 @@ function RoleRow({
   );
 }
 
+function UnknownRoleChoice({
+  role, targets, choices, disabled, onChoose,
+}: {
+  role: string;
+  targets: readonly RoleRowModel[];
+  choices: ReadonlyMap<string, UnknownRoleResolution>;
+  disabled: boolean;
+  onChoose: (role: string, choice: UnknownRoleResolution | undefined) => void;
+}) {
+  const choice = choices.get(role);
+  const claimed = new Set([...choices].flatMap(([name, resolution]) =>
+    name !== role && resolution.action === ROLE_RESOLUTION.MOVE ? [resolution.to] : [],
+  ));
+  const select = (value: string) => {
+    if (value === CHOOSE_ROLE_ACTION) onChoose(role, undefined);
+    else if (value === REMOVE_ROLE_ACTION) onChoose(role, { action: ROLE_RESOLUTION.REMOVE });
+    else onChoose(role, { action: ROLE_RESOLUTION.MOVE, to: value });
+  };
+  return (
+    <select
+      aria-label={`What to do with ${role}`}
+      value={choice?.action === ROLE_RESOLUTION.MOVE ? choice.to : choice ? REMOVE_ROLE_ACTION : CHOOSE_ROLE_ACTION}
+      disabled={disabled}
+      onChange={(e) => select(e.target.value)}
+      className={`${roleSelectBase} w-36 max-w-full disabled:opacity-40`}
+    >
+      <option value={CHOOSE_ROLE_ACTION}>Choose…</option>
+      <option value={REMOVE_ROLE_ACTION}>Remove</option>
+      {targets.map(({ role: target, cli, model, effort }) => (
+        <option key={target} value={target} disabled={claimed.has(target)}>
+          Move to {target}{cli.own || model.own || effort.own ? " (replaces its settings)" : ""}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+function UnknownRoleRowView({
+  row, errorAt, children,
+}: {
+  row: UnknownRoleRow;
+  errorAt: (field: string) => string;
+  children: React.ReactNode;
+}) {
+  const error = [undefined, ...Object.values(ROLE_FIELDS)]
+    .map((setting) => errorAt(roleFieldPath(row.role, setting))).find(Boolean) ?? "";
+  return (
+    <tr data-testid={`unknown-role-row-${row.role}`} className="border-b border-border/40 align-top">
+      <th scope="row" className="py-1.5 pr-2 text-left font-normal text-text-primary">
+        <div className="max-w-36 [overflow-wrap:anywhere]">
+          <div>{row.role} (unknown)</div>
+          {children && <div className="mt-1">{children}</div>}
+          <TextSettingError error={error} />
+        </div>
+      </th>
+      {Object.values(ROLE_FIELDS).map((field) => (
+        <td key={field} className="py-1.5 pr-2">
+          <div className="max-w-48 [overflow-wrap:anywhere]">
+            {row[field] ?? <span role="img" aria-label={UNSET_ROLE_VALUE} className="text-text-secondary">—</span>}
+          </div>
+        </td>
+      ))}
+      <td />
+    </tr>
+  );
+}
+
 export function RoleTable({
   rows,
+  unknownRows,
   options,
   clis,
   modelsByCli,
@@ -469,10 +553,12 @@ export function RoleTable({
   write,
   errorAt,
   disabled,
+  readOnly,
   title,
   hint,
 }: {
   rows: RoleRowModel[];
+  unknownRows: UnknownRoleRow[];
   options?: GigPresetDefinition["options"];
   clis: readonly GigCli[];
   modelsByCli: ReadonlyMap<string, readonly GigModel[]>;
@@ -480,15 +566,50 @@ export function RoleTable({
   write: (body: GigPresetBody, sendingField: string) => Promise<void>;
   errorAt: (field: string) => string;
   disabled: boolean;
+  readOnly: boolean;
   title: string;
   hint: React.ReactNode;
 }) {
+  const [choices, setChoices] = useState<ReadonlyMap<string, UnknownRoleResolution>>(() => new Map());
+  const [repairFocus, setRepairFocus] = useState<{ role: string | undefined }>();
+  const cliRef = useRef<HTMLSelectElement>(null);
+  const titleRef = useRef<HTMLParagraphElement>(null);
+  const canApply = !disabled && unknownRows.length > 0 && unknownRows.every(({ role }) => choices.has(role));
+
+  const choose = (role: string, resolution: UnknownRoleResolution | undefined) => {
+    setChoices((current) => {
+      const next = new Map(current);
+      if (resolution) next.set(role, resolution);
+      else next.delete(role);
+      return next;
+    });
+  };
+
+  useLayoutEffect(() => {
+    if (disabled || unknownRows.length > 0 || !repairFocus) return;
+    setRepairFocus(undefined);
+    setChoices(new Map());
+    (cliRef.current ?? titleRef.current)?.focus();
+  }, [disabled, repairFocus, unknownRows.length]);
+
+  const apply = async () => {
+    if (!canApply) return;
+    const firstMove = unknownRows.map(({ role }) => choices.get(role))
+      .find((choice) => choice?.action === ROLE_RESOLUTION.MOVE);
+    setRepairFocus({ role: firstMove?.to ?? rows.at(-1)?.role });
+    try {
+      await write(withUnknownRolesResolved(body, choices), REPAIR_FIELD);
+    } catch {
+      setRepairFocus(undefined);
+    }
+  };
+
   return (
     <div className="py-2.5">
-      <p className="text-xs text-text-primary">{title}</p>
+      <p ref={titleRef} tabIndex={-1} className="text-xs text-text-primary">{title}</p>
       <p className="text-[10px] text-text-secondary mt-0.5 mb-1.5">{hint}</p>
       {/* The wrapper owns horizontal scroll so the table never widens the page. */}
-      <div className="overflow-x-auto" data-testid="role-table-wrap">
+      <div className="@container overflow-x-auto" data-testid="role-table-wrap">
         <table className="min-w-[540px] w-full text-xs">
           <thead>
             <tr className="text-left text-[10px] uppercase tracking-wider text-text-secondary border-b border-border">
@@ -503,8 +624,32 @@ export function RoleTable({
           </thead>
           <tbody>
             {rows.map((row) => (
-              <RoleRow key={row.role} row={row} efforts={options?.[row.role]?.efforts} clis={clis} modelsByCli={modelsByCli} body={body} write={write} errorAt={errorAt} disabled={disabled} />
+              <RoleRow key={row.role} row={row} efforts={options?.[row.role]?.efforts} clis={clis} modelsByCli={modelsByCli} body={body} write={write} errorAt={errorAt} disabled={disabled} cliRef={repairFocus?.role === row.role ? cliRef : undefined} />
             ))}
+            {unknownRows.map((row) => (
+              <UnknownRoleRowView key={row.role} row={row} errorAt={errorAt}>
+                {!readOnly && <UnknownRoleChoice role={row.role} targets={rows} choices={choices} disabled={disabled} onChoose={choose} />}
+              </UnknownRoleRowView>
+            ))}
+            {unknownRows.length > 0 && (
+              <tr>
+                <td colSpan={5} className="pt-2">
+                  <div className="max-w-[100cqi] pr-2">
+                    <p data-testid="unknown-roles-note" className="text-[10px] leading-relaxed text-text-secondary">
+                      {UNKNOWN_ROLES_NOTE}{!readOnly && ` ${REPAIR_NOTE}`}
+                    </p>
+                    {!readOnly && (
+                      <>
+                        <button type="button" disabled={!canApply} onClick={() => void apply()} className={`${smallButtonClass} mt-1.5`}>
+                          Apply
+                        </button>
+                        <TextSettingError error={errorAt(REPAIR_FIELD)} />
+                      </>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>

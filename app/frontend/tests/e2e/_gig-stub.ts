@@ -7,8 +7,11 @@ import type { GigCliModels } from "@/api/client";
 // at `page.route` guarantees no run can ever read or write a real
 // `~/.config/gig/`. The stub is stateful and applies gig's own semantics: a put
 // replaces the whole preset, shipped presets refuse put/rename/delete, a put
-// naming an effort the CLI does not offer is refused with gig's message,
-// rename and delete move or clear the machine default like gig does, and
+// naming an effort the CLI does not offer is refused with gig's message.
+// Seeded unknown roles are returned by show but omitted from applies and
+// options. Put, Duplicate and Rename refuse to save an unknown role.
+// A put that omits the stale key can repair the preset.
+// Rename and Delete move or clear the machine default like gig does, and
 // `applies` is the flattened `extends` chain over the CLI definitions' role
 // entries (what `gig who <role> --preset <name>` reports). Every write is
 // recorded on `ops`; the window preset route is stubbed too and recorded on
@@ -138,8 +141,13 @@ const MODELS: GigCliModels[] = [
 
 const NOT_INSTALLED = "gig is not installed on this host";
 
+export const unknownRoleRefusal = (role: string, roles: readonly string[] = SHIPPED_ROLES) => ({
+  error: `roles.${role}: "${role}" is not a known role (known: ${roles.join(", ")})`,
+  field: `roles.${role}`,
+});
+
 /** Installs the stub (call before `page.goto`).
- *  - `userPresets` seeds the user presets, `machineDefault` the machine default.
+ *  - `userPresets` and `repoPresets` seed definitions; `machineDefault` selects a preset.
  *  - `registeredRoles` adds roles registered by a tool after the four shipped.
  *  - `onRename` / `onDelete` let a spec move its mocked tmux options the way the
  *    daemon does after gig accepts the operation.
@@ -152,6 +160,7 @@ export async function stubGig(
     // The before recording runs the base SPA, which replaces its entire list from this reply.
     legacyWriteReply?: boolean;
     userPresets?: Record<string, StubGigPreset>;
+    repoPresets?: Record<string, StubGigPreset>;
     machineDefault?: string;
     registeredRoles?: string[];
     onRename?: (from: string, to: string) => void;
@@ -174,8 +183,11 @@ export async function stubGig(
     : entry);
 
   const shipped = (name: string) => SHIPPED.find(([n]) => n === name)?.[1];
-  const definition = (name: string): StubGigPreset | undefined => shipped(name) ?? user.get(name);
+  const repo = new Map(Object.entries(opts.repoPresets ?? {}));
+  const definition = (name: string): StubGigPreset | undefined => shipped(name) ?? user.get(name) ?? repo.get(name);
   const isShipped = (name: string) => shipped(name) !== undefined;
+  const sourceOf = (name: string) => isShipped(name) ? "shipped" : user.has(name) ? "user" : "repo";
+  const unknownRole = (body: StubGigPreset) => Object.keys(body.roles ?? {}).find((role) => !roles.includes(role));
 
   /** The preset flattened through `extends`, child over parent per field. */
   const flatten = (preset: StubGigPreset): Record<string, StubRoleSetting> => {
@@ -207,9 +219,9 @@ export async function stubGig(
     const resolved = roles.map((role) => [role, resolve(role, preset)] as const).filter(([, value]) => cliDef(value.cli));
     return {
       name,
-      source: isShipped(name) ? "shipped" : "user",
+      source: sourceOf(name),
       default: machineDefault === name,
-      editable: !isShipped(name),
+      editable: sourceOf(name) === "user",
       description: preset.description ?? "",
       ...(preset.extends ? { extends: preset.extends } : {}),
       roles: structuredClone(preset.roles ?? {}),
@@ -221,6 +233,7 @@ export async function stubGig(
   const rows = () => [
     ...SHIPPED.map(([name, p]) => ({ name, source: "shipped", builtin: name === "claude", description: p.description ?? "", ...(p.extends ? { extends: p.extends } : {}), default: machineDefault === name })),
     ...[...user].map(([name, p]) => ({ name, source: "user", builtin: false, description: p.description ?? "", ...(p.extends ? { extends: p.extends } : {}), default: machineDefault === name })),
+    ...[...repo].map(([name, p]) => ({ name, source: "repo", builtin: false, description: p.description ?? "", ...(p.extends ? { extends: p.extends } : {}), default: machineDefault === name })),
   ];
 
   const listDocument = (warnings: string[] = []) => ({
@@ -243,8 +256,9 @@ export async function stubGig(
     if (body.extends && !definition(body.extends)) {
       return { error: `extends: preset "${body.extends}" does not exist`, field: "extends" };
     }
+    const unknown = unknownRole(body);
+    if (unknown !== undefined) return unknownRoleRefusal(unknown, roles);
     for (const [role, setting] of Object.entries(body.roles ?? {})) {
-      if (!roles.includes(role)) return { error: `roles.${role}: unknown role`, field: `roles.${role}` };
       if (setting.cli && !cliDef(setting.cli)) {
         return { error: `roles.${role}.cli: unknown CLI "${setting.cli}"`, field: `roles.${role}.cli` };
       }
@@ -342,6 +356,11 @@ export async function stubGig(
         await fail(route, 400, `preset "${to}" already exists`);
         return;
       }
+      const unknown = unknownRole(source);
+      if (unknown !== undefined) {
+        await route.fulfill({ status: 400, json: unknownRoleRefusal(unknown, roles) });
+        return;
+      }
       const copy = structuredClone(source);
       if (body.description) copy.description = String(body.description);
       user.set(to, copy);
@@ -356,6 +375,11 @@ export async function stubGig(
       const moved = user.get(from);
       if (!moved || definition(to)) {
         await fail(route, 400, moved ? `preset "${to}" already exists` : `preset "${from}" does not exist`);
+        return;
+      }
+      const unknown = unknownRole(moved);
+      if (unknown !== undefined) {
+        await route.fulfill({ status: 400, json: unknownRoleRefusal(unknown, roles) });
         return;
       }
       user.delete(from);

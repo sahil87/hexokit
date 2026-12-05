@@ -9,17 +9,21 @@ import {
   editorField,
   roleFieldPath,
   ROLE_FIELDS,
+  ROLE_RESOLUTION,
   isReadOnlyPreset,
   isEditablePresetRow,
   presetBody,
   presetNameError,
   presetUsage,
   roleRows,
+  unknownRoleRows,
   uniqueName,
   usageLabels,
   withDescription,
   withExtends,
   withRoleField,
+  withUnknownRolesResolved,
+  type UnknownRoleResolution,
 } from "./agent-presets-editor";
 
 const DEFINITION: GigPresetDefinition = {
@@ -182,7 +186,67 @@ describe("role field paths", () => {
   ])("round-trips %s through gig's field path", (setting, path) => {
     const field = roleFieldPath("review", setting);
     expect(field).toBe(path);
-    expect(editorField(field, ROLES)).toBe(path);
+    expect(editorField(field, ["review"])).toBe(path);
+  });
+
+  it.each([undefined, ...Object.values(ROLE_FIELDS)])("routes an unknown role's %s path only when it has a row", (setting) => {
+    const field = roleFieldPath("retired", setting);
+    expect(editorField(field, ["retired"])).toBe(field);
+    expect(editorField(field, ["review"])).toBeUndefined();
+  });
+});
+
+describe("unknown saved roles", () => {
+  const quick = { cli: "kimi", model: "kimi-3.1-pro" };
+  const definition = {
+    ...DEFINITION,
+    roles: { retired: { effort: "high" }, ...DEFINITION.roles, quick, empty: { model: "" } },
+  };
+
+  it("shows non-empty unlisted saved settings in document order", () => {
+    expect(unknownRoleRows(ROLES, definition)).toEqual([
+      { role: "retired", cli: null, model: null, effort: "high" },
+      { role: "quick", ...quick, effort: null },
+    ]);
+    expect(unknownRoleRows(ROLES, undefined)).toEqual([]);
+  });
+
+  it("removes only the chosen key and omits an empty roles map", () => {
+    const resolutions = new Map([["quick", { action: ROLE_RESOLUTION.REMOVE }]]);
+    expect(withUnknownRolesResolved(presetBody(definition), resolutions)).toEqual({
+      ...presetBody(DEFINITION),
+      roles: { retired: { effort: "high" }, ...DEFINITION.roles },
+    });
+    expect(withUnknownRolesResolved({ roles: { quick } }, resolutions)).toEqual({});
+  });
+
+  it("resolves several keys in one body and replaces the target without mutating the input", () => {
+    const body = presetBody(definition);
+    const resolutions = new Map<string, UnknownRoleResolution>([
+      ["quick", { action: ROLE_RESOLUTION.MOVE, to: "review" }],
+      ["retired", { action: ROLE_RESOLUTION.REMOVE }],
+    ]);
+    const result = withUnknownRolesResolved(body, resolutions);
+    expect(result).toEqual({
+      ...presetBody(DEFINITION),
+      roles: { review: quick, worker: DEFINITION.roles.worker },
+    });
+    expect(body).toEqual(presetBody(definition));
+    expect(result.roles?.review).not.toBe(body.roles?.quick);
+  });
+
+  it("uses saved role order if two choices target the same role", () => {
+    const resolutions = new Map<string, UnknownRoleResolution>([
+      ["quick", { action: ROLE_RESOLUTION.MOVE, to: "review" }],
+      ["retired", { action: ROLE_RESOLUTION.MOVE, to: "review" }],
+    ]);
+    expect(withUnknownRolesResolved(presetBody(definition), resolutions).roles?.review).toEqual(quick);
+  });
+
+  it("preserves a saved role whose name matches an object prototype property", () => {
+    const saved = { ...definition, roles: { ["__proto__"]: quick } };
+    expect(unknownRoleRows(ROLES, saved)).toEqual([{ role: "__proto__", ...quick, effort: null }]);
+    expect(Object.keys(presetBody(saved).roles ?? {})).toEqual(["__proto__"]);
   });
 });
 
