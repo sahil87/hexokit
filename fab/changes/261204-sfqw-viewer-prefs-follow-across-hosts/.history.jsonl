@@ -50,3 +50,7 @@
 {"action":"end","cli":"codex","duration_s":245,"effort":"xhigh","event":"dispatch","kind":"continuation","model":"gpt-6.2-astra","run":"41a3301c","rung":"pane","stage":"review","state":"done","ts":"2026-12-05T05:13:15Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-05T05:13:43Z"}
 {"event":"review","result":"passed","ts":"2026-12-05T05:13:43Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"reuse","model":"gpt-6.2-sol","run":"d8ba51b8","rung":"pane","stage":"hydrate","ts":"2026-12-05T05:14:14Z"}
+{"cmd":"fab-continue","event":"command","ts":"2026-12-05T05:14:44Z"}
+{"action":"end","cli":"codex","duration_s":341,"effort":"xhigh","event":"dispatch","kind":"reuse","model":"gpt-6.2-sol","run":"d8ba51b8","rung":"pane","stage":"hydrate","state":"done","ts":"2026-12-05T05:19:55Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-05T05:20:21Z"}

@@ -356,7 +356,7 @@ The operator route's segmented header, the `?tab=` segment contract, the hidden-
 
 ### Opacity is a localStorage-backed settings-dialog row
 **Decision**: the quake terminal's glass α is a per-viewer localStorage key surfaced as a This-device row in the settings dialog; the blur is fixed at 6px and not exposed.
-**Why**: Constitution IV layering puts per-viewer state in localStorage while "exposed in settings" is honored by the dialog being the one settings surface, which already hosts client-side residents (the terminal-font stepper); α=1 disables the filter for a zero-cost opaque path.
+**Why**: Opacity is an origin-local viewer preference. The Settings dialog provides its control under This device. At α=1 the browser can skip the backdrop filter.
 **Rejected**: an `internal/settings` registry key (per-instance daemon config — the wrong layer for a per-eye preference); a quake-terminal-strip-only control (the user asked for settings).
 *Introduced by*: 260905-sh7y-console-slide-resize-glass-paste
 
