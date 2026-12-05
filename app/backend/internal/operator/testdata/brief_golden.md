@@ -123,7 +123,8 @@ A rebase or cherry-pick conflict is yours to resolve, in a temporary worktree ma
 conflicting files for the diagnosis before aborting the rebase, remove the worktree with
 `wt delete <tmp-name> --non-interactive`, and escalate per Notifications and escalation.
 
-A red required check goes to the authoring agent as a fix request (a pane send through Pre-send
+For a red required check, run the PR watch check below with kind `ci` before sending a fix request.
+If the check does not defer, send the red check to the authoring agent as a fix request (a pane send through Pre-send
 validation) when its pane is alive and idle. Otherwise spawn a recovery with `rk riff -L work -- --pr <n>`
 (the `--` passthrough runs `wt create --pr <n>`: a fresh worktree on the PR's head branch) and an agent told to
 fix the failing check and push; track it as a ledger item. One round each, then escalate per
@@ -131,12 +132,24 @@ Notifications and escalation.
 
 Record each merge, retarget, rebase and fix request in a note on the item.
 
+### PR watch
+
+HexoKit can nudge the authoring agent before this run. For a live authoring pane, read its window
+with `rk tab show -L work @N --json`. Decode the JSON object in
+`result["@rk_win_pr_nudge_state"]`, unquoting the tmux string first if it is quoted.
+For CI, get the current `url` and `headRefOid` with
+`gh pr view <n> --repo <owner/name> --json url,headRefOid`; for conflicts, use the live lookup below.
+If the stamp's `pr` matches that URL and `kinds.ci` or `kinds.conflict` for the current problem
+records that head with fewer than 3 rounds, note on the item that the daemon nudged the agent and
+leave it. A missing or invalid stamp, a different PR or head, a reached cap, or a dead pane
+leaves the fix-request, recovery, and escalation rules in effect.
+
 ### Conflicts
 
 In any mode, when a PR item's `mergeable` is `CONFLICTING` or its `mergeStateStatus` is `DIRTY`, check
 the current PR before acting. Read the item with `rk operator track show -L work <id> --json`.
 Take `<owner/name>` from the `--repo` argument in its `probe.argv` and use it for every lookup.
-Run `gh pr view <n> --repo <owner/name> --json baseRefName,state,mergeable`.
+Run `gh pr view <n> --repo <owner/name> --json baseRefName,state,mergeable,url,headRefOid`.
 
 On each successful lookup, check `state` first. If the PR is `CLOSED` or `MERGED`, stop quietly.
 For an `OPEN` PR with `mergeable: UNKNOWN`, repeat the lookup once.
@@ -150,6 +163,8 @@ and stop on the item.
 
 The authoring pane belongs to the queue item named by `scope.item`. If `scope.item` is missing,
 including for a reused hand-tracked PR, go to step 2.
+
+Run the PR watch check with kind `conflict` before sending the fix request.
 
 1. If the authoring pane is alive and idle, use Pre-send validation to send the fix request.
    "PR #<n> conflicts with `origin/<base>`. Fetch, rebase onto `origin/<base>`, resolve the conflicts,

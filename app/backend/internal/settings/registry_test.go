@@ -17,7 +17,7 @@ func TestRegistry_orderAndMetadata(t *testing.T) {
 	infos := Registry()
 	wantKeys := []string{
 		"theme", "theme_dark", "theme_light", "instance_color", "ssh_host", "port",
-		"instance_name", "auto_name", "cron_ticker", "easter_eggs", TelemetryEnabledKey, "announcements.whats_new", "gui.enabled", "gui.wm", "gui.geometry",
+		"instance_name", "auto_name", PRNudgeKey, "cron_ticker", "easter_eggs", TelemetryEnabledKey, "announcements.whats_new", "gui.enabled", "gui.wm", "gui.geometry",
 		"openai_mcp.enabled", "openai_mcp.tunnel_id", "operator.merge_mode", "tmux_conf", "log_level", "server_colors", "server_flairs", "board_order", "riff_presets", "operator.pr_hooks",
 	}
 	if len(infos) != len(wantKeys) {
@@ -42,6 +42,7 @@ func TestRegistry_orderAndMetadata(t *testing.T) {
 		{"theme", "enum", "system", "appearance", true, true, []string{"system", "dark", "light"}},
 		{"instance_color", "color", "", "appearance", true, true, nil},
 		{"auto_name", "bool", "false", "behavior", true, true, nil},
+		{PRNudgeKey, "bool", "true", "behavior", false, true, nil},
 		{"cron_ticker", "bool", "true", "behavior", true, true, nil},
 		{"easter_eggs", "bool", "true", "behavior", true, true, nil},
 		{TelemetryEnabledKey, "bool", "true", "behavior", true, true, nil},
@@ -108,6 +109,7 @@ func TestReadValue_defaultSettings(t *testing.T) {
 		{"port", nil},
 		{"instance_name", (*string)(nil)},
 		{"auto_name", false},
+		{PRNudgeKey, true},
 		{"cron_ticker", true},
 		{"easter_eggs", true},
 		{TelemetryEnabledKey, true},

@@ -76,7 +76,7 @@ func TestGetSettings_registryOrderAndDefaults(t *testing.T) {
 	entries := getSettingsList(t, router)
 	wantKeys := []string{
 		"theme", "theme_dark", "theme_light", "instance_color", "ssh_host", "port",
-		"instance_name", "auto_name", "cron_ticker", "easter_eggs", settings.TelemetryEnabledKey, "announcements.whats_new", "gui.enabled", "gui.wm", "gui.geometry", "openai_mcp.enabled", "openai_mcp.tunnel_id",
+		"instance_name", "auto_name", settings.PRNudgeKey, "cron_ticker", "easter_eggs", settings.TelemetryEnabledKey, "announcements.whats_new", "gui.enabled", "gui.wm", "gui.geometry", "openai_mcp.enabled", "openai_mcp.tunnel_id",
 		"operator.merge_mode", "tmux_conf",
 		"log_level", "server_colors", "server_flairs", "board_order", "riff_presets", "operator.pr_hooks",
 	}
@@ -121,6 +121,9 @@ func TestGetSettings_registryOrderAndDefaults(t *testing.T) {
 	}
 	if got := byKey["auto_name"].Value; got != false {
 		t.Errorf("auto_name.value = %v, want false", got)
+	}
+	if e := byKey[settings.PRNudgeKey]; e.Kind != "bool" || e.Default != "true" || e.Value != true || e.UI || !e.Live || e.Category != "behavior" {
+		t.Errorf("unexpected pr_nudge metadata: %+v", e)
 	}
 	if got := byKey["cron_ticker"].Value; got != true {
 		t.Errorf("cron_ticker.value = %v, want true", got)
