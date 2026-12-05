@@ -1,0 +1,306 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meet the Conductor</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<!-- Design record, 2026-12-05. Where the Conductor discussion stands: what is decided, what exists, what is
+     missing and what is still open. Updated the same day with the answers on events, reset and boards. Plan: fab/plans/sahil/26-12-05-conductor.md. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@500;700;800&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one 66ch reading column; diagrams and tables step out to a 960px frame. Purple = Conductor, blue = Operator, amber = still open. */
+:root{
+  --bg:#EEF1F4; --paper:#FFFFFF; --ink:#16202A; --muted:#5B6773; --line:#CDD5DD; --soft:#E2E7EC;
+  --con:#5B4BC4; --con-soft:#E8E5F8; --op:#2A6FA8; --op-soft:#E1EDF6;
+  --go:#17834A; --go-soft:#DDF0E4; --open:#B86A00; --open-soft:#F7E8CF;
+  --display:"Schibsted Grotesk","Helvetica Neue",Arial,sans-serif;
+  --body:"Source Serif 4",Georgia,"Times New Roman",serif;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0E1318; --paper:#151C23; --ink:#E3E8ED; --muted:#97A3AF; --line:#2A343E; --soft:#1C252E;
+    --con:#A99CFF; --con-soft:#252044; --op:#6FB3EA; --op-soft:#13283A;
+    --go:#3CC57A; --go-soft:#14301F; --open:#F0A535; --open-soft:#3A2A10;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0E1318; --paper:#151C23; --ink:#E3E8ED; --muted:#97A3AF; --line:#2A343E; --soft:#1C252E;
+  --con:#A99CFF; --con-soft:#252044; --op:#6FB3EA; --op-soft:#13283A;
+  --go:#3CC57A; --go-soft:#14301F; --open:#F0A535; --open-soft:#3A2A10;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.6 var(--body);padding-block:48px 96px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.frame{max-width:960px;margin:0 auto}
+.col{max-width:66ch}
+h1,h2,h3{font-family:var(--display);letter-spacing:-.015em;text-wrap:balance;margin:0}
+h1{font-weight:800;font-size:clamp(34px,5.4vw,58px);line-height:1.02}
+h2{font-weight:700;font-size:clamp(24px,3vw,30px);line-height:1.15;margin-top:72px;margin-bottom:14px}
+h3{font-weight:700;font-size:18px;margin:0 0 6px}
+p{margin:0 0 16px}
+ul{margin:0 0 16px;padding-left:22px}
+li{margin-bottom:6px}
+.kicker{font-family:var(--mono);font-size:12.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-bottom:14px}
+.lede{font-size:21px;line-height:1.5;color:var(--muted);margin-top:18px;max-width:58ch}
+code{font-family:var(--mono);font-size:.8em;background:var(--soft);padding:1px 5px;border-radius:3px}
+strong{font-weight:600}
+.small{font-size:15px;color:var(--muted)}
+
+/* the ownership line */
+.split{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin:32px 0 0}
+.split div{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:18px 20px;border-top:4px solid var(--op)}
+.split div.con{border-top-color:var(--con)}
+.split .who{font-family:var(--display);font-weight:800;font-size:22px}
+.split p{margin:6px 0 0;color:var(--muted);font-size:16.5px}
+
+/* diagrams */
+figure{margin:26px 0 10px}
+.diagram{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:18px;overflow-x:auto}
+.diagram svg{display:block;width:100%;min-width:720px;height:auto;font-family:var(--display);color:var(--ink)}
+figcaption{font-size:15px;color:var(--muted);margin-top:10px;max-width:66ch}
+svg .m{fill:none;stroke:var(--line);stroke-width:1.6;stroke-dasharray:7 6}
+svg .ml{fill:var(--muted);font-size:13px;font-family:var(--mono)}
+svg .b{fill:var(--paper);stroke:var(--line);stroke-width:1.4}
+svg .b.con{fill:var(--con-soft);stroke:var(--con);stroke-width:1.8}
+svg .b.op{fill:var(--op-soft);stroke:var(--op)}
+svg .b.ag{fill:var(--soft);stroke:var(--line)}
+svg .b.go{fill:var(--go-soft);stroke:var(--go)}
+svg .t{fill:var(--ink);font-size:15px;font-weight:700}
+svg .tl{fill:var(--ink);font-size:18px;font-weight:800}
+svg .s{fill:var(--muted);font-size:12.5px;font-family:var(--body)}
+svg .e{fill:none;stroke:var(--muted);stroke-width:1.5}
+svg .ec{fill:none;stroke:var(--con);stroke-width:2.2}
+svg .el{fill:var(--con);font-size:12px;font-family:var(--mono)}
+svg .ah{fill:var(--muted)}
+svg .ahc{fill:var(--con)}
+
+/* tables */
+.tablewrap{overflow-x:auto;margin:20px 0 10px;background:var(--paper);border:1px solid var(--line);border-radius:10px}
+table{border-collapse:collapse;width:100%;font-size:16px}
+th,td{text-align:left;vertical-align:top;padding:11px 16px;border-top:1px solid var(--line)}
+thead th{border-top:none;font-family:var(--mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:500;background:var(--soft)}
+td:first-child{font-family:var(--display);font-weight:700;white-space:nowrap}
+td.wrap{white-space:normal}
+
+/* two lists side by side */
+.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin:20px 0 10px}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:18px 20px}
+.card.have{border-left:4px solid var(--go)}
+.card.need{border-left:4px solid var(--con)}
+.card ul{margin:8px 0 0;font-size:16.5px}
+
+/* steps */
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin:20px 0 10px}
+.steps ol{margin:8px 0 0;padding-left:0;list-style:none;font-size:16.5px}
+.steps li{display:grid;grid-template-columns:44px 1fr;gap:8px;margin-bottom:8px}
+.steps .k{font-family:var(--mono);font-size:13px;color:var(--muted);padding-top:3px}
+
+/* open questions */
+.q{background:var(--paper);border:1px solid var(--open);border-radius:10px;padding:20px 22px;margin:18px 0}
+.q .n{font-family:var(--mono);font-size:12.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--open)}
+.q h3{font-size:21px;margin:4px 0 10px}
+.q .eg{background:var(--open-soft);border-radius:8px;padding:12px 16px;font-size:16.5px;margin:12px 0}
+.q .opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:12px 0 4px}
+.q .opts div{border:1px solid var(--line);border-radius:8px;padding:12px 14px;font-size:16px}
+.q .opts .pick{border-color:var(--go);background:var(--go-soft)}
+.q .opts b{font-family:var(--display);display:block;margin-bottom:2px}
+.tag{font-family:var(--mono);font-size:11.5px;padding:2px 8px;border-radius:999px;border:1px solid var(--go);color:var(--go);margin-left:6px;white-space:nowrap}
+.note{margin-top:22px;padding:14px 18px;border:1px solid var(--line);background:var(--soft);border-radius:8px;max-width:66ch;font-size:16.5px}
+</style>
+
+<div class="frame">
+
+<div class="col">
+  <div class="kicker">HexoKit · design record · 5 Dec 2026</div>
+  <h1>Meet the Conductor</h1>
+  <p class="lede">The operator runs one plan in one workspace. The Conductor is the agent above it: one per machine, deciding where each plan runs and moving work between machines.</p>
+</div>
+
+<div class="split">
+  <div><span class="who">Operator</span><p>Owns <strong>plan execution</strong>: turns a plan into a queue, spawns agents, watches them, merges.</p></div>
+  <div class="con"><span class="who">Conductor</span><p>Owns <strong>placement and lifecycle</strong>: which machine and workspace a plan runs in, starting it, retiring it, moving it.</p></div>
+</div>
+
+<h2>The shape</h2>
+<div class="col"><p>Each machine has exactly one Conductor. It starts a workspace and an operator for each plan. Conductors on different machines are peers, and one of them is the leader.</p></div>
+<figure>
+  <div class="diagram">
+    <svg viewBox="0 0 920 400" role="img" aria-label="Two machines, each with one Conductor above two operators, each operator above its agents. The two Conductors are linked by MCP over HTTP.">
+      <rect class="m" x="20" y="44" width="420" height="336" rx="14"/>
+      <rect class="m" x="480" y="44" width="420" height="336" rx="14"/>
+      <text class="ml" x="36" y="32">Machine A · always on · leader</text>
+      <text class="ml" x="496" y="32">Machine B</text>
+
+      <rect class="b con" x="60" y="80" width="340" height="64" rx="10"/>
+      <text class="tl" x="230" y="119" text-anchor="middle">Conductor</text>
+      <rect class="b con" x="520" y="80" width="340" height="64" rx="10"/>
+      <text class="tl" x="690" y="119" text-anchor="middle">Conductor</text>
+
+      <line class="ec" x1="412" y1="112" x2="508" y2="112"/>
+      <polygon class="ahc" points="400,112 414,105 414,119"/>
+      <polygon class="ahc" points="520,112 506,105 506,119"/>
+      <text class="el" x="460" y="98" text-anchor="middle">MCP / HTTP</text>
+
+      <path class="e" d="M230 144 V172 M140 172 H320 M140 172 V200 M320 172 V200"/>
+      <path class="e" d="M690 144 V172 M600 172 H780 M600 172 V200 M780 172 V200"/>
+
+      <rect class="b op" x="60" y="200" width="160" height="64" rx="10"/>
+      <text class="t" x="140" y="228" text-anchor="middle">Operator</text><text class="s" x="140" y="248" text-anchor="middle">plan 1</text>
+      <rect class="b op" x="240" y="200" width="160" height="64" rx="10"/>
+      <text class="t" x="320" y="228" text-anchor="middle">Operator</text><text class="s" x="320" y="248" text-anchor="middle">plan 2</text>
+      <rect class="b op" x="520" y="200" width="160" height="64" rx="10"/>
+      <text class="t" x="600" y="228" text-anchor="middle">Operator</text><text class="s" x="600" y="248" text-anchor="middle">plan 3</text>
+      <rect class="b op" x="700" y="200" width="160" height="64" rx="10"/>
+      <text class="t" x="780" y="228" text-anchor="middle">Operator</text><text class="s" x="780" y="248" text-anchor="middle">plan 4</text>
+
+      <path class="e" d="M140 264 V300 M320 264 V300 M600 264 V300 M780 264 V300"/>
+
+      <rect class="b ag" x="60" y="300" width="160" height="48" rx="10"/><text class="t" x="140" y="329" text-anchor="middle">Agents</text>
+      <rect class="b ag" x="240" y="300" width="160" height="48" rx="10"/><text class="t" x="320" y="329" text-anchor="middle">Agents</text>
+      <rect class="b ag" x="520" y="300" width="160" height="48" rx="10"/><text class="t" x="600" y="329" text-anchor="middle">Agents</text>
+      <rect class="b ag" x="700" y="300" width="160" height="48" rx="10"/><text class="t" x="780" y="329" text-anchor="middle">Agents</text>
+    </svg>
+  </div>
+  <figcaption>An <strong>execution</strong> is one plan with the operator running it, in its own workspace. That is the thing a Conductor places and, usually, the thing that moves between machines.</figcaption>
+</figure>
+
+<h2>What wakes it</h2>
+<div class="col">
+  <p>Events and messages, never a polling loop. A loop that wakes a long-lived agent on a clock was what made the first operator expensive.</p>
+  <p>A Conductor <strong>subscribes</strong> to things it cares about: a plan finishing, a tab reaching a state, a timer. The operator side checks those conditions in Go, at no model cost, and reports only when one turns true.</p>
+</div>
+<figure>
+  <div class="diagram">
+    <svg viewBox="0 0 920 150" role="img" aria-label="Something happens, the operator's free check notices, the event is written to an outbox file, the Conductor wakes and acts, then saves its note and goes idle.">
+      <rect class="b" x="10" y="30" width="160" height="84" rx="10"/>
+      <text class="t" x="90" y="62" text-anchor="middle">Something happens</text>
+      <text class="s" x="90" y="82" text-anchor="middle">plan done · tab waiting</text><text class="s" x="90" y="98" text-anchor="middle">timer</text>
+      <rect class="b go" x="195" y="30" width="160" height="84" rx="10"/>
+      <text class="t" x="275" y="62" text-anchor="middle">Free check</text>
+      <text class="s" x="275" y="82" text-anchor="middle">Go, no model,</text><text class="s" x="275" y="98" text-anchor="middle">on the operator's side</text>
+      <rect class="b" x="380" y="30" width="160" height="84" rx="10"/>
+      <text class="t" x="460" y="62" text-anchor="middle">Outbox</text>
+      <text class="s" x="460" y="82" text-anchor="middle">a file, so the event</text><text class="s" x="460" y="98" text-anchor="middle">survives a restart</text>
+      <rect class="b con" x="565" y="30" width="160" height="84" rx="10"/>
+      <text class="t" x="645" y="62" text-anchor="middle">Conductor wakes</text>
+      <text class="s" x="645" y="82" text-anchor="middle">reads its note,</text><text class="s" x="645" y="98" text-anchor="middle">decides, acts</text>
+      <rect class="b" x="750" y="30" width="160" height="84" rx="10"/>
+      <text class="t" x="830" y="62" text-anchor="middle">Goes idle</text>
+      <text class="s" x="830" y="82" text-anchor="middle">saves its note first</text>
+      <g class="e"><line x1="170" y1="72" x2="187" y2="72"/><line x1="355" y1="72" x2="372" y2="72"/><line x1="540" y1="72" x2="557" y2="72"/><line x1="725" y1="72" x2="742" y2="72"/></g>
+      <g class="ah"><polygon points="195,72 185,67 185,77"/><polygon points="380,72 370,67 370,77"/><polygon points="565,72 555,67 555,77"/><polygon points="750,72 740,67 740,77"/></g>
+    </svg>
+  </div>
+  <figcaption>Another agent, usually another Conductor, can also wake it with a message. The receiving machine names the sender; the sender does not declare itself. A message from another agent never grants authority.</figcaption>
+</figure>
+
+<h2>The leader</h2>
+<div class="col">
+  <p>One Conductor leads and decides placement. Every Conductor still starts, stops and moves executions on its own machine.</p>
+  <ul>
+    <li><strong>It stays on an always-on machine.</strong> You can talk to any Conductor; it forwards placement requests to the leader.</li>
+    <li><strong>You change it with a command</strong>, such as <code>rk conductor lead --host B</code>. The same action is in the palette, and telling a Conductor in chat just runs it. It is not a setting.</li>
+    <li><strong>Nothing takes over on its own.</strong> If the leader is unreachable, running plans continue, reports wait, and nothing new is placed until it returns or you move leadership.</li>
+    <li><strong>No central record.</strong> Each machine stores the highest leadership counter it has seen and who holds it. Every message carries the sender's counter, so a stale leader steps down on first contact.</li>
+    <li><strong>"This host sleeps"</strong> is a per-machine setting. It only makes the lead command warn or refuse on a laptop.</li>
+  </ul>
+</div>
+
+<h2>Between machines</h2>
+<div class="tablewrap"><table>
+  <thead><tr><th>Topic</th><th>Decision</th></tr></thead>
+  <tbody>
+    <tr><td>Wire</td><td class="wrap">MCP over HTTP, not SSH. HexoKit has to solve HTTP between machines anyway, and the MCP allowlist bounds what a peer can do where SSH would give it a shell.</td></tr>
+    <tr><td>Auth</td><td class="wrap">None. HexoKit stays authless and is fenced by the tailnet.</td></tr>
+    <tr><td>Direction</td><td class="wrap">Not every tailnet allows calls both ways. One dialable direction per pair is enough if events wait in an outbox and the dialing side pulls them; <code>/mcp</code> cannot push today. A Conductor should sit on a host with a published tailnet service.</td></tr>
+    <tr><td>Who calls</td><td class="wrap">The agent runs <code>rk</code>; <code>rk</code> speaks MCP to the other machine. The agent does not hold the connections itself.</td></tr>
+    <tr><td>Host list</td><td class="wrap">Only the client knows the hosts. Proposed: the client pushes its list to each daemon, so a Conductor can read it with no client connected.</td></tr>
+  </tbody>
+</table></div>
+
+<h2>Memory and context</h2>
+<div class="col">
+  <p>The Conductor keeps its memory in files, so its conversation can be thrown away at any time and restarted from its notes. That keeps each wake cheap.</p>
+  <p>The same idea now exists for every agent as <code>rk context save | load | list</code>: a context is a <strong>summary note</strong> of at most 64 KiB, not the conversation itself. It lives in the state home and works across harnesses. Moving one to another machine comes later, and one MCP call can carry it.</p>
+</div>
+
+<h2>What exists and what is missing</h2>
+<div class="pair">
+  <div class="card have">
+    <h3>Already built for the operator</h3>
+    <ul>
+      <li>MCP tools to start a workspace, start its operator, hand it work and read load</li>
+      <li>Cron entries that wake an agent by role</li>
+      <li>Waking on an agent going idle or waiting</li>
+      <li>The queue knows when a plan is finished</li>
+      <li>Safe delivery of text into an agent, queued when it is busy</li>
+      <li>A find-or-create launcher for one tagged agent (<code>rk coordinator</code> in PR #1260)</li>
+    </ul>
+  </div>
+  <div class="card need">
+    <h3>New work</h3>
+    <ul>
+      <li>Reporting an event to a subscriber outside the workspace</li>
+      <li>A one-shot timer</li>
+      <li>A message lane between agents, with the sender named</li>
+      <li>An MCP client inside <code>rk</code></li>
+      <li>An outbox per subscriber</li>
+      <li>The host list and a reachability probe</li>
+      <li>Leadership state and the lead command</li>
+      <li>Handing an execution from one machine to another</li>
+    </ul>
+  </div>
+</div>
+
+<h2>Proposed order</h2>
+<div class="col"><p>The first six steps give a Conductor that manages several workspaces on one machine. That is useful alone, and it tests events and reset before any network is involved.</p></div>
+<div class="steps">
+  <div class="card">
+    <h3>One machine</h3>
+    <ol>
+      <li><span class="k">K1</span><span><code>rk conductor</code>: one tagged Conductor per machine</span></li>
+      <li><span class="k">K2</span><span>Start an execution in one step: workspace, operator, plan</span></li>
+      <li><span class="k">K3</span><span>Events: subscriptions, outbox, timer</span></li>
+      <li><span class="k">K4</span><span><code>rk conductor send</code></span></li>
+      <li><span class="k">K5</span><span>Memory and reset</span></li>
+      <li><span class="k">K6</span><span>The Conductors and Operators boards</span></li>
+    </ol>
+  </div>
+  <div class="card">
+    <h3>Between machines</h3>
+    <ol>
+      <li><span class="k">K7</span><span>MCP client in <code>rk</code>, host list, reachability</span></li>
+      <li><span class="k">K8</span><span>Messages and events across machines</span></li>
+      <li><span class="k">K9</span><span>Leadership</span></li>
+      <li><span class="k">K10</span><span>Handing over an execution with its context note</span></li>
+    </ol>
+  </div>
+</div>
+
+<h2>Three answers</h2>
+<div class="col"><p>These were the open questions. Each now has an answer.</p></div>
+<div class="tablewrap"><table>
+  <thead><tr><th>Question</th><th>Answer</th></tr></thead>
+  <tbody>
+    <tr><td>First events</td><td class="wrap">Three: plan finished, something needs you, a timer. A subscription fires once by default. Example: "run plan X on machine B, then plan Y" leaves one request on B, "tell me when plan X is done".</td></tr>
+    <tr><td>Reset</td><td class="wrap">Both rules. The Conductor restarts from its note once it has been idle long enough that its conversation is no longer cached. As a backstop it also restarts at <strong>100k tokens</strong>.</td></tr>
+    <tr><td>Dashboard</td><td class="wrap">Two pre-made boards, <strong>Conductors</strong> and <strong>Operators</strong>, filled automatically. An empty board says how to start one: type <code>rk operator</code> or <code>rk conductor</code> in any tab. A pane takes the border colour of its workspace when the workspace has one. The Operators board replaces the operator's full page; the ⌘J drawer stays, with Tasks, Activity and Cron. The Conductors board holds one pane per machine for now; more become possible later if Conductors get names.</td></tr>
+  </tbody>
+</table></div>
+
+<h2>Still open</h2>
+<div class="col">
+  <p>Three smaller points: the 100k backstop needs a context-usage reading, which is not on main yet, so the idle rule ships first. The subscription command's name, flags and message text are not designed. A pre-made board needs rules: a reserved name, no rename or delete, and whether you can pin other windows to it.</p>
+</div>
+
+<div class="note">
+  <strong>Leaned towards, not confirmed.</strong> One operator per plan, which changes how plans map to workspaces. Promoting an existing agent to Conductor by saving a note and starting it fresh on the <code>rk-daemon</code> server. A separate network-wide orchestrator was drawn as an alternative and never explicitly ruled out; the leader plays that part here.
+</div>
+
+<h2>Where this came from</h2>
+<div class="col">
+  <p class="small">This design grew out of an evaluation of the coordinator stack, PRs #1257 to #1261. Two fixes from that stack have since merged on their own: serialized cron entry writes (#1271) and keeping other tools' hook handlers (#1270). The rules kept from it are that a delivery receipt is not an acknowledgment, that a message from another agent never grants authority, and that a counter fences a stale holder. The full record is <code>fab/plans/sahil/26-12-05-conductor.md</code>.</p>
+</div>
+
+</div>
