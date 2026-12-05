@@ -56,7 +56,7 @@ Use a one-shot when you want one wake-up, not a cadence; a repeating entry that 
 ### Plan-done subscriptions
 
 ```sh
-rk cron add "Review the auth plan PRs and report." --once --wake-on plan-done --group auth --role conductor
+rk cron add "Review the auth plan PRs and report." --once --wake-on plan-done --group auth --role operator
 ```
 
 `plan-done` means every item queued with `rk operator autopilot queue --group auth`

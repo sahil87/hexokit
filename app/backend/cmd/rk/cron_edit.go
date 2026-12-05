@@ -185,7 +185,7 @@ func runCronEdit(cmd *cobra.Command, id string) error {
 		if stored.IsPlanSubscription() && merged.Schedule.At == 0 && !scheduleSet && !merged.IsPlanSubscription() {
 			return usageError(fmt.Errorf("a plan-done subscription needs its wake; pass a replacement schedule or use rk cron rm %s", id))
 		}
-		if err := cronOnceWakeOnUsage(merged.Schedule, merged.WakeOn); err != nil {
+		if err := cronOnceWakeOnUsage(merged.Schedule, merged.WakeOn != nil); err != nil {
 			return err
 		}
 		if err := cron.ValidateRespawnIntent(merged); err != nil {

@@ -140,7 +140,7 @@ entries:
     name: auth plan finished
     schedule: { kind: once }
     wake_on: { event: plan-done, group: auth }
-    target: { kind: role, role: conductor }
+    target: { kind: role, role: operator }
     payload: "Review the auth plan PRs."
     deliver: when-idle
     if_absent: skip

@@ -125,7 +125,7 @@ var cronAddCmd = &cobra.Command{
   rk cron add "morning digest" --cron "0 9 * * *" --deliver skip-if-busy
   rk cron add "re-check the deploy and report" --in 20m --role operator
   rk cron add "standup in five" --at 2026-12-06T09:25:00+05:30
-  rk cron add "Review the auth plan PRs" --once --wake-on plan-done --group auth --role conductor
+  rk cron add "Review the auth plan PRs" --once --wake-on plan-done --group auth --role operator
   rk cron add "anything waiting on me? one line" --backoff --min 3m --max 24m --wake-on agent-state-change --deliver skip-if-busy --session 4fe2abc-1c3b-4f7e-9a2d-8b5c4e1f0a37 --if-absent respawn
   rk cron add "follow up" --every 2h --session 4fe2abc-1c3b-4f7e-9a2d-8b5c4e1f0a37`,
 	Args: usageArgs(cobra.ExactArgs(1)),
@@ -298,8 +298,8 @@ func cronAddDeliverPolicy(cmd *cobra.Command, schedule cron.Schedule) (string, e
 }
 
 // cronOnceWakeOnUsage gives timed one-shots the same guidance in add and edit.
-func cronOnceWakeOnUsage(schedule cron.Schedule, wakeOn *cron.WakeOn) error {
-	if schedule.Kind == cron.ScheduleOnce && schedule.At > 0 && wakeOn != nil {
+func cronOnceWakeOnUsage(schedule cron.Schedule, hasWake bool) error {
+	if schedule.Kind == cron.ScheduleOnce && schedule.At > 0 && hasWake {
 		return usageError(fmt.Errorf("--wake-on does not apply with --in/--at: a one-shot fires at its time only"))
 	}
 	return nil
@@ -468,8 +468,8 @@ const (
 
 func cronAddWakeFromFlags(cmd *cobra.Command, schedule cron.Schedule) (*cron.WakeOn, error) {
 	flags := cmd.Flags()
-	if schedule.Kind == cron.ScheduleOnce && schedule.At > 0 && flags.Changed("wake-on") {
-		return nil, cronOnceWakeOnUsage(schedule, &cron.WakeOn{})
+	if err := cronOnceWakeOnUsage(schedule, flags.Changed("wake-on")); err != nil {
+		return nil, err
 	}
 	if cronAddWakeOn == cron.WakePlanDone {
 		switch {

@@ -265,6 +265,12 @@ func engineView(statePath string) (*operator.State, map[string]operator.TrackedI
 	if esErr != nil {
 		return nil, nil, esErr
 	}
+	st, projections := es.view(ledger)
+	return st, projections, nil
+}
+
+// view applies the ledger's projection facts to a loaded engine snapshot.
+func (es *engineState) view(ledger *operator.State) (*operator.State, map[string]operator.TrackedItem) {
 	projections := map[string]operator.TrackedItem{}
 	ledgerByID := map[string]operator.TrackedItem{}
 	for _, it := range ledger.Tracked {
@@ -299,7 +305,7 @@ func engineView(statePath string) (*operator.State, map[string]operator.TrackedI
 		}
 		st.Tracked = append(st.Tracked, legacy)
 	}
-	return st, projections, nil
+	return st, projections
 }
 
 // QueueEntries returns each queue item's entry by id, for the run brief.
