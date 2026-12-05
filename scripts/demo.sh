@@ -32,7 +32,7 @@
 # app/desktop and launches THAT shell via DEMO_SHELL_APP_DIR — the old
 # Electron build is part of "before"), then once against the working tree.
 # Default <ref>: the merge-base of HEAD with the active change's base branch
-# (fab status get-base-branch), falling back to origin/main, then main. The
+# (origin's tracking ref first), falling back to origin/main, then main. The
 # temp worktree is removed on EXIT, failure included. A failing before pass
 # is reported, never fatal — only the after pass's status is this script's
 # exit code. A web-only --before never pays for an Electron install.
@@ -50,7 +50,19 @@ SHELL_DEMO_DIR="$REPO_ROOT/app/desktop/tests/demo"
 OUT_DIR="$REPO_ROOT/.demo"
 CLI_SYSTEM_PATH="/usr/bin:/bin"
 CLI_COMMAND_LIMIT="10s"
-CLI_STUBS=(gh gig fab wt code-server claude codex agy kimi opencode)
+# These tools can change host services, launch applications, or reach the
+# network even when HOME and the tmux socket directory are private.
+CLI_STUBS=(
+  agy claude codex copilot gemini kimi opencode
+  fab gh gig shll ssh tailscale wt
+  apt-get brew hdiutil launchctl loginctl sudo systemctl
+  code-server open osascript update-desktop-database xdg-open
+  chromium chromium-browser firefox google-chrome google-chrome-stable x-www-browser
+  alacritty foot gnome-terminal kitty lxterm uxterm x-terminal-emulator xfce4-terminal xterm
+  Xtigervnc Xvnc dbus-run-session icewm-session openbox xfwm4 i3 kwin_x11 x-session-manager
+  cinnamon-session lxqt-session mate-session startlxde startlxqt startplasma-x11 startxfce4
+  xclip xdotool xrandr xsel xsetroot
+)
 
 # Desktop-shell paths whose diff REQUIRES a shell recording (Constitution §
 # PR Evidence). Directory entries end in `/` and match as prefixes; entries
@@ -77,10 +89,10 @@ usage: just demo <name> [--before [<ref>]] [--desktop-only | --mobile-only] [--m
                   app/frontend/tests/demo/<name>.demo.ts (web spec), or
                   app/desktop/tests/demo/<name>.demo.ts (Electron shell spec,
                   Linux/Xvfb only). Run each matching lane: CLI, web, shell.
-  --before [ref]  also run against <ref> (default: merge-base with the
-                  change's base branch, else origin/main, else main); a shell
-                  before pass compiles the base tree's app/desktop and runs
-                  the base tree's shell
+  --before [ref]  also run against <ref> (default: merge-base with the change's
+                  base branch, preferring its origin tracking ref, then falling
+                  back to origin/main or main). The shell pass builds and runs
+                  the base tree's app/desktop.
   --desktop-only  record only the web lane's desktop project (1280x800);
                   requires a web spec
   --mobile-only   record only the web lane's mobile project (375x812); ditto
@@ -193,20 +205,20 @@ if has_lane shell; then
 fi
 
 # The --before ref / warning base: an explicit argument wins; otherwise the
-# merge-base of HEAD with the active change's base branch, falling back to
-# origin/main, then main. Shared by the --before pass and the shell-path
-# warning so both diff against the same base.
+# merge-base of HEAD with the active change's base branch. Prefer its origin
+# tracking ref to a possibly stale local branch. The shell-path warning uses
+# the same base.
 resolve_before_ref() {
   if [[ -n "$before_ref" ]]; then printf '%s\n' "$before_ref"; return 0; fi
   local candidates=() change base c mb
   change="$(sed -n 's/^id: *//p' "$REPO_ROOT/.fab-status.yaml" 2>/dev/null | head -1)"
   if [[ -n "$change" ]]; then
     base="$(fab status get-base-branch "$change" 2>/dev/null || true)"
-    [[ -n "$base" ]] && candidates+=("$base")
+    [[ -n "$base" ]] && candidates+=("refs/remotes/origin/$base" "$base")
   fi
-  candidates+=(origin/main main)
+  candidates+=(refs/remotes/origin/main refs/heads/main)
   for c in "${candidates[@]}"; do
-    if mb="$(git -C "$REPO_ROOT" merge-base HEAD "$c" 2>/dev/null)"; then
+    if mb="$(git -C "$REPO_ROOT" merge-base -- HEAD "$c" 2>/dev/null)"; then
       printf '%s\n' "$mb"
       return 0
     fi
@@ -354,6 +366,10 @@ run_cli_pass() {
   fi
 }
 
+cli_rig_path() {
+  printf '%s\n' "$1/bin:$CLI_SYSTEM_PATH:${cli_tmux%/*}:${cli_git%/*}"
+}
+
 run_cli_command() (
   local rig="$1" cmd="$2"
   cd "$rig/work" || return 1
@@ -362,7 +378,7 @@ run_cli_command() (
     XDG_DATA_HOME="$rig/home/.local/share" XDG_CACHE_HOME="$rig/home/.cache" \
     TMUX_TMPDIR="$rig/tmux" E2E_TMUX_FAMILY="$cli_family" DEMO_TMUX_SERVER="${cli_family}0" \
     RK_PORT="$cli_port" RK_HOST=127.0.0.1 \
-    PATH="$rig/bin:$CLI_SYSTEM_PATH:${cli_tmux%/*}:${cli_git%/*}" \
+    PATH="$(cli_rig_path "$rig")" \
     TERM=xterm-256color LANG=C.UTF-8 NO_COLOR=1 bash -c "$cmd" </dev/null
 )
 
@@ -393,11 +409,15 @@ write_cli_transcript() {
 }
 
 cleanup_cli_rigs() {
-  local rig socket
+  local rig socket rig_path
   for rig in "$cli_scratch"/{before,after}; do
     [[ -d "$rig/tmux" ]] || continue
+    rig_path="$(cli_rig_path "$rig")"
     while IFS= read -r -d '' socket; do
-      env -i HOME="$rig/home" PATH="$CLI_SYSTEM_PATH" "$cli_tmux" -S "$socket" kill-server >/dev/null 2>&1 || true
+      if ! env -i HOME="$rig/home" PATH="$rig_path" "$cli_tmux" -S "$socket" kill-server >/dev/null 2>&1 &&
+        [[ -S "$socket" ]]; then
+        printf 'WARNING: could not stop the tmux server at %s\n' "$socket" >&2
+      fi
     done < <(find "$rig/tmux" -type s -print0)
   done
   rm -rf -- "$cli_scratch"
@@ -477,7 +497,7 @@ fi
 after_variant=""
 [[ -n "$before" ]] && after_variant=after
 after_status=0
-after_cli_problem=""
+after_problems=()
 cli_problem=""
 if has_lane cli; then
   if configure_cli_rig; then
@@ -485,12 +505,12 @@ if has_lane cli; then
       before_problems+=("$cli_problem")
     fi
     if ! run_cli_pass "$after_variant" "$REPO_ROOT"; then
-      after_cli_problem="$cli_problem"
+      after_problems+=("After CLI transcript was not produced: $cli_problem.")
       after_status=1
     fi
   else
     [[ -n "$before_ready" ]] && before_problems+=("the CLI rig could not be configured")
-    after_cli_problem="the CLI rig could not be configured"
+    after_problems+=("After CLI transcript was not produced: the CLI rig could not be configured.")
     after_status=1
   fi
 fi
@@ -522,17 +542,24 @@ if [[ -n "$before_ready" ]] && { has_lane web || has_lane shell; }; then
 fi
 
 if has_lane web; then
-  run_pass "$after_variant" "" >&2 || after_status=$?
+  run_pass "$after_variant" "" >&2 || {
+    after_status=$?
+    after_problems+=("After web recording is missing or incomplete: the web pass failed.")
+  }
 fi
 if has_lane shell; then
   # The current tree's compile failing fails the run (unlike the before
   # tree's), but the summary below still prints so a web lane recorded in the
   # same invocation keeps its hand-off.
   if "$SCRIPT_DIR/compile-desktop.sh" "$REPO_ROOT/app/desktop" >&2; then
-    run_shell_pass "$after_variant" "" >&2 || after_status=$?
+    run_shell_pass "$after_variant" "" >&2 || {
+      after_status=$?
+      after_problems+=("After shell recording is missing or incomplete: the shell pass failed.")
+    }
   else
     after_status=$?
     echo "ERROR: desktop compile failed — no shell recording" >&2
+    after_problems+=("After shell recording was not produced: the desktop compile failed.")
   fi
 fi
 
@@ -593,9 +620,9 @@ for v in "${variants[@]}"; do
     md_rows+=("")
   fi
 done
-if [[ -n "$after_cli_problem" ]]; then
-  md_rows+=("After CLI transcript was not produced: $after_cli_problem." "")
-fi
+for problem in ${after_problems[@]+"${after_problems[@]}"}; do
+  md_rows+=("$problem" "")
+done
 
 echo
 echo "Recorded:"

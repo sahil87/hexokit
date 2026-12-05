@@ -18,19 +18,45 @@ git add app/backend configs/tmux
 tree="$(git write-tree)"
 empty_tree="$(git mktree </dev/null)"
 commit_fixture() {
-  git -c user.name='Demo Test' -c user.email='demo-test@example.invalid' commit-tree "$1" -m "$2"
+  local tree="$1" message="$2"
+  shift 2
+  git -c user.name='Demo Test' -c user.email='demo-test@example.invalid' commit-tree "$tree" -m "$message" "$@"
 }
 base="$(commit_fixture "$tree" 'Buildable base')"
 broken="$(commit_fixture "$empty_tree" 'Base without a backend')"
-git update-ref refs/heads/main "$base"
+fork="$(commit_fixture "$tree" 'Newer base' -p "$base")"
+head="$(commit_fixture "$tree" 'Feature head' -p "$fork")"
+remote="$(commit_fixture "$tree" 'Updated remote base' -p "$fork")"
+git update-ref refs/heads/main "$head"
+git update-ref refs/heads/release/demo "$base"
+git update-ref refs/remotes/origin/main "$base"
+git update-ref refs/remotes/origin/release/demo "$remote"
 base_sha="$(git rev-parse --short "$base")"
+fork_sha="$(git rev-parse --short "$fork")"
+
+cat > .fab-status.yaml <<'STATUS'
+id: demo
+STATUS
+cat > bin/fab <<'STUB'
+#!/bin/sh
+[ "$*" = 'status get-base-branch demo' ] || exit 1
+printf '%s\n' 'release/demo'
+STUB
+
+# Exercise teardown through a wrapper that needs a non-system PATH entry.
+ln -s "$(type -P tmux)" bin/demo-real-tmux
+cat > bin/tmux <<'STUB'
+#!/bin/sh
+# managed-by: rk agent-setup (tmux guard shim)
+exec demo-real-tmux "$@"
+STUB
 
 cat > bin/pnpm <<'STUB'
 #!/bin/sh
 printf 'pnpm was invoked\n' >> "$DEMO_TEST_FIXTURE/pnpm-calls"
 exit 1
 STUB
-chmod +x bin/pnpm
+chmod +x bin/{fab,pnpm,tmux}
 export PATH="$fixture/bin:$PATH" DEMO_TEST_FIXTURE="$fixture"
 export GH_TOKEN=fixture-credential RK_PORT=42001 RK_HOST=fixture-host RK_CONFIG_DIR="$fixture/config"
 export TMUX_TMPDIR="$fixture/ambient-tmux" TMUX=fixture-socket TMUX_PANE=%9
@@ -50,6 +76,7 @@ printf 'path=%s\n' "$PATH"
 if read -r value; then echo 'stdin was open'; else echo 'stdin was closed'; fi
 test "$(command -v rk)" = "${HOME%/home}/bin/rk" && test "$(readlink "$(command -v rk)")" = hexokit && rk completion --help
 gh pr view && gig roster && fab status && wt list && code-server --help && claude --help && codex --help
+command -v launchctl systemctl
 printf '```\n'
 tmux -f /dev/null -L "$DEMO_TMUX_SERVER" new-session -d -s demo 'sleep 60' && tmux -L "$DEMO_TMUX_SERVER" display-message -p 'pid=#{pid}'
 tmux -f /dev/null -S "$TMUX_TMPDIR/extra" new-session -d -s demo 'sleep 60' && tmux -S "$TMUX_TMPDIR/extra" display-message -p 'pid=#{pid}'
@@ -136,6 +163,8 @@ grep -Fq 'Generate the autocompletion script' "$transcript" || fail "Built rk co
 for stub in 'gh: pr view' 'gig: roster' 'fab: status' 'wt: list' 'code-server: --help' 'claude: --help' 'codex: --help'; do
   assert_line "$transcript" "fake $stub"
 done
+assert_line "$transcript" "$rig/bin/launchctl"
+assert_line "$transcript" "$rig/bin/systemctl"
 assert_line after.out '### After (working tree)'
 assert_line after.out '  (nothing to attach)'
 assert_cleanup "$transcript"
@@ -152,6 +181,11 @@ assert_line compare.out '  (nothing to attach)'
 assert_cleanup "$before_md"
 assert_cleanup "$after_md"
 
+just demo test-cli --before > default.out
+assert_line default.out "### Before ($fork_sha)"
+assert_cleanup "$before_md"
+assert_cleanup "$after_md"
+
 printf '%s\n' 'stale transcript' > "$before_md"
 just demo test-cli --before "$broken" > broken.out 2> broken.err
 assert_line broken.out 'Before was not produced.'
@@ -159,6 +193,35 @@ assert_line broken.out '- Before: the CLI build failed.'
 assert_line broken.out '### After (working tree)'
 [[ ! -e "$before_md" && -f "$after_md" ]] || fail "A broken base left a stale transcript or stopped After"
 assert_cleanup "$after_md"
+
+touch app/frontend/tests/demo/test-cli.demo.ts
+cat > scripts/test-e2e.sh <<'STUB'
+#!/bin/sh
+[ "$RK_E2E_LANE" != shell-demo ] || exit 8
+printf 'partial recording\n' > "$DEMO_OUT_DIR/$DEMO_NAME-desktop.webm"
+exit 7
+STUB
+chmod +x scripts/test-e2e.sh
+if [[ "$(uname -s)" == Linux ]]; then
+  touch app/desktop/tests/demo/test-cli.demo.ts
+  printf '#!/bin/sh\nexit 0\n' > scripts/compile-desktop.sh
+  cp scripts/compile-desktop.sh bin/Xvfb
+  cp scripts/compile-desktop.sh bin/ffmpeg
+  printf '#!/bin/sh\nshift 3\nexec "$@"\n' > bin/xvfb-run
+  chmod +x scripts/compile-desktop.sh bin/{Xvfb,ffmpeg,xvfb-run}
+fi
+if just demo test-cli > mixed.out 2> mixed.err; then
+  fail "Failed visual passes returned success"
+fi
+assert_line mixed.out '### After (working tree)'
+assert_line mixed.out 'After web recording is missing or incomplete: the web pass failed.'
+if [[ -f app/desktop/tests/demo/test-cli.demo.ts ]]; then
+  assert_line mixed.out 'After shell recording is missing or incomplete: the shell pass failed.'
+  rm app/desktop/tests/demo/test-cli.demo.ts
+fi
+assert_line mixed.out '  gh pr edit --attach .demo/test-cli-desktop.webm'
+assert_cleanup "$transcript"
+rm app/frontend/tests/demo/test-cli.demo.ts
 
 mv app/backend/cmd/rk/main.go app/backend/cmd/rk/main.go.disabled
 if just demo test-cli --before "$base" > failure.out 2> failure.err; then

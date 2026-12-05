@@ -138,8 +138,8 @@ A `scripts/test-demo.sh` (mirroring `scripts/test-release.sh`) driven by a one-l
 ### Phase 2: Transcript lane
 
 - [x] T005 Add the cli lane to `scripts/demo.sh`: lane detection for `app/backend/tests/demo/<name>.demo`, three-directory unknown-demo listing with tags, web-only flag guard, header comment and `usage()` <!-- R7 -->
-- [x] T006 Implement the cli rig in `scripts/demo.sh` (scratch dir, env, fake CLIs, PATH, sentinel port from ports.env, private TMUX_TMPDIR + family server name, EXIT cleanup killing rig tmux servers) <!-- R8 -->
-- [x] T007 Implement After/Before builds in `scripts/demo.sh` (tmux.conf copy, `go build` into rig bin with `rk` symlink, reuse `before_wt`, skip `pnpm install` when no web lane, Before failure reported, After failure fatal) <!-- R9 -->
+- [x] T006 Implement the cli rig in `scripts/demo.sh` (scratch dir, env, fake CLIs, PATH, sentinel port from ports.env, private TMUX_TMPDIR + family server name, EXIT cleanup killing rig tmux servers) <!-- R8 --> <!-- rework: rig must stub service managers (launchctl/systemctl) and other machine-mutating CLIs; teardown must resolve tmux with the same PATH as the commands -->
+- [x] T007 Implement After/Before builds in `scripts/demo.sh` (tmux.conf copy, `go build` into rig bin with `rk` symlink, reuse `before_wt`, skip `pnpm install` when no web lane, Before failure reported, After failure fatal) <!-- R9 --> <!-- rework: bare --before must use the base branch's remote-tracking ref (origin/<base>) before the local branch, which can be stale -->
 - [x] T008 Implement transcript writing, stale-file sweep, and report integration (produced-files list, console fences under Before/After headings with SHA, no attach entries) in `scripts/demo.sh` <!-- R10 -->
 - [x] T009 Commit at least one stable demo at `app/backend/tests/demo/<name>.demo` and update the `justfile` comment above `demo *args:` (recipe stays one line) <!-- R7 -->
 
@@ -164,49 +164,54 @@ A `scripts/test-demo.sh` (mirroring `scripts/test-release.sh`) driven by a one-l
 
 ### Functional Completeness
 
-- [ ] A-001 R1: § PR Evidence opens with one pointer sentence to the pr-evidence standard naming the shared contract items, and contains none of the removed restated rules
-- [ ] A-002 R2: Every hexokit-specific rule listed in R2 is present with its original MUST/SHALL strength
-- [ ] A-003 R3: § PR Evidence requires Before/After transcripts for `rk`/`hexokit` output/exit changes and names how to produce them; no CLI exemption remains
-- [ ] A-004 R4: Governance line reads version 3.0.0, Ratified 2026-03-02, Last Amended 2026-12-05
+- [x] A-001 R1: § PR Evidence opens with one pointer sentence to the pr-evidence standard naming the shared contract items, and contains none of the removed restated rules
+- [x] A-002 R2: Every hexokit-specific rule listed in R2 is present with its original MUST/SHALL strength
+- [x] A-003 R3: § PR Evidence requires Before/After transcripts for `rk`/`hexokit` output/exit changes and names how to produce them; no CLI exemption remains
+- [x] A-004 R4: Governance line reads version 3.0.0, Ratified 2026-03-02, Last Amended 2026-12-05
 - [ ] A-005 R5: No `No recording` hit remains outside `fab/changes/`, `node_modules`, `.git` (memory files included after hydrate)
-- [ ] A-006 R6: operator.md L2 has the CLI-transcript row and a `No evidence:` row; context.md documents the cli lane; code-quality.md mentions CLI transcripts
-- [ ] A-007 R7: `just demo <name>` with only `app/backend/tests/demo/<name>.demo` runs the cli lane alone; a committed stable demo exists; justfile recipe is still one line
-- [ ] A-008 R8: The rig env matches R8 (verified by `test-demo.sh`'s isolation case)
-- [ ] A-009 R9: After builds rk from the working tree without frontend/pnpm; `--before` builds the base in the temp worktree
-- [ ] A-010 R10: Transcript shape, file names, Markdown block and attach line match R10
-- [ ] A-011 R12: `just test-demo` passes and runs in `scripts/test-all.sh` and the CI backend job
+  - Review verification. The repo sweep found three legacy labels, all in the two memory files assigned to hydrate.
+- [x] A-006 R6: operator.md L2 has the CLI-transcript row and a `No evidence:` row; context.md documents the cli lane; code-quality.md mentions CLI transcripts
+- [x] A-007 R7: `just demo <name>` with only `app/backend/tests/demo/<name>.demo` runs the cli lane alone; a committed stable demo exists; justfile recipe is still one line
+- [x] A-008 R8: The rig env matches R8 (verified by `test-demo.sh`'s isolation case)
+- [x] A-009 R9: After builds rk from the working tree without frontend/pnpm; `--before` builds the base in the temp worktree
+  - `just demo cli-completion --before` built both transcripts. Its Before heading matched the independently computed merge base with `origin/main`, `3476b1f2`. The explicit-ref and configured release-branch cases also passed.
+- [x] A-010 R10: Transcript shape, file names, Markdown block and attach line match R10
+- [x] A-011 R12: `just test-demo` passes and runs in `scripts/test-all.sh` and the CI backend job
 
 ### Behavioral Correctness
 
-- [ ] A-012 R5: Plan steps that change CLI output now require transcripts rather than an escape label
-- [ ] A-013 R7: Existing web and shell lane behavior (routing, sweeps, Markdown, attach line, shell-path warning) is unchanged for names without a `.demo` command list
+- [x] A-012 R5: Plan steps that change CLI output now require transcripts rather than an escape label
+- [x] A-013 R7: Existing web and shell lane behavior (routing, sweeps, Markdown, attach line, shell-path warning) is unchanged for names without a `.demo` command list
 
 ### Removal Verification
 
 - [ ] A-014 R3: The "internal backend/CLI behavior … exempt" sentence is gone from the constitution, context.md, operator.md and memory
-- [ ] A-015 R5: No file under `fab/changes/` other than this change's folder is modified
+  - Review verification. The three project documents pass. docs/memory/run-kit/architecture/testing.md:104 still exempts CLI-only changes. R5 assigns that edit to hydrate.
+- [x] A-015 R5: No file under `fab/changes/` other than this change's folder is modified
 
 ### Scenario Coverage
 
-- [ ] A-016 R10: A test asserts the stdout/`[stderr]`/`[exit N]` shape including a non-zero exit and missing trailing newline
-- [ ] A-017 R9: A test asserts that a non-building `--before` ref reports Before not produced while After completes
+- [x] A-016 R10: A test asserts the stdout/`[stderr]`/`[exit N]` shape including a non-zero exit and missing trailing newline
+- [x] A-017 R9: A test asserts that a non-building `--before` ref reports Before not produced while After completes
 
 ### Edge Cases & Error Handling
 
-- [ ] A-018 R8: The scratch dir and any rig tmux server are gone after the script exits, including on failure
-- [ ] A-019 R7: Unknown-name error lists demos from all three directories with lane tags; `--desktop-only` on a cli-only name errors
+- [x] A-018 R8: The scratch dir and any rig tmux server are gone after the script exits, including on failure
+  - `just test-demo` on Linux verified that both private tmux servers exited and the scratch directory was removed on success and failure. Teardown exercised a tmux wrapper that requires the rig's extended PATH.
+- [x] A-019 R7: Unknown-name error lists demos from all three directories with lane tags; `--desktop-only` on a cli-only name errors
 
 ### Code Quality
 
-- [ ] A-020 Pattern consistency: New demo.sh code follows the script's existing structure (named constants, `run_pass`-style functions, explicit paths, no globs over `.demo/`)
-- [ ] A-021 No unnecessary duplication: `resolve_before_ref`, `before_wt`, name/ref validation and the report printer are reused, not copied
-- [ ] A-022 Thin justfile: new recipes are one-liners delegating to `scripts/`
-- [ ] A-023 Comments state constraints, not narration or change IDs
-- [ ] A-024 Test Integrity: `demo.sh` has no test-only environment seams
+- [x] A-020 Pattern consistency: New demo.sh code follows the script's existing structure (named constants, `run_pass`-style functions, explicit paths, no globs over `.demo/`)
+- [x] A-021 No unnecessary duplication: `resolve_before_ref`, `before_wt`, name/ref validation and the report printer are reused, not copied
+- [x] A-022 Thin justfile: new recipes are one-liners delegating to `scripts/`
+- [x] A-023 Comments state constraints, not narration or change IDs
+- [x] A-024 Test Integrity: `demo.sh` has no test-only environment seams
 
 ### Security
 
-- [ ] A-025 R8: Commands run under `env -i` with no inherited credentials or live `RK_PORT`; transcripts cannot reach the user's daemon or tmux server
+- [x] A-025 R8: Commands run under `env -i` with no inherited credentials or live `RK_PORT`; transcripts cannot reach the user's daemon or tmux server
+  - The isolation fixture verified the sentinel port, private tmux directory, cleared credentials and resolution of both service managers to rig stubs. Source inspection confirmed the macOS autostart backend resolves `launchctl` through that PATH.
 
 ## Notes
 
@@ -216,6 +221,10 @@ A `scripts/test-demo.sh` (mirroring `scripts/test-release.sh`) driven by a one-l
 - Fallback items (T015, R11) are N/A when the lane ships; T005–T012 and A-007–A-011, A-013, A-016–A-019 become N/A under the fallback.
 - Apply built the CLI lane. `just test-demo`, `just lint`, and `just demo cli-completion --before` passed. A fixture with stub visual runners verified shared-name routing, the combined report, media attachments, scoped output cleanup, and the shell-path warning.
 - The three old-label references in `docs/memory/run-kit/architecture/testing.md` and `docs/memory/run-kit/desktop-shell.md` are in scope for hydrate.
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant.
 
 ## Assumptions
 
