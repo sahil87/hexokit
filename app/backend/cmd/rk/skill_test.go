@@ -38,6 +38,7 @@ func TestSkillTopicsPrintByteIdentical(t *testing.T) {
 	}{
 		{name: "core", want: skillBundle},
 		{name: "change", topic: "change", want: skillChangeTopic},
+		{name: "context", topic: "context", want: skillContextTopic},
 		{name: "cron", topic: "cron", want: skillCronTopic},
 		{name: "display", topic: "display", want: skillDisplayTopic},
 		{name: "gui", topic: "gui", want: skillGuiTopic},
@@ -87,6 +88,7 @@ func TestSkillTopicsMatchCanonical(t *testing.T) {
 	}{
 		{name: "core", embedded: skillBundle, canonical: filepath.Join("..", "..", "..", "..", "docs", "site", "skill.md")},
 		{name: "change", embedded: skillChangeTopic, canonical: filepath.Join("..", "..", "..", "..", "docs", "site", "skill", "change.md")},
+		{name: "context", embedded: skillContextTopic, canonical: filepath.Join("..", "..", "..", "..", "docs", "site", "skill", "context.md")},
 		{name: "cron", embedded: skillCronTopic, canonical: filepath.Join("..", "..", "..", "..", "docs", "site", "skill", "cron.md")},
 		{name: "display", embedded: skillDisplayTopic, canonical: filepath.Join("..", "..", "..", "..", "docs", "site", "skill", "display.md")},
 		{name: "gui", embedded: skillGuiTopic, canonical: filepath.Join("..", "..", "..", "..", "docs", "site", "skill", "gui.md")},
@@ -129,6 +131,7 @@ func TestSkillTopicsWithinLineBudget(t *testing.T) {
 	}{
 		{name: "core", content: skillBundle},
 		{name: "change", content: skillChangeTopic},
+		{name: "context", content: skillContextTopic},
 		{name: "cron", content: skillCronTopic},
 		{name: "display", content: skillDisplayTopic},
 		{name: "gui", content: skillGuiTopic},
@@ -271,7 +274,7 @@ func TestSkillUnknownTopicFailsFast(t *testing.T) {
 	if exitCode(err) != exitUsage {
 		t.Errorf("skill bogus exit code = %d, want %d (usage)", exitCode(err), exitUsage)
 	}
-	for _, want := range []string{"unknown topic", "change, code, cron, display, gui, messaging, mux, operator, restore, " + tutorialTopicName} {
+	for _, want := range []string{"unknown topic", "change, code, context, cron, display, gui, messaging, mux, operator, restore, " + tutorialTopicName} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("skill bogus error %q missing %q", err.Error(), want)
 		}
@@ -364,27 +367,33 @@ func TestSkillCoreIndexesEveryTopic(t *testing.T) {
 	}
 }
 
-// restoreTopicQuotedRe matches a quoted shell word. Quoted words are payloads
+// skillTopicQuotedRe matches a quoted shell word. Quoted words are payloads
 // (a message for `rk mux send`, a jq filter), never rk flags, so they are
 // blanked before an invocation is parsed.
-var restoreTopicQuotedRe = regexp.MustCompile(`"[^"]*"|'[^']*'`)
+var skillTopicQuotedRe = regexp.MustCompile(`"[^"]*"|'[^']*'`)
 
-// restoreTopicCommandRe marks where an rk invocation starts in a fenced shell
+// skillTopicCommandRe marks where an rk invocation starts in a fenced shell
 // line: `rk ` at line start or after whitespace, `(` or `$`.
-var restoreTopicCommandRe = regexp.MustCompile(`(?:^|[\s($])rk `)
+var skillTopicCommandRe = regexp.MustCompile(`(?:^|[\s($])rk `)
 
-// restoreTopicSeparators end an invocation: a comment, pipe, list operator,
+// skillTopicSeparators end an invocation: a comment, pipe, list operator,
 // subshell close, or redirect.
-var restoreTopicSeparators = []string{" #", " |", "&&", ";", ")", " >"}
+var skillTopicSeparators = []string{" #", " |", "&&", ";", ")", " >", " <"}
 
-// TestSkillRestoreTopicCommandsResolve is the restore page's drift guard: the
-// page is a procedure an agent runs verbatim while sessions are down, so every
-// rk command and flag it shows in a fenced block must exist in the live command
-// tree. A renamed verb or dropped flag fails here instead of mid-recovery.
-func TestSkillRestoreTopicCommandsResolve(t *testing.T) {
+// Fenced examples must name commands and flags from the live tree.
+func TestSkillTopicCommandsResolve(t *testing.T) {
+	for _, topic := range []string{"restore", "context"} {
+		t.Run(topic, func(t *testing.T) {
+			assertSkillTopicExamples(t, skillTopics[topic])
+		})
+	}
+}
+
+func assertSkillTopicExamples(t *testing.T, content []byte) {
+	t.Helper()
 	inFence := false
 	checked := 0
-	for _, line := range strings.Split(string(skillRestoreTopic), "\n") {
+	for _, line := range strings.Split(string(content), "\n") {
 		if strings.HasPrefix(strings.TrimSpace(line), "```") {
 			inFence = !inFence
 			continue
@@ -392,31 +401,31 @@ func TestSkillRestoreTopicCommandsResolve(t *testing.T) {
 		if !inFence {
 			continue
 		}
-		line = restoreTopicQuotedRe.ReplaceAllString(line, "QUOTED")
-		for _, loc := range restoreTopicCommandRe.FindAllStringIndex(line, -1) {
+		line = skillTopicQuotedRe.ReplaceAllString(line, "QUOTED")
+		for _, loc := range skillTopicCommandRe.FindAllStringIndex(line, -1) {
 			invocation := line[loc[1]-len("rk "):]
-			for _, sep := range restoreTopicSeparators {
+			for _, sep := range skillTopicSeparators {
 				if i := strings.Index(invocation, sep); i >= 0 {
 					invocation = invocation[:i]
 				}
 			}
-			if assertRestoreTopicCommand(t, strings.TrimSpace(invocation)) {
+			if assertSkillTopicCommand(t, strings.TrimSpace(invocation)) {
 				checked++
 			}
 		}
 	}
 	if checked == 0 {
-		t.Fatal("restore topic shows no rk commands in fenced blocks")
+		t.Fatal("topic shows no rk commands in fenced blocks")
 	}
 }
 
-// assertRestoreTopicCommand resolves one rk invocation against rootCmd: the
+// assertSkillTopicCommand resolves one rk invocation against rootCmd: the
 // leading words must walk to a runnable command (a group command left with a
 // non-flag word means a misspelt or removed subcommand), and every --long or
 // -s flag token must be a local or inherited flag of that command. A bare
 // `rk` with no command word (the `command -v rk` gate) is a mention, not an
 // invocation: it reports false and checks nothing.
-func assertRestoreTopicCommand(t *testing.T, invocation string) bool {
+func assertSkillTopicCommand(t *testing.T, invocation string) bool {
 	t.Helper()
 	fields := strings.Fields(invocation)[1:]
 	var words []string

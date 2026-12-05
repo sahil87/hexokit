@@ -94,7 +94,7 @@ func TestDeleteLegacyHomesMissingHexokitHome(t *testing.T) {
 
 func TestDeleteLegacyHomesHexokitSymlinkIntoLegacy(t *testing.T) {
 	for _, tc := range []struct{ name, target string }{
-		{"absolute", ""},  // filled in below — the absolute legacy path
+		{"absolute", ""}, // filled in below — the absolute legacy path
 		{"relative", filepath.Join("..", "..", "run-kit", "tmux.d", "x.conf")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -404,6 +404,23 @@ func TestDeleteLegacyHomesExtensionCreatedStateHome(t *testing.T) {
 	DeleteLegacyHomes(discardLogger())
 	if exists(legacyState) {
 		t.Error("the legacy state home must be deleted once the migrated data is present in the hexokit home")
+	}
+}
+
+func TestDeleteLegacyHomesHoldsUnmigratedContexts(t *testing.T) {
+	_, _, legacy, current := legacyHomesFixture(t)
+	if err := os.MkdirAll(current, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(legacy, "contexts", "261205-a123.md")
+	writeFile(t, path, "# Handoff\n", 0o600)
+
+	if hold := legacyHomeState(t, "state").Hold; !strings.Contains(hold, "contexts/") {
+		t.Fatalf("hold = %q, want missing contexts", hold)
+	}
+	DeleteLegacyHomes(discardLogger())
+	if got := readFile(t, path); got != "# Handoff\n" {
+		t.Fatalf("legacy context = %q", got)
 	}
 }
 

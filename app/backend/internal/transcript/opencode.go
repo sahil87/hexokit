@@ -226,6 +226,8 @@ func (opencodeAdapter) ConversationAvailable(ref string) bool {
 	return opencodeRefRe.MatchString(ref) && opencodeOnPathFn()
 }
 
+func (opencodeAdapter) materializesTranscript() {}
+
 // TranscriptPath exports the session's JSON into the private state dir and
 // returns its path. An unknown session (the export's non-zero exit) is
 // ErrTranscriptNotFound; an oversized export, an unsafe pre-existing dir, and

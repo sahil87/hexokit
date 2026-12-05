@@ -63,12 +63,25 @@ type ConversationChecker interface {
 // yields ErrNoAdapter (404-class at the API layer — the caller cannot do
 // anything about a provider rk cannot read from disk).
 func Path(provider, ref string) (string, error) {
+	return resolvePath(provider, ref, false)
+}
+
+// FileBackedPath locates an existing transcript. Adapters that materialize an
+// export are treated as having no file-backed locator.
+func FileBackedPath(provider, ref string) (string, error) {
+	return resolvePath(provider, ref, true)
+}
+
+func resolvePath(provider, ref string, fileOnly bool) (string, error) {
 	a, err := Lookup(provider)
 	if err != nil {
 		return "", err
 	}
 	loc, ok := a.(TranscriptLocator)
 	if !ok {
+		return "", ErrNoAdapter
+	}
+	if _, materializes := a.(interface{ materializesTranscript() }); fileOnly && materializes {
 		return "", ErrNoAdapter
 	}
 	return loc.TranscriptPath(ref)

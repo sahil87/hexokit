@@ -36,14 +36,14 @@ import (
 const tempPrefix = ".hexokit-migrate-"
 
 // stateCopySet is the state home's allowlist of dirs copied wholesale: cron
-// entries are user intent and snapshots are recovery backups, so both must
-// move. The GUI's write-once seeded files (gui.WriteOnceSeedFiles — the
+// entries are user intent, snapshots are recovery backups, and contexts are
+// agent-written notes. The GUI's write-once seeded files (gui.WriteOnceSeedFiles — the
 // user-editable icewm preferences and LXQt etc defaults) move too, one file
 // at a time. Everything else in the legacy state home (prstatus.json, the
 // regenerated gui/ files, sockets, CDP profiles, code/, cb/,
 // opencode-export/) is a droppable cache or runtime rendezvous and
 // cold-starts.
-var stateCopySet = []string{"cron", "snapshots"}
+var stateCopySet = []string{"cron", "snapshots", "contexts"}
 
 // renameFn is the os.Rename seam for the race-loser test.
 var renameFn = os.Rename

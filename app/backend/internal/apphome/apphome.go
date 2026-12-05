@@ -97,6 +97,11 @@ func LogsDir() (string, error) {
 	return stateLeaf("logs")
 }
 
+// ContextsDir holds private agent handoff notes, <state>/contexts/<id>.md.
+func ContextsDir() (string, error) {
+	return stateLeaf("contexts")
+}
+
 // DesktopDir is the Linux desktop install root, <state>/desktop (macOS
 // installs to /Applications and never resolves here).
 func DesktopDir() (string, error) {

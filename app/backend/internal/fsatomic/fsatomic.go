@@ -28,6 +28,23 @@ const tmpMarker = ".tmp-"
 // chmod would silently widen permissions on hardened-umask hosts. On any
 // failure the temp file is removed. The parent directory must already exist.
 func WriteFile(path string, data []byte, perm os.FileMode) error {
+	return writeFile(path, data, perm, os.Rename)
+}
+
+// WriteFileExclusive publishes a complete file, returning fs.ErrExist if the
+// destination is already taken. The destination's filesystem must support
+// hard links.
+func WriteFileExclusive(path string, data []byte, perm os.FileMode) error {
+	return writeFile(path, data, perm, func(temp, final string) error {
+		if err := os.Link(temp, final); err != nil {
+			return err
+		}
+		os.Remove(temp)
+		return nil
+	})
+}
+
+func writeFile(path string, data []byte, perm os.FileMode, publish func(string, string) error) error {
 	var tmp *os.File
 	var tmpName string
 	for attempt := 0; ; attempt++ {
@@ -50,7 +67,7 @@ func WriteFile(path string, data []byte, perm os.FileMode) error {
 		os.Remove(tmpName)
 		return err
 	}
-	if err := os.Rename(tmpName, path); err != nil {
+	if err := publish(tmpName, path); err != nil {
 		os.Remove(tmpName)
 		return err
 	}

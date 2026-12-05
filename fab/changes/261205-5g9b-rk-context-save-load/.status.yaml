@@ -1,0 +1,54 @@
+id: 5g9b
+name: 261205-5g9b-rk-context-save-load
+created: 2026-12-05T11:19:48Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: active
+    hydrate: pending
+    ship: pending
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 8
+    acceptance_count: 26
+    acceptance_completed: 0
+confidence:
+    certain: 16
+    confident: 10
+    tentative: 0
+    unresolved: 0
+    score: 3.6
+    fuzzy: true
+    dimensions:
+        signal: 92.1
+        reversibility: 80.6
+        competence: 77.1
+        disambiguation: 72.3
+stage_metrics:
+    intake: {started_at: "2026-12-05T11:19:48Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-05T12:47:56Z"}
+    apply: {started_at: "2026-12-05T12:47:56Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T13:11:39Z"}
+    review: {started_at: "2026-12-05T13:11:39Z", driver: fab-fff, iterations: 1}
+prs: []
+change_type_source: explicit
+base_branch: main
+true_impact:
+    added: 0
+    deleted: 0
+    net: 0
+    excluding:
+        added: 0
+        deleted: 0
+        net: 0
+    tests:
+        added: 0
+        deleted: 0
+        net: 0
+    computed_at: "2026-12-05T13:11:39Z"
+    computed_at_stage: apply
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-05T13:11:39Z

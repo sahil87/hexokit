@@ -176,6 +176,7 @@ func TestMigrateStateHomeCopySet(t *testing.T) {
 	legacyState := filepath.Join(stateRoot, "run-kit")
 	writeFile(t, filepath.Join(legacyState, "cron", "a.yaml"), "schedule: \"* * * * *\"\n", 0o600)
 	writeFile(t, filepath.Join(legacyState, "snapshots", "s.json"), "{}\n", 0o644)
+	writeFile(t, filepath.Join(legacyState, "contexts", "261205-a123.md"), "# Handoff\n", 0o600)
 	// Not copied — droppable caches / runtime rendezvous cold-start.
 	writeFile(t, filepath.Join(legacyState, "prstatus.json"), "{}\n", 0o644)
 	writeFile(t, filepath.Join(legacyState, "gui", "icewm", "x"), "x\n", 0o644)
@@ -192,6 +193,9 @@ func TestMigrateStateHomeCopySet(t *testing.T) {
 	}
 	if got := readFile(t, filepath.Join(newState, "snapshots", "s.json")); got != "{}\n" {
 		t.Errorf("snapshots/s.json = %q, want copied bytes", got)
+	}
+	if got := readFile(t, filepath.Join(newState, "contexts", "261205-a123.md")); got != "# Handoff\n" {
+		t.Errorf("contexts/261205-a123.md = %q, want copied bytes", got)
 	}
 	for _, leaf := range []string{"prstatus.json", "gui", "code", "cb", "opencode-export"} {
 		if _, err := os.Lstat(filepath.Join(newState, leaf)); !os.IsNotExist(err) {
