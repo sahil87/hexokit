@@ -2,6 +2,8 @@ package cron
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"time"
 
 	"rk/internal/inject"
@@ -11,6 +13,25 @@ import (
 // deliver.go — the injection-engine Deliverer. Delivery goes through the
 // shared inject.Engine (never raw send-keys), inheriting the pane-mode guard,
 // sanitized buffer paste, novelty echo probe, and submit verification.
+
+const maxEventLinePRs = 20
+
+// Text renders the payload shared by both cron delivery paths.
+func (f Fire) Text() string {
+	if f.Event == nil {
+		return f.Entry.Payload
+	}
+	ev := f.Event
+	prs := "none"
+	if len(ev.PRs) > 0 {
+		prs = strings.Join(ev.PRs[:min(len(ev.PRs), maxEventLinePRs)], ",")
+	}
+	line := fmt.Sprintf("[rk event] %s server=%s group=%s items=%d prs=%s", ev.Kind, f.Server, ev.Group, ev.Items, prs)
+	if omitted := len(ev.PRs) - maxEventLinePRs; omitted > 0 {
+		line += fmt.Sprintf(" prs_omitted=%d", omitted)
+	}
+	return f.Entry.Payload + "\n\n" + line
+}
 
 // cronSendBuffer is this client's named paste buffer — per-client buffer names
 // keep concurrent deliveries on separate engines from interleaving (the
@@ -118,7 +139,7 @@ func (d *EngineDeliverer) Deliver(ctx context.Context, fire Fire) Outcome {
 			return Outcome{Status: "skipped-busy", Detail: state.String()}
 		}
 	}
-	if err := d.send(ctx, cronInjectTmux{}, fire.Server, fire.PaneID, inject.Sanitize(fire.Entry.Payload), true); err != nil {
+	if err := d.send(ctx, cronInjectTmux{}, fire.Server, fire.PaneID, inject.Sanitize(fire.Text()), true); err != nil {
 		return Outcome{Status: "failed", Detail: err.Error()}
 	}
 	return Outcome{Status: "delivered"}

@@ -11,7 +11,7 @@ import {
   type CronSchedule,
 } from "@/api/client";
 import { isLoopEntry, targetChip } from "@/lib/cron-list-model";
-import { describeOnceAt } from "@/lib/cron-schedule";
+import { describeOnceAt, describeSchedule, isPlanSubscription } from "@/lib/cron-schedule";
 
 type ScheduleKind = "every" | "backoff" | "cron" | "once";
 type Deliver = "immediate" | "when-idle" | "skip-if-busy";
@@ -155,6 +155,7 @@ export function CronCreateDialog({
   onClose: () => void;
 }) {
   const editing = entry !== undefined;
+  const subscription = entry !== undefined && isPlanSubscription(entry);
   const [name, setName] = useState(entry?.name ?? "");
   const [payload, setPayload] = useState("");
   const [kind, setKind] = useState<ScheduleKind>(() => toScheduleKind(entry?.schedule.kind));
@@ -333,16 +334,16 @@ export function CronCreateDialog({
           placeholder="name (optional)"
           className={inputClass}
         />
-        <div className="flex gap-1.5" role="group" aria-label="Schedule kind">
-          {kindButton("every", "Every")}
-          {kindButton("backoff", "Backoff")}
-          {kindButton("cron", "Cron")}
-          {/* Two entries cannot become a one-shot, and the server rejects both:
-              the operator-loop entry (the daemon would re-create the loop
-              after its fire) and one with a wake trigger, which this form has
-              no control to clear. */}
-          {!(entry && (isLoopEntry(entry) || entry.wakeOn)) && kindButton("once", "Once")}
-        </div>
+        {subscription ? (
+          <p className="text-xs text-text-secondary">{describeSchedule(entry)}</p>
+        ) : (
+          <div className="flex gap-1.5" role="group" aria-label="Schedule kind">
+            {kindButton("every", "Every")}
+            {kindButton("backoff", "Backoff")}
+            {kindButton("cron", "Cron")}
+            {!(entry && (isLoopEntry(entry) || entry.wakeOn)) && kindButton("once", "Once")}
+          </div>
+        )}
         <div className="flex gap-1.5" role="group" aria-label="Delivery">
           {deliverButton("immediate", "Immediate")}
           {deliverButton("when-idle", "When idle")}
@@ -410,7 +411,7 @@ export function CronCreateDialog({
             className={inputClass}
           />
         )}
-        {kind === "once" && (
+        {!subscription && kind === "once" && (
           <input
             type="text"
             value={onceIn}
@@ -421,7 +422,7 @@ export function CronCreateDialog({
             className={inputClass}
           />
         )}
-        {kind === "once" && entry && toScheduleKind(entry.schedule.kind) === "once" && (
+        {!subscription && kind === "once" && entry && toScheduleKind(entry.schedule.kind) === "once" && (
           <p className="text-xs text-text-secondary" data-testid="cron-edit-once-at">
             currently {describeOnceAt(entry.schedule.at)} — leave empty to keep it
           </p>

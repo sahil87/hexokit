@@ -242,3 +242,25 @@ func TestEngineDelivererSendFailure(t *testing.T) {
 		t.Errorf("outcome = %+v, want `failed: probe failed`", outcome)
 	}
 }
+
+func TestPlanEventDeliveryText(t *testing.T) {
+	d, calls := newTestDeliverer(nil, nil)
+	fire := deliverFire(DeliverImmediate, "Review these PRs.")
+	fire.Event = &Event{Kind: EventPlanDone, Group: "auth", Items: 22}
+	const prefix = "Review these PRs.\n\n[rk event] plan-done server=live1 group=auth items=22 prs="
+	if got := fire.Text(); got != prefix+"none" {
+		t.Fatalf("empty PRs: %q", got)
+	}
+	for range 20 {
+		fire.Event.PRs = append(fire.Event.PRs, "https://github.com/example/repo/pull/1")
+	}
+	included := strings.Join(fire.Event.PRs, ",")
+	fire.Event.PRs = append(fire.Event.PRs, "https://github.com/example/repo/pull/21")
+	want := prefix + included + " prs_omitted=1"
+	if got := d.Deliver(context.Background(), fire); got.Status != "delivered" {
+		t.Fatalf("outcome: %+v", got)
+	}
+	if len(*calls) != 1 || (*calls)[0].text != want || !(*calls)[0].submit {
+		t.Fatalf("delivered text: %+v, want %q", *calls, want)
+	}
+}

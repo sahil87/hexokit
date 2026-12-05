@@ -10,9 +10,9 @@ command -v rk >/dev/null 2>&1 || exit 0
 
 ## What a cron entry is
 
-An entry is **a prompt plus a schedule**, stored in the resolved server's intent file (`$XDG_STATE_HOME/hexokit/cron/<server>.yaml`). This is not a system cron: **nothing is ever executed**. At fire time rk types the prompt into the target agent's chat through the injection engine and presses Enter, exactly as if a person had typed it — to run a command, ask the agent to run it in the prompt text. A daemon ticker evaluates the entries; an occurrence the daemon was down for is logged `missed`, never fired late. There are two exceptions: a `--cron` entry with `--catch-up once` fires once late after a gap, and a one-shot (`--in` / `--at`) always fires late rather than never.
+An entry is **a prompt plus a schedule**, stored in the resolved server's intent file (`$XDG_STATE_HOME/hexokit/cron/<server>.yaml`). This is not a system cron: **nothing is ever executed**. At fire time rk types the prompt into the target agent's chat through the injection engine and presses Enter, exactly as if a person had typed it — to run a command, ask the agent to run it in the prompt text. A daemon ticker evaluates the entries; an occurrence the daemon was down for is logged `missed`, never fired late. There are two exceptions: a `--cron` entry with `--catch-up once` fires once late after a gap, and a timed one-shot (`--in` / `--at`) always fires late rather than never.
 
-Reach for it for **periodic checks** ("check on PR #123 every 30 minutes"), **idle nudges** ("if the build session has been quiet for 5m, ask it for a status"), **wall-clock reminders** ("remind me at 9am"), **one-shot timers** ("wake me in 20 minutes to re-check the deploy"), and wake-on-state work — a backoff ladder plus `--wake-on agent-state-change` reviews when agents finish instead of polling. The operator's clock is the daemon-seeded `operator loop` entry (on a server with rk's operator state file; it mutes any older typed `operator tick` entry). It has no target or prompt — it runs a check and, only on a change, a one-shot run — and appears in `rk cron list` with target `operator loop`; tune it with `rk cron edit`/`mute`, but `rk cron add` cannot create it.
+Reach for it for **periodic checks** ("check on PR #123 every 30 minutes"), **idle nudges** ("if the build session has been quiet for 5m, ask it for a status"), **wall-clock reminders** ("remind me at 9am"), **one-shot timers** ("wake me in 20 minutes to re-check the deploy"), **plan completions** (wake an agent once when a queue group finishes), and wake-on-state work — a backoff ladder plus `--wake-on agent-state-change` reviews when agents finish instead of polling. The operator's clock is the daemon-seeded `operator loop` entry (on a server with rk's operator state file; it mutes any older typed `operator tick` entry). It has no target or prompt — it runs a check and, only on a change, a one-shot run — and appears in `rk cron list` with target `operator loop`; tune it with `rk cron edit`/`mute`, but `rk cron add` cannot create it.
 
 ## `rk cron add` — one prompt, one schedule
 
@@ -33,7 +33,9 @@ Exactly one schedule flag per entry:
 - `--cron "<expr>"` — a 5-field cron expression in the daemon's local time, validated at add time; `--catch-up once` opts into one late fire after a gap.
 - `--in <dur>` or `--at <time>` — a **one-shot**: it fires once and its entry is then removed. `--in 20m` is turned into an absolute time when you add it, so a daemon restart does not move it. `--at` takes an RFC 3339 time with a zone (`2026-12-06T09:25:00+05:30`, or the output of `date -Iseconds -d '+2 hours'`) and must be in the future.
 
-The wake flags add the reactive channel, OR'd with the schedule:
+- `--once --wake-on plan-done --group <name>` — fire once when an autopilot queue group finishes.
+
+On a repeating schedule, the wake flags add an agent-state trigger:
 
 - `--wake-on agent-state-change` — the entry also fires on an actionable agent-state edge: a pane in scope going `waiting`/`idle` or vanishing (a pane going `active` never fires — an agent starting work needs nobody).
 - `--wake-scope server` — the fingerprint scope (today only `server`).
@@ -47,9 +49,36 @@ Use a one-shot when you want one wake-up, not a cadence; a repeating entry that 
 - **It waits for an idle agent by default.** `--deliver` defaults to `when-idle` for a one-shot, and the hold has no time limit. Pass `--deliver immediate` to type into a busy agent, or `--deliver skip-if-busy` to drop the timer if the agent is busy at that moment.
 - **Its first logged outcome is final.** After `delivered`, `failed`, `skipped-busy`, `skipped-absent`, `notified-absent` or `rate-capped` the entry is removed and is not retried. The one exception is a `--respawn` command: it brings the target back and delivers nothing, so the entry stays and the revived agent gets the prompt on the next tick. (A session target resumed without a command gets the prompt as part of the resume, and that settles the timer.)
 - **The delivery log is the record.** The entry no longer appears in `rk cron list`; the Cron Log line keeps its name, its outcome and how late it fired.
-- `--wake-on` does not combine with a one-shot: it fires at its time only.
+- Timed one-shots accept only a time. Use the untimed form below for a plan completion.
 
 `--name` defaults to a prompt prefix. Success prints `<id> <name> [<schedule> -> <target>]`; `--json` prints the receipt `{"id","name","schedule","target"}` (the same four fields, as the same strings).
+
+### Plan-done subscriptions
+
+```sh
+rk cron add "Review the auth plan PRs and report." --once --wake-on plan-done --group auth --role operator
+```
+
+`plan-done` means every item queued with `rk operator autopilot queue --group auth`
+finished its pipeline. PRs are ready for review and may still be open. A paused or
+skipped item keeps the group from completing. Items queued without a group produce
+no plan event.
+
+The subscription sees matching events recorded at or after creation. Its first
+logged outcome is final, including an absent target with the default `skip`.
+Use `--if-absent notify` or `respawn` if the target might disappear. An idle hold
+or successful respawn command keeps the event pending for delivery. The list and
+add receipt show `once on plan-done auth`.
+
+Cron appends a blank line and one machine-readable line to the prompt:
+
+```text
+[rk event] plan-done server=work group=auth items=2 prs=https://github.com/example/repo/pull/42
+```
+
+The fields always appear in this order. `prs` is a comma-separated list of up
+to 20 URLs or `none`. Extra URLs are counted in a final `prs_omitted=<n>` field.
+
 
 ## Targets: auto-capture down the ladder
 

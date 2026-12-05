@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"rk/internal/autopilot"
+	"rk/internal/cron"
 	"rk/internal/operator"
 
 	"github.com/spf13/cobra"
@@ -932,5 +933,31 @@ func writeCLIEngineFirstDoneBranch(t *testing.T, statePath string) {
 	}
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAutopilotReportPlanDoneWritesCronEvent(t *testing.T) {
+	operatorSandbox(t)
+	cmd := &cobra.Command{}
+	env, err := autopilotEnvFn(cmd, operator.ByRun, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev := autopilot.PlanDone{ID: "plan-done:auth:42", Group: "auth", Items: 2, PRs: []string{"https://github.com/example/repo/pull/1"}}
+	if err := env.ReportPlanDone(context.Background(), ev); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := cron.DefaultDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := cron.EventsPath(dir, env.Server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := cron.ReadEvents(path)
+	if err != nil || len(got) != 1 || got[0].ID != ev.ID || got[0].Kind != cron.EventPlanDone ||
+		got[0].Group != ev.Group || got[0].Items != ev.Items || strings.Join(got[0].PRs, ",") != ev.PRs[0] {
+		t.Fatalf("events = %+v, %v", got, err)
 	}
 }

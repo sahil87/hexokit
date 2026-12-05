@@ -1,0 +1,58 @@
+id: uidl
+name: 261205-uidl-plan-done-event-subscription
+created: 2026-12-05T19:46:20Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 8
+    acceptance_count: 29
+    acceptance_completed: 29
+confidence:
+    certain: 6
+    confident: 12
+    tentative: 0
+    unresolved: 0
+    score: 3.1
+    fuzzy: true
+    dimensions:
+        signal: 73.6
+        reversibility: 76.7
+        competence: 78.3
+        disambiguation: 68.9
+stage_metrics:
+    intake: {started_at: "2026-12-05T19:46:20Z", driver: fab-new, iterations: 1, completed_at: "2026-12-05T20:19:39Z"}
+    apply: {started_at: "2026-12-05T21:31:59Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-05T21:44:36Z", first_started_at: "2026-12-05T21:31:59Z", active_s: 757}
+    review: {started_at: "2026-12-05T21:44:36Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-05T21:48:27Z", first_started_at: "2026-12-05T21:44:36Z", active_s: 1019}
+    hydrate: {started_at: "2026-12-05T21:48:27Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T21:56:01Z", first_started_at: "2026-12-05T21:48:27Z", active_s: 454}
+    ship: {started_at: "2026-12-05T21:56:01Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T21:57:30Z", first_started_at: "2026-12-05T21:56:01Z", active_s: 89}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1295
+base_branch: main
+change_type_source: explicit
+true_impact:
+    added: 2568
+    deleted: 233
+    net: 2335
+    excluding:
+        added: 1554
+        deleted: 161
+        net: 1393
+    tests:
+        added: 749
+        deleted: 6
+        net: 743
+    computed_at: "2026-12-05T21:57:30Z"
+    computed_at_stage: ship
+summary: Document plan-done subscriptions, durable completion retries, effective-branch PR lookup, receipts, and CLI, MCP, API and dashboard behavior.
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-05T21:57:30Z

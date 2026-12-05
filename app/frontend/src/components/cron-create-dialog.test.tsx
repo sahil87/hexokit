@@ -223,6 +223,26 @@ describe("CronCreateDialog (edit mode)", () => {
     return { stub, calls };
   }
 
+  it("keeps the plan subscription when saving a name or delivery change", async () => {
+    const { calls } = installEditFetch();
+    renderEdit({
+      ...ENTRY,
+      schedule: { kind: "once" },
+      wakeOn: { event: "plan-done", group: "auth" },
+    });
+    expect(screen.getByText("once, when plan auth is done")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Fire in")).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Schedule kind" })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "auth PRs" } });
+    fireEvent.click(screen.getByRole("button", { name: "Immediate" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(calls).toEqual([
+        { url: "/api/cron/edit?server=srv", body: { id: "a3f9", name: "auth PRs", deliver: "immediate" } },
+      ]),
+    );
+  });
+
   it("shows Edit entry / Save with the entry's fields prefilled", () => {
     installEditFetch();
     renderEdit();

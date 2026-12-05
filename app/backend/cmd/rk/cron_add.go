@@ -44,6 +44,8 @@ var (
 	cronAddCatchUp      string
 	cronAddIn           time.Duration
 	cronAddAt           string
+	cronAddOnce         bool
+	cronAddGroup        string
 	cronAddMin          time.Duration
 	cronAddMax          time.Duration
 	cronAddName         string
@@ -71,7 +73,7 @@ type cronAddReceipt struct {
 }
 
 var cronAddCmd = &cobra.Command{
-	Use:   `add <prompt> --every <dur> | --idle-every <dur> | --backoff | --cron "<expr>" | --in <dur> | --at <time>`,
+	Use:   `add <prompt> --every <dur> | --idle-every <dur> | --backoff | --cron "<expr>" | --in <dur> | --at <time> | --once --wake-on plan-done --group <name>`,
 	Short: "Add a cron entry to the server's intent file",
 	Long: "Add a cron entry delivering <prompt> on a schedule. The prompt is text for an " +
 		"agent, not a command: at fire time rk types it into the target agent's chat through the " +
@@ -87,7 +89,8 @@ var cronAddCmd = &cobra.Command{
 		"5-field expression in the daemon's local time, validated at add time; " +
 		"--catch-up once fires once late after a gap), or a one-shot: --in <dur> " +
 		"(once, that long from now) or --at <time> (once, at an RFC 3339 time " +
-		"such as 2026-12-06T09:25:00+05:30, which must be in the future). " +
+		"such as 2026-12-06T09:25:00+05:30, which must be in the future), or --once --wake-on plan-done --group <name>. " +
+		"plan-done means every item of the group finished its pipeline (PRs ready for review, not merged). " +
 		"A one-shot fires one time and its entry is then removed; the delivery " +
 		"log keeps the record. If no tick ran when its time passed, it fires " +
 		"late on the next tick. Its first logged outcome is final, including a " +
@@ -103,9 +106,8 @@ var cronAddCmd = &cobra.Command{
 		"--deliver (immediate | when-idle | skip-if-busy) and --if-absent are " +
 		"validated at add time and enforced at fire time. --deliver defaults " +
 		"to immediate, and to when-idle for a one-shot, which is then held " +
-		"until the agent is idle with no time limit. --wake-on does not " +
-		"combine with a one-shot. " +
-		"--wake-on <event> adds the reactive channel: the entry also fires " +
+		"until the agent is idle with no time limit. Timed one-shots do not take --wake-on. " +
+		"--wake-on agent-state-change adds the reactive channel: the entry also fires " +
 		"when an agent in scope goes waiting/idle or vanishes, in addition to " +
 		"the schedule; --wake-scope sets the fingerprint scope (server) and " +
 		"--wake-debounce holds the fire after the entry's own newest delivery " +
@@ -123,6 +125,7 @@ var cronAddCmd = &cobra.Command{
   rk cron add "morning digest" --cron "0 9 * * *" --deliver skip-if-busy
   rk cron add "re-check the deploy and report" --in 20m --role operator
   rk cron add "standup in five" --at 2026-12-06T09:25:00+05:30
+  rk cron add "Review the auth plan PRs" --once --wake-on plan-done --group auth --role operator
   rk cron add "anything waiting on me? one line" --backoff --min 3m --max 24m --wake-on agent-state-change --deliver skip-if-busy --session 4fe2abc-1c3b-4f7e-9a2d-8b5c4e1f0a37 --if-absent respawn
   rk cron add "follow up" --every 2h --session 4fe2abc-1c3b-4f7e-9a2d-8b5c4e1f0a37`,
 	Args: usageArgs(cobra.ExactArgs(1)),
@@ -140,10 +143,12 @@ func init() {
 	f.StringVar(&cronAddCatchUp, "catch-up", "", "With --cron: fire once late after a gap (only: once)")
 	f.DurationVar(&cronAddIn, "in", 0, "Fire once, this long from now (Go duration, e.g. 20m); the entry is then removed")
 	f.StringVar(&cronAddAt, "at", "", "Fire once at this RFC 3339 time (e.g. 2026-12-06T09:25:00+05:30); the entry is then removed")
+	f.BoolVar(&cronAddOnce, "once", false, "Fire once on --wake-on plan-done for --group <name>")
+	f.StringVar(&cronAddGroup, "group", "", "Autopilot queue group (required with --wake-on plan-done)")
 	f.DurationVar(&cronAddMin, "min", time.Minute, "Backoff ladder minimum gap (with --backoff)")
 	f.DurationVar(&cronAddMax, "max", 30*time.Minute, "Backoff ladder maximum gap (with --backoff)")
 	f.StringVar(&cronAddName, "name", "", "Display name (default: a prompt prefix)")
-	f.StringVar(&cronAddDeliver, "deliver", "", "Delivery policy: immediate|when-idle|skip-if-busy (default immediate; when-idle with --in/--at)")
+	f.StringVar(&cronAddDeliver, "deliver", "", "Delivery policy: immediate|when-idle|skip-if-busy (default immediate; when-idle for a one-shot)")
 	f.StringVar(&cronAddIfAbsent, "if-absent", cron.IfAbsentSkip, "Absent-target policy: skip|notify|respawn")
 	f.StringArrayVar(&cronAddRespawn, "respawn", nil, "With --if-absent respawn: one argv element of the respawn command per occurrence (repeatable; {server} resolves to the entry's server at fire time)")
 	f.BoolVar(&cronAddPinned, "pinned", false, "Pin the entry (exempt from orphan expiry)")
@@ -151,7 +156,7 @@ func init() {
 	f.StringVar(&cronAddPane, "pane", "", "Target a pane id (%N)")
 	f.StringVar(&cronAddSession, "session", "", "Target an agent session ref (e.g. 4fe2abc-…)")
 	f.BoolVar(&cronAddJSON, "json", false, "Emit the machine-readable envelope (exactly one JSON document on stdout)")
-	f.StringVar(&cronAddWakeOn, "wake-on", "", "Also fire on an actionable agent-state edge (only: agent-state-change)")
+	f.StringVar(&cronAddWakeOn, "wake-on", "", "agent-state-change: also fire on an actionable agent-state edge. plan-done: every item of --group finished its pipeline (PRs ready for review, not merged)")
 	f.StringVar(&cronAddWakeScope, "wake-scope", cron.WakeScopeServer, "Fingerprint scope for --wake-on (only: server)")
 	f.DurationVar(&cronAddWakeDebounce, "wake-debounce", cronWakeDebounceDefault, "Hold a --wake-on fire this long after the entry's own newest delivery")
 }
@@ -204,11 +209,8 @@ func runCronAdd(cmd *cobra.Command, payload string) error {
 	if len(cronAddRespawn) > 0 && cronAddIfAbsent != cron.IfAbsentRespawn {
 		return usageError(fmt.Errorf("--respawn only applies with --if-absent respawn"))
 	}
-	wakeOn, err := cronWakeOnFromFlags(cmd, cronAddWakeOn, cronAddWakeScope, cronAddWakeDebounce, false)
+	wakeOn, err := cronAddWakeFromFlags(cmd, schedule)
 	if err != nil {
-		return err
-	}
-	if err := cronOnceWakeOnUsage(schedule, wakeOn); err != nil {
 		return err
 	}
 
@@ -269,12 +271,12 @@ func runCronAdd(cmd *cobra.Command, payload string) error {
 		sink.JSONResult(cronAddReceipt{
 			ID:       entry.ID,
 			Name:     entry.Name,
-			Schedule: cronScheduleSummary(entry.Schedule),
+			Schedule: cronScheduleSummary(entry),
 			Target:   cronTargetSummary(entry.Target),
 		})
 		return nil
 	}
-	sink.Dataf("%s %s [%s -> %s]\n", entry.ID, entry.Name, cronScheduleSummary(entry.Schedule), cronTargetSummary(entry.Target))
+	sink.Dataf("%s %s [%s -> %s]\n", entry.ID, entry.Name, cronScheduleSummary(entry), cronTargetSummary(entry.Target))
 	return nil
 }
 
@@ -295,11 +297,9 @@ func cronAddDeliverPolicy(cmd *cobra.Command, schedule cron.Schedule) (string, e
 	return cron.DeliverImmediate, nil
 }
 
-// cronOnceWakeOnUsage is the usage-error form of the schema rule that a
-// one-shot carries no wake_on, shared by add and edit so the caller sees
-// which flags to drop.
-func cronOnceWakeOnUsage(schedule cron.Schedule, wakeOn *cron.WakeOn) error {
-	if schedule.Kind == cron.ScheduleOnce && wakeOn != nil {
+// cronOnceWakeOnUsage gives timed one-shots the same guidance in add and edit.
+func cronOnceWakeOnUsage(schedule cron.Schedule, hasWake bool) error {
+	if schedule.Kind == cron.ScheduleOnce && schedule.At > 0 && hasWake {
 		return usageError(fmt.Errorf("--wake-on does not apply with --in/--at: a one-shot fires at its time only"))
 	}
 	return nil
@@ -308,9 +308,12 @@ func cronOnceWakeOnUsage(schedule cron.Schedule, wakeOn *cron.WakeOn) error {
 // cronScheduleFlagNames is the mutually exclusive schedule-flag set shared by
 // `add` (which requires exactly one) and `edit` (which rejects more than one;
 // zero means "keep the stored schedule").
-var cronScheduleFlagNames = []string{"every", "idle-every", "backoff", "cron", "in", "at"}
+var cronScheduleFlagNames = []string{"every", "idle-every", "backoff", "cron", "in", "at", "once"}
 
-const cronScheduleExactlyOne = "exactly one schedule flag is required: --every, --idle-every, --backoff, --cron, --in, or --at"
+const (
+	cronEditScheduleExactlyOne = "exactly one schedule flag is required: --every, --idle-every, --backoff, --cron, --in, or --at"
+	cronScheduleExactlyOne     = "exactly one schedule flag is required: --every, --idle-every, --backoff, --cron, --in, --at, or --once"
+)
 
 // cronAtExample is the --at form shown in usage errors.
 const cronAtExample = "2026-12-06T09:25:00+05:30"
@@ -327,6 +330,7 @@ type cronScheduleFlags struct {
 	catchUp   string
 	in        time.Duration
 	at        string
+	once      bool
 }
 
 // cronAddSchedule is the add-side wrapper over the shared parser: exactly one
@@ -341,11 +345,15 @@ func cronAddSchedule(cmd *cobra.Command) (cron.Schedule, error) {
 		catchUp:   cronAddCatchUp,
 		in:        cronAddIn,
 		at:        cronAddAt,
+		once:      cronAddOnce,
 	})
 	if err != nil {
 		return cron.Schedule{}, err
 	}
 	if !set {
+		if cronAddWakeOn == cron.WakePlanDone {
+			return cron.Schedule{}, usageError(fmt.Errorf("--wake-on plan-done requires --once"))
+		}
 		return cron.Schedule{}, usageError(fmt.Errorf("%s", cronScheduleExactlyOne))
 	}
 	return schedule, nil
@@ -368,7 +376,11 @@ func cronScheduleFromFlags(cmd *cobra.Command, f cronScheduleFlags) (cron.Schedu
 		}
 	}
 	if set > 1 {
-		return cron.Schedule{}, false, usageError(fmt.Errorf("%s", cronScheduleExactlyOne))
+		message := cronScheduleExactlyOne
+		if cmd.Flags().Lookup("once") == nil {
+			message = cronEditScheduleExactlyOne
+		}
+		return cron.Schedule{}, false, usageError(fmt.Errorf("%s", message))
 	}
 	if cmd.Flags().Changed("min") || cmd.Flags().Changed("max") {
 		if !cmd.Flags().Changed("backoff") {
@@ -384,6 +396,11 @@ func cronScheduleFromFlags(cmd *cobra.Command, f cronScheduleFlags) (cron.Schedu
 		}
 	}
 	switch {
+	case cmd.Flags().Changed("once"):
+		if !f.once {
+			return cron.Schedule{}, false, usageError(fmt.Errorf("--once must be true when supplied"))
+		}
+		return cron.Schedule{Kind: cron.ScheduleOnce}, true, nil
 	case cmd.Flags().Changed("every"):
 		if f.every <= 0 {
 			return cron.Schedule{}, false, usageError(fmt.Errorf("--every must be a positive duration, got %s", f.every))
@@ -449,6 +466,34 @@ const (
 	cronWakeDebounceDefault = 60 * time.Second
 )
 
+func cronAddWakeFromFlags(cmd *cobra.Command, schedule cron.Schedule) (*cron.WakeOn, error) {
+	flags := cmd.Flags()
+	if err := cronOnceWakeOnUsage(schedule, flags.Changed("wake-on")); err != nil {
+		return nil, err
+	}
+	if cronAddWakeOn == cron.WakePlanDone {
+		switch {
+		case schedule.Kind != cron.ScheduleOnce:
+			return nil, usageError(fmt.Errorf("--wake-on plan-done requires --once"))
+		case cronAddGroup == "":
+			return nil, usageError(fmt.Errorf("--wake-on plan-done requires --group <name>"))
+		case flags.Changed("wake-scope") || flags.Changed("wake-debounce"):
+			return nil, usageError(fmt.Errorf("drop --wake-scope/--wake-debounce with --wake-on plan-done"))
+		}
+		if msg := tmux.ValidateGroupName(cronAddGroup); msg != "" {
+			return nil, usageError(fmt.Errorf("invalid --group %q: %s", cronAddGroup, msg))
+		}
+		return &cron.WakeOn{Event: cron.WakePlanDone, Group: cronAddGroup}, nil
+	}
+	if schedule.Kind == cron.ScheduleOnce && schedule.At == 0 {
+		return nil, usageError(fmt.Errorf("--once needs --wake-on plan-done --group <name>"))
+	}
+	if flags.Changed("group") {
+		return nil, usageError(fmt.Errorf("--group only applies with --wake-on plan-done"))
+	}
+	return cronWakeOnFromFlags(cmd, cronAddWakeOn, cronAddWakeScope, cronAddWakeDebounce, false)
+}
+
 // cronWakeOnFromFlags validates the wake flag set and builds the wake_on
 // block, returning w=nil when --wake-on was not given (the entry file omits
 // the key). --wake-scope/--wake-debounce refine the block and are a usage
@@ -470,6 +515,9 @@ func cronWakeOnFromFlags(cmd *cobra.Command, on, scope string, debounce time.Dur
 			return nil, usageError(fmt.Errorf("--wake-scope/--wake-debounce do not apply with --wake-on none"))
 		}
 		return nil, nil
+	}
+	if allowClear && on == cron.WakePlanDone {
+		return nil, usageError(fmt.Errorf("create a plan-done subscription with rk cron add --once --wake-on plan-done --group <name>"))
 	}
 	if err := cronAddValidateEnum("--wake-on", on, cron.WakeAgentStateChange); err != nil {
 		return nil, err

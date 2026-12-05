@@ -7,6 +7,8 @@
 // ~/.local/state fallback):
 //
 //	<server-slug>.yaml        entries (intent — the same class as .status.yaml)
+//	<server-slug>.events      pending events (JSON lines; durable state)
+//	<server-slug>.events.lock serializes event appends and trims
 //	<server-slug>.log         delivery log (JSON lines; recovery-backup class)
 //	<server-slug>.cursor.yaml wake_on cursor (seed-cache class, never authoritative)
 //	<server-slug>.wake        pending trigger marker (one line, consumed by the tick)
@@ -73,6 +75,14 @@ func LogPath(dir, slug string) (string, error) {
 		return "", fmt.Errorf("invalid server slug %q", slug)
 	}
 	return filepath.Join(dir, slug+".log"), nil
+}
+
+// EventsPath is the event file for a server slug.
+func EventsPath(dir, slug string) (string, error) {
+	if !ValidSlug(slug) {
+		return "", fmt.Errorf("invalid server slug %q", slug)
+	}
+	return filepath.Join(dir, slug+".events"), nil
 }
 
 // CursorPath is the wake_on cursor for a server slug.

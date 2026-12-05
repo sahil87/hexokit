@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"rk/internal/autopilot"
+	"rk/internal/cron"
 	"rk/internal/operator"
 	"rk/internal/settings"
 	"rk/internal/tmux"
@@ -43,6 +44,15 @@ var autopilotEnvFn = func(cmd *cobra.Command, by string, dry bool) (autopilot.En
 		},
 		DryRun: dry,
 		Notify: func(ctx context.Context, title, body string) { sendNotify(ctx, title, body) },
+		ReportPlanDone: func(_ context.Context, ev autopilot.PlanDone) error {
+			dir, err := cronDirFn()
+			if err != nil {
+				return err
+			}
+			return cron.AppendEvent(dir, server, cron.Event{
+				ID: ev.ID, Kind: cron.EventPlanDone, Group: ev.Group, Items: ev.Items, PRs: ev.PRs,
+			})
+		},
 	}, nil
 }
 

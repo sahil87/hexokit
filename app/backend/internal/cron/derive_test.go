@@ -234,3 +234,10 @@ func TestDeriveEntryOnce(t *testing.T) {
 		t.Errorf("spent: HasNextFire = %v LastFired = %d, want false / %d", d.HasNextFire, d.LastFired, at.Unix())
 	}
 }
+
+func TestDerivePlanSubscriptionHasNoNextFire(t *testing.T) {
+	d := DeriveEntry(planSubscription(backoffBase), nil, TargetFacts{}, backoffBase)
+	if d.HasNextFire || !d.NextFire.IsZero() {
+		t.Fatalf("subscription has a scheduled fire: %+v", d)
+	}
+}

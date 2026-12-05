@@ -15,7 +15,7 @@ import (
 func resetCronFlags() {
 	cronAddEvery, cronAddIdleEvery, cronAddBackoff, cronAddCronExpr = 0, 0, false, ""
 	cronAddCatchUp = ""
-	cronAddIn, cronAddAt = 0, ""
+	cronAddIn, cronAddAt, cronAddOnce, cronAddGroup = 0, "", false, ""
 	cronAddMin, cronAddMax = time.Minute, 30*time.Minute
 	cronAddName, cronAddDeliver, cronAddIfAbsent = "", "", cron.IfAbsentSkip
 	cronAddRespawn = nil
@@ -33,7 +33,7 @@ func resetCronFlags() {
 	cronListJSONFlag = false
 	cronMuteOffFlag, cronMuteForFlag, cronPinOffFlag = false, 0, false
 	cronMuteJSONFlag, cronRmJSONFlag = false, false
-	resetFlagChanged(cronAddCmd, "every", "idle-every", "backoff", "cron", "catch-up", "in", "at", "min", "max", "name", "deliver", "if-absent", "respawn", "pinned", "role", "pane", "session", "json", "wake-on", "wake-scope", "wake-debounce")
+	resetFlagChanged(cronAddCmd, "every", "idle-every", "backoff", "cron", "catch-up", "in", "at", "once", "group", "min", "max", "name", "deliver", "if-absent", "respawn", "pinned", "role", "pane", "session", "json", "wake-on", "wake-scope", "wake-debounce")
 	resetFlagChanged(cronEditCmd, "every", "idle-every", "backoff", "cron", "catch-up", "in", "at", "min", "max", "name", "deliver", "if-absent", "respawn", "wake-on", "wake-scope", "wake-debounce")
 	resetFlagChanged(cronListCmd, "json")
 	resetFlagChanged(cronMuteCmd, "off", "for", "json")

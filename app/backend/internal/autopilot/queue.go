@@ -12,7 +12,6 @@ import (
 	"rk/internal/operator"
 	"rk/internal/settings"
 	"rk/internal/tmux"
-	"rk/internal/validate"
 )
 
 // Mode sources reported with the resolved merge mode.
@@ -244,11 +243,8 @@ func validateGroup(opts QueueOptions) error {
 	if opts.Group == "" {
 		return nil
 	}
-	if msg := validate.ValidateNewName(opts.Group, "Group name"); msg != "" {
+	if msg := tmux.ValidateGroupName(opts.Group); msg != "" {
 		return operatorInvalid("invalid --group %q: %s", opts.Group, msg)
-	}
-	if strings.HasPrefix(opts.Group, tmux.ReservedSessionPrefix) {
-		return operatorInvalid("invalid --group %q: a group may not start with %s", opts.Group, tmux.ReservedSessionPrefix)
 	}
 	return nil
 }

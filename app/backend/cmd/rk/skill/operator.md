@@ -195,6 +195,11 @@ Build the entries from the Steps table, in table order:
 
 A plan queue is a group: pass `--group <slug>` on every `queue` call of the plan — the plan file's name without its date prefix and extension (`26-11-20-operator-triggers.md` → `operator-triggers`), or the name the user gives it. Several calls for one plan (held steps queued later, a parallel step queued as its own call) all pass the same `--group`. Its tabs then sit together in that sidebar group instead of mixing with other plans'. A lane's tab stays in its group after its PR merges; the done marker is the signal, and the group empties when its tabs are closed.
 
+When every item in a named group is done, autopilot publishes `plan-done`. The
+group's PRs are ready for review and may still be open. The operator can follow
+its normal queue workflow without a subscription. Other agents can subscribe
+with `rk cron add --once --wake-on plan-done --group <slug>`.
+
 Then the queue flow above: dry-run, confirm (mode, group, plus one line per step: `id · repo · deps · gate`), one live `queue` call. Report `Queued N steps from <plan> in group <group>; <ids> wait on you; <ids> wait on a release.` Spawn nothing yourself and never send a step's brief to an existing pane.
 
 ## Status
