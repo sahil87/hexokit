@@ -1250,23 +1250,6 @@ func init() {
 
 // --- agent hooks check -----------------------------------------------------
 
-// classifyHookGeneration classifies an rk-owned hook command by its marker:
-// 1 = the retired self-contained one-liner (inlines LegacyAgentStateOption),
-// 2 = the delegating ` agent-hook ` root form, 3 = the delegating
-// ` agent hook ` family form. 0 means no marker matched (an rk entry with an
-// unrecognized command shape).
-func classifyHookGeneration(cmd string) int {
-	switch {
-	case strings.Contains(cmd, rkHookMarker):
-		return 1
-	case strings.Contains(cmd, rkHookMarkerAgentHook):
-		return 2
-	case strings.Contains(cmd, rkHookMarkerAgentHookFamily):
-		return 3
-	}
-	return 0
-}
-
 // hookRkPaths extracts every rk binary path embedded in a gen-3 hook command —
 // the double-quoted token immediately before each ` agent hook ` invocation
 // marker. A fourth-generation wrapper carries TWO invocations (launcher first,
@@ -1368,12 +1351,12 @@ func agentHooksStatus(agent agentConfig, readFile func(string) ([]byte, error), 
 }
 
 // jsonHooksStatus classifies the rk-owned entries of a kindJSONHooksMerge
-// agent's settings file. claude/codex/gemini carry the nested shape under a
-// "hooks" root; agy's named-hooks document IS the root (walked whole). The
-// recursive command walk collects every "command" string in the relevant
-// subtree, so both shapes classify through the same generation markers. Only
-// commands setup owns are classified; a user's command that wraps or mentions
-// an rk hook is not an rk install.
+// agent's settings file. It looks only where setup itself would replace or
+// remove something, because both failure hints say "re-run `rk agent setup`":
+// for claude/codex/gemini the handlers setup owns in the nested shape under
+// the "hooks" root, for agy the `run-kit` entry of the named-hooks document.
+// A user's command that wraps or mentions an rk hook, a handler that is not a
+// command handler, and another tool's named hook are not rk installs.
 func jsonHooksStatus(agent agentConfig, readFile func(string) ([]byte, error), stat func(string) (os.FileInfo, error)) (bool, string, string) {
 	data, err := readFile(agent.settingsPath)
 	if err != nil {
@@ -1385,32 +1368,34 @@ func jsonHooksStatus(agent agentConfig, readFile func(string) ([]byte, error), s
 		// doctor cannot vouch for them.
 		return false, fmt.Sprintf("%s: unreadable settings file at %s (%v) — fix its permissions or remove it, then re-run `rk doctor`", agent.name, agent.settingsPath, err), ""
 	}
-	var settings map[string]any
-	if err := json.Unmarshal(data, &settings); err != nil {
+	// The decoder setup reads the file with, so the two agree on what parses.
+	settings, err := decodeJSONObject(data)
+	if err != nil {
 		return false, fmt.Sprintf("%s: settings file at %s is not parseable JSON (%v) — fix it, then re-run `rk doctor`", agent.name, agent.settingsPath, err), ""
 	}
-	root := any(asMap(settings["hooks"]))
+	var cmds []string
 	if agent.namedHooksDoc {
-		root = settings
+		cmds = walkJSONCommands(settings[rkNamedHookKey])
+	} else {
+		for _, groups := range asMap(settings["hooks"]) {
+			for _, group := range asSlice(groups) {
+				cmds = append(cmds, rkEntryCommands(asMap(group))...)
+			}
+		}
 	}
 	var stale, gen3 int
 	staleGen := 0
 	note := ""
-	for _, cmd := range walkJSONCommands(root) {
-		// Setup replaces only the commands it owns, so the stale and dangling
-		// hints (both "re-run `rk agent setup`") hold for those alone.
-		if !rkOwnedHookCommand(cmd) {
-			continue
-		}
-		switch gen := classifyHookGeneration(cmd); gen {
-		case 1, 2:
+	for _, cmd := range cmds {
+		switch gen := rkHookGeneration(cmd); gen {
+		case hookGenInline, hookGenAgentHook:
 			stale++
 			if staleGen == 0 || gen < staleGen {
 				staleGen = gen
 			}
-		case 3:
+		case hookGenFamily:
 			gen3++
-			hint, n := checkHookRkPath(agent, agent.settingsPath, cmd, stat)
+			hint, n := checkHookPaths(agent, agent.settingsPath, installerHookPaths(cmd), stat)
 			if hint != "" {
 				return false, hint, ""
 			}
@@ -1434,8 +1419,7 @@ func jsonHooksStatus(agent agentConfig, readFile func(string) ([]byte, error), s
 }
 
 // walkJSONCommands collects every "command" string value in a JSON-shaped
-// tree — one walk covering the nested hooks→Event→[].hooks[] shape and agy's
-// named flat handler arrays alike. The caller decides which of them are rk's.
+// tree. The caller picks the subtree and decides which commands are rk's.
 func walkJSONCommands(v any) []string {
 	var out []string
 	switch t := v.(type) {
@@ -1531,7 +1515,13 @@ func markerBlockHooksStatus(agent agentConfig, readFile func(string) ([]byte, er
 // A single-path (third-generation) wrapper passes with the re-run note: it
 // works, but lacks the launcher fallback.
 func checkHookRkPath(agent agentConfig, path, cmd string, stat func(string) (os.FileInfo, error)) (failHint, note string) {
-	paths := hookRkPaths(cmd)
+	return checkHookPaths(agent, path, hookRkPaths(cmd), stat)
+}
+
+// checkHookPaths is checkHookRkPath over already-extracted paths. The
+// JSON-hooks row passes the paths the wrapper parser captured, which stay
+// whole when a path itself contains the words ` agent hook `.
+func checkHookPaths(agent agentConfig, path string, paths []string, stat func(string) (os.FileInfo, error)) (failHint, note string) {
 	if len(paths) == 0 {
 		return "", ""
 	}

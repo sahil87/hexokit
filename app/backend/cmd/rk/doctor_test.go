@@ -1828,6 +1828,8 @@ func TestAgentHooksCheckIgnoresUserAuthoredCommands(t *testing.T) {
 		"wraps a dangling agent hook": `/usr/local/bin/log-turn.sh; "/removed/keg/rk" agent hook --agent claude idle`,
 		"reads the legacy option":     `[ "$(tmux show-option -pqv @rk_agent_state)" = idle ] && /usr/local/bin/chime.sh`,
 		"mentions agent-hook":         `/usr/local/bin/audit.sh --label "rk agent-hook fired"`,
+		"bare state write":            "tmux set-option -p @rk_agent_state idle",
+		"inline with added statement": strings.Replace(inline, "exit 0; ", "exit 0; p=$PPID; ", 1),
 	}
 	for name, command := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -1844,8 +1846,68 @@ func TestAgentHooksCheckIgnoresUserAuthoredCommands(t *testing.T) {
 	}
 }
 
+// TestAgentHooksCheckSkipsHandlersSetupDoesNotOwn: an exact old-generation
+// wrapper on a handler setup never touches (one whose type is not "command")
+// is not a stale rk hook, since a re-run of setup would leave it in place.
+func TestAgentHooksCheckSkipsHandlersSetupDoesNotOwn(t *testing.T) {
+	home := t.TempDir()
+	stale := `/bin/sh -c '[ -n "$TMUX_PANE" ] || exit 0; "/opt/homebrew/bin/rk" agent-hook --agent claude idle 2>/dev/null || true'`
+	body := []byte(`{"hooks":{"Stop":[{"hooks":[{"type":"prompt","prompt":"summarize","command":` + strconv.Quote(stale) + `}]}]}}`)
+	readFile, stat := agentHooksFixture(t, home, body, nil, nil)
+	c := agentHooksCheck(home, readFile, stat, noAgentOnPath)
+	if !c.OK || !strings.Contains(c.Note, "not installed") {
+		t.Errorf("OK = %v Hint = %q Note = %q, want a passing not-installed row", c.OK, c.Hint, c.Note)
+	}
+}
+
+// TestAgentHooksCheckIgnoresPathText: text inside a wrapper's quoted binary
+// path, even text that reads like another generation's marker or like the
+// invocation itself, changes neither the generation nor which paths are
+// checked.
+func TestAgentHooksCheckIgnoresPathText(t *testing.T) {
+	for name, dir := range map[string]string{
+		"retired option name": "/opt/@rk_agent_state/bin",
+		"old subcommand":      "/opt/rk agent-hook /bin",
+		"current subcommand":  "/opt/my agent hook builds",
+	} {
+		t.Run(name, func(t *testing.T) {
+			home := t.TempDir()
+			launcher, rk := dir+"/run-kit", dir+"/rk"
+			body := hookSettingsJSON(agentStateHookCommand(launcher, rk, "idle", "claude"))
+
+			readFile, stat := agentHooksFixture(t, home, body, nil, map[string]bool{launcher: true, rk: true})
+			c := agentHooksCheck(home, readFile, stat, noAgentOnPath)
+			if !c.OK || !strings.Contains(c.Note, "generation 3") || strings.Contains(c.Note, "dangling") {
+				t.Errorf("both paths live: OK = %v Hint = %q Note = %q, want a clean generation-3 row", c.OK, c.Hint, c.Note)
+			}
+
+			readFile, stat = agentHooksFixture(t, home, body, nil, nil)
+			c = agentHooksCheck(home, readFile, stat, noAgentOnPath)
+			if c.OK || !strings.Contains(c.Hint, strconv.Quote(launcher)) || !strings.Contains(c.Hint, strconv.Quote(rk)) {
+				t.Errorf("both paths dangling: OK = %v Hint = %q, want a failure naming both whole paths", c.OK, c.Hint)
+			}
+		})
+	}
+}
+
+// TestAgentHooksCheckReadsNumbersSetupAccepts: a settings file setup can read
+// and rewrite is one doctor can read too, whatever numbers other tools keep
+// in it.
+func TestAgentHooksCheckReadsNumbersSetupAccepts(t *testing.T) {
+	home := t.TempDir()
+	const rk = "/opt/homebrew/bin/rk"
+	body := []byte(`{"budget":1e400,"id":9007199254740993,"hooks":{"Stop":[{"hooks":[{"type":"command","command":` +
+		strconv.Quote(agentStateHookCommand(testLauncherPath, rk, "idle", "claude")) + `}]}]}}`)
+	readFile, stat := agentHooksFixture(t, home, body, nil, map[string]bool{testLauncherPath: true, rk: true})
+	c := agentHooksCheck(home, readFile, stat, noAgentOnPath)
+	if !c.OK || !strings.Contains(c.Note, "generation 3") {
+		t.Errorf("OK = %v Hint = %q Note = %q, want a passing generation-3 row", c.OK, c.Hint, c.Note)
+	}
+}
+
 // A user's own named hook in agy's document sits beside rk's `run-kit` entry;
-// only rk's entry decides the row.
+// only rk's entry decides the row, even when the other hook holds an exact
+// old rk wrapper (setup owns the `run-kit` key and nothing else there).
 func TestAgentHooksCheckAgyIgnoresForeignNamedHooks(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("CODEX_HOME", "")
@@ -1854,7 +1916,7 @@ func TestAgentHooksCheckAgyIgnoresForeignNamedHooks(t *testing.T) {
 	const rk = "/opt/homebrew/bin/rk"
 	foreign := map[string]any{"Stop": []any{map[string]any{
 		"type":    "command",
-		"command": `/usr/local/bin/log-turn.sh; "/removed/keg/rk" agent-hook --agent agy idle`,
+		"command": `/bin/sh -c '[ -n "$TMUX_PANE" ] || exit 0; "/removed/keg/rk" agent-hook --agent agy idle 2>/dev/null || true'`,
 	}}}
 	path := filepath.Join(home, ".gemini", "config", "hooks.json")
 	live := map[string]bool{testLauncherPath: true, rk: true}
@@ -1870,25 +1932,20 @@ func TestAgentHooksCheckAgyIgnoresForeignNamedHooks(t *testing.T) {
 	if c := agentHooksCheck(home, readFile, stat, noAgentOnPath); !c.OK || !strings.Contains(c.Note, "agy") {
 		t.Errorf("foreign named hook beside rk's: OK = %v Hint = %q Note = %q, want agy installed", c.OK, c.Hint, c.Note)
 	}
-}
 
-func TestClassifyHookGeneration(t *testing.T) {
-	gen1 := `tmux set-option -pt "$TMUX_PANE" ` + rkHookMarker + ` "active:1"`
-	gen2 := `"rk" agent-hook --agent claude active`
-	gen3 := agentStateHookCommand(testLauncherPath, "/opt/homebrew/bin/rk", "idle", "claude")
-	cases := []struct {
-		cmd  string
-		want int
-	}{
-		{gen1, 1},
-		{gen2, 2},
-		{gen3, 3},
-		{"/usr/local/bin/guard.sh", 0},
+	// The single-path JSON wrapper v3.19.32 installed, as a literal.
+	singlePath := func(state string) map[string]any {
+		return map[string]any{"type": "command", "timeout": 30,
+			"command": `/bin/sh -c '[ -n "$TMUX_PANE" ] && "` + rk + `" agent hook --agent agy ` + state + ` 2>/dev/null; echo "{}"'`}
 	}
-	for _, c := range cases {
-		if got := classifyHookGeneration(c.cmd); got != c.want {
-			t.Errorf("classifyHookGeneration(%q) = %d, want %d", c.cmd, got, c.want)
-		}
+	body, _ = json.Marshal(map[string]any{"run-kit": map[string]any{
+		"PreInvocation": []any{singlePath("active")},
+		"Stop":          []any{singlePath("idle")},
+	}})
+	readFile, stat = agentHooksMapFixture(t, map[string][]byte{path: body}, live)
+	c := agentHooksCheck(home, readFile, stat, noAgentOnPath)
+	if !c.OK || !strings.Contains(c.Note, "agy") || !strings.Contains(c.Note, "single-path wrapper") {
+		t.Errorf("v3.19.32 single-path JSON wrapper: OK = %v Hint = %q Note = %q, want agy installed with the single-path note", c.OK, c.Hint, c.Note)
 	}
 }
 

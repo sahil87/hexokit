@@ -568,7 +568,7 @@ func TestMergeHooksInstallsSessionStartStampEntry(t *testing.T) {
 // legacyRkEntry builds an old-generation rk hook entry (the pre-indirection
 // self-contained one-liner that inlined @rk_agent_state) for migration tests.
 func legacyRkEntry(state string) map[string]any {
-	legacyCmd := `sh -c '[ -n "$TMUX_PANE" ] || exit 0; p=$PPID; ` +
+	legacyCmd := `sh -c '[ -n "$TMUX_PANE" ] || exit 0; ` +
 		`tmux set-option -pt "$TMUX_PANE" ` + rkHookMarker + ` "` + state + `:$(date +%s)" 2>/dev/null || true'`
 	return map[string]any{
 		"hooks": []any{map[string]any{"type": "command", "command": legacyCmd}},
@@ -619,7 +619,7 @@ func TestIsRkEntryMatchesGen1LiteralInline(t *testing.T) {
 		t.Fatalf("rkHookMarker = %q, want the retired unscoped option name (gen-1 recogniser)", rkHookMarker)
 	}
 	entry := map[string]any{
-		"hooks": []any{map[string]any{"type": "command", "command": `tmux set-option -pt "$TMUX_PANE" @rk_agent_state "idle:1" 2>/dev/null || true`}},
+		"hooks": []any{map[string]any{"type": "command", "command": `sh -c '[ -n "$TMUX_PANE" ] || exit 0; tmux set-option -pt "$TMUX_PANE" @rk_agent_state "idle:$(date +%s)" 2>/dev/null || true'`}},
 	}
 	if !isRkEntry(entry) {
 		t.Error("gen-1 inline @rk_agent_state entry must be recognised as rk-owned")
@@ -1935,9 +1935,7 @@ func TestApplyAgentHooksSummaryReplacementCount(t *testing.T) {
 	seed := map[string]any{
 		"hooks": map[string]any{
 			"Stop": []any{
-				map[string]any{"hooks": []any{
-					map[string]any{"type": "command", "command": "tmux set-option -p " + rkHookMarker + " idle"},
-				}},
+				legacyRkEntry("idle"),
 			},
 		},
 	}
@@ -2850,15 +2848,18 @@ func commandHandler(command string) map[string]any {
 }
 
 // jsonValue round-trips v through JSON so a Go-built expectation compares
-// equal to a settings file read back from disk (numbers as float64, and so on).
+// equal to a settings file read back from disk, where readSettings keeps
+// numbers as written.
 func jsonValue(t *testing.T, v any) any {
 	t.Helper()
 	data, err := json.Marshal(v)
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
 	var out any
-	if err := json.Unmarshal(data, &out); err != nil {
+	if err := dec.Decode(&out); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
 	return out
@@ -2869,10 +2870,8 @@ func ownedHookCommands(settings map[string]any) map[string][]string {
 	out := map[string][]string{}
 	for event, groups := range asMap(settings["hooks"]) {
 		for _, group := range asSlice(groups) {
-			for _, h := range asSlice(asMap(group)["hooks"]) {
-				if cmd, owned := rkHandlerCommand(h); owned {
-					out[event] = append(out[event], cmd)
-				}
+			if cmds := rkEntryCommands(asMap(group)); len(cmds) > 0 {
+				out[event] = append(out[event], cmds...)
 			}
 		}
 	}
@@ -2893,8 +2892,22 @@ func TestSetupKeepsForeignHandlersInMixedGroups(t *testing.T) {
 	prefixed := "/usr/local/bin/log-turn.sh; " + current("idle")
 	suffixed := current("idle") + " && /usr/local/bin/notify.sh"
 	readsOption := `[ "$(tmux show-option -pqv ` + rkHookMarker + `)" = idle ] && /usr/local/bin/chime.sh`
+	// State writes shaped like rk's first inline hook, but which no release
+	// wrote: a bare tmux call, and the inline wrapper with an added statement.
+	bareWrite := "tmux set-option -p " + rkHookMarker + " idle"
+	editedInline := `sh -c '[ -n "$TMUX_PANE" ] || exit 0; p=$PPID; tmux set-option -pt "$TMUX_PANE" ` + rkHookMarker + ` "idle:$(date +%s)" 2>/dev/null || true'`
+	// A wrapper an early delegating release wrote for a binary path holding a
+	// tab, which those releases accepted and today's installer refuses.
+	oldTabPath := "sh -c '[ -n \"$TMUX_PANE\" ] || exit 0; \"/opt/tab\tdir/rk\" agent-hook --agent claude idle 2>/dev/null || true'"
+	// Wrapper-shaped commands no release could have written: the two-path
+	// release refused a tab in either path, and wrappers name the provider,
+	// never its process.
+	twoPathTab := agentStateHookCommand("/opt/tab\tdir/run-kit", stable, "idle", "claude")
+	processName := `sh -c '[ -n "$TMUX_PANE" ] || exit 0; "` + stable + `" agent-hook --agent node idle 2>/dev/null || true'`
 
-	notify := map[string]any{"type": "command", "command": "/usr/local/bin/notify.sh", "timeout": 5}
+	// An integer float64 cannot hold: it must reach disk digit for digit.
+	const bigID = "9007199254740993"
+	notify := map[string]any{"type": "command", "command": "/usr/local/bin/notify.sh", "timeout": 5, "id": json.Number(bigID)}
 	lint := commandHandler("/usr/local/bin/lint.sh")
 	audit := commandHandler("/usr/local/bin/audit.sh")
 	guard := commandHandler("/usr/local/bin/guard.sh")
@@ -2904,9 +2917,11 @@ func TestSetupKeepsForeignHandlersInMixedGroups(t *testing.T) {
 	mixed := func(withRk bool) map[string]any {
 		handlers := []any{lint}
 		if withRk {
-			handlers = append(handlers, legacyRkEntry("idle")["hooks"].([]any)[0])
+			handlers = append(handlers, legacyRkEntry("idle")["hooks"].([]any)[0], commandHandler(oldTabPath))
 		}
-		handlers = append(handlers, audit, commandHandler(prefixed), commandHandler(suffixed))
+		handlers = append(handlers, audit, commandHandler(prefixed), commandHandler(suffixed),
+			commandHandler(bareWrite), commandHandler(editedInline),
+			commandHandler(twoPathTab), commandHandler(processName))
 		return map[string]any{"matcher": "x", "description": "mixed", "hooks": handlers}
 	}
 	preTool := map[string]any{"matcher": "Bash", "hooks": []any{guard, commandHandler(readsOption)}}
@@ -2981,16 +2996,29 @@ func TestSetupKeepsForeignHandlersInMixedGroups(t *testing.T) {
 		}
 	}
 
+	assertBigID := func(step string) []byte {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read settings after %s: %v", step, err)
+		}
+		if !bytes.Contains(data, []byte(`"id": `+bigID+",")) {
+			t.Errorf("after %s the foreign handler's id is not %s on disk:\n%s", step, bigID, data)
+		}
+		return data
+	}
+
 	installed := run(false)
 	assertInstalled(installed)
-	afterInstall, _ := os.ReadFile(path)
+	afterInstall := assertBigID("install")
 
 	assertInstalled(run(false))
-	if afterRerun, _ := os.ReadFile(path); !bytes.Equal(afterInstall, afterRerun) {
+	if afterRerun := assertBigID("rerun"); !bytes.Equal(afterInstall, afterRerun) {
 		t.Errorf("rerun changed the settings file:\nfirst:  %s\nsecond: %s", afterInstall, afterRerun)
 	}
 
 	removed := run(true)
+	assertBigID("uninstall")
 	assertEvent(removed, "Stop", foreignOnly, mixed(false))
 	assertEvent(removed, "PreToolUse", preTool)
 	assertEvent(removed, "PostToolUse", postTool)

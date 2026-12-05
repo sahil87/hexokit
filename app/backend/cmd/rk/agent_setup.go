@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1076,12 +1077,28 @@ func readSettings(path string) (map[string]any, error) {
 	if len(strings.TrimSpace(string(data))) == 0 {
 		return map[string]any{}, nil
 	}
-	var m map[string]any
-	if err := json.Unmarshal(data, &m); err != nil {
+	m, err := decodeJSONObject(data)
+	if err != nil {
 		return nil, fmt.Errorf("existing settings is not valid JSON: %w", err)
 	}
 	if m == nil {
 		m = map[string]any{}
+	}
+	return m, nil
+}
+
+// decodeJSONObject parses one JSON object, keeping every number as written
+// (json.Number). Setup rewrites the whole settings file, and decoding through
+// float64 would alter integers beyond 2^53 in settings that are not rk's.
+func decodeJSONObject(data []byte) (map[string]any, error) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	var m map[string]any
+	if err := dec.Decode(&m); err != nil {
+		return nil, err
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return nil, errors.New("unexpected data after the top-level JSON value")
 	}
 	return m, nil
 }
@@ -2008,8 +2025,8 @@ func cloneJSONMap(m map[string]any) map[string]any {
 	if err != nil {
 		return map[string]any{}
 	}
-	var out map[string]any
-	if err := json.Unmarshal(data, &out); err != nil || out == nil {
+	out, err := decodeJSONObject(data)
+	if err != nil || out == nil {
 		return map[string]any{}
 	}
 	return out
