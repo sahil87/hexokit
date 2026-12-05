@@ -70,13 +70,8 @@ func (k Kind) String() string {
 // portPattern is the ":NNNN" target form (colon + digits, nothing else).
 var portPattern = regexp.MustCompile(`^:([0-9]+)$`)
 
-// localhostHosts is the closed set of URL hosts whose targets rewrite to the
-// relative /proxy/<port>/ form (Hostname() strips brackets, so "::1" covers
-// the "[::1]" literal).
-var localhostHosts = map[string]bool{
-	"localhost": true,
-	"127.0.0.1": true,
-	"::1":       true,
+func isLoopbackHost(host string) bool {
+	return strings.EqualFold(host, "localhost") || net.ParseIP(host).IsLoopback()
 }
 
 // Target is a resolved `rk present` argument.
@@ -138,7 +133,7 @@ func ParseTargetWithOrigins(arg, cwd string, origins []string) (Target, error) {
 		// verbatim — the proxy targets local http services only.
 		// Hostnames are case-insensitive; the frontend's WHATWG URL parser
 		// lowercases them, so match lowercased here too (web-url.ts mirrors this set).
-		if u.Scheme == "http" && localhostHosts[strings.ToLower(u.Hostname())] {
+		if u.Scheme == "http" && isLoopbackHost(u.Hostname()) {
 			port := 80
 			if p := u.Port(); p != "" {
 				n, err := parsePort(p)

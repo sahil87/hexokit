@@ -66,6 +66,7 @@ func init() {
 	rootCmd.AddCommand(mcpCmd)
 	rootCmd.AddCommand(notifyCmd)
 	rootCmd.AddCommand(newTelemetryCmd())
+	rootCmd.AddCommand(browseCmd)
 	rootCmd.AddCommand(agentCmd)
 	// Hidden root aliases for the agent family (see agent.go): agent-setup is
 	// deprecated (warns on stderr, still runs); agent-hook is PERMANENT — the

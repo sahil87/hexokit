@@ -94,10 +94,12 @@ func runDoctorChecks() doctorReport {
 	}
 
 	if home, err := os.UserHomeDir(); err == nil {
-		c := tmuxGuardShimCheck(home, os.Getenv("PATH"), exec.LookPath)
-		report.Checks = append(report.Checks, c)
-		if !c.OK {
-			report.OK = false
+		for _, c := range []doctorCheck{
+			tmuxGuardShimCheck(home, os.Getenv("PATH"), exec.LookPath),
+			browserShimCheck(home, os.Getenv("PATH"), exec.LookPath, os.Getenv),
+		} {
+			report.Checks = append(report.Checks, c)
+			report.OK = report.OK && c.OK
 		}
 	}
 
@@ -1091,6 +1093,63 @@ func tmuxGuardShimCheck(home, pathEnv string, lookPath func(string) (string, err
 	}
 	check.Note = "installed; PATH resolves tmux to the shim"
 	return check
+}
+
+func browserShimCheck(home, pathEnv string, lookPath func(string) (string, error), getenv func(string) string) doctorCheck {
+	check := doctorCheck{Name: "browser opener shims", failLabel: "browser opener shims", OK: true}
+	shims := []struct{ name, marker string }{{browserShimName, browserMarker}}
+	if runtime.GOOS == "linux" {
+		shims = append(shims, struct{ name, marker string }{xdgOpenName, xdgOpenMarker})
+	}
+	var notes, hints []string
+	for _, shim := range shims {
+		note, hint := browserShimStatus(rkShimsDir(home), shim.name, shim.marker, lookPath, getenv)
+		if note != "" {
+			notes = append(notes, note)
+		}
+		if hint != "" {
+			hints = append(hints, hint)
+		}
+	}
+	if len(hints) > 0 {
+		check.OK = false
+		check.Hint = strings.Join(hints, ". ")
+		return check
+	}
+	if runtime.GOOS == "linux" && len(notes) > 0 && strings.Contains(strings.Join(notes, " "), "resolves to its shim") {
+		if _, err := findRealXdgOpen(pathEnv, rkShimsDir(home)); err != nil {
+			notes = append(notes, "no real xdg-open on PATH (routing works in covered panes)")
+		}
+	}
+	check.Note = strings.Join(notes, ". ")
+	return check
+}
+
+func browserShimStatus(dir, name, marker string, lookPath func(string) (string, error), getenv func(string) string) (note, hint string) {
+	path := filepath.Join(dir, name)
+	content, exists, err := readFileIfExists(path)
+	if err != nil {
+		return "", fmt.Sprintf("unreadable shim at %s (%v), fix its permissions (chmod 0755) or repair the path", path, err)
+	}
+	if !exists {
+		return name + " not installed (optional, install with `rk agent setup`)", ""
+	}
+	if !strings.Contains(content, marker) {
+		return fmt.Sprintf("%s not installed (a non-rk file occupies %s)", name, path), ""
+	}
+	target := tmuxShimExecTarget(content)
+	info, err := os.Stat(target)
+	if !filepath.IsAbs(target) || err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
+		return "", fmt.Sprintf("shim at %s has an unusable rk executable %q, reinstall with `rk agent setup`", path, target)
+	}
+	if name == browserShimName && getenv("BROWSER") != browserShimName {
+		return "", "BROWSER is not set to rk-browser, open a new shell to load the managed startup block"
+	}
+	resolved, err := lookPath(name)
+	if err != nil || !doctorSamePath(resolved, path) {
+		return "", fmt.Sprintf("PATH does not resolve %s to %s, put the shims directory first and open a new shell", name, path)
+	}
+	return name + " resolves to its shim", ""
 }
 
 // mcpCheck builds the mcp doctor row from the policy-table resolution result.

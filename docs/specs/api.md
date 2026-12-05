@@ -311,6 +311,23 @@ Move a set of windows into the target window's session as one contiguous block i
 - `404` — unknown `beforeWindowId`, or the target session is absent when re-fetched after cross-session member moves
 - `500` — session fetch or tmux mutation failure
 
+#### `POST /api/windows/{windowId}/open-url`
+
+`rk browse` sends `{"url":"https://example.com/report","pane":"%12","server":"work"}`.
+The daemon validates the window, pane, server name and target, and verifies that
+the pane belongs to that window. HTTP and HTTPS URLs, local `file://` URLs, and
+`:PORT` targets use the present parser. The daemon writes the web strip, layout
+and selected slot to tmux before returning `200 {"ok":true,"shown":true}`.
+A duplicate selects the existing slot. A full strip stays intact and returns
+`200 {"ok":true,"shown":false}` after issuing a notice. Invalid input returns
+`400`. A missing pane or pane/window mismatch returns `404`.
+
+With a subscriber to the calling server, the state socket sends one host-global
+`open-url` event per connection with `server`, `windowId`, `tabName` and `host`.
+For a full strip, the payload also includes `fullUrl`. With zero subscribers
+to the calling server, the daemon sends Web Push with a same-origin tab route
+using the canonical `/{server}/{N}` URL.
+
 #### `POST /api/windows/:windowId/send`
 
 Send a message into a window's resolved pane — the compose strip's single delivery door. The client names an **intent** (`mode`), never a mechanism: the handler picks the tmux strategy (bracketed paste lands multi-line text as one literal block; raw relay bytes carrying embedded newlines collapse in Claude Code's input). By default no agent session is required on the window.
@@ -1012,6 +1029,7 @@ omit `Origin`.
 | `GET` | `/api/operator/runs/:server/:id/log` | `operator_activity.go` | A run's log, raw text, tail-capped at 256 KiB (`X-Rk-Truncated`) |
 | `POST` | `/api/operator/start` | `operator_start.go` | Start the server operator (execs `rk operator -L <server> --json`; answers on the receipt line) |
 | `POST` | `/api/notify` | `push.go` | Web Push notification to subscribed devices |
+| `POST` | `/api/windows/{windowId}/open-url` | `open_url.go` | Show the agent link in the calling tab and emit a live notice or push |
 | `POST` | `/api/riff` | `riff.go` | Spawn worktree + window + agent (riff engine) |
 | `GET` | `/api/boards` | `boards.go` | List boards |
 | `GET` | `/api/boards/:name` | `boards.go` | Board entries (server, windowId, session, windowIndex, windowName, orderKey, panes) |

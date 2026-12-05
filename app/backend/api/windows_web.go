@@ -111,6 +111,9 @@ func (s *Server) handleWindowWebAdd(w http.ResponseWriter, r *http.Request) {
 		root = target.Root
 	}
 	url := target.URL(server, root, webNowFn)
+	s.layoutWriteMu.Lock()
+	defer s.layoutWriteMu.Unlock()
+
 	index, existed, err := webAddFn(ctx, windowID, server, url, root)
 	if errors.Is(err, tmux.ErrWebTabsFull) {
 		writeError(w, http.StatusConflict, fmt.Sprintf("web tabs full (%d)", tmux.MaxWebTabs))
@@ -160,6 +163,9 @@ func (s *Server) handleWindowWebRemove(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
+	s.layoutWriteMu.Lock()
+	defer s.layoutWriteMu.Unlock()
+
 	if err := webRemoveFn(ctx, windowID, server, n); err != nil {
 		if errors.Is(err, tmux.ErrWebTabRange) {
 			writeError(w, http.StatusBadRequest, "web tab index out of range")
@@ -205,6 +211,9 @@ func (s *Server) handleWindowWebMove(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
+	s.layoutWriteMu.Lock()
+	defer s.layoutWriteMu.Unlock()
+
 	if err := webMoveFn(ctx, windowID, server, n, body.To); err != nil {
 		if errors.Is(err, tmux.ErrWebTabRange) {
 			writeError(w, http.StatusBadRequest, "web tab index out of range")
@@ -236,6 +245,9 @@ func (s *Server) handleWindowWebSelect(w http.ResponseWriter, r *http.Request) {
 	server := serverFromRequest(r)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+
+	s.layoutWriteMu.Lock()
+	defer s.layoutWriteMu.Unlock()
 
 	if err := webSelectFn(ctx, windowID, server, n); err != nil {
 		if errors.Is(err, tmux.ErrWebTabRange) {

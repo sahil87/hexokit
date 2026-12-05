@@ -32,6 +32,28 @@ rk present ./mock.html --notify "report ready"
 
 The notify send is fail-silent (like `rk notify`) — never branch on it.
 
+## Browser opens from agent panes
+
+Use `rk browse https://example.com/report` to open a link in your own tab's web
+strip. The tile shows the selected URL immediately. The viewer can select
+**Show** in the toast or **Link: Show last agent link** in the command palette
+to jump to your tab. With no viewer subscribed to the tmux server, the daemon
+sends a push that links back to the tab.
+
+`rk agent setup` installs `rk-browser` and sets `BROWSER=rk-browser` for new
+shells. It also installs an `xdg-open` shim on Linux. Tools that honor `BROWSER`
+or call the Linux shim route HTTP, HTTPS and local `file://` URLs through
+`rk browse`. Plaintext loopback URLs and `:PORT` use the existing port proxy.
+Bare paths, opener flags and other schemes go to the platform opener, as do
+opens outside covered panes or when the daemon cannot be reached. JavaScript
+and data URLs are refused. On macOS, tools that call `/usr/bin/open` directly
+still open on the host.
+
+The browser tile offers **Open in browser** when a site refuses iframe
+embedding. The desktop app's default Chromium engine renders the page in the
+tile. A full strip keeps its existing tabs and sends a notification with the
+link.
+
 ## Iteration
 
 - **Re-present is the refresh verb** — re-running `rk present` on the same file/dir target bumps a cache-buster in the attached URL, so an open web tile re-navigates.

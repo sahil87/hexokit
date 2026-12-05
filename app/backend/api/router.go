@@ -296,11 +296,8 @@ type Server struct {
 	// SSE version slot.
 	version string
 
-	// layoutWriteMu serializes the borrow/return endpoints' read-modify-write
-	// (api/layout_borrow.go): holder lookup and the live-in-one-place check
-	// run from one fetched window snapshot, so a concurrent request must not
-	// interleave between fetchServerWindows and SetWindowLayouts and commit
-	// from a stale read.
+	// layoutWriteMu serializes server-side changes that depend on the current
+	// layout or web strip, including borrow/return and agent browser opens.
 	layoutWriteMu sync.Mutex
 
 	// Manual status-refresh (POST /api/status/refresh) — the single frequency
@@ -1153,6 +1150,7 @@ func (s *Server) buildRouter() chi.Router {
 	r.Post("/api/layout/return", s.handleLayoutReturn)
 	// Web-tab verbs (POST only, §IX) — see api/windows_web.go.
 	r.Post("/api/windows/{windowId}/web", s.handleWindowWebAdd)
+	r.Post("/api/windows/{windowId}/open-url", s.handleOpenURL)
 	r.Post("/api/windows/{windowId}/web/{n}/remove", s.handleWindowWebRemove)
 	r.Post("/api/windows/{windowId}/web/{n}/select", s.handleWindowWebSelect)
 	r.Post("/api/windows/{windowId}/web/{n}/move", s.handleWindowWebMove)

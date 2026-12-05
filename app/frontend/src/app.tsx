@@ -484,7 +484,8 @@ function AppLayoutContent() {
   // body through the merged palette list) — no layout-owned overlay state, no
   // `shortcuts-overlay:open` event seam.
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const globalActions = useGlobalPaletteActions(paletteOpen);
+  const topBarSlot = useTopBarSlot();
+  const globalActions = useGlobalPaletteActions(paletteOpen, topBarSlot);
 
   // ⌘N / ⇧⌘W app-window chords (260820-lfla) — dispatched at the LAYOUT, not
   // AppShell/BoardPage, because those route shells never mount on the host

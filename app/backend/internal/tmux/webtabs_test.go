@@ -774,3 +774,28 @@ func TestShowWindowOptions(t *testing.T) {
 		t.Errorf("ShowWindowOptions = %v", opts)
 	}
 }
+
+func TestWebAddShowPersistsLayoutAndSelection(t *testing.T) {
+	server := withSessionOrderTmux(t)
+	id := windowID(t, server, "boot:0")
+	ctx := context.Background()
+	first := "https://example.test/first"
+	second := "https://example.test/second"
+	seedWebFamily(t, server, id, []string{first}, nil, 1)
+	n, existed, err := WebAddShow(ctx, id, server, second, "")
+	if err != nil || n != 2 || existed {
+		t.Fatalf("new WebAddShow = %d, %v, %v", n, existed, err)
+	}
+	webMustHeld(t, server, id, WebTabOption(2), second)
+	webMustHeld(t, server, id, WebActiveOption, "2")
+	fam, err := ReadWebTabFamily(ctx, id, server)
+	if err != nil || !strings.Contains(fam.Layout, "web") {
+		t.Fatalf("layout = %q, err = %v", fam.Layout, err)
+	}
+	n, existed, err = WebAddShow(ctx, id, server, first, "")
+	if err != nil || n != 1 || !existed {
+		t.Fatalf("repeat WebAddShow = %d, %v, %v", n, existed, err)
+	}
+	webMustHeld(t, server, id, WebActiveOption, "1")
+	webMustUnset(t, server, id, WebTabOption(3))
+}

@@ -340,6 +340,24 @@ func WindowIDForPane(ctx context.Context, paneID, server string) (string, error)
 	return id, nil
 }
 
+// WindowForPane returns the pane's window identity and display name from one tmux read.
+func WindowForPane(ctx context.Context, paneID, server string) (id, name string, err error) {
+	if !ValidPaneID(paneID) {
+		return "", "", fmt.Errorf("invalid pane id %q (want %%N)", paneID)
+	}
+	ctx, cancel := context.WithTimeout(ctx, TmuxTimeout)
+	defer cancel()
+	raw, err := tmuxExecRawServer(ctx, server, "display-message", "-p", "-t", paneID, "#{window_id} #{window_name}")
+	if err != nil {
+		return "", "", err
+	}
+	id, name, _ = strings.Cut(strings.TrimRight(raw, "\r\n"), " ")
+	if !ValidWindowID(id) {
+		return "", "", fmt.Errorf("unexpected window id %q for pane %s", id, paneID)
+	}
+	return id, name, nil
+}
+
 // ResolveAgentPane resolves a WINDOW target (@N or =session:window) to the
 // window's agent pane: the pane carrying a known (post-reconcile)
 // @rk_agent_state, preferring the active pane when several qualify and falling

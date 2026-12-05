@@ -735,6 +735,9 @@ func (s *Server) handleWindowOptions(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	s.layoutWriteMu.Lock()
+	defer s.layoutWriteMu.Unlock()
+
 	server := serverFromRequest(r)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

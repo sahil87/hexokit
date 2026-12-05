@@ -16,7 +16,6 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"rk/internal/layoutspec"
 	"rk/internal/present"
 	"rk/internal/tabaddr"
 	"rk/internal/tmux"
@@ -283,20 +282,12 @@ func webAddShow(ctx context.Context, windowID, server string, target present.Tar
 		return index, url, nil
 	}
 
-	// The family read above carries the raw layout; an unset or unparseable
-	// value reads as Default (degrade, never error — the frontend's
-	// effectiveLayout fallback), replaced on write.
-	layout, lerr := layoutspec.Parse(fam.Layout)
-	if lerr != nil {
-		layout = layoutspec.Default()
+	layout, err := tmux.LayoutShowingWeb(fam.Layout)
+	if err != nil {
+		return 0, "", fmt.Errorf("show web on window %s: %w", windowID, err)
 	}
-	if !layout.HasBare("web") {
-		next, nerr := layoutspec.Add(layout, "web")
-		if nerr != nil {
-			return 0, "", fmt.Errorf("show web on window %s: %w", windowID, nerr)
-		}
-		v := next.String()
-		if err := tabSetWindowOptionsFn(ctx, windowID, server, []tmux.WindowOptionOp{{Key: tmux.LayoutOption, Value: &v}}); err != nil {
+	if layout != "" {
+		if err := tabSetWindowOptionsFn(ctx, windowID, server, []tmux.WindowOptionOp{{Key: tmux.LayoutOption, Value: &layout}}); err != nil {
 			return 0, "", fmt.Errorf("write layout for window %s: %w", windowID, err)
 		}
 	}

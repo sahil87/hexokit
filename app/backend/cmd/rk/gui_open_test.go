@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -15,13 +16,14 @@ func withGuiOpenSeams(t *testing.T) (starts *[][]string) {
 	t.Helper()
 	starts = new([][]string)
 
-	origStart, origStat := guiOpenStartFn, guiStatFn
-	t.Cleanup(func() { guiOpenStartFn, guiStatFn = origStart, origStat })
+	origStart, origStat, origFind := guiOpenStartFn, guiStatFn, guiFindXdgOpenFn
+	t.Cleanup(func() { guiOpenStartFn, guiStatFn, guiFindXdgOpenFn = origStart, origStat, origFind })
 
 	guiOpenStartFn = func(argv []string, env []string) (int, error) {
 		*starts = append(*starts, append(argv, env...))
 		return 4321, nil
 	}
+	guiFindXdgOpenFn = func(string, string) (string, error) { return "", fs.ErrNotExist }
 	guiStatFn = func(string) (os.FileInfo, error) { return nil, nil }
 	return starts
 }
@@ -45,13 +47,19 @@ func TestGuiOpenURLViaXdgOpen(t *testing.T) {
 	starts := withGuiOpenSeams(t)
 	withGuiCLISeams(t)
 	seedGuiOn(t)
-	// The default lookPath resolves every tool, xdg-open included.
+	// Use the real shim-skipping resolver with an isolated PATH.
+	shims := rkShimsDir(t.TempDir())
+	real := writeStub(t, t.TempDir(), xdgOpenName, "#!/bin/sh\n", 0o755)
+	writeStub(t, shims, xdgOpenName, browserShimScript("/usr/local/bin/rk", xdgOpenMarker, false), 0o755)
+	guiFindXdgOpenFn = func(string, string) (string, error) {
+		return findRealXdgOpen(shims+string(os.PathListSeparator)+filepath.Dir(real), shims)
+	}
 
 	var out bytes.Buffer
 	if err := runGuiOpen(bareCmd(&out, &bytes.Buffer{}), []string{"https://example.com"}); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := (*starts)[0][0:2], []string{"xdg-open", "https://example.com"}; strings.Join(got, " ") != strings.Join(want, " ") {
+	if got, want := (*starts)[0][0:2], []string{real, "https://example.com"}; strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Errorf("start argv = %v, want %v", got, want)
 	}
 	if got, want := out.String(), "started 4321 on :10\n"; got != want {

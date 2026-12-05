@@ -17,7 +17,9 @@ import (
 // delegate to the internal/tmux Run core (exec.CommandContext, argv slices —
 // Constitution §I); OriginalTMUX is the captured pre-init $TMUX value.
 var (
-	originRunOutputFn    = func(ctx context.Context, args []string) ([]byte, error) { return tmux.RunOutput(ctx, args, tmux.RunOpts{}) }
+	originRunOutputFn = func(ctx context.Context, args []string) ([]byte, error) {
+		return tmux.RunOutput(ctx, args, tmux.RunOpts{})
+	}
 	originOriginalTMUXFn = func() string { return tmux.OriginalTMUX }
 )
 
@@ -51,18 +53,24 @@ func resolveOrigin(ctx context.Context) string {
 	// cached. tmuxSocketArgs derives the pane's own server socket from the
 	// captured $TMUX; empty means "not in a pane" (or malformed), which falls
 	// through with zero subprocess calls.
-	if prefix := tmuxSocketArgs(originOriginalTMUXFn()); len(prefix) > 0 {
-		ctx, cancel := context.WithTimeout(ctx, tmux.TmuxTimeout)
-		defer cancel()
-		out, err := originRunOutputFn(ctx, append(prefix, "show-option", "-sv", tmux.OriginOption))
-		if err == nil {
-			if origin := validOrigin(strings.TrimSpace(string(out))); origin != "" {
-				return origin
-			}
-		}
+	if origin := coveredOrigin(ctx, tmuxSocketArgs(originOriginalTMUXFn())); origin != "" {
+		return origin
 	}
-
 	return fallback
+}
+
+// coveredOrigin only accepts the stamp from the explicitly addressed caller socket.
+func coveredOrigin(ctx context.Context, prefix []string) string {
+	if len(prefix) == 0 {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, tmux.TmuxTimeout)
+	defer cancel()
+	out, err := originRunOutputFn(ctx, append(prefix, "show-option", "-sv", tmux.OriginOption))
+	if err != nil {
+		return ""
+	}
+	return validOrigin(strings.TrimSpace(string(out)))
 }
 
 // validOrigin returns the normalized origin (scheme://host[:port]) when raw is
@@ -81,7 +89,7 @@ func validOrigin(raw string) string {
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return ""
 	}
-	if u.Host == "" {
+	if u.Hostname() == "" || u.User != nil {
 		return ""
 	}
 	if u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
