@@ -1,0 +1,6 @@
+{"action":"enter","driver":"fab-draft","event":"stage-transition","stage":"intake","ts":"2026-12-05T06:06:34Z"}
+{"args":"Telemetry notice: add the must-see telemetry announcement and wire the telemetry notice gate to it (depends on the announcements and telemetry changes)","cmd":"fab-draft","event":"command","ts":"2026-12-05T06:06:34Z"}
+{"delta":"+4.2","event":"confidence","score":4.2,"trigger":"calc-score","ts":"2026-12-05T06:10:14Z"}
+{"delta":"+0.0","event":"confidence","score":4.2,"trigger":"calc-score","ts":"2026-12-05T06:10:19Z"}
+{"delta":"+0.0","event":"confidence","score":4.2,"trigger":"calc-score","ts":"2026-12-05T06:10:48Z"}
+{"delta":"+0.4","event":"confidence","score":4.6,"trigger":"calc-score","ts":"2026-12-05T06:15:47Z"}

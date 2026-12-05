@@ -1,0 +1,36 @@
+id: xlqa
+name: 261205-xlqa-anonymous-usage-telemetry
+created: 2026-12-05T06:06:34Z
+created_by: sahil-noon
+change_type: refactor
+issues: []
+progress:
+    intake: ready
+    apply: pending
+    review: pending
+    hydrate: pending
+    ship: pending
+    review-pr: pending
+plan:
+    generated: false
+    task_count: 0
+    acceptance_count: 0
+    acceptance_completed: 0
+confidence:
+    certain: 12
+    confident: 7
+    tentative: 0
+    unresolved: 0
+    score: 4.0
+    fuzzy: true
+    dimensions:
+        signal: 76.1
+        reversibility: 77.4
+        competence: 83.2
+        disambiguation: 80.5
+stage_metrics:
+    intake: {started_at: "2026-12-05T06:06:34Z", driver: fab-draft, iterations: 1}
+prs: []
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-05T06:15:47Z
