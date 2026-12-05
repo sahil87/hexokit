@@ -1,0 +1,58 @@
+id: b0nz
+name: 261205-b0nz-serialize-cron-entry-writes
+created: 2026-12-05T10:27:50Z
+created_by: sahil-noon
+change_type: fix
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 11
+    acceptance_count: 27
+    acceptance_completed: 27
+confidence:
+    certain: 8
+    confident: 5
+    tentative: 0
+    unresolved: 0
+    score: 4.4
+    fuzzy: true
+    dimensions:
+        signal: 79.2
+        reversibility: 86.2
+        competence: 85.0
+        disambiguation: 80.0
+stage_metrics:
+    intake: {started_at: "2026-12-05T10:27:50Z", driver: fab-new, iterations: 1, completed_at: "2026-12-05T10:32:25Z"}
+    apply: {started_at: "2026-12-05T11:30:58Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-05T12:04:43Z"}
+    review: {started_at: "2026-12-05T12:04:43Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-05T12:07:11Z"}
+    hydrate: {started_at: "2026-12-05T12:07:11Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T12:14:29Z"}
+    ship: {started_at: "2026-12-05T12:14:29Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T12:16:20Z"}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1271
+change_type_source: explicit
+base_branch: main
+true_impact:
+    added: 1227
+    deleted: 73
+    net: 1154
+    excluding:
+        added: 560
+        deleted: 57
+        net: 503
+    tests:
+        added: 413
+        deleted: 2
+        net: 411
+    computed_at: "2026-12-05T12:16:20Z"
+    computed_at_stage: ship
+summary: serializes cron entry-file writes, bounds lock contention, and rechecks orphan eligibility under the lock
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-05T12:16:20Z

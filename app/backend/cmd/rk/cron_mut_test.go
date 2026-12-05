@@ -3,11 +3,15 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
+
+	"rk/internal/cron"
 )
 
 // NOTE (tmux safety): rm/mute/pin mutate the entry file on local disk only —
@@ -93,9 +97,19 @@ func TestCronMutUnknownID(t *testing.T) {
 }
 
 // TestCronMutCorruptFileRefuses: a corrupt entry file makes every mutation
-// verb exit non-zero without truncating the file.
+// verb exit 1 without truncating the file.
 func TestCronMutCorruptFileRefuses(t *testing.T) {
-	for _, args := range [][]string{{"rm", "a3f9"}, {"mute", "a3f9"}, {"pin", "a3f9"}} {
+	t.Setenv("TMUX_PANE", "")
+	for _, args := range [][]string{
+		{"add", "sweep", "--every", "1h", "--role", "operator"},
+		{"rm", "a3f9"},
+		{"mute", "a3f9"},
+		{"mute", "a3f9", "--for", "1h"},
+		{"mute", "a3f9", "--off"},
+		{"pin", "a3f9"},
+		{"pin", "a3f9", "--off"},
+		{"edit", "a3f9", "--name", "edited"},
+	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			dir := stubCronDir(t)
 			stubCronTMUX(t)
@@ -108,11 +122,36 @@ func TestCronMutCorruptFileRefuses(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), "refusing to mutate") {
 				t.Fatalf("err = %v, want the refusing-to-mutate error", err)
 			}
+			if code := exitCode(err); code != 1 {
+				t.Errorf("exit code = %d, want 1 for a store failure", code)
+			}
 			after, _ := os.ReadFile(path)
 			if string(after) != string(corrupt) {
 				t.Error("corrupt entry file was modified by a refused mutation")
 			}
 		})
+	}
+}
+
+func TestCronEditEntriesBusy(t *testing.T) {
+	dir := stubCronDir(t)
+	stubCronTMUX(t)
+	seedCronEntry(t, dir)
+	lock, err := os.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+
+	_, stderr, err := runCronCmd(t, "edit", "a3f9", "--name", "edited")
+	if !errors.Is(err, cron.ErrEntriesBusy) || exitCode(err) != 1 {
+		t.Fatalf("err = %v, exit code = %d, want ErrEntriesBusy and exit code 1", err, exitCode(err))
+	}
+	if !strings.Contains(stderr, "cron entries busy — retry") {
+		t.Errorf("stderr = %q, want the entry lock retry message", stderr)
 	}
 }
 

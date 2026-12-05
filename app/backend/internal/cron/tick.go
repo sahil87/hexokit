@@ -562,7 +562,13 @@ func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxS
 		if since <= 0 || now.Unix()-since < int64(OrphanTTL/time.Second) {
 			continue
 		}
-		removed, err := Remove(dir, slug, e.ID)
+		removed, err := remove(dir, slug, e.ID, tickEntryLockWait, func(stored Entry) bool {
+			return !stored.Pinned && stored.Target == e.Target && stored.CreatedBy == e.CreatedBy
+		})
+		if errors.Is(err, ErrEntriesBusy) {
+			slog.Debug("skipping orphan expiry while cron entries are busy", "server", slug, "entry", e.ID)
+			break
+		}
 		if err != nil {
 			diags = append(diags, Diagnostic{Server: slug, EntryID: e.ID, Reason: "orphan-expire-failed", Detail: err.Error()})
 			continue

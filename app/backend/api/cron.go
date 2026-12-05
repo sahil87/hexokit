@@ -367,7 +367,7 @@ func (s *Server) handleCronCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	created, err := cron.Add(dir, server, entry)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeCronMutationError(w, err, http.StatusBadRequest)
 		return
 	}
 
@@ -392,6 +392,14 @@ func cronDirForMutation(w http.ResponseWriter) (string, bool) {
 	return dir, true
 }
 
+func writeCronMutationError(w http.ResponseWriter, err error, fallbackStatus int) {
+	if errors.Is(err, cron.ErrEntriesBusy) {
+		writeError(w, http.StatusConflict, cron.ErrEntriesBusy.Error())
+		return
+	}
+	writeError(w, fallbackStatus, err.Error())
+}
+
 // handleCronDelete serves POST /api/cron/delete ← {"id": "<4char>"}: remove
 // via cron.Remove; unknown id ⇒ 404; success ⇒ 200 {"ok": true} + SSE wake.
 func (s *Server) handleCronDelete(w http.ResponseWriter, r *http.Request) {
@@ -411,7 +419,7 @@ func (s *Server) handleCronDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	removed, err := cron.Remove(dir, server, body.ID)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeCronMutationError(w, err, http.StatusInternalServerError)
 		return
 	}
 	if !removed {
@@ -464,7 +472,7 @@ func (s *Server) handleCronMute(w http.ResponseWriter, r *http.Request) {
 		found, err = cron.SetMuted(dir, server, body.ID, body.Muted)
 	}
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeCronMutationError(w, err, http.StatusInternalServerError)
 		return
 	}
 	if !found {
@@ -501,7 +509,7 @@ func (s *Server) handleCronPin(w http.ResponseWriter, r *http.Request) {
 	}
 	found, err := cron.SetPinned(dir, server, body.ID, body.Pinned)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeCronMutationError(w, err, http.StatusInternalServerError)
 		return
 	}
 	if !found {
@@ -534,7 +542,7 @@ type cronEditBody struct {
 // `rk cron edit` — it holds the tick flock, validates the merged entry, and
 // appends the `rescheduled` log line when schedule or deliver changed).
 // Unknown id ⇒ 404; a forbidden key, bad enum/duration, or a merged entry
-// failing validation ⇒ 400 with the validation text; tick-flock contention ⇒
+// failing validation ⇒ 400 with the validation text; lock contention ⇒
 // 409; other store failures ⇒ 500. Success wakes the SSE hub and returns the
 // updated entry in the create response shape so a UI can re-render without a
 // refetch.
@@ -638,7 +646,7 @@ func (s *Server) handleCronEdit(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, cron.ErrEditContention):
 			writeError(w, http.StatusConflict, err.Error())
 		default:
-			writeError(w, http.StatusInternalServerError, err.Error())
+			writeCronMutationError(w, err, http.StatusInternalServerError)
 		}
 		return
 	}

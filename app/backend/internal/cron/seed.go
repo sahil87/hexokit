@@ -2,6 +2,7 @@ package cron
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"sort"
 	"time"
@@ -44,28 +45,18 @@ func isLegacyOperatorTick(e Entry) bool {
 // muted it and unmuted the legacy entry has rolled back, and stays rolled
 // back). A corrupt file errors without writing.
 func SeedOperatorLoop(dir, slug string, now time.Time) (bool, error) {
-	path, entries, err := loadForMutate(dir, slug)
+	tx, err := openEntries(dir, slug, tickEntryLockWait)
 	if err != nil {
 		return false, err
 	}
+	defer tx.lock.Close()
+	entries := tx.entries
 	for _, e := range entries {
 		if e.IsLoop() {
 			return false, nil
 		}
 	}
-	if len(entries) >= MaxEntriesPerServer {
-		return false, errEntryCap(slug)
-	}
-	taken := make(map[string]bool, len(entries))
-	for _, e := range entries {
-		taken[e.ID] = true
-	}
-	id, err := newID(taken)
-	if err != nil {
-		return false, err
-	}
 	seeded := Entry{
-		ID:   id,
 		Name: LoopSeedName,
 		Run:  RunOperatorLoop,
 		Schedule: Schedule{Kind: ScheduleBackoff,
@@ -75,16 +66,14 @@ func SeedOperatorLoop(dir, slug string, now time.Time) (bool, error) {
 		Pinned:    true,
 		CreatedBy: CreatedBy{At: now.Unix()},
 	}
-	if err := seeded.validate(); err != nil {
-		return false, err
-	}
 	for i := range entries {
 		if isLegacyOperatorTick(entries[i]) {
 			entries[i].Muted = true
 			entries[i].MutedUntil = 0
 		}
 	}
-	return true, saveEntries(path, append(entries, seeded))
+	_, err = tx.add(seeded)
+	return err == nil, err
 }
 
 // SweepLegacyOperatorTicks removes every muted legacy operator-tick entry in
@@ -93,10 +82,12 @@ func SeedOperatorLoop(dir, slug string, now time.Time) (bool, error) {
 // on purpose). It writes nothing when there is no loop entry or nothing to
 // remove, and a corrupt file errors without writing.
 func SweepLegacyOperatorTicks(dir, slug string) ([]string, error) {
-	path, entries, err := loadForMutate(dir, slug)
+	tx, err := openEntries(dir, slug, tickEntryLockWait)
 	if err != nil {
 		return nil, err
 	}
+	defer tx.lock.Close()
+	entries := tx.entries
 	hasLoop := false
 	for _, e := range entries {
 		if e.IsLoop() {
@@ -119,7 +110,7 @@ func SweepLegacyOperatorTicks(dir, slug string) ([]string, error) {
 	if len(removed) == 0 {
 		return nil, nil
 	}
-	return removed, saveEntries(path, kept)
+	return removed, saveEntries(tx.path, kept)
 }
 
 // seedLoop runs the per-tick seed step for one server: a no-op without the
@@ -132,6 +123,10 @@ func seedLoop(ctx context.Context, slug, dir string, now time.Time, exists func(
 	}
 	if exists(ctx, slug) {
 		seeded, err := SeedOperatorLoop(dir, slug, now)
+		if errors.Is(err, ErrEntriesBusy) {
+			slog.Debug("skipping operator loop seed while cron entries are busy", "server", slug)
+			return nil, nil
+		}
 		if err != nil {
 			return nil, []Diagnostic{{Server: slug, Reason: "loop-seed-failed", Detail: err.Error()}}
 		}
@@ -140,6 +135,10 @@ func seedLoop(ctx context.Context, slug, dir string, now time.Time, exists func(
 		}
 	}
 	swept, err := SweepLegacyOperatorTicks(dir, slug)
+	if errors.Is(err, ErrEntriesBusy) {
+		slog.Debug("skipping legacy operator tick sweep while cron entries are busy", "server", slug)
+		return nil, nil
+	}
 	if err != nil {
 		return nil, []Diagnostic{{Server: slug, Reason: "legacy-sweep-failed", Detail: err.Error()}}
 	}

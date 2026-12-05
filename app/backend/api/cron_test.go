@@ -3,11 +3,13 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -484,6 +486,57 @@ func mustJSON(v any) []byte {
 		panic(err)
 	}
 	return b
+}
+
+func TestWriteCronMutationErrorEntriesBusy(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{"direct", cron.ErrEntriesBusy},
+		{"wrapped", fmt.Errorf("updating entry: %w", cron.ErrEntriesBusy)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			writeCronMutationError(rec, tc.err, http.StatusInternalServerError)
+			if rec.Code != http.StatusConflict {
+				t.Fatalf("status = %d, want 409; body=%s", rec.Code, rec.Body.String())
+			}
+			if got := cronErrorText(t, rec); got != "cron entries busy — retry" {
+				t.Errorf("error = %q, want the entry lock retry message", got)
+			}
+		})
+	}
+}
+
+func TestCronCreateEntriesBusy(t *testing.T) {
+	dir := setupCronState(t)
+	lock, err := os.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	server, tracker := newWakeSeamServer(t, &mockTmuxOps{})
+	before := tracker.count.Load()
+	router := server.buildRouter()
+	req := httptest.NewRequest(http.MethodPost, "/api/cron/create?server=default", strings.NewReader(
+		`{"schedule":{"kind":"every","interval":"1h"},"target":{"kind":"role","role":"operator"},"payload":"tick"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want 409; body=%s", rec.Code, rec.Body.String())
+	}
+	if got := cronErrorText(t, rec); got != "cron entries busy — retry" {
+		t.Errorf("error = %q, want the entry lock retry message", got)
+	}
+	if entries := loadCronEntries(t, dir, "default"); len(entries) != 0 {
+		t.Errorf("persisted entries = %+v, want none", entries)
+	}
+	expectNoWake(t, tracker, before, "cron create entries busy")
 }
 
 func TestCronCreate(t *testing.T) {

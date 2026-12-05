@@ -8,7 +8,7 @@ import (
 // edit.go — the shared edit helper behind `rk cron edit` and
 // POST /api/cron/edit: the tick-flock hold, the validated merge (Update), and
 // the conditional `rescheduled` log append, factored into one function so the
-// two surfaces cannot drift. The other mutation verbs stay lock-free; the lock
+// two surfaces cannot drift. All entry writes share the directory transaction lock. The tick lock
 // here orders the anchor reset relative to a tick's read-evaluate-append
 // (AppendLog is O_APPEND, so byte safety never depended on it).
 
