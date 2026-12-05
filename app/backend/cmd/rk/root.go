@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 
 	"rk/internal/tmux"
 
@@ -14,6 +15,10 @@ import (
 // version is set at build time via ldflags: -X main.version=...
 var version = "dev"
 var telemetryURL string // Stamped only by the release workflow.
+
+const hostFlagName = "host"
+
+var commandHost string
 
 // displayVersion prefixes a numeric version with "v" to match the shll toolkit
 // standard (e.g. "hexokit version v1.5.3"). The "dev" sentinel used for
@@ -53,6 +58,8 @@ func init() {
 	// invoked command so quiet-gating stays unit-testable.
 	rootCmd.PersistentFlags().BoolVar(&quiet, "quiet", false,
 		"Suppress progress/decoration/chatter (data and errors still print)")
+	rootCmd.PersistentFlags().StringVar(&commandHost, hostFlagName, "",
+		"Run on another machine over MCP by remote name or HTTP(S) URL. Set RK_HOST for the daemon's bind address")
 
 	rootCmd.AddCommand(serveCmd)
 	rootCmd.AddCommand(updateCmd)
@@ -130,6 +137,9 @@ func init() {
 			c.Args = usageArgs(c.Args)
 		}
 	}
+
+	// Command families attach children in their own init functions.
+	cobra.OnInitialize(sync.OnceFunc(func() { installHostDispatch(rootCmd) }))
 }
 
 // preRunError tags an error raised before the invoked command's RunE runs —

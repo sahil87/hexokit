@@ -364,18 +364,13 @@ func TestCodeExecUsageErrorsExitTwo(t *testing.T) {
 	}
 }
 
-func TestCodeRetiredHostFlagExitsTwo(t *testing.T) {
-	installCodeBridgeEnv(t)
-	for _, args := range [][]string{
-		{"exec", "x", "--host", "h1"},
-		{"commands", "--host", "h1"},
-	} {
-		t.Run(args[0], func(t *testing.T) {
-			stdout, _, err := runCodeCmd(t, args...)
-			if exitCode(err) != exitUsage || err.Error() != "unknown flag: --host" || stdout != "" {
-				t.Errorf("rk code %v: stdout = %q, err = %v (code %d), want empty stdout and an unknown flag usage error", args, stdout, err, exitCode(err))
-			}
-		})
+func TestCodeUsesRootHostFlag(t *testing.T) {
+	rootHost := rootCmd.PersistentFlags().Lookup(hostFlagName)
+	for _, cmd := range []*cobra.Command{codeExecCmd, codeCommandsCmd} {
+		if cmd.LocalFlags().Lookup("editor") == nil || cmd.LocalFlags().Lookup(hostFlagName) != nil ||
+			cmd.InheritedFlags().Lookup(hostFlagName) != rootHost {
+			t.Errorf("%s must keep --editor local and inherit --host from the root", cmd.CommandPath())
+		}
 	}
 }
 

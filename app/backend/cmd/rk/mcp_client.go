@@ -12,6 +12,8 @@ import (
 	"rk/internal/mcpclient"
 	"rk/internal/portpolicy"
 	"rk/internal/remote"
+
+	"github.com/spf13/cobra"
 )
 
 type mcpHostKind int
@@ -26,6 +28,10 @@ type mcpHost struct {
 	endpoint   string
 	kind       mcpHostKind
 	remoteName string
+}
+
+func resolveCommandMCPHost(cmd *cobra.Command) (mcpHost, error) {
+	return resolveMCPHost(cmd.Context(), commandHost, cmd.Flags().Changed(hostFlagName))
 }
 
 func resolveMCPHost(ctx context.Context, raw string, supplied bool) (mcpHost, error) {

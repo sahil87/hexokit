@@ -472,7 +472,7 @@ HTTP POST only and carry no `Origin` header. Transport retries are disabled.
   Use `--input -` to read up to 1 MiB from stdin. Object input accepts the
   whitespace defined by JSON (space, tab, line feed, and carriage return).
 
-Both commands accept an HTTP(S) URL. An empty path or `/` becomes `/mcp`,
+Both commands use the root `--host` flag, which accepts an HTTP(S) URL. An empty path or `/` becomes `/mcp`,
 and a custom path is used as given. URLs with embedded credentials are rejected.
 A registered `rk remote` name uses its local tunnel origin plus `/mcp`.
 Omit `--host` to use the local endpoint printed by `rk url --mcp`. An explicit
@@ -499,6 +499,47 @@ and calls have a 50 s deadline, 5 s beyond the server's tool timeout cap.
 Listings stop with a protocol error if a page contains a null tool or
 repeats a cursor.
 Both client verbs are excluded from the MCP tool policy.
+
+### `--host` on ordinary verbs
+
+`rk mux panes -L work --json --host build-1` runs the verb on `build-1` through
+its MCP endpoint. Use the same registered remote name or HTTP(S) URL as
+`rk mcp call`. Place the flag anywhere Cobra accepts a persistent flag, before
+any `--` passthrough separator. The command's inputs go to that endpoint.
+
+After Cobra parses and validates the command line, the client finds a policy
+row by exact command path. If only the parent path has a row, its first
+positional input must list the subcommand as an action. For a shared path such
+as `mux send`, the first row in table order that covers every supplied verb
+flag and validates the input wins. Run `rk mcp tools --host <host>` to discover
+what the endpoint exposes.
+
+The client rebuilds tool input from the row's flags, positionals and formatted
+addresses such as `@3/web/2`. It reads up to 1 MiB from stdin if the message
+slot contains `-`. The tool's argv inverts back to input that rebuilds the
+same argv in the row's canonical order. Unexposed flags fail locally. The
+row's defaults and limits apply. For example, `rk mux await %3 -L work --json
+--host build-1` defaults to 40 seconds and accepts timeouts from 1 to 40.
+
+JSON rows require `--json` and print one envelope. The text tools
+`skill_topic`, `snapshot_show` and `snapshot_restore` print the returned text.
+`gui exec` requires `--detach`. Use `rk mcp call <tool> --host <host>` directly
+for `gui_shot`, whose image the client cannot save, and `riff`, whose shared
+`--skill` and `--cmd` parser does not expose each flag's values.
+
+Pass `-L <server>` wherever the row takes a server through that flag.
+`mux inventory` can discover every live server and `board show` can list
+boards without a server. Supply explicit pane and tab targets where required.
+The remote machine has no calling pane or tab to use as a default.
+
+The client validates tool input before making a request. The remote daemon
+validates it again. Use `rk mcp tools --host <host>` to check a different
+version's schema and `rk mcp call` to supply inputs that the local table
+doesn't have.
+
+`RK_HOST` and `RK_PORT` set where this machine's daemon listens and where its
+local HTTP verbs look for it. The root `--host` flag selects the MCP endpoint
+for the whole invocation independently of those environment variables.
 
 ## Security mapping
 

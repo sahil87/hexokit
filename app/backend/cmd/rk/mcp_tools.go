@@ -16,7 +16,6 @@ import (
 const mcpDescriptionWidth = 72
 
 var (
-	mcpToolsHost string
 	mcpToolsJSON bool
 
 	mcpToolsCmd = &cobra.Command{
@@ -32,14 +31,14 @@ var (
 
 func runMCPTools(cmd *cobra.Command, args []string) error {
 	sink := newSink(cmd)
-	host, err := resolveMCPHost(cmd.Context(), mcpToolsHost, cmd.Flags().Changed("host"))
+	host, err := resolveCommandMCPHost(cmd)
 	if err != nil {
 		return writeMCPError(sink, mcpToolsJSON, mcpHostError(host, err))
 	}
 	client := mcpclient.Client{Endpoint: host.endpoint, Version: displayVersion()}
 	list, err := client.ListTools(cmd.Context())
 	if err != nil {
-		return writeMCPError(sink, mcpToolsJSON, mcpClientError(host, mcpToolsHost, err))
+		return writeMCPError(sink, mcpToolsJSON, mcpClientError(host, commandHost, err))
 	}
 	tools, err := filterMCPTools(list.Tools, args)
 	if err != nil {

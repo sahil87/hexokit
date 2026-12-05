@@ -246,8 +246,12 @@ func runRiffWithExitCode(cmd *cobra.Command, args []string) error {
 	// its own class code (1/2/3) — that path owns its bare-message stderr and is
 	// unchanged.
 	cmd.Flags().SetOutput(cmd.ErrOrStderr())
+	cmd.InheritedFlags()
 	if parseErr := cmd.Flags().Parse(riffArgv); parseErr != nil {
 		return usageError(parseErr)
+	}
+	if cmd.Flags().Changed(hostFlagName) {
+		return dispatchHost(cmd, cmd.Flags().Args())
 	}
 	if mergeErr := mergeLegacyRiffPresetFlags(); mergeErr != nil {
 		return usageError(mergeErr)

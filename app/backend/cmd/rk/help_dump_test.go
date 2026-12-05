@@ -76,6 +76,23 @@ func TestBuildDumpVersionFromBinary(t *testing.T) {
 	}
 }
 
+func TestBuildDumpIncludesGlobalHostFlag(t *testing.T) {
+	root := buildDump(rootCmd, displayVersion()).Root
+	mux, ok := childByName(root, "mux")
+	if !ok {
+		t.Fatal("help-dump omits mux")
+	}
+	panes, ok := childByName(mux, "panes")
+	if !ok {
+		t.Fatal("help-dump omits mux panes")
+	}
+	for _, n := range []node{root, mux, panes} {
+		if !strings.Contains(n.Text, "--host string") || !strings.Contains(n.Text, "daemon's bind address") {
+			t.Errorf("%s help omits the --host flag or its bind-address guidance", n.Path)
+		}
+	}
+}
+
 // TestBuildDumpOmitsCapturedAt pins the help-dump standard's "do not emit
 // captured_at" rule: the capture timestamp is owned by the shll.ai puller, so
 // the tool's envelope MUST be exactly {tool, version, schema_version, root}.
