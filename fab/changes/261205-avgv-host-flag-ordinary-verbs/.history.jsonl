@@ -34,3 +34,4 @@
 {"action":"exit","driver":"fab-fff","duration_s":314,"event":"stage-transition","stage":"hydrate","state":"done","ts":"2026-12-05T22:36:49Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-05T22:36:49Z"}
 {"action":"start","cli":"codex","effort":"low","event":"dispatch","kind":"fresh","model":"gpt-5.6-luna","run":"85b2d1e8","rung":"pane","stage":"ship","ts":"2026-12-05T22:37:31Z"}
+{"action":"exit","driver":"git-pr","duration_s":117,"event":"stage-transition","stage":"ship","state":"done","ts":"2026-12-05T22:38:46Z"}
