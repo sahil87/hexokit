@@ -118,6 +118,49 @@ describe("CronList operator loop row", () => {
   });
 });
 
+describe("CronList one-shot row", () => {
+  it("shows the once-at sentence, the time left, and the when-idle marker", async () => {
+    // Built from LOCAL calendar fields so the sentence holds in any zone; the
+    // row's `next` cell reads the server's nextFire, kept off a unit boundary.
+    const at = Math.floor(new Date(2030, 0, 15, 14, 45).getTime() / 1000);
+    installFetch({
+      entries: [
+        makeEntry({
+          id: "k7q2",
+          name: "re-check the deploy",
+          schedule: { kind: "once", at },
+          deliver: "when-idle",
+          nextFire: NOW_SEC + 750,
+        }),
+      ],
+      deliveries: [],
+    });
+    renderList(SERVER);
+    const row = await screen.findByTestId("cron-list-row-k7q2");
+    expect(row).toHaveTextContent("re-check the deploy");
+    expect(row).toHaveTextContent("once at 2030-01-15 14:45");
+    expect(row).toHaveTextContent("in 12m");
+    expect(within(row).getByTestId("cron-list-deliver")).toHaveTextContent("when-idle");
+    // A one-shot has no backoff ladder.
+    expect(row).not.toHaveTextContent("rung");
+  });
+
+  it("reads `due` once its time has passed and the fire is not logged yet", async () => {
+    installFetch({
+      entries: [
+        makeEntry({
+          id: "k7q2",
+          schedule: { kind: "once", at: NOW_SEC - 30 },
+          nextFire: NOW_SEC - 30,
+        }),
+      ],
+      deliveries: [],
+    });
+    renderList(SERVER);
+    expect(await screen.findByTestId("cron-list-row-k7q2")).toHaveTextContent("due");
+  });
+});
+
 describe("CronList", () => {
   it("sorts soonest-fire-first with undated entries last, dimmed never omitted", async () => {
     installFetch();

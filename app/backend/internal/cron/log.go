@@ -33,6 +33,14 @@ type LogLine struct {
 	// Fire is the operator-loop fire id whose check record
 	// (`<fire>.check.json`) explains this line; empty on every other line.
 	Fire string `json:"fire,omitempty"`
+	// Name is the entry's name, stamped on a one-shot's lines only: the entry
+	// is removed after its fire, so the line is the only place the name
+	// survives.
+	Name string `json:"name,omitempty"`
+	// Late is how many whole seconds past its time a one-shot's line was
+	// written (a daemon outage, a mute or a busy-pane hold); zero, and
+	// omitted, on every other line.
+	Late int64 `json:"late,omitempty"`
 }
 
 // AppendLog appends one delivery line, then trims to the newest tail when the

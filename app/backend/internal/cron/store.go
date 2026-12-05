@@ -208,6 +208,12 @@ func (tx *entryTransaction) add(e Entry) (Entry, error) {
 		return Entry{}, err
 	}
 	e.ID = id
+	// A one-shot's whole value is its single delivery, so it waits for an
+	// idle agent unless the caller chose a policy. The stored value is
+	// explicit: an empty deliver keeps meaning immediate wherever it is read.
+	if e.Schedule.Kind == ScheduleOnce && e.Deliver == "" {
+		e.Deliver = DeliverWhenIdle
+	}
 	if err := e.validate(); err != nil {
 		return Entry{}, err
 	}

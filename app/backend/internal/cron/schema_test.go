@@ -155,6 +155,11 @@ func TestEntryValidate(t *testing.T) {
 			e.Schedule = Schedule{Kind: ScheduleCron, Expr: "0 9 * * *", CatchUp: "always"}
 		}, true},
 		{"every needs interval", func(e *Entry) { e.Schedule.Interval = Duration{} }, true},
+		{"once valid", func(e *Entry) { e.Schedule = Schedule{Kind: ScheduleOnce, At: 1796475600} }, false},
+		{"once with a passed time still validates", func(e *Entry) { e.Schedule = Schedule{Kind: ScheduleOnce, At: 1} }, false},
+		{"once needs at", func(e *Entry) { e.Schedule = Schedule{Kind: ScheduleOnce} }, true},
+		{"once rejects a negative at", func(e *Entry) { e.Schedule = Schedule{Kind: ScheduleOnce, At: -5} }, true},
+		{"at on a non-once kind", func(e *Entry) { e.Schedule.At = 1796475600 }, true},
 		{"backoff needs min", func(e *Entry) {
 			e.Schedule = Schedule{Kind: ScheduleBackoff, Max: Duration{30 * time.Minute}}
 		}, true},
@@ -368,6 +373,7 @@ func TestLoopEntryValidation(t *testing.T) {
 		{"if_absent", func(e *Entry) { e.IfAbsent = IfAbsentSkip }, "if_absent"},
 		{"respawn", func(e *Entry) { e.Respawn = []string{"rk"} }, "respawn"},
 		{"bad schedule", func(e *Entry) { e.Schedule = Schedule{Kind: "bogus"} }, "unknown schedule kind"},
+		{"once schedule", func(e *Entry) { e.Schedule = Schedule{Kind: ScheduleOnce, At: 1796475600} }, "must not use schedule kind"},
 	}
 	for _, c := range cases {
 		e := base()
@@ -388,5 +394,39 @@ func TestLoopEntryYAMLOmitsDeliveryFields(t *testing.T) {
 	s := string(out)
 	if !strings.Contains(s, "run: operator-loop") || strings.Contains(s, "target") || strings.Contains(s, "payload") {
 		t.Errorf("yaml = %s", s)
+	}
+}
+
+// TestOnceEntryYAMLRoundTrips: a one-shot loads from the spec's shape and
+// marshals back with `at` and nothing else on its schedule.
+func TestOnceEntryYAMLRoundTrips(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "dev.yaml")
+	body := `
+entries:
+  - id: k7q2
+    name: re-check the deploy
+    schedule: { kind: once, at: 1796475600 }
+    target: { kind: role, role: conductor }
+    payload: "re-check the deploy and report"
+    deliver: when-idle
+    created_by: { pane: "%12", at: 1796474400 }
+`
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	entries, diags := LoadEntries(path)
+	if len(diags) != 0 || len(entries) != 1 {
+		t.Fatalf("entries = %+v diags = %+v, want one clean entry", entries, diags)
+	}
+	if got := entries[0].Schedule; got != (Schedule{Kind: ScheduleOnce, At: 1796475600}) {
+		t.Errorf("schedule = %+v", got)
+	}
+	out, err := yaml.Marshal(entries[0].Schedule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := strings.TrimSpace(string(out)), "kind: once\nat: 1796475600"; got != want {
+		t.Errorf("schedule YAML = %q, want %q", got, want)
 	}
 }

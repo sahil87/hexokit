@@ -13,7 +13,7 @@ Depth for a specific job lives in topic pages. Pull one at use-time (over MCP, t
 - **act inside the `code` lens editor** (run VS Code palette commands in the open code-server window from the shell) → `rk skill code`
 - **drive and screenshot the host GUI display** (launch apps with DISPLAY set, take a PNG the human also sees in the GUI tile) → `rk skill gui`
 - **save your working context or pick up another agent’s note** (user says "save your context", "hand this over", or "pick up from <name>") → `rk skill context`
-- **schedule a prompt for later or on a cadence** (user says "check on this every 30 min", "nudge me when…", "remind me at 9") → `rk skill cron`
+- **schedule a prompt for later or on a cadence** (user says "check on this every 30 min", "wake me in 20 minutes", "nudge me when…", "remind me at 9") → `rk skill cron`
 - **bring tmux servers and their agents back after an update or restart killed them** (user says "restore my sessions") → `rk skill restore`
 - **be the operator chat** (keep the tracked-item ledger with `rk operator track`, turn a plan into a queue, build and merge queues, render the status frame, see what a run sees with `rk operator brief`) → `rk skill operator`
 - **guided first-run tour** (when the user asks for a tutorial, tour, or onboarding) → `rk skill tutorial`

@@ -1,8 +1,9 @@
 // Mobile cron tabs — the operator route's `Terminal | Tasks | Activity | Cron`
 // segmented header, the `?tab=` deep links (including the legacy `log`/`list`
 // tokens), the Activity tab (rows, expansion, Check now) with the stale banner
-// above it, and the Cron segment's action surfaces (`+ New entry`, the detail sheet's Edit row and
-// `Mute for…` presets).
+// above it, and the Cron segment's action surfaces (`+ New entry` and the
+// create dialog's one-shot kind, the detail sheet's Edit row and `Mute for…`
+// presets).
 //
 // Shared setup: fully mocked (no tmux). The sessions payload rides the
 // state-socket mock — a `dev` session with a work window `@1` plus a
@@ -14,12 +15,21 @@
 // on the `dev` session for the banner test. `GET /api/cron` is stubbed via
 // page.route (trailing `*` — the client appends `?server=` via withServer)
 // with one entry and one delivery so both cron tabs have a row.
-// `POST /api/cron/mute` and `POST /api/cron/edit` are stubbed separately
-// (registered AFTER the general cron route so Playwright's
-// last-registered-wins matching picks them) and capture the request bodies
-// for the round-trip assertions. `GET /api/operator/activity*` serves two
-// loop rows (a `no change` fire with its check record, a transcribed run with
-// a brief and log), `GET /api/operator/runs/**` the brief/log text, and
+// `POST /api/cron/mute`, `POST /api/cron/edit` and `POST /api/cron/create`
+// are stubbed separately (registered AFTER the general cron route so
+// Playwright's last-registered-wins matching picks them) and capture the
+// request bodies for the round-trip assertions. The create stub stands in for
+// the server's side of a one-shot: it answers 201 with an entry whose
+// `schedule.at` / `nextFire` are `ONCE_FIRES_IN_SECONDS` after the request
+// arrives (the real server resolves the body's `in` against its own clock at
+// that moment), and the cron read serves that entry from then on; the stored
+// entries are returned so a test can read the resolved time. Nothing wakes
+// the page after a mutation here, so the one-shot test pushes a sessions
+// event through `emitSessions` to trigger the registry's refetch. That test
+// alone pins the browser's time zone (`VIEWER_ZONE`), because its row renders
+// a wall-clock time. `GET /api/operator/activity*` serves two loop rows (a
+// `no change` fire with its check record, a transcribed run with a brief and
+// log), `GET /api/operator/runs/**` the brief/log text, and
 // `POST /api/operator/wake` is captured for the Check now assertion.
 // `/ws/terminals` is a no-op socket mock: the
 // terminal mounts its xterm frame without stream data, and the mobile arrival
@@ -28,7 +38,7 @@
 // renders the strip on desktop too, minus the mobile tongue's clearance)
 // runs at 1024×768. No host-global state is saved or restored.
 import { test, expect, type Page } from "@playwright/test";
-import { mockStateSocket } from "./_state-socket-mock";
+import { emitSessions, mockStateSocket } from "./_state-socket-mock";
 
 const SERVER = "default";
 const MOBILE_VIEWPORT = { width: 375, height: 812 };
@@ -91,29 +101,50 @@ function sessionsPayload(stale: boolean) {
   ]);
 }
 
-const CRON = JSON.stringify({
-  entries: [
-    {
-      id: "a3f9",
-      name: "operator tick",
-      schedule: { kind: "backoff", min: "60s", max: "30m" },
-      target: { kind: "role", role: "operator" },
-      payload: "tick",
-      lastFired: NOW - 120,
-      nextFire: NOW + 300,
-    },
-  ],
-  deliveries: [
-    {
-      ts: NOW - 120,
-      entry: "a3f9",
-      name: "operator tick",
-      target: "%9",
-      reason: "schedule",
-      outcome: "delivered",
-    },
-  ],
-});
+const CRON_ENTRY = {
+  id: "a3f9",
+  name: "operator tick",
+  schedule: { kind: "backoff", min: "60s", max: "30m" },
+  target: { kind: "role", role: "operator" },
+  payload: "tick",
+  lastFired: NOW - 120,
+  nextFire: NOW + 300,
+};
+
+const CRON_DELIVERIES = [
+  {
+    ts: NOW - 120,
+    entry: "a3f9",
+    name: "operator tick",
+    target: "%9",
+    reason: "schedule",
+    outcome: "delivered",
+  },
+];
+
+// The one-shot the create stub hands back: its id, the duration the test
+// types, and how far ahead of the request the stub puts the fire time.
+const ONCE_ID = "k7q2";
+const ONCE_IN = "20m";
+const ONCE_FIRES_IN_SECONDS = 20 * 60;
+
+/** An entry as the create stub stores it. */
+type CreatedOneShot = Record<string, unknown> & { schedule: { kind: "once"; at: number } };
+
+// The zone the one-shot test pins the browser to: a fixed offset from UTC
+// with no daylight saving, and not UTC itself, so the expected wall-clock text
+// is computable here and a row rendered in UTC would not match it.
+const VIEWER_ZONE = "Asia/Kolkata";
+const VIEWER_ZONE_OFFSET_SECONDS = 5.5 * 3600;
+
+/** `YYYY-MM-DD HH:MM` for a unix-seconds instant as a `VIEWER_ZONE` clock
+ *  shows it — the Cron List's one-shot time format. */
+function viewerZoneDateTime(unixSeconds: number): string {
+  return new Date((unixSeconds + VIEWER_ZONE_OFFSET_SECONDS) * 1000)
+    .toISOString()
+    .slice(0, 16)
+    .replace("T", " ");
+}
 
 const RUN_ID = "20261112T101500-ab12";
 const ACTIVITY = JSON.stringify({
@@ -157,11 +188,14 @@ const ACTIVITY = JSON.stringify({
 });
 
 /** Install the mocked backend (state socket + cron + the select seam).
- *  Returns probes holding the captured mute/edit/wake POST bodies. */
+ *  Returns probes holding the captured mute/edit/create/wake POST bodies. */
 async function mockBackend(page: Page, opts: { stale?: boolean } = {}) {
   const mutePosts: Record<string, unknown>[] = [];
   const editPosts: Record<string, unknown>[] = [];
+  const createPosts: Record<string, unknown>[] = [];
   const wakePosts: Record<string, unknown>[] = [];
+  // Entries the create stub has handed back; the cron read serves them too.
+  const createdEntries: CreatedOneShot[] = [];
   await mockStateSocket(page, { sessions: sessionsPayload(opts.stale === true) });
   await page.routeWebSocket(/\/ws\/terminals/, () => {});
   await page.route("**/api/servers", (route) =>
@@ -172,7 +206,14 @@ async function mockBackend(page: Page, opts: { stale?: boolean } = {}) {
     }),
   );
   await page.route("**/api/cron*", (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: CRON }),
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        entries: [CRON_ENTRY, ...createdEntries],
+        deliveries: CRON_DELIVERIES,
+      }),
+    }),
   );
   // Registered after the general cron route so they win for their paths.
   await page.route("**/api/cron/mute*", (route) => {
@@ -185,6 +226,27 @@ async function mockBackend(page: Page, opts: { stale?: boolean } = {}) {
       status: 200,
       contentType: "application/json",
       body: '{"id":"a3f9"}',
+    });
+  });
+  await page.route("**/api/cron/create*", (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    createPosts.push(body);
+    const at = Math.floor(Date.now() / 1000) + ONCE_FIRES_IN_SECONDS;
+    const entry: CreatedOneShot = {
+      id: ONCE_ID,
+      name: body.name,
+      schedule: { kind: "once", at },
+      target: body.target,
+      payload: body.payload,
+      deliver: body.deliver,
+      lastFired: 0,
+      nextFire: at,
+    };
+    createdEntries.push(entry);
+    return route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify(entry),
     });
   });
   // Once a wake has posted, the next activity read is held briefly so the
@@ -211,7 +273,7 @@ async function mockBackend(page: Page, opts: { stale?: boolean } = {}) {
   await page.route("**/api/windows/*/select*", (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: '{"ok":true}' }),
   );
-  return { mutePosts, editPosts, wakePosts };
+  return { mutePosts, editPosts, createPosts, createdEntries, wakePosts };
 }
 
 /** Mobile-pattern arrival: direct goto + a poll on the terminal's
@@ -604,6 +666,87 @@ test.describe("Mobile cron tabs", () => {
     await page.getByTestId("cron-list-new").click();
 
     await expect(page.getByRole("dialog", { name: "New cron entry" })).toBeVisible();
+  });
+
+  test.describe("one-shot timer", () => {
+    test.use({ timezoneId: VIEWER_ZONE });
+
+    /**
+     * Proves: the create dialog's Once kind makes a one-shot timer — the
+     * submit posts `schedule: {kind: "once", in}` with the when-idle delivery
+     * the dialog gives a one-shot by default, and the new entry's registry
+     * row reads `once at <date and time in the viewer's zone>` beside the time
+     * left until it fires.
+     *
+     * Steps:
+     * 1. With the browser zone pinned, set the 375×812 viewport; mock the
+     *    backend (capturing create POSTs); land on `/default/9?tab=cron`.
+     * 2. Click `+ New entry`; assert the kind segment offers Every, Backoff,
+     *    Cron, Once and the delivery starts on Immediate.
+     * 3. Fill the payload and the name, pick Once; assert When idle is now
+     *    the pressed delivery; type `20m` into the duration input; click
+     *    Create entry.
+     * 4. Assert exactly one create POST landed with the one-shot body and the
+     *    dialog closed.
+     * 5. Push a sessions event (the stand-in for the server waking the page
+     *    after a mutation) so the registry refetches.
+     * 6. Assert the new row shows the name, `once at` the fire time the stub
+     *    resolved, as a clock in the pinned zone shows it, `in 19m`/`in 20m`,
+     *    and the when-idle marker.
+     */
+    test("creating a Once entry posts the one-shot schedule and its row reads once at the local time", async ({
+      page,
+    }) => {
+      await page.setViewportSize(MOBILE_VIEWPORT);
+      const { createPosts, createdEntries } = await mockBackend(page);
+      await page.goto(`/${SERVER}/9?tab=cron`);
+      await expect(page.getByTestId("cron-list")).toBeVisible({ timeout: 10_000 });
+
+      await page.getByTestId("cron-list-new").click();
+      const dialog = page.getByRole("dialog", { name: "New cron entry" });
+      await expect(dialog).toBeVisible();
+      await expect(
+        dialog.getByRole("group", { name: "Schedule kind" }).getByRole("button"),
+      ).toHaveText(["Every", "Backoff", "Cron", "Once"]);
+      await expect(dialog.getByRole("button", { name: "Immediate" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+
+      await dialog.getByRole("textbox", { name: "Payload" }).fill("re-check the deploy and report");
+      await dialog.getByRole("textbox", { name: "Name" }).fill("re-check the deploy");
+      await dialog.getByRole("button", { name: "Once", exact: true }).click();
+      await expect(dialog.getByRole("button", { name: "When idle" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      await dialog.getByRole("textbox", { name: "Fire in" }).fill(ONCE_IN);
+      await dialog.getByRole("button", { name: "Create entry" }).click();
+
+      await expect
+        .poll(() => createPosts)
+        .toEqual([
+          {
+            name: "re-check the deploy",
+            schedule: { kind: "once", in: ONCE_IN },
+            target: { kind: "role", role: "operator" },
+            payload: "re-check the deploy and report",
+            deliver: "when-idle",
+          },
+        ]);
+      await expect(page.getByRole("dialog", { name: "New cron entry" })).toHaveCount(0);
+
+      emitSessions(SERVER, sessionsPayload(false));
+
+      const row = page.getByTestId(`cron-list-row-${ONCE_ID}`);
+      await expect(row).toBeVisible({ timeout: 10_000 });
+      await expect(row).toContainText("re-check the deploy");
+      await expect(row).toContainText(
+        `once at ${viewerZoneDateTime(createdEntries[0].schedule.at)}`,
+      );
+      await expect(row).toContainText(/in (19|20)m/);
+      await expect(row.getByTestId("cron-list-deliver")).toHaveText("when-idle");
+    });
   });
 
   /**

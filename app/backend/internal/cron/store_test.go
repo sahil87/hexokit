@@ -619,3 +619,40 @@ func TestConcurrentEntryUpdateAndAdd(t *testing.T) {
 		t.Fatal(seen)
 	}
 }
+
+// TestAddOnceDefaultsToWhenIdle: a one-shot added with no deliver policy is
+// stored as when-idle; an explicit policy is kept, and a repeating entry's
+// empty deliver is left alone.
+func TestAddOnceDefaultsToWhenIdle(t *testing.T) {
+	dir := t.TempDir()
+	once := Schedule{Kind: ScheduleOnce, At: backoffBase.Unix()}
+	target := Target{Kind: TargetRole, Role: "conductor"}
+	cases := []struct {
+		name     string
+		schedule Schedule
+		deliver  string
+		want     string
+	}{
+		{"once, unset", once, "", DeliverWhenIdle},
+		{"once, immediate", once, DeliverImmediate, DeliverImmediate},
+		{"once, skip-if-busy", once, DeliverSkipIfBusy, DeliverSkipIfBusy},
+		{"every, unset", Schedule{Kind: ScheduleEvery, Interval: Duration{time.Hour}}, "", ""},
+	}
+	for _, tc := range cases {
+		e, err := Add(dir, "dev", Entry{Schedule: tc.schedule, Target: target, Payload: "x", Deliver: tc.deliver})
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if e.Deliver != tc.want {
+			t.Errorf("%s: deliver = %q, want %q", tc.name, e.Deliver, tc.want)
+		}
+	}
+	path, err := EntriesPath(dir, "dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, diags := LoadEntries(path)
+	if len(diags) != 0 || len(stored) != len(cases) || stored[0].Deliver != DeliverWhenIdle {
+		t.Errorf("stored = %+v diags = %+v, want the default persisted", stored, diags)
+	}
+}

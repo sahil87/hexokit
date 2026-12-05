@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"regexp"
 	"rk/internal/layoutspec"
 	"slices"
 	"strings"
@@ -476,5 +477,40 @@ func TestTableSkillTopicRow(t *testing.T) {
 	}
 	if !strings.Contains(row.Description, "restore") {
 		t.Errorf("skill_topic description does not name the restore page: %q", row.Description)
+	}
+}
+
+// TestCronAddOneShotInputs: the cron_add row exposes the one-shot pair — `in`
+// as a Go duration and `at` as an RFC 3339 time whose zone is mandatory — and
+// its description names both among the schedule inputs.
+func TestCronAddOneShotInputs(t *testing.T) {
+	row := findRow(t, "cron_add")
+	args := map[string]Arg{}
+	for _, a := range row.Args {
+		args[a.Name] = a
+	}
+	in, at := args["in"], args["at"]
+	if in.Flag != "--in" || in.Type != ArgString || in.Pattern != goDurationPattern {
+		t.Errorf("in = %+v, want --in as a Go-duration string", in)
+	}
+	if at.Flag != "--at" || at.Type != ArgString || at.Pattern != rfc3339Pattern {
+		t.Errorf("at = %+v, want --at as an RFC 3339 string", at)
+	}
+	re := regexp.MustCompile(rfc3339Pattern)
+	for value, want := range map[string]bool{
+		"2026-12-06T09:25:00+05:30":   true,
+		"2026-12-06T03:55:00Z":        true,
+		"2026-12-06T03:55:00.250Z":    true,
+		"2026-12-06T09:25:00":         false,
+		"2026-12-06 09:25:00Z":        false,
+		"tomorrow":                    false,
+		"2026-12-06T09:25:00Z --json": false,
+	} {
+		if got := re.MatchString(value); got != want {
+			t.Errorf("rfc3339Pattern match %q = %v, want %v", value, got, want)
+		}
+	}
+	if !strings.Contains(row.Description, "cron | in | at") {
+		t.Errorf("cron_add description = %q, want in and at among the schedule inputs", row.Description)
 	}
 }

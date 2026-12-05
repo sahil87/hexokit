@@ -346,7 +346,17 @@ func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxS
 	// appendLine mirrors every on-disk append into logLines so the rate cap
 	// (and the evaluation below) sees lines written earlier in this same tick.
 	// It reports whether the line is on disk.
+	onceEntries := make(map[string]Entry)
+	for _, e := range entries {
+		if e.Schedule.Kind == ScheduleOnce {
+			onceEntries[e.ID] = e
+		}
+	}
 	appendLine := func(entryID string, line LogLine) bool {
+		if e, ok := onceEntries[entryID]; ok {
+			line.Name = e.Name
+			line.Late = onceLate(e, now)
+		}
 		if err := AppendLog(logPath, line); err != nil {
 			diags = append(diags, Diagnostic{Server: slug, EntryID: entryID, Reason: "log-append-failed", Detail: err.Error()})
 			return false
@@ -540,6 +550,8 @@ func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxS
 		appendLine(fire.Entry.ID, line)
 	}
 
+	diags = append(diags, removeSpentOnce(dir, slug, entries, logLines)...)
+
 	// Orphan GC (R5), after the dispositions under the same flock: expire an
 	// unpinned session/pane entry whose target is unresolved in THIS tick's
 	// facts and whose derived orphan streak reaches the TTL. The streak
@@ -586,4 +598,28 @@ func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxS
 		diags = append(diags, Diagnostic{Server: slug, Reason: "cursor-write-failed", Detail: err.Error()})
 	}
 	return fires, diags
+}
+
+// removeSpentOnce removes every one-shot whose fire is on the log. It reads
+// the in-tick log mirror, so it covers a fire logged this tick and one logged
+// by a tick that died (or found the entry lock busy) before removing the
+// entry — a spent one-shot is never due, so the retry cannot fire it again.
+// The fire's own line is the record; removal logs nothing.
+func removeSpentOnce(dir, slug string, entries []Entry, logLines []LogLine) (diags []Diagnostic) {
+	for _, e := range entries {
+		if e.Schedule.Kind != ScheduleOnce || !onceSpent(e, logLines) {
+			continue
+		}
+		_, err := remove(dir, slug, e.ID, tickEntryLockWait, func(stored Entry) bool {
+			return stored.Schedule == e.Schedule && stored.CreatedBy == e.CreatedBy
+		})
+		if errors.Is(err, ErrEntriesBusy) {
+			slog.Debug("skipping one-shot removal while cron entries are busy", "server", slug, "entry", e.ID)
+			return diags
+		}
+		if err != nil {
+			diags = append(diags, Diagnostic{Server: slug, EntryID: e.ID, Reason: "once-remove-failed", Detail: err.Error()})
+		}
+	}
+	return diags
 }

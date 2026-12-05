@@ -6,6 +6,18 @@ export function formatDuration(seconds: number): string {
   return `${Math.floor(seconds / 3600)}h`;
 }
 
+/** Format a unix-seconds instant as `YYYY-MM-DD HH:MM` in the viewer's time
+ *  zone (24-hour, zero-padded). Fixed-shape on purpose — no locale input, so
+ *  the same instant and zone always render the same text. */
+export function formatLocalDateTime(unixSeconds: number): string {
+  const date = new Date(unixSeconds * 1000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return (
+    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
+    ` ${pad(date.getHours())}:${pad(date.getMinutes())}`
+  );
+}
+
 /** Parse fabChange folder name into 4-char ID and slug. */
 export function parseFabChange(fabChange: string): { id: string; slug: string } | null {
   if (!fabChange) return null;

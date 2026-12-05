@@ -90,6 +90,107 @@ describe("CronCreateDialog", () => {
   });
 });
 
+describe("CronCreateDialog (Once kind)", () => {
+  const pressed = (name: string) =>
+    screen.getByRole("button", { name }).getAttribute("aria-pressed");
+
+  it("offers Once as the fourth schedule kind with one duration input", () => {
+    installFetch();
+    renderDialog();
+    const group = screen.getByRole("group", { name: "Schedule kind" });
+    expect(
+      [...group.querySelectorAll("button")].map((button) => button.textContent),
+    ).toEqual(["Every", "Backoff", "Cron", "Once"]);
+    expect(screen.queryByLabelText("Fire in")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Once" }));
+    expect(screen.getByLabelText("Fire in")).toHaveValue("");
+    expect(screen.queryByLabelText("Interval")).toBeNull();
+    // The stored-time hint belongs to editing a one-shot only.
+    expect(screen.queryByTestId("cron-edit-once-at")).toBeNull();
+  });
+
+  it("create with Once posts {kind: once, in} and defaults delivery to when-idle", async () => {
+    const { calls } = installFetch();
+    const onClose = renderDialog();
+    fireEvent.change(screen.getByLabelText("Payload"), { target: { value: "re-check" } });
+    fireEvent.click(screen.getByRole("button", { name: "Once" }));
+    expect(pressed("When idle")).toBe("true");
+    expect(pressed("Immediate")).toBe("false");
+    fireEvent.change(screen.getByLabelText("Fire in"), { target: { value: " 20m " } });
+    fireEvent.click(screen.getByRole("button", { name: "Create entry" }));
+    await waitFor(() =>
+      expect(calls).toEqual([
+        {
+          url: "/api/cron/create?server=srv",
+          body: {
+            schedule: { kind: "once", in: "20m" },
+            target: { kind: "role", role: "operator" },
+            payload: "re-check",
+            deliver: "when-idle",
+          },
+        },
+      ]),
+    );
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  it("Once needs its duration: the submit stays disabled while it is empty", () => {
+    const { calls } = installFetch();
+    renderDialog();
+    fireEvent.change(screen.getByLabelText("Payload"), { target: { value: "re-check" } });
+    fireEvent.click(screen.getByRole("button", { name: "Once" }));
+    const submit = screen.getByRole("button", { name: "Create entry" });
+    expect(submit).toBeDisabled();
+    fireEvent.keyDown(screen.getByLabelText("Fire in"), { key: "Enter" });
+    expect(calls).toHaveLength(0);
+    fireEvent.change(screen.getByLabelText("Fire in"), { target: { value: "20m" } });
+    expect(submit).toBeEnabled();
+  });
+
+  it("keeps a delivery the user chose before selecting Once", async () => {
+    const { calls } = installFetch();
+    renderDialog();
+    fireEvent.change(screen.getByLabelText("Payload"), { target: { value: "re-check" } });
+    fireEvent.click(screen.getByRole("button", { name: "Skip if busy" }));
+    fireEvent.click(screen.getByRole("button", { name: "Once" }));
+    expect(pressed("Skip if busy")).toBe("true");
+    expect(pressed("When idle")).toBe("false");
+    fireEvent.change(screen.getByLabelText("Fire in"), { target: { value: "20m" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create entry" }));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0].body.deliver).toBe("skip-if-busy");
+  });
+
+  it("keeps an explicit Immediate even though it matches the starting default", async () => {
+    const { calls } = installFetch();
+    renderDialog();
+    fireEvent.change(screen.getByLabelText("Payload"), { target: { value: "re-check" } });
+    fireEvent.click(screen.getByRole("button", { name: "Immediate" }));
+    fireEvent.click(screen.getByRole("button", { name: "Once" }));
+    expect(pressed("Immediate")).toBe("true");
+    fireEvent.change(screen.getByLabelText("Fire in"), { target: { value: "20m" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create entry" }));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0].body.deliver).toBe("immediate");
+  });
+
+  it("an untouched delivery returns to immediate when the kind leaves Once", async () => {
+    const { calls } = installFetch();
+    renderDialog();
+    fireEvent.click(screen.getByRole("button", { name: "Once" }));
+    expect(pressed("When idle")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Every" }));
+    expect(pressed("Immediate")).toBe("true");
+    fillValidForm();
+    fireEvent.click(screen.getByRole("button", { name: "Create entry" }));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0].body).toMatchObject({
+      schedule: { kind: "every", interval: "5m" },
+      deliver: "immediate",
+    });
+  });
+});
+
 describe("CronCreateDialog (edit mode)", () => {
   const ENTRY: CronEntry = {
     id: "a3f9",
@@ -201,5 +302,101 @@ describe("CronCreateDialog (edit mode)", () => {
     expect(onClose).not.toHaveBeenCalled();
     // Retryable: Save is armed again once the rejection settles.
     await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeEnabled());
+  });
+
+  describe("a stored one-shot", () => {
+    // Built from LOCAL calendar fields so the hint's text holds in any zone.
+    const ONCE_AT = Math.floor(new Date(2026, 11, 6, 9, 25).getTime() / 1000);
+    const ONCE_ENTRY: CronEntry = {
+      id: "k7q2",
+      name: "re-check the deploy",
+      schedule: { kind: "once", at: ONCE_AT },
+      target: { kind: "role", role: "operator" },
+      payload: "re-check the deploy and report",
+      deliver: "when-idle",
+      lastFired: 0,
+      nextFire: ONCE_AT,
+    };
+
+    it("opens on the Once kind with an empty duration and the stored time as a hint", () => {
+      installEditFetch();
+      renderEdit(ONCE_ENTRY);
+      expect(screen.getByRole("button", { name: "Once" })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("button", { name: "Every" })).toHaveAttribute(
+        "aria-pressed",
+        "false",
+      );
+      expect(screen.queryByLabelText("Interval")).toBeNull();
+      expect(screen.getByLabelText("Fire in")).toHaveValue("");
+      expect(screen.getByTestId("cron-edit-once-at")).toHaveTextContent(
+        "currently once at 2026-12-06 09:25 — leave empty to keep it",
+      );
+    });
+
+    it("is submittable with an empty duration and sends no schedule", async () => {
+      const { calls } = installEditFetch();
+      const onClose = renderEdit(ONCE_ENTRY);
+      const save = screen.getByRole("button", { name: "Save" });
+      expect(save).toBeEnabled();
+      fireEvent.change(screen.getByLabelText("Name"), { target: { value: "renamed" } });
+      fireEvent.click(save);
+      await waitFor(() =>
+        expect(calls).toEqual([
+          { url: "/api/cron/edit?server=srv", body: { id: "k7q2", name: "renamed" } },
+        ]),
+      );
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+    });
+
+    it("a filled duration re-arms it: the schedule goes out as {kind: once, in}", async () => {
+      const { calls } = installEditFetch();
+      renderEdit(ONCE_ENTRY);
+      fireEvent.change(screen.getByLabelText("Fire in"), { target: { value: "45m" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(calls).toHaveLength(1));
+      expect(calls[0].body).toEqual({ id: "k7q2", schedule: { kind: "once", in: "45m" } });
+    });
+
+    it("a missing stored time reads as unknown, never a made-up one", () => {
+      installEditFetch();
+      renderEdit({ ...ONCE_ENTRY, schedule: { kind: "once" } });
+      expect(screen.getByTestId("cron-edit-once-at")).toHaveTextContent(
+        "currently once at an unknown time",
+      );
+    });
+
+    it("changing its kind replaces the schedule and leaves the stored delivery alone", async () => {
+      const { calls } = installEditFetch();
+      renderEdit(ONCE_ENTRY);
+      fireEvent.click(screen.getByRole("button", { name: "Every" }));
+      expect(screen.queryByTestId("cron-edit-once-at")).toBeNull();
+      expect(screen.getByRole("button", { name: "When idle" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      fireEvent.change(screen.getByLabelText("Interval"), { target: { value: "1h" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(calls).toHaveLength(1));
+      expect(calls[0].body).toEqual({ id: "k7q2", schedule: { kind: "every", interval: "1h" } });
+    });
+  });
+
+  it("turning a repeating entry into a one-shot needs a duration and keeps its delivery", async () => {
+    const { calls } = installEditFetch();
+    renderEdit({ ...ENTRY, deliver: "immediate" });
+    fireEvent.click(screen.getByRole("button", { name: "Once" }));
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+    // No stored one-shot time to keep, so no hint.
+    expect(screen.queryByTestId("cron-edit-once-at")).toBeNull();
+    expect(screen.getByRole("button", { name: "Immediate" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    fireEvent.change(screen.getByLabelText("Fire in"), { target: { value: "20m" } });
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0].body).toEqual({ id: "a3f9", schedule: { kind: "once", in: "20m" } });
   });
 });

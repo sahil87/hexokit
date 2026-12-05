@@ -11,8 +11,9 @@ import {
   type CronSchedule,
 } from "@/api/client";
 import { isLoopEntry, targetChip } from "@/lib/cron-list-model";
+import { describeOnceAt } from "@/lib/cron-schedule";
 
-type ScheduleKind = "every" | "backoff" | "cron";
+type ScheduleKind = "every" | "backoff" | "cron" | "once";
 type Deliver = "immediate" | "when-idle" | "skip-if-busy";
 type IfAbsent = "skip" | "notify" | "respawn";
 
@@ -20,7 +21,7 @@ type IfAbsent = "skip" | "notify" | "respawn";
 // (the describeDeliver precedent: the helper is the one place that knows the
 // enum). Unknown values fall to the norm rather than erroring.
 function toScheduleKind(kind: string | undefined): ScheduleKind {
-  return kind === "backoff" || kind === "cron" ? kind : "every";
+  return kind === "backoff" || kind === "cron" || kind === "once" ? kind : "every";
 }
 function toDeliver(deliver: string | undefined): Deliver {
   return deliver === "when-idle" || deliver === "skip-if-busy" ? deliver : "immediate";
@@ -40,23 +41,105 @@ function sameArgv(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((v, i) => v === b[i]);
 }
 
+/** The delivery policy a new entry gets when the Delivery segment is left
+ *  alone — the server's own default per kind (`rk cron add`: immediate, and
+ *  when-idle for a one-shot, whose single delivery should not land mid-task). */
+function defaultDeliver(kind: ScheduleKind): Deliver {
+  return kind === "once" ? "when-idle" : "immediate";
+}
+
+/** The schedule inputs, trimmed. `onceIn` is the Once kind's duration. */
+type ScheduleFields = {
+  interval: string;
+  min: string;
+  max: string;
+  expr: string;
+  onceIn: string;
+};
+
+/** The wire schedule for `kind`. A one-shot always goes out as `in`: the
+ *  server resolves it against its own clock, so a skewed browser clock cannot
+ *  set the wrong time. */
+function buildSchedule(kind: ScheduleKind, fields: ScheduleFields): CronSchedule {
+  switch (kind) {
+    case "every":
+      return { kind, interval: fields.interval };
+    case "backoff":
+      return { kind, min: fields.min, max: fields.max };
+    case "cron":
+      return { kind, expr: fields.expr };
+    case "once":
+      return { kind, in: fields.onceIn };
+  }
+}
+
+/** True when `kind`'s inputs are filled. `stored` is the schedule being
+ *  edited (absent in create mode): a stored one-shot may leave `in` empty,
+ *  which keeps its time. */
+function scheduleFilled(
+  kind: ScheduleKind,
+  fields: ScheduleFields,
+  stored?: CronSchedule,
+): boolean {
+  switch (kind) {
+    case "every":
+      return fields.interval.length > 0;
+    case "backoff":
+      return fields.min.length > 0 && fields.max.length > 0;
+    case "cron":
+      return fields.expr.length > 0;
+    case "once":
+      return (
+        fields.onceIn.length > 0 ||
+        (stored !== undefined && toScheduleKind(stored.kind) === "once")
+      );
+  }
+}
+
+/** True when the form's schedule differs from the `stored` one. A stored
+ *  one-shot only changes when `in` is filled — its `at` is never re-sent. */
+function scheduleChanged(
+  kind: ScheduleKind,
+  fields: ScheduleFields,
+  stored: CronSchedule,
+): boolean {
+  if (kind !== toScheduleKind(stored.kind)) return true;
+  switch (kind) {
+    case "every":
+      return fields.interval !== (stored.interval ?? "");
+    case "backoff":
+      return fields.min !== (stored.min ?? "") || fields.max !== (stored.max ?? "");
+    case "cron":
+      return fields.expr !== (stored.expr ?? "");
+    case "once":
+      return fields.onceIn.length > 0;
+  }
+}
+
 /**
  * The dialog behind the palette's `Cron: new entry` and the detail sheet's
  * Edit row — the web's create/edit surface for the operator clock (the CLI
  * stays the full-featured path). Fields: optional name, a schedule — kind
- * segment (every / backoff / cron) with its param input(s) — and a Delivery
- * segment (immediate / when-idle / skip-if-busy) sent as `deliver`.
+ * segment (every / backoff / cron / once) with its param input(s) — and a
+ * Delivery segment (immediate / when-idle / skip-if-busy) sent as `deliver`.
+ * Once takes one duration (`in`, e.g. "20m"): the entry fires one time that
+ * long from now and is then removed.
  *
  * CREATE mode (no `entry`): the payload is the required first field and the
- * target is fixed to role "operator" — cron is the operator's clock. Submit
- * POSTs createCron.
+ * target is fixed to role "operator" — cron is the operator's clock. Until
+ * the viewer picks a delivery policy themselves, the Delivery segment follows
+ * the kind's default (when-idle for Once, immediate otherwise). Submit POSTs
+ * createCron.
  *
  * EDIT mode (`entry` present): title `Edit entry`, submit label `Save`. Name,
  * schedule (a kind change replaces the whole schedule), deliver, if-absent,
  * and respawn argv are editable; target (rendered as the chip), payload (as
  * text), and muted/pinned are read-only — the route exposes no edit for them
  * (muted/pinned have their own verbs). Submit POSTs ONLY the changed fields
- * via editCron; a non-`respawn` if-absent clears a stored respawn argv.
+ * via editCron; a non-`respawn` if-absent clears a stored respawn argv. On a
+ * stored one-shot an empty `in` keeps the stored time (shown as a hint) and
+ * sends no schedule; a filled `in` re-arms it. The stored deliver policy
+ * never follows a kind change.
  * Server 400s render inline and the dialog stays open for edit (the
  * TextSetting rejection idiom); a 409 (cron tick in progress) renders the
  * same way and is retryable — the dialog stays open and Save fires again.
@@ -75,13 +158,18 @@ export function CronCreateDialog({
   const [name, setName] = useState(entry?.name ?? "");
   const [payload, setPayload] = useState("");
   const [kind, setKind] = useState<ScheduleKind>(() => toScheduleKind(entry?.schedule.kind));
-  const [deliver, setDeliver] = useState<Deliver>(() => toDeliver(entry?.deliver));
+  // null = the viewer has not picked a policy; create mode then follows the
+  // kind's default. Edit mode starts from the stored policy, so it never does.
+  const [deliverChoice, setDeliverChoice] = useState<Deliver | null>(() =>
+    entry ? toDeliver(entry.deliver) : null,
+  );
   const [ifAbsent, setIfAbsent] = useState<IfAbsent>(() => toIfAbsent(entry?.ifAbsent));
   const [respawn, setRespawn] = useState(entry?.respawn?.join(" ") ?? "");
   const [interval, setInterval_] = useState(entry?.schedule.interval ?? "");
   const [min, setMin] = useState(entry?.schedule.min ?? "");
   const [max, setMax] = useState(entry?.schedule.max ?? "");
   const [expr, setExpr] = useState(entry?.schedule.expr ?? "");
+  const [onceIn, setOnceIn] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const firstFieldRef = useRef<HTMLInputElement>(null);
@@ -92,19 +180,16 @@ export function CronCreateDialog({
 
   const inputClass = `w-full bg-transparent text-text-primary p-2 border border-border rounded ${INPUT_FOCUS} ${INPUT_COARSE} placeholder:text-text-secondary`;
 
-  const schedule: CronSchedule =
-    kind === "every"
-      ? { kind, interval: interval.trim() }
-      : kind === "backoff"
-        ? { kind, min: min.trim(), max: max.trim() }
-        : { kind, expr: expr.trim() };
-
-  const scheduleValid =
-    kind === "every"
-      ? interval.trim().length > 0
-      : kind === "backoff"
-        ? min.trim().length > 0 && max.trim().length > 0
-        : expr.trim().length > 0;
+  const deliver = deliverChoice ?? defaultDeliver(kind);
+  const fields: ScheduleFields = {
+    interval: interval.trim(),
+    min: min.trim(),
+    max: max.trim(),
+    expr: expr.trim(),
+    onceIn: onceIn.trim(),
+  };
+  const schedule = buildSchedule(kind, fields);
+  const scheduleValid = scheduleFilled(kind, fields, entry?.schedule);
   const canSubmit = (editing || payload.trim().length > 0) && scheduleValid && !submitting;
 
   function handleSubmit() {
@@ -112,15 +197,9 @@ export function CronCreateDialog({
     setSubmitting(true);
     setError("");
     if (entry) {
-      const orig = entry.schedule;
-      const scheduleChanged =
-        kind !== toScheduleKind(orig.kind) ||
-        (kind === "every" && interval.trim() !== (orig.interval ?? "")) ||
-        (kind === "backoff" && (min.trim() !== (orig.min ?? "") || max.trim() !== (orig.max ?? ""))) ||
-        (kind === "cron" && expr.trim() !== (orig.expr ?? ""));
       const body: CronEditBody = { id: entry.id };
       if (name.trim() !== (entry.name ?? "")) body.name = name.trim();
-      if (scheduleChanged) body.schedule = schedule;
+      if (scheduleChanged(kind, fields, entry.schedule)) body.schedule = schedule;
       if (deliver !== toDeliver(entry.deliver)) body.deliver = deliver;
       if (ifAbsent !== toIfAbsent(entry.ifAbsent)) body.ifAbsent = ifAbsent;
       if (ifAbsent === "respawn") {
@@ -176,7 +255,7 @@ export function CronCreateDialog({
   const deliverButton = (d: Deliver, label: string) => (
     <button
       type="button"
-      onClick={() => setDeliver(d)}
+      onClick={() => setDeliverChoice(d)}
       aria-pressed={deliver === d}
       className={controlClass({
         variant: "toggle",
@@ -258,6 +337,7 @@ export function CronCreateDialog({
           {kindButton("every", "Every")}
           {kindButton("backoff", "Backoff")}
           {kindButton("cron", "Cron")}
+          {kindButton("once", "Once")}
         </div>
         <div className="flex gap-1.5" role="group" aria-label="Delivery">
           {deliverButton("immediate", "Immediate")}
@@ -325,6 +405,22 @@ export function CronCreateDialog({
             placeholder='expression — e.g. "0 * * * *"'
             className={inputClass}
           />
+        )}
+        {kind === "once" && (
+          <input
+            type="text"
+            value={onceIn}
+            onChange={(e) => setOnceIn(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
+            aria-label="Fire in"
+            placeholder='fire once in — e.g. "20m"'
+            className={inputClass}
+          />
+        )}
+        {kind === "once" && entry && toScheduleKind(entry.schedule.kind) === "once" && (
+          <p className="text-xs text-text-secondary" data-testid="cron-edit-once-at">
+            currently {describeOnceAt(entry.schedule.at)} — leave empty to keep it
+          </p>
         )}
         {error && (
           <p role="alert" className="text-xs text-signal-red">

@@ -45,12 +45,13 @@
 ## Clock Taxonomy & Scope
 
 A "clock" here is anything that **delivers a payload to a target** when a
-predicate over (time, derived state) becomes true. Five kinds; the last is
+predicate over (time, derived state) becomes true. Six kinds; the last is
 deliberately out of scope:
 
 | Kind | Anchor | In scope? |
 |------|--------|-----------|
 | Wall-clock schedule (`cron`) | absolute time | yes |
+| One-shot (`once`) | one absolute time; fires once, then the entry is removed | yes |
 | Interval (`every`) | time since last delivery | yes |
 | Duration-since-state (`backoff`) | a derived epoch (pane idle-since) | yes |
 | Edge trigger (`wake_on`) | a state *transition* (agent-state change) | yes — a watch, not a timer, but it shares everything except the predicate |
@@ -127,12 +128,21 @@ entries:
     deliver: when-idle
     if_absent: skip
     created_by: { session: 4fe2…, pane: "%31", at: 1788255100 }
+  - id: q4m8
+    name: re-check the deploy
+    schedule: { kind: once, at: 1796475600 }       # absolute fire time, unix seconds
+    target: { kind: role, role: conductor }
+    payload: "re-check the deploy and report"
+    deliver: when-idle           # the default for a one-shot
+    if_absent: skip
+    created_by: { pane: "%12", at: 1796474400 }
 ```
 
-Runtime facts (`last_fired`, `next_fire`, backoff rung, orphaned-since) are
-**not** stored in the file — they are derived (see § Schedules) or held
-in-memory and re-derived on restart. The file changes only on add / rm /
-pin / mute / edit.
+Runtime facts (`last_fired`, `next_fire`, backoff rung, orphaned-since,
+whether a one-shot has fired) are **not** stored in the file — they are
+derived (see § Schedules) or held in-memory and re-derived on restart. The
+file changes only on add / rm / pin / mute / edit, and when the tick removes
+an entry: an expired orphan, or a one-shot whose fire is logged.
 
 ## Schedules
 
@@ -141,6 +151,7 @@ pin / mute / edit.
 | `every` | Fixed interval from creation; fires when `now − last_delivery ≥ interval` | none — last delivery derives from the delivery log line |
 | `backoff` | Duration-based, anchored on a **derived epoch**: fire times are `anchor + min·(2ⁿ − 1)` (i.e. +1m, +3m, +7m, +15m…), capped at `max`; `min = max` collapses the ladder to a flat "every `min` of quiet" reminder (`--idle-every`) | **none** — the schedule is a pure function of the anchor |
 | `cron` | Classic 5-field expression | none | 
+| `once` | One fire at an absolute time `at`, then the tick removes the entry | **none** — "has fired" derives from the delivery log |
 
 The `backoff` anchor for the operator tick is the **agent idle epoch** already
 carried by `@rk_pane_agent_state` — rk-owned substrate, re-read each
@@ -168,6 +179,40 @@ idle-aware clocks are not interchangeable:
 
 The operator's "wake me every 3 minutes of quiet" reminder is the flat
 backoff, not the grid version.
+
+**One-shot (`once`).** `rk cron add --in <dur>` and `--at <RFC 3339 time>`
+both store `{kind: once, at: <unix seconds>}`; `--in` is turned into the
+absolute time when the entry is added, so a daemon restart does not move it.
+Add and edit reject a time that is not in the future. A stored time that has
+passed still loads, because that is the late fire.
+
+- **Due.** The entry is due when its time has passed and it is not spent.
+  There is no lateness bound: a one-shot that came due while no tick ran fires
+  on the next tick. A timer that silently never fires is worse than a late one.
+- **Spent (the one-fire rule).** The first line the tick logs for the entry
+  spends it, whatever the outcome: `delivered`, `failed: …`, `skipped-busy`,
+  `skipped-absent`, `notified-absent`, `respawn-failed: …`, `rate-capped`. The
+  tick then removes the entry under the entry-file lock. A spent entry never
+  fires again, by schedule or by `wake_on`.
+- **The one exception is `respawned`.** A successful respawn delivers nothing
+  that tick, and a one-shot has no later fire to carry the payload, so the
+  entry stays and is due again on the next tick. The absent-fire rate cap
+  bounds a loop.
+- **Held is not a fire.** A `when-idle` hold writes no line, so the entry
+  stays due. A one-shot's fire carries `DueAt = now`, which opts it out of the
+  2h hold bound: it waits for an idle agent for as long as that takes.
+- **"Has fired" reads the schedule history.** Only the entry's lines newer
+  than its newest `rescheduled` line count, so `rk cron edit <id> --in 20m`
+  re-arms a one-shot, or turns a repeating entry into one, cleanly.
+- **Default policy.** A one-shot added with no `deliver` is stored as
+  `when-idle`. `skip-if-busy` is honoured as a final drop.
+- **Muted.** A muted one-shot stays, and fires when unmuted if its time has
+  passed.
+- **Removal survives a crash.** The removal is a sweep keyed on the log: a
+  daemon killed between the log append and the removal finds the entry spent
+  on its next tick and removes it without firing it again.
+- **With `wake_on`.** The entry fires on the first actionable edge or at its
+  time, whichever comes first, and is removed after that one fire.
 
 **Union predicate** (optional per entry, derivable):
 
@@ -360,6 +405,9 @@ never a bare `-t _rk-operator` (exact-match targets only).
 4. Append one line to a per-server delivery log (`cron/<slug>.log`,
    size-capped) — the derivation source for `last fired / delivered` in UI and
    `every` schedules. A log is history, not live state (recovery-backup class).
+   A one-shot's lines also carry `name` (the entry is removed after its fire,
+   so the line is where its name survives) and `late`, the whole seconds
+   between its time and the tick that wrote the line.
    `missed` and `rescheduled` are schedule-history lines, not deliveries: each
    advances the anchor without being a delivery (`rescheduled` is appended by
    `rk cron edit` when the schedule or deliver policy changes). Two
@@ -597,8 +645,8 @@ tmux event — the safety-poll lesson).
 | Surface | Form |
 |---------|------|
 | Read | `GET /api/cron?server=<slug>` — entries + derived next-fire + orphan state; watchlist rides the existing SSE state doc (`operatorTracked[]` carries each item's latest note and note count); `GET /api/operator/notes?server=<slug>&id=<item-id>` — one tracked item's full notes |
-| Mutate | `POST /api/cron/create`, `POST /api/cron/delete`, `POST /api/cron/mute` (optional `for` duration leases the mute), `POST /api/cron/edit` (partial-merge body; immutable target; returns the entry) — POST-only (Constitution IX) |
-| CLI | `rk cron add <prompt> --every 1h \| --idle-every 3m \| --backoff \| --cron "<expr>" [--json] [--name N] [--deliver when-idle\|skip-if-busy] [--if-absent skip] [--respawn <arg>…] [--wake-on agent-state-change [--wake-scope server] [--wake-debounce 60s]]`, `rk cron edit <id> [<schedule flag>] [--deliver P] [--name N] [--if-absent P] [--respawn <arg>…] [--wake-on <event>\|none …]` (target and creator immutable; a schedule or deliver change logs `rescheduled`; `--wake-on` replaces the whole block, `none`/`off` clears it, and a wake-only edit logs nothing), `rk cron list [--json]`, `rk cron rm <id> [--json]`, `rk cron mute <id> [--for <dur>] [--off] [--json]` — agent-friendly: no flags beyond the schedule are required |
+| Mutate | `POST /api/cron/create`, `POST /api/cron/delete`, `POST /api/cron/mute` (optional `for` duration leases the mute), `POST /api/cron/edit` (partial-merge body; immutable target; returns the entry) — POST-only (Constitution IX). A `once` schedule body names its time with exactly one of `at` (unix seconds) or `in` (a Go duration, resolved on the server) |
+| CLI | `rk cron add <prompt> --every 1h \| --idle-every 3m \| --backoff \| --cron "<expr>" \| --in 20m \| --at <RFC 3339> [--json] [--name N] [--deliver when-idle\|skip-if-busy] [--if-absent skip] [--respawn <arg>…] [--wake-on agent-state-change [--wake-scope server] [--wake-debounce 60s]]`, `rk cron edit <id> [<schedule flag>] [--deliver P] [--name N] [--if-absent P] [--respawn <arg>…] [--wake-on <event>\|none …]` (target and creator immutable; a schedule or deliver change logs `rescheduled`; `--wake-on` replaces the whole block, `none`/`off` clears it, and a wake-only edit logs nothing), `rk cron list [--json]`, `rk cron rm <id> [--json]`, `rk cron mute <id> [--for <dur>] [--off] [--json]` — agent-friendly: no flags beyond the schedule are required |
 
 `rk cron mute <id> --for <dur>` mutes until now+dur; expiry unmutes
 automatically with no further call — the evaluator reads an expired lease as

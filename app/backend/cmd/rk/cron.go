@@ -32,7 +32,7 @@ var cronCmd = &cobra.Command{
 	Short: "Scheduled agent prompts (add, edit, list, rm, mute, pin, tick)",
 	Long: "Durable, server-scoped cron entries for agent panes: `add` records an " +
 		"entry (a prompt plus a schedule — `--every`, `--idle-every`, `--backoff`, " +
-		"or `--cron`) " +
+		"`--cron`, or the one-shot `--in` / `--at`, which fires once and is then removed) " +
 		"in the resolved server's intent file, auto-capturing the caller's pane " +
 		"as creator and default target. This is not a system cron: nothing is executed. The prompt is text for an agent — at fire time " +
 		"rk types it into the target agent's chat through the injection engine " +
@@ -118,7 +118,8 @@ func cronDir() (string, error) {
 }
 
 // cronScheduleSummary renders a schedule for the list table and add
-// confirmation ("every 1h" / "backoff 1m→30m" / "cron <expr> (catch-up once)").
+// confirmation ("every 1h" / "backoff 1m→30m" / "cron <expr> (catch-up once)" /
+// "once <RFC 3339 local time>").
 func cronScheduleSummary(s cron.Schedule) string {
 	switch s.Kind {
 	case cron.ScheduleEvery:
@@ -130,6 +131,8 @@ func cronScheduleSummary(s cron.Schedule) string {
 			return "cron " + s.Expr + " (catch-up once)"
 		}
 		return "cron " + s.Expr
+	case cron.ScheduleOnce:
+		return "once " + time.Unix(s.At, 0).Format(time.RFC3339)
 	}
 	return s.Kind
 }

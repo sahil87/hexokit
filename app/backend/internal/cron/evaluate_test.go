@@ -659,3 +659,110 @@ func TestEvaluateTriggerIgnoresNonLoopEntries(t *testing.T) {
 		t.Fatalf("a trigger fired a non-loop entry: %+v", res)
 	}
 }
+
+// TestEvaluateOnceFiresLateWithNoHoldBound: a one-shot whose time passed
+// hours ago still fires on the next evaluation, and its fire carries DueAt =
+// now, so the deliverer's when-idle hold bound can never expire it.
+func TestEvaluateOnceFiresLateWithNoHoldBound(t *testing.T) {
+	at := backoffBase
+	e := onceEntry(at)
+	facts := map[string]TargetFacts{e.ID: resolvedFacts("idle", at.Unix())}
+
+	res := Evaluate(EvalInput{Server: "dev", Now: at.Add(-time.Second), Entries: []Entry{e}, Facts: facts})
+	if len(res.Fires) != 0 {
+		t.Fatalf("fired before its time: %+v", res.Fires)
+	}
+
+	now := at.Add(3 * time.Hour)
+	res = Evaluate(EvalInput{Server: "dev", Now: now, Entries: []Entry{e}, Facts: facts})
+	if len(res.Fires) != 1 {
+		t.Fatalf("fires = %+v, want one late fire", res.Fires)
+	}
+	fire := res.Fires[0]
+	if fire.Reason != FireSchedule || !fire.DueAt.Equal(now) {
+		t.Errorf("fire = reason %q dueAt %v, want schedule / %v", fire.Reason, fire.DueAt, now)
+	}
+}
+
+// TestEvaluateOnceSpentNeverFires: with its fire on the log, a one-shot is
+// skipped — by schedule and by wake edge alike — until the tick removes it.
+func TestEvaluateOnceSpentNeverFires(t *testing.T) {
+	at := backoffBase
+	e := onceEntry(at)
+	e.WakeOn = &WakeOn{Event: WakeAgentStateChange, Scope: WakeScopeServer}
+	facts := map[string]TargetFacts{e.ID: resolvedFacts("idle", at.Unix())}
+	workerActive := Fingerprint(map[string]string{"%20": "active"})
+	in := EvalInput{
+		Server:  "dev",
+		Now:     at.Add(time.Hour),
+		Entries: []Entry{e},
+		Facts:   facts,
+		States:  map[string]string{"%12": "idle", "%20": "idle"},
+		Log:     []LogLine{{TS: at.Unix(), Entry: e.ID, Outcome: "skipped-busy: active"}},
+		Cursor:  WakeCursor{Entries: map[string]WakeObservation{e.ID: {Fingerprint: workerActive, ObservedAt: at.Unix()}}},
+	}
+	res := Evaluate(in)
+	if len(res.Fires)+len(res.Absent) != 0 {
+		t.Fatalf("spent one-shot fired: %+v %+v", res.Fires, res.Absent)
+	}
+	if !hasDiag(res.Diags, DiagOnceSpent) {
+		t.Errorf("diags = %v, want %s", diagReasons(res.Diags), DiagOnceSpent)
+	}
+}
+
+// TestEvaluateOnceMutedStaysThenFires: a muted one-shot whose time has passed
+// neither fires nor counts as spent; unmuted, it fires.
+func TestEvaluateOnceMutedStaysThenFires(t *testing.T) {
+	at := backoffBase
+	e := onceEntry(at)
+	e.Muted = true
+	facts := map[string]TargetFacts{e.ID: resolvedFacts("idle", at.Unix())}
+	now := at.Add(30 * time.Minute)
+
+	res := Evaluate(EvalInput{Server: "dev", Now: now, Entries: []Entry{e}, Facts: facts})
+	if len(res.Fires) != 0 || !hasDiag(res.Diags, "muted") || hasDiag(res.Diags, DiagOnceSpent) {
+		t.Fatalf("muted: fires = %+v diags = %v, want no fire and a muted diagnostic", res.Fires, diagReasons(res.Diags))
+	}
+
+	e.Muted = false
+	res = Evaluate(EvalInput{Server: "dev", Now: now, Entries: []Entry{e}, Facts: facts})
+	if len(res.Fires) != 1 {
+		t.Fatalf("unmuted: fires = %+v, want one", res.Fires)
+	}
+}
+
+// TestEvaluateOnceWakeFiresBeforeItsTime: with wake_on, a one-shot fires on
+// the first actionable edge even though its time has not come.
+func TestEvaluateOnceWakeFiresBeforeItsTime(t *testing.T) {
+	at := backoffBase
+	e := onceEntry(at)
+	e.WakeOn = &WakeOn{Event: WakeAgentStateChange, Scope: WakeScopeServer}
+	workerActive := Fingerprint(map[string]string{"%20": "active"})
+	res := Evaluate(EvalInput{
+		Server:  "dev",
+		Now:     at.Add(-10 * time.Minute),
+		Entries: []Entry{e},
+		Facts:   map[string]TargetFacts{e.ID: resolvedFacts("idle", at.Unix())},
+		States:  map[string]string{"%12": "idle", "%20": "idle"},
+		Cursor:  WakeCursor{Entries: map[string]WakeObservation{e.ID: {Fingerprint: workerActive, ObservedAt: at.Add(-11 * time.Minute).Unix()}}},
+	})
+	if len(res.Fires) != 1 || res.Fires[0].Reason != FireWake {
+		t.Fatalf("fires = %+v, want one wake fire", res.Fires)
+	}
+}
+
+// TestEvaluateOnceAbsentTarget: a due one-shot whose target does not resolve
+// is emitted as an absent fire, so its if_absent policy applies.
+func TestEvaluateOnceAbsentTarget(t *testing.T) {
+	at := backoffBase
+	e := onceEntry(at)
+	res := Evaluate(EvalInput{
+		Server:  "dev",
+		Now:     at.Add(time.Minute),
+		Entries: []Entry{e},
+		Facts:   map[string]TargetFacts{e.ID: {Unresolved: "pane %42 is dead"}},
+	})
+	if len(res.Fires) != 0 || len(res.Absent) != 1 {
+		t.Fatalf("fires = %+v absent = %+v, want one absent fire", res.Fires, res.Absent)
+	}
+}

@@ -158,6 +158,10 @@ func TestCronEditFlagMatrix(t *testing.T) {
 		{"session is immutable", []string{"edit", "a3f9", "--session", "abc123"}, "unknown flag"},
 		{"pane is immutable", []string{"edit", "a3f9", "--pane", "%9"}, "unknown flag"},
 		{"bad deliver", []string{"edit", "a3f9", "--deliver", "sometimes"}, "invalid --deliver value"},
+		{"in with every", []string{"edit", "a3f9", "--in", "5m", "--every", "1h"}, "exactly one schedule flag"},
+		{"zero in", []string{"edit", "a3f9", "--in", "0s"}, "--in must be a positive duration"},
+		{"at in the past", []string{"edit", "a3f9", "--at", "2020-01-01T00:00:00Z"}, "must be in the future"},
+		{"at not RFC 3339", []string{"edit", "a3f9", "--at", "noon"}, "want an RFC 3339 time"},
 		{"respawn without if-absent respawn", []string{"edit", "a3f9", "--respawn", "rk"}, "--respawn only applies with --if-absent respawn"},
 		{"bare edit names --wake-on", []string{"edit", "a3f9"}, "--wake-on"},
 		{"bad wake-on event", []string{"edit", "a3f9", "--wake-on", "foo"}, "invalid --wake-on value"},
@@ -428,5 +432,35 @@ func TestCronEditHelpText(t *testing.T) {
 	}
 	if f := cronEditCmd.Flags().Lookup("pane"); f != nil {
 		t.Error("edit must not define --pane — the target is immutable")
+	}
+}
+
+// TestCronEditInReArms: --in replaces the schedule with a one-shot fixed
+// against the clock, keeps the stored deliver policy, and logs the
+// rescheduled line that separates the entry's earlier deliveries from the
+// new timer.
+func TestCronEditInReArms(t *testing.T) {
+	dir := stubCronDir(t)
+	stubCronTMUX(t)
+	writeCronFixture(t, dir, "work", cronEditFixture)
+	origNow := cronNowFn
+	cronNowFn = func() time.Time { return time.Unix(cronAddFixedNow, 0) }
+	t.Cleanup(func() { cronNowFn = origNow })
+
+	stdout, _, err := runCronCmd(t, "edit", "a3f9", "--in", "45m")
+	if err != nil {
+		t.Fatalf("edit: %v", err)
+	}
+	e := loadCronEntries(t, dir, "work")[0]
+	wantAt := int64(cronAddFixedNow + 45*60)
+	if e.Schedule != (cron.Schedule{Kind: cron.ScheduleOnce, At: wantAt}) {
+		t.Errorf("schedule = %+v, want once at %d", e.Schedule, wantAt)
+	}
+	if e.Deliver != cron.DeliverImmediate {
+		t.Errorf("deliver = %q, want the stored immediate kept", e.Deliver)
+	}
+	wantRescheduledLine(t, dir, "work", "a3f9")
+	if want := "edited a3f9 hourly sweep [once " + time.Unix(wantAt, 0).Format(time.RFC3339) + " -> pane:%42]"; !strings.Contains(stdout, want) {
+		t.Errorf("stdout = %q, want %q", stdout, want)
 	}
 }

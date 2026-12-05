@@ -1555,3 +1555,308 @@ func TestTickTriggerRemoveFailureIsDiagnostic(t *testing.T) {
 		t.Errorf("an unreadable marker must surface a diagnostic: %v", diagReasons(res.Diags))
 	}
 }
+
+// onceTickYAML is one one-shot aimed at the live pane %42; the format args are
+// the deliver policy, the fire time and created_by.at.
+const onceTickYAML = `
+entries:
+  - id: k7q2
+    name: re-check
+    schedule: { kind: once, at: %[2]d }
+    target: { kind: pane, pane: "%%42" }
+    payload: "re-check the deploy"
+    deliver: %[1]s
+    created_by: { pane: "%%42", at: %[3]d }
+`
+
+// onceRig is livePaneRig with the entry file replaced by one one-shot due at
+// `at`.
+func onceRig(t *testing.T, dir string, at time.Time, deliver string) *fakeTmux {
+	t.Helper()
+	fk := livePaneRig(t, dir, at)
+	writeEntryFile(t, dir, "live1", fmt.Sprintf(onceTickYAML, deliver, at.Unix(), at.Add(-20*time.Minute).Unix()))
+	return fk
+}
+
+func loadTickEntries(t *testing.T, dir string) []Entry {
+	t.Helper()
+	entries, diags := LoadEntries(filepath.Join(dir, "live1.yaml"))
+	if len(diags) != 0 {
+		t.Fatalf("load diags = %+v", diags)
+	}
+	return entries
+}
+
+// TestTickOnceFiresThenRemovesEntry: nothing happens before the time; the
+// first tick after it delivers, stamps the line with the entry's name and
+// lateness, and removes the entry.
+func TestTickOnceFiresThenRemovesEntry(t *testing.T) {
+	dir := t.TempDir()
+	at := backoffBase
+	fk := onceRig(t, dir, at, DeliverWhenIdle)
+	del := &fakeDeliverer{}
+	logPath := filepath.Join(dir, "live1.log")
+
+	if res := tickOnce(t, dir, at.Add(-time.Minute), fk, del); res.Fires != 0 || len(del.fires) != 0 {
+		t.Fatalf("early tick: fires = %d deliveries = %d, want 0/0", res.Fires, len(del.fires))
+	}
+	if got := loadTickEntries(t, dir); len(got) != 1 {
+		t.Fatalf("early tick removed the entry: %+v", got)
+	}
+
+	now := at.Add(10 * time.Minute)
+	if res := tickOnce(t, dir, now, fk, del); res.Fires != 1 || len(del.fires) != 1 {
+		t.Fatalf("due tick: fires = %d deliveries = %d, want 1/1", res.Fires, len(del.fires))
+	}
+	if !del.fires[0].DueAt.Equal(now) {
+		t.Errorf("fire DueAt = %v, want the tick time %v (no hold bound)", del.fires[0].DueAt, now)
+	}
+	lines := ReadLog(logPath)
+	if len(lines) != 1 {
+		t.Fatalf("log = %+v, want one line", lines)
+	}
+	if got := lines[0]; got.Outcome != "delivered" || got.Name != "re-check" || got.Late != 600 || got.Target != "%42" {
+		t.Errorf("line = %+v, want delivered / name re-check / late 600 / target %%42", got)
+	}
+	if got := loadTickEntries(t, dir); len(got) != 0 {
+		t.Fatalf("entries after the fire = %+v, want none", got)
+	}
+
+	// A later tick finds nothing to do.
+	if res := tickOnce(t, dir, now.Add(time.Hour), fk, del); res.Fires != 0 || len(del.fires) != 1 {
+		t.Errorf("later tick: fires = %d deliveries = %d, want 0/1", res.Fires, len(del.fires))
+	}
+}
+
+// TestTickOnceHeldKeepsEntry: a busy-pane hold logs nothing and keeps the
+// entry; the fire lands on a later tick and the entry is then removed.
+func TestTickOnceHeldKeepsEntry(t *testing.T) {
+	dir := t.TempDir()
+	at := backoffBase
+	fk := onceRig(t, dir, at, DeliverWhenIdle)
+	del := &heldAwareDeliverer{outcomes: []Outcome{
+		{Status: "held-busy", Detail: "active", Held: true},
+		{Status: "held-busy", Detail: "active", Held: true},
+		{Status: "delivered"},
+	}}
+	logPath := filepath.Join(dir, "live1.log")
+
+	// Three hours of holding is past the when-idle bound of any other kind.
+	for _, now := range []time.Time{at, at.Add(3 * time.Hour)} {
+		tickOnce(t, dir, now, fk, del)
+		if lines := ReadLog(logPath); len(lines) != 0 {
+			t.Fatalf("held tick at %v logged %+v, want nothing", now, lines)
+		}
+		if got := loadTickEntries(t, dir); len(got) != 1 {
+			t.Fatalf("held tick at %v removed the entry", now)
+		}
+	}
+
+	tickOnce(t, dir, at.Add(3*time.Hour+30*time.Second), fk, del)
+	lines := ReadLog(logPath)
+	if len(lines) != 1 || lines[0].Outcome != "delivered" || lines[0].Late != 3*3600+30 {
+		t.Fatalf("log = %+v, want one delivered line 10830s late", lines)
+	}
+	if got := loadTickEntries(t, dir); len(got) != 0 {
+		t.Errorf("entries after delivery = %+v, want none", got)
+	}
+}
+
+// TestTickOnceFinalOutcomesRemoveEntry: a busy-pane drop and a failed send
+// are each the one-shot's single logged outcome, so the entry goes with them.
+func TestTickOnceFinalOutcomesRemoveEntry(t *testing.T) {
+	cases := []struct {
+		name    string
+		deliver string
+		outcome Outcome
+		want    string
+	}{
+		{"skip-if-busy drop", DeliverSkipIfBusy, Outcome{Status: "skipped-busy", Detail: "active"}, "skipped-busy: active"},
+		{"failed send", DeliverImmediate, Outcome{Status: "failed", Detail: "probe"}, "failed: probe"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			at := backoffBase
+			fk := onceRig(t, dir, at, tc.deliver)
+			del := &heldAwareDeliverer{outcomes: []Outcome{tc.outcome}}
+
+			tickOnce(t, dir, at, fk, del)
+			lines := ReadLog(filepath.Join(dir, "live1.log"))
+			if len(lines) != 1 || lines[0].Outcome != tc.want || lines[0].Name != "re-check" {
+				t.Fatalf("log = %+v, want one %q line carrying the name", lines, tc.want)
+			}
+			if got := loadTickEntries(t, dir); len(got) != 0 {
+				t.Fatalf("entries = %+v, want none", got)
+			}
+			tickOnce(t, dir, at.Add(time.Minute), fk, del)
+			if del.calls != 1 {
+				t.Errorf("deliverer calls = %d, want 1 (no second attempt)", del.calls)
+			}
+		})
+	}
+}
+
+// TestTickOnceSpentEntryRemovedWithoutRefire: a daemon that died between the
+// log append and the removal leaves a spent one-shot behind; the next tick
+// removes it and does not fire it again.
+func TestTickOnceSpentEntryRemovedWithoutRefire(t *testing.T) {
+	dir := t.TempDir()
+	at := backoffBase
+	fk := onceRig(t, dir, at, DeliverWhenIdle)
+	logPath := filepath.Join(dir, "live1.log")
+	if err := AppendLog(logPath, LogLine{TS: at.Unix(), Entry: "k7q2", Target: "%42", Reason: string(FireSchedule), Outcome: "delivered", Name: "re-check"}); err != nil {
+		t.Fatal(err)
+	}
+	del := &fakeDeliverer{}
+
+	res := tickOnce(t, dir, at.Add(time.Minute), fk, del)
+	if len(del.fires) != 0 || res.Fires != 0 {
+		t.Fatalf("spent one-shot fired again: deliveries = %d fires = %d", len(del.fires), res.Fires)
+	}
+	if !hasDiag(res.Diags, DiagOnceSpent) {
+		t.Errorf("diags = %v, want %s", diagReasons(res.Diags), DiagOnceSpent)
+	}
+	if got := loadTickEntries(t, dir); len(got) != 0 {
+		t.Errorf("entries = %+v, want the spent one-shot removed", got)
+	}
+	if lines := ReadLog(logPath); len(lines) != 1 {
+		t.Errorf("log = %+v, want the one original line (removal logs nothing)", lines)
+	}
+}
+
+// TestTickOnceRemovalLeavesReArmedEntry: the removal guard compares the
+// stored schedule, so a one-shot re-armed to a new time is left alone.
+func TestTickOnceRemovalLeavesReArmedEntry(t *testing.T) {
+	dir := t.TempDir()
+	at := backoffBase
+	onceRig(t, dir, at, DeliverWhenIdle)
+	stale := loadTickEntries(t, dir)
+	spent := []LogLine{{TS: at.Unix(), Entry: "k7q2", Outcome: "delivered"}}
+
+	writeEntryFile(t, dir, "live1", fmt.Sprintf(onceTickYAML, DeliverWhenIdle, at.Add(time.Hour).Unix(), at.Add(-20*time.Minute).Unix()))
+	if diags := removeSpentOnce(dir, "live1", stale, spent); len(diags) != 0 {
+		t.Fatalf("diags = %+v", diags)
+	}
+	if got := loadTickEntries(t, dir); len(got) != 1 || got[0].Schedule.At != at.Add(time.Hour).Unix() {
+		t.Fatalf("entries = %+v, want the re-armed one-shot kept", got)
+	}
+}
+
+// onceAbsentYAML is one due one-shot whose session target resolves to no
+// pane; the format args are the if_absent policy and the fire time.
+const onceAbsentYAML = `
+entries:
+  - id: k7q2
+    name: re-check
+    schedule: { kind: once, at: %[2]d }
+    target: { kind: session, session: dead }
+    payload: "re-check the deploy"
+    deliver: when-idle
+    if_absent: %[1]s
+    created_by: { pane: "%%42", at: %[2]d }
+`
+
+func onceAbsentRig(t *testing.T, dir string, at time.Time, ifAbsent string) *fakeTmux {
+	t.Helper()
+	writeEntryFile(t, dir, "live1", fmt.Sprintf(onceAbsentYAML, ifAbsent, at.Unix()))
+	fk := newFakeTmux()
+	fk.sessions["live1"] = []tmux.SessionInfo{{Name: "work"}}
+	fk.windows["live1"] = map[string][]tmux.WindowInfo{"work": {{WindowID: "@5"}}}
+	return fk
+}
+
+// TestTickOnceAbsentDispositionsRemoveEntry: with the target gone, skip and
+// notify are each the one-shot's single logged outcome.
+func TestTickOnceAbsentDispositionsRemoveEntry(t *testing.T) {
+	for ifAbsent, want := range map[string]string{IfAbsentSkip: "skipped-absent", IfAbsentNotify: "notified-absent"} {
+		t.Run(ifAbsent, func(t *testing.T) {
+			dir := t.TempDir()
+			at := backoffBase
+			fk := onceAbsentRig(t, dir, at, ifAbsent)
+			nt := &fakeNotifier{}
+
+			tickOnceN(t, dir, at.Add(time.Minute), fk, &fakeDeliverer{}, nt.notify)
+			lines := ReadLog(filepath.Join(dir, "live1.log"))
+			if len(lines) != 1 || lines[0].Outcome != want || lines[0].Late != 60 {
+				t.Fatalf("log = %+v, want one %s line 60s late", lines, want)
+			}
+			if got := loadTickEntries(t, dir); len(got) != 0 {
+				t.Errorf("entries = %+v, want none", got)
+			}
+		})
+	}
+}
+
+// TestTickOnceRespawnedKeepsEntryUntilDelivered: a successful respawn
+// delivers nothing that tick, so the one-shot stays; the next tick finds the
+// revived target, delivers, and removes the entry.
+func TestTickOnceRespawnedKeepsEntryUntilDelivered(t *testing.T) {
+	dir := t.TempDir()
+	at := backoffBase
+	fk := onceAbsentRig(t, dir, at, IfAbsentRespawn)
+	nt := &fakeNotifier{}
+	rs := &fakeRespawner{outcome: Outcome{Status: "respawned"}}
+	logPath := filepath.Join(dir, "live1.log")
+
+	tickOnceS(t, dir, at, fk, nt.notify, rs.respawn)
+	lines := ReadLog(logPath)
+	if len(lines) != 1 || lines[0].Outcome != "respawned" {
+		t.Fatalf("log = %+v, want one respawned line", lines)
+	}
+	if got := loadTickEntries(t, dir); len(got) != 1 {
+		t.Fatalf("entries after the respawn = %+v, want the one-shot kept", got)
+	}
+
+	// The revived session now carries the target's session ref.
+	fk.windows["live1"] = map[string][]tmux.WindowInfo{"work": {{
+		WindowID: "@5",
+		Panes:    []tmux.PaneInfo{{PaneID: "%42", AgentState: tmux.AgentStateIdle, AgentSessionRef: "dead"}},
+	}}}
+	fk.panes["live1"] = map[string]tmux.PaneFacts{"%42": {AgentState: tmux.AgentStateIdle, AgentStateEpoch: at.Unix()}}
+	del := &fakeDeliverer{}
+	tickOnce(t, dir, at.Add(30*time.Second), fk, del)
+	if len(del.fires) != 1 {
+		t.Fatalf("deliveries after the respawn = %d, want 1", len(del.fires))
+	}
+	lines = ReadLog(logPath)
+	if len(lines) != 2 || lines[1].Outcome != "delivered" {
+		t.Fatalf("log = %+v, want respawned then delivered", lines)
+	}
+	if got := loadTickEntries(t, dir); len(got) != 0 {
+		t.Errorf("entries after delivery = %+v, want none", got)
+	}
+}
+
+// TestTickOnceRemovalRetriesBusyEntries: with the entry lock held, the fire
+// is still logged and the removal waits; the next tick removes the entry
+// without firing it a second time.
+func TestTickOnceRemovalRetriesBusyEntries(t *testing.T) {
+	dir := t.TempDir()
+	at := backoffBase
+	fk := onceRig(t, dir, at, DeliverWhenIdle)
+	del := &fakeDeliverer{}
+	lock := holdEntryLock(t, dir)
+
+	res := tickOnce(t, dir, at, fk, del)
+	if res.Fires != 1 || len(del.fires) != 1 {
+		t.Fatalf("busy tick: fires = %d deliveries = %d, want 1/1", res.Fires, len(del.fires))
+	}
+	if hasDiag(res.Diags, "once-remove-failed") {
+		t.Errorf("busy tick reported a removal failure: %v", diagReasons(res.Diags))
+	}
+	if got := loadTickEntries(t, dir); len(got) != 1 {
+		t.Fatal("tick removed the one-shot while the entry lock was held")
+	}
+
+	if err := lock.Close(); err != nil {
+		t.Fatal(err)
+	}
+	tickOnce(t, dir, at.Add(DefaultTickInterval), fk, del)
+	if len(del.fires) != 1 {
+		t.Errorf("deliveries = %d, want 1 (the retry must not fire again)", len(del.fires))
+	}
+	if got := loadTickEntries(t, dir); len(got) != 0 {
+		t.Errorf("entries = %+v, want the one-shot removed once the lock was released", got)
+	}
+}

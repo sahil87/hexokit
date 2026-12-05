@@ -70,6 +70,12 @@ func DeriveEntry(e Entry, log []LogLine, facts TargetFacts, now time.Time) Deriv
 			d.NextFire = ladder.NextFire(e.Schedule.Min.Duration, e.Schedule.Max.Duration)
 			d.HasNextFire = true
 		}
+	case ScheduleOnce:
+		// A spent one-shot has no next fire; it is only waiting for removal.
+		if !onceSpent(e, log) {
+			d.NextFire = time.Unix(e.Schedule.At, 0)
+			d.HasNextFire = true
+		}
 	case ScheduleCron:
 		// A due occurrence reports its own DueAt — past means due now, the
 		// DerivedEntry contract — via the evaluator's due math so a

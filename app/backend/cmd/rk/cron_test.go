@@ -15,8 +15,9 @@ import (
 func resetCronFlags() {
 	cronAddEvery, cronAddIdleEvery, cronAddBackoff, cronAddCronExpr = 0, 0, false, ""
 	cronAddCatchUp = ""
+	cronAddIn, cronAddAt = 0, ""
 	cronAddMin, cronAddMax = time.Minute, 30*time.Minute
-	cronAddName, cronAddDeliver, cronAddIfAbsent = "", cron.DeliverImmediate, cron.IfAbsentSkip
+	cronAddName, cronAddDeliver, cronAddIfAbsent = "", "", cron.IfAbsentSkip
 	cronAddRespawn = nil
 	cronAddPinned = false
 	cronAddRole, cronAddPane, cronAddSession = "", "", ""
@@ -24,6 +25,7 @@ func resetCronFlags() {
 	cronAddWakeOn, cronAddWakeScope, cronAddWakeDebounce = "", cron.WakeScopeServer, cronWakeDebounceDefault
 	cronEditEvery, cronEditIdleEvery, cronEditBackoff, cronEditCronExpr = 0, 0, false, ""
 	cronEditCatchUp = ""
+	cronEditIn, cronEditAt = 0, ""
 	cronEditMin, cronEditMax = time.Minute, 30*time.Minute
 	cronEditName, cronEditDeliver, cronEditIfAbsent = "", "", ""
 	cronEditRespawn = nil
@@ -31,8 +33,8 @@ func resetCronFlags() {
 	cronListJSONFlag = false
 	cronMuteOffFlag, cronMuteForFlag, cronPinOffFlag = false, 0, false
 	cronMuteJSONFlag, cronRmJSONFlag = false, false
-	resetFlagChanged(cronAddCmd, "every", "idle-every", "backoff", "cron", "catch-up", "min", "max", "name", "deliver", "if-absent", "respawn", "pinned", "role", "pane", "session", "json", "wake-on", "wake-scope", "wake-debounce")
-	resetFlagChanged(cronEditCmd, "every", "idle-every", "backoff", "cron", "catch-up", "min", "max", "name", "deliver", "if-absent", "respawn", "wake-on", "wake-scope", "wake-debounce")
+	resetFlagChanged(cronAddCmd, "every", "idle-every", "backoff", "cron", "catch-up", "in", "at", "min", "max", "name", "deliver", "if-absent", "respawn", "pinned", "role", "pane", "session", "json", "wake-on", "wake-scope", "wake-debounce")
+	resetFlagChanged(cronEditCmd, "every", "idle-every", "backoff", "cron", "catch-up", "in", "at", "min", "max", "name", "deliver", "if-absent", "respawn", "wake-on", "wake-scope", "wake-debounce")
 	resetFlagChanged(cronListCmd, "json")
 	resetFlagChanged(cronMuteCmd, "off", "for", "json")
 	resetFlagChanged(cronRmCmd, "json")

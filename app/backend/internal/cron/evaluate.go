@@ -17,6 +17,10 @@ type Diagnostic struct {
 	Detail  string
 }
 
+// DiagOnceSpent is the diagnostic reason for a one-shot that is skipped
+// because its fire is already logged.
+const DiagOnceSpent = "once-spent"
+
 // FireReason is why a fire is due: the schedule predicate, the wake edge, or a
 // trigger marker (TriggerFireReason).
 type FireReason string
@@ -60,9 +64,10 @@ type Fire struct {
 	// other schedules).
 	Rung int
 	// DueAt is the scheduled time the fire came due (every: anchor+interval;
-	// backoff: the ladder's next-fire; cron: the occurrence; wake fires and
-	// catch-up late fires: now). It feeds the deliverer's when-idle hold
-	// bound, so a held fire expires on ITS schedule time, not the tick's.
+	// backoff: the ladder's next-fire; cron: the occurrence; wake fires,
+	// catch-up late fires and one-shots: now). It feeds the deliverer's
+	// when-idle hold bound, so a held fire expires on ITS schedule time, not
+	// the tick's — and a fire that carries now never expires.
 	DueAt time.Time
 	At    time.Time
 }
@@ -131,6 +136,13 @@ func Evaluate(in EvalInput) EvalResult {
 			res.Diags = append(res.Diags, Diagnostic{Server: in.Server, EntryID: e.ID, Reason: reason, Detail: detail})
 		}
 
+		// A spent one-shot is only waiting for the tick to remove it. The check
+		// precedes the muted gate so removal never depends on the mute state.
+		if e.Schedule.Kind == ScheduleOnce && onceSpent(e, in.Log) {
+			diag(DiagOnceSpent, "the one-shot's fire is logged; removal pending")
+			continue
+		}
+
 		if e.EffectivelyMuted(in.Now) {
 			detail := "entry is muted"
 			if !e.Muted {
@@ -188,6 +200,10 @@ func Evaluate(in EvalInput) EvalResult {
 			}
 		case ScheduleCron:
 			schedDue, missed, dueAt = cronScheduleDue(e, in.Log, in.Now)
+		case ScheduleOnce:
+			// dueAt stays now: a one-shot is never dropped for lateness, so it
+			// opts out of the when-idle hold bound.
+			schedDue = onceDue(e, in.Log, in.Now)
 		default:
 			diag("unknown-schedule-kind", e.Schedule.Kind)
 		}
