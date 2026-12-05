@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-05T06:19:39Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-05T06:35:20Z"}
     apply: {started_at: "2026-12-05T07:38:58Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-05T07:47:15Z"}
     review: {started_at: "2026-12-05T07:47:15Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-05T07:50:24Z"}
-    hydrate: {started_at: "2026-12-05T07:50:24Z", driver: fab-fff, iterations: 1}
+    hydrate: {started_at: "2026-12-05T07:50:24Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T07:57:39Z"}
+    ship: {started_at: "2026-12-05T07:57:39Z", driver: fab-fff, iterations: 1}
 prs: []
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 2026
-    deleted: 392
-    net: 1634
+    added: 2206
+    deleted: 384
+    net: 1822
     excluding:
-        added: 1131
-        deleted: 392
-        net: 739
+        added: 1263
+        deleted: 384
+        net: 879
     tests:
-        added: 113
-        deleted: 26
-        net: 87
-    computed_at: "2026-12-05T07:47:15Z"
-    computed_at_stage: apply
+        added: 166
+        deleted: 23
+        net: 143
+    computed_at: "2026-12-05T07:57:39Z"
+    computed_at_stage: hydrate
+summary: Show storage scopes in Settings and deliver live app zoom through a dedicated subscription.
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-05T07:50:24Z
+last_updated: 2026-12-05T07:57:39Z

@@ -202,7 +202,7 @@ Two pointer affordances SHALL stand beside the chord/palette entry points — ex
 - **AND GIVEN** desktop at rest, **THEN** no tongue renders (the quake launcher is the standing affordance)
 
 ### Requirement: Glass background with a per-viewer opacity setting (desktop drawer)
-The desktop drawer's background SHALL be glass: `color-mix(in srgb, var(--color-bg-primary) {α}%, transparent)` over a FIXED `backdrop-filter: blur(6px)` (+ the `-webkit-` prefix; the bottom tongue-grip shares the same background). α is a per-viewer preference stored in localStorage (`hexokit-quake-terminal-opacity`, the same pub/sub store idiom as the geometry store — a read falls back to the retired `runkit-operator-console-opacity` key when the new key is absent, and a write sets the new key and removes the retired one), default 0.95, clamped 0.5–1.0, applied live to an open quake terminal via the store's same-tab notify; α = 1.0 disables the backdrop-filter entirely (the zero-cost opaque path). Blur is a constant — not configurable. The settings dialog surfaces α as a This-device row ([dialogs-and-state](/run-kit/ui/dialogs-and-state.md) § Settings Dialog) — a client-side resident of the one settings surface, NOT an `internal/settings` registry key.
+The desktop drawer's background SHALL be glass: `color-mix(in srgb, var(--color-bg-primary) {α}%, transparent)` over a FIXED `backdrop-filter: blur(6px)` (+ the `-webkit-` prefix; the bottom tongue-grip shares the same background). α is an origin-local viewer preference stored in localStorage (`hexokit-quake-terminal-opacity`, the same pub/sub store idiom as the geometry store — a read falls back to the retired `runkit-operator-console-opacity` key when the new key is absent, and a write sets the new key and removes the retired one), default 0.95, clamped 0.5–1.0, applied live to an open quake terminal via the store's same-tab notify; α = 1.0 disables the backdrop-filter entirely (the zero-cost opaque path). Blur is a constant — not configurable. Settings → Appearance groups opacity under **Terminal** and marks it **Only here** in the desktop app or **This browser** in a browser. [Settings storage scopes](/run-kit/ui/dialogs-and-state.md#settings-storage-scopes)
 
 #### Scenario: Glass over busy output
 - **GIVEN** default settings
@@ -355,8 +355,8 @@ The operator route's segmented header, the `?tab=` segment contract, the hidden-
 *Introduced by*: 260905-sh7y-console-slide-resize-glass-paste
 
 ### Opacity is a localStorage-backed settings-dialog row
-**Decision**: the quake terminal's glass α is a per-viewer localStorage key surfaced as a This-device row in the settings dialog; the blur is fixed at 6px and not exposed.
-**Why**: Opacity is an origin-local viewer preference. The Settings dialog provides its control under This device. At α=1 the browser can skip the backdrop filter.
+**Decision**: The quake terminal exposes glass opacity through an origin-local Settings row. Blur is fixed at 6 px.
+**Why**: Each viewer controls the drawer's opacity for that origin. At α=1 the browser can skip the backdrop filter.
 **Rejected**: an `internal/settings` registry key (per-instance daemon config — the wrong layer for a per-eye preference); a quake-terminal-strip-only control (the user asked for settings).
 *Introduced by*: 260905-sh7y-console-slide-resize-glass-paste
 

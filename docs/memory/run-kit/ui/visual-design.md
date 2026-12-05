@@ -1,5 +1,5 @@
 ---
-description: "Visual design system: color tokens, borders, themes, hover-animation vocabulary, control-state rules (focus ring, pressed fill, select guard), the Control primitive (controlClass variants × states, structural REST-swap, latch well/open-latch, menu-row scale) owning the control vocabulary, controls.ts survivors, --ctl-* tokens, /__controls gallery drift guard, logo/heading treatments, row tints + fixed host palette, marker vocabulary, row textures, flair overlays, touch targets."
+description: "Visual design system: color tokens, borders, themes, hover-animation vocabulary, control-state rules (focus ring, pressed fill, select guard), the Control primitive (controlClass variants × states, structural REST-swap, latch well/open-latch, menu-row scale) owning the control vocabulary, controls.ts survivors, --ctl-* tokens, /__controls gallery drift guard, logo and headings, fixed host palette, window and Settings marks, row textures, flair overlays, touch targets."
 type: memory
 ---
 # run-kit UI — Visual Design
@@ -288,6 +288,18 @@ A per-instance accent color makes multiple run-kit instances (laptop, Mac mini, 
 **PWA install identity — Dock/Cmd-Tab icon + tab favicon** — the instance accent also tints the installed PWA's OS-level identity, so multiple instances are distinguishable in the Dock and Cmd-Tab, not only inside the window (260722-eo8e-accent-dock-icon). This is a **backend** concern: the Go server serves `/manifest.json`, the three `/generated-icons/icon-*.png`, and `/generated-icons/favicon.svg` dynamically, tinting the grayscale logo per the instance's `instance_color` (see pwa-and-push § PWA Identity Assets). No frontend component changes — `index.html`'s static `<link rel="manifest">` / `rel=icon` / `apple-touch-icon` hrefs are unchanged; the tint enters through the responses. Two behaviors matter to the UI surface:
 - **Cache-bust contract**: the dynamic manifest appends `?c=<descriptor>` to each icon `src` (`+` encoded `%2B`) when an accent is owned; the icon PNG routes tint only on that owned `?c=`, serving stock bytes otherwise. The favicon route carries no `?c=` (its href is static) and resolves the tint from settings per request with `Cache-Control: no-cache`, so open browser tabs re-tint on their next load.
 - **Chrome icon-refresh limitation** (accepted, documented — not engineered around): Chrome snapshots PWA icons at install and re-checks the manifest only on app launch with ~daily throttling, so an accent picked **before** install is immediate while a change **after** install updates the Dock icon eventually (reinstall forces it). The top-bar stripe/wash and PWA titlebar theme-color stay live regardless.
+
+### Settings scope marks
+
+`components/settings-scope-mark.tsx` and `settings-scope.css` share an 11 × 11 px mark between the Settings strip and scoped rows. Each mark exposes an accessible name for its storage scope. Shape and rail pattern distinguish the scopes even when the host uses a neutral colour. [Settings storage scopes](/run-kit/ui/dialogs-and-state.md#settings-storage-scopes)
+
+| Scope | Mark | Left rail |
+|-------|------|-----------|
+| Host | Rounded square filled from the host's `stripeHex`, with a secondary-text fallback | 3 px solid in the same colour |
+| App | Foreground hexagon | 3 px double in the foreground colour, beginning below the mark |
+| Local | Circle with a dashed secondary-text border | 2 px dotted in the secondary text colour |
+
+The 22 px gutter remains on stacked rows. A scoped Agents box carries one mark and rail for the whole box. Spotlight dimming sets opacity to 0.28 on unmatched rows and boxes. The opacity transition is disabled for reduced motion. (5n1y)
 
 ### Marker Vocabulary — `mode × stage` (`app/frontend/src/marker.tsx`)
 
