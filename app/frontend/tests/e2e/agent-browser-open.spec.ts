@@ -82,7 +82,7 @@ test.afterEach(() => killSession(session));
  * toast's Show action and the palette can reach it from another tab.
  *
  * Steps:
- * 1. Install the opener in a temporary home, open Watching and launch the shim in the agent tab.
+ * 1. Install the opener in a temporary home, make Watching tmux's active window, open it and launch the shim in the agent tab.
  * 2. Click Show and assert the iframe renders the page in the calling tab.
  * 3. Return to the watching tab and reach the link again from the palette.
  */
@@ -92,6 +92,10 @@ test("agent link opens in its own tab and is reachable by toast and palette", as
   const priorOrigin = tmux(["show-options", "-sqv", originOption]);
   try {
     const opener = installOpener(home);
+    // The session's last-created window is tmux's active one, and the viewer
+    // follows tmux's active window. Select Watching first so a late follow
+    // cannot move the viewer onto the calling tab, where no toast is shown.
+    tmux(["select-window", "-t", watching.windowId]);
     await gotoWindow(page, TMUX_SERVER, watching.windowId);
     await expect(page.getByRole("button", { name: "Rename tab Watching" })).toBeVisible();
     await page.route("**/proxy/4321/**", (route) =>
