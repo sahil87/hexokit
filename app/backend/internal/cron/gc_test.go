@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -96,6 +97,35 @@ func TestTickOrphanGC(t *testing.T) {
 				t.Errorf("expired-orphan line present = %v, want %v (log = %+v)", got, tc.wantExpired, lines)
 			}
 		})
+	}
+}
+
+func TestTickOrphanGCRetriesBusyEntries(t *testing.T) {
+	dir := t.TempDir()
+	now := backoffBase
+	old := now.Add(-OrphanTTL - time.Hour).Unix()
+	fk := gcRig(t, dir, gcEntryYAML("kind: session, session: dead", "", old))
+	logPath := filepath.Join(dir, "live1.log")
+	seedLog(t, logPath, 1, "a3f9", "", "skipped-absent", old)
+	lock := holdEntryLock(t, dir)
+
+	res := tickOnce(t, dir, now, fk, &fakeDeliverer{})
+	if res.Held || res.Fires != 1 {
+		t.Fatalf("busy tick = %+v, want the absent disposition", res)
+	}
+	if slices.Contains(diagReasons(res.Diags), "orphan-expire-failed") {
+		t.Errorf("busy tick reported an orphan expiry failure: %+v", res.Diags)
+	}
+	if !gcEntryPresent(t, dir) || hasOutcome(ReadLog(logPath), "expired-orphan") {
+		t.Fatal("tick expired the orphan while the entry lock was held")
+	}
+
+	if err := lock.Close(); err != nil {
+		t.Fatal(err)
+	}
+	tickOnce(t, dir, now.Add(DefaultTickInterval), fk, &fakeDeliverer{})
+	if gcEntryPresent(t, dir) || !hasOutcome(ReadLog(logPath), "expired-orphan") {
+		t.Fatal("tick did not expire and log the orphan after the entry lock was released")
 	}
 }
 

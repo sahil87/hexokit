@@ -1,6 +1,7 @@
 package cron
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
@@ -697,6 +698,49 @@ func TestSeedAdoptedServerWithoutCronFile(t *testing.T) {
 	entries, _ := LoadEntries(path)
 	if len(entries) != 1 || !entries[0].IsLoop() {
 		t.Fatalf("entries = %+v, want the seeded loop entry", entries)
+	}
+}
+
+func TestSeedLoopRetriesBusyEntries(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		operatorState bool
+	}{
+		{"seed", true},
+		{"sweep", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			const slug = "dev"
+			writeEntryFile(t, dir, slug, legacyTickYAML)
+			if !tc.operatorState {
+				if _, err := SeedOperatorLoop(dir, slug, backoffBase); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before := readEntryFile(t, dir, slug)
+			lock := holdEntryLock(t, dir)
+			exists := func(context.Context, string) bool { return tc.operatorState }
+			start := time.Now()
+			swept, diags := seedLoop(t.Context(), slug, dir, backoffBase, exists)
+			if elapsed := time.Since(start); elapsed >= time.Second {
+				t.Errorf("seedLoop took %v under contention, want less than 1s", elapsed)
+			}
+			if len(swept) != 0 || len(diags) != 0 || !bytes.Equal(before, readEntryFile(t, dir, slug)) {
+				t.Fatalf("busy seedLoop changed entries or returned swept=%v, diags=%v", swept, diags)
+			}
+			if err := lock.Close(); err != nil {
+				t.Fatal(err)
+			}
+			swept, diags = seedLoop(t.Context(), slug, dir, backoffBase, exists)
+			if len(swept) != 1 || swept[0] != "a3f9" || len(diags) != 0 {
+				t.Fatalf("after release: swept=%v, diags=%v, want a3f9 swept", swept, diags)
+			}
+			entries, diags := LoadEntries(filepath.Join(dir, slug+".yaml"))
+			if len(entries) != 2 || !entries[1].IsLoop() || len(diags) != 0 {
+				t.Fatalf("after release: entries=%+v, diags=%v, want the loop and the unrelated entry", entries, diags)
+			}
+		})
 	}
 }
 

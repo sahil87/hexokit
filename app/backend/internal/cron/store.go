@@ -110,7 +110,15 @@ type entryTransaction struct {
 	entries    []Entry
 }
 
-func openEntries(dir, slug string) (*entryTransaction, error) {
+// ErrEntriesBusy is returned when the entry lock stays held past the wait.
+var ErrEntriesBusy = errors.New("cron entries busy — retry")
+
+// entryLockWait bounds how long CLI and API writers wait for the lock.
+var entryLockWait = 2 * time.Second
+
+const tickEntryLockWait = 250 * time.Millisecond
+
+func openEntries(dir, slug string, wait time.Duration) (*entryTransaction, error) {
 	if !ValidSlug(slug) {
 		return nil, fmt.Errorf("invalid server slug %q", slug)
 	}
@@ -121,10 +129,13 @@ func openEntries(dir, slug string) (*entryTransaction, error) {
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
 	if err = filelock.Exclusive(ctx, lock); err != nil {
 		lock.Close()
+		if errors.Is(err, context.DeadlineExceeded) {
+			return nil, ErrEntriesBusy
+		}
 		return nil, fmt.Errorf("cron entries lock: %w", err)
 	}
 	path, entries, err := loadForMutate(dir, slug)
@@ -175,7 +186,7 @@ func ValidateRespawnIntent(e Entry) error {
 // server's file). The entry's ID field is ignored; the assigned entry is
 // returned.
 func Add(dir, slug string, e Entry) (Entry, error) {
-	tx, err := openEntries(dir, slug)
+	tx, err := openEntries(dir, slug, entryLockWait)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -218,7 +229,11 @@ func (tx *entryTransaction) add(e Entry) (Entry, error) {
 
 // Remove deletes the entry with the given id. Returns false when absent.
 func Remove(dir, slug, id string) (bool, error) {
-	tx, err := openEntries(dir, slug)
+	return remove(dir, slug, id, entryLockWait)
+}
+
+func remove(dir, slug, id string, wait time.Duration) (bool, error) {
+	tx, err := openEntries(dir, slug, wait)
 	if err != nil {
 		return false, err
 	}
@@ -247,7 +262,7 @@ func Remove(dir, slug, id string) (bool, error) {
 // the error and leaves the file untouched. Returns (Entry{}, false, nil) when
 // absent (the Remove shape). Update writes no fields of its own.
 func Update(dir, slug, id string, apply func(*Entry)) (Entry, bool, error) {
-	tx, err := openEntries(dir, slug)
+	tx, err := openEntries(dir, slug, entryLockWait)
 	if err != nil {
 		return Entry{}, false, err
 	}
@@ -282,7 +297,7 @@ func Update(dir, slug, id string, apply func(*Entry)) (Entry, bool, error) {
 
 // setFlag flips a bool field on the entry with the given id.
 func setFlag(dir, slug, id string, set func(*Entry)) (bool, error) {
-	tx, err := openEntries(dir, slug)
+	tx, err := openEntries(dir, slug, entryLockWait)
 	if err != nil {
 		return false, err
 	}

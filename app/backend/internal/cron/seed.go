@@ -2,6 +2,7 @@ package cron
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"sort"
 	"time"
@@ -44,7 +45,7 @@ func isLegacyOperatorTick(e Entry) bool {
 // muted it and unmuted the legacy entry has rolled back, and stays rolled
 // back). A corrupt file errors without writing.
 func SeedOperatorLoop(dir, slug string, now time.Time) (bool, error) {
-	tx, err := openEntries(dir, slug)
+	tx, err := openEntries(dir, slug, tickEntryLockWait)
 	if err != nil {
 		return false, err
 	}
@@ -81,7 +82,7 @@ func SeedOperatorLoop(dir, slug string, now time.Time) (bool, error) {
 // on purpose). It writes nothing when there is no loop entry or nothing to
 // remove, and a corrupt file errors without writing.
 func SweepLegacyOperatorTicks(dir, slug string) ([]string, error) {
-	tx, err := openEntries(dir, slug)
+	tx, err := openEntries(dir, slug, tickEntryLockWait)
 	if err != nil {
 		return nil, err
 	}
@@ -122,6 +123,10 @@ func seedLoop(ctx context.Context, slug, dir string, now time.Time, exists func(
 	}
 	if exists(ctx, slug) {
 		seeded, err := SeedOperatorLoop(dir, slug, now)
+		if errors.Is(err, ErrEntriesBusy) {
+			slog.Debug("skipping operator loop seed while cron entries are busy", "server", slug)
+			return nil, nil
+		}
 		if err != nil {
 			return nil, []Diagnostic{{Server: slug, Reason: "loop-seed-failed", Detail: err.Error()}}
 		}
@@ -130,6 +135,10 @@ func seedLoop(ctx context.Context, slug, dir string, now time.Time, exists func(
 		}
 	}
 	swept, err := SweepLegacyOperatorTicks(dir, slug)
+	if errors.Is(err, ErrEntriesBusy) {
+		slog.Debug("skipping legacy operator tick sweep while cron entries are busy", "server", slug)
+		return nil, nil
+	}
 	if err != nil {
 		return nil, []Diagnostic{{Server: slug, Reason: "legacy-sweep-failed", Detail: err.Error()}}
 	}
