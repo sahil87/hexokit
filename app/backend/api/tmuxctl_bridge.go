@@ -210,7 +210,7 @@ func (s *Server) SetWindowChangeSubscriber(sub WindowChangeSubscriber) {
 // supervisor's socket inventory for the lifetime of ctx.
 func (s *Server) WatchManagedSockets(ctx context.Context, supervisor *tmuxctl.Supervisor) {
 	s.initSSEHub()
-	go s.sseHub.watchManagedSockets(ctx, supervisor, s.tmux.IsManagedServer, safetyPollInterval)
+	go s.sseHub.watchManagedSockets(ctx, supervisor, tmux.IsLiveManagedServer, safetyPollInterval)
 }
 
 // SetActiveWindowProvider injects the Tier-1 active-window provider (the

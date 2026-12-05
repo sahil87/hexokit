@@ -532,6 +532,10 @@ func (p *prodSessionFetcher) FetchSessions(ctx context.Context, server string) (
 	return sessions.FetchSessions(ctx, server, p.provider, p.resolver)
 }
 
+func (p *prodSessionFetcher) FetchLiveSessions(ctx context.Context, server string) ([]sessions.ProjectSession, error) {
+	return sessions.FetchLiveSessions(ctx, server, p.provider, p.resolver)
+}
+
 // ListWindowLayouts is the tmux-only read for mutation-lock holders.
 func (p *prodSessionFetcher) ListWindowLayouts(ctx context.Context, server string) ([]tmux.WindowInfo, error) {
 	return tmux.ListServerWindowLayouts(ctx, server)

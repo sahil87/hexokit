@@ -448,7 +448,7 @@ func (s *Server) handleServerAdopt(w http.ResponseWriter, r *http.Request) {
 	// tmuxctl control-mode parser, so without this the change waits for the
 	// safety tick. initSSEHub is idempotent.
 	s.initSSEHub()
-	s.sseHub.refreshManagedSockets()
+	s.sseHub.refreshManagedSocket(body.Name)
 	s.sseHub.wake(body.Name)
 
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})

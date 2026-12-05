@@ -29,10 +29,15 @@ import (
 func (h *sseHub) addTestClient(ch chan hubEvent, server string) *sseClient {
 	sc := &stateConn{ch: ch, subs: map[string]*sseClient{}}
 	rec := &sseClient{ch: ch, server: server, conn: sc, expanded: map[string]bool{}}
-	sc.subs[server] = rec
 	h.addClient(rec)
 	h.replayGlobalSlots(sc)
 	return rec
+}
+
+func (h *sseHub) addClient(c *sseClient) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.addClientLocked(c)
 }
 
 // drainConnEvents non-blockingly drains a channel and renders each event to its
@@ -139,7 +144,7 @@ func TestSSEHubMetricsOnlyClientNotReaped(t *testing.T) {
 	hub.safetyInterval = 50 * time.Millisecond // cycle the poll loop quickly
 
 	startTestPoll(t, hub)
-	client := hub.addTestClient(make(chan hubEvent, 16), metricsOnlyServer) // starts the poll goroutine
+	client := hub.addTestClient(make(chan hubEvent, 16), metricsOnlyServer)
 
 	// The client must receive an `event: metrics` and must NOT receive a
 	// `server-gone` (it has no server to reap).
@@ -181,7 +186,7 @@ func TestSSEHubServicesBroadcast(t *testing.T) {
 	hub.safetyInterval = 50 * time.Millisecond // cycle the poll loop quickly
 
 	startTestPoll(t, hub)
-	client := hub.addTestClient(make(chan hubEvent, 16), metricsOnlyServer) // starts the poll goroutine
+	client := hub.addTestClient(make(chan hubEvent, 16), metricsOnlyServer)
 
 	gotServices := false
 	deadline := time.After(2 * time.Second)
@@ -927,7 +932,7 @@ func TestSSEHubConcurrentAddRemove(t *testing.T) {
 
 	hub := newSSEHub(sf, nil, nil, nil)
 
-	// Seed one client to start polling
+	// Subscribe one client before testing concurrent churn
 	seed := &sseClient{ch: make(chan hubEvent, 32), server: "default"}
 	startTestPoll(t, hub)
 	hub.addClient(seed)

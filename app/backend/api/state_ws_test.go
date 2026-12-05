@@ -266,6 +266,38 @@ func TestStateWS_GoneFrameOnReap(t *testing.T) {
 	}
 }
 
+// A concurrent reap either follows a complete replay and its matching ack,
+// or wins before registration and the new subscription gets an empty ack.
+func TestStateWS_SubscribeAckOrderedWithReap(t *testing.T) {
+	const server = "managed"
+	const snapshot = `[{"name":"old"}]`
+	for i := 0; i < 100; i++ {
+		hub := newSSEHub(&slowSessionFetcher{}, nil, nil, nil)
+		hub.previousJSON[server] = snapshot
+		sc := newTestStateConn(hub, "conn-1", 16)
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			hub.mu.Lock()
+			hub.reapServerLocked(server)
+			hub.mu.Unlock()
+		})
+		hub.stateSubscribe(sc, clientMsg{Op: opSubscribe, Kind: kindServer, Key: server, Req: 1})
+		wg.Wait()
+		frames := decodeEnvelopes(drainFrames(sc.ch))
+		if len(frames) == 1 && rawStr(frames[0], "op") == "ack" && string(frames[0]["snapshot"]) == "null" {
+			if sc.subs[server] == nil {
+				t.Fatal("subscribe after the reap did not register")
+			}
+			continue
+		}
+		if len(frames) != 3 || rawStr(frames[0], "type") != "sessions" ||
+			rawStr(frames[1], "op") != "ack" || string(frames[1]["snapshot"]) != snapshot ||
+			rawStr(frames[2], "op") != "gone" || sc.subs[server] != nil {
+			t.Fatalf("subscribe and reap frames = %v", frames)
+		}
+	}
+}
+
 // TestStateWS_UnsubscribeLeavesPollSet verifies unsubscribe drops the routing
 // record so the server leaves the poll set when subscriber-less.
 func TestStateWS_UnsubscribeLeavesPollSet(t *testing.T) {

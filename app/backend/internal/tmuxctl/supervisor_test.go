@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fsnotify/fsnotify"
+
 	"rk/internal/testutil"
 	"rk/internal/tmux"
 )
@@ -38,15 +40,14 @@ func TestSupervisorSocketInventoryWithoutControlMode(t *testing.T) {
 		_ = sup.Stop(ctx)
 	})
 
-	sockets, changed := sup.SocketInventory()
-	firstID := sockets["managed"]
-	if len(sockets) != 1 || firstID == 0 || len(sup.Sockets()) != 0 {
+	sockets, _, changed := sup.SocketInventory()
+	if (len(sockets) != 1 || !sockets["managed"]) || len(sup.Sockets()) != 0 {
 		t.Fatalf("inventory = %v, covered = %v", sockets, sup.Sockets())
 	}
 	if err := os.Remove(filepath.Join(dir, "managed")); err != nil {
 		t.Fatal(err)
 	}
-	sockets, _ = sup.SocketInventory()
+	sockets, _, _ = sup.SocketInventory()
 	if len(sockets) != 0 {
 		t.Fatalf("removed socket still listed: %v", sockets)
 	}
@@ -57,26 +58,323 @@ func TestSupervisorSocketInventoryWithoutControlMode(t *testing.T) {
 	}
 	makeSocket(t, dir, "managed")
 	testutil.MustWaitUntil(t, 2*time.Second, func() bool {
-		sockets, _ := sup.SocketInventory()
-		return sockets["managed"] > firstID
-	}, "replacement did not receive a new socket ID")
+		sockets, _, _ := sup.SocketInventory()
+		return len(sockets) == 1 && sockets["managed"]
+	}, "socket name was not surfaced again")
 }
 
-// The safety-net reader discovers sockets even if fsnotify setup failed.
+// The safety-net reader discovers and removes sockets without fsnotify events.
 func TestSupervisorSocketInventoryWithoutWatch(t *testing.T) {
 	dir := newSocketDir(t)
 	sup := NewSupervisor(nil)
 	sup.watchDir = dir
-	initial, changed := sup.SocketInventory()
+	initial, _, changed := sup.SocketInventory()
 	if len(initial) != 0 || changed != nil {
 		t.Fatalf("empty inventory = %v, changed = %v", initial, changed)
 	}
 	makeSocket(t, dir, "managed")
 	makeSocket(t, dir, "rk-test-excluded")
-	sockets, changed := sup.SocketInventory()
-	if len(sockets) != 1 || sockets["managed"] == 0 || changed != nil {
+	sockets, _, changed := sup.SocketInventory()
+	if (len(sockets) != 1 || !sockets["managed"]) || changed != nil {
 		t.Fatalf("inventory without a watcher = %v, changed = %v", sockets, changed)
 	}
+	if err := os.Remove(filepath.Join(dir, "managed")); err != nil {
+		t.Fatal(err)
+	}
+	sockets, _, _ = sup.SocketInventory()
+	if len(sockets) != 0 {
+		t.Fatalf("removed socket still listed without a watcher: %v", sockets)
+	}
+}
+
+// An overflow must wake an idle inventory reader and recover additions and
+// removals whose filesystem events were dropped.
+func TestSupervisorSocketInventoryRecoversOverflow(t *testing.T) {
+	dir := newSocketDir(t)
+	sup := NewSupervisor(nil)
+	sup.watchDir = dir
+	sup.open = newTestOpenRegistry().openFn()
+	watcher, err := fsnotify.NewWatcher()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Start without a watch so overflow is the only way to find this create.
+	sup.watcher = watcher
+	sup.ctx, sup.cancel = context.WithCancel(t.Context())
+	go sup.run()
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if err := sup.Stop(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+	overflow := func(changed <-chan struct{}) {
+		t.Helper()
+		select {
+		case watcher.Errors <- fsnotify.ErrEventOverflow:
+		case <-time.After(time.Second):
+			t.Fatal("supervisor did not receive the overflow")
+		}
+		select {
+		case <-changed:
+		case <-time.After(time.Second):
+			t.Fatal("overflow did not wake the inventory reader")
+		}
+	}
+	initial, _, changed := sup.SocketInventory()
+	if len(initial) != 0 || changed == nil {
+		t.Fatalf("expected an empty watched inventory, got %v", initial)
+	}
+	makeSocket(t, dir, "managed")
+	overflow(changed)
+	names, added, changed := sup.SocketInventory()
+	if !names["managed"] || !added["managed"] {
+		t.Fatalf("missed create was not recovered: names %v, changed %v", names, added)
+	}
+	// Overflow re-arms the watch. Drop it again to simulate a lost Remove.
+	if err := watcher.Remove(dir); err != nil && !errors.Is(err, fsnotify.ErrNonExistentWatch) {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(dir, "managed")); err != nil {
+		t.Fatal(err)
+	}
+	overflow(changed)
+	names, _, _ = sup.SocketInventory()
+	if names["managed"] {
+		t.Fatalf("missed removal still in inventory: %v", names)
+	}
+}
+
+func startInventoryTestLoop(t *testing.T, dir string, watcher *fsnotify.Watcher) *Supervisor {
+	t.Helper()
+	sup := NewSupervisor(nil)
+	sup.watchDir = dir
+	sup.watcher = watcher
+	sup.open = newTestOpenRegistry().openFn()
+	sup.ctx, sup.cancel = context.WithCancel(t.Context())
+	go sup.run()
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if err := sup.Stop(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+	return sup
+}
+
+func sendInventoryTestEvent(t *testing.T, watcher *fsnotify.Watcher, event fsnotify.Event) {
+	t.Helper()
+	select {
+	case watcher.Events <- event:
+	case <-time.After(time.Second):
+		t.Fatalf("supervisor did not receive %s", event)
+	}
+}
+
+// Overflow must restore native notifications beyond the reconciliation scan,
+// whether the directory is unchanged, already replaced, or still missing.
+// Exercise directory replacement with the rename delivered and dropped.
+func TestSupervisorOverflowRearmsCurrentSocketDirectory(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		moved            bool
+		replacementReady bool
+		deliverRename    bool
+	}{
+		{name: "unchanged"},
+		{name: "replaced, rename dropped", moved: true, replacementReady: true},
+		{name: "replaced, rename delivered", moved: true, replacementReady: true, deliverRename: true},
+		{name: "missing, rename dropped", moved: true},
+		{name: "missing, rename delivered", moved: true, deliverRename: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := newSocketDir(t)
+			dir := filepath.Join(root, "current")
+			makeDirectory := func() {
+				t.Helper()
+				if err := os.Mkdir(dir, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			makeDirectory()
+			if !tc.moved {
+				makeSocket(t, dir, "first") // Present before the watch is attached.
+			}
+			watcher, err := fsnotify.NewWatcher()
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = watcher.Close() })
+			if err := watcher.Add(dir); err != nil {
+				t.Fatal(err)
+			}
+			var rename fsnotify.Event
+			if tc.moved {
+				if err := os.Rename(dir, filepath.Join(root, "old")); err != nil {
+					t.Fatal(err)
+				}
+				// Intercept the directory event before the supervisor can see it.
+				deadline := time.After(2 * time.Second)
+				for rename.Name == "" {
+					select {
+					case event := <-watcher.Events:
+						if event.Name == dir && event.Op&(fsnotify.Rename|fsnotify.Remove) != 0 {
+							rename = event
+						}
+					case <-deadline:
+						t.Fatal("watcher did not report the directory move")
+					}
+				}
+				if tc.replacementReady {
+					makeDirectory()
+					makeSocket(t, dir, "first")
+				}
+			}
+			sup := startInventoryTestLoop(t, dir, watcher)
+			_, _, changed := sup.SocketInventory()
+			if tc.deliverRename {
+				sendInventoryTestEvent(t, watcher, rename)
+			}
+			select {
+			case watcher.Errors <- fsnotify.ErrEventOverflow:
+			case <-time.After(time.Second):
+				t.Fatal("supervisor did not receive the overflow")
+			}
+			if tc.moved && !tc.replacementReady {
+				select {
+				case <-changed:
+				case <-time.After(time.Second):
+					t.Fatal("missing directory did not signal watch loss")
+				}
+				makeDirectory()
+				makeSocket(t, dir, "first")
+			}
+			testutil.MustWaitUntil(t, 2*time.Second, func() bool {
+				names, _, _ := sup.SocketInventory()
+				return names["first"] && sup.Get("first") != nil
+			}, "first socket was not reconciled")
+			makeSocket(t, dir, "later")
+			testutil.MustWaitUntil(t, 2*time.Second, func() bool {
+				names, _, _ := sup.SocketInventory()
+				return names["later"]
+			}, "a socket created after reconciliation did not reach the restored watch")
+		})
+	}
+}
+
+// Simulate kqueue re-announcing a known socket. Only actual name additions
+// and removals notify inventory consumers, including a Create after removal.
+func TestSupervisorInventoryIgnoresRepeatedSocketCreates(t *testing.T) {
+	parent := t
+	dir := newSocketDir(t)
+	watcher, err := fsnotify.NewWatcher()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Deliver every event explicitly. No native notifications can mask a
+	// redundant signal or accidentally supply one for a missed transition.
+	sup := startInventoryTestLoop(t, dir, watcher)
+	const name = "managed"
+	path := filepath.Join(dir, name)
+	for _, step := range []struct {
+		name                    string
+		op                      fsnotify.Op
+		create, remove, present bool
+		wantProbe, wantSignal   bool
+	}{
+		{name: "remove unknown", op: fsnotify.Remove},
+		{name: "create unknown", op: fsnotify.Create, create: true, present: true, wantProbe: true, wantSignal: true},
+		{name: "repeat create", op: fsnotify.Create, present: true},
+		{name: "repeat again", op: fsnotify.Create, present: true},
+		{name: "remove after replacement already appeared", op: fsnotify.Remove, create: true, remove: true, present: true},
+		{name: "create ambiguous replacement", op: fsnotify.Create, present: true},
+		{name: "remove known", op: fsnotify.Remove, remove: true, wantSignal: true},
+		{name: "create after remove", op: fsnotify.Create, create: true, present: true, wantProbe: true, wantSignal: true},
+	} {
+		t.Run(step.name, func(t *testing.T) {
+			_, _, changed := sup.SocketInventory()
+			if step.remove {
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if step.create {
+				// Keep the socket for later steps that re-announce it.
+				makeSocket(parent, dir, name)
+			}
+			sendInventoryTestEvent(t, watcher, fsnotify.Event{Name: path, Op: step.op})
+			// The no-op event waits for the previous event to finish before
+			// SocketInventory can detect a missing file by itself.
+			sendInventoryTestEvent(t, watcher, fsnotify.Event{Name: path, Op: fsnotify.Write})
+			signaled := false
+			select {
+			case <-changed:
+				signaled = true
+			default:
+			}
+			names, flagged, _ := sup.SocketInventory()
+			if names[name] != step.present || flagged[name] != step.wantProbe || signaled != step.wantSignal {
+				t.Fatalf("inventory = %v, probe flags = %v, signaled = %t", names, flagged, signaled)
+			}
+		})
+	}
+}
+
+// An idle consumer waiting on an empty directory is signaled on watch loss,
+// and the replacement directory is discovered even if its first socket
+// already exists by the time the watch is rearmed.
+func TestSupervisorSocketInventoryRecoversReplacedDirectory(t *testing.T) {
+	root := newSocketDir(t)
+	dir := filepath.Join(root, "sockets")
+	sup := NewSupervisor(nil)
+	sup.watchDirOverride = dir
+	sup.open = newTestOpenRegistry().openFn()
+	if err := sup.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = sup.Stop(ctx)
+	})
+
+	initial, _, changed := sup.SocketInventory()
+	if len(initial) != 0 || changed == nil {
+		t.Fatalf("expected an empty, watched directory, got %v", initial)
+	}
+	if err := os.Rename(dir, filepath.Join(root, "old")); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-changed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("moving the watched directory did not wake idle inventory consumers")
+	}
+	_, _, recovering := sup.SocketInventory()
+	if recovering == nil {
+		t.Fatal("a recovering watch did not offer a resumption signal")
+	}
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	makeSocket(t, dir, "replacement")
+	select {
+	case <-recovering:
+	case <-time.After(2 * time.Second):
+		t.Fatal("recovering the watch did not wake idle inventory consumers")
+	}
+	testutil.MustWaitUntil(t, 3*time.Second, func() bool {
+		sockets, _, wake := sup.SocketInventory()
+		return sockets["replacement"] && wake != nil && sup.Get("replacement") != nil
+	}, "replacement socket was not discovered and covered")
+
+	makeSocket(t, dir, "later")
+	testutil.MustWaitUntil(t, 2*time.Second, func() bool {
+		sockets, _, _ := sup.SocketInventory()
+		return sockets["later"]
+	}, "replacement directory did not receive later socket events")
 }
 
 // testOpenFn returns a fakeable openFn that records every socket name it
@@ -651,22 +949,20 @@ func TestSupervisor_CloseSocket(t *testing.T) {
 	}
 }
 
-// TestIsUnixSocket covers the Create-path gate: a socket passes; a regular
-// file, a directory and a path that no longer exists do not.
+// The socket gate accepts UNIX sockets and excludes files, directories and
+// paths that no longer exist.
 func TestIsUnixSocket(t *testing.T) {
 	dir := newSocketDir(t)
 	makeSocket(t, dir, "sock")
 	writeRegularFile(t, dir, "file")
-
-	cases := map[string]bool{
-		filepath.Join(dir, "sock"):    true,
-		filepath.Join(dir, "file"):    false,
-		dir:                           false,
-		filepath.Join(dir, "missing"): false,
+	if err := os.Mkdir(filepath.Join(dir, "directory"), 0o700); err != nil {
+		t.Fatal(err)
 	}
-	for path, want := range cases {
-		if _, got := socketFileInfo(path); got != want {
-			t.Errorf("socketFileInfo(%q) = %v, want %v", path, got, want)
+	sup := NewSupervisor(nil)
+	sup.watchDir = dir
+	for name, want := range map[string]bool{"sock": true, "file": false, "directory": false, "missing": false} {
+		if got := sup.refreshSocketLocked(name); got != want {
+			t.Errorf("socket presence for %q = %t, want %t", name, got, want)
 		}
 	}
 }

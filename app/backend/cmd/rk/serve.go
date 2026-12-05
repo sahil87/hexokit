@@ -364,6 +364,7 @@ To run run-kit as a background daemon, see 'run-kit daemon start' (and the rest 
 		// whole boot sequence counts toward uptime.
 		started := time.Now().Unix()
 
+		supervisor := tmuxctl.NewSupervisor(api.NewHubSinkFactory())
 		router, apiServer := api.NewRouterAndServer(ctx, logger, cfg)
 
 		// Expose the running version to clients over SSE (server-global
@@ -401,8 +402,6 @@ To run run-kit as a background daemon, see 'run-kit daemon start' (and the rest 
 		//
 		// Per-socket Open failures (PTY unavailable, etc.) are logged
 		// inside the Supervisor and never block startup.
-		supervisor := tmuxctl.NewSupervisor(api.NewHubSinkFactory())
-
 		// Inject this deployment's origin (derived from the same config the
 		// server binds with) so every supervisor dial stamps @rk_srv_origin on the
 		// covered tmux server — pane-side `rk url`/`rk notify` resolve it from

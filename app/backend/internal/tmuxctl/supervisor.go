@@ -2,17 +2,22 @@ package tmuxctl
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/fsnotify/fsnotify"
 
 	"rk/internal/tmux"
 )
+
+const socketWatchRetry = 250 * time.Millisecond
 
 // isTmuxSocketCandidate returns false for entries that are known to live in
 // the tmux socket folder but are not server sockets. tmux writes a `<socket>.lock`
@@ -71,8 +76,8 @@ type Supervisor struct {
 	trackers map[string]*ActiveWindowTracker
 
 	socketMu      sync.Mutex
-	sockets       map[string]observedSocket
-	nextSocketID  uint64
+	socketNames   map[string]bool
+	socketChanges map[string]bool // present names with a pending lifecycle notification
 	socketChanged chan struct{}
 
 	watcher *fsnotify.Watcher
@@ -96,11 +101,6 @@ type Supervisor struct {
 	OnSocketRemoved func(name string)
 }
 
-type observedSocket struct {
-	info os.FileInfo
-	id   uint64
-}
-
 // NewSupervisor constructs a Supervisor that builds one EventSink per socket via
 // the supplied factory, each bound to that socket's own ActiveWindowTracker. A
 // nil factory degrades every Client to a NoOpSink (control-mode observed only
@@ -114,7 +114,8 @@ func NewSupervisor(factory SinkFactory) *Supervisor {
 		sinkFactory:   factory,
 		clients:       map[string]*Client{},
 		trackers:      map[string]*ActiveWindowTracker{},
-		sockets:       map[string]observedSocket{},
+		socketNames:   map[string]bool{},
+		socketChanges: map[string]bool{},
 		socketChanged: make(chan struct{}),
 		done:          make(chan struct{}),
 		open:          Open,
@@ -129,11 +130,13 @@ func NewSupervisor(factory SinkFactory) *Supervisor {
 // Per-socket Open failures (e.g., PTY unavailable) are logged via slog.Warn
 // but do not abort Start.
 func (s *Supervisor) Start(ctx context.Context) error {
+	s.socketMu.Lock()
 	if s.watchDirOverride != "" {
 		s.watchDir = s.watchDirOverride
 	} else {
 		s.watchDir = tmux.SocketDir()
 	}
+	s.socketMu.Unlock()
 
 	if err := ensureWatchDir(s.watchDir); err != nil {
 		return fmt.Errorf("ensure watch dir: %w", err)
@@ -147,34 +150,55 @@ func (s *Supervisor) Start(ctx context.Context) error {
 		_ = w.Close()
 		return fmt.Errorf("watcher.Add(%s): %w", s.watchDir, err)
 	}
+	s.socketMu.Lock()
 	s.watcher = w
-
-	// Snapshot existing sockets synchronously.
-	entries, err := os.ReadDir(s.watchDir)
-	if err != nil {
-		slog.Warn("tmuxctl: read watch dir at start", "path", s.watchDir, "err", err)
-	} else {
-		for _, e := range entries {
-			if e.IsDir() {
-				continue
-			}
-			if !isTmuxSocketCandidate(e.Name()) {
-				continue
-			}
-			info, err := e.Info()
-			if err != nil || !tmux.IsSocketMode(info.Mode()) {
-				continue
-			}
-			s.socketMu.Lock()
-			s.noteSocketLocked(e.Name(), info)
-			s.socketMu.Unlock()
-			s.openSocket(ctx, e.Name())
-		}
-	}
+	s.socketMu.Unlock()
 
 	s.ctx, s.cancel = context.WithCancel(ctx)
+	s.scanSockets()
 	go s.run()
 	return nil
+}
+
+func (s *Supervisor) scanSockets() {
+	entries, err := os.ReadDir(s.watchDir)
+	if err != nil {
+		slog.Warn("tmuxctl: read watch dir", "path", s.watchDir, "err", err)
+		return
+	}
+	s.socketMu.Lock()
+	for name := range s.socketNames {
+		s.refreshSocketLocked(name)
+	}
+	var added []string
+	for _, entry := range entries {
+		name := entry.Name()
+		if !isTmuxSocketCandidate(name) || s.socketNames[name] {
+			continue
+		}
+		if s.refreshSocketLocked(name) {
+			added = append(added, name)
+		}
+	}
+	live := maps.Clone(s.socketNames)
+	s.socketMu.Unlock()
+	for _, name := range s.Sockets() {
+		if !live[name] {
+			s.closeSocket(name)
+		}
+	}
+	for _, name := range added {
+		s.openSocket(s.ctx, name)
+	}
+}
+
+func (s *Supervisor) observeSocket(name string) {
+	s.socketMu.Lock()
+	present := s.refreshSocketLocked(name)
+	s.socketMu.Unlock()
+	if present {
+		s.openSocket(s.ctx, name)
+	}
 }
 
 // Stop closes every Client and tears down the watcher. Idempotent. The
@@ -226,108 +250,145 @@ func (s *Supervisor) Stop(ctx context.Context) error {
 // run is the fsnotify event loop. Exits when the watcher is closed.
 func (s *Supervisor) run() {
 	defer close(s.done)
+	var retry <-chan time.Time
 	for {
 		select {
 		case <-s.ctx.Done():
 			return
+		case <-retry:
+			retry = s.recoverSocketWatch()
 		case ev, ok := <-s.watcher.Events:
 			if !ok {
 				return
+			}
+			if ev.Name == s.watchDir {
+				if ev.Op&(fsnotify.Remove|fsnotify.Rename) != 0 && retry == nil {
+					s.loseSocketWatch()
+					retry = s.recoverSocketWatch()
+				}
+				continue
+			}
+			if retry != nil {
+				continue
 			}
 			name := filepath.Base(ev.Name)
 			if !isTmuxSocketCandidate(name) {
 				continue
 			}
 			if ev.Op&(fsnotify.Remove|fsnotify.Rename) != 0 {
-				s.forgetSocket(name)
+				s.socketMu.Lock()
+				s.refreshSocketLocked(name)
+				s.socketMu.Unlock()
 				s.closeSocket(name)
 			}
 			if ev.Op&fsnotify.Create != 0 {
-				if info, ok := socketFileInfo(ev.Name); ok {
-					s.socketMu.Lock()
-					s.noteSocketLocked(name, info)
-					s.socketMu.Unlock()
-					s.openSocket(s.ctx, name)
-				}
+				s.observeSocket(name)
 			}
 		case err, ok := <-s.watcher.Errors:
 			if !ok {
 				return
 			}
 			slog.Warn("tmuxctl: watcher error", "err", err)
+			if errors.Is(err, fsnotify.ErrEventOverflow) && retry == nil {
+				if info, statErr := os.Stat(s.watchDir); os.IsNotExist(statErr) || (statErr == nil && !info.IsDir()) {
+					s.loseSocketWatch()
+				} else {
+					// The directory's rename event may have been dropped. Remove
+					// the old watch before adding the path so it follows the
+					// directory currently there.
+					_ = s.watcher.Remove(s.watchDir)
+				}
+				retry = s.recoverSocketWatch()
+			}
 		}
 	}
 }
 
-func socketFileInfo(path string) (os.FileInfo, bool) {
-	info, err := os.Lstat(path)
-	return info, err == nil && tmux.IsSocketMode(info.Mode())
-}
-
-func (s *Supervisor) noteSocketLocked(name string, info os.FileInfo) {
-	if old, exists := s.sockets[name]; exists && os.SameFile(old.info, info) {
-		return
-	}
-	s.nextSocketID++
-	s.sockets[name] = observedSocket{info: info, id: s.nextSocketID}
-	close(s.socketChanged)
-	s.socketChanged = make(chan struct{})
-}
-
-func (s *Supervisor) forgetSocket(name string) {
+func (s *Supervisor) loseSocketWatch() {
+	_ = s.watcher.Remove(s.watchDir)
 	s.socketMu.Lock()
-	defer s.socketMu.Unlock()
-	s.forgetSocketLocked(name)
+	clear(s.socketNames)
+	clear(s.socketChanges)
+	s.signalSocketChangeLocked()
+	s.socketMu.Unlock()
+	for _, name := range s.Sockets() {
+		s.closeSocket(name)
+	}
 }
 
-func (s *Supervisor) forgetSocketLocked(name string) {
-	if _, exists := s.sockets[name]; !exists {
-		return
+func (s *Supervisor) recoverSocketWatch() <-chan time.Time {
+	info, err := os.Stat(s.watchDir)
+	if err != nil || !info.IsDir() || s.watcher.Add(s.watchDir) != nil {
+		return time.After(socketWatchRetry)
 	}
-	delete(s.sockets, name)
+	s.scanSockets()
+	s.socketMu.Lock()
+	s.signalSocketChangeLocked()
+	s.socketMu.Unlock()
+	return nil
+}
+
+func (s *Supervisor) refreshSocketLocked(name string) bool {
+	info, err := os.Lstat(filepath.Join(s.watchDir, name))
+	if os.IsNotExist(err) || (err == nil && !tmux.IsSocketMode(info.Mode())) {
+		if s.socketNames[name] {
+			delete(s.socketNames, name)
+			delete(s.socketChanges, name)
+			s.signalSocketChangeLocked()
+		}
+		return false
+	}
+	if err != nil {
+		return false
+	}
+	if !s.socketNames[name] {
+		// kqueue can re-announce an existing socket as Create. Only a name
+		// that entered the inventory needs an immediate membership probe.
+		s.socketNames[name] = true
+		s.socketChanges[name] = true
+		s.signalSocketChangeLocked()
+	}
+	return true
+}
+
+func (s *Supervisor) signalSocketChangeLocked() {
 	close(s.socketChanged)
 	s.socketChanged = make(chan struct{})
 }
 
-// SocketInventory returns the observed sockets, including those without
-// control-mode coverage. An ID lasts until the path disappears. The returned
-// channel closes when the snapshot changes. A nil channel means startup
-// could not establish a watch, so the caller should resample the inventory.
-func (s *Supervisor) SocketInventory() (map[string]uint64, <-chan struct{}) {
+// SocketInventory returns observed names regardless of control-mode coverage
+// and consumes lifecycle notifications for names still present. Its consumer can wait on the
+// returned channel for another change. A nil channel asks it to resample.
+func (s *Supervisor) SocketInventory() (names, changedNames map[string]bool, changed <-chan struct{}) {
 	s.socketMu.Lock()
 	defer s.socketMu.Unlock()
 	if s.watcher == nil && s.watchDir != "" {
 		entries, _ := os.ReadDir(s.watchDir)
 		for _, entry := range entries {
 			if isTmuxSocketCandidate(entry.Name()) {
-				if info, ok := socketFileInfo(filepath.Join(s.watchDir, entry.Name())); ok {
-					s.noteSocketLocked(entry.Name(), info)
-				}
+				s.refreshSocketLocked(entry.Name())
 			}
 		}
 	}
-	out := make(map[string]uint64, len(s.sockets))
-	for name := range s.sockets {
+	for name := range s.socketNames {
 		// kqueue cannot reliably report removals of Unix socket files.
-		info, err := os.Lstat(filepath.Join(s.watchDir, name))
-		switch {
-		case os.IsNotExist(err), err == nil && !tmux.IsSocketMode(info.Mode()):
-			s.forgetSocketLocked(name)
-			continue
-		case err == nil:
-			s.noteSocketLocked(name, info)
-		}
-		out[name] = s.sockets[name].id
+		s.refreshSocketLocked(name)
 	}
-	if s.watcher == nil {
-		return out, nil
+	names = maps.Clone(s.socketNames)
+	changedNames = maps.Clone(s.socketChanges)
+	clear(s.socketChanges)
+	if s.watcher != nil {
+		changed = s.socketChanged
 	}
-	return out, s.socketChanged
+	return names, changedNames, changed
 }
 
 // openSocket opens (or replaces) the Client for a socket. Safe to call from
 // multiple goroutines; the mutex serialises map mutations.
 func (s *Supervisor) openSocket(ctx context.Context, name string) {
+	if ctx.Err() != nil {
+		return
+	}
 	s.mu.Lock()
 	// Defensive: close any prior Client of the same name (close-then-reopen
 	// during the same Supervisor lifetime).
@@ -351,6 +412,11 @@ func (s *Supervisor) openSocket(ctx context.Context, name string) {
 	}
 
 	s.mu.Lock()
+	if ctx.Err() != nil {
+		s.mu.Unlock()
+		_ = c.Close()
+		return
+	}
 	s.clients[name] = c
 	s.trackers[name] = tracker
 	s.mu.Unlock()
