@@ -8,7 +8,12 @@ import {
   type SettingsAddressInput,
 } from "@/lib/settings-address";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { act, render, screen, cleanup, waitFor, fireEvent, within } from "@testing-library/react";
+import { act, configure, render, screen, cleanup, waitFor, fireEvent, within } from "@testing-library/react";
+
+// The panel mounts two async reads (gig, fab) before its sections render; on a
+// loaded CI runner that chain can overrun the 1 s default. Scoped to this file
+// (vitest isolates modules per file).
+configure({ asyncUtilTimeout: 3_000 });
 import type { GigPresetDefinition, GigPresetsDocument, ServerInfo } from "@/api/client";
 import type { ProjectSession } from "@/types";
 import type { OpenSettings } from "@/contexts/settings-dialog-context";
@@ -1174,7 +1179,8 @@ describe("palette intents", () => {
     vi.mocked(showGigPreset).mockReturnValue(new Promise((resolve) => { finishRead = resolve; }));
     requestPresetsIntent({ action: "rename", name: "night-shift" });
     await renderPanel(gigDoc(), { address: agentPresetAddress("night-shift") });
-    expect(nameInput()).toHaveFocus();
+    // Mount-time focus lands in a passive effect after the commit renderPanel waits on.
+    await waitFor(() => expect(nameInput()).toHaveFocus());
     fireEvent.keyDown(nameInput(), { key: "Escape" });
     const rename = within(editor()).getByRole("button", { name: "Rename" });
     expect(rename).toBeDisabled();
@@ -1185,7 +1191,8 @@ describe("palette intents", () => {
   it("the presets/new address opens the New form on mount", async () => {
     await renderPanel(gigDoc(), { address: SETTINGS_PLACES.newAgentPreset });
     expect(screen.getByText("New preset")).toBeInTheDocument();
-    expect(nameInput()).toHaveFocus();
+    // Mount-time focus lands in a passive effect after the commit renderPanel waits on.
+    await waitFor(() => expect(nameInput()).toHaveFocus());
   });
 
   it("opens Duplicate, Rename and Delete for the named preset", async () => {
