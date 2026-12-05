@@ -256,7 +256,7 @@ test("view.change steps and resets the app zoom and refuses an unknown step", as
  * Zoom row change the whole-app zoom, while the Terminal stepper changes only
  * terminal text and leaves the app zoom alone.
  * Steps:
- * 1. Open a terminal window and the More controls menu.
+ * 1. Wait for the daemon to list a new window, open it, wait for its tab heading and Connected status, and open the More controls menu.
  * 2. Step App zoom up and read the percentage and Chromium's level.
  * 3. Step the Terminal row up and check the app zoom is unchanged.
  * 4. Open Zoom settings from the cog and use the App zoom row's Zoom out and Reset.
@@ -267,7 +267,25 @@ test("menu and Settings steppers drive app zoom; the terminal stepper does not",
   try {
     createSession(session);
     const [{ windowId }] = listWindows(session);
+    // The SPA redirects a window route the daemon has not streamed yet, so wait
+    // until the daemon lists the window before navigating.
+    await expect
+      .poll(
+        () =>
+          host.evaluate(async ({ server, id }) => {
+            const res = await fetch(`/api/sessions?server=${encodeURIComponent(server)}`);
+            if (!res.ok) return false;
+            const sessions: { windows: { windowId: string }[] }[] = await res.json();
+            return sessions.some((entry) => entry.windows.some((win) => win.windowId === id));
+          }, { server: TMUX_SERVER, id: windowId }),
+        { timeout: READY_TIMEOUT },
+      )
+      .toBe(true);
     await host.goto(`${a}/${TMUX_SERVER}/${encodeURIComponent(windowId)}`);
+    await expect(host.getByRole("button", { name: /^Rename tab / })).toBeVisible({ timeout: READY_TIMEOUT });
+    await expect(host.getByTestId("status-bar").locator("[aria-label='Connected']")).toBeVisible({
+      timeout: READY_TIMEOUT,
+    });
     await host.getByRole("button", { name: "More controls" }).click();
     const menu = host.getByRole("menu", { name: "More controls" });
     const appZoom = menu.getByRole("group", { name: "App zoom" });

@@ -67,6 +67,15 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+/** jsdom never reports programmatic focus as `:focus-visible`; this stands in for
+ *  the browser's answer (keyboard-opened: true, mouse-opened: false). */
+function stubFocusVisible(value: boolean) {
+  const matches = HTMLElement.prototype.matches;
+  vi.spyOn(HTMLElement.prototype, "matches").mockImplementation(function (this: HTMLElement, selector: string) {
+    return selector === ":focus-visible" ? value : matches.call(this, selector);
+  });
+}
+
 describe("AgentPresetChooser", () => {
   it("lists inherit, grouped presets and none on one line each, with the inherited target inline", async () => {
     renderChooser({ workspace: "codex-workers", session: "proj" });
@@ -114,9 +123,13 @@ describe("AgentPresetChooser", () => {
   });
 
   describe("description side card", () => {
-    afterEach(() => vi.useRealTimers());
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    });
 
     it("opens on keyboard focus at once, names the preset and describes the focused row", async () => {
+      stubFocusVisible(true);
       renderChooser({ own: "codex-review" });
       const current = await screen.findByRole("radio", { name: /codex-review/ });
       await waitFor(() => expect(current).toHaveFocus());
@@ -124,6 +137,19 @@ describe("AgentPresetChooser", () => {
       expect(card).toHaveTextContent("codex-review");
       expect(card).toHaveTextContent("Only review on Codex");
       expect(current).toHaveAttribute("aria-describedby", card.id);
+    });
+
+    it("does not pop the card for the programmatic focus of a mouse-opened chooser", async () => {
+      stubFocusVisible(false);
+      try {
+        renderChooser({ own: "codex-review" });
+        const current = await screen.findByRole("radio", { name: /codex-review/ });
+        await waitFor(() => expect(current).toHaveFocus());
+        expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+        expect(current).not.toHaveAttribute("aria-describedby");
+      } finally {
+        vi.restoreAllMocks();
+      }
     });
 
     it("opens on hover only after 400 ms and closes on leave", async () => {

@@ -34,7 +34,7 @@
 import type { ViewName } from "./window-view";
 
 /**
- * The three chord tiers:
+ * The four chord tiers:
  * - `shifted` — `Shift+CmdOrCtrl` (the run-kit action tier; uniform per intake
  *   decision (B): letter consistency over chord weight).
  * - `cmd` — unshifted `CmdOrCtrl` (legacy punctuation chords: ⌘K ⌘; ⌘[⌘]).
@@ -46,6 +46,10 @@ import type { ViewName } from "./window-view";
  *   keeps plain Ctrl with the pane under terminal focus); the tier otherwise
  *   keeps a mac chord capture reading plain Ctrl distinct from ⌘ (macOS
  *   window/system territory the page must not claim).
+ * - `optcmd` — mac-only ⌥⌘ (Alt+Meta, no Shift/Ctrl): admits a letter, or
+ *   `Equal`/`Minus`/`Digit0` for the terminal-zoom trio. Never a Win/Linux
+ *   default (AltGr reports as Ctrl+Alt there); it must avoid every shell ⌥⌘
+ *   accelerator (see the module header).
  */
 export type BindingTier = "shifted" | "cmd" | "ctrl" | "optcmd";
 

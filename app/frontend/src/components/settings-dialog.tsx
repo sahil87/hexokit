@@ -46,8 +46,7 @@ import { mcpEndpointUrl } from "@/lib/mcp-endpoint";
 import { controlClass } from "@/components/control";
 import { MENU_ROW_KBD_CLASS } from "@/components/controls";
 import { useAppZoom } from "@/hooks/use-app-zoom";
-import { useKeybindings } from "@/hooks/use-keybindings";
-import { formatCombo } from "@/lib/keybindings";
+import { useActionChords } from "@/hooks/use-action-chord";
 import {
   useTextSettingDraft,
   textSettingInputClass,
@@ -241,17 +240,6 @@ function ZoomStepper({
   );
 }
 
-/** The registry's effective chords for a set of actions, as one spaced string
- *  — a rebind or a disabled/absent chord shows correctly (empty when none). */
-function useChordsText(actionIds: readonly string[]): string {
-  const { byAction, host } = useKeybindings();
-  return actionIds
-    .map((id) => byAction.get(id))
-    .filter((binding) => binding?.enabled)
-    .map((binding) => (binding ? formatCombo({ code: binding.code, tier: binding.tier }, host.platform) : ""))
-    .join(" ");
-}
-
 const TERMINAL_ZOOM_ACTIONS = ["terminal-font-increase", "terminal-font-decrease", "terminal-font-reset"] as const;
 
 function withChords(text: string, chords: string): string {
@@ -261,7 +249,7 @@ function withChords(text: string, chords: string): string {
 function TerminalFontControl({ appWide }: { appWide: boolean }) {
   const { terminalFontSize } = useChromeState();
   const { increaseTerminalFont, decreaseTerminalFont, resetTerminalFont } = useChromeDispatch();
-  const chords = useChordsText(TERMINAL_ZOOM_ACTIONS);
+  const chords = useActionChords(TERMINAL_ZOOM_ACTIONS).join(" ");
   return (
     <PreferenceRow
       label="Terminal text"

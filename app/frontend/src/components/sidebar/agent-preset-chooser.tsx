@@ -294,11 +294,11 @@ export function AgentPresetChooser({
                 aria-checked={choice.checked}
                 aria-describedby={card?.key === key && choice.description ? cardId : undefined}
                 tabIndex={index === activeIndex ? 0 : -1}
-                onFocus={() => {
+                onFocus={(event) => {
                   hadFocusRef.current = true;
                   focusedKeyRef.current = key;
                   setActiveIndex(index);
-                  showCard(index, 0);
+                  if (isKeyboardFocus(event.currentTarget)) showCard(index, 0);
                 }}
                 onMouseEnter={() => showCard(index, CARD_HOVER_DELAY_MS)}
                 onMouseLeave={() => {
@@ -346,6 +346,17 @@ export function AgentPresetChooser({
       )}
     </div>
   );
+}
+
+/** Whether focus arrived by keyboard: a mouse-opened chooser focuses its checked
+ *  choice programmatically and must not pop the card at once. Engines without
+ *  `:focus-visible` read as keyboard so the card is never lost. */
+function isKeyboardFocus(element: HTMLElement): boolean {
+  try {
+    return element.matches(":focus-visible");
+  } catch {
+    return true;
+  }
 }
 
 /** Where the description card sits beside the chooser: right when it fits,

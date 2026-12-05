@@ -160,29 +160,29 @@ The chooser MUST offer a header cog button (`aria-label="Manage presets"`), a st
 - [x] T001 Add the pure `parseZoomStep` / `zoomChangeFor` helpers to `app/desktop/src/prefs.ts` with node tests in `app/desktop/src/prefs.test.ts` <!-- R2 -->
 - [x] T002 Register `view:zoom-change` in `app/desktop/src/main.ts` beside the `prefs:*` handlers (isHostsSender gate, step validation, `changeAppZoom`) <!-- R2 -->
 - [x] T003 Add `view.change` to `app/desktop/src/preload.ts` and update the preload API doc comment (`view` group bullet) <!-- R1 -->
-- [x] T004 [P] Create `app/frontend/src/lib/app-zoom.ts` (CHROMIUM_ZOOM_BASE, `zoomLevelToPercent`, level bounds mirror, `AppZoomStep`) with `app-zoom.test.ts` <!-- R3 -->
+- [x] T004 [P] Create `app/frontend/src/lib/app-zoom.ts` (CHROMIUM_ZOOM_BASE, `zoomLevelToPercent`, level bounds mirror, `AppZoomStep`) with `app-zoom.test.ts` <!-- R3 --> <!-- rework: delete dead export APP_ZOOM_LEVEL_STEP (zero call sites) and its header-comment mention -->
 - [x] T005 Add `canChangeShellZoom()` and `changeShellZoom()` to `app/frontend/src/lib/shell.ts` with tests in `app/frontend/src/lib/shell.test.ts` <!-- R3 -->
 - [x] T006 Create `app/frontend/src/hooks/use-app-zoom.ts` (mode `live | browser | old-app`, percent, step, bounds, chord hints) with a test <!-- R3, R8 -->
 
 ### Phase 2: Core Implementation
 
-- [x] T007 Add the three terminal-zoom bindings and doc updates to `app/frontend/src/lib/keybindings.ts`; extend `keybindings.test.ts` (match, format, refuse seam, keyless off-mac, no conflicts, capture) <!-- R4, R6 -->
+- [x] T007 Add the three terminal-zoom bindings and doc updates to `app/frontend/src/lib/keybindings.ts`; extend `keybindings.test.ts` (match, format, refuse seam, keyless off-mac, no conflicts, capture) <!-- R4, R6 --> <!-- rework: BindingTier doc must list optcmd admitting Equal/Minus/Digit0 -->
 - [x] T008 [P] Extend `app/frontend/src/lib/web-chord-table.test.ts` for the ⌥⌘ = − 0 specs <!-- R6 -->
 - [x] T009 Wire the terminal-font handlers into the layout dispatcher in `app/frontend/src/app.tsx` <!-- R5 -->
 - [x] T010 Update `app/frontend/src/hooks/use-global-palette-actions.ts`: drop the no-shortcut comment, add `Settings: Zoom`, add app-zoom palette actions gated on `canChangeShellZoom()`; extend its test <!-- R5, R9, R11 -->
 - [x] T011 Add `SETTINGS_PLACES.zoom` in `app/frontend/src/lib/settings-address.ts` (keep `terminalFont`) with `settings-address.test.ts` coverage <!-- R9 -->
 - [x] T012 Rework `TerminalFontMenuRow` and add `AppZoomMenuRow` in `app/frontend/src/components/top-bar.tsx` (registered in the View group, cog icon in `top-bar-icons.tsx`) <!-- R7, R8 -->
-- [x] T013 Add the Zoom group (Terminal text + App zoom rows) to `AppearancePanel` in `app/frontend/src/components/settings-dialog.tsx`; support a group anchor in `text-setting-core.tsx` <!-- R9 -->
+- [x] T013 Add the Zoom group (Terminal text + App zoom rows) to `AppearancePanel` in `app/frontend/src/components/settings-dialog.tsx`; support a group anchor in `text-setting-core.tsx` <!-- R9 --> <!-- rework: useChordsText duplicates top-bar useActionChord; share one hook -->
 - [x] T014 Update `app/frontend/src/components/settings-all-panel.tsx` (shared helper, drop Overall zoom unless old app) <!-- R10 -->
 - [x] T015 Extend `buildAgentPresetChoices` in `app/frontend/src/lib/agent-presets.ts` with groups, inherit hint and side-card description; update `agent-presets.test.ts` <!-- R12, R13 -->
-- [x] T016 Rework `app/frontend/src/components/sidebar/agent-preset-chooser.tsx` (one-line grouped rows, side card, header cog, pinned footer, `,` key) and its test <!-- R12, R13, R14 -->
+- [x] T016 Rework `app/frontend/src/components/sidebar/agent-preset-chooser.tsx` (one-line grouped rows, side card, header cog, pinned footer, `,` key) and its test <!-- R12, R13, R14 --> <!-- rework: side card opens instantly on programmatic initial focus after a mouse open; instant card only for keyboard focus (R13) -->
 - [x] T017 Group, dim and rename the list in `app/frontend/src/components/settings-agent-presets.tsx` <!-- R15 -->
 - [x] T018 Update `app/frontend/src/components/settings-agent-preset-editor.tsx` (Viewing/Editing, badge, Duplicate as custom primary, notes) and `settings-agent-preset-forms.tsx` badge plumbing <!-- R16 -->
 
 ### Phase 3: Integration & Edge Cases
 
-- [x] T019 Update existing tests asserting old wording or rows (`top-bar.test.tsx`, `settings-agent-presets.test.tsx`, `settings-dialog` tests, e2e specs) and add component tests for the Terminal/App zoom rows and the Zoom group <!-- R7, R8, R9, R15, R16 -->
-- [x] T020 Run `just test-frontend`, `just test-desktop-unit`, the frontend `tsc --noEmit`, `just lint`; regenerate control-gallery baselines if Control classes changed <!-- R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R14, R15, R16 -->
+- [x] T019 Update existing tests asserting old wording or rows (`top-bar.test.tsx`, `settings-agent-presets.test.tsx`, `settings-dialog` tests, e2e specs) and add component tests for the Terminal/App zoom rows and the Zoom group <!-- R7, R8, R9, R15, R16 --> <!-- rework: desktop app-zoom e2e flaky: opens More controls before the terminal route is ready -->
+- [x] T020 Run `just test-frontend`, `just test-desktop-unit`, the frontend `tsc --noEmit`, `just lint`; regenerate control-gallery baselines if Control classes changed <!-- R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R14, R15, R16 --> <!-- rework: re-run gates after rework -->
 
 ### Phase 4: Polish — PR evidence
 
@@ -200,66 +200,70 @@ The chooser MUST offer a header cog button (`aria-label="Manage presets"`), a st
 
 ### Functional Completeness
 
-- [ ] A-001 R1: The preload `view` group exposes `change(step)` invoking `view:zoom-change`, and its doc comment names it
-- [ ] A-002 R2: `view:zoom-change` is isHostsSender-gated, validates the step, and drives `changeAppZoom`
-- [ ] A-003 R3: `canChangeShellZoom`/`changeShellZoom` feature-detect the bridge, never throw, and share one percent/bounds helper
-- [ ] A-004 R4: The three terminal-zoom bindings exist with the specified chords, labels and flags
-- [ ] A-005 R5: The chords change terminal font on window routes and boards; the palette hint shows the chord
-- [ ] A-006 R6: The web chord table and capture handle ⌥⌘ + Equal/Minus/Digit0
-- [ ] A-007 R7: The Terminal menu row is one line with chord tooltips and a `Zoom settings` cog to `appearance/zoom`
-- [ ] A-008 R8: The App zoom row is live with the bridge, read-only otherwise, with no dead buttons
-- [ ] A-009 R9: Settings › Appearance › Zoom holds Terminal text and App zoom; `terminal-font` still resolves; `Settings: Zoom` exists
-- [ ] A-010 R10: All settings › Kept elsewhere drops Overall zoom when it is editable
-- [ ] A-011 R11: App-zoom palette actions exist only when the bridge supports them
-- [ ] A-012 R12: Chooser rows are names-only, grouped, with the inherit target inline and `none` last
-- [ ] A-013 R13: The description card appears on hover/focus with `aria-describedby`
-- [ ] A-014 R14: Header cog, pinned footer and `,` all open Settings › Agents
-- [ ] A-015 R15: The presets list is grouped Built-in/Repo/Custom with dimmed read-only rows and renamed words
-- [ ] A-016 R16: The editor header reads Viewing/Editing with the new badge and `Duplicate as custom`
+- [x] A-001 R1: The preload `view` group exposes `change(step)` invoking `view:zoom-change`, and its doc comment names it
+- [x] A-002 R2: `view:zoom-change` is isHostsSender-gated, validates the step, and drives `changeAppZoom`
+- [x] A-003 R3: `canChangeShellZoom`/`changeShellZoom` feature-detect the bridge, never throw, and share one percent/bounds helper
+- [x] A-004 R4: The three terminal-zoom bindings exist with the specified chords, labels and flags
+- [x] A-005 R5: The chords change terminal font on window routes and boards; the palette hint shows the chord
+- [x] A-006 R6: The web chord table and capture handle ⌥⌘ + Equal/Minus/Digit0
+- [x] A-007 R7: The Terminal menu row is one line with chord tooltips and a `Zoom settings` cog to `appearance/zoom`
+- [x] A-008 R8: The App zoom row is live with the bridge, read-only otherwise, with no dead buttons
+- [x] A-009 R9: Settings › Appearance › Zoom holds Terminal text and App zoom; `terminal-font` still resolves; `Settings: Zoom` exists
+- [x] A-010 R10: All settings › Kept elsewhere drops Overall zoom when it is editable
+- [x] A-011 R11: App-zoom palette actions exist only when the bridge supports them
+- [x] A-012 R12: Chooser rows are names-only, grouped, with the inherit target inline and `none` last
+- [x] A-013 R13: The description card appears on hover/focus with `aria-describedby`
+- [x] A-014 R14: Header cog, pinned footer and `,` all open Settings › Agents
+- [x] A-015 R15: The presets list is grouped Built-in/Repo/Custom with dimmed read-only rows and renamed words
+- [x] A-016 R16: The editor header reads Viewing/Editing with the new badge and `Duplicate as custom`
 
 ### Behavioral Correctness
 
-- [ ] A-017 R4: No default terminal-zoom chord resolves on Win/Linux; rebinding works
-- [ ] A-018 R7: The Terminal row's stepper still clamps at TERMINAL_FONT_BOUNDS and disables at bounds
-- [ ] A-019 R15: `shipped`/`yours` no longer appear in any user-visible string
+- [x] A-017 R4: No default terminal-zoom chord resolves on Win/Linux; rebinding works
+- [x] A-018 R7: The Terminal row's stepper still clamps at TERMINAL_FONT_BOUNDS and disables at bounds
+- [x] A-019 R15: `shipped`/`yours` no longer appear in any user-visible string
 
 ### Removal Verification
 
-- [ ] A-020 R7: The `Font settings` text link and `Terminal font` label are gone from the menu
-- [ ] A-021 R10: `Overall zoom` is not listed under Kept elsewhere for a bridge-capable shell
+- [x] A-020 R7: The `Font settings` text link and `Terminal font` label are gone from the menu
+- [x] A-021 R10: `Overall zoom` is not listed under Kept elsewhere for a bridge-capable shell
 
 ### Scenario Coverage
 
-- [ ] A-022 R2: A node test covers valid steps, invalid steps and step→change mapping
-- [ ] A-023 R4: Keybinding unit tests cover match/format/refuse/keyless/conflict for the three bindings
-- [ ] A-024 R14: A chooser test presses `,` and observes the Settings open call
-- [ ] A-025 R8: Component tests cover the live, browser and old-app variants of the App zoom row
+- [x] A-022 R2: A node test covers valid steps, invalid steps and step→change mapping
+- [x] A-023 R4: Keybinding unit tests cover match/format/refuse/keyless/conflict for the three bindings
+- [x] A-024 R14: A chooser test presses `,` and observes the Settings open call
+- [x] A-025 R8: Component tests cover the live, browser and old-app variants of the App zoom row
 
 ### Edge Cases & Error Handling
 
-- [ ] A-026 R3: A rejected or non-ok `view.change` reply resolves false without throwing
-- [ ] A-027 R13: An empty description shows no card
-- [ ] A-028 R12: The `Repo` group appears only when repo-source presets exist
+- [x] A-026 R3: A rejected or non-ok `view.change` reply resolves false without throwing
+- [x] A-027 R13: An empty description shows no card
+- [x] A-028 R12: The `Repo` group appears only when repo-source presets exist
 
 ### Code Quality
 
-- [ ] A-029 Pattern consistency: New code follows naming and structural patterns of surrounding code
-- [ ] A-030 No unnecessary duplication: The percent conversion and bounds exist in one helper; existing utilities are reused
-- [ ] A-031 Type narrowing: no `as` casts for bridge payloads; guards instead
-- [ ] A-032 Named constants: no magic numbers/strings for hover delay, bounds, step words
-- [ ] A-033 Comment narration: comments state constraints only; no change IDs
-- [ ] A-034 Palette parity: every new UI action has a palette entry
-- [ ] A-035 Tests alongside: new behavior has unit/component tests; PR evidence demos recorded
+- [x] A-029 Pattern consistency: New code follows naming and structural patterns of surrounding code
+- [x] A-030 No unnecessary duplication: The percent conversion and bounds exist in one helper; existing utilities are reused — percent/bounds live once in `lib/app-zoom.ts`; the chord lookup is one shared hook (`hooks/use-action-chord.ts`) used by the top bar and Settings
+- [x] A-031 Type narrowing: no `as` casts for bridge payloads; guards instead
+- [x] A-032 Named constants: no magic numbers/strings for hover delay, bounds, step words
+- [x] A-033 Comment narration: comments state constraints only; no change IDs
+- [x] A-034 Palette parity: every new UI action has a palette entry
+- [x] A-035 Tests alongside: new behavior has unit/component tests; PR evidence demos recorded — unit/component/e2e tests added; web demo recorded before/after (desktop+mobile); shell demo `app-zoom-stepper` authored but not recorded on this box (no ffmpeg) — ship carries that evidence gap
 
 ### Security
 
-- [ ] A-036 R2: The IPC handler rejects non-host senders and any payload other than the three step strings
+- [x] A-036 R2: The IPC handler rejects non-host senders and any payload other than the three step strings — `isHostsSender` gate + `parseZoomStep` (node-tested); desktop e2e checks the `bogus` refusal
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `app/frontend/src/hooks/use-global-palette-actions.ts:274` (`settings-terminal-font`, `Settings: Terminal font`) — now lands one row below where `Settings: Zoom` lands, in the same group; kept so existing links keep working, so drop it once nothing links to `appearance/terminal-font`
 
 ## Assumptions
 

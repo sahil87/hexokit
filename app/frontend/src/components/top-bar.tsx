@@ -61,6 +61,7 @@ import { GuiToolbarMobileOverflow } from "@/components/gui-toolbar";
 import { deriveCrumbsCollapsed } from "@/lib/crumb-collapse";
 import { useKeybindings } from "@/hooks/use-keybindings";
 import { useAppZoom } from "@/hooks/use-app-zoom";
+import { useActionChord } from "@/hooks/use-action-chord";
 import { useOccludes } from "@/hooks/use-occludes";
 import { formatCombo } from "@/lib/keybindings";
 import type { Layout, SurfaceKind, TemplateName } from "@/lib/surface-layout";
@@ -3347,18 +3348,6 @@ function RefreshMenuRow() {
       </button>
     </Tip>
   );
-}
-
-/** Host-effective chord for a registry-bound action (the sidebar footer's
- *  derivation, 260801-mqim): reflects per-platform tiers and user overrides;
- *  undefined when the binding is unbound/disabled so no dead chord is
- *  advertised (a tip/row advertising a dead chord would lie). */
-function useActionChord(actionId: string): string | undefined {
-  const { byAction, host } = useKeybindings();
-  const binding = byAction.get(actionId);
-  return binding?.enabled
-    ? formatCombo({ code: binding.code, tier: binding.tier }, host.platform)
-    : undefined;
 }
 
 /** Settings gear (260812-d1at) — the sidebar footer's gear relocated to the
