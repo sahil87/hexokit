@@ -132,6 +132,7 @@ export function PresetsSection({
 }) {
   const [writtenPreset, setWrittenPreset] = useState<GigPresetDefinition>();
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
+  const [headerWrites, setHeaderWrites] = useState<readonly { source: string }[]>([]);
   const sectionRef = useRef<HTMLElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
 
@@ -202,6 +203,15 @@ export function PresetsSection({
     const { preset } = await runOp(op);
     if (arrivalRef.current === arrival) choose(name, preset);
   };
+  const runHeaderWrite = async (op: () => Promise<GigPresetWrite>, source: string, name: string) => {
+    const write = { source };
+    setHeaderWrites((current) => [...current, write]);
+    try {
+      await runAndChoose(op, name);
+    } finally {
+      setHeaderWrites((current) => current.filter((pending) => pending !== write));
+    }
+  };
   // An inline action belongs to the preset it acts on: from any other place
   // (e.g. the New form at agents/presets/new) it first moves to that preset's
   // address, so only its form shows and a reload lands on the preset, never on
@@ -270,6 +280,7 @@ export function PresetsSection({
               initialDefinition={initialDefinition}
               usedBy={usedBy}
               write={(name, body) => runOp(() => putGigPreset(name, body))}
+              headerWriting={headerWrites.some(({ source }) => source === current.name)}
               onRename={() => startAction("rename", current.name)}
               onDuplicate={() => startAction("duplicate", current.name)}
               onDelete={() => startAction("delete", current.name)}
@@ -295,7 +306,7 @@ export function PresetsSection({
                         const op = rename
                           ? () => renameGigPreset(action.name, name)
                           : () => duplicateGigPreset(action.name, name, description);
-                        return runAndChoose(op, name);
+                        return runHeaderWrite(op, action.name, name);
                       }}
                       onCancel={() => {
                         restoreTriggerFocus();

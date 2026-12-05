@@ -18,6 +18,7 @@ import {
   CLAUDE_ROW,
   DEFINITIONS,
   GIG_MODELS,
+  GIG_ROLES,
   LEGACY_PRESET_ROW,
   NIGHT_SHIFT_ROW,
   SAVED_KIMI_MODEL,
@@ -647,6 +648,18 @@ describe("unknown saved roles", () => {
     await screen.findByTestId("unknown-role-row-quick");
   }
 
+  function chooseRemove(select: HTMLSelectElement) {
+    const remove = within(select).getByRole<HTMLOptionElement>("option", { name: "Remove" });
+    fireEvent.change(select, { target: { value: remove.value } });
+  }
+
+  async function refreshRoster(roles: typeof GIG_ROLES) {
+    vi.mocked(putGigPreset).mockRejectedValueOnce(new Error("gig refused the edit"));
+    vi.mocked(getGigPresets).mockResolvedValueOnce(gigDoc({ presets: [CLAUDE_ROW, LEGACY_PRESET_ROW], roles }));
+    fireEvent.change(control("fast CLI"), { target: { value: "claude" } });
+    await within(editor()).findByRole("alert");
+  }
+
   it("shows saved values below known roles before any write", async () => {
     await openLegacyPreset();
     const row = within(unknownRow());
@@ -668,15 +681,16 @@ describe("unknown saved roles", () => {
     expect(within(unknownRow()).queryByRole("combobox")).not.toBeInTheDocument();
     expect(screen.getByTestId("unknown-roles-note")).toHaveTextContent("their settings are ignored.");
     expect(screen.getByTestId("unknown-roles-note")).not.toHaveTextContent("Choose");
+    expect(screen.getByTestId("preset-editor-note")).toHaveTextContent(
+      "Repo presets are read-only. gig refuses to duplicate this preset while it contains unknown roles.",
+    );
     expect(within(editor()).queryByRole("button", { name: "Apply" })).not.toBeInTheDocument();
     expect(within(editor()).getByRole("button", { name: "Duplicate" })).toBeEnabled();
   });
 
   it("removes the stale key in one put and focuses the last known CLI", async () => {
     await openLegacyPreset();
-    const select = choice();
-    const remove = within(select).getByRole<HTMLOptionElement>("option", { name: "Remove" });
-    fireEvent.change(select, { target: { value: remove.value } });
+    chooseRemove(choice());
     expect(putGigPreset).not.toHaveBeenCalled();
     fireEvent.click(apply());
     await waitFor(() => expect(screen.queryByTestId("unknown-role-row-quick")).not.toBeInTheDocument());
@@ -707,14 +721,72 @@ describe("unknown saved roles", () => {
     expect(apply()).toBeDisabled();
     const other = control("What to do with retired");
     expect(within(other).getByRole("option", { name: /Move to fast/ })).toBeDisabled();
-    const remove = within(other).getByRole<HTMLOptionElement>("option", { name: "Remove" });
-    fireEvent.change(other, { target: { value: remove.value } });
+    chooseRemove(other);
     expect(apply()).toBeEnabled();
     fireEvent.click(apply());
     await waitFor(() => expect(screen.queryAllByTestId(/^unknown-role-row-/)).toHaveLength(0));
     expect(putGigPreset).toHaveBeenCalledExactlyOnceWith(name, {
       description: definition.description, extends: definition.extends, roles: { ...known, fast: quick },
     });
+  });
+
+  it("keeps the saved values of a re-registered role with a staged removal", async () => {
+    await openLegacyPreset({ ...definition, roles: { ...definition.roles, retired: { cli: "claude" } } });
+    chooseRemove(choice());
+    await refreshRoster([...GIG_ROLES, { name: "quick", source: "registered", by: ["test"], about: "" }]);
+
+    expect(screen.queryByTestId("unknown-role-row-quick")).not.toBeInTheDocument();
+    expect(control("quick CLI")).toHaveValue("kimi");
+    expect(control("quick model")).toHaveValue(SAVED_KIMI_MODEL);
+    chooseRemove(control("What to do with retired"));
+    fireEvent.click(apply());
+    await waitFor(() => expect(screen.queryByTestId("unknown-role-row-retired")).not.toBeInTheDocument());
+    expect(putGigPreset).toHaveBeenCalledTimes(2);
+    expect(putGigPreset).toHaveBeenLastCalledWith(name, {
+      description: definition.description, extends: definition.extends, roles: definition.roles,
+    });
+  });
+
+  it("requires a new choice when a staged move's target leaves the roster", async () => {
+    await openLegacyPreset();
+    fireEvent.change(choice(), { target: { value: "triage" } });
+    expect(apply()).toBeEnabled();
+    await refreshRoster(GIG_ROLES.filter(({ name }) => name !== "triage"));
+
+    expect(choice()).toHaveValue("");
+    expect(apply()).toBeDisabled();
+    fireEvent.click(apply());
+    expect(putGigPreset).toHaveBeenCalledTimes(1);
+    await refreshRoster(GIG_ROLES);
+    expect(within(choice()).getByRole("option", { name: "Move to triage" })).toBeInTheDocument();
+    expect(choice()).toHaveValue("");
+    expect(apply()).toBeDisabled();
+  });
+
+  it.each(["Rename", "Duplicate"])("locks preset edits during a pending %s and keeps the staged choice if it fails", async (action) => {
+    const mutate = action === "Rename" ? vi.mocked(renameGigPreset) : vi.mocked(duplicateGigPreset);
+    let refuse = () => {};
+    mutate.mockReturnValue(new Promise((_, reject) => {
+      refuse = () => reject(new Error("gig refused the header write"));
+    }));
+    await openLegacyPreset();
+    fireEvent.change(choice(), { target: { value: "fast" } });
+    fireEvent.click(within(editor()).getByRole("button", { name: action }));
+    fireEvent.change(nameInput(), { target: { value: `${name}-edited` } });
+    fireEvent.keyDown(nameInput(), { key: "Enter" });
+    await waitFor(() => expect(mutate).toHaveBeenCalledOnce());
+
+    expect(choice()).toBeDisabled();
+    expect(apply()).toBeDisabled();
+    expect(control("fast CLI")).toBeDisabled();
+    fireEvent.click(apply());
+    expect(putGigPreset).not.toHaveBeenCalled();
+
+    await act(async () => refuse());
+    expect(within(nameForm()).getByRole("alert")).toHaveTextContent("gig refused the header write");
+    expect(choice()).toBeEnabled();
+    expect(choice()).toHaveValue("fast");
+    expect(apply()).toBeEnabled();
   });
 
   it.each(["roles.quick", "roles.quick.cli", "roles.quick.model", "roles.quick.effort"])(

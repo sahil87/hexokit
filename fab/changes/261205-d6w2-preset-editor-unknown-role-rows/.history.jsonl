@@ -9,3 +9,14 @@
 {"cmd":"fab-continue","event":"command","ts":"2026-12-05T11:45:12Z"}
 {"action":"end","cli":"codex","duration_s":2740,"effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-sol","run":"17a30e53","rung":"pane","stage":"apply","state":"done","ts":"2026-12-05T12:30:19Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-05T12:32:09Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-astra","run":"f38532bb","rung":"pane","stage":"review","ts":"2026-12-05T12:33:40Z"}
+{"action":"end","cli":"codex","duration_s":683,"effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-astra","run":"f38532bb","rung":"pane","stage":"review","state":"done","ts":"2026-12-05T12:45:03Z"}
+{"event":"review","result":"failed","ts":"2026-12-05T12:45:25Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-05T12:45:25Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"continuation","model":"gpt-6.2-sol","run":"9fa6f4d6","rung":"pane","stage":"apply","ts":"2026-12-05T12:45:47Z"}
+{"action":"end","cli":"codex","duration_s":387,"effort":"xhigh","event":"dispatch","kind":"continuation","model":"gpt-6.2-sol","run":"9fa6f4d6","rung":"pane","stage":"apply","state":"done","ts":"2026-12-05T12:52:14Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-05T12:52:39Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"continuation","model":"gpt-6.2-astra","run":"2b8f2fae","rung":"pane","stage":"review","ts":"2026-12-05T12:52:41Z"}
+{"action":"end","cli":"codex","duration_s":67,"effort":"xhigh","event":"dispatch","kind":"continuation","model":"gpt-6.2-astra","run":"2b8f2fae","rung":"pane","stage":"review","state":"done","ts":"2026-12-05T12:53:48Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-05T12:53:58Z"}
+{"event":"review","result":"passed","ts":"2026-12-05T12:53:58Z"}

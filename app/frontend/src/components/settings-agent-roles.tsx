@@ -574,7 +574,17 @@ export function RoleTable({
   const [repairFocus, setRepairFocus] = useState<{ role: string | undefined }>();
   const cliRef = useRef<HTMLSelectElement>(null);
   const titleRef = useRef<HTMLParagraphElement>(null);
-  const canApply = !disabled && unknownRows.length > 0 && unknownRows.every(({ role }) => choices.has(role));
+  const knownRoles = new Set(rows.map(({ role }) => role));
+  const activeChoices = new Map<string, UnknownRoleResolution>();
+  for (const { role } of unknownRows) {
+    const choice = choices.get(role);
+    if (choice && (choice.action === ROLE_RESOLUTION.REMOVE || knownRoles.has(choice.to))) {
+      activeChoices.set(role, choice);
+    }
+  }
+  // A roster refresh invalidates choices whose source or target has changed.
+  if (activeChoices.size !== choices.size) setChoices(activeChoices);
+  const canApply = !disabled && unknownRows.length > 0 && activeChoices.size === unknownRows.length;
 
   const choose = (role: string, resolution: UnknownRoleResolution | undefined) => {
     setChoices((current) => {
@@ -588,17 +598,15 @@ export function RoleTable({
   useLayoutEffect(() => {
     if (disabled || unknownRows.length > 0 || !repairFocus) return;
     setRepairFocus(undefined);
-    setChoices(new Map());
     (cliRef.current ?? titleRef.current)?.focus();
   }, [disabled, repairFocus, unknownRows.length]);
 
   const apply = async () => {
     if (!canApply) return;
-    const firstMove = unknownRows.map(({ role }) => choices.get(role))
-      .find((choice) => choice?.action === ROLE_RESOLUTION.MOVE);
+    const firstMove = [...activeChoices.values()].find((choice) => choice.action === ROLE_RESOLUTION.MOVE);
     setRepairFocus({ role: firstMove?.to ?? rows.at(-1)?.role });
     try {
-      await write(withUnknownRolesResolved(body, choices), REPAIR_FIELD);
+      await write(withUnknownRolesResolved(body, activeChoices), REPAIR_FIELD);
     } catch {
       setRepairFocus(undefined);
     }
@@ -628,7 +636,7 @@ export function RoleTable({
             ))}
             {unknownRows.map((row) => (
               <UnknownRoleRowView key={row.role} row={row} errorAt={errorAt}>
-                {!readOnly && <UnknownRoleChoice role={row.role} targets={rows} choices={choices} disabled={disabled} onChoose={choose} />}
+                {!readOnly && <UnknownRoleChoice role={row.role} targets={rows} choices={activeChoices} disabled={disabled} onChoose={choose} />}
               </UnknownRoleRowView>
             ))}
             {unknownRows.length > 0 && (
