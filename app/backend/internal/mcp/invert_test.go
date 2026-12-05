@@ -20,6 +20,8 @@ func parsedInvocation(t *testing.T, stdin string, args ...string) Invocation {
 	cmd.Flags().IntP("count", "n", 0, "")
 	cmd.Flags().StringP("server", "L", "", "")
 	cmd.Flags().String("name", "", "")
+	cmd.Flags().String("tab", "", "")
+	cmd.Flags().Lookup("tab").NoOptDefVal = "auto"
 	cmd.Flags().StringArray("items", nil, "")
 	cmd.Flags().StringArray("key", nil, "")
 	cmd.Flags().Bool("json", false, "")
@@ -110,6 +112,29 @@ func TestInvertFormat(t *testing.T) {
 	checkInverse(t, row, parsedInvocation(t, "", "@3/web/2"), map[string]any{"window": "@3", "slot": float64(2)}, "")
 	checkInverse(t, row, parsedInvocation(t, "", "@3/wrong/2"), nil, "does not match")
 	checkInverse(t, row, parsedInvocation(t, "", "@3/web/no"), nil, "slot")
+}
+
+func TestInvertTabWebMove(t *testing.T) {
+	row := Row{Tool: "tab_web", Args: []Arg{
+		{Name: "action", Positional: 1, Type: ArgString},
+		{Name: "window", Type: ArgString},
+		{Name: "slot", Type: ArgInteger},
+		{Positional: 2, Format: "{window}[/web/{slot}]"},
+		{Name: "target", Positional: 3, Type: ArgString},
+		{Name: "to", Positional: 4, Type: ArgInteger},
+	}}
+	checkInverse(t, row, parsedInvocation(t, "", "mv", "@3/web/2", "1"),
+		map[string]any{"action": "mv", "window": "@3", "slot": float64(2), "to": float64(1)}, "")
+	checkInverse(t, row, parsedInvocation(t, "", "mv", "@3/web/2", "nope"), nil, `argument "to" must be an integer`)
+	checkInverse(t, row, parsedInvocation(t, "", "add", "@3", "https://example.test"),
+		map[string]any{"action": "add", "window": "@3", "target": "https://example.test"}, "")
+}
+
+func TestInvertRefusesFlagWithOptionalValue(t *testing.T) {
+	row := Row{Tool: "verb", Args: []Arg{{Name: "tab", Flag: "--tab", Type: ArgString}}}
+	for _, flag := range []string{"--tab", "--tab=@3"} {
+		checkInverse(t, row, parsedInvocation(t, "", flag), nil, "the tool cannot carry --tab")
+	}
 }
 
 func TestInvocationRows(t *testing.T) {
@@ -208,5 +233,22 @@ func TestInvocationServerAndCallOnly(t *testing.T) {
 	}
 	if len(CallOnlyTools) != 2 || CallOnlyTools["gui_shot"] == "" || CallOnlyTools["riff"] == "" {
 		t.Errorf("call-only tools = %v", CallOnlyTools)
+	}
+}
+
+func TestInvocationChecksServerBeforeReadingStdin(t *testing.T) {
+	row := Row{Tool: "send", Stdin: "message", Args: []Arg{
+		{Name: "server", Flag: "-L", Type: ArgString},
+		{Name: "target", Positional: 1, Type: ArgString},
+		{Name: "message", Type: ArgString},
+		{Literal: "-"},
+		{Literal: "--json"},
+	}}
+	inv := parsedInvocation(t, "", "%3", "-", "--json")
+	reader := &countedInvocationReader{text: strings.NewReader("hello")}
+	inv.Stdin = reader
+	_, _, err := SelectInvocation([]Row{row}, inv)
+	if !errors.Is(err, ErrInvocationServerRequired) || reader.reads != 0 {
+		t.Fatalf("selection = %v after %d stdin reads, want missing server without reading", err, reader.reads)
 	}
 }

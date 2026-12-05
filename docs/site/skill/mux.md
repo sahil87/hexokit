@@ -146,5 +146,5 @@ Discover servers with `rk mux inventory --json --host build-1`, then list panes 
 - `send --await` on an UNINSTRUMENTED pane (no `@rk_pane_agent_state`): the message still delivers and `delivered %N` prints; the wait then applies its own rule — if the pane still has no state, the command errors "nothing observable to wait on" (exit 1). The delivery is never rolled back or hidden by a failed wait.
 - `await --notify` fires on EVERY report — including `running` (timeout) and `gone` (pane died), not just a reached state. That is deliberate: you asked to be woken when the wait ends, however it ends.
 - `await --any`: `gone %N` names the dead pane and exits 1 (armed panes get immediate death detection; re-arm minus the dead pane); a fired signal in the same sweep beats a death; an uninstrumented member fails the whole arm on the first sweep, exit 1; all targets share one `-L` server, and two targets resolving to the same pane are exit 2.
-- The verbs talk to tmux directly from your context — no daemon dependency, so they work while `rk serve` is down.
-- Waits are bounded by `--timeout` (default 300s, 0 = indefinite), never by an internal command budget — individual tmux reads carry their own short timeouts, the loop itself does not.
+- Local mux verbs talk directly to tmux and work while `rk serve` is down. Remote calls through `--host` need the remote daemon.
+- Local waits default to 300 seconds and accept `--timeout 0` for an indefinite wait. Over `--host`, `await` defaults to 40 seconds and accepts 1–40 seconds.

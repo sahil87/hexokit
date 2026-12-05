@@ -49,13 +49,18 @@ func runMCPCmd(t *testing.T, stdin string, args ...string) (string, string, erro
 		resetFlagChanged(mcpCallCmd, "input", "help")
 	}
 	reset()
+	t.Cleanup(reset)
+	return captureRootCmd(t, stdin, append([]string{"mcp"}, args...)...)
+}
+
+func captureRootCmd(t *testing.T, stdin string, args ...string) (string, string, error) {
+	t.Helper()
 	var stdout, stderr strings.Builder
 	rootCmd.SetIn(strings.NewReader(stdin))
 	rootCmd.SetOut(&stdout)
 	rootCmd.SetErr(&stderr)
-	rootCmd.SetArgs(append([]string{"mcp"}, args...))
+	rootCmd.SetArgs(args)
 	t.Cleanup(func() {
-		reset()
 		rootCmd.SetIn(nil)
 		rootCmd.SetOut(nil)
 		rootCmd.SetErr(nil)

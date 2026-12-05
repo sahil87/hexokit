@@ -32,6 +32,9 @@ type Outcome struct {
 // cmd.Run returns even if the child wedges after the kill signal.
 const waitDelay = 2 * time.Second
 
+// ToolChildEnv marks an executor child so parsed CLI flags cannot redirect a tool call.
+const ToolChildEnv = "RK_MCP_TOOL_CHILD"
+
 // Run executes Exe with argv under a fresh timeout context. Every argv element
 // is a separate slice entry — no joining, no quoting, no shell (Constitution
 // I). stdin is plumbed only when non-empty. The child inherits the server's
@@ -45,7 +48,7 @@ func (e Executor) Run(ctx context.Context, argv []string, stdin string, timeout 
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
 	}
-	cmd.Env = withoutTmuxEnv(os.Environ())
+	cmd.Env = append(withoutTmuxEnv(os.Environ()), ToolChildEnv+"=1")
 	cmd.WaitDelay = waitDelay
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

@@ -278,6 +278,17 @@ func TestExecutorStripsTmuxEnv(t *testing.T) {
 	}
 }
 
+func TestExecutorMarksToolChild(t *testing.T) {
+	t.Setenv(ToolChildEnv, "parent")
+	dir := t.TempDir()
+	testutil.WriteStub(t, dir, "rk-stub", "#!/bin/sh\nprintenv "+ToolChildEnv+"\n")
+	exe := Executor{Exe: dir + "/rk-stub"}
+	out := exe.Run(t.Context(), nil, "", 5*time.Second)
+	if out.ExitCode != 0 || string(out.Stdout) != "1\n" {
+		t.Fatalf("child marker: stdout = %q, stderr = %q, exit = %d", out.Stdout, out.Stderr, out.ExitCode)
+	}
+}
+
 // TestExecutorFailureExit: a stub exiting 3 with a stderr diagnostic surfaces
 // both, separately.
 func TestExecutorFailureExit(t *testing.T) {

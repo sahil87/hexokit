@@ -7,15 +7,15 @@ issues: []
 progress:
     intake: done
     apply: done
-    review: active
-    hydrate: pending
+    review: done
+    hydrate: active
     ship: pending
     review-pr: pending
 plan:
     generated: true
-    task_count: 16
-    acceptance_count: 33
-    acceptance_completed: 0
+    task_count: 17
+    acceptance_count: 39
+    acceptance_completed: 39
 confidence:
     certain: 6
     confident: 11
@@ -30,25 +30,26 @@ confidence:
         disambiguation: 74.1
 stage_metrics:
     intake: {started_at: "2026-12-05T21:18:19Z", driver: fab-new, iterations: 1, completed_at: "2026-12-05T21:23:06Z", first_started_at: "2026-12-05T21:18:19Z", active_s: 230}
-    apply: {started_at: "2026-12-05T21:23:06Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T21:49:25Z", first_started_at: "2026-12-05T21:23:06Z", active_s: 1579}
-    review: {started_at: "2026-12-05T21:49:25Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-05T21:49:25Z"}
+    apply: {started_at: "2026-12-05T22:05:27Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-05T22:15:51Z", first_started_at: "2026-12-05T21:23:06Z", active_s: 2203}
+    review: {started_at: "2026-12-05T22:15:51Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-05T22:31:35Z", first_started_at: "2026-12-05T21:49:25Z", active_s: 1906}
+    hydrate: {started_at: "2026-12-05T22:31:35Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-05T22:31:35Z"}
 prs: []
 base_branch: 261205-f90x-rk-mcp-client
 change_type_source: explicit
 true_impact:
-    added: 0
-    deleted: 0
-    net: 0
+    added: 1998
+    deleted: 40
+    net: 1958
     excluding:
-        added: 0
-        deleted: 0
-        net: 0
+        added: 1280
+        deleted: 31
+        net: 1249
     tests:
-        added: 0
-        deleted: 0
-        net: 0
-    computed_at: "2026-12-05T21:49:25Z"
+        added: 674
+        deleted: 16
+        net: 658
+    computed_at: "2026-12-05T22:15:51Z"
     computed_at_stage: apply
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-05T21:49:25Z
+last_updated: 2026-12-05T22:31:35Z
