@@ -634,35 +634,27 @@ fourteenth surface measured against the same checks
   never bare `tmux kill-server`. `docs/site/skill.md` carries the quickref
   one-liner; both stay within the 150-line budget.
 
-The `rk code` group (`exec`/`hosts`/`commands` — see
-[cli](/run-kit/architecture/cli.md) § CLI Subcommands, `code` row; full
-contract in [code-bridge](/run-kit/code-bridge.md)) is the fifteenth surface
-measured against the same checks (260826-83jz-code-bridge-extension):
+The `rk code` group exposes `exec`, `editors` and `commands`. See the [CLI table](/run-kit/architecture/cli.md) and the [code bridge contract](/run-kit/code-bridge.md).
 
-- **help-dump: the three children register unconditionally.** The parent and
-  all three children register on `rootCmd` with `Long:` blocks (no platform
-  gating, nothing hidden), so the dumped contract is platform-stable with no
-  help-dump code change; `TestCaptureNodeRealTreeSelfExcludesAndDepth` pins
-  the `code` subtree at exactly `exec`/`hosts`/`commands`.
-- **Principle 9: result JSON is data, notes are chatter.** Every verb routes
-  through `newSink(cmd)`: the result JSON (exec), the aligned host rows
-  (`hosts`), and the sorted command ids (`commands`) are `Dataf` on stdout and
-  survive `--quiet`; the `using host …` fallback note, prune notices, and the
-  version-skew warning are `Notef` on stderr; `error: <kind>: <message>` lines
-  are ungated stderr writes so they always survive.
-- **Exit-code convention (P4)** — usage errors 2, operational failures 1: the
-  children re-wrap their own `Args` validators with `usageArgs` in `init()`
-  (root's wrap loop covers only direct children — the `code_server.go`
-  idiom), so a missing command id, `--host` with `--folder`, or a stray arg is
-  usage-class; a bridge-reported failure (`unknown-command`/`threw`/`timeout`/
-  `bad-request`), a dial failure, and no-host/ambiguous resolution are
-  operational (1).
-- **The `skill` standard covers the `code` topic page + a core-bundle row** —
-  `rk skill code` serves `docs/site/skill/code.md` (91 lines, within the
-  150-line budget) via the per-topic embed + drift guard
-  (`TestSkillCodeEmbedMatchesCanonical`), and the core bundle carries the
-  topic-index line plus one capability row; the README command table carries
-  the `run-kit code` row.
+- **Help-dump**. The parent and three visible children register unconditionally
+  with `Long` help blocks. `TestCaptureNodeRealTreeSelfExcludesAndDepth` pins the
+  `code` subtree at exactly `exec`, `editors` and `commands`. The deprecated
+  `hosts` alias is a separate hidden command.
+- **Output (Principle 9)**. `newSink(cmd)` sends result JSON (`exec`), aligned
+  editor rows (`editors`) and sorted command IDs (`commands`) to stdout even
+  with `--quiet`. The `using editor …` fallback note, prune notices and
+  version-skew warning are quietable stderr output. Error lines always reach
+  stderr. The hidden alias puts its deprecation notice on stderr so stdout
+  carries only the listing.
+- **Exit codes (Principle 4)**. A missing command ID, `--editor` with `--folder`,
+  or a stray argument exits 2. Nested children wrap their `Args` validators
+  with `usageArgs` in `init()`. Bridge errors, dial failures and editor
+  resolution failures exit 1.
+- **Skill bundle**. `rk skill code` serves the embedded copy of
+  `docs/site/skill/code.md`. `TestSkillTopicsMatchCanonical` checks byte identity,
+  `TestSkillTopicsWithinLineBudget` enforces 150 lines and
+  `TestSkillTopicCommandsResolve` checks its example invocations. The core
+  bundle carries the topic-index entry and the code capability row.
 
 The `rk mux adopt` provenance verb (operator tier — converts an external server
 to rk-managed, the bulk-migration path for pre-feature rk-born servers; full
@@ -1213,7 +1205,7 @@ PASS — no principle gaps remain open. The conformance mechanisms:
   apply to the document inside `result`. Seventeen verbs emit it (`mux
   sessions`/`panes`/`capture`/`process`, `status`, `cron list`, `gui
   status`/`windows`, `tab show`/`web ls`/`new`, `code exec` (single and
-  `--all`), `code hosts`, `doctor`, `daemon status`, `mux snapshot list`,
+  `--all`), `code editors`, `doctor`, `daemon status`, `mux snapshot list`,
   `gui shot`); the convention is owned by `outputSink.Envelope`
   (`cmd/rk/output.go`) plus the central failure writer (`cmd/rk/root.go`), and
   there is no unwrapped `--json` form. The one boundary: pre-`RunE` usage
