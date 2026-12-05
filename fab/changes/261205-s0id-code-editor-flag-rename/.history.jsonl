@@ -1,0 +1,4 @@
+{"action":"enter","driver":"fab-draft","event":"stage-transition","stage":"intake","ts":"2026-12-05T18:05:48Z"}
+{"args":"Rename the rk code --host flag to --editor (rk code exec, rk code commands) to free --host for the Conductor groundwork G4 root flag; rename rk code hosts to rk code editors and the code_exec MCP input host to editor","cmd":"fab-draft","event":"command","ts":"2026-12-05T18:05:48Z"}
+{"delta":"+3.1","event":"confidence","score":3.1,"trigger":"calc-score","ts":"2026-12-05T18:10:30Z"}
+{"delta":"+0.0","event":"confidence","score":3.1,"trigger":"calc-score","ts":"2026-12-05T18:11:06Z"}
