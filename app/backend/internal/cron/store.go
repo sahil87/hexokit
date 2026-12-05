@@ -229,10 +229,11 @@ func (tx *entryTransaction) add(e Entry) (Entry, error) {
 
 // Remove deletes the entry with the given id. Returns false when absent.
 func Remove(dir, slug, id string) (bool, error) {
-	return remove(dir, slug, id, entryLockWait)
+	return remove(dir, slug, id, entryLockWait, nil)
 }
 
-func remove(dir, slug, id string, wait time.Duration) (bool, error) {
+// canRemove, when supplied, runs against the stored entry under the lock.
+func remove(dir, slug, id string, wait time.Duration, canRemove func(Entry) bool) (bool, error) {
 	tx, err := openEntries(dir, slug, wait)
 	if err != nil {
 		return false, err
@@ -242,7 +243,7 @@ func remove(dir, slug, id string, wait time.Duration) (bool, error) {
 	kept := entries[:0:0]
 	found := false
 	for _, e := range entries {
-		if e.ID == id {
+		if e.ID == id && (canRemove == nil || canRemove(e)) {
 			found = true
 			continue
 		}

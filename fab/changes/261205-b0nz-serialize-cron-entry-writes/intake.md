@@ -131,7 +131,7 @@ out wait. The surfaces handle that badly:
 
 | Surface | Code on main | A lock timeout would surface as |
 |---|---|---|
-| `POST /api/cron` (`handleCronCreate`, `api/cron.go`) | every `cron.Add` error ⇒ 400 | 400 |
+| `POST /api/cron/create` (`handleCronCreate`, `api/cron.go`) | every `cron.Add` error ⇒ 400 | 400 |
 | `POST /api/cron/delete` (`handleCronDelete`) | `cron.Remove` error ⇒ 500 | 500 |
 | `POST /api/cron/mute` (`handleCronMute`) | `SetMuted`/`SetMuteLease` error ⇒ 500 | 500 |
 | `POST /api/cron/pin` (`handleCronPin`) | `SetPinned` error ⇒ 500 | 500 |
@@ -153,7 +153,7 @@ var ErrEntriesBusy = errors.New("cron entries busy — retry")
   `errors.Is(err, cron.ErrEntriesBusy)`. Prefer one small shared helper in `api/cron.go` over five
   copies of the check. All other statuses stay as they are (create's 400 for validation, 404 for an
   unknown id, `ErrEditContention` ⇒ 409).
-- CLI: `rk cron add`, `rm`, `mute`, `unmute`, `pin`, `unpin` and `edit` return store errors as plain
+- CLI: `rk cron add`, `rm`, `mute` (including `--for` and `--off`), `pin` (including `--off`) and `edit` return store errors as plain
   errors, which already exit 1 (usage errors exit 2 through `usageError`). Confirm that for each verb
   and add a test for at least one; no CLI code change is expected.
 - The 2 s wait is a bare `2*time.Second` in the lifted `openEntries`. Name it (for example
@@ -258,7 +258,7 @@ L3 PR, **one new PR from main**:
 - **Backend, changed**: `app/backend/internal/cron/{store.go,seed.go,edit.go,tick.go,store_test.go}`
   plus tests for the sentinel and the tick skip; `app/backend/internal/operator/store.go`;
   `app/backend/api/cron.go` and its test; possibly a CLI test under `app/backend/cmd/rk/`.
-- **API contract**: `POST /api/cron`, `/api/cron/delete`, `/api/cron/mute`, `/api/cron/pin` and
+- **API contract**: `POST /api/cron/create`, `/api/cron/delete`, `/api/cron/mute`, `/api/cron/pin` and
   `/api/cron/edit` can now answer **409** with `cron entries busy — retry`. No route, verb or body
   changes (Constitution IX holds: all POST).
 - **CLI contract**: the cron mutation verbs can exit 1 with `cron entries busy — retry` after a 2 s

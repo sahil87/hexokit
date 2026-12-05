@@ -129,6 +129,29 @@ func TestTickOrphanGCRetriesBusyEntries(t *testing.T) {
 	}
 }
 
+func TestTickOrphanGCPreservesEntryPinnedDuringTick(t *testing.T) {
+	dir := t.TempDir()
+	now := backoffBase
+	old := now.Add(-OrphanTTL - time.Hour).Unix()
+	fk := gcRig(t, dir, gcEntryYAML("kind: session, session: dead", "    if_absent: notify", old))
+
+	res := tickOnceN(t, dir, now, fk, &fakeDeliverer{}, func(context.Context, string, string, string) error {
+		if ok, err := SetPinned(dir, "live1", "a3f9", true); err != nil || !ok {
+			t.Fatalf("pin during tick = %v, %v", ok, err)
+		}
+		return nil
+	})
+	if got := mustOnlyEntry(t, filepath.Join(dir, "live1.yaml")); got.ID != "a3f9" || !got.Pinned {
+		t.Fatalf("stored entry = %+v, want a3f9 pinned", got)
+	}
+	if hasOutcome(ReadLog(filepath.Join(dir, "live1.log")), "expired-orphan") {
+		t.Error("tick logged expiry for a pinned entry")
+	}
+	if slices.Contains(diagReasons(res.Diags), "orphan-expire-failed") {
+		t.Errorf("tick reported an orphan expiry failure: %+v", res.Diags)
+	}
+}
+
 // TestTickOrphanGCExpiryShape: the expiry removes the entry via the Remove
 // path and appends exactly one expired-orphan line naming the entry — the
 // audit trail, never silent.
