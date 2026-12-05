@@ -58,5 +58,5 @@ Keep Ashish as the commit author.
 |---|---|
 | L1 | Branch from main, take the files above, apply fixes 1–4 |
 | L2 | `just lint`, `just test-backend`, and `just test-backend-race` for the new concurrency test |
-| L3 | PR: `fix: serialize cron entry-file writes`. `No recording: internal backend locking, no UI behavior` |
+| L3 | PR: `fix: serialize cron entry-file writes`. Include Before/After CLI transcripts via `just demo <name> --before` with a command list in `app/backend/tests/demo/` for the lock-timeout exit and error. |
 | L4 | After merge, ask Ashish to rebase #1260 so the lock hunks drop out of it |

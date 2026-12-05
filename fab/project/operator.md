@@ -13,22 +13,23 @@ For operators coordinating lane agents in this repo; `/fab-operator` loads it at
 - Never touch the live daemon or the user's tmux server: no `rk serve`, no `rk serve --restart`, no `RK_PORT`.
 - e2e runs are throttled across worktrees. "e2e throttle: all slots busy" is a wait, not a hang — don't kill it.
 
-### L2. Evidence — which recording?
+### L2. PR evidence
 
 *Source: Constitution § PR Evidence, `context.md` § Testing (`just demo`).*
 
-| The diff…                                                                 | Record                                                                                   |
+| The diff…                                                                 | Evidence                                                                                   |
 |---------------------------------------------------------------------------|------------------------------------------------------------------------------------------|
 | changes anything visible in the web UI                                    | `just demo <name> --before` (desktop + mobile), spec in `app/frontend/tests/demo/`       |
 | touches `app/desktop/src/` or a shell-only SPA path (`runkitShell`, native web tile, popout) | the same command with a spec in `app/desktop/tests/demo/` (shell lane)  |
 | behaves differently in the browser and the shell                          | both specs under one `<name>` — one command records both lanes                           |
 | changes shared agent delivery                                             | every supported agent (see `agent-injection-matrix.demo.ts`)                             |
-| has nothing observable in the UI or shell                                 | nothing — write `No recording: <reason>` and how you validated instead                   |
+| changes what an `rk` or `hexokit` command prints or how it exits             | `just demo <name> --before` with a command list in `app/backend/tests/demo/` (text transcript) |
+| has no observable effect                                                   | Write `No evidence: <reason>` and describe how you validated the change.                 |
 
-- Reuse an existing demo spec when one covers the workflow; otherwise add one.
+- Reuse a demo that covers the workflow or add a command list or spec.
 - For a bug fix: **before** shows the reproduction on the base, **after** shows the fix, same steps.
-- Record only real behaviour. If a bug can't be seen on screen, say so in the PR body instead of staging it.
-- Paste the Markdown block `demo.sh` prints into the PR body and run its `gh pr edit --attach …` line. Never commit recordings.
+- State any missing evidence in the PR body.
+- Paste the Markdown from `just demo` into the PR body, including CLI transcripts as text. For media, run the printed `gh pr edit --attach …` command. Never commit recordings.
 
 ### L3. CI to green
 

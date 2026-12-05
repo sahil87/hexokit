@@ -95,5 +95,5 @@ Settle these in a `/fab-discuss` session before any intake. Each one changes the
 C1–C4 are useful on their own and do not wait for the machine-layer design. C5–C7 are the "move"
 half and should follow the decision on what sits above the operator.
 
-**Evidence.** C1–C4 change CLI output only: `No recording: CLI telemetry, no UI behavior`, plus the
-live Claude run recorded in the PR body. Any dashboard surface (Q7) needs `just demo` recordings.
+**Evidence.** C1–C4 change CLI output. Include Before/After CLI transcripts via `just demo <name> --before` with a command list in `app/backend/tests/demo/`, plus the live Claude run recorded
+in the PR body. Any dashboard surface (Q7) needs `just demo` recordings.

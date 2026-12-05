@@ -1,0 +1,3 @@
+# Show completion help and flag validation.
+rk completion --help
+hexokit completion bash --invalid-flag

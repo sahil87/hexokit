@@ -118,8 +118,8 @@ that is "PRs ready for your review", not "merged": the step's own summary reads
 `WakeOn` validation, evaluation), `rk cron add` flags, the MCP `cron_add` row, `rk skill cron` and
 `rk skill operator`, `docs/specs/cron.md`.
 
-**Evidence.** `No recording: backend event delivery, no new UI`, unless the Cron List renders the
-new wake event differently, in which case it rides G1's recording.
+**Evidence.** Include Before/After CLI transcripts via `just demo <name> --before` with a command list in `app/backend/tests/demo/` for the new `rk cron add` wake options. If the Cron List renders
+the new wake event differently, cover it in G1's recording.
 
 **Later, not here.** "Something needs you" is a second event through the same file. Delivery to a
 subscriber on another machine is the Conductor plan's K8.
@@ -149,7 +149,7 @@ subscriber on another machine is the Conductor plan's K8.
 **Tests.** Round-trip against the real `mcp.Server.HTTPHandler` inside `httptest`, so the client is
 tested against the real policy table with no network.
 
-**Evidence.** `No recording: CLI only`.
+**Evidence.** Include Before/After CLI transcripts via `just demo <name> --before` with a command list in `app/backend/tests/demo/`.
 
 ---
 
@@ -184,7 +184,7 @@ tested against the real policy table with no network.
 **Surfaces.** `cmd/rk/root.go`, `internal/mcp` (the inverse mapping beside `BuildArgv`), the core
 skill bundle and `rk skill mux`, `docs/specs/mcp.md` (a client section), `docs/specs/cli-layering.md`.
 
-**Evidence.** `No recording: CLI only`.
+**Evidence.** Include Before/After CLI transcripts via `just demo <name> --before` with a command list in `app/backend/tests/demo/`.
 
 ---
 

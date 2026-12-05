@@ -364,8 +364,9 @@ Pipeline notes from R6 and R6a:
   `GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 go test -race ./internal/autopilot/ -count=1`
   (CI has no git identity). The two known host-only failures under "Current state" do not block.
 - **PR evidence**: R6r-ii changes what the Operator Tasks drawer shows (mechanical run lines,
-  escalation notes) — desktop + mobile per Constitution § PR Evidence. Everything else is
-  `No recording: internal CLI/engine behavior`.
+  escalation notes) — desktop + mobile per Constitution § PR Evidence. Steps that change CLI
+  output or exit status carry Before/After CLI transcripts via `just demo <name> --before` with a command list in `app/backend/tests/demo/`. For internal changes with no observable effect, write
+  `No evidence: internal engine refactor` and describe the validation.
 - **Review convergence**: R6a's design findings stopped once the "other writer" class was
   closed. Quote rule 7 in R6r-ii's and later dispatches so reviewers do not reopen it.
 

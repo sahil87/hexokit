@@ -1,0 +1,16 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-05T19:58:36Z"}
+{"args":"Adopt the shll toolkit's new pr-evidence standard in hexokit (escape label rename, trim constitution § PR Evidence, CLI transcript evidence via just demo transcript lane)","cmd":"fab-new","event":"command","ts":"2026-12-05T19:58:36Z"}
+{"delta":"+4.0","event":"confidence","score":4,"trigger":"calc-score","ts":"2026-12-05T20:02:39Z"}
+{"delta":"+0.0","event":"confidence","score":4,"trigger":"calc-score","ts":"2026-12-05T20:02:45Z"}
+{"delta":"+0.0","event":"confidence","score":4,"trigger":"calc-score","ts":"2026-12-05T20:02:50Z"}
+{"delta":"+0.0","event":"confidence","score":4,"trigger":"calc-score","ts":"2026-12-05T20:02:54Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-05T20:04:35Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-05T20:04:51Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-sol","run":"0e37f620","rung":"pane","stage":"apply","ts":"2026-12-05T20:06:48Z"}
+{"action":"end","cli":"codex","duration_s":7,"effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-sol","run":"0e37f620","rung":"pane","stage":"apply","state":"orphaned","ts":"2026-12-05T20:06:55Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"restart","model":"gpt-6.2-sol","run":"316ccb1a","rung":"pane","stage":"apply","ts":"2026-12-05T20:07:25Z"}
+{"action":"end","cli":"codex","duration_s":7,"effort":"xhigh","event":"dispatch","kind":"restart","model":"gpt-6.2-sol","run":"316ccb1a","rung":"pane","stage":"apply","state":"orphaned","ts":"2026-12-05T20:07:32Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-05T20:32:48Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-sol","run":"3dc84e29","rung":"pane","stage":"apply","ts":"2026-12-05T20:33:38Z"}
+{"action":"end","cli":"codex","duration_s":673,"effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-sol","run":"3dc84e29","rung":"pane","stage":"apply","state":"done","ts":"2026-12-05T20:44:51Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-05T20:44:59Z"}

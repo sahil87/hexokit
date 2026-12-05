@@ -84,7 +84,7 @@ Paths are under `app/backend/`. Line counts are non-test Go and approximate.
    new commands with the shapes in the gig plan's Reference. Each step's intake also runs the
    changed calls once against the released gig and records what came back.
 6. **PR evidence.** KB changes what a user can do (resume and fork for more CLIs) and needs
-   `just demo` recordings. KA and KC change no behavior: `No recording: internal refactor`, with
+   `just demo` recordings. KA and KC change no behavior: `No evidence: internal refactor`, with
    the validation described.
 7. **One fab change per step**, in a fresh worktree off `main`, started with `/fab-new` from the
    step's row, its notes below and the gig plan's Reference. Each step is built in the parts its

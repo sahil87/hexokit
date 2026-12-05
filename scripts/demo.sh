@@ -1,21 +1,22 @@
 #!/usr/bin/env bash
-# Record a demo spec on this worktree's throwaway e2e rig and hand the
-# recording off for a PR body. The spec's location selects the lane:
+# Produce evidence on throwaway rigs for a PR body. Input location selects the lane:
+# app/backend/tests/demo/<name>.demo lists shell commands for a CLI transcript;
 # app/frontend/tests/demo/<name>.demo.ts is the web lane (Chromium per-page
 # video, desktop + mobile projects); app/desktop/tests/demo/<name>.demo.ts is
 # the shell lane (the Electron shell on a private Xvfb display, grabbed with
 # ffmpeg x11grab by the desktop demo fixture — per-page video never contains
 # the composited native guests, popout windows, or native menus). A name
-# present in BOTH records both lanes in one invocation — web first, then
-# shell — with one combined Markdown block and one attach line.
+# present in several directories runs every matching lane in CLI, web, shell
+# order with one Markdown block and one attach line for any videos.
 #
 # Usage: scripts/demo.sh <name> [--before [<ref>]] [--desktop-only|--mobile-only] [--mp4]
 #
-# Every pass runs through scripts/test-e2e.sh (RK_E2E_LANE=demo / shell-demo)
+# Visual passes run through scripts/test-e2e.sh (RK_E2E_LANE=demo / shell-demo)
 # — the rig (derived ports, the isolated rk-test-e2e-<token>-* tmux socket
 # family, per-run temp state, the per-worktree lock, EXIT cleanup) is reused,
 # never re-implemented, so a demo can never land on a live rk serve or the
-# user's tmux server.
+# user's tmux server. CLI passes build only the Go binary and use a private
+# HOME, tmux socket tree, and the port policy's fail-closed sentinel.
 #
 # The shell pass ALWAYS runs under its own private Xvfb
 # (`xvfb-run -a -s "-screen 0 1280x800x24"`), even when DISPLAY is set:
@@ -24,7 +25,7 @@
 # before any rig starts, when the OS is not Linux or xvfb-run / Xvfb /
 # ffmpeg-with-x11grab is missing.
 #
-# --before [<ref>] records the same spec twice: once against a temporary
+# --before [<ref>] runs the same inputs twice: once against a temporary
 # detached worktree at <ref> (served via RK_E2E_APP_ROOT while the CURRENT
 # tree's harness and demo spec run — the base ref has no demo lane of its
 # own; a shell before pass additionally installs+compiles the base tree's
@@ -37,16 +38,19 @@
 # exit code. A web-only --before never pays for an Electron install.
 #
 # Shell-recording floor (advisory, never blocks): when this invocation
-# records no shell lane but the diff against the resolved base touches
+# runs no shell lane but the diff against the resolved base touches
 # desktop-shell paths (SHELL_PATHS below), a WARNING names the touched paths
 # on stderr — Constitution § PR Evidence requires a shell recording for them.
-# There is no reverse warning: the rule sets only a shell floor.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+CLI_DEMO_DIR="$REPO_ROOT/app/backend/tests/demo"
 DEMO_DIR="$REPO_ROOT/app/frontend/tests/demo"
 SHELL_DEMO_DIR="$REPO_ROOT/app/desktop/tests/demo"
 OUT_DIR="$REPO_ROOT/.demo"
+CLI_SYSTEM_PATH="/usr/bin:/bin"
+CLI_COMMAND_LIMIT="10s"
+CLI_STUBS=(gh gig fab wt code-server claude codex agy kimi opencode)
 
 # Desktop-shell paths whose diff REQUIRES a shell recording (Constitution §
 # PR Evidence). Directory entries end in `/` and match as prefixes; entries
@@ -69,16 +73,16 @@ usage() {
   cat >&2 <<'EOF'
 usage: just demo <name> [--before [<ref>]] [--desktop-only | --mobile-only] [--mp4]
 
-  <name>          a spec at app/frontend/tests/demo/<name>.demo.ts (web lane)
-                  or app/desktop/tests/demo/<name>.demo.ts (shell lane — the
-                  Electron shell on a private Xvfb display, Linux/Xvfb only);
-                  a name in BOTH records both lanes in one invocation
-  --before [ref]  also record against <ref> (default: merge-base with the
+  <name>          app/backend/tests/demo/<name>.demo (CLI command list),
+                  app/frontend/tests/demo/<name>.demo.ts (web spec), or
+                  app/desktop/tests/demo/<name>.demo.ts (Electron shell spec,
+                  Linux/Xvfb only). Run each matching lane: CLI, web, shell.
+  --before [ref]  also run against <ref> (default: merge-base with the
                   change's base branch, else origin/main, else main); a shell
                   before pass compiles the base tree's app/desktop and runs
                   the base tree's shell
   --desktop-only  record only the web lane's desktop project (1280x800);
-                  narrows only the web lane — an error on a shell-only demo
+                  requires a web spec
   --mobile-only   record only the web lane's mobile project (375x812); ditto
   --mp4           additionally convert each WebM to MP4 via ffmpeg and print
                   the MP4 paths instead
@@ -136,16 +140,22 @@ if [[ -n "$before_ref" && "$before_ref" == -* ]]; then
   exit 2
 fi
 
-# Fail fast, before any rig starts, when the spec exists in NEITHER demo
-# directory; the lane is the spec's location, never a flag.
+# Input location selects lanes before any rig starts.
+cli_commands="$CLI_DEMO_DIR/$name.demo"
 lanes=()
+[[ -f "$cli_commands" ]] && lanes+=(cli)
 [[ -f "$DEMO_DIR/$name.demo.ts" ]] && lanes+=(web)
 [[ -f "$SHELL_DEMO_DIR/$name.demo.ts" ]] && lanes+=(shell)
 has_lane() { [[ " ${lanes[*]} " == *" $1 "* ]]; }
 if [[ ${#lanes[@]} -eq 0 ]]; then
-  echo "ERROR: unknown demo '$name' — no $DEMO_DIR/$name.demo.ts or $SHELL_DEMO_DIR/$name.demo.ts" >&2
+  echo "ERROR: unknown demo '$name'" >&2
   echo "available demos:" >&2
   found=""
+  for f in "$CLI_DEMO_DIR"/*.demo; do
+    [[ -f "$f" ]] || continue
+    found=1
+    echo "  $(basename "$f" .demo) (cli)" >&2
+  done
   for f in "$DEMO_DIR"/*.demo.ts; do
     [[ -e "$f" ]] || continue
     found=1
@@ -156,14 +166,12 @@ if [[ ${#lanes[@]} -eq 0 ]]; then
     found=1
     echo "  $(basename "$f" .demo.ts) (shell)" >&2
   done
-  [[ -n "$found" ]] || echo "  (none — add app/frontend/tests/demo/<name>.demo.ts or app/desktop/tests/demo/<name>.demo.ts)" >&2
+  [[ -n "$found" ]] || echo "  (none — see the demo input paths in --help)" >&2
   exit 1
 fi
 
-# The viewport flags narrow the web lane's project set only; a shell-only
-# demo has nothing to narrow, so the flags are an error there.
 if [[ ${#pw_project_args[@]} -gt 0 ]] && ! has_lane web; then
-  echo "ERROR: --desktop-only/--mobile-only narrow only the web lane — '$name' is a shell-only demo (app/desktop/tests/demo/$name.demo.ts)" >&2
+  echo "ERROR: --desktop-only/--mobile-only require a web spec (app/frontend/tests/demo/$name.demo.ts)" >&2
   exit 2
 fi
 
@@ -207,7 +215,7 @@ resolve_before_ref() {
   return 1
 }
 
-# Advisory shell-floor warning: a web-only invocation over a diff that touches
+# Advisory shell-floor warning: an invocation over a diff that touches
 # SHELL_PATHS means a required shell recording is being skipped. The diff runs
 # against the resolved merge-base WITHOUT a tree filter, so uncommitted edits
 # count (demos are usually recorded before the commit); untracked files are
@@ -237,7 +245,7 @@ warn_shell_paths() {
     git -C "$REPO_ROOT" ls-files --others --exclude-standard 2>/dev/null
   )
   [[ ${#touched[@]} -eq 0 ]] && return 0
-  echo "WARNING: this diff touches desktop-shell paths but only a web demo is being recorded." >&2
+  echo "WARNING: this diff touches desktop-shell paths but the demo has no shell spec." >&2
   echo "         Constitution § PR Evidence requires a shell recording too — add" >&2
   echo "         app/desktop/tests/demo/<name>.demo.ts (or a same-named one to record both)." >&2
   echo "         Shell paths touched:" >&2
@@ -277,15 +285,154 @@ run_shell_pass() {
   xvfb-run -a -s "-screen 0 1280x800x24" env "${env_args[@]}" "$SCRIPT_DIR/test-e2e.sh" "$name.demo.ts"
 }
 
+cli_scratch=""
+cli_tmux=""
+cli_git=""
+cli_family=""
+cli_port=""
+cli_runner=(env)
+
+configure_cli_rig() {
+  local timeout_bin
+  cli_tmux="$(type -P tmux)" && cli_git="$(type -P git)" || {
+    echo "ERROR: CLI demos require tmux and git" >&2
+    return 1
+  }
+  cli_family="$(
+    unset E2E_TMUX_FAMILY E2E_TMUX_SERVER RK_E2E_PORT RK_CODE_SERVER_PORT
+    source "$SCRIPT_DIR/e2e-env.sh" || exit 1
+    printf '%s\n' "$E2E_TMUX_FAMILY"
+  )" || return 1
+  cli_port="$(sed -n 's/^PORTPOLICY_SENTINEL=//p' "$REPO_ROOT/app/backend/internal/portpolicy/ports.env")" || return 1
+  if [[ ! "$cli_port" =~ ^[1-9][0-9]*$ ]]; then
+    echo "ERROR: CLI demos require a sentinel port from the port policy" >&2
+    return 1
+  fi
+  if timeout_bin="$(type -P timeout || type -P gtimeout)"; then
+    cli_runner=("$timeout_bin" -k 1s "$CLI_COMMAND_LIMIT" env)
+  fi
+  # tmux sockets include the scratch path and must fit in sockaddr_un.
+  cli_scratch="$(mktemp -d /tmp/rk-demo-cli.XXXXXXXX)"
+}
+
+prepare_cli_rig() {
+  local rig="$1" cli
+  mkdir -p "$rig"/{bin,work,tmux,home/{.config,.local/state,.local/share,.cache}} || return 1
+  for cli in "${CLI_STUBS[@]}"; do
+    cat > "$rig/bin/$cli" <<'STUB' || return 1
+#!/bin/sh
+printf 'fake %s: %s\n' "${0##*/}" "$*"
+STUB
+    chmod +x "$rig/bin/$cli" || return 1
+  done
+}
+
+build_cli() (
+  local app_root="$1" binary="$2" version
+  version="$(git -C "$app_root" describe --tags --always 2>/dev/null || printf 'dev')"
+  cd "$app_root/app/backend" || return 1
+  cp "$app_root/configs/tmux/default.conf" build/tmux.conf || return 1
+  TEST_TELEMETRY_DIR="$cli_scratch/go-telemetry" \
+    go build -ldflags "-X main.version=$version" -o "$binary" ./cmd/rk
+)
+
+run_cli_pass() {
+  local variant="$1" app_root="$2" rig="$cli_scratch/${1:-after}"
+  if ! prepare_cli_rig "$rig"; then
+    cli_problem="the CLI rig could not be prepared"
+    return 1
+  fi
+  printf 'Building the CLI for %s\n' "${variant:-after}" >&2
+  if ! build_cli "$app_root" "$rig/bin/hexokit" >&2 || ! ln -s hexokit "$rig/bin/rk"; then
+    cli_problem="the CLI build failed"
+    return 1
+  fi
+  if ! write_cli_transcript "$rig" > "$rig/transcript.md" ||
+    ! mv -f "$rig/transcript.md" "$OUT_DIR/$name${variant:+-$variant}-cli.md"; then
+    cli_problem="the CLI transcript could not be written"
+    return 1
+  fi
+}
+
+run_cli_command() (
+  local rig="$1" cmd="$2"
+  cd "$rig/work" || return 1
+  "${cli_runner[@]}" -i \
+    HOME="$rig/home" XDG_CONFIG_HOME="$rig/home/.config" XDG_STATE_HOME="$rig/home/.local/state" \
+    XDG_DATA_HOME="$rig/home/.local/share" XDG_CACHE_HOME="$rig/home/.cache" \
+    TMUX_TMPDIR="$rig/tmux" E2E_TMUX_FAMILY="$cli_family" DEMO_TMUX_SERVER="${cli_family}0" \
+    RK_PORT="$cli_port" RK_HOST=127.0.0.1 \
+    PATH="$rig/bin:$CLI_SYSTEM_PATH:${cli_tmux%/*}:${cli_git%/*}" \
+    TERM=xterm-256color LANG=C.UTF-8 NO_COLOR=1 bash -c "$cmd" </dev/null
+)
+
+print_cli_stream() {
+  local file="$1"
+  [[ -s "$file" ]] || return 0
+  cat "$file" || return 1
+  if [[ "$(tail -c 1 "$file" | wc -l)" -eq 0 ]]; then
+    printf '\n'
+  fi
+}
+
+write_cli_transcript() {
+  local rig="$1" cmd status
+  local ignored_line='^[[:space:]]*(#|$)'
+  while IFS= read -r cmd || [[ -n "$cmd" ]]; do
+    [[ "$cmd" =~ $ignored_line ]] && continue
+    status=0
+    run_cli_command "$rig" "$cmd" > "$rig/stdout" 2> "$rig/stderr" || status=$?
+    printf '$ %s\n' "$cmd" || return 1
+    print_cli_stream "$rig/stdout" || return 1
+    if [[ -s "$rig/stderr" ]]; then
+      printf '[stderr]\n' || return 1
+      print_cli_stream "$rig/stderr" || return 1
+    fi
+    printf '[exit %d]\n' "$status" || return 1
+  done < "$cli_commands"
+}
+
+cleanup_cli_rigs() {
+  local rig socket
+  for rig in "$cli_scratch"/{before,after}; do
+    [[ -d "$rig/tmux" ]] || continue
+    while IFS= read -r -d '' socket; do
+      env -i HOME="$rig/home" PATH="$CLI_SYSTEM_PATH" "$cli_tmux" -S "$socket" kill-server >/dev/null 2>&1 || true
+    done < <(find "$rig/tmux" -type s -print0)
+  done
+  rm -rf -- "$cli_scratch"
+}
+
+console_fence() {
+  # CLI help and skills can contain Markdown fences of their own.
+  awk '
+    BEGIN { width = 3 }
+    /^[[:space:]]*`+[[:space:]]*$/ {
+      gsub(/[[:space:]]/, "")
+      if (length($0) >= width) width = length($0) + 1
+    }
+    END { for (i = 0; i < width; i++) printf "`" }
+  ' "$1"
+}
+
 before_wt=""
 cleanup() {
+  if [[ -n "$cli_scratch" ]]; then
+    cleanup_cli_rigs
+  fi
   if [[ -n "$before_wt" ]]; then
-    git -C "$REPO_ROOT" worktree remove --force "$before_wt" 2>/dev/null \
-      || git -C "$REPO_ROOT" worktree prune 2>/dev/null \
-      || true
+    if [[ -e "$before_wt/.git" ]]; then
+      git -C "$REPO_ROOT" worktree remove --force "$before_wt" >&2 ||
+        printf 'Could not remove the temporary worktree at %s\n' "$before_wt" >&2
+    else
+      rmdir "$before_wt" 2>/dev/null || true
+    fi
   fi
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 
 mkdir -p "$OUT_DIR"
 
@@ -298,33 +445,62 @@ mkdir -p "$OUT_DIR"
 lanes_projects=()
 has_lane web && lanes_projects+=("${proj_names[@]}")
 has_lane shell && lanes_projects+=(shell)
-sweep_variants=("")
-[[ -n "$before" ]] && sweep_variants=(before after)
-for v in "${sweep_variants[@]}"; do
-  for p in "${lanes_projects[@]}"; do
+variants=("")
+[[ -n "$before" ]] && variants=(before after)
+for v in "${variants[@]}"; do
+  if has_lane cli; then
+    rm -f "$OUT_DIR/$name${v:+-$v}-cli.md"
+  fi
+  for p in ${lanes_projects[@]+"${lanes_projects[@]}"}; do
     rm -f "$OUT_DIR/$name${v:+-$v}-$p.webm" "$OUT_DIR/$name${v:+-$v}-$p.mp4"
   done
 done
 
 has_lane shell || warn_shell_paths
 
-before_failed=""
+before_sha=""
+before_ready=""
+before_problems=()
 if [[ -n "$before" ]]; then
-  ref="$(resolve_before_ref)"
-  echo "before: recording '$name' against $ref"
-  before_wt="$(mktemp -d /tmp/rk-demo-before-XXXXXX)"
-  git -C "$REPO_ROOT" worktree add --detach "$before_wt" -- "$ref"
-  # The temp tree serves its own Vite dev server, so it needs its own
-  # node_modules; the shared pnpm store keeps this cheap. A base too old for
-  # the current pnpm (e.g. ignored-builds policy) is a before failure like any
-  # other: report it, skip the before pass, still record the after pass.
-  if ( cd "$before_wt/app/frontend" && pnpm install --frozen-lockfile --prefer-offline ); then
+  if ! ref="$(resolve_before_ref)" ||
+    ! commit="$(git -C "$REPO_ROOT" rev-parse --verify --end-of-options "${ref}^{commit}")"; then
+    before_problems+=("the base ref could not be resolved")
+  elif before_sha="$(git -C "$REPO_ROOT" rev-parse --short "$commit")" &&
+    before_wt="$(mktemp -d /tmp/rk-demo-before-XXXXXX)" &&
+    git -C "$REPO_ROOT" worktree add --detach "$before_wt" -- "$commit" >&2; then
+    before_ready=1
+  else
+    before_problems+=("the temporary base worktree could not be created")
+  fi
+fi
+
+after_variant=""
+[[ -n "$before" ]] && after_variant=after
+after_status=0
+after_cli_problem=""
+cli_problem=""
+if has_lane cli; then
+  if configure_cli_rig; then
+    if [[ -n "$before_ready" ]] && ! run_cli_pass before "$before_wt"; then
+      before_problems+=("$cli_problem")
+    fi
+    if ! run_cli_pass "$after_variant" "$REPO_ROOT"; then
+      after_cli_problem="$cli_problem"
+      after_status=1
+    fi
+  else
+    [[ -n "$before_ready" ]] && before_problems+=("the CLI rig could not be configured")
+    after_cli_problem="the CLI rig could not be configured"
+    after_status=1
+  fi
+fi
+
+if [[ -n "$before_ready" ]] && { has_lane web || has_lane shell; }; then
+  # Both visual lanes serve the base tree's SPA through Vite.
+  if ( cd "$before_wt/app/frontend" && pnpm install --frozen-lockfile --prefer-offline ) >&2; then
     if has_lane web; then
-      if run_pass before "$before_wt"; then
-        echo "before: web pass complete"
-      else
-        before_failed=1
-        echo "before: demo failed against $ref — continuing with the after pass" >&2
+      if ! run_pass before "$before_wt" >&2; then
+        before_problems+=("the web pass failed")
       fi
     fi
     if has_lane shell; then
@@ -332,56 +508,53 @@ if [[ -n "$before" ]]; then
       # app/desktop, or one that cannot install/compile, is a before failure
       # like any other: reported, the shell before pass skipped, the after
       # pass still recorded.
-      if "$SCRIPT_DIR/compile-desktop.sh" "$before_wt/app/desktop" frozen; then
-        if run_shell_pass before "$before_wt"; then
-          echo "before: shell pass complete"
-        else
-          before_failed=1
-          echo "before: shell demo failed against $ref — continuing with the after pass" >&2
+      if "$SCRIPT_DIR/compile-desktop.sh" "$before_wt/app/desktop" frozen >&2; then
+        if ! run_shell_pass before "$before_wt" >&2; then
+          before_problems+=("the shell pass failed")
         fi
       else
-        before_failed=1
-        echo "before: desktop install/compile failed in the temp worktree at $ref — skipping the shell before pass, continuing with the after pass" >&2
+        before_problems+=("the desktop install or compile failed")
       fi
     fi
   else
-    before_failed=1
-    echo "before: dependency install failed in the temp worktree at $ref — skipping the before pass, continuing with the after pass" >&2
+    before_problems+=("the visual lanes' dependency install failed")
   fi
 fi
 
-after_variant=""
-[[ -n "$before" ]] && after_variant=after
-after_status=0
 if has_lane web; then
-  run_pass "$after_variant" "" || after_status=$?
+  run_pass "$after_variant" "" >&2 || after_status=$?
 fi
 if has_lane shell; then
   # The current tree's compile failing fails the run (unlike the before
   # tree's), but the summary below still prints so a web lane recorded in the
   # same invocation keeps its hand-off.
-  if "$SCRIPT_DIR/compile-desktop.sh" "$REPO_ROOT/app/desktop"; then
-    run_shell_pass "$after_variant" "" || after_status=$?
+  if "$SCRIPT_DIR/compile-desktop.sh" "$REPO_ROOT/app/desktop" >&2; then
+    run_shell_pass "$after_variant" "" >&2 || after_status=$?
   else
     after_status=$?
     echo "ERROR: desktop compile failed — no shell recording" >&2
   fi
 fi
 
-# This run's recordings: the variant × project matrix (per lane), filtered to
+# This run's output: the variant × project matrix (per lane), filtered to
 # files that actually exist (a failed before pass leaves a gap). Built by
 # walking the expected paths — never a .demo/ glob, which could pick up a
 # same-prefix demo's files. --mp4 converts exactly these files; a failed
 # conversion keeps the WebM rather than aborting the hand-off. The Markdown
 # rows come from the same walk, so the list, the block, and the attach line
 # can never disagree.
-variants=("")
-[[ -n "$before" ]] && variants=(before after)
 recorded=()
+attachments=()
 md_rows=()
 for v in "${variants[@]}"; do
   group=()
-  for p in "${lanes_projects[@]}"; do
+  f="$OUT_DIR/$name${v:+-$v}-cli.md"
+  if has_lane cli && [[ -f "$f" ]]; then
+    recorded+=("$f")
+    fence="$(console_fence "$f")"
+    group+=("${fence}console" "$(cat "$f")" "$fence" "")
+  fi
+  for p in ${lanes_projects[@]+"${lanes_projects[@]}"}; do
     f="$OUT_DIR/$name${v:+-$v}-$p.webm"
     [[ -f "$f" ]] || continue
     if [[ -n "$mp4" ]]; then
@@ -393,28 +566,46 @@ for v in "${variants[@]}"; do
       fi
     fi
     recorded+=("$f")
+    attachments+=("$f")
     label="Desktop"
     [[ "$p" == mobile ]] && label="Mobile"
     [[ "$p" == shell ]] && label="Desktop shell"
     base="$(basename "$f")"
     group+=("**$label**" "" "![](.demo/$base)" "")
   done
-  if [[ ${#group[@]} -gt 0 && -n "$before" ]]; then
-    if [[ "$v" == before ]]; then md_rows+=("### Before" ""); else md_rows+=("### After" ""); fi
+  if [[ ${#group[@]} -gt 0 ]]; then
+    if [[ "$v" == before ]]; then
+      md_rows+=("### Before ($before_sha)" "")
+    else
+      md_rows+=("### After (working tree)" "")
+    fi
+    md_rows+=("${group[@]}")
   fi
-  [[ ${#group[@]} -gt 0 ]] && md_rows+=("${group[@]}")
+  if [[ "$v" == before && ${#before_problems[@]} -gt 0 ]]; then
+    if [[ ${#group[@]} -eq 0 ]]; then
+      md_rows+=("Before was not produced." "")
+    else
+      md_rows+=("Before evidence is incomplete." "")
+    fi
+    for problem in "${before_problems[@]}"; do
+      md_rows+=("- Before: $problem.")
+    done
+    md_rows+=("")
+  fi
 done
+if [[ -n "$after_cli_problem" ]]; then
+  md_rows+=("After CLI transcript was not produced: $after_cli_problem." "")
+fi
 
 echo
 echo "Recorded:"
 if [[ ${#recorded[@]} -eq 0 ]]; then
-  echo "  (no recordings produced)"
+  echo "  (no evidence files produced)"
 else
   for f in "${recorded[@]}"; do
     printf '  %s (%s)\n' ".demo/$(basename "$f")" "$(du -h "$f" | cut -f1)"
   done
 fi
-[[ -n "$before_failed" ]] && echo "  NOTE: the before pass failed against $ref — the before recording may be missing or partial; state why in the PR body."
 
 echo
 echo "Markdown for the PR body:"
@@ -423,9 +614,9 @@ echo
 
 echo "Attach:"
 attach="gh pr edit"
-for f in ${recorded[@]+"${recorded[@]}"}; do
+for f in ${attachments[@]+"${attachments[@]}"}; do
   attach="$attach --attach .demo/$(basename "$f")"
 done
-[[ ${#recorded[@]} -gt 0 ]] && echo "  $attach" || echo "  (nothing to attach)"
+[[ ${#attachments[@]} -gt 0 ]] && echo "  $attach" || echo "  (nothing to attach)"
 
 exit "$after_status"
