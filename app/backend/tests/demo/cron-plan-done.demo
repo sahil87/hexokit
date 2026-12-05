@@ -1,0 +1,13 @@
+# Register a one-shot plan subscription and inspect the stored schedule.
+rk cron add "Review the auth plan PRs." --once --wake-on plan-done --group auth --role operator -L "$DEMO_TMUX_SERVER"
+rk cron list -L "$DEMO_TMUX_SERVER"
+
+# Check the required flags and incompatible schedule and wake options.
+rk cron add "Review the auth plan PRs." --once --role operator -L "$DEMO_TMUX_SERVER"
+rk cron add "Review the auth plan PRs." --every 1h --wake-on plan-done --group auth --role operator -L "$DEMO_TMUX_SERVER"
+rk cron add "Review the auth plan PRs." --once --wake-on plan-done --role operator -L "$DEMO_TMUX_SERVER"
+rk cron add "Review the auth plan PRs." --every 1h --group auth --role operator -L "$DEMO_TMUX_SERVER"
+rk cron add "Review the auth plan PRs." --once --wake-on plan-done --group "auth team" --role operator -L "$DEMO_TMUX_SERVER"
+rk cron add "Review the auth plan PRs." --once --wake-on plan-done --group auth --wake-scope server --role operator -L "$DEMO_TMUX_SERVER"
+rk cron add "Review the auth plan PRs." --once --wake-on plan-done --group auth --wake-debounce 60s --role operator -L "$DEMO_TMUX_SERVER"
+rk cron add "Review the auth plan PRs." --in 20m --wake-on plan-done --group auth --role operator -L "$DEMO_TMUX_SERVER"

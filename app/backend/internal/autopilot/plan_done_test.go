@@ -142,3 +142,97 @@ func TestPlanCompletionNeedsEveryItemDone(t *testing.T) {
 		})
 	}
 }
+
+func TestPlanDoneLooksUpTheRenamedBranch(t *testing.T) {
+	h := newHarness(t)
+	repo := newRepo(t, "repo")
+	at := h.clock.UTC().Format(time.RFC3339)
+	const oldBranch = "spawn-branch"
+	const change = "261205-ab12-auth"
+	st := newEngineState()
+	st.Migrated = true
+	st.Queue = []engineItem{{
+		ID: "a", Group: "auth", Repo: repo.Dir, Branch: oldBranch,
+		DoneAt: &at, PRTracked: prTrackedClosed, Projected: true,
+	}}
+	if err := writeEngineFile(h.env.StatePath, st); err != nil {
+		t.Fatal(err)
+	}
+	if err := operator.Mutate(h.env.StatePath, func(ledger *operator.State) error {
+		projection := st.Queue[0].tracked()
+		projection.Scope["change"] = change
+		ledger.Tracked = append(ledger.Tracked, projection)
+		ledger.BranchMap[change] = operator.BranchMapEntry{Branch: change, Repo: repo.Dir}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h.gh.add(11, oldBranch)
+	current := h.gh.add(12, change)
+	var reports []PlanDone
+	h.env.ReportPlanDone = func(_ context.Context, ev PlanDone) error {
+		reports = append(reports, ev)
+		return nil
+	}
+
+	h.step()
+	if len(reports) != 1 || !reflect.DeepEqual(reports[0].PRs, []string{current.URL}) {
+		t.Fatalf("reports = %+v, want one report with %s", reports, current.URL)
+	}
+	if h.run.called("gh pr view "+oldBranch+" ") != 0 {
+		t.Fatal("the report queried a PR for the stale branch")
+	}
+}
+
+func TestPlanDoneGroupExtendedBeforeRetryReportsLaterCompletion(t *testing.T) {
+	h := newHarness(t)
+	repo := newRepo(t, "repo")
+	firstAt := h.clock.UTC().Format(time.RFC3339)
+	st := newEngineState()
+	st.Migrated = true
+	st.Queue = []engineItem{{
+		ID: "a", Group: "auth", Repo: repo.Dir, DoneAt: &firstAt, PRTracked: prTrackedClosed,
+	}}
+	if err := writeEngineFile(h.env.StatePath, st); err != nil {
+		t.Fatal(err)
+	}
+	var attempts []PlanDone
+	fail := errors.New("event store unavailable")
+	h.env.ReportPlanDone = func(_ context.Context, ev PlanDone) error {
+		attempts = append(attempts, ev)
+		if len(attempts) == 1 {
+			return fail
+		}
+		return nil
+	}
+
+	if res, err := Step(context.Background(), h.env); !errors.Is(err, fail) || hasAction(res, ActPlanDone, "auth") {
+		t.Fatalf("first pass = %+v, %v, want a failed report", res, err)
+	}
+	if len(attempts) != 1 || attempts[0].Items != 1 {
+		t.Fatalf("first completion = %+v", attempts)
+	}
+
+	h.queueGroup("auth", Entry{ID: "b", Repo: repo.Dir, Task: "Extend auth"})
+	h.livePanes()
+	h.step()
+	st, err := loadEngineFile(h.env.StatePath)
+	if err != nil || st.PlanDone["auth"] != "" || len(attempts) != 1 {
+		t.Fatalf("pending group republished: engine=%+v, attempts=%+v, error=%v", st, attempts, err)
+	}
+
+	h.clock = h.clock.Add(time.Minute)
+	later := h.clock.UTC().Format(time.RFC3339)
+	if err := newEngine(h.env).patch("b", func(it *operator.TrackedItem) { it.DoneAt = &later }); err != nil {
+		t.Fatal(err)
+	}
+	res := h.step()
+	wantID := fmt.Sprintf("plan-done:auth:%d", h.clock.Unix())
+	if len(attempts) != 2 || attempts[1].ID != wantID || attempts[1].ID == attempts[0].ID ||
+		attempts[1].Items != 2 || !hasAction(res, ActPlanDone, "auth") {
+		t.Fatalf("extended group's completion: attempts=%+v, actions=%+v, want %s for two items", attempts, res.Actions, wantID)
+	}
+	if res := h.step(); len(attempts) != 2 || hasAction(res, ActPlanDone, "auth") {
+		t.Fatalf("extended group reported again: attempts=%+v, actions=%+v", attempts, res.Actions)
+	}
+}

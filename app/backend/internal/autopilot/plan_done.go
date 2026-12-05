@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"maps"
 	"time"
+
+	"rk/internal/operator"
 )
 
 // PlanDone reports a durable queue group completion.
@@ -45,17 +47,25 @@ func (e *engine) reportCompletedPlans(ctx context.Context) error {
 		}
 	}
 	var reportErr error
+	var view *operator.State
 	for _, group := range order {
 		items := groups[group]
 		at, newest := planCompletion(items)
 		if at == "" || at == reported[group] {
 			continue
 		}
+		if view == nil {
+			ledger, err := operator.Load(e.env.StatePath)
+			if err != nil {
+				return fmt.Errorf("load the operator ledger for plan-done: %w", err)
+			}
+			view, _ = st.view(ledger)
+		}
 		ev := PlanDone{
 			ID:    fmt.Sprintf("plan-done:%s:%d", group, newest.Unix()),
 			Group: group,
 			Items: len(items),
-			PRs:   e.planPRs(ctx, items),
+			PRs:   e.planPRs(ctx, view, items),
 		}
 		if err := e.env.ReportPlanDone(ctx, ev); err != nil {
 			reportErr = errors.Join(reportErr, fmt.Errorf("report plan-done for %q: %w", group, err))
@@ -97,14 +107,20 @@ func planCompletion(items []engineItem) (string, time.Time) {
 	return at, newest
 }
 
-func (e *engine) planPRs(ctx context.Context, items []engineItem) []string {
+func (e *engine) planPRs(ctx context.Context, view *operator.State, items []engineItem) []string {
 	urls := []string{}
 	for _, item := range items {
-		if item.Repo == "" || item.Branch == "" {
+		i := operator.IndexOf(view.Tracked, item.ID)
+		if i < 0 {
 			continue
 		}
-		pr, err := e.viewPR(ctx, cleanRepo(item.Repo), item.Branch, "url,headRefName")
-		if err == nil && pr.HeadRefName == item.Branch && pr.URL != "" {
+		it := view.Tracked[i]
+		repo, branch := cleanRepo(operator.ScopeString(it.Scope, "repo")), itemBranch(view, it)
+		if repo == "" || branch == "" {
+			continue
+		}
+		pr, err := e.viewPR(ctx, repo, branch, "url,headRefName")
+		if err == nil && pr.HeadRefName == branch && pr.URL != "" {
 			urls = append(urls, pr.URL)
 		}
 	}
