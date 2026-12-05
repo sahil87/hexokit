@@ -4,3 +4,17 @@
 {"cmd":"fab-fff","event":"command","ts":"2026-12-05T10:32:44Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-05T10:33:40Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-05T11:04:23Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-astra","run":"ef857db7","rung":"pane","stage":"review","ts":"2026-12-05T11:05:19Z"}
+{"action":"end","cli":"codex","duration_s":268,"effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-astra","run":"ef857db7","rung":"pane","stage":"review","state":"done","ts":"2026-12-05T11:09:47Z"}
+{"event":"review","result":"failed","ts":"2026-12-05T11:11:09Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-05T11:11:10Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-05T11:23:31Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"continuation","model":"gpt-6.2-astra","run":"cf5cbbf4","rung":"pane","stage":"review","ts":"2026-12-05T11:23:34Z"}
+{"action":"end","cli":"codex","duration_s":487,"effort":"xhigh","event":"dispatch","kind":"continuation","model":"gpt-6.2-astra","run":"cf5cbbf4","rung":"pane","stage":"review","state":"done","ts":"2026-12-05T11:31:41Z"}
+{"event":"review","result":"failed","ts":"2026-12-05T11:32:20Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-05T11:32:20Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-05T11:49:42Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"continuation","model":"gpt-6.2-astra","run":"7193bb52","rung":"pane","stage":"review","ts":"2026-12-05T11:49:46Z"}
+{"action":"end","cli":"codex","duration_s":95,"effort":"xhigh","event":"dispatch","kind":"continuation","model":"gpt-6.2-astra","run":"7193bb52","rung":"pane","stage":"review","state":"done","ts":"2026-12-05T11:51:21Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-05T11:51:35Z"}
+{"event":"review","result":"passed","ts":"2026-12-05T11:51:35Z"}
