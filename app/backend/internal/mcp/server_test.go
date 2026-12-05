@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"sort"
 	"strings"
 	"testing"
@@ -87,19 +88,35 @@ func TestServerInMemory(t *testing.T) {
 		t.Errorf("capture content = %v", res.Content)
 	}
 
-	// An invalid call is rejected before exec — IsError, no protocol error.
-	res, err = cs.CallTool(context.Background(), &mcpsdk.CallToolParams{
-		Name:      "capture",
-		Arguments: map[string]any{"target": "bogus"},
-	})
-	if err != nil {
-		t.Fatalf("CallTool (invalid): %v", err)
-	}
-	if !res.IsError {
-		t.Error("invalid target must be IsError")
-	}
-	if tc, ok := res.Content[0].(*mcpsdk.TextContent); !ok || !strings.Contains(tc.Text, `"target"`) {
-		t.Errorf("invalid call content = %v", res.Content)
+	// An invalid call is rejected before exec as a usage error document —
+	// IsError, no protocol error.
+	for _, tc := range []struct {
+		name string
+		args map[string]any
+		want string
+	}{
+		{"pattern", map[string]any{"target": "bogus"}, `argument "target" must match ^(%\d+|@\d+|=.+:.+)$`},
+		{"missing", map[string]any{"lines": 10}, `missing required argument "target"`},
+		{"unknown", map[string]any{"target": "%3", "x": 1}, `unknown argument "x"`},
+	} {
+		res, err = cs.CallTool(context.Background(), &mcpsdk.CallToolParams{Name: "capture", Arguments: tc.args})
+		if err != nil {
+			t.Fatalf("CallTool (%s): %v", tc.name, err)
+		}
+		if !res.IsError {
+			t.Errorf("%s: rejection must be IsError", tc.name)
+		}
+		text, ok := res.Content[0].(*mcpsdk.TextContent)
+		if !ok {
+			t.Fatalf("%s: content[0] is %T, want *TextContent", tc.name, res.Content[0])
+		}
+		var doc map[string]string
+		if err := json.Unmarshal([]byte(text.Text), &doc); err != nil {
+			t.Fatalf("%s: rejection text is not a JSON document: %v\n%s", tc.name, err, text.Text)
+		}
+		if doc["code"] != "usage" || doc["message"] != tc.want || len(doc) != 2 {
+			t.Errorf("%s: rejection = %v, want code usage with message %q", tc.name, doc, tc.want)
+		}
 	}
 }
 
