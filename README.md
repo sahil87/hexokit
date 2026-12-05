@@ -219,7 +219,7 @@ For zsh and bash the block also keeps the tmux guard shim (`~/.local/share/rk/sh
 | `rk ports` | Print the port policy — reserved blocks, daemon default, effective port, and collision warnings (not a listing of listening ports). |
 | `rk skill` | Print the agent skill bundle — a static usage briefing for agents operating HexoKit. |
 | `rk context` | Save, load, or list private handoff notes for agents on the same host (`save`, `load`, `list`). |
-| `rk mcp` | MCP server over stdio — an allowlisted proxy over rk verbs for chat clients with no shell on the box (Claude Desktop connector command: `ssh <box> rk mcp`). |
+| `rk mcp` | Serve allowlisted rk verbs over stdio (Claude Desktop connector command `ssh <box> rk mcp`). Use `rk mcp tools` to list a daemon’s tools and `rk mcp call` to run one over HTTP. |
 | `rk notify` | Send a Web Push notification to your subscribed devices. Fail-silent. |
 | `rk telemetry` | Inspect or change the anonymous usage setting. [Telemetry and privacy](docs/site/telemetry.md). |
 | `rk present` | Show a file, directory, `:port`, or URL to the user as a web tile on the current window. |

@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "HexoKit conformance to the shll toolkit standards. Covers HEAD-build audits, help-dump, the embedded skill bundle, Principle 9 output budgets and --quiet, command-surface checks including rk context, and update, version, and install-composition contracts."
+description: "HexoKit conformance to the shll toolkit standards. Covers HEAD-build audits, help-dump, the embedded skill bundle, output budgets and quiet mode, command-surface checks including the MCP client and context commands, and update, version, and install composition."
 ---
 # Toolkit Standards Conformance
 
@@ -841,32 +841,27 @@ The `rk gui` family (`gui.go` + `gui_supervise.go` + `gui_exec.go` + `gui_shot.g
 - **The `skill` standard covers the `gui` topic page** — canonical `docs/site/skill/gui.md` (≤150 lines), synced to the embedded copy by `scripts/sync-skill.sh`, drift-guarded and budget-tested by the shared `TestSkillTopics*` tables, and registered as `skillTopics["gui"]` so the `Topics:` help line and `rk skill topics` enumerate it; the page teaches `rk gui launch` (the allowlisted launcher) and the seeded profile directory beside `exec`/`shot`, and the core bundle carries the topic-index line plus one capability row for `rk gui exec <cmd…>` / `rk gui shot [--out f.png]` (gated on the user's `gui.enabled` switch). (bbv1) (2jl3)
 - **readme-extraction: the README and docs/site carry the GUI surface.** The README's `## GUI — the host's desktop in a tile` section (between the boards section and the phone section) links `docs/site/gui.md` naturally, and § Command reference carries a `rk gui` row; `docs/site/gui.md` is the human GUI guide (the boards/notifications guide shape — H1, the absolute back-link to the README, ten sections from *What it is* to *Troubleshooting*) and names only commands present in `rk help-dump`; `docs/site/install.md` § Prerequisites carries the optional-GUI bullet (`tigervnc-standalone-server icewm` on Debian/Ubuntu) with a relative `gui.md` link. Links between `docs/site` pages are relative; anything leaving the published set is an absolute `https://github.com/sahil87/hexokit/blob/main/…` URL. (91px)
 
-The `rk mcp` verb (`mcp.go` — see
-[cli](/run-kit/architecture/cli.md) § CLI Subcommands, `mcp` row; the
-subsystem contract in [mcp](/run-kit/mcp.md)) is the twenty-third surface
-measured against the same checks (260910-nuf6-rk-mcp-stdio):
+The `rk mcp` command family serves MCP over stdio and exposes an HTTP client.
+See [the MCP contract](/run-kit/mcp.md) and [the CLI command table](/run-kit/architecture/cli.md).
 
-- **help-dump: the visible root verb dumps.** `mcpCmd` is registered
-  unconditionally on `rootCmd` (`root.go`'s `init()`, next to `skillCmd`) and
-  carries `Short`/`Long` blocks, so the cobra tree walk publishes it with no
-  help-dump code change; `cmd/rk/mcp_test.go` asserts the dump contains a
-  visible `run-kit mcp` node and that `rk mcp --help` names the connector
-  command `ssh <box> rk mcp`.
-- **Principle 9: stdout is the protocol channel — the strictest data/chatter
-  split.** Nothing but MCP protocol may be written to stdout; every diagnostic
-  goes to stderr (an `slog` text handler on `cmd.ErrOrStderr()`). The
-  inherited persistent `--quiet` is therefore irrelevant (nothing but protocol
-  reaches stdout either way), and the verb takes no flags of its own.
-- **Exit-code convention (P4)**: 0 when the client disconnects or the context
-  is cancelled, 1 operational (the startup drift guard failing — the error
-  names the offending policy row), 2 usage (a stray positional via
-  `usageArgs(cobra.NoArgs)`).
-- **The `skill` standard is the instructions source, not a new topic** — the
-  server's MCP `instructions` field is the core skill bundle bytes verbatim
-  (byte-identical to `rk skill`; the E2E asserts equality with
-  `docs/site/skill.md`), and the bundle itself is unchanged: `rk mcp` is a
-  transport, not an agent capability, so no topic page changes and the 150-line
-  budget is untouched.
+- **Help and discovery (P3).** The Cobra tree publishes `mcp` with the visible
+  `tools` and `call` children. `TestMCPClientHelpDump` checks both children, and
+  `TestMCPHelpNamesConnectorCommand` checks `ssh <box> rk mcp` in the parent help.
+- **Output and exit codes (P2, P4, P9).** Bare `rk mcp` writes protocol to
+  stdout and diagnostics to stderr. `tools` prints a compact table or one
+  `--json` envelope. Positional names narrow the listing, and table
+  descriptions are capped at 72 characters. `call` prints the standard
+  envelope from `RunE`, returns 0 for success, 2 for usage, and 1 for an
+  operational error, and reports omitted images on stderr.
+- **Mutation boundary (P5).** The `tools` command reads the remote tool list.
+  The `call` help states that a tool may change remote state and points to
+  the annotations in `rk mcp tools --json`.
+- **Skill bundle (P10).** The Capabilities section in `docs/site/skill.md`
+  documents the client commands and `--host`. `scripts/sync-skill.sh` copies the
+  canonical bundle into the CLI embed, which supplies both `rk skill` output
+  and the server's MCP instructions. `TestSkillTopicsMatchCanonical` checks
+  byte equality, and `TestSkillTopicsWithinLineBudget` enforces the
+  150-line core budget.
 
 The `rk url --mcp` flag (a flag on an existing verb, not a new surface — see
 [cli](/run-kit/architecture/cli.md) § CLI Subcommands, `url` row) satisfies the
@@ -1202,11 +1197,11 @@ PASS — no principle gaps remain open. The conformance mechanisms:
   (verdict-bearing verbs also carry `result` on the failure branch). `ok`
   mirrors the exit code; the verb's document keeps its shape verbatim inside
   `result` — the envelope wraps, never reshapes, so shape-stability guarantees
-  apply to the document inside `result`. Seventeen verbs emit it (`mux
+  apply to the document inside `result`. Read verbs that emit it include `mux
   sessions`/`panes`/`capture`/`process`, `status`, `cron list`, `gui
   status`/`windows`, `tab show`/`web ls`/`new`, `code exec` (single and
   `--all`), `code editors`, `doctor`, `daemon status`, `mux snapshot list`,
-  `gui shot`); the convention is owned by `outputSink.Envelope`
+  `gui shot`, and `mcp tools`. The convention is owned by `outputSink.Envelope`
   (`cmd/rk/output.go`) plus the central failure writer (`cmd/rk/root.go`), and
   there is no unwrapped `--json` form. The one boundary: pre-`RunE` usage
   errors (flag-parse, `Args` validators) emit no envelope — bare stderr, exit

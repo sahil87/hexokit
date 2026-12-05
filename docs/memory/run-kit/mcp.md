@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "The rk MCP surface — `rk mcp` (stdio) and the daemon's `/mcp` route over `internal/mcp`: compiled-in policy table, Cobra-introspected schemas + `Resolve` drift guard, argv `Executor` (stdin, 45 s cap, `TMUX` stripped), JSON/image result parsing, code_exec editor selection, `cron_add` scheduling inputs, the `OriginPolicy`-guarded SDK transport (Host checks off, tailnet `https` origin), `rk doctor` rows, `rk url --mcp`, the Settings/palette endpoint from the page origin, and the E2E harness."
+description: "rk MCP server over stdio and streamable HTTP, including the tool policy, schemas, argv execution, results, code_exec editor selection, cron_add scheduling inputs, and Origin guard. Covers the SDK client behind rk mcp tools and call, host resolution, deadlines, error classes, JSON envelopes, and endpoint discovery."
 ---
 # rk MCP Surface
 
@@ -8,17 +8,17 @@ description: "The rk MCP surface — `rk mcp` (stdio) and the daemon's `/mcp` ro
 
 ## Overview
 
-run-kit exposes an MCP (Model Context Protocol) surface: a mechanical, allowlisted proxy over existing `rk` verbs, so a chat client with no shell on the box can see and steer the estate. Two transports serve the same `internal/mcp` server: `rk mcp` over stdio (the Claude desktop app's connector command `ssh <box> rk mcp`) and the daemon's `/mcp` streamable-HTTP route (MCP clients already on the tailnet — Claude Code and kin). The CLI stays the single contract — every tool is exactly one verb invocation executed as an argv child process. The design authority is `docs/specs/mcp.md`; this file records the shipped state.
+Bare `rk mcp` serves allowlisted `rk` verbs over stdio, and the daemon serves the same tool policy at `/mcp` over streamable HTTP. The `rk mcp tools` and `rk mcp call` clients discover and invoke those tools on a selected daemon. [MCP specification](../../specs/mcp.md).
 
 ## Requirements
 
 ### Requirement: The policy table is the allowlist
-`internal/mcp` SHALL define the `Row`/`Arg`/`ArgType`/`ResultKind`/`Annotations` types and the compiled-in package-level `Table []Row`; a verb with no row is not a tool. `ToolTimeoutCap` MUST be the single named constant `45 * time.Second`; a row with `Timeout == 0` uses the cap, and a row above it fails `Resolve`. A `neverTools` prefix list (`serve`, `daemon`, `remote`, `desktop`, `update`, `agent setup|hook`, `mux guard|init-conf`, `completion`, `shell-init`, `help-dump`, `role`, `tutorial`, `cron tick`, `gui supervise|env`, `mcp`) MUST be rejected by `Resolve`. Bare `skill` stays a never-tool through `skill_topic`'s required `topic` input rather than this list.
+`internal/mcp` SHALL define the `Row`/`Arg`/`ArgType`/`ResultKind`/`Annotations` types and the compiled-in package-level `Table []Row`; a verb with no row is not a tool. `ToolTimeoutCap` MUST be the single named constant `45 * time.Second`; a row with `Timeout == 0` uses the cap, and a row above it fails `Resolve`. A `neverTools` prefix list (`serve`, `daemon`, `remote`, `desktop`, `update`, `agent setup|hook`, `mux guard|init-conf`, `completion`, `shell-init`, `help-dump`, `role`, `tutorial`, `cron tick`, `gui supervise|env`, `mcp`) MUST be rejected by `Resolve`. The `mcp` prefix excludes the two client commands from tool exposure. `skill_topic` requires a topic and serves individual topic pages.
 
 #### Scenario: An unlisted verb is unreachable
 - **GIVEN** the compiled `Table`
 - **WHEN** an MCP client lists tools
-- **THEN** exactly one tool per row appears, named by `Row.Tool`, and `kill`, `serve`, and `mcp` are absent
+- **THEN** exactly one tool per row appears, named by `Row.Tool`, and `serve` and the `mcp` command family are absent
 
 ### Requirement: The drift guard resolves every row at startup
 `Resolve(root, table)` MUST validate each row against the live Cobra tree, read-only: the `Path` resolves exactly (a partial `Find` is a miss); every `Flag` and flag-shaped `Literal` (`--json`; the `-` stdin marker and the `--` end-of-flags separator are exempt) exists via `LocalFlags()`/`InheritedFlags()` long-name and shorthand lookups; the pflag `Value.Type()` is compatible with the input type (`bool`⇔Boolean, `int`/`int64`⇔Integer, `string`/`duration`⇔String — a duration pflag is a string over the wire and the row carries the Go-duration pattern, `stringArray`/`stringSlice`/`skill`⇔StringArray — `skill` is riff's custom repeatable-flag pflag type); and duplicate tool names, a `Stdin` naming no string input of the row, a `Format` positional naming an input the row lacks, and an over-cap timeout are errors. Every error names the offending row (and flag). `Resolve` also validates the conditional model fields (`checkConditionals`): every `When` and `OneOf` member must name a non-literal input of the row; a `Default` rides only a string/integer `Flag` arg (never a Boolean, positional, or Literal) and an Integer default must parse; and an optional (non-required) stdin input must be a `OneOf` member (`checkStdin`). `cmd/rk/mcp_test.go` asserts `Resolve(rootCmd, Table)` succeeds, so a renamed or re-flagged verb fails `go test`, never the model; `rk mcp` re-runs the same resolution at startup and exits 1 with the same message.
@@ -77,7 +77,7 @@ Thirteen mutating rows follow `gui_shot`, in table order `notify`, `riff`, `new_
 Eight of the thirteen carry description overrides because Cobra help written for a terminal misleads a model on them: `tab_web` (which inputs each action requires — the `board` description's pattern), `riff` (`server`/`repo` required over MCP, `skill` items are slash commands rendered for the resolved provider, no `--cmd`, and the receipt's `panes[0]` is the task pane), `new_window` (born idle; how `session`/`cwd` default; the result shape), `operator` (idempotent — `created:false` means an operator already existed on that server), `cron_add` (the prompt is text typed into an agent, never a command; requires exactly one schedule input (`every`, `idle_every`, `backoff`, `cron`, `in`, or `at`) and exactly one of `role`, `pane`, and `session`), `gui_exec` (always detached; pair with `gui_status`/`gui_shot`), `kill` (gated on agent state and server protection; a refusal is the verb's error, and there is no force path over MCP), and `notify` (`delivered:false` is not an error — the verb is fail-silent by contract). No row exposes `--force`, `--cmd`, `--respawn`, or `--ready`. (260911-fr5t-cli-spawn-and-steer-receipts)
 
 ### Requirement: `rk mcp` serves the SDK server over stdio
-`rk mcp` MUST be a visible root verb (`cmd/rk/mcp.go`, registered after `skillCmd`) taking no arguments (`usageArgs(cobra.NoArgs)`, `SilenceUsage`), with stdout reserved for the protocol and all diagnostics on stderr via an `slog` text handler. `runMCP` passes the Cobra root (introspected, never executed), `os.Executable()`, `displayVersion()`, and the instructions — the core skill bundle bytes verbatim, byte-identical to `rk skill`'s output (topic pages are content, not tools; the bundle itself is unchanged) — into `mcp.New`, then serves `RunStdio` under a SIGINT/SIGTERM-cancelled context. The wire protocol is owned by the pinned `github.com/modelcontextprotocol/go-sdk v1.7.0` (imported under the `mcpsdk` alias; it pulls `github.com/google/jsonschema-go` indirectly) — run-kit writes no protocol code. The server holds no state beyond the SDK session, and the tool list is static for the process life (no `listChanged`). Nothing in `internal/mcp` assumes a transport — `rk mcp` serves the server over stdio (`RunStdio`) and the daemon's `/mcp` route serves the same instance over streamable HTTP (`HTTPHandler`).
+Bare `rk mcp` MUST serve MCP over stdio and reserve stdout for the protocol. `mcpCmd` uses `usageArgs(cobra.NoArgs)` and `SilenceUsage`. `runMCP` passes `rootCmd`, `os.Executable()`, `displayVersion()`, and the embedded core skill bundle to `mcp.New`. The instructions are byte-identical to `rk skill` output. The server uses an `slog` text handler on stderr and runs under a SIGINT/SIGTERM-cancelled context. The connector command is `ssh <box> rk mcp`.
 
 ### Requirement: The daemon mounts the same server over streamable HTTP at `/mcp`
 `(*Server).HTTPHandler(policy OriginPolicy, logger *slog.Logger) http.Handler` (`internal/mcp/http.go`) MUST return `mcpsdk.NewStreamableHTTPHandler(getServer, opts)` — `getServer` answering `s.sdk` for every request, so every session shares the one policy table and executor — wrapped by the Origin guard. `HTTPRoutePath` MUST be `"/mcp"`. The options are stateless (`Stateless` true: no `Mcp-Session-Id` is issued and `GET`/`DELETE` are answered 405; the SDK accepts MCP `2026-07-28` clients only in this mode), SSE responses (`JSONResponse` false, the SDK default), no `EventStore` (no stream resumption), `CrossOriginProtection` nil (deprecated, and its `Origin == Host` fail-open is the reference the spec forbids), `DisableLocalhostProtection` true (the SDK's loopback-arrival/non-loopback-`Host` 403 would reject every request behind a loopback-terminating reverse proxy — `tailscale serve` in front of the `127.0.0.1` bind — and `originGuard` is the only DNS-rebinding guard; § Design Decisions). Nothing is held between requests (Constitution II). `rk serve` wires the mount fail-soft via `wireMCP` (`cmd/rk/serve.go` — a named function taking the root via `cmd.Root()` rather than the `rootCmd` package var, because `rootCmd`'s no-args default delegates to `serveCmd.RunE` and a var reference back would be an initialization cycle): an `mcp.New` failure logs `mcp: /mcp disabled — policy table did not resolve` at WARN and leaves the route answering 503 (the daemon must still come up — availability first); success logs `mcp: /mcp mounted` with `tools` and `origins` at INFO and calls `apiServer.SetMCPHandler(server.HTTPHandler(policy, logger))`. `Exe` is `os.Executable()` for parity with `rk mcp` — every upgrade path restarts the daemon, so the running binary's own path is the right verb executable for its lifetime. (260911-cl9j-mcp-http-route)
@@ -133,6 +133,46 @@ The Settings dialog's General tab MUST render a read-only **MCP endpoint** row (
 
 ### Scope: what the surface does not ship
 Every allowlist-v1 row has a policy row except `present` (tier two — no row); `mux new` emits a `--json` receipt but has no row (the allowlist names no `mux new` tool). `/mcp` carries no `EventStore` (no stream resumption), no `listChanged`, and no MCP resources or prompts; Beyond the tailnet DNS name at `:443`, `https` allowlist entries for a TLS-terminating proxy (a non-443 `tailscale serve --https=<port>`, or another proxy name) are not derived — the spec defines no config key for one. Sequencing lives in `fab/plans/sahil/26-09-10-rk-mcp.md` (waves W2–W3). (260910-nuf6-rk-mcp-stdio) (260911-cl9j-mcp-http-route) (sjs1) (260911-i2vm-cli-send-await-receipts) (260911-ehm2-cli-json-read-verbs) (260911-fr5t-cli-spawn-and-steer-receipts)
+
+## Client
+
+`internal/mcpclient.Client` takes a resolved endpoint and opens and closes one SDK session per operation. The pinned MCP SDK handles discovery, version negotiation, and the fallback to `initialize`. The transport sends POST requests with an empty capability set and no `Origin` header or credentials. Standalone SSE, transport retries, and redirects are disabled. The daemon's stateless endpoint issues no session ID. The operation deadline also prevents a detached SDK cancellation notification from making a late HTTP request.
+
+### Host selection
+
+The two client commands own the CLI's `--host` flags. Omission uses `resolveOrigin(ctx) + mcp.HTTPRoutePath`. An explicitly empty value is a usage error before any request. An HTTP(S) URL requires a host and rejects userinfo. An empty or root path becomes `/mcp`, while a custom path is preserved. A lookup key in the [remote store](/run-kit/remote-hosts.md) uses `remote.File.Find` and the matched tunnel's `Remote.Origin()` plus `/mcp`. An unknown key is a usage error that lists registered names, or reports an empty store, and offers a URL accepted by the same resolver. For an unmatched `box:6123`, the diagnostic suggests `http://box:6123`. For a key such as `user@box`, it uses a generic HTTP URL example.
+
+### Tool listings
+
+`rk mcp tools [tool...]` lists tools in name order. The `TOOL`, `INPUTS`, and `DESCRIPTION` table lists required properties first in schema order and marks them with `*`, then lists optional properties alphabetically. A tool with no properties shows `-`. Descriptions use the first line with a 72-character limit. `--json` returns an envelope containing the endpoint, server name and version, and the tools with full descriptions, input schemas, and available annotations. Positional tool names filter either output form. A missing name is a usage error that lists the tools available at that endpoint.
+
+`ListTools` checks the operation context before fetching and after processing each page. A repeated cursor is a protocol error, including cycles across multiple pages. SDK sending middleware rejects null tool entries before the SDK filters annotations.
+
+### Tool calls and the JSON envelope
+
+`rk mcp call <tool>` accepts a JSON object in `--input`, with `{}` as the default. `--input -` reads stdin. Both input forms are capped at 1 MiB and accept only JSON whitespace around the object (space, tab, line feed, and carriage return). Input validation precedes the request.
+
+`CallTool` joins text blocks in wire order with newlines and returns the MCP `isError` flag and the number of omitted non-text blocks. `Result.Envelope` rebuilds the CLI document from that flag and the joined text.
+
+| MCP result | CLI result |
+|---|---|
+| Success with valid JSON text | `ok:true` with the parsed JSON value, including `null`, in `result` |
+| Success with other text | `ok:true` with the text as a JSON string in `result` |
+| Error with a JSON object containing a string `message` | `ok:false` with `code`, `message`, and optional string `hint` and `reason`. The code is `usage` when supplied and `operational` otherwise |
+| Error with other text | `ok:false` with code `operational` and the text as `message` |
+
+The call prints one envelope from `RunE` through `outputSink` and reports omitted image blocks on stderr. Exit codes are 0 for success, 2 for usage, and 1 for operational errors. Server argument validation emits `{"code":"usage","message":…}`, which the call reports as exit 2. Flag parsing and positional validation errors before `RunE` use Cobra's stderr diagnostic. The listing uses the same error envelope with `--json` and prints diagnostics and hints to stderr in table mode.
+
+### Deadlines and errors
+
+`ConnectTimeout` bounds TCP dial to 5 s. `ListTimeout` bounds the listing to 15 s and `CallTimeout` is `mcp.ToolTimeoutCap + 5*time.Second` (50 s). A transport failure is classified for the failing request, so a dial refusal after successful discovery still yields `unreachable`. Typed Go errors name the endpoint and unwrap to their causes.
+
+| Error | CLI outcome |
+|---|---|
+| `UnreachableError` for a transport failure without an HTTP response | Operational with reason `unreachable`. The hint names `rk remote connect <name>` for a registered remote, recommends checking the address and daemon for a URL, or points to `rk daemon status` for the local daemon |
+| `TimeoutError` when the operation deadline passes after connecting | Operational with reason `timeout`. The message names the tool or `tools/list`, endpoint, and time limit |
+| `UnknownToolError` for JSON-RPC `CodeInvalidParams` on `tools/call` | Usage with the server's message and a hint to run `rk mcp tools` with the same host selection |
+| `ProtocolError` for other failures, including HTTP error responses and malformed listings | Operational with a hint that `rk url --mcp` on the target machine prints its endpoint |
 
 ## Design Decisions
 

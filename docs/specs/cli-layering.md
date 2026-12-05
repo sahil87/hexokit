@@ -78,7 +78,7 @@ the daemon.
 - **Conversation verbs**: `present`, `browse`, `notify`, `riff`.
 - **Lifecycle core**: `serve` (default), `daemon` (already a family), `url`, `status`, `doctor`, `update`.
 - **Client families**: `desktop`, `code-server`, `remote` — already families; no super-family.
-- **`mcp`**: the stdio MCP server — a transport verb typed into connector configs (`ssh <box> rk mcp`), not by humans; kept visible so the connector command is documentable and discoverable ([mcp.md](mcp.md) § Transports).
+- **`mcp`** serves MCP over stdio for connectors (`ssh <box> rk mcp`). Use `rk mcp tools` to list a daemon's tools and `rk mcp call` to run one over HTTP. [MCP transports and client](mcp.md#transports).
 - **`board`**: a new flat family (see § New families for API-only capabilities) — flat like `tab`, whose `@N` grammar it shares.
 - **`context`** is a flat root family. `save`, `load`, and `list` work directly with private handoff notes in the state home and need only the CLI.
 
