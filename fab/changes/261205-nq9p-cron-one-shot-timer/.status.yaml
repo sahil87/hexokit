@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,13 +33,14 @@ stage_metrics:
     apply: {started_at: "2026-12-05T19:23:05Z", driver: fab-fff, iterations: 6, completed_at: "2026-12-05T19:24:18Z"}
     review: {started_at: "2026-12-05T19:24:18Z", driver: fab-fff, iterations: 6, completed_at: "2026-12-05T19:26:47Z"}
     hydrate: {started_at: "2026-12-05T19:26:47Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T19:34:59Z"}
-    ship: {started_at: "2026-12-05T19:34:59Z", driver: fab-fff, iterations: 1}
-prs: []
+    ship: {started_at: "2026-12-05T19:34:59Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T19:39:13Z"}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1283
 base_branch: main
 true_impact:
-    added: 4503
-    deleted: 186
-    net: 4317
+    added: 4601
+    deleted: 242
+    net: 4359
     excluding:
         added: 3492
         deleted: 163
@@ -48,10 +49,10 @@ true_impact:
         added: 2075
         deleted: 41
         net: 2034
-    computed_at: "2026-12-05T19:34:59Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-05T19:39:13Z"
+    computed_at_stage: ship
 change_type_source: explicit
 summary: Document cron one-shot timers across scheduling, receipt recovery, CLI, HTTP, MCP, and the Console UI
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-05T19:34:59Z
+last_updated: 2026-12-05T19:39:13Z
