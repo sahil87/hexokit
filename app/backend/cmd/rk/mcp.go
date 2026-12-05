@@ -22,16 +22,24 @@ import (
 // instructions are the core skill bundle, verbatim from the embed.
 var mcpCmd = &cobra.Command{
 	Use:   "mcp",
-	Short: "Serve run-kit's MCP tools over stdio (connector command: ssh <box> rk mcp)",
+	Short: "Serve MCP over stdio or use 'mcp tools' and 'mcp call' over HTTP",
 	Long: "Serve run-kit's MCP (Model Context Protocol) tools over stdio — an " +
 		"allowlisted proxy over rk verbs for chat clients with no shell on the box " +
 		"(Claude Desktop connector command: `ssh <box> rk mcp`). Every tool is exactly " +
 		"one rk verb invocation; the tool list is the compiled-in policy table " +
 		"(docs/specs/mcp.md). stdout is the protocol channel — all diagnostics go to " +
-		"stderr.",
+		"stderr. Use 'rk mcp tools' to list a daemon's tools and 'rk mcp call' to run one over HTTP.",
 	Args:         usageArgs(cobra.NoArgs),
 	SilenceUsage: true,
 	RunE:         runMCP,
+}
+
+func init() {
+	mcpToolsCmd.Flags().StringVar(&mcpToolsHost, "host", "", "Registered remote name or HTTP(S) URL (defaults to the local daemon)")
+	mcpToolsCmd.Flags().BoolVar(&mcpToolsJSON, "json", false, "Print the full listing as a JSON envelope")
+	mcpCallCmd.Flags().StringVar(&mcpCallHost, "host", "", "Registered remote name or HTTP(S) URL (defaults to the local daemon)")
+	mcpCallCmd.Flags().StringVar(&mcpCallInput, "input", "{}", "Tool arguments as a JSON object, or - to read from stdin (up to 1 MiB)")
+	mcpCmd.AddCommand(mcpToolsCmd, mcpCallCmd)
 }
 
 func runMCP(cmd *cobra.Command, _ []string) error {

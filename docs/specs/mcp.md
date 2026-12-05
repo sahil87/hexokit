@@ -19,6 +19,7 @@ lands in a verb, so every pane agent gets it for free.
 | Role | Is | Owns |
 |------|----|------|
 | **MCP client** | Claude Desktop (stdio, connector command `ssh <box> rk mcp`); Claude Code or any MCP client on the tailnet (streamable HTTP at `/mcp`) | Tool selection, the confirmation UX driven by tool annotations, its own call timeout |
+| **`rk` as an MCP client** | `rk mcp tools` and `rk mcp call` over streamable HTTP | Endpoint selection, tool discovery, call deadlines, and the CLI output envelope |
 | **MCP server** | `internal/mcp` inside the `rk` binary, reached as `rk mcp` (stdio) or as the daemon's `/mcp` handler | The policy table, schema generation, argv execution, envelope parsing, `isError` mapping, the timeout cap. Holds **no** state beyond the live transport |
 | **`rk` verbs** | The CLI — the single contract | Behavior, validation, exit codes, the `--json` envelope, receipts. Every tool is exactly one verb invocation |
 | **Daemon** | `rk serve` | Reached only *through* verbs that already call it (`notify`, `present`, `operator request`, `board`, `tab wake`); hosts the `/mcp` route |
@@ -398,10 +399,10 @@ family (like `tab`, with which it shares the `@N` grammar). Over `GET /api/board
 
 ### `rk mcp` (stdio)
 
-A new visible root verb — a transport, typed into connector configs rather than by
-humans. No flags in v1. The Claude Desktop connector command is `ssh <box> rk mcp`.
-`rk doctor` gains a row that lists the tool count and confirms every policy row
-resolves.
+Bare `rk mcp` serves stdio. The Claude Desktop connector command is
+`ssh <box> rk mcp`. The bare command takes no transport flags. See [Client](#client)
+for the HTTP command variants. `rk doctor` lists the tool count and confirms that
+every policy row resolves.
 
 ### `/mcp` (streamable HTTP)
 
@@ -453,6 +454,46 @@ The SDK's streamable-HTTP handler, mounted on the daemon router and sharing
   version only in stateless mode. Older clients' `initialize` handshake still
   works, sessionless. Nothing is lost: the tool list is static (no `listChanged`),
   so the server never has anything to push over a `GET` stream.
+
+## Client
+
+`rk` uses the MCP SDK client for discovery, version negotiation, and tool
+requests. The SDK can fall back to the legacy `initialize` handshake. Each
+invocation opens and closes a session with the stateless daemon. Requests use
+HTTP POST only and carry no `Origin` header. Transport retries are disabled.
+
+- `rk mcp tools [tool...] [--host <name|url>] [--json]` lists tools by name.
+  The table marks required inputs with `*` and shows a short description.
+  JSON output includes the endpoint, server name and version, full descriptions,
+  input schemas, and tool annotations. Pass tool names to narrow either form.
+- `rk mcp call <tool> [--host <name|url>] [--input '<json>' | --input -]`
+  runs a tool and can change remote state. Check the annotations in
+  `rk mcp tools --json`. Input defaults to `{}` and must be a JSON object.
+  Use `--input -` to read up to 1 MiB from stdin.
+
+Both commands accept an HTTP(S) URL. An empty path or `/` becomes `/mcp`,
+and a custom path is used as given. URLs with embedded credentials are rejected.
+A registered `rk remote` name uses its local tunnel origin plus `/mcp`.
+Omit `--host` to use the local endpoint printed by `rk url --mcp`.
+
+`rk mcp call` joins text blocks with newlines and rebuilds one JSON envelope
+from the text and the MCP `isError` flag. Non-text blocks produce a note on stderr.
+
+| MCP result | CLI envelope |
+|---|---|
+| Success with valid JSON text | `ok:true` with the JSON value in `result` |
+| Success with other text | `ok:true` with a JSON string in `result` |
+| Error with a JSON object containing a string `message` | `ok:false` with `code`, `message`, and any `hint` and `reason` fields. The code is `usage` when supplied and `operational` otherwise |
+| Error with other text | `ok:false` with code `operational` and the text as `message` |
+
+Exit codes are 0 for success, 2 for usage errors (including unknown tools),
+and 1 for operational errors. After command execution begins, call failures
+also produce an envelope. Listing failures produce an envelope with `--json`
+and diagnostics on stderr in table mode.
+
+Connection attempts have a 5 s TCP dial timeout. Listings have a 15 s deadline
+and calls have a 50 s deadline, 5 s beyond the server's tool timeout cap.
+Both client verbs are excluded from the MCP tool policy.
 
 ## Security mapping
 
