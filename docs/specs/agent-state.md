@@ -246,7 +246,7 @@ after the fab-kit dual-read change ships** and the operator's fleet shows
 3. The dual-write second `set-option` in `rk agent hook`.
 4. The CopyOnly semantics on the two pane migration rows (they become
    unset-only for one further release, then are deleted).
-5. `rkHookMarker` (the gen-1 hook recogniser).
+5. `legacyOwnedHook` and `rkHookMarker` (the gen-1 hook recogniser).
 6. The doctor `agent hooks` row's gen-1/gen-2 classification (the row itself
    stays; its FAIL branches for generations < 3 can go once nothing reports
    them).
@@ -279,16 +279,21 @@ Claude Code, with codex / copilot / gemini / opencode as additive follow-ups.
 
 The hooks merge into the Claude settings shape
 `hooks → <Event> → [ { matcher?, hooks: [ { type: "command", command } ] } ]`.
-`rk agent setup` is idempotent (re-run replaces the rk-owned entries in place,
+`rk agent setup` is idempotent (re-run replaces the rk-owned handlers in place,
 never duplicates, never touches non-rk hooks), shows the settings diff and asks
 for confirmation before writing, and supports `--uninstall` to remove exactly
-the rk-owned entries. rk-owned entries are identified by **any of three**
-markers in the command string — the legacy
-`@rk_agent_state` option-name marker (the old inlined one-liner — retired name, see § Naming / Deprecation window), the
-second-generation ` agent-hook ` invocation substring, **or** the third-generation
-` agent hook ` family form the installer writes today — matching
-all three is what lets a re-run on the new binary migrate old-generation entries in
-place and lets `--uninstall` remove every generation.
+the rk-owned handlers. Ownership is decided per handler, on the whole command:
+a handler is rk's only when its command equals a wrapper the installer wrote in
+some release — the inlined `@rk_agent_state` one-liner (retired name, see
+§ Naming / Deprecation window), the second-generation `agent-hook` wrapper, or
+the `agent hook` family wrapper the installer writes today. Recognising every
+released form is what lets a re-run migrate old-generation handlers in place
+and lets `--uninstall` remove every generation. A command with anything before,
+after or inside a wrapper, or one that only mentions an rk hook, is the user's.
+A matcher group holding both kinds keeps its other handlers in order, its
+matcher and its other keys; only a group left with no handlers is dropped.
+`rk doctor`'s `agent hooks` row classifies the same set of commands and no
+others.
 
 ---
 

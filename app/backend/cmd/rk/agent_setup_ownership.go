@@ -71,5 +71,12 @@ func rkHandlerCommand(value any) (string, bool) {
 	if !ok || (handler["type"] != nil && handler["type"] != "command") {
 		return "", false
 	}
-	return cmd, legacyOwnedHook(cmd) || delegatedOwnedHook(cmd)
+	return cmd, rkOwnedHookCommand(cmd)
+}
+
+// rkOwnedHookCommand reports whether cmd is, in full, a wrapper the installer
+// wrote. It is the one definition of ownership setup and doctor share: doctor
+// must not report as rk's a command setup would leave in place.
+func rkOwnedHookCommand(cmd string) bool {
+	return legacyOwnedHook(cmd) || delegatedOwnedHook(cmd)
 }

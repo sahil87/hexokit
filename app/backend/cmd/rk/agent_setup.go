@@ -997,9 +997,9 @@ func renderHooksSummary(out io.Writer, header string, hooks []agentHook, existin
 	}
 }
 
-// countRkEntries counts the rk-owned hook entries across every event array in
-// settings — the replace/remove accounting renderHooksSummary reports. Every
-// hook-command generation counts (isRkEntry matches all three markers).
+// countRkEntries counts the hook groups holding an rk-owned handler across
+// every event array in settings — the replace/remove accounting
+// renderHooksSummary reports. Every released wrapper generation counts.
 func countRkEntries(settings map[string]any) int {
 	n := 0
 	for _, v := range asMap(settings["hooks"]) {
@@ -1209,7 +1209,7 @@ func isRkEntry(entry map[string]any) bool {
 	return len(rkEntryCommands(entry)) > 0
 }
 
-// rkEntryCommands returns recognized installer commands for doctor's generation check.
+// rkEntryCommands returns the installer commands among a hook group's handlers.
 func rkEntryCommands(entry map[string]any) []string {
 	if entry == nil {
 		return nil

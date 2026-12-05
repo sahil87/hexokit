@@ -1371,7 +1371,9 @@ func agentHooksStatus(agent agentConfig, readFile func(string) ([]byte, error), 
 // agent's settings file. claude/codex/gemini carry the nested shape under a
 // "hooks" root; agy's named-hooks document IS the root (walked whole). The
 // recursive command walk collects every "command" string in the relevant
-// subtree, so both shapes classify through the same generation markers.
+// subtree, so both shapes classify through the same generation markers. Only
+// commands setup owns are classified; a user's command that wraps or mentions
+// an rk hook is not an rk install.
 func jsonHooksStatus(agent agentConfig, readFile func(string) ([]byte, error), stat func(string) (os.FileInfo, error)) (bool, string, string) {
 	data, err := readFile(agent.settingsPath)
 	if err != nil {
@@ -1395,6 +1397,11 @@ func jsonHooksStatus(agent agentConfig, readFile func(string) ([]byte, error), s
 	staleGen := 0
 	note := ""
 	for _, cmd := range walkJSONCommands(root) {
+		// Setup replaces only the commands it owns, so the stale and dangling
+		// hints (both "re-run `rk agent setup`") hold for those alone.
+		if !rkOwnedHookCommand(cmd) {
+			continue
+		}
 		switch gen := classifyHookGeneration(cmd); gen {
 		case 1, 2:
 			stale++
@@ -1428,8 +1435,7 @@ func jsonHooksStatus(agent agentConfig, readFile func(string) ([]byte, error), s
 
 // walkJSONCommands collects every "command" string value in a JSON-shaped
 // tree — one walk covering the nested hooks→Event→[].hooks[] shape and agy's
-// named flat handler arrays alike. Non-marker commands classify as generation
-// 0 downstream and are ignored.
+// named flat handler arrays alike. The caller decides which of them are rk's.
 func walkJSONCommands(v any) []string {
 	var out []string
 	switch t := v.(type) {
