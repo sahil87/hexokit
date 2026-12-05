@@ -18,6 +18,7 @@ import { focusSidebarCurrentRow, restoreWindowFocus } from "@/lib/sidebar-events
 vi.mock("@/lib/sidebar-events", () => ({
   focusSidebarCurrentRow: vi.fn(() => true),
   restoreWindowFocus: vi.fn(() => true),
+  setSidebarHostAvailable: vi.fn(),
 }));
 
 const mockFocusRow = vi.mocked(focusSidebarCurrentRow);

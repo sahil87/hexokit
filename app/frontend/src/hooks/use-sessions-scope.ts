@@ -21,3 +21,18 @@ export type SessionsScope = (typeof SESSIONS_SCOPES)[number];
 export function useSessionsScope(): [SessionsScope, (next: SessionsScope) => void] {
   return useLocalStorageEnum<SessionsScope>(SESSIONS_SCOPE_KEY, "current", SESSIONS_SCOPES);
 }
+
+/**
+ * Whether the sessions pane narrows to the current server alone — `current`
+ * scope AND a current server that is in the list. Otherwise (`all` scope, the
+ * board route's `null`, a stale route param) every server's group shows. The
+ * one rule behind the sidebar's filter + force-open + CUR-scope chevron
+ * spacer and the palette's Fold/Unfold gating, so the two cannot disagree.
+ */
+export function isCurrentOnlyScope(
+  scope: SessionsScope,
+  currentServer: string | null,
+  servers: ReadonlyArray<{ name: string }>,
+): boolean {
+  return scope === "current" && currentServer !== null && servers.some((s) => s.name === currentServer);
+}

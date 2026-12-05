@@ -8,8 +8,9 @@ import { ChromeProvider } from "@/contexts/chrome-context";
 import { useSettingsDialog } from "@/contexts/settings-dialog-context";
 import { TestSettingsDialogProvider } from "@/test-utils/settings-dialog";
 import { NewSheetProvider, useNewSheet } from "@/contexts/new-sheet-context";
+import { stubMatchMedia } from "@/test-utils/match-media";
 import { ToastProvider } from "@/components/toast";
-import { registerSidebarRowFocuser } from "@/lib/sidebar-events";
+import { registerServerSectionToggler, registerSidebarRowFocuser, setSidebarHostAvailable } from "@/lib/sidebar-events";
 import { HOST_ACTIONS_OPEN_EVENT, HOST_EDIT_OPEN_EVENT, HOST_MENU_OPEN_EVENT, HOST_REMOVE_OPEN_EVENT, HOST_STRIP_FOCUS_EVENT } from "@/lib/shell-strip";
 import { HELP_TOPICS, openHelpTopic } from "@/lib/help-topics";
 
@@ -108,14 +109,16 @@ function Probe() {
   return <CommandPalette actions={actions} />;
 }
 
-function renderHook(control?: ReactNode) {
+function renderHook(control?: ReactNode, servers: { name: string; sessionCount: number }[] = []) {
   render(
     <ToastProvider>
       <ChromeProvider>
         <TestSettingsDialogProvider onSearchChange={(search) => { mockSearch = search; }}>
           <NewSheetProvider>
-            <Probe />
-            {control}
+            <StandaloneSessionContextProvider value={{ servers }}>
+              <Probe />
+              {control}
+            </StandaloneSessionContextProvider>
           </NewSheetProvider>
         </TestSettingsDialogProvider>
       </ChromeProvider>
@@ -932,5 +935,128 @@ describe("useGlobalPaletteActions — operator page entries", () => {
       params: { server: "srv1", window: "@9" },
       search: {},
     });
+  });
+});
+
+describe("useGlobalPaletteActions — workspace header entries", () => {
+  const SERVERS = [
+    { name: "alpha", sessionCount: 1 },
+    { name: "beta", sessionCount: 1 },
+  ];
+
+  // The mounted Shell publishes whether the page can host a sidebar; these
+  // tests stand in for it.
+  beforeEach(() => {
+    mockNavigate.mockClear();
+    localStorage.setItem("hexokit-panel-sessions-scope", "all");
+    setSidebarHostAvailable(true);
+  });
+
+  afterEach(() => {
+    cleanup();
+    localStorage.clear();
+    setSidebarHostAvailable(false);
+  });
+
+  it("lists Workspace: Overview for every workspace and navigates to its overview", () => {
+    mockMatches = [{ params: { server: "alpha" } }, { params: { server: "alpha", window: "@1" } }];
+    renderHook(undefined, SERVERS);
+
+    const beta = captured.find((a) => a.id === "overview-server-beta");
+    expect(beta?.label).toBe("Workspace: Overview beta");
+    act(() => beta?.onSelect());
+    expect(mockNavigate).toHaveBeenCalledWith({ to: "/$server", params: { server: "beta" } });
+  });
+
+  it("is a no-op when already on that workspace's overview", () => {
+    mockMatches = [{ params: { server: "alpha" } }];
+    renderHook(undefined, SERVERS);
+
+    act(() => captured.find((a) => a.id === "overview-server-alpha")?.onSelect());
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it("is offered on the board route too", () => {
+    mockMatches = [{ params: { name: "main" } }];
+    renderHook(undefined, SERVERS);
+
+    expect(ids()).toEqual(expect.arrayContaining(["overview-server-alpha", "overview-server-beta"]));
+  });
+
+  it("closes the mobile drawer when opening an overview", () => {
+    stubMatchMedia((q) => q.includes("max-width") || q.includes("pointer: coarse"));
+    localStorage.setItem("hexokit-sidebar-open", "true");
+    mockMatches = [{ params: { server: "alpha" } }, { params: { server: "alpha", window: "@1" } }];
+    renderHook(undefined, SERVERS);
+
+    act(() => captured.find((a) => a.id === "overview-server-beta")?.onSelect());
+    expect(mockNavigate).toHaveBeenCalledWith({ to: "/$server", params: { server: "beta" } });
+    expect(localStorage.getItem("hexokit-sidebar-open")).toBe("false");
+    stubMatchMedia(() => false);
+  });
+
+  it("lists Fold/Unfold for every workspace in ALL scope and toggles through the sidebar registry", () => {
+    mockMatches = [{ params: { server: "alpha" } }, { params: { server: "alpha", window: "@1" } }];
+    const toggle = vi.fn();
+    const unregister = registerServerSectionToggler(toggle);
+    renderHook(undefined, SERVERS);
+
+    const fold = captured.find((a) => a.id === "fold-server-beta");
+    expect(fold?.label).toBe("Workspace: Fold/Unfold beta groups");
+    act(() => fold?.onSelect());
+    expect(toggle).toHaveBeenCalledWith("beta");
+    unregister();
+  });
+
+  it("lists no Fold/Unfold on CUR scope, where the single group is force-open", () => {
+    localStorage.setItem("hexokit-panel-sessions-scope", "current");
+    mockMatches = [{ params: { server: "alpha" } }, { params: { server: "alpha", window: "@1" } }];
+    renderHook(undefined, SERVERS);
+
+    expect(ids().filter((id) => id.startsWith("fold-server-"))).toEqual([]);
+    expect(ids()).toContain("overview-server-alpha");
+  });
+
+  it("lists no Fold/Unfold when the page cannot host a sidebar (Host, not-found, zen), even with a route param", () => {
+    setSidebarHostAvailable(false);
+    mockMatches = [{ params: { server: "alpha" } }];
+    renderHook(undefined, SERVERS);
+
+    expect(ids().filter((id) => id.startsWith("fold-server-"))).toEqual([]);
+    expect(ids()).toContain("overview-server-alpha");
+  });
+
+  it("adds and removes Fold/Unfold as the Shell's sidebar availability changes", () => {
+    setSidebarHostAvailable(false);
+    mockMatches = [{ params: { server: "alpha" } }];
+    renderHook(undefined, SERVERS);
+    expect(ids()).not.toContain("fold-server-beta");
+
+    act(() => setSidebarHostAvailable(true));
+    expect(ids()).toContain("fold-server-beta");
+
+    act(() => setSidebarHostAvailable(false));
+    expect(ids()).not.toContain("fold-server-beta");
+  });
+
+  it("opens a hidden sidebar on the board route, then toggles once it has mounted", () => {
+    mockMatches = [{ params: { name: "main" } }];
+    localStorage.setItem("hexokit-sidebar-open", "false");
+    const rafs: FrameRequestCallback[] = [];
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      rafs.push(cb);
+      return rafs.length;
+    });
+    renderHook(undefined, SERVERS);
+
+    act(() => captured.find((a) => a.id === "fold-server-beta")?.onSelect());
+    expect(localStorage.getItem("hexokit-sidebar-open")).toBe("true");
+
+    const toggle = vi.fn();
+    const unregister = registerServerSectionToggler(toggle);
+    rafs.forEach((cb) => cb(0));
+    expect(toggle).toHaveBeenCalledWith("beta");
+    unregister();
+    raf.mockRestore();
   });
 });
