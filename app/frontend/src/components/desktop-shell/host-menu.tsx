@@ -110,10 +110,15 @@ export function HostMenu({
   // passive-effect flush swaps the subscription, so a closure capture would
   // observe the OLD count in that window. A layout effect writes the ref at
   // commit time — before any keydown dispatched after an emptied-list commit
-  // can reach the stale handler.
+  // can reach the stale handler. Its cleanup zeroes the count on unmount: the
+  // strip drops the whole menu when the list empties, and the handler outlives
+  // the menu until the passive-effect flush.
   const hostCountRef = useRef(0);
   useLayoutEffect(() => {
     hostCountRef.current = rows.length;
+    return () => {
+      hostCountRef.current = 0;
+    };
   }, [rows.length]);
 
   // Live copy of the derived rows for the reorder gestures (the keydown

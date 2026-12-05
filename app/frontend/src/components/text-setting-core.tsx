@@ -22,12 +22,13 @@ export function useTextSettingDraft(
   const [draft, setDraft] = useState(value);
   const [error, setError] = useState("");
   // Follow external updates (fetch landing, another surface editing) unless
-  // the user has diverged the draft.
+  // the user has diverged the draft. The updater reads the draft at apply
+  // time: an edit can land after a commit and before this effect runs.
   const lastValueRef = useRef(value);
   useEffect(() => {
-    if (draft === lastValueRef.current) setDraft(value);
+    const previous = lastValueRef.current;
     lastValueRef.current = value;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    setDraft((current) => (current === previous ? value : current));
   }, [value]);
 
   const handleCommit = () => {
