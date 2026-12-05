@@ -1,16 +1,37 @@
 /**
  * Records a fresh Electron profile on the shell fixture's private Xvfb display.
- * Both host squares point at distinct origins on the same throwaway rig. A
- * temporary tmux terminal gives the quake glass a visible surface beneath it.
+ * Both host squares point at distinct origins on the same throwaway rig, with
+ * demo identities supplied by the health endpoint for the titlebar, the
+ * Settings strip and the status bar. A temporary tmux terminal gives the quake
+ * glass a visible surface beneath it.
  */
 import type { Page } from "@playwright/test";
 import { createSession, killSession } from "../../../frontend/tests/e2e/_tmux";
-import { hostOrigins } from "../e2e/_shell";
-import { openTerminal, settingsDialog, switchHost, terminalPath } from "../e2e/_viewer-prefs";
-import { beat, expect, pace, test } from "./_demo";
+import { hostOrigins, pageByOrigin } from "../e2e/_shell";
+import { openTerminal, READY_TIMEOUT, settingsDialog, switchHost, terminalPath } from "../e2e/_viewer-prefs";
+import { beat, expect, pace, test as base } from "./_demo";
 
 const before = process.env.DEMO_VARIANT === "before";
-const { b } = hostOrigins();
+const { a, b } = hostOrigins();
+
+async function useDemoIdentity(page: Page, name: string): Promise<void> {
+  await page.route("**/api/health", (route) =>
+    route.fulfill({ json: { status: "ok", hostname: name, instanceName: name, os: "linux" } }),
+  );
+  await page.reload();
+  await expect(page.getByTestId("shell-titlebar-strip")).toContainText(name, { timeout: READY_TIMEOUT });
+}
+
+const test = base.extend({
+  app: async ({ app }, use) => {
+    const first = await pageByOrigin(app, a, READY_TIMEOUT);
+    await useDemoIdentity(first, "demo-host-a");
+    const other = await switchHost(app, first, b);
+    await useDemoIdentity(other, "demo-host-b");
+    await switchHost(app, other, a);
+    await use(app);
+  },
+});
 const notifications = (page: Page) => settingsDialog(page).getByRole("region", { name: "Notifications" });
 const closeSettings = (page: Page) => settingsDialog(page).getByRole("button", { name: "Close settings" }).click();
 
@@ -58,6 +79,7 @@ test("notifications and opacity follow the second host", async ({ app, hostPage 
     const other = await switchHost(app, hostPage, b);
     await openTerminal(other, path);
     await expect(other.getByTestId("shell-nameplate-name")).toHaveText("e2e B");
+    await expect(other.getByTestId("shell-titlebar-strip")).toContainText("demo-host-b", { timeout: READY_TIMEOUT });
     await pace(other);
     await other.getByRole("button", { name: "Open settings" }).click();
     await showNotifications(other);
