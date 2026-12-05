@@ -489,6 +489,34 @@ test.describe("Settings dialog", () => {
   });
 
   /**
+   * Proves: the top-bar gear is a toggle — while Settings is open (gear
+   * latched), clicking it again closes the overlay, removes the `settings`
+   * search key, and leaves focus on the gear.
+   *
+   * Steps:
+   * 1. Navigate to `/rk-test-e2e`; click the gear; assert Settings is open,
+   *    the gear is pressed, and the URL carries `settings=general`.
+   * 2. Click the gear again; assert the overlay is gone, the gear is no longer
+   *    pressed, the URL has no `settings` key, and the gear holds focus.
+   */
+  test("clicking the top-bar gear again closes Settings", async ({ page }) => {
+    await gotoServerReady(page, TMUX_SERVER);
+    const gear = page.getByRole("button", { name: "Open settings" });
+    await expect(gear).toBeVisible({ timeout: 10_000 });
+
+    await gear.click();
+    await expectDialogOpen(page);
+    await expect(gear).toHaveAttribute("aria-pressed", "true");
+    expect(new URL(page.url()).searchParams.get("settings")).toBe("general");
+
+    await gear.click();
+    await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
+    await expect(gear).toHaveAttribute("aria-pressed", "false");
+    expect(new URL(page.url()).searchParams.has("settings")).toBe(false);
+    await expect(gear).toBeFocused();
+  });
+
+  /**
    * Proves: a This-host edit round-trips through the live backend: committing
    * the Instance name input POSTs `/api/settings` (the `instance_name` key),
    * the stored setting reflects the value, the status bar's host segment

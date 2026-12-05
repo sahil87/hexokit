@@ -1567,10 +1567,12 @@ test.describe("Settings dialog — Agents tab", () => {
      *
      * Steps:
      * 1. Open Navigation, click the gear, and verify Settings owns focus.
-     * 2. With Settings still open, reopen Navigation and tap the gear again.
-     *    Check the drawer closes and Settings regains focus.
+     * 2. With Settings still open, reopen Navigation and tap the gear: the
+     *    gear is a toggle, so Settings closes. Tap it again: Settings reopens,
+     *    the drawer closes and Settings regains focus.
      * 3. Reopen Navigation and tap the group's status rail.
-     * 4. Follow Manage presets and verify the drawer closes and the editor takes focus.
+     * 4. Follow Manage presets (an in-place request while Settings is open)
+     *    and verify the drawer closes and the editor takes focus.
      */
     test("gear and Manage presets dismiss the phone navigation drawer", async ({ page }) => {
       await stubGig(page, { userPresets: { mine: MINE }, machineDefault: "mine" });
@@ -1591,6 +1593,8 @@ test.describe("Settings dialog — Agents tab", () => {
 
       await nav.tap();
       await expect(drawer).toBeVisible();
+      await gear.tap();
+      await expect(dialog).toHaveCount(0);
       await gear.tap();
       await expect(drawer).toHaveCount(0);
       await expect(dialog).toBeVisible();

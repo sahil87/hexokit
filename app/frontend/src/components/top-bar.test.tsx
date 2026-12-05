@@ -2311,6 +2311,18 @@ describe("TopBar", () => {
       expect(screen.getByTestId("settings-open-state")).toHaveTextContent("open");
     });
 
+    it("clicking the gear again while Settings is open closes it (a toggle, latched while open)", () => {
+      renderTopBarWithSettingsProbe();
+      const gear = () => screen.getByLabelText("Open settings");
+      expect(gear()).toHaveAttribute("aria-pressed", "false");
+      fireEvent.click(gear());
+      expect(screen.getByTestId("settings-open-state")).toHaveTextContent("open");
+      expect(gear()).toHaveAttribute("aria-pressed", "true");
+      fireEvent.click(gear());
+      expect(screen.getByTestId("settings-open-state")).toHaveTextContent("closed");
+      expect(gear()).toHaveAttribute("aria-pressed", "false");
+    });
+
     it("the gear tip carries the registry-resolved settings-open keycap", () => {
       vi.useFakeTimers();
       try {

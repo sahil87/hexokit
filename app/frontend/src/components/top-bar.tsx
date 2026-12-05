@@ -3271,19 +3271,20 @@ function useActionChord(actionId: string): string | undefined {
 }
 
 /** Settings gear (260812-d1at) — the sidebar footer's gear relocated to the
- *  top-bar right cluster, immediately before the overflow chevron. Opens the
- *  single AppLayout-mounted settings dialog via `useSettingsDialog()` (the
- *  same seam the footer used — no new event). The LAST fit candidate, so it
- *  survives longest in-bar and degrades to the Settings menu row under width
- *  pressure. */
+ *  top-bar right cluster, immediately before the overflow chevron. A toggle
+ *  over the single AppLayout-mounted Settings overlay via `useSettingsDialog()`:
+ *  closed → opens on General; open → closes (latched via `aria-pressed`). Only
+ *  the gear toggles — the `settings-open` chord, palette entry and menu row
+ *  stay pure openers. The LAST fit candidate, so it survives longest in-bar
+ *  and degrades to the Settings menu row under width pressure. */
 function SettingsGearButton() {
-  const { isOpen, openSettings } = useSettingsDialog();
+  const { isOpen, openSettings, closeSettings } = useSettingsDialog();
   const chord = useActionChord("settings-open");
   return (
     <Tip label="Settings" kbd={chord}>
       <button
         type="button"
-        onClick={() => openSettings()}
+        onClick={() => (isOpen ? closeSettings() : openSettings())}
         aria-label="Open settings"
         aria-pressed={isOpen}
         className={controlClass({ variant: "icon", pressed: isOpen })}
