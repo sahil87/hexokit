@@ -2208,3 +2208,85 @@ func TestTickTranscribedRunLineIsNeverAOneShotReceipt(t *testing.T) {
 		t.Errorf("entries after the fire = %+v, want none", got)
 	}
 }
+
+func TestTickPlanSubscription(t *testing.T) {
+	for _, policy := range []string{"hold", IfAbsentRespawn, IfAbsentSkip} {
+		t.Run(policy, func(t *testing.T) {
+			dir := t.TempDir()
+			at := backoffBase
+			fk := livePaneRig(t, dir, at)
+			writeEntryFile(t, dir, "live1", "entries: []\n")
+			e := planSubscription(at)
+			e.Name, e.Payload = "auth completed", "Review the plan."
+			e.Deliver = DeliverWhenIdle
+			if policy != "hold" {
+				e.Target = Target{Kind: TargetRole, Role: RoleOperator}
+				e.IfAbsent = policy
+			}
+			if policy == IfAbsentRespawn {
+				e.Respawn = []string{"rk", "operator", "-L", "{server}"}
+			}
+			e, err := Add(dir, "live1", e)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ev := Event{ID: "plan-done:auth:1", Kind: EventPlanDone, TS: at.Unix(), Group: "auth", Items: 2}
+			if err := AppendEvent(dir, "live1", ev); err != nil {
+				t.Fatal(err)
+			}
+			logPath := filepath.Join(dir, "live1.log")
+			rr := &fakeRunRespawn{}
+			switch policy {
+			case "hold":
+				del := &heldAwareDeliverer{outcomes: []Outcome{{Status: "held-busy", Held: true}}}
+				tickOnce(t, dir, at, fk, del)
+				if lines := OwnDeliveries(ReadLog(logPath), e.ID); len(lines) != 0 {
+					t.Fatalf("held tick logged %+v", lines)
+				}
+			case IfAbsentRespawn:
+				tickOnceR(t, dir, at, fk, (&fakeNotifier{}).notify, rr.run)
+				lines := OwnDeliveries(ReadLog(logPath), e.ID)
+				if len(rr.argvs) != 1 || len(lines) != 1 || !lines[0].Pending || lines[0].Event != ev.ID {
+					t.Fatalf("respawn calls = %v, log = %+v", rr.argvs, lines)
+				}
+			}
+			if !entryPresent(loadTickEntries(t, dir), e.ID) {
+				t.Fatal("entry removed before a final outcome")
+			}
+
+			if policy == IfAbsentRespawn {
+				fk.windows["live1"] = map[string][]tmux.WindowInfo{"work": {{WindowID: "@5", Role: RoleOperator}}}
+				fk.agent["live1"] = map[string]string{"@5": "%42"}
+			}
+			del := &fakeDeliverer{}
+			tickOnce(t, dir, at.Add(time.Minute), fk, del)
+			lines := OwnDeliveries(ReadLog(logPath), e.ID)
+			if len(lines) == 0 {
+				t.Fatal("no final receipt")
+			}
+			wantOutcome := "delivered"
+			if policy == IfAbsentSkip {
+				wantOutcome = "skipped-absent"
+			} else if len(del.fires) != 1 || del.fires[0].Text() != "Review the plan.\n\n[rk event] plan-done server=live1 group=auth items=2 prs=none" {
+				t.Fatalf("deliveries = %+v", del.fires)
+			}
+			last := lines[len(lines)-1]
+			if last.Outcome != wantOutcome || last.Pending || last.Event != ev.ID || last.Name != e.Name ||
+				last.Reason != "event:plan-done" || last.At != 0 || last.Late != 60 {
+				t.Fatalf("bad final receipt: %+v", last)
+			}
+			if entryPresent(loadTickEntries(t, dir), e.ID) {
+				t.Fatal("entry survived its final receipt")
+			}
+		})
+	}
+}
+
+func entryPresent(entries []Entry, id string) bool {
+	for _, e := range entries {
+		if e.ID == id {
+			return true
+		}
+	}
+	return false
+}

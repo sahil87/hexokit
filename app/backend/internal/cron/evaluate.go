@@ -29,6 +29,8 @@ const (
 	// DiagLogUnreadable marks a server whose delivery log exists but could not
 	// be read this tick.
 	DiagLogUnreadable = "log-unreadable"
+	// DiagEventsUnreadable marks subscriptions held while their server event file cannot be read.
+	DiagEventsUnreadable = "events-unreadable"
 )
 
 // FireReason is why a fire is due: the schedule predicate, the wake edge, or a
@@ -44,6 +46,11 @@ const (
 // marker: `trigger:<marker reason>`.
 func TriggerFireReason(reason string) FireReason {
 	return FireReason(TriggerReasonPrefix + reason)
+}
+
+// EventFireReason is the reason for a fire caused by a durable event.
+func EventFireReason(kind EventKind) FireReason {
+	return FireReason("event:" + string(kind))
 }
 
 // TargetFacts is one entry's resolved fire-time target (T010's gatherer is the
@@ -80,6 +87,7 @@ type Fire struct {
 	// the tick's — and a fire that carries now never expires.
 	DueAt time.Time
 	At    time.Time
+	Event *Event
 }
 
 // EvalInput is everything the stateless evaluator needs, all disk-derivable:
@@ -105,7 +113,9 @@ type EvalInput struct {
 	// LogUnreadable reports that the delivery log exists but could not be read,
 	// so Log is empty for want of access, not for want of history. One-shots
 	// are held back while it is set: their receipts live only in the log.
-	LogUnreadable bool
+	LogUnreadable    bool
+	Events           []Event
+	EventsUnreadable bool
 	// TriggerReason is the pending trigger marker's reason ("" when none). It
 	// makes the server's loop entry due once — after the muted and in-flight
 	// suppressions, which still win.
@@ -237,10 +247,17 @@ func Evaluate(in EvalInput) EvalResult {
 		// the anchor-join rule). The hold window runs from the entry's newest
 		// own log line — the only moment "our own effect" can date from.
 		wakeDue := false
+		var event *Event
 		if e.WakeOn != nil {
-			if e.WakeOn.Event != WakeAgentStateChange {
-				diag("unknown-wake-event", e.WakeOn.Event)
-			} else {
+			switch e.WakeOn.Event {
+			case WakePlanDone:
+				if in.EventsUnreadable {
+					diag(DiagEventsUnreadable, "event file unreadable; the subscription waits")
+					continue
+				}
+				event = oldestPlanEvent(e, in.Events)
+				wakeDue = event != nil
+			case WakeAgentStateChange:
 				obs, hasObs := in.Cursor.Entries[e.ID]
 				fp := fingerprintExcluding(in.States, facts.PaneID)
 				if e.IsLoop() {
@@ -257,6 +274,8 @@ func Evaluate(in EvalInput) EvalResult {
 					diag(wd, "wake_on "+WakeAgentStateChange)
 				}
 				wakeDue = edge
+			default:
+				diag("unknown-wake-event", e.WakeOn.Event)
 			}
 		}
 
@@ -298,6 +317,8 @@ func Evaluate(in EvalInput) EvalResult {
 			reason = TriggerFireReason(in.TriggerReason)
 			rung = 0
 			dueAt = in.Now
+		case event != nil:
+			reason = EventFireReason(event.Kind)
 		case !schedDue:
 			reason = FireWake
 			// A wake fire is not firing the ladder — it carries no rung, and
@@ -310,6 +331,7 @@ func Evaluate(in EvalInput) EvalResult {
 			Entry:  e,
 			Reason: reason,
 			PaneID: facts.PaneID,
+			Event:  event,
 			Rung:   rung,
 			DueAt:  dueAt,
 			At:     in.Now,

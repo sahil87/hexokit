@@ -106,6 +106,15 @@ describe("describeSchedule", () => {
   });
 });
 
+it("describes an untimed plan completion without repeating the wake condition", () => {
+  expect(
+    describeSchedule({
+      schedule: { kind: "once" },
+      wakeOn: { event: "plan-done", group: "auth" },
+    }),
+  ).toBe("once, when plan auth is done");
+});
+
 describe("describeOnceAt", () => {
   it("is the one-shot sentence describeSchedule renders", () => {
     expect(describeOnceAt(ONCE_AT)).toBe(ONCE_SENTENCE);

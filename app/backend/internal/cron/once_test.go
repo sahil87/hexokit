@@ -289,3 +289,58 @@ entries:
 		}
 	}
 }
+
+func planSubscription(created time.Time) Entry {
+	e := onceEntry(created)
+	e.Schedule.At = 0
+	e.WakeOn = &WakeOn{Event: WakePlanDone, Group: "auth"}
+	e.CreatedBy.At = created.Unix()
+	return e
+}
+
+func TestEvaluatePlanSubscription(t *testing.T) {
+	e := planSubscription(backoffBase)
+	if onceTimePassed(e, backoffBase.Add(time.Hour)) {
+		t.Fatal("subscription became time-due")
+	}
+	in := EvalInput{Server: "work", Now: backoffBase.Add(time.Hour), Entries: []Entry{e}}
+	for _, ev := range []Event{
+		{ID: "old", Kind: EventPlanDone, Group: "auth", TS: e.CreatedBy.At - 1},
+		{ID: "other", Kind: EventPlanDone, Group: "other", TS: e.CreatedBy.At},
+	} {
+		in.Events = append(in.Events, ev)
+	}
+	if res := Evaluate(in); len(res.Fires) != 0 {
+		t.Fatalf("unrelated events fired: %+v", res)
+	}
+
+	in.Events = append(in.Events,
+		Event{ID: "later", Kind: EventPlanDone, Group: "auth", TS: e.CreatedBy.At + 1},
+		Event{ID: "first", Kind: EventPlanDone, Group: "auth", TS: e.CreatedBy.At},
+		Event{ID: "tied", Kind: EventPlanDone, Group: "auth", TS: e.CreatedBy.At},
+	)
+	in.Entries[0].Muted = true
+	if res := Evaluate(in); len(res.Fires) != 0 || !hasDiag(res.Diags, "muted") {
+		t.Fatalf("muted subscription: %+v", res)
+	}
+	in.Entries[0].Muted = false
+	in.EventsUnreadable = true
+	if res := Evaluate(in); len(res.Fires) != 0 || !hasDiag(res.Diags, DiagEventsUnreadable) {
+		t.Fatalf("unreadable event file: %+v", res)
+	}
+	in.EventsUnreadable = false
+	in.Log = []LogLine{{Entry: e.ID, Outcome: "rescheduled"}}
+	res := Evaluate(in)
+	if len(res.Fires) != 1 || res.Fires[0].Event == nil || res.Fires[0].Event.ID != "first" ||
+		res.Fires[0].Reason != "event:plan-done" || res.Fires[0].DueAt != in.Now ||
+		len(res.NextCursor.Entries) != 0 {
+		t.Fatalf("expected oldest pending event after unmute: %+v", res)
+	}
+	in.Log = append(in.Log, LogLine{Entry: e.ID, Event: "first", Outcome: "delivered"})
+	if res := Evaluate(in); len(res.Fires) != 0 || !hasDiag(res.Diags, DiagOnceSpent) {
+		t.Fatalf("event receipt failed to spend subscription: %+v", res)
+	}
+	if !(storedEntryIDs{e.ID: true}).keepsReceipt(in.Log[1]) {
+		t.Fatal("trim would drop the stored subscription's receipt")
+	}
+}

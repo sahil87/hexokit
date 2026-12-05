@@ -21,8 +21,7 @@ const (
 	ScheduleEvery   = "every"
 	ScheduleBackoff = "backoff"
 	ScheduleCron    = "cron"
-	// ScheduleOnce fires one time, at Schedule.At, and the tick then removes the
-	// entry (once.go).
+	// ScheduleOnce fires once on its timer or event, then the tick removes it.
 	ScheduleOnce = "once"
 )
 
@@ -46,6 +45,7 @@ const RunOperatorLoop = "operator-loop"
 // Wake events.
 const (
 	WakeAgentStateChange = "agent-state-change"
+	WakePlanDone         = string(EventPlanDone)
 	WakeScopeServer      = "server"
 )
 
@@ -119,6 +119,7 @@ type Schedule struct {
 type WakeOn struct {
 	Event    string   `yaml:"event"`
 	Scope    string   `yaml:"scope,omitempty"`
+	Group    string   `yaml:"group,omitempty"`
 	Debounce Duration `yaml:"debounce,omitempty"`
 }
 
@@ -234,7 +235,7 @@ func (e Entry) validateSchedule() error {
 	case ScheduleOnce:
 		// The time is never compared with the clock here: an entry whose time
 		// has passed must keep loading, or a late one-shot could never fire.
-		if e.Schedule.At <= 0 {
+		if e.Schedule.At < 0 {
 			return fmt.Errorf("once schedule needs a positive at (unix seconds)")
 		}
 	case "":
@@ -245,13 +246,6 @@ func (e Entry) validateSchedule() error {
 	if e.Schedule.At != 0 && e.Schedule.Kind != ScheduleOnce {
 		return fmt.Errorf("at only applies to kind once, got kind %q", e.Schedule.Kind)
 	}
-	// A wake fire that is held or answered by a respawn has consumed its edge
-	// without delivering, and a one-shot has no later schedule point to fall
-	// back on before its own time. Until an event can stay pending, the two
-	// do not combine.
-	if e.Schedule.Kind == ScheduleOnce && e.WakeOn != nil {
-		return fmt.Errorf("wake_on does not apply to a once schedule")
-	}
 	// catch_up is cron-kind-only: interval/idle-anchored schedules have no
 	// occurrences to catch up on.
 	if e.Schedule.CatchUp != "" {
@@ -261,6 +255,43 @@ func (e Entry) validateSchedule() error {
 		if e.Schedule.CatchUp != CatchUpOnce {
 			return fmt.Errorf("unknown catch_up value %q (only %q)", e.Schedule.CatchUp, CatchUpOnce)
 		}
+	}
+	return e.validateWake()
+}
+
+// IsPlanSubscription reports whether the entry is an untimed plan-done one-shot.
+func (e Entry) IsPlanSubscription() bool {
+	return e.Schedule.Kind == ScheduleOnce && e.Schedule.At == 0 &&
+		e.WakeOn != nil && e.WakeOn.Event == WakePlanDone
+}
+
+func (e Entry) validateWake() error {
+	wake := e.WakeOn
+	if e.Schedule.Kind == ScheduleOnce {
+		switch {
+		case e.Schedule.At > 0 && wake != nil:
+			return fmt.Errorf("wake_on does not apply to a timed once schedule")
+		case e.Schedule.At == 0 && !e.IsPlanSubscription():
+			return fmt.Errorf("once schedule needs a time or wake_on plan-done")
+		}
+	}
+	if wake == nil {
+		return nil
+	}
+	if wake.Event != WakePlanDone {
+		if wake.Group != "" {
+			return fmt.Errorf("group only applies to wake_on plan-done")
+		}
+		return nil
+	}
+	if !e.IsPlanSubscription() {
+		return fmt.Errorf("wake_on plan-done needs an untimed once schedule")
+	}
+	if msg := tmux.ValidateGroupName(wake.Group); msg != "" {
+		return fmt.Errorf("invalid wake_on plan-done group %q: %s", wake.Group, msg)
+	}
+	if wake.Scope != "" || wake.Debounce.Duration != 0 {
+		return fmt.Errorf("scope and debounce do not apply to wake_on plan-done")
 	}
 	return nil
 }

@@ -4,6 +4,8 @@ import (
 	"context"
 	"strconv"
 	"strings"
+
+	"rk/internal/validate"
 )
 
 // Session role values returned by SessionRole. Roles are derived from the
@@ -25,6 +27,17 @@ const (
 // name matching no known kind classifies SessionRoleReserved, so external consumers that filter
 // on `role != "user"` stay correct when a new reserved kind is introduced.
 const ReservedSessionPrefix = "_rk-"
+
+// ValidateGroupName checks the name shared by queue groups and their session.
+func ValidateGroupName(name string) string {
+	if msg := validate.ValidateNewName(name, "Group name"); msg != "" {
+		return msg
+	}
+	if strings.HasPrefix(name, ReservedSessionPrefix) {
+		return "a group may not start with " + ReservedSessionPrefix
+	}
+	return ""
+}
 
 // SessionRole classifies a session name into one of the SessionRole* values.
 // Only a name STARTING with the reserved prefix is infrastructure — `_rk-`

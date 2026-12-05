@@ -72,7 +72,7 @@ func DeriveEntry(e Entry, log []LogLine, facts TargetFacts, now time.Time) Deriv
 		}
 	case ScheduleOnce:
 		// A spent one-shot has no next fire; it is only waiting for removal.
-		if !onceSpent(e, log) {
+		if e.Schedule.At > 0 && !onceSpent(e, log) {
 			d.NextFire = time.Unix(e.Schedule.At, 0)
 			d.HasNextFire = true
 		}

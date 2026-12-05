@@ -1247,3 +1247,45 @@ func TestCronListOperatorLoop(t *testing.T) {
 		t.Errorf("no-change delivery = %+v", nc)
 	}
 }
+
+func TestCronListPlanSubscriptionAndEventReceipt(t *testing.T) {
+	dir := setupCronState(t)
+	writeCronEntries(t, dir, "default", `entries:
+  - id: p3x8
+    name: auth plan finished
+    schedule: {kind: once}
+    wake_on: {event: plan-done, group: auth}
+    target: {kind: role, role: conductor}
+    payload: "Review the auth PRs."
+`)
+	path, err := cron.LogPath(dir, "default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cron.AppendLog(path, cron.LogLine{Entry: "p3x8", Reason: "event:plan-done", Event: "plan-done:auth:42", Outcome: "delivered"}); err != nil {
+		t.Fatal(err)
+	}
+	server, _ := newWakeSeamServer(t, &mockTmuxOps{})
+	rec := httptest.NewRecorder()
+	server.buildRouter().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/cron?server=default", nil))
+	var body struct {
+		Entries []struct {
+			WakeOn struct {
+				Event string `json:"event"`
+				Group string `json:"group"`
+			} `json:"wakeOn"`
+			NextFire int64 `json:"nextFire"`
+		} `json:"entries"`
+		Deliveries []struct {
+			Event string `json:"event"`
+		} `json:"deliveries"`
+	}
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil || rec.Code != 200 {
+		t.Fatalf("status = %d, decode error = %v", rec.Code, err)
+	}
+	if len(body.Entries) != 1 || body.Entries[0].WakeOn.Event != "plan-done" ||
+		body.Entries[0].WakeOn.Group != "auth" || body.Entries[0].NextFire != 0 ||
+		len(body.Deliveries) != 1 || body.Deliveries[0].Event != "plan-done:auth:42" {
+		t.Fatalf("response = %+v", body)
+	}
+}
