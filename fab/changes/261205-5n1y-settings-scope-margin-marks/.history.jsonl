@@ -31,3 +31,4 @@
 {"action":"end","cli":"codex","duration_s":401,"effort":"xhigh","event":"dispatch","kind":"reuse","model":"gpt-6.2-sol","run":"16ccf0a2","rung":"pane","stage":"hydrate","state":"done","ts":"2026-12-05T07:57:14Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-05T07:57:39Z"}
 {"action":"start","cli":"kimi","event":"dispatch","kind":"fresh","model":"openrouter/moonshotai/kimi-k3.1-pro","run":"e72027fa","rung":"pane","stage":"ship","ts":"2026-12-05T07:57:55Z"}
+{"action":"end","cli":"kimi","duration_s":99,"event":"dispatch","kind":"fresh","model":"openrouter/moonshotai/kimi-k3.1-pro","run":"e72027fa","rung":"pane","stage":"ship","state":"done","ts":"2026-12-05T07:59:34Z"}
