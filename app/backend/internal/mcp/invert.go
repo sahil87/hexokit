@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"regexp"
@@ -15,6 +16,8 @@ import (
 )
 
 const InvocationStdinLimit = 1 << 20
+
+var ErrInvocationServerRequired = errors.New("needs -L <server> over --host (another machine has no own server to infer)")
 
 // Invocation holds the arguments from Cobra's single parse.
 type Invocation struct {
@@ -43,6 +46,10 @@ func invertArgv(row Row, inv Invocation, stdin func() (string, error)) (map[stri
 				return nil, err
 			}
 		case arg.Positional > 0 && len(args) > 0:
+			// The web row shares one argv shape between add and mv. Only add takes target.
+			if row.Tool == "tab_web" && arg.Name == "target" && input["action"] == "mv" {
+				continue
+			}
 			var err error
 			args, err = invertPositional(row, arg, args, input)
 			if err != nil {
@@ -60,6 +67,9 @@ func invertArgv(row Row, inv Invocation, stdin func() (string, error)) (map[stri
 	if err := checkInvocationLiterals(row, inv.Cmd, input); err != nil {
 		return nil, err
 	}
+	if MissingInvocationServer(row, inv) {
+		return nil, ErrInvocationServerRequired
+	}
 	if readStdin {
 		message, err := stdin()
 		if err != nil {
@@ -75,7 +85,12 @@ func invertFlag(cmd *cobra.Command, arg Arg, input map[string]any) error {
 	if flag == nil || !flag.Changed {
 		return nil
 	}
+	// BuildArgv emits booleans bare and value-taking flags as two tokens.
+	if flag.NoOptDefVal != "" && arg.Type != ArgBoolean {
+		return fmt.Errorf("the tool cannot carry %s over --host because the flag takes an optional value", arg.Flag)
+	}
 	raw := flag.Value.String()
+	//exhaustive:enforce
 	switch arg.Type {
 	case ArgString:
 		if value, ok := flag.Value.(pflag.SliceValue); ok {
@@ -109,6 +124,7 @@ func invertPositional(row Row, arg Arg, args []string, input map[string]any) ([]
 	if arg.Format != "" {
 		return args[1:], invertFormat(row, arg.Format, raw, input)
 	}
+	//exhaustive:enforce
 	switch arg.Type {
 	case ArgString:
 		input[arg.Name] = raw

@@ -1,8 +1,10 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 
 	"rk/internal/mcp"
@@ -10,6 +12,24 @@ import (
 
 	"github.com/spf13/cobra"
 )
+
+// The executor's marker applies only to its direct child, even when that child
+// starts a long-lived daemon or tmux server.
+var startedAsMCPToolChild = func() bool {
+	_, marked := os.LookupEnv(mcp.ToolChildEnv)
+	if marked {
+		_ = os.Unsetenv(mcp.ToolChildEnv)
+	}
+	return marked
+}()
+
+func resolveCommandMCPHost(cmd *cobra.Command) (mcpHost, error) {
+	supplied := cmd.Flags().Changed(hostFlagName)
+	if supplied && startedAsMCPToolChild {
+		return mcpHost{}, usageError(errors.New("--host is not available inside an MCP tool call"))
+	}
+	return resolveMCPHost(cmd.Context(), commandHost, supplied)
+}
 
 func dispatchHost(cmd *cobra.Command, args []string) (dispatchErr error) {
 	sink := newSink(cmd)
@@ -42,11 +62,6 @@ func dispatchHost(cmd *cobra.Command, args []string) (dispatchErr error) {
 	if err != nil {
 		return writeMCPError(sink, jsonOutput, hostInvocationError(row, err))
 	}
-	if mcp.MissingInvocationServer(row, inv) {
-		return writeMCPError(sink, jsonOutput, hostUsage(
-			row.Path+" needs -L <server> over --host (another machine has no own server to infer)",
-			"rk mux inventory --json --host "+commandHost))
-	}
 	client := mcpclient.Client{Endpoint: host.endpoint, Version: displayVersion()}
 	reply, err := client.CallTool(cmd.Context(), row.Tool, input)
 	if err != nil {
@@ -69,6 +84,9 @@ func noHostTool(cmd *cobra.Command) envelopeError {
 }
 
 func hostInvocationError(row mcp.Row, err error) envelopeError {
+	if errors.Is(err, mcp.ErrInvocationServerRequired) {
+		return hostUsage(row.Path+" "+err.Error(), "rk mux inventory --json --host "+commandHost)
+	}
 	message := err.Error()
 	switch message {
 	case `missing required argument "target"`, `missing required argument "window"`:
@@ -97,8 +115,9 @@ func installHostDispatch(cmd *cobra.Command) {
 	case mcpToolsCmd, mcpCallCmd, agentHookFamilyCmd, agentHookAliasCmd, tmuxGuardAliasCmd:
 		return
 	}
-	if cmd.Runnable() {
-		cmd.RunE = hostRun(cmd, cmd.RunE, cmd.Run)
+	// Raw argv belongs to the handler. Riff checks --host after its own parse.
+	if cmd.Runnable() && !cmd.DisableFlagParsing {
+		cmd.RunE = hostRun(cmd.RunE, cmd.Run)
 	}
 	if preRun := cmd.PersistentPreRunE; preRun != nil {
 		cmd.PersistentPreRunE = func(leaf *cobra.Command, args []string) error {
@@ -114,16 +133,10 @@ func installHostDispatch(cmd *cobra.Command) {
 }
 
 func hostRun(
-	command *cobra.Command,
 	runE func(*cobra.Command, []string) error,
 	run func(*cobra.Command, []string),
 ) func(*cobra.Command, []string) error {
 	return func(cmd *cobra.Command, args []string) error {
-		if command.DisableFlagParsing && command != riffCmd {
-			if err := parsePassthroughHost(cmd, args); err != nil {
-				return cmd.FlagErrorFunc()(cmd, err)
-			}
-		}
 		if cmd.Flags().Changed(hostFlagName) {
 			return dispatchHost(cmd, args)
 		}
@@ -133,27 +146,4 @@ func hostRun(
 		run(cmd, args)
 		return nil
 	}
-}
-
-// Raw-argv commands pass opener or tmux options through. The root host flag
-// belongs to rk in this raw argv, and only before the passthrough separator.
-func parsePassthroughHost(cmd *cobra.Command, args []string) error {
-	for i := 0; i < len(args) && args[i] != "--"; i++ {
-		name, value, hasValue := strings.Cut(args[i], "=")
-		if name != "--"+hostFlagName {
-			continue
-		}
-		if !hasValue {
-			i++
-			if i == len(args) {
-				return fmt.Errorf("flag needs an argument: --%s", hostFlagName)
-			}
-			value = args[i]
-		}
-		cmd.InheritedFlags()
-		if err := cmd.Flags().Set(hostFlagName, value); err != nil {
-			return err
-		}
-	}
-	return nil
 }

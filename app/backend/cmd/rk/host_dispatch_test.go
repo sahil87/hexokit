@@ -1,16 +1,21 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"rk/internal/mcp"
 	"rk/internal/portpolicy"
@@ -133,6 +138,10 @@ case "$1" in
 	skill) printf 'remote topic\nsecond line\n'; exit 0 ;;
 	status) printf '{"ok":true,"result":{"source":"stub"}}\n'; exit 0 ;;
 esac
+if [ "$1 $2 $3" = "mux snapshot show" ]; then
+	printf 'invalid snapshot selection\n' >&2
+	exit 2
+fi
 if [ "$1 $2" = "mux kill" ]; then
 	printf '{"ok":false,"error":{"code":"usage","message":"remote rejected target","hint":"check the pane","reason":"fixture"}}\n'
 	exit 2
@@ -171,20 +180,8 @@ func runHostCmd(t *testing.T, stdin string, args ...string) (string, string, err
 		t.Fatal(err)
 	}
 	resetHostTestFlags(cmd)
-	var stdout, stderr strings.Builder
-	rootCmd.SetIn(strings.NewReader(stdin))
-	rootCmd.SetOut(&stdout)
-	rootCmd.SetErr(&stderr)
-	rootCmd.SetArgs(args)
-	t.Cleanup(func() {
-		resetHostTestFlags(cmd)
-		rootCmd.SetIn(nil)
-		rootCmd.SetOut(nil)
-		rootCmd.SetErr(nil)
-		rootCmd.SetArgs(nil)
-	})
-	err = rootCmd.Execute()
-	return stdout.String(), stderr.String(), err
+	t.Cleanup(func() { resetHostTestFlags(cmd) })
+	return captureRootCmd(t, stdin, args...)
 }
 
 func TestHostDispatchArgv(t *testing.T) {
@@ -206,6 +203,7 @@ func TestHostDispatchArgv(t *testing.T) {
 		{name: "answer key", args: []string{"mux", "send", "%3", "--key", "Enter", "-L", "work", "--json", "--host", host}, want: "mux send -L work --key Enter %3 --json"},
 		{name: "board action", args: []string{"board", "pin", "main", "@3", "-L", "work", "--json", "--host", host}, want: "board -L work pin main @3 --json"},
 		{name: "tab web action", args: []string{"tab", "web", "rm", "@3/web/2", "-L", "work", "--json", "--host", host}, want: "tab web rm -L work @3/web/2 --json"},
+		{name: "tab web move", args: []string{"tab", "web", "mv", "@3/web/2", "1", "-L", "work", "--json", "--host", host}, want: "tab web mv -L work @3/web/2 1 --json"},
 		{name: "exact tab web path", args: []string{"tab", "web", "ls", "@3", "-L", "work", "--json", "--host", host}, want: "tab web ls -L work @3 --json"},
 		{name: "inventory across servers", args: []string{"mux", "inventory", "--json", "--host", host}, want: "mux inventory --limit 500 --json"},
 		{name: "boards without a server", args: []string{"board", "show", "--json", "--host", host}, want: "board show --json"},
@@ -281,6 +279,12 @@ func TestHostDispatchOutput(t *testing.T) {
 			t.Fatalf("remote skill = stdout %q, stderr %q, %v", out, stderr, err)
 		}
 	})
+	t.Run("text usage", func(t *testing.T) {
+		out, stderr, err := runHostCmd(t, "", "mux", "snapshot", "show", "work", "--host", host)
+		if exitCode(err) != exitUsage || out != "" || !strings.Contains(stderr, "invalid snapshot selection") {
+			t.Fatalf("remote snapshot = stdout %q, stderr %q, exit %d, error %v", out, stderr, exitCode(err), err)
+		}
+	})
 	t.Run("remote usage", func(t *testing.T) {
 		out, _, err := runHostCmd(t, "", "mux", "kill", "%3", "-L", "work", "--json", "--host", host)
 		if exitCode(err) != exitUsage {
@@ -311,7 +315,6 @@ func TestHostDispatchRefusesBeforeRequest(t *testing.T) {
 	}{
 		{name: "no row", args: []string{"daemon", "status"}, host: host, message: "daemon status", hint: "rk mcp tools --host " + host},
 		{name: "bare root", host: host, message: "RK_HOST / RK_PORT"},
-		{name: "local-only passthrough", args: []string{"browse", "https://example.com"}, host: host, message: "browse"},
 		{name: "missing json", args: []string{"mux", "panes", "-L", "work"}, host: host, message: "add --json"},
 		{name: "human diagnostic for silent verb", args: []string{"notify", "hello"}, host: host, message: "add --json"},
 		{name: "missing server", args: []string{"mux", "panes", "--json"}, host: host, json: true, message: "needs -L <server>"},
@@ -323,6 +326,9 @@ func TestHostDispatchRefusesBeforeRequest(t *testing.T) {
 		{name: "call-only image", args: []string{"gui", "shot", "--json"}, host: host, json: true, message: "returns an image", hint: "rk mcp call gui_shot --host " + host},
 		{name: "call-only riff", args: []string{"riff", "--skill", "/test", "--json"}, host: host, json: true, message: "shared --skill and --cmd", hint: "rk mcp call riff --host " + host},
 		{name: "invalid timeout", args: []string{"mux", "await", "%3", "-L", "work", "--timeout", "300", "--json"}, host: host, json: true, message: "timeout"},
+		{name: "invalid web move destination", args: []string{"tab", "web", "mv", "@3/web/2", "nope", "-L", "work", "--json"}, host: host, json: true, message: `argument "to" must be an integer`},
+		{name: "out of range web move destination", args: []string{"tab", "web", "mv", "@3/web/2", "0", "-L", "work", "--json"}, host: host, json: true, message: `argument "to" must be >= 1`},
+		{name: "optional flag value", args: []string{"code", "exec", "ls", "--tab=@3", "--json"}, host: host, json: true, message: "the tool cannot carry --tab"},
 		{name: "no implicit pane", args: []string{"tab", "show", "-L", "work", "--json"}, host: host, json: true, message: "no own pane or tab"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -350,6 +356,55 @@ func checkHostUsage(t *testing.T, out, stderr string, jsonOutput bool, message, 
 	}
 }
 
+func TestMCPToolChildRefusesHostBeforeResolution(t *testing.T) {
+	const subprocessProbe = "RK_TEST_MCP_TOOL_CHILD"
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	if os.Getenv(subprocessProbe) == "" {
+		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestMCPToolChildRefusesHostBeforeResolution$")
+		cmd.Env = append(os.Environ(), subprocessProbe+"=1", mcp.ToolChildEnv+"=1")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("marked test process: %v\n%s", err, out)
+		}
+		return
+	}
+
+	checkMCPToolChildEnvironment(ctx, t)
+	host, hits := serveHostDispatch(t)
+	original := remotesPathFn
+	remotesPathFn = func() (string, error) {
+		t.Error("an MCP tool child attempted to resolve a registered remote")
+		return "", fmt.Errorf("unexpected remote lookup")
+	}
+	t.Cleanup(func() { remotesPathFn = original })
+	for _, args := range [][]string{
+		{"code", "exec", "ls", "--json", "--host=" + host},
+		{"code", "exec", "ls", "--json", "--host", "build-1"},
+		{"mcp", "tools", "--json", "--host", host},
+		{"mcp", "call", "status", "--host", host},
+	} {
+		t.Run(strings.Join(args[:3], " "), func(t *testing.T) {
+			out, stderr, err := runHostCmd(t, "", args...)
+			if exitCode(err) != exitUsage || hits.Load() != 0 {
+				t.Fatalf("exit = %d, requests = %d, stdout = %q, stderr = %q, err = %v", exitCode(err), hits.Load(), out, stderr, err)
+			}
+			checkHostUsage(t, out, stderr, true, "--host is not available inside an MCP tool call", "")
+		})
+	}
+}
+
+func checkMCPToolChildEnvironment(ctx context.Context, t *testing.T) {
+	t.Helper()
+	if _, inherited := os.LookupEnv(mcp.ToolChildEnv); inherited {
+		t.Error("the marked process kept the marker in its environment")
+	}
+	out, err := exec.CommandContext(ctx, "printenv", mcp.ToolChildEnv).Output()
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 1 || len(out) != 0 {
+		t.Errorf("printenv in the next process = %q, %v, want an unset marker", out, err)
+	}
+}
+
 func TestHostDispatchCobraBoundary(t *testing.T) {
 	host, hits := serveHostDispatch(t)
 	for _, tt := range []struct {
@@ -358,6 +413,7 @@ func TestHostDispatchCobraBoundary(t *testing.T) {
 		code int
 	}{
 		{[]string{"mux", "panes", "--help"}, "Global Flags:", 0},
+		{[]string{"daemon"}, "Available Commands:", 0},
 		{[]string{"--version"}, "version", 0},
 		{[]string{"mux", "panes", "--json", "--bogus"}, "unknown flag", 2},
 		{[]string{"notify", "too", "many"}, "accepts 1", 2},
@@ -390,18 +446,47 @@ func TestHostDispatchLocalContracts(t *testing.T) {
 			}
 		})
 	}
-	t.Run("guard alias", func(t *testing.T) {
-		var forwarded []string
-		original := tmuxGuardExec
-		tmuxGuardExec = func(_ string, argv, _ []string) error {
-			forwarded = slices.Clone(argv[1:])
-			return nil
-		}
-		t.Cleanup(func() { tmuxGuardExec = original })
-		want := []string{"--host", host, "list-panes"}
-		_, _, err := runHostCmd(t, "", append([]string{"tmux-guard"}, want...)...)
-		if err != nil || hits.Load() != 0 || !slices.Equal(forwarded, want) {
-			t.Fatalf("guard forwarded %v (want %v), error %v, requests %d", forwarded, want, err, hits.Load())
-		}
+	for _, args := range [][]string{{"mux", "guard"}, {"tmux-guard"}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			var forwarded []string
+			original := tmuxGuardExec
+			tmuxGuardExec = func(_ string, argv, _ []string) error {
+				forwarded = slices.Clone(argv[1:])
+				return nil
+			}
+			t.Cleanup(func() { tmuxGuardExec = original })
+			want := []string{"--host", host, "list-panes"}
+			_, _, err := runHostCmd(t, "", append(slices.Clone(args), want...)...)
+			if err != nil || hits.Load() != 0 || !slices.Equal(forwarded, want) {
+				t.Fatalf("guard forwarded %v (want %v), error %v, requests %d", forwarded, want, err, hits.Load())
+			}
+		})
+	}
+	t.Run("browse help", func(t *testing.T) {
+		testBrowseHelpWithHost(t, host, hits)
 	})
+}
+
+func testBrowseHelpWithHost(t *testing.T, host string, hits *atomic.Int32) {
+	t.Helper()
+	dir := t.TempDir()
+	writeStub(t, dir, xdgOpenName, "#!/bin/sh\n", 0o755)
+	t.Setenv("PATH", dir)
+	var forwarded []string
+	original := browseExec
+	browseExec = func(_ string, argv, _ []string) error {
+		forwarded = slices.Clone(argv[1:])
+		fmt.Fprintln(rootCmd.OutOrStdout(), "opener help")
+		return nil
+	}
+	t.Cleanup(func() { browseExec = original })
+	local, _, localErr := runHostCmd(t, "", "browse", "--help")
+	want := []string{"--help", "--host", host}
+	out, stderr, err := runHostCmd(t, "", append([]string{"browse"}, want...)...)
+	if err != nil || localErr != nil || out != local || out != "opener help\n" || stderr != "" {
+		t.Fatalf("browse help = %q, %q, %v (local = %q, %v)", out, stderr, err, local, localErr)
+	}
+	if hits.Load() != 0 || !slices.Equal(forwarded, want) {
+		t.Fatalf("browse forwarded %v (want %v), requests %d", forwarded, want, hits.Load())
+	}
 }
