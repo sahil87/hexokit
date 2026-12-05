@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-05T11:32:20Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-05T11:49:42Z"}
     review: {started_at: "2026-12-05T11:49:42Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-05T11:51:35Z"}
     hydrate: {started_at: "2026-12-05T11:51:35Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T11:53:49Z"}
-    ship: {started_at: "2026-12-05T11:53:49Z", driver: fab-fff, iterations: 1}
-prs: []
+    ship: {started_at: "2026-12-05T11:53:49Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T11:56:59Z"}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1270
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 1444
-    deleted: 158
-    net: 1286
+    added: 1496
+    deleted: 166
+    net: 1330
     excluding:
         added: 821
         deleted: 114
@@ -49,9 +50,9 @@ true_impact:
         added: 604
         deleted: 19
         net: 585
-    computed_at: "2026-12-05T11:53:49Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-05T11:56:59Z"
+    computed_at_stage: ship
 summary: rk agent setup removes only its own hook handlers, decided by whole-command equality with a released wrapper; the doctor agent-hooks row uses the same ownership
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-05T11:53:49Z
+last_updated: 2026-12-05T11:56:59Z
