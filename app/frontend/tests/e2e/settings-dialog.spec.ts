@@ -871,7 +871,7 @@ test.describe("Settings dialog", () => {
    *
    * Steps:
    * 1. Open More controls and click the Zoom settings cog.
-   * 2. Verify the menu closes and the Zoom group appears at its new address.
+   * 2. Verify the menu closes, Zoom opens, and the terminal control takes focus.
    * 3. Open Settings: Zoom from the palette and verify the same address.
    * 4. Open the legacy palette entry and verify focus lands in the Zoom group.
    */
@@ -888,6 +888,7 @@ test.describe("Settings dialog", () => {
     await expect(menu).toHaveCount(0);
     await expect.poll(() => new URL(page.url()).searchParams.get(SETTINGS_SEARCH_KEY)).toBe(address);
     await expect(zoom.getByText("Your browser controls this")).toBeVisible();
+    await expect(zoom.getByRole("button", { name: "Decrease terminal font" })).toBeFocused();
 
     await dialog.getByRole("button", { name: "Close settings" }).click();
     await selectPaletteEntry(page, "Settings: Zoom");

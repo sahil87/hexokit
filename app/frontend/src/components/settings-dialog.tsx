@@ -3,6 +3,7 @@ import { useState, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalS
 import { useMatches } from "@tanstack/react-router";
 import { useFocusTrap } from "@/hooks/use-focus-trap";
 import { useSettingsAnchor } from "@/hooks/use-settings-anchor";
+import { useShellZoomLevel } from "@/hooks/use-shell-zoom-level";
 import { useOccludes } from "@/hooks/use-occludes";
 import { count as overlayCount, subscribe as subscribeOverlayPresence } from "@/lib/overlay-presence";
 import { Tip, TipGroup } from "@/components/tip";
@@ -631,6 +632,7 @@ function AppearancePanel() {
   const { confirmed, sharesNotificationsAndOpacity } = useViewerPrefs();
   const { surface } = useSettingsScope();
   const stripPrefs = useStripPrefs();
+  const zoomLevel = useShellZoomLevel();
   return (
     <div className="space-y-4">
       <SettingsTopic label="Theme and colour">
@@ -644,7 +646,7 @@ function AppearancePanel() {
       )}
       <SettingsTopic label="Zoom" anchor={SETTINGS_PLACES.zoom}>
         <TerminalFontControl appWide={confirmed !== null} />
-        <AppZoomPreference />
+        <AppZoomPreference level={zoomLevel} anchor={SETTINGS_PLACES.appZoom} />
       </SettingsTopic>
       <SettingsTopic label="Terminal">
         <QuakeOpacityControl appWide={sharesNotificationsAndOpacity} />

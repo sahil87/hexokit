@@ -84,67 +84,71 @@ The change MUST have unit and isolated Playwright coverage for changed behavior,
 ### Phase 2: Core Implementation
 
 - [x] T002 Add and validate zoom IPC in `app/desktop/src/main.ts`, `app/desktop/src/preload.ts` and `app/desktop/src/view-zoom.ts`; expose zoom capability and wrappers through `app/frontend/src/lib/shell.ts`. <!-- R1 -->
-- [x] T003 Add the bindings, widening Option+Command capture and dispatch through `app/frontend/src/lib/keybindings.ts`, `app/frontend/src/hooks/use-global-palette-actions.ts`, `app/frontend/src/app.tsx` and `app/frontend/src/components/board/board-page.tsx`. <!-- R2 -->
-- [x] T004 Build single-line zoom rows in `app/frontend/src/components/top-bar.tsx`, sharing app-zoom controls and formatting in `app/frontend/src/components/zoom-controls.tsx`. <!-- R3 -->
-- [x] T005 Add Zoom and its alias in `app/frontend/src/components/settings-dialog.tsx`, `app/frontend/src/lib/settings-address.ts`, `app/frontend/src/components/settings-all-panel.tsx` and `app/frontend/src/hooks/use-global-palette-actions.ts`. <!-- R4 -->
+- [x] T003 Add the bindings, widening Option+Command capture and dispatch through `app/frontend/src/lib/keybindings.ts`, `app/frontend/src/hooks/use-global-palette-actions.ts`, `app/frontend/src/app.tsx` and `app/frontend/src/components/board/board-page.tsx`. <!-- R2 --> <!-- rework: register terminal-zoom handlers where Host overview's quake terminal mounts (AppLayout), so ⌥⌘= works there too (review cycle 1, R2) -->
+- [x] T004 Build single-line zoom rows in `app/frontend/src/components/top-bar.tsx`, sharing app-zoom controls and formatting in `app/frontend/src/components/zoom-controls.tsx`. <!-- R3 --> <!-- rework: app-zoom chord hints must reflect native accelerators per surface — no Ctrl+=/−/0 hint in the Win/Linux desktop shell where the View menu binds none (review cycle 1, A-003) -->
+- [x] T005 Add Zoom and its alias in `app/frontend/src/components/settings-dialog.tsx`, `app/frontend/src/lib/settings-address.ts`, `app/frontend/src/components/settings-all-panel.tsx` and `app/frontend/src/hooks/use-global-palette-actions.ts`. <!-- R4 --> <!-- rework: each cog must focus its own row in Zoom (App zoom cog → App zoom control); All settings filter must match store label and live % (review cycle 1, R4 + should-fix) --> <!-- rework: App zoom cog arrival focus must land on an enabled control after the saved level resolves (minimum -7.5 disables Zoom out → focus fell to body) (review cycle 2, R4) -->
 - [x] T006 Group choices and update the popover in `app/frontend/src/lib/agent-presets.ts` and `app/frontend/src/components/sidebar/agent-preset-chooser.tsx`. <!-- R5 -->
 - [x] T007 Update grouping and editor presentation in `app/frontend/src/components/settings-agent-presets.tsx` and `app/frontend/src/components/settings-agent-preset-editor.tsx`. <!-- R6 -->
 
 ### Phase 3: Integration & Edge Cases
 
-- [x] T008 Verify bridge validation, key dispatch and UI behavior with colocated tests and `app/frontend/tests/e2e/zoom-controls.spec.ts`, affected preset specs and `app/desktop/tests/e2e/app-zoom.spec.ts`. <!-- R7 -->
+- [x] T008 Verify bridge validation, key dispatch and UI behavior with colocated tests and `app/frontend/tests/e2e/zoom-controls.spec.ts`, affected preset specs and `app/desktop/tests/e2e/app-zoom.spec.ts`. <!-- R7 --> <!-- rework: add tests covering the cycle-1 fixes (quake on host overview, Win/Linux hints, per-row cog focus, All settings search) --> <!-- rework: cover App zoom cog focus at the saved minimum level (review cycle 2) -->
 - [x] T009 Add comparable web and shell evidence specs in `app/frontend/tests/demo/zoom-preset-polish.demo.ts` and `app/desktop/tests/demo/zoom-preset-polish.demo.ts`. <!-- R7 -->
-- [x] T010 Run lint, backend and frontend suites, type check, affected Playwright specs, desktop checks and production build via `justfile`. <!-- R7 -->
+- [x] T010 Run lint, backend and frontend suites, type check, affected Playwright specs, desktop checks and production build via `justfile`. <!-- R7 --> <!-- rework: re-run gates after cycle-1 fixes --> <!-- rework: re-run gates after cycle-2 fix -->
 
 ## Acceptance
 
 ### Functional Completeness
 
-- [ ] A-001 R1: Trusted shell views can step and reset the durable app level through the bridge.
-- [ ] A-002 R2: macOS defaults work on the terminal and board and Win/Linux defaults are keyless and rebindable.
-- [ ] A-003 R3: One-line Terminal and App zoom rows are available under View with the applicable controls and shortcut hints.
-- [ ] A-004 R4: Appearance › Zoom, legacy terminal font links, All settings and the palette expose the corresponding controls.
-- [ ] A-005 R5: Chooser grouping and descriptions preserve selection semantics and all three management entry points.
-- [ ] A-006 R6: Preset list ordering, labels, tones and duplicate form reflect editability.
-- [ ] A-007 R7: Web and Electron evidence specs and isolated test coverage exist for the changed workflows.
+- [x] A-001 R1: Trusted shell views can step and reset the durable app level through the bridge. <!-- review: The Electron menu test persisted level 0.5 and updated a second host view, then reset both views. -->
+- [x] A-002 R2: macOS defaults work on the terminal and board and Win/Linux defaults are keyless and rebindable. <!-- review: AppLayout registers each action once. With a macOS platform override, the focused Host overview quake terminal stepped from 13px to 14px to 15px, then decreased and reset. Window and board checks also passed. The unit tests confirm keyless, rebindable Windows/Linux defaults. -->
+- [x] A-003 R3: One-line Terminal and App zoom rows are available under View with the applicable controls and shortcut hints. <!-- review: The browser menu fits at 1280px and 375px. The Linux Electron tooltip and the older Windows/Linux bridge menus omit unbound shortcuts. The older macOS bridge shows its Command keycaps. -->
+- [x] A-004 R4: Appearance › Zoom, legacy terminal font links, All settings and the palette expose the corresponding controls. <!-- review: The legacy link, palette and terminal cog reach Terminal text in Zoom. In Linux Electron the App zoom cog focused Zoom out at 110% and 471%, and Zoom in at 25%. The independent minimum-level check also observed focus moving to Zoom in when the saved level disabled Zoom out. All settings search matches the store and current percentage. -->
+- [x] A-005 R5: Chooser grouping and descriptions preserve selection semantics and all three management entry points. <!-- review: The chooser preserves name-based selection, groups choices, supplies accessible descriptions and routes the cog, footer and comma key through managePresets. -->
+- [x] A-006 R6: Preset list ordering, labels, tones and duplicate form reflect editability. <!-- review: PresetList preserves input order within source groups. The editor selects Viewing or Editing by editability and opens the existing Duplicate form. -->
+- [x] A-007 R7: Web and Electron evidence specs and isolated test coverage exist for the changed workflows. <!-- review: The scoped unit and Playwright specs cover the new controls, and both web and shell before/after demo specs are present. -->
 
 ### Behavioral Correctness
 
-- [ ] A-008 R2: Terminal-only shortcuts do not reach xterm or change native browser/app zoom.
-- [ ] A-009 R4: Terminal font and app zoom continue using their respective preference stores.
-- [ ] A-010 R5: Arrow keys skip headings and wrap; hover and keyboard focus reveal the relevant description.
+- [x] A-008 R2: Terminal-only shortcuts do not reach xterm or change native browser/app zoom. <!-- review: The focused quake, window and board tests passed with the macOS platform override and an unchanged page scale. The registry tests confirm xterm refusal and native guest reclaim. Native macOS accelerators remain unverified on hardware. -->
+- [x] A-009 R4: Terminal font and app zoom continue using their respective preference stores. <!-- review: The Electron test stepped the terminal font while app zoom stayed at 110%, then reset app zoom while the font retained its value. -->
+- [x] A-010 R5: Arrow keys skip headings and wrap; hover and keyboard focus reveal the relevant description. <!-- review: Arrow navigation indexes only radio choices and wraps. The chooser exposes descriptions through aria-describedby, focus and a 400 ms hover timer. -->
 
 ### Removal Verification
 
-- [ ] A-011 R4: Editable app zoom is removed from Kept elsewhere on supported shells.
+- [x] A-011 R4: Editable app zoom is removed from Kept elsewhere on supported shells. <!-- review: SettingsAllPanel moves App zoom to App preferences when view.change exists. The legacy shell keeps Overall zoom under Kept elsewhere. -->
 
 ### Scenario Coverage
 
-- [ ] A-012 R7: Automated coverage exercises a narrow menu, navigation to Zoom, preset grouping and live shell app zoom.
+- [x] A-012 R7: Automated coverage exercises a narrow menu, navigation to Zoom, preset grouping and live shell app zoom. <!-- review: zoom-controls.spec.ts covers the narrow menu, settings-dialog.spec.ts covers routing, agent-preset-card.spec.ts covers grouping and app-zoom.spec.ts exercises the real shell. -->
 
 ### Edge Cases & Error Handling
 
-- [ ] A-013 R3: Browser and older shell render keyboard hints and no inoperable zoom buttons, and live buttons disable at bounds.
+- [x] A-013 R3: Browser and older shell render keyboard hints and no inoperable zoom buttons, and live buttons disable at bounds. <!-- review: The older Windows, Linux and macOS bridge checks verified their read-only hints. In Linux Electron, Zoom out was disabled at the saved minimum and Zoom in was disabled at the maximum. Focus reached the enabled button in each case. -->
 
 ### Code Quality
 
-- [ ] A-014: Code follows existing control, overlay, preference and palette patterns.
-- [ ] A-015: Components stay focused and reuse zoom controls, preset grouping and the duplicate form through composition.
-- [ ] A-016: Browser-injected bridge values are narrowed before use.
-- [ ] A-017: Named bounds and timing constants document the shared control contract.
-- [ ] A-018: Live values update from events without polling.
-- [ ] A-019: Comments document cross-file contracts and constraints.
-- [ ] A-020: The changed workflows have unit and isolated Playwright coverage.
-- [ ] A-021: Web and shell demo specs cover comparable before and after flows for ship.
+- [x] A-014: Code follows existing control, overlay, preference and palette patterns. <!-- review: Settings uses the shared focusability check to recover focus within the addressed row when the saved value disables a control. Browser tests verified that an explicit user selection still cancels pending focus changes. -->
+- [x] A-015: Components stay focused and reuse zoom controls, preset grouping and the duplicate form through composition. <!-- review: Both surfaces share ZoomStepper and AppZoomStepper. Both preset lists share groupAgentPresets, and the editor reuses the existing duplicate form. -->
+- [x] A-016: Browser-injected bridge values are narrowed before use. <!-- review: The bridge wrappers check method type, validate numeric inputs from prefs and events, and narrow the success response. -->
+- [x] A-017: Named bounds and timing constants document the shared control contract. <!-- review: APP_ZOOM_BOUNDS matches the desktop clamps. DESCRIPTION_DELAY_MS names the hover delay. -->
+- [x] A-018: Live values update from events without polling. <!-- review: All settings now uses one zoom subscription for the live filter and stepper. In Electron, a native reset hid the result matching 91% and a search for 100% found the updated row. -->
+- [x] A-019: Comments document cross-file contracts and constraints. <!-- review: The preload, native menu and registry comments identify the IPC channel, modifier ownership and preference contract. The affected memory still describes unbound terminal actions and a subscribe-only desktop bridge. The intake lists both for hydration. -->
+- [x] A-020: The changed workflows have unit and isolated Playwright coverage. <!-- review: Re-review passed 99 affected frontend unit tests, nine browser Settings focus tests, and all eight Electron zoom tests. The independent Electron check that previously failed at the saved minimum also passed. -->
+- [x] A-021: Web and shell demo specs cover comparable before and after flows for ship. <!-- review: The web demo covers both viewport sizes and the preset flow. The shell demo compares the same zoom operations through base and feature controls. Recording belongs to ship. -->
 
 ### Security
 
-- [ ] A-022 R1: The desktop handler rejects unauthorized senders and invalid steps before writing state.
+- [x] A-022 R1: The desktop handler rejects unauthorized senders and invalid steps before writing state. <!-- review: The IPC handler delegates to the existing sender gate. The unit test checks unauthorized callers and invalid steps leave the change callback untouched. -->
 
 ## Notes
 
 - The affected web Playwright checks passed across the broader run and focused reruns. Electron verified live controls and persistence on the Linux test rig.
 - Chromium exercised the macOS terminal shortcut dispatch with a macOS platform override. Native macOS menu accelerator interaction remains unverified. The Linux shell demo uses the terminal stepper.
+
+## Deletion Candidates
+
+- None. All settings now uses one zoom subscription for both the search filter and the rendered value.
 
 ## Assumptions
 

@@ -66,32 +66,39 @@ for (const width of [1280, 375]) {
   });
 }
 
-/**
- * Proves: a shell with a zoom subscription but without the change method
- * receives the View-menu fallback in Settings and no app zoom buttons.
- *
- * Steps:
- * 1. Inject the older bridge and open the terminal overflow menu.
- * 2. Verify app zoom offers only keycaps and open the terminal row's cog.
- * 3. Check Settings directs the user to the View menu.
- */
-test("older desktop bridge shows read-only app zoom", async ({ page }) => {
-  await page.addInitScript(() => {
-    window.runkitShell = { version: "1", platform: "linux", view: { onZoomChanged: () => () => {} } };
-  });
-  await openTerminal(page);
-  await page.getByRole("button", { name: "More controls" }).click();
-  const menu = page.getByRole("menu", { name: "More controls" });
-  const app = menu.getByRole("group", { name: "App zoom" });
-  await expect(app).not.toContainText("browser");
-  await expect(app.locator("kbd")).toHaveCount(2);
-  await expect(app.getByRole("button")).toHaveCount(0);
+for (const platform of ["linux", "win32", "darwin"]) {
+  /**
+   * Proves: an older shell offers read-only app zoom with hints matching
+   * its native View menu's actual platform accelerators.
+   *
+   * Steps:
+   * 1. Inject the older shell bridge and open the terminal overflow menu.
+   * 2. Check the platform's keycaps and the absence of app zoom buttons.
+   * 3. Follow the terminal cog and check the View-menu fallback and keycaps.
+   */
+  test(`older ${platform} desktop bridge shows applicable app zoom hints`, async ({ page }) => {
+    await page.addInitScript((platform) => {
+      window.runkitShell = { version: "1", platform, view: { onZoomChanged: () => () => {} } };
+    }, platform);
+    await openTerminal(page);
+    await page.getByRole("button", { name: "More controls" }).click();
+    const menu = page.getByRole("menu", { name: "More controls" });
+    const app = menu.getByRole("group", { name: "App zoom" });
+    const mac = platform === "darwin";
+    await expect(app).not.toContainText("browser");
+    if (mac) await expect(app.locator("kbd")).toHaveText(["⌘=", "⌘−"]);
+    else await expect(app.locator("kbd")).toHaveCount(0);
+    await expect(app.getByRole("button")).toHaveCount(0);
 
-  await menu.getByRole("button", { name: "Zoom settings" }).click();
-  const zoom = page.getByRole("region", { name: "Zoom", exact: true });
-  await expect(zoom.getByText("Use the View menu")).toBeVisible();
-  await expect(zoom.getByRole("button", { name: "Zoom in", exact: true })).toHaveCount(0);
-});
+    await menu.getByRole("button", { name: "Zoom settings" }).click();
+    const zoom = page.getByRole("region", { name: "Zoom", exact: true });
+    const appPreference = zoom.locator('[data-settings-anchor="zoom/app"]');
+    await expect(appPreference.getByText("Use the View menu")).toBeVisible();
+    if (mac) await expect(appPreference.locator("kbd")).toHaveText(["⌘=", "⌘−", "⌘0"]);
+    else await expect(appPreference.locator("kbd")).toHaveCount(0);
+    await expect(appPreference.getByRole("button")).toHaveCount(0);
+  });
+}
 
 /**
  * Proves: the macOS registry chords reach the focused terminal and board

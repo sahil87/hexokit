@@ -486,6 +486,7 @@ function AppLayoutContent() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const topBarSlot = useTopBarSlot();
   const globalActions = useGlobalPaletteActions(paletteOpen, topBarSlot);
+  const fromGlobalPalette = (id: string) => globalActions.find((action) => action.id === id)?.onSelect;
 
   // ⌘N / ⇧⌘W app-window chords (260820-lfla) — dispatched at the LAYOUT, not
   // AppShell/BoardPage, because those route shells never mount on the host
@@ -495,6 +496,10 @@ function AppLayoutContent() {
   useKeybindingDispatch({
     "new-app-window": canNewShellWindow() ? () => void newShellWindow() : undefined,
     "close-app-window": canCloseShellWindow() ? () => void closeShellWindow() : undefined,
+    // The quake terminal also mounts on routes without a route dispatcher.
+    "terminal-font-increase": fromGlobalPalette("terminal-font-increase"),
+    "terminal-font-decrease": fromGlobalPalette("terminal-font-decrease"),
+    "terminal-font-reset": fromGlobalPalette("terminal-font-reset"),
     // The quake terminal chord works from everywhere the SPA runs (Host,
     // Server, Terminal, Board) — same every-route reasoning as the app-window
     // pair. On desktop the machine steps rest→focused→open→rest; on mobile
@@ -5511,9 +5516,6 @@ function AppShell() {
       "session-prev": fromPalette("session-prev"),
       "session-next": fromPalette("session-next"),
       "shortcuts-overlay": fromPalette("shortcuts-overlay"),
-      "terminal-font-increase": fromPalette("terminal-font-increase"),
-      "terminal-font-decrease": fromPalette("terminal-font-decrease"),
-      "terminal-font-reset": fromPalette("terminal-font-reset"),
       // ⌘I (mac) / ⇧Ctrl+E compose (R6) — stateful on the strip's live focus
       // (the `compose-strip-events` module store). The three-arm body (off →
       // toggle on; on + unfocused → focus with a decline falling back to the

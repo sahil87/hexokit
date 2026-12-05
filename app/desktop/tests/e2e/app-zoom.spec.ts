@@ -1,7 +1,8 @@
 /**
  * Each test launches the real Electron shell on the throwaway rig with
  * a temporary userData profile and two hostnames on the same rig port.
- * The drawer test emulates a narrow viewport. All requests use the rig.
+ * The drawer test emulates a narrow viewport. The bounds tests seed the
+ * saved app zoom level. All requests use the rig.
  * Relaunches reuse the test's profile, and every test cleans up its own
  * profile and any tmux session it creates.
  */
@@ -9,6 +10,7 @@ import { expect, test as base, type ElectronApplication, type Page } from "@play
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ZOOM_LEVEL_MAX, ZOOM_LEVEL_MIN } from "../../src/prefs";
 import { createSession, killSession, listWindows, TMUX_SERVER } from "../../../frontend/tests/e2e/_tmux";
 import {
   attachedOrigin,
@@ -97,11 +99,12 @@ test("View menu zoom and reset follow the user across hostnames", async ({ shell
  *
  * Steps:
  * 1. Open a terminal at Actual Size and visit both hosts.
- * 2. Step App zoom in in More controls and check its live percentage,
- *    both renderers and the saved preference.
+ * 2. Check the App zoom tooltip against the platform, then step in and
+ *    check both renderers, the live percentage and saved preference.
  * 3. Step only terminal text and check the app level stays put.
- * 4. Open Zoom settings with the app cog and reset app zoom there.
+ * 4. Open Zoom settings with the app cog, check focus, and reset app zoom.
  * 5. Use the native View menu and check the Settings readout updates.
+ * 6. Find editable App zoom in All settings by its store name and live value.
  */
 test("menu and Settings app zoom step and reset the real shell", async ({ shell, profile }) => {
   const { app, host } = shell;
@@ -117,7 +120,13 @@ test("menu and Settings app zoom step and reset the real shell", async ({ shell,
     const appZoom = menu.getByRole("group", { name: "App zoom" });
     const terminal = menu.getByRole("group", { name: "Terminal font size" });
     await expect(appZoom).toContainText("100%");
-    await appZoom.getByRole("button", { name: "Zoom in" }).click();
+    const zoomIn = appZoom.getByRole("button", { name: "Zoom in" });
+    await zoomIn.hover();
+    const tooltip = host.getByRole("tooltip").filter({ hasText: "Zoom in" });
+    await expect(tooltip).toBeVisible();
+    if (process.platform === "darwin") await expect(tooltip.locator("kbd")).toHaveText("⌘=");
+    else await expect(tooltip.locator("kbd")).toHaveCount(0);
+    await zoomIn.click();
     await expect(appZoom).toContainText("110%");
     await expectZoom(app, host, 0.5);
     await expectZoom(app, other, 0.5);
@@ -134,16 +143,82 @@ test("menu and Settings app zoom step and reset the real shell", async ({ shell,
     await expect(menu).toHaveCount(0);
     const zoom = host.getByRole("region", { name: "Zoom", exact: true });
     await expect(zoom).toContainText("110%");
+    await expect(zoom.getByRole("button", { name: "Zoom out" })).toBeFocused();
+    expect(new URL(host.url()).searchParams.get("settings")).toBe("appearance/zoom/app");
+    const appPreference = zoom.locator('[data-settings-anchor="zoom/app"]');
+    if (process.platform === "darwin") await expect(appPreference.locator("kbd")).toHaveText(["⌘=", "⌘−", "⌘0"]);
+    else await expect(appPreference.locator("kbd")).toHaveCount(0);
     await zoom.getByRole("button", { name: "Reset app zoom" }).click();
     await expect(zoom).toContainText("100%");
     await expectZoom(app, other, 0);
     await expect(zoom).toContainText(`${before + 1}px`);
     await clickViewZoom(app, "Zoom Out");
     await expect(zoom).toContainText("91%");
+
+    await host.getByRole("tab", { name: "All settings" }).click();
+    const query = host.getByRole("searchbox", { name: "Search settings" });
+    const appPreferences = host.getByRole("region", { name: "App preferences" });
+    await query.fill("HexoKit Desktop");
+    await expect(appPreferences).toContainText("91%");
+    await query.fill("91%");
+    await expect(appPreferences.getByRole("button", { name: "Zoom in" })).toBeVisible();
+    await clickViewZoom(app, "Actual Size");
+    await expect(appPreferences).toHaveCount(0);
+    await query.fill("100%");
+    await expect(appPreferences).toContainText("100%");
   } finally {
     killSession(session);
   }
 });
+
+for (const { bound, level, disabled, enabled, percentage } of [
+  { bound: "minimum", level: ZOOM_LEVEL_MIN, disabled: "Zoom out", enabled: "Zoom in", percentage: "25%" },
+  { bound: "maximum", level: ZOOM_LEVEL_MAX, disabled: "Zoom in", enabled: "Zoom out", percentage: "471%" },
+]) {
+  /**
+   * Proves: the App zoom cog lands focus on an enabled control after
+   * Settings reads the saved zoom level at either clamp bound.
+   *
+   * Steps:
+   * 1. Seed the saved level, launch Electron and open a terminal.
+   * 2. Open More controls and follow the App zoom cog.
+   * 3. Wait for the saved percentage and verify the enabled button has
+   *    focus while the button that would step past the limit is disabled.
+   */
+  test(`App zoom cog focuses the enabled stepper at the saved ${bound}`, async ({ profile }) => {
+    writeFileSync(join(profile, "prefs.json"), JSON.stringify({
+      version: 1,
+      view: { zoomLevel: level },
+      viewer: { sidebarOpen: false },
+    }));
+    const app = await launchShell(profile);
+    const session = `app-zoom-focus-${bound}-${Date.now()}`;
+    const windowName = "zoom-focus";
+    try {
+      createSession(session, { windows: [windowName] });
+      const [{ windowId }] = listWindows(session);
+      const host = await pageByOrigin(app, a, READY_TIMEOUT);
+      await host.goto(`${a}/${TMUX_SERVER}/${windowId.slice(1)}`);
+      await expect(host.getByRole("button", { name: `Rename tab ${windowName}` })).toBeVisible();
+      await expectZoom(app, host, level);
+
+      await host.getByRole("button", { name: "More controls" }).click();
+      const menu = host.getByRole("menu", { name: "More controls" });
+      const appZoom = menu.getByRole("group", { name: "App zoom" });
+      await appZoom.getByRole("button", { name: "Zoom settings" }).click();
+      await expect(menu).toHaveCount(0);
+
+      const zoom = host.getByRole("region", { name: "Zoom", exact: true });
+      await expect(zoom).toContainText(percentage);
+      await expect(zoom.getByRole("button", { name: disabled, exact: true })).toBeDisabled();
+      await expect(zoom.getByRole("button", { name: enabled, exact: true })).toBeEnabled();
+      await expect(zoom.getByRole("button", { name: enabled, exact: true })).toBeFocused();
+    } finally {
+      await app.close();
+      killSession(session);
+    }
+  });
+}
 
 /**
  * Proves: a host page listening only to shared preferences keeps its

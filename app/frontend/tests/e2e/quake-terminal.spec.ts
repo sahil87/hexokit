@@ -666,6 +666,42 @@ test.describe("Quake terminal", () => {
   });
 
   /**
+   * Proves: terminal zoom chords work from the focused quake terminal on
+   * Host overview and change its font independently of page zoom.
+   *
+   * Steps:
+   * 1. Mock an operator window and a macOS platform, then open Host overview.
+   * 2. Open the drawer with the quake shortcut and focus its xterm.
+   * 3. Increase twice, decrease, and reset the font. Check the rendered
+   *    font size and the browser's scale.
+   */
+  test("Host overview quake terminal handles the macOS terminal zoom chords", async ({ page }) => {
+    await mockBackend(page, true);
+    await page.addInitScript(() => Object.defineProperty(navigator, "platform", { get: () => "MacIntel" }));
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: "Host Overview" })).toBeVisible();
+    await page.keyboard.press("Meta+j");
+    await expect(drawer(page)).toBeVisible();
+    await expect(page).toHaveURL("/");
+    const terminalInput = drawer(page).locator(".xterm-helper-textarea");
+    const font = () => page.evaluate(() => window.__rkTerminals?.["@9"]?.options.fontSize);
+    const scale = await page.evaluate(() => devicePixelRatio);
+    await terminalInput.focus();
+    await expect(terminalInput).toBeFocused();
+    await expect.poll(font).toBe(13);
+
+    await page.keyboard.press("Alt+Meta+Equal");
+    await expect.poll(font).toBe(14);
+    await page.keyboard.press("Alt+Meta+Equal");
+    await expect.poll(font).toBe(15);
+    await page.keyboard.press("Alt+Meta+Minus");
+    await expect.poll(font).toBe(14);
+    await page.keyboard.press("Alt+Meta+Digit0");
+    await expect.poll(font).toBe(13);
+    expect(await page.evaluate(() => devicePixelRatio)).toBe(scale);
+  });
+
+  /**
    * Proves: the desktop drawer's Terminal | Tasks | Activity | Cron segment
    * strip renders the four segments in that fixed order (Terminal the
    * default), no label truncates, and selecting Cron swaps the body — the

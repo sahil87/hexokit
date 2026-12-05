@@ -143,8 +143,9 @@ describe("useSettingsAnchor", () => {
 
 /** A row whose focused control is replaced after arrival (a late lookup
  *  swaps "Enable" for "Send test"), and an unrelated control elsewhere. */
-function SwapHarness({ swapped, arrival = 0, address = SETTINGS_PLACES.notifications, quietAddress }: {
+function SwapHarness({ swapped, enableDisabled, arrival = 0, address = SETTINGS_PLACES.notifications, quietAddress }: {
   swapped: boolean;
+  enableDisabled?: boolean;
   arrival?: number;
   address?: SettingsAddressInput;
   quietAddress?: { current: string | undefined };
@@ -159,7 +160,8 @@ function SwapHarness({ swapped, arrival = 0, address = SETTINGS_PLACES.notificat
         <div data-settings-anchor={settingsAnchorPath(SETTINGS_PLACES.notifications)}>
           {swapped
             ? <button key="send-test" data-testid="send-test">Send test notification</button>
-            : <button key="enable" data-testid="enable">Enable notifications</button>}
+            : <button key="enable" data-testid="enable" disabled={enableDisabled}>Enable notifications</button>}
+          <button>Notification settings</button>
         </div>
       </div>
     </div>
@@ -221,6 +223,17 @@ describe("useSettingsAnchor — keeping the arrival's focus", () => {
     expect(screen.getByTestId("enable")).toHaveFocus();
     rerender(<SwapHarness swapped />);
     await waitFor(() => expect(screen.getByTestId("send-test")).toHaveFocus());
+  });
+
+  it("moves focus within the row when the focused control is disabled in place", async () => {
+    mockReducedMotion(true);
+    const { rerender } = render(<SwapHarness swapped={false} />);
+    const original = screen.getByTestId("enable");
+    expect(original).toHaveFocus();
+    rerender(<SwapHarness swapped={false} enableDisabled />);
+    expect(screen.getByTestId("enable")).toBe(original);
+    expect(original).toBeDisabled();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Notification settings" })).toHaveFocus());
   });
 
   it("stops keeping focus once the user focuses something else", async () => {

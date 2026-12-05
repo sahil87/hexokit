@@ -61,13 +61,14 @@ import type { GuiQuality } from "@/lib/gui-posture";
 import { GuiToolbarMobileOverflow } from "@/components/gui-toolbar";
 import { deriveCrumbsCollapsed } from "@/lib/crumb-collapse";
 import { useKeybindings } from "@/hooks/use-keybindings";
+import { useShellZoomLevel } from "@/hooks/use-shell-zoom-level";
 import { useOccludes } from "@/hooks/use-occludes";
 import { formatCombo } from "@/lib/keybindings";
 import type { Layout, SurfaceKind, TemplateName } from "@/lib/surface-layout";
 import { applyTemplate, SURFACE_GLYPH, SURFACE_LABEL } from "@/lib/surface-layout";
 import type { ProjectSession, WindowInfo } from "@/types";
 import type { BreadcrumbDropdownItem } from "@/contexts/chrome-context";
-import { SETTINGS_PLACES } from "@/lib/settings-address";
+import { SETTINGS_PLACES, type SettingsAddress } from "@/lib/settings-address";
 
 export type TopBarMode = "terminal" | "board" | "server" | "host";
 
@@ -3143,7 +3144,7 @@ function FixedWidthMenuRow() {
 
 const ZOOM_MENU_ROW = "flex items-center gap-1.5 px-2.5 py-1.5 text-xs whitespace-nowrap";
 
-function ZoomSettingsButton() {
+function ZoomSettingsButton({ address }: { address: SettingsAddress }) {
   const { openSettings } = useSettingsDialog();
   return (
     <Tip label="Zoom settings">
@@ -3152,7 +3153,7 @@ function ZoomSettingsButton() {
         data-menuitem
         tabIndex={-1}
         aria-label="Zoom settings"
-        onClick={() => openSettings(SETTINGS_PLACES.zoom)}
+        onClick={() => openSettings(address)}
         className={controlClass({ variant: "icon", glint: false, rest: "border-transparent text-text-secondary hover:bg-bg-card hover:text-text-primary", className: "shrink-0" })}
       >
         <GearIcon />
@@ -3176,14 +3177,14 @@ function TerminalFontMenuRow() {
         out={{ label: "Decrease terminal font", tooltip: "Smaller terminal text", chord: decreaseChord, run: decreaseTerminalFont, disabled: terminalFontSize <= TERMINAL_FONT_BOUNDS.min }}
         in={{ label: "Increase terminal font", tooltip: "Bigger terminal text", chord: increaseChord, run: increaseTerminalFont, disabled: terminalFontSize >= TERMINAL_FONT_BOUNDS.max }}
       />
-      <ZoomSettingsButton />
+      <ZoomSettingsButton address={SETTINGS_PLACES.zoom} />
     </div>
   );
 }
 
 function AppZoomMenuRow() {
-  const { host } = useKeybindings();
-  const chords = appZoomChords(host.platform);
+  const level = useShellZoomLevel();
+  const chords = appZoomChords();
   const editable = canChangeShellZoom();
   return (
     <div role="group" aria-label="App zoom" className={`${ZOOM_MENU_ROW} ${editable ? "" : "text-text-secondary"}`}>
@@ -3191,13 +3192,13 @@ function AppZoomMenuRow() {
       <span className="flex-1 whitespace-nowrap">App zoom</span>
       {editable ? (
         <>
-          <AppZoomStepper chords={chords} />
-          <ZoomSettingsButton />
+          <AppZoomStepper level={level} chords={chords} />
+          <ZoomSettingsButton address={SETTINGS_PLACES.appZoom} />
         </>
       ) : (
         <>
           {!isShell() && <span>browser</span>}
-          <ZoomKeycaps chords={[chords.in, chords.out]} />
+          {chords && <ZoomKeycaps chords={[chords.in, chords.out]} />}
         </>
       )}
     </div>

@@ -409,11 +409,10 @@ type ReadOnlySetting = {
   changedFrom: string;
 };
 
-function useReadOnlySettings(): ReadOnlySetting[] {
+function useReadOnlySettings(zoomValue: string | undefined, editableAppZoom: boolean): ReadOnlySetting[] {
   const { surface } = useSettingsScope();
   const { sidebarOpen, sidebarWidth } = useChromeState();
   const { confirmed } = useViewerPrefs();
-  const zoomLevel = useShellZoomLevel();
   const scope: SettingScope = confirmed !== null ? "app" : "local";
   const entries: ReadOnlySetting[] = [
     {
@@ -431,10 +430,10 @@ function useReadOnlySettings(): ReadOnlySetting[] {
       changedFrom: "Drag the sidebar edge",
     },
   ];
-  if (surface === "shell" && !canChangeShellZoom()) {
+  if (surface === "shell" && !editableAppZoom) {
     entries.unshift({
       label: "Overall zoom",
-      value: zoomLevel === undefined ? undefined : formatAppZoom(zoomLevel),
+      value: zoomValue,
       key: APP_ZOOM_PREF_KEY,
       scope: "app",
       changedFrom: "View menu",
@@ -478,9 +477,13 @@ export function SettingsAllPanel({ registry, initialQuery }: { registry: Setting
   const { query } = search;
   const q = query.trim().toLowerCase();
   const context = useSettingsScope();
-  const showAppZoom = canChangeShellZoom() &&
-    ["app zoom", "overall zoom", APP_ZOOM_PREF_KEY.toLowerCase(), "app preferences"].some((field) => field.includes(q));
-  const keptElsewhere = useReadOnlySettings().filter((entry) =>
+  const zoomLevel = useShellZoomLevel();
+  const zoomValue = zoomLevel === undefined ? undefined : formatAppZoom(zoomLevel);
+  const editableAppZoom = canChangeShellZoom();
+  const showAppZoom = editableAppZoom &&
+    ["App zoom", "Overall zoom", APP_ZOOM_PREF_KEY, "App preferences", scopeInfo("app", context).name, zoomValue]
+      .some((field) => field?.toLowerCase().includes(q));
+  const keptElsewhere = useReadOnlySettings(zoomValue, editableAppZoom).filter((entry) =>
     [entry.label, entry.value, entry.key, entry.changedFrom, scopeInfo(entry.scope, context).name, "Kept elsewhere"]
       .some((field) => field?.toLowerCase().includes(q)),
   );
@@ -538,7 +541,7 @@ export function SettingsAllPanel({ registry, initialQuery }: { registry: Setting
       {showAppZoom && (
         <section aria-label="App preferences">
           <ScopeHeading label="App preferences" hint="" />
-          <AppZoomPreference />
+          <AppZoomPreference level={zoomLevel} />
         </section>
       )}
       <KeptElsewhere entries={keptElsewhere} context={context} />

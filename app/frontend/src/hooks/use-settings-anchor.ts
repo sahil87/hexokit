@@ -21,10 +21,9 @@ const FLASH_MS = 600;
  * resolution for an explicit request of the place already showing.
  *
  * After focusing, the arrival keeps focus on the place until the user moves
- * it: if the focused control is replaced (a fallback swapped for the real
- * control, a filtered row remounting, a button that a late lookup removes)
- * and focus falls to the body, the anchor is found again and its first live
- * control takes focus. Any focus or pointer interaction elsewhere ends that.
+ * it: if the focused control is replaced or disabled, the anchor's first
+ * live control takes focus. Focus or pointer interaction elsewhere ends
+ * the arrival's focus ownership.
  */
 export function useSettingsAnchor(
   input: SettingsAddressInput,
@@ -77,9 +76,9 @@ export function useSettingsAnchor(
     }
     const keepFocus = () => {
       keeper = new MutationObserver(() => {
-        if (focused?.isConnected) return;
+        if (focused?.isConnected && isTabStop(focused)) return;
         const active = document.activeElement;
-        if ((active && active !== document.body) || !mayTakeFocus()) return;
+        if ((active && active !== document.body && active !== focused) || !mayTakeFocus()) return;
         const target = findTarget();
         const next = target && firstLive(target);
         if (!next) return;

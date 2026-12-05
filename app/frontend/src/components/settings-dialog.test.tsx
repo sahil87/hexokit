@@ -449,6 +449,8 @@ describe("SettingsDialog", () => {
     const zoom = within(screen.getByRole("region", { name: /^Zoom$/ }));
     await waitFor(() => expect(zoom.getByRole("button", { name: "Zoom out" })).toBeDisabled());
     expect(zoom.getByText("App zoom").closest("[data-setting-scope]")).toHaveAttribute("data-setting-scope", "app");
+    expect(zoom.getByText("Everything, terminals included")).toBeInTheDocument();
+    expect(zoom.queryByText("Ctrl+=")).not.toBeInTheDocument();
     act(() => onZoomChanged(8.5));
     expect(zoom.getByRole("button", { name: "Zoom in" })).toBeDisabled();
     fireEvent.click(zoom.getByRole("button", { name: "Reset app zoom" }));
@@ -458,6 +460,18 @@ describe("SettingsDialog", () => {
     const settings = within(screen.getByRole("tabpanel", { name: "All settings" }));
     expect(settings.getByRole("region", { name: "App preferences" })).toContainElement(settings.getByRole("button", { name: "Zoom in" }));
     expect(settings.queryByText("Overall zoom")).not.toBeInTheDocument();
+
+    const query = settings.getByRole("searchbox", { name: "Search settings" });
+    const appPreferences = () => settings.queryByRole("region", { name: "App preferences" });
+    act(() => onZoomChanged(0.5));
+    fireEvent.change(query, { target: { value: "HexoKit Desktop" } });
+    expect(appPreferences()).toHaveTextContent("110%");
+    fireEvent.change(query, { target: { value: "110%" } });
+    expect(appPreferences()).toHaveTextContent("App zoom");
+    act(() => onZoomChanged(0));
+    expect(appPreferences()).not.toBeInTheDocument();
+    fireEvent.change(query, { target: { value: "100%" } });
+    expect(appPreferences()).toHaveTextContent("100%");
   });
 
   it("stores quake terminal opacity in localStorage", () => {

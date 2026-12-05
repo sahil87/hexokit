@@ -331,9 +331,6 @@ function BoardPageContent({ name }: { name: string }) {
       // `onSelect` through the merged palette list (the fromPalette
       // convention) — the same toggle the chord and palette entry share.
       "shortcuts-overlay": paletteGlobals.find((a) => a.id === "shortcuts-overlay")?.onSelect,
-      "terminal-font-increase": paletteGlobals.find((a) => a.id === "terminal-font-increase")?.onSelect,
-      "terminal-font-decrease": paletteGlobals.find((a) => a.id === "terminal-font-decrease")?.onSelect,
-      "terminal-font-reset": paletteGlobals.find((a) => a.id === "terminal-font-reset")?.onSelect,
       // Stateful compose chord (R6) — the shared three-arm body
       // (`runComposeToggleChord`): off → toggle on (focus-on-open focuses the
       // textarea); on + textarea unfocused → focus, with a focuser decline

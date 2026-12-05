@@ -1,10 +1,9 @@
 import { controlClass } from "@/components/control";
 import { Tip } from "@/components/tip";
 import { PreferenceRow } from "@/components/text-setting-core";
-import { useKeybindings } from "@/hooks/use-keybindings";
-import { useShellZoomLevel } from "@/hooks/use-shell-zoom-level";
-import { formatCombo, type BindingPlatform } from "@/lib/keybindings";
-import { canChangeShellZoom, changeShellZoom, isShell } from "@/lib/shell";
+import { detectPlatform, formatCombo } from "@/lib/keybindings";
+import type { SettingsAddress } from "@/lib/settings-address";
+import { canChangeShellZoom, changeShellZoom, isShell, shellInfo } from "@/lib/shell";
 
 const CHROMIUM_ZOOM_BASE = 1.2;
 // Keep the stepper limits aligned with the desktop preference clamp.
@@ -15,7 +14,11 @@ export function formatAppZoom(level: number): string {
   return `${Math.round(100 * CHROMIUM_ZOOM_BASE ** level)}%`;
 }
 
-export function appZoomChords(platform: BindingPlatform) {
+export function appZoomChords() {
+  const shell = shellInfo();
+  // The Windows/Linux View menu items have no keyboard accelerators.
+  if (shell && shell.platform !== "darwin") return;
+  const platform = shell ? "mac" : detectPlatform();
   return {
     in: formatCombo({ code: "Equal", tier: "cmd" }, platform),
     out: formatCombo({ code: "Minus", tier: "cmd" }, platform).replace("-", "−"),
@@ -71,32 +74,36 @@ export function ZoomStepper({ value, valueLabel, out, in: increase, reset }: {
   );
 }
 
-export function AppZoomStepper({ chords, reset = false }: { chords: ReturnType<typeof appZoomChords>; reset?: boolean }) {
-  const level = useShellZoomLevel();
+export function AppZoomStepper({ level, chords, reset = false }: {
+  level: number | undefined;
+  chords: ReturnType<typeof appZoomChords>;
+  reset?: boolean;
+}) {
   return (
     <ZoomStepper
       value={level === undefined ? "—" : formatAppZoom(level)}
-      out={{ label: "Zoom out", chord: chords.out, run: () => void changeShellZoom("out"), disabled: level !== undefined && level <= APP_ZOOM_BOUNDS.min }}
-      in={{ label: "Zoom in", chord: chords.in, run: () => void changeShellZoom("in"), disabled: level !== undefined && level >= APP_ZOOM_BOUNDS.max }}
-      reset={reset ? { label: "Reset app zoom", chord: chords.reset, run: () => void changeShellZoom("reset") } : undefined}
+      out={{ label: "Zoom out", chord: chords?.out, run: () => void changeShellZoom("out"), disabled: level !== undefined && level <= APP_ZOOM_BOUNDS.min }}
+      in={{ label: "Zoom in", chord: chords?.in, run: () => void changeShellZoom("in"), disabled: level !== undefined && level >= APP_ZOOM_BOUNDS.max }}
+      reset={reset ? { label: "Reset app zoom", chord: chords?.reset, run: () => void changeShellZoom("reset") } : undefined}
     />
   );
 }
 
-export function AppZoomPreference() {
-  const { host } = useKeybindings();
-  const chords = appZoomChords(host.platform);
+export function AppZoomPreference({ level, anchor }: { level: number | undefined; anchor?: SettingsAddress }) {
+  const chords = appZoomChords();
+  const keycaps = chords && <ZoomKeycaps chords={[chords.in, chords.out, chords.reset]} />;
   const editable = canChangeShellZoom();
   return (
     <PreferenceRow
       label="App zoom"
+      anchor={anchor}
       scope={editable ? "app" : undefined}
-      sublabel={editable ? <>Everything, terminals included · <ZoomKeycaps chords={[chords.in, chords.out, chords.reset]} /></> : undefined}
+      sublabel={editable ? <>Everything, terminals included{keycaps && <> · {keycaps}</>}</> : undefined}
     >
-      {editable ? <AppZoomStepper chords={chords} reset /> : (
+      {editable ? <AppZoomStepper level={level} chords={chords} reset /> : (
         <div className="flex flex-wrap items-center gap-1.5 text-xs text-text-secondary">
           <span>{isShell() ? "Use the View menu" : "Your browser controls this"}</span>
-          <ZoomKeycaps chords={[chords.in, chords.out, chords.reset]} />
+          {keycaps}
         </div>
       )}
     </PreferenceRow>
