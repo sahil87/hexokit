@@ -6,7 +6,7 @@
  * host's config.yaml (the app is not a property of any host).
  *
  * The SPA mirrors the titlebar strip's effect and motion sets in
- * lib/shell-strip.ts. The View menu owns `view.zoomLevel`.
+ * lib/shell-strip.ts. The View menu and the page's `view.change` own `view.zoomLevel`.
  *
  * Deliberately electron-free — the data directory is a parameter (main.ts
  * passes `app.getPath('userData')`), the `windows.ts` discipline: tmp-file-
@@ -51,6 +51,26 @@ export const ZOOM_LEVEL_STEP = 0.5;
 // The menu's half-level steps nearest Chromium's 0.25× and 5× limits.
 export const ZOOM_LEVEL_MIN = -7.5;
 export const ZOOM_LEVEL_MAX = 8.5;
+
+export type ZoomStep = "in" | "out" | "reset";
+
+const ZOOM_STEPS: readonly ZoomStep[] = ["in", "out", "reset"];
+
+export function parseZoomStep(value: unknown): ZoomStep | null {
+  return ZOOM_STEPS.find((step) => step === value) ?? null;
+}
+
+/** The `changeAppZoom` argument for a page-requested step: a level delta, or `"reset"`. */
+export function zoomChangeFor(step: ZoomStep): number | "reset" {
+  switch (step) {
+    case "in":
+      return ZOOM_LEVEL_STEP;
+    case "out":
+      return -ZOOM_LEVEL_STEP;
+    case "reset":
+      return "reset";
+  }
+}
 
 export function clampZoomLevel(level: number): number {
   if (!Number.isFinite(level)) return DEFAULT_ZOOM_LEVEL;

@@ -15,8 +15,8 @@ import { emitSessions, mockStateSocket } from "./_state-socket-mock";
 
 const SERVER = "default";
 const PRESETS = [
-  { name: "claude", description: "All roles on Claude", source: "built-in" },
-  { name: "codex-review", description: "Only the review role on Codex", source: "built-in" },
+  { name: "claude", description: "All roles on Claude", source: "shipped" },
+  { name: "codex-review", description: "Only the review role on Codex", source: "shipped" },
 ];
 
 const CODEX_REVIEW = { description: "Only the review role on Codex", roles: { review: { cli: "codex" } } };
@@ -332,9 +332,9 @@ test.describe("tab agent preset", () => {
   });
 
   for (const scenario of [
-    { name: "group", options: { groupPreset: "codex-review", workspacePreset: "claude" }, uses: "uses codex-review (from group)" },
-    { name: "workspace", options: { workspacePreset: "codex-review" }, uses: "uses codex-review (from workspace)" },
-    { name: "machine default", options: {}, uses: "uses claude (machine default)" },
+    { name: "group", options: { groupPreset: "codex-review", workspacePreset: "claude" }, uses: "→ codex-review · group" },
+    { name: "workspace", options: { workspacePreset: "codex-review" }, uses: "→ codex-review · workspace" },
+    { name: "machine default", options: {}, uses: "→ claude · machine default" },
   ]) {
     /**
      * Proves: the tab chooser's inherit entry resolves down the ladder tab >
@@ -344,7 +344,7 @@ test.describe("tab agent preset", () => {
      * 1. Mock only the rungs for this scenario (group beats workspace beats
      *    gig's machine default `claude`); open the tab's chooser.
      * 2. Assert the inherit entry is checked and its description reads the
-     *    expected `uses <name> (<rung>)`.
+     *    expected `→ <name> · <rung>`.
      */
     test(`the tab chooser's inherit entry falls to the ${scenario.name}`, async ({ page }) => {
       await mockBackend(page, scenario.options);

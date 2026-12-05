@@ -15,12 +15,55 @@ export type ResolvedAgentPreset = {
   source: AgentPresetSource;
 };
 
+/** Where a chooser row sits: `inherit` and `none` bracket the preset groups,
+ *  which follow gig's `source` (see `presetGroup`). */
+export type AgentPresetGroup = "inherit" | "built-in" | "repo" | "custom" | "none";
+
 export type AgentPresetChoice = {
   value: string | null;
   label: string;
+  group: AgentPresetGroup;
+  /** The side card's body — a preset's description; absent for inherit/none. */
   description?: string;
+  /** Dim inline text on the row's own line (inherit's target, none's gloss). */
+  hint?: string;
   checked: boolean;
 };
+
+const PRESET_GROUP_ORDER: readonly AgentPresetGroup[] = ["built-in", "repo", "custom"];
+const NONE_HINT = "not even the default";
+
+export const AGENT_PRESET_GROUP_LABEL: Record<AgentPresetGroup, string> = {
+  inherit: "inherit",
+  "built-in": "Built-in",
+  repo: "Repo",
+  custom: "Custom",
+  none: "none",
+};
+
+/** A gig `source` as its display group: `shipped` → built-in, `user` → custom,
+ *  anything else (`repo`, or a source gig adds later) → repo, i.e. not the
+ *  viewer's own and read-only. */
+export function presetGroup(source: string): Exclude<AgentPresetGroup, "inherit" | "none"> {
+  switch (source) {
+    case "shipped":
+      return "built-in";
+    case "user":
+      return "custom";
+    default:
+      return "repo";
+  }
+}
+
+/** The kind's lowercase word as the Settings badges and aria-labels spell it. */
+export function presetKindWord(source: string): string {
+  return AGENT_PRESET_GROUP_LABEL[presetGroup(source)].toLowerCase();
+}
+
+/** The inherited source in the chooser's inline words: `workspace`, `group`. */
+function inheritedSourceWord(source: AgentPresetSource): string {
+  return source.startsWith("from ") ? source.slice("from ".length) : source;
+}
 
 /** How long the machine-wide preset info is reused before the next read. gig's
  *  files only change when gig or the Settings tab writes them, so a short window
@@ -147,23 +190,31 @@ export function buildAgentPresetChoices({
   own?: string;
   inherited: ResolvedAgentPreset;
 }): AgentPresetChoice[] {
+  const listed = (presets ?? []).map((preset) => ({ preset, group: presetGroup(preset.source) }));
   return [
     {
       value: null,
       label: "inherit",
-      description: `uses ${displayAgentPresetName(inherited.name, presets)} (${inherited.source})`,
+      group: "inherit",
+      hint: `→ ${displayAgentPresetName(inherited.name, presets)} · ${inheritedSourceWord(inherited.source)}`,
       checked: !own,
     },
-    ...(presets ?? []).map((preset) => ({
-      value: preset.name,
-      label: preset.name,
-      description: preset.description,
-      checked: own === preset.name,
-    })),
+    ...PRESET_GROUP_ORDER.flatMap((group) =>
+      listed
+        .filter((entry) => entry.group === group)
+        .map(({ preset }) => ({
+          value: preset.name,
+          label: preset.name,
+          group,
+          description: preset.description,
+          checked: own === preset.name,
+        })),
+    ),
     {
       value: NO_AGENT_PRESET,
       label: NO_AGENT_PRESET,
-      description: "no preset, even the machine default",
+      group: "none",
+      hint: NONE_HINT,
       checked: own === NO_AGENT_PRESET,
     },
   ];

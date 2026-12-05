@@ -4,7 +4,9 @@ import {
   addShellHostDirect,
   canAddShellHost,
   canAddShellHostDirect,
+  canChangeShellZoom,
   canCloseShellWindow,
+  changeShellZoom,
   canConfirmedRemoveShellHost,
   canNewShellWindow,
   canParkShellWebView,
@@ -1170,5 +1172,36 @@ describe("shell viewer prefs", () => {
     expect(receive).toHaveBeenCalledExactlyOnceWith({ sidebarOpen: false });
     off();
     expect(dispose).toHaveBeenCalledOnce();
+  });
+});
+
+describe("app zoom stepper bridge", () => {
+  function viewBridgeWith(view: unknown) {
+    window.runkitShell = { version: "1.2.3", platform: "darwin", view };
+  }
+
+  it("is unavailable in a browser and on a shell whose view group lacks change", async () => {
+    expect(canChangeShellZoom()).toBe(false);
+    expect(await changeShellZoom("in")).toBe(false);
+    viewBridgeWith({ onZoomChanged: () => () => {} });
+    expect(canChangeShellZoom()).toBe(false);
+    expect(await changeShellZoom("out")).toBe(false);
+  });
+
+  it("forwards the step and resolves true on { ok: true }", async () => {
+    const change = vi.fn().mockResolvedValue({ ok: true });
+    viewBridgeWith({ onZoomChanged: () => () => {}, change });
+    expect(canChangeShellZoom()).toBe(true);
+    expect(await changeShellZoom("in")).toBe(true);
+    expect(change).toHaveBeenCalledWith("in");
+    expect(await changeShellZoom("reset")).toBe(true);
+    expect(change).toHaveBeenLastCalledWith("reset");
+  });
+
+  it("resolves false on a refusal or a rejection, never throwing", async () => {
+    viewBridgeWith({ change: () => Promise.resolve({ ok: false, error: "Not allowed" }) });
+    expect(await changeShellZoom("in")).toBe(false);
+    viewBridgeWith({ change: () => Promise.reject(new Error("ipc gone")) });
+    expect(await changeShellZoom("out")).toBe(false);
   });
 });

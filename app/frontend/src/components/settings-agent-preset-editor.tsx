@@ -14,12 +14,14 @@ import { RoleTable } from "@/components/settings-agent-roles";
 import {
   dangerButtonClass,
   errorMessage,
+  primaryButtonClass,
   roleSelectBase,
   smallButtonClass,
 } from "@/components/settings-agents-shared";
 import { TextSettingError, textSettingInputClass, useTextSettingDraft } from "@/components/text-setting-core";
 import {
   editorField,
+  isEditablePresetRow,
   isReadOnlyPreset,
   PRESET_FIELDS,
   presetBody,
@@ -28,23 +30,25 @@ import {
   withDescription,
   withExtends,
 } from "@/lib/agent-presets-editor";
+import { presetKindWord } from "@/lib/agent-presets";
 import { settingsAnchorPath, type SettingsAddress } from "@/lib/settings-address";
 
 /** The editor pane of the Presets section: one preset's description, parent and
  *  role table. Every change is one whole-preset write — the definition gig
  *  just reported, with that one field changed; unset fields show what applies,
- *  dimmed with ↳. A shipped (or repo) preset renders every control disabled. */
+ *  dimmed with ↳. A built-in (or repo) preset renders every control disabled. */
 
-const SHIPPED_NOTE = "Shipped presets are read-only.";
+const BUILT_IN_NOTE = "Built-in presets are read-only.";
 const REPO_NOTE = "Repo presets are read-only.";
 const READ_ONLY_NOTE = "This preset is read-only.";
 const DUPLICATE_NOTE = "Duplicate this one to change it.";
 const UNKNOWN_ROLE_DUPLICATE_NOTE = "gig refuses to duplicate this preset while it contains unknown roles.";
 const INHERIT_NOTE = "↳ means the field is not set and the value shown is what applies.";
 const SAVE_NOTE = "Each change is saved as you make it.";
+const DUPLICATE_AS_CUSTOM_LABEL = "Duplicate as custom";
 const APPLIES_NOTE = "A change applies to the next stage dispatched in every tab launched with this preset.";
 const EXTENDS_NONE_LABEL = "(none)";
-const SOURCE_SHIPPED = "shipped";
+const SOURCE_BUILT_IN = "shipped";
 const SOURCE_REPO = "repo";
 
 type HeaderForm = {
@@ -238,12 +242,15 @@ export function PresetEditor({
     }
   };
   const source = definition?.source;
+  // The row's own source decides the header until the definition lands, so a
+  // read-only preset never flashes an "Editing" title.
+  const viewing = definition ? readOnly : !isEditablePresetRow(preset);
   const sourceBadge = definition && (
     <span className="px-1 py-px border border-border rounded text-[9px] uppercase tracking-wide text-text-secondary">
-      {readOnly ? `${definition.source} · read-only` : "yours"}
+      {readOnly ? `${presetKindWord(definition.source)} · read-only` : presetKindWord(definition.source)}
     </span>
   );
-  const readOnlyNote = source === SOURCE_SHIPPED ? SHIPPED_NOTE : source === SOURCE_REPO ? REPO_NOTE : READ_ONLY_NOTE;
+  const readOnlyNote = source === SOURCE_BUILT_IN ? BUILT_IN_NOTE : source === SOURCE_REPO ? REPO_NOTE : READ_ONLY_NOTE;
   const duplicateNote = unknownRows.length > 0 ? UNKNOWN_ROLE_DUPLICATE_NOTE : DUPLICATE_NOTE;
   // Wait for editability before the arrival handler picks the first focusable control.
   const arrivalAnchor = !formOpen && anchor && (definition || showError) ? settingsAnchorPath(anchor) : undefined;
@@ -257,19 +264,33 @@ export function PresetEditor({
         }) : (
           <>
             <span className="text-xs text-text-primary">
-              Editing <b>{preset.name}</b>
+              {viewing ? "Viewing" : "Editing"} <b>{preset.name}</b>
             </span>
             {sourceBadge}
             <span className="ml-auto flex flex-wrap gap-1.5">
-              <button ref={renameRef} type="button" disabled={locked} onClick={onRename} className={smallButtonClass}>
-                Rename
-              </button>
-              <button ref={duplicateRef} type="button" disabled={headerWriting} onClick={onDuplicate} className={smallButtonClass}>
-                Duplicate
-              </button>
-              <button type="button" disabled={locked} onClick={onDelete} className={dangerButtonClass}>
-                Delete
-              </button>
+              {viewing ? (
+                <button
+                  ref={duplicateRef}
+                  type="button"
+                  disabled={headerWriting}
+                  onClick={onDuplicate}
+                  className={primaryButtonClass}
+                >
+                  {DUPLICATE_AS_CUSTOM_LABEL}
+                </button>
+              ) : (
+                <>
+                  <button ref={renameRef} type="button" disabled={locked} onClick={onRename} className={smallButtonClass}>
+                    Rename
+                  </button>
+                  <button ref={duplicateRef} type="button" disabled={headerWriting} onClick={onDuplicate} className={smallButtonClass}>
+                    Duplicate
+                  </button>
+                  <button type="button" disabled={locked} onClick={onDelete} className={dangerButtonClass}>
+                    Delete
+                  </button>
+                </>
+              )}
             </span>
           </>
         )}

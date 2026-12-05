@@ -44,6 +44,9 @@ import { useSettingsRegistry, type SettingsRegistry } from "@/components/setting
 import { SettingsAllPanel, BoolToggle, CopyValueButton } from "@/components/settings-all-panel";
 import { mcpEndpointUrl } from "@/lib/mcp-endpoint";
 import { controlClass } from "@/components/control";
+import { MENU_ROW_KBD_CLASS } from "@/components/controls";
+import { useAppZoom } from "@/hooks/use-app-zoom";
+import { useActionChords } from "@/hooks/use-action-chord";
 import {
   useTextSettingDraft,
   textSettingInputClass,
@@ -185,52 +188,130 @@ function QuakeOpacityControl({ appWide }: { appWide: boolean }) {
   );
 }
 
+const ZOOM_STEP_BUTTON_CLASS =
+  "min-w-[24px] min-h-[24px] coarse:min-w-[30px] coarse:min-h-[30px] border border-border rounded text-text-secondary hover:border-text-secondary hover:text-text-primary transition-colors flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:border-border disabled:hover:text-text-secondary";
+const ZOOM_RESET_BUTTON_CLASS =
+  "ml-2 px-2 py-1 border border-border rounded text-xs text-text-secondary hover:border-text-secondary hover:text-text-primary transition-colors";
+
+/** `−` / value / `+` / Reset — the stepper both Zoom rows share. Button names
+ *  are per-row because both rows render in the same dialog. */
+function ZoomStepper({
+  value,
+  decrease,
+  increase,
+  reset,
+}: {
+  value: string;
+  decrease: { label: string; tip: string; onClick: () => void; disabled?: boolean };
+  increase: { label: string; tip: string; onClick: () => void; disabled?: boolean };
+  reset: { label: string; onClick: () => void };
+}) {
+  return (
+    <div className="flex items-center gap-1.5">
+      <Tip label={decrease.tip}>
+        <button
+          type="button"
+          onClick={decrease.onClick}
+          disabled={decrease.disabled}
+          aria-label={decrease.label}
+          className={ZOOM_STEP_BUTTON_CLASS}
+        >
+          −
+        </button>
+      </Tip>
+      <span className="text-xs text-text-primary min-w-[4ch] text-center tabular-nums" aria-live="polite">
+        {value}
+      </span>
+      <Tip label={increase.tip}>
+        <button
+          type="button"
+          onClick={increase.onClick}
+          disabled={increase.disabled}
+          aria-label={increase.label}
+          className={ZOOM_STEP_BUTTON_CLASS}
+        >
+          +
+        </button>
+      </Tip>
+      <button type="button" onClick={reset.onClick} aria-label={reset.label} className={ZOOM_RESET_BUTTON_CLASS}>
+        Reset
+      </button>
+    </div>
+  );
+}
+
+const TERMINAL_ZOOM_ACTIONS = ["terminal-font-increase", "terminal-font-decrease", "terminal-font-reset"] as const;
+
+function withChords(text: string, chords: string): string {
+  return chords ? `${text} · ${chords}` : text;
+}
+
 function TerminalFontControl({ appWide }: { appWide: boolean }) {
   const { terminalFontSize } = useChromeState();
   const { increaseTerminalFont, decreaseTerminalFont, resetTerminalFont } = useChromeDispatch();
-  const stepBtn =
-    "min-w-[24px] min-h-[24px] coarse:min-w-[30px] coarse:min-h-[30px] border border-border rounded text-text-secondary hover:border-text-secondary hover:text-text-primary transition-colors flex items-center justify-center";
-
+  const chords = useActionChords(TERMINAL_ZOOM_ACTIONS).join(" ");
   return (
     <PreferenceRow
-      label="Terminal font size"
-      sublabel={`${TERMINAL_FONT_BOUNDS.min}–${TERMINAL_FONT_BOUNDS.max}px`}
+      label="Terminal text"
+      sublabel={withChords("Terminals only", chords)}
       meta={appWide ? "viewer.terminalFontSize" : TERMINAL_FONT_STORAGE_KEY}
       scope={appWide ? "app" : "local"}
       anchor={SETTINGS_PLACES.terminalFont}
     >
-      <div className="flex items-center gap-1.5">
-        <Tip label="Decrease terminal font">
-          <button
-            type="button"
-            onClick={decreaseTerminalFont}
-            aria-label="Decrease terminal font"
-            className={stepBtn}
-          >
-            −
-          </button>
-        </Tip>
-        <span className="text-xs text-text-primary min-w-[4ch] text-center" aria-live="polite">
-          {terminalFontSize}px
-        </span>
-        <Tip label="Increase terminal font">
-          <button
-            type="button"
-            onClick={increaseTerminalFont}
-            aria-label="Increase terminal font"
-            className={stepBtn}
-          >
-            +
-          </button>
-        </Tip>
-        <button
-          type="button"
-          onClick={resetTerminalFont}
-          className="ml-2 px-2 py-1 border border-border rounded text-xs text-text-secondary hover:border-text-secondary hover:text-text-primary transition-colors"
-        >
-          Reset
-        </button>
-      </div>
+      <ZoomStepper
+        value={`${terminalFontSize}px`}
+        decrease={{
+          label: "Decrease terminal font",
+          tip: "Smaller terminal text",
+          onClick: decreaseTerminalFont,
+          disabled: terminalFontSize <= TERMINAL_FONT_BOUNDS.min,
+        }}
+        increase={{
+          label: "Increase terminal font",
+          tip: "Bigger terminal text",
+          onClick: increaseTerminalFont,
+          disabled: terminalFontSize >= TERMINAL_FONT_BOUNDS.max,
+        }}
+        reset={{ label: "Reset terminal font", onClick: resetTerminalFont }}
+      />
+    </PreferenceRow>
+  );
+}
+
+const APP_ZOOM_READ_ONLY_HINT = { browser: "Your browser controls this", "old-app": "Use the View menu" } as const;
+
+/** App zoom: a live stepper in a desktop app with `view.change`; otherwise a
+ *  read-only row naming the native chords (a page cannot set the browser's
+ *  zoom, and an older shell lacks the bridge method). */
+function AppZoomControl() {
+  const zoom = useAppZoom();
+  if (zoom.mode !== "live") {
+    return (
+      <PreferenceRow label="App zoom" sublabel={APP_ZOOM_READ_ONLY_HINT[zoom.mode]}>
+        <div className="flex items-center gap-1.5 pt-1">
+          {[zoom.chords.in, zoom.chords.out, zoom.chords.reset].map((chord) => (
+            <kbd key={chord} className={MENU_ROW_KBD_CLASS}>
+              {chord}
+            </kbd>
+          ))}
+        </div>
+      </PreferenceRow>
+    );
+  }
+  const { chords } = zoom;
+  return (
+    <PreferenceRow
+      label="App zoom"
+      sublabel={`Everything, terminals included · ${chords.in} ${chords.out} ${chords.reset}`}
+      meta="view.zoomLevel"
+      scope="app"
+    >
+      <ZoomStepper
+        value={zoom.percent ?? "…"}
+        decrease={{ label: "Zoom out", tip: "Zoom out", onClick: () => zoom.step("out"), disabled: zoom.atMin }}
+        increase={{ label: "Zoom in", tip: "Zoom in", onClick: () => zoom.step("in"), disabled: zoom.atMax }}
+        reset={{ label: "Reset app zoom", onClick: () => zoom.step("reset") }}
+      />
     </PreferenceRow>
   );
 }
@@ -664,8 +745,11 @@ function AppearancePanel() {
           <SettingsAppPrefs prefs={stripPrefs} />
         </SettingsTopic>
       )}
-      <SettingsTopic label="Terminal">
+      <SettingsTopic label="Zoom" anchor={SETTINGS_PLACES.zoom}>
         <TerminalFontControl appWide={confirmed !== null} />
+        <AppZoomControl />
+      </SettingsTopic>
+      <SettingsTopic label="Terminal">
         <QuakeOpacityControl appWide={sharesNotificationsAndOpacity} />
       </SettingsTopic>
     </div>

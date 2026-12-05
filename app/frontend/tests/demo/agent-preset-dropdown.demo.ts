@@ -1,7 +1,7 @@
 /**
  * Demo: the Settings dialog's Agents tab keeps picking and defining separate —
  * the "Use a preset" box holds only the Machine default dropdown, the Presets
- * box lists every preset with its `default` and built-in/yours tags — and the
+ * box lists every preset with its `default` and Built-in/Custom groups — and the
  * spawn dialog's preset field is labelled "Riff preset", so the two kinds of
  * preset can never be confused.
  *

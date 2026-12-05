@@ -21,7 +21,7 @@ import type { PaletteAction } from "@/components/command-palette";
 import { HELP_URL } from "@/components/global-chrome";
 import { HELP_TOPICS, helpTopicActionId, helpTopicPaletteLabel, openHelpTopic } from "@/lib/help-topics";
 import { withShortcutHints } from "@/lib/keybindings";
-import { canCloseShellWindow, canConfirmedRemoveShellHost, canNewShellWindow, canRemoveShellHost, canRenameShellHost, canUseShellPrefs, closeShellWindow, isShell, listShellServers, newShellWindow, switchShellServer } from "@/lib/shell";
+import { canChangeShellZoom, canCloseShellWindow, canConfirmedRemoveShellHost, canNewShellWindow, canRemoveShellHost, canRenameShellHost, canUseShellPrefs, changeShellZoom, closeShellWindow, isShell, listShellServers, newShellWindow, switchShellServer } from "@/lib/shell";
 import { focusSidebarCurrentRow, toggleSidebarServerSection, useSidebarHostAvailable } from "@/lib/sidebar-events";
 import { adjacentShellServer, HOST_ACTIONS_OPEN_EVENT, HOST_EDIT_OPEN_EVENT, HOST_MENU_OPEN_EVENT, HOST_REMOVE_OPEN_EVENT, HOST_STRIP_FOCUS_EVENT } from "@/lib/shell-strip";
 import { buildNavActions, type NavMode } from "@/lib/palette/nav";
@@ -125,10 +125,10 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
     [navMode, navServer, router, navigate],
   );
 
-  // Terminal font-size actions. No `shortcut` — Cmd +/- is deliberately not
-  // intercepted (native browser zoom stays available); the palette + the
-  // top-bar combo are the only font levers. Global setting → applies to every
-  // live terminal (the board's panes are live terminals too).
+  // Terminal font-size actions. The chord hint (⌥⌘= / ⌥⌘− / ⌥⌘0 on mac) comes
+  // from the registry through `withShortcutHints`; ⌘= / ⌘− / ⌘0 stay the native
+  // whole-app zoom. Global setting → applies to every live terminal (the
+  // board's panes are live terminals too).
   const terminalFontActions: PaletteAction[] = useMemo(
     () => [
       { id: "terminal-font-increase", label: "Increase terminal font", onSelect: increaseTerminalFont },
@@ -270,6 +270,7 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
     const entries: { id: string; label: string; address: SettingsAddressInput }[] = [
       { id: "settings-theme", label: "Settings: Theme", address: SETTINGS_PLACES.theme },
       { id: "settings-host-color", label: "Settings: Host color", address: SETTINGS_PLACES.hostColor },
+      { id: "settings-zoom", label: "Settings: Zoom", address: SETTINGS_PLACES.zoom },
       { id: "settings-terminal-font", label: "Settings: Terminal font", address: SETTINGS_PLACES.terminalFont },
       { id: "settings-autostart", label: "Settings: Daemon autostart", address: SETTINGS_PLACES.autostart },
       { id: "settings-ssh-host", label: "Settings: SSH host", address: SETTINGS_PLACES.sshHost },
@@ -735,6 +736,21 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
     [],
   );
 
+  // App zoom (the desktop shell's whole-window zoom) — palette parity for the
+  // menu and Settings steppers, gated on `view.change`: a browser owns its own
+  // zoom and an older shell lacks the bridge method.
+  const appZoomActions: PaletteAction[] = useMemo(
+    () =>
+      canChangeShellZoom()
+        ? [
+            { id: "app-zoom-in", label: "App zoom in", onSelect: () => void changeShellZoom("in") },
+            { id: "app-zoom-out", label: "App zoom out", onSelect: () => void changeShellZoom("out") },
+            { id: "app-zoom-reset", label: "Reset app zoom", onSelect: () => void changeShellZoom("reset") },
+          ]
+        : [],
+    [],
+  );
+
   // Screen-break Easter eggs — the two one-shot eggs, global on every
   // route. Palette fires are `force` (never rate limited, never persisted);
   // the store's environmental gates (reduced motion, < 640 px, in-flight) are
@@ -833,10 +849,10 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
       // formatted per platform and reflecting overrides; disabled bindings
       // (user-disabled or browser-reserved) render no hint (260730-g40a).
       withShortcutHints(
-        [...navActions, ...terminalFontActions, refreshEntry, helpEntry, shortcutsEntry, ...helpTopicActions, ...announcementActions, settingsEntry, settingsAppearanceEntry, settingsAgentsEntry, ...settingsAgentPresetEntries, ...settingsPresetEntries, settingsAllEntry, ...settingsPlaceEntries, ...panelActions, ...cronActions, ...sidebarActions, quakeTerminalEntry, quakeTerminalTasksEntry, quakeTerminalActivityEntry, quakeTerminalCronEntry, ...(operatorCheckNowEntry ? [operatorCheckNowEntry] : []), quakeTerminalResetSizeEntry, ...(quakeMachine === "open" ? [quakeTerminalPinEntry] : []), ...(quakeMachine === "open" && quakeTerminalOpenAsTabEntry ? [quakeTerminalOpenAsTabEntry] : []), ...(operatorStartEntry ? [operatorStartEntry] : []), ...hostMenuActions, ...hostCycleActions, ...appWindowActions, ...updateActions, ...checkActions, ...maintenanceActions, ...versionActions, mcpEndpointEntry, ...openAIMCPActions, ...easterEggActions, ...telemetryActions, ...workspaceHeaderActions, createServerEntry, ...(agentLinkEntry ? [agentLinkEntry] : [])],
+        [...navActions, ...terminalFontActions, refreshEntry, helpEntry, shortcutsEntry, ...helpTopicActions, ...announcementActions, settingsEntry, settingsAppearanceEntry, settingsAgentsEntry, ...settingsAgentPresetEntries, ...settingsPresetEntries, settingsAllEntry, ...settingsPlaceEntries, ...panelActions, ...cronActions, ...sidebarActions, quakeTerminalEntry, quakeTerminalTasksEntry, quakeTerminalActivityEntry, quakeTerminalCronEntry, ...(operatorCheckNowEntry ? [operatorCheckNowEntry] : []), quakeTerminalResetSizeEntry, ...(quakeMachine === "open" ? [quakeTerminalPinEntry] : []), ...(quakeMachine === "open" && quakeTerminalOpenAsTabEntry ? [quakeTerminalOpenAsTabEntry] : []), ...(operatorStartEntry ? [operatorStartEntry] : []), ...hostMenuActions, ...hostCycleActions, ...appWindowActions, ...appZoomActions, ...updateActions, ...checkActions, ...maintenanceActions, ...versionActions, mcpEndpointEntry, ...openAIMCPActions, ...easterEggActions, ...telemetryActions, ...workspaceHeaderActions, createServerEntry, ...(agentLinkEntry ? [agentLinkEntry] : [])],
         bindingByAction,
         bindingHost.platform,
       ),
-    [navActions, terminalFontActions, refreshEntry, helpEntry, shortcutsEntry, helpTopicActions, announcementActions, settingsEntry, settingsAppearanceEntry, settingsAgentsEntry, settingsAgentPresetEntries, settingsPresetEntries, settingsAllEntry, settingsPlaceEntries, panelActions, cronActions, sidebarActions, quakeTerminalEntry, quakeTerminalTasksEntry, quakeTerminalActivityEntry, quakeTerminalCronEntry, operatorCheckNowEntry, quakeTerminalResetSizeEntry, quakeMachine, quakeTerminalPinEntry, quakeTerminalOpenAsTabEntry, operatorStartEntry, hostMenuActions, hostCycleActions, appWindowActions, updateActions, checkActions, maintenanceActions, versionActions, mcpEndpointEntry, openAIMCPActions, easterEggActions, telemetryActions, workspaceHeaderActions, createServerEntry, agentLinkEntry, bindingByAction, bindingHost],
+    [navActions, terminalFontActions, refreshEntry, helpEntry, shortcutsEntry, helpTopicActions, announcementActions, settingsEntry, settingsAppearanceEntry, settingsAgentsEntry, settingsAgentPresetEntries, settingsPresetEntries, settingsAllEntry, settingsPlaceEntries, panelActions, cronActions, sidebarActions, quakeTerminalEntry, quakeTerminalTasksEntry, quakeTerminalActivityEntry, quakeTerminalCronEntry, operatorCheckNowEntry, quakeTerminalResetSizeEntry, quakeMachine, quakeTerminalPinEntry, quakeTerminalOpenAsTabEntry, operatorStartEntry, hostMenuActions, hostCycleActions, appWindowActions, appZoomActions, updateActions, checkActions, maintenanceActions, versionActions, mcpEndpointEntry, openAIMCPActions, easterEggActions, telemetryActions, workspaceHeaderActions, createServerEntry, agentLinkEntry, bindingByAction, bindingHost],
   );
 }

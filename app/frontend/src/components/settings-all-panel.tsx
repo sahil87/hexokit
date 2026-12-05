@@ -3,6 +3,8 @@ import { scopeInfo, type ScopeContext, type SettingScope } from "@/lib/settings-
 import { useChromeState } from "@/contexts/chrome-context";
 import { useViewerPrefs } from "@/lib/viewer-prefs-store";
 import { useShellZoomLevel } from "@/hooks/use-shell-zoom-level";
+import { formatZoomPercent } from "@/lib/app-zoom";
+import { canChangeShellZoom } from "@/lib/shell";
 import { SIDEBAR_OPEN_STORAGE_KEY, SIDEBAR_WIDTH_STORAGE_KEY } from "@/lib/viewer-prefs-cache";
 import { registrySettingAddress, settingsAnchorPath } from "@/lib/settings-address";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -41,7 +43,6 @@ import { GuiWMPicker } from "@/components/gui-wm-picker";
 /** The fixed config-root path — displayable as a constant because Phase 1
  *  pinned the root (`~/.config/hexokit/`); no API resolves it. */
 const CONFIG_YAML_PATH = "~/.config/hexokit/config.yaml";
-const CHROMIUM_ZOOM_BASE = 1.2;
 
 function titleCase(s: string): string {
   return s.length === 0 ? s : s.charAt(0).toUpperCase() + s.slice(1);
@@ -430,10 +431,12 @@ function useReadOnlySettings(): ReadOnlySetting[] {
       changedFrom: "Drag the sidebar edge",
     },
   ];
-  if (surface === "shell") {
+  // Editable from Appearance › Zoom wherever the shell can step its zoom; only a
+  // desktop app without `view.change` still keeps it in the View menu.
+  if (surface === "shell" && !canChangeShellZoom()) {
     entries.unshift({
       label: "Overall zoom",
-      value: zoomLevel === undefined ? undefined : `${Math.round(100 * CHROMIUM_ZOOM_BASE ** zoomLevel)}%`,
+      value: zoomLevel === undefined ? undefined : formatZoomPercent(zoomLevel),
       key: "view.zoomLevel",
       scope: "app",
       changedFrom: "View menu",

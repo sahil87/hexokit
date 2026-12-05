@@ -181,3 +181,25 @@ describe("buildWebChordTable captured (web keyboard capture)", () => {
     expect(buildWebChordTable(unbound, true)).toEqual([]);
   });
 });
+
+describe("buildWebChordTable terminal zoom chords", () => {
+  const zoomSpec = (code: string): WebChordSpec => ({ code, ctrl: false, meta: true, shift: false, alt: true });
+
+  it("carries the mac ⌥⌘ = / − / 0 specs", () => {
+    const table = buildWebChordTable(
+      resolveBindings(DEFAULT_BINDINGS, {}, { platform: "mac", shell: true }),
+    );
+    for (const code of ["Equal", "Minus", "Digit0"]) {
+      expect(table).toContainEqual(zoomSpec(code));
+    }
+  });
+
+  it("omits them on Win/Linux where no default chord resolves", () => {
+    const table = buildWebChordTable(
+      resolveBindings(DEFAULT_BINDINGS, {}, { platform: "other", shell: true }),
+    );
+    for (const code of ["Equal", "Digit0"]) {
+      expect(table.some((spec) => spec.code === code && spec.alt)).toBe(false);
+    }
+  });
+});

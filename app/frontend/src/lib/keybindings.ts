@@ -21,17 +21,20 @@
  * Matching is on `KeyboardEvent.code` — layout-independent, and it sidesteps
  * the shifted-accelerator character-resolution flakiness the desktop shell
  * docs flag (`app/desktop/src/menu.ts`). Alt chords are never matched, with one
- * exception: the mac-only `optcmd` tier (⌥⌘ + a letter, no Shift/Ctrl). Option
- * composes characters, so no other tier admits Alt. The mac desktop shell
- * parks its Hosts-switcher accelerators on ⌥⌘1–9 — digits, which this registry
- * never binds; an `optcmd` binding must avoid every shell ⌥⌘ accelerator
- * (⌥⌘H hide-others, ⌥⌘I devtools, ⌥⌘1–9, ⌥⌘←/→ host cycling).
+ * exception: the mac-only `optcmd` tier (⌥⌘ + a letter, or `Equal`/`Minus`/
+ * `Digit0` for the terminal-zoom trio; no Shift/Ctrl). Option composes
+ * characters, so no other tier admits Alt. The mac desktop shell parks its
+ * Hosts-switcher accelerators on ⌥⌘1–9 — digits, which this registry never
+ * binds (⌥⌘0 is free); an `optcmd` binding must avoid every shell ⌥⌘
+ * accelerator (⌥⌘H hide-others, ⌥⌘I devtools, ⌥⌘1–9, ⌥⌘←/→ host cycling). The
+ * shell's zoom accelerators are the unshifted-⌘ `CmdOrCtrl+Plus`/`CmdOrCtrl+-`
+ * and need no Alt, so ⌥⌘=/⌥⌘− never reach them.
  */
 
 import type { ViewName } from "./window-view";
 
 /**
- * The three chord tiers:
+ * The four chord tiers:
  * - `shifted` — `Shift+CmdOrCtrl` (the run-kit action tier; uniform per intake
  *   decision (B): letter consistency over chord weight).
  * - `cmd` — unshifted `CmdOrCtrl` (legacy punctuation chords: ⌘K ⌘; ⌘[⌘]).
@@ -43,6 +46,10 @@ import type { ViewName } from "./window-view";
  *   keeps plain Ctrl with the pane under terminal focus); the tier otherwise
  *   keeps a mac chord capture reading plain Ctrl distinct from ⌘ (macOS
  *   window/system territory the page must not claim).
+ * - `optcmd` — mac-only ⌥⌘ (Alt+Meta, no Shift/Ctrl): admits a letter, or
+ *   `Equal`/`Minus`/`Digit0` for the terminal-zoom trio. Never a Win/Linux
+ *   default (AltGr reports as Ctrl+Alt there); it must avoid every shell ⌥⌘
+ *   accelerator (see the module header).
  */
 export type BindingTier = "shifted" | "cmd" | "ctrl" | "optcmd";
 
@@ -338,6 +345,16 @@ export const DEFAULT_BINDINGS: readonly KeyBinding[] = [
   // sheet. The palette action is the guaranteed fallback where a browser eats
   // the chord.
   { actionId: "quake-terminal", code: "KeyJ", tier: "shifted", macTier: "cmd", scope: "global", kind: "builtin", label: "Quake terminal", description: "toggle the quake terminal (open+focus ⇄ closed)", mapLabel: "quake", ignoreInputs: true },
+  // ⌥⌘= / ⌥⌘− / ⌥⌘0 terminal-text zoom — the terminals-only counterpart of the
+  // whole-app ⌘= / ⌘− / ⌘0, which stay native. Keyless base (the reopen-window
+  // idiom: `code: ""` + `macCode`/`macTier`): Win/Linux ships no default
+  // because AltGr reports as Ctrl+Alt (AltGr+0 types `}` on German layouts) and
+  // Ctrl+Shift+= collides with the browser's zoom-in, so it stays palette +
+  // menu there, rebindable in Settings › Shortcuts. ignoreInputs: a modifier-
+  // only chord that never inserts text, like the other chrome toggles.
+  { actionId: "terminal-font-increase", code: "", tier: "shifted", macCode: "Equal", macTier: "optcmd", scope: "global", kind: "builtin", label: "Bigger terminal text", mapLabel: "term +", ignoreInputs: true },
+  { actionId: "terminal-font-decrease", code: "", tier: "shifted", macCode: "Minus", macTier: "optcmd", scope: "global", kind: "builtin", label: "Smaller terminal text", mapLabel: "term −", ignoreInputs: true },
+  { actionId: "terminal-font-reset", code: "", tier: "shifted", macCode: "Digit0", macTier: "optcmd", scope: "global", kind: "builtin", label: "Reset terminal text", mapLabel: "term 0", ignoreInputs: true },
   // Positional surface digits — ⌘1/2/3/4 on mac, ⇧Ctrl+1/2/3/4 on win/linux —
   // toggle the tty/code/web/gui tiles in tile order. Same demotion class as ⌘B
   // (page-interceptable). In a mac BROWSER the cmd-tier

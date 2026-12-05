@@ -40,7 +40,7 @@ export function NameForm({
   verb: string;
   initialName: string;
   askDescription?: boolean;
-  /** Every listed preset name (shipped or yours). */
+  /** Every listed preset name (built-in, repo or custom). */
   takenNames: readonly string[];
   /** Submitting this exact name just closes the form (a no-op rename). */
   sameName?: string;

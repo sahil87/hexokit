@@ -1994,7 +1994,7 @@ describe("tab card agent preset", () => {
     fireEvent.click(screen.getByTestId("row-flyout-agent-preset-action"));
     expect(screen.queryByTestId("row-flyout-card")).toBeNull();
     const group = await screen.findByRole("radiogroup", { name: "Agent preset for build" });
-    expect(within(group).getByText("uses codex (from group)")).toBeInTheDocument();
+    expect(within(group).getByText("→ codex · group")).toBeInTheDocument();
     await waitFor(() => expect(within(group).getAllByRole("radio")).toHaveLength(5));
     expect(getRiffPresets).toHaveBeenCalledWith("srv", "alpha");
     fireEvent.click(within(group).getByRole("radio", { name: /codex-review/ }));

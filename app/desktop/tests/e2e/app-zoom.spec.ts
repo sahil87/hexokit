@@ -225,3 +225,93 @@ test("the welcome page uses the same zoom preference", async ({ profile }) => {
     await app.close();
   }
 });
+
+/**
+ * Proves: a host page steps the app zoom through the bridge — in, out and
+ * reset move every host view's level by the menu's step — and a malformed
+ * step is refused without changing the zoom.
+ * Steps:
+ * 1. Launch the shell and call `view.change("in")` twice from the host page.
+ * 2. Call out and reset, checking Chromium's level after each.
+ * 3. Send an unknown step and check the refusal and the unchanged level.
+ */
+test("view.change steps and resets the app zoom and refuses an unknown step", async ({ shell }) => {
+  const { app, host } = shell;
+  const change = (step: string) => host.evaluate((value) => Reflect.get(window, "runkitShell").view.change(value), step);
+
+  expect(await change("in")).toEqual({ ok: true });
+  await expectZoom(app, host, 0.5);
+  expect(await change("in")).toEqual({ ok: true });
+  await expectZoom(app, host, 1);
+  expect(await change("out")).toEqual({ ok: true });
+  await expectZoom(app, host, 0.5);
+  expect(await change("reset")).toEqual({ ok: true });
+  await expectZoom(app, host, 0);
+  expect(await change("bogus")).toEqual({ ok: false, error: "Invalid request" });
+  await expectZoom(app, host, 0);
+});
+
+/**
+ * Proves: the overflow menu's App zoom stepper and Settings › Appearance ›
+ * Zoom row change the whole-app zoom, while the Terminal stepper changes only
+ * terminal text and leaves the app zoom alone.
+ * Steps:
+ * 1. Wait for the daemon to list a new window, open it, wait for its tab heading and Connected status, and open the More controls menu.
+ * 2. Step App zoom up and read the percentage and Chromium's level.
+ * 3. Step the Terminal row up and check the app zoom is unchanged.
+ * 4. Open Zoom settings from the cog and use the App zoom row's Zoom out and Reset.
+ */
+test("menu and Settings steppers drive app zoom; the terminal stepper does not", async ({ shell }) => {
+  const { app, host } = shell;
+  const session = `app-zoom-stepper-${Date.now()}`;
+  try {
+    createSession(session);
+    const [{ windowId }] = listWindows(session);
+    // The SPA redirects a window route the daemon has not streamed yet, so wait
+    // until the daemon lists the window before navigating.
+    await expect
+      .poll(
+        () =>
+          host.evaluate(async ({ server, id }) => {
+            const res = await fetch(`/api/sessions?server=${encodeURIComponent(server)}`);
+            if (!res.ok) return false;
+            const sessions: { windows: { windowId: string }[] }[] = await res.json();
+            return sessions.some((entry) => entry.windows.some((win) => win.windowId === id));
+          }, { server: TMUX_SERVER, id: windowId }),
+        { timeout: READY_TIMEOUT },
+      )
+      .toBe(true);
+    await host.goto(`${a}/${TMUX_SERVER}/${encodeURIComponent(windowId)}`);
+    await expect(host.getByRole("button", { name: /^Rename tab / })).toBeVisible({ timeout: READY_TIMEOUT });
+    await expect(host.getByTestId("status-bar").locator("[aria-label='Connected']")).toBeVisible({
+      timeout: READY_TIMEOUT,
+    });
+    await host.getByRole("button", { name: "More controls" }).click();
+    const menu = host.getByRole("menu", { name: "More controls" });
+    const appZoom = menu.getByRole("group", { name: "App zoom" });
+    await expect(appZoom).toContainText("100%");
+
+    await appZoom.getByRole("button", { name: "Zoom in" }).click();
+    await expectZoom(app, host, 0.5);
+    await expect(appZoom).toContainText("110%");
+
+    const terminal = menu.getByRole("group", { name: "Terminal font size" });
+    await terminal.getByRole("button", { name: "Increase terminal font" }).click();
+    await expect(terminal).toContainText("14px");
+    await expectZoom(app, host, 0.5);
+
+    await menu.getByRole("button", { name: "Zoom settings" }).first().click();
+    const zoom = host.getByRole("dialog", { name: "Settings" }).getByRole("region", { name: "Zoom" });
+    await expect(zoom).toContainText("110%");
+    await zoom.getByRole("button", { name: "Zoom out" }).click();
+    await expectZoom(app, host, 0);
+    await zoom.getByRole("button", { name: "Zoom in" }).click();
+    await zoom.getByRole("button", { name: "Zoom in" }).click();
+    await expectZoom(app, host, 1);
+    await zoom.getByRole("button", { name: "Reset app zoom" }).click();
+    await expectZoom(app, host, 0);
+    await expect(zoom).toContainText("100%");
+  } finally {
+    killSession(session);
+  }
+});

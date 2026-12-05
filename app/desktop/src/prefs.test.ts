@@ -11,11 +11,14 @@ import {
   prefChangeChannels,
   seedViewerPrefs,
   loadPrefs,
+  parseZoomStep,
   savePrefs,
   setPref,
   setZoomLevelPref,
   ZOOM_LEVEL_MAX,
   ZOOM_LEVEL_MIN,
+  ZOOM_LEVEL_STEP,
+  zoomChangeFor,
 } from "./prefs";
 
 function tmpDataDir(): string {
@@ -210,4 +213,19 @@ test("new keys use only their dedicated channel, including seeds that skip prese
   assert.deepEqual(prefChangeChannels(mixed?.changedKeys ?? []), new Set(["prefs:changed", "prefs:viewer-changed"]));
   assert.deepEqual(prefChangeChannels(["strip.effect"]), new Set(["prefs:changed"]));
   assert.deepEqual(prefChangeChannels([]), new Set());
+});
+
+test("parseZoomStep accepts only in, out and reset", () => {
+  assert.equal(parseZoomStep("in"), "in");
+  assert.equal(parseZoomStep("out"), "out");
+  assert.equal(parseZoomStep("reset"), "reset");
+  for (const bad of ["IN", "", "up", 1, null, undefined, {}, ["in"]]) {
+    assert.equal(parseZoomStep(bad), null);
+  }
+});
+
+test("zoomChangeFor maps a step to the menu's level delta or reset", () => {
+  assert.equal(zoomChangeFor("in"), ZOOM_LEVEL_STEP);
+  assert.equal(zoomChangeFor("out"), -ZOOM_LEVEL_STEP);
+  assert.equal(zoomChangeFor("reset"), "reset");
 });
