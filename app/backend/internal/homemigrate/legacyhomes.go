@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"rk/internal/agentcontext"
 	"rk/internal/apphome"
 	"rk/internal/codebridge"
 	"rk/internal/gui"
@@ -233,11 +234,20 @@ func stateHomeDataHold(legacy, newDir string) string {
 			}
 			continue
 		}
+		if leaf == apphome.ContextsLeaf && fi.Mode()&os.ModeSymlink != 0 {
+			return fmt.Sprintf("the legacy context directory %s is symlinked", legacyLeaf)
+		}
 		if !fi.IsDir() {
 			continue // only dirs migrate; a file-shaped leaf cold-starts
 		}
-		if !exists(filepath.Join(newDir, leaf)) {
+		newLeaf := filepath.Join(newDir, leaf)
+		if !exists(newLeaf) {
 			return fmt.Sprintf("the hexokit state home lacks %s/ — the legacy copy was never migrated", leaf)
+		}
+		if leaf == apphome.ContextsLeaf {
+			if err := agentcontext.CheckCopies(legacyLeaf, newLeaf); err != nil {
+				return fmt.Sprintf("legacy context notes are still needed: %v", err)
+			}
 		}
 	}
 	for _, rel := range gui.WriteOnceSeedFiles() {

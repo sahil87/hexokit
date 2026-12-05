@@ -13,9 +13,13 @@
 package transcript
 
 import (
+	"context"
 	"errors"
+	"fmt"
+	"os"
 	"regexp"
 	"sync"
+	"syscall"
 )
 
 // Adapter is one provider's transcript seam, keyed by its Provider routing
@@ -63,12 +67,65 @@ type ConversationChecker interface {
 // yields ErrNoAdapter (404-class at the API layer — the caller cannot do
 // anything about a provider rk cannot read from disk).
 func Path(provider, ref string) (string, error) {
+	return resolvePath(provider, ref, false)
+}
+
+// FileBackedPath locates an existing transcript for the one-shot CLI. The
+// caller can abandon a slow filesystem lookup at its deadline. Adapters
+// that materialize an export have no file-backed locator.
+func FileBackedPath(ctx context.Context, provider, ref string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	type result struct {
+		path string
+		err  error
+	}
+	done := make(chan result, 1)
+	go func() {
+		path, err := resolvePath(provider, ref, true)
+		done <- result{path, err}
+	}()
+	select {
+	case <-ctx.Done():
+		return "", ctx.Err()
+	case resolved := <-done:
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		return resolved.path, resolved.err
+	}
+}
+
+// openRegularFile refuses pipes and other special files even if a candidate
+// is replaced between discovery and open.
+func openRegularFile(path string) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	info, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		f.Close()
+		return nil, fmt.Errorf("expected a regular file at %s", path)
+	}
+	return f, nil
+}
+
+func resolvePath(provider, ref string, fileOnly bool) (string, error) {
 	a, err := Lookup(provider)
 	if err != nil {
 		return "", err
 	}
 	loc, ok := a.(TranscriptLocator)
 	if !ok {
+		return "", ErrNoAdapter
+	}
+	if _, materializes := a.(interface{ materializesTranscript() }); fileOnly && materializes {
 		return "", ErrNoAdapter
 	}
 	return loc.TranscriptPath(ref)

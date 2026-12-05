@@ -358,7 +358,7 @@ func codeResolveError(cmd *cobra.Command, sel codebridge.Selector, err error) er
 		fmt.Fprintln(w, "error: multiple live code-bridge hosts — pass --host to pick one:")
 		if errors.As(err, &hle) {
 			for _, h := range hle.Hosts {
-				fmt.Fprintf(w, "  %s  %s  %s\n", h.HostID, h.Folder, codeColumn(h.Tab))
+				fmt.Fprintf(w, "  %s  %s  %s\n", h.HostID, h.Folder, optionalColumn(h.Tab))
 			}
 		}
 	case errors.Is(err, codebridge.ErrNoHost):
@@ -574,23 +574,13 @@ func runCodeHosts(cmd *cobra.Command, _ []string) error {
 	tw := tabwriter.NewWriter(&buf, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "ID\tFOLDER\tTAB\tSERVER\tPID\tAGE\tEXT")
 	for _, h := range live {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\t%s\t%s\n", h.HostID, h.Folder, codeColumn(h.Tab), codeColumn(h.Server), h.PID, codeAge(h.StartedAt, time.Now()), h.ExtVersion)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\t%s\t%s\n", h.HostID, h.Folder, optionalColumn(h.Tab), optionalColumn(h.Server), h.PID, codeAge(h.StartedAt, time.Now()), h.ExtVersion)
 	}
 	if err := tw.Flush(); err != nil {
 		return err
 	}
 	sink.Dataf("%s", buf.String())
 	return nil
-}
-
-// codeColumn renders an optional host field for the hosts table and the
-// ambiguous-hosts listing; an absent field (no tab identity) shows the
-// placeholder.
-func codeColumn(v string) string {
-	if v == "" {
-		return "-"
-	}
-	return v
 }
 
 // codeAge humanises a record's startedAt (RFC 3339) for the hosts table. A

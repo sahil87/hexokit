@@ -6,6 +6,8 @@
 > yet beyond "build on #1258": § Discuss first lists what to settle, and the step table after it is a
 > proposal that the discussion may reorder or cut.
 
+> **Scope narrowed (2026-12-05).** Change `261205-5g9b-rk-context-save-load` covers same-host handoff notes. It settles Q1 (a summary of the conversation plus notes) and Q4 (top-level `rk context save|load|list`). Q5–Q6 (usage numbers), Q7 (dashboard), Q8 (PR #1258), and C6 (cross-host moves) fall outside this change. The step table below describes the earlier proposal. This document uses "machine layer" for what is now called the Conductor.
+
 **Why.** An agent's context is today locked to one pane on one host: when it fills up, or the work
 should continue elsewhere, the only tools are the harness's own `--resume` and a hand-written note.
 If rk can say how full a context is and can pack one up, a context can move across **agents** (one

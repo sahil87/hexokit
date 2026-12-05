@@ -200,6 +200,7 @@ func TestStateLeaves(t *testing.T) {
 		{"CodeServerBinDir", CodeServerBinDir, filepath.Join(state, "code-server", "bin")},
 		{"CodeServerProfileDir", CodeServerProfileDir, filepath.Join(state, "code-server", "profile")},
 		{"LogsDir", LogsDir, filepath.Join(state, "logs")},
+		{"ContextsDir", ContextsDir, filepath.Join(state, "contexts")},
 		{"DesktopDir", DesktopDir, filepath.Join(state, "desktop")},
 	}
 	for _, c := range checks {
@@ -220,6 +221,10 @@ func TestStateLeaves(t *testing.T) {
 	}
 	if want := filepath.Join(home, ".local", "state", Name, "logs"); got != want {
 		t.Errorf("LogsDir() = %q, want %q", got, want)
+	}
+	got, err = ContextsDir()
+	if want := filepath.Join(home, ".local", "state", Name, "contexts"); err != nil || got != want {
+		t.Errorf("ContextsDir() = %q, %v; want %q", got, err, want)
 	}
 }
 

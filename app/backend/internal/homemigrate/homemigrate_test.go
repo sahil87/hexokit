@@ -2,7 +2,9 @@ package homemigrate
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -12,7 +14,9 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
+	"rk/internal/apphome"
 	"rk/internal/gui"
 	"rk/internal/portpolicy"
 	"rk/internal/settings"
@@ -176,6 +180,7 @@ func TestMigrateStateHomeCopySet(t *testing.T) {
 	legacyState := filepath.Join(stateRoot, "run-kit")
 	writeFile(t, filepath.Join(legacyState, "cron", "a.yaml"), "schedule: \"* * * * *\"\n", 0o600)
 	writeFile(t, filepath.Join(legacyState, "snapshots", "s.json"), "{}\n", 0o644)
+	writeFile(t, filepath.Join(legacyState, "contexts", "261205-a123.md"), "# Handoff\n", 0o600)
 	// Not copied — droppable caches / runtime rendezvous cold-start.
 	writeFile(t, filepath.Join(legacyState, "prstatus.json"), "{}\n", 0o644)
 	writeFile(t, filepath.Join(legacyState, "gui", "icewm", "x"), "x\n", 0o644)
@@ -192,6 +197,9 @@ func TestMigrateStateHomeCopySet(t *testing.T) {
 	}
 	if got := readFile(t, filepath.Join(newState, "snapshots", "s.json")); got != "{}\n" {
 		t.Errorf("snapshots/s.json = %q, want copied bytes", got)
+	}
+	if got := readFile(t, filepath.Join(newState, "contexts", "261205-a123.md")); got != "# Handoff\n" {
+		t.Errorf("contexts/261205-a123.md = %q, want copied bytes", got)
 	}
 	for _, leaf := range []string{"prstatus.json", "gui", "code", "cb", "opencode-export"} {
 		if _, err := os.Lstat(filepath.Join(newState, leaf)); !os.IsNotExist(err) {
@@ -390,6 +398,30 @@ func TestMigrateRaceLoser(t *testing.T) {
 	assertTreeEqual(t, "legacy config home", beforeCfg, treeSnapshot(t, legacyCfg))
 	assertTreeEqual(t, "legacy state home", beforeState, treeSnapshot(t, filepath.Join(stateRoot, "run-kit")))
 	assertNoTempDirs(t, configRoot, stateRoot)
+}
+
+func TestMigrateStateHomeHoldsContextPublicationLock(t *testing.T) {
+	_, stateRoot := isolateHomes(t)
+	writeFile(t, filepath.Join(stateRoot, "run-kit", "contexts", "261205-a123.md"), "# Handoff\n", 0o600)
+	original := renameFn
+	t.Cleanup(func() { renameFn = original })
+	renameFn = func(staged, final string) error {
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Millisecond)
+		defer cancel()
+		lock, err := apphome.LockStateHome(ctx)
+		if lock != nil {
+			lock.Close()
+		}
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("writer can obtain publication lock during state migration: %v", err)
+		}
+		return original(staged, final)
+	}
+	migrateStateHome(discardLogger())
+	got := readFile(t, filepath.Join(stateRoot, "hexokit", "contexts", "261205-a123.md"))
+	if got != "# Handoff\n" {
+		t.Fatalf("migrated note = %q", got)
+	}
 }
 
 func TestMigrateCopyFailureLeavesLegacyAuthoritative(t *testing.T) {

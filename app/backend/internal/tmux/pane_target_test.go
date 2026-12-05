@@ -3,9 +3,14 @@ package tmux
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"rk/internal/codexstatus"
 )
 
 func TestParsePaneTarget(t *testing.T) {
@@ -538,5 +543,57 @@ func TestWindowIDForPane(t *testing.T) {
 
 	if _, err := WindowIDForPane(ctx, "bogus", server); err == nil {
 		t.Error("WindowIDForPane with a malformed pane id must error before any subprocess")
+	}
+}
+
+func TestPaneIdentityAtSocketCtx(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux unavailable")
+	}
+	// Unix sockets have a short path limit, regardless of TMPDIR's length.
+	dir, err := os.MkdirTemp("/tmp", "rk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	socket := filepath.Join(dir, "agent.test.sock")
+	run := func(args ...string) string {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		out, err := RunOutput(ctx, append([]string{"-S", socket}, args...), RunOpts{})
+		if err != nil {
+			t.Fatalf("tmux %v: %v (%s)", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, _ = RunOutput(ctx, []string{"-S", socket, "kill-server"}, RunOpts{})
+	})
+	pane := run("-f", "/dev/null", "new-session", "-d", "-s", "note", "-P", "-F", "#{pane_id}")
+
+	oldAlive, oldStatus := agentProcessAlive, readCodexStatus
+	t.Cleanup(func() { agentProcessAlive, readCodexStatus = oldAlive, oldStatus })
+	agentProcessAlive = func(pid int) bool { return pid == 4242 }
+	readCodexStatus = func(context.Context, []string) map[string]codexstatus.Thread {
+		t.Fatal("identity read queried Codex waiting status")
+		return nil
+	}
+	const ref = "6f0d9e2a-1c3b-4f7e-9a2d-8b5c4e1f0a37"
+	run("set-option", "-pt", pane, AgentStateOption, "waiting:1700000000:4242")
+	run("set-option", "-pt", pane, AgentSessionOption, "codex:"+ref)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	provider, session, err := PaneIdentityAtSocketCtx(ctx, pane, socket)
+	if err != nil || provider != "codex" || session != ref {
+		t.Fatalf("identity from custom socket = %q:%q, %v", provider, session, err)
+	}
+	agentProcessAlive = func(int) bool { return false }
+	provider, session, err = PaneIdentityAtSocketCtx(ctx, pane, socket)
+	if err != nil || provider != "" || session != "" {
+		t.Fatalf("dead identity = %q:%q, %v", provider, session, err)
 	}
 }

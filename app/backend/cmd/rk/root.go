@@ -93,6 +93,7 @@ func init() {
 	rootCmd.AddCommand(boardCmd)
 	rootCmd.AddCommand(muxCmd)
 	rootCmd.AddCommand(cronCmd)
+	rootCmd.AddCommand(newContextCmd())
 	// Hidden root aliases for the mux family (see mux.go): these three are
 	// deprecation-grade — they warn on stderr and still run, pointing at the
 	// `rk mux` form, and are removable in a future release (unlike the

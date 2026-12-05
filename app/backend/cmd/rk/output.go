@@ -121,8 +121,15 @@ func (s outputSink) writeEnvelope(doc any) error {
 	if err != nil {
 		return err
 	}
-	s.Dataf("%s\n", b)
-	return nil
+	_, err = fmt.Fprintf(s.data, "%s\n", b)
+	return err
+}
+
+func optionalColumn(value string) string {
+	if value == "" {
+		return "-"
+	}
+	return value
 }
 
 // Envelope writes the --json document for a verb's outcome and returns err

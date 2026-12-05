@@ -1,0 +1,58 @@
+id: 5g9b
+name: 261205-5g9b-rk-context-save-load
+created: 2026-12-05T11:19:48Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 8
+    acceptance_count: 26
+    acceptance_completed: 26
+confidence:
+    certain: 16
+    confident: 10
+    tentative: 0
+    unresolved: 0
+    score: 3.6
+    fuzzy: true
+    dimensions:
+        signal: 92.1
+        reversibility: 80.6
+        competence: 77.1
+        disambiguation: 72.3
+stage_metrics:
+    intake: {started_at: "2026-12-05T11:19:48Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-05T12:47:56Z"}
+    apply: {started_at: "2026-12-05T13:43:08Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-05T13:50:39Z"}
+    review: {started_at: "2026-12-05T13:50:39Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-05T13:52:10Z"}
+    hydrate: {started_at: "2026-12-05T13:52:10Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T13:58:58Z"}
+    ship: {started_at: "2026-12-05T13:58:58Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T14:09:08Z"}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1275
+change_type_source: explicit
+base_branch: main
+true_impact:
+    added: 3083
+    deleted: 118
+    net: 2965
+    excluding:
+        added: 2121
+        deleted: 48
+        net: 2073
+    tests:
+        added: 1070
+        deleted: 21
+        net: 1049
+    computed_at: "2026-12-05T14:09:08Z"
+    computed_at_stage: ship
+summary: Add private same-host agent handoff notes with rk context save, load, and list
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-05T14:09:08Z

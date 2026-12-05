@@ -29,6 +29,11 @@ var skillBundle []byte
 //go:embed skill/change.md
 var skillChangeTopic []byte
 
+// skillContextTopic guides same-host handoffs through private Markdown notes.
+//
+//go:embed skill/context.md
+var skillContextTopic []byte
+
 // skillCronTopic holds the `cron` topic page, canonical at
 // docs/site/skill/cron.md and synced into skill/cron.md alongside the core
 // bundle. Same embed + drift-guard mechanism as the display topic, same
@@ -91,6 +96,7 @@ var skillMuxTopic []byte
 //
 //go:embed skill/restore.md
 var skillRestoreTopic []byte
+
 // skillOperatorTopic holds the `operator` topic page, canonical at
 // docs/site/skill/operator.md and synced into skill/operator.md alongside the
 // core bundle. Same embed + drift-guard mechanism as the display topic, same
@@ -115,6 +121,7 @@ const tutorialTopicName = "tutorial"
 var skillTopics = map[string][]byte{
 	"change":          skillChangeTopic,
 	"code":            skillCodeTopic,
+	"context":         skillContextTopic,
 	"cron":            skillCronTopic,
 	"display":         skillDisplayTopic,
 	"gui":             skillGuiTopic,

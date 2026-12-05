@@ -27,6 +27,8 @@ const (
 	// LegacyName is the pre-rename home dir name, kept for the skip-release
 	// dual-read path.
 	LegacyName = "run-kit"
+	// ContextsLeaf holds private agent handoff notes in the active state home.
+	ContextsLeaf = "contexts"
 )
 
 // ConfigDir resolves the active config home: $HOME/.config/<resolved> per the
@@ -95,6 +97,11 @@ func OpenAIMCPDir() (string, error) {
 // LogsDir holds per-window job logs, <state>/logs/<window>.log.
 func LogsDir() (string, error) {
 	return stateLeaf("logs")
+}
+
+// ContextsDir holds private agent handoff notes, <state>/contexts/<id>.md.
+func ContextsDir() (string, error) {
+	return stateLeaf(ContextsLeaf)
 }
 
 // DesktopDir is the Linux desktop install root, <state>/desktop (macOS
