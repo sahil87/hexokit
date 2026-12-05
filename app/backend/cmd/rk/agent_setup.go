@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -66,21 +67,8 @@ import (
 // The cleanup path (and agentConfig.skillsDir, which locates the legacy skill)
 // is scheduled for removal one release after this change.
 
-// rkHookMarker is the LEGACY substring that identifies an rk-owned hook command:
-// the pre-indirection self-contained one-liner inlined `tmux set-option … @rk_agent_state`,
-// so the option name appearing in a command string was the "this entry is ours"
-// signal. It IS the retired option name — first-generation one-liners inline
-// the unscoped name, so the marker binds to LegacyAgentStateOption (binding it
-// to the renamed constant would stop `rk agent setup` from recognising and
-// stripping gen-1 entries).
-//
-// The NEW-generation command (agentStateHookCommand below) delegates to
-// `rk agent hook` and no longer contains the option name, so it is instead
-// identified by rkHookMarkerAgentHook (second generation) and
-// rkHookMarkerAgentHookFamily (third generation). isRkEntry matches ALL THREE
-// markers so a re-run of `rk agent setup` on the new binary strips
-// older-generation entries and replaces them in place, and `--uninstall`
-// removes every generation.
+// rkHookMarker names the option old inline state hooks wrote. Ownership is
+// determined from the whole command by rkHandlerCommand.
 const rkHookMarker = tmux.LegacyAgentStateOption
 
 // rkHookMarkerAgentHook identifies the second-generation delegating hook
@@ -1010,9 +998,9 @@ func renderHooksSummary(out io.Writer, header string, hooks []agentHook, existin
 	}
 }
 
-// countRkEntries counts the rk-owned hook entries across every event array in
-// settings — the replace/remove accounting renderHooksSummary reports. Every
-// hook-command generation counts (isRkEntry matches all three markers).
+// countRkEntries counts the hook groups holding an rk-owned handler across
+// every event array in settings — the replace/remove accounting
+// renderHooksSummary reports. Every released wrapper generation counts.
 func countRkEntries(settings map[string]any) int {
 	n := 0
 	for _, v := range asMap(settings["hooks"]) {
@@ -1089,12 +1077,28 @@ func readSettings(path string) (map[string]any, error) {
 	if len(strings.TrimSpace(string(data))) == 0 {
 		return map[string]any{}, nil
 	}
-	var m map[string]any
-	if err := json.Unmarshal(data, &m); err != nil {
+	m, err := decodeJSONObject(data)
+	if err != nil {
 		return nil, fmt.Errorf("existing settings is not valid JSON: %w", err)
 	}
 	if m == nil {
 		m = map[string]any{}
+	}
+	return m, nil
+}
+
+// decodeJSONObject parses one JSON object, keeping every number as written
+// (json.Number). Setup rewrites the whole settings file, and decoding through
+// float64 would alter integers beyond 2^53 in settings that are not rk's.
+func decodeJSONObject(data []byte) (map[string]any, error) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	var m map[string]any
+	if err := dec.Decode(&m); err != nil {
+		return nil, err
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return nil, errors.New("unexpected data after the top-level JSON value")
 	}
 	return m, nil
 }
@@ -1115,7 +1119,7 @@ func writeSettings(path string, m map[string]any) error {
 
 // mergeHooks installs the given hook entries under settings["hooks"], preserving
 // every non-rk entry. It is idempotent: for each (event, matcher) it first
-// removes any existing rk-owned entry (identified by rkHookMarker in a command)
+// removes existing rk-owned handlers
 // from that event's array, then appends the fresh rk entry — so a re-run
 // replaces in place and never duplicates. Non-rk entries and their order are
 // preserved. The shared nested hooks shape (claude settings.json, codex
@@ -1159,7 +1163,11 @@ func unmergeHooks(settings map[string]any) {
 		return
 	}
 	for event, v := range hooksRoot {
-		arr := removeRkEntries(asSlice(v))
+		groups := asSlice(v)
+		if len(groups) == 0 {
+			continue
+		}
+		arr := removeRkEntries(groups)
 		if len(arr) == 0 {
 			delete(hooksRoot, event)
 		} else {
@@ -1190,57 +1198,42 @@ func rkHookEntry(h agentHook, launcherPath, rkPath, provider string) map[string]
 	return entry
 }
 
-// removeRkEntries returns arr with every rk-owned entry removed. An entry is
-// rk-owned if any of its command handlers carries the rkHookMarker. Non-rk
-// entries keep their relative order.
+// A matcher group may contain both managed and user-authored handlers.
 func removeRkEntries(arr []any) []any {
-	if len(arr) == 0 {
-		return arr
-	}
-	out := make([]any, 0, len(arr))
-	for _, e := range arr {
-		if isRkEntry(asMap(e)) {
-			continue
+	var out []any
+	for _, raw := range arr {
+		entry := asMap(raw)
+		handlers := asSlice(entry["hooks"])
+		var user []any
+		for _, h := range handlers {
+			if _, owned := rkHandlerCommand(h); !owned {
+				user = append(user, h)
+			}
 		}
-		out = append(out, e)
+		switch {
+		case len(user) == len(handlers):
+			out = append(out, raw)
+		case len(user) > 0:
+			entry["hooks"] = user
+			out = append(out, entry)
+		}
 	}
 	return out
 }
 
-// isRkEntry reports whether a hook-entry object is rk-owned — one walk of the
-// entry's hooks[] (rkEntryCommands owns it), true when any command carries a
-// marker. Non-rk hooks carry no marker and are preserved untouched.
+// isRkEntry reports whether a hook group contains a managed handler.
 func isRkEntry(entry map[string]any) bool {
 	return len(rkEntryCommands(entry)) > 0
 }
 
-// rkEntryCommands returns the marker-carrying command strings of a hook-entry
-// object. It matches ALL THREE generations of the hook command: the LEGACY
-// self-contained one-liner (which inlined the @rk_agent_state option name →
-// rkHookMarker), the second-generation delegating one-liner (`rk agent-hook` →
-// rkHookMarkerAgentHook), and the third-generation family form (`rk agent hook`
-// → rkHookMarkerAgentHookFamily); the delegating forms no longer contain the
-// option name. Matching all three is what lets `rk agent setup` on the new
-// binary strip older-generation entries and replace them in place, and lets
-// `--uninstall` remove every generation. rk doctor's agent-hooks row consumes
-// the returned commands for generation classification.
+// rkEntryCommands returns the installer commands among a hook group's handlers.
 func rkEntryCommands(entry map[string]any) []string {
 	if entry == nil {
 		return nil
 	}
 	var cmds []string
 	for _, hv := range asSlice(entry["hooks"]) {
-		handler := asMap(hv)
-		if handler == nil {
-			continue
-		}
-		cmd, ok := handler["command"].(string)
-		if !ok {
-			continue
-		}
-		if strings.Contains(cmd, rkHookMarker) ||
-			strings.Contains(cmd, rkHookMarkerAgentHook) ||
-			strings.Contains(cmd, rkHookMarkerAgentHookFamily) {
+		if cmd, owned := rkHandlerCommand(hv); owned {
 			cmds = append(cmds, cmd)
 		}
 	}
@@ -2032,8 +2025,8 @@ func cloneJSONMap(m map[string]any) map[string]any {
 	if err != nil {
 		return map[string]any{}
 	}
-	var out map[string]any
-	if err := json.Unmarshal(data, &out); err != nil || out == nil {
+	out, err := decodeJSONObject(data)
+	if err != nil || out == nil {
 		return map[string]any{}
 	}
 	return out

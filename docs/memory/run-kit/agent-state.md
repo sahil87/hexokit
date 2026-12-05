@@ -559,17 +559,26 @@ loads plugins at startup. (nnqu)
 **Doctor aggregation**: `rk doctor`'s `agent hooks` row (`agentHooksCheck`)
 aggregates across **every** registry agent — per-agent generation
 classification including marker-file/marker-block presence and staleness —
-instead of returning after the first entry. (nnqu) The path check is
-**multi-path**: `hookRkPaths` extracts every double-quoted token immediately
-before each ` agent hook ` occurrence (a two-path wrapper carries two), and the
+instead of returning after the first entry. (nnqu) For the JSON-hooks agents
+(`jsonHooksStatus`) the row inspects exactly what setup would replace or
+remove, because its failure hints say "re-run `rk agent setup`": the handlers
+`rkEntryCommands` returns for each matcher group of Claude, Codex and Gemini,
+and the commands under agy's `run-kit` key. Each command's generation comes
+from `rkHookGeneration` and its binary paths from `installerHookPaths`, both
+read off the recognized wrapper, so text inside a quoted path changes neither.
+A user-owned command, a handler of another type and another tool's named hook
+are not rk installs and never fail the row. (my1f) The path check is
+**multi-path**: a two-path wrapper carries two paths. For the marker-file and
+marker-block agents `hookRkPaths` extracts every double-quoted token immediately
+before each ` agent hook ` occurrence, and the
 opencode plugin is parsed for both of its consts via `extractRkHookCommands`.
 The row **fails only when every embedded path dangles**; a dangling launcher
 with a live stable path (the expected state between brew cleanup and the next
 daemon start) or a dangling stable path with a live launcher passes with an
 advisory note (`launcher <path> dangling — re-run rk agent setup`), and a
 single-path wrapper passes with the note `single-path wrapper — re-run rk agent
-setup to add the launcher fallback`. `classifyHookGeneration` stays at three
-generations — the two-path shape carries the same ` agent hook ` family marker.
+setup to add the launcher fallback`. There are three generations — the
+two-path shape is generation 3, like the single-path `agent hook` wrapper.
 An agent with no rk artifacts whose harness binary is on PATH (the installer's
 `agentBinaryOnPath` gate, injected as the check's `onPath` seam) turns the row
 WARN-shaped — still OK, with a `WARNING: <name> (<binary>) on PATH without
@@ -600,16 +609,7 @@ written, and both sit double-quoted inside the single-quoted `sh -c` body. The
 brew daemon re-points the launcher at every `rk serve` start — see
 [daemon-lifecycle](/run-kit/daemon-lifecycle.md) § `rk serve` Wiring.
 
-This is still the **third-generation** form by marker (` agent hook `); the
-two-path shape adds a second invocation under the same family marker, so
-`isRkEntry` replaces single-path installs in place on the next `rk agent setup`
-re-run and `--uninstall` strips every generation. Installs written earlier
-carry the single-path third-generation form (or the second-generation
-`agent-hook` literal / first-generation inlined one-liner) and keep working
-unmodified through the permanent hidden alias and the wrapper's second path —
-they gain the launcher fallback only on the next re-run, plus an agent-session
-restart (harnesses snapshot hook config at session start; `rk doctor` notes the
-single-path shape). (260815-r2wp-agent-family)
+The single-path and two-path wrappers are both third-generation installer commands. Rerunning setup replaces recognized wrappers with the current generated form. Harnesses load the updated hooks at session start. (my1f)
 
 The interpreter is absolute like both rk paths: hooks fire under the
 harness's environment, and a bare `sh` fails on sessions whose PATH lacks /bin.
@@ -676,25 +676,9 @@ takes). The serve-time re-point, which runs from the installed daemon, uses
   (the claude/codex/gemini targets). The agy `namedHooksDoc` variant merges into
   a document whose top level is named hooks: rk owns exactly the `run-kit` key,
   holding flat PreInvocation/Stop handler arrays. (nnqu)
-- **Idempotent**: for each touched event array it **first** strips every existing
-  rk-owned entry (once per event — an event may carry multiple rk hooks, e.g.
-  `Notification` maps to both `waiting` and `idle`), **then** appends the fresh
-  entries — so a re-run replaces in place and never duplicates.
-- rk-owned entries are identified by `isRkEntry`, which
-  matches **all three generations** of the command string: the LEGACY marker
-  `rkHookMarker` (**bound to `tmux.LegacyAgentStateOption`, `@rk_agent_state` — the
-  first-generation inlined one-liner carries the retired unscoped option name,
-  so the recogniser tracks the legacy constant**), the second-generation const
-  `rkHookMarkerAgentHook` (`" agent-hook "`, spaces included so it can't match an
-  unrelated token), and the third-generation `rkHookMarkerAgentHookFamily`
-  (`" agent hook "` — the family form the installer writes today). Matching all
-  three lets a re-run strip
-  old-generation entries and replace them **in place** (no duplication), and lets
-  `--uninstall` remove **every** generation. Non-rk hooks carry no marker and
-  are preserved untouched. (`260707-qfps`; third generation `260815-r2wp-agent-family`)
-- `--uninstall` runs `unmergeHooks`, removing exactly the rk-owned entries; an
-  event array that empties is deleted, and a `hooks` object that empties is
-  deleted.
+- For Claude, Codex and Gemini, setup matches individual handlers against complete installer commands (`rkHandlerCommand` → `rkHookGeneration` in `agent_setup_ownership.go`). A handler is rk's only when its `type` is absent or `command` and its command equals, in full, a wrapper form a release wrote: the inline `tmux set-option` state write (generation 1: plain, with `$PPID`, or with the Claude ancestor walk), the `agent-hook` delegate under `sh` or `/bin/sh` (generation 2), or the single-path or two-path `agent hook` wrapper, plain or with the JSON result (generation 3). The wrapper must name a registry provider token (a process name such as `node` does not count) and a state token, and embed a binary path its releases accepted: absolute with none of `' " $ ` \`, and for the two-path forms also free of control characters. Everything else is user-owned: a command that reads the legacy state option, a wrapper with a shell operation added before, after or inside it, a bare `tmux set-option` write, a hand-edited wrapper. Setup leaves a user-owned handler in place and installs its own beside it.
+- Setup removes managed handlers once per touched event, then appends the configured entries. Uninstall removes managed handlers from every event and prunes groups and containers that empty as a result; an event whose array was already empty stays. In mixed groups, user handlers retain their content and order, and the group's matcher and other fields survive. Dry runs preview the same merge. (my1f)
+- `TestHookOwnershipCoversEveryReleasedWrapper` pins each released form as a string literal, so a change to the generators cannot drop an installed form out of recognition; a form that falls out is left in place beside the new hook and every event writes state twice. A new wrapper form adds a literal case there.
 - **Consent context + confirm before write**: `applyAgentHooks` (the hooks step
   `applyAgentConfig` runs — see § Installer Structure) renders a **semantic
   per-entry summary** on the interactive and `--yes` paths (`renderHooksSummary`:
@@ -720,7 +704,10 @@ takes). The serve-time re-point, which runs from the installed daemon, uses
 file is treated as an empty object (never an error — install must work on a fresh
 machine). A genuinely malformed (non-empty, non-JSON) file **surfaces an error
 without writing** — anti-clobber: silently treating it as empty would overwrite
-user config.
+user config. Setup rewrites the whole file, so `decodeJSONObject` keeps every
+number as written (`json.Number`): an integer beyond 2^53 or a value such as
+`1e400` in another tool's settings reaches disk unchanged. `cloneJSONMap` and
+the doctor JSON-hooks row decode through the same function. (my1f)
 
 ## Installer Structure — Per-Agent Loop, then the User-Global Blocks (`runAgentSetup`)
 
@@ -1109,9 +1096,7 @@ identity lands on the first PreInvocation `active` fire). (nnqu) The claude row:
   wrapper — the positional-token `state` parameter carries the
   `stamp` literal from `h.state = agentHookStampToken`, producing
   `/bin/sh -c '[ -n "$TMUX_PANE" ] || exit 0; "<launcher>" agent hook --agent claude stamp 2>/dev/null || "<stable>" agent hook --agent claude stamp 2>/dev/null || true'`.
-  The third-generation `isRkEntry` marker
-  (`" agent hook "`) matches it, so idempotent re-run replacement and
-  `--uninstall` need no marker changes.
+  Setup recognizes the complete stamp wrapper during reinstallation and removal.
 - **SessionStart's idle write is the boot-ready signal** (see § Boot-Ready
   Signal): `idle` is semantically true of a freshly started/resumed session, and
   the stamp lands within seconds of session start — **before any prompt is
@@ -1261,13 +1246,39 @@ runs its own diff-and-confirm through the shared `consent`/`authorizeWrite` seam
 so declining or no-op-ing one does not skip the others.
 **Why**: it mutates user-global state (`~/.claude/settings.json`, the shims dir,
 shell startup files) — the user chose "explicit feels honest" over agentdock's
-silent sync. A marker-keyed idempotent merge (JSON entries for hooks, a
-marker-delimited region for the PATH block) is the only way "update rk-owned
-content in place, never touch anything else" is satisfiable.
+silent sync. Matching complete nested JSON hook commands and delimiting owned PATH blocks preserve user additions across installation and removal.
 **Rejected**: silent background sync (surprising for a user-config mutation);
 per-project install (defeats the "any session anywhere" goal — the whole point is
 user-global registration).
 *Introduced by*: `260705-dmex-generic-agent-state-tier`
+
+### Hook ownership is whole-command equality with a released wrapper
+**Decision**: in the nested hooks shape a handler is rk's only when its command
+equals, in full, a wrapper form a release wrote (`rkHookGeneration`). Removal is
+per handler, so a matcher group keeps every handler that is not rk's.
+**Why**: setup edits a user-global file other tools also write. Anything looser
+deletes a handler rk did not write: another tool's handler sharing a group, or
+the user's own command that wraps or mentions an rk hook.
+**Rejected**: marker substrings with whole-group removal (deletes foreign
+handlers and user wrappers on every run and on uninstall); recognizing shapes
+no release wrote, such as a bare `tmux set-option` write (a hand-written
+command is the user's, and claiming it deletes it).
+*Introduced by*: `261205-my1f-preserve-foreign-hook-handlers`
+
+### Doctor reuses setup's ownership and traversal
+**Decision**: the JSON-hooks doctor row collects commands the way setup does
+(`rkEntryCommands` per matcher group; only the `run-kit` entry of agy's
+document) and takes each command's generation and binary paths from the
+recognized wrapper (`rkHookGeneration`, `installerHookPaths`).
+**Why**: the row's stale and dangling hints tell the user to re-run
+`rk agent setup`, which only helps for commands setup will replace. One
+definition of ownership keeps the two from disagreeing, and values read off the
+wrapper form cannot be changed by text inside a quoted path.
+**Rejected**: marker substrings over every `command` string in the file (a user
+command mentioning `@rk_agent_state`, another tool's named hook, or a path
+containing a marker fails or mislabels the row, and setup leaves all of them in
+place).
+*Introduced by*: `261205-my1f-preserve-foreign-hook-handlers`
 
 ### Non-interactive consent: `--yes`/`--dry-run` + non-TTY refusal (not a silent decline)
 **Decision**: gate every `rk agent setup` write through a `consent` struct

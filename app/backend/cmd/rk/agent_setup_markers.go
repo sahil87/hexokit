@@ -262,8 +262,8 @@ func unmergeNamedHook(settings map[string]any) {
 }
 
 // countRkOwned counts rk-owned hook artifacts for the consent summary: the
-// named-key presence for a namedHooksDoc, else the marker-carrying entry count
-// across the events tree.
+// named-key presence for a namedHooksDoc, else the count of hook groups
+// holding an rk-owned handler across the events tree.
 func countRkOwned(ac agentConfig, settings map[string]any) int {
 	if ac.namedHooksDoc {
 		if _, ok := settings[rkNamedHookKey]; ok {

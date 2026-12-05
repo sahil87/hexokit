@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -567,7 +568,7 @@ func TestMergeHooksInstallsSessionStartStampEntry(t *testing.T) {
 // legacyRkEntry builds an old-generation rk hook entry (the pre-indirection
 // self-contained one-liner that inlined @rk_agent_state) for migration tests.
 func legacyRkEntry(state string) map[string]any {
-	legacyCmd := `sh -c '[ -n "$TMUX_PANE" ] || exit 0; p=$PPID; ` +
+	legacyCmd := `sh -c '[ -n "$TMUX_PANE" ] || exit 0; ` +
 		`tmux set-option -pt "$TMUX_PANE" ` + rkHookMarker + ` "` + state + `:$(date +%s)" 2>/dev/null || true'`
 	return map[string]any{
 		"hooks": []any{map[string]any{"type": "command", "command": legacyCmd}},
@@ -618,7 +619,7 @@ func TestIsRkEntryMatchesGen1LiteralInline(t *testing.T) {
 		t.Fatalf("rkHookMarker = %q, want the retired unscoped option name (gen-1 recogniser)", rkHookMarker)
 	}
 	entry := map[string]any{
-		"hooks": []any{map[string]any{"type": "command", "command": `tmux set-option -pt "$TMUX_PANE" @rk_agent_state "idle:1" 2>/dev/null || true`}},
+		"hooks": []any{map[string]any{"type": "command", "command": `sh -c '[ -n "$TMUX_PANE" ] || exit 0; tmux set-option -pt "$TMUX_PANE" @rk_agent_state "idle:$(date +%s)" 2>/dev/null || true'`}},
 	}
 	if !isRkEntry(entry) {
 		t.Error("gen-1 inline @rk_agent_state entry must be recognised as rk-owned")
@@ -1934,9 +1935,7 @@ func TestApplyAgentHooksSummaryReplacementCount(t *testing.T) {
 	seed := map[string]any{
 		"hooks": map[string]any{
 			"Stop": []any{
-				map[string]any{"hooks": []any{
-					map[string]any{"type": "command", "command": "tmux set-option -p " + rkHookMarker + " idle"},
-				}},
+				legacyRkEntry("idle"),
 			},
 		},
 	}
@@ -2838,5 +2837,228 @@ func TestReplaceSymlinkSweepsStaleTemp(t *testing.T) {
 	}
 	if got, _ := os.Readlink(link); got != "/new" {
 		t.Errorf("link -> %q, want /new", got)
+	}
+}
+
+// --- foreign handlers sharing a file with rk's -------------------------------
+
+// commandHandler builds one hooks[] handler.
+func commandHandler(command string) map[string]any {
+	return map[string]any{"type": "command", "command": command}
+}
+
+// jsonValue round-trips v through JSON so a Go-built expectation compares
+// equal to a settings file read back from disk, where readSettings keeps
+// numbers as written.
+func jsonValue(t *testing.T, v any) any {
+	t.Helper()
+	data, err := json.Marshal(v)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	var out any
+	if err := dec.Decode(&out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	return out
+}
+
+// ownedHookCommands returns every installer command in settings, per event.
+func ownedHookCommands(settings map[string]any) map[string][]string {
+	out := map[string][]string{}
+	for event, groups := range asMap(settings["hooks"]) {
+		for _, group := range asSlice(groups) {
+			if cmds := rkEntryCommands(asMap(group)); len(cmds) > 0 {
+				out[event] = append(out[event], cmds...)
+			}
+		}
+	}
+	return out
+}
+
+// TestSetupKeepsForeignHandlersInMixedGroups runs install, rerun and uninstall
+// against a settings file where other tools' handlers share matcher groups
+// with rk's. Each foreign handler must keep its content, its place in its
+// group and the group's own keys; only rk's handlers come and go.
+func TestSetupKeepsForeignHandlersInMixedGroups(t *testing.T) {
+	const stable = "/opt/homebrew/bin/rk"
+	current := func(state string) string {
+		return agentStateHookCommand(testLauncherPath, stable, state, "claude")
+	}
+	// Commands a user wrote around or about rk's hook. None is a wrapper the
+	// installer generates, so setup must not claim them.
+	prefixed := "/usr/local/bin/log-turn.sh; " + current("idle")
+	suffixed := current("idle") + " && /usr/local/bin/notify.sh"
+	readsOption := `[ "$(tmux show-option -pqv ` + rkHookMarker + `)" = idle ] && /usr/local/bin/chime.sh`
+	// State writes shaped like rk's first inline hook, but which no release
+	// wrote: a bare tmux call, and the inline wrapper with an added statement.
+	bareWrite := "tmux set-option -p " + rkHookMarker + " idle"
+	editedInline := `sh -c '[ -n "$TMUX_PANE" ] || exit 0; p=$PPID; tmux set-option -pt "$TMUX_PANE" ` + rkHookMarker + ` "idle:$(date +%s)" 2>/dev/null || true'`
+	// A wrapper an early delegating release wrote for a binary path holding a
+	// tab, which those releases accepted and today's installer refuses.
+	oldTabPath := "sh -c '[ -n \"$TMUX_PANE\" ] || exit 0; \"/opt/tab\tdir/rk\" agent-hook --agent claude idle 2>/dev/null || true'"
+	// Wrapper-shaped commands no release could have written: the two-path
+	// release refused a tab in either path, and wrappers name the provider,
+	// never its process.
+	twoPathTab := agentStateHookCommand("/opt/tab\tdir/run-kit", stable, "idle", "claude")
+	processName := `sh -c '[ -n "$TMUX_PANE" ] || exit 0; "` + stable + `" agent-hook --agent node idle 2>/dev/null || true'`
+
+	// An integer float64 cannot hold: it must reach disk digit for digit.
+	const bigID = "9007199254740993"
+	notify := map[string]any{"type": "command", "command": "/usr/local/bin/notify.sh", "timeout": 5, "id": json.Number(bigID)}
+	lint := commandHandler("/usr/local/bin/lint.sh")
+	audit := commandHandler("/usr/local/bin/audit.sh")
+	guard := commandHandler("/usr/local/bin/guard.sh")
+	format := commandHandler("/usr/local/bin/format.sh")
+
+	foreignOnly := map[string]any{"matcher": "", "description": "team hooks", "hooks": []any{notify}}
+	mixed := func(withRk bool) map[string]any {
+		handlers := []any{lint}
+		if withRk {
+			handlers = append(handlers, legacyRkEntry("idle")["hooks"].([]any)[0], commandHandler(oldTabPath))
+		}
+		handlers = append(handlers, audit, commandHandler(prefixed), commandHandler(suffixed),
+			commandHandler(bareWrite), commandHandler(editedInline),
+			commandHandler(twoPathTab), commandHandler(processName))
+		return map[string]any{"matcher": "x", "description": "mixed", "hooks": handlers}
+	}
+	preTool := map[string]any{"matcher": "Bash", "hooks": []any{guard, commandHandler(readsOption)}}
+	postTool := map[string]any{"hooks": []any{format}}
+
+	initial := map[string]any{
+		"model": "opus",
+		"hooks": map[string]any{
+			// foreign alone, an rk-only group from an older release, then a
+			// group holding both.
+			"Stop":         []any{foreignOnly, gen2RkEntry("idle"), mixed(true)},
+			"PreToolUse":   []any{preTool},
+			"PostToolUse":  []any{postTool},
+			"SubagentStop": []any{},
+		},
+	}
+
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := writeSettings(path, initial); err != nil {
+		t.Fatalf("seed settings: %v", err)
+	}
+	ac := agentConfig{name: "Test", provider: "claude", settingsPath: path, hooks: claudeHooks()}
+	run := func(uninstall bool) map[string]any {
+		t.Helper()
+		var out bytes.Buffer
+		launcher, rkPath := testLauncherPath, stable
+		if uninstall {
+			launcher, rkPath = "", ""
+		}
+		if err := applyAgentConfig(newSinkWriters(&out, &out), bufio.NewReader(strings.NewReader("")), ac, launcher, rkPath, uninstall, consent{yes: true}); err != nil {
+			t.Fatalf("applyAgentConfig(uninstall=%v): %v\n%s", uninstall, err, out.String())
+		}
+		settings, err := readSettings(path)
+		if err != nil {
+			t.Fatalf("read settings: %v", err)
+		}
+		return settings
+	}
+	assertEvent := func(settings map[string]any, event string, want ...any) {
+		t.Helper()
+		if want == nil {
+			want = []any{}
+		}
+		got := asMap(settings["hooks"])[event]
+		if !reflect.DeepEqual(got, jsonValue(t, want)) {
+			gotJSON, _ := json.MarshalIndent(got, "", "  ")
+			wantJSON, _ := json.MarshalIndent(want, "", "  ")
+			t.Errorf("%s groups:\n got %s\nwant %s", event, gotJSON, wantJSON)
+		}
+	}
+	rkGroup := func(state string) map[string]any {
+		return map[string]any{"hooks": []any{commandHandler(current(state))}}
+	}
+	assertInstalled := func(settings map[string]any) {
+		t.Helper()
+		// The rk-only group is gone; the groups around it keep their order and
+		// the fresh rk group lands after them.
+		assertEvent(settings, "Stop", foreignOnly, mixed(false), rkGroup("idle"))
+		assertEvent(settings, "PreToolUse", preTool, rkGroup("active"))
+		assertEvent(settings, "PostToolUse", postTool)
+		assertEvent(settings, "SubagentStop")
+		owned := ownedHookCommands(settings)
+		total := 0
+		for _, cmds := range owned {
+			total += len(cmds)
+		}
+		if total != len(claudeHooks()) {
+			t.Errorf("installer commands = %d, want %d (one per registry hook, none left over from older releases): %v", total, len(claudeHooks()), owned)
+		}
+		if got := owned["Stop"]; len(got) != 1 || got[0] != current("idle") {
+			t.Errorf("Stop installer commands = %q, want exactly the current idle wrapper", got)
+		}
+	}
+
+	assertBigID := func(step string) []byte {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read settings after %s: %v", step, err)
+		}
+		if !bytes.Contains(data, []byte(`"id": `+bigID+",")) {
+			t.Errorf("after %s the foreign handler's id is not %s on disk:\n%s", step, bigID, data)
+		}
+		return data
+	}
+
+	installed := run(false)
+	assertInstalled(installed)
+	afterInstall := assertBigID("install")
+
+	assertInstalled(run(false))
+	if afterRerun := assertBigID("rerun"); !bytes.Equal(afterInstall, afterRerun) {
+		t.Errorf("rerun changed the settings file:\nfirst:  %s\nsecond: %s", afterInstall, afterRerun)
+	}
+
+	removed := run(true)
+	assertBigID("uninstall")
+	assertEvent(removed, "Stop", foreignOnly, mixed(false))
+	assertEvent(removed, "PreToolUse", preTool)
+	assertEvent(removed, "PostToolUse", postTool)
+	assertEvent(removed, "SubagentStop")
+	if owned := ownedHookCommands(removed); len(owned) != 0 {
+		t.Errorf("installer commands after uninstall = %v, want none", owned)
+	}
+	events := asMap(removed["hooks"])
+	if len(events) != 4 {
+		t.Errorf("events after uninstall = %d, want the 4 the file started with: %v", len(events), events)
+	}
+	if removed["model"] != "opus" {
+		t.Errorf("model = %v, want it untouched", removed["model"])
+	}
+}
+
+// TestUnmergeHooksLeavesEmptyEventArrays: an event the user left as an empty
+// array is not rk's to delete, with or without rk handlers elsewhere.
+func TestUnmergeHooksLeavesEmptyEventArrays(t *testing.T) {
+	settings := map[string]any{
+		"hooks": map[string]any{"Stop": []any{}},
+	}
+	unmergeHooks(settings)
+	stop, ok := asMap(settings["hooks"])["Stop"].([]any)
+	if !ok || len(stop) != 0 {
+		t.Fatalf("hooks = %v, want the empty Stop array kept", settings["hooks"])
+	}
+
+	settings = map[string]any{
+		"hooks": map[string]any{
+			"Stop":             []any{},
+			"UserPromptSubmit": []any{gen2RkEntry("active")},
+		},
+	}
+	unmergeHooks(settings)
+	events := asMap(settings["hooks"])
+	if _, kept := events["Stop"]; !kept {
+		t.Errorf("hooks = %v, want the empty Stop array kept", events)
+	}
+	if _, kept := events["UserPromptSubmit"]; kept {
+		t.Errorf("hooks = %v, want the event rk emptied removed", events)
 	}
 }
