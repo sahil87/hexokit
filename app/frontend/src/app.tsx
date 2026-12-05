@@ -972,9 +972,11 @@ function AppShell() {
   // derived from the SSE snapshot below (see `currentSession`).
   const windowParam = params.window;
   const { killed } = useOptimisticContext();
-  const windowKilled = useWindowStore((s) =>
-    !!windowParam && s.entries.get(entryKey(server, windowParam))?.killed === true,
+  const windowEntry = useWindowStore((s) =>
+    windowParam ? s.entries.get(entryKey(server, windowParam)) : undefined,
   );
+  const realSessionName = windowEntry?.session;
+  const windowKilled = windowEntry?.killed === true;
 
   // Derive the owning session + window from the SSE snapshot by locating the
   // URL's window id (@N) within `sessions[].windows[]`. The snapshot carries
@@ -2617,33 +2619,38 @@ function AppShell() {
 
   // Remember the owning group once the route resolves, so the kill redirect
   // has a fallback even after the window disappears from the snapshot.
-  const lastSeenWindowRef = useRef<{ server: string; windowId: string; sessionName: string } | null>(null);
+  const lastSeenWindowRef = useRef<{
+    server: string;
+    windowId: string;
+    sessionName: string;
+    realSessionName: string;
+  } | null>(null);
   useEffect(() => {
     const lastSeen = lastSeenWindowRef.current;
-    if (windowParam && sessionName) {
-      lastSeenWindowRef.current = { server, windowId: windowParam, sessionName };
+    if (windowParam && sessionName && realSessionName !== undefined) {
+      lastSeenWindowRef.current = { server, windowId: windowParam, sessionName, realSessionName };
     } else if (lastSeen?.server !== server || lastSeen.windowId !== windowParam) {
       lastSeenWindowRef.current = null;
     }
-  }, [server, sessionName, windowParam]);
+  }, [server, sessionName, realSessionName, windowParam]);
 
   // Only a window previously seen on this route can trigger a kill redirect.
   useEffect(() => {
     const lastSeen = lastSeenWindowRef.current;
     if (popoutPosture || !lastSeen || !windowParam) return;
-    // A rename or move changes group membership in the snapshot one render
-    // before the window store catches up. Group kill marks use the raw name.
-    const rawSession = rawSessions.find((session) =>
-      session.windows.some((window) => window.windowId === windowParam),
-    );
+    // The store files linked windows under the group shown in the merged list.
+    // Its real name matches kill marks even while the breadcrumb shows a rename.
+    const killSessionName = realSessionName ?? lastSeen.realSessionName;
     const groupKilled = killed.some((entry) =>
-      entry.type === "session" && entry.server === server && entry.identifier === rawSession?.name,
+      entry.type === "session" && entry.server === server && entry.identifier === killSessionName,
     );
-    const survivingSession = sessions.find((session) => session.name === lastSeen.sessionName);
+    const survivingSession = groupKilled
+      ? undefined
+      : sessions.find((session) => session.name === lastSeen.sessionName);
     const target = computeKillRedirect({
       sessionName: lastSeen.sessionName,
       currentSessionWindows: survivingSession?.windows ?? null,
-      rawWindowExists: !!rawSession,
+      rawWindowExists: rawWindowIds.has(windowParam),
       optimisticallyKilled: windowKilled || groupKilled,
       isConnected,
     });
@@ -2660,7 +2667,7 @@ function AppShell() {
     } else {
       navigate({ to: "/$server", params: { server }, search: validateAppLayoutSearch, hash: true, replace: true });
     }
-  }, [windowParam, sessions, rawSessions, killed, windowKilled, isConnected, navigate, server, popoutPosture]);
+  }, [windowParam, sessions, rawWindowIds, killed, realSessionName, windowKilled, isConnected, navigate, server, popoutPosture]);
 
   // Active window sync (truth = tmux). The SSE-derived `activeWindow`
   // drives the sidebar selection (see `WindowRow.isSelected`) and the URL
