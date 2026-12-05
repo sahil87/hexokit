@@ -96,6 +96,10 @@ test:
 test-release:
     scripts/test-release.sh
 
+# Test CLI evidence generation on a throwaway rig
+test-demo:
+    scripts/test-demo.sh
+
 # Run Go tests
 test-backend: _ensure-tmux-conf
     cd app/backend && go test ./...
@@ -130,7 +134,9 @@ test-desktop-e2e *args:
 pw *args:
     scripts/pw.sh {{args}}
 
-# Record a demo spec (app/frontend/tests/demo/<name>.demo.ts = web lane, app/desktop/tests/demo/<name>.demo.ts = shell lane, both = both lanes) on this worktree's throwaway rig → .demo/<name>[-before|-after]-<desktop|mobile|shell>.webm
+# Produce PR evidence in .demo/ using a CLI command list (app/backend/tests/demo/<name>.demo),
+# a web spec (app/frontend/tests/demo/<name>.demo.ts), or a shell spec (app/desktop/tests/demo/<name>.demo.ts).
+# A name with multiple inputs runs each matching lane.
 demo *args:
     scripts/demo.sh {{args}}
 

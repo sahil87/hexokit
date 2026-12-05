@@ -66,5 +66,5 @@ cherry-pick will not apply; port the hunks. Keep Ashish as the commit author.
 | H1 | Branch from main, port the files above |
 | H2 | Checks 1–3, with the tests they call for |
 | H3 | `just lint`, `just test-backend` |
-| H4 | PR: `fix: keep foreign hook handlers when installing or removing rk hooks`. `No recording: CLI setup behavior, no UI change` |
+| H4 | PR: `fix: keep foreign hook handlers when installing or removing rk hooks`. Include Before/After CLI transcripts via `just demo <name> --before` with a command list in `app/backend/tests/demo/` for setup and removal. |
 | H5 | After merge, ask Ashish to rebase #1261 so these hunks drop out of it |

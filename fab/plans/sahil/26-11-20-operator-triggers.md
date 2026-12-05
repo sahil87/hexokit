@@ -149,7 +149,9 @@ decided mechanically. Everything the Go side still does is cheap, deterministic,
 5. Each step updates the memory files it touches and, where it changes a CLI surface, the help text, the
    `rk skill operator` topic and `rk help-dump` fixtures in the same change (CLI ⇒ docs + tests).
 6. PR evidence per the constitution: T6/T7 change the drawer (desktop + mobile recordings via
-   `just demo`); every other step states `No recording: internal CLI/engine behavior` and its validation.
+   `just demo`). Steps that change CLI output or exit status carry Before/After CLI transcripts via `just demo <name> --before` with a command list in `app/backend/tests/demo/`. For internal
+   changes with no observable effect, write `No evidence: internal engine behavior only` and
+   describe the validation.
 7. Deleting code is the point of T3. Do not keep PR executors "for later" behind a flag; the reference is
    git history.
 8. The operator notifies the user (`rk notify`) exactly three times on the happy path: when R1 is about to

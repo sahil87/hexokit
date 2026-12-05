@@ -124,7 +124,8 @@ then on a lengthening reminder, never on every tick.
    help text, the `rk skill operator` topic, `rk help-dump` fixtures and brief golden files in the same
    change.
 6. PR evidence per the constitution: **S3** changes the Needs-you band (desktop + mobile recordings via
-   `just demo`); S1 and S2 state `No recording: internal operator loop behavior` and their validation.
+   `just demo`). Include Before/After CLI transcripts via `just demo <name> --before` with a command list in `app/backend/tests/demo/` for changes to CLI output or exit status, including S1
+   notification output and S2 check output. Document validation of the internal loop behavior.
 7. The operator notifies the user (`rk notify`) on the happy path exactly five times: before and after each
    of R1 and R2, and when M2's report is written. Anything else is a halt.
 

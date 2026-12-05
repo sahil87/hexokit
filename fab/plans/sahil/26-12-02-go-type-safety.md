@@ -63,7 +63,7 @@ and is reviewed with the same question.
 
 ### C1 — CI safety gates: lint + race over the whole suite · size M
 
-Tooling and CI only; no behavior change → `No recording:` PR.
+Use `No evidence: tooling and CI only` and describe the checks run.
 
 - **Lint gate.** Add `app/backend/.golangci.yml` (golangci-lint v2, pinned) enabling `govet`,
   `staticcheck` (SA + unused), `ineffassign`, `exhaustive` (`default-signifies-exhaustive: true`), and

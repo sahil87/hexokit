@@ -114,7 +114,8 @@ that memory.
 6. Each step updates the memory and spec files it touches, in the same change. Docs that describe toolkit
    behavior are checked against `shll standards` (Constitution § Toolkit Standards).
 7. PR evidence per the constitution: H1 and H4 change the desktop recover page, so each carries a shell
-   recording. CLI-only and docs-only steps say `No recording: <reason>`.
+   recording. Changes to CLI output or exit status carry Before/After CLI transcripts via `just demo <name> --before` with a command list in `app/backend/tests/demo/`. Docs-only steps state
+   `No evidence: documentation` and describe the validation.
 8. Merge mode isn't set by this plan. Resolve it the usual way and confirm it with the user.
 
 ---
@@ -210,7 +211,7 @@ with one row per check (what ran, what was seen, verdict) and open a docs PR wit
   --operator=$USER`) step.
 - Next to the existing Funnel warning: anyone who can reach the dashboard gets a terminal as the daemon's
   user, so grant the service to trusted devices only. Link `guides/access-model.md` rule 7.
-- `No recording: documentation`.
+- `No evidence: documentation`.
 
 ### H3 — Doctor flags agent CLIs without hooks; quiet first start (hexokit)
 
@@ -219,7 +220,7 @@ with one row per check (what ran, what was seen, verdict) and open a docs PR wit
 - `internal/daemon/daemon.go` `reapStaleDaemonSocket`: run `has-session` first and log the teardown
   audit line (and kill) only for a session that exists. A fresh machine's first `rk daemon start` logs no
   WARN.
-- Tests for both. `No recording: CLI behavior`.
+- Tests for both. Include Before/After CLI transcripts via `just demo <name> --before` with a command list in `app/backend/tests/demo/` for the doctor warning and the quiet first-start output.
 
 ### H6 — `rk shell-init` re-asserts the tmux-guard shim (hexokit)
 
