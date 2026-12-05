@@ -405,9 +405,10 @@ func guiCmdCtx(cmd *cobra.Command) context.Context {
 
 func runGuiOn(cmd *cobra.Command, _ []string) error {
 	sink := newSink(cmd)
-	st := guiSettingsLoad()
-	st.GUIEnabled = true
-	if err := guiSettingsSave(st); err != nil {
+	if err := guiSettingsUpdate(func(st *settings.Settings) (bool, error) {
+		st.GUIEnabled = true
+		return true, nil
+	}); err != nil {
 		return fmt.Errorf("saving settings: %w", err)
 	}
 	if !guiDaemonRunningFn() {
@@ -486,9 +487,10 @@ func runGuiOff(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	st := guiSettingsLoad()
-	st.GUIEnabled = false
-	if err := guiSettingsSave(st); err != nil {
+	if err := guiSettingsUpdate(func(st *settings.Settings) (bool, error) {
+		st.GUIEnabled = false
+		return true, nil
+	}); err != nil {
 		return fmt.Errorf("saving settings: %w", err)
 	}
 	if killed {
@@ -765,10 +767,8 @@ func guiAwaitStamps(cmd *cobra.Command) (bin, display, wm string, ok bool) {
 	}
 }
 
-// guiSettingsLoad / guiSettingsSave are the settings seams (package vars so
-// tests redirect persistence at a temp RK_CONFIG_DIR — which settings.Load/
-// Save honor natively — without touching the developer's real config).
+// Tests use a temporary settings root and can inject write errors here.
 var (
-	guiSettingsLoad = settings.Load
-	guiSettingsSave = settings.Save
+	guiSettingsLoad   = settings.Load
+	guiSettingsUpdate = settings.Update
 )

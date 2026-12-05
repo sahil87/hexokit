@@ -275,9 +275,9 @@ func TestGuiOnNoBackendStillEnables(t *testing.T) {
 
 func TestGuiOnSaveErrorFails(t *testing.T) {
 	withGuiCLISeams(t)
-	orig := guiSettingsSave
-	guiSettingsSave = func(settings.Settings) error { return fmt.Errorf("disk full") }
-	t.Cleanup(func() { guiSettingsSave = orig })
+	orig := guiSettingsUpdate
+	guiSettingsUpdate = func(func(*settings.Settings) (bool, error)) error { return fmt.Errorf("disk full") }
+	t.Cleanup(func() { guiSettingsUpdate = orig })
 
 	err := runGuiOn(bareCmd(&bytes.Buffer{}, &bytes.Buffer{}), nil)
 	if err == nil || !strings.Contains(err.Error(), "disk full") {

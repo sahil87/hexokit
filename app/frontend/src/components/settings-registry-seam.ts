@@ -4,6 +4,7 @@ import {
   postSettings,
   type SettingsEntry,
 } from "@/api/client";
+import { commitTelemetryPreference, onTelemetryPreferenceCommit, TELEMETRY_ENABLED_KEY } from "@/lib/palette/telemetry";
 import { setEasterEggsEnabled } from "@/lib/screen-break-store";
 import { useInstanceAccent } from "@/contexts/instance-accent-context";
 import { useInstanceName } from "@/contexts/instance-name-context";
@@ -87,6 +88,10 @@ export function useSettingsRegistry(options?: {
     committedRef.current.set(key, value);
     setEntries((prev) => prev.map((e) => (e.key === key ? { ...e, value } : e)));
   }, []);
+
+  useEffect(() => onTelemetryPreferenceCommit((enabled) => {
+    updateEntryValue(TELEMETRY_ENABLED_KEY, enabled);
+  }), [updateEntryValue]);
 
   const entriesWithMirrors = useMemo(() => {
     // The effective registry = the fetched list with live context values
@@ -187,6 +192,16 @@ export function useSettingsRegistry(options?: {
           // committed value so the next automatic occasion respects the toggle
           // without a reload. null (unset) restores the registry default: on.
           setEasterEggsEnabled(value !== false);
+          return;
+        }
+        case TELEMETRY_ENABLED_KEY: {
+          try {
+            const warning = await commitTelemetryPreference(value !== false);
+            if (warning) addToast(warning, "error");
+          } catch (err: unknown) {
+            addToast(err instanceof Error ? err.message : "Failed to change telemetry", "error");
+            throw err;
+          }
           return;
         }
         default: {

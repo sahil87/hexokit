@@ -9,6 +9,7 @@ import { InstanceNameValueProvider, type InstanceName } from "@/contexts/instanc
 import { useSettingsDialog } from "@/contexts/settings-dialog-context";
 import { TestSettingsDialogProvider } from "@/test-utils/settings-dialog";
 import { registrySettingAddress, type SettingsAddressInput } from "@/lib/settings-address";
+import { commitTelemetryPreference } from "@/lib/palette/telemetry";
 import { hostColorCell } from "@/lib/host-colors";
 import { _resetForTests as resetOverlayPresence } from "@/lib/overlay-presence";
 import { SettingsDialog } from "./settings-dialog";
@@ -763,15 +764,37 @@ describe("SettingsDialog", () => {
 
   it("shows the registry telemetry preference and persists the toggle", async () => {
     const description = "Off stops sending and forgets this install's ID.";
+    const warning = "Telemetry is disabled. HexoKit could not remove the previous install ID from disk.";
     vi.mocked(getSettingsEntries).mockResolvedValue([
       { ...registryEntry("telemetry.enabled", "bool", true), description },
     ]);
+    vi.mocked(postSettings).mockResolvedValueOnce(warning);
     renderDialog();
     const toggle = await screen.findByRole("switch", { name: "Anonymous usage telemetry" });
     expect(screen.getByText(description)).toBeInTheDocument();
     expect(toggle).toHaveAttribute("aria-checked", "true");
     fireEvent.click(toggle);
-    await waitFor(() => expect(postSettings).toHaveBeenCalledWith({ "telemetry.enabled": false }));
+    await waitFor(() => expect(postSettings).toHaveBeenCalledWith({ "telemetry.enabled": false }, true));
+    expect(await screen.findByText(warning)).toBeInTheDocument();
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+  });
+
+  it("reflects a concurrent palette write in the mounted telemetry switch", async () => {
+    vi.mocked(getSettingsEntries).mockResolvedValue([
+      registryEntry("telemetry.enabled", "bool", true),
+    ]);
+    renderDialog();
+    const toggle = await screen.findByRole("switch", { name: "Anonymous usage telemetry" });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+
+    vi.mocked(postSettings).mockRejectedValueOnce(new Error("write failed"));
+    await act(async () => {
+      await expect(commitTelemetryPreference(false)).rejects.toThrow("write failed");
+    });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+
+    await act(async () => { await commitTelemetryPreference(false); });
+    expect(postSettings).toHaveBeenLastCalledWith({ "telemetry.enabled": false }, true);
     expect(toggle).toHaveAttribute("aria-checked", "false");
   });
 

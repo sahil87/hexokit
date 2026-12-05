@@ -39,8 +39,8 @@ for (const { name, viewport, hasTouch } of [
      * 1. Read the initial value from the rig and navigate to the host page.
      * 2. Open Settings with the palette and check the telemetry switch.
      * 3. Flip the switch and wait for the daemon to serve the new value.
-     * 4. Close Settings, choose the opposite palette action and verify persistence.
-     * 5. Reopen Settings and verify the switch reflects the palette write.
+     * 4. While Settings stays open, choose the opposite palette action.
+     * 5. Verify persistence and the mounted switch's updated value.
      * 6. Restore the starting preference in a finally block.
      */
     test("telemetry preference round-trips through Settings and the palette", async ({ page }) => {
@@ -56,11 +56,10 @@ for (const { name, viewport, hasTouch } of [
         await toggle.click();
         await expect.poll(() => telemetryEnabled(page)).toBe(!initial);
 
-        await dialog.getByRole("button", { name: "Close settings" }).click();
         await chooseAction(page, initial ? "Telemetry: Enable" : "Telemetry: Disable");
         await expect.poll(() => telemetryEnabled(page)).toBe(initial);
 
-        await chooseAction(page, "Settings: Open");
+        await expect(dialog).toBeVisible();
         await expect(toggle).toHaveAttribute("aria-checked", String(initial));
       } finally {
         const restored = await page.request.post("/api/settings", { data: { [KEY]: initial } });

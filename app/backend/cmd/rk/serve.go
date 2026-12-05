@@ -365,7 +365,7 @@ To run run-kit as a background daemon, see 'run-kit daemon start' (and the rest 
 		telemetryConfig := daemonTelemetryConfig()
 		telemetryConfig.Brew = selfBrew
 		usage := telemetry.New(telemetryConfig)
-		apiServer.SetTelemetryRecorder(usage.Recorder())
+		apiServer.SetTelemetrySender(usage)
 		go usage.Run(ctx)
 
 		// /mcp — the streamable-HTTP transport over the same policy table and

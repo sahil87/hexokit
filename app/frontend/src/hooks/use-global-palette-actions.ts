@@ -25,7 +25,7 @@ import { useQuakeMachineState, useQuakePinned, useQuakeTerminalContext } from "@
 import { buildUpdateActions, buildMaintenanceActions, buildCheckActions } from "@/lib/palette/update";
 import { buildVersionAction, displayVersion } from "@/lib/palette/version";
 import { buildEasterEggActions } from "@/lib/palette/easter-eggs";
-import { buildTelemetryActions, TELEMETRY_ENABLED_KEY } from "@/lib/palette/telemetry";
+import { buildTelemetryActions, commitTelemetryPreference, onTelemetryPreferenceCommit, TELEMETRY_ENABLED_KEY } from "@/lib/palette/telemetry";
 import { fire as fireScreenBreak } from "@/lib/screen-break-store";
 import { copyToClipboard } from "@/lib/clipboard";
 import { loadMachineAgentPresets } from "@/lib/agent-presets";
@@ -737,15 +737,22 @@ export function useGlobalPaletteActions(paletteOpen = false): PaletteAction[] {
     }
     // Read on open so a CLI or Settings write can change the next action.
     let alive = true;
+    let committed = false;
+    const unsubscribe = onTelemetryPreferenceCommit((enabled) => {
+      committed = true;
+      setTelemetryEnabled(enabled);
+    });
     void getSettingsEntries().then((entries) => {
       const value = entries.find((entry) => entry.key === TELEMETRY_ENABLED_KEY)?.value;
-      if (alive && typeof value === "boolean") setTelemetryEnabled(value);
+      if (alive && !committed && typeof value === "boolean") setTelemetryEnabled(value);
     }).catch(() => {});
-    return () => { alive = false; };
+    return () => { alive = false; unsubscribe(); };
   }, [paletteOpen]);
   const telemetryActions = useMemo(
     () => buildTelemetryActions(telemetryEnabled, (enabled) => {
-      void postSettings({ [TELEMETRY_ENABLED_KEY]: enabled }).catch((error: unknown) => {
+      void commitTelemetryPreference(enabled).then((warning) => {
+        if (warning) addToast(warning, "error");
+      }).catch((error: unknown) => {
         addToast(error instanceof Error ? error.message : "Failed to change telemetry", "error");
       });
     }),

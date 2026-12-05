@@ -33,7 +33,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 
 	"rk/internal/apphome"
 	"rk/internal/gui"
@@ -343,47 +342,6 @@ func Stamp() string {
 // stampString renders the fingerprint for one stat-ed file.
 func stampString(path string, fi os.FileInfo) string {
 	return fmt.Sprintf("%s:%d:%d", path, fi.ModTime().UnixNano(), fi.Size())
-}
-
-var writeMu sync.Mutex
-
-// Update serializes a read-modify-write against every other registry writer.
-// The callback re-reads durable state under the lock; false skips the save.
-func Update(mutate func(*Settings) (bool, error)) error {
-	writeMu.Lock()
-	defer writeMu.Unlock()
-	current := Load()
-	write, err := mutate(&current)
-	if err != nil || !write {
-		return err
-	}
-	return Save(current)
-}
-
-// Save writes the settings to config.yaml under the config root (see Dir),
-// creating the root if absent. After a successful write, a still-present
-// legacy ~/.rk/settings.yaml is renamed to settings.yaml.migrated —
-// best-effort; a rename failure never fails the save, and the rename is
-// skipped under the RK_CONFIG_DIR override (never touch the real $HOME
-// from an isolated run).
-func Save(s Settings) error {
-	p, err := configPath()
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil {
-		return err
-	}
-	content := serialize(s)
-	if err := os.WriteFile(p, []byte(content), 0644); err != nil {
-		return err
-	}
-	if !ConfigRootOverridden() {
-		if legacy, err := legacySettingsPath(); err == nil {
-			_ = os.Rename(legacy, legacy+".migrated")
-		}
-	}
-	return nil
 }
 
 // nestedSection describes one nested config.yaml section for parse/serialize.
@@ -1399,16 +1357,17 @@ func GetServerColor(server string) *string {
 
 // SetServerColor sets or clears the color-value descriptor for the named server.
 func SetServerColor(server string, color *string) error {
-	s := Load()
-	if color == nil {
-		delete(s.ServerColors, server)
-	} else {
-		if s.ServerColors == nil {
-			s.ServerColors = make(map[string]string)
+	return Update(func(s *Settings) (bool, error) {
+		if color == nil {
+			delete(s.ServerColors, server)
+		} else {
+			if s.ServerColors == nil {
+				s.ServerColors = make(map[string]string)
+			}
+			s.ServerColors[server] = *color
 		}
-		s.ServerColors[server] = *color
-	}
-	return Save(s)
+		return true, nil
+	})
 }
 
 // GetServerFlair returns the flair token for the named server, or nil. Mirrors
@@ -1422,18 +1381,19 @@ func GetServerFlair(server string) *string {
 }
 
 // SetServerFlair sets or clears the flair token for the named server (nil
-// clears). Mirrors SetServerColor (load-then-save).
+// clears).
 func SetServerFlair(server string, flair *string) error {
-	s := Load()
-	if flair == nil {
-		delete(s.ServerFlairs, server)
-	} else {
-		if s.ServerFlairs == nil {
-			s.ServerFlairs = make(map[string]string)
+	return Update(func(s *Settings) (bool, error) {
+		if flair == nil {
+			delete(s.ServerFlairs, server)
+		} else {
+			if s.ServerFlairs == nil {
+				s.ServerFlairs = make(map[string]string)
+			}
+			s.ServerFlairs[server] = *flair
 		}
-		s.ServerFlairs[server] = *flair
-	}
-	return Save(s)
+		return true, nil
+	})
 }
 
 // GetInstanceColor returns the instance accent color-value descriptor, or nil
@@ -1492,13 +1452,14 @@ func GetSSHHost() *string {
 // SetSSHHost sets or clears the stored SSH destination (nil clears). Mirrors
 // SetInstanceColor (load-then-save).
 func SetSSHHost(host *string) error {
-	s := Load()
-	if host == nil {
-		s.SSHHost = ""
-	} else {
-		s.SSHHost = *host
-	}
-	return Save(s)
+	return Update(func(s *Settings) (bool, error) {
+		if host == nil {
+			s.SSHHost = ""
+		} else {
+			s.SSHHost = *host
+		}
+		return true, nil
+	})
 }
 
 // GetInstanceName returns the stored instance display-name override, or nil
@@ -1514,13 +1475,14 @@ func GetInstanceName() *string {
 // SetInstanceName sets or clears the stored instance display-name override
 // (nil clears). Mirrors SetInstanceColor (load-then-save).
 func SetInstanceName(name *string) error {
-	s := Load()
-	if name == nil {
-		s.InstanceName = ""
-	} else {
-		s.InstanceName = *name
-	}
-	return Save(s)
+	return Update(func(s *Settings) (bool, error) {
+		if name == nil {
+			s.InstanceName = ""
+		} else {
+			s.InstanceName = *name
+		}
+		return true, nil
+	})
 }
 
 // GetBoardOrder returns the user-defined board display order (rank = index), or
@@ -1533,13 +1495,14 @@ func GetBoardOrder() []string {
 // order. A nil/empty slice clears the stored order. Mirrors SetServerColor —
 // every reorder writes the whole list, so staleness self-heals.
 func SetBoardOrder(names []string) error {
-	s := Load()
-	if len(names) == 0 {
-		s.BoardOrder = nil
-	} else {
-		s.BoardOrder = names
-	}
-	return Save(s)
+	return Update(func(s *Settings) (bool, error) {
+		if len(names) == 0 {
+			s.BoardOrder = nil
+		} else {
+			s.BoardOrder = names
+		}
+		return true, nil
+	})
 }
 
 // --- riff presets -----------------------------------------------------------

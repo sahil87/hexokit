@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"path/filepath"
-	"syscall"
 	"time"
 
 	"rk/internal/apphome"
@@ -15,11 +13,14 @@ import (
 
 type state struct {
 	Schema         int               `json:"schema"`
+	AttemptDay     string            `json:"attempt_day,omitempty"`
+	Attempted      []clientkind.Kind `json:"attempted,omitempty"`
+	Acknowledged   []clientkind.Kind `json:"acknowledged,omitempty"`
 	InstallID      string            `json:"install_id"`
 	SentDay        string            `json:"sent_day"`
 	SentClients    []clientkind.Kind `json:"sent_clients"`
 	SentCount      int               `json:"sent_count"`
-	RetiredVersion string            `json:"retired_version"`
+	RetiredVersion string            `json:"retired_version,omitempty"`
 }
 
 func readState(path string) (state, error) {
@@ -34,18 +35,40 @@ func readState(path string) (state, error) {
 	if err := json.Unmarshal(data, &stored); err != nil || !stored.valid() {
 		return state{}, nil
 	}
+	if stored.AttemptDay == "" && stored.SentDay != "" {
+		// Older files used the same day for the attempt budget and history.
+		stored.AttemptDay = stored.SentDay
+		stored.Acknowledged = stored.SentClients
+		if len(stored.SentClients) == 0 {
+			stored.SentDay = ""
+		}
+	}
 	return stored, nil
 }
 
+func (s state) retirementOnly() bool {
+	return s.Schema == 0 && s.RetiredVersion != "" && s.InstallID == "" &&
+		s.AttemptDay == "" && s.SentDay == "" && s.SentCount == 0 &&
+		len(s.Attempted) == 0 && len(s.Acknowledged) == 0 && len(s.SentClients) == 0
+}
+
 func (s state) valid() bool {
-	if s.Schema != schemaVersion || !installIDPattern.MatchString(s.InstallID) ||
+	if s.retirementOnly() {
+		return versionPattern.MatchString(s.RetiredVersion)
+	}
+	if s.Schema != schemaVersion || (s.InstallID == "" && s.RetiredVersion == "") ||
+		(s.InstallID != "" && !installIDPattern.MatchString(s.InstallID)) ||
 		s.SentCount < 0 || s.SentCount > maxDailyPings ||
-		len(s.SentClients) > maxClients || len(mergeKinds(nil, s.SentClients)) != len(s.SentClients) {
+		len(s.Attempted) > maxClients || len(mergeKinds(nil, s.Attempted)) != len(s.Attempted) ||
+		len(s.SentClients) > maxClients || len(mergeKinds(nil, s.SentClients)) != len(s.SentClients) ||
+		len(s.Acknowledged) > maxClients || len(mergeKinds(nil, s.Acknowledged)) != len(s.Acknowledged) {
 		return false
 	}
-	if s.SentDay != "" {
-		if _, err := time.Parse(time.DateOnly, s.SentDay); err != nil {
-			return false
+	for _, day := range []string{s.SentDay, s.AttemptDay} {
+		if day != "" {
+			if _, err := time.Parse(time.DateOnly, day); err != nil {
+				return false
+			}
 		}
 	}
 	return s.RetiredVersion == "" || versionPattern.MatchString(s.RetiredVersion)
@@ -56,44 +79,43 @@ func writeState(path string, s state) error {
 	if s.SentClients == nil {
 		s.SentClients = []clientkind.Kind{}
 	}
-	data, err := json.Marshal(s)
+	var value any = s
+	if s.InstallID == "" && s.RetiredVersion != "" {
+		value = struct {
+			RetiredVersion string `json:"retired_version"`
+		}{RetiredVersion: s.RetiredVersion}
+	}
+	data, err := json.Marshal(value)
 	if err != nil {
 		return err
 	}
 	return fsatomic.WriteFile(path, append(data, '\n'), 0600)
 }
 
-// withStateLock serializes state edits with a concurrent CLI opt-out. Lock
-// the containing directory so forgetting the ID leaves no telemetry sidecar.
-// The lock spans only filesystem work, never the collector request.
-func withStateLock(path string, edit func() error) error {
-	dir, err := os.Open(filepath.Dir(path))
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	if err := syscall.Flock(int(dir.Fd()), syscall.LOCK_EX); err != nil {
-		return err
-	}
-	return edit()
-}
-
-// Forget removes the local installation identity and acknowledged history.
-// The caller must first persist the opt-out.
+// Forget clears identity and history after the CLI saves an opt-out.
 func Forget() error {
 	path, err := apphome.TelemetryPath()
 	if err != nil {
 		return err
 	}
-	err = withStateLock(path, func() error { return removeState(path) })
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	return err
+	return forgetState(path, "")
 }
 
-func removeState(path string) error {
-	err := os.Remove(path)
+func forgetState(path, retiredVersion string) error {
+	stored, err := readState(path)
+	if err != nil {
+		return err
+	}
+	if retiredVersion == "" {
+		retiredVersion = stored.RetiredVersion
+	}
+	if retiredVersion != "" {
+		if stored.retirementOnly() && stored.RetiredVersion == retiredVersion {
+			return nil
+		}
+		return writeState(path, state{RetiredVersion: retiredVersion})
+	}
+	err = os.Remove(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

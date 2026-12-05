@@ -19,6 +19,7 @@ import (
 	"rk/internal/daemon"
 	"rk/internal/portpolicy"
 	"rk/internal/settings"
+	"rk/internal/telemetry"
 )
 
 // isolateSettings points settings persistence at a throwaway HOME so the tests
@@ -926,7 +927,8 @@ func TestTelemetrySettingsOffForgetsState(t *testing.T) {
 	if err := os.WriteFile(path, []byte("{}"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	router := newTestRouter(&mockSessionFetcher{}, &mockTmuxOps{})
+	router, server := NewTestRouterAndServer(slog.Default(), &mockSessionFetcher{}, &mockTmuxOps{}, "test")
+	server.SetTelemetrySender(telemetry.New(telemetry.Config{}))
 	for _, enabled := range []bool{false, true} {
 		req := httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(fmt.Sprintf(`{"telemetry.enabled":%t}`, enabled)))
 		response := httptest.NewRecorder()
@@ -937,5 +939,46 @@ func TestTelemetrySettingsOffForgetsState(t *testing.T) {
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
 			t.Fatalf("setting %t left telemetry state: %v", enabled, err)
 		}
+	}
+}
+
+func TestTelemetrySettingsWarnsWhenStateCannotBeRemoved(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can remove files from a read-only directory")
+	}
+	isolateSettings(t)
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	path, err := apphome.TelemetryPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0500); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(dir, 0700)
+
+	router, server := NewTestRouterAndServer(slog.Default(), &mockSessionFetcher{}, &mockTmuxOps{}, "test")
+	server.SetTelemetrySender(telemetry.New(telemetry.Config{}))
+	response := postJSON(t, router, "/api/settings", `{"telemetry.enabled":false}`)
+	var body map[string]string
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if response.Code != http.StatusOK || !strings.Contains(body["warning"], "could not remove") {
+		t.Fatalf("partial opt-out response = %d %s", response.Code, response.Body)
+	}
+	preference, err := settings.LoadTelemetryPreference()
+	if err != nil || preference {
+		t.Fatalf("opt-out was not durable: %+v, %v", preference, err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("expected the unreadable-to-delete state file to remain: %v", err)
 	}
 }

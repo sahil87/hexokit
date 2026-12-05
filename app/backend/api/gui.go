@@ -356,10 +356,12 @@ func (s *Server) handleGuiResize(w http.ResponseWriter, r *http.Request) {
 		}
 		target = gui.FormatGeometry(width, height)
 	}
-	cur := settings.Load()
-	was := cur.GUIGeometry
-	cur.GUIGeometry = target
-	if err := settings.Save(cur); err != nil {
+	var was string
+	if err := settings.Update(func(cur *settings.Settings) (bool, error) {
+		was = cur.GUIGeometry
+		cur.GUIGeometry = target
+		return true, nil
+	}); err != nil {
 		s.logger.Error("failed to save settings", "error", err)
 		writeError(w, http.StatusInternalServerError, "failed to save settings")
 		return

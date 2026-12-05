@@ -1,8 +1,12 @@
 package telemetry
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"rk/internal/apphome"
 	"rk/internal/clientkind"
@@ -29,6 +33,9 @@ func (cfg Config) releaseVersion() string {
 }
 
 func (cfg Config) offReason(enabled bool, now time.Time, retiredVersion string) string {
+	if retiredVersion != "" && retiredVersion == cfg.releaseVersion() {
+		return "the collector asked this version to stop"
+	}
 	if !enabled {
 		return "disabled in settings"
 	}
@@ -45,9 +52,6 @@ func (cfg Config) offReason(enabled bool, now time.Time, retiredVersion string) 
 	start := shown.Add(GracePeriod)
 	if now.Before(start) {
 		return "notice shown " + shown.UTC().Format(time.RFC3339) + "; sending starts " + start.UTC().Format(time.RFC3339)
-	}
-	if retiredVersion == cfg.releaseVersion() {
-		return "the collector asked this version to stop"
 	}
 	return ""
 }
@@ -71,7 +75,23 @@ func ReadStatus(cfg Config, now time.Time) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	reason := cfg.offReason(settings.Load().TelemetryEnabled, now, stored.RetiredVersion)
+	enabled, preferenceErr := settings.LoadTelemetryPreference()
+	reason := "settings could not be read"
+	if preferenceErr == nil {
+		reason = cfg.offReason(enabled, now, stored.RetiredVersion)
+		if _, err := os.Lstat(path); err == nil {
+			unwritable := unix.Access(filepath.Dir(path), unix.W_OK|unix.X_OK) != nil
+			cleanupNeeded := !enabled && !stored.retirementOnly()
+			switch {
+			case cleanupNeeded && unwritable:
+				reason = "disabled in settings and local telemetry state could not be removed"
+			case cleanupNeeded:
+				reason = "disabled in settings and local telemetry state is still on disk"
+			case reason == "" && unwritable:
+				reason = "local telemetry state is not writable"
+			}
+		}
+	}
 	clients := stored.SentClients
 	if clients == nil {
 		clients = []clientkind.Kind{}

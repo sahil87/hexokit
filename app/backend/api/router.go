@@ -268,6 +268,7 @@ type Server struct {
 	prStatus        *prstatus.Collector
 	updateChecker   *updatecheck.Checker
 	telemetry       stateClientRecorder
+	telemetryOptOut func() error
 	sseHub          *sseHub
 	sseOnce         sync.Once
 	// sseHubRef mirrors sseHub for goroutines that must NOT create the hub

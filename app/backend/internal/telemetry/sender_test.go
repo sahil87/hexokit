@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"syscall"
 	"testing"
 	"time"
 
@@ -208,6 +209,29 @@ func TestTelemetryDebounceAndCumulativeKinds(t *testing.T) {
 	}
 }
 
+func TestTelemetryRetryKeepsAttemptedKindsAfterRestart(t *testing.T) {
+	path := isolateTelemetry(t)
+	_, resume := pauseDelivery(t, http.StatusServiceUnavailable, testNow)
+	if got := mustReadState(t, path); got.SentCount != 1 || len(got.Acknowledged) != 0 ||
+		!reflect.DeepEqual(got.Attempted, []clientkind.Kind{chrome}) {
+		t.Fatalf("state during first request = %+v", got)
+	}
+	first := resume()
+
+	url, calls := testCollector(t, http.StatusNoContent)
+	s := senderAt(url)
+	next := testNow.Add(2 * debounce)
+	s.recorder.connect(next, safari)
+	s.sendAtTestTime(next)
+	want := []clientkind.Kind{chrome, safari}
+	if retry := takePing(t, calls); retry.InstallID != first.InstallID || !reflect.DeepEqual(retry.Clients, want) {
+		t.Fatalf("retry = %+v, want client kinds %v and install ID %q", retry, want, first.InstallID)
+	}
+	if got := mustReadState(t, path); got.SentCount != 2 || !reflect.DeepEqual(got.SentClients, want) {
+		t.Fatalf("state after successful retry = %+v", got)
+	}
+}
+
 func TestTelemetryResponses(t *testing.T) {
 	for _, tc := range []struct {
 		code         int
@@ -230,7 +254,7 @@ func TestTelemetryResponses(t *testing.T) {
 			s.sendAtTestTime(testNow)
 			first := takePing(t, calls)
 			got := mustReadState(t, path)
-			if got.SentCount != 1 || (len(got.SentClients) == 1) != tc.ack || (got.RetiredVersion == first.Version) != tc.retired {
+			if got.SentCount != 1 || (len(got.Acknowledged) == 1) != tc.ack || (len(got.SentClients) == 1) != (tc.code == http.StatusNoContent) || (got.RetiredVersion == first.Version) != tc.retired {
 				t.Fatalf("state after HTTP %d = %+v", tc.code, got)
 			}
 			s.sendAtTestTime(testNow.Add(2 * debounce))
@@ -371,48 +395,13 @@ func TestTelemetryCorruptStateAndOptOut(t *testing.T) {
 
 func TestTelemetryInFlightOptOut(t *testing.T) {
 	path := isolateTelemetry(t)
-	entered := make(chan struct{})
-	release := make(chan struct{})
-	defer close(release)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		close(entered)
-		select {
-		case <-release:
-			w.WriteHeader(http.StatusNoContent)
-		case <-r.Context().Done():
-		}
-	}))
-	t.Cleanup(server.Close)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	s := senderAt(server.URL)
-	s.recorder.connect(testNow, chrome)
-	s.step(ctx, testNow)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		s.step(ctx, testNow.Add(debounce))
-	}()
-	select {
-	case <-entered:
-	case <-ctx.Done():
-		t.Fatal("request never went in flight")
-	}
+	_, resume := pauseDelivery(t, http.StatusNoContent, testNow)
 	setEnabled(t, false)
 	if err := Forget(); err != nil {
 		t.Fatal(err)
 	}
 	setEnabled(t, true)
-	select {
-	case release <- struct{}{}:
-	case <-ctx.Done():
-		t.Fatal("failed to release collector response")
-	}
-	select {
-	case <-done:
-	case <-ctx.Done():
-		t.Fatal("sender did not finish")
-	}
+	resume()
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("stale response restored forgotten state: %v", err)
 	}
@@ -455,5 +444,450 @@ func TestTelemetryTimeoutNetworkErrorAndRedirect(t *testing.T) {
 				t.Fatalf("%s retry used a different ID: %+v", mode, retried)
 			}
 		})
+	}
+}
+
+func TestTelemetryUnreadableSettingsBlocksSending(t *testing.T) {
+	path := isolateTelemetry(t)
+	if err := os.Mkdir(filepath.Join(os.Getenv(settings.ConfigDirEnv), "config.yaml"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	url, calls := testCollector(t, http.StatusNoContent)
+	s := senderAt(url)
+	s.recorder.connect(testNow, chrome)
+	s.sendAtTestTime(testNow)
+	requireNoPing(t, calls)
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unreadable config left telemetry state: %v", err)
+	}
+}
+
+func TestTelemetryDiscardsClientKindsSeenWhileDisabled(t *testing.T) {
+	for _, mode := range []string{"registry", "manual"} {
+		t.Run(mode, func(t *testing.T) {
+			path := isolateTelemetry(t)
+			url, calls := testCollector(t, http.StatusNoContent)
+			s := senderAt(url)
+			set := func(enabled bool) {
+				if mode == "registry" {
+					setEnabled(t, enabled)
+					return
+				}
+				text := "telemetry.enabled: false\n"
+				if enabled {
+					text = "telemetry.enabled: true\n"
+				}
+				if err := os.WriteFile(filepath.Join(os.Getenv(settings.ConfigDirEnv), "config.yaml"), []byte(text), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			set(false)
+			s.recorder.connect(testNow, safari)
+			s.recorder.disconnect(testNow.Add(time.Second), safari)
+			set(true)
+			s.sendAtTestTime(testNow.Add(2 * debounce))
+			requireNoPing(t, calls)
+			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("disconnected opt-out client caused an ID to be minted: %v", err)
+			}
+
+			set(false)
+			then := testNow.Add(4 * debounce)
+			s.recorder.connect(then, safari)
+			s.recorder.connect(then, chrome)
+			s.recorder.disconnect(then.Add(time.Second), safari)
+			set(true)
+			s.sendAtTestTime(then.Add(2 * debounce))
+			if got := takePing(t, calls).Clients; !reflect.DeepEqual(got, []clientkind.Kind{chrome}) {
+				t.Fatalf("opt-in sent %v, want just the still-connected kind", got)
+			}
+		})
+	}
+}
+
+func makeStateDirReadOnly(t *testing.T, path string) func() {
+	t.Helper()
+	if os.Geteuid() == 0 {
+		t.Skip("root can write to a read-only directory")
+	}
+	dir := filepath.Dir(path)
+	if err := os.Chmod(dir, 0500); err != nil {
+		t.Fatal(err)
+	}
+	restore := func() {
+		t.Helper()
+		if err := os.Chmod(dir, 0700); err != nil {
+			t.Error(err)
+		}
+	}
+	t.Cleanup(restore)
+	return restore
+}
+
+func TestTelemetryObservedOptOutRetriesFailedDelete(t *testing.T) {
+	path := isolateTelemetry(t)
+	url, calls := testCollector(t, http.StatusNoContent)
+	s := senderAt(url)
+	s.recorder.connect(testNow, chrome)
+	s.sendAtTestTime(testNow)
+	old := takePing(t, calls)
+	restore := makeStateDirReadOnly(t, path)
+
+	setEnabled(t, false)
+	next := testNow.Add(2 * debounce)
+	s.step(context.Background(), next)
+	status, err := ReadStatus(s.cfg, next)
+	if err != nil || status.Enabled || status.Reason != "disabled in settings and local telemetry state could not be removed" {
+		t.Fatalf("status after failed cleanup = %+v, %v", status, err)
+	}
+
+	setEnabled(t, true)
+	s.sendAtTestTime(next.Add(debounce))
+	requireNoPing(t, calls)
+	if current := mustReadState(t, path); current.InstallID != old.InstallID {
+		t.Fatalf("failed cleanup left %+v, want original identity %q", current, old.InstallID)
+	}
+
+	restore()
+	s.sendAtTestTime(next.Add(3 * debounce))
+	if renewed := takePing(t, calls); renewed.InstallID == old.InstallID {
+		t.Fatalf("re-enabled sender reused %q", old.InstallID)
+	}
+}
+
+func TestTelemetryDoesNotSendWhenReservationCannotBeWritten(t *testing.T) {
+	path := isolateTelemetry(t)
+	url, calls := testCollector(t, http.StatusNoContent)
+	s := senderAt(url)
+	s.recorder.connect(testNow, chrome)
+	s.sendAtTestTime(testNow)
+	takePing(t, calls)
+	before := mustReadState(t, path)
+	makeStateDirReadOnly(t, path)
+
+	next := testNow.Add(2 * debounce)
+	s.recorder.connect(next, safari)
+	s.sendAtTestTime(next)
+	requireNoPing(t, calls)
+	if got := mustReadState(t, path); !reflect.DeepEqual(got, before) {
+		t.Fatalf("failed reservation changed state: %+v", got)
+	}
+}
+
+func TestTelemetryStatusPreservesLastConfirmedDay(t *testing.T) {
+	for _, code := range []int{http.StatusServiceUnavailable, http.StatusBadRequest, http.StatusGone} {
+		t.Run(http.StatusText(code), func(t *testing.T) {
+			path := isolateTelemetry(t)
+			url, calls := testCollector(t, http.StatusNoContent)
+			s := senderAt(url)
+			s.recorder.connect(testNow, chrome)
+			s.sendAtTestTime(testNow)
+			takePing(t, calls)
+			s.recorder.disconnect(testNow.Add(2*debounce), chrome)
+
+			url, calls = testCollector(t, code)
+			s.cfg.URL = url
+			tomorrow := testNow.Add(24 * time.Hour)
+			s.recorder.connect(tomorrow, safari)
+			s.sendAtTestTime(tomorrow)
+			takePing(t, calls)
+			status, err := ReadStatus(s.cfg, tomorrow)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if status.SentDay != "2026-12-06" || !reflect.DeepEqual(status.SentClients, []clientkind.Kind{chrome}) {
+				t.Fatalf("status replaced the last confirmed ping with a failed attempt: %+v", status)
+			}
+			if disk := mustReadState(t, path); disk.AttemptDay != "2026-12-07" || disk.SentCount != 1 {
+				t.Fatalf("failed attempt did not consume a slot for the new day: %+v", disk)
+			}
+		})
+	}
+}
+
+// pauseDelivery holds the collector response until the test resumes it.
+func pauseDelivery(t *testing.T, code int, start time.Time) (*Sender, func() payload) {
+	t.Helper()
+	entered := make(chan payload, 1)
+	resume := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body payload
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		entered <- body
+		select {
+		case <-resume:
+			w.WriteHeader(code)
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(server.Close)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	t.Cleanup(cancel)
+	s := senderAt(server.URL)
+	s.recorder.connect(start, chrome)
+	s.step(ctx, start)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.step(ctx, start.Add(debounce))
+	}()
+	var first payload
+	select {
+	case first = <-entered:
+	case <-ctx.Done():
+		t.Fatal("request never went in flight")
+	}
+	return s, func() payload {
+		t.Helper()
+		close(resume)
+		select {
+		case <-done:
+		case <-ctx.Done():
+			t.Fatal("sender did not finish processing the response")
+		}
+		return first
+	}
+}
+
+func TestTelemetryObservesHandEditedOptOutDuringAcknowledgement(t *testing.T) {
+	path := isolateTelemetry(t)
+	cfg := filepath.Join(os.Getenv(settings.ConfigDirEnv), "config.yaml")
+	s, resume := pauseDelivery(t, http.StatusNoContent, testNow)
+	if err := os.WriteFile(cfg, []byte("telemetry.enabled: false\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	first := resume()
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("observed opt-out during acknowledgement left an identity: %v", err)
+	}
+
+	// Re-enable before the next sender tick could observe the off setting.
+	if err := os.WriteFile(cfg, []byte("telemetry.enabled: true\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	url, calls := testCollector(t, http.StatusNoContent)
+	s.cfg.URL = url
+	s.sendAtTestTime(testNow.Add(2 * debounce))
+	if next := takePing(t, calls); next.InstallID == first.InstallID {
+		t.Fatalf("re-enabled sender reused %q", first.InstallID)
+	}
+}
+
+func TestTelemetryRetirementSurvivesSettingsContentionAndReadFailure(t *testing.T) {
+	for _, scenario := range []string{"write lock held", "unreadable settings"} {
+		t.Run(scenario, func(t *testing.T) {
+			path := isolateTelemetry(t)
+			cfg := filepath.Join(os.Getenv(settings.ConfigDirEnv), "config.yaml")
+			_, resume := pauseDelivery(t, http.StatusGone, testNow)
+			var release func()
+			if scenario == "write lock held" {
+				lock, err := os.OpenFile(cfg+".lock", os.O_CREATE|os.O_RDWR, 0600)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = lock.Close() })
+				if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+					t.Fatal(err)
+				}
+				release = func() { _ = lock.Close() }
+			} else {
+				if err := os.Mkdir(cfg, 0700); err != nil {
+					t.Fatal(err)
+				}
+				release = func() {
+					if err := os.Remove(cfg); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			first := resume()
+			if retired := mustReadState(t, path).RetiredVersion; retired != first.Version {
+				t.Fatalf("retirement after 410 = %q, want %q", retired, first.Version)
+			}
+			release()
+
+			url, calls := testCollector(t, http.StatusNoContent)
+			s := senderAt(url)
+			then := testNow.Add(2 * debounce)
+			s.recorder.connect(then, chrome)
+			s.sendAtTestTime(then)
+			requireNoPing(t, calls)
+			status, err := ReadStatus(s.cfg, then)
+			if err != nil || status.Enabled || status.Reason != "the collector asked this version to stop" {
+				t.Fatalf("retired status after restart = %+v, %v", status, err)
+			}
+			s.cfg.Version = "v2.14.1"
+			s.sendAtTestTime(then.Add(2 * debounce))
+			if next := takePing(t, calls); next.Version != "2.14.1" || next.InstallID != first.InstallID {
+				t.Fatalf("unexpected first ping on the new release: %+v", next)
+			}
+		})
+	}
+}
+
+func TestTelemetryRetirementSurvivesOptOut(t *testing.T) {
+	for _, mode := range []string{"observed", "immediate"} {
+		t.Run(mode, func(t *testing.T) {
+			path := isolateTelemetry(t)
+			url, calls := testCollector(t, http.StatusGone)
+			s := senderAt(url)
+			s.recorder.connect(testNow, chrome)
+			s.sendAtTestTime(testNow)
+			first := takePing(t, calls)
+			if retired := mustReadState(t, path).RetiredVersion; retired != first.Version {
+				t.Fatalf("retirement after 410 = %q, want %q", retired, first.Version)
+			}
+
+			setEnabled(t, false)
+			next := testNow.Add(2 * debounce)
+			if mode == "immediate" {
+				if err := s.OptOut(); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				s.step(context.Background(), next)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertKeys(t, data, []string{"retired_version"})
+			checkStatus := func() {
+				t.Helper()
+				status, err := ReadStatus(s.cfg, next)
+				if err != nil || status.Enabled || status.Reason != "the collector asked this version to stop" ||
+					status.InstallID != "" || status.SentDay != "" || len(status.SentClients) != 0 {
+					t.Fatalf("status after opt-out = %+v, %v", status, err)
+				}
+			}
+			checkStatus()
+			setEnabled(t, true)
+			s.sendAtTestTime(next)
+			requireNoPing(t, calls)
+			checkStatus()
+
+			restarted := senderAt(url)
+			restarted.recorder.connect(next, safari)
+			restarted.sendAtTestTime(next)
+			requireNoPing(t, calls)
+			if got := mustReadState(t, path); got.RetiredVersion != first.Version || got.InstallID != "" {
+				t.Fatalf("state after restart = %+v", got)
+			}
+		})
+	}
+}
+
+func TestTelemetryRetriesFailedRetirementOnNextTrigger(t *testing.T) {
+	path := isolateTelemetry(t)
+	s, resume := pauseDelivery(t, http.StatusGone, testNow)
+	restore := makeStateDirReadOnly(t, path)
+	first := resume()
+	if stored := mustReadState(t, path); stored.RetiredVersion != "" || stored.InstallID != first.InstallID {
+		t.Fatalf("failed retirement write left %+v", stored)
+	}
+
+	url, calls := testCollector(t, http.StatusNoContent)
+	s.cfg.URL = url
+	next := testNow.Add(2 * debounce)
+	s.recorder.connect(next, safari)
+	s.sendAtTestTime(next)
+	requireNoPing(t, calls)
+
+	restore()
+	s.step(context.Background(), next.Add(2*debounce))
+	if stored := mustReadState(t, path); stored.RetiredVersion != first.Version {
+		t.Fatalf("next trigger did not persist retirement: %+v", stored)
+	}
+	requireNoPing(t, calls)
+
+	restarted := senderAt(url)
+	restarted.recorder.connect(next, safari)
+	restarted.sendAtTestTime(next)
+	requireNoPing(t, calls)
+}
+
+func TestTelemetryKeepsNewDayWhenResponseCrossesMidnight(t *testing.T) {
+	path := isolateTelemetry(t)
+	before := time.Date(2026, 12, 6, 23, 58, 0, 0, time.UTC)
+	s, resume := pauseDelivery(t, http.StatusNoContent, before)
+	after := before.Add(3 * time.Minute)
+	s.recorder.connect(after, safari)
+	s.recorder.disconnect(after.Add(time.Second), safari)
+	first := resume()
+	if ack := mustReadState(t, path); ack.SentDay != "2026-12-06" || !reflect.DeepEqual(ack.SentClients, first.Clients) {
+		t.Fatalf("acknowledgement was recorded on the wrong day: %+v", ack)
+	}
+
+	want := []clientkind.Kind{chrome, safari}
+	// A scheduler snapshot from before midnight must leave the new day intact.
+	observation, err := s.recorder.snapshot(before)
+	if err != nil || observation.day != "2026-12-07" || !reflect.DeepEqual(observation.clients, want) {
+		t.Fatalf("new day's observations after acknowledgement = %+v, %v", observation, err)
+	}
+	url, calls := testCollector(t, http.StatusNoContent)
+	s.cfg.URL = url
+	s.sendAtTestTime(after.Add(debounce))
+	if next := takePing(t, calls); next.InstallID != first.InstallID || !reflect.DeepEqual(next.Clients, want) {
+		t.Fatalf("new day's ping = %+v, want clients %v and the same install ID", next, want)
+	}
+}
+
+func TestTelemetryReadFailurePreservesPreviouslyObservedKinds(t *testing.T) {
+	isolateTelemetry(t)
+	url, calls := testCollector(t, http.StatusNoContent)
+	s := senderAt(url)
+	s.recorder.connect(testNow, safari)
+	s.recorder.disconnect(testNow.Add(time.Second), safari)
+	cfg := filepath.Join(os.Getenv(settings.ConfigDirEnv), "config.yaml")
+	if err := os.Mkdir(cfg, 0700); err != nil {
+		t.Fatal(err)
+	}
+	next := testNow.Add(2 * debounce)
+	s.sendAtTestTime(next)
+	requireNoPing(t, calls)
+	s.recorder.connect(next.Add(debounce), chrome)
+	if err := os.Remove(cfg); err != nil {
+		t.Fatal(err)
+	}
+	s.sendAtTestTime(next.Add(2 * debounce))
+	if got := takePing(t, calls).Clients; !reflect.DeepEqual(got, []clientkind.Kind{safari, chrome}) {
+		t.Fatalf("after read recovery, clients = %+v; want eligible Safari and connected Chrome", got)
+	}
+}
+
+type noticeFunc func() (time.Time, bool)
+
+func (fn noticeFunc) ShownAt() (time.Time, bool) { return fn() }
+
+func TestTelemetryObservesOptOutAfterReservingBeforePost(t *testing.T) {
+	path := isolateTelemetry(t)
+	cfg := filepath.Join(os.Getenv(settings.ConfigDirEnv), "config.yaml")
+	url, calls := testCollector(t, http.StatusNoContent)
+	s := senderAt(url)
+	s.recorder.connect(testNow, chrome)
+	s.step(context.Background(), testNow)
+
+	// Change the setting inside the reservation's gate check, after its
+	// preference read and before the transport's final recheck.
+	originalGate := s.cfg.Gate
+	var checks int
+	s.cfg.Gate = noticeFunc(func() (time.Time, bool) {
+		checks++
+		if checks == 3 {
+			if err := os.WriteFile(cfg, []byte("telemetry.enabled: false\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return originalGate.ShownAt()
+	})
+	s.step(context.Background(), testNow.Add(debounce))
+	if checks != 3 {
+		t.Fatalf("saw %d gate checks, want 3 including the reservation", checks)
+	}
+	requireNoPing(t, calls)
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("observed pre-POST opt-out left an identity: %v", err)
 	}
 }

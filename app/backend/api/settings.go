@@ -26,6 +26,12 @@ type settingEntry struct {
 	Value       any      `json:"value"`
 }
 
+// SetTelemetrySender wires connection recording and live opt-out before serving.
+func (s *Server) SetTelemetrySender(sender *telemetry.Sender) {
+	s.SetTelemetryRecorder(sender.Recorder())
+	s.telemetryOptOut = sender.OptOut
+}
+
 // handleGetSettings returns the full settings registry plus current values,
 // in registry order.
 // GET /api/settings → {"settings": [{key, kind, default, description, category, ui, live, value}, ...]}
@@ -97,7 +103,8 @@ func normalizeSettingValue(value any) any {
 // openai_mcp.enabled or changes openai_mcp.tunnel_id, a successful save acts on
 // the rk-openai-mcp session (applyOpenAIMCPSettings: off ⇒ kill, a tunnel
 // change while on ⇒ restart, on ⇒ ensure; best-effort, the response stays
-// 200). Turning telemetry off also forgets the local telemetry state.
+// 200). Turning telemetry off removes the local ID. If that cleanup
+// fails, the response acknowledges the committed opt-out and includes a warning.
 func (s *Server) handlePostSettings(w http.ResponseWriter, r *http.Request) {
 	var patch map[string]json.RawMessage
 	if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
@@ -149,9 +156,11 @@ func (s *Server) handlePostSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if hasTelemetryEnabled && !current.TelemetryEnabled {
-		if err := telemetry.Forget(); err != nil {
+	response := map[string]string{"status": "ok"}
+	if hasTelemetryEnabled && !current.TelemetryEnabled && s.telemetryOptOut != nil {
+		if err := s.telemetryOptOut(); err != nil {
 			s.logger.Debug("telemetry: forget install state", "error", err)
+			response["warning"] = "Telemetry is disabled. HexoKit could not remove the previous install ID from disk."
 		}
 	}
 
@@ -202,7 +211,7 @@ func (s *Server) handlePostSettings(w http.ResponseWriter, r *http.Request) {
 		s.applyOpenAIMCPSettings(current, hasOpenAIMCPEnabled, openAIMCPTunnelChanged)
 	}
 
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	writeJSON(w, http.StatusOK, response)
 }
 
 // handleInitInstanceColor atomically sets a host color only when none exists.

@@ -135,3 +135,101 @@ func TestTelemetryCLIVerbsAndJSON(t *testing.T) {
 		t.Fatalf("CLI left or created telemetry state: %v", err)
 	}
 }
+
+func TestTelemetryCLIDisableKeepsRetirement(t *testing.T) {
+	path := isolateTelemetryCLI(t)
+	seedTelemetryCLI(t, path, "2.14.0")
+	if err := os.Chmod(path, 0644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := newTelemetryCmd()
+	cmd.SetOut(&bytes.Buffer{})
+	cmd.SetArgs([]string{"disable"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]string
+	if err := json.Unmarshal(data, &fields); err != nil || len(fields) != 1 || fields["retired_version"] != "2.14.0" {
+		t.Fatalf("state after disable = %s, %v", data, err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0600 {
+		t.Fatalf("retirement marker permissions = %v", info.Mode().Perm())
+	}
+	status := findChildCmd(newTelemetryCmd(), "status")
+	var out bytes.Buffer
+	status.SetOut(&out)
+	if err := runTelemetryStatus(status, telemetry.Config{Version: "v2.14.0"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if line, _, _ := strings.Cut(out.String(), "\n"); line != "off — the collector asked this version to stop" {
+		t.Fatalf("status after disable = %q", line)
+	}
+}
+
+func TestTelemetryCLIDisableReportsPartialOptOut(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can remove files from a read-only directory")
+	}
+	path := isolateTelemetryCLI(t)
+	seedTelemetryCLI(t, path, "")
+	dir := filepath.Dir(path)
+	if err := os.Chmod(dir, 0500); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(dir, 0700)
+
+	var out bytes.Buffer
+	err := setTelemetryEnabled(&out, false)
+	if err == nil || !strings.Contains(err.Error(), "disabled in settings") || out.Len() != 0 {
+		t.Fatalf("partial opt-out output = %q, %v", &out, err)
+	}
+	if current, err := settings.LoadTelemetryPreference(); err != nil || current {
+		t.Fatalf("opt-out was not durable: %+v, %v", current, err)
+	}
+}
+
+func TestTelemetryCLIStatusReportsUnreadableSettings(t *testing.T) {
+	isolateTelemetryCLI(t)
+	if err := os.Mkdir(filepath.Join(os.Getenv(settings.ConfigDirEnv), "config.yaml"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, format := range []string{"text", "json"} {
+		t.Run(format, func(t *testing.T) {
+			cmd := newTelemetryCmd()
+			var out bytes.Buffer
+			cmd.SetOut(&out)
+			args := []string{"status"}
+			if format == "json" {
+				args = append(args, "--json")
+			}
+			cmd.SetArgs(args)
+			if err := cmd.Execute(); err != nil {
+				t.Fatal(err)
+			}
+			if format == "text" {
+				if line, _, _ := strings.Cut(out.String(), "\n"); line != "off — settings could not be read" {
+					t.Fatalf("status reported %q", line)
+				}
+				return
+			}
+			var report struct {
+				OK     bool             `json:"ok"`
+				Result telemetry.Status `json:"result"`
+			}
+			if err := json.Unmarshal(out.Bytes(), &report); err != nil {
+				t.Fatal(err)
+			}
+			if !report.OK || report.Result.Enabled || report.Result.Reason != "settings could not be read" {
+				t.Fatalf("unexpected status envelope: %+v", report)
+			}
+		})
+	}
+}

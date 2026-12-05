@@ -64,6 +64,6 @@ Open **Settings → General → Anonymous usage telemetry** and switch it off, o
 rk telemetry disable
 ```
 
-For a manual configuration change, set `telemetry.enabled: false` in `~/.config/hexokit/config.yaml`. Turning telemetry off stops sending and deletes the local installation ID. If you re-enable telemetry, HexoKit creates a new ID when it next has a ping to send.
+For a manual configuration change, set `telemetry.enabled: false` in `~/.config/hexokit/config.yaml`. Turning telemetry off stops sending and deletes the local installation ID and send history. If the collector asked a version to stop sending, HexoKit keeps only the retired version in local telemetry state. If you re-enable telemetry, HexoKit creates a new ID when it next has a ping to send.
 
 Run `rk telemetry status` to see the effective state, the reason if sending is off, and any local send history. Add `--json` for machine-readable output.
