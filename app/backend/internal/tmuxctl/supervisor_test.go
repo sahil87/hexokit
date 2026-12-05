@@ -2,6 +2,7 @@ package tmuxctl
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -17,6 +18,66 @@ import (
 	"rk/internal/testutil"
 	"rk/internal/tmux"
 )
+
+// Discovery tracks socket paths through attachment failure, removal, and rebirth.
+func TestSupervisorSocketInventoryWithoutControlMode(t *testing.T) {
+	dir := newSocketDir(t)
+	makeSocket(t, dir, "managed")
+	makeSocket(t, dir, "rk-test-excluded")
+	sup := NewSupervisor(nil)
+	sup.watchDirOverride = dir
+	sup.open = func(context.Context, string, EventSink) (*Client, error) {
+		return nil, errors.New("PTY unavailable")
+	}
+	if err := sup.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = sup.Stop(ctx)
+	})
+
+	sockets, changed := sup.SocketInventory()
+	firstID := sockets["managed"]
+	if len(sockets) != 1 || firstID == 0 || len(sup.Sockets()) != 0 {
+		t.Fatalf("inventory = %v, covered = %v", sockets, sup.Sockets())
+	}
+	if err := os.Remove(filepath.Join(dir, "managed")); err != nil {
+		t.Fatal(err)
+	}
+	sockets, _ = sup.SocketInventory()
+	if len(sockets) != 0 {
+		t.Fatalf("removed socket still listed: %v", sockets)
+	}
+	select {
+	case <-changed:
+	default:
+		t.Fatal("removal did not signal the old snapshot")
+	}
+	makeSocket(t, dir, "managed")
+	testutil.MustWaitUntil(t, 2*time.Second, func() bool {
+		sockets, _ := sup.SocketInventory()
+		return sockets["managed"] > firstID
+	}, "replacement did not receive a new socket ID")
+}
+
+// The safety-net reader discovers sockets even if fsnotify setup failed.
+func TestSupervisorSocketInventoryWithoutWatch(t *testing.T) {
+	dir := newSocketDir(t)
+	sup := NewSupervisor(nil)
+	sup.watchDir = dir
+	initial, changed := sup.SocketInventory()
+	if len(initial) != 0 || changed != nil {
+		t.Fatalf("empty inventory = %v, changed = %v", initial, changed)
+	}
+	makeSocket(t, dir, "managed")
+	makeSocket(t, dir, "rk-test-excluded")
+	sockets, changed := sup.SocketInventory()
+	if len(sockets) != 1 || sockets["managed"] == 0 || changed != nil {
+		t.Fatalf("inventory without a watcher = %v, changed = %v", sockets, changed)
+	}
+}
 
 // testOpenFn returns a fakeable openFn that records every socket name it
 // receives and returns a Client backed by a stub dial that immediately serves
@@ -212,13 +273,13 @@ func TestSupervisor_SkipsGoTestSockets(t *testing.T) {
 
 	cases := map[string]bool{
 		// Skipped (unified rk-test-* umbrella, all roles including e2e)
-		"rk-test-unit-12345-67890":          false,
-		"rk-test-relay-12345-67890":         false,
-		"rk-test-tmuxctl-12345-67890":       false,
-		"rk-test-daemon-12345-67890":        false,
-		"rk-test-e2e":                       false,
-		"rk-test-e2e-coupling-12345-67890":  false,
-		"rk-test-e2e-multi-12345-67890":     false,
+		"rk-test-unit-12345-67890":         false,
+		"rk-test-relay-12345-67890":        false,
+		"rk-test-tmuxctl-12345-67890":      false,
+		"rk-test-daemon-12345-67890":       false,
+		"rk-test-e2e":                      false,
+		"rk-test-e2e-coupling-12345-67890": false,
+		"rk-test-e2e-multi-12345-67890":    false,
 		// Opened (non-test servers)
 		"default":   true,
 		"Some":      true,
@@ -604,8 +665,8 @@ func TestIsUnixSocket(t *testing.T) {
 		filepath.Join(dir, "missing"): false,
 	}
 	for path, want := range cases {
-		if got := isUnixSocket(path); got != want {
-			t.Errorf("isUnixSocket(%q) = %v, want %v", path, got, want)
+		if _, got := socketFileInfo(path); got != want {
+			t.Errorf("socketFileInfo(%q) = %v, want %v", path, got, want)
 		}
 	}
 }

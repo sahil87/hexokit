@@ -235,6 +235,7 @@ func TestStateWS_GoneFrameOnReap(t *testing.T) {
 	hub.safetyInterval = 50 * time.Millisecond
 
 	sc := newTestStateConn(hub, "conn-1", 16)
+	startTestPoll(t, hub)
 	hub.stateSubscribe(sc, clientMsg{Op: opSubscribe, Kind: kindServer, Key: "dead", Req: 1})
 	t.Cleanup(func() { hub.dropStateConn(sc) })
 
@@ -440,6 +441,7 @@ func TestStateWS_MetricsSubscriptionReceivesBroadcast(t *testing.T) {
 	hub.safetyInterval = 50 * time.Millisecond
 
 	sc := newTestStateConn(hub, "conn-1", 32)
+	startTestPoll(t, hub)
 	hub.stateSubscribe(sc, clientMsg{Op: opSubscribe, Kind: kindMetrics, Req: 1})
 	t.Cleanup(func() { hub.dropStateConn(sc) })
 
@@ -465,7 +467,9 @@ func TestStateWS_EndToEndHelloSubscribe(t *testing.T) {
 	sf := &slowSessionFetcher{result: []sessions.ProjectSession{
 		{Name: "s1", Windows: []tmux.WindowInfo{{Index: 0, Name: "w0"}}},
 	}}
-	router := newTestRouter(sf, &mockTmuxOps{})
+	router, server := NewTestRouterAndServer(slog.Default(), sf, &mockTmuxOps{}, "test-host")
+	server.initSSEHub()
+	startTestPoll(t, server.sseHub)
 	srv := httptest.NewServer(router)
 	defer srv.Close()
 
@@ -572,9 +576,9 @@ func TestStateWS_ConcurrentGlobalBroadcast(t *testing.T) {
 // The test models the poll loop's exact critical section (update previousJSON +
 // fan out a `sessions` frame to h.clients[key], under h.mu — sse.go poll loop)
 // with a monotonically increasing tick value, racing it against stateSubscribe
-// over many iterations. It disables the real poll goroutine (h.polling=true so
-// addClient does not spawn it) so the writer goroutine is the sole previousJSON
-// mutator, keeping the tick sequence monotonic. For each iteration it scans the
+// over many iterations. The test leaves the hub's poll loop stopped so the
+// writer goroutine is the sole previousJSON mutator, keeping the tick sequence
+// monotonic. For each iteration it scans the
 // channel and asserts the ack's snapshot tick is not older than any sessions
 // frame that precedes the ack.
 func TestStateWS_SubscribeAckNotStaleUnderPollInterleave(t *testing.T) {
@@ -597,13 +601,7 @@ func TestStateWS_SubscribeAckNotStaleUnderPollInterleave(t *testing.T) {
 	const iterations = 400
 	for iter := 0; iter < iterations; iter++ {
 		hub := newSSEHub(&slowSessionFetcher{}, nil, nil, nil)
-		// Prevent the real poll goroutine from starting inside addClient, so the
-		// writer goroutine below is the ONLY mutator of previousJSON["srv"] and its
-		// tick sequence stays monotonic.
-		hub.mu.Lock()
-		hub.polling = true
 		hub.previousJSON["srv"] = tickJSON(0)
-		hub.mu.Unlock()
 
 		sc := newTestStateConn(hub, "conn-1", 4096)
 

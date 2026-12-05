@@ -67,6 +67,7 @@ func TestSSE_PendingEventDrivenDispatchSurvivesResultsOnlyTick(t *testing.T) {
 	hub.safetyInterval = 10 * time.Second
 
 	client := &sseClient{ch: make(chan hubEvent, 64), server: "kits"}
+	startTestPoll(t, hub)
 	hub.addClient(client)
 	t.Cleanup(func() { hub.removeClient(client) })
 
@@ -153,6 +154,7 @@ func TestSSE_RacePollVsHandlerCacheAccess(t *testing.T) {
 	hub.captureFn = func(tmux.WindowInfo, string) (string, bool) { return "preview", true }
 
 	client := &sseClient{ch: make(chan hubEvent, 512), server: "kits", connID: "c1", expanded: map[string]bool{"s1": true}}
+	startTestPoll(t, hub)
 	hub.addClient(client)
 	t.Cleanup(func() { hub.removeClient(client) })
 
@@ -229,6 +231,7 @@ func TestSSE_RaceSetWindowChangeSubscriberVsPollLoop(t *testing.T) {
 	hub.safetyInterval = 20 * time.Millisecond
 
 	client := &sseClient{ch: make(chan hubEvent, 256), server: "kits"}
+	startTestPoll(t, hub)
 	hub.addClient(client)
 	t.Cleanup(func() { hub.removeClient(client) })
 
@@ -339,10 +342,11 @@ func TestSSE_StalePendingFlagPrunedWhenServerLeavesPollSet(t *testing.T) {
 	hub.subscriber = sub
 	hub.safetyInterval = 10 * time.Second
 
-	// Two servers: "other" keeps the poll goroutine alive after "kits" loses
-	// its last client (an empty client set exits the loop entirely).
+	// Keep "other" subscribed to detect unintended polling of a surviving
+	// server after "kits" loses its last client.
 	kitsClient := &sseClient{ch: make(chan hubEvent, 64), server: "kits"}
 	otherClient := &sseClient{ch: make(chan hubEvent, 64), server: "other"}
+	startTestPoll(t, hub)
 	hub.addClient(kitsClient)
 	hub.addClient(otherClient)
 	t.Cleanup(func() { hub.removeClient(otherClient) })

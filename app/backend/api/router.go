@@ -274,11 +274,7 @@ type Server struct {
 	announcementsMu sync.Mutex
 	sseHub          *sseHub
 	sseOnce         sync.Once
-	// sseHubRef mirrors sseHub for goroutines that must NOT create the hub
-	// just to read it — the PR change detector's wake path. Written inside
-	// sseOnce.Do (so the store happens-before any load that observes it), nil
-	// until the first client-driven init; a nil load means no SSE client has
-	// ever connected, so there is nobody to wake.
+	// sseHubRef publishes the initialized hub to the PR change detector.
 	sseHubRef atomic.Pointer[sseHub]
 	// attachReloaded guards the pre-attach managed-conf reload: at most one
 	// attempt per tmux server (keys are server names) per daemon lifetime.
@@ -419,7 +415,7 @@ func (s *Server) now() time.Time {
 	return time.Now()
 }
 
-// initSSEHub lazily creates the SSE hub on first use.
+// initSSEHub initializes the hub before publishing it to background callers.
 func (s *Server) initSSEHub() {
 	s.sseOnce.Do(func() {
 		// A nil *prstatus.Collector must be passed as a nil interface so the
@@ -436,11 +432,8 @@ func (s *Server) initSSEHub() {
 	})
 }
 
-// wakeAllSSE wakes every server the SSE hub is polling, so a
-// detector-triggered PR refresh reaches clients immediately instead of waiting
-// out the safety tick. Nil-guarded through sseHubRef: a daemon whose hub was
-// never created has nobody to wake, and this path must not create the hub just
-// to wake it.
+// wakeAllSSE schedules observation of a detector-triggered PR refresh on
+// every polled server, including servers without clients.
 func (s *Server) wakeAllSSE() {
 	h := s.sseHubRef.Load()
 	if h == nil {
@@ -1003,6 +996,8 @@ func NewRouterAndServer(ctx context.Context, logger *slog.Logger, cfg config.Con
 		prstatus.DefaultBranchRefresher.RefreshURLs(ctx, urls)
 		s.wakeAllSSE()
 	})
+	s.initSSEHub()
+	go s.sseHub.poll(ctx)
 	det.Start(ctx)
 	return s.buildRouter(), s
 }

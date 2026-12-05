@@ -200,15 +200,17 @@ func (h *hubSink) refreshSidGroups() {
 	h.tracker.ReplaceSidGroups(m)
 }
 
-// SetWindowChangeSubscriber wires a WindowChangeSubscriber into the lazy-
-// initialised SSE hub. Called from `rk serve` after the Supervisor is up.
-// Safe to call before any SSE client connects — initSSEHub is invoked here
-// to materialise the hub — and safe to call WHILE clients are connected:
-// the write goes through setSubscriber (under h.mu), so it never races a
-// running poll loop's per-wait subscriber snapshot.
+// SetWindowChangeSubscriber wires the supervisor into the hub's poll waits.
 func (s *Server) SetWindowChangeSubscriber(sub WindowChangeSubscriber) {
 	s.initSSEHub()
 	s.sseHub.setSubscriber(sub)
+}
+
+// WatchManagedSockets enables the hub's background membership from the
+// supervisor's socket inventory for the lifetime of ctx.
+func (s *Server) WatchManagedSockets(ctx context.Context, supervisor *tmuxctl.Supervisor) {
+	s.initSSEHub()
+	go s.sseHub.watchManagedSockets(ctx, supervisor, s.tmux.IsManagedServer, safetyPollInterval)
 }
 
 // SetActiveWindowProvider injects the Tier-1 active-window provider (the

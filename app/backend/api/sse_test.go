@@ -84,7 +84,8 @@ func TestSSEHubReapsDeadServer(t *testing.T) {
 	hub.safetyInterval = 50 * time.Millisecond
 
 	client := &sseClient{ch: make(chan hubEvent, 8), server: "dead"}
-	hub.addClient(client) // starts the poll goroutine
+	startTestPoll(t, hub)
+	hub.addClient(client)
 
 	// The poll loop's first tick fetches "dead", gets an IsServerGone error,
 	// reaps it, and emits server-gone to the registered client.
@@ -101,26 +102,8 @@ func TestSSEHubReapsDeadServer(t *testing.T) {
 		}
 	}
 
-	// After reaping its last client, the server must be gone from h.clients
-	// and the poll goroutine must stop (it observes zero clients).
-	stoppedPolling := false
-	for i := 0; i < 40; i++ {
-		hub.mu.RLock()
-		_, present := hub.clients["dead"]
-		polling := hub.polling
-		hub.mu.RUnlock()
-		if !present && !polling {
-			stoppedPolling = true
-			break
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	if !stoppedPolling {
-		hub.mu.RLock()
-		_, present := hub.clients["dead"]
-		polling := hub.polling
-		hub.mu.RUnlock()
-		t.Fatalf("server not reaped / poll not stopped: present=%v polling=%v", present, polling)
+	if hub.pollSet()["dead"] {
+		t.Fatal("dead server remains in the poll set")
 	}
 
 	// All per-server maps must be cleared for the reaped server.
@@ -155,6 +138,7 @@ func TestSSEHubMetricsOnlyClientNotReaped(t *testing.T) {
 	hub := newSSEHub(sf, mc, nil, nil)
 	hub.safetyInterval = 50 * time.Millisecond // cycle the poll loop quickly
 
+	startTestPoll(t, hub)
 	client := hub.addTestClient(make(chan hubEvent, 16), metricsOnlyServer) // starts the poll goroutine
 
 	// The client must receive an `event: metrics` and must NOT receive a
@@ -196,6 +180,7 @@ func TestSSEHubServicesBroadcast(t *testing.T) {
 	hub := newSSEHub(sf, nil, svc, nil)
 	hub.safetyInterval = 50 * time.Millisecond // cycle the poll loop quickly
 
+	startTestPoll(t, hub)
 	client := hub.addTestClient(make(chan hubEvent, 16), metricsOnlyServer) // starts the poll goroutine
 
 	gotServices := false
@@ -253,6 +238,7 @@ func TestSSEHubCodeServerBroadcast(t *testing.T) {
 		}
 		port := ln.Addr().(*net.TCPAddr).Port
 		hub := newHub(port)
+		startTestPoll(t, hub)
 		client := hub.addTestClient(make(chan hubEvent, 16), metricsOnlyServer)
 
 		// The payload carries reachability only — the port is server-private
@@ -275,6 +261,7 @@ func TestSSEHubCodeServerBroadcast(t *testing.T) {
 		defer ln.Close()
 		port := ln.Addr().(*net.TCPAddr).Port
 		hub := newHub(port)
+		startTestPoll(t, hub)
 		first := hub.addTestClient(make(chan hubEvent, 16), metricsOnlyServer)
 		waitFor(t, first.ch, `{"reachable":true}`)
 
@@ -287,6 +274,7 @@ func TestSSEHubCodeServerBroadcast(t *testing.T) {
 
 	t.Run("unconfigured port broadcasts nothing", func(t *testing.T) {
 		hub := newHub(0)
+		startTestPoll(t, hub)
 		client := hub.addTestClient(make(chan hubEvent, 16), metricsOnlyServer)
 		select {
 		case ev := <-client.ch:
@@ -309,6 +297,7 @@ func TestSSEHubDeduplication(t *testing.T) {
 	hub := newSSEHub(sf, nil, nil, nil)
 	client := &sseClient{ch: make(chan hubEvent, 16), server: "default"}
 
+	startTestPoll(t, hub)
 	hub.addClient(client)
 	defer hub.removeClient(client)
 
@@ -342,37 +331,35 @@ drainLoop:
 	}
 }
 
-func TestSSEHubStopsPollingWhenNoClients(t *testing.T) {
-	sf := &slowSessionFetcher{
-		result: []sessions.ProjectSession{},
-	}
-
-	hub := newSSEHub(sf, nil, nil, nil)
+// A client-only server is observed while subscribed and dropped on disconnect.
+func TestSSEHubClientOnlyServerLeavesPollSet(t *testing.T) {
+	fetcher := &countingSessionFetcher{}
+	hub := newSSEHub(fetcher, nil, nil, nil)
+	startTestPoll(t, hub)
 	client := &sseClient{ch: make(chan hubEvent, 8), server: "default"}
-
 	hub.addClient(client)
-
-	// Wait a bit for polling to start
-	time.Sleep(100 * time.Millisecond)
-
-	hub.mu.RLock()
-	isPolling := hub.polling
-	hub.mu.RUnlock()
-	if !isPolling {
-		t.Error("hub should be polling with a client connected")
-	}
+	waitForEvent(t, client.ch, "event: sessions", "", time.Second)
 
 	hub.removeClient(client)
-
-	// Wait for poll loop to detect no clients
-	time.Sleep(legacyPollInterval + 500*time.Millisecond)
-
-	hub.mu.RLock()
-	isPolling = hub.polling
-	hub.mu.RUnlock()
-	if isPolling {
-		t.Error("hub should stop polling when no clients")
+	if hub.pollSet()["default"] {
+		t.Fatal("client-only server remains in the poll set")
 	}
+}
+
+// startTestPoll gives poll tests the same explicit startup and cancellation
+// contract as the daemon while leaving direct publication tests synchronous.
+func startTestPoll(t *testing.T, hub *sseHub) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		hub.poll(ctx)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
 }
 
 // countingSessionFetcher returns incrementing data so each poll produces a new event.
@@ -393,38 +380,27 @@ func (f *countingSessionFetcher) FetchSessions(ctx context.Context, server strin
 func TestSSEHubDropLogging(t *testing.T) {
 	sf := &countingSessionFetcher{}
 	hub := newSSEHub(sf, nil, nil, nil)
+	hub.safetyInterval = 50 * time.Millisecond
+	startTestPoll(t, hub)
 
 	// Use a buffer of 1 so it fills immediately
 	client := &sseClient{ch: make(chan hubEvent, 1), server: "default"}
 	hub.addClient(client)
 	defer hub.removeClient(client)
 
-	// Wait for at least two poll cycles to fill the tiny buffer and trigger drops
-	time.Sleep(legacyPollInterval*3 + 500*time.Millisecond)
-
-	hub.mu.RLock()
-	dropped := client.dropped
-	hub.mu.RUnlock()
-
-	if !dropped {
-		t.Error("expected client.dropped to be true after buffer overflow")
+	isDropped := func() bool {
+		hub.mu.RLock()
+		defer hub.mu.RUnlock()
+		return client.dropped
 	}
+	waitForCond(t, "client marked dropped after buffer overflow", 2*time.Second, isDropped)
 
 	// Drain the channel to simulate recovery
 	for len(client.ch) > 0 {
 		<-client.ch
 	}
 
-	// Wait for another poll cycle — successful send should reset dropped
-	time.Sleep(legacyPollInterval + 500*time.Millisecond)
-
-	hub.mu.RLock()
-	dropped = client.dropped
-	hub.mu.RUnlock()
-
-	if dropped {
-		t.Error("expected client.dropped to be reset to false after successful send")
-	}
+	waitForCond(t, "client reset after successful send", 2*time.Second, func() bool { return !isDropped() })
 }
 
 // perServerSessionFetcher returns different data per server so we can verify isolation.
@@ -448,6 +424,7 @@ func TestSSEHubMultiServerIsolation(t *testing.T) {
 	}
 
 	hub := newSSEHub(sf, nil, nil, nil)
+	startTestPoll(t, hub)
 	rkClient := hub.addTestClient(make(chan hubEvent, 16), "runkit")
 	dfClient := hub.addTestClient(make(chan hubEvent, 16), "default")
 
@@ -952,6 +929,7 @@ func TestSSEHubConcurrentAddRemove(t *testing.T) {
 
 	// Seed one client to start polling
 	seed := &sseClient{ch: make(chan hubEvent, 32), server: "default"}
+	startTestPoll(t, hub)
 	hub.addClient(seed)
 
 	var wg sync.WaitGroup
@@ -984,22 +962,18 @@ func TestSSEHubConcurrentAddRemove(t *testing.T) {
 	wg.Wait()
 	hub.removeClient(seed)
 
-	// Wait for polling to stop
-	time.Sleep(legacyPollInterval + 500*time.Millisecond)
-
 	hub.mu.RLock()
 	totalClients := 0
 	for _, cs := range hub.clients {
 		totalClients += len(cs)
 	}
-	isPolling := hub.polling
 	hub.mu.RUnlock()
 
 	if totalClients != 0 {
 		t.Errorf("expected 0 clients after all removed, got %d", totalClients)
 	}
-	if isPolling {
-		t.Error("hub should have stopped polling after all clients removed")
+	if len(hub.clients) != 0 {
+		t.Errorf("server keys remain after removing all clients: %v", hub.clients)
 	}
 }
 
@@ -1094,6 +1068,7 @@ func TestSSE_HubBootstrapReadsOrderOnFirstPoll(t *testing.T) {
 	hub.orderFetcher = stub
 
 	c := &sseClient{ch: make(chan hubEvent, 32), server: "default"}
+	startTestPoll(t, hub)
 	hub.addClient(c)
 	defer hub.removeClient(c)
 
@@ -1302,6 +1277,7 @@ func TestSSEHubSlowServerDoesNotDelayOthers(t *testing.T) {
 	hub := newSSEHub(sf, nil, nil, nil)
 	hub.safetyInterval = 50 * time.Millisecond
 
+	startTestPoll(t, hub)
 	slowClient := hub.addTestClient(make(chan hubEvent, 16), "slow")
 	fastClient := hub.addTestClient(make(chan hubEvent, 16), "fast")
 	defer hub.removeClient(slowClient)
@@ -1339,6 +1315,7 @@ func TestSSEHubSlowServerDoesNotDelayMetrics(t *testing.T) {
 	hub := newSSEHub(sf, mc, nil, nil)
 	hub.safetyInterval = 50 * time.Millisecond
 
+	startTestPoll(t, hub)
 	client := hub.addTestClient(make(chan hubEvent, 16), "slow")
 	defer hub.removeClient(client)
 
@@ -1372,6 +1349,7 @@ func TestSSEHubSingleFlightPerServerAcrossTicks(t *testing.T) {
 	hub := newSSEHub(sf, nil, nil, nil)
 	hub.safetyInterval = 20 * time.Millisecond
 
+	startTestPoll(t, hub)
 	slowClient := hub.addTestClient(make(chan hubEvent, 16), "slow")
 	fastClient := hub.addTestClient(make(chan hubEvent, 16), "fast")
 	defer hub.removeClient(slowClient)
@@ -1422,6 +1400,7 @@ func TestSSEHubRetainScopingUnderFanOut(t *testing.T) {
 	hub := newSSEHub(sf, nil, nil, nil)
 	hub.safetyInterval = 50 * time.Millisecond
 
+	startTestPoll(t, hub)
 	blockedClient := hub.addTestClient(make(chan hubEvent, 16), "blocked")
 	deadClient := hub.addTestClient(make(chan hubEvent, 16), "dead")
 	defer hub.removeClient(blockedClient)
@@ -1481,6 +1460,7 @@ func TestSSEHubGlobalsNotRebroadcastWhenUnchanged(t *testing.T) {
 	hub.codeServerPort = ln.Addr().(*net.TCPAddr).Port
 	hub.safetyInterval = 50 * time.Millisecond // ~8 dispatch ticks over the window below
 
+	startTestPoll(t, hub)
 	client := hub.addTestClient(make(chan hubEvent, 64), metricsOnlyServer)
 	defer hub.removeClient(client)
 
@@ -1536,6 +1516,7 @@ func TestSSEHubGlobalsEmitOnChange(t *testing.T) {
 	hub.codeServerPort = port
 	hub.safetyInterval = 50 * time.Millisecond
 
+	startTestPoll(t, hub)
 	client := hub.addTestClient(make(chan hubEvent, 64), metricsOnlyServer)
 	defer hub.removeClient(client)
 
@@ -1582,6 +1563,7 @@ func TestSSEHubGlobalsSkipFoldOnlyTicks(t *testing.T) {
 	hub.codeServerPort = port
 	hub.safetyInterval = 10 * time.Second // ticks are bump/wake-driven only
 
+	startTestPoll(t, hub)
 	client := hub.addTestClient(make(chan hubEvent, 64), "kits")
 	t.Cleanup(func() { hub.removeClient(client) })
 
@@ -1664,6 +1646,7 @@ func TestSSEHubSessionsDedupIgnoresActiveActivityTimestamp(t *testing.T) {
 		hub := newSSEHub(&scriptedSessionFetcher{results: script}, nil, nil, nil)
 		hub.subscriber = sub
 		hub.safetyInterval = 10 * time.Second
+		startTestPoll(t, hub)
 		client := hub.addTestClient(make(chan hubEvent, 64), "kits")
 		t.Cleanup(func() { hub.removeClient(client) })
 		return hub, sub, client

@@ -102,6 +102,7 @@ func TestSSE_EventDrivenWakesOnSubscriberBump(t *testing.T) {
 	// would clearly fail if it had to wait for the timer.
 
 	client := &sseClient{ch: make(chan hubEvent, 8), server: "kits"}
+	startTestPoll(t, hub)
 	hub.addClient(client)
 	t.Cleanup(func() { hub.removeClient(client) })
 
@@ -178,6 +179,7 @@ func TestSSE_SafetyTickerFiresWithoutSubscriber(t *testing.T) {
 	hub.safetyInterval = 50 * time.Millisecond
 
 	client := &sseClient{ch: make(chan hubEvent, 16), server: "kits"}
+	startTestPoll(t, hub)
 	hub.addClient(client)
 	t.Cleanup(func() { hub.removeClient(client) })
 
@@ -242,6 +244,7 @@ func TestSSE_PTYUnavailableDoesNotBusyLoop(t *testing.T) {
 	hub.safetyInterval = 200 * time.Millisecond
 
 	client := &sseClient{ch: make(chan hubEvent, 32), server: "kits"}
+	startTestPoll(t, hub)
 	hub.addClient(client)
 	t.Cleanup(func() { hub.removeClient(client) })
 
@@ -282,6 +285,7 @@ func TestSSE_WaitForNextDoesNotLeakGoroutines(t *testing.T) {
 	hub.safetyInterval = 5 * time.Second // safety timer never wins.
 
 	client := &sseClient{ch: make(chan hubEvent, 64), server: "kits"}
+	startTestPoll(t, hub)
 	hub.addClient(client)
 	t.Cleanup(func() {
 		hub.removeClient(client)
@@ -436,6 +440,7 @@ func TestSSE_WakeTriggersRebuildBeforeSafetyInterval(t *testing.T) {
 	hub.safetyInterval = 5 * time.Second // long enough that the timer clearly can't drive this.
 
 	client := &sseClient{ch: make(chan hubEvent, 8), server: "kits"}
+	startTestPoll(t, hub)
 	hub.addClient(client)
 	t.Cleanup(func() { hub.removeClient(client) })
 	drainBootstrap(t, client.ch)
@@ -483,6 +488,7 @@ func TestSSE_WakeWorksWithNilSubscriber(t *testing.T) {
 	hub.safetyInterval = 5 * time.Second
 
 	client := &sseClient{ch: make(chan hubEvent, 8), server: "kits"}
+	startTestPoll(t, hub)
 	hub.addClient(client)
 	t.Cleanup(func() { hub.removeClient(client) })
 	drainBootstrap(t, client.ch)
@@ -522,6 +528,7 @@ func TestSSE_WakeUnknownServerIsNoOp(t *testing.T) {
 	hub.safetyInterval = 200 * time.Millisecond
 
 	client := &sseClient{ch: make(chan hubEvent, 16), server: "kits"}
+	startTestPoll(t, hub)
 	hub.addClient(client)
 	t.Cleanup(func() { hub.removeClient(client) })
 	drainBootstrap(t, client.ch)
@@ -563,6 +570,7 @@ func TestSSE_WakeDoesNotBusyLoop(t *testing.T) {
 	hub.safetyInterval = 5 * time.Second // timer must not drive fetches during the window.
 
 	client := &sseClient{ch: make(chan hubEvent, 64), server: "kits"}
+	startTestPoll(t, hub)
 	hub.addClient(client)
 	t.Cleanup(func() { hub.removeClient(client) })
 	drainBootstrap(t, client.ch)
@@ -602,6 +610,7 @@ func TestSSE_WakeInvalidatesFetchCache(t *testing.T) {
 	hub.safetyInterval = 5 * time.Second
 
 	client := &sseClient{ch: make(chan hubEvent, 32), server: "kits"}
+	startTestPoll(t, hub)
 	hub.addClient(client)
 	t.Cleanup(func() { hub.removeClient(client) })
 	drainBootstrap(t, client.ch)
@@ -654,6 +663,7 @@ func TestSSE_DebounceCoalescesBumpBurst(t *testing.T) {
 	hub.safetyInterval = 30 * time.Second // timer never wins in this test
 
 	client := &sseClient{ch: make(chan hubEvent, 64), server: "kits"}
+	startTestPoll(t, hub)
 	hub.addClient(client)
 	t.Cleanup(func() { hub.removeClient(client) })
 
@@ -708,6 +718,7 @@ func TestSSE_WakeBypassesPendingDebounce(t *testing.T) {
 	hub.eventDebounce = 2 * time.Second
 
 	client := &sseClient{ch: make(chan hubEvent, 64), server: "kits"}
+	startTestPoll(t, hub)
 	hub.addClient(client)
 	t.Cleanup(func() { hub.removeClient(client) })
 
@@ -796,6 +807,7 @@ func TestSSE_ColdSubscribeNewServerUnparksLoop(t *testing.T) {
 	hub.safetyInterval = 30 * time.Second // parked: the timer can never drive this test
 
 	clientKits := &sseClient{ch: make(chan hubEvent, 16), server: "kits"}
+	startTestPoll(t, hub)
 	hub.addClient(clientKits)
 	t.Cleanup(func() { hub.removeClient(clientKits) })
 	drainBootstrap(t, clientKits.ch)
@@ -841,6 +853,7 @@ func TestSSE_ColdSubscribeInSetServerWakes(t *testing.T) {
 	// First subscriber: the fetch fails, so no previousJSON is ever cached and
 	// the loop parks on the long safety interval.
 	sc1 := newTestStateConn(hub, "c1", 16)
+	startTestPoll(t, hub)
 	hub.stateSubscribe(sc1, clientMsg{Op: opSubscribe, Kind: kindServer, Key: "flaky", Req: 1})
 	t.Cleanup(func() { hub.dropStateConn(sc1) })
 	time.Sleep(100 * time.Millisecond) // failed first pass done; loop parked
@@ -899,6 +912,7 @@ func TestSSE_WarmResubscribeDoesNotWake(t *testing.T) {
 	hub.safetyInterval = 30 * time.Second
 
 	sc1 := newTestStateConn(hub, "w1", 16)
+	startTestPoll(t, hub)
 	hub.stateSubscribe(sc1, clientMsg{Op: opSubscribe, Kind: kindServer, Key: "kits", Req: 1})
 	t.Cleanup(func() { hub.dropStateConn(sc1) })
 	drainBootstrap(t, sc1.ch)
@@ -956,6 +970,7 @@ func TestSSE_ResubscribeReapedKeyRecoversFreshness(t *testing.T) {
 	hub.safetyInterval = 30 * time.Second
 
 	c1 := &sseClient{ch: make(chan hubEvent, 16), server: "kits"}
+	startTestPoll(t, hub)
 	hub.addClient(c1)
 	drainBootstrap(t, c1.ch)
 
