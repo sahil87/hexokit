@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -482,5 +483,28 @@ entries:
 	}
 	if records[0].ScheduleSummary != summary {
 		t.Errorf("schedule_summary = %q, want %q", records[0].ScheduleSummary, summary)
+	}
+}
+
+func TestCronListPlanSubscription(t *testing.T) {
+	dir := stubCronDir(t)
+	writeCronFixture(t, dir, "work", cronSubscriptionFixture)
+	out, _, err := runCronCmd(t, "list", "-L", "work")
+	if err != nil || !strings.Contains(out, "once on plan-done auth") {
+		t.Fatalf("list = %q, %v", out, err)
+	}
+	out, _, err = runCronCmd(t, "list", "-L", "work", "--json")
+	var doc struct {
+		Result []struct {
+			ScheduleSummary string         `json:"schedule_summary"`
+			WakeOn          cronListWakeOn `json:"wake_on"`
+		} `json:"result"`
+	}
+	if decodeErr := json.Unmarshal([]byte(out), &doc); err != nil || decodeErr != nil || len(doc.Result) != 1 {
+		t.Fatalf("JSON list = %q, %v, %v", out, err, decodeErr)
+	}
+	row := doc.Result[0]
+	if row.WakeOn.Event != cron.WakePlanDone || row.WakeOn.Group != "auth" || row.ScheduleSummary != "once on plan-done auth" {
+		t.Fatalf("row = %+v", row)
 	}
 }

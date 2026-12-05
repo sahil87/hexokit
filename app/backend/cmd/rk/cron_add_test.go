@@ -910,7 +910,8 @@ func TestCronAddHelpText(t *testing.T) {
 		"fires late on the next tick",
 		"Its first logged outcome is final",
 		"when-idle for a one-shot",
-		"--wake-on does not combine with a one-shot",
+		"Timed one-shots do not take --wake-on",
+		"--once --wake-on plan-done --group <name>",
 	} {
 		if !strings.Contains(cronAddCmd.Long, want) {
 			t.Errorf("add Long missing %q", want)
@@ -947,10 +948,10 @@ func TestCronAddHelpText(t *testing.T) {
 	if !strings.Contains(cronAddCmd.Use, "--in <dur> | --at <time>") {
 		t.Errorf("add Use = %q, want the one-shot flags in the schedule-flag alternation", cronAddCmd.Use)
 	}
-	if df := cronAddCmd.Flags().Lookup("deliver"); df == nil || df.DefValue != "" || !strings.Contains(df.Usage, "when-idle with --in/--at") {
+	if df := cronAddCmd.Flags().Lookup("deliver"); df == nil || df.DefValue != "" || !strings.Contains(df.Usage, "default immediate") || !strings.Contains(df.Usage, "when-idle for a one-shot") {
 		t.Errorf("--deliver = %+v, want no static default and both defaults named in the usage", df)
 	}
-	for _, want := range []string{"not a system cron", "never run as a command", "--idle-every", "`--in` / `--at`"} {
+	for _, want := range []string{"not a system cron", "never run as a command", "--idle-every", "`--in`", "`--at`", "`--once --wake-on plan-done --group <name>`"} {
 		if !strings.Contains(cronCmd.Long, want) {
 			t.Errorf("the cron parent Long must carry %q", want)
 		}
@@ -1074,5 +1075,62 @@ func TestCronAddAt(t *testing.T) {
 	}
 	if e.Deliver != cron.DeliverSkipIfBusy {
 		t.Errorf("deliver = %q, want the explicit skip-if-busy", e.Deliver)
+	}
+}
+
+func TestCronAddPlanSubscriptionUsage(t *testing.T) {
+	for _, tc := range []struct {
+		flags string
+		want  string
+	}{
+		{"--once", "--once needs --wake-on plan-done --group"},
+		{"--once --wake-on agent-state-change", "--once needs --wake-on plan-done --group"},
+		{"--every 1h --wake-on plan-done --group auth", "requires --once"},
+		{"--wake-on plan-done --group auth", "requires --once"},
+		{"--once --wake-on plan-done", "requires --group"},
+		{"--every 1h --group auth", "--group only applies"},
+		{"--once --wake-on plan-done --group _rk-auth", "invalid --group"},
+		{"--once --wake-on plan-done --group auth --wake-scope server", "drop --wake-scope/--wake-debounce"},
+		{"--once --wake-on plan-done --group auth --wake-debounce 0s", "drop --wake-scope/--wake-debounce"},
+		{"--in 10m --wake-on plan-done --group auth", "--wake-on does not apply with --in/--at"},
+		{"--once --in 10m --wake-on plan-done --group auth", "exactly one schedule flag"},
+	} {
+		t.Run(tc.flags, func(t *testing.T) {
+			dir := stubCronDir(t)
+			args := append([]string{"add", "Review the plan.", "--role", "conductor"}, strings.Fields(tc.flags)...)
+			_, _, err := runCronCmd(t, args...)
+			if err == nil || exitCode(err) != exitUsage || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want usage containing %q", err, tc.want)
+			}
+			if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+				t.Fatalf("state dir = %v, %v, want empty", entries, err)
+			}
+		})
+	}
+}
+
+func TestCronAddPlanSubscriptionReceipt(t *testing.T) {
+	dir := stubCronDir(t)
+	stubCronTMUX(t)
+	stubCronAddSeams(t, "", nil)
+	args := []string{"add", "Review the plan.", "--once", "--wake-on", "plan-done", "--group", "auth", "--role", "conductor"}
+	out, _, err := runCronCmd(t, args...)
+	entries := loadCronEntries(t, dir, "work")
+	if err != nil || len(entries) != 1 || !strings.Contains(out, "[once on plan-done auth -> role:conductor]") {
+		t.Fatalf("receipt = %q, entries = %+v, error = %v", out, entries, err)
+	}
+	e := entries[0]
+	if !e.IsPlanSubscription() || e.Deliver != cron.DeliverWhenIdle || e.WakeOn.Group != "auth" ||
+		e.WakeOn.Scope != "" || e.WakeOn.Debounce.Duration != 0 {
+		t.Fatalf("stored subscription = %+v with wake %+v", e, e.WakeOn)
+	}
+	out, _, err = runCronCmd(t, append(args, "--json")...)
+	var doc struct {
+		OK     bool           `json:"ok"`
+		Result cronAddReceipt `json:"result"`
+	}
+	if decodeErr := json.Unmarshal([]byte(out), &doc); err != nil || decodeErr != nil || !doc.OK ||
+		doc.Result.Schedule != "once on plan-done auth" || doc.Result.ID == e.ID {
+		t.Fatalf("JSON receipt = %q, error = %v, decode = %v", out, err, decodeErr)
 	}
 }

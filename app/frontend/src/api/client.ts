@@ -2330,6 +2330,7 @@ export interface CronSchedule {
 /** Optional wake-on-event clause (`wake_on` in the entry file). */
 export interface CronWakeOn {
   event: string;
+  group?: string;
   scope?: string;
   debounce?: string;
 }
@@ -2337,7 +2338,7 @@ export interface CronWakeOn {
 /** One cron entry as GET /api/cron serves it: the intent fields plus the
  *  derived facts. `lastFired` is unix seconds, 0 = never; `nextFire` is
  *  present only when the evaluator computed one (absent = "unknown"). On a
- *  `once` entry `nextFire` equals `schedule.at` until the fire is logged,
+ *  timed one-shot `nextFire` equals `schedule.at` until the fire is logged,
  *  then it is absent. */
 export interface CronEntry {
   id: string;
@@ -2388,6 +2389,7 @@ export interface CronDelivery {
   /** Whole seconds between a `once` entry's scheduled time and the tick that
    *  wrote this line; present only when positive. */
   late?: number;
+  event?: string;
   /** Operator-loop run id behind a `ran`/`run-failed`/`run-lost` outcome;
    *  `runLog` is that run's log file path and `transcript` the provider
    *  transcript path — each present only while the run record still exists. */

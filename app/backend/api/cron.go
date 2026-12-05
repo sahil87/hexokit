@@ -65,6 +65,7 @@ type cronScheduleJSON struct {
 type cronWakeOnJSON struct {
 	Event    string `json:"event"`
 	Scope    string `json:"scope,omitempty"`
+	Group    string `json:"group,omitempty"`
 	Debounce string `json:"debounce,omitempty"`
 }
 
@@ -126,6 +127,7 @@ func cronEntryToJSON(e cron.Entry, d cron.DerivedEntry, now time.Time) cronEntry
 		out.WakeOn = &cronWakeOnJSON{
 			Event:    e.WakeOn.Event,
 			Scope:    e.WakeOn.Scope,
+			Group:    e.WakeOn.Group,
 			Debounce: cronDur(e.WakeOn.Debounce),
 		}
 	}
@@ -159,7 +161,8 @@ type cronDeliveryJSON struct {
 	Reason  string `json:"reason"`
 	Outcome string `json:"outcome"`
 	// Late is how many seconds past its time a one-shot's line was written.
-	Late int64 `json:"late,omitempty"`
+	Late  int64  `json:"late,omitempty"`
+	Event string `json:"event,omitempty"`
 	// Run is the operator-loop run id behind a transcribed outcome; RunLog is
 	// that run's log file and Transcript the provider transcript, each only
 	// while the run record still exists (records are pruned to the newest 50).
@@ -221,6 +224,7 @@ func cronDeliveriesToJSON(log []cron.LogLine, entries []cron.Entry, runs func(ru
 			Reason:  l.Reason,
 			Outcome: l.Outcome,
 			Late:    l.Late,
+			Event:   l.Event,
 			Run:     l.Run,
 		}
 		if l.Run != "" && runs != nil {

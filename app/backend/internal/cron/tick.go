@@ -337,6 +337,14 @@ func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxS
 	if err != nil {
 		return fires, append(diags, Diagnostic{Server: slug, Reason: "path-invalid", Detail: err.Error()})
 	}
+	eventsPath, err := EventsPath(dir, slug)
+	if err != nil {
+		return fires, append(diags, Diagnostic{Server: slug, Reason: "path-invalid", Detail: err.Error()})
+	}
+	events, eventsErr := ReadEvents(eventsPath)
+	if eventsErr != nil {
+		diags = append(diags, Diagnostic{Server: slug, Reason: DiagEventsUnreadable, Detail: eventsErr.Error()})
+	}
 	cursor, _ := ReadWakeCursor(cursorPath) // absent/corrupt = cold start
 	trigger, triggerDiags := pendingTrigger(dir, slug)
 	diags = append(diags, triggerDiags...)
@@ -365,7 +373,7 @@ func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxS
 	// appendFireLine writes the disposition of one fire, stamped as a receipt
 	// when the firing entry is a one-shot.
 	appendFireLine := func(fire Fire, line LogLine) bool {
-		stampOnce(&line, fire.Entry, now)
+		stampOnce(&line, fire, now)
 		return appendLine(fire.Entry.ID, line)
 	}
 
@@ -408,10 +416,12 @@ func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxS
 		Log:     logLines,
 		Cursor:  cursor,
 
-		LogUnreadable: logErr != nil,
-		RunPanes:      facts.RunPanes,
-		RunInFlight:   facts.RunInFlight,
-		TriggerReason: trigger.Reason,
+		LogUnreadable:    logErr != nil,
+		Events:           events,
+		EventsUnreadable: eventsErr != nil,
+		RunPanes:         facts.RunPanes,
+		RunInFlight:      facts.RunInFlight,
+		TriggerReason:    trigger.Reason,
 	})
 	diags = append(diags, eval.Diags...)
 	diags = append(diags, consumeTrigger(dir, slug, trigger, eval.Fires)...)

@@ -276,7 +276,7 @@ not this spec's.
 | Spawn | `new_window` | `tab new [--session =S] [--cwd] [--name] [--layout]` | — | yes (`--json`; a bare document until the envelope lands) |
 | Spawn | `operator` | `operator [--workers] [--dir /abs/path] [-L]` | idem | yes (`--json`) |
 | Spawn | `snapshot_restore` | `mux snapshot restore <server> [--at <unix>]` | — | no (text report) |
-| Spawn | `cron_add` | `cron add <prompt> (--every\|--backoff\|--cron\|--in\|--at) (--pane\|--session\|--role)` | — | yes (`--json`) |
+| Spawn | `cron_add` | `cron add <prompt> (--every\|--idle-every\|--backoff\|--cron\|--in\|--at\|--once --wake-on plan-done --group <name>) (--pane\|--session\|--role)` | — | yes (`--json`) |
 | Steer UI | `tab_layout` | `tab layout @N [L \| --add S \| --rm S \| --promote S \| --cycle]` | — | yes (`--json`) |
 | Steer UI | `tab_web` | `tab web add\|rm\|select\|mv` (action enum) | — | yes (`--json`) |
 | Steer UI | `tab_code` | `tab code set @N <folder>` | — | yes (`--json`) |
@@ -286,6 +286,12 @@ not this spec's.
 | Clean up | `cron_rm` | `cron rm <id>` | destr | yes (`--json`) |
 | Clean up | `cron_mute` | `cron mute <id> [--for] [--off]` | idem | yes (`--json`) |
 | See/Steer | `board` | `board show [name]` / `pin` / `unpin` / `reorder` (action enum) | — | yes |
+
+For `cron_add`, `once: true`, `wake_on: "plan-done"` and `group: "<name>"`
+create a subscription to a named autopilot group. It fires when all items have
+finished their pipelines and PRs are ready for review. PRs may still be open.
+Cron appends the plan event line described in the [cron spec](cron.md#schedules).
+
 
 Row-level rules:
 

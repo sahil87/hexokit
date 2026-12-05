@@ -51,7 +51,7 @@ deliberately out of scope:
 | Kind | Anchor | In scope? |
 |------|--------|-----------|
 | Wall-clock schedule (`cron`) | absolute time | yes |
-| One-shot (`once`) | one absolute time; fires once, then the entry is removed | yes |
+| One-shot (`once`) | one absolute time or a matching plan completion event | yes |
 | Interval (`every`) | time since last delivery | yes |
 | Duration-since-state (`backoff`) | a derived epoch (pane idle-since) | yes |
 | Edge trigger (`wake_on`) | a state *transition* (agent-state change) | yes — a watch, not a timer, but it shares everything except the predicate |
@@ -136,6 +136,15 @@ entries:
     deliver: when-idle           # the default for a one-shot
     if_absent: skip
     created_by: { pane: "%12", at: 1796474400 }
+  - id: p3x8
+    name: auth plan finished
+    schedule: { kind: once }
+    wake_on: { event: plan-done, group: auth }
+    target: { kind: role, role: conductor }
+    payload: "Review the auth plan PRs."
+    deliver: when-idle
+    if_absent: skip
+    created_by: { pane: "%12", at: 1796474400 }
 ```
 
 Runtime facts (`last_fired`, `next_fire`, backoff rung, orphaned-since,
@@ -144,6 +153,17 @@ derived (see § Schedules) or held in-memory and re-derived on restart. The
 file changes only on add / rm / pin / mute / edit, and when the tick removes
 an entry: an expired orphan, or a one-shot whose fire is logged.
 
+Autopilot publishes completion events to `cron/<server-slug>.events` as JSON
+lines with `id`, `ts` (unix seconds at append), `kind`, `group`, `items`, and
+`prs`. A pass reports a named group when every item has completed its pipeline.
+Its event ID is `plan-done:<group>:<unix seconds of newest done_at>`. The pass
+appends the event before it stores that timestamp in `plan_done[group]` in the
+engine file. Writers serialize on a sidecar flock, deduplicate IDs in the file,
+and keep the newest 200 lines. Missing files are empty, and broken lines are
+skipped. Readers use the retained events to recover pending deliveries after a
+restart.
+
+
 ## Schedules
 
 | Kind | Semantics | State stored |
@@ -151,7 +171,7 @@ an entry: an expired orphan, or a one-shot whose fire is logged.
 | `every` | Fixed interval from creation; fires when `now − last_delivery ≥ interval` | none — last delivery derives from the delivery log line |
 | `backoff` | Duration-based, anchored on a **derived epoch**: fire times are `anchor + min·(2ⁿ − 1)` (i.e. +1m, +3m, +7m, +15m…), capped at `max`; `min = max` collapses the ladder to a flat "every `min` of quiet" reminder (`--idle-every`) | **none** — the schedule is a pure function of the anchor |
 | `cron` | Classic 5-field expression | none | 
-| `once` | One fire at an absolute time `at`, then the tick removes the entry | **none** — "has fired" derives from the delivery log |
+| `once` | One fire at an absolute time `at` or on `plan-done`, then the tick removes the entry | **none** — "has fired" derives from the delivery log |
 
 The `backoff` anchor for the operator tick is the **agent idle epoch** already
 carried by `@rk_pane_agent_state` — rk-owned substrate, re-read each
@@ -228,10 +248,26 @@ passed still loads, because that is the late fire.
 - **Removal survives a crash.** The removal is a sweep keyed on the log: a
   daemon killed between the log append and the removal finds the entry spent
   on its next tick and removes it without firing it again.
-- **No `wake_on`.** A one-shot with `wake_on` is rejected. A wake fire that
-  is held, or answered by a respawn command, has used up its edge without
-  delivering, and the entry would then wait for its own time. Event
-  subscriptions that fire once need an event that stays pending.
+- **Timed form.** An entry with `at` accepts no wake trigger.
+
+**Plan-done subscription.** `rk cron add --once --wake-on plan-done --group <name>`
+stores `{kind: once}` and a `wake_on` with a valid autopilot group. `plan-done`
+means the group's items finished their pipelines and their PRs are ready for
+review. They may still be open. Ungrouped items produce no event, and a paused
+or skipped item prevents completion. The subscription has no next scheduled
+time and accepts neither scope nor debounce.
+
+The oldest matching event with `ts >= created_by.at` remains due until a final
+receipt. The event file stays authoritative through idle holds, successful
+respawn commands and daemon restarts. A muted entry waits for unmute. An
+unreadable event file holds the subscription with an `events-unreadable`
+diagnostic. An own log line with `event` set is its receipt, unless marked
+`pending`. A schedule or delivery edit's `rescheduled` line carries no receipt.
+
+The payload ends with a blank line followed by the fixed event line
+`[rk event] plan-done server=<server> group=<group> items=<n> prs=<urls|none>`.
+URLs are comma-separated, in queue order. The first 20 are included and
+`prs_omitted=<n>` follows when additional URLs were omitted.
 
 **Union predicate** (optional per entry, derivable):
 
@@ -407,6 +443,12 @@ resolves the role exactly as the pinned sidebar row and the quake terminal do �
 never a bare `-t _rk-operator` (exact-match targets only).
 
 ## Delivery
+
+A plan subscription's delivery lines have reason `event:plan-done` and carry the
+triggering ID in `event`. Its `late` is the number of seconds from the event's
+append to the logged outcome. The first final outcome spends the entry and the
+receipt keeps its name visible in Cron Log.
+
 
 1. Resolve target → pane (above).
 2. The `deliver` policy decides what happens when the agent is busy at fire
@@ -667,9 +709,9 @@ tmux event — the safety-poll lesson).
 
 | Surface | Form |
 |---------|------|
-| Read | `GET /api/cron?server=<slug>` — entries + derived next-fire + orphan state; watchlist rides the existing SSE state doc (`operatorTracked[]` carries each item's latest note and note count); `GET /api/operator/notes?server=<slug>&id=<item-id>` — one tracked item's full notes |
-| Mutate | `POST /api/cron/create`, `POST /api/cron/delete`, `POST /api/cron/mute` (optional `for` duration leases the mute), `POST /api/cron/edit` (partial-merge body; immutable target; returns the entry) — POST-only (Constitution IX). A `once` schedule body names its time with exactly one of `at` (unix seconds) or `in` (a Go duration, resolved on the server) |
-| CLI | `rk cron add <prompt> --every 1h \| --idle-every 3m \| --backoff \| --cron "<expr>" \| --in 20m \| --at <RFC 3339> [--json] [--name N] [--deliver when-idle\|skip-if-busy] [--if-absent skip] [--respawn <arg>…] [--wake-on agent-state-change [--wake-scope server] [--wake-debounce 60s]]`, `rk cron edit <id> [<schedule flag>] [--deliver P] [--name N] [--if-absent P] [--respawn <arg>…] [--wake-on <event>\|none …]` (target and creator immutable; a schedule or deliver change logs `rescheduled`; `--wake-on` replaces the whole block, `none`/`off` clears it, and a wake-only edit logs nothing), `rk cron list [--json]`, `rk cron rm <id> [--json]`, `rk cron mute <id> [--for <dur>] [--off] [--json]` — agent-friendly: no flags beyond the schedule are required |
+| Read | `GET /api/cron?server=<slug>` — entries + derived next-fire + orphan state, with `wakeOn.group` for subscriptions and `event` on their delivery records; watchlist rides the existing SSE state doc (`operatorTracked[]` carries each item's latest note and note count); `GET /api/operator/notes?server=<slug>&id=<item-id>` — one tracked item's full notes |
+| Mutate | `POST /api/cron/create`, `POST /api/cron/delete`, `POST /api/cron/mute` (optional `for` duration leases the mute), `POST /api/cron/edit` (partial-merge body; immutable target; returns the entry) — POST-only (Constitution IX). A `once` schedule body names its time with exactly one of `at` (unix seconds) or `in` (a Go duration, resolved on the server). Create subscriptions through the CLI or MCP. The dialog can edit their name and delivery policies. |
+| CLI | `rk cron add <prompt> --every 1h \| --idle-every 3m \| --backoff \| --cron "<expr>" \| --in 20m \| --at <RFC 3339> \| --once --wake-on plan-done --group <name> [--json] [--name N] [--deliver when-idle\|skip-if-busy] [--if-absent skip] [--respawn <arg>…] [--wake-on agent-state-change [--wake-scope server] [--wake-debounce 60s]]`, `rk cron edit <id> [<schedule flag>] [--deliver P] [--name N] [--if-absent P] [--respawn <arg>…] [--wake-on <event>\|none …]` (target and creator immutable; a schedule or deliver change logs `rescheduled`; `--wake-on` replaces the whole block, `none`/`off` clears it, and a wake-only edit logs nothing), `rk cron list [--json]`, `rk cron rm <id> [--json]`, `rk cron mute <id> [--for <dur>] [--off] [--json]` — agent-friendly: no flags beyond the schedule are required |
 
 `rk cron mute <id> --for <dur>` mutes until now+dur; expiry unmutes
 automatically with no further call — the evaluator reads an expired lease as
@@ -681,6 +723,12 @@ Entries can be created over the localhost HTTP API, so the API can now make
 the daemon exec a command — but it could already type arbitrary text into an
 agent's chat (command execution by proxy), so the trust boundary does not
 move.
+
+List and add receipts display `once on plan-done <group>`; list JSON includes
+`wake_on.group`. To convert a subscription to a timer, edit it with
+`--wake-on none --in <duration>` or `--at <time>` in place of `--in`. To remove
+the entry, use `rk cron rm <id>`.
+
 
 ## Constitution Alignment
 

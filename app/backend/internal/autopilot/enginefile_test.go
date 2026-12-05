@@ -32,7 +32,8 @@ func TestEngineFileMissingAndTolerantRead(t *testing.T) {
 func TestEngineFileRoundTripOrderAndMode(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "nested", "default.yaml")
 	st := newEngineState()
-	st.Queue = append(st.Queue, engineItem{ID: "a1", Repo: "/repo/a"}, engineItem{ID: "a2", Repo: "/repo/b"})
+	st.Queue = append(st.Queue, engineItem{ID: "a1", Repo: "/repo/a", Group: "auth"}, engineItem{ID: "a2", Repo: "/repo/b"})
+	st.PlanDone = map[string]string{"auth": "2026-12-05T19:04:11Z"}
 	if err := writeEngineFile(statePath, st); err != nil {
 		t.Fatal(err)
 	}
@@ -52,6 +53,9 @@ func TestEngineFileRoundTripOrderAndMode(t *testing.T) {
 	}
 	if got.Queue[0].DependsOn == nil || got.Queue[0].Escalated == nil {
 		t.Fatal("empty collections not normalized")
+	}
+	if got.PlanDone["auth"] != st.PlanDone["auth"] {
+		t.Fatalf("plan_done = %v, want %v", got.PlanDone, st.PlanDone)
 	}
 }
 

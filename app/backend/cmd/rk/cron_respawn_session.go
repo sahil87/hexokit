@@ -188,7 +188,7 @@ func cronRespawnSession(ctx context.Context, store *snapshot.Store, fire cron.Fi
 	dctx, dcancel := context.WithTimeout(ctx, operatorDeliverDeadline+operatorCmdTimeout)
 	defer dcancel()
 	engine := inject.NewEngine(cronSessionRespawnBuffer)
-	readiness, err := cronSessionRespawnDeliverFn(dctx, engine, awaitReadyTmux{}, server, res.PaneID, fire.Entry.Payload, inject.ReadyOpts{Deadline: operatorDeliverDeadline})
+	readiness, err := cronSessionRespawnDeliverFn(dctx, engine, awaitReadyTmux{}, server, res.PaneID, fire.Text(), inject.ReadyOpts{Deadline: operatorDeliverDeadline})
 	if err != nil {
 		// DeliverWhenReady's contract: a readiness classification error
 		// (parked/narrow/gone/timeout) returns the zero Readiness; a send

@@ -206,6 +206,23 @@ func TestMCPEndToEnd(t *testing.T) {
 		return doc["message"]
 	}
 
+	t.Run("plan-done subscription", func(t *testing.T) {
+		res := call("cron_add", map[string]any{
+			"server": server, "prompt": "review the auth plan", "once": true,
+			"wake_on": "plan-done", "group": "auth", "role": "conductor",
+		})
+		if res.IsError {
+			t.Fatalf("cron_add (plan-done) IsError: %s", textOf(res))
+		}
+		var eventRcpt cronAddReceipt
+		if err := json.Unmarshal([]byte(textOf(res)), &eventRcpt); err != nil {
+			t.Fatalf("cron_add (plan-done) text is not the receipt: %v\n%s", err, textOf(res))
+		}
+		if eventRcpt.ID == "" || eventRcpt.Schedule != "once on plan-done auth" || eventRcpt.Target != "role:conductor" {
+			t.Fatalf("cron_add (plan-done) receipt = %+v", eventRcpt)
+		}
+	})
+
 	// sessions: the isolated server's boot session appears in the bare JSON.
 	res := call("sessions", map[string]any{"server": server})
 	if res.IsError {

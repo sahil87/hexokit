@@ -53,9 +53,10 @@ type engineItem struct {
 // `fixes` lists and the item keys of the PR work the engine no longer does;
 // they load as unknown YAML keys and the next write drops them.
 type engineState struct {
-	Version  int          `yaml:"version" json:"version"`
-	Migrated bool         `yaml:"migrated,omitempty" json:"migrated,omitempty"`
-	Queue    []engineItem `yaml:"queue" json:"queue"`
+	Version  int               `yaml:"version" json:"version"`
+	Migrated bool              `yaml:"migrated,omitempty" json:"migrated,omitempty"`
+	Queue    []engineItem      `yaml:"queue" json:"queue"`
+	PlanDone map[string]string `yaml:"plan_done,omitempty" json:"plan_done,omitempty"`
 }
 
 func newEngineState() *engineState {
