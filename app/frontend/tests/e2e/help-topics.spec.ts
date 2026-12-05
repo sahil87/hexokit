@@ -50,6 +50,7 @@ const TOPIC_LABELS = [
   "GUI desktop",
   "Merge topologies",
   "FKF",
+  "Toolkit standards",
 ];
 
 const resolveWindow = async (page: Page, windowName: string) =>
@@ -73,7 +74,7 @@ function openedUrls(page: Page): Promise<string[]> {
 }
 
 /** Open the chevron menu and expand the Help topics disclosure; returns the
- *  menu locator with the seven topic rows visible. */
+ *  menu locator with the eight topic rows visible. */
 async function expandHelpTopics(page: Page) {
   await page.getByRole("button", { name: "More controls" }).click();
   const menu = page.getByRole("menu", { name: "More controls" });
@@ -114,7 +115,7 @@ test.describe("Help topics", () => {
    * Steps:
    * 1. Navigate to the menu window and confirm it has no web tab
    *    (`@rk_win_web_1` is empty).
-   * 2. Open the `More controls` menu and click `Help topics`; assert the seven
+   * 2. Open the `More controls` menu and click `Help topics`; assert the eight
    *    rows render in registry order and none contains ↗.
    * 3. Click `Cron schedule kinds`; assert the menu closes.
    * 4. Poll tmux: `@rk_win_web_1` equals the topic URL, `@rk_win_web_active`
@@ -196,7 +197,8 @@ test.describe("Help topics", () => {
    * Steps:
    * 1. Navigate to `/` (Host).
    * 2. Open the `More controls` menu, expand `Help topics`; assert every topic
-   *    row contains ↗ and the fab-kit rows carry the `fab-kit` tag.
+   *    row contains ↗, the fab-kit rows carry the `fab-kit` tag, and the
+   *    Toolkit standards row carries the `shll` tag.
    * 3. Click `Boards`; assert `window.open` recorded exactly the boards URL.
    */
   test("host route rows show ↗ and open a browser tab", async ({ page }) => {
@@ -209,6 +211,7 @@ test.describe("Help topics", () => {
     }
     await expect(group.getByRole("menuitem", { name: /Merge topologies/ })).toContainText("fab-kit");
     await expect(group.getByRole("menuitem", { name: /FKF/ })).toContainText("fab-kit");
+    await expect(group.getByRole("menuitem", { name: /Toolkit standards/ })).toContainText("shll");
 
     await group.getByRole("menuitem", { name: /^Boards/ }).click();
     await expect.poll(() => openedUrls(page)).toEqual([BOARDS_URL]);

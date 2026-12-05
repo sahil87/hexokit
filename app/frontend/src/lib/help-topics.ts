@@ -21,6 +21,10 @@
  * path renders it inside the web tile's iframe.
  */
 
+/** Tools whose docs pages the registry may point at. */
+const HELP_TOPIC_TOOLS = ["run-kit", "fab-kit", "shll"] as const;
+export type HelpTopicTool = (typeof HELP_TOPIC_TOOLS)[number];
+
 export type HelpTopic = {
   /** Stable id — the palette action id is `help-topic-${id}`; the menu row key. */
   id: string;
@@ -30,7 +34,7 @@ export type HelpTopic = {
   url: string;
   /** Which toolkit tool the page belongs to; rendered as a trailing muted tag
    *  when not run-kit so the reader knows why the page leaves run-kit's docs. */
-  tool: "run-kit" | "fab-kit";
+  tool: HelpTopicTool;
 };
 
 /** Display order is registry order — no grouping at this list size. */
@@ -42,6 +46,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
   { id: "gui", label: "GUI desktop", url: "https://hexokit.com/docs/gui/", tool: "run-kit" },
   { id: "merge-topologies", label: "Merge topologies", url: "https://hexokit.com/fab-kit/merge-topologies/", tool: "fab-kit" },
   { id: "fkf", label: "FKF", url: "https://hexokit.com/fab-kit/fkf/", tool: "fab-kit" },
+  { id: "shll-standards", label: "Toolkit standards", url: "https://hexokit.com/shll/standards/principles/", tool: "shll" },
 ];
 
 const ACTION_ID_PREFIX = "help-topic-";
@@ -70,7 +75,7 @@ export function isHelpTopic(detail: unknown): detail is HelpTopic {
     typeof d.id === "string" &&
     typeof d.label === "string" &&
     typeof d.url === "string" &&
-    (d.tool === "run-kit" || d.tool === "fab-kit")
+    (HELP_TOPIC_TOOLS as readonly unknown[]).includes(d.tool)
   );
 }
 
