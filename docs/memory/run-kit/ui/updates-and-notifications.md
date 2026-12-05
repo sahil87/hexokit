@@ -1,5 +1,5 @@
 ---
-description: "Browser Web Push and desktop-shell notification opt-in, delivery, dedupe and deep links. Covers the update chip, reload guard, maintenance palette and version surfaces, plus one-time announcement previews and the What's new reader."
+description: "Browser Web Push and desktop-shell notification opt-in, delivery, dedupe and deep links. Covers agent-link notices and Show navigation, the update chip, reload guard, maintenance palette and version surfaces, plus one-time announcement previews and the What's new reader."
 type: memory
 ---
 # run-kit UI — Updates & Notifications
@@ -33,6 +33,19 @@ The shell status reads `Enabled on this device` or `Not enabled`. With app stora
 **Browser fail-silent / secure-context contract.** `registerServiceWorker()` is guarded by `'serviceWorker' in navigator`; permission denial, unsupported push, and insecure contexts produce no subscription. Web Push requires HTTPS or `localhost`, so raw-IP plaintext access cannot subscribe. The service worker is registered on app load from `main.tsx`. (260615-xd9r)
 
 Per-viewer localStorage keys carry the `hexokit-`/`hexokit:` prefixes; a one-shot, marker-guarded (`hexokit-storage-migrated`) copy in `lib/legacy-storage-migration.ts` (run from `main.tsx` before mount) copies each legacy `runkit-…`/`runkit:…` value to its absent hexokit counterpart and keeps the legacy keys for one release — the marker prevents resurrecting a value the app later deletes to mean "default".
+
+### Agent link notices
+
+`SessionContext` decodes `open-url` events and hands them to `useAgentLinkNotice`
+through `subscribeOpenURL`. On another tab or route, the viewer shows **Agent
+opened {host} in {tab}** with a **Show** action. On the calling tab, the layout
+and selected page arrive through the regular state stream. A full strip shows
+the original target in a toast even on the calling tab.
+
+The latest received notice registers **Link: Show last agent link** in the
+palette. Both actions navigate to the calling tab. The hook uses the current
+tab switcher for same-server navigation and the router for other servers. See
+the [state event](/run-kit/api-and-sockets.md#open-url-event).
 
 ## One-time announcements
 

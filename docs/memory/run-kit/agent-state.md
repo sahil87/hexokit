@@ -401,29 +401,21 @@ terminal, which would make the refusal silently not fire. A non-`*os.File` reade
 non-interactive path unless they set `stdinIsTTY` explicitly. Pinned by
 `TestIsTerminalRejectsNonTTYFiles`.
 
-**It installs FIVE artifact families**: the **rk-owned launcher pointer** — the
-per-machine symlink `~/.local/share/rk/bin/run-kit` whose target is the resolved
-Cellar binary, written FIRST (ahead of the per-agent hooks that exec it), with
-`launcher:`-prefixed messages — then the **per-agent hook/plugin install**
-(three installer kinds, described below), the **user-global tmux guard shim** — a shim script plus a
-marker-owned `PATH` block that puts `rk mux guard` in front of every
-PATH-resolved `tmux` invocation, so `tmux kill-server` without an explicit
-`-L`/`-S` socket is refused — and the **user-global gui display artifact** — a
-host-independent marker-owned shell-startup block that evals
-`rk gui env` through that launcher pointer inside tmux panes, so `DISPLAY`/`RK_GUI_SOCKET`
-reach new shells once the user turns the GUI on (full semantics in
-[gui](/run-kit/gui.md) § Agent verbs) — and the **`/operator` pointer skill**
-(`agent_setup_operator_skill.go`, below). (bbv1) (r7v8)
-The shim script is in its **second generation** —
-`rk agent setup` writes `exec "<abs-rk>" mux guard "$@"`; first-generation
-installs exec'ing the literal `tmux-guard` keep working
-through the permanent hidden root alias and roll over only on the next re-run
-(260815-mi5s-mux-guard-move). Its install/uninstall contract, decision rule, and
-doctor check live in [tmux-guard-shim](/run-kit/tmux-guard-shim.md); the shim
-reuses this installer's `consent`/`authorizeWrite` machinery, its
-summary-on-consent / full-diff-on-`--dry-run` rendering split, and its
-`resolveRkPath`/`validateHookPath` path discipline.
-(260805-blyf-tmux-guard-path-shim)
+The installer owns five artifact families.
+
+- The **launcher pointer** at `~/.local/share/rk/bin/run-kit` targets the
+  resolved Cellar binary. Setup writes it ahead of the hooks that use it.
+- **Per-agent hooks and plugins** use the three installer kinds below.
+- **User-global shims** include `tmux`, `rk-browser`, and Linux `xdg-open`.
+  Each install or update has a named consent summary. The opener lines use the
+  `browser opener` prefix and name the shim. `--dry-run` shows the script diffs.
+  The shared marker block prepends the shims directory and exports
+  `BROWSER=rk-browser`. See [tmux guard](/run-kit/tmux-guard-shim.md) and
+  [browser shim](/run-kit/browser-shim.md).
+- The **GUI display block** evaluates `rk gui env` through the launcher pointer
+  inside tmux panes, so enabled GUI displays reach new shells via `DISPLAY` and
+  `RK_GUI_SOCKET`. See [GUI agent verbs](/run-kit/gui.md#agent-verbs).
+- The **`/operator` pointer skill** is installed by `agent_setup_operator_skill.go`.
 
 The command surface is `rk agent setup` / `rk agent setup --uninstall`, and
 `--uninstall` reverses every family. The
@@ -733,17 +725,16 @@ paths), then runs:
    Its verdict (`guiPointerState`: InPlace / Foreign / Declined) is threaded
    into step 4. Skipped entirely on uninstall.
 2. **The per-agent loop** — `applyAgentConfig` for each registry row.
-3. **`applyTmuxShim`** — the user-global tmux guard shim (one shim, one PATH
-   block, not per agent), applied once **after** the loop. See
-   [tmux-guard-shim](/run-kit/tmux-guard-shim.md) § `rk agent setup`
-   install/uninstall contract. (260805-blyf-tmux-guard-path-shim)
+3. **`applyTmuxShim`** calls `applyManagedShims` once after the loop. It applies
+   the tmux and browser scripts before the shared PATH block, which requires
+   all platform shims to be in place. See the
+   [install/uninstall contract](/run-kit/tmux-guard-shim.md#requirement-rk-agent-setup-installuninstall-contract).
 4. **`applyGuiDisplayBlocks`** — the user-global gui display artifact: the
    marker-owned `# >>> rk gui display >>>` block, applied
    once **after** `applyTmuxShim` into the same startup-file set
    (`tmuxGuardStartupFiles(home, zdotdir)`) with the same
-   consent/diff/dry-run/uninstall machinery. It is **independent of the shim's
-   outcome** (a declined shim write does not skip it) but **gated on the
-   launcher step's verdict** (consumed, not re-run): the block is written only
+   consent/diff/dry-run/uninstall machinery. It uses the launcher step's
+   verdict to decide whether to write the block. Setup writes it only
    when the pointer is in place (fresh,
    current, or a dry-run preview), and a foreign non-symlink at the pointer
    path strips any existing block, so a startup file never execs a non-rk file.

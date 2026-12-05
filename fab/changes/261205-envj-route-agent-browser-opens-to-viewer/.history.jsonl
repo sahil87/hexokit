@@ -65,3 +65,6 @@
 {"action":"end","cli":"codex","duration_s":131,"effort":"xhigh","event":"dispatch","kind":"continuation","model":"gpt-6.2-astra","run":"cc1e34a4","rung":"pane","stage":"review","state":"done","ts":"2026-12-05T10:28:01Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-05T10:28:15Z"}
 {"event":"review","result":"passed","ts":"2026-12-05T10:28:15Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-sol","run":"4d47c5e4","rung":"pane","stage":"hydrate","ts":"2026-12-05T10:29:00Z"}
+{"action":"end","cli":"codex","duration_s":363,"effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-sol","run":"4d47c5e4","rung":"pane","stage":"hydrate","state":"done","ts":"2026-12-05T10:35:03Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-05T10:35:17Z"}

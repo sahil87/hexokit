@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "PWA layer (manifest, service worker, install), identity assets, and environment-partitioned OS notifications: browser Web Push plus live state-socket delivery in the desktop shell."
+description: "PWA manifest, service worker, identity assets, Web Push and desktop OS notification delivery, and same-origin deep links for waiting panes and agent links."
 ---
 # PWA & Web Push
 
@@ -46,7 +46,9 @@ OS notifications use two delivery legs partitioned by runtime:
 | Browser/PWA | Web Push through the stored subscription fan-out | `sw.js` push handler | Reaches the user with the HexoKit tab closed |
 | Desktop shell | Host-global `notify` event on `/ws/state` | The persistent SPA renderer calls `new Notification()` | Requires an open shell renderer with a live state socket |
 
-Both existing producers feed both legs. `POST /api/notify` sends the requested title/body with an empty deep-link URL; the sustained-waiting tracker sends its title/body and the plain `/{server}/{N}` window URL. The HTTP `{"sent": N, "pruned": M}` summary counts only the Web Push fan-out. The shell event is broadcast-only and has no delivery count, persistence, or replay contract; its payload and state-socket semantics live in [api-and-sockets](/run-kit/api-and-sockets.md) § Host-global `notify` event.
+`POST /api/notify` and the sustained-waiting tracker feed both legs. The HTTP
+`{"sent": N, "pruned": M}` summary counts Web Push fan-out. The shell event is
+broadcast-only. See the [host-global `notify` event](/run-kit/api-and-sockets.md#host-global-notify-event).
 
 Browser clients ignore the state-socket notification event, and shell clients do not attempt `PushManager` subscription. The browser Web Push contract below — VAPID signing, subscription persistence and pruning, service-worker display, and same-origin click routing — is the browser delivery contract.
 
@@ -58,7 +60,14 @@ The shell's display gate reads `viewer.shellNotifications` from the desktop app 
 
 **End-to-end delivery model**: a shell process runs `rk notify "msg"` → POSTs `{title, body}` to the local server `POST /api/notify` → the server iterates stored `PushSubscription`s and sends each a Web Push via `webpush-go` signed with the server's VAPID **private** key → the browser's push service wakes the registered service worker → `sw.js`'s `push` handler calls `self.registration.showNotification(title, {body, icon, data})` → the user sees an OS notification with the tab closed.
 
-**`Notify` signature carries an optional deep-link URL (260714-r7rq)**: `push.Notify(ctx, title, body, url string)` — the 4th `url` param is threaded into the `payload` JSON as `url,omitempty` (empty ⇒ omitted, and the SW falls back to the app root on click). The only URL producer today is the waiting-push watcher (§ Web Push on Sustained Waiting → deep-link URL, always the plain `/{server}/{N}` window URL); the generic `/api/notify` path (`api/push.go`) and `rk notify` (`cmd/rk/notify.go`) pass `""`.
+`push.Notify(ctx, title, body, url)` accepts an optional same-origin deep link.
+The waiting-push tracker links to the waiting window, and an agent browser open
+with zero subscribers to the calling server links to the calling tab. Both use
+the `/{server}/{N}` route with path-escaped segments. The agent link push uses
+the title **Agent link** and names the host and tab. At capacity, the body also
+includes a bounded preview of the original target. The generic `/api/notify`
+and `rk notify` pass an empty URL, which sends the click to the app root. See
+the [open-url event](/run-kit/api-and-sockets.md#open-url-event).
 
 **Service worker** (`app/frontend/public/sw.js`): a hand-written service worker served at the origin root `/sw.js` (whole-app scope). Its `push` handler parses the JSON payload `{title, body, icon?, url?}` (default title `"HexoKit"`, default icon `/generated-icons/icon-192.png`) and tolerates an empty / non-JSON payload by falling back to defaults; it stores the deep-link `url` on the notification via `showNotification(title, { body, icon, data: { url } })`. **Its `notificationclick` handler focuses an already-open HexoKit tab and NAVIGATES it to the deep-link target** (or `openWindow`s a new tab at the target), falling back to the app root `/` when no `url` was carried (260714-r7rq). Two safety details: (a) the URL is normalized through `sameOriginPath(value)` — it must start with `/` but **NOT `//`** (a protocol-relative `//evil.example` resolves to an EXTERNAL origin), and the resolved `new URL(value, origin).origin` is belt-and-braces compared to the SW's own origin — so a malformed/hostile payload can never redirect off-origin; (b) `client.navigate()` REJECTS for uncontrolled clients (`matchAll` uses `includeUncontrolled: true`) and may be unavailable in some browsers, so the call is chained `.catch(() => client.focus())` — a rejection must never propagate into `waitUntil` (it would surface as an unhandled SW error). The frontend ships only this hand-written `public/sw.js` and a static `public/manifest.json` linked from `index.html`; no Workbox / `vite-plugin-pwa` generation step is wired in. Registered on app load via `navigator.serviceWorker.register('/sw.js')` from `app/frontend/src/main.tsx`, guarded by `'serviceWorker' in navigator` so unsupported / insecure-context environments silently skip registration.
 
