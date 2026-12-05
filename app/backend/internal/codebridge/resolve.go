@@ -32,7 +32,7 @@ type HostListError struct {
 func (e *HostListError) Error() string { return e.Err.Error() }
 func (e *HostListError) Unwrap() error { return e.Err }
 
-// Selector picks one host out of the live set. HostID is the --host flag
+// Selector picks one host out of the live set. HostID is the --editor flag
 // (exact match on host id). Tab and Server are the tab-direct key: both must
 // be set for the tab step to engage, and only hosts registered with a tab
 // identity can match it. Folder is the target folder (--folder, a tab's code
@@ -119,13 +119,13 @@ func folderPrefixMatch(folder, target string) bool {
 }
 
 // Resolve picks the single host a verb should act on, in order: (1) an exact
-// HostID match when given (no fallback — an unmatched explicit --host is an
+// HostID match when given (no fallback — an unmatched explicit --editor is an
 // error); (2) an exact Tab+Server match when both selector fields are set
 // (hosts registered without a tab identity never match this step); (3) exact
 // Folder match — several exact matches are ambiguous, carrying the colliding
 // hosts — then the record whose folder is the longest path-component-aware
 // prefix of the target; (4) no match and exactly one live host → that host
-// with fallback=true so the caller can print the "using host …" note;
+// with fallback=true so the caller can print the "using editor …" note;
 // several → ErrAmbiguous, none → ErrNoHost, both as a *HostListError carrying
 // the live set. The ctx parameter is reserved; the hosts slice is expected to
 // be pre-verified by LiveHosts.

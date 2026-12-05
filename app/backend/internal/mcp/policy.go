@@ -696,7 +696,7 @@ var Table = []Row{
 				Description: "The code-server CLI command (e.g. ls, read, grep)"},
 			{Name: "args", Positional: 2, Type: ArgStringArray,
 				Description: "The command's arguments (JSON literals as strings, each one argv element)"},
-			{Name: "host", Flag: "--host", Type: ArgString},
+			{Name: "editor", Flag: "--editor", Type: ArgString},
 			{Name: "tab", Flag: "--tab", Type: ArgString, Pattern: `^@\d+$`},
 			{Name: "folder", Flag: "--folder", Type: ArgString},
 			{Name: "timeout", Flag: "--timeout", Type: ArgString, Pattern: goDurationPattern},

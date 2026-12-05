@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -167,10 +168,10 @@ func withCodeEmbedded(t *testing.T, version string, ok bool) {
 	codeEmbeddedFn = func() ([]byte, string, bool) { return []byte("vsix"), version, ok }
 }
 
-// runCodeCmd drives `rk code <args...>` through the real cobra Execute() seam
-// (the present_test.go runPresentCmd pattern) so arg/flag validation and exit
-// classification run exactly as in production. The code children's flags and
-// the root persistent --quiet are reset before and after so no state bleeds.
+// runCodeCmd drives `rk code <args...>` through Cobra's ExecuteC
+// and uses the same fallback for JSON errors as execute. The code children's
+// flags and the root persistent --quiet are reset before and after so no state
+// bleeds.
 func runCodeCmd(t *testing.T, args ...string) (string, string, error) {
 	t.Helper()
 	resetRootFlagState(t)
@@ -184,25 +185,27 @@ func runCodeCmd(t *testing.T, args ...string) (string, string, error) {
 		rootCmd.SetErr(nil)
 		rootCmd.SetArgs(nil)
 	})
-	err := rootCmd.Execute()
+	executed, err := rootCmd.ExecuteC()
+	if err != nil && stdout.Len() == 0 {
+		jsonErrorEnvelope(executed, err)
+	}
 	return stdout.String(), stderr.String(), err
 }
 
 func resetCodeFlagState(t *testing.T) {
 	t.Helper()
 	reset := func() {
-		for _, c := range []*cobra.Command{codeExecCmd, codeHostsCmd, codeCommandsCmd} {
+		for _, c := range []*cobra.Command{codeExecCmd, codeEditorsCmd, codeEditorsAliasCmd, codeCommandsCmd} {
 			c.Flags().VisitAll(func(f *pflag.Flag) {
 				_ = f.Value.Set(f.DefValue)
 				f.Changed = false
 			})
 			c.SilenceErrors = false
 		}
-		codeExecFolderFlag, codeExecHostFlag, codeExecTabFlag = "", "", ""
+		codeExecFolderFlag, codeExecEditorFlag, codeExecTabFlag = "", "", ""
 		codeExecAllFlag, codeExecJSONFlag = false, false
 		codeExecTimeoutFlag = codeDefaultTimeout
-		codeHostsJSONFlag = false
-		codeCmdsFolderFlag, codeCmdsHostFlag, codeCmdsTabFlag = "", "", ""
+		codeCmdsFolderFlag, codeCmdsEditorFlag, codeCmdsTabFlag = "", "", ""
 		if f := rootCmd.PersistentFlags().Lookup("quiet"); f != nil {
 			_ = f.Value.Set("false")
 			f.Changed = false
@@ -346,9 +349,9 @@ func TestCodeExecUsageErrorsExitTwo(t *testing.T) {
 		args []string
 	}{
 		{"missing command", []string{"exec"}},
-		{"--host with --folder", []string{"exec", "x", "--host", "h1", "--folder", "/f"}},
+		{"--editor with --folder", []string{"exec", "x", "--editor", "h1", "--folder", "/f"}},
 		{"unknown flag", []string{"exec", "x", "--bogus"}},
-		{"hosts arg-count violation", []string{"hosts", "x"}},
+		{"editors arg-count violation", []string{"editors", "x"}},
 		{"commands arg-count violation", []string{"commands", "x"}},
 	}
 	for _, tc := range cases {
@@ -356,6 +359,21 @@ func TestCodeExecUsageErrorsExitTwo(t *testing.T) {
 			_, _, err := runCodeCmd(t, tc.args...)
 			if err == nil || exitCode(err) != exitUsage {
 				t.Errorf("rk code %v: err = %v (code %d), want usage exit 2", tc.args, err, exitCode(err))
+			}
+		})
+	}
+}
+
+func TestCodeRetiredHostFlagExitsTwo(t *testing.T) {
+	installCodeBridgeEnv(t)
+	for _, args := range [][]string{
+		{"exec", "x", "--host", "h1"},
+		{"commands", "--host", "h1"},
+	} {
+		t.Run(args[0], func(t *testing.T) {
+			stdout, _, err := runCodeCmd(t, args...)
+			if exitCode(err) != exitUsage || err.Error() != "unknown flag: --host" || stdout != "" {
+				t.Errorf("rk code %v: stdout = %q, err = %v (code %d), want empty stdout and an unknown flag usage error", args, stdout, err, exitCode(err))
 			}
 		})
 	}
@@ -406,7 +424,7 @@ func TestCodeExecNoHostHint(t *testing.T) {
 	if stdout != "" {
 		t.Errorf("stdout = %q, want empty on failure", stdout)
 	}
-	want := "error: no code-bridge host — open the code lens on /nope (or check `rk doctor`)"
+	want := "error: no live editor — open the code lens on /nope (or check `rk doctor`)"
 	if !strings.Contains(stderr, want) {
 		t.Errorf("stderr = %q, want it to contain %q", stderr, want)
 	}
@@ -422,9 +440,73 @@ func TestCodeExecAmbiguousHostsListThem(t *testing.T) {
 	if err == nil || exitCode(err) != 1 {
 		t.Fatalf("err = %v (code %d), want operational exit 1", err, exitCode(err))
 	}
-	for _, want := range []string{"aa01  /a", "bb02  /b"} {
+	for _, want := range []string{"pass --editor to pick one", "aa01  /a", "bb02  /b"} {
 		if !strings.Contains(stderr, want) {
-			t.Errorf("stderr = %q, want it to list %q", stderr, want)
+			t.Errorf("stderr = %q, want it to contain %q", stderr, want)
+		}
+	}
+}
+
+func TestCodeExecResolutionErrorEnvelope(t *testing.T) {
+	const noEditor = "no live editor — open the code lens on /nope (or check `rk doctor`)"
+	cases := []struct {
+		name    string
+		flags   []string
+		live    bool
+		cause   error
+		message string
+	}{
+		{"ambiguous", []string{"--folder", "/nope"}, true, codebridge.ErrAmbiguous, "multiple live editors — pass --editor to pick one:"},
+		{"unknown id", []string{"--editor", "unknown"}, false, codebridge.ErrNoHost, "no editor with id unknown"},
+		{"no editor", []string{"--folder", "/nope"}, false, codebridge.ErrNoHost, noEditor},
+		{"empty all", []string{"--all"}, false, codebridge.ErrNoHost, noEditor},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			stateHome := installCodeBridgeEnv(t)
+			withCodeTargetFolder(t, "/nope")
+			if tc.live {
+				startFakeCodeHost(t, stateHome, "aa01", "/a", "3.19.0", codeStartedAgo(time.Minute))
+				startFakeCodeHost(t, stateHome, "bb02", "/b", "3.19.0", codeStartedAgo(time.Minute))
+			}
+
+			stdout, stderr, err := runCodeCmd(t, append([]string{"exec", "x", "--json"}, tc.flags...)...)
+			if exitCode(err) != 1 || !errors.Is(err, tc.cause) {
+				t.Errorf("err = %v (exit %d), want exit 1 and cause %v", err, exitCode(err), tc.cause)
+			}
+			want := fmt.Sprintf("{\n  \"ok\": false,\n  \"error\": {\n    \"code\": \"operational\",\n    \"message\": %q\n  }\n}\n", tc.message)
+			if stdout != want {
+				t.Errorf("stdout = %q, want %q", stdout, want)
+			}
+			if firstLine, _, _ := strings.Cut(stderr, "\n"); firstLine != "error: "+tc.message {
+				t.Errorf("first stderr line = %q, want error: %s", firstLine, tc.message)
+			}
+		})
+	}
+}
+
+func TestCodeExecByEditorFlag(t *testing.T) {
+	stateHome := installCodeBridgeEnv(t)
+	a := startFakeCodeHost(t, stateHome, "aa01", "/a", "3.19.0", codeStartedAgo(time.Minute))
+	b := startFakeCodeHost(t, stateHome, "bb02", "/b", "3.19.0", codeStartedAgo(time.Minute))
+	withCodeTargetFolder(t, "/a")
+
+	if _, _, err := runCodeCmd(t, "exec", "x", "--editor", "bb02"); err != nil {
+		t.Fatalf("exec --editor bb02: %v", err)
+	}
+	_, receivedA := a.commandRequest("x")
+	_, receivedB := b.commandRequest("x")
+	if receivedA || !receivedB {
+		t.Errorf("command reached aa01=%t and bb02=%t, want bb02 only", receivedA, receivedB)
+	}
+
+	_, stderr, err := runCodeCmd(t, "exec", "x", "--editor", "missing")
+	if exitCode(err) != 1 {
+		t.Fatalf("exec --editor missing: err = %v (code %d), want operational exit 1", err, exitCode(err))
+	}
+	for _, want := range []string{"error: no editor with id missing", "aa01  /a", "bb02  /b"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr = %q, want it to contain %q", stderr, want)
 		}
 	}
 }
@@ -441,8 +523,8 @@ func TestCodeExecSingleHostFallbackNote(t *testing.T) {
 	if stdout != "null\n" {
 		t.Errorf("stdout = %q, want the result", stdout)
 	}
-	if !strings.Contains(stderr, "using host h1 (/repo)") {
-		t.Errorf("stderr = %q, want the using-host note", stderr)
+	if !strings.Contains(stderr, "using editor h1 (/repo)") {
+		t.Errorf("stderr = %q, want the using-editor note", stderr)
 	}
 }
 
@@ -571,8 +653,8 @@ func TestCodeExecAllPartialFailureExitsOne(t *testing.T) {
 	if env.OK {
 		t.Errorf("ok = true, want false when a host failed (stdout %s)", stdout)
 	}
-	if env.Error == nil || env.Error.Message != "at least one host failed" {
-		t.Errorf("error = %+v, want the %q verdict beside result", env.Error, "at least one host failed")
+	if env.Error == nil || env.Error.Message != "at least one editor failed" {
+		t.Errorf("error = %+v, want the %q verdict beside result", env.Error, "at least one editor failed")
 	}
 	results := env.Result
 	if len(results) != 2 || results[1].Response.OK || results[1].Response.Error == nil ||
@@ -581,16 +663,16 @@ func TestCodeExecAllPartialFailureExitsOne(t *testing.T) {
 	}
 }
 
-// --- hosts ---
+// --- editors ---
 
-func TestCodeHostsTable(t *testing.T) {
+func TestCodeEditorsTable(t *testing.T) {
 	stateHome := installCodeBridgeEnv(t)
 	startFakeCodeHost(t, stateHome, "aa01", "/repo", "3.19.0", codeStartedAgo(3*time.Minute))
 	startFakeCodeHost(t, stateHome, "bb02", "/other", "3.18.0", codeStartedAgo(3*time.Minute))
 
-	stdout, stderr, err := runCodeCmd(t, "hosts")
+	stdout, stderr, err := runCodeCmd(t, "editors")
 	if err != nil {
-		t.Fatalf("hosts error: %v", err)
+		t.Fatalf("editors error: %v", err)
 	}
 	if stderr != "" {
 		t.Errorf("stderr = %q, want empty (no prunes)", stderr)
@@ -602,23 +684,23 @@ func TestCodeHostsTable(t *testing.T) {
 	}
 
 	// --quiet parity: data rows survive; only chatter would be dropped.
-	quietStdout, _, err := runCodeCmd(t, "hosts", "--quiet")
+	quietStdout, _, err := runCodeCmd(t, "editors", "--quiet")
 	if err != nil {
-		t.Fatalf("hosts --quiet error: %v", err)
+		t.Fatalf("editors --quiet error: %v", err)
 	}
 	if quietStdout != stdout {
 		t.Errorf("--quiet stdout = %q, want the same rows as %q", quietStdout, stdout)
 	}
 }
 
-func TestCodeHostsJSON(t *testing.T) {
+func TestCodeEditorsJSON(t *testing.T) {
 	stateHome := installCodeBridgeEnv(t)
 	startFakeCodeHost(t, stateHome, "aa01", "/repo", "3.19.0", codeStartedAgo(time.Minute))
 	startFakeCodeHost(t, stateHome, "bb02", "/other", "3.18.0", codeStartedAgo(time.Minute))
 
-	stdout, _, err := runCodeCmd(t, "hosts", "--json")
+	stdout, _, err := runCodeCmd(t, "editors", "--json")
 	if err != nil {
-		t.Fatalf("hosts --json error: %v, want exit 0", err)
+		t.Fatalf("editors --json error: %v, want exit 0", err)
 	}
 	var records []codebridge.HostRecord
 	unwrapEnvelopeResult(t, stdout, &records)
@@ -627,23 +709,54 @@ func TestCodeHostsJSON(t *testing.T) {
 	}
 }
 
-func TestCodeHostsEmpty(t *testing.T) {
+func TestCodeEditorsEmpty(t *testing.T) {
 	installCodeBridgeEnv(t)
 
-	stdout, _, err := runCodeCmd(t, "hosts")
+	stdout, _, err := runCodeCmd(t, "editors")
 	if err != nil {
-		t.Fatalf("hosts error: %v", err)
+		t.Fatalf("editors error: %v", err)
 	}
 	if stdout != "" {
-		t.Errorf("stdout = %q, want nothing for zero hosts", stdout)
+		t.Errorf("stdout = %q, want nothing for zero editors", stdout)
 	}
 
-	stdout, _, err = runCodeCmd(t, "hosts", "--json")
+	stdout, _, err = runCodeCmd(t, "editors", "--json")
 	if err != nil {
-		t.Fatalf("hosts --json error: %v, want exit 0", err)
+		t.Fatalf("editors --json error: %v, want exit 0", err)
 	}
 	if want := "{\n  \"ok\": true,\n  \"result\": []\n}\n"; stdout != want {
-		t.Errorf("stdout = %q, want %q for zero hosts under --json", stdout, want)
+		t.Errorf("stdout = %q, want %q for zero editors under --json", stdout, want)
+	}
+}
+
+func TestCodeEditorsAliasRunsWithDeprecationPointer(t *testing.T) {
+	stateHome := installCodeBridgeEnv(t)
+	// A future startedAt keeps the elapsed age column at 0s for both listings.
+	startFakeCodeHost(t, stateHome, "aa01", "/repo", "3.19.0", codeStartedAgo(-time.Hour))
+	wantWarning := "Command \"hosts\" is deprecated, use `rk code editors` instead\n"
+
+	want, stderr, err := runCodeCmd(t, "editors")
+	if err != nil || !strings.Contains(want, "aa01") || stderr != "" {
+		t.Fatalf("rk code editors: stdout = %q, stderr = %q, err = %v", want, stderr, err)
+	}
+	stdout, stderr, err := runCodeCmd(t, "hosts")
+	if err != nil || stdout != want || stderr != wantWarning {
+		t.Errorf("rk code hosts: stdout = %q, stderr = %q, err = %v, want stdout %q and stderr %q", stdout, stderr, err, want, wantWarning)
+	}
+
+	stdout, stderr, err = runCodeCmd(t, "hosts", "--json")
+	if err != nil || stderr != wantWarning {
+		t.Fatalf("rk code hosts --json: stderr = %q, err = %v, want stderr %q", stderr, err, wantWarning)
+	}
+	var records []codebridge.HostRecord
+	unwrapEnvelopeResult(t, stdout, &records)
+	if len(records) != 1 || records[0].HostID != "aa01" {
+		t.Errorf("rk code hosts --json: records = %+v, want aa01", records)
+	}
+
+	stdout, _, err = runCodeCmd(t, "hosts", "stray")
+	if exitCode(err) != exitUsage || stdout != "" {
+		t.Errorf("rk code hosts stray: stdout = %q, err = %v (code %d), want empty stdout and usage exit 2", stdout, err, exitCode(err))
 	}
 }
 
@@ -664,19 +777,19 @@ func TestCodeCommandsSorted(t *testing.T) {
 	}
 }
 
-func TestCodeCommandsByHostFlag(t *testing.T) {
+func TestCodeCommandsByEditorFlag(t *testing.T) {
 	stateHome := installCodeBridgeEnv(t)
 	startFakeCodeHost(t, stateHome, "aa01", "/a", "3.19.0", codeStartedAgo(time.Minute))
 	b := startFakeCodeHost(t, stateHome, "bb02", "/b", "3.19.0", codeStartedAgo(time.Minute))
 	b.commands = []string{"only.on.b"}
 	withCodeTargetFolder(t, "/a")
 
-	stdout, _, err := runCodeCmd(t, "commands", "--host", "bb02")
+	stdout, _, err := runCodeCmd(t, "commands", "--editor", "bb02")
 	if err != nil {
-		t.Fatalf("commands --host error: %v", err)
+		t.Fatalf("commands --editor error: %v", err)
 	}
 	if stdout != "only.on.b\n" {
-		t.Errorf("stdout = %q, want the --host-targeted command list", stdout)
+		t.Errorf("stdout = %q, want the --editor-targeted command list", stdout)
 	}
 }
 
@@ -790,10 +903,10 @@ func TestCodeExecTabEmptyRootFallsThrough(t *testing.T) {
 	}
 }
 
-func TestCodeExecTabHostConflictExitsTwo(t *testing.T) {
+func TestCodeExecTabEditorConflictExitsTwo(t *testing.T) {
 	installCodeBridgeEnv(t)
-	if _, _, err := runCodeCmd(t, "exec", "--tab", "--host", "aa01", "x.y"); err == nil || exitCode(err) != exitUsage {
-		t.Errorf("--tab --host: err = %v (code %d), want exit 2", err, exitCode(err))
+	if _, _, err := runCodeCmd(t, "exec", "--tab", "--editor", "aa01", "x.y"); err == nil || exitCode(err) != exitUsage {
+		t.Errorf("--tab --editor: err = %v (code %d), want exit 2", err, exitCode(err))
 	}
 	if _, _, err := runCodeCmd(t, "exec", "--tab=@9", "--folder", "/x", "x.y"); err == nil || exitCode(err) != exitUsage {
 		t.Errorf("--tab --folder: err = %v (code %d), want exit 2", err, exitCode(err))
@@ -835,7 +948,7 @@ func TestCodeCommandsTabArm(t *testing.T) {
 
 // Two hosts on one folder (two tabs on one worktree), caller's pane in @5:
 // the no-flag default resolves the caller's own tab and picks the @5 host
-// directly — no folder ambiguity, no using-host note.
+// directly — no folder ambiguity, no using-editor note.
 func TestCodeExecOwnTabDefaultPicksCallerTab(t *testing.T) {
 	stateHome := installCodeBridgeEnv(t)
 	aa := startFakeCodeHostRecord(t, stateHome, codebridge.HostRecord{
@@ -863,8 +976,8 @@ func TestCodeExecOwnTabDefaultPicksCallerTab(t *testing.T) {
 	if _, ok := aa.commandRequest("x.y"); ok {
 		t.Error("the @3 host answered; want the caller's @5 host")
 	}
-	if strings.Contains(stderr, "using host") {
-		t.Errorf("stderr = %q, want no using-host note (tab-direct is not the fallback)", stderr)
+	if strings.Contains(stderr, "using editor") {
+		t.Errorf("stderr = %q, want no using-editor note (tab-direct is not the fallback)", stderr)
 	}
 }
 
@@ -918,7 +1031,7 @@ func TestCodeExecFolderFlagSkipsOwnTab(t *testing.T) {
 	}
 }
 
-func TestCodeHostsTableTabColumns(t *testing.T) {
+func TestCodeEditorsTableTabColumns(t *testing.T) {
 	stateHome := installCodeBridgeEnv(t)
 	startFakeCodeHostRecord(t, stateHome, codebridge.HostRecord{
 		HostID: "aa01", Folder: "/repo", Tab: "@3", Server: "dev",
@@ -926,9 +1039,9 @@ func TestCodeHostsTableTabColumns(t *testing.T) {
 	})
 	startFakeCodeHost(t, stateHome, "bb02", "/other", "3.19.0", codeStartedAgo(3*time.Minute))
 
-	stdout, _, err := runCodeCmd(t, "hosts")
+	stdout, _, err := runCodeCmd(t, "editors")
 	if err != nil {
-		t.Fatalf("hosts error: %v", err)
+		t.Fatalf("editors error: %v", err)
 	}
 	for _, col := range []string{"TAB", "SERVER"} {
 		if !strings.Contains(stdout, col) {
@@ -953,9 +1066,9 @@ func TestCodeHostsTableTabColumns(t *testing.T) {
 	}
 
 	// --json carries the fields (omitempty on the record: absent when unset).
-	stdout, _, err = runCodeCmd(t, "hosts", "--json")
+	stdout, _, err = runCodeCmd(t, "editors", "--json")
 	if err != nil {
-		t.Fatalf("hosts --json error: %v, want exit 0", err)
+		t.Fatalf("editors --json error: %v, want exit 0", err)
 	}
 	var records []codebridge.HostRecord
 	unwrapEnvelopeResult(t, stdout, &records)

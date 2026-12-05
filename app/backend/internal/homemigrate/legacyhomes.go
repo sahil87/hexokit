@@ -41,7 +41,7 @@ type LegacyHomeState struct {
 // without touching the disk — the cb registry probe is the strict,
 // non-pruning codebridge.ProbeLiveHosts, so even a symlinked legacy root is
 // only read, never mutated (pruning stays with ordinary discovery, the same
-// sweep `rk code hosts` performs). Every guard is evaluated per home, so a
+// sweep `rk code editors` performs). Every guard is evaluated per home, so a
 // held config home never holds back the state home.
 func LegacyHomes(ctx context.Context) []LegacyHomeState {
 	var out []LegacyHomeState

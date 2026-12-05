@@ -361,7 +361,7 @@ workspace file's settings) alongside the folder in `cb/hosts/<hostId>.json`,
 so `rk code exec` resolves a tab **directly**:
 
 ```
-rk code exec [--tab @N] <command> [args…]     # host = the one registered with tab @N on this server
+rk code exec [--tab @N] <command> [args…]     # editor = the one registered with tab @N on this server
 ```
 
 Default `--tab` is the caller's own tab, so an agent in a pane says

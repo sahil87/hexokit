@@ -92,6 +92,7 @@ The MCP server has no pane, no `$TMUX`, no `$TMUX_PANE`. Therefore:
   `session`, `riff_preset`, `skill`, `layout`, and `count` only. The
   pre-rename argument `preset` is not aliased: the strict input schema rejects it
   as an unknown argument, and clients pick up the new name when they re-list tools.
+  `code_exec` takes `editor` in place of `host` and the strict schema rejects `host` as an unknown argument.
 
 ## Envelope (`--json`)
 
@@ -113,7 +114,7 @@ stdout; diagnostics stay on stderr. Two shapes:
 - `result` is the verb's own shape. Verbs that already emit `--json` today
   (`mux sessions`, `mux panes`, `mux capture`, `mux process`, `status`, `cron list`,
   `gui status`, `gui windows`, `tab show`, `tab new`, `tab web ls`, `code exec`,
-  `code hosts`, `doctor`, `daemon status`) keep their current document **verbatim
+  `code editors`, `doctor`, `daemon status`) keep their current document **verbatim
   inside `result`**
   — the envelope wraps, it never reshapes. The unwrapped form retires when the
   envelope lands on that verb; there is no compatibility flag.
@@ -339,7 +340,7 @@ Added only when usage asks for it; each needs a policy row like any other tool:
 `--tab @N` contract before it can satisfy the target rule; `tab_web add` carries the
 capability meanwhile), `mux adopt`, `mux reap`,
 `gui on|off|launch|open|windows|wait|click|type|key`, `doctor --json`,
-`code-server start`, `daemon status --json`, `code hosts`, `code commands`.
+`code-server start`, `daemon status --json`, `code editors`, `code commands`.
 
 ### Never tools
 

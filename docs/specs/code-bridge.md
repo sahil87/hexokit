@@ -36,8 +36,8 @@ Two pieces, one contract:
 1. **`rk-code-bridge`** — a ~60-line VS Code extension (TypeScript; deps: `vscode` API + Node `net`),
    source at `app/code-bridge/`. On activate it opens a Unix socket, writes a host record, and serves
    `executeCommand` requests. On deactivate it removes both.
-2. **`rk code`** — a new cobra command group. `exec` resolves the right host, sends the request, prints
-   the result. `hosts` lists live hosts. The VSIX is `go:embed`ded and installed by the existing
+2. **`rk code`** — a Cobra command group. `exec` resolves the editor, sends the request, and prints
+   the result. `editors` lists live editors. The VSIX is `go:embed`ded and installed by the existing
    `rk code-server install` / `update`.
 
 The daemon is not involved. The bridge is peer-to-peer between a shell and an extension host; the
@@ -67,39 +67,41 @@ Newline-delimited JSON over the socket. One request per connection (keeps the ex
 
 ## CLI surface
 
+An editor is one open code-server window with the bridge extension active (the bridge's records call it a host).
+
 ```
 rk code exec <command> [json-arg…]      # run a command; args are JSON literals (bare words → strings)
-      --folder <path>                     # target host by workspace folder (default: git toplevel of cwd)
-      --host <id>                         # target by host id from `rk code hosts`
-      --all                               # fan out to every live host
+      --folder <path>                     # target the editor by workspace folder (default: git toplevel of cwd)
+      --editor <id>                       # target by editor id from rk code editors
+      --all                               # fan out to every live editor
       --timeout 30s
       --json                              # raw response envelope on stdout (default prints result only)
-rk code hosts [--json]                    # live hosts: id, tab, server, folder, pid, age; prunes records whose pid is dead
+rk code editors [--json]                  # list live editors and prune dead host records
 rk code commands [--folder]               # `__commands` — grep-able list of what the palette can do
 ```
 
 Output contract follows the toolkit standard (`toolkit-standards`): stdout is data (the result JSON),
-stderr is diagnostics; exit `0` ok, `1` operational (no host, timeout, command threw), `2` usage (bad
+stderr is diagnostics; exit `0` ok, `1` operational (no editor, timeout, command threw), `2` usage (bad
 JSON arg, unknown flag). `unknown-command` exits 1 with the closest matches on stderr. `--quiet`
 suppresses chatter only (Principle 9).
 
 ### Host resolution
 
-1. `--host` wins (exact host-id match).
+1. `--editor` wins (exact match on the record's `hostId`).
 2. `--tab [@N]` sets a (tab, server) selector matched **directly** against each record's `tab`+`server`;
-   the tab's `@rk_win_code_root` is still read into the folder selector, so a host registered without a
+   the tab's `@rk_win_code_root` is still read into the folder selector, so an editor registered without a
    tab on that folder (a user-opened window, or the `?folder=` degrade frame) is still found by the
    folder fallback.
-3. With no `--host`/`--tab`/`--folder`, a caller inside a tmux pane first tries its **own tab**
+3. With no `--editor`/`--tab`/`--folder`, a caller inside a tmux pane first tries its **own tab**
    (best-effort; outside tmux or with a malformed `$TMUX` the step is skipped silently), then falls
    through to the folder ladder. An explicit `--folder` skips the own-tab step.
 4. The folder — `--folder <path>` or the git toplevel of cwd — is matched against each record's
    `folder`: exact first, then longest-prefix (a worktree under a multi-root workspace still resolves).
-5. No match and exactly one live host → use it, with a stderr note. Several → exit 1 listing them (the
+5. No match and exactly one live editor → use it, with a stderr note. Several → exit 1 listing them (the
    listing includes the tab). None → exit 1 with the hint to open the `code` lens on that folder.
 
-`rk code hosts` renders `TAB` and `SERVER` columns (`-` when a host registered without a tab); `--json`
-carries the fields.
+`rk code editors` renders `TAB` and `SERVER` columns (`-` when an editor registered without a tab).
+`--json` carries the host records.
 
 ### No `rk code open` (yet)
 
@@ -199,7 +201,7 @@ that privilege level and no wider.
 3. Version skew: the record carries `extVersion`; the CLI warns on stderr when it is older than its
    embedded version and suggests `rk code-server update`. Protocol is additive-only, so mismatch
    degrades, never breaks.
-4. `rk doctor` gains a line: bridge installed / live hosts.
+4. `rk doctor` reports the installed bridge version and live editor count.
 5. `rk skill code` topic page so agents discover the surface; `rk help-dump` picks up the group
    automatically (toolkit-standards new-surface check).
 
@@ -234,7 +236,7 @@ mile — refresh, focus, open the diffs the reviewer should start with — not t
 | Phase | Deliverable | Proves |
 |-------|-------------|--------|
 | P1 (spike, ~½ day) | Extension + hand-installed VSIX; throwaway `nc -U` script | Socket path length, eager activation, that `executeCommand` from a socket callback behaves on the ext-host event loop |
-| P2 | `rk code exec / hosts / commands`; host resolution; embed + install step; `rk doctor` line | Distribution and version-skew story |
+| P2 | `rk code exec / editors / commands`, editor resolution, embed + install step, and `rk doctor` line | Distribution and version-skew story |
 | P3 | `rk skill code` topic page; `rk code open` once `@rk_code_folder` exists | Agent-facing ergonomics |
 
 ## Follow-on work (after this change ships)
@@ -245,7 +247,7 @@ The bridge is a capability; nothing invokes it until the agent side is wired. In
    consuming repo's toolkit skill (e.g. loom's `.claude/skills/shll-toolkit`) needs a matching pointer
    so an agent asked to "prep PR #N" reaches for `rk code exec` instead of describing clicks.
 2. **A "prepare PR for review" recipe as a consumer-side skill** (e.g. `/review-prep <pr>`): worktree +
-   `gh pr checkout`, wait for the host to register (`rk code hosts`), then `pr.refreshList`, focus the
+   `gh pr checkout`, wait for the editor to appear in `rk code editors`, then `pr.refreshList`, focus the
    PR sidebar, open the first diffs, `rk notify`. This is the motivating use case — without it the bridge
    is unused.
 3. **Close the latch gap — `@rk_code_folder` + `rk code open`.** The recipe above keeps one human step

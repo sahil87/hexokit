@@ -955,8 +955,8 @@ func codeServerCheck(home string, lookPath func(string) (string, error), dial fu
 // code bridge row's production inputs — tests substitute them so
 // runDoctorChecks never touches the real embed dir or state dir. The version
 // is "" when the build carries no VSIX (a dev build — the row then omits the
-// bundled-is-newer clause); the host count is the same liveness-pruning
-// enumeration `rk code hosts` performs.
+// bundled-is-newer clause); the editor count is the same liveness-pruning
+// enumeration `rk code editors` performs.
 var codeBridgeEmbeddedVersion = func() string {
 	_, version, ok := codebridge.Embedded()
 	if !ok {
@@ -981,7 +981,7 @@ var codeBridgeLiveHostCount = func() (int, error) {
 }
 
 // codeBridgeCheck reports the rk-code-bridge extension's state: not installed
-// (a remediation note), else the installed version and live host count, plus
+// (a remediation note), else the installed version and live editor count, plus
 // a bundled-is-newer clause when the embedded VSIX is ahead. Always OK-shaped
 // — the bridge is optional tooling, never a dependency failure. Pure over the
 // injected (extensionsDir, embeddedVersion, listHosts) triple so tests never
@@ -999,9 +999,9 @@ func codeBridgeCheck(extensionsDir string, embeddedVersion string, listHosts fun
 	}
 	n, err := listHosts()
 	if err != nil {
-		check.Note = fmt.Sprintf("installed v%s; live host count unavailable — enumeration failed: %v", installed, err)
+		check.Note = fmt.Sprintf("installed v%s; live editor count unavailable — enumeration failed: %v", installed, err)
 	} else {
-		check.Note = fmt.Sprintf("installed v%s; %d live host(s)", installed, n)
+		check.Note = fmt.Sprintf("installed v%s; %d live editor(s)", installed, n)
 	}
 	if embeddedVersion != "" && codebridge.OlderThan(installed, embeddedVersion) {
 		check.Note += fmt.Sprintf("; bundled v%s is newer — run rk code-server update", embeddedVersion)
