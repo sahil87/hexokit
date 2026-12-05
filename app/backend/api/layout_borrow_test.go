@@ -2,12 +2,14 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -421,5 +423,129 @@ func TestLayoutReturnChainedOnLiveServer(t *testing.T) {
 	}
 	if got := readLayoutOption(t, server, home); got != "h(web,tty)" {
 		t.Errorf("home @rk_win_layout = %q, want h(web,tty) (dismissed slot re-added)", got)
+	}
+}
+
+type lockProbingResponse struct {
+	*httptest.ResponseRecorder
+	probe func()
+}
+
+func (w lockProbingResponse) Write(data []byte) (int, error) {
+	w.probe()
+	return w.ResponseRecorder.Write(data)
+}
+
+func TestLayoutWritersReleaseLocksBeforeHTTPResponse(t *testing.T) {
+	server, ids := withLayoutTmux(t)
+	home, holder := ids[0], ids[1]
+	leaf := home + "/tty"
+	router := layoutRouterWithProdTmux(t)
+
+	for _, tc := range []struct {
+		name, path, body string
+		status           int
+	}{
+		{"borrow", "/api/layout/borrow", fmt.Sprintf(`{"to":%q,"leaf":%q,"tree":%q}`, holder, leaf, "h(tty,"+leaf+")"), http.StatusOK},
+		{"return", "/api/layout/return", fmt.Sprintf(`{"from":%q,"leaf":%q}`, holder, leaf), http.StatusOK},
+		{"return conflict", "/api/layout/return", fmt.Sprintf(`{"from":%q,"leaf":%q}`, holder, leaf), http.StatusConflict},
+		{"options", "/api/windows/" + holder + "/options", `{"options":{"@rk_win_layout":"code"}}`, http.StatusOK},
+		{"invalid options", "/api/windows/" + holder + "/options", `{"options":{"@rk_win_layout":"invalid"}}`, http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, tc.path+"?server="+server, strings.NewReader(tc.body))
+			rec := lockProbingResponse{ResponseRecorder: httptest.NewRecorder(), probe: func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+				defer cancel()
+				_, release, err := tmux.LockWebTabs(ctx, holder, server)
+				if err != nil {
+					t.Errorf("response started while a layout lock was held: %v", err)
+					return
+				}
+				release()
+			}}
+			router.ServeHTTP(rec, req)
+			if rec.Code != tc.status {
+				t.Errorf("status = %d, want %d: %s", rec.Code, tc.status, rec.Body)
+			}
+		})
+	}
+}
+
+type pausedLayoutWrite struct {
+	prodTmuxOps
+	reached chan struct{}
+	resume  chan struct{}
+}
+
+func (p *pausedLayoutWrite) SetWindowLayouts(ctx context.Context, server string, pairs []tmux.WindowLayoutWrite) error {
+	close(p.reached)
+	select {
+	case <-p.resume:
+		return p.prodTmuxOps.SetWindowLayouts(ctx, server, pairs)
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func TestLayoutReturnSerializesBrowserOpenOnHolder(t *testing.T) {
+	server, ids := withLayoutTmux(t)
+	home, holder := ids[0], ids[1]
+	setLayoutOption(t, server, holder, "h(tty,"+home+"/tty)")
+	paneCtx, cancelPane := context.WithTimeout(context.Background(), 5*time.Second)
+	pane, err := tmux.RunOutput(paneCtx, []string{"-L", server, "display-message", "-p", "-t", holder, "#{pane_id}"}, tmux.RunOpts{})
+	cancelPane()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ops := &pausedLayoutWrite{reached: make(chan struct{}), resume: make(chan struct{})}
+	resume := sync.OnceFunc(func() { close(ops.resume) })
+	defer resume()
+	router, daemon := NewTestRouterAndServer(slog.Default(), &prodSessionFetcher{}, ops, "test-host")
+	daemon.initSSEHub()
+	daemon.sseHub.clients[server] = []*sseClient{{server: server, ch: make(chan hubEvent, 1)}}
+
+	returned := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		body := fmt.Sprintf(`{"from":%q,"leaf":%q}`, holder, home+"/tty")
+		returned <- postWebVerb(t, router, "/api/layout/return?server="+server, body)
+	}()
+	select {
+	case <-ops.reached:
+	case rec := <-returned:
+		t.Fatalf("return did not reach the write: %d %s", rec.Code, rec.Body)
+	case <-time.After(5 * time.Second):
+		t.Fatal("return did not reach the write")
+	}
+
+	probeCtx, cancelProbe := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	_, unlock, err := tmux.LockWebTabs(probeCtx, holder, server)
+	cancelProbe()
+	if !errors.Is(err, context.DeadlineExceeded) {
+		if unlock != nil {
+			unlock()
+		}
+		t.Fatalf("window edit escaped the in-flight layout transaction: %v", err)
+	}
+
+	opened := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		body := fmt.Sprintf(`{"url":":4321","pane":%q,"server":%q}`, strings.TrimSpace(string(pane)), server)
+		opened <- postWebVerb(t, router, "/api/windows/"+holder+"/open-url", body)
+	}()
+	resume()
+	for name, done := range map[string]<-chan *httptest.ResponseRecorder{"return": returned, "open": opened} {
+		select {
+		case rec := <-done:
+			if rec.Code != http.StatusOK {
+				t.Errorf("%s status = %d: %s", name, rec.Code, rec.Body)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s did not complete", name)
+		}
+	}
+	if got := readLayoutOption(t, server, holder); got != "h(tty,web)" {
+		t.Errorf("holder layout = %q, want the returned leaf gone and the open's web surface visible", got)
 	}
 }

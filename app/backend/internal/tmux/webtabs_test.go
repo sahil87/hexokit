@@ -3,10 +3,13 @@ package tmux
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"rk/internal/layoutspec"
 	"rk/internal/present"
 )
 
@@ -772,5 +775,251 @@ func TestShowWindowOptions(t *testing.T) {
 	}
 	if opts[LayoutOption] != "split-h:tty,web" || opts[WebTabOption(1)] != "/proxy/8080/" {
 		t.Errorf("ShowWindowOptions = %v", opts)
+	}
+}
+
+func TestWebAddShowPersistsLayoutAndSelection(t *testing.T) {
+	server := withSessionOrderTmux(t)
+	id := windowID(t, server, "boot:0")
+	ctx := context.Background()
+	first := "https://example.test/first"
+	second := "https://example.test/second"
+	seedWebFamily(t, server, id, []string{first}, nil, 1)
+	legacyTmuxDo(t, server, "set-option", "-w", "-t", id, LayoutOption, "h(tty,@3/web)")
+	n, existed, err := WebAddShow(ctx, id, server, second, "")
+	if err != nil || n != 2 || existed {
+		t.Fatalf("new WebAddShow = %d, %v, %v", n, existed, err)
+	}
+	webMustHeld(t, server, id, WebTabOption(2), second)
+	webMustHeld(t, server, id, WebActiveOption, "2")
+	fam, err := ReadWebTabFamily(ctx, id, server)
+	if err != nil || fam.Layout != "h(tty,v(@3/web,web))" {
+		t.Fatalf("layout = %q, err = %v", fam.Layout, err)
+	}
+	n, existed, err = WebAddShow(ctx, id, server, first, "")
+	if err != nil || n != 1 || !existed {
+		t.Fatalf("repeat WebAddShow = %d, %v, %v", n, existed, err)
+	}
+	webMustHeld(t, server, id, WebActiveOption, "1")
+	webMustUnset(t, server, id, WebTabOption(3))
+}
+
+func TestWebAddShowMaterializesLegacySlot(t *testing.T) {
+	server := withSessionOrderTmux(t)
+	id := windowID(t, server, "boot:0")
+	legacyTmuxDo(t, server, "set-option", "-w", "-t", id, legacyWinURLOption, "https://legacy.example")
+	n, existed, err := WebAddShow(context.Background(), id, server, "https://new.example", "")
+	if n != 2 || existed || err != nil {
+		t.Fatalf("WebAddShow = %d, %v, %v", n, existed, err)
+	}
+	family, err := ReadWebTabFamily(context.Background(), id, server)
+	if err != nil || !slices.Equal(family.Tabs, []string{"https://legacy.example", "https://new.example"}) || family.Active != 2 {
+		t.Fatalf("family = %+v, err = %v", family, err)
+	}
+}
+
+func TestWebAddAndShowShareLockAcrossWindowSpellings(t *testing.T) {
+	server := withSessionOrderTmux(t)
+	id := windowID(t, server, "boot:0")
+	alias := "@0" + strings.TrimPrefix(id, "@")
+	ctx := context.Background()
+
+	// An independent lock holder makes both writes overlap deterministically.
+	_, release, err := LockWebTabs(ctx, id, server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	results := make(chan error, 2)
+	for _, writer := range []struct {
+		id  string
+		add func(context.Context, string, string, string, string) (int, bool, error)
+	}{{alias, WebAdd}, {id, WebAddShow}} {
+		go func() {
+			bounded, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+			defer cancel()
+			_, _, err := writer.add(bounded, writer.id, server, "https://blocked.example", "")
+			results <- err
+		}()
+	}
+	for range 2 {
+		if err := <-results; !errors.Is(err, context.DeadlineExceeded) {
+			release()
+			t.Fatalf("independent writer bypassed the web-tab lock: %v", err)
+		}
+	}
+	release()
+
+	go func() {
+		_, _, err := WebAdd(ctx, alias, server, "https://cli.example", "")
+		results <- err
+	}()
+	go func() {
+		_, _, err := WebAddShow(ctx, id, server, "https://viewer.example", "")
+		results <- err
+	}()
+	for range 2 {
+		if err := <-results; err != nil {
+			t.Fatal(err)
+		}
+	}
+	family, err := ReadWebTabFamily(ctx, id, server)
+	if err != nil || len(family.Tabs) != 2 || !slices.Contains(family.Tabs, "https://cli.example") ||
+		family.Active < 1 || family.Tabs[family.Active-1] != "https://viewer.example" {
+		t.Fatalf("family = %+v, err = %v", family, err)
+	}
+}
+
+func TestWebAddShowKeepsMigratedLegacyRoot(t *testing.T) {
+	server := withSessionOrderTmux(t)
+	id := windowID(t, server, "boot:0")
+	root := t.TempDir()
+	report := "/present/" + id + "/1/report.html"
+	legacyTmuxDo(t, server, "set-option", "-w", "-t", id, legacyWinURLOption, report)
+	legacyTmuxDo(t, server, "set-option", "-w", "-t", id, LegacyWinPresentRootOption, root)
+
+	ctx, cancel := context.WithTimeout(context.Background(), TmuxTimeout)
+	defer cancel()
+	if err := MigrateLegacyOptions(ctx, server); err != nil {
+		t.Fatalf("migrate report root: %v", err)
+	}
+	webMustHeld(t, server, id, WebTabRootOption(1), root)
+	webMustUnset(t, server, id, LegacyWinPresentRootOption)
+
+	const newURL = "https://new.example"
+	index, existed, err := WebAddShow(ctx, id, server, newURL, "")
+	if err != nil || existed || index != 2 {
+		t.Fatalf("append = %d, %v, %v", index, existed, err)
+	}
+	family, err := ReadWebTabFamily(ctx, id, server)
+	if err != nil || !slices.Equal(family.Tabs, []string{report, newURL}) ||
+		!slices.Equal(family.Roots, []string{root, ""}) || family.Active != 2 {
+		t.Fatalf("family = %+v, err = %v", family, err)
+	}
+}
+
+func TestWebAddShowKeepsDistinctFileFragments(t *testing.T) {
+	server := withSessionOrderTmux(t)
+	id := windowID(t, server, "boot:0")
+	root := t.TempDir()
+	base := present.PresentURL("report.html", root, server, func() int64 { return 100 })
+	pinWebNow(t, 100)
+	ctx := context.Background()
+
+	for i, fragment := range []string{"#first", "#second"} {
+		index, existed, err := WebAddShow(ctx, id, server, base+fragment, root)
+		if err != nil || existed || index != i+1 {
+			t.Fatalf("append %s = %d, %v, %v", fragment, index, existed, err)
+		}
+	}
+	family, err := ReadWebTabFamily(ctx, id, server)
+	if err != nil || !slices.Equal(family.Tabs, []string{base + "#first", base + "#second"}) || family.Active != 2 {
+		t.Fatalf("family = %+v, err = %v", family, err)
+	}
+
+	index, existed, err := WebAddShow(ctx, id, server, base+"#first", root)
+	if err != nil || !existed || index != 1 {
+		t.Fatalf("reopen #first = %d, %v, %v", index, existed, err)
+	}
+	webMustHeld(t, server, id, WebActiveOption, "1")
+}
+
+// TestWebAddShowReclaimsBorrowedWebSurface pins the open-on-a-lent-surface
+// case: when another tab holds this window's web leaf, showing a page takes
+// the surface back (holder written first), so home renders the page rather
+// than the borrowed-surface placeholder.
+func TestWebAddShowReclaimsBorrowedWebSurface(t *testing.T) {
+	server := withSessionOrderTmux(t)
+	home := windowID(t, server, "boot:0")
+	legacyTmuxDo(t, server, "new-window", "-d", "-t", "=boot:")
+	holder := windowID(t, server, "boot:1")
+	legacyTmuxDo(t, server, "set-option", "-w", "-t", home, LayoutOption, "tty")
+	legacyTmuxDo(t, server, "set-option", "-w", "-t", holder, LayoutOption, "h(tty,"+home+"/web)")
+
+	if _, _, err := WebAddShow(context.Background(), home, server, "https://example.com", ""); err != nil {
+		t.Fatal(err)
+	}
+	webMustHeld(t, server, holder, LayoutOption, "tty")
+	windows, err := ListServerWindowLayouts(context.Background(), server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	DeriveAwayIn(windows)
+	for _, w := range windows {
+		if w.WindowID != home {
+			continue
+		}
+		if w.AwayIn["web"] != "" {
+			t.Errorf("web still away in %s", w.AwayIn["web"])
+		}
+		tree, err := layoutspec.Parse(w.Layout)
+		if err != nil || !tree.HasBare("web") {
+			t.Errorf("home layout = %q, want a bare web leaf (err %v)", w.Layout, err)
+		}
+	}
+}
+
+func TestParseServerWindowLayoutsDedupesLinkedWindows(t *testing.T) {
+	got := parseServerWindowLayouts([]string{"@1\th(tty,web)\t", "@2\t\t", "@1\th(tty,web)\t", "malformed", "@3\t\tiframe", "@4\th(tty,code)\tiframe", "@5\t h(tty,@0/web) \t", "@6\t  \tiframe"})
+	want := []WindowInfo{{WindowID: "@1", Layout: "h(tty,web)"}, {WindowID: "@2"}, {WindowID: "@3", Layout: "web"}, {WindowID: "@4", Layout: "h(tty,code)"}, {WindowID: "@5", Layout: "h(tty,@0/web)"}, {WindowID: "@6", Layout: "web"}}
+	if len(got) != len(want) {
+		t.Fatalf("parsed = %+v", got)
+	}
+	for i := range want {
+		if got[i].WindowID != want[i].WindowID || got[i].Layout != want[i].Layout {
+			t.Errorf("row %d = %+v, want %+v (legacy iframe lens reads as web only when the layout is unset)", i, got[i], want[i])
+		}
+	}
+}
+
+// TestWebAddShowReclaimsWebFromEveryHolder covers a duplicated foreign leaf
+// (a replay left two holders): showing clears it from both.
+func TestWebAddShowReclaimsWebFromEveryHolder(t *testing.T) {
+	server := withSessionOrderTmux(t)
+	home := windowID(t, server, "boot:0")
+	legacyTmuxDo(t, server, "new-window", "-d", "-t", "=boot:")
+	legacyTmuxDo(t, server, "new-window", "-d", "-t", "=boot:")
+	first := windowID(t, server, "boot:1")
+	second := windowID(t, server, "boot:2")
+	legacyTmuxDo(t, server, "set-option", "-w", "-t", home, LayoutOption, "tty")
+	legacyTmuxDo(t, server, "set-option", "-w", "-t", first, LayoutOption, "h(tty,"+home+"/web)")
+	legacyTmuxDo(t, server, "set-option", "-w", "-t", second, LayoutOption, "v(tty,"+home+"/web)")
+
+	if _, _, err := WebAddShow(context.Background(), home, server, "https://example.com", ""); err != nil {
+		t.Fatal(err)
+	}
+	webMustHeld(t, server, first, LayoutOption, "tty")
+	webMustHeld(t, server, second, LayoutOption, "tty")
+}
+
+func TestBuildReclaimWebArgvWritesHomeBeforeHolders(t *testing.T) {
+	argv := buildReclaimWebArgv("@0", []WindowOptionOp{optionOp(LayoutOption, "h(tty,web)")},
+		[]WindowLayoutWrite{{WindowID: "@3", Layout: "tty"}, {WindowID: "@4", Layout: "tty"}})
+	joined := strings.Join(argv, " ")
+	home := strings.Index(joined, "-t @0 ")
+	first := strings.Index(joined, "-t @3 ")
+	second := strings.Index(joined, "-t @4 ")
+	if home < 0 || first < 0 || second < 0 || !(home < first && first < second) {
+		t.Fatalf("argv order = %q, want home @0 before holders @3, @4", joined)
+	}
+}
+
+// TestWebAddKeepsTrailingSemicolon pins the option-write escape: tmux reads a
+// trailing ";" as a command separator, so a URL ending in one must round-trip.
+func TestWebAddKeepsTrailingSemicolon(t *testing.T) {
+	server := withSessionOrderTmux(t)
+	id := windowID(t, server, "boot:0")
+	for i, url := range []string{"https://example.com/a?filter=red;", "https://example.com/b#part;"} {
+		if _, _, err := WebAdd(context.Background(), id, server, url, ""); err != nil {
+			t.Fatal(err)
+		}
+		webMustHeld(t, server, id, WebTabOption(i+1), url)
+	}
+}
+
+func TestEscapeTrailingSeparator(t *testing.T) {
+	for in, want := range map[string]string{"a;": `a\;`, "a;b": "a;b", "": "", ";": `\;`} {
+		if got := escapeTrailingSeparator(in); got != want {
+			t.Errorf("escapeTrailingSeparator(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

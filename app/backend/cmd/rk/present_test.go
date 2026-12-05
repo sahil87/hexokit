@@ -18,15 +18,14 @@ import (
 // observers for the faked tmux/notify interactions. The default fake session
 // is pane %3 on window @7 of server "dev" (socket /tmp/tmux-1000/dev).
 type presentFake struct {
-	displayArgs  [][]string
-	webAdds      []presentWebAdd
-	family       tmux.WebTabFamily
-	createdID    []presentCreatedID
-	layoutWrites []presentLayoutWrite
-	selects      []presentWebSelect
-	notified     []string
-	probed       []int
-	wakes        []string
+	displayArgs [][]string
+	webAdds     []presentWebAdd
+	family      tmux.WebTabFamily
+	createdID   []presentCreatedID
+	showAdds    []presentWebAdd
+	notified    []string
+	probed      []int
+	wakes       []string
 }
 
 type presentWebAdd struct {
@@ -38,16 +37,6 @@ type presentWebAdd struct {
 type presentCreatedID struct {
 	session, name, server string
 	ops                   []tmux.WindowOptionOp
-}
-
-type presentLayoutWrite struct {
-	windowID, server string
-	ops              []tmux.WindowOptionOp
-}
-
-type presentWebSelect struct {
-	windowID, server string
-	n                int
 }
 
 func installPresentFakes(t *testing.T) *presentFake {
@@ -90,13 +79,10 @@ func installPresentFakes(t *testing.T) *presentFake {
 		return "@42", nil
 	}
 	tabCreateWindowIDFn = presentCreateWindowIDFn
-	tabSetWindowOptionsFn = func(_ context.Context, windowID, server string, ops []tmux.WindowOptionOp) error {
-		f.layoutWrites = append(f.layoutWrites, presentLayoutWrite{windowID, server, ops})
-		return nil
-	}
-	webSelectFn = func(_ context.Context, windowID, server string, n int) error {
-		f.selects = append(f.selects, presentWebSelect{windowID, server, n})
-		return nil
+	presentWebAddShowFn = func(ctx context.Context, windowID, server, url, root string) (int, bool, error) {
+		n, existed, err := presentWebAddFn(ctx, windowID, server, url, root)
+		f.showAdds = append(f.showAdds, presentWebAdd{windowID, server, url, root, n, existed})
+		return n, existed, err
 	}
 	presentProbeFn = func(_ context.Context, port int) error {
 		f.probed = append(f.probed, port)
@@ -126,12 +112,7 @@ func installPresentFakes(t *testing.T) *presentFake {
 			return tmux.CreateWindowWithOptionsID(session, name, cwd, server, ops)
 		}
 		tabCreateWindowIDFn = presentCreateWindowIDFn
-		tabSetWindowOptionsFn = func(ctx context.Context, windowID, server string, ops []tmux.WindowOptionOp) error {
-			return tmux.SetWindowOptions(ctx, windowID, server, ops)
-		}
-		webSelectFn = func(ctx context.Context, windowID, server string, n int) error {
-			return tmux.WebSelect(ctx, windowID, server, n)
-		}
+		presentWebAddShowFn = tmux.WebAddShow
 		presentProbeFn = func(ctx context.Context, port int) error { return present.ProbePort(ctx, port) }
 		presentNotifyFn = sendNotify
 		tabWakeFn = wakeTabHub
@@ -393,27 +374,15 @@ func TestPresentAndTabWebAddUseRunKitOrigin(t *testing.T) {
 	})
 }
 
-// --show gates on the BARE web leaf (HasBare, the frontend toggle's
-// semantics): a window whose layout shows web only as a foreign @N/web tile
-// still grows its own bare web slot.
-func TestTabWebAddShowForeignWebDoesNotSuppressBareSlot(t *testing.T) {
+func TestTabWebAddShowUsesSharedShowMutation(t *testing.T) {
 	f := installPresentFakes(t)
 	t.Setenv("TMUX_PANE", "%3")
-	f.family = tmux.WebTabFamily{Layout: "h(tty,@3/web)"}
 
 	if _, _, err := runTabCmd(t, "web", "add", "https://example.com", "--show"); err != nil {
 		t.Fatalf("web add --show: %v", err)
 	}
-	if len(f.layoutWrites) != 1 {
-		t.Fatalf("layout writes = %+v, want exactly one (the bare web slot add)", f.layoutWrites)
-	}
-	w := f.layoutWrites[0]
-	if w.windowID != "@7" {
-		t.Errorf("write window = %q, want @7", w.windowID)
-	}
-	if len(w.ops) != 1 || w.ops[0].Key != tmux.LayoutOption || w.ops[0].Value == nil ||
-		*w.ops[0].Value != "h(tty,v(@3/web,web))" {
-		t.Errorf("write ops = %+v, want @rk_win_layout = h(tty,v(@3/web,web))", w.ops)
+	if len(f.showAdds) != 1 || f.showAdds[0].windowID != "@7" || f.showAdds[0].url != "https://example.com" {
+		t.Errorf("show calls = %+v, want one for the calling tab and target", f.showAdds)
 	}
 }
 

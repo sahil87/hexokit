@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -67,7 +68,7 @@ func Notify(ctx context.Context, title, body, url string) (NotifyResult, error) 
 	defer cancel()
 
 	dead := make(map[string]bool)
-	sent := 0
+	sent, failed := 0, 0
 	for _, s := range subs {
 		ws := &webpush.Subscription{
 			Endpoint: s.Endpoint,
@@ -83,7 +84,8 @@ func Notify(ctx context.Context, title, body, url string) (NotifyResult, error) 
 			TTL:             30,
 		})
 		if err != nil {
-			// Transport-level failure: tolerate, don't prune (could be transient).
+			// A transport failure may be transient, so keep the subscription.
+			failed++
 			continue
 		}
 		// Drain and close so connections can be reused.
@@ -96,10 +98,15 @@ func Notify(ctx context.Context, title, body, url string) (NotifyResult, error) 
 		default:
 			if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 				sent++
+			} else {
+				failed++
 			}
 		}
 	}
 
+	if failed > 0 {
+		slog.Warn("web push delivery failed", "failed", failed, "subscriptions", len(subs))
+	}
 	if err := RemoveSubscriptions(dead); err != nil {
 		// Pruning is best-effort; report the count we attempted anyway.
 		return NotifyResult{Sent: sent, Pruned: len(dead)}, err

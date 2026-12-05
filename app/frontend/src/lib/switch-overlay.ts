@@ -7,10 +7,10 @@
  * overlay therefore always ends — it never waits on terminal bytes:
  *
  * - `confirm`: a session snapshot reports the overlay's window active.
- * - `post-settle-snapshot`: the POST resolved 200 and a snapshot NEWER than the
- *   one held at settle arrived, whatever window it reports. At settle the client
- *   still holds the pre-select snapshot (tmux's own event-driven derive lands
- *   later), so ending at settle would bounce every click.
+ * - `post-settle-snapshot`: a snapshot newer than the one held at settle
+ *   reports a different selection. If the POST verified the requested tab,
+ *   a snapshot still carrying the pre-switch selection may have started
+ *   before the POST finished. Wait for confirmation or the deadline.
  * - `post-mismatch`: the 200 itself reported a different active window.
  * - `rejected`: the POST rejected or returned non-2xx.
  * - `deadline`: `CONFIRMATION_WINDOW_MS` elapsed (the POST has no client timeout).
@@ -26,8 +26,9 @@ export interface SwitchOverlay {
   readonly server: string;
   readonly windowId: string;
   readonly seq: number;
-  readonly post: "pending" | "ok";
-  /** Snapshot token held when the POST settled 200; meaningful once `post === "ok"`. */
+  readonly post: "pending" | "ok" | "verified";
+  readonly previousActiveWindowId: string | undefined;
+  /** Snapshot token held when the POST settled 200; meaningful once the POST resolves. */
   readonly snapshotAtSettle: unknown;
 }
 
@@ -48,8 +49,13 @@ export type SwitchPostOutcome =
   | { kind: "resolved"; resp: { ok: boolean; activeWindow?: string } }
   | { kind: "rejected" };
 
-export function startOverlay(server: string, windowId: string, seq: number): SwitchOverlay {
-  return { server, windowId, seq, post: "pending", snapshotAtSettle: undefined };
+export function startOverlay(
+  server: string,
+  windowId: string,
+  seq: number,
+  previousActiveWindowId?: string,
+): SwitchOverlay {
+  return { server, windowId, seq, previousActiveWindowId, post: "pending", snapshotAtSettle: undefined };
 }
 
 const keep = (overlay: SwitchOverlay): OverlayTransition => ({ overlay, ended: null });
@@ -70,7 +76,7 @@ export function onPostSettled(
   if (outcome.kind === "rejected" || !outcome.resp.ok) return end("rejected");
   const reported = outcome.resp.activeWindow;
   if (reported !== undefined && reported !== overlay.windowId) return end("post-mismatch");
-  return keep({ ...overlay, post: "ok", snapshotAtSettle: snapshotToken });
+  return keep({ ...overlay, post: reported === undefined ? "ok" : "verified", snapshotAtSettle: snapshotToken });
 }
 
 /**
@@ -84,10 +90,11 @@ export function onSnapshot(
 ): OverlayTransition {
   if (snapshot.server !== overlay.server) return keep(overlay);
   if (snapshot.activeWindowId === overlay.windowId) return end("confirm");
-  if (overlay.post === "ok" && snapshot.token !== overlay.snapshotAtSettle) {
-    return end("post-settle-snapshot");
+  if (overlay.post === "pending" || snapshot.token === overlay.snapshotAtSettle) return keep(overlay);
+  if (overlay.post === "verified" && snapshot.activeWindowId === overlay.previousActiveWindowId) {
+    return keep(overlay);
   }
-  return keep(overlay);
+  return end("post-settle-snapshot");
 }
 
 /** The deadline timer fired. A superseded `seq` is a no-op. */

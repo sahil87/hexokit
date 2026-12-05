@@ -139,6 +139,23 @@ function isNotifyPayload(data: unknown): data is NotifyPayload {
   return typeof data === "object" && data !== null && !Array.isArray(data);
 }
 
+export type OpenURLNotice = {
+  server: string;
+  windowId: string;
+  tabName: string;
+  host: string;
+  fullUrl?: string;
+};
+
+function isOpenURLNotice(data: unknown): data is OpenURLNotice {
+  return typeof data === "object" && data !== null &&
+    "server" in data && typeof data.server === "string" && /^[a-zA-Z0-9_-]+$/.test(data.server) &&
+    "windowId" in data && typeof data.windowId === "string" && /^@[0-9]+$/.test(data.windowId) &&
+    "tabName" in data && typeof data.tabName === "string" &&
+    "host" in data && typeof data.host === "string" &&
+    (!("fullUrl" in data) || typeof data.fullUrl === "string");
+}
+
 export type SessionContextType = {
   sessionsByServer: Map<string, ProjectSession[]>;
   sessionOrderByServer: Map<string, string[]>;
@@ -195,6 +212,7 @@ export type SessionContextType = {
   /** Subscribe to host-global notification payloads. The shell-level consumer
    *  performs environment, preference, and cross-view claim gating. */
   subscribeNotify: (handler: (payload: NotifyPayload) => void) => () => void;
+  subscribeOpenURL: (handler: (notice: OpenURLNotice) => void) => () => void;
   /** The running daemon version reported over the server-global `event: version`
    *  (no leading "v"). `null` until the first `version` event. */
   daemonVersion: string | null;
@@ -801,6 +819,14 @@ export function SessionProvider({ children }: SessionProviderProps) {
     }
   }, []);
 
+  const openURLSubscribers = useRef(new Set<(notice: OpenURLNotice) => void>());
+  const subscribeOpenURL = useCallback((handler: (notice: OpenURLNotice) => void) => {
+    openURLSubscribers.current.add(handler);
+    return () => {
+      openURLSubscribers.current.delete(handler);
+    };
+  }, []);
+
   // Effective attach set = currentServer ∪ attachedNonCurrent ∩ knownServers.
   // We intersect with known servers so that disappeared servers don't keep ES open.
   const attachedSet = useMemo(() => {
@@ -1024,6 +1050,11 @@ export function SessionProvider({ children }: SessionProviderProps) {
           break;
         case "notify":
           if (isNotifyPayload(data)) fireNotify(data);
+          break;
+        case "open-url":
+          if (isOpenURLNotice(data)) {
+            for (const handler of openURLSubscribers.current) handler(data);
+          }
           break;
         case "version": {
           const d = data as { version?: string; boot?: string; brew?: boolean; started?: number; port?: number };
@@ -1339,6 +1370,7 @@ export function SessionProvider({ children }: SessionProviderProps) {
       subscribeBoardOrder,
       subscribeStatusRefresh,
       subscribeNotify,
+      subscribeOpenURL,
       daemonVersion,
       daemonStarted,
       daemonPort,
@@ -1371,6 +1403,7 @@ export function SessionProvider({ children }: SessionProviderProps) {
       subscribeBoardOrder,
       subscribeStatusRefresh,
       subscribeNotify,
+      subscribeOpenURL,
       daemonVersion,
       daemonStarted,
       daemonPort,
@@ -1714,6 +1747,7 @@ export function StandaloneSessionContextProvider({
     subscribeBoardOrder: value.subscribeBoardOrder ?? (() => () => {}),
     subscribeStatusRefresh: value.subscribeStatusRefresh ?? (() => () => {}),
     subscribeNotify: value.subscribeNotify ?? (() => () => {}),
+    subscribeOpenURL: value.subscribeOpenURL ?? (() => () => {}),
     daemonVersion: value.daemonVersion ?? null,
     daemonStarted: value.daemonStarted ?? null,
     daemonPort: value.daemonPort ?? null,

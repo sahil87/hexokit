@@ -6,6 +6,8 @@ import { useChromeDispatch, useChromeState } from "@/contexts/chrome-context";
 import { useSettingsDialog } from "@/contexts/settings-dialog-context";
 import { useNewSheet } from "@/contexts/new-sheet-context";
 import { useCurrentServerFromRoute, useOpenAIMCP, useUpdateNotification } from "@/contexts/session-context";
+import type { TopBarSlot } from "@/contexts/top-bar-slot-context";
+import { useAgentLinkNotice } from "@/hooks/use-agent-link-notice";
 import { useUpdateCheck } from "@/hooks/use-update-check";
 import { consumeUpdateWatchTarget } from "@/hooks/use-update-click";
 import { useKeybindings } from "@/hooks/use-keybindings";
@@ -60,7 +62,7 @@ import { SETTINGS_PLACES, type SettingsAddressInput } from "@/lib/settings-addre
  * `shortcuts-overlay` chord resolves this entry's body through the merged
  * list, so chord and palette can never drift.
  */
-export function useGlobalPaletteActions(paletteOpen = false): PaletteAction[] {
+export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot): PaletteAction[] {
   const { openHelp, preview, dismissPreview, older, newer } = useAnnouncements();
   const announcementActions = useMemo(
     () => buildAnnouncementActions(openHelp, preview ? dismissPreview : undefined, older, newer),
@@ -102,6 +104,7 @@ export function useGlobalPaletteActions(paletteOpen = false): PaletteAction[] {
   const navMode: NavMode =
     boardParam !== undefined ? "board" : windowParam !== undefined ? "terminal" : "server";
   const navServer = navMode === "terminal" ? (serverParam ?? "") : "";
+  const agentLinkEntry = useAgentLinkNotice(serverParam, windowParam, slot);
 
   // Navigation actions (260714-uco1) — palette parity (Constitution V) for the
   // top-bar history arrows + hierarchy dropdown, from the pure
@@ -786,10 +789,10 @@ export function useGlobalPaletteActions(paletteOpen = false): PaletteAction[] {
       // formatted per platform and reflecting overrides; disabled bindings
       // (user-disabled or browser-reserved) render no hint (260730-g40a).
       withShortcutHints(
-        [...navActions, ...terminalFontActions, refreshEntry, helpEntry, shortcutsEntry, ...helpTopicActions, ...announcementActions, settingsEntry, settingsAppearanceEntry, settingsAgentsEntry, ...settingsAgentPresetEntries, ...settingsPresetEntries, settingsAllEntry, ...settingsPlaceEntries, ...panelActions, ...cronActions, ...sidebarActions, quakeTerminalEntry, quakeTerminalTasksEntry, quakeTerminalActivityEntry, quakeTerminalCronEntry, ...(operatorCheckNowEntry ? [operatorCheckNowEntry] : []), quakeTerminalResetSizeEntry, ...(quakeMachine === "open" ? [quakeTerminalPinEntry] : []), ...(quakeMachine === "open" && quakeTerminalOpenAsTabEntry ? [quakeTerminalOpenAsTabEntry] : []), ...(operatorStartEntry ? [operatorStartEntry] : []), ...hostMenuActions, ...hostCycleActions, ...appWindowActions, ...updateActions, ...checkActions, ...maintenanceActions, ...versionActions, mcpEndpointEntry, ...openAIMCPActions, ...easterEggActions, ...telemetryActions, createServerEntry],
+        [...navActions, ...terminalFontActions, refreshEntry, helpEntry, shortcutsEntry, ...helpTopicActions, ...announcementActions, settingsEntry, settingsAppearanceEntry, settingsAgentsEntry, ...settingsAgentPresetEntries, ...settingsPresetEntries, settingsAllEntry, ...settingsPlaceEntries, ...panelActions, ...cronActions, ...sidebarActions, quakeTerminalEntry, quakeTerminalTasksEntry, quakeTerminalActivityEntry, quakeTerminalCronEntry, ...(operatorCheckNowEntry ? [operatorCheckNowEntry] : []), quakeTerminalResetSizeEntry, ...(quakeMachine === "open" ? [quakeTerminalPinEntry] : []), ...(quakeMachine === "open" && quakeTerminalOpenAsTabEntry ? [quakeTerminalOpenAsTabEntry] : []), ...(operatorStartEntry ? [operatorStartEntry] : []), ...hostMenuActions, ...hostCycleActions, ...appWindowActions, ...updateActions, ...checkActions, ...maintenanceActions, ...versionActions, mcpEndpointEntry, ...openAIMCPActions, ...easterEggActions, ...telemetryActions, createServerEntry, ...(agentLinkEntry ? [agentLinkEntry] : [])],
         bindingByAction,
         bindingHost.platform,
       ),
-    [navActions, terminalFontActions, refreshEntry, helpEntry, shortcutsEntry, helpTopicActions, announcementActions, settingsEntry, settingsAppearanceEntry, settingsAgentsEntry, settingsAgentPresetEntries, settingsPresetEntries, settingsAllEntry, settingsPlaceEntries, panelActions, cronActions, sidebarActions, quakeTerminalEntry, quakeTerminalTasksEntry, quakeTerminalActivityEntry, quakeTerminalCronEntry, operatorCheckNowEntry, quakeTerminalResetSizeEntry, quakeMachine, quakeTerminalPinEntry, quakeTerminalOpenAsTabEntry, operatorStartEntry, hostMenuActions, hostCycleActions, appWindowActions, updateActions, checkActions, maintenanceActions, versionActions, mcpEndpointEntry, openAIMCPActions, easterEggActions, telemetryActions, createServerEntry, bindingByAction, bindingHost],
+    [navActions, terminalFontActions, refreshEntry, helpEntry, shortcutsEntry, helpTopicActions, announcementActions, settingsEntry, settingsAppearanceEntry, settingsAgentsEntry, settingsAgentPresetEntries, settingsPresetEntries, settingsAllEntry, settingsPlaceEntries, panelActions, cronActions, sidebarActions, quakeTerminalEntry, quakeTerminalTasksEntry, quakeTerminalActivityEntry, quakeTerminalCronEntry, operatorCheckNowEntry, quakeTerminalResetSizeEntry, quakeMachine, quakeTerminalPinEntry, quakeTerminalOpenAsTabEntry, operatorStartEntry, hostMenuActions, hostCycleActions, appWindowActions, updateActions, checkActions, maintenanceActions, versionActions, mcpEndpointEntry, openAIMCPActions, easterEggActions, telemetryActions, createServerEntry, agentLinkEntry, bindingByAction, bindingHost],
   );
 }

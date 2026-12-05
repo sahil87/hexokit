@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "The tmux guard PATH shim — `rk mux guard` (+ permanent hidden root alias `tmux-guard`) fronts the real tmux and refuses `kill-server` without an explicit `-L`/`-S` (a bare kill destroys the HOST server). Covers the argv decision, shim-skipping resolution, exec passthrough (`$TMUX` restored, `RK_TMUX_GUARD` stripped), the self-healing shim script (probe → guard exec → fail-open), the `rk agent setup` install contract + shim generations, the `rk shell-init` PATH re-assert, and doctor states."
+description: "The tmux guard PATH shim fronts tmux with `rk mux guard` and refuses `kill-server` without an explicit socket. Covers the permanent `tmux-guard` alias, real-tmux resolution, pass-through, fail-open behavior, shared browser and tmux startup wiring, shell-init PATH ordering, and doctor diagnostics."
 ---
 # tmux Guard PATH Shim (`rk mux guard`)
 
@@ -14,8 +14,6 @@ tmux pane kills the host tmux server it lives in — a class prose guidance
 
 ## Overview
 
-Two artifacts and one subcommand:
-
 - **`rk mux guard [tmux args…]`** (`app/backend/cmd/rk/tmux_guard.go`) — the
   canonical command, a visible `mux` family member that decides block vs pass
   over the tmux argv, then process-replaces itself with the real tmux on pass.
@@ -26,10 +24,9 @@ Two artifacts and one subcommand:
   by one factory (`newTmuxGuardCmd`) sharing the untouched `runTmuxGuard` core.
 - **The shim** at `~/.local/share/rk/shims/tmux` — a self-healing `#!/bin/sh`
   script that probes the embedded rk path, execs `rk mux guard`, or fails open
-  to the real tmux — plus a marker-owned `PATH` block in the user's shell startup
-  files, both installed and removed by `rk agent setup` (see
-  [agent-state](/run-kit/agent-state.md) § `rk agent setup`, which owns the
-  installer's consent/diff machinery).
+  to the real tmux. `rk agent setup` installs and removes the script and a
+  marker-owned shell startup block shared with the browser openers. See
+  [agent-state](/run-kit/agent-state.md) § `rk agent setup`.
 - **A `rk shell-init zsh|bash` PATH re-assert** (`app/backend/cmd/rk/shell_init.go`,
   `shimPathReassert`) — a second, later assertion that moves the shims dir back
   to the front of `PATH` from `.zshrc`/`.bashrc`, after login-profile prepends
@@ -221,56 +218,37 @@ compile-time constant or composed at run time from `$HOME`.
   and the exec'd environment carries neither `RK_TMUX_GUARD` nor any `_rk_*` value
 
 ### Requirement: `rk agent setup` install/uninstall contract
-The shim is a **user-global** managed artifact (one shim, one PATH block), applied
-once after the per-agent hook loop rather than per agent. Both pieces follow the
-same contract as the hooks merge: consent before writing (`--yes` writes
-unprompted, a non-TTY without either flag refuses), idempotent replace-in-place,
-and exact removal on `--uninstall`. The consent context on the interactive and
-`--yes` paths is a **semantic summary** — one line for the shim (install with the
-script's computed line count, or `will update the rk-owned tmux shim`), and for
-each startup file the exact 3-line marker block plus placement (`appended at end`
-/ `replaced in position`; a one-line removal note on uninstall) — the user's file
-content is never echoed back. The full current+proposed body diff renders only
-under `--dry-run` (the requested preview).
+The managed shims and their shared PATH block are **user-global**. Setup applies
+them once after the per-agent hook loop, with consent for file writes, idempotent
+replacement, and exact removal on `--uninstall`. Interactive and `--yes` runs
+print one summary line per shim and show the exact four-line block and its
+placement in each startup file. Uninstall summarizes removals. The full diff
+is available under `--dry-run`.
 
-- **Shim file** at `~/.local/share/rk/shims/tmux`, mode 0755, carrying the
-  `managed-by: rk agent-setup (tmux guard shim)` ownership marker on line 2 and,
-  past its probe stage, exec'ing `"<abs-rk>" mux guard "$@"` — an absolute path
-  resolved by `resolveRkPath` and validated by `validateHookPath`, not the bare
-  name `rk`. Rollout of a new script shape is the same idempotent
-  replace-in-place: re-running `rk agent setup` registers it as a content change
-  under the existing consent flow, with no migration and no new file.
-  First-generation installed shims exec'ing the literal `tmux-guard` keep
-  working **forever, unchanged**, through the permanent hidden root alias — they
-  roll over to the `mux guard` form only on the next `rk agent setup` re-run. A pre-existing
-  **marker-less** file at that path — including a zero-byte one — is left untouched
-  with a skip note; ownership keys on *existence* (`readFileIfExists`), not on
-  content. An already-current shim is a reported no-op, except that a lost exec
-  bit on rk's own artifact is repaired (`chmod 0755`) — content parity alone would
-  leave a non-executable shim fronting every PATH resolution.
-- **PATH block**, marker-owned by `# >>> rk tmux guard >>>` /
-  `# <<< rk tmux guard <<<`, prepending the shims dir to `PATH`. Target files:
-  `.zshenv` in `$ZDOTDIR` when set, else `~` (always, created if missing);
-  `~/.bashrc` (always, created if missing); `~/.bash_profile` **only when it
-  already exists**. `$ZDOTDIR` is read once at the `runAgentSetup` boundary and
-  threaded as a parameter, so every path below is injectable for tests.
+- **Shim files** live in `~/.local/share/rk/shims`. The `tmux` shim carries
+  `# managed-by: rk agent-setup (tmux guard shim)` on line two and execs
+  `"<abs-rk>" mux guard "$@"`. The permanent `tmux-guard` alias also supports
+  installed scripts that invoke it. The directory also holds `rk-browser` and,
+  on Linux, `xdg-open`. Setup writes owned regular files at mode `0755`, repairs
+  lost execute bits, and preserves symlinks and files without the exact ownership
+  header. See [browser shim](/run-kit/browser-shim.md).
+- **PATH block** is delimited by `# >>> rk tmux guard >>>` and
+  `# <<< rk tmux guard <<<`. Its body prepends `$HOME/.local/share/rk/shims`
+  to `PATH` and sets `export BROWSER=rk-browser`. Setup targets `.zshenv` in
+  `$ZDOTDIR` or `~`, `~/.bashrc`, and `~/.bash_profile` if it exists. It creates
+  missing `.zshenv` and `.bashrc` files.
 - **Upsert semantics**: an existing block is replaced **in position** (never moved
   to EOF — hopping it past later user lines would change PATH precedence);
   otherwise it is appended, mirroring the file's trailing-newline state so an
   install → uninstall round trip is byte-exact. Existing file modes are preserved;
   new files are created 0644; symlinked startup files are written through.
-- **Install gating**: the PATH block is written only when the shim is in place
-  (freshly written, already rk-owned, or a dry-run preview of that write). Wiring
-  PATH after a declined write, or in front of a foreign marker-less file, would
-  put a non-rk executable — or nothing — in front of every tmux invocation. On
-  **uninstall** the two pieces are independent: the block is stripped even when the
-  shim's removal was declined, skipped, or unreadable. The startup-file set
-  (`tmuxGuardStartupFiles(home, zdotdir)`) is shared with the gui display block
-  (`# >>> rk gui display >>>` — see [gui](/run-kit/gui.md) § Agent verbs), and
-  the two blocks install independently: the gui block does NOT gate on the shim
-  — it gates on its own per-machine pointer symlink (`~/.local/share/rk/bin/run-kit`),
-  the same relocatable-block / per-machine-artifact split the PATH block and shim
-  use. (bbv1) (r7v8)
+- **Install gating** requires all platform shims to be in place, including
+  `rk-browser` for the `BROWSER` export. A dry run treats a planned write as in
+  place for the preview. A declined or foreign shim skips the block write. On
+  uninstall, block removal has its own consent and proceeds even when shim
+  removal is declined or skipped. The GUI display block shares the startup-file
+  set and gates on its own `~/.local/share/rk/bin/run-kit` pointer. See
+  [GUI agent verbs](/run-kit/gui.md#agent-verbs).
 - **Per-file resilience**: a file whose marker region is malformed (a begin marker
   with no end, or a second begin before the end) or that cannot be **read** at all
   (unreadable, or a directory occupying the path) is refused with a skip note while
@@ -280,9 +258,9 @@ under `--dry-run` (the requested preview).
 #### Scenario: fresh install then uninstall
 - **GIVEN** a fresh temp home
 - **WHEN** `rk agent setup` runs with consent, then `--uninstall` runs with consent
-- **THEN** install leaves an executable marker-owned shim plus the block in
-  `.zshenv` and `.bashrc` with no `.bash_profile` created; uninstall removes the
-  shim and strips the block from every file with all other content intact
+- **THEN** setup installs the executable shims and writes the block to `.zshenv`
+  and `.bashrc`. Uninstall removes the owned shims and the block while preserving
+  the rest of each startup file.
 
 #### Scenario: hand-edited block is replaced exactly once
 - **GIVEN** a home whose marker block was user-edited
@@ -497,14 +475,12 @@ appending to one the user already has is side-effect-free.
 always creating `.bash_profile` (shadows `~/.profile`).
 *Introduced by*: `260805-blyf-tmux-guard-path-shim`
 
-### Ownership keys on existence, not content (`readFileIfExists`)
-**Decision**: the shim path's ownership decision uses an existence-aware read
-returning `(content, exists, err)` rather than the installer's tolerant
-`readSkill` (absent → `""`).
-**Why**: `readSkill`'s absent→empty collapse conflates "no file" with "a zero-byte
-user file", and a zero-byte file at a managed path is still the user's — rk must
-not overwrite or remove it. `readSkill` stays in use for the startup files, where
-absent and empty genuinely are equivalent.
+### Ownership requires a regular file and an exact header
+**Decision**: `readShimEntry` uses `Lstat` to identify the entry itself. Setup
+recognizes a regular file with the exact second-line ownership header.
+**Why**: An existence-aware read preserves an empty user file. Reading the
+entry itself preserves user symlinks, including dangling links and links to
+owned scripts. An exact header identifies the managed script format.
 **Rejected**: reusing `readSkill` everywhere (leaks the zero-byte ambiguity into a
 destructive decision); a separate ownership manifest (Constitution §II — no
 persistent state store).

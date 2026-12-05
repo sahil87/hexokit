@@ -296,13 +296,6 @@ type Server struct {
 	// SSE version slot.
 	version string
 
-	// layoutWriteMu serializes the borrow/return endpoints' read-modify-write
-	// (api/layout_borrow.go): holder lookup and the live-in-one-place check
-	// run from one fetched window snapshot, so a concurrent request must not
-	// interleave between fetchServerWindows and SetWindowLayouts and commit
-	// from a stale read.
-	layoutWriteMu sync.Mutex
-
 	// Manual status-refresh (POST /api/status/refresh) — the single frequency
 	// choke point for forced refreshes of BOTH PR pollers.
 	//
@@ -544,6 +537,11 @@ type prodSessionFetcher struct {
 
 func (p *prodSessionFetcher) FetchSessions(ctx context.Context, server string) ([]sessions.ProjectSession, error) {
 	return sessions.FetchSessions(ctx, server, p.provider, p.resolver)
+}
+
+// ListWindowLayouts is the tmux-only read for mutation-lock holders.
+func (p *prodSessionFetcher) ListWindowLayouts(ctx context.Context, server string) ([]tmux.WindowInfo, error) {
+	return tmux.ListServerWindowLayouts(ctx, server)
 }
 
 // prodTmuxOps wraps the tmux package for production use.
@@ -1153,6 +1151,7 @@ func (s *Server) buildRouter() chi.Router {
 	r.Post("/api/layout/return", s.handleLayoutReturn)
 	// Web-tab verbs (POST only, §IX) — see api/windows_web.go.
 	r.Post("/api/windows/{windowId}/web", s.handleWindowWebAdd)
+	r.Post("/api/windows/{windowId}/open-url", s.handleOpenURL)
 	r.Post("/api/windows/{windowId}/web/{n}/remove", s.handleWindowWebRemove)
 	r.Post("/api/windows/{windowId}/web/{n}/select", s.handleWindowWebSelect)
 	r.Post("/api/windows/{windowId}/web/{n}/move", s.handleWindowWebMove)

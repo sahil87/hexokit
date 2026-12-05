@@ -53,14 +53,14 @@ Root noise is reduced by two mechanisms: **families** (for human-facing verbs, m
 
 Rule: **a capability that exists only as a daemon route gets a CLI verb before it gets
 any other door** ([mcp.md](mcp.md) Principle 1) — the verb is the contract, the route is
-its implementation. Two families exist for exactly this reason; both are thin wrappers
-over the daemon via the CLI's existing origin-resolution pattern (the `notify` /
-`present` / `tab wake` door).
+its implementation. These verbs use the CLI's origin-resolution patterns to reach
+the daemon.
 
 | Member | Wraps | Shape |
 |--------|-------|-------|
 | `rk operator request <template> [--window @N] [--text] [--session] [--list] [--json]` | `POST /api/windows/{windowId}/operator-request`, `POST /api/operator-request` | Subcommand of the existing `operator` verb; `--list` prints the closed template registry; busy ⇒ `queued:true` in the receipt for templates without `chatDelivery` (`user-message` skips the busy gate and queue by design) — a door onto the existing request lane, not a new one |
 | `rk board show [name] [--json]` · `pin <name> <@N>` · `unpin <name> <@N>` · `reorder <name> <@N> [--before] [--after]` | `GET /api/boards[/{name}]`, `POST /api/boards/{name}/pin\|unpin\|reorder` | New flat root family (like `tab`, sharing its `@N` grammar); `-L` fills the routes' `server` field |
+| `rk browse <url>` | `POST /api/windows/{windowId}/open-url` | Opens a link in the calling pane's tab through its server's stamped origin. Installed browser shims invoke this literal verb, so a future rename must retain a permanent silent alias. On macOS, direct `/usr/bin/open` calls open on the Mac host. |
 
 ### Hidden plumbing (visible today, machine-invoked)
 
@@ -68,7 +68,7 @@ over the daemon via the CLI's existing origin-resolution pattern (the `notify` /
 
 ### Stays flat (deliberately)
 
-- **Conversation verbs**: `present`, `notify`, `riff` — flagship, established, typed constantly.
+- **Conversation verbs**: `present`, `browse`, `notify`, `riff`.
 - **Lifecycle core**: `serve` (default), `daemon` (already a family), `url`, `status`, `doctor`, `update`.
 - **Client families**: `desktop`, `code-server`, `remote` — already families; no super-family.
 - **`mcp`**: the stdio MCP server — a transport verb typed into connector configs (`ssh <box> rk mcp`), not by humans; kept visible so the connector command is documentable and discoverable ([mcp.md](mcp.md) § Transports).

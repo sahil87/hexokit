@@ -594,6 +594,67 @@ func TestTabLayoutSetAndReadForm(t *testing.T) {
 	}
 }
 
+type blockedLayoutStdout struct {
+	writing chan struct{}
+	resume  chan struct{}
+}
+
+func (out blockedLayoutStdout) Write(data []byte) (int, error) {
+	select {
+	case out.writing <- struct{}{}:
+	default:
+	}
+	<-out.resume
+	return len(data), nil
+}
+
+func TestTabLayoutReleasesLocksBeforeStdout(t *testing.T) {
+	env := withTabTestServer(t)
+	resetRootFlagState(t)
+	resetTabFlagState(t)
+	out := blockedLayoutStdout{writing: make(chan struct{}, 1), resume: make(chan struct{})}
+	rootCmd.SetOut(out)
+	rootCmd.SetArgs([]string{"tab", "layout", env.bootID, "code"})
+
+	done := make(chan struct{})
+	var commandErr error
+	go func() {
+		defer close(done)
+		commandErr = rootCmd.Execute()
+	}()
+	defer func() {
+		close(out.resume)
+		<-done
+		rootCmd.SetOut(nil)
+		rootCmd.SetArgs(nil)
+		if commandErr != nil {
+			t.Errorf("layout set: %v", commandErr)
+		}
+	}()
+
+	select {
+	case <-out.writing:
+	case <-done:
+		t.Fatalf("layout returned before writing its receipt: %v", commandErr)
+	case <-time.After(5 * time.Second):
+		t.Fatal("layout did not reach stdout")
+	}
+	if got := tabWindowOption(t, env.server, env.bootID, tmux.LayoutOption); got != "code" {
+		t.Fatalf("layout at receipt = %q, want code", got)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_, unlock, err := tmux.LockLayoutTransfer(ctx, env.server)
+	if err != nil {
+		t.Fatalf("layout transfer blocked by stdout: %v", err)
+	}
+	unlock()
+	if index, _, err := tmux.WebAddShow(ctx, env.bootID, env.server, "https://example.com", ""); err != nil || index != 1 {
+		t.Fatalf("WebAddShow during stdout = slot %d, err %v", index, err)
+	}
+}
+
 func TestTabLayoutUnsetReadsAsTty(t *testing.T) {
 	env := withTabTestServer(t)
 

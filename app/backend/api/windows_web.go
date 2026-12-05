@@ -111,6 +111,7 @@ func (s *Server) handleWindowWebAdd(w http.ResponseWriter, r *http.Request) {
 		root = target.Root
 	}
 	url := target.URL(server, root, webNowFn)
+
 	index, existed, err := webAddFn(ctx, windowID, server, url, root)
 	if errors.Is(err, tmux.ErrWebTabsFull) {
 		writeError(w, http.StatusConflict, fmt.Sprintf("web tabs full (%d)", tmux.MaxWebTabs))

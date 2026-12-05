@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "HTTP API routes for windows, operator actions, settings, announcements, dispatch, Agents presets, GUI and the ChatGPT connector. Covers the /ws/state event catalogue and replay, /ws/terminals relay and liveness, /ws/gui/{id} RFB relay, /ws/tunnel and WebSocket Origin policy, and the scoped /mcp transport."
+description: "HTTP API routes for windows (options, web strips, agent browser opens and mutation locking), operator actions, settings, announcements, dispatch, Agents presets, GUI and the ChatGPT connector. Covers the /ws/state event catalogue and replay, /ws/terminals relay and liveness, /ws/gui/{id} RFB relay, /ws/tunnel and WebSocket Origin policy, and the scoped /mcp transport."
 ---
 # API Layer & Sockets
 
@@ -53,6 +53,7 @@ never makes its first control-plane poll.
 | `/api/windows/{windowId}/web/{n}/remove` | POST | **Web-tab remove verb** — `{n}` gated `1..tmux.MaxWebTabs` before any tmux call; routes through `tmux.WebRemove` (dense renumber of URL+root, `_active` repoint). Returns `200 {"ok":true}`; `400` on an out-of-range slot (`ErrWebTabRange`). Wakes the SSE hub on success. Frontend callers: the strip's `×` (and roving Delete/Backspace) and the `Web: Close tab` palette entry via `removeWebTab` (`client.ts`), riding an optimistic local renumber that the confirming tick reconciles ([dialogs-and-state](/run-kit/ui/dialogs-and-state.md) § Optimistic UI) |
 | `/api/windows/{windowId}/web/{n}/move` | POST | **Web-tab move verb** — body `{"to":m}`; source `{n}` uses the shared `webSlotParam` validation and destination `to` must be an integer in the current dense family. Routes through `tmux.WebMove`, which removes slot `n`, inserts its URL+root pair at `m`, shifts intervening pairs, and repoints `_active` to follow tab identity. `n == m` is a successful no-op. Returns `200 {"ok":true}`; `400` with the existing `ErrWebTabRange` shape for an out-of-range source or destination, before any tmux write. Wakes the SSE hub on success. Frontend callers: pointer drag and component-local ⌥⇧←/→ through the strip's serialized optimistic move queue, plus direct `Web: Move tab left/right` palette POSTs via `moveWebTab` (`client.ts`) |
 | `/api/windows/{windowId}/web/{n}/select` | POST | **Web-tab select verb** — sets `@rk_win_web_active=n` via `tmux.WebSelect`; `{n}` gated `1..tmux.MaxWebTabs`. Returns `200 {"ok":true}`; `400` on an out-of-range slot. Wakes the SSE hub on success. Frontend callers: strip tab click/roving Enter, `Web: Next/Previous tab`, and successful draft materialization after add via `selectWebTab` (`client.ts`) — strip selection optimistically overrides `webActive` |
+| `/api/windows/{windowId}/open-url` | POST | **Agent browser open.** Body `{"url":"<target>","pane":"%12","server":"<name>"}`. Validates the pane and target, persists the web slot and selection, and delivers a notice. See [Agent browser opens](#agent-browser-opens). |
 | `/api/windows/{windowId}/rename` | POST | Rename window — JSON body `{"name":"..."}`. The `{windowId}` target is ID-addressed (an existing window), but the rename-*to* `name` is a new name → validated via `validate.ValidateNewName` (non-empty, no spaces; `400` otherwise). Returns `200 {"ok":true}` |
 | `/api/windows/{windowId}/fit` | POST | Clear the window-local `window-size` option so the window inherits the server's policy. Bodyless. `?server=` selects the tmux server and `{windowId}` takes an `@<digits>` ID. Returns `400 {"error":"Invalid window ID"}` for a malformed ID or `500 {"error":"<message>"}` for a tmux error. After tmux accepts the change, the handler wakes the server's sessions stream and returns `200 {"ok":true}`. An already-unset option also succeeds. Fit is available through this HTTP route and the UI, outside the `rk` CLI and MCP surfaces. |
 | `/api/windows/{windowId}/keys` | POST | Send keys — JSON body `{"keys":"..."}` (non-empty after trim). Returns `200 {"ok":true}` |
@@ -249,6 +250,55 @@ The `POST /api/riff` + `GET /api/riff/presets` handlers surface the extracted `i
 
 `POST /api/windows/{windowId}/kill` (`api/windows.go` `handleWindowKill`) is the ONLY seam that records: before `s.tmux.KillWindow`, a `recordClosedWindow` helper invokes the package-var `captureWindowFn` seam (production `snapshot.CaptureWindow`) to capture the window onto the server's `{server}.closed/` ring, then widens the response to `{"ok": true, "closed": {...}}`. The capture itself cannot block or fail the kill — any error degrades to `slog.Debug` + an absent `closed` field (response then omits `closed`). See [layout-snapshots](/run-kit/layout-snapshots.md) § Recently-closed window ring for the record shape and store semantics. Two further `api/closed.go` handlers serve the ring: the four `?server=`-addressed routes above (`handleClosedList` / `handleClosedReopen` / `handleClosedDismiss` / `handleClosedResume`), with `loadClosedRecord` shared by the three mutation verbs. The **Go build-constraint gotcha** is the file's load-bearing naming constraint: `*_windows.go` matches GOOS=windows-only, so the closed-window handlers live in `api/closed.go`, NOT in the plan's literal `closed_windows.go` — renaming that file silently drops the handlers from the build. (260829-11t0)
 
+### Agent browser opens
+
+`handleOpenURL` in `api/open_url.go` validates the server name, pane ID, and
+URL and checks the pane's window on the named server. It canonicalizes the
+window ID before matching and publishing it, so `@00` resolves to `@0`.
+Invalid input returns 400. A missing pane or pane/window mismatch returns 404.
+
+The handler uses `present.ParseTargetWithOrigins` for normalization. A
+`:PORT` target or an HTTP URL to `localhost`, `127.0.0.1`, or `::1` uses the
+local proxy. URLs matching the viewer origin resolve to site-relative paths.
+Local file URLs resolve by path and use the present route's cache-buster as their query.
+The caller's file query is discarded during normalization. The browser
+fragment is preserved and participates in slot identity. Reopening a matching
+file target refreshes the slot's cache-buster.
+
+`tmux.WebAddShow` stores or reuses the slot, exposes the home window's web
+surface, and selects the slot before the handler returns
+`200 {"ok":true,"shown":true}`. If the surface is on loan, the same chained
+tmux call writes the home window first, then removes the borrowed leaf from
+every holder. A full 16-slot strip with a new target leaves the strip, layout
+and selection intact. The handler issues a notice and returns
+`200 {"ok":true,"shown":false,"url":"<original target>"}`.
+
+The shared window-option argv builder applies `escapeTrailingSeparator` to
+every set value. A value ending in `;` is passed to tmux with a final `\;` so
+URL fragments and queries retain the literal character when stored.
+
+### Window mutation serialization
+
+These writers take `tmux.LockServerMutations` through `LockWebTabs` or
+`LockLayoutTransfer`.
+
+- Web-strip add, show, select, remove, and move through `rk tab web`, `rk present`,
+  the open-url endpoint, and the web verb handlers.
+- Web-strip and layout writes through the window-options API, including legacy
+  keys translated by the handler, and layout edits through `rk tab layout`.
+- Layout borrow and return, and the options API's operator-role clear, write,
+  and physical window move.
+
+Each holder keeps the lock across the tmux read-modify-write and releases it
+before emitting caller output, sending the HTTP response, or waking viewers.
+Layout scans use `tmux.ListServerWindowLayouts`, which reads tmux alone and
+deduplicates linked windows by ID. It trims layout values and reads legacy
+`@rk_win_lens=iframe` as `web` when the layout is empty.
+
+The `rk role` and `rk operator` CLI role writes, legacy option migration,
+window creation, and replay from snapshots, recently closed windows, or cron
+respawn run outside this lock.
+
 ### Frontend API Client
 
 `app/frontend/src/api/client.ts` — typed fetch wrappers for all endpoints using POST-only mutations with path-based intent. Uses relative URLs — works with both Vite proxy in dev and same-origin in production. Exports individual functions per endpoint:
@@ -340,7 +390,7 @@ All API functions (except `listServers`, `createServer`, `setServerOrder`, `kill
 - **`pong {op}`** — answers a client `ping`. Marshalled from the shared `pongFrame` type and enqueued **non-blocking on the connection's send channel `sc.ch`** (drop on a full channel, mirroring the unknown-op error path) so ONLY the writer pump ever writes the socket — gorilla permits one concurrent writer. A dropped pong is harmless: a full channel means event frames are already flowing, and any inbound frame counts as liveness client-side. `ping` is a KNOWN op (no `error` frame); every other unknown op draws the `error` frame.
 - **`error {req, message}`** — a malformed/unhonorable op; `req` echoes the offending op's `req` (0 when none). The socket stays live.
 
-**Event catalogue** — the `type` strings are `sessions`, `session-order`, `preview`, `board-changed` (`kind:"server"`) and `metrics`, `services`, `server-order`, `board-order`, `version`, `update-available`, `status-refresh`, `notify`, `announcements` (`kind:"global"`). Their producers, cached slots, poll cadence, `metricsOnlyServer` sentinel semantics, PR-status join, previews, and every `broadcast*`/`setVersion`/`setPreviewScope` helper live in the § SSE Hub family below (Event-Driven SSE Loop, PR-Status Join, Session-Tile Previews, `broadcastServerOrder`/`broadcastBoardOrder`/`broadcastStatusRefresh`, version/update-available slots).
+**Event catalogue** — the `type` strings are `sessions`, `session-order`, `preview`, `board-changed` (`kind:"server"`) and `metrics`, `services`, `server-order`, `board-order`, `version`, `update-available`, `status-refresh`, `notify`, `open-url`, `announcements` (`kind:"global"`). Their producers, cached slots, poll cadence, `metricsOnlyServer` sentinel semantics, PR-status join, previews, and every `broadcast*`/`setVersion`/`setPreviewScope` helper live in the § SSE Hub family below (Event-Driven SSE Loop, PR-Status Join, Session-Tile Previews, `broadcastServerOrder`/`broadcastBoardOrder`/`broadcastStatusRefresh`, version/update-available slots).
 
 ### Host-global `announcements` slot
 
@@ -359,6 +409,20 @@ The notification producers call the helper (or its tagged variant):
 - `handleNotify` completes `push.Notify`, initializes the state hub, and broadcasts the same title/body with an empty URL. Its `{"sent": N, "pruned": M}` response continues to describe only Web Push delivery.
 - `newSSEHub` injects one combined notifier into `waitingPushTracker`: it calls `push.Notify` and `broadcastNotify` with the same title, body, and waiting-window deep link. The tracker's `notify` function remains directly replaceable in tests.
 - `operatorKickoffExit` (§ `/api/operator/start`) broadcasts via `broadcastNotifyTagged` with tag `operator-kickoff` when a started operator's stderr carried the kickoff-undelivered note.
+
+### `open-url` event
+
+`broadcastOpenURL` emits a pre-rendered host-global event on `/ws/state` when
+the calling server has at least one subscriber. Each connected viewer receives
+one event with `server`, canonical `windowId`, `tabName`, and `host`.
+At capacity, `fullUrl` carries the original target. The event is live-only.
+The viewer checks its current route to decide whether to show a toast. See
+[agent link notices](/run-kit/ui/updates-and-notifications.md#agent-link-notices).
+
+With zero subscribers to the calling server, the daemon queues Web Push to
+the same-origin calling-tab route. A successful slot update wakes the state
+hub so the regular sessions payload can carry the durable layout and selection.
+See [Web Push](/run-kit/pwa-and-push.md#web-push-notifications).
 
 ### Hub edge (`api/sse.go`)
 
@@ -676,6 +740,13 @@ extraction mode; externally hosted pages; agent-generated companion pages.
 **Decision**: each mutation is a separate function with its own URL (e.g., `killSession(session)` → `POST /api/sessions/:session/kill`). No multiplexed `action` field in request bodies; zero `.Put(` routes; CORS `AllowedMethods` is `[GET, POST, OPTIONS]`. Semantics that would conventionally map to `PUT`/`PATCH` (partial update) live in the path + body contract instead of the verb.
 **Why**: constitution §IX (Uniform HTTP Verb).
 *Introduced by*: 260529-jad6
+
+### One mutation lock per tmux server
+
+**Decision**: `LockServerMutations` queues blocked goroutines in arrival order on a one-slot channel per server. The slot holder takes an exclusive `flock` on one of 256 striped files under the tmux socket directory. Nested operations for the same server re-enter through the returned context.
+**Why**: The critical sections contain bounded tmux operations. One lock gives CLI and daemon writers a shared order without lock inversion between single-window edits and cross-window transfers.
+**Rejected**: Per-window locks combined with shared and exclusive server gates. Separate gates complicate ordering and admission across competing mutation types.
+*Introduced by*: 261205-envj-route-agent-browser-opens-to-viewer
 
 ### Shared chained-`set-option` primitive + "validate-all-then-one-atomic-invocation" partial-merge
 **Decision**: `WindowOptionOp{Key; Value *string}` + `appendOptionOps(args, target, ops)` is a single reusable primitive for emitting any sequence of `set-option -w` set/unset ops as one `\;`-chained tmux invocation. Both `SetWindowOptions` (the `POST /options` endpoint) and `CreateWindowWithOptions` (window creation) consume it — there is no separate inline option-map construction path. The `POST /options` handler pairs this with a strict ordering contract: **all keys are validated (allowlist + per-key rules) before any tmux subprocess is spawned**, so a single invalid key aborts with `400` and zero tmux calls (no partial application), and the merge that does run is one atomic chained invocation the SSE poll can never observe half-applied. This validate-all-then-atomic pattern is the reusable shape for future multi-key tmux mutations.

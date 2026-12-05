@@ -1596,7 +1596,7 @@ func TestTmuxShimUnreadableStartupFileContinues(t *testing.T) {
 // path that cannot be read (here: a directory) must not hard-fail --uninstall
 // — the PATH blocks must still be stripped, or PATH would keep fronting every
 // tmux invocation with a file rk cannot vouch for.
-func TestTmuxShimUninstallUnreadableShimContinues(t *testing.T) {
+func TestTmuxShimUninstallLeavesForeignDirectory(t *testing.T) {
 	home := t.TempDir()
 	installShim(t, home, "/opt/homebrew/bin/rk")
 	shim := tmuxShimPath(home)
@@ -1612,8 +1612,8 @@ func TestTmuxShimUninstallUnreadableShimContinues(t *testing.T) {
 	if err := applyTmuxShim(sink, bufio.NewReader(strings.NewReader("")), home, "", "", true, consent{yes: true}); err != nil {
 		t.Fatalf("an unreadable shim path must not abort --uninstall, got: %v", err)
 	}
-	if !strings.Contains(out.String(), "cannot read") {
-		t.Errorf("expected a cannot-read skip note, got: %q", out.String())
+	if !strings.Contains(out.String(), "ownership header") {
+		t.Errorf("expected an ownership skip note, got: %q", out.String())
 	}
 	if _, err := os.Stat(shim); err != nil {
 		t.Errorf("the unreadable occupant must be left in place; stat err = %v", err)
@@ -2005,21 +2005,21 @@ func TestTmuxShimConsentSummaries(t *testing.T) {
 
 	var out bytes.Buffer
 	sink := newSinkWriters(&out, &out)
-	// Interactive: y to the shim, y to each startup file (.zshenv, .bashrc).
-	if err := applyTmuxShim(sink, bufio.NewReader(strings.NewReader("y\ny\ny\n")), home, "", "/opt/homebrew/bin/rk", false, consent{stdinIsTTY: true}); err != nil {
+	// Interactive: y to the shims, y to each startup file (.zshenv, .bashrc).
+	if err := applyTmuxShim(sink, bufio.NewReader(strings.NewReader(strings.Repeat("y\n", 5))), home, "", "/opt/homebrew/bin/rk", false, consent{stdinIsTTY: true}); err != nil {
 		t.Fatalf("install error: %v", err)
 	}
 	got := out.String()
 
 	// Shim: one summary line with the path and a line count — never the script.
-	if !strings.Contains(got, "will install the tmux shim at "+tmuxShimPath(home)+" (rk-owned guard script,") {
+	if !strings.Contains(got, "will install the tmux shim at "+tmuxShimPath(home)+" (rk-owned script,") {
 		t.Errorf("shim summary line missing, got: %q", got)
 	}
 	if strings.Contains(got, tmuxShimMarker) {
 		t.Errorf("shim script body leaked into consent output, got: %q", got)
 	}
 
-	// PATH block: the owned 3 lines + placement — never the user's content.
+	// PATH block: the owned block + placement — never the user's content.
 	if !strings.Contains(got, "(appended at end):") {
 		t.Errorf("PATH-block placement wording missing, got: %q", got)
 	}
@@ -2129,14 +2129,14 @@ func TestTmuxShimUninstallSummaryLine(t *testing.T) {
 	}
 	installShim(t, home, "/opt/homebrew/bin/rk")
 
-	// Uninstall interactively: y to the shim removal, y per PATH block.
+	// Uninstall interactively: y to each shim removal, y per PATH block.
 	var out bytes.Buffer
 	sink := newSinkWriters(&out, &out)
-	if err := applyTmuxShim(sink, bufio.NewReader(strings.NewReader("y\ny\ny\n")), home, "", "", true, consent{stdinIsTTY: true}); err != nil {
+	if err := applyTmuxShim(sink, bufio.NewReader(strings.NewReader(strings.Repeat("y\n", 5))), home, "", "", true, consent{stdinIsTTY: true}); err != nil {
 		t.Fatalf("uninstall error: %v", err)
 	}
 	got := out.String()
-	if !strings.Contains(got, "will remove the 3-line rk tmux guard PATH block from") {
+	if !strings.Contains(got, "will remove the 4-line rk tmux guard PATH block from") {
 		t.Errorf("PATH-block removal summary missing, got: %q", got)
 	}
 	if strings.Contains(got, "# my bashrc") {

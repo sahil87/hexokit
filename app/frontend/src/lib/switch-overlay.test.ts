@@ -12,7 +12,7 @@ const TOKEN_HELD = { snapshot: "held at settle" };
 const TOKEN_NEWER = { snapshot: "newer" };
 
 function settledOk(windowId = "@B", seq = 1) {
-  const started = startOverlay("srv", windowId, seq);
+  const started = startOverlay("srv", windowId, seq, "@A");
   const settled = onPostSettled(
     started,
     seq,
@@ -74,7 +74,7 @@ describe("onPostSettled", () => {
       TOKEN_HELD,
     );
     expect(t.ended).toBeNull();
-    expect(t.overlay).toMatchObject({ post: "ok", snapshotAtSettle: TOKEN_HELD });
+    expect(t.overlay).toMatchObject({ post: "verified", snapshotAtSettle: TOKEN_HELD });
   });
 
   it("does not bounce on the stale snapshot still held at settle", () => {
@@ -134,6 +134,12 @@ describe("onPostSettled", () => {
 });
 
 describe("onSnapshot — post-settle snapshot", () => {
+  it("keeps the verified tab when a later-delivered snapshot still reports the previous tab", () => {
+    const settled = settledOk("@B");
+    const t = onSnapshot(settled, { server: "srv", activeWindowId: "@A", token: TOKEN_NEWER });
+    expect(t).toEqual({ overlay: settled, ended: null });
+  });
+
   it("a newer snapshot reporting a third window ends the settled overlay", () => {
     const settled = settledOk("@B");
     const t = onSnapshot(settled, { server: "srv", activeWindowId: "@C", token: TOKEN_NEWER });

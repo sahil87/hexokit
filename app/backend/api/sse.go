@@ -1571,6 +1571,24 @@ func (h *sseHub) broadcastNotifyTagged(title, body, url, tag string) {
 	h.broadcastGlobalLocked(ev)
 }
 
+// broadcastOpenURL reports whether anyone subscribes to the calling server.
+func (h *sseHub) broadcastOpenURL(notice openURLNotice) bool {
+	data, err := json.Marshal(notice)
+	if err != nil {
+		slog.Warn("open-url broadcast marshal failed", "err", err)
+		return false
+	}
+	ev := preRendered(hubEvent{kind: kindGlobal, typ: "open-url", data: string(data)})
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.clients[notice.Server]) == 0 {
+		return false
+	}
+	h.broadcastGlobalLocked(ev)
+	return true
+}
+
 // broadcastStatusRefresh pushes a server-global `event: status-refresh` to EVERY
 // connected client across every server key (including the `?metrics=1`
 // metrics-only stream). It is emitted from finishStatusRefresh() at the end of

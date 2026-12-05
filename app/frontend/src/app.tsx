@@ -484,7 +484,8 @@ function AppLayoutContent() {
   // body through the merged palette list) — no layout-owned overlay state, no
   // `shortcuts-overlay:open` event seam.
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const globalActions = useGlobalPaletteActions(paletteOpen);
+  const topBarSlot = useTopBarSlot();
+  const globalActions = useGlobalPaletteActions(paletteOpen, topBarSlot);
 
   // ⌘N / ⇧⌘W app-window chords (260820-lfla) — dispatched at the LAYOUT, not
   // AppShell/BoardPage, because those route shells never mount on the host
@@ -2859,7 +2860,7 @@ function AppShell() {
       if (rendered?.server === target.server && rendered.windowId === target.windowId) {
         feedback?.setRenderedEligibility(rendered);
       }
-      commitOverlay(startOverlay(target.server, target.windowId, seq));
+      commitOverlay(startOverlay(target.server, target.windowId, seq, activeWindowRef.current?.windowId));
       deadlineTimerRef.current = setTimeout(() => {
         deadlineTimerRef.current = null;
         const cur = overlayRef.current;
@@ -2869,7 +2870,7 @@ function AppShell() {
         const cur = overlayRef.current;
         if (seq !== overlaySeqRef.current || !cur || cur.seq !== seq) return;
         const next = onPostSettled(cur, seq, outcome, snapshotTokenRef.current);
-        if (next.overlay?.post === "ok") paint.openForReceipt?.();
+        if (next.overlay?.post === "ok" || next.overlay?.post === "verified") paint.openForReceipt?.();
         applyOverlayTransition(cur, next);
       };
       opts.posted.then(

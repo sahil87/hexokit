@@ -2,7 +2,7 @@ package tmux
 
 // Web-tab family operations over the indexed @rk_win_web_<n> options: one
 // tmux call to read the family, one chained SetWindowOptions call to mutate
-// it — atomic against the SSE tick (the present.go precedent). The family is
+// it. Writers hold the server mutation lock (webtab_lock.go) across both calls. The family is
 // DENSE on every write path: slots 1..len with no gaps, URL and root moving
 // together under shifts.
 
@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"rk/internal/layoutspec"
 	"rk/internal/present"
 )
 
@@ -27,6 +28,7 @@ type WebTabFamily struct {
 	Roots  []string // parallel to Tabs; "" where the slot has no root
 	Active int      // 1-based; 0 when no tabs (the clampWebActive degrade rule)
 	Layout string   // raw @rk_win_layout value ("" when unset)
+	legacy bool     // slot 1 only exists through the retired option
 }
 
 // webFamilyFormat is the display-message format behind ReadWebTabFamily: the
@@ -84,16 +86,15 @@ func ReadWebTabFamily(ctx context.Context, windowID, server string) (WebTabFamil
 	}
 	if len(f.Tabs) == 0 && legacyURL != "" {
 		// @rk_win_url is never swept (see the legacyOptions comment); with no
-		// web_1 it IS the family's first tab. Roots stay empty — the retired
-		// name carried no parallel root on this path.
+		// web_1 it supplies the first URL. The root migration already writes
+		// the canonical root option even if the URL still needs this fallback.
+		f.legacy = true
 		f.Tabs = []string{legacyURL}
-		f.Roots = []string{""}
-	} else {
-		f.Roots = make([]string, len(f.Tabs))
-		for i := range f.Tabs {
-			if len(parts) > MaxWebTabs+i {
-				f.Roots[i] = strings.TrimSpace(parts[MaxWebTabs+i])
-			}
+	}
+	f.Roots = make([]string, len(f.Tabs))
+	for i := range f.Tabs {
+		if len(parts) > MaxWebTabs+i {
+			f.Roots[i] = strings.TrimSpace(parts[MaxWebTabs+i])
 		}
 	}
 	var activeRaw string
@@ -121,81 +122,182 @@ func ReadWebTabFamily(ctx context.Context, windowID, server string) (WebTabFamil
 // family already holds MaxWebTabs tabs and url is new. Every write rides one
 // chained SetWindowOptions call.
 func WebAdd(ctx context.Context, windowID, server, url, root string) (int, bool, error) {
+	return webAdd(ctx, windowID, server, url, root, false)
+}
+
+// WebAddShow extends WebAdd with layout and selection in the same tmux write.
+func WebAddShow(ctx context.Context, windowID, server, url, root string) (int, bool, error) {
+	return webAdd(ctx, windowID, server, url, root, true)
+}
+
+func webAdd(ctx context.Context, windowID, server, url, root string, show bool) (int, bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, TmuxTimeout)
 	defer cancel()
 
-	f, err := ReadWebTabFamily(ctx, windowID, server)
+	ctx, unlock, err := LockWebTabs(ctx, windowID, server)
 	if err != nil {
 		return 0, false, err
 	}
-	for i, tab := range f.Tabs {
+	defer unlock()
+	fam, err := ReadWebTabFamily(ctx, windowID, server)
+	if err != nil {
+		return 0, false, err
+	}
+	n, existed, ops, err := planWebAdd(fam, url, root)
+	if err != nil {
+		return 0, false, err
+	}
+	if show {
+		layout, err := layoutShowingWeb(fam.Layout)
+		if err != nil {
+			return 0, false, err
+		}
+		if layout != "" {
+			ops = append(ops, optionOp(LayoutOption, layout))
+		}
+		if n != fam.Active && (existed || len(fam.Tabs) > 0) {
+			ops = append(ops, optionOp(WebActiveOption, strconv.Itoa(n)))
+		}
+		// A web surface on loan renders as a placeholder at home, so showing
+		// the page takes it back from every tab that holds it. One chained
+		// tmux call writes home FIRST: tmux stops a chain at the first failing
+		// command, so a failed home write leaves the holders untouched (the
+		// surface stays usable where it was). A failed holder removal keeps
+		// the page usable at the holder with the new slot already stored at
+		// home; retrying the open completes the return.
+		holderWrites, err := borrowedWebHolderWrites(ctx, windowID, server)
+		if err != nil {
+			return 0, false, err
+		}
+		if len(holderWrites) > 0 {
+			if _, err := tmuxExecServer(ctx, server, buildReclaimWebArgv(windowID, ops, holderWrites)...); err != nil {
+				return 0, false, err
+			}
+			return n, existed, nil
+		}
+	}
+	if len(ops) > 0 {
+		if err := SetWindowOptions(ctx, windowID, server, ops); err != nil {
+			return 0, false, err
+		}
+	}
+	return n, existed, nil
+}
+
+// buildReclaimWebArgv chains the home window's ops ahead of every holder's
+// layout removal in one argv, so a failure in the home write stops the chain
+// before any holder loses the surface. Pure.
+func buildReclaimWebArgv(windowID string, ops []WindowOptionOp, holders []WindowLayoutWrite) []string {
+	args := appendOptionOps(nil, windowID, ops)
+	for _, w := range holders {
+		args = appendOptionOps(args, w.WindowID, []WindowOptionOp{optionOp(LayoutOption, w.Layout)})
+	}
+	return args
+}
+
+// borrowedWebHolderWrites returns the layout writes that remove windowID's web
+// surface from every other tab whose layout holds it (a hand-written or
+// replayed duplicate can leave more than one), or nil when the surface is home.
+func borrowedWebHolderWrites(ctx context.Context, windowID, server string) ([]WindowLayoutWrite, error) {
+	canonical, err := CanonicalWindowID(windowID)
+	if err != nil {
+		return nil, err
+	}
+	windows, err := ListServerWindowLayouts(ctx, server)
+	if err != nil {
+		return nil, err
+	}
+	address := canonical + "/web"
+	var writes []WindowLayoutWrite
+	for _, w := range windows {
+		if w.WindowID == canonical || w.Layout == "" {
+			continue
+		}
+		tree, err := layoutspec.Parse(w.Layout)
+		if err != nil {
+			continue
+		}
+		if next, ok := layoutspec.RemoveOrTTY(tree, address); ok {
+			writes = append(writes, WindowLayoutWrite{WindowID: w.WindowID, Layout: next.String()})
+		}
+	}
+	return writes, nil
+}
+
+// layoutShowingWeb returns the layout write needed to show this window's own
+// web surface. An empty result means the layout already contains it.
+func layoutShowingWeb(raw string) (string, error) {
+	layout, err := layoutspec.Parse(raw)
+	if err != nil {
+		layout = layoutspec.Default()
+	}
+	if layout.HasBare("web") {
+		return "", nil
+	}
+	next, err := layoutspec.Add(layout, "web")
+	if err != nil {
+		return "", err
+	}
+	return next.String(), nil
+}
+
+func planWebAdd(fam WebTabFamily, url, root string) (int, bool, []WindowOptionOp, error) {
+	for i, tab := range fam.Tabs {
 		if !webTabURLIdentical(tab, url) {
 			continue
 		}
 		n := i + 1
-		if strings.HasPrefix(tab, "/present/") {
-			// The URL alone under-identifies a /present/ target: a directory
-			// URL carries no name, and two files can share a basename — so
-			// the serve root is part of the identity. Two roots = two tabs.
-			// An empty stored root (the @rk_win_url dual-read path carries
-			// none) is a wildcard that adopts the incoming root on the hit.
-			stored := ""
-			if i < len(f.Roots) {
-				stored = f.Roots[i]
-			}
-			if stored != "" && root != "" && stored != root {
-				continue
-			}
-			var ops []WindowOptionOp
-			// Same-form hit: the bump rewrites the STORED url — its identity
-			// pattern is the same form in both, so BumpVersion keeps the
-			// form's own shape and only refreshes ?v=. Cross-form hit
-			// (stored-legacy → incoming-new): rewrite the stored slot to the
-			// incoming new-form URL with its fresh ?v= — WebAdd's upgrade-
-			// on-re-present path dissolves the legacy form with ordinary
-			// use, not a sweep.
-			sid, sok := presentTargetIdentity(tab)
-			iid, iok := presentTargetIdentity(url)
-			rewritten := url // cross-form default: adopt the incoming URL
-			if !sok || !iok || sid[:1] == iid[:1] {
-				// Same form (or a degenerate parse — an ok=false identity is
-				// empty, so the ok guards must run BEFORE the [:1] slices):
-				// only refresh the buster in place, preserving the form's own
-				// shape.
-				rewritten = present.BumpVersion(tab, webNowFn)
-			}
-			if rewritten != tab {
-				ops = append(ops, WindowOptionOp{Key: WebTabOption(n), Value: &rewritten})
-			}
-			if stored == "" && root != "" {
-				ops = append(ops, WindowOptionOp{Key: WebTabRootOption(n), Value: &root})
-			}
-			if len(ops) > 0 {
-				if err := SetWindowOptions(ctx, windowID, server, ops); err != nil {
-					return 0, false, err
-				}
-			}
+		if !strings.HasPrefix(tab, "/present/") {
+			return n, true, nil, nil
 		}
-		return n, true, nil
+		stored := fam.Roots[i]
+		if stored != "" && root != "" && stored != root {
+			continue
+		}
+		return n, true, refreshPresentSlot(n, tab, url, stored, root), nil
 	}
-	if len(f.Tabs) == MaxWebTabs {
-		return 0, false, ErrWebTabsFull
+	if len(fam.Tabs) == MaxWebTabs {
+		return 0, false, nil, ErrWebTabsFull
 	}
-	n := len(f.Tabs) + 1
-	ops := []WindowOptionOp{{Key: WebTabOption(n), Value: &url}}
+	n := len(fam.Tabs) + 1
+	rootOp := WindowOptionOp{Key: WebTabRootOption(n)}
 	if root != "" {
-		ops = append(ops, WindowOptionOp{Key: WebTabRootOption(n), Value: &root})
-	} else {
-		ops = append(ops, WindowOptionOp{Key: WebTabRootOption(n), Value: nil})
+		rootOp.Value = &root
 	}
-	if len(f.Tabs) == 0 {
-		active := "1"
-		ops = append(ops, WindowOptionOp{Key: WebActiveOption, Value: &active})
+	ops := append(fam.MaterializeLegacySlot(), optionOp(WebTabOption(n), url), rootOp)
+	if n == 1 {
+		ops = append(ops, optionOp(WebActiveOption, "1"))
 	}
-	if err := SetWindowOptions(ctx, windowID, server, ops); err != nil {
-		return 0, false, err
+	return n, false, ops, nil
+}
+
+// MaterializeLegacySlot supplies the first-slot writes required before an
+// append. Once a real slot exists, the reader no longer falls back to the
+// retired option and every slot through the append must be populated.
+func (f WebTabFamily) MaterializeLegacySlot() []WindowOptionOp {
+	if !f.legacy {
+		return nil
 	}
-	return n, false, nil
+	return []WindowOptionOp{optionOp(WebTabOption(1), f.Tabs[0])}
+}
+
+func refreshPresentSlot(n int, tab, url, stored, root string) []WindowOptionOp {
+	// An empty legacy root adopts the incoming one. Present targets ignore
+	// slot and cache-buster identity, but distinct serve roots stay distinct.
+	var ops []WindowOptionOp
+	sid, sok := presentTargetIdentity(tab)
+	iid, iok := presentTargetIdentity(url)
+	rewritten := url
+	if !sok || !iok || sid[:1] == iid[:1] {
+		rewritten = present.BumpVersion(tab, webNowFn)
+	}
+	if rewritten != tab {
+		ops = append(ops, optionOp(WebTabOption(n), rewritten))
+	}
+	if stored == "" && root != "" {
+		ops = append(ops, optionOp(WebTabRootOption(n), root))
+	}
+	return ops
 }
 
 // WebRemove unsets slot n and shifts slots n+1..len down by one — URL AND root
@@ -206,6 +308,12 @@ func WebAdd(ctx context.Context, windowID, server, url, root string) (int, bool,
 func WebRemove(ctx context.Context, windowID, server string, n int) error {
 	ctx, cancel := context.WithTimeout(ctx, TmuxTimeout)
 	defer cancel()
+
+	ctx, unlock, err := LockWebTabs(ctx, windowID, server)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 
 	f, err := ReadWebTabFamily(ctx, windowID, server)
 	if err != nil {
@@ -252,6 +360,12 @@ func WebRemove(ctx context.Context, windowID, server string, n int) error {
 func WebSelect(ctx context.Context, windowID, server string, n int) error {
 	ctx, cancel := context.WithTimeout(ctx, TmuxTimeout)
 	defer cancel()
+
+	ctx, unlock, err := LockWebTabs(ctx, windowID, server)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 
 	f, err := ReadWebTabFamily(ctx, windowID, server)
 	if err != nil {
@@ -305,6 +419,12 @@ func ListDeclaredWebRoots(ctx context.Context, server string) ([]string, error) 
 func WebMove(ctx context.Context, windowID, server string, n, to int) error {
 	ctx, cancel := context.WithTimeout(ctx, TmuxTimeout)
 	defer cancel()
+
+	ctx, unlock, err := LockWebTabs(ctx, windowID, server)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 
 	f, err := ReadWebTabFamily(ctx, windowID, server)
 	if err != nil {
@@ -423,11 +543,16 @@ func repointActive(active, n, newLen int) int {
 // (the upgrade-on-re-present seam — WebAdd's root comparison is the decisive
 // tie-breaker there). The slot index and the ?v= cache-buster embedded in the
 // path/query legitimately differ between two computes of one target (a
-// re-present must find its existing slot, not append a duplicate). Every
-// other URL kind compares verbatim.
+// re-present must find its existing slot, not append a duplicate). Distinct
+// fragments are separate destinations. Other URL kinds compare verbatim.
 func webTabURLIdentical(stored, incoming string) bool {
 	if stored == incoming {
 		return true
+	}
+	_, storedFragment, _ := strings.Cut(stored, "#")
+	_, incomingFragment, _ := strings.Cut(incoming, "#")
+	if storedFragment != incomingFragment {
+		return false
 	}
 	sid, sok := presentTargetIdentity(stored)
 	iid, iok := presentTargetIdentity(incoming)

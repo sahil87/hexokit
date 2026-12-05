@@ -10,8 +10,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 
+	"rk/internal/fsatomic"
 	"rk/internal/selfpath"
 	"rk/internal/tmux"
 
@@ -614,7 +616,9 @@ const agentSetupLong = "Install (or --uninstall) the hooks that write the " + tm
 	"trusted — after installing, run `codex` and review them via /hooks. Also " +
 	"installs the tmux guard shim (~/.local/share/rk/shims/tmux plus a marker-owned " +
 	"PATH block in the shell startup files) so `tmux kill-server` without an " +
-	"explicit -L/-S socket is blocked via `rk mux guard`, and the /operator " +
+	"explicit -L/-S socket is blocked via `rk mux guard`. The same startup block sets " +
+	"BROWSER=rk-browser and installs rk-browser plus xdg-open on Linux to route links " +
+	"through `rk browse`. Also installs the /operator " +
 	"skill (~/.agents/skills/operator/SKILL.md, plus ~/.claude/skills/operator/SKILL.md " +
 	"when claude is on PATH) — a pointer to `rk skill operator` that `rk operator` " +
 	"types into the operator agent. When gig is installed it also registers the " +
@@ -717,7 +721,7 @@ func runAgentSetup(sink outputSink, in io.Reader, uninstall bool, cons consent) 
 			return err
 		}
 	}
-	// The tmux guard shim is user-global (one shim, one PATH block), not
+	// The opener and tmux shims share a user-global startup block, not
 	// per-agent — applied once after the agent loop. $ZDOTDIR is read here at
 	// the call boundary (like home above) so everything below stays pure over
 	// injected paths.
@@ -1263,6 +1267,7 @@ const (
 // source time, deliberately — the block is home-relocatable).
 const tmuxGuardPathBlock = tmuxGuardBlockBegin + "\n" +
 	`export PATH="$HOME/.local/share/rk/shims:$PATH"` + "\n" +
+	"export BROWSER=" + browserShimName + "\n" +
 	tmuxGuardBlockEnd + "\n"
 
 // tmuxShimPath is the installed shim location for a given home.
@@ -1392,28 +1397,13 @@ func upsertMarkerBlock(content, begin, end, block string) (string, error) {
 // non-rk executable (or nothing at all) in front of every tmux invocation.
 // Uninstall keeps the pieces independent: stripping the PATH block is safe and
 // wanted even when the shim file's removal was declined or skipped —
-// including when the shim path could not be read (removeTmuxShimFile skips
+// including when the shim path could not be read (removeManagedShim skips
 // per-file, it never aborts the uninstall).
 func applyTmuxShim(sink outputSink, reader *bufio.Reader, home, zdotdir, rkPath string, uninstall bool, cons consent) error {
-	if uninstall {
-		if err := removeTmuxShimFile(sink, reader, home, cons); err != nil {
-			return err
-		}
-		return applyTmuxGuardPathBlocks(sink, reader, home, zdotdir, true, cons)
-	}
-	shimInPlace, err := installTmuxShimFile(sink, reader, home, rkPath, cons)
-	if err != nil {
-		return err
-	}
-	if !shimInPlace {
-		sink.Notef("tmux guard: skipping the PATH block (the shim is not in place).\n")
-		return nil
-	}
-	return applyTmuxGuardPathBlocks(sink, reader, home, zdotdir, false, cons)
+	return applyManagedShims(sink, reader, home, zdotdir, rkPath, uninstall, cons, runtime.GOOS)
 }
 
-// installTmuxShimFile writes the shim script (mode 0755) at
-// ~/.local/share/rk/shims/tmux. A pre-existing marker-less file — INCLUDING a
+// installManagedShim writes an owned shim script with mode 0755. A pre-existing marker-less file — INCLUDING a
 // zero-byte one, hence the existence-aware read — is left untouched (rk only
 // overwrites files it owns); an already-current shim is a reported no-op,
 // except that a lost exec bit is repaired (chmod 0755) — content parity alone
@@ -1427,35 +1417,34 @@ func applyTmuxShim(sink outputSink, reader *bufio.Reader, home, zdotdir, rkPath 
 // purposes (freshly written, already current, or a dry-run previewing the
 // write); false means a foreign file or a declined write — the caller must
 // not install the PATH block in front of either.
-func installTmuxShimFile(sink outputSink, reader *bufio.Reader, home, rkPath string, cons consent) (bool, error) {
-	shimPath := tmuxShimPath(home)
-	current, exists, err := readFileIfExists(shimPath)
+func installManagedShim(sink outputSink, reader *bufio.Reader, shimPath, marker, label, name, desired string, cons consent) (bool, error) {
+	current, info, err := readShimEntry(shimPath)
 	if err != nil {
-		return false, fmt.Errorf("tmux guard: read %s: %w", shimPath, err)
+		return false, fmt.Errorf("%s: read %s: %w", label, shimPath, err)
 	}
-	if exists && !strings.Contains(current, tmuxShimMarker) {
+	exists := info != nil
+	if exists && !hasShimOwnership(current, marker) {
 		// Chatter — rk only overwrites files it owns.
-		sink.Notef("tmux guard: %s exists without the %q marker — leaving it untouched (rk only overwrites files it owns).\n", shimPath, tmuxShimMarker)
+		sink.Notef("%s: %s exists without the %q marker — leaving it untouched (rk only overwrites files it owns).\n", label, shimPath, marker)
 		return false, nil
 	}
-	desired := tmuxShimScript(rkPath)
 	if current == desired {
 		// Content being current does not prove the MODE is: an rk-owned shim
 		// that lost its exec bit (a stray chmod 0644) still fronts every PATH
 		// resolution, and each tmux call dies "Permission denied". Repair the
 		// bit on rk's own artifact before reporting the shim in place.
-		if info, statErr := os.Stat(shimPath); statErr == nil && info.Mode().Perm()&0o111 == 0 {
+		if info.Mode().Perm()&0o111 == 0 {
 			if cons.dryRun {
-				sink.Notef("tmux guard: dry run — %s lost its exec bit (would chmod 0755).\n", shimPath)
+				sink.Notef("%s: dry run — %s lost its exec bit (would chmod 0755).\n", label, shimPath)
 				return true, nil
 			}
 			if err := os.Chmod(shimPath, 0o755); err != nil {
-				return false, fmt.Errorf("tmux guard: chmod %s: %w", shimPath, err)
+				return false, fmt.Errorf("%s: chmod %s: %w", label, shimPath, err)
 			}
-			sink.Notef("tmux guard: shim already installed at %s — restored its lost exec bit (chmod 0755).\n", shimPath)
+			sink.Notef("%s: shim already installed at %s — restored its lost exec bit (chmod 0755).\n", label, shimPath)
 			return true, nil
 		}
-		sink.Notef("tmux guard: shim already installed at %s — nothing to do.\n", shimPath)
+		sink.Notef("%s: shim already installed at %s — nothing to do.\n", label, shimPath)
 		return true, nil
 	}
 
@@ -1464,14 +1453,14 @@ func installTmuxShimFile(sink outputSink, reader *bufio.Reader, home, rkPath str
 	// skipped above, so this diff is only ever fresh-install or rk-owned→rk-owned
 	// — the full-body dump (~135 lines) protects nothing and buries the prompt.
 	if cons.dryRun {
-		header := fmt.Sprintf("tmux guard: will install the tmux shim at %s", shimPath)
+		header := fmt.Sprintf("%s: will install the %s shim at %s", label, name, shimPath)
 		renderArtifactDiff(cons.diffWriter(sink), header, strings.TrimSuffix(current, "\n"), strings.TrimSuffix(desired, "\n"))
 	} else if exists {
-		fmt.Fprintf(cons.diffWriter(sink), "tmux guard: will update the rk-owned tmux shim at %s.\n", shimPath)
+		fmt.Fprintf(cons.diffWriter(sink), "%s: will update the rk-owned %s shim at %s.\n", label, name, shimPath)
 	} else {
-		fmt.Fprintf(cons.diffWriter(sink), "tmux guard: will install the tmux shim at %s (rk-owned guard script, %d lines).\n", shimPath, len(strings.Split(strings.TrimSuffix(desired, "\n"), "\n")))
+		fmt.Fprintf(cons.diffWriter(sink), "%s: will install the %s shim at %s (rk-owned script, %d lines).\n", label, name, shimPath, strings.Count(desired, "\n"))
 	}
-	ok, err := cons.authorizeWrite(sink.data, reader, "tmux guard: dry run — no shim written.", "\nWrite the tmux shim? [y/N] ")
+	ok, err := cons.authorizeWrite(sink.data, reader, label+": dry run — no shim written.", "\nWrite the "+name+" shim? [y/N] ")
 	if err != nil {
 		return false, err
 	}
@@ -1482,70 +1471,68 @@ func installTmuxShimFile(sink outputSink, reader *bufio.Reader, home, rkPath str
 			// what a consented run would do.
 			return true, nil
 		}
-		sink.Notef("tmux guard: skipped (no shim written).\n")
+		sink.Notef("%s: skipped (no shim written).\n", label)
 		return false, nil
 	}
 
 	if err := os.MkdirAll(filepath.Dir(shimPath), 0o755); err != nil {
-		return false, fmt.Errorf("tmux guard: create %s: %w", filepath.Dir(shimPath), err)
+		return false, fmt.Errorf("%s: create %s: %w", label, filepath.Dir(shimPath), err)
 	}
-	if err := os.WriteFile(shimPath, []byte(desired), 0o755); err != nil {
-		return false, fmt.Errorf("tmux guard: write %s: %w", shimPath, err)
+	if err := fsatomic.WriteFile(shimPath, []byte(desired), 0o755); err != nil {
+		return false, fmt.Errorf("%s: write %s: %w", label, shimPath, err)
 	}
-	// WriteFile's perm applies only on create — an existing marker-owned file
-	// keeps its old mode, so re-assert the exec bit explicitly.
+	// The shim's mode is part of the install contract, even under a restrictive umask.
 	if err := os.Chmod(shimPath, 0o755); err != nil {
-		return false, fmt.Errorf("tmux guard: chmod %s: %w", shimPath, err)
+		return false, fmt.Errorf("%s: chmod %s: %w", label, shimPath, err)
 	}
-	sink.Notef("tmux guard: wrote %s.\n", shimPath)
+	sink.Notef("%s: wrote %s.\n", label, shimPath)
 	return true, nil
 }
 
-// removeTmuxShimFile removes a marker-owned shim on --uninstall. An absent
+// removeManagedShim removes a marker-owned shim on --uninstall. An absent
 // shim is silent (a machine that never installed it must see zero output); a
 // marker-less file is left untouched with a skip note; a file that cannot be
-// READ (unreadable, or a directory occupying its path) is likewise skipped
+// read is likewise skipped
 // with a note rather than aborting — ownership is unknowable, and hard-failing
 // here would leave the PATH blocks in place, wiring PATH at a file rk cannot
 // vouch for; a marker-owned shim is removed on consent. The shims dir is
 // pruned afterwards if empty (best effort).
-func removeTmuxShimFile(sink outputSink, reader *bufio.Reader, home string, cons consent) error {
-	shimPath := tmuxShimPath(home)
-	current, exists, err := readFileIfExists(shimPath)
+func removeManagedShim(sink outputSink, reader *bufio.Reader, shimPath, marker, label, name string, cons consent) error {
+	current, info, err := readShimEntry(shimPath)
 	if err != nil {
-		sink.Notef("tmux guard: %s: cannot read (%v) — leaving it untouched and continuing with the PATH blocks (repair or remove it by hand, then re-run).\n", shimPath, err)
+		sink.Notef("%s: %s: cannot read (%v) — leaving it untouched and continuing with the PATH blocks (repair or remove it by hand, then re-run).\n", label, shimPath, err)
 		return nil
 	}
-	if !exists {
+	if info == nil {
 		return nil
 	}
 	// A marker-less file — including a zero-byte one (existence, not content,
 	// is what makes it the user's) — is never removed.
-	if !strings.Contains(current, tmuxShimMarker) {
-		sink.Notef("tmux guard: %s was rewritten without the %q marker — leaving it untouched (rk only removes files it owns).\n", shimPath, tmuxShimMarker)
+	if !hasShimOwnership(current, marker) {
+		sink.Notef("%s: %s has no %q ownership header — leaving it untouched (rk only removes files it owns).\n", label, shimPath, marker)
 		return nil
 	}
 
-	sink.Notef("tmux guard: found the tmux shim at %s.\n\n", shimPath)
+	sink.Notef("%s: found the %s shim at %s.\n\n", label, name, shimPath)
 	promptSuffix := fmt.Sprintf("Remove %s? [y/N] ", shimPath)
-	ok, err := cons.authorizeWrite(sink.data, reader, "tmux guard: dry run — shim left in place (nothing removed).", promptSuffix)
+	ok, err := cons.authorizeWrite(sink.data, reader, label+": dry run — shim left in place (nothing removed).", promptSuffix)
 	if err != nil {
 		return err
 	}
 	if !ok {
 		if !cons.dryRun {
-			sink.Notef("tmux guard: shim left in place (nothing removed).\n")
+			sink.Notef("%s: shim left in place (nothing removed).\n", label)
 		}
 		return nil
 	}
 
 	if err := os.Remove(shimPath); err != nil {
-		return fmt.Errorf("tmux guard: remove %s: %w", shimPath, err)
+		return fmt.Errorf("%s: remove %s: %w", label, shimPath, err)
 	}
 	// Prune the now-possibly-empty shims dir; os.Remove refuses non-empty
 	// directories, so this can never delete anything else (best effort).
 	_ = os.Remove(filepath.Dir(shimPath))
-	sink.Notef("tmux guard: removed %s.\n", shimPath)
+	sink.Notef("%s: removed %s.\n", label, shimPath)
 	return nil
 }
 
@@ -1586,7 +1573,7 @@ func applyTmuxGuardPathBlocks(sink outputSink, reader *bufio.Reader, home, zdotd
 
 		// The whole-file current+next render survives only under --dry-run —
 		// startup files are USER-authored, and echoing their full content back
-		// for a 3-line owned block is the worst of the three dumps. The honest
+		// for the short owned block is the worst of the three dumps. The honest
 		// unit of change is exactly the marker-owned block (upsertMarkerBlock
 		// replaces in position or appends; removeMarkerBlock strips exactly it),
 		// so the summary shows that block and where it lands.

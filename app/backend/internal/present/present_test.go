@@ -370,3 +370,11 @@ func TestBumpVersion(t *testing.T) {
 		})
 	}
 }
+
+func TestParseTargetLoopbackOutsideProxyScope(t *testing.T) {
+	const raw = "http://127.0.0.2:4321/#/report"
+	target, err := ParseTarget(raw, "/")
+	if err != nil || target.Kind != KindExternalURL || target.URL("dev", "", fixedNow) != raw {
+		t.Fatalf("target = %+v, err = %v, want the original URL", target, err)
+	}
+}

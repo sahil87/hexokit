@@ -4,10 +4,13 @@ package tmux
 // layout makes that window the HOLDER of another window's surface. The two
 // derivations over that fact — the home window's awayIn map and the
 // live-in-one-place write check — share the holdings walk so they cannot
-// drift. Both are pure (no I/O): the caller supplies the server's windows.
+// drift. Both are pure (no I/O): the caller supplies the server's windows
+// (ListServerWindowLayouts is the tmux-only reader for mutation paths).
 
 import (
+	"context"
 	"fmt"
+	"strings"
 
 	"rk/internal/layoutspec"
 )
@@ -124,4 +127,44 @@ func checkLiveInOnePlace(tree layoutspec.Node, owner string, windows []WindowInf
 		}
 	}
 	return nil
+}
+
+// ListServerWindowLayouts reads every window's id and LayoutOption on the
+// server in one tmux call — exactly the input LeafHolder, DeriveAwayIn and the
+// live-in-one-place check need, without the dashboard's session enrichment, so
+// mutation-lock holders never wait on git, fab or display callbacks. A window
+// linked into several sessions appears once. The retired @rk_win_lens=iframe
+// hint reads as the single web leaf when LayoutOption is unset, the same
+// dual-read ListWindows applies.
+func ListServerWindowLayouts(ctx context.Context, server string) ([]WindowInfo, error) {
+	ctx, cancel := context.WithTimeout(ctx, TmuxTimeout)
+	defer cancel()
+
+	lines, err := tmuxExecList(ctx, server, "list-windows", "-a", "-F",
+		"#{window_id}"+listDelim+"#{"+LayoutOption+"}"+listDelim+"#{"+legacyWinLensOption+"}")
+	if err != nil {
+		return nil, fmt.Errorf("list window layouts: %w", err)
+	}
+	return parseServerWindowLayouts(lines), nil
+}
+
+func parseServerWindowLayouts(lines []string) []WindowInfo {
+	seen := map[string]bool{}
+	var out []WindowInfo
+	for _, line := range lines {
+		id, rest, ok := strings.Cut(line, listDelim)
+		if !ok || id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		layout, lens, _ := strings.Cut(rest, listDelim)
+		// Trim as the viewer's reader does, so a padded value is the same
+		// layout to mutations as it is to the awayIn derivation.
+		layout = strings.TrimSpace(layout)
+		if layout == "" && strings.TrimSpace(lens) == "iframe" {
+			layout = layoutspecSingleWeb
+		}
+		out = append(out, WindowInfo{WindowID: id, Layout: layout})
+	}
+	return out
 }

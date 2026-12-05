@@ -24,6 +24,7 @@ var guiOpenURLPattern = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*:`)
 
 // guiOpenStartFn is the detached-start seam (the guiLaunchStartFn idiom).
 var guiOpenStartFn = gui.StartDetached
+var guiFindXdgOpenFn = findRealXdgOpen
 
 var guiOpenCmd = &cobra.Command{
 	Use:   "open <url|file>",
@@ -72,8 +73,8 @@ func runGuiOpen(cmd *cobra.Command, args []string) error {
 		target = abs
 	}
 
-	if _, err := guiLookPathFn("xdg-open"); err == nil {
-		return guiOpenStart(cmd, st, []string{"xdg-open", target})
+	if path, err := guiFindXdgOpenFn(os.Getenv("PATH"), browserShimDir()); err == nil {
+		return guiOpenStart(cmd, st, []string{path, target})
 	}
 	if !isURL {
 		return errors.New("xdg-open not found — sudo apt install xdg-utils")
@@ -90,7 +91,7 @@ func runGuiOpen(cmd *cobra.Command, args []string) error {
 // guiOpenStart starts the argv detached on the display and prints the
 // launcher datum ('started <pid> on :N').
 func guiOpenStart(cmd *cobra.Command, st gui.Status, argv []string) error {
-	pid, err := guiOpenStartFn(argv, gui.LaunchEnv(os.Environ(), st.Display, st.Socket))
+	pid, err := guiOpenStartFn(argv, gui.LaunchEnv(browserFallbackEnv(), st.Display, st.Socket))
 	if err != nil {
 		return fmt.Errorf("error: %s: %w", argv[0], err)
 	}

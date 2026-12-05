@@ -3172,3 +3172,49 @@ func TestReadGigVersionUsesVersionFlag(t *testing.T) {
 		t.Errorf("gig calls = %v", calls)
 	}
 }
+
+func TestBrowserShimDoctorStates(t *testing.T) {
+	home := t.TempDir()
+	dir := rkShimsDir(home)
+	browser := filepath.Join(dir, browserShimName)
+	look := func(name string) (string, error) { return filepath.Join(dir, name), nil }
+	env := func(string) string { return browserShimName }
+	check := func(path string, lookPath func(string) (string, error), getenv func(string) string, ok bool, detail string) {
+		t.Helper()
+		got := browserShimCheck(home, path, lookPath, getenv)
+		if got.OK != ok || !strings.Contains(got.Note+got.Hint, detail) {
+			t.Errorf("check = %+v, want ok=%v and %q", got, ok, detail)
+		}
+	}
+	check(dir, look, env, true, "not installed")
+	writeStub(t, dir, browserShimName, "", 0o755)
+	check(dir, look, env, true, "non-rk file")
+	if err := os.Remove(browser); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(browser, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	check(dir, look, env, true, "non-rk file")
+	if err := os.Remove(browser); err != nil {
+		t.Fatal(err)
+	}
+	writeStub(t, dir, browserShimName, browserShimScript(filepath.Join(home, "missing"), browserMarker, false), 0o755)
+	check(dir, look, env, false, "reinstall")
+	rk := writeStub(t, t.TempDir(), "rk", "#!/bin/sh\n", 0o755)
+	writeStub(t, dir, browserShimName, browserShimScript(rk, browserMarker, false), 0o755)
+	check(dir, look, func(string) string { return "" }, false, "open a new shell")
+	if runtime.GOOS == "linux" {
+		writeStub(t, dir, xdgOpenName, browserShimScript(rk, xdgOpenMarker, false), 0o755)
+		wrongOrder := func(name string) (string, error) {
+			if name == xdgOpenName {
+				return "/usr/bin/xdg-open", nil
+			}
+			return look(name)
+		}
+		check(dir, wrongOrder, env, false, "shims directory first")
+		check(dir, look, env, true, "no real xdg-open")
+		real := writeStub(t, t.TempDir(), xdgOpenName, "#!/bin/sh\n", 0o755)
+		check(dir+string(os.PathListSeparator)+filepath.Dir(real), look, env, true, "xdg-open resolves to its shim")
+	}
+}

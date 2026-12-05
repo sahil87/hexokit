@@ -196,6 +196,7 @@ type mockTmuxOps struct {
 	clearWindowRoleResult  []string
 
 	moveInOperatorCalled   bool
+	moveInOperatorHook     func(ctx context.Context, server string)
 	moveInOperatorWindowID string
 	moveInOperatorErr      error
 	demoteOperatorCalled   bool
@@ -635,6 +636,9 @@ func (m *mockTmuxOps) ClearWindowRoleExceptOnServer(ctx context.Context, server,
 func (m *mockTmuxOps) MoveWindowIntoOperatorSessionOnServer(ctx context.Context, server, windowID string) error {
 	m.moveInOperatorCalled = true
 	m.moveInOperatorWindowID = windowID
+	if m.moveInOperatorHook != nil {
+		m.moveInOperatorHook(ctx, server)
+	}
 	return m.moveInOperatorErr
 }
 func (m *mockTmuxOps) DemoteWindowFromOperatorSessionOnServer(ctx context.Context, server, windowID string) error {
