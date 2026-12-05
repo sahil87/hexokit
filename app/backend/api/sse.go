@@ -398,6 +398,11 @@ type sseHub struct {
 	// publisher), so callers use the snapshot without holding the lock.
 	autoNameMu sync.Mutex
 	autoName   *autoNameTracker
+	prNudgeMu  sync.Mutex
+	prNudge    *prNudgeTracker
+	// Central reap records names under h.mu. The poll loop drains them
+	// after unlocking so retirement never calls into the tracker under h.mu.
+	retiredPRNudgeServers map[string]bool
 
 	// subscriber, when non-nil, provides per-server Wait(after) channels
 	// driven by tmux control-mode notifications. When nil, the loop runs
@@ -582,6 +587,7 @@ func newSSEHub(fetcher SessionFetcher, mc *metrics.Collector, svc *ports.Collect
 		pollInFlight:           make(map[string]bool),
 		pollSem:                make(chan struct{}, ssePollConcurrency),
 		pollResults:            make(chan pollUnitResult, ssePollConcurrency),
+		retiredPRNudgeServers:  make(map[string]bool),
 		guiViewers:             make(map[string]int),
 		guiHumanInput:          make(map[string]time.Time),
 		fetcher:                fetcher,
@@ -592,19 +598,47 @@ func newSSEHub(fetcher SessionFetcher, mc *metrics.Collector, svc *ports.Collect
 		prStatus:               pc,
 		operatorQueue:          newOperatorQueueTracker(),
 		autoName:               newAutoNameTracker(),
+		prNudge:                newPRNudgeTracker(),
 		captureFn:              capturePreviewForWindow,
 		guiSessionOptionsFn:    daemon.GUISessionOptions,
 		guiProbeFn:             gui.Probe,
 		guiLockedFn:            daemon.GUILocked,
 	}
-	h.waitingPush = newWaitingPushTracker(func(ctx context.Context, title, body, url string) error {
-		// Shell broadcast first: the hub write is immediate, while the Web
-		// Push fan-out iterates subscriptions sequentially under a 10s timeout.
-		h.broadcastNotify(title, body, url)
-		_, err := push.Notify(ctx, title, body, url)
-		return err
-	})
+	h.waitingPush = newWaitingPushTracker(h.notifyWindow)
 	return h
+}
+
+func (h *sseHub) notifyWindow(ctx context.Context, title, body, url string) error {
+	// Broadcast before the slower Web Push fan-out.
+	h.broadcastNotify(title, body, url)
+	_, err := push.Notify(ctx, title, body, url)
+	return err
+}
+
+func (h *sseHub) getPRNudge() *prNudgeTracker {
+	h.prNudgeMu.Lock()
+	defer h.prNudgeMu.Unlock()
+	return h.prNudge
+}
+
+func (h *sseHub) setPRNudge(enabled bool, deliver prNudgeDelivery) {
+	h.prNudgeMu.Lock()
+	defer h.prNudgeMu.Unlock()
+	if !enabled {
+		if h.prNudge != nil {
+			h.prNudge.stop()
+			h.prNudge = nil
+		}
+		return
+	}
+	if h.prNudge == nil || (h.prNudge.deliver == nil && deliver != nil) {
+		if h.prNudge != nil {
+			h.prNudge.stop()
+		}
+		tracker := newPRNudgeTracker()
+		tracker.deliver, tracker.notify, tracker.wake = deliver, h.notifyWindow, h.wake
+		h.prNudge = tracker
+	}
 }
 
 func (h *sseHub) getOperatorQueue() *operatorQueueTracker {
@@ -1877,6 +1911,7 @@ func (h *sseHub) attachPRStatus(sess []sessions.ProjectSession) {
 			// here and is re-attached solely on a snapshot hit — a URL-miss
 			// window carries no stale freshness timestamp.
 			w.PrChecks, w.PrReview, w.PrFetchedAt = "", "", nil
+			w.PrMergeable, w.PrHeadOid = "", ""
 			if w.PrURL == nil || *w.PrURL == "" {
 				continue
 			}
@@ -1885,6 +1920,7 @@ func (h *sseHub) attachPRStatus(sess []sessions.ProjectSession) {
 				w.PrChecks = st.Checks
 				w.PrReview = st.ReviewDecision
 				w.PrIsDraft = st.IsDraft
+				w.PrMergeable, w.PrHeadOid = string(st.Mergeable), st.HeadOid
 				// st is a value copy scoped to this block, so taking its address
 				// yields a stable pointer independent of the loop/snapshot.
 				fetchedAt := st.FetchedAt
@@ -1935,10 +1971,10 @@ type pollUnitResult struct {
 	// Only successful polls supply keys for the scoped retention sweeps.
 	polled bool
 	gone   bool
-	// waitingKeys/autoNameKeys are the live (server, windowID) keys the unit
-	// observed, for the waiting-push / auto-name retain sweeps.
+	// Live (server, windowID) keys for tracker retention.
 	waitingKeys  map[string]bool
 	autoNameKeys map[string]bool
+	prNudgeKeys  map[string]bool
 }
 
 func (h *sseHub) poll(ctx context.Context) {
@@ -1962,7 +1998,11 @@ func (h *sseHub) poll(ctx context.Context) {
 		// host-global broadcasts, or the sweeps below.
 		//
 		h.mu.Lock()
-		retiredServers, liveWaitingKeys, liveAutoNameKeys, polledServers := h.foldPollResults()
+		retiredServers, liveWaitingKeys, liveAutoNameKeys, livePRNudgeKeys, polledServers := h.foldPollResults()
+		retiredPRNudgeServers := h.retiredPRNudgeServers
+		if len(retiredPRNudgeServers) != 0 {
+			h.retiredPRNudgeServers = make(map[string]bool)
+		}
 		h.mu.Unlock()
 
 		// Only a successful observation can prune windows on a live socket.
@@ -1972,6 +2012,12 @@ func (h *sseHub) poll(ctx context.Context) {
 		}
 		if autoName := h.getAutoName(); autoName != nil {
 			autoName.retain(liveAutoNameKeys, polledServers)
+		}
+		if tracker := h.getPRNudge(); tracker != nil {
+			tracker.retain(livePRNudgeKeys, polledServers)
+			if len(retiredPRNudgeServers) != 0 {
+				tracker.retain(nil, retiredPRNudgeServers)
+			}
 		}
 
 		for server := range retiredServers {
@@ -2098,10 +2144,11 @@ func (h *sseHub) poll(ctx context.Context) {
 
 // foldPollResults releases claims and reaps gone servers and idle departures.
 // Only the watcher can change always-on membership.
-func (h *sseHub) foldPollResults() (retiredServers, liveWaitingKeys, liveAutoNameKeys, polledServers map[string]bool) {
+func (h *sseHub) foldPollResults() (retiredServers, liveWaitingKeys, liveAutoNameKeys, livePRNudgeKeys, polledServers map[string]bool) {
 	retiredServers = map[string]bool{}
 	liveWaitingKeys = map[string]bool{}
 	liveAutoNameKeys = map[string]bool{}
+	livePRNudgeKeys = map[string]bool{}
 	polledServers = map[string]bool{}
 	for {
 		select {
@@ -2128,6 +2175,9 @@ func (h *sseHub) foldPollResults() (retiredServers, liveWaitingKeys, liveAutoNam
 			}
 			for k := range res.autoNameKeys {
 				liveAutoNameKeys[k] = true
+			}
+			for k := range res.prNudgeKeys {
+				livePRNudgeKeys[k] = true
 			}
 		default:
 			return
@@ -2169,6 +2219,10 @@ func (h *sseHub) reapServerLocked(server string) {
 	h.wakeMu.Lock()
 	delete(h.wakes, server)
 	h.wakeMu.Unlock()
+	if h.retiredPRNudgeServers != nil {
+		h.retiredPRNudgeServers[server] = true
+		h.signalResultsWake()
+	}
 	retired := map[string]bool{server: true}
 	if h.waitingPush != nil {
 		h.waitingPush.retain(nil, retired)
@@ -2213,7 +2267,7 @@ func (h *sseHub) fetchPollSessions(ctx context.Context, server string) ([]sessio
 }
 
 // pollServerUnit executes one server's per-tick poll work: cache check →
-// FetchSessions → attachPRStatus → waiting-push/auto-name/operator-queue
+// FetchSessions → attachPRStatus → tracker decisions
 // advance → sessions marshal/dedup/emit → previews → order bootstrap →
 // disappearance WARN. The unit emits its server's events itself (per-server
 // emission on completion, never batched at end of tick) and returns the
@@ -2270,7 +2324,7 @@ func (h *sseHub) pollServerUnit(ctx context.Context, server string, invalidateCa
 	// in-place write would be a value-level data race against them.
 	// attachPRStatus is pure in-memory (collector snapshot read, no
 	// I/O), so the hold is bounded. It is also idempotent: it resets
-	// the three collector-only fields (PrChecks/PrReview/PrFetchedAt)
+	// the collector-only fields
 	// to zero before re-attaching, so re-running it on a cache hit
 	// yields the same result and a PR that left the collector snapshot
 	// clears those cleanly. The dual-sourced PrState/PrIsDraft are
@@ -2323,6 +2377,9 @@ func (h *sseHub) pollServerUnit(ctx context.Context, server string, invalidateCa
 
 	if operatorQueue := h.getOperatorQueue(); operatorQueue != nil {
 		operatorQueue.advance(server, result)
+	}
+	if tracker := h.getPRNudge(); tracker != nil {
+		res.prNudgeKeys = tracker.advance(server, result)
 	}
 
 	jsonBytes, err := json.Marshal(result)

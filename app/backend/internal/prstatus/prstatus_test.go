@@ -101,6 +101,24 @@ func TestRefreshBuildsSnapshot(t *testing.T) {
 	}
 }
 
+// A live viewer batch preserves both tracker inputs, including UNKNOWN.
+func TestRefreshProjectsNudgeInputs(t *testing.T) {
+	for _, tc := range []struct {
+		raw  string
+		want Mergeability
+	}{{"CONFLICTING", Conflicting}, {"MERGEABLE", Mergeable}, {"UNKNOWN", Unknown}, {"", ""}, {"other", ""}} {
+		t.Run(tc.raw, func(t *testing.T) {
+			c := newTestCollector(func(context.Context) ([]byte, error) {
+				return ghJSON(`{"url":"pr","headRefOid":"123456789","mergeable":"` + tc.raw + `"}`), nil
+			})
+			c.refresh(context.Background())
+			if got := c.Snapshot()["pr"]; got.HeadOid != "123456789" || got.Mergeable != tc.want {
+				t.Fatalf("unexpected tracker fields: %+v", got)
+			}
+		})
+	}
+}
+
 func TestRefreshWholesaleRebuildDropsAbsentPR(t *testing.T) {
 	// First cycle: two PRs present.
 	out := ghJSON(

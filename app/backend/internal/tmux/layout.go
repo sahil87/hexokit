@@ -66,7 +66,9 @@ type LayoutWindow struct {
 	// verbatim so the note's age stays honest across a restore.
 	Note string
 	// AgentPreset is the raw @rk_win_agent_preset value — the tab's own preset.
-	AgentPreset string
+	AgentPreset  string
+	PRNudge      string
+	PRNudgeState string
 }
 
 // LayoutPane is one pane in a layout snapshot read.
@@ -125,7 +127,7 @@ var layoutWindowFormat = func() string {
 		"#{"+WindowAgentPresetOption+"}",
 		"#{"+legacyNoteOption+"}",
 	)
-	return strings.Join(fields, listDelim)
+	return prNudgeFormat() + listDelim + strings.Join(fields, listDelim)
 }()
 
 // layoutPaneFormat lists the owning window id plus everything needed to
@@ -280,6 +282,13 @@ func parseLayoutWindows(lines []string) []LayoutWindow {
 	var out []LayoutWindow
 	for _, line := range lines {
 		parts := strings.Split(line, listDelim)
+		var prNudge, prNudgeState string
+		// A legacy session can be named like the prefix, but its fourth
+		// field after the prefix would be window_active, never a window ID.
+		if len(parts) > listPRNudgeFields+1 && parts[0] == listPRNudgePrefix && ValidWindowID(parts[listPRNudgeFields+1]) {
+			prNudge, prNudgeState = parts[1], parts[2]
+			parts = parts[listPRNudgeFields:]
+		}
 		if len(parts) < 10 {
 			continue
 		}
@@ -297,13 +306,15 @@ func parseLayoutWindows(lines []string) []LayoutWindow {
 		}
 		seen[windowID] = true
 		win := LayoutWindow{
-			Session:  session,
-			WindowID: windowID,
-			Index:    index,
-			Name:     parts[3],
-			Active:   strings.TrimSpace(parts[4]) == "1",
-			Layout:   strings.TrimSpace(parts[5]),
-			Color:    strings.TrimSpace(parts[6]),
+			Session:      session,
+			WindowID:     windowID,
+			Index:        index,
+			Name:         parts[3],
+			Active:       strings.TrimSpace(parts[4]) == "1",
+			Layout:       strings.TrimSpace(parts[5]),
+			Color:        strings.TrimSpace(parts[6]),
+			PRNudge:      prNudge,
+			PRNudgeState: prNudgeState,
 		}
 		// The @rk_win_layout field is optional — absent on older captures.
 		if len(parts) >= layoutWindowFixedPrefix {

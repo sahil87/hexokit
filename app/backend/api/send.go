@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
 
 	"rk/internal/inject"
 	"rk/internal/sessions"
@@ -216,6 +217,93 @@ var agentSendEngine = inject.NewEngine(tmux.AgentSendBuffer)
 // or unverified after Enter so each caller can give safe recovery guidance.
 func (s *Server) injectIntoPane(ctx context.Context, server, paneID, text string, submit bool) error {
 	return agentSendEngine.Send(ctx, agentSendTmux{s.tmux}, server, paneID, text, submit)
+}
+
+func (s *Server) deliverPRNudge(ctx context.Context, server string, action prNudgeAction) error {
+	key := waitingKey(server, action.windowID)
+	if _, busy := s.prNudgeFlights.LoadOrStore(key, struct{}{}); busy {
+		return errPRNudgeObsolete
+	}
+	defer s.prNudgeFlights.Delete(key)
+
+	readCtx, cancel := context.WithTimeout(ctx, tmux.TmuxTimeout)
+	defer cancel()
+	snapshot, err := s.sessions.FetchSessions(readCtx, server)
+	if err != nil {
+		return err
+	}
+	if hub := s.sseHubRef.Load(); hub != nil {
+		hub.attachPRStatus(snapshot)
+	}
+	w := findOperatorSubject(snapshot, action.windowID)
+	if w == nil {
+		return errPRNudgeUnavailable
+	}
+	if w.PRNudgeState != action.expected || prNudgeURL(w) != action.pr ||
+		(action.kind != "" && !prNudgeEnabled(w)) {
+		return errPRNudgeObsolete
+	}
+	stamp, dirty := currentPRNudgeStamp(w)
+	if action.kind != "" {
+		if err := s.submitPRNudge(ctx, server, action, snapshot, w); err != nil {
+			return err
+		}
+		if stamp.Kinds == nil {
+			stamp = prNudgeStamp{PR: action.pr, Kinds: make(map[prNudgeKind]prNudgeRound)}
+		}
+		stamp.Kinds[action.kind] = action.stamp.Kinds[action.kind]
+	} else if !dirty {
+		return errPRNudgeObsolete
+	}
+
+	// Once submission verified, a live toggle must not interrupt the stamp.
+	if action.text != "" {
+		ctx = context.WithoutCancel(ctx)
+	}
+	return s.writePRNudgeStamp(ctx, server, action, stamp)
+}
+
+func (s *Server) submitPRNudge(ctx context.Context, server string, action prNudgeAction, snapshot []sessions.ProjectSession, w *tmux.WindowInfo) error {
+	if w.PrState != "open" || w.PrFetchedAt == nil || w.PrHeadOid != action.head || !action.kind.holds(w) {
+		return errPRNudgeObsolete
+	}
+	_, _, paneID := sessions.ResolveAgentPane(w.Panes)
+	if !tmux.ValidPaneID(paneID) || (action.text != "" && w.AgentState != tmux.AgentStateIdle) {
+		return errPRNudgeUnavailable
+	}
+	if prNudgeOwners(prNudgeWindows(snapshot))[action.pr] != w.WindowID {
+		return errPRNudgeObsolete
+	}
+	if action.text == "" {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, agentSendTotalBudget)
+	defer cancel()
+	return s.injectIntoPane(ctx, server, paneID, action.text, true)
+}
+
+func (s *Server) writePRNudgeStamp(ctx context.Context, server string, action prNudgeAction, stamp prNudgeStamp) error {
+	ctx, cancel := context.WithTimeout(ctx, tmux.TmuxTimeout)
+	defer cancel()
+	current, err := s.tmux.GetWindowOption(ctx, action.windowID, server, tmux.PRNudgeStateOption)
+	if err != nil {
+		return err
+	}
+	// list-windows exposes a control-character-bearing value as "invalid".
+	if strings.IndexFunc(current, unicode.IsControl) >= 0 {
+		current = "invalid"
+	}
+	if current != action.expected {
+		return errPRNudgeObsolete
+	}
+	if stamp.PR == "" {
+		return s.tmux.UnsetWindowOption(ctx, action.windowID, server, tmux.PRNudgeStateOption)
+	}
+	raw, err := json.Marshal(stamp)
+	if err != nil {
+		return err
+	}
+	return s.tmux.SetWindowOption(ctx, action.windowID, server, tmux.PRNudgeStateOption, string(raw))
 }
 
 // resolveWindowActivePane returns the active pane for a window from one

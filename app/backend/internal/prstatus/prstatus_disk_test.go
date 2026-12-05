@@ -131,6 +131,31 @@ func TestStoreRoundTrip(t *testing.T) {
 	}
 }
 
+// Live-only input changes do not rewrite the display seed or enable startup nudges.
+func TestSeedDropsNudgeInputs(t *testing.T) {
+	store := newTempStore(t)
+	state := fixtureState(t)
+	const url = "https://github.com/sahil87/run-kit/pull/542"
+	if _, err := store.Save(state); err != nil {
+		t.Fatal(err)
+	}
+	live := state.ByURL[url]
+	live.HeadOid, live.Mergeable = "live-head", Conflicting
+	state.ByURL[url] = live
+	if wrote, err := store.Save(state); err != nil || wrote {
+		t.Fatalf("live-only change: wrote=%v, err=%v", wrote, err)
+	}
+	reloaded, ok := NewStore(store.Path()).Load()
+	if got := reloaded.ByURL[url]; !ok || got.HeadOid != "" || got.Mergeable != "" || got.FetchedAt != live.FetchedAt {
+		t.Fatalf("unexpected disk seed: %+v", got)
+	}
+	c := NewCollector(time.Hour)
+	c.Seed(state.ByURL, state.ViewerPRs)
+	if got := c.Snapshot()[url]; got.HeadOid != "" || got.Mergeable != "" || got.Checks != live.Checks {
+		t.Fatalf("unexpected seeded status: %+v", got)
+	}
+}
+
 // TestStoreDocumentShape: the persisted document carries an integer schema and
 // explicit repoDir/branch fields — never the refresher's internal NUL-joined cache
 // key, which is an implementation detail and must not become a format.

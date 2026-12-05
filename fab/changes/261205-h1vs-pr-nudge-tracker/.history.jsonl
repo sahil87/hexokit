@@ -1,0 +1,10 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-05T22:11:45Z"}
+{"args":"PR nudge tracker: the daemon injects a facts-only message into a window's agent pane when that window's PR goes red in CI or becomes conflicting (change 2 of 2, stacked on 261205-cynh-always-on-observe-act-loop)","cmd":"fab-new","event":"command","ts":"2026-12-05T22:11:45Z"}
+{"delta":"+3.7","event":"confidence","score":3.7,"trigger":"calc-score","ts":"2026-12-05T22:13:29Z"}
+{"action":"exit","duration_s":104,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-05T22:13:29Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-05T22:13:57Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-05T22:13:57Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-sol","run":"70c27fa9","rung":"pane","stage":"apply","ts":"2026-12-05T22:14:06Z"}
+{"action":"end","cli":"codex","duration_s":1594,"effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-sol","run":"70c27fa9","rung":"pane","stage":"apply","state":"done","ts":"2026-12-05T22:40:40Z"}
+{"action":"exit","driver":"fab-fff","duration_s":1619,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-05T22:40:56Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-05T22:40:56Z"}

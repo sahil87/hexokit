@@ -103,6 +103,7 @@ type Settings struct {
 	// operator on its own). A settings POST applies the new value to the
 	// running hub's tracker without a daemon restart.
 	AutoName bool
+	PRNudge  bool
 	// CronTicker runs the cron tick evaluator inside the daemon. On by
 	// default; read by the ticker at every iteration, so a flip takes effect
 	// without a daemon restart.
@@ -168,6 +169,7 @@ func Default() Settings {
 		ThemeDark:        "default-dark",
 		ThemeLight:       "default-light",
 		CronTicker:       true,
+		PRNudge:          true,
 		EasterEggs:       true,
 		TelemetryEnabled: true,
 		WhatsNew:         true,
@@ -180,6 +182,9 @@ func Default() Settings {
 
 // TelemetryEnabledKey is the registry key used by the telemetry controls.
 const TelemetryEnabledKey = "telemetry.enabled"
+
+// PRNudgeKey is the live PR-watch setting.
+const PRNudgeKey = "pr_nudge"
 
 // DefaultOperatorMergeMode is the merge mode a queue gets when neither a flag
 // nor the setting names one.
@@ -557,6 +562,24 @@ var registry = []registryEntry{
 		},
 		read:  func(s *Settings) any { return s.AutoName },
 		apply: boolValue(func(s *Settings) *bool { return &s.AutoName }, false),
+	},
+	{
+		key: PRNudgeKey, kind: "bool", def: "true",
+		desc:     "Sends automatic CI failure and merge conflict nudges to idle agents working on your pull requests.",
+		category: "behavior", ui: false, live: true,
+		parse: func(s *Settings, value string) {
+			if b, err := strconv.ParseBool(strings.Trim(value, "\"")); err == nil {
+				s.PRNudge = b
+			}
+		},
+		serialize: func(s *Settings) string {
+			if !s.PRNudge {
+				return PRNudgeKey + ": false\n"
+			}
+			return ""
+		},
+		read:  func(s *Settings) any { return s.PRNudge },
+		apply: boolValue(func(s *Settings) *bool { return &s.PRNudge }, true),
 	},
 	{
 		key: "cron_ticker", kind: "bool", def: "true",
