@@ -11,6 +11,9 @@ import {
 } from "@/lib/compose-draft-store";
 import { resolveFocusedWindow } from "@/lib/focused-pane-window";
 import { urlSegmentToWindowId } from "@/lib/router-url";
+import { LEGACY_QUAKE_OPACITY_KEY, QUAKE_OPACITY_KEY, readCachedQuakeOpacity, writeCachedQuakeOpacity } from "@/lib/viewer-prefs-cache";
+import { getViewerPrefsSnapshot, useViewerPrefs, writeViewerPref } from "@/lib/viewer-prefs-store";
+import { QUAKE_OPACITY_BOUNDS } from "@/lib/viewer-prefs";
 import { entryKey } from "@/store/window-store";
 
 /**
@@ -60,8 +63,8 @@ import { entryKey } from "@/store/window-store";
  *    "user-message", ...)` — a server-derived source envelope wraps the text;
  *    the busy gate and queue are skipped server-side) and the direct
  *    `sendToWindow` lane.
- *  - Per-viewer persisted preferences (geometry, opacity) — localStorage
- *    stores with the in-module pub/sub idiom (`use-local-storage-enum.ts`).
+ *  - Persisted geometry and local opacity use the in-module pub/sub idiom.
+ *    A capable desktop app shares opacity through the viewer preference store.
  *  - The quake-terminal-origin event predicate and `useQuakeTerminalContext` —
  *    the read-only server/target resolution the quake launcher and mobile
  *    tongue share with the quake terminal.
@@ -216,12 +219,9 @@ export function resolveFromOrigin(
  *  (`{heightVh, widthPx, centerOffsetPx}`; a stored record without the offset
  *  reads as offset 0). */
 export const QUAKE_GEOMETRY_KEY = "hexokit-quake-terminal-geometry";
-/** localStorage key for the desktop drawer background opacity. */
-export const QUAKE_OPACITY_KEY = "hexokit-quake-terminal-opacity";
-/** Retired key names; read as a fallback so viewers keep their drawer size
- *  and glass, removed on the next write (the fallback is one-shot). */
+/** Geometry reads the retired key until the next write. */
 export const LEGACY_QUAKE_GEOMETRY_KEY = "runkit-operator-console-geometry";
-export const LEGACY_QUAKE_OPACITY_KEY = "runkit-operator-console-opacity";
+export { QUAKE_OPACITY_KEY, LEGACY_QUAKE_OPACITY_KEY };
 
 /** The desktop drawer's box: height in vh, width in px, and the signed
  *  displacement of its center from the viewport center (positive = right).
@@ -243,8 +243,8 @@ export const QUAKE_WIDTH_MAX_VW = 0.96;
 export const QUAKE_EDGE_PAD_PX = 8;
 
 export const QUAKE_OPACITY_DEFAULT = 0.95;
-export const QUAKE_OPACITY_MIN = 0.5;
-export const QUAKE_OPACITY_MAX = 1.0;
+export const QUAKE_OPACITY_MIN = QUAKE_OPACITY_BOUNDS.min;
+export const QUAKE_OPACITY_MAX = QUAKE_OPACITY_BOUNDS.max;
 
 function viewportWidthPx(): number | undefined {
   return typeof window !== "undefined" && Number.isFinite(window.innerWidth)
@@ -321,16 +321,7 @@ export function readQuakeGeometry(): QuakeGeometry {
 
 /** Read the stored opacity with the same retired-key fallback as the geometry. */
 export function readQuakeOpacity(): number {
-  try {
-    const raw = localStorage.getItem(QUAKE_OPACITY_KEY) ?? localStorage.getItem(LEGACY_QUAKE_OPACITY_KEY);
-    if (raw != null) {
-      const parsed = Number.parseFloat(raw);
-      if (Number.isFinite(parsed)) return clampQuakeOpacity(parsed);
-    }
-  } catch {
-    // localStorage unavailable
-  }
-  return QUAKE_OPACITY_DEFAULT;
+  return readCachedQuakeOpacity() ?? QUAKE_OPACITY_DEFAULT;
 }
 
 const prefSubscribers = new Map<string, Set<() => void>>();
@@ -369,13 +360,10 @@ export function writeQuakeGeometry(geometry: QuakeGeometry): void {
 
 export function writeQuakeOpacity(opacity: number): void {
   const clamped = clampQuakeOpacity(opacity);
-  try {
-    localStorage.setItem(QUAKE_OPACITY_KEY, String(clamped));
-    localStorage.removeItem(LEGACY_QUAKE_OPACITY_KEY);
-  } catch {
-    // localStorage unavailable
-  }
-  notifyPref(QUAKE_OPACITY_KEY);
+  writeViewerPref("quakeOpacity", clamped, () => {
+    writeCachedQuakeOpacity(clamped);
+    notifyPref(QUAKE_OPACITY_KEY);
+  });
 }
 
 /** Shared subscribe effect: re-read on same-tab notify, cross-tab `storage`,
@@ -414,8 +402,12 @@ export function useQuakeGeometry(): [QuakeGeometry, (next: QuakeGeometry) => voi
  *  1.0 disables the backdrop blur entirely — the zero-cost opaque path. */
 export function useQuakeOpacity(): [number, (next: number) => void] {
   const [value, setValue] = useState<number>(readQuakeOpacity);
-  usePrefSubscription(QUAKE_OPACITY_KEY, () => setValue(readQuakeOpacity()));
-  return [value, writeQuakeOpacity];
+  const { confirmed, effective, sharesNotificationsAndOpacity } = useViewerPrefs();
+  usePrefSubscription(QUAKE_OPACITY_KEY, () => {
+    if (!getViewerPrefsSnapshot().sharesNotificationsAndOpacity) setValue(readQuakeOpacity());
+  });
+  const fallback = sharesNotificationsAndOpacity && confirmed !== null ? QUAKE_OPACITY_DEFAULT : value;
+  return [effective.quakeOpacity ?? fallback, writeQuakeOpacity];
 }
 
 // ── ⌘J two-state machine ─────────────────────────────────────────────────────

@@ -1,12 +1,21 @@
 import { useSyncExternalStore } from "react";
-import { canUseShellPrefs, getShellViewerPrefs, hasShellViewerSeed, onShellViewerPrefsChange, seedShellViewerPrefs, setShellViewerPref } from "./shell";
+import {
+  canUseShellPrefs,
+  getShellViewerPrefs,
+  hasShellViewerSeed,
+  onShellDesktopViewerChange,
+  onShellViewerPrefsChange,
+  seedShellViewerPrefs,
+  setShellViewerPref,
+} from "./shell";
 import { cacheViewerPrefs, readViewerSeed } from "./viewer-prefs-cache";
 import type { ViewerPrefs, ViewerPrefKey, ViewerPrefValue } from "./viewer-prefs";
 
 type Snapshot = {
   confirmed: ViewerPrefs | null;
   effective: ViewerPrefs;
-  broadcastCount: number;
+  sidebarOpenRevision: number;
+  sharesNotificationsAndOpacity: boolean;
 };
 
 type Edit = {
@@ -14,10 +23,16 @@ type Edit = {
   send: () => Promise<boolean>;
 };
 
-const EMPTY: Snapshot = { confirmed: null, effective: {}, broadcastCount: 0 };
+const EMPTY: Snapshot = {
+  confirmed: null,
+  effective: {},
+  sidebarOpenRevision: 0,
+  sharesNotificationsAndOpacity: false,
+};
 let snapshot = EMPTY;
 let confirmed: ViewerPrefs | null = null;
-let broadcastCount = 0;
+let sidebarOpenRevision = 0;
+let sharesNotificationsAndOpacity = false;
 let probing = false;
 let maySupportViewer = false;
 let seedProjection: ViewerPrefs = {};
@@ -33,13 +48,14 @@ export function getViewerPrefsSnapshot(): Snapshot {
 function publish(): void {
   const effective = { ...seedProjection, ...confirmed };
   for (const edit of edits.values()) Object.assign(effective, edit.projection);
-  snapshot = { confirmed, effective, broadcastCount };
+  snapshot = { confirmed, effective, sidebarOpenRevision, sharesNotificationsAndOpacity };
   for (const listener of listeners) listener();
 }
 
 function receive(prefs: ViewerPrefs): void {
-  confirmed = prefs;
-  cacheViewerPrefs(prefs);
+  const { shellNotifications, quakeOpacity, ...legacy } = prefs;
+  confirmed = sharesNotificationsAndOpacity ? prefs : legacy;
+  cacheViewerPrefs(confirmed);
   publish();
 }
 
@@ -58,20 +74,28 @@ function connect(): () => void {
   probing = true;
   maySupportViewer = hasShellViewerSeed();
   let active = true;
-  const cached = readViewerSeed();
-  const dispose = onShellViewerPrefsChange((prefs) => {
+  const disposeDesktopViewer = onShellDesktopViewerChange((prefs) => {
+    if (sharesNotificationsAndOpacity) onChange(prefs);
+  });
+  sharesNotificationsAndOpacity = disposeDesktopViewer !== null;
+  const cached = readViewerSeed(sharesNotificationsAndOpacity);
+  function onChange(prefs: ViewerPrefs): void {
     if (!active) return;
     if (probing) seedProjection = cached;
-    broadcastCount++;
+    if (confirmed !== null && confirmed.sidebarOpen !== prefs.sidebarOpen) sidebarOpenRevision++;
     receive(prefs);
-  });
+  }
+  const dispose = onShellViewerPrefsChange(onChange);
+  if (sharesNotificationsAndOpacity) publish();
   void getShellViewerPrefs().then((initial) => {
     if (!active) return;
     probing = false;
     // A broadcast received during get is already newer than the reply.
     const current = confirmed ?? initial;
     if (current === null) {
-      edits.clear();
+      for (const key of edits.keys()) {
+        if (key !== "quakeOpacity") edits.delete(key);
+      }
       pendingBrowserDismissal?.();
       pendingBrowserDismissal = undefined;
       publish();
@@ -90,11 +114,14 @@ function connect(): () => void {
         publish();
       });
     }
-    for (const [key, edit] of edits) void sendEdit(key, edit);
+    for (const [key, edit] of edits) {
+      if (key !== "quakeOpacity") void sendEdit(key, edit);
+    }
   });
   return () => {
     active = false;
     dispose();
+    disposeDesktopViewer?.();
   };
 }
 
@@ -109,7 +136,8 @@ function subscribeViewerPrefs(listener: () => void): () => void {
     probing = false;
     maySupportViewer = false;
     confirmed = null;
-    broadcastCount = 0;
+    sidebarOpenRevision = 0;
+    sharesNotificationsAndOpacity = false;
     snapshot = EMPTY;
     seedProjection = {};
     edits.clear();
@@ -121,13 +149,18 @@ export function useViewerPrefs(): Snapshot {
   return useSyncExternalStore(subscribeViewerPrefs, getViewerPrefsSnapshot, () => EMPTY);
 }
 
-export function writeViewerPref<K extends ViewerPrefKey>(
+export function writeViewerPref<K extends Exclude<ViewerPrefKey, "shellNotifications">>(
   key: K,
   value: ViewerPrefValue<K>,
   useLocal: () => void,
 ): void {
   if (key === "sidebarOpen") pendingBrowserDismissal = undefined;
-  if (confirmed === null) {
+  if (key === "quakeOpacity") {
+    if (!sharesNotificationsAndOpacity) {
+      useLocal();
+      return;
+    }
+  } else if (confirmed === null) {
     // Persist the legacy value immediately even while capability detection is pending.
     useLocal();
     if (!probing) return;
@@ -137,7 +170,7 @@ export function writeViewerPref<K extends ViewerPrefKey>(
   const edit = { projection, send: () => setShellViewerPref(key, value) };
   edits.set(key, edit);
   publish();
-  if (!probing) void sendEdit(key, edit);
+  if (!probing || key === "quakeOpacity") void sendEdit(key, edit);
 }
 
 /** Automatic drawer dismissals are transient once the shell reports viewer prefs. */

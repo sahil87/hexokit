@@ -885,6 +885,13 @@ export function onShellViewerPrefsChange(handler: (prefs: ViewerPrefs) => void):
   });
 }
 
+export function onShellDesktopViewerChange(handler: (prefs: ViewerPrefs) => void): (() => void) | null {
+  return trySubscribe("prefs", "onViewerChange", (payload) => {
+    const prefs = parseViewerPrefs(payload);
+    if (prefs) handler(prefs);
+  });
+}
+
 /** Subscribe to app-prefs changes (every host view in every window gets the
  *  broadcast). Malformed payloads are dropped. Returns the unsubscribe. */
 export function onShellPrefsChange(handler: (prefs: StripPrefs) => void): () => void {

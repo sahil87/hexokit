@@ -50,6 +50,8 @@ Both existing producers feed both legs. `POST /api/notify` sends the requested t
 
 Browser clients ignore the state-socket notification event, and shell clients do not attempt `PushManager` subscription. The browser Web Push contract below — VAPID signing, subscription persistence and pruning, service-worker display, and same-origin click routing — is the browser delivery contract.
 
+The shell's display gate reads `viewer.shellNotifications` from the desktop app preference store when the page successfully registers for its dedicated event. The same opt-in applies to supported host views, each consuming its own host's state socket. In the shell fallback, opt-in uses the origin's `hexokit-shell-notifications` key. Writes refresh Settings and the palette in the same view and key-specific storage events refresh open windows on the same origin. Browser/PWA opt-in uses a Web Push subscription for that browser and origin. [Desktop App Prefs](/run-kit/desktop-shell.md#desktop-app-prefs-srcprefsts--srcmaints) · [Notification controls](/run-kit/ui/updates-and-notifications.md#notifications)
+
 ## Web Push Notifications
 
 `260615-xd9r-web-push-notifications` lets any process on the box — primarily the fab-kit operator agent via `rk notify` — deliver a real OS-level notification that reaches the user **even when the HexoKit PWA tab is closed**. This is the only browser-native mechanism that delivers to a closed tab: the *browser's* push service wakes the registered service worker, which shows the notification. It is the intended eventual replacement for fab-kit's `ntfy.sh` default (one feed across all operators on the box, content stays on infra the user runs).

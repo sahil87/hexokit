@@ -442,6 +442,32 @@ describe("SettingsDialog", () => {
     expect(postSettings).not.toHaveBeenCalled();
   });
 
+  it("marks both preferences as app-wide after the dedicated subscription registers", async () => {
+    let receive: (payload: unknown) => void = () => {};
+    window.runkitShell = {
+      version: "test",
+      platform: "linux",
+      prefs: {
+        get: async () => ({ ok: true, prefs: { viewer: { quakeOpacity: 0.8 } } }),
+        set: vi.fn(),
+        onViewerChange: (handler: typeof receive) => { receive = handler; return () => {}; },
+      },
+    };
+    renderDialog();
+    const notifications = within(screen.getByRole("region", { name: "Notifications" }));
+    expect(notifications.getByText("OS notifications from this app")).toBeInTheDocument();
+    expect(notifications.getByText("viewer.shellNotifications").closest("[data-setting-scope]"))
+      .toHaveAttribute("data-setting-scope", "app");
+    expect(notifications.getByText("Not enabled")).toBeInTheDocument();
+    await act(async () => receive({ viewer: { quakeOpacity: 0.8, shellNotifications: true } }));
+    expect(notifications.getByText("Enabled on this device")).toBeInTheDocument();
+    selectTab("Appearance");
+    const terminal = within(screen.getByRole("region", { name: "Terminal" }));
+    expect(terminal.getByText("viewer.quakeOpacity").closest("[data-setting-scope]"))
+      .toHaveAttribute("data-setting-scope", "app");
+    expect(terminal.getByRole("slider", { name: "Quake terminal opacity" })).toHaveValue("0.8");
+  });
+
   describe("Appearance inline theme picker (260819-qkow)", () => {
     /** Renders on the Appearance tab, opens the picker popover from its
      *  trigger, and returns the search input. */
@@ -968,6 +994,8 @@ describe("SettingsDialog", () => {
 
       expect(await screen.findByText("Not enabled")).toBeInTheDocument();
       expect(screen.getByText("OS notifications for mac-mini")).toBeInTheDocument();
+      expect(screen.getByText("hexokit-shell-notifications").closest("[data-setting-scope]"))
+        .toHaveAttribute("data-setting-scope", "local");
       expect(screen.queryByText(/Re-allow notifications for this site/)).not.toBeInTheDocument();
       expect(
         screen.queryByRole("link", { name: /Setup & troubleshooting guide/ }),

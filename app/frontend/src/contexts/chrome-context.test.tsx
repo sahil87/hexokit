@@ -297,6 +297,7 @@ describe("ChromeProvider desktop viewer preferences", () => {
     let reply: (value: unknown) => void = () => {};
     const pending = new Promise((resolve) => { reply = resolve; });
     let push: (value: unknown) => void = () => {};
+    let pushDesktopViewer: (value: unknown) => void = () => {};
     const seed = vi.fn().mockResolvedValue({ ok: true });
     const set = vi.fn().mockResolvedValue({ ok: true });
     Object.assign(window, {
@@ -305,6 +306,7 @@ describe("ChromeProvider desktop viewer preferences", () => {
         prefs: {
           get: () => pending,
           onChange: (receive: typeof push) => { push = receive; return () => {}; },
+          onViewerChange: (receive: typeof push) => { pushDesktopViewer = receive; return () => {}; },
           set, seed,
         },
       },
@@ -313,6 +315,7 @@ describe("ChromeProvider desktop viewer preferences", () => {
       set, seed,
       reply: (prefs: object) => act(async () => reply({ ok: true, prefs })),
       push: (viewer: object) => act(() => push({ viewer })),
+      pushDesktopViewer: (viewer: object) => act(() => pushDesktopViewer({ viewer })),
       broadcast: (viewer: object) => push({ viewer }),
     };
   }
@@ -412,6 +415,11 @@ describe("ChromeProvider desktop viewer preferences", () => {
     expect(screen.getByTestId("sidebar")).toHaveTextContent("closed 235");
     expect(app.set).not.toHaveBeenCalled();
     expect(localStorage.getItem("hexokit-sidebar-open")).toBe("true");
+    app.push({ sidebarOpen: true, sidebarWidth: 240 });
+    expect(screen.getByTestId("sidebar")).toHaveTextContent("closed 240");
+    app.pushDesktopViewer({ sidebarOpen: true, sidebarWidth: 240, quakeOpacity: 0.75, shellNotifications: true });
+    expect(screen.getByTestId("sidebar")).toHaveTextContent("closed 240");
+    app.push({ sidebarOpen: false, sidebarWidth: 240 });
     app.push({ sidebarOpen: true, sidebarWidth: 240 });
     expect(screen.getByTestId("sidebar")).toHaveTextContent("open 240");
     click("toggle");

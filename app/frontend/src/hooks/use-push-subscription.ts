@@ -7,11 +7,13 @@ import {
   sendTestNotification,
   type PushState,
 } from "@/lib/push";
-import { isShell } from "@/lib/shell";
+import { isShell, setShellViewerPref } from "@/lib/shell";
 import {
   isShellNotificationsEnabled,
   setShellNotificationsEnabled,
+  subscribeLocalShellNotifications,
 } from "@/lib/shell-notifications";
+import { getViewerPrefsSnapshot, useViewerPrefs } from "@/lib/viewer-prefs-store";
 
 const TEST_NOTIFICATION_BODY = "Test notification — if you can see this, delivery works.";
 
@@ -27,17 +29,22 @@ export function usePushSubscription(): {
   enable: () => Promise<void>;
   sendTest: () => Promise<void>;
   actions: PaletteAction[];
+  appWide: boolean;
 } {
-  const [state, setState] = useState<PushState>("default");
+  const [localState, setState] = useState<PushState>("default");
   const { addToast } = useToast();
   const shell = isShell();
+  const viewer = useViewerPrefs();
+  const appWide = shell && viewer.sharesNotificationsAndOpacity;
+  const state = appWide ? (isShellNotificationsEnabled() ? "subscribed" : "default") : localState;
 
-  // Resolve the initial state once on mount (without prompting the user). The
-  // underlying getPushState() is timeout-guarded, so this never hangs.
   useEffect(() => {
     if (shell) {
-      setState(isShellNotificationsEnabled() ? "subscribed" : "default");
-      return;
+      if (appWide) return;
+      const refresh = () => setState(isShellNotificationsEnabled() ? "subscribed" : "default");
+      const unsubscribe = subscribeLocalShellNotifications(refresh);
+      refresh();
+      return unsubscribe;
     }
     let cancelled = false;
     getPushState().then((s) => {
@@ -46,10 +53,16 @@ export function usePushSubscription(): {
     return () => {
       cancelled = true;
     };
-  }, [shell]);
+  }, [shell, appWide]);
 
   const enable = useCallback(async () => {
     if (shell) {
+      if (getViewerPrefsSnapshot().sharesNotificationsAndOpacity) {
+        const saved = await setShellViewerPref("shellNotifications", true);
+        if (saved) addToast("Notifications enabled", "info");
+        else addToast("Could not save the notification preference", "error");
+        return;
+      }
       setShellNotificationsEnabled(true);
       // The pref write swallows storage errors; read it back so a blocked
       // localStorage never leaves the UI claiming notifications are on.
@@ -57,7 +70,6 @@ export function usePushSubscription(): {
         addToast("Could not save the notification preference — storage is blocked", "error");
         return;
       }
-      setState("subscribed");
       addToast("Notifications enabled", "info");
       return;
     }
@@ -131,5 +143,5 @@ export function usePushSubscription(): {
     return list;
   }, [state, enable, sendTest, shell]);
 
-  return { state, enable, sendTest, actions };
+  return { state, enable, sendTest, actions, appWide };
 }

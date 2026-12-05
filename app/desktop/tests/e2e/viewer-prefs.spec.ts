@@ -5,7 +5,7 @@
  * to set legacy localStorage values before the SPA boots. The APIs run on the rig.
  */
 import { expect, test as base, type ElectronApplication, type Page } from "@playwright/test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSession, killSession } from "../../../frontend/tests/e2e/_tmux";
@@ -95,14 +95,23 @@ async function openAppearance(page: Page): Promise<void> {
   await settingsDialog(page).getByRole("tab", { name: "Appearance" }).click();
 }
 
-async function setLegacyPrefs(page: Page, fontSize: number, sidebarWidth: number): Promise<void> {
+const opacitySlider = (page: Page) => settingsDialog(page).getByRole("slider", { name: "Quake terminal opacity" });
+const notificationRow = (page: Page) => settingsDialog(page).getByRole("region", { name: "Notifications" });
+
+async function setLegacyPrefs(
+  page: Page,
+  prefs: { fontSize: number; sidebarWidth: number; quakeOpacity: number; shellNotifications: boolean },
+): Promise<void> {
   const fixture = new URL("/__viewer-prefs-fixture", page.url()).href;
   await page.route(fixture, (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Legacy viewer</title>" }));
   await page.goto(fixture);
-  await page.evaluate(({ fontSize, sidebarWidth }) => {
+  await page.evaluate(({ fontSize, sidebarWidth, quakeOpacity, shellNotifications }) => {
     localStorage.setItem("hexokit-terminal-font-size", String(fontSize));
     localStorage.setItem("hexokit-sidebar-width", String(sidebarWidth));
-  }, { fontSize, sidebarWidth });
+    localStorage.setItem("runkit-operator-console-opacity", String(quakeOpacity));
+    if (shellNotifications) localStorage.setItem("hexokit-shell-notifications", "on");
+    else localStorage.removeItem("hexokit-shell-notifications");
+  }, prefs);
   await page.unroute(fixture);
 }
 
@@ -111,7 +120,7 @@ async function setLegacyPrefs(page: Page, fontSize: number, sidebarWidth: number
  * origin's conflicting cache, and survive a full shell relaunch.
  * Steps:
  * 1. Install different legacy caches for the two origins and open A.
- * 2. Check that its font and sidebar width reach the prefs file.
+ * 2. Check that its font, sidebar width, opacity and notification opt-in reach the prefs file.
  * 3. Switch to B and check the shared values override its legacy values.
  * 4. Relaunch the same profile and check the saved values again.
  */
@@ -119,20 +128,23 @@ test("the first legacy values win and survive relaunch", async ({ profile, path 
   let app: ElectronApplication | undefined = await launchShell(profile);
   try {
     const first = await pageByOrigin(app, a, READY_TIMEOUT);
-    await setLegacyPrefs(first, 18, 286);
+    await setLegacyPrefs(first, { fontSize: 18, sidebarWidth: 286, quakeOpacity: 0.75, shellNotifications: true });
     await openTerminal(first, path);
     await expect.poll(() => diskPrefs(profile)).toMatchObject({
-      version: 1, viewer: { terminalFontSize: 18, sidebarWidth: 286 },
+      version: 1, viewer: { terminalFontSize: 18, sidebarWidth: 286, quakeOpacity: 0.75, shellNotifications: true },
     });
     await openAppearance(first);
     await expectFont(first, path, 18);
     await settingsDialog(first).getByRole("button", { name: "Close settings" }).click();
 
     const second = await switchHost(app, first, b);
-    await setLegacyPrefs(second, 22, 350);
+    await setLegacyPrefs(second, { fontSize: 22, sidebarWidth: 350, quakeOpacity: 0.9, shellNotifications: false });
     await openTerminal(second, path);
     await openAppearance(second);
     await expectFont(second, path, 18);
+    await expect(opacitySlider(second)).toHaveValue("0.75");
+    await settingsDialog(second).getByRole("tab", { name: "General" }).click();
+    await expect(notificationRow(second).getByRole("status")).toHaveText("Enabled on this device");
     await settingsDialog(second).getByRole("button", { name: "Close settings" }).click();
     await expect(sidebarHandle(second)).toHaveAttribute("aria-valuenow", "286");
     await expect.poll(() => second.evaluate(() => localStorage.getItem("hexokit-terminal-font-size"))).toBe("18");
@@ -144,9 +156,68 @@ test("the first legacy values win and survive relaunch", async ({ profile, path 
     await openTerminal(restored, path);
     await openAppearance(restored);
     await expectFont(restored, path, 18);
+    await expect(opacitySlider(restored)).toHaveValue("0.75");
+    await settingsDialog(restored).getByRole("tab", { name: "General" }).click();
+    await expect(notificationRow(restored).getByRole("status")).toHaveText("Enabled on this device");
     await settingsDialog(restored).getByRole("button", { name: "Close settings" }).click();
     await expect(sidebarHandle(restored)).toHaveAttribute("aria-valuenow", "286");
   } finally {
     await app?.close();
+  }
+});
+
+/**
+ * Proves: changing opacity and enabling notifications on one host updates a
+ * warm host's Settings and quake glass without reopening its dismissed drawer.
+ * Steps:
+ * 1. Open host B at 375px, then dismiss its open navigation drawer and return to A.
+ * 2. Adjust opacity and enable notifications in A's Settings.
+ * 3. Return to B and check the drawer remains dismissed and the new values reached its cache.
+ * 4. Restore the desktop viewport and check both app-scoped Settings rows and the quake glass.
+ */
+test("notifications and quake opacity follow a host switch without reopening navigation", async ({ profile, path }) => {
+  writeFileSync(join(profile, "prefs.json"), JSON.stringify({ version: 1, viewer: { sidebarOpen: true } }));
+  const app = await launchShell(profile);
+  try {
+    const first = await pageByOrigin(app, a, READY_TIMEOUT);
+    const second = await switchHost(app, first, b);
+    const desktopViewport = await second.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+    await second.setViewportSize({ width: 375, height: 800 });
+    await second.goto(new URL(path, b).href);
+    const drawer = second.getByRole("dialog", { name: "Navigation" });
+    await expect(drawer).toBeVisible();
+    await second.keyboard.press("Escape");
+    await expect(drawer).toHaveCount(0);
+    await switchHost(app, second, a);
+
+    await openTerminal(first, path);
+    await openAppearance(first);
+    await expect(opacitySlider(first)).toHaveValue("0.95");
+    await opacitySlider(first).fill("0.65");
+    await settingsDialog(first).getByRole("tab", { name: "General" }).click();
+    await notificationRow(first).getByRole("button", { name: "Enable notifications" }).click();
+    await expect(notificationRow(first).getByRole("status")).toHaveText("Enabled on this device");
+    await settingsDialog(first).getByRole("button", { name: "Close settings" }).click();
+
+    await switchHost(app, first, b);
+    await expect.poll(() => second.evaluate(() => [
+      localStorage.getItem("hexokit-quake-terminal-opacity"),
+      localStorage.getItem("hexokit-shell-notifications"),
+    ])).toEqual(["0.65", "on"]);
+    await expect(drawer).toHaveCount(0);
+    await second.setViewportSize(desktopViewport);
+    await openAppearance(second);
+    await expect(opacitySlider(second)).toHaveValue("0.65");
+    await expect(settingsDialog(second).getByText("viewer.quakeOpacity").locator("xpath=ancestor::*[@data-setting-scope][1]"))
+      .toHaveAttribute("data-setting-scope", "app");
+    await settingsDialog(second).getByRole("tab", { name: "General" }).click();
+    await expect(notificationRow(second).getByRole("status")).toHaveText("Enabled on this device");
+    await expect(notificationRow(second).locator('[data-setting-scope="app"]')).toContainText("viewer.shellNotifications");
+    await settingsDialog(second).getByRole("button", { name: "Close settings" }).click();
+    await second.getByTestId("quake-launcher").click();
+    await expect(second.getByRole("dialog", { name: "Quake terminal" }))
+      .toHaveAttribute("style", /color-mix\(in srgb, var\(--color-bg-primary\) 65%, transparent\)/);
+  } finally {
+    await app.close();
   }
 });

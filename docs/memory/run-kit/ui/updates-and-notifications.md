@@ -13,16 +13,18 @@ Notification delivery is partitioned by runtime. Browser/PWA clients use Web Pus
 | Runtime/state | Palette label | Enable behavior |
 |---------------|---------------|-----------------|
 | Browser, not subscribed | `Notifications: Enable push` | Requests permission, fetches the VAPID public key, creates a `PushManager` subscription, and POSTs it to `/api/push/subscribe` |
-| Shell, disabled | `Notifications: Enable notifications` | Writes localStorage `hexokit-shell-notifications="on"`, sets state to `"subscribed"`, and toasts `Notifications enabled`; it makes no service-worker or PushManager call |
+| Shell, disabled | `Notifications: Enable notifications` | Saves `viewer.shellNotifications=true` through the shell bridge or writes `hexokit-shell-notifications="on"` in local mode. A successful save toasts `Notifications enabled`. |
 | Either runtime, enabled | `Notifications: Enabled ✓` | Reflects state and exposes the test-notification action |
 
-The settings row uses runtime-specific truth. Browser copy is `Web Push to this browser`, `Subscribed on this device` / `Not subscribed`, with browser permission guidance and the setup link. Shell copy is `OS notifications from this app`, `Enabled on this device` / `Not enabled`; browser-only denied guidance and the setup link are absent.
+**Shell opt-in.** The Settings row, palette and delivery gate read the same effective flag. With a successful `prefs.onViewerChange` subscription the app store supplies live status across hosts. The origin's localStorage value is the first-paint cache until the app snapshot arrives. A refused write leaves the app flag as stored and shows an error toast. In local mode, successful writes refresh all consumers in the same view and a `storage` event for the notification key refreshes other windows on that origin. [Desktop App Prefs](/run-kit/desktop-shell.md#desktop-app-prefs-srcprefsts--srcmaints)
 
-**Test notification path.** In browsers, `sendTestNotification()` uses the registered service worker. In the shell, the hook requires the local preference and constructs `new Notification("HexoKit", {body: "Test notification — if you can see this, delivery works."})` directly, then uses the same success toast. A disabled preference or construction failure yields `Enable notifications first`.
+The shell status reads `Enabled on this device` or `Not enabled`. With app storage the sublabel reads `OS notifications from this app`. With local storage it reads `OS notifications for {host}`. In a browser the sublabel reads `Web Push to this browser for {host}` and the status reads `Subscribed on this device` or `Not subscribed` when permission allows. Browser permission guidance and the setup link appear only in the browser. [Settings controls](/run-kit/ui/dialogs-and-state.md#settings-storage-scopes)
+
+**Test notification path.** In browsers, `sendTestNotification()` uses the registered service worker. In the shell, the hook requires the effective notification preference and constructs `new Notification("HexoKit", {body: "Test notification — if you can see this, delivery works."})` directly, then uses the same success toast. A disabled preference or construction failure yields `Enable notifications first`.
 
 **Shell event consumer.** `SessionContext` exposes the Set-backed `subscribeNotify(handler)` seam and forwards raw host-global `notify` payloads from its state-socket switch. `useShellNotifications()` registers one layout-level consumer from `AppLayoutContent`, where TanStack Router navigation is available, and passes each payload to `showShellNotification()` in `lib/shell-notifications.ts`. The library is throw-free and applies these gates and transformations:
 
-- `isShell()` and localStorage `hexokit-shell-notifications="on"` are both required; browsers are inert.
+- The renderer must be in the shell, the effective flag from `isShellNotificationsEnabled()` must be enabled, and `Notification` must be available.
 - A non-empty event `id` is claimed through `hexokit-notify-claim-<id>` before display. Shared-origin shell views therefore converge on one display; claim storage failures fail open. Claims expire after 24 hours, and each claim pass prunes the retained fresh set to at most 32 entries.
 - Missing or malformed fields are tolerated. The title defaults to `HexoKit`, the body to empty, and a missing/invalid id displays without a claim.
 - `new Notification(title, {body, icon: "/generated-icons/icon-192.png"})` is the display primitive. Its click handler calls `window.focus()` and deep-links only when `sameOriginPath(url)` accepts the target: a string beginning `/` but not `//`, with `new URL(value, origin).origin === origin`.
@@ -171,8 +173,8 @@ The row has TWO forms, chosen by the **verdict-derived** `asUpdateSurface` compu
 
 ## Design Decisions
 
-### Shell opt-in is a localStorage preference expressed as PushState
-**Decision**: the per-viewer `hexokit-shell-notifications` key is absent when disabled and `"on"` when enabled; `usePushSubscription()` maps it to `"default"`/`"subscribed"` and reuses the settings and palette surfaces.
+### Shell opt-in uses the PushState vocabulary
+**Decision**: `usePushSubscription()` maps the effective shell preference to `"default"` or `"subscribed"` for Settings and the palette. The app stores a boolean. The local fallback key `hexokit-shell-notifications` is absent when disabled and `"on"` when enabled. (kygj)
 **Why**: notification opt-in belongs to the viewer, and the shared state vocabulary keeps all notification controls on one hook and one rendering contract.
 **Rejected**: a settings-registry key; automatic shell enablement; a parallel shell-only state enum and duplicated controls.
 *Introduced by*: 260902-ziki-shell-os-notifications
@@ -248,3 +250,9 @@ The row has TWO forms, chosen by the **verdict-derived** `asUpdateSurface` compu
 **Why**: render-nothing is a bar-chip idiom (an inapplicable chip should not reserve space in a fixed cluster), but a settings pane is an inventory of what exists — a silently missing row reads as a bug, while a stated absence answers the question. Blast radius is one branch of one row.
 **Rejected**: hiding the row (carries the chip idiom into a pane where it misleads); a disabled Enable button with no explanation (looks broken without saying why).
 *Introduced by*: 260724-6j1v-sidebar-footer-chrome-settings
+
+### Shell notification controls offer Enable and Send test
+**Decision**: The shell offers Enable while notifications are off and Send test when enabled. The desktop store accepts an explicit `false`.
+**Why**: The controls retain the existing opt-in workflow. A future disable action can use the existing preference contract.
+**Rejected**: Expanding Settings and the command palette with a disable control alongside the storage change.
+*Introduced by*: 261205-kygj-notifications-quake-opacity-app-store
