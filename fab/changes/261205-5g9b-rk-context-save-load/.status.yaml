@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-05T13:43:08Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-05T13:50:39Z"}
     review: {started_at: "2026-12-05T13:50:39Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-05T13:52:10Z"}
     hydrate: {started_at: "2026-12-05T13:52:10Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T13:58:58Z"}
-    ship: {started_at: "2026-12-05T13:58:58Z", driver: fab-fff, iterations: 1}
-prs: []
+    ship: {started_at: "2026-12-05T13:58:58Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T14:09:08Z"}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1275
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 2843
-    deleted: 51
-    net: 2792
+    added: 3083
+    deleted: 118
+    net: 2965
     excluding:
         added: 2121
         deleted: 48
@@ -49,9 +50,9 @@ true_impact:
         added: 1070
         deleted: 21
         net: 1049
-    computed_at: "2026-12-05T13:58:58Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-05T14:09:08Z"
+    computed_at_stage: ship
 summary: Add private same-host agent handoff notes with rk context save, load, and list
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-05T13:58:58Z
+last_updated: 2026-12-05T14:09:08Z
