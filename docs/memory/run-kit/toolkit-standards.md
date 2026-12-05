@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "HexoKit conformance to the shll toolkit standards. Covers HEAD-build audits, help-dump, the embedded skill bundle, output budgets and quiet mode, command-surface checks including the MCP client and context commands, and update, version, and install composition."
+description: "HexoKit conformance to the shll toolkit standards. Covers HEAD-build audits, help-dump, the embedded skill bundle, output budgets and quiet mode, command-surface checks including the MCP client, root --host and context commands, and update, version, and install composition."
 ---
 # Toolkit Standards Conformance
 
@@ -845,23 +845,29 @@ The `rk mcp` command family serves MCP over stdio and exposes an HTTP client.
 See [the MCP contract](/run-kit/mcp.md) and [the CLI command table](/run-kit/architecture/cli.md).
 
 - **Help and discovery (P3).** The Cobra tree publishes `mcp` with the visible
-  `tools` and `call` children. `TestMCPClientHelpDump` checks both children, and
+  `tools` and `call` children. Help and help-dump publish the persistent root
+  `--host` flag on the command tree. `TestBuildDumpIncludesGlobalHostFlag`
+  checks the root and nested mux commands. `TestMCPClientHelpDump` checks
+  that both client children show one inherited `--host` under Global Flags.
   `TestMCPHelpNamesConnectorCommand` checks `ssh <box> rk mcp` in the parent help.
 - **Output and exit codes (P2, P4, P9).** Bare `rk mcp` writes protocol to
   stdout and diagnostics to stderr. `tools` prints a compact table or one
   `--json` envelope. Positional names narrow the listing, and table
   descriptions are capped at 72 characters. `call` prints the standard
   envelope from `RunE`, returns 0 for success, 2 for usage, and 1 for an
-  operational error, and reports omitted images on stderr.
+  operational error, and reports omitted images on stderr. Ordinary verbs
+  over `--host` require `--json` for JSON rows and print the returned text
+  for text rows. Usage refusals precede any request.
 - **Mutation boundary (P5).** The `tools` command reads the remote tool list.
   The `call` help states that a tool may change remote state and points to
   the annotations in `rk mcp tools --json`.
 - **Skill bundle (P10).** The Capabilities section in `docs/site/skill.md`
-  documents the client commands and `--host`. `scripts/sync-skill.sh` copies the
-  canonical bundle into the CLI embed, which supplies both `rk skill` output
-  and the server's MCP instructions. `TestSkillTopicsMatchCanonical` checks
-  byte equality, and `TestSkillTopicsWithinLineBudget` enforces the
-  150-line core budget.
+  documents the client commands and the root `--host` flag. The `mux` topic
+  gives remote examples, explicit targeting rules, and the remote `await`
+  timeout. `scripts/sync-skill.sh` copies both sources into the CLI embed.
+  The core embed supplies both `rk skill` output and the server's MCP
+  instructions. `TestSkillTopicsMatchCanonical` checks byte equality, and
+  `TestSkillTopicsWithinLineBudget` caps each of these pages at 150 lines.
 
 The `rk url --mcp` flag (a flag on an existing verb, not a new surface — see
 [cli](/run-kit/architecture/cli.md) § CLI Subcommands, `url` row) satisfies the
