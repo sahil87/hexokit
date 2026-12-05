@@ -35,6 +35,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  delete window.runkitShell;
   localStorage.clear();
 });
 
@@ -70,6 +71,23 @@ describe("SettingsShortcutsPanel", () => {
     // shell — one desktop pill per reserved row.
     expect(screen.getAllByText("desktop").length).toBe(3);
     expect(screen.queryByText("browser")).toBeNull();
+  });
+
+  it("describes browser storage in the footer", () => {
+    renderPanel();
+    expect(screen.getByText(/app & custom bindings are stored in this browser/)).toBeInTheDocument();
+  });
+
+  it("describes app-wide shortcut storage when the shell reports viewer support", async () => {
+    Object.assign(window, {
+      runkitShell: {
+        version: "test", platform: "linux",
+        prefs: { get: async () => ({ ok: true, prefs: { viewer: {} } }), set: vi.fn() },
+      },
+    });
+    renderPanel();
+    expect(await screen.findByText(/app & custom bindings are stored in HexoKit Desktop/)).toBeInTheDocument();
+    expect(screen.getByText("(prefs.json · viewer.shortcuts)")).toBeInTheDocument();
   });
 
   it("filters rows by the query and hides empty groups", () => {
@@ -483,7 +501,7 @@ describe("SettingsShortcutsPanel CUSTOM section (260730-hbyh)", () => {
       JSON.stringify([{ ...DISCUSS, target: { type: "riff", riff_preset: "gone" } }]),
     );
     renderWithTargets({ presets: ["discuss"] });
-    expect(screen.getByText("missing riff preset")).toBeInTheDocument();
+    expect(screen.getByText("missing riff preset")).toHaveAttribute("title", "riff preset “gone” is missing on this host. Running the macro here shows an error.");
   });
 
   it("shows no missing-riff-preset badge when the preset list is unknown (null)", () => {

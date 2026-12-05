@@ -1,6 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SettingsStripPrefs } from "./settings-strip-prefs";
+import { SettingsAppPrefs } from "./settings-strip-prefs";
 import { InstanceAccentValueProvider, type InstanceAccent } from "@/contexts/instance-accent-context";
 import { hostColorCell } from "@/lib/host-colors";
 
@@ -37,7 +37,7 @@ function accent(stripeHex: string): InstanceAccent {
 function activePreviewSquares(stripeHex: string): HTMLElement[] {
   render(
     <InstanceAccentValueProvider value={accent(stripeHex)}>
-      <SettingsStripPrefs />
+      <SettingsAppPrefs />
     </InstanceAccentValueProvider>,
   );
   const group = screen.getByRole("group", { name: "Host strip effect" });
@@ -46,7 +46,7 @@ function activePreviewSquares(stripeHex: string): HTMLElement[] {
 
 afterEach(cleanup);
 
-describe("SettingsStripPrefs preview squares", () => {
+describe("SettingsAppPrefs preview squares", () => {
   it("outlines a low-contrast active square against the chrome", () => {
     const squares = activePreviewSquares(hostColorCell("slate-1")!.hex);
     expect(squares.length).toBeGreaterThan(0);

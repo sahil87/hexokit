@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import type { KeyboardEvent } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import { controlClass } from "@/components/control";
 import { PreferenceRow, ScopeHeading } from "@/components/text-setting-core";
 import { useInstanceAccent } from "@/contexts/instance-accent-context";
@@ -11,14 +11,6 @@ import { STRIP_EFFECTS, STRIP_MOTIONS, stripLabelColor } from "@/lib/shell-strip
 import type { CssVarStyle, StripEffect, StripMotion } from "@/lib/shell-strip";
 import { deriveUIColors } from "@/themes";
 import { SETTINGS_PLACES } from "@/lib/settings-address";
-
-/**
- * Settings → Appearance → THIS APP: the desktop app's own strip preferences,
- * stored in the shell (not localStorage — every host is a separate origin
- * there — and not any host's config.yaml). Rendered only in the shell and only
- * when the shell carries the prefs invokers; an older shell hides the whole
- * group and the defaults (Glow + Light slides) apply.
- */
 
 const EFFECT_LABEL: Record<StripEffect, string> = {
   glow: "Glow",
@@ -122,12 +114,29 @@ function EffectCard({
   );
 }
 
-export function SettingsStripPrefs() {
+export function SettingsAppPrefs({ children }: { children?: ReactNode }) {
   const prefs = useStripPrefs();
+  const showStrip = isShell() && prefs.canSet;
+  if (!showStrip && !children) return null;
+
+  return (
+    <section aria-label="This app settings" className="mt-4">
+      <ScopeHeading
+        label="This app"
+        hint="stored in HexoKit Desktop · applies to every host you open in it"
+      />
+      <div className="divide-y divide-border/40">
+        {showStrip && <StripPreferenceRows prefs={prefs} />}
+        {children}
+      </div>
+    </section>
+  );
+}
+
+function StripPreferenceRows({ prefs }: { prefs: ReturnType<typeof useStripPrefs> }) {
   const { stripeHex } = useInstanceAccent();
   const { theme } = useTheme();
   const cardRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  if (!isShell() || !prefs.canSet) return null;
 
   const chrome = deriveUIColors(theme.palette, theme.category).bgChrome;
 
@@ -145,60 +154,54 @@ export function SettingsStripPrefs() {
   }
 
   return (
-    <section aria-label="This app settings" className="mt-4">
-      <ScopeHeading
-        label="This app"
-        hint="stored in HexoKit Desktop · applies to every host you open in it"
-      />
-      <div className="divide-y divide-border/40">
-        <PreferenceRow
-          label="Host strip effect"
-          sublabel="How the titlebar lights up for the active host."
-          meta="strip.effect"
-          anchor={SETTINGS_PLACES.strip}
+    <>
+      <PreferenceRow
+        label="Host strip effect"
+        sublabel="How the titlebar lights up for the active host."
+        meta="strip.effect"
+        anchor={SETTINGS_PLACES.strip}
+      >
+        <div
+          role="group"
+          aria-label="Host strip effect"
+          onKeyDown={onCardKeyDown}
+          className="grid max-w-[600px] gap-2"
+          style={{ gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))" }}
         >
-          <div
-            role="group"
-            aria-label="Host strip effect"
-            onKeyDown={onCardKeyDown}
-            className="grid max-w-[600px] gap-2"
-            style={{ gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))" }}
-          >
-            {STRIP_EFFECTS.map((effect, i) => (
-              <EffectCard
-                key={effect}
-                effect={effect}
-                selected={prefs.effect === effect}
-                color={stripeHex ?? PREVIEW_FALLBACK_COLOR}
-                chrome={chrome}
-                onSelect={() => prefs.setEffect(effect)}
-                cardRef={(el) => {
-                  cardRefs.current[i] = el;
-                }}
-              />
-            ))}
-          </div>
-        </PreferenceRow>
-        <PreferenceRow label="On switch" sublabel="Reduced motion always uses Cut." meta="strip.motion">
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="On switch">
-            {STRIP_MOTIONS.map((motion) => (
-              <button
-                key={motion}
-                type="button"
-                onClick={() => prefs.setMotion(motion)}
-                aria-pressed={prefs.motion === motion}
-                className={controlClass({
-                  variant: "toggle",
-                  base: "px-2 py-1 border rounded text-xs transition-colors",
-                  pressed: prefs.motion === motion,
-                })}
-              >
-                {MOTION_LABEL[motion]}
-              </button>
-            ))}
-          </div>
-        </PreferenceRow>
-      </div>
-    </section>
+          {STRIP_EFFECTS.map((effect, i) => (
+            <EffectCard
+              key={effect}
+              effect={effect}
+              selected={prefs.effect === effect}
+              color={stripeHex ?? PREVIEW_FALLBACK_COLOR}
+              chrome={chrome}
+              onSelect={() => prefs.setEffect(effect)}
+              cardRef={(el) => {
+                cardRefs.current[i] = el;
+              }}
+            />
+          ))}
+        </div>
+      </PreferenceRow>
+      <PreferenceRow label="On switch" sublabel="Reduced motion always uses Cut." meta="strip.motion">
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="On switch">
+          {STRIP_MOTIONS.map((motion) => (
+            <button
+              key={motion}
+              type="button"
+              onClick={() => prefs.setMotion(motion)}
+              aria-pressed={prefs.motion === motion}
+              className={controlClass({
+                variant: "toggle",
+                base: "px-2 py-1 border rounded text-xs transition-colors",
+                pressed: prefs.motion === motion,
+              })}
+            >
+              {MOTION_LABEL[motion]}
+            </button>
+          ))}
+        </div>
+      </PreferenceRow>
+    </>
   );
 }

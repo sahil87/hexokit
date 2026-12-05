@@ -271,7 +271,7 @@ export function Sidebar({
   const navigate = useNavigate();
   const { addToast } = useToast();
   const isMobile = useIsMobile();
-  const { setSidebarOpen } = useChromeDispatch();
+  const { dismissSidebar } = useChromeDispatch();
 
   // Sessions-pane scope — explicit persisted state (`hexokit-panel-sessions-scope`),
   // fully decoupled from the SERVER panel's expansion. `current` filters the
@@ -317,9 +317,9 @@ export function Sidebar({
         navigate({ to: "/$server", params: { server: name } });
       }
       // The drawer covers the page on mobile; the overview is the point.
-      if (isMobile) setSidebarOpen(false);
+      if (isMobile) dismissSidebar();
     },
-    [navigate, isMobile, setSidebarOpen],
+    [navigate, isMobile, dismissSidebar],
   );
 
   const handleSwitchServer = useCallback(

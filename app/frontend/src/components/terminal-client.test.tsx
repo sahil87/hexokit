@@ -1839,8 +1839,13 @@ describe("TerminalClient addon scaffold (search/serialize/progress)", () => {
 
 describe("TerminalClient ctrl-wheel/pinch font zoom (260823-cwvv R7)", () => {
   function FontProbe() {
-    const { terminalFontSize } = useChrome();
-    return <div data-testid="font-size">{terminalFontSize}</div>;
+    const { terminalFontSize, increaseTerminalFont } = useChrome();
+    return (
+      <>
+        <div data-testid="font-size">{terminalFontSize}</div>
+        <button onClick={increaseTerminalFont}>Increase font</button>
+      </>
+    );
   }
 
   function renderWithProbe() {
@@ -1884,6 +1889,27 @@ describe("TerminalClient ctrl-wheel/pinch font zoom (260823-cwvv R7)", () => {
     // Unmodified wheel: no step.
     fireEvent(terminalDiv, new WheelEvent("wheel", { deltaY: -120, bubbles: true, cancelable: true }));
     expect(Number(getByTestId("font-size").textContent)).toBe(before);
+  });
+
+  it("applies a font preference that changes while the terminal is loading fonts", async () => {
+    const original = Object.getOwnPropertyDescriptor(document, "fonts");
+    let finishLoads: () => void = () => {};
+    const pending = new Promise<void>((resolve) => { finishLoads = resolve; });
+    Object.defineProperty(document, "fonts", {
+      configurable: true,
+      value: { load: () => pending },
+    });
+    try {
+      const { getByRole, getByTestId } = renderWithProbe();
+      fireEvent.click(getByRole("button", { name: "Increase font" }));
+      const size = Number(getByTestId("font-size").textContent);
+
+      await act(async () => finishLoads());
+      expect(vi.mocked(Terminal).mock.results.at(-1)?.value.options.fontSize).toBe(size);
+    } finally {
+      if (original) Object.defineProperty(document, "fonts", original);
+      else Reflect.deleteProperty(document, "fonts");
+    }
   });
 
   it("a small ctrl-wheel tick below the threshold accumulates without stepping", async () => {

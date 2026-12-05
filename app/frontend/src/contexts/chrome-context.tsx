@@ -10,6 +10,18 @@ import {
 import type { ProjectSession, WindowInfo } from "@/types";
 import { evaluateIsMobile } from "@/hooks/use-is-mobile";
 import { markComposeStripFocusOnOpen } from "@/lib/compose-strip-events";
+import { clampViewerNumber, SIDEBAR_WIDTH_BOUNDS, TERMINAL_FONT_BOUNDS } from "@/lib/viewer-prefs";
+import {
+  readCachedSidebarOpen,
+  readCachedViewerNumber,
+  SIDEBAR_OPEN_STORAGE_KEY,
+  SIDEBAR_WIDTH_STORAGE_KEY,
+  TERMINAL_FONT_STORAGE_KEY,
+  writeCachedViewerValue,
+} from "@/lib/viewer-prefs-cache";
+import { getViewerPrefsSnapshot, useViewerPrefs, writeBrowserViewerPref, writeViewerPref } from "@/lib/viewer-prefs-store";
+
+export { SIDEBAR_WIDTH_BOUNDS, TERMINAL_FONT_BOUNDS };
 
 export type BreadcrumbDropdownItem = {
   label: string;
@@ -19,44 +31,12 @@ export type BreadcrumbDropdownItem = {
 };
 
 const FIXED_WIDTH_STORAGE_KEY = "hexokit-fixed-width";
-const SIDEBAR_OPEN_STORAGE_KEY = "hexokit-sidebar-open";
-const SIDEBAR_WIDTH_STORAGE_KEY = "hexokit-sidebar-width";
-const TERMINAL_FONT_STORAGE_KEY = "hexokit-terminal-font-size";
 const COMPOSE_STRIP_STORAGE_KEY = "hexokit-compose-strip";
 const SCROLL_LOCK_STORAGE_KEY = "hexokit-scroll-lock";
 
-const SIDEBAR_DEFAULT_WIDTH = 220;
-const SIDEBAR_MIN_WIDTH = 160;
-const SIDEBAR_MAX_WIDTH = 400;
-
-const TERMINAL_FONT_MIN = 8;
-const TERMINAL_FONT_MAX = 24;
-const TERMINAL_FONT_STEP = 1;
-// Device defaults (the values terminal-client.tsx previously hardcoded),
-// used when no preference is stored. The terminal font size is JS-driven only
-// (xterm `options.fontSize`); there is no CSS rule it must stay aligned with.
+// Device defaults used when no font preference is stored.
 const TERMINAL_FONT_DEFAULT_MOBILE = 11;
 const TERMINAL_FONT_DEFAULT_DESKTOP = 13;
-
-export const SIDEBAR_WIDTH_BOUNDS = {
-  default: SIDEBAR_DEFAULT_WIDTH,
-  min: SIDEBAR_MIN_WIDTH,
-  max: SIDEBAR_MAX_WIDTH,
-} as const;
-
-export const TERMINAL_FONT_BOUNDS = {
-  min: TERMINAL_FONT_MIN,
-  max: TERMINAL_FONT_MAX,
-  step: TERMINAL_FONT_STEP,
-} as const;
-
-function clampSidebarWidth(width: number): number {
-  return Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, width));
-}
-
-function clampTerminalFont(px: number): number {
-  return Math.min(TERMINAL_FONT_MAX, Math.max(TERMINAL_FONT_MIN, px));
-}
 
 function readFixedWidth(): boolean {
   try {
@@ -108,27 +88,9 @@ function isMobileViewport(): boolean {
   return evaluateIsMobile();
 }
 
-function readSidebarOpen(): boolean {
-  try {
-    const stored = localStorage.getItem(SIDEBAR_OPEN_STORAGE_KEY);
-    if (stored === "true") return true;
-    if (stored === "false") return false;
-  } catch { /* noop */ }
-  // No explicit preference: the drawer covers most of a phone screen, so it
-  // starts collapsed on mobile and expanded on desktop. An explicit stored
-  // choice (above) always wins, so a user who opened it on mobile keeps it.
-  return !isMobileViewport();
-}
-
 function readSidebarWidth(): number {
-  try {
-    const stored = localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY);
-    if (stored) {
-      const parsed = Number(stored);
-      if (!isNaN(parsed)) return clampSidebarWidth(parsed);
-    }
-  } catch { /* noop */ }
-  return SIDEBAR_DEFAULT_WIDTH;
+  const cached = readCachedViewerNumber(SIDEBAR_WIDTH_STORAGE_KEY);
+  return cached === undefined ? SIDEBAR_WIDTH_BOUNDS.default : clampViewerNumber(cached, SIDEBAR_WIDTH_BOUNDS);
 }
 
 /** Device default terminal font size when no explicit preference is stored.
@@ -142,13 +104,8 @@ function deviceDefaultFontSize(): number {
  * preference, use the device default". A null/absent key is the unset state
  * that `resetTerminalFont` returns to. */
 function readTerminalFontSize(): number | null {
-  try {
-    const stored = localStorage.getItem(TERMINAL_FONT_STORAGE_KEY);
-    if (stored === null) return null;
-    const parsed = Number(stored);
-    if (!isNaN(parsed)) return clampTerminalFont(parsed);
-  } catch { /* noop */ }
-  return null;
+  const cached = readCachedViewerNumber(TERMINAL_FONT_STORAGE_KEY);
+  return cached === undefined ? null : clampViewerNumber(cached, TERMINAL_FONT_BOUNDS);
 }
 
 type ChromeState = {
@@ -180,20 +137,22 @@ type ChromeState = {
 type ChromeDispatch = {
   setCurrentSession: (session: ProjectSession | null) => void;
   setCurrentWindow: (win: WindowInfo | null) => void;
+  /** A manual toggle or focus action saves the viewer preference. */
   setSidebarOpen: (open: boolean) => void;
+  /** Navigation and drawer dismissal affect only this view in the desktop app. */
+  dismissSidebar: () => void;
   /** In-memory only — does NOT touch localStorage. Use during drag for live
    * resize updates; call `persistSidebarWidth` once the drag completes to
    * commit the final value. Persisting on every pointermove (40-100/s)
    * regresses the pre-change behavior where the value was only written at
    * drag-end. */
   setSidebarWidth: (width: number) => void;
-  /** Persist the current sidebar width to localStorage. Call from the
-   * drag-end handler so the value survives reload. */
+  /** Save the current sidebar width once the drag ends. */
   persistSidebarWidth: (width: number) => void;
   setIsConnected: (connected: boolean) => void;
   toggleFixedWidth: () => void;
   /** Step the terminal font up/down by one step from the *effective* size,
-   * clamped into TERMINAL_FONT_BOUNDS and persisted to localStorage. The first
+   * clamped into TERMINAL_FONT_BOUNDS and saved as a viewer preference. The first
    * step from the unset state operates on the device default. */
   increaseTerminalFont: () => void;
   decreaseTerminalFont: () => void;
@@ -212,25 +171,46 @@ const ChromeDispatchContext = createContext<ChromeDispatch | null>(null);
 export function ChromeProvider({ children }: { children: React.ReactNode }) {
   const [currentSession, setCurrentSession] = useState<ProjectSession | null>(null);
   const [currentWindow, setCurrentWindow] = useState<WindowInfo | null>(null);
-  const [sidebarOpen, setSidebarOpenState] = useState(readSidebarOpen);
-  const [sidebarWidth, setSidebarWidthState] = useState(readSidebarWidth);
+  const viewer = useViewerPrefs();
+  const [defaultSidebarOpen] = useState(() => !isMobileViewport());
+  const [localSidebarOpen, setLocalSidebarOpen] = useState(() => readCachedSidebarOpen() ?? defaultSidebarOpen);
+  const [localSidebarWidth, setLocalSidebarWidth] = useState(readSidebarWidth);
+  const [dismissedAt, setDismissedAt] = useState<number | null>(null);
+  const [dragWidth, setDragWidth] = useState<number | null>(null);
+  const appWide = viewer.confirmed !== null;
+  const sidebarOpen = dismissedAt !== viewer.broadcastCount &&
+    (viewer.effective.sidebarOpen ?? (appWide ? defaultSidebarOpen : localSidebarOpen));
+  const sidebarWidth = dragWidth ?? viewer.effective.sidebarWidth ??
+    (appWide ? SIDEBAR_WIDTH_BOUNDS.default : localSidebarWidth);
 
   const setSidebarOpen = useCallback((open: boolean) => {
-    try { localStorage.setItem(SIDEBAR_OPEN_STORAGE_KEY, String(open)); } catch { /* noop */ }
-    setSidebarOpenState(open);
+    setDismissedAt(null);
+    writeViewerPref("sidebarOpen", open, () => {
+      writeCachedViewerValue(SIDEBAR_OPEN_STORAGE_KEY, open);
+      setLocalSidebarOpen(open);
+    });
   }, []);
 
-  // In-memory only — see ChromeDispatch.setSidebarWidth doc above. Drag handlers
-  // call this on every pointermove for live width updates; the drag-end handler
-  // calls `persistSidebarWidth` once the gesture completes.
+  const dismissSidebar = useCallback(() => {
+    // An app broadcast supersedes a transient dismissal in this view.
+    setDismissedAt(getViewerPrefsSnapshot().broadcastCount);
+    writeBrowserViewerPref(() => {
+      writeCachedViewerValue(SIDEBAR_OPEN_STORAGE_KEY, false);
+      setLocalSidebarOpen(false);
+    });
+  }, []);
+
   const setSidebarWidth = useCallback((width: number) => {
-    setSidebarWidthState(clampSidebarWidth(width));
+    setDragWidth(clampViewerNumber(width, SIDEBAR_WIDTH_BOUNDS));
   }, []);
 
   const persistSidebarWidth = useCallback((width: number) => {
-    const clamped = clampSidebarWidth(width);
-    try { localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, String(clamped)); } catch { /* noop */ }
-    setSidebarWidthState(clamped);
+    const clamped = clampViewerNumber(width, SIDEBAR_WIDTH_BOUNDS);
+    setDragWidth(null);
+    writeViewerPref("sidebarWidth", clamped, () => {
+      writeCachedViewerValue(SIDEBAR_WIDTH_STORAGE_KEY, clamped);
+      setLocalSidebarWidth(clamped);
+    });
   }, []);
 
   const [isConnected, setIsConnected] = useState(false);
@@ -244,35 +224,29 @@ export function ChromeProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  // Stored *preference* (number | null). null = unset → fall back to the device
-  // default. Storing the preference (not the effective value) is what lets
-  // `resetTerminalFont` distinguish "unset" from "happens to equal the default".
-  const [terminalFontPref, setTerminalFontPref] = useState(readTerminalFontSize);
-  const terminalFontSize = terminalFontPref ?? deviceDefaultFontSize();
+  const [localFont, setLocalFont] = useState(readTerminalFontSize);
+  const localFontRef = useRef(localFont);
+  const font = viewer.effective.terminalFontSize;
+  const terminalFontSize = (font === undefined && !appWide ? localFont : font) ?? deviceDefaultFontSize();
 
-  // Step from the *effective* size so the first step out of the unset state
-  // lands adjacent to the device default (e.g. desktop 13 → 14).
-  const stepTerminalFont = useCallback((delta: number) => {
-    setTerminalFontPref((prev) => {
-      const effective = prev ?? deviceDefaultFontSize();
-      const next = clampTerminalFont(effective + delta);
-      try { localStorage.setItem(TERMINAL_FONT_STORAGE_KEY, String(next)); } catch { /* noop */ }
-      return next;
+  const saveFont = useCallback((value: number | null) => {
+    writeViewerPref("terminalFontSize", value, () => {
+      writeCachedViewerValue(TERMINAL_FONT_STORAGE_KEY, value);
+      localFontRef.current = value;
+      setLocalFont(value);
     });
   }, []);
 
-  const increaseTerminalFont = useCallback(
-    () => stepTerminalFont(TERMINAL_FONT_STEP),
-    [stepTerminalFont],
-  );
-  const decreaseTerminalFont = useCallback(
-    () => stepTerminalFont(-TERMINAL_FONT_STEP),
-    [stepTerminalFont],
-  );
-  const resetTerminalFont = useCallback(() => {
-    try { localStorage.removeItem(TERMINAL_FONT_STORAGE_KEY); } catch { /* noop */ }
-    setTerminalFontPref(null);
-  }, []);
+  const stepTerminalFont = useCallback((delta: number) => {
+    const { confirmed, effective } = getViewerPrefsSnapshot();
+    const current = effective.terminalFontSize;
+    const preferred = current === undefined && confirmed === null ? localFontRef.current : current;
+    saveFont(clampViewerNumber((preferred ?? deviceDefaultFontSize()) + delta, TERMINAL_FONT_BOUNDS));
+  }, [saveFont]);
+
+  const increaseTerminalFont = useCallback(() => stepTerminalFont(TERMINAL_FONT_BOUNDS.step), [stepTerminalFont]);
+  const decreaseTerminalFont = useCallback(() => stepTerminalFont(-TERMINAL_FONT_BOUNDS.step), [stepTerminalFont]);
+  const resetTerminalFont = useCallback(() => saveFont(null), [saveFont]);
 
   const [composeStripEnabled, setComposeStripEnabled] = useState(readComposeStrip);
   // Read-once by construction: `useState` with an initializer runs it at
@@ -312,6 +286,7 @@ export function ChromeProvider({ children }: { children: React.ReactNode }) {
       setCurrentSession,
       setCurrentWindow,
       setSidebarOpen,
+      dismissSidebar,
       setSidebarWidth,
       persistSidebarWidth,
       setIsConnected,

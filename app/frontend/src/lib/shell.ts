@@ -15,6 +15,7 @@
 
 import { getHealth } from "@/api/client";
 import { parseStripPrefs, type StripPrefs } from "./shell-strip";
+import { parseViewerPrefs, type ViewerPrefs, type ViewerPrefKey, type ViewerPrefValue } from "./viewer-prefs";
 import { daemonLoopbackOrigin, type WebNativeMode } from "./web-url";
 
 export interface RunkitShell {
@@ -797,26 +798,25 @@ export function canUseShellPrefs(): boolean {
   return typeof group?.get === "function" && typeof group?.set === "function";
 }
 
-/** The desktop app's strip prefs, or null off-shell / on rejection / when the
- *  payload is malformed. */
-export async function getShellStripPrefs(): Promise<StripPrefs | null> {
+async function getAppPrefs(): Promise<unknown> {
   const get = bridgeGroup("prefs")?.get;
   if (typeof get !== "function") return null;
-  let result: unknown;
   try {
-    result = await get();
+    const result: unknown = await get();
+    if (typeof result === "object" && result !== null && "ok" in result && result.ok === true && "prefs" in result) {
+      return result.prefs;
+    }
   } catch {
-    return null;
+    // Unavailable while the shell is disconnecting.
   }
-  if (typeof result !== "object" || result === null || !("ok" in result) || result.ok !== true) {
-    return null;
-  }
-  return "prefs" in result ? parseStripPrefs(result.prefs) : null;
+  return null;
 }
 
-/** Persist one app pref (the shell validates against its closed sets).
- *  Resolves `false` off-shell, on rejection, or when the shell refuses it. */
-export async function setShellPref(key: "strip.effect" | "strip.motion", value: string): Promise<boolean> {
+export async function getShellStripPrefs(): Promise<StripPrefs | null> {
+  return parseStripPrefs(await getAppPrefs());
+}
+
+async function writeAppPref(key: string, value: unknown): Promise<boolean> {
   const set = bridgeGroup("prefs")?.set;
   if (typeof set !== "function") return false;
   try {
@@ -824,6 +824,35 @@ export async function setShellPref(key: "strip.effect" | "strip.motion", value: 
   } catch {
     return false;
   }
+}
+
+export function setShellPref(key: "strip.effect" | "strip.motion", value: string): Promise<boolean> {
+  return writeAppPref(key, value);
+}
+
+export async function getShellViewerPrefs(): Promise<ViewerPrefs | null> {
+  return parseViewerPrefs(await getAppPrefs());
+}
+
+export function setShellViewerPref<K extends ViewerPrefKey>(key: K, value: ViewerPrefValue<K>): Promise<boolean> {
+  return writeAppPref(`viewer.${key}`, value);
+}
+
+export async function seedShellViewerPrefs(entries: ViewerPrefs): Promise<boolean> {
+  const seed = bridgeGroup("prefs")?.seed;
+  if (typeof seed !== "function") return false;
+  try {
+    return isOkResult(await seed(entries));
+  } catch {
+    return false;
+  }
+}
+
+export function onShellViewerPrefsChange(handler: (prefs: ViewerPrefs) => void): () => void {
+  return subscribe("prefs", "onChange", (payload) => {
+    const prefs = parseViewerPrefs(payload);
+    if (prefs) handler(prefs);
+  });
 }
 
 /** Subscribe to app-prefs changes (every host view in every window gets the

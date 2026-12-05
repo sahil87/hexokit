@@ -735,14 +735,18 @@ export function isHostCycleChord(e: ChordEvent, platform: BindingPlatform): bool
 
 const TIERS: readonly BindingTier[] = ["shifted", "cmd", "ctrl", "optcmd"];
 
+/** Binding tiers accepted by the desktop viewer store in app/desktop/src/prefs.ts. */
+export function isBindingTier(value: unknown): value is BindingTier {
+  return TIERS.some((tier) => tier === value);
+}
+
 function isCombo(value: unknown): value is BindingCombo {
   if (typeof value !== "object" || value === null) return false;
   if (!("code" in value) || !("tier" in value)) return false;
   return (
     typeof value.code === "string" &&
     value.code.length > 0 &&
-    typeof value.tier === "string" &&
-    (TIERS as readonly string[]).includes(value.tier)
+    isBindingTier(value.tier)
   );
 }
 
@@ -761,11 +765,12 @@ export function parseOverrides(raw: string | null): BindingOverrides {
     return {};
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
-  const overrides: BindingOverrides = {};
+  const entries: [string, BindingOverride][] = [];
   for (const [actionId, value] of Object.entries(parsed)) {
-    if (value === null) overrides[actionId] = null;
-    else if (isCombo(value)) overrides[actionId] = { code: value.code, tier: value.tier };
+    if (value === null) entries.push([actionId, null]);
+    else if (isCombo(value)) entries.push([actionId, { code: value.code, tier: value.tier }]);
   }
+  const overrides: BindingOverrides = Object.fromEntries(entries);
   if ("operator-console" in overrides && !("quake-terminal" in overrides)) {
     overrides["quake-terminal"] = overrides["operator-console"];
   }

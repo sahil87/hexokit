@@ -386,11 +386,11 @@ export function RootWrapper() {
  * lazy-chunk load (e.g. the board) blanks the body while the bar stays painted.
  */
 export function AppLayout() {
-  const { setSidebarOpen } = useChromeDispatch();
+  const { dismissSidebar } = useChromeDispatch();
   const isMobile = useIsMobile();
   const dismissMobileNavigation = useCallback(() => {
-    if (isMobile) setSidebarOpen(false);
-  }, [isMobile, setSidebarOpen]);
+    if (isMobile) dismissSidebar();
+  }, [isMobile, dismissSidebar]);
 
   return (
     // Settings dialog (o7q8): provided HERE — the true every-page layer — so
@@ -956,7 +956,7 @@ function AppShell() {
   // per-window restore effect on every toggle.
   const composeStripEnabledRef = useRef(composeStripEnabled);
   composeStripEnabledRef.current = composeStripEnabled;
-  const { setCurrentSession, setCurrentWindow, setSidebarOpen, setSidebarWidth, persistSidebarWidth, toggleFixedWidth, toggleComposeStrip } = useChromeDispatch();
+  const { setCurrentSession, setCurrentWindow, setSidebarOpen, dismissSidebar, setSidebarWidth, persistSidebarWidth, toggleFixedWidth, toggleComposeStrip } = useChromeDispatch();
   const navigate = useNavigate();
   const { addToast } = useToast();
   // The current server's recently-closed mirror — gates the
@@ -2994,7 +2994,7 @@ function AppShell() {
             replace: true,
           });
         }
-        if (isMobile) setSidebarOpen(false);
+        if (isMobile) dismissSidebar();
         return;
       }
 
@@ -3027,7 +3027,7 @@ function AppShell() {
           posted, startedAt, previousWindowId, seq, gate,
           graceMask: !gate, estimatedEligibility: gated,
         });
-        if (isMobile) setSidebarOpen(false);
+        if (isMobile) dismissSidebar();
       };
 
       // Window-switch slide transition (260703-l4nf). Gate on: View Transitions
@@ -3106,7 +3106,7 @@ function AppShell() {
         })
         .catch(() => {});
     },
-    [server, navigate, isMobile, setSidebarOpen, beginSwitch],
+    [server, navigate, isMobile, dismissSidebar, beginSwitch],
   );
 
   const stopWaitingForSwitch = useCallback(() => {
@@ -3311,9 +3311,9 @@ function AppShell() {
         return;
       }
       navigate({ to: "/$server/$window", params: { server: srv, window: windowId } });
-      if (isMobile) setSidebarOpen(false);
+      if (isMobile) dismissSidebar();
     },
-    [server, navigateToWindow, navigate, isMobile, setSidebarOpen],
+    [server, navigateToWindow, navigate, isMobile, dismissSidebar],
   );
 
   // Reopen the top of the server's recently-closed ring as a fresh shell.
@@ -5102,9 +5102,9 @@ function AppShell() {
           replace: redundant,
         });
       }
-      if (isMobile) setSidebarOpen(false);
+      if (isMobile) dismissSidebar();
     },
-    [server, navigate, isMobile, setSidebarOpen, beginSwitch],
+    [server, navigate, isMobile, dismissSidebar, beginSwitch],
   );
 
   // Per-window switch entries — one per window across every session. Grouped
@@ -5647,10 +5647,10 @@ function AppShell() {
           params: { server: srv, window: windowId },
           search: {},
         });
-        if (isMobile) setSidebarOpen(false);
+        if (isMobile) dismissSidebar();
       }
     },
-    [server, navigateToWindow, navigate, isMobile, setSidebarOpen],
+    [server, navigateToWindow, navigate, isMobile, dismissSidebar],
   );
   const handleSidebarCreateWindow = useCallback(
     (srv: string, sess: string) => {

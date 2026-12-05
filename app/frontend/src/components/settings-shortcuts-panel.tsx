@@ -1,4 +1,5 @@
 import { settingsAnchorPath, shortcutAddress } from "@/lib/settings-address";
+import { useViewerPrefs } from "@/lib/viewer-prefs-store";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { INPUT_FOCUS } from "@/components/controls";
 import { useKeybindings } from "@/hooks/use-keybindings";
@@ -255,6 +256,7 @@ export function SettingsShortcutsPanel({
   const { bindings, byAction, overrides, host, setBinding, resetBinding, resetAll } =
     useKeybindings();
   const { macros, addMacro, removeMacro } = useMacros();
+  const appWide = useViewerPrefs().confirmed !== null;
 
   // Display platform for keycap rendering — a VIEW toggle only (capture always
   // reads the physical host platform). Initialized from the detected host,
@@ -903,7 +905,7 @@ export function SettingsShortcutsPanel({
                     {missingRiffPreset && (
                       <span
                         className="flex-none text-[9.5px] tracking-wider uppercase px-2 py-px rounded-full border border-red-500/60 text-red-500"
-                        title={`riff preset “${m.target.type === "riff" ? m.target.riff_preset : ""}” is not among this group's riff presets — running the macro will fail with an error toast`}
+                        title={`riff preset “${m.target.type === "riff" ? m.target.riff_preset : ""}” is missing on this host. Running the macro here shows an error.`}
                       >
                         missing riff preset
                       </span>
@@ -1113,9 +1115,13 @@ export function SettingsShortcutsPanel({
       {/* ── footer ─────────────────────────────────────── */}
       <div className="flex items-center gap-2.5 py-3 border-t border-border text-[11px] text-text-secondary flex-wrap">
         <span>
-          app &amp; custom bindings are stored in this browser{" "}
-          <span className="opacity-60">(localStorage · hexokit-keybindings)</span> · tmux keys
-          are read live from the server
+          {appWide ? (
+            <>app &amp; custom bindings are stored in HexoKit Desktop{" "}
+              <span className="opacity-60">(prefs.json · viewer.shortcuts)</span> and apply to every host</>
+          ) : (
+            <>app &amp; custom bindings are stored in this browser{" "}
+              <span className="opacity-60">(localStorage · hexokit-keybindings)</span></>
+          )}{" "}· tmux keys are read live from the server
         </span>
         <span className="flex-1" />
         <button

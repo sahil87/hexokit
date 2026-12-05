@@ -295,7 +295,7 @@ function BoardPageContent({ name }: { name: string }) {
   // compose-toggle chord (260801-sm6g) and the palette memos below can consume
   // it (also feeds the sidebar toggle).
   const { sidebarOpen, composeStripEnabled, scrollLocked } = useChromeState();
-  const { setSidebarOpen, toggleComposeStrip } = useChromeDispatch();
+  const { setSidebarOpen, dismissSidebar, toggleComposeStrip } = useChromeDispatch();
 
   // Keyboard chords (260730-g40a): the pane-cycle ⌘[/⌘] pair migrated into
   // the keybinding registry (`board-cycle-prev`/`board-cycle-next`, combos
@@ -969,7 +969,7 @@ function BoardPageContent({ name }: { name: string }) {
 
   // Stable select-window handler (R6a). BoardPage consumes `useSessionContext()`
   // and re-renders on every SSE tick; an inline arrow here would defeat
-  // `ServerGroup`'s `React.memo`. `navigate`/`isMobile`/`setSidebarOpen` are all
+  // `ServerGroup`'s `React.memo`. `navigate`/`isMobile`/`dismissSidebar` are all
   // stable across SSE ticks.
   const handleSelectWindow = useCallback(
     (srv: string, _sess: string, windowId: string) => {
@@ -978,9 +978,9 @@ function BoardPageContent({ name }: { name: string }) {
         to: "/$server/$window",
         params: { server: srv, window: windowId },
       });
-      if (isMobile) setSidebarOpen(false);
+      if (isMobile) dismissSidebar();
     },
-    [navigate, isMobile, setSidebarOpen],
+    [navigate, isMobile, dismissSidebar],
   );
 
   // Stable kill-server handler — same R6a reasoning as handleSelectWindow:

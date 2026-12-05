@@ -7,7 +7,8 @@ import { useOccludes } from "@/hooks/use-occludes";
 import { count as overlayCount, subscribe as subscribeOverlayPresence } from "@/lib/overlay-presence";
 import { Tip, TipGroup } from "@/components/tip";
 import { HostColorControl } from "@/components/settings-host-color";
-import { SettingsStripPrefs } from "@/components/settings-strip-prefs";
+import { SettingsAppPrefs } from "@/components/settings-strip-prefs";
+import { useViewerPrefs } from "@/lib/viewer-prefs-store";
 import { DaemonAutostartRow } from "@/components/settings-autostart-row";
 import {
   SettingsShortcutsPanel,
@@ -204,8 +205,7 @@ function QuakeOpacityControl() {
   );
 }
 
-/** Terminal font size: the shared ChromeContext stepper (This device). */
-function TerminalFontControl() {
+function TerminalFontControl({ appWide }: { appWide: boolean }) {
   const { terminalFontSize } = useChromeState();
   const { increaseTerminalFont, decreaseTerminalFont, resetTerminalFont } = useChromeDispatch();
   const stepBtn =
@@ -214,7 +214,7 @@ function TerminalFontControl() {
   return (
     <PreferenceRow
       label="Terminal font size"
-      sublabel={`${TERMINAL_FONT_BOUNDS.min}–${TERMINAL_FONT_BOUNDS.max}px, stored in this browser only`}
+      sublabel={`${TERMINAL_FONT_BOUNDS.min}–${TERMINAL_FONT_BOUNDS.max}px${appWide ? "" : ", stored in this browser only"}`}
       anchor={SETTINGS_PLACES.terminalFont}
     >
       <div className="flex items-center gap-1.5">
@@ -618,6 +618,7 @@ function GeneralPanel({
 }
 
 function AppearancePanel() {
+  const appWide = useViewerPrefs().confirmed !== null;
   return (
     <>
       <section aria-label="This host settings">
@@ -628,12 +629,12 @@ function AppearancePanel() {
         </div>
       </section>
 
-      <SettingsStripPrefs />
+      <SettingsAppPrefs>{appWide && <TerminalFontControl appWide />}</SettingsAppPrefs>
 
       <section aria-label="This device settings" className="mt-4">
         <ScopeHeading label="This device" hint="stored in this browser only" />
         <div className="divide-y divide-border/40">
-          <TerminalFontControl />
+          {!appWide && <TerminalFontControl appWide={false} />}
           <QuakeOpacityControl />
         </div>
       </section>

@@ -1,6 +1,7 @@
-import { describe, it, expect, afterEach } from "vitest";
-import { cleanup, renderHook, act } from "@testing-library/react";
+import { describe, it, expect, afterEach, vi } from "vitest";
+import { cleanup, renderHook, act, waitFor } from "@testing-library/react";
 import { useKeybindings } from "./use-keybindings";
+import { useMacros } from "./use-macros";
 import { KEYBINDINGS_STORAGE_KEY } from "@/lib/keybindings";
 
 afterEach(() => {
@@ -163,5 +164,84 @@ describe("useKeybindings macro-awareness (260730-hbyh)", () => {
       "macro:discuss": { code: "KeyD", tier: "shifted" },
     });
     expect(result.current.byAction.get("macro:discuss")).toMatchObject({ enabled: true, code: "KeyD" });
+  });
+});
+
+describe("desktop shortcut preferences", () => {
+  afterEach(() => {
+    cleanup();
+    delete window.runkitShell;
+    localStorage.clear();
+  });
+
+  function desktopPrefs(viewer: object) {
+    let push: (payload: unknown) => void = () => {};
+    const set = vi.fn().mockResolvedValue({ ok: true });
+    const seed = vi.fn().mockResolvedValue({ ok: true });
+    Object.assign(window, {
+      runkitShell: {
+        version: "test", platform: "linux",
+        prefs: {
+          get: async () => ({ ok: true, prefs: { viewer } }),
+          onChange: (receive: typeof push) => { push = receive; return () => {}; },
+          set, seed,
+        },
+      },
+    });
+    return { set, seed, broadcast: (next: object) => push({ viewer: next }) };
+  }
+
+  it("normalizes old override IDs and riff presets before seeding one value", async () => {
+    localStorage.setItem(KEYBINDINGS_STORAGE_KEY, JSON.stringify({
+      "operator-console": { code: "KeyJ", tier: "shifted" },
+    }));
+    localStorage.setItem("hexokit-macros", JSON.stringify([{
+      actionId: "macro:plan", label: "Plan", kind: "macro", target: { type: "riff", preset: "plan" },
+    }]));
+    const shell = desktopPrefs({});
+    renderHook(useKeybindings);
+    await waitFor(() => expect(shell.seed).toHaveBeenCalledExactlyOnceWith({
+      shortcuts: {
+        overrides: { "quake-terminal": { code: "KeyJ", tier: "shifted" } },
+        macros: [{ actionId: "macro:plan", label: "Plan", kind: "macro", target: { type: "riff", riff_preset: "plan" } }],
+      },
+    }));
+  });
+
+  it("uses the live mirror for stealing, add and remove, and ignores cache storage events", async () => {
+    const combo = { code: "F11", tier: "shifted" } as const;
+    const macro = { actionId: "macro:existing", label: "Existing", kind: "macro", target: { type: "riff", riff_preset: "plan" } };
+    const incoming = { overrides: { [macro.actionId]: combo }, macros: [macro] };
+    const shell = desktopPrefs({ shortcuts: incoming });
+    // Hold replies so edits must compose against the optimistic mirror.
+    const replies: (() => void)[] = [];
+    shell.set.mockImplementation(() => new Promise((resolve) => replies.push(() => resolve({ ok: true }))));
+    const { result } = renderHook(() => ({ keys: useKeybindings(), macros: useMacros() }));
+    await waitFor(() => expect(result.current.keys.byAction.get(macro.actionId)?.code).toBe("F11"));
+
+    localStorage.removeItem(KEYBINDINGS_STORAGE_KEY);
+    act(() => window.dispatchEvent(new StorageEvent("storage", { key: KEYBINDINGS_STORAGE_KEY })));
+    expect(result.current.keys.overrides).toEqual(incoming.overrides);
+
+    act(() => {
+      expect(result.current.keys.setBinding("palette-open", combo)).toBe(macro.actionId);
+      result.current.macros.addMacro("New", { type: "riff", riff_preset: "new" });
+      result.current.macros.removeMacro(macro.actionId);
+    });
+    const added = { actionId: "macro:new", label: "New", kind: "macro", target: { type: "riff", riff_preset: "new" } };
+    const stolen = { [macro.actionId]: null, "palette-open": combo };
+    const final = { overrides: { "palette-open": combo }, macros: [added] };
+    expect(shell.set.mock.calls).toEqual([
+      ["viewer.shortcuts", { overrides: stolen, macros: [macro] }],
+      ["viewer.shortcuts", { overrides: stolen, macros: [macro, added] }],
+      ["viewer.shortcuts", final],
+    ]);
+    await act(async () => {
+      shell.broadcast({ shortcuts: final });
+      for (const reply of replies) reply();
+    });
+    expect(result.current.keys.overrides).toEqual(final.overrides);
+    expect(result.current.macros.macros).toEqual([added]);
+    expect(JSON.parse(localStorage.getItem(KEYBINDINGS_STORAGE_KEY) ?? "{}")).toEqual(final.overrides);
   });
 });
