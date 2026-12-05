@@ -163,23 +163,15 @@ interface SwitchGate {
    * a busy outgoing window's in-flight bytes can't release it early.
    */
   acceptingNotify: boolean;
-  /**
-   * Whether this switch targets a gated (tty) window. Drives the pending-mask
-   * signal (260715-38kg): only a gated switch's `"timeout"` settle arms the
-   * mask — a non-tty (web/code) target never masks. Held on the gate so the
-   * arm decision lives in `settleGate` (one signal source), not the wrapper.
-   */
-  gated: boolean;
 }
 
 let currentGate: SwitchGate | null = null;
 
 /** A live view-transition first-write gate. Returned by `beginWindowSwitchGate`. */
-interface WindowSwitchGate {
+interface WindowSwitchGate extends SwitchMaskFeedback {
   /**
    * Start accepting `notifyFirstWrite` releases. The wrapper calls this after
-   * the `selectWindow` POST has resolved, so only writes that arrive once tmux
-   * has been told to switch count as the incoming window's first paint.
+   * a successful select response or a snapshot confirming the target.
    */
   openForNotify(): void;
   /**
@@ -198,9 +190,8 @@ interface WindowSwitchGate {
  * the selectWindow POST resolves and `await waitForFirstWrite()` in the
  * transition callback.
  *
- * `opts.gated` marks whether the target renders a terminal (tty) — only a gated
- * switch's `"timeout"` arms the pending mask (260715-38kg). Defaults to `true`
- * (the common terminal path); the wrapper passes `false` for web/code targets.
+ * The caller's gate estimate also supplies mask eligibility until the
+ * destination layout reports its actual receipt source.
  */
 export function beginWindowSwitchGate(opts?: { gated?: boolean }): WindowSwitchGate {
   // Supersede: resolve (do not silently discard) any prior pending gate so the
@@ -217,46 +208,23 @@ export function beginWindowSwitchGate(opts?: { gated?: boolean }): WindowSwitchG
   tearDownMask();
 
   // This switch is now the current one: mint its epoch and close mask-lift
-  // acceptance until ITS selectWindow POST resolves (see openForNotify).
+  // acceptance until the select is acknowledged.
   const epoch = ++switchEpoch;
   liftAccepting = false;
   bytesCounted = false;
+  const feedback = beginMaskFeedback(opts?.gated ?? true);
 
   const gate: SwitchGate = {
     resolve: null,
     timer: null,
     acceptingNotify: false,
-    gated: opts?.gated ?? true,
   };
   currentGate = gate;
 
   return {
+    ...feedback,
     openForNotify() {
-      gate.acceptingNotify = true;
-      // The switch's POST resolved: incoming bytes may now also LIFT the mask
-      // this switch arms on timeout (the same post-POST filter the gate release
-      // uses — an OUTGOING window's still-streaming bytes must not un-mask
-      // stale content; rework F3). Epoch-guarded so a STALE switch's late POST
-      // resolution can't enable lifts for a newer switch's mask.
-      if (epoch === switchEpoch) {
-        liftAccepting = true;
-        // Count a receipt that landed while THIS switch's POST was in flight
-        // (CI 260716): on the shared per-session socket, tmux's redraw races
-        // the HTTP response, and losing that race must not cost the release —
-        // the successful resolution proves tmux switched, so the recorded
-        // receipt is the incoming window's paint.
-        if (inFlightNotifyEpoch === epoch) {
-          bytesCounted = true;
-          if (currentGate === gate) {
-            // Gate still pending: settle as first-write — the slide plays and
-            // the timeout (with its mask) is cancelled.
-            settleGate(gate, "first-write");
-          } else {
-            // Gate already timed out (mask armed): lift it now.
-            tearDownMask();
-          }
-        }
-      }
+      openForSwitchReceipt(epoch);
     },
     waitForFirstWrite(timeoutMs: number = FIRST_WRITE_TIMEOUT_MS): Promise<GateSettleReason> {
       return new Promise<GateSettleReason>((resolve) => {
@@ -273,6 +241,18 @@ export function beginWindowSwitchGate(opts?: { gated?: boolean }): WindowSwitchG
   };
 }
 
+// Both a successful select and a matching state snapshot establish that tmux
+// switched. The redraw can overtake either signal on the terminals socket.
+function openForSwitchReceipt(epoch: number): void {
+  if (epoch !== switchEpoch) return;
+  liftAccepting = true;
+  if (currentGate) currentGate.acceptingNotify = true;
+  if (inFlightNotifyEpoch === epoch) {
+    inFlightNotifyEpoch = null;
+    notifyFirstWrite();
+  }
+}
+
 /**
  * Release the current gate iff it is open for notify. Called from
  * `TerminalClient`'s `ws.onmessage` at message-receipt time; a cheap no-op when
@@ -285,7 +265,7 @@ export function beginWindowSwitchGate(opts?: { gated?: boolean }): WindowSwitchG
  * it) — and cancels a pending grace timer so an early arrival never masks.
  *
  * The lift is FILTERED exactly like the gate release (rework F3): a byte only
- * counts once the switch's `selectWindow` POST has resolved (`liftAccepting`,
+ * counts once the select is acknowledged (`liftAccepting`,
  * set by `openForNotify`/`openForLift`). On a same-session switch the OUTGOING
  * window's still-streaming bytes ride the same socket — without the filter they
  * would lift the mask (or cancel the grace timer) before tmux ever switched,
@@ -295,10 +275,11 @@ export function notifyFirstWrite(): void {
   if (currentGate && currentGate.acceptingNotify) {
     bytesCounted = true;
     settleGate(currentGate, "first-write");
+    tearDownMask();
     return;
   }
   // Filtered late-arrival mask lift: even after the gate timed out and settled
-  // (`currentGate` null), the incoming window's first COUNTABLE byte (post-POST)
+  // (`currentGate` null), the incoming window's first countable byte
   // is the signal that the switch DID arrive — lift the mask as a cut, and
   // cancel any pending grace timer.
   if (liftAccepting) {
@@ -306,18 +287,14 @@ export function notifyFirstWrite(): void {
     tearDownMask();
     return;
   }
-  // Could not act — either no switch is in flight (idle terminal receipts, the
-  // overwhelmingly common case) or the switch's POST has not resolved yet.
-  // RECORD the receipt tagged with the current epoch (CI 260716): if this IS a
-  // switch's in-flight redraw, the POST's resolution will count it; if it is an
-  // idle or outgoing receipt, the tag either predates the next switch's epoch
-  // mint or is never consumed (a rejected POST runs no resolution chain).
+  // A redraw can arrive before either acknowledgement. Tag it with the epoch
+  // so a later switch cannot consume it.
   inFlightNotifyEpoch = switchEpoch;
 }
 
 /**
  * Settle a gate with its reason: resolve its pending promise (if any), clear
- * its timer, arm/clear the pending mask, and clear the module slot ONLY when it
+ * its timer, pass the mask threshold on a timeout, and clear the module slot only when it
  * still points at this gate. The still-points-at-itself guard means a late
  * timeout from a superseded gate can neither resolve a newer gate, null out the
  * current slot, nor touch the mask.
@@ -334,90 +311,35 @@ function settleGate(gate: SwitchGate, reason: GateSettleReason): void {
   // newer gate's mask.
   if (currentGate === gate) {
     currentGate = null;
-    // Mask signal (260715-38kg): a gated switch that timed out arms the mask
-    // (stale bytes hidden, "don't type"); a fast first-write or a supersession
-    // ensures no mask is shown for this switch.
-    if (reason === "timeout" && gate.gated) {
-      setMaskState("masked");
-    } else {
-      setMaskState("idle");
-    }
+    if (reason === "timeout") passMaskThreshold();
   }
   if (resolve) resolve(reason);
 }
 
-// ── Pending-switch mask signal (260715-38kg) ────────────────────────────────
-//
-// A pure, unit-testable state machine that expresses the pending-switch mask:
-// ARMED at gate timeout (a gated/tty switch whose incoming bytes did not arrive
-// within the ~300ms budget), LIFTED on the late first write (the same
-// `notifyFirstWrite` receipt that would have released the gate), and TORN DOWN
-// on supersession and on rejection. It carries NO DOM and NO React — the
-// app subscribes via `useSyncExternalStore(subscribeMaskState, getMaskState)`
-// and renders the LogoSpinner overlay. Keeping arm/lift/teardown here (driven by
-// the same seams as the gate) is what guarantees the mask and gate never drift.
+// The paint budget is shared by the first-write gate and the grace timer.
+// Once the budget expires, mask visibility follows the destination renderer
+// until a receipt or the end of a switch with an ineligible destination.
 
 /** Whether the pending-switch spinner mask is showing. */
-export type MaskState = "idle" | "masked";
+export type MaskState = "idle" | "masked" | "waiting";
 
 let maskState: MaskState = "idle";
 const maskListeners = new Set<() => void>();
 
 /**
- * Switch epoch: minted by every `beginWindowSwitchGate` / `armGraceMask` (one
- * per switch — the two never run for the same switch). Mask-lift acceptance is
- * per-epoch: `openForNotify`/`openForLift` enable the lift only while their
- * switch is still the current one, so a STALE switch's late POST resolution can
- * never enable lifts (and thus premature un-masking) for a newer switch's mask.
+ * Both gate and grace entry mint a switch epoch. `openForNotify`/`openForLift`
+ * enable the lift only while their
+ * switch is still current, so a stale acknowledgement cannot lift a newer mask.
  * Mirrors the gate's still-points-at-itself guard, at switch granularity.
  */
 let switchEpoch = 0;
 
-/**
- * Whether an incoming byte may lift the mask / cancel the grace timer. False
- * from switch start until the switch's `selectWindow` POST resolves (rework F3
- * — the same post-POST filter as the gate's `acceptingNotify`): a busy OUTGOING
- * window's bytes ride the same socket and must not un-mask stale content.
- */
+// A select acknowledgement opens the filter for reads from the shared stream.
 let liftAccepting = false;
-
-/**
- * The switch epoch whose receipt arrived while its `selectWindow` POST was
- * still IN FLIGHT (CI regression, 260716). On a same-session switch the relay
- * socket is shared ((server, session)-keyed — no reconnect), and tmux executes
- * `select-window` + redraws the attached client BEFORE the POST's HTTP response
- * resolves in the browser — so the one-and-only redraw receipt can land inside
- * the [POST-sent, POST-resolved) window while `acceptingNotify`/`liftAccepting`
- * are still closed. DROPPING that receipt is a permanent loss: tmux is idle
- * after the redraw, no further receipt ever comes, and the gate times out into
- * a mask whose receipt-time lift path is dead (locally the response reliably
- * wins the race; on a loaded CI runner the redraw does — deterministically).
- *
- * Instead the receipt is RECORDED here, tagged with the current switch epoch,
- * and COUNTED when the POST resolves (`openForNotify` / `openForLift`): the 200
- * proves tmux executed select-window — exactly the fact the acceptance filter
- * was waiting to establish — so the recorded receipt IS the incoming window's
- * paint. The outgoing-straggler hazard stays guarded: a REJECTED POST never
- * runs the resolution chains (nothing is counted for a failed switch), and
- * receipts from before the switch epoch minted never match.
- */
+// tmux can redraw before its HTTP response or state snapshot reaches the viewer.
 let inFlightNotifyEpoch: number | null = null;
-
-/**
- * Whether a byte has been counted as the INCOMING window's for the current
- * switch epoch. Cleared wherever a new switch mints its epoch
- * (`beginWindowSwitchGate`, `armGraceMask`) and set at every point a byte is
- * accepted as the incoming window's: the `acceptingNotify` gate release and
- * the `liftAccepting` mask lift in `notifyFirstWrite`, and the in-flight
- * receipt counted at `openForNotify`/`openForLift`. This is what byte-gates
- * `confirmSwitchArrived`: SSE confirms INTENT (the URL/heading may stand)
- * before any pixel of the new window exists, so paint feedback must stay
- * byte-driven — an SSE confirmation with no counted byte leaves the gate to
- * its timeout (arming the mask) and the late first write to lift it.
- */
 let bytesCounted = false;
 
-/** Pure query for `bytesCounted` — tests assert the counting paths. */
 export function hasCountedIncomingBytes(): boolean {
   return bytesCounted;
 }
@@ -445,65 +367,97 @@ function setMaskState(next: MaskState): void {
   for (const listener of maskListeners) listener();
 }
 
-/**
- * Tear the mask down: cancel any pending grace timer and clear the mask. THE
- * single mask-clearing primitive (rework F5 — the former `notifyMaskLift` alias
- * was byte-identical and is folded in): called by `notifyFirstWrite`'s filtered
- * late lift, by `confirmSwitchArrived` (byte-gated) / `forceSwitchArrived`
- * (unconditional) / `abandonSwitchFeedback`, and at every
- * fresh switch start (a new switch owns all feedback). Idempotent no-op when
- * already idle and no timer pending.
- *
- * Production callers reach for `abandonSwitchFeedback` (abandonment),
- * `confirmSwitchArrived` (byte-gated confirmed arrival), or
- * `forceSwitchArrived` (the unconditional deadline rescue), all of which
- * delegate here. The ONE sanctioned direct production caller of the bare
- * primitive is `beginSwitch`'s fresh-switch teardown in `app.tsx`: it must clear
- * a leftover mask WITHOUT settling a gate, because on the animated path it runs
- * while the switch's own just-opened gate is current — settling it would skip the
- * earned slide, which is exactly why the abandonment wrapper is wrong there.
- */
+interface RenderedEligibility {
+  eligible: boolean;
+}
+
+export interface SwitchMaskFeedback {
+  setRenderedEligibility(report: RenderedEligibility): void;
+  /** The renderer that published `report` unmounted. Hides the mask until a
+   *  renderer publishes again; the switch itself stays pending. */
+  withdrawRenderedEligibility(report: RenderedEligibility): void;
+  /** Record confirmation and return whether paint is still pending. */
+  finishOverlay(): boolean;
+  markWaiting(): void;
+}
+
+interface PendingMaskFeedback {
+  estimate: boolean;
+  rendered?: RenderedEligibility;
+  // The publishing renderer unmounted and none has published since. No
+  // receipt source is on screen, so the estimate must not stand in.
+  withdrawn: boolean;
+  pastThreshold: boolean;
+  overlayEnded: boolean;
+  waiting: boolean;
+}
+
+let pendingMask: PendingMaskFeedback | null = null;
+
+function beginMaskFeedback(estimate: boolean): SwitchMaskFeedback {
+  const mask: PendingMaskFeedback = {
+    estimate,
+    withdrawn: false,
+    pastThreshold: false,
+    overlayEnded: false,
+    waiting: false,
+  };
+  pendingMask = mask;
+  return {
+    setRenderedEligibility(report) {
+      if (pendingMask !== mask) return;
+      mask.rendered = report;
+      mask.withdrawn = false;
+      updateMask(mask);
+    },
+    withdrawRenderedEligibility(report) {
+      if (pendingMask !== mask || mask.rendered !== report) return;
+      // An unmount cannot tell a remount (React replays first-mount effects in
+      // development) from the surface leaving for good, so it never settles
+      // the switch. The owner of the route abandons the switch when the
+      // surface is really gone.
+      mask.rendered = undefined;
+      mask.withdrawn = true;
+      updateMask(mask);
+    },
+    finishOverlay() {
+      if (pendingMask !== mask) return false;
+      mask.overlayEnded = true;
+      updateMask(mask);
+      return pendingMask === mask;
+    },
+    markWaiting() {
+      if (pendingMask !== mask || !mask.overlayEnded) return;
+      mask.waiting = true;
+      updateMask(mask);
+    },
+  };
+}
+
+function updateMask(mask: PendingMaskFeedback): void {
+  if (mask.overlayEnded && mask.rendered?.eligible === false) {
+    tearDownMask();
+    return;
+  }
+  const eligible = !mask.withdrawn && (mask.rendered?.eligible ?? mask.estimate);
+  if (mask.pastThreshold && eligible) {
+    setMaskState(mask.waiting ? "waiting" : "masked");
+  } else {
+    setMaskState("idle");
+  }
+}
+
+function passMaskThreshold(): void {
+  if (!pendingMask) return;
+  pendingMask.pastThreshold = true;
+  updateMask(pendingMask);
+}
+
+/** Clear paint feedback without settling a still-pending animation gate. */
 export function tearDownMask(): void {
+  pendingMask = null;
   cancelGraceTimer();
   setMaskState("idle");
-}
-
-/**
- * The switch is confirmed ARRIVED by an out-of-band authority — the SSE snapshot
- * reporting the target window active — and at least one byte has
- * already been counted as the incoming window's. BYTE-GATED: when no byte has
- * been counted for the current switch epoch this is a NO-OP on the gate and the
- * mask. SSE fires as soon as `select-window` lands — before any byte has reached
- * the terminal — so an ungated settle would animate the slide into a surface
- * that has not painted yet and suppress the spinner mask the design promises for
- * that case. With no counted byte the gate's 300ms timeout arms the mask and the
- * later first write lifts it (the designed late-arrival cut). With a counted
- * byte the gate has already settled `"first-write"` (the counting path IS the
- * settle), so acting here only tears down any leftover mask/grace timer.
- * The unconditional form — for the confirmation-timer rescue, where a mask with
- * no lift path must never stay up — is `forceSwitchArrived()`.
- */
-export function confirmSwitchArrived(): void {
-  if (!bytesCounted) return;
-  if (currentGate) {
-    settleGate(currentGate, "first-write");
-  }
-  tearDownMask();
-}
-
-/**
- * The UNCONDITIONAL arrival teardown (the switch deadline rescue in `app.tsx`):
- * settle any still-pending gate as `"first-write"` and tear down any
- * mask/grace timer, regardless of byte counting. After the confirmation window
- * has elapsed with SSE reporting the target active, a mask whose byte-driven
- * lift path never fired must not stay up — a stuck input-blocking mask is the
- * worst outcome the design forbids.
- */
-export function forceSwitchArrived(): void {
-  if (currentGate) {
-    settleGate(currentGate, "first-write");
-  }
-  tearDownMask();
 }
 
 /**
@@ -520,9 +474,11 @@ export function forceSwitchArrived(): void {
  * false after a rejected POST) — a permanently stuck input-blocking mask. Same
  * for leaving/unmounting the route within the 300ms window: the gate would
  * re-mask up to 300ms later, leaking masked state into the next mount.
- * Idempotent no-op when nothing is pending or showing.
  */
 export function abandonSwitchFeedback(): void {
+  switchEpoch++;
+  liftAccepting = false;
+  bytesCounted = false;
   if (currentGate) {
     settleGate(currentGate, "superseded");
   }
@@ -542,14 +498,11 @@ function cancelGraceTimer(): void {
 }
 
 /** Handle for a grace-timer mask arm. Returned by `armGraceMask`. */
-export interface GraceMaskHandle {
+export interface GraceMaskHandle extends SwitchMaskFeedback {
   /**
    * Start accepting mask lifts / grace cancellation from incoming bytes. The
-   * caller invokes this once the switch's `selectWindow` POST has resolved —
-   * the exact analog of the gate's `openForNotify` (rework F3): until then an
-   * OUTGOING window's still-streaming bytes must neither cancel the grace timer
-   * (suppressing a deserved mask) nor lift an armed mask (un-masking stale
-   * content). Epoch-guarded: a stale switch's late POST resolution is ignored.
+   * caller invokes this after a successful select response or a snapshot
+   * confirming the target. The epoch guard rejects stale acknowledgements.
    */
   openForLift(): void;
   /** Disarm the pending grace timer (switch confirmed/superseded/rejected). */
@@ -570,7 +523,10 @@ export interface GraceMaskHandle {
  * must not let the stale gate's later timeout mask the newer switch), and
  * clears any leftover mask a prior timed-out switch left showing.
  */
-export function armGraceMask(timeoutMs: number = FIRST_WRITE_TIMEOUT_MS): GraceMaskHandle {
+export function armGraceMask(
+  timeoutMs: number = FIRST_WRITE_TIMEOUT_MS,
+  estimatedEligibility = true,
+): GraceMaskHandle {
   // Supersede a still-pending gate (mirrors beginWindowSwitchGate superseding —
   // its VT callback resolves "superseded" and its timeout can no longer fire).
   if (currentGate) {
@@ -585,23 +541,16 @@ export function armGraceMask(timeoutMs: number = FIRST_WRITE_TIMEOUT_MS): GraceM
   liftAccepting = false;
   bytesCounted = false;
 
+  const feedback = beginMaskFeedback(estimatedEligibility);
   const timer = setTimeout(() => {
     graceTimer = null;
-    setMaskState("masked");
+    passMaskThreshold();
   }, timeoutMs);
   graceTimer = timer;
   return {
+    ...feedback,
     openForLift() {
-      if (epoch === switchEpoch) {
-        liftAccepting = true;
-        // Count an in-flight receipt at resolution (CI 260716) — same rule as
-        // the gate's openForNotify: cancels a pending grace timer (the switch
-        // arrived, never mask) or lifts a mask the timer already armed.
-        if (inFlightNotifyEpoch === epoch) {
-          bytesCounted = true;
-          tearDownMask();
-        }
-      }
+      openForSwitchReceipt(epoch);
     },
     cancel() {
       if (graceTimer === timer) {
@@ -619,7 +568,7 @@ export function armGraceMask(timeoutMs: number = FIRST_WRITE_TIMEOUT_MS): GraceM
  * (capture phase) so keystrokes can't reach the OLD window's pty. But the
  * swallow's job is input safety for TERMINAL-BOUND input only — the app's
  * global chords are document/window bubble listeners that a capture-phase
- * `stopPropagation` would kill for up to the 5s confirmation window, and
+ * `stopPropagation` would kill throughout a stalled switch, and
  * constitution V names Cmd+K the primary discovery mechanism. Exempt:
  *
  * - `Escape` — palette/dialog dismiss.

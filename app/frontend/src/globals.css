@@ -1000,6 +1000,9 @@ html[data-theme="light"] .rk-strip-sweep {
   inset: 0;
   z-index: 40;
   display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem;
   align-items: center;
   justify-content: center;
   background-color: var(--color-bg-primary);
@@ -1007,6 +1010,20 @@ html[data-theme="light"] .rk-strip-sweep {
   /* Fast fade-IN so the mask appears as a gentle cut rather than a hard pop.
      The LIFT is a plain unmount (a cut) — the intake forbids a second slide. */
   animation: rk-window-switch-mask-in 120ms ease-out both;
+}
+
+.rk-window-switch-status {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  max-width: 100%;
+}
+
+.rk-window-switch-message {
+  font-size: 0.75rem;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
 @keyframes rk-window-switch-mask-in {

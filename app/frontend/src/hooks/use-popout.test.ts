@@ -112,6 +112,23 @@ describe("usePoppedSet", () => {
     expect(result.current.popped).toEqual(["code"]);
   });
 
+  it("uses the destination's marks on its first render after navigation", () => {
+    const nextWindow = "@6";
+    localStorage.setItem(poppedKey(SERVER, WINDOW), JSON.stringify(["tty"]));
+    localStorage.setItem(poppedKey(SERVER, nextWindow), JSON.stringify(["code"]));
+    const renders: string[][] = [];
+    const { rerender } = renderHook(({ windowId }) => {
+      const result = usePoppedSet(SERVER, windowId, true, TREE);
+      renders.push(result.popped);
+      return result;
+    }, { initialProps: { windowId: WINDOW } });
+
+    renders.length = 0;
+    rerender({ windowId: nextWindow });
+    expect(renders[0]).toEqual(["code"]);
+    expect(localStorage.getItem(poppedKey(SERVER, nextWindow))).toBe(JSON.stringify(["code"]));
+  });
+
   it("popOut marks optimistically and opens the named popup", () => {
     const openSpy = vi.spyOn(window, "open").mockReturnValue({} as Window);
     const { result } = renderHook(() => usePoppedSet(SERVER, WINDOW, true, TREE));

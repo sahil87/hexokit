@@ -430,6 +430,7 @@ describe("RelayMux liveness + wake probes", () => {
     ws.drop();
     expect(MockWebSocket.instances).toHaveLength(1);
 
+    mux.probeLiveness();
     windowTarget.dispatchEvent(new Event("online"));
     windowTarget.dispatchEvent(new Event("pageshow"));
     document.dispatchEvent(new Event("visibilitychange"));
@@ -445,8 +446,9 @@ describe("RelayMux liveness + wake probes", () => {
     await vi.runAllTicks();
     const ws = MockWebSocket.instances[0];
 
-    // Probe answered by a data frame → alive, no close.
-    windowTarget.dispatchEvent(new Event("online"));
+    // An in-flight probe does not send a second ping or restart its deadline.
+    mux.probeLiveness();
+    mux.probeLiveness();
     expect(controlsOfOp(ws, "ping")).toHaveLength(1);
     ws.emitData(1, new TextEncoder().encode("x"));
     vi.advanceTimersByTime(WAKE_PROBE_TIMEOUT_MS + 1000);
@@ -463,7 +465,7 @@ describe("RelayMux liveness + wake probes", () => {
     mux.close();
   });
 
-  it("wake probe fires a pending reconnect timer immediately with backoff reset to base", async () => {
+  it("a public probe fires a pending reconnect timer immediately with backoff reset to base", async () => {
     const mux = new RelayMux();
     mux.openStream({ server: "default", windowId: "@1", cols: 80, rows: 24 });
     await vi.runAllTicks();
@@ -475,8 +477,8 @@ describe("RelayMux liveness + wake probes", () => {
     expect(MockWebSocket.instances).toHaveLength(2);
     MockWebSocket.instances[1].drop();
 
-    // Mid-backoff wake: reconnects NOW (no timer advance) with backoff reset.
-    windowTarget.dispatchEvent(new Event("online"));
+    // A caller can fast-track a pending reconnect, even with an age guard.
+    mux.probeLiveness(5000);
     expect(MockWebSocket.instances).toHaveLength(3);
     await vi.runAllTicks();
 
@@ -486,6 +488,25 @@ describe("RelayMux liveness + wake probes", () => {
     expect(MockWebSocket.instances).toHaveLength(3);
     vi.advanceTimersByTime(1);
     expect(MockWebSocket.instances).toHaveLength(4);
+    mux.close();
+  });
+
+  it("a switch retry gives a freshly reconnected socket a full interval", async () => {
+    const interval = 5000;
+    const mux = new RelayMux();
+    mux.openStream({ server: "default", windowId: "@1", cols: 80, rows: 24 });
+    await vi.runAllTicks();
+    MockWebSocket.instances[0].drop();
+    mux.probeLiveness();
+    await vi.runAllTicks();
+    const fresh = MockWebSocket.instances[1];
+
+    vi.advanceTimersByTime(interval - 1);
+    mux.probeLiveness(interval);
+    expect(controlsOfOp(fresh, "ping")).toHaveLength(0);
+    vi.advanceTimersByTime(1);
+    mux.probeLiveness(interval);
+    expect(controlsOfOp(fresh, "ping")).toHaveLength(1);
     mux.close();
   });
 

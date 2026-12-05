@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useMemo, useState, useCallback, useSyncExternalStore } from "react";
-import { useNavigate, useMatches, useSearch, Outlet } from "@tanstack/react-router";
+import { useNavigate, useMatches, useSearch, useLocation, useRouter, Outlet } from "@tanstack/react-router";
 import {
   availableViews,
   hasWebUrl,
@@ -156,15 +156,12 @@ import {
   nextDirectionToken,
   isLatestDirectionToken,
   armGraceMask,
-  tearDownMask,
-  confirmSwitchArrived,
-  forceSwitchArrived,
-  hasCountedIncomingBytes,
   abandonSwitchFeedback,
   subscribeMaskState,
   getMaskState,
   isMaskExemptKey,
   isRedundantSwitch,
+  type SwitchMaskFeedback,
 } from "@/lib/window-transition";
 import {
   CONFIRMATION_WINDOW_MS,
@@ -247,6 +244,7 @@ import { INPUT_COARSE, INPUT_FOCUS } from "@/components/controls";
 import { SessionTiles } from "@/components/session-tiles/session-tiles";
 import { TmuxCommandsDialog } from "@/components/tmux-commands-dialog";
 import { LogoSpinner } from "@/components/logo-spinner";
+import { relayMux } from "@/lib/relay-mux";
 import type { ServerInfo, SelectWindowResult } from "@/api/client";
 import type { ProjectSession, WindowInfo } from "@/types";
 
@@ -896,6 +894,44 @@ const FOCUS_RESTORE_RETRY_MS = 5000;
  *  `useRegisterTopBarSlot`'s `setSlot` effect → provider state → re-render),
  *  closing a render loop on missing-server routes. */
 const NO_SESSIONS: ProjectSession[] = [];
+
+const SWITCH_PROBE_INTERVAL_MS = 5000;
+const SWITCH_ELAPSED_TICK_MS = 1000;
+
+interface SwitchPaint {
+  server: string;
+  windowId: string;
+  previousWindowId: string | undefined;
+  startedAt: number;
+  openForReceipt: (() => void) | undefined;
+  feedback: SwitchMaskFeedback | undefined;
+}
+
+function hasSwitchReceiptSource(
+  layout: Layout | null,
+  window: WindowInfo | null | undefined,
+  liveWindowIds: ReadonlySet<string>,
+): boolean {
+  // The first bare tty is the receipt source. Foreign ttys and the placeholders
+  // for popped or borrowed ttys do not supply the route's first write.
+  const awayHolder = window?.awayIn?.tty;
+  return layout !== null && bareLeaves(layout).includes("tty") &&
+    (awayHolder === undefined || !liveWindowIds.has(awayHolder));
+}
+
+function SwitchWaitTime({ startedAt }: { startedAt: number }) {
+  const [seconds, setSeconds] = useState(
+    () => Math.floor((Date.now() - startedAt) / SWITCH_ELAPSED_TICK_MS),
+  );
+  useEffect(() => {
+    const timer = setInterval(
+      () => setSeconds(Math.floor((Date.now() - startedAt) / SWITCH_ELAPSED_TICK_MS)),
+      SWITCH_ELAPSED_TICK_MS,
+    );
+    return () => clearInterval(timer);
+  }, [startedAt]);
+  return <span aria-hidden="true"> · {seconds}s</span>;
+}
 
 function AppShell() {
   const ctx = useSessionContext();
@@ -2555,21 +2591,19 @@ function AppShell() {
   // Reset alignment guard whenever the route's session changes (this is
   // effectively a fresh "mount" for the alignment contract).
   const lastAlignedSessionRef = useRef<string | null>(null);
-  // Latest flattened window order + current window id, for the window-switch
-  // slide transition (260703-l4nf). Held in a ref (synced at render time,
-  // below) so `navigateToWindow` can read the current order WITHOUT taking
-  // `flatWindows`/`windowParam` as deps — those churn every SSE tick and would
-  // recreate the callback (and defeat the sidebar-handler memoization) each
-  // tick. `order` is the flattened window-id list (sidebar order); `ungatedIds`
-  // marks targets that will render a NON-tty lens (web iframe or code) — those
-  // have no xterm first-write receipt seam, so they use the ungated capture (the
-  // first-paint gate is terminal-only). Read only on a click, after render, so
-  // no TDZ concern.
+  const estimateTtySwitch = useCallback((windowId: string) => {
+    const target = windowsById.get(windowId);
+    const destination = pruneDeadLeaves(effectiveLayout(target, gui), liveWindowIds);
+    if (slotOrder(destination)[0] !== "tty") return false;
+    const { tree } = reducePopped(destination, readPopped(server, windowId));
+    return hasSwitchReceiptSource(tree, target, liveWindowIds);
+  }, [gui, liveWindowIds, server, windowsById]);
+  // Read the latest order and destination layout from stable navigation callbacks.
   const switchTransitionRef = useRef<{
     order: string[];
-    ungatedIds: Set<string>;
+    estimateTtySwitch: (windowId: string) => boolean;
     currentWindowId: string;
-  }>({ order: [], ungatedIds: new Set(), currentWindowId: "" });
+  }>({ order: [], estimateTtySwitch: () => false, currentWindowId: "" });
 
   useEffect(() => {
     setCurrentSession(currentSession);
@@ -2636,9 +2670,8 @@ function AppShell() {
   activeWindowRef.current = activeWindow;
   const windowParamRef = useRef(windowParam);
   windowParamRef.current = windowParam;
-  // The quake tab `?tab=` param, read on click by `navigateToWindow`'s
-  // same-window early return without a stale closure (that path decides
-  // whether the no-op tmux switch must still navigate back to the terminal).
+  // A same-window selection can reset the operator segment independently
+  // of the tmux selection.
   const searchTabRef = useRef(search.tab);
   searchTabRef.current = search.tab;
   const serverRef = useRef(server);
@@ -2649,14 +2682,22 @@ function AppShell() {
   // ending the overlay re-runs the URL writeback in the same commit.
   const [switchOverlay, setSwitchOverlay] = useState<SwitchOverlay | null>(null);
   const overlayRef = useRef<SwitchOverlay | null>(null);
+  // A click reserves the sequence before Chromium runs its transition callback.
   const overlaySeqRef = useRef(0);
-  const switchStartedAtRef = useRef(0);
+  const switchPaintRef = useRef<SwitchPaint | null>(null);
+  const renderedEligibilityRef = useRef<{ server: string; windowId: string; eligible: boolean } | null>(null);
+
+  const switchMask = useSyncExternalStore(subscribeMaskState, getMaskState);
+  const paint = switchPaintRef.current;
+  const showSwitchMask =
+    switchMask !== "idle" && paint?.server === server && paint.windowId === windowParam;
+  const waitingSwitch = showSwitchMask && switchMask === "waiting" ? paint : null;
+  const switchBackButtonRef = useRef<HTMLButtonElement>(null);
   // Cleared only when the overlay ends or is superseded/torn down — never on
   // POST success (`selectWindow` has no client timeout).
   const deadlineTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Paint-only backstop for a confirm that lands before any byte is counted: the
-  // input-blocking mask must not outlive the deadline.
-  const paintRescueTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Paint can keep waiting after the URL overlay has confirmed the tab.
+  const switchWaitingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // The raw snapshot array's identity is the "a new snapshot arrived" token; it
   // changes only when a sessions snapshot is received for this server.
   const snapshotTokenRef = useRef<unknown>(rawSessions);
@@ -2667,44 +2708,73 @@ function AppShell() {
     setSwitchOverlay(next);
   }, []);
 
+  const clearSwitchWaitingTimer = useCallback(() => {
+    if (switchWaitingTimerRef.current !== null) {
+      clearTimeout(switchWaitingTimerRef.current);
+      switchWaitingTimerRef.current = null;
+    }
+  }, []);
+
   const clearSwitchTimers = useCallback(() => {
     if (deadlineTimerRef.current !== null) {
       clearTimeout(deadlineTimerRef.current);
       deadlineTimerRef.current = null;
     }
-    if (paintRescueTimerRef.current !== null) {
-      clearTimeout(paintRescueTimerRef.current);
-      paintRescueTimerRef.current = null;
+    clearSwitchWaitingTimer();
+  }, [clearSwitchWaitingTimer]);
+
+  const reportSwitchEligibility = useCallback((server: string, windowId: string, eligible: boolean) => {
+    const report = { server, windowId, eligible };
+    renderedEligibilityRef.current = report;
+    const paint = switchPaintRef.current;
+    if (paint?.server === server && paint.windowId === windowId) {
+      paint.feedback?.setRenderedEligibility(report);
     }
+    return () => {
+      if (renderedEligibilityRef.current !== report) return;
+      renderedEligibilityRef.current = null;
+      switchPaintRef.current?.feedback?.withdrawRenderedEligibility(report);
+    };
   }, []);
 
-  // Paint feedback stays byte-driven and never decides the URL. A confirm with
-  // no counted byte leaves the gate's timeout / grace mask to the first write,
-  // with a rescue at the overlay deadline so the mask cannot stay up.
   const settleSwitchPaint = useCallback((ended: OverlayEndReason, windowId: string) => {
-    if (ended === "confirm") {
-      confirmSwitchArrived();
-      if (hasCountedIncomingBytes()) return;
-      const remaining = Math.max(
-        0,
-        CONFIRMATION_WINDOW_MS - (Date.now() - switchStartedAtRef.current),
-      );
-      paintRescueTimerRef.current = setTimeout(() => {
-        paintRescueTimerRef.current = null;
-        forceSwitchArrived();
-      }, remaining);
+    const paint = switchPaintRef.current;
+    const confirmed =
+      ended === "confirm" ||
+      (ended === "deadline" && activeWindowRef.current?.windowId === windowId);
+    if (!confirmed) {
+      switchPaintRef.current = null;
+      abandonSwitchFeedback();
       return;
     }
-    if (ended === "deadline" && activeWindowRef.current?.windowId === windowId) {
-      forceSwitchArrived();
-    } else {
-      abandonSwitchFeedback();
+    const feedback = paint?.feedback;
+    paint?.openForReceipt?.();
+    if (!paint || !feedback?.finishOverlay()) return;
+    const remaining = Math.max(0, CONFIRMATION_WINDOW_MS - (Date.now() - paint.startedAt));
+    if (remaining === 0) {
+      feedback.markWaiting();
+      return;
     }
+    switchWaitingTimerRef.current = setTimeout(() => {
+      switchWaitingTimerRef.current = null;
+      feedback.markWaiting();
+    }, remaining);
   }, []);
+
+  useEffect(() => {
+    if (!waitingSwitch || getMaskState() !== "waiting") return;
+    relayMux.probeLiveness();
+    const timer = setInterval(() => {
+      if (switchPaintRef.current === waitingSwitch && getMaskState() === "waiting") {
+        relayMux.probeLiveness(SWITCH_PROBE_INTERVAL_MS);
+      }
+    }, SWITCH_PROBE_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [waitingSwitch]);
 
   const applyOverlayTransition = useCallback(
     (prev: SwitchOverlay, next: OverlayTransition) => {
-      if (next.overlay === prev) return;
+      if (prev.seq !== overlaySeqRef.current || next.overlay === prev) return;
       commitOverlay(next.overlay);
       if (next.ended === null) return;
       if (deadlineTimerRef.current !== null) {
@@ -2728,46 +2798,55 @@ function AppShell() {
     [commitOverlay, settleSwitchPaint, navigate, addToast],
   );
 
-  // Start a UI-initiated switch overlay for `{server, windowId}` (`@N` ids are
-  // only unique per server) and route the `selectWindow` POST settlement into
-  // it. A fresh switch owns ALL feedback: the bare mask teardown (not
-  // `abandonSwitchFeedback`) so the animated path's own just-opened gate is
-  // never settled — that would skip the earned slide. `graceMask` arms the
-  // ~300ms grace mask on the instant-switch path only; the animated path's gate
-  // timeout arms the mask instead.
+  // The overlay holds the route while tmux selects the tab. The animated path
+  // supplies its existing receipt opener, and the grace path creates one here.
   const beginSwitch = useCallback(
     (
       target: { server: string; windowId: string },
-      opts: { posted: Promise<SelectWindowResult>; graceMask?: boolean },
+      opts: {
+        posted: Promise<SelectWindowResult>;
+        previousWindowId: string | undefined;
+        startedAt?: number;
+        seq?: number;
+        graceMask?: boolean;
+        estimatedEligibility?: boolean;
+        gate?: ReturnType<typeof beginWindowSwitchGate>;
+      },
     ) => {
       clearSwitchTimers();
-      tearDownMask();
-      const seq = ++overlaySeqRef.current;
+      const seq = opts.seq ?? ++overlaySeqRef.current;
+      const grace = opts.graceMask ? armGraceMask(undefined, opts.estimatedEligibility ?? false) : undefined;
+      const feedback = opts.gate ?? grace;
+      if (!feedback) abandonSwitchFeedback();
+      const paint: SwitchPaint = {
+        ...target,
+        previousWindowId: opts.previousWindowId,
+        startedAt: opts.startedAt ?? Date.now(),
+        openForReceipt: opts.gate?.openForNotify ?? grace?.openForLift,
+        feedback,
+      };
+      switchPaintRef.current = paint;
+      // History may commit the destination before the alignment effect requests
+      // the select. Apply its latest render report when the switch starts.
+      const rendered = renderedEligibilityRef.current;
+      if (rendered?.server === target.server && rendered.windowId === target.windowId) {
+        feedback?.setRenderedEligibility(rendered);
+      }
       commitOverlay(startOverlay(target.server, target.windowId, seq));
-      switchStartedAtRef.current = Date.now();
       deadlineTimerRef.current = setTimeout(() => {
         deadlineTimerRef.current = null;
         const cur = overlayRef.current;
         if (cur) applyOverlayTransition(cur, onDeadline(cur, seq));
       }, CONFIRMATION_WINDOW_MS);
-      const grace = opts.graceMask ? armGraceMask() : null;
       const settle = (outcome: SwitchPostOutcome) => {
         const cur = overlayRef.current;
-        if (cur) {
-          applyOverlayTransition(
-            cur,
-            onPostSettled(cur, seq, outcome, snapshotTokenRef.current),
-          );
-        }
+        if (seq !== overlaySeqRef.current || !cur || cur.seq !== seq) return;
+        const next = onPostSettled(cur, seq, outcome, snapshotTokenRef.current);
+        if (next.overlay?.post === "ok") paint.openForReceipt?.();
+        applyOverlayTransition(cur, next);
       };
       opts.posted.then(
-        (resp) => {
-          // Only lift the grace mask once the POST resolved: a busy OUTGOING
-          // window's bytes ride the same socket and must not un-mask stale
-          // content.
-          grace?.openForLift();
-          settle({ kind: "resolved", resp });
-        },
+        (resp) => settle({ kind: "resolved", resp }),
         () => settle({ kind: "rejected" }),
       );
     },
@@ -2790,29 +2869,57 @@ function AppShell() {
   // change, unmount). `abandonSwitchFeedback` (not a bare mask teardown) also
   // settles a still-pending gate whose timer would otherwise re-mask later.
   const teardownSwitch = useCallback(() => {
+    overlaySeqRef.current++;
     clearSwitchTimers();
     commitOverlay(null);
+    switchPaintRef.current = null;
     abandonSwitchFeedback();
   }, [clearSwitchTimers, commitOverlay]);
 
-  useEffect(() => {
-    if (windowParam) return;
-    teardownSwitch();
-  }, [windowParam, teardownSwitch]);
-
   useEffect(() => teardownSwitch, [teardownSwitch]);
 
-  // Window ids are only unique per server and AppShell persists across
-  // `$server` changes without remounting, so a same-string `@N` on another
-  // server must not inherit the previous server's overlay. DECLARED BEFORE the
-  // alignment effect (effects run in declaration order within a commit) so the
-  // alignment skip sees a cleared overlay and the new server's tmux aligns.
-  const prevServerRef = useRef(server);
+  // AppShell survives route changes. Paint and overlay feedback belong to a
+  // server and window even after the state overlay ends on confirmation.
   useEffect(() => {
-    if (prevServerRef.current === server) return;
-    prevServerRef.current = server;
-    teardownSwitch();
-  }, [server, teardownSwitch]);
+    const paint = switchPaintRef.current;
+    if (!windowParam || (paint && (paint.server !== server || paint.windowId !== windowParam))) {
+      teardownSwitch();
+    }
+  }, [server, windowParam, teardownSwitch]);
+
+  const { history } = useRouter();
+  const navigationKey = useLocation({ select: (location) => location.state.__TSR_key });
+  const historyTraversalKeyRef = useRef<string | undefined>(undefined);
+  useEffect(() => history.subscribe(({ action, location }) => {
+    historyTraversalKeyRef.current = action.type === "PUSH" || action.type === "REPLACE"
+      ? undefined
+      : location.state.__TSR_key;
+  }), [history]);
+
+  const terminalRouteRef = useRef<{
+    server: string;
+    windowId: string | undefined;
+    hasTty: boolean;
+    historyOrigin: { windowId: string; hasTty: boolean } | undefined;
+  } | null>(null);
+  const priorRoute = terminalRouteRef.current;
+  let historyOrigin: NonNullable<typeof priorRoute>["historyOrigin"];
+  if (priorRoute?.server === server) {
+    if (priorRoute.windowId === windowParam) {
+      historyOrigin = priorRoute.historyOrigin;
+    } else if (priorRoute.windowId && navigationKey && historyTraversalKeyRef.current === navigationKey) {
+      historyOrigin = { windowId: priorRoute.windowId, hasTty: priorRoute.hasTty };
+    }
+  }
+  const hasVisibleTty =
+    !!windowParam && !terminalHidden && !allPopped && slotOrder(renderLayout).includes("tty");
+  const alignWithGraceMask = historyOrigin?.hasTty === true;
+  // Each group reports its own active tab. Returning to a different group can
+  // require a fresh attach even when that group's active id already matches.
+  const crossGroupHistory = !!historyOrigin && !!sessionName &&
+    sessionNameByWindowId.get(historyOrigin.windowId) !== sessionName;
+  const clearOnHistoryRide = alignWithGraceMask && priorRoute?.windowId !== windowParam &&
+    !!activeWindow && activeWindow.windowId !== windowParam && !popoutPosture;
 
   // Mount-time alignment: if a deep-linked (or history-navigated) URL points at
   // a window that is not tmux's active window, request the switch once and hold
@@ -2820,6 +2927,7 @@ function AppShell() {
   // `/$server/@N` aligns to `@N` regardless of which session the snapshot
   // reports it under. Re-armed per window route.
   useEffect(() => {
+    terminalRouteRef.current = { server, windowId: windowParam, hasTty: hasVisibleTty, historyOrigin };
     // The popout never aligns tmux to its URL: its window id is fixed at
     // open, and selecting it would yank every other viewer of the server.
     if (popoutPosture) return;
@@ -2835,17 +2943,20 @@ function AppShell() {
     const activeId = activeWindow ? activeWindow.windowId : null;
     if (activeId === null) return;
     hasAlignedToUrlRef.current = true;
-    if (activeId !== windowParam) {
+    if (activeId !== windowParam || crossGroupHistory) {
       // A click already started this exact overlay: every optimistic click
       // navigation re-fires this effect with the snapshot still stale, and a
       // second start would POST a duplicate select and cancel the click's
       // instant-path grace mask.
       if (overlayTargets(overlayRef.current, server, windowParam)) return;
       const posted = selectWindow(server, windowParam);
-      posted.catch(() => {});
-      beginSwitch({ server, windowId: windowParam }, { posted });
+      beginSwitch({ server, windowId: windowParam }, {
+        posted,
+        previousWindowId: historyOrigin?.windowId,
+        graceMask: alignWithGraceMask,
+      });
     }
-  }, [server, windowParam, currentSession, activeWindow, beginSwitch, popoutPosture]);
+  }, [server, windowParam, currentSession, activeWindow, beginSwitch, popoutPosture, historyOrigin, hasVisibleTty, alignWithGraceMask, crossGroupHistory]);
 
   // Navigation callback for sidebar/breadcrumbs. tmux is the source of truth,
   // but a click is explicit user intent: we navigate the URL optimistically
@@ -2887,21 +2998,14 @@ function AppShell() {
         return;
       }
 
-      // Today's instant switch — the byte-identical body wrapped (or not)
-      // below. Returns the `selectWindow` POST so the gated path can wait for
-      // tmux to be told to switch before it starts counting incoming writes.
-      // The returned promise PRESERVES the POST's rejection so a chained
-      // `openForNotify` only fires on success (the gate must not open — and so
-      // let a stale outgoing byte release it — when tmux was never told to
-      // switch). Errors are still ignored: a separate `.catch(() => {})` marks
-      // the promise handled (no unhandled-rejection warning) for the fire-and-
-      // forget side effect, and every downstream consumer of the returned
-      // promise attaches its own rejection handler.
-      // `graceMask` arms the ~300ms grace mask (260715-38kg) — only on the
-      // INSTANT-switch fallback (no VT render-freeze phase, so no gate to time
-      // out). The animated path leaves it false: the gate's `"timeout"` settle
-      // arms the mask there instead (via `settleGate`).
-      const runSwitch = (graceMask: boolean): Promise<unknown> => {
+      // The animated path gets its mask from the gate's timeout. Other tty
+      // switches arm the same mask through the grace timer.
+      const startedAt = Date.now();
+      const previousWindowId = windowParamRef.current;
+      const seq = ++overlaySeqRef.current;
+      const { order, estimateTtySwitch, currentWindowId } = switchTransitionRef.current;
+      const gated = estimateTtySwitch(windowId);
+      const runSwitch = (gate?: ReturnType<typeof beginWindowSwitchGate>) => {
         navigate({
           to: "/$server/$window",
           params: { server, window: windowId },
@@ -2919,17 +3023,17 @@ function AppShell() {
           // lens toggles) — do not add `replace` back here.
         });
         const posted = selectWindow(server, windowId);
-        posted.catch(() => {}); // ignore errors (fire-and-forget)
-        beginSwitch({ server, windowId }, { posted, graceMask });
+        beginSwitch({ server, windowId }, {
+          posted, startedAt, previousWindowId, seq, gate,
+          graceMask: !gate, estimatedEligibility: gated,
+        });
         if (isMobile) setSidebarOpen(false);
-        return posted;
       };
 
       // Window-switch slide transition (260703-l4nf). Gate on: View Transitions
       // support, motion not reduced, an outgoing window in view, and a slide
       // direction resolvable from the flattened sidebar order. Any failure →
       // the instant switch above (progressive enhancement).
-      const { order, ungatedIds, currentWindowId } = switchTransitionRef.current;
       const direction = windowSwitchDirection(order, currentWindowId, windowId);
       // Guard `matchMedia` for non-browser/test envs (jsdom variants, older
       // WebViews) where it may be missing — same pattern as `use-is-mobile.ts`
@@ -2950,81 +3054,30 @@ function AppShell() {
       // `!direction` half is the TypeScript narrowing that lets the assignment
       // below treat `direction` as non-null.
       if (!animate || !direction) {
-        // Instant-switch fallback (no VT support, reduced motion, no outgoing
-        // window, or no direction). Arm the grace mask for a gated (tty) target
-        // — non-tty (web/chat) targets stay mask-less, matching the gated path.
-        const { ungatedIds } = switchTransitionRef.current;
-        const targetUngated = ungatedIds.has(windowId);
-        // A fresh switch owns ALL feedback. A leftover ARMED mask is cleared
-        // by `beginSwitch`'s fresh-switch teardown (via `runSwitch` below);
-        // this call's remaining unique value is settling a still-PENDING prior gate as "superseded" so its later
-        // timeout cannot re-mask the new non-tty view (the bare teardown
-        // deliberately never touches the gate — the animated path reaches it
-        // with its OWN gate current). Without this, an animated switch
-        // superseded within its 300ms budget by this ungated instant path
-        // would re-mask a view whose semantics are "non-tty targets stay
-        // mask-less".
-        if (targetUngated) abandonSwitchFeedback();
-        runSwitch(!targetUngated);
+        runSwitch();
         return;
       }
 
-      // The new-state capture is gated on the incoming window's first inbound
-      // bytes, with a timeout (the polished variant). Terminal targets open the
-      // gate AFTER the selectWindow POST resolves — so a busy outgoing window's
-      // still-streaming bytes (a same-session switch rides the existing socket)
-      // can't release the gate before tmux has run select-window — then await
-      // the first-write signal, which `TerminalClient` fires at message-receipt
-      // time inside `ws.onmessage` (via `notifyFirstWrite`), not at terminal
-      // write time (rAF-scheduled writes don't fire during VT suppression).
-      // Non-tty targets (web iframe, chat) have no such receipt seam, so they
-      // use the ungated capture.
-      //
-      // Trade-off (accepted): during the ~180ms slide the View Transitions API
-      // paints a snapshot pseudo-element that hit-tests to <html>, so a click
-      // that lands on the terminal region mid-transition is lost (the app has a
-      // brief pointer-input dead window). Keyboard input is unaffected — it
-      // targets the focused element, not a hit-tested point — so the
-      // keyboard-first flows (constitution V) never lose input.
-      //
-      // Fire-and-forget: `beginWindowSwitchGate` fires any prior in-flight gate
-      // so a rapid second switch doesn't stall behind the first's timeout (the
-      // VT spec queues the second callback behind the first's returned promise).
-      // NOTE: this call is load-bearing on BOTH paths, including the ungated path
-      // below — it fires a prior PENDING terminal gate (a terminal→non-tty switch
-      // supersedes an in-flight terminal gate), so it must run before we branch
-      // on `targetUngated`.
-      //
-      // A target is ungated (web iframe or code) exactly when its EFFECTIVE
-      // resolved view is not `tty` — precomputed into `ungatedIds` at render time
-      // (below) from each window's stored view + default hint.
-      const targetUngated = ungatedIds.has(windowId);
-      // `gated` (tty target) drives the pending mask: only a gated switch's
-      // `"timeout"` settle arms the LogoSpinner mask (260715-38kg). A web/code
-      // target is ungated and never masks.
-      const gate = beginWindowSwitchGate({ gated: !targetUngated });
+      // Even an ungated switch supersedes a pending tty gate before Chromium
+      // runs its callback. Otherwise the preceding callback could delay it.
+      const gate = beginWindowSwitchGate({ gated });
       // Capture a monotonic token so only the LATEST switch's cleanup may clear
       // the direction attribute (a superseded transition's `finished` still
       // fulfills — see below).
       const directionToken = nextDirectionToken();
       document.documentElement.dataset.windowSwitchDirection = direction;
       const transition = document.startViewTransition(async () => {
-        // Animated path: grace mask stays off — the gate's timeout arms the mask.
-        const posted = runSwitch(false);
-        if (!targetUngated) {
-          // Race-at-entry: arm the ~300ms budget at callback ENTRY. Do NOT await
-          // the POST — CHAIN `openForNotify` off it (fire-and-forget) and await
-          // only the gate wait, whose timeout clock starts here. This hard-caps
-          // the callback (and thus the document-wide render suppression) at the
-          // timeout regardless of the POST's fate: `selectWindow` has no client
-          // fetch timeout, so awaiting it directly could freeze the document up
-          // to Chromium's ~4s VT deadline and serialize a rapid second switch
-          // behind the stall. Chaining still filters outgoing writes — only
-          // writes after the POST resolves SUCCESSFULLY count (openForNotify
-          // runs post-POST, and `runSwitch`'s promise rejects on POST failure so
-          // the `.then` is skipped and the gate stays closed → it times out
-          // ungated rather than releasing on a stale outgoing byte).
-          void posted.then(() => gate.openForNotify()).catch(() => {});
+        if (
+          seq !== overlaySeqRef.current ||
+          serverRef.current !== server ||
+          windowParamRef.current !== previousWindowId
+        ) {
+          transition.skipTransition();
+          return;
+        }
+        runSwitch(gated ? gate : undefined);
+        if (gated) {
+          // Bound render suppression even if the select POST never returns.
           // The slide is now an EARNED signal (260715-38kg): it plays ONLY when
           // the gate settles `"first-write"` (bytes confirmed within 300ms) —
           // every other settle SKIPS the transition (rework H2/T012). On
@@ -3042,15 +3095,9 @@ function AppShell() {
           }
         }
       });
-      // Clear the direction attribute once the transition settles. `finished`
-      // FULFILLS both on completion AND when the transition is SKIPPED (a rapid
-      // second switch supersedes this one — the path we now enable); it does not
-      // reject on skip. So without a guard a superseded transition's cleanup
-      // would delete the attribute its SUCCESSOR already set, dropping the
-      // successor slide's direction CSS. Latest-wins guard: clear only when this
-      // switch is still the latest to have set the attribute — mirroring the
-      // gate's still-points-at-itself pattern. The trailing `.catch` swallows
-      // any rejection (defensive) to avoid an unhandled-rejection warning.
+      // A deliberate skip rejects ready. Keep cleanup tied to finished so a
+      // skipped or superseded transition cannot clear its successor's direction.
+      void transition.ready.catch(() => {});
       transition.finished
         .finally(() => {
           if (isLatestDirectionToken(directionToken)) {
@@ -3060,6 +3107,29 @@ function AppShell() {
         .catch(() => {});
     },
     [server, navigate, isMobile, setSidebarOpen, beginSwitch],
+  );
+
+  const stopWaitingForSwitch = useCallback(() => {
+    const paint = switchPaintRef.current;
+    if (!paint || paint.server !== server || getMaskState() !== "waiting") return;
+    if (paint.previousWindowId) {
+      navigateToWindow(paint.previousWindowId);
+    } else {
+      teardownSwitch();
+      navigate({ to: "/$server", params: { server }, search: {} });
+    }
+  }, [server, navigateToWindow, navigate, teardownSwitch]);
+  const switchTargetName = waitingSwitch && windowsById.get(waitingSwitch.windowId)?.name;
+  const switchBackLabel = waitingSwitch?.previousWindowId
+    ? `Back to ${windowsById.get(waitingSwitch.previousWindowId)?.name ?? "previous tab"}`
+    : "Back to workspace overview";
+  const switchWaitActions: PaletteAction[] = useMemo(
+    () => waitingSwitch ? [{
+      id: "tab-stop-waiting",
+      label: `Tab: Stop waiting — ${switchBackLabel}`,
+      onSelect: stopWaitingForSwitch,
+    }] : [],
+    [waitingSwitch, switchBackLabel, stopWaitingForSwitch],
   );
 
   // Dialog state management. The two option callbacks are useCallback-stable:
@@ -3129,23 +3199,7 @@ function AppShell() {
   // cheap and keeps the callback deps stable — see `switchTransitionRef` above.
   switchTransitionRef.current = {
     order: flatWindows.map((fw) => fw.window.windowId),
-    // A target is UNGATED (ungated capture, no xterm first-write receipt seam)
-    // exactly when its effective MAIN SLOT (slot A of the layout,
-    // 260812-ab5v) is NOT `tty` — i.e. it renders the IframeWindow (web)
-    // or CodeSurface (code) surface in its main slot, neither of
-    // which has the terminal's first-write seam (260714-t97o-web-view-lens R12).
-    // The classification reads the payload's
-    // shared `@rk_win_layout` via `effectiveLayout` — the same layout the
-    // target route will render, no localStorage involved. Degradation is
-    // baked in, so a window whose layout resolves tty-led (unset option,
-    // unavailable slot A) STAYS on the gated terminal path — getting this
-    // wrong reintroduces the blank-pane/stuck-transition class of bugs
-    // (ui-patterns.md § Window-Switch Slide Transition).
-    ungatedIds: new Set(
-      flatWindows
-        .filter((fw) => slotOrder(effectiveLayout(fw.window, gui))[0] !== "tty")
-        .map((fw) => fw.window.windowId),
-    ),
+    estimateTtySwitch,
     currentWindowId: windowParam ?? "",
   };
 
@@ -5027,18 +5081,27 @@ function AppShell() {
   // route and the destination's mount-time alignment handles tmux there.
   const navigateToWaitingTarget = useCallback(
     (targetServer: string, targetWindowId: string) => {
-      if (targetServer === server) {
-        // Same-server: tmux-align + start the switch overlay. No grace mask —
-        // the target may remount on layout change.
+      const previousWindowId = windowParamRef.current;
+      const redundant = targetServer === server &&
+        isRedundantSwitch(targetWindowId, previousWindowId, activeWindowRef.current?.windowId);
+      if (targetServer === server && !redundant) {
+        // Align before navigation so the route does not start a second select.
         const posted = selectWindow(server, targetWindowId);
-        posted.catch(() => {});
-        beginSwitch({ server, windowId: targetWindowId }, { posted });
+        beginSwitch({ server, windowId: targetWindowId }, {
+          posted,
+          previousWindowId,
+          graceMask: true,
+        });
       }
-      navigate({
-        to: "/$server/$window",
-        params: { server: targetServer, window: targetWindowId },
-        search: {},
-      });
+      // An active operator tab can still be showing Tasks, Activity or Cron.
+      if (!redundant || searchTabRef.current) {
+        navigate({
+          to: "/$server/$window",
+          params: { server: targetServer, window: targetWindowId },
+          search: {},
+          replace: redundant,
+        });
+      }
       if (isMobile) setSidebarOpen(false);
     },
     [server, navigate, isMobile, setSidebarOpen, beginSwitch],
@@ -5315,11 +5378,11 @@ function AppShell() {
           // formatted per platform and reflecting overrides; disabled bindings
           // (user-disabled or browser-reserved) render no hint.
           withShortcutHints(
-            [...sessionActions, ...agentPresetActions, ...sessionsScopeActions, ...windowActions, ...reopenActions, ...windowCycleActions, ...sessionJumpActions, ...boardActions, ...selectionActions, ...viewActions, ...guiActions, ...openActions, ...themeActions, ...configActions, ...statusRefreshActions, ...serverActions, ...shellServerActions, ...webEngineActions, ...webInspectActions, ...pushActions, ...windowSwitchActions, ...agentActions, ...agentSpawnActions, ...operatorComposeActions, ...cronActions, ...buildDataTableActions(mountedDataTables), ...macroPaletteActions],
+            [...sessionActions, ...agentPresetActions, ...sessionsScopeActions, ...windowActions, ...reopenActions, ...windowCycleActions, ...sessionJumpActions, ...boardActions, ...selectionActions, ...viewActions, ...guiActions, ...openActions, ...themeActions, ...configActions, ...statusRefreshActions, ...serverActions, ...shellServerActions, ...webEngineActions, ...webInspectActions, ...pushActions, ...windowSwitchActions, ...switchWaitActions, ...agentActions, ...agentSpawnActions, ...operatorComposeActions, ...cronActions, ...buildDataTableActions(mountedDataTables), ...macroPaletteActions],
             bindingByAction,
             bindingHost.platform,
           ),
-    [popoutPosture, sessionActions, agentPresetActions, sessionsScopeActions, windowActions, reopenActions, windowCycleActions, sessionJumpActions, boardActions, selectionActions, viewActions, guiActions, openActions, themeActions, configActions, statusRefreshActions, serverActions, shellServerActions, webEngineActions, webInspectActions, pushActions, windowSwitchActions, agentActions, agentSpawnActions, operatorComposeActions, cronActions, mountedDataTables, macroPaletteActions, bindingByAction, bindingHost],
+    [popoutPosture, sessionActions, agentPresetActions, sessionsScopeActions, windowActions, reopenActions, windowCycleActions, sessionJumpActions, boardActions, selectionActions, viewActions, guiActions, openActions, themeActions, configActions, statusRefreshActions, serverActions, shellServerActions, webEngineActions, webInspectActions, pushActions, windowSwitchActions, switchWaitActions, agentActions, agentSpawnActions, operatorComposeActions, cronActions, mountedDataTables, macroPaletteActions, bindingByAction, bindingHost],
   );
   // Publish this route's (already shortcut-decorated) list into the
   // palette-actions slot — the single layout-mounted CommandPalette renders
@@ -5833,19 +5896,17 @@ function AppShell() {
   );
   useRegisterTopBarSlot(topBarSlot);
 
-  // Pending-switch mask (260715-38kg): subscribe to the pure mask-signal state
-  // machine in `window-transition.ts`. `"masked"` renders a full LogoSpinner
-  // waiting mask over the terminal surface (armed at gate timeout / grace-timer
-  // threshold, lifted on the incoming window's late first write). The module
-  // owns arm/lift/teardown — this component only renders the current state.
-  // Called BEFORE the early-return guards below to keep hook order stable.
-  const showSwitchMask = useSyncExternalStore(subscribeMaskState, getMaskState) === "masked";
-
   // Three-way route guard. Distinguishes a just-created server (brief waiting
   // state) from a genuinely-unknown one (not found), keyed on `serversLoaded`
   // (NOT `servers.length > 0`, which fired not-found prematurely when the user
   // already had servers and the post-create refresh hadn't landed yet).
   const serverView = resolveServerView(server, servers, pendingServer, serversLoaded);
+  // The guard below replaces the whole surface without changing the route, so
+  // the route-keyed teardown never sees the workspace go. A switch must not
+  // outlive its workspace and return with it.
+  useEffect(() => {
+    if (serverView !== "view") teardownSwitch();
+  }, [serverView, teardownSwitch]);
   if (serverView === "waiting") {
     return <ServerWaiting serverName={server} />;
   }
@@ -6009,33 +6070,55 @@ function AppShell() {
           // `pointer-events` below. Global chords survive the swallow (rework F2
           // — constitution V: Cmd+K is the primary discovery mechanism): Escape,
           // meta chords, the Ctrl-bound global chords, and every registry chord
-          // the terminal refuses pass through per `isMaskExemptKey`; terminal-bound input (plain typing, Ctrl+C) stays
-          // dropped.
+          // the terminal refuses pass through per `isMaskExemptKey`. During a
+          // wait, Esc returns to the origin and Tab reaches the Back button.
           onKeyDownCapture={
             showSwitchMask
               ? (e) => {
+                  const target = e.target;
+                  const inXterm = target instanceof Element && !!target.closest(".xterm");
+                  const inEditor = target instanceof Element && !inXterm &&
+                    !!target.closest("input, textarea, select, [contenteditable], [role=dialog], [role=alertdialog]");
+                  if (waitingSwitch && !inEditor && !dialogOpen && e.key === "Escape") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    stopWaitingForSwitch();
+                    return;
+                  }
+                  if (target === switchBackButtonRef.current) return;
                   if (isMaskExemptKey(e, keybindings.bindings, bindingHost.platform)) return;
                   e.preventDefault();
                   e.stopPropagation();
+                  if (waitingSwitch && e.key === "Tab") switchBackButtonRef.current?.focus();
                 }
               : undefined
           }
         >
-          {/* Pending-switch spinner mask (260715-38kg). A FULL waiting mask over
-              the terminal surface — never a dimmed overlay — fully hiding the
-              stale bytes while a switch is in transit ("don't type"). Armed at
-              the 300ms gate-timeout / grace-timer threshold (NEVER at click
-              time), lifted as a cut/fast-fade on the incoming window's late
-              first write. `pointer-events: auto` (via the class) swallows clicks
-              on the old window. */}
           {showSwitchMask && (
-            <div
-              className="rk-window-switch-mask"
-              role="status"
-              aria-live="polite"
-              aria-label="Switching tab"
-            >
-              <LogoSpinner size={48} />
+            <div className="rk-window-switch-mask">
+              <div className="rk-window-switch-status" role="status" aria-live="polite"
+                aria-label={waitingSwitch ? undefined : "Switching tab"}>
+                <LogoSpinner size={48} />
+                {waitingSwitch && (
+                  <div className="rk-window-switch-message">
+                    {switchTargetName ? `${switchTargetName} — waiting on network` : "Waiting on network"}
+                    <SwitchWaitTime key={waitingSwitch.startedAt} startedAt={waitingSwitch.startedAt} />
+                  </div>
+                )}
+              </div>
+              {waitingSwitch && (
+                <div className="flex min-w-0 max-w-full items-center gap-2">
+                  <button
+                    ref={switchBackButtonRef}
+                    type="button"
+                    className={controlClass({ variant: "wide", className: "min-w-0 truncate focus-visible:ring-2" })}
+                    onClick={stopWaitingForSwitch}
+                  >
+                    {switchBackLabel}
+                  </button>
+                  <kbd className="text-xs text-text-muted coarse:hidden" aria-hidden="true">esc</kbd>
+                </div>
+              )}
             </div>
           )}
           {/* The operator page's segmented header —
@@ -6094,12 +6177,12 @@ function AppShell() {
               server={server}
               windowId={windowParam}
               sessionName={sessionName ?? ""}
-              // A UI-initiated switch starts its overlay in the same tick as
-              // the navigate, before this render: only then may the tty tile
-              // arm its deferred buffer clear. A tmux/SSE-driven URL writeback
-              // carries no overlay — the attached client already redrew, so the
-              // clear must stay off.
-              clearOnWindowChange={overlayTargets(switchOverlay, server, windowParam)}
+              onSwitchEligibility={reportSwitchEligibility}
+              switchSurfaceHidden={terminalHidden || allPopped || popoutPosture}
+              // The history route commits before alignment starts its overlay.
+              // Arm the same-session clear on that commit so the first redraw
+              // replaces the previous tab's buffer.
+              clearOnWindowChange={clearOnHistoryRide || overlayTargets(switchOverlay, server, windowParam)}
               // The payload's window record: the code tile reads the shared
               // code root (`codeRootFor`), the web tile the active web tab.
               window={effectiveWindow}

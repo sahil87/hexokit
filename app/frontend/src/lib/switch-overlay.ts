@@ -19,7 +19,7 @@
  * windowId}`. Pure and framework-free: AppShell owns the state and timers.
  */
 
-/** Hard cap on how long a switch overlay (and its paint mask) may live. */
+/** Hard cap on how long the switch overlay holds the URL. */
 export const CONFIRMATION_WINDOW_MS = 5000;
 
 export interface SwitchOverlay {

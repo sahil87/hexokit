@@ -7,8 +7,6 @@ import {
   beginWindowSwitchGate,
   notifyFirstWrite,
   tearDownMask,
-  confirmSwitchArrived,
-  forceSwitchArrived,
   hasCountedIncomingBytes,
   abandonSwitchFeedback,
   armGraceMask,
@@ -101,11 +99,7 @@ describe("first-write gate (beginWindowSwitchGate / notifyFirstWrite)", () => {
   // shorthand for "an incoming-byte notify".
   afterEach(() => {
     vi.useRealTimers();
-    // Settle any lingering gate (so a leaked resolver can't dangle across
-    // tests) and reset the shared mask signal in one authoritative call. The
-    // UNCONDITIONAL form — confirmSwitchArrived is byte-gated and would not
-    // clean up a byte-less switch.
-    forceSwitchArrived();
+    abandonSwitchFeedback();
   });
 
   it("resolves 'first-write' when a notify arrives after openForNotify, before the timeout", async () => {
@@ -270,9 +264,7 @@ describe("first-write gate (beginWindowSwitchGate / notifyFirstWrite)", () => {
 describe("pending-switch mask signal (260715-38kg)", () => {
   afterEach(() => {
     vi.useRealTimers();
-    // Settle any lingering gate + reset the shared mask state between tests
-    // (unconditional — the byte-gated confirmSwitchArrived cannot do this).
-    forceSwitchArrived();
+    abandonSwitchFeedback();
   });
 
   it("starts idle", () => {
@@ -447,92 +439,50 @@ describe("pending-switch mask signal (260715-38kg)", () => {
     expect(getMaskState()).toBe("idle");
   });
 
-  it("confirmSwitchArrived before any counted byte is a no-op: the gate times out, the mask arms, a later byte lifts it", async () => {
-    // Byte-gated SSE confirmation: SSE reports the target active as soon as
-    // `select-window` lands — before any byte of the new window exists — so the
-    // confirmation must NOT settle the gate or lift the mask. The gate's 300ms
-    // timeout arms the mask and the late first write lifts it.
+  it("confirmation accepts a late receipt without settling a pending gate on its own", async () => {
     vi.useFakeTimers();
-    const gate = beginWindowSwitchGate({ gated: true });
+    const gate = beginWindowSwitchGate();
+    const wait = gate.waitForFirstWrite();
     gate.openForNotify();
-    const wait = gate.waitForFirstWrite(300);
-    // SSE confirms BEFORE the timeout and before any byte: no-op.
-    vi.advanceTimersByTime(150);
-    confirmSwitchArrived();
-    let settled: string | undefined;
-    void wait.then((r) => {
-      settled = r;
-    });
-    await Promise.resolve();
-    expect(settled).toBeUndefined();
-    // The gate rides out its timeout and the mask arms.
-    vi.advanceTimersByTime(150);
+    vi.advanceTimersByTime(300);
     await expect(wait).resolves.toBe("timeout");
-    expect(getMaskState()).toBe("masked");
-    // The incoming window's late first write lifts the mask (the designed cut).
+    expect(gate.finishOverlay()).toBe(true);
+    gate.markWaiting();
+    vi.advanceTimersByTime(10_000);
+    expect(getMaskState()).toBe("waiting");
+
     notifyFirstWrite();
     expect(getMaskState()).toBe("idle");
     expect(hasCountedIncomingBytes()).toBe(true);
-  });
-
-  it("confirmSwitchArrived after a counted byte settles/tears down (gate already first-write, no mask)", async () => {
-    // The counted byte IS the settle: once a byte counted, the gate resolved
-    // "first-write" and no mask can be armed — the confirmation only tears down
-    // any leftover mask/grace state.
-    vi.useFakeTimers();
-    const gate = beginWindowSwitchGate({ gated: true });
-    gate.openForNotify();
-    const wait = gate.waitForFirstWrite(300);
-    notifyFirstWrite();
-    await expect(wait).resolves.toBe("first-write");
-    expect(hasCountedIncomingBytes()).toBe(true);
-    confirmSwitchArrived();
-    vi.advanceTimersByTime(300);
+    gate.markWaiting();
     expect(getMaskState()).toBe("idle");
   });
 
-  it("confirmSwitchArrived does NOT lift an armed mask while no byte has been counted", async () => {
-    vi.useFakeTimers();
-    const gate = beginWindowSwitchGate({ gated: true });
-    gate.openForNotify();
-    const wait = gate.waitForFirstWrite(300);
-    vi.advanceTimersByTime(300);
-    await wait; // times out → masked
-    expect(getMaskState()).toBe("masked");
-    // SSE confirms with the mask up but no byte counted: the mask stays.
-    confirmSwitchArrived();
-    expect(getMaskState()).toBe("masked");
-    // The byte-driven lift still works.
+  it("confirmation counts the receipt that arrived before the acknowledgement", async () => {
+    const gate = beginWindowSwitchGate();
+    const wait = gate.waitForFirstWrite();
     notifyFirstWrite();
-    expect(getMaskState()).toBe("idle");
-  });
-
-  it("forceSwitchArrived settles a still-pending gate as first-write regardless of bytes (the 5s rescue)", async () => {
-    // The confirmation-timer rescue is unconditional: after the confirmation
-    // window elapses with the target active, a mask with no lift path must
-    // never stay up.
-    vi.useFakeTimers();
-    const gate = beginWindowSwitchGate({ gated: true });
-    gate.openForNotify();
-    const wait = gate.waitForFirstWrite(300);
-    vi.advanceTimersByTime(150);
     expect(hasCountedIncomingBytes()).toBe(false);
-    forceSwitchArrived();
+    gate.openForNotify();
     await expect(wait).resolves.toBe("first-write");
-    vi.advanceTimersByTime(300);
-    expect(getMaskState()).toBe("idle");
+    expect(hasCountedIncomingBytes()).toBe(true);
   });
 
-  it("forceSwitchArrived tears down an armed mask with no counted byte", async () => {
+  it.each(["abandon", "grace mask", "animated gate"])("clears waiting on %s", (exit) => {
     vi.useFakeTimers();
-    const gate = beginWindowSwitchGate({ gated: true });
-    gate.openForNotify();
-    const wait = gate.waitForFirstWrite(300);
+    const grace = armGraceMask();
+    expect(grace.finishOverlay()).toBe(true);
     vi.advanceTimersByTime(300);
-    await wait;
-    expect(getMaskState()).toBe("masked");
-    forceSwitchArrived();
+    grace.markWaiting();
+    expect(getMaskState()).toBe("waiting");
+
+    if (exit === "abandon") abandonSwitchFeedback();
+    else if (exit === "grace mask") armGraceMask();
+    else beginWindowSwitchGate();
+    grace.openForLift();
+    notifyFirstWrite();
     expect(getMaskState()).toBe("idle");
+    expect(hasCountedIncomingBytes()).toBe(false);
   });
 
   it("notifies subscribers only on an actual change, and stops after unsubscribe", async () => {
@@ -562,10 +512,177 @@ describe("pending-switch mask signal (260715-38kg)", () => {
   });
 });
 
+describe("rendered switch mask eligibility", () => {
+  const ttyReport = { eligible: true };
+  const webReport = { eligible: false };
+
+  afterEach(() => {
+    abandonSwitchFeedback();
+    vi.useRealTimers();
+  });
+
+  it("uses the latest published value before and after the threshold", async () => {
+    vi.useFakeTimers();
+    const gate = beginWindowSwitchGate({ gated: true });
+    const wait = gate.waitForFirstWrite();
+    gate.setRenderedEligibility(webReport);
+    vi.advanceTimersByTime(300);
+    await expect(wait).resolves.toBe("timeout");
+    expect(getMaskState()).toBe("idle");
+
+    gate.setRenderedEligibility(ttyReport);
+    expect(getMaskState()).toBe("masked");
+    gate.setRenderedEligibility(webReport);
+    expect(getMaskState()).toBe("idle");
+    gate.setRenderedEligibility(ttyReport);
+    expect(getMaskState()).toBe("masked");
+  });
+
+  it("can start masking a rendered tty after an ungated estimate and clears on its receipt", () => {
+    vi.useFakeTimers();
+    const grace = armGraceMask(300, false);
+    vi.advanceTimersByTime(300);
+    expect(getMaskState()).toBe("idle");
+
+    grace.setRenderedEligibility(ttyReport);
+    expect(getMaskState()).toBe("masked");
+    grace.openForLift();
+    notifyFirstWrite();
+    grace.setRenderedEligibility(ttyReport);
+    expect(grace.finishOverlay()).toBe(false);
+    expect(getMaskState()).toBe("idle");
+  });
+
+  it("retires a confirmed switch whose destination reports ineligible", () => {
+    vi.useFakeTimers();
+    const grace = armGraceMask();
+    grace.setRenderedEligibility(webReport);
+    expect(grace.finishOverlay()).toBe(false);
+    grace.setRenderedEligibility(ttyReport);
+    vi.advanceTimersByTime(300);
+    grace.markWaiting();
+    expect(getMaskState()).toBe("idle");
+  });
+
+  it("drops a waiting mask and ignores later reports for it", () => {
+    vi.useFakeTimers();
+    const grace = armGraceMask();
+    grace.setRenderedEligibility(ttyReport);
+    expect(grace.finishOverlay()).toBe(true);
+    vi.advanceTimersByTime(300);
+    grace.markWaiting();
+    expect(getMaskState()).toBe("waiting");
+
+    grace.setRenderedEligibility(webReport);
+    expect(getMaskState()).toBe("idle");
+    grace.setRenderedEligibility(ttyReport);
+    expect(getMaskState()).toBe("idle");
+
+    const next = armGraceMask();
+    next.setRenderedEligibility(ttyReport);
+    expect(next.finishOverlay()).toBe(true);
+    grace.setRenderedEligibility(webReport);
+    grace.markWaiting();
+    vi.advanceTimersByTime(300);
+    expect(getMaskState()).toBe("masked");
+  });
+
+  it.each(["before the threshold", "while masked", "while waiting"])(
+    "hides the mask for a withdrawn report %s and restores it when a renderer publishes again",
+    (phase) => {
+      vi.useFakeTimers();
+      const grace = armGraceMask();
+      grace.setRenderedEligibility(ttyReport);
+      if (phase !== "before the threshold") {
+        vi.advanceTimersByTime(300);
+        expect(getMaskState()).toBe("masked");
+      }
+      if (phase === "while waiting") {
+        expect(grace.finishOverlay()).toBe(true);
+        grace.markWaiting();
+        expect(getMaskState()).toBe("waiting");
+      }
+
+      grace.withdrawRenderedEligibility(ttyReport);
+      expect(getMaskState()).toBe("idle");
+      // No renderer is on screen: the click-time estimate must not stand in.
+      vi.advanceTimersByTime(300);
+      expect(getMaskState()).toBe("idle");
+
+      grace.setRenderedEligibility({ eligible: true });
+      expect(getMaskState()).toBe(phase === "while waiting" ? "waiting" : "masked");
+    },
+  );
+
+  it("keeps a switch pending across a first-mount effect replay", () => {
+    vi.useFakeTimers();
+    const grace = armGraceMask();
+    // React Strict Mode: publish, cleanup, publish again in one commit.
+    grace.setRenderedEligibility(ttyReport);
+    grace.withdrawRenderedEligibility(ttyReport);
+    grace.setRenderedEligibility({ eligible: true });
+
+    vi.advanceTimersByTime(300);
+    expect(getMaskState()).toBe("masked");
+    expect(grace.finishOverlay()).toBe(true);
+    grace.markWaiting();
+    expect(getMaskState()).toBe("waiting");
+  });
+
+  it("does not settle a confirmed switch while its report is withdrawn", () => {
+    vi.useFakeTimers();
+    const grace = armGraceMask();
+    grace.setRenderedEligibility(ttyReport);
+    vi.advanceTimersByTime(300);
+    grace.withdrawRenderedEligibility(ttyReport);
+
+    expect(grace.finishOverlay()).toBe(true);
+    grace.markWaiting();
+    expect(getMaskState()).toBe("idle");
+    grace.setRenderedEligibility({ eligible: true });
+    expect(getMaskState()).toBe("waiting");
+  });
+
+  it("keeps a withdrawn switch down once it is abandoned", () => {
+    vi.useFakeTimers();
+    const grace = armGraceMask();
+    grace.setRenderedEligibility(ttyReport);
+    expect(grace.finishOverlay()).toBe(true);
+    vi.advanceTimersByTime(300);
+    grace.markWaiting();
+    grace.withdrawRenderedEligibility(ttyReport);
+
+    abandonSwitchFeedback();
+    grace.setRenderedEligibility({ eligible: true });
+    grace.markWaiting();
+    expect(getMaskState()).toBe("idle");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("ignores withdrawals from superseded reports and switches", () => {
+    vi.useFakeTimers();
+    const grace = armGraceMask();
+    const replacement = { eligible: true };
+    grace.setRenderedEligibility(ttyReport);
+    grace.setRenderedEligibility(replacement);
+    expect(grace.finishOverlay()).toBe(true);
+    vi.advanceTimersByTime(300);
+    grace.markWaiting();
+    grace.withdrawRenderedEligibility(ttyReport);
+    expect(getMaskState()).toBe("waiting");
+
+    const next = armGraceMask();
+    next.setRenderedEligibility(replacement);
+    vi.advanceTimersByTime(300);
+    grace.withdrawRenderedEligibility(replacement);
+    expect(getMaskState()).toBe("masked");
+  });
+});
+
 describe("non-VT / reduced-motion grace mask (260715-38kg, R3)", () => {
   afterEach(() => {
     vi.useRealTimers();
-    forceSwitchArrived();
+    abandonSwitchFeedback();
   });
 
   it("arms the mask after the threshold when no countable write arrives", () => {
@@ -688,7 +805,7 @@ describe("in-flight receipt — redraw bytes racing the select POST's resolution
   // exactly the fact the filter was waiting to establish.
   afterEach(() => {
     vi.useRealTimers();
-    forceSwitchArrived();
+    abandonSwitchFeedback();
   });
 
   it("a receipt DURING the POST's flight releases the gate at resolution (no mask ever)", async () => {
@@ -778,7 +895,7 @@ describe("in-flight receipt — redraw bytes racing the select POST's resolution
 describe("incoming-byte counting (hasCountedIncomingBytes)", () => {
   afterEach(() => {
     vi.useRealTimers();
-    forceSwitchArrived();
+    abandonSwitchFeedback();
   });
 
   it("starts false and is cleared when a new switch mints its epoch", async () => {
@@ -937,7 +1054,7 @@ describe("isMaskExemptKey (rework F2 — global chords survive the masked swallo
 describe("abandonSwitchFeedback (rework G2 — rejection/teardown can never be re-masked)", () => {
   afterEach(() => {
     vi.useRealTimers();
-    forceSwitchArrived();
+    abandonSwitchFeedback();
   });
 
   it("settles a still-pending gate as 'superseded' so its timer can never re-mask", async () => {
