@@ -29,3 +29,4 @@
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-05T19:49:36Z"}
 {"action":"start","cli":"kimi","event":"dispatch","kind":"fresh","model":"openrouter/moonshotai/kimi-k3.1-pro","run":"017d0d1d","rung":"pane","stage":"ship","ts":"2026-12-05T19:50:20Z"}
 {"cmd":"git-pr","event":"command","ts":"2026-12-05T19:50:56Z"}
+{"action":"end","cli":"kimi","duration_s":109,"event":"dispatch","kind":"fresh","model":"openrouter/moonshotai/kimi-k3.1-pro","run":"017d0d1d","rung":"pane","stage":"ship","state":"done","ts":"2026-12-05T19:52:09Z"}
