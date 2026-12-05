@@ -68,3 +68,5 @@
 {"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-sol","run":"4d47c5e4","rung":"pane","stage":"hydrate","ts":"2026-12-05T10:29:00Z"}
 {"action":"end","cli":"codex","duration_s":363,"effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-sol","run":"4d47c5e4","rung":"pane","stage":"hydrate","state":"done","ts":"2026-12-05T10:35:03Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-05T10:35:17Z"}
+{"action":"start","cli":"codex","effort":"low","event":"dispatch","kind":"fresh","model":"gpt-5.6-luna","run":"b634d329","rung":"pane","stage":"ship","ts":"2026-12-05T10:36:27Z"}
+{"cmd":"git-pr","event":"command","ts":"2026-12-05T10:37:23Z"}
