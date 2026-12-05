@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-05T17:12:54Z", driver: fab-new, iterations: 1, completed_at: "2026-12-05T18:06:10Z"}
     apply: {started_at: "2026-12-05T20:02:47Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T20:15:43Z"}
     review: {started_at: "2026-12-05T20:15:43Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-05T20:20:31Z"}
-    hydrate: {started_at: "2026-12-05T20:20:31Z", driver: fab-fff, iterations: 1}
+    hydrate: {started_at: "2026-12-05T20:20:31Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T20:24:34Z"}
+    ship: {started_at: "2026-12-05T20:24:34Z", driver: fab-fff, iterations: 1}
 prs: []
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 2448
-    deleted: 316
-    net: 2132
+    added: 2532
+    deleted: 329
+    net: 2203
     excluding:
-        added: 1929
-        deleted: 316
-        net: 1613
+        added: 1995
+        deleted: 329
+        net: 1666
     tests:
-        added: 367
+        added: 385
         deleted: 66
-        net: 301
-    computed_at: "2026-12-05T20:15:43Z"
-    computed_at_stage: apply
+        net: 319
+    computed_at: "2026-12-05T20:24:34Z"
+    computed_at_stage: hydrate
+summary: Zoom row and terminal zoom chords (⌥⌘= − 0), desktop view.change bridge, Settings Zoom group, names-only grouped agent preset chooser, Built-in/Custom presets list
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-05T20:20:31Z
+last_updated: 2026-12-05T20:24:34Z

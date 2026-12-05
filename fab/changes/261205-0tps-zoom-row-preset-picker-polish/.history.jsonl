@@ -15,3 +15,6 @@
 {"action":"end","cli":"claude","duration_s":265,"effort":"high","event":"dispatch","kind":"continuation","model":"opus","run":"98189612","rung":"pane","stage":"review","state":"done","ts":"2026-12-05T20:20:20Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-05T20:20:31Z"}
 {"event":"review","result":"passed","ts":"2026-12-05T20:20:31Z"}
+{"action":"start","cli":"claude","effort":"high","event":"dispatch","kind":"reuse","model":"sonnet","run":"089c0f6d","rung":"pane","stage":"hydrate","ts":"2026-12-05T20:21:00Z"}
+{"action":"end","cli":"claude","duration_s":203,"effort":"high","event":"dispatch","kind":"reuse","model":"sonnet","run":"089c0f6d","rung":"pane","stage":"hydrate","state":"done","ts":"2026-12-05T20:24:23Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-05T20:24:34Z"}

@@ -275,6 +275,6 @@ The chooser MUST offer a header cog button (`aria-label="Manage presets"`), a st
 | 4 | Confident | The "Overall zoom" Kept-elsewhere entry stays only for desktop apps lacking `view.change` | It is no longer editable there; Settings has no other place to show it | S:65 R:90 A:80 D:70 |
 | 5 | Confident | The Zoom group anchor is the group section; the Terminal text row keeps the `terminal-font` anchor | Both places must resolve; the alias must land on the Terminal text row | S:75 R:90 A:80 D:80 |
 | 6 | Confident | Side-card hover delay is a named 400 ms constant; focus shows immediately | Intake states ~400 ms hover / immediate focus | S:80 R:95 A:85 D:80 |
-| 7 | Confident | Repo-source rows in the chooser get a `Repo` group; unknown sources fall under `Custom` | Intake groups by `shipped`/`repo`/`user`; unknown values must still render | S:60 R:90 A:75 D:65 |
+| 7 | Confident | Repo-source rows in the chooser get a `Repo` group; unknown sources fall under `Repo` (read-only), matching `isEditablePresetRow` | Intake groups by `shipped`/`repo`/`user`; unknown values must still render | S:60 R:90 A:75 D:65 |
 
 7 assumptions (1 certain, 6 confident, 0 tentative).
