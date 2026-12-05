@@ -53,6 +53,10 @@ build:
 release bump="patch":
     scripts/release.sh {{bump}}
 
+# Serve the What's new posts, drafts and templates for local review
+whats-new-preview:
+    scripts/whats-new-preview.sh
+
 # Build and run production binary
 prod:
     just build

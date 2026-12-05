@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "generated_at": "2026-12-20T10:00:00Z",
+  "posts": [
+    {
+      "id": "10.1",
+      "title": "Three tools changed & one noticed.",
+      "teaser": "The toolkit's monthly update.",
+      "thumb": false
+    },
+    {
+      "id": "3.26",
+      "title": "Three tools changed & one noticed.",
+      "teaser": "The toolkit's monthly update.",
+      "thumb": true
+    },
+    {
+      "id": "3.26-b",
+      "title": "A follow-up for the toolkit",
+      "teaser": "The toolkit's monthly update.",
+      "thumb": false
+    },
+    {
+      "id": "3.9",
+      "title": "Three tools changed & one noticed.",
+      "teaser": "The toolkit's monthly update.",
+      "thumb": false
+    }
+  ]
+}

@@ -1,3 +1,8 @@
 {"action":"enter","driver":"fab-draft","event":"stage-transition","stage":"intake","ts":"2026-12-05T12:26:42Z"}
 {"args":"Publishing side of the what's-new banners: the docs/whats-new posts folder, shared styles and three templates, post checks and the list generator, the GitHub Pages workflow for releases.hexokit.com, the release reminder and the draft preview (follows 261205-w11i-version-announcement-banners)","cmd":"fab-draft","event":"command","ts":"2026-12-05T12:26:42Z"}
 {"delta":"+4.3","event":"confidence","score":4.3,"trigger":"calc-score","ts":"2026-12-05T12:28:21Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-05T14:30:53Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-sol","run":"fd242518","rung":"pane","stage":"apply","ts":"2026-12-05T14:31:05Z"}
+{"cmd":"fab-continue","event":"command","ts":"2026-12-05T14:31:57Z"}
+{"action":"end","cli":"codex","duration_s":1158,"effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-sol","run":"fd242518","rung":"pane","stage":"apply","state":"done","ts":"2026-12-05T14:50:23Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-05T14:50:53Z"}

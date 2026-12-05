@@ -94,6 +94,15 @@ esac
 new_version="${major}.${minor}.${patch}"
 new_tag="v${new_version}"
 
+if [ "$bump_type" != "patch" ]; then
+  post_id="${major}.${minor}"
+  post_dir="docs/whats-new/$post_id"
+  if [ ! -f "$repo_root/$post_dir/index.html" ] ||
+    ! (cd "$repo_root/app/backend" && go run ./cmd/whats-new --source "$repo_root/docs/whats-new" --check-published "$post_id") >/dev/null 2>&1; then
+    echo "warning: no published what's-new post for $post_id ($post_dir/). Releasing anyway." >&2
+  fi
+fi
+
 echo "Releasing $new_tag ($current → $new_tag)"
 
 # ── Tag and push ─────────────────────────────────────────────────────
