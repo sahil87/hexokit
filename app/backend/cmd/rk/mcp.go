@@ -35,9 +35,7 @@ var mcpCmd = &cobra.Command{
 }
 
 func init() {
-	mcpToolsCmd.Flags().StringVar(&mcpToolsHost, "host", "", "Registered remote name or HTTP(S) URL (defaults to the local daemon)")
 	mcpToolsCmd.Flags().BoolVar(&mcpToolsJSON, "json", false, "Print the full listing as a JSON envelope")
-	mcpCallCmd.Flags().StringVar(&mcpCallHost, "host", "", "Registered remote name or HTTP(S) URL (defaults to the local daemon)")
 	mcpCallCmd.Flags().StringVar(&mcpCallInput, "input", "{}", "Tool arguments as a JSON object, or - to read from stdin (up to 1 MiB)")
 	mcpCmd.AddCommand(mcpToolsCmd, mcpCallCmd)
 }
