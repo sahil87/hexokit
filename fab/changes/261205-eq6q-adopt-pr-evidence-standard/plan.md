@@ -168,8 +168,9 @@ A `scripts/test-demo.sh` (mirroring `scripts/test-release.sh`) driven by a one-l
 - [x] A-002 R2: Every hexokit-specific rule listed in R2 is present with its original MUST/SHALL strength
 - [x] A-003 R3: § PR Evidence requires Before/After transcripts for `rk`/`hexokit` output/exit changes and names how to produce them; no CLI exemption remains
 - [x] A-004 R4: Governance line reads version 3.0.0, Ratified 2026-03-02, Last Amended 2026-12-05
-- [ ] A-005 R5: No `No recording` hit remains outside `fab/changes/`, `node_modules`, `.git` (memory files included after hydrate)
+- [x] A-005 R5: No `No recording` hit remains outside `fab/changes/`, `node_modules`, `.git` (memory files included after hydrate)
   - Review verification. The repo sweep found three legacy labels, all in the two memory files assigned to hydrate.
+  - Hydrate verification. The memory tree and tracked files outside the change folders contain no legacy labels.
 - [x] A-006 R6: operator.md L2 has the CLI-transcript row and a `No evidence:` row; context.md documents the cli lane; code-quality.md mentions CLI transcripts
 - [x] A-007 R7: `just demo <name>` with only `app/backend/tests/demo/<name>.demo` runs the cli lane alone; a committed stable demo exists; justfile recipe is still one line
 - [x] A-008 R8: The rig env matches R8 (verified by `test-demo.sh`'s isolation case)
@@ -185,8 +186,9 @@ A `scripts/test-demo.sh` (mirroring `scripts/test-release.sh`) driven by a one-l
 
 ### Removal Verification
 
-- [ ] A-014 R3: The "internal backend/CLI behavior … exempt" sentence is gone from the constitution, context.md, operator.md and memory
+- [x] A-014 R3: The "internal backend/CLI behavior … exempt" sentence is gone from the constitution, context.md, operator.md and memory
   - Review verification. The three project documents pass. docs/memory/run-kit/architecture/testing.md:104 still exempts CLI-only changes. R5 assigns that edit to hydrate.
+  - Hydrate verification. Testing memory requires Before/After transcripts for CLI output and exit changes, matching the project documents.
 - [x] A-015 R5: No file under `fab/changes/` other than this change's folder is modified
 
 ### Scenario Coverage

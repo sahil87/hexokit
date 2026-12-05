@@ -31,3 +31,7 @@
 {"action":"exit","driver":"fab-fff","duration_s":91,"event":"stage-transition","stage":"review","state":"done","ts":"2026-12-05T20:59:13Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-05T20:59:13Z"}
 {"event":"review","result":"passed","ts":"2026-12-05T20:59:13Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"reuse","model":"gpt-6.2-sol","run":"8c0472c7","rung":"pane","stage":"hydrate","ts":"2026-12-05T20:59:33Z"}
+{"action":"end","cli":"codex","duration_s":230,"effort":"xhigh","event":"dispatch","kind":"reuse","model":"gpt-6.2-sol","run":"8c0472c7","rung":"pane","stage":"hydrate","state":"done","ts":"2026-12-05T21:03:23Z"}
+{"action":"exit","driver":"fab-fff","duration_s":261,"event":"stage-transition","stage":"hydrate","state":"done","ts":"2026-12-05T21:03:34Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-05T21:03:34Z"}
