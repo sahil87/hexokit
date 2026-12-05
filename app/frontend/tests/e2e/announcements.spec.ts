@@ -199,7 +199,11 @@ test("open tabs share the cached post and its completed refresh", async ({ page,
       posts: [{ id: "3.27", title, teaser: "Cached teaser", thumb: false }],
     }));
   }, cachedTitle);
-  const { promise: feedGate, resolve: releaseFeed } = Promise.withResolvers<void>();
+  // A promise released by hand: `Promise.withResolvers` needs Node 22 and CI runs Node 20.
+  let releaseFeed!: () => void;
+  const feedGate = new Promise<void>((resolve) => {
+    releaseFeed = resolve;
+  });
   const first = await mockAnnouncements(page, { feedGate });
   try {
     await page.goto("/");
