@@ -338,3 +338,31 @@ func TestTickOrphanGCDeadServerUntouched(t *testing.T) {
 		t.Error("a log file was written for a dead server")
 	}
 }
+
+// TestTickOrphanGCDeferredWhileLogUnreadable: the orphan streak derives from
+// the log, so with the log unreadable the tick expires nothing — an entry
+// created long ago whose history would show a recent re-arm must not be
+// deleted on the created_by.at fallback.
+func TestTickOrphanGCDeferredWhileLogUnreadable(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("file modes do not restrict root")
+	}
+	dir := t.TempDir()
+	now := backoffBase
+	old := now.Add(-OrphanTTL - time.Hour).Unix()
+	fk := gcRig(t, dir, gcEntryYAML("kind: pane, pane: \"%9\"", "", old))
+	logPath := filepath.Join(dir, "live1.log")
+	seedLog(t, logPath, 1, "a3f9", "", "rescheduled", now.Add(-5*time.Minute).Unix())
+	if err := os.Chmod(logPath, 0o200); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(logPath, 0o600) })
+
+	res := tickOnce(t, dir, now, fk, &fakeDeliverer{})
+	if !hasDiag(res.Diags, DiagLogUnreadable) {
+		t.Errorf("diags = %v, want %s", diagReasons(res.Diags), DiagLogUnreadable)
+	}
+	if !gcEntryPresent(t, dir) {
+		t.Fatal("tick expired an entry as an orphan while its history could not be read")
+	}
+}

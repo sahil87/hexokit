@@ -656,3 +656,93 @@ func TestAddOnceDefaultsToWhenIdle(t *testing.T) {
 		t.Errorf("stored = %+v diags = %+v, want the default persisted", stored, diags)
 	}
 }
+
+// TestTakenIDsIncludesLogHistory: the ids a new entry may not take are the
+// current entries' ids plus every id that still has a log line.
+func TestTakenIDsIncludesLogHistory(t *testing.T) {
+	taken := takenIDs(
+		[]Entry{{ID: "a3f9"}, {ID: "k7q2"}},
+		[]LogLine{{Entry: "zz99", Outcome: "delivered"}, {Entry: "a3f9", Outcome: "delivered"}},
+	)
+	for _, id := range []string{"a3f9", "k7q2", "zz99"} {
+		if !taken[id] {
+			t.Errorf("taken[%q] = false, want true", id)
+		}
+	}
+	if len(taken) != 3 {
+		t.Errorf("taken = %v, want exactly the three ids", taken)
+	}
+}
+
+// TestAddReadsTheLogForTakenIDs: Add consults the server's own delivery log,
+// so a removed entry's id is never handed to a new entry while its lines
+// survive.
+func TestAddReadsTheLogForTakenIDs(t *testing.T) {
+	dir := t.TempDir()
+	if err := EnsureDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	logPath, err := LogPath(dir, "dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := AppendLog(logPath, LogLine{TS: 1, Entry: "gone", Outcome: "delivered"}); err != nil {
+		t.Fatal(err)
+	}
+	orig := newIDFn
+	t.Cleanup(func() { newIDFn = orig })
+	var sawTaken map[string]bool
+	newIDFn = func(taken map[string]bool) (string, error) {
+		sawTaken = taken
+		return orig(taken)
+	}
+	if _, err := Add(dir, "dev", Entry{
+		Schedule: Schedule{Kind: ScheduleEvery, Interval: Duration{time.Hour}},
+		Target:   Target{Kind: TargetRole, Role: "operator"},
+		Payload:  "x",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !sawTaken["gone"] {
+		t.Errorf("taken = %v, want the logged id of a removed entry reserved", sawTaken)
+	}
+}
+
+// TestAddRefusesWhenTheLogIsUnreadable: the ids already used live in the log,
+// so with the log unreadable Add assigns nothing rather than risk a reuse.
+func TestAddRefusesWhenTheLogIsUnreadable(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("file modes do not restrict root")
+	}
+	dir := t.TempDir()
+	if err := EnsureDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	logPath, err := LogPath(dir, "dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := AppendLog(logPath, LogLine{TS: 1, Entry: "gone", Outcome: "delivered"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(logPath, 0o200); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(logPath, 0o600) })
+
+	_, err = Add(dir, "dev", Entry{
+		Schedule: Schedule{Kind: ScheduleEvery, Interval: Duration{time.Hour}},
+		Target:   Target{Kind: TargetRole, Role: "operator"},
+		Payload:  "x",
+	})
+	if err == nil || !strings.Contains(err.Error(), "reading the delivery log") {
+		t.Fatalf("Add err = %v, want a delivery-log read error", err)
+	}
+	path, perr := EntriesPath(dir, "dev")
+	if perr != nil {
+		t.Fatal(perr)
+	}
+	if entries, _ := LoadEntries(path); len(entries) != 0 {
+		t.Errorf("entries = %+v, want nothing written", entries)
+	}
+}

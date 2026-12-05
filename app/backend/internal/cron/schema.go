@@ -245,6 +245,13 @@ func (e Entry) validateSchedule() error {
 	if e.Schedule.At != 0 && e.Schedule.Kind != ScheduleOnce {
 		return fmt.Errorf("at only applies to kind once, got kind %q", e.Schedule.Kind)
 	}
+	// A wake fire that is held or answered by a respawn has consumed its edge
+	// without delivering, and a one-shot has no later schedule point to fall
+	// back on before its own time. Until an event can stay pending, the two
+	// do not combine.
+	if e.Schedule.Kind == ScheduleOnce && e.WakeOn != nil {
+		return fmt.Errorf("wake_on does not apply to a once schedule")
+	}
 	// catch_up is cron-kind-only: interval/idle-anchored schedules have no
 	// occurrences to catch up on.
 	if e.Schedule.CatchUp != "" {

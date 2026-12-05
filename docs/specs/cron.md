@@ -193,17 +193,34 @@ passed still loads, because that is the late fire.
   spends it, whatever the outcome: `delivered`, `failed: …`, `skipped-busy`,
   `skipped-absent`, `notified-absent`, `respawn-failed: …`, `rate-capped`. The
   tick then removes the entry under the entry-file lock. A spent entry never
-  fires again, by schedule or by `wake_on`.
-- **The one exception is `respawned`.** A successful respawn delivers nothing
-  that tick, and a one-shot has no later fire to carry the payload, so the
-  entry stays and is due again on the next tick. The absent-fire rate cap
-  bounds a loop.
+  fires again.
+- **The one exception is a respawn command.** A caller-supplied respawn argv
+  brings the target back and delivers nothing that tick, and a one-shot has no
+  later fire to carry the payload. Its `respawned` line is written with
+  `pending: true`, which does not spend the entry, so it is due again on the
+  next tick. The absent-fire rate cap bounds a loop. A session target resumed
+  without an argv is different: the resume types the payload itself, so its
+  `respawned` line is the delivery and settles the timer.
+- **A receipt is bound to its timer.** Each line the tick writes for a
+  one-shot carries `at`, the entry's fire time. Only a line with the entry's
+  id and that same `at` spends it. A removed entry's lines under a reused id,
+  and the same entry's deliveries under an earlier schedule, never match.
+  New entries are also not given an id that still has lines in the log.
+- **A receipt outlives its entry.** While a one-shot is in the entry file its
+  receipts are exempt from the log trim, so a removal held up by the entry
+  lock cannot lose the receipt and fire the timer again. The exemption is
+  keyed on the entry id alone, read from the raw file, so it also covers an
+  entry the tolerant load skips and one whose kind or time was mistyped in a
+  hand edit; if the file cannot be decoded at all, nothing is trimmed.
+- **An unreadable log holds one-shots, id assignment and orphan expiry.** If the log
+  exists but cannot be read, one-shots do not fire, `rk cron add` assigns no
+  id, and orphan expiry is skipped, until it can be read again.
 - **Held is not a fire.** A `when-idle` hold writes no line, so the entry
   stays due. A one-shot's fire carries `DueAt = now`, which opts it out of the
   2h hold bound: it waits for an idle agent for as long as that takes.
-- **"Has fired" reads the schedule history.** Only the entry's lines newer
-  than its newest `rescheduled` line count, so `rk cron edit <id> --in 20m`
-  re-arms a one-shot, or turns a repeating entry into one, cleanly.
+- **Re-arming.** `rk cron edit <id> --in 20m` re-arms a one-shot, or turns a
+  repeating entry into one. The new time is what binds its receipts, so the
+  entry's earlier lines do not count against it.
 - **Default policy.** A one-shot added with no `deliver` is stored as
   `when-idle`. `skip-if-busy` is honoured as a final drop.
 - **Muted.** A muted one-shot stays, and fires when unmuted if its time has
@@ -211,8 +228,10 @@ passed still loads, because that is the late fire.
 - **Removal survives a crash.** The removal is a sweep keyed on the log: a
   daemon killed between the log append and the removal finds the entry spent
   on its next tick and removes it without firing it again.
-- **With `wake_on`.** The entry fires on the first actionable edge or at its
-  time, whichever comes first, and is removed after that one fire.
+- **No `wake_on`.** A one-shot with `wake_on` is rejected. A wake fire that
+  is held, or answered by a respawn command, has used up its edge without
+  delivering, and the entry would then wait for its own time. Event
+  subscriptions that fire once need an event that stays pending.
 
 **Union predicate** (optional per entry, derivable):
 
@@ -362,9 +381,12 @@ becomes the target" costs no arguments.
   never auto-answers walls — judgment is caller-side and the daemon has no
   judge), and delivery proceeds only on `ready`. A role target without a
   `respawn` command degrades to `notify`. A cron that brings its dead agent
-  back. **A respawn never delivers the bare tick**: a fresh session has no
+  back. **A respawn command never delivers the bare tick**: a fresh session has no
   tick convention in context, so the first contact is the respawn command's
-  own kickoff; bare payloads resume from the second fire.
+  own kickoff; bare payloads resume from the second fire. For a one-shot that
+  second fire is the next tick: the respawn command's line is written
+  `pending`, the entry stays, and the revived target gets the payload then
+  (§ Schedules, One-shot).
 
 **Orphan GC**: a `session`/`pane` entry that fails resolution goes **orphaned**
 — visible in the UI and `rk cron list`, never silently dropped — and expires
@@ -406,8 +428,9 @@ never a bare `-t _rk-operator` (exact-match targets only).
    size-capped) — the derivation source for `last fired / delivered` in UI and
    `every` schedules. A log is history, not live state (recovery-backup class).
    A one-shot's lines also carry `name` (the entry is removed after its fire,
-   so the line is where its name survives) and `late`, the whole seconds
-   between its time and the tick that wrote the line.
+   so the line is where its name survives), `late` (the whole seconds between
+   its time and the tick that wrote the line), `at` (the fire time the line is
+   a receipt for) and, on a respawn command's line only, `pending: true`.
    `missed` and `rescheduled` are schedule-history lines, not deliveries: each
    advances the anchor without being a delivery (`rescheduled` is appended by
    `rk cron edit` when the schedule or deliver policy changes). Two

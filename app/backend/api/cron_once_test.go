@@ -80,6 +80,18 @@ func TestCronCreateOnce(t *testing.T) {
 		{"in not a duration", `{"kind":"once","in":"soon"}`, "bad duration"},
 		{"in not positive", `{"kind":"once","in":"0s"}`, "in must be a positive duration"},
 		{"in on another kind", `{"kind":"every","interval":"1h","in":"5m"}`, "only apply to kind once"},
+		{"a zero at beside in", `{"kind":"once","at":0,"in":"5m"}`, "at or in, not both"},
+		{"an empty in beside at", `{"kind":"once","at":` + jsonNumber(cronOnceNow+60) + `,"in":""}`, "at or in, not both"},
+		{"a zero at alone", `{"kind":"once","at":0}`, "must be in the future"},
+		{"an empty in alone", `{"kind":"once","in":""}`, "bad duration"},
+		{"a zero at on another kind", `{"kind":"every","interval":"1h","at":0}`, "only apply to kind once"},
+		{"a null at beside in", `{"kind":"once","in":"5m","at":null}`, "at or in, not both"},
+		{"a null in beside at", `{"kind":"once","at":` + jsonNumber(cronOnceNow+60) + `,"in":null}`, "at or in, not both"},
+		{"a null at alone", `{"kind":"once","at":null}`, "at must be a whole number"},
+		{"a null in alone", `{"kind":"once","in":null}`, "in must be a duration string"},
+		{"a null in on another kind", `{"kind":"every","interval":"1h","in":null}`, "only apply to kind once"},
+		{"an at that is not a number", `{"kind":"once","at":"soon"}`, "at must be a whole number"},
+		{"an in that is not a string", `{"kind":"once","in":20}`, "in must be a duration string"},
 		{"at on another kind", `{"kind":"every","interval":"1h","at":` + jsonNumber(cronOnceNow+60) + `}`, "only apply to kind once"},
 	}
 	for _, tc := range rejected {
@@ -125,9 +137,15 @@ func TestCronEditOnce(t *testing.T) {
 		t.Errorf("rescheduled lines = %+v, want one", got)
 	}
 
-	rec = postCronEdit(t, router, `{"id":"ed01","schedule":{"kind":"once","at":`+jsonNumber(cronOnceNow-1)+`}}`)
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("past at: status = %d, want 400; body=%s", rec.Code, rec.Body.String())
+	for name, schedule := range map[string]string{
+		"past at":                 `{"kind":"once","at":` + jsonNumber(cronOnceNow-1) + `}`,
+		"null at beside in":       `{"kind":"once","in":"5m","at":null}`,
+		"null in on another kind": `{"kind":"every","interval":"1h","in":null}`,
+	} {
+		rec = postCronEdit(t, router, `{"id":"ed01","schedule":`+schedule+`}`)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s: status = %d, want 400; body=%s", name, rec.Code, rec.Body.String())
+		}
 	}
 }
 

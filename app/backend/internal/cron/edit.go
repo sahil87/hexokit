@@ -62,7 +62,14 @@ func Edit(dir, slug, id string, now time.Time, apply func(*Entry)) (Entry, bool,
 	if err != nil {
 		return merged, true, err
 	}
-	if err := AppendLog(logPath, LogLine{TS: now.Unix(), Entry: id, Reason: "edit", Outcome: "rescheduled"}); err != nil {
+	// The append may trim the log, so it carries the same exemption the tick
+	// uses: receipts of one-shots still in the entry file are kept.
+	entriesPath, err := EntriesPath(dir, slug)
+	if err != nil {
+		return merged, true, err
+	}
+	storedIDs, storedIDsErr := loadStoredEntryIDs(entriesPath)
+	if err := appendLogSparing(logPath, LogLine{TS: now.Unix(), Entry: id, Reason: "edit", Outcome: "rescheduled"}, storedIDs, storedIDsErr); err != nil {
 		return merged, true, err
 	}
 	return merged, true, nil

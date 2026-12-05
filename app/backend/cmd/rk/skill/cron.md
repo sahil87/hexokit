@@ -45,9 +45,9 @@ Use a one-shot when you want one wake-up, not a cadence; a repeating entry that 
 
 - **It fires late rather than never.** If the daemon was down, or the entry was muted, when its time passed, it fires on the first tick after that.
 - **It waits for an idle agent by default.** `--deliver` defaults to `when-idle` for a one-shot, and the hold has no time limit. Pass `--deliver immediate` to type into a busy agent, or `--deliver skip-if-busy` to drop the timer if the agent is busy at that moment.
-- **Its first logged outcome is final.** After `delivered`, `failed`, `skipped-busy`, `skipped-absent`, `notified-absent` or `rate-capped` the entry is removed and is not retried. The one exception is `--if-absent respawn`: after a successful respawn the entry stays, and the revived agent gets the prompt on the next tick.
+- **Its first logged outcome is final.** After `delivered`, `failed`, `skipped-busy`, `skipped-absent`, `notified-absent` or `rate-capped` the entry is removed and is not retried. The one exception is a `--respawn` command: it brings the target back and delivers nothing, so the entry stays and the revived agent gets the prompt on the next tick. (A session target resumed without a command gets the prompt as part of the resume, and that settles the timer.)
 - **The delivery log is the record.** The entry no longer appears in `rk cron list`; the Cron Log line keeps its name, its outcome and how late it fired.
-- `--wake-on agent-state-change` may be combined with it: the entry fires on the first actionable edge or at its time, whichever comes first, and is then removed.
+- `--wake-on` does not combine with a one-shot: it fires at its time only.
 
 `--name` defaults to a prompt prefix. Success prints `<id> <name> [<schedule> -> <target>]`; `--json` prints the receipt `{"id","name","schedule","target"}` (the same four fields, as the same strings).
 

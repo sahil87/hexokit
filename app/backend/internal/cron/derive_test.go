@@ -229,7 +229,7 @@ func TestDeriveEntryOnce(t *testing.T) {
 		}
 	}
 
-	log := []LogLine{{TS: at.Unix(), Entry: e.ID, Outcome: "delivered"}}
+	log := []LogLine{onceLine(e, at, "delivered")}
 	if d := DeriveEntry(e, log, facts, at.Add(time.Minute)); d.HasNextFire || d.LastFired != at.Unix() {
 		t.Errorf("spent: HasNextFire = %v LastFired = %d, want false / %d", d.HasNextFire, d.LastFired, at.Unix())
 	}

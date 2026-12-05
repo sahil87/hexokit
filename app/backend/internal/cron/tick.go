@@ -341,29 +341,32 @@ func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxS
 	trigger, triggerDiags := pendingTrigger(dir, slug)
 	diags = append(diags, triggerDiags...)
 
-	logLines := ReadLog(logPath)
+	logLines, logErr := readLogStrict(logPath)
+	if logErr != nil {
+		diags = append(diags, Diagnostic{Server: slug, Reason: DiagLogUnreadable, Detail: logErr.Error()})
+	}
 
 	// appendLine mirrors every on-disk append into logLines so the rate cap
 	// (and the evaluation below) sees lines written earlier in this same tick.
 	// It reports whether the line is on disk.
-	onceEntries := make(map[string]Entry)
-	for _, e := range entries {
-		if e.Schedule.Kind == ScheduleOnce {
-			onceEntries[e.ID] = e
-		}
-	}
+	// The trim exemption reads the ids from the raw file, not from the
+	// validated entries: an entry the tolerant load skipped is still in the
+	// file, and its receipts must survive a trim like any other.
+	storedIDs, storedIDsErr := loadStoredEntryIDs(entriesPath)
 	appendLine := func(entryID string, line LogLine) bool {
-		if e, ok := onceEntries[entryID]; ok {
-			line.Name = e.Name
-			line.Late = onceLate(e, now)
-		}
-		if err := AppendLog(logPath, line); err != nil {
+		if err := appendLogSparing(logPath, line, storedIDs, storedIDsErr); err != nil {
 			diags = append(diags, Diagnostic{Server: slug, EntryID: entryID, Reason: "log-append-failed", Detail: err.Error()})
 			return false
 		}
 		logLines = append(logLines, line)
 		fires++
 		return true
+	}
+	// appendFireLine writes the disposition of one fire, stamped as a receipt
+	// when the firing entry is a one-shot.
+	appendFireLine := func(fire Fire, line LogLine) bool {
+		stampOnce(&line, fire.Entry, now)
+		return appendLine(fire.Entry.ID, line)
 	}
 
 	// Swept legacy entries are the audit trail of the sweep — expiry is never
@@ -405,6 +408,7 @@ func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxS
 		Log:     logLines,
 		Cursor:  cursor,
 
+		LogUnreadable: logErr != nil,
 		RunPanes:      facts.RunPanes,
 		RunInFlight:   facts.RunInFlight,
 		TriggerReason: trigger.Reason,
@@ -421,7 +425,7 @@ func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxS
 			return false
 		}
 		slog.Warn("cron delivery rate-capped", "server", slug, "entry", fire.Entry.ID, "target", fire.PaneID, "cap_key", key, "cap", DefaultTargetRatePerHour)
-		appendLine(fire.Entry.ID, LogLine{
+		appendFireLine(fire, LogLine{
 			TS:      now.Unix(),
 			Entry:   fire.Entry.ID,
 			Target:  fire.PaneID,
@@ -471,7 +475,7 @@ func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxS
 			diags = append(diags, Diagnostic{Server: slug, EntryID: fire.Entry.ID, Reason: "delivery-held", Detail: outcome.String()})
 			continue
 		}
-		appendLine(fire.Entry.ID, LogLine{
+		appendFireLine(fire, LogLine{
 			TS:      now.Unix(),
 			Entry:   fire.Entry.ID,
 			Target:  fire.PaneID,
@@ -519,6 +523,10 @@ func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxS
 				line.Outcome = "respawn-failed: " + respawnDetail(err, out)
 			} else {
 				line.Outcome = respawnSuccessOutcome(out)
+				// The command delivered nothing, so a one-shot still owes its
+				// payload. (The session seam below delivers it as part of the
+				// resume, so its `respawned` line settles the timer.)
+				line.Pending = fire.Entry.Schedule.Kind == ScheduleOnce
 			}
 		case isRespawn && fire.Entry.Target.Kind == TargetSession && sessionRespawner != nil:
 			// Session-target respawn without a respawn command routes to the
@@ -547,7 +555,7 @@ func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxS
 		if resolvedOutcome(line.Outcome) {
 			respawnedThisTick[fire.Entry.ID] = true
 		}
-		appendLine(fire.Entry.ID, line)
+		appendFireLine(fire, line)
 	}
 
 	diags = append(diags, removeSpentOnce(dir, slug, entries, logLines)...)
@@ -561,6 +569,12 @@ func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxS
 	// trailing run both views agree — this tick's lines only extend the run's
 	// newest end, and OrphanedSince takes the run's OLDEST timestamp.
 	for _, e := range entries {
+		if logErr != nil {
+			// The orphan streak derives from the log; with the log unreadable
+			// it would fall back to created_by.at and could expire an entry
+			// whose history says otherwise.
+			break
+		}
 		if e.Pinned || e.IsLoop() || (e.Target.Kind != TargetSession && e.Target.Kind != TargetPane) {
 			continue // pinned never expires; role targets never orphan; loop entries have no target
 		}
@@ -618,7 +632,7 @@ func removeSpentOnce(dir, slug string, entries []Entry, logLines []LogLine) (dia
 			return diags
 		}
 		if err != nil {
-			diags = append(diags, Diagnostic{Server: slug, EntryID: e.ID, Reason: "once-remove-failed", Detail: err.Error()})
+			diags = append(diags, Diagnostic{Server: slug, EntryID: e.ID, Reason: DiagOnceRemoveFailed, Detail: err.Error()})
 		}
 	}
 	return diags

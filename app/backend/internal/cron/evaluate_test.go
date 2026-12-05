@@ -684,22 +684,19 @@ func TestEvaluateOnceFiresLateWithNoHoldBound(t *testing.T) {
 	}
 }
 
-// TestEvaluateOnceSpentNeverFires: with its fire on the log, a one-shot is
-// skipped — by schedule and by wake edge alike — until the tick removes it.
+// TestEvaluateOnceSpentNeverFires: with its receipt on the log, a one-shot is
+// skipped until the tick removes it; a line that is not its receipt (an older
+// timer under the same id) leaves it due.
 func TestEvaluateOnceSpentNeverFires(t *testing.T) {
 	at := backoffBase
 	e := onceEntry(at)
-	e.WakeOn = &WakeOn{Event: WakeAgentStateChange, Scope: WakeScopeServer}
 	facts := map[string]TargetFacts{e.ID: resolvedFacts("idle", at.Unix())}
-	workerActive := Fingerprint(map[string]string{"%20": "active"})
 	in := EvalInput{
 		Server:  "dev",
 		Now:     at.Add(time.Hour),
 		Entries: []Entry{e},
 		Facts:   facts,
-		States:  map[string]string{"%12": "idle", "%20": "idle"},
-		Log:     []LogLine{{TS: at.Unix(), Entry: e.ID, Outcome: "skipped-busy: active"}},
-		Cursor:  WakeCursor{Entries: map[string]WakeObservation{e.ID: {Fingerprint: workerActive, ObservedAt: at.Unix()}}},
+		Log:     []LogLine{onceLine(e, at, "skipped-busy: active")},
 	}
 	res := Evaluate(in)
 	if len(res.Fires)+len(res.Absent) != 0 {
@@ -707,6 +704,11 @@ func TestEvaluateOnceSpentNeverFires(t *testing.T) {
 	}
 	if !hasDiag(res.Diags, DiagOnceSpent) {
 		t.Errorf("diags = %v, want %s", diagReasons(res.Diags), DiagOnceSpent)
+	}
+
+	in.Log = []LogLine{{TS: at.Add(-48 * time.Hour).Unix(), Entry: e.ID, Outcome: "delivered", At: at.Add(-48 * time.Hour).Unix()}}
+	if res = Evaluate(in); len(res.Fires) != 1 {
+		t.Fatalf("fires = %+v, want one: a removed timer's receipt under the same id must not spend this one", res.Fires)
 	}
 }
 
@@ -731,26 +733,6 @@ func TestEvaluateOnceMutedStaysThenFires(t *testing.T) {
 	}
 }
 
-// TestEvaluateOnceWakeFiresBeforeItsTime: with wake_on, a one-shot fires on
-// the first actionable edge even though its time has not come.
-func TestEvaluateOnceWakeFiresBeforeItsTime(t *testing.T) {
-	at := backoffBase
-	e := onceEntry(at)
-	e.WakeOn = &WakeOn{Event: WakeAgentStateChange, Scope: WakeScopeServer}
-	workerActive := Fingerprint(map[string]string{"%20": "active"})
-	res := Evaluate(EvalInput{
-		Server:  "dev",
-		Now:     at.Add(-10 * time.Minute),
-		Entries: []Entry{e},
-		Facts:   map[string]TargetFacts{e.ID: resolvedFacts("idle", at.Unix())},
-		States:  map[string]string{"%12": "idle", "%20": "idle"},
-		Cursor:  WakeCursor{Entries: map[string]WakeObservation{e.ID: {Fingerprint: workerActive, ObservedAt: at.Add(-11 * time.Minute).Unix()}}},
-	})
-	if len(res.Fires) != 1 || res.Fires[0].Reason != FireWake {
-		t.Fatalf("fires = %+v, want one wake fire", res.Fires)
-	}
-}
-
 // TestEvaluateOnceAbsentTarget: a due one-shot whose target does not resolve
 // is emitted as an absent fire, so its if_absent policy applies.
 func TestEvaluateOnceAbsentTarget(t *testing.T) {
@@ -764,5 +746,32 @@ func TestEvaluateOnceAbsentTarget(t *testing.T) {
 	})
 	if len(res.Fires) != 0 || len(res.Absent) != 1 {
 		t.Fatalf("fires = %+v absent = %+v, want one absent fire", res.Fires, res.Absent)
+	}
+}
+
+// TestEvaluateOnceHeldBackWhileLogUnreadable: with the log unreadable a due
+// one-shot does not fire, while a repeating entry is evaluated as before.
+func TestEvaluateOnceHeldBackWhileLogUnreadable(t *testing.T) {
+	at := backoffBase
+	once := onceEntry(at)
+	every := Entry{
+		ID:        "a3f9",
+		Schedule:  Schedule{Kind: ScheduleEvery, Interval: Duration{time.Hour}},
+		Target:    Target{Kind: TargetPane, Pane: "%12"},
+		Payload:   "sweep",
+		CreatedBy: CreatedBy{At: at.Add(-2 * time.Hour).Unix()},
+	}
+	res := Evaluate(EvalInput{
+		Server:        "dev",
+		Now:           at.Add(time.Minute),
+		Entries:       []Entry{once, every},
+		Facts:         map[string]TargetFacts{once.ID: resolvedFacts("idle", at.Unix()), every.ID: resolvedFacts("idle", at.Unix())},
+		LogUnreadable: true,
+	})
+	if len(res.Fires) != 1 || res.Fires[0].Entry.ID != every.ID {
+		t.Fatalf("fires = %+v, want only the repeating entry", res.Fires)
+	}
+	if !hasDiag(res.Diags, DiagOnceHistoryUnreadable) {
+		t.Errorf("diags = %v, want %s", diagReasons(res.Diags), DiagOnceHistoryUnreadable)
 	}
 }

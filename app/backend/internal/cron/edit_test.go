@@ -2,9 +2,11 @@ package cron
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -184,5 +186,138 @@ func TestEditAcquiresAReleasedLock(t *testing.T) {
 	})
 	if err != nil || !ok {
 		t.Errorf("Edit past transient contention: ok=%v err=%v, want true/nil", ok, err)
+	}
+}
+
+// TestEditTrimKeepsOneShotReceipts: an edit's rescheduled line can be the
+// append that rotates the log; a spent one-shot still in the entry file keeps
+// its receipt through that trim.
+func TestEditTrimKeepsOneShotReceipts(t *testing.T) {
+	dir := t.TempDir()
+	at := backoffBase
+	writeEntryFile(t, dir, "live1", fmt.Sprintf(onceBesideEveryYAML, at.Unix(), at.Unix()))
+	logPath := filepath.Join(dir, "live1.log")
+	if err := appendLogLine(logPath, LogLine{TS: at.Unix(), Entry: "k7q2", Outcome: "delivered", At: at.Unix()}); err != nil {
+		t.Fatal(err)
+	}
+	// Fill to within one line of the cap, then past it by less than a line.
+	fillLogBelowCap(t, logPath)
+	if err := appendLogLine(logPath, LogLine{Entry: "zz99", Outcome: strings.Repeat("y", 1024)}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, found, err := Edit(dir, "live1", "a3f9", at.Add(time.Minute), func(e *Entry) {
+		e.Schedule.Interval = Duration{2 * time.Hour}
+	}); err != nil || !found {
+		t.Fatalf("Edit = found %v, err %v", found, err)
+	}
+	st, err := os.Stat(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Size() > logCapBytes {
+		t.Fatalf("log is %d bytes after the edit, want it trimmed under the cap", st.Size())
+	}
+	lines := ReadLog(logPath)
+	if countEntryLines(lines, "k7q2") != 1 {
+		t.Errorf("one-shot lines after the edit's trim = %d, want its receipt kept", countEntryLines(lines, "k7q2"))
+	}
+	if last := lines[len(lines)-1]; last.Entry != "a3f9" || last.Outcome != "rescheduled" {
+		t.Errorf("last line = %+v, want the edit's rescheduled line", last)
+	}
+}
+
+// TestEditTrimKeepsReceiptOfSkippedOneShot: a spent one-shot whose entry the
+// tolerant load skips (a bad policy typed into the file) is still in the
+// file. An edit to another entry that rotates the log keeps its receipt, so
+// repairing the entry later cannot fire the timer a second time.
+func TestEditTrimKeepsReceiptOfSkippedOneShot(t *testing.T) {
+	dir := t.TempDir()
+	at := backoffBase
+	writeEntryFile(t, dir, "live1", fmt.Sprintf(`
+entries:
+  - id: k7q2
+    name: re-check
+    schedule: { kind: once, at: %[1]d }
+    target: { kind: pane, pane: "%%42" }
+    payload: "re-check the deploy"
+    deliver: sometimes
+    created_by: { pane: "%%42", at: %[1]d }
+  - id: a3f9
+    name: hourly sweep
+    schedule: { kind: every, interval: 1h }
+    target: { kind: pane, pane: "%%42" }
+    payload: "sweep"
+    created_by: { pane: "%%42", at: %[1]d }
+`, at.Unix()))
+	logPath := filepath.Join(dir, "live1.log")
+	receipt := LogLine{TS: at.Unix(), Entry: "k7q2", Outcome: "delivered", At: at.Unix()}
+	if err := appendLogLine(logPath, receipt); err != nil {
+		t.Fatal(err)
+	}
+	fillLogBelowCap(t, logPath)
+	if err := appendLogLine(logPath, LogLine{Entry: "zz99", Outcome: strings.Repeat("y", 1024)}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, found, err := Edit(dir, "live1", "a3f9", at.Add(time.Minute), func(e *Entry) {
+		e.Schedule.Interval = Duration{2 * time.Hour}
+	}); err != nil || !found {
+		t.Fatalf("Edit = found %v, err %v", found, err)
+	}
+	if st, err := os.Stat(logPath); err != nil || st.Size() > logCapBytes {
+		t.Fatalf("log after the edit: size %v err %v, want it trimmed under the cap", st, err)
+	}
+	lines := ReadLog(logPath)
+	if countEntryLines(lines, "k7q2") != 1 {
+		t.Fatalf("skipped one-shot's lines after the trim = %d, want its receipt kept", countEntryLines(lines, "k7q2"))
+	}
+	repaired := Entry{ID: "k7q2", Schedule: Schedule{Kind: ScheduleOnce, At: at.Unix()}}
+	if !onceSpent(repaired, lines) {
+		t.Error("the repaired entry reads as unspent, so the next tick would fire it again")
+	}
+}
+
+// TestEditTrimKeepsReceiptOfOneShotMissingItsTime: a spent one-shot whose
+// `at` was dropped from the file by a hand edit keeps its receipt through an
+// edit's trim, so putting the time back cannot fire it a second time.
+func TestEditTrimKeepsReceiptOfOneShotMissingItsTime(t *testing.T) {
+	dir := t.TempDir()
+	at := backoffBase
+	writeEntryFile(t, dir, "live1", fmt.Sprintf(`
+entries:
+  - id: k7q2
+    name: re-check
+    schedule: { kind: once }
+    target: { kind: pane, pane: "%%42" }
+    payload: "re-check the deploy"
+  - id: a3f9
+    name: hourly sweep
+    schedule: { kind: every, interval: 1h }
+    target: { kind: pane, pane: "%%42" }
+    payload: "sweep"
+    created_by: { pane: "%%42", at: %d }
+`, at.Unix()))
+	logPath := filepath.Join(dir, "live1.log")
+	if err := appendLogLine(logPath, LogLine{TS: at.Unix(), Entry: "k7q2", Outcome: "delivered", At: at.Unix()}); err != nil {
+		t.Fatal(err)
+	}
+	fillLogBelowCap(t, logPath)
+	if err := appendLogLine(logPath, LogLine{Entry: "zz99", Outcome: strings.Repeat("y", 1024)}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, found, err := Edit(dir, "live1", "a3f9", at.Add(time.Minute), func(e *Entry) {
+		e.Schedule.Interval = Duration{2 * time.Hour}
+	}); err != nil || !found {
+		t.Fatalf("Edit = found %v, err %v", found, err)
+	}
+	lines := ReadLog(logPath)
+	if st, err := os.Stat(logPath); err != nil || st.Size() > logCapBytes {
+		t.Fatalf("log after the edit: size %v err %v, want it trimmed under the cap", st, err)
+	}
+	restored := Entry{ID: "k7q2", Schedule: Schedule{Kind: ScheduleOnce, At: at.Unix()}}
+	if !onceSpent(restored, lines) {
+		t.Error("with its time restored the entry reads as unspent, so the next tick would fire it again")
 	}
 }

@@ -135,7 +135,7 @@ An interactive explainer for `rk cron`: the four schedule kinds (`every`, `cron`
   <!-- ===================== WAKE ===================== -->
   <section class="panel" id="p-wake">
     <div class="panel-head">
-      <h2>wake_on <small>edge trigger, OR’d onto any schedule</small></h2>
+      <h2>wake_on <small>edge trigger, OR’d onto any repeating schedule</small></h2>
       <div class="add">wake_on: { event: agent-state-change, scope: server, debounce: 60s }</div>
     </div>
     <div class="panel-body">

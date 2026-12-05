@@ -174,6 +174,10 @@ func TestCronAddScheduleFlagMatrix(t *testing.T) {
 		{"at not RFC 3339", []string{"add", "x", "--at", "tomorrow 9am"}, "want an RFC 3339 time"},
 		{"at without a zone", []string{"add", "x", "--at", "2030-01-01T00:00:00"}, "want an RFC 3339 time"},
 		{"at in the past", []string{"add", "x", "--at", "2020-01-01T00:00:00Z"}, "must be in the future"},
+		{"at with a one-digit hour", []string{"add", "x", "--at", "2030-01-01T9:25:00Z"}, "want an RFC 3339 time"},
+		{"at with an offset outside a day", []string{"add", "x", "--at", "2030-01-01T09:25:00+24:60"}, "want an RFC 3339 time"},
+		{"in with wake-on", []string{"add", "x", "--in", "30m", "--wake-on", "agent-state-change"}, "--wake-on does not apply with --in/--at"},
+		{"at with wake-on", []string{"add", "x", "--at", "2030-01-01T00:00:00Z", "--wake-on", "agent-state-change"}, "--wake-on does not apply with --in/--at"},
 		{"at in the future is legal", []string{"add", "x", "--at", "2030-01-01T00:00:00Z"}, ""},
 	}
 	for _, tc := range cases {
@@ -906,6 +910,7 @@ func TestCronAddHelpText(t *testing.T) {
 		"fires late on the next tick",
 		"Its first logged outcome is final",
 		"when-idle for a one-shot",
+		"--wake-on does not combine with a one-shot",
 	} {
 		if !strings.Contains(cronAddCmd.Long, want) {
 			t.Errorf("add Long missing %q", want)
@@ -1069,22 +1074,5 @@ func TestCronAddAt(t *testing.T) {
 	}
 	if e.Deliver != cron.DeliverSkipIfBusy {
 		t.Errorf("deliver = %q, want the explicit skip-if-busy", e.Deliver)
-	}
-}
-
-// TestCronAddInWithWakeOn: a one-shot may carry wake_on — the first of the
-// edge and the time fires it.
-func TestCronAddInWithWakeOn(t *testing.T) {
-	dir := stubCronDir(t)
-	stubCronTMUX(t)
-	stubCronAddSeams(t, "", nil)
-	t.Setenv("TMUX_PANE", "%12")
-
-	if _, _, err := runCronCmd(t, "add", "wait for the build", "--in", "30m", "--wake-on", "agent-state-change"); err != nil {
-		t.Fatalf("add: %v", err)
-	}
-	e := loadCronEntries(t, dir, "work")[0]
-	if e.Schedule.Kind != cron.ScheduleOnce || e.WakeOn == nil || e.WakeOn.Event != cron.WakeAgentStateChange {
-		t.Errorf("entry = %+v, want a one-shot with wake_on", e)
 	}
 }

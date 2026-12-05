@@ -91,7 +91,9 @@ var cronAddCmd = &cobra.Command{
 		"A one-shot fires one time and its entry is then removed; the delivery " +
 		"log keeps the record. If no tick ran when its time passed, it fires " +
 		"late on the next tick. Its first logged outcome is final, including a " +
-		"failed send, a skip-if-busy drop and an absent target. " +
+		"failed send, a skip-if-busy drop and an absent target; the one " +
+		"exception is a --respawn command that succeeds, after which the " +
+		"entry stays until the revived agent has the prompt. " +
 		"Run inside a tmux " +
 		"pane, the creator is auto-captured from $TMUX_PANE and the target defaults " +
 		"to your window's role when it carries any @rk_win_role, else your " +
@@ -101,7 +103,8 @@ var cronAddCmd = &cobra.Command{
 		"--deliver (immediate | when-idle | skip-if-busy) and --if-absent are " +
 		"validated at add time and enforced at fire time. --deliver defaults " +
 		"to immediate, and to when-idle for a one-shot, which is then held " +
-		"until the agent is idle with no time limit. " +
+		"until the agent is idle with no time limit. --wake-on does not " +
+		"combine with a one-shot. " +
 		"--wake-on <event> adds the reactive channel: the entry also fires " +
 		"when an agent in scope goes waiting/idle or vanishes, in addition to " +
 		"the schedule; --wake-scope sets the fingerprint scope (server) and " +
@@ -205,6 +208,9 @@ func runCronAdd(cmd *cobra.Command, payload string) error {
 	if err != nil {
 		return err
 	}
+	if err := cronOnceWakeOnUsage(schedule, wakeOn); err != nil {
+		return err
+	}
 
 	parent := cmd.Context()
 	if parent == nil {
@@ -287,6 +293,16 @@ func cronAddDeliverPolicy(cmd *cobra.Command, schedule cron.Schedule) (string, e
 		return "", nil
 	}
 	return cron.DeliverImmediate, nil
+}
+
+// cronOnceWakeOnUsage is the usage-error form of the schema rule that a
+// one-shot carries no wake_on, shared by add and edit so the caller sees
+// which flags to drop.
+func cronOnceWakeOnUsage(schedule cron.Schedule, wakeOn *cron.WakeOn) error {
+	if schedule.Kind == cron.ScheduleOnce && wakeOn != nil {
+		return usageError(fmt.Errorf("--wake-on does not apply with --in/--at: a one-shot fires at its time only"))
+	}
+	return nil
 }
 
 // cronScheduleFlagNames is the mutually exclusive schedule-flag set shared by
@@ -399,14 +415,14 @@ func cronScheduleFromFlags(cmd *cobra.Command, f cronScheduleFlags) (cron.Schedu
 		}
 		return cron.Schedule{Kind: cron.ScheduleOnce, At: cronNowFn().Add(f.in).Unix()}, true, nil
 	case cmd.Flags().Changed("at"):
-		at, err := time.Parse(time.RFC3339, f.at)
+		at, err := cron.ParseOnceTime(f.at)
 		if err != nil {
 			return cron.Schedule{}, false, usageError(fmt.Errorf("invalid --at value %q: want an RFC 3339 time like %s", f.at, cronAtExample))
 		}
-		if err := cron.ValidateOnceTime(at.Unix(), cronNowFn()); err != nil {
+		if err := cron.ValidateOnceTime(at, cronNowFn()); err != nil {
 			return cron.Schedule{}, false, usageError(fmt.Errorf("--at: %w", err))
 		}
-		return cron.Schedule{Kind: cron.ScheduleOnce, At: at.Unix()}, true, nil
+		return cron.Schedule{Kind: cron.ScheduleOnce, At: at}, true, nil
 	}
 	return cron.Schedule{}, false, nil
 }

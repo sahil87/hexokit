@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -293,8 +294,11 @@ type cronScheduleBody struct {
 	Max      string `json:"max"`
 	Expr     string `json:"expr"`
 	CatchUp  string `json:"catchUp"`
-	At       int64  `json:"at"`
-	In       string `json:"in"`
+	// Raw messages carry key presence apart from the value: a body that sends
+	// both keys, or either on a kind that takes neither, is rejected even
+	// when a value is zero, empty or null.
+	At json.RawMessage `json:"at"`
+	In json.RawMessage `json:"in"`
 }
 
 // cronCreateBody is the POST /api/cron/create body — the `rk cron add` schema
@@ -350,31 +354,46 @@ func parseCronSchedule(b cronScheduleBody, now time.Time) (cron.Schedule, error)
 // and `in`, and the result must be in the future. Any other kind must carry
 // neither (zero, nil).
 func parseCronOnceTime(b cronScheduleBody, now time.Time) (int64, error) {
+	hasAt, hasIn := len(b.At) > 0, len(b.In) > 0
 	if b.Kind != cron.ScheduleOnce {
-		if b.At != 0 || b.In != "" {
+		if hasAt || hasIn {
 			return 0, fmt.Errorf("at and in only apply to kind %s, got kind %q", cron.ScheduleOnce, b.Kind)
 		}
 		return 0, nil
 	}
 	switch {
-	case b.At != 0 && b.In != "":
+	case hasAt && hasIn:
 		return 0, fmt.Errorf("a once schedule takes at or in, not both")
-	case b.In != "":
-		d, err := time.ParseDuration(b.In)
+	case hasIn:
+		var in string
+		if isJSONNull(b.In) || json.Unmarshal(b.In, &in) != nil {
+			return 0, fmt.Errorf("in must be a duration string like \"20m\"")
+		}
+		d, err := time.ParseDuration(in)
 		if err != nil {
-			return 0, fmt.Errorf("bad duration %s: %w", b.In, err)
+			return 0, fmt.Errorf("bad duration %q: %w", in, err)
 		}
 		if d <= 0 {
-			return 0, fmt.Errorf("in must be a positive duration, got %s", b.In)
+			return 0, fmt.Errorf("in must be a positive duration, got %s", in)
 		}
 		return now.Add(d).Unix(), nil
-	case b.At != 0:
-		if err := cron.ValidateOnceTime(b.At, now); err != nil {
+	case hasAt:
+		var at int64
+		if isJSONNull(b.At) || json.Unmarshal(b.At, &at) != nil {
+			return 0, fmt.Errorf("at must be a whole number of unix seconds")
+		}
+		if err := cron.ValidateOnceTime(at, now); err != nil {
 			return 0, err
 		}
-		return b.At, nil
+		return at, nil
 	}
 	return 0, fmt.Errorf("a once schedule needs at (unix seconds) or in (a duration)")
+}
+
+// isJSONNull reports whether a raw JSON value is the literal null — a key
+// that is present but carries no value.
+func isJSONNull(raw json.RawMessage) bool {
+	return bytes.Equal(bytes.TrimSpace(raw), []byte("null"))
 }
 
 // handleCronCreate serves POST /api/cron/create: validate + persist via

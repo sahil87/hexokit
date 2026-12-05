@@ -54,6 +54,11 @@ const SHORT_TIMER = {
 // one tick of falling due; the budget allows a second tick on a loaded rig.
 const FIRE_TIMEOUT = 90_000;
 
+// The harness's name for the base-ref pass of a `--before` recording
+// (scripts/demo.sh exports it as DEMO_VARIANT). Only that pass may end at the
+// three-kind segment; every other run requires the Once kind.
+const BEFORE_VARIANT = "before";
+
 // How long the page gets to repaint by itself before the spec re-opens the
 // cron console on the operator route. The registry refetches on the next
 // sessions event, and on this rig nothing else is happening to produce one.
@@ -175,12 +180,14 @@ test.describe("cron-once demo", () => {
 
     const first = await openCreateDialog(page);
     await beat(page, 2_500);
-    if ((await first.kinds.getByRole("button", { name: "Once", exact: true }).count()) === 0) {
+    if (process.env.DEMO_VARIANT === BEFORE_VARIANT) {
+      await expect(first.kinds.getByRole("button", { name: "Once", exact: true })).toHaveCount(0);
       await page.keyboard.press("Escape");
       await expect(first.dialog).toHaveCount(0, { timeout: READY_TIMEOUT });
       await beat(page, 1_500);
       return;
     }
+    await expect(first.kinds.getByRole("button", { name: "Once", exact: true })).toBeVisible();
 
     const rowNamed = (name: string) =>
       list.locator('[data-testid^="cron-list-row-"]').filter({ hasText: name });

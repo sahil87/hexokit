@@ -337,7 +337,11 @@ export function CronCreateDialog({
           {kindButton("every", "Every")}
           {kindButton("backoff", "Backoff")}
           {kindButton("cron", "Cron")}
-          {kindButton("once", "Once")}
+          {/* Two entries cannot become a one-shot, and the server rejects both:
+              the operator-loop entry (the daemon would re-create the loop
+              after its fire) and one with a wake trigger, which this form has
+              no control to clear. */}
+          {!(entry && (isLoopEntry(entry) || entry.wakeOn)) && kindButton("once", "Once")}
         </div>
         <div className="flex gap-1.5" role="group" aria-label="Delivery">
           {deliverButton("immediate", "Immediate")}

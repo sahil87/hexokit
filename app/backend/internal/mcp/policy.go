@@ -13,6 +13,7 @@ import (
 	"rk/internal/layoutspec"
 	"time"
 
+	"rk/internal/cron"
 	"rk/internal/tmux"
 )
 
@@ -239,11 +240,6 @@ const guiShotDescription = "Capture a screenshot of the rk GUI display. Result i
 // goDurationPattern is the JSON-schema pattern for the duration-string inputs
 // (Go duration syntax: one or more number+unit segments).
 const goDurationPattern = `^[0-9]+(ns|us|µs|ms|s|m|h)([0-9]+(ns|us|µs|ms|s|m|h))*$`
-
-// rfc3339Pattern is the JSON-schema pattern for an RFC 3339 time input: a
-// date, a time, optional fractional seconds, and a mandatory zone (Z or an
-// offset). The verb's own parser stays the authority on what is a real time.
-const rfc3339Pattern = `^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$`
 
 // The W2c description overrides: Cobra help written for a terminal misleads a
 // model on these rows (docs/specs/mcp.md § Policy table rules).
@@ -619,7 +615,7 @@ var Table = []Row{
 				Description: "With cron: fire once late after a gap"},
 			{Name: "in", Flag: "--in", Type: ArgString, Pattern: goDurationPattern,
 				Description: "Fire once, this long from now (Go duration, e.g. 20m); the entry is then removed"},
-			{Name: "at", Flag: "--at", Type: ArgString, Pattern: rfc3339Pattern,
+			{Name: "at", Flag: "--at", Type: ArgString, Pattern: cron.OnceTimePattern,
 				Description: "Fire once at this RFC 3339 time (e.g. 2026-12-06T09:25:00+05:30), which must be in the future; the entry is then removed"},
 			{Name: "name", Flag: "--name", Type: ArgString},
 			{Name: "deliver", Flag: "--deliver", Type: ArgString, Enum: []string{"immediate", "when-idle", "skip-if-busy"}},

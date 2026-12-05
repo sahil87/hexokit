@@ -236,6 +236,28 @@ describe("CronCreateDialog (edit mode)", () => {
     );
   });
 
+  it("offers no Once kind for the operator-loop entry, which the server will not store as a one-shot", () => {
+    installEditFetch();
+    renderEdit({
+      ...ENTRY,
+      run: "operator-loop",
+      schedule: { kind: "backoff", min: "3m", max: "24m" },
+    });
+    const group = screen.getByRole("group", { name: "Schedule kind" });
+    expect(
+      [...group.querySelectorAll("button")].map((button) => button.textContent),
+    ).toEqual(["Every", "Backoff", "Cron"]);
+  });
+
+  it("offers no Once kind for an entry with a wake trigger, which a one-shot cannot carry", () => {
+    installEditFetch();
+    renderEdit({ ...ENTRY, wakeOn: { event: "agent-state-change", scope: "server", debounce: "1m0s" } });
+    const group = screen.getByRole("group", { name: "Schedule kind" });
+    expect(
+      [...group.querySelectorAll("button")].map((button) => button.textContent),
+    ).toEqual(["Every", "Backoff", "Cron"]);
+  });
+
   it("renders target and payload read-only (no editable controls for them)", () => {
     installEditFetch();
     renderEdit();

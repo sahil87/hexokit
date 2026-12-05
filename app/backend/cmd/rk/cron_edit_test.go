@@ -162,6 +162,7 @@ func TestCronEditFlagMatrix(t *testing.T) {
 		{"zero in", []string{"edit", "a3f9", "--in", "0s"}, "--in must be a positive duration"},
 		{"at in the past", []string{"edit", "a3f9", "--at", "2020-01-01T00:00:00Z"}, "must be in the future"},
 		{"at not RFC 3339", []string{"edit", "a3f9", "--at", "noon"}, "want an RFC 3339 time"},
+		{"in with wake-on", []string{"edit", "a3f9", "--in", "5m", "--wake-on", "agent-state-change"}, "--wake-on does not apply with --in/--at"},
 		{"respawn without if-absent respawn", []string{"edit", "a3f9", "--respawn", "rk"}, "--respawn only applies with --if-absent respawn"},
 		{"bare edit names --wake-on", []string{"edit", "a3f9"}, "--wake-on"},
 		{"bad wake-on event", []string{"edit", "a3f9", "--wake-on", "foo"}, "invalid --wake-on value"},

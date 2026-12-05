@@ -160,6 +160,10 @@ func TestEntryValidate(t *testing.T) {
 		{"once needs at", func(e *Entry) { e.Schedule = Schedule{Kind: ScheduleOnce} }, true},
 		{"once rejects a negative at", func(e *Entry) { e.Schedule = Schedule{Kind: ScheduleOnce, At: -5} }, true},
 		{"at on a non-once kind", func(e *Entry) { e.Schedule.At = 1796475600 }, true},
+		{"once with wake_on", func(e *Entry) {
+			e.Schedule = Schedule{Kind: ScheduleOnce, At: 1796475600}
+			e.WakeOn = &WakeOn{Event: WakeAgentStateChange, Scope: WakeScopeServer}
+		}, true},
 		{"backoff needs min", func(e *Entry) {
 			e.Schedule = Schedule{Kind: ScheduleBackoff, Max: Duration{30 * time.Minute}}
 		}, true},

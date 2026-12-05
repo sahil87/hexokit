@@ -58,7 +58,8 @@ var cronEditCmd = &cobra.Command{
 		"replaces the schedule with a one-shot, re-arming one or turning a " +
 		"repeating entry into one; the stored --deliver policy is kept, so " +
 		"pass --deliver when-idle as well if the one-shot should wait for an " +
-		"idle agent. A change to the schedule " +
+		"idle agent. A one-shot carries no --wake-on: clear it with --wake-on " +
+		"none in the same edit. A change to the schedule " +
 		"or the deliver policy logs a `rescheduled` line — the anchor reset: " +
 		"every/cron then count from the edit and a backoff streak restarts " +
 		"from the target's idle epoch. Target and creator are immutable: " +
@@ -180,6 +181,9 @@ func runCronEdit(cmd *cobra.Command, id string) error {
 		apply(&merged)
 		if flags.Changed("respawn") && len(merged.Respawn) > 0 && merged.IfAbsent != cron.IfAbsentRespawn {
 			return usageError(fmt.Errorf("--respawn only applies with --if-absent respawn"))
+		}
+		if err := cronOnceWakeOnUsage(merged.Schedule, merged.WakeOn); err != nil {
+			return err
 		}
 		if err := cron.ValidateRespawnIntent(merged); err != nil {
 			return usageError(fmt.Errorf("%w — pass repeatable --respawn <arg>", err))

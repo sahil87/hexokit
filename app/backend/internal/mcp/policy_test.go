@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"regexp"
+	"rk/internal/cron"
 	"rk/internal/layoutspec"
 	"slices"
 	"strings"
@@ -493,21 +494,23 @@ func TestCronAddOneShotInputs(t *testing.T) {
 	if in.Flag != "--in" || in.Type != ArgString || in.Pattern != goDurationPattern {
 		t.Errorf("in = %+v, want --in as a Go-duration string", in)
 	}
-	if at.Flag != "--at" || at.Type != ArgString || at.Pattern != rfc3339Pattern {
+	if at.Flag != "--at" || at.Type != ArgString || at.Pattern != cron.OnceTimePattern {
 		t.Errorf("at = %+v, want --at as an RFC 3339 string", at)
 	}
-	re := regexp.MustCompile(rfc3339Pattern)
+	re := regexp.MustCompile(at.Pattern)
 	for value, want := range map[string]bool{
 		"2026-12-06T09:25:00+05:30":   true,
 		"2026-12-06T03:55:00Z":        true,
 		"2026-12-06T03:55:00.250Z":    true,
 		"2026-12-06T09:25:00":         false,
+		"2026-12-06T9:25:00Z":         false,
+		"2026-12-06T09:25:00+24:60":   false,
 		"2026-12-06 09:25:00Z":        false,
 		"tomorrow":                    false,
 		"2026-12-06T09:25:00Z --json": false,
 	} {
 		if got := re.MatchString(value); got != want {
-			t.Errorf("rfc3339Pattern match %q = %v, want %v", value, got, want)
+			t.Errorf("at pattern match %q = %v, want %v", value, got, want)
 		}
 	}
 	if !strings.Contains(row.Description, "cron | in | at") {
