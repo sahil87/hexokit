@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings Scope Studies</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&display=swap">
+<style>
+body { margin: 0 }
+[hidden] { display: none !important }
+/* Layout: one reading column; the live Settings mock is the centrepiece, flanked by its controls above and the wording + inventory tables below. */
+:root {
+  --bg: #0c0e13; --panel: #12151c; --fg: #e3e6ee; --muted: #8d95a8; --line: #2b3141; --accent: #2fca6b; --warn: #e5b53a;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) {
+  --bg: #f2f3f6; --panel: #ffffff; --fg: #1b1e26; --muted: #5d6475; --line: #d2d6de; --accent: #15803d; --warn: #9a6b00; color-scheme: light } }
+:root[data-theme="light"] {
+  --bg: #f2f3f6; --panel: #ffffff; --fg: #1b1e26; --muted: #5d6475; --line: #d2d6de; --accent: #15803d; --warn: #9a6b00; color-scheme: light }
+
+* { box-sizing: border-box }
+body { background: var(--bg); color: var(--fg); font: 15px/1.6 var(--sans); padding-block: 2.5rem 4rem;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)) }
+.page { max-width: 1040px; margin: 0 auto; display: flex; flex-direction: column; gap: 2.75rem }
+h1 { font: 700 clamp(1.5rem, 4vw, 2.1rem)/1.15 var(--mono); margin: 0; letter-spacing: -0.01em; text-wrap: balance }
+.deck { max-width: 66ch; color: var(--muted); margin: .75rem 0 0 }
+.deck b { color: var(--fg); font-weight: 500 }
+section { display: flex; flex-direction: column; gap: 1rem; min-width: 0 }
+h2 { font: 500 .78rem/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; margin: 0; display: flex; align-items: center; gap: .75rem; color: var(--fg) }
+h2::before { content: "["; color: var(--accent) } h2 span::after { content: " ]"; color: var(--accent) }
+h2::after { content: ""; flex: 1; height: 1px; background: var(--line) }
+p { margin: 0; max-width: 68ch } .muted { color: var(--muted) }
+code, kbd { font: .86em var(--mono) }
+.scroll { overflow-x: auto; min-width: 0 }
+table { border-collapse: collapse; width: 100%; min-width: 600px; font-size: .86rem }
+.atab { min-width: 0 }
+th { text-align: left; font: 500 .68rem var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); padding: .5rem .75rem .5rem 0; border-bottom: 1px solid var(--line); white-space: nowrap }
+td { padding: .55rem .75rem .55rem 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent); vertical-align: top }
+td.k { font-family: var(--mono); font-size: .8rem; white-space: nowrap }
+.old { color: var(--muted) } .new { color: var(--fg) }
+
+/* page-level controls */
+.bar { display: flex; flex-wrap: wrap; gap: .75rem 1.5rem; align-items: center }
+.ctl { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem }
+.ctl > span { font: 500 .68rem var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted) }
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 6px; overflow: hidden }
+.seg button { font: 500 .78rem var(--mono); color: var(--muted); background: transparent; border: 0; border-right: 1px solid var(--line); padding: .4rem .7rem; cursor: pointer }
+.seg button:last-child { border-right: 0 }
+.seg button[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--fg) }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+.note { font: .8rem/1.5 var(--mono); color: var(--muted); border-left: 2px solid var(--accent); padding: .1rem 0 .1rem .75rem; min-height: 2.6em }
+.note b { color: var(--fg); font-weight: 500 }
+
+/* ── the mock: its own surface with the product's palettes, independent of the page theme ── */
+.mock { --m-bg: #0f1117; --m-card: #171b24; --m-inset: #0a0c12; --m-well: #303135; --m-chrome: #1a1b1f; --m-fg: #e8eaf0; --m-2: #7a8394; --m-line: #454d66; --m-green: #22c55e; --m-ink: #22c55e;
+  background: var(--m-bg); color: var(--m-fg); font: 11px/1.5 var(--mono); border: 1px solid var(--m-line); border-radius: 10px; overflow: hidden; --hc: #a78bfa }
+.mock[data-pal="tokyo"] { --m-bg: #1a1b26; --m-card: #1f2335; --m-inset: #16161e; --m-well: #2f334d; --m-chrome: #1f2335; --m-fg: #c0caf5; --m-2: #8a93bd; --m-line: #3b4261; --m-green: #9ece6a; --m-ink: #9ece6a }
+.mock[data-pal="light"] { --m-bg: #f8f9fb; --m-card: #ffffff; --m-inset: #e8eaef; --m-well: #d6d6d7; --m-chrome: #e9eaeb; --m-fg: #1a1d24; --m-2: #626a79; --m-line: #cdd2da; --m-green: #16a34a; --m-ink: #00742a }
+.mock button { font: inherit; color: inherit; cursor: pointer }
+.strip { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; background: linear-gradient(90deg, color-mix(in srgb, var(--hc) 34%, var(--m-chrome)), var(--m-chrome) 62%); border-bottom: 1px solid var(--m-line) }
+.dots { display: flex; gap: 6px } .dots i { width: 10px; height: 10px; border-radius: 50%; background: var(--m-2); opacity: .55 }
+.sqs { display: flex; gap: 6px }
+.sq { width: 16px; height: 16px; border-radius: 4px; border: 1px solid color-mix(in srgb, var(--m-fg) 30%, transparent); background: var(--c); padding: 0 }
+.sq[aria-pressed="true"] { outline: 2px solid var(--m-fg); outline-offset: 1px }
+.plate { color: var(--m-fg); font-weight: 700; white-space: nowrap } .plate small { color: var(--m-2); font-weight: 400; font-size: 10px }
+.bbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px 8px 0; background: var(--m-chrome); border-bottom: 1px solid var(--m-line) }
+.btab { border: 1px solid var(--m-line); border-bottom: 0; border-radius: 6px 6px 0 0; background: transparent; padding: 4px 10px; color: var(--m-2) }
+.btab[aria-pressed="true"] { background: var(--m-bg); color: var(--m-fg) }
+.btab i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; background: var(--c); margin-right: 6px }
+.shead { display: flex; justify-content: space-between; align-items: center; padding: 9px 12px; border-bottom: 1px solid var(--m-line); font-size: 12px; font-weight: 500 }
+.legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 1px; background: var(--m-line); border-bottom: 1px solid var(--m-line) }
+.lg { display: flex; flex-direction: column; gap: 2px; text-align: left; background: var(--m-card); border: 0; padding: 8px 12px; min-width: 0 }
+.lg[aria-pressed="true"] { background: color-mix(in srgb, var(--m-green) 14%, var(--m-card)) }
+.lg b { display: flex; align-items: center; gap: 7px; font-weight: 700; font-size: 11px; letter-spacing: .04em }
+.lg span { color: var(--m-2); font-size: 10px }
+.sbody { display: flex; gap: 12px; padding: 12px; align-items: flex-start }
+.rail { display: flex; flex-direction: column; gap: 2px; width: 150px; flex: none; border-right: 1px solid var(--m-line); padding-right: 12px }
+.rail button { text-align: left; background: transparent; border: 0; border-radius: 4px; padding: 6px 10px; font-size: 12px; color: var(--m-2); white-space: nowrap }
+.rail button[aria-pressed="true"] { background: color-mix(in srgb, var(--m-green) 15%, transparent); color: var(--m-fg) }
+.panel { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 16px }
+.gh { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; border-bottom: 1px solid var(--m-line); padding-bottom: 6px; margin-bottom: 2px }
+.gh b { display: flex; align-items: center; gap: 7px; font-size: 10px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase }
+.gh b em { font-style: normal; color: var(--m-2); text-transform: none; letter-spacing: 0 }
+.gh span { font-size: 10px; color: var(--m-2) }
+.row { display: grid; grid-template-columns: 180px 1fr auto; gap: 6px 20px; padding: 10px 0; border-bottom: 1px solid color-mix(in srgb, var(--m-line) 40%, transparent); align-items: start; position: relative; transition: opacity .15s }
+.row.dim { opacity: .28 }
+.row.gut { padding-left: 22px }
+.row.gut::before { content: ""; position: absolute; left: 6px; top: 0; bottom: 0; width: 0; border-left: 2px solid var(--m-2) }
+.row.gut.s-host::before { border-left: 3px solid var(--hc) } .row.gut.s-app::before { border-left: 3px double var(--m-fg) } .row.gut.s-local::before { border-left: 2px dotted var(--m-2) }
+.row.gut > .mk { position: absolute; left: 1px; top: 12px }
+.row.gut > .mk.host { box-shadow: 0 0 0 2px var(--m-bg) }
+.row.gut > .mk.local { background: var(--m-bg); box-shadow: 0 0 0 2px var(--m-bg) }
+.row.gut.s-app::before { top: 28px }
+.row.pulse { animation: pulse .9s ease-out }
+@keyframes pulse { from { background: color-mix(in srgb, var(--hc) 30%, transparent) } to { background: transparent } }
+@media (prefers-reduced-motion: reduce) { .row.pulse { animation: none } .row { transition: none } }
+.lab { font-size: 12px; min-width: 0 } .lab small { display: block; color: var(--m-2); font-size: 10px; margin-top: 2px; line-height: 1.5 }
+.lab code { display: block; color: color-mix(in srgb, var(--m-2) 75%, transparent); font: 10px var(--mono); margin-top: 2px; overflow-wrap: anywhere }
+.c { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0 }
+.tag { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--m-line); border-radius: 999px; padding: 1px 8px 1px 6px; font-size: 10px; color: var(--m-2); white-space: nowrap; align-self: start }
+.mk { display: inline-block; width: 11px; height: 11px; flex: none }
+.mk.host { background: var(--hc); border-radius: 3px; border: 1px solid color-mix(in srgb, var(--m-fg) 35%, transparent) }
+.mk.app { background: currentColor; clip-path: polygon(50% 0, 95% 25%, 95% 75%, 50% 100%, 5% 75%, 5% 25%); color: var(--m-fg) }
+.mk.local { border: 1.5px dashed var(--m-2); border-radius: 50% }
+.chip { border: 1px solid var(--m-line); border-radius: 4px; background: transparent; padding: 3px 8px; font-size: 12px }
+.chip[aria-pressed="true"] { background: var(--m-well); color: var(--m-ink); border-color: color-mix(in srgb, var(--m-line) 60%, transparent) }
+.mock input[type="text"] { font: 12px var(--mono); color: var(--m-fg); background: transparent; border: 1px solid var(--m-line); border-radius: 4px; padding: 6px 8px; width: min(100%, 240px) }
+.sw { width: 32px; height: 18px; border-radius: 999px; border: 1px solid var(--m-line); background: var(--m-inset); position: relative; padding: 0 }
+.sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--m-2); transition: left .12s }
+.sw[aria-pressed="true"] { background: color-mix(in srgb, var(--m-green) 30%, transparent); border-color: var(--m-green) } .sw[aria-pressed="true"]::after { left: 16px; background: var(--m-green) }
+.swt { width: 18px; height: 18px; border-radius: 4px; border: 1px solid color-mix(in srgb, var(--m-fg) 30%, transparent); background: var(--c); padding: 0 }
+.swt[aria-pressed="true"] { outline: 2px solid var(--m-fg); outline-offset: 1px }
+.mock input[type="range"] { accent-color: var(--m-green); width: 130px }
+.val { font-size: 12px; min-width: 4ch; text-align: center } .ro { color: var(--m-2); font-size: 11px }
+.mock kbd { border: 1px solid var(--m-line); border-radius: 3px; padding: 1px 5px; font-size: 11px; background: var(--m-card) }
+.foot { color: var(--m-2); font-size: 10px; border-top: 1px solid var(--m-line); padding-top: 8px }
+.term { border-top: 1px solid var(--m-line); background: var(--m-inset); padding: 10px 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.5 }
+.term b { color: var(--m-green); font-weight: 500 } .term small { font-size: 10px; color: var(--m-2) }
+.atab { width: 100% } .atab td, .atab th { border-color: color-mix(in srgb, var(--m-line) 45%, transparent); padding: 6px 12px 6px 0 } .atab th { color: var(--m-2); font-size: 9.5px }
+.atab td { font-size: 11px } .atab td:first-child { white-space: nowrap } .atab tr.dim { opacity: .28 }
+@media (max-width: 640px) {
+  .sbody { flex-direction: column } .rail { flex-direction: row; width: auto; align-self: stretch; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--m-line); padding: 0 0 8px }
+  .row { grid-template-columns: 1fr } .plate small { display: none }
+}
+.filters { display: flex; flex-wrap: wrap; gap: .5rem }
+.pill { display: inline-flex; align-items: center; gap: .4rem; font: 500 .72rem var(--mono); border: 1px solid var(--line); border-radius: 999px; padding: .12rem .6rem; color: var(--muted); white-space: nowrap }
+.pill i { width: .6rem; height: .6rem; display: inline-block }
+.pill.host i { background: var(--fg); border-radius: 2px } .pill.app i { background: var(--fg); clip-path: polygon(50% 0, 95% 25%, 95% 75%, 50% 100%, 5% 75%, 5% 25%) } .pill.local i { border: 1.5px dashed var(--muted); border-radius: 50% }
+ol.rec { margin: 0; padding-left: 1.3rem; display: flex; flex-direction: column; gap: .6rem; max-width: 70ch }
+ol.rec b { font-weight: 600 }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <h1>Settings Scope Studies</h1>
+    <p class="deck">HexoKit keeps settings in three places. <b>The host</b> keeps what every device should see. <b>The desktop app</b> keeps what should follow you from host to host. A few values are kept <b>only here</b>, for one host inside one app or browser. The Settings panel says which is which in 10px grey text. This study tries three clearer ways to show it. Treatment C was chosen.</p>
+  </header>
+
+  <section>
+    <h2><span>What the panel says today</span></h2>
+    <div class="scroll"><table>
+      <thead><tr><th>Where</th><th>What it says</th><th>What is true</th></tr></thead>
+      <tbody>
+        <tr><td class="k">Group headings</td><td class="old">THIS HOST · THIS APP · THIS DEVICE, each with a grey hint on the far right</td><td>No icon, no name. On a wide window the hint sits far from the heading it explains.</td></tr>
+        <tr><td class="k">This device</td><td class="old">“stored in this browser only”</td><td>Inside the desktop app there is no browser. These values are kept per host, so they change when you switch hosts.</td></tr>
+        <tr><td class="k">Notifications</td><td class="old">“OS notifications from this app”</td><td>The switch is per host. Turning it on for one host does not turn it on for the others.</td></tr>
+        <tr><td class="k">Agents</td><td class="old">“~/.config/gig/ · machine-wide”</td><td>All of it lives on the host. Dispatch lives in a different file, <code>~/.fab-kit/config.yaml</code>.</td></tr>
+        <tr><td class="k">Shortcuts</td><td class="old">A footer: “stored in this browser (localStorage · hexokit-keybindings)”</td><td>Kept per host, said only at the bottom of a long tab.</td></tr>
+        <tr><td class="k">All settings</td><td class="old">Lists host keys only</td><td>App values with no row of their own (overall zoom, sidebar width) are shown nowhere.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section>
+    <h2><span>Try it</span></h2>
+    <p>Change a value, then switch host with the coloured squares. Host values change with the host. App values stay. The example hosts and their values are made up.</p>
+    <div class="bar">
+      <div class="ctl"><span>Treatment</span><div class="seg" id="treat">
+        <button id="t-today" data-v="today">Today</button><button id="t-A" data-v="A">A · Named headings</button><button id="t-B" data-v="B">B · Row tags</button><button id="t-C" data-v="C">C · Margin marks</button></div></div>
+      <div class="ctl"><span>Opened in</span><div class="seg" id="surface">
+        <button id="s-app" data-v="app">Desktop app</button><button id="s-browser" data-v="browser">Browser</button></div></div>
+    </div>
+    <div class="mock" id="mock"></div>
+    <div class="note" id="note" aria-live="polite"></div>
+  </section>
+
+  <section>
+    <h2><span>The three treatments</span></h2>
+    <div class="scroll"><table>
+      <thead><tr><th>Treatment</th><th>How it shows scope</th><th>Good</th><th>Cost</th></tr></thead>
+      <tbody>
+        <tr><td class="k">A · Named headings</td><td>Rows stay grouped by where they are stored. Each heading carries a mark and a real name: the host’s colour square and name, or the app’s hexagon.</td><td>Smallest change. The host square is the one you already click in the titlebar.</td><td>Rows about one topic can sit in two groups (terminal font under the app, quake opacity under only-here).</td></tr>
+        <tr><td class="k">B · Row tags</td><td>Rows are grouped by topic. Every row ends in a tag naming where it is stored.</td><td>Nothing to infer. Each row answers the question itself.</td><td>Ten identical tags in a row of ten host settings is noise.</td></tr>
+        <tr><td class="k">C · Margin marks</td><td>Rows are grouped by topic. A mark and a rail in the left margin show the scope.</td><td>Quiet. Runs of the same scope read as one block.</td><td>Needs the legend to be learned once. No words on the row.</td></tr>
+      </tbody>
+    </table></div>
+    <p class="muted">All three add the same strip under the Settings title: one cell per place, with the host’s real name. Click a cell to dim everything stored elsewhere.</p>
+  </section>
+
+  <section>
+    <h2><span>Wording</span></h2>
+    <div class="scroll"><table>
+      <thead><tr><th>Today</th><th>Proposed in the desktop app</th><th>Proposed in a browser</th></tr></thead>
+      <tbody>
+        <tr><td class="old">THIS HOST<br>stored on this instance, shared by every device</td><td class="new">■ WS-02 · this host<br>saved on ws-02 · same on every device that opens it</td><td class="new">same</td></tr>
+        <tr><td class="old">THIS APP<br>stored in HexoKit Desktop · applies to every host you open in it</td><td class="new">⬢ HEXOKIT DESKTOP · this app<br>saved on this computer · same on every host</td><td class="muted">not shown</td></tr>
+        <tr><td class="old">THIS DEVICE<br>stored in this browser only</td><td class="new">◌ ONLY HERE<br>saved for ws-02 inside this app · not shared</td><td class="new">◌ THIS BROWSER<br>saved in this browser for ws-02 · not shared</td></tr>
+        <tr><td class="old">Notifications<br>OS notifications from this app</td><td class="new">OS notifications for ws-02</td><td class="new">Web Push to this browser for ws-02</td></tr>
+        <tr><td class="old">AGENTS<br>~/.config/gig/ · machine-wide</td><td class="new" colspan="2">■ WS-02 · this host<br>presets in ~/.config/gig/ · dispatch in ~/.fab-kit/config.yaml</td></tr>
+        <tr><td class="old">Shortcuts footer</td><td class="new" colspan="2">The same heading as everywhere else, at the top of the tab</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section>
+    <h2><span>Where everything is stored</span></h2>
+    <div class="filters" id="invf"></div>
+    <div class="scroll"><table id="inv"><thead><tr><th>Setting</th><th>Stored in</th><th>Key</th><th>Row in Settings</th></tr></thead><tbody></tbody></table></div>
+  </section>
+
+  <section>
+    <h2><span>Decisions</span></h2>
+    <p class="muted">Recorded 2026-12-05.</p>
+    <ol class="rec">
+      <li><b>Treatment C ships: margin marks, with the strip.</b> Chosen for how it looks. Rows are grouped by topic, and the mark and rail in the left margin say where each row is stored.</li>
+      <li><b>A and B are not built.</b> A (named headings) was the smallest change and was the study’s own recommendation. B (row tags) repeats the same tag down every run of rows.</li>
+      <li><b>“Only here” is the name</b> for values kept for one host inside the desktop app. In a browser the same group is “This browser”.</li>
+      <li><b>All settings gains a “Stored in” column</b> and lists the app values that have no row (overall zoom, sidebar open and width) as read-only lines.</li>
+      <li><b>The Agents heading and the Notifications sublabel are corrected</b> as in the wording table.</li>
+      <li><b>Notifications and quake terminal opacity move to the app</b> in a follow-on change, so that shortcuts are the only values left in “Only here”.</li>
+    </ol>
+  </section>
+</div>
+
+<script>
+(function () {
+  var HOSTS = [
+    { id: 'ws-01', os: 'linux', v: { name: 'ws-01', ssh: 'ws-01', pal: 'dark', color: '#e2a336', conn: false, auto: true, eggs: true, preset: 'opus-codex', disp: 'pane', reap: true }, l: { notif: true, quake: 95, font: 13, next: 'F9' } },
+    { id: 'ws-02', os: 'linux', v: { name: 'ws-02', ssh: 'sahil@ws-02', pal: 'tokyo', color: '#a78bfa', conn: true, auto: true, eggs: false, preset: 'fable-codex', disp: 'pane', reap: true }, l: { notif: true, quake: 95, font: 15, next: 'F9' } },
+    { id: 'mini', os: 'macOS', v: { name: 'mini', ssh: '', pal: 'light', color: '#34b27b', conn: false, auto: false, eggs: true, preset: 'none', disp: 'native', reap: false }, l: { notif: false, quake: 85, font: 12, next: '⌥→' } }
+  ];
+  var S = { treat: 'C', surface: 'app', host: 'ws-02', tab: 'appearance', spot: null,
+    app: { effect: 'Glow', motion: 'Light slides', font: 15, zoom: '110%', sbOpen: 'open', sbWidth: '280px' } };
+  var PAL = { dark: 'Default Dark', tokyo: 'Tokyo Night', light: 'Default Light' };
+  var COLORS = ['#e2a336', '#e06c75', '#a78bfa', '#5b8af0', '#2bb5c4', '#34b27b'];
+  var TABS = [['general', 'General'], ['appearance', 'Appearance'], ['agents', 'Agents'], ['shortcuts', 'Shortcuts'], ['all', 'All settings']];
+  function H() { return HOSTS.filter(function (h) { return h.id === S.host; })[0]; }
+  function fontScope() { return S.surface === 'app' ? 'app' : 'local'; }
+
+  // Every row: where it lives decides which object holds its value.
+  var ROWS = [
+    { id: 'name', tab: 'general', scope: 'host', topic: 'Identity', label: 'Instance name', sub: 'Display name for this instance; empty uses the hostname', key: 'instance_name', kind: 'text', f: 'name' },
+    { id: 'ssh', tab: 'general', scope: 'host', topic: 'Identity', label: 'SSH host', sub: 'Used verbatim in editor deeplinks', key: 'ssh_host', kind: 'text', f: 'ssh' },
+    { id: 'conn', tab: 'general', scope: 'host', topic: 'Connections', label: 'ChatGPT connector', sub: 'Lets ChatGPT reach this host through a tunnel', key: 'openai_mcp.enabled', kind: 'sw', f: 'conn' },
+    { id: 'auto', tab: 'general', scope: 'host', topic: 'Behaviour', label: 'Auto-name tabs', sub: 'Asks the operator to fix tab names when agents go idle', key: 'auto_name', kind: 'sw', f: 'auto' },
+    { id: 'eggs', tab: 'general', scope: 'host', topic: 'Behaviour', label: 'Easter eggs', sub: 'The fist when a PR merges, the eye when an update is available', key: 'easter_eggs', kind: 'sw', f: 'eggs' },
+    { id: 'notif', tab: 'general', scope: 'local', topic: 'Notifications', label: 'Notifications', sub: function () { return S.treat === 'today' ? (S.surface === 'app' ? 'OS notifications from this app' : 'Web Push to this browser') : (S.surface === 'app' ? 'OS notifications for ' + S.host : 'Web Push to this browser for ' + S.host); }, key: 'hexokit-shell-notifications', kind: 'sw', f: 'notif' },
+    { id: 'pal', tab: 'appearance', scope: 'host', topic: 'Theme and colour', label: 'Theme', sub: 'The theme this host shows on every device', key: 'theme', kind: 'seg', f: 'pal', opts: ['dark', 'tokyo', 'light'], names: PAL },
+    { id: 'color', tab: 'appearance', scope: 'host', topic: 'Theme and colour', label: 'Host color', sub: 'The square in the titlebar', key: 'instance_color', kind: 'swatch', f: 'color' },
+    { id: 'effect', tab: 'appearance', scope: 'app', only: 'app', topic: 'Titlebar', label: 'Host strip effect', sub: 'How the titlebar lights up for the active host', key: 'strip.effect', kind: 'seg', f: 'effect', opts: ['Glow', 'Livery', 'Halftone', 'Flat'] },
+    { id: 'motion', tab: 'appearance', scope: 'app', only: 'app', topic: 'Titlebar', label: 'On switch', sub: 'Reduced motion always uses Cut', key: 'strip.motion', kind: 'seg', f: 'motion', opts: ['Light slides', 'Slide + sweep', 'Cut'] },
+    { id: 'font', tab: 'appearance', scope: fontScope, topic: 'Terminal', label: 'Terminal font size', sub: '8–24px', key: function () { return S.surface === 'app' ? 'viewer.terminalFontSize' : 'hexokit-terminal-font-size'; }, kind: 'step', f: 'font' },
+    { id: 'quake', tab: 'appearance', scope: 'local', topic: 'Terminal', label: 'Quake terminal opacity', sub: 'Desktop quake terminal background', key: 'hexokit-quake-terminal-opacity', kind: 'range', f: 'quake' },
+    { id: 'preset', tab: 'agents', scope: 'host', topic: 'Presets', label: 'Machine default', sub: 'Used when a workspace, group or tab does not pick its own', key: '~/.config/gig/', kind: 'seg', f: 'preset', opts: ['none', 'opus-codex', 'fable-codex'] },
+    { id: 'disp', tab: 'agents', scope: 'host', topic: 'Dispatch', label: 'Dispatch mode', sub: 'Preference ceiling: pane → native → headless', key: '~/.fab-kit/config.yaml · dispatch.mode', kind: 'seg', f: 'disp', opts: ['pane', 'native', 'headless'] },
+    { id: 'reap', tab: 'agents', scope: 'host', topic: 'Dispatch', label: 'Reap finished panes', sub: 'Close a worker’s pane when its stage is done', key: '~/.fab-kit/config.yaml · dispatch.reap_done', kind: 'sw', f: 'reap' },
+    { id: 'next', tab: 'shortcuts', scope: 'local', topic: 'Bindings', label: 'Next tab', sub: 'Your override of the default', key: 'hexokit-keybindings', kind: 'seg', f: 'next', opts: ['F9', 'F10', '⌥→'] },
+    { id: 'macro', tab: 'shortcuts', scope: 'local', topic: 'Bindings', label: 'Macro: review', sub: 'Runs the riff preset “review”', key: 'hexokit-macros', kind: 'ro', text: 'F7' }
+  ];
+  function scopeOf(r) { return typeof r.scope === 'function' ? r.scope() : r.scope; }
+  function store(r) { var s = scopeOf(r); return s === 'app' ? S.app : s === 'host' ? H().v : H().l; }
+  function txt(x) { return typeof x === 'function' ? x() : x; }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+  function scopeInfo(s) {
+    var h = S.host;
+    if (s === 'host') return { name: h, role: 'this host', hint: 'saved on ' + h + ' · same on every device that opens it', old: 'This host', oldHint: 'stored on this instance, shared by every device' };
+    if (s === 'app') return { name: 'HexoKit Desktop', role: 'this app', hint: 'saved on this computer · same on every host', old: 'This app', oldHint: 'stored in HexoKit Desktop · applies to every host you open in it' };
+    return S.surface === 'app'
+      ? { name: 'Only here', role: '', hint: 'saved for ' + h + ' inside this app · not shared', old: 'This device', oldHint: 'stored in this browser only' }
+      : { name: 'This browser', role: '', hint: 'saved in this browser for ' + h + ' · not shared', old: 'This device', oldHint: 'stored in this browser only' };
+  }
+  function mk(s) { return '<i class="mk ' + s + '"></i>'; }
+
+  function control(r) {
+    var v = store(r)[r.f], a = ' data-row="' + r.id + '"';
+    if (r.kind === 'text') return '<input type="text" id="in-' + r.id + '"' + a + ' value="' + esc(v) + '" aria-label="' + esc(r.label) + '">';
+    if (r.kind === 'sw') return '<button class="sw"' + a + ' aria-pressed="' + !!v + '" aria-label="' + esc(r.label) + '"></button><span class="ro">' + (r.id === 'notif' ? (v ? 'Enabled' : 'Not enabled') : (v ? 'on' : 'off')) + '</span>';
+    if (r.kind === 'seg') return r.opts.map(function (o) { return '<button class="chip"' + a + ' data-v="' + esc(o) + '" aria-pressed="' + (o === v) + '">' + esc(r.names ? r.names[o] : o) + '</button>'; }).join('');
+    if (r.kind === 'swatch') return COLORS.map(function (c) { return '<button class="swt"' + a + ' data-v="' + c + '" style="--c:' + c + '" aria-pressed="' + (c === v) + '" aria-label="colour ' + c + '"></button>'; }).join('');
+    if (r.kind === 'step') return '<button class="chip"' + a + ' data-d="-1" aria-label="Decrease">−</button><span class="val">' + v + 'px</span><button class="chip"' + a + ' data-d="1" aria-label="Increase">+</button>';
+    if (r.kind === 'range') return '<input type="range" id="in-' + r.id + '"' + a + ' min="50" max="100" step="5" value="' + v + '" aria-label="' + esc(r.label) + '"><span class="val">' + v + '%</span>';
+    return '<kbd>' + esc(r.text) + '</kbd>';
+  }
+  function rowHtml(r) {
+    var s = scopeOf(r), t = S.treat, cls = 'row s-' + s + (S.spot && S.spot !== s ? ' dim' : '') + (t === 'C' ? ' gut' : '');
+    var tag = t === 'B' ? '<span class="tag">' + mk(s) + esc(scopeInfo(s).name) + '</span>' : '<span></span>';
+    return '<div class="' + cls + '" data-scope="' + s + '" id="row-' + r.id + '">' + (t === 'C' ? mk(s) : '') +
+      '<div class="lab">' + esc(r.label) + '<small>' + esc(txt(r.sub)) + '</small>' + (t !== 'today' || /\./.test(txt(r.key)) && s !== 'local' ? '<code>' + esc(txt(r.key)) + '</code>' : '') + '</div>' +
+      '<div class="c">' + control(r) + '</div>' + tag + '</div>';
+  }
+  function heading(label, hint, mark, role) {
+    return '<div class="gh"><b>' + (mark || '') + esc(label) + (role ? ' <em>· ' + esc(role) + '</em>' : '') + '</b><span>' + esc(hint || '') + '</span></div>';
+  }
+  function panel() {
+    var t = S.treat, rows = ROWS.filter(function (r) { return r.tab === S.tab && (!r.only || r.only === S.surface); }), out = '';
+    if (S.tab === 'all') return allPanel();
+    if (t === 'B' || t === 'C') {
+      var topics = [];
+      rows.forEach(function (r) { if (topics.indexOf(r.topic) < 0) topics.push(r.topic); });
+      topics.forEach(function (tp) { out += '<div>' + heading(tp, '') + rows.filter(function (r) { return r.topic === tp; }).map(rowHtml).join('') + '</div>'; });
+    } else {
+      ['host', 'app', 'local'].forEach(function (s) {
+        var g = rows.filter(function (r) { return scopeOf(r) === s; }); if (!g.length) return;
+        var i = scopeInfo(s), h;
+        if (t === 'today') h = S.tab === 'agents' ? heading('Agents', '~/.config/gig/ · machine-wide') : S.tab === 'shortcuts' ? '' : heading(i.old, i.oldHint);
+        else h = heading(i.name, S.tab === 'agents' ? 'presets in ~/.config/gig/ · dispatch in ~/.fab-kit/config.yaml' : i.hint, mk(s), i.role);
+        out += '<div>' + h + g.map(rowHtml).join('') + '</div>';
+      });
+    }
+    if (S.tab === 'shortcuts' && t === 'today') out += '<div class="foot">app &amp; custom bindings are stored in this browser (localStorage · hexokit-keybindings) · tmux keys are read live from the server</div>';
+    return out;
+  }
+  function allPanel() {
+    var t = S.treat, list = ROWS.filter(function (r) { return !r.only || r.only === S.surface; }).map(function (r) {
+      var v = store(r)[r.f]; if (r.kind === 'ro') v = r.text; if (r.names) v = r.names[v]; if (typeof v === 'boolean') v = v ? 'on' : 'off';
+      return { label: r.label, v: v === '' ? '(empty)' : v, s: scopeOf(r), note: '' };
+    });
+    var extra = [
+      { label: 'Overall zoom', v: S.app.zoom, s: 'app', note: 'View menu', only: 'app' },
+      { label: 'Sidebar open', v: S.app.sbOpen, s: fontScope(), note: 'toggle button' },
+      { label: 'Sidebar width', v: S.app.sbWidth, s: fontScope(), note: 'drag the edge' },
+      { label: 'log_level', v: 'info', s: 'host', note: '' }, { label: 'tmux_conf', v: '(default)', s: 'host', note: '' }
+    ].filter(function (e) { return !e.only || e.only === S.surface; });
+    if (t === 'today') {
+      list = list.filter(function (x) { return x.s === 'host'; }).concat(extra.filter(function (x) { return x.s === 'host'; }));
+      return '<div>' + heading('Host keys', '~/.config/hexokit/config.yaml') + '<div class="scroll"><table class="atab"><thead><tr><th>Setting</th><th>Value</th></tr></thead><tbody>' +
+        list.map(function (x) { return '<tr><td>' + esc(x.label) + '</td><td>' + esc(x.v) + '</td></tr>'; }).join('') + '</tbody></table></div></div>';
+    }
+    list = list.concat(extra);
+    return '<div>' + heading('Everything, with where it is stored', 'values without a row are read-only here') + '<div class="scroll"><table class="atab"><thead><tr><th>Setting</th><th>Value</th><th>Stored in</th><th>Changed from</th></tr></thead><tbody>' +
+      list.map(function (x) { return '<tr class="' + (S.spot && S.spot !== x.s ? 'dim' : '') + '"><td>' + esc(x.label) + '</td><td>' + esc(x.v) + '</td><td><span class="tag">' + mk(x.s) + esc(scopeInfo(x.s).name) + '</span></td><td class="ro">' + esc(x.note || 'this panel') + '</td></tr>'; }).join('') +
+      '</tbody></table></div></div>';
+  }
+  function legend() {
+    if (S.treat === 'today') return '';
+    var order = S.surface === 'app' ? ['app', 'host', 'local'] : ['host', 'local'];
+    return '<div class="legend">' + order.map(function (s) { var i = scopeInfo(s);
+      return '<button class="lg" data-spot="' + s + '" aria-pressed="' + (S.spot === s) + '"><b>' + mk(s) + esc(i.name.toUpperCase()) + (i.role ? ' · ' + i.role : '') + '</b><span>' + esc(i.hint) + '</span></button>'; }).join('') + '</div>';
+  }
+  function chrome() {
+    if (S.surface === 'app') return '<div class="strip"><span class="dots"><i></i><i></i><i></i></span><span class="sqs">' +
+      HOSTS.map(function (h) { return '<button class="sq" data-host="' + h.id + '" style="--c:' + h.v.color + '" aria-pressed="' + (h.id === S.host) + '" aria-label="Switch to ' + h.id + '" title="' + h.id + '"></button>'; }).join('') +
+      '</span><span class="plate">' + esc(H().v.name || S.host) + ' <small>· ' + H().os + ' · HexoKit Desktop</small></span></div>';
+    return '<div class="bbar">' + HOSTS.map(function (h) { return '<button class="btab" data-host="' + h.id + '" style="--c:' + h.v.color + '" aria-pressed="' + (h.id === S.host) + '"><i></i>http://' + h.id + ':6123</button>'; }).join('') + '</div>';
+  }
+  var mock = document.getElementById('mock'), note = document.getElementById('note');
+  function render(keep) {
+    var h = H(), fs = S.surface === 'app' ? S.app.font : h.l.font;
+    mock.dataset.pal = h.v.pal; mock.style.setProperty('--hc', h.v.color);
+    mock.innerHTML = chrome() + '<div class="shead"><span>Settings</span><span aria-hidden="true">✕</span></div>' + legend() +
+      '<div class="sbody"><nav class="rail" aria-label="Settings tabs">' + TABS.map(function (t) { return '<button data-tab="' + t[0] + '" aria-pressed="' + (t[0] === S.tab) + '">' + t[1] + '</button>'; }).join('') + '</nav><div class="panel">' + panel() + '</div></div>' +
+      '<div class="term" style="font-size:' + fs + 'px"><b>❯</b> gig start worker <small>&nbsp; terminal on ' + esc(S.host) + ' at ' + fs + 'px</small></div>';
+    ['treat', 'surface'].forEach(function (g) { Array.prototype.forEach.call(document.querySelectorAll('#' + g + ' button'), function (b) { b.setAttribute('aria-pressed', b.dataset.v === S[g]); }); });
+    if (keep) { var el = document.getElementById(keep); if (el) { el.focus(); if (el.setSelectionRange && el.type === 'text') el.setSelectionRange(el.value.length, el.value.length); } }
+  }
+  function say(html) { note.innerHTML = html; }
+  function saved(s) {
+    var others = HOSTS.map(function (h) { return h.id; }).join(', ');
+    if (s === 'app') say('Saved in <b>HexoKit Desktop</b>. It now applies on ' + others + '.');
+    else if (s === 'host') say('Saved on <b>' + S.host + '</b>. Every device that opens ' + S.host + ' gets it. The other hosts keep their own value.');
+    else say('Saved <b>only here</b>: for ' + S.host + ' in this ' + (S.surface === 'app' ? 'app' : 'browser') + '. Nothing else sees it.');
+  }
+  mock.addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.host) { var from = S.host; if (from === b.dataset.host) return; S.host = b.dataset.host; render();
+      Array.prototype.forEach.call(mock.querySelectorAll('.row.s-host, .row.s-local'), function (r) { r.classList.add('pulse'); });
+      say('Switched <b>' + from + ' → ' + S.host + '</b>. Host and only-here rows now show ' + S.host + '’s values.' + (S.surface === 'app' ? ' App rows did not change, and neither did the terminal font.' : ' In a browser nothing follows you, so the terminal font changed too.')); return; }
+    if (b.dataset.tab) { S.tab = b.dataset.tab; render(); return; }
+    if (b.dataset.spot) { S.spot = S.spot === b.dataset.spot ? null : b.dataset.spot; render(); return; }
+    var r = ROWS.filter(function (x) { return x.id === b.dataset.row; })[0]; if (!r) return;
+    var st = store(r);
+    if (r.kind === 'sw') st[r.f] = !st[r.f];
+    else if (r.kind === 'step') st[r.f] = Math.max(8, Math.min(24, st[r.f] + Number(b.dataset.d)));
+    else st[r.f] = b.dataset.v;
+    render(); saved(scopeOf(r));
+  });
+  mock.addEventListener('input', function (e) {
+    var el = e.target, r = ROWS.filter(function (x) { return x.id === el.dataset.row; })[0]; if (!r) return;
+    store(r)[r.f] = r.kind === 'range' ? Number(el.value) : el.value; render(el.id); saved(scopeOf(r));
+  });
+  ['treat', 'surface'].forEach(function (g) {
+    document.getElementById(g).addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) return; S[g] = b.dataset.v; S.spot = null; render();
+      if (g === 'surface') say(S.surface === 'app' ? 'In the <b>desktop app</b> there are three places: the app, the host, and only here.' : 'In a <b>browser</b> there is no app store. Terminal font and sidebar fall back to this browser, per host.');
+      else say({ today: 'What ships <b>today</b>: three grey headings with a hint on the far right.', A: '<b>A</b>: grouped by place, each heading named and marked.', B: '<b>B</b>: grouped by topic, a tag on every row.', C: '<b>C</b>: grouped by topic, a mark and rail in the margin.' }[S.treat]); });
+  });
+  render(); say('Showing treatment <b>C</b>, the one chosen, on host <b>ws-02</b>. Step the terminal font, then click another host square.');
+
+  // inventory
+  var INV = [
+    ['Overall zoom', 'app', 'view.zoomLevel', 'no (View menu)'], ['Terminal font size', 'app', 'viewer.terminalFontSize', 'Appearance'], ['Sidebar open', 'app', 'viewer.sidebarOpen', 'no (toggle button)'], ['Sidebar width', 'app', 'viewer.sidebarWidth', 'no (drag)'],
+    ['Host strip effect', 'app', 'strip.effect', 'Appearance'], ['Host strip motion', 'app', 'strip.motion', 'Appearance'], ['Host list and window layout', 'app', 'hosts.json · windows.json', 'no'],
+    ['Instance name', 'host', 'instance_name', 'General'], ['SSH host', 'host', 'ssh_host', 'General'], ['ChatGPT connector', 'host', 'openai_mcp.*', 'General'], ['Auto-name tabs', 'host', 'auto_name', 'General'], ['Easter eggs', 'host', 'easter_eggs', 'General'],
+    ['Theme', 'host', 'theme · theme_dark · theme_light', 'Appearance'], ['Host color', 'host', 'instance_color', 'Appearance'], ['Agent presets', 'host', '~/.config/gig/', 'Agents'], ['Dispatch', 'host', '~/.fab-kit/config.yaml', 'Agents'],
+    ['GUI surface, cron, logging, tmux.conf', 'host', 'gui.* · cron_ticker · log_level · tmux_conf', 'All settings'], ['Workspace colours, board order', 'host', 'server_colors · board_order', 'no (sidebar)'],
+    ['Notifications', 'local', 'hexokit-shell-notifications', 'General'], ['Quake terminal opacity', 'local', 'hexokit-quake-terminal-opacity', 'Appearance'], ['Keybindings', 'local', 'hexokit-keybindings', 'Shortcuts'], ['Macros', 'local', 'hexokit-macros', 'Shortcuts'],
+    ['Sidebar section toggles and panel heights', 'local', 'hexokit-sidebar-section-* · hexokit-panel-*', 'no'], ['Compose strip on/off', 'local', 'hexokit-compose-strip', 'no'], ['Quake terminal size', 'local', 'hexokit-quake-terminal-geometry', 'no'],
+    ['Fixed width, scroll lock', 'local', 'hexokit-fixed-width · hexokit-scroll-lock', 'no'], ['Web tile zoom', 'local', 'hexokit-web-zoom', 'no'], ['Last tab, collapsed groups, layouts, drafts', 'local', 'hexokit-last-window:* · rk-layout:* …', 'no (belongs to the host)']
+  ];
+  var NAMES = { app: 'App', host: 'Host', local: 'Only here' }, invFilter = 'all';
+  function renderInv() {
+    document.getElementById('invf').innerHTML = '<div class="seg">' + ['all', 'app', 'host', 'local'].map(function (k) { return '<button id="f-' + k + '" data-f="' + k + '" aria-pressed="' + (k === invFilter) + '">' + (k === 'all' ? 'All' : NAMES[k]) + ' · ' + INV.filter(function (r) { return k === 'all' || r[1] === k; }).length + '</button>'; }).join('') + '</div>';
+    document.querySelector('#inv tbody').innerHTML = INV.filter(function (r) { return invFilter === 'all' || r[1] === invFilter; }).map(function (r) {
+      return '<tr><td>' + esc(r[0]) + '</td><td><span class="pill ' + r[1] + '"><i></i>' + NAMES[r[1]] + '</span></td><td class="k" style="white-space:normal">' + esc(r[2]) + '</td><td class="muted">' + esc(r[3]) + '</td></tr>'; }).join('');
+  }
+  document.getElementById('invf').addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) return; invFilter = b.dataset.f; renderInv(); });
+  renderInv();
+})();
+</script>
+</body>
+</html>

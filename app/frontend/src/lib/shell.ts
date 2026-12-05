@@ -15,7 +15,7 @@
 
 import { getHealth } from "@/api/client";
 import { parseStripPrefs, type StripPrefs } from "./shell-strip";
-import { parseViewerPrefs, type ViewerPrefs, type ViewerPrefKey, type ViewerPrefValue } from "./viewer-prefs";
+import { parseAppViewerSnapshot, type AppViewerSnapshot, type ViewerPrefs, type ViewerPrefKey, type ViewerPrefValue } from "./viewer-prefs";
 import { daemonLoopbackOrigin, type WebNativeMode } from "./web-url";
 
 export interface RunkitShell {
@@ -830,8 +830,8 @@ export function setShellPref(key: "strip.effect" | "strip.motion", value: string
   return writeAppPref(key, value);
 }
 
-export async function getShellViewerPrefs(): Promise<ViewerPrefs | null> {
-  return parseViewerPrefs(await getAppPrefs());
+export async function getShellAppViewerSnapshot(): Promise<AppViewerSnapshot | null> {
+  return parseAppViewerSnapshot(await getAppPrefs());
 }
 
 export function setShellViewerPref<K extends ViewerPrefKey>(key: K, value: ViewerPrefValue<K>): Promise<boolean> {
@@ -854,9 +854,9 @@ export async function seedShellViewerPrefs(entries: ViewerPrefs): Promise<boolea
   }
 }
 
-export function onShellViewerPrefsChange(handler: (prefs: ViewerPrefs) => void): () => void {
+export function onShellAppViewerChange(handler: (prefs: AppViewerSnapshot) => void): () => void {
   return subscribe("prefs", "onChange", (payload) => {
-    const prefs = parseViewerPrefs(payload);
+    const prefs = parseAppViewerSnapshot(payload);
     if (prefs) handler(prefs);
   });
 }

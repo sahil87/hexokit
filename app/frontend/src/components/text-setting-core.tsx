@@ -1,3 +1,5 @@
+import { ScopeRow } from "@/components/settings-scope-mark";
+import type { SettingScope } from "@/lib/settings-scope";
 import { settingsAnchorPath, type SettingsAddress } from "@/lib/settings-address";
 import { useEffect, useRef, useState } from "react";
 import { INPUT_FOCUS } from "@/components/controls";
@@ -80,10 +82,6 @@ export function TextSettingError({ error }: { error: string }) {
   );
 }
 
-/** Scope heading — a full-width underlined rule: uppercase scope name left,
- *  storage hint right-aligned on the same line (6j1v). Shared by the dialog's
- *  curated scope groups and the All-settings table's category headers (an
- *  empty hint renders no right span). */
 export function ScopeHeading({ label, hint }: { label: string; hint: string }) {
   return (
     <div className="flex items-baseline justify-between gap-3 border-b border-border pb-1.5 mb-1">
@@ -97,11 +95,19 @@ export function ScopeHeading({ label, hint }: { label: string; hint: string }) {
   );
 }
 
+export function SettingsTopic({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <section aria-label={label}>
+      <ScopeHeading label={label} hint="" />
+      <div className="divide-y divide-border/40">{children}</div>
+    </section>
+  );
+}
+
 /**
- * One preference row (6j1v): label column left (label + optional small
+ * One preference row: label column left (label + optional small
  * sublabel hint underneath), control column right. `min-[480px]:` gates the
- * two-column grid — below it the row stacks label-above-control (today's
- * phone layout) from the same markup. `htmlFor` renders the label as a real
+ * two-column grid. Below it the row stacks label above control. `htmlFor` renders the label as a real
  * `<label>` bound to the row's input; rows whose control has its own labeled
  * elements (theme selects, steppers) pass none. `meta` is a small monospace
  * line under the sublabel (a config key).
@@ -112,6 +118,7 @@ export function PreferenceRow({
   meta,
   htmlFor,
   anchor,
+  scope,
   children,
 }: {
   label: string;
@@ -119,10 +126,11 @@ export function PreferenceRow({
   meta?: string;
   htmlFor?: string;
   anchor?: SettingsAddress;
+  scope?: SettingScope;
   children: React.ReactNode;
 }) {
   return (
-    <div data-settings-anchor={anchor && settingsAnchorPath(anchor)} className="grid grid-cols-1 min-[480px]:grid-cols-[190px_1fr] gap-x-6 gap-y-1.5 py-2.5 items-start">
+    <ScopeRow scope={scope} data-settings-anchor={anchor && settingsAnchorPath(anchor)} className="grid grid-cols-1 min-[480px]:grid-cols-[190px_1fr] gap-x-6 gap-y-1.5 py-2.5 items-start">
       <div className="min-[480px]:pt-1">
         {htmlFor ? (
           <label htmlFor={htmlFor} className="block text-xs text-text-primary">
@@ -134,9 +142,9 @@ export function PreferenceRow({
         {sublabel && (
           <p className="text-[10px] text-text-secondary mt-0.5 leading-relaxed">{sublabel}</p>
         )}
-        {meta && <p className="text-[10px] font-mono text-text-secondary/70 mt-0.5 break-all">{meta}</p>}
+        {meta && <p className="text-[10px] font-mono text-text-secondary/70 mt-0.5 break-words">{meta}</p>}
       </div>
       <div className="min-w-0">{children}</div>
-    </div>
+    </ScopeRow>
   );
 }

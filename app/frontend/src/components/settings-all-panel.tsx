@@ -1,3 +1,9 @@
+import { ScopeRow, useSettingsScope } from "@/components/settings-scope-mark";
+import { scopeInfo, type ScopeContext, type SettingScope } from "@/lib/settings-scope";
+import { useChromeState } from "@/contexts/chrome-context";
+import { useViewerPrefs } from "@/lib/viewer-prefs-store";
+import { zoomPercentage } from "@/lib/viewer-prefs";
+import { SIDEBAR_OPEN_STORAGE_KEY, SIDEBAR_WIDTH_STORAGE_KEY } from "@/lib/viewer-prefs-cache";
 import { registrySettingAddress, settingsAnchorPath } from "@/lib/settings-address";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { SettingsEntry } from "@/api/client";
@@ -17,6 +23,7 @@ import {
   textSettingInputClass,
   TextSettingError,
   ScopeHeading,
+  PreferenceRow,
 } from "@/components/text-setting-core";
 import type { SettingsRegistry } from "@/components/settings-registry-seam";
 import { GuiWMPicker } from "@/components/gui-wm-picker";
@@ -308,7 +315,8 @@ function EntryControl({ entry, registry }: { entry: SettingsEntry; registry: Set
 function RegistryRow({ entry, registry }: { entry: SettingsEntry; registry: SettingsRegistry }) {
   const modified = isModified(entry);
   return (
-    <div
+    <ScopeRow
+      scope="host"
       data-testid={`setting-row-${entry.key}`}
       data-settings-anchor={settingsAnchorPath(registrySettingAddress(entry.key))}
       className="grid grid-cols-1 min-[480px]:grid-cols-[190px_1fr] gap-x-6 gap-y-1.5 py-2 items-start"
@@ -339,7 +347,7 @@ function RegistryRow({ entry, registry }: { entry: SettingsEntry; registry: Sett
       <div className="min-w-0">
         <EntryControl entry={entry} registry={registry} />
       </div>
-    </div>
+    </ScopeRow>
   );
 }
 
@@ -391,6 +399,69 @@ function ConfigYamlFooter() {
   );
 }
 
+type ReadOnlySetting = {
+  label: string;
+  value: string;
+  key: string;
+  scope: SettingScope;
+  changedFrom: string;
+};
+
+function useReadOnlySettings(): ReadOnlySetting[] {
+  const { surface } = useSettingsScope();
+  const { sidebarOpen, sidebarWidth } = useChromeState();
+  const { confirmed, zoomLevel } = useViewerPrefs();
+  const scope: SettingScope = confirmed !== null ? "app" : "local";
+  const entries: ReadOnlySetting[] = [
+    {
+      label: "Sidebar open",
+      value: sidebarOpen ? "Open" : "Closed",
+      key: scope === "app" ? "viewer.sidebarOpen" : SIDEBAR_OPEN_STORAGE_KEY,
+      scope,
+      changedFrom: "Sidebar toggle button",
+    },
+    {
+      label: "Sidebar width",
+      value: `${sidebarWidth}px`,
+      key: scope === "app" ? "viewer.sidebarWidth" : SIDEBAR_WIDTH_STORAGE_KEY,
+      scope,
+      changedFrom: "Drag the sidebar edge",
+    },
+  ];
+  if (surface === "shell") {
+    entries.unshift({
+      label: "Overall zoom",
+      value: zoomLevel === undefined ? "Unavailable" : `${zoomPercentage(zoomLevel)}%`,
+      key: "view.zoomLevel",
+      scope: "app",
+      changedFrom: "View menu",
+    });
+  }
+  return entries;
+}
+
+function KeptElsewhere({ entries, context }: { entries: ReadOnlySetting[]; context: ScopeContext }) {
+  if (entries.length === 0) return null;
+  return (
+    <section aria-label="Kept elsewhere" className="mt-4">
+      <ScopeHeading label="Kept elsewhere" hint="" />
+      <div className="divide-y divide-border/40">
+        {entries.map((entry) => (
+          <PreferenceRow key={entry.key} label={entry.label} scope={entry.scope} meta={entry.key}>
+            <div className="text-xs text-text-primary">{entry.value}</div>
+            <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-2 text-[10px] text-text-secondary">
+              <dt>Stored in</dt>
+              <dd>{scopeInfo(entry.scope, context).name}</dd>
+              <dt>Changed from</dt>
+              <dd>{entry.changedFrom}</dd>
+            </dl>
+          </PreferenceRow>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export function SettingsAllPanel({ registry, initialQuery }: { registry: SettingsRegistry; initialQuery?: string }) {
   const resolvedQuery = initialQuery && registry.entries.some((entry) => entry.ui && entry.key === initialQuery)
     ? initialQuery
@@ -402,9 +473,14 @@ export function SettingsAllPanel({ registry, initialQuery }: { registry: Setting
     setSearch({ initial: resolvedQuery, query: resolvedQuery });
   }
   const { query } = search;
+  const q = query.trim().toLowerCase();
+  const context = useSettingsScope();
+  const keptElsewhere = useReadOnlySettings().filter((entry) =>
+    [entry.label, entry.value, entry.key, entry.changedFrom, scopeInfo(entry.scope, context).name, "Kept elsewhere"]
+      .some((field) => field.toLowerCase().includes(q)),
+  );
 
   const groups = useMemo(() => {
-    const q = query.trim().toLowerCase();
     const visible = registry.entries.filter((e) => {
       if (!e.ui) return false;
       if (!q) return true;
@@ -421,7 +497,7 @@ export function SettingsAllPanel({ registry, initialQuery }: { registry: Setting
       else out.push({ category: e.category, entries: [e] });
     }
     return out;
-  }, [registry.entries, query]);
+  }, [registry.entries, q]);
 
   return (
     <div data-testid="settings-all-panel">
@@ -433,28 +509,28 @@ export function SettingsAllPanel({ registry, initialQuery }: { registry: Setting
         onChange={(e) => setSearch({ initial: resolvedQuery, query: e.target.value })}
         className={`w-full max-w-[320px] bg-transparent text-text-primary p-2 mb-3 border border-border rounded ${INPUT_FOCUS} placeholder:text-text-secondary`}
       />
-      {groups.length === 0 ? (
+      {(registry.entries.length === 0 || (groups.length === 0 && keptElsewhere.length === 0)) && (
         <p className="text-xs text-text-secondary py-2">
           {registry.entries.length === 0 ? "Loading settings…" : `No settings match “${query}”`}
         </p>
-      ) : (
-        groups.map((g) => (
-          // Key on group identity, not the category name: the same category
-          // can recur in split groups when the search filter drops the rows
-          // between two same-category runs.
-          <section
-            key={`${g.category}:${g.entries[0]?.key ?? ""}`}
-            aria-label={`${titleCase(g.category)} settings`}
-          >
-            <ScopeHeading label={titleCase(g.category)} hint="" />
-            <div className="divide-y divide-border/40">
-              {g.entries.map((e) => (
-                <RegistryRow key={e.key} entry={e} registry={registry} />
-              ))}
-            </div>
-          </section>
-        ))
       )}
+      {groups.map((g) => (
+        // Key on group identity, not the category name: the same category
+        // can recur in split groups when the search filter drops the rows
+        // between two same-category runs.
+        <section
+          key={`${g.category}:${g.entries[0]?.key ?? ""}`}
+          aria-label={`${titleCase(g.category)} settings`}
+        >
+          <ScopeHeading label={titleCase(g.category)} hint="" />
+          <div className="divide-y divide-border/40">
+            {g.entries.map((e) => (
+              <RegistryRow key={e.key} entry={e} registry={registry} />
+            ))}
+          </div>
+        </section>
+      ))}
+      <KeptElsewhere entries={keptElsewhere} context={context} />
       <ConfigYamlFooter />
     </div>
   );

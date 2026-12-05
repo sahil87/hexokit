@@ -12,7 +12,7 @@ import {
 import { AgentModels, useAgentModels } from "@/components/settings-agent-models";
 import { DeleteConfirm, NameForm } from "@/components/settings-agent-preset-forms";
 import { PresetEditor } from "@/components/settings-agent-preset-editor";
-import { SettingsSection, smallButtonClass, type GigDocument } from "@/components/settings-agents-shared";
+import { GIG_CONFIG_PATH, SettingsSection, smallButtonClass, type GigDocument } from "@/components/settings-agents-shared";
 import type { OpenSettings } from "@/contexts/settings-dialog-context";
 import {
   duplicateName,
@@ -216,6 +216,7 @@ export function PresetsSection({
   return (
     <SettingsSection
       title="Presets"
+      storagePath={GIG_CONFIG_PATH}
       job={SECTION_JOB}
       testId="presets-section"
       sectionRef={sectionRef}

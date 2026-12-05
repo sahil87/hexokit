@@ -131,7 +131,7 @@ test.describe("Settings dialog — Agents tab", () => {
    * Steps:
    * 1. Stub gig and fab, load `/`, open the palette and run `Settings: Agents`.
    * 2. Assert the dialog is open with Agents selected and the rail order.
-   * 3. Assert the heading hint names gig's config home, and the section
+   * 3. Assert both preset boxes name gig's config home, and the section
    *    headings read Use a preset, Presets, Dispatch.
    * 4. Assert the editor lists gig's four role rows.
    * 5. Assert there is no leftover box, no Session/Worker CLI group and no
@@ -144,7 +144,7 @@ test.describe("Settings dialog — Agents tab", () => {
 
     const tabs = page.getByRole("tablist", { name: "Settings sections" }).getByRole("tab");
     await expect(tabs).toHaveText(["General", "Appearance", "Agents", "Shortcuts", "All settings"]);
-    await expect(page.getByText("~/.config/gig/ · machine-wide")).toBeVisible();
+    await expect(page.getByText("~/.config/gig/")).toHaveCount(2);
     await expect(page.getByRole("heading", { level: 3 })).toHaveText(["Use a preset", "Presets", "Dispatch"]);
     await expect(editor(page).getByTestId(/^role-row-/)).toHaveCount(4);
     for (const role of ["session", "worker", "review", "fast"]) {
@@ -849,7 +849,7 @@ test.describe("Settings dialog — Agents tab", () => {
    * Steps:
    * 1. Stub gig as not installed and fab as installed; open the Agents tab.
    * 2. Assert the install line is shown verbatim.
-   * 3. Assert there is no Use a preset or Presets section.
+   * 3. Assert the install line sits in a host-marked Presets box without preset controls.
    * 4. Assert the Dispatch section renders its dispatch mode row.
    */
   test("gig missing shows the install line and Dispatch still renders", async ({ page }) => {
@@ -861,7 +861,7 @@ test.describe("Settings dialog — Agents tab", () => {
       "gig isn't installed on this host. Install it with `shll install gig` to manage agent presets here.",
     );
     await expect(page.getByTestId("use-preset-section")).toHaveCount(0);
-    await expect(page.getByTestId("presets-section")).toHaveCount(0);
+    await expect(page.getByTestId("presets-section").locator("..")).toHaveAttribute("data-setting-scope", "host");
     await expect(page.getByTestId("agent-preset-select")).toHaveCount(0);
     await expect(page.getByTestId("dispatch-section")).toBeVisible();
     await expect(page.getByTestId("fab-row-dispatch.mode")).toBeVisible();

@@ -12,6 +12,7 @@ import {
 } from "@/api/client";
 import { SETTINGS_PLACES, AGENT_PRESET_SELECT_ID, type SettingsAddress } from "@/lib/settings-address";
 import type { OpenSettings } from "@/contexts/settings-dialog-context";
+import { abbreviateHomePath } from "@/lib/format";
 import { invalidateMachineAgentPresets } from "@/lib/agent-presets";
 import { controlClass } from "@/components/control";
 import { INPUT_FOCUS } from "@/components/controls";
@@ -21,6 +22,7 @@ import {
   ProvenanceChip,
   ResetLink,
   SettingsSection,
+  GIG_CONFIG_PATH,
   errorMessage,
   roleSelectBase,
   stringValue,
@@ -32,14 +34,13 @@ import {
 } from "@/components/settings-agents-shared";
 import {
   PreferenceRow,
-  ScopeHeading,
   TextSettingError,
   useTextSettingDraft,
 } from "@/components/text-setting-core";
 import type { ProjectSession } from "@/types";
 
 /**
- * The Agents tab. Two curated surfaces under one heading, each read and
+ * The Agents tab. Both host configuration documents are read and
  * written exclusively through the daemon's wrapper of its CLI and never cached:
  * agent presets (Use a preset, Presets) over gig's machine-wide files via
  * `/api/gig/*`, and Dispatch over fab-kit's machine config via
@@ -57,7 +58,6 @@ const KEY_MIN_ROWS = "dispatch.min_rows";
 const KEY_REAP_DONE = "dispatch.reap_done";
 const DISPATCH_MODES = ["pane", "native", "headless"];
 const PRESET_UNSET_LABEL = "None — gig's built-in default";
-const GIG_CONFIG_HINT = "~/.config/gig/ · machine-wide";
 
 const GIG_NOT_INSTALLED_MESSAGE =
   "gig isn't installed on this host. Install it with `shll install gig` to manage agent presets here.";
@@ -361,6 +361,7 @@ function MachineDefaultRow({ doc, run, error, busy }: { doc: GigDocument; run: (
   return (
     <PreferenceRow
       label="Machine default"
+      meta="preset"
       sublabel="used when a workspace, group or tab does not pick its own"
     >
       <select
@@ -395,6 +396,7 @@ function UsePresetSection({ doc, runOp }: { doc: GigDocument; runOp: RunOp }) {
   return (
     <SettingsSection
       title="Use a preset"
+      storagePath={GIG_CONFIG_PATH}
       job="Pick which preset this machine uses. Nothing here changes what a preset contains."
       testId="use-preset-section"
       anchor={SETTINGS_PLACES.agentDefault}
@@ -426,8 +428,10 @@ function DispatchSection({ state, write }: { state: FabState; write: Write }) {
     if (state.status === "ready" && state.doc.installed) return <DispatchRows doc={state.doc} write={write} />;
     return null;
   })();
+  const systemPath = state.status === "ready" && state.doc.installed ? state.doc.systemPath : undefined;
   return (
-    <SettingsSection title="Dispatch" job="How worker stages are launched." testId="dispatch-section" anchor={SETTINGS_PLACES.agentDispatch}>
+    <SettingsSection title="Dispatch" job="How worker stages are launched." testId="dispatch-section"
+      storagePath={systemPath && abbreviateHomePath(systemPath)} anchor={SETTINGS_PLACES.agentDispatch}>
       {body}
     </SettingsSection>
   );
@@ -584,8 +588,7 @@ export function SettingsAgentsPanel({
   }
   return (
     <>
-      <ScopeHeading label="Agents" hint={GIG_CONFIG_HINT} />
-      <div className="flex flex-col gap-3 mt-2">
+      <div className="flex flex-col gap-3">
         <GigSections gig={gig} runOp={runGigOp} warnings={gigWarnings} context={{ servers, sessionsByServer }} address={address} onOpenAddress={onOpenAddress} />
         <DispatchSection state={fab} write={write} />
       </div>
@@ -624,9 +627,10 @@ function GigSections({
   }
   if (!gig.doc.installed) {
     return (
-      <p data-testid="gig-not-installed" className="text-xs text-text-secondary py-2.5">
-        {GIG_NOT_INSTALLED_MESSAGE}
-      </p>
+      <SettingsSection title="Presets" job="Manage this host's agent presets." storagePath={GIG_CONFIG_PATH}
+        testId="presets-section">
+        <p data-testid="gig-not-installed" className="text-xs text-text-secondary">{GIG_NOT_INSTALLED_MESSAGE}</p>
+      </SettingsSection>
     );
   }
   return (

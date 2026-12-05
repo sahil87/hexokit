@@ -62,11 +62,12 @@ describe("SettingsAgentsPanel — layout", () => {
     fireEvent.click(within(list).getByRole("option", { name: /^night-shift/ }));
     expect(onOpenAddress).toHaveBeenCalledExactlyOnceWith(agentPresetAddress("night-shift"), { quiet: true });
   });
-  it("renders Use a preset, Presets and Dispatch as boxed sections under the gig heading", async () => {
-    await renderPanel();
+  it("renders Use a preset, Presets and Dispatch as host-marked boxes with their own config paths", async () => {
+    await renderPanel(gigDoc(), fabDoc({ systemPath: "/home/svc/.config/fab-kit/config.yaml" }));
     expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Use a preset", "Presets", "Dispatch"]);
-    expect(screen.getByText("~/.config/gig/ · machine-wide")).toBeInTheDocument();
-    expect(screen.queryByText(/fab-kit\/config\.yaml · machine-wide/)).not.toBeInTheDocument();
+    expect(screen.getAllByText("~/.config/gig/")).toHaveLength(2);
+    expect(within(screen.getByTestId("dispatch-section")).getByText("~/.config/fab-kit/config.yaml")).toBeInTheDocument();
+    expect(screen.getAllByRole("img", { name: "Stored on this host (this host)" })).toHaveLength(3);
   });
 
   it("has no Leftover settings box, no Session/Worker CLI knobs, no agent.* control and no fab CLI-table footer", async () => {
@@ -149,7 +150,7 @@ describe("SettingsAgentsPanel — gig not installed", () => {
     await renderPanel({ installed: false });
     expect(screen.getByTestId("gig-not-installed")).toHaveTextContent(NOT_INSTALLED_LINE);
     expect(screen.queryByTestId("use-preset-section")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("presets-section")).not.toBeInTheDocument();
+    expect(screen.getByTestId("gig-not-installed").closest("[data-setting-scope]")).toHaveAttribute("data-setting-scope", "host");
     expect(screen.queryByTestId("agent-preset-select")).not.toBeInTheDocument();
     expect(screen.getByTestId("dispatch-section")).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "Reap finished panes" })).toBeInTheDocument();

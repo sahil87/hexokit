@@ -1,0 +1,54 @@
+id: 5n1y
+name: 261205-5n1y-settings-scope-margin-marks
+created: 2026-12-05T06:19:39Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: active
+    hydrate: pending
+    ship: pending
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 7
+    acceptance_count: 23
+    acceptance_completed: 0
+confidence:
+    certain: 16
+    confident: 10
+    tentative: 0
+    unresolved: 0
+    score: 3.7
+    fuzzy: true
+    dimensions:
+        signal: 81.7
+        reversibility: 82.3
+        competence: 81.3
+        disambiguation: 78.1
+stage_metrics:
+    intake: {started_at: "2026-12-05T06:19:39Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-05T06:35:20Z"}
+    apply: {started_at: "2026-12-05T06:35:20Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T07:16:10Z"}
+    review: {started_at: "2026-12-05T07:16:10Z", driver: fab-fff, iterations: 1}
+prs: []
+base_branch: main
+change_type_source: explicit
+true_impact:
+    added: 0
+    deleted: 0
+    net: 0
+    excluding:
+        added: 0
+        deleted: 0
+        net: 0
+    tests:
+        added: 0
+        deleted: 0
+        net: 0
+    computed_at: "2026-12-05T07:16:10Z"
+    computed_at_stage: apply
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-05T07:16:10Z

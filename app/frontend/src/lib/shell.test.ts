@@ -21,7 +21,7 @@ import {
   destroyShellWebView,
   findShellWebView,
   getShellStripPrefs,
-  getShellViewerPrefs,
+  getShellAppViewerSnapshot,
   goBackShellWebView,
   goForwardShellWebView,
   isShell,
@@ -29,7 +29,7 @@ import {
   loadShellWebView,
   onShellAttached,
   onShellPrefsChange,
-  onShellViewerPrefsChange,
+  onShellAppViewerChange,
   onShellServersChanged,
   onShellWebEvent,
   openShellWebViewDevTools,
@@ -1138,7 +1138,9 @@ describe("shell viewer prefs", () => {
       [{ terminalFontSize: Infinity, unknown: true }, {}],
     ]) {
       shellWith({ prefs: { get: async () => ({ ok: true, prefs: { viewer } }) } });
-      expect(await getShellViewerPrefs()).toEqual(expected);
+      expect(await getShellAppViewerSnapshot()).toEqual(
+        expected === null ? null : { viewer: expected, zoomLevel: undefined },
+      );
     }
   });
 
@@ -1163,11 +1165,15 @@ describe("shell viewer prefs", () => {
     const dispose = vi.fn();
     shellWith({ prefs: { onChange: (listen: typeof push) => { push = listen; return dispose; } } });
     const receive = vi.fn();
-    const off = onShellViewerPrefsChange(receive);
+    const off = onShellAppViewerChange(receive);
     push({ viewer: null });
     push({ strip: { effect: "glow", motion: "slide" } });
     push({ viewer: { sidebarOpen: false } });
-    expect(receive).toHaveBeenCalledExactlyOnceWith({ sidebarOpen: false });
+    expect(receive).toHaveBeenCalledExactlyOnceWith({ viewer: { sidebarOpen: false }, zoomLevel: undefined });
+    push({ view: { zoomLevel: "-1" } });
+    expect(receive).toHaveBeenCalledTimes(1);
+    push({ view: { zoomLevel: -0.5 } });
+    expect(receive).toHaveBeenLastCalledWith({ viewer: null, zoomLevel: -0.5 });
     off();
     expect(dispose).toHaveBeenCalledOnce();
   });

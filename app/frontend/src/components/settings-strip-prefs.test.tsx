@@ -4,21 +4,14 @@ import { SettingsAppPrefs } from "./settings-strip-prefs";
 import { InstanceAccentValueProvider, type InstanceAccent } from "@/contexts/instance-accent-context";
 import { hostColorCell } from "@/lib/host-colors";
 
-vi.mock("@/hooks/use-strip-prefs", () => ({
-  useStripPrefs: () => ({
-    effect: "glow",
-    motion: "slide",
-    appliedMotion: "slide",
-    canSet: true,
-    setEffect: vi.fn(),
-    setMotion: vi.fn(),
-  }),
-}));
-
-vi.mock("@/lib/shell", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/shell")>()),
-  isShell: () => true,
-}));
+const prefs = {
+  effect: "glow",
+  motion: "slide",
+  appliedMotion: "slide",
+  canSet: true,
+  setEffect: vi.fn(),
+  setMotion: vi.fn(),
+} satisfies import("@/hooks/use-strip-prefs").StripPrefsState;
 
 vi.mock("@/contexts/theme-context", () => ({
   useTheme: () => ({ theme: { palette: {}, category: "light" } }),
@@ -37,7 +30,7 @@ function accent(stripeHex: string): InstanceAccent {
 function activePreviewSquares(stripeHex: string): HTMLElement[] {
   render(
     <InstanceAccentValueProvider value={accent(stripeHex)}>
-      <SettingsAppPrefs />
+      <SettingsAppPrefs prefs={prefs} />
     </InstanceAccentValueProvider>,
   );
   const group = screen.getByRole("group", { name: "Host strip effect" });
@@ -46,7 +39,14 @@ function activePreviewSquares(stripeHex: string): HTMLElement[] {
 
 afterEach(cleanup);
 
-describe("SettingsAppPrefs preview squares", () => {
+describe("SettingsAppPrefs", () => {
+  it("marks both Titlebar settings with the app scope and shows their keys", () => {
+    activePreviewSquares(hostColorCell("blue-4")!.hex);
+    for (const key of ["strip.effect", "strip.motion"]) {
+      expect(screen.getByText(key).closest("[data-setting-scope]")).toHaveAttribute("data-setting-scope", "app");
+    }
+  });
+
   it("outlines a low-contrast active square against the chrome", () => {
     const squares = activePreviewSquares(hostColorCell("slate-1")!.hex);
     expect(squares.length).toBeGreaterThan(0);

@@ -1,4 +1,4 @@
-import { PreferenceRow } from "@/components/text-setting-core";
+import { PreferenceRow, SettingsTopic } from "@/components/text-setting-core";
 import { CopyValueButton } from "@/components/settings-all-panel";
 import { useDaemonAutostart } from "@/hooks/use-daemon-autostart";
 import type { DaemonAutostartResponse } from "@/api/client";
@@ -42,19 +42,23 @@ function CommandLine({ verb, command }: { verb: string; command: string }) {
 export function DaemonAutostartRow() {
   const autostart = useDaemonAutostart();
   if (!autostart) return null;
+  const platform = autostart.status?.platform;
   return (
-    <PreferenceRow label="Daemon autostart" sublabel={autostartSublabel(autostart.status?.platform)} anchor={SETTINGS_PLACES.autostart}>
-      <div data-testid="settings-daemon-autostart" className="flex flex-col gap-1.5 min-[480px]:pt-0.5">
-        <p data-testid="settings-daemon-autostart-state" className="text-xs text-text-primary break-words pt-1">
-          {autostartValue(autostart)}
-        </p>
-        {autostart.supported && (
-          <>
-            <CommandLine verb="Turn on" command={AUTOSTART_ON_COMMAND} />
-            <CommandLine verb="Turn off" command={AUTOSTART_OFF_COMMAND} />
-          </>
-        )}
-      </div>
-    </PreferenceRow>
+    <SettingsTopic label="Daemon">
+      <PreferenceRow label="Daemon autostart" sublabel={autostartSublabel(platform)} meta={autostart.status?.name}
+        scope="host" anchor={SETTINGS_PLACES.autostart}>
+        <div data-testid="settings-daemon-autostart" className="flex flex-col gap-1.5 min-[480px]:pt-0.5">
+          <p data-testid="settings-daemon-autostart-state" className="text-xs text-text-primary break-words pt-1">
+            {autostartValue(autostart)}
+          </p>
+          {autostart.supported && (
+            <>
+              <CommandLine verb="Turn on" command={AUTOSTART_ON_COMMAND} />
+              <CommandLine verb="Turn off" command={AUTOSTART_OFF_COMMAND} />
+            </>
+          )}
+        </div>
+      </PreferenceRow>
+    </SettingsTopic>
   );
 }

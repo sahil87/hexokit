@@ -1,12 +1,13 @@
 import { useSyncExternalStore } from "react";
-import { canUseShellPrefs, getShellViewerPrefs, hasShellViewerSeed, onShellViewerPrefsChange, seedShellViewerPrefs, setShellViewerPref } from "./shell";
+import { canUseShellPrefs, getShellAppViewerSnapshot, hasShellViewerSeed, onShellAppViewerChange, seedShellViewerPrefs, setShellViewerPref } from "./shell";
 import { cacheViewerPrefs, readViewerSeed } from "./viewer-prefs-cache";
-import type { ViewerPrefs, ViewerPrefKey, ViewerPrefValue } from "./viewer-prefs";
+import type { AppViewerSnapshot, ViewerPrefs, ViewerPrefKey, ViewerPrefValue } from "./viewer-prefs";
 
 type Snapshot = {
   confirmed: ViewerPrefs | null;
   effective: ViewerPrefs;
   broadcastCount: number;
+  zoomLevel: number | undefined;
 };
 
 type Edit = {
@@ -14,9 +15,10 @@ type Edit = {
   send: () => Promise<boolean>;
 };
 
-const EMPTY: Snapshot = { confirmed: null, effective: {}, broadcastCount: 0 };
+const EMPTY: Snapshot = { confirmed: null, effective: {}, broadcastCount: 0, zoomLevel: undefined };
 let snapshot = EMPTY;
 let confirmed: ViewerPrefs | null = null;
+let zoomLevel: number | undefined;
 let broadcastCount = 0;
 let probing = false;
 let maySupportViewer = false;
@@ -33,14 +35,22 @@ export function getViewerPrefsSnapshot(): Snapshot {
 function publish(): void {
   const effective = { ...seedProjection, ...confirmed };
   for (const edit of edits.values()) Object.assign(effective, edit.projection);
-  snapshot = { confirmed, effective, broadcastCount };
+  snapshot = { confirmed, effective, broadcastCount, zoomLevel };
   for (const listener of listeners) listener();
 }
 
-function receive(prefs: ViewerPrefs): void {
-  confirmed = prefs;
-  cacheViewerPrefs(prefs);
+function receive(prefs: AppViewerSnapshot): void {
+  zoomLevel = prefs.zoomLevel;
+  if (prefs.viewer !== null) {
+    confirmed = prefs.viewer;
+    cacheViewerPrefs(prefs.viewer);
+  }
   publish();
+}
+
+function viewerPrefsMatch(a: ViewerPrefs, b: ViewerPrefs): boolean {
+  return a.sidebarOpen === b.sidebarOpen && a.sidebarWidth === b.sidebarWidth &&
+    a.terminalFontSize === b.terminalFontSize;
 }
 
 async function sendEdit(key: ViewerPrefKey, edit: Edit): Promise<void> {
@@ -59,17 +69,23 @@ function connect(): () => void {
   maySupportViewer = hasShellViewerSeed();
   let active = true;
   const cached = readViewerSeed();
-  const dispose = onShellViewerPrefsChange((prefs) => {
+  const dispose = onShellAppViewerChange((prefs) => {
     if (!active) return;
-    if (probing) seedProjection = cached;
-    broadcastCount++;
+    if (prefs.viewer !== null) {
+      if (probing) seedProjection = cached;
+      // A View-menu zoom must not override a sidebar dismissal in this view.
+      if (zoomLevel === prefs.zoomLevel || confirmed === null || !viewerPrefsMatch(confirmed, prefs.viewer)) {
+        broadcastCount++;
+      }
+    }
     receive(prefs);
   });
-  void getShellViewerPrefs().then((initial) => {
+  void getShellAppViewerSnapshot().then((initial) => {
     if (!active) return;
     probing = false;
     // A broadcast received during get is already newer than the reply.
-    const current = confirmed ?? initial;
+    const current = confirmed ?? initial?.viewer ?? null;
+    zoomLevel ??= initial?.zoomLevel;
     if (current === null) {
       edits.clear();
       pendingBrowserDismissal?.();
@@ -82,7 +98,7 @@ function connect(): () => void {
       Object.entries(cached).filter(([key]) => !Object.hasOwn(current, key)),
     );
     seedProjection = seed;
-    receive(current);
+    receive({ viewer: current, zoomLevel });
     if (Object.keys(seed).length > 0) {
       void seedShellViewerPrefs(seed).then(() => {
         if (!active) return;
@@ -109,6 +125,7 @@ function subscribeViewerPrefs(listener: () => void): () => void {
     probing = false;
     maySupportViewer = false;
     confirmed = null;
+    zoomLevel = undefined;
     broadcastCount = 0;
     snapshot = EMPTY;
     seedProjection = {};

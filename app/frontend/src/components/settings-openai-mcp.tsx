@@ -34,6 +34,8 @@ export function OpenAIMCPSettingsRows({ registry }: { registry: OpenAIMCPRegistr
     <>
       <PreferenceRow
         label="ChatGPT connector"
+        meta="openai_mcp.enabled"
+        scope="host"
         sublabel={
           enabledEntry?.description ??
           "Lets ChatGPT call the daemon's MCP tools through OpenAI's Secure MCP Tunnel. Every tool is reachable, including ones that type into agents."
@@ -63,6 +65,8 @@ function TunnelIDRow({ value, commit }: { value: string; commit: (trimmed: strin
   return (
     <PreferenceRow
       label="Tunnel ID"
+      meta="openai_mcp.tunnel_id"
+      scope="host"
       sublabel="From platform.openai.com → Settings → Tunnels. Associate the tunnel with your ChatGPT workspace."
       htmlFor="settings-openai-mcp-tunnel-id"
     >
@@ -117,6 +121,8 @@ function APIKeyRow({ keySetFromStream }: { keySetFromStream: boolean }) {
   return (
     <PreferenceRow
       label="API key"
+      meta="openai-mcp/api-key"
+      scope="host"
       sublabel="A runtime key with Tunnels Read + Use. Saved in the daemon's state dir (0600), never shown again."
       htmlFor={showInput ? "settings-openai-mcp-key" : undefined}
     >

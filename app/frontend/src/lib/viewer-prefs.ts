@@ -38,3 +38,22 @@ export function parseViewerPrefs(payload: unknown): ViewerPrefs | null {
   if (width !== undefined) prefs.sidebarWidth = width;
   return prefs;
 }
+
+export type AppViewerSnapshot = {
+  viewer: ViewerPrefs | null;
+  zoomLevel: number | undefined;
+};
+
+const CHROMIUM_ZOOM_BASE = 1.2;
+
+export function zoomPercentage(level: number): number {
+  return Math.round(100 * CHROMIUM_ZOOM_BASE ** level);
+}
+
+export function parseAppViewerSnapshot(payload: unknown): AppViewerSnapshot | null {
+  if (!isRecord(payload)) return null;
+  const viewer = parseViewerPrefs(payload);
+  const level = isRecord(payload.view) ? payload.view.zoomLevel : undefined;
+  const zoomLevel = typeof level === "number" && Number.isFinite(level) ? level : undefined;
+  return viewer === null && zoomLevel === undefined ? null : { viewer, zoomLevel };
+}

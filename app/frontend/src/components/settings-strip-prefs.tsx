@@ -1,11 +1,10 @@
 import { useRef } from "react";
-import type { KeyboardEvent, ReactNode } from "react";
+import type { KeyboardEvent } from "react";
 import { controlClass } from "@/components/control";
-import { PreferenceRow, ScopeHeading } from "@/components/text-setting-core";
+import { PreferenceRow } from "@/components/text-setting-core";
 import { useInstanceAccent } from "@/contexts/instance-accent-context";
 import { useTheme } from "@/contexts/theme-context";
-import { useStripPrefs } from "@/hooks/use-strip-prefs";
-import { isShell } from "@/lib/shell";
+import type { StripPrefsState } from "@/hooks/use-strip-prefs";
 import { hostColorOutline } from "@/lib/host-colors";
 import { STRIP_EFFECTS, STRIP_MOTIONS, stripLabelColor } from "@/lib/shell-strip";
 import type { CssVarStyle, StripEffect, StripMotion } from "@/lib/shell-strip";
@@ -114,26 +113,7 @@ function EffectCard({
   );
 }
 
-export function SettingsAppPrefs({ children }: { children?: ReactNode }) {
-  const prefs = useStripPrefs();
-  const showStrip = isShell() && prefs.canSet;
-  if (!showStrip && !children) return null;
-
-  return (
-    <section aria-label="This app settings" className="mt-4">
-      <ScopeHeading
-        label="This app"
-        hint="stored in HexoKit Desktop · applies to every host you open in it"
-      />
-      <div className="divide-y divide-border/40">
-        {showStrip && <StripPreferenceRows prefs={prefs} />}
-        {children}
-      </div>
-    </section>
-  );
-}
-
-function StripPreferenceRows({ prefs }: { prefs: ReturnType<typeof useStripPrefs> }) {
+export function SettingsAppPrefs({ prefs }: { prefs: StripPrefsState }) {
   const { stripeHex } = useInstanceAccent();
   const { theme } = useTheme();
   const cardRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -159,6 +139,7 @@ function StripPreferenceRows({ prefs }: { prefs: ReturnType<typeof useStripPrefs
         label="Host strip effect"
         sublabel="How the titlebar lights up for the active host."
         meta="strip.effect"
+        scope="app"
         anchor={SETTINGS_PLACES.strip}
       >
         <div
@@ -183,7 +164,7 @@ function StripPreferenceRows({ prefs }: { prefs: ReturnType<typeof useStripPrefs
           ))}
         </div>
       </PreferenceRow>
-      <PreferenceRow label="On switch" sublabel="Reduced motion always uses Cut." meta="strip.motion">
+      <PreferenceRow label="On switch" sublabel="Reduced motion always uses Cut." meta="strip.motion" scope="app">
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="On switch">
           {STRIP_MOTIONS.map((motion) => (
             <button
