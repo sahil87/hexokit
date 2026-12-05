@@ -27,6 +27,7 @@ import { usePushSubscription } from "@/hooks/use-push-subscription";
 import { NOTIFICATIONS_HELP_URL } from "@/components/global-chrome";
 import { ThemePickerList } from "@/components/theme-picker-list";
 import { getRiffPresets } from "@/api/client";
+import { TELEMETRY_ENABLED_KEY } from "@/lib/palette/telemetry";
 import {
   QUAKE_OPACITY_KEY,
   QUAKE_OPACITY_MAX,
@@ -547,6 +548,7 @@ function GeneralPanel({
   const sshHost = typeof sshHostValue === "string" ? sshHostValue : "";
   const autoNameEntry = registry.entries.find((e) => e.key === "auto_name");
   const easterEggsEntry = registry.entries.find((e) => e.key === "easter_eggs");
+  const telemetryEntry = registry.entries.find((e) => e.key === TELEMETRY_ENABLED_KEY);
   return (
     <div className="space-y-4">
       <SettingsTopic label="Identity">
@@ -607,6 +609,22 @@ function GeneralPanel({
             commit={(on) => registry.commitSetting("easter_eggs", on)}
           />
         </PreferenceRow>
+        {telemetryEntry && typeof telemetryEntry.value === "boolean" && (
+          <PreferenceRow
+            label="Anonymous usage telemetry"
+            sublabel={telemetryEntry.description}
+            meta={TELEMETRY_ENABLED_KEY}
+            scope="host"
+            htmlFor="settings-telemetry"
+          >
+            <BoolToggle
+              id="settings-telemetry"
+              label="Anonymous usage telemetry"
+              on={telemetryEntry.value}
+              commit={(on) => registry.commitSetting(TELEMETRY_ENABLED_KEY, on)}
+            />
+          </PreferenceRow>
+        )}
       </SettingsTopic>
       <SettingsTopic label="Notifications">
         <NotificationsControl />

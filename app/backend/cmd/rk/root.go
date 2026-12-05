@@ -13,6 +13,7 @@ import (
 
 // version is set at build time via ldflags: -X main.version=...
 var version = "dev"
+var telemetryURL string // Stamped only by the release workflow.
 
 // displayVersion prefixes a numeric version with "v" to match the shll toolkit
 // standard (e.g. "hexokit version v1.5.3"). The "dev" sentinel used for
@@ -64,6 +65,7 @@ func init() {
 	rootCmd.AddCommand(skillCmd)
 	rootCmd.AddCommand(mcpCmd)
 	rootCmd.AddCommand(notifyCmd)
+	rootCmd.AddCommand(newTelemetryCmd())
 	rootCmd.AddCommand(agentCmd)
 	// Hidden root aliases for the agent family (see agent.go): agent-setup is
 	// deprecated (warns on stderr, still runs); agent-hook is PERMANENT — the

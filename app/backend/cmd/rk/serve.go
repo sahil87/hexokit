@@ -28,6 +28,7 @@ import (
 	"rk/internal/selfpath"
 	"rk/internal/settings"
 	"rk/internal/snapshot"
+	"rk/internal/telemetry"
 	"rk/internal/tmux"
 	"rk/internal/tmuxctl"
 	"rk/internal/updatecheck"
@@ -63,6 +64,14 @@ func resolveBrewInstalled() bool {
 		return false
 	}
 	return selfpath.IsBrewInstalled(selfPath)
+}
+
+type closedTelemetryNotice struct{}
+
+func (closedTelemetryNotice) ShownAt() (time.Time, bool) { return time.Time{}, false }
+
+func daemonTelemetryConfig() telemetry.Config {
+	return telemetry.Config{URL: telemetryURL, Version: version, Gate: closedTelemetryNotice{}}
 }
 
 // warnReservedPorts warns when the daemon port or its resolved code-server
@@ -352,6 +361,12 @@ To run run-kit as a background daemon, see 'run-kit daemon start' (and the rest 
 		updateChecker.OnQualify = apiServer.WireUpdateAvailableBroadcast()
 		updateChecker.Start(ctx)
 		apiServer.SetUpdateChecker(updateChecker)
+
+		telemetryConfig := daemonTelemetryConfig()
+		telemetryConfig.Brew = selfBrew
+		usage := telemetry.New(telemetryConfig)
+		apiServer.SetTelemetryRecorder(usage.Recorder())
+		go usage.Run(ctx)
 
 		// /mcp — the streamable-HTTP transport over the same policy table and
 		// executor `rk mcp` serves on stdio. See wireMCP.

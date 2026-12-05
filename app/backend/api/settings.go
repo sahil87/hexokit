@@ -6,6 +6,7 @@ import (
 	"sort"
 
 	"rk/internal/settings"
+	"rk/internal/telemetry"
 	"rk/internal/tmux"
 	"rk/internal/validate"
 )
@@ -96,7 +97,7 @@ func normalizeSettingValue(value any) any {
 // openai_mcp.enabled or changes openai_mcp.tunnel_id, a successful save acts on
 // the rk-openai-mcp session (applyOpenAIMCPSettings: off ⇒ kill, a tunnel
 // change while on ⇒ restart, on ⇒ ensure; best-effort, the response stays
-// 200). No other key has a side effect.
+// 200). Turning telemetry off also forgets the local telemetry state.
 func (s *Server) handlePostSettings(w http.ResponseWriter, r *http.Request) {
 	var patch map[string]json.RawMessage
 	if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
@@ -109,6 +110,7 @@ func (s *Server) handlePostSettings(w http.ResponseWriter, r *http.Request) {
 	_, hasGUIEnabled := patch["gui.enabled"]
 	_, hasGUIGeometry := patch["gui.geometry"]
 	_, hasOpenAIMCPEnabled := patch["openai_mcp.enabled"]
+	_, hasTelemetryEnabled := patch[settings.TelemetryEnabledKey]
 	// Sorted keys, not map order: which validation error a multi-key invalid
 	// patch reports must be deterministic across runs.
 	keys := make([]string, 0, len(patch))
@@ -145,6 +147,12 @@ func (s *Server) handlePostSettings(w http.ResponseWriter, r *http.Request) {
 		s.logger.Error("failed to save settings", "error", err)
 		writeError(w, http.StatusInternalServerError, "failed to save settings")
 		return
+	}
+
+	if hasTelemetryEnabled && !current.TelemetryEnabled {
+		if err := telemetry.Forget(); err != nil {
+			s.logger.Debug("telemetry: forget install state", "error", err)
+		}
 	}
 
 	// Broadcast the new order to every connected state-socket client

@@ -761,6 +761,20 @@ describe("SettingsDialog", () => {
     });
   });
 
+  it("shows the registry telemetry preference and persists the toggle", async () => {
+    const description = "Off stops sending and forgets this install's ID.";
+    vi.mocked(getSettingsEntries).mockResolvedValue([
+      { ...registryEntry("telemetry.enabled", "bool", true), description },
+    ]);
+    renderDialog();
+    const toggle = await screen.findByRole("switch", { name: "Anonymous usage telemetry" });
+    expect(screen.getByText(description)).toBeInTheDocument();
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(toggle);
+    await waitFor(() => expect(postSettings).toHaveBeenCalledWith({ "telemetry.enabled": false }));
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+  });
+
   it("the instance-name placeholder is the real hostname (the unset fallback)", () => {
     renderDialog();
     const input = screen.getByLabelText("Instance name") as HTMLInputElement;

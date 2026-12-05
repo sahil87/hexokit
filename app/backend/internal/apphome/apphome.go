@@ -62,6 +62,11 @@ func VAPIDPath() (string, error) {
 	return stateLeaf("vapid.json")
 }
 
+// TelemetryPath is the usage sender's install identity and acknowledgement state.
+func TelemetryPath() (string, error) {
+	return stateLeaf("telemetry.json")
+}
+
 // PushSubscriptionsPath is the web-push subscription store.
 func PushSubscriptionsPath() (string, error) {
 	return stateLeaf("push-subscriptions.json")

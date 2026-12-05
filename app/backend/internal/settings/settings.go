@@ -113,6 +113,9 @@ type Settings struct {
 	// On by default. Read by the frontend on page load and applied live in the
 	// browser that flips it; the palette's explicit Easter egg entries ignore it.
 	EasterEggs bool
+	// TelemetryEnabled controls anonymous usage pings and defaults to true.
+	// The sender reads it live and forgets the install ID when it's off.
+	TelemetryEnabled bool
 	// GUIEnabled turns the GUI surface on: the daemon runs the host desktop
 	// (the rk-gui sibling session) and the UI shows the 4th tile toggle.
 	// Strictly opt-in (default false) — no code path other than an explicit
@@ -161,17 +164,21 @@ type Settings struct {
 // Default returns the default settings.
 func Default() Settings {
 	return Settings{
-		Theme:       "system",
-		ThemeDark:   "default-dark",
-		ThemeLight:  "default-light",
-		CronTicker:  true,
-		EasterEggs:  true,
-		GUIGeometry: gui.GeometryDefault,
-		LogLevel:    "info",
+		Theme:            "system",
+		ThemeDark:        "default-dark",
+		ThemeLight:       "default-light",
+		CronTicker:       true,
+		EasterEggs:       true,
+		TelemetryEnabled: true,
+		GUIGeometry:      gui.GeometryDefault,
+		LogLevel:         "info",
 
 		OperatorMergeMode: DefaultOperatorMergeMode,
 	}
 }
+
+// TelemetryEnabledKey is the registry key used by the telemetry controls.
+const TelemetryEnabledKey = "telemetry.enabled"
 
 // DefaultOperatorMergeMode is the merge mode a queue gets when neither a flag
 // nor the setting names one.
@@ -630,6 +637,31 @@ var registry = []registryEntry{
 		},
 		read:  func(s *Settings) any { return s.EasterEggs },
 		apply: boolValue(func(s *Settings) *bool { return &s.EasterEggs }, true),
+	},
+	{
+		key: TelemetryEnabledKey, kind: "bool", def: "true",
+		desc:     "Sends one anonymous usage ping per day of use: this install's version, platform, and the kinds of client that connected. No names, paths, or terminal content. Off stops sending and forgets this install's ID.",
+		category: "behavior", ui: true, live: true,
+		parse: func(s *Settings, value string) {
+			if strings.HasPrefix(value, `"`) {
+				decoded, err := strconv.Unquote(value)
+				if err != nil {
+					s.TelemetryEnabled = false
+					return
+				}
+				value = decoded
+			}
+			b, err := strconv.ParseBool(value)
+			s.TelemetryEnabled = err == nil && b
+		},
+		serialize: func(s *Settings) string {
+			if !s.TelemetryEnabled {
+				return TelemetryEnabledKey + ": false\n"
+			}
+			return ""
+		},
+		read:  func(s *Settings) any { return s.TelemetryEnabled },
+		apply: boolValue(func(s *Settings) *bool { return &s.TelemetryEnabled }, true),
 	},
 	{
 		key: "gui.enabled", kind: "bool", def: "false",

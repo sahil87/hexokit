@@ -1,0 +1,459 @@
+package telemetry
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+	"time"
+
+	"rk/internal/apphome"
+	"rk/internal/clientkind"
+	"rk/internal/settings"
+)
+
+var (
+	testNow = time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	chrome  = clientkind.Classify("Mozilla/5.0 (X11; Linux) Chrome/131")
+	safari  = clientkind.Classify("Mozilla/5.0 (iPhone) Mobile Safari/604.1")
+	shell   = clientkind.Classify("Mozilla/5.0 (Macintosh) Chrome/131 Electron/33")
+)
+
+type gate struct {
+	at time.Time
+	ok bool
+}
+
+func (g gate) ShownAt() (time.Time, bool) { return g.at, g.ok }
+
+func isolateTelemetry(t *testing.T) string {
+	t.Helper()
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv(settings.ConfigDirEnv, t.TempDir())
+	path, err := apphome.TelemetryPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func setEnabled(t *testing.T, enabled bool) {
+	t.Helper()
+	if err := settings.Update(func(next *settings.Settings) (bool, error) {
+		next.TelemetryEnabled = enabled
+		return true, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func senderAt(url string) *Sender {
+	return New(Config{URL: url, Version: "v2.14.0", Gate: gate{testNow.Add(-2 * GracePeriod), true}})
+}
+
+func testCollector(t *testing.T, status int) (string, chan payload) {
+	t.Helper()
+	calls := make(chan payload, 32)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/ping" || r.Header.Get("Content-Type") != "application/json" {
+			t.Errorf("unexpected request: %s %s %s", r.Method, r.URL, r.Header.Get("Content-Type"))
+		}
+		var ping payload
+		if err := json.NewDecoder(r.Body).Decode(&ping); err != nil {
+			t.Error(err)
+		}
+		if r.UserAgent() != "hexokit/"+ping.Version {
+			t.Errorf("collector User-Agent = %q", r.UserAgent())
+		}
+		calls <- ping
+		w.WriteHeader(status)
+	}))
+	t.Cleanup(server.Close)
+	return server.URL + "/v1/ping", calls
+}
+
+func takePing(t *testing.T, calls <-chan payload) payload {
+	t.Helper()
+	select {
+	case ping := <-calls:
+		return ping
+	default:
+		t.Fatal("collector received no ping")
+		return payload{}
+	}
+}
+
+func requireNoPing(t *testing.T, calls <-chan payload) {
+	t.Helper()
+	select {
+	case ping := <-calls:
+		t.Fatalf("unexpected ping: %+v", ping)
+	default:
+	}
+}
+
+func mustReadState(t *testing.T, path string) state {
+	t.Helper()
+	stored, err := readState(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return stored
+}
+
+func (s *Sender) sendAtTestTime(now time.Time) {
+	s.step(context.Background(), now)
+	s.step(context.Background(), now.Add(debounce))
+}
+
+func TestTelemetryDueConditions(t *testing.T) {
+	cases := []struct {
+		name  string
+		block func(*testing.T, *Sender, string)
+	}{
+		{"setting off", func(t *testing.T, _ *Sender, _ string) { setEnabled(t, false) }},
+		{"no collector URL", func(_ *testing.T, s *Sender, _ string) { s.cfg.URL = "" }},
+		{"dev version", func(_ *testing.T, s *Sender, _ string) { s.cfg.Version = "dev" }},
+		{"prerelease version", func(_ *testing.T, s *Sender, _ string) { s.cfg.Version = "v2.14.0-rc1" }},
+		{"notice not shown", func(_ *testing.T, s *Sender, _ string) { s.cfg.Gate = gate{} }},
+		{"grace period", func(_ *testing.T, s *Sender, _ string) { s.cfg.Gate = gate{testNow.Add(-time.Hour), true} }},
+		{"retired release", func(t *testing.T, s *Sender, path string) {
+			known := state{Schema: schemaVersion, InstallID: newInstallID(), RetiredVersion: s.cfg.releaseVersion()}
+			if err := writeState(path, known); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			path := isolateTelemetry(t)
+			url, calls := testCollector(t, http.StatusNoContent)
+			s := senderAt(url)
+			c.block(t, s, path)
+			before := mustReadState(t, path)
+			s.recorder.connect(testNow, chrome)
+			s.sendAtTestTime(testNow)
+			requireNoPing(t, calls)
+			if got := mustReadState(t, path); got.InstallID != before.InstallID {
+				t.Fatalf("blocked sender created or replaced an ID: %q", got.InstallID)
+			}
+		})
+	}
+	t.Run("no client", func(t *testing.T) {
+		path := isolateTelemetry(t)
+		url, calls := testCollector(t, http.StatusNoContent)
+		senderAt(url).sendAtTestTime(testNow)
+		requireNoPing(t, calls)
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("idle sender created state: %v", err)
+		}
+	})
+}
+
+func TestTelemetryDebounceAndCumulativeKinds(t *testing.T) {
+	path := isolateTelemetry(t)
+	url, calls := testCollector(t, http.StatusNoContent)
+	s := senderAt(url)
+	ctx := context.Background()
+	s.cfg.Gate = gate{testNow.Add(-GracePeriod), true}
+	s.recorder.connect(testNow, chrome)
+	s.step(ctx, testNow)
+	s.recorder.connect(testNow.Add(5*time.Second), safari)
+	s.recorder.connect(testNow.Add(10*time.Second), chrome)
+	s.recorder.disconnect(testNow.Add(12*time.Second), chrome)
+	s.recorder.disconnect(testNow.Add(20*time.Second), safari)
+	s.step(ctx, testNow.Add(debounce-time.Second))
+	requireNoPing(t, calls)
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("state before first delivery: %v", err)
+	}
+	s.step(ctx, testNow.Add(debounce))
+	first := takePing(t, calls)
+	if !reflect.DeepEqual(first.Clients, []clientkind.Kind{chrome, safari}) {
+		t.Fatalf("first ping = %+v", first)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0600 {
+		t.Fatalf("state permissions = %v", info.Mode().Perm())
+	}
+
+	// Restart and record a new kind. Today's previously acknowledged kinds
+	// must remain in the request even when there are no live sockets for them.
+	s = senderAt(url)
+	then := testNow.Add(2 * debounce)
+	s.recorder.connect(then, shell)
+	s.sendAtTestTime(then)
+	second := takePing(t, calls)
+	if second.InstallID != first.InstallID || !reflect.DeepEqual(second.Clients, []clientkind.Kind{chrome, safari, shell}) {
+		t.Fatalf("second ping = %+v", second)
+	}
+	s.recorder.connect(then.Add(2*debounce), shell)
+	s.sendAtTestTime(then.Add(2 * debounce))
+	requireNoPing(t, calls)
+	ack := mustReadState(t, path)
+	if ack.SentDay != "2026-12-06" || ack.SentCount != 2 || !reflect.DeepEqual(ack.SentClients, second.Clients) {
+		t.Fatalf("durable acknowledgement = %+v", ack)
+	}
+}
+
+func TestTelemetryResponses(t *testing.T) {
+	for _, tc := range []struct {
+		code         int
+		ack, retired bool
+	}{
+		{http.StatusNoContent, true, false},
+		{http.StatusBadRequest, true, false},
+		{http.StatusNotFound, true, false},
+		{http.StatusMethodNotAllowed, true, false},
+		{http.StatusRequestEntityTooLarge, true, false},
+		{http.StatusGone, false, true},
+		{http.StatusTooManyRequests, false, false},
+		{http.StatusServiceUnavailable, false, false},
+	} {
+		t.Run(http.StatusText(tc.code), func(t *testing.T) {
+			path := isolateTelemetry(t)
+			url, calls := testCollector(t, tc.code)
+			s := senderAt(url)
+			s.recorder.connect(testNow, chrome)
+			s.sendAtTestTime(testNow)
+			first := takePing(t, calls)
+			got := mustReadState(t, path)
+			if got.SentCount != 1 || (len(got.SentClients) == 1) != tc.ack || (got.RetiredVersion == first.Version) != tc.retired {
+				t.Fatalf("state after HTTP %d = %+v", tc.code, got)
+			}
+			s.sendAtTestTime(testNow.Add(2 * debounce))
+			requireNoPing(t, calls)
+			next := testNow.Add(4 * debounce)
+			s.recorder.connect(next, chrome)
+			s.sendAtTestTime(next)
+			if tc.ack || tc.retired {
+				requireNoPing(t, calls)
+			} else if retry := takePing(t, calls); !reflect.DeepEqual(retry, first) {
+				t.Fatalf("retry changed the unacknowledged payload: %+v", retry)
+			}
+			if tc.retired {
+				s.cfg.Version = "v2.14.1"
+				s.sendAtTestTime(next.Add(2 * debounce))
+				if upgraded := takePing(t, calls); upgraded.InstallID != first.InstallID || upgraded.Version != "2.14.1" {
+					t.Fatalf("upgraded ping = %+v", upgraded)
+				}
+			}
+		})
+	}
+}
+
+func TestTelemetryDailyCapsAndHourlyRetry(t *testing.T) {
+	t.Run("attempt cap includes failures and survives restart", func(t *testing.T) {
+		path := isolateTelemetry(t)
+		url, calls := testCollector(t, http.StatusTooManyRequests)
+		s := senderAt(url)
+		for i := 0; i < maxDailyPings; i++ {
+			now := testNow.Add(time.Duration(2*i) * debounce)
+			s.recorder.connect(now, chrome)
+			s.sendAtTestTime(now)
+			takePing(t, calls)
+		}
+		s = senderAt(url)
+		then := testNow.Add(time.Hour)
+		s.recorder.connect(then, safari)
+		s.sendAtTestTime(then)
+		requireNoPing(t, calls)
+		if got := mustReadState(t, path).SentCount; got != 12 {
+			t.Fatalf("attempt count = %d, want 12", got)
+		}
+	})
+
+	t.Run("same live kind retries hourly", func(t *testing.T) {
+		isolateTelemetry(t)
+		url, calls := testCollector(t, http.StatusTooManyRequests)
+		s := senderAt(url)
+		s.recorder.connect(testNow, chrome)
+		s.sendAtTestTime(testNow)
+		first := takePing(t, calls)
+		ctx := context.Background()
+		s.step(ctx, testNow.Add(retryPeriod))
+		s.step(ctx, testNow.Add(retryPeriod+debounce))
+		requireNoPing(t, calls)
+		s.sendAtTestTime(testNow.Add(retryPeriod + debounce))
+		if retry := takePing(t, calls); !reflect.DeepEqual(retry, first) {
+			t.Fatalf("hourly retry changed the payload: %+v", retry)
+		}
+		then := testNow.Add(retryPeriod + 3*debounce)
+		s.recorder.disconnect(then, chrome)
+		s.sendAtTestTime(then.Add(retryPeriod + debounce))
+		requireNoPing(t, calls)
+	})
+
+	t.Run("kind cap preserves the first twelve", func(t *testing.T) {
+		isolateTelemetry(t)
+		url, calls := testCollector(t, http.StatusNoContent)
+		s := senderAt(url)
+		for _, os := range []string{"Macintosh", "Linux", "Windows", "CrOS", "Android"} {
+			for _, browser := range []string{"Chrome/", "Firefox/", "Safari/"} {
+				s.recorder.connect(testNow, clientkind.Classify("Mozilla/5.0 ("+os+") "+browser))
+			}
+		}
+		s.sendAtTestTime(testNow)
+		got := takePing(t, calls)
+		if len(got.Clients) != 12 || got.Clients[11].OS != clientkind.OSChromeOS {
+			t.Fatalf("capped set = %+v", got.Clients)
+		}
+		s.recorder.connect(testNow.Add(2*debounce), shell)
+		s.sendAtTestTime(testNow.Add(2 * debounce))
+		requireNoPing(t, calls)
+	})
+}
+
+func TestTelemetryMidnightAndDisconnect(t *testing.T) {
+	path := isolateTelemetry(t)
+	url, calls := testCollector(t, http.StatusNoContent)
+	s := senderAt(url)
+	before := time.Date(2026, 12, 6, 23, 55, 0, 0, time.UTC)
+	s.recorder.connect(before, chrome)
+	s.recorder.connect(before, chrome)
+	s.recorder.connect(before, shell)
+	s.recorder.disconnect(before.Add(time.Minute), chrome)
+	s.recorder.disconnect(before.Add(time.Minute), shell)
+	s.sendAtTestTime(before.Add(time.Minute))
+	first := takePing(t, calls)
+	if len(first.Clients) != 2 {
+		t.Fatalf("first day lost a disconnected kind: %+v", first)
+	}
+	after := before.Add(6 * time.Minute).In(time.FixedZone("UTC-8", -8*60*60))
+	s.sendAtTestTime(after)
+	second := takePing(t, calls)
+	if second.InstallID != first.InstallID || !reflect.DeepEqual(second.Clients, []clientkind.Kind{chrome}) {
+		t.Fatalf("rollover payload = %+v", second)
+	}
+	if got := mustReadState(t, path); got.SentDay != "2026-12-07" || got.SentCount != 1 {
+		t.Fatalf("state after UTC rollover = %+v", got)
+	}
+}
+
+func TestTelemetryCorruptStateAndOptOut(t *testing.T) {
+	path := isolateTelemetry(t)
+	if err := os.WriteFile(path, []byte(`{"schema":1, "install_id": "bad-id"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	url, calls := testCollector(t, http.StatusNoContent)
+	s := senderAt(url)
+	s.recorder.connect(testNow, chrome)
+	s.sendAtTestTime(testNow)
+	first := takePing(t, calls)
+	if !installIDPattern.MatchString(first.InstallID) {
+		t.Fatalf("corrupt file yielded invalid identity: %q", first.InstallID)
+	}
+	setEnabled(t, false)
+	s.step(context.Background(), testNow.Add(2*debounce))
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("opt-out left state: %v", err)
+	}
+	requireNoPing(t, calls)
+
+	setEnabled(t, true)
+	s.sendAtTestTime(testNow.Add(3 * debounce))
+	if newPing := takePing(t, calls); newPing.InstallID == first.InstallID {
+		t.Fatalf("re-enabled sender reused %q", first.InstallID)
+	}
+}
+
+func TestTelemetryInFlightOptOut(t *testing.T) {
+	path := isolateTelemetry(t)
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	defer close(release)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(entered)
+		select {
+		case <-release:
+			w.WriteHeader(http.StatusNoContent)
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(server.Close)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	s := senderAt(server.URL)
+	s.recorder.connect(testNow, chrome)
+	s.step(ctx, testNow)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.step(ctx, testNow.Add(debounce))
+	}()
+	select {
+	case <-entered:
+	case <-ctx.Done():
+		t.Fatal("request never went in flight")
+	}
+	setEnabled(t, false)
+	if err := Forget(); err != nil {
+		t.Fatal(err)
+	}
+	setEnabled(t, true)
+	select {
+	case release <- struct{}{}:
+	case <-ctx.Done():
+		t.Fatal("failed to release collector response")
+	}
+	select {
+	case <-done:
+	case <-ctx.Done():
+		t.Fatal("sender did not finish")
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stale response restored forgotten state: %v", err)
+	}
+}
+
+func TestTelemetryTimeoutNetworkErrorAndRedirect(t *testing.T) {
+	for _, mode := range []string{"timeout", "network error", "redirect"} {
+		t.Run(mode, func(t *testing.T) {
+			path := isolateTelemetry(t)
+			redirectURL, redirected := testCollector(t, http.StatusNoContent)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch mode {
+				case "timeout":
+					_, _ = io.Copy(io.Discard, r.Body)
+					<-r.Context().Done()
+				case "network error":
+					panic(http.ErrAbortHandler) // Close the connection without an HTTP response.
+				case "redirect":
+					http.Redirect(w, r, redirectURL, http.StatusTemporaryRedirect)
+				}
+			}))
+			t.Cleanup(server.Close)
+			s := senderAt(server.URL)
+			s.recorder.connect(testNow, chrome)
+			s.step(context.Background(), testNow)
+			ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+			defer cancel()
+			s.step(ctx, testNow.Add(debounce))
+			requireNoPing(t, redirected)
+			known := mustReadState(t, path)
+			if known.SentCount != 1 || len(known.SentClients) != 0 || s.retry.at.IsZero() {
+				t.Fatalf("%s acknowledged the payload or failed to schedule a retry: %+v", mode, known)
+			}
+			url, calls := testCollector(t, http.StatusNoContent)
+			s.cfg.URL = url
+			next := testNow.Add(2 * debounce)
+			s.recorder.connect(next, chrome)
+			s.sendAtTestTime(next)
+			if retried := takePing(t, calls); retried.InstallID != known.InstallID {
+				t.Fatalf("%s retry used a different ID: %+v", mode, retried)
+			}
+		})
+	}
+}

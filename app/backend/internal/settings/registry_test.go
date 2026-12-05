@@ -17,7 +17,7 @@ func TestRegistry_orderAndMetadata(t *testing.T) {
 	infos := Registry()
 	wantKeys := []string{
 		"theme", "theme_dark", "theme_light", "instance_color", "ssh_host", "port",
-		"instance_name", "auto_name", "cron_ticker", "easter_eggs", "gui.enabled", "gui.wm", "gui.geometry",
+		"instance_name", "auto_name", "cron_ticker", "easter_eggs", TelemetryEnabledKey, "gui.enabled", "gui.wm", "gui.geometry",
 		"openai_mcp.enabled", "openai_mcp.tunnel_id", "operator.merge_mode", "tmux_conf", "log_level", "server_colors", "server_flairs", "board_order", "riff_presets", "operator.pr_hooks",
 	}
 	if len(infos) != len(wantKeys) {
@@ -44,6 +44,7 @@ func TestRegistry_orderAndMetadata(t *testing.T) {
 		{"auto_name", "bool", "false", "behavior", true, true, nil},
 		{"cron_ticker", "bool", "true", "behavior", true, true, nil},
 		{"easter_eggs", "bool", "true", "behavior", true, true, nil},
+		{TelemetryEnabledKey, "bool", "true", "behavior", true, true, nil},
 		{"gui.enabled", "bool", "false", "behavior", true, true, nil},
 		{"gui.wm", "string", "", "behavior", true, false, nil},
 		{"gui.geometry", "string", "1920x1080", "behavior", true, true, nil},
@@ -109,6 +110,7 @@ func TestReadValue_defaultSettings(t *testing.T) {
 		{"auto_name", false},
 		{"cron_ticker", true},
 		{"easter_eggs", true},
+		{TelemetryEnabledKey, true},
 		{"gui.enabled", false},
 		{"gui.wm", ""},
 		{"gui.geometry", "1920x1080"},
