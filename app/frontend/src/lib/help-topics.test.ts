@@ -13,7 +13,7 @@ afterEach(() => {
 });
 
 describe("HELP_TOPICS registry", () => {
-  it("lists the seven curated topics in display order", () => {
+  it("lists the eight curated topics in display order", () => {
     expect(HELP_TOPICS.map((t) => t.id)).toEqual([
       "status-dot",
       "cron-schedule-kinds",
@@ -22,6 +22,7 @@ describe("HELP_TOPICS registry", () => {
       "gui",
       "merge-topologies",
       "fkf",
+      "shll-standards",
     ]);
   });
 
@@ -42,11 +43,12 @@ describe("HELP_TOPICS registry", () => {
     }
   });
 
-  it("tags the two fab-kit pages and the five run-kit pages by tool", () => {
+  it("tags the two fab-kit pages, the one shll page, and the five run-kit pages by tool", () => {
     expect(HELP_TOPICS.filter((t) => t.tool === "fab-kit").map((t) => t.id)).toEqual([
       "merge-topologies",
       "fkf",
     ]);
+    expect(HELP_TOPICS.filter((t) => t.tool === "shll").map((t) => t.id)).toEqual(["shll-standards"]);
     expect(HELP_TOPICS.filter((t) => t.tool === "run-kit")).toHaveLength(5);
   });
 });

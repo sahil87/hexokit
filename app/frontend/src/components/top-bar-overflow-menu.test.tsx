@@ -215,7 +215,7 @@ describe("HelpTopicsMenuRow", () => {
     expect(screen.queryByRole("group", { name: "Help topics" })).not.toBeInTheDocument();
   });
 
-  it("click expands to the seven registry rows in order and keeps the menu open", () => {
+  it("click expands to the eight registry rows in order and keeps the menu open", () => {
     renderMenu({ daemonVersion: "0.6.2", updateAvailable: null }, { rows: [helpTopicsRow(false)] });
     openMenu();
     fireEvent.click(disclosure());
@@ -225,7 +225,7 @@ describe("HelpTopicsMenuRow", () => {
       "aria-controls",
       screen.getByRole("group", { name: "Help topics" }).id,
     );
-    expect(topicRows().map((r) => r.textContent?.replace(/fab-kit|↗/g, "").trim())).toEqual(
+    expect(topicRows().map((r) => r.textContent?.replace(/fab-kit|shll|↗/g, "").trim())).toEqual(
       HELP_TOPICS.map((t) => t.label),
     );
     // The disclosure is not a terminal action: the menu must survive the click.
@@ -236,13 +236,13 @@ describe("HelpTopicsMenuRow", () => {
     renderMenu({ daemonVersion: "0.6.2", updateAvailable: null }, { rows: [helpTopicsRow(false)] });
     openMenu();
     fireEvent.click(disclosure());
-    expect(topicRows()).toHaveLength(7);
+    expect(topicRows()).toHaveLength(8);
     fireEvent.click(disclosure());
     expect(topicRows()).toHaveLength(0);
     expect(disclosure()).toHaveAttribute("aria-expanded", "false");
 
     fireEvent.keyDown(disclosure(), { key: "ArrowRight" });
-    expect(topicRows()).toHaveLength(7);
+    expect(topicRows()).toHaveLength(8);
     fireEvent.keyDown(disclosure(), { key: "ArrowLeft" });
     expect(topicRows()).toHaveLength(0);
     expect(disclosure()).toHaveAttribute("aria-expanded", "false");
@@ -270,16 +270,22 @@ describe("HelpTopicsMenuRow", () => {
     openMenu();
     fireEvent.click(disclosure());
     const rows = topicRows();
-    expect(rows).toHaveLength(7);
+    expect(rows).toHaveLength(8);
     for (const row of rows) expect(row).toHaveTextContent("↗");
   });
 
-  it("tags the two fab-kit rows and none of the run-kit rows", () => {
+  it("tags the fab-kit and shll rows and none of the run-kit rows", () => {
     renderMenu({ daemonVersion: "0.6.2", updateAvailable: null }, { rows: [helpTopicsRow(false)] });
     openMenu();
     fireEvent.click(disclosure());
-    const tagged = topicRows().filter((r) => within(r).queryByText("fab-kit") !== null);
-    expect(tagged.map((r) => r.textContent)).toEqual(["Merge topologiesfab-kit", "FKFfab-kit"]);
+    const tagged = topicRows().filter(
+      (r) => within(r).queryByText("fab-kit") !== null || within(r).queryByText("shll") !== null,
+    );
+    expect(tagged.map((r) => r.textContent)).toEqual([
+      "Merge topologiesfab-kit",
+      "FKFfab-kit",
+      "Toolkit standardsshll",
+    ]);
   });
 
   it("clicking a topic opens it through openHelpTopic and closes the menu", () => {
