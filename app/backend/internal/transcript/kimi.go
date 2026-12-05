@@ -84,7 +84,7 @@ func (kimiAdapter) TranscriptPath(ref string) (string, error) {
 // record pointing outside the root degrades to the glob fallback rather than
 // reading an arbitrary path (the same posture as the ref guard).
 func kimiSessionDirFromIndex(root, ref string) string {
-	f, err := os.Open(filepath.Join(root, "session_index.jsonl"))
+	f, err := openRegularFile(filepath.Join(root, "session_index.jsonl"))
 	if err != nil {
 		return ""
 	}

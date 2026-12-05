@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
 	"github.com/spf13/cobra"
 
 	"rk/internal/agentcontext"
+	"rk/internal/apphome"
 )
 
 func newContextSaveCmd() *cobra.Command {
@@ -46,12 +48,9 @@ func runContextSave(cmd *cobra.Command, name string, jsonOn bool) error {
 	if err != nil {
 		return err
 	}
-	dir, err := contextStoreDir()
-	if err != nil {
-		return err
-	}
 	sink := newSink(cmd)
-	receipt, err := agentcontext.Save(dir, name, body, saveContextFacts(cmd.Context(), sink))
+	facts := saveContextFacts(cmd.Context(), sink)
+	receipt, err := publishContext(cmd.Context(), name, body, facts)
 	if err != nil {
 		return err
 	}
@@ -59,6 +58,19 @@ func runContextSave(cmd *cobra.Command, name string, jsonOn bool) error {
 	if jsonOn {
 		return sink.Envelope(receipt, nil)
 	}
-	sink.Dataf("%s\n", receipt.ID)
-	return nil
+	_, err = fmt.Fprintln(sink.data, receipt.ID)
+	return err
+}
+
+func publishContext(ctx context.Context, name string, body []byte, facts agentcontext.Facts) (agentcontext.Receipt, error) {
+	lock, err := apphome.LockStateHome(ctx)
+	if err != nil {
+		return agentcontext.Receipt{}, fmt.Errorf("prepare context store: %w", err)
+	}
+	defer lock.Close()
+	dir, err := contextStoreDir()
+	if err != nil {
+		return agentcontext.Receipt{}, err
+	}
+	return agentcontext.Save(dir, name, body, facts)
 }

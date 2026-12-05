@@ -68,7 +68,7 @@ func (geminiAdapter) TranscriptPath(ref string) (string, error) {
 // geminiFileSessionID reads the first record of a gemini chat file and returns
 // its sessionId ("" on any failure — the candidate simply fails verification).
 func geminiFileSessionID(path string) string {
-	f, err := os.Open(path)
+	f, err := openRegularFile(path)
 	if err != nil {
 		return ""
 	}

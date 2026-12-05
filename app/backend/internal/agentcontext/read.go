@@ -36,8 +36,8 @@ func List(dir, name string, report func(string, error)) ([]Record, error) {
 		return nil, fmt.Errorf("list contexts: %w", err)
 	}
 	for _, entry := range entries {
-		id, ok := strings.CutSuffix(entry.Name(), ".md")
-		if !ok || !ValidID(id) || !entry.Type().IsRegular() {
+		id, ok := noteFileID(entry)
+		if !ok {
 			continue
 		}
 		path := filepath.Join(dir, entry.Name())
@@ -59,6 +59,11 @@ func List(dir, name string, report func(string, error)) ([]Record, error) {
 		return strings.Compare(b.ID, a.ID)
 	})
 	return rows, nil
+}
+
+func noteFileID(entry fs.DirEntry) (string, bool) {
+	id, ok := strings.CutSuffix(entry.Name(), ".md")
+	return id, ok && ValidID(id) && entry.Type().IsRegular()
 }
 
 type Document struct {
@@ -93,16 +98,26 @@ func Load(dir, selector string, report func(string, error)) (Document, error) {
 }
 
 func inspectNote(path, id string) (Record, error) {
-	file, size, err := openNote(path)
+	data, err := readNoteFile(path)
 	if err != nil {
 		return Record{}, err
 	}
-	defer file.Close()
-	return describeNote(file, size, path, id)
+	return describeNote(data, path, id)
 }
 
 func loadNote(path, id string) ([]byte, error) {
-	file, _, err := openNote(path)
+	data, err := readNoteFile(path)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := describeNote(data, path, id); err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
+func readNoteFile(path string) ([]byte, error) {
+	file, err := openNote(path)
 	if err != nil {
 		return nil, err
 	}
@@ -111,39 +126,47 @@ func loadNote(path, id string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := describeNote(bytes.NewReader(data), int64(len(data)), path, id); err != nil {
-		return nil, err
+	if len(data) > maxNoteSize {
+		return nil, fmt.Errorf("context file exceeds %d bytes", maxNoteSize)
 	}
 	return data, nil
 }
 
 // A valid filename may still be a symlink or a FIFO. Opening without following
 // links or waiting for a writer keeps lookups inside the note store and bounded.
-func openNote(path string) (*os.File, int64, error) {
+func openNote(path string) (*os.File, error) {
 	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	info, err := file.Stat()
 	if err != nil {
 		file.Close()
-		return nil, 0, err
+		return nil, err
 	}
 	if !info.Mode().IsRegular() || info.Size() > maxNoteSize {
 		file.Close()
-		return nil, 0, fmt.Errorf("expected a regular context file of at most %d bytes", maxNoteSize)
+		return nil, fmt.Errorf("expected a regular context file of at most %d bytes", maxNoteSize)
 	}
-	return file, info.Size(), nil
+	return file, nil
 }
 
-func describeNote(r io.Reader, size int64, path, id string) (Record, error) {
-	header, headerBytes, err := parseHeader(r, id)
+func describeNote(data []byte, path, id string) (Record, error) {
+	header, headerBytes, err := parseHeader(bytes.NewReader(data), id)
 	if err != nil {
 		return Record{}, err
 	}
-	bodyBytes := size - int64(headerBytes)
-	if bodyBytes <= 0 || bodyBytes > BodyLimit+1 {
-		return Record{}, fmt.Errorf("invalid stored context body size: %d bytes", bodyBytes)
+	body := data[headerBytes:]
+	if len(body) == 0 || body[len(body)-1] != '\n' {
+		return Record{}, fmt.Errorf("invalid stored context body: missing final newline")
 	}
-	return Record{Header: header, Path: path, Bytes: int(bodyBytes)}, nil
+	input := body
+	// Saving a cap-sized input without a newline appends one to the stored body.
+	if len(body) == BodyLimit+1 && body[BodyLimit-1] != '\n' {
+		input = body[:BodyLimit]
+	}
+	if err := ValidateBody(input); err != nil {
+		return Record{}, fmt.Errorf("invalid stored context body: %w", err)
+	}
+	return Record{Header: header, Path: path, Bytes: len(body)}, nil
 }

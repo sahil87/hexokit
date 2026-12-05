@@ -27,6 +27,8 @@ const (
 	// LegacyName is the pre-rename home dir name, kept for the skip-release
 	// dual-read path.
 	LegacyName = "run-kit"
+	// ContextsLeaf holds private agent handoff notes in the active state home.
+	ContextsLeaf = "contexts"
 )
 
 // ConfigDir resolves the active config home: $HOME/.config/<resolved> per the
@@ -99,7 +101,7 @@ func LogsDir() (string, error) {
 
 // ContextsDir holds private agent handoff notes, <state>/contexts/<id>.md.
 func ContextsDir() (string, error) {
-	return stateLeaf("contexts")
+	return stateLeaf(ContextsLeaf)
 }
 
 // DesktopDir is the Linux desktop install root, <state>/desktop (macOS

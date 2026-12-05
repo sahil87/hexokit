@@ -17,6 +17,7 @@ func newContextCmd() *cobra.Command {
 			"Each save stamps its id, time and available caller, transcript path and git facts. " +
 			"Load or list saved summaries on the same host.",
 		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
 	cmd.AddCommand(newContextSaveCmd(), newContextLoadCmd(), newContextListCmd())
 	return cmd

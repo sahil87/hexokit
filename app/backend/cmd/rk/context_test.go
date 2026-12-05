@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,20 +17,26 @@ import (
 	"github.com/spf13/cobra"
 
 	"rk/internal/agentcontext"
-	"rk/internal/tmux"
+	"rk/internal/apphome"
+	"rk/internal/homemigrate"
 )
 
-func runContextTest(t *testing.T, in io.Reader, args ...string) (stdout, stderr string, code int) {
-	t.Helper()
+func newContextTestRoot(in io.Reader, out, stderr io.Writer, args ...string) *cobra.Command {
 	root := &cobra.Command{Use: "rk", SilenceUsage: true}
 	root.PersistentFlags().Bool("quiet", false, "")
 	root.SetFlagErrorFunc(rootCmd.FlagErrorFunc())
 	root.AddCommand(newContextCmd())
-	var out, chatter bytes.Buffer
-	root.SetOut(&out)
-	root.SetErr(&chatter)
+	root.SetOut(out)
+	root.SetErr(stderr)
 	root.SetIn(in)
 	root.SetArgs(append([]string{"context"}, args...))
+	return root
+}
+
+func runContextTest(t *testing.T, in io.Reader, args ...string) (stdout, stderr string, code int) {
+	t.Helper()
+	var out, chatter bytes.Buffer
+	root := newContextTestRoot(in, &out, &chatter, args...)
 	cmd, err := root.ExecuteC()
 	if err != nil && out.Len() == 0 {
 		jsonErrorEnvelope(cmd, err)
@@ -90,8 +97,8 @@ func TestContextCLISaveJSONWithFailedFacts(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("TMUX_PANE", "%5")
 	t.Setenv("PATH", t.TempDir())
-	setContextPaneReader(t, func(context.Context, string, string) (tmux.PaneFacts, error) {
-		return tmux.PaneFacts{}, errors.New("pane disappeared")
+	setContextPaneReader(t, func(context.Context, string, string) (string, string, error) {
+		return "", "", errors.New("pane disappeared")
 	})
 	out, stderr, code := runContextTest(t, strings.NewReader("Take over"), "save", "--json")
 	var envelope struct {
@@ -126,6 +133,7 @@ func TestContextCLIRefusals(t *testing.T) {
 		code     int
 		contains string
 	}{
+		{[]string{"unknown-verb"}, 2, "unknown command"},
 		{[]string{"load"}, 2, "accepts 1 arg"},
 		{[]string{"load", "../x"}, 2, "context name"},
 		{[]string{"load", "unknown"}, 1, "no context named"},
@@ -158,6 +166,81 @@ func TestContextCLIRefusals(t *testing.T) {
 	out, stderr, code := runContextTest(t, stdin, "save")
 	if code != 2 || out != "" || !strings.Contains(stderr, "rk context save < note.md") {
 		t.Errorf("TTY refusal stdout = %q, stderr = %q, exit %d", out, stderr, code)
+	}
+}
+
+func TestContextCLIBareGroupHelp(t *testing.T) {
+	out, stderr, code := runContextTest(t, nil)
+	if code != 0 || stderr != "" || !strings.Contains(out, "Available Commands:") {
+		t.Fatalf("bare group stdout = %q, stderr = %q, exit %d", out, stderr, code)
+	}
+}
+
+func TestContextCLISaveDuringMigration(t *testing.T) {
+	dir := isolateContextHome(t)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("RK_CONFIG_DIR", "")
+	t.Setenv("TMUX_PANE", "%5")
+	legacyState, err := apphome.LegacyStateDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacyNotes := filepath.Join(legacyState, apphome.ContextsLeaf)
+	if _, err := agentcontext.Save(legacyNotes, "older", []byte("existing note"), agentcontext.Facts{}); err != nil {
+		t.Fatal(err)
+	}
+	setContextPaneReader(t, func(context.Context, string, string) (string, string, error) {
+		homemigrate.Migrate(slog.New(slog.DiscardHandler))
+		return "", "", nil
+	})
+	out, stderr, code := runContextTest(t, strings.NewReader("# New handoff"), "save", "--name", "new")
+	id := strings.TrimSpace(out)
+	if code != 0 || !agentcontext.ValidID(id) || !strings.Contains(stderr, filepath.Join(dir, id+".md")) {
+		t.Fatalf("save during migration stdout = %q, stderr = %q, exit %d", out, stderr, code)
+	}
+	out, stderr, code = runContextTest(t, nil, "load", id)
+	if code != 0 || !strings.HasSuffix(out, "# New handoff\n") {
+		t.Fatalf("immediate load stdout = %q, stderr = %q, exit %d", out, stderr, code)
+	}
+	if _, err := os.Stat(filepath.Join(legacyNotes, id+".md")); !os.IsNotExist(err) {
+		t.Fatalf("new note was written to the legacy store: %v", err)
+	}
+}
+
+type failedContextWriter struct {
+	noticeOnly bool
+}
+
+func (w failedContextWriter) Write(data []byte) (int, error) {
+	if w.noticeOnly && !bytes.HasPrefix(data, []byte("… and")) {
+		return len(data), nil
+	}
+	return 0, io.ErrClosedPipe
+}
+
+func TestContextCLIStdoutFailures(t *testing.T) {
+	for _, args := range [][]string{{"save"}, {"save", "--json"}, {"list"}, {"list", "--json"}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			dir := isolateContextHome(t)
+			var stderr bytes.Buffer
+			root := newContextTestRoot(strings.NewReader("my note"), failedContextWriter{}, &stderr, args...)
+			err := root.Execute()
+			if exitCode(err) != 1 || !errors.Is(err, io.ErrClosedPipe) {
+				t.Fatalf("stdout failure = %v, exit %d", err, exitCode(err))
+			}
+			if args[0] == "save" {
+				records, err := agentcontext.List(dir, "", nil)
+				if err != nil || len(records) != 1 || !strings.Contains(stderr.String(), records[0].Path) {
+					t.Fatalf("failed receipt lost the note: %v, %v, stderr %q", records, err, stderr.String())
+				}
+			}
+		})
+	}
+
+	rows := make([]agentcontext.Record, contextListLimit+1)
+	sink := newSinkWriters(failedContextWriter{noticeOnly: true}, io.Discard)
+	if err := renderContextList(sink, rows, false); !errors.Is(err, io.ErrClosedPipe) {
+		t.Fatalf("truncation notice write failure = %v", err)
 	}
 }
 

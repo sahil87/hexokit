@@ -59,23 +59,21 @@ func renderContextList(sink outputSink, rows []agentcontext.Record, all bool) er
 		rows = rows[:contextListLimit]
 	}
 	table := tabwriter.NewWriter(sink.data, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(table, "ID\tNAME\tAGENT\tBRANCH\tSAVED")
+	if _, err := fmt.Fprintln(table, "ID\tNAME\tAGENT\tBRANCH\tSAVED"); err != nil {
+		return err
+	}
 	for _, row := range rows {
-		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n",
-			row.ID, contextColumn(row.Name), contextColumn(row.Agent), contextColumn(row.Branch), row.SavedAt)
+		if _, err := fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n",
+			row.ID, optionalColumn(row.Name), optionalColumn(row.Agent), optionalColumn(row.Branch), row.SavedAt); err != nil {
+			return err
+		}
 	}
 	if err := table.Flush(); err != nil {
 		return err
 	}
 	if more > 0 {
-		sink.Dataf("… and %d more; pass --all to list all\n", more)
+		_, err := fmt.Fprintf(sink.data, "… and %d more; pass --all to list all\n", more)
+		return err
 	}
 	return nil
-}
-
-func contextColumn(value string) string {
-	if value == "" {
-		return "-"
-	}
-	return value
 }

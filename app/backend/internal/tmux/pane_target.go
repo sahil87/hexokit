@@ -3,6 +3,7 @@ package tmux
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -118,17 +119,36 @@ type PaneFacts struct {
 // (dual-read window). A tmux failure (e.g. the pane does not exist) is returned
 // as the error.
 func PaneFactsCtx(ctx context.Context, paneID, server string) (PaneFacts, error) {
-	raw, err := tmuxExecRawServer(ctx, server, "display-message", "-pt", paneID,
-		"#{pane_current_path}\t#{pane_current_command}\t#{"+LegacyAgentStateOption+"}\t#{"+AgentStateOption+"}\t#{"+LegacyAgentSessionOption+"}\t#{"+AgentSessionOption+"}")
+	facts, err := readPaneFacts(ctx, paneID, serverArgs(server))
 	if err != nil {
 		return PaneFacts{}, err
 	}
-	facts := parsePaneFacts(raw)
 	panes := []PaneInfo{{AgentState: facts.AgentState, AgentStateEpoch: facts.AgentStateEpoch, AgentProvider: facts.AgentProvider, AgentSessionRef: facts.AgentSessionRef}}
 	reconcileCodexWaiting(ctx, panes)
 	facts.AgentState = panes[0].AgentState
 	facts.AgentStateEpoch = panes[0].AgentStateEpoch
 	return facts, nil
+}
+
+// PaneIdentityAtSocketCtx resolves a live agent identity at the caller's exact
+// socket. Liveness uses the shared pane parser; projecting the Codex waiting
+// state does not affect identity and can require opening the transcript.
+func PaneIdentityAtSocketCtx(ctx context.Context, paneID, socket string) (provider, ref string, err error) {
+	if !ValidPaneID(paneID) || !filepath.IsAbs(socket) {
+		return "", "", fmt.Errorf("expected a pane id and absolute tmux socket path")
+	}
+	facts, err := readPaneFacts(ctx, paneID, []string{"-S", socket})
+	return facts.AgentProvider, facts.AgentSessionRef, err
+}
+
+func readPaneFacts(ctx context.Context, paneID string, prefix []string) (PaneFacts, error) {
+	args := append(prefix, "display-message", "-pt", paneID,
+		"#{pane_current_path}\t#{pane_current_command}\t#{"+LegacyAgentStateOption+"}\t#{"+AgentStateOption+"}\t#{"+LegacyAgentSessionOption+"}\t#{"+AgentSessionOption+"}")
+	raw, err := RunOutput(ctx, args, RunOpts{})
+	if err != nil {
+		return PaneFacts{}, err
+	}
+	return parsePaneFacts(string(raw)), nil
 }
 
 // parsePaneFacts parses cwd, command, legacy/current state, and legacy/current

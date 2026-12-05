@@ -19,6 +19,7 @@
 package homemigrate
 
 import (
+	"context"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -43,7 +44,7 @@ const tempPrefix = ".hexokit-migrate-"
 // regenerated gui/ files, sockets, CDP profiles, code/, cb/,
 // opencode-export/) is a droppable cache or runtime rendezvous and
 // cold-starts.
-var stateCopySet = []string{"cron", "snapshots", "contexts"}
+var stateCopySet = []string{"cron", "snapshots", apphome.ContextsLeaf}
 
 // renameFn is the os.Rename seam for the race-loser test.
 var renameFn = os.Rename
@@ -105,7 +106,7 @@ func migrateConfigHome(logger *slog.Logger, existing bool) {
 }
 
 // migrateStateHome publishes the new state home holding only the copy set
-// (cron/, snapshots/, and the GUI's write-once seeded files).
+// (cron/, snapshots/, contexts/, and the GUI's write-once seeded files).
 func migrateStateHome(logger *slog.Logger) {
 	legacy, err := apphome.LegacyStateDir()
 	if err != nil {
@@ -117,6 +118,15 @@ func migrateStateHome(logger *slog.Logger) {
 		logger.Warn("state home migration skipped: new dir unresolvable", "err", err)
 		return
 	}
+	if exists(newDir) || !isDir(legacy) {
+		return
+	}
+	lock, err := apphome.LockStateHome(context.Background())
+	if err != nil {
+		logger.Warn("state home migration deferred", "err", err)
+		return
+	}
+	defer lock.Close()
 	if exists(newDir) || !isDir(legacy) {
 		return
 	}

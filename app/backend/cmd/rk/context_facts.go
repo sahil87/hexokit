@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,12 +13,14 @@ import (
 	"rk/internal/gitinfo"
 	"rk/internal/tmux"
 	"rk/internal/transcript"
-	"rk/internal/validate"
 )
 
-const contextGitTimeout = 5 * time.Second
+const (
+	contextGitTimeout        = 5 * time.Second
+	contextTranscriptTimeout = time.Second
+)
 
-var contextPaneFactsFn = tmux.PaneFactsCtx
+var contextPaneIdentityFn = tmux.PaneIdentityAtSocketCtx
 
 func saveContextFacts(ctx context.Context, sink outputSink) agentcontext.Facts {
 	var facts agentcontext.Facts
@@ -37,24 +40,28 @@ func readContextPane(ctx context.Context, facts *agentcontext.Facts, sink output
 	if !tmux.ValidPaneID(pane) {
 		return
 	}
-	prefix, server, ok := callerContext()
-	if !ok || !filepath.IsAbs(prefix[1]) || validate.ValidateServerName(server) != "" {
+	prefix, _, ok := callerContext()
+	if !ok || !filepath.IsAbs(prefix[1]) {
 		return
 	}
 	paneCtx, cancel := context.WithTimeout(ctx, ownTabTimeout)
 	defer cancel()
-	current, err := contextPaneFactsFn(paneCtx, pane, server)
+	provider, ref, err := contextPaneIdentityFn(paneCtx, pane, prefix[1])
 	if err != nil {
 		sink.Notef("agent session capture skipped: %q\n", err)
 		return
 	}
-	if current.AgentProvider == "" || current.AgentSessionRef == "" {
+	if provider == "" || ref == "" {
 		return
 	}
-	facts.Agent = current.AgentProvider
-	facts.AgentSession = current.AgentProvider + ":" + current.AgentSessionRef
-	if path, err := transcript.FileBackedPath(current.AgentProvider, current.AgentSessionRef); err == nil {
+	facts.Agent = provider
+	facts.AgentSession = provider + ":" + ref
+	transcriptCtx, cancelTranscript := context.WithTimeout(ctx, contextTranscriptTimeout)
+	defer cancelTranscript()
+	if path, err := transcript.FileBackedPath(transcriptCtx, provider, ref); err == nil {
 		facts.Transcript, _ = filepath.Abs(path)
+	} else if errors.Is(err, context.DeadlineExceeded) {
+		sink.Notef("transcript path capture skipped: %v\n", err)
 	}
 }
 

@@ -2,7 +2,9 @@ package homemigrate
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -12,7 +14,9 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
+	"rk/internal/apphome"
 	"rk/internal/gui"
 	"rk/internal/portpolicy"
 	"rk/internal/settings"
@@ -394,6 +398,30 @@ func TestMigrateRaceLoser(t *testing.T) {
 	assertTreeEqual(t, "legacy config home", beforeCfg, treeSnapshot(t, legacyCfg))
 	assertTreeEqual(t, "legacy state home", beforeState, treeSnapshot(t, filepath.Join(stateRoot, "run-kit")))
 	assertNoTempDirs(t, configRoot, stateRoot)
+}
+
+func TestMigrateStateHomeHoldsContextPublicationLock(t *testing.T) {
+	_, stateRoot := isolateHomes(t)
+	writeFile(t, filepath.Join(stateRoot, "run-kit", "contexts", "261205-a123.md"), "# Handoff\n", 0o600)
+	original := renameFn
+	t.Cleanup(func() { renameFn = original })
+	renameFn = func(staged, final string) error {
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Millisecond)
+		defer cancel()
+		lock, err := apphome.LockStateHome(ctx)
+		if lock != nil {
+			lock.Close()
+		}
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("writer can obtain publication lock during state migration: %v", err)
+		}
+		return original(staged, final)
+	}
+	migrateStateHome(discardLogger())
+	got := readFile(t, filepath.Join(stateRoot, "hexokit", "contexts", "261205-a123.md"))
+	if got != "# Handoff\n" {
+		t.Fatalf("migrated note = %q", got)
+	}
 }
 
 func TestMigrateCopyFailureLeavesLegacyAuthoritative(t *testing.T) {

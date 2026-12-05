@@ -115,4 +115,58 @@ func TestContextLoadAtBodyCap(t *testing.T) {
 	if err != nil || !bytes.HasSuffix(doc.Data, append(body, '\n')) {
 		t.Errorf("load body at cap failed: %v", err)
 	}
+	rows, err := List(dir, "", nil)
+	if err != nil || len(rows) != 1 || rows[0].Bytes != BodyLimit+1 {
+		t.Errorf("list at body cap = %v, %v", rows, err)
+	}
+}
+
+func TestContextCorruptBodyIsSkipped(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body []byte
+	}{
+		{"NUL", []byte("corrupt\x00\n")},
+		{"invalid UTF-8", []byte{0xff, '\n'}},
+		{"blank", []byte(" \t\n")},
+		{"oversized", append(bytes.Repeat([]byte("x"), BodyLimit+1), '\n')},
+		{"truncated mid-word", []byte("replace th")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			const olderID, newerID = "261205-aaaa", "261205-bbbb"
+			seedContext(t, dir, olderID, "topic", 0, []byte("keep this\n"))
+			newer := seedContext(t, dir, newerID, "topic", 1, []byte("replace this\n"))
+			saved, err := os.ReadFile(newer)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, headerBytes, err := parseHeader(bytes.NewReader(saved), newerID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(newer, append(saved[:headerBytes], tc.body...), fileMode); err != nil {
+				t.Fatal(err)
+			}
+
+			var skipped []string
+			report := func(path string, err error) {
+				skipped = append(skipped, path)
+				if !strings.Contains(err.Error(), "invalid stored context body") {
+					t.Errorf("diagnostic = %v", err)
+				}
+			}
+			rows, err := List(dir, "", report)
+			if err != nil || len(rows) != 1 || rows[0].ID != olderID || !slices.Equal(skipped, []string{newer}) {
+				t.Fatalf("list = %v, %v, skipped %v", rows, err, skipped)
+			}
+			if _, err := Load(dir, newerID, nil); err == nil || !strings.Contains(err.Error(), "invalid stored context body") {
+				t.Errorf("load by id = %v, want invalid stored context body error", err)
+			}
+			doc, err := Load(dir, "topic", report)
+			if err != nil || doc.ID != olderID || doc.Matches != 1 || !slices.Equal(skipped, []string{newer, newer}) {
+				t.Fatalf("load by name = %s (%d matches), %v, skipped %v", doc.ID, doc.Matches, err, skipped)
+			}
+		})
+	}
 }

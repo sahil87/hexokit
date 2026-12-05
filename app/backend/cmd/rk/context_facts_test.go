@@ -10,23 +10,22 @@ import (
 	"testing"
 
 	"rk/internal/agentcontext"
-	"rk/internal/tmux"
 )
 
-func setContextPaneReader(t *testing.T, read func(context.Context, string, string) (tmux.PaneFacts, error)) {
+func setContextPaneReader(t *testing.T, read func(context.Context, string, string) (string, string, error)) {
 	t.Helper()
-	originalPane, originalTMUX := contextPaneFactsFn, ownTabOriginalTMUXFn
+	originalPane, originalTMUX := contextPaneIdentityFn, ownTabOriginalTMUXFn
 	t.Cleanup(func() {
-		contextPaneFactsFn, ownTabOriginalTMUXFn = originalPane, originalTMUX
+		contextPaneIdentityFn, ownTabOriginalTMUXFn = originalPane, originalTMUX
 	})
-	contextPaneFactsFn = read
-	ownTabOriginalTMUXFn = func() string { return "/tmp/tmux-1000/note-test,132,0" }
+	contextPaneIdentityFn = read
+	ownTabOriginalTMUXFn = func() string { return "/tmp/custom-tmux/note.test.sock,132,0" }
 }
 
 func TestContextFactsOmitUnknownPane(t *testing.T) {
-	setContextPaneReader(t, func(context.Context, string, string) (tmux.PaneFacts, error) {
+	setContextPaneReader(t, func(context.Context, string, string) (string, string, error) {
 		t.Fatal("called tmux without a usable caller pane")
-		return tmux.PaneFacts{}, nil
+		return "", "", nil
 	})
 	for _, pane := range []string{"", "-t", "%5"} {
 		t.Setenv("TMUX_PANE", pane)
@@ -54,12 +53,12 @@ func TestContextFactsLivePane(t *testing.T) {
 	if err := os.WriteFile(path, []byte("private transcript"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	setContextPaneReader(t, func(ctx context.Context, pane, server string) (tmux.PaneFacts, error) {
+	setContextPaneReader(t, func(ctx context.Context, pane, socket string) (string, string, error) {
 		_, hasDeadline := ctx.Deadline()
-		if pane != "%5" || server != "note-test" || !hasDeadline {
-			t.Errorf("pane read: %q %q (deadline %v)", pane, server, hasDeadline)
+		if pane != "%5" || socket != "/tmp/custom-tmux/note.test.sock" || !hasDeadline {
+			t.Errorf("pane read: %q %q (deadline %v)", pane, socket, hasDeadline)
 		}
-		return tmux.PaneFacts{AgentProvider: "codex", AgentSessionRef: ref}, nil
+		return "codex", ref, nil
 	})
 	var got agentcontext.Facts
 	readContextPane(t.Context(), &got, newSinkWriters(&bytes.Buffer{}, &bytes.Buffer{}))
@@ -80,8 +79,8 @@ func TestContextFactsOpenCodeDoesNotExport(t *testing.T) {
 	state := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", state)
 	t.Setenv("PATH", t.TempDir())
-	setContextPaneReader(t, func(context.Context, string, string) (tmux.PaneFacts, error) {
-		return tmux.PaneFacts{AgentProvider: "opencode", AgentSessionRef: "ses_note123"}, nil
+	setContextPaneReader(t, func(context.Context, string, string) (string, string, error) {
+		return "opencode", "ses_note123", nil
 	})
 	var got agentcontext.Facts
 	readContextPane(t.Context(), &got, newSinkWriters(&bytes.Buffer{}, &bytes.Buffer{}))
@@ -132,8 +131,8 @@ func TestContextFactsFailedReads(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("TMUX_PANE", "%5")
 	t.Setenv("PATH", t.TempDir())
-	setContextPaneReader(t, func(context.Context, string, string) (tmux.PaneFacts, error) {
-		return tmux.PaneFacts{}, errors.New("pane disconnected")
+	setContextPaneReader(t, func(context.Context, string, string) (string, string, error) {
+		return "", "", errors.New("pane disconnected")
 	})
 	var stderr bytes.Buffer
 	facts := saveContextFacts(t.Context(), newSinkWriters(&bytes.Buffer{}, &stderr))
