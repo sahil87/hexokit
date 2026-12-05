@@ -477,7 +477,8 @@ function AppLayoutContent() {
   // `useSettingsDialog()` (the `shortcuts-overlay` chord resolves that entry's
   // body through the merged palette list) — no layout-owned overlay state, no
   // `shortcuts-overlay:open` event seam.
-  const globalActions = useGlobalPaletteActions();
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const globalActions = useGlobalPaletteActions(paletteOpen);
 
   // ⌘N / ⇧⌘W app-window chords (260820-lfla) — dispatched at the LAYOUT, not
   // AppShell/BoardPage, because those route shells never mount on the host
@@ -601,7 +602,7 @@ function AppLayoutContent() {
         list: the active route's registered actions first, then the global
         groups built above. The per-route palette mounts are gone. Unmounted
         in the chrome-less popout posture. */}
-    {!popoutChromeless && <LayoutCommandPalette />}
+    {!popoutChromeless && <LayoutCommandPalette onOpenChange={setPaletteOpen} />}
     {/* The ONE screen-break mount — a sibling of the `.app-root` glass, never
         inside it: a clipped/transformed ancestor would clip or re-anchor the
         layer's fixed fragments. Renders null while idle. */}
@@ -638,7 +639,7 @@ function AppLayoutContent() {
 /** The layout palette mount — an inner component because the merged
  *  `allActions` list (`[...routeActions, ...globalActions]`) is computed by
  *  `PaletteActionsProvider` and read back via `usePaletteActions()`. */
-function LayoutCommandPalette() {
+function LayoutCommandPalette({ onOpenChange }: { onOpenChange: (open: boolean) => void }) {
   const allActions = usePaletteActions();
   // The Ask-operator fallback row's availability gate: resolve the quake terminal's
   // server context (route server, else sole/last-viewed/first listed) and
@@ -670,7 +671,7 @@ function LayoutCommandPalette() {
   );
   return (
     <Suspense fallback={null}>
-      <CommandPalette actions={allActions} askOperator={askOperator} />
+      <CommandPalette actions={allActions} askOperator={askOperator} onOpenChange={onOpenChange} />
     </Suspense>
   );
 }

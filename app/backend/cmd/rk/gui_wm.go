@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"rk/internal/gui"
+	"rk/internal/settings"
 
 	"github.com/spf13/cobra"
 )
@@ -107,9 +108,10 @@ func runGuiWM(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	st := guiSettingsLoad()
-	st.GUIWM = name
-	if err := guiSettingsSave(st); err != nil {
+	if err := guiSettingsUpdate(func(st *settings.Settings) (bool, error) {
+		st.GUIWM = name
+		return true, nil
+	}); err != nil {
 		return fmt.Errorf("saving settings: %w", err)
 	}
 

@@ -347,9 +347,9 @@ func TestGuiWMAutoNeverProbesPath(t *testing.T) {
 
 func TestGuiWMSaveErrorFails(t *testing.T) {
 	withGuiCLISeams(t)
-	orig := guiSettingsSave
-	guiSettingsSave = func(settings.Settings) error { return errors.New("disk full") }
-	t.Cleanup(func() { guiSettingsSave = orig })
+	orig := guiSettingsUpdate
+	guiSettingsUpdate = func(func(*settings.Settings) (bool, error)) error { return errors.New("disk full") }
+	t.Cleanup(func() { guiSettingsUpdate = orig })
 
 	err := runGuiWM(wmCmdWith(&bytes.Buffer{}, &bytes.Buffer{}, false, false), []string{"lxqt"})
 	if err == nil || !strings.Contains(err.Error(), "saving settings: disk full") {

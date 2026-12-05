@@ -15,9 +15,11 @@ import (
 	"testing"
 	"time"
 
+	"rk/internal/apphome"
 	"rk/internal/daemon"
 	"rk/internal/portpolicy"
 	"rk/internal/settings"
+	"rk/internal/telemetry"
 )
 
 // isolateSettings points settings persistence at a throwaway HOME so the tests
@@ -74,7 +76,7 @@ func TestGetSettings_registryOrderAndDefaults(t *testing.T) {
 	entries := getSettingsList(t, router)
 	wantKeys := []string{
 		"theme", "theme_dark", "theme_light", "instance_color", "ssh_host", "port",
-		"instance_name", "auto_name", "cron_ticker", "easter_eggs", "gui.enabled", "gui.wm", "gui.geometry", "openai_mcp.enabled", "openai_mcp.tunnel_id",
+		"instance_name", "auto_name", "cron_ticker", "easter_eggs", settings.TelemetryEnabledKey, "gui.enabled", "gui.wm", "gui.geometry", "openai_mcp.enabled", "openai_mcp.tunnel_id",
 		"operator.merge_mode", "tmux_conf",
 		"log_level", "server_colors", "server_flairs", "board_order", "riff_presets", "operator.pr_hooks",
 	}
@@ -125,6 +127,9 @@ func TestGetSettings_registryOrderAndDefaults(t *testing.T) {
 	}
 	if e := byKey["easter_eggs"]; e.Kind != "bool" || e.Default != "true" || e.Value != true || e.Options != nil {
 		t.Errorf("easter_eggs entry = %+v, want kind=bool default=true value=true options=nil", e)
+	}
+	if e := byKey[settings.TelemetryEnabledKey]; e.Kind != "bool" || e.Default != "true" || e.Value != true || e.Category != "behavior" || !e.UI || !e.Live {
+		t.Errorf("telemetry setting = %+v, want a default-on live Behavior toggle", e)
 	}
 	if got := byKey["gui.enabled"].Value; got != false {
 		t.Errorf("gui.enabled.value = %v, want false", got)
@@ -906,5 +911,74 @@ func TestInitInstanceColorConcurrent(t *testing.T) {
 	}
 	if got := settings.Load().InstanceColor; got != want {
 		t.Errorf("stored color = %q, want shared result %q", got, want)
+	}
+}
+
+func TestTelemetrySettingsOffForgetsState(t *testing.T) {
+	isolateSettings(t)
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	path, err := apphome.TelemetryPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	router, server := NewTestRouterAndServer(slog.Default(), &mockSessionFetcher{}, &mockTmuxOps{}, "test")
+	server.SetTelemetrySender(telemetry.New(telemetry.Config{}))
+	for _, enabled := range []bool{false, true} {
+		req := httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(fmt.Sprintf(`{"telemetry.enabled":%t}`, enabled)))
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, req)
+		if response.Code != http.StatusOK || settings.Load().TelemetryEnabled != enabled {
+			t.Fatalf("setting %t: status %d, body %s", enabled, response.Code, response.Body)
+		}
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("setting %t left telemetry state: %v", enabled, err)
+		}
+	}
+}
+
+func TestTelemetrySettingsWarnsWhenStateCannotBeRemoved(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can remove files from a read-only directory")
+	}
+	isolateSettings(t)
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	path, err := apphome.TelemetryPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0500); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(dir, 0700)
+
+	router, server := NewTestRouterAndServer(slog.Default(), &mockSessionFetcher{}, &mockTmuxOps{}, "test")
+	server.SetTelemetrySender(telemetry.New(telemetry.Config{}))
+	response := postJSON(t, router, "/api/settings", `{"telemetry.enabled":false}`)
+	var body map[string]string
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if response.Code != http.StatusOK || !strings.Contains(body["warning"], "could not remove") {
+		t.Fatalf("partial opt-out response = %d %s", response.Code, response.Body)
+	}
+	preference, err := settings.LoadTelemetryPreference()
+	if err != nil || preference {
+		t.Fatalf("opt-out was not durable: %+v, %v", preference, err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("expected the unreadable-to-delete state file to remain: %v", err)
 	}
 }

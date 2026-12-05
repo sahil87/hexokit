@@ -62,6 +62,7 @@ export type PaletteAction = {
 
 type CommandPaletteProps = {
   actions: PaletteAction[];
+  onOpenChange?: (open: boolean) => void;
   /** The Ask-operator free-text on-ramp: when the query matches NO action and
    *  the resolved server has an operator window, a standing last row offers
    *  `Ask operator: "{query}"`; selecting it closes the palette and hands the
@@ -70,7 +71,7 @@ type CommandPaletteProps = {
   askOperator?: { hasOperator: boolean; onAsk: (query: string) => void };
 };
 
-export function CommandPalette({ actions, askOperator }: CommandPaletteProps) {
+export function CommandPalette({ actions, askOperator, onOpenChange }: CommandPaletteProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -108,6 +109,7 @@ export function CommandPalette({ actions, askOperator }: CommandPaletteProps) {
   // (the input is the container's first — and only — focusable element).
   useFocusTrap(paletteRef, open, closePalette);
   useOccludes("modal", open);
+  useEffect(() => onOpenChange?.(open), [onOpenChange, open]);
 
   // Rows are non-focusable divs: a mouse click on one blurs the input to
   // <body>, which would eat the next Space/Enter of a mixed mouse+keyboard

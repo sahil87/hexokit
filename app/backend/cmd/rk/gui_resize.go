@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"rk/internal/gui"
+	"rk/internal/settings"
 
 	"github.com/spf13/cobra"
 )
@@ -64,13 +65,15 @@ func runGuiResize(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("error: xrandr failed: %s", strings.TrimPrefix(err.Error(), "xrandr: "))
 		}
 	}
-	settings := guiSettingsLoad()
-	was := settings.GUIGeometry
-	settings.GUIGeometry = gui.GeometryAuto
-	if !auto {
-		settings.GUIGeometry = gui.FormatGeometry(w, h)
-	}
-	if err := guiSettingsSave(settings); err != nil {
+	var was string
+	if err := guiSettingsUpdate(func(st *settings.Settings) (bool, error) {
+		was = st.GUIGeometry
+		st.GUIGeometry = gui.GeometryAuto
+		if !auto {
+			st.GUIGeometry = gui.FormatGeometry(w, h)
+		}
+		return true, nil
+	}); err != nil {
 		return fmt.Errorf("saving settings: %w", err)
 	}
 	sink := newSink(cmd)

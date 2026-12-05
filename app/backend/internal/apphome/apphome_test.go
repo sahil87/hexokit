@@ -195,6 +195,7 @@ func TestStateLeaves(t *testing.T) {
 		want string
 	}{
 		{"VAPIDPath", VAPIDPath, filepath.Join(state, "vapid.json")},
+		{"TelemetryPath", TelemetryPath, filepath.Join(state, "telemetry.json")},
 		{"PushSubscriptionsPath", PushSubscriptionsPath, filepath.Join(state, "push-subscriptions.json")},
 		{"CodeServerBinDir", CodeServerBinDir, filepath.Join(state, "code-server", "bin")},
 		{"CodeServerProfileDir", CodeServerProfileDir, filepath.Join(state, "code-server", "profile")},

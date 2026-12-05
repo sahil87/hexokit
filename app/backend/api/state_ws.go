@@ -9,6 +9,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"rk/internal/clientkind"
 	"rk/internal/validate"
 )
 
@@ -191,6 +192,16 @@ var upgrader = websocket.Upgrader{
 	CheckOrigin: checkSharedWSOrigin,
 }
 
+type stateClientRecorder interface {
+	Connected(clientkind.Kind)
+	Disconnected(clientkind.Kind)
+}
+
+// SetTelemetryRecorder wires the state socket's recorder before HTTP serving starts.
+func (s *Server) SetTelemetryRecorder(recorder stateClientRecorder) {
+	s.telemetry = recorder
+}
+
 // handleStateWS upgrades a `/ws/state` request and runs the state-socket
 // protocol: read the initial `hello`, replay the cached global slots, then a
 // read loop dispatching subscribe/unsubscribe/preview-scope while a writer pump
@@ -220,6 +231,11 @@ func (s *Server) handleStateWS(w http.ResponseWriter, r *http.Request) {
 	if json.Unmarshal(raw, &hello) != nil || hello.Op != opHello {
 		writeStateWSError(conn, 0, "first frame must be hello")
 		return
+	}
+	if recorder := s.telemetry; recorder != nil && clientkind.IsUI(r.UserAgent()) {
+		kind := clientkind.Classify(r.UserAgent())
+		recorder.Connected(kind)
+		defer recorder.Disconnected(kind)
 	}
 	connID := normalizeConnID(hello.Conn)
 

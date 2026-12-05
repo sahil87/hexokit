@@ -19,6 +19,7 @@ import (
 	"github.com/creack/pty"
 	"github.com/gorilla/websocket"
 
+	"rk/internal/clientkind"
 	"rk/internal/sessions"
 	"rk/internal/tmux"
 	"rk/internal/validate"
@@ -325,26 +326,8 @@ func peerFromRequest(r *http.Request) string {
 	return host
 }
 
-// deviceClass classifies a User-Agent into the closed set phone / tablet /
-// desktop / desktop-shell / unknown. Order matters: Electron/ first (the
-// desktop shell does not override Electron's default UA), then tablet, then
-// phone, then desktop. Known limitation: iPadOS Safari sends a Macintosh UA by
-// default, so a default-settings iPad classifies as desktop.
 func deviceClass(ua string) string {
-	switch {
-	case ua == "":
-		return "unknown"
-	case strings.Contains(ua, "Electron/"):
-		return "desktop-shell"
-	case strings.Contains(ua, "iPad") ||
-		(strings.Contains(ua, "Android") && !strings.Contains(ua, "Mobile")) ||
-		strings.Contains(ua, "Tablet"):
-		return "tablet"
-	case strings.Contains(ua, "iPhone") || strings.Contains(ua, "iPod") || strings.Contains(ua, "Mobi"):
-		return "phone"
-	default:
-		return "desktop"
-	}
+	return clientkind.TerminalDevice(ua)
 }
 
 // streamCount returns the number of registered pane streams, excluding the

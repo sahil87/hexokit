@@ -10,7 +10,7 @@ import { useKeybindings } from "@/hooks/use-keybindings";
 import { useShellServers } from "@/hooks/use-shell-servers";
 import { useSidebarSectionVisible } from "@/hooks/use-sidebar-sections";
 import { useToast } from "@/components/toast";
-import { deleteCron, getCron, muteCron, postSettings, restartOpenAIMCP, type CronEntry } from "@/api/client";
+import { deleteCron, getCron, getSettingsEntries, muteCron, postSettings, restartOpenAIMCP, type CronEntry } from "@/api/client";
 import type { PaletteAction } from "@/components/command-palette";
 import { HELP_URL } from "@/components/global-chrome";
 import { HELP_TOPICS, helpTopicActionId, helpTopicPaletteLabel, openHelpTopic } from "@/lib/help-topics";
@@ -25,6 +25,7 @@ import { useQuakeMachineState, useQuakePinned, useQuakeTerminalContext } from "@
 import { buildUpdateActions, buildMaintenanceActions, buildCheckActions } from "@/lib/palette/update";
 import { buildVersionAction, displayVersion } from "@/lib/palette/version";
 import { buildEasterEggActions } from "@/lib/palette/easter-eggs";
+import { buildTelemetryActions, commitTelemetryPreference, onTelemetryPreferenceCommit, TELEMETRY_ENABLED_KEY } from "@/lib/palette/telemetry";
 import { fire as fireScreenBreak } from "@/lib/screen-break-store";
 import { copyToClipboard } from "@/lib/clipboard";
 import { loadMachineAgentPresets } from "@/lib/agent-presets";
@@ -57,7 +58,7 @@ import { SETTINGS_PLACES, type SettingsAddressInput } from "@/lib/settings-addre
  * `shortcuts-overlay` chord resolves this entry's body through the merged
  * list, so chord and palette can never drift.
  */
-export function useGlobalPaletteActions(): PaletteAction[] {
+export function useGlobalPaletteActions(paletteOpen = false): PaletteAction[] {
   const matches = useMatches();
   const router = useRouter();
   const navigate = useNavigate();
@@ -728,6 +729,36 @@ export function useGlobalPaletteActions(): PaletteAction[] {
   // the only silent no-ops. No chord — the palette IS the chord.
   const easterEggActions: PaletteAction[] = useMemo(() => buildEasterEggActions(fireScreenBreak), []);
 
+  const [telemetryEnabled, setTelemetryEnabled] = useState<boolean>();
+  useEffect(() => {
+    if (!paletteOpen) {
+      setTelemetryEnabled(undefined);
+      return;
+    }
+    // Read on open so a CLI or Settings write can change the next action.
+    let alive = true;
+    let committed = false;
+    const unsubscribe = onTelemetryPreferenceCommit((enabled) => {
+      committed = true;
+      setTelemetryEnabled(enabled);
+    });
+    void getSettingsEntries().then((entries) => {
+      const value = entries.find((entry) => entry.key === TELEMETRY_ENABLED_KEY)?.value;
+      if (alive && !committed && typeof value === "boolean") setTelemetryEnabled(value);
+    }).catch(() => {});
+    return () => { alive = false; unsubscribe(); };
+  }, [paletteOpen]);
+  const telemetryActions = useMemo(
+    () => buildTelemetryActions(telemetryEnabled, (enabled) => {
+      void commitTelemetryPreference(enabled).then((warning) => {
+        if (warning) addToast(warning, "error");
+      }).catch((error: unknown) => {
+        addToast(error instanceof Error ? error.message : "Failed to change telemetry", "error");
+      });
+    }),
+    [telemetryEnabled, addToast],
+  );
+
   // `Workspace: Create` is global, not route-scoped: the Host page and the
   // board have no AppShell to register it, and the New split button's
   // `Workspace…` row and the host `+ Workspace` button resolve it by id on
@@ -748,10 +779,10 @@ export function useGlobalPaletteActions(): PaletteAction[] {
       // formatted per platform and reflecting overrides; disabled bindings
       // (user-disabled or browser-reserved) render no hint (260730-g40a).
       withShortcutHints(
-        [...navActions, ...terminalFontActions, refreshEntry, helpEntry, shortcutsEntry, ...helpTopicActions, settingsEntry, settingsAppearanceEntry, settingsAgentsEntry, ...settingsAgentPresetEntries, ...settingsPresetEntries, settingsAllEntry, ...settingsPlaceEntries, ...panelActions, ...cronActions, ...sidebarActions, quakeTerminalEntry, quakeTerminalTasksEntry, quakeTerminalActivityEntry, quakeTerminalCronEntry, ...(operatorCheckNowEntry ? [operatorCheckNowEntry] : []), quakeTerminalResetSizeEntry, ...(quakeMachine === "open" ? [quakeTerminalPinEntry] : []), ...(quakeMachine === "open" && quakeTerminalOpenAsTabEntry ? [quakeTerminalOpenAsTabEntry] : []), ...(operatorStartEntry ? [operatorStartEntry] : []), ...hostMenuActions, ...hostCycleActions, ...appWindowActions, ...updateActions, ...checkActions, ...maintenanceActions, ...versionActions, mcpEndpointEntry, ...openAIMCPActions, ...easterEggActions, createServerEntry],
+        [...navActions, ...terminalFontActions, refreshEntry, helpEntry, shortcutsEntry, ...helpTopicActions, settingsEntry, settingsAppearanceEntry, settingsAgentsEntry, ...settingsAgentPresetEntries, ...settingsPresetEntries, settingsAllEntry, ...settingsPlaceEntries, ...panelActions, ...cronActions, ...sidebarActions, quakeTerminalEntry, quakeTerminalTasksEntry, quakeTerminalActivityEntry, quakeTerminalCronEntry, ...(operatorCheckNowEntry ? [operatorCheckNowEntry] : []), quakeTerminalResetSizeEntry, ...(quakeMachine === "open" ? [quakeTerminalPinEntry] : []), ...(quakeMachine === "open" && quakeTerminalOpenAsTabEntry ? [quakeTerminalOpenAsTabEntry] : []), ...(operatorStartEntry ? [operatorStartEntry] : []), ...hostMenuActions, ...hostCycleActions, ...appWindowActions, ...updateActions, ...checkActions, ...maintenanceActions, ...versionActions, mcpEndpointEntry, ...openAIMCPActions, ...easterEggActions, ...telemetryActions, createServerEntry],
         bindingByAction,
         bindingHost.platform,
       ),
-    [navActions, terminalFontActions, refreshEntry, helpEntry, shortcutsEntry, helpTopicActions, settingsEntry, settingsAppearanceEntry, settingsAgentsEntry, settingsAgentPresetEntries, settingsPresetEntries, settingsAllEntry, settingsPlaceEntries, panelActions, cronActions, sidebarActions, quakeTerminalEntry, quakeTerminalTasksEntry, quakeTerminalActivityEntry, quakeTerminalCronEntry, operatorCheckNowEntry, quakeTerminalResetSizeEntry, quakeMachine, quakeTerminalPinEntry, quakeTerminalOpenAsTabEntry, operatorStartEntry, hostMenuActions, hostCycleActions, appWindowActions, updateActions, checkActions, maintenanceActions, versionActions, mcpEndpointEntry, openAIMCPActions, easterEggActions, createServerEntry, bindingByAction, bindingHost],
+    [navActions, terminalFontActions, refreshEntry, helpEntry, shortcutsEntry, helpTopicActions, settingsEntry, settingsAppearanceEntry, settingsAgentsEntry, settingsAgentPresetEntries, settingsPresetEntries, settingsAllEntry, settingsPlaceEntries, panelActions, cronActions, sidebarActions, quakeTerminalEntry, quakeTerminalTasksEntry, quakeTerminalActivityEntry, quakeTerminalCronEntry, operatorCheckNowEntry, quakeTerminalResetSizeEntry, quakeMachine, quakeTerminalPinEntry, quakeTerminalOpenAsTabEntry, operatorStartEntry, hostMenuActions, hostCycleActions, appWindowActions, updateActions, checkActions, maintenanceActions, versionActions, mcpEndpointEntry, openAIMCPActions, easterEggActions, telemetryActions, createServerEntry, bindingByAction, bindingHost],
   );
 }

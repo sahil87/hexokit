@@ -350,3 +350,19 @@ func TestBuildDumpRiffDocumentsAgentPreset(t *testing.T) {
 		}
 	}
 }
+
+func TestTelemetryHelpDump(t *testing.T) {
+	group, ok := childByName(buildDump(rootCmd, displayVersion()).Root, "telemetry")
+	if !ok || len(group.Commands) != 3 {
+		t.Fatalf("telemetry help group = %+v, want three verbs", group)
+	}
+	for _, name := range []string{"status", "enable", "disable"} {
+		verb, ok := childByName(group, name)
+		if !ok || !strings.Contains(verb.Text, "telemetry "+name) {
+			t.Errorf("help dump missing telemetry %s", name)
+		}
+		if name == "status" && !strings.Contains(verb.Text, "--json") {
+			t.Errorf("status help missing --json: %s", verb.Text)
+		}
+	}
+}

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"runtime"
 	"strings"
@@ -14,6 +16,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"rk/internal/clientkind"
 	"rk/internal/metrics"
 	"rk/internal/sessions"
 	"rk/internal/tmux"
@@ -738,5 +741,74 @@ func TestStateWS_PingRepliesPong(t *testing.T) {
 				gotAck = true
 			}
 		}
+	}
+}
+
+type capturedStateClients struct {
+	connected, disconnected []clientkind.Kind
+}
+
+func (c *capturedStateClients) Connected(kind clientkind.Kind) {
+	c.connected = append(c.connected, kind)
+}
+
+func (c *capturedStateClients) Disconnected(kind clientkind.Kind) {
+	c.disconnected = append(c.disconnected, kind)
+}
+
+func TestTelemetryStateSocketEligibility(t *testing.T) {
+	const browser = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"
+	for _, tc := range []struct {
+		name, ua, op string
+		want         bool
+	}{
+		{"UI with hello", browser, opHello, true},
+		{"UI without hello", browser, "", false},
+		{"UI with invalid first op", browser, opPing, false},
+		{"script with hello", "curl/8.11.0", opHello, false},
+		{"empty UA with hello", "", opHello, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			router, server := NewTestRouterAndServer(slog.Default(), &slowSessionFetcher{}, &mockTmuxOps{}, "test-host")
+			var captured capturedStateClients
+			server.SetTelemetryRecorder(&captured)
+			done := make(chan struct{})
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				router.ServeHTTP(w, r)
+				close(done)
+			}))
+			t.Cleanup(srv.Close)
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws/state"
+			conn, _, err := websocket.DefaultDialer.DialContext(ctx, wsURL, http.Header{"User-Agent": {tc.ua}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			if tc.op != "" {
+				if err := conn.WriteJSON(clientMsg{Op: tc.op}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := conn.Close(); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-done:
+			case <-ctx.Done():
+				t.Fatal("state socket did not finish")
+			}
+			if !tc.want {
+				if len(captured.connected)+len(captured.disconnected) != 0 {
+					t.Fatalf("ineligible connection was recorded: %+v", captured)
+				}
+				return
+			}
+			want := clientkind.Kind{Surface: clientkind.SurfaceBrowser, OS: clientkind.OSLinux, Browser: clientkind.BrowserChrome, Form: clientkind.FormDesktop}
+			if len(captured.connected) != 1 || captured.connected[0] != want || len(captured.disconnected) != 1 || captured.disconnected[0] != want {
+				t.Fatalf("eligible connection record = %+v, want one connect and disconnect of %+v", captured, want)
+			}
+		})
 	}
 }
