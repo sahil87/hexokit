@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,23 +32,25 @@ stage_metrics:
     intake: {started_at: "2026-12-05T17:34:04Z", driver: fab-new, iterations: 1, completed_at: "2026-12-05T17:36:34Z"}
     apply: {started_at: "2026-12-05T21:41:32Z", driver: fab-fff, iterations: 9, completed_at: "2026-12-05T21:53:09Z"}
     review: {started_at: "2026-12-05T21:53:09Z", driver: fab-fff, iterations: 9, completed_at: "2026-12-05T21:55:55Z"}
-    hydrate: {started_at: "2026-12-05T21:55:55Z", driver: fab-fff, iterations: 1}
+    hydrate: {started_at: "2026-12-05T21:55:55Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T22:04:25Z"}
+    ship: {started_at: "2026-12-05T22:04:25Z", driver: fab-fff, iterations: 1}
 prs: []
 base_branch: main
 true_impact:
-    added: 1410
-    deleted: 523
-    net: 887
+    added: 2787
+    deleted: 701
+    net: 2086
     excluding:
-        added: 1028
-        deleted: 523
-        net: 505
+        added: 2315
+        deleted: 701
+        net: 1614
     tests:
-        added: 544
-        deleted: 93
-        net: 451
-    computed_at: "2026-12-05T21:53:09Z"
-    computed_at_stage: apply
+        added: 1498
+        deleted: 108
+        net: 1390
+    computed_at: "2026-12-05T22:04:25Z"
+    computed_at_stage: hydrate
+summary: Observe managed tmux servers and run their trackers without dashboard subscribers.
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-05T21:55:55Z
+last_updated: 2026-12-05T22:04:25Z
