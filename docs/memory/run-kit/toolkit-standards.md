@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "run-kit's shll-toolkit-standards conformance posture — constitution binding, HEAD-build audit rule, per-standard PASS (help-dump, skill, principles, update, version, install). Covers P9 `--quiet`/reaper caps, brew-mutation grace, and the help-dump + P9 new-surface check over `rk desktop`/`remote`/`daemon run`/`role`/`code-server`/`present`/`tab`/`agent`/`code`/`tutorial`/`operator` (incl. `operator request`/`track`/`adopt`/`brief`/`autopilot`)/`gui`/`mcp`/`board` + `mux`/`cron` families."
+description: "HexoKit conformance to the shll toolkit standards. Covers HEAD-build audits, help-dump, the embedded skill bundle, Principle 9 output budgets and --quiet, command-surface checks including rk context, and update, version, and install-composition contracts."
 ---
 # Toolkit Standards Conformance
 
@@ -1037,6 +1037,19 @@ checks (261120-xdig-operator-pr-trigger-hooks):
   lists the repo and the account has admin, and otherwise the clock picks the
   change up; the page stays within its budget exemption.
 
+The [context family](/run-kit/agent-context.md) is covered by the command
+surface and topic checks.
+
+- `TestContextCLIHelpDump` verifies the visible Cobra group, its `list`,
+  `load`, and `save` children, and their usage examples.
+- The CLI tests verify Principle 9's stdout and stderr split, `--quiet`,
+  the ten-row human table cap, and Principle 4's usage and operational exit
+  codes. Save and list use the shared JSON envelope.
+- `rk skill context` serves the static handoff template from
+  `docs/site/skill/context.md`. The core topic index, embed parity, line budget,
+  and fenced command examples have drift guards. The README command reference
+  and canonical topic follow the readme-extraction rules.
+
 #### Scenario: A new subcommand group keeps the help tree platform-stable
 - **GIVEN** the `rk desktop` group on a Linux host
 - **WHEN** `rk desktop install` runs
@@ -1141,8 +1154,9 @@ installs no skill — the `rk skill` bundle owns usage knowledge. The legacy
 **Topic pages.** The shll skill standard has **topic pages** (`<tool> skill
 <topic>`, each canonical at `docs/site/skill/<topic>.md`, ≤150 lines, static-only,
 byte-identical, drift-guarded, rendered at `/<tool>/skill/<topic>` on shll.ai —
-shll PR #47). run-kit ships seven topic pages: `code`, `cron`, `display`,
-`gui`, `messaging`, `mux`, and `tutorial` (fvpu) (bbv1) (hcon). Each uses the per-topic embed mechanism and the shared
+shll PR #47). The content topics are `change`, `code`, `context`, `cron`,
+`display`, `gui`, `messaging`, `mux`, `operator`, `restore`, and `tutorial`.
+Each uses the per-topic embed mechanism and the shared
 `TestSkillTopicsMatchCanonical` / `TestSkillTopicsWithinLineBudget` guards; the
 command cases in `TestSkillTopicsPrintByteIdentical` pin the stdout contract.
 The tutorial uses a bidirectional page↔companion guard:
@@ -1152,7 +1166,7 @@ companion page `tutorial/tutorial.html` at each of its five chapter hashes
 `app/frontend/public/tutorial/`, and rejects any other `.html` file there;
 `TestTutorialLayoutValuesParse` checks the tour's layout and surface literals.
 The standard's fail-fast rule holds: an **unknown topic** exits usage-class (2)
-via the `usageError` helper with all seven valid topics named on stderr and
+via the `usageError` helper with the valid topics named on stderr and
 **empty stdout** — never a silent empty document; bare `rk skill` **never
 inlines** a topic page. Topic pages are a clause of the already-passing `skill`
 standard, not a separate standard. (6uu0)
@@ -1179,8 +1193,7 @@ The `display` topic documents the same-origin target form
 `rk present "$(rk url)/path"`: the stored target is `/path`, so the viewer loads
 it from its own run-kit origin. This form is covered by the parser and caller
 tests and preserves the page's static, version-locked contract. (6uu0)
-See § Design Decisions → "Static derivation recipes replace `rk context`
-(a recipe is static content)". (260718-icxz-skill-display-topic-url-retire-context)
+See § Design Decisions → Static derivation for environment facts.
 
 ### principles — PASS
 Each of the ten principles is assessed against `bin/rk` behavior + source, and all
@@ -1666,46 +1679,31 @@ one command already using explicit codes); adding a numeric translation layer at
 the boundaries (unnecessary once consumers key on identity).
 *Introduced by*: `260717-rex1-unify-usage-error-exit-codes`
 
-### Static derivation recipes replace `rk context` (a recipe is static content)
-**Decision**: **delete `rk context` outright** (no stub/alias) and absorb its two
-halves into the skill standard's static surface: (1) its ~100 lines of static
-capability prose (terminal/iframe windows, proxy, Visual Display Recipe,
-conventions) move to the new **`rk skill display`** topic page; (2) its genuinely
-**dynamic** residue — the ~4-line "where am I" Environment block (pane id, session,
-window, window type, server URL) — is taught to agents as a **static derivation
-recipe** in the core `rk skill` bundle: a fixed `$TMUX_PANE` / `tmux
-display-message -p '#S'`/`'#W'` / `tmux show-option -w @rk_win_lens` / **`rk url`**
-snippet. A **derivation recipe is static content even though its result is
-dynamic** — the recipe text never varies by where/when it runs, so the bundle can
-teach it without violating the standard's static-only rule.
-**Why**: `rk context` duplicated the bundle-owned static prose (drift risk — no
-guard pinned the two copies) and cost an extra CLI subcommand (Constitution §IV
-minimal surface). The standard's own static/dynamic split, plus Constitution §X's
-"when a fact is available both ways, derivation wins", applied to rk's own CLI:
-every Environment value is derivable by the agent directly (`$TMUX_PANE`, `tmux
-display-message`, env-backed config), so the command was pure duplication once the
-topic page existed. The one derivation that earns a stable command seam is the
-server URL → **`rk url`** (a resolver over explicit `RK_HOST`/`RK_PORT` env →
-the pane server's `@rk_srv_origin` tmux option → the `127.0.0.1:6123` default, so
-it stays accurate on non-default deployments where panes carry no `RK_*` env;
-ecosystem precedent
-`gh browse --no-browser` / `docker port` / `minikube service --url`), which also
-keeps a natural home for smarter port-owner discovery later without freezing a
-heuristic into prose. Net CLI surface: −1 `context`, +1 `url`, +topic arg on
-`skill` — zero growth, less duplication. Env-derived content is reached via
-`rk url` + the taught tmux derivations; the bundle carries no `rk context`
-reference.
-**Rejected**: a deprecation stub/alias for `rk context` ("completely get rid of";
-the version-locked binary embed makes removal atomic per-install — a binary lacking
-the command also ships the bundle that does not reference it, and external callers
-follow the fail-silent rk discipline and degrade to no-op); merging context INTO
-`rk skill` as a `context` subcommand (topic pages are static-only, and the dynamic
-Environment block has no place there — the recipe belongs in the bundle, the URL in
-its own command); keeping the static prose in BOTH `rk context` and the topic page
-(the exact drift the deletion removes). The fab-kit `_cli-external.md` § rk update
-(it documents `rk context` as carrying the recipes) is a **sibling change** in the
-fab-kit repo, out of scope here.
-*Introduced by*: `260718-icxz-skill-display-topic-url-retire-context`
+### Static derivation for environment facts
+
+**Decision**: The core `rk skill` bundle teaches the environment recipe
+using `$TMUX_PANE`, tmux display-message and window options, and `rk url`.
+The static display guidance lives in `rk skill display`.
+**Why**: Constitution X favors deriving live facts at request time. The
+recipe text is static, and `rk url` centralizes server-origin resolution
+for deployments where panes carry no `RK_*` environment variables.
+**Rejected**: A separate capability and environment briefing duplicates
+the bundle prose. Printing dynamic facts from the skill topic would make its
+output dependent on the caller's environment.
+*Introduced by*: 260718-icxz-skill-display-topic-url-retire-context
+
+### Context names the handoff command family
+
+**Decision**: `rk context` groups `save`, `load`, and `list`. It reuses the
+name of the historical capability briefing
+(260718-icxz-skill-display-topic-url-retire-context). Bare `rk context`
+shows the family help, and `rk skill context` serves the static instructions.
+**Why**: The root family gives handoff notes a discoverable interface, and
+the embedded topic teaches the workflow and suggested summary structure.
+**Rejected**: A prompt alone leaves the file location, header, and naming
+to each caller. A briefing alias at the same path would conflict with the
+command family's help.
+*Introduced by*: 261205-5g9b-rk-context-save-load
 
 ### Three installer kinds share the existing consent/diff/ownership machinery
 **Decision**: `rk agent setup` installs native hooks/plugins for the seven

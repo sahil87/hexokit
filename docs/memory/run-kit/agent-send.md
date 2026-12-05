@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Agent-send backend — internal/transcript registry + transcript.Path (ErrInvalidRef/ErrTranscriptNotFound/ErrNoAdapter; six adapters — claude, codex, gemini, kimi, agy, opencode request-time export; copilot identity-only) for operator actuation, fork/resume, auto-name — plus the pane-typed injection engine (mode guard, sanitized paste, chip-aware novelty probe, popup guard, gated Enter, recovery) behind POST /api/windows/{id}/send (target:\"agent\") and the operator-request routes."
+description: "Agent-send backend: the transcript registry, adapter guards, Path and FileBackedPath resolution, OpenCode request-time export, and the pane injection engine for agent-targeted send and operator requests. Covers mode guards, sanitized paste, novelty probes, popup handling, gated Enter, and recovery."
 ---
 # Agent Send
 
@@ -10,12 +10,13 @@ description: "Agent-send backend — internal/transcript registry + transcript.P
 
 `internal/transcript` resolves a window's reconciled `@rk_pane_agent_session =
 <provider>:<session-ref>` (from [agent-state](/run-kit/agent-state.md) § Agent
-Session Identity) to the conversation it names. Its consumers are
-server-side derivations — the operator-request handlers (transcript fact
-pre-derivation via `transcript.Path`,
+Session Identity) to the conversation it names. Server consumers include the
+operator-request handlers (transcript fact pre-derivation via `transcript.Path`,
 [operator-actuation](/run-kit/operator-actuation.md)), fork/resume,
-closed-resume, and auto-name dispatch. The registry routes on the provider
-prefix and the transcript read sits behind the optional `TranscriptLocator`
+closed-resume, and auto-name dispatch. [Agent context](/run-kit/agent-context.md)
+uses `FileBackedPath` to attach a local file pointer to a handoff note. The
+registry routes on the provider prefix and the transcript read sits behind
+the optional `TranscriptLocator`
 capability; six providers register adapters (`claude`, `codex`, `gemini`,
 `kimi`, `agy`, `opencode` — § per-adapter locators below) while `copilot`
 carries identity + lifecycle with NO adapter. A second optional capability,
@@ -72,6 +73,14 @@ closed-resume, and auto-name dispatch — the operator facts corpus, auto-name,
 and agent-targeted send treat any provider whose transcript resolves exactly
 like `claude`, while fork/resume stays Claude-gated and no terminal-scrollback
 fallback exists. (260822-fih1, nnqu)
+
+`FileBackedPath(ctx, provider, ref)` shares the registry and ref guards. It
+returns `ErrNoAdapter` for locators that materialize an export, including
+OpenCode. The caller can stop waiting at its context deadline, even during a
+slow filesystem lookup. The `rk context save` caller provides a one-second
+deadline. Gemini candidate headers and the Kimi session index use a
+nonblocking open and a regular-file check, so a named pipe cannot hold the
+lookup waiting for a writer.
 
 A second OPTIONAL capability, `ConversationChecker` —
 `ConversationAvailable(ref string) bool` — answers conversation availability
@@ -134,7 +143,7 @@ bound). A prefix collision without a full-id match returns
 ### Requirement: Kimi adapter — session index honored only under the root (`kimi.go`)
 The Kimi adapter SHALL resolve the root as `$KIMI_CODE_HOME` if set, else
 `~/.kimi-code`, guard the ref to safe tokens (alphanumerics, `-`, `_` — admits
-`session_<uuid>`), and scan `session_index.jsonl` (1 MiB bound) for the ref's
+`session_<uuid>`), and scan `session_index.jsonl` (1 MiB line bound) for the ref's
 `sessionDir`, honoring that directory ONLY when it sits under the root's own
 `sessions/` tree — a client-influenced path outside the root is never trusted.
 The fallback is the bounded glob `sessions/*/<ref>/agents/main/wire.jsonl`.
@@ -707,7 +716,8 @@ The one consumer setting it is `rk operator -L` (server mode — the daemon/Star
 **Decision**: `internal/transcript` exposes exactly the provider registry (the
 `Provider()`-only `Adapter` interface, `Register`/`Lookup`, `ErrNoAdapter`), the
 optional `TranscriptLocator` capability with the package-level
-`Path(provider, ref)`, the `ErrInvalidRef`/`ErrTranscriptNotFound`
+`Path(provider, ref)` and `FileBackedPath(ctx, provider, ref)`, the
+`ErrInvalidRef`/`ErrTranscriptNotFound`
 sentinels, and the registered adapters' ref guards + bounded locator lookups —
 no event schema, conversation type, backfill, or offset tail.
 **Why**: the schema/parser/backfill/tail machinery's only consumers were the
