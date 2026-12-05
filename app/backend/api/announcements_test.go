@@ -95,7 +95,10 @@ func TestAnnouncementsDevReplay(t *testing.T) {
 	hub.replayGlobalSlots(sc)
 	t.Cleanup(func() { hub.dropStateConn(sc) })
 	payload := readAnnouncements(t, sc)
-	if payload.Minor != "" || !payload.WhatsNew || payload.Entries == nil || payload.PostsRead == nil {
+	if payload.Minor != "" || !payload.WhatsNew || payload.PostsRead == nil {
 		t.Fatalf("dev payload: %+v", payload)
+	}
+	if len(payload.Entries) != 1 || payload.Entries[0].ID != announce.TelemetryNoticeID || payload.Entries[0].Dismissed {
+		t.Fatalf("fresh dev notices: %+v", payload.Entries)
 	}
 }

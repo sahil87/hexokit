@@ -68,12 +68,22 @@ func resolveBrewInstalled() bool {
 	return selfpath.IsBrewInstalled(selfPath)
 }
 
-type closedTelemetryNotice struct{}
+type announcedTelemetryNotice struct{ store *announce.Store }
 
-func (closedTelemetryNotice) ShownAt() (time.Time, bool) { return time.Time{}, false }
+func (g announcedTelemetryNotice) ShownAt() (time.Time, bool) {
+	if g.store == nil {
+		return time.Time{}, false
+	}
+	shown, ok := g.store.FirstShownAt(announce.TelemetryNoticeID)
+	return shown, ok && !shown.IsZero()
+}
 
 func daemonTelemetryConfig() telemetry.Config {
-	return telemetry.Config{URL: telemetryURL, Version: version, Gate: closedTelemetryNotice{}}
+	var gate announcedTelemetryNotice
+	if path, err := apphome.AnnouncementsPath(); err == nil {
+		gate.store = announce.NewStore(path, announce.Registry())
+	}
+	return telemetry.Config{URL: telemetryURL, Version: version, Gate: gate}
 }
 
 // warnReservedPorts warns when the daemon port or its resolved code-server

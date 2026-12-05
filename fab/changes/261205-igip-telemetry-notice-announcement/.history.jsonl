@@ -4,3 +4,11 @@
 {"delta":"+0.0","event":"confidence","score":4.2,"trigger":"calc-score","ts":"2026-12-05T06:10:19Z"}
 {"delta":"+0.0","event":"confidence","score":4.2,"trigger":"calc-score","ts":"2026-12-05T06:10:48Z"}
 {"delta":"+0.4","event":"confidence","score":4.6,"trigger":"calc-score","ts":"2026-12-05T06:15:47Z"}
+{"delta":"+0.0","event":"confidence","score":4.6,"trigger":"calc-score","ts":"2026-12-05T17:05:37Z"}
+{"delta":"+0.2","event":"confidence","score":4.8,"trigger":"calc-score","ts":"2026-12-05T17:06:23Z"}
+{"cmd":"fab-switch","event":"command","ts":"2026-12-05T17:07:27Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-05T17:08:22Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-05T17:10:11Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-sol","run":"02026bad","rung":"pane","stage":"apply","ts":"2026-12-05T17:11:03Z"}
+{"action":"end","cli":"codex","duration_s":3967,"effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-sol","run":"02026bad","rung":"pane","stage":"apply","state":"done","ts":"2026-12-05T18:17:10Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-05T18:18:18Z"}

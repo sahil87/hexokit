@@ -43,6 +43,30 @@ func TestRegistryInvariants(t *testing.T) {
 	}
 }
 
+func TestTelemetryNotice(t *testing.T) {
+	entries := Registry()
+	if len(entries) != 1 {
+		t.Fatalf("registry contains %d notices, want 1", len(entries))
+	}
+	notice := entries[0]
+	if notice.ID != TelemetryNoticeID || notice.Kind != KindMustSee {
+		t.Errorf("notice ID and kind = %q, %q", notice.ID, notice.Kind)
+	}
+	if notice.Title != "HexoKit now sends anonymous usage pings" {
+		t.Errorf("notice title = %q", notice.Title)
+	}
+	if notice.Body != "Once a day while you use it, this install reports its version, platform and the kind of client connected. No names, paths or terminal content. Sending starts 24 hours after this notice first appears." {
+		t.Errorf("notice body = %q", notice.Body)
+	}
+	wantLinks := []Link{
+		{Label: "What is sent", Href: "https://hexokit.com/docs/telemetry/"},
+		{Label: "Settings", Href: "?settings=all/telemetry.enabled"},
+	}
+	if !slices.Equal(notice.Links, wantLinks) {
+		t.Errorf("notice links = %v, want %v", notice.Links, wantLinks)
+	}
+}
+
 func TestNoticeMarksAndExternalEdits(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state", "announcements.json")
 	s := NewStore(path, []Entry{

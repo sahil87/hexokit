@@ -34,9 +34,22 @@ type Entry struct {
 	Links []Link `json:"links"`
 }
 
+// TelemetryNoticeID is the compiled notice that gates usage telemetry.
+const TelemetryNoticeID = "telemetry-notice"
+
 // Registry returns the notices compiled into this release.
 func Registry() []Entry {
-	return []Entry{}
+	return []Entry{{
+		ID:    TelemetryNoticeID,
+		Since: "3.26.4",
+		Kind:  KindMustSee,
+		Title: "HexoKit now sends anonymous usage pings",
+		Body:  "Once a day while you use it, this install reports its version, platform and the kind of client connected. No names, paths or terminal content. Sending starts 24 hours after this notice first appears.",
+		Links: []Link{
+			{Label: "What is sent", Href: "https://hexokit.com/docs/telemetry/"},
+			{Label: "Settings", Href: "?settings=all/telemetry.enabled"},
+		},
+	}}
 }
 
 var (
