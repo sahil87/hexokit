@@ -250,6 +250,7 @@ func (s *Server) handleStateWS(w http.ResponseWriter, r *http.Request) {
 
 	// Replay the cached global slots once, right after hello (mirrors the SSE
 	// addClient cached-on-connect delivery for the host-global slots).
+	s.refreshAnnouncements(false)
 	hub.replayGlobalSlots(sc)
 
 	// Own lifecycle context rooted at Background — NOT r.Context(): after the WS

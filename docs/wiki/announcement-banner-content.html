@@ -1,0 +1,458 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Announcement Banner Content</title>
+<style>
+:root {
+  --bg: #f6f6f4; --fg: #1d1d1b; --muted: #6b6b66; --line: #d9d9d4; --card: #ffffff; --accent: #2f7d4f; --warn: #a3621a;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #15161a; --fg: #e6e6e2; --muted: #9a9a94; --line: #2c2e35; --card: #1c1e23; --accent: #6fcf8f; --warn: #e0b85a; }
+}
+:root[data-theme="dark"] { --bg: #15161a; --fg: #e6e6e2; --muted: #9a9a94; --line: #2c2e35; --card: #1c1e23; --accent: #6fcf8f; --warn: #e0b85a; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; }
+main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 72px; }
+h1 { font-size: 18px; margin: 0 0 4px; }
+h2 { font-size: 15px; margin: 36px 0 4px; }
+p { margin: 4px 0 10px; color: var(--muted); max-width: 78ch; }
+p b, li b { color: var(--fg); font-weight: 600; }
+ul, ol { margin: 4px 0 10px; padding-left: 20px; color: var(--muted); max-width: 78ch; }
+li { margin: 3px 0; }
+code { font-size: 12px; background: color-mix(in srgb, var(--fg) 8%, transparent); padding: 0 3px; border-radius: 3px; }
+.summary { border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 6px; background: var(--card); padding: 10px 14px; margin: 14px 0 6px; }
+.summary ul { margin: 0; color: var(--fg); }
+.bar { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); margin: 12px 0 8px; }
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+.seg button { font: inherit; background: none; color: var(--fg); border: 0; padding: 3px 9px; cursor: pointer; border-right: 1px solid var(--line); }
+.seg button:last-child { border-right: 0; }
+.seg button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+.plain { font: inherit; background: none; color: var(--fg); border: 1px solid var(--line); border-radius: 4px; padding: 3px 9px; cursor: pointer; }
+.stats { font-size: 12px; color: var(--muted); margin: 8px 0 0; }
+.stats b { color: var(--fg); font-weight: 600; }
+.scroll { overflow-x: auto; }
+table.t { border-collapse: collapse; width: 100%; font-size: 12px; min-width: 680px; }
+table.t th, table.t td { text-align: left; vertical-align: top; padding: 6px 8px; border-top: 1px solid var(--line); }
+table.t th { color: var(--muted); font-weight: 600; border-top: 0; }
+table.t td.m { color: var(--muted); }
+
+/* ── app mock ─────────────────────────────────────────────────────────── */
+.app[data-t="dark"]  { --abg:#0f1115; --achrome:#181b21; --afg:#d7dae0; --amuted:#7d8490; --aline:#2a2e37; --agreen:#5fd38d; --ayellow:#e0b85a; --acard:#1d2027; }
+.app[data-t="light"] { --abg:#fbfbf9; --achrome:#eeeeea; --afg:#22241f; --amuted:#6d7068; --aline:#d5d6cf; --agreen:#1f7a45; --ayellow:#8a6410; --acard:#ffffff; }
+.app { position: relative; display: flex; flex-direction: column; height: 620px; margin: 0 auto; border: 1px solid var(--aline); border-radius: 8px; overflow: hidden; background: var(--abg); color: var(--afg); font-size: 12px; line-height: 1.45; }
+.app.phone { width: 375px; max-width: 100%; height: 680px; }
+.app button { font: inherit; color: inherit; cursor: pointer; }
+.tb { flex: none; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 8px; background: var(--achrome); border-bottom: 1px solid var(--aline); }
+.tb .crumb { color: var(--amuted); }
+.tb .head { flex: 1; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tb .head span { color: var(--amuted); }
+.tb .btn { height: 26px; min-width: 26px; padding: 0 7px; background: none; border: 1px solid var(--aline); border-radius: 4px; }
+.app.phone .hide-phone, .app.phone .tb .crumb, .app.phone .sb { display: none; }
+.app.phone .tb .head { text-align: left; }
+.mid { flex: 1 1 0; min-height: 0; display: flex; }
+.sb { flex: 0 0 190px; background: var(--achrome); border-right: 1px solid var(--aline); padding: 6px; }
+.sb .grp { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--amuted); padding: 4px 4px 2px; }
+.sb .w { display: flex; gap: 6px; align-items: center; padding: 3px 4px; border-radius: 3px; color: var(--amuted); }
+.sb .w.on { background: color-mix(in srgb, var(--agreen) 12%, transparent); color: var(--afg); }
+.sb .w i { width: 7px; height: 7px; border-radius: 50%; background: var(--amuted); flex: none; }
+.sb .w.on i { background: var(--agreen); }
+.term { flex: 1 1 0; min-width: 0; min-height: 0; margin: 0; padding: 8px 10px; overflow: hidden; color: var(--amuted); font: inherit; white-space: pre; }
+.term b { color: var(--agreen); font-weight: 400; }
+.ver { font-size: 10px; letter-spacing: .04em; color: var(--agreen); border: 1px solid currentColor; border-radius: 3px; padding: 0 5px; white-space: nowrap; }
+.kind { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--amuted); border: 1px solid var(--aline); border-radius: 3px; padding: 0 5px; white-space: nowrap; }
+.kind.notice { color: var(--ayellow); border-color: currentColor; }
+.tooltag { font-size: 10px; border: 1px solid var(--aline); border-radius: 3px; padding: 0 5px; color: var(--amuted); white-space: nowrap; }
+.act { height: 26px; min-width: 26px; padding: 0 9px; background: none; border: 1px solid var(--aline); border-radius: 4px; white-space: nowrap; }
+.act.go { border-color: var(--agreen); color: var(--agreen); }
+.app.phone .act { min-height: 36px; min-width: 36px; }
+.act:hover, .act:focus-visible { border-color: var(--agreen); color: var(--agreen); outline: none; }
+.act:disabled { opacity: .35; cursor: default; }
+.sp { flex: 1; }
+.app code { background: color-mix(in srgb, var(--afg) 10%, transparent); }
+
+/* corner card */
+.corner { position: absolute; right: 12px; bottom: 12px; width: 286px; max-width: calc(100% - 24px); background: var(--acard); border: 1px solid var(--aline); border-radius: 8px; padding: 8px; box-shadow: 0 10px 28px rgb(0 0 0 / .35); }
+.chead { display: flex; align-items: center; gap: 6px; color: var(--amuted); font-size: 11px; margin-bottom: 6px; }
+.thumbwrap { width: 268px; max-width: 100%; height: 94px; overflow: hidden; border-radius: 5px; border: 1px solid var(--aline); }
+.thumbwrap .stage { width: 660px; height: 230px; transform: scale(.406); transform-origin: top left; border: 0; border-radius: 0; }
+.corner h5 { margin: 6px 0 2px; font-size: 12px; font-weight: 600; }
+.corner p { margin: 0 0 6px; color: var(--amuted); max-width: none; font-size: 11px; }
+.cfoot { display: flex; align-items: center; gap: 6px; color: var(--amuted); }
+
+/* large banner */
+.scrim { position: absolute; inset: 0; background: rgb(0 0 0 / .5); z-index: 4; }
+.dlg { position: absolute; z-index: 5; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(700px, calc(100% - 24px)); max-height: calc(100% - 24px); overflow: auto; background: var(--acard); border: 1px solid var(--aline); border-radius: 8px; padding: 12px; box-shadow: 0 16px 48px rgb(0 0 0 / .45); }
+.dhead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--amuted); font-size: 11px; margin-bottom: 8px; }
+.dlg h4 { margin: 10px 0 4px; font-size: 15px; font-weight: 600; }
+.dlg .lede { margin: 0 0 8px; color: var(--amuted); max-width: 70ch; }
+.items { display: flex; flex-direction: column; gap: 4px; }
+.items div { display: flex; gap: 8px; align-items: baseline; }
+.items .tooltag { flex: none; }
+.dfoot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--aline); color: var(--amuted); }
+.pips { display: inline-flex; gap: 6px; margin: 0 4px; }
+.pip { width: 9px; height: 9px; padding: 0; border-radius: 50%; border: 1px solid var(--amuted); background: none; }
+.pip.cur { background: var(--agreen); border-color: var(--agreen); }
+
+/* stage: the graphic area */
+.stage { position: relative; height: 230px; border: 1px solid var(--aline); border-radius: 6px; background: var(--abg); overflow: hidden; display: flex; align-items: center; justify-content: center; gap: 28px; padding: 14px; }
+.stage.notice { border-color: color-mix(in srgb, var(--ayellow) 55%, var(--aline)); }
+.app.phone .dlg .stage { height: 190px; gap: 14px; padding: 10px; }
+/* 1 numbers */
+.nums { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px 34px; }
+.num { text-align: center; }
+.num b { display: block; font-size: 52px; line-height: 1; font-weight: 700; letter-spacing: -.03em; }
+.num.z b { color: var(--ayellow); }
+.num span { display: block; margin-top: 6px; color: var(--amuted); font-size: 11px; }
+.app.phone .dlg .num b { font-size: 34px; }
+.app.phone .dlg .nums { gap: 10px 26px; }
+/* miniature app */
+.mini { width: 300px; max-width: 100%; aspect-ratio: 16 / 9; flex: none; border: 1px solid var(--aline); border-radius: 5px; overflow: hidden; display: flex; flex-direction: column; background: var(--abg); }
+.mini .mb { flex: 0 0 9%; background: var(--achrome); border-bottom: 1px solid var(--aline); }
+.mini .mm { flex: 1; display: flex; position: relative; min-height: 0; }
+.mini .ms { flex: 0 0 22%; background: var(--achrome); border-right: 1px solid var(--aline); padding: 6px 5px; display: flex; flex-direction: column; gap: 5px; }
+.mini .mt { flex: 1; padding: 7px; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.mini .ms i, .mini .mt i, .mini .mdr i { display: block; height: 4px; border-radius: 2px; background: var(--aline); }
+.mini .ms i:first-child { background: var(--agreen); }
+.app.phone .dlg .mini { width: 200px; }
+/* 2 drawer + keycaps */
+.mdr { position: absolute; left: 0; right: 0; top: 0; height: 58%; background: var(--achrome); border-bottom: 2px solid var(--agreen); padding: 7px; display: flex; flex-direction: column; gap: 5px; animation: mdrawer 4s ease-in-out infinite; }
+.mini .mdr i { background: var(--agreen); opacity: .7; }
+@keyframes mdrawer { 0%, 14% { transform: translateY(-105%); } 26%, 74% { transform: translateY(0); } 86%, 100% { transform: translateY(-105%); } }
+.keys { display: flex; gap: 8px; flex: none; }
+.key { width: 44px; height: 44px; display: grid; place-items: center; font-size: 18px; border: 1px solid var(--amuted); border-bottom-width: 4px; border-radius: 7px; background: var(--acard); animation: kpress 4s ease-in-out infinite; }
+@keyframes kpress { 0%, 10%, 20%, 70%, 80%, 100% { transform: translateY(0); border-bottom-width: 4px; color: var(--afg); } 14%, 74% { transform: translateY(3px); border-bottom-width: 1px; color: var(--agreen); border-color: var(--agreen); } }
+.app.phone .dlg .key { width: 36px; height: 36px; font-size: 15px; }
+/* 3 before / after */
+.zf { margin: 0; text-align: center; flex: none; }
+.zf figcaption { margin-top: 6px; font-size: 11px; color: var(--amuted); }
+.zf .mini { width: 230px; }
+.app.phone .dlg .zf .mini { width: 148px; }
+.zt { font-size: 8px; line-height: 1.5; color: var(--amuted); white-space: nowrap; overflow: hidden; display: block !important; text-align: left; }
+.zb .mt.zt { animation: zfont 3s ease-in-out infinite alternate; }
+@keyframes zfont { 0%, 20% { font-size: 8px; } 80%, 100% { font-size: 15px; } }
+.zi { width: 100%; height: 100%; display: flex; flex-direction: column; transform-origin: top left; animation: zscale 3s ease-in-out infinite alternate; }
+@keyframes zscale { 0%, 20% { transform: scale(1); } 80%, 100% { transform: scale(1.85); } }
+/* 4 hex map */
+.hexmap { width: 100%; max-width: 480px; }
+.hexmap polygon { fill: none; stroke: var(--aline); stroke-width: 1.2; stroke-dasharray: 3 3; }
+.hexmap text { font: 9px ui-monospace, Menlo, monospace; fill: var(--amuted); text-anchor: middle; }
+.hexmap .lit polygon { stroke: var(--agreen); stroke-dasharray: none; animation: hexpulse 4.5s ease-in-out infinite; }
+.hexmap .lit text { fill: var(--afg); }
+.hexmap .lit:nth-of-type(2) polygon { animation-delay: 1.5s; }
+.hexmap .lit:nth-of-type(3) polygon { animation-delay: 3s; }
+@keyframes hexpulse { 0%, 40%, 100% { fill: color-mix(in srgb, var(--agreen) 10%, transparent); } 15% { fill: color-mix(in srgb, var(--agreen) 45%, transparent); } }
+/* 5 typed terminal + flair */
+.tty { flex: 1 1 0; min-width: 0; align-self: stretch; margin: 0; padding: 4px 6px; font: inherit; font-size: 13px; line-height: 1.7; white-space: pre-wrap; color: var(--afg); }
+.tty .o { color: var(--agreen); }
+.tty .ty:last-child { color: var(--amuted); }
+.tty .ty:empty::before { content: "\200b"; }
+.side { flex: 0 0 150px; align-self: stretch; background: var(--achrome); border: 1px solid var(--aline); border-radius: 5px; padding: 6px; display: flex; flex-direction: column; gap: 3px; }
+.side div { padding: 3px 6px; border-radius: 3px; color: var(--amuted); }
+.side .frow { color: var(--afg); border: 1px solid var(--aline); }
+.side .frow.flair { color: #111; border-color: transparent; background: linear-gradient(90deg, #ff6b6b, #ffb347, #ffe66d, #6bdc8b, #6ba8ff, #b78bff, #ff6b6b); background-size: 200% 100%; animation: mflair 1.6s linear infinite; }
+@keyframes mflair { to { background-position: -200% 0; } }
+.app.phone .dlg .side { flex-basis: 96px; }
+.app.phone .dlg .tty { font-size: 11px; }
+/* 6 compiler */
+.cc { align-self: stretch; flex: 1; min-width: 0; margin: 0; padding: 2px 4px; font: inherit; font-size: 12px; line-height: 1.75; white-space: pre-wrap; color: var(--afg); }
+.cc .cl { display: block; opacity: 0; animation: clin .35s ease-out forwards; animation-delay: calc(var(--i) * .55s); }
+.cc .w { color: var(--ayellow); font-weight: 600; }
+.cc .n { color: var(--agreen); }
+.cc .f, .cc .dim { color: var(--amuted); }
+.cc .f { white-space: nowrap; }
+@keyframes clin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.app.phone .dlg .cc { font-size: 10.5px; line-height: 1.55; }
+/* 7 notice */
+.pay { margin: 0; padding: 10px 14px; border: 1px solid var(--aline); border-radius: 5px; background: var(--acard); font: inherit; font-size: 12px; line-height: 1.6; color: var(--afg); }
+.paynote { max-width: 24ch; color: var(--amuted); font-size: 11px; }
+.app.phone .dlg .paynote { max-width: 13ch; }
+@media (prefers-reduced-motion: reduce) {
+  .stage *, .stage { animation: none !important; }
+  .cc .cl { opacity: 1; }
+  .zb .mt.zt { font-size: 15px; }
+  .zi { transform: scale(1.85); }
+}
+</style>
+</head>
+<body>
+<main>
+  <h1>Announcement banner: what goes inside it</h1>
+  <p>Design study (261205 discussion) for the change <code>261205-w11i-version-announcement-banners</code>. Third page of three, after <a href="announcement-feed-studies.html" style="color:inherit">Announcement Feed Studies</a> and <a href="announcement-banner-looks.html" style="color:inherit">Announcement Banner Looks</a>. This one takes the corner card from the second page, adds a large banner the size of the old settings dialog, and shows seven examples of graphics, copy and animation that could fill it. Status: proposal, nothing built. All copy and numbers are samples.</p>
+
+  <div class="summary">
+    <ul>
+      <li><b>Two sizes of the same post.</b> The corner card is the small one. Read opens the large banner; the app can also open the large banner directly.</li>
+      <li><b>Seven example banners below</b>, each using a different kind of graphic: big numbers, a working miniature of the app, a before and after, a map of the toolkit, a typed terminal session, compiler warnings, and a plain notice.</li>
+      <li><b>None of them is a video.</b> Each graphic is drawn with HTML, CSS or SVG. That keeps a post to a few kilobytes, sharp at any zoom, and in the user's theme colors.</li>
+      <li><b>The seven use seven reusable parts</b>, so a new post is mostly new copy.</li>
+    </ul>
+  </div>
+
+  <h2>1 · The banner, with seven examples</h2>
+  <p>Pick an example, or use <code>‹ ›</code> in the banner or the arrow keys. Close the banner (<code>×</code> or Escape) to see the corner card it opens from; the card shows a small copy of the same graphic.</p>
+  <div class="bar">
+    <span class="seg" id="segEx"></span>
+  </div>
+  <div class="bar">
+    <span>Viewport:</span><span class="seg" id="segView"></span>
+    <span>Theme:</span><span class="seg" id="segTheme"></span>
+    <button class="plain" id="replay">Replay animation</button>
+    <button class="plain" id="toggle">Close banner</button>
+  </div>
+  <div id="app" class="app" data-t="dark"></div>
+  <p class="stats" id="note"></p>
+
+  <h2>2 · What each graphic is</h2>
+  <div class="scroll">
+  <table class="t">
+    <tr><th>Example</th><th>Graphic</th><th>Motion</th><th>With reduced motion</th><th>Markup</th></tr>
+    <tbody id="made"></tbody>
+  </table>
+  </div>
+  <p>The last column is the size of each graphic's own markup, measured from this page. The styles all seven share add about 4 KB once. A screen recording of the same thing would be 300 to 400 KB, would exist in one theme only, and would blur when zoomed.</p>
+
+  <h2>3 · The parts they are built from</h2>
+  <ul>
+    <li><b>Big number</b> that counts up, with a caption under it. Good for a roundup, and for the joke ("0 marketing budget").</li>
+    <li><b>Miniature app</b>: top bar, sidebar and terminal drawn as blocks. Anything can be animated on top of it: a drawer, a split, a banner, a zoom.</li>
+    <li><b>Keycap</b> that presses in time with the miniature. Every spotlight should end with a key or a command, and this shows it.</li>
+    <li><b>Before and after pair</b>: two miniatures with one difference.</li>
+    <li><b>Toolkit map</b>: one hexagon per tool, lit when that tool changed. The same map every time, so it becomes familiar.</li>
+    <li><b>Typed terminal</b>: a command typed out, its output, and the effect shown beside it.</li>
+    <li><b>Compiler or log text</b>: colored lines appearing one by one. No drawing at all; the copy is the graphic.</li>
+  </ul>
+  <p>A real recording is still the right choice when the post is about how something actually looks, such as a new theme. It should be the exception.</p>
+
+  <h2>4 · When the large banner opens</h2>
+  <ul>
+    <li><b>From the corner card:</b> Read opens it. This is the normal path.</li>
+    <li><b>From Help:</b> What's new in the top-bar menu, and <code>Help: What's new</code> in the palette, open it on the newest post.</li>
+    <li><b>Directly:</b> proposed only when the page loads for the first time after an update to a new minor version, and only for a post marked to do so. A banner that opens in the middle of a session takes the keyboard away from the terminal.</li>
+    <li><b>Closing</b> it marks the post read, and the corner card goes away with it. <code>‹ ›</code> walks through older posts without changing their read marks.</li>
+    <li><b>A must-see notice</b> uses the same banner with no motion and a yellow edge, and stays compiled into the app.</li>
+  </ul>
+  <p>If hexokit.com hosts the posts, the graphic and the text below it are the iframe. The header row, the <code>‹ ›</code> row and the buttons stay part of the app. Every example here is plain HTML, CSS and SVG, so it works as a hosted page with no video hosting.</p>
+
+  <h2>5 · Questions</h2>
+  <ol>
+    <li><b>Which of the seven styles do you want to keep?</b> They can all coexist; the parts are shared.</li>
+    <li><b>Should any post open the large banner directly</b>, or only the must-see notice?</li>
+    <li><b>Is the corner card the small form</b>, or the sidebar card from the second page? Either can open this banner.</li>
+  </ol>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function fmt(s) { return esc(s).replace(/`([^`]+)`/g, "<code>$1</code>"); }
+  var RM = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  var timers = [], rafs = [];
+  function stopAll() { timers.forEach(clearTimeout); rafs.forEach(cancelAnimationFrame); timers = []; rafs = []; }
+
+  function miniBody(extra) {
+    return '<div class="mb"></div><div class="mm"><div class="ms"><i></i><i></i><i></i></div><div class="mt"><i style="width:60%"></i><i style="width:82%"></i><i style="width:45%"></i><i style="width:70%"></i><i style="width:30%"></i></div>' + (extra || "") + "</div>";
+  }
+  function zoomBody() { return '<div class="mb"></div><div class="mm"><div class="ms zt">build<br>api<br>docs</div><div class="mt zt">$ make<br>ok api<br>ok tmux<br>$ _</div></div>'; }
+  function hexMap(lit) {
+    var tools = ["hexokit", "fab-kit", "gig", "wt", "idea", "tu", "hop", "shll"], r = 30, h = 26, out = "", dim = "";
+    tools.forEach(function (t, i) {
+      var cx = r + 4 + i * 45, cy = i % 2 ? 58 : 32;
+      var pts = [[cx + r, cy], [cx + r / 2, cy + h], [cx - r / 2, cy + h], [cx - r, cy], [cx - r / 2, cy - h], [cx + r / 2, cy - h]].map(function (p) { return p.join(","); }).join(" ");
+      var g = '<g' + (lit.indexOf(t) >= 0 ? ' class="lit"' : "") + '><polygon points="' + pts + '"/><text x="' + cx + '" y="' + (cy + 3) + '">' + t + "</text></g>";
+      if (lit.indexOf(t) >= 0) out += g; else dim += g;
+    });
+    return '<svg class="hexmap" viewBox="0 0 383 88" role="img" aria-label="Eight toolkit tools; hexokit, fab-kit and gig are lit">' + out + dim + "</svg>";
+  }
+
+  var EX = [
+    { id: "numbers", name: "Numbers", ver: "3.26", kind: "release", tools: ["hexokit", "fab-kit", "gig"],
+      title: "3.26: three tools changed. One of them on purpose.",
+      teaser: "The fortnight in four numbers.",
+      lede: "A fortnight of work, summarised by people who should have been doing more of it.",
+      items: [["hexokit", "A host keeps its color when you change theme."], ["fab-kit", "The draft pull request opens when the code is written. Needs 2.33 or later."], ["gig", "The `quick` role is now called `fast`. We preferred the old name for about a day."]],
+      links: ["Full notes"],
+      graphic: "Four large numbers with captions", motion: "Each counts up from zero, one after another", still: "Final numbers shown at once",
+      stage: function () {
+        return '<div class="nums"><div class="num"><b data-n="41">41</b><span>commits</span></div><div class="num"><b data-n="3">3</b><span>tools touched</span></div>' +
+          '<div class="num"><b data-n="1">1</b><span>thing renamed, again</span></div><div class="num z"><b data-n="0">0</b><span>marketing budget</span></div></div>';
+      },
+      after: function (root) {
+        if (RM) return;
+        root.querySelectorAll("[data-n]").forEach(function (el, k) {
+          var n = Number(el.dataset.n), t0 = null;
+          el.textContent = "0";
+          function step(t) {
+            if (t0 === null) t0 = t;
+            var p = Math.max(0, Math.min(1, (t - t0 - k * 160) / 800));
+            el.textContent = String(Math.round(n * p));
+            if (p < 1) rafs.push(requestAnimationFrame(step));
+          }
+          rafs.push(requestAnimationFrame(step));
+        });
+      } },
+    { id: "demo", name: "Live miniature", ver: "3.27", kind: "spotlight", tools: ["hexokit"],
+      title: "There is a drop-down terminal. We told no one.",
+      teaser: "Press `⌘J`. It has been there since September.",
+      lede: "A terminal that drops from the top of the window on any page. We shipped it, wrote a long design study about it, and forgot to mention it to users.",
+      items: [["hexokit", "`⌘J` opens and closes it from any page."]],
+      links: ["Try it now", "Docs"],
+      graphic: "A miniature of the app beside two keycaps", motion: "The keys press, the drawer drops, the keys press, it leaves", still: "Drawer shown open, keys at rest",
+      stage: function () {
+        return '<div class="mini">' + miniBody('<div class="mdr"><i style="width:35%"></i><i style="width:55%"></i></div>') + '</div><div class="keys"><div class="key">⌘</div><div class="key">J</div></div>';
+      } },
+    { id: "zoom", name: "Before and after", ver: "3.25", kind: "release", tools: ["hexokit"],
+      title: "`⌘+` now zooms the whole app",
+      teaser: "It used to zoom one part and leave the rest looking embarrassed.",
+      lede: "It used to zoom one part and leave the rest looking embarrassed. Now the sidebar, the top bar and the terminal scale together.",
+      items: [["hexokit", "`⌘+`, `⌘−` and `⌘0` in the desktop app."], ["hexokit", "Font size and sidebar settings follow you to every host."]],
+      links: [],
+      graphic: "Two miniatures side by side", motion: "Left: only the terminal text grows. Right: everything grows together", still: "Both shown zoomed in",
+      stage: function () {
+        return '<figure class="zf"><div class="mini zb">' + zoomBody() + '</div><figcaption>before</figcaption></figure>' +
+          '<figure class="zf"><div class="mini zn"><div class="zi">' + zoomBody() + "</div></div><figcaption>now</figcaption></figure>";
+      } },
+    { id: "map", name: "Toolkit map", ver: "3.26", kind: "release", tools: ["hexokit", "fab-kit", "gig"],
+      title: "Meanwhile, in the rest of the toolkit",
+      teaser: "Three of the eight tools did something. The other five are resting.",
+      lede: "HexoKit is one of eight tools. Three of them did something this fortnight. The other five are resting.",
+      items: [["hexokit", "Fonts and sidebar settings follow you to every host."], ["fab-kit", "The draft pull request opens when the code is written."], ["gig", "The `quick` role is now called `fast`."]],
+      links: ["All tools"],
+      graphic: "Eight hexagons, one per tool", motion: "The tools that changed light up in turn", still: "Changed tools outlined, no pulse",
+      stage: function () { return hexMap(["hexokit", "fab-kit", "gig"]); } },
+    { id: "typed", name: "Typed terminal", ver: "3.28", kind: "spotlight", tools: ["hexokit"],
+      title: "Your tabs can have a nyan cat",
+      teaser: "`rk tab flair nyan`. We built this instead of fixing a bug.",
+      lede: "A tab's sidebar row can carry an animated flair: rain, scan, matrix or nyan. It is useful for marking the one tab you must not close. It is also not useful at all, which is why we like it.",
+      items: [["hexokit", "`rk tab flair nyan` sets it; `rk tab flair --off` clears it."]],
+      links: ["Docs"],
+      graphic: "A terminal on the left, a sidebar on the right", motion: "The command types itself; the sidebar row lights up when it runs", still: "Full text shown, row lit but not moving",
+      stage: function () {
+        return '<pre class="tty"><span class="ty" data-t="$ rk tab flair nyan"></span>\n<span class="ty o" data-t="nyan" data-out="1"></span>\n<span class="ty" data-t="$ # we built this instead of fixing a bug"></span></pre>' +
+          '<div class="side"><div>api</div><div class="frow">build</div><div>docs</div><div>deploy</div></div>';
+      },
+      after: function (root) {
+        var lines = root.querySelectorAll(".ty"), row = root.querySelector(".frow");
+        function run() {
+          row.classList.remove("flair");
+          if (RM) { lines.forEach(function (l) { l.textContent = l.dataset.t; }); row.classList.add("flair"); return; }
+          lines.forEach(function (l) { l.textContent = ""; });
+          var t = 400;
+          lines.forEach(function (l) {
+            var s = l.dataset.t;
+            if (l.dataset.out) { timers.push(setTimeout(function () { l.textContent = s; row.classList.add("flair"); }, t)); t += 600; return; }
+            for (let c = 1; c <= s.length; c++) timers.push(setTimeout(function () { l.textContent = s.slice(0, c); }, t + c * 42));
+            t += s.length * 42 + 350;
+          });
+          timers.push(setTimeout(run, t + 3200));
+        }
+        run();
+      } },
+    { id: "compiler", name: "Compiler warnings", ver: "3.26", kind: "release", tools: ["hexokit", "gig"],
+      title: "3 warnings generated",
+      teaser: "Release notes, in the only format we read ourselves.",
+      lede: "Release notes, in the only format we read ourselves.",
+      items: [],
+      links: ["Full notes"],
+      graphic: "Colored text only", motion: "Lines appear one at a time, then stay", still: "All lines shown",
+      stage: function () {
+        var L = [
+          '<span class="dim">$ hexokit --version 3.26</span>',
+          '<span class="w">warning:</span> feature `drop-down terminal` shipped in September, never announced <span class="f">[-Wunannounced]</span>',
+          '<span class="w">warning:</span> role `quick` renamed to `fast`; previous rename was 14 days ago <span class="f">[-Wagain]</span>',
+          '<span class="n">note:</span> `⌘+` now zooms the whole app, as you assumed it always did',
+          "3 warnings generated. 0 errors (that we know of)."
+        ];
+        return '<pre class="cc">' + L.map(function (l, i) { return '<span class="cl" style="--i:' + i + '">' + l.replace(/`([^`]+)`/g, "‘$1’") + "</span>"; }).join("") + "</pre>";
+      } },
+    { id: "notice", name: "Plain notice", ver: "3.26", kind: "notice", tools: ["hexokit"],
+      title: "We would like to count you",
+      teaser: "This release starts sending anonymous usage messages. There is an off switch.",
+      lede: "From this release HexoKit sends a small anonymous usage message, so we can stop guessing how many people use it. Nothing has been sent yet. One switch turns it off.",
+      items: [],
+      links: ["What is sent", "Open the switch"],
+      graphic: "The message itself, in full", motion: "None, on purpose", still: "Same",
+      stage: function () {
+        return '<pre class="pay">{\n  "version": "3.26.0",\n  "os": "linux",\n  "installs": 1\n}</pre><div class="paynote">Sample fields. The real notice shows the real message, all of it.</div>';
+      } }
+  ];
+
+  var st = { i: 0, open: true, view: "desktop", theme: "dark" };
+  var TERM = "$ just test-backend\n<b>ok</b>   hexokit/api              2.114s\n<b>ok</b>   hexokit/internal/tmux     0.842s\n<b>ok</b>   hexokit/internal/announce 0.031s\n$ git status\nOn branch w11i\nnothing to commit, working tree clean\n$ just build\nbuilding frontend…\nbuilding rk…\n<b>done</b> bin/rk\n$ just test-frontend\n<b>ok</b>   6812 tests\n$ git log --oneline -3\n81ae46eb chore: upgrade fab kit\n808bc793 docs: intakes for banners\ne935b96b feat: prefs follow the user\n$ _";
+  function stageHtml(e) { return '<div class="stage' + (e.kind === "notice" ? " notice" : "") + '">' + e.stage() + "</div>"; }
+  function pagerHtml() {
+    var pips = EX.map(function (e, k) { return '<button type="button" class="pip' + (k === st.i ? " cur" : "") + '" data-go="' + k + '" aria-label="' + esc(e.name) + '"></button>'; }).join("");
+    return '<button type="button" class="act" data-go="' + (st.i - 1) + '"' + (st.i <= 0 ? " disabled" : "") + ' aria-label="Older post">‹</button><span class="pips">' + pips + "</span>" +
+      '<button type="button" class="act" data-go="' + (st.i + 1) + '"' + (st.i >= EX.length - 1 ? " disabled" : "") + ' aria-label="Newer post">›</button><span>' + (st.i + 1) + " of " + EX.length + "</span>";
+  }
+  function render() {
+    stopAll();
+    var e = EX[st.i], app = $("app"), html = "";
+    app.dataset.t = st.theme;
+    app.classList.toggle("phone", st.view === "phone");
+    html += '<div class="tb"><button class="btn" type="button" tabindex="-1">≡</button><span class="crumb">hexokit ▸ dev ▸</span><span class="head"><span>Tab: </span>build</span>' +
+      '<button class="btn hide-phone" type="button" tabindex="-1">Open</button><button class="btn hide-phone" type="button" tabindex="-1">Split</button><button class="btn" type="button" tabindex="-1">⌄</button></div>' +
+      '<div class="mid"><aside class="sb"><div class="grp">dev</div><div class="w on"><i></i>build</div><div class="w"><i></i>api</div><div class="w"><i></i>docs</div><div class="grp">ops</div><div class="w"><i></i>deploy</div></aside>' +
+      '<pre class="term">' + TERM + "</pre></div>";
+    if (st.open) {
+      html += '<div class="scrim" data-close="1"></div><div class="dlg" role="dialog" aria-label="What\'s new"><div class="dhead"><span>What\'s new</span><span class="ver">' + e.ver + "</span>" +
+        '<span class="kind ' + e.kind + '">' + e.kind + "</span>" + e.tools.map(function (t) { return '<span class="tooltag">' + esc(t) + "</span>"; }).join("") +
+        '<span class="sp"></span><button class="act" type="button" data-close="1" aria-label="Close">×</button></div>' + stageHtml(e) +
+        "<h4>" + fmt(e.title) + '</h4><p class="lede">' + fmt(e.lede) + "</p>" +
+        (e.items.length ? '<div class="items">' + e.items.map(function (it) { return '<div><span class="tooltag">' + esc(it[0]) + "</span><span>" + fmt(it[1]) + "</span></div>"; }).join("") + "</div>" : "") +
+        '<div class="dfoot">' + pagerHtml() + '<span class="sp"></span>' + e.links.map(function (l, k) { return '<button class="act' + (k === 0 ? " go" : "") + '" type="button">' + esc(l) + "</button>"; }).join("") + "</div></div>";
+    } else {
+      html += '<div class="corner"><div class="chead"><span>What\'s new</span><span class="ver">' + e.ver + '</span><span class="sp"></span><button class="act" type="button" data-dismiss="1" aria-label="Dismiss">×</button></div>' +
+        '<div class="thumbwrap">' + stageHtml(e) + "</div><h5>" + fmt(e.title) + "</h5><p>" + fmt(e.teaser) + "</p>" +
+        '<div class="cfoot"><button type="button" class="act" data-go="' + (st.i - 1) + '"' + (st.i <= 0 ? " disabled" : "") + ' aria-label="Older post">‹</button>' +
+        '<button type="button" class="act" data-go="' + (st.i + 1) + '"' + (st.i >= EX.length - 1 ? " disabled" : "") + ' aria-label="Newer post">›</button><span class="sp"></span><button class="act go" type="button" data-open="1">Read</button></div></div>';
+    }
+    app.innerHTML = html;
+    if (e.after) app.querySelectorAll(".stage").forEach(function (s) { e.after(s); });
+    $("toggle").textContent = st.open ? "Close banner" : "Open banner";
+    Array.prototype.forEach.call($("segEx").children, function (b, k) { b.setAttribute("aria-pressed", String(k === st.i)); });
+    $("note").innerHTML = "<b>" + esc(e.name) + ".</b> " + esc(e.graphic) + ". " + esc(e.motion) + ".";
+  }
+  function go(k) { if (k < 0 || k >= EX.length) return; st.i = k; render(); }
+  $("app").addEventListener("click", function (ev) {
+    var t = ev.target.closest("[data-go],[data-close],[data-open],[data-dismiss]");
+    if (!t || t.disabled) return;
+    if (t.dataset.go !== undefined) go(Number(t.dataset.go));
+    else if (t.dataset.open) { st.open = true; render(); }
+    else { st.open = false; render(); }
+  });
+  document.addEventListener("keydown", function (ev) {
+    if (!st.open || (ev.target && ev.target.tagName === "INPUT")) return;
+    if (ev.key === "Escape") { st.open = false; render(); }
+    else if (ev.key === "ArrowLeft") { ev.preventDefault(); go(st.i - 1); }
+    else if (ev.key === "ArrowRight") { ev.preventDefault(); go(st.i + 1); }
+  });
+  function seg(id, key, opts) {
+    var el = $(id);
+    function paint() { Array.prototype.forEach.call(el.children, function (b) { b.setAttribute("aria-pressed", String(b.dataset.v === String(st[key]))); }); }
+    opts.forEach(function (o) {
+      var b = document.createElement("button");
+      b.type = "button"; b.textContent = o[1]; b.dataset.v = o[0];
+      b.addEventListener("click", function () { st[key] = typeof st[key] === "number" ? Number(o[0]) : o[0]; if (key === "i") st.open = true; paint(); render(); });
+      el.appendChild(b);
+    });
+    paint();
+  }
+  if (window.matchMedia && window.matchMedia("(max-width: 520px)").matches) st.view = "phone";
+  seg("segEx", "i", EX.map(function (e, k) { return [String(k), (k + 1) + " · " + e.name]; }));
+  seg("segView", "view", [["desktop", "desktop"], ["phone", "phone 375"]]);
+  seg("segTheme", "theme", [["dark", "dark"], ["light", "light"]]);
+  $("replay").addEventListener("click", render);
+  $("toggle").addEventListener("click", function () { st.open = !st.open; render(); });
+  $("made").innerHTML = EX.map(function (e, k) {
+    var bytes = new Blob([e.stage()]).size;
+    return "<tr><td>" + (k + 1) + " · " + esc(e.name) + '</td><td class="m">' + esc(e.graphic) + '</td><td class="m">' + esc(e.motion) + '</td><td class="m">' + esc(e.still) + '</td><td class="m">' + (bytes < 1000 ? bytes + " B" : (bytes / 1024).toFixed(1) + " KB") + "</td></tr>";
+  }).join("");
+  render();
+})();
+</script>
+</body>
+</html>

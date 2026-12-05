@@ -549,6 +549,7 @@ function GeneralPanel({
   const autoNameEntry = registry.entries.find((e) => e.key === "auto_name");
   const easterEggsEntry = registry.entries.find((e) => e.key === "easter_eggs");
   const telemetryEntry = registry.entries.find((e) => e.key === TELEMETRY_ENABLED_KEY);
+  const whatsNewEntry = registry.entries.find((e) => e.key === "announcements.whats_new");
   return (
     <div className="space-y-4">
       <SettingsTopic label="Identity">
@@ -622,6 +623,21 @@ function GeneralPanel({
               label="Anonymous usage telemetry"
               on={telemetryEntry.value}
               commit={(on) => registry.commitSetting(TELEMETRY_ENABLED_KEY, on)}
+            />
+          </PreferenceRow>
+        )}
+        {whatsNewEntry && (
+          <PreferenceRow
+            label={whatsNewEntry.description}
+            meta="announcements.whats_new"
+            scope="host"
+            htmlFor="settings-whats-new"
+          >
+            <BoolToggle
+              id="settings-whats-new"
+              label={whatsNewEntry.description}
+              on={whatsNewEntry.value !== false}
+              commit={(on) => registry.commitSetting(whatsNewEntry.key, on)}
             />
           </PreferenceRow>
         )}

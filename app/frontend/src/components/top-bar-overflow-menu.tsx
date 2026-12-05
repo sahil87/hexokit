@@ -1,3 +1,4 @@
+import { useAnnouncements } from "@/contexts/announcements-context";
 import {
   useState,
   useRef,
@@ -96,6 +97,17 @@ export function HelpMenuRow() {
       <span className="flex-1">Help — HexoKit docs</span>
       <span aria-hidden="true">↗</span>
     </a>
+  );
+}
+
+export function WhatsNewMenuRow() {
+  const { unreadCount, openHelp } = useAnnouncements();
+  return (
+    <button type="button" role="menuitem" tabIndex={-1} className={controlClass({ variant: "menu-row" })} onClick={openHelp}>
+      <HelpIcon />
+      <span className="flex-1">What's new</span>
+      {unreadCount > 0 && <span className="rounded border border-border px-1.5 text-accent-green-ink" aria-label={`${unreadCount} unread`}>{unreadCount}</span>}
+    </button>
   );
 }
 

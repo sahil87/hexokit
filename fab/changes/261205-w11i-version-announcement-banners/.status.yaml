@@ -2,35 +2,57 @@ id: w11i
 name: 261205-w11i-version-announcement-banners
 created: 2026-12-05T06:06:33Z
 created_by: sahil-noon
-change_type: refactor
+change_type: feat
 issues: []
 progress:
-    intake: ready
-    apply: pending
-    review: pending
-    hydrate: pending
-    ship: pending
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
     review-pr: pending
 plan:
-    generated: false
-    task_count: 0
-    acceptance_count: 0
-    acceptance_completed: 0
+    generated: true
+    task_count: 8
+    acceptance_count: 21
+    acceptance_completed: 21
 confidence:
-    certain: 5
-    confident: 7
+    certain: 17
+    confident: 5
     tentative: 0
     unresolved: 0
-    score: 4.0
+    score: 4.2
     fuzzy: true
     dimensions:
-        signal: 66.3
-        reversibility: 77.1
-        competence: 81.7
-        disambiguation: 74.6
+        signal: 81.4
+        reversibility: 74.8
+        competence: 85.2
+        disambiguation: 84.8
 stage_metrics:
-    intake: {started_at: "2026-12-05T06:06:33Z", driver: fab-draft, iterations: 1}
-prs: []
+    intake: {started_at: "2026-12-05T06:06:33Z", driver: fab-draft, iterations: 1, completed_at: "2026-12-05T12:29:26Z"}
+    apply: {started_at: "2026-12-05T13:31:37Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-05T13:38:28Z"}
+    review: {started_at: "2026-12-05T13:38:28Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-05T13:41:43Z"}
+    hydrate: {started_at: "2026-12-05T13:41:43Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T14:06:22Z"}
+    ship: {started_at: "2026-12-05T14:06:22Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T14:21:40Z"}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1274
+change_type_source: explicit
+base_branch: main
+true_impact:
+    added: 5132
+    deleted: 270
+    net: 4862
+    excluding:
+        added: 2564
+        deleted: 41
+        net: 2523
+    tests:
+        added: 894
+        deleted: 25
+        net: 869
+    computed_at: "2026-12-05T14:21:40Z"
+    computed_at_stage: ship
+summary: Add host-scoped must-see notices and a versioned What's new feed with desktop and mobile readers.
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-05T06:15:47Z
+last_updated: 2026-12-05T14:21:40Z

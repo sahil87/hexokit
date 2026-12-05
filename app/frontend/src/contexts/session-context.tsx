@@ -1,3 +1,4 @@
+import { parseAnnouncementSlot, type AnnouncementSlot } from "@/lib/announcements";
 import {
   createContext,
   useContext,
@@ -14,6 +15,9 @@ import { listServers, compareServersRanked, triggerUpdate, triggerForceUpdate, t
 import { StateSocket } from "@/lib/state-socket";
 import { computeUpdateKey } from "@/lib/palette/update";
 import type { MetricsSnapshot, ProjectSession, Service, ServicesSnapshot } from "@/types";
+
+const AnnouncementSlotContext = createContext<AnnouncementSlot | null>(null);
+export const useAnnouncementSlot = () => useContext(AnnouncementSlotContext);
 
 const SERVER_STORAGE_KEY = "hexokit-server";
 // localStorage key for composite update-notice dismissal. The value is the
@@ -489,6 +493,7 @@ export function SessionProvider({ children }: SessionProviderProps) {
   // `event: version` `brew` field. `false` until the first version event (the
   // brew-gated `HexoKit: Update Now` palette entry stays hidden until observed).
   const [isBrew, setIsBrew] = useState(false);
+  const [announcementSlot, setAnnouncementSlot] = useState<AnnouncementSlot | null>(null);
   // Pending toolkit update from the server-global `event: update-available`.
   const [updateAvailable, setUpdateAvailable] = useState<UpdateAvailable | null>(null);
   // The latest MANUAL update-check result (the ⟳ / palette check commands).
@@ -1033,6 +1038,11 @@ export function SessionProvider({ children }: SessionProviderProps) {
           }
           break;
         }
+        case "announcements": {
+          const announced = parseAnnouncementSlot(data);
+          if (announced) setAnnouncementSlot(announced);
+          break;
+        }
         case "update-available": {
           const d = data as {
             tools?: {
@@ -1388,7 +1398,9 @@ export function SessionProvider({ children }: SessionProviderProps) {
             <CodeServerContext.Provider value={codeServer}>
               <GuiContext.Provider value={gui}>
                 <OpenAIMCPContext.Provider value={openAIMCP}>
-                  {children}
+                  <AnnouncementSlotContext.Provider value={announcementSlot}>
+                    {children}
+                  </AnnouncementSlotContext.Provider>
                 </OpenAIMCPContext.Provider>
               </GuiContext.Provider>
             </CodeServerContext.Provider>

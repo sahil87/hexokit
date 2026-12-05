@@ -26,6 +26,7 @@ import {
   TopBarOverflowMenu,
   HelpMenuRow,
   HelpTopicsMenuRow,
+  WhatsNewMenuRow,
   KeyboardMenuRow,
   QuakeTerminalMenuRow,
   type OverflowMenuRow,
@@ -1261,6 +1262,14 @@ export function TopBar({
       menuGroup: "app",
       barRender: () => null,
       menuRender: () => <HelpTopicsMenuRow external={mode !== "terminal"} />,
+    },
+    {
+      id: "whats-new",
+      modes: ["terminal", "board", "server", "host"],
+      menuOnly: true,
+      menuGroup: "app",
+      barRender: () => null,
+      menuRender: () => <WhatsNewMenuRow />,
     },
     {
       id: "keyboard",

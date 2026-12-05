@@ -1835,6 +1835,13 @@ function mapSetting(value: unknown): Record<string, string> {
   return out;
 }
 
+export async function markAnnouncement(id: string, action: "shown" | "dismiss" | "read"): Promise<void> {
+  const segment = encodeURIComponent(id);
+  const path = action === "read" ? `posts/${segment}/read` : `${segment}/${action}`;
+  const res = await fetch(`/api/announcements/${path}`, { method: "POST" });
+  if (!res.ok) await throwOnError(res);
+}
+
 export function postSettings(patch: Record<string, unknown>): Promise<void>;
 export function postSettings(patch: Record<string, unknown>, readWarning: true): Promise<string | undefined>;
 export async function postSettings(patch: Record<string, unknown>, readWarning?: true): Promise<string | void> {

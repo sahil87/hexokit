@@ -1,0 +1,37 @@
+id: z23y
+name: 261205-z23y-whats-new-posts-publishing
+created: 2026-12-05T12:26:42Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: ready
+    apply: pending
+    review: pending
+    hydrate: pending
+    ship: pending
+    review-pr: pending
+plan:
+    generated: false
+    task_count: 0
+    acceptance_count: 0
+    acceptance_completed: 0
+confidence:
+    certain: 8
+    confident: 5
+    tentative: 0
+    unresolved: 0
+    score: 4.3
+    fuzzy: true
+    dimensions:
+        signal: 73.5
+        reversibility: 79.6
+        competence: 81.9
+        disambiguation: 80.8
+stage_metrics:
+    intake: {started_at: "2026-12-05T12:26:42Z", driver: fab-draft, iterations: 1}
+prs: []
+change_type_source: explicit
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-05T12:28:38Z

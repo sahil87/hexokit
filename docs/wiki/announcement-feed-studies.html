@@ -1,0 +1,601 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Announcement Feed Studies</title>
+<style>
+:root {
+  --bg: #f6f6f4; --fg: #1d1d1b; --muted: #6b6b66; --line: #d9d9d4; --card: #ffffff; --accent: #2f7d4f; --warn: #a3621a;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #15161a; --fg: #e6e6e2; --muted: #9a9a94; --line: #2c2e35; --card: #1c1e23; --accent: #6fcf8f; --warn: #e0b85a; }
+}
+:root[data-theme="dark"] { --bg: #15161a; --fg: #e6e6e2; --muted: #9a9a94; --line: #2c2e35; --card: #1c1e23; --accent: #6fcf8f; --warn: #e0b85a; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; }
+main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 72px; }
+h1 { font-size: 18px; margin: 0 0 4px; }
+h2 { font-size: 15px; margin: 36px 0 4px; }
+h3 { font-size: 12px; margin: 16px 0 6px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+p { margin: 4px 0 10px; color: var(--muted); max-width: 78ch; }
+p b, li b { color: var(--fg); font-weight: 600; }
+ul { margin: 4px 0 10px; padding-left: 18px; color: var(--muted); max-width: 78ch; }
+li { margin: 2px 0; }
+code { font-size: 12px; background: color-mix(in srgb, var(--fg) 8%, transparent); padding: 0 3px; border-radius: 3px; }
+.summary { border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 6px; background: var(--card); padding: 10px 14px; margin: 14px 0 6px; }
+.summary ul { margin: 0; color: var(--fg); }
+.bar { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); margin: 12px 0; }
+.bar label { display: inline-flex; gap: 6px; align-items: center; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+.seg button { font: inherit; background: none; color: var(--fg); border: 0; padding: 3px 9px; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+.plain { font: inherit; background: none; color: var(--fg); border: 1px solid var(--line); border-radius: 4px; padding: 3px 9px; cursor: pointer; }
+.stats { font-size: 12px; color: var(--muted); margin: 8px 0 0; }
+.stats b { color: var(--fg); font-weight: 600; }
+.scroll { overflow-x: auto; }
+table.t { border-collapse: collapse; width: 100%; font-size: 12px; min-width: 620px; }
+table.t th, table.t td { text-align: left; vertical-align: top; padding: 6px 8px; border-top: 1px solid var(--line); }
+table.t th { color: var(--muted); font-weight: 600; border-top: 0; }
+table.t td.m { color: var(--muted); }
+.tag { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 3px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.tag.yes { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 50%, transparent); }
+.tag.rec { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
+pre.file { margin: 6px 0 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); overflow-x: auto; font: inherit; font-size: 12px; line-height: 1.5; }
+pre.file .c { color: var(--muted); }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 820px) { .two { grid-template-columns: 1fr; } }
+.two > div { min-width: 0; }
+ol.flow { margin: 6px 0 12px; padding-left: 22px; color: var(--muted); max-width: 78ch; }
+ol.flow li { margin: 5px 0; }
+
+/* ── app mock ─────────────────────────────────────────────────────────── */
+.app[data-t="dark"]  { --abg:#0f1115; --achrome:#181b21; --afg:#d7dae0; --amuted:#7d8490; --aline:#2a2e37; --agreen:#5fd38d; --ayellow:#e0b85a; --acard:#1d2027; }
+.app[data-t="light"] { --abg:#fbfbf9; --achrome:#eeeeea; --afg:#22241f; --amuted:#6d7068; --aline:#d5d6cf; --agreen:#1f7a45; --ayellow:#8a6410; --acard:#ffffff; }
+.app { position: relative; display: flex; flex-direction: column; height: 460px; margin: 0 auto; border: 1px solid var(--aline); border-radius: 8px; overflow: hidden; background: var(--abg); color: var(--afg); font-size: 12px; line-height: 1.45; }
+.app.phone { width: 375px; max-width: 100%; height: 600px; }
+.app button { font: inherit; color: inherit; cursor: pointer; }
+.tb { flex: none; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 8px; background: var(--achrome); border-bottom: 1px solid var(--aline); }
+.tb .crumb { color: var(--amuted); }
+.tb .head { flex: 1; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tb .head span { color: var(--amuted); }
+.tb .btn { height: 26px; min-width: 26px; padding: 0 7px; background: none; border: 1px solid var(--aline); border-radius: 4px; position: relative; }
+.tb .btn[aria-expanded="true"] { border-color: var(--agreen); color: var(--agreen); }
+.dot { position: absolute; top: -4px; right: -4px; min-width: 14px; height: 14px; padding: 0 3px; border-radius: 7px; background: var(--agreen); color: var(--abg); font-size: 10px; line-height: 14px; text-align: center; font-weight: 700; }
+.app.phone .tb .hide-phone, .app.phone .tb .crumb { display: none; }
+.app.phone .tb .head { text-align: left; }
+.strip { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 10px; border-bottom: 1px solid var(--aline); border-left: 3px solid var(--agreen); background: color-mix(in srgb, var(--agreen) 7%, var(--abg)); }
+.strip.must { border-left-color: var(--ayellow); background: color-mix(in srgb, var(--ayellow) 9%, var(--abg)); }
+.strip .txt { flex: 1 1 220px; min-width: 0; }
+.strip .txt b { font-weight: 600; }
+.strip .txt span { color: var(--amuted); }
+.app.phone .strip .txt span { display: none; }
+.kind { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--agreen); border: 1px solid currentColor; border-radius: 3px; padding: 0 5px; white-space: nowrap; }
+.kind.must { color: var(--ayellow); }
+.acts { display: inline-flex; gap: 6px; margin-left: auto; }
+.act { height: 26px; min-width: 26px; padding: 0 9px; background: none; border: 1px solid var(--aline); border-radius: 4px; }
+.app.phone .act { min-height: 36px; min-width: 36px; }
+.act:hover, .act:focus-visible { border-color: var(--agreen); color: var(--agreen); outline: none; }
+.tall { flex: none; display: flex; flex-wrap: wrap; gap: 12px; padding: 10px; border-bottom: 1px solid var(--aline); background: var(--acard); }
+.tall .media { flex: 0 0 210px; }
+.tall .body { flex: 1 1 220px; min-width: 0; }
+.app.phone .tall .media { flex: 1 1 100%; }
+.tall h4, .reader h4 { margin: 4px 0 4px; font-size: 13px; }
+.tall p, .reader p { margin: 0 0 6px; color: var(--amuted); max-width: none; }
+.term { flex: 1 1 0; min-height: 0; margin: 0; padding: 8px 10px; overflow: hidden; color: var(--amuted); font: inherit; white-space: pre; }
+.term b { color: var(--agreen); font-weight: 400; }
+.menu { position: absolute; top: 38px; right: 8px; width: 210px; background: var(--acard); border: 1px solid var(--aline); border-radius: 6px; padding: 4px; box-shadow: 0 8px 24px rgb(0 0 0 / .28); z-index: 3; }
+.menu .lbl { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--amuted); padding: 4px 8px 2px; }
+.menu .row { display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 5px 8px; background: none; border: 0; border-radius: 4px; text-align: left; color: var(--amuted); }
+.menu button.row { color: var(--afg); }
+.menu button.row:hover, .menu button.row:focus-visible { background: color-mix(in srgb, var(--agreen) 14%, transparent); outline: none; }
+.menu .n { color: var(--agreen); }
+.scrim { position: absolute; inset: 0; background: rgb(0 0 0 / .32); z-index: 4; }
+.reader { position: absolute; z-index: 5; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(540px, calc(100% - 20px)); max-height: calc(100% - 20px); overflow: auto; background: var(--acard); border: 1px solid var(--aline); border-radius: 8px; padding: 12px; box-shadow: 0 12px 36px rgb(0 0 0 / .35); }
+.reader .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--amuted); font-size: 11px; }
+.reader .meta .x { margin-left: auto; }
+.tooltag { font-size: 10px; border: 1px solid var(--aline); border-radius: 3px; padding: 0 5px; color: var(--amuted); white-space: nowrap; }
+.reader ul { list-style: none; margin: 6px 0 8px; padding: 0; max-width: none; }
+.reader li { display: flex; gap: 8px; align-items: baseline; margin: 4px 0; color: var(--afg); }
+.reader li .tooltag { flex: none; }
+.reader code, .strip code, .tall code { background: color-mix(in srgb, var(--afg) 10%, transparent); }
+.links { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 2px; }
+.pager { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--aline); color: var(--amuted); }
+.pager .pips { flex: 1; display: flex; justify-content: center; gap: 6px; }
+.pip { width: 9px; height: 9px; padding: 0; border-radius: 50%; border: 1px solid var(--amuted); background: none; }
+.pip.unread { background: var(--agreen); border-color: var(--agreen); }
+.pip.cur { outline: 2px solid var(--afg); outline-offset: 2px; }
+.act:disabled { opacity: .35; cursor: default; }
+.media { position: relative; aspect-ratio: 16 / 7; margin: 8px 0 4px; border: 1px solid var(--aline); border-radius: 6px; background: var(--abg); overflow: hidden; display: grid; place-items: center; }
+.media::after { content: "placeholder animation"; position: absolute; right: 6px; bottom: 3px; font-size: 9px; color: var(--amuted); }
+.m-zoom span { font-size: 18px; animation: mzoom 2.2s ease-in-out infinite alternate; }
+@keyframes mzoom { from { transform: scale(.8); } to { transform: scale(2.4); } }
+.m-drawer .win { position: relative; width: 72%; height: 76%; border: 1px solid var(--aline); border-radius: 4px; overflow: hidden; }
+.m-drawer .dr { position: absolute; inset: 0 0 45% 0; background: var(--achrome); border-bottom: 2px solid var(--agreen); animation: mdrawer 3.6s ease-in-out infinite; padding: 4px 6px; font-size: 10px; color: var(--agreen); }
+@keyframes mdrawer { 0%, 15% { transform: translateY(-105%); } 35%, 75% { transform: translateY(0); } 95%, 100% { transform: translateY(-105%); } }
+.m-flair .rows { width: 60%; display: grid; gap: 4px; }
+.m-flair .r { height: 12px; border-radius: 2px; background: var(--achrome); }
+.m-flair .r.f { background: linear-gradient(90deg, #e5484d, #f5a524, #f5d90a, #46a758, #3e63dd, #8e4ec6, #e5484d); background-size: 200% 100%; animation: mflair 1.6s linear infinite; }
+@keyframes mflair { to { background-position: -200% 0; } }
+.m-kit { display: flex; gap: 10px; }
+.m-kit span { border: 1px solid var(--aline); border-radius: 4px; padding: 6px 9px; animation: mkit 2.4s ease-in-out infinite; }
+.m-kit span:nth-child(2) { animation-delay: .8s; }
+.m-kit span:nth-child(3) { animation-delay: 1.6s; }
+@keyframes mkit { 0%, 60%, 100% { color: var(--amuted); border-color: var(--aline); } 20% { color: var(--agreen); border-color: var(--agreen); } }
+@media (prefers-reduced-motion: reduce) { .media * { animation: none !important; } }
+
+/* ── timeline mock ────────────────────────────────────────────────────── */
+.sliders { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 18px; }
+@media (max-width: 720px) { .sliders { grid-template-columns: 1fr; } }
+.sliders label { display: block; }
+.sliders input { width: 100%; }
+.tl { min-width: 640px; }
+.tl .row { display: grid; grid-template-columns: 250px 1fr 150px; gap: 10px; align-items: center; padding: 5px 0; border-top: 1px solid var(--line); font-size: 12px; }
+.tl .row.head { border-top: 0; color: var(--muted); }
+.axis { position: relative; height: 18px; }
+.axis .wait { position: absolute; top: 8px; height: 0; border-top: 2px dashed var(--muted); }
+.axis .pub { position: absolute; top: 4px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--fg); }
+.axis .v { position: absolute; top: -5px; bottom: -5px; width: 0; border-left: 1px solid; }
+.axis .v.i { border-color: var(--muted); }
+.axis .v.u { border-color: var(--warn); }
+.axis .v.t { border-color: var(--accent); border-left-width: 2px; }
+.st { font-size: 11px; padding: 0 6px; border-radius: 3px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; justify-self: start; }
+.st.banner { color: var(--bg); background: var(--accent); border-color: var(--accent); }
+.st.waiting { color: var(--accent); border-color: var(--accent); }
+.st.absent, .st.draft { border-style: dashed; }
+.key { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 11px; color: var(--muted); margin-top: 8px; }
+.key i { display: inline-block; width: 14px; height: 0; vertical-align: middle; margin-right: 4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Announcement feed: copy, storage, scheduling and history</h1>
+  <p>Design study (261205 discussion) for the change <code>261205-w11i-version-announcement-banners</code>. Status: proposal. Nothing here is built, and the decisions in section 7 are waiting for an answer.</p>
+  <p>The intake for that change describes a one-line notice tied to a release. Four new asks came up: funny copy with media and a manual review, a place to store posts that is easy to iterate on, posts written ahead of time so the feed always has something new, and a way to read old posts from Help. Together they turn the notice into a small feed that ships inside the binary. All sample copy below is illustrative and has not been checked against the product.</p>
+
+  <p><b>Later in the same discussion:</b> banners were tied to minor releases only, and hosting the content on hexokit.com was proposed. <a href="announcement-banner-looks.html" style="color:inherit">Announcement Banner Looks</a> covers both and shows six banner designs. Where the two pages disagree (the date rule in section 5, embedded media in section 6, the reader), that page is the newer proposal.</p>
+
+  <div class="summary">
+    <ul>
+      <li><b>Each post is a folder</b> of a text file plus its media, embedded in the binary. It replaces the Go list in the intake.</li>
+      <li><b>A post goes out on a date</b>, not with a version. HexoKit has 505 release tags and ships several a day, so "one post per release" cannot be the rule.</li>
+      <li><b>A one-line strip announces; a reader shows the post.</b> The strip carries the title and a teaser. The reader carries the media and the <code>‹ ›</code> history, and Help opens it directly.</li>
+      <li><b>A <code>draft</code> status and a dev gallery are the review process.</b> A post can merge as a draft and stay invisible; changing it to a date is the approval.</li>
+      <li><b>Media is embedded with a size budget.</b> Fetching it from the web would make the telemetry notice itself a network call.</li>
+    </ul>
+  </div>
+
+  <h2>1 · What the four asks change in the intake</h2>
+  <div class="scroll">
+  <table class="t">
+    <tr><th>Intake today</th><th>What the ask needs</th><th>Proposed</th></tr>
+    <tr><td>Title ≤ 60 characters, body ≤ 240, plain text, two links</td><td class="m">A joke, a summary of several changes across tools, and an image or video</td><td>A structured post: title, teaser, lede, up to five tagged items, one media file, two links</td></tr>
+    <tr><td>A Go slice literal in <code>internal/announce</code></td><td class="m">Copy and media that get edited many times and reviewed by eye</td><td>One folder per post with a <code>post.yaml</code> and its files, embedded with <code>go:embed</code></td></tr>
+    <tr><td><code>Since</code> version, a baseline version, one entry per release</td><td class="m">Posts written weeks ahead, about features that already exist</td><td>A <code>publish_on</code> date and a per-post read mark; no version gate</td></tr>
+    <tr><td>Dismissed means gone (one palette action re-shows the latest)</td><td class="m">Read any past post from Help, and step through them with <code>‹ ›</code></td><td>A reader with history; "dismiss" becomes "mark read"</td></tr>
+    <tr><td>The socket slot carries every entry</td><td class="m">A history that grows without limit</td><td>The slot carries the current post and two counts; the archive is fetched when the reader opens</td></tr>
+    <tr><td>Registry test checks ids and lengths</td><td class="m">A manual review step</td><td>A <code>draft</code> status, a dev gallery, and screenshots in the pull request</td></tr>
+  </table>
+  </div>
+  <p>Unchanged: content is compiled in, read state is stored per host by the daemon, the <code>shown</code> and <code>dismiss</code> endpoints stay, and <code>FirstShownAt</code> remains the seam the telemetry notice uses.</p>
+
+  <h2>2 · Where a post appears</h2>
+  <p>A post with a video cannot be a one-line strip, and a tall card under the top bar takes rows from the terminal. The mock compares three shapes. In every shape the top-bar menu (<code>⌄</code>) has a <b>What's new</b> row that opens the reader. Try: Read, the <code>×</code>, the <code>⌄</code> menu, and <code>‹ ›</code> or the arrow keys in the reader.</p>
+
+  <div class="bar">
+    <span>Shape:</span><span class="seg" id="segShape"></span>
+    <span>Viewport:</span><span class="seg" id="segView"></span>
+    <span>Theme:</span><span class="seg" id="segTheme"></span>
+    <button class="plain" id="reset">Reset</button>
+  </div>
+  <div id="app" class="app" data-t="dark"></div>
+  <p class="stats" id="appStats"></p>
+
+  <div class="two" style="margin-top:14px">
+    <div>
+      <h3>The three shapes</h3>
+      <ul>
+        <li><b>A · Tall card.</b> The whole post, media included, sits under the top bar with the pager below it. Nothing is hidden, and it costs the most terminal rows. On a phone it takes about half the screen.</li>
+        <li><b>B · Strip and reader</b> <span class="tag rec">recommended</span>. The strip is one line: tag, title, teaser, Read, dismiss. On a phone it drops the teaser, because with it the strip wraps to four or five lines. The reader opens only when asked and holds the media and the history.</li>
+        <li><b>C · Quiet.</b> No strip for ordinary posts; only a count on the <code>⌄</code> button. A must-see notice still gets a strip. Fewest interruptions, and most posts will go unread.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Entry points</h3>
+      <ul>
+        <li>Top-bar <code>⌄</code> menu, App section: <b>What's new</b>, beside Help and Help topics. The count shows unread posts.</li>
+        <li>Palette: <code>Help: What's new</code>, <code>Announcements: Dismiss</code>, and <code>Announcements: Older</code> / <code>Newer</code> while the reader is open.</li>
+        <li>The desktop shell has no native Help menu today (File, Edit, View, Daemon, Hosts, Window). Adding one is optional and separate.</li>
+        <li><code>‹</code> goes to the older post and <code>›</code> to the newer one. The reader opens on the newest, so <code>›</code> starts disabled.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>3 · What a post is: copy and voice</h2>
+  <div class="two">
+    <div>
+      <h3>Fields and limits</h3>
+      <div class="scroll">
+      <table class="t" style="min-width:0">
+        <tr><th>Field</th><th>Limit</th><th>Shown in</th></tr>
+        <tr><td>title</td><td class="m">48 characters</td><td class="m">strip, reader</td></tr>
+        <tr><td>teaser</td><td class="m">90 characters</td><td class="m">strip (desktop only)</td></tr>
+        <tr><td>lede</td><td class="m">280 characters</td><td class="m">reader</td></tr>
+        <tr><td>items</td><td class="m">up to 5, 110 characters each, one tool tag each</td><td class="m">reader</td></tr>
+        <tr><td>media</td><td class="m">one file, alt text required</td><td class="m">reader</td></tr>
+        <tr><td>links</td><td class="m">up to 2</td><td class="m">reader</td></tr>
+      </table>
+      </div>
+      <p>Text is plain, with one exception: backticks mark a command or key. There is no Markdown and no HTML. Tool tags come from a fixed list: hexokit, fab-kit, gig, wt, idea, tu, hop, shll.</p>
+      <p>A post about another tool can carry a note such as "needs fab-kit 2.33 or later". The daemon does not check what is installed in the first version; see open question 4.</p>
+    </div>
+    <div>
+      <h3>Voice rules</h3>
+      <ul>
+        <li>The joke is about us, never about the reader.</li>
+        <li>One joke per post, in the title or the teaser. The items are plain facts.</li>
+        <li>A reader who skips the joke still learns what changed from the next sentence.</li>
+        <li>Every spotlight ends with a key to press or a command to type.</li>
+        <li>No exclamation marks, no emoji, no "excited to announce".</li>
+        <li>A must-see notice keeps at most one light line. Consent and privacy are stated plainly.</li>
+      </ul>
+      <h3>Instead of / write</h3>
+      <div class="scroll">
+      <table class="t" style="min-width:0">
+        <tr><td class="m">Introducing app-wide zoom!</td><td><code>⌘+</code> now zooms the whole app</td></tr>
+        <tr><td class="m">Did you know? HexoKit has a quake terminal</td><td>There is a drop-down terminal. We told no one.</td></tr>
+        <tr><td class="m">Important privacy update</td><td>We would like to count you</td></tr>
+        <tr><td class="m">Various improvements across the toolkit</td><td>Three tools changed. One of them on purpose.</td></tr>
+      </table>
+      </div>
+    </div>
+  </div>
+
+  <h2>4 · Where posts live, and how one gets reviewed</h2>
+  <div class="two">
+    <div>
+      <h3>Layout</h3>
+<pre class="file">app/backend/internal/announce/
+  announce.go          <span class="c"># types, eligibility, store</span>
+  posts/
+    0001-zoom-finally/
+      post.yaml
+      hero.webm
+      hero.webp        <span class="c"># poster; also the reduced-motion fallback</span>
+    0002-telemetry-notice/
+      post.yaml
+    0003-quake-drawer/
+      post.yaml
+      hero.webm
+      hero.webp
+  posts_test.go        <span class="c"># limits, files exist, sizes, alt text, dates</span></pre>
+      <p>The folder sits inside the Go package because <code>go:embed</code> cannot read files outside it. The number prefix only keeps the folders in writing order; the <code>id</code> is what read state is keyed on, so a post can be renumbered or reworded without showing again.</p>
+      <p>Media is served by the daemon from the embedded files (<code>GET /api/announcements/{id}/media/{file}</code>) and loaded only when a post is opened. It is not part of the JavaScript bundle.</p>
+    </div>
+    <div>
+      <h3>One post</h3>
+<pre class="file">id: quake-drawer          <span class="c"># stable, never reused</span>
+status: scheduled         <span class="c"># draft | scheduled</span>
+publish_on: 2026-12-12    <span class="c"># required unless draft</span>
+kind: spotlight           <span class="c"># must-see | release | spotlight</span>
+tools: [hexokit]
+title: There is a drop-down terminal. We told no one.
+teaser: Press ⌘J. It has been there since September.
+lede: >
+  A terminal that drops from the top of the window on
+  any page. We shipped it, wrote a long design study
+  about it, and forgot to mention it to users.
+items:
+  - tool: hexokit
+    text: "`⌘J` opens and closes it from any page."
+media:
+  file: hero.webm
+  poster: hero.webp
+  alt: The drawer sliding down over a tab and back up.
+links:
+  - label: Read the docs
+    href: https://hexokit.com/docs/…</pre>
+    </div>
+  </div>
+  <h3>Review, step by step</h3>
+  <ol class="flow">
+    <li><b>Write it as a draft.</b> A post with <code>status: draft</code> can merge at any time. The app never shows it.</li>
+    <li><b>Look at it in the gallery.</b> A dev-only page, <code>/__announcements</code>, renders every post including drafts, as strip and as reader, in dark and light, at desktop and phone width. The control gallery at <code>/__controls</code> is the precedent: it exists only in dev builds.</li>
+    <li><b>Attach the renders.</b> A script screenshots the changed posts from the gallery, and the pull request carries them. This is the evidence the constitution already asks for on UI changes.</li>
+    <li><b>Approve by setting a date.</b> Changing <code>draft</code> to <code>scheduled</code> with a <code>publish_on</code> is a two-line diff, and that diff is the approval. A CODEOWNERS rule on <code>posts/</code> can require your review on it.</li>
+    <li><b>Fix it after it is out.</b> Edit the text; the next release carries the fix. Because read state is keyed on <code>id</code>, nobody sees the post a second time. To announce again on purpose, write a new post.</li>
+  </ol>
+
+  <h2>5 · When a post goes out</h2>
+  <p>A post is in one of two authored states, <code>draft</code> or <code>scheduled</code>. Whether an install shows it depends on three dates: when the install first ran, when it last updated, and today. Move the sliders; pull "Last updated" back to Dec 10 to see a post that this binary does not contain yet. The mock assumes nothing has been dismissed.</p>
+  <div class="bar">
+    <div class="sliders" style="flex:1">
+      <label>First run: <b id="lblI"></b><input type="range" id="sI" min="0" max="46" value="28"></label>
+      <label>Last updated: <b id="lblU"></b><input type="range" id="sU" min="0" max="46" value="32"></label>
+      <label>Today: <b id="lblT"></b><input type="range" id="sT" min="0" max="46" value="32"></label>
+    </div>
+  </div>
+  <div class="scroll"><div class="tl" id="tl"></div></div>
+  <div class="key">
+    <span><i style="border-top:2px dashed var(--muted)"></i>in the binary, waiting for its date</span>
+    <span><i style="width:2px;height:10px;border-left:1px solid var(--muted)"></i>first run</span>
+    <span><i style="width:2px;height:10px;border-left:1px solid var(--warn)"></i>last updated</span>
+    <span><i style="width:2px;height:10px;border-left:2px solid var(--accent)"></i>today</span>
+  </div>
+  <p class="stats" id="tlStats"></p>
+  <h3>The rules behind it</h3>
+  <ul>
+    <li><b>A post is live</b> when the running binary contains it, it is not a draft, and its date has arrived. The daemon sets one timer for the next date and rebroadcasts the slot when it fires; nothing polls.</li>
+    <li><b>On first run</b> every post that is already live is marked read, except the newest one, which is shown as a hello, and any must-see notice. A new install does not get a backlog, and it can still read every old post from Help.</li>
+    <li><b>One strip at a time.</b> A must-see notice comes first, then the newest post. The rest wait as unread in the reader.</li>
+    <li><b>Spacing.</b> The test rejects two ordinary posts dated less than three days apart, so a batch written in one sitting still goes out one at a time.</li>
+    <li><b>An ordinary strip retires after seven days</b> and the post stays unread in the reader. A must-see notice stays until it is dismissed.</li>
+    <li><b>One setting turns ordinary strips off.</b> A feed that is always busy needs it. Must-see notices ignore the setting.</li>
+  </ul>
+  <p>This removes two gaps in the intake's version rule. An install upgrading from a version without the feature no longer skips that release's post, because the newest post always stays unread on first run. And a development build, which has no parseable version, behaves like any other.</p>
+
+  <h2>6 · Media weight</h2>
+  <div class="scroll">
+  <table class="t">
+    <tr><th>Kind</th><th>Limit</th><th>Notes</th></tr>
+    <tr><td>Video</td><td class="m">400 KB</td><td class="m">WebM, 8 seconds or less, 960 px wide, muted, loops. Needs a poster.</td></tr>
+    <tr><td>Poster or still</td><td class="m">150 KB</td><td class="m">WebP. Shown in place of the video when reduced motion is on.</td></tr>
+    <tr><td>Vector animation</td><td class="m">30 KB</td><td class="m">SVG using theme colors, so one file works in dark and light.</td></tr>
+    <tr><td>One post</td><td class="m">500 KB</td><td class="m">Enforced by the test.</td></tr>
+    <tr><td>All posts in the binary</td><td class="m">6 MB</td><td class="m">About twelve posts with video. Past the limit, the oldest posts drop their video and keep the poster and text.</td></tr>
+  </table>
+  </div>
+  <p>For scale, <code>app/frontend/public</code> is 4.0 MB today. Hosting media on hexokit.com would remove the limit, and is rejected for the first version: the telemetry notice would then make a network request before the user has read the notice about network requests, and a host with no internet would show empty frames.</p>
+  <p>Screenshots and recordings are theme-specific. The simplest rule is to record on the dark theme and frame the media on a fixed dark card in the reader, so one file serves both themes.</p>
+
+  <h2>7 · Proposed decisions</h2>
+  <div class="scroll">
+  <table class="t">
+    <tr><th>#</th><th>Decision</th><th>Why</th><th>Intake</th></tr>
+    <tr><td class="m">1</td><td>One folder per post under <code>internal/announce/posts/</code>, embedded</td><td class="m">Copy and media are edited together and diffed as text</td><td><span class="tag yes">changes</span></td></tr>
+    <tr><td class="m">2</td><td>Structured post: title, teaser, lede, items, one media, two links; no Markdown</td><td class="m">Room for a summary and a joke without rendering arbitrary markup</td><td><span class="tag yes">changes</span></td></tr>
+    <tr><td class="m">3</td><td>Kinds: <code>must-see</code>, <code>release</code>, <code>spotlight</code>. The last two behave the same and differ in their tag</td><td class="m">A spotlight is about a feature that already exists, so a version gate has nothing to compare</td><td><span class="tag yes">changes</span></td></tr>
+    <tr><td class="m">4</td><td>Gate on <code>publish_on</code> and a per-post read mark. Drop <code>Since</code>, the baseline version and "one per release"</td><td class="m">Several releases ship a day; posts are written ahead</td><td><span class="tag yes">changes</span></td></tr>
+    <tr><td class="m">5</td><td>First run marks live posts read, except the newest and any must-see</td><td class="m">No backlog, and the feed is discoverable from day one</td><td><span class="tag yes">changes</span></td></tr>
+    <tr><td class="m">6</td><td>Shape B: a one-line strip plus a reader with <code>‹ ›</code> history</td><td class="m">Media needs space the strip must not take from the terminal</td><td><span class="tag yes">changes</span></td></tr>
+    <tr><td class="m">7</td><td>Help → What's new in the <code>⌄</code> menu, with palette twins</td><td class="m">Constitution V; the menu already holds Help and Help topics</td><td><span class="tag yes">adds</span></td></tr>
+    <tr><td class="m">8</td><td>Media embedded, served by a GET route, with the limits in section 6</td><td class="m">No remote fetch; binary growth is bounded</td><td><span class="tag yes">adds</span></td></tr>
+    <tr><td class="m">9</td><td><code>draft</code> status, the <code>/__announcements</code> dev gallery, renders in the pull request</td><td class="m">This is the manual review</td><td><span class="tag yes">adds</span></td></tr>
+    <tr><td class="m">10</td><td>Slot carries the current post, unread count and total; the archive is a GET</td><td class="m">The slot replays on every connection and should stay small</td><td><span class="tag yes">changes</span></td></tr>
+    <tr><td class="m">11</td><td>Three days between ordinary posts; strip retires after seven days; one off switch</td><td class="m">Keeps a busy feed from training people to dismiss the must-see notice</td><td><span class="tag yes">adds</span></td></tr>
+    <tr><td class="m">12</td><td>Compiled-in content, per-host daemon state, the two POST endpoints, <code>FirstShownAt</code></td><td class="m">Still right; the telemetry changes depend on them</td><td><span class="tag">same</span></td></tr>
+  </table>
+  </div>
+
+  <h2>8 · Open questions</h2>
+  <ol class="flow">
+    <li><b>Where does the reader live?</b> As a "What's new" tab in the existing overlay (it already holds Shortcuts, and <code>?settings=</code> links work today), or as its own small card. The tab is less to build and adds no new surface; the card reads less like a settings page. The mock draws a card.</li>
+    <li><b>Retire and off switch.</b> Are the seven-day retire and the off switch wanted, or should an ordinary strip stay until dismissed?</li>
+    <li><b>First run.</b> Should a new install see the newest post as a hello, or nothing until the next post goes out?</li>
+    <li><b>Other tools.</b> When a post is about fab-kit or gig, is a "needs version X" note enough, or should the daemon hide the post until that tool is installed at that version?</li>
+    <li><b>Humor on must-see notices.</b> Is one light line acceptable on the telemetry notice, or should that one be entirely plain?</li>
+    <li><b>One change or two.</b> The reader, the gallery and the media route roughly double the change. They could ship as a second change after the strip, but the telemetry notice would then go out as a strip with no reader.</li>
+  </ol>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function fmt(s) { return esc(s).replace(/`([^`]+)`/g, "<code>$1</code>"); }
+  function day(d) { return d <= 10 ? "Nov " + (20 + d) : d <= 41 ? "Dec " + (d - 10) : "Jan " + (d - 41); }
+
+  // shipped / publish are day offsets from Nov 20.
+  var POSTS = [
+    { n: 1, id: "zoom-finally", kind: "release", shipped: 4, publish: 4, tools: ["hexokit"], media: "zoom",
+      title: "`⌘+` now zooms the whole app",
+      teaser: "It used to zoom one part and leave the rest looking embarrassed.",
+      lede: "Zoom in the desktop app now scales everything together: sidebar, top bar and terminal. Before this it was a negotiation.",
+      items: [["hexokit", "`⌘+`, `⌘−` and `⌘0` apply to the whole window."], ["hexokit", "Terminal font size and sidebar settings now follow you to every host."]],
+      links: [] },
+    { n: 2, id: "telemetry-notice", kind: "must-see", shipped: 18, publish: 18, tools: ["hexokit"], media: null,
+      title: "We would like to count you",
+      teaser: "This release starts sending anonymous usage pings. There is an off switch.",
+      lede: "We do not know how many people use HexoKit. It could be thousands. It could be four of us on a lot of laptops. From this release the daemon sends a small anonymous ping so we can stop guessing.",
+      items: [["hexokit", "Nothing was sent before you saw this notice."], ["hexokit", "The full list of what is sent fits on one page."], ["hexokit", "One switch turns it off."]],
+      links: ["What is sent", "Open the switch"] },
+    { n: 3, id: "quake-drawer", kind: "spotlight", shipped: 18, publish: 22, tools: ["hexokit"], media: "drawer",
+      title: "There is a drop-down terminal. We told no one.",
+      teaser: "Press `⌘J`. It has been there since September.",
+      lede: "A terminal that drops from the top of the window on any page. We shipped it, wrote a long design study about it, and forgot to mention it to users.",
+      items: [["hexokit", "`⌘J` opens and closes it from any page."]],
+      links: ["Read the docs"] },
+    { n: 4, id: "three-tools", kind: "release", shipped: 27, publish: 27, tools: ["hexokit", "fab-kit", "gig"], media: "kit",
+      title: "Three tools changed. One of them on purpose.",
+      teaser: "A roundup across hexokit, fab-kit and gig.",
+      lede: "A busy week, by which we mean we renamed something again.",
+      items: [["hexokit", "A host keeps its color when you change theme."], ["fab-kit", "The draft pull request opens when the code is written, not at the end. Needs 2.33 or later."], ["gig", "The `quick` role is now called `fast`. We preferred the old name for about a day."]],
+      links: [] },
+    { n: 5, id: "tab-flair", kind: "spotlight", shipped: 18, publish: 32, tools: ["hexokit"], media: "flair",
+      title: "Your tabs can have a nyan cat",
+      teaser: "`rk tab flair nyan`. We built this instead of fixing a bug.",
+      lede: "A tab's sidebar row can carry an animated flair: rain, scan, matrix or nyan. It is useful for marking the one tab you must not close. It is also not useful at all, which is why we like it.",
+      items: [["hexokit", "`rk tab flair nyan` sets it; `rk tab flair --off` clears it."]],
+      links: [] },
+    { n: 6, id: "boards-exist", kind: "spotlight", shipped: 18, publish: 39, tools: ["hexokit"], media: null,
+      title: "Boards exist", teaser: "", lede: "", items: [], links: [] },
+    { n: 7, id: "cron-draft", kind: "spotlight", shipped: 18, publish: null, draft: true, tools: ["hexokit"], media: null,
+      title: "Something about cron (draft)", teaser: "", lede: "", items: [], links: [] }
+  ];
+  var KIND_TAG = { "must-see": "notice", release: "new", spotlight: "tip" };
+
+  // ── app mock ───────────────────────────────────────────────────────────
+  var LIVE = POSTS.filter(function (p) { return !p.draft && p.publish <= 32; }); // mock "today" is Dec 22
+  var st = { shape: "B", view: "desktop", theme: "dark", read: {}, menu: false, reader: null, browse: null };
+  function resetRead() { st.read = { "zoom-finally": true, "quake-drawer": true }; st.menu = false; st.reader = null; st.browse = null; }
+  resetRead();
+
+  function unread() {
+    return LIVE.filter(function (p) { return !st.read[p.id]; }).sort(function (a, b) {
+      var am = a.kind === "must-see" ? 1 : 0, bm = b.kind === "must-see" ? 1 : 0;
+      return bm - am || b.publish - a.publish;
+    });
+  }
+  function mediaHtml(p) {
+    if (!p.media) return "";
+    var inner = {
+      zoom: "<span>Aa</span>",
+      drawer: '<div class="win"><div class="dr">$ _</div></div>',
+      flair: '<div class="rows"><div class="r"></div><div class="r f"></div><div class="r"></div><div class="r"></div></div>',
+      kit: "<span>hexokit</span><span>fab-kit</span><span>gig</span>"
+    }[p.media];
+    return '<div class="media m-' + p.media + '" role="img" aria-label="Placeholder for the post\'s video">' + inner + "</div>";
+  }
+  function kindHtml(p) { return '<span class="kind' + (p.kind === "must-see" ? " must" : "") + '">' + KIND_TAG[p.kind] + "</span>"; }
+  function bodyHtml(p) {
+    var items = p.items.map(function (it) { return '<li><span class="tooltag">' + esc(it[0]) + "</span><span>" + fmt(it[1]) + "</span></li>"; }).join("");
+    var links = p.links.map(function (l) { return '<button class="act" type="button">' + esc(l) + "</button>"; }).join("");
+    return "<h4>" + fmt(p.title) + "</h4><p>" + fmt(p.lede) + "</p>" + (items ? "<ul>" + items + "</ul>" : "") + (links ? '<div class="links">' + links + "</div>" : "");
+  }
+  function pagerHtml(idx) {
+    var pips = LIVE.map(function (p, i) {
+      return '<button type="button" class="pip' + (st.read[p.id] ? "" : " unread") + (i === idx ? " cur" : "") + '" data-go="' + i + '" aria-label="Post ' + p.n + '"></button>';
+    }).join("");
+    return '<div class="pager"><button type="button" class="act" data-go="' + (idx - 1) + '"' + (idx <= 0 ? " disabled" : "") + ' aria-label="Older post">‹</button>' +
+      '<span class="pips">' + pips + "</span><span>" + (idx + 1) + " of " + LIVE.length + "</span>" +
+      '<button type="button" class="act" data-go="' + (idx + 1) + '"' + (idx >= LIVE.length - 1 ? " disabled" : "") + ' aria-label="Newer post">›</button></div>';
+  }
+  function renderApp() {
+    var app = $("app"), u = unread(), cur = u[0] || null, html = "";
+    app.dataset.t = st.theme;
+    app.classList.toggle("phone", st.view === "phone");
+    html += '<div class="tb"><button class="btn" type="button" tabindex="-1">≡</button><span class="crumb">hexokit ▸ dev ▸</span>' +
+      '<span class="head"><span>Tab: </span>build</span>' +
+      '<button class="btn hide-phone" type="button" tabindex="-1">Open</button><button class="btn hide-phone" type="button" tabindex="-1">Split</button>' +
+      '<button class="btn" type="button" id="chev" aria-expanded="' + st.menu + '" aria-label="Menu">⌄' + (u.length ? '<span class="dot">' + u.length + "</span>" : "") + "</button></div>";
+
+    var showStrip = cur && (st.shape === "B" || (st.shape === "C" && cur.kind === "must-see"));
+    if (showStrip) {
+      html += '<div class="strip' + (cur.kind === "must-see" ? " must" : "") + '" role="status">' + kindHtml(cur) +
+        '<span class="txt"><b>' + fmt(cur.title) + "</b> <span>" + fmt(cur.teaser) + "</span></span>" +
+        '<span class="acts"><button class="act" type="button" data-read="' + cur.id + '">Read</button>' +
+        '<button class="act" type="button" data-dismiss="' + cur.id + '" aria-label="Dismiss">×</button></span></div>';
+    }
+    var shown = st.browse !== null ? LIVE[st.browse] : cur;
+    if (st.shape === "A" && shown) {
+      var idxA = LIVE.indexOf(shown);
+      html += '<div class="tall">' + mediaHtml(shown) + '<div class="body">' + kindHtml(shown) + bodyHtml(shown) +
+        '<div class="links"><button class="act" type="button" data-dismiss="' + shown.id + '">Dismiss</button></div></div>' +
+        '<div style="flex:1 1 100%">' + pagerHtml(idxA).replace('class="pager"', 'class="pager" style="margin-top:0"') + "</div></div>";
+    }
+    html += '<pre class="term" id="term">$ just test-backend\n<b>ok</b>   hexokit/api              2.114s\n<b>ok</b>   hexokit/internal/tmux     0.842s\n<b>ok</b>   hexokit/internal/announce 0.031s\n$ git status\nOn branch w11i\nnothing to commit, working tree clean\n$ just build\nbuilding frontend…\nbuilding rk…\n<b>done</b> bin/rk\n$ _</pre>';
+    if (st.menu) {
+      html += '<div class="menu" role="menu"><div class="lbl">App</div><div class="row">Settings</div><div class="row">Help</div><div class="row">Help topics ▸</div>' +
+        '<button class="row" type="button" id="whatsnew" role="menuitem"><span>What\'s new</span>' + (u.length ? '<span class="n">' + u.length + " unread</span>" : "") + "</button>" +
+        '<div class="row">v3.26.0</div></div>';
+    }
+    if (st.reader !== null) {
+      var p = LIVE[st.reader];
+      html += '<div class="scrim" data-close="1"></div><div class="reader" role="dialog" aria-label="What\'s new"><div class="meta">' + kindHtml(p) +
+        "<span>" + day(p.publish) + "</span>" + p.tools.map(function (t) { return '<span class="tooltag">' + esc(t) + "</span>"; }).join("") +
+        '<button class="act x" type="button" data-close="1" aria-label="Close">×</button></div>' + mediaHtml(p) + bodyHtml(p) + pagerHtml(st.reader) + "</div>";
+    }
+    app.innerHTML = html;
+    var h = Math.round($("term").getBoundingClientRect().height);
+    $("appStats").innerHTML = "Terminal area with shape " + st.shape + ": <b>" + h + " px</b>, about <b>" + Math.floor(h / 17) + " rows</b>. Unread posts: <b>" + u.length + "</b> of " + LIVE.length + "." +
+      (u.length ? "" : " Everything is read; the strip is gone and Help still opens the reader.");
+  }
+  function openReader(i) {
+    if (i < 0 || i >= LIVE.length) return;
+    st.reader = i; st.menu = false; st.read[LIVE[i].id] = true; renderApp();
+  }
+  $("app").addEventListener("click", function (e) {
+    var t = e.target.closest("[data-read],[data-dismiss],[data-go],[data-close],#chev,#whatsnew");
+    if (!t || t.disabled) return;
+    if (t.id === "chev") { st.menu = !st.menu; renderApp(); return; }
+    if (t.id === "whatsnew") { openReader(LIVE.length - 1); return; }
+    if (t.dataset.read) { openReader(LIVE.findIndex(function (p) { return p.id === t.dataset.read; })); return; }
+    if (t.dataset.dismiss) { st.read[t.dataset.dismiss] = true; st.browse = null; renderApp(); return; }
+    if (t.dataset.go !== undefined) {
+      var i = Number(t.dataset.go);
+      if (i < 0 || i >= LIVE.length) return;
+      if (st.reader !== null) openReader(i);
+      else { st.browse = i; renderApp(); }
+      return;
+    }
+    if (t.dataset.close) { st.reader = null; renderApp(); }
+  });
+  document.addEventListener("keydown", function (e) {
+    if (st.reader === null || (e.target && e.target.tagName === "INPUT")) return;
+    if (e.key === "Escape") { st.reader = null; renderApp(); }
+    else if (e.key === "ArrowLeft") { e.preventDefault(); openReader(st.reader - 1); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); openReader(st.reader + 1); }
+  });
+  function seg(id, key, opts) {
+    var el = $(id);
+    opts.forEach(function (o) {
+      var b = document.createElement("button");
+      b.type = "button"; b.textContent = o[1]; b.dataset.v = o[0];
+      b.addEventListener("click", function () { st[key] = o[0]; st.browse = null; paintSeg(); renderApp(); });
+      el.appendChild(b);
+    });
+    function paintSeg() { Array.prototype.forEach.call(el.children, function (b) { b.setAttribute("aria-pressed", String(b.dataset.v === st[key])); }); }
+    paintSeg();
+  }
+  seg("segShape", "shape", [["A", "A · tall card"], ["B", "B · strip + reader"], ["C", "C · quiet"]]);
+  seg("segView", "view", [["desktop", "desktop"], ["phone", "phone 375"]]);
+  seg("segTheme", "theme", [["dark", "dark"], ["light", "light"]]);
+  $("reset").addEventListener("click", function () { resetRead(); renderApp(); });
+  if (window.matchMedia && window.matchMedia("(max-width: 520px)").matches) { st.view = "phone"; }
+  renderApp();
+  Array.prototype.forEach.call($("segView").children, function (b) { b.setAttribute("aria-pressed", String(b.dataset.v === st.view)); });
+
+  // ── timeline mock ──────────────────────────────────────────────────────
+  var MAX = 46;
+  var LABEL = { banner: "strip now", waiting: "unread, waiting", backlog: "read on first run", scheduled: "scheduled", absent: "not in this binary", draft: "draft, never shown" };
+  function statesFor(I, U, T) {
+    var live0 = POSTS.filter(function (p) { return !p.draft && p.shipped <= I && p.publish <= I; });
+    var hello = live0.filter(function (p) { return p.kind !== "must-see"; }).sort(function (a, b) { return b.publish - a.publish; })[0];
+    var out = {};
+    POSTS.forEach(function (p) {
+      if (p.draft) out[p.id] = "draft";
+      else if (p.shipped > U) out[p.id] = "absent";
+      else if (p.publish > T) out[p.id] = "scheduled";
+      else if (live0.indexOf(p) >= 0 && p.kind !== "must-see" && p !== hello) out[p.id] = "backlog";
+      else out[p.id] = "waiting";
+    });
+    var top = POSTS.filter(function (p) { return out[p.id] === "waiting"; }).sort(function (a, b) {
+      var am = a.kind === "must-see" ? 1 : 0, bm = b.kind === "must-see" ? 1 : 0;
+      return bm - am || b.publish - a.publish;
+    })[0];
+    if (top) out[top.id] = "banner";
+    return out;
+  }
+  function pct(d) { return (d / MAX * 100).toFixed(2) + "%"; }
+  // The slider that moved wins; the other two follow so first run <= last updated <= today.
+  function renderTl(moved) {
+    var I = Number($("sI").value), U = Number($("sU").value), T = Number($("sT").value);
+    if (moved === "sI") { U = Math.max(U, I); T = Math.max(T, U); }
+    else if (moved === "sT") { U = Math.min(U, T); I = Math.min(I, U); }
+    else { I = Math.min(I, U); T = Math.max(T, U); }
+    $("sI").value = I; $("sU").value = U; $("sT").value = T;
+    $("lblI").textContent = day(I); $("lblU").textContent = day(U); $("lblT").textContent = day(T);
+    var s = statesFor(I, U, T), count = {};
+    var rows = '<div class="row head"><span>Post</span><span>Nov 20 → Jan 5</span><span>This install</span></div>';
+    POSTS.forEach(function (p) {
+      count[s[p.id]] = (count[s[p.id]] || 0) + 1;
+      var marks = '<span class="v i" style="left:' + pct(I) + '"></span><span class="v u" style="left:' + pct(U) + '"></span><span class="v t" style="left:' + pct(T) + '"></span>';
+      var bar = p.draft ? "" :
+        '<span class="wait" style="left:' + pct(p.shipped) + ";width:" + pct(p.publish - p.shipped) + '"></span><span class="pub" style="left:' + pct(p.publish) + '" title="goes out ' + day(p.publish) + '"></span>';
+      rows += '<div class="row"><span>#' + p.n + " " + esc(p.title.replace(/`/g, "")) + ' <span class="tag">' + p.kind + "</span></span>" +
+        '<span class="axis">' + bar + marks + '</span><span class="st ' + s[p.id] + '">' + LABEL[s[p.id]] + "</span></div>";
+    });
+    $("tl").innerHTML = rows;
+    var strip = POSTS.filter(function (p) { return s[p.id] === "banner"; })[0];
+    $("tlStats").innerHTML = (strip ? "The strip shows <b>#" + strip.n + "</b>. " : "No strip. ") +
+      "<b>" + (count.waiting || 0) + "</b> more unread in the reader, <b>" + (count.backlog || 0) + "</b> marked read on first run, <b>" +
+      (count.scheduled || 0) + "</b> scheduled, <b>" + (count.absent || 0) + "</b> not in this binary yet.";
+  }
+  ["sI", "sU", "sT"].forEach(function (id) { $(id).addEventListener("input", function () { renderTl(id); }); });
+  renderTl("sU");
+})();
+</script>
+</body>
+</html>

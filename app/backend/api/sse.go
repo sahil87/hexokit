@@ -280,6 +280,7 @@ type sseHub struct {
 	// consumed — so a reconnecting tab never replays a stale consumed match
 	// (R8). Empty until the first check changes the key.
 	cachedUpdateAvailableJSON string
+	cachedAnnouncementsJSON   string
 	// codeServerPort is the RESOLVED code-server port (preset
 	// RK_CODE_SERVER_PORT, else the RK_PORT+2 convention; 0 = degenerate
 	// config = nothing is probed or broadcast). Set post-construction by
@@ -1078,7 +1079,7 @@ func (h *sseHub) guiLockedState() bool {
 // connection ONCE, right after hello. This is the state-socket counterpart of
 // the per-connect global delivery the old SSE addClient performed. Ordering
 // mirrors the historical order (metrics → services → server-order → board-order
-// → version → update-available); each is skipped when its slot is empty.
+// → version → update-available → announcements); each is skipped when empty.
 func (h *sseHub) replayGlobalSlots(sc *stateConn) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -1108,6 +1109,9 @@ func (h *sseHub) replayGlobalSlots(sc *stateConn) {
 	}
 	if h.cachedUpdateAvailableJSON != "" {
 		h.sendConnLocked(sc, hubEvent{kind: kindGlobal, typ: "update-available", data: h.cachedUpdateAvailableJSON})
+	}
+	if h.cachedAnnouncementsJSON != "" {
+		h.sendConnLocked(sc, hubEvent{kind: kindGlobal, typ: "announcements", data: h.cachedAnnouncementsJSON})
 	}
 	h.stateConns[sc] = true
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
 
+	"rk/internal/announce"
 	"rk/internal/config"
 	"rk/internal/cron"
 	"rk/internal/daemon"
@@ -269,6 +270,8 @@ type Server struct {
 	updateChecker   *updatecheck.Checker
 	telemetry       stateClientRecorder
 	telemetryOptOut func() error
+	announcements   *announce.Store
+	announcementsMu sync.Mutex
 	sseHub          *sseHub
 	sseOnce         sync.Once
 	// sseHubRef mirrors sseHub for goroutines that must NOT create the hub
@@ -1198,6 +1201,9 @@ func (s *Server) buildRouter() chi.Router {
 	r.Post("/api/status/refresh", s.handleStatusRefresh)
 	r.Post("/api/update", s.handleUpdate)
 	r.Post("/api/updates/check", s.handleUpdatesCheck)
+	r.Post("/api/announcements/{id}/shown", s.handleAnnouncementShown)
+	r.Post("/api/announcements/{id}/dismiss", s.handleAnnouncementDismiss)
+	r.Post("/api/announcements/posts/{id}/read", s.handleAnnouncementRead)
 	r.Post("/api/restart", s.handleRestart)
 	r.Post("/api/code-server/restart", s.handleCodeServerRestart)
 

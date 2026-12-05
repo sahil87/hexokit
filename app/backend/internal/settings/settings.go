@@ -115,6 +115,7 @@ type Settings struct {
 	// TelemetryEnabled controls anonymous usage pings and defaults to true.
 	// The sender reads it live and forgets the install ID when it's off.
 	TelemetryEnabled bool
+	WhatsNew         bool
 	// GUIEnabled turns the GUI surface on: the daemon runs the host desktop
 	// (the rk-gui sibling session) and the UI shows the 4th tile toggle.
 	// Strictly opt-in (default false) — no code path other than an explicit
@@ -169,6 +170,7 @@ func Default() Settings {
 		CronTicker:       true,
 		EasterEggs:       true,
 		TelemetryEnabled: true,
+		WhatsNew:         true,
 		GUIGeometry:      gui.GeometryDefault,
 		LogLevel:         "info",
 
@@ -620,6 +622,24 @@ var registry = []registryEntry{
 		},
 		read:  func(s *Settings) any { return s.TelemetryEnabled },
 		apply: boolValue(func(s *Settings) *bool { return &s.TelemetryEnabled }, true),
+	},
+	{
+		key: "announcements.whats_new", kind: "bool", def: "true",
+		desc:     "Show what's-new banners (loaded from GitHub Pages)",
+		category: "behavior", ui: true, live: true,
+		parse: func(s *Settings, value string) {
+			if enabled, err := strconv.ParseBool(strings.Trim(value, "\"")); err == nil {
+				s.WhatsNew = enabled
+			}
+		},
+		serialize: func(s *Settings) string {
+			if !s.WhatsNew {
+				return "announcements.whats_new: false\n"
+			}
+			return ""
+		},
+		read:  func(s *Settings) any { return s.WhatsNew },
+		apply: boolValue(func(s *Settings) *bool { return &s.WhatsNew }, true),
 	},
 	{
 		key: "gui.enabled", kind: "bool", def: "false",

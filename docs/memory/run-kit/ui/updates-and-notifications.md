@@ -1,5 +1,5 @@
 ---
-description: "Browser Web Push and desktop-shell OS notification opt-in, delivery, dedupe, and deep links; plus update-notification feeds, reload guard, UpdateChip, palette actions, maintenance entries, and version surfaces."
+description: "Browser Web Push and desktop-shell notification opt-in, delivery, dedupe and deep links. Covers the update chip, reload guard, maintenance palette and version surfaces, plus one-time announcement previews and the What's new reader."
 type: memory
 ---
 # run-kit UI — Updates & Notifications
@@ -33,6 +33,12 @@ The shell status reads `Enabled on this device` or `Not enabled`. With app stora
 **Browser fail-silent / secure-context contract.** `registerServiceWorker()` is guarded by `'serviceWorker' in navigator`; permission denial, unsupported push, and insecure contexts produce no subscription. Web Push requires HTTPS or `localhost`, so raw-IP plaintext access cannot subscribe. The service worker is registered on app load from `main.tsx`. (260615-xd9r)
 
 Per-viewer localStorage keys carry the `hexokit-`/`hexokit:` prefixes; a one-shot, marker-guarded (`hexokit-storage-migrated`) copy in `lib/legacy-storage-migration.ts` (run from `main.tsx` before mount) copies each legacy `runkit-…`/`runkit:…` value to its absent hexokit counterpart and keeps the legacy keys for one release — the marker prevents resurrecting a value the app later deletes to mean "default".
+
+## One-time announcements
+
+Version announcements use a host-scoped record of shown, dismissed, and read items. Use the compiled notice registry for one-time notices so dismissal follows the host across browsers and desktop viewers. Hosted What's new posts use the same reader and host marks.
+
+The small form is a desktop corner card that clears the status bar and toast stack. On mobile and in desktop layouts with an active native web guest, a ticker sits below the top bar. Read opens the shared wide dialog, which also opens from the top bar's App menu and the palette. [Announcement selection and reader](/run-kit/announcements.md#preview-and-reader)
 
 ## Update Notification
 

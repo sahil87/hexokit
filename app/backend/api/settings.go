@@ -105,6 +105,7 @@ func normalizeSettingValue(value any) any {
 // change while on ⇒ restart, on ⇒ ensure; best-effort, the response stays
 // 200). Turning telemetry off removes the local ID. If that cleanup
 // fails, the response acknowledges the committed opt-out and includes a warning.
+// A successful announcements.whats_new commit refreshes its host slot.
 func (s *Server) handlePostSettings(w http.ResponseWriter, r *http.Request) {
 	var patch map[string]json.RawMessage
 	if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
@@ -113,6 +114,7 @@ func (s *Server) handlePostSettings(w http.ResponseWriter, r *http.Request) {
 	}
 
 	_, hasBoardOrder := patch["board_order"]
+	_, hasWhatsNew := patch["announcements.whats_new"]
 	_, hasAutoName := patch["auto_name"]
 	_, hasGUIEnabled := patch["gui.enabled"]
 	_, hasGUIGeometry := patch["gui.geometry"]
@@ -162,6 +164,9 @@ func (s *Server) handlePostSettings(w http.ResponseWriter, r *http.Request) {
 			s.logger.Debug("telemetry: forget install state", "error", err)
 			response["warning"] = "Telemetry is disabled. HexoKit could not remove the previous install ID from disk."
 		}
+	}
+	if hasWhatsNew {
+		s.refreshAnnouncements(true)
 	}
 
 	// Broadcast the new order to every connected state-socket client
