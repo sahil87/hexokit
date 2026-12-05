@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,12 +33,13 @@ stage_metrics:
     apply: {started_at: "2026-12-05T12:16:30Z", driver: fab-fff, iterations: 12, completed_at: "2026-12-05T12:20:25Z"}
     review: {started_at: "2026-12-05T12:20:25Z", driver: fab-fff, iterations: 12, completed_at: "2026-12-05T12:22:47Z"}
     hydrate: {started_at: "2026-12-05T12:22:47Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T12:29:41Z"}
-    ship: {started_at: "2026-12-05T12:29:41Z", driver: fab-fff, iterations: 1}
-prs: []
+    ship: {started_at: "2026-12-05T12:29:41Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T12:34:05Z"}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1268
 true_impact:
-    added: 4382
-    deleted: 170
-    net: 4212
+    added: 4551
+    deleted: 186
+    net: 4365
     excluding:
         added: 4017
         deleted: 159
@@ -47,10 +48,10 @@ true_impact:
         added: 2178
         deleted: 12
         net: 2166
-    computed_at: "2026-12-05T12:29:41Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-05T12:34:05Z"
+    computed_at_stage: ship
 change_type_source: explicit
 summary: Adds anonymous HexoKit usage telemetry with a closed notice gate, durable daily reservations, local opt-out, and status
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-05T12:29:41Z
+last_updated: 2026-12-05T12:34:05Z
