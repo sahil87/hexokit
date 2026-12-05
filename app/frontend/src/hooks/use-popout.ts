@@ -13,6 +13,7 @@ import {
   POPOUT_CHANNEL,
   POPOUT_HEARTBEAT_MS,
   popoutFeatures,
+  poppedKey,
   popoutSightingKey,
   popoutUrl,
   popoutWindowName,
@@ -232,9 +233,15 @@ export function usePoppedSet(
   treeLeafIds: string[],
 ): PoppedSet {
   const toast = useOptionalToast();
-  const [popped, setPopped] = useState<string[]>(() =>
-    enabled ? readPopped(server, windowId) : [],
-  );
+  const key = enabled ? poppedKey(server, windowId) : null;
+  const [poppedState, setPoppedState] = useState(() => ({
+    key,
+    marks: enabled ? readPopped(server, windowId) : NO_POPPED,
+  }));
+  // A route can render before its channel effect runs.
+  const popped = key === null
+    ? NO_POPPED
+    : (poppedState.key === key ? poppedState.marks : readPopped(server, windowId));
   // Last `opened`/`alive` per leaf. Persisted marks seed at mount time so the
   // sweep gives them one full stale window to answer the mount `ping`.
   const lastSeenRef = useRef<Map<string, number>>(new Map());
@@ -256,19 +263,23 @@ export function usePoppedSet(
   const commit = useCallback(
     (next: string[]) => {
       writePopped(server, windowId, next);
-      setPopped((prev) => {
-        if (prev.length === next.length && prev.every((id, i) => id === next[i])) return prev;
-        return next;
+      setPoppedState((prev) => {
+        if (prev.key === key && prev.marks.length === next.length &&
+            prev.marks.every((id, i) => id === next[i])) return prev;
+        return { key, marks: next };
       });
     },
-    [server, windowId],
+    [key, server, windowId],
   );
 
   // Channel lifecycle + stale sweep. Re-opens per (server, window).
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled) {
+      setPoppedState((prev) => prev.key === null ? prev : { key: null, marks: NO_POPPED });
+      return;
+    }
     const marks = readPopped(server, windowId);
-    setPopped(marks);
+    setPoppedState({ key, marks });
     const now = Date.now();
     lastSeenRef.current = new Map(marks.map((id) => [id, now]));
 
@@ -313,7 +324,7 @@ export function usePoppedSet(
       channel?.close();
       channelRef.current = null;
     };
-  }, [server, windowId, enabled, commit]);
+  }, [server, windowId, enabled, key, commit]);
 
   // Prune marks whose leaf left the shared tree (another viewer closed the
   // tile): the reduction ignores them, and storage must not grow stale ids.

@@ -163,19 +163,12 @@ interface SwitchGate {
    * a busy outgoing window's in-flight bytes can't release it early.
    */
   acceptingNotify: boolean;
-  /**
-   * Whether this switch targets a gated (tty) window. Drives the pending-mask
-   * signal (260715-38kg): only a gated switch's `"timeout"` settle arms the
-   * mask — a non-tty (web/code) target never masks. Held on the gate so the
-   * arm decision lives in `settleGate` (one signal source), not the wrapper.
-   */
-  gated: boolean;
 }
 
 let currentGate: SwitchGate | null = null;
 
 /** A live view-transition first-write gate. Returned by `beginWindowSwitchGate`. */
-interface WindowSwitchGate {
+interface WindowSwitchGate extends SwitchMaskFeedback {
   /**
    * Start accepting `notifyFirstWrite` releases. The wrapper calls this after
    * a successful select response or a snapshot confirming the target.
@@ -197,9 +190,8 @@ interface WindowSwitchGate {
  * the selectWindow POST resolves and `await waitForFirstWrite()` in the
  * transition callback.
  *
- * `opts.gated` marks whether the target renders a terminal (tty) — only a gated
- * switch's `"timeout"` arms the pending mask (260715-38kg). Defaults to `true`
- * (the common terminal path); the wrapper passes `false` for web/code targets.
+ * The caller's gate estimate also supplies mask eligibility until the
+ * destination layout reports its actual receipt source.
  */
 export function beginWindowSwitchGate(opts?: { gated?: boolean }): WindowSwitchGate {
   // Supersede: resolve (do not silently discard) any prior pending gate so the
@@ -220,16 +212,17 @@ export function beginWindowSwitchGate(opts?: { gated?: boolean }): WindowSwitchG
   const epoch = ++switchEpoch;
   liftAccepting = false;
   bytesCounted = false;
+  const feedback = beginMaskFeedback(opts?.gated ?? true);
 
   const gate: SwitchGate = {
     resolve: null,
     timer: null,
     acceptingNotify: false,
-    gated: opts?.gated ?? true,
   };
   currentGate = gate;
 
   return {
+    ...feedback,
     openForNotify() {
       openForSwitchReceipt(epoch);
     },
@@ -282,6 +275,7 @@ export function notifyFirstWrite(): void {
   if (currentGate && currentGate.acceptingNotify) {
     bytesCounted = true;
     settleGate(currentGate, "first-write");
+    tearDownMask();
     return;
   }
   // Filtered late-arrival mask lift: even after the gate timed out and settled
@@ -300,7 +294,7 @@ export function notifyFirstWrite(): void {
 
 /**
  * Settle a gate with its reason: resolve its pending promise (if any), clear
- * its timer, arm/clear the pending mask, and clear the module slot ONLY when it
+ * its timer, pass the mask threshold on a timeout, and clear the module slot only when it
  * still points at this gate. The still-points-at-itself guard means a late
  * timeout from a superseded gate can neither resolve a newer gate, null out the
  * current slot, nor touch the mask.
@@ -317,28 +311,14 @@ function settleGate(gate: SwitchGate, reason: GateSettleReason): void {
   // newer gate's mask.
   if (currentGate === gate) {
     currentGate = null;
-    // Mask signal (260715-38kg): a gated switch that timed out arms the mask
-    // (stale bytes hidden, "don't type"); a fast first-write or a supersession
-    // ensures no mask is shown for this switch.
-    if (reason === "timeout" && gate.gated) {
-      setMaskState("masked");
-    } else {
-      setMaskState("idle");
-    }
+    if (reason === "timeout") passMaskThreshold();
   }
   if (resolve) resolve(reason);
 }
 
-// ── Pending-switch mask signal (260715-38kg) ────────────────────────────────
-//
-// A pure, unit-testable state machine that expresses the pending-switch mask:
-// ARMED at gate timeout (a gated/tty switch whose incoming bytes did not arrive
-// within the ~300ms budget), LIFTED on the late first write (the same
-// `notifyFirstWrite` receipt that would have released the gate), and TORN DOWN
-// on supersession and on rejection. It carries NO DOM and NO React — the
-// app subscribes via `useSyncExternalStore(subscribeMaskState, getMaskState)`
-// and renders the LogoSpinner overlay. Keeping arm/lift/teardown here (driven by
-// the same seams as the gate) is what guarantees the mask and gate never drift.
+// The paint budget is shared by the first-write gate and the grace timer.
+// Once the budget expires, mask visibility follows the destination renderer
+// until a receipt or the end of a switch with an ineligible destination.
 
 /** Whether the pending-switch spinner mask is showing. */
 export type MaskState = "idle" | "masked" | "waiting";
@@ -347,9 +327,8 @@ let maskState: MaskState = "idle";
 const maskListeners = new Set<() => void>();
 
 /**
- * Switch epoch: minted by every `beginWindowSwitchGate` / `armGraceMask` (one
- * per switch — the two never run for the same switch). Mask-lift acceptance is
- * per-epoch: `openForNotify`/`openForLift` enable the lift only while their
+ * Both gate and grace entry mint a switch epoch. `openForNotify`/`openForLift`
+ * enable the lift only while their
  * switch is still current, so a stale acknowledgement cannot lift a newer mask.
  * Mirrors the gate's still-points-at-itself guard, at switch granularity.
  */
@@ -388,15 +367,97 @@ function setMaskState(next: MaskState): void {
   for (const listener of maskListeners) listener();
 }
 
-/** Clear the mask and grace timer without settling a still-pending gate. */
-export function tearDownMask(): void {
-  cancelGraceTimer();
-  setMaskState("idle");
+interface RenderedEligibility {
+  eligible: boolean;
 }
 
-/** Keep covering the terminal while a confirmed switch waits for its redraw. */
-export function markSwitchWaiting(): void {
-  if (maskState === "masked" && !bytesCounted) setMaskState("waiting");
+export interface SwitchMaskFeedback {
+  setRenderedEligibility(report: RenderedEligibility): void;
+  /** The renderer that published `report` unmounted. Hides the mask until a
+   *  renderer publishes again; the switch itself stays pending. */
+  withdrawRenderedEligibility(report: RenderedEligibility): void;
+  /** Record confirmation and return whether paint is still pending. */
+  finishOverlay(): boolean;
+  markWaiting(): void;
+}
+
+interface PendingMaskFeedback {
+  estimate: boolean;
+  rendered?: RenderedEligibility;
+  // The publishing renderer unmounted and none has published since. No
+  // receipt source is on screen, so the estimate must not stand in.
+  withdrawn: boolean;
+  pastThreshold: boolean;
+  overlayEnded: boolean;
+  waiting: boolean;
+}
+
+let pendingMask: PendingMaskFeedback | null = null;
+
+function beginMaskFeedback(estimate: boolean): SwitchMaskFeedback {
+  const mask: PendingMaskFeedback = {
+    estimate,
+    withdrawn: false,
+    pastThreshold: false,
+    overlayEnded: false,
+    waiting: false,
+  };
+  pendingMask = mask;
+  return {
+    setRenderedEligibility(report) {
+      if (pendingMask !== mask) return;
+      mask.rendered = report;
+      mask.withdrawn = false;
+      updateMask(mask);
+    },
+    withdrawRenderedEligibility(report) {
+      if (pendingMask !== mask || mask.rendered !== report) return;
+      // An unmount cannot tell a remount (React replays first-mount effects in
+      // development) from the surface leaving for good, so it never settles
+      // the switch. The owner of the route abandons the switch when the
+      // surface is really gone.
+      mask.rendered = undefined;
+      mask.withdrawn = true;
+      updateMask(mask);
+    },
+    finishOverlay() {
+      if (pendingMask !== mask) return false;
+      mask.overlayEnded = true;
+      updateMask(mask);
+      return pendingMask === mask;
+    },
+    markWaiting() {
+      if (pendingMask !== mask || !mask.overlayEnded) return;
+      mask.waiting = true;
+      updateMask(mask);
+    },
+  };
+}
+
+function updateMask(mask: PendingMaskFeedback): void {
+  if (mask.overlayEnded && mask.rendered?.eligible === false) {
+    tearDownMask();
+    return;
+  }
+  const eligible = !mask.withdrawn && (mask.rendered?.eligible ?? mask.estimate);
+  if (mask.pastThreshold && eligible) {
+    setMaskState(mask.waiting ? "waiting" : "masked");
+  } else {
+    setMaskState("idle");
+  }
+}
+
+function passMaskThreshold(): void {
+  if (!pendingMask) return;
+  pendingMask.pastThreshold = true;
+  updateMask(pendingMask);
+}
+
+/** Clear paint feedback without settling a still-pending animation gate. */
+export function tearDownMask(): void {
+  pendingMask = null;
+  cancelGraceTimer();
+  setMaskState("idle");
 }
 
 /**
@@ -437,7 +498,7 @@ function cancelGraceTimer(): void {
 }
 
 /** Handle for a grace-timer mask arm. Returned by `armGraceMask`. */
-export interface GraceMaskHandle {
+export interface GraceMaskHandle extends SwitchMaskFeedback {
   /**
    * Start accepting mask lifts / grace cancellation from incoming bytes. The
    * caller invokes this after a successful select response or a snapshot
@@ -462,7 +523,10 @@ export interface GraceMaskHandle {
  * must not let the stale gate's later timeout mask the newer switch), and
  * clears any leftover mask a prior timed-out switch left showing.
  */
-export function armGraceMask(timeoutMs: number = FIRST_WRITE_TIMEOUT_MS): GraceMaskHandle {
+export function armGraceMask(
+  timeoutMs: number = FIRST_WRITE_TIMEOUT_MS,
+  estimatedEligibility = true,
+): GraceMaskHandle {
   // Supersede a still-pending gate (mirrors beginWindowSwitchGate superseding —
   // its VT callback resolves "superseded" and its timeout can no longer fire).
   if (currentGate) {
@@ -477,12 +541,14 @@ export function armGraceMask(timeoutMs: number = FIRST_WRITE_TIMEOUT_MS): GraceM
   liftAccepting = false;
   bytesCounted = false;
 
+  const feedback = beginMaskFeedback(estimatedEligibility);
   const timer = setTimeout(() => {
     graceTimer = null;
-    setMaskState("masked");
+    passMaskThreshold();
   }, timeoutMs);
   graceTimer = timer;
   return {
+    ...feedback,
     openForLift() {
       openForSwitchReceipt(epoch);
     },

@@ -7,7 +7,6 @@ import {
   beginWindowSwitchGate,
   notifyFirstWrite,
   tearDownMask,
-  markSwitchWaiting,
   hasCountedIncomingBytes,
   abandonSwitchFeedback,
   armGraceMask,
@@ -447,14 +446,15 @@ describe("pending-switch mask signal (260715-38kg)", () => {
     gate.openForNotify();
     vi.advanceTimersByTime(300);
     await expect(wait).resolves.toBe("timeout");
-    markSwitchWaiting();
+    expect(gate.finishOverlay()).toBe(true);
+    gate.markWaiting();
     vi.advanceTimersByTime(10_000);
     expect(getMaskState()).toBe("waiting");
 
     notifyFirstWrite();
     expect(getMaskState()).toBe("idle");
     expect(hasCountedIncomingBytes()).toBe(true);
-    markSwitchWaiting();
+    gate.markWaiting();
     expect(getMaskState()).toBe("idle");
   });
 
@@ -471,8 +471,9 @@ describe("pending-switch mask signal (260715-38kg)", () => {
   it.each(["abandon", "grace mask", "animated gate"])("clears waiting on %s", (exit) => {
     vi.useFakeTimers();
     const grace = armGraceMask();
+    expect(grace.finishOverlay()).toBe(true);
     vi.advanceTimersByTime(300);
-    markSwitchWaiting();
+    grace.markWaiting();
     expect(getMaskState()).toBe("waiting");
 
     if (exit === "abandon") abandonSwitchFeedback();
@@ -508,6 +509,173 @@ describe("pending-switch mask signal (260715-38kg)", () => {
     vi.advanceTimersByTime(300);
     await wait2;
     expect(count).toBe(2);
+  });
+});
+
+describe("rendered switch mask eligibility", () => {
+  const ttyReport = { eligible: true };
+  const webReport = { eligible: false };
+
+  afterEach(() => {
+    abandonSwitchFeedback();
+    vi.useRealTimers();
+  });
+
+  it("uses the latest published value before and after the threshold", async () => {
+    vi.useFakeTimers();
+    const gate = beginWindowSwitchGate({ gated: true });
+    const wait = gate.waitForFirstWrite();
+    gate.setRenderedEligibility(webReport);
+    vi.advanceTimersByTime(300);
+    await expect(wait).resolves.toBe("timeout");
+    expect(getMaskState()).toBe("idle");
+
+    gate.setRenderedEligibility(ttyReport);
+    expect(getMaskState()).toBe("masked");
+    gate.setRenderedEligibility(webReport);
+    expect(getMaskState()).toBe("idle");
+    gate.setRenderedEligibility(ttyReport);
+    expect(getMaskState()).toBe("masked");
+  });
+
+  it("can start masking a rendered tty after an ungated estimate and clears on its receipt", () => {
+    vi.useFakeTimers();
+    const grace = armGraceMask(300, false);
+    vi.advanceTimersByTime(300);
+    expect(getMaskState()).toBe("idle");
+
+    grace.setRenderedEligibility(ttyReport);
+    expect(getMaskState()).toBe("masked");
+    grace.openForLift();
+    notifyFirstWrite();
+    grace.setRenderedEligibility(ttyReport);
+    expect(grace.finishOverlay()).toBe(false);
+    expect(getMaskState()).toBe("idle");
+  });
+
+  it("retires a confirmed switch whose destination reports ineligible", () => {
+    vi.useFakeTimers();
+    const grace = armGraceMask();
+    grace.setRenderedEligibility(webReport);
+    expect(grace.finishOverlay()).toBe(false);
+    grace.setRenderedEligibility(ttyReport);
+    vi.advanceTimersByTime(300);
+    grace.markWaiting();
+    expect(getMaskState()).toBe("idle");
+  });
+
+  it("drops a waiting mask and ignores later reports for it", () => {
+    vi.useFakeTimers();
+    const grace = armGraceMask();
+    grace.setRenderedEligibility(ttyReport);
+    expect(grace.finishOverlay()).toBe(true);
+    vi.advanceTimersByTime(300);
+    grace.markWaiting();
+    expect(getMaskState()).toBe("waiting");
+
+    grace.setRenderedEligibility(webReport);
+    expect(getMaskState()).toBe("idle");
+    grace.setRenderedEligibility(ttyReport);
+    expect(getMaskState()).toBe("idle");
+
+    const next = armGraceMask();
+    next.setRenderedEligibility(ttyReport);
+    expect(next.finishOverlay()).toBe(true);
+    grace.setRenderedEligibility(webReport);
+    grace.markWaiting();
+    vi.advanceTimersByTime(300);
+    expect(getMaskState()).toBe("masked");
+  });
+
+  it.each(["before the threshold", "while masked", "while waiting"])(
+    "hides the mask for a withdrawn report %s and restores it when a renderer publishes again",
+    (phase) => {
+      vi.useFakeTimers();
+      const grace = armGraceMask();
+      grace.setRenderedEligibility(ttyReport);
+      if (phase !== "before the threshold") {
+        vi.advanceTimersByTime(300);
+        expect(getMaskState()).toBe("masked");
+      }
+      if (phase === "while waiting") {
+        expect(grace.finishOverlay()).toBe(true);
+        grace.markWaiting();
+        expect(getMaskState()).toBe("waiting");
+      }
+
+      grace.withdrawRenderedEligibility(ttyReport);
+      expect(getMaskState()).toBe("idle");
+      // No renderer is on screen: the click-time estimate must not stand in.
+      vi.advanceTimersByTime(300);
+      expect(getMaskState()).toBe("idle");
+
+      grace.setRenderedEligibility({ eligible: true });
+      expect(getMaskState()).toBe(phase === "while waiting" ? "waiting" : "masked");
+    },
+  );
+
+  it("keeps a switch pending across a first-mount effect replay", () => {
+    vi.useFakeTimers();
+    const grace = armGraceMask();
+    // React Strict Mode: publish, cleanup, publish again in one commit.
+    grace.setRenderedEligibility(ttyReport);
+    grace.withdrawRenderedEligibility(ttyReport);
+    grace.setRenderedEligibility({ eligible: true });
+
+    vi.advanceTimersByTime(300);
+    expect(getMaskState()).toBe("masked");
+    expect(grace.finishOverlay()).toBe(true);
+    grace.markWaiting();
+    expect(getMaskState()).toBe("waiting");
+  });
+
+  it("does not settle a confirmed switch while its report is withdrawn", () => {
+    vi.useFakeTimers();
+    const grace = armGraceMask();
+    grace.setRenderedEligibility(ttyReport);
+    vi.advanceTimersByTime(300);
+    grace.withdrawRenderedEligibility(ttyReport);
+
+    expect(grace.finishOverlay()).toBe(true);
+    grace.markWaiting();
+    expect(getMaskState()).toBe("idle");
+    grace.setRenderedEligibility({ eligible: true });
+    expect(getMaskState()).toBe("waiting");
+  });
+
+  it("keeps a withdrawn switch down once it is abandoned", () => {
+    vi.useFakeTimers();
+    const grace = armGraceMask();
+    grace.setRenderedEligibility(ttyReport);
+    expect(grace.finishOverlay()).toBe(true);
+    vi.advanceTimersByTime(300);
+    grace.markWaiting();
+    grace.withdrawRenderedEligibility(ttyReport);
+
+    abandonSwitchFeedback();
+    grace.setRenderedEligibility({ eligible: true });
+    grace.markWaiting();
+    expect(getMaskState()).toBe("idle");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("ignores withdrawals from superseded reports and switches", () => {
+    vi.useFakeTimers();
+    const grace = armGraceMask();
+    const replacement = { eligible: true };
+    grace.setRenderedEligibility(ttyReport);
+    grace.setRenderedEligibility(replacement);
+    expect(grace.finishOverlay()).toBe(true);
+    vi.advanceTimersByTime(300);
+    grace.markWaiting();
+    grace.withdrawRenderedEligibility(ttyReport);
+    expect(getMaskState()).toBe("waiting");
+
+    const next = armGraceMask();
+    next.setRenderedEligibility(replacement);
+    vi.advanceTimersByTime(300);
+    grace.withdrawRenderedEligibility(replacement);
+    expect(getMaskState()).toBe("masked");
   });
 });
 

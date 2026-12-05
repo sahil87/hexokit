@@ -766,7 +766,18 @@ export interface TemplateMatch {
  * structure matches, `single` at one leaf, `custom` otherwise.
  */
 export function templateOf(node: LayoutNode): TemplateMatch {
-  const realLeaves = leaves(node);
+  return matchTemplateSlots(node, leaves(node));
+}
+
+/** The leading tile in template order, with its full local or foreign identity. */
+export function firstSlotLeafId(node: LayoutNode): string {
+  return matchTemplateSlots(node, leafIds(node)).slots[0];
+}
+
+function matchTemplateSlots<T>(
+  node: LayoutNode,
+  realLeaves: T[],
+): { name: TemplateMatch["name"]; slots: T[] } {
   const n = realLeaves.length;
   if (n === 1) return { name: "single", slots: realLeaves };
   if (n > INDEX_KINDS.length) return { name: "custom", slots: realLeaves };
@@ -775,7 +786,7 @@ export function templateOf(node: LayoutNode): TemplateMatch {
   for (const name of TEMPLATE_NAMES) {
     const built = TEMPLATES[name](indexSlots);
     if (structureSig(built) !== sig) continue;
-    const slots: SurfaceKind[] = [];
+    const slots: T[] = [];
     leaves(built).forEach((kind, j) => {
       slots[INDEX_KINDS.indexOf(kind)] = realLeaves[j];
     });

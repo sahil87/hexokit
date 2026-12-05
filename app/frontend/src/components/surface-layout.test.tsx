@@ -139,6 +139,8 @@ type LayoutOverrides = {
   layout?: Layout;
   server?: string;
   windowId?: string;
+  onSwitchEligibility?: Parameters<typeof SurfaceLayout>[0]["onSwitchEligibility"];
+  switchSurfaceHidden?: boolean;
   window?: object | null;
   isMobile?: boolean;
   mobileActiveSlot?: number;
@@ -220,6 +222,8 @@ function layoutElement(overrides: LayoutOverrides = {}) {
       layout={overrides.layout ?? layoutOf("tty")}
       server={overrides.server ?? "srv"}
       windowId={overrides.windowId ?? "@1"}
+      onSwitchEligibility={overrides.onSwitchEligibility}
+      switchSurfaceHidden={overrides.switchSurfaceHidden}
       sessionName="sess"
       window={overrides.window === undefined ? FULL_WINDOW : overrides.window}
       isMobile={overrides.isMobile ?? false}
@@ -287,6 +291,58 @@ function layoutElement(overrides: LayoutOverrides = {}) {
 function renderLayout(overrides: LayoutOverrides = {}) {
   return render(layoutElement(overrides));
 }
+
+describe("SurfaceLayout switch eligibility", () => {
+  it("reports only a leading local receipt-source tty and updates on the same route", () => {
+    const report = vi.fn();
+    const { rerender } = renderLayout({ onSwitchEligibility: report });
+    expect(report).toHaveBeenLastCalledWith("srv", "@1", true);
+
+    rerender(layoutElement({ layout: layoutOf("@3/tty"), onSwitchEligibility: report }));
+    expect(report).toHaveBeenLastCalledWith("srv", "@1", false);
+
+    rerender(layoutElement({ layout: layoutOf("h(@3/tty,tty)"), onSwitchEligibility: report }));
+    expect(report).toHaveBeenLastCalledWith("srv", "@1", false);
+
+    rerender(layoutElement({ layout: layoutOf("main-right:tty,code,web"), onSwitchEligibility: report }));
+    expect(report).toHaveBeenLastCalledWith("srv", "@1", true);
+
+    rerender(layoutElement({ popped: ["tty"], revealedPoppedIds: ["tty"], onSwitchEligibility: report }));
+    expect(report).toHaveBeenLastCalledWith("srv", "@1", false);
+  });
+
+  it("reports the selected mobile tile and the owning route's visibility", () => {
+    const report = vi.fn();
+    const props = { layout: layoutOf("h(tty,web)"), isMobile: true, onSwitchEligibility: report };
+    const { rerender } = renderLayout({ ...props, mobileActiveSlot: 1 });
+    expect(report).toHaveBeenLastCalledWith("srv", "@1", false);
+
+    rerender(layoutElement({ ...props, mobileActiveSlot: 0 }));
+    expect(report).toHaveBeenLastCalledWith("srv", "@1", true);
+
+    rerender(layoutElement({ ...props, mobileActiveSlot: 0, switchSurfaceHidden: true }));
+    expect(report).toHaveBeenLastCalledWith("srv", "@1", false);
+  });
+
+  it("withdraws the latest report when the renderer unmounts at the same route", () => {
+    const withdrawTerminal = vi.fn();
+    const withdrawWeb = vi.fn();
+    const report = vi.fn()
+      .mockReturnValueOnce(withdrawTerminal)
+      .mockReturnValueOnce(withdrawWeb);
+    const { rerender, unmount } = renderLayout({ onSwitchEligibility: report });
+
+    rerender(layoutElement({ layout: layoutOf("web"), onSwitchEligibility: report }));
+    expect(report).toHaveBeenLastCalledWith("srv", "@1", false);
+    expect(withdrawTerminal).not.toHaveBeenCalled();
+    expect(withdrawWeb).not.toHaveBeenCalled();
+
+    unmount();
+    expect(withdrawWeb).toHaveBeenCalledTimes(1);
+    expect(withdrawTerminal).not.toHaveBeenCalled();
+  });
+});
+
 
 /** Measure the layout container at w×h: the mount-time measure reads
  *  getBoundingClientRect ONCE (the stub ResizeObserver never fires), so the

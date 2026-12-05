@@ -8,6 +8,7 @@ export async function interceptSwitchNetwork(page: Page) {
   let current: { client: WebSocketRoute; frames: Frame[]; mode: "flow" | "hold" | "drop" } | undefined;
   let opened = 0;
   let probes = 0;
+  let probeReplies = 0;
 
   await page.routeWebSocket(/\/ws\/terminals(?:\?|$)/, (client) => {
     const server = client.connectToServer();
@@ -22,8 +23,12 @@ export async function interceptSwitchNetwork(page: Page) {
       if (connection.mode === "flow") client.send(frame);
       if (connection.mode === "hold") {
         // A slow redraw can coexist with an answer to the socket probe.
-        if (frame === '{"op":"pong"}') client.send(frame);
-        else connection.frames.push(frame);
+        if (frame === '{"op":"pong"}') {
+          probeReplies++;
+          client.send(frame);
+        } else {
+          connection.frames.push(frame);
+        }
       }
     });
   });
@@ -49,6 +54,7 @@ export async function interceptSwitchNetwork(page: Page) {
     },
     connections: () => opened,
     pings: () => probes,
+    pongs: () => probeReplies,
   };
 }
 
@@ -110,9 +116,10 @@ export function waitingMessage(page: Page, tab: SwitchTab) {
 export async function expectTabPainted(page: Page, tab: SwitchTab, marker = tab.marker) {
   await expect.poll(
     () => page.evaluate(({ id, marker }) => {
-      const buffer = window.__rkTerminals?.[id]?.buffer.active;
-      if (!buffer) return false;
-      for (let i = 0; i < buffer.length; i++) {
+      const terminal = window.__rkTerminals?.[id];
+      if (!terminal) return false;
+      const buffer = terminal.buffer.active;
+      for (let i = buffer.viewportY; i < buffer.viewportY + terminal.rows; i++) {
         if (buffer.getLine(i)?.translateToString(true).includes(marker)) return true;
       }
       return false;

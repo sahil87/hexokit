@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { SearchAddon } from "@xterm/addon-search";
 import { Tip } from "@/components/tip";
 import { controlClass } from "@/components/control";
@@ -35,6 +35,7 @@ import {
   type SurfaceKind,
 } from "@/lib/surface-layout";
 import {
+  firstSlotLeafId,
   isLeaf,
   layoutDividers,
   parseLeafAddress,
@@ -486,6 +487,10 @@ interface SurfaceLayoutProps {
   server: string;
   /** The route window id (`@N`). */
   windowId: string;
+  /** Report whether the leading, displayed tile can supply the route's redraw. */
+  onSwitchEligibility?: (server: string, windowId: string, eligible: boolean) => () => void;
+  /** The entire surface column is hidden by its owning route. */
+  switchSurfaceHidden?: boolean;
   /** True when the current `windowId` was reached by a UI-initiated switch
    *  (a pending click intent targets it). Forwarded to the tty tile as
    *  `clearOnRide`: only a UI-initiated same-session ride arms the deferred
@@ -1048,6 +1053,8 @@ export function SurfaceLayout({
   layout,
   server,
   windowId,
+  onSwitchEligibility,
+  switchSurfaceHidden = false,
   clearOnWindowChange = false,
   sessionName,
   window: win,
@@ -1791,10 +1798,14 @@ export function SurfaceLayout({
   // (promote/swap from any viewer) moves the zoom with its surface. Cleared
   // (state AND key) when the layout can no longer host the zoom: a close
   // collapsed the arity, or the zoomed kind left the tree.
-  const [zoomedLeafId, setZoomedLeafId] = useState<string | null>(() => {
+  const zoomKey = `${server}:${windowId}`;
+  const zoomOwnerRef = useRef(zoomKey);
+  const readZoom = () => {
     const stored = readStoredZoom(server, windowId);
     return stored ? resolveZoomLeaf(layout, stored) : null;
-  });
+  };
+  const [windowZoom, setZoomedLeafId] = useState(readZoom);
+  const zoomedLeafId = zoomOwnerRef.current === zoomKey ? windowZoom : readZoom();
   const zoomedKindRef = useRef<SurfaceKind | null>(
     zoomedLeafId !== null ? leafIdParts(zoomedLeafId).kind : null,
   );
@@ -1819,16 +1830,15 @@ export function SurfaceLayout({
   // kind is absent — write `null` under the NEW window's key, destroying a
   // valid stored zoom. Skip reconciliation until the reset effect has handed
   // the state over to the current window.
-  const zoomOwnerRef = useRef(`${server}:${windowId}`);
   useEffect(() => {
-    if (zoomOwnerRef.current !== `${server}:${windowId}`) return;
-    if (zoomedLeafId === null) return;
+    if (zoomOwnerRef.current !== zoomKey) return;
+    if (windowZoom === null) return;
     if (layoutKinds.length <= 1) {
       flipZoom(null);
       return;
     }
     // The exact leaf survives any restructure — nothing to do.
-    if (layoutLeafIds.includes(zoomedLeafId)) return;
+    if (layoutLeafIds.includes(windowZoom)) return;
     // Its exact leaf left the tree: follow the zoom to the kind's first leaf
     // (the key already holds an id of that kind, so no write), or clear when
     // the kind itself is gone.
@@ -1839,13 +1849,15 @@ export function SurfaceLayout({
       return;
     }
     setZoomedLeafId(layoutLeafIds[i]);
-  }, [zoomedLeafId, layout, flipZoom, server, windowId]);
+  }, [windowZoom, layout, flipZoom, zoomKey]);
   // A popped zoomed leaf renders unzoomed: the reduced tree no longer holds
   // its tile, so the zoom would pin a hidden tile full-center. Clearing goes
   // through flipZoom so the persisted key clears too.
   useEffect(() => {
-    if (zoomedLeafId !== null && poppedSet.has(zoomedLeafId)) flipZoom(null);
-  }, [zoomedLeafId, poppedSet, flipZoom]);
+    if (zoomOwnerRef.current === zoomKey && windowZoom !== null && poppedSet.has(windowZoom)) {
+      flipZoom(null);
+    }
+  }, [windowZoom, poppedSet, flipZoom, zoomKey]);
   const zoomed = zoomedLeafId !== null;
 
   // Zoom flip reporting for the palette seam (T012/R11): the `Layout: Expand`/
@@ -2751,10 +2763,8 @@ export function SurfaceLayout({
     // Zoom: re-derived from the new window's stored key — the same derivation
     // as the useState initializer, WITHOUT writing the key back (it already
     // holds this leaf id; the old window keeps its own zoom).
-    const storedZoom = readStoredZoom(server, windowId);
-    const zoomLeaf = storedZoom ? resolveZoomLeaf(layout, storedZoom) : null;
-    setZoomedLeafId(zoomLeaf);
-    zoomedKindRef.current = zoomLeaf !== null ? leafIdParts(zoomLeaf).kind : null;
+    setZoomedLeafId(zoomedLeafId);
+    zoomedKindRef.current = zoomedLeafId !== null ? leafIdParts(zoomedLeafId).kind : null;
     // Hand the zoom state over to this window — the reconciliation effect
     // above stays inert until this runs.
     zoomOwnerRef.current = key;
@@ -3849,6 +3859,32 @@ export function SurfaceLayout({
     );
   };
 
+  const mobileSlot =
+    mobileActiveSlot !== undefined &&
+    mobileActiveSlot >= 0 &&
+    mobileActiveSlot < layoutLeafIds.length
+      ? mobileActiveSlot
+      : 0;
+  const leadingLeafId = isMobile
+    ? layoutLeafIds[mobileSlot]
+    : (zoomedLeafId ?? firstSlotLeafId(layout));
+  const switchEligible =
+    !switchSurfaceHidden &&
+    firstBareTtyLeafId !== null &&
+    leadingLeafId === firstBareTtyLeafId &&
+    !poppedSet.has(leadingLeafId) &&
+    !revealedPoppedSet.has(leadingLeafId) &&
+    awayHolderFor("tty") === undefined;
+  const withdrawSwitchEligibilityRef = useRef<(() => void) | undefined>(undefined);
+  // Withdraw when this route's renderer leaves. Eligibility changes instead
+  // replace the report so an unsettled switch can follow the updated layout.
+  useLayoutEffect(() => () => {
+    withdrawSwitchEligibilityRef.current?.();
+  }, [onSwitchEligibility, server, windowId]);
+  useLayoutEffect(() => {
+    withdrawSwitchEligibilityRef.current = onSwitchEligibility?.(server, windowId, switchEligible);
+  }, [onSwitchEligibility, server, windowId, switchEligible]);
+
   // Mobile (R13): ONE leaf only, full-width, no verb chrome, no dividers.
   // Which leaf is `mobileActiveSlot` (a reading-order index) — the top-bar
   // switch group swaps the shown surface via the per-viewer zoom key,
@@ -3864,12 +3900,6 @@ export function SurfaceLayout({
   // the same rule: the switch demotes the visible code tile to a hidden
   // retained entry with an unchanged key.
   if (isMobile) {
-    const mobileSlot =
-      mobileActiveSlot !== undefined &&
-      mobileActiveSlot >= 0 &&
-      mobileActiveSlot < layoutLeafIds.length
-        ? mobileActiveSlot
-        : 0;
     const allTiles = [
       ...visibleTiles.map((tile, i) => ({
         tile,

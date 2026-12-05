@@ -2,15 +2,19 @@
  * Seeds two tmux groups with distinct terminal markers on the isolated rig.
  * Each page proxies the real terminals socket and can delay redraw frames
  * while the state socket and select POST keep flowing. Tests use reduced
- * motion from the e2e config. The touch case creates a 375 px mobile context.
+ * motion from the e2e config. The foreign-tile case sets a window layout on
+ * the rig and restores it afterwards. The touch case uses a 375 px viewport.
  */
 import { expect, test } from "@playwright/test";
+import { setWindowOption } from "./_tmux";
 import {
   clickSwitchTab, expectTabPainted, expectTabRoute, interceptSwitchNetwork,
   switchFixture, switchMask, waitingMessage,
 } from "./_switch-network";
 
 const fixture = switchFixture("switch-wait-e2e");
+// Covers the 3 s close timer and the initial 1 s reconnect backoff.
+const PROBE_AND_RECONNECT_BUDGET_MS = 4500;
 
 test.beforeAll(() => fixture.seed());
 test.afterAll(() => fixture.clean());
@@ -21,8 +25,10 @@ test.afterAll(() => fixture.clean());
  *
  * Steps:
  * 1. Open the first tab and hold incoming terminal frames.
- * 2. Click the second tab and wait for the network message and probe.
- * 3. Release the frames and verify the second tab paints and the mask clears.
+ * 2. Click the second tab and wait for the network message and probe reply.
+ * 3. Keep frames held past the close and reconnect timers. Verify the mask and
+ *    connection remain in place.
+ * 4. Release frames and verify the second tab paints and the mask clears.
  */
 test("a slow cross-group switch waits for the target redraw", async ({ page }) => {
   test.setTimeout(25_000);
@@ -30,10 +36,16 @@ test("a slow cross-group switch waits for the target redraw", async ({ page }) =
   const { target } = await fixture.open(page);
   network.hold();
   const pings = network.pings();
+  const pongs = network.pongs();
+  const connections = network.connections();
   await clickSwitchTab(page, target);
   await expect(switchMask(page).getByRole("status", { name: "Switching tab" })).toBeVisible();
   await expect(waitingMessage(page, target)).toBeVisible({ timeout: 8_000 });
   await expect.poll(network.pings).toBeGreaterThan(pings);
+  await expect.poll(network.pongs).toBeGreaterThan(pongs);
+  await page.waitForTimeout(PROBE_AND_RECONNECT_BUDGET_MS);
+  await expect(waitingMessage(page, target)).toBeVisible();
+  expect(network.connections()).toBe(connections);
   network.release();
   await expectTabPainted(page, target);
   await expect(switchMask(page)).toHaveCount(0);
@@ -69,6 +81,33 @@ test("browser history holds the mask until redraw in both directions", async ({ 
   network.release();
   await expectTabPainted(page, target);
   await expect(switchMask(page)).toHaveCount(0);
+});
+
+/**
+ * Proves: a tab whose layout contains only a foreign terminal can display
+ * that terminal without waiting for bytes from an absent local tty.
+ *
+ * Steps:
+ * 1. Open the origin, then move its tty to the destination and wait for the
+ *    origin to show the away placeholder.
+ * 2. Click the destination and verify its foreign terminal is displayed.
+ * 3. Keep the route open past the switch window, then verify the terminal's
+ *    marker is visible and the route remains uncovered.
+ */
+test("a foreign-only tty can paint without a switch mask", async ({ page }) => {
+  test.setTimeout(25_000);
+  const { origin, target } = await fixture.open(page);
+  setWindowOption(target.id, "@rk_win_layout", `${origin.id}/tty`);
+  try {
+    await expect(page.getByText(`Terminal is in tab ${target.name}`)).toBeVisible();
+    await clickSwitchTab(page, target);
+    await expect(page.getByTestId("tile-home").filter({ hasText: origin.name })).toBeVisible();
+    await page.waitForTimeout(5500);
+    await expectTabPainted(page, origin);
+    await expect(switchMask(page)).toHaveCount(0);
+  } finally {
+    setWindowOption(target.id, "@rk_win_layout", "tty");
+  }
 });
 
 test.describe("touch", () => {

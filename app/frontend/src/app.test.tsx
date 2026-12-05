@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, cleanup, waitFor, act, within } from "@testing-library/react";
 import { createRoot, type Root } from "react-dom/client";
-import { useEffect, useSyncExternalStore } from "react";
+import { StrictMode, useEffect, useSyncExternalStore } from "react";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -21,7 +21,7 @@ import {
 } from "@/app";
 import { availableViews, hasCode } from "@/lib/window-view";
 import { relayMux } from "@/lib/relay-mux";
-import { notifyFirstWrite } from "@/lib/window-transition";
+import { getMaskState, notifyFirstWrite } from "@/lib/window-transition";
 import type { ServerInfo } from "@/api/client";
 import { operatorRequestToast, QUEUED_OPERATOR_TOAST } from "@/lib/operator-request";
 import {
@@ -76,14 +76,17 @@ vi.mock("@/components/surface-layout", async () => {
   const tree = await vi.importActual<typeof import("@/lib/layout-tree")>(
     "@/lib/layout-tree",
   );
-  const { useRef: useLatestRef } = await vi.importActual<typeof import("react")>("react");
+  const { useRef: useLatestRef, useLayoutEffect } = await vi.importActual<typeof import("react")>("react");
   return {
     SurfaceLayout: (props: {
       server: string;
       windowId: string;
       clearOnWindowChange?: boolean;
       layout?: import("@/lib/layout-tree").LayoutNode;
+      popped?: string[];
       revealedPoppedIds?: string[];
+      switchSurfaceHidden?: boolean;
+      onSwitchEligibility?: Parameters<typeof import("@/components/surface-layout").SurfaceLayout>[0]["onSwitchEligibility"];
       layoutRectsRef?: { current: (() => Map<string, import("@/lib/layout-tree").Rect>) | null };
       onFocusedKindChange?: (kind: import("@/lib/layout-tree").SurfaceKind) => void;
       onFocusedLeafChange?: (leafId: string) => void;
@@ -92,6 +95,17 @@ vi.mock("@/components/surface-layout", async () => {
       surfaceLayoutSpy.clearOnWindowChange(props.windowId, props.clearOnWindowChange);
       const { layout, layoutRectsRef, onFocusedKindChange, onFocusedLeafChange, windowId } =
         props;
+      const { server, onSwitchEligibility, switchSurfaceHidden } = props;
+      const switchEligible = !!layout && !switchSurfaceHidden &&
+        tree.firstSlotLeafId(layout) === "tty" && !props.popped?.includes("tty") &&
+        !props.revealedPoppedIds?.includes("tty");
+      const withdrawSwitchEligibilityRef = useLatestRef<(() => void) | undefined>(undefined);
+      useLayoutEffect(() => () => {
+        withdrawSwitchEligibilityRef.current?.();
+      }, [onSwitchEligibility, server, windowId]);
+      useLayoutEffect(() => {
+        withdrawSwitchEligibilityRef.current = onSwitchEligibility?.(server, windowId, switchEligible);
+      }, [onSwitchEligibility, server, windowId, switchEligible]);
       // The child's per-window seams, simulated: refill the rects getter and
       // re-report the focused leaf (the LAST leaf, the stand-in for user
       // interaction) once per window — the real component's
@@ -173,10 +187,7 @@ vi.mock("@/api/client", async (importOriginal) => {
     getSessions: () => Promise.resolve([]),
     getDirectories: () => Promise.resolve([]),
     selectWindow: (...args: unknown[]) => apiSpies.selectWindow(...args),
-    setWindowOptions: (...args: unknown[]) => {
-      apiSpies.setWindowOptions(...args);
-      return ok();
-    },
+    setWindowOptions: (...args: unknown[]) => apiSpies.setWindowOptions(...args) ?? ok(),
     postSettings: ok,
   };
 });
@@ -1594,7 +1605,11 @@ describe("terminal route grid key — SurfaceLayout keyed by server", () => {
     };
   };
   const readSessions = () => sessionsSnapshot;
-  function publishActiveWindow(activeId: string, waitingId?: string) {
+  function publishActiveWindow(
+    activeId: string,
+    waitingId?: string,
+    layouts: Readonly<Record<string, string>> = {},
+  ) {
     sessionsSnapshot = new Map(
       [...terminalRouteSessions].map(([server, sessions]) => [
         server,
@@ -1604,6 +1619,7 @@ describe("terminal route grid key — SurfaceLayout keyed by server", () => {
             windows: sess.windows.map((w) =>
               makeWindow({
                 ...w,
+                layout: server === "srv" ? layouts[w.windowId] ?? w.layout : w.layout,
                 isActiveWindow: server === "srv" ? w.windowId === activeId : w.isActiveWindow,
                 agentState: server === "srv" && w.windowId === waitingId ? "waiting" : w.agentState,
               }),
@@ -2176,6 +2192,64 @@ describe("terminal route grid key — SurfaceLayout keyed by server", () => {
       }
     });
 
+    it("keeps the newer tty gate when an older web transition callback runs first", async () => {
+      const router = await renderAt("/srv/0");
+      const layouts = { "@1": "web" };
+      await act(async () => publishActiveWindow("@0", undefined, layouts));
+      armTimers();
+
+      const originals = Object.getOwnPropertyDescriptor(document, "startViewTransition");
+      const callbacks: Array<() => Promise<void>> = [];
+      const skipTransition = vi.fn();
+      Object.defineProperty(document, "startViewTransition", {
+        configurable: true,
+        value: (update: () => Promise<void>) => {
+          callbacks.push(update);
+          return { ready: Promise.resolve(), finished: Promise.resolve(), skipTransition };
+        },
+      });
+      try {
+        await firePaletteAction("window-switch-alpha-@1");
+        await firePaletteAction("window-switch-alpha-@2");
+        expect(callbacks).toHaveLength(2);
+
+        await act(async () => { await callbacks[0](); });
+        expect(pathOf(router)).toBe("/srv/0");
+        expect(apiSpies.selectWindow).not.toHaveBeenCalled();
+        await act(async () => { void callbacks[1](); });
+        expect(pathOf(router)).toBe("/srv/2");
+        expect(apiSpies.selectWindow).toHaveBeenCalledExactlyOnceWith("srv", "@2");
+        await act(async () => publishActiveWindow("@2", undefined, layouts));
+
+        await advanceSwitch(300);
+        expect(screen.getByRole("status", { name: "Switching tab" })).toBeInTheDocument();
+        await advanceSwitch(4700);
+        expect(waitingCopy()).toBeInTheDocument();
+
+        act(() => notifyFirstWrite());
+        expect(waitingCopy()).toBeNull();
+      } finally {
+        if (originals) Object.defineProperty(document, "startViewTransition", originals);
+        else Reflect.deleteProperty(document, "startViewTransition");
+      }
+    });
+
+    it("switches to a foreign-only terminal layout without covering it", async () => {
+      const router = await renderAt("/srv/0");
+      const layouts = { "@1": "@0/tty" };
+      await act(async () => publishActiveWindow("@0", undefined, layouts));
+      armTimers();
+      await firePaletteAction("window-switch-alpha-@1");
+      await act(async () => publishActiveWindow("@1", undefined, layouts));
+
+      await advanceSwitch(300);
+      expect(pathOf(router)).toBe("/srv/1");
+      expect(screen.getByTestId("mock-surface-layout")).toHaveAttribute("data-leaves", "@0/tty");
+      expect(screen.queryByRole("status", { name: "Switching tab" })).toBeNull();
+      await advanceSwitch(5000);
+      expect(waitingCopy()).toBeNull();
+    });
+
     it("counts a pre-confirmation receipt even if the POST stays pending", async () => {
       await renderAt("/srv/0");
       apiSpies.selectWindow.mockImplementation(() => new Promise(() => {}));
@@ -2237,6 +2311,25 @@ describe("terminal route grid key — SurfaceLayout keyed by server", () => {
       expect(waitingCopy()).toBeNull();
     });
 
+    it("keeps a workspace-origin switch waiting when React replays the first mount", async () => {
+      const router = createRouter({
+        routeTree: testRouteTree,
+        history: createMemoryHistory({ initialEntries: ["/srv"] }),
+      });
+      render(<StrictMode><RouterProvider router={router} /></StrictMode>);
+      await waitFor(() => expect(routePaletteRef.current?.getAllActions().some(
+        (action) => action.id === "window-switch-alpha-@1",
+      )).toBe(true));
+      armTimers();
+      await firePaletteAction("window-switch-alpha-@1");
+      await act(async () => publishActiveWindow("@1"));
+      await advanceSwitch(300);
+      expect(screen.getByRole("status", { name: "Switching tab" })).toBeInTheDocument();
+      await advanceSwitch(4700);
+      expect(waitingCopy()).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Back to workspace overview" })).toBeInTheDocument();
+    });
+
     it("arms the grace mask for browser history on a live terminal", async () => {
       const router = await renderAt("/srv/0");
       await firePaletteAction("window-switch-alpha-@1");
@@ -2255,6 +2348,163 @@ describe("terminal route grid key — SurfaceLayout keyed by server", () => {
       expect(waitingCopy()).toBeInTheDocument();
     });
 
+    it.each([
+      { poppedWindow: "@1", waits: true },
+      { poppedWindow: "@0", waits: false },
+    ])("decides the history mask from the destination when $poppedWindow has popped its tty", async ({
+      poppedWindow,
+      waits,
+    }) => {
+      const layouts = { "@1": "h(tty,@2/tty)" };
+      const poppedKey = `rk-layout-popped:srv:${poppedWindow}`;
+      localStorage.setItem(poppedKey, JSON.stringify(["tty"]));
+      try {
+        publishActiveWindow("@1", undefined, layouts);
+        const router = createRouter({
+          routeTree: testRouteTree,
+          history: createMemoryHistory({ initialEntries: ["/srv/0", "/srv/1"] }),
+        });
+        render(<RouterProvider router={router} />);
+        await waitFor(() => expect(screen.getByTestId("mock-surface-layout").dataset.leaves)
+          .toBe(poppedWindow === "@1" ? "@2/tty" : "tty,@2/tty"));
+
+        armTimers();
+        await act(async () => router.history.back());
+        await advanceSwitch(300);
+        expect(pathOf(router)).toBe("/srv/0");
+        expect(apiSpies.selectWindow).toHaveBeenCalledExactlyOnceWith("srv", "@0");
+        const spinner = screen.queryByRole("status", { name: "Switching tab" });
+        expect(spinner !== null).toBe(waits);
+
+        await act(async () => publishActiveWindow("@0", undefined, layouts));
+        await advanceSwitch(4700);
+        expect(waitingCopy() !== null).toBe(waits);
+      } finally {
+        localStorage.removeItem(poppedKey);
+      }
+    });
+
+    it("uses the incoming popout state when a cross-group switch confirms on its first commit", async () => {
+      const poppedKey = "rk-layout-popped:srv:@0";
+      localStorage.setItem(poppedKey, JSON.stringify(["tty"]));
+      try {
+        sessionsSnapshot = new Map(terminalRouteSessions).set("srv", [
+          makeSession({
+            name: "alpha",
+            windows: [
+              makeWindow({ windowId: "@0", layout: "h(tty,@2/tty)", isActiveWindow: true }),
+              makeWindow({ windowId: "@2" }),
+            ],
+          }),
+          makeSession({
+            name: "beta",
+            windows: [makeWindow({ windowId: "@1", isActiveWindow: true })],
+          }),
+        ]);
+        const router = await renderAt("/srv/0");
+        expect(screen.getByTestId("mock-surface-layout").dataset.leaves).toBe("@2/tty");
+        armTimers();
+        await firePaletteAction("window-switch-beta-@1");
+        await advanceSwitch(5000);
+        expect(pathOf(router)).toBe("/srv/1");
+        expect(waitingCopy()).toBeInTheDocument();
+      } finally {
+        localStorage.removeItem(poppedKey);
+      }
+    });
+
+    it.each([
+      { saved: "web", pending: "tty", waits: true },
+      { saved: "tty", pending: "web", waits: false },
+    ])("follows the rendered $pending edit on Back while the saved layout is $saved", async ({
+      saved,
+      pending,
+      waits,
+    }) => {
+      publishActiveWindow("@0", undefined, { "@0": saved });
+      const router = await renderAt("/srv/0");
+      let acknowledgeLayout!: () => void;
+      apiSpies.setWindowOptions.mockReturnValueOnce(new Promise<void>((resolve) => {
+        acknowledgeLayout = resolve;
+      }));
+
+      await firePaletteAction(`view-${pending}`);
+      expect(screen.getByTestId("mock-surface-layout").dataset.leaves).toBe(pending);
+      expect(apiSpies.setWindowOptions).toHaveBeenLastCalledWith("srv", "@0", { "@rk_win_layout": pending });
+      await firePaletteAction("window-switch-alpha-@1");
+      await act(async () => publishActiveWindow("@1", undefined, { "@0": saved }));
+      act(() => notifyFirstWrite());
+
+      armTimers();
+      await act(async () => router.history.back());
+      await advanceSwitch(300);
+      expect(pathOf(router)).toBe("/srv/0");
+      expect(screen.getByTestId("mock-surface-layout").dataset.leaves).toBe(pending);
+      expect(screen.queryByRole("status", { name: "Switching tab" }) !== null).toBe(waits);
+      await act(async () => {
+        acknowledgeLayout();
+        publishActiveWindow("@0", undefined, { "@0": pending });
+      });
+      await advanceSwitch(4700);
+      expect(waitingCopy() !== null).toBe(waits);
+    });
+
+    it("drops the waiting mask when a layout edit removes its terminal source", async () => {
+      const router = await renderAt("/srv/0");
+      armTimers();
+      await firePaletteAction("window-switch-alpha-@1");
+      await act(async () => publishActiveWindow("@1"));
+      await advanceSwitch(5000);
+      expect(waitingCopy()).toBeInTheDocument();
+
+      await firePaletteAction("view-web");
+      expect(screen.getByTestId("mock-surface-layout").dataset.leaves).toBe("web");
+      expect(waitingCopy()).toBeNull();
+      expect(pathOf(router)).toBe("/srv/1");
+
+      await firePaletteAction("view-tty");
+      await advanceSwitch(5000);
+      expect(waitingCopy()).toBeNull();
+      expect(screen.queryByRole("status", { name: "Switching tab" })).toBeNull();
+    });
+
+    it("stops switch feedback and probes when the workspace disappears at the same URL", async () => {
+      const probe = vi.spyOn(relayMux, "probeLiveness").mockImplementation(() => {});
+      try {
+        const router = await renderAt("/srv/0");
+        armTimers();
+        await firePaletteAction("window-switch-alpha-@1");
+        await act(async () => publishActiveWindow("@1"));
+        await advanceSwitch(5000);
+        expect(waitingCopy()).toBeInTheDocument();
+        expect(probe).toHaveBeenCalledExactlyOnceWith();
+
+        await act(async () => {
+          sessionCtxOverride = { servers: [{ name: "other", sessionCount: 1 }] };
+          publishActiveWindow("@1");
+        });
+        expect(pathOf(router)).toBe("/srv/1");
+        expect(screen.getByRole("heading", { name: "Workspace not found" })).toBeInTheDocument();
+        expect(screen.queryByTestId("mock-surface-layout")).toBeNull();
+        expect(getMaskState()).toBe("idle");
+        await advanceSwitch(5000);
+        expect(probe).toHaveBeenCalledTimes(1);
+
+        await act(async () => {
+          sessionCtxOverride = {};
+          publishActiveWindow("@1");
+        });
+        expect(pathOf(router)).toBe("/srv/1");
+        expect(screen.getByTestId("mock-surface-layout")).toBeInTheDocument();
+        expect(getMaskState()).toBe("idle");
+        expect(waitingCopy()).toBeNull();
+        await advanceSwitch(5000);
+        expect(probe).toHaveBeenCalledTimes(1);
+      } finally {
+        probe.mockRestore();
+      }
+    });
+
     it("arms the grace mask for a same-server waiting badge jump", async () => {
       const router = await renderAt("/srv/0");
       await act(async () => publishActiveWindow("@0", "@1"));
@@ -2263,6 +2513,53 @@ describe("terminal route grid key — SurfaceLayout keyed by server", () => {
       await advanceSwitch(300);
       expect(pathOf(router)).toBe("/srv/1");
       expect(screen.getByRole("status", { name: "Switching tab" })).toBeInTheDocument();
+    });
+
+    it("leaves a sole waiting agent's already-active tab alone when its badge is clicked", async () => {
+      const router = await renderAt("/srv/0");
+      await act(async () => publishActiveWindow("@0", "@0"));
+      const historyLength = router.history.length;
+      armTimers();
+
+      fireEvent.click(screen.getByRole("button", { name: "1 tab(s) in alpha waiting for input — go to next waiting" }));
+      await advanceSwitch(5500);
+
+      expect(pathOf(router)).toBe("/srv/0");
+      expect(router.history.length).toBe(historyLength);
+      expect(apiSpies.selectWindow).not.toHaveBeenCalled();
+      expect(screen.queryByRole("status", { name: "Switching tab" })).toBeNull();
+      expect(waitingCopy()).toBeNull();
+    });
+
+    it("returns from desktop Tasks to the active operator terminal on a waiting badge click", async () => {
+      sessionsSnapshot = new Map(terminalRouteSessions).set("srv", [
+        makeSession({
+          name: "alpha",
+          windows: [makeWindow({
+            windowId: "@0",
+            role: "operator",
+            agentState: "waiting",
+            isActiveWindow: true,
+          })],
+        }),
+      ]);
+      const router = await renderAt("/srv/0?tab=tasks");
+      const historyLength = router.history.length;
+      expect(screen.getByRole("tab", { name: "Tasks", selected: true })).toBeInTheDocument();
+      expect(screen.getByTestId("mock-surface-layout").parentElement).toHaveClass("hidden");
+
+      armTimers();
+      fireEvent.click(screen.getByRole("button", { name: "1 tab(s) in alpha waiting for input — go to next waiting" }));
+      await advanceSwitch(5500);
+
+      expect(pathOf(router)).toBe("/srv/0");
+      expect(router.state.location.search).toEqual({});
+      expect(router.history.length).toBe(historyLength);
+      expect(screen.getByRole("tab", { name: "Terminal", selected: true })).toBeInTheDocument();
+      expect(screen.getByTestId("mock-surface-layout").parentElement).not.toHaveClass("hidden");
+      expect(apiSpies.selectWindow).not.toHaveBeenCalled();
+      expect(screen.queryByRole("status", { name: "Switching tab" })).toBeNull();
+      expect(waitingCopy()).toBeNull();
     });
 
     it("keeps a cold deep link unmasked even when alignment stalls", async () => {
