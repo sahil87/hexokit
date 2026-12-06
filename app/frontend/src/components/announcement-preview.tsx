@@ -37,7 +37,7 @@ export function AnnouncementPreview({ item, placement, onRead, onDismiss }: Prop
       <aside
         aria-label="Announcement"
         data-announcement-preview="ticker"
-        className={`flex min-w-0 shrink-0 items-center gap-2 border-b border-border bg-bg-secondary px-2 text-xs ${notice ? "border-l-2 border-l-accent-yellow" : ""}`}
+        className={`flex min-w-0 shrink-0 items-center gap-2 border-b border-border bg-bg-card px-2 text-xs ${notice ? "border-l-2 border-l-accent-yellow" : ""}`}
       >
         <AnnouncementVersionChip item={item} />
         <span className="min-w-0 flex-1 truncate font-medium" title={title}>{title}</span>
@@ -50,7 +50,7 @@ export function AnnouncementPreview({ item, placement, onRead, onDismiss }: Prop
     <aside
       aria-label="Announcement"
       data-announcement-preview="card"
-      className={`rk-announcement-card absolute right-3 z-10 w-72 max-w-[calc(100%-24px)] rounded-lg border border-border bg-bg-secondary p-2.5 shadow-xl ${notice ? "border-t-2 border-t-accent-yellow" : ""}`}
+      className={`rk-announcement-card absolute right-3 z-10 w-72 max-w-[calc(100%-24px)] rounded-lg border border-border bg-bg-card p-2.5 shadow-xl ${notice ? "border-t-2 border-t-accent-yellow" : ""}`}
     >
       <header className="mb-2 flex items-center gap-2 text-xs text-text-secondary">
         <span>What's new</span>

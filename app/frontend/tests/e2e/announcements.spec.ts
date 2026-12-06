@@ -133,11 +133,13 @@ test("skipped minors fall back to the newest unread post once", async ({ page })
 });
 
 /**
- * Proves: the phone ticker fits the viewport and its dismiss control clears
- * the announcement. The overflow menu can still open the reader on demand.
+ * Proves: the phone ticker fits the viewport, has a solid background, and its
+ * dismiss control clears the announcement. The overflow menu can still open
+ * the reader on demand.
  *
  * Steps:
- * 1. Open the Host page at 375 px and check the ticker and page width.
+ * 1. Open the Host page at 375 px and check the ticker, page width and
+ *    background.
  * 2. Dismiss the ticker using its control and verify the read mark.
  * 3. Open What's new from the overflow menu and verify a fresh list request.
  */
@@ -149,6 +151,7 @@ test("mobile ticker fits and Help reopens the reader on demand", async ({ page }
   await expect(preview).toHaveAttribute("data-announcement-preview", "ticker");
   await expect(preview).toContainText(newestTitle);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  expect(await preview.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
 
   await preview.getByRole("button", { name: "Dismiss announcement" }).click();
   await expect(preview).toBeHidden();
@@ -378,15 +381,16 @@ test.describe("desktop card and the compose strip", () => {
   test.afterAll(() => killSession(session));
 
   /**
-   * Proves: on the terminal route the desktop card sits above the docked
-   * compose strip instead of covering its input and Send button, and keeps
-   * clear as the strip grows with a multi-line draft.
+   * Proves: on the terminal route the desktop card has a solid background and
+   * sits above the docked compose strip instead of covering its input and Send
+   * button, and keeps clear as the strip grows with a multi-line draft.
    *
    * Steps:
    * 1. Seed the strip on, pass the live state socket through with a 3.27 slot,
    *    and open the session's window.
    * 2. Wait for the terminal, the strip's textarea and the card.
-   * 3. Check the card's bottom edge is at least 11 px above the strip's top.
+   * 3. Check the card's background is not transparent and its bottom edge is
+   *    at least 11 px above the strip's top.
    * 4. Type three Shift+Enter lines so the strip grows, and check again.
    */
   test("desktop card clears the docked compose strip as it grows", async ({ page }) => {
@@ -401,6 +405,7 @@ test.describe("desktop card and the compose strip", () => {
     const preview = page.getByRole("complementary", { name: "Announcement" });
     await expect(preview).toHaveAttribute("data-announcement-preview", "card");
     await expect(preview).toContainText(newestTitle);
+    expect(await preview.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
 
     const gap = () => page.evaluate(() => {
       const card = document.querySelector("[data-announcement-preview=card]")!.getBoundingClientRect();
