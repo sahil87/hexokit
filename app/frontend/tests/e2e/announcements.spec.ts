@@ -5,13 +5,18 @@
  * into the slot, including the welcome flag: armed by the first mark when a
  * case opts into a fresh install, and cleared when the welcome post is read.
  * The mobile case sets a 375 × 812 viewport. Each test gets a new browser
- * context and no host-global settings are changed.
+ * context and no host-global settings are changed. The compose-strip case is
+ * the exception to the Host page and the full socket mock: it needs a live
+ * terminal, so `beforeAll` creates a tmux session on the rig server, the real
+ * state socket passes through with only its announcements slot replaced, and
+ * `afterAll` kills the session.
  */
 import { expect, test } from "@playwright/test";
 import {
-  laterTitle, mockAnnouncements, newestTitle, notice, olderTitle, telemetryNotice, WELCOME_POST_ID, welcomeTitle,
+  laterTitle, liveStateSocketWithSlot, mockAnnouncements, newestTitle, notice, olderTitle, telemetryNotice, WELCOME_POST_ID, welcomeTitle,
 } from "./_announcements";
-import { openPalette } from "./_ready";
+import { openPalette, resolveWindow, seedComposeStrip } from "./_ready";
+import { TMUX_SERVER, createSession, killSession } from "./_tmux";
 
 /**
  * Proves: the desktop card opens the matching post, and history can be
@@ -365,4 +370,53 @@ test("desktop card clears a growing toast stack", async ({ page }) => {
   await page.clock.fastForward(4_100);
   await expect(stack).toBeHidden();
   await expect.poll(cardBottom).toBeCloseTo(restingBottom);
+});
+
+test.describe("desktop card and the compose strip", () => {
+  const session = `e2e-announce-compose-${Date.now()}`;
+  test.beforeAll(() => createSession(session));
+  test.afterAll(() => killSession(session));
+
+  /**
+   * Proves: on the terminal route the desktop card sits above the docked
+   * compose strip instead of covering its input and Send button, and keeps
+   * clear as the strip grows with a multi-line draft.
+   *
+   * Steps:
+   * 1. Seed the strip on, pass the live state socket through with a 3.27 slot,
+   *    and open the session's window.
+   * 2. Wait for the terminal, the strip's textarea and the card.
+   * 3. Check the card's bottom edge is at least 11 px above the strip's top.
+   * 4. Type three Shift+Enter lines so the strip grows, and check again.
+   */
+  test("desktop card clears the docked compose strip as it grows", async ({ page }) => {
+    test.setTimeout(60_000);
+    await seedComposeStrip(page, true);
+    await mockAnnouncements(page, { injectSlot: liveStateSocketWithSlot(page) });
+    const { windowId } = await resolveWindow(page, TMUX_SERVER, session);
+    await page.goto(`/${TMUX_SERVER}/${encodeURIComponent(windowId)}`, { waitUntil: "domcontentloaded" });
+    await expect(page.locator(".xterm-screen")).toBeVisible({ timeout: 15_000 });
+    const input = page.getByTestId("compose-strip-input");
+    await expect(input).toBeVisible();
+    const preview = page.getByRole("complementary", { name: "Announcement" });
+    await expect(preview).toHaveAttribute("data-announcement-preview", "card");
+    await expect(preview).toContainText(newestTitle);
+
+    const gap = () => page.evaluate(() => {
+      const card = document.querySelector("[data-announcement-preview=card]")!.getBoundingClientRect();
+      const strip = document.querySelector("[data-compose-strip]")!.getBoundingClientRect();
+      return strip.top - card.bottom;
+    });
+    await expect.poll(gap).toBeGreaterThanOrEqual(11);
+
+    const stripTop = () => page.getByTestId("compose-strip").evaluate((el) => el.getBoundingClientRect().top);
+    const restingTop = await stripTop();
+    await input.click();
+    for (const line of ["one", "two", "three"]) {
+      await input.pressSequentially(line);
+      await input.press("Shift+Enter");
+    }
+    await expect.poll(stripTop).toBeLessThan(restingTop);
+    await expect.poll(gap).toBeGreaterThanOrEqual(11);
+  });
 });

@@ -51,7 +51,7 @@ the [state event](/run-kit/api-and-sockets.md#open-url-event).
 
 Version announcements use a host-scoped record of shown, dismissed, and read items. Use the compiled notice registry for one-time notices so dismissal follows the host across browsers and desktop viewers. Hosted What's new posts use the same reader and host marks.
 
-The small form is a desktop corner card that clears the status bar and toast stack. On mobile and in desktop layouts with an active native web guest, a ticker sits below the top bar. Read opens the shared wide dialog, which also opens from the top bar's App menu and the palette. [Announcement selection and reader](/run-kit/announcements.md#preview-and-reader)
+The small form is a desktop corner card that clears the status bar, the toast stack and a compose strip docked at the bottom. On mobile and in desktop layouts with an active native web guest, a ticker sits below the top bar. Read opens the shared wide dialog, which also opens from the top bar's App menu and the palette. [Announcement selection and reader](/run-kit/announcements.md#preview-and-reader)
 
 ## Update Notification
 

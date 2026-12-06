@@ -30,8 +30,11 @@
   --rk-status-bar-height: 24px;
 }
 
+/* The corner card clears whichever is tallest of the status bar, the toast
+   stack and a compose strip docked at the stage bottom (each publishes its own
+   clearance; the strip's comes from lib/compose-strip-clearance.ts). */
 .rk-app-stage > .rk-announcement-card {
-  bottom: calc(max(var(--rk-announcement-status-clearance, 0px), var(--rk-toast-stack-clearance, 0px)) + 12px);
+  bottom: calc(max(var(--rk-announcement-status-clearance, 0px), var(--rk-toast-stack-clearance, 0px), var(--rk-compose-strip-clearance, 0px)) + 12px);
 }
 
 .rk-app-stage:has(.rk-status-bar) > .rk-announcement-card {
