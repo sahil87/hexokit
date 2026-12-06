@@ -66,7 +66,8 @@ describe("announcements", () => {
     expect(pickedID({ ...quiet, welcome: false }, withWelcome)).toBe("3.10");
     expect(pickedID({ ...quiet, welcome: true }, feed("3.10"))).toBe("3.10");
     expect(pickAnnouncement({ ...quiet, welcome: true, whats_new: false }, withWelcome)).toBeNull();
-    expect(pickedID({ ...quiet, welcome: true, minor: "" }, withWelcome)).toBe(WELCOME_POST_ID);
+    expect(pickAnnouncement({ ...quiet, welcome: true, minor: "" }, withWelcome)).toBeNull();
+    expect(pickedID({ ...quiet, welcome: true, minor: "3.37" }, withWelcome)).toBe(WELCOME_POST_ID);
     expect(pickedID({ ...quiet, minor: "" }, withWelcome)).toBeNull();
   });
 

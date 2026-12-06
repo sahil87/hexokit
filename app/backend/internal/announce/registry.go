@@ -63,7 +63,7 @@ func ValidNoticeID(id string) bool {
 }
 
 // WelcomePostID is the one reserved non-release post ID: the fresh-install
-// welcome post. It has no minor, so it never goes through ParsePostID.
+// welcome post. It has no minor, so ParsePostID rejects it.
 const WelcomePostID = "welcome"
 
 // ParsePostID validates a release post ID and returns its minor, excluding

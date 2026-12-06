@@ -1,8 +1,10 @@
 package announce
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -82,6 +84,21 @@ func TestPostSitePreview(t *testing.T) {
 	}
 	feed := siteFile(t, output, "index.json")
 	archive := siteFile(t, output, "index.html")
+	var parsed postFeed
+	if err := json.Unmarshal([]byte(feed), &parsed); err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, post := range parsed.Posts {
+		ids = append(ids, post.ID)
+	}
+	wantIDs := []string{"10.1", "3.100", "3.26", "3.26-b", "3.9", "0.0-template1", "0.0-template2", WelcomePostID}
+	if !slices.Equal(ids, wantIDs) {
+		t.Errorf("preview feed order = %v, want %v", ids, wantIDs)
+	}
+	if welcome := strings.Index(archive, `<small>Welcome</small>`); welcome < 0 || strings.LastIndex(archive, "<small>") != welcome {
+		t.Errorf("preview archive must list the welcome post last: %s", archive)
+	}
 	if strings.Contains(feed, "Private template support") || strings.Contains(archive, "Private template support") {
 		t.Error("preview listed a reserved template directory")
 	}

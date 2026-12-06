@@ -3,6 +3,7 @@ package announce
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -232,9 +233,11 @@ func TestWhatsNewSourceTree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, post := range tree.posts {
-		if post.id == WelcomePostID && post.meta.status != PostPublished {
-			t.Errorf("the welcome post must be published, got %q", post.meta.status)
-		}
+	i := slices.IndexFunc(tree.posts, func(post postSource) bool { return post.id == WelcomePostID })
+	if i < 0 {
+		t.Fatal("docs/whats-new must contain the welcome post")
+	}
+	if status := tree.posts[i].meta.status; status != PostPublished {
+		t.Errorf("the welcome post must be published, got %q", status)
 	}
 }

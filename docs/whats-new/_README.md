@@ -1,6 +1,11 @@
 # Authoring what's-new posts
 
-Each folder here is one hosted post, published to `releases.hexokit.com` and shown in the app's corner card and Help → What's new. Names starting with `_` are reserved: they are neither validated as posts nor published. `_shared/` holds the common stylesheet and script, and `_templates/` holds drafts to start from.
+Each folder here is one hosted post, published to `releases.hexokit.com` and shown in the app's corner card and Help → What's new. Names starting with `_` are reserved and never treated as posts. Two of them have roles of their own:
+
+- `_shared/` holds the common stylesheet and script. Its files are validated and published with every site build.
+- `_templates/` holds drafts to start from. They are validated like posts, must stay `draft`, and appear only in the local preview.
+
+Any other `_`-prefixed entry, such as this file, is ignored: it is neither validated nor published.
 
 ## Folder = post ID
 

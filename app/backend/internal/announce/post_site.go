@@ -21,14 +21,16 @@ type postListing struct {
 	Thumb  bool   `json:"thumb"`
 }
 
-// archiveEntry carries the human-facing label the archive shows in place of
-// the feed ID, which clients key on and must stay unchanged.
-type archiveEntry struct {
-	postListing
-	Label string
-}
-
 const welcomeLabel = "Welcome"
+
+// Label is the human-facing name the archive shows in place of the feed ID,
+// which clients key on and must stay unchanged.
+func (p postListing) Label() string {
+	if p.ID == WelcomePostID {
+		return welcomeLabel
+	}
+	return p.ID
+}
 
 type postFeed struct {
 	Schema      int           `json:"schema"`
@@ -118,19 +120,25 @@ func buildPostSite(tree postTree, source fs.FS, directory string, includeDrafts 
 		return nil
 	}
 
-	slices.SortFunc(tree.posts, comparePosts)
+	// The welcome post is the oldest entry in every build, after preview
+	// templates too.
+	var listed, welcome []postSource
 	for _, post := range tree.posts {
-		if includeDrafts || post.meta.status == PostPublished {
-			if err := copyPost(post); err != nil {
-				return err
-			}
+		switch {
+		case !includeDrafts && post.meta.status != PostPublished:
+		case post.id == WelcomePostID:
+			welcome = append(welcome, post)
+		default:
+			listed = append(listed, post)
 		}
 	}
+	slices.SortFunc(listed, comparePosts)
 	if includeDrafts {
-		for _, post := range tree.templates {
-			if err := copyPost(post); err != nil {
-				return err
-			}
+		listed = append(listed, tree.templates...)
+	}
+	for _, post := range append(listed, welcome...) {
+		if err := copyPost(post); err != nil {
+			return err
 		}
 	}
 
@@ -141,31 +149,12 @@ func buildPostSite(tree postTree, source fs.FS, directory string, includeDrafts 
 	if err != nil {
 		return err
 	}
-	return errors.Join(postArchive.Execute(archive, archiveEntries(feed.Posts)), archive.Close())
+	return errors.Join(postArchive.Execute(archive, feed.Posts), archive.Close())
 }
 
-func archiveEntries(posts []postListing) []archiveEntry {
-	entries := make([]archiveEntry, 0, len(posts))
-	for _, post := range posts {
-		label := post.ID
-		if post.ID == WelcomePostID {
-			label = welcomeLabel
-		}
-		entries = append(entries, archiveEntry{postListing: post, Label: label})
-	}
-	return entries
-}
-
-// comparePosts orders release posts newest first, the bare ID before suffixed
-// IDs within a minor, and the welcome post after every release post.
+// comparePosts orders release posts newest first, with the bare ID before
+// suffixed IDs within a minor.
 func comparePosts(a, b postSource) int {
-	welcomeA, welcomeB := a.id == WelcomePostID, b.id == WelcomePostID
-	if welcomeA != welcomeB {
-		if welcomeA {
-			return 1
-		}
-		return -1
-	}
 	left, _ := releaseParts(a.minor + ".0")
 	right, _ := releaseParts(b.minor + ".0")
 	if version := slices.Compare(right[:], left[:]); version != 0 {

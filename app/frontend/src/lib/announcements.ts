@@ -101,10 +101,10 @@ function newestReadMinor(postsRead: string[]): string | null {
 export function pickAnnouncement(slot: AnnouncementSlot | null, posts: WhatsNewPost[]): AnnouncementItem | null {
   const notice = firstUnreadNotice(slot);
   if (notice) return { type: "notice", notice };
-  if (!slot?.whats_new) return null;
+  // Hosted posts need the feature enabled and a release minor; dev builds get none.
+  if (!slot?.whats_new || !slot.minor) return null;
   const welcome = slot.welcome ? posts.find((item) => item.id === WELCOME_POST_ID) : undefined;
   if (welcome) return { type: "post", post: welcome };
-  if (!slot.minor) return null;
   const running = slot.minor;
   const newestRead = newestReadMinor(slot.posts_read);
   const post = posts.find((item) => {

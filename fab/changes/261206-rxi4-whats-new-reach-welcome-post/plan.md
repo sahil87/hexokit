@@ -142,15 +142,15 @@ The Playwright announcements spec SHALL cover the fresh-install flow (telemetry 
 ### Phase 1: Setup
 
 - [x] T001 [P] Add `WelcomePostID` and a `ValidPostID(id) bool` predicate (release ID or `welcome`) in `app/backend/internal/announce/registry.go`. Keep `ParsePostID` release-only. <!-- R3 -->
-- [x] T002 [P] Create `docs/whats-new/welcome/index.html` with exactly the HTML in intake § 4, and create `docs/whats-new/_README.md` per intake § 5 <!-- R9 -->
+- [x] T002 [P] Create `docs/whats-new/welcome/index.html` with exactly the HTML in intake § 4, and create `docs/whats-new/_README.md` per intake § 5 <!-- R9 --> <!-- rework: README misdescribes _shared/_templates as unpublished and unvalidated (review should-fix) -->
 
 ### Phase 2: Core Implementation
 
 - [x] T003 Store: add `welcome_pending_at` to `state`, arm it on the first-ever mark inside `update`, clear it in `MarkRead(WelcomePostID)`, accept `welcome` in `MarkRead` through `ValidPostID`, and expose the flag (e.g. extend `Snapshot` or add `WelcomePending()`) in `app/backend/internal/announce/store.go`, with tests in `store_test.go` <!-- R7 -->
 - [x] T004 Slot and route: add `Welcome bool json:"welcome"` to `announcementsPayload` in `app/backend/api/announcements.go`, populated from the store, with tests in `api/announcements_test.go` (slot field, `welcome` read → 200, other non-release IDs → 400) <!-- R8 -->
-- [x] T005 Validator and generator: accept the `welcome/` directory in `readPostTree` (`posts.go`), order it after release posts in `comparePosts`, label it `Welcome` in the archive (`post_site.go`), update `posts_test.go`, `post_site_test.go` and the golden (`testdata/posts.golden.json` or equivalent) <!-- R4 -->
+- [x] T005 Validator and generator: accept the `welcome/` directory in `readPostTree` (`posts.go`), order it after release posts in `comparePosts`, label it `Welcome` in the archive (`post_site.go`), update `posts_test.go`, `post_site_test.go` and the golden (`testdata/posts.golden.json` or equivalent) <!-- R4 --> <!-- rework: preview feed puts welcome before the 0.0-template entries; posts_test welcome assertion is conditional (review must-fix and should-fix) -->
 - [x] T006 Frontend IDs and slot: accept `WELCOME_POST_ID` in `isPostID` (`app/frontend/src/lib/whats-new.ts`), add `welcome` to `AnnouncementSlot` and `parseAnnouncementSlot` (default false), with tests in `whats-new.test.ts` and the contract test <!-- R8 -->
-- [x] T007 Frontend selection: rewrite `pickAnnouncement` (notice → welcome → newest unread release post newer than the newest read, ≤ running), make `postMinor`, `announcementVersion` and `announcementHistory` welcome-aware in `app/frontend/src/lib/announcements.ts`, with tests in `announcements.test.ts` covering the intake § 1 table <!-- R1 -->
+- [x] T007 Frontend selection: rewrite `pickAnnouncement` (notice → welcome → newest unread release post newer than the newest read, ≤ running), make `postMinor`, `announcementVersion` and `announcementHistory` welcome-aware in `app/frontend/src/lib/announcements.ts`, with tests in `announcements.test.ts` covering the intake § 1 table <!-- R1 --> <!-- rework: pickAnnouncement returns Welcome when minor is empty, violating A-016 (review must-fix) -->
 
 ### Phase 3: Integration & Edge Cases
 
@@ -166,47 +166,51 @@ The Playwright announcements spec SHALL cover the fresh-install flow (telemetry 
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `pickAnnouncement` returns the newest unread release post newer than the newest read release minor, up to the running minor
-- [ ] A-002 R2: Selection order is notice → welcome → release post
-- [ ] A-003 R3: `welcome` is accepted by `MarkRead`, the read route, the validator, the generator and `isPostID`, each through a single named constant per language
-- [ ] A-004 R4: The feed puts `welcome` after all release posts, and the archive labels it `Welcome`
-- [ ] A-005 R5: History always includes `welcome`, first; the chip reads `Welcome`
-- [ ] A-006 R6: The welcome candidate requires `whats_new`, `slot.welcome`, no undismissed notice, and a `welcome` feed entry
-- [ ] A-007 R7: `welcome_pending_at` is armed on the first-ever mark and cleared in the same write as the welcome read
-- [ ] A-008 R8: The slot carries `welcome`, and the frontend defaults it to false
-- [ ] A-009 R9: `docs/whats-new/welcome/index.html` matches intake § 4 and validates
-- [ ] A-010 R10: `docs/whats-new/_README.md` covers the intake § 5 points
+- [x] A-001 R1: `pickAnnouncement` returns the newest unread release post newer than the newest read release minor, up to the running minor
+- [x] A-002 R2: Selection order is notice → welcome → release post
+- [x] A-003 R3: `welcome` is accepted by `MarkRead`, the read route, the validator, the generator and `isPostID`, each through a single named constant per language
+- [x] A-004 R4: The feed puts `welcome` after all release posts, and the archive labels it `Welcome`
+- [x] A-005 R5: History always includes `welcome`, first; the chip reads `Welcome`
+- [x] A-006 R6: The welcome candidate requires `whats_new`, `slot.welcome`, no undismissed notice, and a `welcome` feed entry
+- [x] A-007 R7: `welcome_pending_at` is armed on the first-ever mark and cleared in the same write as the welcome read
+- [x] A-008 R8: The slot carries `welcome`, and the frontend defaults it to false
+- [x] A-009 R9: `docs/whats-new/welcome/index.html` matches intake § 4 and validates
+- [x] A-010 R10: `docs/whats-new/_README.md` covers the intake § 5 points
 
 ### Behavioral Correctness
 
-- [ ] A-011 R1: A read mark for the running minor (bare or suffixed) still suppresses all automatic release posts, as before
+- [x] A-011 R1: A read mark for the running minor (bare or suffixed) still suppresses all automatic release posts, as before
 
 ### Scenario Coverage
 
-- [ ] A-012 R1: Unit tests cover each row of the intake § 1 table
-- [ ] A-013 R11: Playwright covers the fresh-install flow and the skipped-minor fallback, and passes
+- [x] A-012 R1: Unit tests cover each row of the intake § 1 table
+- [x] A-013 R11: Playwright covers the fresh-install flow and the skipped-minor fallback, and passes
 
 ### Edge Cases & Error Handling
 
-- [ ] A-014 R7: A store with existing marks never arms the flag, and cap eviction of the `welcome` mark does not re-arm it
-- [ ] A-015 R3: Non-release IDs other than `welcome` still return `400` from the read route
-- [ ] A-016 R1: A dev build (empty minor) and a disabled `whats_new` yield no hosted post
+- [x] A-014 R7: A store with existing marks never arms the flag, and cap eviction of the `welcome` mark does not re-arm it
+- [x] A-015 R3: Non-release IDs other than `welcome` still return `400` from the read route
+- [x] A-016 R1: A dev build (empty minor) and a disabled `whats_new` yield no hosted post
 
 ### Code Quality
 
-- [ ] A-017 Pattern consistency: New code follows the naming and structure of the surrounding announce/whats-new code
-- [ ] A-018 No unnecessary duplication: The welcome ID is a single constant per language, and existing helpers (`compareVersions`, `newestPostMarks`, `update`) are reused
-- [ ] A-019 Type narrowing: Frontend parsing uses guards, not `as` casts
-- [ ] A-020 Durable before acknowledged: The pending flag is written in the same atomic write as the triggering mark
-- [ ] A-021 No magic strings: `welcome` appears only through the named constants in code (tests and content excepted)
-- [ ] A-022 Comments state constraints only, with no narration or change IDs
-- [ ] A-023 Tests: Added and changed behavior has unit tests, and the UI flow has a Playwright test with intent comments
+- [x] A-017 Pattern consistency: New code follows the naming and structure of the surrounding announce/whats-new code
+- [x] A-018 No unnecessary duplication: The welcome ID is a single constant per language, and existing helpers (`compareVersions`, `newestPostMarks`, `update`) are reused
+- [x] A-019 Type narrowing: Frontend parsing uses guards, not `as` casts
+- [x] A-020 Durable before acknowledged: The pending flag is written in the same atomic write as the triggering mark
+- [x] A-021 No magic strings: `welcome` appears only through the named constants in code (tests and content excepted)
+- [x] A-022 Comments state constraints only, with no narration or change IDs
+- [x] A-023 Tests: Added and changed behavior has unit tests, and the UI flow has a Playwright test with intent comments
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant.
 
 ## Assumptions
 
