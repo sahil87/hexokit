@@ -425,15 +425,50 @@ func idleStopped(row paneRow, panes map[string]paneRow, held time.Duration, igno
 	if !ignoreFloor && row.AgentEpoch > 0 && held < idleFloor {
 		return false
 	}
+	return !hasActiveSibling(row, panes)
+}
+
+func hasActiveSibling(row paneRow, panes map[string]paneRow) bool {
 	if row.WindowID == "" {
-		return true
+		return false
 	}
 	for id, p := range panes {
 		if id != row.PaneID && p.WindowID == row.WindowID && p.AgentState == tmux.AgentStateActive {
-			return false
+			return true
 		}
 	}
-	return true
+	return false
+}
+
+// PendingIdleRecheck returns the earliest idle-floor crossing the operator
+// has yet to check. An overdue crossing stays pending across daemon restarts
+// until a check reaches it, regardless of when a run's outcome was logged.
+func PendingIdleRecheck(st *State, windows []tmux.WindowInfo) time.Time {
+	lastCheck, _ := time.Parse(time.RFC3339, st.LastCheckAt)
+	panes := make(map[string]paneRow)
+	for _, w := range windows {
+		for _, p := range w.Panes {
+			panes[p.PaneID] = paneRow{
+				PaneID: p.PaneID, WindowID: w.WindowID, PanePID: p.PanePID,
+				AgentState: p.AgentState, AgentEpoch: p.AgentStateEpoch,
+			}
+		}
+	}
+	var earliest time.Time
+	for _, it := range st.Tracked {
+		if !livePaneItem(it) || it.Paused || itemDone(it) {
+			continue
+		}
+		row, ok := panes[scopeString(it.Scope, "pane")]
+		if !ok || row.AgentState != tmux.AgentStateIdle || row.AgentEpoch <= 0 || paneMismatch(it, row) {
+			continue
+		}
+		crossing := time.Unix(row.AgentEpoch, 0).Add(idleFloor)
+		if crossing.After(lastCheck) && (earliest.IsZero() || crossing.Before(earliest)) && !hasActiveSibling(row, panes) {
+			earliest = crossing
+		}
+	}
+	return earliest
 }
 
 // scopeInt reads an integer scope value (JSON decodes numbers as float64,

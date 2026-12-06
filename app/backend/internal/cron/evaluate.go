@@ -53,10 +53,8 @@ func EventFireReason(kind EventKind) FireReason {
 	return FireReason("event:" + string(kind))
 }
 
-// TargetFacts is one entry's resolved fire-time target (T010's gatherer is the
-// producer). Unresolved is "" when the target resolved; otherwise it carries
-// the resolution failure detail and the entry's fires are unresolvable this
-// tick.
+// TargetFacts describes one entry's resolved target or pending operator-loop
+// deadline. Unresolved carries a resolution failure that blocks target delivery.
 type TargetFacts struct {
 	PaneID string
 	// AgentState and StateEpoch are the target pane's reconciled
@@ -65,6 +63,8 @@ type TargetFacts struct {
 	AgentState tmux.AgentState
 	StateEpoch int64
 	Unresolved string
+	// LoopRecheckAt is the pending idle-floor crossing for loop projections.
+	LoopRecheckAt time.Time
 }
 
 // Resolved reports whether the target resolved to a live pane.
@@ -110,6 +110,8 @@ type EvalInput struct {
 	// entry does not fire while its run is going (the runner's own busy gate
 	// stays as the race backstop).
 	RunInFlight bool
+	// LoopRecheckAt caps the loop's next scheduled check when non-zero.
+	LoopRecheckAt time.Time
 	// LogUnreadable reports that the delivery log exists but could not be read,
 	// so Log is empty for want of access, not for want of history. One-shots
 	// are held back while it is set: their receipts live only in the log.
@@ -214,8 +216,8 @@ func Evaluate(in EvalInput) EvalResult {
 			switch {
 			case e.IsLoop():
 				ladder := LoopLadder(e, in.Log)
-				schedDue = ladder.Due(in.Now, e.Schedule.Min.Duration, e.Schedule.Max.Duration)
-				dueAt = ladder.NextFire(e.Schedule.Min.Duration, e.Schedule.Max.Duration)
+				dueAt = loopNextFire(e.Schedule, ladder, in.LoopRecheckAt)
+				schedDue = !in.Now.Before(dueAt)
 				rung = ladder.Rung + 1
 			case !facts.Resolved():
 				// Diagnosed unconditionally: backoff due-ness is unknowable

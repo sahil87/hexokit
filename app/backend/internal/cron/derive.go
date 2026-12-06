@@ -61,7 +61,7 @@ func DeriveEntry(e Entry, log []LogLine, facts TargetFacts, now time.Time) Deriv
 		if e.IsLoop() {
 			ladder := LoopLadder(e, log)
 			d.Rung = ladder.Rung + 1
-			d.NextFire = ladder.NextFire(e.Schedule.Min.Duration, e.Schedule.Max.Duration)
+			d.NextFire = loopNextFire(e.Schedule, ladder, facts.LoopRecheckAt)
 			d.HasNextFire = true
 		} else if facts.Resolved() && facts.StateEpoch > 0 {
 			ladder := JoinAnchor(facts.StateEpoch, ScheduleHistory(log, e.ID),

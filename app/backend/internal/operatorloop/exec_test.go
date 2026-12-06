@@ -66,7 +66,7 @@ func TestExecSuccessRecordsOutcomeAndNoNote(t *testing.T) {
 	r := newRig(t)
 	recPath, logPath := execRig(t, r, "pr-41")
 
-	res, stdout, _, pushed := doExec(t, "sh", "-c", `cat; echo working; echo "outcome: first"; echo "outcome: stub acted"`)
+	res, stdout, _, pushed := doExec(t, "sh", "-c", `cat; echo working; echo "outcome: first"; echo "• outcome: stub acted"`)
 	if res.Failed || res.ExitCode != 0 || res.Outcome != "stub acted" {
 		t.Fatalf("result = %+v", res)
 	}
@@ -204,9 +204,66 @@ func TestOutcomeCaptureAcrossWrites(t *testing.T) {
 		t.Errorf("outcome = %q", got)
 	}
 	d := &outcomeCapture{}
-	d.Write([]byte("  outcome: not at line start\nxoutcome: no\n"))
-	if d.Outcome() != "" {
-		t.Errorf("only a line STARTING with outcome: counts, got %q", d.Outcome())
+	d.Write([]byte("  outcome: indented\nxoutcome: no\n"))
+	if got := d.Outcome(); got != "indented" {
+		t.Errorf("outcome = %q, want indented", got)
+	}
+}
+
+func TestOutcomeCaptureDecoration(t *testing.T) {
+	for _, tc := range []struct {
+		name, stdout, want string
+	}{
+		{"plain", "outcome: stub acted", "stub acted"},
+		{"incident bullet", "• outcome: verified GA/GB/GC merged and RG released; …", "verified GA/GB/GC merged and RG released; …"},
+		{"incident split", "…Ensure nothing after.• out\n\ncome: verified all seven failed items and recorded retry notes; …", "verified all seven failed items and recorded retry notes; …"},
+		{"indented", "  outcome: indented", "indented"},
+		{"dash", "- outcome: dash bullet", "dash bullet"},
+		{"star", "* outcome: star bullet", "star bullet"},
+		{"quote", "> outcome: quoted", "quoted"},
+		{"nested", "  > - * • **outcome:** nested", "nested"},
+		{"bold label", "**outcome:** bold label", "bold label"},
+		{"bold line", "**outcome: bold all**", "bold all"},
+		{"underscore label", "__outcome:__ bold label", "bold label"},
+		{"underscore line", "__outcome: bold all__", "bold all"},
+		{"backticks", "`outcome: in backticks`", "in backticks"},
+		{"split wrapped", "> **out\n \t\r\n  come:** recovered\r\n", "recovered"},
+		{"split interrupted", "• out\nnoise\ncome: ignored", ""},
+		{"plain wins", "• outcome: earlier\noutcome: last", "last"},
+		{"decorated wins", "outcome: earlier\n• outcome: last", "last"},
+		{"split wins", "outcome: earlier\n• out\n\ncome: last", "last"},
+		{"payload bullet", "outcome: printed • outcome: sample", "printed • outcome: sample"},
+		{"midline bullet", "said so.• outcome: acted", "acted"},
+		{"midline prose", "the expected outcome: X", ""},
+		{"midline markers", "prose - outcome: X\nprose * outcome: Y\nprose > outcome: Z", ""},
+		{"prefix word", "xoutcome: no", ""},
+		{"empty", "outcome:", ""},
+		{"empty decorated", "outcome: earlier\n  > **outcome: **", "earlier"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			capture := &outcomeCapture{}
+			for i := 0; i < len(tc.stdout); i++ {
+				if _, err := capture.Write([]byte(tc.stdout[i : i+1])); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := capture.Outcome(); got != tc.want {
+				t.Errorf("outcome = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestOutcomeCaptureSkipsOversizedLine(t *testing.T) {
+	capture := &outcomeCapture{}
+	_, _ = capture.Write([]byte("outcome: earlier\noutcome: "))
+	_, _ = capture.Write([]byte(strings.Repeat("x", 2*maxOutcomeLineBytes)))
+	if len(capture.partial) > maxOutcomeLineBytes {
+		t.Fatalf("buffer retained %d bytes", len(capture.partial))
+	}
+	_, _ = capture.Write([]byte("outcome: still oversized\nout\ncome: last"))
+	if got := capture.Outcome(); got != "last" {
+		t.Errorf("outcome = %q, want last", got)
 	}
 }
 

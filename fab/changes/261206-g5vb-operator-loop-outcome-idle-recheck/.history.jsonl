@@ -1,0 +1,17 @@
+{"action":"enter","driver":"fab-proceed","event":"stage-transition","stage":"intake","ts":"2026-12-06T15:09:15Z"}
+{"args":"Operator loop: tolerant outcome line, idle-floor recheck, failures that don't climb the backoff ladder","cmd":"fab-proceed","event":"command","ts":"2026-12-06T15:09:15Z"}
+{"delta":"+3.1","event":"confidence","score":3.1,"trigger":"calc-score","ts":"2026-12-06T15:11:21Z"}
+{"delta":"+0.0","event":"confidence","score":3.1,"trigger":"calc-score","ts":"2026-12-06T15:11:27Z"}
+{"action":"exit","duration_s":132,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-06T15:11:27Z"}
+{"cmd":"fab-switch","event":"command","ts":"2026-12-06T15:11:59Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-06T15:12:36Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-06T15:13:07Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-sol","run":"4f28bdb5","rung":"pane","stage":"apply","ts":"2026-12-06T15:13:54Z"}
+{"action":"done","event":"task","task":"T001","ts":"2026-12-06T15:21:14Z"}
+{"action":"done","event":"task","task":"T002","ts":"2026-12-06T15:25:49Z"}
+{"action":"done","event":"task","task":"T003","ts":"2026-12-06T15:25:49Z"}
+{"action":"done","event":"task","task":"T004","ts":"2026-12-06T15:25:49Z"}
+{"action":"done","event":"task","task":"T005","ts":"2026-12-06T15:28:37Z"}
+{"action":"end","cli":"codex","duration_s":997,"effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-sol","run":"4f28bdb5","rung":"pane","stage":"apply","state":"done","ts":"2026-12-06T15:30:31Z"}
+{"action":"exit","driver":"fab-fff","duration_s":1055,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-06T15:30:42Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-06T15:30:42Z"}

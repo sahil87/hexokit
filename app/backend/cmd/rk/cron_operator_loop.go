@@ -8,7 +8,7 @@ import (
 )
 
 // wireOperatorLoop fills the cron ticker's operator-loop seams (the
-// `run: operator-loop` entry kind: runner, transcription, seeding).
+// `run: operator-loop` entry kind: runner, transcription, seeding, rechecks).
 // Best-effort like every other daemon wiring: when the rk binary cannot be
 // resolved a run window could never start its wrapper, so the seams stay nil —
 // loop fires then log `no-deliverer` and the daemon serves unchanged — with one
@@ -22,4 +22,5 @@ func wireOperatorLoop(deps *cron.Deps, resolveSelf func() (string, error)) {
 	deps.LoopTranscribe = operatorloop.Transcribe
 	deps.LoopLogged = operatorloop.MarkLogged
 	deps.LoopSeed = operatorloop.StateFileExists
+	deps.LoopIdleRecheck = operatorloop.IdleRecheck
 }
