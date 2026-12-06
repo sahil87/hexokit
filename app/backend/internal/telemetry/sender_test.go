@@ -105,9 +105,14 @@ func newRigAt(t *testing.T, now time.Time) *rig {
 	return r
 }
 
-// sender builds a sender and gives it the step Run takes when the daemon starts.
+// sender builds a sender for a binary the release workflow stamped and gives
+// it the step Run takes when the daemon starts.
 func (r *rig) sender(version string, notice NoticeGate) *Sender {
-	s := New(Config{Version: version, Gate: notice})
+	return r.build(Config{Version: version, Release: true, Gate: notice})
+}
+
+func (r *rig) build(cfg Config) *Sender {
+	s := New(cfg)
 	s.step(context.Background(), r.now)
 	return s
 }
@@ -250,6 +255,29 @@ func TestNothingIsSent(t *testing.T) {
 		r.deliver(r.sender(releaseVersion, shownLongAgo), testNow)
 		r.quiet()
 	})
+}
+
+func TestOnlyABuildWithTheReleaseStampSends(t *testing.T) {
+	const version = "3.28.4"
+	r := newRig(t)
+	local := r.build(Config{Version: version, Gate: shownLongAgo})
+	local.recorder.connect(testNow, chrome)
+	r.deliver(local, testNow)
+	r.deliver(local, testNow.Add(recheckPeriod+tickPeriod))
+	r.quiet()
+	if !local.stopped {
+		t.Fatal("a build without the release stamp keeps trying to send")
+	}
+	if id := shared.ReadMachine().InstallID; id != "" {
+		t.Fatalf("a build without the release stamp created install ID %q", id)
+	}
+
+	official := r.build(Config{Version: version, Release: true, Gate: shownLongAgo})
+	official.recorder.connect(testNow, chrome)
+	r.deliver(official, testNow)
+	if got := r.take(); got.Version != version || !reflect.DeepEqual(got.Clients, []shared.Client{chromeClient}) {
+		t.Fatalf("ping from the stamped build = %+v", got)
+	}
 }
 
 func TestSendingStartsADayAfterTheInAppNotice(t *testing.T) {
@@ -799,7 +827,7 @@ func TestUnreadableSharedFileCannotStallStartOrAConnection(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		s := New(Config{Version: releaseVersion, Gate: shownLongAgo})
+		s := New(Config{Version: releaseVersion, Release: true, Gate: shownLongAgo})
 		s.recorder.connect(testNow, chrome)
 		s.recorder.disconnect(testNow, chrome)
 	}()

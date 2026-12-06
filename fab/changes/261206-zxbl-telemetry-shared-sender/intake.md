@@ -63,7 +63,7 @@ The sender reads the mark through the existing `NoticeGate`. With a mark it call
 
 ### 7. Release workflow
 
-`-X main.telemetryURL=…` leaves `.github/workflows/release.yml`, and `main.telemetryURL` leaves `cmd/rk/root.go`.
+`-X main.telemetryURL=…` leaves `.github/workflows/release.yml`, and `main.telemetryURL` leaves `cmd/rk/root.go`. In its place the workflow stamps `-X main.telemetryRelease=true`, which carries no URL and marks an official release build. `cmd/rk` passes it as `telemetry.Config.Release`; without it the daemon never calls `Send` and `rk telemetry status` reports `development_build`, whatever the version. `scripts/build.sh` is unchanged, so `just build`, `just up` and `just prod` binaries stay silent.
 
 ### 8. Documentation and evidence inputs
 
@@ -92,8 +92,7 @@ The sender reads the mark through the existing `NoticeGate`. With a mark it call
 
 ## Open Questions
 
-- `scripts/build.sh` stamps the latest tag as a plain `x.y.z` version. The v1 sender ignored such builds because they had no stamped URL. The library sends from any `x.y.z` build, so `just build`, `just up` and `just prod` binaries now count as releases. Whether local builds should be stamped differently is a release decision outside this change.
-<!-- assumed: scripts/build.sh keeps stamping a plain x.y.z version — changing it alters update checks for local builds, so it is left for the maintainer -->
+- None. `scripts/build.sh` stamps the latest tag as a plain `x.y.z` version, which the library alone would take for a release. The coordinator decided that a locally built daemon must not send, so the release stamp in § 7 gates it.
 
 ## Assumptions
 
@@ -108,7 +107,7 @@ The sender reads the mark through the existing `NoticeGate`. With a mark it call
 | 7 | Confident | A gate that cannot change inside the process stops the sender; every other skip rechecks after 15 minutes | Keeps Send calls bounded and matches the library's own hold | S:65 R:85 A:80 D:70 |
 | 8 | Confident | `rk telemetry status` passes no clients to `Inspect`, and says so | The command runs without a daemon and cannot know the day's kinds | S:60 R:90 A:75 D:65 |
 | 9 | Confident | `sent_clients` leaves the status JSON | The library exposes the last day sent, not the kinds acknowledged | S:60 R:80 A:80 D:70 |
-| 10 | Tentative | `scripts/build.sh` is left stamping a plain `x.y.z` version | Changing it alters update checks for local builds; recorded as an open question for the maintainer | S:35 R:60 A:40 D:35 |
+| 10 | Certain | Only a binary carrying the release workflow's `main.telemetryRelease` stamp sends; `scripts/build.sh` is unchanged | Decided by the coordinator after the first ship: local builds never sent before and must not start | S:95 R:80 A:90 D:90 |
 | 11 | Confident | The new notice's `since` is `3.28.5` | The next patch after the latest tag; the value only orders notices in history | S:50 R:90 A:65 D:60 |
 
-11 assumptions (4 certain, 6 confident, 1 tentative, 0 unresolved).
+11 assumptions (5 certain, 6 confident, 0 tentative, 0 unresolved).

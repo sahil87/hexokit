@@ -57,7 +57,7 @@ HexoKit sends nothing when any of these is true:
 - HexoKit's own switch is off.
 - Telemetry is turned off for every shll tool on the machine.
 - `DO_NOT_TRACK` is set to anything but `0`, or `CI` is set, in the daemon's environment.
-- The binary is a development build: its version is not a plain `x.y.z`. That covers `just dev` and a bare `go build`. A binary built from source and stamped with a release version behaves like that release.
+- The binary is not an official release build. Only the binaries the HexoKit release workflow publishes send. A binary built from source never does, whatever version it carries: that covers `just dev`, `just build` and a bare `go build`.
 
 ## The notice and the 24-hour rule
 
@@ -119,7 +119,7 @@ The first line is `on` or `off` with the reason. When it is off, `Closed gate` n
 
 | Gate | Meaning |
 |---|---|
-| `development_build` | This binary's version is not a plain `x.y.z` |
+| `development_build` | This binary is not an official release build |
 | `hexokit_switch` | HexoKit's own switch is off, or its settings file cannot be read |
 | `do_not_track` | `DO_NOT_TRACK` is set |
 | `ci` | `CI` is set |
@@ -130,7 +130,7 @@ The first line is `on` or `off` with the reason. When it is off, `Closed gate` n
 
 When more than one gate is closed, the command reports the first in that order. It reads `DO_NOT_TRACK` and `CI` from the shell it runs in, which can differ from the environment the daemon was started in.
 
-`rk telemetry status --json` prints the same facts as `enabled`, `gate`, `reason`, `hexokit_switch`, `install_id`, `sent_day` and `body`. A development build does not read the day last sent. The command sends nothing and creates nothing. `shll telemetry status` shows the machine's state for every tool.
+`rk telemetry status --json` prints the same facts as `enabled`, `gate`, `reason`, `hexokit_switch`, `install_id`, `sent_day` and `body`. A binary that is not an official release build does not read the day last sent. The command sends nothing and creates nothing. `shll telemetry status` shows the machine's state for every tool.
 
 ## What the collector keeps
 

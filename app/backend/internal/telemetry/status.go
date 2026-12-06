@@ -53,7 +53,7 @@ type Status struct {
 // ReadStatus reports for the calling process: DO_NOT_TRACK and CI are read
 // from its environment, which can differ from a running daemon's.
 func ReadStatus(cfg Config, now time.Time) Status {
-	report := shared.Inspect(tool, cfg.Version, "", nil)
+	report := shared.Inspect(tool, cfg.sendingVersion(), "", nil)
 	machine := shared.ReadMachine()
 	enabled, err := settings.LoadTelemetryPreference()
 	status := Status{

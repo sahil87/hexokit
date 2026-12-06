@@ -83,7 +83,7 @@ func daemonTelemetryConfig() telemetry.Config {
 	if path, err := apphome.AnnouncementsPath(); err == nil {
 		gate.store = announce.NewStore(path, announce.Registry())
 	}
-	return telemetry.Config{Version: version, Gate: gate}
+	return telemetry.Config{Version: version, Release: telemetryRelease == "true", Gate: gate}
 }
 
 // warnReservedPorts warns when the daemon port or its resolved code-server

@@ -61,7 +61,7 @@ type: memory
 
 | Gate | Reason |
 |---|---|
-| `development_build` | This is a development build. Only release builds send. |
+| `development_build` | The binary is not an official release build: it lacks the `main.telemetryRelease` stamp or has a development version. |
 | `hexokit_switch` | HexoKit's switch is off or its settings could not be read. |
 | `do_not_track` | `DO_NOT_TRACK` suppresses sending in the command's environment. |
 | `ci` | `CI` is set in the command's environment. |

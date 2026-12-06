@@ -35,7 +35,7 @@ Two limits are accepted. A kind whose client has left is dropped whenever the sh
 
 ### Retired state and the release build
 
-On start the daemon deletes the state file of the earlier sender, its lock and its temp files. The release workflow no longer stamps a telemetry URL.
+On start the daemon deletes the state file of the earlier sender, its lock and its temp files. The release workflow no longer stamps a telemetry URL. It stamps `main.telemetryRelease=true` instead, and only a binary carrying that stamp sends: a local build with a release-shaped version sends nothing and reports `development_build`.
 
 ### Documentation
 

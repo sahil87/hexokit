@@ -32,7 +32,7 @@ The recorder tracks live connections and distinct client kinds seen on the curre
 The sender wakes on a connection signal, a one-minute tick, or the one-minute debounce timer. The first connection of the UTC day, a new kind that day, or a connection that spans midnight can make a ping due. The debounce groups nearby connections. Once the gates pass and at least one kind is pending, the sender passes the day's observed kinds to `shared.Send(ctx, "hexokit", version, clients)`.
 
 - `Sent`, `Rejected`, and `ReasonSentToday` settle the offered kinds in memory for that day.
-- A development build, retirement, or a send skip for `DO_NOT_TRACK` or `CI` stops processing for the life of the daemon.
+- A build without the release stamp, a development version, retirement, or a send skip for `DO_NOT_TRACK` or `CI` stops processing for the life of the daemon.
 - A failed send or other recoverable skip schedules a recheck after 15 minutes. The tick can recheck while a client stays connected, and another connection can trigger a recheck once the hold elapses.
 
 ### Requirement: Notice grace period
@@ -45,7 +45,7 @@ The sender copies the in-app timestamp with `shared.MarkNoticeShown(mark)` and w
 
 The library owns the v1 payload, compiled endpoint `https://telemetry.shll.ai/v1/ping`, daily send state, 15-minute hold on unanswered requests, and retirement. Its machine-wide file `~/.config/shll/telemetry.json` holds the random install ID shared by the shll tools and the machine-wide opt-out. Daily state lives in `$XDG_STATE_HOME/shll/telemetry/hexokit.json`, with `~/.local/state` as the default state root. It suppresses repeat pings for the same kinds after a daemon restart on the same UTC day. A new kind can qualify for another same-day ping under the same ID.
 
-The library requires a numeric `x.y.z` release version and blocks sending when `DO_NOT_TRACK` is nonempty and differs from `0`, when `CI` is nonempty, or when the collector has retired that release. The public contract defines the payload fields, client enums, and collector responses. [Public telemetry contract](https://github.com/sahil87/shll/blob/main/src/telemetry/contract-v1.md) · [Release version stamping](/run-kit/build-and-release.md)
+Only an official release build sends. `cmd/rk` sets `telemetry.Config.Release` from `main.telemetryRelease`, which the release workflow alone stamps as `true`. Without it `Config.sendingVersion()` hands the library an empty version, so the daemon never calls `Send` and status reports `development_build`, whatever `main.version` holds. The library also requires a numeric `x.y.z` release version and blocks sending when `DO_NOT_TRACK` is nonempty and differs from `0`, when `CI` is nonempty, or when the collector has retired that release. The public contract defines the payload fields, client enums, and collector responses. [Public telemetry contract](https://github.com/sahil87/shll/blob/main/src/telemetry/contract-v1.md) · [Release version stamping](/run-kit/build-and-release.md)
 
 ### Requirement: What the two switches guarantee
 
@@ -62,7 +62,7 @@ A shared file change can drop a kind whose client has disconnected even if the s
 
 | Gate | Condition |
 |---|---|
-| `development_build` | The library considers the build ineligible. |
+| `development_build` | The binary lacks the release stamp, or the library considers its version ineligible. |
 | `hexokit_switch` | HexoKit's switch is off or its settings are unreadable. |
 | `do_not_track` | The calling process sets `DO_NOT_TRACK` to a nonempty value other than `0`. |
 | `ci` | The calling process has a nonempty `CI` value. |
@@ -86,6 +86,26 @@ At daemon startup, `telemetry.RemoveLegacyState` resolves `<state>/telemetry.jso
 **Why**: The tools share a machine ID and one implementation of the collector contract.
 
 **Rejected**: A HexoKit-specific sender with its own identity and a build-stamped collector URL.
+
+*Introduced by*: 261206-zxbl-telemetry-shared-sender
+
+### Only the release workflow's binaries send
+
+**Decision**: Gate sending on a build stamp, `main.telemetryRelease`, that only `.github/workflows/release.yml` sets. The stamp carries no URL.
+
+**Why**: `scripts/build.sh` stamps the latest tag as a numeric version, and the library takes any numeric version for a release. A daemon built from source would otherwise report itself as an install of that release.
+
+**Rejected**: Relying on the version's shape alone, or changing the version `scripts/build.sh` stamps, which update checks also read.
+
+*Introduced by*: 261206-zxbl-telemetry-shared-sender
+
+### The earlier per-install ID is not carried over
+
+**Decision**: Delete the ID that releases through 3.28.4 kept in `<state>/telemetry.json` and send under the machine's shared ID.
+
+**Why**: The shared ID belongs to the machine and every shll tool on it. An install that sent under the earlier ID is counted once more, as a new ID.
+
+**Rejected**: Copying the earlier ID into the shared file, which would hand one tool's ID to every other tool on the machine.
 
 *Introduced by*: 261206-zxbl-telemetry-shared-sender
 

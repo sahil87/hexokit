@@ -73,12 +73,18 @@ func TestTelemetryCLIStatusGates(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		version string
-		notice  telemetry.NoticeGate
-		close   func(*testing.T)
-		gate    telemetry.Gate
-		want    string
+		// unstamped is a binary the release workflow did not build.
+		unstamped bool
+		notice    telemetry.NoticeGate
+		close     func(*testing.T)
+		gate      telemetry.Gate
+		want      string
 	}{
 		{name: "open", version: telemetryTestVersion, notice: shownLongAgo, want: "on"},
+		{
+			name: "local build with a release version", version: "3.28.4", unstamped: true, notice: shownLongAgo,
+			gate: telemetry.GateDevBuild, want: "off — this is a development build; only release builds send",
+		},
 		{
 			name: "development build", version: "dev", notice: shownLongAgo,
 			close: func(t *testing.T) { setTelemetrySwitch(t, false) },
@@ -171,7 +177,7 @@ func TestTelemetryCLIStatusGates(t *testing.T) {
 				tc.close(t)
 			}
 			seeded := *requests
-			out := telemetryStatusText(t, telemetry.Config{Version: tc.version, Gate: tc.notice}, now)
+			out := telemetryStatusText(t, telemetry.Config{Version: tc.version, Release: !tc.unstamped, Gate: tc.notice}, now)
 			if *requests != seeded {
 				t.Fatal("status contacted the collector")
 			}
@@ -217,7 +223,7 @@ func TestTelemetryCLIStatusUsesAnnouncementState(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := daemonTelemetryConfig()
-	cfg.Version = telemetryTestVersion
+	cfg.Version, cfg.Release = telemetryTestVersion, true
 	waiting := "off — waiting for the in-app notice to be shown"
 	assertStatus := func(now time.Time, want string) {
 		t.Helper()
@@ -287,9 +293,9 @@ func TestTelemetryCLIVerbsAndJSON(t *testing.T) {
 	if err != nil || machine.InstallID == "" || *requests != 1 {
 		t.Fatalf("seeding left no shared install ID: %v", err)
 	}
-	previous := version
+	previous, previousStamp := version, telemetryRelease
+	t.Cleanup(func() { version, telemetryRelease = previous, previousStamp })
 	version = telemetryTestVersion
-	t.Cleanup(func() { version = previous })
 
 	run := func(args ...string) string {
 		t.Helper()
@@ -320,6 +326,15 @@ func TestTelemetryCLIVerbsAndJSON(t *testing.T) {
 			t.Fatalf("%s changed the machine's shared telemetry file: %q, %v", step, after, err)
 		}
 	}
+
+	// Stamped only with a version, as scripts/build.sh does: a local build.
+	if got := status(); got.Enabled || got.Gate != telemetry.GateDevBuild || string(got.Body) != "null" || got.SentDay != "" {
+		t.Fatalf("status of a build without the release stamp = %+v with body %s", got, got.Body)
+	}
+	if out := run("status"); !strings.HasPrefix(out, "off — this is a development build; only release builds send\nClosed gate: development_build\n") {
+		t.Fatalf("text status of a build without the release stamp:\n%s", out)
+	}
+	telemetryRelease = "true"
 
 	var body struct {
 		Tool, Version string

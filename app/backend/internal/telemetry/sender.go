@@ -40,7 +40,20 @@ const GracePeriod = shared.NoticeGrace
 
 type Config struct {
 	Version string
+	// Release is the release workflow's build stamp. A binary built anywhere
+	// else never sends, whatever its version.
+	Release bool
 	Gate    NoticeGate
+}
+
+// sendingVersion is the version handed to the shared sender. Without the
+// release stamp it is empty, which the shared sender takes for a development
+// build: a version stamped by a local build cannot open that gate.
+func (cfg Config) sendingVersion() string {
+	if !cfg.Release {
+		return ""
+	}
+	return cfg.Version
 }
 
 // noticeShown is the in-app mark, absent when there is no gate or no mark.
@@ -51,10 +64,11 @@ func (cfg Config) noticeShown() (time.Time, bool) {
 	return cfg.Gate.ShownAt()
 }
 
-// releaseBuild asks the shared sender whether this version ever sends. For a
-// release version the answer reads the machine's shared files.
-func releaseBuild(version string) bool {
-	return shared.Inspect(tool, version, "", nil).Version != ""
+// releaseBuild reports whether this build ever sends: it carries the release
+// stamp and the shared sender accepts its version. For such a build the
+// answer reads the machine's shared files.
+func (cfg Config) releaseBuild() bool {
+	return cfg.Release && shared.Inspect(tool, cfg.sendingVersion(), "", nil).Version != ""
 }
 
 // Sender reads the shared library's files from its own goroutine only. A
@@ -122,7 +136,7 @@ func (s *Sender) Run(ctx context.Context) {
 
 func (s *Sender) step(ctx context.Context, now time.Time) {
 	if !s.inspected {
-		s.inspected, s.stopped = true, !releaseBuild(s.cfg.Version)
+		s.inspected, s.stopped = true, !s.cfg.releaseBuild()
 	}
 	if s.stopped {
 		return
@@ -284,7 +298,7 @@ func (s *Sender) send(ctx context.Context, now time.Time, today observation) {
 	if !readSharedStamp().same(s.stamp) {
 		return
 	}
-	outcome, reason := shared.Send(ctx, tool, s.cfg.Version, contractClients(today.clients))
+	outcome, reason := shared.Send(ctx, tool, s.cfg.sendingVersion(), contractClients(today.clients))
 	switch outcome {
 	case shared.Sent, shared.Rejected:
 		s.settle(today)
