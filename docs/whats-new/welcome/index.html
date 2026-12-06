@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Welcome. Here is where everything is.</title>
+  <meta name="description" content="Tabs live in groups, groups live in workspaces, and ⌘K finds the rest. Four things to know, then rk tutorial for the long version.">
+  <meta name="hexokit:status" content="published">
+  <meta name="robots" content="noindex">
+  <link rel="stylesheet" href="../_shared/banner.css">
+  <script src="../_shared/banner.js" defer></script>
+  <style>
+    .welcome .stage { min-height: 0; padding: 10px; gap: 26px; }
+    .welcome .wm { width: min(290px, 60%); aspect-ratio: 16 / 9; }
+    .welcome .wm .mini-side { flex-basis: 34%; gap: 3px; padding: 6px 5px; }
+    .welcome .wm .mini-side i { display: none; }
+    .wm-row {
+      display: block;
+      padding: 0 3px;
+      border-radius: 2px;
+      color: var(--bn-muted);
+      font: 9px / 1.45 ui-monospace, monospace;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+    .wm-row.ws { color: var(--bn-fg); font-weight: 600; }
+    .welcome .items { margin-bottom: 6px; }
+    .wm-row.grp { padding-left: 7px; }
+    .wm-row.tab { padding-left: 13px; }
+    .wm-row.agent { color: var(--bn-accent); animation: wm-agent 12s ease-in-out infinite; }
+    .wm-tree { animation: wm-tree 12s ease-in-out infinite; border-radius: 3px; }
+    .wm-palette {
+      position: absolute;
+      top: 14%;
+      left: 50%;
+      width: 64%;
+      translate: -50% 0;
+      display: grid;
+      gap: 3px;
+      padding: 5px;
+      border: 1px solid var(--bn-accent);
+      border-radius: 4px;
+      background: var(--bn-bg);
+      box-shadow: 0 4px 14px color-mix(in srgb, var(--bn-fg) 18%, transparent);
+      font: 9px / 1.4 ui-monospace, monospace;
+      opacity: 0;
+      animation: wm-palette 12s ease-in-out infinite;
+    }
+    .wm-palette b { color: var(--bn-fg); font-weight: 400; border-bottom: 1px solid var(--bn-line); padding-bottom: 2px; }
+    .wm-palette span { color: var(--bn-muted); }
+    .wm-palette span:nth-of-type(1) { color: var(--bn-fg); background: color-mix(in srgb, var(--bn-accent) 16%, transparent); }
+    .welcome .wm .mini-drawer { left: 34%; animation-name: wm-drawer; animation-duration: 12s; }
+    .wm-steps { display: grid; flex: none; gap: 6px; margin: 0; padding: 0; list-style: none; }
+    .wm-steps li {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--bn-muted);
+      font-size: 11px;
+      animation: wm-step 12s ease-in-out infinite;
+      animation-delay: calc(var(--step) * 3s);
+    }
+    .wm-steps .key { width: 30px; height: 30px; font-size: 12px; animation: none; border-bottom-width: 3px; }
+
+    @keyframes wm-step {
+      0%, 25%, 100% { color: var(--bn-muted); }
+      3%, 22% { color: var(--bn-fg); }
+    }
+    @keyframes wm-tree {
+      0%, 25%, 100% { box-shadow: none; }
+      3%, 22% { box-shadow: inset 0 0 0 1px var(--bn-accent); }
+    }
+    @keyframes wm-palette {
+      0%, 26%, 50%, 100% { opacity: 0; transform: translateY(-3px); }
+      29%, 47% { opacity: 1; transform: none; }
+    }
+    @keyframes wm-drawer {
+      0%, 51%, 75%, 100% { transform: translateY(-105%); }
+      55%, 71% { transform: translateY(0); }
+    }
+    @keyframes wm-agent {
+      0%, 76% { opacity: 0; }
+      80%, 98% { opacity: 1; }
+      100% { opacity: 0; }
+    }
+
+    @media (max-width: 440px) {
+      .welcome .stage { min-height: 150px; }
+      .wm-steps { display: none; }
+      .welcome .wm { width: min(260px, 88%); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .wm-row.agent { opacity: 1; }
+      .wm-palette { opacity: 0; }
+      .welcome .wm .mini-drawer { transform: translateY(-105%); }
+      .wm-steps li { color: var(--bn-fg); }
+    }
+  </style>
+</head>
+<body>
+  <main class="banner welcome">
+    <div class="stage" role="img" aria-label="A miniature HexoKit window. The sidebar lists a workspace, its groups and their tabs. The command palette opens with Command K, the operator drawer drops with Command J, and a new agent tab appears.">
+      <div class="mini wm">
+        <div class="mini-top"></div>
+        <div class="mini-body">
+          <div class="mini-side">
+            <div class="wm-tree">
+              <span class="wm-row ws">workspace</span>
+              <span class="wm-row grp">▾ api</span>
+              <span class="wm-row tab">zsh</span>
+              <span class="wm-row tab">tests</span>
+              <span class="wm-row grp">▾ web</span>
+              <span class="wm-row tab">dev</span>
+              <span class="wm-row tab agent">✦ claude</span>
+            </div>
+          </div>
+          <div class="mini-terminal">
+            <i style="width:60%"></i><i style="width:82%"></i><i style="width:45%"></i>
+            <i style="width:70%"></i><i style="width:30%"></i><i style="width:52%"></i>
+          </div>
+          <div class="mini-drawer"><i style="width:35%"></i><i style="width:55%"></i><i style="width:25%"></i></div>
+          <div class="wm-palette" aria-hidden="true">
+            <b>› agent</b>
+            <span>Agent: Spawn</span>
+            <span>Agent: Next waiting</span>
+          </div>
+        </div>
+      </div>
+      <ol class="wm-steps" aria-hidden="true">
+        <li style="--step:0"><kbd class="key">▾</kbd>the tree</li>
+        <li style="--step:1"><kbd class="key">⌘K</kbd>everything</li>
+        <li style="--step:2"><kbd class="key">⌘J</kbd>the operator</li>
+        <li style="--step:3"><kbd class="key">✦</kbd>an agent</li>
+      </ol>
+    </div>
+    <h1>Welcome. Here is where everything is.</h1>
+    <p>Agents run in tmux and outlive this browser tab. Four things, then the tour.</p>
+    <ul class="items">
+      <li><span class="tooltag">tree</span><span>A workspace is a tmux server. Its groups are sessions, its tabs windows.</span></li>
+      <li><span class="tooltag">⌘K</span><span>Every action is in the palette. If one is missing, that is our bug.</span></li>
+      <li><span class="tooltag">⌘J</span><span>The operator drawer: the agent that keeps an eye on the other agents.</span></li>
+      <li><span class="tooltag">agent</span><span><b>Agent: Spawn</b> in the palette starts one in a new tab.</span></li>
+    </ul>
+    <p class="wm-end">For the long version, run <code>rk tutorial</code> in any tab. An agent gives the tour.</p>
+  </main>
+</body>
+</html>

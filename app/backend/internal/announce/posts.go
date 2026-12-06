@@ -84,8 +84,8 @@ func readPostTree(source fs.FS) (postTree, error) {
 		if strings.HasPrefix(name, "_") {
 			continue
 		}
-		minor, valid := ParsePostID(name)
-		if !entry.IsDir() || !valid {
+		minor, _ := ParsePostID(name)
+		if !entry.IsDir() || !ValidPostID(name) {
 			problems = append(problems, fmt.Errorf("%s: expected a post directory named with a valid post id", name))
 			continue
 		}

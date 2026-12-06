@@ -26,6 +26,9 @@ func TestPostValidation(t *testing.T) {
 		name, path, page, want string
 	}{
 		{"bad id", "3.26.1/index.html", goodPost, "valid post id"},
+		{"non-release name", "hello/index.html", goodPost, "valid post id"},
+		{"welcome variant", "welcome-b/index.html", goodPost, "valid post id"},
+		{"invalid welcome", "welcome/index.html", strings.ReplaceAll(goodPost, "noindex", "index"), "robots must be noindex"},
 		{"missing index", "3.26/notes.html", goodPost, "missing index.html"},
 		{"missing title", "3.26/index.html", strings.ReplaceAll(goodPost, "<title>Three tools changed &amp; one noticed.</title>", ""), "missing title"},
 		{"long title", "3.26/index.html", strings.ReplaceAll(goodPost, "Three tools changed &amp; one noticed.", strings.Repeat("界", 81)), "invalid title length"},
@@ -225,8 +228,13 @@ func TestValidPostWithLocalAssets(t *testing.T) {
 }
 
 func TestWhatsNewSourceTree(t *testing.T) {
-	_, err := readPostTree(os.DirFS("../../../../docs/whats-new"))
+	tree, err := readPostTree(os.DirFS("../../../../docs/whats-new"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, post := range tree.posts {
+		if post.id == WelcomePostID && post.meta.status != PostPublished {
+			t.Errorf("the welcome post must be published, got %q", post.meta.status)
+		}
 	}
 }

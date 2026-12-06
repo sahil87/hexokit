@@ -21,6 +21,15 @@ type postListing struct {
 	Thumb  bool   `json:"thumb"`
 }
 
+// archiveEntry carries the human-facing label the archive shows in place of
+// the feed ID, which clients key on and must stay unchanged.
+type archiveEntry struct {
+	postListing
+	Label string
+}
+
+const welcomeLabel = "Welcome"
+
 type postFeed struct {
 	Schema      int           `json:"schema"`
 	GeneratedAt time.Time     `json:"generated_at"`
@@ -49,7 +58,7 @@ var postArchive = template.Must(template.New("archive").Parse(`<!doctype html>
     <h1>What's new in HexoKit</h1>
     {{if .}}<ul>
       {{range .}}<li>
-        <small>{{.ID}}</small>
+        <small>{{.Label}}</small>
         <h2><a href="{{.ID}}/">{{.Title}}</a></h2>
         <p>{{.Teaser}}</p>
       </li>{{end}}
@@ -132,10 +141,31 @@ func buildPostSite(tree postTree, source fs.FS, directory string, includeDrafts 
 	if err != nil {
 		return err
 	}
-	return errors.Join(postArchive.Execute(archive, feed.Posts), archive.Close())
+	return errors.Join(postArchive.Execute(archive, archiveEntries(feed.Posts)), archive.Close())
 }
 
+func archiveEntries(posts []postListing) []archiveEntry {
+	entries := make([]archiveEntry, 0, len(posts))
+	for _, post := range posts {
+		label := post.ID
+		if post.ID == WelcomePostID {
+			label = welcomeLabel
+		}
+		entries = append(entries, archiveEntry{postListing: post, Label: label})
+	}
+	return entries
+}
+
+// comparePosts orders release posts newest first, the bare ID before suffixed
+// IDs within a minor, and the welcome post after every release post.
 func comparePosts(a, b postSource) int {
+	welcomeA, welcomeB := a.id == WelcomePostID, b.id == WelcomePostID
+	if welcomeA != welcomeB {
+		if welcomeA {
+			return 1
+		}
+		return -1
+	}
 	left, _ := releaseParts(a.minor + ".0")
 	right, _ := releaseParts(b.minor + ".0")
 	if version := slices.Compare(right[:], left[:]); version != 0 {

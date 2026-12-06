@@ -25,6 +25,12 @@
       "title": "Three tools changed & one noticed.",
       "teaser": "The toolkit's monthly update.",
       "thumb": false
+    },
+    {
+      "id": "welcome",
+      "title": "Welcome. Here is where everything is.",
+      "teaser": "The toolkit's monthly update.",
+      "thumb": false
     }
   ]
 }

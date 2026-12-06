@@ -36,6 +36,10 @@ type state struct {
 	Schema  int                   `json:"schema"`
 	Entries map[string]noticeMark `json:"entries"`
 	Posts   map[string]postMark   `json:"posts"`
+	// WelcomePendingAt is armed by the first mark ever written and cleared
+	// only by reading the welcome post, so evicting that read mark later
+	// cannot bring the post back.
+	WelcomePendingAt *time.Time `json:"welcome_pending_at,omitempty"`
 }
 
 type Notice struct {
@@ -62,15 +66,16 @@ func (s *Store) FirstShownAt(id string) (time.Time, bool) {
 	return *at, true
 }
 
-// Snapshot returns every notice, newest release first, and the current read marks.
-func (s *Store) Snapshot() ([]Notice, []string) {
+// Snapshot returns every notice, newest release first, the current read
+// marks, and whether the welcome post is pending, all from one load.
+func (s *Store) Snapshot() (notices []Notice, postsRead []string, welcome bool) {
 	st, _ := s.load()
-	notices := make([]Notice, 0, len(s.entries))
+	notices = make([]Notice, 0, len(s.entries))
 	for _, entry := range s.entries {
 		entry.Links = append([]Link{}, entry.Links...)
 		notices = append(notices, Notice{Entry: entry, Dismissed: st.Entries[entry.ID].DismissedAt != nil})
 	}
-	return notices, newestPostMarks(st.Posts)
+	return notices, newestPostMarks(st.Posts), st.WelcomePendingAt != nil
 }
 
 func (s *Store) MarkShown(id string) error { return s.markNotice(id, false) }
@@ -98,15 +103,20 @@ func (s *Store) markNotice(id string, dismiss bool) error {
 }
 
 func (s *Store) MarkRead(id string) error {
-	if _, ok := ParsePostID(id); !ok {
+	if !ValidPostID(id) {
 		return ErrInvalidPost
 	}
 	return s.update(func(st *state, now time.Time) bool {
-		if _, exists := st.Posts[id]; exists {
-			return false
+		changed := false
+		if id == WelcomePostID && st.WelcomePendingAt != nil {
+			st.WelcomePendingAt = nil
+			changed = true
 		}
-		st.Posts[id] = postMark{ReadAt: now}
-		return true
+		if _, exists := st.Posts[id]; !exists {
+			st.Posts[id] = postMark{ReadAt: now}
+			changed = true
+		}
+		return changed
 	})
 }
 
@@ -174,7 +184,14 @@ func (s *Store) update(change func(*state, time.Time) bool) error {
 	if err != nil {
 		return err
 	}
-	if !change(&st, s.now().UTC()) {
+	now := s.now().UTC()
+	// A state with no marks (absent, reset or unreadable file) treats its first
+	// mark as a fresh install and arms the welcome post in the same write. The
+	// flag is discarded with the rest of the write when the change is a no-op.
+	if len(st.Entries) == 0 && len(st.Posts) == 0 && st.WelcomePendingAt == nil {
+		st.WelcomePendingAt = &now
+	}
+	if !change(&st, now) {
 		return nil
 	}
 	if len(st.Posts) > maxPostMarks {

@@ -1,0 +1,21 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-06T05:29:54Z"}
+{"args":"rxi4 (backlog id in fab/backlog.md). Extra instruction from the user: once the welcome post is authored, show the user the sample Welcome post (render/present it) and wait for their approval before finishing.","cmd":"fab-new","event":"command","ts":"2026-12-06T05:29:54Z"}
+{"delta":"+4.9","event":"confidence","score":4.9,"trigger":"calc-score","ts":"2026-12-06T05:33:40Z"}
+{"action":"exit","duration_s":232,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-06T05:33:46Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-06T05:34:57Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-06T05:35:09Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-sol","run":"db3ee867","rung":"pane","stage":"apply","ts":"2026-12-06T05:37:17Z"}
+{"action":"end","cli":"codex","duration_s":6,"effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-sol","run":"db3ee867","rung":"pane","stage":"apply","state":"orphaned","ts":"2026-12-06T05:37:23Z"}
+{"action":"start","event":"dispatch","kind":"fresh","run":"3b83136a","rung":"native","stage":"apply","ts":"2026-12-06T05:40:43Z"}
+{"action":"done","event":"task","task":"T001","ts":"2026-12-06T05:42:11Z"}
+{"action":"done","event":"task","task":"T002","ts":"2026-12-06T05:42:50Z"}
+{"action":"done","event":"task","task":"T003","ts":"2026-12-06T05:43:35Z"}
+{"action":"done","event":"task","task":"T004","ts":"2026-12-06T05:44:03Z"}
+{"action":"done","event":"task","task":"T005","ts":"2026-12-06T05:44:37Z"}
+{"action":"done","event":"task","task":"T006","ts":"2026-12-06T05:45:33Z"}
+{"action":"done","event":"task","task":"T007","ts":"2026-12-06T05:49:30Z"}
+{"action":"done","event":"task","task":"T008","ts":"2026-12-06T05:49:30Z"}
+{"action":"done","event":"task","task":"T009","ts":"2026-12-06T05:51:35Z"}
+{"action":"end","duration_s":682,"event":"dispatch","kind":"fresh","run":"3b83136a","rung":"native","stage":"apply","state":"done","ts":"2026-12-06T05:52:05Z"}
+{"action":"exit","driver":"fab-fff","duration_s":1016,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-06T05:52:05Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-06T05:52:05Z"}

@@ -62,13 +62,24 @@ func ValidNoticeID(id string) bool {
 	return id != "posts" && noticeID.MatchString(id)
 }
 
-// ParsePostID validates an ID and returns its minor, excluding any suffix.
+// WelcomePostID is the one reserved non-release post ID: the fresh-install
+// welcome post. It has no minor, so it never goes through ParsePostID.
+const WelcomePostID = "welcome"
+
+// ParsePostID validates a release post ID and returns its minor, excluding
+// any suffix.
 func ParsePostID(id string) (minor string, ok bool) {
 	parts := postID.FindStringSubmatch(id)
 	if parts == nil {
 		return "", false
 	}
 	return parts[1], true
+}
+
+// ValidPostID reports whether id is a release post ID or WelcomePostID.
+func ValidPostID(id string) bool {
+	_, ok := ParsePostID(id)
+	return ok || id == WelcomePostID
 }
 
 func releaseParts(version string) ([3]int, bool) {

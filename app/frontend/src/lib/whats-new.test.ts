@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchWhatsNew, isPostID, loadAmbientWhatsNew, watchAmbientWhatsNew, parseWhatsNewList, WHATS_NEW_BASE } from "./whats-new";
+import {
+  fetchWhatsNew, isPostID, isReleasePostID, loadAmbientWhatsNew, watchAmbientWhatsNew, parseWhatsNewList, WELCOME_POST_ID,
+  WHATS_NEW_BASE,
+} from "./whats-new";
 
 const post = { id: "3.1-b", title: "A post", teaser: "More", thumb: false };
 const list = { schema: 1, posts: [post] };
@@ -32,6 +35,15 @@ describe("what's-new feed", () => {
       expect(isPostID(id)).toBe(false);
     }
     expect(isPostID("123.1234-0123456789abcdef")).toBe(true);
+  });
+
+  it("accepts the reserved welcome ID as a post but not as a release post", () => {
+    expect(isPostID(WELCOME_POST_ID)).toBe(true);
+    expect(isReleasePostID(WELCOME_POST_ID)).toBe(false);
+    expect(isReleasePostID("3.26-b")).toBe(true);
+    for (const id of ["Welcome", "welcome-b", "hello", " welcome"]) expect(isPostID(id)).toBe(false);
+    const feed = { schema: 1, posts: [{ id: WELCOME_POST_ID, title: "Welcome", teaser: "", thumb: false }] };
+    expect(parseWhatsNewList(feed)).toEqual(feed.posts);
   });
 
   it("fetches once per minor per day and bypasses the cache on demand", async () => {

@@ -1,4 +1,4 @@
-import { isPostID, RELEASE_MINOR, type WhatsNewPost } from "./whats-new";
+import { isPostID, isReleasePostID, RELEASE_MINOR, WELCOME_POST_ID, type WhatsNewPost } from "./whats-new";
 
 export type NoticeLink = { label: string; href: string };
 
@@ -17,6 +17,7 @@ export type AnnouncementSlot = {
   whats_new: boolean;
   entries: AnnouncementNotice[];
   posts_read: string[];
+  welcome: boolean;
 };
 
 export type AnnouncementItem =
@@ -25,6 +26,7 @@ export type AnnouncementItem =
 
 const NOTICE_ID = /^[a-z0-9-]{1,48}$/;
 const NOTICE_VERSION = /^[0-9]+\.[0-9]+\.[0-9]+$/;
+const WELCOME_LABEL = "Welcome";
 
 export function noticeLinkKind(href: string): "external" | "search" | null {
   if (href.startsWith("?")) return "search";
@@ -66,6 +68,8 @@ export function parseAnnouncementSlot(raw: unknown): AnnouncementSlot | null {
     minor: raw.minor, whats_new: raw.whats_new,
     entries: raw.entries.map(parseNotice).filter((notice) => notice !== null),
     posts_read: raw.posts_read.filter(isPostID),
+    // Older daemons omit the field, which means no welcome post.
+    welcome: "welcome" in raw && raw.welcome === true,
   };
 }
 
@@ -73,15 +77,41 @@ export function firstUnreadNotice(slot: AnnouncementSlot | null): AnnouncementNo
   return slot?.entries.find((entry) => !entry.dismissed);
 }
 
-function postMinor(id: string): string {
-  return id.split("-", 1)[0] ?? "";
+/** The release minor of a release post ID, or null for the welcome post and anything else without one. */
+function releaseMinor(id: string): string | null {
+  return isReleasePostID(id) ? id.split("-", 1)[0] ?? "" : null;
 }
 
+function newestReadMinor(postsRead: string[]): string | null {
+  let newest: string | null = null;
+  for (const id of postsRead) {
+    const minor = releaseMinor(id);
+    if (minor !== null && (newest === null || compareVersions(minor, newest) > 0)) newest = minor;
+  }
+  return newest;
+}
+
+/**
+ * Picks the automatic preview: the newest undismissed notice, then the pending
+ * welcome post, then the first release post in feed order (newest first) that
+ * is no newer than the running minor and newer than every read release post.
+ * The bound on the newest read post limits an upgrade to one card, so older
+ * unread posts stay in Help history instead of chaining.
+ */
 export function pickAnnouncement(slot: AnnouncementSlot | null, posts: WhatsNewPost[]): AnnouncementItem | null {
   const notice = firstUnreadNotice(slot);
   if (notice) return { type: "notice", notice };
-  if (!slot?.whats_new || !slot.minor || slot.posts_read.some((id) => postMinor(id) === slot.minor)) return null;
-  const post = posts.find((item) => postMinor(item.id) === slot.minor);
+  if (!slot?.whats_new) return null;
+  const welcome = slot.welcome ? posts.find((item) => item.id === WELCOME_POST_ID) : undefined;
+  if (welcome) return { type: "post", post: welcome };
+  if (!slot.minor) return null;
+  const running = slot.minor;
+  const newestRead = newestReadMinor(slot.posts_read);
+  const post = posts.find((item) => {
+    const minor = releaseMinor(item.id);
+    return minor !== null && compareVersions(minor, running) <= 0 &&
+      (newestRead === null || compareVersions(minor, newestRead) > 0);
+  });
   return post ? { type: "post", post } : null;
 }
 
@@ -92,21 +122,30 @@ function compareVersions(a: string, b: string): number {
 }
 
 export function announcementVersion(item: AnnouncementItem): string {
-  return item.type === "post" ? postMinor(item.post.id) : item.notice.since.split(".").slice(0, 2).join(".");
+  if (item.type === "notice") return item.notice.since.split(".").slice(0, 2).join(".");
+  return releaseMinor(item.post.id) ?? WELCOME_LABEL;
 }
 
 export function announcementKey(item: AnnouncementItem): string {
   return item.type === "post" ? `post:${item.post.id}` : `notice:${item.notice.id}`;
 }
 
+/** Oldest first. The welcome post is always first and exempt from the running-minor bound. */
 export function announcementHistory(slot: AnnouncementSlot | null, posts: WhatsNewPost[]): AnnouncementItem[] {
   if (!slot) return [];
   const { minor } = slot;
-  const hosted: AnnouncementItem[] = posts
-    .filter((post) => !minor || compareVersions(postMinor(post.id), minor) <= 0)
-    .reverse() // Feed is newest first. A stable sort retains this tie order.
+  const welcome: AnnouncementItem[] = posts
+    .filter((post) => post.id === WELCOME_POST_ID)
     .map((post) => ({ type: "post", post }));
-  const notices: AnnouncementItem[] = [...slot.entries].reverse().map((notice) => ({ type: "notice", notice }));
-  const version = (item: AnnouncementItem) => item.type === "notice" ? item.notice.since : postMinor(item.post.id);
-  return [...hosted, ...notices].sort((a, b) => compareVersions(version(a), version(b)));
+  const versioned: { version: string; item: AnnouncementItem }[] = [];
+  // Feed is newest first. A stable sort retains this tie order.
+  for (const post of [...posts].reverse()) {
+    const version = releaseMinor(post.id);
+    if (version !== null && (!minor || compareVersions(version, minor) <= 0)) {
+      versioned.push({ version, item: { type: "post", post } });
+    }
+  }
+  for (const notice of [...slot.entries].reverse()) versioned.push({ version: notice.since, item: { type: "notice", notice } });
+  versioned.sort((a, b) => compareVersions(a.version, b.version));
+  return [...welcome, ...versioned.map(({ item }) => item)];
 }

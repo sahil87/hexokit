@@ -3,8 +3,13 @@ import type { AnnouncementNotice, AnnouncementSlot } from "../../src/lib/announc
 import { emitAnnouncements, mockStateSocket } from "./_state-socket-mock";
 
 const BASE = "https://releases.hexokit.com/";
+// Mirrors WELCOME_POST_ID in src/lib/whats-new.ts, which reads import.meta.env
+// and so cannot load in Playwright's Node runtime.
+export const WELCOME_POST_ID = "welcome";
 export const newestTitle = "A smaller way to find the bigger changes";
 export const olderTitle = "The previous what's-new post";
+export const laterTitle = "A post from a later minor";
+export const welcomeTitle = "Welcome. Here is where everything is.";
 export const notice: AnnouncementNotice = {
   id: "test-notice", kind: "must-see", since: "3.27.1",
   title: "A notice about this host", body: "A change you should see.",
@@ -24,15 +29,20 @@ export const telemetryNotice: AnnouncementNotice = {
   dismissed: false,
 };
 const posts = [
-  { id: "3.28", title: "A future post", teaser: "Coming later", thumb: false },
+  { id: "3.28", title: laterTitle, teaser: "Coming later", thumb: false },
   { id: "3.27", title: newestTitle, teaser: "Browse the release highlights and catch up on older posts.", thumb: false },
   { id: "3.26", title: olderTitle, teaser: "Older release highlights.", thumb: false },
 ];
+const welcomePost = { id: WELCOME_POST_ID, title: welcomeTitle, teaser: "Four things to know, then the tour.", thumb: false };
 
 export async function mockAnnouncements(
   page: Page,
   options: {
     slot?: Partial<AnnouncementSlot>;
+    /** Publish the welcome post in the feed, after every release post as the generator does. */
+    welcomeInFeed?: boolean;
+    /** Arm the slot's welcome flag on the first mark, as the daemon does for a mark-less state file. */
+    freshInstall?: boolean;
     failList?: boolean;
     deferSlot?: boolean;
     feedGate?: Promise<void>;
@@ -41,8 +51,10 @@ export async function mockAnnouncements(
   } = {},
 ) {
   const slot: AnnouncementSlot = {
-    minor: "3.27", whats_new: true, entries: [], posts_read: [], ...options.slot,
+    minor: "3.27", whats_new: true, entries: [], posts_read: [], welcome: false, ...options.slot,
   };
+  const feed = options.welcomeInFeed ? [...posts, welcomePost] : posts;
+  let marked = false;
   let listRequests = 0;
   const mutations: string[] = [];
   let broadcast: (next: AnnouncementSlot) => void | Promise<void> = emitAnnouncements;
@@ -58,11 +70,11 @@ export async function mockAnnouncements(
       await route.fulfill({
         status: options.failList ? 503 : 200,
         headers: { "access-control-allow-origin": "*" },
-        json: { schema: 1, generated_at: "2026-12-05T12:00:00Z", posts },
+        json: { schema: 1, generated_at: "2026-12-05T12:00:00Z", posts: feed },
       });
       return;
     }
-    const post = posts.find(({ id }) => path === `/${id}/`);
+    const post = feed.find(({ id }) => path === `/${id}/`);
     if (!post) {
       await route.abort();
       return;
@@ -105,8 +117,13 @@ export async function mockAnnouncements(
       return;
     }
     await route.fulfill({ json: { status: "ok" } });
+    if (options.freshInstall && !marked) await updateSlot({ welcome: true });
+    marked = true;
     const match = /^posts\/([^/]+)\/read$/.exec(path);
-    if (match?.[1]) await updateSlot({ posts_read: [...slot.posts_read, match[1]] });
+    if (match?.[1]) {
+      const welcome = slot.welcome && match[1] !== WELCOME_POST_ID;
+      await updateSlot({ posts_read: [...slot.posts_read, match[1]], welcome });
+    }
     if (path.endsWith("/dismiss")) {
       await updateSlot({ entries: slot.entries.map((entry) => path === `${entry.id}/dismiss` ? { ...entry, dismissed: true } : entry) });
     }
