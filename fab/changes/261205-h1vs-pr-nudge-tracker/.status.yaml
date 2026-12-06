@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-05T22:11:45Z", driver: fab-new, iterations: 1, completed_at: "2026-12-05T22:13:57Z", first_started_at: "2026-12-05T22:11:45Z", active_s: 104}
     apply: {started_at: "2026-12-06T02:52:24Z", driver: fab-fff, iterations: 5, completed_at: "2026-12-06T03:06:06Z", first_started_at: "2026-12-05T22:13:57Z", active_s: 6094}
     review: {started_at: "2026-12-06T03:06:06Z", driver: fab-fff, iterations: 5, completed_at: "2026-12-06T03:10:29Z", first_started_at: "2026-12-05T22:40:56Z", active_s: 1600}
-    hydrate: {started_at: "2026-12-06T03:10:29Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-06T03:10:29Z"}
+    hydrate: {started_at: "2026-12-06T03:10:29Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-06T03:19:07Z", first_started_at: "2026-12-06T03:10:29Z", active_s: 518}
+    ship: {started_at: "2026-12-06T03:19:07Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-06T03:19:07Z"}
 prs: []
 base_branch: 261205-cynh-always-on-observe-act-loop
 true_impact:
-    added: 1930
-    deleted: 74
-    net: 1856
+    added: 2641
+    deleted: 173
+    net: 2468
     excluding:
-        added: 1454
-        deleted: 74
-        net: 1380
+        added: 2083
+        deleted: 173
+        net: 1910
     tests:
-        added: 698
-        deleted: 11
-        net: 687
-    computed_at: "2026-12-06T03:06:06Z"
-    computed_at_stage: apply
+        added: 1134
+        deleted: 25
+        net: 1109
+    computed_at: "2026-12-06T03:19:07Z"
+    computed_at_stage: hydrate
 change_type_source: explicit
+summary: Send automatic CI failure and merge conflict nudges to idle agents working on open PRs.
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-06T03:10:29Z
+last_updated: 2026-12-06T03:19:07Z

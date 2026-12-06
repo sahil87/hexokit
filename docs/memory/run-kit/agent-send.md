@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Agent-send backend: the transcript registry, adapter guards, Path and FileBackedPath resolution, OpenCode request-time export, and the pane injection engine for agent-targeted send and operator requests. Covers mode guards, sanitized paste, novelty probes, popup handling, gated Enter, and recovery."
+description: "Agent-send backend: the transcript registry, adapter guards, Path and FileBackedPath resolution, OpenCode request-time export, and the pane injection engine for agent-targeted sends, operator requests, and PR nudges. Covers mode guards, sanitized paste, novelty probes, popup handling, gated Enter, and recovery."
 ---
 # Agent Send
 
@@ -32,12 +32,11 @@ engine: rk *types into* the pane exactly as a human typist would — the pane
 stays the agent's parent process (Constitution VI) — via a sanitized
 named-buffer bracketed paste, a novelty echo probe, a composer-popup guard, a
 probe-gated Enter, asymmetric post-Enter observation, and evidence-gated
-recovery. Two API
-surfaces consume the one engine: `POST /api/windows/{windowId}/send`
+recovery. Daemon callers include `POST /api/windows/{windowId}/send`
 (`api/send.go` — the compose strip's delivery door, plus the selection
 broadcast's `target:"agent"` mode) and the operator-request routes
-(`api/operator.go`, via `injectIntoPane`). The cron deliverer
-(`internal/cron`'s `EngineDeliverer`) is a third engine client, sending
+(`api/operator.go`, via `injectIntoPane`). The [PR nudge tracker](/run-kit/pr-nudge.md) also uses `injectIntoPane`. The cron deliverer
+(`internal/cron`'s `EngineDeliverer`) uses the engine to send
 scheduled fires on its own per-client buffer `rk-cron-send` (see
 [cron](/run-kit/cron.md) § EngineDeliverer). The generic
 `POST /api/windows/{windowId}/keys` endpoint is a distinct contract, untouched
@@ -198,7 +197,7 @@ it as identity-only. (nnqu)
 
 The mutating half of the subsystem: one shared injection engine
 (`internal/inject`) that types a message into a window's resolved pane, consumed
-by two API surfaces over the same `agentSendEngine` + `agentSendTmux` adapter pair
+by daemon endpoints and trackers over the same `agentSendEngine` + `agentSendTmux` adapter pair
 (`api/send.go`). The compose strip's `POST /api/windows/{windowId}/send`
 (`handleWindowSend`) names an INTENT (`mode`) and resolves the target pane
 server-side per request — the client supplies only a windowID + text, never a
@@ -228,6 +227,8 @@ own session resolution and busy gate
 policy is REJECT, unlike this path's Allow + probe below) (260822-fih1). The
 engine's tmux primitives are the pane-targeted `internal/tmux` wrappers (§
 Pane-targeted tmux primitives and the injection interface).
+
+**Unattended sends.** The [PR nudge tracker](/run-kit/pr-nudge.md) checks that the window and its resolved agent pane are idle, sanitizes the facts line, and calls `injectIntoPane` with submit on. The shared path can append text to an unsent draft and submit both. Its post-Enter observation treats a changed capture as success, including a change from unrelated output. The daemon's shared-buffer lock serializes set-and-paste across tmux servers. These delivery limits are tracked under backlog item `lx0f`. (h1vs)
 
 **Selection broadcast = a client-side fan-out over `/send`.** The sidebar
 selection's bulk prompt broadcast (`Selection: Send prompt to N agents` →
