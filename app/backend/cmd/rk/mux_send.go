@@ -41,9 +41,8 @@ import (
 //
 // --force skips the gate (target existence is still validated); --answer and
 // --force are mutually exclusive. Refusals name the state, print to stderr,
-// exit 1. stdout carries exactly ONE report line: `delivered %N` (no
-// non-submission detected), `unverified %N` (Enter sent, pane unchanged), `staged %N`
-// (--no-enter), `sent %N` (--key sends), or the await report word when --await
+// exit 1. stdout carries exactly ONE report line: `delivered %N` (confirmed), `unverified %N` (Enter sent, confirmation unavailable), `staged %N`
+// (--no-enter), `pasted %N` (--raw), `sent %N` (--key), or the await report word when --await
 // is used. Exit codes follow the toolkit
 // convention: 0 success, 1 operational failure, 2 usage.
 
@@ -57,6 +56,7 @@ var (
 	muxSendAnswerFlag  bool
 	muxSendForceFlag   bool
 	muxSendNoEnterFlag bool
+	muxSendRawFlag     bool
 	muxSendAwaitFlag   string
 	muxSendTimeoutFlag int
 	muxSendJSONFlag    bool
@@ -72,6 +72,9 @@ const sendFlagAuto = "\x00auto"
 // § Receipts: one engine, one evidence vocabulary); the hints are the
 // machine-neutral next steps.
 const (
+	sendReasonDraftPresent     = "draft_present"
+	sendReasonComposerChanged  = "composer_changed"
+	sendReasonComposerUnknown  = "composer_unrecognized"
 	sendReasonProbeFailure     = "probe_failure"
 	sendReasonStagedSend       = "staged_send_failure"
 	sendReasonSubmitUnverified = "submit_unverified"
@@ -102,10 +105,10 @@ type sendReceipt struct {
 }
 
 var muxSendCmd = &cobra.Command{
-	Use:   "send <target> [<message> | -] [--key <key>]... [--answer | --force] [--no-enter] [--await[=<states>]] [--timeout <secs>]",
+	Use:   "send <target> [<message> | -] [--key <key>]... [--answer | --force] [--no-enter] [--raw] [--await[=<states>]] [--timeout <secs>]",
 	Short: "Deliver a message into an agent's pane, gated on its agent state",
-	Long: "Deliver a message into an agent's tmux pane with non-submission detection " +
-		"(bracketed paste + echo probe + probe-gated Enter + post-Enter frame observation), gated on the pane's " +
+	Long: "Deliver a message into an agent's tmux pane with submission verification " +
+		"(bracketed paste + echo probe + probe-gated Enter + post-Enter composer or agent-state evidence), gated on the pane's " +
 		tmux.AgentStateOption + ": idle sends; waiting refuses unless --answer (this send IS " +
 		"the answer it waits for); active always refuses; unknown warns and sends, naming " +
 		"the foreground process when it is not a plain shell. --force skips the gate. " +
@@ -115,17 +118,18 @@ var muxSendCmd = &cobra.Command{
 		"Payload (exactly one): a positional message, `-` to read it from stdin, or " +
 		"one or more --key <name> flags sending raw tmux key names (Enter, Up, C-c) " +
 		"post-gate with no paste or probe. --no-enter stages the text without " +
-		"submitting. --await[=<states>] (default idle,waiting) then blocks until the " +
+		"submitting. A draft already in the pane blocks either kind of text send, including with --force. " +
+		"--raw uses bracketed paste for shells and other panes, without a composer check, echo probe or appended Enter. " +
+		"It cannot combine with --key or --await. --await[=<states>] (default idle,waiting) then blocks until the " +
 		"peer reaches one of those states, printing the await report word; " +
 		"--timeout bounds that wait (observer only).\n\n" +
-		"Reports: delivered means no non-submission was detected; unverified means " +
-		"Enter was sent but the pane stayed unchanged; staged is --no-enter; sent " +
-		"is --key. An unverified send exits 1 and must be inspected before resending.\n\n" +
+		"Reports: delivered means submission was confirmed; unverified means confirmation was unavailable after Enter. " +
+		"staged is --no-enter, pasted is --raw, and sent is --key. An unverified send exits 1 and must be inspected before resending.\n\n" +
 		"--json emits exactly one JSON document on stdout: on success the delivery " +
 		"receipt {\"report\",\"target\",\"server\",\"enter\",\"await\"?} (the report word " +
 		"inside result; the human report line and the unverified line are suppressed); " +
 		"on failure {\"ok\":false,\"error\":{\"code\",\"message\",\"hint\"?,\"reason\"?}} " +
-		"with the injection outcome as reason (probe_failure, staged_send_failure, " +
+		"with the injection outcome as reason (draft_present, composer_unrecognized, composer_changed, probe_failure, staged_send_failure, " +
 		"submit_unverified). Exit codes are unchanged.\n\n" +
 		"Targets: %N (pane), @N (window — resolves to its agent pane), " +
 		"=session:window (exact). Bare session:window names are rejected.",
@@ -147,6 +151,8 @@ func init() {
 		"Skip the agent-state gate (the target must still exist)")
 	muxSendCmd.Flags().BoolVar(&muxSendNoEnterFlag, "no-enter", false,
 		"Stage the text in the input box without submitting (no Enter)")
+	muxSendCmd.Flags().BoolVar(&muxSendRawFlag, "raw", false,
+		"Paste with bracketed-paste support without a probe or appended Enter")
 	muxSendCmd.Flags().StringVar(&muxSendAwaitFlag, "await", "",
 		"After submitting, block until the peer reaches one of these states (optional set; default idle,waiting)")
 	muxSendCmd.Flags().Lookup("await").NoOptDefVal = sendFlagAuto
@@ -161,8 +167,11 @@ func init() {
 // live tmux server (the present.go/role.go pattern); the defaults delegate to
 // internal/tmux / internal/inject / the rk notify send path.
 var (
-	muxSendEngineSendFn = func(ctx context.Context, engine *inject.Engine, t inject.Tmux, server, paneID, text string, submit bool) error {
-		return engine.Send(ctx, t, server, paneID, text, submit)
+	muxSendEngineSendFn = func(ctx context.Context, engine *inject.Engine, t inject.Tmux, server, paneID, text string, opts inject.SendOpts) error {
+		return engine.Send(ctx, t, server, paneID, text, opts)
+	}
+	muxSendEngineRawFn = func(ctx context.Context, engine *inject.Engine, t inject.Tmux, server, paneID, text string) error {
+		return engine.SendRaw(ctx, t, server, paneID, text, inject.RawOpts{Bracketed: true})
 	}
 	muxSendKeysFn = func(ctx context.Context, paneID, server string, keys ...string) error {
 		return tmux.SendKeysToPane(ctx, paneID, server, keys...)
@@ -201,8 +210,11 @@ type cliInjectTmux struct {
 func (cliInjectTmux) ClearPaneMode(ctx context.Context, paneID, server string) error {
 	return tmux.ClearPaneModeCtx(ctx, paneID, server)
 }
-func (cliInjectTmux) CapturePane(ctx context.Context, paneID string, lines int, server string) (string, error) {
-	return tmux.CapturePaneCtx(ctx, paneID, lines, server)
+func (cliInjectTmux) CapturePane(ctx context.Context, paneID string, lines int, server string) (tmux.PaneCapture, error) {
+	return tmux.CapturePaneInputCtx(ctx, paneID, lines, server)
+}
+func (cliInjectTmux) PaneAgentState(ctx context.Context, paneID, server string) (tmux.AgentState, error) {
+	return tmux.PaneAgentState(ctx, paneID, server)
 }
 func (cliInjectTmux) SetBuffer(ctx context.Context, name, text, server string) error {
 	return tmux.SetBufferCtx(ctx, name, text, server)
@@ -244,12 +256,15 @@ func resolvePaneTarget(ctx context.Context, pt tmux.PaneTarget, server string) (
 
 // sendEnvelopeError maps a runMuxSend failure onto its envelope document: the
 // code from the exit class (the usageError wrap ⇒ usage, else operational) and
-// the /send route's 409 tokens as reason for the three engine sentinels.
+// the /send route's 409 tokens as reason for the engine outcomes.
 func sendEnvelopeError(err error) envelopeError {
 	e := envelopeError{Code: envelopeCodeForErr(err), Message: err.Error()}
 	var probeErr inject.ProbeFailure
 	var stagedErr inject.StagedSendFailure
 	var submitErr inject.SubmitUnverified
+	var draft inject.DraftPresent
+	var changed inject.ComposerChanged
+	var unknown inject.ComposerUnrecognized
 	switch {
 	case errors.As(err, &probeErr):
 		e.Reason, e.Hint = sendReasonProbeFailure, sendHintProbeFailure
@@ -257,6 +272,12 @@ func sendEnvelopeError(err error) envelopeError {
 		e.Reason, e.Hint = sendReasonStagedSend, sendHintStagedSend
 	case errors.As(err, &submitErr):
 		e.Reason, e.Hint = sendReasonSubmitUnverified, sendHintSubmitUnverified
+	case errors.As(err, &changed):
+		e.Reason = sendReasonComposerChanged
+	case errors.As(err, &draft):
+		e.Reason = sendReasonDraftPresent
+	case errors.As(err, &unknown):
+		e.Reason = sendReasonComposerUnknown
 	}
 	return e
 }
@@ -293,6 +314,9 @@ func runMuxSend(cmd *cobra.Command, args []string) error {
 	var message string
 	hasMessage := len(args) == 2
 	hasKeys := len(muxSendKeysFlag) > 0
+	if muxSendRawFlag && hasKeys {
+		return fail(usageError(fmt.Errorf("--raw cannot combine with --key")))
+	}
 	if hasMessage == hasKeys {
 		return fail(usageError(fmt.Errorf("exactly one payload is required: a positional message, `-` (stdin), or --key")))
 	}
@@ -312,6 +336,9 @@ func runMuxSend(cmd *cobra.Command, args []string) error {
 	}
 
 	awaitRequested := cmd.Flags().Changed("await")
+	if awaitRequested && muxSendRawFlag {
+		return fail(usageError(fmt.Errorf("--await cannot combine with --raw")))
+	}
 	if awaitRequested && muxSendNoEnterFlag {
 		return fail(usageError(fmt.Errorf("--await requires a submitted message — it cannot combine with --no-enter")))
 	}
@@ -381,7 +408,7 @@ func runMuxSend(cmd *cobra.Command, args []string) error {
 		// no echo and withholds Enter, and the caller is left guessing. Refuse
 		// typed text up front and name the keys. --force skips this with the
 		// rest of the gate.
-		if !hasKeys {
+		if !hasKeys && !muxSendRawFlag {
 			if content, err := muxCapturePaneFn(ctx, paneID, muxSendMenuLines, server); err == nil {
 				if r := promptscan.Scan(content); r.Indicator == promptscan.IndicatorSelectMenu {
 					highlighted := "the highlighted option"
@@ -407,10 +434,16 @@ func runMuxSend(cmd *cobra.Command, args []string) error {
 			return fail(fmt.Errorf("send-keys: %w", err))
 		}
 		report = "sent"
+	case muxSendRawFlag:
+		engine := inject.NewEngine(muxBufferNameFn())
+		if err := muxSendEngineRawFn(ctx, engine, cliInjectTmux{}, server, paneID, message); err != nil {
+			return fail(err)
+		}
+		report = "pasted"
 	default:
 		engine := inject.NewEngine(muxBufferNameFn())
 		recoveryAttempted := false
-		err := muxSendEngineSendFn(ctx, engine, cliInjectTmux{recoveryAttempted: &recoveryAttempted}, server, paneID, message, !muxSendNoEnterFlag)
+		err := muxSendEngineSendFn(ctx, engine, cliInjectTmux{recoveryAttempted: &recoveryAttempted}, server, paneID, message, inject.SendOpts{Submit: !muxSendNoEnterFlag})
 		if err != nil {
 			var probeErr inject.ProbeFailure
 			if errors.As(err, &probeErr) {

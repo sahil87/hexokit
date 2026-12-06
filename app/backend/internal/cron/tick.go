@@ -543,7 +543,13 @@ func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxS
 			// session seam (closed-ring plain resume), same logged-outcome
 			// contract as the argv path. A nil seam (and pane targets, always)
 			// falls through to the notify-degrade.
-			line.Outcome = sessionRespawner(ctx, fire).String()
+			outcome := sessionRespawner(ctx, fire)
+			if outcome.Held {
+				// The session is back even though its composer held delivery.
+				respawnedThisTick[fire.Entry.ID] = true
+				continue
+			}
+			line.Outcome = outcome.String()
 		case fire.Entry.IfAbsent == IfAbsentNotify || isRespawn:
 			if isRespawn {
 				// A respawn policy with no command to run (and no session

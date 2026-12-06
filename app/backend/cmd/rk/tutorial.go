@@ -207,7 +207,7 @@ func runTutorial(cmd *cobra.Command) error {
 // tests substitute a recorder so the command path runs tmux-free.
 var tutorialDeliverFn = func(ctx context.Context, engine *inject.Engine, t inject.Tmux, server, paneID, text string, opts inject.ReadyOpts) (inject.Readiness, error) {
 	opts.State = boundedPaneAgentState
-	return inject.DeliverWhenReady(ctx, t, server, paneID, inject.Sanitize(text), true, engine, opts)
+	return inject.DeliverWhenReady(ctx, t, server, paneID, inject.Sanitize(text), inject.SendOpts{Submit: true, Unattended: true}, engine, opts)
 }
 
 // findTutorialWindowID scans `tmux list-windows -F '#{window_id}\t#{window_name}'`

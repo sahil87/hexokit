@@ -82,12 +82,13 @@ jq -r 'select(.type=="user" and (.message.content|type)=="string") | .message.co
 Get pane ids from `rk mux inventory --json -L <server>`, and skip the `_rk-ctl` session (role `control`; it is rk's own).
 
 ```sh
-rk mux send -L <server> %N "claude --dangerously-skip-permissions --resume <uuid>"
+rk mux send -L <server> %N --raw "claude --dangerously-skip-permissions --resume <uuid>"
+rk mux send -L <server> %N --key Enter
 rk mux await -L <server> --ready %N               # ready | parked (a wall) | narrow
 rk mux send -L <server> %N --key Down --key Enter # only after reading a parked wall's snippet
 ```
 
-- A shell pane has no agent state, so `send` warns `sending ungated` and delivers. That is expected.
+- A shell pane has no agent state. Expect the `sending ungated` warning, then `pasted` for the launch command and `sent` for Enter.
 - Resume with the launcher the pane ran. rk's default is `claude --dangerously-skip-permissions`; a worker spawned with other flags (model, permission mode, `-n <name>`) gets them back from whoever spawned it.
 - A trust prompt for `$HOME` opens on **No, exit**: `Down` then `Enter` accepts. Judge each wall from its snippet; never answer one blind.
 - A resumed agent loads its conversation and waits. It does nothing until prompted.
@@ -117,7 +118,7 @@ An MCP client runs the same steps through this server's tools. Pass `server` to 
 | 2. Pick | `snapshot_show(server)`, or `snapshot_show(server, at)` for a history entry |
 | 3. Restore | `snapshot_restore(server)` or `snapshot_restore(server, at)` |
 | 4. Match | `send(server, target, message)` the step-4 commands into a restored shell pane, then `capture(server, target, lines)` |
-| 5. Resume | `send(server, target, message)` the launch command, `await(server, target, ready)`, then `answer(server, target, key)` for a wall |
+| 5. Resume | `send(server, target, message)` the launch command, `await(server, target, ready)`, then `answer(server, target, key)` for a wall. On `submit_unverified`, capture the pane to check whether the shell started the launcher before resending |
 | 6. Read first | `capture(server, target, lines)` the resumed agent's screen before you send it anything |
 | 7. Verify | `inventory(server)` |
 

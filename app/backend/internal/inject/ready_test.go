@@ -76,7 +76,7 @@ func TestAwaitReadyStaleSentinelNeedsNovelty(t *testing.T) {
 		settled, settled, // settle with the stale sentinel in-frame
 		settled,                      // guard recheck
 		settled + " #rk-ready-probe", // echo: count 2 > baseline 1
-		settled, // clear verify
+		settled,                      // clear verify
 	}}
 	r, err := AwaitReady(context.Background(), ft, "srv", "%1", ReadyOpts{Sleep: noSleep})
 	if err != nil || r != ReadyByEcho {
@@ -131,7 +131,7 @@ func TestAwaitReadyDeepScrollbackEchoClassifies(t *testing.T) {
 		settled, settled, // settle
 		settled,                      // guard recheck
 		settled + " #rk-ready-probe", // probe echo
-		settled, // clear verify
+		settled,                      // clear verify
 	}}
 	r, err := AwaitReady(context.Background(), ft, "srv", "%1", ReadyOpts{Sleep: noSleep})
 	if err != nil || r != ReadyByEcho {
@@ -380,12 +380,12 @@ func TestAwaitReadyPaneModeGuardBeforePaste(t *testing.T) {
 	// the re-settled real screen classifies normally.
 	ft := &fakeTmux{captureResults: []string{
 		"scrolled view", "scrolled view", // settle on the copy-mode frame
-		"shell>",                  // guard recheck: repaint (a mode was cancelled) → no paste
-		"shell>",                  // next poll
-		"shell>",                  // settle on the real screen
-		"shell>",                  // guard recheck: unchanged, probe proceeds
-		"shell> #rk-ready-probe",  // probe echo
-		"shell>",                  // clear verify
+		"shell>",                 // guard recheck: repaint (a mode was cancelled) → no paste
+		"shell>",                 // next poll
+		"shell>",                 // settle on the real screen
+		"shell>",                 // guard recheck: unchanged, probe proceeds
+		"shell> #rk-ready-probe", // probe echo
+		"shell>",                 // clear verify
 	}}
 	r, err := AwaitReady(context.Background(), ft, "srv", "%1", ReadyOpts{Sleep: noSleep})
 	if err != nil || r != ReadyByEcho {
@@ -514,10 +514,10 @@ func TestAwaitReadySizeErrorRePolls(t *testing.T) {
 	ft := &fakeTmux{
 		captureResults: []string{
 			settled, settled, // settle — size read fails, no probe
-			settled,                    // next poll: settled again, size reads fine
-			settled,                    // guard recheck
+			settled,                      // next poll: settled again, size reads fine
+			settled,                      // guard recheck
 			settled + " #rk-ready-probe", // probe echo
-			settled,                    // clear verify
+			settled,                      // clear verify
 		},
 		sizeErrs: []error{errors.New("display-message wedged")},
 	}
@@ -562,7 +562,7 @@ func TestDeliverWhenReadyNarrowSkipsSend(t *testing.T) {
 		sizeH:          14,
 	}
 	engine := NewEngine("rk-test")
-	r, err := DeliverWhenReady(context.Background(), ft, "srv", "%7", "hi", true, engine, ReadyOpts{Sleep: noSleep})
+	r, err := DeliverWhenReady(context.Background(), ft, "srv", "%7", "hi", SendOpts{Submit: true}, engine, ReadyOpts{Sleep: noSleep})
 	if !errors.Is(err, ErrNarrow) {
 		t.Fatalf("DeliverWhenReady() error = %v, want ErrNarrow", err)
 	}
@@ -582,20 +582,20 @@ func TestDeliverWhenReadyComposite(t *testing.T) {
 	fastSubmit(t)
 	// Capture script: two identical frames settle readiness; the sentinel echo
 	// probe and its clear; then the engine's baseline, the echo probe (needle
-	// newly present), and a changed post-Enter frame. The script is consumed
+	// newly present), and a cleared post-Enter composer. The script is consumed
 	// in order across BOTH phases.
 	const kickoff = "do the thing"
 	ft := &fakeTmux{captureResults: []string{
 		"boot", "boot", // readiness settle
-		"boot",                           // guard recheck
-		"boot #rk-ready-probe",           // readiness probe: sentinel echoed
-		"boot",                           // sentinel clear verify
-		"boot",                           // engine baseline (needle count 0)
-		"boot\n> do the thing",           // echo probe: needle newly present
-		"boot\n> do the thing\nworking…", // post-Enter: frame changed → no claim
+		"boot",                             // guard recheck
+		"boot #rk-ready-probe",             // readiness probe: sentinel echoed
+		"boot",                             // sentinel clear verify
+		"boot",                             // engine baseline (needle count 0)
+		"boot\n> do the thing",             // echo probe: needle newly present
+		"boot\ndo the thing\nworking…\n> ", // post-Enter: composer cleared
 	}}
 	engine := NewEngine("rk-test")
-	r, err := DeliverWhenReady(context.Background(), ft, "srv", "%7", kickoff, true, engine, ReadyOpts{Sleep: noSleep})
+	r, err := DeliverWhenReady(context.Background(), ft, "srv", "%7", kickoff, SendOpts{Submit: true}, engine, ReadyOpts{Sleep: noSleep})
 	if err != nil {
 		t.Fatalf("DeliverWhenReady() = %v", err)
 	}
@@ -620,7 +620,7 @@ func TestDeliverWhenReadyParkedSkipsSend(t *testing.T) {
 		captureResult:  wall,
 	}
 	engine := NewEngine("rk-test")
-	_, err := DeliverWhenReady(context.Background(), ft, "srv", "%7", "hi", true, engine, ReadyOpts{Sleep: noSleep})
+	_, err := DeliverWhenReady(context.Background(), ft, "srv", "%7", "hi", SendOpts{Submit: true}, engine, ReadyOpts{Sleep: noSleep})
 	if !errors.Is(err, ErrParked) {
 		t.Fatalf("DeliverWhenReady() error = %v, want ErrParked", err)
 	}
@@ -638,7 +638,7 @@ func TestDeliverWhenReadyParkedSkipsSend(t *testing.T) {
 func TestDeliverWhenReadyAwaitFailureSkipsSend(t *testing.T) {
 	ft := &fakeTmux{captureResults: []string{"a", "b", "c"}}
 	engine := NewEngine("rk-test")
-	_, err := DeliverWhenReady(context.Background(), ft, "srv", "%7", "hi", true, engine, ReadyOpts{
+	_, err := DeliverWhenReady(context.Background(), ft, "srv", "%7", "hi", SendOpts{Submit: true}, engine, ReadyOpts{
 		Deadline: 20 * time.Millisecond,
 		Sleep:    noSleep,
 	})
@@ -658,7 +658,7 @@ func TestDeliverWhenReadySendFailureReturnsReadiness(t *testing.T) {
 		setBufferErr:  fmt.Errorf("buffer boom"),
 	}
 	engine := NewEngine("rk-test")
-	r, err := DeliverWhenReady(context.Background(), ft, "srv", "%7", "hi", true, engine, ReadyOpts{
+	r, err := DeliverWhenReady(context.Background(), ft, "srv", "%7", "hi", SendOpts{Submit: true}, engine, ReadyOpts{
 		State: stateScript(sp("idle:1751790000:4242", nil)),
 		Sleep: noSleep,
 	})

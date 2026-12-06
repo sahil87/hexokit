@@ -47,8 +47,11 @@ type cronInjectTmux struct{}
 func (cronInjectTmux) ClearPaneMode(ctx context.Context, paneID, server string) error {
 	return tmux.ClearPaneModeCtx(ctx, paneID, server)
 }
-func (cronInjectTmux) CapturePane(ctx context.Context, paneID string, lines int, server string) (string, error) {
-	return tmux.CapturePaneCtx(ctx, paneID, lines, server)
+func (cronInjectTmux) CapturePane(ctx context.Context, paneID string, lines int, server string) (tmux.PaneCapture, error) {
+	return tmux.CapturePaneInputCtx(ctx, paneID, lines, server)
+}
+func (cronInjectTmux) PaneAgentState(ctx context.Context, paneID, server string) (tmux.AgentState, error) {
+	return tmux.PaneAgentState(ctx, paneID, server)
 }
 func (cronInjectTmux) SetBuffer(ctx context.Context, name, text, server string) error {
 	return tmux.SetBufferCtx(ctx, name, text, server)
@@ -79,7 +82,7 @@ type EngineDeliverer struct {
 	readState func(ctx context.Context, paneID, server string) (tmux.AgentState, error)
 	// now is the hold-bound clock.
 	now  func() time.Time
-	send func(ctx context.Context, t inject.Tmux, server, paneID, text string, submit bool) error
+	send func(ctx context.Context, t inject.Tmux, server, paneID, text string, opts inject.SendOpts) error
 }
 
 // NewEngineDeliverer returns the deliverer on its own engine (buffer
@@ -111,36 +114,38 @@ func NewEngineDeliverer() *EngineDeliverer {
 //     anchor advances and the next attempt is the next due period. No hold
 //     bound applies: DefaultHoldWindow is never consulted for this policy.
 //
-// Idle and unknown ("") states deliver: an unknown-state pane carries no
-// gateable signal. A state-read error is `failed: agent-state read: …`; a
+// Idle and unknown states reach the engine. A composer hold follows the
+// bounded hold policy (or skips for skip-if-busy). A state-read error is `failed: agent-state read: …`; a
 // send error is `failed: <detail>` — logged failures advance the anchor, so
 // the retry lands next due period, not next tick.
 func (d *EngineDeliverer) Deliver(ctx context.Context, fire Fire) Outcome {
-	if fire.Entry.Deliver == DeliverWhenIdle {
+	if fire.Entry.Deliver == DeliverWhenIdle || fire.Entry.Deliver == DeliverSkipIfBusy {
 		state, err := d.readState(ctx, fire.PaneID, fire.Server)
 		if err != nil {
 			return Outcome{Status: "failed", Detail: "agent-state read: " + err.Error()}
 		}
 		if state == tmux.AgentStateActive || state == tmux.AgentStateWaiting {
-			if d.now().Sub(fire.DueAt) > DefaultHoldWindow {
-				return Outcome{Status: "held-expired", Detail: state.String()}
-			}
-			return Outcome{Status: "held-busy", Detail: state.String(), Held: true}
+			return BlockedDelivery(fire, d.now(), state.String())
 		}
 	}
-	if fire.Entry.Deliver == DeliverSkipIfBusy {
-		state, err := d.readState(ctx, fire.PaneID, fire.Server)
-		if err != nil {
-			return Outcome{Status: "failed", Detail: "agent-state read: " + err.Error()}
+	if err := d.send(ctx, cronInjectTmux{}, fire.Server, fire.PaneID, inject.Sanitize(fire.Text()), inject.SendOpts{Submit: true, Unattended: true}); err != nil {
+		if inject.IsComposerHold(err) {
+			return BlockedDelivery(fire, d.now(), err.Error())
 		}
-		if state == tmux.AgentStateActive || state == tmux.AgentStateWaiting {
-			// Held deliberately UNSET: the skip is logged so the anchor
-			// advances to this due point.
-			return Outcome{Status: "skipped-busy", Detail: state.String()}
-		}
-	}
-	if err := d.send(ctx, cronInjectTmux{}, fire.Server, fire.PaneID, inject.Sanitize(fire.Text()), true); err != nil {
 		return Outcome{Status: "failed", Detail: err.Error()}
 	}
 	return Outcome{Status: "delivered"}
+}
+
+// BlockedDelivery applies the fire's skip or bounded hold policy when nothing
+// was pasted. The next tick retries a held fire without advancing its anchor.
+func BlockedDelivery(fire Fire, now time.Time, detail string) Outcome {
+	switch {
+	case fire.Entry.Deliver == DeliverSkipIfBusy:
+		return Outcome{Status: "skipped-busy", Detail: detail}
+	case now.Sub(fire.DueAt) > DefaultHoldWindow:
+		return Outcome{Status: "held-expired", Detail: detail}
+	default:
+		return Outcome{Status: "held-busy", Detail: detail, Held: true}
+	}
 }

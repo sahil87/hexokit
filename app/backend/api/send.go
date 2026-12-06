@@ -89,11 +89,11 @@ func (s *Server) handleWindowSend(w http.ResponseWriter, r *http.Request) {
 	tmuxAdapter := agentSendTmux{s.tmux}
 	switch body.Mode {
 	case "submit":
-		err = agentSendEngine.Send(ctx, tmuxAdapter, server, paneID, body.Text, true)
+		err = agentSendEngine.Send(ctx, tmuxAdapter, server, paneID, body.Text, inject.SendOpts{Submit: true})
 	case "insert-line":
-		err = agentSendEngine.Send(ctx, tmuxAdapter, server, paneID, body.Text, false)
+		err = agentSendEngine.Send(ctx, tmuxAdapter, server, paneID, body.Text, inject.SendOpts{})
 	case "raw":
-		err = agentSendEngine.SendRaw(ctx, tmuxAdapter, server, paneID, body.Text)
+		err = agentSendEngine.SendRaw(ctx, tmuxAdapter, server, paneID, body.Text, inject.RawOpts{})
 	case "enter":
 		err = agentSendEngine.PressEnter(ctx, tmuxAdapter, server, paneID)
 	}
@@ -120,19 +120,54 @@ func (s *Server) handleWindowSend(w http.ResponseWriter, r *http.Request) {
 			writeErrorCode(w, http.StatusConflict, "staged_send_failure", stagedErr.Error())
 			return
 		}
+		if writeComposerChanged(w, err) {
+			return
+		}
 		var submitErr inject.SubmitUnverified
 		if errors.As(err, &submitErr) {
 			writeErrorCode(w, http.StatusConflict, "submit_unverified", submitErr.Error())
 			return
 		}
-		writeError(w, http.StatusInternalServerError, err.Error())
+		if !writeComposerHold(w, err) {
+			writeError(w, http.StatusInternalServerError, err.Error())
+		}
 		return
 	}
 
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+func writeComposerHold(w http.ResponseWriter, err error) bool {
+	var draft inject.DraftPresent
+	var unknown inject.ComposerUnrecognized
+	switch {
+	case errors.As(err, &draft):
+		writeErrorCode(w, http.StatusConflict, "draft_present", draft.Error())
+	case errors.As(err, &unknown):
+		writeErrorCode(w, http.StatusConflict, "composer_unrecognized", unknown.Error())
+	default:
+		return false
+	}
+	return true
+}
+
+func writeComposerChanged(w http.ResponseWriter, err error) bool {
+	var changed inject.ComposerChanged
+	if !errors.As(err, &changed) {
+		return false
+	}
+	writeErrorCode(w, http.StatusConflict, "composer_changed", changed.Error())
+	return true
+}
+
 func isRecoverableSendFailure(err error) bool {
+	var changed inject.ComposerChanged
+	if errors.As(err, &changed) {
+		return true
+	}
+	if inject.IsComposerHold(err) {
+		return true
+	}
 	var probeErr inject.ProbeFailure
 	if errors.As(err, &probeErr) {
 		return true
@@ -171,8 +206,11 @@ type agentSendTmux struct{ ops TmuxOps }
 func (a agentSendTmux) ClearPaneMode(ctx context.Context, paneID, server string) error {
 	return a.ops.ClearPaneMode(ctx, paneID, server)
 }
-func (a agentSendTmux) CapturePane(ctx context.Context, paneID string, lines int, server string) (string, error) {
+func (a agentSendTmux) CapturePane(ctx context.Context, paneID string, lines int, server string) (tmux.PaneCapture, error) {
 	return a.ops.CapturePane(ctx, paneID, lines, server)
+}
+func (a agentSendTmux) PaneAgentState(ctx context.Context, paneID, server string) (tmux.AgentState, error) {
+	return a.ops.PaneAgentState(ctx, paneID, server)
 }
 func (a agentSendTmux) SetBuffer(ctx context.Context, _, text, server string) error {
 	return a.ops.SetAgentSendBuffer(ctx, text, server)
@@ -199,23 +237,14 @@ func (agentSendTmux) PaneSize(ctx context.Context, paneID, server string) (int, 
 
 // agentSendEngine is the daemon's engine instance: bound to the shared
 // rk-agent-send buffer, it carries the per-(server,pane) lock map and the
-// set→paste cross-pane mutex (see inject.Engine). Package-level because the
+// per-server paste lock (see inject.Engine). Package-level because the
 // serialization domain is the tmux server, not the Server value — two sends
 // racing the same pane must serialize even across handler instances.
 var agentSendEngine = inject.NewEngine(tmux.AgentSendBuffer)
 
-// injectIntoPane is the daemon's ONE adapter onto the shared injection
-// engine (internal/inject), serving the operator request path — the engine
-// runs baseline capture → set-buffer → paste-buffer (-d -p, bracketed) →
-// NOVELTY echo probe → send-keys Enter → whole-frame submit verification and
-// evidence-gated recovery, serialized per (server, paneID) with the set→paste
-// critical section additionally serialized across panes. See inject.Engine.Send
-// for the full sequence contract.
-//
-// Failure types preserve whether the text is untouched, staged before Enter,
-// or unverified after Enter so each caller can give safe recovery guidance.
-func (s *Server) injectIntoPane(ctx context.Context, server, paneID, text string, submit bool) error {
-	return agentSendEngine.Send(ctx, agentSendTmux{s.tmux}, server, paneID, text, submit)
+// injectIntoPane runs the shared engine for daemon-originated deliveries.
+func (s *Server) injectIntoPane(ctx context.Context, server, paneID, text string, opts inject.SendOpts) error {
+	return agentSendEngine.Send(ctx, agentSendTmux{s.tmux}, server, paneID, text, opts)
 }
 
 // resolveWindowActivePane returns the active pane for a window from one

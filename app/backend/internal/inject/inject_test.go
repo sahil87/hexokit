@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"rk/internal/tmux"
 )
 
 // fastProbe shrinks the probe settle/gap so the retry loop runs quickly under
@@ -44,6 +46,7 @@ type fakeTmux struct {
 	captureResult  string
 	captureResults []string
 	captureErr     error
+	states         []tmux.AgentState
 	captureErrs    []error
 	clearModeErr   error
 	setBufferErr   error
@@ -86,7 +89,7 @@ func (f *fakeTmux) ClearPaneMode(_ context.Context, _ string, _ string) error {
 	return f.clearModeErr
 }
 
-func (f *fakeTmux) CapturePane(_ context.Context, _ string, lines int, _ string) (string, error) {
+func (f *fakeTmux) CapturePane(_ context.Context, _ string, lines int, _ string) (tmux.PaneCapture, error) {
 	f.record("capture-pane")
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -94,17 +97,17 @@ func (f *fakeTmux) CapturePane(_ context.Context, _ string, lines int, _ string)
 		err := f.captureErrs[0]
 		f.captureErrs = f.captureErrs[1:]
 		if err != nil {
-			return "", err
+			return tmux.PaneCapture{}, err
 		}
 	} else if f.captureErr != nil {
-		return "", f.captureErr
+		return tmux.PaneCapture{}, f.captureErr
 	}
 	if len(f.captureResults) > 0 {
 		r := f.captureResults[0]
 		f.captureResults = f.captureResults[1:]
-		return tailLines(r, lines), nil
+		return tmux.PaneCapture{Text: tailLines(r, lines), CursorRow: -1}, nil
 	}
-	return tailLines(f.captureResult, lines), nil
+	return tmux.PaneCapture{Text: tailLines(f.captureResult, lines), CursorRow: -1}, nil
 }
 
 // tailLines simulates capture-pane's tail-depth window: the last `lines`
@@ -120,6 +123,17 @@ func tailLines(s string, lines int) string {
 		return s
 	}
 	return strings.Join(rows[len(rows)-lines:], "\n")
+}
+
+func (f *fakeTmux) PaneAgentState(context.Context, string, string) (tmux.AgentState, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.states) == 0 {
+		return tmux.AgentStateUnknown, nil
+	}
+	state := f.states[0]
+	f.states = f.states[1:]
+	return state, nil
 }
 
 func (f *fakeTmux) SetBuffer(_ context.Context, name, text, _ string) error {
@@ -213,7 +227,7 @@ func (f *fakeTmux) PaneSize(_ context.Context, _ string, _ string) (int, int, er
 
 func TestSendRawOrder(t *testing.T) {
 	ft := &fakeTmux{}
-	err := NewEngine("rk-send-raw").SendRaw(context.Background(), ft, "default", "%5", "a\tb\nc")
+	err := NewEngine("rk-send-raw").SendRaw(context.Background(), ft, "default", "%5", "a\tb\nc", RawOpts{})
 	if err != nil {
 		t.Fatalf("SendRaw: %v", err)
 	}
@@ -247,8 +261,8 @@ func TestPressEnterOrder(t *testing.T) {
 func TestSendGuardRunsBeforeBaseline(t *testing.T) {
 	fastProbe(t)
 	fastSubmit(t)
-	ft := &fakeTmux{captureResults: []string{"❯ ", "❯ hi", "hi\nworking"}}
-	if err := NewEngine("rk-guard-order").Send(context.Background(), ft, "default", "%5", "hi", true); err != nil {
+	ft := &fakeTmux{captureResults: []string{"❯ ", "❯ hi", "hi\nworking\n❯ "}}
+	if err := NewEngine("rk-guard-order").Send(context.Background(), ft, "default", "%5", "hi", SendOpts{Submit: true}); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
 	calls := ft.callStream()
@@ -267,7 +281,7 @@ func TestGuardFailureAbortsPrePaste(t *testing.T) {
 
 	t.Run("Send", func(t *testing.T) {
 		ft := &fakeTmux{clearModeErr: guardErr}
-		err := NewEngine("rk-guard-fail").Send(context.Background(), ft, "default", "%5", "hi", true)
+		err := NewEngine("rk-guard-fail").Send(context.Background(), ft, "default", "%5", "hi", SendOpts{Submit: true})
 		if !errors.Is(err, guardErr) {
 			t.Fatalf("err = %v, want the wrapped guard error", err)
 		}
@@ -277,7 +291,7 @@ func TestGuardFailureAbortsPrePaste(t *testing.T) {
 	})
 	t.Run("SendRaw", func(t *testing.T) {
 		ft := &fakeTmux{clearModeErr: guardErr}
-		err := NewEngine("rk-guard-fail").SendRaw(context.Background(), ft, "default", "%5", "hi")
+		err := NewEngine("rk-guard-fail").SendRaw(context.Background(), ft, "default", "%5", "hi", RawOpts{})
 		if !errors.Is(err, guardErr) {
 			t.Fatalf("err = %v, want the wrapped guard error", err)
 		}
@@ -306,11 +320,11 @@ func TestSendRawSamePaneSerializesWithSend(t *testing.T) {
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		_ = engine.Send(context.Background(), ft, "default", "%5", "message", true)
+		_ = engine.Send(context.Background(), ft, "default", "%5", "message", SendOpts{Submit: true})
 	}()
 	go func() {
 		defer wg.Done()
-		_ = engine.SendRaw(context.Background(), ft, "default", "%5", "raw")
+		_ = engine.SendRaw(context.Background(), ft, "default", "%5", "raw", RawOpts{})
 	}()
 	wg.Wait()
 
@@ -333,7 +347,7 @@ func TestSendShortNeedleOccurrenceCounts(t *testing.T) {
 
 	t.Run("flat count fails closed", func(t *testing.T) {
 		ft := &fakeTmux{captureResults: []string{"old ok\n❯ ", "❯ ok"}, captureResult: "❯ ok"}
-		err := NewEngine("rk-short-flat").Send(context.Background(), ft, "default", "%5", "ok", true)
+		err := NewEngine("rk-short-flat").Send(context.Background(), ft, "default", "%5", "ok", SendOpts{Submit: true})
 		var probeErr ProbeFailure
 		if !errors.As(err, &probeErr) {
 			t.Fatalf("err = %v, want ProbeFailure", err)
@@ -344,8 +358,8 @@ func TestSendShortNeedleOccurrenceCounts(t *testing.T) {
 	})
 
 	t.Run("fresh occurrence passes", func(t *testing.T) {
-		ft := &fakeTmux{captureResults: []string{"old ok\n❯ ", "old ok\n❯ ok", "working"}}
-		if err := NewEngine("rk-short-fresh").Send(context.Background(), ft, "default", "%5", "ok", true); err != nil {
+		ft := &fakeTmux{captureResults: []string{"old ok\n❯ ", "old ok\n❯ ok", "working\n❯ "}}
+		if err := NewEngine("rk-short-fresh").Send(context.Background(), ft, "default", "%5", "ok", SendOpts{Submit: true}); err != nil {
 			t.Fatalf("Send: %v", err)
 		}
 		if !ft.enterCalled {
@@ -360,10 +374,10 @@ func TestSendShortNeedleOccurrenceCounts(t *testing.T) {
 func TestSendOrderAndEnter(t *testing.T) {
 	fastProbe(t)
 	fastSubmit(t)
-	ft := &fakeTmux{captureResults: []string{"❯ ", "❯ hello world", "hello world\nworking"}}
+	ft := &fakeTmux{captureResults: []string{"❯ ", "❯ hello world", "hello world\nworking\n❯ "}}
 	e := NewEngine("rk-send-123")
 
-	if err := e.Send(context.Background(), ft, "default", "%5", "hello world", true); err != nil {
+	if err := e.Send(context.Background(), ft, "default", "%5", "hello world", SendOpts{Submit: true}); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
 	want := []string{"clear-pane-mode", "capture-pane", "set-buffer", "paste-buffer", "capture-pane", "send-keys", "capture-pane"}
@@ -385,7 +399,7 @@ func TestSendProbeFailsClosed(t *testing.T) {
 	ft := &fakeTmux{captureResult: "unrelated pane output"}
 	e := NewEngine("rk-agent-send")
 
-	err := e.Send(context.Background(), ft, "default", "%5", "hello world", true)
+	err := e.Send(context.Background(), ft, "default", "%5", "hello world", SendOpts{Submit: true})
 	var pf ProbeFailure
 	if !errors.As(err, &pf) {
 		t.Fatalf("err = %v, want ProbeFailure", err)
@@ -412,7 +426,7 @@ func TestSendInsertSkipsEnter(t *testing.T) {
 	ft := &fakeTmux{captureResults: []string{"❯ ", "❯ stage me"}}
 	e := NewEngine("rk-send-9")
 
-	if err := e.Send(context.Background(), ft, "default", "%5", "stage me", false); err != nil {
+	if err := e.Send(context.Background(), ft, "default", "%5", "stage me", SendOpts{}); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
 	want := []string{"clear-pane-mode", "capture-pane", "set-buffer", "paste-buffer", "capture-pane"}
@@ -434,7 +448,7 @@ func TestSendTmuxFailureVerbatim(t *testing.T) {
 	ft := &fakeTmux{captureResult: "❯ ", pasteErr: errors.New("tmux exploded")}
 	e := NewEngine("rk-agent-send")
 
-	err := e.Send(context.Background(), ft, "default", "%5", "hi", true)
+	err := e.Send(context.Background(), ft, "default", "%5", "hi", SendOpts{Submit: true})
 	var pf ProbeFailure
 	if errors.As(err, &pf) {
 		t.Fatalf("err = %v, must not be a ProbeFailure (tmux fault is distinct)", err)
@@ -492,7 +506,7 @@ func TestSendPostPasteFailuresAreStaged(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := NewEngine("rk-send-staged").Send(tt.ctx(), tt.ops, "default", "%5", "hello", true)
+			err := NewEngine("rk-send-staged").Send(tt.ctx(), tt.ops, "default", "%5", "hello", SendOpts{Submit: true})
 			var staged StagedSendFailure
 			if !errors.As(err, &staged) {
 				t.Fatalf("err = %v, want StagedSendFailure", err)
@@ -521,7 +535,7 @@ func TestSendPrePasteFailuresRemainPlain(t *testing.T) {
 		{"paste buffer", &fakeTmux{captureResult: "pane\n❯ ", pasteErr: wantErr}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			err := NewEngine("rk-send-plain").Send(context.Background(), tt.ops, "default", "%5", "hello", true)
+			err := NewEngine("rk-send-plain").Send(context.Background(), tt.ops, "default", "%5", "hello", SendOpts{Submit: true})
 			if !errors.Is(err, wantErr) {
 				t.Fatalf("err = %v, want wrapped cause %v", err, wantErr)
 			}
@@ -542,7 +556,7 @@ func TestSendWhitespaceOnlyNeedleFailsClosed(t *testing.T) {
 	ft := &fakeTmux{}
 	e := NewEngine("rk-agent-send")
 
-	err := e.Send(context.Background(), ft, "default", "%5", "  \n\t ", true)
+	err := e.Send(context.Background(), ft, "default", "%5", "  \n\t ", SendOpts{Submit: true})
 	var pf ProbeFailure
 	if !errors.As(err, &pf) {
 		t.Fatalf("err = %v, want ProbeFailure", err)
@@ -559,7 +573,7 @@ func TestSendSamePaneSerializes(t *testing.T) {
 	fastProbe(t)
 	// Every capture is stale → both sends deterministically fail the probe, so
 	// each block is a fixed shape regardless of goroutine order.
-	ft := &fakeTmux{captureResult: "❯ stale line"}
+	ft := &fakeTmux{captureResult: "stale line\n❯ "}
 	e := NewEngine("rk-agent-send")
 
 	var wg sync.WaitGroup
@@ -567,7 +581,7 @@ func TestSendSamePaneSerializes(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_ = e.Send(context.Background(), ft, "default", "%5", "msg", true)
+			_ = e.Send(context.Background(), ft, "default", "%5", "msg", SendOpts{Submit: true})
 		}()
 	}
 	wg.Wait()
@@ -588,7 +602,7 @@ func TestSendSamePaneSerializes(t *testing.T) {
 // followed by its paste-buffer — never set,set,…,paste,paste).
 func TestSendCrossPaneSetPasteAtomic(t *testing.T) {
 	fastProbe(t)
-	ft := &fakeTmux{captureResult: "❯ stale line"}
+	ft := &fakeTmux{captureResult: "stale line\n❯ "}
 	e := NewEngine("rk-agent-send")
 
 	var wg sync.WaitGroup
@@ -596,7 +610,7 @@ func TestSendCrossPaneSetPasteAtomic(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_ = e.Send(context.Background(), ft, "default", pane, "msg", true)
+			_ = e.Send(context.Background(), ft, "default", pane, "msg", SendOpts{Submit: true})
 		}()
 	}
 	wg.Wait()
@@ -627,14 +641,14 @@ func TestSendCrossPaneSetPasteAtomic(t *testing.T) {
 func TestSendDistinctEnginesShareNothing(t *testing.T) {
 	fastProbe(t)
 	fastSubmit(t)
-	slow := &fakeTmux{captureResults: []string{"❯ ", "❯ hi", "hi\nworking"}}
-	fast := &fakeTmux{captureResults: []string{"❯ ", "❯ hi", "hi\nworking"}}
+	slow := &fakeTmux{captureResults: []string{"❯ ", "❯ hi", "hi\nworking\n❯ "}}
+	fast := &fakeTmux{captureResults: []string{"❯ ", "❯ hi", "hi\nworking\n❯ "}}
 	e1 := NewEngine("rk-agent-send")
 	e2 := NewEngine("rk-send-42")
 
 	done := make(chan error, 1)
-	go func() { done <- e2.Send(context.Background(), fast, "default", "%5", "hi", true) }()
-	if err := e1.Send(context.Background(), slow, "default", "%5", "hi", true); err != nil {
+	go func() { done <- e2.Send(context.Background(), fast, "default", "%5", "hi", SendOpts{Submit: true}) }()
+	if err := e1.Send(context.Background(), slow, "default", "%5", "hi", SendOpts{Submit: true}); err != nil {
 		t.Fatalf("e1.Send: %v", err)
 	}
 	if err := <-done; err != nil {
@@ -642,12 +656,12 @@ func TestSendDistinctEnginesShareNothing(t *testing.T) {
 	}
 }
 
-func TestSendChangedFrameReturnsNilWithoutRecovery(t *testing.T) {
+func TestSendComposerClearedWithoutRecovery(t *testing.T) {
 	fastProbe(t)
 	fastSubmit(t)
-	ft := &fakeTmux{captureResults: []string{"❯ ", "pane\n❯ hello", "hello\nworking"}}
+	ft := &fakeTmux{captureResults: []string{"❯ ", "pane\n❯ hello", "hello\nworking\n❯ "}}
 
-	if err := NewEngine("rk-send-fast").Send(context.Background(), ft, "default", "%5", "hello", true); err != nil {
+	if err := NewEngine("rk-send-fast").Send(context.Background(), ft, "default", "%5", "hello", SendOpts{Submit: true}); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
 	if captures := countCalls(ft.callStream(), "capture-pane"); captures != 3 {
@@ -658,23 +672,19 @@ func TestSendChangedFrameReturnsNilWithoutRecovery(t *testing.T) {
 	}
 }
 
-func TestSendStatusChurnReturnsNilWithoutRecovery(t *testing.T) {
+func TestSendStatusChurnIsUnverifiedWithoutRecovery(t *testing.T) {
 	fastProbe(t)
 	fastSubmit(t)
-	ft := &fakeTmux{captureResults: []string{
-		"pane\n❯ ",
-		"pane\n❯ hello\nstatus: ready",
-		"pane\n❯ hello\nstatus: working",
-	}}
+	post := "pane\n❯ hello\nstatus: working"
+	ft := &fakeTmux{captureResults: []string{"pane\n❯ ", "pane\n❯ hello\nstatus: ready"}, captureResult: post}
 
-	if err := NewEngine("rk-send-busy").Send(context.Background(), ft, "default", "%5", "hello", true); err != nil {
-		t.Fatalf("Send: %v", err)
+	err := NewEngine("rk-send-busy").Send(context.Background(), ft, "default", "%5", "hello", SendOpts{Submit: true})
+	var unverified SubmitUnverified
+	if !errors.As(err, &unverified) || !ft.enterCalled {
+		t.Fatalf("Send = %v, Enter sent = %v", err, ft.enterCalled)
 	}
-	if !ft.enterCalled {
-		t.Fatal("Enter was not sent after the echo probe passed")
-	}
-	if captures := countCalls(ft.callStream(), "capture-pane"); captures != 3 {
-		t.Fatalf("captures = %d, want baseline + echo + one observation", captures)
+	if captures := countCalls(ft.callStream(), "capture-pane"); captures != 2+len(SubmitBackoff) {
+		t.Fatalf("captures = %d, want baseline + echo + all observations", captures)
 	}
 	if len(ft.keysSent) != 0 {
 		t.Fatalf("recovery keys sent after status churn: %v", ft.keysSent)
@@ -685,9 +695,9 @@ func TestSendObservationWaitsForFourthChangedFrame(t *testing.T) {
 	fastProbe(t)
 	fastSubmit(t)
 	pre := "pane\n❯ hello"
-	ft := &fakeTmux{captureResults: []string{"pane\n❯ ", pre, pre, pre, pre, "pane\nhello\nworking"}}
+	ft := &fakeTmux{captureResults: []string{"pane\n❯ ", pre, pre, pre, pre, "pane\nhello\nworking\n❯ "}}
 
-	if err := NewEngine("rk-send-patient").Send(context.Background(), ft, "default", "%5", "hello", true); err != nil {
+	if err := NewEngine("rk-send-patient").Send(context.Background(), ft, "default", "%5", "hello", SendOpts{Submit: true}); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
 	if captures := countCalls(ft.callStream(), "capture-pane"); captures != 6 {
@@ -704,10 +714,10 @@ func TestSendTrapRetriesAfterBaselineMatchedClear(t *testing.T) {
 		pre, pre, pre, pre, pre,
 		"pane\n❯ ",
 		pre,
-		"pane\nhello\nworking",
+		"pane\nhello\nworking\n❯ ",
 	}}
 
-	if err := NewEngine("rk-send-retry").Send(context.Background(), ft, "default", "%5", "hello", true); err != nil {
+	if err := NewEngine("rk-send-retry").Send(context.Background(), ft, "default", "%5", "hello", SendOpts{Submit: true}); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
 	calls := ft.callStream()
@@ -733,7 +743,7 @@ func TestSendRetryExhaustionIsUnverified(t *testing.T) {
 		},
 	}
 
-	err := NewEngine("rk-send-retry").Send(context.Background(), ft, "default", "%5", "hello", true)
+	err := NewEngine("rk-send-retry").Send(context.Background(), ft, "default", "%5", "hello", SendOpts{Submit: true})
 	var unverified SubmitUnverified
 	if !errors.As(err, &unverified) {
 		t.Fatalf("err = %v, want SubmitUnverified", err)
@@ -753,7 +763,7 @@ func TestSendInconclusiveDoesNotRetry(t *testing.T) {
 	SubmitBackoff = nil
 	ft := &fakeTmux{captureResults: []string{"pane\n❯ ", "pane\n❯ hello"}}
 
-	err := NewEngine("rk-send-inconclusive").Send(context.Background(), ft, "default", "%5", "hello", true)
+	err := NewEngine("rk-send-inconclusive").Send(context.Background(), ft, "default", "%5", "hello", SendOpts{Submit: true})
 	var unverified SubmitUnverified
 	if !errors.As(err, &unverified) {
 		t.Fatalf("err = %v, want SubmitUnverified", err)
@@ -767,16 +777,16 @@ func TestSendInconclusiveDoesNotRetry(t *testing.T) {
 func TestSendMultilineClearRequiresBaselineEquality(t *testing.T) {
 	fastProbe(t)
 	fastSubmit(t)
-	baseline := "pane\n❯ "
-	pre := "pane\n❯ first\nsecond\nthird"
+	baseline := "pane\n────────────────────\n❯ \n────────────────────"
+	pre := "pane\n────────────────────\n❯ first\n  second\n  third\n────────────────────"
 	ft := &fakeTmux{captureResults: []string{
 		baseline, pre,
 		pre, pre, pre, pre, pre,
 		"pane\n❯ first\nsecond", "pane\n❯ first", baseline,
-		pre, "pane\nhello\nworking",
+		pre, "pane\nhello\nworking\n────────────────────\n❯ \n────────────────────",
 	}}
 
-	if err := NewEngine("rk-send-clear").Send(context.Background(), ft, "default", "%5", "first\nsecond\nthird", true); err != nil {
+	if err := NewEngine("rk-send-clear").Send(context.Background(), ft, "default", "%5", "first\nsecond\nthird", SendOpts{Submit: true}); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
 	calls := ft.callStream()
@@ -806,15 +816,15 @@ func TestSendMultilineClearRequiresBaselineEquality(t *testing.T) {
 func TestSendClearExhaustionNeverRepastes(t *testing.T) {
 	fastProbe(t)
 	fastSubmit(t)
-	baseline := "pane\n❯ "
-	pre := "pane\n❯ first\nsecond\nthird"
+	baseline := "pane\n────────────────────\n❯ \n────────────────────"
+	pre := "pane\n────────────────────\n❯ first\n  second\n  third\n────────────────────"
 	ft := &fakeTmux{captureResults: []string{
 		baseline, pre,
 		pre, pre, pre, pre, pre,
 		"pane\n❯ first\nsecond", "pane\n❯ first", "pane\n❯ first", "pane\n❯ first",
 	}}
 
-	err := NewEngine("rk-send-clear").Send(context.Background(), ft, "default", "%5", "first\nsecond\nthird", true)
+	err := NewEngine("rk-send-clear").Send(context.Background(), ft, "default", "%5", "first\nsecond\nthird", SendOpts{Submit: true})
 	var unverified SubmitUnverified
 	if !errors.As(err, &unverified) {
 		t.Fatalf("err = %v, want SubmitUnverified", err)
@@ -840,7 +850,7 @@ func TestSendSubmittedTranscriptNeverRepastes(t *testing.T) {
 		transcript, transcript, transcript, transcript,
 	}}
 
-	err := NewEngine("rk-send-transcript").Send(context.Background(), ft, "default", "%5", "hello", true)
+	err := NewEngine("rk-send-transcript").Send(context.Background(), ft, "default", "%5", "hello", SendOpts{Submit: true})
 	var unverified SubmitUnverified
 	if !errors.As(err, &unverified) {
 		t.Fatalf("err = %v, want SubmitUnverified", err)
@@ -860,7 +870,7 @@ func TestSendCancellationDuringVerification(t *testing.T) {
 		enterHook:      cancel,
 	}
 
-	err := NewEngine("rk-send-cancel").Send(ctx, ft, "default", "%5", "hello", true)
+	err := NewEngine("rk-send-cancel").Send(ctx, ft, "default", "%5", "hello", SendOpts{Submit: true})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want wrapped context cancellation", err)
 	}
@@ -879,7 +889,7 @@ func TestSendVerificationCaptureErrorPropagates(t *testing.T) {
 		captureErrs:    []error{nil, nil, wantErr},
 	}
 
-	err := NewEngine("rk-send-error").Send(context.Background(), ft, "default", "%5", "hello", true)
+	err := NewEngine("rk-send-error").Send(context.Background(), ft, "default", "%5", "hello", SendOpts{Submit: true})
 	if !errors.Is(err, wantErr) {
 		t.Fatalf("err = %v, want observation capture error", err)
 	}
@@ -908,7 +918,7 @@ func TestSendRetryFailureClassification(t *testing.T) {
 		errs := make([]error, len(captures))
 		errs[len(errs)-1] = wantErr
 		ops := &fakeTmux{captureResults: captures, captureErrs: errs}
-		err := NewEngine("rk-send-retry-probe").Send(context.Background(), ops, "default", "%5", "hello", true)
+		err := NewEngine("rk-send-retry-probe").Send(context.Background(), ops, "default", "%5", "hello", SendOpts{Submit: true})
 		var staged StagedSendFailure
 		if !errors.As(err, &staged) || !errors.Is(err, wantErr) {
 			t.Fatalf("err = %v, want StagedSendFailure wrapping %v", err, wantErr)
@@ -917,7 +927,7 @@ func TestSendRetryFailureClassification(t *testing.T) {
 
 	t.Run("retry Enter failure is staged", func(t *testing.T) {
 		ops := &fakeTmux{captureResults: retryCaptures(), enterErrs: []error{nil, wantErr}}
-		err := NewEngine("rk-send-retry-enter").Send(context.Background(), ops, "default", "%5", "hello", true)
+		err := NewEngine("rk-send-retry-enter").Send(context.Background(), ops, "default", "%5", "hello", SendOpts{Submit: true})
 		var staged StagedSendFailure
 		if !errors.As(err, &staged) || !errors.Is(err, wantErr) {
 			t.Fatalf("err = %v, want StagedSendFailure wrapping %v", err, wantErr)
@@ -930,7 +940,7 @@ func TestSendRetryFailureClassification(t *testing.T) {
 		errs := make([]error, len(captures))
 		errs[len(errs)-1] = wantErr
 		ops := &fakeTmux{captureResults: captures, captureErrs: errs}
-		err := NewEngine("rk-send-retry-verify").Send(context.Background(), ops, "default", "%5", "hello", true)
+		err := NewEngine("rk-send-retry-verify").Send(context.Background(), ops, "default", "%5", "hello", SendOpts{Submit: true})
 		var unverified SubmitUnverified
 		if !errors.As(err, &unverified) || !errors.Is(err, wantErr) {
 			t.Fatalf("err = %v, want SubmitUnverified wrapping %v", err, wantErr)
@@ -940,7 +950,7 @@ func TestSendRetryFailureClassification(t *testing.T) {
 	t.Run("clear failure after initial Enter is unverified", func(t *testing.T) {
 		captures := retryCaptures()
 		ops := &fakeTmux{captureResults: captures[:len(captures)-2], keyErr: wantErr}
-		err := NewEngine("rk-send-retry-clear").Send(context.Background(), ops, "default", "%5", "hello", true)
+		err := NewEngine("rk-send-retry-clear").Send(context.Background(), ops, "default", "%5", "hello", SendOpts{Submit: true})
 		var unverified SubmitUnverified
 		if !errors.As(err, &unverified) || !errors.Is(err, wantErr) {
 			t.Fatalf("err = %v, want SubmitUnverified wrapping %v", err, wantErr)
@@ -948,29 +958,30 @@ func TestSendRetryFailureClassification(t *testing.T) {
 	})
 }
 
-// A repaint is provider-neutral evidence only that the observation phase must
-// make no claim and preserve the pre-existing success behavior.
-func TestVerifySubmitClassifiesChangesAsNoClaim(t *testing.T) {
-	fastSubmit(t)
-	tests := []struct {
-		name string
-		pre  string
-		post string
+func TestVerifySubmitRequiresEvidence(t *testing.T) {
+	const staged = "log\n❯ hello"
+	chip := "❯ [Pasted text #2 +4 lines]"
+	for _, tc := range []struct {
+		name, pre, post string
+		state           tmux.AgentState
+		observeActive   bool
+		want            observationVerdict
 	}{
-		{"bare composer", "log\n❯ hello", "log\nhello\nworking"},
-		{"boxed composer", "┌ input ┐\n│ hello │\n└───────┘", "┌ input ┐\n│       │\n└───────┘"},
-		{"collapsed paste", "❯ [Pasted text #2 +4 lines]", "submitted\n◐ working"},
-		{"status line only", "hello\nstatus: ready", "hello\nstatus: working"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			ft := &fakeTmux{captureResults: []string{tt.post}}
-			verdict, err := verifySubmit(context.Background(), ft, "default", "%5", tt.pre, Needle("hello"), false, false, 0, []time.Duration{time.Millisecond})
-			if err != nil {
-				t.Fatalf("verifySubmit: %v", err)
-			}
-			if verdict != observationNoClaim {
-				t.Fatalf("verdict = %v, want no claim", verdict)
+		{"composer cleared with transcript echo", staged, "log\nhello\n❯ ", "", false, observationVerified},
+		{"ghost restored", staged, "log\n❯ \x1b[2mplaceholder\x1b[0m", "", false, observationVerified},
+		{"collapsed paste left composer", chip, chip + "\ntranscript\n❯ ", "", false, observationVerified},
+		{"collapsed paste still staged", chip, "working\n" + chip, "", false, observationInconclusive},
+		{"active transition", staged, "working", tmux.AgentStateActive, true, observationVerified},
+		{"already active", staged, "working", tmux.AgentStateActive, false, observationInconclusive},
+		{"composer unrecognized", staged, "log\nhello\nworking", "", false, observationInconclusive},
+		{"spinner changed beside staged input", staged, "spinner\n❯ hello", "", false, observationInconclusive},
+		{"pre-submit paste seen only in transcript", "hello\n❯", "spinner\nhello\n❯", "", false, observationInconclusive},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ft := &fakeTmux{captureResults: []string{tc.post}, states: []tmux.AgentState{tc.state}}
+			got, err := verifySubmit(context.Background(), ft, "default", "%5", tmux.PaneCapture{Text: tc.pre, CursorRow: -1}, Needle("hello"), true, false, 0, tc.observeActive, []time.Duration{time.Millisecond})
+			if err != nil || got != tc.want {
+				t.Fatalf("verifySubmit = %v, %v; want %v", got, err, tc.want)
 			}
 		})
 	}
@@ -990,7 +1001,7 @@ func TestVerifySubmitEvidenceUsesProbePredicate(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ft := &fakeTmux{captureResults: []string{tt.frame}}
-			verdict, err := verifySubmit(context.Background(), ft, "default", "%5", tt.frame, needle, true, false, 0, []time.Duration{time.Millisecond})
+			verdict, err := verifySubmit(context.Background(), ft, "default", "%5", tmux.PaneCapture{Text: tt.frame, CursorRow: -1}, needle, true, false, 0, false, []time.Duration{time.Millisecond})
 			if err != nil {
 				t.Fatalf("verifySubmit: %v", err)
 			}
@@ -1175,7 +1186,7 @@ func TestSendFrameOnlyMessageFailsClosed(t *testing.T) {
 	// A message consisting only of frame glyphs yields an empty needle, and the
 	// empty-needle guard fails closed before the buffer is touched.
 	ft := &fakeTmux{}
-	err := NewEngine("rk-test").Send(context.Background(), ft, "default", "%5", "└────┘", true)
+	err := NewEngine("rk-test").Send(context.Background(), ft, "default", "%5", "└────┘", SendOpts{Submit: true})
 	var probeErr ProbeFailure
 	if !errors.As(err, &probeErr) {
 		t.Fatalf("Send() error = %v, want ProbeFailure", err)
@@ -1232,8 +1243,8 @@ func TestSendImageChipEcho(t *testing.T) {
 	const path = "/wt/.uploads/260904-121530-shot.png"
 
 	t.Run("fresh chip passes without raw echo", func(t *testing.T) {
-		ft := &fakeTmux{captureResults: []string{"❯ ", "❯ [Image #1]", "working"}}
-		if err := NewEngine("rk-img-fresh").Send(context.Background(), ft, "default", "%5", path, true); err != nil {
+		ft := &fakeTmux{captureResults: []string{"❯ ", "❯ [Image #1]", "working\n❯ "}}
+		if err := NewEngine("rk-img-fresh").Send(context.Background(), ft, "default", "%5", path, SendOpts{Submit: true}); err != nil {
 			t.Fatalf("Send: %v", err)
 		}
 		if !ft.enterCalled {
@@ -1242,8 +1253,8 @@ func TestSendImageChipEcho(t *testing.T) {
 	})
 
 	t.Run("stale chip is a floor to beat", func(t *testing.T) {
-		ft := &fakeTmux{captureResult: "❯ [Image #1]"}
-		err := NewEngine("rk-img-stale").Send(context.Background(), ft, "default", "%5", path, true)
+		ft := &fakeTmux{captureResult: "sent [Image #1]\n❯ "}
+		err := NewEngine("rk-img-stale").Send(context.Background(), ft, "default", "%5", path, SendOpts{Submit: true})
 		var pf ProbeFailure
 		if !errors.As(err, &pf) {
 			t.Fatalf("err = %v, want ProbeFailure", err)
@@ -1254,8 +1265,8 @@ func TestSendImageChipEcho(t *testing.T) {
 	})
 
 	t.Run("fresh chip beats a stale one", func(t *testing.T) {
-		ft := &fakeTmux{captureResults: []string{"sent [Image #1]\n❯ ", "sent [Image #1]\n❯ [Image #2]", "working"}}
-		if err := NewEngine("rk-img-incr").Send(context.Background(), ft, "default", "%5", path, true); err != nil {
+		ft := &fakeTmux{captureResults: []string{"sent [Image #1]\n❯ ", "sent [Image #1]\n❯ [Image #2]", "working\n❯ "}}
+		if err := NewEngine("rk-img-incr").Send(context.Background(), ft, "default", "%5", path, SendOpts{Submit: true}); err != nil {
 			t.Fatalf("Send: %v", err)
 		}
 		if !ft.enterCalled {
@@ -1264,8 +1275,8 @@ func TestSendImageChipEcho(t *testing.T) {
 	})
 
 	t.Run("raw echo still passes for an imageish paste", func(t *testing.T) {
-		ft := &fakeTmux{captureResults: []string{"❯ ", "❯ " + path, "working"}}
-		if err := NewEngine("rk-img-raw").Send(context.Background(), ft, "default", "%5", path, true); err != nil {
+		ft := &fakeTmux{captureResults: []string{"❯ ", "❯ " + path, "working\n❯ "}}
+		if err := NewEngine("rk-img-raw").Send(context.Background(), ft, "default", "%5", path, SendOpts{Submit: true}); err != nil {
 			t.Fatalf("Send: %v", err)
 		}
 		if !ft.enterCalled {
@@ -1274,8 +1285,8 @@ func TestSendImageChipEcho(t *testing.T) {
 	})
 
 	t.Run("chip does not pass a non-imageish paste", func(t *testing.T) {
-		ft := &fakeTmux{captureResult: "❯ [Image #1]"}
-		err := NewEngine("rk-img-plain").Send(context.Background(), ft, "default", "%5", "hello world", true)
+		ft := &fakeTmux{captureResult: "sent [Image #1]\n❯ "}
+		err := NewEngine("rk-img-plain").Send(context.Background(), ft, "default", "%5", "hello world", SendOpts{Submit: true})
 		var pf ProbeFailure
 		if !errors.As(err, &pf) {
 			t.Fatalf("err = %v, want ProbeFailure", err)
@@ -1301,8 +1312,8 @@ func TestSendCodexChipEcho(t *testing.T) {
 	chip := "[Pasted Content 1433 chars]"
 
 	t.Run("fresh chip passes without raw echo", func(t *testing.T) {
-		ft := &fakeTmux{captureResults: []string{"› ", "› " + chip, "working"}}
-		if err := NewEngine("rk-cdx-fresh").Send(context.Background(), ft, "default", "%5", payload, true); err != nil {
+		ft := &fakeTmux{captureResults: []string{"› ", "› " + chip, "working\n› "}}
+		if err := NewEngine("rk-cdx-fresh").Send(context.Background(), ft, "default", "%5", payload, SendOpts{Submit: true}); err != nil {
 			t.Fatalf("Send: %v", err)
 		}
 		if !ft.enterCalled {
@@ -1311,8 +1322,8 @@ func TestSendCodexChipEcho(t *testing.T) {
 	})
 
 	t.Run("stale chip is a floor to beat", func(t *testing.T) {
-		ft := &fakeTmux{captureResult: "› " + chip}
-		err := NewEngine("rk-cdx-stale").Send(context.Background(), ft, "default", "%5", payload, true)
+		ft := &fakeTmux{captureResult: "sent " + chip + "\n› "}
+		err := NewEngine("rk-cdx-stale").Send(context.Background(), ft, "default", "%5", payload, SendOpts{Submit: true})
 		var pf ProbeFailure
 		if !errors.As(err, &pf) {
 			t.Fatalf("err = %v, want ProbeFailure", err)
@@ -1324,11 +1335,11 @@ func TestSendCodexChipEcho(t *testing.T) {
 
 	t.Run("numbered repeat beats the stale chip", func(t *testing.T) {
 		ft := &fakeTmux{captureResults: []string{
-			"sent › " + chip,
-			"sent › " + chip + chip + " #2",
-			"working",
+			"sent " + chip + "\n› ",
+			"sent " + chip + "\n› " + chip + " #2",
+			"working\n› ",
 		}}
-		if err := NewEngine("rk-cdx-repeat").Send(context.Background(), ft, "default", "%5", payload, true); err != nil {
+		if err := NewEngine("rk-cdx-repeat").Send(context.Background(), ft, "default", "%5", payload, SendOpts{Submit: true}); err != nil {
 			t.Fatalf("Send: %v", err)
 		}
 		if !ft.enterCalled {
@@ -1338,7 +1349,7 @@ func TestSendCodexChipEcho(t *testing.T) {
 
 	t.Run("insert-only leaves a fresh chip staged", func(t *testing.T) {
 		ft := &fakeTmux{captureResults: []string{"› ", "› " + chip}}
-		if err := NewEngine("rk-cdx-insert").Send(context.Background(), ft, "default", "%5", payload, false); err != nil {
+		if err := NewEngine("rk-cdx-insert").Send(context.Background(), ft, "default", "%5", payload, SendOpts{}); err != nil {
 			t.Fatalf("Send: %v", err)
 		}
 		if ft.enterCalled {
@@ -1352,10 +1363,10 @@ func TestSendCodexChipEcho(t *testing.T) {
 			"turn one reply\n› ", "› " + chip + " #2", "turn two reply\n› ",
 		}}
 		e := NewEngine("rk-cdx-twice")
-		if err := e.Send(context.Background(), ft, "default", "%5", payload, true); err != nil {
+		if err := e.Send(context.Background(), ft, "default", "%5", payload, SendOpts{Submit: true}); err != nil {
 			t.Fatalf("first Send: %v", err)
 		}
-		if err := e.Send(context.Background(), ft, "default", "%5", payload, true); err != nil {
+		if err := e.Send(context.Background(), ft, "default", "%5", payload, SendOpts{Submit: true}); err != nil {
 			t.Fatalf("second Send: %v", err)
 		}
 		if got := countCalls(ft.callStream(), "send-keys"); got != 2 {
@@ -1366,7 +1377,7 @@ func TestSendCodexChipEcho(t *testing.T) {
 	t.Run("non-submission evidence accepts the codex chip", func(t *testing.T) {
 		frame := "› " + chip
 		fv := &fakeTmux{captureResults: []string{frame}}
-		verdict, err := verifySubmit(context.Background(), fv, "default", "%5", frame, Needle(payload), true, false, 0, []time.Duration{time.Millisecond})
+		verdict, err := verifySubmit(context.Background(), fv, "default", "%5", tmux.PaneCapture{Text: frame, CursorRow: -1}, Needle(payload), true, false, 0, false, []time.Duration{time.Millisecond})
 		if err != nil {
 			t.Fatalf("verifySubmit: %v", err)
 		}
@@ -1392,8 +1403,8 @@ func TestSendObservedAgentChipEchoes(t *testing.T) {
 		{"gemini lines", "[Pasted Text: 20 lines]", strings.Repeat("row\n", 19) + "row"},
 	} {
 		t.Run(tt.name+" fresh chip passes", func(t *testing.T) {
-			ft := &fakeTmux{captureResults: []string{"> ", "> " + tt.chip, "working"}}
-			if err := NewEngine("rk-chip-"+tt.name).Send(context.Background(), ft, "default", "%5", tt.text, true); err != nil {
+			ft := &fakeTmux{captureResults: []string{"> ", "> " + tt.chip, "working\n> "}}
+			if err := NewEngine("rk-chip-"+tt.name).Send(context.Background(), ft, "default", "%5", tt.text, SendOpts{Submit: true}); err != nil {
 				t.Fatalf("Send: %v", err)
 			}
 			if !ft.enterCalled {
@@ -1401,8 +1412,8 @@ func TestSendObservedAgentChipEchoes(t *testing.T) {
 			}
 		})
 		t.Run(tt.name+" stale chip fails closed", func(t *testing.T) {
-			ft := &fakeTmux{captureResult: "> " + tt.chip}
-			err := NewEngine("rk-chip-stale-"+tt.name).Send(context.Background(), ft, "default", "%5", tt.text, true)
+			ft := &fakeTmux{captureResult: "sent " + tt.chip + "\n> "}
+			err := NewEngine("rk-chip-stale-"+tt.name).Send(context.Background(), ft, "default", "%5", tt.text, SendOpts{Submit: true})
 			var pf ProbeFailure
 			if !errors.As(err, &pf) {
 				t.Fatalf("err = %v, want ProbeFailure", err)
@@ -1413,7 +1424,7 @@ func TestSendObservedAgentChipEchoes(t *testing.T) {
 		})
 		t.Run(tt.name+" insert-only stays staged", func(t *testing.T) {
 			ft := &fakeTmux{captureResults: []string{"> ", "> " + tt.chip}}
-			if err := NewEngine("rk-chip-insert").Send(context.Background(), ft, "default", "%5", tt.text, false); err != nil {
+			if err := NewEngine("rk-chip-insert").Send(context.Background(), ft, "default", "%5", tt.text, SendOpts{}); err != nil {
 				t.Fatalf("Send: %v", err)
 			}
 			if ft.enterCalled {
@@ -1430,11 +1441,11 @@ func TestSendGeminiRepeatedChipEcho(t *testing.T) {
 	fastSubmit(t)
 	chip := "[Pasted Text: 1433 chars]"
 	ft := &fakeTmux{captureResults: []string{
-		"> " + chip,
-		"> " + chip + "[Pasted Text: 1433 chars #2]",
-		"working",
+		"sent " + chip + "\n> ",
+		"sent " + chip + "\n> [Pasted Text: 1433 chars #2]",
+		"working\n> ",
 	}}
-	if err := NewEngine("rk-gemini-repeat").Send(context.Background(), ft, "default", "%5", strings.Repeat("p", 1433), true); err != nil {
+	if err := NewEngine("rk-gemini-repeat").Send(context.Background(), ft, "default", "%5", strings.Repeat("p", 1433), SendOpts{Submit: true}); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
 	if got := countCalls(ft.callStream(), "send-keys"); got != 1 {
@@ -1476,11 +1487,11 @@ func TestSendPopupGuardConsumesPopup(t *testing.T) {
 		"❯ ",
 		"❯ $operator\nPress enter to insert or esc to close",
 		"❯ $operator",
-		"› $operator\n• Working",
+		"submitted $operator\n• Working\n❯ ",
 	}}
 	e := NewEngine("rk-popup-1")
 
-	if err := e.Send(context.Background(), ft, "default", "%5", "$operator", true); err != nil {
+	if err := e.Send(context.Background(), ft, "default", "%5", "$operator", SendOpts{Submit: true}); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
 	want := []string{
@@ -1489,7 +1500,7 @@ func TestSendPopupGuardConsumesPopup(t *testing.T) {
 		"send-keys",    // popup-consuming Enter
 		"capture-pane", // fresh preFrame after the popup closed
 		"send-keys",    // submit Enter
-		"capture-pane", // observation (changed frame → no claim)
+		"capture-pane", // observation confirms a cleared composer
 	}
 	if got := strings.Join(ft.callStream(), ","); got != strings.Join(want, ",") {
 		t.Errorf("call order = %v, want %v", got, want)
@@ -1507,11 +1518,11 @@ func TestSendPopupStaleMarkerDoesNotFire(t *testing.T) {
 	ft := &fakeTmux{captureResults: []string{
 		stale,
 		"Press enter to insert or esc to close\n❯ $operator",
-		"› $operator\n• Working",
+		"submitted $operator\n• Working\n❯ ",
 	}}
 	e := NewEngine("rk-popup-2")
 
-	if err := e.Send(context.Background(), ft, "default", "%5", "$operator", true); err != nil {
+	if err := e.Send(context.Background(), ft, "default", "%5", "$operator", SendOpts{Submit: true}); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
 	want := []string{"clear-pane-mode", "capture-pane", "set-buffer", "paste-buffer", "capture-pane", "send-keys", "capture-pane"}
@@ -1530,7 +1541,7 @@ func TestSendInsertLeavesPopupUntouched(t *testing.T) {
 	}}
 	e := NewEngine("rk-popup-3")
 
-	if err := e.Send(context.Background(), ft, "default", "%5", "$operator", false); err != nil {
+	if err := e.Send(context.Background(), ft, "default", "%5", "$operator", SendOpts{}); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
 	if ft.enterCalled {
@@ -1553,7 +1564,7 @@ func TestSendPopupGuardEnterFailureIsStaged(t *testing.T) {
 	}
 	e := NewEngine("rk-popup-4")
 
-	err := e.Send(context.Background(), ft, "default", "%5", "$operator", true)
+	err := e.Send(context.Background(), ft, "default", "%5", "$operator", SendOpts{Submit: true})
 	var staged StagedSendFailure
 	if !errors.As(err, &staged) {
 		t.Fatalf("err = %v, want StagedSendFailure", err)
@@ -1570,19 +1581,19 @@ func TestSendRetryPopupReopenedConsumed(t *testing.T) {
 	fastProbe(t)
 	fastSubmit(t)
 	ft := &fakeTmux{captureResults: []string{
-		"❯ ",              // baseline
+		"❯ ",          // baseline
 		"❯ $operator", // echo probe, no popup on the first pass
 		// five unchanged observation frames with the needle still present →
 		// non-submission verdict → recovery
 		"❯ $operator", "❯ $operator", "❯ $operator", "❯ $operator", "❯ $operator",
 		"❯ ", // C-u clear back to baseline
 		"❯ $operator\nPress enter to insert or esc to close", // retry probe: popup reopened
-		"❯ $operator",            // fresh preFrame after popup Enter
-		"› $operator\n• Working", // retry observation: changed → no claim
+		"❯ $operator",                        // fresh preFrame after popup Enter
+		"submitted $operator\n• Working\n❯ ", // retry observation confirms a cleared composer
 	}}
 	e := NewEngine("rk-popup-5")
 
-	if err := e.Send(context.Background(), ft, "default", "%5", "$operator", true); err != nil {
+	if err := e.Send(context.Background(), ft, "default", "%5", "$operator", SendOpts{Submit: true}); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
 	if got := countCalls(ft.callStream(), "send-keys"); got != 3 {
@@ -1590,5 +1601,116 @@ func TestSendRetryPopupReopenedConsumed(t *testing.T) {
 	}
 	if got := countCalls(ft.callStream(), "send-keys C-u"); got != 1 {
 		t.Errorf("C-u count = %d, want 1 (one clear before the re-paste)", got)
+	}
+}
+
+func TestSendDraftPolicy(t *testing.T) {
+	fastProbe(t)
+	for _, tc := range []struct {
+		name, baseline string
+		unattended     bool
+		want           error
+	}{
+		{"interactive draft", "❯ existing draft", false, DraftPresent{}},
+		{"unattended draft", "❯ existing draft", true, DraftPresent{}},
+		{"unattended unknown", "some output", true, ComposerUnrecognized{}},
+		{"interactive unknown", "some output", false, nil},
+		{"unattended ghost", "❯ \x1b[2msuggestion\x1b[0m", true, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ft := &fakeTmux{captureResults: []string{tc.baseline, "❯ new text"}}
+			err := NewEngine("draft-policy").Send(t.Context(), ft, "default", "%5", "new text", SendOpts{Unattended: tc.unattended})
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("Send = %v, want %v", err, tc.want)
+			}
+			wantPastes := 1
+			if tc.want != nil {
+				wantPastes = 0
+			}
+			for _, call := range []string{"set-buffer", "paste-buffer"} {
+				if got := countCalls(ft.callStream(), call); got != wantPastes {
+					t.Errorf("%s calls = %d, want %d", call, got, wantPastes)
+				}
+			}
+			if ft.enterCalled {
+				t.Fatal("insert path unexpectedly sent Enter")
+			}
+		})
+	}
+}
+
+func TestPasteLockAllowsAnotherServerToProceed(t *testing.T) {
+	fastProbe(t)
+	e := NewEngine("server-buffers")
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	insidePaste := make(chan struct{})
+	release := make(chan struct{})
+	firstDone := make(chan struct{})
+	defer func() {
+		close(release)
+		<-firstDone
+	}()
+	slow := &fakeTmux{captureResults: []string{"❯ ", "❯ one"}, pasteHook: func() {
+		close(insidePaste)
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+	}}
+	go func() {
+		defer close(firstDone)
+		_ = e.Send(ctx, slow, "one", "%1", "one", SendOpts{})
+	}()
+	select {
+	case <-insidePaste:
+	case <-ctx.Done():
+		t.Fatal("first send never reached paste")
+	}
+
+	other := &fakeTmux{}
+	result := make(chan error, 1)
+	go func() {
+		result <- e.SendRaw(ctx, other, "two", "%1", "two", RawOpts{Bracketed: true})
+	}()
+	select {
+	case err := <-result:
+		if err != nil || other.pastedPane != "%1" || other.enterCalled {
+			t.Fatalf("other server did not independently paste without Enter: %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("another server's paste was blocked")
+	}
+}
+
+func TestSendDoesNotSubmitADraftThatAppearedDuringPaste(t *testing.T) {
+	fastProbe(t)
+	ft := &fakeTmux{captureResults: []string{"❯ ", "❯ late draft and new text"}}
+	err := NewEngine("late-draft").Send(t.Context(), ft, "default", "%5", "new text", SendOpts{Submit: true})
+	var changed ComposerChanged
+	if !errors.As(err, &changed) || ft.enterCalled || ft.pastedPane != "%5" || IsComposerHold(err) {
+		t.Fatalf("Send = %v, Enter called = %v, pasted pane = %q", err, ft.enterCalled, ft.pastedPane)
+	}
+}
+
+func TestSendObservesActiveTransition(t *testing.T) {
+	fastProbe(t)
+	fastSubmit(t)
+	for _, before := range []tmux.AgentState{tmux.AgentStateIdle, tmux.AgentStateActive} {
+		t.Run(before.String(), func(t *testing.T) {
+			ft := &fakeTmux{
+				captureResults: []string{"❯ ", "❯ new text"},
+				captureResult:  "spinner only",
+				states:         []tmux.AgentState{before, tmux.AgentStateActive},
+			}
+			err := NewEngine("state-verification").Send(t.Context(), ft, "default", "%5", "new text", SendOpts{Submit: true})
+			var unverified SubmitUnverified
+			if before == tmux.AgentStateIdle && err != nil {
+				t.Fatalf("active transition did not confirm the send: %v", err)
+			}
+			if before == tmux.AgentStateActive && !errors.As(err, &unverified) {
+				t.Fatalf("preexisting active state wrongly confirmed the send: %v", err)
+			}
+		})
 	}
 }

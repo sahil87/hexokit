@@ -361,19 +361,15 @@ func TestMCPEndToEnd(t *testing.T) {
 		t.Fatalf("invalid operator dir mutated server: %+v", inventory)
 	}
 
-	// send: an uninstrumented shell pane is unknown-state — the verb warns on
-	// stderr and sends; the tool returns the --json envelope's receipt (the
-	// report word is a structured field now, not a text line).
+	// send reaches the shell, but its uninstrumented prompt supplies no
+	// submission evidence. The MCP error carries the CLI's reason verbatim.
 	res = call("send", map[string]any{"server": server, "target": pane, "message": "echo MCP_E2E_OK"})
-	if res.IsError {
-		t.Fatalf("send IsError: %s", textOf(res))
+	var sendError struct {
+		Reason string `json:"reason"`
 	}
-	var sendReceipt map[string]any
-	if err := json.Unmarshal([]byte(textOf(res)), &sendReceipt); err != nil {
-		t.Fatalf("send receipt is not JSON: %v\n%s", err, textOf(res))
-	}
-	if sendReceipt["report"] != "delivered" || sendReceipt["target"] != pane || sendReceipt["enter"] != true {
-		t.Errorf("send receipt = %v, want delivered on %s with enter true", sendReceipt, pane)
+	if err := json.Unmarshal([]byte(textOf(res)), &sendError); err != nil ||
+		!res.IsError || sendError.Reason != "submit_unverified" {
+		t.Fatalf("send error = %q (%v), want submit_unverified", textOf(res), err)
 	}
 
 	// answer: a key press on the shell pane rides the plain gate (unknown ⇒

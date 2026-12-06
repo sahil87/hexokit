@@ -428,10 +428,10 @@ func boundedPaneAgentState(ctx context.Context, paneID, server string) (string, 
 // feeds a delivery.
 type awaitReadyTmux struct{ cliInjectTmux }
 
-func (awaitReadyTmux) CapturePane(ctx context.Context, paneID string, lines int, server string) (string, error) {
+func (awaitReadyTmux) CapturePane(ctx context.Context, paneID string, lines int, server string) (tmux.PaneCapture, error) {
 	rctx, cancel := context.WithTimeout(ctx, awaitCmdTimeout)
 	defer cancel()
-	return tmux.CapturePaneCtx(rctx, paneID, lines, server)
+	return tmux.CapturePaneInputCtx(rctx, paneID, lines, server)
 }
 
 func (a awaitReadyTmux) SetBuffer(ctx context.Context, name, text, server string) error {

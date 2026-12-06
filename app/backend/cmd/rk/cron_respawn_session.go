@@ -82,7 +82,7 @@ var (
 	// with the reconciled state reader; the deadline arrives via opts.
 	cronSessionRespawnDeliverFn = kickoffDeliverFn(func(ctx context.Context, engine *inject.Engine, t inject.Tmux, server, paneID, text string, opts inject.ReadyOpts) (inject.Readiness, error) {
 		opts.State = boundedPaneAgentState
-		return inject.DeliverWhenReady(ctx, t, server, paneID, inject.Sanitize(text), true, engine, opts)
+		return inject.DeliverWhenReady(ctx, t, server, paneID, inject.Sanitize(text), inject.SendOpts{Submit: true, Unattended: true}, engine, opts)
 	})
 	// cronSessionRespawnNotifyFn is the fail-silent escalation seam — the same
 	// production default Deps.Notifier falls back to (push.Notify).
@@ -190,6 +190,10 @@ func cronRespawnSession(ctx context.Context, store *snapshot.Store, fire cron.Fi
 	engine := inject.NewEngine(cronSessionRespawnBuffer)
 	readiness, err := cronSessionRespawnDeliverFn(dctx, engine, awaitReadyTmux{}, server, res.PaneID, fire.Text(), inject.ReadyOpts{Deadline: operatorDeliverDeadline})
 	if err != nil {
+		if inject.IsComposerHold(err) {
+			// The resumed session can receive the pending fire on a later tick.
+			return cron.BlockedDelivery(fire, time.Now(), err.Error())
+		}
 		// DeliverWhenReady's contract: a readiness classification error
 		// (parked/narrow/gone/timeout) returns the zero Readiness; a send
 		// error returns the readiness that fired — the phase prefix keeps the

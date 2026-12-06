@@ -166,7 +166,7 @@ func (t *operatorQueueTracker) expireLocked(server string, now time.Time) []queu
 // entry. Pointer identity prevents a late completion from resurrecting state
 // that retain already reaped for a dead server.
 func (t *operatorQueueTracker) finishDelivery(server string, request *queuedOperatorRequest, err error) {
-	if isBusyOperatorReject(err) || errors.Is(err, errOperatorQueueFetch) {
+	if isQueueableOperatorDelivery(err) || errors.Is(err, errOperatorQueueFetch) {
 		slog.Debug("operator queue delivery deferred", "err", err, "server", server, "template", request.template, "window", request.windowID, "session", request.session)
 		t.requeueFront(server, request)
 		return

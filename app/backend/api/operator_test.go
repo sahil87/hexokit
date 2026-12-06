@@ -166,7 +166,7 @@ func TestOperatorRequestMissingTranscriptUsesPane(t *testing.T) {
 	stageEmptyConfigDir(t)
 	fastAgentSendProbe(t)
 	sf := &mockSessionFetcher{result: operatorSessions("idle")}
-	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "working"}}
+	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "working\n❯ "}}
 	router := NewTestRouter(slog.Default(), sf, ops, "host")
 
 	rec := httptest.NewRecorder()
@@ -337,7 +337,7 @@ func TestOperatorRequestProbeFailureWithholdsEnter(t *testing.T) {
 	fastAgentSendProbe(t)
 	stageFixtureTranscript(t, testTranscriptRef)
 	sf := &mockSessionFetcher{result: operatorSessions("idle")}
-	ops := &mockTmuxOps{capturePaneResult: "some unrelated pane output"}
+	ops := &mockTmuxOps{capturePaneResult: "some unrelated pane output\n❯ "}
 	router := NewTestRouter(slog.Default(), sf, ops, "host")
 
 	rec := httptest.NewRecorder()
@@ -365,7 +365,7 @@ func TestOperatorRequestSubmitUnverifiedConflict(t *testing.T) {
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("status = %d, want 409; body=%s", rec.Code, rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), "may or may not have been submitted") {
+	if !strings.Contains(rec.Body.String(), "Check the pane before resending") {
 		t.Fatalf("body = %s, want submit-unconfirmed guidance", rec.Body.String())
 	}
 }
@@ -375,7 +375,7 @@ func TestOperatorRequestStagedFailureCode(t *testing.T) {
 	stageFixtureTranscript(t, testTranscriptRef)
 	sf := &mockSessionFetcher{result: operatorSessions("idle")}
 	ops := &mockTmuxOps{
-		capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]"},
+		capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "❯ "},
 		sendEnterErr:       errors.New("client is read-only"),
 	}
 	router := NewTestRouter(slog.Default(), sf, ops, "host")
@@ -414,7 +414,7 @@ func TestOperatorRequestSuccess(t *testing.T) {
 			sf := &mockSessionFetcher{result: operatorSessions(state)}
 			// The multiline prompt collapses into a fresh paste chip post-paste
 			// (absent from the baseline) — a legitimate probe pass.
-			ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "working"}}
+			ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "working\n❯ "}}
 			router := NewTestRouter(slog.Default(), sf, ops, "host")
 
 			rec := httptest.NewRecorder()
@@ -629,7 +629,7 @@ func TestServerOperatorRequestSuccess(t *testing.T) {
 	sf := &mockSessionFetcher{result: operatorSessions("idle")}
 	// The multiline prompt collapses into a fresh paste chip post-paste — a
 	// legitimate probe pass.
-	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]"}}
+	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "❯ "}}
 	router := NewTestRouter(slog.Default(), sf, ops, "host")
 
 	rec := httptest.NewRecorder()
@@ -831,7 +831,7 @@ func TestServerOperatorRequestSubmitUnverifiedConflict(t *testing.T) {
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("status = %d, want 409; body=%s", rec.Code, rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), "may or may not have been submitted") {
+	if !strings.Contains(rec.Body.String(), "Check the pane before resending") {
 		t.Fatalf("body = %s, want submit-unconfirmed guidance", rec.Body.String())
 	}
 }
@@ -843,7 +843,7 @@ func TestServerOperatorRequestStagedFailureCode(t *testing.T) {
 	sess[0].Windows[0].AgentState = "waiting"
 	sf := &mockSessionFetcher{result: sess}
 	ops := &mockTmuxOps{
-		capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]"},
+		capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "❯ "},
 		sendEnterErr:       errors.New("client is read-only"),
 	}
 	router := NewTestRouter(slog.Default(), sf, ops, "host")
@@ -864,7 +864,7 @@ func TestServerOperatorRequestWhatsStuckSuccess(t *testing.T) {
 	sess[0].Windows[0].AgentState = "waiting"
 	sess[0].Windows[0].AgentIdleDuration = "3m"
 	sf := &mockSessionFetcher{result: sess}
-	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]"}}
+	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "❯ "}}
 	router := NewTestRouter(slog.Default(), sf, ops, "host")
 
 	rec := httptest.NewRecorder()
@@ -1192,7 +1192,7 @@ func TestServerOperatorRequestColorTabsSuccess(t *testing.T) {
 	sess[0].Windows[0].Color = &blue
 	sess[0].Windows[0].Marker = "manual:1"
 	sf := &mockSessionFetcher{result: sess}
-	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]"}}
+	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "❯ "}}
 	router := NewTestRouter(slog.Default(), sf, ops, "host")
 
 	rec := httptest.NewRecorder()
@@ -1350,7 +1350,7 @@ func TestServerOperatorRequestUpdateAnnotationsSuccess(t *testing.T) {
 	fastAgentSendProbe(t)
 	stageFixtureTranscript(t, testTranscriptRef)
 	sf := &mockSessionFetcher{result: operatorSessions("idle")}
-	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]"}}
+	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "❯ "}}
 	router := NewTestRouter(slog.Default(), sf, ops, "host")
 
 	rec := httptest.NewRecorder()
@@ -1397,7 +1397,7 @@ func TestServerOperatorRequestSessionLane(t *testing.T) {
 
 	// Known session — only its rows render.
 	sf := &mockSessionFetcher{result: sess}
-	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]"}}
+	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "❯ "}}
 	router := NewTestRouter(slog.Default(), sf, ops, "host")
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, serverOperatorReq(`{"template":"update-annotations","session":"run-kit"}`))
@@ -1540,7 +1540,7 @@ func TestUserMessageBusyOperatorDelivers(t *testing.T) {
 			fastAgentSendProbe(t)
 			stageFixtureTranscript(t, testTranscriptRef)
 			sf := &mockSessionFetcher{result: operatorSessions(state)}
-			ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "working"}}
+			ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "working\n❯ "}}
 			server := &Server{logger: slog.Default(), sessions: sf, tmux: ops, hostname: "host"}
 			server.initSSEHub()
 			router := server.buildRouter()
@@ -1588,7 +1588,7 @@ func TestUserMessageNoTranscriptDegrades(t *testing.T) {
 		sess[0].Windows[0].AgentSessionRef = ""
 		sess[0].Windows[0].Panes = nil
 		sf := &mockSessionFetcher{result: sess}
-		ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]"}}
+		ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "❯ "}}
 		router := NewTestRouter(slog.Default(), sf, ops, "host")
 
 		rec := httptest.NewRecorder()
@@ -1605,7 +1605,7 @@ func TestUserMessageNoTranscriptDegrades(t *testing.T) {
 		fastAgentSendProbe(t)
 		stageEmptyConfigDir(t) // projects dir staged, no transcript on disk
 		sf := &mockSessionFetcher{result: operatorSessions("idle")}
-		ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]"}}
+		ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "❯ "}}
 		router := NewTestRouter(slog.Default(), sf, ops, "host")
 
 		rec := httptest.NewRecorder()
@@ -1627,7 +1627,7 @@ func TestUserMessageSuccess(t *testing.T) {
 	fastAgentSendProbe(t)
 	stageFixtureTranscript(t, testTranscriptRef)
 	sf := &mockSessionFetcher{result: operatorSessions("idle")}
-	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]"}}
+	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "❯ "}}
 	router := NewTestRouter(slog.Default(), sf, ops, "host")
 
 	rec := httptest.NewRecorder()

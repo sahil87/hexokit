@@ -3773,6 +3773,34 @@ func CapturePaneCtx(ctx context.Context, paneID string, lines int, server string
 	return tmuxExecRawServer(ctx, server, capturePaneArgs(paneID, lines, true)...)
 }
 
+// PaneCapture pairs the capture with the cursor's row in Text. VisibleStart
+// is the first onscreen row when Text includes scrollback.
+type PaneCapture struct {
+	Text         string
+	CursorRow    int
+	VisibleStart int
+}
+
+// CapturePaneInputCtx reads cursor geometry and the attributed frame in a
+// single tmux call, so input detection can exclude older prompt-like output.
+func CapturePaneInputCtx(ctx context.Context, paneID string, lines int, server string) (PaneCapture, error) {
+	args := []string{"display-message", "-p", "-t", paneID, "#{cursor_y},#{pane_height}", ";"}
+	out, err := tmuxExecRawServer(ctx, server, append(args, capturePaneArgs(paneID, lines, true)...)...)
+	if err != nil {
+		return PaneCapture{}, err
+	}
+	geometry, frame, ok := strings.Cut(out, "\n")
+	y, h, split := strings.Cut(geometry, ",")
+	row, rowErr := strconv.Atoi(y)
+	height, heightErr := strconv.Atoi(h)
+	lineCount := strings.Count(frame, "\n")
+	if !ok || !split || rowErr != nil || heightErr != nil || row < 0 || row >= height || height > lineCount {
+		return PaneCapture{}, errors.New("capture-pane: cursor geometry unavailable")
+	}
+	visible := lineCount - height
+	return PaneCapture{Text: frame, CursorRow: visible + row, VisibleStart: visible}, nil
+}
+
 // CapturePanePlainCtx captures pane content (last N lines) on the specified
 // server as PLAIN text — no -e ANSI escape sequences — bounded by the caller's
 // context. This is the mux capture verb's variant (agent-consumable output);

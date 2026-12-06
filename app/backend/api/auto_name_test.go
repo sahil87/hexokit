@@ -411,7 +411,7 @@ func TestAutoName_DeliverIdleOperatorInjects(t *testing.T) {
 	fastAgentSendProbe(t)
 	stageFixtureTranscript(t, testTranscriptRef)
 	sf := &mockSessionFetcher{result: operatorSessions("idle")}
-	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "working"}}
+	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "working\n❯ "}}
 	s := &Server{logger: slog.Default(), sessions: sf, tmux: ops, hostname: "host"}
 
 	tr, _ := newTestAutoNameTracker()

@@ -53,7 +53,7 @@ func TestWindowSendModeStrategies(t *testing.T) {
 		{
 			name:     "submit",
 			body:     `{"text":"hello","mode":"submit"}`,
-			captures: []string{"$ ", "$ hello", "working"},
+			captures: []string{"❯ ", "❯ hello", "working\n❯ "},
 			want:     []string{"clear-pane-mode", "capture-pane", "set-buffer", "paste-buffer", "capture-pane", "send-keys", "capture-pane"},
 		},
 		{
@@ -330,5 +330,20 @@ func assertConflictCode(t *testing.T, rec *httptest.ResponseRecorder, wantCode s
 	}
 	if body.Code != wantCode || body.Error == "" {
 		t.Fatalf("body = %+v, want code %q and a message", body, wantCode)
+	}
+}
+
+func TestWindowSendPreservesPaneDraft(t *testing.T) {
+	for _, mode := range []string{"submit", "insert-line"} {
+		t.Run(mode, func(t *testing.T) {
+			ops := &mockTmuxOps{capturePaneResult: "❯ terminal draft"}
+			router := NewTestRouter(slog.Default(), &mockSessionFetcher{result: activePaneWindow("@1")}, ops, "host")
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, windowSendReq("@1", `{"text":"new message","mode":"`+mode+`"}`))
+			assertConflictCode(t, rec, "draft_present")
+			if len(ops.agentSendCalls) != 2 || ops.agentSendCalls[1] != "capture-pane" {
+				t.Fatalf("unexpected pane operations: %v", ops.agentSendCalls)
+			}
+		})
 	}
 }

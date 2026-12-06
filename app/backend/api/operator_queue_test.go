@@ -189,7 +189,7 @@ func TestOperatorQueueDeliveryFailurePolicy(t *testing.T) {
 
 	t.Run("busy returns entry to head", func(t *testing.T) {
 		fetcher := &operatorQueueSessionFetcher{result: operatorSessions(tmux.AgentStateActive)}
-		ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "working"}}
+		ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "working\n❯ "}}
 		server := &Server{logger: slog.Default(), sessions: fetcher, tmux: ops, hostname: "host"}
 		tracker, clock := newTestOperatorQueueTracker()
 		tracker.deliver = server.operatorQueueDeliver()
@@ -250,7 +250,7 @@ func TestOperatorQueueDeliveryFailurePolicy(t *testing.T) {
 		server := &Server{
 			logger:   slog.Default(),
 			sessions: fetcher,
-			tmux:     &mockTmuxOps{setAgentBufferErr: errors.New("set buffer failed")},
+			tmux:     &mockTmuxOps{capturePaneResult: "❯ ", setAgentBufferErr: errors.New("set buffer failed")},
 			hostname: "host",
 		}
 		tracker, _ := newTestOperatorQueueTracker()
@@ -318,7 +318,7 @@ func TestOperatorQueueDeliveryRendersFromFreshSnapshot(t *testing.T) {
 	subject.AgentProvider, subject.AgentSessionRef = "", ""
 	subject.Panes = []tmux.PaneInfo{{PaneID: "%3", AgentState: tmux.AgentStateIdle}}
 	fetcher := &operatorQueueSessionFetcher{result: fresh}
-	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "working"}}
+	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "working\n❯ "}}
 	server := &Server{logger: slog.Default(), sessions: fetcher, tmux: ops, hostname: "host"}
 	tracker, _ := newTestOperatorQueueTracker()
 	tracker.deliver = server.operatorQueueDeliver()
@@ -402,4 +402,27 @@ func TestOperatorQueueDeliveryRevalidatesGates(t *testing.T) {
 			t.Fatal("sessionless operator received a delivery")
 		}
 	})
+}
+
+func TestOperatorQueueRetainsComposerHold(t *testing.T) {
+	stageFixtureTranscript(t, testTranscriptRef)
+	for _, frame := range []string{"❯ a draft", "composer unavailable"} {
+		t.Run(frame, func(t *testing.T) {
+			ops := &mockTmuxOps{capturePaneResult: frame}
+			fetcher := &operatorQueueSessionFetcher{result: operatorSessions(tmux.AgentStateIdle)}
+			server := &Server{logger: slog.Default(), sessions: fetcher, tmux: ops, hostname: "host"}
+			tracker, _ := newTestOperatorQueueTracker()
+			tracker.deliver = server.operatorQueueDeliver()
+			request := queuedOperatorRequest{template: "fix-tab-name", windowID: "@1"}
+			if err := tracker.enqueue("srv", request); err != nil {
+				t.Fatal(err)
+			}
+			tracker.advance("srv", operatorQueueSnapshot(tmux.AgentStateIdle))
+			waitForOperatorQueueSettled(t, tracker, "srv")
+			queue, _ := operatorQueueState(tracker, "srv")
+			if len(queue) != 1 || queue[0].key() != request.key() || ops.setAgentBufferText != "" || ops.sendEnterCalled {
+				t.Fatalf("composer hold lost or delivered queued work: queue=%+v calls=%v", queue, ops.agentSendCalls)
+			}
+		})
+	}
 }

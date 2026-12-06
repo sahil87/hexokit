@@ -62,10 +62,8 @@ var muxCaptureCmd = &cobra.Command{
 		"line, or a questions object under --json. It also reads the composer (the " +
 		"harness's input line) from an attribute-preserving capture: a composer object " +
 		"{text, ghost} under --json (null when no composer line was found), a composer: " +
-		"line otherwise — ghost means every character is rendered dim, text the harness " +
-		"drew (a suggestion or placeholder) and not typed input. rk mux send pastes after " +
-		"whatever the composer holds, so this is the only check against typing over " +
-		"someone's input. Any pane classifies regardless of agent state; rk never answers. " +
+		"line otherwise. Ghost marks a suggestion or placeholder drawn by the harness. " +
+		"rk mux send refuses a recognized draft. Any pane classifies regardless of agent state. " +
 		"Not combinable with --raw.\n\n" +
 		"Targets: %N (pane), @N (window — resolves to its agent pane), " +
 		"=session:window (exact). Bare session:window names are rejected.",
@@ -128,7 +126,7 @@ type muxCaptureJSON struct {
 	// Composer is present only under --classify: what the harness's input
 	// line holds and whether it is the harness's own dim text, or null when
 	// no composer line was found (a reader must never take unknown for empty:
-	// `rk mux send` pastes after whatever the composer holds).
+	// `rk mux send` refuses an identified draft).
 	Composer *promptscan.Composer `json:"composer,omitempty"`
 }
 

@@ -137,7 +137,7 @@ below are the contract; a verb MAY add fields, never rename these.
 
 | Family | Verb | `result` on success |
 |--------|------|---------------------|
-| Talk | `mux send` | `{"report":"delivered"\|"staged"\|"sent","target":"%N","server":"<name>","enter":bool,"await":{…}?}` — `report` is the frozen report word the human path prints (agent-messaging.md § Report-word contract); `await` is present only with `--await` and carries the `mux await` result. Failure: `ok:false`, `code:"operational"`, `reason ∈ {probe_failure, staged_send_failure, submit_unverified}` — the same three tokens `POST /api/windows/{id}/send` returns as its 409 `code` |
+| Talk | `mux send` | `{"report":"delivered"\|"staged"\|"sent","target":"%N","server":"<name>","enter":bool,"await":{…}?}` — `report` is the report word the human path prints (agent-messaging.md § Report-word contract). With `--await`, `await` carries the `mux await` result. Operational failures set `ok:false` and `code:"operational"`. The reason can be `draft_present`, `composer_unrecognized`, `composer_changed`, `probe_failure`, `staged_send_failure` or `submit_unverified`. These are the same tokens the send route uses for conflicts |
 | Talk | `mux send --answer` / `--key` | Same shape; `report:"sent"` for key-only sends |
 | Talk | `mux await` | `{"report":"idle"\|"waiting"\|"ready"\|"parked"\|"narrow"\|"file"\|"gone"\|"running","target":"%N","elapsed_ms":n,"detail":"<state\|echo\|WxH>"?}`. `running` is a **success** result (`ok:true`): the wait expired, nothing failed |
 | Talk | `notify` | `{"delivered":bool}` — `true` on a 2xx from `/api/notify`; `false` when the send was swallowed. Exit stays 0 either way (the fail-silent contract); the receipt is where the truth goes |

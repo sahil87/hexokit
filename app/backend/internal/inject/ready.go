@@ -223,7 +223,8 @@ func AwaitReady(ctx context.Context, t Tmux, server, paneID string, opts ReadyOp
 				stateReady = true
 			}
 		}
-		cur, capErr := t.CapturePane(ctx, paneID, readyCaptureLines, server)
+		frame, capErr := t.CapturePane(ctx, paneID, readyCaptureLines, server)
+		cur := frame.Text
 		switch {
 		case capErr == nil && hasLoginWall(cur):
 			lastCapture = cur
@@ -308,12 +309,12 @@ func AwaitReady(ctx context.Context, t Tmux, server, paneID string, opts ReadyOp
 // parked and narrow classifications, so delivery is never attempted into a
 // wall or a too-small pane — returns the zero Readiness; a send error returns
 // the readiness that fired).
-func DeliverWhenReady(ctx context.Context, t Tmux, server, paneID, text string, submit bool, e *Engine, opts ReadyOpts) (Readiness, error) {
+func DeliverWhenReady(ctx context.Context, t Tmux, server, paneID, text string, send SendOpts, e *Engine, opts ReadyOpts) (Readiness, error) {
 	readiness, err := AwaitReady(ctx, t, server, paneID, opts)
 	if err != nil {
 		return 0, err
 	}
-	if err := e.Send(ctx, t, server, paneID, text, submit); err != nil {
+	if err := e.Send(ctx, t, server, paneID, text, send); err != nil {
 		return readiness, err
 	}
 	return readiness, nil
@@ -376,7 +377,7 @@ func probeReadiness(ctx context.Context, t Tmux, server, paneID, buffer, settled
 		}
 		return probeNotYet, nil
 	}
-	if stripForProbe(afterGuard) != stripForProbe(settled) {
+	if stripForProbe(afterGuard.Text) != stripForProbe(settled) {
 		return probeNotYet, nil
 	}
 
@@ -404,7 +405,7 @@ func probeReadiness(ctx context.Context, t Tmux, server, paneID, buffer, settled
 			_ = t.SendKeys(ctx, paneID, server, "C-u")
 			return probeNotYet, nil
 		}
-		if CountOccurrences(capture, readySentinel, false, false) > baseCount {
+		if CountOccurrences(capture.Text, readySentinel, false, false) > baseCount {
 			if _, err := clearToBaseline(ctx, t, server, paneID, readyCaptureLines, settled, isGone); err != nil {
 				return probeNotYet, err
 			}
@@ -423,7 +424,7 @@ func probeReadiness(ctx context.Context, t Tmux, server, paneID, buffer, settled
 		}
 		return probeNotYet, nil
 	}
-	if stripForProbe(capture) == stripForProbe(settled) {
+	if stripForProbe(capture.Text) == stripForProbe(settled) {
 		return probeNotYet, &ParkedError{Snippet: readySnippet(settled)}
 	}
 	return probeNotYet, nil

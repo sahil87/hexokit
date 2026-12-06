@@ -177,11 +177,12 @@ func TestMCPRestoreProcedureE2E(t *testing.T) {
 	if err := json.Unmarshal([]byte(mustCall("await", map[string]any{"server": server, "target": pane, "ready": true, "timeout": 30})), &ready); err != nil || ready.Report != "ready" {
 		t.Fatalf("await(ready) report = %q (err %v), want ready", ready.Report, err)
 	}
-	var receipt struct {
-		Report string `json:"report"`
+	text, isErr := call("send", map[string]any{"server": server, "target": pane, "message": "printf ok > resumed"})
+	var sendError struct {
+		Reason string `json:"reason"`
 	}
-	if err := json.Unmarshal([]byte(mustCall("send", map[string]any{"server": server, "target": pane, "message": "printf ok > resumed"})), &receipt); err != nil || receipt.Report != "delivered" {
-		t.Fatalf("send report = %q (err %v), want delivered", receipt.Report, err)
+	if err := json.Unmarshal([]byte(text), &sendError); err != nil || !isErr || sendError.Reason != "submit_unverified" {
+		t.Fatalf("send = %q (%v), want submit_unverified for the uninstrumented shell", text, err)
 	}
 	marker := filepath.Join(workDir, "resumed")
 	deadline := time.Now().Add(10 * time.Second)

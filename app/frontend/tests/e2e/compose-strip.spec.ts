@@ -57,6 +57,7 @@ import { TMUX_SERVER, createSession, killSession, listWindows, stampWebTab } fro
  * the split-layout test's web tile reads the active web tab from it), and
  * `e2e-compose-board-<ts>`, two named windows (`cs-alpha`, `cs-bravo`) pinned
  * to a fresh per-run-unique board (`cs<digits>`) for the target-label test.
+ * Draft-conflict tests create and clean up a separate pane with a visible draft.
  * `afterAll` breaks out of `cat` (C-c) and kills both sessions. Each test
  * resolves the tmux `windowId` via `GET /api/sessions` (by session, optionally
  * by window name) with a 5s poll. The coarse-pointer coverage runs via a
@@ -218,6 +219,52 @@ test.describe("Docked compose strip", () => {
     await expect(page.getByTestId("compose-tongue")).toBeVisible();
   });
 
+  for (const viewport of [{ width: 1280, height: 800 }, { width: 375, height: 812 }]) {
+    /**
+     * Proves: a terminal draft causes the real send route to return a conflict
+     * and both drafts stay in place at desktop and mobile widths.
+     *
+     * Steps:
+     * 1. Launch the rig's pane with an unsent prompt and open its compose strip.
+     * 2. Send a different message from the strip and observe the route response.
+     * 3. Verify the conflict, the recovery guidance and both untouched drafts.
+     */
+    test(`pane draft conflict at ${viewport.width}px`, async ({ page }, testInfo) => {
+      const session = `e2e-draft-${viewport.width}-${testInfo.workerIndex}`;
+      const paneDraft = "terminal draft awaiting review";
+      const dashboardDraft = "dashboard message awaiting send";
+      await page.setViewportSize(viewport);
+      createSession(session, {
+        windows: [{ name: "draft", command: ["sh", "-c", "printf '❯ terminal draft awaiting review'; exec cat"] }],
+      });
+      try {
+        await expect.poll(() => tmuxCapture(session)).toContain(paneDraft);
+        const windowId = await resolveWindowId(page, session);
+        await page.goto(`/${TMUX_SERVER}/${encodeURIComponent(windowId)}`);
+        await expect(page.locator(".xterm-screen")).toBeVisible({ timeout: READY_TIMEOUT });
+        await expect.poll(() => page.evaluate((id) => Boolean(window.__rkTerminals?.[id]), windowId)).toBe(true);
+        await page.getByTestId("compose-tongue").click();
+        const input = page.getByTestId("compose-strip-input");
+        await input.fill(dashboardDraft);
+
+        const sent = page.waitForResponse((response) =>
+          response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/send"),
+        );
+        await input.press("ControlOrMeta+Enter");
+        const response = await sent;
+
+        expect(response.status()).toBe(409);
+        expect(await response.json()).toMatchObject({ code: "draft_present" });
+        await expect(page.getByText("The pane already has an unsent draft. Submit or clear it there, then resend.")).toBeVisible();
+        await expect(input).toHaveValue(dashboardDraft);
+        expect(tmuxCapture(session)).toContain(`❯ ${paneDraft}`);
+        expect(tmuxCapture(session)).not.toContain(dashboardDraft);
+      } finally {
+        killSession(session);
+      }
+    });
+  }
+
   /**
    * Proves: at the fine-pointer in-tile dock the strip's header row — and its × —
    * is folded (the tile frame names the target), so the `a|` chip is the
@@ -369,8 +416,8 @@ test.describe("Docked compose strip", () => {
    *    clears to `""` and the strip stays visible.
    * 5. Poll `capture-pane` until the marker appears exactly once, proving the
    *    verified insert-line reached the pane without pressing Enter.
-   * 6. Fill a second marker and press `ControlOrMeta+Enter`; assert the input
-   *    clears; poll `capture-pane` until it contains the marker (proves
+   * 6. Fill a second marker and press `ControlOrMeta+Enter`; assert the draft
+   *    is retained on the unverified submit; poll `capture-pane` until it contains the marker (proves
    *    `text + \r` still submits).
    * 7. Focus the input, press Escape; assert the input is no longer focused and
    *    the strip is still visible.
@@ -416,7 +463,8 @@ test.describe("Docked compose strip", () => {
     const chordMarker = `CSSUB${Date.now()}`;
     await input.fill(chordMarker);
     await input.press("ControlOrMeta+Enter");
-    await expect(input).toHaveValue("");
+    await expect(page.getByText(/Enter was sent, but the message/)).toBeVisible();
+    await expect(input).toHaveValue(chordMarker);
     await expect
       .poll(() => tmuxCapture(TERM_SESSION), { timeout: 10_000 })
       .toContain(chordMarker);
@@ -431,8 +479,8 @@ test.describe("Docked compose strip", () => {
 
   /**
    * Proves: a MULTI-LINE draft submitted with Cmd/Ctrl+Enter reaches the pane
-   * with every line intact through the unified window-send route, and the
-   * draft clears on delivery. On the `cat` pane
+   * with every line intact through the unified window-send route. The draft
+   * stays in the strip when the pane cannot confirm the submission. On the `cat` pane
    * (no bracketed-paste mode requested) the paste degrades to raw bytes and
    * each line commits, so both markers echo back.
    *
@@ -442,7 +490,7 @@ test.describe("Docked compose strip", () => {
    * 2. Enable the strip via the `a▏` chip; click the input.
    * 3. Type marker A, press Shift+Enter (local newline), type marker B; assert
    *    the textarea holds both lines separated by `\n`.
-   * 4. Press `ControlOrMeta+Enter`; assert the input clears to `""`.
+   * 4. Press `ControlOrMeta+Enter`; assert that the unverified submit retains the draft.
    * 5. Poll `capture-pane` until it contains BOTH markers.
    */
   test("multi-line Cmd/Ctrl+Enter delivers every line", async ({ page }) => {
@@ -471,7 +519,8 @@ test.describe("Docked compose strip", () => {
     await expect(input).toHaveValue(`${lineA}\n${lineB}`);
 
     await input.press("ControlOrMeta+Enter");
-    await expect(input).toHaveValue("");
+    await expect(page.getByText(/Enter was sent, but the message/)).toBeVisible();
+    await expect(input).toHaveValue(`${lineA}\n${lineB}`);
 
     await expect
       .poll(() => tmuxCapture(TERM_SESSION), { timeout: 10_000 })
@@ -490,7 +539,7 @@ test.describe("Docked compose strip", () => {
    * 2. Enable the compose strip and fill it with a unique single-line marker.
    * 3. Start observing the window's `/send` request, then press
    *    `ControlOrMeta+Enter` and assert its body carries `mode: "submit"`.
-   * 4. Assert the draft clears and poll `capture-pane` for the marker.
+   * 4. Assert that the unverified submit retains the draft and poll `capture-pane` for the marker.
    */
   test("single-line Cmd/Ctrl+Enter reaches the pane through send", async ({ page }) => {
     test.setTimeout(60_000);
@@ -517,7 +566,8 @@ test.describe("Docked compose strip", () => {
     await input.press("ControlOrMeta+Enter");
     const request = await sendRequest;
     expect(request.postDataJSON()).toEqual({ text: marker, mode: "submit" });
-    await expect(input).toHaveValue("");
+    await expect(page.getByText(/Enter was sent, but the message/)).toBeVisible();
+    await expect(input).toHaveValue(marker);
     await expect
       .poll(() => tmuxCapture(TERM_SESSION), { timeout: 10_000 })
       .toContain(marker);

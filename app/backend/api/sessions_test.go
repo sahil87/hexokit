@@ -888,6 +888,9 @@ func (m *mockTmuxOps) PasteAgentSendBufferRaw(ctx context.Context, paneID, serve
 	m.pasteAgentRawPaneID = paneID
 	return m.pasteAgentRawBufferErr
 }
+func (m *mockTmuxOps) PaneAgentState(context.Context, string, string) (tmux.AgentState, error) {
+	return tmux.AgentStateUnknown, nil
+}
 func (m *mockTmuxOps) SendEnterToPane(ctx context.Context, paneID, server string) error {
 	m.agentSendMu.Lock()
 	defer m.agentSendMu.Unlock()
@@ -896,7 +899,7 @@ func (m *mockTmuxOps) SendEnterToPane(ctx context.Context, paneID, server string
 	m.sendEnterPaneID = paneID
 	return m.sendEnterErr
 }
-func (m *mockTmuxOps) CapturePane(ctx context.Context, paneID string, lines int, server string) (string, error) {
+func (m *mockTmuxOps) CapturePane(ctx context.Context, paneID string, lines int, server string) (tmux.PaneCapture, error) {
 	m.agentSendMu.Lock()
 	m.agentSendCalls = append(m.agentSendCalls, "capture-pane")
 	idx := m.capturePaneCalls
@@ -913,12 +916,12 @@ func (m *mockTmuxOps) CapturePane(ctx context.Context, paneID string, lines int,
 
 	if ctxAware {
 		<-ctx.Done()
-		return "", ctx.Err()
+		return tmux.PaneCapture{}, ctx.Err()
 	}
 	if capErr != nil {
-		return "", capErr
+		return tmux.PaneCapture{}, capErr
 	}
-	return result, nil
+	return tmux.PaneCapture{Text: result, CursorRow: -1}, nil
 }
 
 func (m *mockTmuxOps) CaptureWindowHistory(ctx context.Context, target, server string) (string, error) {
