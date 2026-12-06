@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-06T05:29:54Z", driver: fab-new, iterations: 1, completed_at: "2026-12-06T05:35:09Z", first_started_at: "2026-12-06T05:29:54Z", active_s: 232}
     apply: {started_at: "2026-12-06T05:57:58Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-06T06:01:55Z", first_started_at: "2026-12-06T05:35:09Z", active_s: 1253}
     review: {started_at: "2026-12-06T06:01:55Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-06T06:03:46Z", first_started_at: "2026-12-06T05:52:05Z", active_s: 464}
-    hydrate: {started_at: "2026-12-06T06:03:46Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-06T06:03:46Z"}
+    hydrate: {started_at: "2026-12-06T06:03:46Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-06T06:05:40Z", first_started_at: "2026-12-06T06:03:46Z", active_s: 114}
+    ship: {started_at: "2026-12-06T06:05:40Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-06T06:05:40Z"}
 prs: []
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 1312
-    deleted: 53
-    net: 1259
+    added: 1358
+    deleted: 61
+    net: 1297
     excluding:
-        added: 521
-        deleted: 53
-        net: 468
+        added: 539
+        deleted: 61
+        net: 478
     tests:
-        added: 358
+        added: 379
         deleted: 18
-        net: 340
-    computed_at: "2026-12-06T06:01:55Z"
-    computed_at_stage: apply
+        net: 361
+    computed_at: "2026-12-06T06:05:40Z"
+    computed_at_stage: hydrate
+summary: What's new reaches skipped-minor upgrades (newest unread post newer than the newest read, up to the running minor) and fresh installs (reserved welcome post armed by the first-ever mark via welcome_pending_at)
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-06T06:03:46Z
+last_updated: 2026-12-06T06:05:40Z
