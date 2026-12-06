@@ -202,8 +202,9 @@ var ErrWebTabRange = errors.New("web tab index out of range")
 const MarkerOption = "@rk_win_marker"
 
 const (
-	PRNudgeOption      = "@rk_win_pr_nudge"
-	PRNudgeStateOption = "@rk_win_pr_nudge_state"
+	PRNudgeOption       = "@rk_win_pr_nudge"
+	PRNudgeStateOption  = "@rk_win_pr_nudge_state"
+	MaxPRNudgeStampSize = 8192
 
 	// A prefix keeps the old offsets and free-text legacy note tail readable.
 	listPRNudgePrefix = "pr-nudge-options"
@@ -213,11 +214,44 @@ const (
 // Treat manually written control characters as an invalid value so a bad
 // option cannot shift the tab-delimited fields or corrupt the next record.
 func prNudgeFormat() string {
-	option := func(key string) string {
-		ref := "#{" + key + "}"
-		return "#{?#{m/r:[[:cntrl:]]," + ref + "},invalid," + ref + "}"
+	return strings.Join([]string{listPRNudgePrefix, prNudgeOptionFormat(PRNudgeOption), prNudgeOptionFormat(PRNudgeStateOption)}, listDelim)
+}
+
+func prNudgeOptionFormat(key string) string {
+	ref := "#{" + key + "}"
+	return fmt.Sprintf("#{?#{||:#{m/r:[[:cntrl:]],%s},#{!=:#{=%d:%s},%s}},invalid,%s}",
+		ref, MaxPRNudgeStampSize, key, ref, ref)
+}
+
+// ComparePRNudgeState updates the stamp only when the same value that inventory
+// exposes is still current. if-shell -F evaluates inside tmux without running a
+// shell and queues the update before another client can edit the option.
+func ComparePRNudgeState(ctx context.Context, windowID, server, expected, value string) (bool, error) {
+	if !ValidWindowID(windowID) {
+		return false, fmt.Errorf("invalid window ID %q", windowID)
 	}
-	return strings.Join([]string{listPRNudgePrefix, option(PRNudgeOption), option(PRNudgeStateOption)}, listDelim)
+	// Format arguments have their own escaping, separate from tmux command
+	// quoting below. The expected value is data even if written by a user.
+	literal := strings.NewReplacer("#", "##", ",", "#,", "}", "#}").Replace(expected)
+	match := "#{==:" + prNudgeOptionFormat(PRNudgeStateOption) + "," + literal + "}"
+	command := "set-option -wu -t " + windowID + " " + PRNudgeStateOption
+	if value != "" {
+		quoted := strings.NewReplacer("\\", "\\\\", "\"", "\\\"", "$", "\\$").Replace(value)
+		command = "set-option -w -t " + windowID + " " + PRNudgeStateOption + " \"" + quoted + "\""
+	}
+	out, err := tmuxExecRawServer(ctx, server, "if-shell", "-F", "-t", windowID,
+		match, command+" ; display-message -p applied", "display-message -p changed")
+	if err != nil {
+		return false, err
+	}
+	switch strings.TrimSpace(out) {
+	case "applied":
+		return true, nil
+	case "changed":
+		return false, nil
+	default:
+		return false, fmt.Errorf("unexpected PR nudge stamp write result %q", out)
+	}
 }
 
 // legacyMarkerValues is the forward map from the flat pre-mode:stage marker

@@ -76,6 +76,56 @@ func TestListPRNudgeWindowOptions(t *testing.T) {
 	}
 }
 
+// The compare and write use the inventory representation, including values
+// that end in a newline, and preserve an option replaced by another client.
+func TestComparePRNudgeState(t *testing.T) {
+	server, session := withRealSessionTmux(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	windows, err := ListWindowsStrict(ctx, session, server)
+	if err != nil || len(windows) == 0 {
+		t.Fatalf("list windows: %+v, %v", windows, err)
+	}
+	id := windows[0].WindowID
+	const stamp = `{"pr":"https://example.test/has,comma/#x/}","kinds":{"ci":{"head":"aaa","rounds":1}}}`
+	for _, tc := range []struct {
+		raw, observed string
+	}{
+		{"", ""},
+		{stamp, stamp},
+		{"broken\n", "invalid"},
+		{"broken ", "broken "},
+		{"{\"pr\":\"incomplete\"}", "{\"pr\":\"incomplete\"}"},
+		{strings.Repeat("x", MaxPRNudgeStampSize+1), "invalid"},
+	} {
+		if err := SetWindowOption(ctx, id, server, PRNudgeStateOption, tc.raw); err != nil {
+			t.Fatal(err)
+		}
+		got, err := ListWindowsStrict(ctx, session, server)
+		if err != nil || len(got) == 0 || got[0].PRNudgeState != tc.observed {
+			t.Fatalf("inventory value: got %+v, want %q: %v", got, tc.observed, err)
+		}
+		if replaced, err := ComparePRNudgeState(ctx, id, server, tc.observed+"stale", stamp); err != nil || replaced {
+			t.Fatalf("stale compare: replaced=%v, err=%v", replaced, err)
+		}
+		if replaced, err := ComparePRNudgeState(ctx, id, server, tc.observed, stamp); err != nil || !replaced {
+			t.Fatalf("replace observed %q: replaced=%v, err=%v", tc.observed, replaced, err)
+		}
+		if got, err := GetWindowOption(ctx, id, server, PRNudgeStateOption); err != nil || got != stamp {
+			t.Fatalf("stamp = %q, err=%v", got, err)
+		}
+		if cleared, err := ComparePRNudgeState(ctx, id, server, stamp, ""); err != nil || !cleared {
+			t.Fatalf("clear: cleared=%v, err=%v", cleared, err)
+		}
+	}
+	if err := SetWindowOption(ctx, id, server, PRNudgeStateOption, "malformed\n"); err != nil {
+		t.Fatal(err)
+	}
+	if cleared, err := ComparePRNudgeState(ctx, id, server, "invalid", ""); err != nil || !cleared {
+		t.Fatalf("clear malformed stamp: cleared=%v, err=%v", cleared, err)
+	}
+}
+
 func TestListWindowsStrictPaneFailure(t *testing.T) {
 	// The fake executable lets list-windows succeed but denies list-panes:
 	// the dashboard reader tolerates this, while inventory must report it.

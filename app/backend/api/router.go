@@ -116,7 +116,7 @@ type TmuxOps interface {
 	KillServer(server string) error
 	ListKeys(server string) ([]string, error)
 	SetWindowOption(ctx context.Context, windowID, server, option, value string) error
-	GetWindowOption(ctx context.Context, windowID, server, option string) (string, error)
+	ComparePRNudgeState(ctx context.Context, windowID, server, expected, value string) (bool, error)
 	UnsetWindowOption(ctx context.Context, windowID, server, option string) error
 	SetWindowOptions(ctx context.Context, windowID, server string, ops []tmux.WindowOptionOp) error
 	// SetWindowLayouts writes several windows' @rk_win_layout in ONE
@@ -673,8 +673,8 @@ func (p *prodTmuxOps) ListKeys(server string) ([]string, error) {
 func (p *prodTmuxOps) SetWindowOption(ctx context.Context, windowID, server, option, value string) error {
 	return tmux.SetWindowOption(ctx, windowID, server, option, value)
 }
-func (p *prodTmuxOps) GetWindowOption(ctx context.Context, windowID, server, option string) (string, error) {
-	return tmux.GetWindowOption(ctx, windowID, server, option)
+func (p *prodTmuxOps) ComparePRNudgeState(ctx context.Context, windowID, server, expected, value string) (bool, error) {
+	return tmux.ComparePRNudgeState(ctx, windowID, server, expected, value)
 }
 func (p *prodTmuxOps) UnsetWindowOption(ctx context.Context, windowID, server, option string) error {
 	return tmux.UnsetWindowOption(ctx, windowID, server, option)
@@ -865,8 +865,9 @@ func (neighbourNotFoundError) Error() string { return "neighbour window not foun
 // cfg is the caller's single startup-resolved config snapshot — the Server
 // never re-loads config, so the bound listener, /api/health's advertised
 // tunnel port, and the /code/ proxy target can never diverge.
-func NewRouter(ctx context.Context, logger *slog.Logger, cfg config.Config) chi.Router {
-	router, _ := NewRouterAndServer(ctx, logger, cfg, true)
+// allowPRNudge is the caller's build-level actuation gate.
+func NewRouter(ctx context.Context, logger *slog.Logger, cfg config.Config, allowPRNudge bool) chi.Router {
+	router, _ := NewRouterAndServer(ctx, logger, cfg, allowPRNudge)
 	return router
 }
 

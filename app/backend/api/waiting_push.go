@@ -8,7 +8,6 @@ import (
 	"sync"
 	"time"
 
-	"rk/internal/sessions"
 	"rk/internal/tmux"
 )
 
@@ -170,25 +169,6 @@ func (t *waitingPushTracker) retain(live map[string]bool, polled map[string]bool
 	}
 }
 
-// pushWindowsForServer flattens a server's rolled-up sessions into the minimal
-// per-window shape the decision consumes. A window is `waiting` when its
-// server-side rolled-up AgentState (waiting > active > idle) is `waiting`.
-func pushWindowsForServer(server string, sess []sessions.ProjectSession) []pushWindow {
-	var out []pushWindow
-	for si := range sess {
-		for wi := range sess[si].Windows {
-			w := &sess[si].Windows[wi]
-			out = append(out, pushWindow{
-				server:   server,
-				windowID: w.WindowID,
-				name:     w.Name,
-				waiting:  w.AgentState == tmux.AgentStateWaiting,
-			})
-		}
-	}
-	return out
-}
-
 // notifyWaiting runs one server's waiting-push decision and fans out any
 // resulting pushes. The pure decision (`decide`) runs SYNCHRONOUSLY — it only
 // mutates the in-memory episode map, no I/O — so the caller observes the
@@ -196,16 +176,16 @@ func pushWindowsForServer(server string, sess []sessions.ProjectSession) []pushW
 // detached goroutine (fire-and-forget) so a slow/hung Web Push endpoint can
 // never stall the SSE poll loop, which is a documented ZERO-network hot path
 // (each SSE tick is serialized per window with a short timeout). Push errors are
-// logged, never surfaced, matching the /api/notify posture. Returns the
-// per-window live keys observed (so the caller can accumulate the cross-server
-// live set for retain()). Takes no context: the pure decision needs none and
-// the detached send deliberately uses context.Background() so it outlives the
+// logged, never surfaced, matching the /api/notify posture. The detached send
+// deliberately uses context.Background() so it outlives the
 // tick.
-func (t *waitingPushTracker) notifyWaiting(server string, sess []sessions.ProjectSession) map[string]bool {
-	wins := pushWindowsForServer(server, sess)
-	live := make(map[string]bool, len(wins))
-	for _, w := range wins {
-		live[waitingKey(w.server, w.windowID)] = true
+func (t *waitingPushTracker) notifyWaiting(server string, windows []*tmux.WindowInfo) {
+	wins := make([]pushWindow, 0, len(windows))
+	for _, w := range windows {
+		wins = append(wins, pushWindow{
+			server: server, windowID: w.WindowID, name: w.Name,
+			waiting: w.AgentState == tmux.AgentStateWaiting,
+		})
 	}
 	pushes := t.decide(wins)
 	if len(pushes) > 0 && t.notify != nil {
@@ -224,5 +204,4 @@ func (t *waitingPushTracker) notifyWaiting(server string, sess []sessions.Projec
 			}
 		}(pushes)
 	}
-	return live
 }

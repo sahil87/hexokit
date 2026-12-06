@@ -93,7 +93,8 @@ For CI, get the current `url` and `headRefOid` with
 `gh pr view <n> --repo <owner/name> --json url,headRefOid`; for conflicts, use the live lookup below.
 If the stamp's `pr` matches that URL and `kinds.ci` or `kinds.conflict` for the current problem
 records that head with fewer than 3 rounds, note on the item that the daemon nudged the agent and
-leave it. A missing or invalid stamp, a different PR or head, a reached cap, or a dead pane
+leave it. Check both `head` and the optional `previousHeads` list for a match.
+A missing or invalid stamp, a different PR or head, a reached cap, or a dead pane
 leaves the fix-request, recovery, and escalation rules in effect.
 
 ### Conflicts
@@ -333,6 +334,7 @@ pipe a one-entry JSON array to `rk operator autopilot queue -L <server>`; queue 
 
 - `rk operator track add|update|rm|list|show|note|pause|resume|observe -L <server>`, and `rk operator brief -L <server>`
 - `rk mux capture|send|inventory -L <server>`, `rk notify`, `rk riff -L <server>`
+- `rk tab show -L <server> @N --json`
 - `rk operator autopilot queue|step|status -L <server>`
 - git reads: `git rev-parse`, `git symbolic-ref`, `git merge-base`, `git log`, `git diff --name-only --diff-filter=U`; `test -d`
 - git writes: `git fetch`, `git rebase`, `git cherry-pick`, `git push --force-with-lease`

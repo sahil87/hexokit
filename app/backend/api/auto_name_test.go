@@ -343,14 +343,16 @@ func TestAutoName_AdvanceFansOutDetached(t *testing.T) {
 			{WindowID: "@9", Name: "operator", Role: "operator", AgentState: "idle"},
 		}},
 	}
-	live := tr.advance("default", sess)
+	windows := windowsInSessions(sess)
+	tr.advance("default", windows)
+	live := liveWindowKeys("default", windows)
 	if !live[waitingKey("default", "@1")] || !live[waitingKey("default", "@9")] {
-		t.Fatalf("advance must return live keys for every observed window, got %v", live)
+		t.Fatalf("poll must collect live keys for every observed window, got %v", live)
 	}
 	// Flip the subject to idle and advance again — the candidate must reach the
 	// deliver seam.
 	sess[0].Windows[0].AgentState = "idle"
-	tr.advance("default", sess)
+	tr.advance("default", windowsInSessions(sess))
 	select {
 	case c := <-calls:
 		if c.server != "default" || c.subject != "@1" || c.operator != "@9" {
@@ -381,9 +383,9 @@ func TestAutoName_DeliverBusyOperatorSkipsInjection(t *testing.T) {
 
 	sess := operatorSessions("active")
 	sess[0].Windows[0].AgentState = "active"
-	tr.advance("default", sess) // tick 1: subject observed active
+	tr.advance("default", windowsInSessions(sess)) // tick 1: subject observed active
 	sess[0].Windows[0].AgentState = "idle"
-	tr.advance("default", sess) // tick 2: busy→idle → delivery attempt
+	tr.advance("default", windowsInSessions(sess)) // tick 2: busy→idle → delivery attempt
 
 	select {
 	case err := <-results:
@@ -421,11 +423,11 @@ func TestAutoName_DeliverIdleOperatorInjects(t *testing.T) {
 	}
 
 	sess := operatorSessions("idle")
-	tr.advance("default", sess) // first observation (subject has no hooks yet)
+	tr.advance("default", windowsInSessions(sess)) // first observation (subject has no hooks yet)
 	sess[0].Windows[0].AgentState = "active"
-	tr.advance("default", sess) // observed active
+	tr.advance("default", windowsInSessions(sess)) // observed active
 	sess[0].Windows[0].AgentState = "idle"
-	tr.advance("default", sess) // busy→idle → delivery
+	tr.advance("default", windowsInSessions(sess)) // busy→idle → delivery
 
 	select {
 	case err := <-results:

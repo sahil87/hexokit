@@ -10,10 +10,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"rk/internal/inject"
 	"rk/internal/prstatus"
 	"rk/internal/sessions"
 	"rk/internal/settings"
@@ -82,10 +84,10 @@ func TestPRNudgePollRunsOutsideHubLock(t *testing.T) {
 	delivered := make(chan prNudgeAction, 1)
 	release := make(chan struct{})
 	defer close(release)
-	h.setPRNudge(true, func(_ context.Context, _ string, action prNudgeAction) error {
+	h.setPRNudge(true, func(_ context.Context, _ string, action prNudgeAction) (prNudgeResult, error) {
 		delivered <- action
 		<-release
-		return errPRNudgeObsolete
+		return prNudgeResult{}, errPRNudgeObsolete
 	})
 	tr := h.getPRNudge()
 	tr.now = func() time.Time {
@@ -100,7 +102,7 @@ func TestPRNudgePollRunsOutsideHubLock(t *testing.T) {
 	go func() { done <- h.pollServerUnit(t.Context(), "srv", true) }()
 	select {
 	case res := <-done:
-		if !res.prNudgeKeys[waitingKey("srv", w.WindowID)] {
+		if !res.liveWindows[waitingKey("srv", w.WindowID)] {
 			t.Fatalf("missing live window: %+v", res)
 		}
 	case <-time.After(time.Second):
@@ -116,26 +118,26 @@ func TestPRNudgePollRunsOutsideHubLock(t *testing.T) {
 	}
 }
 
-// Fresh state gates the shared engine. A failed probe leaves the durable
-// stamp alone, and an external stamp change discovered after submission wins.
+// Only fresh, idle owning panes reach the existing send path.
 func TestPRNudgeDeliverRechecksAndStampsAfterVerification(t *testing.T) {
 	for _, tc := range []struct {
-		name     string
-		change   func(*tmux.WindowInfo)
-		captures []string
-		external string
-		want     error
-		stamped  bool
+		name   string
+		change func(*tmux.WindowInfo)
+		want   error
 	}{
 		{name: "busy", change: func(w *tmux.WindowInfo) { w.AgentState = tmux.AgentStateWaiting }, want: errPRNudgeUnavailable},
+		{name: "busy resolved pane", change: func(w *tmux.WindowInfo) { w.Panes[0].AgentState = tmux.AgentStateActive }, want: errPRNudgeUnavailable},
 		{name: "unknown", change: func(w *tmux.WindowInfo) { w.AgentState = "" }, want: errPRNudgeUnavailable},
-		{name: "pane gone", change: func(w *tmux.WindowInfo) { w.Panes = nil }, want: errPRNudgeUnavailable},
+		{name: "pane gone", change: func(w *tmux.WindowInfo) { w.Panes = nil }, want: errPRNudgeObsolete},
 		{name: "head changed", change: func(w *tmux.WindowInfo) { w.PrHeadOid = "different" }, want: errPRNudgeObsolete},
 		{name: "opted out", change: func(w *tmux.WindowInfo) { w.PRNudge = "off" }, want: errPRNudgeObsolete},
-		{name: "already stamped", change: func(w *tmux.WindowInfo) { w.PRNudgeState = "another writer" }, want: errPRNudgeObsolete},
-		{name: "probe failed", captures: []string{"idle"}, want: errors.New("probe failure")},
-		{name: "external write", captures: []string{"idle", "paste", "working"}, external: "replacement", want: errPRNudgeObsolete},
-		{name: "verified", captures: []string{"idle", "paste", "working"}, stamped: true},
+		{name: "operator", change: func(w *tmux.WindowInfo) { w.Role = validate.RoleOperator }, want: errPRNudgeObsolete},
+		{name: "already stamped", change: func(w *tmux.WindowInfo) {
+			w.PRNudgeState = nudgeStampJSON(t, prNudgeStamp{PR: *w.PrURL, Kinds: map[prNudgeKind]prNudgeRound{
+				prNudgeCI: {Head: w.PrHeadOid, Rounds: 1},
+			}})
+		}, want: errPRNudgeObsolete},
+		{name: "verified"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fastAgentSendProbe(t)
@@ -144,39 +146,35 @@ func TestPRNudgeDeliverRechecksAndStampsAfterVerification(t *testing.T) {
 			if tc.change != nil {
 				tc.change(&w)
 			}
-			captures := append([]string(nil), tc.captures...)
-			if len(captures) > 1 {
-				captures[1] = action.text
+			ops := &mockTmuxOps{
+				capturePaneResults:   []string{"idle", action.text, "working"},
+				getWindowOptionValue: w.PRNudgeState,
 			}
-			ops := &mockTmuxOps{capturePaneResults: captures, getWindowOptionValue: tc.external}
-			s := &Server{tmux: ops, sessions: &mockSessionFetcher{result: []sessions.ProjectSession{{Windows: []tmux.WindowInfo{w}}}}}
-			err := s.deliverPRNudge(context.Background(), "srv", action)
-			if tc.name == "probe failed" {
-				if err == nil || !isRecoverableSendFailure(err) {
-					t.Fatalf("want recoverable injection error, got %v", err)
+			reads := 0
+			s := &Server{tmux: ops, sessions: nudgeFetcherFunc(func(context.Context, string) ([]sessions.ProjectSession, error) {
+				reads++
+				return nudgeSnapshot(w), nil
+			})}
+			result, err := s.deliverPRNudge(t.Context(), "srv", action)
+			if !errors.Is(err, tc.want) || result.sendFailed || reads != 1 {
+				t.Fatalf("delivery result=%+v, error=%v (want %v), observations=%d", result, err, tc.want, reads)
+			}
+			if tc.want != nil {
+				if len(ops.agentSendCalls) != 0 || ops.setWindowOptionCalled {
+					t.Fatalf("ineligible window sent or stamped: %v", ops.agentSendCalls)
 				}
-			} else if !errors.Is(err, tc.want) {
-				t.Fatalf("delivery error = %v, want %v", err, tc.want)
+				return
 			}
-			if len(captures) == 0 && len(ops.agentSendCalls) != 0 {
-				t.Fatalf("fresh gate allowed typing: %v", ops.agentSendCalls)
-			}
-			if ops.setWindowOptionCalled != tc.stamped {
-				t.Fatalf("stamp written=%v, want %v", ops.setWindowOptionCalled, tc.stamped)
-			}
-			if tc.stamped {
-				got := parsePRNudgeStamp(ops.setWindowOptionValue)
-				if ops.sendEnterPaneID != "%5" || ops.setWindowOptionOption != tmux.PRNudgeStateOption ||
-					got.Kinds[prNudgeCI] != (prNudgeRound{Head: w.PrHeadOid, Rounds: 1}) {
-					t.Fatalf("want verified Enter and current-head stamp, got %+v", got)
-				}
+			got := parsePRNudgeStamp(ops.setWindowOptionValue).Kinds[prNudgeCI]
+			if ops.sendEnterPaneID != "%5" || ops.setWindowOptionOption != tmux.PRNudgeStateOption ||
+				got.Head != w.PrHeadOid || got.Rounds != 1 {
+				t.Fatalf("want verified Enter and current-head stamp, got %+v", got)
 			}
 		})
 	}
 }
 
-// An isolated interactive pane records what its reader receives only after
-// Enter. The live tmux option then records that exact head.
+// An isolated interactive pane records what its reader receives after Enter.
 func TestPRNudgeDeliverSubmitsToIsolatedTmux(t *testing.T) {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux unavailable")
@@ -187,8 +185,8 @@ func TestPRNudgeDeliverSubmitsToIsolatedTmux(t *testing.T) {
 	defer cancel()
 	t.Cleanup(func() { _ = tmux.KillServer(server) })
 	cmd := exec.CommandContext(ctx, "tmux", "-L", server, "-f", "/dev/null",
-		"new-session", "-dP", "-F", "#{window_id} #{pane_id}", "-s", "nudge", "-x", "240", "-y", "24",
-		"sh", "-c", `printf 'READY\n'; IFS= read -r line; printf '%s' "$line" > "$1"; printf 'SUBMITTED\n'; sleep 30`, "sh", received)
+		"new-session", "-dP", "-F", "#{window_id} #{pane_id}", "-s", "nudge", "-x", "90", "-y", "24",
+		"sh", "-c", `printf 'READY\n❯ '; IFS= read -r line; printf '%s' "$line" > "$1"; printf 'SUBMITTED\n'; sleep 30`, "sh", received)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("start isolated tmux: %v: %s", err, out)
@@ -202,7 +200,7 @@ func TestPRNudgeDeliverSubmitsToIsolatedTmux(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(frame, "READY") {
+		if strings.Contains(frame, "❯") {
 			break
 		}
 		select {
@@ -214,8 +212,8 @@ func TestPRNudgeDeliverSubmitsToIsolatedTmux(t *testing.T) {
 	w := nudgeTestWindow()
 	w.WindowID, w.Panes[0].PaneID = ids[0], ids[1]
 	action, _ := nextPRNudge(&w, true, nil, time.Now())
-	s := &Server{tmux: &prodTmuxOps{}, sessions: &mockSessionFetcher{result: []sessions.ProjectSession{{Windows: []tmux.WindowInfo{w}}}}}
-	if err := s.deliverPRNudge(ctx, server, action); err != nil {
+	s := &Server{tmux: &prodTmuxOps{}, sessions: &mockSessionFetcher{result: nudgeSnapshot(w)}}
+	if _, err := s.deliverPRNudge(ctx, server, action); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(received)
@@ -228,12 +226,26 @@ func TestPRNudgeDeliverSubmitsToIsolatedTmux(t *testing.T) {
 	}
 }
 
+func TestPRNudgeMessageText(t *testing.T) {
+	for _, tc := range []struct {
+		kind prNudgeKind
+		want string
+	}{
+		{prNudgeCI, "HexoKit PR watch: CI is failing on PR #12345 at abcdef0 (`gh pr checks 12345`)."},
+		{prNudgeConflict, "HexoKit PR watch: PR #12345 has merge conflicts with its base branch at abcdef0."},
+	} {
+		if got := tc.kind.message(12345, "abcdef012345"); got != tc.want {
+			t.Errorf("%s text = %q, want %q", tc.kind, got, tc.want)
+		}
+	}
+}
+
 func nudgeTestWindow() tmux.WindowInfo {
 	return tmux.WindowInfo{
 		WindowID: "@2", PrURL: strp("https://github.com/example/repo/pull/7"), PrNumber: intp(7),
 		PrState: "open", PrChecks: "fail", PrHeadOid: "abcdef012345", PrFetchedAt: &time.Time{},
 		PrMergeable: string(prstatus.Unknown), AgentState: tmux.AgentStateIdle,
-		Panes: []tmux.PaneInfo{{PaneID: "%5", AgentProvider: "codex"}},
+		Panes: []tmux.PaneInfo{{PaneID: "%5", AgentProvider: "claude", AgentSessionRef: "test-session", AgentState: tmux.AgentStateIdle}},
 	}
 }
 
@@ -355,10 +367,11 @@ func TestPRNudgeOwnerOrderings(t *testing.T) {
 }
 
 // The round cap is per kind and survives restart. A recovery clears only the
-// affected kind's rounds and keeps the last head covered.
+// affected kind's rounds and keeps delivered heads covered.
 func TestPRNudgeRoundsAndRestart(t *testing.T) {
 	for _, kind := range []prNudgeKind{prNudgeCI, prNudgeConflict} {
 		t.Run(string(kind), func(t *testing.T) {
+			fastAgentSendProbe(t)
 			tr := newPRNudgeTracker()
 			defer tr.stop()
 			w := nudgeTestWindow()
@@ -366,17 +379,30 @@ func TestPRNudgeRoundsAndRestart(t *testing.T) {
 				w.PrChecks, w.PrMergeable = "pass", string(prstatus.Conflicting)
 			}
 			windows := []*tmux.WindowInfo{&w}
+			deliver := func(action prNudgeAction) prNudgeResult {
+				t.Helper()
+				ops := &mockTmuxOps{getWindowOptionValue: w.PRNudgeState,
+					capturePaneResults: []string{"idle", action.text, "working"}}
+				s := &Server{tmux: ops, sessions: &mockSessionFetcher{result: nudgeSnapshot(w)}}
+				result, err := s.deliverPRNudge(t.Context(), "srv", action)
+				if err != nil {
+					t.Fatal(err)
+				}
+				w.PRNudgeState = ops.getWindowOptionValue
+				return result
+			}
 			for round := 1; round <= prNudgeCap; round++ {
 				w.PrHeadOid = fmt.Sprintf("%08d", round)
 				work := tr.decide("srv", windows)
-				if len(work) != 1 || work[0].action.text == "" || work[0].action.stamp.Kinds[kind].Rounds != round {
+				if len(work) != 1 || work[0].action.text == "" {
 					t.Fatalf("round %d: %+v", round, work)
 				}
-				got := tr.finish("srv", work[0], nil)
-				if (got != "") != (round == prNudgeCap) {
-					t.Fatalf("round %d: unexpected notification %q", round, got)
+				result := deliver(work[0].action)
+				got := tr.finish("srv", work[0], result, nil)
+				stored := parsePRNudgeStamp(w.PRNudgeState).Kinds[kind]
+				if (got != "") != (round == prNudgeCap) || stored.Rounds != round || stored.CapNotified != (round == prNudgeCap) {
+					t.Fatalf("round %d: notification %q, stored %+v", round, got, stored)
 				}
-				w.PRNudgeState = nudgeStampJSON(t, work[0].action.stamp)
 				if repeat := tr.decide("srv", windows); len(repeat) != 0 {
 					t.Fatalf("same head repeated: %+v", repeat)
 				}
@@ -391,12 +417,16 @@ func TestPRNudgeRoundsAndRestart(t *testing.T) {
 			w.PrHeadOid = last
 			w.PrChecks, w.PrMergeable = "pass", string(prstatus.Mergeable)
 			work := restarted.decide("srv", windows)
-			if len(work) != 1 || work[0].action.text != "" ||
-				work[0].action.stamp.Kinds[kind] != (prNudgeRound{Head: last}) {
-				t.Fatalf("recovery did not clear the round count: %+v", work)
+			if len(work) != 1 || work[0].action.text != "" {
+				t.Fatalf("recovery did not select stamp maintenance: %+v", work)
 			}
-			restarted.finish("srv", work[0], nil)
-			w.PRNudgeState = nudgeStampJSON(t, work[0].action.stamp)
+			result := deliver(work[0].action)
+			restarted.finish("srv", work[0], result, nil)
+			round := parsePRNudgeStamp(w.PRNudgeState).Kinds[kind]
+			if round.Head != last || round.Rounds != 0 || round.CapNotified ||
+				!slices.Equal(round.PreviousHeads, []string{"00000001", "00000002"}) {
+				t.Fatalf("recovery did not reset the count while retaining delivered heads: %+v", round)
+			}
 			w.PrChecks, w.PrMergeable = "pending", string(prstatus.Unknown)
 			if work := restarted.decide("srv", windows); len(work) != 0 {
 				t.Fatalf("inconclusive status created an action: %+v", work)
@@ -411,16 +441,19 @@ func TestPRNudgeRoundsAndRestart(t *testing.T) {
 			}
 			w.PrHeadOid = "new-head"
 			work = restarted.decide("srv", windows)
-			if len(work) != 1 || work[0].action.stamp.Kinds[kind].Rounds != 1 {
-				t.Fatalf("next sequence did not start at one: %+v", work)
+			if len(work) != 1 || work[0].action.text == "" {
+				t.Fatalf("next sequence did not schedule a nudge: %+v", work)
+			}
+			deliver(work[0].action)
+			if round := parsePRNudgeStamp(w.PRNudgeState).Kinds[kind]; round.Rounds != 1 {
+				t.Fatalf("next sequence did not start at one: %+v", round)
 			}
 		})
 	}
 }
 
-// Failure budgets are independent for each kind, expire at the cooldown
-// boundary, and reset on new heads and process restart.
 func TestPRNudgeFailureCooldownAndRetention(t *testing.T) {
+	fastAgentSendProbe(t)
 	tr := newPRNudgeTracker()
 	defer tr.stop()
 	now := time.Unix(100, 0)
@@ -435,7 +468,14 @@ func TestPRNudgeFailureCooldownAndRetention(t *testing.T) {
 		if duplicate := tr.decide("srv", windows); len(duplicate) != 0 {
 			t.Fatalf("second attempt while the first is running: %+v", duplicate)
 		}
-		body := tr.finish("srv", work[0], errPRNudgeUnavailable)
+		ops := unverifiedSubmitOps(t, "idle", work[0].action.text)
+		s := &Server{tmux: ops, sessions: &mockSessionFetcher{result: nudgeSnapshot(w)}}
+		result, err := s.deliverPRNudge(t.Context(), "srv", work[0].action)
+		var unverified inject.SubmitUnverified
+		if !result.sendFailed || !errors.As(err, &unverified) || !ops.sendEnterCalled || ops.setWindowOptionCalled {
+			t.Fatalf("attempt %d: result=%+v, err=%v, calls=%v", attempt, result, err, ops.agentSendCalls)
+		}
+		body := tr.finish("srv", work[0], result, err)
 		if (body != "") != (attempt == prNudgeAttemptLimit) {
 			t.Fatalf("attempt %d: unexpected notification %q", attempt, body)
 		}
@@ -459,14 +499,14 @@ func TestPRNudgeFailureCooldownAndRetention(t *testing.T) {
 	if len(work) != 1 || work[0].action.kind != prNudgeConflict {
 		t.Fatalf("CI budget blocked conflict: %+v", work)
 	}
-	tr.finish("srv", work[0], errPRNudgeObsolete)
+	tr.finish("srv", work[0], prNudgeResult{}, errPRNudgeObsolete)
 	w.PrHeadOid = "new-head"
 	work = tr.decide("srv", windows)
 	if len(work) != 1 || work[0].action.kind != prNudgeCI {
 		t.Fatalf("new head inherited old failures: %+v", work)
 	}
 	tr.retain(nil, map[string]bool{"srv": true})
-	if got := tr.finish("srv", work[0], errPRNudgeUnavailable); got != "" || len(tr.windows) != 0 {
+	if got := tr.finish("srv", work[0], prNudgeResult{sendFailed: true}, errPRNudgeUnavailable); got != "" || len(tr.windows) != 0 {
 		t.Fatalf("completion revived a retired window: notification=%q, entries=%+v", got, tr.windows)
 	}
 }
@@ -488,12 +528,24 @@ func TestPRNudgeStampInvalidation(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			w := nudgeTestWindow()
 			w.PRNudgeState, w.PrState = tc.stamp, tc.state
+			fastAgentSendProbe(t)
 			action, ok := nextPRNudge(&w, prNudgeEligible(&w), nil, time.Now())
-			if got := action.text != ""; got != tc.wantSend || (ok && action.stamp.PR == "") != tc.wantClear {
+			if got := action.text != ""; got != tc.wantSend || ok != (tc.wantSend || tc.wantClear) {
 				t.Fatalf("action=%+v, selected=%v", action, ok)
 			}
-			if tc.wantSend && action.stamp.Kinds[prNudgeCI].Rounds != 1 {
-				t.Fatalf("stamp supplied old rounds: %+v", action.stamp)
+			if ok {
+				ops := &mockTmuxOps{getWindowOptionValue: tc.stamp,
+					capturePaneResults: []string{"idle", action.text, "working"}}
+				s := &Server{tmux: ops, sessions: &mockSessionFetcher{result: nudgeSnapshot(w)}}
+				if _, err := s.deliverPRNudge(t.Context(), "srv", action); err != nil {
+					t.Fatal(err)
+				}
+				if (ops.getWindowOptionValue == "") != tc.wantClear {
+					t.Fatalf("wrong stamp after reconcile: %q", ops.getWindowOptionValue)
+				}
+				if tc.wantSend && parsePRNudgeStamp(ops.getWindowOptionValue).Kinds[prNudgeCI].Rounds != 1 {
+					t.Fatalf("stamp supplied old rounds: %q", ops.getWindowOptionValue)
+				}
 			}
 		})
 	}

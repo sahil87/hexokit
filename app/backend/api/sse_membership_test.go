@@ -475,9 +475,9 @@ func TestSSEPollClaimHeldThroughFold(t *testing.T) {
 	}
 
 	hub.mu.Lock()
-	_, _, _, _, observed := hub.foldPollResults()
+	_, observed := hub.foldPollResults()
 	hub.mu.Unlock()
-	if !observed["managed"] || !hub.claimPollUnit("managed") {
+	if _, ok := observed["managed"]; !ok || !hub.claimPollUnit("managed") {
 		t.Fatal("fold did not release the completed observation's claim")
 	}
 }

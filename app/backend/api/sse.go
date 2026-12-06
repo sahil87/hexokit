@@ -1962,6 +1962,24 @@ func detectDisappearedSessions(prev, current map[string]bool) []string {
 	return gone
 }
 
+func windowsInSessions(sess []sessions.ProjectSession) []*tmux.WindowInfo {
+	var windows []*tmux.WindowInfo
+	for si := range sess {
+		for wi := range sess[si].Windows {
+			windows = append(windows, &sess[si].Windows[wi])
+		}
+	}
+	return windows
+}
+
+func liveWindowKeys(server string, windows []*tmux.WindowInfo) map[string]bool {
+	live := make(map[string]bool, len(windows))
+	for _, window := range windows {
+		live[waitingKey(server, window.WindowID)] = true
+	}
+	return live
+}
+
 // pollUnitResult carries one completed per-server poll unit's outcome back to
 // the poll goroutine, which folds all completed results at the top of a tick.
 // Unit goroutines never touch the poll goroutine's fold accumulators directly
@@ -1971,10 +1989,8 @@ type pollUnitResult struct {
 	// Only successful polls supply keys for the scoped retention sweeps.
 	polled bool
 	gone   bool
-	// Live (server, windowID) keys for tracker retention.
-	waitingKeys  map[string]bool
-	autoNameKeys map[string]bool
-	prNudgeKeys  map[string]bool
+	// Shared by the tracker retention sweeps after a successful observation.
+	liveWindows map[string]bool
 }
 
 func (h *sseHub) poll(ctx context.Context) {
@@ -1998,23 +2014,28 @@ func (h *sseHub) poll(ctx context.Context) {
 		// host-global broadcasts, or the sweeps below.
 		//
 		h.mu.Lock()
-		retiredServers, liveWaitingKeys, liveAutoNameKeys, livePRNudgeKeys, polledServers := h.foldPollResults()
+		retiredServers, observed := h.foldPollResults()
 		retiredPRNudgeServers := h.retiredPRNudgeServers
 		if len(retiredPRNudgeServers) != 0 {
 			h.retiredPRNudgeServers = make(map[string]bool)
 		}
 		h.mu.Unlock()
 
-		// Only a successful observation can prune windows on a live socket.
-		// A retired socket's state was cleared by the fold itself.
+		// Combine each server's observed keys once, outside the hub lock.
+		liveWindows, polledServers := map[string]bool{}, map[string]bool{}
+		for server, windows := range observed {
+			polledServers[server] = true
+			maps.Copy(liveWindows, windows)
+		}
+		// A failed poll cannot prune windows on a live socket.
 		if h.waitingPush != nil {
-			h.waitingPush.retain(liveWaitingKeys, polledServers)
+			h.waitingPush.retain(liveWindows, polledServers)
 		}
 		if autoName := h.getAutoName(); autoName != nil {
-			autoName.retain(liveAutoNameKeys, polledServers)
+			autoName.retain(liveWindows, polledServers)
 		}
 		if tracker := h.getPRNudge(); tracker != nil {
-			tracker.retain(livePRNudgeKeys, polledServers)
+			tracker.retain(liveWindows, polledServers)
 			if len(retiredPRNudgeServers) != 0 {
 				tracker.retain(nil, retiredPRNudgeServers)
 			}
@@ -2144,12 +2165,9 @@ func (h *sseHub) poll(ctx context.Context) {
 
 // foldPollResults releases claims and reaps gone servers and idle departures.
 // Only the watcher can change always-on membership.
-func (h *sseHub) foldPollResults() (retiredServers, liveWaitingKeys, liveAutoNameKeys, livePRNudgeKeys, polledServers map[string]bool) {
+func (h *sseHub) foldPollResults() (retiredServers map[string]bool, observed map[string]map[string]bool) {
 	retiredServers = map[string]bool{}
-	liveWaitingKeys = map[string]bool{}
-	liveAutoNameKeys = map[string]bool{}
-	livePRNudgeKeys = map[string]bool{}
-	polledServers = map[string]bool{}
+	observed = map[string]map[string]bool{}
 	for {
 		select {
 		case res := <-h.pollResults:
@@ -2169,16 +2187,7 @@ func (h *sseHub) foldPollResults() (retiredServers, liveWaitingKeys, liveAutoNam
 			if !res.polled {
 				continue
 			}
-			polledServers[res.server] = true
-			for k := range res.waitingKeys {
-				liveWaitingKeys[k] = true
-			}
-			for k := range res.autoNameKeys {
-				liveAutoNameKeys[k] = true
-			}
-			for k := range res.prNudgeKeys {
-				livePRNudgeKeys[k] = true
-			}
+			observed[res.server] = res.liveWindows
 		default:
 			return
 		}
@@ -2347,39 +2356,19 @@ func (h *sseHub) pollServerUnit(ctx context.Context, server string, invalidateCa
 	// This server's fetch succeeded — record it in the unit result so the
 	// post-fold reap only sweeps episodes belonging to servers actually polled.
 	res.polled = true
-	res.waitingKeys = map[string]bool{}
-	res.autoNameKeys = map[string]bool{}
-
-	// Web Push on sustained waiting (260706-y1ar). Ride this per-server
-	// tick, where the rolled-up window AgentState already exists: advance
-	// the episode tracker (pure, synchronous — no I/O in the hot path) and
-	// fan the resulting pushes out in a detached goroutine inside
-	// notifyWaiting. Best-effort, in-memory only; push errors never block
-	// the tick. Accumulate the live keys into the unit result for the
-	// post-fold reap.
+	windows := windowsInSessions(result)
+	res.liveWindows = liveWindowKeys(server, windows)
 	if h.waitingPush != nil {
-		for k := range h.waitingPush.notifyWaiting(server, result) {
-			res.waitingKeys[k] = true
-		}
+		h.waitingPush.notifyWaiting(server, windows)
 	}
-
-	// Auto-name on busy→idle (260822-q675). Same seam and same shape as
-	// waiting-push above: the decision is pure/synchronous (no I/O in the
-	// hot path), delivery fans out in a detached goroutine inside advance
-	// through the injected deliver closure (nil in test hubs — tracking
-	// still advances). Rate-limited and skipped when the operator is
-	// busy; best-effort, in-memory only, never blocks the tick.
 	if autoName := h.getAutoName(); autoName != nil {
-		for k := range autoName.advance(server, result) {
-			res.autoNameKeys[k] = true
-		}
+		autoName.advance(server, windows)
 	}
-
 	if operatorQueue := h.getOperatorQueue(); operatorQueue != nil {
 		operatorQueue.advance(server, result)
 	}
 	if tracker := h.getPRNudge(); tracker != nil {
-		res.prNudgeKeys = tracker.advance(server, result)
+		tracker.advance(server, windows)
 	}
 
 	jsonBytes, err := json.Marshal(result)

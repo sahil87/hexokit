@@ -255,15 +255,15 @@ func TestWaitingPushBroadcastsNotifyEvent(t *testing.T) {
 	hub.waitingPush.now = func() time.Time { return clock }
 	snapshot := []sessions.ProjectSession{{
 		Windows: []tmux.WindowInfo{{
-			WindowID:     "@5",
-			Name:         "agent-win",
-			AgentState:   tmux.AgentStateWaiting,
+			WindowID:      "@5",
+			Name:          "agent-win",
+			AgentState:    tmux.AgentStateWaiting,
 			AgentProvider: "codex",
 		}},
 	}}
-	hub.waitingPush.notifyWaiting("utils2", snapshot)
+	hub.waitingPush.notifyWaiting("utils2", windowsInSessions(snapshot))
 	clock = clock.Add(16 * time.Second)
-	hub.waitingPush.notifyWaiting("utils2", snapshot)
+	hub.waitingPush.notifyWaiting("utils2", windowsInSessions(snapshot))
 
 	select {
 	case event := <-conn.ch:

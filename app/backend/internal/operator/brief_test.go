@@ -536,11 +536,21 @@ func TestBriefRules_PRWatchDefersCurrentNudges(t *testing.T) {
 		"`gh pr view <n> --repo <owner/name> --json url,headRefOid`",
 		"the stamp's `pr` matches that URL and `kinds.ci` or `kinds.conflict`",
 		"records that head with fewer than 3 rounds, note on the item that the daemon nudged the agent and leave it.",
+		"Check both `head` and the optional `previousHeads` list for a match.",
 		"A missing or invalid stamp, a different PR or head, a reached cap, or a dead pane leaves the fix-request, recovery, and escalation rules in effect.",
 	} {
 		if !strings.Contains(rules, want) {
 			t.Errorf("PR watch rule missing %q", want)
 		}
+	}
+}
+
+// Proves the exhaustive tool allowlist permits the read-only command the
+// operator needs to honor a delivered nudge.
+func TestBriefRules_AllowedToolsIncludePRNudgeStampRead(t *testing.T) {
+	tools := sectionBody(t, briefRules, "### Allowed tools")
+	if !strings.Contains(tools, "- `rk tab show -L <server> @N --json`") {
+		t.Fatal("Allowed tools must permit reading the authoring window's PR nudge stamp")
 	}
 }
 
