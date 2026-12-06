@@ -69,7 +69,7 @@ What follows from that:
 
 ## Graphics
 
-- **Sketches** (`3.27`–`3.29`): hand-drawn stick figures in round-capped SVG strokes, wobbled by an inline `feTurbulence` + `feDisplacementMap` filter. HexoKit, and HexoKit features such as the operator, get a hexagon head. Keep text outside the filtered group so it stays crisp. Leave room in speech bubbles for the monospace fallback, which is wider than a comic font. Check that direction and objects read at a glance: who is chasing whom, and what the object is.
+- **Sketches** (`3.28`–`3.30`): hand-drawn stick figures in round-capped SVG strokes, wobbled by an inline `feTurbulence` + `feDisplacementMap` filter. HexoKit, and HexoKit features such as the operator, get a hexagon head. Keep text outside the filtered group so it stays crisp. Leave room in speech bubbles for the monospace fallback, which is wider than a comic font. Check that direction and objects read at a glance: who is chasing whom, and what the object is.
 - **Diagrams** (`_templates/agent-terminal`, `chart-vs-dots`, `pane-lanes`, `live-miniature`, `toolkit-map`, `compiler-warnings`): app-like cards, charts and terminals, for posts that need data or UI.
 - In both styles, write the CSS so the resting state is the finished picture and animations only move into it. Reduced motion turns animations off, so the reader then sees that resting state. A typical page is a stage of about 200–230 px, a title, a short paragraph and up to four items.
 
