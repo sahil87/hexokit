@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Page, WebSocketRoute } from "@playwright/test";
 import type { AnnouncementNotice, AnnouncementSlot } from "../../src/lib/announcements";
 import { emitAnnouncements, mockStateSocket } from "./_state-socket-mock";
 
@@ -129,4 +129,39 @@ export async function mockAnnouncements(
     }
   });
   return { mutations, requests: () => listRequests, updateSlot };
+}
+
+/** An `injectSlot` for routes that need the live backend, such as a terminal:
+ *  the real `/ws/state` socket passes through untouched except that the
+ *  daemon's own `announcements` slot is dropped and the test's slot is sent
+ *  after each `hello`. Returns the broadcaster `mockAnnouncements` uses for
+ *  later marks. */
+export function liveStateSocketWithSlot(page: Page) {
+  return async (slot: AnnouncementSlot) => {
+    const clients = new Set<WebSocketRoute>();
+    const frame = (data: AnnouncementSlot) => JSON.stringify({ op: "event", kind: "global", type: "announcements", data });
+    const parse = (message: string | Buffer): { op?: string; type?: string } => {
+      try {
+        return JSON.parse(typeof message === "string" ? message : message.toString());
+      } catch {
+        return {};
+      }
+    };
+    await page.routeWebSocket(/\/ws\/state/, (client) => {
+      const server = client.connectToServer();
+      clients.add(client);
+      client.onClose(() => clients.delete(client));
+      client.onMessage((message) => {
+        server.send(message);
+        if (parse(message).op === "hello") client.send(frame(slot));
+      });
+      server.onMessage((message) => {
+        if (parse(message).type === "announcements") return;
+        client.send(message);
+      });
+    });
+    return (next: AnnouncementSlot) => {
+      for (const client of clients) client.send(frame(next));
+    };
+  };
 }

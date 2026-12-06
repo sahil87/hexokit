@@ -40,6 +40,7 @@ import {
   setComposeStripFocused,
 } from "@/lib/compose-strip-events";
 import { focusMemoryKey, recordFocus } from "@/lib/focus-memory";
+import { useComposeStripClearance } from "@/lib/compose-strip-clearance";
 import {
   getComposeDraft,
   getComposeSentHistory,
@@ -289,8 +290,10 @@ const COMPOSE_DEFAULT_NOTICE_KEY = "hexokit-compose-default-notice";
  *  so the tty tile's pointerdown focus-memory write skips a press on the
  *  tongue exactly as it skips a press on the strip. */
 function TongueFrame({ children }: { children: React.ReactNode }) {
+  const frameRef = useRef<HTMLDivElement>(null);
+  useComposeStripClearance(frameRef);
   return (
-    <div data-testid="compose-strip" data-compose-strip>
+    <div ref={frameRef} data-testid="compose-strip" data-compose-strip>
       <div className="border-t border-border bg-bg-primary px-1.5 py-1 flex items-center">
         {children}
       </div>
@@ -404,6 +407,8 @@ function ComposeStripExpanded({
   const { addToast } = useToast();
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const stripRef = useRef<HTMLDivElement>(null);
+  useComposeStripClearance(stripRef);
   const isSelectionTarget = selectionTarget !== null && selectionTarget.keys.length > 0;
   // Normal drafts key on the live focused target (`entryKey(server, windowId)`).
   // A selection-broadcast draft keys on the frozen, sorted recipient set, so it
@@ -1402,7 +1407,7 @@ function ComposeStripExpanded({
     // tty tile's pointerdown focus-memory write reads it to tell a press on
     // the docked strip (strip interaction — its textarea records `compose`)
     // apart from a press on the terminal (records `tty`).
-    <div data-testid="compose-strip" data-compose-strip>
+    <div ref={stripRef} data-testid="compose-strip" data-compose-strip>
       {/* The inner wrapper carries only the dock seam chrome; the outer
           element stays an unstyled box so the row-growth/refit mechanic (at
           the footer dock the `auto` row grows and the terminal's

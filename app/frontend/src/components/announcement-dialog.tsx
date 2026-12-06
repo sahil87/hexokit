@@ -128,7 +128,7 @@ export function AnnouncementDialog({
         />
       )}
       {notice && (
-        <article className="rounded border border-border border-t-2 border-t-accent-yellow bg-bg-secondary p-4 text-sm">
+        <article className="rounded border border-border border-t-2 border-t-accent-yellow bg-bg-card p-4 text-sm">
           <h3 className="mb-2 text-base font-semibold">{notice.title}</h3>
           <p className="whitespace-pre-wrap text-text-secondary">{notice.body}</p>
           {notice.links.length > 0 && (
