@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "The per-server operator ledger and `internal/operator` state engine. Covers tracked-item fields, notes, atomic writes, `rk operator track`, read-only adopt, the two-phase check, probe deltas and mergeability retention, reminder conditions, and check and wake commands."
+description: "The per-server operator ledger and `internal/operator` state engine. Covers tracked-item fields, notes, atomic writes, `rk operator track`, read-only adopt, the two-phase check, probe deltas and mergeability retention, idle-floor rechecks, reminder conditions, and check and wake commands."
 ---
 # Operator State
 
@@ -155,6 +155,12 @@ Each check derives every item's current condition-key set and compares it with t
 
 A done item yields only `done` plus any `unknown_dep:*`; a user-paused item below the failure cap yields only `unknown_dep:*`; the `note@<at>` and `failed@<at>` conditions are derived for every item, done and paused included, because a user instruction is never inert and a failed run's work is never settled. A newer run note clears `note@`, and a newer user or chat note is a new key and a change again; a later non-failure run note clears `failed@`, and a newer failure note is a new key and a change again. The `failed` delta serializes as `{"kind":"failed","id":…,"at":…}`, the same fields as `note`. A key absent from `reported` is **new** and goes into `changes`; a key already in `reported` goes into `open`. After evaluation `reported` is replaced by the current set, sorted (empty ⇒ omitted), so a condition that clears and returns fires again. **Event deltas** — `changed` probe fields, change appear/switch, `stage_advance`, `review_fail` — are always new; their baselines are consumed in the same write. **Notices** (a single probe failure below the cap, a budget skip, gh unavailable) never gate; reaching the cap produces the gating `paused` condition. `changed = len(changes) > 0`.
 
+#### Idle-floor recheck
+
+`operator.PendingIdleRecheck(state, windows)` returns the earliest pending `AgentStateEpoch + idleFloor` from the ledger's pane-probed items with `scope.pane`. An eligible item is unfinished and unpaused, joins to its current pane, and has idle state with a positive epoch. It shares the check's active-sibling rule and skips recycled panes whose shell PID differs from the stored PID. An active sibling in the same window blocks the crossing even when it has no tracked item.
+
+A crossing strictly after `last_check_at` is pending. An empty or invalid timestamp behaves as zero time. An overdue crossing remains due until a check records `last_check_at` at or after the crossing or its pane stops qualifying. A check that fails before recording that timestamp leaves the crossing pending. The [cron evaluator](/run-kit/cron.md) uses the returned time to cap the next scheduled check.
+
 ### Requirement: `CheckResult` shape
 
 `{checked_at, changed, changes, open, notices}`; the three lists marshal as `[]` when empty and are ordered by tracked-list order, then emission order. `CheckDelta` carries `kind, id` plus the kind's fields in a pinned key order: `pane` (pane kinds, `agent_state` and `agent_aged`), `fields` (`changed`), optional `first` (`changed` probe), `then` (`done`: the item's `then` or null), `age` (`stale`, `due`), `instruction` (`due`), `at` (`note`), `error`/`failures`/`paused` (`paused`), `found` (`pane_mismatch`, nullable), `command` (`agent_exited`, nullable), `from`/`to` (`stage_advance`, `review_fail`, `agent_state`; `agent_aged` carries only `to`), `duration` (`agent_state`, `agent_aged`), `dep` (`unknown_dep`). Kinds: `changed, done, pane_death, pane_mismatch, agent_exited, stage_advance, review_fail, agent_state, agent_aged, paused, stale, due, unknown_dep, note`. `CheckNotice` is `{id, kind, error, failures}` with kinds `probe_error`, `skipped`, `gh_unavailable`. fab's chat render frame (`tick_count`, `last_tick_at`, `fleet_summary`, rendered `items:` rows, `candidates:`) has no counterpart.
@@ -252,6 +258,12 @@ The check emits `"first": true` on a `changed` probe delta only when the re-read
 **Why**: 48 of 56 no-op operator runs fired on an idle under 60 s with a worker pane active in the same window — a `/fab-fff` parent idling between stages while its pane worker runs. Both facts are in the one pane snapshot the check already takes (Constitution X: derive, don't push).
 **Rejected**: same worktree in another window as a sibling (start narrow; widen only if the data shows the gap); a model-side rule to ignore short idles (still pays for the run); a debounce in the cron wake path (the check, not the wake, decides whether a run launches).
 *Introduced by*: 261120-9ypa-operator-check-idle-floor-stage-seed
+
+### The ledger settles idle-floor crossings
+**Decision**: Derive the crossing from the pane's epoch and settle it with the ledger's `last_check_at`. An unavailable crossing is zero time. The evaluator compares the deadline with its supplied tick time.
+**Why**: A check can observe an idle pane under the floor even when the resulting run's log line is transcribed after the crossing. The ledger and pane epoch let the daemon derive the same crossing after a restart.
+**Rejected**: The latest cron log timestamp conflates check and transcription time. An in-memory timer loses its deadline on a daemon restart.
+*Introduced by*: 261206-g5vb-operator-loop-outcome-idle-recheck
 
 ### Aged agent states are a second condition, waiting on a lengthening ladder
 **Decision**: A waiting state held 30 minutes adds `agent:waiting:aged:<n>`, where `<n>` is a ladder index over the thresholds 30m · 1h · 2h · 4h and then every 4h (`waitingLadderIndex`, named constants), reported as `agent_aged` once per rung and open in between; an idle state adds `agent:idle:aged` once per stretch. The keys drop out when the state changes, so each stretch starts over.

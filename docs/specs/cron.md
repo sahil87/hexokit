@@ -335,18 +335,20 @@ fab's typed tick until an rk state write creates the file — `rk operator adopt
 `rk operator track add`, or `rk operator check` (which records `last_check_at`),
 so a manual check on a server is enough to switch it.
 
-**Schedule.** With no agent pane to read an idle epoch from, the backoff ladder
-derives from the entry's own log: each consecutive `no change` line climbs one
-rung, and any other own line (`ran`, `run-failed`, `run-lost`, `check-failed`,
-`skipped-busy`, `rescheduled`) resets it. The next check is the **newest own
-line's time plus `min(min·2ᵏ, max)`**, where `k` is the number of consecutive
-`no change` lines ending the entry's own history (with no own lines,
-`created_by.at + min`). Anchoring on the newest line — not the last
-non-`no change` one — keeps every gap between checks at most `max`, even when
-wake or catch-up fires write off-schedule `no change` lines, and a daemon that
-was down past several due times fires once on its first tick. The wake
-fingerprint drops the panes of run windows, so a run's own agent never wakes the
-loop that launched it.
+**Schedule.** The backoff ladder derives from the entry's own log. Each
+consecutive `no change`, `run-failed: exit <n>`, `run-lost`, or `check-failed`
+line climbs one rung. Other lines reset it, including an exit-zero
+`run-failed: no outcome line`, which resets it like `ran`. The ladder deadline
+is the **newest own line's time plus `min(min·2ᵏ, max)`**, where `k` is the
+number of consecutive climbing lines ending the entry's history. With no own
+lines the deadline is `created_by.at + min`. Anchoring on the newest line
+keeps the scheduled gap at most `max` even when wake or catch-up fires write
+off-schedule lines. The earliest pending idle-floor crossing caps the next
+scheduled check at the pane's idle epoch plus the floor. The crossing is
+pending until the operator ledger's `last_check_at` reaches it or the pane
+stops qualifying.
+The wake fingerprint drops the panes of run windows, so a run's own agent
+never wakes the loop that launched it.
 
 **A fire** calls the loop runner (a nil-safe seam; unwired daemons log
 `no-deliverer`). While a run window is alive the evaluator does not fire the

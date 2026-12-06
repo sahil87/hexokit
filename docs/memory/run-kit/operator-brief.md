@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "The operator run brief and its renderer. Covers the Markdown layout, affected items and notes, confirmation tiers and merge authority, live PR conflict confirmation, PR nudge deferral, pre-send checks, escalation evidence and notifications, the exit contract, and the matching operator chat topic."
+description: "The operator run brief and its renderer. Covers the Markdown layout, affected items and notes, confirmation tiers and merge authority, live PR conflict confirmation, PR nudge deferral, pre-send checks, escalation evidence and notifications, the plain outcome line and tolerant exit contract, and the matching operator chat topic."
 ---
 # Operator Run Brief
 
@@ -114,7 +114,7 @@ The Rules section also carries one line stating the contract: every such command
 
 ### Requirement: Exit contract
 
-The Exit contract asks for a `by: run` note on each item the run acted on, using `rk operator track note -L <server> <id> "<text>" --by run` with the run's server. A run that did nothing writes no note unless the item was offered with `failed <at>`. For that reason it writes `retried after failure: <what you found or did>` even when no action was needed. If the item escalates, the run puts that acknowledgement in the diagnosis of its one `escalated:` note. The run prints exactly one final stdout line `outcome: <one-line summary>`. The run wrapper reads the LAST stdout line matching `^outcome: (.*)$`; a run that exits non-zero or prints none is a failed run, and the wrapper leaves a `run failed` note on each changed item ([operator-loop](/run-kit/operator-loop.md) § The `rk operator run-exec` wrapper). A no-op run needs no acknowledgement from the model: after a clean run the wrapper itself records the instructions it showed as answered and counts the quiet run ([operator-loop](/run-kit/operator-loop.md) § The `rk operator run-exec` wrapper, run-end update).
+The Exit contract asks for a `by: run` note on each item the run acted on, using `rk operator track note -L <server> <id> "<text>" --by run` with the run's server. A run that did nothing writes no note unless the item was offered with `failed <at>`. For that reason it writes `retried after failure: <what you found or did>` even when no action was needed. If the item escalates, the run puts that acknowledgement in the diagnosis of its one `escalated:` note. The run prints exactly one final stdout line `outcome: <one-line summary>`. The wrapper reads the last parseable stdout outcome, accepting indentation, Markdown decoration, and the split `out` / `come:` form. A non-zero exit or missing parseable outcome produces a `run failed` note on each changed item ([operator-loop](/run-kit/operator-loop.md) § The `rk operator run-exec` wrapper). A no-op run needs no acknowledgement from the model: after a clean run the wrapper itself records the instructions it showed as answered and counts the quiet run ([operator-loop](/run-kit/operator-loop.md) § The `rk operator run-exec` wrapper, run-end update).
 
 ### Requirement: `rk operator brief`
 
