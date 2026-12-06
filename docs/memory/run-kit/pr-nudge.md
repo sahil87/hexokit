@@ -8,7 +8,7 @@ description: "Daemon PR nudges for idle agents with failing CI or merge conflict
 
 ## Overview
 
-The daemon sends a short PR status message to the agent working on an open PR with failing CI or merge conflicts. The [viewer PR collector](/run-kit/architecture/pr-status.md) supplies the conditions and head commit. The [agent send path and its delivery limits](/run-kit/agent-send.md#send-path) apply to the resolved agent pane. (h1vs)
+The daemon sends a short PR status message to the agent working on an open PR with failing CI or merge conflicts. The [viewer PR collector](/run-kit/architecture/pr-status.md) supplies the conditions and head commit. The [agent send path](/run-kit/agent-send.md#send-path) apply to the resolved agent pane. (h1vs)
 
 ## Requirements
 
@@ -33,7 +33,17 @@ HexoKit PR watch: CI is failing on PR #<number> at <sha7> (`gh pr checks <number
 HexoKit PR watch: PR #<number> has merge conflicts with its base branch at <sha7>.
 ```
 
-It sanitizes the line with `inject.Sanitize` and invokes `injectIntoPane` with submit enabled. A successful send counts as delivered. An error from that path leaves the delivery unstamped. The tracker waits at least 60 seconds before another attempt for that kind and head. The third failed attempt stops retries and sends one best-effort notice. Failed-attempt counts are in memory and cover up to eight heads per window and PR. A failed stamp write after a successful send leaves a receipt in memory with the PR, kind, and head. The next reconciliation applies the receipt to the fresh stamp without sending the message again.
+It sanitizes the line with `inject.Sanitize` and calls `injectIntoPane`
+with `SendOpts{Submit: true, Unattended: true}`. Only a confirmed send can
+stamp a delivery round. A draft or unrecognized composer holds the send
+before paste and leaves the round eligible without charging a failed
+attempt. The 60-second attempt spacing still applies to that kind and
+head. Other send errors leave delivery unstamped and use the failure
+budget. The third failed attempt stops retries and sends one best-effort
+notice. Failed-attempt counts are in memory and cover up to eight heads per
+window and PR. A failed stamp write after a confirmed send leaves a receipt
+in memory with the PR, kind, and head for reconciliation without another
+send. (lx0f)
 
 ### Requirement: Durable delivery and cap
 
@@ -49,9 +59,14 @@ The third delivered round persists the cap marker before notifying and stops fur
 
 ## Design Decisions
 
-### Use the existing delivery mechanism as-is
+### Stamp only confirmed delivery
 
-**Decision**: The tracker owns eligibility, facts-only text, retry policy, and stamp reconciliation. It uses the same agent send adapter as the daemon's other callers.  
-**Why**: Delivery behavior belongs to the send mechanism shared by every caller. Improvements there benefit interactive and unattended sends.  
-**Rejected**: Tracker-specific input validation and submission verification would create separate delivery behavior for PR nudges.  
-*Introduced by*: 261205-h1vs-pr-nudge-tracker
+**Decision**: The tracker uses the shared unattended engine and updates the
+round only on confirmed submission. A pre-paste hold uses the existing
+cadence and leaves the failure budget intact.
+**Why**: A draft belongs to the user, and an opaque composer gives no
+evidence that it can accept input. These holds leave the payload unstaged.
+**Rejected**: Tracker-specific input checks, charging composer holds as
+failed attempts, and stamping delivery after a repaint without positive
+submission evidence.
+*Introduced by*: 261206-lx0f-inject-delivery-robustness

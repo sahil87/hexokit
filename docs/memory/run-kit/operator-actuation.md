@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Operator messaging into the server's operator window over three lanes: direct chat (compose-send allow+probe), templated chat (`chatDelivery` templates — addressee header + user text, busy gate and queue skipped), and templated requests (busy ⇒ enqueue 202, drained on idle). Covers the closed template registry (and the PR nudge sibling), fact derivation with transcript fill, the `conversationAvailable` gate, structured 409s, auto-name dispatch, and the `rk operator request` CLI door."
+description: "Operator messaging over three lanes: direct chat, templated chat with operator context, and templated requests that queue on a busy or held composer and drain on idle. Covers the template registry, fact derivation with transcript fill, the `conversationAvailable` gate, delivery conflicts, auto-name dispatch, and `rk operator request`."
 ---
 # Operator Actuation
 
@@ -20,9 +20,9 @@ delivers it through the shared injection machinery
 ([agent-send](/run-kit/agent-send.md) § Send Path), and the operator acts through its own
 shell (e.g. `tmux rename-window`, `rk riff`); the outcome surfaces on the normal derive
 tick. There is NO persisted mailbox, NO response channel or reply parsing —
-the operator is not an RPC service. A valid non-chat request against a busy
-operator is not lost: the two HTTP handlers convert the delivery core's
-busy-class rejection into an enqueue on an in-memory per-server queue
+the operator is not an RPC service. The two HTTP handlers enqueue valid
+non-chat requests when delivery returns a busy rejection or a pre-paste
+composer hold. They use an in-memory per-server queue
 (`operatorQueueTracker`, `api/operator_queue.go`) and answer
 `202 {"queued": true}`; a level-triggered drain on the SSE per-server tick
 delivers one queued entry at a time once the operator reads idle. A
@@ -30,7 +30,7 @@ delivers one queued entry at a time once the operator reads idle. A
 the queue entirely (a busy operator still receives the delivery attempt; no
 `202` is reachable on the chat path). Queue state
 is process memory only (Constitution II) — a daemon restart forgets queued
-intents, degrading to plain busy rejection. This is a route-level contract:
+intents. This is a route-level contract:
 the shared
 injection engine may perform its own evidence-gated recovery before returning.
 The seam has FOUR callers over ONE shared prompt-level delivery core
@@ -66,8 +66,8 @@ through the one injection engine (HTTP doors onto the same engine per the
 agent-messaging spec's single-engine invariant); the lanes differ in who
 composes the prompt and what a busy operator means. The razor: **chat is a
 human steer from a user watching the pane** — it must land now (allow + probe,
-no queue); **a request is work handed over** — a busy operator queues it (202,
-drain on idle).
+no queue); **a request is work handed over**. A busy rejection or pre-paste
+composer hold queues it (202, drain on idle).
 
 - **Chat, direct**: the quake terminal
   ([ui/quake-terminal](/run-kit/ui/quake-terminal.md)) delivers free-text
@@ -261,12 +261,12 @@ Templates delivering conversational messages SHALL declare `chatDelivery: true`
 `acceptsSession`). For a declaring template, delivery through the shared
 prompt-level core `deliverOperatorPrompt` SHALL skip the `active`/`waiting`
 busy rejection — an `active`/`waiting` operator still receives the delivery
-attempt (allow + probe; the novelty echo probe remains the fail-closed guard,
-exactly the compose-send posture) — and the HTTP handlers SHALL never convert
+attempt under the interactive draft guard and echo probe, matching the
+compose-send path — and the HTTP handlers SHALL never convert
 such a delivery into an `operatorQueueTracker` enqueue: no
 `202 {"queued": true}` is reachable for a `chatDelivery` template. Success is
-`200 {"ok": true}`; `inject.ProbeFailure` / `inject.StagedSendFailure` /
-`inject.SubmitUnverified` surface as the existing three structured 409s. The
+`200 {"ok": true}`. Injection conflicts use the structured
+[send codes](/run-kit/agent-send.md#requirement-injection-409-outcomes-remain-distinguishable). The
 skip is a `chatDelivery`-aware branch inside the shared core (the flag threaded
 into `deliverOperatorPrompt`), preserving the single-injection-engine
 invariant: same `sessions.ResolveAgentPane`, same in-process
@@ -316,14 +316,13 @@ seam's valid-request-wrong-state class, same as the busy gate. Delivery goes thr
 the busy gate (`active`/`waiting` ⇒ 409 naming the state; `idle` or unknown
 proceeds), `sessions.ResolveAgentPane` over the operator's panes (404
 `"operator window has no agent session"` when none), and in-process
-`s.injectIntoPane` under ONE shared `agentSendTotalBudget` deadline, a probe
-failure, a post-paste `StagedSendFailure` (`staged_send_failure`), and
-`SubmitUnverified` surfacing as the three distinct structured 409s the
-compose-send route
-returns. The route shares the seam's whole posture: NO queue, NO
-route-level retry, NO response channel, NO SSE hub wake; success is
-`200 {"ok":true}`. A `FetchSessions` error maps to
-`500`.
+`s.injectIntoPane` under one `agentSendTotalBudget` deadline. The route queues
+non-chat requests on busy rejection or a pre-paste composer hold. A full
+queue returns 409. Chat surfaces composer holds as structured 409s. Delivery
+failures after paste surface as 409 responses on either lane, including
+`composer_changed`, `staged_send_failure`, and `submit_unverified`. A
+confirmed submission returns `200 {"ok":true}`. A `FetchSessions` error
+maps to `500`.
 
 #### Scenario: Server-scoped resolution from one fetch
 - **GIVEN** a server with an idle operator and body
@@ -331,8 +330,8 @@ route-level retry, NO response channel, NO SSE hub wake; success is
 - **WHEN** `POST /api/operator-request?server=` runs
 - **THEN** exactly one FetchSessions occurs, injection targets the operator's
   resolved pane, and the response is `200 {"ok":true}`.
-- **AND GIVEN** a busy (`active`/`waiting`) operator, **THEN** 409 naming the
-  state, no injection.
+- **AND GIVEN** a busy (`active`/`waiting`) operator or a pre-paste composer
+  hold, **THEN** the request queues and returns `202 {"queued":true}`.
 - **AND GIVEN** no operator on the server, **THEN** 404
   `"no operator on this server"`.
 - **AND GIVEN** `{"template": "fix-tab-name"}` on the server-scoped route (or
@@ -423,8 +422,8 @@ The delivery core SHALL read the operator window's rolled-up `AgentState`
 (already on the same `FetchSessions` result) BEFORE delivering. `active` or
 `waiting` ⇒ reject with a structured message naming the state (`"operator is
 busy (<state>) — request not delivered; try again when it is idle"`). `idle`
-or empty/unknown ⇒ proceed — the novelty echo probe is the final fail-closed
-pre-Enter guard, exactly as for the compose-send route. This is deliberately
+or empty/unknown passes the state gate and reaches the unattended composer
+guard. This is deliberately
 UNLIKE
 the compose send's allow+probe busy policy ([agent-send](/run-kit/agent-send.md) § Design
 Decisions → Allow + probe busy policy): a request is work handed over, not a
@@ -438,21 +437,18 @@ delivery to a busy operator is attempted, never rejected or enqueued.
 Failures the HTTP handler maps to a status+body surface
 from the core as a typed `operatorReject{status,msg}` sentinel the handler maps
 back byte-identically — with ONE branch at the routes: both handlers convert
-the busy-class sentinel (409 + the `"operator is busy ("` message, matched by
-`isBusyOperatorReject`) into an enqueue on the server's `operatorQueueTracker`
+a busy rejection or `IsComposerHold` (`DraftPresent` or
+`ComposerUnrecognized`) into an enqueue on the server's `operatorQueueTracker`
 and respond `202 {"queued": true}`, so a busy 409 can never escape the HTTP
 routes; a queue-full refusal maps to `409 "operator queue is full"`. A
 `chatDelivery` delivery never produces the busy-class sentinel, so the enqueue
 branch is unreachable for it — `202` is impossible on the chat path. Every
 other validation outcome stays fail-fast at request time (400s, 404s, the
 `requiresWaiting` zero-waiting 409) and enqueues nothing. Transcript-resolution
-and injection errors return RAW so
-the handler's `errors.Is`/`errors.As` mappings (`writeTranscriptError`
-vocabulary, `inject.ProbeFailure` → 409, `inject.StagedSendFailure` → 409
-`staged_send_failure`, `inject.SubmitUnverified` → 409) apply.
-The auto-name caller
-logs whatever comes back at debug and drops it (busy-skip included — auto-name
-stays outside the queue).
+and injection errors reach the handler's typed mappings. Both routes return
+structured `409` for unqueued injection conflicts, including
+`composer_changed` and `submit_unverified`. The auto-name caller logs and
+drops busy or composer holds at debug level, outside the queue.
 
 #### Scenario: Busy operator enqueues at the routes, never injects
 - **GIVEN** an operator window whose rollup state is `active` (or `waiting`)
@@ -462,8 +458,10 @@ stays outside the queue).
 - **AND GIVEN** a `chatDelivery` template on the same busy operator, **THEN**
   the delivery is attempted (allow + probe) and never enqueued (the chat lane
   requirement above).
-- **AND GIVEN** state `idle` or empty, **THEN** delivery proceeds and success
-  is `200 {"ok":true}`.
+- **AND GIVEN** state `idle` or empty and a draft or unidentified composer,
+  **THEN** the non-chat request enqueues without pasting.
+- **AND GIVEN** a confirmed submission, **THEN** the response is
+  `200 {"ok":true}`.
 - **AND GIVEN** a full queue (8 pending entries), **THEN** the response is
   `409 "operator queue is full"` and nothing is enqueued.
 
@@ -471,8 +469,8 @@ stays outside the queue).
 Every caller SHALL deliver the rendered prompt through the shared prompt-level
 core `deliverOperatorPrompt` (so the paths cannot drift), which delivers
 in-process via
-`s.injectIntoPane(ctx, server, operatorPaneID, prompt, true)` — the same
-`api`-package seam the compose-send route uses, NOT an HTTP self-call — where
+`s.injectIntoPane` with `SendOpts{Submit: true, Unattended: !chatDelivery}` —
+the same `api`-package seam the compose-send route uses, NOT an HTTP self-call — where
 `operatorPaneID` is `sessions.ResolveAgentPane(operator.Panes)` over the
 OPERATOR window's panes (active-pane-first rollup; injection targets the pane,
 never the window, never the subject's pane). An operator window with no
@@ -552,8 +550,9 @@ delivery by a hook round-trip, so back-to-back transitions must not
 double-deliver), and at most ONE delivery per server per tick (excess
 candidates dropped UNSTAMPED, so their next transition may fire). Both limits
 stamp at DECISION time on every attempt — including one the delivery core later
-skips on a busy operator — so a busy operator never converts deferred
-transitions into a later burst; ineligible transitions are consumed unstamped.
+skips on a busy operator or holds on the composer. A blocked attempt
+preserves the cooldown and drops that transition. Ineligible transitions
+are consumed unstamped.
 Delivery runs in a DETACHED `context.Background()` goroutine through the shared
 core (the tick never blocks on injection, mirroring `notifyWaiting`); errors —
 the routine busy-skip included — are logged at debug and dropped. State is
@@ -643,12 +642,10 @@ operator window present with a resolvable agent pane), re-renders via the
 entry's registry render func
 over freshly built facts (the same consumer-side session filtering as the
 handler), and delivers through `deliverOperatorPrompt` — whose busy gate,
-reading FRESH state, is a real re-busy check. Failure policy: a busy-class
-`operatorReject` (the operator went busy between the tick's idle observation
-and the injection — nothing was typed) or a `FetchSessions` error REQUEUES the
-entry at the head of its queue for a later idle observation; every other
-failure (gate failures, `inject.ProbeFailure`/`SubmitUnverified`, any other
-injection error) drops the entry with a debug log.
+reading fresh state, checks busy status again. The queue puts the entry back
+at its head on a busy rejection, a pre-paste composer hold, or a
+`FetchSessions` error. Other failures, including `ComposerChanged` and
+`SubmitUnverified`, drop the entry with a debug log.
 
 #### Scenario: Drain on idle, one entry per observation
 - **GIVEN** two queued entries and an operator observed `idle` with the min-gap
@@ -1229,16 +1226,15 @@ level condition self-heals every missed edge at zero extra cost.
 trigger.
 *Introduced by*: 260902-4km4-operator-request-queue-drain-on-idle
 
-### Busy race does not consume the entry
-**Decision**: the busy-class `operatorReject` at drain requeues the entry (head
-position, min-gap already stamped); a drain-time `FetchSessions` error
-requeues the same way; every other delivery failure drops it.
-**Why**: on a busy rejection nothing was typed, so redelivery is provably safe;
-dropping on a mere snapshot race would contradict the level-trigger's
-self-healing purpose. Real injection failures are ambiguous (text may sit in
-the composer) — retrying risks double-paste.
-**Rejected**: uniform drop on any failure; uniform retry with a counter.
-*Introduced by*: 260902-4km4-operator-request-queue-drain-on-idle
+### Pre-paste holds retain queued requests
+**Decision**: Requeue a busy rejection, draft hold, unidentified-composer
+hold, or failed fresh fetch at the head. The min-gap stamp stays in effect.
+**Why**: These outcomes leave the payload unstaged and safe to try on a
+later idle observation. Refusing automatic replay after an ambiguous write
+protects the pane from a second paste.
+**Rejected**: Dropping safe pre-paste deferrals and retrying any delivery
+failure indiscriminately.
+*Introduced by*: 261206-lx0f-inject-delivery-robustness
 
 ### Queue the request, render at drain
 **Decision**: queue entries carry `{template, windowID, text, session,
