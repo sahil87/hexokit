@@ -692,6 +692,12 @@ tiered; each tier reuses a shipped mechanism:
    divider) split into the two tabs at the same time. The `?tab=activity`
    deep-link token survives one release as an alias for `log`, so
    already-sent push notifications keep landing.
+
+   When a workspace has an operator, a cron push notification links to `/{server}/{window}?tab=cron`.
+   The desktop terminal route opens the quake drawer on Cron for that workspace
+   and removes the parameter with a history replace. On mobile the operator
+   route selects its Cron segment and keeps `?tab=cron`.
+
 3. **Immersion — an operator board** (zero new machinery, optional): boards
    already render pinned windows as live terminal cards. The operator (an
    actuating agent) can pin its watched windows to a `watched` board as the

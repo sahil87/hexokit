@@ -20,13 +20,8 @@ export interface BoardSummary {
   pinCount: number;
 }
 
-/**
- * A single pinned-window entry on a board, joined with live window data for
- * rendering. In the move-based model the pinned window has been MOVED into its
- * own single-window pin-session (`_rk-pin-<id>`) server-side, so `session` is
- * that pin-session — the relay resolves it from `windowId` transparently, and
- * the component does not need to know it is a pin-session.
- */
+/** Live window metadata for a board pane. A pinned window addresses its
+ *  pin session. A role-derived window addresses its home session. */
 export interface BoardEntry {
   server: string;
   windowId: string;

@@ -51,6 +51,33 @@ func ValidBoardName(name string) bool {
 	return boardNamePattern.MatchString(name)
 }
 
+// ReservedBoardName identifies a dashboard board populated by window role.
+type ReservedBoardName string
+
+const (
+	BoardConductors ReservedBoardName = "conductors"
+	BoardOperators  ReservedBoardName = "operators"
+)
+
+func ParseReservedBoardName(name string) (ReservedBoardName, bool) {
+	switch strings.ToLower(name) {
+	case string(BoardConductors):
+		return BoardConductors, true
+	case string(BoardOperators):
+		return BoardOperators, true
+	default:
+		return "", false
+	}
+}
+
+type ReservedBoardError struct {
+	Name ReservedBoardName
+}
+
+func (e *ReservedBoardError) Error() string {
+	return fmt.Sprintf("%q is a built-in board filled by role; windows cannot be pinned to it", e.Name)
+}
+
 // ValidWindowID reports whether id matches tmux's `#{window_id}` form (`@<digits>`).
 func ValidWindowID(id string) bool {
 	return windowIDPattern.MatchString(id)
@@ -271,6 +298,9 @@ func nextAppendKey(entries []BoardEntry) string {
 // subprocess; every tmux call is ctx+timeout-scoped via the package exec
 // helpers with explicit argument slices (no shell strings).
 func Pin(ctx context.Context, server, windowID, board string) error {
+	if name, ok := ParseReservedBoardName(board); ok {
+		return &ReservedBoardError{Name: name}
+	}
 	ctx, cancel := context.WithTimeout(ctx, TmuxTimeout)
 	defer cancel()
 	if !ValidWindowID(windowID) {
@@ -612,6 +642,9 @@ func killPinSessionIfPresent(ctx context.Context, server, pinSession string) err
 // pin-session's @rk_ses_pin_order var. Returns an error if the pin-session does
 // not exist, is not on the named board, or newOrderKey is invalid.
 func Reorder(ctx context.Context, server, windowID, board, newOrderKey string) error {
+	if name, ok := ParseReservedBoardName(board); ok {
+		return &ReservedBoardError{Name: name}
+	}
 	ctx, cancel := context.WithTimeout(ctx, TmuxTimeout)
 	defer cancel()
 	if !ValidWindowID(windowID) {

@@ -806,7 +806,7 @@ describe("useGlobalPaletteActions — Cron entry actions (wuiu R14)", () => {
 describe("useGlobalPaletteActions — operator page entries", () => {
   // The two gates under test: `Operator: Start operator` is listed iff the
   // resolved server has NO operator window (both form factors); `Operator:
-  // Open as tab` is listed iff the desktop machine is open AND a target
+  // Open Operators board` is listed iff the desktop machine is open AND a target
   // resolves (the pin entry's gating precedent).
   const mockStartOperator = vi.mocked(startOperator);
 
@@ -903,7 +903,7 @@ describe("useGlobalPaletteActions — operator page entries", () => {
     await waitFor(() => expect(mockStartOperator).toHaveBeenCalledWith("srv1", "@1"));
   });
 
-  it("lists Operator: Open as tab only while the machine is open with a resolved target, after the pin entry", () => {
+  it("lists Operator: Open Operators board only while the machine is open with a resolved target, after the pin entry", () => {
     renderWithSessions(new Map([["srv1", WITH_OPERATOR]]));
     // Machine at rest → neither pin nor open-as-tab is listed.
     expect(ids()).not.toContain("quake-terminal-open-as-tab");
@@ -925,18 +925,17 @@ describe("useGlobalPaletteActions — operator page entries", () => {
     expect(ids()).not.toContain("quake-terminal-open-as-tab");
   });
 
-  it("Open as tab onSelect navigates to the operator route (terminal segment) and rests the machine", () => {
+  it("opens the Operators board and rests the machine from the palette", () => {
     setQuakeMachineState("open");
     renderWithSessions(new Map([["srv1", WITH_OPERATOR]]));
 
-    act(() => captured.find((a) => a.id === "quake-terminal-open-as-tab")?.onSelect());
+    const action = captured.find((a) => a.id === "quake-terminal-open-as-tab");
+    expect(action?.label).toBe("Operator: Open Operators board");
+    act(() => action?.onSelect());
 
-    expect(mockNavigate).toHaveBeenCalledWith({
-      to: "/$server/$window",
-      params: { server: "srv1", window: "@9" },
-      search: {},
-    });
+    expect(mockNavigate).toHaveBeenCalledWith({ to: "/board/$name", params: { name: "operators" } });
   });
+
 });
 
 describe("useGlobalPaletteActions — workspace header entries", () => {

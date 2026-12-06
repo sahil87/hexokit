@@ -43,7 +43,7 @@ export type TopBarSlot = {
   paneCount?: number;
   serverCount?: number;
   waitingPaneCount?: number;
-  boards?: { name: string }[];
+  boards?: { name: string; label?: string }[];
   /** Board mode: the focused tile's kill/split target (260715-6jwn). Feeds the
    *  merged top-bar SplitControl and the Kill row (a chevron-menu row since
    *  260731-oiho — menuOnly). `null` when the board is empty (no focused tile)

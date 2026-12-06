@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import {
   listBoards,
   getBoard,
@@ -6,6 +6,7 @@ import {
   type BoardEntry,
 } from "@/api/boards";
 import { useSessionContext } from "@/contexts/session-context";
+import { BUILTIN_BOARDS, deriveRoleBoardEntries, type BuiltinBoard } from "@/lib/builtin-boards";
 
 /** Debounce window for coalescing rapid state-socket events into one re-fetch. */
 const REFETCH_DEBOUNCE_MS = 50;
@@ -28,6 +29,34 @@ interface UseBoardEntriesResult {
   refetch: () => void;
 }
 
+function useBoardServers(enabled: boolean) {
+  const context = useSessionContext();
+  const { servers, attachServer } = context;
+  useEffect(() => {
+    if (enabled) for (const { name } of servers) attachServer(name);
+  }, [enabled, servers, attachServer]);
+  return context;
+}
+
+export function useRoleBoardEntries(role: BuiltinBoard["role"] | undefined) {
+  const { servers, serversLoaded, sessionsByServer, sessionsReceivedByServer } =
+    useBoardServers(role !== undefined);
+  const entries = useMemo(
+    () => role ? deriveRoleBoardEntries(servers, sessionsByServer, role) : [],
+    [servers, sessionsByServer, role],
+  );
+  const isLoading = !serversLoaded || servers.some(({ name }) => !sessionsReceivedByServer.get(name));
+  return { entries, isLoading };
+}
+
+export function useBuiltinBoardSummaries() {
+  const { servers, sessionsByServer } = useBoardServers(true);
+  return useMemo(() => BUILTIN_BOARDS.map((board) => ({
+    ...board,
+    memberCount: deriveRoleBoardEntries(servers, sessionsByServer, board.role).length,
+  })), [servers, sessionsByServer]);
+}
+
 /**
  * Subscribe to board-changed events across all running tmux servers. Returns a
  * function that dispatches the supplied callback when an event arrives.
@@ -43,13 +72,7 @@ function useBoardChangedSubscription(onEvent: () => void): void {
   const onEventRef = useRef(onEvent);
   onEventRef.current = onEvent;
 
-  // Use SessionProvider's state socket instead of opening per-server
-  // connections here. We attach all known servers so each server's
-  // board-changed events arrive (the board list spans servers).
-  const { servers: ctxServers, attachServer, subscribeBoardChange } = useSessionContext();
-  useEffect(() => {
-    for (const s of ctxServers) attachServer(s.name);
-  }, [ctxServers, attachServer]);
+  const { subscribeBoardChange } = useBoardServers(true);
   useEffect(() => {
     return subscribeBoardChange(() => {
       onEventRef.current();
@@ -128,7 +151,7 @@ export function useBoards(): UseBoardsResult {
  * Subscribes to board-changed events on every server (the board list spans
  * servers, so a pin/unpin on any server may affect this board).
  */
-export function useBoardEntries(name: string): UseBoardEntriesResult {
+export function useBoardEntries(name: string | undefined): UseBoardEntriesResult {
   const [entries, setEntries] = useState<BoardEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);

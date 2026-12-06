@@ -1,0 +1,6 @@
+# The CLI rig provides the private server socket, state directory and loopback port.
+rk daemon start
+tmux -L "$DEMO_TMUX_SERVER" new-session -d -s demo -n review
+window=$(tmux -L "$DEMO_TMUX_SERVER" display-message -p -t '=demo:' '#{window_id}') && rk board pin operators "$window" -L "$DEMO_TMUX_SERVER"
+rk board show
+rk daemon stop

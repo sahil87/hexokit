@@ -2,6 +2,7 @@ package tmux
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -32,6 +33,53 @@ func TestValidBoardName(t *testing.T) {
 				t.Errorf("ValidBoardName(%q) = %v, want %v", tt.name, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestParseReservedBoardName(t *testing.T) {
+	for input, want := range map[string]ReservedBoardName{
+		"conductors": BoardConductors,
+		"OpErAtOrS":  BoardOperators,
+		"operators2": "",
+	} {
+		got, ok := ParseReservedBoardName(input)
+		if got != want || ok != (want != "") {
+			t.Errorf("ParseReservedBoardName(%q) = %q, %v", input, got, ok)
+		}
+	}
+}
+
+func TestReservedBoardRejectsPinAndReorder(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // No tmux operation could succeed with this context.
+	for _, err := range []error{
+		Pin(ctx, "unused", "@0", "Conductors"),
+		Reorder(ctx, "unused", "@0", "Operators", "m"),
+	} {
+		var reserved *ReservedBoardError
+		if !errors.As(err, &reserved) {
+			t.Fatalf("got %v, want ReservedBoardError", err)
+		}
+	}
+}
+
+func TestUnpinRemovesLegacyReservedPin(t *testing.T) {
+	server := withBoardTmux(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	wid := createHomeWindow(t, server, "home", "agent")
+	pin, _ := PinSessionName(wid)
+	if err := Pin(ctx, server, wid, "main"); err != nil {
+		t.Fatal(err)
+	}
+	if err := setSessionOption(ctx, server, pin, BoardOption, "Operators"); err != nil {
+		t.Fatal(err)
+	}
+	if err := Unpin(ctx, server, wid, "Operators"); err != nil {
+		t.Fatal(err)
+	}
+	if entries, err := ListBoardEntries(ctx, server); err != nil || len(entries) != 0 {
+		t.Fatalf("remaining pins: %v, %v", entries, err)
 	}
 }
 

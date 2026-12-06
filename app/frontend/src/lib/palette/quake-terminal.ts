@@ -1,12 +1,14 @@
 import {
   QUAKE_GEOMETRY_DEFAULT,
+  OPEN_OPERATORS_BOARD_LABEL,
+  openOperatorsBoard,
+  type OperatorsBoardNavigate,
   requestQuakeTerminal,
   setQuakeMachineState,
   setQuakePinned,
   writeQuakeGeometry,
 } from "@/lib/quake-terminal";
 import { ApiError, postOperatorWake, startOperator, type OperatorStartResult } from "@/api/client";
-import type { QuakeSegment } from "@/components/terminal-activity-tabs";
 
 /**
  * Pure builder for the palette's `Operator: Open quake terminal` entry —
@@ -144,39 +146,14 @@ export function buildQuakeTerminalPinAction(pinned: boolean): QuakeTerminalPalet
   };
 }
 
-/** The navigate shape the open-as-tab action needs — the router's navigate
- *  narrowed to the operator window's terminal route. */
-export type OpenAsTabNavigate = (opts: {
-  to: "/$server/$window";
-  params: { server: string; window: string };
-  search: { tab?: QuakeSegment };
-}) => void;
-
-/**
- * The `Operator: Open as tab` entry — the palette twin of the drawer header's
- * ⤢ control (Constitution V): navigate to the operator window's own terminal
- * route (a non-terminal segment rides `?tab=`) and rest the machine. Listed
- * only while the desktop machine is `open` with a resolved target — the
- * registration site gates the listing (the pin entry's precedent). The
- * palette arm carries no segment: the drawer's segment is its local state,
- * out of the palette's reach, so a palette pick lands on the terminal.
- */
-export function buildQuakeTerminalOpenAsTabAction(
+export function buildQuakeTerminalOpenOperatorsBoardAction(
   target: { server: string; windowId: string },
-  navigate: OpenAsTabNavigate,
-  segment?: QuakeSegment,
+  navigate: OperatorsBoardNavigate,
 ): QuakeTerminalPaletteAction {
   return {
     id: "quake-terminal-open-as-tab",
-    label: "Operator: Open as tab",
-    onSelect: () => {
-      navigate({
-        to: "/$server/$window",
-        params: { server: target.server, window: target.windowId },
-        search: segment !== undefined && segment !== "terminal" ? { tab: segment } : {},
-      });
-      setQuakeMachineState("rest");
-    },
+    label: `Operator: ${OPEN_OPERATORS_BOARD_LABEL}`,
+    onSelect: () => openOperatorsBoard(target, navigate),
   };
 }
 

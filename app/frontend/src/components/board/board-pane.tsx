@@ -36,6 +36,7 @@ interface BoardPaneProps {
   autofit?: boolean;
   paused?: boolean; // mobile carousel: when true, terminal is unmounted (WebSocket closes)
   isFocused: boolean;
+  workspaceBorder?: string;
   /** Attention overlay (260706-y1ar): when the joined window's rolled-up agent
    *  state is `waiting`, the pane gets a 3px pulsing yellow seam (static under
    *  reduced-motion — see globals.css `.rk-waiting-seam`). The board-pane form
@@ -45,7 +46,8 @@ interface BoardPaneProps {
    *  drag-source feedback, matching the server/session reorder treatment. */
   dimmed?: boolean;
   onClick: () => void;
-  onUnpin: () => void;
+  isolate?: boolean;
+  onUnpin?: () => void;
   /** The window's HOME session name (co9z), resolved by the parent from the
    *  sessions snapshot. Forwarded to BoardHeader for the `{session} › {window}`
    *  crumb; undefined → header falls back to `{window} · {server}`. */
@@ -86,7 +88,7 @@ interface BoardPaneProps {
  * Re-mounting on swipe-in re-establishes the connection.
  */
 export const BoardPane = forwardRef<BoardPaneHandle, BoardPaneProps>(function BoardPane(
-  { entry, width, autofit = false, paused = false, isFocused, waiting = false, dimmed = false, onClick, onUnpin, homeSession, showResizeHandle, onResizeStart, scrollLocked, rootRef, dragHandleProps, dropTargetProps },
+  { entry, width, autofit = false, paused = false, isFocused, workspaceBorder, waiting = false, dimmed = false, onClick, isolate, onUnpin, homeSession, showResizeHandle, onResizeStart, scrollLocked, rootRef, dragHandleProps, dropTargetProps },
   ref,
 ) {
   const wsRef = useRef<WebSocket | null>(null);
@@ -151,6 +153,12 @@ export const BoardPane = forwardRef<BoardPaneHandle, BoardPaneProps>(function Bo
     };
   }, [setFocused]);
 
+  const idleBorder = !waiting && !isFocused ? workspaceBorder : undefined;
+  const contentOpacity = idleBorder && !dimmed ? "opacity-90" : "";
+  const layoutStyle = autofit
+    ? { flex: "1 1 0", minWidth: `max(${BOARD_PANE_MIN_WIDTH}px, calc(25% - 4.5px))` }
+    : width !== undefined ? { width } : undefined;
+
   return (
     <div
       ref={(el) => {
@@ -185,29 +193,20 @@ export const BoardPane = forwardRef<BoardPaneHandle, BoardPaneProps>(function Bo
           ? `border-[3px] rk-waiting-seam${isFocused ? " shadow-[0_0_0_1px_var(--color-accent-green)]" : ""}`
           : isFocused
             ? "border border-accent-green shadow-[0_0_0_1px_var(--color-accent-green)]"
-            : // Suppress the unfocused `opacity-90` when this pane is the drag
-              // source: Tailwind emits `.opacity-90` after `.opacity-50`, so
-              // both present lets `.opacity-90` win and the drag dim disappears
-              // for an unfocused source — the common case (cycle-2 should-fix
-              // #1). `dimmed` (opacity-50) then stands alone.
-              // The idle border is the dimmed 55% `rk-card-border` (the shared
-              // gap-seam card treatment, 260814-011r R4) — `waiting`/focused
-              // borders above stay full-strength (status signals, not chrome).
-              `border rk-card-border${dimmed ? "" : " opacity-90"}`
+            : idleBorder
+              ? "border"
+              : `border rk-card-border${dimmed ? "" : " opacity-90"}`
       }`}
-      // Autofit wins: an equal-share flex item with a gap-adjusted 25% floor
-      // (resolves against the flex container's content box = the scrollport).
-      // Otherwise the desktop pixel width, or nothing (carousel `w-full`).
-      style={
-        autofit
-          ? { flex: "1 1 0", minWidth: `max(${BOARD_PANE_MIN_WIDTH}px, calc(25% - 4.5px))` }
-          : width !== undefined
-            ? { width }
-            : undefined
-      }
+      style={idleBorder ? { ...layoutStyle, borderColor: idleBorder } : layoutStyle}
     >
-      <BoardHeader entry={entry} onUnpin={onUnpin} homeSession={homeSession} dragHandleProps={dragHandleProps} />
-      <div className="flex-1 min-h-0 px-1 py-0.5 flex flex-col">
+      <BoardHeader
+        entry={entry}
+        onUnpin={onUnpin}
+        homeSession={homeSession}
+        dragHandleProps={dragHandleProps}
+        className={contentOpacity}
+      />
+      <div className={`flex-1 min-h-0 px-1 py-0.5 flex flex-col ${contentOpacity}`}>
         {!paused && (
           <TerminalClient
             sessionName={entry.session}
@@ -216,6 +215,7 @@ export const BoardPane = forwardRef<BoardPaneHandle, BoardPaneProps>(function Bo
             wsRef={wsRef}
             focusRef={focusFnRef}
             registerFocus={false}
+            isolate={isolate}
             scrollLocked={scrollLocked}
             // Boards mount many live terminals as preview surfaces (the full
             // view is one click away) — pin the small buffer, don't take the

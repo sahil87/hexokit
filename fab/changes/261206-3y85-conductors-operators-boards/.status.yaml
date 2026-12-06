@@ -1,0 +1,54 @@
+id: 3y85
+name: 261206-3y85-conductors-operators-boards
+created: 2026-12-06T17:13:27Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: active
+    hydrate: pending
+    ship: pending
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 19
+    acceptance_count: 35
+    acceptance_completed: 0
+confidence:
+    certain: 11
+    confident: 6
+    tentative: 0
+    unresolved: 0
+    score: 4.4
+    fuzzy: true
+    dimensions:
+        signal: 82.9
+        reversibility: 80.6
+        competence: 86.2
+        disambiguation: 83.2
+stage_metrics:
+    intake: {started_at: "2026-12-06T17:13:27Z", driver: fab-new, iterations: 1, completed_at: "2026-12-06T17:53:48Z", first_started_at: "2026-12-06T17:13:27Z", active_s: 215}
+    apply: {started_at: "2026-12-06T17:53:48Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-06T18:37:09Z", first_started_at: "2026-12-06T17:53:48Z", active_s: 2601}
+    review: {started_at: "2026-12-06T18:37:09Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-06T18:37:09Z"}
+prs: []
+base_branch: main
+change_type_source: explicit
+true_impact:
+    added: 2451
+    deleted: 115
+    net: 2336
+    excluding:
+        added: 1580
+        deleted: 91
+        net: 1489
+    tests:
+        added: 1032
+        deleted: 28
+        net: 1004
+    computed_at: "2026-12-06T18:37:09Z"
+    computed_at_stage: apply
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-06T18:37:09Z

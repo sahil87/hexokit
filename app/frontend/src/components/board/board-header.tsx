@@ -5,7 +5,8 @@ import { Tip } from "@/components/tip";
 
 interface BoardHeaderProps {
   entry: BoardEntry;
-  onUnpin: () => void;
+  onUnpin?: () => void;
+  className?: string;
   /**
    * The window's HOME session name, resolved by the parent from the live
    * sessions snapshot (co9z). Possible now precisely because a pinned window
@@ -43,7 +44,7 @@ interface BoardHeaderProps {
  * button is explicitly non-draggable so a click there unpins rather than
  * starting a drag.
  */
-export function BoardHeader({ entry, onUnpin, homeSession, dragHandleProps }: BoardHeaderProps) {
+export function BoardHeader({ entry, onUnpin, homeSession, dragHandleProps, className = "" }: BoardHeaderProps) {
   const windowLabel = entry.windowName || `@${entry.windowIndex}`;
   return (
     <div
@@ -54,7 +55,7 @@ export function BoardHeader({ entry, onUnpin, homeSession, dragHandleProps }: Bo
       // snapshots this element as the default drag image.
       className={`flex items-center justify-between gap-2 px-2 py-1 border-b border-border bg-bg-primary text-xs ${
         dragHandleProps?.draggable ? "cursor-grab active:cursor-grabbing" : ""
-      }`}
+      } ${className}`}
     >
       {homeSession ? (
         // Dual-residence crumb (co9z): `{session} › {window}`, using the top-bar
@@ -74,7 +75,7 @@ export function BoardHeader({ entry, onUnpin, homeSession, dragHandleProps }: Bo
           <span className="text-text-secondary truncate">{entry.server}</span>
         </div>
       )}
-      <Tip label="Unpin from board">
+      {onUnpin && <Tip label="Unpin from board">
         <button
           type="button"
           draggable={false}
@@ -92,7 +93,7 @@ export function BoardHeader({ entry, onUnpin, homeSession, dragHandleProps }: Bo
               unpin variant, matching the sidebar's pin glyph. */}
           <PinIcon slashed />
         </button>
-      </Tip>
+      </Tip>}
     </div>
   );
 }

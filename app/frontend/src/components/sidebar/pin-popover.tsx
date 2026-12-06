@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { INPUT_FOCUS } from "@/components/controls";
+import { builtinBoard } from "@/lib/builtin-boards";
 import { ValidBoardName } from "@/components/board/board-name";
 import type { BoardSummary } from "@/api/boards";
 import { usePinActions } from "@/hooks/use-pin-actions";
@@ -142,6 +143,10 @@ export function PinPopover({ server, windowId, boards, boardsLoading = false, is
     }
     if (!ValidBoardName(trimmed)) {
       setError("Board name must be alphanumeric, hyphen, or underscore (1–32 chars).");
+      return;
+    }
+    if (builtinBoard(trimmed)) {
+      setError(`"${trimmed}" is a built-in board`);
       return;
     }
     setError(null);

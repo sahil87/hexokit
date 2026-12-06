@@ -1040,12 +1040,16 @@ omit `Origin`.
 | `POST` | `/api/notify` | `push.go` | Web Push notification to subscribed devices |
 | `POST` | `/api/windows/{windowId}/open-url` | `open_url.go` | Show the agent link in the calling tab and emit a live notice or push |
 | `POST` | `/api/riff` | `riff.go` | Spawn worktree + window + agent (riff engine) |
-| `GET` | `/api/boards` | `boards.go` | List boards |
+| `GET` | `/api/boards` | `boards.go` | List pinned boards in stored display order, excluding reserved names |
 | `GET` | `/api/boards/:name` | `boards.go` | Board entries (server, windowId, session, windowIndex, windowName, orderKey, panes) |
-| `POST` | `/api/boards/:name/pin` | `boards.go` | Pin a window to a board (`{server, windowId}`) |
+| `POST` | `/api/boards/:name/pin` | `boards.go` | Pin a window to a board (`{server, windowId}`). Reserved names return `400` |
 | `POST` | `/api/boards/:name/unpin` | `boards.go` | Unpin a window from a board |
-| `POST` | `/api/boards/:name/reorder` | `boards.go` | Reorder a pinned window (`{server, windowId, before?, after?}`) |
+| `POST` | `/api/boards/:name/reorder` | `boards.go` | Reorder a pinned window (`{server, windowId, before?, after?}`). Reserved names return `400` |
 | `POST` `GET` `DELETE` | `/mcp` | `mcp.go` | MCP streamable-HTTP transport (Constitution IX exception, see § MCP) |
 | `POST` | `/api/openai-mcp/key` | `openaimcp.go` | ChatGPT connector runtime key: `{"key":"sk-…"}` writes the `0600` key file, `{"key":""}` clears it; answers `{ok, keySet}`, never the key ([`openai-mcp.md`](openai-mcp.md) § Settings) |
 | `POST` | `/api/openai-mcp/restart` | `openaimcp.go` | Kill and re-ensure the connector's tunnel-client; `409` while `openai_mcp.enabled` is off |
 | `GET` | `/*` | `spa.go` | SPA static + fallback |
+
+### Built-in board names
+
+The dashboard derives Conductors and Operators from the live sessions payload. The board API serves pin state and reserves `conductors` and `operators` case-insensitively. Pin and reorder return HTTP `400` explaining that the board fills by role. The list omits older pins under these names, and callers can still read or unpin them by their original board name.

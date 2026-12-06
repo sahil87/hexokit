@@ -4,7 +4,7 @@ import {
   buildQuakeTerminalAction,
   buildQuakeTerminalActivityAction,
   buildQuakeTerminalCronAction,
-  buildQuakeTerminalOpenAsTabAction,
+  buildQuakeTerminalOpenOperatorsBoardAction,
   buildQuakeTerminalPinAction,
   buildQuakeTerminalResetSizeAction,
   buildQuakeTerminalTasksAction,
@@ -237,7 +237,7 @@ describe("buildQuakeTerminalPinAction", () => {
   });
 });
 
-describe("buildQuakeTerminalOpenAsTabAction", () => {
+describe("buildQuakeTerminalOpenOperatorsBoardAction", () => {
   beforeEach(() => {
     setQuakeMachineState("open");
   });
@@ -247,43 +247,24 @@ describe("buildQuakeTerminalOpenAsTabAction", () => {
   });
 
   it("is the chord-less palette twin of the header control", () => {
-    const action = buildQuakeTerminalOpenAsTabAction(
+    const action = buildQuakeTerminalOpenOperatorsBoardAction(
       { server: "srv1", windowId: "@9" },
       vi.fn(),
     );
     expect(action).toMatchObject({
       id: "quake-terminal-open-as-tab",
-      label: "Operator: Open as tab",
+      label: "Operator: Open Operators board",
     });
     expect(action.shortcut).toBeUndefined();
   });
 
-  it("onSelect navigates to the operator route with the segment as ?tab= and rests the machine", () => {
+  it("onSelect opens the Operators board and rests the machine", () => {
     const navigate = vi.fn();
-    buildQuakeTerminalOpenAsTabAction({ server: "srv1", windowId: "@9" }, navigate, "cron").onSelect();
-    expect(navigate).toHaveBeenCalledWith({
-      to: "/$server/$window",
-      params: { server: "srv1", window: "@9" },
-      search: { tab: "cron" },
-    });
+    buildQuakeTerminalOpenOperatorsBoardAction({ server: "srv1", windowId: "@9" }, navigate).onSelect();
+    expect(navigate).toHaveBeenCalledWith({ to: "/board/$name", params: { name: "operators" } });
     expect(getQuakeMachineState()).toBe("rest");
   });
 
-  it("drops the tab param for the terminal segment (and when the palette arm carries no segment)", () => {
-    const navigate = vi.fn();
-    buildQuakeTerminalOpenAsTabAction({ server: "srv1", windowId: "@9" }, navigate, "terminal").onSelect();
-    buildQuakeTerminalOpenAsTabAction({ server: "srv1", windowId: "@9" }, navigate).onSelect();
-    expect(navigate).toHaveBeenNthCalledWith(1, {
-      to: "/$server/$window",
-      params: { server: "srv1", window: "@9" },
-      search: {},
-    });
-    expect(navigate).toHaveBeenNthCalledWith(2, {
-      to: "/$server/$window",
-      params: { server: "srv1", window: "@9" },
-      search: {},
-    });
-  });
 });
 
 describe("buildOperatorStartAction", () => {

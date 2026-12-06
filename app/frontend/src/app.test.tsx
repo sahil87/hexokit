@@ -1,3 +1,4 @@
+import { clearPendingQuakeRequest } from "@/lib/quake-terminal";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, cleanup, waitFor, act, within } from "@testing-library/react";
 import { createRoot, type Root } from "react-dom/client";
@@ -10,6 +11,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
+import { BoardPage } from "@/components/board/board-page";
 import { CommandPalette, type PaletteAction } from "@/components/command-palette";
 import { canFixTabName } from "@/components/sidebar/row-flyout-card";
 import {
@@ -1350,14 +1352,27 @@ describe("CmdK Annotate Tab Action (operator-request gate)", () => {
   });
 });
 
-describe("operator page — the operator window's route wears the quake surface on desktop", () => {
-  // The form-factor-neutral gate: `operatorPage` drops the old mobile-only
-  // term, so a DESKTOP operator route mounts the segment strip, swaps the
-  // body on `?tab=`, and force-mounts the footer-docked compose strip; a
-  // non-operator route stays byte-identical. The SurfaceLayout child is the
-  // mount-spying stub above; the strip/compose/swap assertions read the DOM
-  // around it.
+describe("desktop operator route and role boards", () => {
   stubMatchMedia(() => false);
+
+  const intersectionObserver = Object.getOwnPropertyDescriptor(globalThis, "IntersectionObserver");
+  beforeEach(() => {
+    Object.defineProperty(globalThis, "IntersectionObserver", {
+      configurable: true,
+      value: class {
+        observe() {}
+        disconnect() {}
+      },
+    });
+  });
+
+  let sessionsReceived = true;
+  let readRouteActions: (() => PaletteAction[]) | undefined;
+  function BoardPaletteProbe() {
+    const api = usePaletteActionsApi();
+    readRouteActions = () => api.getAllActions();
+    return null;
+  }
 
   function OperatorRouteRoot() {
     return (
@@ -1410,9 +1425,11 @@ describe("operator page — the operator window's route wears the quake surface 
                                       ],
                                     ],
                                   ]),
+                                  sessionsReceivedByServer: new Map([["srv", sessionsReceived]]),
                                   isConnectedByServer: new Map([["srv", true]]),
                                 }}
                               >
+                                <BoardPaletteProbe />
                                 <Outlet />
                                   </StandaloneSessionContextProvider>
                                 </HostMetricsProvider>
@@ -1453,6 +1470,7 @@ describe("operator page — the operator window's route wears the quake surface 
   });
   const opRouteTree = opRootRoute.addChildren([
     opServerRoute.addChildren([opServerIndexRoute, opTerminalRoute]),
+    createRoute({ getParentRoute: () => opRootRoute, path: "/board/$name", component: BoardPage }),
   ]);
 
   function renderAt(entries: string[]) {
@@ -1466,44 +1484,69 @@ describe("operator page — the operator window's route wears the quake surface 
 
   afterEach(() => {
     cleanup();
+    if (intersectionObserver) {
+      Object.defineProperty(globalThis, "IntersectionObserver", intersectionObserver);
+    } else {
+      Reflect.deleteProperty(globalThis, "IntersectionObserver");
+    }
     surfaceLayoutSpy.mounts.length = 0;
     surfaceLayoutSpy.props.mockClear();
     localStorage.clear();
   });
 
-  it("the desktop operator route mounts the segment strip and the forced compose strip (preference off)", async () => {
-    renderAt(["/srv/9"]);
-
-    await waitFor(() => screen.getByTestId("mock-surface-layout"));
-    expect(screen.getByTestId("terminal-activity-tabs")).toBeInTheDocument();
-    // The strip is the page's input by definition — the `hexokit-compose-strip`
-    // preference (absent here) does not gate it on the operator page.
-    expect(localStorage.getItem("hexokit-compose-strip")).toBeNull();
-    expect(screen.getByTestId("compose-strip-input")).toBeInTheDocument();
+  it("lists role boards first in the terminal route command palette", async () => {
+    renderAt(["/srv/0"]);
+    await waitFor(() => expect(readRouteActions?.()
+      .filter(({ id }) => id.startsWith("board-switch-"))
+      .map(({ label }) => label).slice(0, 2)).toEqual([
+        "Board: Switch to Conductors", "Board: Switch to Operators",
+      ]));
   });
 
-  it("?tab=tasks hides (never unmounts) the terminal column and mounts the tracked list", async () => {
-    renderAt(["/srv/9?tab=tasks"]);
-
-    await waitFor(() => screen.getByTestId("watched-tasks"));
-    const column = screen.getByTestId("mock-surface-layout").parentElement!;
-    expect(column.className).toContain("hidden");
-    // Still mounted — the hide-never-unmount posture.
-    expect(surfaceLayoutSpy.mounts).toEqual(["mount"]);
+  it("shows the Conductors start command as code after sessions have loaded", async () => {
+    renderAt(["/board/Conductors"]);
+    expect(await screen.findByText("rk conductor", { selector: "code" })).toBeInTheDocument();
+    expect(screen.getByText(/No Conductor is running/)).toBeInTheDocument();
+    expect(screen.queryByText(/No panes pinned/)).not.toBeInTheDocument();
   });
 
-  it("a cold desktop ?tab= arrival dispatches no quake-terminal seam event (the handoff is gone)", async () => {
-    const seen: unknown[] = [];
-    const listener = (e: Event) => seen.push(e);
-    document.addEventListener("rk:quake-terminal", listener);
+  it("waits to show empty-board help until the first payload arrives", async () => {
+    sessionsReceived = false;
     try {
-      renderAt(["/srv/9?tab=log"]);
-      await waitFor(() => screen.getByTestId("mock-surface-layout"));
-      // The param is retained — it IS the page's segment state now.
-      expect(screen.getByTestId("terminal-activity-tabs")).toBeInTheDocument();
-      expect(seen).toHaveLength(0);
+      renderAt(["/board/conductors"]);
+      expect(await screen.findByRole("main")).toBeInTheDocument();
+      expect(screen.queryByText(/No Conductor is running/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/No panes pinned/)).not.toBeInTheDocument();
     } finally {
-      document.removeEventListener("rk:quake-terminal", listener);
+      sessionsReceived = true;
+    }
+  });
+
+  it("renders the desktop operator route as a plain terminal without forced compose", async () => {
+    localStorage.setItem("hexokit-compose-strip", "false");
+    renderAt(["/srv/9"]);
+    const terminal = await screen.findByTestId("mock-surface-layout");
+    expect(terminal.parentElement).not.toHaveClass("hidden");
+    expect(screen.queryByTestId("terminal-activity-tabs")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("compose-strip-input")).not.toBeInTheDocument();
+  });
+
+  it.each(["tasks", "activity", "cron"])("hands a desktop ?tab=%s arrival to the drawer and replaces the URL", async (segment) => {
+    const seen = vi.fn();
+    const onRequest = (event: Event) => {
+      if (event instanceof CustomEvent) seen(event.detail);
+    };
+    document.addEventListener("rk:quake-terminal", onRequest);
+    try {
+      const router = renderAt([`/srv/9?tab=${segment}`]);
+      const terminal = await screen.findByTestId("mock-surface-layout");
+      await waitFor(() => expect(router.state.location.href).toBe("/srv/9"));
+      expect(router.history.length).toBe(1);
+      expect(terminal.parentElement).not.toHaveClass("hidden");
+      expect(seen).toHaveBeenCalledExactlyOnceWith({ action: "open", server: "srv", segment });
+    } finally {
+      document.removeEventListener("rk:quake-terminal", onRequest);
+      clearPendingQuakeRequest();
     }
   });
 
@@ -2543,7 +2586,7 @@ describe("terminal route grid key — SurfaceLayout keyed by server", () => {
       expect(waitingCopy()).toBeNull();
     });
 
-    it("returns from desktop Tasks to the active operator terminal on a waiting badge click", async () => {
+    it("leaves the already-active desktop operator terminal alone after a Tasks handoff", async () => {
       sessionsSnapshot = new Map(terminalRouteSessions).set("srv", [
         makeSession({
           name: "alpha",
@@ -2556,18 +2599,17 @@ describe("terminal route grid key — SurfaceLayout keyed by server", () => {
         }),
       ]);
       const router = await renderAt("/srv/0?tab=tasks");
+      await waitFor(() => expect(router.state.location.search).toEqual({}));
+      clearPendingQuakeRequest();
       const historyLength = router.history.length;
-      expect(screen.getByRole("tab", { name: "Tasks", selected: true })).toBeInTheDocument();
-      expect(screen.getByTestId("mock-surface-layout").parentElement).toHaveClass("hidden");
+      expect(screen.queryByRole("tab", { name: "Tasks" })).not.toBeInTheDocument();
 
       armTimers();
       fireEvent.click(screen.getByRole("button", { name: "1 tab(s) in alpha waiting for input — go to next waiting" }));
       await advanceSwitch(5500);
 
       expect(pathOf(router)).toBe("/srv/0");
-      expect(router.state.location.search).toEqual({});
       expect(router.history.length).toBe(historyLength);
-      expect(screen.getByRole("tab", { name: "Terminal", selected: true })).toBeInTheDocument();
       expect(screen.getByTestId("mock-surface-layout").parentElement).not.toHaveClass("hidden");
       expect(apiSpies.selectWindow).not.toHaveBeenCalled();
       expect(screen.queryByRole("status", { name: "Switching tab" })).toBeNull();

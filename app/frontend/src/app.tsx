@@ -1,3 +1,4 @@
+import { BUILTIN_BOARDS, boardLabel } from "@/lib/builtin-boards";
 import { AnnouncementsProvider, useAnnouncements } from "@/contexts/announcements-context";
 import { AnnouncementPreview, useAnnouncementPreviewPlacement } from "@/components/announcement-preview";
 import { NoticeStrip } from "@/components/notice-strip";
@@ -1155,16 +1156,31 @@ function AppShell() {
     popoutPosture,
   );
 
-  // The operator page: the operator window's own terminal route wears the
-  // quake surface on EVERY form factor — the segmented header and the
-  // content swap mount whenever the resolved window's role is `operator`.
-  // `tab` absent/"terminal" (or the gate false) renders the pre-existing
-  // tree byte-identically; the role is known only once the sessions payload
-  // resolves the window, so a cold `?tab=` deep link swaps in a beat after
-  // mount. Never in the popout posture —
-  // the popout renders one tile chrome-less.
-  const operatorPage =
-    !popoutPosture && windowParam != null && currentWindow?.role === "operator";
+  const operatorRoute = !popoutPosture && windowParam != null && currentWindow?.role === "operator";
+  const operatorPage = isMobile && operatorRoute;
+
+  // Cron push links and desktop bookmarks carry the mobile route's tab param.
+  // Wait for the window's role before handing that segment to the drawer.
+  const handedOffTab = useRef<string | null>(null);
+  const incomingTab = search.tab;
+  useEffect(() => {
+    if (isMobile || !operatorRoute || !server || !windowParam || !incomingTab || incomingTab === "terminal") {
+      handedOffTab.current = null;
+      return;
+    }
+    const key = `${server}:${windowParam}:${incomingTab}`;
+    if (handedOffTab.current === key) return;
+    handedOffTab.current = key;
+    requestQuakeTerminal({ action: "open", server, segment: incomingTab });
+    void navigate({
+      to: "/$server/$window",
+      params: { server, window: windowParam },
+      search: (prev) => ({ ...prev, tab: undefined }),
+      hash: true,
+      replace: true,
+    });
+  }, [incomingTab, isMobile, navigate, operatorRoute, server, windowParam]);
+
   const quakeTab = operatorPage ? (search.tab ?? "terminal") : "terminal";
   const cronTabActive = quakeTab === "cron";
   const tasksTabActive = quakeTab === "tasks";
@@ -4052,9 +4068,9 @@ function AppShell() {
   const boardActions: PaletteAction[] = useMemo(() => {
     // No `currentBoardName` here — AppShell isn't on a board route, so no
     // entry is ever annotated `(current)` from this route's list.
-    const switchEntries = boardSummaries.map((b) => ({
+    const switchEntries = [...BUILTIN_BOARDS, ...boardSummaries].map((b) => ({
       id: `board-switch-${b.name}`,
-      label: `Board: Switch to ${b.name}`,
+      label: `Board: Switch to ${boardLabel(b.name)}`,
       onSelect: () => navigate({ to: "/board/$name", params: { name: b.name } }),
     }));
 
@@ -6159,11 +6175,7 @@ function AppShell() {
               )}
             </div>
           )}
-          {/* The operator page's segmented header —
-              mounts only under the `operatorPage` gate, so every other
-              route/form factor renders nothing here. The tongue clearance is
-              mobile-only (the tongue never renders on desktop). */}
-          {operatorPage && <TerminalActivityTabs clearTongue={isMobile} />}
+          {operatorPage && <TerminalActivityTabs clearTongue />}
           {/* Surface-layout column (260812-ab5v-surface-layout-core, spec
               surface-layout.md): the tile grid (SurfaceLayout) renders the
               RESOLVED layout as 1–N tiles (offers gated by the size floor)

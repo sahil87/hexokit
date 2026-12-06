@@ -34,9 +34,8 @@
 // `/ws/terminals` is a no-op socket mock: the
 // terminal mounts its xterm frame without stream data, and the mobile arrival
 // gate polls the terminal's `__rkTerminals` registration (the mobile specs'
-// idiom). Mobile tests run at 375×812; the desktop case (the operator page
-// renders the strip on desktop too, minus the mobile tongue's clearance)
-// runs at 1024×768. No host-global state is saved or restored.
+// idiom). Mobile tests run at 375×812. The desktop case checks the plain
+// operator terminal at 1024×768. No host-global state is saved or restored.
 import { test, expect, type Page } from "@playwright/test";
 import { emitSessions, mockStateSocket } from "./_state-socket-mock";
 
@@ -366,19 +365,15 @@ test.describe("Mobile cron tabs", () => {
   });
 
   /**
-   * Proves: the segmented header is no longer form-factor-gated — the desktop
-   * operator route renders the strip too (the operator page), but WITHOUT the
-   * mobile tongue's `pt-9` clearance (the tongue never renders on desktop).
+   * Proves: the desktop operator route displays a plain terminal without the
+   * operator segment strip.
    *
    * Steps:
-   * 1. Keep the desktop 1024×768 viewport; mock the backend.
-   * 2. Land on the operator route `/default/9`.
-   * 3. Assert the terminal registered, the `Quake terminal segments` tablist
-   *    renders, and its wrapper carries no `pt-9` tongue clearance.
+   * 1. Set the desktop 1024×768 viewport and mock the backend.
+   * 2. Visit the operator route and wait for its terminal to register.
+   * 3. Verify the operator segment strip is absent.
    */
-  test("the desktop operator route renders the strip without the mobile tongue clearance", async ({
-    page,
-  }) => {
+  test("the desktop operator route shows a terminal without the segment strip", async ({ page }) => {
     await page.setViewportSize(DESKTOP_VIEWPORT);
     await mockBackend(page);
     await page.goto(`/${SERVER}/9`);
@@ -390,9 +385,7 @@ test.describe("Mobile cron tabs", () => {
       )
       .toBe(true);
 
-    const tabs = tabStrip(page);
-    await expect(tabs).toBeVisible({ timeout: 10_000 });
-    await expect(tabs.locator("..")).not.toHaveClass(/pt-9/);
+    await expect(tabStrip(page)).toHaveCount(0);
   });
 
   /**

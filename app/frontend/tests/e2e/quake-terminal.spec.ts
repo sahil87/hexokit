@@ -27,13 +27,9 @@ import { mockStateSocket } from "./_state-socket-mock";
 // Terminal | Tasks | Activity | Cron segment strip
 // swaps the body between the embedded terminal, the watched worker table, the
 // Activity fires and the stacked Cron body (one relay stream max per drawer); the status-bar ◷ chip
-// opens the drawer on Cron; the operator window's own route IS the quake
-// surface on desktop too (the operator page: the segment strip above the tty
-// tile, the compose strip forced on and footer-docked, `?tab=` live as the
-// page's segment state — `?tab=activity` selects Activity), so a desktop `?tab=` deep link lands on the page's segment with the
-// param retained and openers on that route (⌘J, palette rows) focus the
-// page's compose strip or switch its segment instead of opening a drawer;
-// the drawer's `⤢ open as tab` header control navigates to that route. The
+// opens the drawer on Cron. Desktop operator tabs use the ordinary
+// terminal route, old segment links hand off to the drawer, and the drawer's
+// ⤢ control opens the Operators board and focuses its workspace pane. The
 // operator-less body carries the Start operator button. The palette carries `Operator: Show tasks`,
 // `Operator: Show activity`, `Operator: Check now`, and `Operator: Show cron`.
 // The watched-worker specs
@@ -85,7 +81,7 @@ const MOBILE_VIEWPORT = { width: 375, height: 812 };
 
 const NOW = Math.floor(Date.now() / 1000);
 
-function sessionsPayload(withOperator: boolean, operatorState = "idle", watched = false) {
+function sessionsPayload(withOperator: boolean, operatorState = "idle", watched = false, operatorName = "operator") {
   const work = {
     windowId: "@1",
     index: 0,
@@ -155,7 +151,7 @@ function sessionsPayload(withOperator: boolean, operatorState = "idle", watched 
               {
                 windowId: "@9",
                 index: 0,
-                name: "operator",
+                name: operatorName,
                 worktreePath: "/tmp/op",
                 activity: "idle",
                 isActiveWindow: false,
@@ -252,6 +248,7 @@ async function mockBackend(
   behavior: SendBehavior = SEND_OK,
   operatorState = "idle",
   watched = false,
+  secondaryServer?: string,
 ) {
   const sendBodies: Record<string, unknown>[] = [];
   const requestCalls: { url: string; body: Record<string, unknown> }[] = [];
@@ -264,7 +261,10 @@ async function mockBackend(
     route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify([{ name: SERVER, sessionCount: 1 }]),
+      body: JSON.stringify([
+        { name: SERVER, sessionCount: 1 },
+        ...(secondaryServer ? [{ name: secondaryServer, sessionCount: 1 }] : []),
+      ]),
     }),
   );
   // The window send seam — trailing `*` required (withServer appends
@@ -320,7 +320,12 @@ async function mockBackend(
       body: JSON.stringify({ id: "n3", notes: N3_NOTES }),
     });
   });
-  await mockStateSocket(page, { sessions: sessionsPayload(withOperator, operatorState, watched) });
+  await mockStateSocket(page, {
+    sessions: sessionsPayload(withOperator, operatorState, watched),
+    sessionsByServer: secondaryServer
+      ? { [secondaryServer]: sessionsPayload(true, "idle", false, "secondary-operator") }
+      : undefined,
+  });
   return { sendBodies, requestCalls, notesRequests, wakeBodies };
 }
 
@@ -898,35 +903,20 @@ test.describe("Quake terminal", () => {
   });
 
   /**
-   * Proves: a desktop `?tab=activity` deep link on the operator window's
-   * terminal route lands on the PAGE's Activity segment — the operator route
-   * wears the quake surface on desktop too, so no drawer opens and the `tab`
-   * param is retained (it IS the page's segment state; a reload lands the
-   * same way).
-   *
+   * Proves: an Activity deep link opens the desktop drawer and consumes the tab parameter.
    * Steps:
-   * 1. Mock the backend with an operator window (the activity stub gives the
-   *    tab two rows); navigate directly to the operator route carrying
-   *    `?tab=activity`.
-   * 2. Assert no drawer renders; the page's segment strip shows Activity
-   *    selected and both fire rows are on the page.
-   * 3. Assert the URL still carries `tab=activity`.
+   * 1. Mock the operator and visit its route with ?tab=activity.
+   * 2. Verify the drawer selects Activity and displays the fire rows.
+   * 3. Verify the URL is the operator terminal route.
    */
-  test("desktop ?tab=activity deep link lands on the page's Activity segment with the param retained", async ({
-    page,
-  }) => {
+  test("desktop ?tab=activity opens the drawer on Activity", async ({ page }) => {
     await mockBackend(page, true);
     await page.goto(`${OPERATOR_PATH}?tab=activity`);
 
-    const tabs = page.getByTestId("terminal-activity-tabs");
-    await expect(tabs.getByRole("tab", { name: "Activity" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-      { timeout: 10_000 },
-    );
-    await expect(page.getByTestId("operator-activity-row")).toHaveCount(2, { timeout: 10_000 });
-    await expect(drawer(page)).toHaveCount(0);
-    await expect(page).toHaveURL(/[?&]tab=activity/, { timeout: 10_000 });
+    await expect(drawer(page).getByRole("tab", { name: "Activity" }))
+      .toHaveAttribute("aria-selected", "true");
+    await expect(drawer(page).getByTestId("operator-activity-row")).toHaveCount(2);
+    await expect(page).toHaveURL(OPERATOR_PATH);
   });
 
   /**
@@ -1057,127 +1047,86 @@ test.describe("Quake terminal", () => {
   });
 
   /**
-   * Proves: a desktop `?tab=tasks` deep link on the operator window's terminal
-   * route lands on the PAGE's Tasks segment — the operator route
-   * wears the quake surface on desktop too, so no drawer opens and the `tab`
-   * param is retained (it IS the page's segment state now).
-   *
+   * Proves: a Tasks deep link opens the desktop drawer and consumes the tab parameter.
    * Steps:
-   * 1. Mock the backend with an operator window plus a monitored @2 worker;
-   *    navigate directly to the operator route carrying `?tab=tasks`.
-   * 2. Assert no drawer renders; the page's segment strip shows Tasks
-   *    selected and the watched table is on the page.
-   * 3. Assert the URL still carries `?tab=tasks`.
+   * 1. Mock the operator and watched worker, then visit the route with ?tab=tasks.
+   * 2. Verify the drawer selects Tasks and renders the watched list.
+   * 3. Verify the URL is the operator terminal route.
    */
-  test("desktop ?tab=tasks deep link lands on the page's Tasks segment with the param retained", async ({
-    page,
-  }) => {
+  test("desktop ?tab=tasks opens the drawer on Tasks", async ({ page }) => {
     await mockBackend(page, true, SEND_OK, "idle", true);
     await page.goto(`${OPERATOR_PATH}?tab=tasks`);
 
-    const tabs = page.getByTestId("terminal-activity-tabs");
-    await expect(tabs.getByRole("tab", { name: "Tasks" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-      { timeout: 10_000 },
-    );
-    await expect(page.getByTestId("watched-tasks")).toBeVisible({ timeout: 10_000 });
-    await expect(drawer(page)).toHaveCount(0);
-    await expect(page).toHaveURL(/[?&]tab=tasks/, { timeout: 10_000 });
+    await expect(drawer(page).getByRole("tab", { name: "Tasks" }))
+      .toHaveAttribute("aria-selected", "true");
+    await expect(drawer(page).getByTestId("watched-tasks")).toBeVisible();
+    await expect(page).toHaveURL(OPERATOR_PATH);
   });
 
   /**
-   * Proves: ⌘J on the desktop operator route focuses the page's compose
-   * strip — the route IS the quake surface, so the chord never opens a
-   * drawer over the operator's own terminal.
-   *
+   * Proves: the quake chord opens the desktop drawer from the operator's own terminal.
    * Steps:
-   * 1. Mock the backend with an operator window; land on the operator route
-   *    and wait for the page's segment strip (the role has resolved).
-   * 2. Press the quake terminal chord.
-   * 3. Assert the route's compose-strip input holds focus and no drawer
-   *    mounted.
+   * 1. Mock an operator and visit its terminal route.
+   * 2. Press the quake chord and check that the drawer opens and gets input focus.
    */
-  test("the quake chord on the desktop operator route focuses the page's compose strip (no drawer)", async ({
-    page,
-  }) => {
+  test("the desktop quake chord opens the drawer on the operator route", async ({ page }) => {
     await mockBackend(page, true);
     await page.goto(OPERATOR_PATH);
-    await expect(page.getByTestId("terminal-activity-tabs")).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByTestId("compose-strip-input")).toBeVisible();
+    await expect(page.locator(".xterm").first()).toBeVisible();
 
     await page.keyboard.press("Shift+Control+j");
 
-    await expect(page.getByTestId("compose-strip-input")).toBeFocused();
-    await expect(drawer(page)).toHaveCount(0);
+    await expect(drawer(page)).toBeVisible();
+    await expect(drawer(page).getByTestId("quake-terminal-compose-input")).toBeFocused();
   });
 
   /**
-   * Proves: a segment-carrying palette entry (`Operator: Show cron`) on
-   * the desktop operator route switches the PAGE's segment in place — the
-   * URL gains `?tab=cron` and the cron console renders on the page; no drawer
-   * opens.
-   *
+   * Proves: Show cron opens the drawer over the desktop operator terminal.
    * Steps:
-   * 1. Mock the backend with an operator window; land on the operator route.
-   * 2. Pick `Operator: Show cron` from the palette.
-   * 3. Assert the URL carries `?tab=cron`, the page's strip shows Cron
-   *    selected, and no drawer mounted.
+   * 1. Mock an operator and visit its route.
+   * 2. Pick Show cron from the palette.
+   * 3. Verify the drawer selects Cron and the terminal URL stays the same.
    */
-  test("Operator: Show cron on the desktop operator route switches the page to ?tab=cron", async ({
-    page,
-  }) => {
+  test("Show cron opens the drawer from the desktop operator route", async ({ page }) => {
     await mockBackend(page, true);
     await page.goto(OPERATOR_PATH);
-    await expect(page.getByTestId("terminal-activity-tabs")).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator(".xterm").first()).toBeVisible();
 
     const paletteInput = await openPalette(page);
     await paletteInput.fill("Show cron");
     await page.getByRole("option", { name: /^Operator: Show cron/ }).click();
 
-    await expect(page).toHaveURL(/[?&]tab=cron/, { timeout: 10_000 });
-    const tabs = page.getByTestId("terminal-activity-tabs");
-    await expect(tabs.getByRole("tab", { name: "Cron", exact: true })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-    await expect(page.getByTestId("cron-console")).toBeVisible();
-    await expect(drawer(page)).toHaveCount(0);
+    await expect(drawer(page).getByRole("tab", { name: "Cron", exact: true }))
+      .toHaveAttribute("aria-selected", "true");
+    await expect(drawer(page).getByTestId("cron-console")).toBeVisible();
+    await expect(page).toHaveURL(OPERATOR_PATH);
   });
 
   /**
-   * Proves: the drawer's `⤢ open as tab` header control navigates from a
-   * non-operator route to the operator window's own route, carrying the
-   * drawer's current segment as `?tab=`, and rests the machine (the drawer
-   * unmounts).
-   *
+   * Proves: Open Operators board focuses the drawer's operator even when
+   * another workspace uses the same tmux window ID.
    * Steps:
-   * 1. Mock the backend with an operator window; land on the @1 terminal
-   *    route and open the drawer on the Cron segment via the palette.
-   * 2. Click `⤢ open as tab` in the drawer header.
-   * 3. Assert the URL is the operator route with `?tab=cron`, the page's
-   *    strip shows Cron selected, and the drawer is gone.
+   * 1. Mock two workspaces with operators and open the second workspace's drawer on Cron.
+   * 2. Click Open Operators board.
+   * 3. Verify both panes are present, the second is focused, and the drawer closes.
    */
-  test("⤢ open as tab navigates from the drawer to the operator route carrying the segment", async ({
-    page,
-  }) => {
-    await mockBackend(page, true);
-    await gotoWindow(page);
+  test("the drawer opens Operators and focuses the right workspace pane", async ({ page }) => {
+    const secondaryServer = "zz-role-workspace";
+    await mockBackend(page, true, SEND_OK, "idle", false, secondaryServer);
+    await page.goto(`/${secondaryServer}/1`);
+    await expect(page.locator(".xterm").first()).toBeVisible();
 
     const paletteInput = await openPalette(page);
     await paletteInput.fill("Show cron");
     await page.getByRole("option", { name: /^Operator: Show cron/ }).click();
-    await expect(drawer(page)).toBeVisible();
+    await drawer(page).getByRole("button", { name: "Open Operators board" }).click();
 
-    await page.getByTestId("quake-terminal-open-as-tab").click();
-
-    await expect(page).toHaveURL(/\/default\/9\?tab=cron/, { timeout: 10_000 });
-    const tabs = page.getByTestId("terminal-activity-tabs");
-    await expect(tabs.getByRole("tab", { name: "Cron", exact: true })).toHaveAttribute(
-      "aria-selected",
-      "true",
-      { timeout: 10_000 },
-    );
+    await expect(page).toHaveURL("/board/operators");
+    const firstPane = page.getByRole("group", { name: "board pane operator", exact: true });
+    const secondPane = page.getByRole("group", { name: "board pane secondary-operator", exact: true });
+    await expect(firstPane).toBeVisible();
+    await expect(secondPane).toHaveClass(/border-accent-green/);
+    await expect(firstPane).not.toHaveClass(/border-accent-green/);
     await expect(drawer(page)).toHaveCount(0);
   });
 

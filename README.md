@@ -154,7 +154,7 @@ The per-harness capability matrix (verified versions, event mappings, transcript
 
 ## Boards — watch many panes at once
 
-A **board** is a named, cross-server pane dashboard: pin any tmux window from any server into it, and the board renders all pinned panes side-by-side — perfect for watching three parallel agent sessions next to the `just dev` server they're editing. Pin from the sidebar's pin icon or the `Cmd+K` palette; pin state lives in tmux, so the same board URL shows the same panes on your phone. See the [boards guide](docs/site/boards.md) for pinning, keyboard cycling, resizing, and mobile behavior.
+A **board** shows live panes from multiple tmux workspaces. The dashboard fills **Conductors** and **Operators** by window role. On desktop, the quake drawer opens the Operators board with the current operator focused. To make a board of your own, pin windows using the sidebar pin icon or the `Cmd+K` palette. The names `conductors` and `operators` are reserved in any case. Pin state lives in tmux, so the same URL shows the same panes on your phone. See the [boards guide](docs/site/boards.md).
 
 ## GUI — the host's desktop in a tile
 
@@ -234,7 +234,7 @@ For zsh and bash the block also keeps the tmux guard shim (`~/.local/share/rk/sh
 | `rk code-server` | Manage the rk-owned code-server install (`install`, `update`). |
 | `rk mux` | Tmux substrate operations — server create/adopt/reap, messaging, pane capture, config scaffold, tmux guard. |
 | `rk tab` | Drive a tab's UI state — layout, web tabs, code root, sidebar signals (`color`/`mark`/`note`/`flair`/`owner`) — from the shell. |
-| `rk board` | List boards and pin/unpin/reorder windows on the cross-server board dashboards (`show`/`pin`/`unpin`/`reorder`). Needs `rk serve` up. |
+| `rk board` | List and manage pinned boards across workspaces (`show`/`pin`/`unpin`/`reorder`). Pin and reorder reserve `conductors` and `operators`. Needs the daemon running. |
 | `rk role` | Mark or unmark the current window as the server's operator. |
 | `rk update` | Upgrade via Homebrew and restart the daemon. |
 | `rk desktop` | Install/update the desktop app on macOS and Linux (`install`, `update`, `status`, `uninstall`). |

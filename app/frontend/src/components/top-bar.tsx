@@ -1,3 +1,4 @@
+import { boardLabel, builtinBoard } from "@/lib/builtin-boards";
 import { useCallback, useState, useRef, useEffect, useLayoutEffect, type ReactNode, type RefObject } from "react";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { BreadcrumbDropdown } from "@/components/breadcrumb-dropdown";
@@ -233,7 +234,7 @@ type TopBarProps = {
    *  left info. Absent/0 → no badge. */
   waitingPaneCount?: number;
   /** Board-mode list of all boards (for the board switcher dropdown). */
-  boards?: { name: string }[];
+  boards?: { name: string; label?: string }[];
   /** Board-mode split/kill target (260715-6jwn): the focused tile's window.
    *  Feeds the merged top-bar SplitControl AND the Kill menu row (a
    *  consequence-gated Kill in board mode — co9z; menuOnly since 260731-oiho).
@@ -1866,8 +1867,8 @@ export function TopBar({
                     caret (260813-kvk7) — the heading reads `Board: <name>`. */}
                 <PageHeadingDisplay
                   prefix={BOARD_PREFIX}
-                  name={boardName}
-                  ariaLabel={`Board ${boardName}`}
+                  name={boardLabel(boardName)}
+                  ariaLabel={`Board ${boardLabel(boardName)}`}
                 />
                 <BoardSwitcher boardName={boardName} boards={boards ?? []} />
               </>
@@ -2696,14 +2697,14 @@ function BoardSwitcher({
   boards,
 }: {
   boardName: string;
-  boards: { name: string }[];
+  boards: { name: string; label?: string }[];
 }) {
   const navigate = useNavigate();
 
   const boardItems: BreadcrumbDropdownItem[] = boards.map((b) => ({
-    label: b.name,
+    label: b.label ?? boardLabel(b.name),
     href: `/board/${encodeURIComponent(b.name)}`,
-    current: b.name === boardName,
+    current: b.name === (builtinBoard(boardName)?.name ?? boardName),
   }));
 
   const handleNavigate = useCallback(

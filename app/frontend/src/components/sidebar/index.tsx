@@ -41,7 +41,7 @@ import { useSidebarSectionVisible } from "@/hooks/use-sidebar-sections";
 import { useIsMobile } from "@/hooks/use-is-mobile";
 import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { useScrollEdgeFade } from "@/hooks/use-scroll-edge-fade";
-import { registerServerSectionToggler, registerSidebarRowFocuser, restoreWindowFocus } from "@/lib/sidebar-events";
+import { publishWorkspaceColor, registerServerSectionToggler, registerSidebarRowFocuser, restoreWindowFocus } from "@/lib/sidebar-events";
 import { useChromeDispatch, useChromeState } from "@/contexts/chrome-context";
 import { useActiveBoardName } from "@/hooks/use-active-board";
 import { useMergedSessions } from "@/contexts/optimistic-context";
@@ -1853,6 +1853,7 @@ export function Sidebar({
       if (c == null) { delete next[targetServer]; } else { next[targetServer] = c; }
       return next;
     });
+    publishWorkspaceColor(targetServer, c);
     setServerColorApi(targetServer, c).catch((err) =>
       addToast(err.message || "Failed to set workspace color"),
     );
