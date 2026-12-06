@@ -169,7 +169,7 @@ func TestMCPEndToEnd(t *testing.T) {
 	if lines["minimum"] != float64(1) || lines["maximum"] != float64(2000) {
 		t.Errorf("capture lines bounds = %v", lines)
 	}
-	if !strings.Contains(byName["send"].Description, "does NOT mean the agent has acted") {
+	if !strings.Contains(byName["send"].Description, "covers submission to the pane only") {
 		t.Errorf("send description missing the interim-receipt caveat: %q", byName["send"].Description)
 	}
 

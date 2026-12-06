@@ -204,7 +204,7 @@ var (
 // primitives straight from internal/tmux (the daemon's adapter ignores the
 // name because its buffer is fixed; the CLI's per-invocation name rides it).
 type cliInjectTmux struct {
-	recoveryAttempted *bool
+	enterCount *int
 }
 
 func (cliInjectTmux) ClearPaneMode(ctx context.Context, paneID, server string) error {
@@ -225,18 +225,19 @@ func (cliInjectTmux) PasteBuffer(ctx context.Context, name, paneID, server strin
 func (cliInjectTmux) PasteBufferRaw(ctx context.Context, name, paneID, server string) error {
 	return tmux.PasteBufferRawCtx(ctx, name, paneID, server)
 }
-func (cliInjectTmux) SendEnter(ctx context.Context, paneID, server string) error {
-	return tmux.SendEnterToPaneCtx(ctx, paneID, server)
+func (a cliInjectTmux) SendEnter(ctx context.Context, paneID, server string) error {
+	if err := muxSendKeysFn(ctx, paneID, server, "Enter"); err != nil {
+		return err
+	}
+	if a.enterCount != nil {
+		(*a.enterCount)++
+	}
+	return nil
 }
 func (cliInjectTmux) PaneSize(ctx context.Context, paneID, server string) (int, int, error) {
 	return tmux.PaneSizeCtx(ctx, paneID, server)
 }
-func (a cliInjectTmux) SendKeys(ctx context.Context, paneID, server string, keys ...string) error {
-	// The shared engine uses this primitive only for recovery clears. Recording
-	// the attempt lets the CLI surface that the successful path included a retry.
-	if a.recoveryAttempted != nil {
-		*a.recoveryAttempted = true
-	}
+func (cliInjectTmux) SendKeys(ctx context.Context, paneID, server string, keys ...string) error {
 	return tmux.SendKeysToPane(ctx, paneID, server, keys...)
 }
 
@@ -442,8 +443,8 @@ func runMuxSend(cmd *cobra.Command, args []string) error {
 		report = "pasted"
 	default:
 		engine := inject.NewEngine(muxBufferNameFn())
-		recoveryAttempted := false
-		err := muxSendEngineSendFn(ctx, engine, cliInjectTmux{recoveryAttempted: &recoveryAttempted}, server, paneID, message, inject.SendOpts{Submit: !muxSendNoEnterFlag})
+		enterCount := 0
+		err := muxSendEngineSendFn(ctx, engine, cliInjectTmux{enterCount: &enterCount}, server, paneID, message, inject.SendOpts{Submit: !muxSendNoEnterFlag})
 		if err != nil {
 			var probeErr inject.ProbeFailure
 			if errors.As(err, &probeErr) {
@@ -462,8 +463,8 @@ func runMuxSend(cmd *cobra.Command, args []string) error {
 			}
 			return fail(err)
 		}
-		if recoveryAttempted {
-			sink.Notef("delivery retried after a baseline-matched composer clear\n")
+		if enterCount > 1 {
+			sink.Notef("delivery confirmed after a second Enter\n")
 		}
 		report = "delivered"
 		if muxSendNoEnterFlag {

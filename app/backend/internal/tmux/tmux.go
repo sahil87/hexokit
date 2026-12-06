@@ -3778,27 +3778,28 @@ func CapturePaneCtx(ctx context.Context, paneID string, lines int, server string
 type PaneCapture struct {
 	Text         string
 	CursorRow    int
+	CursorColumn int
 	VisibleStart int
+	Width        int
 }
 
 // CapturePaneInputCtx reads cursor geometry and the attributed frame in a
 // single tmux call, so input detection can exclude older prompt-like output.
 func CapturePaneInputCtx(ctx context.Context, paneID string, lines int, server string) (PaneCapture, error) {
-	args := []string{"display-message", "-p", "-t", paneID, "#{cursor_y},#{pane_height}", ";"}
+	args := []string{"display-message", "-p", "-t", paneID, "#{cursor_y},#{cursor_x},#{pane_height},#{pane_width}", ";"}
 	out, err := tmuxExecRawServer(ctx, server, append(args, capturePaneArgs(paneID, lines, true)...)...)
 	if err != nil {
 		return PaneCapture{}, err
 	}
 	geometry, frame, ok := strings.Cut(out, "\n")
-	y, h, split := strings.Cut(geometry, ",")
-	row, rowErr := strconv.Atoi(y)
-	height, heightErr := strconv.Atoi(h)
+	var row, column, height, width int
+	_, geometryErr := fmt.Sscanf(geometry, "%d,%d,%d,%d", &row, &column, &height, &width)
 	lineCount := strings.Count(frame, "\n")
-	if !ok || !split || rowErr != nil || heightErr != nil || row < 0 || row >= height || height > lineCount {
+	if !ok || geometryErr != nil || row < 0 || row >= height || height > lineCount || column < 0 || column > width {
 		return PaneCapture{}, errors.New("capture-pane: cursor geometry unavailable")
 	}
 	visible := lineCount - height
-	return PaneCapture{Text: frame, CursorRow: visible + row, VisibleStart: visible}, nil
+	return PaneCapture{Text: frame, CursorRow: visible + row, CursorColumn: column, VisibleStart: visible, Width: width}, nil
 }
 
 // CapturePanePlainCtx captures pane content (last N lines) on the specified

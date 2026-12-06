@@ -362,6 +362,7 @@ func TestOperatorRequestSubmitUnverifiedConflict(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, operatorReq(`{"template":"fix-tab-name"}`))
+	assertConflictCode(t, rec, "submit_unverified")
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("status = %d, want 409; body=%s", rec.Code, rec.Body.String())
 	}
@@ -828,6 +829,7 @@ func TestServerOperatorRequestSubmitUnverifiedConflict(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, serverOperatorReq(`{"template":"whats-stuck"}`))
+	assertConflictCode(t, rec, "submit_unverified")
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("status = %d, want 409; body=%s", rec.Code, rec.Body.String())
 	}

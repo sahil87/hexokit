@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"rk/internal/tmux"
 )
 
 // Boot-readiness defaults — the field-proven settle heuristic values: a
@@ -20,11 +22,7 @@ const (
 	// readySnippetMaxRunes caps the last-capture fragment carried by ErrNotReady
 	// and ParkedError.
 	readySnippetMaxRunes = 120
-	// readySentinel is the fixed probe text pasted into a settled pane to
-	// classify it. The `#` prefix makes even a worst-case accidental submit
-	// into a cooked-mode shell a no-op comment; novelty counting (a strict
-	// occurrence-count increase over the pre-probe baseline) provides collision
-	// soundness, so the text stays fixed rather than random.
+	// readySentinel is pasted only into an identified, empty input.
 	readySentinel = "#rk-ready-probe"
 	// defaultReadyBuffer is the fallback named buffer for the sentinel paste
 	// when ReadyOpts.BufferName is unset. Callers pass a per-invocation name so
@@ -59,13 +57,11 @@ func belowReadyFloor(width, height int) bool {
 // trailing snippet so the caller can show what the pane looked like.
 var ErrNotReady = errors.New("pane not boot-ready")
 
-// ErrParked is the sentinel ParkedError wraps: the pane settled on a screen
-// that does not echo typed input — a trust dialog, survey, theme picker, or
-// login wall — or shows Claude Code's login-wall notice, whose composer does
-// echo but whose agent cannot act on a delivery. It is an error (not a
-// Readiness) so every consumer fails closed: no delivery is ever attempted
-// into a wall.
+// ErrParked is the sentinel ParkedError wraps for a known login wall.
 var ErrParked = errors.New("pane parked behind a wall")
+
+// ErrReadyProbeUnverified means a probe may have left its sentinel in the pane.
+var ErrReadyProbeUnverified = errors.New("readiness probe not verified — check the pane for staged input")
 
 // ErrGone is the sentinel AwaitReady returns when a capture error satisfies
 // the injected ReadyOpts.IsGone predicate — the target pane died mid-wait.
@@ -103,7 +99,7 @@ func (e *NarrowError) Error() string {
 
 func (e *NarrowError) Unwrap() error { return ErrNarrow }
 
-// Readiness reports which signal judged a pane boot-ready.
+// Readiness reports how a pane's boot screen was classified.
 type Readiness int
 
 const (
@@ -114,6 +110,8 @@ const (
 	// settled pane and saw it newly echo into the live input box (the
 	// classification path for hook-less agents).
 	ReadyByEcho
+	// ReadyBySettle marks a stable opaque pane observed without typing.
+	ReadyBySettle
 )
 
 // ReadyOpts parameterize AwaitReady. The zero value is usable: Deadline
@@ -123,8 +121,7 @@ type ReadyOpts struct {
 	// (e.g. tmux.PaneAgentState). It MUST return "" for an absent or unknown
 	// state; any non-empty, error-free value counts as present. Errors and
 	// empty values mean "not yet" — never fatal — so a hook-less pane falls
-	// through to the settle-triggered sentinel probe. inject deliberately does
-	// not import the tmux state layer; the reader is injected here.
+	// through to the settled-screen classification.
 	State func(ctx context.Context, paneID, server string) (string, error)
 	// IsGone, when non-nil, classifies a capture error as pane death (e.g.
 	// tmux's "can't find pane"); a matching error ends the wait promptly with
@@ -141,52 +138,20 @@ type ReadyOpts struct {
 	PollInterval time.Duration
 	// Sleep is the test seam for the inter-poll wait. Nil = time.Sleep.
 	Sleep func(time.Duration)
-	// WaitThroughWalls keeps polling after a parked classification instead of
-	// returning ParkedError: the settle → probe cycle repeats until the pane
-	// echoes (ready), goes away (ErrGone), or the Deadline expires. At expiry
-	// the error is the LAST classification — ParkedError (with the final
-	// screen's snippet) when the pane is still walled, ErrNotReady otherwise —
-	// so a caller still learns why delivery never happened. Default false:
-	// every existing consumer keeps the fail-fast classification.
+	// WaitThroughWalls keeps polling on parked screens and when unattended
+	// delivery cannot identify a composer. If the same screen is still
+	// visible at the deadline, the wait returns its last classification.
 	WaitThroughWalls bool
 }
 
-// AwaitReady blocks until the pane is boot-ready — safe to type into. State
-// (opts.State, the preferred signal: hooks have fired, so the TUI finished
-// booting) is checked first every poll, so the sentinel is only ever typed
-// into a pane with no reconciled agent state. When no state appears and the
-// capture settles (non-blank, byte-identical across two consecutive polls),
-// the settle is the TRIGGER for a sentinel echo probe, gated on geometry:
-// the pane's size is read once per settle, and below the readiness floor
-// (ReadyMinCols x ReadyMinRows — a bordered composer reflows or is not drawn
-// at all, so an echo miss carries no information) the wait returns NarrowError
-// immediately instead of probing. At/above the floor: paste readySentinel
-// through the named buffer, look for a novel echo (CountOccurrences strictly
-// above the pre-probe baseline), then clear with C-u. An echo returns
-// ReadyByEcho; no echo on a still-settled screen returns ParkedError (the pane
-// sits behind a wall that would eat a delivery).
-//
-// Boot churn, blank screens, geometry read failures, and probe infrastructure
-// errors never classify — they re-enter polling bounded only by the Deadline
-// (ErrNotReady at expiry, carrying the last capture's trailing snippet). A
-// capture or geometry error matching opts.IsGone returns ErrGone promptly. A
-// sentinel whose C-u clear cannot restore the settled baseline within
-// ClearAttempts fails closed with an operational error rather than reporting
-// ready over a polluted composer. ctx cancellation returns ctx.Err().
-//
-// Every successful capture is checked for Claude Code's login-wall notice
-// (hasLoginWall) before either ready verdict: a walled pane returns a
-// ParkedError whose snippet is the notice, even when its hooks fired or its
-// composer would echo. The capture therefore precedes the state verdict; a
-// non-gone capture error with state present still returns ReadyByState.
-//
-// With opts.WaitThroughWalls a parked classification is not a verdict: the
-// wait remembers the parked frame and keeps polling, re-probing only after
-// the frame has changed and re-settled (a static wall is never re-pasted).
-// Deadline expiry then reports the LAST classification — the most recent
-// ParkedError when the pane still shows the parked frame, ErrNotReady
-// otherwise.
+// AwaitReady checks hook state, watches for the login notice and waits for
+// a stable screen. A settled pane without a recognized composer is observed
+// without typing. Only a recognized empty composer can receive the sentinel.
 func AwaitReady(ctx context.Context, t Tmux, server, paneID string, opts ReadyOpts) (Readiness, error) {
+	return awaitReady(ctx, t, server, paneID, opts, SendOpts{})
+}
+
+func awaitReady(ctx context.Context, t Tmux, server, paneID string, opts ReadyOpts, send SendOpts) (Readiness, error) {
 	deadline := opts.Deadline
 	if deadline <= 0 {
 		deadline = defaultReadyDeadline
@@ -207,12 +172,9 @@ func AwaitReady(ctx context.Context, t Tmux, server, paneID string, opts ReadyOp
 
 	prev := ""
 	havePrev := false
-	lastCapture := ""
-	// WaitThroughWalls state: the last parked classification and the frame it
-	// settled on. lastParked stays nil with the flag off, so the skip and the
-	// deadline arms below can never fire on the default path.
-	var lastParked *ParkedError
-	parkedFrame := ""
+	var lastFrame tmux.PaneCapture
+	var wallErr error
+	var wallFrame tmux.PaneCapture
 	for {
 		if err := ctx.Err(); err != nil {
 			return 0, err
@@ -225,27 +187,28 @@ func AwaitReady(ctx context.Context, t Tmux, server, paneID string, opts ReadyOp
 		}
 		frame, capErr := t.CapturePane(ctx, paneID, readyCaptureLines, server)
 		cur := frame.Text
+		if capErr == nil {
+			lastFrame = frame
+		}
 		switch {
 		case capErr == nil && hasLoginWall(cur):
-			lastCapture = cur
 			parked := &ParkedError{Snippet: loginWallSignature}
 			if !opts.WaitThroughWalls {
 				return 0, parked
 			}
 			// Recording the walled frame as the parked frame lets the
 			// deadline arm report the wall while the pane still shows it.
-			lastParked = parked
-			parkedFrame = cur
+			wallErr = parked
+			wallFrame = frame
 			prev = cur
 			havePrev = true
 		case capErr == nil && stateReady:
 			return ReadyByState, nil
 		case capErr == nil:
-			lastCapture = cur
 			// A settle on the unchanged parked frame is the static wall: skip
 			// the probe. The probe re-arms only once the frame has changed and
 			// re-settled — the wall clearing changes the frame.
-			if havePrev && cur == prev && strings.TrimSpace(cur) != "" && (lastParked == nil || cur != parkedFrame) {
+			if havePrev && cur == prev && strings.TrimSpace(cur) != "" && (wallErr == nil || frame != wallFrame) {
 				// The probe is only trustworthy at/above the readiness floor:
 				// read the geometry once per settle, before any pane-touching
 				// probe step. A read failure is "not yet" (re-enter polling;
@@ -260,26 +223,30 @@ func AwaitReady(ctx context.Context, t Tmux, server, paneID string, opts ReadyOp
 				case belowReadyFloor(w, h):
 					return 0, &NarrowError{Width: w, Height: h}
 				default:
-					probe, err := probeReadiness(ctx, t, server, paneID, buffer, cur, opts.IsGone)
-					if err != nil {
-						var parked *ParkedError
-						if opts.WaitThroughWalls && errors.As(err, &parked) {
-							// A wall is not a verdict here: record the parked
-							// frame as the probe's skip key and re-enter
-							// polling. Every probe has already cleaned up
-							// after itself, so the wall saw nothing.
-							lastParked = parked
-							parkedFrame = cur
-							break
+					err := guardComposer(frame, SendOpts{Unattended: true})
+					var unknown ComposerUnrecognized
+					if errors.As(err, &unknown) {
+						switch {
+						case !send.Unattended:
+							return ReadyBySettle, nil
+						case opts.WaitThroughWalls:
+							wallErr = err
+							wallFrame = frame
+						default:
+							return 0, err
 						}
+						break
+					}
+					if err != nil {
+						return 0, err
+					}
+					probe, err := probeReadiness(ctx, t, server, paneID, buffer, frame, opts.IsGone)
+					if err != nil {
 						return 0, err
 					}
 					if probe == probeEchoed {
 						return ReadyByEcho, nil
 					}
-					// probeNotYet: churn or infrastructure failure — keep
-					// polling; a later settle may probe again (each probe
-					// cleans up after itself).
 				}
 			}
 			prev = cur
@@ -288,16 +255,14 @@ func AwaitReady(ctx context.Context, t Tmux, server, paneID string, opts ReadyOp
 			return 0, fmt.Errorf("%w: %w", ErrGone, capErr)
 		case stateReady:
 			return ReadyByState, nil
+		default:
+			havePrev = false
 		}
 		if !time.Now().Before(stop) {
-			// WaitThroughWalls deadline: report the LAST classification — the
-			// pane still on the parked frame is still walled, so the most
-			// recent ParkedError (with its snippet) is the answer; a frame
-			// that moved on gets plain ErrNotReady.
-			if lastParked != nil && lastCapture == parkedFrame {
-				return 0, lastParked
+			if wallErr != nil && lastFrame == wallFrame {
+				return 0, wallErr
 			}
-			return 0, fmt.Errorf("%w after %s: last capture: %q", ErrNotReady, deadline, readySnippet(lastCapture))
+			return 0, fmt.Errorf("%w after %s: last capture: %q", ErrNotReady, deadline, readySnippet(lastFrame.Text))
 		}
 		sleep(poll)
 	}
@@ -310,7 +275,7 @@ func AwaitReady(ctx context.Context, t Tmux, server, paneID string, opts ReadyOp
 // wall or a too-small pane — returns the zero Readiness; a send error returns
 // the readiness that fired).
 func DeliverWhenReady(ctx context.Context, t Tmux, server, paneID, text string, send SendOpts, e *Engine, opts ReadyOpts) (Readiness, error) {
-	readiness, err := AwaitReady(ctx, t, server, paneID, opts)
+	readiness, err := awaitReady(ctx, t, server, paneID, opts, send)
 	if err != nil {
 		return 0, err
 	}
@@ -331,39 +296,9 @@ const (
 	probeEchoed
 )
 
-// probeReadiness runs the sentinel echo probe against a settled pane: clear
-// any active pane mode first (the delivery-path guard — a scrolled copy-mode
-// pane would eat the paste and read as parked; a repaint after the guard means
-// the settled baseline is stale, so the probe re-enters polling), then paste
-// readySentinel through the named buffer (bracketed paste — never submitted,
-// no Enter anywhere on the path), then look for its NOVELTY (occurrence count
-// strictly above the settled frame's baseline, so a stale same-text occurrence
-// already on screen cannot satisfy the probe). Pacing reuses the engine's
-// ProbeSettle/ProbeGap/ProbeAttempts constants. Every capture — settle, probe,
-// and clear — uses the ONE readyCaptureLines depth: comparing frames captured
-// at different depths can never hold on a pane with scrollback beyond the
-// shallower window.
-//
-// Echo → C-u clear, verified against the settled baseline within ClearAttempts
-// (a clear that cannot restore it fails closed with an operational error —
-// never ready over a polluted composer). No echo → a best-effort C-u, then the
-// frame decides: still the settled screen means parked (ParkedError with the
-// snippet, returned immediately); a changed frame means boot resumed under the
-// probe (probeNotYet). Once the paste has happened, every not-yet exit first
-// attempts the C-u cleanup so a leftover sentinel cannot pollute the next
-// probe's baseline. Capture/paste failures are probeNotYet, except a capture
-// error matching isGone, which surfaces ErrGone.
-func probeReadiness(ctx context.Context, t Tmux, server, paneID, buffer, settled string, isGone func(error) bool) (probeVerdict, error) {
-	baseCount := CountOccurrences(settled, readySentinel, false, false)
-
-	// Pane-mode guard (the engine's first pane-touching step, here too): a
-	// copy-mode pane shows a static frame that settles like any other, then
-	// eats the paste — without the guard that misclassifies a merely-scrolled
-	// pane as parked. The guard cannot say whether it cancelled a mode, so the
-	// frame is re-checked against the settled baseline: a repaint means the
-	// baseline is stale — re-enter polling and let the pane re-settle on its
-	// real screen. Guard failures are "not yet" like any other pre-paste
-	// infrastructure failure.
+// probeReadiness may re-enter polling only before the paste. After it, a
+// capture must establish ownership before the single cleanup key is sent.
+func probeReadiness(ctx context.Context, t Tmux, server, paneID, buffer string, settled tmux.PaneCapture, isGone func(error) bool) (probeVerdict, error) {
 	if err := t.ClearPaneMode(ctx, paneID, server); err != nil {
 		if isGone != nil && isGone(err) {
 			return probeNotYet, fmt.Errorf("%w: %w", ErrGone, err)
@@ -377,57 +312,64 @@ func probeReadiness(ctx context.Context, t Tmux, server, paneID, buffer, settled
 		}
 		return probeNotYet, nil
 	}
-	if stripForProbe(afterGuard.Text) != stripForProbe(settled) {
+	if afterGuard != settled {
 		return probeNotYet, nil
 	}
-
+	empty := scanFrameComposer(afterGuard)
+	pads := empty.PadsInput()
 	if err := t.SetBuffer(ctx, buffer, readySentinel, server); err != nil {
 		return probeNotYet, nil
 	}
 	if err := t.PasteBuffer(ctx, buffer, paneID, server); err != nil {
-		return probeNotYet, nil
+		return probeNotYet, fmt.Errorf("%w: %w", ErrReadyProbeUnverified, err)
 	}
 
 	for attempt := 0; attempt < ProbeAttempts; attempt++ {
-		d := ProbeGap
+		delay := ProbeGap
 		if attempt == 0 {
-			d = ProbeSettle
+			delay = ProbeSettle
 		}
-		if err := sleepCtx(ctx, d); err != nil {
+		frame, err := captureReadinessProbe(ctx, t, server, paneID, delay, isGone)
+		if err != nil {
 			return probeNotYet, err
 		}
-		capture, err := t.CapturePane(ctx, paneID, readyCaptureLines, server)
-		if err != nil {
-			if isGone != nil && isGone(err) {
-				return probeNotYet, fmt.Errorf("%w: %w", ErrGone, err)
-			}
-			// The sentinel may be staged: best-effort cleanup before not-yet.
-			_ = t.SendKeys(ctx, paneID, server, "C-u")
-			return probeNotYet, nil
+		c := scanFrameComposer(frame)
+		if !empty.SameLayout(c) {
+			return probeNotYet, ErrReadyProbeUnverified
 		}
-		if CountOccurrences(capture.Text, readySentinel, false, false) > baseCount {
-			if _, err := clearToBaseline(ctx, t, server, paneID, readyCaptureLines, settled, isGone); err != nil {
+		if c.MatchesSingleLineAtCursor(readySentinel, frame.CursorRow, frame.CursorColumn, pads) {
+			if err := t.SendKeys(ctx, paneID, server, "C-u"); err != nil {
+				return probeNotYet, fmt.Errorf("%w: %w", ErrReadyProbeUnverified, err)
+			}
+			cleared, err := captureReadinessProbe(ctx, t, server, paneID, ProbeSettle, isGone)
+			if err != nil {
 				return probeNotYet, err
 			}
-			return probeEchoed, nil
+			c = scanFrameComposer(cleared)
+			if empty.SameLayout(c) && c.EmptyAtCursor(cleared.CursorRow, cleared.CursorColumn, pads) {
+				return probeEchoed, nil
+			}
+			return probeNotYet, ErrReadyProbeUnverified
+		}
+		if c.Text != "" && !c.Ghost {
+			return probeNotYet, ErrReadyProbeUnverified
 		}
 	}
+	return probeNotYet, ErrReadyProbeUnverified
+}
 
-	// No echo: clean up anything staged invisibly, then classify on the frame.
-	if err := t.SendKeys(ctx, paneID, server, "C-u"); err != nil {
-		return probeNotYet, nil
+func captureReadinessProbe(ctx context.Context, t Tmux, server, paneID string, delay time.Duration, isGone func(error) bool) (tmux.PaneCapture, error) {
+	if err := sleepCtx(ctx, delay); err != nil {
+		return tmux.PaneCapture{}, fmt.Errorf("%w: %w", ErrReadyProbeUnverified, err)
 	}
-	capture, err := t.CapturePane(ctx, paneID, readyCaptureLines, server)
+	frame, err := t.CapturePane(ctx, paneID, readyCaptureLines, server)
 	if err != nil {
 		if isGone != nil && isGone(err) {
-			return probeNotYet, fmt.Errorf("%w: %w", ErrGone, err)
+			return tmux.PaneCapture{}, fmt.Errorf("%w: %w", ErrGone, err)
 		}
-		return probeNotYet, nil
+		return tmux.PaneCapture{}, fmt.Errorf("%w: %w", ErrReadyProbeUnverified, err)
 	}
-	if stripForProbe(capture.Text) == stripForProbe(settled) {
-		return probeNotYet, &ParkedError{Snippet: readySnippet(settled)}
-	}
-	return probeNotYet, nil
+	return frame, nil
 }
 
 // hasLoginWall reports Claude Code's login-wall notice: a capture line whose

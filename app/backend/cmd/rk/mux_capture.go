@@ -101,9 +101,10 @@ var (
 	}
 	// muxCaptureEscapedFn is the attribute-preserving capture --classify reads
 	// the composer from; a plain capture cannot tell a dim suggestion from
-	// typed text.
-	muxCaptureEscapedFn = func(ctx context.Context, paneID string, lines int, server string) (string, error) {
-		return tmux.CapturePaneCtx(ctx, paneID, lines, server)
+	// typed text, and the cursor geometry picks the live input row over
+	// prompt-like rows above it.
+	muxCaptureEscapedFn = func(ctx context.Context, paneID string, lines int, server string) (tmux.PaneCapture, error) {
+		return tmux.CapturePaneInputCtx(ctx, paneID, lines, server)
 	}
 	muxCaptureFactsFn = func(ctx context.Context, paneID, server string) (tmux.PaneFacts, error) {
 		return tmux.PaneFactsCtx(ctx, paneID, server)
@@ -216,8 +217,8 @@ func runMuxCapture(cmd *cobra.Command, target string) error {
 		classification = promptscan.Scan(content)
 		// A failed escaped capture leaves the composer unknown rather than
 		// failing a classification the plain capture already answered.
-		if escaped, err := muxCaptureEscapedFn(ctx, paneID, muxCaptureLinesFlag, server); err == nil {
-			composer = promptscan.ScanComposer(escaped)
+		if frame, err := muxCaptureEscapedFn(ctx, paneID, muxCaptureLinesFlag, server); err == nil {
+			composer = promptscan.ScanComposerAtCursor(frame.Text, frame.VisibleStart, frame.CursorRow)
 		}
 	}
 

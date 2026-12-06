@@ -91,13 +91,17 @@ deliver**, with a strict split of labor:
    readiness gate. Target semantics:
    - **State-present** (preferred, touch-nothing): a reconciled agent state
      exists → `ready %N (state)`.
-   - **Sentinel classification** (the capture-settle upgrade): when no state
-     appears and the screen settles, the gate runs the sentinel echo probe —
-     type a harmless sentinel, check the echo, `C-u` clear. Echo at an input
-     box → `ready %N (echo)`. No echo on a settled non-blank screen →
-     **`parked %N`** (exit 0), with the screen snippet on stderr. This replaces
-     today's false-fire hazard (a settled trust dialog reporting
-     `ready (settled)`) with an honest classification.
+   - **Sentinel echo**: without hook state, a settled screen with an identified
+     empty composer can receive the sentinel. A fresh capture must show the
+     sentinel as the sole input with the cursor at its end before rk sends one
+     Ctrl-U. A second capture must confirm the input is empty before reporting
+     `ready %N (echo)`.
+     A failed capture, an absent echo, or uncertain cleanup ends the probe
+     so the caller can inspect the pane.
+   - **Opaque input**: a non-blank, stable screen with no recognized composer
+     reports `settled %N` without typing. This includes an unframed shell
+     continuation prompt. The caller inspects it before acting. Unattended
+     kickoff holds while the composer is unrecognized.
    - **Login wall**: Claude Code's right-aligned `Not logged in · Run /login`
      notice reports **`parked %N`** (snippet: the notice) ahead of both the
      state and echo verdicts — its composer echoes and its hooks may fire, but
@@ -111,16 +115,16 @@ deliver**, with a strict split of labor:
      of being probed, with the geometry and the resize/relocate remedy on
      stderr.
    - `booting` never returns — the await blocks through boot churn and returns
-     only on `ready`, `parked`, `narrow`, `gone`, or timeout (`running`). A
+     only on `ready`, `settled`, `parked`, `narrow`, `gone`, or timeout (`running`). A
      `parked` or `narrow` verdict returns immediately: it is wake-worthy, the
      caller must act.
    - **Scope rule**: the sentinel is typed only into pre-delivery panes (no
      agent state, nothing yet delivered) — the same carve-out fab's dispatch
      gate uses. Against a live delivered worker, readiness verbs are illegal;
      use `await --until` / `capture`.
-2. **Judgment is caller-side.** What a `parked` wall wants — trust prompt,
-   survey, theme picker — is decided by the calling agent from the snippet, and
-   answered with the standard write channel (`rk mux send --key Enter`,
+2. **Judgment is caller-side.** The caller reads the pane capture or the
+   `parked` snippet to identify a trust prompt, survey, or theme picker, and
+   answers with the standard write channel (`rk mux send --key Enter`,
    `--key Down`, …). Login/credential walls escalate to a human, never
    answered. rk never auto-answers a wall.
 3. **The safety net is the probe.** Even a mis-classified pane cannot receive a
@@ -128,9 +132,9 @@ deliver**, with a strict split of labor:
    any screen that does not echo the paste — a permission dialog, a mid-boot
    TUI, a dead pane.
 
-The documented hook-less composition stays
-`rk mux await --ready %5 && rk mux send --force %5 '<prompt>'` — `send` gains no
-new gate mode; `--force` is the pairing for panes that will never carry state.
+For a hookless agent, run `rk mux await --ready %5` and check the report.
+After `ready %5 (echo)`, use `rk mux send --force %5 '<prompt>'`. A
+`settled` report calls for inspection before sending.
 
 ## Delivery hardening — target invariants
 
@@ -146,15 +150,20 @@ new gate mode; `--force` is the pairing for panes that will never carry state.
   behavior, better information. No new gate state: a non-shell foreground may
   be a hook-less agent, which is exactly the `--force` composition's case.
 - **Report-word contract is frozen.** One line on stdout, report word first
-  (`delivered` / `staged` / `sent` / `unverified` / `ready` / `parked` /
+  (`delivered` / `staged` / `pasted` / `sent` / `unverified` / `ready` / `settled` / `parked` /
   `narrow` / `idle` / `waiting` / `file` / `running` / `gone` / `killed` /
   `created` / `adopted`), diagnostics on stderr, toolkit exit codes (0 success /
   1 operational / 2 usage). Agent-friendliness lives in this contract, not in
   command names. `--json` ([mcp.md](mcp.md) § Envelope) wraps the report word in the
   toolkit envelope — `{"ok":true,"result":{"report":"delivered",…}}` — while the
   word itself and the exit code are unchanged. Failure reasons reuse the `/send`
-  route's 409 codes (`probe_failure`, `staged_send_failure`, `submit_unverified`):
-  one engine, one evidence vocabulary.
+  route's 409 codes (`draft_present`, `composer_unrecognized`,
+  `composer_changed`, `probe_failure`, `staged_send_failure`, and
+  `submit_unverified`). `delivered` confirms submission. `pasted` reports a
+  raw paste with no appended Enter. `unverified` means Enter was sent and
+  submission could not be confirmed. Any error or ambiguous observation after
+  an acknowledged Enter is `submit_unverified`. Recovery can press Enter once
+  more if the exact staged input is still in an unchanged composer.
 
 ## Surface and naming — settled
 
@@ -200,8 +209,8 @@ keys off these numbers):
 
 1. **Pane-mode guard in `rk mux send`** (and the `--key` path) — probe
    `#{pane_in_mode}`, cancel, then deliver.
-2. **`parked` classification in `rk mux await --ready`** — the sentinel echo
-   upgrade over capture-settle, snippet on stderr, immediate return.
+2. **`rk mux await --ready` classification** — hook state, owned sentinel
+   echo, a settled opaque screen, or a known login wall with a snippet.
 3. **Help grouping + `rk skill` messaging topic page** for the `mux` family.
 4. **Foreground-naming warning** on unknown-state sends (small, rides 1).
 5. **fab delegation of the dispatch gate's classification half** to

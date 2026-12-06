@@ -24,50 +24,43 @@ func fastProbe(t *testing.T) {
 func fastSubmit(t *testing.T) {
 	t.Helper()
 	backoff := append([]time.Duration(nil), SubmitBackoff...)
-	retries, retrySteps, clears := SubmitRetries, SubmitRetryBackoffSteps, ClearAttempts
 	SubmitBackoff = []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond, time.Millisecond, time.Millisecond}
-	SubmitRetries = 1
-	SubmitRetryBackoffSteps = 3
-	ClearAttempts = 4
-	t.Cleanup(func() {
-		SubmitBackoff = backoff
-		SubmitRetries = retries
-		SubmitRetryBackoffSteps = retrySteps
-		ClearAttempts = clears
-	})
+	t.Cleanup(func() { SubmitBackoff = backoff })
 }
 
 // fakeTmux is a scriptable inject.Tmux: captures are consumed from
 // captureResults in order (falling back to captureResult), and every call is
 // recorded in calls for order assertions.
 type fakeTmux struct {
-	mu             sync.Mutex
-	calls          []string
-	captureResult  string
-	captureResults []string
-	captureErr     error
-	states         []tmux.AgentState
-	captureErrs    []error
-	clearModeErr   error
-	setBufferErr   error
-	pasteErr       error
-	pasteRawErr    error
-	enterErr       error
-	enterErrs      []error
-	keyErr         error
-	sizeW          int
-	sizeH          int
-	sizeErr        error
-	sizeErrs       []error
-	bufferName     string
-	bufferText     string
-	pastedPane     string
-	pastedRawPane  string
-	enteredPane    string
-	enterCalled    bool
-	enterHook      func()
-	pasteHook      func()
-	keysSent       [][]string
+	mu              sync.Mutex
+	calls           []string
+	captureResult   string
+	captureResults  []string
+	captureFrames   []tmux.PaneCapture
+	captureFallback *tmux.PaneCapture
+	captureErr      error
+	states          []tmux.AgentState
+	captureErrs     []error
+	clearModeErr    error
+	setBufferErr    error
+	pasteErr        error
+	pasteRawErr     error
+	enterErr        error
+	enterErrs       []error
+	keyErr          error
+	sizeW           int
+	sizeH           int
+	sizeErr         error
+	sizeErrs        []error
+	bufferName      string
+	bufferText      string
+	pastedPane      string
+	pastedRawPane   string
+	enteredPane     string
+	enterCalled     bool
+	enterHook       func()
+	pasteHook       func()
+	keysSent        [][]string
 }
 
 func (f *fakeTmux) record(s string) {
@@ -101,6 +94,14 @@ func (f *fakeTmux) CapturePane(_ context.Context, _ string, lines int, _ string)
 		}
 	} else if f.captureErr != nil {
 		return tmux.PaneCapture{}, f.captureErr
+	}
+	if len(f.captureFrames) > 0 {
+		frame := f.captureFrames[0]
+		f.captureFrames = f.captureFrames[1:]
+		return frame, nil
+	}
+	if f.captureFallback != nil {
+		return *f.captureFallback, nil
 	}
 	if len(f.captureResults) > 0 {
 		r := f.captureResults[0]
@@ -705,15 +706,13 @@ func TestSendObservationWaitsForFourthChangedFrame(t *testing.T) {
 	}
 }
 
-func TestSendTrapRetriesAfterBaselineMatchedClear(t *testing.T) {
+func TestSendRetriesEnterOverStableInput(t *testing.T) {
 	fastProbe(t)
 	fastSubmit(t)
 	pre := "pane\n❯ hello"
 	ft := &fakeTmux{captureResults: []string{
 		"pane\n❯ ", pre,
 		pre, pre, pre, pre, pre,
-		"pane\n❯ ",
-		pre,
 		"pane\nhello\nworking\n❯ ",
 	}}
 
@@ -721,11 +720,8 @@ func TestSendTrapRetriesAfterBaselineMatchedClear(t *testing.T) {
 		t.Fatalf("Send: %v", err)
 	}
 	calls := ft.callStream()
-	if countCalls(calls, "paste-buffer") != 2 || countCalls(calls, "send-keys") != 2 {
-		t.Fatalf("calls = %v, want two pastes and two Enters", calls)
-	}
-	if countCalls(calls, "send-keys C-u") != 1 {
-		t.Fatalf("calls = %v, want one baseline-matching clear", calls)
+	if countCalls(calls, "paste-buffer") != 1 || countCalls(calls, "send-keys") != 2 || len(ft.keysSent) != 0 {
+		t.Fatalf("calls = %v, want one paste and two Enters", calls)
 	}
 }
 
@@ -738,7 +734,6 @@ func TestSendRetryExhaustionIsUnverified(t *testing.T) {
 		captureResults: []string{
 			"pane\n❯ ", pre,
 			pre, pre, pre, pre, pre,
-			"pane\n❯ ", pre,
 			pre, pre, pre,
 		},
 	}
@@ -752,8 +747,8 @@ func TestSendRetryExhaustionIsUnverified(t *testing.T) {
 	if errors.As(err, &probeFailure) {
 		t.Fatalf("err = %v, must remain distinct from ProbeFailure", err)
 	}
-	if captures := countCalls(ft.callStream(), "capture-pane"); captures != 12 {
-		t.Fatalf("captures = %d, want baseline + two echo probes + five initial observations + one clear + three retry observations", captures)
+	if calls := ft.callStream(); countCalls(calls, "send-keys") != 2 || countCalls(calls, "paste-buffer") != 1 || len(ft.keysSent) != 0 {
+		t.Fatalf("recovery exceeded its key or paste budget: %v", calls)
 	}
 }
 
@@ -774,70 +769,6 @@ func TestSendInconclusiveDoesNotRetry(t *testing.T) {
 	}
 }
 
-func TestSendMultilineClearRequiresBaselineEquality(t *testing.T) {
-	fastProbe(t)
-	fastSubmit(t)
-	baseline := "pane\n────────────────────\n❯ \n────────────────────"
-	pre := "pane\n────────────────────\n❯ first\n  second\n  third\n────────────────────"
-	ft := &fakeTmux{captureResults: []string{
-		baseline, pre,
-		pre, pre, pre, pre, pre,
-		"pane\n❯ first\nsecond", "pane\n❯ first", baseline,
-		pre, "pane\nhello\nworking\n────────────────────\n❯ \n────────────────────",
-	}}
-
-	if err := NewEngine("rk-send-clear").Send(context.Background(), ft, "default", "%5", "first\nsecond\nthird", SendOpts{Submit: true}); err != nil {
-		t.Fatalf("Send: %v", err)
-	}
-	calls := ft.callStream()
-	if got := countCalls(calls, "send-keys C-u"); got != 3 {
-		t.Fatalf("clear attempts = %d, want one per staged line", got)
-	}
-	thirdClear, secondPaste, clears, pastes := -1, -1, 0, 0
-	for i, call := range calls {
-		switch call {
-		case "send-keys C-u":
-			clears++
-			if clears == 3 {
-				thirdClear = i
-			}
-		case "paste-buffer":
-			pastes++
-			if pastes == 2 {
-				secondPaste = i
-			}
-		}
-	}
-	if thirdClear < 0 || secondPaste <= thirdClear {
-		t.Fatalf("calls = %v, second paste occurred before baseline equality", calls)
-	}
-}
-
-func TestSendClearExhaustionNeverRepastes(t *testing.T) {
-	fastProbe(t)
-	fastSubmit(t)
-	baseline := "pane\n────────────────────\n❯ \n────────────────────"
-	pre := "pane\n────────────────────\n❯ first\n  second\n  third\n────────────────────"
-	ft := &fakeTmux{captureResults: []string{
-		baseline, pre,
-		pre, pre, pre, pre, pre,
-		"pane\n❯ first\nsecond", "pane\n❯ first", "pane\n❯ first", "pane\n❯ first",
-	}}
-
-	err := NewEngine("rk-send-clear").Send(context.Background(), ft, "default", "%5", "first\nsecond\nthird", SendOpts{Submit: true})
-	var unverified SubmitUnverified
-	if !errors.As(err, &unverified) {
-		t.Fatalf("err = %v, want SubmitUnverified", err)
-	}
-	calls := ft.callStream()
-	if countCalls(calls, "paste-buffer") != 1 || countCalls(calls, "set-buffer") != 1 {
-		t.Fatalf("calls = %v, a composer that never cleared was re-pasted", calls)
-	}
-	if countCalls(calls, "send-keys C-u") != ClearAttempts {
-		t.Fatalf("calls = %v, want the full clear budget", calls)
-	}
-}
-
 func TestSendSubmittedTranscriptNeverRepastes(t *testing.T) {
 	fastProbe(t)
 	fastSubmit(t)
@@ -846,17 +777,16 @@ func TestSendSubmittedTranscriptNeverRepastes(t *testing.T) {
 	transcript := "pane\nhello\n❯ "
 	ft := &fakeTmux{captureResults: []string{
 		baseline, pre,
-		pre, pre, pre, pre, pre,
-		transcript, transcript, transcript, transcript,
+		pre, pre, transcript,
 	}}
 
 	err := NewEngine("rk-send-transcript").Send(context.Background(), ft, "default", "%5", "hello", SendOpts{Submit: true})
-	var unverified SubmitUnverified
-	if !errors.As(err, &unverified) {
-		t.Fatalf("err = %v, want SubmitUnverified", err)
+	if err != nil {
+		t.Fatalf("cleared composer and transcript should confirm submission: %v", err)
 	}
 	calls := ft.callStream()
-	if countCalls(calls, "paste-buffer") != 1 || countCalls(calls, "set-buffer") != 1 {
+	if countCalls(calls, "paste-buffer") != 1 || countCalls(calls, "set-buffer") != 1 ||
+		countCalls(calls, "send-keys") != 1 {
 		t.Fatalf("calls = %v, submitted transcript triggered a second paste", calls)
 	}
 }
@@ -903,59 +833,32 @@ func TestSendRetryFailureClassification(t *testing.T) {
 	fastProbe(t)
 	fastSubmit(t)
 	wantErr := errors.New("retry failed")
-	baseline := "pane\n❯ "
-	preFrame := "pane\n❯ hello"
-	retryCaptures := func() []string {
-		captures := []string{baseline, preFrame}
-		for range SubmitBackoff {
-			captures = append(captures, preFrame)
-		}
-		return append(captures, baseline, preFrame)
+	const staged = "❯ hello"
+	for _, tc := range []struct {
+		name     string
+		keyError bool
+	}{
+		{"retry Enter failed", true},
+		{"capture failed after retry Enter", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			frames := []string{"❯ ", staged}
+			for range SubmitBackoff {
+				frames = append(frames, staged)
+			}
+			f := &fakeTmux{captureResults: frames}
+			if tc.keyError {
+				f.enterErrs = []error{nil, wantErr}
+			} else {
+				f.captureErrs = append(make([]error, len(frames)), wantErr)
+			}
+			err := NewEngine("rk-send-retry").Send(t.Context(), f, "default", "%5", "hello", SendOpts{Submit: true})
+			var unverified SubmitUnverified
+			if !errors.As(err, &unverified) || !errors.Is(err, wantErr) {
+				t.Fatalf("err = %v, want SubmitUnverified wrapping %v", err, wantErr)
+			}
+		})
 	}
-
-	t.Run("probe capture after repaste is staged", func(t *testing.T) {
-		captures := retryCaptures()
-		errs := make([]error, len(captures))
-		errs[len(errs)-1] = wantErr
-		ops := &fakeTmux{captureResults: captures, captureErrs: errs}
-		err := NewEngine("rk-send-retry-probe").Send(context.Background(), ops, "default", "%5", "hello", SendOpts{Submit: true})
-		var staged StagedSendFailure
-		if !errors.As(err, &staged) || !errors.Is(err, wantErr) {
-			t.Fatalf("err = %v, want StagedSendFailure wrapping %v", err, wantErr)
-		}
-	})
-
-	t.Run("retry Enter failure is staged", func(t *testing.T) {
-		ops := &fakeTmux{captureResults: retryCaptures(), enterErrs: []error{nil, wantErr}}
-		err := NewEngine("rk-send-retry-enter").Send(context.Background(), ops, "default", "%5", "hello", SendOpts{Submit: true})
-		var staged StagedSendFailure
-		if !errors.As(err, &staged) || !errors.Is(err, wantErr) {
-			t.Fatalf("err = %v, want StagedSendFailure wrapping %v", err, wantErr)
-		}
-	})
-
-	t.Run("verification failure after retry Enter is unverified", func(t *testing.T) {
-		captures := retryCaptures()
-		captures = append(captures, preFrame)
-		errs := make([]error, len(captures))
-		errs[len(errs)-1] = wantErr
-		ops := &fakeTmux{captureResults: captures, captureErrs: errs}
-		err := NewEngine("rk-send-retry-verify").Send(context.Background(), ops, "default", "%5", "hello", SendOpts{Submit: true})
-		var unverified SubmitUnverified
-		if !errors.As(err, &unverified) || !errors.Is(err, wantErr) {
-			t.Fatalf("err = %v, want SubmitUnverified wrapping %v", err, wantErr)
-		}
-	})
-
-	t.Run("clear failure after initial Enter is unverified", func(t *testing.T) {
-		captures := retryCaptures()
-		ops := &fakeTmux{captureResults: captures[:len(captures)-2], keyErr: wantErr}
-		err := NewEngine("rk-send-retry-clear").Send(context.Background(), ops, "default", "%5", "hello", SendOpts{Submit: true})
-		var unverified SubmitUnverified
-		if !errors.As(err, &unverified) || !errors.Is(err, wantErr) {
-			t.Fatalf("err = %v, want SubmitUnverified wrapping %v", err, wantErr)
-		}
-	})
 }
 
 func TestVerifySubmitRequiresEvidence(t *testing.T) {
@@ -979,7 +882,11 @@ func TestVerifySubmitRequiresEvidence(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ft := &fakeTmux{captureResults: []string{tc.post}, states: []tmux.AgentState{tc.state}}
-			got, err := verifySubmit(context.Background(), ft, "default", "%5", tmux.PaneCapture{Text: tc.pre, CursorRow: -1}, Needle("hello"), true, false, 0, tc.observeActive, []time.Duration{time.Millisecond})
+			observed := "hello"
+			if tc.pre == chip {
+				observed = "[Pasted text #2 +4 lines]"
+			}
+			got, err := verifySubmit(context.Background(), ft, "default", "%5", tmux.PaneCapture{Text: tc.pre, CursorRow: -1}, observed, tc.observeActive, []time.Duration{time.Millisecond})
 			if err != nil || got != tc.want {
 				t.Fatalf("verifySubmit = %v, %v; want %v", got, err, tc.want)
 			}
@@ -987,8 +894,8 @@ func TestVerifySubmitRequiresEvidence(t *testing.T) {
 	}
 }
 
-func TestVerifySubmitEvidenceUsesProbePredicate(t *testing.T) {
-	needle := Needle("please review the implementation")
+func TestVerifySubmitRequiresExactEvidence(t *testing.T) {
+	text := "please review the implementation"
 	tests := []struct {
 		name  string
 		frame string
@@ -1001,7 +908,11 @@ func TestVerifySubmitEvidenceUsesProbePredicate(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ft := &fakeTmux{captureResults: []string{tt.frame}}
-			verdict, err := verifySubmit(context.Background(), ft, "default", "%5", tmux.PaneCapture{Text: tt.frame, CursorRow: -1}, needle, true, false, 0, false, []time.Duration{time.Millisecond})
+			observed := text
+			if tt.name == "collapsed paste chip" {
+				observed = "[Pasted text #3 +4 lines]"
+			}
+			verdict, err := verifySubmit(context.Background(), ft, "default", "%5", tmux.PaneCapture{Text: tt.frame, CursorRow: -1}, observed, false, []time.Duration{time.Millisecond})
 			if err != nil {
 				t.Fatalf("verifySubmit: %v", err)
 			}
@@ -1377,7 +1288,7 @@ func TestSendCodexChipEcho(t *testing.T) {
 	t.Run("non-submission evidence accepts the codex chip", func(t *testing.T) {
 		frame := "› " + chip
 		fv := &fakeTmux{captureResults: []string{frame}}
-		verdict, err := verifySubmit(context.Background(), fv, "default", "%5", tmux.PaneCapture{Text: frame, CursorRow: -1}, Needle(payload), true, false, 0, false, []time.Duration{time.Millisecond})
+		verdict, err := verifySubmit(context.Background(), fv, "default", "%5", tmux.PaneCapture{Text: frame, CursorRow: -1}, chip, false, []time.Duration{time.Millisecond})
 		if err != nil {
 			t.Fatalf("verifySubmit: %v", err)
 		}
@@ -1385,6 +1296,11 @@ func TestSendCodexChipEcho(t *testing.T) {
 			t.Fatalf("verdict = %v, want non-submission (chip still present on an unchanged frame)", verdict)
 		}
 	})
+}
+
+func framedGreaterInput(text string) string {
+	const divider = "────────────────────"
+	return divider + "\n> " + text + "\n" + divider
 }
 
 // TestSendObservedAgentChipEchoes verifies that observed provider chips
@@ -1403,7 +1319,7 @@ func TestSendObservedAgentChipEchoes(t *testing.T) {
 		{"gemini lines", "[Pasted Text: 20 lines]", strings.Repeat("row\n", 19) + "row"},
 	} {
 		t.Run(tt.name+" fresh chip passes", func(t *testing.T) {
-			ft := &fakeTmux{captureResults: []string{"> ", "> " + tt.chip, "working\n> "}}
+			ft := &fakeTmux{captureResults: []string{framedGreaterInput(""), framedGreaterInput(tt.chip), "working\n" + framedGreaterInput("")}}
 			if err := NewEngine("rk-chip-"+tt.name).Send(context.Background(), ft, "default", "%5", tt.text, SendOpts{Submit: true}); err != nil {
 				t.Fatalf("Send: %v", err)
 			}
@@ -1412,7 +1328,7 @@ func TestSendObservedAgentChipEchoes(t *testing.T) {
 			}
 		})
 		t.Run(tt.name+" stale chip fails closed", func(t *testing.T) {
-			ft := &fakeTmux{captureResult: "sent " + tt.chip + "\n> "}
+			ft := &fakeTmux{captureResult: "sent " + tt.chip + "\n" + framedGreaterInput("")}
 			err := NewEngine("rk-chip-stale-"+tt.name).Send(context.Background(), ft, "default", "%5", tt.text, SendOpts{Submit: true})
 			var pf ProbeFailure
 			if !errors.As(err, &pf) {
@@ -1423,7 +1339,7 @@ func TestSendObservedAgentChipEchoes(t *testing.T) {
 			}
 		})
 		t.Run(tt.name+" insert-only stays staged", func(t *testing.T) {
-			ft := &fakeTmux{captureResults: []string{"> ", "> " + tt.chip}}
+			ft := &fakeTmux{captureResults: []string{framedGreaterInput(""), framedGreaterInput(tt.chip)}}
 			if err := NewEngine("rk-chip-insert").Send(context.Background(), ft, "default", "%5", tt.text, SendOpts{}); err != nil {
 				t.Fatalf("Send: %v", err)
 			}
@@ -1441,9 +1357,9 @@ func TestSendGeminiRepeatedChipEcho(t *testing.T) {
 	fastSubmit(t)
 	chip := "[Pasted Text: 1433 chars]"
 	ft := &fakeTmux{captureResults: []string{
-		"sent " + chip + "\n> ",
-		"sent " + chip + "\n> [Pasted Text: 1433 chars #2]",
-		"working\n> ",
+		"sent " + chip + "\n" + framedGreaterInput(""),
+		"sent " + chip + "\n" + framedGreaterInput("[Pasted Text: 1433 chars #2]"),
+		"working\n" + framedGreaterInput(""),
 	}}
 	if err := NewEngine("rk-gemini-repeat").Send(context.Background(), ft, "default", "%5", strings.Repeat("p", 1433), SendOpts{Submit: true}); err != nil {
 		t.Fatalf("Send: %v", err)
@@ -1453,9 +1369,6 @@ func TestSendGeminiRepeatedChipEcho(t *testing.T) {
 	}
 }
 
-// TestPopupNewlyOpen: the pure strict-increase detection table — a marker is a
-// trigger only when its count rose vs the floor, and matching is
-// whitespace-insensitive through the shared stripForProbe normalization.
 func TestPopupNewlyOpen(t *testing.T) {
 	popup := "› $operator\nPress enter to insert or esc to close"
 	for _, tc := range []struct {
@@ -1466,10 +1379,13 @@ func TestPopupNewlyOpen(t *testing.T) {
 		{"popup newly visible", popup, "❯ ", true},
 		{"no marker anywhere", "› $operator", "❯ ", false},
 		{"stale marker in floor", popup, "Press enter to insert or esc to close\n❯ ", false},
-		{"wrapped marker still matches", "Press enter\nto insert", "❯ ", true},
+		{"incomplete marker", "› $operator\nPress enter\nto insert", "❯ ", false},
+		{"quoted in composer continuation", "› A quote from the UI:\n  Press enter to insert or esc to close", "❯ ", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := popupNewlyOpen(tc.frame, tc.floor); got != tc.want {
+			frame := tmux.PaneCapture{Text: tc.frame, CursorRow: -1}
+			floor := tmux.PaneCapture{Text: tc.floor, CursorRow: -1}
+			if got := popupNewlyOpen(frame, floor); got != tc.want {
 				t.Errorf("popupNewlyOpen = %v, want %v", got, tc.want)
 			}
 		})
@@ -1487,6 +1403,7 @@ func TestSendPopupGuardConsumesPopup(t *testing.T) {
 		"❯ ",
 		"❯ $operator\nPress enter to insert or esc to close",
 		"❯ $operator",
+		"❯ $operator", "❯ $operator", "❯ $operator", "❯ $operator", "❯ $operator",
 		"submitted $operator\n• Working\n❯ ",
 	}}
 	e := NewEngine("rk-popup-1")
@@ -1496,9 +1413,10 @@ func TestSendPopupGuardConsumesPopup(t *testing.T) {
 	}
 	want := []string{
 		"clear-pane-mode", "capture-pane", "set-buffer", "paste-buffer",
-		"capture-pane", // echo probe (popup visible)
-		"send-keys",    // popup-consuming Enter
-		"capture-pane", // fresh preFrame after the popup closed
+		"capture-pane",                                                                 // echo probe (popup visible)
+		"send-keys",                                                                    // popup-consuming Enter
+		"capture-pane",                                                                 // fresh preFrame after the popup closed
+		"capture-pane", "capture-pane", "capture-pane", "capture-pane", "capture-pane", // stable echo
 		"send-keys",    // submit Enter
 		"capture-pane", // observation confirms a cleared composer
 	}
@@ -1571,36 +1489,6 @@ func TestSendPopupGuardEnterFailureIsStaged(t *testing.T) {
 	}
 	if got := countCalls(ft.callStream(), "send-keys"); got != 1 {
 		t.Errorf("send-keys calls = %d, want 1 (no submit Enter after a failed popup Enter)", got)
-	}
-}
-
-// TestSendRetryPopupReopenedConsumed: the recovery re-paste can reopen the
-// popup; the retry path consumes it against its own cleared-frame floor before
-// its submit Enter.
-func TestSendRetryPopupReopenedConsumed(t *testing.T) {
-	fastProbe(t)
-	fastSubmit(t)
-	ft := &fakeTmux{captureResults: []string{
-		"❯ ",          // baseline
-		"❯ $operator", // echo probe, no popup on the first pass
-		// five unchanged observation frames with the needle still present →
-		// non-submission verdict → recovery
-		"❯ $operator", "❯ $operator", "❯ $operator", "❯ $operator", "❯ $operator",
-		"❯ ", // C-u clear back to baseline
-		"❯ $operator\nPress enter to insert or esc to close", // retry probe: popup reopened
-		"❯ $operator",                        // fresh preFrame after popup Enter
-		"submitted $operator\n• Working\n❯ ", // retry observation confirms a cleared composer
-	}}
-	e := NewEngine("rk-popup-5")
-
-	if err := e.Send(context.Background(), ft, "default", "%5", "$operator", SendOpts{Submit: true}); err != nil {
-		t.Fatalf("Send: %v", err)
-	}
-	if got := countCalls(ft.callStream(), "send-keys"); got != 3 {
-		t.Errorf("Enter count = %d, want 3 (initial submit, retry popup-consume, retry submit)", got)
-	}
-	if got := countCalls(ft.callStream(), "send-keys C-u"); got != 1 {
-		t.Errorf("C-u count = %d, want 1 (one clear before the re-paste)", got)
 	}
 }
 
@@ -1712,5 +1600,258 @@ func TestSendObservesActiveTransition(t *testing.T) {
 				t.Fatalf("preexisting active state wrongly confirmed the send: %v", err)
 			}
 		})
+	}
+}
+
+func TestReworkChecksComposerBeforeEveryEnter(t *testing.T) {
+	fastProbe(t)
+	fastSubmit(t)
+	const popup = "❯ $operator\nPress enter to insert or esc to close"
+	for _, tc := range []struct {
+		name, text string
+		frames     []string
+		unattended bool
+		enters     int
+	}{
+		{"unattended lost composer", "hello", []string{"❯ ", "Trust this project?\noutput: hello", "❯ "}, true, 0},
+		{"changed after popup", "$operator", []string{"❯ ", popup, "❯ $operator extra text", "❯ "}, false, 1},
+		{"line drawing is input", "hello", []string{"❯ ", "❯ ├── hello", "❯ "}, false, 0},
+		{"interior spacing is input", "hello world", []string{"❯ ", "❯ hello  world", "❯ "}, false, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ft := &fakeTmux{captureResults: tc.frames, captureResult: "❯ "}
+			err := NewEngine("rk-test").Send(t.Context(), ft, "srv", "%7", tc.text, SendOpts{Submit: true, Unattended: tc.unattended})
+			var changed ComposerChanged
+			var unverified SubmitUnverified
+			if tc.enters == 0 && !errors.As(err, &changed) ||
+				tc.enters != 0 && !errors.As(err, &unverified) ||
+				countCalls(ft.callStream(), "send-keys") != tc.enters {
+				t.Fatalf("send = %v, calls = %v, want refusal with %d Enters", err, ft.callStream(), tc.enters)
+			}
+		})
+	}
+}
+
+func TestReworkRecoveryStopsOnNewDraft(t *testing.T) {
+	fastProbe(t)
+	fastSubmit(t)
+	const pre = "❯ hello"
+	ft := &fakeTmux{captureResults: []string{
+		"❯ ", pre, pre, pre, pre, pre,
+		"❯ somebody's new draft", "❯ ", pre, "❯ ",
+	}}
+	err := NewEngine("rk-test").Send(t.Context(), ft, "srv", "%7", "hello", SendOpts{Submit: true})
+	var unverified SubmitUnverified
+	if !errors.As(err, &unverified) || len(ft.keysSent) != 0 || countCalls(ft.callStream(), "paste-buffer") != 1 || countCalls(ft.callStream(), "send-keys") != 1 {
+		t.Fatalf("recovery changed newer input: err=%v calls=%v", err, ft.callStream())
+	}
+}
+
+func TestReworkRecoveryRequiresEchoAtCursor(t *testing.T) {
+	fastProbe(t)
+	fastSubmit(t)
+	const frame = "❯ hello\n\n"
+	ft := &fakeTmux{captureFrames: []tmux.PaneCapture{{Text: "❯ \n\n", CursorRow: 0}, {Text: frame, CursorRow: 0}},
+		captureFallback: &tmux.PaneCapture{Text: frame, CursorRow: 1}}
+	err := NewEngine("rk-test").Send(t.Context(), ft, "srv", "%7", "hello", SendOpts{Submit: true})
+	var unverified SubmitUnverified
+	if !errors.As(err, &unverified) || len(ft.keysSent) != 0 {
+		t.Fatalf("stale echo qualified for recovery: err=%v calls=%v", err, ft.callStream())
+	}
+}
+
+func TestReworkUnknownStateCannotConfirmStagedInput(t *testing.T) {
+	fastProbe(t)
+	fastSubmit(t)
+	ft := &fakeTmux{captureResults: []string{"❯ ", "❯ hello"}, captureResult: "status: working\n❯ hello",
+		states: []tmux.AgentState{tmux.AgentStateUnknown, tmux.AgentStateActive}}
+	err := NewEngine("rk-test").Send(t.Context(), ft, "srv", "%7", "hello", SendOpts{Submit: true})
+	var unverified SubmitUnverified
+	if !errors.As(err, &unverified) || len(ft.keysSent) != 0 {
+		t.Fatalf("unknown baseline confirmed staged input: err=%v calls=%v", err, ft.callStream())
+	}
+}
+
+func TestReworkCycleTwoDialogTitleInKimiDraft(t *testing.T) {
+	fastProbe(t)
+	fastSubmit(t)
+	box := func(first string) tmux.PaneCapture {
+		return tmux.PaneCapture{Text: "╭────────────────────────╮\n│ > " + first + " │\n│   Trust this project?  │\n╰────────────────────────╯", CursorRow: 1, Width: 26}
+	}
+	f := &fakeTmux{captureFrames: []tmux.PaneCapture{box("existing            "), box("existinghello       ")}, captureResult: "❯ "}
+	err := NewEngine("review").Send(t.Context(), f, "test", "%1", "hello", SendOpts{Submit: true})
+	var draft DraftPresent
+	if !errors.As(err, &draft) || f.bufferName != "" || f.enterCalled {
+		t.Fatalf("draft was included in paste or submission: buffer=%q enters=%d error=%v", f.bufferText, countCalls(f.callStream(), "send-keys"), err)
+	}
+}
+
+func TestReworkCycleTwoPopupWordsInPrompt(t *testing.T) {
+	fastProbe(t)
+	fastSubmit(t)
+	const msg = "Press enter to insert"
+	history := "earlier: " + msg + "\n"
+	f := &fakeTmux{captureFrames: []tmux.PaneCapture{
+		{Text: history + "❯ ", CursorRow: 1, Width: 80},
+		{Text: history + "❯ " + msg, CursorRow: 1, Width: 80},
+		{Text: history + msg + "\n❯ ", CursorRow: 2, Width: 80},
+	}}
+	err := NewEngine("review").Send(t.Context(), f, "test", "%1", msg, SendOpts{Submit: true})
+	if err != nil || countCalls(f.callStream(), "send-keys") != 1 {
+		t.Fatalf("after the composer cleared and prompt appeared in transcript: %d Enter(s), error=%v", countCalls(f.callStream(), "send-keys"), err)
+	}
+}
+
+func TestReworkCycleTwoPopupFirstEnterCanSubmit(t *testing.T) {
+	fastProbe(t)
+	fastSubmit(t)
+	for _, tc := range []struct {
+		name   string
+		frames []string
+	}{
+		{"immediate", []string{"submitted $operator\n› "}},
+		{"delayed", []string{"› $operator", "submitted $operator\n› "}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakeTmux{captureResults: append([]string{"› ", "› $operator\n" + popupFooter}, tc.frames...)}
+			err := NewEngine("review").Send(t.Context(), f, "test", "%1", "$operator", SendOpts{Submit: true})
+			if err != nil || countCalls(f.callStream(), "send-keys") != 1 {
+				t.Fatalf("submission observed after the first Enter: calls=%v, error=%v", f.callStream(), err)
+			}
+		})
+	}
+}
+
+func TestReworkCycleTwoRecognizesExactRenderedInput(t *testing.T) {
+	for _, tc := range []struct {
+		name, input, echo string
+		bordered          bool
+	}{
+		{"CJK", strings.Repeat("界", 39) + "好", "› " + strings.Repeat("界", 39) + "\n  好", false},
+		{"BorderedCJK", strings.Repeat("界", 39) + "好", "› " + strings.Repeat("界", 38) + "\n  界好", true},
+		{"MarkdownLineBreak", "Markdown  \nnext", "› Markdown\n  next", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fastProbe(t)
+			fastSubmit(t)
+			frame := func(text string, y int) tmux.PaneCapture {
+				if tc.bordered {
+					divider := strings.Repeat("─", 80)
+					text = divider + "\n" + text + "\n" + divider
+					y++
+				}
+				return tmux.PaneCapture{Text: text, CursorRow: y, Width: 80}
+			}
+			f := &fakeTmux{captureFrames: []tmux.PaneCapture{frame("› ", 0), frame(tc.echo, 1), frame("› ", 0)}}
+			err := NewEngine("review").Send(t.Context(), f, "test", "%1", tc.input, SendOpts{Submit: true, Unattended: true})
+			if err != nil || !f.enterCalled {
+				t.Fatalf("echo matched the sent text; enter=%v, error=%v", f.enterCalled, err)
+			}
+		})
+	}
+}
+
+func TestReworkCycleTwoRecoverySeesNewChip(t *testing.T) {
+	fastProbe(t)
+	fastSubmit(t)
+	msg := strings.Repeat("z", 950)
+	pre := "❯ [Pasted text #1]"
+	f := &fakeTmux{captureResults: []string{"❯ ", pre, pre, pre, pre, pre, pre, "❯ [Pasted text #2]", "❯ ", pre, "❯ "}}
+	err := NewEngine("review").Send(t.Context(), f, "test", "%1", msg, SendOpts{Submit: true, Unattended: true})
+	var uncertain SubmitUnverified
+	if !errors.As(err, &uncertain) || len(f.keysSent) != 0 ||
+		countCalls(f.callStream(), "paste-buffer") != 1 || countCalls(f.callStream(), "send-keys") != 2 {
+		t.Fatalf("after seeing a new paste chip: control keys=%v error=%v", f.keysSent, err)
+	}
+}
+
+func TestReworkCycleThreePopupPostEnterUncertainty(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		post    string
+		readErr error
+	}{
+		{"capture failed", "", errors.New("pane capture unavailable")},
+		{"new unrelated draft", "› somebody else is typing", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fastProbe(t)
+			fastSubmit(t)
+			f := &fakeTmux{captureResults: []string{"› ", "› $operator\n" + popupFooter, tc.post}, captureErrs: []error{nil, nil, tc.readErr}}
+			err := NewEngine("c2").Send(t.Context(), f, "test", "%1", "$operator", SendOpts{Submit: true, Unattended: true})
+			var uncertain SubmitUnverified
+			if countCalls(f.callStream(), "send-keys") != 1 {
+				t.Fatalf("expected one Enter: %v", f.callStream())
+			}
+			if !errors.As(err, &uncertain) {
+				t.Fatalf("one Enter acknowledged, no evidence it only dismissed the menu: %T %v", err, err)
+			}
+		})
+	}
+}
+
+func TestReworkCycleThreeRecoveryHoldsNewSingleLinePrefix(t *testing.T) {
+	fastProbe(t)
+	fastSubmit(t)
+	frame := func(s string) tmux.PaneCapture {
+		return tmux.PaneCapture{Text: "❯ " + s, CursorRow: 0, CursorColumn: 2 + len(s), Width: 80}
+	}
+	empty, staged := frame(""), frame("fix tests")
+	f := &fakeTmux{captureFrames: []tmux.PaneCapture{
+		empty, staged, staged, staged, staged, staged, staged,
+		// A new prefix appears after the second Enter. It must stay in the pane.
+		frame("f"), empty, staged, empty,
+	}}
+	err := NewEngine("c2").Send(t.Context(), f, "test", "%1", "fix tests", SendOpts{Submit: true, Unattended: true})
+	var unverified SubmitUnverified
+	if !errors.As(err, &unverified) || len(f.keysSent) != 0 || countCalls(f.callStream(), "paste-buffer") != 1 || countCalls(f.callStream(), "send-keys") != 2 {
+		t.Fatalf("after a new single-letter draft the engine issued %d Ctrl-U batches, %d pastes and %d Enters, err=%v", len(f.keysSent), countCalls(f.callStream(), "paste-buffer"), countCalls(f.callStream(), "send-keys"), err)
+	}
+}
+
+func TestSendTypedShellContinuationIsDraft(t *testing.T) {
+	fastProbe(t)
+	typed := readinessFrames("$ printf draft > receipt &&\n> true")[0]
+	empty := readinessFrames("$ printf draft > receipt &&\n> ")[0]
+	for _, tc := range []struct {
+		name       string
+		baseline   tmux.PaneCapture
+		unattended bool
+		want       error
+	}{
+		{"interactive typed", typed, false, DraftPresent{}},
+		{"unattended typed", typed, true, DraftPresent{}},
+		{"unattended empty", empty, true, ComposerUnrecognized{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ft := &fakeTmux{captureFrames: []tmux.PaneCapture{tc.baseline}, captureFallback: &tc.baseline}
+			err := NewEngine("continuation").Send(t.Context(), ft, "default", "%5", "hello", SendOpts{Submit: true, Unattended: tc.unattended})
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("Send = %v, want %v", err, tc.want)
+			}
+			for _, call := range []string{"set-buffer", "paste-buffer"} {
+				if got := countCalls(ft.callStream(), call); got != 0 {
+					t.Errorf("%s calls = %d, want none", call, got)
+				}
+			}
+			if ft.enterCalled {
+				t.Fatal("Enter sent over a shell continuation")
+			}
+		})
+	}
+}
+
+func TestSendRefusesCodexDraftEndingInNewline(t *testing.T) {
+	fastProbe(t)
+	frame := tmux.PaneCapture{
+		Text:      "\x1b[48;2;30;30;30m\n\x1b[1m›\x1b[0m\x1b[48;2;30;30;30m draft\n\n\n\x1b[49m  gpt-6.2 default · ~/code/repo\n",
+		CursorRow: 2, CursorColumn: 2, Width: 80,
+	}
+	for _, submit := range []bool{false, true} {
+		ft := &fakeTmux{captureFrames: []tmux.PaneCapture{frame}, captureFallback: &frame}
+		err := NewEngine("codex-newline").Send(t.Context(), ft, "default", "%5", "addition", SendOpts{Submit: submit})
+		if !errors.Is(err, DraftPresent{}) || countCalls(ft.callStream(), "paste-buffer") != 0 || ft.enterCalled {
+			t.Fatalf("submit=%v: Send = %v calls=%v, want draft_present with nothing pasted", submit, err, ft.callStream())
+		}
 	}
 }

@@ -95,7 +95,7 @@ var tabNewCmd = &cobra.Command{
 		"most-attached). --ready\n" +
 		"(requires --json and a `--` command) also waits for the new pane's boot\n" +
 		"readiness — the rk mux await --ready classification — and adds the verdict\n" +
-		"as the JSON \"ready\" key: ready|parked|narrow|running (exit 0; the parked\n" +
+		"as the JSON \"ready\" key: ready|settled|parked|narrow|running (exit 0; the parked\n" +
 		"screen snippet or the narrow remedy rides stderr) or gone (exit 1, after\n" +
 		"the JSON prints). --timeout SECS bounds the wait (default 300,\n" +
 		"0 = indefinite).",

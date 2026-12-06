@@ -7,6 +7,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
+
+	"rk/internal/tmux"
 )
 
 // noSleep makes the readiness poll loop run without real waiting.
@@ -33,17 +36,31 @@ func stateScript(pairs ...[2]any) func(context.Context, string, string) (string,
 
 func sp(state string, err error) [2]any { return [2]any{state, err} }
 
+// readinessFrames gives the synthetic single-row prompt captures a cursor
+// position. The readiness probe requires both the sentinel and its endpoint.
+func readinessFrames(texts ...string) []tmux.PaneCapture {
+	frames := make([]tmux.PaneCapture, 0, len(texts))
+	for _, text := range texts {
+		lines := strings.Split(text, "\n")
+		row := len(lines) - 1
+		frames = append(frames, tmux.PaneCapture{
+			Text: text, CursorRow: row, CursorColumn: utf8.RuneCountInString(lines[row]), Width: 80,
+		})
+	}
+	return frames
+}
+
 func TestAwaitReadyEchoClassifies(t *testing.T) {
 	fastProbe(t)
 	// The state reader errors on every poll (hook-less agent); the capture
 	// settles on the third poll, triggering the sentinel probe: paste → novel
-	// echo → C-u clear verified against the settled baseline → ReadyByEcho.
-	ft := &fakeTmux{captureResults: []string{
-		"booting…", "prompt>", "prompt>", // settle on the third poll
-		"prompt>",                 // guard recheck: frame unchanged, probe proceeds
-		"prompt> #rk-ready-probe", // probe: sentinel newly echoed
-		"prompt>",                 // clear verify: baseline restored
-	}}
+	// echo → one cleanup key → ReadyByEcho.
+	ft := &fakeTmux{captureFrames: readinessFrames(
+		"booting…", "❯", "❯", // settle on the third poll
+		"❯",                 // guard recheck: frame unchanged, probe proceeds
+		"❯ #rk-ready-probe", // probe: sentinel newly echoed
+		"❯",                 // clear verify: baseline restored
+	)}
 	r, err := AwaitReady(context.Background(), ft, "srv", "%1", ReadyOpts{
 		State:      stateScript(sp("", errors.New("no hooks"))),
 		BufferName: "rk-ready-test",
@@ -58,8 +75,8 @@ func TestAwaitReadyEchoClassifies(t *testing.T) {
 	if ft.bufferName != "rk-ready-test" || ft.bufferText != "#rk-ready-probe" {
 		t.Errorf("probe buffer = (%q, %q), want (rk-ready-test, #rk-ready-probe)", ft.bufferName, ft.bufferText)
 	}
-	if got := countCalls(ft.callStream(), "send-keys C-u"); got != 1 {
-		t.Errorf("C-u clears = %d, want 1 (the probe cleans up after itself)", got)
+	if countCalls(ft.callStream(), "send-keys C-u") != 1 {
+		t.Errorf("cleanup keys = %v, want one C-u", ft.keysSent)
 	}
 	if ft.enterCalled {
 		t.Error("the probe must never submit (no Enter on any path)")
@@ -71,42 +88,16 @@ func TestAwaitReadyStaleSentinelNeedsNovelty(t *testing.T) {
 	// The settled screen ALREADY shows the sentinel text (stale occurrence from
 	// an earlier probe): only a count INCREASE satisfies the echo check. Here
 	// the paste adds a fresh occurrence on top of the stale one.
-	settled := "last probe: #rk-ready-probe\nprompt>"
-	ft := &fakeTmux{captureResults: []string{
+	settled := "last probe: #rk-ready-probe\n❯"
+	ft := &fakeTmux{captureFrames: readinessFrames(
 		settled, settled, // settle with the stale sentinel in-frame
-		settled,                      // guard recheck
-		settled + " #rk-ready-probe", // echo: count 2 > baseline 1
-		settled,                      // clear verify
-	}}
+		settled,                    // guard recheck
+		settled+" #rk-ready-probe", // echo: count 2 > baseline 1
+		settled,                    // clear verify
+	)}
 	r, err := AwaitReady(context.Background(), ft, "srv", "%1", ReadyOpts{Sleep: noSleep})
 	if err != nil || r != ReadyByEcho {
 		t.Errorf("AwaitReady() = (%v, %v), want (ReadyByEcho, nil)", r, err)
-	}
-}
-
-func TestAwaitReadyParkedCarriesSnippet(t *testing.T) {
-	fastProbe(t)
-	// A settled trust dialog never echoes the sentinel; the probe exhausts, the
-	// C-u cleanup leaves the frame unchanged, and the wait returns the parked
-	// error IMMEDIATELY (not at deadline) carrying the screen snippet.
-	wall := "╭ Do you trust the files in this folder? ╮"
-	ft := &fakeTmux{
-		captureResults: []string{wall, wall},
-		captureResult:  wall, // probe + cleanup captures: never echoes
-	}
-	_, err := AwaitReady(context.Background(), ft, "srv", "%1", ReadyOpts{Sleep: noSleep})
-	if !errors.Is(err, ErrParked) {
-		t.Fatalf("AwaitReady() error = %v, want ErrParked", err)
-	}
-	var parked *ParkedError
-	if !errors.As(err, &parked) || !strings.Contains(parked.Snippet, "trust") {
-		t.Errorf("parked snippet = %q, want the settled screen's fragment", parked)
-	}
-	if got := countCalls(ft.callStream(), "capture-pane"); got != 3+ProbeAttempts+1 {
-		t.Errorf("captures = %d, want %d (settle + guard recheck + probe + cleanup — an immediate verdict)", got, 3+ProbeAttempts+1)
-	}
-	if ft.enterCalled {
-		t.Error("the probe must never submit (no Enter on any path)")
 	}
 }
 
@@ -118,7 +109,7 @@ func deepFrame(scroll int) string {
 	for i := 0; i < scroll; i++ {
 		fmt.Fprintf(&b, "scrollback line %d\n", i)
 	}
-	return b.String() + "prompt>"
+	return b.String() + "❯"
 }
 
 func TestAwaitReadyDeepScrollbackEchoClassifies(t *testing.T) {
@@ -127,61 +118,29 @@ func TestAwaitReadyDeepScrollbackEchoClassifies(t *testing.T) {
 	// probe, and clear MUST compare captures at one depth, or the baseline
 	// equality never holds and a live input box dies as an operational error.
 	settled := deepFrame(ProbeCaptureLines + 5)
-	ft := &fakeTmux{captureResults: []string{
+	ft := &fakeTmux{captureFrames: readinessFrames(
 		settled, settled, // settle
-		settled,                      // guard recheck
-		settled + " #rk-ready-probe", // probe echo
-		settled,                      // clear verify
-	}}
+		settled,                    // guard recheck
+		settled+" #rk-ready-probe", // probe echo
+		settled,                    // clear verify
+	)}
 	r, err := AwaitReady(context.Background(), ft, "srv", "%1", ReadyOpts{Sleep: noSleep})
 	if err != nil || r != ReadyByEcho {
 		t.Errorf("AwaitReady() = (%v, %v), want (ReadyByEcho, nil)", r, err)
 	}
 }
 
-func TestAwaitReadyDeepScrollbackParked(t *testing.T) {
+func TestAwaitReadyProbeCaptureFailureLeavesInputAlone(t *testing.T) {
 	fastProbe(t)
-	// Same depth invariant on the no-echo path: the post-C-u capture must
-	// compare against the settled frame at the SAME depth, or parked is
-	// misread as churn and the wait spins to deadline instead of returning.
-	settled := deepFrame(ProbeCaptureLines + 5)
-	ft := &fakeTmux{
-		captureResults: []string{settled, settled},
-		captureResult:  settled, // probe + cleanup captures: never echoes
+	captureErr := errors.New("temporary capture failure")
+	f := &fakeTmux{
+		captureErrs:    []error{nil, nil, nil, captureErr},
+		captureResults: []string{"❯ ", "❯ ", "❯ ", "❯ " + readySentinel, "❯ "},
 	}
-	_, err := AwaitReady(context.Background(), ft, "srv", "%1", ReadyOpts{Sleep: noSleep})
-	if !errors.Is(err, ErrParked) {
-		t.Fatalf("AwaitReady() error = %v, want ErrParked", err)
-	}
-	var parked *ParkedError
-	if !errors.As(err, &parked) || !strings.Contains(parked.Snippet, "prompt>") {
-		t.Errorf("parked snippet = %q, want the settled screen's trailing fragment", parked)
-	}
-}
-
-func TestAwaitReadyProbeCaptureFailureCleansUp(t *testing.T) {
-	fastProbe(t)
-	// The paste lands but every probe capture then fails: the sentinel may be
-	// staged, so the probe attempts the C-u cleanup before reporting not-yet —
-	// a leftover sentinel would pollute the next probe's baseline.
-	ft := &fakeTmux{
-		captureErrs:    []error{nil, nil, nil}, // settle + guard recheck run clean
-		captureResults: []string{"prompt>", "prompt>", "prompt>"},
-		captureErr:     errors.New("tmux wedged"),
-	}
-	_, err := AwaitReady(context.Background(), ft, "srv", "%1", ReadyOpts{
-		Deadline: 30 * time.Millisecond,
-		Sleep:    noSleep,
-	})
-	if !errors.Is(err, ErrNotReady) {
-		t.Fatalf("AwaitReady() error = %v, want ErrNotReady", err)
-	}
-	calls := ft.callStream()
-	if got := countCalls(calls, "paste-buffer"); got != 1 {
-		t.Errorf("paste-buffer calls = %d, want 1 (one probe, then capture errors keep polling)", got)
-	}
-	if got := countCalls(calls, "send-keys C-u"); got != 1 {
-		t.Errorf("C-u calls = %d, want 1 (best-effort cleanup of the possibly-staged sentinel)", got)
+	_, err := AwaitReady(t.Context(), f, "srv", "%1", ReadyOpts{Sleep: noSleep, WaitThroughWalls: true})
+	if !errors.Is(err, ErrReadyProbeUnverified) || !errors.Is(err, captureErr) ||
+		countCalls(f.callStream(), "paste-buffer") != 1 || countCalls(f.callStream(), "capture-pane") != 4 || len(f.keysSent) != 0 {
+		t.Fatalf("err=%v calls=%v, want one paste and no cleanup or re-probe after the failed capture", err, f.callStream())
 	}
 }
 
@@ -189,7 +148,7 @@ func TestAwaitReadyStateShortCircuitsProbe(t *testing.T) {
 	fastProbe(t)
 	// State is checked first every poll: a pane whose hooks stamped state is
 	// ready without the sentinel ever being typed.
-	ft := &fakeTmux{captureResult: "prompt>"}
+	ft := &fakeTmux{captureResult: "❯"}
 	r, err := AwaitReady(context.Background(), ft, "srv", "%1", ReadyOpts{
 		State: stateScript(sp("idle:1751790000:4242", nil)),
 		Sleep: noSleep,
@@ -223,12 +182,12 @@ func TestAwaitReadyBlankCapturesNeverProbe(t *testing.T) {
 	fastProbe(t)
 	// A blank pane is not "settled" even when byte-identical; readiness waits
 	// for real content to appear and THEN repeat before spending a probe.
-	ft := &fakeTmux{captureResults: []string{
-		"", "", "  \n", "prompt>", "prompt>", // blank repeats never settle
-		"prompt>",                 // guard recheck
-		"prompt> #rk-ready-probe", // probe echo
-		"prompt>",                 // clear verify
-	}}
+	ft := &fakeTmux{captureFrames: readinessFrames(
+		"", "", "  \n", "❯", "❯", // blank repeats never settle
+		"❯",                 // guard recheck
+		"❯ #rk-ready-probe", // probe echo
+		"❯",                 // clear verify
+	)}
 	r, err := AwaitReady(context.Background(), ft, "srv", "%1", ReadyOpts{Sleep: noSleep})
 	if err != nil {
 		t.Fatalf("AwaitReady() = %v", err)
@@ -244,32 +203,22 @@ func TestAwaitReadyBlankCapturesNeverProbe(t *testing.T) {
 	}
 }
 
-func TestAwaitReadyChurnUnderProbeRePolls(t *testing.T) {
+func TestAwaitReadyLostComposerEndsProbe(t *testing.T) {
 	fastProbe(t)
-	// The pane settles, but the frame changes under the probe without echoing
-	// (boot resumed): no verdict — the wait re-enters polling, and deadline
-	// expiry still yields ErrNotReady. Only ONE probe runs (the churned pane
-	// never settles again; captures error out after the script).
-	ft := &fakeTmux{
-		captureErrs: make([]error, 3+ProbeAttempts+1), // nils: the script window below runs clean (settle + guard recheck + probe + post-C-u)
-		captureResults: []string{
-			"boot", "boot", // settle
-			"boot", // guard recheck
-			"boot tick", "boot tock", "boot tick", "boot tock",
-			"boot tick", "boot tock", "boot tick", "boot tock", // 8 probe captures, no echo
-			"boot resumed", // post-C-u capture: frame changed → not yet
-		},
-		captureErr: errors.New("tmux wedged"),
+	f := &fakeTmux{captureResults: []string{"❯ ", "❯ ", "❯ ", "still booting", "❯ "}}
+	_, err := AwaitReady(t.Context(), f, "srv", "%1", ReadyOpts{Sleep: noSleep})
+	if !errors.Is(err, ErrReadyProbeUnverified) || countCalls(f.callStream(), "paste-buffer") != 1 || len(f.keysSent) != 0 {
+		t.Fatalf("err=%v calls=%v, want one paste and no erasing keys after losing the composer", err, f.callStream())
 	}
-	_, err := AwaitReady(context.Background(), ft, "srv", "%1", ReadyOpts{
-		Deadline: 30 * time.Millisecond,
-		Sleep:    noSleep,
-	})
-	if !errors.Is(err, ErrNotReady) {
-		t.Fatalf("AwaitReady() error = %v, want ErrNotReady", err)
-	}
-	if got := countCalls(ft.callStream(), "paste-buffer"); got != 1 {
-		t.Errorf("paste-buffer calls = %d, want 1 (churn re-polls instead of re-probing)", got)
+}
+
+func TestAwaitReadyNoEchoLeavesInputAlone(t *testing.T) {
+	fastProbe(t)
+	f := &fakeTmux{captureResult: "❯ "}
+	_, err := AwaitReady(t.Context(), f, "srv", "%1", ReadyOpts{Sleep: noSleep})
+	if !errors.Is(err, ErrReadyProbeUnverified) || countCalls(f.callStream(), "paste-buffer") != 1 ||
+		len(f.keysSent) != 0 {
+		t.Fatalf("err=%v calls=%v, want one paste and no erasing keys without an echo", err, f.callStream())
 	}
 }
 
@@ -302,8 +251,8 @@ func TestAwaitReadyCaptureErrorsTolerated(t *testing.T) {
 	// A transient capture failure is a "not yet", not a verdict: the loop
 	// recovers, settles, and probes once captures succeed.
 	ft := &fakeTmux{
-		captureErrs:    []error{fmt.Errorf("tmux wedged")},
-		captureResults: []string{"prompt>", "prompt>", "prompt>", "prompt> #rk-ready-probe", "prompt>"},
+		captureErrs:   []error{fmt.Errorf("tmux wedged")},
+		captureFrames: readinessFrames("❯", "❯", "❯", "❯ #rk-ready-probe", "❯"),
 	}
 	r, err := AwaitReady(context.Background(), ft, "srv", "%1", ReadyOpts{Sleep: noSleep})
 	if err != nil || r != ReadyByEcho {
@@ -334,7 +283,8 @@ func TestAwaitReadyGoneMidProbe(t *testing.T) {
 	// error surfaces ErrGone rather than a false parked/not-yet.
 	isGone := func(err error) bool { return strings.Contains(err.Error(), "can't find pane") }
 	ft := &fakeTmux{
-		captureResults: []string{"prompt>", "prompt>"},
+		captureResults: []string{"❯", "❯", "❯"},
+		captureErrs:    []error{nil, nil, nil},
 		captureErr:     errors.New("can't find pane: %1"),
 	}
 	_, err := AwaitReady(context.Background(), ft, "srv", "%1", ReadyOpts{
@@ -351,22 +301,25 @@ func TestAwaitReadyGoneMidProbe(t *testing.T) {
 
 func TestAwaitReadyUnverifiedClearFailsClosed(t *testing.T) {
 	fastProbe(t)
-	// The sentinel echoes, but C-u cannot restore the settled baseline within
-	// the bounded attempts (the composer stays polluted): fail closed with an
-	// operational error — never report ready over a staged sentinel.
-	ft := &fakeTmux{
-		captureResults: []string{"up", "up", "up", "up #rk-ready-probe"},
-		captureResult:  "up #rk-ready-probe", // clear captures: sentinel stuck
-	}
-	_, err := AwaitReady(context.Background(), ft, "srv", "%1", ReadyOpts{Sleep: noSleep})
-	if err == nil {
-		t.Fatal("AwaitReady() = nil, want the fail-closed clear error")
-	}
-	if !errors.Is(err, errComposerNotCleared) {
-		t.Errorf("error = %v, want the composer-not-cleared sentinel", err)
-	}
-	if got := countCalls(ft.callStream(), "send-keys C-u"); got != ClearAttempts {
-		t.Errorf("C-u attempts = %d, want %d (bounded)", got, ClearAttempts)
+	for _, tc := range []struct {
+		name, frame string
+		captureErr  error
+	}{
+		{"stale redraw", "❯ " + readySentinel, nil},
+		{"foreign draft", "❯ a new draft", nil},
+		{"capture failure", "", errors.New("read failed")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakeTmux{
+				captureFrames: readinessFrames("❯ ", "❯ ", "❯ ", "❯ "+readySentinel, tc.frame, "❯ "),
+				captureErrs:   []error{nil, nil, nil, nil, tc.captureErr},
+			}
+			_, err := AwaitReady(t.Context(), f, "srv", "%1", ReadyOpts{Sleep: noSleep})
+			if !errors.Is(err, ErrReadyProbeUnverified) || countCalls(f.callStream(), "send-keys C-u") != 1 ||
+				countCalls(f.callStream(), "paste-buffer") != 1 {
+				t.Fatalf("err=%v calls=%v, want one cleanup key and uncertainty", err, f.callStream())
+			}
+		})
 	}
 }
 
@@ -378,15 +331,15 @@ func TestAwaitReadyPaneModeGuardBeforePaste(t *testing.T) {
 	// cannot report whether it cancelled a mode, so a post-guard repaint means
 	// the settled baseline is stale: no paste that pass, re-enter polling, and
 	// the re-settled real screen classifies normally.
-	ft := &fakeTmux{captureResults: []string{
-		"scrolled view", "scrolled view", // settle on the copy-mode frame
-		"shell>",                 // guard recheck: repaint (a mode was cancelled) → no paste
-		"shell>",                 // next poll
-		"shell>",                 // settle on the real screen
-		"shell>",                 // guard recheck: unchanged, probe proceeds
-		"shell> #rk-ready-probe", // probe echo
-		"shell>",                 // clear verify
-	}}
+	ft := &fakeTmux{captureFrames: readinessFrames(
+		"old transcript\n❯", "old transcript\n❯", // settle on the copy-mode frame
+		"❯",                 // guard recheck: repaint (a mode was cancelled) → no paste
+		"❯",                 // next poll
+		"❯",                 // settle on the real screen
+		"❯",                 // guard recheck: unchanged, probe proceeds
+		"❯ #rk-ready-probe", // probe echo
+		"❯",                 // clear verify
+	)}
 	r, err := AwaitReady(context.Background(), ft, "srv", "%1", ReadyOpts{Sleep: noSleep})
 	if err != nil || r != ReadyByEcho {
 		t.Fatalf("AwaitReady() = (%v, %v), want (ReadyByEcho, nil)", r, err)
@@ -462,7 +415,7 @@ func TestAwaitReadyNarrowSkipsProbe(t *testing.T) {
 	// like parked — not a spin to the deadline) without any probe-side pane
 	// calls: the sentinel cannot be trusted where a bordered composer reflows.
 	ft := &fakeTmux{
-		captureResults: []string{"prompt>", "prompt>"},
+		captureResults: []string{"❯", "❯"},
 		sizeW:          54,
 		sizeH:          14,
 	}
@@ -492,7 +445,7 @@ func TestAwaitReadyStateBeatsNarrow(t *testing.T) {
 	// State is checked first every poll: hooks firing prove the TUI is up
 	// regardless of geometry, so a state-present pane is ready at any size and
 	// the geometry read never runs.
-	ft := &fakeTmux{captureResult: "prompt>", sizeW: 54, sizeH: 14}
+	ft := &fakeTmux{captureResult: "❯", sizeW: 54, sizeH: 14}
 	r, err := AwaitReady(context.Background(), ft, "srv", "%1", ReadyOpts{
 		State: stateScript(sp("idle:1751790000:4242", nil)),
 		Sleep: noSleep,
@@ -510,15 +463,15 @@ func TestAwaitReadySizeErrorRePolls(t *testing.T) {
 	// A geometry read failure at a settle is "not yet": no probe that settle
 	// (its trustworthiness is unknown), and the next settle re-reads and probes
 	// normally once the size reads at/above the floor.
-	settled := "prompt>"
+	settled := "❯"
 	ft := &fakeTmux{
-		captureResults: []string{
+		captureFrames: readinessFrames(
 			settled, settled, // settle — size read fails, no probe
-			settled,                      // next poll: settled again, size reads fine
-			settled,                      // guard recheck
-			settled + " #rk-ready-probe", // probe echo
-			settled,                      // clear verify
-		},
+			settled,                    // next poll: settled again, size reads fine
+			settled,                    // guard recheck
+			settled+" #rk-ready-probe", // probe echo
+			settled,                    // clear verify
+		),
 		sizeErrs: []error{errors.New("display-message wedged")},
 	}
 	r, err := AwaitReady(context.Background(), ft, "srv", "%1", ReadyOpts{Sleep: noSleep})
@@ -539,7 +492,7 @@ func TestAwaitReadySizeErrorGone(t *testing.T) {
 	// promptly with ErrGone, like a gone capture.
 	isGone := func(err error) bool { return strings.Contains(err.Error(), "can't find pane") }
 	ft := &fakeTmux{
-		captureResults: []string{"prompt>", "prompt>"},
+		captureResults: []string{"❯", "❯"},
 		sizeErr:        errors.New("can't find pane: %1"),
 	}
 	_, err := AwaitReady(context.Background(), ft, "srv", "%1", ReadyOpts{
@@ -557,7 +510,7 @@ func TestDeliverWhenReadyNarrowSkipsSend(t *testing.T) {
 	// attempted into a pane whose composer may not exist — fail closed with no
 	// special-casing.
 	ft := &fakeTmux{
-		captureResults: []string{"prompt>", "prompt>"},
+		captureResults: []string{"❯", "❯"},
 		sizeW:          54,
 		sizeH:          14,
 	}
@@ -585,15 +538,15 @@ func TestDeliverWhenReadyComposite(t *testing.T) {
 	// newly present), and a cleared post-Enter composer. The script is consumed
 	// in order across BOTH phases.
 	const kickoff = "do the thing"
-	ft := &fakeTmux{captureResults: []string{
-		"boot", "boot", // readiness settle
-		"boot",                             // guard recheck
-		"boot #rk-ready-probe",             // readiness probe: sentinel echoed
-		"boot",                             // sentinel clear verify
-		"boot",                             // engine baseline (needle count 0)
-		"boot\n> do the thing",             // echo probe: needle newly present
-		"boot\ndo the thing\nworking…\n> ", // post-Enter: composer cleared
-	}}
+	ft := &fakeTmux{captureFrames: readinessFrames(
+		"❯", "❯", // readiness settle
+		"❯",                                // guard recheck
+		"❯ #rk-ready-probe",                // readiness probe: sentinel echoed
+		"❯",                                // sentinel clear verify
+		"❯",                                // engine baseline (needle count 0)
+		"boot\n❯ do the thing",             // echo probe: needle newly present
+		"boot\ndo the thing\nworking…\n❯ ", // post-Enter: composer cleared
+	)}
 	engine := NewEngine("rk-test")
 	r, err := DeliverWhenReady(context.Background(), ft, "srv", "%7", kickoff, SendOpts{Submit: true}, engine, ReadyOpts{Sleep: noSleep})
 	if err != nil {
@@ -614,7 +567,7 @@ func TestDeliverWhenReadyParkedSkipsSend(t *testing.T) {
 	fastProbe(t)
 	// A parked classification is an AwaitReady error, so delivery is never
 	// attempted into the wall — fail closed with no special-casing.
-	wall := "╭ trust this folder? ╮"
+	wall := loginWallScreen
 	ft := &fakeTmux{
 		captureResults: []string{wall, wall},
 		captureResult:  wall,
@@ -624,11 +577,11 @@ func TestDeliverWhenReadyParkedSkipsSend(t *testing.T) {
 	if !errors.Is(err, ErrParked) {
 		t.Fatalf("DeliverWhenReady() error = %v, want ErrParked", err)
 	}
-	if got := countCalls(ft.callStream(), "set-buffer"); got != 1 {
-		t.Errorf("set-buffer calls = %d, want 1 (the sentinel probe only — no delivery attempted)", got)
+	if got := countCalls(ft.callStream(), "set-buffer"); got != 0 {
+		t.Errorf("set-buffer calls = %d, want 0", got)
 	}
-	if ft.bufferText != "#rk-ready-probe" {
-		t.Errorf("buffer text = %q, want only the sentinel — the prompt is never staged into a wall", ft.bufferText)
+	if ft.bufferText != "" {
+		t.Errorf("buffer text = %q, want an untouched buffer", ft.bufferText)
 	}
 	if ft.enterCalled {
 		t.Error("no Enter on a parked pane")
@@ -670,93 +623,23 @@ func TestDeliverWhenReadySendFailureReturnsReadiness(t *testing.T) {
 	}
 }
 
-func TestAwaitReadyWaitThroughWallsEchoAfterWallClears(t *testing.T) {
-	fastProbe(t)
-	// The pane settles on a trust dialog and parks; WaitThroughWalls keeps
-	// polling instead of returning. The static wall is never re-probed — the
-	// probe re-arms only when the frame changes (wall dismissed) and
-	// re-settles on a prompt that echoes the sentinel.
-	wall := "╭ Do you trust the files in this folder? ╮"
-	frames := []string{wall, wall} // settle on the wall
-	for range ProbeAttempts + 2 {  // guard recheck + probe captures + post-C-u: never echoes → parked
-		frames = append(frames, wall)
-	}
-	frames = append(frames,
-		wall,                      // static wall poll: no re-probe
-		"prompt>",                 // frame changed — not yet re-settled
-		"prompt>",                 // re-settled → probe re-arms
-		"prompt>",                 // guard recheck
-		"prompt> #rk-ready-probe", // probe echo
-		"prompt>",                 // clear verify
-	)
-	ft := &fakeTmux{captureResults: frames}
-	r, err := AwaitReady(context.Background(), ft, "srv", "%1", ReadyOpts{
-		Sleep:            noSleep,
-		WaitThroughWalls: true,
-	})
-	if err != nil || r != ReadyByEcho {
-		t.Fatalf("AwaitReady() = (%v, %v), want (ReadyByEcho, nil)", r, err)
-	}
-	calls := ft.callStream()
-	if got := countCalls(calls, "paste-buffer"); got != 2 {
-		t.Errorf("paste-buffer calls = %d, want 2 (the parked probe + one re-probe after the frame changed)", got)
-	}
-	if got := countCalls(calls, "send-keys C-u"); got != 2 {
-		t.Errorf("C-u clears = %d, want 2 (every probe cleans up after itself — the wall saw nothing)", got)
-	}
-	if ft.enterCalled {
-		t.Error("the probe must never submit (no Enter on any path)")
+func TestAwaitReadyWaitThroughWallsDeadlineReturnsUnrecognized(t *testing.T) {
+	f := &fakeTmux{captureResult: "╭ Do you trust the files in this folder? ╮"}
+	_, err := awaitReady(t.Context(), f, "srv", "%1", ReadyOpts{
+		Deadline: 20 * time.Millisecond, Sleep: noSleep, WaitThroughWalls: true,
+	}, SendOpts{Unattended: true})
+	var unknown ComposerUnrecognized
+	if !errors.As(err, &unknown) || countCalls(f.callStream(), "set-buffer") != 0 {
+		t.Fatalf("err=%v calls=%v, want a hold without probing at expiry", err, f.callStream())
 	}
 }
 
-func TestAwaitReadyWaitThroughWallsDeadlineReturnsLastParked(t *testing.T) {
-	fastProbe(t)
-	// The wall never clears: the wait spins on the static frame until the
-	// deadline, and the expiry error is the LAST classification — the parked
-	// error carrying the wall's snippet, not a bare ErrNotReady.
-	wall := "╭ Do you trust the files in this folder? ╮"
-	ft := &fakeTmux{
-		captureResults: []string{wall, wall},
-		captureResult:  wall, // probe + cleanup + all later polls: static wall
-	}
-	_, err := AwaitReady(context.Background(), ft, "srv", "%1", ReadyOpts{
-		Deadline:         30 * time.Millisecond,
-		Sleep:            noSleep,
-		WaitThroughWalls: true,
-	})
-	var parked *ParkedError
-	if !errors.As(err, &parked) {
-		t.Fatalf("AwaitReady() error = %v, want a *ParkedError at expiry", err)
-	}
-	if !strings.Contains(parked.Snippet, "trust") {
-		t.Errorf("parked snippet = %q, want the wall's fragment", parked.Snippet)
-	}
-	if errors.Is(err, ErrNotReady) {
-		t.Error("a still-walled pane must not report ErrNotReady at expiry")
-	}
-	if got := countCalls(ft.callStream(), "paste-buffer"); got != 1 {
-		t.Errorf("paste-buffer calls = %d, want 1 (a static wall is never re-probed)", got)
-	}
-}
-
-func TestAwaitReadyWaitThroughWallsDefaultFailFast(t *testing.T) {
-	fastProbe(t)
-	// The zero-value field keeps the fail-fast contract: the first parked
-	// probe returns immediately even with a deadline it could never reach.
-	wall := "╭ Do you trust the files in this folder? ╮"
-	ft := &fakeTmux{
-		captureResults: []string{wall, wall},
-		captureResult:  wall,
-	}
-	_, err := AwaitReady(context.Background(), ft, "srv", "%1", ReadyOpts{
-		Deadline: time.Hour,
-		Sleep:    noSleep,
-	})
-	if !errors.Is(err, ErrParked) {
-		t.Fatalf("AwaitReady() error = %v, want ErrParked on the first parked probe", err)
-	}
-	if got := countCalls(ft.callStream(), "paste-buffer"); got != 1 {
-		t.Errorf("paste-buffer calls = %d, want 1 (fail-fast classification)", got)
+func TestDeliverWhenReadyUnknownComposerHoldsWithoutProbe(t *testing.T) {
+	f := &fakeTmux{captureResult: "╭ Do you trust the files in this folder? ╮"}
+	_, err := DeliverWhenReady(t.Context(), f, "srv", "%1", "hello", SendOpts{Unattended: true}, NewEngine("test"), ReadyOpts{Sleep: noSleep})
+	var unknown ComposerUnrecognized
+	if !errors.As(err, &unknown) || countCalls(f.callStream(), "set-buffer") != 0 || len(f.keysSent) != 0 {
+		t.Fatalf("err=%v calls=%v, want an unattended hold without typing", err, f.callStream())
 	}
 }
 
@@ -765,27 +648,27 @@ func TestAwaitReadyWaitThroughWallsGoneMidWall(t *testing.T) {
 	// Parked on a wall, then the pane dies: a capture error matching IsGone
 	// ends the wait promptly with ErrGone — WaitThroughWalls never waits out
 	// the deadline for a dead pane.
-	nils := make([]error, 2+ProbeAttempts+2) // settle + guard recheck + probe + post-C-u
+	nils := make([]error, 2) // two stable captures
 	isGone := func(err error) bool { return strings.Contains(err.Error(), "can't find pane") }
 	wall := "╭ Do you trust the files in this folder? ╮"
 	ft := &fakeTmux{
 		captureErrs:   append(nils, errors.New("can't find pane: %1")),
 		captureResult: wall,
 	}
-	_, err := AwaitReady(context.Background(), ft, "srv", "%1", ReadyOpts{
+	_, err := awaitReady(context.Background(), ft, "srv", "%1", ReadyOpts{
 		Deadline:         time.Hour,
 		IsGone:           isGone,
 		Sleep:            noSleep,
 		WaitThroughWalls: true,
-	})
+	}, SendOpts{Unattended: true})
 	if !errors.Is(err, ErrGone) {
 		t.Fatalf("AwaitReady() error = %v, want ErrGone", err)
 	}
 	if errors.Is(err, ErrParked) {
 		t.Error("pane death behind the wall must not classify as parked")
 	}
-	if got := countCalls(ft.callStream(), "capture-pane"); got != 2+ProbeAttempts+2+1 {
-		t.Errorf("captures = %d, want %d (ErrGone on the first dead-pane poll, not at the deadline)", got, 2+ProbeAttempts+2+1)
+	if got := countCalls(ft.callStream(), "capture-pane"); got != 3 {
+		t.Errorf("captures = %d, want %d (ErrGone on the first dead-pane poll, not at the deadline)", got, 3)
 	}
 }
 
@@ -900,5 +783,144 @@ func TestAwaitReadyGoneBeatsState(t *testing.T) {
 	})
 	if !errors.Is(err, ErrGone) {
 		t.Fatalf("AwaitReady() error = %v, want ErrGone", err)
+	}
+}
+
+func TestReworkReadyPreservesHooklessDraft(t *testing.T) {
+	fastProbe(t)
+	draft := "❯ my pending question"
+	ft := &fakeTmux{
+		captureResults: []string{draft, draft, draft, draft + readySentinel, "❯ ", "❯ hello", "❯ "},
+		captureResult:  "❯ ",
+	}
+	_, err := DeliverWhenReady(t.Context(), ft, "srv", "%7", "hello",
+		SendOpts{Submit: true, Unattended: true}, NewEngine("rk-test"), ReadyOpts{Sleep: noSleep})
+	var held DraftPresent
+	if !errors.As(err, &held) || countCalls(ft.callStream(), "set-buffer") != 0 || len(ft.keysSent) != 0 {
+		t.Fatalf("readiness changed the draft: err=%v calls=%v", err, ft.callStream())
+	}
+}
+
+func TestReworkCycleTwoReadinessSeesNewComposer(t *testing.T) {
+	fastProbe(t)
+	empty := "❯ "
+	f := &fakeTmux{captureResults: []string{empty, empty, empty}, captureResult: "❯ my new draft"}
+	_, err := AwaitReady(t.Context(), f, "test", "%1", ReadyOpts{Sleep: noSleep, Deadline: time.Second})
+	if !errors.Is(err, ErrReadyProbeUnverified) || len(f.keysSent) > 0 {
+		t.Fatalf("readiness sent %v after observing the new draft, error=%v", f.keysSent, err)
+	}
+}
+
+func TestReworkCycleThreeReadinessObservesOpaquePaneWithoutTyping(t *testing.T) {
+	const shell = "$ keep this unsent draft"
+	f := &fakeTmux{captureResult: shell}
+	readiness, err := AwaitReady(t.Context(), f, "test", "%1", ReadyOpts{Sleep: noSleep})
+	if err != nil || readiness != ReadyBySettle || len(f.keysSent) != 0 ||
+		countCalls(f.callStream(), "paste-buffer") != 0 || countCalls(f.callStream(), "set-buffer") != 0 {
+		t.Fatalf("readiness=%v err=%v calls=%v, want an opaque settled pane with no input changes", readiness, err, f.callStream())
+	}
+}
+
+func TestReworkCycleTwoUnattendedKickoffWaitsForTrustWall(t *testing.T) {
+	fastProbe(t)
+	fastSubmit(t)
+	const wall = "╭────────────────────╮\n│ Trust this project?│\n╰────────────────────╯"
+	f := &fakeTmux{captureResult: wall}
+	polls := 0
+	opts := ReadyOpts{
+		WaitThroughWalls: true, Deadline: time.Second,
+		Sleep: func(time.Duration) {
+			polls++
+			if polls == 2 {
+				for _, call := range []string{"clear-pane-mode", "set-buffer", "paste-buffer", "send-keys"} {
+					if countCalls(f.callStream(), call) != 0 {
+						t.Fatalf("kickoff wrote to the pane while the trust wall was visible: %v", f.callStream())
+					}
+				}
+				f.captureFrames = readinessFrames(
+					"❯ ", "❯ ", "❯ ", "❯ "+readySentinel, "❯ ", // hookless readiness
+					"❯ ", "❯ hello", "❯ ", // send
+				)
+			}
+		},
+	}
+	readiness, err := DeliverWhenReady(t.Context(), f, "test", "%1", "hello", SendOpts{Submit: true, Unattended: true}, NewEngine("review"), opts)
+	if err != nil || readiness != ReadyByEcho || !f.enterCalled {
+		t.Fatalf("kickoff ended after %d polls with err=%v and Enter=%v, before user could dismiss trust wall", polls, err, f.enterCalled)
+	}
+}
+
+func TestReadinessClearRequiresCursorAtSentinelEnd(t *testing.T) {
+	fastProbe(t)
+	const divider = "────────────────────────────────────────────────────────────────────────────────"
+	frame := func(input string, row, column int) tmux.PaneCapture {
+		return tmux.PaneCapture{Text: divider + "\n❯ " + input + "\n" + divider + "\n",
+			CursorRow: row, CursorColumn: column, Width: 80}
+	}
+	empty := frame("", 1, 2)
+	end := 2 + len(readySentinel)
+	for _, tc := range []struct {
+		name, echo string
+		row, col   int
+		owned      bool
+	}{
+		{"exact echo", readySentinel, 1, end, true},
+		{"captured trailing space", readySentinel + " ", 1, end + 1, false},
+		{"space right of caret", readySentinel + " ", 1, end, false},
+		{"tmux trimmed space", readySentinel, 1, end + 1, false},
+		{"cursor before end", readySentinel, 1, end - 1, false},
+		{"missing geometry", readySentinel, -1, 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakeTmux{captureFrames: []tmux.PaneCapture{empty, empty, empty, frame(tc.echo, tc.row, tc.col), empty}}
+			ready, err := AwaitReady(t.Context(), f, "test", "%1", ReadyOpts{Sleep: noSleep})
+			if tc.owned {
+				if err != nil || ready != ReadyByEcho || countCalls(f.callStream(), "send-keys C-u") != 1 {
+					t.Fatalf("readiness=%v err=%v calls=%v, want a single owned cleanup", ready, err, f.callStream())
+				}
+				return
+			}
+			if !errors.Is(err, ErrReadyProbeUnverified) || len(f.keysSent) != 0 {
+				t.Fatalf("readiness=%v err=%v keys=%v, want uncertainty without erasing input", ready, err, f.keysSent)
+			}
+		})
+	}
+}
+
+func TestReadinessRequiresEmptyCursorAfterCleanup(t *testing.T) {
+	fastProbe(t)
+	const divider = "────────────────────────────────────────────────────────────────────────────────"
+	frame := func(input string, column int) tmux.PaneCapture {
+		return tmux.PaneCapture{Text: divider + "\n❯ " + input + "\n" + divider + "\n",
+			CursorRow: 1, CursorColumn: column, Width: 80}
+	}
+	end := 2 + len(readySentinel)
+	for _, tc := range []struct {
+		name           string
+		empty, cleared tmux.PaneCapture
+		echo           tmux.PaneCapture
+		ready          bool
+	}{
+		{"restored", frame("", 2), frame("", 2), frame(readySentinel, end), true},
+		{"space typed after cleanup", frame("", 2), frame("", 3), frame(readySentinel, end), false},
+		{"kept blank after cleanup", frame("", 2), frame(" ", 2), frame(readySentinel, end), false},
+		{"padded renderer", frame("    ", 2), frame("    ", 2), frame(readySentinel+"    ", end), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakeTmux{captureFrames: []tmux.PaneCapture{tc.empty, tc.empty, tc.empty, tc.echo, tc.cleared}}
+			ready, err := AwaitReady(t.Context(), f, "test", "%1", ReadyOpts{Sleep: noSleep})
+			if got := countCalls(f.callStream(), "send-keys C-u"); got != 1 {
+				t.Fatalf("cleanup keys = %d, want exactly one", got)
+			}
+			if tc.ready {
+				if err != nil || ready != ReadyByEcho {
+					t.Fatalf("readiness=%v err=%v, want ReadyByEcho", ready, err)
+				}
+				return
+			}
+			if !errors.Is(err, ErrReadyProbeUnverified) {
+				t.Fatalf("readiness=%v err=%v, want uncertainty when the input is not back to empty", ready, err)
+			}
+		})
 	}
 }

@@ -73,12 +73,9 @@ func fastAgentSendProbe(t *testing.T) {
 
 func unverifiedSubmitOps(t *testing.T, baseline, preFrame string) *mockTmuxOps {
 	t.Helper()
-	retries := inject.SubmitRetries
-	inject.SubmitRetries = 0
-	t.Cleanup(func() { inject.SubmitRetries = retries })
 	captures := []string{baseline, preFrame}
 	for range inject.SubmitBackoff {
-		captures = append(captures, preFrame)
+		captures = append(captures, "spinner\n"+preFrame)
 	}
 	return &mockTmuxOps{capturePaneResults: captures}
 }

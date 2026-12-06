@@ -192,7 +192,9 @@ func cronRespawnSession(ctx context.Context, store *snapshot.Store, fire cron.Fi
 	if err != nil {
 		if inject.IsComposerHold(err) {
 			// The resumed session can receive the pending fire on a later tick.
-			return cron.BlockedDelivery(fire, time.Now(), err.Error())
+			outcome := cron.BlockedDelivery(fire, time.Now(), err.Error())
+			outcome.Restored = true
+			return outcome
 		}
 		// DeliverWhenReady's contract: a readiness classification error
 		// (parked/narrow/gone/timeout) returns the zero Readiness; a send
@@ -203,7 +205,7 @@ func cronRespawnSession(ctx context.Context, store *snapshot.Store, fire cron.Fi
 		}
 		return cronSessionRespawnEscalate(ctx, fire, res.WindowID, "readiness: "+err.Error())
 	}
-	return cron.Outcome{Status: "respawned", Detail: "resumed " + rec.AgentRef + " in " + res.WindowID}
+	return cron.Outcome{Status: "respawned", Detail: "resumed " + rec.AgentRef + " in " + res.WindowID, Restored: true}
 }
 
 // cronSessionRespawnEscalate notifies fail-silently (naming the entry and
@@ -219,5 +221,5 @@ func cronSessionRespawnEscalate(ctx context.Context, fire cron.Fire, windowID, d
 	if err := cronSessionRespawnNotifyFn(ctx, "cron: "+name, fmt.Sprintf("session respawn failed on %s: %s", fire.Server, detail), cron.PushURL(fire.Server, windowID)); err != nil {
 		slog.Warn("cron session respawn escalation notify failed", "server", fire.Server, "entry", fire.Entry.ID, "err", err)
 	}
-	return cron.Outcome{Status: "respawn-failed", Detail: detail}
+	return cron.Outcome{Status: "respawn-failed", Detail: detail, Restored: windowID != ""}
 }

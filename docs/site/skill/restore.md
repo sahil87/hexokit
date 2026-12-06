@@ -84,13 +84,13 @@ Get pane ids from `rk mux inventory --json -L <server>`, and skip the `_rk-ctl` 
 ```sh
 rk mux send -L <server> %N --raw "claude --dangerously-skip-permissions --resume <uuid>"
 rk mux send -L <server> %N --key Enter
-rk mux await -L <server> --ready %N               # ready | parked (a wall) | narrow
-rk mux send -L <server> %N --key Down --key Enter # only after reading a parked wall's snippet
+rk mux await -L <server> --ready %N               # ready | settled (inspect) | parked | narrow
+rk mux send -L <server> %N --key Down --key Enter # only after identifying the trust prompt
 ```
 
 - A shell pane has no agent state. Expect the `sending ungated` warning, then `pasted` for the launch command and `sent` for Enter.
 - Resume with the launcher the pane ran. rk's default is `claude --dangerously-skip-permissions`; a worker spawned with other flags (model, permission mode, `-n <name>`) gets them back from whoever spawned it.
-- A trust prompt for `$HOME` opens on **No, exit**: `Down` then `Enter` accepts. Judge each wall from its snippet; never answer one blind.
+- A trust prompt for `$HOME` opens on **No, exit**: `Down` then `Enter` accepts. Inspect the pane before answering a wall, including after a `settled` report.
 - A resumed agent loads its conversation and waits. It does nothing until prompted.
 
 ## 6. Before you prompt anyone

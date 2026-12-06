@@ -64,15 +64,8 @@ var (
 		320 * time.Millisecond,
 		640 * time.Millisecond,
 	}
-	// SubmitRetries bounds recovery because every additional paste requires the
-	// pane to match its pre-paste frame first.
-	SubmitRetries = 1
-	// SubmitRetryBackoffSteps keeps recovery within the callers' existing
-	// deadlines after the first pass has already spent the patient tail.
-	SubmitRetryBackoffSteps = 3
-	// ClearAttempts bounds attempts to restore the complete pre-paste frame;
-	// exhaustion must leave the engine unable to re-paste.
-	ClearAttempts = 4
+	// submitRetryBackoffSteps limits observation after the second Enter.
+	submitRetryBackoffSteps = 3
 )
 
 const (
@@ -147,7 +140,7 @@ func (ComposerUnrecognized) Error() string {
 type ComposerChanged struct{}
 
 func (ComposerChanged) Error() string {
-	return "agent input changed during paste — Enter was withheld. Check the pane before submitting or resending."
+	return "agent input changed during paste — submission was withheld. Check the pane before submitting or resending."
 }
 
 // IsComposerHold reports whether the engine stopped before pasting.
@@ -188,9 +181,8 @@ const (
 	observationInconclusive observationVerdict = iota
 	observationVerified
 	observationNonSubmission
+	observationForeignInput
 )
-
-var errComposerNotCleared = errors.New("composer did not clear")
 
 // Engine runs the injection sequence for ONE named-buffer owner, carrying the
 // serialization state that owner needs:
@@ -392,33 +384,7 @@ func (e *Engine) Send(ctx context.Context, t Tmux, server, paneID, text string, 
 		// send no Enter.
 		return nil
 	}
-	if err := verifyStagedComposer(preFrame, text, collapsible, imageish); err != nil {
-		return err
-	}
-	stateBefore, stateErr := t.PaneAgentState(ctx, paneID, server)
-	canObserveActive := stateErr == nil && stateBefore != tmux.AgentStateActive
-	preFrame, err = consumePopup(ctx, t, server, paneID, preFrame, baseline)
-	if err != nil {
-		return StagedSendFailure{Err: err}
-	}
-	if err := t.SendEnter(ctx, paneID, server); err != nil {
-		return StagedSendFailure{Err: fmt.Errorf("send-keys: %w", err)}
-	}
-
-	verdict, err := verifySubmit(ctx, t, server, paneID, preFrame, needle, collapsible, imageish, baseCount, canObserveActive, SubmitBackoff)
-	if err != nil {
-		return SubmitUnverified{Err: err}
-	}
-	//exhaustive:enforce
-	switch verdict {
-	case observationVerified:
-		return nil
-	case observationInconclusive:
-		return SubmitUnverified{}
-	case observationNonSubmission:
-		// Retried below the switch.
-	}
-	return e.retrySubmit(ctx, t, server, paneID, text, needle, collapsible, imageish, baseline, opts)
+	return submitStaged(ctx, t, server, paneID, preFrame, baseline, text, collapsible, imageish, opts)
 }
 
 func scanFrameComposer(frame tmux.PaneCapture) promptscan.Composer {
@@ -436,89 +402,91 @@ func guardComposer(frame tmux.PaneCapture, opts SendOpts) error {
 	return nil
 }
 
-// verifyStagedComposer prevents Enter from committing a draft that appeared
-// between the baseline capture and the paste. Compare the entire input rather
-// than the short suffix used for the echo probe.
-func verifyStagedComposer(frame tmux.PaneCapture, text string, collapsible, imageish bool) error {
+// verifyStagedComposer checks the entire live input, independently of the
+// short substring used to wait for a paste echo.
+func verifyStagedComposer(frame tmux.PaneCapture, text string, collapsible, imageish bool, unattended bool) error {
 	c := scanFrameComposer(frame)
-	if !c.Found {
+	if (!c.Found && !unattended) || c.MatchesInput(text, frame.Width) || composerIsChip(c, frame.Width, collapsible, imageish) {
 		return nil
-	}
-	input := stripForProbe(c.Text)
-	if input == stripForProbe(text) && !c.Ghost {
-		return nil
-	}
-	if !c.Ghost {
-		if collapsible {
-			for _, chip := range pasteChipRes {
-				if input != "" && chip.FindString(input) == input {
-					return nil
-				}
-			}
-		}
-		if imageish && input != "" && imageCollapseRe.FindString(input) == input {
-			return nil
-		}
 	}
 	return ComposerChanged{}
 }
 
-func (e *Engine) retrySubmit(ctx context.Context, t Tmux, server, paneID, text, needle string, collapsible, imageish bool, baseline tmux.PaneCapture, opts SendOpts) error {
-	for range SubmitRetries {
-		clearedFrame, err := clearToBaseline(ctx, t, server, paneID, ProbeCaptureLines, baseline.Text, nil)
-		if errors.Is(err, errComposerNotCleared) {
-			return SubmitUnverified{}
-		}
-		if err != nil {
-			return SubmitUnverified{Err: err}
-		}
-
-		if err := guardComposer(clearedFrame, opts); err != nil {
-			return SubmitUnverified{Err: err}
-		}
-		retryBaseCount := CountOccurrences(clearedFrame.Text, needle, collapsible, imageish)
-		if err := e.setAndPaste(ctx, server, paneID, text, t.SetBuffer, t.PasteBuffer); err != nil {
-			return err
-		}
-		preFrame, err := e.probeEcho(ctx, t, server, paneID, needle, collapsible, imageish, retryBaseCount)
-		if err != nil {
-			var probeErr ProbeFailure
-			if errors.As(err, &probeErr) {
-				return err
+func composerIsChip(c promptscan.Composer, width int, collapsible, imageish bool) bool {
+	if strings.Contains(c.Text, "\n") || !c.MatchesInput(c.Text, width) {
+		return false
+	}
+	// The chip patterns encode renderer-specific spaces. Preserve every
+	// non-space character so an attached draft cannot match a chip.
+	chip := strings.ReplaceAll(c.Text, " ", "")
+	if collapsible {
+		for _, pattern := range pasteChipRes {
+			if pattern.FindString(chip) == chip {
+				return true
 			}
-			return StagedSendFailure{Err: err}
-		}
-		// The recovery re-paste can reopen a composer popup; the retry's floor
-		// is its own cleared frame, not the original baseline.
-		if err := verifyStagedComposer(preFrame, text, collapsible, imageish); err != nil {
-			return err
-		}
-		stateBefore, stateErr := t.PaneAgentState(ctx, paneID, server)
-		canObserveActive := stateErr == nil && stateBefore != tmux.AgentStateActive
-		preFrame, err = consumePopup(ctx, t, server, paneID, preFrame, clearedFrame)
-		if err != nil {
-			return StagedSendFailure{Err: err}
-		}
-		if err := t.SendEnter(ctx, paneID, server); err != nil {
-			return StagedSendFailure{Err: fmt.Errorf("send-keys: %w", err)}
-		}
-
-		steps := SubmitBackoff
-		if SubmitRetryBackoffSteps < len(steps) {
-			steps = steps[:max(SubmitRetryBackoffSteps, 0)]
-		}
-		verdict, err := verifySubmit(ctx, t, server, paneID, preFrame, needle, collapsible, imageish, retryBaseCount, canObserveActive, steps)
-		if err != nil {
-			return SubmitUnverified{Err: err}
-		}
-		if verdict == observationVerified {
-			return nil
-		}
-		if verdict == observationInconclusive {
-			return SubmitUnverified{}
 		}
 	}
-	return SubmitUnverified{}
+	return imageish && imageCollapseRe.FindString(chip) == chip
+}
+
+func submitStaged(ctx context.Context, t Tmux, server, paneID string, frame, baseline tmux.PaneCapture, text string, collapsible, imageish bool, opts SendOpts) error {
+	if err := verifyStagedComposer(frame, text, collapsible, imageish, opts.Unattended); err != nil {
+		return err
+	}
+	staged := scanFrameComposer(frame)
+	if staged.Found && !staged.MatchesInput(text, frame.Width) {
+		// Compare subsequent captures with the chip we actually saw.
+		text = staged.Text
+	}
+	state, stateErr := t.PaneAgentState(ctx, paneID, server)
+	canObserveActive := stateErr == nil && (state == tmux.AgentStateIdle || state == tmux.AgentStateWaiting)
+	popup := popupNewlyOpen(frame, baseline)
+	if err := t.SendEnter(ctx, paneID, server); err != nil {
+		return StagedSendFailure{Err: fmt.Errorf("send-keys: %w", err)}
+	}
+
+	if popup {
+		if err := sleepCtx(ctx, ProbeSettle); err != nil {
+			return SubmitUnverified{Err: err}
+		}
+		after, err := t.CapturePane(ctx, paneID, ProbeCaptureLines, server)
+		if err != nil {
+			return SubmitUnverified{Err: fmt.Errorf("capture-pane (popup): %w", err)}
+		}
+		switch submissionEvidence(ctx, t, server, paneID, staged, after, text, canObserveActive) {
+		case observationVerified:
+			return nil
+		case observationNonSubmission:
+			if popupNewlyOpen(after, baseline) {
+				return SubmitUnverified{}
+			}
+		default:
+			return SubmitUnverified{}
+		}
+		frame = after
+	}
+
+	verdict, err := verifySubmit(ctx, t, server, paneID, frame, text, canObserveActive, SubmitBackoff)
+	if err != nil {
+		return SubmitUnverified{Err: err}
+	}
+	if verdict == observationVerified {
+		return nil
+	}
+	if verdict != observationNonSubmission {
+		return SubmitUnverified{}
+	}
+
+	// Every observation showed the exact input still staged in an unchanged frame.
+	if err := t.SendEnter(ctx, paneID, server); err != nil {
+		return SubmitUnverified{Err: fmt.Errorf("send-keys: %w", err)}
+	}
+	steps := SubmitBackoff[:min(len(SubmitBackoff), submitRetryBackoffSteps)]
+	verdict, err = verifySubmit(ctx, t, server, paneID, frame, text, canObserveActive, steps)
+	if verdict != observationVerified {
+		return SubmitUnverified{Err: err}
+	}
+	return nil
 }
 
 // setAndPaste holds the server's buffer lock across both tmux calls.
@@ -569,129 +537,90 @@ func (e *Engine) probeEcho(ctx context.Context, t Tmux, server, paneID, needle s
 	return tmux.PaneCapture{}, ProbeFailure{}
 }
 
-// composerPopupMarkers are footer lines of known agent-TUI popups that consume
-// the next Enter as a popup action (insert/close) instead of submitting the
-// composer. Empirical TUI strings, the same class as CollapseMinRunes /
-// imageCollapseRe; matched through CountOccurrences' exact-substring arm so
-// markers and captures share the one stripForProbe normalization.
-var composerPopupMarkers = []string{
-	// codex skill-autocomplete footer: "Press enter to insert or esc to close".
-	// Opens when the composer holds exactly a bare skill token ($name); Enter
-	// then inserts instead of submitting (verified codex 0.153.4).
-	"Press enter to insert",
+const popupFooter = "Press enter to insert or esc to close"
+
+// popupNewlyOpen looks for the Codex autocomplete control below the live input.
+func popupNewlyOpen(frame, floor tmux.PaneCapture) bool {
+	c := scanFrameComposer(frame)
+	if !c.Found {
+		return false
+	}
+	rows := strings.Split(ansiEscapeRe.ReplaceAllString(frame.Text, ""), "\n")
+	belowInput := rows[c.LastInputRow()+1:]
+	for _, row := range belowInput {
+		if strings.TrimSpace(row) == popupFooter {
+			needle := stripForProbe(popupFooter)
+			return CountOccurrences(frame.Text, needle, false, false) > CountOccurrences(floor.Text, needle, false, false)
+		}
+	}
+	return false
 }
 
-// popupNewlyOpen reports whether a composer popup newly appeared in frame
-// relative to floor: any marker whose occurrence count strictly increased.
-// Strict increase makes a stale marker copy in scrollback a floor to beat,
-// never a trigger — the same discipline as the novelty echo probe.
-func popupNewlyOpen(frame, floor string) bool {
-	for _, m := range composerPopupMarkers {
-		// CountOccurrences strips only the capture; needles arrive pre-stripped
-		// (Needle's contract), so the display-form marker is stripped here.
-		needle := stripForProbe(m)
-		if CountOccurrences(frame, needle, false, false) > CountOccurrences(floor, needle, false, false) {
+func becameActive(ctx context.Context, t Tmux, server, paneID string, eligible bool) bool {
+	if eligible {
+		if state, err := t.PaneAgentState(ctx, paneID, server); err == nil && state == tmux.AgentStateActive {
 			return true
 		}
 	}
 	return false
 }
 
-// consumePopup guards the submit Enter against a composer popup opened by the
-// paste itself (popupNewlyOpen over two frames already in hand — the no-popup
-// path adds no tmux calls and no waits). A detected popup gets one Enter to
-// consume it (the pty processes it before the submit Enter, so ordering — not
-// the re-capture — carries correctness), one ProbeSettle for the TUI to
-// repaint, and a fresh capture so verifySubmit baselines on the post-popup
-// frame rather than reading the popup's disappearance as submission evidence.
-// A false positive is benign: on a popup-less composer the extra Enter submits
-// the staged text and the follow-up Enter no-ops on the emptied composer.
-// Returns the frame verifySubmit should compare against; errors are post-paste
-// pre-submit failures for the caller to classify (staged-text discipline).
-func consumePopup(ctx context.Context, t Tmux, server, paneID string, preFrame, floor tmux.PaneCapture) (tmux.PaneCapture, error) {
-	if !popupNewlyOpen(preFrame.Text, floor.Text) {
-		return preFrame, nil
+// submissionEvidence distinguishes an intact echo from positive evidence that
+// the message left its identified composer. Foreign input stays ambiguous.
+func submissionEvidence(ctx context.Context, t Tmux, server, paneID string, before promptscan.Composer, frame tmux.PaneCapture, text string, canObserveActive bool) observationVerdict {
+	after := scanFrameComposer(frame)
+	sameComposer := before.SameLayout(after)
+	if after.Found {
+		if before.Found && !sameComposer {
+			return observationForeignInput
+		}
+		if after.Text == "" || after.Ghost {
+			if sameComposer {
+				return observationVerified
+			}
+		} else if !after.MatchesInput(text, frame.Width) {
+			return observationForeignInput
+		}
 	}
-	if err := t.SendEnter(ctx, paneID, server); err != nil {
-		return tmux.PaneCapture{}, fmt.Errorf("send-keys (popup): %w", err)
+	if becameActive(ctx, t, server, paneID, canObserveActive) {
+		return observationVerified
 	}
-	if err := sleepCtx(ctx, ProbeSettle); err != nil {
-		return tmux.PaneCapture{}, err
+	if sameComposer {
+		return observationNonSubmission
 	}
-	capture, err := t.CapturePane(ctx, paneID, ProbeCaptureLines, server)
-	if err != nil {
-		return tmux.PaneCapture{}, fmt.Errorf("capture-pane (popup): %w", err)
-	}
-	return capture, nil
+	return observationInconclusive
 }
 
-// verifySubmit confirms the paste left the identified composer or the agent
-// became active. An unrelated repaint rules out recovery but observation
-// continues, since a later frame can still supply affirmative evidence.
-func verifySubmit(ctx context.Context, t Tmux, server, paneID string, preFrame tmux.PaneCapture, needle string, collapsible, imageish bool, baseCount int, canObserveActive bool, steps []time.Duration) (observationVerdict, error) {
-	preComposer := scanFrameComposer(preFrame)
-	pasteWasInComposer := composerHasPaste(preComposer, needle, collapsible, imageish)
-	normalizedBefore := stripForProbe(preFrame.Text)
-	var capture tmux.PaneCapture
-	changed := false
+// verifySubmit can continue observing an unrelated repaint, but any change
+// prevents a second Enter. A foreign composer ends observation immediately.
+func verifySubmit(ctx context.Context, t Tmux, server, paneID string, preFrame tmux.PaneCapture, text string, canObserveActive bool, steps []time.Duration) (observationVerdict, error) {
+	before := scanFrameComposer(preFrame)
+	owned := before.MatchesInput(text, preFrame.Width)
+	if !owned {
+		before = promptscan.Composer{}
+	}
+	stableEcho := owned && len(steps) > 0
 	for _, delay := range steps {
 		if err := sleepCtx(ctx, delay); err != nil {
 			return observationInconclusive, err
 		}
-		var err error
-		capture, err = t.CapturePane(ctx, paneID, ProbeCaptureLines, server)
+		frame, err := t.CapturePane(ctx, paneID, ProbeCaptureLines, server)
 		if err != nil {
 			return observationInconclusive, err
 		}
-		c := scanFrameComposer(capture)
-		if pasteWasInComposer && preComposer.SameLayout(c) && !composerHasPaste(c, needle, collapsible, imageish) {
+		evidence := submissionEvidence(ctx, t, server, paneID, before, frame, text, canObserveActive)
+		if evidence == observationVerified {
 			return observationVerified, nil
 		}
-		if canObserveActive {
-			state, err := t.PaneAgentState(ctx, paneID, server)
-			if err == nil && state == tmux.AgentStateActive {
-				return observationVerified, nil
-			}
+		if evidence == observationForeignInput {
+			return observationInconclusive, nil
 		}
-		changed = changed || stripForProbe(capture.Text) != normalizedBefore
+		stableEcho = stableEcho && evidence == observationNonSubmission && frame == preFrame
 	}
-	if !changed && CountOccurrences(capture.Text, needle, collapsible, imageish) > baseCount {
+	if stableEcho {
 		return observationNonSubmission, nil
 	}
 	return observationInconclusive, nil
-}
-
-func composerHasPaste(c promptscan.Composer, needle string, collapsible, imageish bool) bool {
-	return c.Found && !c.Ghost && CountOccurrences(c.Text, needle, collapsible, imageish) > 0
-}
-
-// clearToBaseline is the shared C-u/capture/baseline-compare clear discipline:
-// send C-u, re-capture at the given depth, and repeat until the pane returns
-// to the baseline frame, proving no staged prefix was left behind. Baseline
-// and verification captures MUST share one depth — a baseline captured deeper
-// than the verification captures can never compare equal on a pane with
-// scrollback beyond the shallower window. isGone (nil for the engine) lets the
-// readiness probe classify a capture error as pane death.
-func clearToBaseline(ctx context.Context, t Tmux, server, paneID string, lines int, baseline string, isGone func(error) bool) (tmux.PaneCapture, error) {
-	baseline = stripForProbe(baseline)
-	var capture tmux.PaneCapture
-	for range ClearAttempts {
-		if err := t.SendKeys(ctx, paneID, server, "C-u"); err != nil {
-			return tmux.PaneCapture{}, fmt.Errorf("send-keys: %w", err)
-		}
-		var err error
-		capture, err = t.CapturePane(ctx, paneID, lines, server)
-		if err != nil {
-			if isGone != nil && isGone(err) {
-				return tmux.PaneCapture{}, fmt.Errorf("%w: %w", ErrGone, err)
-			}
-			return tmux.PaneCapture{}, err
-		}
-		if stripForProbe(capture.Text) == baseline {
-			return capture, nil
-		}
-	}
-	return capture, errComposerNotCleared
 }
 
 // sleepCtx sleeps for d but returns early with ctx.Err() if ctx is cancelled or

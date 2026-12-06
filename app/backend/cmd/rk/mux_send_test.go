@@ -26,10 +26,10 @@ type muxFake struct {
 	engineCalls       []muxEngineCall
 	rawCalls          []muxEngineCall
 	engineErr         error
-	engineRecovered   bool
 	keysSent          [][]string
-	captureEscaped    map[string]string // pane → attribute-preserving capture for --classify (defaults to captureContent)
-	captureEscapedErr error             // --classify's escaped capture fails
+	captureEscaped    map[string]string           // pane → attribute-preserving capture for --classify (defaults to captureContent)
+	captureFrames     map[string]tmux.PaneCapture // pane → escaped capture WITH cursor geometry for --classify (wins over captureEscaped)
+	captureEscapedErr error                       // --classify's escaped capture fails
 	clearModeCalls    []string
 	clearModeErr      error
 	awaitRuns         []awaitParams
@@ -89,14 +89,17 @@ func installMuxFakes(t *testing.T, f *muxFake) {
 	origStdin, origBuf := muxStdinFn, muxBufferNameFn
 	origCapPane, origCapFacts, origCapNow := muxCapturePaneFn, muxCaptureFactsFn, muxCaptureNowFn
 	origCapEscaped := muxCaptureEscapedFn
-	muxCaptureEscapedFn = func(_ context.Context, paneID string, _ int, _ string) (string, error) {
+	muxCaptureEscapedFn = func(_ context.Context, paneID string, _ int, _ string) (tmux.PaneCapture, error) {
 		if f.captureEscapedErr != nil {
-			return "", f.captureEscapedErr
+			return tmux.PaneCapture{}, f.captureEscapedErr
+		}
+		if frame, ok := f.captureFrames[paneID]; ok {
+			return frame, nil
 		}
 		if c, ok := f.captureEscaped[paneID]; ok {
-			return c, nil
+			return tmux.PaneCapture{Text: c, CursorRow: -1}, nil
 		}
-		return f.captureContent[paneID], nil
+		return tmux.PaneCapture{Text: f.captureContent[paneID], CursorRow: -1}, nil
 	}
 	origKillState, origKillExists, origKillPane := muxKillAgentStateFn, muxKillPaneExistsFn, muxKillPaneFn
 	origKillGuarded := muxKillGuardedServerFn
@@ -143,13 +146,8 @@ func installMuxFakes(t *testing.T, f *muxFake) {
 		}
 		return "", errors.New("can't find window")
 	}
-	muxSendEngineSendFn = func(_ context.Context, engine *inject.Engine, adapter inject.Tmux, server, paneID, text string, opts inject.SendOpts) error {
+	muxSendEngineSendFn = func(_ context.Context, engine *inject.Engine, _ inject.Tmux, server, paneID, text string, opts inject.SendOpts) error {
 		f.engineCalls = append(f.engineCalls, muxEngineCall{server, paneID, text, opts.Submit, engine.Buffer()})
-		if f.engineRecovered && f.engineErr == nil {
-			if cliAdapter, ok := adapter.(cliInjectTmux); ok && cliAdapter.recoveryAttempted != nil {
-				*cliAdapter.recoveryAttempted = true
-			}
-		}
 		return f.engineErr
 	}
 	muxSendEngineRawFn = func(_ context.Context, engine *inject.Engine, _ inject.Tmux, server, paneID, text string) error {
@@ -592,35 +590,69 @@ func TestMuxSendSubmitUnverifiedReportsAndSkipsAwait(t *testing.T) {
 	}
 }
 
+// muxRetryPane delegates Enter to the production CLI adapter and scripts a
+// pane that keeps the paste staged until a second Enter arrives.
+type muxRetryPane struct {
+	inject.Tmux
+	keys   *[][]string
+	pastes int
+}
+
+func (*muxRetryPane) ClearPaneMode(context.Context, string, string) error     { return nil }
+func (*muxRetryPane) SetBuffer(context.Context, string, string, string) error { return nil }
+func (*muxRetryPane) PaneAgentState(context.Context, string, string) (tmux.AgentState, error) {
+	return tmux.AgentStateIdle, nil
+}
+
+func (p *muxRetryPane) PasteBuffer(context.Context, string, string, string) error {
+	p.pastes++
+	return nil
+}
+
+func (p *muxRetryPane) CapturePane(context.Context, string, int, string) (tmux.PaneCapture, error) {
+	text := "❯ "
+	if p.pastes > 0 && len(*p.keys) < 2 {
+		text += "hi"
+	}
+	return tmux.PaneCapture{Text: text, CursorRow: 0}, nil
+}
+
 func TestMuxSendRetryStaysDelivered(t *testing.T) {
-	t.Run("diagnostic", func(t *testing.T) {
-		f := &muxFake{engineRecovered: true}
-		installMuxFakes(t, f)
+	for _, quiet := range []bool{false, true} {
+		name := "diagnostic"
+		if quiet {
+			name = "quiet"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := &muxFake{}
+			installMuxFakes(t, f)
+			settle, backoff := inject.ProbeSettle, inject.SubmitBackoff
+			inject.ProbeSettle = 0
+			inject.SubmitBackoff = []time.Duration{0, 0}
+			t.Cleanup(func() { inject.ProbeSettle, inject.SubmitBackoff = settle, backoff })
 
-		stdout, stderr, err := runMuxCmd(t, "send", "%5", "hi")
-		if err != nil {
-			t.Fatalf("err = %v", err)
-		}
-		if stdout != "delivered %5\n" {
-			t.Fatalf("stdout = %q, want delivered report", stdout)
-		}
-		if !strings.Contains(stderr, "delivery retried") {
-			t.Fatalf("stderr = %q, want recovery diagnostic", stderr)
-		}
-	})
-
-	t.Run("quiet", func(t *testing.T) {
-		f := &muxFake{engineRecovered: true}
-		installMuxFakes(t, f)
-
-		stdout, stderr, err := runMuxCmd(t, "send", "%5", "hi", "--quiet")
-		if err != nil {
-			t.Fatalf("err = %v", err)
-		}
-		if stdout != "delivered %5\n" || stderr != "" {
-			t.Fatalf("stdout = %q stderr = %q, want delivered with quiet chatter", stdout, stderr)
-		}
-	})
+			var pane *muxRetryPane
+			muxSendEngineSendFn = func(ctx context.Context, engine *inject.Engine, adapter inject.Tmux, server, paneID, text string, opts inject.SendOpts) error {
+				pane = &muxRetryPane{Tmux: adapter, keys: &f.keysSent}
+				return engine.Send(ctx, pane, server, paneID, text, opts)
+			}
+			args := []string{"send", "%5", "hi"}
+			if quiet {
+				args = append(args, "--quiet")
+			}
+			stdout, stderr, err := runMuxCmd(t, args...)
+			if err != nil || stdout != "delivered %5\n" {
+				t.Fatalf("stdout=%q stderr=%q err=%v, want a confirmed delivery", stdout, stderr, err)
+			}
+			if pane == nil || pane.pastes != 1 || len(f.keysSent) != 2 ||
+				strings.Join(f.keysSent[0], " ") != "%5 Enter" || strings.Join(f.keysSent[1], " ") != "%5 Enter" {
+				t.Fatalf("want one paste and two Enters; pane=%+v keys=%v", pane, f.keysSent)
+			}
+			if quiet && stderr != "" || !quiet && !strings.Contains(stderr, "delivery confirmed after a second Enter") {
+				t.Fatalf("unexpected retry diagnostic: %q", stderr)
+			}
+		})
+	}
 }
 
 // TestMuxSendKeyArm: --key sends raw tmux key names post-gate — no paste, no

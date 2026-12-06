@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"rk/internal/cron"
 	"rk/internal/inject"
@@ -381,5 +382,29 @@ func TestCronRespawnSessionNotifyFailSilent(t *testing.T) {
 	outcome := cronRespawnSession(context.Background(), &snapshot.Store{}, respawnSessionTestFire("work"))
 	if outcome.Status != "respawn-failed" {
 		t.Errorf("outcome = %+v, want respawn-failed even when the notify fails", outcome)
+	}
+}
+
+func TestReworkRespawnReportsRestorationDespiteComposerHold(t *testing.T) {
+	for _, tc := range []struct {
+		policy, status string
+		age            time.Duration
+		held           bool
+	}{
+		{cron.DeliverWhenIdle, "held-busy", time.Minute, true},
+		{cron.DeliverWhenIdle, "held-expired", cron.DefaultHoldWindow + time.Minute, false},
+		{cron.DeliverSkipIfBusy, "skipped-busy", time.Minute, false},
+	} {
+		t.Run(tc.status, func(t *testing.T) {
+			s := stubCronSessionRespawnSeams(t)
+			s.readiness, s.deliverErr = 0, inject.DraftPresent{}
+			fire := respawnSessionTestFire("work")
+			fire.Entry.Deliver = tc.policy
+			fire.DueAt = time.Now().Add(-tc.age)
+			result := cronRespawnSession(t.Context(), &snapshot.Store{}, fire)
+			if !s.spawned || !result.Restored || result.Status != tc.status || result.Held != tc.held {
+				t.Fatalf("spawned = %v, outcome = %+v, want restored with %s", s.spawned, result, tc.status)
+			}
+		})
 	}
 }

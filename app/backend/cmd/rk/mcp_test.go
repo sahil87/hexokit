@@ -39,7 +39,7 @@ func TestMCPTableResolves(t *testing.T) {
 	// acting).
 	for _, res := range resolved {
 		if res.Row.Tool == "send" {
-			if desc := res.Row.Description; !strings.Contains(desc, "does NOT mean the agent has acted") {
+			if desc := res.Row.Description; !strings.Contains(desc, "covers submission to the pane only") {
 				t.Errorf("send description missing the caveat: %q", desc)
 			}
 		}

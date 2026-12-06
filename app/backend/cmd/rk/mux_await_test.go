@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +15,126 @@ import (
 	"rk/internal/inject"
 	"rk/internal/tmux"
 )
+
+type observedReadyTmux struct {
+	awaitReadyTmux
+	pastes, keyBatches int
+	afterPaste         func()
+}
+
+func (o *observedReadyTmux) PasteBuffer(ctx context.Context, name, pane, server string) error {
+	o.pastes++
+	if err := o.awaitReadyTmux.PasteBuffer(ctx, name, pane, server); err != nil {
+		return err
+	}
+	if o.afterPaste != nil {
+		o.afterPaste()
+	}
+	return nil
+}
+
+func (o *observedReadyTmux) SendKeys(ctx context.Context, pane, server string, keys ...string) error {
+	o.keyBatches++
+	return o.awaitReadyTmux.SendKeys(ctx, pane, server, keys...)
+}
+
+func TestPrivateBashReadinessPreservesInput(t *testing.T) {
+	for _, name := range []string{"tmux", "bash"} {
+		if _, err := exec.LookPath(name); err != nil {
+			t.Skipf("%s unavailable: %v", name, err)
+		}
+	}
+	for _, scenario := range []string{"unsent draft", "unfinished command", "space after sentinel"} {
+		t.Run(scenario, func(t *testing.T) {
+			dir, err := os.MkdirTemp("", "rk-settle-")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.RemoveAll(dir) })
+			t.Setenv("TMUX_TMPDIR", dir)
+			const server = "rk-test-settled"
+			run := func(args ...string) string {
+				t.Helper()
+				command := exec.CommandContext(t.Context(), "tmux", append([]string{"-L", server, "-f", "/dev/null"}, args...)...)
+				out, err := command.CombinedOutput()
+				if err != nil {
+					t.Fatalf("private tmux %v: %v: %s", args, err, out)
+				}
+				return strings.TrimRight(string(out), "\n")
+			}
+			prompt := "rk-settle$ "
+			if scenario == "space after sentinel" {
+				prompt = "❯ "
+			}
+			shell := fmt.Sprintf("exec env INPUTRC=/dev/null PS1='%s' PS2='> ' bash --noprofile --norc -i", prompt)
+			pane := run("new-session", "-d", "-P", "-F", "#{pane_id}", "-x", "100", "-y", "25", "-c", dir, shell)
+			t.Cleanup(func() { _ = exec.Command("tmux", "-L", server, "kill-server").Run() })
+			screen := func() string { return run("capture-pane", "-p", "-t", pane) }
+			cursor := func() string { return run("display-message", "-p", "-t", pane, "#{cursor_x}") }
+			wait := func(ok func() bool) {
+				t.Helper()
+				deadline := time.Now().Add(2 * time.Second)
+				for !ok() {
+					if time.Now().After(deadline) {
+						t.Fatalf("unexpected shell frame %q at column %s", screen(), cursor())
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+			}
+			wait(func() bool { return strings.HasSuffix(screen(), strings.TrimSpace(prompt)) })
+			ops := &observedReadyTmux{}
+			opts := inject.ReadyOpts{Deadline: time.Second, PollInterval: 10 * time.Millisecond}
+
+			switch scenario {
+			case "unsent draft":
+				const draft = "keep this unsent draft"
+				run("send-keys", "-t", pane, "-l", draft)
+				wait(func() bool { return strings.HasSuffix(screen(), draft) })
+				before := screen()
+				result, err := inject.AwaitReady(t.Context(), ops, server, pane, opts)
+				if err != nil || result != inject.ReadyBySettle || screen() != before || ops.pastes != 0 || ops.keyBatches != 0 {
+					t.Fatalf("opaque shell was touched: readiness=%v err=%v pastes=%d keys=%d before=%q after=%q",
+						result, err, ops.pastes, ops.keyBatches, before, screen())
+				}
+
+			case "unfinished command":
+				run("send-keys", "-t", pane, "-l", "printf draft > receipt &&")
+				run("send-keys", "-t", pane, "Enter")
+				wait(func() bool { return strings.HasSuffix(screen(), "\n>") && cursor() == "2" })
+				receipt := filepath.Join(dir, "receipt")
+				if _, err := os.Stat(receipt); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("command was executed before delivery: %v", err)
+				}
+				before := screen()
+				result, err := inject.DeliverWhenReady(t.Context(), ops, server, pane, "true",
+					inject.SendOpts{Submit: true, Unattended: true}, inject.NewEngine("rk-review"), opts)
+				var hold inject.ComposerUnrecognized
+				_, receiptErr := os.Stat(receipt)
+				if !errors.As(err, &hold) || result != 0 || screen() != before || ops.pastes != 0 ||
+					ops.keyBatches != 0 || !errors.Is(receiptErr, os.ErrNotExist) {
+					t.Fatalf("unfinished command changed: readiness=%v err=%v pastes=%d keys=%d receipt=%v before=%q after=%q",
+						result, err, ops.pastes, ops.keyBatches, receiptErr, before, screen())
+				}
+
+			case "space after sentinel":
+				const sentinel = "#rk-ready-probe"
+				ownedColumn := fmt.Sprint(2 + len(sentinel))
+				extraColumn := fmt.Sprint(3 + len(sentinel))
+				ops.afterPaste = func() {
+					wait(func() bool { return cursor() == ownedColumn && strings.HasSuffix(screen(), sentinel) })
+					run("send-keys", "-t", pane, "-l", " ")
+					wait(func() bool { return cursor() == extraColumn })
+				}
+				result, err := inject.AwaitReady(t.Context(), ops, server, pane, opts)
+				if !errors.Is(err, inject.ErrReadyProbeUnverified) || result != 0 || ops.pastes != 1 ||
+					ops.keyBatches != 0 || cursor() != extraColumn || !strings.HasSuffix(screen(), sentinel) {
+					t.Fatalf("extra space was touched: readiness=%v err=%v pastes=%d keys=%d column=%s frame=%q",
+						result, err, ops.pastes, ops.keyBatches, cursor(), screen())
+				}
+			}
+		})
+	}
+}
 
 // awaitScript drives awaitObserve over a scripted fake: states are consumed
 // one per readState call, the clock advances by each sleep, and file/notify
@@ -662,6 +785,7 @@ func TestMuxAwaitReadyReports(t *testing.T) {
 	}{
 		{"state signal", inject.ReadyByState, "ready %5 (state)\n"},
 		{"echo signal", inject.ReadyByEcho, "ready %5 (echo)\n"},
+		{"opaque settle", inject.ReadyBySettle, "settled %5\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := stubAwaitReady(t, tc.readiness, nil)
@@ -1048,6 +1172,7 @@ func TestMuxAwaitJSONReadyReceipts(t *testing.T) {
 	}{
 		{"state signal", inject.ReadyByState, nil, "ready", "state"},
 		{"echo signal", inject.ReadyByEcho, nil, "ready", "echo"},
+		{"opaque settle", inject.ReadyBySettle, nil, "settled", ""},
 		{"parked wall", 0, &inject.ParkedError{Snippet: "Do you trust this folder?"}, "parked", ""},
 		{"narrow pane", 0, &inject.NarrowError{Width: 54, Height: 14}, "narrow", "54x14"},
 	} {

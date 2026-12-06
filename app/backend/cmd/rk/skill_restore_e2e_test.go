@@ -146,15 +146,14 @@ func TestSkillRestoreProcedureE2E(t *testing.T) {
 	pane := restoreSkillPaneAt(t, server, "work", workDir)
 	restoreSkillWaitForShell(t, server, pane, filepath.Base(bash))
 
-	// The page's readiness gate: a fresh pane with no agent state is probed
-	// by sentinel echo and reports `ready`.
+	// A fresh shell without agent state is observed until it settles.
 	readyCtx, readyCancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer readyCancel()
 	ready := exec.CommandContext(readyCtx, bin, "mux", "await", "-L", server, "--ready", "--timeout", "30", pane)
 	ready.Env = env
 	readyOut, err := ready.Output()
-	if err != nil || !strings.HasPrefix(strings.TrimSpace(string(readyOut)), "ready "+pane) {
-		t.Fatalf("mux await --ready: err=%v stdout=%q, want `ready %s ...`", err, readyOut, pane)
+	if err != nil || strings.TrimSpace(string(readyOut)) != "settled "+pane {
+		t.Fatalf("mux await --ready: err=%v stdout=%q, want `settled %s`", err, readyOut, pane)
 	}
 
 	// Step 5 of the page: type the launch command into the fresh shell. A

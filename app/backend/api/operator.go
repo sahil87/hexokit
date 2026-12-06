@@ -1036,7 +1036,7 @@ func (s *Server) handleOperatorRequest(w http.ResponseWriter, r *http.Request) {
 		}
 		var submitErr inject.SubmitUnverified
 		if errors.As(err, &submitErr) {
-			writeError(w, http.StatusConflict, submitErr.Error())
+			writeErrorCode(w, http.StatusConflict, "submit_unverified", submitErr.Error())
 			return
 		}
 		if errors.Is(err, transcript.ErrInvalidRef) || errors.Is(err, transcript.ErrTranscriptNotFound) {
@@ -1149,7 +1149,7 @@ func (s *Server) handleServerOperatorRequest(w http.ResponseWriter, r *http.Requ
 		}
 		var submitErr inject.SubmitUnverified
 		if errors.As(err, &submitErr) {
-			writeError(w, http.StatusConflict, submitErr.Error())
+			writeErrorCode(w, http.StatusConflict, "submit_unverified", submitErr.Error())
 			return
 		}
 		var rej *operatorReject

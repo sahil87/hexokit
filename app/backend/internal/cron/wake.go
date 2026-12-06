@@ -39,6 +39,44 @@ import (
 type WakeObservation struct {
 	Fingerprint string `yaml:"fingerprint"`
 	ObservedAt  int64  `yaml:"observed_at"`
+	// PendingSince records when a fire was held by the delivery policy.
+	PendingSince *int64 `yaml:"pending_since,omitempty"`
+	// PendingAt preserves the precision used to match a delivery receipt.
+	PendingAt time.Time `yaml:"pending_at,omitempty"`
+}
+
+func (o WakeObservation) pendingTime() time.Time {
+	if o.PendingAt.IsZero() && o.PendingSince != nil {
+		return time.Unix(*o.PendingSince, 0)
+	}
+	return o.PendingAt
+}
+
+func (o WakeObservation) withoutPending() WakeObservation {
+	o.PendingSince = nil
+	o.PendingAt = time.Time{}
+	return o
+}
+
+func (o WakeObservation) settledBy(lines []LogLine, entryID string) bool {
+	pending := o.pendingTime()
+	if pending.IsZero() {
+		return false
+	}
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := lines[i]
+		if line.Entry != entryID {
+			continue
+		}
+		if line.WakeAt.Equal(pending) {
+			return true
+		}
+		// Older cursors and logs recorded only whole seconds.
+		if o.PendingAt.IsZero() && line.WakeAt.IsZero() && line.Reason == string(FireWake) && line.TS > pending.Unix() {
+			return true
+		}
+	}
+	return false
 }
 
 // WakeCursor is the per-server cursor file's content.
@@ -49,8 +87,12 @@ type WakeCursor struct {
 // clone deep-copies the cursor map so evaluation never mutates its input.
 func (c WakeCursor) clone() WakeCursor {
 	out := WakeCursor{Entries: map[string]WakeObservation{}}
-	for k, v := range c.Entries {
-		out.Entries[k] = v
+	for id, obs := range c.Entries {
+		if obs.PendingSince != nil {
+			since := *obs.PendingSince
+			obs.PendingSince = &since
+		}
+		out.Entries[id] = obs
 	}
 	return out
 }
@@ -176,6 +218,11 @@ func wakeEdge(debounce time.Duration, fp string, obs WakeObservation, hasObs boo
 	lastDelivery time.Time, hasDelivery bool, now time.Time) (edge bool, next WakeObservation, diag string) {
 	if !hasObs {
 		return false, WakeObservation{Fingerprint: fp, ObservedAt: now.Unix()}, "wake-cold-start"
+	}
+	if !obs.pendingTime().IsZero() {
+		// Retire the held wake against its original observation. The next
+		// tick will compare later transitions with that observation.
+		return true, obs.withoutPending(), ""
 	}
 	if obs.Fingerprint == fp {
 		return false, obs, ""

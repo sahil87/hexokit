@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"time"
 
 	"rk/internal/fsatomic"
 )
@@ -48,6 +49,8 @@ type LogLine struct {
 	At int64 `json:"at,omitempty"`
 	// Event binds an untimed one-shot receipt to the completion that fired it.
 	Event string `json:"event,omitempty"`
+	// WakeAt binds a disposition to the pending agent-state wake it settled.
+	WakeAt time.Time `json:"wake_at,omitzero"`
 	// Pending marks a one-shot line that did not settle the timer: a respawn
 	// command brought the target back and delivered nothing, so the payload
 	// is still owed.

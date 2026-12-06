@@ -27,7 +27,7 @@ import (
 //     (the daemon died with it);
 //  3. snapshot_show prints the stored layout with the former command;
 //  4. snapshot_restore recreates it, and a second call refuses;
-//  5. await(ready) reports the fresh shell ready, send types a command into
+//  5. await(ready) observes the fresh shell settling without typing, send types a command into
 //     it, which runs at the recorded cwd, and capture reads it back;
 //  6. inventory(server) shows the restored pane.
 //
@@ -174,8 +174,8 @@ func TestMCPRestoreProcedureE2E(t *testing.T) {
 	var ready struct {
 		Report string `json:"report"`
 	}
-	if err := json.Unmarshal([]byte(mustCall("await", map[string]any{"server": server, "target": pane, "ready": true, "timeout": 30})), &ready); err != nil || ready.Report != "ready" {
-		t.Fatalf("await(ready) report = %q (err %v), want ready", ready.Report, err)
+	if err := json.Unmarshal([]byte(mustCall("await", map[string]any{"server": server, "target": pane, "ready": true, "timeout": 30})), &ready); err != nil || ready.Report != "settled" {
+		t.Fatalf("await(ready) report = %q (err %v), want settled", ready.Report, err)
 	}
 	text, isErr := call("send", map[string]any{"server": server, "target": pane, "message": "printf ok > resumed"})
 	var sendError struct {
