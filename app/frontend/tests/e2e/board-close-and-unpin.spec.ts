@@ -51,7 +51,8 @@ test.describe("Boards: tile-header unpin + top-bar consequence-gated Kill (co9z)
 
   /**
    * Proves: with `win-a` pinned via the HTTP API, /board/<name> renders the
-   * tile and the tile-header unpin button carries the per-window
+   * tile with an opaque header (it doubles as the drag image), and the
+   * tile-header unpin button carries the per-window
    * `Unpin win-a from board` label; clicking it drives
    * POST /api/boards/<name>/unpin directly (unpin is reversible, so the
    * tile-header unpin stays UNCONFIRMED), and the now-empty board is dropped
@@ -60,7 +61,8 @@ test.describe("Boards: tile-header unpin + top-bar consequence-gated Kill (co9z)
    * Steps:
    * 1. Pin win-a via POST /api/boards/<board>/pin.
    * 2. Navigate to /board/<board>; assert `win-a` is visible.
-   * 3. Assert the tile-header button named `Unpin win-a from board` is visible.
+   * 3. Assert the header's background is not transparent and the tile-header
+   *    button named `Unpin win-a from board` is visible.
    * 4. Arm a waitForRequest for the click-triggered
    *    POST /api/boards/<board>/unpin, click the header unpin glyph, and await
    *    that request.
@@ -84,6 +86,8 @@ test.describe("Boards: tile-header unpin + top-bar consequence-gated Kill (co9z)
     // UNCONFIRMED (unpin is reversible; a broken click would time out here).
     const headerUnpin = page.getByRole("button", { name: "Unpin win-a from board" });
     await expect(headerUnpin).toBeVisible({ timeout: 5_000 });
+    const headerBackground = await page.getByTestId("board-header").first().evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(headerBackground).not.toBe("rgba(0, 0, 0, 0)");
 
     const unpinReq = page.waitForRequest(
       (req) =>
