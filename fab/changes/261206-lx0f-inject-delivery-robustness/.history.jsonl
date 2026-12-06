@@ -111,3 +111,5 @@
 {"action":"end","cli":"codex","duration_s":665,"effort":"xhigh","event":"dispatch","kind":"reuse","model":"gpt-6.2-sol","run":"79f21c46","rung":"pane","stage":"hydrate","state":"done","ts":"2026-12-06T08:50:38Z"}
 {"action":"exit","driver":"fab-fff","duration_s":716,"event":"stage-transition","stage":"hydrate","state":"done","ts":"2026-12-06T08:50:51Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-06T08:50:51Z"}
+{"action":"start","cli":"kimi","event":"dispatch","kind":"fresh","model":"openrouter/moonshotai/kimi-k3.1-pro","run":"e8230c52","rung":"pane","stage":"ship","ts":"2026-12-06T09:02:57Z"}
+{"cmd":"git-pr","event":"command","ts":"2026-12-06T09:03:36Z"}
