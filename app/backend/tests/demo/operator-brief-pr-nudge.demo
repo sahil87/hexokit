@@ -1,0 +1,3 @@
+# The operator brief defers red-check and conflict fix requests to the daemon's PR nudge.
+rk operator brief --state none.yaml -L demo | sed -n '/^### PR watch$/,/^### Conflicts$/p'
+rk operator brief --state none.yaml -L demo | grep -n 'PR watch check\|rk tab show'

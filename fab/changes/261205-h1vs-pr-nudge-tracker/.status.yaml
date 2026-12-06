@@ -36,7 +36,7 @@ stage_metrics:
     ship: {started_at: "2026-12-06T03:19:07Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-06T03:20:35Z", first_started_at: "2026-12-06T03:19:07Z", active_s: 88}
 prs:
     - https://github.com/sahil87/hexokit/pull/1297
-base_branch: 261205-cynh-always-on-observe-act-loop
+base_branch: main
 true_impact:
     added: 2754
     deleted: 205
@@ -55,4 +55,4 @@ change_type_source: explicit
 summary: Send automatic CI failure and merge conflict nudges to idle agents working on open PRs.
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-06T03:20:35Z
+last_updated: 2026-12-06T03:25:40Z
