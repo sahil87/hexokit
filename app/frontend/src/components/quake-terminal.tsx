@@ -43,6 +43,7 @@ import {
   requestQuakeTerminal,
   OPEN_OPERATORS_BOARD_LABEL,
   openOperatorsBoard,
+  registerQuakeDrawerTarget,
   resolveQuakeServer,
   resolveFromOrigin,
   sendOperatorMessage,
@@ -316,8 +317,6 @@ export function QuakeTerminal() {
   const showPicker = routeServer === null && serverNames.length > 1;
   const server =
     pickerServer ?? pinnedServer ?? resolveQuakeServer(routeServer, serverNames, lastViewedRef.current);
-  // Mirrored for the once-registered seam listener (the desktop
-  // on-operator-route branch reads the resolved pair through refs).
 
   // A pinned/picked server is scoped to the route it was requested from — a
   // navigation retargets the quake terminal to the new route's server.
@@ -682,6 +681,11 @@ export function QuakeTerminal() {
     () => (server ? findOperatorWindow(sessionsByServer.get(server) ?? []) : undefined),
     [server, sessionsByServer],
   );
+  const operatorWindowId = target?.window.windowId;
+  useEffect(() => {
+    if (isMobile || machine !== "open" || !server || !operatorWindowId) return;
+    return registerQuakeDrawerTarget({ server, windowId: operatorWindowId });
+  }, [isMobile, machine, operatorWindowId, server]);
 
   // The chat subject. On an ordinary terminal route it is the route's window;
   // on the operator window's OWN route it is the validated `?from=` origin

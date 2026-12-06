@@ -16,7 +16,7 @@ import { getAllServerColors, setServerColor, getAllServerFlairs, setServerFlair,
 import { resetAgentPresetCache } from "@/lib/agent-presets";
 import { stubMatchMedia } from "@/test-utils/match-media";
 import { resetFlyoutWarmState } from "./row-flyout-card";
-import { focusSidebarCurrentRow, registerWindowFocusRestorer } from "@/lib/sidebar-events";
+import { focusSidebarCurrentRow, registerWindowFocusRestorer, subscribeWorkspaceColor } from "@/lib/sidebar-events";
 import { QUAKE_TERMINAL_EVENT } from "@/lib/quake-terminal";
 import {
   computeRowTints,
@@ -2349,40 +2349,73 @@ describe("Sidebar — server-group header card + color picker (x4sf)", () => {
     expect(document.body.contains(popover)).toBe(true);
   });
 
-  it("a swatch pick funnels through the shared seam: optimistic tint repaint + POST, popover stays open (live toggling)", async () => {
-    await renderWithColors({}); // alpha starts uncolored (gray sentinel)
-
+  it("repaints with the saved swatch and keeps the popover open", async () => {
+    await renderWithColors({});
     const container = headerContainer("alpha");
     expect(container.style.backgroundColor).toBe(rgb(tints.get(UNCOLORED_SELECTED_KEY)!.base));
 
     openColorPickerViaCard("alpha");
     const popover = screen.getByRole("listbox", { name: "Label picker" });
-    fireEvent.click(within(popover).getByRole("option", { name: "Color blue" }));
+    await act(async () => {
+      fireEvent.click(within(popover).getByRole("option", { name: "Color blue" }));
+    });
 
-    // The single write seam maps the family to its legacy descriptor ("4")
-    // and the shared handler POSTs + repaints the header tint optimistically
-    // (non-current ⇒ base shade) without waiting for any poll.
     expect(vi.mocked(setServerColor)).toHaveBeenCalledExactlyOnceWith("alpha", "4");
     expect(container.style.backgroundColor).toBe(rgb(tints.get("4")!.base));
-    // Selection does NOT dismiss (the picker's dismissal contract) — the ✕
-    // cell is the explicit close, so tint combos can be compared live.
     expect(screen.getByRole("listbox", { name: "Label picker" })).toBeInTheDocument();
     fireEvent.click(within(popover).getByLabelText("Close picker"));
     expect(screen.queryByRole("listbox", { name: "Label picker" })).not.toBeInTheDocument();
   });
 
-  it("Clear clears the optimistic entry back to the gray sentinel and POSTs null", async () => {
-    await renderWithColors({ alpha: "4" });
+  it("keeps the saved tint after a failed write and saves the next pick in order", async () => {
+    await renderWithColors({});
+    let rejectFirst!: (reason: Error) => void;
+    let resolveSecond!: () => void;
+    vi.mocked(setServerColor)
+      .mockImplementationOnce(() => new Promise<void>((_, reject) => { rejectFirst = reject; }))
+      .mockImplementationOnce(() => new Promise<void>((resolve) => { resolveSecond = resolve; }));
+    const published = vi.fn();
+    const unsubscribe = subscribeWorkspaceColor(published);
+    try {
+      const header = headerContainer("alpha");
+      const initialTint = header.style.backgroundColor;
+      openColorPickerViaCard("alpha");
+      const picker = within(screen.getByRole("listbox", { name: "Label picker" }));
+      await act(async () => {
+        fireEvent.click(picker.getByRole("option", { name: "Color red" }));
+        fireEvent.click(picker.getByRole("option", { name: "Color blue" }));
+      });
 
+      expect(setServerColor).toHaveBeenCalledExactlyOnceWith("alpha", "1");
+      expect(header.style.backgroundColor).toBe(initialTint);
+      expect(published).not.toHaveBeenCalled();
+
+      await act(async () => { rejectFirst(new Error("Could not save red")); });
+      expect(screen.getByText("Could not save red")).toBeInTheDocument();
+      expect(setServerColor).toHaveBeenNthCalledWith(2, "alpha", "4");
+      expect(header.style.backgroundColor).toBe(initialTint);
+      expect(published).not.toHaveBeenCalled();
+
+      await act(async () => { resolveSecond(); });
+      expect(header.style.backgroundColor).toBe(rgb(tints.get("4")!.base));
+      expect(published).toHaveBeenCalledExactlyOnceWith("alpha", "4");
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it("clears the saved color back to the gray sentinel when the POST succeeds", async () => {
+    await renderWithColors({ alpha: "4" });
     const container = headerContainer("alpha");
-    expect(container.style.backgroundColor).toBe(rgb(tints.get("4")!.base));
 
     openColorPickerViaCard("alpha");
-    fireEvent.click(
-      within(screen.getByRole("listbox", { name: "Label picker" })).getByRole("option", {
-        name: "Clear color",
-      }),
-    );
+    await act(async () => {
+      fireEvent.click(
+        within(screen.getByRole("listbox", { name: "Label picker" })).getByRole("option", {
+          name: "Clear color",
+        }),
+      );
+    });
 
     expect(vi.mocked(setServerColor)).toHaveBeenCalledExactlyOnceWith("alpha", null);
     expect(container.style.backgroundColor).toBe(rgb(tints.get(UNCOLORED_SELECTED_KEY)!.base));

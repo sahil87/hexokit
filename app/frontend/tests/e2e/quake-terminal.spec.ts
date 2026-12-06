@@ -1108,7 +1108,7 @@ test.describe("Quake terminal", () => {
    * Steps:
    * 1. Mock two workspaces with operators and open the second workspace's drawer on Cron.
    * 2. Click Open Operators board.
-   * 3. Verify both panes are present, the second is focused, and the drawer closes.
+   * 3. Verify both panes are present, the second xterm receives keyboard focus, and the drawer closes.
    */
   test("the drawer opens Operators and focuses the right workspace pane", async ({ page }) => {
     const secondaryServer = "zz-role-workspace";
@@ -1128,6 +1128,97 @@ test.describe("Quake terminal", () => {
     await expect(secondPane).toHaveClass(/border-accent-green/);
     await expect(firstPane).not.toHaveClass(/border-accent-green/);
     await expect(drawer(page)).toHaveCount(0);
+    await expect(secondPane.locator(".xterm-helper-textarea")).toBeFocused();
+  });
+
+  /**
+   * Proves: a palette opened during the board handoff keeps keyboard focus
+   * after xterm mounts and its typing stays off the terminal relay.
+   * Steps:
+   * 1. Hold font loading on Operators and open the board from the drawer.
+   * 2. Open the palette before releasing the terminal's fonts.
+   * 3. Wait for the relay to attach and type into the focused control.
+   * 4. Verify the palette kept the text and the relay received only a later
+   *    key typed with the terminal explicitly focused.
+   */
+  test("the palette keeps keyboard input while an operator pane finishes mounting", async ({ page }) => {
+    await mockBackend(page, true);
+    const relayInput: string[] = [];
+    let boardStreamOpened = false;
+    await page.routeWebSocket(/\/ws\/terminals/, (socket) => {
+      socket.onMessage((frame) => {
+        if (typeof frame !== "string") {
+          // Binary frames carry input after the four-byte stream id.
+          relayInput.push(frame.subarray(4).toString());
+          return;
+        }
+        const { op, id, isolate } = JSON.parse(frame);
+        if (op === "open") {
+          socket.send(JSON.stringify({ op: "opened", id }));
+          if (isolate) boardStreamOpened = true;
+        }
+      });
+    });
+    await page.addInitScript(() => {
+      const load = document.fonts.load.bind(document.fonts);
+      const boardFonts = new Promise<void>((resolve) => {
+        document.addEventListener("release-board-terminal-fonts", () => resolve(), { once: true });
+      });
+      document.fonts.load = async (...args) => {
+        if (location.pathname === "/board/operators") await boardFonts;
+        return load(...args);
+      };
+    });
+    await gotoWindow(page);
+    await openDrawerViaChord(page);
+    await drawer(page).getByRole("button", { name: "Open Operators board" }).click();
+    await expect(page).toHaveURL("/board/operators");
+    await expect(drawer(page)).toHaveCount(0);
+
+    const paletteInput = await openPalette(page);
+    await expect(paletteInput).toBeFocused();
+    const terminalInput = page.getByRole("group", { name: "board pane operator", exact: true })
+      .locator(".xterm-helper-textarea");
+    await expect(terminalInput).toHaveCount(0);
+    await page.evaluate(() => document.dispatchEvent(new Event("release-board-terminal-fonts")));
+    await expect(terminalInput).toBeAttached();
+    await expect.poll(() => boardStreamOpened).toBe(true);
+    await page.keyboard.type("probe");
+
+    await expect(paletteInput).toBeFocused();
+    await expect(paletteInput).toHaveValue("probe");
+    expect(relayInput).toEqual([]);
+
+    await page.keyboard.press("Escape");
+    await terminalInput.focus();
+    await page.keyboard.type("z");
+    await expect.poll(() => relayInput.join("")).toBe("z");
+  });
+
+  /**
+   * Proves: the palette handoff follows the drawer's selected workspace from
+   * a board route and gives that operator's terminal keyboard focus.
+   *
+   * Steps:
+   * 1. Mock two operator workspaces and open the drawer on Conductors.
+   * 2. Choose the second workspace and invoke Open Operators board from the palette.
+   * 3. Verify the board route opens with the second xterm input focused.
+   */
+  test("the palette opens Operators at the workspace picked in the drawer", async ({ page }) => {
+    const secondaryServer = "zz-role-workspace";
+    await mockBackend(page, true, SEND_OK, "idle", false, secondaryServer);
+    await page.goto("/board/conductors");
+    await expect(page.getByText(/No Conductor is running/)).toBeVisible();
+    await page.keyboard.press("Shift+Control+j");
+    await drawer(page).getByRole("combobox", { name: "Operator workspace" }).selectOption(secondaryServer);
+
+    const paletteInput = await openPalette(page);
+    await paletteInput.fill("Open Operators board");
+    await page.getByRole("option", { name: "Operator: Open Operators board" }).click();
+
+    await expect(page).toHaveURL("/board/operators");
+    const selected = page.getByRole("group", { name: "board pane secondary-operator", exact: true });
+    await expect(selected.locator(".xterm-helper-textarea")).toBeFocused();
   });
 
   /**

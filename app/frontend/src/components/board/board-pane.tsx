@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from "react";
 import { TerminalClient } from "@/components/terminal-client";
 import { useFocusedTerminal } from "@/contexts/focused-terminal-context";
 import { BOARD_PANE_MIN_WIDTH } from "@/hooks/use-pane-widths";
@@ -7,7 +7,8 @@ import type { BoardEntry } from "@/api/boards";
 import type { BoardPaneDragProps, BoardPaneDropProps } from "@/hooks/use-board-pane-reorder";
 
 export interface BoardPaneHandle {
-  focus: () => void;
+  /** A claim lets a one-shot handoff wait for xterm and reject stale requests. */
+  focus: (claim?: () => boolean) => void;
 }
 
 interface BoardPaneProps {
@@ -103,11 +104,24 @@ export const BoardPane = forwardRef<BoardPaneHandle, BoardPaneProps>(function Bo
   // panes no longer render any per-pane compose surface.
   const { focused, setFocused } = useFocusedTerminal();
 
+  const deferredFocus = useRef<(() => boolean) | null>(null);
+  const focusWhenReady = useCallback(() => {
+    const claim = deferredFocus.current;
+    const focus = focusFnRef.current;
+    if (!claim || !focus) return;
+    deferredFocus.current = null;
+    if (claim()) focus();
+  }, []);
   useImperativeHandle(ref, () => ({
-    focus() {
-      focusFnRef.current?.();
+    focus(claim) {
+      if (claim) {
+        deferredFocus.current = claim;
+        focusWhenReady();
+      } else {
+        focusFnRef.current?.();
+      }
     },
-  }));
+  }), [focusWhenReady]);
 
   // Register this pane as the BottomBar's focused input target whenever it
   // is the focused pane (parent sets `isFocused={idx === focusedIndex}`).
@@ -214,6 +228,7 @@ export const BoardPane = forwardRef<BoardPaneHandle, BoardPaneProps>(function Bo
             server={entry.server}
             wsRef={wsRef}
             focusRef={focusFnRef}
+            onFocusReady={focusWhenReady}
             registerFocus={false}
             isolate={isolate}
             scrollLocked={scrollLocked}

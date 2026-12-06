@@ -140,13 +140,43 @@ export function drainPendingQuakeRequest(): QuakeTerminalRequest | null {
 
 export const OPEN_OPERATORS_BOARD_LABEL = "Open Operators board";
 
+type QuakeDrawerTarget = { server: string; windowId: string };
+let quakeDrawerTarget: QuakeDrawerTarget | null = null;
+const drawerTargetListeners = new Set<() => void>();
+
+function setQuakeDrawerTarget(target: QuakeDrawerTarget | null): void {
+  quakeDrawerTarget = target;
+  for (const listener of drawerTargetListeners) listener();
+}
+
+// The drawer owns workspace overrides that route-level consumers cannot derive.
+export function registerQuakeDrawerTarget(target: QuakeDrawerTarget): () => void {
+  setQuakeDrawerTarget(target);
+  return () => {
+    if (quakeDrawerTarget === target) setQuakeDrawerTarget(null);
+  };
+}
+
+function subscribeQuakeDrawerTarget(listener: () => void): () => void {
+  drawerTargetListeners.add(listener);
+  return () => { drawerTargetListeners.delete(listener); };
+}
+
+function getQuakeDrawerTarget() {
+  return quakeDrawerTarget;
+}
+
+export function useQuakeDrawerTarget() {
+  return useSyncExternalStore(subscribeQuakeDrawerTarget, getQuakeDrawerTarget, getQuakeDrawerTarget);
+}
+
 export type OperatorsBoardNavigate = (opts: {
   to: "/board/$name";
   params: { name: string };
 }) => void | Promise<void>;
 
 export function openOperatorsBoard(
-  target: { server: string; windowId: string },
+  target: QuakeDrawerTarget,
   navigate: OperatorsBoardNavigate,
 ): void {
   const request = requestOperatorBoardFocus(target);

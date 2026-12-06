@@ -221,6 +221,8 @@ type TerminalClientProps = {
   wsRef: React.MutableRefObject<WebSocket | null>;
   onSessionNotFound?: () => void;
   focusRef?: React.MutableRefObject<(() => void) | null>;
+  /** Called after xterm has mounted its input and filled focusRef. */
+  onFocusReady?: () => void;
   /**
    * Imperative addon seams for the tile layer (the focusRef convention:
    * filled at init when provided, nulled on cleanup). The addons load
@@ -311,6 +313,7 @@ export function TerminalClient({
   wsRef,
   onSessionNotFound,
   focusRef,
+  onFocusReady,
   searchAddonRef,
   serializeAddonRef,
   terminalRef: terminalSeamRef,
@@ -330,6 +333,8 @@ export function TerminalClient({
   // `containerRef` (the element whose box visually IS the pane).
   const containerRef = useRef<HTMLDivElement | null>(null);
   const xtermRef = useRef<import("@xterm/xterm").Terminal | null>(null);
+  const onFocusReadyRef = useRef(onFocusReady);
+  onFocusReadyRef.current = onFocusReady;
   const fitAddonRef = useRef<import("@xterm/addon-fit").FitAddon | null>(null);
   const onGridChangeRef = useRef(onGridChange);
   onGridChangeRef.current = onGridChange;
@@ -718,6 +723,7 @@ export function TerminalClient({
       resizeObserver.observe(terminalRef.current);
       if (focusRef) focusRef.current = () => xtermRef.current?.focus();
       setTerminalReady(true);
+      onFocusReadyRef.current?.();
     }
 
     init();

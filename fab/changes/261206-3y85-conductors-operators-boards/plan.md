@@ -185,11 +185,11 @@ The change SHALL add `app/frontend/tests/demo/role-boards.demo.ts` (desktop and 
 - [x] T006 Render the per-board help text with the start command as inline code on an empty built-in board in `app/frontend/src/components/board/board-page.tsx`, not while loading; add tests <!-- R6 -->
 - [x] T007 In `app/frontend/src/components/sidebar/boards-section.tsx` render the two built-in rows first with label and member count, not draggable and not drop targets, keep the pin hint and the pinned-board header count, and default the panel open; add or extend the component test <!-- R4 -->
 - [x] T008 [P] In `app/frontend/src/components/host-overview-page.tsx` render the two built-in tiles first in the BOARDS zone, not draggable, keeping the pinned-board count line and hint; extend `host-overview-page.test.tsx` <!-- R4 -->
-- [x] T009 Add `Board: Switch to Conductors` and `Board: Switch to Operators` ahead of the pinned boards in `boardActions` in `app/frontend/src/app.tsx`, and show the built-in label in the board heading and switcher (`app/frontend/src/components/top-bar.tsx` or where the heading resolves the name); extend the palette and top-bar tests <!-- R4 -->
+- [x] T009 Add `Board: Switch to Conductors` and `Board: Switch to Operators` ahead of the pinned boards in `boardActions` in `app/frontend/src/app.tsx`, and show the built-in label in the board heading and switcher (`app/frontend/src/components/top-bar.tsx` or where the heading resolves the name); extend the palette and top-bar tests <!-- R4 --> <!-- rework: cycle 2: the board-switch reorder also overrides ranking among pinned boards (prod-legacy before prod on an exact "prod" query); promote only the matching built-ins -->
 - [x] T010 [P] Reject a reserved name inline in the new-board input of `app/frontend/src/components/sidebar/pin-popover.tsx`, with a test <!-- R8 -->
-- [x] T011 Colour the idle border of `BoardPane` from the pane's workspace: read `server_colors`, resolve with `computeRowBorders`, apply the precedence in `app/frontend/src/components/board/board-pane.tsx`, and repaint in the same tab when the sidebar changes a workspace colour (share the sidebar's map or add an event beside those in `app/frontend/src/lib/sidebar-events.ts`); add tests for the precedence <!-- R9 -->
+- [x] T011 Colour the idle border of `BoardPane` from the pane's workspace: read `server_colors`, resolve with `computeRowBorders`, apply the precedence in `app/frontend/src/components/board/board-pane.tsx`, and repaint in the same tab when the sidebar changes a workspace colour (share the sidebar's map or add an event beside those in `app/frontend/src/lib/sidebar-events.ts`); add tests for the precedence <!-- R9 --> <!-- rework: a failed colour save leaves the rejected colour on the board pane; publish on success or restore the last saved colour -->
 - [x] T012 In `app/frontend/src/app.tsx` gate `operatorPage` on the mobile rule, and on desktop turn an operator-route arrival with `?tab=tasks|activity|cron` into a drawer open on that segment plus a replace navigation that drops the param <!-- R10 R13 R14 -->
-- [x] T013 In `app/frontend/src/components/quake-terminal.tsx` and `quake-launcher.tsx` make the on-operator-route path and the launcher's operator-route special cases mobile-only; relabel the ⤢ control `Open Operators board` and navigate to `/board/operators` with a one-shot in-memory pane-focus request (new small module, buffer pattern of `requestQuakeTerminal`) that `board-page.tsx` consumes through its `focusIntentRef` seam when entries arrive <!-- R11 R12 -->
+- [x] T013 In `app/frontend/src/components/quake-terminal.tsx` and `quake-launcher.tsx` make the on-operator-route path and the launcher's operator-route special cases mobile-only; relabel the ⤢ control `Open Operators board` and navigate to `/board/operators` with a one-shot in-memory pane-focus request (new small module, buffer pattern of `requestQuakeTerminal`) that `board-page.tsx` consumes through its `focusIntentRef` seam when entries arrive <!-- R11 R12 --> <!-- rework: cycle 2: the deferred terminal focus fires behind a modal opened in the meantime and sends its typing to the operator terminal; cancel the pending focus when a later user action takes focus -->
 - [x] T014 Update the unit tests that assert the desktop operator page: `app/frontend/src/app.test.tsx`, `src/lib/quake-terminal.test.ts`, `src/components/quake-terminal.test.tsx`, `src/components/quake-launcher.test.tsx`, `src/components/compose-strip.test.tsx`, `src/hooks/use-global-palette-actions.test.tsx`, and add tests for R10–R13 <!-- R15 -->
 
 ### Phase 3: Integration & Edge Cases
@@ -200,7 +200,7 @@ The change SHALL add `app/frontend/tests/demo/role-boards.demo.ts` (desktop and 
 
 ### Phase 4: Polish
 
-- [x] T018 Update `docs/site/boards.md`, `docs/site/skill.md`, `README.md`, `docs/specs/api.md`, `docs/specs/mcp.md` and `docs/specs/cron.md` after checking `shll standards`; run `scripts/sync-skill.sh` if a skill topic changed <!-- R17 -->
+- [x] T018 Update `docs/site/boards.md`, `docs/site/skill.md`, `README.md`, `docs/specs/api.md`, `docs/specs/mcp.md` and `docs/specs/cron.md` after checking `shll standards`; run `scripts/sync-skill.sh` if a skill topic changed <!-- R17 --> <!-- rework: docs/specs/cron.md still says new push notifications target ?tab=log at line 684 -->
 - [x] T019 Run the gates: `just lint`, `just test-backend`, the frontend type check, `just test-frontend`, `just test-e2e` for the touched specs (`builtin-boards`, `operator-page`, `quake-terminal`, `mobile-cron-tabs`, `board-`, `control-gallery`), and `just build`; fix what the change broke <!-- R15 -->
 
 ## Execution Order
@@ -216,59 +216,67 @@ The change SHALL add `app/frontend/tests/demo/role-boards.demo.ts` (desktop and 
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `lib/builtin-boards.ts` defines exactly the two boards in order, with case-insensitive lookup and labels
-- [ ] A-002 R2: `deriveRoleBoardEntries` returns exact-role windows across servers, hidden sessions included, in server, session, window order
-- [ ] A-003 R3: A built-in board's entries come from `SessionContext`, load only after every server's first payload, and update live
-- [ ] A-004 R4: The sidebar, Host zone, top-bar switcher and palette list Conductors then Operators first, with labels
-- [ ] A-005 R5: A built-in board page renders role members with no unpin, reorder or move affordance, the `{server} › {window}` crumb and isolated attach
-- [ ] A-006 R6: An empty built-in board shows its help text with the start command as inline code
-- [ ] A-007 R7: `internal/tmux` has a closed set for reserved board names, and `Pin` and `Reorder` refuse them with a typed error
-- [ ] A-008 R8: Pin and reorder to a reserved name return 400 with the message, and the pin popover rejects the name inline
-- [ ] A-009 R9: A board pane's idle border takes its workspace's `server_colors` colour
-- [ ] A-010 R12: The drawer's ⤢ control is labelled `Open Operators board` and lands on `/board/operators` with the drawer's operator pane focused
-- [ ] A-011 R13: A desktop `?tab=` arrival on the operator route opens the drawer on that segment and removes the param
-- [ ] A-012 R16: `role-boards` demo specs exist for the web and CLI lanes
-- [ ] A-013 R17: The listed docs describe the built-in boards, the reserved names and the desktop cron link
+- [x] A-001 R1: `lib/builtin-boards.ts` defines exactly the two boards in order, with case-insensitive lookup and labels
+- [x] A-002 R2: `deriveRoleBoardEntries` returns exact-role windows across servers, hidden sessions included, in server, session, window order
+- [x] A-003 R3: A built-in board's entries come from `SessionContext`, load only after every server's first payload, and update live
+- [x] A-004 R4: The sidebar, Host zone, top-bar switcher and palette list Conductors then Operators first, with labels — Re-review: The rendered palette lists Conductors, Operators, then pinned boards. Searching for the full label `Board: Switch to prod` ranks `prod` above `prod-legacy`, and pressing Enter selects `prod`.
+- [x] A-005 R5: A built-in board page renders role members with no unpin, reorder or move affordance, the `{server} › {window}` crumb and isolated attach
+- [x] A-006 R6: An empty built-in board shows its help text with the start command as inline code
+- [x] A-007 R7: `internal/tmux` has a closed set for reserved board names, and `Pin` and `Reorder` refuse them with a typed error
+- [x] A-008 R8: Pin and reorder to a reserved name return 400 with the message, and the pin popover rejects the name inline
+- [x] A-009 R9: A board pane's idle border takes its workspace's `server_colors` colour — Re-review: The idle border kept its saved colour after HTTP 500 and changed on the next successful save without a reload.
+- [x] A-010 R12: The drawer's ⤢ control is labelled `Open Operators board` and lands on `/board/operators` with the drawer's operator pane focused — Re-review: The drawer and palette opened the selected workspace's operator pane with keyboard focus. When the user opened the palette before xterm finished mounting, the palette kept the typed text and the isolated relay received none.
+- [x] A-011 R13: A desktop `?tab=` arrival on the operator route opens the drawer on that segment and removes the param
+- [x] A-012 R16: `role-boards` demo specs exist for the web and CLI lanes
+- [x] A-013 R17: The listed docs describe the built-in boards, the reserved names and the desktop cron link — Re-review: The cron spec and route parser agree on `?tab=cron`, the legacy `list` and `log` aliases, and the distinct `activity` segment.
 
 ### Behavioral Correctness
 
-- [ ] A-014 R10: On desktop the operator window's route renders no segment strip and no forced footer compose strip
-- [ ] A-015 R11: On desktop the quake chord opens the drawer on the operator's own route and the launcher latches
-- [ ] A-016 R8: `GET /api/boards` omits a pin-derived board with a reserved name and keeps the rest in stored order
-- [ ] A-017 R4: The Boards panel defaults open, and its header count still counts pinned boards only
+- [x] A-014 R10: On desktop the operator window's route renders no segment strip and no forced footer compose strip
+- [x] A-015 R11: On desktop the quake chord opens the drawer on the operator's own route and the launcher latches
+- [x] A-016 R8: `GET /api/boards` omits a pin-derived board with a reserved name and keeps the rest in stored order
+- [x] A-017 R4: The Boards panel defaults open, and its header count still counts pinned boards only
 
 ### Scenario Coverage
 
-- [ ] A-018 R3: An e2e test shows a pane appearing after a role stamp and disappearing after the role is cleared, without a reload
-- [ ] A-019 R12: An e2e test shows ⤢ focusing the right pane on the Operators board
-- [ ] A-020 R14: The mobile cases of `mobile-cron-tabs.spec.ts` pass unmodified, its one desktop case asserts no strip on desktop, and the mobile cases of `operator-page.spec.ts` still pass
-- [ ] A-021 R15: Go, Vitest and Playwright tests cover R1–R13, and every new or changed Playwright test carries a Proves and Steps comment
+- [x] A-018 R3: An e2e test shows a pane appearing after a role stamp and disappearing after the role is cleared, without a reload
+- [x] A-019 R12: An e2e test shows ⤢ focusing the right pane on the Operators board — Re-review: The two-workspace Playwright test checks focus on the chosen operator's xterm textarea. The delayed-mount test also checks that the relay receives a key after the test explicitly focuses the terminal.
+- [x] A-020 R14: The mobile cases of `mobile-cron-tabs.spec.ts` pass unmodified, its one desktop case asserts no strip on desktop, and the mobile cases of `operator-page.spec.ts` still pass
+- [x] A-021 R15: Go, Vitest and Playwright tests cover R1–R13, and every new or changed Playwright test carries a Proves and Steps comment — Re-review: The new Playwright case includes Proves and Steps, verifies palette focus and text during terminal startup, and checks the relay with an explicit terminal input afterward.
 
 ### Edge Cases & Error Handling
 
-- [ ] A-022 R2: `operator-run` windows and rows with an empty `windowId` are never board members
-- [ ] A-023 R6: The help text does not show while a server's first payload is outstanding
-- [ ] A-024 R7: `Unpin` accepts a reserved name, so a pre-existing pin can be removed
-- [ ] A-025 R9: A waiting or focused pane keeps its status border over the workspace colour, and a server with no colour renders as before
-- [ ] A-026 R4: No pin surface (popover list, pin palette actions, pin glyph, `Board: Unpin Current Window`) lists a built-in board
-- [ ] A-027 R5: The Kill dialog on a built-in board has no `[Unpin instead]` and focuses `[Cancel]` first
+- [x] A-022 R2: `operator-run` windows and rows with an empty `windowId` are never board members
+- [x] A-023 R6: The help text does not show while a server's first payload is outstanding
+- [x] A-024 R7: `Unpin` accepts a reserved name, so a pre-existing pin can be removed
+- [x] A-025 R9: A waiting or focused pane keeps its status border over the workspace colour, and a server with no colour renders as before — Re-review: The idle pane remained uncoloured after a rejected first save. With a stored colour, a rejection kept the previous border and focusing the pane still took precedence.
+- [x] A-026 R4: No pin surface (popover list, pin palette actions, pin glyph, `Board: Unpin Current Window`) lists a built-in board
+- [x] A-027 R5: The Kill dialog on a built-in board has no `[Unpin instead]` and focuses `[Cancel]` first
 
 ### Code Quality
 
-- [ ] A-028 Pattern consistency: New code follows the naming and structure of the surrounding board, sidebar and quake-terminal code
-- [ ] A-029 No unnecessary duplication: Existing helpers are reused (`computeRowBorders`, `getAllServerColors`, the `requestQuakeTerminal` buffer pattern, `BoardEntry`)
-- [ ] A-030 Closed sets: The reserved board names are a named Go type with constants and a parse function, with no raw conversion outside its package
-- [ ] A-031 Type narrowing: New frontend code uses guards and unions, not `as` casts
-- [ ] A-032 No client polling: Built-in board membership uses the sessions stream, with no `setInterval` fetch
-- [ ] A-033 No magic strings: Board names, labels, roles and help text come from the one definitions table
-- [ ] A-034 Comments state constraints only: no narration, no change IDs or PR numbers
-- [ ] A-035 No new route, settings key or HTTP endpoint is added
+- [x] A-028 Pattern consistency: New code follows the naming and structure of the surrounding board, sidebar and quake-terminal code
+- [x] A-029 No unnecessary duplication: Existing helpers are reused (`computeRowBorders`, `getAllServerColors`, the `requestQuakeTerminal` buffer pattern, `BoardEntry`)
+- [x] A-030 Closed sets: The reserved board names are a named Go type with constants and a parse function, with no raw conversion outside its package
+- [x] A-031 Type narrowing: New frontend code uses guards and unions, not `as` casts
+- [x] A-032 No client polling: Built-in board membership uses the sessions stream, with no `setInterval` fetch
+- [x] A-033 No magic strings: Board names, labels, roles and help text come from the one definitions table
+- [x] A-034 Comments state constraints only: no narration, no change IDs or PR numbers
+- [x] A-035 No new route, settings key or HTTP endpoint is added
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `app/frontend/src/components/quake-launcher.tsx:28` — The launcher still threads `routeWindow` through the top bar and overflow menu. The shared hook now reads only `routeServer`.
+
+## Deferred Findings
+
+- scope — `app/frontend/src/components/host-overview-page.tsx:374` — Both role boards are clickable on Host, but searching its palette for `Board: Switch to` returns neither. The intake names the terminal and board action registries. Extending the Host registry would give both tiles a keyboard equivalent.
 
 ## Assumptions
 

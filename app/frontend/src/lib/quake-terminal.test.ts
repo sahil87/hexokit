@@ -39,7 +39,8 @@ import {
   writeQuakeOpacity,
 } from "./quake-terminal";
 import { act, renderHook } from "@testing-library/react";
-import { clearOperatorBoardFocus, useOperatorBoardFocus } from "./operator-board-focus";
+import { clearOperatorBoardFocus, requestOperatorBoardFocus, useOperatorBoardFocus } from "./operator-board-focus";
+import { acquire } from "./overlay-presence";
 import { getComposeDraft, hydrateComposeDrafts, setComposeText } from "./compose-draft-store";
 import { entryKey } from "@/store/window-store";
 import type { ProjectSession, WindowInfo } from "@/types";
@@ -80,6 +81,27 @@ it("buffers the workspace and window for the Operators board to consume once", (
   expect(getQuakeMachineState()).toBe("rest");
   if (request) act(() => clearOperatorBoardFocus(request));
   expect(result.current).toBeNull();
+});
+
+it("keeps the handoff while the originating overlay closes and cancels when another opens", () => {
+  const closeDrawer = acquire("modal");
+  const request = requestOperatorBoardFocus({ server: "second", windowId: "@9" });
+  const { result } = renderHook(useOperatorBoardFocus);
+  act(closeDrawer);
+  expect(result.current).toBe(request);
+
+  act(() => {
+    const closePalette = acquire("modal");
+    closePalette();
+  });
+  expect(result.current).toBeNull();
+  expect(clearOperatorBoardFocus(request)).toBe(false);
+});
+
+it.each(["pointerdown", "keydown", "focusin"])("cancels the handoff on a later %s", (type) => {
+  const request = requestOperatorBoardFocus({ server: "second", windowId: "@9" });
+  act(() => { document.body.dispatchEvent(new Event(type, { bubbles: true })); });
+  expect(clearOperatorBoardFocus(request)).toBe(false);
 });
 
 describe("resolveQuakeServer", () => {

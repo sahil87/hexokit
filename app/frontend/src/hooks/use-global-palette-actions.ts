@@ -27,7 +27,7 @@ import { adjacentShellServer, HOST_ACTIONS_OPEN_EVENT, HOST_EDIT_OPEN_EVENT, HOS
 import { buildNavActions, type NavMode } from "@/lib/palette/nav";
 import { buildShellHostCycleActions } from "@/lib/palette/shell";
 import { buildOperatorCheckNowAction, buildQuakeTerminalAction, buildQuakeTerminalActivityAction, buildQuakeTerminalCronAction, buildQuakeTerminalOpenOperatorsBoardAction, buildQuakeTerminalPinAction, buildQuakeTerminalResetSizeAction, buildQuakeTerminalTasksAction, buildOperatorStartAction } from "@/lib/palette/quake-terminal";
-import { useQuakeMachineState, useQuakePinned, useQuakeTerminalContext } from "@/lib/quake-terminal";
+import { useQuakeDrawerTarget, useQuakeMachineState, useQuakePinned, useQuakeTerminalContext } from "@/lib/quake-terminal";
 import { buildUpdateActions, buildMaintenanceActions, buildCheckActions } from "@/lib/palette/update";
 import { buildVersionAction, displayVersion } from "@/lib/palette/version";
 import { buildEasterEggActions } from "@/lib/palette/easter-eggs";
@@ -474,20 +474,10 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
     () => buildQuakeTerminalPinAction(quakePinned),
     [quakePinned],
   );
-  // The quake terminal's resolved server + operator window — the same
-  // resolution the drawer and launcher use (route server wins), tolerant of a
-  // missing SessionProvider.
-  const quakeCtx = useQuakeTerminalContext();
-  // The drawer's board handoff is available while its operator resolves.
+  const drawerTarget = useQuakeDrawerTarget();
   const openOperatorsBoardEntry: PaletteAction | null = useMemo(
-    () =>
-      quakeCtx.server && quakeCtx.target
-        ? buildQuakeTerminalOpenOperatorsBoardAction(
-            { server: quakeCtx.server, windowId: quakeCtx.target.window.windowId },
-            navigate,
-          )
-        : null,
-    [quakeCtx.server, quakeCtx.target, navigate],
+    () => drawerTarget ? buildQuakeTerminalOpenOperatorsBoardAction(drawerTarget, navigate) : null,
+    [drawerTarget, navigate],
   );
   // Start operator — listed only while the resolved server has NO operator
   // window (degrade to absent, never disabled), on both form factors: it is
@@ -496,6 +486,7 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
   // palette has no drawer to retarget. The POST carries the viewed window
   // when the Terminal route's server is the one being started, so the
   // operator opens where the user is.
+  const quakeCtx = useQuakeTerminalContext();
   const operatorStartEntry: PaletteAction | null = useMemo(
     () =>
       quakeCtx.server && !quakeCtx.target

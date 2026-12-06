@@ -13,6 +13,7 @@ import { INPUT_FOCUS } from "@/components/controls";
 import { useKeybindings } from "@/hooks/use-keybindings";
 import { matchesCombo, type EffectiveBinding } from "@/lib/keybindings";
 import { shouldShowAskOperatorRow } from "@/lib/quake-terminal";
+import { BUILTIN_BOARDS } from "@/lib/builtin-boards";
 import { rankActions } from "@/lib/palette/rank";
 import { readPaletteMru, recordPaletteUse } from "@/lib/palette/mru";
 
@@ -119,10 +120,20 @@ export function CommandPalette({ actions, askOperator, onOpenChange }: CommandPa
     if (confirming || picking || subListing) inputRef.current?.focus();
   }, [confirming, picking, pickedKeys, subListing]);
 
-  const rankedActions = useMemo(
-    () => rankActions(actions, query, mru),
-    [actions, query, mru],
-  );
+  const rankedActions = useMemo(() => {
+    const ranked = rankActions(actions, query, mru);
+    // Promote the built-ins within board-switch slots, preserving pinned search rank.
+    const isBoardSwitch = (action: PaletteAction) => action.id.startsWith("board-switch-");
+    const matches = ranked.filter(isBoardSwitch);
+    const builtIns = BUILTIN_BOARDS.flatMap(({ name }) => {
+      const match = matches.find((action) => action.id === `board-switch-${name}`);
+      return match ? [match] : [];
+    });
+    if (builtIns.length === 0) return ranked;
+    const switches = [...builtIns, ...matches.filter((action) => !builtIns.includes(action))];
+    let nextSwitch = 0;
+    return ranked.map((action) => isBoardSwitch(action) ? switches[nextSwitch++] : action);
+  }, [actions, query, mru]);
 
   const baseFiltered = confirming
     ? [

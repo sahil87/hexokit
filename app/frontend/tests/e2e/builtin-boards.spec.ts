@@ -2,6 +2,8 @@
  * Uses the real daemon, state socket and relay on the isolated Playwright rig.
  * Each test seeds its own detached group and restores its workspace color on
  * teardown. Both desktop and phone viewports drive the same Boards sidebar.
+ * The idle-border test intercepts the first workspace-color save to verify
+ * how the sidebar and board respond when the daemon rejects it.
  */
 import { expect, test } from "@playwright/test";
 import type { SettingsEntry } from "../../src/api/client";
@@ -75,13 +77,15 @@ for (const mobile of [false, true]) {
 }
 
 /**
- * Proves: the idle workspace border comes from stored color, green takes
- * precedence on focus, and the role pane's Kill confirmation focuses Cancel.
+ * Proves: the idle border tracks successful workspace-color saves, survives
+ * a failed save, and gives precedence to the green focus border. The role
+ * pane's Kill confirmation focuses Cancel.
  * Steps:
  * 1. Stamp two operator windows and set the rig workspace color.
- * 2. Open Operators, change the workspace color from the sidebar, and focus the second pane.
- * 3. Open Kill through the palette and check the safe default action.
- * 4. Clear the rig's workspace color.
+ * 2. Open Operators and reject the first color save. Verify the existing border.
+ * 3. Save the color successfully, check the border, and focus the second pane.
+ * 4. Open Kill through the palette and check the safe default action.
+ * 5. Restore the rig's workspace color.
  */
 test("idle board panes use workspace color and role-pane Kill focuses Cancel", async ({ page }) => {
   const windows = listWindows(GROUP);
@@ -107,11 +111,26 @@ test("idle board panes use workspace color and role-pane Kill focuses Cancel", a
       .getByRole("option", { name: new RegExp(TMUX_SERVER) });
     await workspace.hover();
     await page.getByTestId("row-flyout-color-action").click();
+    const picker = page.getByRole("listbox", { name: "Color picker" });
+    const red = picker.getByRole("option", { name: "Color red", exact: true });
+    let rejectNextColorSave = true;
+    await page.route("**/api/settings", (route) => {
+      const request = route.request();
+      if (rejectNextColorSave && request.method() === "POST" && request.postDataJSON()?.server_colors) {
+        rejectNextColorSave = false;
+        return route.fulfill({ status: 500, json: { error: "Workspace color save rejected" } });
+      }
+      return route.fallback();
+    });
+    await red.click();
+    await expect(page.getByText("Workspace color save rejected")).toBeVisible();
+    await expect.poll(() => pane.evaluate((el) => getComputedStyle(el).borderTopColor))
+      .toBe(originalBorder);
+
     const colorPost = page.waitForResponse((response) =>
       new URL(response.url()).pathname === "/api/settings" && response.request().method() === "POST",
     );
-    await page.getByRole("listbox", { name: "Color picker" })
-      .getByRole("option", { name: "Color red", exact: true }).click();
+    await red.click();
     expect((await colorPost).ok()).toBe(true);
     await expect.poll(() => pane.evaluate((el) => getComputedStyle(el).borderTopColor))
       .not.toBe(originalBorder);

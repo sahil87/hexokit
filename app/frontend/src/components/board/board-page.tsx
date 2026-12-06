@@ -1,10 +1,10 @@
 import { clearOperatorBoardFocus, useOperatorBoardFocus } from "@/lib/operator-board-focus";
-import { getAllServerColors } from "@/api/client";
+import { isModalOpen, subscribe as subscribeOverlayPresence } from "@/lib/overlay-presence";
 import { useTheme } from "@/contexts/theme-context";
-import { subscribeWorkspaceColor } from "@/lib/sidebar-events";
+import { useWorkspaceColors } from "@/hooks/use-workspace-colors";
 import { computeRowBorders } from "@/themes";
 import { BUILTIN_BOARDS, boardLabel, builtinBoard } from "@/lib/builtin-boards";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Link, useNavigate, useParams, useRouter } from "@tanstack/react-router";
 import { useBoardEntries, useBoards, useRoleBoardEntries } from "@/hooks/use-boards";
 import { useIsMobile } from "@/hooks/use-is-mobile";
@@ -104,26 +104,11 @@ function BoardPageInner() {
 
 function useWorkspaceBorders() {
   const { theme } = useTheme();
-  const [colors, setColors] = useState<Record<string, string | undefined>>({});
-  useEffect(() => {
-    let active = true;
-    const changed = new Map<string, string | undefined>();
-    const unsubscribe = subscribeWorkspaceColor((server, color) => {
-      changed.set(server, color ?? undefined);
-      setColors((prev) => ({ ...prev, [server]: color ?? undefined }));
-    });
-    void getAllServerColors().then((stored) => {
-      if (active) setColors({ ...stored, ...Object.fromEntries(changed) });
-    }).catch(() => {});
-    return () => {
-      active = false;
-      unsubscribe();
-    };
-  }, []);
+  const colors = useWorkspaceColors();
   return useMemo(() => {
     const borders = computeRowBorders(theme.palette, theme.category);
     return new Map(Object.entries(colors).map(([server, descriptor]) => [
-      server, descriptor === undefined ? undefined : borders.get(descriptor),
+      server, borders.get(descriptor),
     ]));
   }, [colors, theme]);
 }
@@ -232,37 +217,46 @@ function BoardPageContent({ name }: { name: string }) {
   const prevFocusedIndexRef = useRef(0);
 
   const pendingOperatorFocus = useOperatorBoardFocus();
+  const operatorHandoff = definition?.role === "operator" ? pendingOperatorFocus : null;
+  const cancelOperatorHandoff = useCallback(() => {
+    if (operatorHandoff) clearOperatorBoardFocus(operatorHandoff);
+  }, [operatorHandoff]);
+  const modalOpen = useSyncExternalStore(subscribeOverlayPresence, isModalOpen, isModalOpen);
+  useLayoutEffect(() => {
+    if (!operatorHandoff) return;
+    const { pathname } = router.history.location;
+    return router.history.subscribe(({ location }) => {
+      if (location.pathname !== pathname) clearOperatorBoardFocus(operatorHandoff);
+    });
+  }, [operatorHandoff, router.history]);
+  const [carouselIndex, setCarouselIndex] = useState(0);
 
   // Single focus authority: keeps `focusedKeyRef` synced, reconciles the index
   // to the key when the order shifts, and imperatively focuses the terminal —
   // always by KEY so a keystroke lands in the intended pane both on the
   // optimistic move (order not yet echoed) and after the authoritative order
-  // settles. Imperative focus fires ONLY on true user intent (`focusIntentRef`)
-  // — a `board-changed` SSE refetch alone (remote reorder/pin/unpin) reconciles
-  // the index but never sets the flag, so it never yanks DOM focus into a
-  // terminal even when the reconcile shifts the focused pane's index (6dh9;
-  // the index-change proxy could not tell an own-move follow from a remote
-  // reconcile — cycle-2 must-fix #1 was the coarser first cut).
+  // settles. A pane action or a drawer handoff supplies the user intent for
+  // imperative focus. A passive SSE refetch only reconciles the index.
   useEffect(() => {
     const keys = entries.map((e) => `${e.server}:${e.windowId}`);
     const sig = keys.join("|");
     const orderChanged = prevOrderSigRef.current !== sig;
     prevOrderSigRef.current = sig;
 
-    // A drawer handoff can arrive before this route or its target pane mounts.
-    if (definition?.role === "operator" && pendingOperatorFocus) {
-      const target = keys.indexOf(`${pendingOperatorFocus.server}:${pendingOperatorFocus.windowId}`);
+    // The drawer's request remains claimable until the pane can focus xterm.
+    let handoff = null;
+    if (operatorHandoff) {
+      const target = keys.indexOf(`${operatorHandoff.server}:${operatorHandoff.windowId}`);
       if (target !== -1) {
-        clearOperatorBoardFocus(pendingOperatorFocus);
-        focusIntentRef.current = true;
         focusedKeyRef.current = keys[target];
-        prevFocusedIndexRef.current = -1;
+        if (isMobile) setCarouselIndex(target);
         if (target !== focusedIndex) {
           setFocusedIndex(target);
           return;
         }
+        handoff = operatorHandoff;
       } else if (!isLoading) {
-        clearOperatorBoardFocus(pendingOperatorFocus);
+        clearOperatorBoardFocus(operatorHandoff);
       }
     }
 
@@ -285,13 +279,13 @@ function BoardPageContent({ name }: { name: string }) {
       }
     }
 
-    // Index is authoritative for identity now: capture the focused key (always,
-    // so the ref tracks the current pane across passive refetches) and focus
-    // that pane's terminal ONLY when a user-intent flag rode into a render that
-    // changed the index. `paneRefs` is keyed to the authoritative order (see
-    // DesktopRow), so `focusedIndex` addresses the right handle.
+    // Keep the key current across passive refetches. A handoff waits for its
+    // originating overlays to close before it can claim keyboard focus.
     focusedKeyRef.current = keys[focusedIndex] ?? null;
-    if (shouldFocusPane(focusIntentRef.current, prevFocusedIndexRef.current, focusedIndex)) {
+    if (handoff && !modalOpen) {
+      const request = handoff;
+      paneRefs.current[focusedIndex]?.focus(() => clearOperatorBoardFocus(request));
+    } else if (shouldFocusPane(focusIntentRef.current, prevFocusedIndexRef.current, focusedIndex)) {
       paneRefs.current[focusedIndex]?.focus();
     }
     // Clear the intent flag whenever the settled pass runs with it set — whether
@@ -301,10 +295,9 @@ function BoardPageContent({ name }: { name: string }) {
     // must survive to this re-entered settled pass for the own-move follow.
     focusIntentRef.current = false;
     prevFocusedIndexRef.current = focusedIndex;
-  }, [definition, entries, focusedIndex, isLoading, pendingOperatorFocus]);
+  }, [entries, focusedIndex, isLoading, isMobile, modalOpen, operatorHandoff]);
 
   // Carousel index for mobile.
-  const [carouselIndex, setCarouselIndex] = useState(0);
   useEffect(() => {
     if (carouselIndex >= entries.length && entries.length > 0) setCarouselIndex(0);
   }, [entries.length, carouselIndex]);
@@ -316,6 +309,7 @@ function BoardPageContent({ name }: { name: string }) {
   // terminal imperatively at the call site WITHOUT the flag (mirrors the
   // sidebar's same-key imperative branch in `moveRovingTo`).
   const handlePaneClick = useCallback((idx: number) => {
+    cancelOperatorHandoff();
     // Branch OUTSIDE the state updater — updaters must stay pure (StrictMode
     // double-invokes them), mirroring the sidebar's same-key imperative branch
     // in `moveRovingTo`. Same pane: no state change, so the focus effect will
@@ -327,7 +321,7 @@ function BoardPageContent({ name }: { name: string }) {
     }
     focusIntentRef.current = true;
     setFocusedIndex(idx);
-  }, [focusedIndex]);
+  }, [cancelOperatorHandoff, focusedIndex]);
 
   // Own-move intent seam. Both own-move paths — the palette Move Focused Pane
   // Left/Right and the header DnD drop (via `useBoardPaneReorder`, which takes
@@ -369,18 +363,16 @@ function BoardPageContent({ name }: { name: string }) {
   // board twin registers both the chord handler (below) and the palette
   // opener. Lifted above the handler memo for the dep (260801-mqim).
   const { openSettings } = useSettingsDialog();
+  const cyclePane = useCallback((delta: -1 | 1) => {
+    if (entries.length < 2) return;
+    cancelOperatorHandoff();
+    focusIntentRef.current = true;
+    setFocusedIndex((prev) => (prev + delta + entries.length) % entries.length);
+  }, [cancelOperatorHandoff, entries.length]);
   const boardKeyHandlers = useMemo(() => {
-    const cycle = (delta: -1 | 1) => {
-      if (entries.length === 0) return;
-      // Skip the intent set when a modulo cycle over a single pane leaves the
-      // index unchanged — no re-render would consume the flag, so it would go
-      // stale and steal focus on the next passive refetch (stale-flag rule).
-      if (entries.length >= 2) focusIntentRef.current = true;
-      setFocusedIndex((prev) => (prev + delta + entries.length) % entries.length);
-    };
     return {
-      "board-cycle-next": entries.length > 0 ? () => cycle(1) : undefined,
-      "board-cycle-prev": entries.length > 0 ? () => cycle(-1) : undefined,
+      "board-cycle-next": entries.length > 0 ? () => cyclePane(1) : undefined,
+      "board-cycle-prev": entries.length > 0 ? () => cyclePane(-1) : undefined,
       "go-back": () => router.history.back(),
       "go-forward": () => router.history.forward(),
       // The shortcuts surface is the settings dialog's Shortcuts tab now
@@ -407,7 +399,7 @@ function BoardPageContent({ name }: { name: string }) {
       "new-app-window": paletteGlobals.find((a) => a.id === "new-app-window")?.onSelect,
       "close-app-window": paletteGlobals.find((a) => a.id === "close-app-window")?.onSelect,
     };
-  }, [entries.length, router, paletteGlobals, toggleComposeStrip, composeStripEnabled, openSettings]);
+  }, [entries.length, cyclePane, router, paletteGlobals, toggleComposeStrip, composeStripEnabled, openSettings]);
   useKeybindingDispatch(boardKeyHandlers);
 
   // Drag-resize state — separate from the persisted widths; live during drag.
@@ -719,20 +711,12 @@ function BoardPageContent({ name }: { name: string }) {
       conditional.push({
         id: "board-cycle-next",
         label: "Board: Cycle Pane Focus →",
-        onSelect: () => {
-          // Same stale-flag guard as the keyboard cycle: a single-pane modulo
-          // cycle leaves the index unchanged, so skip the intent set.
-          if (entries.length >= 2) focusIntentRef.current = true;
-          setFocusedIndex((prev) => (prev + 1) % entries.length);
-        },
+        onSelect: () => cyclePane(1),
       });
       conditional.push({
         id: "board-cycle-prev",
         label: "Board: Cycle Pane Focus ←",
-        onSelect: () => {
-          if (entries.length >= 2) focusIntentRef.current = true;
-          setFocusedIndex((prev) => (prev - 1 + entries.length) % entries.length);
-        },
+        onSelect: () => cyclePane(-1),
       });
       // Keyboard parity for the tile-header unpin (Constitution V; 260704-9o7k).
       // Unpins the focused pane (non-destructive) via the shared `unpinFocused`
@@ -845,7 +829,7 @@ function BoardPageContent({ name }: { name: string }) {
       bindingByAction,
       bindingHost.platform,
     );
-  }, [boards, name, definition, entries, focusedIndex, autofit, toggleAutofit, unpinFocused, requestKillFocused, focusedPane, reorderWithFollow, executeSplit, navigate, addToast, bindingByAction, bindingHost, createTab, openNewSheet, handleCreateSession]);
+  }, [boards, name, definition, entries, focusedIndex, cyclePane, autofit, toggleAutofit, unpinFocused, requestKillFocused, focusedPane, reorderWithFollow, executeSplit, navigate, addToast, bindingByAction, bindingHost, createTab, openNewSheet, handleCreateSession]);
   // Publish this route's (already shortcut-decorated) list into the
   // palette-actions slot — the single layout-mounted CommandPalette renders
   // `[...routeActions, ...globalActions]`; cleared on unmount so the next
