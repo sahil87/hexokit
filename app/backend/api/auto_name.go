@@ -195,21 +195,10 @@ func (t *autoNameTracker) retain(live map[string]bool, polled map[string]bool) {
 // can never stall the SSE poll loop. Errors — including the routine busy-skip —
 // are logged at debug and dropped: a background trigger has no surfacing
 // channel, and the next eligible transition retries naturally after the
-// cooldown. Returns the per-window live keys observed (so the caller can
-// accumulate the cross-server live set for retain()). Takes no context: the
+// cooldown. Takes no context: the
 // pure decision needs none and the detached delivery deliberately uses
 // context.Background() so it outlives the tick.
-func (t *autoNameTracker) advance(server string, sess []sessions.ProjectSession) map[string]bool {
-	var wins []*tmux.WindowInfo
-	for si := range sess {
-		for wi := range sess[si].Windows {
-			wins = append(wins, &sess[si].Windows[wi])
-		}
-	}
-	live := make(map[string]bool, len(wins))
-	for _, w := range wins {
-		live[waitingKey(server, w.WindowID)] = true
-	}
+func (t *autoNameTracker) advance(server string, wins []*tmux.WindowInfo) {
 	cand := t.decide(server, wins)
 	if cand != nil && t.deliver != nil {
 		// Detach the injection sequence from the hot path (fire-and-forget,
@@ -222,5 +211,4 @@ func (t *autoNameTracker) advance(server string, sess []sessions.ProjectSession)
 			}
 		}(cand)
 	}
-	return live
 }

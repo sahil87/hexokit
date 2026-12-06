@@ -175,6 +175,7 @@ type mockTmuxOps struct {
 	unsetWindowColorErr      error
 
 	setWindowOptionCalled   bool
+	getWindowOptionValue    string
 	setWindowOptionWindowID string
 	setWindowOptionOption   string
 	setWindowOptionValue    string
@@ -613,6 +614,16 @@ func (m *mockTmuxOps) UnsetWindowOption(ctx context.Context, windowID, server, o
 	m.unsetWindowOptionWindowID = windowID
 	m.unsetWindowOptionOption = option
 	return m.err
+}
+func (m *mockTmuxOps) ComparePRNudgeState(ctx context.Context, windowID, server, expected, value string) (bool, error) {
+	if m.getWindowOptionValue != expected {
+		return false, nil
+	}
+	m.getWindowOptionValue = value
+	if value == "" {
+		return true, m.UnsetWindowOption(ctx, windowID, server, tmux.PRNudgeStateOption)
+	}
+	return true, m.SetWindowOption(ctx, windowID, server, tmux.PRNudgeStateOption, value)
 }
 func (m *mockTmuxOps) SetWindowOptions(ctx context.Context, windowID, server string, ops []tmux.WindowOptionOp) error {
 	m.setWindowOptionsCalled = true

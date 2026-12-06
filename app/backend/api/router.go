@@ -116,6 +116,7 @@ type TmuxOps interface {
 	KillServer(server string) error
 	ListKeys(server string) ([]string, error)
 	SetWindowOption(ctx context.Context, windowID, server, option, value string) error
+	ComparePRNudgeState(ctx context.Context, windowID, server, expected, value string) (bool, error)
 	UnsetWindowOption(ctx context.Context, windowID, server, option string) error
 	SetWindowOptions(ctx context.Context, windowID, server string, ops []tmux.WindowOptionOp) error
 	// SetWindowLayouts writes several windows' @rk_win_layout in ONE
@@ -263,17 +264,21 @@ type Server struct {
 	// POST re-applies through the same seam, so a toggle takes live effect
 	// without a daemon restart. A nil hub tracker is the feature-absent state
 	// both tick sites already understand.
-	autoNameEnabled bool
-	metrics         *metrics.Collector
-	services        *ports.Collector
-	prStatus        *prstatus.Collector
-	updateChecker   *updatecheck.Checker
-	telemetry       stateClientRecorder
-	telemetryOptOut func() error
-	announcements   *announce.Store
-	announcementsMu sync.Mutex
-	sseHub          *sseHub
-	sseOnce         sync.Once
+	autoNameEnabled   bool
+	prNudgeAllowed    bool
+	prNudgeEnabled    bool
+	prNudgeSettingsMu sync.Mutex
+	prNudgeFlights    sync.Map // (server, window) reservations shared across tracker toggles
+	metrics           *metrics.Collector
+	services          *ports.Collector
+	prStatus          *prstatus.Collector
+	updateChecker     *updatecheck.Checker
+	telemetry         stateClientRecorder
+	telemetryOptOut   func() error
+	announcements     *announce.Store
+	announcementsMu   sync.Mutex
+	sseHub            *sseHub
+	sseOnce           sync.Once
 	// sseHubRef publishes the initialized hub to the PR change detector.
 	sseHubRef atomic.Pointer[sseHub]
 	// attachReloaded guards the pre-attach managed-conf reload: at most one
@@ -428,6 +433,7 @@ func (s *Server) initSSEHub() {
 		s.sseHub.codeServerPort = s.codeServerPort
 		s.sseHub.getOperatorQueue().deliver = s.operatorQueueDeliver()
 		s.sseHub.setAutoName(s.autoNameEnabled, s.autoNameDeliver())
+		s.sseHub.setPRNudge(s.prNudgeAllowed && s.prNudgeEnabled, s.deliverPRNudge)
 		s.sseHubRef.Store(s.sseHub)
 	})
 }
@@ -667,6 +673,9 @@ func (p *prodTmuxOps) ListKeys(server string) ([]string, error) {
 func (p *prodTmuxOps) SetWindowOption(ctx context.Context, windowID, server, option, value string) error {
 	return tmux.SetWindowOption(ctx, windowID, server, option, value)
 }
+func (p *prodTmuxOps) ComparePRNudgeState(ctx context.Context, windowID, server, expected, value string) (bool, error) {
+	return tmux.ComparePRNudgeState(ctx, windowID, server, expected, value)
+}
 func (p *prodTmuxOps) UnsetWindowOption(ctx context.Context, windowID, server, option string) error {
 	return tmux.UnsetWindowOption(ctx, windowID, server, option)
 }
@@ -856,8 +865,9 @@ func (neighbourNotFoundError) Error() string { return "neighbour window not foun
 // cfg is the caller's single startup-resolved config snapshot — the Server
 // never re-loads config, so the bound listener, /api/health's advertised
 // tunnel port, and the /code/ proxy target can never diverge.
-func NewRouter(ctx context.Context, logger *slog.Logger, cfg config.Config) chi.Router {
-	router, _ := NewRouterAndServer(ctx, logger, cfg)
+// allowPRNudge is the caller's build-level actuation gate.
+func NewRouter(ctx context.Context, logger *slog.Logger, cfg config.Config, allowPRNudge bool) chi.Router {
+	router, _ := NewRouterAndServer(ctx, logger, cfg, allowPRNudge)
 	return router
 }
 
@@ -893,7 +903,7 @@ func prDetectorSource(branchEntries []prstatus.SeedBranchPR, urlEntries []prstat
 // underlying *Server, so callers (`rk serve`) can wire in additional hooks
 // such as the tmuxctl WindowChangeSubscriber once their Supervisor is up.
 // cfg is the caller's startup-resolved config snapshot (see NewRouter).
-func NewRouterAndServer(ctx context.Context, logger *slog.Logger, cfg config.Config) (chi.Router, *Server) {
+func NewRouterAndServer(ctx context.Context, logger *slog.Logger, cfg config.Config, allowPRNudge bool) (chi.Router, *Server) {
 	hostname, _ := os.Hostname()
 
 	// The daemon's own username, for the frontend's derived SSH destination
@@ -945,6 +955,7 @@ func NewRouterAndServer(ctx context.Context, logger *slog.Logger, cfg config.Con
 	prstatus.DefaultBranchRefresher.Start(ctx)
 
 	registry := &attachRegistry{byPID: map[int]sessions.AttachMeta{}}
+	startupSettings := settings.Load()
 	s := &Server{
 		logger:          logger,
 		sessions:        &prodSessionFetcher{resolver: registry.Lookup},
@@ -955,7 +966,9 @@ func NewRouterAndServer(ctx context.Context, logger *slog.Logger, cfg config.Con
 		sshUser:         sshUser,
 		codeServerPort:  cfg.ResolvedCodeServerPort(), // 0 = degenerate config (probe off)
 		listenPort:      cfg.Port,
-		autoNameEnabled: settings.Load().AutoName,
+		autoNameEnabled: startupSettings.AutoName,
+		prNudgeAllowed:  allowPRNudge,
+		prNudgeEnabled:  startupSettings.PRNudge,
 		metrics:         mc,
 		services:        svc,
 		prStatus:        pc,

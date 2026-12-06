@@ -404,5 +404,7 @@ func WindowOptionOps(win Window) []tmux.WindowOptionOp {
 	}
 	add(tmux.NoteOption, win.Note)
 	add(tmux.WindowAgentPresetOption, win.AgentPreset)
+	add(tmux.PRNudgeOption, win.PRNudge)
+	add(tmux.PRNudgeStateOption, win.PRNudgeState)
 	return ops
 }

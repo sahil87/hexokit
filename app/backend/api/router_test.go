@@ -9,11 +9,19 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/go-chi/chi/v5"
+
 	"rk/internal/config"
 	"rk/internal/prstatus"
 	"rk/internal/settings"
 	"rk/internal/tmux"
 )
+
+// Proves callers cannot construct a production router without an explicit
+// PR-nudge actuation decision.
+func TestNewRouterRequiresPRNudgeGate(t *testing.T) {
+	var _ func(context.Context, *slog.Logger, config.Config, bool) chi.Router = NewRouter
+}
 
 // TestLookupNeighbourKeys_crossServer covers R7: the reorder neighbour lookup
 // must resolve before/after windowIDs against the board's entries aggregated
@@ -144,7 +152,7 @@ func TestNewRouterAndServer_UsesInjectedConfigSnapshot(t *testing.T) {
 	t.Cleanup(cancel)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 
-	_, s := NewRouterAndServer(ctx, logger, cfg)
+	_, s := NewRouterAndServer(ctx, logger, cfg, false)
 	if s.listenPort != 6123 {
 		t.Errorf("listenPort = %d, want 6123 (the caller's snapshot, not the on-disk 6001)", s.listenPort)
 	}

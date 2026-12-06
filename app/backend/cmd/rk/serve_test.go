@@ -2,8 +2,8 @@ package main
 
 import "testing"
 
-// Development serve requires the explicit opt-in, while release serve
-// enables managed observation even with no viewer or environment override.
+// Managed polling and PR nudges share the development opt-in. Release
+// serve permits both with no viewer or environment override.
 func TestManagedPollingEnabled(t *testing.T) {
 	previousVersion := version
 	t.Cleanup(func() { version = previousVersion })
@@ -15,6 +15,7 @@ func TestManagedPollingEnabled(t *testing.T) {
 		{name: "dev opt-in", build: "dev", optIn: "1", want: true},
 		{name: "dev disabled", build: "dev", optIn: "0"},
 		{name: "release default", build: "1.2.3", want: true},
+		{name: "release ignores dev opt-out", build: "1.2.3", optIn: "0", want: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			version = tt.build

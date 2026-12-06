@@ -116,6 +116,7 @@ func (s *Server) handlePostSettings(w http.ResponseWriter, r *http.Request) {
 	_, hasBoardOrder := patch["board_order"]
 	_, hasWhatsNew := patch["announcements.whats_new"]
 	_, hasAutoName := patch["auto_name"]
+	_, hasPRNudge := patch[settings.PRNudgeKey]
 	_, hasGUIEnabled := patch["gui.enabled"]
 	_, hasGUIGeometry := patch["gui.geometry"]
 	_, hasOpenAIMCPEnabled := patch["openai_mcp.enabled"]
@@ -183,6 +184,18 @@ func (s *Server) handlePostSettings(w http.ResponseWriter, r *http.Request) {
 	if hasAutoName {
 		s.initSSEHub()
 		s.sseHub.setAutoName(current.AutoName, s.autoNameDeliver())
+	}
+	if hasPRNudge && s.prNudgeAllowed {
+		s.initSSEHub()
+		// Re-read the committed value while serializing live applies. Two
+		// concurrent settings writes can reach this point out of commit order.
+		s.prNudgeSettingsMu.Lock()
+		enabled := settings.Load().PRNudge
+		s.sseHub.setPRNudge(enabled, s.deliverPRNudge)
+		s.prNudgeSettingsMu.Unlock()
+		if enabled {
+			s.sseHub.wakeAll()
+		}
 	}
 
 	// gui.enabled carries the rk-gui session side effect (the CLI `rk gui
