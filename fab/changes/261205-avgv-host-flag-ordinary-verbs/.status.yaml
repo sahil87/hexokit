@@ -55,4 +55,4 @@ true_impact:
 summary: Dispatch allowlisted rk verbs over the root --host flag with local validation and a marker scoped to the MCP tool process
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-06T02:58:40Z
+last_updated: 2026-12-06T03:16:12Z
