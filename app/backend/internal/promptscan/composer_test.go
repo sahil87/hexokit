@@ -2,6 +2,7 @@ package promptscan
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -244,5 +245,38 @@ func TestCodexUnfilledNeedsPositionalEvidence(t *testing.T) {
 		if got := ScanComposerAtCursor(frame, 0, 0); !got.Found || got.Text != "meeting notes · ~/Documents" {
 			t.Fatalf("footer %q: footer-like draft line not kept as input: %+v", footer, got)
 		}
+	}
+}
+
+// OpenCode wraps at its border width minus 5. The prompt below wrapped before
+// "tools" in a 75-cell box (the matrix demo's pane); a border-minus-3 estimate
+// called the staged paste foreign and withheld Enter.
+func TestOpenCodeWrapWidth(t *testing.T) {
+	border := "╹" + strings.Repeat("▀", 74)
+	frame := "┃\n┃  Reply only with the concatenation of 'ACK-opencode-' and 'S1'. No\n┃  tools or file reads.\n┃\n┃  Build · Model\n" + border
+	c := ScanComposer(frame)
+	if !c.Found || !c.MatchesInput("Reply only with the concatenation of 'ACK-opencode-' and 'S1'. No tools or file reads.", 120) {
+		t.Fatalf("wrapped OpenCode echo not matched: %+v", c)
+	}
+}
+
+// Captured from the agent matrix (kimi 2.9.0, browser attached): Kimi dims
+// its whole box — border and typed text — and resets only the colour before
+// the text, so the typed text carries SGR 2. It is input, not a placeholder.
+func TestKimiDimBoxTextIsTyped(t *testing.T) {
+	border := "\x1b[2m\x1b[38;2;90;90;90m"
+	top := " " + border + "╭" + strings.Repeat("─", 40) + "╮\x1b[0m\n"
+	row := " " + border + "│\x1b[39m > typed draft" + strings.Repeat(" ", 26) + "\x1b[38;2;90;90;90m│\x1b[0m\n"
+	bottom := " " + border + "╰" + strings.Repeat("─", 40) + "╯\x1b[0m\n"
+	c := ScanComposerAtCursor(top+row+bottom, 0, 1)
+	if !c.Found || c.Ghost || c.Text != "typed draft" {
+		t.Fatalf("dim Kimi box text read as a placeholder: %+v", c)
+	}
+	if !c.MatchesInput("typed draft", 44) {
+		t.Fatal("dim Kimi box echo not matched as the staged paste")
+	}
+	plain := " ╭" + strings.Repeat("─", 40) + "╮\n │ > \x1b[2mhint\x1b[0m" + strings.Repeat(" ", 33) + "│\n ╰" + strings.Repeat("─", 40) + "╯\n"
+	if c := ScanComposerAtCursor(plain, 0, 1); !c.Found || !c.Ghost {
+		t.Fatalf("dim text inside an undimmed box should stay a placeholder: %+v", c)
 	}
 }

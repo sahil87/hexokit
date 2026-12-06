@@ -297,6 +297,19 @@ func (r composerRow) prompt() (int, bool) {
 	return 0, false
 }
 
+// leftBorderDim reports whether a boxed row's left border glyph is dim.
+func leftBorderDim(r composerRow) bool {
+	for i, ch := range r.cells {
+		if ch == '│' || ch == '┃' {
+			return r.attrs[i].dim
+		}
+		if !unicode.IsSpace(ch) {
+			return false
+		}
+	}
+	return false
+}
+
 func composerDivider(s string) bool {
 	return len(s) >= 24 && strings.Trim(s, "─") == ""
 }
@@ -320,6 +333,13 @@ func scanBorderedComposer(rows []composerRow, boxed, copilot bool, cursorRow, wi
 						contents = append(contents, row.insideLeftBorder().withoutRightBorder().afterIndent(3))
 					}
 					c := readComposer(contents)
+					if c.Ghost && leftBorderDim(first) {
+						// Kimi dims its whole box (border and text) while the
+						// pane is unfocused, so dim text inside a dim border
+						// says nothing about a placeholder. Read it as typed:
+						// at worst a placeholder is refused, never a draft sent.
+						c.Ghost = false
+					}
 					c.layout = boxComposer
 					c.wrapWidth = width - 5
 					c.lastRow = len(rows) - 1
@@ -373,7 +393,10 @@ func scanOpenCode(rows []composerRow, cursorRow, width int) Composer {
 	}
 	c := readComposer(contents)
 	c.layout = openCodeComposer
-	c.wrapWidth = width - 3
+	// Measured live (opencode 2.4.4, panes 80/100/120 wide): text wraps at
+	// the bottom border's width minus 5 — the ┃, two padding cells on the
+	// left and two on the right.
+	c.wrapWidth = width - 5
 	c.lastRow = end - 1
 	if c.Text != "" && !c.Ghost {
 		c.Ghost = openCodeGhost(contents)
