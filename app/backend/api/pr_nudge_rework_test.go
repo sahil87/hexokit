@@ -51,7 +51,7 @@ func TestPRNudgeSanitizesTextWithExistingSendPath(t *testing.T) {
 	action, _ := nextPRNudge(&w, true, nil, time.Time{})
 	action.text = "CI\x1b\x00 failed #7"
 	const want = "CI failed #7"
-	ops := &mockTmuxOps{capturePaneResults: []string{"idle", want, "working"}}
+	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ " + want, "working\n❯ "}}
 	s := &Server{tmux: ops, sessions: &mockSessionFetcher{result: nudgeSnapshot(w)}}
 	if _, err := s.deliverPRNudge(t.Context(), "srv", action); err != nil {
 		t.Fatal(err)
@@ -101,7 +101,7 @@ func TestPRNudgeRetriesVerifiedStampWithoutTyping(t *testing.T) {
 			work := tr.decide("srv", windows)[0]
 			ops := &flakyNudgeStamp{
 				mockTmuxOps: &mockTmuxOps{getWindowOptionValue: w.PRNudgeState,
-					capturePaneResults: []string{"idle", work.action.text, "working"}},
+					capturePaneResults: []string{"❯ ", "❯ " + work.action.text, "working\n❯ "}},
 				failWrite: !tc.external, applyWrite: tc.applied,
 			}
 			if tc.external {
@@ -167,7 +167,7 @@ func TestPRNudgeHistoryCoversRevisitedHead(t *testing.T) {
 			t.Fatalf("new head %s should nudge", head)
 		}
 		ops := &mockTmuxOps{getWindowOptionValue: w.PRNudgeState,
-			capturePaneResults: []string{"idle", action.text, "working"}}
+			capturePaneResults: []string{"❯ ", "❯ " + action.text, "working\n❯ "}}
 		s := &Server{tmux: ops, sessions: &mockSessionFetcher{result: nudgeSnapshot(w)}}
 		if _, err := s.deliverPRNudge(t.Context(), "srv", action); err != nil {
 			t.Fatal(err)
@@ -210,7 +210,7 @@ func TestPRNudgeMalformedStampIsAbsent(t *testing.T) {
 			t.Fatalf("malformed stamp prevented delivery (length %d): %+v", len(raw), action)
 		}
 		ops := &mockTmuxOps{getWindowOptionValue: raw,
-			capturePaneResults: []string{"idle", action.text, "working"}}
+			capturePaneResults: []string{"❯ ", "❯ " + action.text, "working\n❯ "}}
 		s := &Server{tmux: ops, sessions: &mockSessionFetcher{result: nudgeSnapshot(w)}}
 		if _, err := s.deliverPRNudge(t.Context(), "srv", action); err != nil {
 			t.Fatal(err)
@@ -236,7 +236,7 @@ func TestPRNudgePersistsRecoveryBeforeFailedOtherKind(t *testing.T) {
 				t.Fatal("expected a new conflict nudge")
 			}
 			w.PrChecks = "pass"
-			ops := unverifiedSubmitOps(t, "idle", action.text)
+			ops := unverifiedSubmitOps(t, "❯ ", "❯ "+action.text)
 			ops.getWindowOptionValue = w.PRNudgeState
 			if hold {
 				w.Panes[0].AgentState = tmux.AgentStateWaiting

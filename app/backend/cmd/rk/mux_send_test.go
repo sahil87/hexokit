@@ -24,11 +24,12 @@ type muxFake struct {
 	windowPanes map[string]string // window target → resolved pane
 
 	engineCalls       []muxEngineCall
+	rawCalls          []muxEngineCall
 	engineErr         error
-	engineRecovered   bool
 	keysSent          [][]string
-	captureEscaped    map[string]string // pane → attribute-preserving capture for --classify (defaults to captureContent)
-	captureEscapedErr error             // --classify's escaped capture fails
+	captureEscaped    map[string]string           // pane → attribute-preserving capture for --classify (defaults to captureContent)
+	captureFrames     map[string]tmux.PaneCapture // pane → escaped capture WITH cursor geometry for --classify (wins over captureEscaped)
+	captureEscapedErr error                       // --classify's escaped capture fails
 	clearModeCalls    []string
 	clearModeErr      error
 	awaitRuns         []awaitParams
@@ -81,21 +82,24 @@ func installMuxFakes(t *testing.T, f *muxFake) {
 	t.Helper()
 
 	origTMUX, origFlag := muxOriginalTMUXFn, muxServerFlag
-	origEngine, origKeys := muxSendEngineSendFn, muxSendKeysFn
+	origEngine, origRaw, origKeys := muxSendEngineSendFn, muxSendEngineRawFn, muxSendKeysFn
 	origClearMode, origFacts := muxSendClearModeFn, muxSendFactsFn
 	origExists, origResolve := muxSendPaneExistsFn, muxSendResolveWindowFn
 	origAwait, origAwaitDeps := muxAwaitObserveFn, muxAwaitDepsFn
 	origStdin, origBuf := muxStdinFn, muxBufferNameFn
 	origCapPane, origCapFacts, origCapNow := muxCapturePaneFn, muxCaptureFactsFn, muxCaptureNowFn
 	origCapEscaped := muxCaptureEscapedFn
-	muxCaptureEscapedFn = func(_ context.Context, paneID string, _ int, _ string) (string, error) {
+	muxCaptureEscapedFn = func(_ context.Context, paneID string, _ int, _ string) (tmux.PaneCapture, error) {
 		if f.captureEscapedErr != nil {
-			return "", f.captureEscapedErr
+			return tmux.PaneCapture{}, f.captureEscapedErr
+		}
+		if frame, ok := f.captureFrames[paneID]; ok {
+			return frame, nil
 		}
 		if c, ok := f.captureEscaped[paneID]; ok {
-			return c, nil
+			return tmux.PaneCapture{Text: c, CursorRow: -1}, nil
 		}
-		return f.captureContent[paneID], nil
+		return tmux.PaneCapture{Text: f.captureContent[paneID], CursorRow: -1}, nil
 	}
 	origKillState, origKillExists, origKillPane := muxKillAgentStateFn, muxKillPaneExistsFn, muxKillPaneFn
 	origKillGuarded := muxKillGuardedServerFn
@@ -105,7 +109,7 @@ func installMuxFakes(t *testing.T, f *muxFake) {
 	origSessionsFacts, origSessionsAlive := muxSessionsFactsFn, muxSessionsAliveFn
 	t.Cleanup(func() {
 		muxOriginalTMUXFn, muxServerFlag = origTMUX, origFlag
-		muxSendEngineSendFn, muxSendKeysFn = origEngine, origKeys
+		muxSendEngineSendFn, muxSendEngineRawFn, muxSendKeysFn = origEngine, origRaw, origKeys
 		muxSendClearModeFn, muxSendFactsFn = origClearMode, origFacts
 		muxSendPaneExistsFn, muxSendResolveWindowFn = origExists, origResolve
 		muxAwaitObserveFn, muxAwaitDepsFn = origAwait, origAwaitDeps
@@ -142,13 +146,12 @@ func installMuxFakes(t *testing.T, f *muxFake) {
 		}
 		return "", errors.New("can't find window")
 	}
-	muxSendEngineSendFn = func(_ context.Context, engine *inject.Engine, adapter inject.Tmux, server, paneID, text string, submit bool) error {
-		f.engineCalls = append(f.engineCalls, muxEngineCall{server, paneID, text, submit, engine.Buffer()})
-		if f.engineRecovered && f.engineErr == nil {
-			if cliAdapter, ok := adapter.(cliInjectTmux); ok && cliAdapter.recoveryAttempted != nil {
-				*cliAdapter.recoveryAttempted = true
-			}
-		}
+	muxSendEngineSendFn = func(_ context.Context, engine *inject.Engine, _ inject.Tmux, server, paneID, text string, opts inject.SendOpts) error {
+		f.engineCalls = append(f.engineCalls, muxEngineCall{server, paneID, text, opts.Submit, engine.Buffer()})
+		return f.engineErr
+	}
+	muxSendEngineRawFn = func(_ context.Context, engine *inject.Engine, _ inject.Tmux, server, paneID, text string) error {
+		f.rawCalls = append(f.rawCalls, muxEngineCall{server, paneID, text, false, engine.Buffer()})
 		return f.engineErr
 	}
 	muxSendKeysFn = func(_ context.Context, paneID, _ string, keys ...string) error {
@@ -307,7 +310,7 @@ func installMuxFakes(t *testing.T, f *muxFake) {
 // no state bleeds between tests (the resetPresentFlagState pattern).
 func resetMuxFlags() {
 	muxSendKeysFlag = nil
-	muxSendAnswerFlag, muxSendForceFlag, muxSendNoEnterFlag = false, false, false
+	muxSendAnswerFlag, muxSendForceFlag, muxSendNoEnterFlag, muxSendRawFlag = false, false, false, false
 	muxSendAwaitFlag, muxSendTimeoutFlag = "", awaitDefaultTimeoutSec
 	muxSendJSONFlag = false
 	awaitUntilFlag, awaitFileFlag = tmux.AgentStateIdle.String(), ""
@@ -579,7 +582,7 @@ func TestMuxSendSubmitUnverifiedReportsAndSkipsAwait(t *testing.T) {
 	if stdout != "unverified %5\n" {
 		t.Fatalf("stdout = %q, want unverified report", stdout)
 	}
-	if !strings.Contains(stderr, "may or may not have been submitted") {
+	if !strings.Contains(stderr, "Check the pane before resending") {
 		t.Fatalf("stderr = %q, want the ambiguous-delivery guidance", stderr)
 	}
 	if len(f.awaitRuns) != 0 {
@@ -587,35 +590,69 @@ func TestMuxSendSubmitUnverifiedReportsAndSkipsAwait(t *testing.T) {
 	}
 }
 
+// muxRetryPane delegates Enter to the production CLI adapter and scripts a
+// pane that keeps the paste staged until a second Enter arrives.
+type muxRetryPane struct {
+	inject.Tmux
+	keys   *[][]string
+	pastes int
+}
+
+func (*muxRetryPane) ClearPaneMode(context.Context, string, string) error     { return nil }
+func (*muxRetryPane) SetBuffer(context.Context, string, string, string) error { return nil }
+func (*muxRetryPane) PaneAgentState(context.Context, string, string) (tmux.AgentState, error) {
+	return tmux.AgentStateIdle, nil
+}
+
+func (p *muxRetryPane) PasteBuffer(context.Context, string, string, string) error {
+	p.pastes++
+	return nil
+}
+
+func (p *muxRetryPane) CapturePane(context.Context, string, int, string) (tmux.PaneCapture, error) {
+	text := "❯ "
+	if p.pastes > 0 && len(*p.keys) < 2 {
+		text += "hi"
+	}
+	return tmux.PaneCapture{Text: text, CursorRow: 0}, nil
+}
+
 func TestMuxSendRetryStaysDelivered(t *testing.T) {
-	t.Run("diagnostic", func(t *testing.T) {
-		f := &muxFake{engineRecovered: true}
-		installMuxFakes(t, f)
+	for _, quiet := range []bool{false, true} {
+		name := "diagnostic"
+		if quiet {
+			name = "quiet"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := &muxFake{}
+			installMuxFakes(t, f)
+			settle, backoff := inject.ProbeSettle, inject.SubmitBackoff
+			inject.ProbeSettle = 0
+			inject.SubmitBackoff = []time.Duration{0, 0}
+			t.Cleanup(func() { inject.ProbeSettle, inject.SubmitBackoff = settle, backoff })
 
-		stdout, stderr, err := runMuxCmd(t, "send", "%5", "hi")
-		if err != nil {
-			t.Fatalf("err = %v", err)
-		}
-		if stdout != "delivered %5\n" {
-			t.Fatalf("stdout = %q, want delivered report", stdout)
-		}
-		if !strings.Contains(stderr, "delivery retried") {
-			t.Fatalf("stderr = %q, want recovery diagnostic", stderr)
-		}
-	})
-
-	t.Run("quiet", func(t *testing.T) {
-		f := &muxFake{engineRecovered: true}
-		installMuxFakes(t, f)
-
-		stdout, stderr, err := runMuxCmd(t, "send", "%5", "hi", "--quiet")
-		if err != nil {
-			t.Fatalf("err = %v", err)
-		}
-		if stdout != "delivered %5\n" || stderr != "" {
-			t.Fatalf("stdout = %q stderr = %q, want delivered with quiet chatter", stdout, stderr)
-		}
-	})
+			var pane *muxRetryPane
+			muxSendEngineSendFn = func(ctx context.Context, engine *inject.Engine, adapter inject.Tmux, server, paneID, text string, opts inject.SendOpts) error {
+				pane = &muxRetryPane{Tmux: adapter, keys: &f.keysSent}
+				return engine.Send(ctx, pane, server, paneID, text, opts)
+			}
+			args := []string{"send", "%5", "hi"}
+			if quiet {
+				args = append(args, "--quiet")
+			}
+			stdout, stderr, err := runMuxCmd(t, args...)
+			if err != nil || stdout != "delivered %5\n" {
+				t.Fatalf("stdout=%q stderr=%q err=%v, want a confirmed delivery", stdout, stderr, err)
+			}
+			if pane == nil || pane.pastes != 1 || len(f.keysSent) != 2 ||
+				strings.Join(f.keysSent[0], " ") != "%5 Enter" || strings.Join(f.keysSent[1], " ") != "%5 Enter" {
+				t.Fatalf("want one paste and two Enters; pane=%+v keys=%v", pane, f.keysSent)
+			}
+			if quiet && stderr != "" || !quiet && !strings.Contains(stderr, "delivery confirmed after a second Enter") {
+				t.Fatalf("unexpected retry diagnostic: %q", stderr)
+			}
+		})
+	}
 }
 
 // TestMuxSendKeyArm: --key sends raw tmux key names post-gate — no paste, no
@@ -928,7 +965,7 @@ func TestMuxSendJSONTargetAndServerResolution(t *testing.T) {
 	}
 }
 
-// TestMuxSendJSONFailureReasons: the three engine sentinels map to the /send
+// TestMuxSendJSONFailureReasons: typed engine outcomes map to the /send
 // route's 409 codes with their hints; the unverified line is suppressed; the
 // error still returns (exit 1, stderr unchanged).
 func TestMuxSendJSONFailureReasons(t *testing.T) {
@@ -938,6 +975,9 @@ func TestMuxSendJSONFailureReasons(t *testing.T) {
 		wantReason string
 		wantHint   string
 	}{
+		{"draft present", inject.DraftPresent{}, "draft_present", ""},
+		{"composer unknown", inject.ComposerUnrecognized{}, "composer_unrecognized", ""},
+		{"composer changed", inject.ComposerChanged{}, "composer_changed", ""},
 		{"probe failure", inject.ProbeFailure{}, "probe_failure", "check the pane before resending"},
 		{"staged send failure", inject.StagedSendFailure{}, "staged_send_failure", "press Enter in the pane"},
 		{"submit unverified", inject.SubmitUnverified{}, "submit_unverified", "capture the pane before resending"},
@@ -1204,5 +1244,38 @@ func TestMuxSendRefusesTextIntoSelectMenu(t *testing.T) {
 	}
 	if _, _, err := runMuxCmd(t, "send", "%5", "1", "--force"); err != nil || len(f.engineCalls) != 1 {
 		t.Fatalf("--force must bypass the menu check: err %v calls %d", err, len(f.engineCalls))
+	}
+}
+
+func TestMuxSendRaw(t *testing.T) {
+	t.Run("raw receipt without Enter or a probe", func(t *testing.T) {
+		f := &muxFake{}
+		installMuxFakes(t, f)
+		out, _, err := runMuxCmd(t, "send", "%5", "echo hello", "--raw", "--no-enter", "--json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		receipt := envelopeResult(t, out)
+		if receipt["report"] != "pasted" || receipt["enter"] != false || len(f.rawCalls) != 1 ||
+			f.rawCalls[0].text != "echo hello" || len(f.engineCalls)+len(f.keysSent)+len(f.captureCalls) != 0 {
+			t.Fatalf("receipt=%v raw=%+v probe=%+v keys=%v captures=%v", receipt, f.rawCalls, f.engineCalls, f.keysSent, f.captureCalls)
+		}
+	})
+	t.Run("busy gate applies", func(t *testing.T) {
+		f := &muxFake{states: map[string]tmux.AgentState{"%5": tmux.AgentStateActive}}
+		installMuxFakes(t, f)
+		if _, _, err := runMuxCmd(t, "send", "%5", "text", "--raw"); err == nil || exitCode(err) != 1 || len(f.rawCalls) != 0 {
+			t.Fatalf("err=%v, raw=%+v", err, f.rawCalls)
+		}
+	})
+	for _, args := range [][]string{{"--raw", "--key", "Enter"}, {"text", "--raw", "--await"}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			f := &muxFake{}
+			installMuxFakes(t, f)
+			_, _, err := runMuxCmd(t, append([]string{"send", "%5"}, args...)...)
+			if err == nil || exitCode(err) != 2 || len(f.rawCalls)+len(f.keysSent)+len(f.awaitRuns) != 0 {
+				t.Fatalf("err=%v, raw=%+v, keys=%v, await=%v", err, f.rawCalls, f.keysSent, f.awaitRuns)
+			}
+		})
 	}
 }

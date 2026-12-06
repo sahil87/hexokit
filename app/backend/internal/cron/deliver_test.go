@@ -27,8 +27,8 @@ func newTestDeliverer(states map[string]tmux.AgentState, stateErr error) (*Engin
 	d.readState = func(ctx context.Context, paneID, server string) (tmux.AgentState, error) {
 		return states[paneID], stateErr
 	}
-	d.send = func(ctx context.Context, t inject.Tmux, server, paneID, text string, submit bool) error {
-		*calls = append(*calls, sendCall{server, paneID, text, submit})
+	d.send = func(ctx context.Context, t inject.Tmux, server, paneID, text string, opts inject.SendOpts) error {
+		*calls = append(*calls, sendCall{server, paneID, text, opts.Submit})
 		return nil
 	}
 	return d, calls
@@ -234,7 +234,7 @@ func TestEngineDelivererStateReadFailure(t *testing.T) {
 
 func TestEngineDelivererSendFailure(t *testing.T) {
 	d := NewEngineDeliverer()
-	d.send = func(ctx context.Context, tm inject.Tmux, server, paneID, text string, submit bool) error {
+	d.send = func(ctx context.Context, tm inject.Tmux, server, paneID, text string, opts inject.SendOpts) error {
 		return errors.New("probe failed")
 	}
 	outcome := d.Deliver(context.Background(), deliverFire(DeliverImmediate, "sweep"))
@@ -262,5 +262,30 @@ func TestPlanEventDeliveryText(t *testing.T) {
 	}
 	if len(*calls) != 1 || (*calls)[0].text != want || !(*calls)[0].submit {
 		t.Fatalf("delivered text: %+v, want %q", *calls, want)
+	}
+}
+
+func TestEngineDelivererComposerHold(t *testing.T) {
+	for _, tc := range []struct {
+		policy, status string
+		held           bool
+	}{
+		{DeliverImmediate, "held-busy", true},
+		{DeliverWhenIdle, "held-busy", true},
+		{DeliverSkipIfBusy, "skipped-busy", false},
+	} {
+		t.Run(tc.policy, func(t *testing.T) {
+			d, _ := newTestDeliverer(nil, nil)
+			d.send = func(_ context.Context, _ inject.Tmux, _, _, _ string, opts inject.SendOpts) error {
+				if !opts.Submit || !opts.Unattended {
+					t.Errorf("cron send options = %+v", opts)
+				}
+				return inject.DraftPresent{}
+			}
+			outcome := d.Deliver(t.Context(), deliverFire(tc.policy, "pending prompt"))
+			if outcome.Held != tc.held || outcome.Status != tc.status {
+				t.Fatalf("outcome = %+v, want status %s held=%v", outcome, tc.status, tc.held)
+			}
+		})
 	}
 }

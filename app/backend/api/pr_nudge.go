@@ -525,10 +525,10 @@ func (s *Server) deliverPRNudge(ctx context.Context, server string, action prNud
 		return prNudgeResult{}, errPRNudgeUnavailable
 	}
 	sendCtx, cancel := context.WithTimeout(ctx, agentSendTotalBudget)
-	err = s.injectIntoPane(sendCtx, server, paneID, inject.Sanitize(action.text), true)
+	err = s.injectIntoPane(sendCtx, server, paneID, inject.Sanitize(action.text), inject.SendOpts{Submit: true, Unattended: true})
 	cancel()
 	if err != nil {
-		return prNudgeResult{sendFailed: true}, err
+		return prNudgeResult{sendFailed: !inject.IsComposerHold(err)}, err
 	}
 	receipt := &prNudgeReceipt{pr: action.pr, head: action.head, kind: action.kind}
 	_, notice, err = s.reconcilePRNudgeStamp(context.WithoutCancel(ctx), server, &w, receipt, "")

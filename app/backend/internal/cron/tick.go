@@ -35,6 +35,8 @@ type Outcome struct {
 	// counter-example: a busy-pane outcome that MUST be logged because
 	// advancing the anchor is its purpose.
 	Held bool
+	// Restored marks a session that was spawned, independently of delivery.
+	Restored bool
 	// Fire is the operator-loop fire id a `no change` outcome's check record
 	// was written under; the loop line carries it as LogLine.Fire.
 	Fire string
@@ -374,6 +376,9 @@ func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxS
 	// when the firing entry is a one-shot.
 	appendFireLine := func(fire Fire, line LogLine) bool {
 		stampOnce(&line, fire, now)
+		if !fire.wakeDueAt.IsZero() && fire.wakeDueAt.Equal(cursor.Entries[fire.Entry.ID].pendingTime()) {
+			line.WakeAt = fire.wakeDueAt
+		}
 		return appendLine(fire.Entry.ID, line)
 	}
 
@@ -458,6 +463,16 @@ func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxS
 		})
 	}
 
+	keepHeldWake := func(fire Fire) {
+		if !fire.wakeDueAt.IsZero() {
+			obs := eval.NextCursor.Entries[fire.Entry.ID]
+			since := fire.wakeDueAt.Unix()
+			obs.PendingSince = &since
+			obs.PendingAt = fire.wakeDueAt
+			eval.NextCursor.Entries[fire.Entry.ID] = obs
+		}
+	}
+
 	for _, fire := range eval.Fires {
 		// A loop fire keys the rate cap on its entry id (it has no target
 		// pane) and routes to the LoopRunner seam instead of the Deliverer.
@@ -479,6 +494,9 @@ func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxS
 			outcome = deliverer.Deliver(ctx, fire)
 		}
 		if outcome.Held {
+			if !isLoop {
+				keepHeldWake(fire)
+			}
 			// Held outcomes never reach the log (see Outcome.Held) — the hold
 			// is realized as cross-tick retry: anchors stay put, so the fire
 			// recomputes as due next tick.
@@ -543,7 +561,15 @@ func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxS
 			// session seam (closed-ring plain resume), same logged-outcome
 			// contract as the argv path. A nil seam (and pane targets, always)
 			// falls through to the notify-degrade.
-			line.Outcome = sessionRespawner(ctx, fire).String()
+			outcome := sessionRespawner(ctx, fire)
+			if outcome.Restored {
+				respawnedThisTick[fire.Entry.ID] = true
+			}
+			if outcome.Held {
+				keepHeldWake(fire)
+				continue
+			}
+			line.Outcome = outcome.String()
 		case fire.Entry.IfAbsent == IfAbsentNotify || isRespawn:
 			if isRespawn {
 				// A respawn policy with no command to run (and no session

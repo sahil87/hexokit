@@ -741,7 +741,7 @@ func (s *Server) deliverOperatorPrompt(ctx context.Context, server string, opera
 	ctx, cancel := context.WithTimeout(ctx, agentSendTotalBudget)
 	defer cancel()
 
-	return s.injectIntoPane(ctx, server, operatorPaneID, prompt, true)
+	return s.injectIntoPane(ctx, server, operatorPaneID, prompt, inject.SendOpts{Submit: true, Unattended: !chatDelivery})
 }
 
 // buildServerOperatorFacts pre-derives the server-scoped fact tables from the
@@ -813,6 +813,10 @@ func isBusyOperatorReject(err error) bool {
 	return errors.As(err, &reject) && reject.status == http.StatusConflict && strings.HasPrefix(reject.msg, "operator is busy (")
 }
 
+func isQueueableOperatorDelivery(err error) bool {
+	return isBusyOperatorReject(err) || inject.IsComposerHold(err)
+}
+
 func filterServerOperatorFacts(sess []sessions.ProjectSession, facts serverOperatorFacts, session string) (serverOperatorFacts, bool) {
 	known := false
 	for si := range sess {
@@ -859,7 +863,7 @@ func (s *Server) enqueueOperatorRequest(server string, request queuedOperatorReq
 // enqueue response contract. It returns false when the delivery error is not
 // queueable so the caller can preserve its route-specific error mapping.
 func (s *Server) writeOperatorQueueResponse(w http.ResponseWriter, server string, request queuedOperatorRequest, deliveryErr error) bool {
-	if !isBusyOperatorReject(deliveryErr) {
+	if !isQueueableOperatorDelivery(deliveryErr) {
 		return false
 	}
 	queueErr := s.enqueueOperatorRequest(server, request)
@@ -1008,6 +1012,14 @@ func (s *Server) handleOperatorRequest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := s.deliverOperatorRequest(r.Context(), server, subject, operator, tmpl, body.Text); err != nil {
+		if !tmpl.chatDelivery && s.writeOperatorQueueResponse(w, server, queuedOperatorRequest{
+			template: body.Template, windowID: windowID, text: body.Text,
+		}, err) {
+			return
+		}
+		if inject.IsComposerHold(err) && writeComposerHold(w, err) {
+			return
+		}
 		var probeErr inject.ProbeFailure
 		if errors.As(err, &probeErr) {
 			// Text pasted, Enter withheld — recoverable state (same as agent-send).
@@ -1019,9 +1031,12 @@ func (s *Server) handleOperatorRequest(w http.ResponseWriter, r *http.Request) {
 			writeErrorCode(w, http.StatusConflict, "staged_send_failure", stagedErr.Error())
 			return
 		}
+		if writeComposerChanged(w, err) {
+			return
+		}
 		var submitErr inject.SubmitUnverified
 		if errors.As(err, &submitErr) {
-			writeError(w, http.StatusConflict, submitErr.Error())
+			writeErrorCode(w, http.StatusConflict, "submit_unverified", submitErr.Error())
 			return
 		}
 		if errors.Is(err, transcript.ErrInvalidRef) || errors.Is(err, transcript.ErrTranscriptNotFound) {
@@ -1032,13 +1047,6 @@ func (s *Server) handleOperatorRequest(w http.ResponseWriter, r *http.Request) {
 		}
 		var rej *operatorReject
 		if errors.As(err, &rej) {
-			if s.writeOperatorQueueResponse(w, server, queuedOperatorRequest{
-				template: body.Template,
-				windowID: windowID,
-				text:     body.Text,
-			}, rej) {
-				return
-			}
 			writeError(w, rej.status, rej.msg)
 			return
 		}
@@ -1117,6 +1125,14 @@ func (s *Server) handleServerOperatorRequest(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if err := s.deliverOperatorPrompt(r.Context(), server, operator, tmpl.renderServer(facts), tmpl.chatDelivery); err != nil {
+		if !tmpl.chatDelivery && s.writeOperatorQueueResponse(w, server, queuedOperatorRequest{
+			template: body.Template, text: body.Text, session: body.Session,
+		}, err) {
+			return
+		}
+		if inject.IsComposerHold(err) && writeComposerHold(w, err) {
+			return
+		}
 		var probeErr inject.ProbeFailure
 		if errors.As(err, &probeErr) {
 			// Text pasted, Enter withheld — recoverable state (same as agent-send).
@@ -1128,20 +1144,16 @@ func (s *Server) handleServerOperatorRequest(w http.ResponseWriter, r *http.Requ
 			writeErrorCode(w, http.StatusConflict, "staged_send_failure", stagedErr.Error())
 			return
 		}
+		if writeComposerChanged(w, err) {
+			return
+		}
 		var submitErr inject.SubmitUnverified
 		if errors.As(err, &submitErr) {
-			writeError(w, http.StatusConflict, submitErr.Error())
+			writeErrorCode(w, http.StatusConflict, "submit_unverified", submitErr.Error())
 			return
 		}
 		var rej *operatorReject
 		if errors.As(err, &rej) {
-			if s.writeOperatorQueueResponse(w, server, queuedOperatorRequest{
-				template: body.Template,
-				text:     body.Text,
-				session:  body.Session,
-			}, rej) {
-				return
-			}
 			writeError(w, rej.status, rej.msg)
 			return
 		}

@@ -178,8 +178,9 @@ type TmuxOps interface {
 	SetAgentSendBuffer(ctx context.Context, text, server string) error
 	PasteAgentSendBuffer(ctx context.Context, paneID, server string) error
 	PasteAgentSendBufferRaw(ctx context.Context, paneID, server string) error
+	PaneAgentState(ctx context.Context, paneID, server string) (tmux.AgentState, error)
 	SendEnterToPane(ctx context.Context, paneID, server string) error
-	CapturePane(ctx context.Context, paneID string, lines int, server string) (string, error)
+	CapturePane(ctx context.Context, paneID string, lines int, server string) (tmux.PaneCapture, error)
 	// CaptureWindowHistory serves GET /api/windows/{windowId}/history: the full
 	// scrollback (`capture-pane -p -S -`) of the window's active pane, plain
 	// text, bounded by the handler's request context.
@@ -763,11 +764,14 @@ func (p *prodTmuxOps) PasteAgentSendBuffer(ctx context.Context, paneID, server s
 func (p *prodTmuxOps) PasteAgentSendBufferRaw(ctx context.Context, paneID, server string) error {
 	return tmux.PasteAgentSendBufferRawCtx(ctx, paneID, server)
 }
+func (p *prodTmuxOps) PaneAgentState(ctx context.Context, paneID, server string) (tmux.AgentState, error) {
+	return tmux.PaneAgentState(ctx, paneID, server)
+}
 func (p *prodTmuxOps) SendEnterToPane(ctx context.Context, paneID, server string) error {
 	return tmux.SendEnterToPaneCtx(ctx, paneID, server)
 }
-func (p *prodTmuxOps) CapturePane(ctx context.Context, paneID string, lines int, server string) (string, error) {
-	return tmux.CapturePaneCtx(ctx, paneID, lines, server)
+func (p *prodTmuxOps) CapturePane(ctx context.Context, paneID string, lines int, server string) (tmux.PaneCapture, error) {
+	return tmux.CapturePaneInputCtx(ctx, paneID, lines, server)
 }
 func (p *prodTmuxOps) CaptureWindowHistory(ctx context.Context, target, server string) (string, error) {
 	return tmux.CaptureWindowHistoryCtx(ctx, target, server)

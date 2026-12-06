@@ -72,7 +72,7 @@ interface ScenarioRecord {
 test.describe("agent-injection matrix demo", () => {
   // Cold CLI boots, real model turns, and (for claude/codex) the role
   // comparison: generous ceiling for a multi-agent serial run.
-  test.setTimeout(1_800_000);
+  test.setTimeout(3_600_000);
 
   test.beforeAll(() => {
     createSession(SESSION);
@@ -151,9 +151,10 @@ test.describe("agent-injection matrix demo", () => {
         const base = countReplies(capturePane(win.paneId, { scrollback: true }), token);
         const sendStatus = (await deliverViaSend(page, TMUX_SERVER, win.windowId, text)).status;
         // Slow provider turns (a throttled Codex account was observed working
-        // past 90s on a trivial acknowledgement) get a wide ceiling; the wait
-        // still returns the moment the reply lands.
-        const obs = await waitForTurn(win.paneId, token, base, 1, 240_000);
+        // past 90s on a trivial acknowledgement, and Copilot past 240s on the
+        // 1433-char prompt) get a wide ceiling; the wait still returns the
+        // moment the reply lands.
+        const obs = await waitForTurn(win.paneId, token, base, 1, 480_000);
         const replied = obs.tokens >= base + 1;
         const rec: ScenarioRecord = {
           scenario,

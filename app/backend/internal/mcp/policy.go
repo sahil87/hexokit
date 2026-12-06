@@ -167,7 +167,7 @@ const statusDescription = "Session summary of the `runkit` tmux server only (the
 // the receipt's fields and keeps the load-bearing caveat — `delivered` is the
 // injection engine's submission verification, not an acknowledgment from the
 // agent.
-const sendDescription = "Deliver a message into an agent's pane through run-kit's injection engine, gated on the pane's agent state (idle sends; waiting and active refuse; unknown warns and sends). The result is the delivery receipt: `report` (`delivered` means the engine verified the text was submitted — it does NOT mean the agent has acted on it; call `await` to wait for the agent's state, or `capture` to read the pane), `target` (the resolved pane id), `server`, and `enter` (true when Enter was sent). Failures return code operational with a `reason`: probe_failure (the paste never echoed; check the pane before resending — a resend would duplicate the staged text), staged_send_failure (text landed but Enter was not sent; press Enter in the pane to submit), submit_unverified (Enter was sent but the pane stayed unchanged; capture the pane before resending). `--force` is not exposed; answering a waiting agent or pressing a key is the `answer` tool."
+const sendDescription = "Deliver a message into an agent's pane through run-kit's injection engine. An idle pane accepts a send. Waiting and active panes refuse it. Unknown state warns and sends. The receipt carries report, target, server, and enter. The receipt covers submission to the pane only. Use await or capture to check whether the agent has acted on the message. Failures carry an operational reason. draft_present means nothing was pasted. Submit or clear the draft in the pane before resending. composer_changed means the input could not be verified after paste and submission was withheld. With probe_failure, staged_send_failure, or submit_unverified, check the pane before resending. The answer tool handles replies to waiting agents and key presses."
 
 // answerKeyEnum is the closed key set the answer tool may press (spec
 // Allowlist v1: control chords are excluded — interrupting an agent is kill's
@@ -182,7 +182,7 @@ const answerDescription = "Reply to a waiting agent or press one key in its pane
 // awaitDescription overrides `mux await`'s Cobra help for the model: the
 // report words and the running/re-arm contract are not obvious from terminal
 // prose.
-const awaitDescription = "Block until an agent pane reaches a state, then report the outcome: `report` is a reached `until` state (`idle`, or `waiting` — the agent is asking a question back; answer it with `answer`), or `running` (the timeout expired — nothing failed; call again to keep waiting). With `ready`, wait for a freshly spawned agent's BOOT readiness instead: `ready` (safe to type into; `detail` is `state` or `echo`), `parked` (a trust dialog or wall — read the pane with `capture` and answer it with `answer`), or `narrow` (the pane is below the 80x20 readiness floor; `detail` carries the WxH geometry — resize or relocate the pane). `until` and `ready` are mutually exclusive. The result also carries `target` (the pane; absent on running) and `elapsed_ms`. The pane dying mid-wait is an operational error with reason `gone`."
+const awaitDescription = "Block until an agent pane reaches a state, then report the outcome: `report` is a reached `until` state (`idle`, or `waiting` — the agent is asking a question back; answer it with `answer`), or `running` (the timeout expired — nothing failed; call again to keep waiting). With `ready`, wait for a freshly spawned agent's BOOT readiness instead: `ready` (safe to type into; `detail` is `state` or `echo`), `settled` (opaque stable screen observed without typing; inspect with `capture`), `parked` (known login wall; inspect the notice), or `narrow` (the pane is below the 80x20 readiness floor; `detail` carries the WxH geometry — resize or relocate the pane). `until` and `ready` are mutually exclusive. The result also carries `target` (the pane; absent on running) and `elapsed_ms`. The pane dying mid-wait is an operational error with reason `gone`."
 
 // boardDescription overrides `board`'s Cobra help — the family Long is
 // terminal prose; the row description names each action's required inputs and
@@ -428,7 +428,7 @@ var Table = []Row{
 			{Name: "timeout", Flag: "--timeout", Type: ArgInteger, Minimum: intPtr(1), Maximum: intPtr(40), Default: "40",
 				Description: "Seconds to wait before reporting running (1–40; default 40). On running, call again"},
 			{Name: "ready", Flag: "--ready", Type: ArgBoolean,
-				Description: "Wait for a freshly spawned agent's BOOT readiness instead of a state: ready | parked (a trust dialog or wall — read the pane and answer it with answer) | narrow (pane below 80x20). Mutually exclusive with until"},
+				Description: "Wait for a freshly spawned agent's BOOT readiness instead of a state: ready | settled (inspect the stable screen) | parked (known login wall) | narrow (pane below 80x20). Mutually exclusive with until"},
 			targetArg,
 			jsonLiteral,
 		},

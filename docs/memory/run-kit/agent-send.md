@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Agent-send backend: the transcript registry, adapter guards, Path and FileBackedPath resolution, OpenCode request-time export, and the pane injection engine for agent-targeted sends, operator requests, and PR nudges. Covers mode guards, sanitized paste, novelty probes, popup handling, gated Enter, and recovery."
+description: "Agent-send backend: the transcript registry, adapter guards, Path and FileBackedPath resolution, OpenCode request-time export, and the pane injection engine for agent-targeted sends, operator requests, and PR nudges. Covers cursor-aware composer detection, draft holds, owned readiness probes, confirmed submission, and per-server paste locking."
 ---
 # Agent Send
 
@@ -30,9 +30,9 @@ time (Constitution II). (nnqu, 260904-bf1l-agent-session-identity-rename)
 The mutating half — the agent-send path — is the shared `internal/inject`
 engine: rk *types into* the pane exactly as a human typist would — the pane
 stays the agent's parent process (Constitution VI) — via a sanitized
-named-buffer bracketed paste, a novelty echo probe, a composer-popup guard, a
-probe-gated Enter, asymmetric post-Enter observation, and evidence-gated
-recovery. Daemon callers include `POST /api/windows/{windowId}/send`
+named-buffer bracketed paste, a composer ownership check, a composer-popup
+guard, positive submit verification, and bounded Enter-only recovery. Daemon
+callers include `POST /api/windows/{windowId}/send`
 (`api/send.go` — the compose strip's delivery door, plus the selection
 broadcast's `target:"agent"` mode) and the operator-request routes
 (`api/operator.go`, via `injectIntoPane`). The [PR nudge tracker](/run-kit/pr-nudge.md) also uses `injectIntoPane`. The cron deliverer
@@ -213,7 +213,7 @@ value is a `400`. All four modes use the
 engine: `submit`/`insert-line` call `Engine.Send`, `raw` calls `Engine.SendRaw`,
 `enter` calls `Engine.PressEnter` — so every send enters the same per-pane
 serialization domain and runs the pane-mode guard first (a copy-mode pane would
-eat the paste), while probed modes retain the sanitize → paste → probe →
+eat the paste), while probed modes use sanitize → draft guard → paste → probe →
 optional Enter → observation/recovery contract and machine-readable 409 mapping
 ([api-and-sockets](/run-kit/api-and-sockets.md);
 [ui/compose-and-bottom-bar](/run-kit/ui/compose-and-bottom-bar.md)) (260830-s7wp,
@@ -223,12 +223,19 @@ prompts through the SAME engine (`submit:true`) via the shared `injectIntoPane`
 adapter into the OPERATOR window's resolved pane — same per-(server,paneID) lock,
 shared deadline, sanitize, novelty probe, observation, and recovery — after their
 own session resolution and busy gate
-([operator-actuation](/run-kit/operator-actuation.md); that endpoint's busy
-policy is REJECT, unlike this path's Allow + probe below) (260822-fih1). The
+([operator-actuation](/run-kit/operator-actuation.md)) (260822-fih1). The
 engine's tmux primitives are the pane-targeted `internal/tmux` wrappers (§
 Pane-targeted tmux primitives and the injection interface).
 
-**Unattended sends.** The [PR nudge tracker](/run-kit/pr-nudge.md) checks that the window and its resolved agent pane are idle, sanitizes the facts line, and calls `injectIntoPane` with submit on. The shared path can append text to an unsent draft and submit both. Its post-Enter observation treats a changed capture as success, including a change from unrelated output. The daemon's shared-buffer lock serializes set-and-paste across tmux servers. These delivery limits are tracked under backlog item `lx0f`. (h1vs)
+**Sender intent.** Dashboard text sends, CLI text sends, and operator chat
+use interactive policy. Operator requests and queue drains, auto-name, PR
+nudges, cron delivery and session respawn, riff task delivery, and agent
+kickoff use `SendOpts{Submit: true, Unattended: true}`. Every probed send
+refuses an identified draft. Unattended delivery also holds on an
+unrecognized composer. The [operator queue](/run-kit/operator-actuation.md),
+[PR nudge tracker](/run-kit/pr-nudge.md), and [cron](/run-kit/cron.md) own
+their hold policies. Riff and kickoff report delivery failure and leave
+manual delivery available. (lx0f)
 
 **Selection broadcast = a client-side fan-out over `/send`.** The sidebar
 selection's bulk prompt broadcast (`Selection: Send prompt to N agents` →
@@ -255,8 +262,7 @@ floor. Busy semantics are this path's Allow + probe: no client-side busy gate
 and no operator-queue interaction (a quake terminal message is a human steer —
 [operator-actuation](/run-kit/operator-actuation.md)). The quake terminal's error
 contract differs from the broadcast's per-recipient accounting: a structured
-`409` (probe failure, `staged_send_failure`, submit-unverified — the thrown
-`ApiError` messages) surfaces INLINE in the quake terminal as an error line between
+`409` (see § Injection 409 outcomes) surfaces INLINE in the quake terminal as an error line between
 terminal and compose, never as a toast, and the composed text is preserved in
 the input for retry or edit. (260904-qa85-operator-chat-console)
 
@@ -347,109 +353,69 @@ selection broadcast never lands in a non-agent shell. (260904-39bp,
   agent-session-carrying pane → `404` with no injection.
 
 ### Requirement: Pane-targeted injection sequence via argv slices
-On a resolved pane the handler SHALL inject the message through the shared
-`internal/inject` engine — reached via the thin adapter seam
-(`injectIntoPane`, `api/send.go`, delegating to the package-level
-`agentSendEngine = inject.NewEngine(tmux.AgentSendBuffer)`) — running this exact
-ordered sequence,
-every subprocess an argv slice (Constitution I) targeting the `paneID`, each
-spawned through the shared runner core with `TMUX`/`TMUX_PANE` stripped from the
-child env ([tmux-runner](/run-kit/architecture/tmux-runner.md) § tmux Runner Core):
-1. **Pane-mode guard** — `ClearPaneMode` (the `inject.Tmux` method delegating to
-   the single decision site `tmux.ClearPaneModeCtx`: probe `#{pane_in_mode}`,
-   one `send-keys -X cancel` only when in a mode, no re-probe). It is the FIRST
-   pane-touching step, taken inside the per-pane lock and BEFORE the baseline
-   capture — a mode cancel repaints the frame, so a pre-cancel baseline would be
-   the copy-mode screen, poisoning the probe floor and recovery's
-   baseline-equality check. A guard failure aborts pre-paste with the plain
-   wrapped error → `500` (nothing was delivered; retrying is safe).
-2. **Baseline capture** — `CapturePane` the pane tail BEFORE mutating anything (the
-   probe floor, § Novelty echo probe).
-3. `set-buffer -b rk-agent-send -- <text>` — text as one discrete argv element (no
-   shell string, no stdin — `tmuxExecServer` has no stdin plumbing). The **`--`
-   option terminator is load-bearing**: without it a message that starts with a
-   dash (`--force is broken`) is parsed as `set-buffer` flags and hard-fails; with
-   it, leading-dash text stores verbatim (verified tmux 3.6a). A **named** buffer
-   (`tmux.AgentSendBuffer = "rk-agent-send"`) avoids clobbering the user's anonymous
-   buffer stack.
-4. `paste-buffer -d -p -b rk-agent-send -t <paneID>` — `-p` bracketed paste (the
-   Claude Code TUI enables bracketed paste, so multiline + special characters land
-   as one literal block, no per-line submission); `-d` deletes the buffer after
-   pasting so the buffer set stays clean.
-5. **Probe** (§ Novelty echo probe) — only on success:
-6. **Composer-popup guard** (`consumePopup`) — submit-only, evidence-gated on
-   the two frames already in hand: when a `composerPopupMarkers` entry (one
-   today — codex's skill-autocomplete footer `Press enter to insert`, opened by
-   pasting a bare skill token like `$fab-operator`) NEWLY appears in the probe's
-   winning capture vs the pre-paste baseline (strict increase through the one
-   `stripForProbe` normalization — a stale marker copy in scrollback is a floor
-   to beat, the novelty probe's discipline), send one Enter to consume the popup
-   (the TUI processes it as popup-insert, not submit), wait one `ProbeSettle`,
-   and re-capture a fresh pre-Enter frame so the observation baselines on the
-   post-popup frame — the popup *closing* would otherwise satisfy the
-   changed-frame no-claim branch and mask a non-submission as success. The pty
-   processes the popup Enter before the submit Enter, so ordering — not the
-   re-capture — carries correctness; a false positive is benign (the extra Enter
-   submits the staged text, the submit Enter no-ops on the emptied composer). No
-   new marker ⇒ zero added calls, captures, or waits. Guard failures classify as
-   `StagedSendFailure` (post-paste, pre-submit). (q7mj)
-7. `send-keys -t <paneID> Enter` — the literal `Enter` key, sent ONLY after a
-   successful probe **AND** when `submit` is true.
-8. **Post-Enter observation** — sleep then capture over `SubmitBackoff`
-   (`40/80/160/320/640ms`), exiting on the first normalized frame change. A
-   changed frame makes no claim about submission and returns success. Only a
-   frame unchanged through every step with the established paste echo still
-   present is evidence of non-submission.
-9. **Evidence-gated recovery** — only on that non-submission verdict, send
-   pane-scoped `C-u` up to `ClearAttempts = 4` until the normalized frame equals
-   the pre-paste baseline (the shared `clearToBaseline` C-u/capture/baseline-compare
-   discipline — the readiness sentinel probe in `ready.go` clears through the same
-   helper), then re-paste, re-probe, re-run the composer-popup guard against the
-   cleared frame as its floor (the re-paste can reopen the popup), send Enter,
-   and observe over the first `SubmitRetryBackoffSteps = 3` ladder steps.
-   `SubmitRetries = 1`.
 
-`injectIntoPane(ctx, server, paneID, text, submit bool)` is the thin adapter
-that forwards the resolved boolean to `inject.Engine.Send` (the `/send` route's
-`submit` mode passes `true`, `insert-line` passes `false`; the operator-request
-routes always pass `true`). **`submit:false`
-(insert-without-submit) skips steps 6–9** — the pane-mode guard, baseline
-capture, handler-boundary sanitize, named-buffer set/paste, novelty echo probe (a
-probe failure still returns the structured `409`, Enter irrelevant but the text left
-recoverable in the composer), the engine's per-`(server,paneID)` whole-sequence lock
-and set→paste critical-section mutex, and the handler's single
-`agentSendTotalBudget` deadline still apply.
-The insert-only path still requires a passing probe (the paste must have echoed); it
-just leaves the text staged in the pane's input box without pressing Enter, so a
-human — or a later submit — completes it.
+`injectIntoPane` forwards `inject.SendOpts{Submit, Unattended}` to the shared
+engine. Each subprocess uses an argv slice against the resolved pane, with
+`TMUX` and `TMUX_PANE` removed from the child environment.
+[tmux-runner](/run-kit/architecture/tmux-runner.md)
 
-There SHALL be NO `agentState` gate and NO server-side queue (busy policy =
-Allow + probe, Constitution II). The text reaching `set-buffer` is the
-handler-sanitized string (§ Send-text sanitization) — control bytes stripped,
-CR/CRLF normalized to `\n`; from that point delivery to tmux is verbatim. Newlines,
-tmux key names (`Enter`, `C-c`), and leading dashes in the sanitized text are all
-delivered literally — never interpreted as keys/flags nor submitted per-line.
-There SHALL be NO pre-Enter quiescence gate on either the initial or recovery
-path — the composer-popup guard is not one: it waits for nothing on the
-no-popup path (zero added captures, sends, or sleeps; it reads two frames
-already in hand) and acts only on marker-novelty evidence.
+1. Take the pane lock and call `ClearPaneMode` to cancel copy mode if present.
+2. Capture the attributed pane tail and cursor geometry. Refuse typed input
+   with `DraftPresent` and hold unattended sends with `ComposerUnrecognized`
+   when the composer is unrecognized. A renderer's placeholder counts as empty.
+3. Under the server's buffer lock, set the sanitized text with
+   `set-buffer -b <name> -- <text>` and paste with
+   `paste-buffer -d -p -b <name> -t <paneID>`. The `--` delimiter preserves
+   leading dashes. Bracketed paste keeps newlines and key-like text literal.
+4. Require a fresh echo against the baseline count. With `Submit: false`, the
+   send returns once the probe passes and leaves the text staged.
+5. Before the first Enter, require the recognized composer to contain the
+   entire staged text or an eligible whole-input paste or image chip.
+   Unexpected input, or an unattended send whose composer disappears, gives
+   `ComposerChanged`. Interactive sends can use the novelty gate on an opaque
+   pane. Observe the result after Enter and apply the bounded recovery below.
 
-#### Scenario: Key-name / leading-dash text is delivered literally
-- **GIVEN** a resolved pane and text `"--force is broken\necho Enter"`
-- **WHEN** injection runs
-- **THEN** the order is pane-mode guard → baseline → set-buffer (`--`-terminated)
-  → paste-buffer →
-  probe → composer-popup guard (a no-op here — no marker newly appears) →
-  send-keys → observation, the text is one literal argv element (never
-  parsed as flags/keys), and Enter is a separate step gated on the probe.
-- **AND GIVEN** `submit:false` with a passing probe, **THEN** set-buffer/paste/probe
-  all run against the resolved pane and `SendEnterToPane` is NEVER called (response
-  still `200 {"ok":true}`); **AND GIVEN** `submit:false` with a failing probe,
-  **THEN** the response is `409` and no Enter is sent.
+The dashboard has no agent-state gate or server-side queue. Raw paste and
+explicit Enter are separate user-directed modes. They share pane serialization
+and the mode guard, and raw paste shares the buffer lock.
+
+#### Scenario: Preserve a draft before paste
+- **GIVEN** a recognized composer holding typed text
+- **WHEN** a probed send resolves the pane
+- **THEN** it returns `DraftPresent` before setting the buffer or sending Enter.
+- **AND GIVEN** an opaque composer and an unattended send, **THEN** it returns
+  `ComposerUnrecognized` without staging text.
+
+### Requirement: Locate the composer at the live cursor
+
+`tmux.CapturePaneInputCtx` reads cursor row, cursor column, height and width
+with the attributed `capture-pane -e` frame in one tmux invocation. It returns
+a `PaneCapture` with the viewport start and cursor row in capture coordinates.
+`promptscan.ScanComposerAtCursor` uses those positions to select the live
+input region and exclude scrollback and dialog controls.
+
+- Claude Code and Copilot use divider-framed input, Kimi uses a boxed prompt,
+  and Gemini's recognized forms include a `>` row with two side borders.
+  OpenCode uses a heavy left border and bottom rule with its mode/model
+  footer outside the input. Copilot dialog controls do not count as input.
+- Codex's flush-left `›` can be divider-framed or followed by continuation
+  rows. For a filled unframed prompt, the first row without background fill
+  ends the input. SGR background state carries across capture rows. The
+  input extends through the cursor's editing row within that fill. Without
+  a fill, the footer is the trailing nonempty group after the last blank
+  row in the indented block. Text above that blank belongs to input. With
+  no blank row, all indented continuations belong to input. The cursor can
+  extend the input by the adjacent empty editing row above a detected footer.
+- A bare `>` with no input or only dim text is opaque. Undimmed text on the
+  live bare-`>` cursor row counts as a draft, including a shell continuation.
+- The scanner distinguishes dim suggestions and OpenCode's grey placeholder
+  from typed text. Matching keeps interior whitespace and compares full input
+  across display-cell wrapping and explicit newlines. Readiness keeps the raw
+  input rows separately to verify trailing blanks and cursor position.
 
 ### Requirement: NOVELTY echo probe (fail-closed), settle + bounded retry
-Before Enter the handler SHALL verify the pasted text ECHOED into the pane's live
-input buffer, using **novelty**, not mere presence: it counts a probe **needle**
+Before Enter the engine SHALL detect a fresh paste echo and, for an identified
+composer, verify the full live input. The echo probe counts a short **needle**
 (and, when the paste is *collapsible*, the paste-collapse placeholder; and, when
 the paste is *imageish*, the image-chip placeholder) in the
 pre-paste **baseline** capture, then requires that count to strictly INCREASE in a
@@ -459,10 +425,8 @@ normalization — ANSI escapes, all whitespace, and every box-drawing /
 block-element rune in U+2500–U+259F dropped — so an ~80-col TUI wrap, or a
 bordered composer that reflows its own frame around the wrapped text, cannot
 split the fragment) and capped to the last
-`inject.NeedleMaxLen = 40` runes. `stripForProbe` is the single normalization
-site for `Needle`, `CountOccurrences`, `verifySubmit`'s frame comparison,
-`clearToBaseline`, and the readiness probe (`ready.go`), so every needle and
-every capture stay under one rule. A paste is **collapsible** when it is multiline
+`inject.NeedleMaxLen = 40` runes. `Needle` and `CountOccurrences` share this normalization. Exact composer
+checks use the parsed input rows and preserve typed characters. A paste is **collapsible** when it is multiline
 OR a single line of at least `inject.CollapseMinRunes = 200` runes — supported
 agent TUIs collapse such a paste into a renderer-specific chip in place of echoing
 the raw text, so a recognized chip is a valid fresh-echo signal. Recognition is
@@ -499,15 +463,12 @@ with the post-Enter observation tail and bounded recovery under the caller's 4s
 deadline; the first successful capture still returns after one settle. The probe
 **fails closed**: an empty needle (a last line that strips to empty — e.g. a
 pure frame row like `└────┘` — is skipped for the previous non-empty line; a
-message that is ALL frame glyphs yields an empty needle and `Engine.Send`'s
-empty-needle guard refuses before touching the buffer), a pane that scrolls
-between baseline and probe, or a count that never rises → `inject.ProbeFailure` → no
-Enter, `409`. This is the guard against a blind Enter into e.g. a permission
-dialog. A probe `CapturePane` subprocess error or context failure is NOT a clean
-miss — the paste already landed, so it surfaces as `inject.StagedSendFailure` →
-`409` (§ Injection 409 outcomes), the staged-text recoverable state. (Pre-paste
-failures — pane-mode guard, baseline capture, set-buffer, paste-buffer — keep the plain
-wrapped-error → `500` path: nothing was delivered.)
+message made entirely of frame glyphs yields an empty needle and is refused
+before touching the buffer). If the count never rises, the engine withholds
+Enter and returns `inject.ProbeFailure` (409). Scrolling can move the fresh echo
+out of the capture window. A capture or context error after a successful paste
+returns `inject.StagedSendFailure` (409). Mode guard, baseline capture,
+set-buffer, and paste-buffer command errors use the wrapped-error 500 path.
 (260830-s7wp) (ejam)
 
 #### Scenario: A stale chip / common needle already in-frame does not false-pass
@@ -518,133 +479,70 @@ wrapped-error → `500` path: nothing was delivered.)
 - **THEN** the count does not strictly increase, so no Enter is sent and the
   response is `409` — the stale occurrence is a floor to beat, not a false positive.
 - **AND GIVEN** the text (or, for a collapsible paste, a recognized paste-collapse
-  chip) newly appears within the retry budget, **THEN** Enter is sent and the
-  response is `200 {"ok":true}`.
+  chip) newly appears within the retry budget, **THEN** a submit may proceed
+  after the live composer check. A submit returns `200 {"ok":true}` on positive
+  submission evidence.
 
-### Requirement: Composer-popup guard consumes a paste-opened popup before the submit Enter
-On the submit path — initial and recovery — the engine SHALL detect a composer
-popup that the paste itself opened and consume it before the submit Enter.
-Detection is `popupNewlyOpen(frame, floor)`: any `composerPopupMarkers` entry
-(stripped through the one `stripForProbe` site, exact-substring arm of
-`CountOccurrences`) whose count in the probe's winning capture strictly exceeds
-its count in the floor frame (the pre-paste baseline initially; the cleared
-frame on recovery). On detection, `consumePopup` sends one Enter, waits one
-`ProbeSettle`, and re-captures the pre-Enter frame at `ProbeCaptureLines`, and
-the observation compares against that fresh frame. The guard SHALL NOT run when
-`submit` is false (the popup stays open for the human alongside the staged
-text). Guard-internal failures (refused Enter, failed re-capture, ctx
-cancellation in the settle) classify as `StagedSendFailure` — post-paste,
-pre-submit. The marker table carries empirical TUI strings (the
-`CollapseMinRunes`/`imageCollapseRe` class); the sole entry is codex's
-skill-autocomplete footer, which opens when the composer holds exactly a bare
-skill token — token-plus-arguments does not trigger it — and consumes Enter as
-*insert* (verified codex 0.153.4). (q7mj)
 
-#### Scenario: Bare skill token into a codex pane submits
-- **GIVEN** a codex pane and the typed-delivery text `$fab-operator`, whose
-  paste opens the skill-autocomplete popup in the probe frame
-- **WHEN** the submit path proceeds past the successful probe
-- **THEN** exactly one popup-consuming Enter precedes the submit Enter, a fresh
-  frame is captured between them, and the message submits (Enter #1 =
-  popup-insert, Enter #2 = submit — pty ordering)
-- **AND GIVEN** a marker occurrence already present in the baseline (stale
-  scrollback copy) with no new occurrence, **THEN** the guard does not fire and
-  the call sequence is byte-identical to the guardless engine
+### Requirement: Inspect a newly opened composer popup
 
-### Requirement: Post-Enter observation detects non-submission only
-After each Enter the engine SHALL compare `stripForProbe`-normalized whole-pane
-captures with the echo probe's winning capture. The first changed frame SHALL
-return success immediately without claiming that submission occurred. Only a
-frame unchanged through every `SubmitBackoff` step with the paste echo still
-present under `CountOccurrences(capture, needle, collapsible, imageish)` SHALL
-authorize recovery. Any unchanged frame without that echo SHALL return
-`inject.SubmitUnverified` without recovery. Context cancellation and capture
-errors during observation SHALL surface as `inject.SubmitUnverified` wrapping the
-cause — Enter was already sent, so submit-unconfirmed is the honest state.
+On a submit, `popupNewlyOpen` looks below the recognized input for the exact
+Codex autocomplete footer `Press enter to insert or esc to close` and
+requires a strict occurrence increase over the baseline. After the first
+Enter, the engine waits one `ProbeSettle` and checks a fresh frame. It returns
+success on positive submission evidence. A closed popup with the original
+staged input still present becomes the baseline for stable-frame
+observation. An open popup, foreign input, or a capture failure returns
+`SubmitUnverified`. Insert-only leaves the popup available to the human.
 
-Recovery SHALL re-paste only after a post-`C-u` capture is normalized-equal to
-the pre-paste baseline. It SHALL make at most `SubmitRetries = 1` retry, use the
-first three observation steps after that retry, and return
-`inject.SubmitUnverified` when the clear cannot be established or the retry
-still has no changed frame. Within a retry, a failure after the re-paste but
-before the retry's Enter classifies staged (`inject.StagedSendFailure`); a
-failure after the retry's Enter is submit-unverified. A frame change caused by a spinner, streaming output,
-a status line, or a submit follows the same no-claim success branch.
+### Requirement: Confirm submission with positive evidence
 
-#### Scenario: Changed frames never authorize recovery
-- **GIVEN** a pane whose frame changes at any observation step
-- **WHEN** the engine observes it after Enter
-- **THEN** the request succeeds with no `C-u` or re-paste and with no assertion
-  that submission was confirmed.
-- **AND GIVEN** a frame byte-identical through every step with the paste echo
-  still present, **THEN** recovery runs only after a baseline-equal clear.
+After Enter, the engine observes the pane over `SubmitBackoff`
+(`40/80/160/320/640ms`). It confirms delivery when the recognized, occupied
+composer becomes empty or shows a placeholder in the same layout, or when
+reconciled agent state moves from an observed pre-Enter `idle` or `waiting`
+to `active`. A matching echo in the transcript does not affect the composer
+check. A different occupied composer stops verification. An unrelated repaint
+can be followed by more observations and rules out recovery.
+
+If every frame is identical to the pre-Enter capture and the composer still
+contains the exact staged input or observed chip, recovery may send Enter once
+more. It uses the first three observation steps for that second Enter. Recovery
+never clears or re-pastes. Any remaining ambiguity or fault after the first
+acknowledged Enter returns `SubmitUnverified`.
+
+#### Scenario: Repaint without submission evidence
+- **GIVEN** an acknowledged Enter and a spinner repaint beside the staged text
+- **WHEN** the observation budget ends without affirmative evidence
+- **THEN** the engine returns `SubmitUnverified` with no additional Enter.
 
 ### Requirement: Injection 409 outcomes remain distinguishable
-On probe failure the handler SHALL send no Enter and return `409` with a structured
-message that names the recoverable state and steers away from a duplicating retry:
-`"agent input not ready — message pasted but not echoed; Enter withheld. The text
-remains in the agent's input — check the terminal view before retrying, as a
-resend would duplicate it."` The pasted text legitimately remains in the TUI input
-box (visible, recoverable) — strictly better than a blind Enter. The failure is
-surfaced, never silent. The retry hint matters because the paste (not the Enter)
-already landed, so an identical resend would paste a SECOND copy and submit doubled
-text.
 
-On `inject.StagedSendFailure` — an infrastructure failure AFTER the paste landed
-but BEFORE Enter was sent (a probe capture error, a context failure mid-probe,
-or a refused `send-keys Enter`) — the handler SHALL return `409` with code
-`staged_send_failure` and the sentinel's staged-text message: the text IS staged
-in the pane, a resend would duplicate it, and the recovery is pressing Enter in
-the pane.
+The HTTP send route maps injection outcomes to structured `409` codes.
+The compose strip retains the message on these conflicts.
 
-On `inject.SubmitUnverified` the handler SHALL return `409` with the sentinel's
-distinct submit-unconfirmed message, wrapping the underlying cause when one
-exists (post-Enter capture/deadline faults surface here). Enter has been sent in
-this case, so the message SHALL state that the payload may or may not have
-landed and direct the caller to capture the pane before resending.
-`ProbeFailure`, `StagedSendFailure`, and `SubmitUnverified` SHALL remain
-distinct error types because they give different resend guidance.
+| Code | Timing and caller guidance |
+|---|---|
+| `draft_present` | Before paste. Submit or clear the existing draft first. |
+| `composer_unrecognized` | Unattended hold before paste. Inspect the pane. |
+| `composer_changed` | The pre-Enter composer check fails after paste. Inspect the input before acting. |
+| `probe_failure` | The novelty probe cannot establish an echo. The paste may be staged and Enter is withheld. |
+| `staged_send_failure` | A post-paste fault precedes the first acknowledged Enter. Inspect the staged text before pressing Enter. |
+| `submit_unverified` | Enter was acknowledged and submission could not be confirmed. Inspect the pane before resending. |
 
-#### Scenario: Probe failure leaves the paste visible and withholds Enter
-- **GIVEN** a paste whose echo cannot be verified across all retries
-- **WHEN** the probe exhausts
-- **THEN** no Enter is sent, the response is `409` with the retry-hinted message,
-  and the pasted text stays in the agent's composer.
-- **AND GIVEN** a post-paste, pre-Enter infrastructure failure (e.g. a refused
-  `send-keys Enter`), **THEN** the response is `409` with code
-  `staged_send_failure` and the staged text stays in the agent's composer.
-- **AND GIVEN** post-Enter non-submission whose bounded recovery does not produce
-  a changed frame, **THEN** the response is `409` with the submit-unconfirmed
-  message.
+`IsComposerHold` recognizes `DraftPresent` and `ComposerUnrecognized`.
+Callers can defer those requests without typing on that attempt. The
+operator routes expose the same codes for failures that they do not queue.
 
-### Requirement: Per-(server,paneID) whole-sequence lock + shared-buffer mutex
-Concurrent injections SHALL be serialized so no two cross texts or double-submit. The
-`internal/inject` engine holds a **per-(server,paneID) mutex** (a guarded, never-evicted
-`map[string]*sync.Mutex`, keyed `server\x00paneID`) across the WHOLE sequence
-(pane-mode guard → baseline → set → paste → probe → Enter → observation/recovery
-→ return) so a
-second send to the SAME pane only
-begins after the first fully finishes — closing the same-pane double-paste window
-(two sends racing one composer both pasting before either probes → merged
-submission). `Engine.SendRaw` holds that lock across guard → set-buffer → raw
-paste, and
-`Engine.PressEnter` holds it across guard → Enter, so neither primitive can interleave
-with a probed sequence on the same pane. DISTINCT panes stay fully concurrent
-(each takes its own lock). Because
-the named tmux buffer (`rk-agent-send`) is a single server-wide resource with rk as
-its sole writer, the set → paste critical section is ADDITIONALLY guarded by a small
-per-engine mutex (the engine's `setPasteMu`) **nested inside** the per-pane lock — held
-only for those two fast subprocesses, including `SendRaw` — so cross-pane sends cannot interleave as
-A-set / B-set / A-paste (pane A would receive B's text; B's own `-d` paste would
-500 on the already-deleted buffer). (260830-s7wp)
+### Requirement: Per-pane sequence lock and per-server buffer lock
 
-#### Scenario: Same-pane sends serialize; distinct panes stay concurrent
-- **GIVEN** two concurrent sends to the same `(server,paneID)`
-- **WHEN** both run
-- **THEN** the second observes the first's completed sequence (never an in-flight
-  paste), so no doubled submission and no crossed text; **AND GIVEN** two sends to
-  DIFFERENT panes, **THEN** they run concurrently (only the brief shared set→paste
-  window serializes across panes).
+The engine holds a never-evicted mutex for `(server, paneID)` across the
+whole sequence, including observation and recovery. `SendRaw` and
+`PressEnter` take the same pane lock. Inside that lock, normal and raw pastes
+take `lockFor(server, "")` across only set-buffer and paste-buffer. Empty
+server labels normalize to `default`. The server lock protects the named
+buffer across panes on the same server. Distinct tmux servers proceed
+independently. Engines own their own locks and named buffers.
 
 ### Requirement: One shared injection deadline (route stays under 5s)
 The whole injection sequence — every tmux subprocess plus the probe and submit
@@ -653,8 +551,8 @@ default `4s`, a package var only so tests can shrink it), derived from the reque
 context (a client disconnect also cancels the subprocesses). The individual tmux
 primitives are the caller's-context `*Ctx` variants that do NOT each impose their
 own timeout, keeping the route under the code-review 5s route-blocking rule. The
-full observation ladder exits early on a changed frame; recovery uses only its
-first three steps. `muxCmdTimeout` remains 5s on the CLI path.
+observation ladder can exit early on affirmative evidence or foreign input.
+The second Enter uses the first three steps. `muxCmdTimeout` remains 5s on the CLI path.
 
 #### Scenario: A stalled tmux cannot block the route past the budget
 - **GIVEN** a tmux subprocess that stalls
@@ -687,9 +585,11 @@ never calls it.
 `api/router.go`'s `TmuxOps` interface (with `prodTmuxOps` + the test `mockTmuxOps`)
 SHALL surface these as `ClearPaneMode` / `SetAgentSendBuffer` / `PasteAgentSendBuffer` /
 `PasteAgentSendBufferRaw` / `SendEnterToPane` / `SendKeysToPane` / `CapturePane` so
-the handlers are fully testable against the fake. `SendKeysToPane` is context-bound
-and sends recovery's `C-u` to the resolved pane. `SendKeys` remains the separate
-window-targeted `/keys` helper. (260830-s7wp)
+the handlers are fully testable against the fake. `CapturePane` returns
+`tmux.PaneCapture` and `PaneAgentState` supplies reconciled lifecycle state.
+`SendKeysToPane` is context-bound. The readiness path uses this primitive for
+its owned sentinel cleanup. `SendKeys` remains the separate window-targeted
+`/keys` helper. (260830-s7wp)
 
 #### Scenario: The status matrix is exercisable against a fake tmux
 - **GIVEN** the handler driven by `mockTmuxOps`
@@ -698,18 +598,27 @@ window-targeted `/keys` helper. (260830-s7wp)
   guard ahead of the baseline capture), and
   no-Enter-on-probe-failure are exercisable with no live agent pane.
 
-### Requirement: `ReadyOpts.WaitThroughWalls` — opt-in wall ride-out
-`inject.ReadyOpts` SHALL carry `WaitThroughWalls bool` (default false — every
-consumer keeps the fail-fast first-parked classification). When true, a parked
-classification in `AwaitReady` is not a verdict: the wait remembers the parked
-frame and keeps polling, re-probing only after the screen has changed from that
-frame and re-settled (a static wall is never re-pasted; every probe still cleans
-up after itself, so a wall that eats the paste sees nothing), returning ready on
-echo/state, `ErrGone` promptly when the pane dies, and `NarrowError` as today;
-at deadline expiry the error is the LAST classification — the most recent
-`ParkedError` (with its snippet) when the pane is still on the parked frame,
-else `ErrNotReady` — so the caller still learns why delivery never happened.
-The one consumer setting it is `rk operator -L` (server mode — the daemon/Start-button/cron-respawn launch, where nobody is watching the pane), paired with its 60 s server-mode deadline; the interactive `rk operator`, `rk tutorial`, `rk mux await --ready`, and the cron session respawn all keep fail-fast. (t7vy)
+
+### Requirement: Readiness protects input ownership
+
+`AwaitReady` reads hook state and the screen. The known Claude login notice
+takes precedence. At or above the 80×20 floor, a settled opaque screen can
+report `ReadyBySettle` without typing. Unattended `DeliverWhenReady` holds
+when it cannot identify the composer. With `ReadyOpts.WaitThroughWalls`,
+the wait polls parked or unrecognized unattended frames without typing
+until they change or the deadline expires. Server-mode `rk operator -L`
+enables this option. A typed draft returns a hold.
+
+Only a recognized empty composer can receive `#rk-ready-probe`. After the
+mode guard, a fresh capture must match the settled frame. The probe sends
+one Ctrl-U only when the exact sentinel occupies one row and the cursor is
+at its display-cell endpoint. Trailing ASCII spaces are renderer padding
+only if the pre-paste row demonstrates padding. The post-clear capture
+must show the same layout with empty input or a placeholder and the cursor
+at the input start. After the paste, a capture that detects a missing pane
+returns `ErrGone`. Other capture failures or uncertainty about ownership or
+cleanup yield `ErrReadyProbeUnverified`. The wait sends at most one cleanup
+key and one sentinel in that attempt. [agent-messaging](/run-kit/agent-messaging.md)
 
 ## Design Decisions
 
@@ -847,101 +756,58 @@ rejecting control-byte requests with a `400` (hostile to legitimate paste conten
 *Introduced by*: `260719-t9uk-chat-send-control-byte-sanitize`
 
 ### NOVELTY echo probe before Enter, fail-closed
-**Decision**: Never send Enter blindly. Capture the pane tail BEFORE the paste, then
-require a probe needle's (or, for a collapsible paste, a recognized paste-collapse
-chip's) occurrence count to strictly INCREASE after the paste; on failure
-withhold Enter and return `409` with the text left recoverable in the composer.
-**Why**: A visible `❯ <text>` line in a capture can be STALE printed output, not the
-live input buffer (a recorded operator lesson) — a mere-presence check would false
-pass on a stale chip (this very handler's 409 path leaves pasted text in-frame) or a
-short/common needle (`ok`), and Enter into e.g. a permission dialog is the exact
-hazard. Novelty (baseline count → strict increase) makes a stale occurrence a floor
-to beat rather than a false positive, and if the pane scrolls between baseline and
-probe the count cannot rise, so it fails CLOSED. Leaving the pasted text on failure
-is visible recoverable state, strictly better than a blind Enter; the 409 message
-names it and warns that a resend would duplicate (the paste, not the Enter, already
-landed).
-**Cost / accepted races**: the capture→Enter gap is inherently TOCTOU-racy (accepted
-worst case, matches operator practice); and because busy sends are ALLOWED, agent
-output could coincidentally add a needle occurrence between baseline and probe — a
-reachable but low-consequence false-positive.
-**Rejected**: mere-presence matching (stale/short-needle false positives);
-reject-while-busy (superseded — Claude Code queues typed input natively, and the
-probe already guards the unsafe cases).
+**Decision**: Require a strict increase in needle or eligible chip occurrences
+after paste. Require exact staged input before Enter when the composer is
+identified. For interactive sends into an opaque pane, the echo probe is the
+only pre-Enter evidence. On a probe miss, withhold Enter and return 409.
+**Why**: Scrollback can repeat the needle or contain an old paste chip. A
+successful echo probe shows new output, and an exact composer match then
+establishes ownership of the staged input for Enter.
+**Cost / accepted races**: Input can change between capture and Enter. In an
+opaque pane, unrelated output can also increase the occurrence count.
+**Rejected**: Mere-presence matching, which admits stale echoes, and a blanket
+busy-state rejection on dashboard chat, which prevents agents such as Claude
+Code from accepting a queued steer.
 *Introduced by*: `260714-jdyg-chat-send`
 
-### Changed frames make no submission claim
-**Decision**: Post-Enter observation is asymmetric. A normalized frame change at
-any backoff step returns success without interpreting the cause; only a frame
-unchanged through the full ladder can support a non-submission verdict. Neither
-the initial Enter nor a recovery Enter has a pre-Enter quiescence gate.
-**Why**: A repaint can be a submit, spinner, streaming transcript, or ticking
-status line. The daemon routes deliberately accept mid-turn panes with no
-`agentState` gate, so treating change as confirmation or failure would make the
-shared engine unsound for routine traffic. The unchanged full-ladder case is the
-only observation that identifies the printed-prompt trap when the established
-paste echo also remains present.
-**Rejected**: A sampled quiescence gate (a slow spinner can outlive the sample,
-while a ladder-length gate adds about 1.2s to every send); treating any change as
-confirmed submission; treating a churning pane as `SubmitUnverified`.
-*Introduced by*: 260830-nyvm-mux-send-submit-verification
+### Confirmed submission and Enter-only recovery
+**Decision**: Treat same-layout composer clearance or a reconciled
+idle/waiting-to-active transition as positive evidence. Permit one additional
+Enter only while an unchanged frame still holds the exact text or chip.
+**Why**: A spinner, transcript update, or popup dismissal can repaint without
+submitting. Callers commit delivery receipts only after confirmation.
+**Rejected**: No-claim success on a repaint and baseline-matched clear and
+re-paste (`260830-nyvm-mux-send-submit-verification`). The review reproductions
+show that a stale capture, replacement chip, or shorter draft can make
+erase-and-repaste touch input the attempt does not own. An unconditional retry
+risks submitting twice.
+*Introduced by*: 261206-lx0f-inject-delivery-robustness
 
-### Composer popups are consumed by an evidence-gated extra Enter, not avoided at composition
-**Decision**: A popup the paste itself opens (codex's skill-autocomplete on a
-bare skill token) is consumed inside the engine's submit path: strict-increase
-marker novelty in the probe frame vs the pre-paste floor triggers one extra
-Enter, one `ProbeSettle`, and a fresh pre-Enter capture; the submit Enter and
-observation then run unchanged. Recovery re-runs the guard against its cleared
-frame — the re-paste can reopen the popup.
-**Why**: The popup consumes Enter as *insert* and its closing is a frame change,
-so the asymmetric observation's no-claim branch reports success over a
-non-submission — a silent false success no recovery can catch. The engine is the
-single seam every typed send crosses (riff typed delivery, operator/tutorial
-kickoffs, cron respawner, agent-send routes), detection reads two frames already
-in hand (the no-popup path adds zero calls), a false positive is benign (the
-extra Enter submits; the follow-up no-ops on the emptied composer — verified
-live), and a false negative degrades to the prior behavior.
-**Rejected**: Appending a trailing space to bare-skill-shaped tasks at
-composition (verified to suppress the popup) — replicates per kickoff call site,
-misses operator→codex sends through the agent-send route, and touches
-composition where the claude byte-identity pins live.
-*Introduced by*: 260909-q7mj-codex-popup-enter-guard
+### Popup controls delimit the first Enter's effect
+**Decision**: Look for newly visible controls outside the composer and
+verify again after the first Enter. A stable, unchanged staged input after
+dismissal permits the same bounded second Enter as other submits.
+**Why**: The first Enter can dismiss autocomplete or submit the message.
+Control words can also occur in the user's prompt.
+**Rejected**: Matching prompt text as popup evidence, issuing an unconditional
+second Enter, and appending a space at each call site to suppress autocomplete.
+*Introduced by*: 261206-lx0f-inject-delivery-robustness
 
-### Composer clear requires equality with the pre-paste baseline
-**Decision**: Recovery permits a re-paste only when `stripForProbe` makes the
-post-`C-u` capture equal to the pre-paste baseline capture.
-**Why**: Equality identifies the complete pane state and covers every staged line.
-It also fails closed when a submitted message appears in the transcript: that
-frame cannot equal the baseline, so recovery cannot re-send it.
-**Rejected**: Needle occurrence thresholds (a reflow can remove a stale occurrence
-while the live echo remains); count-drain logic (the needle is only the last
-non-empty line, so earlier lines can remain staged after its count bottoms out).
-*Introduced by*: 260830-nyvm-mux-send-submit-verification
-
-### Recovery requires positive non-submission evidence
-**Decision**: Recovery runs only when every observation frame is unchanged and
-the paste echo remains present. An unchanged frame without the echo returns
-`SubmitUnverified` without modifying the pane; a changed frame returns success
-with no claim and no recovery.
-**Why**: `C-u` can remove staged input but cannot undo a submitted message.
-Positive evidence plus a baseline-equal clear makes a duplicate re-paste
-structurally unavailable.
-**Rejected**: An unconditional bounded retry for any unverified Enter (a false
-negative posts the message twice even with a retry limit).
-*Introduced by*: 260830-nyvm-mux-send-submit-verification
-
-### Non-submission evidence reuses the echo probe predicate
-**Decision**: The unchanged-frame evidence arm checks the echo with
-`CountOccurrences(capture, needle, collapsible, imageish)`, including the gated
-chip terms (paste-collapse and image); the changed-frame no-claim arm remains
-pure whole-frame comparison.
-**Why**: The evidence question must use the same predicate that established the
-echo. A chip-rendering TUI replaces a collapsed paste's raw text with a chip, while
-the chip terms match nothing on TUIs that do not render one.
-**Rejected**: Raw-needle-only evidence (classifies collapsed long or multi-line
-pastes as echo-absent and withholds recovery); using chip recognition in the
-changed-frame comparison (adds provider shape where none is needed).
-*Introduced by*: 260830-nyvm-mux-send-submit-verification
+### Cleanup requires ownership of the live input
+**Decision**: Only a recognized empty composer receives a readiness sentinel.
+A single erasing key requires exact input and cursor evidence. The wait
+classifies opaque panes passively.
+**Why**: A shell continuation can execute an unfinished command when it
+receives input. A draft can also replace the sentinel or acquire additional
+spaces while the screen is changing.
+**Rejected**: Best-effort cleanup after a missing capture, repeated clears,
+and inferring ownership of a shell suffix or shorter prefix. Review replays
+show that redraw lag and missing echoes can erase or leave input behind under
+those approaches. Unfilled Codex regions use the positional footer boundary
+because footer-like text can also be part of a draft. This fallback assumes
+the renderer draws a separator and footer and allows only one blank editing
+row beyond the text.
+*Introduced by*: 261206-lx0f-inject-delivery-robustness
 
 ### Collapse-chip gate at 200 runes, a conservative lower bound
 **Decision**: Count a recognized paste-collapse chip whenever the paste is
@@ -1027,44 +893,30 @@ unnecessary); a frontend workaround wrapping the path in text (changes what the
 agent receives).
 *Introduced by*: `260904-svfv-inject-image-chip-probe`
 
+
 ### Allow + probe busy policy — no server-side gate, no queue
-**Decision**: There is NO `agentState` gate on send and NO server-side queue. A busy
-(`active`) agent receives the paste into its TUI input box; the novelty probe is
-the sole pre-Enter guard, and post-Enter observation makes no claim when the busy
-pane repaints.
-**Why**: Claude Code's TUI natively queues messages typed while the agent works
-(steering). Probe-before-Enter blocks unsafe blind submission, while the
-asymmetric observation contract lets routine mid-turn repainting return success.
-A server-side queue is forbidden by Constitution II (no persistent state store).
-**Rejected**: reject-while-busy (unnecessary given native steering); a server-side
-send queue (Constitution II).
+**Decision**: The dashboard submits without an agent-state busy gate.
+The draft guard, echo gate, and positive confirmation apply to each send.
+**Why**: Claude Code accepts input typed while it works. Existing drafts still
+belong to the user, and a repaint alone gives no submission evidence.
+**Rejected**: Rejecting all busy sends, which blocks human steering, and a
+dashboard send queue.
 *Introduced by*: `260714-jdyg-chat-send`
 
-### Per-(server,paneID) whole-sequence lock + nested shared-buffer mutex
-**Decision**: Serialize the whole injection sequence per `(server, paneID)` with a
-never-evicted mutex map, and nest a small engine mutex around just the set → paste
-critical section (which uses the one server-wide named buffer). Raw injection and
-bare Enter take the same per-pane lock; raw injection also takes the buffer mutex.
-**Why**: Two sends to the SAME pane racing one composer could each paste before
-either completes probing, Enter, observation, and recovery, merging into one
-doubled submission — the per-pane whole-sequence lock closes that window while
-keeping DISTINCT panes concurrent. The
-named buffer `rk-agent-send` is a single server-wide resource with rk as sole writer,
-so without the nested set→paste mutex two cross-pane sends could interleave as
-A-set / B-set / A-paste (wrong text into pane A; B's `-d` paste 500s on the deleted
-buffer). Division of labour: per-pane lock = same-pane sequence ordering; global
-mutex = shared-buffer atomicity across panes. Both are held briefly relative to the
-slow probe captures, so cross-pane throughput stays high.
-**Rejected**: a global set→paste-only lock (leaves the same-pane double-paste window
-open); a per-request unique buffer name (works but the whole-sequence lock is needed
-anyway for the same-pane merge, and a shared named buffer is simpler); evicting map
-entries (reintroduces a drop-last-reference race between two same-pane sends).
-*Introduced by*: `260714-jdyg-chat-send`
+### Per-pane ordering and per-server buffer atomicity
+**Decision**: Hold one pane mutex for the delivery and nest a server-keyed
+mutex for the set-and-paste subprocesses.
+**Why**: Concurrent sends to one pane can merge into a single composer.
+Concurrent set-buffer calls to one tmux server can overwrite each other's
+payload. Different servers own separate buffers.
+**Rejected**: An engine-wide paste mutex, which couples independent servers,
+and a buffer lock alone, which leaves the same-pane merge window open.
+*Introduced by*: 261206-lx0f-inject-delivery-robustness
 
 ### One shared injection deadline threads all subprocesses
 **Decision**: The handler derives ONE `context.WithTimeout(r.Context(),
 agentSendTotalBudget)` (default 4s) and threads it through every step via the `*Ctx`
-tmux variants, including observation captures, `C-u`, and re-paste operations.
+tmux variants, including observation captures and a possible second Enter.
 **Why**: The code-review 5s route-blocking rule requires one bounded deadline for
 the entire operation. Deriving from the request context also cancels the tmux
 subprocesses and backoff sleeps on client disconnect.
@@ -1114,9 +966,9 @@ Enter (a probe capture error, a context failure mid-probe, or a refused
 `send-keys Enter`) → `StagedSendFailure` (`staged_send_failure` 409 — staged
 text, a resend duplicates, recovery is a human Enter). After Enter (observation
 capture/context faults, recovery failures) → `SubmitUnverified` wrapping the
-cause (`submit_unverified` 409). Pre-paste failures keep the plain wrapped-error
-→ 500 path, where "nothing was delivered; retrying is safe" is true. A clean
-echo miss remains `ProbeFailure`.
+cause (`submit_unverified` 409). Pre-paste infrastructure failures take the
+wrapped-error 500 path. Pre-paste composer holds and post-paste ownership
+changes carry their own 409 codes. A clean echo miss remains `ProbeFailure`.
 **Why**: The two post-paste states demand opposite resend advice — staged text
 wants a recovery Enter and warns that a resend duplicates; a sent Enter may
 already have submitted, so a recovery Enter could double-submit. One sentinel
@@ -1149,7 +1001,7 @@ copies — the drift hazard the invariant exists to prevent.
 the pane lock and before the baseline `CapturePane`.
 **Why**: cancelling copy-mode repaints the pane — a baseline captured first
 would be the scrolled copy-mode frame, poisoning the novelty floor and
-recovery's baseline-equality check; inside the lock, a concurrent send cannot
+composer check. Inside the lock a concurrent send cannot
 interleave between cancel and paste.
 **Rejected**: guarding outside the lock in each caller (reintroduces the
 interleave window and per-caller copies); guarding after the baseline (wrong
@@ -1160,10 +1012,9 @@ frame).
 **Decision**: a probe/cancel tmux failure aborts the delivery as a pre-paste
 operational error; an in-mode pane gets exactly one cancel, with no re-probe
 loop.
-**Why**: consistent with every other pre-paste failure (nothing was delivered,
-retry is safe); fail-open would silently restore the eaten-keys hazard the
-guard exists to close, and a pane re-entering a mode mid-delivery is tmux's
-inherent race, accepted like the cross-process paste race.
+**Why**: A transient mode-guard failure leaves delivery safe to retry. Sending
+through it could lose keys to a tmux mode. A pane can still re-enter a mode
+mid-delivery, just as separate processes can race around the paste buffer.
 **Rejected**: warn-and-proceed on probe failure (silent hazard); cancel-verify
 loops (the mode re-entry race cannot be closed from outside tmux).
 *Introduced by*: 260904-kppn-mux-send-delivery-hardening
@@ -1189,13 +1040,13 @@ interface, and every api test fake for a path no daemon route executes.
 the churn; if a daemon route ever awaits readiness, lift it to the seam then.
 
 ### Wait through walls only where nobody is watching
-**Decision**: the wall ride-out is an opt-in on `ReadyOpts` (`WaitThroughWalls`);
-only `rk operator -L` sets it, paired with the 60 s `operatorServerDeliverDeadline`.
-**Why**: `rk mux await --ready` and the cron session respawn are classifiers that
-must fail fast; the daemon launch has no human at the pane yet, so the wait
-should ride out a wall the user clears from the drawer. 60 s + 10 s stays under
-both 90 s caller bounds (`operatorStartProcessTimeout`, `cron.DefaultRespawnTimeout`).
-**Rejected**: re-probing every poll while walled (noisy paste/clear into a
-dialog); a separate `AwaitReadyThroughWalls` function (duplicated loop).
+**Decision**: `ReadyOpts.WaitThroughWalls` lets `rk operator -L` wait through a
+known login wall or unrecognized composer, paired with the 60 s
+`operatorServerDeliverDeadline`.
+**Why**: A user can dismiss the wall from the drawer while server-mode kickoff
+waits. Interactive entry points and built-in session respawn return their
+classification for the caller to handle.
+**Rejected**: Probing an opaque pane while waiting on its wall or maintaining
+a separate readiness loop for the operator.
 *Introduced by*: 260913-t7vy-operator-daemon-launch-root-kickoff
 *Introduced by*: 260906-dm30-await-ready-narrow-pane-verdict

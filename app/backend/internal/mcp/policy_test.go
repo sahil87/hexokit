@@ -83,7 +83,7 @@ func TestTableSendRow(t *testing.T) {
 	if last := row.Args[len(row.Args)-1]; last.Literal != "--json" {
 		t.Errorf("send's last arg = %+v, want the --json literal", last)
 	}
-	if !strings.Contains(row.Description, "does NOT mean the agent has acted") {
+	if !strings.Contains(row.Description, "covers submission to the pane only") {
 		t.Errorf("send description missing the receipt caveat: %q", row.Description)
 	}
 }
@@ -172,7 +172,7 @@ func TestTableAwaitRow(t *testing.T) {
 		t.Errorf("ready arg = %+v (present %v), want a boolean --ready flag", ready, ok)
 	}
 	for _, desc := range []string{row.Description} {
-		for _, want := range []string{"running", "ready", "parked", "narrow", "gone"} {
+		for _, want := range []string{"running", "ready", "settled", "parked", "narrow", "gone"} {
 			if !strings.Contains(desc, want) {
 				t.Errorf("await description missing the report word %q: %q", want, desc)
 			}

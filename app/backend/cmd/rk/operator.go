@@ -609,7 +609,7 @@ func createMarkedOperatorWindow(ctx context.Context, runOutput operatorRunOutput
 // decision); tests substitute a recorder so the command path runs tmux-free.
 var operatorDeliverFn = func(ctx context.Context, engine *inject.Engine, t inject.Tmux, server, paneID, text string, opts inject.ReadyOpts) (inject.Readiness, error) {
 	opts.State = boundedPaneAgentState
-	return inject.DeliverWhenReady(ctx, t, server, paneID, inject.Sanitize(text), true, engine, opts)
+	return inject.DeliverWhenReady(ctx, t, server, paneID, inject.Sanitize(text), inject.SendOpts{Submit: true, Unattended: true}, engine, opts)
 }
 
 // findOperatorWindowID scans `tmux list-windows -a -F '<id>\t<role>\t<name>'`

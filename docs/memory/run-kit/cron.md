@@ -211,19 +211,30 @@ Both forms set `DueAt` to the current tick time, so the 2h `when-idle` hold neve
 
 A `wake_on: agent-state-change` entry fires when its **per-entry** agent-state fingerprint differs from the entry's previous observation by an **actionable transition**, held for `debounce` after the entry's own newest delivery. The evaluator receives the raw server-scoped map (`EvalInput.States`, pane id → `@rk_pane_agent_state`) and renders one fingerprint per entry with `fingerprintExcluding(states, facts.PaneID)` — the canonical sorted `pane=state` rendering (`Fingerprint`, map order never leaks in; `parseFingerprint` is its lossless inverse) **minus the entry's own resolved target pane**. A delivery makes the target busy; that flip is caused by the clock and never reads as an edge — the wake analogue of the backoff anchor-join rule. An unresolved target has nothing to exclude, so the full fingerprint is compared. The rule (`wakeEdge`), in order: no prior observation ⇒ cold start, no edge, the cursor seeds (`wake-cold-start`); unchanged ⇒ no edge; changed but **no actionable transition** ⇒ no edge, the cursor ADVANCES so the same transition is never re-judged (`wake-ignored-transition`); changed and actionable but `now − lastOwnDelivery < debounce` (`LastDelivery` — the entry's newest own log line, any reason/outcome; no line ⇒ no hold) ⇒ HOLD, keep the old observation so the edge stays pending (`wake-debounced`); otherwise fire and advance. Classification (`classifyDiff`) walks the union of both parsed fingerprints: a pane moving to `waiting` or `idle`, or vanishing, is actionable; a move to `active` — including a pane first appearing as `active` — is not (an agent starting work needs nobody; a completion or a question does); any other value fails open toward firing. A burst still coalesces into one fire, and a held edge is deferred, never dropped. The cursor is keyed by entry id so one entry's fire cannot advance (and thereby swallow) another entry's pending edge. The operator entry carries `debounce: 60s` — an edge landing right after a tick waits for the poll after next.
 
+For a held non-loop wake, the cursor keeps the fingerprint that triggered it,
+and stores the original due time in `pending_at` and `pending_since`. The
+pending wake stays due across later ticks, even if the observed states change.
+When a non-held disposition logs `wake_at` for that entry and due time, the
+evaluator can retire the pending marker against its recorded fingerprint
+after a restart between log append and cursor write. Later changes compare
+against that fingerprint and use the ordinary debounce. An unreadable log
+defers evaluation of a pending wake.
+
 The cursor persists at `<slug>.cursor.yaml`, written atomically by the tick driver every tick. It is seed-cache class per Constitution II: absent/corrupt/empty degrades to a cold start (no edge fire that tick, cursor rewritten) — at worst one missed or duplicate edge, which tick idempotency absorbs.
 
 ## Delivery Log
 
 `<slug>.log` is append-only, one JSON line per logged outcome: `{ts, entry, target, reason, outcome}` plus an optional `run` (the operator-loop run id) and an optional `fire` (the operator-loop fire id naming the line's check record) — each omitted on every other line; an operator-loop line's `reason` is `schedule`, `wake`, or `trigger:<why>`. The outcome classes are `delivered`, `failed: <detail>` (anchor advancement on failure is deliberate self-throttling — retry next due period, not next tick), `skipped-busy: <state>` (a `skip-if-busy` fire dropped on a busy pane — NON-held by design: logged so the anchor advances and the next attempt lands one full interval later, never on the next poll), `skipped-absent` / `notified-absent` (the `if_absent` dispositions), `respawned` / `respawn-failed: <detail>` (the respawn dispositions — an exit-0 argv respawn whose output tail carries the launcher's `kickoff: undelivered reason=<r>` line logs `respawned (kickoff undelivered: <reason>)` instead of the bare form (`respawnSuccessOutcome`), still `respawned`-prefixed for classification; on the argv path the failure detail is the error plus a ≤200-byte output tail (`respawnDetail`); on the session path the seam's returned `Outcome` rendered verbatim, its detail's phase prefix (`readiness:` vs `send:`) distinguishing a pre-delivery classification failure from a post-ready send error), `rate-capped` (circuit-breaker trips), `expired-orphan` (the orphan-GC removal audit — § Orphan TTL GC), `expired-legacy` (the legacy operator-tick sweep audit — § Operator Loop Entry), `no-deliverer`, `missed` (a stale cron occurrence past its window with no catch-up — schedule history, target-independent, one line per gap), `rescheduled` (an edit's anchor reset, `Reason: edit`, no target — the same schedule-history class as `missed`: it advances the `every`/`cron` anchor to the edit time, cuts the backoff streak (§ In-Place Edit), and is neutral to orphan GC), and `held-expired` (a `when-idle` hold that outlived `DefaultHoldWindow` — the fire is dropped and the anchor advances), and the operator-loop classes `no change`, `skipped-busy: run <id>`, `ran · …`, `run-failed: …`, `run-lost: …`, `check-failed: …` (§ Operator Loop Entry). **Held (`held-busy`) outcomes are never appended** — a `when-idle` hold records a `delivery-held` diagnostic instead, because the log is the derivation source for `every`'s last-delivery and the backoff anchor-join streak: logging a held attempt would advance anchors and silently delay the fire by a full period. The hold is realized as cross-tick retry — the fire re-computes as due on the next tick. (`skipped-busy` is the deliberate counter-example: a busy-pane outcome that MUST be logged because advancing the anchor is its purpose — § Design Decisions.) `ParseLog` skips unparseable lines tolerantly.
 
-One-shot fire dispositions carry the firing entry's `name` plus its `at` for a timed fire or its `event` ID for a subscription fire. The tick stamps `late` in positive whole seconds from the deadline or the event append time. Transcribed operator runs, expiry audits, and edits carry no receipt fields.
+One-shot fire dispositions carry the firing entry's `name` plus its `at` for a timed fire or its `event` ID for a subscription fire. The tick stamps `late` in positive whole seconds from the deadline or the event append time. A logged disposition for a previously held agent-state wake carries
+`wake_at`, the original due time at full precision. Transcribed operator
+runs, expiry audits, and edits carry no receipt fields.
 
 A receipt belongs to the entry id. For a timer it must match `schedule.at`. For a subscription it must carry a nonempty `event`. A successful caller-supplied respawn command sets `pending: true` because delivery is still owed. A successful session resume delivers the fire text and spends the one-shot. Every other logged fire disposition spends it too, including failures, drops, and absent-target outcomes.
 
 Tick and edit appenders share the 512 KiB log trim. It atomically keeps the newest tail of roughly 256 KiB plus older receipts carrying a nonzero `at` or a nonempty `event` when the id is present in the stored entry file. The exemption uses the raw stored id, so it covers entries skipped by tolerant load or with a missing or invalid kind or time. If the file cannot be decoded far enough to establish its ids, the append proceeds without trimming.
 
-A missing log is empty history. When the log exists and the read fails, the tick reports `log-unreadable`, holds one-shot fires, and skips orphan expiry. `cron.Add` rejects id allocation on the same read failure and otherwise excludes ids still present in either the entry file or the log.
+A missing log is empty history. When the log exists and the read fails, the tick reports `log-unreadable`, holds one-shot fires and pending agent-state wakes, and skips orphan expiry. `cron.Add` rejects id allocation on the same read failure and otherwise excludes ids still present in either the entry file or the log.
 
 ## Tick Orchestration
 
@@ -260,9 +271,20 @@ Cron's fail-silent notify calls carry a same-origin deep-link to the quake termi
 
 `Fire.Text()` supplies the same text to normal delivery and session resume. For a plan event it follows the stored prompt with a blank line and `[rk event] plan-done server=<server> group=<group> items=<count> prs=<urls>`. The URLs are comma-separated in queue order, or `none` when empty. The line includes the first 20 URLs and adds `prs_omitted=<count>` when more exist.
 
-- `deliver: immediate` (or empty) sends now with submit; a send error yields outcome `failed: <detail>` (logged).
-- `deliver: when-idle` reads the target pane's agent state at delivery time (`tmux.PaneAgentState` — fresher than the eval-time facts) and holds on `active | waiting` (the operator request-lane busy predicate): outcome `held-busy` with `Outcome.Held = true` — never log-appended (§ Delivery Log), retried by next-tick re-evaluation. `idle` and unknown (`""`) states deliver. There is no in-tick waiting — ticks stay short-lived — and the hold is bounded by `DefaultHoldWindow`: past 2h from the fire's `DueAt` the outcome is `held-expired` with `Held` unset — a logged disposition that advances the anchor and drops the fire (the next due period fires normally), never a force-delivery into a busy pane. One-shot, wake-reason, and catch-up late fires carry the tick time as `DueAt`, so their holds never expire. A held `wake`-reason fire's edge is consumed (`Evaluate` computes `NextCursor` before delivery); the payload lands on the entry's next schedule-due or next edge.
-- `deliver: skip-if-busy` reads the same state once at due time and, on `active | waiting`, DROPS the fire: outcome `skipped-busy: <state>` with `Held` deliberately unset — logged, so the anchor advances to this due point and the next attempt is the next due period (an unlogged skip would re-fire every 30 s poll and degenerate into `when-idle`). No hold bound applies — `DefaultHoldWindow` is never consulted for this policy; the `cron`-kind due window stays `DefaultCronGrace`. `idle` and unknown (`""`) states deliver (an unknown-state pane carries no gateable signal); a state-read error is `failed: agent-state read: …` exactly as for `when-idle`. A `skipped-busy` line is the entry's newest own line for every derivation that reads one — the `every`/`cron` anchor, the `wake_on` debounce, and the backoff attribution test (moot on a flat ladder: all gaps are equal). (9aup)
+Delivery uses `SendOpts{Submit: true, Unattended: true}`. Both busy-checking
+policies read current pane state. An idle or unknown state reaches the
+composer guard. A state-read error logs `failed: agent-state read: …`.
+A non-hold send error logs `failed: <detail>`.
+
+- `immediate` (or empty) skips the busy-state check. A composer hold follows
+  the same bounded policy as `when-idle`.
+- `when-idle` defers `active` and `waiting` panes and composer holds.
+  `held-busy` sets `Outcome.Held` and appends no delivery line. When
+  `now - Fire.DueAt` exceeds the 2-hour hold window, `held-expired` logs
+  the drop and advances the anchor. A held wake keeps its original due time.
+- `skip-if-busy` logs `skipped-busy` for busy state or a composer hold,
+  advancing the anchor without waiting. Its cron-expression due window
+  stays at `DefaultCronGrace`. (9aup, lx0f)
 
 ## Caller-Supplied Respawn
 
@@ -276,9 +298,14 @@ The production `Deps.SessionRespawner` is `rkCronRespawnSession(store)` (`cmd/rk
 2. **Gates mirror `handleClosedResume`** (`api/closed.go`) — the record's `AgentProvider` must be `claude` (`--resume` is Claude-only), the ref must pass the strict UUID gate (`cronSessionUUIDRe`, re-declared locally per the riff/api duplication precedent — the property must hold at the unescaped-launcher boundary, Constitution §I), and the record's first-pane cwd must be inside a git repo (`FindGitRoot`).
 3. **Plain-resume spawn through the riff seam** — `riff.Spawn` with `Where: "checkout"`, `RepoRoot` = record cwd, `Session` = the record's owning session, `WindowNameBase` = the record's window name, `ResumeSessionRef` = ref, `ResumePlain: true` — `--resume <uuid>` WITHOUT `--fork-session` ([rk-riff](/run-kit/rk-riff.md) § Resume-Fork Launcher Seam), because the entry targets this session id and a fork's fresh id would orphan it forever.
 4. **Postlude, both best-effort** — re-stamp the record's `@rk_win_*` set (`snapshot.WindowOptionOps(rec.Window)`) on the spawned window and drop the consumed ring record (`DeleteClosed`); either failure logs at Warn and never fails the respawn (the `handleClosedResume` postlude — the record's purpose is consumed).
-5. **Readiness composite, then the payload** — `inject.DeliverWhenReady` on the dedicated `cronSessionRespawnBuffer` under the `operatorDeliverDeadline`-class bound (the `cronSessionRespawnDeliverFn` shape), delivering the fire text into the restored conversation. Any non-`ready` classification (`parked`/`narrow`/`gone`/timeout) or send error escalates fail-silently via the same `push.Notify` channel naming the entry and server (the `cronSessionRespawnNotifyFn` seam), and returns `respawn-failed: <detail>` with the `readiness:` vs `send:` phase prefix; walls are never auto-answered, and no keys are sent into an unclassified pane.
-
-A gate failure creates nothing; a spawn that fails only at readiness/delivery leaves the resumed window in place (kill nothing, create nothing after the failed step) — the SessionStart hook re-stamps the resumed pane with the same session id, so the entry resolves again on later ticks. Every tmux touch is an argv-slice `exec.CommandContext` with a timeout, addressed at the fire's stamped server (`-L <slug>` via the `operatorServerPrefix` helper) under the daemon's TMUX/TMUX_PANE-scrubbed env — inherited by routing through the existing helpers, never new shell strings (Constitution §I).
+5. **Readiness composite, then the payload** — the restored session receives
+   the fire text through unattended `inject.DeliverWhenReady`. A draft or
+   unrecognized composer uses the fire's hold or skip policy. Other
+   readiness or send failures escalate with phase-prefixed detail and a
+   `respawn-failed` outcome. A confirmed submission records `respawned`.
+   The outcome carries `Restored` once a window exists, independently of
+   delivery. The tick uses it to exempt that entry from same-tick orphan GC,
+   since the gathered facts predate the spawn. (lx0f)
 
 ## Orphan TTL GC
 
@@ -400,7 +427,12 @@ Each non-held delivery outcome SHALL append exactly one JSON line (`{ts, entry, 
 A `Ticker` SHALL invoke `Tick` at `DefaultTickInterval` (30s), bound to the serve context, with panic recovery per iteration (a panic logs and skips the iteration) and a per-tick context timeout. Each iteration SHALL consult the `cron_ticker` setting (bool, default true, live) — when off, the iteration skips without tmux or disk work; when re-enabled, ticking resumes without a restart. Startup MUST follow the snapshotter's best-effort posture: a state-dir resolution failure disables ticking with a Warn, never blocking serving.
 
 ### Requirement: Injection-engine delivery with when-idle holds and skip-if-busy drops
-Delivery SHALL go through `internal/inject` on the dedicated buffer `rk-cron-send` — never raw `send-keys`. `deliver: when-idle` SHALL read the target pane's agent state at delivery time and hold (outcome `held-busy`, `Held: true`) on `active | waiting`; `idle` and unknown states deliver. The hold SHALL be bounded by `DefaultHoldWindow` (2h from `Fire.DueAt`): past it the outcome SHALL be `held-expired` (`Held` unset — logged, anchor-advancing, the fire dropped), never a force-delivery into a busy pane; one-shot, wake-reason, and catch-up late fires carry the tick time as `DueAt` and stay held until the pane can accept delivery. `deliver: skip-if-busy` SHALL read the same state once at due time and, on `active | waiting`, return `skipped-busy` with `Held` unset — a LOGGED, anchor-advancing drop with no hold bound (`DefaultHoldWindow` is never consulted; the `cron`-kind due window stays `DefaultCronGrace`); a state-read error SHALL be `failed: agent-state read: …` on both busy-checking policies. A send failure SHALL log `failed: <detail>`. (9aup)
+Delivery SHALL use the unattended injection engine on `rk-cron-send`.
+A typed draft or unidentified composer SHALL apply the fire's bounded hold
+or skip policy before paste. Busy checks for `when-idle` and `skip-if-busy`
+apply to `active` and `waiting`. Held outcomes append no log line, while
+`skipped-busy` and `held-expired` advance the schedule as logged drops.
+See § EngineDeliverer. (lx0f)
 
 ### Requirement: if_absent dispositions
 Due-but-target-unresolved fires SHALL surface in `EvalResult.Absent` (emitted exactly like resolved fires, with an empty pane). `Tick` SHALL apply `skip` (log `skipped-absent`), `notify` (fail-silent notifier + `notified-absent`), and `respawn` per the disposition table: role/session target with a `respawn` argv ⇒ run it via the `RunRespawn` exec seam; session target without an argv ⇒ the `SessionRespawner` seam (nil seam degrades to notify); role target without an argv ⇒ notify-degrade with a `respawn-uncommanded` diagnostic; pane target ⇒ notify-degrade always. Logged dispositions SHALL advance recurring anchors. For a one-shot, only a successful command respawn leaves delivery pending.
@@ -415,7 +447,7 @@ The `respawn` argv SHALL execute as an argument slice via `exec.CommandContext` 
 - **AND GIVEN** the command exits 1 printing `boom`, **THEN** the outcome is `respawn-failed: …boom…` and the anchor still advances
 
 ### Requirement: Session-target respawn mechanics
-The production SessionRespawner SHALL source the resume from the server's recently-closed ring — the first (newest) record whose `AgentRef` matches the target session ref — and SHALL escalate (one fail-silent notify naming entry + server, outcome `respawn-failed`, no window created) on no matching record, a non-`claude` provider, a ref failing the strict UUID gate, or a record cwd outside a git repo. The spawn SHALL go through the riff seam in checkout mode at the record cwd with plain resume (`ResumePlain` — `--resume <uuid>`, never `--fork-session`); on success it SHALL re-stamp the record's `@rk_win_*` options and drop the consumed ring record (both best-effort, neither failing the respawn). Delivery SHALL run through `inject.DeliverWhenReady` and SHALL deliver the fire text; any non-`ready` classification or send error SHALL escalate with a `readiness:`/`send:` phase-prefixed `respawn-failed`, and no keys MUST reach an unclassified pane. The seam is consulted only for a session target with `if_absent: respawn` and no `respawn` command — the default a caller-supplied argv overrides.
+The production SessionRespawner SHALL source the resume from the server's recently-closed ring — the first (newest) record whose `AgentRef` matches the target session ref — and SHALL escalate (one fail-silent notify naming entry + server, outcome `respawn-failed`, no window created) on no matching record, a non-`claude` provider, a ref failing the strict UUID gate, or a record cwd outside a git repo. The spawn SHALL go through the riff seam in checkout mode at the record cwd with plain resume (`ResumePlain` — `--resume <uuid>`, never `--fork-session`); on success it SHALL re-stamp the record's `@rk_win_*` options and drop the consumed ring record (both best-effort, neither failing the respawn). Delivery SHALL run through `inject.DeliverWhenReady` and SHALL deliver the fire text; a pre-paste composer hold applies the fire's hold or skip policy. Other readiness or send errors SHALL escalate with a `readiness:`/`send:` phase-prefixed `respawn-failed`. A restored window SHALL be marked independently of the delivery outcome for same-tick orphan GC. The seam is consulted only for a session target with `if_absent: respawn` and no `respawn` command — the default a caller-supplied argv overrides.
 
 ### Requirement: The daemon tick seeds the loop entry, the launcher never touches cron
 The cron tick SHALL seed the `run: operator-loop` entry and mute the legacy typed `operator tick` entries only for a live server whose rk operator state file exists, and SHALL sweep muted legacy entries away on any live server whose cron file holds a loop entry. `rk operator` (the launcher) SHALL NOT read or write the cron state directory, and no `rk cron` verb creates a loop entry. An existing loop entry (muted or not) MUST NOT be re-seeded or rewritten. The tick also removes spent one-shots and expired orphans under their respective guards. (pfo3)
@@ -741,16 +773,23 @@ All five routes SHALL return 409 with `cron entries busy — retry` for `ErrEntr
 **Rejected**: logging held attempts with an outcome filter in the schedule math (touches the pinned derivation semantics for no gain); in-tick waiting for idle (violates the short-lived-tick contract).
 *Introduced by*: 260906-kl1g-daemon-ticker-cron-delivery; `skipped-busy` counter-example 260910-9aup-cron-idle-every-skip-if-busy
 
-### Held wake edges are consumed
-**Decision**: a `wake`-reason fire held under `when-idle` does not restore the wake cursor; the payload lands on the entry's next schedule-due or next edge.
-**Why**: `Evaluate` computes `NextCursor` before delivery outcomes exist; re-plumbing cursor persistence around outcomes buys nothing real — the only planned wake user (operator tick) is `deliver: skip-if-busy` (ntde), under which a busy wake fire is a logged `skipped-busy` drop rather than a hold, and no `when-idle` wake consumer exists.
-**Rejected**: outcome-aware cursor persistence (couples the pure evaluator to delivery results).
-*Introduced by*: 260906-kl1g-daemon-ticker-cron-delivery
+### Held wake edges retain their original observation
+**Decision**: A non-loop wake that holds keeps its triggering fingerprint
+and original due time. A matching log disposition retires the pending
+marker against that fingerprint, including across a restart.
+**Why**: An agent can become busy between evaluation and delivery or have
+a draft in its composer. That hold leaves the wake's work pending.
+Reconciliation against the original observation preserves later worker
+edges and subjects them to the ordinary debounce.
+**Rejected**: Advancing the wake cursor on a hold, replaying a settled
+wake, and retiring the marker against the latest fingerprint. The restart
+replay demonstrates that the last approach consumes another worker's edge.
+*Introduced by*: 261206-lx0f-inject-delivery-robustness
 
 ### `when-idle` busy predicate is `active | waiting`
-**Decision**: hold on `active` and `waiting`; deliver on `idle` and unknown ("").
-**Why**: matches the operator request-lane busy gate (`api/operator.go`); typing into a `waiting` pane would stack a payload behind a pending question; an unknown-state pane (plain shell, no agent) can't be gated on a signal it doesn't carry.
-**Rejected**: hold on unknown (a when-idle entry targeting a non-agent pane would never fire).
+**Decision**: hold on `active` and `waiting`; pass `idle` and unknown ("") to the unattended composer guard.
+**Why**: matches the operator request-lane busy gate (`api/operator.go`); typing into a `waiting` pane would stack a payload behind a pending question; hookless agents can still expose a recognizable composer.
+**Rejected**: treating unknown lifecycle state as a busy state, which would strand hookless agents with a recognized composer.
 *Introduced by*: 260906-kl1g-daemon-ticker-cron-delivery
 
 ### Rate-cap key: pane ID for resolved fires, entry ID for absent fires
@@ -772,7 +811,10 @@ All five routes SHALL return 409 with `cron entries busy — retry` for `ErrEntr
 *Introduced by*: 260906-kbbh-operator-tick-seed-respawn; session seam 260908-f89x-cron-session-targets-gc; argv seam 260909-upt2-cron-decoupling-mute-lease
 
 ### Escalate-don't-wait for respawn walls
-**Decision**: a non-`ready` readiness classification or a send error during the session-resume respawn calls the fail-silent notifier (entry + server named) and returns `respawn-failed` — no in-tick retry, no judgment round, no delivery into an unclassified pane. (The argv respawn has no readiness classification to gate on — its failure detail comes from the process exit and output tail.)
+**Decision**: A composer hold during session resume uses the fire's hold or
+skip policy. Other readiness or send errors call the fail-silent notifier
+and return `respawn-failed`. The tick performs no in-tick retry or judgment
+round. (The argv respawn has no readiness classification to gate on — its failure detail comes from the process exit and output tail.)
 **Why**: the judgment-round carve-out exists for a human-attended dispatch loop; the daemon tick has no human to answer a wall, and the spec's ladder rule is that the clock never auto-answers walls — escalation to a human is the only safe posture.
 **Rejected**: cross-tick readiness retry without escalation (a silently-stuck respawn defeats the backstop's purpose); auto-answering common wall patterns (the spec's explicit prohibition).
 *Introduced by*: 260906-kbbh-operator-tick-seed-respawn

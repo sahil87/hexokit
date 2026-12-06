@@ -80,14 +80,14 @@ type Fire struct {
 	// Rung is the backoff ladder rung being fired (0 for wake fires and
 	// other schedules).
 	Rung int
-	// DueAt is the scheduled time the fire came due (every: anchor+interval;
-	// backoff: the ladder's next-fire; cron: the occurrence; wake fires,
-	// catch-up late fires and one-shots: now). It feeds the deliverer's
-	// when-idle hold bound, so a held fire expires on ITS schedule time, not
-	// the tick's — and a fire that carries now never expires.
+	// DueAt is the schedule point or the original observation time of a
+	// held wake. The deliverer measures its hold bound from this time.
 	DueAt time.Time
 	At    time.Time
 	Event *Event
+	// Non-zero when an agent-state wake contributed to this fire, even
+	// if the schedule won the reason. Held delivery preserves this wake.
+	wakeDueAt time.Time
 }
 
 // EvalInput is everything the stateless evaluator needs, all disk-derivable:
@@ -247,6 +247,7 @@ func Evaluate(in EvalInput) EvalResult {
 		// the anchor-join rule). The hold window runs from the entry's newest
 		// own log line — the only moment "our own effect" can date from.
 		wakeDue := false
+		var wakeDueAt time.Time
 		var event *Event
 		if e.WakeOn != nil {
 			switch e.WakeOn.Event {
@@ -263,6 +264,16 @@ func Evaluate(in EvalInput) EvalResult {
 				if e.IsLoop() {
 					fp = fingerprintExcludingSet(in.States, in.RunPanes)
 				}
+				pending := obs.pendingTime()
+				if !pending.IsZero() && in.LogUnreadable {
+					diag(DiagLogUnreadable, "pending wake waits until its disposition can be read")
+					continue
+				}
+				if obs.settledBy(in.Log, e.ID) {
+					// Reconstruct the same cursor the settling tick would have written.
+					obs = obs.withoutPending()
+					pending = time.Time{}
+				}
 				var lastDelivery time.Time
 				last, hasDelivery := LastDelivery(in.Log, e.ID)
 				if hasDelivery {
@@ -274,6 +285,12 @@ func Evaluate(in EvalInput) EvalResult {
 					diag(wd, "wake_on "+WakeAgentStateChange)
 				}
 				wakeDue = edge
+				if edge {
+					wakeDueAt = in.Now
+					if !pending.IsZero() {
+						wakeDueAt = pending
+					}
+				}
 			default:
 				diag("unknown-wake-event", e.WakeOn.Event)
 			}
@@ -321,20 +338,19 @@ func Evaluate(in EvalInput) EvalResult {
 			reason = EventFireReason(event.Kind)
 		case !schedDue:
 			reason = FireWake
-			// A wake fire is not firing the ladder — it carries no rung, and
-			// its due time is the edge observation, not a schedule point.
 			rung = 0
-			dueAt = in.Now
+			dueAt = wakeDueAt
 		}
 		fire := Fire{
-			Server: in.Server,
-			Entry:  e,
-			Reason: reason,
-			PaneID: facts.PaneID,
-			Event:  event,
-			Rung:   rung,
-			DueAt:  dueAt,
-			At:     in.Now,
+			Server:    in.Server,
+			Entry:     e,
+			Reason:    reason,
+			PaneID:    facts.PaneID,
+			Event:     event,
+			Rung:      rung,
+			DueAt:     dueAt,
+			At:        in.Now,
+			wakeDueAt: wakeDueAt,
 		}
 		if !resolved {
 			res.Absent = append(res.Absent, fire)

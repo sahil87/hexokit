@@ -23,12 +23,11 @@ import (
 type kickoffDeliverFn = func(ctx context.Context, engine *inject.Engine, t inject.Tmux, server, paneID, text string, opts inject.ReadyOpts) (inject.Readiness, error)
 
 // deliverAgentKickoff hands a kickoff prompt to the shared inject composite:
-// inject.DeliverWhenReady waits for boot readiness (agent state present, else
-// a sentinel echo probe classifies the settled screen — a parked verdict is an
-// error, so a walled pane is never delivered into) and then runs the engine's
-// verified send (named-buffer bracketed paste, echo probe, probe-gated
-// Enter). serverLabel is the tmux server the delivery's calls are addressed at
-// (the caller derives it: cliServerLabel from a captured $TMUX, or the -L flag
+// inject.DeliverWhenReady waits for agent state or a verified sentinel echo
+// from an identified empty composer before running the verified unattended
+// send. A parked verdict or composer hold leaves the kickoff undelivered
+// and returns through the caller's manual-delivery path. serverLabel identifies
+// the target tmux server (derived from captured $TMUX or the -L flag
 // value). The CLI's per-invocation buffer (rk-send-<pid>, the `rk mux send`
 // pattern) keeps a kickoff delivery from ever clobbering a concurrent
 // daemon/mux-send buffer. The returned error is informational — callers

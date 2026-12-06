@@ -221,6 +221,10 @@ func TestCaptureNodeRealTreeSelfExcludesAndDepth(t *testing.T) {
 	if len(mux.Commands) != 14 {
 		t.Errorf("mux has %d captured subcommands, want exactly 14 (send, await, capture, kill, process, panes, sessions, inventory, new, adopt, reap, snapshot, init-conf, guard)", len(mux.Commands))
 	}
+	send, ok := childByName(mux, "send")
+	if !ok || !strings.Contains(send.Usage, "[--raw]") || !strings.Contains(send.Text, "Paste with bracketed-paste support") {
+		t.Errorf("mux send help dump is missing raw paste: %+v", send)
+	}
 	muxSnap, ok := childByName(mux, "snapshot")
 	if !ok {
 		t.Fatal("mux snapshot should be present")

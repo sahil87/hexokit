@@ -376,3 +376,27 @@ func TestMuxCaptureClassifySelectMenuJSON(t *testing.T) {
 		t.Errorf("stdout = %q err %v, want %q", stdout, err, want)
 	}
 }
+
+// --classify reads the live input at the cursor: an older prompt above it
+// never supplies the composer, a typed bare continuation is reported as typed
+// input, and an empty one is no composer at all.
+func TestMuxCaptureClassifyUsesCursorRow(t *testing.T) {
+	for _, tc := range []struct{ name, last, want string }{
+		{"typed continuation", "> true", "    \"composer\": {\n      \"text\": \"true\",\n      \"ghost\": false\n    }\n"},
+		{"empty continuation", "> ", "    \"composer\": null\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			text := "❯ old command\n$ printf draft > receipt &&\n" + tc.last + "\n"
+			f := &muxFake{
+				states:         map[string]tmux.AgentState{"%5": ""},
+				captureContent: map[string]string{"%5": text},
+				captureFrames:  map[string]tmux.PaneCapture{"%5": {Text: text, CursorRow: 2, CursorColumn: len(tc.last), Width: 80}},
+			}
+			installMuxFakes(t, f)
+			stdout, _, err := runMuxCmd(t, "capture", "%5", "--json", "--classify")
+			if err != nil || !strings.Contains(stdout, tc.want) || strings.Contains(stdout, "old command\",") {
+				t.Fatalf("stdout = %q err %v, want composer %q", stdout, err, tc.want)
+			}
+		})
+	}
+}

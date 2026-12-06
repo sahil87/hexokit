@@ -89,8 +89,11 @@ type riffInjectTmux struct{}
 func (riffInjectTmux) ClearPaneMode(ctx context.Context, paneID, server string) error {
 	return tmux.ClearPaneModeCtx(ctx, paneID, server)
 }
-func (riffInjectTmux) CapturePane(ctx context.Context, paneID string, lines int, server string) (string, error) {
-	return tmux.CapturePaneCtx(ctx, paneID, lines, server)
+func (riffInjectTmux) CapturePane(ctx context.Context, paneID string, lines int, server string) (tmux.PaneCapture, error) {
+	return tmux.CapturePaneInputCtx(ctx, paneID, lines, server)
+}
+func (riffInjectTmux) PaneAgentState(ctx context.Context, paneID, server string) (tmux.AgentState, error) {
+	return tmux.PaneAgentState(ctx, paneID, server)
 }
 func (riffInjectTmux) SetBuffer(ctx context.Context, name, text, server string) error {
 	return tmux.SetBufferCtx(ctx, name, text, server)
@@ -115,7 +118,7 @@ func (riffInjectTmux) PaneSize(ctx context.Context, paneID, server string) (int,
 // composite (readiness wait → engine send) with the reconciled state reader;
 // tests substitute a recorder so the spawn paths run without a live tmux.
 var deliverTaskFn = func(ctx context.Context, server, paneID, task string) error {
-	_, err := inject.DeliverWhenReady(ctx, riffInjectTmux{}, server, paneID, inject.Sanitize(task), true, taskEngine, inject.ReadyOpts{
+	_, err := inject.DeliverWhenReady(ctx, riffInjectTmux{}, server, paneID, inject.Sanitize(task), inject.SendOpts{Submit: true, Unattended: true}, taskEngine, inject.ReadyOpts{
 		State: func(ctx context.Context, paneID, server string) (string, error) {
 			state, err := tmux.PaneAgentState(ctx, paneID, server)
 			return state.String(), err

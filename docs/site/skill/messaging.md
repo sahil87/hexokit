@@ -32,20 +32,21 @@ A freshly spawned agent TUI is not necessarily safe to type into: it may still b
 | Report | Meaning | Your move |
 |--------|---------|-----------|
 | `ready %N (state)` | A reconciled agent state exists — hooks fired, the TUI is up. Nothing was typed into the pane | Deliver |
-| `ready %N (echo)` | No state (hook-less agent), but the screen settled and a harmless sentinel echoed at a live input box (typed, checked, cleared with `C-u`) | Deliver (`send --force` — see the pairing below) |
-| `parked %N` | The screen settled non-blank and the sentinel did **not** echo: the pane is behind a wall. Also reported, ahead of both ready signals, when Claude Code's `Not logged in · Run /login` notice is on screen (snippet: the notice) — its composer echoes and hooks may fire, but the agent cannot act; the notice paints 2–20 s after boot, so an earlier verdict cannot see it. Exit 0 — classification succeeded; the screen snippet is on stderr | Judge the wall (below) |
+| `ready %N (echo)` | A sentinel echoed as the sole input in a recognized empty composer and one Ctrl-U removed it | Deliver with `send --force` |
+| `settled %N` | The screen is stable and the composer could not be identified. rk observed it without typing | Capture the pane before acting |
+| `parked %N` | Claude Code's `Not logged in · Run /login` notice is visible. The notice is on stderr | Inspect the wall |
 | `narrow %N (WxH)` | The pane is below the 80×20 readiness floor (either dimension), so the probe cannot be trusted; nothing was typed. Exit 0 — classification succeeded; the geometry and remedy are on stderr | Resize or relocate the pane (a bigger window or column), then re-run `await --ready` |
 | `running` | `--timeout` expired — the timeout bounds YOU, never the pane | Re-arm or escalate |
 | `gone` | The pane died (exit 1) | Respawn or report |
 
-`booting` never returns: the wait blocks through boot churn and ends only on `ready`, `parked`, `narrow`, `gone`, or timeout.
+`booting` never returns: the wait blocks through boot churn and ends on `ready`, `settled`, `parked`, `narrow`, `gone`, timeout, or an uncertain probe.
 
 **The scope rule.** The sentinel probe is typed only into **pre-delivery** panes — no agent state yet, nothing yet delivered. Against a live delivered worker, readiness verbs are illegal: a sentinel typed into a working agent's composer corrupts its next input. Once you have delivered, switch channels — wait with `await --until` / `await --file`, look with `capture`.
 
-**Judgment is caller-side.** rk classifies; it never auto-answers a wall. What a `parked` wall wants — trust prompt, survey, theme picker — you decide from the stderr snippet, and answer with the standard write channel:
+**Judgment is caller-side.** rk classifies; it never auto-answers a wall. Read the capture after `settled` and the notice after `parked`. Once you identify a trust prompt or picker, use the standard write channel:
 
 ```sh
-rk mux await --ready %5            # → parked %5 (snippet on stderr)
+rk mux await --ready %5            # → settled %5 if the composer is opaque
 rk mux capture %5                  # look closer if the snippet isn't enough
 rk mux send %5 --key Enter         # accept a trust prompt
 rk mux send %5 --key Down          # move a picker selection
@@ -56,10 +57,12 @@ rk mux send %5 --key Down          # move a picker selection
 **The hook-less pairing.** An agent without hooks never carries agent state, so plain `send` (which gates on it) is not the follow-up — `--force` is:
 
 ```sh
-rk mux await --ready %5 && rk mux send --force %5 '<prompt>'
+rk mux await --ready %5
+# After a ready report:
+rk mux send --force %5 '<prompt>'
 ```
 
-Branch on the report word, not just the exit code: `parked` and `narrow` also exit 0 (they are classifications, not failures), so a bare `&&` would deliver into the wall or a too-small pane. The safety net if you get this wrong: `send`'s echo probe fails closed on any screen that does not echo the paste — no Enter, text staged, exit 1.
+Branch on the report word. `settled`, `parked`, and `narrow` also exit 0. The safety net if you get this wrong: `send`'s echo probe fails closed on any screen that does not echo the paste — no Enter, text staged, exit 1.
 
 ## Ask-and-wait, fleets, and answers
 

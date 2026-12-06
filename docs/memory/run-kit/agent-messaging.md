@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "The `rk mux` family — 13 tmux-substrate verbs: messaging (`send`/`await`), pane mechanics (`capture`/`kill`/`process`, `panes`/`sessions`), server ops (`new`/`adopt`/`reap`/`snapshot`/`init-conf`/`guard`). Pane-scoped members share the strict %N/@N/=session:window grammar and consume inherited `-L` (server ops reject it); `await --any` wakes on the first of N panes, `--ready` classifies boot-readiness (`ready`/`parked`/`narrow`), `capture --classify` a pending prompt from screen text."
+description: "The rk mux tmux-substrate commands for messaging, pane inspection, and server operations. Covers target resolution, state gates, confirmed sends and raw paste, await readiness and fleet wake, cursor-aware capture classification, and text and JSON receipts."
 ---
 # Agent-to-Agent Messaging (`rk mux`)
 
@@ -156,7 +156,7 @@ warning: pane %5 has no readable agent state — foreground process `htop` runni
 A shell foreground (or an empty/unparseable command) keeps the plain
 `— sending ungated` warning verbatim. The behavior stays warn-and-send — no new
 gate state: a non-shell foreground may be a hook-less agent, exactly the
-documented `await --ready && send --force` composition's case. Refusals SHALL
+case for checking `await --ready` before `send --force`. Refusals SHALL
 name the state, print to stderr, and exit 1. `--force` skips the gate — no
 state read, no warning — but still validates target existence, and its delivery
 still runs the pane-mode guard (a delivery property, not a gate property).
@@ -178,100 +178,60 @@ silent force-wins precedence.
   state read and no warning at all.
 
 ### Requirement: Delivery through the shared injection engine
-Text payloads SHALL be delivered through `internal/inject` — the engine the
-compose-send HTTP handler also consumes ([agent-send](/run-kit/agent-send.md) § Send Path):
-baseline capture → named-buffer `set-buffer -b <name> -- <text>` → bracketed
-`paste-buffer -d -p` → NOVELTY echo probe → probe-gated Enter → post-Enter
-observation. The probe accepts the engine's recognized collapsed-paste chip forms
-for collapsible pastes (the observed Claude/Antigravity, Codex, Kimi, OpenCode,
-and Gemini renderings — [agent-send](/run-kit/agent-send.md) § Send Path), so a
-long or multiline payload submits on chip-rendering TUIs exactly as it does
-through the daemon routes. The CLI drives it through the six-method `inject.Tmux` interface
-over `internal/tmux`'s
-name-parameterized buffer primitives (`SetBufferCtx`/`PasteBufferCtx`/
-`CapturePaneCtx`/`SendEnterToPaneCtx`/`SendKeysToPane`), with a **per-invocation buffer name**
-`rk-send-<pid>` so a CLI send can never clobber a concurrent daemon send's
-`rk-agent-send` buffer. `--no-enter` skips only the Enter — the probed text stays
-staged in the composer. A probe failure (`inject.ProbeFailure`) sends no Enter,
-prints the recoverable-state message (the text remains staged; a resend would
-duplicate it) to stderr, and exits 1 — the compose-send 409's CLI analog.
 
-Every delivery — text paste, `--key` sends, and `--force` sends alike — first
-runs the **pane-mode guard**: probe `#{pane_in_mode}` and cancel an active mode
-with one `send-keys -X cancel` (a scrolled pane's copy-mode would otherwise eat
-the bytes or bind the keys). The probe-then-cancel decision lives in ONE site,
-`tmux.ClearPaneModeCtx`; the engine consumes it as `inject.Tmux.ClearPaneMode`
-(the first pane-touching step, inside the per-pane lock, BEFORE the baseline
-capture — a mode cancel repaints the frame, so the baseline must follow it),
-and the engine-bypassing `--key` branch calls it directly. A pane not in a mode
-issues no cancel subprocess; one cancel, no re-probe loop. A probe or cancel
-failure is a pre-delivery operational error (wrapped, exit 1 — nothing was
-delivered), never fail-open.
+The CLI's typed send uses interactive `inject.SendOpts` and a per-invocation
+buffer `rk-send-<pid>`. All probed sends refuse an identified draft, including
+under `--force`. An opaque pane may use the interactive echo path. Before
+Enter, a recognized composer must contain the entire staged text or the
+eligible renderer chip. `--no-enter` leaves the probed text staged.
+[agent-send](/run-kit/agent-send.md#send-path)
 
-After Enter, `SubmitBackoff` observes the pane at `40/80/160/320/640ms` with
-early exit. A changed normalized frame makes no claim about submission and the
-send succeeds. Only a frame unchanged through every step with the paste echo
-still present is evidence of non-submission. That evidence permits one bounded
-recovery cycle: send `C-u` up to four times until the normalized pane equals the
-pre-paste baseline, re-paste, re-probe, send Enter, and observe over the first
-three backoff steps. Recovery that cannot establish a baseline-equal clear or
-cannot produce a changed frame returns `inject.SubmitUnverified`; the CLI prints
-`unverified %N`, directs the caller to capture the pane before resending, and
-exits 1. A successful recovery prints the ordinary `delivered %N` report.
+`--raw` takes a positional message or stdin and uses bracketed paste through
+`SendRaw`. It skips composer inspection, echo probing, and Enter. It retains
+the agent-state gate unless `--force` is set. `--no-enter` is redundant.
+`--raw` is incompatible with `--key` and `--await` (usage error 2).
 
-#### Scenario: Permission-dialog pane fails closed
-- **GIVEN** a pane showing a permission dialog (the paste never echoes)
-- **WHEN** the probe exhausts
-- **THEN** no Enter is sent, stderr carries the staged-text warning, and the
-  exit is 1.
+Every delivery, including raw text and `--key`, runs the pane-mode guard.
+`tmux.ClearPaneModeCtx` probes `#{pane_in_mode}` and cancels an active mode
+once. An error aborts delivery. The engine runs it inside the pane lock
+before any baseline capture.
 
-#### Scenario: A copy-mode pane is cleared before delivery
-- **GIVEN** a pane scrolled into copy-mode (`pane_in_mode` = 1)
-- **WHEN** `rk mux send %5 "x"` (or `--key Enter`) runs
-- **THEN** the mode is cancelled before the baseline capture / key send and the
-  delivery reaches the live composer; **AND GIVEN** a guard tmux failure,
-  **THEN** the command exits 1 with the wrapped error and nothing is delivered.
+Post-Enter verification requires a cleared recognized composer in the same
+layout or a reconciled `idle`/`waiting` → `active` transition. Recovery may
+send one more Enter over an unchanged frame that still holds exactly the
+staged text or chip. A successful second Enter produces a diagnostic on
+stderr, subject to `--quiet`. Without confirmation the CLI reports
+`submit_unverified` and does not start `--await`. (lx0f)
 
-#### Scenario: A trapped Enter is recovered only from positive evidence
-- **GIVEN** a pane whose frame remains unchanged through every observation step
-  with the paste echo still present
-- **WHEN** the first Enter has no visible effect
-- **THEN** recovery re-pastes only after `C-u` restores the pre-paste frame;
-  **AND GIVEN** any observed frame change, **THEN** no recovery runs and the
-  command reports `delivered` without claiming that submission was confirmed.
+#### Scenario: Raw paste into a shell
+- **GIVEN** a shell pane and a text payload
+- **WHEN** `rk mux send %5 --raw '<text>'` runs
+- **THEN** the CLI reports `pasted %5` and leaves the input staged without Enter.
 
-### Requirement: One-line stdout report contract; toolkit exit codes
-`rk mux send` SHALL print exactly one report line to stdout: `delivered %N`
-(no non-submission detected, including a changed-frame no-claim outcome or a
-successful recovery), `unverified %N` (non-submission detected and bounded
-recovery did not establish a safe successful outcome), `staged %N`
-(`--no-enter`), `sent %N` (`--key` sends), or the await report word as the final
-line when `--await` is used. `unverified` exits 1 and does not enter the await
-phase. Diagnostics and warnings go to stderr (chatter honors `--quiet` via the
-`outputSink` convention; the report line is data). Exit codes follow the toolkit
-convention: **0** success, **1** operational failure (gate refusal, probe
-failure, unverified submit, missing target, tmux failure), **2** usage — never
-fab's pane-family 2/3 scheme. The same code convention binds the substrate
-twins: a missing pane is operational (1), a bad target or flag combination is
-usage (2).
+### Requirement: One-line stdout report contract and exit codes
 
-Under `--json` stdout carries exactly one envelope document instead of the
-report line (the `unverified %N` line is suppressed — the fact travels as the
-error's `reason`): success is
-`{"ok":true,"result":{"report":<word>,"target":"%N","server":"<name>","enter":<bool>}}`
-with `enter` true only for `delivered` (a `--key` send is not the engine's
-probe-gated Enter, even when the key is Enter); failure is
-`{"ok":false,"error":{"code","message","hint"?,"reason"?}}` where `code` is
-`usage` for the usage-error class (exit 2) and `operational` otherwise (exit
-1), `message` is the same text stderr carries, and the three engine sentinels
-reuse the `/send` route's 409 codes as `reason` with a machine-neutral `hint`:
-`probe_failure` (`check the pane before resending; a resend would duplicate
-the staged text`), `staged_send_failure` (`press Enter in the pane to
-submit`), `submit_unverified` (`capture the pane before resending`); a
-`waiting` gate refusal carries the hint `use --answer if this send is the
-reply the agent waits for`. The error is still returned, so exit codes and
-stderr are byte-identical to the text mode — `ok` mirrors the exit code by
-construction. (260911-i2vm-cli-send-await-receipts)
+| Report | Meaning |
+|---|---|
+| `delivered %N` | Submission confirmed. |
+| `staged %N` | Echo probe passed with `--no-enter`. |
+| `pasted %N` | `--raw` completed a bracketed paste. |
+| `sent %N` | `--key` sent the requested key sequence. |
+| `unverified %N` | Enter was acknowledged and delivery could not be confirmed. Exit 1. |
+
+`--await` uses the await outcome as the single final text report. Diagnostics
+go to stderr. Exit codes are 0 for success, 1 for operational failure, 2
+for usage, and stay the same with `--json`.
+
+JSON success has `result:{report,target,server,enter}`, with `enter:true`
+only for `delivered`. `--await` nests its receipt under `result.await`.
+JSON failure is one envelope with `error:{code,message,hint?,reason?}`.
+`code` is `usage` or `operational`. The six delivery reasons match the
+[HTTP send codes](/run-kit/agent-send.md#requirement-injection-409-outcomes-remain-distinguishable):
+`draft_present`, `composer_unrecognized`, `composer_changed`,
+`probe_failure`, `staged_send_failure`, and `submit_unverified`.
+The last three include hints appropriate to their Enter boundary. After
+`submit_unverified`, capture the pane before resending. A `waiting` gate
+refusal suggests `--answer`. (260911-i2vm, lx0f)
 
 ### Requirement: `rk mux await` observer
 `rk mux await [--any] <target>... [--until <state>[,<state>]] [--file <path>]
@@ -329,74 +289,27 @@ pane with no `--file` is operational without a reason; in-`RunE` usage errors
 are `code:"usage"`, exit 2. `--notify` composes unchanged, and the text mode
 is byte-identical without the flag. (260911-i2vm-cli-send-await-receipts)
 
-**`--ready` is the boot-readiness condition** — a single-pane wait (no `--any`)
-for the moment a freshly spawned agent is safe to type into, driven by
-`inject.AwaitReady` ([agent-state](/run-kit/agent-state.md) § Boot-Ready Signal).
-**Login wall first**: every successful capture is checked for Claude Code's
-right-aligned `Not logged in · Run /login` notice (`hasLoginWall` — ANSI
-escapes stripped, since readiness captures use `capture-pane -e`; the line must
-end in the notice with only whitespace or a ≥ 2-space gap before it, so a
-transcript that quotes the phrase inline never matches) → **`parked %N`, exit
-0**, snippet = the notice, ahead of both ready verdicts (its composer echoes
-and its hooks may fire, but the agent cannot act). Claude paints the notice
-asynchronously — observed 2–20 s after boot, after the hooks stamp `idle` at
-~1.4 s — so only a verdict reached once it is drawn sees it; the
-interactive-shell launch is what keeps the wall from appearing. The capture
-therefore precedes the state verdict: a gone capture error ends the wait as
-`gone`, any other capture error with state present still reads `ready
-(state)`. Under `WaitThroughWalls` the wall is recorded as the parked frame
-and polling continues. **State-present** is checked next every poll: the reconciled
-`@rk_pane_agent_state` exists (hooks fired, so the TUI is up) → `ready %N
-(state)`, exit 0 — the sentinel is therefore only ever typed into a pane with
-no reconciled agent state. For hook-less agents a **settled screen is the probe
-trigger, not a verdict**: when no state appears and the capture is non-blank
-and byte-identical across two consecutive polls, the settle first reads the
-pane geometry once (`inject.Tmux.PaneSize` → one `display-message -pt` of
-`#{pane_width}`/`#{pane_height}`) — below the readiness floor
-(`inject.ReadyMinCols`/`inject.ReadyMinRows`, 80×20, either dimension) a
-bordered composer reflows or is not drawn at all, so an echo miss would carry
-no information and the pane classifies **`narrow %N (WxH)`, exit 0** instead of
-probing, returned immediately (narrow is wake-worthy like parked) with the
-geometry and the resize/relocate remedy on stderr; a geometry read failure is
-"not yet" (no probe that settle; an `IsGone` match ends the wait as `gone`,
-exit 1). At/above the floor a sentinel echo probe
-classifies the pane — the probe is a delivery path, so it first runs the
-pane-mode guard (`inject.Tmux.ClearPaneMode`; a scrolled copy-mode pane shows a
-static frame that settles, then eats the paste — reading as parked without the
-guard) and re-checks the frame against the settled baseline, re-entering
-polling on a repaint (the cancel invalidated the baseline); then the fixed
-comment-safe sentinel `#rk-ready-probe` is
-pasted through the named-buffer primitives (`SetBuffer`/`PasteBuffer`,
-bracketed paste, never submitted — no Enter anywhere on the path), an echo is
-detected by **novelty counting** (occurrence count strictly above the pre-probe
-baseline, so a stale same-text occurrence on screen cannot satisfy the probe),
-and the composer is cleared with `C-u` verified against the settled baseline —
-settle, probe, and clear captures all share the one `readyCaptureLines` depth
-(`clearToBaseline`). Echo → `ready %N (echo)`, exit 0. No echo on a screen
-still settled and non-blank → **`parked %N`, exit 0**, returned immediately
-(parked is wake-worthy — the caller must act, so it does not spin to the
-deadline) with the screen snippet on stderr so the caller can judge what the
-wall wants; classification is rk's, judgment stays caller-side. A pane death
-mid-wait (a capture error matching the injected gone predicate — the CLI wires
-the "can't find pane" mapping) → `gone`, exit 1. Boot churn, blank screens, and
-probe infrastructure errors never classify — they re-enter polling bounded by
-the deadline. `--ready` is **mutually exclusive with `--until`/`--file`/
-`--after-active`/`--any`** (usage error, exit 2 — mixing conditions has no
-coherent semantics). The family's timeout contract holds: `--timeout` expiry
-reports `running`, exit 0 — with one refinement, a `--timeout 0` (indefinite)
-wait **re-arms** the primitive's internal 25s deadline after each `ErrNotReady`
-pass only — `parked`, `narrow`, and `gone` break the loop. `--notify` fires on every
-report including `parked`, `narrow`, and `gone`, fail-silent (default `agent %N is <first
-report token>`). **Scope rule**: the sentinel is typed only into pre-delivery
-panes (no agent state yet, nothing delivered) — rk enforces the state-absence
-half mechanically (state is checked before every probe); the nothing-delivered
-half is documented caller policy, and against a live delivered worker readiness
-verbs are illegal — use `await --until` / `capture`. The readiness wait is the CLI surface of the
-spawn-then-deliver composite; for hook-less agents the documented composition is
-`rk mux await --ready %5 && rk mux send --force %5 '<prompt>'` — plain `send`
-stays gated on agent state, which a hook-less pane never has, so `--force` is
-the pairing (no new send gate mode). `parked` and `narrow` also exit 0, so `&&`-composers
-must branch on the report word.
+**`--ready`** classifies one pane through `inject.AwaitReady`. The known Claude
+login notice is checked before hook state or probing. Reconciled hook state
+reports `ready %N (state)` without typing. Without hook state, two consecutive
+matching nonblank captures authorize a settle check. That check reads geometry
+and reports `narrow %N (WxH)` below 80×20, with a resize or relocate diagnostic.
+At or above the floor, an opaque screen reports `settled %N` without typing.
+A recognized empty composer can receive the owned sentinel probe described in
+[agent-send](/run-kit/agent-send.md#requirement-readiness-protects-input-ownership).
+Verified echo and cleanup report `ready %N (echo)`. An uncertain probe returns
+an operational error. A typed draft also aborts the wait before probing.
+
+`parked %N` carries the known login notice on stderr. `settled`, `parked`,
+and `narrow` exit 0, so callers branch on the report. Inspect an opaque pane
+before acting. A hookless agent with `ready (echo)` can receive a probed
+`send --force`. Use `--ready` before initial delivery and `await --until`
+or `capture` when observing an existing turn.
+
+`gone` exits 1. Timeout reports `running` with exit 0. An indefinite
+`--timeout 0` re-arms the internal 25s wait after `ErrNotReady` alone.
+`--notify` can send a fail-silent push for a report. `--ready` is
+incompatible with `--until`, `--file`, `--after-active`, and `--any`.
 
 The readiness→report mapping itself is one shared helper (`mapReadyReport` in
 `cmd/rk/mux_await.go` — word + pane form, the ungated stderr diagnostic for
@@ -436,19 +349,14 @@ inter-wake spacing is the re-armer's property.
   **AND GIVEN** two targets resolving to the same pane ID, **THEN** usage
   error, exit 2.
 
-#### Scenario: Boot-ready wait reports the classification
-- **GIVEN** a freshly spawned pane whose hooks stamp agent state during boot
+#### Scenario: Boot readiness and opaque input
+- **GIVEN** a fresh pane with reconciled hook state
 - **WHEN** `rk mux await --ready %5` runs
-- **THEN** `ready %5 (state)` prints, exit 0; **AND GIVEN** a hook-less agent
-  whose screen settles at a live input box, **THEN** the sentinel echoes and
-  `ready %5 (echo)` prints, exit 0; **AND GIVEN** a hook-less agent settled
-  behind a wall that never echoes (a trust dialog, survey, or login wall),
-  **THEN** `parked %5` prints with the screen snippet on stderr, exit 0;
-  **AND GIVEN** a settled hook-less pane below the 80×20 readiness floor in
-  either dimension, **THEN** `narrow %5 (54x14)` prints with the geometry and
-  remedy on stderr, exit 0, and no probe runs;
-  **AND GIVEN** the pane dies mid-wait, **THEN** `gone` prints, exit 1; **AND
-  GIVEN** `--ready --until idle`, **THEN** usage error, exit 2.
+- **THEN** it reports `ready %5 (state)` without typing.
+- **AND GIVEN** an opaque settled pane at or above the floor, **THEN** it
+  reports `settled %5` without typing.
+- **AND GIVEN** a known login wall, **THEN** it reports `parked %5` with the
+  login notice on stderr.
 
 ### Requirement: Composed ask-and-wait (`rk mux send --await`)
 `--await[=<states>]` (default `idle,waiting`) SHALL, after a successful submit,
@@ -464,7 +372,7 @@ agent-state option — `@rk_pane_agent_state` or its legacy name — set; the
 delivery already happened, and the await phase re-applies
 the uninstrumented rule itself in case state appeared in the meantime). A `gone`
 verdict propagates as the final report (stdout) with exit 1. `--await` with
-`--no-enter` is a usage error (nothing was submitted to wait on). `--timeout`
+`--no-enter` or `--raw` is a usage error. `--timeout`
 bounds the await phase (observer only); the one-shot delivery phase runs under
 its own 5s `muxCmdTimeout` while the await rides the parent context, so the
 full `--timeout` is reachable.
@@ -534,10 +442,13 @@ so exit stays 0. It scans exactly the captured `--lines` window (fab passes
 — raw output is byte-identical by contract. Human output gains exactly one
 header line after the context line (or directly after `--- pane %N ---` when
 that line is omitted): `question: {indicator} — {snippet}` or `question: none
-({reason})`. Under `--json` the `result` document gains a `questions` object, followed by `composer` (`{text, ghost}` from an attribute-preserving capture, or null when no composer line was found) as the trailing key — present
-**only** under `--classify`, so the six-key shape is otherwise byte-identical —
-with fixed keys `indicator` (class name or `none`), `snippet` (`""` when none),
-`reason` (`null` when matched, else the reason).
+({reason})`. Under `--json` the `result` document gains a `questions` object, followed by `composer` (`{text, ghost}` or `null`) as the trailing key. The
+composer scan uses an attributed capture with the viewport and cursor row
+from `CapturePaneInputCtx` to locate the live input region. An identified
+empty composer has `text:""` and `ghost:false`. An unrecognized input is
+`null`. These two fields appear only under `--classify`. The question object
+keeps `indicator`, `snippet`, and `reason`, with menu fields for a detected
+select menu.
 
 #### Scenario: Reconciled state with duration, no choreography fields
 - **GIVEN** a pane whose `@rk_pane_agent_state` is `waiting:<epoch 2m ago>:<live-pid>`
@@ -1224,73 +1135,17 @@ re-arms minus the dead pane per the fleet-wake protocol.
 watched set; the caller's set model drifts from reality).
 *Introduced by*: 260823-tqkt-mux-await-any-multi-target
 
-### Boot readiness is a derived signal; hook-less composition is `await --ready && send --force`
-**Decision**: `--ready` waits on a derived readiness verdict
-(`inject.AwaitReady`) rather than a new agent-state value: state-present is the
-preferred signal (hooks fired, so the TUI is up); for hook-less panes a settled
-screen is the trigger for a sentinel echo probe whose outcome reports
-`ready %N (state)` / `ready %N (echo)` / `parked %N` / `narrow %N (WxH)`. `--ready` is mutually
-exclusive with every other await condition including `--any`. `rk mux send`
-gains NO new gate mode: the documented hook-less composition is `await --ready`
-followed by `send --force`.
-**Why**: presence of a reconciled state already proves hooks fired (the TUI is
-up) — a `ready`/`boot` state would be schema churn every reader must learn; a
-settle-only verdict cannot distinguish a live input box from a settled wall
-(a trust dialog, survey, theme picker, or login wall is non-blank and
-byte-identical across polls while eating any delivery), and the sentinel echo
-probe closes that gap with machinery the engine already trusts; `--ready` is
-defined for the single target pane, so a multi-target boot-wait
-has no coherent report shape in the family; `--force` already exists with
-exactly the skip-the-gate meaning the hook-less path needs, and Go callers use
-the `inject.DeliverWhenReady` composite directly.
-**Rejected**: a new `ready` agent-state value (schema churn, every reader must
-learn it); reporting ready on capture-settle alone (the settle predicate is
-satisfied by exactly the parked walls it must distinguish from a live input
-box); teaching rk to recognize wall types (judgment of what the wall wants is
-caller policy — the spec's layering keeps policy out of the binary); a
-`send --when-ready` gate mode (minimal CLI surface — the shell
-composition covers it); `--ready` combinable with `--until`/`--file` (mixing
-conditions has no coherent semantics).
-*Introduced by*: 260903-4czh-boot-ready-spawn-inject; sentinel classification 260904-r7uk-await-ready-parked-classification; narrow classification 260906-dm30-await-ready-narrow-pane-verdict
-
-### Parked is a typed error, not a Readiness value
-**Decision**: `AwaitReady` surfaces parked as a typed sentinel error carrying
-the snippet (`ParkedError` wrapping `ErrParked`, alongside `ErrNotReady`),
-never as a `Readiness` value.
-**Why**: `Readiness` means "safe to type into"; every consumer
-(`DeliverWhenReady`, kickoff, riff) branches on error-vs-nil, so an error is
-the shape that fails closed everywhere with zero signature churn.
-**Rejected**: a `Parked` Readiness value (a naive consumer would deliver into
-the wall); a third return value (churns every call site).
-*Introduced by*: 260904-r7uk-await-ready-parked-classification
-
-### Sentinel is a fixed comment-safe constant pasted via the buffer primitives
-**Decision**: the sentinel is the fixed constant `#rk-ready-probe` (a `#`
-prefix), pasted through `SetBuffer`/`PasteBuffer` under a caller-supplied
-buffer name in `ReadyOpts` (the CLI passes a per-invocation `rk-ready-<pid>`
-name; `rk-ready` is the default), never submitted (no Enter anywhere on the
-path).
-**Why**: `#` makes even a worst-case accidental submit into a cooked-mode shell
-a no-op comment; novelty counting (not entropy) provides collision soundness;
-the buffer-name parameter mirrors the engine's per-invocation-name lesson so a
-probe can never clobber a concurrent daemon/CLI send buffer.
-**Rejected**: random per-probe sentinel (novelty counting already handles
-stale text; randomness only complicates test assertions); `send-keys -l`
-literal typing (a second typing path outside the paste discipline).
-*Introduced by*: 260904-r7uk-await-ready-parked-classification
-
-### Unverified sentinel clear fails closed
-**Decision**: when `C-u` cannot restore the settled baseline within bounded
-attempts after an echo, `AwaitReady` returns an operational error (not ready,
-not parked).
-**Why**: reporting ready over a composer still holding the sentinel corrupts
-the very next delivery (`#rk-ready-probe<prompt>`); at a genuine live input box
-the clear virtually always verifies, so the fail-closed branch is a
-should-never-happen guard, matching the engine's `errComposerNotCleared`
-posture.
-**Rejected**: ready-with-stderr-warning (an automated composer like
-`DeliverWhenReady` never reads the warning).
-*Introduced by*: 260904-r7uk-await-ready-parked-classification
+### Boot readiness uses hook state, owned echo, and passive settle
+**Decision**: A recognized empty composer can receive the sentinel. A
+settled opaque screen reports `settled` without typing, and a known login
+notice reports `parked`. Only an owned sentinel gets a single cleanup key.
+**Why**: The state latch, echo, and stability provide different evidence.
+Opaque input includes shells and dialogs. Paste behavior cannot establish
+that such a pane is safe to type into.
+**Rejected**: Treating settle as confirmed readiness, probing an opaque
+pane, and repeated cleanup or re-probing after a failed capture. Review
+replays show that stale or missing captures make those writes unsafe.
+*Introduced by*: 261206-lx0f-inject-delivery-robustness
 
 ### Narrow is a geometry verdict, not a wall
 **Decision**: a settled below-floor pane returns `NarrowError`/`ErrNarrow` — a

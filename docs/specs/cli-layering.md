@@ -17,7 +17,7 @@
 ## Delegation rules
 
 1. **Each tool delegates to the other for facts the other layer owns; neither reimplements the other's layer.** Both directions exist and both are correct: fab consumes substrate facts from rk (agent state, gated sends), rk consumes choreography facts from fab (`fab pane map` for the change/stage join in sessions) and agent-launch facts from gig (`gig who <role> --json` for launcher resolution in riff).
-2. **fab → rk delegation is capability-probed and fail-open**: `command -v rk` gates every use; absence degrades to raw tmux / fab's internal builders, never to an error. fab-kit remains installable without rk; its skills carry the degraded path.
+2. **fab → rk delegation is capability-probed**. Fab checks for the required rk commands before pane dispatch. If rk is missing or too old, Fab uses native dispatch.
 3. **Machine-invoked entry points are contracts**: commands baked into installed artifacts (hook lines in agent settings, the guard PATH shim, shell rc sourcing) keep their invocation names working permanently — renames ship with hidden aliases, and installers write the new form going forward.
 4. **What fab may assume of rk when present**: the `@rk_pane_agent_state` schema per [agent-state.md](agent-state.md); the `rk mux send`/`rk mux await` contracts (gate matrix, probe-verified delivery, report words) once 260815-a5vf ships; `rk notify`'s fail-silent contract.
 
@@ -93,7 +93,7 @@ Net effect at `rk -h`: ~23 visible root commands → ~15 after the grouping plan
 | fab family | Layer | Disposition |
 |------------|-------|-------------|
 | `pane send`, `pane await` | substrate | superseded by `rk mux send`/`await` (260815-a5vf); operator + helper guidance migrate, then delete (fab-kit follow-up change) |
-| `pane ready`, `pane deliver`, `pane capture`, `pane kill`, `pane process` | substrate mechanics | rk grows canonical twins over time; fab's copies become dispatch-internal (pane arm must work rk-less), dropped from skill-facing guidance |
+| `pane ready`, `pane deliver`, `pane capture`, `pane kill`, `pane process` | substrate mechanics | Fab retires its copies in the lx0f Fab follow-up after the rk release. Pane dispatch delegates to `rk mux await --ready`, `send`, `capture`, `kill` and `process`. All pane typing lives in rk. Missing or outdated rk selects native dispatch. |
 | `pane open` | choreography | stays — provider/profile resolution from fab config |
 | `pane map` | hybrid | long-term: rk owns enumeration (`rk mux panes`), fab enriches with change/stage; today rk's server consumes `fab pane map` for the join |
 | `pane window-name` | mechanics generic, convention fab's | stays until the marker convention itself moves (rk's native channel is `@rk_win_flair` + status pyramid) |
@@ -114,12 +114,13 @@ and `rk skill` topic-page updates — not listed per-row.
 | 2 | `agent` family | run-kit | **in flight as 260815-r2wp-agent-family** (apply + review done) — `rk agent setup`/`rk agent hook`; `agent-hook` stays as permanent hidden alias (installed hook lines); setup writes the new form | — (parallel-safe with 1; overlaps on `root.go` + help-dump test — sequence or rebase) |
 | 3 | `mux` consolidation, low-risk | run-kit | `mux reap` (← `reaper`), `mux snapshot` (← `snapshot`), `mux init-conf` (← `init-conf`), deprecation aliases; hide `shell-init` | 1 |
 | 4 | guard move | run-kit | `mux guard` (← `tmux-guard`) with permanent hidden root alias; `rk agent setup` regenerates shims to the new form; doctor states updated | 1 (light overlap with 2 in `agent setup`) |
-| 5 | `fab pane send`/`await` retirement | fab-kit | `fab-operator` + `_cli-agents`/`_cli-external` migrate to `rk mux send`/`await` with a raw-tmux fallback when rk is absent; delete the two CLI verbs (internal builders stay — dispatch delivery uses them) | 1 *(released)* |
+| 5 | `fab pane send`/`await` retirement | fab-kit | `fab-operator` + `_cli-agents`/`_cli-external` migrate to `rk mux send` and `rk mux await`. The lx0f Fab follow-up retires the dispatch-internal builders | 1 *(released)* |
 | 6 | substrate twins | run-kit | `rk mux capture`, `rk mux kill`, `rk mux process` — mechanics ported/twinned from fab pane, agent-state-aware where applicable | 1 |
-| 7 | guidance re-point | fab-kit | `_cli-external`/`_cli-agents` point capture/kill/process at rk; fab's pane copies demoted to dispatch-internal (kept for rk-less pane arm), dropped from skill-facing guidance | 5, 6 *(released)* |
+| 7 | guidance re-point | fab-kit | `_cli-external`/`_cli-agents` point capture/kill/process at rk. The lx0f Fab follow-up retires duplicate pane mechanics and delegates pane dispatch to rk with native fallback | 5, 6, 9 *(released)* |
 | 8 | pane-map split | run-kit + fab-kit | `rk mux panes` (native enumeration + agent state); rk's server drops the cached `fab pane map` join in `sessions.go` (kills the StatusDot 5s-lag class); fab enriches enumeration with change/stage | 6 |
+| 9 | Delivery robustness | HexoKit | Draft protection, confirmed submissions, per-server paste locking and `rk mux send --raw` (lx0f HexoKit half) | — |
 
-Sequencing summary: **1 → {3, 4, 6} in any order; 2 anytime; 5 after 1 releases; 7 after 5+6 release; 8 last.**
+Sequencing summary: **1 → {3, 4, 6} in any order; 2 anytime; 5 after 1 releases; 7 after 5+6+9 release; 8 last.**
 Parts not yet drafted enter the pipeline via `/fab-draft` (queue without activating) or the
 backlog, whichever the operator is driving from.
 

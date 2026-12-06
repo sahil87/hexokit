@@ -147,7 +147,7 @@ func TestPRNudgeDeliverRechecksAndStampsAfterVerification(t *testing.T) {
 				tc.change(&w)
 			}
 			ops := &mockTmuxOps{
-				capturePaneResults:   []string{"idle", action.text, "working"},
+				capturePaneResults:   []string{"❯ ", "❯ " + action.text, "working\n❯ "},
 				getWindowOptionValue: w.PRNudgeState,
 			}
 			reads := 0
@@ -186,7 +186,7 @@ func TestPRNudgeDeliverSubmitsToIsolatedTmux(t *testing.T) {
 	t.Cleanup(func() { _ = tmux.KillServer(server) })
 	cmd := exec.CommandContext(ctx, "tmux", "-L", server, "-f", "/dev/null",
 		"new-session", "-dP", "-F", "#{window_id} #{pane_id}", "-s", "nudge", "-x", "90", "-y", "24",
-		"sh", "-c", `printf 'READY\n❯ '; IFS= read -r line; printf '%s' "$line" > "$1"; printf 'SUBMITTED\n'; sleep 30`, "sh", received)
+		"sh", "-c", `printf 'READY\n❯ '; IFS= read -r line; printf '%s' "$line" > "$1"; printf 'SUBMITTED\n❯ '; sleep 30`, "sh", received)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("start isolated tmux: %v: %s", err, out)
@@ -382,7 +382,7 @@ func TestPRNudgeRoundsAndRestart(t *testing.T) {
 			deliver := func(action prNudgeAction) prNudgeResult {
 				t.Helper()
 				ops := &mockTmuxOps{getWindowOptionValue: w.PRNudgeState,
-					capturePaneResults: []string{"idle", action.text, "working"}}
+					capturePaneResults: []string{"❯ ", "❯ " + action.text, "working\n❯ "}}
 				s := &Server{tmux: ops, sessions: &mockSessionFetcher{result: nudgeSnapshot(w)}}
 				result, err := s.deliverPRNudge(t.Context(), "srv", action)
 				if err != nil {
@@ -468,7 +468,7 @@ func TestPRNudgeFailureCooldownAndRetention(t *testing.T) {
 		if duplicate := tr.decide("srv", windows); len(duplicate) != 0 {
 			t.Fatalf("second attempt while the first is running: %+v", duplicate)
 		}
-		ops := unverifiedSubmitOps(t, "idle", work[0].action.text)
+		ops := unverifiedSubmitOps(t, "❯ ", "❯ "+work[0].action.text)
 		s := &Server{tmux: ops, sessions: &mockSessionFetcher{result: nudgeSnapshot(w)}}
 		result, err := s.deliverPRNudge(t.Context(), "srv", work[0].action)
 		var unverified inject.SubmitUnverified
@@ -535,7 +535,7 @@ func TestPRNudgeStampInvalidation(t *testing.T) {
 			}
 			if ok {
 				ops := &mockTmuxOps{getWindowOptionValue: tc.stamp,
-					capturePaneResults: []string{"idle", action.text, "working"}}
+					capturePaneResults: []string{"❯ ", "❯ " + action.text, "working\n❯ "}}
 				s := &Server{tmux: ops, sessions: &mockSessionFetcher{result: nudgeSnapshot(w)}}
 				if _, err := s.deliverPRNudge(t.Context(), "srv", action); err != nil {
 					t.Fatal(err)
@@ -546,6 +546,30 @@ func TestPRNudgeStampInvalidation(t *testing.T) {
 				if tc.wantSend && parsePRNudgeStamp(ops.getWindowOptionValue).Kinds[prNudgeCI].Rounds != 1 {
 					t.Fatalf("stamp supplied old rounds: %q", ops.getWindowOptionValue)
 				}
+			}
+		})
+	}
+}
+
+func TestPRNudgeComposerHoldKeepsRoundEligible(t *testing.T) {
+	for _, frame := range []string{"❯ unsent draft", "composer unavailable"} {
+		t.Run(frame, func(t *testing.T) {
+			w := nudgeTestWindow()
+			tr := newPRNudgeTracker()
+			defer tr.stop()
+			work := tr.decide("srv", []*tmux.WindowInfo{&w})
+			if len(work) != 1 {
+				t.Fatalf("expected one pending nudge, got %+v", work)
+			}
+			ops := &mockTmuxOps{capturePaneResult: frame}
+			s := &Server{tmux: ops, sessions: &mockSessionFetcher{result: nudgeSnapshot(w)}}
+			result, err := s.deliverPRNudge(t.Context(), "srv", work[0].action)
+			if !inject.IsComposerHold(err) || result.sendFailed || ops.setWindowOptionCalled || ops.sendEnterCalled {
+				t.Fatalf("hold result=%+v, error=%v, calls=%v", result, err, ops.agentSendCalls)
+			}
+			tr.finish("srv", work[0], result, err)
+			if retry := tr.decide("srv", []*tmux.WindowInfo{&w}); len(retry) != 1 {
+				t.Fatalf("held round was not eligible on the next tick: %+v", retry)
 			}
 		})
 	}

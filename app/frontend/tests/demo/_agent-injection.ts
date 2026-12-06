@@ -139,13 +139,16 @@ export async function launchAgent(
 /** Count REPLY lines for a token: a line that carries the token with nothing
  *  but composer-border/bullet decoration around it — including a trailing
  *  scrollbar gutter (copilot renders a block-element scroll indicator at the
- *  right edge of transcript rows). The prompt echo can never match — its line
- *  always carries the full instruction sentence — so this distinguishes the
- *  agent's bare-token reply ("• ACK-…", "⏺ ACK-…", "● ACK-… █") from the
- *  submitted prompt echo, which a plain substring count cannot. */
+ *  right edge of transcript rows), or with a side panel's text further along
+ *  the same screen row (opencode draws its context panel beside the
+ *  transcript, so a reply near the top shares a row with "1% used"). The
+ *  prompt echo can never match — its line always carries the full instruction
+ *  sentence before the token — so this distinguishes the agent's bare-token
+ *  reply ("• ACK-…", "⏺ ACK-…", "● ACK-… █") from the submitted prompt echo,
+ *  which a plain substring count cannot. */
 export function countReplies(capture: string, token: string): number {
   const re = new RegExp(
-    `^[\\s│┃╭╰╮╯>›»]*[•⏺●▸∙·*\\-]?\\s*${token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[\\s\\u2580-\\u259F]*$`,
+    `^[\\s│┃╭╰╮╯>›»]*[•⏺●▸∙·*\\-]?\\s*${token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[\\s\\u2580-\\u259F]*(?:\\s{2}\\S.*)?$`,
     "gm",
   );
   return capture.match(re)?.length ?? 0;

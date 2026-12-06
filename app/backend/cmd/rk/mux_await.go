@@ -39,30 +39,11 @@ import (
 // usage error. Without --any the contract is byte-identical to the
 // single-target form.
 //
-// --ready is the boot-readiness condition (inject.AwaitReady): wait until a
-// freshly spawned pane is safe to type into — its reconciled agent state is
-// present (hooks fired ⇒ the TUI is up) or, for hook-less agents, a settled
-// screen is classified by a sentinel echo probe: a harmless sentinel is pasted
-// into the pane, an echo means a live input box, and no echo on a settled
-// non-blank screen means the pane is parked behind a wall (a trust dialog,
-// survey, or login wall that would eat a delivery). Claude Code's
-// `Not logged in · Run /login` notice is parked too, before either signal:
-// its composer echoes and its hooks may fire, but the agent cannot act. The
-// notice paints asynchronously (observed 2-20 s after boot), so only a check
-// made once it is drawn can see it. The probe is gated on
-// geometry: below the 80x20 readiness floor a bordered composer reflows or is
-// not drawn at all, so the pane classifies narrow instead of probing. Reports
-// "ready %N (state)" / "ready %N (echo)" / "parked %N" / "narrow %N (WxH)"
-// (exit 0, the parked screen snippet or the narrow geometry + remedy on
-// stderr — classification is rk's, judging what the wall wants or where the
-// pane should live is the caller's); mutually exclusive with
-// --until/--file/--after-active/--any (usage error, exit 2); --timeout expiry
-// keeps the family contract ("running", exit 0), and a pane death mid-wait
-// reports "gone" (exit 1). The sentinel is typed only into PRE-DELIVERY panes
-// (no agent state yet, nothing delivered — state is re-checked before every
-// probe); against a live delivered worker readiness verbs are illegal — use
-// --until / capture. `parked` and `narrow` also exit 0, so `&&`-composers
-// must branch on the report word.
+// --ready classifies a booting pane using hook state, an echo from a
+// recognized empty composer, or a stable opaque screen (settled). An opaque
+// screen is observed without typing. The known Claude login wall reports
+// parked, and a pane below the 80x20 probe floor reports narrow. These
+// classifications exit 0; callers inspect the report before sending input.
 
 // awaitCmdTimeout caps each tmux read the observer performs (Constitution §I:
 // 5-10s for short-lived tmux helpers).
@@ -120,29 +101,15 @@ var muxAwaitCmd = &cobra.Command{
 		"state counts (closes the stale-state race when awaiting right after a send " +
 		"outside `rk mux send --await`). --notify sends a fail-silent Web Push when " +
 		"the signal fires.\n\n" +
-		"--ready instead waits for BOOT readiness — the moment a freshly spawned " +
-		"agent is safe to type into: the pane's agent state is present (its hooks " +
-		"fired) or, for hook-less agents, a settled screen is classified by a " +
-		"sentinel echo probe — a harmless sentinel is pasted into the pane; an " +
-		"echo means a live input box (`ready %N (echo)`), and no echo on a " +
-		"settled non-blank screen means the pane is parked behind a wall " +
-		"(`parked %N`, exit 0, the screen snippet on stderr so the caller can " +
-		"judge what the wall wants). Claude Code's `Not logged in · Run /login` " +
-		"notice also reports `parked %N` (snippet: the notice), even though its " +
-		"composer echoes and its hooks may fire. Claude paints the notice " +
-		"asynchronously (observed 2-20 s after boot), so a verdict reached " +
-		"before it is drawn cannot see it. The probe is gated on geometry: below the " +
-		"80x20 readiness floor (either dimension) a bordered composer reflows or " +
-		"is not drawn at all, so the pane classifies `narrow %N (WxH)` instead of " +
-		"probing — exit 0, the geometry and remedy on stderr; resize or relocate " +
-		"the pane and re-run. It reports `ready %N (state)`, `ready %N " +
-		"(echo)`, `parked %N`, or `narrow %N (WxH)` and cannot combine with " +
-		"--until/--file/--after-active/--any. The sentinel is typed only into " +
-		"pre-delivery panes (no agent state yet, nothing delivered) — against a " +
-		"live delivered worker, use `await --until` / `capture` instead. " +
-		"Composition for hook-less agents: `rk mux await --ready %5 && rk mux " +
-		"send --force %5 '<prompt>'` — `parked` and `narrow` also exit 0, so " +
-		"`&&`-composers must branch on the report word.\n\n" +
+		"--ready classifies boot readiness. Agent hooks report `ready %N (state)`. " +
+		"After the screen settles, an identified empty composer can receive a sentinel. " +
+		"An exact echo and verified cleanup report `ready %N (echo)`. " +
+		"A stable screen without an identified composer reports `settled %N` without typing; " +
+		"capture it before acting. Claude Code's login notice reports `parked %N`. " +
+		"A pane below the 80x20 readiness floor reports `narrow %N (WxH)`. " +
+		"These classifications exit 0. An uncertain probe returns an error; inspect the input. " +
+		"Use --ready before delivery and --until or capture afterward. " +
+		"--ready cannot combine with --until/--file/--after-active/--any.\n\n" +
 		"With --any the target is one-or-more panes and the observer wakes on the " +
 		"FIRST to fire: state reports append the firing pane (`waiting %5`), a " +
 		"death reports `gone %N` (exit 1) when no signal fired that sweep, and " +
@@ -177,7 +144,7 @@ func init() {
 	muxAwaitCmd.Flags().BoolVar(&awaitAnyFlag, "any", false,
 		"Accept one-or-more targets and wake on the FIRST to fire (report appends the firing pane)")
 	muxAwaitCmd.Flags().BoolVar(&awaitReadyFlag, "ready", false,
-		"Wait until the pane is boot-ready for typed input (agent state present, else a sentinel echo probe gated on the 80x20 floor: echo = ready, no echo = parked, below floor = narrow %N (WxH); all exit 0, except a pane death mid-wait which reports `gone` with exit 1)")
+		"Classify boot readiness as ready, settled, parked, narrow, running, or gone")
 	muxAwaitCmd.Flags().BoolVar(&awaitJSONFlag, "json", false,
 		"Emit exactly one JSON document on stdout (the report word inside result; the human report line is suppressed)")
 }
@@ -428,10 +395,10 @@ func boundedPaneAgentState(ctx context.Context, paneID, server string) (string, 
 // feeds a delivery.
 type awaitReadyTmux struct{ cliInjectTmux }
 
-func (awaitReadyTmux) CapturePane(ctx context.Context, paneID string, lines int, server string) (string, error) {
+func (awaitReadyTmux) CapturePane(ctx context.Context, paneID string, lines int, server string) (tmux.PaneCapture, error) {
 	rctx, cancel := context.WithTimeout(ctx, awaitCmdTimeout)
 	defer cancel()
-	return tmux.CapturePaneCtx(rctx, paneID, lines, server)
+	return tmux.CapturePaneInputCtx(rctx, paneID, lines, server)
 }
 
 func (a awaitReadyTmux) SetBuffer(ctx context.Context, name, text, server string) error {
@@ -466,7 +433,7 @@ func (awaitReadyTmux) PaneSize(ctx context.Context, paneID, server string) (int,
 // narrow); line is unchanged for the text consumers.
 type readyReport struct {
 	line      string // stdout report line (e.g. "ready %5 (state)", "gone")
-	word      string // the bare report word (ready, parked, narrow, running, gone)
+	word      string // report word (ready, settled, parked, narrow, running, gone)
 	detail    string // ready: "state"|"echo"; narrow: "WxH"; else ""
 	diag      string // stderr diagnostic ("" when none): parked snippet / narrow remedy
 	reportErr error  // non-nil for gone (exit 1); the line still prints first
@@ -482,6 +449,9 @@ type readyReport struct {
 func mapReadyReport(paneID string, readiness inject.Readiness, err error) (readyReport, error) {
 	switch {
 	case err == nil:
+		if readiness == inject.ReadyBySettle {
+			return readyReport{line: fmt.Sprintf("settled %s", paneID), word: "settled"}, nil
+		}
 		signal := "state"
 		if readiness == inject.ReadyByEcho {
 			signal = "echo"
@@ -519,7 +489,7 @@ func mapReadyReport(paneID string, readiness inject.Readiness, err error) (ready
 }
 
 // runMuxAwaitReady runs the --ready condition: block until the target pane is
-// boot-ready, report the outcome (`ready %N (state)` / `ready %N (echo)` /
+// boot-ready, report the outcome (`ready %N (state)` / `ready %N (echo)` / `settled %N` /
 // `parked %N` / `narrow %N (WxH)` — exit 0, with the parked screen snippet or
 // the narrow geometry + remedy on stderr so the caller can judge the wall or
 // resize the pane; `gone` — exit 1), and honor the family's

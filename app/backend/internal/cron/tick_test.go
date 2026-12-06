@@ -2290,3 +2290,144 @@ func entryPresent(entries []Entry, id string) bool {
 	}
 	return false
 }
+
+func TestReworkTickRetainsHeldAgentStateWake(t *testing.T) {
+	dir := t.TempDir()
+	now := backoffBase
+	fk := livePaneRig(t, dir, now)
+	writeEntryFile(t, dir, "live1", `
+entries:
+  - id: a3f9
+    schedule: {kind: every, interval: 1h}
+    target: {kind: pane, pane: "%42"}
+    wake_on: {event: agent-state-change, scope: server, debounce: 1s}
+    payload: "sweep"
+    deliver: when-idle
+    created_by: {at: 1700000000}
+    if_absent: skip
+`)
+	worker := func(state tmux.AgentState) {
+		fk.windows["live1"]["work"] = []tmux.WindowInfo{{WindowID: "@5", Panes: []tmux.PaneInfo{{PaneID: "%8", AgentState: state}}}}
+	}
+	deliverer := &heldAwareDeliverer{outcomes: []Outcome{{Status: "held-busy", Detail: "draft present", Held: true}, {Status: "delivered"}}}
+	worker(tmux.AgentStateActive)
+	tickOnce(t, dir, now, fk, deliverer)
+	worker(tmux.AgentStateIdle)
+	res := tickOnce(t, dir, now.Add(time.Second), fk, deliverer)
+	if deliverer.calls != 1 || !hasDiag(res.Diags, "delivery-held") {
+		t.Fatalf("first wake was not held: %d calls, diagnostics %v", deliverer.calls, diagReasons(res.Diags))
+	}
+	worker(tmux.AgentStateActive)
+	for i := 2; i <= 3; i++ {
+		tickOnce(t, dir, now.Add(time.Duration(i)*time.Second), fk, deliverer)
+	}
+	lines := ReadLog(filepath.Join(dir, "live1.log"))
+	if deliverer.calls != 2 || len(lines) != 1 || lines[0].Outcome != "delivered" {
+		t.Fatalf("held wake did not settle exactly once: %d calls, log %+v", deliverer.calls, lines)
+	}
+}
+
+func TestReworkTickKeepsRestoredSessionAfterSkippedPayload(t *testing.T) {
+	dir := t.TempDir()
+	now := backoffBase
+	fk := absentRig(t, dir, now, IfAbsentRespawn)
+	writeEntryFile(t, dir, "live1", fmt.Sprintf(`
+entries:
+  - id: a3f9
+    schedule: {kind: every, interval: 1h}
+    target: {kind: session, session: dead}
+    payload: "sweep"
+    deliver: skip-if-busy
+    if_absent: respawn
+    created_by: {session: s, pane: "%%42", at: %d}
+`, now.Add(-OrphanTTL-time.Hour).Unix()))
+	outcome := BlockedDelivery(Fire{Entry: Entry{Deliver: DeliverSkipIfBusy}}, now, "draft present")
+	outcome.Restored = true
+	respawner := &fakeRespawner{outcome: outcome}
+	tickOnceS(t, dir, now, fk, (&fakeNotifier{}).notify, respawner.respawn)
+	entries, diags := LoadEntries(filepath.Join(dir, "live1.yaml"))
+	if len(diags) != 0 || len(respawner.calls) != 1 || len(entries) != 1 {
+		t.Fatalf("restored session lost its schedule: calls=%d entries=%+v diagnostics=%v", len(respawner.calls), entries, diags)
+	}
+}
+
+func TestReworkCycleTwoWakeSettledBeforeCursorWrite(t *testing.T) {
+	now := backoffBase
+	dir := t.TempDir()
+	fk := livePaneRig(t, dir, now)
+	yaml := strings.Replace(tickEntryYAML, "    deliver: immediate", "    deliver: immediate\n    wake_on: { event: agent-state-change, scope: server, debounce: 60s }", 1)
+	writeEntryFile(t, dir, "live1", fmt.Sprintf(yaml, now.Unix()))
+	worker := []tmux.PaneInfo{{PaneID: "%20", AgentState: tmux.AgentStateActive}}
+	fk.windows["live1"]["work"][0].Panes = worker
+	d := &heldAwareDeliverer{outcomes: []Outcome{{Held: true, Status: "held-busy"}, {Status: "delivered"}}}
+	tickOnce(t, dir, now, fk, d)
+	worker[0].AgentState = tmux.AgentStateIdle
+	due := now.Add(time.Second + 100*time.Millisecond)
+	tickOnce(t, dir, due, fk, d)
+	cursorPath := filepath.Join(dir, "live1.cursor.yaml")
+	held, ok := ReadWakeCursor(cursorPath)
+	if !ok || !held.Entries["a3f9"].pendingTime().Equal(due) || d.calls != 1 {
+		t.Fatalf("initial fixture not pending: %+v %d", held, d.calls)
+	}
+	logPath := filepath.Join(dir, "live1.log")
+	// A different receipt in the same second must leave this wake pending.
+	if err := AppendLog(logPath, LogLine{
+		TS: due.Unix(), Entry: "a3f9", Outcome: "delivered", Reason: string(FireWake),
+		WakeAt: due.Add(-time.Millisecond),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tickOnce(t, dir, now.Add(2*time.Second), fk, d)
+	lines := ReadLog(logPath)
+	if d.calls != 2 || len(lines) != 2 || !lines[1].WakeAt.Equal(due) {
+		t.Fatalf("no matching disposition before restart: attempts=%d log=%+v", d.calls, lines)
+	}
+	// The log append is durable, then the service exits before WriteWakeCursor.
+	if err := WriteWakeCursor(cursorPath, held); err != nil {
+		t.Fatal(err)
+	}
+	tickOnce(t, dir, now.Add(3*time.Second), fk, d)
+	if lines := ReadLog(logPath); d.calls != 2 || len(lines) != 2 {
+		t.Fatalf("same wake was delivered again inside debounce; attempts=%d log=%+v", d.calls, lines)
+	}
+}
+
+func TestReworkCycleThreeNextWakeAfterReceipt(t *testing.T) {
+	for _, crash := range []bool{false, true} {
+		t.Run(fmt.Sprintf("restart=%t", crash), func(t *testing.T) {
+			now, dir := backoffBase, t.TempDir()
+			fk := livePaneRig(t, dir, now)
+			data := strings.Replace(tickEntryYAML, "    deliver: immediate", "    deliver: immediate\n    wake_on: { event: agent-state-change, scope: server, debounce: 60s }", 1)
+			writeEntryFile(t, dir, "live1", fmt.Sprintf(data, now.Unix()))
+			workers := []tmux.PaneInfo{{PaneID: "%20", AgentState: tmux.AgentStateActive}, {PaneID: "%21", AgentState: tmux.AgentStateActive}}
+			fk.windows["live1"]["work"][0].Panes = workers
+			d := &heldAwareDeliverer{outcomes: []Outcome{{Held: true, Status: "held-busy"}, {Status: "delivered"}}}
+			tickOnce(t, dir, now, fk, d)
+			workers[0].AgentState = tmux.AgentStateIdle
+			tickOnce(t, dir, now.Add(time.Second), fk, d)
+			path := filepath.Join(dir, "live1.cursor.yaml")
+			held, ok := ReadWakeCursor(path)
+			if !ok || held.Entries["a3f9"].pendingTime().IsZero() {
+				t.Fatal("fixture did not hold initial wake")
+			}
+			tickOnce(t, dir, now.Add(2*time.Second), fk, d)
+			if d.calls != 2 {
+				t.Fatal("initial wake failed to settle")
+			}
+			if crash {
+				if err := WriteWakeCursor(path, held); err != nil {
+					t.Fatal(err)
+				}
+			}
+			workers[1].AgentState = tmux.AgentStateIdle
+			tickOnce(t, dir, now.Add(3*time.Second), fk, d)
+			if d.calls != 2 {
+				t.Fatal("debounce did not hold second worker's wake")
+			}
+			tickOnce(t, dir, now.Add(65*time.Second), fk, d)
+			if d.calls != 3 {
+				t.Fatalf("second worker wake missing after debounce: attempts=%d, log=%+v", d.calls, ReadLog(filepath.Join(dir, "live1.log")))
+			}
+		})
+	}
+}

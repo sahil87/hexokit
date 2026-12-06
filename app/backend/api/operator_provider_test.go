@@ -54,7 +54,7 @@ func TestOperatorRequestCodexSubject(t *testing.T) {
 	fastAgentSendProbe(t)
 	// The multiline prompt collapses into a fresh paste chip post-paste
 	// (absent from the baseline) — a legitimate probe pass.
-	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "working"}}
+	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "working\n❯ "}}
 	sf := &mockSessionFetcher{result: codexOperatorSessions()}
 	router := NewTestRouter(slog.Default(), sf, ops, "host")
 
@@ -86,7 +86,7 @@ func TestOperatorRequestCopilotSubjectUsesAgentPane(t *testing.T) {
 				Panes: []tmux.PaneInfo{{PaneID: "%9", IsActive: true, AgentProvider: "claude", AgentSessionRef: testTranscriptRef}}},
 		}},
 	}}
-	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "working"}}
+	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "working\n❯ "}}
 	router := NewTestRouter(slog.Default(), sf, ops, "host")
 
 	rec := httptest.NewRecorder()
@@ -111,7 +111,7 @@ func TestOperatorRequestCodexSubjectWithNoHookMetadata(t *testing.T) {
 		{PaneID: "%2", Command: "zsh", IsActive: true},
 		{PaneID: "%1", Command: "codex"},
 	}
-	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "working"}}
+	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "working\n❯ "}}
 	router := NewTestRouter(slog.Default(), &mockSessionFetcher{result: all}, ops, "host")
 
 	rec := httptest.NewRecorder()

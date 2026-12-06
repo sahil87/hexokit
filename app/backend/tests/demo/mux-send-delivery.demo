@@ -1,0 +1,9 @@
+# Deterministic prompt and raw-paste fixtures on the demo rig.
+tmux -L "$DEMO_TMUX_SERVER" new-session -d -s delivery -n confirmed sh -c 'printf "❯ "; IFS= read -r line; printf "received\n❯ "; exec cat'
+tmux -L "$DEMO_TMUX_SERVER" new-window -t '=delivery:' -n draft sh -c 'printf "❯ draft in the pane"; exec cat'
+tmux -L "$DEMO_TMUX_SERVER" new-window -t '=delivery:' -n uncertain sh -c 'printf "❯ "; IFS= read -r line; printf "unrelated redraw\n"; exec cat'
+tmux -L "$DEMO_TMUX_SERVER" new-window -t '=delivery:' -n plain cat
+rk mux send -L "$DEMO_TMUX_SERVER" =delivery:confirmed "hello from the demo" --force --json
+rk mux send -L "$DEMO_TMUX_SERVER" =delivery:draft "keep the current draft" --force --json
+rk mux send -L "$DEMO_TMUX_SERVER" =delivery:uncertain "check the evidence" --force --json
+rk mux send -L "$DEMO_TMUX_SERVER" =delivery:plain "paste without submitting" --raw --force --json

@@ -762,6 +762,18 @@ function ComposeStripExpanded({
             );
             return;
           }
+          if (err instanceof ApiError && err.code === "draft_present") {
+            addToast("The pane already has an unsent draft. Submit or clear it there, then resend.", "error");
+            return;
+          }
+          if (err instanceof ApiError && err.code === "composer_changed") {
+            addToast("The pane's input changed during paste. Check the pane before submitting or resending.", "error");
+            return;
+          }
+          if (err instanceof ApiError && err.code === "composer_unrecognized") {
+            addToast("The pane's input could not be identified. Check the pane before resending.", "error");
+            return;
+          }
           if (err instanceof ApiError && err.code === "submit_unverified") {
             addToast(
               "Enter was sent, but the message may or may not have landed. Check the pane before resending.",
