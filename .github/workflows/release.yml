@@ -108,7 +108,7 @@ jobs:
             echo "Building ${output}..."
             mkdir -p "../../dist/${output}"
             CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
-              go build -ldflags "-X main.version=${{ steps.version.outputs.version }} -X main.telemetryURL=https://telemetry.hexokit.com/v1/ping" \
+              go build -ldflags "-X main.version=${{ steps.version.outputs.version }} -X main.telemetryURL=https://telemetry.shll.ai/v1/ping" \
               -o "../../dist/${output}/rk" ./cmd/rk
             tar -czf "../../dist/${output}.tar.gz" -C "../../dist/${output}" rk
           done

@@ -45,7 +45,7 @@ When the other eligibility checks pass, status reports `off — waiting for the 
 
 ### Requirement: Payload and collector responses
 
-The daemon POSTs v1 JSON to `https://telemetry.hexokit.com/v1/ping` with a 10-second deadline and redirect following disabled. It sends `Content-Type: application/json` and `User-Agent: hexokit/<version>`. The contract caps the body at 2048 bytes. The fields are `schema: 1`, `tool: hexokit`, the lowercase random v4 `install_id`, the release `version` without a leading `v`, runtime daemon `os` and `arch`, the `brew` or `other` release `channel`, and the cumulative `clients` tuples. The collector assigns the UTC receipt day and unions client kinds for repeated pings from the same tool and installation on that day.
+The daemon POSTs v1 JSON to `https://telemetry.shll.ai/v1/ping` with a 10-second deadline and redirect following disabled. It sends `Content-Type: application/json` and `User-Agent: hexokit/<version>`. The contract caps the body at 2048 bytes. The fields are `schema: 1`, `tool: hexokit`, the lowercase random v4 `install_id`, the release `version` without a leading `v`, runtime daemon `os` and `arch`, the `brew` or `other` release `channel`, and the cumulative `clients` tuples. The collector assigns the UTC receipt day and unions client kinds for repeated pings from the same tool and installation on that day.
 
 | Response | Sender behavior |
 |---|---|
