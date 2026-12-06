@@ -7,6 +7,11 @@
 > and `rk context` (change `261205-5g9b-rk-context-save-load`, merged as #1275), which this design leans on.
 > Claims about what exists were re-checked against main at d48cee9f; see § Checked on main.
 
+> **Status (2026-12-06).** Four of the items under § What is missing have shipped through
+> `26-12-05-conductor-groundwork.md`: the one-shot timer (#1283), plan-complete reporting (#1295), the
+> MCP client (#1292) and `--host` (#1296, run against a second machine). The next plan is
+> `26-12-06-conductor-one-machine.md`, which covers K1–K6.
+
 **Problem.** The operator executes one plan in one workspace. Nothing sits above it: when several
 plans run across several workspaces and several machines, you decide by hand where each one runs,
 start each workspace and operator yourself, and move work yourself when a machine fills up or goes
