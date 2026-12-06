@@ -9,8 +9,7 @@ import { formatLocalDateTime } from "@/lib/format";
 /** The `run` value that marks the target-less operator-loop entry. */
 export const OPERATOR_LOOP_RUN = "operator-loop";
 
-/** The schedule `kind` of a one-shot: fires once at `at`, then the entry is
- *  removed. */
+/** The schedule `kind` of a timer or event subscription that fires once. */
 export const SCHEDULE_KIND_ONCE = "once";
 
 /** The schedule/wakeOn slice of a cron entry this helper reads. */
@@ -26,8 +25,16 @@ export type CronScheduleLike = {
     /** Kind `once`: the fire time in unix seconds. */
     at?: number;
   };
-  wakeOn?: { event: string; scope?: string; debounce?: string } | null;
+  wakeOn?: { event: string; group?: string; scope?: string; debounce?: string } | null;
 };
+
+export function isPlanSubscription(entry: CronScheduleLike): boolean {
+  return (
+    entry.schedule.kind === SCHEDULE_KIND_ONCE &&
+    !entry.schedule.at &&
+    entry.wakeOn?.event === "plan-done"
+  );
+}
 
 const UNIT_SECONDS: Record<string, number> = {
   ns: 1e-9,
@@ -134,6 +141,9 @@ export function describeSchedule(entry: CronScheduleLike): string {
       break;
     }
     case SCHEDULE_KIND_ONCE:
+      if (isPlanSubscription(entry) && entry.wakeOn?.group) {
+        return `once, when plan ${entry.wakeOn.group} is done`;
+      }
       base = describeOnceAt(schedule.at);
       break;
     default:

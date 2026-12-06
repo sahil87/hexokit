@@ -207,7 +207,7 @@ pinned:   true</code></pre>
         <tbody>
           <tr><td>every</td><td>the gap since the last delivery reaches the interval</td><td>plain heartbeats, polling a queue</td></tr>
           <tr><td>cron</td><td>a wall-clock occurrence arrives (missed ones skipped unless <code>catch_up: once</code>)</td><td>“09:00 every day”, weekly reports</td></tr>
-          <tr><td>once</td><td>its one set time has passed (late if the daemon was down, never skipped), then the entry is removed</td><td>“re-check this in 20 minutes”</td></tr>
+          <tr><td>once</td><td>its time has passed or a subscribed plan completes. After its first final logged outcome the entry is removed</td><td>“re-check this in 20 minutes”</td></tr>
           <tr><td>backoff</td><td>the doubling ladder from the last <em>genuine</em> idle moment comes due</td><td>attention that should fade while quiet</td></tr>
           <tr><td>backoff, min = max<br>(<code>--idle-every</code>)</td><td>X after the last genuine idle moment, then every X while it stays quiet</td><td>reminders that wait for quiet</td></tr>
           <tr><td>wake_on</td><td>another pane finished, asked something, or vanished</td><td>reacting within seconds instead of a poll</td></tr>

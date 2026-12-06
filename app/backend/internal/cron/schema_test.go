@@ -434,3 +434,33 @@ entries:
 		t.Errorf("schedule YAML = %q, want %q", got, want)
 	}
 }
+
+func TestPlanSubscriptionValidation(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		edit  func(*Entry)
+		valid bool
+	}{
+		{"valid", func(*Entry) {}, true},
+		{"missing wake", func(e *Entry) { e.WakeOn = nil }, false},
+		{"missing group", func(e *Entry) { e.WakeOn.Group = "" }, false},
+		{"reserved group", func(e *Entry) { e.WakeOn.Group = "_rk-auth" }, false},
+		{"invalid group", func(e *Entry) { e.WakeOn.Group = "auth plan" }, false},
+		{"timed", func(e *Entry) { e.Schedule.At = 42 }, false},
+		{"repeating", func(e *Entry) { e.Schedule = Schedule{Kind: ScheduleEvery, Interval: Duration{time.Hour}} }, false},
+		{"scope", func(e *Entry) { e.WakeOn.Scope = WakeScopeServer }, false},
+		{"debounce", func(e *Entry) { e.WakeOn.Debounce = Duration{time.Second} }, false},
+		{"group on state change", func(e *Entry) {
+			e.Schedule = Schedule{Kind: ScheduleEvery, Interval: Duration{time.Hour}}
+			e.WakeOn.Event = WakeAgentStateChange
+		}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := planSubscription(backoffBase)
+			tc.edit(&e)
+			if err := e.validate(); (err == nil) != tc.valid {
+				t.Fatalf("validate = %v, want valid=%v", err, tc.valid)
+			}
+		})
+	}
+}

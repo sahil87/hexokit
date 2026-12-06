@@ -51,15 +51,15 @@ var cronEditCmd = &cobra.Command{
 	Long: "Edit the cron entry with the given id in the resolved server's " +
 		"intent file, keeping its id and delivery-log history. Each flag given " +
 		"REPLACES that field; omitted fields keep their values; at least one " +
-		"flag is required. The schedule flags are add's mutually-exclusive set " +
+		"flag is required. The mutually exclusive schedule flags are " +
 		"(--every, --idle-every, --backoff, --cron, --in, --at): pass none to keep the " +
 		"stored schedule; --backoff --min/--max replaces the whole ladder " +
 		"(60s/30m defaults for the knob not given). --in <dur> or --at <time> " +
 		"replaces the schedule with a one-shot, re-arming one or turning a " +
 		"repeating entry into one; the stored --deliver policy is kept, so " +
 		"pass --deliver when-idle as well if the one-shot should wait for an " +
-		"idle agent. A one-shot carries no --wake-on: clear it with --wake-on " +
-		"none in the same edit. A change to the schedule " +
+		"idle agent. A timed one-shot carries no --wake-on: clear it with --wake-on " +
+		"none in the same edit. Create a plan-done subscription with add. To clear its wake, provide a replacement schedule or remove it with rk cron rm. A change to the schedule " +
 		"or the deliver policy logs a `rescheduled` line — the anchor reset: " +
 		"every/cron then count from the edit and a backoff streak restarts " +
 		"from the target's idle epoch. Target and creator are immutable: " +
@@ -98,7 +98,7 @@ func init() {
 	f.StringVar(&cronEditName, "name", "", "Replace the display name")
 	f.StringVar(&cronEditIfAbsent, "if-absent", "", "Replace the absent-target policy: skip|notify|respawn (a non-respawn value clears the respawn argv)")
 	f.StringArrayVar(&cronEditRespawn, "respawn", nil, "Replace the whole respawn argv (repeatable; requires --if-absent respawn)")
-	f.StringVar(&cronEditWakeOn, "wake-on", "", "Replace the whole wake_on block (only: agent-state-change); none|off clears it")
+	f.StringVar(&cronEditWakeOn, "wake-on", "", "Replace the wake_on block with agent-state-change or clear it with none|off (use add for plan-done)")
 	f.StringVar(&cronEditWakeScope, "wake-scope", cron.WakeScopeServer, "Fingerprint scope for --wake-on (only: server)")
 	f.DurationVar(&cronEditWakeDebounce, "wake-debounce", cronWakeDebounceDefault, "Hold a --wake-on fire this long after the entry's own newest delivery")
 }
@@ -182,7 +182,10 @@ func runCronEdit(cmd *cobra.Command, id string) error {
 		if flags.Changed("respawn") && len(merged.Respawn) > 0 && merged.IfAbsent != cron.IfAbsentRespawn {
 			return usageError(fmt.Errorf("--respawn only applies with --if-absent respawn"))
 		}
-		if err := cronOnceWakeOnUsage(merged.Schedule, merged.WakeOn); err != nil {
+		if stored.IsPlanSubscription() && merged.Schedule.At == 0 && !scheduleSet && !merged.IsPlanSubscription() {
+			return usageError(fmt.Errorf("a plan-done subscription needs its wake; pass a replacement schedule or use rk cron rm %s", id))
+		}
+		if err := cronOnceWakeOnUsage(merged.Schedule, merged.WakeOn != nil); err != nil {
 			return err
 		}
 		if err := cron.ValidateRespawnIntent(merged); err != nil {
@@ -201,7 +204,7 @@ func runCronEdit(cmd *cobra.Command, id string) error {
 		return fmt.Errorf("no entry %s", id)
 	}
 	newSink(cmd).Dataf("edited %s %s [%s -> %s]\n", entry.ID, entry.Name,
-		cronScheduleSummary(entry.Schedule), cronEntryTargetSummary(entry))
+		cronScheduleSummary(entry), cronEntryTargetSummary(entry))
 	return nil
 }
 

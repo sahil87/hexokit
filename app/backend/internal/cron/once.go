@@ -11,8 +11,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// once.go — the `once` schedule: a timer that fires one time. Due-ness is a
-// pure function of (entry, delivery log, now), like every other kind; the
+// once.go — the `once` schedule: a timer or event that fires once. Due-ness is a
+// pure function of (entry, delivery log, events, now), like every other kind; the
 // entry file never records that a one-shot has fired.
 //
 // The one-fire rule: the first line the tick logs for a one-shot spends it —
@@ -27,10 +27,11 @@ import (
 // time (LogLine.At). Entry ids are four characters and can be reused, and an
 // edit can turn an entry with a delivery history into a one-shot; binding the
 // receipt to the time keeps another timer's lines, or the same entry's
-// earlier schedule, from spending this one.
+// earlier schedule, from spending this one. An untimed subscription binds
+// its receipt to the triggering event.
 
 // onceSpent reports whether a one-shot's single fire is already on the log:
-// a receipt for its time that is not marked pending.
+// a receipt for its time or event that is not marked pending.
 func onceSpent(e Entry, log []LogLine) bool {
 	for _, l := range log {
 		if onceReceipt(e, l) && !l.Pending {
@@ -42,7 +43,13 @@ func onceSpent(e Entry, log []LogLine) bool {
 
 // onceReceipt reports whether a log line is a receipt for this one-shot.
 func onceReceipt(e Entry, l LogLine) bool {
-	return l.Entry == e.ID && l.At == e.Schedule.At
+	if l.Entry != e.ID {
+		return false
+	}
+	if e.Schedule.At == 0 {
+		return l.Event != ""
+	}
+	return l.At == e.Schedule.At
 }
 
 // stampOnce marks the line the tick is about to write for a fire as a
@@ -51,26 +58,32 @@ func onceReceipt(e Entry, l LogLine) bool {
 // id lookup: a line that is not the disposition of a fire (a transcribed
 // operator run, an expiry) shares only an id with whatever entry holds that
 // id now, and must not become its receipt.
-func stampOnce(line *LogLine, firing Entry, now time.Time) {
+func stampOnce(line *LogLine, fire Fire, now time.Time) {
+	firing := fire.Entry
 	if firing.Schedule.Kind != ScheduleOnce {
 		return
 	}
 	line.Name = firing.Name
 	line.At = firing.Schedule.At
-	line.Late = onceLate(firing.Schedule.At, now)
+	if fire.Event != nil {
+		line.Event = fire.Event.ID
+		line.Late = onceLate(fire.Event.TS, now)
+	} else {
+		line.Late = onceLate(firing.Schedule.At, now)
+	}
 }
 
 // storedEntryIDs is the set of entry ids present in a server's entry file.
 type storedEntryIDs map[string]bool
 
 // keepsReceipt is the log-trim exemption: a receipt (a line carrying a
-// one-shot time) is kept for as long as its entry id is in the file. A
+// one-shot time or event ID) is kept for as long as its entry id is in the file. A
 // receipt must outlive the entry it spends, or a removal that is still
 // pending would let the timer fire again. The test is the id alone, not the
 // entry's kind or time, because those can be mistyped in a hand edit and put
 // right later, and the receipt has to be there when they are.
 func (ids storedEntryIDs) keepsReceipt(l LogLine) bool {
-	return l.At != 0 && ids[l.Entry]
+	return (l.At != 0 || l.Event != "") && ids[l.Entry]
 }
 
 // loadStoredEntryIDs reads the ids straight from the entry file, decoding
@@ -120,7 +133,21 @@ func appendLogSparing(logPath string, line LogLine, ids storedEntryIDs, idsErr e
 // lateness bound — a one-shot that came due while no tick ran fires on the
 // next tick.
 func onceTimePassed(e Entry, now time.Time) bool {
-	return !now.Before(time.Unix(e.Schedule.At, 0))
+	return e.Schedule.At > 0 && !now.Before(time.Unix(e.Schedule.At, 0))
+}
+
+// oldestPlanEvent finds the earliest eligible completion, with file order
+// breaking timestamp ties.
+func oldestPlanEvent(e Entry, events []Event) *Event {
+	var oldest *Event
+	for i := range events {
+		ev := &events[i]
+		if ev.Kind == EventPlanDone && ev.Group == e.WakeOn.Group && ev.TS >= e.CreatedBy.At &&
+			(oldest == nil || ev.TS < oldest.TS) {
+			oldest = ev
+		}
+	}
+	return oldest
 }
 
 // onceLate is how many whole seconds past its time (at, unix seconds) a

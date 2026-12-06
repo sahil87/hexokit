@@ -172,6 +172,8 @@ type Env struct {
 	Now     func() time.Time
 	// Notify delivers an escalation best-effort. Nil disables push delivery.
 	Notify func(ctx context.Context, title, body string)
+	// ReportPlanDone publishes a completed group before its report is recorded.
+	ReportPlanDone func(ctx context.Context, ev PlanDone) error
 }
 
 func (e Env) now() time.Time {
@@ -188,6 +190,7 @@ const (
 	ActCherryPicked = "cherry-picked"
 	ActPaused       = "paused"
 	ActDone         = "done"
+	ActPlanDone     = "plan-done"
 	ActPRTracked    = "pr-tracked"
 	ActRemoved      = "removed"
 	ActResumed      = "resumed"

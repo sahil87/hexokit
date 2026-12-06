@@ -31,7 +31,7 @@ func step(ctx context.Context, env Env) (result *StepResult, resultErr error) {
 }
 
 // pass is the one pass every writing verb runs: observe → derive → decide →
-// execute. Under DryRun it renders the decisions instead of executing them.
+// execute → report completed plans. Under DryRun it renders the decisions instead of executing them.
 func (e *engine) pass(ctx context.Context) (*StepResult, error) {
 	st, f, err := e.observe(ctx)
 	if err != nil {
@@ -42,7 +42,8 @@ func (e *engine) pass(ctx context.Context) (*StepResult, error) {
 		e.renderDecisions(ds)
 		return e.res, nil
 	}
-	return e.res, e.execute(ctx, ds)
+	executeErr := e.execute(ctx, ds)
+	return e.res, errors.Join(executeErr, e.reportCompletedPlans(ctx))
 }
 
 // Stop is the global user stop: it pauses every unspawned, unfinished queue

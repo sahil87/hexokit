@@ -99,6 +99,7 @@ type cronListSchedule struct {
 type cronListWakeOn struct {
 	Event    string `json:"event"`
 	Scope    string `json:"scope,omitempty"`
+	Group    string `json:"group,omitempty"`
 	Debounce string `json:"debounce,omitempty"`
 }
 
@@ -130,6 +131,7 @@ func newCronListWakeOn(w *cron.WakeOn) *cronListWakeOn {
 	return &cronListWakeOn{
 		Event:    w.Event,
 		Scope:    w.Scope,
+		Group:    w.Group,
 		Debounce: cronListDur(w.Debounce),
 	}
 }
@@ -167,7 +169,7 @@ func runCronList(cmd *cobra.Command) error {
 			ID:              e.ID,
 			Name:            e.Name,
 			Schedule:        newCronListSchedule(e.Schedule),
-			ScheduleSummary: cronScheduleSummary(e.Schedule),
+			ScheduleSummary: cronScheduleSummary(e),
 			WakeOn:          newCronListWakeOn(e.WakeOn),
 			Target:          cronEntryTargetSummary(e),
 			Run:             e.Run,

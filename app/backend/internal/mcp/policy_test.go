@@ -497,6 +497,12 @@ func TestCronAddOneShotInputs(t *testing.T) {
 	if at.Flag != "--at" || at.Type != ArgString || at.Pattern != cron.OnceTimePattern {
 		t.Errorf("at = %+v, want --at as an RFC 3339 string", at)
 	}
+	once, wake, group := args["once"], args["wake_on"], args["group"]
+	if once.Flag != "--once" || once.Type != ArgBoolean ||
+		wake.Flag != "--wake-on" || wake.Type != ArgString || !slices.Equal(wake.Enum, []string{cron.WakePlanDone}) ||
+		group.Flag != "--group" || group.Type != ArgString {
+		t.Fatalf("subscription inputs: once=%+v wake=%+v group=%+v", once, wake, group)
+	}
 	re := regexp.MustCompile(at.Pattern)
 	for value, want := range map[string]bool{
 		"2026-12-06T09:25:00+05:30":   true,

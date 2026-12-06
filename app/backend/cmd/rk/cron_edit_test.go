@@ -465,3 +465,42 @@ func TestCronEditInReArms(t *testing.T) {
 		t.Errorf("stdout = %q, want %q", stdout, want)
 	}
 }
+
+const cronSubscriptionFixture = `
+entries:
+  - id: p3x8
+    name: auth plan finished
+    schedule: {kind: once}
+    wake_on: {event: plan-done, group: auth}
+    target: {kind: role, role: conductor}
+    payload: "Review the auth PRs."
+    created_by: {at: 1756999999}
+`
+
+func TestCronEditPlanSubscription(t *testing.T) {
+	dir := stubCronDir(t)
+	stubCronTMUX(t)
+	writeCronFixture(t, dir, "work", cronSubscriptionFixture)
+	for wake, want := range map[string]string{"plan-done": "rk cron add --once", "none": "rk cron rm"} {
+		_, _, err := runCronCmd(t, "edit", "p3x8", "--wake-on", wake)
+		if err == nil || exitCode(err) != exitUsage || !strings.Contains(err.Error(), want) {
+			t.Fatalf("edit %s = %v, want usage containing %q", wake, err, want)
+		}
+	}
+	out, _, err := runCronCmd(t, "edit", "p3x8", "--name", "auth PRs", "--deliver", "immediate")
+	if err != nil || !strings.Contains(out, "auth PRs [once on plan-done auth") {
+		t.Fatalf("edit = %q, %v", out, err)
+	}
+	e := loadCronEntries(t, dir, "work")[0]
+	if !e.IsPlanSubscription() || e.Deliver != cron.DeliverImmediate {
+		t.Fatalf("edited entry = %+v", e)
+	}
+	wantRescheduledLine(t, dir, "work", e.ID)
+	if _, _, err := runCronCmd(t, "edit", e.ID, "--wake-on", "none", "--in", "20m"); err != nil {
+		t.Fatal(err)
+	}
+	e = loadCronEntries(t, dir, "work")[0]
+	if e.Schedule.Kind != cron.ScheduleOnce || e.Schedule.At == 0 || e.WakeOn != nil {
+		t.Fatalf("converted entry = %+v", e)
+	}
+}
