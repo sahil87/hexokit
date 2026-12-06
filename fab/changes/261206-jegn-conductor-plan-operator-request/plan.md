@@ -73,7 +73,11 @@ The `conductor-plan` text MUST be the plan's path. After the existing `validateO
 ### CLI: `rk operator request`
 
 #### R7: The `--mode` flag and `--list`
-`rk operator request` MUST gain `--mode <mode>`. Before any HTTP call, a non-empty `--mode` on a template without `AcceptsMode` MUST be a usage error (`operator template %q does not accept --mode`), and an invalid value MUST be a usage error naming the valid set (exit 2). The body MUST carry `mode` only when non-empty. The CLI MUST NOT resolve a relative `--text`. `Use`, `Long` (which templates take which flag, a `--mode` line under Flags, one `conductor-plan` example) and the flag help MUST describe the new input. `--list` MUST print `acceptsMode` after `acceptsSession` in the flag-word order; `--list --json` rows carry `acceptsMode`. The receipt is unchanged.
+`rk operator request` MUST gain `--mode <mode>`. In the verb's handler, before the daemon request (where the existing `--window` / `--text` / `--session` pre-flight checks run), a non-empty `--mode` on a template without `AcceptsMode` MUST be a usage error (`operator template %q does not accept --mode`), and an invalid value MUST be a usage error naming the valid set (exit 2). The body MUST carry `mode` only when non-empty. The CLI MUST NOT resolve a relative `--text`. `Use`, `Long` (which templates take which flag, a `--mode` line under Flags, one `conductor-plan` example) and the flag help MUST describe the new input. `--list` MUST print `acceptsMode` after `acceptsSession` in the flag-word order; `--list --json` rows carry `acceptsMode`. The receipt is unchanged. Under the root `--host` flag the whole verb is dispatched to the other machine before any local handler runs, as for every verb and every existing pre-flight check; that machine's handler applies the same pre-flight against its own registry. `--host` MUST forward `--mode` to the remote `operator_request` tool.
+
+- **GIVEN** `--host` names another machine
+- **WHEN** `rk operator request conductor-plan -L work --text /abs/plan.md --mode merge-auto --json --host <h>` runs
+- **THEN** the remote `operator_request` tool call carries `mode: merge-auto` beside `template`, `text` and `server`
 
 - **GIVEN** no daemon contact allowed
 - **WHEN** `rk operator request brief-me --mode merge-auto` runs
@@ -155,7 +159,7 @@ Spec lines that the change would make false MUST be updated and nothing else: `d
 ### Phase 2: Core Implementation
 
 - [x] T001 In `app/backend/api/operator.go`: add `acceptsMode` and a per-template text-check field to `operatorTemplate`; add `Mode` to `serverOperatorFacts` and `mode` to `operatorRequestBody`; add `AcceptsMode` to `OperatorTemplateInfo` and `OperatorTemplateList`; add the plan-path check function (one line, absolute, existing regular file; returns an `*operatorReject` with 400 or 404); register `conductor-plan` <!-- R1 R3 -->
-- [x] T002 In `app/backend/api/operator.go`: implement `renderConductorPlan` with both variants, the exact text from `intake.md` § What Changes → 2 <!-- R4 -->
+- [x] T002 In `app/backend/api/operator.go`: implement `renderConductorPlan` with both variants, the exact text from `intake.md` § What Changes → 2 <!-- R4 --> <!-- rework: the duplicate-plan bound now names `rk operator autopilot status --json` (intake § 2 was corrected: the human list is capped at 20 entries, JSON is complete); also pick the variant before formatting instead of formatting the stated-mode command and discarding it; update the expected text in the render test -->
 - [x] T003 In `app/backend/api/operator.go`: add a mode validator beside `validateOperatorText` and wire both handlers — window-scoped route rejects any non-empty `mode`; server-scoped route validates mode, runs the template's text check, fills `facts.Mode` and the cleaned path, and passes `mode` into the enqueue. Keep all validation before `FetchSessions` <!-- R2 R3 R5 -->
 - [x] T004 In `app/backend/api/operator_queue.go` add `mode` to `queuedOperatorRequest` and `operatorQueueKey`; in `app/backend/api/router.go` `operatorQueueDeliver` re-validate mode and the text check and set `facts.Mode` before rendering <!-- R6 -->
 - [x] T005 In `app/backend/cmd/rk/operator_request.go`: add `--mode`, the two pre-flight usage errors, the body field, the `acceptsMode` word in `--list`, and the help text (`Use`, `Long`, Flags, one example) <!-- R7 -->
@@ -163,8 +167,8 @@ Spec lines that the change would make false MUST be updated and nothing else: `d
 
 ### Phase 3: Integration & Edge Cases
 
-- [x] T007 Tests in `app/backend/api/operator_test.go` and `app/backend/api/operator_queue_test.go`: `TestRenderConductorPlan` (both variants), route guards (cross-scope, missing text, relative, multi-line, missing file, directory, invalid mode, mode on another template, validation failures do not queue), success delivery, busy ⇒ 202 with the mode on the queued entry, queue key separates modes, drain re-validates the path, list mirror covers `AcceptsMode`; update any count pinned to nine templates <!-- R1 R2 R3 R4 R5 R6 -->
-- [x] T008 Tests in `app/backend/cmd/rk/operator_request_test.go`, `app/backend/cmd/rk/mcp_test.go` and the `app/backend/internal/mcp` schema/policy tests: `--mode` pre-flight errors make no HTTP call, happy-path body and receipt, `--list` ten lines with `acceptsText acceptsMode`, `--list --json` carries `acceptsMode`, help names `--mode`, MCP enum and `mode` arg <!-- R7 R8 -->
+- [x] T007 Tests in `app/backend/api/operator_test.go` and `app/backend/api/operator_queue_test.go`: `TestRenderConductorPlan` (both variants), route guards (cross-scope, missing text, relative, multi-line, missing file, directory, invalid mode, mode on another template, validation failures do not queue), success delivery, busy ⇒ 202 with the mode on the queued entry, queue key separates modes, drain re-validates the path, list mirror covers `AcceptsMode`; update any count pinned to nine templates <!-- R1 R2 R3 R4 R5 R6 --> <!-- rework: add a drain test in `operator_queue_test.go` — enqueue a valid `conductor-plan` with a held mode (`stacked-prs`), advance an idle snapshot through `server.operatorQueueDeliver()`, and assert the prompt injected into the operator pane contains `Merge mode: stacked-prs` and the `%q` path -->
+- [x] T008 Tests in `app/backend/cmd/rk/operator_request_test.go`, `app/backend/cmd/rk/mcp_test.go` and the `app/backend/internal/mcp` schema/policy tests: `--mode` pre-flight errors make no HTTP call, happy-path body and receipt, `--list` ten lines with `acceptsText acceptsMode`, `--list --json` carries `acceptsMode`, help names `--mode`, MCP enum and `mode` arg <!-- R7 R8 --> <!-- rework: add a `--host` case in `host_dispatch_test.go` proving `operator request conductor-plan --mode …` forwards `mode` to the remote `operator_request` tool call. Do NOT add a local template check ahead of host dispatch: `--host` hands every verb's pre-flight to the remote -->
 
 ### Phase 4: Polish
 
@@ -182,43 +186,43 @@ Spec lines that the change would make false MUST be updated and nothing else: `d
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `operatorTemplates` has a `conductor-plan` entry declared `serverScoped`, `acceptsText`, `acceptsMode`; `OperatorTemplateInfo` exports `AcceptsMode` as `acceptsMode`
-- [ ] A-002 R2: `mode` is accepted only by an `acceptsMode` template and validated with `operator.ValidMergeMode`; both refusals are 400 and the invalid-value message lists the valid set
-- [ ] A-003 R3: the plan-path check is declared on the registry entry and enforces one line, absolute, existing regular file with the stated status codes
-- [ ] A-004 R4: `renderConductorPlan` output matches the intake text for both variants, with the path rendered by `%q`
-- [ ] A-005 R5: the template is not `chatDelivery`, delivers through `deliverOperatorPrompt`, and no code path checks for a Conductor
-- [ ] A-006 R6: the queue entry and key carry `mode`, and `operatorQueueDeliver` re-validates mode and path before rendering
-- [ ] A-007 R7: `rk operator request` has `--mode` with both pre-flight errors, sends `mode` only when set, and `--list` / `--list --json` show `acceptsMode`
-- [ ] A-008 R8: the MCP enum has ten ids including `conductor-plan`, the row has a `mode` enum arg, and the description names the template and its inputs
-- [ ] A-009 R9: the operator skill carries the "A plan from the Conductor" paragraph and the two pointer edits; the core bundle and messaging page are updated; embedded copies are byte-identical
-- [ ] A-010 R10: the four spec files show `--mode` / `acceptsMode` / `conductor-plan` where they enumerate the verb, and no unrelated spec text changed
-- [ ] A-011 R11: `app/backend/tests/demo/conductor-plan.demo` exists and `just demo conductor-plan` produces a transcript
+- [x] A-001 R1: `operatorTemplates` has a `conductor-plan` entry declared `serverScoped`, `acceptsText`, `acceptsMode`; `OperatorTemplateInfo` exports `AcceptsMode` as `acceptsMode`
+- [x] A-002 R2: `mode` is accepted only by an `acceptsMode` template and validated with `operator.ValidMergeMode`; both refusals are 400 and the invalid-value message lists the valid set
+- [x] A-003 R3: the plan-path check is declared on the registry entry and enforces one line, absolute, existing regular file with the stated status codes
+- [x] A-004 R4: `renderConductorPlan` output matches the intake text for both variants, with the path rendered by `%q` — Both complete outputs match the revised intake word for word, including the three default-mode substitutions and the duplicate-plan check with `status --json`.
+- [x] A-005 R5: the template is not `chatDelivery`, delivers through `deliverOperatorPrompt`, and no code path checks for a Conductor
+- [x] A-006 R6: the queue entry and key carry `mode`, and `operatorQueueDeliver` re-validates mode and path before rendering
+- [x] A-007 R7: `rk operator request` has `--mode` with both pre-flight errors in its handler, sends `mode` only when set, forwards `--mode` to the remote tool under `--host`, and `--list` / `--list --json` show `acceptsMode` — The isolated receiving handler rejected `brief-me --mode merge-auto` with exit 2. The remote `conductor-plan` call delivered `merge-auto` to the fixture pane and exited 0.
+- [x] A-008 R8: the MCP enum has ten ids including `conductor-plan`, the row has a `mode` enum arg, and the description names the template and its inputs
+- [x] A-009 R9: the operator skill carries the "A plan from the Conductor" paragraph and the two pointer edits; the core bundle and messaging page are updated; embedded copies are byte-identical — Verified the paragraph and its position against the intake, and compared all three canonical pages with their embedded copies byte for byte.
+- [x] A-010 R10: the four spec files show `--mode` / `acceptsMode` / `conductor-plan` where they enumerate the verb, and no unrelated spec text changed — The four spec diffs describe the new input. The affected memory still describes the previous registry and flags, as anticipated by the intake for hydration.
+- [x] A-011 R11: `app/backend/tests/demo/conductor-plan.demo` exists and `just demo conductor-plan` produces a transcript — Ran `just demo conductor-plan` on the isolated rig and inspected the existing Before/After transcripts. The fixture pane received the prompt with the stated mode.
 
 ### Scenario Coverage
 
-- [ ] A-012 R4: a Go test asserts both prompt variants, including that the not-stated variant names no specific mode in a `--mode` command
-- [ ] A-013 R5: Go tests cover idle ⇒ 200 with the prompt in the operator pane, and busy ⇒ 202 with the mode on the queued entry
-- [ ] A-014 R7: a CLI test asserts the exact POST body and the unchanged receipt for the happy path
+- [x] A-012 R4: a Go test asserts both prompt variants, including that the not-stated variant names no specific mode in a `--mode` command
+- [x] A-013 R5: Go tests cover idle ⇒ 200 with the prompt in the operator pane, and busy ⇒ 202 with the mode on the queued entry
+- [x] A-014 R7: a CLI test asserts the exact POST body and the unchanged receipt for the happy path
 
 ### Edge Cases & Error Handling
 
-- [ ] A-015 R3: tests cover relative path, multi-line text, missing file (404) and directory (400), and that none of them queue
-- [ ] A-016 R2: tests cover an invalid mode and `mode` on a non-acceptor on the server-scoped route, and a non-empty `mode` on the window-scoped route
-- [ ] A-017 R6: a test covers a queued entry whose file vanished being dropped, and two modes for one plan producing two entries
+- [x] A-015 R3: tests cover relative path, multi-line text, missing file (404) and directory (400), and that none of them queue
+- [x] A-016 R2: tests cover an invalid mode and `mode` on a non-acceptor on the server-scoped route, and a non-empty `mode` on the window-scoped route
+- [x] A-017 R6: a test covers a queued entry whose file vanished being dropped, and two modes for one plan producing two entries
 
 ### Code Quality
 
-- [ ] A-018 Pattern consistency: the new flag, validator, render func and tests follow the shape of `acceptsSession`, `validateOperatorText` and the existing render funcs
-- [ ] A-019 No unnecessary duplication: the merge-mode set comes from `operator.MergeModes` / `operator.ValidMergeMode` (or a mirror pinned by a drift test), never a new literal list in `api` or `cmd/rk`
-- [ ] A-020 No magic strings: the template id and new messages are not repeated as unexplained literals across handler branches
-- [ ] A-021 Focused functions: the handler does not grow an id-specific branch; template-specific behaviour hangs off the registry entry
-- [ ] A-022 Comments state constraints, not narration, and cite no change ids or PR numbers
-- [ ] A-023 Tests accompany every added behaviour, and `just lint` passes
+- [x] A-018 Pattern consistency: the new flag, validator, render func and tests follow the shape of `acceptsSession`, `validateOperatorText` and the existing render funcs
+- [x] A-019 No unnecessary duplication: the merge-mode set comes from `operator.MergeModes` / `operator.ValidMergeMode` (or a mirror pinned by a drift test), never a new literal list in `api` or `cmd/rk`
+- [x] A-020 No magic strings: the template id and new messages are not repeated as unexplained literals across handler branches
+- [x] A-021 Focused functions: the handler does not grow an id-specific branch; template-specific behaviour hangs off the registry entry
+- [x] A-022 Comments state constraints, not narration, and cite no change ids or PR numbers
+- [x] A-023 Tests accompany every added behaviour, and `just lint` passes — `TestOperatorQueueDeliversConductorPlanWithMode` drained a valid plan to pane `%9` and checked the quoted path and original `stacked-prs` mode. The scoped API and CLI tests passed, and `just lint` reported zero issues.
 
 ### Security
 
-- [ ] A-024 R3: client text reaches the prompt only as a validated single-line path rendered with `%q`; the stat uses no subprocess
-- [ ] A-025 R2: every new input is validated before any session fetch or tmux call (Constitution I)
+- [x] A-024 R3: client text reaches the prompt only as a validated single-line path rendered with `%q`; the stat uses no subprocess
+- [x] A-025 R2: every new input is validated before any session fetch or tmux call (Constitution I)
 
 ## Notes
 
@@ -228,6 +232,10 @@ Spec lines that the change would make false MUST be updated and nothing else: `d
 - Tests run only through `just` recipes (Constitution, `fab/project/context.md` § Testing). `just test-backend` takes 8–10 minutes on this machine and timing tests in `rk/api` (websocket relay) and `TestMCPEndToEnd` fail under load in code this change does not touch; `GOFLAGS=-p=2 just test-backend` has given green runs. Do not edit Go source while the suite runs: one test rebuilds the `rk` binary mid-run. Report a failure as it is; for a failing test outside the touched code, rerun that package alone before deciding.
 - Run `just setup` once in this worktree before any test or demo if it has not been run.
 - Never touch the live daemon or the user's tmux server: no `rk serve`, no `rk daemon` outside the `just demo` rig.
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
 
 ## Assumptions
 

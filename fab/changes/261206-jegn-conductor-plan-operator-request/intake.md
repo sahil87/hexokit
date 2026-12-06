@@ -104,7 +104,7 @@ Queue the plan now, following `rk skill operator` § Plans: read the plan file, 
 Bounds:
 - Merge authority is unchanged. cherry-pick-ladder and stacked-prs merge only on the user's word; merge-auto merges green PRs as that mode always does. Nothing in this request is the user's word to merge.
 - Any other question § Plans would have you ask (which repo a step belongs in, which steps of a partly executed plan are done) is still the user's to answer. Do not guess and do not ask the Conductor: queue nothing, say what you need in this pane, and send one `rk notify` naming it.
-- If this plan's group already has a queue on this server (`rk operator autopilot status`), the plan was already handed over: do nothing.
+- If this plan's group already has a queue on this server (`rk operator autopilot status --json`), the plan was already handed over: do nothing.
 - Do not reply to the Conductor. There is no reply channel; it learns the outcome from the group's plan-done event.
 ````
 
@@ -143,7 +143,7 @@ Why each part is there:
 rk operator request conductor-plan --text <absolute plan path> [--mode <mode>] [-L <server>] [--json]
 ```
 
-- New flag `--mode` (string). Pre-flight, before any HTTP call: a non-empty `--mode` on a template without `AcceptsMode` is a usage error (`operator template %q does not accept --mode`), and an invalid value is a usage error naming the valid set. The body carries `mode` only when non-empty.
+- New flag `--mode` (string). Pre-flight in the verb's handler, before the daemon request (under the root `--host` flag the whole verb runs on the other machine, which applies the same pre-flight): a non-empty `--mode` on a template without `AcceptsMode` is a usage error (`operator template %q does not accept --mode`), and an invalid value is a usage error naming the valid set. The body carries `mode` only when non-empty.
 - The CLI does not resolve a relative `--text` against its own cwd. The same verb runs over MCP, where the process cwd means nothing, so the daemon's 400 is the one rule.
 - Help: `Use`, the `Long` text (which templates take which flag, a `--mode` line under Flags, one example) and the flag help gain the new input. Example line: `rk operator request conductor-plan -L payments --text /src/app/fab/plans/26-12-06-retry-poll.md --mode merge-auto`.
 - `--list` prints `acceptsMode` as a flag word after `acceptsSession`, so the new row reads `conductor-plan       server  acceptsText acceptsMode`. `--list --json` rows gain `"acceptsMode"` (additive).

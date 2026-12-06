@@ -266,12 +266,14 @@ func OperatorTemplateList() []OperatorTemplateInfo {
 
 func renderConductorPlan(f serverOperatorFacts) string {
 	mode := f.Mode
-	authority := `this request stands in for the user's go-ahead to queue the plan in that merge mode, and for nothing else.`
-	queue := fmt.Sprintf(`run `+"`"+`rk operator autopilot queue --dry-run --mode %[1]s`+"`"+` with the plan's group (the file name without its date prefix and extension), then make the one live `+"`"+`queue --mode %[1]s`+"`"+` call with the same entries.`, mode)
+	var authority, queue string
 	if mode == "" {
 		mode = "not stated — your own default applies"
 		authority = `this request stands in for the user's go-ahead to queue the plan in your default merge mode, and for nothing else.`
 		queue = `run ` + "`" + `rk operator autopilot queue --dry-run` + "`" + ` with the plan's group (the file name without its date prefix and extension), then make the one live ` + "`" + `queue --mode <mode>` + "`" + ` call with the same entries, where <mode> is the mode the dry-run resolved (the operator.merge_mode setting, else cherry-pick-ladder).`
+	} else {
+		authority = `this request stands in for the user's go-ahead to queue the plan in that merge mode, and for nothing else.`
+		queue = fmt.Sprintf(`run `+"`"+`rk operator autopilot queue --dry-run --mode %[1]s`+"`"+` with the plan's group (the file name without its date prefix and extension), then make the one live `+"`"+`queue --mode %[1]s`+"`"+` call with the same entries.`, mode)
 	}
 	return fmt.Sprintf(`[hexokit request] The Conductor on this machine is handing you a plan to execute on this server.
 
@@ -285,7 +287,7 @@ Queue the plan now, following `+"`"+`rk skill operator`+"`"+` § Plans: read the
 Bounds:
 - Merge authority is unchanged. cherry-pick-ladder and stacked-prs merge only on the user's word; merge-auto merges green PRs as that mode always does. Nothing in this request is the user's word to merge.
 - Any other question § Plans would have you ask (which repo a step belongs in, which steps of a partly executed plan are done) is still the user's to answer. Do not guess and do not ask the Conductor: queue nothing, say what you need in this pane, and send one `+"`"+`rk notify`+"`"+` naming it.
-- If this plan's group already has a queue on this server (`+"`"+`rk operator autopilot status`+"`"+`), the plan was already handed over: do nothing.
+- If this plan's group already has a queue on this server (`+"`"+`rk operator autopilot status --json`+"`"+`), the plan was already handed over: do nothing.
 - Do not reply to the Conductor. There is no reply channel; it learns the outcome from the group's plan-done event.`, f.Text, mode, authority, queue)
 }
 

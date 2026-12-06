@@ -124,6 +124,33 @@ func TestOperatorQueueSeparatesPlanModes(t *testing.T) {
 	}
 }
 
+func TestOperatorQueueDeliversConductorPlanWithMode(t *testing.T) {
+	fastAgentSendProbe(t)
+	plan := writeConductorPlan(t)
+	snapshot := operatorQueueSnapshot(tmux.AgentStateIdle)
+	fetcher := &operatorQueueSessionFetcher{result: snapshot}
+	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "working\n❯ "}}
+	server := &Server{logger: slog.Default(), sessions: fetcher, tmux: ops, hostname: "host"}
+	tracker, _ := newTestOperatorQueueTracker()
+	tracker.deliver = server.operatorQueueDeliver()
+	if err := tracker.enqueue("srv", queuedOperatorRequest{template: "conductor-plan", text: plan, mode: "stacked-prs"}); err != nil {
+		t.Fatal(err)
+	}
+
+	tracker.advance("srv", snapshot)
+	waitForOperatorQueueSettled(t, tracker, "srv")
+	if queue, _ := operatorQueueState(tracker, "srv"); len(queue) != 0 {
+		t.Errorf("queue after delivery = %+v, want empty", queue)
+	}
+	if ops.pasteAgentPaneID != "%9" || ops.sendEnterPaneID != "%9" {
+		t.Errorf("paste targeted %q and Enter targeted %q, want operator pane %%9", ops.pasteAgentPaneID, ops.sendEnterPaneID)
+	}
+	if prompt := ops.setAgentBufferText; !strings.Contains(prompt, fmt.Sprintf("Plan: %q\n", plan)) ||
+		!strings.Contains(prompt, "Merge mode: stacked-prs\n") {
+		t.Errorf("delivered prompt missing the quoted path or original mode:\n%s", prompt)
+	}
+}
+
 func TestOperatorQueueDropsInvalidatedPlans(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
