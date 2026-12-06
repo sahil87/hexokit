@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"rk/internal/apphome"
+	"rk/internal/daemon"
 	"rk/internal/filelock"
 	"rk/internal/inject"
 	"rk/internal/riff"
@@ -28,26 +30,30 @@ func stubConductor(t *testing.T) (dir string, exit *int) {
 	t.Helper()
 	stateHome := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", stateHome)
+	t.Setenv("TMUX_TMPDIR", t.TempDir())
+	if err := os.Mkdir(tmux.SocketDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("RK_HOST", "127.0.0.1")
 	t.Setenv("RK_PORT", "6123")
-	oldServer, oldDaemon := conductorHomeServer, conductorDaemonRunningFn
+	oldServer, oldDaemon := conductorHomeServer, conductorDaemonSessionFn
 	oldFind, oldLaunch := conductorFindFn, conductorLaunchFn
 	oldPreset, oldAgent := conductorResolvePresetFn, operatorResolveAgentFn
 	oldDeliver, oldExit := conductorDeliverFn, exitFn
 	t.Cleanup(func() {
-		conductorHomeServer, conductorDaemonRunningFn = oldServer, oldDaemon
+		conductorHomeServer, conductorDaemonSessionFn = oldServer, oldDaemon
 		conductorFindFn, conductorLaunchFn = oldFind, oldLaunch
 		conductorResolvePresetFn, operatorResolveAgentFn = oldPreset, oldAgent
 		conductorDeliverFn, exitFn = oldDeliver, oldExit
 	})
 
 	conductorHomeServer = conductorTestServer
-	conductorDaemonRunningFn = func() bool { return true }
+	conductorDaemonSessionFn = func(context.Context, string) (string, error) { return daemon.SessionName, nil }
 	conductorFindFn = func(context.Context, string) (string, string, error) {
 		t.Error("unexpected window lookup")
 		return "", "", errors.New("unexpected find")
 	}
-	conductorLaunchFn = func(context.Context, string, string, string) (tmux.WindowBirth, error) {
+	conductorLaunchFn = func(context.Context, string, string, string, string) (tmux.WindowBirth, error) {
 		t.Error("unexpected window launch")
 		return tmux.WindowBirth{}, errors.New("unexpected launch")
 	}
@@ -92,7 +98,7 @@ func readConductorReceipt(t *testing.T, stdout []byte, created bool) {
 
 func TestConductorDaemonDown(t *testing.T) {
 	dir, exit := stubConductor(t)
-	conductorDaemonRunningFn = func() bool { return false }
+	conductorDaemonSessionFn = func(context.Context, string) (string, error) { return "", nil }
 	cmd, stdout, stderr := conductorTestCommand(t.Context(), true)
 	if err := runConductorWithExitCode(cmd, nil); err == nil || *exit != 1 {
 		t.Fatalf("error = %v, exit = %d, want exit 1", err, *exit)
@@ -177,9 +183,9 @@ func stubConductorCreate(t *testing.T, dir string, stdout *bytes.Buffer, deliver
 		}
 		return riff.ResolvedAgent{Launcher: "test-agent"}
 	}
-	conductorLaunchFn = func(_ context.Context, server, cwd, shell string) (tmux.WindowBirth, error) {
-		if server != conductorTestServer || cwd != dir || shell != riff.SkillPaneCommand("test-agent", "") {
-			t.Errorf("launch got (%q, %q, %q)", server, cwd, shell)
+	conductorLaunchFn = func(_ context.Context, server, cwd, shell, daemonSession string) (tmux.WindowBirth, error) {
+		if server != conductorTestServer || cwd != dir || shell != riff.SkillPaneCommand("test-agent", "") || daemonSession != daemon.SessionName {
+			t.Errorf("launch got (%q, %q, %q, %q)", server, cwd, shell, daemonSession)
 		}
 		if info, err := os.Stat(cwd); err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
 			t.Errorf("working directory stat = %v, err = %v, want a 0700 directory", info, err)
@@ -197,7 +203,7 @@ func stubConductorCreate(t *testing.T, dir string, stdout *bytes.Buffer, deliver
 			t.Errorf("unexpected readiness options: %+v", opts)
 		}
 		readConductorReceipt(t, stdout.Bytes(), true)
-		lock, err := os.Open(dir)
+		lock, err := os.Open(tmux.SocketDir())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -205,7 +211,7 @@ func stubConductorCreate(t *testing.T, dir string, stdout *bytes.Buffer, deliver
 		lockCtx, cancel := context.WithTimeout(ctx, time.Second)
 		defer cancel()
 		if err := filelock.Exclusive(lockCtx, lock); err != nil {
-			t.Errorf("working directory is still locked during kickoff: %v", err)
+			t.Errorf("tmux socket directory is still locked during kickoff: %v", err)
 		}
 		return inject.Readiness(0), deliveryErr
 	}
@@ -217,6 +223,11 @@ func TestConductorTmuxFailure(t *testing.T) {
 	conductorFindFn = func(context.Context, string) (string, string, error) {
 		return "", "", errors.New("tmux failed")
 	}
+	requireConductorTmuxError(t, exit, "tmux failed")
+}
+
+func requireConductorTmuxError(t *testing.T, exit *int, diagnostic string) {
+	t.Helper()
 	cmd, stdout, stderr := conductorTestCommand(t.Context(), true)
 	if err := runConductorWithExitCode(cmd, nil); err == nil || *exit != 3 {
 		t.Fatalf("error = %v, exit = %d, want exit 3", err, *exit)
@@ -225,7 +236,7 @@ func TestConductorTmuxFailure(t *testing.T) {
 	if err := json.Unmarshal(stdout.Bytes(), &reply); err != nil || reply.OK || reply.Error == nil || reply.Error.Code != envelopeCodeOperational {
 		t.Fatalf("stdout = %q, err = %v, want an operational error envelope", stdout, err)
 	}
-	if !strings.Contains(reply.Error.Message, "tmux failed") || !strings.Contains(stderr.String(), "tmux failed") {
+	if !strings.Contains(reply.Error.Message, diagnostic) || !strings.Contains(stderr.String(), diagnostic) {
 		t.Errorf("expected the tmux diagnostic in the envelope and stderr, got %q and %q", stdout, stderr)
 	}
 }
@@ -237,9 +248,9 @@ func TestConductorConcurrent(t *testing.T) {
 	started := make(chan struct{}, 2)
 	crossedGate := make(chan struct{}, 2)
 	release := make(chan struct{})
-	conductorDaemonRunningFn = func() bool {
+	conductorDaemonSessionFn = func(context.Context, string) (string, error) {
 		crossedGate <- struct{}{}
-		return true
+		return daemon.SessionName, nil
 	}
 	conductorFindFn = func(context.Context, string) (string, string, error) {
 		if exists.Load() {
@@ -247,7 +258,7 @@ func TestConductorConcurrent(t *testing.T) {
 		}
 		return "", "", nil
 	}
-	conductorLaunchFn = func(context.Context, string, string, string) (tmux.WindowBirth, error) {
+	conductorLaunchFn = func(context.Context, string, string, string, string) (tmux.WindowBirth, error) {
 		launches.Add(1)
 		started <- struct{}{}
 		<-release
@@ -296,4 +307,173 @@ func TestConductorConcurrent(t *testing.T) {
 	if got := launches.Load(); got != 1 || created != 1 {
 		t.Errorf("launches = %d, created receipts = %d, want one of each", got, created)
 	}
+}
+
+func TestConductorDaemonProbeFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name, diagnostic string
+	}{
+		{"protocol mismatch", "tmux client: protocol version mismatch"},
+		{"missing delegate", "tmux: line 2: /missing/bin/tmux: No such file or directory"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, exit := stubConductor(t)
+			bin := t.TempDir()
+			script := "#!/bin/sh\nprintf '%s\\n' \"$RK_TEST_TMUX_DIAGNOSTIC\" >&2\nexit 1\n"
+			if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte(script), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("RK_TEST_TMUX_DIAGNOSTIC", tc.diagnostic)
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			conductorDaemonSessionFn = daemon.ProbeRunningSession
+			requireConductorTmuxError(t, exit, tc.diagnostic)
+		})
+	}
+}
+
+func TestConductorRejectsLaunchWhenRoleLandsOnAnotherWindow(t *testing.T) {
+	_, exit := stubConductor(t)
+	server := startConductorTestDaemon(t)
+	conductorHomeServer, conductorDaemonSessionFn = server, daemon.ProbeRunningSession
+	conductorFindFn, conductorLaunchFn = tmux.FindConductorWindow, tmux.LaunchConductorWindow
+	operatorResolveAgentFn = func(context.Context, string, string, string, string) riff.ResolvedAgent {
+		return riff.ResolvedAgent{Launcher: "sleep 30"}
+	}
+	hook := "new-window -t =_rk-conductor: -n notes 'sleep 30'"
+	if err := conductorTestTmux(t.Context(), server, "set-hook", "-g", "after-new-session", hook); err != nil {
+		t.Fatal(err)
+	}
+	requireConductorTmuxError(t, exit, "conductor role missing from window")
+	if window, _, err := tmux.FindConductorWindow(t.Context(), server); err != nil || window != "" {
+		t.Fatalf("failed launch left a Conductor window %q: %v", window, err)
+	}
+}
+
+func TestConductorDaemonStopsDuringLaunch(t *testing.T) {
+	for _, target := range []string{"kill-server", "kill-session"} {
+		t.Run(target, func(t *testing.T) {
+			_, exit := stubConductor(t)
+			server := startConductorTestDaemon(t)
+			conductorHomeServer, conductorDaemonSessionFn = server, daemon.ProbeRunningSession
+			conductorFindFn, conductorLaunchFn = tmux.FindConductorWindow, tmux.LaunchConductorWindow
+			if err := conductorTestTmux(t.Context(), server, "new-session", "-d", "-s", "work"); err != nil {
+				t.Fatal(err)
+			}
+			conductorResolvePresetFn = func(ctx context.Context, _, server, _, _ string) string {
+				args := []string{target}
+				if target == "kill-session" {
+					args = append(args, "-t", "="+daemon.SessionName)
+				}
+				if err := conductorTestTmux(ctx, server, args...); err != nil {
+					t.Fatal(err)
+				}
+				return ""
+			}
+			if target == "kill-server" {
+				requireConductorTmuxError(t, exit, tmux.SocketDir())
+				if err := tmux.ServerAlive(t.Context(), server); !tmux.IsServerGone(err) {
+					t.Fatalf("tmux server unexpectedly present: %v", err)
+				}
+			} else {
+				requireConductorTmuxError(t, exit, "can't find session")
+				if window, _, err := tmux.FindConductorWindow(t.Context(), server); err != nil || window != "" {
+					t.Fatalf("conductor unexpectedly present: window %q, error %v", window, err)
+				}
+			}
+		})
+	}
+}
+
+func startConductorTestDaemon(t *testing.T) string {
+	t.Helper()
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux unavailable")
+	}
+	root, err := os.MkdirTemp("", "rk-conductor-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(root) })
+	t.Setenv("TMUX_TMPDIR", root)
+	server := fmt.Sprintf("rk-test-conductor-%d-%d", os.Getpid(), time.Now().UnixNano())
+	if err := conductorTestTmux(t.Context(), server, "new-session", "-d", "-s", daemon.SessionName); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conductorTestTmux(context.Background(), server, "kill-server") })
+	return server
+}
+
+func conductorTestTmux(ctx context.Context, server string, args ...string) error {
+	ctx, cancel := context.WithTimeout(ctx, tmux.TmuxTimeout)
+	defer cancel()
+	return tmux.Run(ctx, append([]string{"-L", server, "-f", "/dev/null"}, args...), tmux.RunOpts{})
+}
+
+const conductorProcessTestServer = "RK_CONDUCTOR_PROCESS_TEST_SERVER"
+
+func TestConductorDistinctStateHomes(t *testing.T) {
+	if server := os.Getenv(conductorProcessTestServer); tmux.IsTestServerName(server) && os.Getenv("TMUX_TMPDIR") != "" {
+		runConductorProcessTest(server)
+		return
+	}
+	server := startConductorTestDaemon(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	var receipts [2]conductorReceipt
+	var outputs [2]bytes.Buffer
+	var commands [2]*exec.Cmd
+	for i := range commands {
+		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestConductorDistinctStateHomes$")
+		cmd.Env = append(os.Environ(), "XDG_STATE_HOME="+t.TempDir(), conductorProcessTestServer+"="+server)
+		cmd.Stdout, cmd.Stderr = &outputs[i], &outputs[i]
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		commands[i] = cmd
+	}
+	for i, cmd := range commands {
+		if err := cmd.Wait(); err != nil {
+			t.Fatalf("launcher %d: %v\n%s", i, err, &outputs[i])
+		}
+		var envelope struct {
+			OK     bool             `json:"ok"`
+			Result conductorReceipt `json:"result"`
+		}
+		if err := json.Unmarshal(outputs[i].Bytes(), &envelope); err != nil || !envelope.OK {
+			t.Fatalf("launcher %d: %q, error %v", i, &outputs[i], err)
+		}
+		receipts[i] = envelope.Result
+	}
+	first, second := receipts[0], receipts[1]
+	if first.Server != server || second.Server != server || first.Window == "" || first.Pane == "" ||
+		first.Window != second.Window || first.Pane != second.Pane || first.Created == second.Created {
+		t.Fatalf("receipts = %+v, want matching identities and exactly one creation", receipts)
+	}
+	windows, err := tmux.ListWindows(t.Context(), tmux.ConductorSessionName, server)
+	if err != nil || len(windows) != 1 || windows[0].WindowID != first.Window {
+		t.Fatalf("conductor windows = %+v, error %v", windows, err)
+	}
+}
+
+func runConductorProcessTest(server string) {
+	conductorHomeServer = server
+	conductorResolvePresetFn = func(context.Context, string, string, string, string) string {
+		// Hold the find-to-launch interval open for the other process.
+		time.Sleep(300 * time.Millisecond)
+		return ""
+	}
+	conductorResolveAgentFn = func(context.Context, string, string) riff.ResolvedAgent {
+		return riff.ResolvedAgent{Launcher: "sleep 30"}
+	}
+	conductorDeliverFn = func(context.Context, *inject.Engine, inject.Tmux, string, string, string, inject.ReadyOpts) (inject.Readiness, error) {
+		return inject.Readiness(0), nil
+	}
+	cmd, _, _ := conductorTestCommand(context.Background(), true)
+	cmd.SetOut(os.Stdout)
+	cmd.SetErr(os.Stderr)
+	if err := runConductorWithExitCode(cmd, nil); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	os.Exit(0)
 }

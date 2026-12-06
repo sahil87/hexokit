@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -165,6 +166,46 @@ func IsRunning() bool {
 	defer cancel()
 
 	return isRunningCtx(ctx)
+}
+
+// ProbeRunningSession returns the current or legacy daemon session on server.
+// An absent socket or session is a miss. Other tmux errors reach the caller.
+func ProbeRunningSession(ctx context.Context, server string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, cmdTimeout)
+	defer cancel()
+	out, err := tmux.RunOutput(ctx, []string{"-N", "-L", server, "list-sessions", "-F", "#{session_name}"}, tmux.RunOpts{})
+	if err != nil {
+		var exitErr *exec.ExitError
+		if ctx.Err() == nil && errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+			diagnostic, _ := strings.CutPrefix(err.Error(), exitErr.Error()+": ")
+			if isTmuxDaemonAbsent(diagnostic) {
+				return "", nil
+			}
+		}
+		return "", err
+	}
+	legacy := ""
+	for _, name := range strings.Split(string(out), "\n") {
+		switch name {
+		case SessionName:
+			return name, nil
+		case LegacySessionName:
+			legacy = name
+		}
+	}
+	return legacy, nil
+}
+
+// A loader or shim can also report ENOENT. Match tmux's diagnostic, including
+// its context, rather than the trailing OS error alone.
+func isTmuxDaemonAbsent(diagnostic string) bool {
+	if strings.Contains(diagnostic, "\n") {
+		return false
+	}
+	return diagnostic == "no server running" || strings.HasPrefix(diagnostic, "no server running on ") ||
+		diagnostic == "can't find session" || strings.HasPrefix(diagnostic, "can't find session: ") ||
+		strings.HasPrefix(diagnostic, "error connecting to ") &&
+			(strings.HasSuffix(diagnostic, " (No such file or directory)") || strings.HasSuffix(diagnostic, " (Connection refused)"))
 }
 
 // probeHost applies loopback substitution to a configured bind host. A serve

@@ -44,28 +44,32 @@ A helper in `internal/tmux/conductor.go` MUST take a server name and return the 
 - **THEN** it returns the role-carrying window and its index-0 pane
 
 #### R5: Launch a window that is born role-stamped
-A helper in `internal/tmux/conductor.go` MUST take a server name, a working directory and a shell string, ensure the `_rk-conductor` session exists, and create a detached window named `conductor` in it whose `@rk_win_role` is set to `conductor` in the **same tmux invocation** as the creation (the `LaunchOperatorRunWindow` / `buildRunWindowArgs` pattern). It MUST remove the placeholder window tmux created with a new session, MUST kill a half-created window on failure under a fresh bounded context, and MUST return the window id, pane id and session (`WindowBirth`). It MUST NOT set `remain-on-exit`. Every tmux call is an argv-slice exec with a bounded context. The argv builder MUST be a pure function.
+A helper in `internal/tmux/conductor.go` MUST take a server name, a working directory and a shell string and create a detached window named `conductor` in the `_rk-conductor` session whose `@rk_win_role` is set to `conductor` in the **same tmux invocation** as the creation (the `buildRunWindowArgs` pattern). It MUST NOT leave a placeholder window, on success, failure or retry: when the session does not exist, the session is created with the Conductor window as its first window (one `new-session` invocation carrying the command and the role stamp), so no placeholder ever exists; when the session exists, the window is added to it. It MUST NOT be able to start a tmux server: every tmux call it makes runs with tmux's `-N` flag (never start the server), so a missing server is an error. After the creation invocation it MUST verify with one read, by the window id in the birth receipt and on the same tmux server instance that issued the receipt (the server's pid, captured with the receipt), that the receipt's window is still a member of `_rk-conductor` and carries the role. Membership is checked against `_rk-conductor` itself (a session-qualified read), so a window that tmux also shows in another session, as in a session group or a linked window, still verifies; a launch that fails this check (for example because a user's tmux hook moved or re-stamped windows mid-creation, or the server was replaced) is a failed launch. Every destructive cleanup command MUST be bound to that same server instance in the invocation that executes it (for example `if-shell -F` on the server pid), so a replacement server that reuses a window id is never touched. The helper's guarantees are evaluated at this verification read: what hooks or other clients do to the window after it is outside the helper's contract. One case is deferred and not required by this change: when the tmux server on the socket is replaced between the pre-launch listing and the creation and the client also times out before receiving a receipt, a role-carrying window can remain on the replacement server (see `## Deferred Findings`). On any failure it MUST leave no window carrying the `conductor` role, under a fresh bounded context, and it MUST destroy only a window whose ownership this invocation can establish: the receipt's window id, or a role-carrying window that was absent from its own pre-launch listing. A window that existed before the launch is never killed; if such a window ended up carrying the role, the role is unset. When the session exists, the new window takes any free index (the lowest unused one), so an occupied maximum index is not an error. It MUST return the window id, pane id and session (`WindowBirth`). It MUST NOT set `remain-on-exit`. Every tmux call is an argv-slice exec with a bounded context. The argv builders MUST be pure functions.
 
 - **GIVEN** a tmux server with no `_rk-conductor` session
 - **WHEN** the launch helper runs
 - **THEN** `_rk-conductor` holds exactly one window, named `conductor`, carrying role `conductor`
-- **AND** the placeholder window is gone
+- **AND** no placeholder window exists at any point
+- **AND** with no tmux server on that socket, the helper returns an error and no server is started
+- **AND** when the creation times out before printing a receipt in a session that already held an unrelated window, that window survives
 
 ### Command: `rk conductor`
 
 #### R6: Daemon gate
-`rk conductor` MUST check that the rk daemon is running before any tmux call. If it is not, it MUST exit 1 with a message that names the problem and the start command, and MUST NOT create a tmux server, session or window.
+`rk conductor` MUST check that the rk daemon is running before any other tmux call. If it is not, it MUST exit 1 with a message that names the problem and the start command, and MUST NOT create a tmux server, session or window. This holds for a daemon that stops between the check and the launch: the launch cannot start a server (R5), so the command then fails with exit 3 instead of creating one. The check MUST distinguish "the daemon session is absent" (exit 1) from "the tmux probe itself failed" (exit 3, with the tmux error): an error-preserving probe, not a bare boolean. Only tmux's own missing-server and missing-session diagnostics count as absence; a client that could not start (for example an exec failure whose text also says "No such file or directory") is a probe failure.
 
 - **GIVEN** no daemon is running
 - **WHEN** `rk conductor` runs
-- **THEN** it exits 1 and no tmux command has been executed
+- **THEN** it exits 1 and no tmux command other than the probe has been executed
+- **AND** when the probe's tmux call fails for another reason, the exit code is 3
 
 #### R7: One Conductor per machine, under a lock
-The command MUST create `<state home>/conductor` (mode `0700`) if missing, open it, and hold `filelock.Exclusive` on it from before the find until the launch has returned. If the find reports an existing Conductor, the command MUST report it with `created: false`, type nothing into it, and switch no tmux client. The lock wait is bounded by the setup context.
+The command MUST create `<state home>/conductor` (mode `0700`) if missing as the working directory. It MUST hold `filelock.Exclusive` from before the find until the launch has returned, on a resource shared by every caller of the same home tmux server whatever their environment: the directory that holds that server's socket (not a path under the caller's state home, which differs between callers with different `XDG_STATE_HOME`). If the find reports an existing Conductor, the command MUST report it with `created: false`, type nothing into it, and switch no tmux client. The lock wait is bounded by the setup context.
 
 - **GIVEN** two `rk conductor` processes start at the same time and no Conductor exists
 - **WHEN** both finish
 - **THEN** exactly one launch happened, one receipt says `created: true` and the other `created: false`, and both name the same window
+- **AND** the same holds when the two processes have different `XDG_STATE_HOME` values
 
 #### R8: Agent resolution, launch and kickoff
 On a miss the command MUST resolve the agent as the operator does (`riff.ResolveAgentPreset` aimed at `tmux.ConductorSessionName` on the home server with an empty original `$TMUX`; `riff.ResolveAgentOr` with an empty repo root, `riff.RoleOrchestrator` and fallback `riff.DefaultRole`; the bounded lookup of `resolveOperatorAgent`), launch with `riff.SkillPaneCommand(agent.Launcher, "")` in the Conductor's directory, and then, after releasing the lock and printing the receipt, type the kickoff through `deliverAgentKickoff` with `inject.ReadyOpts{Deadline: operatorServerDeliverDeadline, WaitThroughWalls: true, IsGone: isPaneGoneErr}`. The kickoff text is a named constant:
@@ -114,7 +118,7 @@ One Playwright e2e spec under `app/frontend/tests/e2e/` MUST prove that a `_rk-c
 `app/backend/tests/demo/conductor.demo` MUST exist as a command list for `just demo conductor --before`. No test or demo may address the live `rk-daemon` socket: any real-tmux use of that server name runs under a private `TMUX_TMPDIR`, and unit tests substitute the home-server seam.
 
 - **GIVEN** the demo file
-- **WHEN** `just demo conductor` runs
+- **WHEN** `just demo conductor` runs with the real tmux resolved first on `PATH` (on a machine where rk's tmux guard shim comes first, `scripts/demo.sh` picks the shim and the rig has no real tmux: a known rig limitation outside this change; prefix `PATH` with the real tmux's directory and check the transcript for `tmux guard`)
 - **THEN** a transcript is written to `.demo/conductor-cli.md` showing the daemon-down refusal, a created receipt, an already-running receipt, and the `conductor` session role
 
 ### Non-Goals
@@ -128,15 +132,21 @@ One Playwright e2e spec under `app/frontend/tests/e2e/` MUST prove that a `_rk-c
 ### Design Decisions
 
 #### Conductor working directory in the state home
-**Decision**: The Conductor's working directory is `<state home>/conductor`, which also serves as the lock inode.
+**Decision**: The Conductor's working directory is `<state home>/conductor`.
 **Why**: Claude Code shows a trust dialog on every start in the user's home folder; trust for any other directory persists.
 **Rejected**: The user's home (the plan's first proposal) — every respawn would stop at the dialog.
 *Introduced by*: 261206-vobr-rk-conductor-launcher
 
-#### Window born role-stamped
-**Decision**: The Conductor window is created and given its role in one tmux invocation.
-**Why**: A launcher killed between create and stamp would otherwise leave an agent that no later `rk conductor` can find.
-**Rejected**: The operator's create-then-stamp sequence — it relies on the radio write path, which the Conductor does not use.
+#### Window born role-stamped, session born with it
+**Decision**: The Conductor window is created and given its role in one tmux invocation. A missing `_rk-conductor` session is created with that window as its first window, and every launch call passes tmux `-N`.
+**Why**: A launcher killed between create and stamp would otherwise leave an agent that no later `rk conductor` can find. Creating the session with the window means no placeholder can be stranded by a timeout. `-N` means a daemon that stops mid-launch cannot be replaced by a server holding only the Conductor.
+**Rejected**: The operator's create-then-stamp sequence — it relies on the radio write path, which the Conductor does not use. The run window's ensure-session-then-kill-placeholder pattern — an interrupted launch leaves a stray shell window that makes the session visible.
+*Introduced by*: 261206-vobr-rk-conductor-launcher
+
+#### Singleton lock on the tmux socket directory
+**Decision**: The find-or-create section is serialised by `flock` on the directory holding the home server's socket.
+**Why**: Every caller of one tmux server shares that directory. A lock under the state home is private to callers with the same `XDG_STATE_HOME`, and an autostarted daemon's environment can differ from a user's shell.
+**Rejected**: Locking `<state home>/conductor` (the intake's first design) — two callers with different state homes both launched.
 *Introduced by*: 261206-vobr-rk-conductor-launcher
 
 #### No `/conductor` pointer and no MCP tool
@@ -156,21 +166,21 @@ One Playwright e2e spec under `app/frontend/tests/e2e/` MUST prove that a `_rk-c
 
 - [x] T003 [P] Generalise the hidden rule in `app/backend/internal/sessions/sessions.go` (function and the `Hidden` field comment) to cover `_rk-conductor`; extend the truth-table test in `app/backend/internal/sessions/` <!-- R3 -->
 - [x] T004 [P] Create `app/backend/internal/tmux/conductor.go` with the find helper and its pure parser, plus unit tests in `app/backend/internal/tmux/conductor_test.go` <!-- R4 -->
-- [x] T005 Add the launch helper and its pure argv builder to `app/backend/internal/tmux/conductor.go`; unit-test the builder and add one real-tmux test on a test socket (the repo's `rk-test-…` socket naming) asserting one role-stamped window and no placeholder <!-- R5 -->
-- [x] T006 Create `app/backend/cmd/rk/conductor.go`: seams, daemon gate, directory and lock, find, agent resolution, launch, receipt (JSON and human with dashboard URL), kickoff with the undelivered line, exit-code handling, `Long` help; register `conductorCmd` beside `operatorCmd` in `app/backend/cmd/rk/root.go` <!-- R6 R7 R8 R9 -->
-- [x] T007 Create `app/backend/cmd/rk/conductor_test.go`: daemon down exits 1 with no tmux call; hit prints `created:false` and delivers nothing; create prints the receipt and delivers once with the exact kickoff text and server-mode options; delivery miss exits 0 with the `kickoff: undelivered` line; `--json` result has exactly four keys; tmux failure maps to exit 3; two concurrent runs on a real lock directory launch once <!-- R6 R7 R8 R9 -->
+- [x] T005 Add the launch helper and its pure argv builders to `app/backend/internal/tmux/conductor.go` per R5 (session created with the Conductor window as its first window when absent, else `new-window`; role stamped in the same invocation; tmux `-N` on every call; failure cleanup by an identity that survives rename, leaving no role-stamped window); unit-test the builders and the failure cleanup, and add real-tmux tests on a test socket asserting one role-stamped window, no placeholder, and an error with no server started when the socket has no server <!-- R5 --> <!-- rework: manual: verification must accept a window that is a member of _rk-conductor even when a session group or link also shows it in another session -->
+- [x] T006 Create `app/backend/cmd/rk/conductor.go`: seams, daemon gate, directory and lock, find, agent resolution, launch, receipt (JSON and human with dashboard URL), kickoff with the undelivered line, exit-code handling, `Long` help; register `conductorCmd` beside `operatorCmd` in `app/backend/cmd/rk/root.go` <!-- R6 R7 R8 R9 --> <!-- rework: cycle 2: the daemon probe counts only tmux missing-server/missing-session diagnostics as absence -->
+- [x] T007 Create `app/backend/cmd/rk/conductor_test.go`: daemon down exits 1 with no tmux call; hit prints `created:false` and delivers nothing; create prints the receipt and delivers once with the exact kickoff text and server-mode options; delivery miss exits 0 with the `kickoff: undelivered` line; `--json` result has exactly four keys; tmux failure maps to exit 3; two concurrent runs on a real lock directory launch once <!-- R6 R7 R8 R9 --> <!-- rework: cycle 2: tests for the probe classification and the launch failure paths as seen from the command -->
 
 ### Phase 3: Integration & Edge Cases
 
 - [x] T008 Add a test that the unchanged surfaces still reject the role: `rk role conductor` is an unknown action and `parseClosedSetOp` rejects `conductor` (`app/backend/cmd/rk/role_test.go`, `app/backend/api/windows_test.go` or the nearest existing test files) <!-- R10 -->
 - [x] T009 Update the `rk mux sessions` long help in `app/backend/cmd/rk/mux_sessions.go` and the session-role list in `docs/site/skill/mux.md`; run `scripts/sync-skill.sh` so `app/backend/cmd/rk/skill/mux.md` matches <!-- R11 -->
 - [x] T010 [P] Update `README.md` (command-table row, `orchestrator` note), `docs/specs/ui-state.md` (reserved session names) and `docs/specs/cli-layering.md` (root verbs); check against `shll standards help-dump`, `readme-extraction` and `skill`; fix any command-surface or help-dump test the new verb trips <!-- R11 -->
-- [x] T011 [P] Add `app/frontend/tests/e2e/conductor-session-hidden.spec.ts` (model: `operator-session-promotion.spec.ts` and the `_tmux.ts` helpers) with the required intent comments; run it with `just test-e2e "conductor-session-hidden"` after `just setup` <!-- R12 -->
+- [x] T011 [P] Add `app/frontend/tests/e2e/conductor-session-hidden.spec.ts` (model: `operator-session-promotion.spec.ts` and the `_tmux.ts` helpers) with the required intent comments; run it with `just test-e2e "conductor-session-hidden"` after `just setup` <!-- R12 --> <!-- rework: also assert the sessions payload still contains the seeded window in a session marked hidden; update the hidden/role comments in app/frontend/src/types.ts -->
 - [x] T012 [P] Add `app/backend/tests/demo/conductor.demo` (daemon-down refusal; start a daemon inside the rig; `rk conductor --json` twice; `rk mux sessions --all -L rk-daemon`; `rk tab show` on the window; `rk cron add … --in 1h --role conductor -L rk-daemon` and `rk cron list -L rk-daemon`; stop the daemon) and run `just demo conductor` to confirm it produces a transcript <!-- R13 -->
 
 ### Phase 4: Polish
 
-- [x] T013 Run the verification gates and fix what they find: `just lint`; `GOFLAGS=-p=2 just test-backend` in the background with no source edits while it runs; `just test-demo`; from `app/frontend`, the type check through the repo's `just` recipes <!-- R1 R5 R9 -->
+- [x] T013 Run the verification gates and fix what they find: `just lint`; `GOFLAGS=-p=2 just test-backend` in the background with no source edits while it runs; `just test-demo`; from `app/frontend`, the type check through the repo's `just` recipes <!-- R1 R5 R9 --> <!-- rework: cycle 3: re-run the gates for the touched packages -->
 
 ## Execution Order
 
@@ -184,59 +194,59 @@ One Playwright e2e spec under `app/frontend/tests/e2e/` MUST prove that a `_rk-c
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `validate.RoleConductor` exists; `ParseStoredRole("conductor")` returns it and `ParseRole("conductor")` fails with the unchanged message
-- [ ] A-002 R1: The launcher-owned roles are recognised through one shared rule used by both `ParseStoredRole` and the radio clear
-- [ ] A-003 R2: `tmux.ConductorSessionName` is `_rk-conductor` and `SessionRole` returns `conductor` for it
-- [ ] A-004 R3: The hidden rule returns true for an all-`conductor` `_rk-conductor` session and the `Hidden` field comment describes both sessions
-- [ ] A-005 R4: The find helper exists in `internal/tmux/conductor.go`, takes the server as a parameter, and returns window id and lowest-index pane
-- [ ] A-006 R5: The launch helper creates the window and stamps the role in one tmux invocation and returns a `WindowBirth`
-- [ ] A-007 R6: `rk conductor` checks the daemon before any tmux call
-- [ ] A-008 R7: The command creates `<state home>/conductor` with mode `0700` and holds `filelock.Exclusive` on it from find through launch
-- [ ] A-009 R8: Agent resolution uses the orchestrator role with the session fallback and the preset ladder aimed at `tmux.ConductorSessionName`
-- [ ] A-010 R8: The kickoff text is the named constant given in R8 and is typed after boot, never passed as a positional prompt
-- [ ] A-011 R9: `conductor` is a root command with `--json` as its only own flag and a `Long` help covering the items R9 lists
-- [ ] A-012 R11: `README.md`, the `rk mux sessions` help, `docs/site/skill/mux.md` and its embedded copy, `docs/specs/ui-state.md` and `docs/specs/cli-layering.md` name the new verb or session
-- [ ] A-013 R12: `app/frontend/tests/e2e/conductor-session-hidden.spec.ts` exists with the required file header and `Proves:` / `Steps:` comments
-- [ ] A-014 R13: `app/backend/tests/demo/conductor.demo` exists and `just demo conductor` produces a transcript
+- [x] A-001 R1: `validate.RoleConductor` exists; `ParseStoredRole("conductor")` returns it and `ParseRole("conductor")` fails with the unchanged message — `TestParseStoredRole` checks the exact public error and the stored value.
+- [x] A-002 R1: The launcher-owned roles are recognised through one shared rule used by both `ParseStoredRole` and the radio clear — `ParseStoredRole` and `roleCarriersToClear` both use `IsLauncherOwned`.
+- [x] A-003 R2: `tmux.ConductorSessionName` is `_rk-conductor` and `SessionRole` returns `conductor` for it — `TestSessionRole` covers `_rk-conductor`.
+- [x] A-004 R3: The hidden rule returns true for an all-`conductor` `_rk-conductor` session and the `Hidden` field comment describes both sessions — `TestAgentSessionHidden` covers one and multiple Conductor windows.
+- [x] A-005 R4: The find helper exists in `internal/tmux/conductor.go`, takes the server as a parameter, and returns window id and lowest-index pane — `TestParseConductorPanes` covers window order and numeric pane indices.
+- [ ] A-006 R5: The launch helper creates the window and stamps the role in one tmux invocation, passes tmux `-N` on every call, and returns a `WindowBirth` — The creation batch stamps the role, and verification now rejects a window moved out of `_rk-conductor`. In a tmux session group, the stamped receipt window appeared in both `_rk-conductor` and `00-peer`. Verification selected the peer and rejected a valid launch.
+- [x] A-007 R6: `rk conductor` checks the daemon before any tmux call — `ProbeRunningSession` runs first. `TestConductorDaemonStopsDuringLaunch` covers a subsequent stop of either the daemon session or the whole server.
+- [x] A-008 R7: The command creates `<state home>/conductor` with mode `0700` and holds `filelock.Exclusive` on the home server's socket directory from find through launch — `TestConductorCreate` checks mode `0700` and lock release before kickoff. `TestConductorDistinctStateHomes` confirms that both processes use the same socket-directory lock.
+- [x] A-009 R8: Agent resolution uses the orchestrator role with the session fallback and the preset ladder aimed at `tmux.ConductorSessionName` — `TestConductorCreate` checks the server, session, empty repo root and both gig roles.
+- [x] A-010 R8: The kickoff text is the named constant given in R8 and is typed after boot, never passed as a positional prompt — The create test checks the exact prompt, shell command and delivery order.
+- [x] A-011 R9: `conductor` is a root command with `--json` as its only own flag and a `Long` help covering the items R9 lists — Root registration, `cobra.NoArgs`, the single local flag and the help text match R9.
+- [x] A-012 R11: `README.md`, the `rk mux sessions` help, `docs/site/skill/mux.md` and its embedded copy, `docs/specs/ui-state.md` and `docs/specs/cli-layering.md` name the new verb or session — Checked the command and role lists, `TestSkillTopicsMatchCanonical` and the help-dump test.
+- [x] A-013 R12: `app/frontend/tests/e2e/conductor-session-hidden.spec.ts` exists with the required file header and `Proves:` / `Steps:` comments — The header and intent blocks describe the seeded sessions, both viewports and the desktop payload assertion.
+- [x] A-014 R13: `app/backend/tests/demo/conductor.demo` exists and `just demo conductor` produces a transcript — With the real tmux first on `PATH` as revised R13 specifies, the demo recorded exit 1 with the daemon down, then `created: true` and `created: false` for `@3/%3` and the `conductor` session role.
 
 ### Behavioral Correctness
 
-- [ ] A-015 R1: `roleCarriersToClear` no longer returns a `conductor` carrier, and still returns an `operator` carrier and skips `operator-run`
-- [ ] A-016 R3: The `_rk-operator` hidden truth table is unchanged
+- [x] A-015 R1: `roleCarriersToClear` no longer returns a `conductor` carrier, and still returns an `operator` carrier and skips `operator-run` — `TestRoleCarriersToClear` covers all three roles and an unknown value.
+- [x] A-016 R3: The `_rk-operator` hidden truth table is unchanged — The existing operator cases pass in `TestAgentSessionHidden`.
 
 ### Scenario Coverage
 
-- [ ] A-017 R5: A real-tmux test shows `_rk-conductor` holding exactly one role-stamped window with the placeholder gone
-- [ ] A-018 R7: A test with two concurrent runs shows exactly one launch and matching window ids in both receipts
-- [ ] A-019 R8: A test shows a failed kickoff delivery leaves exit code 0 and prints `kickoff: undelivered reason=`
-- [ ] A-020 R9: A test shows the `--json` result has exactly the keys `server`, `window`, `pane`, `created`
-- [ ] A-021 R12: The e2e spec passes under `just test-e2e`
+- [x] A-017 R5: Real-tmux tests show `_rk-conductor` holding exactly one role-stamped window with no placeholder, and an error with no server started when the socket has no server — `TestLaunchConductorWindow`, `TestLaunchConductorWindowMissingServer` and the interrupted-launch retry test all passed on private sockets. The fresh-session branch creates the final window directly.
+- [x] A-018 R7: Tests with two concurrent runs, with the same and with different `XDG_STATE_HOME`, show exactly one launch and matching window ids in both receipts — `TestConductorConcurrent` and `TestConductorDistinctStateHomes` passed. Two real processes using separate state homes returned the same window and pane with exactly one creation.
+- [x] A-019 R8: A test shows a failed kickoff delivery leaves exit code 0 and prints `kickoff: undelivered reason=` — The timeout case of `TestConductorCreate` checks stderr and success.
+- [x] A-020 R9: A test shows the `--json` result has exactly the keys `server`, `window`, `pane`, `created` — `TestConductorHit` and `TestConductorCreate` decode one document and check all four result keys.
+- [x] A-021 R12: The e2e spec passes under `just test-e2e` — Both desktop and mobile cases passed. The desktop case also found the seeded window ID with role `conductor` in a session marked `hidden: true` in the API response.
 
 ### Edge Cases & Error Handling
 
-- [ ] A-022 R4: A window merely named `conductor` with no role is not matched
-- [ ] A-023 R5: A failed creation kills any half-created window and returns an error
-- [ ] A-024 R6: With the daemon down the command exits 1 and the test's tmux seams record no call
-- [ ] A-025 R7: A hit types nothing into the existing Conductor
-- [ ] A-026 R9: A tmux failure exits 3, and under `--json` writes the error envelope
-- [ ] A-027 R3: An empty or mixed `_rk-conductor` session is not hidden
+- [x] A-022 R4: A window merely named `conductor` with no role is not matched — `TestLaunchConductorWindow` confirms a same-named unmarked tab is a miss.
+- [ ] A-023 R5: A failed creation returns an error, leaves no window carrying the role (except in the deferred server-replaced-before-receipt case R5 names), kills only a window this invocation created, and never kills a window that existed before the launch — A replacement server that reused the ID after the receipt kept both its windows and their roles. When the socket changed before creation and the client timed out before receiving a receipt, cleanup used the pre-launch server PID. The replacement server still held the newly created `@1` with role `conductor`.
+- [x] A-024 R6: With the daemon session absent the command exits 1 and the test's find and launch seams record no call; a daemon that stops before the launch yields exit 3 and no new server — `TestConductorDaemonDown` and both real-tmux cases of `TestConductorDaemonStopsDuringLaunch` passed. Losing either the session or socket during lookup produced exit 3 and no new window.
+- [x] A-025 R7: A hit types nothing into the existing Conductor — `TestConductorHit` rejects unexpected launch and delivery calls.
+- [x] A-026 R9: A tmux failure exits 3, and under `--json` writes the error envelope — `TestConductorDaemonProbeFailure` verified exit 3 and the JSON error envelope for both the protocol mismatch and the missing delegate. The daemon diagnostic tests passed.
+- [x] A-027 R3: An empty or mixed `_rk-conductor` session is not hidden — `TestAgentSessionHidden` covers empty and mixed sessions.
 
 ### Code Quality
 
-- [ ] A-028 Pattern consistency: New code follows the naming, seam and error patterns of `cmd/rk/operator.go` and `internal/tmux/operator_run.go`
-- [ ] A-029 No unnecessary duplication: `resolveOperatorAgent`, `deliverAgentKickoff`, `kickoffReason`, `isPaneGoneErr`, `ensureSessionCapturingPlaceholder`, `buildCreateWindowWithCommandArgs`, `appendOptionOps` and `parseWindowBirth` are reused, not copied
-- [ ] A-030 Subprocess discipline: every tmux call is an argv-slice `exec.CommandContext` with a timeout, through `internal/tmux`; no inline tmux command construction in `cmd/rk`
-- [ ] A-031 Closed sets: the role enters only through the typed constant or `Parse*`; no raw conversion outside `internal/validate`; any new `switch` over a typed enum passes `just lint`
-- [ ] A-032 No magic strings: the session name, window name, kickoff text and directory leaf are named constants
-- [ ] A-033 Functions stay focused: no new function over 50 lines without a clear reason
-- [ ] A-034 Comments state constraints, not narration, and cite no change ids or PR numbers
-- [ ] A-035 Tests cover the added behavior and ride `just` recipes
+- [x] A-028 Pattern consistency: New code follows the naming, seam and error patterns of `cmd/rk/operator.go` and `internal/tmux/operator_run.go` — The operator exit handler, bounded tmux runner, role operation and receipt parser are shared. The new rollback behavior is covered under A-023.
+- [x] A-029 No unnecessary duplication: `resolveOperatorAgent`, `deliverAgentKickoff`, `kickoffReason`, `isPaneGoneErr`, `appendOptionOps` and `parseWindowBirth` are reused, not copied (the launch creates the session or window directly, so the placeholder helper and the shared new-window builder do not apply) — The command uses the four shared agent and kickoff helpers. The launcher calls `appendOptionOps` to stamp or clear the role and `parseWindowBirth` to read the receipt.
+- [x] A-030 Subprocess discipline: every tmux call is an argv-slice `exec.CommandContext` with a timeout, through `internal/tmux`; no inline tmux command construction in `cmd/rk` — The new probe and create batch use bounded contexts and argv slices. Cleanup has its own timeout, and the launch helper passes `-N` to tmux.
+- [x] A-031 Closed sets: the role enters only through the typed constant or `Parse*`; no raw conversion outside `internal/validate`; any new `switch` over a typed enum passes `just lint` — The role enters through `internal/validate`. `just lint` reported zero issues.
+- [x] A-032 No magic strings: the session name, window name, kickoff text and directory leaf are named constants — The four literals have named constants at their owning call sites.
+- [x] A-033 Functions stay focused: no new function over 50 lines without a clear reason — Production functions stay within the limit. The concurrency test keeps the shared fixture and two receipts together.
+- [x] A-034 Comments state constraints, not narration, and cite no change ids or PR numbers — Reviewed the added comments and test intent blocks.
+- [ ] A-035 Tests cover the added behavior and ride `just` recipes — All 12 Conductor tests in `internal/tmux` passed through `just test-backend`, including both prior regressions. Additional private-socket tests exposed missing coverage for a valid window shared by a session group and a timeout before receipt delivery after the server changed.
 
 ### Security
 
-- [ ] A-036 R8: The only shell string is riff's launcher composition; no user-provided value enters it (the command has no `--workers` or `--dir`)
-- [ ] A-037 R10: `ParseRole` and the window-options handler still reject `conductor`; `rk role` still accepts only `operator|clear`
-- [ ] A-038 R13: No test or demo addresses the live `rk-daemon` socket
+- [x] A-036 R8: The only shell string is riff's launcher composition; no user-provided value enters it (the command has no `--workers` or `--dir`) — The command passes the resolved launcher and an empty prompt to `riff.SkillPaneCommand`. The directory is a separate tmux argument.
+- [x] A-037 R10: `ParseRole` and the window-options handler still reject `conductor`; `rk role` still accepts only `operator|clear` — `TestRoleUnknownTokenErrors` and `TestWindowOptionsRoleInvalid` reject `conductor`.
+- [x] A-038 R13: No test or demo addresses the live `rk-daemon` socket — The process tests use private tmux directories and test socket names. The CLI demo uses its private `TMUX_TMPDIR`. Review checks ran on isolated sockets and loopback networks.
 
 ## Notes
 
@@ -246,6 +256,14 @@ One Playwright e2e spec under `app/frontend/tests/e2e/` MUST prove that a `_rk-c
 - Local backend runs on this machine are load-flaky in `rk/api` websocket tests and `TestMCPEndToEnd`; a failure in a package this change does not touch is reported as it is, not fixed
 - A fresh worktree has no `app/frontend/node_modules`; `just setup` comes before any e2e run
 - In the demo rig `claude` is a stub that exits, so the kickoff reports `undelivered` after the 60 s readiness wait; that is expected
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant.
+
+## Deferred Findings
+
+- should-fix — `app/backend/internal/tmux/conductor.go:97` — When the tmux server on the socket is replaced after the pre-launch listing and the launch client times out before receiving a receipt, cleanup is bound to the first server's pid and skips the replacement, which can keep a newly created window carrying the `conductor` role. Suggested fix: guard creation on the pre-launch server pid in the same tmux invocation. Deferred by the user on 2026-12-06 (downgraded from must-fix): the case needs a server swap and a client timeout inside one launch.
 
 ## Assumptions
 

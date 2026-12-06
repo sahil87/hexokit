@@ -2,8 +2,10 @@
  * beforeAll seeds a normal work session and a single role-stamped Conductor
  * window on the same isolated tmux server. afterAll removes both sessions.
  * Desktop and mobile read the real dashboard feed without request stubs.
+ * The desktop test also checks the sessions API for the seeded window ID.
  */
 import { expect, test } from "@playwright/test";
+import type { ProjectSession } from "../../src/types";
 import { gotoServerReady } from "./_ready";
 import {
   createSession,
@@ -15,13 +17,15 @@ import {
 
 const WORK_SESSION = `e2e-conductor-work-${Date.now()}`;
 const CONDUCTOR_SESSION = "_rk-conductor";
+let conductorWindowId: string;
 
 test.beforeAll(() => {
   createSession(WORK_SESSION);
   createSession(CONDUCTOR_SESSION, { windows: ["conductor"] });
   const windows = listWindows(CONDUCTOR_SESSION);
   expect(windows).toHaveLength(1);
-  setWindowOption(windows[0].windowId, "@rk_win_role", "conductor");
+  conductorWindowId = windows[0].windowId;
+  setWindowOption(conductorWindowId, "@rk_win_role", "conductor");
 });
 
 test.afterAll(() => {
@@ -31,15 +35,26 @@ test.afterAll(() => {
 
 /**
  * Proves: the desktop sidebar omits the dedicated Conductor session while
- * it shows an ordinary session on the same server.
+ * it shows an ordinary session on the same server. The hidden session and
+ * its window remain available in the sessions payload.
  *
  * Steps:
  * 1. Open the server page and wait for the ordinary session row.
  * 2. Verify the sidebar has no Conductor session row.
+ * 3. Verify the sessions API includes the hidden session and its original window.
  */
 test("desktop sidebar hides the Conductor session", async ({ page }) => {
   const sidebar = await gotoServerReady(page, TMUX_SERVER, WORK_SESSION);
   await expect(sidebar.locator(`[data-session-group="${CONDUCTOR_SESSION}"]`)).toHaveCount(0);
+  await expect.poll(async () => {
+    const response = await page.request.get(`/api/sessions?server=${encodeURIComponent(TMUX_SERVER)}`);
+    if (!response.ok()) return undefined;
+    const sessions = (await response.json()) as ProjectSession[];
+    return sessions.find((session) => session.name === CONDUCTOR_SESSION);
+  }).toMatchObject({
+    hidden: true,
+    windows: [{ windowId: conductorWindowId, role: "conductor" }],
+  });
 });
 
 /**

@@ -58,7 +58,7 @@ func init() {
 
 var (
 	conductorHomeServer      = daemon.ServerSocket
-	conductorDaemonRunningFn = daemon.IsRunning
+	conductorDaemonSessionFn = daemon.ProbeRunningSession
 	conductorFindFn          = tmux.FindConductorWindow
 	conductorLaunchFn        = tmux.LaunchConductorWindow
 	conductorResolvePresetFn = riff.ResolveAgentPreset
@@ -78,7 +78,11 @@ func runConductor(cmd *cobra.Command) error {
 	}
 	setupCtx, cancelSetup := context.WithTimeout(parent, operatorSetupTimeout)
 	defer cancelSetup()
-	if !conductorDaemonRunningFn() {
+	daemonSession, err := conductorDaemonSessionFn(setupCtx, conductorHomeServer)
+	if err != nil {
+		return &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: fmt.Sprintf("rk conductor: probe daemon: %v", err)}
+	}
+	if daemonSession == "" {
 		return &riff.ExitCodeError{Code: riff.ExitPrecondition, Msg: "rk conductor: daemon is not running. Start it with 'rk daemon start'."}
 	}
 	stateDir, err := apphome.StateDir()
@@ -86,7 +90,7 @@ func runConductor(cmd *cobra.Command) error {
 		return fmt.Errorf("rk conductor: resolve state home: %w", err)
 	}
 	dir := filepath.Join(stateDir, conductorDirLeaf)
-	receipt, err := ensureConductor(setupCtx, conductorHomeServer, dir)
+	receipt, err := ensureConductor(setupCtx, conductorHomeServer, daemonSession, dir)
 	if err != nil {
 		return err
 	}
@@ -98,17 +102,17 @@ func runConductor(cmd *cobra.Command) error {
 	return nil
 }
 
-func ensureConductor(ctx context.Context, server, dir string) (conductorReceipt, error) {
+func ensureConductor(ctx context.Context, server, daemonSession, dir string) (conductorReceipt, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return conductorReceipt{}, fmt.Errorf("rk conductor: create working directory: %w", err)
 	}
-	lock, err := os.Open(dir)
+	lock, err := os.Open(tmux.SocketDir())
 	if err != nil {
-		return conductorReceipt{}, fmt.Errorf("rk conductor: open working directory: %w", err)
+		return conductorReceipt{}, fmt.Errorf("rk conductor: open tmux socket directory: %w", err)
 	}
 	defer lock.Close()
 	if err := filelock.Exclusive(ctx, lock); err != nil {
-		return conductorReceipt{}, fmt.Errorf("rk conductor: lock working directory: %w", err)
+		return conductorReceipt{}, fmt.Errorf("rk conductor: lock tmux socket directory: %w", err)
 	}
 	window, pane, err := conductorFindFn(ctx, server)
 	if err != nil {
@@ -124,7 +128,7 @@ func ensureConductor(ctx context.Context, server, dir string) (conductorReceipt,
 	agent := conductorResolveAgentFn(lookupCtx, "", preset)
 	cancelLookup()
 
-	birth, err := conductorLaunchFn(ctx, server, dir, riff.SkillPaneCommand(agent.Launcher, ""))
+	birth, err := conductorLaunchFn(ctx, server, dir, riff.SkillPaneCommand(agent.Launcher, ""), daemonSession)
 	if err != nil {
 		return conductorReceipt{}, &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: fmt.Sprintf("rk conductor: %v", err)}
 	}
