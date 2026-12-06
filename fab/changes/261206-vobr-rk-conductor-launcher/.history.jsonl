@@ -76,3 +76,8 @@
 {"action":"end","cli":"codex","duration_s":237,"effort":"xhigh","event":"dispatch","kind":"continuation","model":"gpt-6.2-sol","run":"392e4694","rung":"pane","stage":"apply","state":"done","ts":"2026-12-06T16:50:17Z"}
 {"action":"exit","driver":"fab-continue","duration_s":272,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-06T16:50:30Z"}
 {"action":"re-entry","driver":"fab-continue","event":"stage-transition","stage":"review","ts":"2026-12-06T16:50:30Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"continuation","model":"gpt-6.2-astra","run":"6a9aea1f","rung":"pane","stage":"review","ts":"2026-12-06T16:50:59Z"}
+{"action":"end","cli":"codex","duration_s":93,"effort":"xhigh","event":"dispatch","kind":"continuation","model":"gpt-6.2-astra","run":"6a9aea1f","rung":"pane","stage":"review","state":"done","ts":"2026-12-06T16:52:32Z"}
+{"action":"exit","driver":"fab-continue","duration_s":135,"event":"stage-transition","stage":"review","state":"done","ts":"2026-12-06T16:52:45Z"}
+{"action":"enter","driver":"fab-continue","event":"stage-transition","stage":"hydrate","ts":"2026-12-06T16:52:45Z"}
+{"event":"review","result":"passed","ts":"2026-12-06T16:52:45Z"}
