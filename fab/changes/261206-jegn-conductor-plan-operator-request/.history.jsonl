@@ -49,3 +49,4 @@
 {"action":"end","cli":"codex","duration_s":7,"effort":"low","event":"dispatch","kind":"fresh","model":"gpt-5.6-luna","run":"1fc8d904","rung":"pane","stage":"ship","state":"orphaned","ts":"2026-12-06T15:24:06Z"}
 {"action":"start","cli":"codex","effort":"low","event":"dispatch","kind":"restart","model":"gpt-5.6-luna","run":"a4e3a1bd","rung":"pane","stage":"ship","ts":"2026-12-06T15:24:36Z"}
 {"action":"exit","driver":"git-pr","duration_s":221,"event":"stage-transition","stage":"ship","state":"done","ts":"2026-12-06T15:26:45Z"}
+{"action":"end","cli":"codex","duration_s":144,"effort":"low","event":"dispatch","kind":"restart","model":"gpt-5.6-luna","run":"a4e3a1bd","rung":"pane","stage":"ship","state":"done","ts":"2026-12-06T15:27:00Z"}
