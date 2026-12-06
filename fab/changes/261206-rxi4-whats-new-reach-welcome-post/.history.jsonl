@@ -41,3 +41,5 @@
 {"action":"end","duration_s":102,"event":"dispatch","kind":"continuation","run":"8f192177","rung":"native","stage":"hydrate","state":"done","ts":"2026-12-06T06:05:40Z"}
 {"action":"exit","driver":"fab-fff","duration_s":114,"event":"stage-transition","stage":"hydrate","state":"done","ts":"2026-12-06T06:05:40Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-06T06:05:40Z"}
+{"action":"start","cli":"kimi","event":"dispatch","kind":"fresh","model":"openrouter/moonshotai/kimi-k3.1-pro","run":"a529c7c9","rung":"pane","stage":"ship","ts":"2026-12-06T06:06:42Z"}
+{"cmd":"git-pr","event":"command","ts":"2026-12-06T06:07:01Z"}
