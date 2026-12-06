@@ -50,3 +50,4 @@
 {"action":"end","cli":"codex","duration_s":393,"effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-sol","run":"b2203ede","rung":"headless","stage":"hydrate","state":"done","ts":"2026-12-06T16:51:35Z"}
 {"action":"exit","driver":"fab-adopt","duration_s":435,"event":"stage-transition","stage":"hydrate","state":"done","ts":"2026-12-06T16:52:17Z"}
 {"action":"enter","driver":"fab-adopt","event":"stage-transition","stage":"ship","ts":"2026-12-06T16:52:17Z"}
+{"action":"exit","driver":"git-pr","duration_s":352,"event":"stage-transition","stage":"ship","state":"done","ts":"2026-12-06T16:58:09Z"}

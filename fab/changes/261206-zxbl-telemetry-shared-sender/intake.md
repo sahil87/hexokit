@@ -47,6 +47,8 @@ The daemon sends only when `telemetry.enabled` is on and the shared state allows
 
 `rk telemetry status` reads `telemetry.Inspect` and `telemetry.ReadMachine` and reports `on`, or `off` with the reason and a typed gate: `development_build`, `hexokit_switch`, `do_not_track`, `ci`, `shared_state`, `shared_opt_out`, `retired`, `notice`. It prints HexoKit's switch, the machine's shared install ID, the last day sent and the request body. `--json` carries `enabled`, `gate`, `reason`, `hexokit_switch`, `install_id`, `sent_day`, `body` (`sent_clients` is gone: the library does not expose the kinds it has acknowledged).
 
+Review rework added two guarantees, stated in `plan.md` § "What the two switches guarantee". A switch-off written by the app or the CLI takes a lock on the directory of the settings file (`settings.LockTelemetrySwitch`, used through `telemetry.WhileNotSending`); the sender rereads the switch under the same lock and holds it until the collector has answered. And each step captures the day's kinds before it reads the machine-wide switch and identifies the shared file and its opt-out marker, so a kind is sent only if that switch allowed telemetry when the kind was seen.
+
 `rk telemetry enable|disable`, the Settings row description and the palette actions (`Telemetry: Disable for HexoKit` / `Enable for HexoKit`) say the switch covers HexoKit only and name `shll telemetry disable` and `DO_NOT_TRACK=1` for every tool.
 
 ### 5. Retired state
