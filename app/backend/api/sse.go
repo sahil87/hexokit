@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -120,6 +122,9 @@ const (
 	// servers faster than the loop drains them); 6 covers realistic
 	// live-server counts while keeping worst-case concurrent tmux execs low.
 	ssePollConcurrency = 6
+	// First-viewer order reads have their own slots so they cannot delay
+	// dispatch of session observations.
+	sseViewerOrderConcurrency = 6
 	// sseEventDebounce bounds the event-driven derive rate: after a control-mode
 	// subscriber generation bump, waitForNext absorbs further bumps for this
 	// window so a burst (rename churn from agent panes) coalesces into ONE
@@ -238,20 +243,28 @@ type sseHub struct {
 	// host-global event fan-out (once per connection, never once per
 	// subscription). A connection is added on hello and dropped on disconnect.
 	stateConns             map[*stateConn]bool
-	previousJSON           map[string]string            // per-server sessions JSON dedup cache (the last SENT payload — ack/replay snapshots read it)
+	previousJSON           map[string]string            // sessions payload for ack and replay, including headless observations
 	previousSessionsKey    map[string]string            // per-server sessions dedup key: the payload rendered with ActivityTimestamp zeroed on active windows (the client renders no timestamp there)
 	previousOrderJSON      map[string]string            // per-server session-order event payload cache (only present when populated by a successful read or a POST broadcast)
 	orderBootstrapAttempts map[string]int               // per-server count of failed bootstrap attempts; capped at orderBootstrapMaxAttempts
+	orderBootstrapInFlight map[string]*sseClient        // subscription that claimed a queued or running order read
 	previousRealSessions   map[string]map[string]bool   // per-server prior-tick real (non-anchor) session names for disappearance logging
 	previousPreviewJSON    map[string]map[string]string // per-server latest {windowId → preview text} snapshot (union of all clients' expanded windows); seeds cached-on-connect delivery
 	cache                  map[string]*cachedResult     // per-server session fetch cache (500ms TTL)
-	polling                bool
-	fetcher                SessionFetcher
-	orderFetcher           SessionOrderFetcher
-	metrics                *metrics.Collector
-	cachedMetricsJSON      string // latest metrics JSON for new clients
-	services               *ports.Collector
-	cachedServicesJSON     string // latest listening-services JSON for new clients
+
+	managedServers         map[string]bool // written by the membership watcher
+	awaitingManagedProbe   map[string]bool // pause dispatch after a gone result until the watcher rechecks the name
+	managedProbeRequests   map[string]bool // explicit requests for the running membership watcher
+	managedRefresh         chan struct{}
+	departedManagedServers map[string]bool // removals waiting for their last viewer and poll claim to clear
+
+	fetcher            SessionFetcher
+	orderFetcher       SessionOrderFetcher
+	viewerOrderSem     chan struct{}
+	metrics            *metrics.Collector
+	cachedMetricsJSON  string // latest metrics JSON for new clients
+	services           *ports.Collector
+	cachedServicesJSON string // latest listening-services JSON for new clients
 	// cachedServerOrderJSON is the latest server-global `event: server-order`
 	// payload. Unlike previousOrderJSON (per-server @rk_srv_session_order), server
 	// rank order is a HOST-global concern, so it is a single slot fanned to
@@ -391,12 +404,8 @@ type sseHub struct {
 	// on the safety-net ticker only — preserves correctness for tests and
 	// for the PTY-unavailable startup case.
 	//
-	// Guarded by h.mu: SetWindowChangeSubscriber writes it (via
-	// setSubscriber) from the serve goroutine while the poll loop may
-	// already be running (an early client connect materialises and starts
-	// the hub before rk serve wires the Supervisor), so every poll-path
-	// read goes through getSubscriber — one snapshot per waitForNext call,
-	// threaded through the whole wait for a single consistent view.
+	// Guarded by h.mu. Each wait uses a single snapshot so a wiring change
+	// can't mix two subscribers' generations and channels.
 	subscriber WindowChangeSubscriber
 
 	// wakeMu guards wakes. It is a dedicated mutex (not h.mu) so wake() can
@@ -414,30 +423,16 @@ type sseHub struct {
 	// hosts). See wake / wakeChannel / consumeWake.
 	wakes map[string]chan struct{}
 
-	// membershipWake is the hub-level wake channel signalled by addClient when
-	// a subscription registers a server key NOT previously in h.clients while
-	// the poll loop is already running: waitForNext builds its per-server wait
-	// cases from the server-list snapshot taken at the top of the current poll
-	// iteration, so a brand-new server's per-server wake channel is watched by
-	// nobody — only this hub-level signal unparks the parked loop, whose next
-	// pass re-derives the server list (now including the new key) and fetches
-	// it promptly instead of waiting out the safety interval. Same close-based,
-	// consume-and-replace idiom as the per-server wakes, guarded by wakeMu.
-	// See wakeMembership / membershipWakeChannel / consumeMembershipWake.
+	// A per-server wake cannot reach a wait built before that server joined
+	// the poll set. Membership changes signal this close-and-replace channel
+	// under wakeMu so the loop rebuilds its wait cases.
 	membershipWake chan struct{}
 
-	// pollInFlight is the single-flight set for per-server poll units: a
-	// server present here has exactly one unit executing (possibly a
-	// straggler from a prior tick or from a previous poll goroutine), so
-	// dispatch MUST skip it. Hub-level (not poll-local) so single-flight
-	// holds across ticks and across poll-goroutine restarts. Guarded by
-	// h.mu; written by the poll goroutine (dispatch) and by unit goroutines
-	// (clear on completion).
+	// pollInFlight tracks one claim per server through result folding.
 	pollInFlight map[string]bool
 	// pollSem bounds concurrently executing poll units to
-	// ssePollConcurrency. Acquired at dispatch (non-blocking — a tick skips
-	// a server when no slot is free and re-tries on the next results wake),
-	// released by the unit goroutine on completion.
+	// ssePollConcurrency. Each unit keeps its slot until its result folds,
+	// so the result channel always has room for any outstanding units.
 	pollSem chan struct{}
 	// pollResults receives completed per-unit results for folding at the
 	// top of a tick. Buffered at ssePollConcurrency so a completing unit
@@ -571,11 +566,15 @@ func (h *sseHub) safetyIntervalEffective(servers []string, sub WindowChangeSubsc
 func newSSEHub(fetcher SessionFetcher, mc *metrics.Collector, svc *ports.Collector, pc PRStatusSnapshotter) *sseHub {
 	h := &sseHub{
 		clients:                make(map[string][]*sseClient),
+		awaitingManagedProbe:   make(map[string]bool),
+		departedManagedServers: make(map[string]bool),
+		managedRefresh:         make(chan struct{}, 1),
 		stateConns:             make(map[*stateConn]bool),
 		previousJSON:           make(map[string]string),
 		previousSessionsKey:    make(map[string]string),
 		previousOrderJSON:      make(map[string]string),
 		orderBootstrapAttempts: make(map[string]int),
+		orderBootstrapInFlight: make(map[string]*sseClient),
 		previousRealSessions:   make(map[string]map[string]bool),
 		previousPreviewJSON:    make(map[string]map[string]string),
 		cache:                  make(map[string]*cachedResult),
@@ -587,6 +586,7 @@ func newSSEHub(fetcher SessionFetcher, mc *metrics.Collector, svc *ports.Collect
 		guiHumanInput:          make(map[string]time.Time),
 		fetcher:                fetcher,
 		orderFetcher:           prodSessionOrderFetcher{},
+		viewerOrderSem:         make(chan struct{}, sseViewerOrderConcurrency),
 		metrics:                mc,
 		services:               svc,
 		prStatus:               pc,
@@ -639,18 +639,14 @@ func (h *sseHub) setAutoName(enabled bool, deliver func(ctx context.Context, ser
 	h.autoName = tracker
 }
 
-// addClient registers a per-server subscription record and delivers the cached
-// PER-SERVER slots (sessions, session-order, preview) immediately. Host-global
-// slots are NOT sent here — a state-socket connection replays them once at hello
-// via replayGlobalSlots, so sending them per-subscription would duplicate them
-// on a multi-server connection. The metricsOnlyServer sentinel key carries no
-// per-server cache, so for it this is a no-op beyond starting the poll loop.
-func (h *sseHub) addClient(c *sseClient) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	_, known := h.clients[c.server]
+// addClientLocked registers a viable subscription and replays its cached
+// server events. The caller holds h.mu across registration, replay and ack.
+func (h *sseHub) addClientLocked(c *sseClient) {
+	known := h.inPollSetLocked(c.server)
 	h.clients[c.server] = append(h.clients[c.server], c)
+	if c.conn != nil {
+		c.conn.subs[c.server] = c
+	}
 
 	// Send cached session snapshot immediately
 	if prev, ok := h.previousJSON[c.server]; ok && prev != "" {
@@ -667,17 +663,7 @@ func (h *sseHub) addClient(c *sseClient) {
 	// expanded yet, so this is a no-op until its scope declaration lands.
 	h.sendCachedPreviewLocked(c)
 
-	if !h.polling {
-		h.polling = true
-		go h.poll()
-	} else if !known {
-		// The running loop is parked on a wait-case list built from the
-		// PREVIOUS server set, so no per-server signal can reach it for this
-		// brand-new key — only the hub-level membership wake unparks it so
-		// the next pass fetches the new server promptly. An already-registered
-		// key never re-fires (no waking storms); a key deleted by
-		// removeClientLocked counts as new again on resubscribe. Lock order:
-		// h.mu is held, wakeMu nests after it (h.mu → wakeMu).
+	if !known {
 		h.wakeMembership()
 	}
 }
@@ -693,6 +679,7 @@ func (h *sseHub) removeClient(c *sseClient) {
 // removeClientLocked is removeClient's body; caller MUST hold h.mu (write).
 func (h *sseHub) removeClientLocked(c *sseClient) {
 	cs := h.clients[c.server]
+	hadClients := len(cs) != 0
 	for i, cl := range cs {
 		if cl == c {
 			cs[i] = cs[len(cs)-1]
@@ -703,6 +690,10 @@ func (h *sseHub) removeClientLocked(c *sseClient) {
 	}
 	if len(cs) == 0 {
 		delete(h.clients, c.server)
+		h.reapDepartedServerLocked(c.server)
+		if hadClients && !h.managedServers[c.server] {
+			h.wakeMembership()
+		}
 	} else {
 		h.clients[c.server] = cs
 	}
@@ -793,9 +784,8 @@ func (h *sseHub) refreshOpenAIMCP() {
 
 // openAIMCPTick maintains the `event: openai-mcp` slot: probe when the cache
 // is stale (outside h.mu, the codeServerTick discipline), then broadcast only
-// when the payload changed. Stopping a tunnel-client the settings no longer
-// allow is daemon.WatchOpenAIMCPSettings' job, not the hub's: the hub only
-// ticks while a browser is connected.
+// when the payload changed. daemon.WatchOpenAIMCPSettings owns stopping a
+// tunnel-client when the settings disallow it.
 func (h *sseHub) openAIMCPTick() {
 	h.mu.RLock()
 	stale := time.Since(h.openAIMCPProbeAt) >= openAIMCPProbeTTL
@@ -1178,55 +1168,29 @@ func (h *sseHub) stateSubscribe(sc *stateConn, msg clientMsg) {
 		return
 	}
 
+	// Registration, cached events and the ack are ordered together against
+	// both poll publications and the gone fold.
 	h.mu.Lock()
 	// Ensure the connection is in the host-global fan-out set (defensive — the
 	// handler already adds it via replayGlobalSlots at hello, but a subscribe
 	// must never leave a connection unable to receive global events).
 	h.stateConns[sc] = true
+	bootstrapOrder := false
 	// Idempotent: a repeat subscribe re-acks with a fresh snapshot but does not
 	// create a second routing record.
-	rec, exists := sc.subs[key]
-	if !exists {
-		rec = &sseClient{ch: sc.ch, server: key, conn: sc, connID: sc.connID, expanded: map[string]bool{}}
-		sc.subs[key] = rec
-	}
-	h.mu.Unlock()
-
-	if !exists {
-		// addClient takes the lock itself and starts the poll loop; it also
-		// delivers the per-server cached slots (sessions/order/preview) for a
-		// server subscription.
-		h.addClient(rec)
+	if sc.subs[key] == nil {
+		bootstrapOrder = h.managedServers[key] && len(h.clients[key]) == 0 && h.previousJSON[key] != ""
+		h.addClientLocked(&sseClient{ch: sc.ch, server: key, conn: sc, connID: sc.connID, expanded: map[string]bool{}})
 	}
 
-	// Read the ack snapshot and enqueue the ack in ONE critical section. Reading
-	// under an EARLIER lock than the enqueue (as this once did) opened a race: a
-	// poll tick interleaving after the read but before the ack could update
-	// previousJSON and enqueue a NEWER `sessions` event ahead of the stale-
-	// snapshot ack, and the client (which applies the ack's snapshot
-	// unconditionally) would then overwrite the fresh sessions with the stale
-	// one — and the hub's previousJSON dedup would suppress re-emission,
-	// stranding stale UI on a quiet server. Reading the snapshot in the same
-	// critical section that enqueues the ack guarantees the ack's snapshot is ≥
-	// every `sessions`/`metrics` event already on this connection's channel
-	// (registration via addClient above means any concurrent poll tick either
-	// finished before this lock — so the read sees its value — or runs after the
-	// ack, in which case the client's newest-wins apply is correct).
-	h.mu.Lock()
 	var snapshot string
 	if msg.Kind == kindServer {
 		snapshot = h.previousJSON[key]
 	} else {
 		snapshot = h.cachedMetricsJSON
 	}
-	// A server subscribe that finds NO cached snapshot is a COLD subscribe
-	// (first fetch failed or hasn't completed): wake the poll loop for this
-	// server so the first snapshot arrives in one pass rather than after the
-	// safety interval. A warm resubscribe (snapshot present) never wakes —
-	// that is the storm guard. The wake is issued AFTER h.mu.Unlock() below:
-	// wake() takes h.mu.RLock internally and sync.RWMutex is not reentrant, so
-	// calling it under this held write lock would deadlock.
-	cold := msg.Kind == kindServer && snapshot == ""
+	coldClientOnly := msg.Kind == kindServer && snapshot == "" && !h.managedServers[key]
+
 	// Ack with the snapshot (empty snapshot → null, which the client tolerates).
 	ack := ackFrame{Op: "ack", Req: msg.Req}
 	if snapshot != "" {
@@ -1242,20 +1206,26 @@ func (h *sseHub) stateSubscribe(sc *stateConn, msg clientMsg) {
 	// Deliver the ack over the same channel as a pre-rendered raw frame so it is
 	// ordered with the subscription's events.
 	h.sendConnLocked(sc, hubEvent{raw: ackBytes})
+	var orderClaim *sseClient
+	if bootstrapOrder {
+		// Reserve the queued read before another poll can try to bootstrap it.
+		orderClaim = h.claimOrderBootstrapLocked(key)
+	}
 	h.mu.Unlock()
 
-	if cold {
-		// wake()'s new-entry allocation gate passes: addClient registered the
-		// subscription above, so h.clients[key] is non-empty. For a server new
-		// to the poll set entirely this per-server wake may find no parked
-		// waiter — addClient's membership wake covers that shape.
+	if coldClientOnly {
 		h.wake(key)
+	}
+	if orderClaim != nil {
+		// The first viewer of a headlessly observed server already has the
+		// sessions ack. This bounded read serves any viewer still subscribed
+		// when it completes, even if the first viewer has disconnected.
+		go h.bootstrapViewerSessionOrder(orderClaim)
 	}
 }
 
-// stateUnsubscribe drops a subscription. A server left with no subscribers
-// leaves the poll set on the next idle tick (its record removal empties
-// h.clients[server]).
+// stateUnsubscribe drops a routing record. The last subscription removes a
+// client-only server from the poll set.
 func (h *sseHub) stateUnsubscribe(sc *stateConn, msg clientMsg) {
 	var key string
 	switch msg.Kind {
@@ -1303,6 +1273,13 @@ func (h *sseHub) dropStateConn(sc *stateConn) {
 // nil order is normalized to an empty slice so the cached JSON is always "[]"
 // rather than "null", matching the GET endpoint shape.
 func (h *sseHub) broadcastSessionOrder(server string, order []string) {
+	data, ev := renderSessionOrder(server, order)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.publishSessionOrderLocked(server, data, ev)
+}
+
+func renderSessionOrder(server string, order []string) (string, hubEvent) {
 	if order == nil {
 		order = []string{}
 	}
@@ -1310,23 +1287,89 @@ func (h *sseHub) broadcastSessionOrder(server string, order []string) {
 		Server string   `json:"server"`
 		Order  []string `json:"order"`
 	}{Server: server, Order: order}
-	jsonBytes, err := json.Marshal(payload)
-	if err != nil {
-		slog.Warn("session-order broadcast marshal failed", "err", err, "server", server)
-		return
-	}
-	jsonStr := string(jsonBytes)
+	jsonBytes, _ := json.Marshal(payload) // The fields are strings and a slice of strings.
+	data := string(jsonBytes)
 
 	// Render once, before the lock — every recipient gets the same bytes and
 	// the envelope marshal never extends h.mu hold time.
-	ev := preRendered(hubEvent{kind: kindServer, typ: "session-order", key: server, data: jsonStr})
+	return data, preRendered(hubEvent{kind: kindServer, typ: "session-order", key: server, data: data})
+}
 
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.previousOrderJSON[server] = jsonStr
+func (h *sseHub) publishSessionOrderLocked(server, data string, ev hubEvent) {
+	h.previousOrderJSON[server] = data
 	for _, c := range h.clients[server] {
 		h.sendLocked(c, ev)
 	}
+}
+
+func (h *sseHub) bootstrapViewerSessionOrder(claim *sseClient) {
+	h.viewerOrderSem <- struct{}{}
+	defer func() { <-h.viewerOrderSem }()
+	h.readSessionOrder(context.Background(), claim)
+}
+
+func (h *sseHub) claimOrderBootstrapLocked(server string) *sseClient {
+	clients := h.clients[server]
+	if len(clients) == 0 || h.previousOrderJSON[server] != "" ||
+		h.orderBootstrapInFlight[server] != nil || h.orderBootstrapAttempts[server] >= orderBootstrapMaxAttempts {
+		return nil
+	}
+	claim := clients[0]
+	h.orderBootstrapInFlight[server] = claim
+	return claim
+}
+
+func (h *sseHub) bootstrapSessionOrder(ctx context.Context, server string) {
+	h.mu.Lock()
+	claim := h.claimOrderBootstrapLocked(server)
+	h.mu.Unlock()
+	if claim != nil {
+		h.readSessionOrder(ctx, claim)
+	}
+}
+
+// readSessionOrder shares the per-server claim and POST precedence between
+// viewer and poll bootstraps. Recheck queued work before starting the read.
+func (h *sseHub) readSessionOrder(ctx context.Context, claim *sseClient) {
+	server := claim.server
+	h.mu.Lock()
+	if h.orderBootstrapInFlight[server] != claim {
+		h.mu.Unlock()
+		return
+	}
+	if len(h.clients[server]) == 0 || h.previousOrderJSON[server] != "" || ctx.Err() != nil {
+		delete(h.orderBootstrapInFlight, server)
+		h.mu.Unlock()
+		return
+	}
+	attempts := h.orderBootstrapAttempts[server]
+	h.mu.Unlock()
+
+	bootCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	order, err := h.orderFetcher.GetSessionOrder(bootCtx, server)
+	cancel()
+	var data string
+	var ev hubEvent
+	if err != nil {
+		slog.Debug("session-order bootstrap (best-effort)", "server", server, "err", err, "attempt", attempts+1)
+	} else {
+		data, ev = renderSessionOrder(server, order)
+	}
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.orderBootstrapInFlight[server] != claim {
+		return // The server was reaped while the read was in flight.
+	}
+	delete(h.orderBootstrapInFlight, server)
+	if len(h.clients[server]) == 0 || h.previousOrderJSON[server] != "" || ctx.Err() != nil {
+		return
+	}
+	if err != nil {
+		h.orderBootstrapAttempts[server] = attempts + 1
+		return
+	}
+	h.publishSessionOrderLocked(server, data, ev)
 }
 
 // broadcastServerOrder pushes a server-global `event: server-order` to EVERY
@@ -1889,85 +1932,28 @@ func detectDisappearedSessions(prev, current map[string]bool) []string {
 // — each unit fills its own result and the fold merges them.
 type pollUnitResult struct {
 	server string
-	// polled reports the fetch succeeded — the server counts as observed for
-	// the retain sweeps. dead reports the fetch failed with
-	// tmux.IsServerGone — the server counts as observed AND is reaped. A
-	// transient failure sets neither (not observed: its tracker episodes
-	// survive the sweep).
+	// Only successful polls supply keys for the scoped retention sweeps.
 	polled bool
-	dead   bool
+	gone   bool
 	// waitingKeys/autoNameKeys are the live (server, windowID) keys the unit
 	// observed, for the waiting-push / auto-name retain sweeps.
 	waitingKeys  map[string]bool
 	autoNameKeys map[string]bool
 }
 
-func (h *sseHub) poll() {
+func (h *sseHub) poll(ctx context.Context) {
 	// Track per-server generation observed on the prior pass. The
 	// event-driven wait fires when generation advances past this.
 	perServerGen := map[string]int64{}
-	// eventDrivenServers records which servers had their wait channel
-	// fire on the most recent waitForNext call. The next iteration
-	// invalidates each of those servers' fetch caches so the loop
-	// observes the post-mutation tmux state immediately.
-	eventDrivenServers := map[string]bool{}
-	// resultsOnly marks ticks whose wait ended solely on unit completions
-	// with no event-driven flags pending: they fold/sweep but emit NO
-	// host-global event and do NOT dispatch (dispatching there would
-	// self-perpetuate — see waitForNext's resultsOnly return). A completion
-	// with a pending flag is a full tick: that flag's dispatch was skipped
-	// mid-flight and the completion is its prompt re-dispatch moment.
+	// Each pending poll carries whether a wake requires cache invalidation.
+	// Safety polls can reuse the cache, and stay pending when capacity is full.
+	pendingPolls := map[string]bool{}
+	// Completion alone folds and sweeps. A completion may also free capacity
+	// for an initial observation or a wake that arrived during a unit's flight.
 	resultsOnly := false
+	var previousPollSet map[string]bool
 
-	for {
-		// Read-only check: count clients and collect server keys
-		h.mu.RLock()
-		total := 0
-		for _, cs := range h.clients {
-			total += len(cs)
-		}
-		if total == 0 {
-			h.mu.RUnlock()
-			// Upgrade to write lock to set polling = false
-			h.mu.Lock()
-			// Re-check under write lock — a client may have been added
-			recheck := 0
-			for _, cs := range h.clients {
-				recheck += len(cs)
-			}
-			if recheck == 0 {
-				h.polling = false
-				h.mu.Unlock()
-				return
-			}
-			h.mu.Unlock()
-			continue
-		}
-		servers := make([]string, 0, len(h.clients))
-		for server := range h.clients {
-			servers = append(servers, server)
-		}
-		h.mu.RUnlock()
-
-		// Prune pending event-driven flags for servers that left the poll set
-		// (last client disconnected; the dead-server reap below covers only
-		// IsServerGone results). A stale flag would otherwise be load-bearing
-		// forever: nothing dispatches an absent server, so the flag is never
-		// consumed, and the resultsOnly pending-flag term would turn every
-		// completion tick into a full tick — the self-perpetuation the
-		// fold-only gate exists to prevent. Both maps are poll-goroutine-local.
-		if len(eventDrivenServers) > 0 {
-			inSet := make(map[string]bool, len(servers))
-			for _, server := range servers {
-				inSet[server] = true
-			}
-			for server := range eventDrivenServers {
-				if !inSet[server] {
-					delete(eventDrivenServers, server)
-				}
-			}
-		}
-
+	for ctx.Err() == nil {
 		// Tick shape: fold → sweep → [dispatch tick: global broadcasts →
 		// dispatch] → wait. Per-server work runs as concurrent units (bounded
 		// by ssePollConcurrency) that emit their own server's events as they
@@ -1975,96 +1961,39 @@ func (h *sseHub) poll() {
 		// one slow server cannot delay another server's snapshot, the
 		// host-global broadcasts, or the sweeps below.
 		//
-		// Fold every unit result completed since the last tick.
-		// deadServers collects servers whose tmux socket is gone
-		// (tmux.IsServerGone) so they can be reaped from the poll set AFTER
-		// the fold — never mid-unit, and never under the write lock while
-		// FetchSessions runs. polledServers records which servers were
-		// SUCCESSFULLY fetched in a folded result — the retain sweep is
-		// scoped to these so a server whose fetch failed transiently, or
-		// whose unit is still in flight (skipped at dispatch), counts as not
-		// observed and keeps its still-waiting episodes.
-		deadServers, liveWaitingKeys, liveAutoNameKeys, polledServers := h.foldPollResults()
+		h.mu.Lock()
+		retiredServers, liveWaitingKeys, liveAutoNameKeys, polledServers := h.foldPollResults()
+		h.mu.Unlock()
 
-		// Reap waiting-push episodes for windows no longer present, so a re-created
-		// window id can't inherit a stale "pushed" flag. The sweep is SCOPED to
-		// servers whose state we actually observed in a folded unit result: the
-		// ones successfully polled (polledServers) plus the ones confirmed GONE
-		// (deadServers — their windows truly vanished). A server that failed to
-		// fetch TRANSIENTLY (non-IsServerGone) or whose unit is still IN FLIGHT
-		// (skipped at dispatch, no result folded) is in neither set, so its
-		// still-waiting episodes are left untouched — reaping them would reset
-		// the run and fire a duplicate push the moment the server recovers.
-		reapableServers := make(map[string]bool, len(polledServers)+len(deadServers))
-		for s := range polledServers {
-			reapableServers[s] = true
-		}
-		for _, s := range deadServers {
-			reapableServers[s] = true
-		}
+		// Only a successful observation can prune windows on a live socket.
+		// A retired socket's state was cleared by the fold itself.
 		if h.waitingPush != nil {
-			h.waitingPush.retain(liveWaitingKeys, reapableServers)
+			h.waitingPush.retain(liveWaitingKeys, polledServers)
 		}
-		// Same reap for the auto-name tracker (260822-q675): dead windows/servers
-		// drop their previous-state and cooldown stamps so the maps stay bounded.
 		if autoName := h.getAutoName(); autoName != nil {
-			autoName.retain(liveAutoNameKeys, reapableServers)
-		}
-		if operatorQueue := h.getOperatorQueue(); operatorQueue != nil {
-			operatorQueue.retain(polledServers, reapableServers)
+			autoName.retain(liveAutoNameKeys, polledServers)
 		}
 
-		// Reap dead servers whose units reported the socket gone. A dead socket
-		// has no reason to stay in the poll set ("no socket = no polling") — a
-		// reconnecting client re-registers it naturally via addClient (which
-		// re-spawns this goroutine when !h.polling). Emit a one-time
-		// server-gone event to each dead server's registered clients so the
-		// frontend can react immediately, then delete the server from h.clients
-		// and ALL per-server maps so no stale state leaks into a future
-		// re-registration. All mutation happens here, under a single write
-		// lock, at the fold point (never mid-unit, never across FetchSessions).
-		// The reporting unit has already completed — its folded result is what
-		// landed the server here — so no in-flight unit touches these maps for
-		// it; the pollInFlight delete is a safeguard (the completing unit clears
-		// its own entry when it finishes bookkeeping).
-		if len(deadServers) > 0 {
-			h.mu.Lock()
-			for _, server := range deadServers {
-				for _, c := range h.clients[server] {
-					select {
-					case c.ch <- hubEvent{gone: true, key: server}:
-					default:
-					}
-					// Detach the subscription from its owning connection so a
-					// later re-subscribe re-registers cleanly (no stale record).
-					if c.conn != nil {
-						delete(c.conn.subs, server)
-					}
-				}
-				delete(h.clients, server)
-				delete(h.cache, server)
-				delete(h.previousJSON, server)
-				delete(h.previousSessionsKey, server)
-				delete(h.previousRealSessions, server)
-				delete(h.orderBootstrapAttempts, server)
-				delete(h.previousOrderJSON, server)
-				delete(h.previousPreviewJSON, server)
-				delete(h.pollInFlight, server)
+		for server := range retiredServers {
+			delete(perServerGen, server)
+			delete(pendingPolls, server)
+		}
+		servers := h.pollSet()
+		for server := range servers {
+			if server != metricsOnlyServer && (!previousPollSet[server] || retiredServers[server]) {
+				pendingPolls[server] = true
+			}
+		}
+		previousPollSet = servers
+		for server := range perServerGen {
+			if !servers[server] {
 				delete(perServerGen, server)
-				delete(eventDrivenServers, server)
 			}
-			// h.wakes is guarded by its own wakeMu (not h.mu). Drop each dead
-			// server's wake channel so a reaped server leaves no residual entry.
-			// Lock order is h.mu → wakeMu; no path takes them the other way
-			// (wake() nests h.mu.RLock → wakeMu in this same order; the
-			// other wake helpers touch only wakeMu), so this cannot
-			// deadlock.
-			h.wakeMu.Lock()
-			for _, server := range deadServers {
-				delete(h.wakes, server)
+		}
+		for server := range pendingPolls {
+			if !servers[server] {
+				delete(pendingPolls, server)
 			}
-			h.wakeMu.Unlock()
-			h.mu.Unlock()
 		}
 
 		// Dispatch-tick work — skipped on results-only ticks (see above): the
@@ -2076,7 +2005,7 @@ func (h *sseHub) poll() {
 		// ssePollConcurrency via pollSem) delivering its result to pollResults
 		// for a later tick's fold — the loop never joins on units, so a slow
 		// server cannot stall the tick.
-		if !resultsOnly {
+		if len(servers) != 0 && (!resultsOnly || len(pendingPolls) != 0) {
 			// Metrics (server-independent, fanned once per connection). The
 			// collector snapshot and its marshal stay OUTSIDE h.mu; the
 			// compare against the cached slot and the slot write happen under
@@ -2133,41 +2062,20 @@ func (h *sseHub) poll() {
 			// cachedOpenAIMCPJSON.
 			h.openAIMCPTick()
 
-			for _, server := range servers {
+			for server := range servers {
 				// Metrics-only clients (server-neutral, `?metrics=1`) have no tmux
 				// server — skip all session-fetch / order / reap work for them. They
 				// still receive the server-independent metrics broadcast above,
 				// which fans out to every registered client.
-				if server == metricsOnlyServer {
+				invalidateCache, pending := pendingPolls[server]
+				if server == metricsOnlyServer || (resultsOnly && !pending) {
 					continue
 				}
-				// Single-flight: skip a server whose unit is still running (a
-				// straggler from a prior tick or from a previous poll goroutine) —
-				// one in-flight unit per server, always. Its pending
-				// cache-invalidation flag stays un-consumed for its next dispatch.
-				h.mu.RLock()
-				inFlight := h.pollInFlight[server]
-				h.mu.RUnlock()
-				if inFlight {
+				if !h.claimPollUnit(server) {
 					continue
 				}
-				select {
-				case h.pollSem <- struct{}{}:
-				default:
-					// Concurrency bound reached — retried on the next
-					// non-results-only tick (event wake or safety timer).
-					continue
-				}
-				h.mu.Lock()
-				h.pollInFlight[server] = true
-				h.mu.Unlock()
-				// Consume the server's pending cache-invalidation flag (set when
-				// its wait channel fired in the last waitForNext) and hand it to
-				// the unit as an immutable value — eventDrivenServers/perServerGen
-				// stay owned by the poll goroutine.
-				invalidateCache := eventDrivenServers[server]
-				delete(eventDrivenServers, server)
-				go h.runPollUnit(server, invalidateCache)
+				delete(pendingPolls, server)
+				go h.runPollUnit(ctx, server, invalidateCache)
 			}
 		}
 
@@ -2184,29 +2092,37 @@ func (h *sseHub) poll() {
 		//   (c) the safety-net ticker — guarantees correctness even when
 		//       no subscriber is registered (PTY-unavailable case) or when
 		//       control-mode is reconnecting.
-		resultsOnly = h.waitForNext(servers, perServerGen, eventDrivenServers)
+		resultsOnly = h.waitForNext(ctx, servers, perServerGen, pendingPolls)
 	}
 }
 
-// foldPollResults drains every unit result completed so far and merges them
-// into the tick's accumulators: deadServers (tmux.IsServerGone — reaped by the
-// caller), liveWaitingKeys/liveAutoNameKeys (live (server, windowID) keys for
-// the retain sweeps), polledServers (successfully fetched — the sweep scoping
-// set). A server whose unit is still in flight contributes nothing this tick:
-// it is NOT observed, and the sweeps leave its tracker episodes untouched.
-func (h *sseHub) foldPollResults() (deadServers []string, liveWaitingKeys, liveAutoNameKeys, polledServers map[string]bool) {
+// foldPollResults releases claims and reaps gone servers and idle departures.
+// Only the watcher can change always-on membership.
+func (h *sseHub) foldPollResults() (retiredServers, liveWaitingKeys, liveAutoNameKeys, polledServers map[string]bool) {
+	retiredServers = map[string]bool{}
 	liveWaitingKeys = map[string]bool{}
 	liveAutoNameKeys = map[string]bool{}
 	polledServers = map[string]bool{}
 	for {
 		select {
 		case res := <-h.pollResults:
-			if res.polled {
-				polledServers[res.server] = true
+			delete(h.pollInFlight, res.server)
+			<-h.pollSem
+			if res.gone {
+				h.reapServerLocked(res.server)
+				if h.managedServers[res.server] {
+					h.awaitingManagedProbe[res.server] = true
+					h.signalManagedRefresh()
+				}
 			}
-			if res.dead {
-				deadServers = append(deadServers, res.server)
+			if res.gone || h.reapDepartedServerLocked(res.server) {
+				retiredServers[res.server] = true
+				continue
 			}
+			if !res.polled {
+				continue
+			}
+			polledServers[res.server] = true
 			for k := range res.waitingKeys {
 				liveWaitingKeys[k] = true
 			}
@@ -2219,24 +2135,81 @@ func (h *sseHub) foldPollResults() (deadServers []string, liveWaitingKeys, liveA
 	}
 }
 
-// runPollUnit executes one server's poll unit and delivers the outcome. The
-// result is queued BEFORE the in-flight flag clears, so the poll goroutine
-// cannot re-dispatch the server while its latest result is still unfolded;
-// completion always signals the results wake so a parked waitForNext folds
-// promptly instead of waiting out the safety timer. A unit that outlives its
-// poll goroutine (total == 0 exit, later re-spawn) still runs this exact
-// sequence — the buffered channel never blocks it, the fresh poll goroutine
-// sees the in-flight entry until it clears (no double dispatch), and its late
-// result folds harmlessly (a server absent from h.clients no-ops through the
-// sweeps and the reap).
-func (h *sseHub) runPollUnit(server string, invalidateCache bool) {
-	res := h.pollServerUnit(server, invalidateCache)
-	h.pollResults <- res
+// reapDepartedServerLocked preserves the cleanup until neither a viewer nor a
+// poll claim needs the removed name. Readmission cancels it in the watcher.
+func (h *sseHub) reapDepartedServerLocked(server string) bool {
+	if !h.departedManagedServers[server] || len(h.clients[server]) != 0 || h.pollInFlight[server] {
+		return false
+	}
+	h.reapServerLocked(server)
+	return true
+}
+
+// reapServerLocked clears per-server state once no poll is in flight.
+func (h *sseHub) reapServerLocked(server string) {
+	delete(h.departedManagedServers, server)
+	for _, c := range h.clients[server] {
+		select {
+		case c.ch <- hubEvent{gone: true, key: server}:
+		default:
+		}
+		if c.conn != nil {
+			delete(c.conn.subs, server)
+		}
+	}
+	delete(h.clients, server)
+	delete(h.cache, server)
+	delete(h.previousJSON, server)
+	delete(h.previousSessionsKey, server)
+	delete(h.previousRealSessions, server)
+	delete(h.orderBootstrapAttempts, server)
+	delete(h.orderBootstrapInFlight, server)
+	delete(h.previousOrderJSON, server)
+	delete(h.previousPreviewJSON, server)
+	h.wakeMu.Lock()
+	delete(h.wakes, server)
+	h.wakeMu.Unlock()
+	retired := map[string]bool{server: true}
+	if h.waitingPush != nil {
+		h.waitingPush.retain(nil, retired)
+	}
+	if autoName := h.getAutoName(); autoName != nil {
+		autoName.retain(nil, retired)
+	}
+	if queue := h.getOperatorQueue(); queue != nil {
+		queue.retain(nil, retired)
+	}
+}
+
+// claimPollUnit reserves capacity by name until the poll loop folds the result.
+func (h *sseHub) claimPollUnit(server string) bool {
 	h.mu.Lock()
-	delete(h.pollInFlight, server)
-	h.mu.Unlock()
-	<-h.pollSem
+	defer h.mu.Unlock()
+	if h.pollInFlight[server] || !h.inPollSetLocked(server) {
+		return false
+	}
+	select {
+	case h.pollSem <- struct{}{}:
+		h.pollInFlight[server] = true
+		return true
+	default:
+		return false
+	}
+}
+
+func (h *sseHub) runPollUnit(ctx context.Context, server string, invalidateCache bool) {
+	res := h.pollServerUnit(ctx, server, invalidateCache)
+	h.pollResults <- res
 	h.signalResultsWake()
+}
+
+func (h *sseHub) fetchPollSessions(ctx context.Context, server string) ([]sessions.ProjectSession, error) {
+	if live, ok := h.fetcher.(interface {
+		FetchLiveSessions(context.Context, string) ([]sessions.ProjectSession, error)
+	}); ok {
+		return live.FetchLiveSessions(ctx, server)
+	}
+	return h.fetcher.FetchSessions(ctx, server)
 }
 
 // pollServerUnit executes one server's per-tick poll work: cache check →
@@ -2247,8 +2220,8 @@ func (h *sseHub) runPollUnit(server string, invalidateCache bool) {
 // tick's accumulators as a pollUnitResult for the poll goroutine to fold.
 // Execution within a unit is serial — capturePreviews' one exec per expanded
 // window stays sequential.
-func (h *sseHub) pollServerUnit(server string, invalidateCache bool) pollUnitResult {
-	res := pollUnitResult{server: server, waitingKeys: map[string]bool{}, autoNameKeys: map[string]bool{}}
+func (h *sseHub) pollServerUnit(ctx context.Context, server string, invalidateCache bool) pollUnitResult {
+	res := pollUnitResult{server: server}
 	// Check session fetch cache (500ms TTL). invalidateCache records whether
 	// the prior waitForNext call observed a control-mode notification for this
 	// server (the poll goroutine consumes the flag at dispatch); when set,
@@ -2271,24 +2244,16 @@ func (h *sseHub) pollServerUnit(server string, invalidateCache bool) pollUnitRes
 	h.mu.Unlock()
 	if !cacheHit {
 		var err error
-		result, err = h.fetcher.FetchSessions(context.Background(), server)
+		result, err = h.fetchPollSessions(ctx, server)
 		if err != nil {
 			if tmux.IsServerGone(err) {
-				// The tmux socket is gone — killed, never started, or
-				// unreachable. Reap it from the poll set instead of
-				// re-polling the corpse every tick (the WARN drumbeat).
-				// Reported in the unit result; the poll goroutine reaps
-				// after folding completed results (see poll()).
-				slog.Info("SSE: tmux server gone, reaping from poll set", "server", server)
-				res.dead = true
+				slog.Info("SSE: fetch reported a gone tmux server", "server", server)
+				res.gone = true
 			} else {
 				slog.Warn("SSE poll error", "err", err, "server", server)
 			}
 			return res
 		}
-		h.mu.Lock()
-		h.cache[server] = &cachedResult{data: result, fetchedAt: time.Now()}
-		h.mu.Unlock()
 	}
 
 	// Attach live PR status to any window with a derived PR. PURE
@@ -2315,12 +2280,21 @@ func (h *sseHub) pollServerUnit(server string, invalidateCache bool) pollUnitRes
 	// Re-deriving every tick keeps the cached sessions in sync with the
 	// latest PR snapshot without a deep copy.
 	h.mu.Lock()
+	if ctx.Err() != nil {
+		h.mu.Unlock()
+		return res
+	}
+	if !cacheHit {
+		h.cache[server] = &cachedResult{data: result, fetchedAt: time.Now()}
+	}
 	h.attachPRStatus(result)
 	h.mu.Unlock()
 
 	// This server's fetch succeeded — record it in the unit result so the
 	// post-fold reap only sweeps episodes belonging to servers actually polled.
 	res.polled = true
+	res.waitingKeys = map[string]bool{}
+	res.autoNameKeys = map[string]bool{}
 
 	// Web Push on sustained waiting (260706-y1ar). Ride this per-server
 	// tick, where the rolled-up window AgentState already exists: advance
@@ -2365,8 +2339,8 @@ func (h *sseHub) pollServerUnit(server string, invalidateCache bool) pollUnitRes
 	// it: the envelope marshal on this hot tick must not extend h.mu
 	// hold time (it would block subscribe/unsubscribe/preview-scope
 	// updates). Splitting the critical section is safe:
-	//   - the ack-ordering invariant holds — previousJSON (the last SENT
-	//     payload; ack/replay snapshots read it) and previousSessionsKey
+	//   - the ack-ordering invariant holds — previousJSON (the replay
+	//     payload) and previousSessionsKey
 	//     are updated TOGETHER BEFORE any fan-out of that tick, so a
 	//     subscribe ack reading previousJSON is always ≥ every sessions
 	//     frame already enqueued
@@ -2377,16 +2351,17 @@ func (h *sseHub) pollServerUnit(server string, invalidateCache bool) pollUnitRes
 	// The dedup compares the KEY, not the payload: the key zeroes
 	// ActivityTimestamp on active windows so output churn on an
 	// already-`flowing` window does not re-emit a frame nothing visible
-	// reads, while a suppressed tick leaves previousJSON holding the last
-	// payload clients actually hold.
+	// reads. Keep the last sent payload while viewers are connected, and
+	// keep the latest observation available for the first viewer otherwise.
 	h.mu.Lock()
 	changed := key != h.previousSessionsKey[server]
-	if changed {
+	hasViewers := len(h.clients[server]) != 0
+	if changed || !hasViewers {
 		h.previousJSON[server] = jsonStr
 		h.previousSessionsKey[server] = key
 	}
 	h.mu.Unlock()
-	if changed {
+	if changed && hasViewers {
 		// Render once — every client on this server gets the same bytes.
 		ev := preRendered(hubEvent{kind: kindServer, typ: "sessions", key: server, data: jsonStr})
 		h.mu.Lock()
@@ -2424,35 +2399,7 @@ func (h *sseHub) pollServerUnit(server string, invalidateCache bool) pollUnitRes
 		h.mu.Unlock()
 	}
 
-	// Bootstrap: on first poll per server, seed the order cache from
-	// tmux. Closes the gap when rk-go restarts but tmux survives —
-	// connecting clients otherwise see no order until the next POST.
-	// Runs after the sessions broadcast so first-poll event order is
-	// sessions → session-order → metrics.
-	//
-	// Errors are retried up to orderBootstrapMaxAttempts before giving
-	// up — transient tmux failures (e.g., a momentary timeout) can
-	// recover, but a persistent failure won't poll-spam every tick.
-	// Bootstrap state is tracked separately from previousOrderJSON so
-	// a successful POST (which populates previousOrderJSON via
-	// broadcastSessionOrder) cleanly satisfies the "seeded" gate.
-	h.mu.RLock()
-	_, orderSeeded := h.previousOrderJSON[server]
-	attempts := h.orderBootstrapAttempts[server]
-	h.mu.RUnlock()
-	if !orderSeeded && attempts < orderBootstrapMaxAttempts {
-		bootCtx, cancelBoot := context.WithTimeout(context.Background(), 2*time.Second)
-		order, oerr := h.orderFetcher.GetSessionOrder(bootCtx, server)
-		cancelBoot()
-		if oerr != nil {
-			slog.Debug("session-order bootstrap (best-effort)", "server", server, "err", oerr, "attempt", attempts+1)
-			h.mu.Lock()
-			h.orderBootstrapAttempts[server] = attempts + 1
-			h.mu.Unlock()
-		} else {
-			h.broadcastSessionOrder(server, order)
-		}
-	}
+	h.bootstrapSessionOrder(ctx, server)
 
 	// Board membership changes are surfaced only via the explicit
 	// pin/unpin/reorder handlers (each emits its own board-changed
@@ -2479,9 +2426,10 @@ func (h *sseHub) pollServerUnit(server string, invalidateCache bool) pollUnitRes
 	// from paths prevention can't cover — an external `tmux kill-session`,
 	// an OOM kill, or a shell exiting a real session.
 	currentReal := realSessionNameSet(result)
-	h.mu.RLock()
+	h.mu.Lock()
 	prevReal, hadPrevReal := h.previousRealSessions[server]
-	h.mu.RUnlock()
+	h.previousRealSessions[server] = currentReal
+	h.mu.Unlock()
 	if hadPrevReal {
 		for _, name := range detectDisappearedSessions(prevReal, currentReal) {
 			slog.Warn("real session disappeared between SSE polls (not killed by run-kit's audited path)",
@@ -2489,9 +2437,6 @@ func (h *sseHub) pollServerUnit(server string, invalidateCache bool) pollUnitRes
 				"remaining", len(currentReal))
 		}
 	}
-	h.mu.Lock()
-	h.previousRealSessions[server] = currentReal
-	h.mu.Unlock()
 	return res
 }
 
@@ -2523,38 +2468,17 @@ func sessionsDedupKey(result []sessions.ProjectSession) (string, error) {
 	return string(b), nil
 }
 
-// wake marks the server for an immediate snapshot pass. Non-blocking and safe
-// from any goroutine; called by the option-mutation handlers after a successful
-// tmux write (set-option @rk_win_color/@rk_ses_color/@rk_win_web_<n>/@rk_win_layout is invisible to
-// the tmuxctl control-mode parser, so no subscriber notification fires — the
-// wake is the freshness driver for these mutations). Per-server, keyed by the
-// same server name the poll set uses. A wake for a name with NO existing
-// h.wakes entry and no connected clients is dropped without allocating (see
-// the gate below); a server with an existing entry keeps accepting wakes even
-// while momentarily client-less — the pending signal fires on resubscribe.
-// Coalescing, at-least-once: N wakes before consumption trigger
-// 1..N passes; redundant passes are suppressed by the previousJSON dedup.
+// wake coalesces requests for immediate observation. Only poll-set servers
+// can acquire a new wake slot. An existing slot can keep a wake pending
+// through a brief viewer disconnect. Lock order is h.mu then wakeMu.
 func (h *sseHub) wake(server string) {
-	// Allocation gate: /api/servers/wake accepts any syntactically valid
-	// name from out-of-process callers, and nothing reaps h.wakes entries
-	// for servers outside the poll set — so a NEW entry is created only for
-	// a server with a live subscription, keeping arbitrary names from
-	// growing the map unboundedly. An EXISTING entry (any server the poll
-	// loop has ever waited on — wakeChannel creates them) still accepts the
-	// wake even with zero clients at this instant: the closed channel stays
-	// pending and fires the moment a client resubscribes, so a wake racing
-	// a brief socket reconnect is deferred, never lost. The RLock is held
-	// across the wakeMu section so the client-set check and the allocation
-	// agree (a concurrent last-client removal needs the write lock); the
-	// nesting follows the reap loop's h.mu → wakeMu lock order, never the
-	// reverse.
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	h.wakeMu.Lock()
 	defer h.wakeMu.Unlock()
 	ch, ok := h.wakes[server]
 	if !ok {
-		if len(h.clients[server]) == 0 {
+		if !h.inPollSetLocked(server) {
 			return
 		}
 		ch = make(chan struct{})
@@ -2568,25 +2492,12 @@ func (h *sseHub) wake(server string) {
 	}
 }
 
-// wakeAll wakes every server the hub is currently polling — the change
-// detector's broadcast path, so a detector-triggered refresh reaches clients
-// now rather than on the safety tick. The metrics-only sentinel is skipped: it
-// has no tmux server to re-derive (its session work is nil) and its
-// host-global broadcasts are not PR-driven. wake's own allocation gate and
-// coalescing apply per server, so this is safe to call after every detector
-// flip round.
+// wakeAll schedules observation after a PR change on every real poll-set server.
 func (h *sseHub) wakeAll() {
-	h.mu.RLock()
-	servers := make([]string, 0, len(h.clients))
-	for server := range h.clients {
-		if server == metricsOnlyServer {
-			continue
+	for server := range h.pollSet() {
+		if server != metricsOnlyServer {
+			h.wake(server)
 		}
-		servers = append(servers, server)
-	}
-	h.mu.RUnlock()
-	for _, server := range servers {
-		h.wake(server)
 	}
 }
 
@@ -2744,59 +2655,21 @@ func (h *sseHub) consumeResultsWake() bool {
 	}
 }
 
-// waitForNext blocks until either a control-mode notification fires for any of
-// the supplied servers, a wake is signalled for any of them (via wake()), a
-// NEW server key enters the subscription set (via the membership wake), a poll
-// unit completes (via the results wake), OR the safety-net timer elapses.
-// Updates perServerGen with each server's current generation so the next pass
-// can detect change, and marks woken/notified servers in eventDrivenServers so
-// poll() invalidates their fetch cache at dispatch.
-//
-// The resultsOnly return reports that the wait ended SOLELY on unit
-// completions (no timer, no subscriber bump, no wake, no membership signal)
-// AND no event-driven flags are pending in eventDrivenServers. The caller runs
-// such ticks fold-only — no dispatch — because dispatching on unit completion
-// alone would self-perpetuate (dispatch → complete → results wake →
-// dispatch …); re-poll cadence for completed servers comes from their own
-// wakes and the safety timer, exactly as it did before the fan-out. A pending
-// flag is the exception: it marks a bump already consumed (its Wait channel
-// re-armed at the updated generation) whose dispatch was skipped mid-flight,
-// so the completion tick is its only prompt dispatch opportunity — deferring
-// it would be a lost wakeup healed only by the safety timer.
-//
-// Wake cases are built independent of the subscriber snapshot: a wake must wake
-// the loop even when subscriber == nil (unit-test hubs, PTY-unavailable hosts),
-// where the code previously short-circuited to a timer-only wait. Wake wins do
-// NOT enter subscriber bookkeeping (no perServerGen / Generation() touch) —
-// they are distinguished from subscriber cases by waitCase.isWake.
-//
-// The subscriber is snapshot ONCE per call (getSubscriber, under h.mu.RLock)
-// and threaded through the whole wait — the interval selection, the case
-// build, and the peek closure — so a concurrent SetWindowChangeSubscriber
-// never races a plain field read and one wait always sees a single
-// consistent subscriber view.
-//
-// The membership wake is the ONLY signal that can unpark a wait for a server
-// absent from the current case list: the cases below cover just this call's
-// server-list snapshot, so a brand-new server's per-server wake channel is
-// watched by nobody. A membership win carries no per-server bookkeeping (a
-// brand-new server has no cache to invalidate and no generation entry) — the
-// next poll pass re-derives the server list, which now includes the new key.
-// The results wake is likewise bookkeeping-free: a unit completion simply
-// unparks the loop so the next tick folds the queued result.
-func (h *sseHub) waitForNext(servers []string, perServerGen map[string]int64, eventDrivenServers map[string]bool) (resultsOnly bool) {
+// waitForNext waits for observation signals or the safety timer. The
+// subscriber is snapshotted for interval selection, Wait, and Generation.
+// An empty set waits for membership, results, or shutdown without a timer.
+func (h *sseHub) waitForNext(ctx context.Context, servers map[string]bool, perServerGen map[string]int64, pendingPolls map[string]bool) (resultsOnly bool) {
 	sub := h.getSubscriber()
-	timer := time.NewTimer(h.safetyIntervalEffective(servers, sub))
-	defer timer.Stop()
+	var timerC <-chan time.Time
+	if len(servers) != 0 {
+		timer := time.NewTimer(h.safetyIntervalEffective(slices.Collect(maps.Keys(servers)), sub))
+		defer timer.Stop()
+		timerC = timer.C
+	}
 
-	// Build wait cases: a subscriber case per server (only when a subscriber is
-	// wired), anchored at the generation we last observed, a wake case per
-	// server (always — independent of the subscriber), the hub-level membership
-	// wake (always), AND the hub-level results wake (always — a completing unit
-	// unparks the loop for a prompt fold). selectFirst falls through to the
-	// timer when the combined case list is empty.
+	// Per-server wakes are independent of control-mode coverage.
 	cases := make([]waitCase, 0, len(servers)*2+2)
-	for _, server := range servers {
+	for server := range servers {
 		if sub != nil {
 			after := perServerGen[server]
 			cases = append(cases, waitCase{server: server, ch: sub.Wait(server, after)})
@@ -2806,17 +2679,8 @@ func (h *sseHub) waitForNext(servers []string, perServerGen map[string]int64, ev
 	cases = append(cases, waitCase{ch: h.membershipWakeChannel(), isMembership: true})
 	cases = append(cases, waitCase{ch: h.resultsWakeChannel(), isResults: true})
 
-	// selectFirst blocks until one case's channel fires (or the timer wins). It
-	// returns only the winning server NAME, not which kind of case fired — and
-	// a fired channel stays readable (subscriber Wait fires by close; wake fires
-	// by close) — so we don't special-case the winner. Instead, once selectFirst
-	// unblocks, a single non-blocking peek over ALL cases picks up every case
-	// that has fired (the winner plus any that fired concurrently), routing each
-	// by kind. This is correct even when a server has BOTH a subscriber case
-	// and a wake case that fired: each is handled independently in one pass.
-	// Re-peeking a closed subscriber channel is idempotent: Generation() re-read
-	// folds any newer bumps into perServerGen, and consumeWake reports false for
-	// an already-retired wake.
+	// Fired channels stay readable, so a single peek processes the winner
+	// and any signals that fired alongside it.
 	peek := func() (bumped, woke, results bool) {
 		for _, c := range cases {
 			select {
@@ -2845,12 +2709,12 @@ func (h *sseHub) waitForNext(servers []string, perServerGen map[string]int64, ev
 					// wake has already been retired (e.g. two servers sharing a
 					// name cannot happen, but a repeated peek must be idempotent).
 					if h.consumeWake(c.server) {
-						eventDrivenServers[c.server] = true
+						pendingPolls[c.server] = true
 						woke = true
 					}
 				default:
 					perServerGen[c.server] = sub.Generation(c.server)
-					eventDrivenServers[c.server] = true
+					pendingPolls[c.server] = true
 					bumped = true
 				}
 			default:
@@ -2859,31 +2723,25 @@ func (h *sseHub) waitForNext(servers []string, perServerGen map[string]int64, ev
 		return bumped, woke, results
 	}
 
-	selectFirst(cases, timer)
+	timerFired := selectFirst(ctx, cases, timerC)
 	// A timer win — or a timer that fired concurrently with a channel win —
 	// makes this a full tick. Conservative by design: a fold+dispatch pass is
 	// always correct, a wrongly fold-only pass would stall dispatch until the
 	// next external signal.
-	timerFired := false
 	select {
-	case <-timer.C:
+	case <-timerC:
 		timerFired = true
 	default:
 	}
 	bumped, woke, results := peek()
-	// Unit completions alone must not re-arm dispatch: a results-driven tick
-	// that dispatched would self-perpetuate (dispatch → complete → wake →
-	// dispatch …). Anything else in the mix (timer, bump, wake, membership)
-	// runs a normal full tick — and so does a completion while event-driven
-	// flags are still pending: a bump consumed during a unit's flight is
-	// skipped at dispatch (single-flight / pollSem), so the completion is
-	// exactly the moment its retained flag becomes dispatchable. Without the
-	// pending-flag term the flag would wait out the safety timer (a lost
-	// wakeup — its Wait channel is already re-armed at the updated
-	// generation). Self-perpetuation stays impossible: entries are consumed
-	// at dispatch and re-set only by real bumps/wakes, so an empty pending
-	// map keeps the fold-only path.
-	resultsOnly = results && !bumped && !woke && !timerFired && len(eventDrivenServers) == 0
+	if timerFired {
+		for server := range servers {
+			if _, pending := pendingPolls[server]; server != metricsOnlyServer && !pending {
+				pendingPolls[server] = false
+			}
+		}
+	}
+	resultsOnly = results && !bumped && !woke && !timerFired
 
 	// Coalesce subscriber-bump-driven passes: a control-mode event burst (e.g.
 	// %window-renamed from cd churn under automatic-rename-format
@@ -2897,7 +2755,7 @@ func (h *sseHub) waitForNext(servers []string, perServerGen map[string]int64, ev
 	// during the window into this same pass; a bump landing after it closes
 	// the NEXT Wait channel (anchored at the updated perServerGen), so nothing
 	// is lost.
-	if !bumped || woke || results {
+	if timerFired || !bumped || woke || results {
 		return resultsOnly
 	}
 	window := h.eventDebounce
@@ -2912,22 +2770,11 @@ func (h *sseHub) waitForNext(servers []string, perServerGen map[string]int64, ev
 			wakeCases = append(wakeCases, c)
 		}
 	}
-	selectFirst(wakeCases, debounce)
+	selectFirst(ctx, wakeCases, debounce.C)
 	peek()
 	return false
 }
 
-// waitCase is a small (server, channel) pair used by selectFirst to
-// determine which server's wait fired first. We avoid reflect.Select by
-// fan-in: each channel sends its server name to a unifying channel. isWake
-// distinguishes a wake-signal case (wakeChannel) from a subscriber Wait case:
-// wake wins skip subscriber bookkeeping and consume the wake instead.
-// isMembership marks the hub-level membership-wake case — a win there means
-// a new server key joined the subscription set mid-wait; it carries no
-// per-server bookkeeping (the peek consumes the signal and the next pass
-// re-derives the server list). isResults marks the hub-level results-wake
-// case — a win there means a poll unit completed mid-wait; it likewise
-// carries no per-server bookkeeping (the next pass folds the queued result).
 type waitCase struct {
 	server       string
 	ch           <-chan struct{}
@@ -2936,38 +2783,31 @@ type waitCase struct {
 	isResults    bool
 }
 
-// selectFirst blocks until either one of the wait channels closes OR the
-// safety-net timer fires. Returns the server name whose channel fired (or
-// the empty string when the timer wins). Reading timer.C directly in the
-// outer select avoids the goroutine leak that occurs when a subscriber
-// wins the race and the timer goroutine would otherwise block forever on
-// timer.C (Stop does not deliver on C).
-func selectFirst(cases []waitCase, timer *time.Timer) string {
-	if len(cases) == 0 {
-		<-timer.C
-		return ""
-	}
-	out := make(chan string, len(cases))
+// selectFirst waits for a signal, the safety timer, or daemon shutdown.
+// A signal winner remains readable for the peek that records its cause.
+func selectFirst(ctx context.Context, cases []waitCase, timer <-chan time.Time) (timerFired bool) {
+	ready := make(chan struct{}, 1)
 	stop := make(chan struct{})
 	defer close(stop)
 	for _, c := range cases {
-		go func(c waitCase) {
+		go func(ch <-chan struct{}) {
 			select {
-			case <-c.ch:
+			case <-ch:
 				select {
-				case out <- c.server:
-				case <-stop:
+				case ready <- struct{}{}:
+				default:
 				}
 			case <-stop:
 			}
-		}(c)
+		}(c.ch)
 	}
 	select {
-	case s := <-out:
-		return s
-	case <-timer.C:
-		return ""
+	case <-ready:
+	case <-timer:
+		return true
+	case <-ctx.Done():
 	}
+	return false
 }
 
 // The former SSE edge (handleSSE + `GET /api/sessions/stream`) was retired in

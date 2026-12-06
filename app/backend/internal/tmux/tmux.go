@@ -1400,14 +1400,21 @@ func sessionListFormat() string {
 }
 
 func ListSessions(ctx context.Context, server string) ([]SessionInfo, error) {
+	sessions, err := ListSessionsStrict(ctx, server)
+	if IsServerGone(err) {
+		return nil, nil
+	}
+	return sessions, err
+}
+
+// ListSessionsStrict preserves the tmux error when a caller needs to
+// distinguish a gone server from a server with no visible sessions.
+func ListSessionsStrict(ctx context.Context, server string) ([]SessionInfo, error) {
 	ctx, cancel := context.WithTimeout(ctx, TmuxTimeout)
 	defer cancel()
 
 	lines, err := tmuxExecList(ctx, server, "list-sessions", "-F", sessionListFormat())
 	if err != nil {
-		if containsServerGoneText(err.Error()) {
-			return nil, nil
-		}
 		return nil, err
 	}
 	sessions := parseSessions(lines)
@@ -4648,15 +4655,29 @@ func IsManagedServer(ctx context.Context, name string) (bool, error) {
 	if name == productionDaemonServer {
 		return true, nil
 	}
+	managed, err := readManagedServerMark(ctx, name)
+	if IsServerGone(err) {
+		return false, nil
+	}
+	return managed, err
+}
+
+// IsLiveManagedServer checks the managed predicate against a live server.
+// Even rk-daemon must answer the probe. Membership callers need the gone
+// error to distinguish a dead socket from a transient probe failure.
+func IsLiveManagedServer(ctx context.Context, name string) (bool, error) {
+	marked, err := readManagedServerMark(ctx, name)
+	return err == nil && (marked || name == productionDaemonServer), err
+}
+
+func readManagedServerMark(ctx context.Context, name string) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, TmuxTimeout)
 	defer cancel()
 
 	out, err := tmuxExecRawServer(ctx, name, "show-option", "-sv", ManagedOption)
 	if err != nil {
 		errMsg := err.Error()
-		if strings.Contains(errMsg, "invalid option") ||
-			strings.Contains(errMsg, "unknown option") ||
-			IsServerGone(err) {
+		if strings.Contains(errMsg, "invalid option") || strings.Contains(errMsg, "unknown option") {
 			return false, nil
 		}
 		return false, fmt.Errorf("read %s: %w", ManagedOption, err)

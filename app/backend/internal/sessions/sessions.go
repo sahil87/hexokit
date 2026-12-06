@@ -822,7 +822,7 @@ type sessionData struct {
 // idiom) so tests drive the fetch path with fakes instead of a live tmux
 // server; production binds the internal/tmux functions verbatim.
 var (
-	listSessionsFn = tmux.ListSessions
+	listSessionsFn = tmux.ListSessionsStrict
 	listClientsFn  = tmux.ListClients
 	listWindowsFn  = tmux.ListWindows
 	socketPathFn   = tmux.SocketPath
@@ -837,6 +837,16 @@ var (
 // resolver joins relay-forked attach pids onto their conn facts (viewer kind
 // "rk"); a nil resolver degrades every viewer to kind "tty".
 func FetchSessions(ctx context.Context, server string, provider ActiveWindowProvider, resolve AttachResolver) ([]ProjectSession, error) {
+	snapshot, err := FetchLiveSessions(ctx, server, provider, resolve)
+	if tmux.IsServerGone(err) {
+		return []ProjectSession{}, nil
+	}
+	return snapshot, err
+}
+
+// FetchLiveSessions preserves tmux's server-gone error for observers that
+// must distinguish a lost socket from an empty session snapshot.
+func FetchLiveSessions(ctx context.Context, server string, provider ActiveWindowProvider, resolve AttachResolver) ([]ProjectSession, error) {
 	sessionInfos, err := listSessionsFn(ctx, server)
 	if err != nil {
 		return nil, err

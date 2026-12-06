@@ -533,10 +533,11 @@ action ("Do not reply to this message or take any other action").
 
 ### Requirement: Auto-name on idle — the system-initiated caller
 The backend SHALL run an in-memory `autoNameTracker` (`api/auto_name.go`) on
-the SSE per-server tick — advanced synchronously right after the waiting-push
-block, a structural sibling of `waitingPushTracker` (own mutex, clock seam,
-injected `deliver` closure, post-loop `retain`) — that observes every window's
-rolled-up `AgentState` and detects the per-window transition **busy → idle**
+each successful per-server observation, including on managed servers with zero
+viewers. It advances synchronously after waiting push, outside the hub lock.
+It owns its mutex, clock and `deliver` seam. Folded results drive its retain
+sweep. The tracker detects **busy → idle** transitions in each window's
+rolled-up `AgentState`
 (busy = `active` or `waiting`; idle = exactly `idle`; empty/unknown is neither
 — a window with no agent hooks never triggers, and a first-ever observation or
 a `""`→`idle` tick is not a transition). A candidate SHALL be dropped unless
@@ -597,21 +598,15 @@ on the server — no operator ⇒ nothing fires, nothing logs at error level
   injection, no queue, no retry) and the window's cooldown stays stamped.
 
 ### Requirement: Operator-request queue — drain on idle (the user-initiated busy path)
-The backend SHALL run an in-memory per-server `operatorQueueTracker`
-(`api/operator_queue.go`), a structural sibling of `autoNameTracker` (own
-mutex, `now func() time.Time` clock seam, injected `deliver` closure seam —
-nil in test hubs, tracking still advancing, fan-out skipped), advanced
-synchronously on the SSE per-server tick right after the auto-name block and
-reaped on the post-loop retain seam (scoped to successfully-polled-or-dead
-servers exactly like its siblings, keyed off the polled-server set). Queueing
-is always-on — NO settings key (it preserves an explicit user action, unlike
-the opt-in system-initiated auto-name trigger) — so the tracker is constructed
-unconditionally at hub construction and its deliver closure wired at
-`initSSEHub` (the `autoNameDeliver` builder shape, a `Server` method closing
-over the drain revalidate + re-render + `deliverOperatorPrompt` sequence);
-handlers reach it through the hub (the `getAutoName` accessor pattern). State
-is process-memory only: a daemon restart forgets queued intents, degrading to
-plain busy rejection (Constitution II).
+The in-memory `operatorQueueTracker` (`api/operator_queue.go`) advances after
+auto-name on every successful per-server observation, including on a managed
+server with zero viewers. It advances outside the hub lock. The shared
+server reap clears the queue, reservation and spacing state. Transient fetch
+failures preserve queued requests. Queueing is available without a Settings
+switch. `newSSEHub` constructs the tracker and `initSSEHub` wires its detached
+delivery closure. Test hubs can track the queue with a nil deliver closure.
+Entries and cooldowns live in process memory, so a restart forgets them.
+See [tmux-sessions](/run-kit/tmux-sessions.md) § SSE Poll-Set Lifecycle. (cynh)
 
 Entries queue the REQUEST, never the rendered prompt: `{template, windowID,
 text, session, enqueuedAt}`. Enqueue dedups on the key `(template,
@@ -653,8 +648,7 @@ reading FRESH state, is a real re-busy check. Failure policy: a busy-class
 and the injection — nothing was typed) or a `FetchSessions` error REQUEUES the
 entry at the head of its queue for a later idle observation; every other
 failure (gate failures, `inject.ProbeFailure`/`SubmitUnverified`, any other
-injection error) DROPS the entry quietly — a debug log line, never a retry
-(nobody is watching at drain; a retry could double-paste into the composer).
+injection error) drops the entry with a debug log.
 
 #### Scenario: Drain on idle, one entry per observation
 - **GIVEN** two queued entries and an operator observed `idle` with the min-gap

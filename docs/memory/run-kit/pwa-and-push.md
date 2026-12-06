@@ -61,9 +61,16 @@ The shell's display gate reads `viewer.shellNotifications` from the desktop app 
 **End-to-end delivery model**: a shell process runs `rk notify "msg"` → POSTs `{title, body}` to the local server `POST /api/notify` → the server iterates stored `PushSubscription`s and sends each a Web Push via `webpush-go` signed with the server's VAPID **private** key → the browser's push service wakes the registered service worker → `sw.js`'s `push` handler calls `self.registration.showNotification(title, {body, icon, data})` → the user sees an OS notification with the tab closed.
 
 `push.Notify(ctx, title, body, url)` accepts an optional same-origin deep link.
-The waiting-push tracker links to the waiting window, and an agent browser open
-with zero subscribers to the calling server links to the calling tab. Both use
-the `/{server}/{N}` route with path-escaped segments. The agent link push uses
+The waiting-push tracker links to the waiting window. Managed-server polls
+advance the tracker even with zero dashboard clients connected, so an agent
+observed `waiting` for at least 15 s can trigger Web Push with the dashboard
+closed. The tracker schedules one notification per sustained-waiting episode.
+Episode state lives in process memory. Browser delivery requires a registered push subscription,
+and the shell delivery requires a live state socket. See
+[daemon-lifecycle](/run-kit/daemon-lifecycle.md) § Web Push on Sustained Waiting. (cynh)
+
+An agent browser open with zero subscribers to the calling server links to the
+calling tab. Both producers use `/{server}/{N}` with path-escaped segments. The agent link push uses
 the title **Agent link** and names the host and tab. At capacity, the body also
 includes a bounded preview of the original target. The generic `/api/notify`
 and `rk notify` pass an empty URL, which sends the click to the app root. See

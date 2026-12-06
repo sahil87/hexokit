@@ -1725,6 +1725,7 @@ func newWakeSeamServer(t *testing.T, ops TmuxOps) (*Server, *fetchTracker) {
 	// A long safety interval so any observed fetch beyond the bootstrap is
 	// attributable to the wake, never the safety-net timer.
 	server.sseHub.safetyInterval = 5 * time.Second
+	startTestPoll(t, server.sseHub)
 	client := &sseClient{ch: make(chan hubEvent, 16), server: "default"}
 	server.sseHub.addClient(client)
 	t.Cleanup(func() {

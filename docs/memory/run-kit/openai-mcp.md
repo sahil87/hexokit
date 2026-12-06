@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "ChatGPT connector: openai_mcp.enabled/openai_mcp.tunnel_id settings, the 0600 runtime key under <state>/openai-mcp (POST /api/openai-mcp/key, never read back), the derived tunnel-client profile (file: key, startup_wait_timeout, loopback /mcp URL), checksum-verified managed install of openai/tunnel-client, the rk-openai-mcp sibling session (env-stripped spawn, daemon-gated ensure/restart), event: openai-mcp status states, Settings → General rows, palette verbs, rk openai-mcp install/start/restart, doctor row."
+description: "ChatGPT connector over OpenAI Secure MCP Tunnel. Covers settings, the write-only runtime key, the derived loopback profile, checksum-verified tunnel-client install, the rk-openai-mcp sibling session, settings reconciliation, status events, CLI and doctor."
 ---
 # ChatGPT Connector (OpenAI MCP)
 
@@ -32,7 +32,7 @@ One Settings switch puts the daemon's MCP tools in front of ChatGPT through Open
 - **THEN** `env -u` strips `CONTROL_PLANE_API_KEY` and `OPENAI_API_KEY`, so `tunnel-client` uses the profile's `file:` key (it otherwise prefers either env var)
 
 ### Requirement: postures and reconcile
-`openAIMCPEnsureOptions{strict, installOnMissing, restartOnProfileChange}` with three presets: `openAIMCPDaemonStart` (log, install, restart on change), `openAIMCPFromDaemon` (settings/key POSTs and `RestartOpenAIMCP`: error, install, restart on change; exported as `EnsureOpenAIMCPFromDaemon`), `openAIMCPFromCLI` (`EnsureOpenAIMCP`, `rk openai-mcp start`: error, no install, never restarts a running session, because a manual shell may resolve another `RK_PORT`). `Layout.WriteProfile` reports `changed`. `ReconcileOpenAIMCP` kills a session the settings no longer allow; it runs at daemon start and from `WatchOpenAIMCPSettings` (started by `rk serve` beside the cron ticker; stats `settings.Stamp()` every `OpenAIMCPWatchInterval` = 5 s and reconciles on change). The hub is not the reconciler: it only polls while a browser is connected. `RestartOpenAIMCP` checks the daemon before any tmux.
+`openAIMCPEnsureOptions{strict, installOnMissing, restartOnProfileChange}` with three presets: `openAIMCPDaemonStart` (log, install, restart on change), `openAIMCPFromDaemon` (settings/key POSTs and `RestartOpenAIMCP`: error, install, restart on change; exported as `EnsureOpenAIMCPFromDaemon`), `openAIMCPFromCLI` (`EnsureOpenAIMCP`, `rk openai-mcp start`: error, no install, never restarts a running session, because a manual shell may resolve another `RK_PORT`). `Layout.WriteProfile` reports `changed`. `ReconcileOpenAIMCP` kills a session the settings no longer allow; it runs at daemon start and from `WatchOpenAIMCPSettings` (started by `rk serve` beside the cron ticker; stats `settings.Stamp()` every `OpenAIMCPWatchInterval` = 5 s and reconciles on change). The settings watcher owns tunnel reconciliation. Hub dispatch ticks sample connector status, including ticks driven by headless managed servers. `RestartOpenAIMCP` checks the daemon before any tmux. (cynh)
 
 #### Scenario: a dotfiles sync turns the connector off
 - **GIVEN** a running connector
