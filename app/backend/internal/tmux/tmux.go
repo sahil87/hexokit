@@ -103,11 +103,9 @@ const LegacyProtectedOption = "@rk_protected"
 const ManagedOption = "@rk_srv_managed"
 
 // RoleOption is the tmux window user option that marks the window's role.
-// The value set is closed: "" (unset) | "operator". "operator" is a
-// server-scoped radio — at most one window per tmux server carries it, enforced
-// by every rk write path (ClearWindowRoleExcept) — and the sidebar pins that
-// window's row directly below the SESSIONS header. Mirrors the MarkerOption
-// option family (validate.Marker / validate.Role).
+// The user-settable operator role is a server-scoped radio enforced by
+// ClearWindowRoleExcept. Launcher-owned roles (operator-run and conductor)
+// sit outside the radio and are accepted only by validate.ParseStoredRole.
 const RoleOption = "@rk_win_role"
 
 // RoleOperatorRun is the RoleOption value of an ephemeral operator-loop run
@@ -645,6 +643,8 @@ const (
 	// User-facing surfaces hide it by content instead — sessions.FetchSessions
 	// marks it hidden only while every window in it carries the operator role.
 	OperatorSessionName = "_rk-operator"
+	// ConductorSessionName is the Conductor's dedicated session on the daemon server.
+	ConductorSessionName = "_rk-conductor"
 )
 
 // PinSessionName derives the single-window pin-session name for a window id by
@@ -2986,8 +2986,7 @@ var roleCarriersFormat = strings.Join([]string{"#{window_id}", "#{" + RoleOption
 
 // roleCarriersToClear parses roleCarriersFormat lines into the window IDs whose
 // RoleOption must be unset: every window carrying a non-empty role except
-// keepWindowID, except operator-run windows (outside the radio). Pure so the
-// radio rule is unit-testable without a live server.
+// keepWindowID and launcher-owned roles (outside the radio).
 func roleCarriersToClear(lines []string, keepWindowID string) []string {
 	var out []string
 	for _, line := range lines {
@@ -2997,7 +2996,8 @@ func roleCarriersToClear(lines []string, keepWindowID string) []string {
 		}
 		id := strings.TrimSpace(parts[0])
 		role := strings.TrimSpace(parts[1])
-		if id == "" || id == keepWindowID || role == "" || role == RoleOperatorRun.String() {
+		storedRole, _ := validate.ParseStoredRole(role)
+		if id == "" || id == keepWindowID || role == "" || storedRole.IsLauncherOwned() {
 			continue
 		}
 		out = append(out, id)
@@ -3005,8 +3005,8 @@ func roleCarriersToClear(lines []string, keepWindowID string) []string {
 	return out
 }
 
-// ClearWindowRoleExcept unsets RoleOption on every window on the target server
-// except keepWindowID — the server-scoped radio half of the @rk_win_role contract:
+// ClearWindowRoleExcept unsets RoleOption on the target server outside
+// keepWindowID and launcher-owned roles — the radio half of the @rk_win_role contract:
 // at most one window per server carries "operator". prefix is the
 // server-targeting argv prefix (serverArgs(server) from the daemon/API, ["-S",
 // socket] from an in-pane CLI) so every rk writer shares this one enforcement

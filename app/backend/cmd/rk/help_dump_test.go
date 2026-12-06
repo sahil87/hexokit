@@ -64,6 +64,9 @@ func TestBuildDumpTopLevelShape(t *testing.T) {
 	if len(doc.Root.Commands) == 0 {
 		t.Error("root.commands is empty, want visible subcommands captured")
 	}
+	if conductor, ok := childByName(doc.Root, "conductor"); !ok || conductor.Path != "hexokit conductor" || !strings.Contains(conductor.Usage, "[--json]") {
+		t.Errorf("conductor help node = %+v, want the visible root verb with --json", conductor)
+	}
 }
 
 func TestBuildDumpVersionFromBinary(t *testing.T) {

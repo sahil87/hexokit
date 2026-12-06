@@ -132,10 +132,12 @@ func TestRoleUnknownTokenErrors(t *testing.T) {
 	t.Setenv("TMUX_PANE", "%3")
 	calls, _, _, _ := stubRoleSeams(t)
 
-	cmd, _ := roleTestCmd()
-	err := runRole(cmd, "manager")
-	if err == nil || !strings.Contains(err.Error(), "unknown role action") {
-		t.Fatalf("runRole() error = %v, want an unknown-action error", err)
+	for _, action := range []string{"manager", "conductor"} {
+		cmd, _ := roleTestCmd()
+		err := runRole(cmd, action)
+		if err == nil || !strings.Contains(err.Error(), "unknown role action") {
+			t.Errorf("runRole(%q) error = %v, want an unknown-action error", action, err)
+		}
 	}
 	if len(*calls) != 0 {
 		t.Errorf("tmux calls = %v, want none", *calls)

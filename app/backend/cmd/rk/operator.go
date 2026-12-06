@@ -264,13 +264,14 @@ var (
 // returns to main.execute() as a generic exit-1 error (usageError-wrapped ones
 // carry their exit 2 through exitCode's classification).
 func runOperatorWithExitCode(cmd *cobra.Command, _ []string) error {
-	err := runOperator(cmd)
-	if err == nil {
-		return nil
-	}
+	return reportRiffExitCode(cmd, runOperator(cmd), operatorJSONFlag)
+}
+
+// reportRiffExitCode writes the command's error before exitRecorded terminates the process.
+func reportRiffExitCode(cmd *cobra.Command, err error, jsonOutput bool) error {
 	var ece *riff.ExitCodeError
 	if errors.As(err, &ece) {
-		if operatorJSONFlag {
+		if jsonOutput {
 			code := envelopeCodeOperational
 			if ece.Code == riff.ExitValidation {
 				code = envelopeCodeUsage

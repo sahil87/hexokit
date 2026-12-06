@@ -39,8 +39,8 @@ var muxSessionsCmd = &cobra.Command{
 	Long: "List one row per session on the resolved tmux server: name, derived role, " +
 		"attached viewer count, window count, and start path. Roles derive from the " +
 		"session name at request time — `user` for ordinary sessions, and `pin` " +
-		"(`_rk-pin-*` board pin-sessions), `control` (the `_rk-ctl` anchor), " +
-		"`operator` (`_rk-operator`), or `reserved` (any other `_rk-*` name) for " +
+		"(`_rk-pin-*` board pin-sessions), `iso` (`_rk-iso-*`), `control` (the `_rk-ctl` anchor), " +
+		"`operator` (`_rk-operator`), `conductor` (`_rk-conductor`), or `reserved` (any other `_rk-*` name) for " +
 		"run-kit infrastructure. By default only `user` sessions list — the " +
 		"spawn-candidate set a caller wants; --all includes infrastructure " +
 		"rows labeled with their roles. Session-group copies fold onto their " +
@@ -63,7 +63,7 @@ func init() {
 	muxSessionsCmd.Flags().BoolVar(&muxSessionsJSONFlag, "json", false,
 		"Output as JSON")
 	muxSessionsCmd.Flags().BoolVar(&muxSessionsAllFlag, "all", false,
-		"Include infrastructure sessions (pin/iso/control/operator/reserved roles)")
+		"Include infrastructure sessions (pin/iso/control/operator/conductor/reserved roles)")
 }
 
 // muxSessions*Fn are package-level seams so runMuxSessions can be tested

@@ -94,6 +94,7 @@ func init() {
 	rootCmd.AddCommand(tutorialCmd)
 	rootCmd.AddCommand(gigContextCmd)
 	rootCmd.AddCommand(operatorCmd)
+	rootCmd.AddCommand(conductorCmd)
 	rootCmd.AddCommand(remoteCmd)
 	rootCmd.AddCommand(roleCmd)
 	rootCmd.AddCommand(codeServerCmd)

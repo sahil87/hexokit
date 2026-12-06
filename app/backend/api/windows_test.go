@@ -581,17 +581,22 @@ func TestWindowOptionsRoleNullUnsets(t *testing.T) {
 // Invalid @rk_win_role (outside the closed set) → 400 and zero tmux calls
 // (validate-all-then-execute).
 func TestWindowOptionsRoleInvalid(t *testing.T) {
-	ops := &mockTmuxOps{}
-	rec := postOptions(t, ops, "@7", `{"options":{"@rk_win_role":"manager"}}`)
+	for _, role := range []string{"manager", "conductor"} {
+		t.Run(role, func(t *testing.T) {
+			ops := &mockTmuxOps{}
+			rec := postOptions(t, ops, "@7", fmt.Sprintf(`{"options":{"@rk_win_role":%q}}`, role))
 
-	if rec.Code != http.StatusBadRequest {
-		t.Errorf("status = %d, want %d", rec.Code, http.StatusBadRequest)
-	}
-	if ops.setWindowOptionsCalled {
-		t.Error("SetWindowOptions must NOT be called for invalid role")
-	}
-	if ops.clearWindowRoleCalled {
-		t.Error("ClearWindowRoleExceptOnServer must NOT be called for invalid role")
+			if rec.Code != http.StatusBadRequest {
+				t.Errorf("status = %d, want %d", rec.Code, http.StatusBadRequest)
+			}
+			const message = "Role must be one of: operator (or empty to clear)"
+			if !strings.Contains(rec.Body.String(), message) {
+				t.Errorf("body = %q, want role validation error %q", rec.Body.String(), message)
+			}
+			if ops.setWindowOptionsCalled || ops.clearWindowRoleCalled {
+				t.Error("invalid role triggered a tmux write")
+			}
+		})
 	}
 }
 

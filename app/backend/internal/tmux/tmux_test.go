@@ -1605,10 +1605,15 @@ func TestRoleCarriersToClear(t *testing.T) {
 			nil,
 		},
 		{
-			"operator-run windows sit outside the radio and are never cleared",
-			[]string{"@3" + listDelim + "operator", "@4" + listDelim + RoleOperatorRun.String()},
+			"launcher-owned roles survive radio clear",
+			[]string{
+				"@3" + listDelim + "operator",
+				"@4" + listDelim + RoleOperatorRun.String(),
+				"@5" + listDelim + validate.RoleConductor.String(),
+				"@6" + listDelim + "unknown",
+			},
 			"@9",
-			[]string{"@3"},
+			[]string{"@3", "@6"},
 		},
 	}
 	for _, tt := range tests {

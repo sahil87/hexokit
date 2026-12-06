@@ -311,17 +311,21 @@ func (m Marker) String() string { return string(m) }
 // Role is an @rk_win_role value: "" (unset) or the window's role.
 type Role string
 
-// Role values. RoleOperatorRun is a stored-only role (an ephemeral
-// operator-loop run window): ParseRole rejects it, but tolerant reads of the
-// stored option accept it.
+// Role values. Launcher-owned roles are accepted by ParseStoredRole.
 const (
 	RoleNone        Role = ""
 	RoleOperator    Role = "operator"
 	RoleOperatorRun Role = "operator-run"
+	RoleConductor   Role = "conductor"
 )
 
 // String returns the stored option value.
 func (r Role) String() string { return string(r) }
+
+// IsLauncherOwned reports whether a role is stored-only and outside the operator radio.
+func (r Role) IsLauncherOwned() bool {
+	return r == RoleOperatorRun || r == RoleConductor
+}
 
 // Owner is an @rk_win_owner value: "" (unset) or "operator", recording that an
 // operator has taken responsibility for the window at least once.
@@ -412,16 +416,16 @@ func ParseMarker(s string) (Marker, error) {
 }
 
 // ParseRole parses a raw user-settable @rk_win_role value: ""/operator.
-// "operator-run" is stored-only and rejected.
+// Launcher-owned roles use ParseStoredRole.
 func ParseRole(s string) (Role, error) {
 	return parseClosedSet(s, "Role", roleTokens)
 }
 
 // ParseStoredRole parses a raw @rk_win_role value read back from tmux: the
-// user-settable set plus the stored-only RoleOperatorRun.
+// user-settable set plus launcher-owned roles.
 func ParseStoredRole(s string) (Role, error) {
-	if s == string(RoleOperatorRun) {
-		return RoleOperatorRun, nil
+	if r := Role(s); r.IsLauncherOwned() {
+		return r, nil
 	}
 	return ParseRole(s)
 }
