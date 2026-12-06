@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Our operator paid $3 an hour to reread its own chat.</title>
+  <meta name="description" content="A before/after pair: a line chart that climbs and crashes, beside a grid of dots where only a few are filled.">
+  <meta name="hexokit:status" content="draft">
+  <meta name="robots" content="noindex">
+  <!-- Use the URL printed by just whats-new-preview to load the shared assets. -->
+  <link rel="stylesheet" href="../_shared/banner.css">
+  <script src="../_shared/banner.js" defer></script>
+  <style>
+    /* The resting state is the finished picture: the line fully drawn and every dot visible. */
+    .compare { min-height: 0; align-items: stretch; gap: 14px; padding: 10px; }
+    .panel {
+      flex: 1;
+      min-width: 0;
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      gap: 6px;
+      padding: 10px;
+      border: 1px solid var(--bn-line);
+      border-radius: 5px;
+      background: var(--bn-bg);
+      font-size: 11px;
+    }
+    .panel-head { color: var(--bn-muted); text-transform: uppercase; letter-spacing: .06em; }
+    .panel-foot { color: var(--bn-muted); }
+    .panel-foot b { color: var(--bn-fg); font-weight: 600; }
+    .chart { width: 100%; height: auto; max-height: 112px; align-self: center; }
+    .chart .axis { stroke: var(--bn-line); stroke-width: 1; }
+    .chart .ctx {
+      fill: none;
+      stroke: var(--bn-warning);
+      stroke-width: 2;
+      stroke-linejoin: round;
+      stroke-dasharray: 1400;
+      stroke-dashoffset: 0;
+      animation: draw 7s ease-in-out infinite;
+    }
+    .chart text { font: 10px ui-monospace, monospace; fill: var(--bn-muted); }
+    .chart .lost { fill: var(--bn-warning); }
+    .day {
+      display: grid;
+      grid-template-columns: repeat(10, 1fr);
+      gap: 6px;
+      align-self: center;
+      justify-items: center;
+    }
+    .day i {
+      width: 11px;
+      height: 11px;
+      border: 1.5px solid var(--bn-line);
+      border-radius: 50%;
+      animation: pop 7s ease-out infinite;
+      animation-delay: calc(var(--i) * 0.08s);
+    }
+    .day i.ai { border-color: var(--bn-accent); background: var(--bn-accent); }
+    .arrow { align-self: center; color: var(--bn-muted); font-size: 16px; }
+
+    @keyframes draw { 0% { stroke-dashoffset: 1400; } 55%, 100% { stroke-dashoffset: 0; } }
+    @keyframes pop { 0% { opacity: 0; transform: scale(.4); } 6%, 100% { opacity: 1; transform: none; } }
+
+    @media (max-width: 440px) {
+      .compare { flex-direction: column; }
+      .arrow { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <main class="banner">
+    <div class="stage compare" role="img" aria-label="Before: the operator's chat grew to 967 thousand tokens and was reread on every check, then was summarised and lost its rules. After: a day of 40 checks in which only 4 started an AI.">
+      <div class="panel">
+        <span class="panel-head">Before · one long chat</span>
+        <svg class="chart" viewBox="0 0 260 145" aria-hidden="true">
+          <line class="axis" x1="0" y1="140" x2="260" y2="140"></line>
+          <polyline class="ctx" points="0,111.4 30,93.2 60,75.0 90,56.8 120,37.3 150,14.3 151,130.4 180,97.1 210,67.2 240,41.2 260,19.2"></polyline>
+          <text x="104" y="12">967K tokens</text>
+          <text class="lost" x="146" y="122" text-anchor="end">summarised,</text>
+          <text class="lost" x="146" y="134" text-anchor="end">rules lost</text>
+        </svg>
+        <span class="panel-foot">Reread every check. <b>$451</b> in 149 h.</span>
+      </div>
+      <span class="arrow" aria-hidden="true">→</span>
+      <div class="panel">
+        <span class="panel-head">Now · a day of checks</span>
+        <div class="day" aria-hidden="true">
+          <i style="--i:0"></i>
+          <i style="--i:1"></i>
+          <i style="--i:2"></i>
+          <i style="--i:3"></i>
+          <i style="--i:4"></i>
+          <i style="--i:5"></i>
+          <i class="ai" style="--i:6"></i>
+          <i style="--i:7"></i>
+          <i style="--i:8"></i>
+          <i style="--i:9"></i>
+          <i style="--i:10"></i>
+          <i style="--i:11"></i>
+          <i style="--i:12"></i>
+          <i style="--i:13"></i>
+          <i style="--i:14"></i>
+          <i style="--i:15"></i>
+          <i style="--i:16"></i>
+          <i class="ai" style="--i:17"></i>
+          <i style="--i:18"></i>
+          <i style="--i:19"></i>
+          <i style="--i:20"></i>
+          <i style="--i:21"></i>
+          <i style="--i:22"></i>
+          <i class="ai" style="--i:23"></i>
+          <i style="--i:24"></i>
+          <i style="--i:25"></i>
+          <i style="--i:26"></i>
+          <i style="--i:27"></i>
+          <i style="--i:28"></i>
+          <i style="--i:29"></i>
+          <i style="--i:30"></i>
+          <i style="--i:31"></i>
+          <i style="--i:32"></i>
+          <i style="--i:33"></i>
+          <i style="--i:34"></i>
+          <i class="ai" style="--i:35"></i>
+          <i style="--i:36"></i>
+          <i style="--i:37"></i>
+          <i style="--i:38"></i>
+          <i style="--i:39"></i>
+        </div>
+        <span class="panel-foot">○ a free check &nbsp; <b style="color: var(--bn-accent)">●</b> an AI ran</span>
+      </div>
+    </div>
+    <h1>Our operator paid $3 an hour to reread its own chat.</h1>
+    <p>A plain program now checks first. An AI runs only when something changed, starts fresh from a short brief, acts, and leaves a note on the item.</p>
+    <ul class="items">
+      <li><span class="tooltag">hexokit</span><span>About 9 in 10 checks finish without starting an AI.</span></li>
+      <li><span class="tooltag">hexokit</span><span>Its notes are its memory. Your chat with it never gets timer messages.</span></li>
+      <li><span class="tooltag">hexokit</span><span>Press <kbd>⌘J</kbd> and open the Activity tab to see every check.</span></li>
+    </ul>
+  </main>
+</body>
+</html>

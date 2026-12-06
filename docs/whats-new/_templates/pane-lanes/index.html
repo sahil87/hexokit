@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>fab hired a new reviewer for every round of fixes.</title>
+  <meta name="description" content="Before and after lanes of chips, with a struck-through old number and the new one.">
+  <meta name="hexokit:status" content="draft">
+  <meta name="robots" content="noindex">
+  <!-- Use the URL printed by just whats-new-preview to load the shared assets. -->
+  <link rel="stylesheet" href="../_shared/banner.css">
+  <script src="../_shared/banner.js" defer></script>
+  <style>
+    /* The resting state is the finished picture: every chip visible and the timer at 1.9. */
+    .lanes { min-height: 0; flex-direction: column; align-items: stretch; gap: 10px; }
+    .row { display: grid; grid-template-columns: 52px 1fr; align-items: center; gap: 10px; font-size: 11px; }
+    .row-label { color: var(--bn-muted); text-transform: uppercase; letter-spacing: .06em; }
+    .panes { display: flex; flex-wrap: wrap; gap: 6px; }
+    .pane {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 5px 7px;
+      border: 1px solid var(--bn-line);
+      border-radius: 4px;
+      background: var(--bn-bg);
+      animation: chip 8s ease-out infinite;
+      animation-delay: calc(var(--i) * 0.35s);
+    }
+    .pane .step { padding: 1px 5px; border-radius: 3px; background: color-mix(in srgb, var(--bn-fg) 7%, transparent); }
+    .pane .then { color: var(--bn-muted); }
+    .pane.new::after { content: "new pane"; margin-left: 4px; color: var(--bn-warning); font-size: 10px; }
+    .row.after .pane { border-color: var(--bn-accent); }
+    .count { color: var(--bn-muted); font-size: 11px; }
+    .timer {
+      display: flex;
+      align-items: baseline;
+      justify-content: center;
+      gap: 10px;
+      padding-top: 8px;
+      border-top: 1px dashed var(--bn-line);
+    }
+    .timer .label { color: var(--bn-muted); font-size: 11px; }
+    .timer .was { color: var(--bn-muted); font-size: 16px; text-decoration: line-through; }
+    .timer .now { color: var(--bn-accent); font-size: 22px; font-weight: 600; animation: chip 8s ease-out infinite; animation-delay: 2.6s; }
+
+    @keyframes chip { 0% { opacity: 0; transform: translateY(4px); } 5%, 100% { opacity: 1; transform: none; } }
+
+    @media (max-width: 440px) {
+      .row { grid-template-columns: 1fr; gap: 4px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="banner">
+    <div class="stage lanes" role="img" aria-label="Before: apply, review, a second review and hydrate each opened their own pane, four in all. Now: hydrate continues in the apply pane and the second review continues in the review pane, two panes in all. A second review drops from 6.3 to 1.9 minutes.">
+      <div class="row before">
+        <span class="row-label">Before</span>
+        <div class="panes">
+          <span class="pane" style="--i:0"><span class="step">apply</span></span>
+          <span class="pane" style="--i:1"><span class="step">review</span></span>
+          <span class="pane new" style="--i:2"><span class="step">review again</span></span>
+          <span class="pane new" style="--i:3"><span class="step">hydrate</span></span>
+          <span class="count">4 panes</span>
+        </div>
+      </div>
+      <div class="row after">
+        <span class="row-label">Now</span>
+        <div class="panes">
+          <span class="pane" style="--i:4"><span class="step">apply</span><span class="then">→</span><span class="step">hydrate</span></span>
+          <span class="pane" style="--i:5"><span class="step">review</span><span class="then">→</span><span class="step">review again</span></span>
+          <span class="count">2 panes</span>
+        </div>
+      </div>
+      <div class="timer">
+        <span class="label">second review, median</span>
+        <span class="was">6.3 min</span>
+        <span class="now">1.9 min</span>
+      </div>
+    </div>
+    <h1>fab hired a new reviewer for every round of fixes.</h1>
+    <p>Now the reviewer who found the problem checks the fix, and hydrate runs in the pane that wrote the code. Each worker reads about two-thirds less instruction text.</p>
+    <ul class="items">
+      <li><span class="tooltag">fab-kit</span><span>A round of fixes: 4.5 → 3.1 min. A second review: 6.3 → 1.9 min.</span></li>
+      <li><span class="tooltag">fab-kit</span><span>fab no longer asks a bot to review. Run <code>/git-pr-review</code> when you want one.</span></li>
+      <li><span class="tooltag">fab-kit</span><span>Needs fab-kit 2.32.4 or later: <code>fab update</code>, then <code>fab upgrade-repo</code>.</span></li>
+    </ul>
+  </main>
+</body>
+</html>

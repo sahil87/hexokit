@@ -42,9 +42,36 @@ Each page also declares exactly one of each shared asset, in exactly this form:
 
 The corner card shows the newest unread release post that is newer than the reader's newest read post, up to the minor they are running. That is at most one card per upgrade. Every published post stays in Help → What's new.
 
+What follows from that:
+
+- **Skipped posts stay in Help.** Someone who upgrades from 3.27 to 3.37 gets one card, the newest post. The posts in between are only in Help history, and nothing points to them.
+- **A fresh install sees the telemetry notice, then `welcome/`, then the newest release post.** The release posts before that are only in Help.
+- **Patch releases get no post.** A feature that ships in a patch is announced in that minor's post or a later one.
+- **Must-see compiled notices come first.** An undismissed notice in `internal/announce/registry.go` takes the slot before any post.
+- **A post can take up to a day to appear.** Each browser checks the feed at most once every 24 hours.
+
+## Planning posts
+
+1. **Each post stands alone.** Assume the reader saw no earlier post. Never write "part 2" or "as we said last time".
+2. **Repeat the best features.** Every few minors, publish a round-up of the features a new user should know about, so they don't stay buried in Help history. Keep `welcome/` current too.
+3. **Keep posts as drafts until their minor ships.** The app hides posts newer than the running minor, but the public archive lists every published post immediately.
+4. **Lead with what is invisible.** Features that are on by default with no UI need a post most, so people are not surprised by them.
+5. **Only claim what was measured.** Quote measured numbers with their basis, and leave out estimates or whole-system claims that a study did not show.
+
 ## Voice
 
-Short, dry and specific. The title is a joke or a plain statement, the teaser is one or two sentences, and a few item rows carry `tooltag` labels. See `_templates/` and `welcome/`.
+- Easygoing and light, not too serious. A playful title, a friendly lede, items written like a colleague's tip ("Polite: it waits until the agent is idle").
+- Name the actor. HexoKit, fab or the operator does things, never an unexplained "we". The reader is never the joke.
+- The facts stay exact under the playful tone. A reader who skips the jokes still learns what changed and how to use it.
+- The teaser is one or two sentences, and up to four item rows carry `tooltag` labels (`hexokit`, `fab-kit`, `gig`, `wt`, `idea`, `tu`, `hop`, `shll`). A post about another tool notes the version it needs, such as "fab-kit 2.32.4+".
+- End with a key to press or a command to type.
+- No emoji, no "excited to announce". An occasional "?!" is fine, a row of exclamation marks is not.
+
+## Graphics
+
+- **Sketches** (`3.27`–`3.29`): hand-drawn stick figures in round-capped SVG strokes, wobbled by an inline `feTurbulence` + `feDisplacementMap` filter. HexoKit, and HexoKit features such as the operator, get a hexagon head. Keep text outside the filtered group so it stays crisp. Leave room in speech bubbles for the monospace fallback, which is wider than a comic font. Check that direction and objects read at a glance: who is chasing whom, and what the object is.
+- **Diagrams** (`_templates/agent-terminal`, `chart-vs-dots`, `pane-lanes`, `live-miniature`, `toolkit-map`, `compiler-warnings`): app-like cards, charts and terminals, for posts that need data or UI.
+- In both styles, write the CSS so the resting state is the finished picture and animations only move into it. Reduced motion turns animations off, so the reader then sees that resting state. A typical page is a stage of about 200–230 px, a title, a short paragraph and up to four items.
 
 ## Workflow
 

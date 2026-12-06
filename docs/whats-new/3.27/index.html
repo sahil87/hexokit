@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CI failed at 2 a.m.?! HexoKit tells your agent now.</title>
+  <meta name="description" content="When an agent's PR breaks CI or hits a merge conflict, HexoKit pokes the agent so it can fix it. You keep sleeping.">
+  <meta name="hexokit:status" content="draft">
+  <meta name="robots" content="noindex">
+  <link rel="stylesheet" href="../_shared/banner.css">
+  <script src="../_shared/banner.js" defer></script>
+  <style>
+    /* Resting state: both runners in stride A, flames lit, bubble shown. */
+    .sketch-stage { min-height: 0; padding: 6px; }
+    .sketch { width: 100%; height: auto; max-height: 196px; }
+    .ink { fill: none; stroke: var(--bn-fg); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+    .ink-soft { fill: none; stroke: var(--bn-muted); stroke-width: 2; stroke-linecap: round; }
+    .hex { fill: color-mix(in srgb, var(--bn-accent) 14%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.8; stroke-linejoin: round; }
+    .box { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.6; stroke-linejoin: round; }
+    .flame { fill: color-mix(in srgb, var(--bn-warning) 30%, var(--bn-bg)); stroke: var(--bn-warning); stroke-width: 2.2; stroke-linejoin: round; transform-box: fill-box; transform-origin: 50% 100%; animation: flicker .5s ease-in-out infinite alternate; }
+    .flame.f2 { animation-duration: .37s; }
+    .dot { fill: var(--bn-fg); }
+    .label { font: 700 15px ui-monospace, monospace; fill: var(--bn-fg); text-anchor: middle; }
+    .bad { font: 700 13px ui-monospace, monospace; fill: var(--bn-warning); text-anchor: middle; }
+    .bubble { fill: var(--bn-bg); stroke: var(--bn-muted); stroke-width: 1.6; }
+    .say { font: 13px "Comic Sans MS", "Comic Neue", "Chalkboard SE", "Segoe Print", ui-monospace, monospace; fill: var(--bn-fg); }
+    .shout { fill: var(--bn-warning); }
+    .runner { animation: bob .4s ease-in-out infinite alternate; }
+    .runner.r2 { animation-delay: .2s; }
+    .stride-b { opacity: 0; animation: stride-b .4s steps(1) infinite; }
+    .stride-a { animation: stride-a .4s steps(1) infinite; }
+
+    @keyframes flicker { from { transform: scaleY(1) skewX(-4deg); } to { transform: scaleY(1.18) skewX(5deg); } }
+    @keyframes bob { from { transform: translateY(0); } to { transform: translateY(-4px); } }
+    @keyframes stride-a { 0% { opacity: 1; } 50% { opacity: 0; } }
+    @keyframes stride-b { 0% { opacity: 0; } 50% { opacity: 1; } }
+  </style>
+</head>
+<body>
+  <main class="banner">
+    <div class="stage sketch-stage">
+      <svg class="sketch" viewBox="0 0 620 200" role="img" aria-label="A sketch: a stick figure with a box head labelled CI runs away with its head on fire. A hexagon-headed stick figure, HexoKit, runs after it saying it will tell the agent.">
+        <defs>
+          <filter id="rough"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="4"></feTurbulence><feDisplacementMap in="SourceGraphic" scale="2.6"></feDisplacementMap></filter>
+        </defs>
+        <g filter="url(#rough)">
+          <path class="ink-soft" d="M18 178 Q160 174 300 178 T600 177"></path>
+          <!-- speed lines sit behind each runner -->
+          <path class="ink-soft" d="M130 96 h-36 M136 112 h-50 M128 128 h-30"></path>
+          <path class="ink-soft" d="M366 70 h-36 M372 86 h-50 M364 102 h-30"></path>
+          <!-- dust kicked up behind the back feet -->
+          <path class="ink-soft" d="M112 170 q-6 -8 -14 -4 q-6 -6 -12 2 M350 170 q-6 -8 -14 -4 q-6 -6 -12 2"></path>
+
+          <!-- CI, on fire, running right: flames stream back, body leans forward, eyes front -->
+          <g class="runner">
+            <path class="flame" d="M398 56 C390 48 380 42 364 38 C378 34 388 38 394 42 C390 32 382 24 372 16 C392 18 404 30 410 44 C412 36 412 30 410 22 C422 32 426 46 422 56 Z"></path>
+            <path class="flame f2" d="M424 56 C418 48 410 42 398 38 C412 34 424 40 432 50 C433 52 433 54 432 56 Z"></path>
+            <rect class="box" x="388" y="56" width="56" height="44" rx="6"></rect>
+            <circle class="dot" cx="426" cy="67" r="2.4"></circle>
+            <circle class="dot" cx="436" cy="67" r="2.4"></circle>
+            <ellipse class="ink" cx="432" cy="80" rx="3" ry="4"></ellipse>
+            <path class="ink" d="M414 100 L398 138"></path>
+            <path class="ink" d="M410 110 L432 120 L448 106 M410 110 L390 116 L378 104"></path>
+            <g class="stride-a"><path class="ink" d="M398 138 L422 156 L434 176 M398 138 L384 158 L362 154"></path></g>
+            <g class="stride-b"><path class="ink" d="M398 138 L408 160 L414 176 M398 138 L390 162 L376 172"></path></g>
+          </g>
+
+          <!-- HexoKit, hexagon head, running after it: leaning in, eyes on CI -->
+          <g class="runner r2">
+            <path class="hex" d="M174 40 L198 40 L210 61 L198 82 L174 82 L162 61 Z"></path>
+            <circle class="dot" cx="192" cy="57" r="2.4"></circle>
+            <circle class="dot" cx="202" cy="57" r="2.4"></circle>
+            <path class="ink" d="M188 69 Q196 74 203 68"></path>
+            <path class="ink" d="M184 82 L160 132"></path>
+            <path class="ink" d="M178 96 L200 104 L216 92 M178 96 L158 104 L146 94"></path>
+            <g class="stride-a"><path class="ink" d="M160 132 L184 150 L196 172 M160 132 L146 152 L124 150"></path></g>
+            <g class="stride-b"><path class="ink" d="M160 132 L170 154 L176 174 M160 132 L152 156 L138 166"></path></g>
+          </g>
+        </g>
+        <g class="runner"><text class="label" x="408" y="94" style="font-size: 13px">CI</text></g>
+        <text class="say shout" x="456" y="50">aaah</text>
+        <path class="bubble" d="M206 14 H346 Q354 14 354 22 V44 Q354 52 346 52 H230 L206 64 L220 52 H206 Q198 52 198 44 V22 Q198 14 206 14 Z"></path>
+        <text class="say" x="276" y="38" text-anchor="middle">telling your agent</text>
+      </svg>
+    </div>
+    <h1>CI failed at 2 a.m.?! HexoKit tells your agent now.</h1>
+    <p>Failing check or merge conflict on an agent's PR? HexoKit drops a short note into that agent's terminal and the agent gets to work. You keep sleeping.</p>
+    <ul class="items">
+      <li><span class="tooltag">hexokit</span><span>Polite: it waits until the agent is idle. One poke per new commit.</span></li>
+      <li><span class="tooltag">hexokit</span><span>Not pushy: after 3 tries it stops and pings you instead.</span></li>
+      <li><span class="tooltag">hexokit</span><span>Works with the laptop closed. Not your thing? <code>pr_nudge: false</code> in <code>~/.config/hexokit/config.yaml</code>.</span></li>
+    </ul>
+  </main>
+</body>
+</html>

@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CI failed at 2 a.m.?! HexoKit tells your agent now.</title>
+  <meta name="description" content="A status card beside a miniature agent terminal: an event arrives, the agent works through it, the card turns green.">
+  <meta name="hexokit:status" content="draft">
+  <meta name="robots" content="noindex">
+  <!-- Use the URL printed by just whats-new-preview to load the shared assets. -->
+  <link rel="stylesheet" href="../_shared/banner.css">
+  <script src="../_shared/banner.js" defer></script>
+  <style>
+    /* The resting state is the finished story: the check is green and every line is visible. */
+    .nudge { align-items: stretch; gap: 16px; }
+    .pr {
+      flex: 0 0 150px;
+      display: grid;
+      align-content: start;
+      gap: 6px;
+      padding: 10px;
+      border: 1px solid var(--bn-line);
+      border-radius: 5px;
+      background: var(--bn-bg);
+      font-size: 12px;
+    }
+    .pr-head { color: var(--bn-muted); }
+    .check { display: flex; align-items: center; gap: 6px; }
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--bn-accent);
+      animation: dot 9s step-end infinite;
+    }
+    .states { display: grid; }
+    .states > span { grid-area: 1 / 1; }
+    .state-ok { color: var(--bn-accent); animation: show-ok 9s step-end infinite; }
+    .state-bad { color: var(--bn-warning); opacity: 0; animation: show-bad 9s step-end infinite; }
+    .moon {
+      margin-top: auto;
+      padding-top: 8px;
+      border-top: 1px dashed var(--bn-line);
+      color: var(--bn-muted);
+      font-size: 11px;
+    }
+    .term {
+      flex: 1;
+      min-width: 0;
+      display: grid;
+      align-content: start;
+      gap: 6px;
+      padding: 10px;
+      border: 1px solid var(--bn-line);
+      border-radius: 5px;
+      background: color-mix(in srgb, var(--bn-fg) 4%, var(--bn-bg));
+      font-size: 12px;
+      line-height: 1.45;
+    }
+    .term-head { color: var(--bn-muted); font-size: 11px; }
+    .line { animation: 9s ease-out infinite; }
+    .line.l1 { animation-name: line-1; }
+    .line.l2 { animation-name: line-2; }
+    .line.l3 { animation-name: line-3; }
+    .line.l4 { animation-name: line-4; }
+    .from { color: var(--bn-warning); }
+    .agent { color: var(--bn-muted); }
+    .agent b { color: var(--bn-fg); font-weight: 400; }
+    .done { color: var(--bn-accent); }
+
+    @keyframes dot {
+      0% { background: var(--bn-muted); }
+      12% { background: var(--bn-warning); }
+      78% { background: var(--bn-accent); }
+    }
+    @keyframes show-ok { 0% { opacity: 0; } 78% { opacity: 1; } }
+    @keyframes show-bad { 0% { opacity: 0; } 12% { opacity: 1; } 78% { opacity: 0; } }
+    @keyframes line-1 { 0%, 18% { opacity: 0; transform: translateY(4px); } 24%, 100% { opacity: 1; transform: none; } }
+    @keyframes line-2 { 0%, 36% { opacity: 0; transform: translateY(4px); } 42%, 100% { opacity: 1; transform: none; } }
+    @keyframes line-3 { 0%, 54% { opacity: 0; transform: translateY(4px); } 60%, 100% { opacity: 1; transform: none; } }
+    @keyframes line-4 { 0%, 72% { opacity: 0; transform: translateY(4px); } 78%, 100% { opacity: 1; transform: none; } }
+
+    @media (max-width: 440px) {
+      .nudge { flex-direction: column; }
+      .pr { flex: none; }
+      .moon { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <main class="banner">
+    <div class="stage nudge" role="img" aria-label="A pull request's CI check fails. HexoKit types a note into the agent's terminal, the agent pushes a fix, and the check turns green.">
+      <div class="pr">
+        <span class="pr-head">PR #412 · fix-sidebar-scroll</span>
+        <span class="check"><span class="dot"></span><span>checks</span></span>
+        <span class="states"><span class="state-bad">1 failing</span><span class="state-ok">all passing</span></span>
+        <span class="moon">☾ no browser open</span>
+      </div>
+      <div class="term">
+        <span class="term-head">agent · fix-sidebar-scroll</span>
+        <span class="line l1"><span class="from">HexoKit PR watch:</span> CI is failing on PR #412 at 3f9c2e1 (`gh pr checks 412`).</span>
+        <span class="line l2 agent">● <b>Reading the failing check</b>: sidebar.test.tsx, 1 failure</span>
+        <span class="line l3 agent">● <b>Fixed the scroll offset</b> and ran the tests again</span>
+        <span class="line l4 done">● Pushed 7c1e9b2. Waiting for CI.</span>
+      </div>
+    </div>
+    <h1>CI failed at 2 a.m.?! HexoKit tells your agent now.</h1>
+    <p>Failing check or merge conflict on an agent's PR? HexoKit drops a short note into that agent's terminal and the agent gets to work. You keep sleeping.</p>
+    <ul class="items">
+      <li><span class="tooltag">hexokit</span><span>Polite: it waits until the agent is idle. One poke per new commit.</span></li>
+      <li><span class="tooltag">hexokit</span><span>Not pushy: after 3 tries it stops and pings you instead.</span></li>
+      <li><span class="tooltag">hexokit</span><span>Works with the laptop closed. Not your thing? <code>pr_nudge: false</code> in <code>~/.config/hexokit/config.yaml</code>.</span></li>
+    </ul>
+  </main>
+</body>
+</html>
