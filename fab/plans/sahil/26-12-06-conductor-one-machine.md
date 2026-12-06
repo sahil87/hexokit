@@ -95,6 +95,86 @@ board; how the dashboard lists it; and what `rk daemon restart` and `restart --f
 is the Conductor's home, or it is not and the home is a dedicated protected server. M3 follows the
 result.
 
+### M2 result
+
+Run on 2026-12-06 with the installed `rk` v3.28.4 (main is that tag plus this plan's commit), tmux
+3.8 and Claude Code 2.1.332. No code changed.
+
+**How it was run.** Two setups:
+
+- **Live `rk-daemon` server**, for everything except restarts: a session `m2-trial` holding one
+  Claude Code agent started with `rk tab new -L rk-daemon --session =m2-trial … -- claude …`. The
+  session, its board pin and its cron entries were removed afterwards; the live daemon was never
+  stopped or restarted.
+- **Isolated scratch setup**, for stop and restart: a second daemon under `env -i` with a private
+  `HOME`, XDG directories, `TMUX_TMPDIR` and port (the same isolation `just demo`'s CLI lane uses),
+  torn down afterwards. The agent there was a stand-in: a long-running process named `claude` that
+  stamps its state through the real `rk agent hook` command. A real agent was not carried across a
+  restart.
+
+**Checks.**
+
+| Check | Result |
+|---|---|
+| Agent hooks record state and session | Yes. The pane carried `@rk_pane_agent_state idle:<epoch>:<pid>` and `@rk_pane_agent_session claude:<uuid>` at boot, and the idle epoch advanced after a turn. `rk mux process` detects the agent process and `rk mux inventory` lists the pane as `idle` |
+| `rk mux send -L rk-daemon` | Yes: `delivered`, and `--await=idle` returned `idle` |
+| `rk mux await -L rk-daemon` | Yes, for `--until idle`. `rk tab new --ready` reported `ready` on a normal boot; `--ready` fails on the folder-trust dialog (finding 4) |
+| `rk mux capture -L rk-daemon` | Yes, by pane and by window id, including `--classify --json` |
+| `@rk_win_role` can be set | Only as a raw tmux option today. `conductor` is stored and `rk tab show` prints it, but every typed reader drops it (finding 2) |
+| Pinned to a board | Yes. `rk board pin <board> @N -L rk-daemon` links the window into `_rk-pin-N`, and `rk board show` lists it with server `rk-daemon`. `rk mux` still addresses the window by the same ids. Unpinning the last window removes the board |
+| How the dashboard lists it | `GET /api/servers` returns `rk-daemon` with `protected: true, managed: true` and no rank. The frontend treats it as an infrastructure server: sorted last, dimmed, not reorderable. `GET /api/sessions?server=rk-daemon` lists the trial session beside `rk-daemon`, `rk-code-server`, `rk-gui` and `rk-jobs`, with the agent's state, provider and session reference. Read from the live API and the frontend source; not viewed in a browser |
+| Cron delivery (not on M2's list, added because the Conductor is woken this way) | The daemon's tick covers `rk-daemon`. A one-shot `--in 15s --pane %N` entry was delivered one second late and the agent answered. The same entry with `--role conductor` logged `skipped-absent` (finding 2) |
+
+**Stop and restart, on the isolated setup.**
+
+| Action | Agent in its own session | Agent in the `rk-daemon` session |
+|---|---|---|
+| `rk daemon restart`, from outside tmux | Survives: same process, same state and session options, role, board pin and cron entry; the tmux server process is unchanged | Killed with the session |
+| `rk daemon restart`, from a pane in the agent's session | Survives; the restart completes in 0.3 s | not run |
+| `rk daemon stop`, then `rk daemon start` | Survives both. `rk board` fails while the daemon is down | not run |
+| `rk daemon restart --full`, from a pane on `rk-daemon` | Refused: "refusing --full from inside the rk-daemon tmux server". Nothing changes | not run |
+| `rk daemon restart --full`, from outside tmux | Killed with the server. The session and board pin are gone. The cron entry's file survives with a pane target that no longer exists | not run |
+
+**Findings M3 has to account for.**
+
+1. **The agent needs its own session, named explicitly.** `rk tab new -L rk-daemon` with no
+   `--session` lands in the `rk-daemon` session beside `serve` (`session_rung: "server"`). A window
+   there dies on every plain restart, and it makes that restart wait out the 12 s stop grace period
+   and fall back to `kill-session` (12.1 s against 0.3 s).
+2. **The role needs the typed constant before anything can use it.** The window-options API rejects
+   `conductor` ("Role must be one of: operator"). A raw `conductor` value reads as no role in the
+   sessions API and in cron's role lookup, so `--role conductor` cannot resolve until M3 adds the
+   constant.
+3. **A `_rk-`-prefixed session name does not hide the session by itself.** `rk mux sessions --all`
+   labels it `reserved`, but `GET /api/sessions` still returns it as an ordinary session, and
+   `rk mux panes` and `rk mux inventory` list its panes. The operator's
+   session is hidden by a rule specific to `_rk-operator`; the Conductor's session needs its own.
+4. **The user's home as working directory stops Claude Code at a trust dialog on every start.** The
+   dialog says "This is your home folder, so Yes lasts for this session only", and its default
+   choice is "No, exit". `rk tab new --ready` and `rk mux await --ready` do not classify it: they
+   read the menu row as a draft and fail with "agent input holds unsent text". The trial agent was
+   moved to an already-trusted directory. M3 needs a working directory whose trust persists; a
+   respawn into the home directory (M5) would meet the same dialog.
+5. **`--full` and a reboot end the Conductor, and nothing brings it back.** The snapshotter records
+   `rk-daemon`, but recovery never offers it (`infraServerName` in `internal/snapshot/restorable.go`;
+   `rk skill restore` says to leave it out). This fits the plan: the Conductor's memory is its note,
+   and `rk conductor` or a cron entry with `--if-absent respawn` starts a new one. `--full` is a
+   manual verb, and the Conductor cannot run it on its own server.
+6. **Protection comes with the server.** `rk mux kill` on a pane there is refused without `--force`
+   (observed), and `rk mux reap` skips the server (`internal/tmux/reaper.go`; not run). A dedicated
+   server would have to be marked protected to get the same.
+
+**Not tested.**
+
+- A reboot, `rk update`'s restart and the dashboard's restart button (`POST /api/restart`). The last
+  two go through the same sequencer as `rk daemon restart` without `--full`
+  (`docs/memory/run-kit/daemon-lifecycle.md`); they were not run because they act on the installed
+  binary and the live daemon.
+- `rk role operator` on `rk-daemon`.
+- Another agent CLI. Only Claude Code was started.
+
+**`rk-daemon` is the Conductor's home.**
+
 ---
 
 ## M3 — `rk conductor`
