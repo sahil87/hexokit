@@ -43,18 +43,24 @@ func runMCPCmd(t *testing.T, stdin string, args ...string) (string, string, erro
 	t.Helper()
 	resetRootFlagState(t)
 	reset := func() {
+		resetFlagChanged(rootCmd, hostFlagName)
 		resetFlagChanged(mcpCmd, "help")
-		resetFlagChanged(mcpToolsCmd, "host", "json", "help")
-		resetFlagChanged(mcpCallCmd, "host", "input", "help")
+		resetFlagChanged(mcpToolsCmd, "json", "help")
+		resetFlagChanged(mcpCallCmd, "input", "help")
 	}
 	reset()
+	t.Cleanup(reset)
+	return captureRootCmd(t, stdin, append([]string{"mcp"}, args...)...)
+}
+
+func captureRootCmd(t *testing.T, stdin string, args ...string) (string, string, error) {
+	t.Helper()
 	var stdout, stderr strings.Builder
 	rootCmd.SetIn(strings.NewReader(stdin))
 	rootCmd.SetOut(&stdout)
 	rootCmd.SetErr(&stderr)
-	rootCmd.SetArgs(append([]string{"mcp"}, args...))
+	rootCmd.SetArgs(args)
 	t.Cleanup(func() {
-		reset()
 		rootCmd.SetIn(nil)
 		rootCmd.SetOut(nil)
 		rootCmd.SetErr(nil)
@@ -179,8 +185,13 @@ func TestMCPClientHelpDump(t *testing.T) {
 		t.Fatal("help-dump omits mcp")
 	}
 	for _, child := range []string{"tools", "call"} {
-		if _, ok := childByName(mcpNode, child); !ok {
-			t.Errorf("help-dump omits mcp %s", child)
+		node, ok := childByName(mcpNode, child)
+		if !ok {
+			t.Fatalf("help-dump omits mcp %s", child)
+		}
+		_, global, _ := strings.Cut(node.Text, "Global Flags:")
+		if !strings.Contains(global, "--host string") || strings.Count(node.Text, "--host string") != 1 {
+			t.Errorf("mcp %s help must show --host once under Global Flags", child)
 		}
 	}
 	for _, args := range [][]string{{"bogus"}, {"call"}, {"call", "status", "--json"}} {
@@ -189,4 +200,25 @@ func TestMCPClientHelpDump(t *testing.T) {
 			t.Errorf("rk mcp %v = %q, %v; want exit 2 and no document", args, out, err)
 		}
 	}
+}
+
+func TestMCPClientUsesLocalDaemonWithoutHost(t *testing.T) {
+	_, endpoint := serveMCPCommands(t, "printf '%s\\n' '{\"ok\":true,\"result\":{\"local\":true}}'")
+	pointConfigAt(t, endpoint)
+	t.Run("tools", func(t *testing.T) {
+		out, _, err := runMCPCmd(t, "", "tools", "status", "--json")
+		if err != nil || !strings.Contains(string(readMCPEnvelope(t, out, 0).Result), endpoint+"/mcp") {
+			t.Fatalf("local listing = %q, %v", out, err)
+		}
+	})
+	t.Run("call", func(t *testing.T) {
+		out, _, err := runMCPCmd(t, "", "call", "status")
+		if err != nil {
+			t.Fatalf("local call = %q, %v", out, err)
+		}
+		var result struct{ Local bool }
+		if err := json.Unmarshal(readMCPEnvelope(t, out, 0).Result, &result); err != nil || !result.Local {
+			t.Fatalf("local call = %q, %v", out, err)
+		}
+	})
 }

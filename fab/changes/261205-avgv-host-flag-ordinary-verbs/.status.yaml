@@ -1,0 +1,58 @@
+id: avgv
+name: 261205-avgv-host-flag-ordinary-verbs
+created: 2026-12-05T21:18:19Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 17
+    acceptance_count: 39
+    acceptance_completed: 39
+confidence:
+    certain: 6
+    confident: 11
+    tentative: 0
+    unresolved: 0
+    score: 3.8
+    fuzzy: true
+    dimensions:
+        signal: 69.1
+        reversibility: 80.3
+        competence: 83.5
+        disambiguation: 74.1
+stage_metrics:
+    intake: {started_at: "2026-12-05T21:18:19Z", driver: fab-new, iterations: 1, completed_at: "2026-12-05T21:23:06Z", first_started_at: "2026-12-05T21:18:19Z", active_s: 230}
+    apply: {started_at: "2026-12-05T22:05:27Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-05T22:15:51Z", first_started_at: "2026-12-05T21:23:06Z", active_s: 2203}
+    review: {started_at: "2026-12-05T22:15:51Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-05T22:31:35Z", first_started_at: "2026-12-05T21:49:25Z", active_s: 1906}
+    hydrate: {started_at: "2026-12-05T22:31:35Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T22:36:49Z", first_started_at: "2026-12-05T22:31:35Z", active_s: 314}
+    ship: {started_at: "2026-12-05T22:36:49Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T22:38:46Z", first_started_at: "2026-12-05T22:36:49Z", active_s: 117}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1296
+base_branch: main
+change_type_source: explicit
+true_impact:
+    added: 2286
+    deleted: 73
+    net: 2213
+    excluding:
+        added: 1431
+        deleted: 36
+        net: 1395
+    tests:
+        added: 819
+        deleted: 18
+        net: 801
+    computed_at: "2026-12-05T22:38:46Z"
+    computed_at_stage: ship
+summary: Dispatch allowlisted rk verbs over the root --host flag with local validation and a marker scoped to the MCP tool process
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-06T03:16:12Z

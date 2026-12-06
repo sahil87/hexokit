@@ -108,6 +108,8 @@ See the [riff guide](docs/site/workflows.md) for the full reference.
 
 Start the HTTP server in the foreground. Configurable via `RK_HOST` (default `127.0.0.1`) and `RK_PORT` (default `6123`). The port also has a durable home: set `port: 4000` in `~/.config/hexokit/config.yaml` and run `rk daemon restart` — `RK_PORT` still wins when set (precedence: default 6123 < config.yaml < `RK_PORT`).
 
+`RK_HOST` and `RK_PORT` control the daemon's bind address. The global `--host` flag selects a machine for a command to run on over MCP.
+
 ```bash
 rk serve                                # foreground on 127.0.0.1:6123
 RK_HOST=0.0.0.0 RK_PORT=8080 rk serve   # bind all interfaces, port 8080
@@ -237,6 +239,8 @@ For zsh and bash the block also keeps the tmux guard shim (`~/.local/share/rk/sh
 | `rk desktop` | Install/update the desktop app on macOS and Linux (`install`, `update`, `status`, `uninstall`). |
 | `rk remote` | Use SSH-only machines as HexoKit hosts (`add`, `connect`, `list`, `status`, `disconnect`, `remove`). |
 | `rk completion` | Generate shell completion scripts (or use `rk shell-init` for eval-safe output). |
+
+Use the global `--host <name|url>` flag to run an allowlisted command through another machine's MCP endpoint. For example, `rk mux panes -L work --json --host build-1` lists panes on the remote machine's `work` server.
 
 The `rk operator` chat uses gig's `orchestrator` role. Older gig releases that lack it use `session`.
 

@@ -1,8 +1,8 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page, type Request } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { CONFIRMATION_WINDOW_MS } from "../../src/lib/switch-overlay";
-import { gotoWindow, resolveWindow, seedComposeStrip } from "./_ready";
-import { TMUX_SERVER, capturePane, createSession, killSession, listWindows, newWindow } from "./_tmux";
+import { READY_TIMEOUT, gotoWindow, resolveWindow, seedComposeStrip } from "./_ready";
+import { TMUX_SERVER, capturePane, createSession, killSession, listClients, listWindows, newWindow } from "./_tmux";
 
 /**
  * External tmux window switches: on the home-tab terminal route the URL,
@@ -28,9 +28,20 @@ import { TMUX_SERVER, capturePane, createSession, killSession, listWindows, newW
  * overlay's bound: when tmux's `efs-a` and the external switch land in one
  * snapshot, the overlay never sees its confirmation and releases the URL at
  * its deadline.
+ *
+ * The page selects `efs-a` in tmux by two asynchronous routes: its terminal
+ * stream selects the window on the server before attaching a client, and the
+ * page POSTs a select when its first snapshot names another window. A select
+ * that lands after the external switch puts tmux back on `efs-a` for good, so
+ * the alignment wait also requires the terminal client to be attached and no
+ * select request to be in flight (a `beforeEach` listener counts them).
  */
 
 const TEST_SESSION = `e2e-follow-${Date.now()}`;
+
+const SELECT_REQUEST = /\/api\/windows\/[^/]+\/select/;
+/** The page's `POST /api/windows/:id/select` requests still in flight. */
+let pendingSelects = 0;
 
 /** A verified overlay ignores a snapshot that reports the pre-switch window
  *  (it may predate the select), so following an external switch back to that
@@ -64,8 +75,14 @@ async function expectFollowed(page: Page, windowId: string, name: string, timeou
   await expect(page.getByRole("button", { name: `Rename tab ${name}` })).toBeVisible();
 }
 
-/** Wait until the cold deep-link's alignment has reached tmux. */
+/** Wait until the cold deep-link's alignment has reached tmux. The terminal
+ *  stream selects the window before it attaches its client, so an attached
+ *  client means that select has landed. */
 async function expectAligned(windowId: string): Promise<void> {
+  await expect
+    .poll(() => listClients().some((client) => client.session === TEST_SESSION), { timeout: READY_TIMEOUT })
+    .toBe(true);
+  await expect.poll(() => pendingSelects).toBe(0);
   await expect.poll(() => tmuxActiveWindow(TEST_SESSION)).toBe(windowId);
 }
 
@@ -88,6 +105,15 @@ test.describe("Viewed window follows tmux", () => {
       ],
     });
     await seedComposeStrip(page, true);
+    pendingSelects = 0;
+    const settled = (request: Request) => {
+      if (SELECT_REQUEST.test(request.url())) pendingSelects--;
+    };
+    page.on("request", (request) => {
+      if (SELECT_REQUEST.test(request.url())) pendingSelects++;
+    });
+    page.on("requestfinished", settled);
+    page.on("requestfailed", settled);
   });
 
   test.afterAll(() => {
@@ -103,7 +129,9 @@ test.describe("Viewed window follows tmux", () => {
    * Steps:
    * 1. Resolve `efs-a` and `efs-b` (tmux leaves `efs-b` active).
    * 2. Deep-link to `efs-a`; assert URL and heading name `efs-a`, and poll
-   *    until tmux reports `efs-a` active (the page aligned tmux to the URL).
+   *    until the page's terminal client is attached, no select request is in
+   *    flight, and tmux reports `efs-a` active (the page aligned tmux to the
+   *    URL).
    * 3. Run `tmux select-window` to `efs-b` on the rig's socket.
    * 4. Assert URL and heading follow to `efs-b`, within the switch overlay's
    *    bound.
@@ -134,7 +162,8 @@ test.describe("Viewed window follows tmux", () => {
    *
    * Steps:
    * 1. Resolve `efs-a`; deep-link to it, assert URL and heading name
-   *    `efs-a`, and poll until tmux reports `efs-a` active.
+   *    `efs-a`, and poll until the page's terminal client is attached, no
+   *    select request is in flight, and tmux reports `efs-a` active.
    * 2. Run `tmux new-window` named `efs-riff` on the rig's socket (it becomes
    *    the session's active window).
    * 3. Resolve `efs-riff`; assert URL and heading follow it, within the switch
