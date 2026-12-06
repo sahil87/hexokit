@@ -75,7 +75,7 @@ func TestNoticeMarksAndExternalEdits(t *testing.T) {
 	})
 	now := time.Date(2026, 12, 5, 13, 0, 0, 0, time.UTC)
 	s.now = func() time.Time { return now }
-	notices, posts := s.Snapshot()
+	notices, posts, _ := s.Snapshot()
 	if len(notices) != 2 || notices[0].ID != "newer" || notices[0].Dismissed || len(posts) != 0 {
 		t.Fatalf("unexpected fresh state: %v, %v", notices, posts)
 	}
@@ -119,14 +119,14 @@ func TestNoticeMarksAndExternalEdits(t *testing.T) {
 	if err != nil || string(before) != string(after) {
 		t.Fatalf("repeat dismissal changed file: %v", err)
 	}
-	notices, _ = s.Snapshot()
+	notices, _, _ = s.Snapshot()
 	if !notices[0].Dismissed || !notices[1].Dismissed {
 		t.Fatalf("dismissals missing: %v", notices)
 	}
 	if err := os.WriteFile(path, []byte(`{"schema":1,"posts":{"3.26":{"read_at":"2026-12-05T13:00:00Z"}}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	notices, posts = s.Snapshot()
+	notices, posts, _ = s.Snapshot()
 	if notices[0].Dismissed || len(posts) != 1 || posts[0] != "3.26" {
 		t.Fatalf("ignored external edit: %v, %v", notices, posts)
 	}
@@ -136,7 +136,7 @@ func TestNoticeMarksAndExternalEdits(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"schema":1,"posts":{`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	notices, posts = s.Snapshot()
+	notices, posts, _ = s.Snapshot()
 	if notices[0].Dismissed || len(posts) != 0 {
 		t.Fatalf("corrupt state did not reset: %v, %v", notices, posts)
 	}
@@ -184,6 +184,17 @@ func TestParsePostIDAndMinor(t *testing.T) {
 			t.Errorf("ParsePostID(%q) = %q, %v; want %q", id, got, ok, want)
 		}
 	}
+	for id, want := range map[string]bool{
+		WelcomePostID: true, "3.26": true, "3.26-b1": true,
+		"Welcome": false, "welcome-b": false, "hello": false, "0.0-welcome": true, "": false,
+	} {
+		if got := ValidPostID(id); got != want {
+			t.Errorf("ValidPostID(%q) = %v; want %v", id, got, want)
+		}
+	}
+	if _, ok := ParsePostID(WelcomePostID); ok {
+		t.Error("ParsePostID must stay release-only")
+	}
 	for version, want := range map[string]string{"v3.26.2": "3.26", "3.26.0-rc.1+test": "3.26", "dev": "", "3.26.bad": ""} {
 		if got := MinorVersion(version); got != want {
 			t.Errorf("MinorVersion(%q) = %q; want %q", version, got, want)
@@ -224,7 +235,7 @@ func TestConcurrentStoresPreserveBothPostMarks(t *testing.T) {
 	if err := <-secondDone; err != nil {
 		t.Fatal(err)
 	}
-	_, posts := NewStore(path, Registry()).Snapshot()
+	_, posts, _ := NewStore(path, Registry()).Snapshot()
 	if len(posts) != 2 || !slices.Contains(posts, "3.26") || !slices.Contains(posts, "3.27") {
 		t.Fatalf("both acknowledged reads must survive: %v", posts)
 	}
@@ -237,7 +248,7 @@ func TestPostMarkRequiresReadTimestamp(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := NewStore(path, Registry())
-	_, posts := s.Snapshot()
+	_, posts, _ := s.Snapshot()
 	if !slices.Equal(posts, []string{"3.26"}) {
 		t.Fatalf("only the timestamped mark should be readable: %v", posts)
 	}
@@ -256,5 +267,123 @@ func TestPostMarkRequiresReadTimestamp(t *testing.T) {
 	}
 	if !st.Posts["3.27"].ReadAt.Equal(now) || st.Posts["3.26"].ReadAt.IsZero() {
 		t.Fatalf("repair must persist a new timestamp and preserve valid marks: %s", saved)
+	}
+}
+
+func savedState(t *testing.T, path string) state {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st state
+	if err := json.Unmarshal(data, &st); err != nil {
+		t.Fatal(err)
+	}
+	return st
+}
+
+func TestFirstMarkArmsWelcome(t *testing.T) {
+	now := time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)
+	marks := map[string]func(*Store) error{
+		"shown":   func(s *Store) error { return s.MarkShown(TelemetryNoticeID) },
+		"dismiss": func(s *Store) error { return s.Dismiss(TelemetryNoticeID) },
+		"read":    func(s *Store) error { return s.MarkRead("3.26") },
+	}
+	for name, mark := range marks {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "announcements.json")
+			s := NewStore(path, Registry())
+			s.now = func() time.Time { return now }
+			if _, _, welcome := s.Snapshot(); welcome {
+				t.Fatal("an absent file must not report a pending welcome")
+			}
+			if err := mark(s); err != nil {
+				t.Fatal(err)
+			}
+			st := savedState(t, path)
+			if st.WelcomePendingAt == nil || !st.WelcomePendingAt.Equal(now) {
+				t.Fatalf("first mark must arm the welcome post in the same write: %+v", st)
+			}
+			if _, _, welcome := s.Snapshot(); !welcome {
+				t.Fatal("snapshot must report the pending welcome")
+			}
+		})
+	}
+}
+
+func TestExistingMarksNeverArmWelcome(t *testing.T) {
+	for name, data := range map[string]string{
+		"notice entry": `{"schema":1,"entries":{"telemetry-notice":{"first_shown_at":"2026-12-05T13:00:00Z"}}}`,
+		"post mark":    `{"schema":1,"posts":{"3.26":{"read_at":"2026-12-05T13:00:00Z"}}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "announcements.json")
+			if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+				t.Fatal(err)
+			}
+			s := NewStore(path, Registry())
+			if err := s.Dismiss(TelemetryNoticeID); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.MarkRead("3.27"); err != nil {
+				t.Fatal(err)
+			}
+			if st := savedState(t, path); st.WelcomePendingAt != nil {
+				t.Fatalf("an upgrader with marks must not arm the welcome post: %+v", st)
+			}
+			if _, _, welcome := s.Snapshot(); welcome {
+				t.Fatal("snapshot reported a welcome that was never armed")
+			}
+		})
+	}
+}
+
+func TestWelcomeReadClearsPendingAndEvictionDoesNotRearm(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "announcements.json")
+	s := NewStore(path, Registry())
+	now := time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	if err := s.MarkShown(TelemetryNoticeID); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(time.Minute)
+	if err := s.MarkRead(WelcomePostID); err != nil {
+		t.Fatal(err)
+	}
+	st := savedState(t, path)
+	if st.WelcomePendingAt != nil || !st.Posts[WelcomePostID].ReadAt.Equal(now) {
+		t.Fatalf("welcome read must record the mark and clear the flag in one write: %+v", st)
+	}
+	if _, posts, welcome := s.Snapshot(); welcome || !slices.Contains(posts, WelcomePostID) {
+		t.Fatalf("snapshot after welcome read = %v, %v", posts, welcome)
+	}
+	for minor := 0; minor < maxPostMarks; minor++ {
+		now = now.Add(time.Second)
+		if err := s.MarkRead(fmt.Sprintf("3.%d", minor)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st = savedState(t, path)
+	if _, kept := st.Posts[WelcomePostID]; kept || len(st.Posts) != maxPostMarks {
+		t.Fatalf("expected the welcome mark to be evicted by the cap: %d marks", len(st.Posts))
+	}
+	if st.WelcomePendingAt != nil {
+		t.Fatal("cap eviction re-armed the welcome post")
+	}
+}
+
+func TestWelcomeReadClearsPendingWhenMarkAlreadyExists(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "announcements.json")
+	data := `{"schema":1,"posts":{"welcome":{"read_at":"2026-12-05T13:00:00Z"}},"welcome_pending_at":"2026-12-05T12:00:00Z"}`
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s := NewStore(path, Registry())
+	if err := s.MarkRead(WelcomePostID); err != nil {
+		t.Fatal(err)
+	}
+	if st := savedState(t, path); st.WelcomePendingAt != nil {
+		t.Fatalf("a repeat welcome read must still clear the flag: %+v", st)
 	}
 }

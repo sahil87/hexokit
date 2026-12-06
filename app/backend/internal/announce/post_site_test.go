@@ -1,8 +1,10 @@
 package announce
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -14,12 +16,14 @@ var fixtureTime = time.Date(2026, time.December, 20, 10, 0, 0, 0, time.UTC)
 func fixturePosts() fstest.MapFS {
 	draft := strings.ReplaceAll(goodPost, "published", "draft")
 	suffix := strings.ReplaceAll(goodPost, "Three tools changed &amp; one noticed.", "A follow-up for the toolkit")
+	welcome := strings.ReplaceAll(goodPost, "Three tools changed &amp; one noticed.", "Welcome. Here is where everything is.")
 	posts := fstest.MapFS{
 		"10.1/index.html":           {Data: []byte(goodPost)},
 		"3.26-b/index.html":         {Data: []byte(suffix)},
 		"3.26/index.html":           {Data: []byte(goodPost)},
 		"3.26/thumb.webp":           {Data: []byte("thumbnail")},
 		"3.9/index.html":            {Data: []byte(goodPost)},
+		"welcome/index.html":        {Data: []byte(welcome)},
 		"3.100/index.html":          {Data: []byte(draft)},
 		"_templates/map/index.html": {Data: []byte(draft)},
 		"_templates/_support/index.html": {
@@ -45,6 +49,14 @@ func TestPostSiteGolden(t *testing.T) {
 	archive := siteFile(t, output, "index.html")
 	if !strings.Contains(archive, `href="3.26-b/"`) || !strings.Contains(archive, "changed &amp; one") {
 		t.Errorf("unexpected archive: %s", archive)
+	}
+	welcome := strings.Index(archive, `<small>Welcome</small>`)
+	if welcome < 0 || !strings.Contains(archive, `href="welcome/"`) || strings.Contains(archive, `<small>welcome</small>`) ||
+		strings.LastIndex(archive, "<small>") != welcome {
+		t.Errorf("archive must list the welcome post last, labelled Welcome: %s", archive)
+	}
+	if !strings.Contains(archive, `<small>3.26-b</small>`) {
+		t.Errorf("release entries must keep their ID label: %s", archive)
 	}
 	for _, name := range []string{"3.100", "_templates", "_internal"} {
 		if _, err := os.Stat(filepath.Join(output, name)); !os.IsNotExist(err) {
@@ -72,6 +84,21 @@ func TestPostSitePreview(t *testing.T) {
 	}
 	feed := siteFile(t, output, "index.json")
 	archive := siteFile(t, output, "index.html")
+	var parsed postFeed
+	if err := json.Unmarshal([]byte(feed), &parsed); err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, post := range parsed.Posts {
+		ids = append(ids, post.ID)
+	}
+	wantIDs := []string{"10.1", "3.100", "3.26", "3.26-b", "3.9", "0.0-template1", "0.0-template2", WelcomePostID}
+	if !slices.Equal(ids, wantIDs) {
+		t.Errorf("preview feed order = %v, want %v", ids, wantIDs)
+	}
+	if welcome := strings.Index(archive, `<small>Welcome</small>`); welcome < 0 || strings.LastIndex(archive, "<small>") != welcome {
+		t.Errorf("preview archive must list the welcome post last: %s", archive)
+	}
 	if strings.Contains(feed, "Private template support") || strings.Contains(archive, "Private template support") {
 		t.Error("preview listed a reserved template directory")
 	}

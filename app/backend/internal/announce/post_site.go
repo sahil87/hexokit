@@ -21,6 +21,17 @@ type postListing struct {
 	Thumb  bool   `json:"thumb"`
 }
 
+const welcomeLabel = "Welcome"
+
+// Label is the human-facing name the archive shows in place of the feed ID,
+// which clients key on and must stay unchanged.
+func (p postListing) Label() string {
+	if p.ID == WelcomePostID {
+		return welcomeLabel
+	}
+	return p.ID
+}
+
 type postFeed struct {
 	Schema      int           `json:"schema"`
 	GeneratedAt time.Time     `json:"generated_at"`
@@ -49,7 +60,7 @@ var postArchive = template.Must(template.New("archive").Parse(`<!doctype html>
     <h1>What's new in HexoKit</h1>
     {{if .}}<ul>
       {{range .}}<li>
-        <small>{{.ID}}</small>
+        <small>{{.Label}}</small>
         <h2><a href="{{.ID}}/">{{.Title}}</a></h2>
         <p>{{.Teaser}}</p>
       </li>{{end}}
@@ -109,19 +120,25 @@ func buildPostSite(tree postTree, source fs.FS, directory string, includeDrafts 
 		return nil
 	}
 
-	slices.SortFunc(tree.posts, comparePosts)
+	// The welcome post is the oldest entry in every build, after preview
+	// templates too.
+	var listed, welcome []postSource
 	for _, post := range tree.posts {
-		if includeDrafts || post.meta.status == PostPublished {
-			if err := copyPost(post); err != nil {
-				return err
-			}
+		switch {
+		case !includeDrafts && post.meta.status != PostPublished:
+		case post.id == WelcomePostID:
+			welcome = append(welcome, post)
+		default:
+			listed = append(listed, post)
 		}
 	}
+	slices.SortFunc(listed, comparePosts)
 	if includeDrafts {
-		for _, post := range tree.templates {
-			if err := copyPost(post); err != nil {
-				return err
-			}
+		listed = append(listed, tree.templates...)
+	}
+	for _, post := range append(listed, welcome...) {
+		if err := copyPost(post); err != nil {
+			return err
 		}
 	}
 
@@ -135,6 +152,8 @@ func buildPostSite(tree postTree, source fs.FS, directory string, includeDrafts 
 	return errors.Join(postArchive.Execute(archive, feed.Posts), archive.Close())
 }
 
+// comparePosts orders release posts newest first, with the bare ID before
+// suffixed IDs within a minor.
 func comparePosts(a, b postSource) int {
 	left, _ := releaseParts(a.minor + ".0")
 	right, _ := releaseParts(b.minor + ".0")

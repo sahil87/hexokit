@@ -16,6 +16,7 @@ type announcementsPayload struct {
 	WhatsNew  bool              `json:"whats_new"`
 	Entries   []announce.Notice `json:"entries"`
 	PostsRead []string          `json:"posts_read"`
+	Welcome   bool              `json:"welcome"`
 }
 
 // SetAnnouncements wires the store before the daemon accepts connections.
@@ -32,10 +33,10 @@ func (s *Server) refreshAnnouncements(force bool) {
 	// commits. Each publication reads both durable sources within this lock.
 	s.announcementsMu.Lock()
 	defer s.announcementsMu.Unlock()
-	entries, posts := s.announcements.Snapshot()
+	entries, posts, welcome := s.announcements.Snapshot()
 	payload := announcementsPayload{
 		Minor: announce.MinorVersion(s.version), WhatsNew: settings.Load().WhatsNew,
-		Entries: entries, PostsRead: posts,
+		Entries: entries, PostsRead: posts, Welcome: welcome,
 	}
 	s.initSSEHub()
 	s.sseHub.broadcastAnnouncements(payload, force)

@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Compiled notices, including the must-see telemetry notice, and hosted What's new posts. Covers the registry, durable marks, state socket and POST routes, post validation, the generated feed and archive, browser caching, and the reader's iframe contract."
+description: "Compiled notices, including the must-see telemetry notice, and hosted What's new posts, including the fresh-install welcome post. Covers the registry, durable marks and the welcome-pending flag, state socket and POST routes, post validation, the generated feed and archive, browser caching, automatic preview selection, and the reader's iframe contract."
 ---
 # Announcements
 
@@ -16,21 +16,27 @@ All compiled notices appear in history, including dismissed notices. Any undismi
 
 `apphome.AnnouncementsPath()` resolves `<state home>/announcements.json`. Schema `1` stores `entries` keyed by notice ID with optional `first_shown_at` and `dismissed_at` timestamps, and `posts` keyed by post ID with a required `read_at` timestamp. `shown` sets the first-shown time once. `dismiss` sets it if absent and records dismissal once. `Store.FirstShownAt(id)` exposes the saved first-shown time. `read` records the first read of a post. Mutations use UTC timestamps and retain the newest 64 post marks by read time, with ID as a stable tie-breaker.
 
+An optional top-level `welcome_pending_at` timestamp marks the welcome post as pending. A `shown`, `dismiss`, or `read` mutation that writes into a loaded state with no notice entries, no post marks, and no pending flag also sets `welcome_pending_at` in the same locked write. On a fresh install that first mark is the telemetry notice's `shown`. Reading the post `welcome` records its mark and removes the flag in the same write, including when the mark already exists. Arming requires an empty state, so evicting the `welcome` mark under the 64-mark cap leaves the flag unset. A missing, malformed, or unknown-schema file counts as empty, so deleting the file re-arms the welcome post. `Store.Snapshot()` returns the notices, the read marks, and whether the flag is present, all from one load.
+
 Each read opens the current file. A missing or malformed file or an unknown schema yields empty marks. Missing, null, or zero post read timestamps are ignored. Writers take an exclusive lock on the state directory with a two-second acquisition deadline. The directory inode stays stable through replacement. The lock covers the fresh load, mutation, and atomic mode-`0600` write via `fsatomic.WriteFile`, so independent stores preserve each other's marks and acknowledge successful writes after persistence.
 
-The host-global `announcements` slot on `/ws/state` carries `{minor, whats_new, entries, posts_read}`. `minor` is `MAJOR.MINOR` derived from the daemon release, or `""` for development and unparseable versions. `entries` includes the whole registry newest first with a `dismissed` flag per notice. `posts_read` contains saved post IDs. The daemon refreshes from disk before replay after `hello` and publishes changes to connected viewers. Successful mark writes and commits to `announcements.whats_new` refresh and broadcast the slot. Snapshot publication is serialized across those paths.
+The host-global `announcements` slot on `/ws/state` carries `{minor, whats_new, entries, posts_read, welcome}`. `minor` is `MAJOR.MINOR` derived from the daemon release, or `""` for development and unparseable versions. `entries` includes the whole registry newest first with a `dismissed` flag per notice. `posts_read` contains saved post IDs. `welcome` is true while `welcome_pending_at` is present. The daemon refreshes from disk before replay after `hello` and publishes changes to connected viewers. Successful mark writes and commits to `announcements.whats_new` refresh and broadcast the slot. Snapshot publication is serialized across those paths.
 
 | Route | Effect |
 |---|---|
 | `POST /api/announcements/{id}/shown` | Records first display of a compiled notice. |
 | `POST /api/announcements/{id}/dismiss` | Dismisses a compiled notice and records first display if absent. |
-| `POST /api/announcements/posts/{id}/read` | Records a valid hosted post ID as read. |
+| `POST /api/announcements/posts/{id}/read` | Records a valid hosted post ID, a release ID or `welcome`, as read. Reading `welcome` also clears the welcome-pending flag. |
 
-The routes return `200 {"status":"ok"}` on success. Malformed, reserved, or unknown notice IDs return `404`. Invalid post IDs return `400`. An unavailable store returns `503` and a persistence failure returns `500`. Post IDs are validated by shape on the host. [API and sockets](/run-kit/api-and-sockets.md#host-global-announcements-slot)
+The routes return `200 {"status":"ok"}` on success. Malformed, reserved, or unknown notice IDs return `404`. Invalid post IDs return `400`. An unavailable store returns `503` and a persistence failure returns `500`. Post IDs are validated by shape on the host through `announce.ValidPostID`: a release ID or the reserved `announce.WelcomePostID`. [API and sockets](/run-kit/api-and-sockets.md#host-global-announcements-slot)
 
 ## Hosted post authoring
 
-`docs/whats-new/` holds hand-authored HTML pages for minor releases. A post directory uses the post ID as its name and serves `index.html`. Directories and files prefixed with `_` at the source root are reserved. `_shared/` holds the common stylesheet and script. `_templates/` holds the `live-miniature`, `toolkit-map`, and `compiler-warnings` drafts. Underscore-prefixed template entries are reserved for support files.
+`docs/whats-new/` holds hand-authored HTML pages for minor releases and the welcome post. A post directory uses the post ID as its name and serves `index.html`. A release post uses `MAJOR.MINOR`, or `MAJOR.MINOR-suffix` for another post in the same minor. `welcome/` is the one reserved non-release ID, validated under the same rules as release posts. Directories and files prefixed with `_` at the source root are reserved. `_shared/` holds the common stylesheet and script, which are validated and published. `_templates/` holds the `live-miniature`, `toolkit-map`, and `compiler-warnings` drafts, which are validated, must stay `draft`, and appear only in preview builds. Underscore-prefixed template entries are reserved for support files. Other reserved entries, such as `_README.md`, are neither validated nor published.
+
+`docs/whats-new/_README.md` is the authoring guide. It covers post-ID naming including `welcome/`, the required head fields and shared assets, page shape and media rules, which posts reach the corner card, voice, and the draft, preview, and publish workflow.
+
+`docs/whats-new/welcome/index.html` is the published welcome post. Its feed title is **Welcome. Here is where everything is.** It covers workspaces, groups, and tabs as tmux servers, sessions, and windows, the ⌘K palette, the ⌘J operator drawer, and **Agent: Spawn**, and ends with `rk tutorial`. It uses only the shared assets and an inline `<style>`. The copy depends on those labels and keys staying current.
 
 | Required head field | Contract |
 |---|---|
@@ -54,13 +60,13 @@ The Go validator checks each post and template, including drafts. It checks file
 
 ## Hosted feed
 
-`app/frontend/src/lib/whats-new.ts` uses `https://releases.hexokit.com/` by default. `VITE_WHATS_NEW_BASE` overrides the base at build time. The browser derives `index.json`, `{id}/`, and `{id}/thumb.webp` from that base. IDs match `^[0-9]{1,3}\.[0-9]{1,4}(?:-[a-z0-9]{1,16})?$`. The part before the optional suffix is the post's release minor.
+`app/frontend/src/lib/whats-new.ts` uses `https://releases.hexokit.com/` by default. `VITE_WHATS_NEW_BASE` overrides the base at build time. The browser derives `index.json`, `{id}/`, and `{id}/thumb.webp` from that base. Release IDs match `^[0-9]{1,3}\.[0-9]{1,4}(?:-[a-z0-9]{1,16})?$`, and the part before the optional suffix is the post's release minor. `isPostID` also accepts the reserved `WELCOME_POST_ID` (`welcome`), which has no release minor, and `isReleasePostID` accepts release IDs only. Clients that predate the reserved ID drop the `welcome` entry as invalid.
 
-The Go generator emits `index.json` in schema `1` with a UTC `generated_at` and a `posts` array. Each entry contains `id`, `title`, `teaser`, and `thumb`. The thumbnail flag reflects the presence of `thumb.webp`. Major and minor numbers sort newest first. Within the same minor, the bare ID precedes suffixed IDs. The public tree contains published pages and shared assets. Its light/dark `index.html` archive links each listed version and shows its title and teaser. An empty feed uses `"posts": []`. [What's new publishing](/run-kit/build-and-release.md#whats-new-publishing)
+The Go generator emits `index.json` in schema `1` with a UTC `generated_at` and a `posts` array. Each entry contains `id`, `title`, `teaser`, and `thumb`. The thumbnail flag reflects the presence of `thumb.webp`. Major and minor numbers sort newest first. Within the same minor, the bare ID precedes suffixed IDs. The welcome post is the last entry in every build, after release posts and, in a `--drafts` preview build, after the `0.0-templateN` template entries. The public tree contains published pages and shared assets. Its light/dark `index.html` archive links each listed post and shows its label, title, and teaser. The label is the post ID, or **Welcome** for the welcome post, while the feed `id` stays `welcome`. An empty feed uses `"posts": []`. [What's new publishing](/run-kit/build-and-release.md#whats-new-publishing)
 
 The browser accepts `generated_at` as optional information. It drops invalid entries and repetitions after the first valid entry for an ID, truncates title and teaser to 80 and 160 Unicode code points, and renders both as text. List fetches require HTTP `200` and use a five-second timeout, `credentials: "omit"`, `referrerPolicy: "no-referrer"`, and `cache: "no-cache"`.
 
-`TestWhatsNewSourceTree` validates the real `docs/whats-new/` in the backend test suite. `TestPostSiteGolden` checks generated JSON against `posts.golden.json`, which the frontend validator also consumes in `whats-new.contract.test.ts`.
+`TestWhatsNewSourceTree` validates the real `docs/whats-new/` in the backend test suite. It also requires the published welcome post. `TestPostSiteGolden` checks generated JSON, including a final `welcome` entry, against `posts.golden.json`, which the frontend validator also consumes in `whats-new.contract.test.ts`.
 
 Ambient loading requires an enabled setting and a nonempty running minor. It allows one attempt per rolling 24 hours for each browser origin, feed base, and minor. An IndexedDB read-write transaction reserves the attempt across tabs, including viewers on plain HTTP. A best-effort localStorage token claim covers browsers where IndexedDB is unavailable. localStorage keeps the attempt state and last successful list, and storage subscriptions deliver changes within and across tabs. A pending refresh can display the last successful list. Failure silences the ambient preview and counts toward the limit. The initiating tab keeps the completed result in memory if localStorage rejects the write. Ambient loading runs when the enabled minor becomes available.
 
@@ -68,13 +74,19 @@ The live `announcements.whats_new` setting defaults on. Settings → General →
 
 ## Preview and reader
 
-On the first valid slot, the newest undismissed compiled notice can open the reader automatically if it is closed. A notice eligible after that slot uses the preview. With no eligible notice, the preview can show the first hosted post in feed order for the running minor. Any valid read mark for the same minor, including a suffixed ID, suppresses further automatic post previews for that minor.
+On the first valid slot, the newest undismissed compiled notice can open the reader automatically if it is closed. A notice eligible after that slot uses the preview. `pickAnnouncement` selects the automatic preview in this order:
 
-The root `AnnouncementsProvider` exposes a preview and reader on the app layout. The preview is a nonmodal 288 px desktop corner card with a version chip, Read and dismiss controls, two-line title and teaser, and an optional lazy thumbnail. It clears the status bar and the measured toast stack. On mobile or when the desktop layout contains an active native web guest, the preview is an inline ticker below the top bar with a one-line title and 36 px coarse-pointer controls. Must-see notices have a yellow edge. The preview stays hidden while the reader is open.
+1. The newest undismissed compiled notice.
+2. The welcome post, when `whats_new` is on, the minor is nonempty, the slot's `welcome` is true, and the ambient feed contains `welcome`.
+3. The first release post in feed order whose minor is no newer than the running minor and newer than the highest minor among the read release IDs in `posts_read`. With no release post read, there is no lower bound.
+
+With `whats_new` off or an empty minor, no hosted post is selected. Minors compare numerically by major and minor. The `welcome` read mark never counts as a release minor. Any read mark for the running minor, bare or suffixed, suppresses every automatic release post. Reading a fallback post records only its own ID, so an upgrade across several minors produces at most one automatic release card, and older unread posts stay in history. On a fresh install, closing the auto-opened telemetry notice reveals the welcome post as the card or ticker. Reading or dismissing it clears the flag, and later loads fall through to the release-post rule.
+
+The root `AnnouncementsProvider` exposes a preview and reader on the app layout. The preview is a nonmodal 288 px desktop corner card with a version chip (the post's release minor, the notice's `MAJOR.MINOR`, or **Welcome** for the welcome post), Read and dismiss controls, two-line title and teaser, and an optional lazy thumbnail. It clears the status bar and the measured toast stack. On mobile or when the desktop layout contains an active native web guest, the preview is an inline ticker below the top bar with a one-line title and 36 px coarse-pointer controls. Must-see notices have a yellow edge. The preview stays hidden while the reader is open.
 
 Read or dismiss on a hosted preview records the post as read. Opening an eligible notice automatically or via Read reports `shown` after it renders, then `dismiss` when the reader closes. The preview's dismiss control sends `dismiss` directly. Slot updates clear the corresponding preview and close an automatically opened or preview-opened notice if another viewer dismisses it. Opening Help and paging through history leave marks alone.
 
-The reader uses the shared `Dialog` `wide-sheet` size, a centered panel up to 720 px or a mobile bottom sheet. It traps focus and registers modal presence so the Electron web guest yields while it is open. Help opens at the newest item once the list and host slot are available. History pages oldest to newest by numeric release and reverses feed order within each post minor. It includes hosted posts through the running minor, or all posts for an explicit empty minor. Before the host slot arrives, a successful Help fetch shows **Waiting for the host version…**. The footer offers older and newer buttons, position pips, and a count. Escape closes the reader and the unmodified left and right arrow keys page through it.
+The reader uses the shared `Dialog` `wide-sheet` size, a centered panel up to 720 px or a mobile bottom sheet. It traps focus and registers modal presence so the Electron web guest yields while it is open. Help opens at the newest item once the list and host slot are available. History pages oldest to newest by numeric release and reverses feed order within each post minor. The welcome post, when the feed has it, is always included and always first, ahead of release posts and notices. It includes release posts through the running minor, or all posts for an explicit empty minor. Before the host slot arrives, a successful Help fetch shows **Waiting for the host version…**. The footer offers older and newer buttons, position pips, and a count. Escape closes the reader and the unmodified left and right arrow keys page through it.
 
 The reader renders compiled notice text inline. HTTPS notice links open in a new tab with `noopener noreferrer`. Search-parameter links close the reader and merge parameters into the current route.
 
@@ -85,3 +97,23 @@ The post iframe uses the feed title as its accessible name and loads `{id}/` wit
 The templates fit a 660 × 420 px viewport and remain usable at 320 px wide. `banner.js` applies valid fragment colors to the `--bn-*` CSS variables. Missing and invalid colors fall back to the stylesheet's system-theme palette. Reduced-motion styles leave the content in its resting state.
 
 The shared script forwards unmodified Escape, Left Arrow, and Right Arrow in a framed page. The reader accepts a `postMessage` from the current iframe's window with exactly the fields `source: "hexokit-whats-new"`, `type: "key"`, and `key: "Escape" | "ArrowLeft" | "ArrowRight"`. These keys invoke the same close and paging actions as the reader controls.
+
+## Design Decisions
+
+### Newest-read-minor bound for automatic posts
+**Decision**: The automatic release post is the newest unread post newer than the newest read release post, up to the running minor.
+**Why**: It shows one card per upgrade with no chain through older posts, and it derives entirely from the existing `posts_read`. The 64-mark cap keeps the newest marks, so it cannot change the answer.
+**Rejected**: Chaining through all earlier minors, which walks a fresh install through the whole archive one card at a time. A last-N-minors window, which adds an arbitrary constant and still chains.
+*Introduced by*: 261206-rxi4-whats-new-reach-welcome-post
+
+### First-ever mark arms the welcome post
+**Decision**: The daemon sets `welcome_pending_at` in the same locked write as the first mark into a mark-less `announcements.json`, and clears it when the welcome post is read.
+**Why**: The flag is durable and server-side, so every browser agrees, and it is written before the mark is acknowledged. On a fresh install the first mark is the telemetry notice's `shown`. Clearing on read makes cap eviction of the `welcome` mark harmless. Installs from before the first compiled notice also have no marks and see the welcome post once, which is accepted.
+**Rejected**: Requiring an otherwise empty state home, which misclassifies an install that ran sessions before the UI opened. A browser-side guess from the first slot, which is not durable and disagrees across browsers.
+*Introduced by*: 261206-rxi4-whats-new-reach-welcome-post
+
+### Reserved non-numeric post ID
+**Decision**: The welcome post uses the literal ID `welcome`, accepted beside the release pattern and defined once per language (`announce.WelcomePostID`, `WELCOME_POST_ID`).
+**Why**: It is explicit, it reuses the whole hosted pipeline (authoring, validation, feed, reader, theming) instead of a compiled onboarding surface, and old clients drop it as an invalid ID, so publishing it is safe.
+**Rejected**: `0.0-welcome`, which fits the release pattern but still needs chip special-casing and occupies the `0.0` range used by preview templates. Auto-opening the reader for the welcome post, which stacks two dialogs back to back after the telemetry notice.
+*Introduced by*: 261206-rxi4-whats-new-reach-welcome-post

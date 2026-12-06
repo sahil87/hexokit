@@ -1,11 +1,16 @@
 /**
  * Announcement workflows run on the isolated rig's Host page. Each case
  * installs a mock state socket, POST handlers and route stubs for every release
- * site request before navigation. The mobile case sets a 375 × 812 viewport.
- * Each test gets a new browser context and no host-global settings are changed.
+ * site request before navigation. The POST handlers mirror the daemon's marks
+ * into the slot, including the welcome flag: armed by the first mark when a
+ * case opts into a fresh install, and cleared when the welcome post is read.
+ * The mobile case sets a 375 × 812 viewport. Each test gets a new browser
+ * context and no host-global settings are changed.
  */
 import { expect, test } from "@playwright/test";
-import { mockAnnouncements, newestTitle, notice, olderTitle } from "./_announcements";
+import {
+  laterTitle, mockAnnouncements, newestTitle, notice, olderTitle, telemetryNotice, WELCOME_POST_ID, welcomeTitle,
+} from "./_announcements";
 import { openPalette } from "./_ready";
 
 /**
@@ -49,6 +54,77 @@ test("desktop card reads and pages through hosted posts", async ({ page }) => {
   await expect(dialog).toBeHidden();
   await expect(preview).toBeHidden();
   expect(fake.mutations).toEqual(["posts/3.27/read"]);
+});
+
+/**
+ * Proves: a fresh install sees the welcome post as the corner card once the
+ * telemetry notice closes, with a Welcome chip, and reading it opens the post
+ * first in history and hands the card to the release post.
+ *
+ * Steps:
+ * 1. Load a fresh install whose only notice is the telemetry notice and whose feed has the welcome post.
+ * 2. Verify the notice opens on load, then close it with Escape and confirm the shown and dismiss marks.
+ * 3. Check the card shows the welcome title with a Welcome chip, then press Read.
+ * 4. Verify the reader opens the welcome frame as 1 of 4 and the welcome read mark.
+ * 5. Close the reader and verify the card now offers the running minor's post.
+ */
+test("fresh install shows the welcome post after the telemetry notice", async ({ page }) => {
+  const fake = await mockAnnouncements(page, {
+    slot: { entries: [telemetryNotice] }, welcomeInFeed: true, freshInstall: true,
+  });
+  await page.goto("/");
+  const dialog = page.getByRole("dialog", { name: "What's new" });
+  await expect(dialog.getByRole("heading", { name: telemetryNotice.title })).toBeVisible();
+  await expect.poll(() => fake.mutations).toEqual([`${telemetryNotice.id}/shown`]);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect.poll(() => fake.mutations).toEqual([`${telemetryNotice.id}/shown`, `${telemetryNotice.id}/dismiss`]);
+
+  const preview = page.getByRole("complementary", { name: "Announcement" });
+  await expect(preview).toHaveAttribute("data-announcement-preview", "card");
+  await expect(preview).toContainText(welcomeTitle);
+  await expect(preview.getByText("Welcome", { exact: true })).toBeVisible();
+  await preview.getByRole("button", { name: "Read" }).click();
+
+  const iframe = dialog.locator("iframe");
+  await expect(iframe).toHaveAttribute("title", welcomeTitle);
+  await expect(iframe).toHaveAttribute("src", new RegExp(`/${WELCOME_POST_ID}/#mode=(light|dark)&bg=[0-9a-f]{6}`));
+  await expect(dialog.getByText("1 of 4")).toBeVisible();
+  await expect.poll(() => fake.mutations).toEqual([
+    `${telemetryNotice.id}/shown`, `${telemetryNotice.id}/dismiss`, `posts/${WELCOME_POST_ID}/read`,
+  ]);
+
+  await dialog.getByRole("button", { name: "Close announcement" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(preview).toContainText(newestTitle);
+});
+
+/**
+ * Proves: after skipping minors, the card offers the newest unread post up to
+ * the running minor, and reading it leaves older unread posts in history only.
+ *
+ * Steps:
+ * 1. Load a 3.30 host that last read 3.26, with posts for 3.28, 3.27 and 3.26.
+ * 2. Check the card offers 3.28 with its version chip, then press Read.
+ * 3. Verify the reader opens the 3.28 frame and the read mark.
+ * 4. Close the reader and verify no card offers the still-unread 3.27.
+ */
+test("skipped minors fall back to the newest unread post once", async ({ page }) => {
+  const fake = await mockAnnouncements(page, { slot: { minor: "3.30", posts_read: ["3.26"] } });
+  await page.goto("/");
+  const preview = page.getByRole("complementary", { name: "Announcement" });
+  await expect(preview).toContainText(laterTitle);
+  await expect(preview.getByText("3.28", { exact: true })).toBeVisible();
+  await preview.getByRole("button", { name: "Read" }).click();
+
+  const dialog = page.getByRole("dialog", { name: "What's new" });
+  await expect(dialog.locator("iframe")).toHaveAttribute("src", /\/3\.28\/#mode=/);
+  await expect.poll(() => fake.mutations).toEqual(["posts/3.28/read"]);
+
+  await dialog.getByRole("button", { name: "Close announcement" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(preview).toBeHidden();
+  expect(fake.mutations).toEqual(["posts/3.28/read"]);
 });
 
 /**

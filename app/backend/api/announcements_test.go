@@ -45,7 +45,7 @@ func TestAnnouncementRoutesAndBroadcast(t *testing.T) {
 		t.Cleanup(func() { hub.dropStateConn(conn) })
 		initial := readAnnouncements(t, conn)
 		if initial.Minor != "3.26" || !initial.WhatsNew || len(initial.Entries) != 1 || initial.Entries[0].Dismissed ||
-			initial.PostsRead == nil || initial.Entries[0].Links == nil {
+			initial.PostsRead == nil || initial.Entries[0].Links == nil || initial.Welcome {
 			t.Fatalf("initial replay: %+v", initial)
 		}
 	}
@@ -58,6 +58,8 @@ func TestAnnouncementRoutesAndBroadcast(t *testing.T) {
 		{"missing/dismiss", http.StatusNotFound},
 		{"posts/dismiss", http.StatusNotFound},
 		{"posts/3.26.0/read", http.StatusBadRequest},
+		{"posts/hello/read", http.StatusBadRequest},
+		{"posts/Welcome/read", http.StatusBadRequest},
 		{"posts/3.26-rc/read", http.StatusOK},
 		{"notice/shown", http.StatusOK},
 		{"notice/dismiss", http.StatusOK},
@@ -72,7 +74,7 @@ func TestAnnouncementRoutesAndBroadcast(t *testing.T) {
 		for _, conn := range []*stateConn{one, two} {
 			payload := readAnnouncements(t, conn)
 			if len(payload.PostsRead) != 1 || payload.PostsRead[0] != "3.26-rc" ||
-				payload.Entries[0].Dismissed != (tc.path == "notice/dismiss") {
+				payload.Entries[0].Dismissed != (tc.path == "notice/dismiss") || !payload.Welcome {
 				t.Fatalf("broadcast after %s: %+v", tc.path, payload)
 			}
 		}
@@ -100,5 +102,31 @@ func TestAnnouncementsDevReplay(t *testing.T) {
 	}
 	if len(payload.Entries) != 1 || payload.Entries[0].ID != announce.TelemetryNoticeID || payload.Entries[0].Dismissed {
 		t.Fatalf("fresh dev notices: %+v", payload.Entries)
+	}
+}
+
+func TestAnnouncementWelcomeReadClearsSlot(t *testing.T) {
+	s := announcementTestServer(t, "v3.26.1", announce.Registry())
+	router := s.buildRouter()
+	hub := s.sseHub
+	sc := newTestStateConn(hub, "welcome", 32)
+	hub.replayGlobalSlots(sc)
+	t.Cleanup(func() { hub.dropStateConn(sc) })
+	if readAnnouncements(t, sc).Welcome {
+		t.Fatal("a fresh store must not report a pending welcome before any mark")
+	}
+	if rec := postJSON(t, router, "/api/announcements/"+announce.TelemetryNoticeID+"/shown", ""); rec.Code != http.StatusOK {
+		t.Fatalf("shown: %d %s", rec.Code, rec.Body)
+	}
+	if !readAnnouncements(t, sc).Welcome {
+		t.Fatal("the first-ever mark must broadcast welcome: true")
+	}
+	rec := postJSON(t, router, "/api/announcements/posts/"+announce.WelcomePostID+"/read", "")
+	if rec.Code != http.StatusOK || rec.Body.String() != "{\"status\":\"ok\"}\n" {
+		t.Fatalf("welcome read = %d %q", rec.Code, rec.Body)
+	}
+	payload := readAnnouncements(t, sc)
+	if payload.Welcome || len(payload.PostsRead) != 1 || payload.PostsRead[0] != announce.WelcomePostID {
+		t.Fatalf("slot after welcome read: %+v", payload)
 	}
 }

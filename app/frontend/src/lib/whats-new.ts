@@ -18,8 +18,15 @@ export type WhatsNewPost = {
   thumb: boolean;
 };
 
-export function isPostID(value: unknown): value is string {
+/** The one reserved non-release post ID: the fresh-install welcome post. It has no release minor. */
+export const WELCOME_POST_ID = "welcome";
+
+export function isReleasePostID(value: unknown): value is string {
   return typeof value === "string" && POST_ID.test(value);
+}
+
+export function isPostID(value: unknown): value is string {
+  return value === WELCOME_POST_ID || isReleasePostID(value);
 }
 
 function truncate(value: string, max: number): string {
