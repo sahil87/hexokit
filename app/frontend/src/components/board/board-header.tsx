@@ -48,7 +48,11 @@ export function BoardHeader({ entry, onUnpin, homeSession, dragHandleProps }: Bo
   return (
     <div
       {...dragHandleProps}
-      className={`flex items-center justify-between gap-2 px-2 py-1 border-b border-border bg-bg-secondary text-xs ${
+      data-testid="board-header"
+      // Painted on the pane's own surface, like tile headers: the bottom rule
+      // separates it from the terminal. It must be opaque because the browser
+      // snapshots this element as the default drag image.
+      className={`flex items-center justify-between gap-2 px-2 py-1 border-b border-border bg-bg-primary text-xs ${
         dragHandleProps?.draggable ? "cursor-grab active:cursor-grabbing" : ""
       }`}
     >
