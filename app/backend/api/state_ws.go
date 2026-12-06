@@ -56,15 +56,17 @@ const (
 
 // clientMsg is a client → server frame. All fields are optional; `op`
 // discriminates. `req` correlates a subscribe with its ack; `expanded` rides
-// the preview-scope op.
+// the preview-scope op; `standalone` rides `hello` when the SPA runs as an
+// installed web app (display-mode: standalone).
 type clientMsg struct {
-	Op       string   `json:"op"`
-	Conn     string   `json:"conn"`
-	Kind     string   `json:"kind"`
-	Key      string   `json:"key"`
-	Req      int64    `json:"req"`
-	Server   string   `json:"server"`
-	Expanded []string `json:"expanded"`
+	Op         string   `json:"op"`
+	Conn       string   `json:"conn"`
+	Kind       string   `json:"kind"`
+	Key        string   `json:"key"`
+	Req        int64    `json:"req"`
+	Server     string   `json:"server"`
+	Expanded   []string `json:"expanded"`
+	Standalone bool     `json:"standalone"`
 }
 
 // eventFrame is the server → client `event` envelope. `data` is
@@ -234,6 +236,9 @@ func (s *Server) handleStateWS(w http.ResponseWriter, r *http.Request) {
 	}
 	if recorder := s.telemetry; recorder != nil && clientkind.IsUI(r.UserAgent()) {
 		kind := clientkind.Classify(r.UserAgent())
+		if hello.Standalone {
+			kind = kind.Installed()
+		}
 		recorder.Connected(kind)
 		defer recorder.Disconnected(kind)
 	}

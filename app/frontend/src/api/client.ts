@@ -1842,18 +1842,13 @@ export async function markAnnouncement(id: string, action: "shown" | "dismiss" |
   if (!res.ok) await throwOnError(res);
 }
 
-export function postSettings(patch: Record<string, unknown>): Promise<void>;
-export function postSettings(patch: Record<string, unknown>, readWarning: true): Promise<string | undefined>;
-export async function postSettings(patch: Record<string, unknown>, readWarning?: true): Promise<string | void> {
+export async function postSettings(patch: Record<string, unknown>): Promise<void> {
   const res = await fetch("/api/settings", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(patch),
   });
   if (!res.ok) await throwOnError(res);
-  if (!readWarning) return;
-  const response: { warning?: unknown } = await res.json();
-  return typeof response.warning === "string" ? response.warning : undefined;
 }
 
 // --- fab-kit system config (the Settings dialog's Agents tab: Dispatch) ---

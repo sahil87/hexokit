@@ -1,139 +1,103 @@
 package telemetry
 
 import (
-	"errors"
+	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
-	"strings"
+	"slices"
 	"time"
 
-	"golang.org/x/sys/unix"
+	shared "github.com/sahil87/shll/src/telemetry"
 
-	"rk/internal/apphome"
-	"rk/internal/clientkind"
-	"rk/internal/fsatomic"
 	"rk/internal/settings"
-	"rk/internal/updatecheck"
 )
 
-// NoticeGate reports when the telemetry notice was first shown to any client.
-type NoticeGate interface {
-	ShownAt() (time.Time, bool)
+// Gate names the condition that keeps the daemon from sending.
+type Gate string
+
+const (
+	GateOpen         Gate = ""
+	GateDevBuild     Gate = "development_build"
+	GateSwitch       Gate = "hexokit_switch"
+	GateDoNotTrack   Gate = "do_not_track"
+	GateCI           Gate = "ci"
+	GateSharedState  Gate = "shared_state"
+	GateSharedOptOut Gate = "shared_opt_out"
+	GateRetired      Gate = "retired"
+	GateNotice       Gate = "notice"
+)
+
+func ParseGate(value string) (Gate, error) {
+	gates := []Gate{GateOpen, GateDevBuild, GateSwitch, GateDoNotTrack, GateCI, GateSharedState, GateSharedOptOut, GateRetired, GateNotice}
+	if gate := Gate(value); slices.Contains(gates, gate) {
+		return gate, nil
+	}
+	return "", fmt.Errorf("unknown telemetry gate %q", value)
 }
 
-// GracePeriod is how long after the notice is first shown before the first ping may be sent.
-const GracePeriod = 24 * time.Hour
-
-type Config struct {
-	URL     string
-	Version string
-	Brew    bool
-	Gate    NoticeGate
-}
-
-func (cfg Config) releaseVersion() string {
-	return strings.TrimPrefix(cfg.Version, "v")
-}
-
-func (cfg Config) retiredBy(retiredVersion string) bool {
-	version := cfg.releaseVersion()
-	return retiredVersion != "" && versionPattern.MatchString(version) && !updatecheck.AnyIncrease(retiredVersion, version)
-}
-
-func (cfg Config) offReason(enabled bool, now time.Time, retiredVersion string) string {
-	if cfg.retiredBy(retiredVersion) {
-		return "the collector asked this version to stop"
-	}
-	if !enabled {
-		return "disabled in settings"
-	}
-	if cfg.URL == "" || !versionPattern.MatchString(cfg.releaseVersion()) {
-		return "this build has no collector (built from source or a dev build)"
-	}
-	if cfg.Gate == nil {
-		return "waiting for the in-app notice to be shown"
-	}
-	shown, ok := cfg.Gate.ShownAt()
-	if !ok {
-		return "waiting for the in-app notice to be shown"
-	}
-	start := shown.Add(GracePeriod)
-	if now.Before(start) {
-		return "notice shown " + shown.UTC().Format(time.RFC3339) + "; sending starts " + start.UTC().Format(time.RFC3339)
-	}
-	return ""
-}
-
-// Status describes effective sending eligibility and the local send history.
+// Status is the daemon's effective sending state. The shared fields come
+// from the machine's shll telemetry files, read without changing them.
 type Status struct {
-	Enabled     bool              `json:"enabled"`
-	Reason      string            `json:"reason,omitempty"`
-	InstallID   string            `json:"install_id"`
-	SentDay     string            `json:"sent_day"`
-	SentClients []clientkind.Kind `json:"sent_clients"`
+	Enabled bool   `json:"enabled"`
+	Gate    Gate   `json:"gate,omitempty"`
+	Reason  string `json:"reason,omitempty"`
+	// Switch is HexoKit's own telemetry.enabled setting.
+	Switch    bool   `json:"hexokit_switch"`
+	InstallID string `json:"install_id"`
+	// SentDay is empty for a development build, which does not read the history.
+	SentDay string `json:"sent_day"`
+	// Body is the request a ping would carry before the day's client kinds
+	// are added, or null when this build never sends.
+	Body json.RawMessage `json:"body"`
 }
 
-// ReadStatus reads the atomically written state without taking the writer lock.
-func ReadStatus(cfg Config, now time.Time) (Status, error) {
-	path, err := apphome.TelemetryPath()
-	if err != nil {
-		return Status{}, err
+// ReadStatus reports for the calling process: DO_NOT_TRACK and CI are read
+// from its environment, which can differ from a running daemon's.
+func ReadStatus(cfg Config, now time.Time) Status {
+	report := shared.Inspect(tool, cfg.Version, "", nil)
+	machine := shared.ReadMachine()
+	enabled, err := settings.LoadTelemetryPreference()
+	status := Status{
+		Switch: err == nil && enabled, InstallID: machine.InstallID,
+		SentDay: report.LastDay, Body: report.Body,
 	}
-	stored, present, stateErr := readStateFile(path)
-	if stateErr == nil {
-		stateErr = checkStateUpdate(path)
-	}
-	enabled, preferenceErr := settings.LoadTelemetryPreference()
-	var reason string
+	status.Gate, status.Reason = cfg.closedGate(report.Off, machine.Problem, status.Switch, err, now)
+	status.Enabled = status.Gate == GateOpen
+	return status
+}
+
+func (cfg Config) closedGate(off shared.Reason, problem string, enabled bool, preferenceErr error, now time.Time) (Gate, string) {
 	switch {
-	case stateErr != nil:
-		var pathErr *os.PathError
-		if errors.As(stateErr, &pathErr) {
-			reason = fmt.Sprintf("telemetry state cannot be updated (%s %s: %v)", pathErr.Op, filepath.Base(pathErr.Path), pathErr.Err)
-		} else {
-			reason = fmt.Sprintf("telemetry state cannot be updated (%v)", stateErr)
-		}
+	case off == shared.ReasonDevBuild || off == shared.ReasonUnknownTool:
+		return GateDevBuild, "this is a development build; only release builds send"
 	case preferenceErr != nil:
-		reason = "settings could not be read"
-	default:
-		reason = cfg.offReason(enabled, now, stored.RetiredVersion)
-		// A directory listing can reveal temp files, but sending needs only search and write access.
-		temps, _ := fsatomic.TempFiles(path)
-		switch {
-		case !enabled && (len(temps) > 0 || (present && !stored.retirementOnly())):
-			reason = "disabled in settings and local telemetry state is still on disk"
-		case len(temps) > 0:
-			reason = "local telemetry temporary files are still on disk"
+		return GateSwitch, "HexoKit's settings could not be read"
+	case !enabled:
+		return GateSwitch, "turned off for HexoKit (telemetry.enabled)"
+	case off == shared.ReasonDoNotTrack:
+		return GateDoNotTrack, "DO_NOT_TRACK is set in this environment"
+	case off == shared.ReasonCI:
+		return GateCI, "CI is set in this environment"
+	case off == shared.ReasonNoHome || off == shared.ReasonConfig:
+		if problem == "" {
+			problem = string(off)
 		}
+		return GateSharedState, "the shared telemetry file cannot be used (" + problem + ")"
+	case off == shared.ReasonDisabled:
+		return GateSharedOptOut, "turned off for every shll tool on this machine (shll telemetry disable)"
+	case off == shared.ReasonRetired:
+		return GateRetired, "the collector asked this version to stop"
 	}
-	clients := stored.SentClients
-	if clients == nil {
-		clients = []clientkind.Kind{}
+	shown, ok := cfg.noticeShown()
+	if !ok {
+		return GateNotice, "waiting for the in-app notice to be shown"
 	}
-	return Status{
-		Enabled: reason == "", Reason: reason, InstallID: stored.InstallID,
-		SentDay: stored.SentDay, SentClients: clients,
-	}, nil
-}
-
-func checkStateUpdate(path string) error {
-	// The sender creates a missing state directory when it first reserves a ping.
-	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
-		err := unix.Faccessat(unix.AT_FDCWD, dir, unix.W_OK|unix.X_OK, unix.AT_EACCESS)
-		if err == nil {
-			break
-		}
-		if !errors.Is(err, os.ErrNotExist) || dir == filepath.Dir(dir) {
-			return &os.PathError{Op: "access", Path: dir, Err: err}
-		}
+	if start := shown.Add(GracePeriod); now.Before(start) {
+		return GateNotice, "notice shown " + shown.UTC().Format(time.RFC3339) + "; sending starts " + start.UTC().Format(time.RFC3339)
 	}
-	lock, err := os.OpenFile(stateLockPath(path), os.O_RDWR, 0)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil // A future writer can create the sidecar in the state directory.
+	// The daemon copies the in-app mark into the shared state, so a shared
+	// gate still closed here means that copy is missing.
+	if off == shared.ReasonNoNotice || off == shared.ReasonGrace {
+		return GateNotice, "the in-app notice was shown, but the daemon has not recorded it in the shared state yet"
 	}
-	if err != nil {
-		return err
-	}
-	return lock.Close()
+	return GateOpen, ""
 }

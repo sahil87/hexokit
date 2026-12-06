@@ -768,19 +768,16 @@ describe("SettingsDialog", () => {
   });
 
   it("shows the registry telemetry preference and persists the toggle", async () => {
-    const description = "Off stops sending and forgets this install's ID.";
-    const warning = "Telemetry is disabled. HexoKit could not remove the previous install ID from disk.";
+    const description = "Off stops HexoKit's pings only. To turn telemetry off for every shll tool, run shll telemetry disable or set DO_NOT_TRACK=1.";
     vi.mocked(getSettingsEntries).mockResolvedValue([
       { ...registryEntry("telemetry.enabled", "bool", true), description },
     ]);
-    vi.mocked(postSettings).mockResolvedValueOnce(warning);
     renderDialog();
     const toggle = await screen.findByRole("switch", { name: "Anonymous usage telemetry" });
     expect(screen.getByText(description)).toBeInTheDocument();
     expect(toggle).toHaveAttribute("aria-checked", "true");
     fireEvent.click(toggle);
-    await waitFor(() => expect(postSettings).toHaveBeenCalledWith({ "telemetry.enabled": false }, true));
-    expect(await screen.findByText(warning)).toBeInTheDocument();
+    await waitFor(() => expect(postSettings).toHaveBeenCalledWith({ "telemetry.enabled": false }));
     expect(toggle).toHaveAttribute("aria-checked", "false");
   });
 
@@ -799,7 +796,7 @@ describe("SettingsDialog", () => {
     expect(toggle).toHaveAttribute("aria-checked", "true");
 
     await act(async () => { await commitTelemetryPreference(false); });
-    expect(postSettings).toHaveBeenLastCalledWith({ "telemetry.enabled": false }, true);
+    expect(postSettings).toHaveBeenLastCalledWith({ "telemetry.enabled": false });
     expect(toggle).toHaveAttribute("aria-checked", "false");
   });
 

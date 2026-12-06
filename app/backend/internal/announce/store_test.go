@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	telemetry "github.com/sahil87/shll/src/telemetry"
 )
 
 func TestRegistryInvariants(t *testing.T) {
@@ -28,7 +30,9 @@ func TestRegistryInvariants(t *testing.T) {
 		if _, err := ParseKind(string(entry.Kind)); err != nil {
 			t.Error(err)
 		}
-		if utf8.RuneCountInString(entry.Title) > 60 || utf8.RuneCountInString(entry.Body) > 240 || len(entry.Links) > 2 {
+		// The body has room for a consent notice's full facts: who sends, what,
+		// how often, under which ID, from when, and how to turn it off.
+		if utf8.RuneCountInString(entry.Title) > 60 || utf8.RuneCountInString(entry.Body) > 640 || len(entry.Links) > 2 {
 			t.Errorf("notice %q exceeds copy or link limits", entry.ID)
 		}
 		for _, link := range entry.Links {
@@ -49,20 +53,35 @@ func TestTelemetryNotice(t *testing.T) {
 		t.Fatalf("registry contains %d notices, want 1", len(entries))
 	}
 	notice := entries[0]
-	if notice.ID != TelemetryNoticeID || notice.Kind != KindMustSee {
-		t.Errorf("notice ID and kind = %q, %q", notice.ID, notice.Kind)
+	if notice.ID != TelemetryNoticeID || notice.ID == "telemetry-notice" || notice.Kind != KindMustSee {
+		t.Errorf("notice ID and kind = %q, %q; marks on the retired notice must not carry over", notice.ID, notice.Kind)
 	}
-	if notice.Title != "HexoKit now sends anonymous usage pings" {
-		t.Errorf("notice title = %q", notice.Title)
+	if !ValidNoticeID(notice.ID) || len(notice.Links) > 2 {
+		t.Errorf("notice %q with %d links does not fit what clients accept", notice.ID, len(notice.Links))
 	}
-	if notice.Body != "Once a day while you use it, this install reports its version, platform and the kind of client connected. No names, paths or terminal content. Sending starts 24 hours after this notice first appears." {
-		t.Errorf("notice body = %q", notice.Body)
+	// The same facts as the toolkit's terminal notice: who sends, what and how
+	// often, the shared ID, the delay, and both ways to turn it off for every tool.
+	facts := append(telemetry.Tools(),
+		"once", "name and version", "OS and CPU type", "how it was installed",
+		"random ID shared by the shll tools on this machine", "No names, paths, commands or content",
+		"24 hours", "shll telemetry disable", "DO_NOT_TRACK=1")
+	// The terminal notice is hard-wrapped.
+	toolkit := strings.ToLower(strings.Join(strings.Fields(telemetry.Notice), " "))
+	inApp := strings.ToLower(strings.Join(strings.Fields(notice.Body), " "))
+	for _, fact := range facts {
+		fact = strings.ToLower(fact)
+		if !strings.Contains(toolkit, fact) {
+			t.Errorf("the toolkit notice no longer states %q; revise the in-app notice with it", fact)
+		}
+		if !strings.Contains(inApp, fact) {
+			t.Errorf("in-app notice does not state %q", fact)
+		}
 	}
 	wantLinks := []Link{
-		{Label: "What is sent", Href: "https://hexokit.com/docs/telemetry/"},
+		{Label: "Details and public numbers", Href: telemetry.Dashboard},
 		{Label: "Settings", Href: "?settings=all/telemetry.enabled"},
 	}
-	if !slices.Equal(notice.Links, wantLinks) {
+	if !strings.Contains(telemetry.Notice, telemetry.Dashboard) || !slices.Equal(notice.Links, wantLinks) {
 		t.Errorf("notice links = %v, want %v", notice.Links, wantLinks)
 	}
 }

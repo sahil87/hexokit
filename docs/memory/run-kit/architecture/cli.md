@@ -53,21 +53,22 @@ type: memory
 
 ## Telemetry Commands
 
-`rk telemetry enable` and `rk telemetry disable` persist `telemetry.enabled` through the settings registry. Disable also clears the canonical ID and history under the shared state lock, keeping the highest retirement. If cleanup fails, the CLI reports an error after saving the off preference. The daemon alone sends pings and mints IDs. [Telemetry opt-out](/run-kit/telemetry.md#requirement-opt-out-and-status)
+`rk telemetry enable` and `rk telemetry disable` save HexoKit's own switch, `telemetry.enabled`, under `settings.LockTelemetrySwitch`. Enable prints that the switch is on and points to `rk telemetry status` for other gates. Disable prints that the switch is off, confirms the shared install ID is preserved, and names `shll telemetry disable` and `DO_NOT_TRACK=1` for toolkit-wide opt-out. An unsuccessful lock or save returns a `save telemetry setting` error. [Switch guarantees](/run-kit/telemetry.md#requirement-what-the-two-switches-guarantee)
 
-`rk telemetry status` reports effective eligibility, the install ID, last confirmed UTC day sent, and the kinds sent that day. `--json` emits the same details in the shared result envelope as `enabled`, optional `reason`, `install_id`, `sent_day`, and `sent_clients`.
+`rk telemetry status` is read-only and works with the daemon stopped. It starts with `on` or `off — <reason>`. The off case adds `Closed gate: <gate>`. It prints the HexoKit switch, shared install ID, last UTC day recorded, and the JSON body produced by `Inspect` with a note that a real ping can add the day's client kinds. An absent ID displays as `not created yet`. An absent day displays as `never` on a release build or `not read by a development build` on a development build. With no body it prints `A ping would carry: nothing; this build never sends`.
 
-| Effective state | Status text |
+`--json` wraps the result in the shared JSON envelope. The fields are `enabled`, `gate`, `reason`, `hexokit_switch`, `install_id`, `sent_day`, and `body`. An open gate omits `gate` and `reason`. A missing ID or day is an empty string, and an unavailable body is `null`.
+
+| Gate | Reason |
 |---|---|
-| Eligible | `on` |
-| Preference off | `disabled in settings` |
-| No release collector or invalid release version | `this build has no collector (built from source or a dev build)` |
-| Notice gate closed | `waiting for the in-app notice to be shown` |
-| Grace period active | Notice timestamp and the sending start time, both in UTC. |
-| Retirement blocks this release | `the collector asked this version to stop` |
-| Preference unreadable | `settings could not be read` |
-| State access prevents daemon updates | `telemetry state cannot be updated (…)`, with readable ID and history preserved. |
-| Disabled with state still present, or matching temp files visible | Reports the local state or temporary files still on disk. |
+| `development_build` | This is a development build. Only release builds send. |
+| `hexokit_switch` | HexoKit's switch is off or its settings could not be read. |
+| `do_not_track` | `DO_NOT_TRACK` suppresses sending in the command's environment. |
+| `ci` | `CI` is set in the command's environment. |
+| `shared_state` | The shared telemetry file cannot be used. The reason includes the reported problem. |
+| `shared_opt_out` | Machine-wide telemetry is off. |
+| `retired` | The collector asked this version to stop. |
+| `notice` | The command is waiting for the notice to be shown, waiting for its grace period with UTC RFC 3339 timestamps, or waiting for the daemon to record the mark in shared state. |
 
 ## Design Decisions
 

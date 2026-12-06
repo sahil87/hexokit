@@ -11,8 +11,9 @@ import (
 	"rk/internal/settings"
 )
 
-// Recorder tracks the active connections and the kinds observed under the
-// current telemetry preference.
+// Recorder tracks the active connections and the kinds observed on the
+// current UTC day while HexoKit's telemetry switch is on. The sender removes
+// what was seen while the machine-wide switch was, or may have been, off.
 type Recorder struct {
 	mu          sync.Mutex
 	connected   map[clientkind.Kind]int
@@ -21,10 +22,12 @@ type Recorder struct {
 	seen        []clientkind.Kind
 	wake        chan struct{}
 
+	// enabled is HexoKit's own switch as last read from its settings.
 	enabled    bool
 	readFailed bool
-	optedOut   bool
 }
+
+func (r *Recorder) recording() bool { return r.enabled && !r.readFailed }
 
 func newRecorder() *Recorder {
 	return &Recorder{
@@ -45,7 +48,7 @@ func (r *Recorder) connect(now time.Time, kind clientkind.Kind) {
 	err := r.refresh(now)
 	r.connected[kind]++
 	r.connections++
-	if err == nil && r.enabled {
+	if err == nil && r.recording() {
 		r.seen = addKind(r.seen, kind)
 	}
 	r.mu.Unlock()
@@ -65,16 +68,12 @@ func (r *Recorder) Disconnected(kind clientkind.Kind) {
 
 func (r *Recorder) disconnect(now time.Time, kind clientkind.Kind) {
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	_ = r.refresh(now)
 	if r.connected[kind] <= 1 {
 		delete(r.connected, kind)
 	} else {
 		r.connected[kind]--
-	}
-	optedOut := r.optedOut
-	r.mu.Unlock()
-	if optedOut {
-		r.signal()
 	}
 }
 
@@ -92,39 +91,35 @@ func (r *Recorder) snapshot(now time.Time) (observation, error) {
 	err := r.refresh(now)
 	return observation{
 		day: r.day, clients: slices.Clone(r.seen), active: len(r.connected) != 0,
-		connections: r.connections, enabled: r.enabled,
+		connections: r.connections, enabled: r.recording(),
 	}, err
 }
 
-func (r *Recorder) takeOptOut() bool {
+// discard forgets the day's kinds: the machine-wide switch is off.
+func (r *Recorder) discard() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	optedOut := r.optedOut
-	r.optedOut = false
-	return optedOut
-}
-
-// markOptOut latches a committed opt-out even if the setting is turned on
-// again before the sender next reads it.
-func (r *Recorder) markOptOut() {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.observeOptOut()
-}
-
-func (r *Recorder) observeOptOut() {
-	r.enabled = false
 	r.seen = nil
-	r.optedOut = true
 }
 
-// canSend checks consent at the transport boundary. Only connection events
-// and scheduler snapshots can advance the recorder's observation day.
+// resync keeps only the kinds of clients still connected. A client that has
+// left may have been seen while the machine-wide switch was off.
+func (r *Recorder) resync() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.seen = nil
+	if r.recording() {
+		r.collectActive()
+	}
+}
+
+// canSend re-reads HexoKit's switch at the transport boundary, so an opt-out
+// committed after the step's snapshot is still honoured.
 func (r *Recorder) canSend() (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	err := r.refreshPreference()
-	return err == nil && r.enabled && !r.optedOut, err
+	return err == nil && r.recording(), err
 }
 
 func (r *Recorder) refresh(now time.Time) error {
@@ -134,7 +129,7 @@ func (r *Recorder) refresh(now time.Time) error {
 	if day := now.UTC().Format(time.DateOnly); day > r.day {
 		r.day = day
 		r.seen = nil
-		if r.enabled {
+		if r.recording() {
 			r.collectActive()
 		}
 	}
@@ -147,13 +142,22 @@ func (r *Recorder) refreshPreference() error {
 		r.readFailed = true
 		return err
 	}
-	if !enabled {
-		r.observeOptOut()
-	} else if !r.enabled || r.readFailed {
+	was := r.recording()
+	r.enabled, r.readFailed = enabled, false
+	r.reconcile(was)
+	return nil
+}
+
+// reconcile discards the day's kinds while HexoKit's switch is off and, when
+// recording resumes, counts the clients that are still connected.
+func (r *Recorder) reconcile(was bool) {
+	if !r.enabled {
+		r.seen = nil
+		return
+	}
+	if r.recording() && !was {
 		r.collectActive()
 	}
-	r.enabled, r.readFailed = enabled, false
-	return nil
 }
 
 func (r *Recorder) collectActive() {
@@ -166,7 +170,7 @@ func compareKinds(a, b clientkind.Kind) int {
 }
 
 func addKind(kinds []clientkind.Kind, kind clientkind.Kind) []clientkind.Kind {
-	if len(kinds) == maxClients || slices.Contains(kinds, kind) || !kind.Valid() {
+	if slices.Contains(kinds, kind) || !kind.Valid() {
 		return kinds
 	}
 	return append(kinds, kind)

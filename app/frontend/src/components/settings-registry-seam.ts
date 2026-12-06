@@ -196,8 +196,7 @@ export function useSettingsRegistry(options?: {
         }
         case TELEMETRY_ENABLED_KEY: {
           try {
-            const warning = await commitTelemetryPreference(value !== false);
-            if (warning) addToast(warning, "error");
+            await commitTelemetryPreference(value !== false);
           } catch (err: unknown) {
             addToast(err instanceof Error ? err.message : "Failed to change telemetry", "error");
             throw err;

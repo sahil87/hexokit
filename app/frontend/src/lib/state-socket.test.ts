@@ -6,6 +6,7 @@ import {
   WAKE_PROBE_TIMEOUT_MS,
   type StateSocketHandlers,
 } from "./state-socket";
+import { stubMatchMedia } from "@/test-utils/match-media";
 
 // Unit tests for StateSocket. A minimal mock WebSocket captures the client's
 // outgoing frames and lets the test deliver server frames, so we can assert the
@@ -86,6 +87,30 @@ function open(handlers: StateSocketHandlers) {
   MockWebSocket.current!.fireOpen();
   return { sock, ws: MockWebSocket.current! };
 }
+
+describe("StateSocket hello", () => {
+  it("names only the conn id from a browser tab", () => {
+    stubMatchMedia();
+    const { sock, ws } = open({ onEvent: () => {} });
+    expect(ws.sentWith("hello")).toEqual([{ op: "hello", conn: "conn-test" }]);
+    sock.close();
+  });
+
+  it("reports an installed web app", () => {
+    stubMatchMedia((query) => query === "(display-mode: standalone)");
+    const { sock, ws } = open({ onEvent: () => {} });
+    expect(ws.sentWith("hello")).toEqual([{ op: "hello", conn: "conn-test", standalone: true }]);
+    sock.close();
+  });
+
+  it("reports an iOS home-screen app, which answers through navigator.standalone", () => {
+    stubMatchMedia();
+    vi.stubGlobal("navigator", Object.create(navigator, { standalone: { value: true } }));
+    const { sock, ws } = open({ onEvent: () => {} });
+    expect(ws.sentWith("hello")).toEqual([{ op: "hello", conn: "conn-test", standalone: true }]);
+    sock.close();
+  });
+});
 
 // Liveness: heartbeat + wake probes (260723-rma2). Fake timers drive the ping
 // cadence and the outstanding-ping liveness clock; jsdom's real document/window

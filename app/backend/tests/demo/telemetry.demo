@@ -1,0 +1,15 @@
+# rk telemetry shows and changes HexoKit's own switch. The install ID and the
+# opt-out for every tool belong to the machine's shared shll state, seeded
+# here as another shll tool would leave it. The rig binary is a development
+# build, which never sends.
+mkdir -p "$HOME/.config/shll" && printf '{\n  "install_id": "3f2b8c1e-9a4d-4c7b-8e21-5d6f7a8b9c0d",\n  "disabled": false\n}\n' > "$HOME/.config/shll/telemetry.json"
+rk telemetry --help
+rk telemetry status
+rk telemetry status --json
+
+# Turning HexoKit's switch off leaves the machine's shared file as it was.
+rk telemetry disable
+rk telemetry status
+cat "$HOME/.config/shll/telemetry.json"
+rk telemetry enable
+rk telemetry status --help

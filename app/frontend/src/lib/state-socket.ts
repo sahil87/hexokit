@@ -72,8 +72,17 @@ function stateSocketURL(): string {
   return `${proto}//${window.location.host}/ws/state`;
 }
 
+/** Whether the page runs as an installed web app rather than in a browser tab.
+ *  The User-Agent cannot say, so `hello` carries it. iOS reports home-screen
+ *  apps through `navigator.standalone`. */
+export function runsStandalone(): boolean {
+  if ("standalone" in navigator && navigator.standalone === true) return true;
+  return typeof window.matchMedia === "function" && window.matchMedia("(display-mode: standalone)").matches;
+}
+
 /** StateSocket owns one WebSocket to `/ws/state`. On open it sends `hello` with
- *  a client-generated conn id, then (re)subscribes every active subscription;
+ *  a client-generated conn id (and `standalone: true` from an installed web
+ *  app), then (re)subscribes every active subscription;
  *  each subscribe re-acks with a fresh snapshot. On drop it reconnects with
  *  exponential backoff (1s → 15s cap) and resubscribes all. Subscriptions are
  *  ref-counted so overlapping consumers (e.g. current server + an expanded
@@ -127,7 +136,7 @@ export class StateSocket {
 
     ws.onopen = () => {
       this.backoff = RECONNECT_BASE_MS;
-      this.send({ op: "hello", conn: this.connID });
+      this.send({ op: "hello", conn: this.connID, ...(runsStandalone() ? { standalone: true } : {}) });
       // Resubscribe every active subscription; each re-acks with a fresh
       // snapshot (the reconnect recovery path).
       for (const sub of this.subs.values()) {

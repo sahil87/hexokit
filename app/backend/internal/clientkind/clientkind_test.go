@@ -35,3 +35,14 @@ func TestClassify(t *testing.T) {
 		})
 	}
 }
+
+func TestInstalled(t *testing.T) {
+	browser := Kind{SurfaceBrowser, OSAndroid, BrowserChrome, FormMobile}
+	if got, want := browser.Installed(), (Kind{SurfacePWA, OSAndroid, BrowserChrome, FormMobile}); got != want || !got.Valid() {
+		t.Errorf("Installed() = %+v, want %+v", got, want)
+	}
+	shell := Kind{SurfaceShell, OSLinux, BrowserElectron, FormDesktop}
+	if got := shell.Installed(); got != shell {
+		t.Errorf("the desktop shell became %+v", got)
+	}
+}

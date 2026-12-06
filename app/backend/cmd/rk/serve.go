@@ -83,7 +83,7 @@ func daemonTelemetryConfig() telemetry.Config {
 	if path, err := apphome.AnnouncementsPath(); err == nil {
 		gate.store = announce.NewStore(path, announce.Registry())
 	}
-	return telemetry.Config{URL: telemetryURL, Version: version, Gate: gate}
+	return telemetry.Config{Version: version, Gate: gate}
 }
 
 // warnReservedPorts warns when the daemon port or its resolved code-server
@@ -387,10 +387,11 @@ To run run-kit as a background daemon, see 'run-kit daemon start' (and the rest 
 		updateChecker.Start(ctx)
 		apiServer.SetUpdateChecker(updateChecker)
 
-		telemetryConfig := daemonTelemetryConfig()
-		telemetryConfig.Brew = selfBrew
-		usage := telemetry.New(telemetryConfig)
-		apiServer.SetTelemetrySender(usage)
+		if err := telemetry.RemoveLegacyState(); err != nil {
+			logger.Debug("telemetry: remove the retired install state", "error", err)
+		}
+		usage := telemetry.New(daemonTelemetryConfig())
+		apiServer.SetTelemetryRecorder(usage.Recorder())
 		go usage.Run(ctx)
 
 		// /mcp — the streamable-HTTP transport over the same policy table and

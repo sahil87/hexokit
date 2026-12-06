@@ -14,7 +14,6 @@ import (
 
 // version is set at build time via ldflags: -X main.version=...
 var version = "dev"
-var telemetryURL string // Stamped only by the release workflow.
 
 const hostFlagName = "host"
 
