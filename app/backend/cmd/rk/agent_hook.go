@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -237,7 +238,8 @@ func runAgentHook(parent context.Context, agent, token string) {
 		if bootStamp {
 			state = agentStateIdle
 		}
-		pid := resolveAgentPID(ctx, os.Getppid(), rt.comm)
+		proc, _ := processFactsFor(rt.provider)
+		pid := resolveAgentPID(ctx, os.Getppid(), proc)
 		writeAgentState(ctx, pane, state, pid)
 	}
 
@@ -342,27 +344,84 @@ func isAgentState(s string) bool {
 }
 
 // resolveAgentPID walks up the process ancestry from startPPID, comparing each
-// ancestor's comm against the agent literal, bounded to agentHookAncestorHops.
-// It returns the pid of the first ancestor (including startPPID itself) whose
-// comm equals comm, or 0 if none matches within the bound.
+// ancestor against the CLI's process facts (gig's `process` block), bounded to
+// agentHookAncestorHops. An ancestor matches when its comm is one of the CLI's
+// comm names, or — gig's host rule for a script CLI such as gemini — when its
+// comm equals the interpreter (host) and the basename of its first argument is
+// the CLI's binary. It returns the first matching pid (including startPPID
+// itself), or 0 when none matches within the bound.
 //
 // Harnesses spawn hook commands through an EPHEMERAL intermediate shell that
 // exits the moment the hook finishes, so a raw $PPID records that dead wrapper
 // (the reader's PID-liveness check would then suppress every value). The walk
 // climbs to the real agent pid instead; returning 0 (→ omit the pid segment) is
-// always preferred over recording a wrong pid.
-func resolveAgentPID(ctx context.Context, startPPID int, comm string) int {
+// always preferred over recording a wrong pid. No process facts (no seed cache)
+// means no match — never a guessed pid.
+func resolveAgentPID(ctx context.Context, startPPID int, proc agentProcessFacts) int {
 	p := startPPID
 	for i := 0; i < agentHookAncestorHops; i++ {
 		if p <= 0 {
 			return 0
 		}
-		if processComm(ctx, p) == comm {
+		comm := processComm(ctx, p)
+		if proc.matchesComm(comm) {
+			return p
+		}
+		if proc.Host != "" && strings.EqualFold(comm, proc.Host) &&
+			strings.EqualFold(filepath.Base(processArgv0(ctx, p)), proc.Binary) {
 			return p
 		}
 		p = processPPID(ctx, p)
 	}
 	return 0
+}
+
+// matchesComm reports whether comm is one of the CLI's comm names.
+func (proc agentProcessFacts) matchesComm(comm string) bool {
+	if comm == "" {
+		return false
+	}
+	for _, name := range proc.Comm {
+		if strings.EqualFold(comm, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// processArgv0 returns a pid's first command-line argument (the script path for
+// an interpreter-hosted CLI), or "" on failure. Indirects through the test seam.
+func processArgv0(ctx context.Context, pid int) string { return processArgv0Fn(ctx, pid) }
+
+// processArgv0Fn is a package-level seam so the host rule is unit testable.
+var processArgv0Fn = processArgv0Impl
+
+// processArgv0Impl reads a pid's first argv element: Linux parses
+// /proc/<pid>/cmdline (NUL-separated, no subprocess); elsewhere it asks
+// `ps -o args=`. A read failure is "" — the host rule simply does not match.
+func processArgv0Impl(ctx context.Context, pid int) string {
+	if pid <= 0 {
+		return ""
+	}
+	if runtime.GOOS == "linux" {
+		data, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
+		if err != nil {
+			return ""
+		}
+		arg, _, _ := strings.Cut(string(data), "\x00")
+		return arg
+	}
+	cctx, cancel := context.WithTimeout(ctx, agentHookCmdTimeout)
+	defer cancel()
+	out, err := exec.CommandContext(cctx, "ps", "-o", "args=", "-p", strconv.Itoa(pid)).Output()
+	if err != nil {
+		return ""
+	}
+	fields := strings.Fields(strings.TrimSpace(string(out)))
+	if len(fields) == 0 {
+		return ""
+	}
+	return fields[0]
 }
 
 // processCommFn / processPPIDFn are package-level seams so the walk is unit

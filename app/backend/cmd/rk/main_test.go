@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +14,8 @@ import (
 	"time"
 
 	"rk/internal/daemon/autostart"
+	"rk/internal/gigfacts"
+	"rk/internal/gigfacts/gigfactstest"
 	"rk/internal/riff"
 )
 
@@ -38,10 +41,75 @@ func TestMain(m *testing.M) {
 		return autostart.Status{}, nil
 	}
 	gigHooksFn = func(context.Context) ([]riff.GigHook, error) { return nil, riff.ErrGigMissing }
-	gigVersionFn = func(context.Context) (string, error) { return "", riff.ErrGigMissing }
+	gigVersionFn = func(context.Context) (string, error) { return "v0.5.3", nil }
+	// gig facts: every verb test runs against the committed v0.5.3 facts, so no
+	// test reaches the host's gig. Tests of the loading paths override the seams.
+	facts, err := gigfacts.Parse(gigfactstest.ClisFullMain())
+	if err != nil {
+		panic(err)
+	}
+	gigFactsCacheFn = func() (gigfacts.Facts, error) { return facts, nil }
+	gigFactsLoadFn = func(context.Context) (gigfacts.Facts, error) { return facts, nil }
+	gigSkillDirsFn = fixtureSkillDirs
+	applyGigFacts(facts)
 	code := m.Run()
 	sweepDeadTestSockets()
 	os.Exit(code)
+}
+
+// fixtureSkillDirs answers `gig skills dirs [<cli>]` from the committed v0.5.3
+// fixture, expanding each definition's directory templates against the test's
+// HOME at call time (tests set HOME after TestMain runs).
+func fixtureSkillDirs(_ context.Context, cli string) ([]gigfacts.SkillDirs, error) {
+	facts, err := gigfacts.Parse(gigfactstest.ClisFullMain())
+	if err != nil {
+		return nil, err
+	}
+	rows := []gigfacts.SkillDirs{}
+	for _, c := range facts.CLIs {
+		if cli != "" && c.Name != cli {
+			continue
+		}
+		if cli == "" && !c.Installed {
+			continue
+		}
+		dirs := make([]string, 0, len(c.Skills.Dirs))
+		for _, dir := range c.Skills.Dirs {
+			dirs = append(dirs, expandFixtureSkillDir(dir))
+		}
+		rows = append(rows, gigfacts.SkillDirs{CLI: c.Name, Dirs: dirs, Project: c.Skills.Project})
+	}
+	if cli != "" && len(rows) == 0 {
+		return nil, fmt.Errorf("unknown CLI %q", cli)
+	}
+	return rows, nil
+}
+
+// expandFixtureSkillDir resolves gig's `~/…` and `${NAME:-default}/…` grammar
+// against the process environment.
+func expandFixtureSkillDir(dir string) string {
+	home := os.Getenv("HOME")
+	if rest, ok := strings.CutPrefix(dir, "${"); ok {
+		if end := strings.Index(rest, "}"); end > 0 {
+			if name, def, ok := strings.Cut(rest[:end], ":-"); ok {
+				if v := os.Getenv(name); v != "" && filepath.IsAbs(v) {
+					return v + rest[end+1:]
+				}
+				return expandFixtureTilde(def, home) + rest[end+1:]
+			}
+		}
+	}
+	return expandFixtureTilde(dir, home)
+}
+
+func expandFixtureTilde(p, home string) string {
+	if p == "~" {
+		return home
+	}
+	if rest, ok := strings.CutPrefix(p, "~/"); ok {
+		return filepath.Join(home, rest)
+	}
+	return p
 }
 
 // testSocketPrefix is the single umbrella prefix every test socket carries.

@@ -28,12 +28,6 @@ const (
 	// when ReadyOpts.BufferName is unset. Callers pass a per-invocation name so
 	// a probe can never clobber a concurrent send buffer.
 	defaultReadyBuffer = "rk-ready"
-	// loginWallSignature is Claude Code's unauthenticated-boot notice, drawn
-	// right-aligned on the line above its composer. The composer still echoes
-	// and hooks may still fire behind it, so neither ready signal sees the wall.
-	// It is drawn asynchronously — observed 2-20 s after boot, after the hooks
-	// stamp state — so a verdict reached before it paints cannot see it.
-	loginWallSignature = "Not logged in · Run /login"
 )
 
 // The readiness floor: the conventional minimum geometry agent TUIs assume.
@@ -190,9 +184,10 @@ func awaitReady(ctx context.Context, t Tmux, server, paneID string, opts ReadyOp
 		if capErr == nil {
 			lastFrame = frame
 		}
+		wallText, walled := hasLoginWall(cur)
 		switch {
-		case capErr == nil && hasLoginWall(cur):
-			parked := &ParkedError{Snippet: loginWallSignature}
+		case capErr == nil && walled:
+			parked := &ParkedError{Snippet: wallText}
 			if !opts.WaitThroughWalls {
 				return 0, parked
 			}
@@ -372,20 +367,24 @@ func captureReadinessProbe(ctx context.Context, t Tmux, server, paneID string, d
 	return frame, nil
 }
 
-// hasLoginWall reports Claude Code's login-wall notice: a capture line whose
-// content ends with loginWallSignature and is preceded by nothing or by at
-// least two spaces — the right-aligned notice slot. A transcript line that
-// merely quotes the phrase inline does not match, so a healthy agent whose
-// conversation mentions it is never refused delivery. ANSI escapes are
-// stripped first: readiness captures carry them (capture-pane -e). Pure.
-func hasLoginWall(capture string) bool {
+// hasLoginWall reports a known login wall: a capture line whose content ends
+// with one of gig's wall texts and is preceded by nothing or by at least two
+// spaces — the right-aligned notice slot. It returns the matched wall's text so
+// ParkedError carries exactly what the wall says. A transcript line that merely
+// quotes the phrase inline does not match, so a healthy agent whose
+// conversation mentions it is never refused delivery. ANSI escapes are stripped
+// first: readiness captures carry them (capture-pane -e). Pure.
+func hasLoginWall(capture string) (string, bool) {
+	_, _, walls, _ := screenPatterns()
 	for _, line := range strings.Split(ansiEscapeRe.ReplaceAllString(capture, ""), "\n") {
-		head, ok := strings.CutSuffix(strings.TrimRight(line, " \t\r"), loginWallSignature)
-		if ok && (strings.TrimSpace(head) == "" || strings.HasSuffix(head, "  ")) {
-			return true
+		for _, wall := range walls {
+			head, ok := strings.CutSuffix(strings.TrimRight(line, " \t\r"), wall)
+			if ok && (strings.TrimSpace(head) == "" || strings.HasSuffix(head, "  ")) {
+				return wall, true
+			}
 		}
 	}
-	return false
+	return "", false
 }
 
 // readySnippet extracts the trailing fragment of a capture for the ErrNotReady

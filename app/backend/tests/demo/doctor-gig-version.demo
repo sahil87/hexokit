@@ -1,0 +1,4 @@
+# The gig version check on a host without gig: it is a failure carrying the install hint.
+rkbin=$(command -v rk); nogig=$(printf '%s' "$PATH" | tr ':' '\n' | grep -v -x "$(dirname "$rkbin")" | tr '\n' ':'); PATH="$nogig" "$rkbin" doctor 2>&1 | grep 'gig version'
+# The same check against a v0.5.2 install: one failure naming the v0.5.3 floor.
+old=$(mktemp -d); printf '#!/bin/sh\ncase "$1" in\n  --version) echo "gig version v0.5.2" ;;\n  hook) printf "{\\"schema\\":1,\\"result\\":[]}\\n" ;;\n  *) exit 2 ;;\nesac\n' > "$old/gig"; chmod +x "$old/gig"; rkbin=$(command -v rk); base=$(printf '%s' "$PATH" | tr ':' '\n' | grep -v -x "$(dirname "$rkbin")" | tr '\n' ':'); PATH="$old:$base" "$rkbin" doctor 2>&1 | grep 'gig version'

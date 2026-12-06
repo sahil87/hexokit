@@ -152,6 +152,10 @@ func runTutorial(cmd *cobra.Command) error {
 	ctx, cancel := context.WithTimeout(parent, tutorialCmdTimeout)
 	defer cancel()
 
+	if err := loadGigFacts(ctx, "rk tutorial"); err != nil {
+		return err
+	}
+
 	env := tmux.ChildEnv(tutorialOriginalTMUXFn())
 
 	// Singleton probe: list-windows with $TMUX restored enumerates only the

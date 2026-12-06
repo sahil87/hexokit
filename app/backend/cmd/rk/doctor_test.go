@@ -3134,14 +3134,14 @@ func TestGigVersionCheck(t *testing.T) {
 		note    string
 		hint    string
 	}{
-		{name: "missing", err: riff.ErrGigMissing, ok: true, note: "gig not installed — skipped"},
-		{name: "older", version: "v0.4.0", hint: "v0.5.0"},
-		{name: "minimum", version: "v0.5.0", ok: true},
-		{name: "build metadata", version: "v0.5.0+local-build", ok: true},
-		{name: "prerelease", version: "v0.5.0-rc.1", hint: "v0.5.0"},
+		{name: "missing", err: riff.ErrGigMissing, hint: "install gig with shll install (brew install sahil87/tap/gig)"},
+		{name: "older", version: "v0.5.2", hint: "v0.5.3"},
+		{name: "minimum", version: "v0.5.3", ok: true},
+		{name: "build metadata", version: "v0.5.3+local-build", ok: true},
+		{name: "prerelease", version: "v0.5.3-rc.1", hint: "v0.5.3"},
 		{name: "newer", version: "v0.6.1", ok: true},
 		{name: "development", version: "dev", ok: true},
-		{name: "older short version", version: "v0.4", hint: "v0.5.0"},
+		{name: "older short version", version: "v0.5", hint: "v0.5.3"},
 		{name: "read failure", err: fmt.Errorf("broken gig"), hint: "broken gig"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

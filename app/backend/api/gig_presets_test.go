@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -256,6 +258,34 @@ func TestGigPresets_refreshModelsReturnsDiscoveryWarnings(t *testing.T) {
 	}
 	if got := gigLines(t, log); !reflect.DeepEqual(got, []string{"models --json --refresh"}) {
 		t.Errorf("gig calls = %v, want one refresh", got)
+	}
+}
+
+// Refresh models also reloads the agent-CLI facts (a hand-edited CLI definition
+// takes effect without a daemon restart) and leaves the response body as-is.
+func TestGigPresets_refreshModelsAlsoRefreshesFacts(t *testing.T) {
+	testutil.GigScriptOnPath(t, []testutil.GigRule{testutil.GigRefreshedModels()})
+	s := &Server{
+		logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+		sessions: &mockSessionFetcher{},
+		tmux:     &mockTmuxOps{},
+		hostname: "test-host",
+	}
+	seedTestPorts(s)
+	refreshed := 0
+	s.SetGigFactsRefresher(func(context.Context) error { refreshed++; return nil })
+
+	req := httptest.NewRequest(http.MethodPost, "/api/gig/models/refresh", strings.NewReader(""))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	s.buildRouter().ServeHTTP(rec, req)
+
+	var doc gigsettings.ModelsDocument
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &doc) != nil || len(doc.Models) != 1 {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if refreshed != 1 {
+		t.Errorf("facts refresher calls = %d, want 1", refreshed)
 	}
 }
 

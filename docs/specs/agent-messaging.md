@@ -103,8 +103,10 @@ deliver**, with a strict split of labor:
      reports `settled %N` without typing. This includes an unframed shell
      continuation prompt. The caller inspects it before acting. Unattended
      kickoff holds while the composer is unrecognized.
-   - **Login wall**: Claude Code's right-aligned `Not logged in · Run /login`
-     notice reports **`parked %N`** (snippet: the notice) ahead of both the
+   - **Login wall**: a known wall notice — every `screen.walls[].text` in gig's
+     agent-CLI facts, matched in the right-aligned slot on its own row, e.g.
+     Claude Code's `Not logged in · Run /login` — reports **`parked %N`**
+     (snippet: the matched wall's text) ahead of both the
      state and echo verdicts — its composer echoes and its hooks may fire, but
      the agent cannot act. The notice paints asynchronously (observed 2–20 s
      after boot), so only a check made once it is drawn sees it; the
@@ -139,6 +141,20 @@ After `ready %5 (echo)`, use `rk mux send --force %5 '<prompt>'`. A
 
 ## Delivery hardening — target invariants
 
+- **Screen patterns are gig's facts.** Paste-chip and image-chip regexps, login
+  walls and popups come from gig's `screen` facts, applied to `internal/inject`
+  wherever facts load; the engine holds no per-CLI pattern literal. Chip
+  patterns match the whitespace-stripped capture; a popup matches a trimmed row
+  that **starts with** a popup text (Codex's `Press enter to insert`). Until
+  facts are applied the sets are empty: no chip counts as an echo and no wall
+  or popup matches — never a hardcoded fallback. The chip-vs-raw-text gates
+  (collapsible paste, bare image path) and the strict-increase baseline remain
+  engine logic.
+- **Composer glyphs are gig's facts.** `internal/promptscan` builds its composer
+  and select-menu glyph class from the union of single-rune `screen.composer`
+  entries, quoted into the pattern; multi-rune entries are skipped. Empty until
+  facts are applied, so no composer is found without them. The per-CLI layout
+  parsers stay engine code.
 - **Pane-mode guard everywhere.** Every rk delivery path — text paste, `--key`
   sends, the sentinel probe — first probes `#{pane_in_mode}` and cancels an
   active mode (`send-keys -X cancel`) before touching the pane. A scrolled

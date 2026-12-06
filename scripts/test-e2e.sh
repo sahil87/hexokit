@@ -136,6 +136,27 @@ without_lock_fd() {
 # fallback for the interactive `just pw` lane, which sets no RK_CONFIG_DIR.
 E2E_STATE_HOME="$(mktemp -d)"
 
+# Fixture gig for a host without one (CI). The daemon reads
+# `gig clis --json --full` at start for agent-CLI facts, and delivery needs
+# those screen patterns to recognise a composer; without gig the facts are
+# empty and delivery specs lose their recognition. A real gig, when present,
+# stays authoritative — the fixture only tops up an empty PATH.
+if ! command -v gig >/dev/null 2>&1; then
+  _rig_gig_dir="$E2E_STATE_HOME/gig-fixture"
+  mkdir -p "$_rig_gig_dir"
+  cat > "$_rig_gig_dir/gig" <<STUB
+#!/bin/sh
+case "\$1" in
+  --version) echo 'gig version v0.5.3' ;;
+  clis) cat '$REPO_ROOT/app/backend/internal/gigfacts/testdata/clis-full.json' ;;
+  skills) printf '{"schema":1,"result":[]}\n' ;;
+  *) exit 2 ;;
+esac
+STUB
+  chmod +x "$_rig_gig_dir/gig"
+  export PATH="$_rig_gig_dir:$PATH"
+fi
+
 # Lay out one rig's state home: the settings config dir, the dismissed
 # telemetry notice, and a data home
 # carrying a fixture code-bridge extension manifest. The manifest gives the

@@ -13,18 +13,23 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// fakeProc models a process tree for the ancestor-walk tests: pid → (comm, ppid).
+// fakeProc models a process tree for the ancestor-walk tests: pid → (comm,
+// argv0, ppid).
 type fakeProc struct {
-	comm string
-	ppid int
+	comm  string
+	argv0 string
+	ppid  int
 }
+
+// claudeProc is claude's process block from gig's v0.5.3 facts.
+var claudeProc = agentProcessFacts{Comm: []string{"claude", "claude-code"}, Binary: "claude"}
 
 // installFakeProcTree points the process-inspection seams at an in-memory tree so
 // resolveAgentPID can be tested without spawning real ancestor chains. It returns
 // a restore func for the test to defer.
 func installFakeProcTree(t *testing.T, tree map[int]fakeProc) {
 	t.Helper()
-	origComm, origPPID := processCommFn, processPPIDFn
+	origComm, origPPID, origArgv0 := processCommFn, processPPIDFn, processArgv0Fn
 	processCommFn = func(_ context.Context, pid int) string {
 		if p, ok := tree[pid]; ok {
 			return p.comm
@@ -37,8 +42,14 @@ func installFakeProcTree(t *testing.T, tree map[int]fakeProc) {
 		}
 		return 0
 	}
+	processArgv0Fn = func(_ context.Context, pid int) string {
+		if p, ok := tree[pid]; ok {
+			return p.argv0
+		}
+		return ""
+	}
 	t.Cleanup(func() {
-		processCommFn, processPPIDFn = origComm, origPPID
+		processCommFn, processPPIDFn, processArgv0Fn = origComm, origPPID, origArgv0
 	})
 }
 
@@ -52,7 +63,7 @@ func TestResolveAgentPIDWalksToAgentAncestor(t *testing.T) {
 		104: {comm: "zsh", ppid: 1},
 	})
 
-	got := resolveAgentPID(context.Background(), 101, "claude")
+	got := resolveAgentPID(context.Background(), 101, claudeProc)
 	if got != 103 {
 		t.Errorf("resolveAgentPID = %d, want 103 (the claude ancestor)", got)
 	}
@@ -64,7 +75,7 @@ func TestResolveAgentPIDMatchesImmediateParent(t *testing.T) {
 	installFakeProcTree(t, map[int]fakeProc{
 		200: {comm: "claude", ppid: 1},
 	})
-	if got := resolveAgentPID(context.Background(), 200, "claude"); got != 200 {
+	if got := resolveAgentPID(context.Background(), 200, claudeProc); got != 200 {
 		t.Errorf("resolveAgentPID = %d, want 200 (parent is the agent)", got)
 	}
 }
@@ -80,7 +91,7 @@ func TestResolveAgentPIDExhaustsBoundReturnsZero(t *testing.T) {
 	tree[307] = fakeProc{comm: "claude", ppid: 1}
 	installFakeProcTree(t, tree)
 
-	if got := resolveAgentPID(context.Background(), 300, "claude"); got != 0 {
+	if got := resolveAgentPID(context.Background(), 300, claudeProc); got != 0 {
 		t.Errorf("resolveAgentPID = %d, want 0 (claude ancestor is past the %d-hop bound)", got, agentHookAncestorHops)
 	}
 }
@@ -90,8 +101,55 @@ func TestResolveAgentPIDDeadAncestorReturnsZero(t *testing.T) {
 	installFakeProcTree(t, map[int]fakeProc{
 		400: {comm: "sh", ppid: 0}, // parent unknown
 	})
-	if got := resolveAgentPID(context.Background(), 400, "claude"); got != 0 {
+	if got := resolveAgentPID(context.Background(), 400, claudeProc); got != 0 {
 		t.Errorf("resolveAgentPID = %d, want 0 (ancestor chain broke)", got)
+	}
+}
+
+// TestResolveAgentPIDMatchesAnyCommName: gig's comm list can hold several
+// names (kimi → kimi, kimi-code); any of them identifies the ancestor.
+func TestResolveAgentPIDMatchesAnyCommName(t *testing.T) {
+	installFakeProcTree(t, map[int]fakeProc{
+		500: {comm: "sh", ppid: 501},
+		501: {comm: "kimi-code", ppid: 1},
+	})
+	proc := agentProcessFacts{Comm: []string{"kimi", "kimi-code"}, Binary: "kimi"}
+	if got := resolveAgentPID(context.Background(), 500, proc); got != 501 {
+		t.Errorf("resolveAgentPID = %d, want 501 (the kimi-code ancestor)", got)
+	}
+}
+
+// TestResolveAgentPIDHostRule: a script CLI under an interpreter matches only
+// when the interpreter's first argument is the CLI's binary — the rule that
+// recognizes gemini (a node script) without treating every node as an agent.
+func TestResolveAgentPIDHostRule(t *testing.T) {
+	proc := agentProcessFacts{Comm: []string{"gemini"}, Host: "node", Binary: "gemini"}
+
+	installFakeProcTree(t, map[int]fakeProc{
+		600: {comm: "sh", ppid: 601},
+		601: {comm: "node", argv0: "/usr/local/bin/gemini", ppid: 1},
+	})
+	if got := resolveAgentPID(context.Background(), 600, proc); got != 601 {
+		t.Errorf("resolveAgentPID = %d, want 601 (node running the gemini script)", got)
+	}
+
+	installFakeProcTree(t, map[int]fakeProc{
+		600: {comm: "sh", ppid: 601},
+		601: {comm: "node", argv0: "/usr/local/bin/some-other-tool", ppid: 1},
+	})
+	if got := resolveAgentPID(context.Background(), 600, proc); got != 0 {
+		t.Errorf("resolveAgentPID = %d, want 0 (node running another script)", got)
+	}
+}
+
+// TestResolveAgentPIDWithoutFacts: no seed cache means no process facts, so
+// the walk never guesses a pid.
+func TestResolveAgentPIDWithoutFacts(t *testing.T) {
+	installFakeProcTree(t, map[int]fakeProc{
+		700: {comm: "claude", ppid: 1},
+	})
+	if got := resolveAgentPID(context.Background(), 700, agentProcessFacts{}); got != 0 {
+		t.Errorf("resolveAgentPID = %d, want 0 with no facts", got)
 	}
 }
 
@@ -496,26 +554,23 @@ func TestAgentRuntimeForNameResolvesComms(t *testing.T) {
 }
 
 func TestAgentRuntimeForNameResolvesEveryRegisteredProvider(t *testing.T) {
-	// Every registry provider resolves by BOTH its provider token and its comm
-	// literal, and gemini's node-bundle comm is the documented exception.
-	wantComm := map[string]string{
-		"claude":   "claude",
-		"codex":    "codex",
-		"gemini":   "node",
-		"copilot":  "copilot",
-		"kimi":     "kimi-code",
-		"opencode": "opencode",
-		"agy":      "agy",
+	// Every registry provider resolves by its provider token, and every comm
+	// name gig lists for it resolves to the same descriptor.
+	for _, rt := range agentRuntimes() {
+		got, ok := agentRuntimeForName(rt.provider)
+		if !ok || got.provider != rt.provider {
+			t.Errorf("agentRuntimeForName(%q) = %+v, %v", rt.provider, got, ok)
+		}
 	}
-	for provider, comm := range wantComm {
-		rt, ok := agentRuntimeForName(provider)
-		if !ok {
-			t.Errorf("provider %q not registered", provider)
-			continue
+	for _, comm := range []string{"claude-code", "antigravity", "kimi-code"} {
+		if rt, ok := agentRuntimeForName(comm); !ok {
+			t.Errorf("comm %q did not resolve", comm)
+		} else if rt.provider == "" {
+			t.Errorf("comm %q resolved an empty provider", comm)
 		}
-		if rt.provider != provider || rt.comm != comm {
-			t.Errorf("agentRuntimeForName(%q) = %+v, want provider=%q comm=%q", provider, rt, provider, comm)
-		}
+	}
+	if _, ok := agentRuntimeForName("node"); ok {
+		t.Error("the host interpreter node must not resolve a provider")
 	}
 }
 
@@ -842,11 +897,13 @@ func TestRunAgentHookKimiStampsProviderTokenNotComm(t *testing.T) {
 
 func TestRunAgentHookGeminiWalksToNodeAncestor(t *testing.T) {
 	t.Setenv("TMUX_PANE", "%15")
-	// gemini is a bundled node script: the comm walk matches `node`.
+	// gemini is a bundled node script: gig's host rule matches the `node`
+	// ancestor only when its first argument is the gemini binary.
 	rec := captureWrite(t)
-	origComm := processCommFn
+	origComm, origArgv0 := processCommFn, processArgv0Fn
 	processCommFn = func(_ context.Context, _ int) string { return "node" }
-	t.Cleanup(func() { processCommFn = origComm })
+	processArgv0Fn = func(_ context.Context, _ int) string { return "/usr/local/bin/gemini" }
+	t.Cleanup(func() { processCommFn, processArgv0Fn = origComm, origArgv0 })
 
 	runAgentHook(context.Background(), "gemini", "active")
 	if !rec.called || rec.pid <= 0 {
@@ -859,10 +916,23 @@ func TestRunAgentHookUnknownProviderSilentNoOp(t *testing.T) {
 	stateRec := captureWrite(t)
 	sessRec := captureAgentSession(t)
 	setHookStdin(t, `{"session_id":"abc"}`)
-	runAgentHook(context.Background(), "antigravity", "active")
-	runAgentHook(context.Background(), "antigravity", agentHookStampToken)
+	runAgentHook(context.Background(), "no-such-provider", "active")
+	runAgentHook(context.Background(), "no-such-provider", agentHookStampToken)
 	if stateRec.called || sessRec.called {
 		t.Errorf("an unregistered provider must write nothing, got state=%+v session=%+v", stateRec, sessRec)
+	}
+}
+
+// TestRunAgentHookCommAliasWritesState: a hand-written hook line passing gig's
+// comm alias (antigravity for agy) still resolves the provider from the seed
+// cache.
+func TestRunAgentHookCommAliasWritesState(t *testing.T) {
+	t.Setenv("TMUX_PANE", "%18")
+	rec := captureWrite(t)
+	setHookStdin(t, "")
+	runAgentHook(context.Background(), "antigravity", "active")
+	if !rec.called || rec.state != "active" {
+		t.Errorf("antigravity fire = %+v, want an active state write", rec)
 	}
 }
 

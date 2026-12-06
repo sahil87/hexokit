@@ -51,7 +51,10 @@ func SetAgentCommNames(names map[string]bool) {
 	agentCommNames = names
 }
 
-func isAgentName(name string) bool {
+// IsAgentName reports whether name is in the installed agent-name set. It is
+// the one set: the process walk and the sessions command-pane test both ask it,
+// so a name can never be an agent on one side and not the other.
+func IsAgentName(name string) bool {
 	agentMu.RLock()
 	defer agentMu.RUnlock()
 	return agentCommNames[name]
@@ -73,7 +76,7 @@ func basename(token string) string {
 // two tokens so prompt text later in argv can never become liveness evidence.
 func Classify(comm, cmdline string) string {
 	lower := basename(comm)
-	if isAgentName(lower) {
+	if IsAgentName(lower) {
 		return ClassAgent
 	}
 	fields := strings.Fields(cmdline)
@@ -81,7 +84,7 @@ func Classify(comm, cmdline string) string {
 		fields = fields[:2]
 	}
 	for _, tok := range fields {
-		if isAgentName(basename(tok)) {
+		if IsAgentName(basename(tok)) {
 			return ClassAgent
 		}
 	}

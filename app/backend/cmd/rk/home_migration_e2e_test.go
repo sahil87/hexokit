@@ -278,8 +278,9 @@ func TestHomeMigrationPickupE2E(t *testing.T) {
 		t.Errorf("migrated managed tmux.conf was not refreshed to the current header + embed")
 	}
 
-	// The state home holds exactly the copy set: cron/ and snapshots/, with
-	// content byte-identical to the legacy originals.
+	// The state home holds the copy set — cron/ and snapshots/, with content
+	// byte-identical to the legacy originals — plus files the daemon derives
+	// itself at startup (gig-facts.json, the agent-CLI seed cache).
 	if got := hmReadFile(t, filepath.Join(newState, "cron", "e2epickup.yaml")); !reflect.DeepEqual(got, cronEntryYAML) {
 		t.Errorf("migrated cron entry = %q, want %q", got, cronEntryYAML)
 	}
@@ -294,7 +295,9 @@ func TestHomeMigrationPickupE2E(t *testing.T) {
 		t.Fatalf("read migrated state home: %v", err)
 	}
 	for _, e := range entries {
-		if e.Name() != "cron" && e.Name() != "snapshots" {
+		switch e.Name() {
+		case "cron", "snapshots", "gig-facts.json":
+		default:
 			t.Errorf("unexpected entry %q in the migrated state home — only cron/ and snapshots/ migrate", e.Name())
 		}
 	}

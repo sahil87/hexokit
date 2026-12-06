@@ -5,32 +5,37 @@ import (
 	"strings"
 	"testing"
 
+	"rk/internal/gigfacts"
+	"rk/internal/gigfacts/gigfactstest"
 	"rk/internal/proctree"
 	"rk/internal/tmux"
 )
 
-// TestAgentCommNamesCoverRegistry: every registry runtime is recognized by
-// both of its names — a harness added to agentRuntimes() must never silently
-// fall out of the walk.
-func TestAgentCommNamesCoverRegistry(t *testing.T) {
-	for _, n := range []string{"claude-code", "Claude", "/usr/local/bin/claude"} {
-		if got := proctree.Classify(n, ""); got != proctree.ClassAgent {
-			t.Errorf("Classify(%q) = %q, want agent", n, got)
-		}
+// TestAgentCommNamesComeFromGigFacts: every process fact gig publishes is
+// recognized by the walk, and the shared runtime (node) never is — a CLI gig
+// adds must never need a hexokit release to be detected.
+func TestAgentCommNamesComeFromGigFacts(t *testing.T) {
+	facts, err := gigfacts.Parse(gigfactstest.ClisFullT(t))
+	if err != nil {
+		t.Fatalf("parse fixture: %v", err)
 	}
-	for _, rt := range agentRuntimes() {
-		for _, n := range []string{rt.binary, rt.comm} {
-			if n == "node" {
+	applyGigFacts(facts)
+	for _, cli := range facts.CLIs {
+		for _, n := range append([]string{cli.Process.Binary}, cli.Process.Comm...) {
+			if n == "" || n == cli.Process.Host {
 				continue
 			}
 			if got := proctree.Classify(n, ""); got != proctree.ClassAgent {
-				t.Errorf("registry name %q classifies %q, want agent", n, got)
+				t.Errorf("%s process name %q classifies %q, want agent", cli.Name, n, got)
 			}
 		}
 	}
 	// gemini is a node-hosted CLI: caught by the bounded cmdline fallback.
 	if got := proctree.Classify("node", "node /usr/local/bin/gemini --yolo"); got != proctree.ClassAgent {
 		t.Errorf("node-hosted gemini classifies %q, want agent", got)
+	}
+	if got := proctree.Classify("node", ""); got != proctree.ClassNode {
+		t.Errorf("bare node classifies %q, want node", got)
 	}
 }
 

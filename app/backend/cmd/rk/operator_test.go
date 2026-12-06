@@ -114,7 +114,7 @@ func stubOperatorSeams(t *testing.T, listOutput string) *operatorStub {
 
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	placeOperatorSkill(t, operatorSkillPath(home, true), operatorSkillContent(true))
+	placeOperatorSkill(t, perCLIPath(home, filepath.Join(home, ".claude", "skills")), operatorSkillContent(true))
 
 	origTMUX := operatorOriginalTMUXFn
 	operatorOriginalTMUXFn = func() string { return operatorTestSocket }
@@ -299,17 +299,17 @@ func TestOperatorKickoff(t *testing.T) {
 		want  string
 	}{
 		{"claude copy placed", func(h string) {
-			placeOperatorSkill(t, operatorSkillPath(h, true), operatorSkillContent(true))
+			placeOperatorSkill(t, perCLIPath(h, filepath.Join(h, ".claude", "skills")), operatorSkillContent(true))
 		}, claude, "/operator"},
 		{"codex reads the ~/.agents copy", func(h string) {
-			placeOperatorSkill(t, operatorSkillPath(h, false), operatorSkillContent(false))
+			placeOperatorSkill(t, operatorSkillNeutralPath(h), operatorSkillContent(false))
 		}, codex, "$operator"},
 		{"nothing placed", func(string) {}, claude, operatorKickoffFallback},
 		{"claude launcher ignores the ~/.agents copy", func(h string) {
-			placeOperatorSkill(t, operatorSkillPath(h, false), operatorSkillContent(false))
+			placeOperatorSkill(t, operatorSkillNeutralPath(h), operatorSkillContent(false))
 		}, claude, operatorKickoffFallback},
 		{"a user's own operator skill is not ours", func(h string) {
-			placeOperatorSkill(t, operatorSkillPath(h, true), "---\nname: operator\n---\nmine\n")
+			placeOperatorSkill(t, perCLIPath(h, filepath.Join(h, ".claude", "skills")), "---\nname: operator\n---\nmine\n")
 		}, claude, operatorKickoffFallback},
 	}
 	for _, tc := range cases {
@@ -334,7 +334,7 @@ func TestOperatorDeliversFallbackKickoffWithoutSkill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(operatorSkillPath(home, true)); err != nil {
+	if err := os.Remove(perCLIPath(home, filepath.Join(home, ".claude", "skills"))); err != nil {
 		t.Fatal(err)
 	}
 

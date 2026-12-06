@@ -241,6 +241,9 @@ func runMuxAwait(cmd *cobra.Command, args []string) error {
 	if parent == nil {
 		parent = context.Background()
 	}
+	if err := loadGigFacts(parent, "rk mux await"); err != nil {
+		return fail(err)
+	}
 	server := muxServer()
 	// Every target resolves to a pane ID up front, before the wait begins. Each
 	// resolution is a bounded tmux call; the observer loop below rides the

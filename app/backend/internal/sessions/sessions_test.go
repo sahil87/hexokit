@@ -12,10 +12,24 @@ import (
 	"time"
 
 	"rk/internal/cron"
+	"rk/internal/gigfacts"
+	"rk/internal/gigfacts/gigfactstest"
+	"rk/internal/proctree"
 	"rk/internal/prstatus"
 	"rk/internal/tmux"
 	"rk/internal/validate"
 )
+
+// TestMain installs gig's v0.5.3 process facts, so the command-pane test runs
+// against the same agent set the daemon applies.
+func TestMain(m *testing.M) {
+	facts, err := gigfacts.Parse(gigfactstest.ClisFullMain())
+	if err != nil {
+		panic(err)
+	}
+	proctree.SetAgentCommNames(facts.CommNames())
+	os.Exit(m.Run())
+}
 
 func TestProjectRootDerivation(t *testing.T) {
 	tests := []struct {
@@ -469,6 +483,8 @@ func TestResolveAgentPane(t *testing.T) {
 }
 
 func TestResolveAgentContextPane(t *testing.T) {
+	// The agent set comes from gig's process facts: a comm alias (kimi-code,
+	// antigravity, claude-code) and a binary name both count, `node` never does.
 	panes := []tmux.PaneInfo{
 		{PaneID: "%1", Command: "node"},
 		{PaneID: "%2", Command: "zsh"},
@@ -476,6 +492,11 @@ func TestResolveAgentContextPane(t *testing.T) {
 	}
 	if got := ResolveAgentContextPane(panes); got != "%3" {
 		t.Errorf("recognized command resolved to %q, want %%3", got)
+	}
+	for _, command := range []string{"antigravity", "claude-code", "kimi-code"} {
+		if got := ResolveAgentContextPane([]tmux.PaneInfo{{PaneID: "%4", Command: command}}); got != "%4" {
+			t.Errorf("command %q resolved to %q, want %%4", command, got)
+		}
 	}
 	if got := ResolveAgentContextPane(panes[:2]); got != "" {
 		t.Errorf("unrecognized commands resolved to %q", got)

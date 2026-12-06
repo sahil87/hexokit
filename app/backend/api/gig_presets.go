@@ -110,10 +110,23 @@ func (s *Server) handleGetGigModels(w http.ResponseWriter, r *http.Request) {
 	s.respondGigModels(w, doc, err)
 }
 
-// handleRefreshGigModels runs gig's model discovery, updating its cache.
+// SetGigFactsRefresher wires the daemon's agent-CLI facts reload into the
+// Settings > Agents refresh action. Nil is a no-op (partially wired servers).
+func (s *Server) SetGigFactsRefresher(fn func(context.Context) error) {
+	s.gigFactsRefresh = fn
+}
+
+// handleRefreshGigModels runs gig's model discovery, updating its cache, and
+// then reloads the agent-CLI facts so a hand-edited definition takes effect
+// without a daemon restart. The facts reload never changes the response body.
 // POST /api/gig/models/refresh
 func (s *Server) handleRefreshGigModels(w http.ResponseWriter, r *http.Request) {
 	doc, err := s.gigSettingsClient().RefreshModels(r.Context())
+	if s.gigFactsRefresh != nil {
+		if ferr := s.gigFactsRefresh(r.Context()); ferr != nil {
+			s.logger.Warn("agent CLI facts refresh failed", "error", ferr)
+		}
+	}
 	s.respondGigModels(w, doc, err)
 }
 

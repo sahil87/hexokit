@@ -15,6 +15,7 @@ import (
 	"rk/internal/cron"
 	"rk/internal/fabstatus"
 	"rk/internal/gitinfo"
+	"rk/internal/proctree"
 	"rk/internal/prstatus"
 	"rk/internal/tmux"
 	"rk/internal/transcript"
@@ -527,13 +528,11 @@ func ResolveAgentContextPane(panes []tmux.PaneInfo) string {
 				lifecyclePane = pane.PaneID
 			}
 		}
-		// Use distinctive CLI names. A shared runtime such as node or a
-		// shell wrapper needs a stronger signal from the agent integration.
-		switch pane.Command {
-		case "claude", "codex", "gemini", "copilot", "kimi", "kimi-code", "opencode", "agy":
-			if pane.IsActive || commandPane == "" {
-				commandPane = pane.PaneID
-			}
+		// Use distinctive CLI names from the one agent set (gig's facts). A
+		// shared runtime such as node or a shell wrapper needs a stronger
+		// signal from the agent integration.
+		if proctree.IsAgentName(pane.Command) && (pane.IsActive || commandPane == "") {
+			commandPane = pane.PaneID
 		}
 	}
 	if lifecyclePane != "" {

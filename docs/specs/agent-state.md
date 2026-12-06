@@ -107,15 +107,29 @@ Hook commands that write the option MUST:
    suppressed every value). `rk agent hook` walks up from `getppid()` (bounded,
    **5 hops** — the delegation adds a wrapper layer: `claude → hook shell →
    sh -c → rk`, and `sh` may or may not exec the final command) until the
-   process name equals the agent's comm (a per-agent registry literal selected
-   by `--agent`, e.g. `claude`), and omits the pid segment entirely if the walk
-   cannot validate an ancestor — a two-segment value that degrades to the
-   reader's legacy fallback, never a wrong pid. This is what lets readers trust
+   process name equals one of the agent's comm names, or — gig's `host` rule for a
+   script CLI — the process is the interpreter named by `process.host` and its
+   first argument's basename is the CLI's `process.binary`. The comm list and
+   the host rule come from gig's agent-CLI facts in the **seed cache**
+   (`$XDG_STATE_HOME/hexokit/gig-facts.json`), read by `--agent`'s provider
+   token with no gig run; with no cache the walk validates nothing. The walk
+   omits the pid segment entirely when it cannot validate an ancestor — a
+   two-segment value that degrades to the reader's legacy fallback, never a
+   wrong pid. This is what lets readers trust
    state on *wrapped launches*, where `#{pane_current_command}` reads as a shell
    while the agent runs inside it.
 
+Agent **process names** are gig's facts, not a hexokit table: `process.binary`
+and `process.comm` for every defined CLI feed one lowercase set, installed
+through `proctree.SetAgentCommNames` wherever facts load, and both the process
+walk (`rk mux process`, `rk mux panes`, the operator check) and the sessions
+command-pane test ask that one set. `process.host` is never a member — a bare
+`node` is not agent evidence; a node-hosted CLI is caught by the bounded
+cmdline-token fallback and the hook writer's host rule. A CLI gig adds is
+detected without a hexokit release.
+
 Canonical command — the stable delegating wrapper installed by `rk agent setup`
-(state and comm are fixed registry literals; nothing user-provided is
+(state and the provider token are fixed literals; nothing user-provided is
 interpolated; both paths are machine-derived at install time and validated to
 carry no shell-active characters; the interpreter is absolute for the same
 reason — hooks fire under the harness's environment, and a bare `sh` fails on

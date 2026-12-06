@@ -179,6 +179,10 @@ func runMuxCapture(cmd *cobra.Command, target string) error {
 	ctx, cancel := context.WithTimeout(parent, muxCmdTimeout)
 	defer cancel()
 
+	if err := loadGigFacts(ctx, "rk mux capture"); err != nil {
+		return err
+	}
+
 	server := muxServer()
 	sink := newSink(cmd)
 

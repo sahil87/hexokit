@@ -699,8 +699,8 @@ func TestHasLoginWall(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := hasLoginWall(tc.capture); got != tc.want {
-				t.Errorf("hasLoginWall() = %v, want %v", got, tc.want)
+			if got, ok := hasLoginWall(tc.capture); ok != tc.want {
+				t.Errorf("hasLoginWall() = %v, %v, want %v", got, ok, tc.want)
 			}
 		})
 	}
@@ -718,8 +718,8 @@ func TestAwaitReadyLoginWallBeatsState(t *testing.T) {
 	if r != 0 || !errors.As(err, &parked) {
 		t.Fatalf("AwaitReady() = (%v, %v), want ParkedError", r, err)
 	}
-	if parked.Snippet != loginWallSignature {
-		t.Errorf("snippet = %q, want %q", parked.Snippet, loginWallSignature)
+	if parked.Snippet != testLoginWallText {
+		t.Errorf("snippet = %q, want %q", parked.Snippet, testLoginWallText)
 	}
 }
 
@@ -750,7 +750,7 @@ func TestAwaitReadyLoginWallWaitThroughWalls(t *testing.T) {
 		Sleep:            noSleep,
 	})
 	var parked *ParkedError
-	if !errors.As(err, &parked) || parked.Snippet != loginWallSignature {
+	if !errors.As(err, &parked) || parked.Snippet != testLoginWallText {
 		t.Fatalf("AwaitReady() error = %v, want the login-wall ParkedError", err)
 	}
 	if got := countCalls(ft.callStream(), "capture-pane"); got < 2 {

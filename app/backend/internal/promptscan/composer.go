@@ -289,7 +289,7 @@ func (r composerRow) prompt() (int, bool) {
 		if composerPadding(ch) {
 			continue
 		}
-		if strings.ContainsRune("❯›>", ch) && (i+1 == len(r.cells) || unicode.IsSpace(r.cells[i+1])) {
+		if isComposerGlyph(ch) && (i+1 == len(r.cells) || unicode.IsSpace(r.cells[i+1])) {
 			return i + 1, true
 		}
 		break

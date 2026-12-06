@@ -169,6 +169,31 @@ func stderrWarnings(stderr []byte) []string {
 	return out
 }
 
+// ReadJSON runs one read-only gig command through Exec and decodes its schema-1
+// envelope's result into v. It is the shared read path for callers outside the
+// settings client (internal/gigfacts), so the envelope rules and the exec
+// runner live in one place. The returned warnings are gig's own, deduplicated.
+func ReadJSON(ctx context.Context, timeout time.Duration, v any, args ...string) ([]string, error) {
+	if timeout <= 0 {
+		timeout = Timeout
+	}
+	out, err := Exec(ctx, Call{Timeout: timeout, Args: args})
+	if err != nil {
+		return nil, classify(err, args, timeout)
+	}
+	env, err := decodeEnvelope(out.Stdout, args)
+	if err != nil {
+		return nil, err
+	}
+	if env.Error != nil {
+		return nil, &RefusedError{Message: env.Error.Message, Field: env.Error.Field}
+	}
+	if err := json.Unmarshal(env.Result, v); err != nil {
+		return nil, &UnavailableError{Msg: fmt.Sprintf("gig %s: unreadable result: %v", subcommand(args), err)}
+	}
+	return dedupe(append(append([]string{}, env.Warnings...), stderrWarnings(out.Stderr)...)), nil
+}
+
 func decodeResult(r reply, args []string, v any) error {
 	if err := json.Unmarshal(r.result, v); err != nil {
 		return &UnavailableError{Msg: fmt.Sprintf("gig %s: unreadable result: %v", strings.Join(args[:min(len(args), 2)], " "), err)}

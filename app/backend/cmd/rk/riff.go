@@ -347,6 +347,11 @@ func runRiff(cmd *cobra.Command, args, wtArgs []string) error {
 		return err
 	}
 
+	// Delivery's chip and composer recognition needs gig's facts.
+	if err := loadGigFacts(cmd.Context(), "rk riff"); err != nil {
+		return err
+	}
+
 	// Step 3: signal wrap — Ctrl-C / SIGTERM cancel every subprocess below via
 	// exec.CommandContext propagation.
 	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)

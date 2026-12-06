@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"strings"
 
 	"rk/internal/proctree"
 	"rk/internal/tmux"
@@ -14,10 +13,11 @@ import (
 
 // rk mux process <target> — discover the process tree running in a pane (the
 // pane's shell PID from #{pane_pid}, then its descendants) and print it with a
-// per-process classification: agent / node / git / other. The agent set is the
-// agent setup registry's binary and comm names (plus claude-code), matched on
-// the comm basename or on either of the first two cmdline token basenames (the
-// bounded fallback that catches node-hosted CLIs such as gemini).
+// per-process classification: agent / node / git / other. The agent set is
+// gig's process facts (binary and comm names) installed through
+// internal/proctree, matched on the comm basename or on either of the first two
+// cmdline token basenames (the bounded fallback that catches node-hosted CLIs
+// such as gemini).
 // Agent-state-aware: when the pane's reconciled @rk_agent_state carries a live
 // pid (a 3-segment value), the tree node with that PID is classified agent
 // regardless of comm — the instrumentation is authoritative, comm heuristics
@@ -42,8 +42,8 @@ var muxProcessCmd = &cobra.Command{
 	Short: "Show the process tree running in a pane",
 	Long: "Discover the process tree running in the target pane: the pane's shell " +
 		"PID (#{pane_pid}) and its descendants, classified agent / node / git / " +
-		"other. Agent names are the `rk agent setup` registry's binaries and comm " +
-		"literals, matched on the comm or on the first two command-line tokens. " +
+		"other. Agent names are gig's published process names, matched on the " +
+		"comm or on the first two command-line tokens. " +
 		"A pane whose " + tmux.AgentStateOption + " carries a live agent pid has that " +
 		"tree node classified agent regardless of its comm — the instrumentation " +
 		"is authoritative, comm heuristics are the fallback. Prints the tree, " +
@@ -89,29 +89,6 @@ var (
 	muxProcessDiscoverFn proctree.DiscoverFunc = proctree.Discover
 )
 
-// agentCommNames is the set of process basenames that identify an agent
-// process: every runtime's binary and comm literal from the agent setup
-// registry (the one source of harness names — a new harness registered there
-// is recognized by the walk without a second table), plus `claude-code`. `node`
-// is excluded even though it is gemini's comm: a bare node process is not
-// agent evidence, and node-hosted CLIs are caught by the cmdline fallback
-// instead. It is handed to internal/proctree at init.
-func buildAgentCommNames() map[string]bool {
-	names := map[string]bool{"claude-code": true}
-	for _, rt := range agentRuntimes() {
-		for _, n := range []string{rt.binary, rt.comm} {
-			if n != "" && n != "node" {
-				names[strings.ToLower(n)] = true
-			}
-		}
-	}
-	return names
-}
-
-func init() {
-	proctree.SetAgentCommNames(buildAgentCommNames())
-}
-
 // paneHasAgent is the process walk shared by `rk mux process` and `rk mux
 // panes`; discovery goes through muxProcessDiscoverFn so both verbs share one
 // seam and one fake.
@@ -133,6 +110,10 @@ func runMuxProcess(cmd *cobra.Command, target string) error {
 	}
 	ctx, cancel := context.WithTimeout(parent, muxCmdTimeout)
 	defer cancel()
+
+	if err := loadGigFacts(ctx, "rk mux process"); err != nil {
+		return err
+	}
 
 	server := muxServer()
 	sink := newSink(cmd)

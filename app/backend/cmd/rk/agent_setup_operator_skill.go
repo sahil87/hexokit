@@ -2,10 +2,13 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"rk/internal/gigfacts"
 )
 
 // The operator pointer skill — the one Agent Skill rk agent setup places. Its
@@ -13,13 +16,16 @@ import (
 // that output, so the operator chat skill itself stays embedded in the rk
 // binary (version-locked with the verbs it documents) and the placed file has
 // nothing that can go stale. `rk operator` types `/operator` into the agent it
-// launches when the copy that agent's harness reads is rk-owned (see
+// launches when the copy that agent's CLI reads is rk-owned (see
 // operatorKickoff), and falls back to typing the pointer instruction itself.
 //
-// Placement follows the toolkit's two-tier rule: ~/.agents/skills/ always (the
-// harness-neutral directory), ~/.claude/skills/ only when the claude binary is
-// on PATH. Uninstall removes both, ungated. A file at either path without the
-// ownership marker is the user's and is never written or removed.
+// Placement follows the toolkit's two-tier rule: the harness-neutral copy at
+// ~/.agents/skills is always written, and a per-CLI copy goes only to a CLI
+// whose skill directories do NOT already include the neutral root. Where each
+// CLI reads skills from is gig's fact (`gig skills dirs`); this file knows only
+// the toolkit's neutral root. Uninstall removes both, ungated. A file at any
+// target without the ownership marker is the user's and is never written or
+// removed.
 
 const (
 	// operatorSkillName is the skill's directory, frontmatter name, and slash
@@ -31,7 +37,15 @@ const (
 	operatorSkillMarker = "managed-by: rk agent setup"
 	// operatorSkillLabel prefixes every status line.
 	operatorSkillLabel = "operator skill"
+	// operatorSkillNeutralDir is the toolkit's harness-neutral skill root under
+	// $HOME. It is a toolkit convention, not a per-CLI fact, so it stays a
+	// constant while the per-CLI directories come from gig.
+	operatorSkillNeutralDir = ".agents/skills"
 )
+
+// gigSkillDirsFn reads `gig skills dirs [<cli>] --json`; a seam so tests supply
+// rows without the host's gig.
+var gigSkillDirsFn = gigfacts.ReadSkillDirs
 
 // operatorSkillDescription is the frontmatter description: activation text for
 // a skill that should only ever run when typed explicitly.
@@ -49,15 +63,15 @@ Run:
 Follow its output as your operator skill for the rest of this session. If ` + "`rk`" + ` is not on PATH or the command fails, tell the user and stop: do not improvise the operator role.
 `
 
-// operatorSkillContent renders the placed SKILL.md. The claude copy adds
-// disable-model-invocation so Claude Code never auto-activates it; the
+// operatorSkillContent renders the placed SKILL.md. A per-CLI copy adds
+// disable-model-invocation so the harness never auto-activates it; the
 // harness-neutral copy keeps to the agentskills.io portable fields.
-func operatorSkillContent(claude bool) string {
+func operatorSkillContent(perCLI bool) string {
 	var b strings.Builder
 	b.WriteString("---\n")
 	b.WriteString("name: " + operatorSkillName + "\n")
 	fmt.Fprintf(&b, "description: %q\n", operatorSkillDescription)
-	if claude {
+	if perCLI {
 		b.WriteString("disable-model-invocation: true\n")
 	}
 	b.WriteString("metadata:\n  " + operatorSkillMarker + "\n")
@@ -66,14 +80,37 @@ func operatorSkillContent(claude bool) string {
 	return b.String()
 }
 
-// operatorSkillPath is the placed skill file for one tier: the claude copy
-// under ~/.claude/skills, else the harness-neutral one under ~/.agents/skills.
-func operatorSkillPath(home string, claude bool) string {
-	root := filepath.Join(home, ".agents", "skills")
-	if claude {
-		root = filepath.Join(home, ".claude", "skills")
+// operatorSkillNeutralPath is the harness-neutral placement's SKILL.md.
+func operatorSkillNeutralPath(home string) string {
+	return filepath.Join(home, operatorSkillNeutralDir, operatorSkillName, operatorSkillFile)
+}
+
+// operatorSkillNeutralRoot is the harness-neutral skill root for this home.
+func operatorSkillNeutralRoot(home string) string {
+	return filepath.Join(home, operatorSkillNeutralDir)
+}
+
+// operatorSkillTarget returns the file a CLI reads the operator skill from
+// when its skill directories do not already include the neutral root, or "" when
+// the CLI reads the neutral copy itself. The first user directory is the
+// placement — gig orders a CLI's directories by priority.
+func operatorSkillTarget(home string, dirs []string) string {
+	neutral := operatorSkillNeutralRoot(home)
+	for _, dir := range dirs {
+		if sameDir(dir, neutral) {
+			return ""
+		}
 	}
-	return filepath.Join(root, operatorSkillName, operatorSkillFile)
+	if len(dirs) == 0 {
+		return ""
+	}
+	return filepath.Join(dirs[0], operatorSkillName, operatorSkillFile)
+}
+
+// sameDir compares two paths after cleaning, so gig's expanded absolute path
+// and the locally joined neutral root agree.
+func sameDir(a, b string) bool {
+	return filepath.Clean(a) == filepath.Clean(b)
 }
 
 // operatorSkillOwned reports whether the file at path exists and carries the
@@ -83,22 +120,77 @@ func operatorSkillOwned(path string) bool {
 	return err == nil && exists && strings.Contains(content, operatorSkillMarker)
 }
 
-// applyOperatorSkill installs (or --uninstall removes) both placements. On
-// install the claude copy is gated on the claude binary; uninstall is not
-// gated, so removal works after the harness is gone.
-func applyOperatorSkill(sink outputSink, reader *bufio.Reader, home string, uninstall bool, cons consent) error {
-	for _, claude := range []bool{false, true} {
-		path := operatorSkillPath(home, claude)
-		var err error
-		switch {
-		case uninstall:
-			err = removeOperatorSkill(sink, reader, path, cons)
-		case claude && !agentBinaryOnPath("claude"):
-			sink.Notef("%s: skipped %s (the claude binary is not on PATH).\n", operatorSkillLabel, path)
-		default:
-			err = installOperatorSkill(sink, reader, path, operatorSkillContent(claude), cons)
+// operatorSkillPlacement is the file the agent's CLI reads: its per-CLI copy, or
+// the neutral copy when its directories include the neutral root. With no gig
+// answer the neutral copy is the answer — the only placement install can make
+// without per-CLI data.
+func operatorSkillPlacement(home, cli string) string {
+	if rows, err := gigSkillDirsFn(context.Background(), cli); err == nil && len(rows) > 0 {
+		if target := operatorSkillTarget(home, rows[0].Dirs); target != "" {
+			return target
 		}
-		if err != nil {
+	}
+	return operatorSkillNeutralPath(home)
+}
+
+// applyOperatorSkill installs (or --uninstall removes) every placement. Install
+// writes the neutral copy unconditionally and a per-CLI copy for each installed
+// CLI whose directories lack the neutral root; duplicate targets are written
+// once. Uninstall is not gated, so removal works after a CLI is gone.
+func applyOperatorSkill(sink outputSink, reader *bufio.Reader, home string, uninstall bool, cons consent) error {
+	if uninstall {
+		return uninstallOperatorSkills(sink, reader, home, cons)
+	}
+	rows, err := gigSkillDirsFn(context.Background(), "")
+	if err != nil {
+		return fmt.Errorf("%s: read CLI skill directories: %w", operatorSkillLabel, err)
+	}
+	placements := []struct {
+		path    string
+		content string
+	}{{operatorSkillNeutralPath(home), operatorSkillContent(false)}}
+	seen := map[string]bool{operatorSkillNeutralPath(home): true}
+	for _, row := range rows {
+		target := operatorSkillTarget(home, row.Dirs)
+		if target == "" || seen[target] {
+			continue
+		}
+		seen[target] = true
+		placements = append(placements, struct {
+			path    string
+			content string
+		}{target, operatorSkillContent(true)})
+	}
+	for _, p := range placements {
+		if err := installOperatorSkill(sink, reader, p.path, p.content, cons); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// uninstallOperatorSkills removes the neutral copy and the per-CLI target of
+// every CLI gig defines — installed or not — computed the same way as install.
+func uninstallOperatorSkills(sink outputSink, reader *bufio.Reader, home string, cons consent) error {
+	paths := []string{operatorSkillNeutralPath(home)}
+	if facts, err := gigFactsLoadFn(context.Background()); err == nil {
+		for _, cli := range facts.CLIs {
+			rows, err := gigSkillDirsFn(context.Background(), cli.Name)
+			if err != nil || len(rows) == 0 {
+				continue
+			}
+			if target := operatorSkillTarget(home, rows[0].Dirs); target != "" {
+				paths = append(paths, target)
+			}
+		}
+	}
+	seen := map[string]bool{}
+	for _, path := range paths {
+		if seen[path] {
+			continue
+		}
+		seen[path] = true
+		if err := removeOperatorSkill(sink, reader, path, cons); err != nil {
 			return err
 		}
 	}
