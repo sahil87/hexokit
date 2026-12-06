@@ -4,8 +4,21 @@
 > `261206-lx0f-inject-delivery-robustness`). It tracks backlog item **[lx0f]** ("Delivery robustness — one
 > task, two repos") across both repos it touches: **hexokit** (`xk`, also `rk`; this repo) and **fab-kit**
 > (`~/code/sahil87/fab-kit`). The hexokit half is in flight as fab change
-> `261206-lx0f-inject-delivery-robustness` (draft PR #1300). The fab-kit half has not started.
+> `261206-lx0f-inject-delivery-robustness` (PR #1300). The fab-kit half is fab-kit change
+> `261206-lx0f-pane-mechanics-via-rk-mux` (sahil87/fab-kit#761).
 > Where a line number here disagrees with the code, the code wins.
+
+**Status (2026-12-06, end of day).**
+
+- hexokit: H1–H3 done. PR #1300 is ready for review with Before/After evidence for the five installed
+  agents (all scenarios delivered and answered on the final code; Claude has no Before recording;
+  Gemini is not installed and Antigravity is blocked at sign-in). Next: H4, merge and release.
+- fab-kit: F1–F3 done ahead of the release, against stubs plus one live run on a private tmux socket
+  with a binary built from #1300's head. sahil87/fab-kit#761 must not be released before the hexokit
+  release: with an older `xk` its capability probe turns pane dispatch off (native, then headless).
+- Open contract gap: `xk mux await --ready --json` gives no `reason` for a draft or an uncertain
+  probe, and `xk mux send --json` gives none for a missing pane (the second predates #1300). fab maps
+  `draft_present` to `parked` when it gets it and errors otherwise.
 
 **Goal.** Typing a prompt into a tmux pane — readiness, paste, verified submit, capture, kill, process
 inspection — lives in exactly one place: hexokit's injection engine (`app/backend/internal/inject`),
@@ -76,7 +89,7 @@ Decisions taken during review (recorded in the change's `plan.md` § Design Deci
 | evidence inputs | `app/backend/tests/demo/mux-send-delivery.demo` (CLI), `app/frontend/tests/demo/send-draft-conflict.demo.ts` (web, desktop + mobile), existing `agent-injection-matrix` (real agents) |
 | live checks | private tmux, cwd under `$HOME`: Claude 2.1.332, Codex 0.174.0, Kimi 2.9.0, OpenCode 2.4.4, Copilot 1.0.121 — ready/deliver/draft refusal; Bash continuation case. Gemini CLI not installed; Antigravity 1.5.23 blocked at sign-in |
 
-### In progress (2026-12-06, ship stage active, PR still draft)
+### Findings from the ship stage (2026-12-06; all resolved)
 
 The ship worker's real-agent matrix (`just demo agent-injection-matrix`, through the **dashboard send
 route**) found failures that the CLI live checks had missed. The ship worker was stopped (it shares the
@@ -90,7 +103,7 @@ worktree); its evidence was recorded on the old code and must be redone.
 | Claude | short send `409` once | re-run on the current tree: all scenarios delivered + replied — not reproduced |
 | CI | `TestSkillTopicsWithinLineBudget/mux` (151 > 150 lines) | **fixed and pushed** (`db7cc287`) |
 
-### Pending steps (hexokit)
+### Steps (hexokit; H1–H3 done, H4–H5 open)
 
 1. **H1** Re-run the matrix for every installed agent on the fixed tree (`DEMO_AGENTS=<agent> just demo
    agent-injection-matrix --desktop-only`, Kimi more than once — its failure was intermittent) until each
@@ -112,7 +125,7 @@ worktree); its evidence was recorded on the old code and must be redone.
 
 ---
 
-## fab-kit half — not started (new fab change in `~/code/sahil87/fab-kit`)
+## fab-kit half — sahil87/fab-kit#761 (the design below is as planned; the change's intake and plan record what was built)
 
 Starts after H4 (hexokit release containing PR #1300). Survey of fab-kit `main` at `dc7807cd` (v2.33.3;
 v2.33.4 is out with no pane changes). Go code under `src/go/fab/`.
@@ -165,7 +178,7 @@ counterpart), the pane-PID identity check across tmux restarts, `pane map` (part
    `parked` today (a help-text capability probe), or `xk --version`. Missing/old → pane dispatch falls
    back to native, with one warning.
 
-### Pending steps (fab-kit)
+### Steps (fab-kit; F1–F3 done in #761, F4 open)
 
 1. **F1** `/fab-new` in fab-kit from this section (one change; the user asked for both halves to be
    done one after the other).
