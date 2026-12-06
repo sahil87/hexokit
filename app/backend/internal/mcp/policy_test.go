@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"rk/internal/cron"
 	"rk/internal/layoutspec"
+	"rk/internal/operator"
 	"slices"
 	"strings"
 	"testing"
@@ -281,8 +282,8 @@ func TestTableOperatorRequestRow(t *testing.T) {
 	if !slices.IsSorted(operatorTemplateIDs) {
 		t.Errorf("operatorTemplateIDs = %v, want sorted (mirrors the api list order)", operatorTemplateIDs)
 	}
-	if len(operatorTemplateIDs) != 9 {
-		t.Errorf("operatorTemplateIDs has %d ids, want the 9-entry registry", len(operatorTemplateIDs))
+	if len(operatorTemplateIDs) != 10 {
+		t.Errorf("operatorTemplateIDs has %d ids, want the 10-entry registry", len(operatorTemplateIDs))
 	}
 
 	window, ok := argsByName["window"]
@@ -292,11 +293,14 @@ func TestTableOperatorRequestRow(t *testing.T) {
 	if window.Pattern != `^@\d+$` {
 		t.Errorf("window pattern = %q, want ^@\\d+$", window.Pattern)
 	}
-	for _, name := range []string{"text", "session"} {
+	for _, name := range []string{"text", "session", "mode"} {
 		arg, ok := argsByName[name]
 		if !ok || arg.Flag != "--"+name || arg.Type != ArgString || arg.Required {
 			t.Errorf("%s arg = %+v (present %v), want an optional string flag", name, arg, ok)
 		}
+	}
+	if !slices.Equal(argsByName["mode"].Enum, operator.MergeModes) {
+		t.Errorf("mode enum = %v, want %v", argsByName["mode"].Enum, operator.MergeModes)
 	}
 	server, ok := argsByName["server"]
 	if !ok || server.Flag != "-L" || server.Required {
@@ -306,7 +310,7 @@ func TestTableOperatorRequestRow(t *testing.T) {
 		t.Errorf("literals = %v, want [--json]", literals)
 	}
 
-	for _, want := range []string{"fix-tab-name", "annotate-tab", "user-message", "queued", "--list"} {
+	for _, want := range []string{"fix-tab-name", "annotate-tab", "user-message", "conductor-plan", "absolute path", "mode", "queued", "--list"} {
 		if !strings.Contains(row.Description, want) {
 			t.Errorf("description missing %q: %q", want, row.Description)
 		}

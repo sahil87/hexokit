@@ -6,10 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
+	"unicode"
 
 	"rk/internal/inject"
+	"rk/internal/operator"
 	"rk/internal/sessions"
 	"rk/internal/tmux"
 	"rk/internal/transcript"
@@ -85,6 +89,7 @@ type operatorCorpusRow struct {
 // the fact tables pre-derived from the handler's ONE FetchSessions pass.
 type serverOperatorFacts struct {
 	Text    string
+	Mode    string
 	Windows []operatorWindowFact
 	Corpus  []operatorCorpusRow
 }
@@ -106,6 +111,7 @@ type operatorTemplate struct {
 	// delimited. The closed posture is the default: text on a template without
 	// this declaration is a 400.
 	acceptsText bool
+	checkText   func(string) (string, *operatorReject)
 	// serverScoped marks a template with no subject window: it is served only
 	// by POST /api/operator-request (the window-scoped route 400s it, and vice
 	// versa).
@@ -119,6 +125,8 @@ type operatorTemplate struct {
 	// closed posture is the default (mirrors acceptsText): a non-empty session
 	// on a template without this declaration is a 400.
 	acceptsSession bool
+	// acceptsMode allows the request to state an operator merge mode.
+	acceptsMode bool
 	// chatDelivery declares a CHAT template: delivery skips the busy gate and
 	// the queue (allow + probe — a human steer must land now, never a 202).
 	// Requires acceptsText; incompatible with requiresAgentSessionRef
@@ -176,6 +184,13 @@ var operatorTemplates = map[string]operatorTemplate{
 		serverScoped: true,
 		renderServer: renderColorTabs,
 	},
+	"conductor-plan": {
+		serverScoped: true,
+		acceptsText:  true,
+		checkText:    checkConductorPlanPath,
+		acceptsMode:  true,
+		renderServer: renderConductorPlan,
+	},
 	// update-annotations: the operator reads every listed tab's transcript tail
 	// and writes/refreshes a one-line @rk_win_note per tab through its own shell;
 	// notes surface via the normal derive tick (~12s safety poll). The optional
@@ -208,7 +223,7 @@ var operatorTemplates = map[string]operatorTemplate{
 }
 
 // OperatorTemplateInfo is the read-only descriptor of one closed-registry
-// entry — the id and the six declared flags, nothing renderable. The CLI's
+// entry — the id and the declared flags, nothing renderable. The CLI's
 // `rk operator request --list` and its pre-flight scope checks read this; the
 // daemon remains the enforcer. JSON field names are the registry's own flag
 // names verbatim (the receipt vocabulary rule: reuse the existing name, never
@@ -220,6 +235,7 @@ type OperatorTemplateInfo struct {
 	ServerScoped            bool   `json:"serverScoped"`
 	RequiresWaiting         bool   `json:"requiresWaiting"`
 	AcceptsSession          bool   `json:"acceptsSession"`
+	AcceptsMode             bool   `json:"acceptsMode"`
 	ChatDelivery            bool   `json:"chatDelivery"`
 }
 
@@ -241,10 +257,36 @@ func OperatorTemplateList() []OperatorTemplateInfo {
 			ServerScoped:            t.serverScoped,
 			RequiresWaiting:         t.requiresWaiting,
 			AcceptsSession:          t.acceptsSession,
+			AcceptsMode:             t.acceptsMode,
 			ChatDelivery:            t.chatDelivery,
 		})
 	}
 	return out
+}
+
+func renderConductorPlan(f serverOperatorFacts) string {
+	mode := f.Mode
+	authority := `this request stands in for the user's go-ahead to queue the plan in that merge mode, and for nothing else.`
+	queue := fmt.Sprintf(`run `+"`"+`rk operator autopilot queue --dry-run --mode %[1]s`+"`"+` with the plan's group (the file name without its date prefix and extension), then make the one live `+"`"+`queue --mode %[1]s`+"`"+` call with the same entries.`, mode)
+	if mode == "" {
+		mode = "not stated — your own default applies"
+		authority = `this request stands in for the user's go-ahead to queue the plan in your default merge mode, and for nothing else.`
+		queue = `run ` + "`" + `rk operator autopilot queue --dry-run` + "`" + ` with the plan's group (the file name without its date prefix and extension), then make the one live ` + "`" + `queue --mode <mode>` + "`" + ` call with the same entries, where <mode> is the mode the dry-run resolved (the operator.merge_mode setting, else cherry-pick-ladder).`
+	}
+	return fmt.Sprintf(`[hexokit request] The Conductor on this machine is handing you a plan to execute on this server.
+
+Plan: %q
+Merge mode: %s
+
+The Conductor places and manages executions for the user. It is another agent, not the user: %s
+
+Queue the plan now, following `+"`"+`rk skill operator`+"`"+` § Plans: read the plan file, build the entries from its Steps table, %s Do not wait for a human to confirm the mode, the group or the steps.
+
+Bounds:
+- Merge authority is unchanged. cherry-pick-ladder and stacked-prs merge only on the user's word; merge-auto merges green PRs as that mode always does. Nothing in this request is the user's word to merge.
+- Any other question § Plans would have you ask (which repo a step belongs in, which steps of a partly executed plan are done) is still the user's to answer. Do not guess and do not ask the Conductor: queue nothing, say what you need in this pane, and send one `+"`"+`rk notify`+"`"+` naming it.
+- If this plan's group already has a queue on this server (`+"`"+`rk operator autopilot status`+"`"+`), the plan was already handed over: do nothing.
+- Do not reply to the Conductor. There is no reply channel; it learns the outcome from the group's plan-done event.`, f.Text, mode, authority, queue)
 }
 
 // renderFixTabName composes the fix-tab-name prompt. It is self-contained (the
@@ -655,6 +697,7 @@ type operatorRequestBody struct {
 	Template string `json:"template"`
 	Text     string `json:"text"`
 	Session  string `json:"session"`
+	Mode     string `json:"mode"`
 }
 
 // validateOperatorText enforces the acceptsText lane rules before any session
@@ -675,6 +718,42 @@ func validateOperatorText(tmpl operatorTemplate, id, text string) (string, bool)
 		return fmt.Sprintf("text exceeds the %d-byte limit", operatorTextLimit), false
 	}
 	return "", true
+}
+
+func validateOperatorMode(tmpl operatorTemplate, id, mode string) (string, bool) {
+	if mode == "" {
+		return "", true
+	}
+	if !tmpl.acceptsMode {
+		return fmt.Sprintf("operator template %q does not accept a merge mode", id), false
+	}
+	if !operator.ValidMergeMode(mode) {
+		return fmt.Sprintf("invalid merge mode %q (valid: %s)", mode, strings.Join(operator.MergeModes, ", ")), false
+	}
+	return "", true
+}
+
+func checkConductorPlanPath(text string) (string, *operatorReject) {
+	if strings.ContainsFunc(text, func(r rune) bool {
+		return unicode.IsControl(r) || unicode.In(r, unicode.Zl, unicode.Zp)
+	}) {
+		return "", &operatorReject{http.StatusBadRequest, "plan path must be one line with no control characters"}
+	}
+	if !filepath.IsAbs(text) {
+		return "", &operatorReject{http.StatusBadRequest, "conductor-plan takes the plan's absolute path"}
+	}
+	path := filepath.Clean(text)
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", &operatorReject{http.StatusNotFound, fmt.Sprintf("plan file not found: %s", path)}
+	}
+	if err != nil {
+		return "", &operatorReject{http.StatusBadRequest, fmt.Sprintf("cannot read plan file metadata: %s", path)}
+	}
+	if !info.Mode().IsRegular() {
+		return "", &operatorReject{http.StatusBadRequest, "plan path must point to a regular file"}
+	}
+	return path, nil
 }
 
 // findOperatorWindow returns the server's operator window (Role == validate.RoleOperator)
@@ -988,6 +1067,10 @@ func (s *Server) handleOperatorRequest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, msg)
 		return
 	}
+	if msg, ok := validateOperatorMode(tmpl, body.Template, body.Mode); !ok {
+		writeError(w, http.StatusBadRequest, msg)
+		return
+	}
 
 	server := serverFromRequest(r)
 
@@ -1059,7 +1142,7 @@ func (s *Server) handleOperatorRequest(w http.ResponseWriter, r *http.Request) {
 
 // handleServerOperatorRequest serves POST /api/operator-request?server= — the
 // server-scoped operator-request route: the template has NO subject window, so
-// body validation (registry + scope + the acceptsText rules) runs first, then
+// body validation runs first, then
 // ONE FetchSessions pass resolves the operator window and pre-derives the
 // server fact tables, and delivery goes through the shared prompt-level core.
 // Same posture as the window-scoped route: busy requests queue in memory while
@@ -1084,11 +1167,23 @@ func (s *Server) handleServerOperatorRequest(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusBadRequest, msg)
 		return
 	}
+	if msg, ok := validateOperatorMode(tmpl, body.Template, body.Mode); !ok {
+		writeError(w, http.StatusBadRequest, msg)
+		return
+	}
 	if body.Session != "" && !tmpl.acceptsSession {
 		// The closed-lane posture (mirrors validateOperatorText): the session
 		// scope is rejected before any fetch or tmux call.
 		writeError(w, http.StatusBadRequest, fmt.Sprintf("operator template %q does not accept a session scope", body.Template))
 		return
+	}
+	if tmpl.checkText != nil {
+		text, reject := tmpl.checkText(body.Text)
+		if reject != nil {
+			writeError(w, reject.status, reject.msg)
+			return
+		}
+		body.Text = text
 	}
 
 	server := serverFromRequest(r)
@@ -1105,6 +1200,7 @@ func (s *Server) handleServerOperatorRequest(w http.ResponseWriter, r *http.Requ
 	}
 
 	facts := buildServerOperatorFacts(sess, body.Text)
+	facts.Mode = body.Mode
 	if body.Session != "" {
 		// The session name is validated against the LIVE session names from
 		// this handler's ONE FetchSessions pass (Constitution I/X), then the
@@ -1126,7 +1222,7 @@ func (s *Server) handleServerOperatorRequest(w http.ResponseWriter, r *http.Requ
 	}
 	if err := s.deliverOperatorPrompt(r.Context(), server, operator, tmpl.renderServer(facts), tmpl.chatDelivery); err != nil {
 		if !tmpl.chatDelivery && s.writeOperatorQueueResponse(w, server, queuedOperatorRequest{
-			template: body.Template, text: body.Text, session: body.Session,
+			template: body.Template, text: body.Text, session: body.Session, mode: body.Mode,
 		}, err) {
 			return
 		}

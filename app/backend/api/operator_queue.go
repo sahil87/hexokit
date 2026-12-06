@@ -26,12 +26,14 @@ type queuedOperatorRequest struct {
 	windowID   string
 	text       string
 	session    string
+	mode       string
 	enqueuedAt time.Time
 }
 
 type operatorQueueKey struct {
 	template string
 	scope    string
+	mode     string
 	textHash [sha256.Size]byte
 }
 
@@ -43,6 +45,7 @@ func (r queuedOperatorRequest) key() operatorQueueKey {
 	return operatorQueueKey{
 		template: r.template,
 		scope:    scope,
+		mode:     r.mode,
 		textHash: sha256.Sum256([]byte(r.text)),
 	}
 }

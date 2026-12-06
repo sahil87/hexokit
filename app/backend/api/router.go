@@ -453,13 +453,23 @@ func (s *Server) wakeAllSSE() {
 // shared prompt-level delivery core.
 func (s *Server) operatorQueueDeliver() operatorQueueDeliver {
 	return func(ctx context.Context, server string, request queuedOperatorRequest) error {
-		snapshot, err := s.sessions.FetchSessions(ctx, server)
-		if err != nil {
-			return fmt.Errorf("%w: %v", errOperatorQueueFetch, err)
-		}
 		tmpl, ok := operatorTemplates[request.template]
 		if !ok {
 			return fmt.Errorf("operator template %q is no longer registered", request.template)
+		}
+		if msg, ok := validateOperatorMode(tmpl, request.template, request.mode); !ok {
+			return errors.New(msg)
+		}
+		if tmpl.checkText != nil {
+			text, reject := tmpl.checkText(request.text)
+			if reject != nil {
+				return reject
+			}
+			request.text = text
+		}
+		snapshot, err := s.sessions.FetchSessions(ctx, server)
+		if err != nil {
+			return fmt.Errorf("%w: %v", errOperatorQueueFetch, err)
 		}
 		operator := findOperatorWindow(snapshot)
 		if operator == nil {
@@ -482,6 +492,7 @@ func (s *Server) operatorQueueDeliver() operatorQueueDeliver {
 			return fmt.Errorf("operator template %q is not server-scoped", request.template)
 		}
 		facts := buildServerOperatorFacts(snapshot, request.text)
+		facts.Mode = request.mode
 		if request.session != "" {
 			if !tmpl.acceptsSession {
 				return fmt.Errorf("operator template %q does not accept a session scope", request.template)
