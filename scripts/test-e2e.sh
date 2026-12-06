@@ -152,8 +152,10 @@ make_state_home() {
   now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   mkdir -p "$root/config" "$root/hexokit" "$ext_dir"
   # A fresh modal would intercept interaction in specs that use the real socket.
+  # `telemetry-notice` is the ID older trees compile in: `just demo --before`
+  # serves one from this same state home.
   (umask 077; cat > "$root/hexokit/announcements.json" <<JSON
-{"schema":1,"entries":{"telemetry-notice":{"first_shown_at":"$now","dismissed_at":"$now"}},"posts":{}}
+{"schema":1,"entries":{"shared-telemetry-notice":{"first_shown_at":"$now","dismissed_at":"$now"},"telemetry-notice":{"first_shown_at":"$now","dismissed_at":"$now"}},"posts":{}}
 JSON
   )
   printf '%s' '{"name":"rk-code-bridge","publisher":"run-kit","version":"0.0.0-e2e"}' \

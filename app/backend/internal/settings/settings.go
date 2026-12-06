@@ -113,8 +113,9 @@ type Settings struct {
 	// On by default. Read by the frontend on page load and applied live in the
 	// browser that flips it; the palette's explicit Easter egg entries ignore it.
 	EasterEggs bool
-	// TelemetryEnabled controls anonymous usage pings and defaults to true.
-	// The sender reads it live and forgets the install ID when it's off.
+	// TelemetryEnabled is HexoKit's own switch for usage pings and defaults to
+	// true. The machine-wide shll opt-out is separate and also stops them.
+	// The sender reads it live.
 	TelemetryEnabled bool
 	WhatsNew         bool
 	// GUIEnabled turns the GUI surface on: the daemon runs the host desktop
@@ -623,7 +624,7 @@ var registry = []registryEntry{
 	},
 	{
 		key: TelemetryEnabledKey, kind: "bool", def: "true",
-		desc:     "Sends one anonymous usage ping per day of use: this install's version, platform, and the kinds of client that connected. No names, paths, or terminal content. Off stops sending and forgets this install's ID.",
+		desc:     "Sends an anonymous usage ping on each day of use, and again that day when a new kind of client connects: HexoKit's version, this machine's platform, the kinds of client that connected, and a random ID shared by the shll tools on this machine. No names, paths, or terminal content. Off stops HexoKit's pings only. To turn telemetry off for every shll tool, run shll telemetry disable or set DO_NOT_TRACK=1.",
 		category: "behavior", ui: true, live: true,
 		parse: func(s *Settings, value string) {
 			if strings.HasPrefix(value, `"`) {

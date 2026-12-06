@@ -64,8 +64,9 @@ func VAPIDPath() (string, error) {
 	return stateLeaf("vapid.json")
 }
 
-// TelemetryPath is the usage sender's install identity and acknowledgement state.
-func TelemetryPath() (string, error) {
+// LegacyTelemetryPath is where the usage sender kept its own install ID
+// before the machine-wide shll one replaced it. The daemon only deletes it.
+func LegacyTelemetryPath() (string, error) {
 	return stateLeaf("telemetry.json")
 }
 

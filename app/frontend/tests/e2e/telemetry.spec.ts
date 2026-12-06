@@ -56,7 +56,7 @@ for (const { name, viewport, hasTouch } of [
         await toggle.click();
         await expect.poll(() => telemetryEnabled(page)).toBe(!initial);
 
-        await chooseAction(page, initial ? "Telemetry: Enable" : "Telemetry: Disable");
+        await chooseAction(page, initial ? "Telemetry: Enable for HexoKit" : "Telemetry: Disable for HexoKit");
         await expect.poll(() => telemetryEnabled(page)).toBe(initial);
 
         await expect(dialog).toBeVisible();

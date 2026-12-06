@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Anonymous HexoKit usage telemetry: v1 payload, client buckets, the release gate and on-disk notice grace period, durable daily delivery, retirement, opt-out, and status."
+description: "Anonymous HexoKit usage telemetry through the shared shll sender. Covers client kinds including PWA, UTC-day recording and rechecks, the HexoKit and machine-wide switches, the in-app notice, shared state, and CLI status gates."
 ---
 # Anonymous Usage Telemetry
 
@@ -8,116 +8,133 @@ description: "Anonymous HexoKit usage telemetry: v1 payload, client buckets, the
 
 ## Overview
 
-`internal/telemetry` measures installations with a connected UI client on a UTC day. `rk serve` runs the sender in a daemon goroutine and wires the recorder into `/ws/state`.
+`rk serve` records UI connections through `/ws/state` and runs one sender goroutine. HexoKit decides when to offer the day's client kinds to the shared Go library `github.com/sahil87/shll/src/telemetry`.
 
 ## Requirements
 
 ### Requirement: Coarse client kinds
 
-The state socket records a client only after completing `hello` with a User-Agent containing `Mozilla/`. Disconnect decrements the live count. The recorder receives a typed `internal/clientkind` tuple of `surface`, `os`, `browser`, and `form`. The raw User-Agent stays outside telemetry state, logs, and requests.
+After a valid `hello`, the state socket records connections whose User-Agent contains `Mozilla/`. Disconnect decrements the live count. The recorder receives only the typed `internal/clientkind.Kind` tuple. Telemetry never stores, logs, or sends the raw User-Agent.
 
 | Field | Classification |
 |---|---|
-| `surface` | Electron → `shell`. Other qualifying clients, including installed PWAs, → `browser`. |
-| `os` | iPhone/iPad/iPod → `ios`, followed by Android, ChromeOS, Windows, macOS, Linux, and `other`. |
-| `browser` | Electron, Edge, Firefox, Chrome/Chromium, Safari, then `other`, using the first matching marker. |
-| `form` | Phone, tablet, Android, or mobile markers → `mobile`. Other clients → `desktop`. |
+| `surface` | Electron is `shell`. A browser client that sends `standalone: true` is `pwa` through `Kind.Installed()`. Other qualifying clients are `browser`. |
+| `os` | The first match in order is iOS, Android, ChromeOS, Windows, macOS, or Linux. The fallback is `other`. |
+| `browser` | The first match in order is Electron, Edge, Firefox, Chrome/Chromium, or Safari. The fallback is `other`. |
+| `form` | Phone, tablet, Android, or mobile markers yield `mobile`. Other clients are `desktop`. |
 
-Terminal `deviceClass` delegates to the same marker scanner through `clientkind.TerminalDevice` and retains separate phone and tablet labels. An iPadOS Safari User-Agent with only Macintosh desktop markers classifies as `macos` and `desktop`.
+The SPA sets `standalone: true` when `(display-mode: standalone)` matches or iOS reports `navigator.standalone === true`. The terminal's `deviceClass` uses the same marker scanner through `clientkind.TerminalDevice` and retains separate phone and tablet labels. An iPadOS Safari User-Agent with only Macintosh desktop markers classifies as `macos` and `desktop`. [State socket hello](/run-kit/api-and-sockets.md#wire-protocol-json-text-frames-both-directions)
 
 ### Requirement: Delivery eligibility
 
-Sending requires an enabled live preference, a nonempty release-stamped collector URL, a numeric `major.minor.patch` release version with up to four digits per component, an elapsed notice grace period, and a version above any recorded retirement. The current UTC day must have an unacknowledged client kind and room in its attempt budget.
+The recorder tracks live connections and distinct client kinds seen on the current UTC day while `telemetry.enabled` is on. It discards observations when it reads the switch as off. Clients still connected count when recording resumes. The observation day advances only forward, and UTC rollover seeds the next day from live clients and starts a fresh debounce.
 
-The recorder keeps live counts and the distinct kinds observed on its current UTC day. The observation day advances only forward, and rollover seeds the next day from live connections. Each send waits for a 60-second debounce. A lock timeout after the debounce elapses leaves it elapsed so the next natural trigger can attempt the reservation immediately. Each day permits up to 12 attempts, carrying a cumulative set of up to 12 distinct client kinds per request.
+The sender wakes on a connection signal, a one-minute tick, or the one-minute debounce timer. The first connection of the UTC day, a new kind that day, or a connection that spans midnight can make a ping due. The debounce groups nearby connections. Once the gates pass and at least one kind is pending, the sender passes the day's observed kinds to `shared.Send(ctx, "hexokit", version, clients)`.
 
-#### Scenario: Client stays connected at UTC rollover
-
-- **GIVEN** an eligible daemon and a live client across UTC midnight
-- **WHEN** the sender observes the new day
-- **THEN** the client counts toward the new day's set, and an older acknowledgement leaves the new observations intact
+- `Sent`, `Rejected`, and `ReasonSentToday` settle the offered kinds in memory for that day.
+- A build without the release stamp, a development version, retirement, or a send skip for `DO_NOT_TRACK` or `CI` stops processing for the life of the daemon.
+- A failed send or other recoverable skip schedules a recheck after 15 minutes. The tick can recheck while a client stays connected, and another connection can trigger a recheck once the hold elapses.
 
 ### Requirement: Notice grace period
 
-Both `rk serve` and `rk telemetry status` obtain the gate from `daemonTelemetryConfig()`. Each builds its own `announce.Store` at `apphome.AnnouncementsPath()`. The gate calls `Store.FirstShownAt(announce.TelemetryNoticeID)` on each check, reading `<state>/announcements.json` from disk. An unresolvable path, a missing, unreadable, or malformed file, an unknown schema, or a missing or zero `first_shown_at` keeps the gate closed. A valid first-shown mark starts a 24-hour grace period. [Announcement marks](/run-kit/announcements.md#host-marks-and-delivery)
+Both `rk serve` and `rk telemetry status` use the `NoticeGate` from `daemonTelemetryConfig()`. It reads the first-shown mark for `shared-telemetry-notice` from the announcement store in `<state>/announcements.json`. A missing, unreadable, malformed, or zero mark keeps the gate closed. Only the mark for this in-app notice qualifies, even if the shared state contains a mark from another tool's terminal notice.
 
-When the other eligibility checks pass, status reports `off — waiting for the in-app notice to be shown` before the mark, `off — notice shown <time>; sending starts <deadline>` during the grace period, and `on` at or after the deadline. Status formats both times in UTC using RFC 3339.
+The sender copies the in-app timestamp with `shared.MarkNoticeShown(mark)` and waits until 24 hours after the in-app mark. The shared library uses its own `notice.json` under the shll telemetry state directory. If `Send` reports a missing shared mark or active shared grace period, the daemon clears its in-memory record of the copy and tries again on recheck. [Compiled notice and host marks](/run-kit/announcements.md#compiled-notices)
 
-### Requirement: Payload and collector responses
+### Requirement: Shared payload and state
 
-The daemon POSTs v1 JSON to `https://telemetry.shll.ai/v1/ping` with a 10-second deadline and redirect following disabled. It sends `Content-Type: application/json` and `User-Agent: hexokit/<version>`. The contract caps the body at 2048 bytes. The fields are `schema: 1`, `tool: hexokit`, the lowercase random v4 `install_id`, the release `version` without a leading `v`, runtime daemon `os` and `arch`, the `brew` or `other` release `channel`, and the cumulative `clients` tuples. The collector assigns the UTC receipt day and unions client kinds for repeated pings from the same tool and installation on that day.
+The library owns the v1 payload, compiled endpoint `https://telemetry.shll.ai/v1/ping`, daily send state, 15-minute hold on unanswered requests, and retirement. Its machine-wide file `~/.config/shll/telemetry.json` holds the random install ID shared by the shll tools and the machine-wide opt-out. Daily state lives in `$XDG_STATE_HOME/shll/telemetry/hexokit.json`, with `~/.local/state` as the default state root. It suppresses repeat pings for the same kinds after a daemon restart on the same UTC day. A new kind can qualify for another same-day ping under the same ID.
 
-| Response | Sender behavior |
+Only an official release build sends. `cmd/rk` sets `telemetry.Config.Release` from `main.telemetryRelease`, which the release workflow alone stamps as `true`. Without it `Config.sendingVersion()` hands the library an empty version, so the daemon never calls `Send` and status reports `development_build`, whatever `main.version` holds. The library also requires a numeric `x.y.z` release version and blocks sending when `DO_NOT_TRACK` is nonempty and differs from `0`, when `CI` is nonempty, or when the collector has retired that release. The public contract defines the payload fields, client enums, and collector responses. [Public telemetry contract](https://github.com/sahil87/shll/blob/main/src/telemetry/contract-v1.md) · [Release version stamping](/run-kit/build-and-release.md)
+
+### Requirement: What the two switches guarantee
+
+HexoKit's own switch, `telemetry.enabled`, is available in Settings under Behavior, through **Telemetry: Enable for HexoKit** and **Telemetry: Disable for HexoKit** in the palette, and through `rk telemetry enable` and `rk telemetry disable`. Switching it off changes only the setting on disk. The machine-wide switch is controlled through `shll telemetry disable` and `shll telemetry enable`. `DO_NOT_TRACK=1` also suppresses sending in processes that inherit it.
+
+1. **A saved HexoKit switch-off stops further pings.** Settings writes that include the switch and CLI switch writes acquire `settings.LockTelemetrySwitch` before saving. The lock is on the directory containing the resolved `config.yaml` target, so processes that reach the same file through different links or use different state homes share it. The directory itself is the lock target. The sender takes that lock, rereads the switch, and holds the lock through the shared send and collector response. A writer that cannot acquire the lock saves nothing and returns an error. Hand edits take effect on the sender's next read.
+2. **A ping only includes kinds observed while the machine-wide switch allows telemetry.** The sender snapshots the day's kinds, reads the machine-wide switch, then stats the shared config and its `telemetry.json.disabled` marker without opening them. It compares file identity, modification time, and size with the preceding step. On the first sample, on a file change, or when the switch first reads as on after being off, the sender keeps only currently connected kinds and clears its in-memory acknowledgements. It skips that step's send and arms a fresh debounce if the snapshot showed active clients and HexoKit's switch on. An off reading discards all observations. The sender checks the shared file identities again under the HexoKit switch lock immediately before calling `Send`.
+
+A shared file change can drop a kind whose client has disconnected even if the switch stayed on, so a ping can carry fewer kinds than connected that day. The daemon reads shared telemetry files only in the sender goroutine. If a read stalls, daemon startup and client connections can still proceed.
+
+### Requirement: Status gates
+
+`rk telemetry status` reads `shared.Inspect`, `shared.ReadMachine`, and the HexoKit setting without writing state or sending a ping. It reports the first closed gate in this order.
+
+| Gate | Condition |
 |---|---|
-| `204` | Acknowledges the set and records the last confirmed day and kinds. |
-| `400`, `404`, `405`, `413` | Acknowledges the set for retry suppression and leaves the last confirmed send history intact. Logs the rejection at debug level. |
-| `410` | Suppresses the running version immediately and persists the highest retired version by semantic version order. That version and all older releases are ineligible. A failed retirement write is retried on subsequent triggers. |
-| `429`, `5xx`, timeout, or network failure | Leaves the set unacknowledged and retries on a subsequent client connection or an hourly check while a client remains connected. The attempt consumes a daily slot. |
+| `development_build` | The binary lacks the release stamp, or the library considers its version ineligible. |
+| `hexokit_switch` | HexoKit's switch is off or its settings are unreadable. |
+| `do_not_track` | The calling process sets `DO_NOT_TRACK` to a nonempty value other than `0`. |
+| `ci` | The calling process has a nonempty `CI` value. |
+| `shared_state` | The machine-wide telemetry file cannot be used. |
+| `shared_opt_out` | Machine-wide opt-out is active. |
+| `retired` | The collector has stopped this release. |
+| `notice` | The in-app mark is missing, its 24-hour grace period is active, or the in-app mark still needs to be recorded in shared state. |
 
-The payload excludes workspace and host identifiers, terminal content, client UA strings, and dates or times. The collector keeps allowlisted fields and the receipt day for 400 days. It uses IP addresses in memory for rate limiting and excludes them and headers from storage. [Public telemetry contract and privacy statement](../../site/telemetry.md)
+With no closed gate, status reports `on`. The output also shows HexoKit's switch, the shared install ID, the last UTC day recorded by the library, and a sample request body from `Inspect` without the day's client kinds. The CLI evaluates the environment of the command itself. [Status output and JSON fields](/run-kit/architecture/cli.md#telemetry-commands)
 
-### Requirement: Durable reservation and state ownership
+### Requirement: Retired HexoKit state cleanup
 
-`apphome.TelemetryPath()` resolves `<state>/telemetry.json`. The file holds the install ID, attempt day and count, attempted and acknowledged client kinds, confirmed send history, and retirement. Daemon and CLI state mutations share one persistent `<state>/telemetry.json.lock` with a bounded two-second wait. Under the lock, each reservation atomically writes the incremented attempt count, cumulative attempted kinds, and a newly minted ID when needed before the POST can start. Writes use `fsatomic.WriteFile` with mode `0600`. A failed reservation suppresses the POST, and a same-day retry after restart reuses the stored ID and attempted set. Absent or invalid state is eligible for a fresh ID when a send is due.
-
-Before posting, the sender rechecks consent and the reserved ID. It applies acknowledgements only to the matching ID and attempt day. A `410` can update retirement even if opt-out has cleared the reservation.
-
-### Requirement: Opt-out and status
-
-The live `telemetry.enabled` preference is available in Settings under Behavior, through the palette actions **Telemetry: Enable** and **Telemetry: Disable**, and through `rk telemetry`. An observed opt-out clears the ID and daily history under the state lock. It deletes `telemetry.json` or rewrites it with only the highest `retired_version`. The same cleanup removes matching `telemetry.json.tmp-<pid>-<attempt>` files when directory listing succeeds. A listing failure skips the sweep, and a failure to remove a listed temp file fails cleanup. The running sender retries failed cleanup on subsequent triggers and suppresses sends while cleanup is pending.
-
-Status reads atomically published state without taking the lock. It checks state-file readability, directory write and search access, and read-write access to an existing sidecar. It reports filesystem failures while retaining readable send history. Successful listing can expose leftover temp files, and a directory listing error alone does not change eligibility. [Settings registry](/run-kit/configuration.md#settings-registry) · [CLI status and controls](/run-kit/architecture/cli.md#telemetry-commands)
-
-#### Scenario: State directory is writable and searchable with mode `0300`
-
-- **GIVEN** a confirmed send and a directory that cannot be listed
-- **WHEN** the daemon observes an opt-out
-- **THEN** canonical cleanup succeeds, status clears the ID and history, and an eligible send after re-enable uses a fresh ID
-
-## Scope Limits
-
-The feature covers HexoKit UI connections. The registry preference has no environment override. The CLI status command is the telemetry diagnostic surface. The collector contract and service are owned separately. [Private collector repository and `docs/contract-v1.md`](https://github.com/sahil87/hexokit-telemetry/blob/HEAD/docs/contract-v1.md)
-
-Direct edits or deletions of telemetry state and preference changes that the daemon never observes are outside the cleanup contract. Interrupted writes and lock contention can leave temp files in an unlistable directory, miss or add a daily ping, or leave status temporarily stale. A restart before an outstanding retirement write succeeds can lead to one more POST that returns `410`.
+At daemon startup, `telemetry.RemoveLegacyState` resolves `<state>/telemetry.json` through `apphome.LegacyTelemetryPath` and removes the file, its `.lock` sidecar, and matching `telemetry.json.tmp-*` files. Cleanup errors are logged at debug level and startup proceeds.
 
 ## Design Decisions
 
-### One state lock for daemon and CLI
+### One shared sender contract
 
-**Decision**: Serialize reservation, acknowledgement, retirement, and opt-out around the same persistent sidecar. Keep all durable telemetry state in `telemetry.json`.
+**Decision**: Use the shll telemetry library for the payload, transport, identity, and send state.
 
-**Why**: Each writer can see the latest record before changing it. A cleanup racing a 410 preserves the highest retirement, and a late acknowledgement can only apply to its own reservation.
+**Why**: The tools share a machine ID and one implementation of the collector contract.
 
-**Rejected**: Lock-free claim, rename, and link handoffs permit cleanup and response processing to race.
+**Rejected**: A HexoKit-specific sender with its own identity and a build-stamped collector URL.
 
-*Introduced by*: 261205-xlqa-anonymous-usage-telemetry
+*Introduced by*: 261206-zxbl-telemetry-shared-sender
 
-### Retirement is a version threshold
+### Only the release workflow's binaries send
 
-**Decision**: Store the highest retired release. Resume eligibility on an upgrade above it.
+**Decision**: Gate sending on a build stamp, `main.telemetryRelease`, that only `.github/workflows/release.yml` sets. The stamp carries no URL.
 
-**Why**: The collector's 410 stop applies until upgrade and survives both opt-out and rollback with a single marker.
+**Why**: `scripts/build.sh` stamps the latest tag as a numeric version, and the library takes any numeric version for a release. A daemon built from source would otherwise report itself as an install of that release.
 
-**Rejected**: Exact-version matching permits older release versions to send after a rollback.
+**Rejected**: Relying on the version's shape alone, or changing the version `scripts/build.sh` stamps, which update checks also read.
 
-*Introduced by*: 261205-xlqa-anonymous-usage-telemetry
+*Introduced by*: 261206-zxbl-telemetry-shared-sender
 
-### Notice before collection
+### The earlier per-install ID is not carried over
 
-**Decision**: Require a durable first-shown mark and a 24-hour grace period before a release can send telemetry.
+**Decision**: Delete the ID that releases through 3.28.4 kept in `<state>/telemetry.json` and send under the machine's shared ID.
 
-**Why**: The grace period gives viewers time to turn off telemetry after seeing the notice.
+**Why**: The shared ID belongs to the machine and every shll tool on it. An install that sent under the earlier ID is counted once more, as a new ID.
 
-**Rejected**: Treating build eligibility or the default-on preference as proof of notice.
+**Rejected**: Copying the earlier ID into the shared file, which would hand one tool's ID to every other tool on the machine.
 
-*Introduced by*: 261205-xlqa-anonymous-usage-telemetry
+*Introduced by*: 261206-zxbl-telemetry-shared-sender
 
-### Lazy identity in the local state home
+### HexoKit requires its own notice
 
-**Decision**: Create a random install ID with the first durable reservation and clear it on opt-out.
+**Decision**: Require the in-app first-shown mark and its 24-hour grace period. Copy the mark to the shared library.
 
-**Why**: An opaque key lets the collector count distinct installations across days and client kinds. Keeping it in the state home avoids merging installations through synced dotfiles.
+**Why**: HexoKit viewers get time to use the controls after seeing the notice in the app.
 
-**Rejected**: ID-less counters cannot deduplicate installations across multiple days and client kinds.
+**Rejected**: Opening HexoKit's notice gate based on a mark produced by another tool's terminal notice.
 
-*Introduced by*: 261205-xlqa-anonymous-usage-telemetry
+*Introduced by*: 261206-zxbl-telemetry-shared-sender
+
+### Serialize switch saves with sending
+
+**Decision**: Use the resolved settings directory lock for explicit switch writes and the send boundary.
+
+**Why**: A successful switch-off rules out an in-flight ping continuing after the write, including when the daemon and CLI reach the file through different paths.
+
+**Rejected**: A lock in the state home or a switch check without synchronization with settings writers.
+
+*Introduced by*: 261206-zxbl-telemetry-shared-sender
+
+### Verify the capture against machine-wide state
+
+**Decision**: Verify shared file identity after capturing the day's kinds and again before sending. On a change, rebuild observations from live connections.
+
+**Why**: A switch cycle between checks can make a disconnected client's eligibility unknowable. Performing shared reads in the sender keeps the connection path independent of them.
+
+**Rejected**: Carrying disconnected kinds across shared file changes or reading shared files during connection setup.
+
+*Introduced by*: 261206-zxbl-telemetry-shared-sender

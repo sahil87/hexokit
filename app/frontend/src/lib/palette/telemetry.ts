@@ -10,7 +10,8 @@ export function buildTelemetryActions(
   if (typeof enabled !== "boolean") return [];
   return [{
     id: "telemetry-toggle",
-    label: enabled ? "Telemetry: Disable" : "Telemetry: Enable",
+    // The switch is HexoKit's own. The machine-wide shll opt-out is not changed here.
+    label: enabled ? "Telemetry: Disable for HexoKit" : "Telemetry: Enable for HexoKit",
     onSelect: () => setEnabled(!enabled),
   }];
 }
@@ -24,8 +25,7 @@ export function onTelemetryPreferenceCommit(listener: (enabled: boolean) => void
 }
 
 /** Both controls publish only after the daemon commits the registry write. */
-export async function commitTelemetryPreference(enabled: boolean): Promise<string | undefined> {
-  const warning = await postSettings({ [TELEMETRY_ENABLED_KEY]: enabled }, true);
+export async function commitTelemetryPreference(enabled: boolean): Promise<void> {
+  await postSettings({ [TELEMETRY_ENABLED_KEY]: enabled });
   for (const listener of listeners) listener(enabled);
-  return warning;
 }

@@ -788,15 +788,23 @@ func (c *capturedStateClients) Disconnected(kind clientkind.Kind) {
 
 func TestTelemetryStateSocketEligibility(t *testing.T) {
 	const browser = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"
+	const shell = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 hexokit/2.14.0 Chrome/131.0.0.0 Electron/33.2.0 Safari/537.36"
+	linuxChrome := clientkind.Kind{Surface: clientkind.SurfaceBrowser, OS: clientkind.OSLinux, Browser: clientkind.BrowserChrome, Form: clientkind.FormDesktop}
+	installedApp, desktopShell := linuxChrome, linuxChrome
+	installedApp.Surface = clientkind.SurfacePWA
+	desktopShell.Surface, desktopShell.Browser = clientkind.SurfaceShell, clientkind.BrowserElectron
 	for _, tc := range []struct {
 		name, ua, op string
-		want         bool
+		standalone   bool
+		want         *clientkind.Kind
 	}{
-		{"UI with hello", browser, opHello, true},
-		{"UI without hello", browser, "", false},
-		{"UI with invalid first op", browser, opPing, false},
-		{"script with hello", "curl/8.11.0", opHello, false},
-		{"empty UA with hello", "", opHello, false},
+		{"UI with hello", browser, opHello, false, &linuxChrome},
+		{"installed app with hello", browser, opHello, true, &installedApp},
+		{"desktop shell reporting standalone", shell, opHello, true, &desktopShell},
+		{"UI without hello", browser, "", false, nil},
+		{"UI with invalid first op", browser, opPing, false, nil},
+		{"script with hello", "curl/8.11.0", opHello, true, nil},
+		{"empty UA with hello", "", opHello, false, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			router, server := NewTestRouterAndServer(slog.Default(), &slowSessionFetcher{}, &mockTmuxOps{}, "test-host")
@@ -817,7 +825,7 @@ func TestTelemetryStateSocketEligibility(t *testing.T) {
 			}
 			defer conn.Close()
 			if tc.op != "" {
-				if err := conn.WriteJSON(clientMsg{Op: tc.op}); err != nil {
+				if err := conn.WriteJSON(clientMsg{Op: tc.op, Standalone: tc.standalone}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -829,13 +837,13 @@ func TestTelemetryStateSocketEligibility(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal("state socket did not finish")
 			}
-			if !tc.want {
+			if tc.want == nil {
 				if len(captured.connected)+len(captured.disconnected) != 0 {
 					t.Fatalf("ineligible connection was recorded: %+v", captured)
 				}
 				return
 			}
-			want := clientkind.Kind{Surface: clientkind.SurfaceBrowser, OS: clientkind.OSLinux, Browser: clientkind.BrowserChrome, Form: clientkind.FormDesktop}
+			want := *tc.want
 			if len(captured.connected) != 1 || captured.connected[0] != want || len(captured.disconnected) != 1 || captured.disconnected[0] != want {
 				t.Fatalf("eligible connection record = %+v, want one connect and disconnect of %+v", captured, want)
 			}

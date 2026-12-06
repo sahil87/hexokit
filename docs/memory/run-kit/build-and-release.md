@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Tag-driven versioning, build-time ldflags and telemetry URL, GitHub Releases and desktop packaging, What's new publishing and preview on GitHub Pages, release post reminders, and Homebrew distribution from prebuilt binaries."
+description: "Tag-driven versioning, build-time main.version and the main.telemetryRelease stamp, GitHub Releases and desktop packaging, What's new publishing and preview on GitHub Pages, release post reminders, and Homebrew distribution from prebuilt binaries."
 ---
 # Build & Release
 
@@ -45,7 +45,7 @@ Minor and major bumps check `docs/whats-new/<MAJOR.MINOR>/index.html` for the ex
 
 Cross-compile targets: `darwin/arm64`, `darwin/amd64`, `linux/arm64`, `linux/amd64`. Each target built with `CGO_ENABLED=0` and ldflags. Output: `rk-{os}-{arch}.tar.gz` tarballs uploaded to GitHub Release via `softprops/action-gh-release`.
 
-The `release` job in `.github/workflows/release.yml` stamps `-X main.telemetryURL=https://telemetry.shll.ai/v1/ping` into each released backend binary. Local `go build`, `just dev`, and `scripts/build.sh` leave the URL empty, including source builds that stamp a numeric version. A release URL supplies the destination. Eligibility also depends on the notice gate and the local preference. [Anonymous usage telemetry](/run-kit/telemetry.md#requirement-delivery-eligibility)
+The `release` job in `.github/workflows/release.yml` stamps `-X main.version=<version>` and `-X main.telemetryRelease=true` into each released backend binary. `main.telemetryRelease` marks an official release build and carries no URL: the shared shll telemetry library supplies the endpoint. Usage telemetry is off in any binary without the stamp. `scripts/build.sh` stamps only `main.version` (the latest tag with its `v` prefix stripped), so `just build`, `just up`, and `just prod` binaries carry a numeric version and still send nothing, as do `just dev`, a bare `go build`, and the demo and e2e rigs. Official release builds also have to pass the telemetry gates. [Anonymous usage telemetry](/run-kit/telemetry.md#requirement-delivery-eligibility)
 
 **Job-level `tag`/`version` outputs**: the `release` job promotes its `Extract version from tag` step (`id: version`) outputs to job outputs — `tag: ${{ steps.version.outputs.tag }}`, `version: ${{ steps.version.outputs.version }}`. That step already resolves both trigger paths (tag-push via `${GITHUB_REF#refs/tags/}`, workflow_dispatch via `steps.create_tag.outputs.tag` — the tag `scripts/release.sh` just created), so downstream jobs get the authoritative tag/version regardless of how the run started.
 

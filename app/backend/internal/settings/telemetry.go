@@ -1,9 +1,14 @@
 package settings
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"time"
+
+	"rk/internal/filelock"
 )
 
 // LoadTelemetryPreference reads the atomically saved preference without
@@ -15,6 +20,40 @@ func LoadTelemetryPreference() (bool, error) {
 	}
 	current, err := loadConfigAt(path)
 	return current.TelemetryEnabled, err
+}
+
+// tryLockWait is the shortest wait that still makes one attempt.
+const tryLockWait = time.Millisecond
+
+// LockTelemetrySwitch takes the lock that serialises a write of the telemetry
+// switch with the daemon's usage ping. The lock is on the directory that
+// holds the settings file itself, after following a config.yaml link: every
+// process that reads one switch takes one lock, whatever its state home and
+// whichever link it reached the file through, and no lock file is left in a
+// dotfiles checkout. A zero wait tries once. A busy lock returns
+// context.DeadlineExceeded.
+func LockTelemetrySwitch(wait time.Duration) (func(), error) {
+	path, err := configPath()
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return nil, err
+	}
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		path = target
+	}
+	dir, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), max(wait, tryLockWait))
+	defer cancel()
+	if err := filelock.Exclusive(ctx, dir); err != nil {
+		_ = dir.Close()
+		return nil, err
+	}
+	return func() { _ = dir.Close() }, nil
 }
 
 // loadConfigAt falls back only when the primary file is missing. A registry

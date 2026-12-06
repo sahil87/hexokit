@@ -223,7 +223,7 @@ For zsh and bash the block also keeps the tmux guard shim (`~/.local/share/rk/sh
 | `rk context` | Save, load, or list private handoff notes for agents on the same host (`save`, `load`, `list`). |
 | `rk mcp` | Serve allowlisted rk verbs over stdio (Claude Desktop connector command `ssh <box> rk mcp`). Use `rk mcp tools` to list a daemon’s tools and `rk mcp call` to run one over HTTP. |
 | `rk notify` | Send a Web Push notification to your subscribed devices. Fail-silent. |
-| `rk telemetry` | Inspect or change the anonymous usage setting. [Telemetry and privacy](docs/site/telemetry.md). |
+| `rk telemetry` | Show whether HexoKit sends anonymous usage pings and change its own switch (`status`, `enable`, `disable`). [Telemetry and privacy](docs/site/telemetry.md). |
 | `rk present` | Show a file, directory, `:port`, or URL to the user as a web tile on the current window. |
 | `rk cron` | Scheduled agent prompts (`add`, `edit`, `list`, `rm`, `mute`, `pin`, `tick`). |
 | `rk gui` | The host's desktop as a tile — `on`/`off`/`status`, `wm` (pick a desktop; `--list` shows installed and installable ones), `resize`, and the agent verbs (`exec`, `shot`, `key`). |

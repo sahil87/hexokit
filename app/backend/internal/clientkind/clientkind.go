@@ -107,7 +107,18 @@ func scan(ua string) traits {
 	}
 }
 
-// Classify applies the v1 allowlist, with tablets grouped under mobile.
+// Installed returns the kind of a browser client that reports running as an
+// installed web app. The desktop shell keeps its own surface.
+func (k Kind) Installed() Kind {
+	if k.Surface == SurfaceBrowser {
+		k.Surface = SurfacePWA
+	}
+	return k
+}
+
+// Classify applies the v1 allowlist, with tablets grouped under mobile. A
+// User-Agent cannot tell an installed web app from a browser tab: the client
+// reports that itself, and the caller applies Installed.
 func Classify(ua string) Kind {
 	markers := scan(ua)
 	kind := Kind{Surface: SurfaceBrowser, OS: classifyOS(ua, markers), Browser: classifyBrowser(ua, markers), Form: FormDesktop}

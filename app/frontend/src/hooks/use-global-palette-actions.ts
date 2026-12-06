@@ -778,9 +778,7 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
   }, [paletteOpen]);
   const telemetryActions = useMemo(
     () => buildTelemetryActions(telemetryEnabled, (enabled) => {
-      void commitTelemetryPreference(enabled).then((warning) => {
-        if (warning) addToast(warning, "error");
-      }).catch((error: unknown) => {
+      void commitTelemetryPreference(enabled).catch((error: unknown) => {
         addToast(error instanceof Error ? error.message : "Failed to change telemetry", "error");
       });
     }),

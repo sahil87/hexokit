@@ -4,27 +4,36 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
-	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
+
+	shared "github.com/sahil87/shll/src/telemetry"
+	"github.com/sahil87/shll/src/telemetry/telemetrytest"
 
 	"rk/internal/apphome"
 	"rk/internal/clientkind"
 	"rk/internal/settings"
 )
 
+const releaseVersion = "v2.14.0"
+
 var (
 	testNow = time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 	chrome  = clientkind.Classify("Mozilla/5.0 (X11; Linux) Chrome/131")
 	safari  = clientkind.Classify("Mozilla/5.0 (iPhone) Mobile Safari/604.1")
 	shell   = clientkind.Classify("Mozilla/5.0 (Macintosh) Chrome/131 Electron/33")
+
+	chromeClient = shared.Client{Surface: "browser", OS: "linux", Browser: "chrome", Form: "desktop"}
+	safariClient = shared.Client{Surface: "browser", OS: "ios", Browser: "safari", Form: "mobile"}
+	shellClient  = shared.Client{Surface: "shell", OS: "macos", Browser: "electron", Form: "desktop"}
 )
 
 type gate struct {
@@ -34,21 +43,122 @@ type gate struct {
 
 func (g gate) ShownAt() (time.Time, bool) { return g.at, g.ok }
 
-func isolateTelemetry(t *testing.T) string {
-	t.Helper()
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	t.Setenv(settings.ConfigDirEnv, t.TempDir())
-	path, err := apphome.TelemetryPath()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		t.Fatal(err)
-	}
-	return path
+var shownLongAgo = gate{testNow.Add(-2 * GracePeriod), true}
+
+type noticeFunc func() (time.Time, bool)
+
+func (fn noticeFunc) ShownAt() (time.Time, bool) { return fn() }
+
+// ping is the contract's request body. Decoding rejects any other field.
+// The shared sender orders client kinds by surface, OS, browser, then form.
+type ping struct {
+	Schema    int             `json:"schema"`
+	Tool      string          `json:"tool"`
+	InstallID string          `json:"install_id"`
+	Version   string          `json:"version"`
+	OS        string          `json:"os"`
+	Arch      string          `json:"arch"`
+	Channel   string          `json:"channel"`
+	Clients   []shared.Client `json:"clients"`
 }
 
-func setEnabled(t *testing.T, enabled bool) {
+// rig is one isolated machine: a local collector, a temporary home, a
+// settings directory, and a clock shared by the sender and the shared library.
+type rig struct {
+	t     *testing.T
+	now   time.Time
+	calls chan ping
+	// status is the collector's answer. Tests change it between sends.
+	status atomic.Int32
+	// hold, when set, keeps each request open until the test closes it.
+	hold chan struct{}
+}
+
+func newRig(t *testing.T) *rig { return newRigAt(t, testNow) }
+
+// newRigAt starts the clock at now, which is also when the machine notice is
+// recorded as shown two grace periods earlier.
+func newRigAt(t *testing.T, now time.Time) *rig {
+	t.Helper()
+	r := &rig{t: t, now: now, calls: make(chan ping, 8)}
+	r.status.Store(http.StatusNoContent)
+	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		var body ping
+		decoder := json.NewDecoder(req.Body)
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&body); err != nil {
+			t.Errorf("collector could not decode the request: %v", err)
+		}
+		if req.Method != http.MethodPost || req.UserAgent() != "hexokit/"+body.Version {
+			t.Errorf("unexpected request: %s as %q", req.Method, req.UserAgent())
+		}
+		r.calls <- body
+		if r.hold != nil {
+			<-r.hold
+		}
+		w.WriteHeader(int(r.status.Load()))
+	}))
+	t.Cleanup(collector.Close)
+	telemetrytest.SetNow(t, func() time.Time { return r.now })
+	telemetrytest.Isolate(t, collector.URL)
+	t.Setenv(settings.ConfigDirEnv, t.TempDir())
+	return r
+}
+
+// sender builds a sender for a binary the release workflow stamped and gives
+// it the step Run takes when the daemon starts.
+func (r *rig) sender(version string, notice NoticeGate) *Sender {
+	return r.build(Config{Version: version, Release: true, Gate: notice})
+}
+
+func (r *rig) build(cfg Config) *Sender {
+	s := New(cfg)
+	s.step(context.Background(), r.now)
+	return s
+}
+
+// prime gives the machine its install ID, as an earlier ping would have.
+func (r *rig) prime() {
+	r.t.Helper()
+	shared.Send(context.Background(), tool, releaseVersion, nil)
+	r.take()
+}
+
+func (r *rig) step(s *Sender, now time.Time) {
+	r.now = now
+	s.step(context.Background(), now)
+}
+
+// deliver runs the sender through one debounce starting at now. The first
+// step absorbs a change to the machine's shared file, the second arms the
+// debounce, and the third is due.
+func (r *rig) deliver(s *Sender, now time.Time) {
+	r.step(s, now)
+	r.step(s, now)
+	r.step(s, now.Add(debounce))
+}
+
+func (r *rig) take() ping {
+	r.t.Helper()
+	select {
+	case body := <-r.calls:
+		return body
+	default:
+		r.t.Fatal("collector received no ping")
+		return ping{}
+	}
+}
+
+func (r *rig) quiet() {
+	r.t.Helper()
+	select {
+	case body := <-r.calls:
+		r.t.Fatalf("unexpected ping carrying %d client kinds", len(body.Clients))
+	default:
+	}
+}
+
+func setSwitch(t *testing.T, enabled bool) {
 	t.Helper()
 	if err := settings.Update(func(next *settings.Settings) (bool, error) {
 		next.TelemetryEnabled = enabled
@@ -58,1198 +168,744 @@ func setEnabled(t *testing.T, enabled bool) {
 	}
 }
 
-func senderAt(url string) *Sender {
-	return New(Config{URL: url, Version: "v2.14.0", Gate: gate{testNow.Add(-2 * GracePeriod), true}})
-}
-
-func testCollector(t *testing.T, status int) (string, chan payload) {
-	t.Helper()
-	calls := make(chan payload, 32)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/v1/ping" || r.Header.Get("Content-Type") != "application/json" {
-			t.Errorf("unexpected request: %s %s %s", r.Method, r.URL, r.Header.Get("Content-Type"))
-		}
-		var ping payload
-		if err := json.NewDecoder(r.Body).Decode(&ping); err != nil {
-			t.Error(err)
-		}
-		if r.UserAgent() != "hexokit/"+ping.Version {
-			t.Errorf("collector User-Agent = %q", r.UserAgent())
-		}
-		calls <- ping
-		w.WriteHeader(status)
-	}))
-	t.Cleanup(server.Close)
-	return server.URL + "/v1/ping", calls
-}
-
-func takePing(t *testing.T, calls <-chan payload) payload {
-	t.Helper()
-	select {
-	case ping := <-calls:
-		return ping
-	default:
-		t.Fatal("collector received no ping")
-		return payload{}
+func TestReleaseBuildPingsThenOnlyForANewKind(t *testing.T) {
+	r := newRig(t)
+	s := r.sender(releaseVersion, shownLongAgo)
+	s.recorder.connect(testNow, chrome)
+	r.step(s, testNow)
+	s.recorder.connect(testNow.Add(5*time.Second), safari)
+	s.recorder.disconnect(testNow.Add(20*time.Second), safari)
+	r.step(s, testNow.Add(debounce-time.Second))
+	r.quiet()
+	r.step(s, testNow.Add(debounce))
+	first := r.take()
+	want := ping{
+		Schema: 1, Tool: "hexokit", InstallID: shared.ReadMachine().InstallID, Version: "2.14.0",
+		OS: first.OS, Arch: first.Arch, Channel: "other", Clients: []shared.Client{safariClient, chromeClient},
 	}
-}
-
-func requireNoPing(t *testing.T, calls <-chan payload) {
-	t.Helper()
-	select {
-	case ping := <-calls:
-		t.Fatalf("unexpected ping: %+v", ping)
-	default:
+	if first.InstallID == "" || !reflect.DeepEqual(first, want) {
+		t.Fatalf("first ping = %+v, want %+v", first, want)
 	}
-}
 
-func mustReadState(t *testing.T, path string) state {
-	t.Helper()
-	stored, err := readState(path)
-	if err != nil {
-		t.Fatal(err)
+	later := testNow.Add(time.Hour)
+	s.recorder.connect(later, chrome)
+	r.deliver(s, later)
+	r.quiet()
+
+	s.recorder.connect(later.Add(time.Hour), shell)
+	r.deliver(s, later.Add(time.Hour))
+	second := r.take()
+	if second.InstallID != first.InstallID || !reflect.DeepEqual(second.Clients, []shared.Client{safariClient, chromeClient, shellClient}) {
+		t.Fatalf("second ping = %+v, want the cumulative set under the same ID", second)
 	}
-	return stored
+	r.deliver(s, later.Add(2*time.Hour))
+	r.quiet()
 }
 
-func (s *Sender) sendAtTestTime(now time.Time) {
-	s.step(context.Background(), now)
-	s.step(context.Background(), now.Add(debounce))
-}
-
-func TestTelemetryDueConditions(t *testing.T) {
-	cases := []struct {
-		name  string
-		block func(*testing.T, *Sender, string)
+func TestNothingIsSent(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		version string
+		notice  NoticeGate
+		close   func(*testing.T)
+		// stops marks a gate that cannot open again within the process.
+		stops bool
 	}{
-		{"setting off", func(t *testing.T, _ *Sender, _ string) { setEnabled(t, false) }},
-		{"no collector URL", func(_ *testing.T, s *Sender, _ string) { s.cfg.URL = "" }},
-		{"dev version", func(_ *testing.T, s *Sender, _ string) { s.cfg.Version = "dev" }},
-		{"prerelease version", func(_ *testing.T, s *Sender, _ string) { s.cfg.Version = "v2.14.0-rc1" }},
-		{"notice not shown", func(_ *testing.T, s *Sender, _ string) { s.cfg.Gate = gate{} }},
-		{"grace period", func(_ *testing.T, s *Sender, _ string) { s.cfg.Gate = gate{testNow.Add(-time.Hour), true} }},
-		{"retired release", func(t *testing.T, s *Sender, path string) {
-			known := state{Schema: schemaVersion, InstallID: newInstallID(), RetiredVersion: s.cfg.releaseVersion()}
-			if err := writeState(path, known); err != nil {
+		{name: "development build", version: "dev", notice: shownLongAgo, stops: true},
+		{name: "prerelease build", version: "v2.14.0-rc1", notice: shownLongAgo, stops: true},
+		{name: "DO_NOT_TRACK", version: releaseVersion, notice: shownLongAgo, stops: true, close: func(t *testing.T) { t.Setenv("DO_NOT_TRACK", "1") }},
+		{name: "CI", version: releaseVersion, notice: shownLongAgo, stops: true, close: func(t *testing.T) { t.Setenv("CI", "true") }},
+		{name: "HexoKit switch off", version: releaseVersion, notice: shownLongAgo, close: func(t *testing.T) { setSwitch(t, false) }},
+		{name: "shared opt-out", version: releaseVersion, notice: shownLongAgo, close: func(t *testing.T) {
+			if err := shared.Disable(); err != nil {
 				t.Fatal(err)
 			}
 		}},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			path := isolateTelemetry(t)
-			url, calls := testCollector(t, http.StatusNoContent)
-			s := senderAt(url)
-			c.block(t, s, path)
-			before := mustReadState(t, path)
+		{name: "unreadable settings", version: releaseVersion, notice: shownLongAgo, close: func(t *testing.T) {
+			if err := os.Mkdir(filepath.Join(os.Getenv(settings.ConfigDirEnv), "config.yaml"), 0700); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		// newRig records the machine notice as shown, as a tool's terminal
+		// notice would. The in-app notice still has to appear.
+		{name: "in-app notice never shown", version: releaseVersion, notice: gate{}},
+		{name: "no notice gate", version: releaseVersion},
+		{name: "in-app notice shown an hour ago", version: releaseVersion, notice: gate{testNow.Add(-time.Hour), true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t)
+			if tc.close != nil {
+				tc.close(t)
+			}
+			s := r.sender(tc.version, tc.notice)
 			s.recorder.connect(testNow, chrome)
-			s.sendAtTestTime(testNow)
-			requireNoPing(t, calls)
-			if got := mustReadState(t, path); got.InstallID != before.InstallID {
-				t.Fatalf("blocked sender created or replaced an ID: %q", got.InstallID)
+			r.deliver(s, testNow)
+			if s.stopped != tc.stops {
+				t.Fatalf("sender stopped = %t, want %t", s.stopped, tc.stops)
+			}
+			r.deliver(s, testNow.Add(recheckPeriod+tickPeriod))
+			r.quiet()
+			if id := shared.ReadMachine().InstallID; id != "" {
+				t.Fatalf("a closed gate created install ID %q", id)
 			}
 		})
 	}
 	t.Run("no client", func(t *testing.T) {
-		path := isolateTelemetry(t)
-		url, calls := testCollector(t, http.StatusNoContent)
-		senderAt(url).sendAtTestTime(testNow)
-		requireNoPing(t, calls)
-		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("idle sender created state: %v", err)
-		}
+		r := newRig(t)
+		r.deliver(r.sender(releaseVersion, shownLongAgo), testNow)
+		r.quiet()
 	})
 }
 
-func TestTelemetryDebounceAndCumulativeKinds(t *testing.T) {
-	path := isolateTelemetry(t)
-	url, calls := testCollector(t, http.StatusNoContent)
-	s := senderAt(url)
-	ctx := context.Background()
-	s.cfg.Gate = gate{testNow.Add(-GracePeriod), true}
-	s.recorder.connect(testNow, chrome)
-	s.step(ctx, testNow)
-	s.recorder.connect(testNow.Add(5*time.Second), safari)
-	s.recorder.connect(testNow.Add(10*time.Second), chrome)
-	s.recorder.disconnect(testNow.Add(12*time.Second), chrome)
-	s.recorder.disconnect(testNow.Add(20*time.Second), safari)
-	s.step(ctx, testNow.Add(debounce-time.Second))
-	requireNoPing(t, calls)
-	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("state before first delivery: %v", err)
+func TestOnlyABuildWithTheReleaseStampSends(t *testing.T) {
+	const version = "3.28.4"
+	r := newRig(t)
+	local := r.build(Config{Version: version, Gate: shownLongAgo})
+	local.recorder.connect(testNow, chrome)
+	r.deliver(local, testNow)
+	r.deliver(local, testNow.Add(recheckPeriod+tickPeriod))
+	r.quiet()
+	if !local.stopped {
+		t.Fatal("a build without the release stamp keeps trying to send")
 	}
-	s.step(ctx, testNow.Add(debounce))
-	first := takePing(t, calls)
-	if !reflect.DeepEqual(first.Clients, []clientkind.Kind{chrome, safari}) {
-		t.Fatalf("first ping = %+v", first)
+	if id := shared.ReadMachine().InstallID; id != "" {
+		t.Fatalf("a build without the release stamp created install ID %q", id)
 	}
-	info, err := os.Stat(path)
+
+	official := r.build(Config{Version: version, Release: true, Gate: shownLongAgo})
+	official.recorder.connect(testNow, chrome)
+	r.deliver(official, testNow)
+	if got := r.take(); got.Version != version || !reflect.DeepEqual(got.Clients, []shared.Client{chromeClient}) {
+		t.Fatalf("ping from the stamped build = %+v", got)
+	}
+}
+
+func TestSendingStartsADayAfterTheInAppNotice(t *testing.T) {
+	r := newRig(t)
+	dir, err := shared.StateDir()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm() != 0600 {
-		t.Fatalf("state permissions = %v", info.Mode().Perm())
+	if err := os.Remove(filepath.Join(dir, "notice.json")); err != nil {
+		t.Fatal(err)
 	}
-
-	// Restart and record a new kind. Today's previously acknowledged kinds
-	// must remain in the request even when there are no live sockets for them.
-	s = senderAt(url)
-	then := testNow.Add(2 * debounce)
-	s.recorder.connect(then, shell)
-	s.sendAtTestTime(then)
-	second := takePing(t, calls)
-	if second.InstallID != first.InstallID || !reflect.DeepEqual(second.Clients, []clientkind.Kind{chrome, safari, shell}) {
-		t.Fatalf("second ping = %+v", second)
+	shown := testNow.Add(-time.Hour)
+	s := r.sender(releaseVersion, gate{shown, true})
+	s.recorder.connect(testNow, chrome)
+	r.deliver(s, testNow)
+	r.quiet()
+	if recorded, ok := shared.NoticeShownAt(); !ok || !recorded.Equal(shown) {
+		t.Fatalf("shared notice record = %v, %v; want the in-app mark %v", recorded, ok, shown)
 	}
-	s.recorder.connect(then.Add(2*debounce), shell)
-	s.sendAtTestTime(then.Add(2 * debounce))
-	requireNoPing(t, calls)
-	ack := mustReadState(t, path)
-	if ack.SentDay != "2026-12-06" || ack.SentCount != 2 || !reflect.DeepEqual(ack.SentClients, second.Clients) {
-		t.Fatalf("durable acknowledgement = %+v", ack)
+	r.deliver(s, shown.Add(GracePeriod-2*debounce))
+	r.quiet()
+	r.deliver(s, shown.Add(GracePeriod))
+	if got := r.take().Clients; !reflect.DeepEqual(got, []shared.Client{chromeClient}) {
+		t.Fatalf("ping after the grace period = %+v", got)
 	}
 }
 
-func TestTelemetryRetryKeepsAttemptedKindsAfterRestart(t *testing.T) {
-	path := isolateTelemetry(t)
-	_, resume := pauseDelivery(t, http.StatusServiceUnavailable, testNow)
-	if got := mustReadState(t, path); got.SentCount != 1 || len(got.Acknowledged) != 0 ||
-		!reflect.DeepEqual(got.Attempted, []clientkind.Kind{chrome}) {
-		t.Fatalf("state during first request = %+v", got)
+func TestInAppMarkReplacesALostSharedRecord(t *testing.T) {
+	r := newRig(t)
+	s := r.sender(releaseVersion, shownLongAgo)
+	r.step(s, testNow)
+	dir, err := shared.StateDir()
+	if err != nil {
+		t.Fatal(err)
 	}
-	first := resume()
+	if err := os.Remove(filepath.Join(dir, "notice.json")); err != nil {
+		t.Fatal(err)
+	}
+	s.recorder.connect(testNow, chrome)
+	r.deliver(s, testNow)
+	r.quiet()
+	r.deliver(s, testNow.Add(debounce+recheckPeriod))
+	r.take()
+}
 
-	url, calls := testCollector(t, http.StatusNoContent)
-	s := senderAt(url)
-	next := testNow.Add(2 * debounce)
-	s.recorder.connect(next, safari)
-	s.sendAtTestTime(next)
-	want := []clientkind.Kind{chrome, safari}
-	if retry := takePing(t, calls); retry.InstallID != first.InstallID || !reflect.DeepEqual(retry.Clients, want) {
-		t.Fatalf("retry = %+v, want client kinds %v and install ID %q", retry, want, first.InstallID)
-	}
-	if got := mustReadState(t, path); got.SentCount != 2 || !reflect.DeepEqual(got.SentClients, want) {
-		t.Fatalf("state after successful retry = %+v", got)
+func TestRestartOnTheSameDayDoesNotResend(t *testing.T) {
+	r := newRig(t)
+	s := r.sender(releaseVersion, shownLongAgo)
+	s.recorder.connect(testNow, chrome)
+	r.deliver(s, testNow)
+	first := r.take()
+
+	restarted := r.sender(releaseVersion, shownLongAgo)
+	later := testNow.Add(time.Hour)
+	restarted.recorder.connect(later, chrome)
+	r.deliver(restarted, later)
+	r.quiet()
+
+	restarted.recorder.connect(later.Add(time.Hour), shell)
+	r.deliver(restarted, later.Add(time.Hour))
+	second := r.take()
+	if second.InstallID != first.InstallID || !reflect.DeepEqual(second.Clients, []shared.Client{chromeClient, shellClient}) {
+		t.Fatalf("ping after restart = %+v, want the day's cumulative set", second)
 	}
 }
 
-func TestTelemetryResponses(t *testing.T) {
-	for _, tc := range []struct {
-		code         int
-		ack, retired bool
-	}{
-		{http.StatusNoContent, true, false},
-		{http.StatusBadRequest, true, false},
-		{http.StatusNotFound, true, false},
-		{http.StatusMethodNotAllowed, true, false},
-		{http.StatusRequestEntityTooLarge, true, false},
-		{http.StatusGone, false, true},
-		{http.StatusTooManyRequests, false, false},
-		{http.StatusServiceUnavailable, false, false},
-	} {
-		t.Run(http.StatusText(tc.code), func(t *testing.T) {
-			path := isolateTelemetry(t)
-			url, calls := testCollector(t, tc.code)
-			s := senderAt(url)
-			s.recorder.connect(testNow, chrome)
-			s.sendAtTestTime(testNow)
-			first := takePing(t, calls)
-			got := mustReadState(t, path)
-			if got.SentCount != 1 || (len(got.Acknowledged) == 1) != tc.ack || (len(got.SentClients) == 1) != (tc.code == http.StatusNoContent) || (got.RetiredVersion == first.Version) != tc.retired {
-				t.Fatalf("state after HTTP %d = %+v", tc.code, got)
-			}
-			s.sendAtTestTime(testNow.Add(2 * debounce))
-			requireNoPing(t, calls)
-			next := testNow.Add(4 * debounce)
-			s.recorder.connect(next, chrome)
-			s.sendAtTestTime(next)
-			if tc.ack || tc.retired {
-				requireNoPing(t, calls)
-			} else if retry := takePing(t, calls); !reflect.DeepEqual(retry, first) {
-				t.Fatalf("retry changed the unacknowledged payload: %+v", retry)
-			}
-			if tc.retired {
-				s.cfg.Version = "v2.14.1"
-				s.sendAtTestTime(next.Add(2 * debounce))
-				if upgraded := takePing(t, calls); upgraded.InstallID != first.InstallID || upgraded.Version != "2.14.1" {
-					t.Fatalf("upgraded ping = %+v", upgraded)
-				}
-			}
-		})
-	}
-}
-
-func TestTelemetryDailyCapsAndHourlyRetry(t *testing.T) {
-	t.Run("attempt cap includes failures and survives restart", func(t *testing.T) {
-		path := isolateTelemetry(t)
-		url, calls := testCollector(t, http.StatusTooManyRequests)
-		s := senderAt(url)
-		for i := 0; i < maxDailyPings; i++ {
-			now := testNow.Add(time.Duration(2*i) * debounce)
-			s.recorder.connect(now, chrome)
-			s.sendAtTestTime(now)
-			takePing(t, calls)
-		}
-		s = senderAt(url)
-		then := testNow.Add(time.Hour)
-		s.recorder.connect(then, safari)
-		s.sendAtTestTime(then)
-		requireNoPing(t, calls)
-		if got := mustReadState(t, path).SentCount; got != 12 {
-			t.Fatalf("attempt count = %d, want 12", got)
-		}
-	})
-
-	t.Run("same live kind retries hourly", func(t *testing.T) {
-		isolateTelemetry(t)
-		url, calls := testCollector(t, http.StatusTooManyRequests)
-		s := senderAt(url)
-		s.recorder.connect(testNow, chrome)
-		s.sendAtTestTime(testNow)
-		first := takePing(t, calls)
-		ctx := context.Background()
-		s.step(ctx, testNow.Add(retryPeriod))
-		s.step(ctx, testNow.Add(retryPeriod+debounce))
-		requireNoPing(t, calls)
-		s.sendAtTestTime(testNow.Add(retryPeriod + debounce))
-		if retry := takePing(t, calls); !reflect.DeepEqual(retry, first) {
-			t.Fatalf("hourly retry changed the payload: %+v", retry)
-		}
-		then := testNow.Add(retryPeriod + 3*debounce)
-		s.recorder.disconnect(then, chrome)
-		s.sendAtTestTime(then.Add(retryPeriod + debounce))
-		requireNoPing(t, calls)
-	})
-
-	t.Run("kind cap preserves the first twelve", func(t *testing.T) {
-		isolateTelemetry(t)
-		url, calls := testCollector(t, http.StatusNoContent)
-		s := senderAt(url)
-		for _, os := range []string{"Macintosh", "Linux", "Windows", "CrOS", "Android"} {
-			for _, browser := range []string{"Chrome/", "Firefox/", "Safari/"} {
-				s.recorder.connect(testNow, clientkind.Classify("Mozilla/5.0 ("+os+") "+browser))
-			}
-		}
-		s.sendAtTestTime(testNow)
-		got := takePing(t, calls)
-		if len(got.Clients) != 12 || got.Clients[11].OS != clientkind.OSChromeOS {
-			t.Fatalf("capped set = %+v", got.Clients)
-		}
-		s.recorder.connect(testNow.Add(2*debounce), shell)
-		s.sendAtTestTime(testNow.Add(2 * debounce))
-		requireNoPing(t, calls)
-	})
-}
-
-func TestTelemetryMidnightAndDisconnect(t *testing.T) {
-	path := isolateTelemetry(t)
-	url, calls := testCollector(t, http.StatusNoContent)
-	s := senderAt(url)
+func TestClientConnectedAcrossMidnightCountsOnTheNewDay(t *testing.T) {
+	r := newRig(t)
+	s := r.sender(releaseVersion, shownLongAgo)
 	before := time.Date(2026, 12, 6, 23, 55, 0, 0, time.UTC)
 	s.recorder.connect(before, chrome)
-	s.recorder.connect(before, chrome)
 	s.recorder.connect(before, shell)
-	s.recorder.disconnect(before.Add(time.Minute), chrome)
 	s.recorder.disconnect(before.Add(time.Minute), shell)
-	s.sendAtTestTime(before.Add(time.Minute))
-	first := takePing(t, calls)
-	if len(first.Clients) != 2 {
-		t.Fatalf("first day lost a disconnected kind: %+v", first)
+	r.deliver(s, before.Add(time.Minute))
+	if got := r.take().Clients; len(got) != 2 {
+		t.Fatalf("first day lost a disconnected kind: %+v", got)
 	}
+	// The first ping created the machine's shared file, so this one step sees
+	// both that change and the new day, and the next is due one debounce on.
 	after := before.Add(6 * time.Minute).In(time.FixedZone("UTC-8", -8*60*60))
-	s.sendAtTestTime(after)
-	second := takePing(t, calls)
-	if second.InstallID != first.InstallID || !reflect.DeepEqual(second.Clients, []clientkind.Kind{chrome}) {
-		t.Fatalf("rollover payload = %+v", second)
+	r.step(s, after)
+	r.step(s, after.Add(debounce))
+	if got := r.take().Clients; !reflect.DeepEqual(got, []shared.Client{chromeClient}) {
+		t.Fatalf("new day's ping = %+v, want only the client still connected", got)
 	}
-	if got := mustReadState(t, path); got.SentDay != "2026-12-07" || got.SentCount != 1 {
-		t.Fatalf("state after UTC rollover = %+v", got)
+	if day := shared.Inspect(tool, releaseVersion, "", nil).LastDay; day != "2026-12-07" {
+		t.Fatalf("last day sent = %q", day)
 	}
 }
 
-func TestTelemetryCorruptStateAndOptOut(t *testing.T) {
-	path := isolateTelemetry(t)
-	if err := os.WriteFile(path, []byte(`{"schema":1, "install_id": "bad-id"}`), 0600); err != nil {
-		t.Fatal(err)
-	}
-	url, calls := testCollector(t, http.StatusNoContent)
-	s := senderAt(url)
+func TestCollectorAnswers(t *testing.T) {
+	t.Run("a rejected payload is not retried that day", func(t *testing.T) {
+		r := newRig(t)
+		r.status.Store(http.StatusBadRequest)
+		s := r.sender(releaseVersion, shownLongAgo)
+		s.recorder.connect(testNow, chrome)
+		r.deliver(s, testNow)
+		r.take()
+		r.deliver(s, testNow.Add(recheckPeriod+tickPeriod))
+		r.quiet()
+	})
+	t.Run("410 stops this version and an upgrade sends again", func(t *testing.T) {
+		r := newRig(t)
+		r.status.Store(http.StatusGone)
+		s := r.sender(releaseVersion, shownLongAgo)
+		s.recorder.connect(testNow, chrome)
+		r.deliver(s, testNow)
+		r.take()
+		if !s.stopped {
+			t.Fatal("a retired sender keeps running")
+		}
+		r.status.Store(http.StatusNoContent)
+		later := testNow.Add(time.Hour)
+		for _, version := range []string{releaseVersion, "v2.13.9"} {
+			retired := r.sender(version, shownLongAgo)
+			retired.recorder.connect(later, chrome)
+			r.deliver(retired, later)
+			r.quiet()
+			if !retired.stopped {
+				t.Fatalf("version %s keeps running after the collector retired %s", version, releaseVersion)
+			}
+		}
+		upgraded := r.sender("v2.14.1", shownLongAgo)
+		upgraded.recorder.connect(later, chrome)
+		r.deliver(upgraded, later)
+		if got := r.take().Version; got != "2.14.1" {
+			t.Fatalf("upgraded ping version = %q", got)
+		}
+	})
+	t.Run("an unanswered day is retried while a client stays connected", func(t *testing.T) {
+		r := newRig(t)
+		r.prime()
+		r.status.Store(http.StatusServiceUnavailable)
+		s := r.sender(releaseVersion, shownLongAgo)
+		s.recorder.connect(testNow, chrome)
+		r.deliver(s, testNow)
+		failed := r.take()
+		attempted := testNow.Add(debounce)
+		if !s.retry.at.Equal(attempted.Add(recheckPeriod)) {
+			t.Fatalf("recheck at %v, want %v", s.retry.at, attempted.Add(recheckPeriod))
+		}
+
+		// The shared sender holds an unanswered request off by itself, so a
+		// quiet collector proves nothing here: no send may even be armed.
+		s.recorder.connect(attempted.Add(time.Minute), safari)
+		r.step(s, attempted.Add(time.Minute))
+		if !s.sendAt.IsZero() || !s.retry.waiting(observation{active: true}, r.now) {
+			t.Fatalf("a send is armed for %v inside the recheck wait", s.sendAt)
+		}
+		r.step(s, attempted.Add(time.Minute+debounce))
+		r.quiet()
+
+		r.status.Store(http.StatusNoContent)
+		r.deliver(s, attempted.Add(recheckPeriod))
+		retried := r.take()
+		if retried.InstallID != failed.InstallID || !reflect.DeepEqual(retried.Clients, []shared.Client{safariClient, chromeClient}) {
+			t.Fatalf("retry = %+v", retried)
+		}
+	})
+	t.Run("an unanswered day waits for a client once none is connected", func(t *testing.T) {
+		r := newRig(t)
+		r.prime()
+		r.status.Store(http.StatusServiceUnavailable)
+		s := r.sender(releaseVersion, shownLongAgo)
+		s.recorder.connect(testNow, chrome)
+		r.deliver(s, testNow)
+		r.take()
+		s.recorder.disconnect(testNow.Add(2*debounce), chrome)
+		r.status.Store(http.StatusNoContent)
+		later := testNow.Add(2 * recheckPeriod)
+		r.deliver(s, later)
+		r.quiet()
+		if today, err := s.recorder.snapshot(r.now); err != nil || len(today.clients) != 1 || !s.retry.waiting(today, r.now) {
+			t.Fatalf("the unanswered kind is not waiting for a client: %+v, %v", today, err)
+		}
+		s.recorder.connect(later.Add(time.Hour), chrome)
+		r.deliver(s, later.Add(time.Hour))
+		r.take()
+	})
+}
+
+func TestSharedOptOutIsHonouredAndLifted(t *testing.T) {
+	r := newRig(t)
+	s := r.sender(releaseVersion, shownLongAgo)
 	s.recorder.connect(testNow, chrome)
-	s.sendAtTestTime(testNow)
-	first := takePing(t, calls)
-	if !installIDPattern.MatchString(first.InstallID) {
-		t.Fatalf("corrupt file yielded invalid identity: %q", first.InstallID)
-	}
-	setEnabled(t, false)
-	s.step(context.Background(), testNow.Add(2*debounce))
-	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("opt-out left state: %v", err)
-	}
-	requireNoPing(t, calls)
+	r.deliver(s, testNow)
+	first := r.take()
 
-	setEnabled(t, true)
-	s.sendAtTestTime(testNow.Add(3 * debounce))
-	if newPing := takePing(t, calls); newPing.InstallID == first.InstallID {
-		t.Fatalf("re-enabled sender reused %q", first.InstallID)
-	}
-}
-
-func TestTelemetryInFlightOptOut(t *testing.T) {
-	path := isolateTelemetry(t)
-	_, resume := pauseDelivery(t, http.StatusNoContent, testNow)
-	setEnabled(t, false)
-	if err := Forget(); err != nil {
+	if err := shared.Disable(); err != nil {
 		t.Fatal(err)
 	}
-	setEnabled(t, true)
-	resume()
-	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("stale response restored forgotten state: %v", err)
-	}
-}
+	off := testNow.Add(time.Hour)
+	s.recorder.connect(off, shell)
+	s.recorder.connect(off, safari)
+	s.recorder.disconnect(off.Add(time.Second), safari)
+	r.deliver(s, off)
+	r.quiet()
+	r.deliver(s, off.Add(recheckPeriod))
+	r.quiet()
 
-func TestTelemetryTimeoutNetworkErrorAndRedirect(t *testing.T) {
-	for _, mode := range []string{"timeout", "network error", "redirect"} {
-		t.Run(mode, func(t *testing.T) {
-			path := isolateTelemetry(t)
-			redirectURL, redirected := testCollector(t, http.StatusNoContent)
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				switch mode {
-				case "timeout":
-					_, _ = io.Copy(io.Discard, r.Body)
-					<-r.Context().Done()
-				case "network error":
-					panic(http.ErrAbortHandler) // Close the connection without an HTTP response.
-				case "redirect":
-					http.Redirect(w, r, redirectURL, http.StatusTemporaryRedirect)
-				}
-			}))
-			t.Cleanup(server.Close)
-			s := senderAt(server.URL)
-			s.recorder.connect(testNow, chrome)
-			s.step(context.Background(), testNow)
-			ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
-			defer cancel()
-			s.step(ctx, testNow.Add(debounce))
-			requireNoPing(t, redirected)
-			known := mustReadState(t, path)
-			if known.SentCount != 1 || len(known.SentClients) != 0 || s.retry.at.IsZero() {
-				t.Fatalf("%s acknowledged the payload or failed to schedule a retry: %+v", mode, known)
-			}
-			url, calls := testCollector(t, http.StatusNoContent)
-			s.cfg.URL = url
-			next := testNow.Add(2 * debounce)
-			s.recorder.connect(next, chrome)
-			s.sendAtTestTime(next)
-			if retried := takePing(t, calls); retried.InstallID != known.InstallID {
-				t.Fatalf("%s retry used a different ID: %+v", mode, retried)
-			}
-		})
-	}
-}
-
-func TestTelemetryUnreadableSettingsBlocksSending(t *testing.T) {
-	path := isolateTelemetry(t)
-	if err := os.Mkdir(filepath.Join(os.Getenv(settings.ConfigDirEnv), "config.yaml"), 0700); err != nil {
+	// Safari came and went while telemetry was off for the machine, so it is
+	// never reported. Chrome and the shell are still connected.
+	if err := shared.Enable(); err != nil {
 		t.Fatal(err)
 	}
-	url, calls := testCollector(t, http.StatusNoContent)
-	s := senderAt(url)
+	r.deliver(s, off.Add(2*recheckPeriod))
+	second := r.take()
+	if second.InstallID == first.InstallID || !reflect.DeepEqual(second.Clients, []shared.Client{chromeClient, shellClient}) {
+		t.Fatalf("ping after the shared opt-out was lifted = %+v, want a new ID and the two connected kinds", second)
+	}
+}
+
+func TestKindSeenWhileTheMachineSwitchMayHaveBeenOffIsDropped(t *testing.T) {
+	r := newRig(t)
+	s := r.sender(releaseVersion, shownLongAgo)
 	s.recorder.connect(testNow, chrome)
-	s.sendAtTestTime(testNow)
-	requireNoPing(t, calls)
-	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("unreadable config left telemetry state: %v", err)
+	r.deliver(s, testNow)
+	first := r.take()
+
+	// The sender takes no step between these: it never sees the switch off.
+	if err := shared.Disable(); err != nil {
+		t.Fatal(err)
+	}
+	later := testNow.Add(time.Hour)
+	s.recorder.connect(later, safari)
+	s.recorder.disconnect(later.Add(time.Second), safari)
+	if err := shared.Enable(); err != nil {
+		t.Fatal(err)
+	}
+	r.deliver(s, later.Add(time.Minute))
+	second := r.take()
+	if second.InstallID == first.InstallID || !reflect.DeepEqual(second.Clients, []shared.Client{chromeClient}) {
+		t.Fatalf("ping after the switch went off and on = %+v, want only the client still connected, under the new ID", second)
 	}
 }
 
-func TestTelemetryDiscardsClientKindsSeenWhileDisabled(t *testing.T) {
-	for _, mode := range []string{"registry", "manual"} {
-		t.Run(mode, func(t *testing.T) {
-			path := isolateTelemetry(t)
-			url, calls := testCollector(t, http.StatusNoContent)
-			s := senderAt(url)
-			set := func(enabled bool) {
-				if mode == "registry" {
-					setEnabled(t, enabled)
-					return
-				}
-				text := "telemetry.enabled: false\n"
-				if enabled {
-					text = "telemetry.enabled: true\n"
-				}
-				if err := os.WriteFile(filepath.Join(os.Getenv(settings.ConfigDirEnv), "config.yaml"), []byte(text), 0600); err != nil {
-					t.Fatal(err)
-				}
-			}
-			set(false)
-			s.recorder.connect(testNow, safari)
-			s.recorder.disconnect(testNow.Add(time.Second), safari)
-			set(true)
-			s.sendAtTestTime(testNow.Add(2 * debounce))
-			requireNoPing(t, calls)
-			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-				t.Fatalf("disconnected opt-out client caused an ID to be minted: %v", err)
-			}
-
-			set(false)
-			then := testNow.Add(4 * debounce)
-			s.recorder.connect(then, safari)
-			s.recorder.connect(then, chrome)
-			s.recorder.disconnect(then.Add(time.Second), safari)
-			set(true)
-			s.sendAtTestTime(then.Add(2 * debounce))
-			if got := takePing(t, calls).Clients; !reflect.DeepEqual(got, []clientkind.Kind{chrome}) {
-				t.Fatalf("opt-in sent %v, want just the still-connected kind", got)
-			}
-		})
-	}
-}
-
-func makeStateDirReadOnly(t *testing.T, path string) func() {
+// rewriteSharedFile replaces the machine's shared telemetry file the way the
+// shared sender does, through a rename.
+func rewriteSharedFile(t *testing.T, content string) {
 	t.Helper()
-	if os.Geteuid() == 0 {
-		t.Skip("root can write to a read-only directory")
-	}
-	dir := filepath.Dir(path)
-	if err := os.Chmod(dir, 0500); err != nil {
+	path := shared.ReadMachine().ConfigPath
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		t.Fatal(err)
 	}
-	restore := func() {
-		t.Helper()
-		if err := os.Chmod(dir, 0700); err != nil {
-			t.Error(err)
-		}
+	if err := os.WriteFile(path+".next", []byte(content), 0600); err != nil {
+		t.Fatal(err)
 	}
-	t.Cleanup(restore)
-	return restore
+	if err := os.Rename(path+".next", path); err != nil {
+		t.Fatal(err)
+	}
 }
 
-func TestTelemetryObservedOptOutRetriesFailedDelete(t *testing.T) {
-	path := isolateTelemetry(t)
-	url, calls := testCollector(t, http.StatusNoContent)
-	s := senderAt(url)
+func TestKindSeenWhileOnlyTheOptOutMarkerRemainsIsDropped(t *testing.T) {
+	r := newRig(t)
+	s := r.sender(releaseVersion, shownLongAgo)
 	s.recorder.connect(testNow, chrome)
-	s.sendAtTestTime(testNow)
-	old := takePing(t, calls)
-	restore := makeStateDirReadOnly(t, path)
+	r.deliver(s, testNow)
+	r.take()
 
-	setEnabled(t, false)
-	next := testNow.Add(2 * debounce)
-	s.step(context.Background(), next)
-	status, err := ReadStatus(s.cfg, next)
-	if err != nil || status.Enabled || !strings.HasPrefix(status.Reason, "telemetry state cannot be updated (access ") {
-		t.Fatalf("status after failed cleanup = %+v, %v", status, err)
+	// An opt-out that could not take the file's lock leaves a marker beside
+	// it. Turning telemetry back on rewrites the file first and removes the
+	// marker second; the sender steps between the two.
+	if err := shared.Disable(); err != nil {
+		t.Fatal(err)
 	}
-
-	setEnabled(t, true)
-	s.sendAtTestTime(next.Add(debounce))
-	requireNoPing(t, calls)
-	if current := mustReadState(t, path); current.InstallID != old.InstallID {
-		t.Fatalf("failed cleanup left %+v, want original identity %q", current, old.InstallID)
+	path := shared.ReadMachine().ConfigPath
+	if err := os.WriteFile(path+".disabled", []byte(`{"disabled": true}`), 0600); err != nil {
+		t.Fatal(err)
 	}
-
-	restore()
-	s.sendAtTestTime(next.Add(3 * debounce))
-	if renewed := takePing(t, calls); renewed.InstallID == old.InstallID {
-		t.Fatalf("re-enabled sender reused %q", old.InstallID)
+	later := testNow.Add(time.Hour)
+	r.step(s, later)
+	rewriteSharedFile(t, `{"disabled": false}`)
+	r.step(s, later.Add(time.Second))
+	s.recorder.connect(later.Add(2*time.Second), safari)
+	s.recorder.disconnect(later.Add(3*time.Second), safari)
+	if err := os.Remove(path + ".disabled"); err != nil {
+		t.Fatal(err)
+	}
+	r.deliver(s, later.Add(time.Minute))
+	if got := r.take().Clients; !reflect.DeepEqual(got, []shared.Client{chromeClient}) {
+		t.Fatalf("ping = %+v, want only the client still connected once the marker was gone", got)
 	}
 }
 
-func TestTelemetryObservedOptOutRetriesFailedTempCleanup(t *testing.T) {
-	path := isolateTelemetry(t)
-	temp := path + ".tmp-123-0"
-	if err := os.WriteFile(temp, []byte(newInstallID()), 0600); err != nil {
+func TestKindSeenUnderTheMarkerWithNothingConnectedIsDropped(t *testing.T) {
+	r := newRig(t)
+	if err := shared.Disable(); err != nil {
 		t.Fatal(err)
 	}
-	release := holdStateLock(t, path)
-	release()
-	restore := makeStateDirReadOnly(t, path)
-	setEnabled(t, false)
-	s := senderAt("")
-	s.step(context.Background(), testNow)
-	status, err := ReadStatus(s.cfg, testNow)
-	if err != nil || status.Enabled || !strings.HasPrefix(status.Reason, "telemetry state cannot be updated (access ") {
-		t.Fatalf("status after failed temp cleanup = %+v, %v", status, err)
+	path := shared.ReadMachine().ConfigPath
+	if err := os.WriteFile(path+".disabled", []byte(`{"disabled": true}`), 0600); err != nil {
+		t.Fatal(err)
 	}
-
-	setEnabled(t, true)
-	restore()
-	status, err = ReadStatus(s.cfg, testNow)
-	if err != nil || status.Enabled || status.Reason != "local telemetry temporary files are still on disk" {
-		t.Fatalf("status after re-enabling with a leftover temp file = %+v, %v", status, err)
+	s := r.sender(releaseVersion, shownLongAgo)
+	// Nothing is connected, so no step reads the switch as off: only the
+	// marker's removal can tell the sender that telemetry was off.
+	rewriteSharedFile(t, `{"disabled": false}`)
+	r.step(s, testNow.Add(time.Second))
+	if !s.sendAt.IsZero() {
+		t.Fatalf("a change with no client connected armed a send for %v", s.sendAt)
 	}
+	s.recorder.connect(testNow.Add(2*time.Second), safari)
+	s.recorder.disconnect(testNow.Add(3*time.Second), safari)
+	if err := os.Remove(path + ".disabled"); err != nil {
+		t.Fatal(err)
+	}
+	r.deliver(s, testNow.Add(time.Minute))
+	r.quiet()
 
-	s.step(context.Background(), testNow.Add(tickPeriod))
-	if _, err := os.Stat(temp); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("next trigger left a telemetry temp file: %v", err)
+	// A connection just before an idle step's change would have been due
+	// starts its own full debounce.
+	connected := testNow.Add(time.Hour)
+	s.recorder.connect(connected, chrome)
+	r.step(s, connected)
+	r.step(s, connected.Add(debounce-time.Second))
+	r.quiet()
+	r.step(s, connected.Add(debounce))
+	if got := r.take().Clients; !reflect.DeepEqual(got, []shared.Client{chromeClient}) {
+		t.Fatalf("ping = %+v, want only the client that connected after the marker was gone", got)
 	}
 }
 
-func TestTelemetrySendsAndOptsOutWithoutListingStateDir(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root can list a directory without read permission")
-	}
-	path := isolateTelemetry(t)
-	dir := filepath.Dir(path)
-	if err := os.Chmod(dir, 0300); err != nil {
+func TestClientConnectedThroughAMachineOptOutCountsAgain(t *testing.T) {
+	r := newRig(t)
+	if err := shared.Disable(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(dir, 0700) })
-	url, calls := testCollector(t, http.StatusNoContent)
-	s := senderAt(url)
-	before, err := ReadStatus(s.cfg, testNow)
-	if err != nil || !before.Enabled || before.Reason != "" || before.InstallID != "" {
-		t.Errorf("status before sending = %+v, %v", before, err)
+	s := r.sender(releaseVersion, shownLongAgo)
+	s.recorder.connect(testNow, chrome)
+	r.deliver(s, testNow)
+	r.quiet()
+	// The switch came back on between a step's reading of it and its look at
+	// the file: the step holds "off" beside the stamp of the enabled file.
+	if err := shared.Enable(); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := os.Stat(stateLockPath(path)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("status created a sidecar before sending: %v", err)
+	s.stamp = readSharedStamp()
+	r.deliver(s, testNow.Add(time.Hour))
+	if got := r.take().Clients; !reflect.DeepEqual(got, []shared.Client{chromeClient}) {
+		t.Fatalf("ping = %+v, want the client that stayed connected", got)
+	}
+}
+
+func TestShortConnectionAfterTheMachineSwitchComesBackIsReported(t *testing.T) {
+	r := newRig(t)
+	s := r.sender(releaseVersion, shownLongAgo)
+	if err := shared.Disable(); err != nil {
+		t.Fatal(err)
 	}
 	s.recorder.connect(testNow, chrome)
-	s.sendAtTestTime(testNow)
-	ping := takePing(t, calls)
-	after, err := ReadStatus(s.cfg, testNow.Add(debounce))
-	if err != nil || !after.Enabled || after.Reason != "" || after.InstallID != ping.InstallID ||
-		after.SentDay != testNow.Format(time.DateOnly) || !reflect.DeepEqual(after.SentClients, ping.Clients) {
-		t.Fatalf("status after 204 = %+v, %v", after, err)
-	}
+	r.deliver(s, testNow)
+	s.recorder.disconnect(testNow.Add(2*debounce), chrome)
+	r.quiet()
 
-	setEnabled(t, false)
-	if err := s.OptOut(); err != nil {
-		t.Fatalf("opt-out with an unlistable state directory: %v", err)
+	if err := shared.Enable(); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("opt-out left canonical state on disk: %v", err)
-	}
-	next := testNow.Add(2 * debounce)
-	status, err := ReadStatus(s.cfg, next)
-	if err != nil || status.Enabled || status.Reason != "disabled in settings" ||
-		status.InstallID != "" || status.SentDay != "" || len(status.SentClients) != 0 {
-		t.Fatalf("status after opt-out = %+v, %v", status, err)
-	}
-
-	setEnabled(t, true)
-	status, err = ReadStatus(s.cfg, next)
-	if err != nil || !status.Enabled || status.Reason != "" || status.InstallID != "" {
-		t.Fatalf("status after re-enable = %+v, %v", status, err)
-	}
-	s.sendAtTestTime(next)
-	if renewed := takePing(t, calls); renewed.InstallID == ping.InstallID {
-		t.Fatal("re-enabled sender reused the old install ID")
+	idle := testNow.Add(time.Hour)
+	r.step(s, idle)
+	s.recorder.connect(idle.Add(time.Minute), safari)
+	s.recorder.disconnect(idle.Add(time.Minute+time.Second), safari)
+	r.deliver(s, idle.Add(2*time.Minute))
+	if got := r.take().Clients; !reflect.DeepEqual(got, []shared.Client{safariClient}) {
+		t.Fatalf("ping = %+v, want the client that connected after telemetry came back on", got)
 	}
 }
 
-func TestTelemetryStatusReportsReadOnlyLockAfterOptOut(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root can open a read-only lock file for writing")
-	}
-	path := isolateTelemetry(t)
-	url, calls := testCollector(t, http.StatusNoContent)
-	s := senderAt(url)
+func TestSwitchOffWaitsForTheRequestInFlight(t *testing.T) {
+	r := newRig(t)
+	r.hold = make(chan struct{})
+	answer := sync.OnceFunc(func() { close(r.hold) })
+	t.Cleanup(answer)
+	s := r.sender(releaseVersion, shownLongAgo)
 	s.recorder.connect(testNow, chrome)
-	s.sendAtTestTime(testNow)
-	old := takePing(t, calls)
+	r.step(s, testNow)
+	sent := make(chan struct{})
+	go func() {
+		defer close(sent)
+		s.step(context.Background(), testNow.Add(debounce))
+	}()
+	select {
+	case <-r.calls:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the request never reached the collector")
+	}
 
-	lock := stateLockPath(path)
-	if err := os.Chmod(lock, 0400); err != nil {
-		t.Fatal(err)
-	}
-	setEnabled(t, false)
-	if err := s.OptOut(); !errors.Is(err, os.ErrPermission) {
-		t.Fatalf("opt-out with a read-only lock returned %v", err)
-	}
-	for _, enabled := range []bool{false, true} {
-		setEnabled(t, enabled)
-		next := testNow.Add(2 * debounce)
-		s.step(context.Background(), next)
-		status, err := ReadStatus(s.cfg, next)
-		if err != nil || status.Enabled || !strings.HasPrefix(status.Reason, "telemetry state cannot be updated (open telemetry.json.lock:") || status.InstallID != old.InstallID {
-			t.Errorf("status with preference %t and cleanup pending = %+v, %v", enabled, status, err)
-		}
-	}
-	requireNoPing(t, calls)
-	if err := os.Chmod(lock, 0600); err != nil {
-		t.Fatal(err)
-	}
-	s.sendAtTestTime(testNow.Add(3 * debounce))
-	if ping := takePing(t, calls); ping.InstallID == old.InstallID {
-		t.Fatal("sender reused the old install ID after cleanup")
-	}
-}
-
-func TestTelemetryStatusReportsUnreadableStateFile(t *testing.T) {
-	path := isolateTelemetry(t)
-	if err := os.Mkdir(path, 0700); err != nil {
-		t.Fatal(err)
-	}
-	status, err := ReadStatus(senderAt("").cfg, testNow)
-	if err != nil || status.Enabled || !strings.HasPrefix(status.Reason, "telemetry state cannot be updated (read telemetry.json:") {
-		t.Fatalf("status with an unreadable state file = %+v, %v", status, err)
-	}
-}
-
-func TestTelemetryDoesNotSendWhenReservationCannotBeWritten(t *testing.T) {
-	path := isolateTelemetry(t)
-	url, calls := testCollector(t, http.StatusNoContent)
-	s := senderAt(url)
-	s.recorder.connect(testNow, chrome)
-	s.sendAtTestTime(testNow)
-	takePing(t, calls)
-	before := mustReadState(t, path)
-	makeStateDirReadOnly(t, path)
-
-	next := testNow.Add(2 * debounce)
-	s.recorder.connect(next, safari)
-	s.sendAtTestTime(next)
-	requireNoPing(t, calls)
-	if got := mustReadState(t, path); !reflect.DeepEqual(got, before) {
-		t.Fatalf("failed reservation changed state: %+v", got)
-	}
-}
-
-func TestTelemetryStatusPreservesLastConfirmedDay(t *testing.T) {
-	for _, code := range []int{http.StatusServiceUnavailable, http.StatusBadRequest, http.StatusGone} {
-		t.Run(http.StatusText(code), func(t *testing.T) {
-			path := isolateTelemetry(t)
-			url, calls := testCollector(t, http.StatusNoContent)
-			s := senderAt(url)
-			s.recorder.connect(testNow, chrome)
-			s.sendAtTestTime(testNow)
-			takePing(t, calls)
-			s.recorder.disconnect(testNow.Add(2*debounce), chrome)
-
-			url, calls = testCollector(t, code)
-			s.cfg.URL = url
-			tomorrow := testNow.Add(24 * time.Hour)
-			s.recorder.connect(tomorrow, safari)
-			s.sendAtTestTime(tomorrow)
-			takePing(t, calls)
-			status, err := ReadStatus(s.cfg, tomorrow)
-			if err != nil {
-				t.Fatal(err)
+	var answered atomic.Bool
+	saved := make(chan error, 1)
+	go func() {
+		saved <- WhileNotSending(func() error {
+			if !answered.Load() {
+				t.Error("the switch was written while a request was in flight")
 			}
-			if status.SentDay != "2026-12-06" || !reflect.DeepEqual(status.SentClients, []clientkind.Kind{chrome}) {
-				t.Fatalf("status replaced the last confirmed ping with a failed attempt: %+v", status)
-			}
-			if disk := mustReadState(t, path); disk.AttemptDay != "2026-12-07" || disk.SentCount != 1 {
-				t.Fatalf("failed attempt did not consume a slot for the new day: %+v", disk)
-			}
+			return settings.Update(func(next *settings.Settings) (bool, error) {
+				next.TelemetryEnabled = false
+				return true, nil
+			})
 		})
+	}()
+	select {
+	case err := <-saved:
+		t.Fatalf("the switch-off returned (%v) before the request ended", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	answered.Store(true)
+	answer()
+	if err := <-saved; err != nil {
+		t.Fatal(err)
+	}
+	<-sent
+}
+
+func TestNoRequestStartsWhileTheSwitchIsBeingWritten(t *testing.T) {
+	r := newRig(t)
+	s := r.sender(releaseVersion, shownLongAgo)
+	s.recorder.connect(testNow, chrome)
+	r.step(s, testNow)
+
+	writing, written := make(chan struct{}), make(chan struct{})
+	saved := make(chan error, 1)
+	go func() {
+		saved <- WhileNotSending(func() error {
+			close(writing)
+			<-written
+			return settings.Update(func(next *settings.Settings) (bool, error) {
+				next.TelemetryEnabled = false
+				return true, nil
+			})
+		})
+	}()
+	<-writing
+	r.step(s, testNow.Add(debounce))
+	r.quiet()
+	close(written)
+	if err := <-saved; err != nil {
+		t.Fatal(err)
+	}
+	r.deliver(s, testNow.Add(2*debounce))
+	r.quiet()
+	if id := shared.ReadMachine().InstallID; id != "" {
+		t.Fatalf("a request was reserved around a switch-off: install ID %q", id)
 	}
 }
 
-// pauseDelivery holds the collector response until the test resumes it.
-func pauseDelivery(t *testing.T, code int, start time.Time) (*Sender, func() payload) {
-	t.Helper()
-	entered := make(chan payload, 1)
-	resume := make(chan struct{})
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body payload
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Error(err)
+func TestMachineSwitchCycleWithinADueStepSendsNothingSeenDuringIt(t *testing.T) {
+	r := newRig(t)
+	var s *Sender
+	due := false
+	s = r.sender(releaseVersion, noticeFunc(func() (time.Time, bool) {
+		if due {
+			// Between this step vouching for its kinds and the request.
+			if err := shared.Disable(); err != nil {
+				t.Error(err)
+			}
+			s.recorder.connect(r.now, safari)
+			s.recorder.disconnect(r.now, safari)
+			if err := shared.Enable(); err != nil {
+				t.Error(err)
+			}
 		}
-		entered <- body
-		select {
-		case <-resume:
-			w.WriteHeader(code)
-		case <-r.Context().Done():
-		}
+		return shownLongAgo.ShownAt()
 	}))
-	t.Cleanup(server.Close)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	t.Cleanup(cancel)
-	s := senderAt(server.URL)
-	s.recorder.connect(start, chrome)
-	s.step(ctx, start)
+	s.recorder.connect(testNow, chrome)
+	r.step(s, testNow)
+	due = true
+	r.step(s, testNow.Add(debounce))
+	r.quiet()
+	due = false
+	r.deliver(s, testNow.Add(2*debounce))
+	if got := r.take().Clients; !reflect.DeepEqual(got, []shared.Client{chromeClient}) {
+		t.Fatalf("ping after the switch went off and on mid-step = %+v, want only the client still connected", got)
+	}
+}
+
+func TestSwitchWriteFailsWithoutSavingWhenTheLockCannotBeHad(t *testing.T) {
+	newRig(t)
+	previous := switchLockWait
+	switchLockWait = 50 * time.Millisecond
+	t.Cleanup(func() { switchLockWait = previous })
+	release, err := settings.LockTelemetrySwitch(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := false
+	save := func() error {
+		saved = true
+		return nil
+	}
+	// The lock sits beside the settings file: a writer with another state
+	// home still meets the daemon's lock.
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	if err := WhileNotSending(save); err == nil || saved {
+		t.Fatalf("a writer that could not take the lock saved the switch (saved %t, error %v)", saved, err)
+	}
+	release()
+	if err := WhileNotSending(save); err != nil || !saved {
+		t.Fatalf("a writer with the lock free: saved %t, error %v", saved, err)
+	}
+}
+
+func TestSwitchTurnedOffDuringTheNoticeReadIsHonoured(t *testing.T) {
+	r := newRigAt(t, testNow)
+	due := false
+	s := r.sender(releaseVersion, noticeFunc(func() (time.Time, bool) {
+		if due {
+			setSwitch(t, false)
+		}
+		return shownLongAgo.ShownAt()
+	}))
+	s.recorder.connect(testNow, chrome)
+	r.step(s, testNow)
+	due = true
+	r.step(s, testNow.Add(debounce))
+	r.quiet()
+	if id := shared.ReadMachine().InstallID; id != "" {
+		t.Fatalf("an opt-out that landed before the request still created install ID %q", id)
+	}
+}
+
+func TestMidnightStartsANewDebounce(t *testing.T) {
+	armed := time.Date(2026, 12, 6, 23, 59, 20, 0, time.UTC)
+	r := newRigAt(t, armed)
+	s := r.sender(releaseVersion, gate{armed.Add(-2 * GracePeriod), true})
+	s.recorder.connect(armed, chrome)
+	r.step(s, armed)
+	midnight := time.Date(2026, 12, 7, 0, 0, 5, 0, time.UTC)
+	r.step(s, midnight)
+	s.recorder.connect(midnight.Add(5*time.Second), safari)
+	r.step(s, armed.Add(debounce))
+	r.quiet()
+	r.step(s, midnight.Add(debounce))
+	if got := r.take().Clients; !reflect.DeepEqual(got, []shared.Client{safariClient, chromeClient}) {
+		t.Fatalf("first ping of the new day = %+v, want both clients in one ping", got)
+	}
+}
+
+func TestUnreadableSharedFileCannotStallStartOrAConnection(t *testing.T) {
+	newRig(t)
+	path := shared.ReadMachine().ConfigPath
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		t.Fatal(err)
+	}
+	// Reading a named pipe with no writer never returns.
+	if err := syscall.Mkfifo(path, 0600); err != nil {
+		t.Skipf("no named pipes here: %v", err)
+	}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		s.step(ctx, start.Add(debounce))
+		s := New(Config{Version: releaseVersion, Release: true, Gate: shownLongAgo})
+		s.recorder.connect(testNow, chrome)
+		s.recorder.disconnect(testNow, chrome)
 	}()
-	var first payload
 	select {
-	case first = <-entered:
-	case <-ctx.Done():
-		t.Fatal("request never went in flight")
-	}
-	return s, func() payload {
-		t.Helper()
-		close(resume)
-		select {
-		case <-done:
-		case <-ctx.Done():
-			t.Fatal("sender did not finish processing the response")
-		}
-		return first
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("building the sender or recording a connection read the machine's shared file")
 	}
 }
 
-func TestTelemetryObservesHandEditedOptOutDuringAcknowledgement(t *testing.T) {
-	path := isolateTelemetry(t)
-	cfg := filepath.Join(os.Getenv(settings.ConfigDirEnv), "config.yaml")
-	s, resume := pauseDelivery(t, http.StatusNoContent, testNow)
-	if err := os.WriteFile(cfg, []byte("telemetry.enabled: false\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	first := resume()
-	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("observed opt-out during acknowledgement left an identity: %v", err)
-	}
-
-	// Re-enable before the next sender tick could observe the off setting.
-	if err := os.WriteFile(cfg, []byte("telemetry.enabled: true\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	url, calls := testCollector(t, http.StatusNoContent)
-	s.cfg.URL = url
-	s.sendAtTestTime(testNow.Add(2 * debounce))
-	if next := takePing(t, calls); next.InstallID == first.InstallID {
-		t.Fatalf("re-enabled sender reused %q", first.InstallID)
-	}
-}
-
-func TestTelemetryRecordsAcknowledgementDespiteSettingsReadError(t *testing.T) {
-	for _, code := range []int{http.StatusNoContent, http.StatusBadRequest} {
-		t.Run(http.StatusText(code), func(t *testing.T) {
-			path := isolateTelemetry(t)
-			s, resume := pauseDelivery(t, code, testNow)
-			cfg := filepath.Join(os.Getenv(settings.ConfigDirEnv), "config.yaml")
-			if err := os.Mkdir(cfg, 0700); err != nil {
-				t.Fatal(err)
-			}
-			first := resume()
-			stored := mustReadState(t, path)
-			if stored.InstallID != first.InstallID || stored.SentCount != 1 || !reflect.DeepEqual(stored.Acknowledged, first.Clients) {
-				t.Fatalf("state after HTTP %d = %+v", code, stored)
-			}
-			if code == http.StatusNoContent {
-				if stored.SentDay != testNow.Format(time.DateOnly) || !reflect.DeepEqual(stored.SentClients, first.Clients) {
-					t.Fatalf("confirmed history after 204 = %+v", stored)
-				}
-			} else if stored.SentDay != "" || len(stored.SentClients) != 0 {
-				t.Fatalf("rejected payload appeared in confirmed history: %+v", stored)
-			}
-			if err := os.Remove(cfg); err != nil {
-				t.Fatal(err)
-			}
-			url, calls := testCollector(t, http.StatusNoContent)
-			s.cfg.URL = url
-			next := testNow.Add(2 * debounce)
-			s.recorder.connect(next, chrome)
-			s.sendAtTestTime(next)
-			requireNoPing(t, calls)
-		})
-	}
-}
-
-func TestTelemetryRetirementSurvivesSettingsContentionAndReadFailure(t *testing.T) {
-	for _, scenario := range []string{"write lock held", "unreadable settings"} {
-		t.Run(scenario, func(t *testing.T) {
-			path := isolateTelemetry(t)
-			cfg := filepath.Join(os.Getenv(settings.ConfigDirEnv), "config.yaml")
-			_, resume := pauseDelivery(t, http.StatusGone, testNow)
-			var release func()
-			if scenario == "write lock held" {
-				lock, err := os.OpenFile(cfg+".lock", os.O_CREATE|os.O_RDWR, 0600)
-				if err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(func() { _ = lock.Close() })
-				if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-					t.Fatal(err)
-				}
-				release = func() { _ = lock.Close() }
-			} else {
-				if err := os.Mkdir(cfg, 0700); err != nil {
-					t.Fatal(err)
-				}
-				release = func() {
-					if err := os.Remove(cfg); err != nil {
-						t.Fatal(err)
-					}
-				}
-			}
-			first := resume()
-			if retired := mustReadState(t, path).RetiredVersion; retired != first.Version {
-				t.Fatalf("retirement after 410 = %q, want %q", retired, first.Version)
-			}
-			release()
-
-			url, calls := testCollector(t, http.StatusNoContent)
-			s := senderAt(url)
-			then := testNow.Add(2 * debounce)
-			s.recorder.connect(then, chrome)
-			s.sendAtTestTime(then)
-			requireNoPing(t, calls)
-			status, err := ReadStatus(s.cfg, then)
-			if err != nil || status.Enabled || status.Reason != "the collector asked this version to stop" {
-				t.Fatalf("retired status after restart = %+v, %v", status, err)
-			}
-			s.cfg.Version = "v2.14.1"
-			s.sendAtTestTime(then.Add(2 * debounce))
-			if next := takePing(t, calls); next.Version != "2.14.1" || next.InstallID != first.InstallID {
-				t.Fatalf("unexpected first ping on the new release: %+v", next)
-			}
-		})
-	}
-}
-
-func TestTelemetryRetirementSurvivesOptOut(t *testing.T) {
-	for _, mode := range []string{"observed", "immediate"} {
-		t.Run(mode, func(t *testing.T) {
-			path := isolateTelemetry(t)
-			url, calls := testCollector(t, http.StatusGone)
-			s := senderAt(url)
-			s.recorder.connect(testNow, chrome)
-			s.sendAtTestTime(testNow)
-			first := takePing(t, calls)
-			if retired := mustReadState(t, path).RetiredVersion; retired != first.Version {
-				t.Fatalf("retirement after 410 = %q, want %q", retired, first.Version)
-			}
-
-			setEnabled(t, false)
-			next := testNow.Add(2 * debounce)
-			if mode == "immediate" {
-				if err := s.OptOut(); err != nil {
-					t.Fatal(err)
-				}
-			} else {
-				s.step(context.Background(), next)
-			}
-			data, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			assertKeys(t, data, []string{"retired_version"})
-			checkStatus := func() {
-				t.Helper()
-				status, err := ReadStatus(s.cfg, next)
-				if err != nil || status.Enabled || status.Reason != "the collector asked this version to stop" ||
-					status.InstallID != "" || status.SentDay != "" || len(status.SentClients) != 0 {
-					t.Fatalf("status after opt-out = %+v, %v", status, err)
-				}
-			}
-			checkStatus()
-			setEnabled(t, true)
-			s.sendAtTestTime(next)
-			requireNoPing(t, calls)
-			checkStatus()
-
-			restarted := senderAt(url)
-			restarted.recorder.connect(next, safari)
-			restarted.sendAtTestTime(next)
-			requireNoPing(t, calls)
-			if got := mustReadState(t, path); got.RetiredVersion != first.Version || got.InstallID != "" {
-				t.Fatalf("state after restart = %+v", got)
-			}
-		})
-	}
-}
-
-func holdStateLock(t *testing.T, path string) func() {
-	t.Helper()
-	release, err := lockState(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(release)
-	return release
-}
-
-func TestTelemetryCLIDisableWaitsForRetirementWrite(t *testing.T) {
-	for _, previous := range []string{"", "2.13.0"} {
-		t.Run("previous retirement "+previous, func(t *testing.T) {
-			path := isolateTelemetry(t)
-			url, calls := testCollector(t, http.StatusGone)
-			s := senderAt(url)
-			release := holdStateLock(t, path)
-			stored := state{Schema: schemaVersion, InstallID: newInstallID(), SentDay: testNow.Format(time.DateOnly),
-				SentClients: []clientkind.Kind{chrome}, SentCount: 1, RetiredVersion: previous}
-			if err := writeState(path, stored); err != nil {
-				t.Fatal(err)
-			}
-			code, err := s.post(context.Background(), s.cfg.payload(stored.InstallID, stored.SentClients))
-			if err != nil || code != http.StatusGone {
-				t.Fatalf("collector response = %d, %v", code, err)
-			}
-			retired := takePing(t, calls).Version
-
-			setEnabled(t, false)
-			done := make(chan error, 1)
-			go func() { done <- Forget() }()
-			select {
-			case err := <-done:
-				t.Fatalf("CLI finished before the daemon released the lock: %v", err)
-			case <-time.After(5 * stateLockPoll):
-			}
-			stored.RetiredVersion = retired
-			if err := writeState(path, stored); err != nil {
-				t.Fatal(err)
-			}
-			release()
-			select {
-			case err := <-done:
-				if err != nil {
-					t.Fatal(err)
-				}
-			case <-time.After(stateLockWait):
-				t.Fatal("CLI did not finish after the daemon released the lock")
-			}
-			assertRetiredOnly(t, path, retired)
-
-			setEnabled(t, true)
-			restarted := senderAt(url)
-			restarted.recorder.connect(testNow, safari)
-			restarted.sendAtTestTime(testNow)
-			requireNoPing(t, calls)
-		})
-	}
-}
-
-func TestTelemetryOptOutKeepsHighestRetirement(t *testing.T) {
-	for _, tc := range []struct{ name, stored, observed, want string }{
-		{"higher major", "9.2.0", "10.1.0", "10.1.0"},
-		{"higher minor", "2.9.0", "2.10.0", "2.10.0"},
-		{"higher patch on disk", "2.14.12", "2.14.9", "2.14.12"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			path := isolateTelemetry(t)
-			if err := writeState(path, state{Schema: schemaVersion, InstallID: newInstallID(), RetiredVersion: tc.stored}); err != nil {
-				t.Fatal(err)
-			}
-			if err := forgetState(path, tc.observed); err != nil {
-				t.Fatal(err)
-			}
-			assertRetiredOnly(t, path, tc.want)
-		})
-	}
-}
-
-func TestTelemetryOptOutKeepsNewerSendersRetirement(t *testing.T) {
-	path := isolateTelemetry(t)
-	url, calls := testCollector(t, http.StatusGone)
-	older := senderAt(url)
-	newer := senderAt(url)
-	newer.cfg.Version = "v2.15.0"
-	older.recorder.connect(testNow, chrome)
-	older.sendAtTestTime(testNow)
-	if ping := takePing(t, calls); ping.Version != "2.14.0" {
-		t.Fatalf("first sender posted as %s", ping.Version)
-	}
-	newer.recorder.connect(testNow, safari)
-	newer.sendAtTestTime(testNow)
-	if ping := takePing(t, calls); ping.Version != "2.15.0" {
-		t.Fatalf("second sender posted as %s", ping.Version)
-	}
-
-	setEnabled(t, false)
-	if err := Forget(); err != nil {
-		t.Fatal(err)
-	}
-	assertRetiredOnly(t, path, "2.15.0")
-	next := testNow.Add(2 * debounce)
-	older.step(context.Background(), next)
-	assertRetiredOnly(t, path, "2.15.0")
-
-	setEnabled(t, true)
-	for _, cfg := range []Config{newer.cfg, older.cfg} {
-		status, err := ReadStatus(cfg, next)
-		if err != nil || status.Enabled || status.Reason != "the collector asked this version to stop" {
-			t.Errorf("status for version %s with a 2.15.0 retirement = %+v, %v", cfg.Version, status, err)
-		}
-		restarted := New(cfg)
-		restarted.recorder.connect(next, safari)
-		restarted.sendAtTestTime(next)
-		requireNoPing(t, calls)
-	}
-}
-
-func TestTelemetryReservationRetriesAfterLockTimeout(t *testing.T) {
-	for _, tc := range []struct {
-		name      string
-		releaseAt time.Time
-	}{
-		{"same day", testNow.Add(2 * debounce)},
-		{"before UTC rollover", time.Date(2026, 12, 6, 23, 59, 20, 0, time.UTC)},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			path := isolateTelemetry(t)
-			url, calls := testCollector(t, http.StatusNoContent)
-			s := senderAt(url)
-			start := tc.releaseAt.Add(-debounce - stateLockWait)
-			s.recorder.connect(start, chrome)
-			release := holdStateLock(t, path)
-			s.sendAtTestTime(start)
-			requireNoPing(t, calls)
-			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-				t.Fatalf("timed-out reservation changed state: %v", err)
-			}
-			release()
-			connectAt := tc.releaseAt.Add(time.Second)
-			s.recorder.connect(connectAt, safari)
-			s.step(context.Background(), connectAt)
-			if sent := takePing(t, calls); !reflect.DeepEqual(sent.Clients, []clientkind.Kind{chrome, safari}) {
-				t.Fatalf("first trigger after lock release sent %+v", sent)
-			}
-			if got := mustReadState(t, path); got.SentCount != 1 || got.SentDay != start.Format(time.DateOnly) {
-				t.Fatalf("first trigger after lock release recorded %+v", got)
-			}
-		})
-	}
-}
-
-func TestTelemetryRetainsCollectorResponseAfterLockTimeout(t *testing.T) {
-	for _, code := range []int{http.StatusNoContent, http.StatusGone} {
-		t.Run(http.StatusText(code), func(t *testing.T) {
-			path := isolateTelemetry(t)
-			s, resume := pauseDelivery(t, code, testNow)
-			release := holdStateLock(t, path)
-			first := resume()
-			if s.pendingResponse == nil || s.pendingResponse.code != code {
-				t.Fatalf("response after lock timeout = %+v", s.pendingResponse)
-			}
-			if stored := mustReadState(t, path); stored.InstallID != first.InstallID ||
-				stored.SentDay != "" || stored.RetiredVersion != "" {
-				t.Fatalf("state changed while lock was held: %+v", stored)
-			}
-			release()
-			url, calls := testCollector(t, http.StatusNoContent)
-			s.cfg.URL = url
-			s.sendAtTestTime(testNow.Add(2 * debounce))
-			requireNoPing(t, calls)
-			stored := mustReadState(t, path)
-			if code == http.StatusGone && stored.RetiredVersion != first.Version {
-				t.Fatalf("retirement after next trigger = %+v", stored)
-			}
-			if code == http.StatusNoContent && (stored.SentDay != testNow.Format(time.DateOnly) ||
-				!reflect.DeepEqual(stored.SentClients, first.Clients)) {
-				t.Fatalf("acknowledgement after next trigger = %+v", stored)
-			}
-		})
-	}
-}
-
-func assertRetiredOnly(t *testing.T, path, version string) {
-	t.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertKeys(t, data, []string{"retired_version"})
-	if got := mustReadState(t, path).RetiredVersion; got != version {
-		t.Fatalf("stored retirement = %q, want %q", got, version)
-	}
-}
-
-func TestTelemetryRetriesFailedRetirementOnNextTrigger(t *testing.T) {
-	path := isolateTelemetry(t)
-	s, resume := pauseDelivery(t, http.StatusGone, testNow)
-	restore := makeStateDirReadOnly(t, path)
-	first := resume()
-	if stored := mustReadState(t, path); stored.RetiredVersion != "" || stored.InstallID != first.InstallID {
-		t.Fatalf("failed retirement write left %+v", stored)
-	}
-
-	url, calls := testCollector(t, http.StatusNoContent)
-	s.cfg.URL = url
-	next := testNow.Add(2 * debounce)
-	s.recorder.connect(next, safari)
-	s.sendAtTestTime(next)
-	requireNoPing(t, calls)
-
-	restore()
-	s.step(context.Background(), next.Add(2*debounce))
-	if stored := mustReadState(t, path); stored.RetiredVersion != first.Version {
-		t.Fatalf("next trigger did not persist retirement: %+v", stored)
-	}
-	requireNoPing(t, calls)
-
-	restarted := senderAt(url)
-	restarted.recorder.connect(next, safari)
-	restarted.sendAtTestTime(next)
-	requireNoPing(t, calls)
-}
-
-func TestTelemetryKeepsNewDayWhenResponseCrossesMidnight(t *testing.T) {
-	path := isolateTelemetry(t)
-	before := time.Date(2026, 12, 6, 23, 58, 0, 0, time.UTC)
-	s, resume := pauseDelivery(t, http.StatusNoContent, before)
-	after := before.Add(3 * time.Minute)
-	s.recorder.connect(after, safari)
-	s.recorder.disconnect(after.Add(time.Second), safari)
-	first := resume()
-	if ack := mustReadState(t, path); ack.SentDay != "2026-12-06" || !reflect.DeepEqual(ack.SentClients, first.Clients) {
-		t.Fatalf("acknowledgement was recorded on the wrong day: %+v", ack)
-	}
-
-	want := []clientkind.Kind{chrome, safari}
-	// A scheduler snapshot from before midnight must leave the new day intact.
-	observation, err := s.recorder.snapshot(before)
-	if err != nil || observation.day != "2026-12-07" || !reflect.DeepEqual(observation.clients, want) {
-		t.Fatalf("new day's observations after acknowledgement = %+v, %v", observation, err)
-	}
-	url, calls := testCollector(t, http.StatusNoContent)
-	s.cfg.URL = url
-	s.sendAtTestTime(after.Add(debounce))
-	if next := takePing(t, calls); next.InstallID != first.InstallID || !reflect.DeepEqual(next.Clients, want) {
-		t.Fatalf("new day's ping = %+v, want clients %v and the same install ID", next, want)
-	}
-}
-
-func TestTelemetryReadFailurePreservesPreviouslyObservedKinds(t *testing.T) {
-	isolateTelemetry(t)
-	url, calls := testCollector(t, http.StatusNoContent)
-	s := senderAt(url)
-	s.recorder.connect(testNow, safari)
-	s.recorder.disconnect(testNow.Add(time.Second), safari)
-	cfg := filepath.Join(os.Getenv(settings.ConfigDirEnv), "config.yaml")
-	if err := os.Mkdir(cfg, 0700); err != nil {
-		t.Fatal(err)
-	}
-	next := testNow.Add(2 * debounce)
-	s.sendAtTestTime(next)
-	requireNoPing(t, calls)
-	s.recorder.connect(next.Add(debounce), chrome)
-	if err := os.Remove(cfg); err != nil {
-		t.Fatal(err)
-	}
-	s.sendAtTestTime(next.Add(2 * debounce))
-	if got := takePing(t, calls).Clients; !reflect.DeepEqual(got, []clientkind.Kind{safari, chrome}) {
-		t.Fatalf("after read recovery, clients = %+v; want eligible Safari and connected Chrome", got)
-	}
-}
-
-type noticeFunc func() (time.Time, bool)
-
-func (fn noticeFunc) ShownAt() (time.Time, bool) { return fn() }
-
-func TestTelemetryObservesOptOutAfterReservingBeforePost(t *testing.T) {
-	path := isolateTelemetry(t)
-	cfg := filepath.Join(os.Getenv(settings.ConfigDirEnv), "config.yaml")
-	url, calls := testCollector(t, http.StatusNoContent)
-	s := senderAt(url)
+func TestSwitchOffKeepsTheSharedInstallID(t *testing.T) {
+	r := newRig(t)
+	s := r.sender(releaseVersion, shownLongAgo)
 	s.recorder.connect(testNow, chrome)
-	s.step(context.Background(), testNow)
+	r.deliver(s, testNow)
+	id := r.take().InstallID
 
-	// Change the setting inside the reservation's gate check, after its
-	// preference read and before the transport's final recheck.
-	originalGate := s.cfg.Gate
-	var checks int
-	s.cfg.Gate = noticeFunc(func() (time.Time, bool) {
-		checks++
-		if checks == 3 {
-			if err := os.WriteFile(cfg, []byte("telemetry.enabled: false\n"), 0600); err != nil {
-				t.Fatal(err)
-			}
-		}
-		return originalGate.ShownAt()
-	})
-	s.step(context.Background(), testNow.Add(debounce))
-	if checks != 3 {
-		t.Fatalf("saw %d gate checks, want 3 including the reservation", checks)
+	setSwitch(t, false)
+	later := testNow.Add(time.Hour)
+	s.recorder.connect(later, shell)
+	s.recorder.disconnect(later.Add(time.Second), shell)
+	r.deliver(s, later)
+	r.quiet()
+	if got := shared.ReadMachine().InstallID; got != id {
+		t.Fatalf("install ID after HexoKit's switch went off = %q, want %q", got, id)
 	}
-	requireNoPing(t, calls)
-	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("observed pre-POST opt-out left an identity: %v", err)
+
+	// The shell connected and left while the switch was off, so it is never
+	// reported. Chrome is still connected and was already answered for.
+	setSwitch(t, true)
+	s.recorder.connect(later.Add(time.Hour), safari)
+	r.deliver(s, later.Add(time.Hour))
+	if got := r.take(); got.InstallID != id || !reflect.DeepEqual(got.Clients, []shared.Client{safariClient, chromeClient}) {
+		t.Fatalf("ping after the switch came back on = %+v", got)
+	}
+}
+
+func TestContractClientsCarryOnlyTypedBuckets(t *testing.T) {
+	installed := clientkind.Classify("Mozilla/5.0 (Linux; Android 14) Chrome/131 Mobile").Installed()
+	unknown := clientkind.Classify("Mozilla/5.0 (PlayStation 5) Gecko")
+	got := contractClients([]clientkind.Kind{installed, unknown})
+	want := []shared.Client{
+		{Surface: "pwa", OS: "android", Browser: "chrome", Form: "mobile"},
+		{Surface: "browser", OS: "other", Browser: "other", Form: "desktop"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("contract clients = %+v, want %+v", got, want)
+	}
+}
+
+func TestRemoveLegacyState(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	if err := RemoveLegacyState(); err != nil {
+		t.Fatalf("nothing to remove: %v", err)
+	}
+	path, err := apphome.LegacyTelemetryPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	kept := filepath.Join(filepath.Dir(path), "announcements.json")
+	stale := []string{path, path + ".lock", path + ".tmp-4242-1"}
+	for _, file := range append(stale, kept) {
+		if err := os.WriteFile(file, []byte("{}\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := RemoveLegacyState(); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range stale {
+		if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s survived: %v", filepath.Base(file), err)
+		}
+	}
+	if _, err := os.Stat(kept); err != nil {
+		t.Errorf("unrelated state was removed: %v", err)
 	}
 }

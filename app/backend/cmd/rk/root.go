@@ -14,7 +14,11 @@ import (
 
 // version is set at build time via ldflags: -X main.version=...
 var version = "dev"
-var telemetryURL string // Stamped only by the release workflow.
+
+// telemetryRelease is "true" only in binaries the release workflow builds
+// (-X main.telemetryRelease=true). Usage telemetry is off without it, so a
+// local build stamped with a release version still sends nothing.
+var telemetryRelease string
 
 const hostFlagName = "host"
 

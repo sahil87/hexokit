@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -13,18 +14,28 @@ import (
 	"github.com/spf13/cobra"
 )
 
+const telemetryLong = `Show or change HexoKit's anonymous usage reporting. The commands work without a running daemon.
+
+enable and disable change HexoKit's own switch (telemetry.enabled) and nothing else. The install ID
+is shared by every shll tool on this machine and lives in ~/.config/shll/telemetry.json. To turn
+telemetry off for every tool, run "shll telemetry disable" or set DO_NOT_TRACK=1.`
+
 func newTelemetryCmd() *cobra.Command {
 	group := &cobra.Command{
 		Use:   "telemetry",
-		Short: "Control anonymous usage telemetry",
-		Long:  "Show or change this installation's anonymous usage reporting preference. The commands work without a running daemon.",
+		Short: "Control HexoKit's anonymous usage telemetry",
+		Long:  telemetryLong,
 		Example: `  rk telemetry status --json
   rk telemetry disable
   rk telemetry enable`,
 	}
 	status := &cobra.Command{
-		Use:     "status",
-		Short:   "Show effective telemetry status and local send history",
+		Use:   "status",
+		Short: "Show whether HexoKit sends, which gate is closed if not, and what a ping carries",
+		Long: `Print whether the daemon sends usage pings, the gate that is closed when it does not, the machine's
+shared install ID, the last day sent, and the request body a ping carries. Read-only: it sends
+nothing and creates nothing. DO_NOT_TRACK and CI are read from this command's environment, which
+can differ from a running daemon's.`,
 		Example: "  rk telemetry status --json",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -34,14 +45,14 @@ func newTelemetryCmd() *cobra.Command {
 	status.Flags().Bool("json", false, "Emit machine-readable status in the JSON result envelope")
 	group.AddCommand(status, &cobra.Command{
 		Use:   "enable",
-		Short: "Allow this installation to send anonymous usage pings",
+		Short: "Turn HexoKit's own telemetry switch on",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return setTelemetryEnabled(cmd.OutOrStdout(), true)
 		},
 	}, &cobra.Command{
 		Use:   "disable",
-		Short: "Stop anonymous usage reporting and forget this installation's ID",
+		Short: "Stop HexoKit's usage pings; other shll tools and the shared install ID are unchanged",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return setTelemetryEnabled(cmd.OutOrStdout(), false)
@@ -52,30 +63,27 @@ func newTelemetryCmd() *cobra.Command {
 
 func setTelemetryEnabled(out io.Writer, enabled bool) error {
 	value := json.RawMessage(strconv.FormatBool(enabled))
-	if err := settings.Update(func(current *settings.Settings) (bool, error) {
-		return true, settings.ApplyValue(current, settings.TelemetryEnabledKey, value)
+	if err := telemetry.WhileNotSending(func() error {
+		return settings.Update(func(current *settings.Settings) (bool, error) {
+			return true, settings.ApplyValue(current, settings.TelemetryEnabledKey, value)
+		})
 	}); err != nil {
 		return fmt.Errorf("save telemetry setting: %w", err)
 	}
 	if enabled {
-		fmt.Fprintln(out, "Telemetry enabled in settings.")
+		fmt.Fprintln(out, "HexoKit's telemetry switch is on. Run `rk telemetry status` to see whether anything else keeps it from sending.")
 		return nil
 	}
-	if err := telemetry.Forget(); err != nil {
-		return fmt.Errorf("telemetry is disabled in settings, but could not remove the local ID: %w", err)
-	}
-	fmt.Fprintln(out, "Telemetry disabled. Local install ID forgotten.")
+	fmt.Fprintln(out, "HexoKit's telemetry switch is off: this daemon sends no usage pings.")
+	fmt.Fprintln(out, "The install ID is shared by every shll tool on this machine and was not changed.")
+	fmt.Fprintln(out, "To turn telemetry off for every tool: shll telemetry disable   (or set DO_NOT_TRACK=1)")
 	return nil
 }
 
 func runTelemetryStatus(cmd *cobra.Command, cfg telemetry.Config, now time.Time) error {
-	status, err := telemetry.ReadStatus(cfg, now)
-	asJSON, _ := cmd.Flags().GetBool("json")
-	if asJSON {
-		return newSink(cmd).Envelope(status, err)
-	}
-	if err != nil {
-		return fmt.Errorf("read telemetry status: %w", err)
+	status := telemetry.ReadStatus(cfg, now)
+	if asJSON, _ := cmd.Flags().GetBool("json"); asJSON {
+		return newSink(cmd).Envelope(status, nil)
 	}
 	writeTelemetryStatus(cmd.OutOrStdout(), status)
 	return nil
@@ -86,23 +94,36 @@ func writeTelemetryStatus(out io.Writer, status telemetry.Status) {
 		fmt.Fprintln(out, "on")
 	} else {
 		fmt.Fprintln(out, "off — "+status.Reason)
+		fmt.Fprintln(out, "Closed gate:", status.Gate)
+	}
+	toggle := "off"
+	if status.Switch {
+		toggle = "on"
 	}
 	id := status.InstallID
 	if id == "" {
 		id = "not created yet"
 	}
 	day := status.SentDay
-	if day == "" {
+	switch {
+	case status.Gate == telemetry.GateDevBuild:
+		day = "not read by a development build"
+	case day == "":
 		day = "never"
 	}
-	fmt.Fprintln(out, "Install ID:", id)
+	fmt.Fprintln(out, "HexoKit switch (telemetry.enabled):", toggle)
+	fmt.Fprintln(out, "Install ID (shared by the shll tools on this machine):", id)
 	fmt.Fprintln(out, "Last day sent:", day)
-	if len(status.SentClients) == 0 {
-		fmt.Fprintln(out, "Client kinds sent: none")
+	if len(status.Body) == 0 {
+		fmt.Fprintln(out, "A ping would carry: nothing; this build never sends")
 		return
 	}
-	fmt.Fprintln(out, "Client kinds sent:")
-	for _, kind := range status.SentClients {
-		fmt.Fprintf(out, "  %s / %s / %s / %s\n", kind.Surface, kind.OS, kind.Browser, kind.Form)
+	var body bytes.Buffer
+	if err := json.Indent(&body, status.Body, "  ", "  "); err != nil {
+		body.Reset()
+		body.Write(status.Body)
 	}
+	fmt.Fprintln(out, "A ping would carry:")
+	fmt.Fprintln(out, "  "+body.String())
+	fmt.Fprintln(out, `  plus "clients": the kinds of client connected that day`)
 }

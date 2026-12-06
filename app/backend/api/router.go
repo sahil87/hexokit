@@ -275,7 +275,6 @@ type Server struct {
 	prStatus          *prstatus.Collector
 	updateChecker     *updatecheck.Checker
 	telemetry         stateClientRecorder
-	telemetryOptOut   func() error
 	announcements     *announce.Store
 	announcementsMu   sync.Mutex
 	sseHub            *sseHub

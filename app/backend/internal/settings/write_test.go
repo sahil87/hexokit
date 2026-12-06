@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -204,5 +205,39 @@ func TestTelemetryPreferenceReadsTheCommittedFileWhileWriterHoldsLock(t *testing
 	second, err := LoadTelemetryPreference()
 	if err != nil || second {
 		t.Fatalf("preference after the atomic save = %+v, %v", second, err)
+	}
+}
+
+func TestTelemetrySwitchLockFollowsTheSettingsFileItself(t *testing.T) {
+	// Two config homes whose config.yaml links point at one dotfiles file
+	// read one switch, so they share one lock.
+	dotfiles := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dotfiles, "config.yaml"), nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	homes := [2]string{t.TempDir(), t.TempDir()}
+	for _, home := range homes {
+		if err := os.Symlink(filepath.Join(dotfiles, "config.yaml"), filepath.Join(home, "config.yaml")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv(ConfigDirEnv, homes[0])
+	release, err := LockTelemetrySwitch(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(ConfigDirEnv, homes[1])
+	if _, err := LockTelemetrySwitch(0); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("a second home took the lock for the same settings file: %v", err)
+	}
+	release()
+	again, err := LockTelemetrySwitch(50 * time.Millisecond)
+	if err != nil {
+		t.Fatalf("the released lock could not be taken: %v", err)
+	}
+	again()
+	entries, err := os.ReadDir(dotfiles)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("locking left files beside the settings file: %v, %v", entries, err)
 	}
 }
