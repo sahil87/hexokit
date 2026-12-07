@@ -6,11 +6,14 @@
  * sets 360×640, and the palette and shown-once cases use the default viewport.
  * Hosted previews are disabled so the compiled notice is the only
  * announcement surface. Settings reads and the Turn off case use the rig's
- * daemon, which restores the initial telemetry preference even on failure. No
+ * daemon, which restores the initial telemetry preference even on failure. The
+ * wording case uses no fixture: it passes the live state socket through and
+ * presents the daemon's own compiled notice as unread, and its dismissal
+ * changes nothing on the rig, where that notice is seeded dismissed. No
  * host-global settings are changed beyond that restored preference.
  */
 import { expect, test, type Page } from "@playwright/test";
-import { mockAnnouncements, telemetryNotice } from "./_announcements";
+import { mockAnnouncements, showDaemonNotices, telemetryNotice } from "./_announcements";
 import { openPalette } from "./_ready";
 
 const KEY = "telemetry.enabled";
@@ -154,6 +157,33 @@ for (const { name, width, height, touch } of [
         const restored = await page.request.post("/api/settings", { data: { [KEY]: initial } });
         expect(restored.ok()).toBe(true);
       }
+    });
+
+    /**
+     * Proves: the notice this build's daemon compiles in limits its 24-hour
+     * wait to HexoKit's own pings, and it and the Settings row it links to
+     * both say the switch turns telemetry off for HexoKit, not that it stops
+     * HexoKit's pings only: with the switch off the daemon also stops sending
+     * the pings the other shll tools record.
+     *
+     * Steps:
+     * 1. Present the daemon's own notice as unread and load the Host page.
+     * 2. Expand Details and check the sentences about the 24 hours and the Settings switch.
+     * 3. Follow Settings and check the telemetry row's description.
+     */
+    test("the daemon's notice and the Settings row say what the switch covers", async ({ page }) => {
+      await showDaemonNotices(page);
+      await page.goto("/");
+      const strip = page.getByRole("complementary", { name: "Notice" });
+      await strip.getByRole("button", { name: "Details" }).click();
+      await expect(strip.getByText("HexoKit's own pings wait 24 hours after this notice first appears.")).toBeVisible();
+      await expect(strip.getByText("The Settings switch turns it off for HexoKit.")).toBeVisible();
+      await expect(strip.getByText("pings only")).toHaveCount(0);
+
+      await strip.getByRole("button", { name: "Settings", exact: true }).click();
+      const settings = page.getByRole("dialog", { name: "Settings" });
+      await expect(settings.getByText("HexoKit also sends the daily pings the other shll tools record on this machine.")).toBeVisible();
+      await expect(settings.getByText("Off turns telemetry off for HexoKit only: it sends nothing, and the other tools stay on.")).toBeVisible();
     });
   });
 }

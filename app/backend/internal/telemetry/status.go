@@ -34,7 +34,14 @@ func ParseGate(value string) (Gate, error) {
 	return "", fmt.Errorf("unknown telemetry gate %q", value)
 }
 
-// Status is the daemon's effective sending state. The shared fields come
+// OwnPingOnly reports whether the gate holds back HexoKit's own ping and
+// nothing else: the daemon still uploads the uses other tools recorded, when
+// the machine's own rules allow them. Every other closed gate stops both.
+func (g Gate) OwnPingOnly() bool {
+	return g == GateNotice || g == GateRetired
+}
+
+// Status is the daemon's effective sending state for HexoKit's own ping. The shared fields come
 // from the machine's shll telemetry files, read without changing them.
 type Status struct {
 	Enabled bool   `json:"enabled"`

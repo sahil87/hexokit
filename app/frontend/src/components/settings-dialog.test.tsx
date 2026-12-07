@@ -768,7 +768,7 @@ describe("SettingsDialog", () => {
   });
 
   it("shows the registry telemetry preference and persists the toggle", async () => {
-    const description = "Off stops HexoKit's pings only. To turn telemetry off for every shll tool, run shll telemetry disable or set DO_NOT_TRACK=1.";
+    const description = "Off turns telemetry off for HexoKit only: it sends nothing, and the other tools stay on. To turn telemetry off for every shll tool, run shll telemetry disable or set DO_NOT_TRACK=1.";
     vi.mocked(getSettingsEntries).mockResolvedValue([
       { ...registryEntry("telemetry.enabled", "bool", true), description },
     ]);

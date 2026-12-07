@@ -17,6 +17,7 @@ import (
 
 	shared "github.com/sahil87/shll/src/telemetry"
 	"github.com/sahil87/shll/src/telemetry/telemetrytest"
+	"github.com/sahil87/shll/src/telemetry/upload"
 
 	"rk/internal/apphome"
 	"rk/internal/clientkind"
@@ -89,7 +90,7 @@ func newRigAt(t *testing.T, now time.Time) *rig {
 		if err := decoder.Decode(&body); err != nil {
 			t.Errorf("collector could not decode the request: %v", err)
 		}
-		if req.Method != http.MethodPost || req.UserAgent() != "hexokit/"+body.Version {
+		if req.Method != http.MethodPost || req.UserAgent() != body.Tool+"/"+body.Version {
 			t.Errorf("unexpected request: %s as %q", req.Method, req.UserAgent())
 		}
 		r.calls <- body
@@ -120,7 +121,7 @@ func (r *rig) build(cfg Config) *Sender {
 // prime gives the machine its install ID, as an earlier ping would have.
 func (r *rig) prime() {
 	r.t.Helper()
-	shared.Send(context.Background(), tool, releaseVersion, nil)
+	upload.Send(context.Background(), tool, releaseVersion, nil)
 	r.take()
 }
 

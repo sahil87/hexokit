@@ -32,12 +32,14 @@ for (const { name, viewport, hasTouch } of [
     test.setTimeout(2 * READY_TIMEOUT);
 
     /**
-     * Proves: the Settings switch updates the persisted telemetry preference
-     * and the palette offers the reverse action for the current value.
+     * Proves: the Settings row says what the switch covers, the switch
+     * updates the persisted telemetry preference, and the palette offers the
+     * reverse action for the current value.
      *
      * Steps:
      * 1. Read the initial value from the rig and navigate to the host page.
-     * 2. Open Settings with the palette and check the telemetry switch.
+     * 2. Open Settings with the palette and check the telemetry switch and
+     *    the row's statement of what Off stops.
      * 3. Flip the switch and wait for the daemon to serve the new value.
      * 4. While Settings stays open, choose the opposite palette action.
      * 5. Verify persistence and the mounted switch's updated value.
@@ -53,6 +55,7 @@ for (const { name, viewport, hasTouch } of [
         const dialog = page.getByRole("dialog", { name: "Settings" });
         const toggle = dialog.getByRole("switch", { name: "Anonymous usage telemetry" });
         await expect(toggle).toHaveAttribute("aria-checked", String(initial));
+        await expect(dialog.getByText("Off turns telemetry off for HexoKit only: it sends nothing, and the other tools stay on.")).toBeVisible();
         await toggle.click();
         await expect.poll(() => telemetryEnabled(page)).toBe(!initial);
 

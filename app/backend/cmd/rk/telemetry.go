@@ -32,10 +32,11 @@ func newTelemetryCmd() *cobra.Command {
 	status := &cobra.Command{
 		Use:   "status",
 		Short: "Show whether HexoKit sends, which gate is closed if not, and what a ping carries",
-		Long: `Print whether the daemon sends usage pings, the gate that is closed when it does not, the machine's
-shared install ID, the last day sent, and the request body a ping carries. Read-only: it sends
-nothing and creates nothing. DO_NOT_TRACK and CI are read from this command's environment, which
-can differ from a running daemon's.`,
+		Long: `Print whether the daemon sends HexoKit's usage ping, the gate that is closed when it does not, the
+machine's shared install ID, the last day sent, and the request body a ping carries. The notice
+and retired gates hold HexoKit's own ping only: the daemon can still send the uses the other shll
+tools record. Read-only: it sends nothing and creates nothing. DO_NOT_TRACK and CI are read from
+this command's environment, which can differ from a running daemon's.`,
 		Example: "  rk telemetry status --json",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -95,6 +96,9 @@ func writeTelemetryStatus(out io.Writer, status telemetry.Status) {
 	} else {
 		fmt.Fprintln(out, "off — "+status.Reason)
 		fmt.Fprintln(out, "Closed gate:", status.Gate)
+		if status.Gate.OwnPingOnly() {
+			fmt.Fprintln(out, "This gate holds HexoKit's own ping only: the daemon can still send the uses the other shll tools record.")
+		}
 	}
 	toggle := "off"
 	if status.Switch {

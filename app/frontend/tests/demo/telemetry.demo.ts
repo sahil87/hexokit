@@ -13,7 +13,8 @@ import { openPalette } from "../e2e/_ready";
  *
  * Steps:
  * 1. Navigate to Host, then open Settings from the palette.
- * 2. Hold on the telemetry row and its description, then turn it off.
+ * 2. Check the build's wording for what Off stops, hold on the telemetry
+ *    row and its description, then turn it off.
  * 3. Search for telemetry in the palette while Settings stays open.
  * 4. Choose the enable action and verify the Settings switch follows.
  */
@@ -28,6 +29,9 @@ test("telemetry controls in Settings and the palette", async ({ page }) => {
   try {
     await expect(toggle).toHaveAttribute("aria-checked", "true");
     await toggle.scrollIntoViewIfNeeded();
+    await expect(dialog.getByText(process.env.DEMO_VARIANT === "before"
+      ? "Off stops HexoKit's pings only."
+      : "Off turns telemetry off for HexoKit only: it sends nothing, and the other tools stay on.")).toBeVisible();
     await beat(page, 5000);
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-checked", "false");
