@@ -121,10 +121,8 @@ func readPostMetadata(data string) (postMetadata, error) {
 		}
 	}
 	meta := postMetadata{title: field("title", 80), teaser: field("description", 160)}
-	if raw := field("hexokit:status", 0); raw != "" {
-		var err error
-		meta.status, err = ParsePostStatus(raw)
-		problems = append(problems, err)
+	if len(values["hexokit:status"]) > 0 {
+		problems = append(problems, errors.New("hexokit:status is no longer used; a release post goes live when its minor is released"))
 	}
 	if robots := field("robots", 0); robots != "" && !strings.EqualFold(robots, "noindex") {
 		problems = append(problems, errors.New("robots must be noindex"))

@@ -3,7 +3,7 @@
 Each folder here is one hosted post, published to `releases.hexokit.com` and shown in the app's corner card and Help → What's new. Names starting with `_` are reserved and never treated as posts. Two of them have roles of their own:
 
 - `_shared/` holds the common stylesheet and script. Its files are validated and published with every site build.
-- `_templates/` holds drafts to start from. They are validated like posts, must stay `draft`, and appear only in the local preview.
+- `_templates/` holds starting points. They are validated like posts and appear only in the local preview; they are never published.
 
 Any other `_`-prefixed entry, such as this file, is ignored: it is neither validated nor published.
 
@@ -19,8 +19,9 @@ Any other `_`-prefixed entry, such as this file, is ignored: it is neither valid
 |---|---|
 | `<title>` | Feed title, up to 80 code points. |
 | `<meta name="description">` | Feed teaser, up to 160 code points. |
-| `<meta name="hexokit:status">` | `draft` or `published`. |
 | `<meta name="robots">` | `noindex`. |
+
+There is no status field. `<meta name="hexokit:status">` is no longer used and is rejected by the validator; a release post goes live when its minor is released.
 
 Each page also declares exactly one of each shared asset, in exactly this form:
 
@@ -40,7 +41,7 @@ Each page also declares exactly one of each shared asset, in exactly this form:
 
 ## Who sees what
 
-The corner card shows the newest unread release post that is newer than the reader's newest read post, up to the minor they are running. That is at most one card per upgrade. Every published post stays in Help → What's new.
+The corner card shows the newest unread release post that is newer than the reader's newest read post, up to the minor they are running. That is at most one card per upgrade. Every post past its release stays in Help → What's new.
 
 What follows from that:
 
@@ -49,12 +50,13 @@ What follows from that:
 - **Patch releases get no post.** A feature that ships in a patch is announced in that minor's post or a later one.
 - **Must-see compiled notices come first, but not in What's new.** An undismissed notice in `internal/announce/registry.go` shows as a strip under the top bar with its own Details, Turn off, and Got it controls. It never opens the reader or appears in Help history, and the corner card waits until it is dismissed.
 - **A post can take up to a day to appear.** Each browser checks the feed at most once every 24 hours.
+- **The public archive lists a post once its release ships.** The folder name (`3.38/`) is when the post goes live; merge it whenever it is ready.
 
 ## Planning posts
 
 1. **Each post stands alone.** Assume the reader saw no earlier post. Never write "part 2" or "as we said last time".
 2. **Repeat the best features.** Every few minors, publish a round-up of the features a new user should know about, so they don't stay buried in Help history. Keep `welcome/` current too.
-3. **Keep posts as drafts until their minor ships.** The app hides posts newer than the running minor, but the public archive lists every published post immediately.
+3. **A release post goes live automatically when its minor is released.** The Pages build runs after every successful Release and publishes every post whose minor is at or below the latest release tag. Merge a post whenever it is ready. To hold one back, don't merge it yet, or move it to a later minor's folder.
 4. **Lead with what is invisible.** Features that are on by default with no UI need a post most, so people are not surprised by them.
 5. **Only claim what was measured.** Quote measured numbers with their basis, and leave out estimates or whole-system claims that a study did not show.
 
@@ -75,8 +77,8 @@ What follows from that:
 
 ## Workflow
 
-1. Copy a `_templates/` draft into the new post folder and keep `hexokit:status` at `draft`.
-2. Run `just whats-new-preview`. It serves the drafts and prints the `just dev` command with `VITE_WHATS_NEW_BASE` set; start the app with it and open Help → What's new.
-3. After review, flip the status to `published`. The post ships on the next Pages deploy from `main`.
+1. Copy a `_templates/` starting point into the new post folder.
+2. Run `just whats-new-preview`. It serves every post, upcoming ones included, and prints the `just dev` command with `VITE_WHATS_NEW_BASE` set; start the app with it and open Help → What's new.
+3. Merge it. It goes live with its release; the next Pages deploy publishes it once that minor has shipped.
 
 `TestWhatsNewSourceTree` validates this whole tree as part of the backend test suite.

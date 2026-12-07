@@ -18,6 +18,6 @@ trap 'exit 143' TERM
 
 cd "$repo_root/app/backend"
 go build -o "$preview_dir/whats-new" ./cmd/whats-new
-"$preview_dir/whats-new" --drafts --output "$preview_dir/site" --serve &
+"$preview_dir/whats-new" --upcoming --output "$preview_dir/site" --serve &
 server_pid=$!
 wait "$server_pid"

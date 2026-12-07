@@ -16,8 +16,9 @@ import (
 func main() {
 	source := flag.String("source", "../../docs/whats-new", "directory containing What's new posts")
 	output := flag.String("output", "", "empty output directory")
-	drafts := flag.Bool("drafts", false, "include drafts and templates for local preview")
-	checkPublished := flag.String("check-published", "", "check whether this release minor has a published post")
+	releasedThrough := flag.String("released-through", "", "released version whose minor bounds a public build (required unless --upcoming)")
+	upcoming := flag.Bool("upcoming", false, "build a preview with every release post and the templates")
+	checkPost := flag.String("check-post", "", "check whether this release minor has a post folder")
 	serve := flag.Bool("serve", false, "serve the generated site on a free loopback port")
 	flag.Parse()
 
@@ -27,22 +28,26 @@ func main() {
 	}
 	log.SetFlags(0)
 	dir := os.DirFS(*source)
-	if *checkPublished != "" {
-		published, err := announce.PublishedPost(dir, *checkPublished)
+	if *checkPost != "" {
+		present, err := announce.PostExists(dir, *checkPost)
 		if err != nil {
 			log.Fatal(err)
 		}
-		if published {
-			fmt.Println("published")
+		if present {
+			fmt.Println("present")
 		} else {
-			fmt.Println("unpublished")
+			fmt.Println("missing")
 		}
 		return
 	}
 	if *output == "" {
 		log.Fatal("--output is required")
 	}
-	if err := announce.WritePostSite(dir, *output, *drafts, time.Now()); err != nil {
+	if !*upcoming && *releasedThrough == "" {
+		log.Fatal("--released-through is required unless --upcoming is set")
+	}
+	options := announce.PostSiteOptions{Released: *releasedThrough, Upcoming: *upcoming}
+	if err := announce.WritePostSite(dir, *output, options, time.Now()); err != nil {
 		log.Fatal(err)
 	}
 	if *serve {

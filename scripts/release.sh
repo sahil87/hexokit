@@ -97,17 +97,18 @@ new_tag="v${new_version}"
 if [ "$bump_type" != "patch" ]; then
   post_id="${major}.${minor}"
   post_dir="docs/whats-new/$post_id"
-  post_status=unpublished
   if [ -e "$repo_root/$post_dir/index.html" ]; then
-    post_status="$(
+    post_state="$(
       cd "$repo_root/app/backend" &&
-      go run ./cmd/whats-new --source "$repo_root/docs/whats-new" --check-published "$post_id"
-    )" 2>/dev/null || post_status=unavailable
+      go run ./cmd/whats-new --source "$repo_root/docs/whats-new" --check-post "$post_id"
+    )" 2>/dev/null || post_state=unavailable
+  else
+    post_state=missing
   fi
-  case "$post_status" in
-    published) ;;
-    unpublished)
-      echo "warning: no published what's-new post for $post_id ($post_dir/). Releasing anyway." >&2
+  case "$post_state" in
+    present) ;;
+    missing)
+      echo "warning: no what's-new post for $post_id ($post_dir/). Releasing anyway." >&2
       ;;
     *)
       echo "warning: could not check for a what's-new post for $post_id ($post_dir/). Releasing anyway." >&2
