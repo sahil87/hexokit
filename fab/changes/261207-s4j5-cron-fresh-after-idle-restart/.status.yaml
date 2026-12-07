@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-07T03:32:42Z", driver: fab-new, iterations: 1, completed_at: "2026-12-07T03:35:14Z", first_started_at: "2026-12-07T03:32:42Z", active_s: 125}
     apply: {started_at: "2026-12-07T04:11:09Z", driver: fab-ff, iterations: 2, completed_at: "2026-12-07T04:20:29Z", first_started_at: "2026-12-07T03:35:14Z", active_s: 1943}
     review: {started_at: "2026-12-07T04:20:29Z", driver: fab-ff, iterations: 2, completed_at: "2026-12-07T04:29:11Z", first_started_at: "2026-12-07T03:58:17Z", active_s: 1294}
-    hydrate: {started_at: "2026-12-07T04:29:11Z", driver: fab-ff, iterations: 1, first_started_at: "2026-12-07T04:29:11Z"}
+    hydrate: {started_at: "2026-12-07T04:29:11Z", driver: fab-ff, iterations: 1, completed_at: "2026-12-07T04:34:07Z", first_started_at: "2026-12-07T04:29:11Z", active_s: 296}
+    ship: {started_at: "2026-12-07T04:34:07Z", driver: fab-ff, iterations: 1, first_started_at: "2026-12-07T04:34:07Z"}
 prs: []
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 1784
-    deleted: 169
-    net: 1615
+    added: 2065
+    deleted: 204
+    net: 1861
     excluding:
-        added: 950
-        deleted: 140
-        net: 810
+        added: 1202
+        deleted: 175
+        net: 1027
     tests:
-        added: 628
+        added: 800
         deleted: 8
-        net: 620
-    computed_at: "2026-12-07T04:20:29Z"
-    computed_at_stage: apply
+        net: 792
+    computed_at: "2026-12-07T04:34:07Z"
+    computed_at_stage: hydrate
+summary: Restart idle one-shot role targets and preserve pending deliveries across retirement.
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-07T04:29:11Z
+last_updated: 2026-12-07T04:34:07Z
