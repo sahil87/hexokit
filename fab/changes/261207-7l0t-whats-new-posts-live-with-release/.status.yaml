@@ -2,7 +2,7 @@ id: 7l0t
 name: 261207-7l0t-whats-new-posts-live-with-release
 created: 2026-12-07T03:06:56Z
 created_by: sahil-noon
-change_type: refactor
+change_type: feat
 issues: []
 progress:
     intake: done
@@ -51,6 +51,7 @@ true_impact:
     computed_at: "2026-12-07T04:03:05Z"
     computed_at_stage: ship
 summary: What's-new posts publish by release version instead of a hexokit:status field
+change_type_source: explicit
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-07T04:03:05Z
+last_updated: 2026-12-07T04:03:47Z
