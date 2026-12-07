@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,13 +33,14 @@ stage_metrics:
     apply: {started_at: "2026-12-07T08:02:47Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-07T08:05:39Z", first_started_at: "2026-12-07T06:46:49Z", active_s: 4047}
     review: {started_at: "2026-12-07T08:05:39Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-07T08:09:45Z", first_started_at: "2026-12-07T07:51:24Z", active_s: 929}
     hydrate: {started_at: "2026-12-07T08:09:45Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-07T08:10:46Z", first_started_at: "2026-12-07T08:09:45Z", active_s: 61}
-    ship: {started_at: "2026-12-07T08:10:46Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-07T08:10:46Z"}
-prs: []
+    ship: {started_at: "2026-12-07T08:10:46Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-07T08:13:11Z", first_started_at: "2026-12-07T08:10:46Z", active_s: 145}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1324
 base_branch: main
 true_impact:
-    added: 969
-    deleted: 11
-    net: 958
+    added: 1025
+    deleted: 15
+    net: 1010
     excluding:
         added: 304
         deleted: 11
@@ -48,9 +49,9 @@ true_impact:
         added: 97
         deleted: 9
         net: 88
-    computed_at: "2026-12-07T08:10:46Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-07T08:13:11Z"
+    computed_at_stage: ship
 summary: 'rk skill conductor: the Conductor''s instructions as a skill topic, with a drift guard that resolves every flag of its fenced commands'
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-07T08:10:46Z
+last_updated: 2026-12-07T08:13:11Z
