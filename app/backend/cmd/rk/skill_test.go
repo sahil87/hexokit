@@ -43,6 +43,7 @@ func TestSkillTopicsPrintByteIdentical(t *testing.T) {
 		{name: "display", topic: "display", want: skillDisplayTopic},
 		{name: "gui", topic: "gui", want: skillGuiTopic},
 		{name: "code", topic: "code", want: skillCodeTopic},
+		{name: "conductor", topic: "conductor", want: skillConductorTopic},
 		{name: "messaging", topic: "messaging", want: skillMessagingTopic},
 		{name: "mux", topic: "mux", want: skillMuxTopic},
 		{name: "restore", topic: "restore", want: skillRestoreTopic},
@@ -93,6 +94,7 @@ func TestSkillTopicsMatchCanonical(t *testing.T) {
 		{name: "display", embedded: skillDisplayTopic, canonical: filepath.Join("..", "..", "..", "..", "docs", "site", "skill", "display.md")},
 		{name: "gui", embedded: skillGuiTopic, canonical: filepath.Join("..", "..", "..", "..", "docs", "site", "skill", "gui.md")},
 		{name: "code", embedded: skillCodeTopic, canonical: filepath.Join("..", "..", "..", "..", "docs", "site", "skill", "code.md")},
+		{name: "conductor", embedded: skillConductorTopic, canonical: filepath.Join("..", "..", "..", "..", "docs", "site", "skill", "conductor.md")},
 		{name: "messaging", embedded: skillMessagingTopic, canonical: filepath.Join("..", "..", "..", "..", "docs", "site", "skill", "messaging.md")},
 		{name: "mux", embedded: skillMuxTopic, canonical: filepath.Join("..", "..", "..", "..", "docs", "site", "skill", "mux.md")},
 		{name: "restore", embedded: skillRestoreTopic, canonical: filepath.Join("..", "..", "..", "..", "docs", "site", "skill", "restore.md")},
@@ -136,6 +138,7 @@ func TestSkillTopicsWithinLineBudget(t *testing.T) {
 		{name: "display", content: skillDisplayTopic},
 		{name: "gui", content: skillGuiTopic},
 		{name: "code", content: skillCodeTopic},
+		{name: "conductor", content: skillConductorTopic},
 		{name: "messaging", content: skillMessagingTopic},
 		{name: "mux", content: skillMuxTopic},
 		{name: "restore", content: skillRestoreTopic},
@@ -274,7 +277,7 @@ func TestSkillUnknownTopicFailsFast(t *testing.T) {
 	if exitCode(err) != exitUsage {
 		t.Errorf("skill bogus exit code = %d, want %d (usage)", exitCode(err), exitUsage)
 	}
-	for _, want := range []string{"unknown topic", "change, code, context, cron, display, gui, messaging, mux, operator, restore, " + tutorialTopicName} {
+	for _, want := range []string{"unknown topic", "change, code, conductor, context, cron, display, gui, messaging, mux, operator, restore, " + tutorialTopicName} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("skill bogus error %q missing %q", err.Error(), want)
 		}
@@ -382,7 +385,7 @@ var skillTopicSeparators = []string{" #", " |", "&&", ";", ")", " >", " <"}
 
 // Fenced examples must name commands and flags from the live tree.
 func TestSkillTopicCommandsResolve(t *testing.T) {
-	for _, topic := range []string{"restore", "context", "code"} {
+	for _, topic := range []string{"restore", "context", "code", "conductor"} {
 		t.Run(topic, func(t *testing.T) {
 			assertSkillTopicExamples(t, skillTopics[topic])
 		})
@@ -553,5 +556,34 @@ func TestOperatorTopicWorktreeCommands(t *testing.T) {
 	}
 	if strings.Contains(topic, "git worktree") {
 		t.Error("operator topic still carries a raw `git worktree` command")
+	}
+}
+
+// The conductor topic keeps the commands and rules a Conductor depends on: the
+// plan-done subscription that wakes it on its home server, the hand-over lane,
+// its note, its notifications and the retire command. It never sets a
+// repeating entry (the Conductor is woken, it does not poll) and never types
+// into another agent's pane.
+func TestConductorTopicRules(t *testing.T) {
+	topic := string(skillTopics["conductor"])
+	for _, want := range []string{
+		"--once --wake-on plan-done --group <slug>",
+		"--role conductor --target-server rk-daemon",
+		"--if-absent respawn --respawn rk --respawn conductor --fresh-after 1h",
+		"rk operator request conductor-plan -L <slug>",
+		"**Subscribe before handing over.**",
+		"rk context load conductor",
+		"rk context save --name conductor",
+		"--title Conductor",
+		"tmux -L <workspace> kill-server",
+	} {
+		if !strings.Contains(topic, want) {
+			t.Errorf("conductor topic missing %q", want)
+		}
+	}
+	for _, banned := range []string{"--every", "--backoff", "--idle-every", "--cron ", "rk mux send"} {
+		if strings.Contains(topic, banned) {
+			t.Errorf("conductor topic carries %q", banned)
+		}
 	}
 }
