@@ -11,6 +11,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -70,8 +71,20 @@ var postArchive = template.Must(template.New("archive").Parse(`<!doctype html>
 </html>
 `))
 
+// PostSiteOptions selects what a post-site build publishes.
+type PostSiteOptions struct {
+	// Released is the released version whose minor bounds a public build.
+	Released string
+	// Upcoming builds a preview with every release post and the templates.
+	Upcoming bool
+}
+
 // WritePostSite builds a complete site before replacing the empty destination.
-func WritePostSite(source fs.FS, destination string, includeDrafts bool, generatedAt time.Time) error {
+func WritePostSite(source fs.FS, destination string, options PostSiteOptions, generatedAt time.Time) error {
+	released, err := releasedVersion(options)
+	if err != nil {
+		return err
+	}
 	tree, err := readPostTree(source)
 	if err != nil {
 		return err
@@ -91,7 +104,7 @@ func WritePostSite(source fs.FS, destination string, includeDrafts bool, generat
 	}
 	defer os.RemoveAll(stage)
 
-	if err := buildPostSite(tree, source, stage, includeDrafts, generatedAt); err != nil {
+	if err := buildPostSite(tree, source, stage, options.Upcoming, released, generatedAt); err != nil {
 		return err
 	}
 	if exists {
@@ -104,7 +117,43 @@ func WritePostSite(source fs.FS, destination string, includeDrafts bool, generat
 	return os.Rename(stage, destination)
 }
 
-func buildPostSite(tree postTree, source fs.FS, directory string, includeDrafts bool, generatedAt time.Time) error {
+// releasedVersion parses the version a public build publishes through. An
+// upcoming preview has no bound.
+func releasedVersion(options PostSiteOptions) ([3]int, error) {
+	if options.Upcoming {
+		return [3]int{}, nil
+	}
+	released := strings.TrimSpace(options.Released)
+	if released == "" {
+		return [3]int{}, errors.New("released version is required for a public build")
+	}
+	parts, ok := releaseParts(released)
+	if !ok {
+		return [3]int{}, fmt.Errorf("released version %q must be MAJOR.MINOR.PATCH", released)
+	}
+	return parts, nil
+}
+
+// live reports whether a post belongs in a public build for the released version.
+func live(post postSource, released [3]int) bool {
+	if post.id == WelcomePostID {
+		return true
+	}
+	return post.minor != "" && minorAtOrBelow(post.minor, released)
+}
+
+func minorAtOrBelow(minor string, released [3]int) bool {
+	parts, ok := releaseParts(minor + ".0")
+	if !ok {
+		return false
+	}
+	if parts[0] != released[0] {
+		return parts[0] < released[0]
+	}
+	return parts[1] <= released[1]
+}
+
+func buildPostSite(tree postTree, source fs.FS, directory string, upcoming bool, released [3]int, generatedAt time.Time) error {
 	if len(tree.shared) > 0 {
 		if err := copyPostFolder(source, sharedDir, filepath.Join(directory, sharedDir)); err != nil {
 			return err
@@ -124,16 +173,17 @@ func buildPostSite(tree postTree, source fs.FS, directory string, includeDrafts 
 	// templates too.
 	var listed, welcome []postSource
 	for _, post := range tree.posts {
-		switch {
-		case !includeDrafts && post.meta.status != PostPublished:
-		case post.id == WelcomePostID:
-			welcome = append(welcome, post)
-		default:
-			listed = append(listed, post)
+		if !upcoming && !live(post, released) {
+			continue
 		}
+		if post.id == WelcomePostID {
+			welcome = append(welcome, post)
+			continue
+		}
+		listed = append(listed, post)
 	}
 	slices.SortFunc(listed, comparePosts)
-	if includeDrafts {
+	if upcoming {
 		listed = append(listed, tree.templates...)
 	}
 	for _, post := range append(listed, welcome...) {

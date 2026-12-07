@@ -57,14 +57,13 @@ run_case() {
 }
 
 write_post() {
-  local id="$1" status="$2"
+  local id="$1"
   local post_dir="$test_root/docs/whats-new/$id"
   mkdir -p "$post_dir"
   cat > "$post_dir/index.html" <<HTML
 <!doctype html><html><head>
 <title>Test post</title>
 <meta name="description" content="A teaser">
-<meta name="hexokit:status" content="$status">
 <meta name="robots" content="noindex">
 <link rel="stylesheet" href="../_shared/banner.css">
 <script src="../_shared/banner.js" defer></script>
@@ -72,26 +71,19 @@ write_post() {
 HTML
 }
 
-minor_warning="warning: no published what's-new post for 3.26 (docs/whats-new/3.26/). Releasing anyway."
-major_warning="warning: no published what's-new post for 4.0 (docs/whats-new/4.0/). Releasing anyway."
+minor_warning="warning: no what's-new post for 3.26 (docs/whats-new/3.26/). Releasing anyway."
+major_warning="warning: no what's-new post for 4.0 (docs/whats-new/4.0/). Releasing anyway."
 check_warning="warning: could not check for a what's-new post for 3.26 (docs/whats-new/3.26/). Releasing anyway."
 
 run_case minor 3.26.0 "$minor_warning"
 run_case major 4.0.0 "$major_warning"
-write_post 3.26 draft
-write_post 4.0 draft
-run_case minor 3.26.0 "$minor_warning"
-run_case major 4.0.0 "$major_warning"
-write_post 3.26 published
-write_post 4.0 published
+write_post 3.26
+write_post 4.0
 run_case minor 3.26.0 ""
 run_case major 4.0.0 ""
 
-write_post 3.25 published
+write_post 3.25
 PATH="$test_root/without-go:$PATH" run_case patch 3.25.5 ""
 [[ ! -e "$test_root/go-calls" ]] || fail "patch release called the post checker"
 PATH="$test_root/without-go:$PATH" run_case minor 3.26.0 "$check_warning"
 [[ -s "$test_root/go-calls" ]] || fail "minor release did not exercise the unavailable checker"
-
-write_post 3.26 unknown
-run_case minor 3.26.0 "$check_warning"

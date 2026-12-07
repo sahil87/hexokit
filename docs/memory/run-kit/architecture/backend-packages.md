@@ -73,7 +73,7 @@ Packages in `app/backend/internal/`:
 
 ## Repository build commands
 
-`app/backend/cmd/whats-new` is a standalone Go command for use from `app/backend`. `--output` generates the site into an empty or absent directory. `--source` selects the input tree and defaults to `../../docs/whats-new`. `--drafts` includes drafts and templates, and `--serve` serves the generated tree on loopback. `--check-published MAJOR.MINOR` prints `published` or `unpublished` and exits nonzero on a check error. Generation and the release check share the metadata parser in `internal/announce`. [What's new publishing](/run-kit/build-and-release.md#whats-new-publishing)
+`app/backend/cmd/whats-new` is a standalone Go command for use from `app/backend`. `--output` generates the site into an empty or absent directory. `--source` selects the input tree and defaults to `../../docs/whats-new`. `--released-through MAJOR.MINOR.PATCH` bounds a public build to release posts at or below that minor and is required unless `--upcoming` is set; `--upcoming` builds the preview with every release post and the templates. `--serve` serves the generated tree on loopback. `--check-post MAJOR.MINOR` prints `present` or `missing` and exits nonzero on a check error. Generation and the release check share the post tree in `internal/announce`. [What's new publishing](/run-kit/build-and-release.md#whats-new-publishing)
 
 ## Design Decisions
 

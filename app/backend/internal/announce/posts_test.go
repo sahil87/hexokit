@@ -16,11 +16,13 @@ const (
 <html><head>
 <title>Three tools changed &amp; one noticed.</title>
 <meta name="description" content="The toolkit's monthly update.">
-<meta name="hexokit:status" content="published">
 <meta name="robots" content="noindex">
 ` + bannerStyle + "\n" + bannerScript + `
 </head><body>Release notes</body></html>`
 )
+
+var statusPost = strings.Replace(goodPost, `<meta name="robots"`,
+	"<meta name=\"hexokit:status\" content=\"draft\">\n<meta name=\"robots\"", 1)
 
 func TestPostValidation(t *testing.T) {
 	tests := []struct {
@@ -36,14 +38,16 @@ func TestPostValidation(t *testing.T) {
 		{"duplicate title", "3.26/index.html", strings.ReplaceAll(goodPost, "</title>", "</title><title>Other</title>"), "duplicate title"},
 		{"missing description", "3.26/index.html", strings.ReplaceAll(goodPost, "description", "unknown"), "missing description"},
 		{"long description", "3.26/index.html", strings.ReplaceAll(goodPost, "The toolkit's monthly update.", strings.Repeat("💡", 161)), "invalid description length"},
-		{"missing status", "3.26/index.html", strings.ReplaceAll(goodPost, "hexokit:status", "unknown"), "missing hexokit:status"},
-		{"unknown status", "3.26/index.html", strings.ReplaceAll(goodPost, "published", "ready"), "must be draft or published"},
+		{"status field rejected", "3.26/index.html", statusPost, "hexokit:status is no longer used"},
+		{"status field rejected in template", "_templates/demo/index.html", statusPost, "hexokit:status is no longer used"},
+		{"body status field rejected", "3.26/index.html", addToPost(`<meta name="hexokit:status" content="draft">`), "hexokit:status is no longer used"},
+		{"body status field rejected in template", "_templates/demo/index.html", addToPost(`<meta name="hexokit:status" content="draft">`), "hexokit:status is no longer used"},
 		{"missing robots", "3.26/index.html", strings.ReplaceAll(goodPost, "robots", "unknown"), "missing robots"},
 		{"wrong robots", "3.26/index.html", strings.ReplaceAll(goodPost, "noindex", "index"), "robots must be noindex"},
 		{"missing stylesheet", "3.26/index.html", strings.Replace(goodPost, bannerStyle, "", 1), "missing required _shared/banner.css stylesheet"},
 		{"stylesheet preloaded only", "3.26/index.html", strings.Replace(goodPost, bannerStyle, `<link rel="preload" as="style" href="../_shared/banner.css">`, 1), "missing required _shared/banner.css stylesheet"},
-		{"inactive stylesheet type", "_templates/demo/index.html", strings.ReplaceAll(strings.Replace(goodPost, bannerStyle, `<link rel="stylesheet" type="text/plain" href="../_shared/banner.css">`, 1), "published", "draft"), "missing required _shared/banner.css stylesheet"},
-		{"missing script in template", "_templates/demo/index.html", strings.ReplaceAll(strings.Replace(goodPost, bannerScript, "", 1), "published", "draft"), "missing required _shared/banner.js script"},
+		{"inactive stylesheet type", "_templates/demo/index.html", strings.Replace(goodPost, bannerStyle, `<link rel="stylesheet" type="text/plain" href="../_shared/banner.css">`, 1), "missing required _shared/banner.css stylesheet"},
+		{"missing script in template", "_templates/demo/index.html", strings.Replace(goodPost, bannerScript, "", 1), "missing required _shared/banner.js script"},
 		{"script in template element", "3.26/index.html", strings.Replace(goodPost, bannerScript, "<template>"+bannerScript+"</template>", 1), "missing required _shared/banner.js script"},
 		{"absolute script", "3.26/index.html", addToPost(`<script src="https://outside.example/code.js"></script>`), "local relative URL"},
 		{"missing script source", "3.26/index.html", addToPost(`<script src="missing.js"></script>`), "resource \"missing.js\" must exist"},
@@ -66,8 +70,7 @@ func TestPostValidation(t *testing.T) {
 		{"wrong image type", "3.26/index.html", addToPost(`<img alt="Demo" src="clip.webm">`), "must use .webp or .svg"},
 		{"wrong video behavior", "3.26/index.html", addToPost(`<video src="clip.webm" autoplay></video>`), "requires muted, playsinline, loop and a poster"},
 		{"outside anchor", "3.26/index.html", addToPost(`<a href="https://outside.example">Example</a>`), "requires target=_blank and rel=noopener"},
-		{"published template", "_templates/demo/index.html", goodPost, "templates must keep hexokit:status draft"},
-		{"invalid draft", "3.26/index.html", strings.ReplaceAll(addToPost(`<img src="//outside.example/img.webp" alt="Demo">`), "published", "draft"), "local relative URL"},
+		{"invalid asset reference", "3.26/index.html", addToPost(`<img src="//outside.example/img.webp" alt="Demo">`), "local relative URL"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -233,11 +236,7 @@ func TestWhatsNewSourceTree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	i := slices.IndexFunc(tree.posts, func(post postSource) bool { return post.id == WelcomePostID })
-	if i < 0 {
+	if !slices.ContainsFunc(tree.posts, func(post postSource) bool { return post.id == WelcomePostID }) {
 		t.Fatal("docs/whats-new must contain the welcome post")
-	}
-	if status := tree.posts[i].meta.status; status != PostPublished {
-		t.Errorf("the welcome post must be published, got %q", status)
 	}
 }

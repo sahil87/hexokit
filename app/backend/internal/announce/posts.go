@@ -15,28 +15,9 @@ const (
 	templateDir  = "_templates"
 )
 
-type PostStatus string
-
-const (
-	PostDraft     PostStatus = "draft"
-	PostPublished PostStatus = "published"
-)
-
-func ParsePostStatus(value string) (PostStatus, error) {
-	switch value {
-	case string(PostDraft):
-		return PostDraft, nil
-	case string(PostPublished):
-		return PostPublished, nil
-	default:
-		return "", fmt.Errorf("hexokit:status must be draft or published, got %q", value)
-	}
-}
-
 type postMetadata struct {
 	title  string
 	teaser string
-	status PostStatus
 }
 
 type postSource struct {
@@ -128,9 +109,6 @@ func readPostTree(source fs.FS) (postTree, error) {
 		post, err := readPost(source, folder, id, "", tree.shared)
 		tree.templates = append(tree.templates, post)
 		problems = append(problems, err)
-		if post.meta.status == PostPublished {
-			problems = append(problems, fmt.Errorf("%s: templates must keep hexokit:status draft", folder))
-		}
 	}
 	return tree, errors.Join(problems...)
 }
@@ -198,22 +176,17 @@ func postFiles(source fs.FS, folder string) (map[string]struct{}, int64, error) 
 	return files, total, errors.Join(append(problems, err)...)
 }
 
-// PublishedPost checks the exact release minor with the same metadata parser
-// used by the generator.
-func PublishedPost(source fs.FS, id string) (bool, error) {
+// PostExists reports whether the exact release minor has a post folder.
+func PostExists(source fs.FS, id string) (bool, error) {
 	if minor, ok := ParsePostID(id); !ok || minor != id {
 		return false, fmt.Errorf("%q is not a release minor", id)
 	}
-	data, err := fs.ReadFile(source, path.Join(id, postPage))
+	_, err := fs.Stat(source, path.Join(id, postPage))
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	meta, err := readPostMetadata(string(data))
-	if err != nil {
-		return false, err
-	}
-	return meta.status == PostPublished, nil
+	return true, nil
 }

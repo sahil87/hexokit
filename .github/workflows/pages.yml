@@ -9,7 +9,11 @@ on:
       - app/backend/internal/announce/**
       - app/backend/go.mod
       - app/backend/go.sum
+      - scripts/latest-release-tag.sh
       - .github/workflows/pages.yml
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
   workflow_dispatch:
 
 concurrency:
@@ -21,17 +25,21 @@ permissions:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: app/backend/go.mod
           cache-dependency-path: app/backend/go.sum
       - name: Generate archive and feed
         working-directory: app/backend
-        run: go run ./cmd/whats-new --output ../../_site
+        run: |
+          latest="$(../../scripts/latest-release-tag.sh)"
+          go run ./cmd/whats-new --output ../../_site --released-through "$latest"
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4.0.0
         with:
           path: _site

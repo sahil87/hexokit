@@ -92,9 +92,9 @@ build-desktop *args:
 test:
     @scripts/test-all.sh
 
-# Run the release reminder checks with fake git
+# Run the release reminder and latest-release-tag checks
 test-release:
-    scripts/test-release.sh
+    scripts/test-release-suite.sh
 
 # Test CLI evidence generation on a throwaway rig
 test-demo:
