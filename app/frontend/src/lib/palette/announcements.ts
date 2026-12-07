@@ -13,12 +13,13 @@ export function buildAnnouncementActions(
   return actions;
 }
 
-/** Palette parity for the notice strip's Details and Got it controls. */
+/** Palette parity for the notice strip's Details, settings link, and Got it controls. */
 export function buildNoticeActions(
   hasNotice: boolean,
   expanded: boolean,
   toggleDetails: () => void,
   dismiss: () => void,
+  openSettings?: () => void,
 ): PaletteAction[] {
   if (!hasNotice) return [];
   return [
@@ -27,6 +28,9 @@ export function buildNoticeActions(
       label: expanded ? "Notice: Hide details" : "Notice: Show details",
       onSelect: toggleDetails,
     },
+    ...(openSettings
+      ? [{ id: "notice-open-settings", label: "Notice: Open settings", onSelect: openSettings }]
+      : []),
     { id: "notice-dismiss", label: "Notice: Got it", onSelect: dismiss },
   ];
 }

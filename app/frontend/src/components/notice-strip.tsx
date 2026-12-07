@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "@tanstack/react-router";
-import { markAnnouncement } from "@/api/client";
 import { useToast } from "@/components/toast";
-import { TELEMETRY_NOTICE_ID, noticeLinkKind, searchLinkParams, type AnnouncementNotice } from "@/lib/announcements";
+import { TELEMETRY_NOTICE_ID, noticeLinkKind, type AnnouncementNotice } from "@/lib/announcements";
 import { commitTelemetryPreference } from "@/lib/palette/telemetry";
 
 type Props = {
@@ -10,6 +8,10 @@ type Props = {
   expanded: boolean;
   onToggleDetails: () => void;
   onDismiss: () => void;
+  /** Reports the notice as displayed; the provider dedupes per page load. */
+  onShown: (id: string) => void;
+  /** Hands a `?` link to the provider, which dismisses and merges its params. */
+  onFollowLink: (href: string) => void;
 };
 
 const BUTTON =
@@ -21,21 +23,13 @@ const LINK = "inline-flex min-h-7 items-center rounded border border-border px-3
  * as the telemetry notice). It sits in the app-layout flow under the top bar,
  * never as an overlay, so it works on mobile and beside a native web guest.
  */
-export function NoticeStrip({ notice, expanded, onToggleDetails, onDismiss }: Props) {
+export function NoticeStrip({ notice, expanded, onToggleDetails, onDismiss, onShown, onFollowLink }: Props) {
   const { addToast } = useToast();
-  const navigate = useNavigate();
-  const shownRef = useRef<string | null>(null);
   const [turningOff, setTurningOff] = useState(false);
 
-  // `shown` starts the daemon's notice grace period and arms the welcome post
-  // on a fresh install. Once per page load, not once per render or remount.
   useEffect(() => {
-    if (shownRef.current === notice.id) return;
-    shownRef.current = notice.id;
-    void markAnnouncement(notice.id, "shown").catch((err: unknown) => {
-      addToast(err instanceof Error ? err.message : "Could not save announcement", "error");
-    });
-  }, [addToast, notice.id]);
+    onShown(notice.id);
+  }, [notice.id, onShown]);
 
   async function turnOff() {
     setTurningOff(true);
@@ -49,28 +43,15 @@ export function NoticeStrip({ notice, expanded, onToggleDetails, onDismiss }: Pr
     }
   }
 
-  function followSearch(href: string) {
-    const params = searchLinkParams(href);
-    onDismiss();
-    void navigate({
-      to: ".",
-      unsafeRelative: "path",
-      search: (previous: Record<string, unknown>) => ({ ...previous, ...params }),
-      hash: true,
-      resetScroll: false,
-      hashScrollIntoView: false,
-    });
-  }
-
   return (
     <aside
       aria-label="Notice"
       data-notice-strip=""
       className="flex shrink-0 flex-col gap-2 border-b border-l-2 border-border border-l-signal-yellow bg-bg-card px-2 py-1.5 text-xs"
     >
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <span className="min-w-0 flex-1 break-words font-medium sm:truncate" title={notice.title}>{notice.title}</span>
-        <div className="flex shrink-0 items-center gap-2">
+      <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
+        <span data-notice-strip-title="" className="min-w-0 break-words font-medium sm:flex-1 sm:truncate" title={notice.title}>{notice.title}</span>
+        <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
           <button type="button" aria-expanded={expanded} className={BUTTON} onClick={onToggleDetails}>
             Details <span aria-hidden="true">{expanded ? "▴" : "▾"}</span>
           </button>
@@ -83,7 +64,7 @@ export function NoticeStrip({ notice, expanded, onToggleDetails, onDismiss }: Pr
         </div>
       </div>
       {expanded && (
-        <div data-notice-strip-body="" className="flex max-h-[40vh] flex-col gap-2 overflow-y-auto">
+        <div data-notice-strip-body="" className="flex max-h-[40vh] min-h-0 flex-col gap-2 overflow-y-auto">
           {notice.body.split("\n\n").map((paragraph, i) => (
             <p key={i} className="break-words text-text-secondary">{paragraph}</p>
           ))}
@@ -92,7 +73,7 @@ export function NoticeStrip({ notice, expanded, onToggleDetails, onDismiss }: Pr
               {notice.links.map(({ label, href }) => noticeLinkKind(href) === "external" ? (
                 <a key={href} className={LINK} href={href} target="_blank" rel="noopener noreferrer">{label}</a>
               ) : noticeLinkKind(href) === "search" && (
-                <button key={href} type="button" className={LINK} onClick={() => followSearch(href)}>{label}</button>
+                <button key={href} type="button" className={LINK} onClick={() => onFollowLink(href)}>{label}</button>
               ))}
             </div>
           )}

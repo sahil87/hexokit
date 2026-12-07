@@ -427,7 +427,10 @@ export function AppLayout() {
  *  `PaletteActionsProvider` they feed. */
 function AppLayoutContent() {
   const { increaseTerminalFont, decreaseTerminalFont, resetTerminalFont } = useChromeDispatch();
-  const { preview, readPreview, dismissPreview, notice, noticeExpanded, toggleNoticeDetails, dismissNotice } = useAnnouncements();
+  const {
+    preview, readPreview, dismissPreview, notice, noticeExpanded, toggleNoticeDetails, dismissNotice,
+    reportNoticeShown, followNoticeLink,
+  } = useAnnouncements();
   const previewPlacement = useAnnouncementPreviewPlacement();
   useShellNotifications();
 
@@ -582,6 +585,8 @@ function AppLayoutContent() {
           expanded={noticeExpanded}
           onToggleDetails={toggleNoticeDetails}
           onDismiss={dismissNotice}
+          onShown={reportNoticeShown}
+          onFollowLink={followNoticeLink}
         />
       )}
       {!popoutChromeless && preview && previewPlacement === "ticker" && (

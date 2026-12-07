@@ -65,7 +65,10 @@ import { SETTINGS_PLACES, type SettingsAddressInput } from "@/lib/settings-addre
  * list, so chord and palette can never drift.
  */
 export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot): PaletteAction[] {
-  const { openHelp, preview, dismissPreview, older, newer, notice, noticeExpanded, toggleNoticeDetails, dismissNotice } = useAnnouncements();
+  const {
+    openHelp, preview, dismissPreview, older, newer, notice, noticeExpanded, toggleNoticeDetails, dismissNotice,
+    noticeSettingsHref, followNoticeLink,
+  } = useAnnouncements();
   const announcementActions = useMemo(
     () => buildAnnouncementActions(openHelp, preview ? dismissPreview : undefined, older, newer),
     [openHelp, preview, dismissPreview, older, newer],
@@ -73,8 +76,14 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
   // The notice strip's own controls (Constitution V): listed only while a
   // compiled notice is undismissed, and mirroring the strip's state.
   const noticeActions = useMemo(
-    () => buildNoticeActions(Boolean(notice), noticeExpanded, toggleNoticeDetails, dismissNotice),
-    [notice, noticeExpanded, toggleNoticeDetails, dismissNotice],
+    () => buildNoticeActions(
+      Boolean(notice),
+      noticeExpanded,
+      toggleNoticeDetails,
+      dismissNotice,
+      noticeSettingsHref ? () => followNoticeLink(noticeSettingsHref) : undefined,
+    ),
+    [notice, noticeExpanded, toggleNoticeDetails, dismissNotice, noticeSettingsHref, followNoticeLink],
   );
   const matches = useMatches();
   const router = useRouter();

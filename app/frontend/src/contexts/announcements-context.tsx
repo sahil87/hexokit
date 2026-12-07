@@ -1,10 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useNavigate } from "@tanstack/react-router";
 import { markAnnouncement } from "@/api/client";
 import { AnnouncementDialog, announcementThemeHash } from "@/components/announcement-dialog";
 import { useToast } from "@/components/toast";
 import { useAnnouncementSlot } from "@/contexts/session-context";
 import {
-  announcementHistory, announcementKey, firstUnreadNotice, pickAnnouncement, type AnnouncementNotice,
+  announcementHistory, announcementKey, firstUnreadNotice, noticeLinkKind, pickAnnouncement, searchLinkParams,
+  type AnnouncementNotice,
 } from "@/lib/announcements";
 import { fetchWhatsNew, watchAmbientWhatsNew, type WhatsNewPost } from "@/lib/whats-new";
 
@@ -28,6 +30,12 @@ type AnnouncementActions = {
   noticeExpanded: boolean;
   toggleNoticeDetails: () => void;
   dismissNotice: () => void;
+  /** Records the first display of a notice for this page load, at most once per ID. */
+  reportNoticeShown: (id: string) => void;
+  /** The notice's `?` settings link, when it has one. */
+  noticeSettingsHref?: string;
+  /** Merges a notice's `?` link into the current route and dismisses the notice. */
+  followNoticeLink: (href: string) => void;
 };
 
 const NO_POSTS: WhatsNewPost[] = [];
@@ -35,6 +43,7 @@ const NO_POSTS: WhatsNewPost[] = [];
 const AnnouncementsContext = createContext<AnnouncementActions>({
   preview: null, unreadCount: 0, openHelp: () => {}, readPreview: () => {}, dismissPreview: () => {},
   notice: null, noticeExpanded: false, toggleNoticeDetails: () => {}, dismissNotice: () => {},
+  reportNoticeShown: () => {}, followNoticeLink: () => {},
 });
 
 export function useAnnouncements() {
@@ -44,10 +53,12 @@ export function useAnnouncements() {
 export function AnnouncementsProvider({ children }: { children: ReactNode }) {
   const slot = useAnnouncementSlot();
   const { addToast } = useToast();
+  const navigate = useNavigate();
   const [ambient, setAmbient] = useState<{ minor: string; posts: WhatsNewPost[] } | null>(null);
   const [reader, setReader] = useState<Reader | null>(null);
   const [noticeExpanded, setNoticeExpanded] = useState(false);
   const requestEpoch = useRef(0);
+  const shownNotices = useRef(new Set<string>());
   const enabledMinor = slot?.whats_new ? slot.minor : "";
   const ambientPosts = ambient?.minor === enabledMinor ? ambient.posts : NO_POSTS;
   const candidate = useMemo(() => pickAnnouncement(slot, ambientPosts), [slot, ambientPosts]);
@@ -61,7 +72,6 @@ export function AnnouncementsProvider({ children }: { children: ReactNode }) {
     });
   }, [enabledMinor]);
 
-  // A notice opens collapsed; the state resets when the displayed notice changes.
   const noticeID = notice?.id;
   useEffect(() => {
     setNoticeExpanded(false);
@@ -73,10 +83,31 @@ export function AnnouncementsProvider({ children }: { children: ReactNode }) {
     });
   }, [addToast]);
 
+  const reportNoticeShown = useCallback((id: string) => {
+    if (shownNotices.current.has(id)) return;
+    shownNotices.current.add(id);
+    mark(id, "shown");
+  }, [mark]);
+
   const toggleNoticeDetails = useCallback(() => setNoticeExpanded((current) => !current), []);
   const dismissNotice = useCallback(() => {
     if (notice) mark(notice.id, "dismiss");
   }, [mark, notice]);
+  const followNoticeLink = useCallback((href: string) => {
+    if (!notice) return;
+    const params = searchLinkParams(href);
+    dismissNotice();
+    void navigate({
+      to: ".",
+      unsafeRelative: "path",
+      search: (previous: Record<string, unknown>) => ({ ...previous, ...params }),
+      hash: true,
+      resetScroll: false,
+      hashScrollIntoView: false,
+    });
+  }, [dismissNotice, navigate, notice]);
+
+  const noticeSettingsHref = notice?.links.find((link) => noticeLinkKind(link.href) === "search")?.href;
 
   const history = useMemo(() => {
     if (!reader || reader.status === "loading") return [];
@@ -128,9 +159,11 @@ export function AnnouncementsProvider({ children }: { children: ReactNode }) {
     older: index > 0 ? older : undefined,
     newer: index >= 0 && index < history.length - 1 ? newer : undefined,
     notice, noticeExpanded, toggleNoticeDetails, dismissNotice,
+    reportNoticeShown, noticeSettingsHref, followNoticeLink,
   }), [
     preview, unreadCount, openHelp, readPreview, dismissPreview, index, history.length, older, newer,
     notice, noticeExpanded, toggleNoticeDetails, dismissNotice,
+    reportNoticeShown, noticeSettingsHref, followNoticeLink,
   ]);
 
   return (

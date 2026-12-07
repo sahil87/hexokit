@@ -1,14 +1,17 @@
 /**
- * Each case runs on the isolated Host page at a desktop or touch viewport with
- * the shared announcement fixture, which intercepts the state socket, notice
- * POSTs, and hosted release requests; dismissal updates the mock's replay
- * state. Hosted previews are disabled so the compiled notice is the only
+ * Each case runs on the isolated Host page with the shared announcement
+ * fixture, which intercepts the state socket, notice POSTs, and hosted release
+ * requests; dismissal updates the mock's replay state. The desktop and touch
+ * cases run at their own viewports and use the fixture; the small-phone case
+ * sets 360×640, and the palette and shown-once cases use the default viewport.
+ * Hosted previews are disabled so the compiled notice is the only
  * announcement surface. Settings reads and the Turn off case use the rig's
  * daemon, which restores the initial telemetry preference even on failure. No
  * host-global settings are changed beyond that restored preference.
  */
 import { expect, test, type Page } from "@playwright/test";
 import { mockAnnouncements, telemetryNotice } from "./_announcements";
+import { openPalette } from "./_ready";
 
 const KEY = "telemetry.enabled";
 
@@ -154,3 +157,93 @@ for (const { name, width, height, touch } of [
     });
   });
 }
+
+/**
+ * Proves: at a small phone viewport the expanded strip stacks its controls
+ * under a full-width title, caps the body, and leaves the stage taller than
+ * zero.
+ *
+ * Steps:
+ * 1. Load the Host page at 360×640 with an undismissed notice.
+ * 2. Expand Details and wait for the body.
+ * 3. Measure the stage height, the body height, the title width, and the control row's position.
+ * 4. Verify the stage is positive, the body is capped, the title spans the strip, and the controls sit below it.
+ */
+test("the expanded strip leaves the stage visible on a small phone", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await mockAnnouncements(page, { slot: { entries: [telemetryNotice], whats_new: false } });
+  await page.goto("/");
+  const strip = page.getByRole("complementary", { name: "Notice" });
+  await strip.getByRole("button", { name: "Details" }).click();
+  await expect(strip.getByText("Command-line tools report once.")).toBeVisible();
+
+  const metrics = await page.evaluate(() => {
+    const stripEl = document.querySelector("[data-notice-strip]")!;
+    const body = document.querySelector("[data-notice-strip-body]")!;
+    const title = document.querySelector("[data-notice-strip-title]")!;
+    const control = stripEl.querySelector("button")!;
+    return {
+      stageHeight: document.querySelector(".rk-app-stage")!.getBoundingClientRect().height,
+      stripHeight: stripEl.getBoundingClientRect().height,
+      bodyHeight: body.getBoundingClientRect().height,
+      viewport: window.innerHeight,
+      titleWidth: title.getBoundingClientRect().width,
+      titleBottom: title.getBoundingClientRect().bottom,
+      controlTop: control.getBoundingClientRect().top,
+    };
+  });
+  expect(metrics.stageHeight).toBeGreaterThan(0);
+  expect(metrics.stripHeight).toBeLessThan(metrics.viewport);
+  expect(metrics.bodyHeight).toBeLessThanOrEqual(metrics.viewport * 0.4 + 1);
+  expect(metrics.titleWidth).toBeGreaterThanOrEqual(300);
+  expect(metrics.controlTop).toBeGreaterThanOrEqual(metrics.titleBottom - 1);
+});
+
+/**
+ * Proves: each notice is reported shown once per page load, even after the
+ * strip switches to another notice and back.
+ *
+ * Steps:
+ * 1. Load with the telemetry notice and confirm its single shown mark.
+ * 2. Deliver a newer unread notice first in the slot and confirm its shown mark.
+ * 3. Dismiss the newer notice so the strip returns to the telemetry notice.
+ * 4. Verify the telemetry notice is displayed again with no repeated shown mark.
+ */
+test("reports each notice shown once per page load", async ({ page }) => {
+  const fake = await mockAnnouncements(page, { slot: { entries: [telemetryNotice], whats_new: false } });
+  await page.goto("/");
+  const strip = page.getByRole("complementary", { name: "Notice" });
+  const newer = { ...telemetryNotice, id: "newer-notice", title: "A newer notice" };
+  await expect.poll(() => fake.mutations).toEqual([`${telemetryNotice.id}/shown`]);
+
+  fake.updateSlot({ entries: [newer, telemetryNotice] });
+  await expect(strip).toContainText(newer.title);
+  await expect.poll(() => fake.mutations).toEqual([`${telemetryNotice.id}/shown`, `${newer.id}/shown`]);
+
+  fake.updateSlot({ entries: [{ ...newer, dismissed: true }, telemetryNotice] });
+  await expect(strip).toContainText(telemetryNotice.title);
+  await page.waitForTimeout(300);
+  expect(fake.mutations).toEqual([`${telemetryNotice.id}/shown`, `${newer.id}/shown`]);
+});
+
+/**
+ * Proves: the palette's notice settings action opens the telemetry switch and
+ * dismisses the notice, matching the strip's Settings link.
+ *
+ * Steps:
+ * 1. Load with an undismissed telemetry notice.
+ * 2. Choose Notice: Open settings from the palette.
+ * 3. Verify the telemetry address, the cleared strip, and the dismissal mark.
+ */
+test("the palette opens the notice's settings and dismisses", async ({ page }) => {
+  const fake = await mockAnnouncements(page, { slot: { entries: [telemetryNotice], whats_new: false } });
+  await page.goto("/");
+  const search = await openPalette(page);
+  await search.fill("Notice: Open settings");
+  await page.getByRole("option").filter({ has: page.getByText("Notice: Open settings", { exact: true }) }).click();
+
+  await expect(page).toHaveURL((url) => url.searchParams.get("settings") === "all/telemetry.enabled");
+  await expect(page.getByRole("complementary", { name: "Notice" })).toBeHidden();
+  await expect.poll(() => fake.mutations)
+    .toEqual([`${telemetryNotice.id}/shown`, `${telemetryNotice.id}/dismiss`]);
+});

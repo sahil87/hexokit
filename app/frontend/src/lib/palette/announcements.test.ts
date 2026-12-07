@@ -20,11 +20,22 @@ it("offers the notice controls only while a notice is undismissed", () => {
   expect(buildNoticeActions(false, false, toggle, dismiss)).toEqual([]);
   const collapsed = buildNoticeActions(true, false, toggle, dismiss);
   expect(collapsed.map((action) => action.label)).toEqual(["Notice: Show details", "Notice: Got it"]);
-  expect(collapsed[0].id).toBe("notice-details");
-  expect(collapsed[1].id).toBe("notice-dismiss");
+  expect(collapsed.map((action) => action.id)).toEqual(["notice-details", "notice-dismiss"]);
   collapsed.forEach((action) => action.onSelect());
   expect(toggle).toHaveBeenCalledOnce();
   expect(dismiss).toHaveBeenCalledOnce();
   expect(buildNoticeActions(true, true, toggle, dismiss).map((action) => action.label)[0]).toBe("Notice: Hide details");
 });
 
+it("offers the notice's settings link when it has one", () => {
+  const toggle = vi.fn();
+  const dismiss = vi.fn();
+  const openSettings = vi.fn();
+  const actions = buildNoticeActions(true, false, toggle, dismiss, openSettings);
+  expect(actions.map((action) => action.id)).toEqual(["notice-details", "notice-open-settings", "notice-dismiss"]);
+  expect(actions.map((action) => action.label)).toEqual([
+    "Notice: Show details", "Notice: Open settings", "Notice: Got it",
+  ]);
+  actions[1].onSelect();
+  expect(openSettings).toHaveBeenCalledOnce();
+});

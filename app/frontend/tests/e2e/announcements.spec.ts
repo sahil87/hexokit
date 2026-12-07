@@ -13,7 +13,7 @@
  */
 import { expect, test } from "@playwright/test";
 import {
-  laterTitle, liveStateSocketWithSlot, mockAnnouncements, newestTitle, notice, olderTitle, telemetryNotice, welcomeTitle,
+  laterTitle, liveStateSocketWithSlot, mockAnnouncements, newestTitle, notice, olderTitle, telemetryNotice, WELCOME_POST_ID, welcomeTitle,
 } from "./_announcements";
 import { openPalette, resolveWindow, seedComposeStrip } from "./_ready";
 import { TMUX_SERVER, createSession, killSession } from "./_tmux";
@@ -63,14 +63,17 @@ test("desktop card reads and pages through hosted posts", async ({ page }) => {
 
 /**
  * Proves: a fresh install sees the telemetry notice as a strip with no
- * What's-new card, and the welcome post appears as the corner card once the
- * notice is dismissed.
+ * What's-new card, the welcome post appears as the corner card once the notice
+ * is dismissed, and reading it opens first in history and hands the card to
+ * the release post.
  *
  * Steps:
  * 1. Load a fresh install whose only notice is the telemetry notice and whose feed has the welcome post.
  * 2. Verify the strip shows the notice, no reader opens, and the shown mark is written.
  * 3. Click Got it, confirm the strip clears, and check the dismiss mark.
- * 4. Check the card shows the welcome title with a Welcome chip.
+ * 4. Check the card shows the welcome title with a Welcome chip, then press Read.
+ * 5. Verify the reader opens the welcome frame first in history and the welcome read mark.
+ * 6. Close the reader and verify the card now offers the running minor's post.
  */
 test("fresh install shows the welcome post after the telemetry notice", async ({ page }) => {
   const fake = await mockAnnouncements(page, {
@@ -91,6 +94,20 @@ test("fresh install shows the welcome post after the telemetry notice", async ({
   await expect(preview).toHaveAttribute("data-announcement-preview", "card");
   await expect(preview).toContainText(welcomeTitle);
   await expect(preview.getByText("Welcome", { exact: true })).toBeVisible();
+  await preview.getByRole("button", { name: "Read" }).click();
+
+  const dialog = page.getByRole("dialog", { name: "What's new" });
+  const iframe = dialog.locator("iframe");
+  await expect(iframe).toHaveAttribute("title", welcomeTitle);
+  await expect(iframe).toHaveAttribute("src", new RegExp(`/${WELCOME_POST_ID}/#mode=(light|dark)&bg=[0-9a-f]{6}`));
+  await expect(dialog.getByText("1 of 3")).toBeVisible();
+  await expect.poll(() => fake.mutations).toEqual([
+    `${telemetryNotice.id}/shown`, `${telemetryNotice.id}/dismiss`, `posts/${WELCOME_POST_ID}/read`,
+  ]);
+
+  await dialog.getByRole("button", { name: "Close announcement" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(preview).toContainText(newestTitle);
 });
 
 /**
@@ -210,13 +227,13 @@ test("compiled notices use the strip and never open the reader", async ({ page }
 });
 
 /**
- * Proves: a failed ambient fetch stays quiet, while Help explains the
- * failure, keeps hosted history and offers the archive link.
+ * Proves: a failed ambient fetch stays quiet, while Help explains the failure
+ * and offers the archive link.
  *
  * Steps:
  * 1. Load with a failed list and a dismissed notice in the slot.
  * 2. Confirm the ambient fetch occurred without a small form or strip.
- * 3. Open What's new from Help and check the archive link.
+ * 3. Open What's new from Help and check the error copy and archive link.
  */
 test("feed failure is quiet until Help opens the reader", async ({ page }) => {
   const fake = await mockAnnouncements(page, { slot: { entries: [{ ...notice, dismissed: true }] }, failList: true });
