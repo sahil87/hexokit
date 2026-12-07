@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -375,6 +376,16 @@ func TestSkillCoreIndexesEveryTopic(t *testing.T) {
 // blanked before an invocation is parsed.
 var skillTopicQuotedRe = regexp.MustCompile(`"[^"]*"|'[^']*'`)
 
+// skillTopicPlaceholderRe matches a `<placeholder>` argument such as `<slug>`
+// or `<absolute plan path>`. It is blanked like a quoted word so its `<` is not
+// read as a redirect; a heredoc (`<<'EOF'`) and a real redirect (`< file`)
+// never start with a letter after the `<`, so they still end the invocation.
+var skillTopicPlaceholderRe = regexp.MustCompile(`<[A-Za-z][^<>]*>`)
+
+// skillTopicOptionalRe matches an optional flag written in brackets, such as
+// `[--mode <mode>]`; the brackets are dropped so the flag is still resolved.
+var skillTopicOptionalRe = regexp.MustCompile(`\[(-[^\]]*)\]`)
+
 // skillTopicCommandRe marks where an rk invocation starts in a fenced shell
 // line: `rk ` at line start or after whitespace, `(` or `$`.
 var skillTopicCommandRe = regexp.MustCompile(`(?:^|[\s($])rk `)
@@ -392,19 +403,65 @@ func TestSkillTopicCommandsResolve(t *testing.T) {
 	}
 }
 
+// The example parser keeps the flags after a placeholder, on a continued
+// line and inside optional brackets, so a renamed flag there still fails.
+func TestSkillTopicInvocationsKeepEveryFlag(t *testing.T) {
+	page := "```sh\n" +
+		"rk operator -L <slug> --dir <repo> --json   # comment\n" +
+		"rk cron add \"<wake text>\" -L <slug> --once \\\n" +
+		"  --role conductor --fresh-after 1h\n" +
+		"rk operator request conductor-plan --text <plan path> [--mode <mode>] --json\n" +
+		"rk context save --name conductor <<'EOF_NOTE'\n" +
+		"```\n"
+	want := []string{
+		"rk operator -L QUOTED --dir QUOTED --json",
+		"rk cron add QUOTED -L QUOTED --once   --role conductor --fresh-after 1h",
+		"rk operator request conductor-plan --text QUOTED --mode QUOTED --json",
+		"rk context save --name conductor",
+	}
+	if got := skillTopicInvocations([]byte(page)); !slices.Equal(got, want) {
+		t.Errorf("invocations = %q, want %q", got, want)
+	}
+}
+
 func assertSkillTopicExamples(t *testing.T, content []byte) {
 	t.Helper()
-	inFence := false
 	checked := 0
+	for _, invocation := range skillTopicInvocations(content) {
+		if assertSkillTopicCommand(t, invocation) {
+			checked++
+		}
+	}
+	if checked == 0 {
+		t.Fatal("topic shows no rk commands in fenced blocks")
+	}
+}
+
+// skillTopicInvocations returns every rk invocation in the content's fenced
+// blocks, with continued lines joined, quoted words and placeholders blanked
+// to QUOTED, optional-flag brackets dropped, and each cut at its first
+// separator.
+func skillTopicInvocations(content []byte) []string {
+	var invocations []string
+	inFence := false
+	pending := ""
 	for _, line := range strings.Split(string(content), "\n") {
 		if strings.HasPrefix(strings.TrimSpace(line), "```") {
 			inFence = !inFence
+			pending = ""
 			continue
 		}
 		if !inFence {
 			continue
 		}
+		if cont, ok := strings.CutSuffix(line, "\\"); ok {
+			pending += cont
+			continue
+		}
+		line, pending = pending+line, ""
 		line = skillTopicQuotedRe.ReplaceAllString(line, "QUOTED")
+		line = skillTopicPlaceholderRe.ReplaceAllString(line, "QUOTED")
+		line = skillTopicOptionalRe.ReplaceAllString(line, "$1")
 		for _, loc := range skillTopicCommandRe.FindAllStringIndex(line, -1) {
 			invocation := line[loc[1]-len("rk "):]
 			for _, sep := range skillTopicSeparators {
@@ -412,14 +469,10 @@ func assertSkillTopicExamples(t *testing.T, content []byte) {
 					invocation = invocation[:i]
 				}
 			}
-			if assertSkillTopicCommand(t, strings.TrimSpace(invocation)) {
-				checked++
-			}
+			invocations = append(invocations, strings.TrimSpace(invocation))
 		}
 	}
-	if checked == 0 {
-		t.Fatal("topic shows no rk commands in fenced blocks")
-	}
+	return invocations
 }
 
 // assertSkillTopicCommand resolves one rk invocation against rootCmd: the
@@ -572,6 +625,9 @@ func TestConductorTopicRules(t *testing.T) {
 		"--if-absent respawn --respawn rk --respawn conductor --fresh-after 1h",
 		"rk operator request conductor-plan -L <slug>",
 		"**Subscribe before handing over.**",
+		"rk operator autopilot status -L <slug> --json",
+		"**An old queue blocks the plan.**",
+		"`kickoff: undelivered`",
 		"rk context load conductor",
 		"rk context save --name conductor",
 		"--title Conductor",
@@ -581,7 +637,7 @@ func TestConductorTopicRules(t *testing.T) {
 			t.Errorf("conductor topic missing %q", want)
 		}
 	}
-	for _, banned := range []string{"--every", "--backoff", "--idle-every", "--cron ", "rk mux send"} {
+	for _, banned := range []string{"--every", "--backoff", "--idle-every", "--cron", "rk mux send"} {
 		if strings.Contains(topic, banned) {
 			t.Errorf("conductor topic carries %q", banned)
 		}

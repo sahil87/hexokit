@@ -108,9 +108,9 @@ var skillOperatorTopic []byte
 
 // skillConductorTopic holds the `conductor` topic page, canonical at
 // docs/site/skill/conductor.md and synced beside the other topic pages. It is
-// the machine Conductor's skill, typed into the agent by `rk conductor`'s
-// kickoff. Same embed + drift-guard mechanism and static-only rules as the
-// other topics, and within the ≤150-line budget.
+// the machine Conductor's skill; `rk conductor`'s kickoff tells the agent to
+// run `rk skill conductor`. Same embed + drift-guard mechanism and static-only
+// rules as the other topics, and within the ≤150-line budget.
 //
 //go:embed skill/conductor.md
 var skillConductorTopic []byte

@@ -18,6 +18,7 @@ git -C repo/fab/plans rev-parse --show-toplevel
 
 # § Start an execution, as the page writes it.
 rk mux new demo-plan
+rk operator autopilot status -L demo-plan --json
 (rk operator -L demo-plan --dir "$PWD/repo" --json > operator.json 2> operator.log &) ; for ((i=0; i<80; i++)); do [ -s operator.json ] && break; sleep 0.1; done; cat operator.json
 # The rig's agent is a stub that exits, so the operator window is swapped for a
 # stand-in operator that prints what it is handed, like the Conductor's.

@@ -45,6 +45,7 @@ Inputs: the plan's absolute path, the merge mode only if the user named one, and
 
 ```sh
 rk mux new <slug>                                         # refused if a live server already has the name
+rk operator autopilot status -L <slug> --json             # group <slug> already listed: stop and ask
 rk operator -L <slug> --dir <repo> --json                 # starts the workspace's operator
 rk cron add "<wake text>" -L <slug> --once --wake-on plan-done --group <slug> \
   --role conductor --target-server rk-daemon \
@@ -52,9 +53,10 @@ rk cron add "<wake text>" -L <slug> --once --wake-on plan-done --group <slug> \
 rk operator request conductor-plan -L <slug> --text <absolute plan path> [--mode <mode>] --json
 ```
 
+- **An old queue blocks the plan.** A workspace's queue state is kept by its name and outlives `kill-server`. If the status already lists group `<slug>`, a plan with this slug ran here before and the operator would queue nothing, so plan-done would never come. Stop before starting the operator and ask the user: another workspace name, or the old queue cleared by that operator first.
 - **Subscribe before handing over.** A subscription sees only events recorded after its creation. If the hand-over fails, remove the entry you just created (`rk cron rm <id> -L <slug>`) and tell the user.
 - Pass `--mode` only when the user named a mode. Never choose one; without it the operator's own default applies.
-- `queued: true` in the request receipt is normal: a new operator is still reading its kickoff, and the request runs when it goes idle.
+- `queued: true` in the request receipt is normal: a new operator is still reading its kickoff, and the request runs when it goes idle. If `rk operator` printed `kickoff: undelivered` on stderr (often a trust prompt in a new repository), that operator has not loaded its skill and the hand-over waits: tell the user which workspace's operator needs them.
 - The wake text must stand on its own, since a restarted Conductor may receive it: `Plan <path> finished in workspace <slug>. Follow rk skill conductor: derive, report to the user, start what comes next.`
 - `--fresh-after 1h` matches Claude Code's prompt-cache lifetime: if you sat idle longer, cron restarts you from your note before delivering. `--respawn rk --respawn conductor` brings you back if your window is gone.
 - If `rk mux new` refuses because the name is live, do not take it over: tell the user and ask whether to reuse that workspace or use another name. It may be the same plan started by hand.
@@ -129,7 +131,7 @@ Killing a workspace is destructive. Only a workspace your note records as `creat
 tmux -L <workspace> kill-server
 ```
 
-The explicit `-L` is required: the rk tmux guard refuses a bare `kill-server`. Then mark the execution `retired`. A dead workspace's cron entries never fire, so nothing else needs removing.
+The explicit `-L` is required: the rk tmux guard refuses a bare `kill-server`. Then mark the execution `retired`. Its queue state stays behind (§ Start an execution). A dead workspace's cron entries never fire, so nothing else needs removing.
 
 ## Gotchas
 

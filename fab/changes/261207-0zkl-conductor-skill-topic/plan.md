@@ -8,7 +8,7 @@
 ### Skill: the `conductor` topic page
 
 #### R1: The page exists and carries the Conductor's rules
-`docs/site/skill/conductor.md` SHALL be a static topic page (`# HexoKit skill: conductor`, the `command -v rk` gate) of at most 150 lines that states, in sections: the Role (one per machine on `rk-daemon`, place and manage executions, never execute plan steps, spawn workers, merge or edit repositories; woken by events and messages, never a loop; re-run the page after a compaction); the confirmation tiers (read-only / recoverable / destructive); On waking (four wake reasons; derive with `rk mux inventory --json`, `rk operator autopilot status -L <ws> --json`, `rk cron list -L <ws> --json`, then `rk context load conductor`, reconcile with live state winning, first-start behaviour on a missing note); Start an execution (slug = workspace = group; `rk mux new`, `rk operator -L --dir --json`, the plan-done subscription with `--role conductor --target-server rk-daemon --if-absent respawn --respawn rk --respawn conductor --fresh-after 1h`, then `rk operator request conductor-plan`; subscribe before hand-over and remove the subscription if hand-over fails; `--mode` only when the user named one; default repo = plan's git root; a name clash is asked); reusing a workspace only when the user names it (`created: no`, never retired); plan-done handling; timers (one-shot `--in`/`--at` on `rk-daemon`, only on the user's request, never repeating); questions and changes inside an execution (no typing into operator/worker panes, no `user-message`; `conductor-plan` is the only lane); Before going idle (save the whole note with `rk context save --name conductor`, the note template); Tell the user (`rk notify … --title Conductor`, once per fact, deduped by the note); Retire (only `created: yes`, after confirmation, no `active`/`waiting` agent, `tmux -L <workspace> kill-server`); a short gotchas list.
+`docs/site/skill/conductor.md` SHALL be a static topic page (`# HexoKit skill: conductor`, the `command -v rk` gate) of at most 150 lines that states, in sections: the Role (one per machine on `rk-daemon`, place and manage executions, never execute plan steps, spawn workers, merge or edit repositories; woken by events and messages, never a loop; re-run the page after a compaction); the confirmation tiers (read-only / recoverable / destructive); On waking (four wake reasons; derive with `rk mux inventory --json`, `rk operator autopilot status -L <ws> --json`, `rk cron list -L <ws> --json`, then `rk context load conductor`, reconcile with live state winning, first-start behaviour on a missing note); Start an execution (slug = workspace = group; `rk mux new`, `rk operator -L --dir --json`, the plan-done subscription with `--role conductor --target-server rk-daemon --if-absent respawn --respawn rk --respawn conductor --fresh-after 1h`, then `rk operator request conductor-plan`; before subscribing, check `rk operator autopilot status -L <slug> --json` and stop and ask the user when the group is already listed (a workspace's queue state outlives `kill-server`); subscribe before hand-over and remove the subscription if hand-over fails; tell the user when `rk operator` reports `kickoff: undelivered`; `--mode` only when the user named one; default repo = plan's git root; a name clash is asked); reusing a workspace only when the user names it (`created: no`, never retired); plan-done handling; timers (one-shot `--in`/`--at` on `rk-daemon`, only on the user's request, never repeating); questions and changes inside an execution (no typing into operator/worker panes, no `user-message`; `conductor-plan` is the only lane); Before going idle (save the whole note with `rk context save --name conductor`, the note template); Tell the user (`rk notify … --title Conductor`, once per fact, deduped by the note); Retire (only `created: yes`, after confirmation, no `active`/`waiting` agent, `tmux -L <workspace> kill-server`); a short gotchas list.
 
 - **GIVEN** a Conductor agent started by `rk conductor`
 - **WHEN** it runs `rk skill conductor`
@@ -30,14 +30,14 @@ The core bundle `docs/site/skill.md` § Topics SHALL carry a line ending `` `rk 
 - **THEN** the schema accepts it and returns the page
 
 #### R4: Drift guards cover the page
-`cmd/rk/skill_test.go` SHALL cover the topic in the byte-identity, canonical-match and line-budget tables and the unknown-topic list; `TestSkillTopicCommandsResolve` SHALL include `conductor`; a `TestConductorTopicRules` test SHALL pin the load-bearing strings and forbid repeating schedules (`--every`, `--backoff`, `--idle-every`, `--cron`) and `rk mux send` in the page.
+`cmd/rk/skill_test.go` SHALL cover the topic in the byte-identity, canonical-match and line-budget tables and the unknown-topic list; `TestSkillTopicCommandsResolve` SHALL include `conductor` and SHALL resolve every flag of a fenced invocation, including flags after a `<placeholder>`, on `\`-continued lines and inside `[--flag …]` brackets; a `TestConductorTopicRules` test SHALL pin the load-bearing strings and forbid repeating schedules (`--every`, `--backoff`, `--idle-every`, `--cron`) and `rk mux send` in the page.
 
 - **GIVEN** a later edit renames a flag the page uses, or drops a pinned rule
 - **WHEN** `just test-backend` runs
 - **THEN** a skill test fails
 
 #### R5: Evidence walks the page's commands on the rig
-`app/backend/tests/demo/conductor-skill.demo` SHALL show `rk skill topics` and `rk skill conductor`, then walk the § Start an execution commands on the rig with stand-in agents, publish a `plan-done` event as autopilot does, run `rk cron tick`, and show the wake delivered to a Conductor stand-in on `rk-daemon` with the subscription consumed. It SHALL be run with `just demo conductor-skill --before`.
+`app/backend/tests/demo/conductor-skill.demo` SHALL show `rk skill topics` and `rk skill conductor`, then walk the § Start an execution commands on the rig with stand-in agents, publish a `plan-done` event as autopilot does, let the rig daemon's own 30-second cron tick fire (no manual tick), and show the wake delivered to a Conductor stand-in on `rk-daemon` with the subscription consumed. It SHALL be run with `just demo conductor-skill --before`.
 
 - **GIVEN** the CLI demo rig
 - **WHEN** `just demo conductor-skill --before` runs
@@ -75,39 +75,50 @@ The core bundle `docs/site/skill.md` § Topics SHALL carry a line ending `` `rk 
 - [x] T003 Extend `app/backend/cmd/rk/skill_test.go` (topic tables, unknown-topic list, `TestSkillTopicCommandsResolve`, new `TestConductorTopicRules`) and any literal topic list in `cmd/rk/mcp_test.go`; run `just lint` and `just test-backend` <!-- R4 -->
 - [x] T004 Write `app/backend/tests/demo/conductor-skill.demo` and run `just demo conductor-skill --before`; keep the transcripts for the PR <!-- R5 -->
 
+### Phase 3: Rework (review cycle 1)
+
+- [x] T005 Fix `skillTopicInvocations` in `app/backend/cmd/rk/skill_test.go`: join `\`-continued lines, blank `<placeholder>` words, drop `[…]` around optional flags; add `TestSkillTopicInvocationsKeepEveryFlag`; tighten the `--cron` ban <!-- R4 -->
+- [x] T006 Add the old-queue check and the `kickoff: undelivered` rule to `docs/site/skill/conductor.md` § Start an execution (and a pointer in § Retire), re-sync; fix the `skillConductorTopic` doc comment in `app/backend/cmd/rk/skill.go` <!-- R1 -->
+
 ## Acceptance
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `docs/site/skill/conductor.md` exists, is static, ≤150 lines, and states every rule listed in R1
-- [ ] A-002 R2: `rk skill conductor` prints the page byte-identically; `rk skill topics` and the help Topics line include `conductor`; the embedded copy matches the canonical file
-- [ ] A-003 R3: The core bundle names `` `rk skill conductor` `` and stays ≤150 lines; `skillTopicIDs` includes `conductor` in sorted order; README's `rk conductor` row names the topic
-- [ ] A-004 R4: The skill tests cover the topic, resolve its fenced commands, and pin its rules; `just test-backend` and `just lint` pass
-- [ ] A-005 R5: `conductor-skill.demo` exists and `just demo conductor-skill --before` produced Before/After transcripts
+- [x] A-001 R1: `docs/site/skill/conductor.md` exists, is static, ≤150 lines, and states every rule listed in R1
+- [x] A-002 R2: `rk skill conductor` prints the page byte-identically; `rk skill topics` and the help Topics line include `conductor`; the embedded copy matches the canonical file
+- [x] A-003 R3: The core bundle names `` `rk skill conductor` `` and stays ≤150 lines; `skillTopicIDs` includes `conductor` in sorted order; README's `rk conductor` row names the topic
+- [x] A-004 R4: The skill tests cover the topic, resolve its fenced commands, and pin its rules; `just test-backend` and `just lint` pass <!-- re-review: skillTopicInvocations joins continued lines, blanks placeholders and drops optional brackets; scoped skill/MCP tests pass -->
+- [x] A-005 R5: `conductor-skill.demo` exists and `just demo conductor-skill --before` produced Before/After transcripts
 
 ### Scenario Coverage
 
-- [ ] A-006 R5: The After transcript shows the plan-done wake text and `[rk event] plan-done` line delivered to the Conductor stand-in on `rk-daemon`, and the subscription consumed
-- [ ] A-007 R1: The page's subscription command matches `rk cron add --help`'s Conductor example flags (`--target-server rk-daemon`, `--respawn rk --respawn conductor`, `--fresh-after 1h`)
+- [x] A-006 R5: The After transcript shows the plan-done wake text and `[rk event] plan-done` line delivered to the Conductor stand-in on `rk-daemon`, and the subscription consumed
+- [x] A-007 R1: The page's subscription command matches `rk cron add --help`'s Conductor example flags (`--target-server rk-daemon`, `--respawn rk --respawn conductor`, `--fresh-after 1h`)
 
 ### Edge Cases & Error Handling
 
-- [ ] A-008 R1: The page covers a failed hand-over (remove the subscription), a live-name clash (ask the user), a missing note (first start), and a workspace with active agents at retirement (do not kill)
-- [ ] A-009 R4: The page contains no repeating-schedule flag and no `rk mux send`
+- [x] A-008 R1: The page covers a failed hand-over (remove the subscription), a live-name clash (ask the user), a missing note (first start), and a workspace with active agents at retirement (do not kill)
+- [x] A-009 R4: The page contains no repeating-schedule flag and no `rk mux send`
+- [x] A-015 R1: The page checks `rk operator autopilot status -L <slug> --json` before subscribing and stops to ask the user when group `<slug>` is already listed; it tells the user about an undelivered operator kickoff <!-- re-review: docs/site/skill/conductor.md:49 and § Start an execution bullets; pinned in TestConductorTopicRules -->
+- [x] A-016 R4: A misspelt flag after a placeholder, on a continued line, or inside `[--flag …]` fails `TestSkillTopicCommandsResolve` <!-- re-review: scratch copy with --dirx, --jsonx, --groupx, --target-serverx, --fresh-afterx, --textx and --modex fails TestSkillTopicCommandsResolve/conductor at every site -->
 
 ### Code Quality
 
-- [ ] A-010 Pattern consistency: The embed var, doc comment, sync row and test rows follow the sibling topics' shape
-- [ ] A-011 No unnecessary duplication: The page points at `rk skill cron`, `rk skill mux` and `rk skill context` for mechanics instead of restating them
-- [ ] A-012 Comment hygiene: New Go comments state constraints, not narration or change IDs
-- [ ] A-013 New features include tests: the new topic is covered by the skill test suite
-- [ ] A-014 PR evidence: CLI Before/After transcripts via `just demo`, run only on the throwaway rig
+- [x] A-010 Pattern consistency: The embed var, doc comment, sync row and test rows follow the sibling topics' shape
+- [x] A-011 No unnecessary duplication: The page points at `rk skill cron`, `rk skill mux` and `rk skill context` for mechanics instead of restating them
+- [x] A-012 Comment hygiene: New Go comments state constraints, not narration or change IDs
+- [x] A-013 New features include tests: the new topic is covered by the skill test suite
+- [x] A-014 PR evidence: CLI Before/After transcripts via `just demo`, run only on the throwaway rig
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
 
 ## Assumptions
 
