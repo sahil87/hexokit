@@ -12,7 +12,7 @@ From `run-kit/ui/index.md` (removed by 260904-39bp-remove-chat-lens):
 
 From `run-kit/index.md` (removed by 260904-owue-chat-lens-residual-renames):
 
-| [chat](chat.md) | Renamed to [agent-send](/run-kit/agent-send.md) — the file's scope (internal/transcript provider registry + transcript.Path resolution, and the shared pane-typed injection engine behind POST /api/windows/{id}/send and the operator-request routes) lives there under its post-rename identifiers. |
+| [chat](chat.md) | Renamed to [agent-send](/run-kit/agent-send.md) — the file's scope (the shared pane-typed injection engine behind POST /api/windows/{id}/send and the operator-request routes) lives there under its post-rename identifiers; the internal/transcript provider registry it also covered is since removed entirely — gig's chat client (`gigfacts.ChatPath`/`ChatLocator`) owns transcript resolution now (261207-0upn-chats-launch-from-gig). |
 
 From `run-kit/ui/index.md` (removed by 260911-hcon-cron-surface-consolidation):
 

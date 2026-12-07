@@ -90,3 +90,7 @@
 {"action":"exit","driver":"fab-fff","duration_s":314,"event":"stage-transition","stage":"review","state":"done","ts":"2026-12-07T11:12:08Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-07T11:12:08Z"}
 {"event":"review","result":"passed","ts":"2026-12-07T11:12:08Z"}
+{"action":"start","cli":"claude","effort":"high","event":"dispatch","kind":"reuse","model":"auto[1m]","run":"efb033c4","rung":"pane","stage":"hydrate","ts":"2026-12-07T11:12:48Z"}
+{"action":"end","cli":"claude","duration_s":853,"effort":"high","event":"dispatch","kind":"reuse","model":"auto[1m]","run":"efb033c4","rung":"pane","stage":"hydrate","state":"done","ts":"2026-12-07T11:27:01Z"}
+{"action":"exit","driver":"fab-fff","duration_s":1236,"event":"stage-transition","stage":"hydrate","state":"done","ts":"2026-12-07T11:32:44Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-07T11:32:44Z"}

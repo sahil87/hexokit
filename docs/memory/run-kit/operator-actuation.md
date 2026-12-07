@@ -315,8 +315,10 @@ worktree, rolled-up agent state + duration, fab change/stage when non-empty,
 the PR rollup `PrState`/`PrChecks`/`PrReview` filled only when `PrURL` is
 non-nil, the current label state (`Color`/`Marker`/`Flair`, `""` when unset —
 only the `color-tabs` row writer renders them), and the per-row transcript
-JSONL path via `transcript.Path` — one
-resolution per window filling both the row and the corpus), every non-operator
+JSONL path via the daemon's chat locator (`locator.Path`, gig's `chat path` behind
+it — one resolution per window filling both the row and the corpus; a cached
+file path costs nothing, an opencode window runs gig's export once per
+request), every non-operator
 agent-session-carrying window additionally into the transcript corpus, a ref
 that fails to resolve degrading to a PATH-LESS table row and an OMITTED corpus
 row, never an error. After fact derivation and BEFORE render/delivery, a template
@@ -379,42 +381,39 @@ all derivable (Constitution X): the subject's `windowId` (`@N`), current `Name`,
 `WorktreePath`, `FabChange`/`FabStage` (rendered only when `FabChange` is
 non-empty), and — for a template declaring `requiresAgentSessionRef` — the
 transcript JSONL absolute path resolved from the subject's reconciled
-`AgentProvider`/`AgentSessionRef` via `transcript.Path` (the exported
-`TranscriptLocator` seam — [agent-send](/run-kit/agent-send.md) § Adapter interface +
-provider registry). A subject with no reconciled agent session is a 404-class
-error (`"no agent session for this window"`); an unresolvable transcript
-(`ErrInvalidRef`/`ErrTranscriptNotFound`) maps through `writeTranscriptError`,
-the transcript-read 404-class vocabulary; `ErrNoAdapter` is a 404 naming the
-provider. (260904-bf1l-agent-session-identity-rename)
+`AgentProvider`/`AgentSessionRef` through the chat locator
+(`locator.Path` → gig's `chat path` — [agent-send](/run-kit/agent-send.md)
+§ `ChatPath`). A subject with no reconciled agent session is a 404-class
+error (`"no agent session for this window"`); the `Locates` capability gate
+runs FIRST from ONE coherent facts snapshot (`SetGigFactsSnapshot`), so a
+provider whose chats gig cannot locate is a 404 `gig cannot locate "<cli>"
+chats` — and while the daemon holds no usable facts the snapshot's load
+error is the 500 answer instead, never a capability 404; an unresolvable
+chat (`ErrInvalidChat`/`ErrChatNotFound`) maps through `writeTranscriptError`,
+the transcript-read 404-class vocabulary. (260904-bf1l-agent-session-identity-rename; gig locator 261207-0upn-chats-launch-from-gig)
 For a window-scoped template NOT declaring `requiresAgentSessionRef`, the
 derivation attempts transcript resolution OPPORTUNISTICALLY instead: a
-non-empty `AgentSessionRef` whose `transcript.Path` resolves fills
-`operatorFacts.TranscriptPath`; an empty ref or any resolution error
-(`ErrInvalidRef`/`ErrTranscriptNotFound`/`ErrNoAdapter`, or no reconciled
-agent session) leaves it empty and delivery proceeds — no transcript-related
+non-empty `AgentSessionRef` whose CLI `Locates` chats and whose `locator.Path`
+resolves fills `operatorFacts.TranscriptPath`; an empty ref, a CLI gig cannot
+locate, or any resolution error (`ErrInvalidChat`/`ErrChatNotFound`, or no
+reconciled agent session) leaves it empty and delivery proceeds — no transcript-related
 404 is reachable on this path (the load-bearing difference from the
 `requiresAgentSessionRef` templates, whose 404-class behavior is unchanged).
 The `user-message` template renders no transcript line. For `fix-tab-name`,
 an empty transcript path requires a live agent pane. If neither source is
 available, delivery returns 404.
 
-Resolution spans six provider adapters — every registered provider except
-copilot, which deliberately has none (identity + lifecycle only, so its
-subjects always surface the `ErrNoAdapter` 404 naming the provider) — behind
-the same `transcript.Path` seam, and consumers treat any provider whose
-transcript resolves exactly like claude (nnqu). For opencode no on-disk
-transcript exists: resolution runs the NATIVE
-`opencode export --sanitize -- <sessionID>` and materializes the JSON AT
-REQUEST TIME ONLY — never on the derive tick (nnqu). Every returned artifact
-path stays valid for a 1-hour grace that exceeds the operator queue's
-30-minute TTL, so a queued request's embedded path is still readable when the
-operator acts (nnqu). At the 16-artifact in-grace cap a new materialization is
-REFUSED (`errExportCapacity`) rather than evicting a path already handed out —
-the capacity check counts every in-grace artifact including one for the ref
-being resolved, so re-resolving an already-exported ref at full capacity is
-refused until the grace expires; the facts builder degrades the refusal by
-omission exactly like any unresolvable ref, so no rendered prompt ever embeds
-a dangling path (nnqu).
+Resolution is gig's per-CLI business, not hexokit's: a CLI whose `chat.locate`
+names a reader resolves its conversation file (a file path is cached for
+daemon life); opencode's `chat.locate` is an export argv, so gig materializes
+the JSON AT REQUEST TIME ONLY — never on the derive tick — and the returned
+export path lives one hour, exceeding the operator queue's 30-minute TTL, so
+a queued request's embedded path is still readable when the operator acts.
+copilot's definition carries no `chat.locate` (identity + lifecycle only), so
+its subjects always surface the `gig cannot locate "copilot" chats` 404.
+Consumers treat any provider whose chat resolves exactly like claude. An
+unresolvable ref degrades by omission — a PATH-LESS table row and an OMITTED
+corpus row — so no rendered prompt ever embeds a dangling path. (nnqu; 261207-0upn-chats-launch-from-gig)
 
 #### Scenario: Subject without a resolvable transcript
 - **GIVEN** a subject window whose reconciled agent session ref is empty or
@@ -648,7 +647,7 @@ It re-derives facts from its own fresh `FetchSessions` result and retains no
 reference to the tick's shared sessions slice (later cache-hit ticks mutate
 it, an unsynchronized read/write race). From the fresh result it re-runs the same gates the live
 path runs (subject window alive and not the operator; agent session ref
-resolvable via `transcript.Path` for `requiresAgentSessionRef` templates;
+its chat locatable (`Locates`) and resolvable via `locator.Path` for `requiresAgentSessionRef` templates;
 `requiresWaiting` still satisfied; `session` scope still names a live session;
 operator window present with a resolvable agent pane), re-renders via the
 entry's registry render func
@@ -741,8 +740,8 @@ run-kit adds no backend spawn path.
 The registry's `find-discussion` entry (`serverScoped: true`,
 `acceptsText: true`) SHALL render the transcript corpus — for every
 non-operator window with a reconciled agent session: session name, `@N`, window
-name, and the absolute transcript JSONL path via `transcript.Path`
-(unresolvable refs omitted, per the broken-ref rule) — then the user's query
+name, and the absolute transcript JSONL path via the chat locator
+(`locator.Path`; unresolvable refs omitted, per the broken-ref rule) — then the user's query
 in the delimited data block, then the instruction to search the corpus
 semantically (read tails, grep for related terms, follow context) and answer
 IN ITS OWN WINDOW, naming the matching window(s) by name and `@N` with a
@@ -980,8 +979,8 @@ The request uses the same pane selection when it needs visible output.
 The palette’s `Operator: Annotate tab` uses
 `canRequestWindowOperatorAction(win, hasOperator)` and requires a readable
 conversation. The server derives `conversationAvailable` once per identified
-window per fetch using the provider’s bounded transcript lookup or its cheap
-`ConversationChecker` probe. Delivery checks the required context again at
+window per fetch through the chat locator’s facts-and-cache `Available`
+answer. Delivery checks the required context again at
 request time and when draining the queue. The flyout displays the note through
 `NoteLine`.
 The fix-name and annotate client call is
@@ -1234,18 +1233,19 @@ fail-closes delivery).
 into permission dialogs).
 *Introduced by*: 260822-fih1-operator-request-fix-tab-name
 
-### Optional `TranscriptLocator` capability, not an Adapter interface change
-**Decision**: the transcript path is exposed as an optional interface the
-transcript-capable providers' adapters implement (six providers — every
-registered provider except copilot), reached via `Lookup` + type-assert behind the
-package-level `transcript.Path`.
-**Why**: the core `Adapter` interface stays provider-neutral (a future
-protocol-based provider may have no on-disk transcript); the guard-bearing
-`locateTranscript` stays the single path-resolution site.
-**Rejected**: widening the `Adapter` interface (forces a meaningless method on
-non-file providers); exporting `locateTranscript` bare (loses provider
-routing).
-*Introduced by*: 260822-fih1-operator-request-fix-tab-name
+### Transcript paths resolve through gig's chat locator, locally floored
+**Decision**: the transcript path resolves through the daemon's gig chat
+locator — `ChatPath` runs gig's `chat path` behind the shared
+`gigfacts.ValidChatRef` floor, and the locator caches file results; a CLI's
+ability to be located at all is its `chat.locate` fact, so the 404 vocabulary
+is capability-derived (`gig cannot locate "<cli>" chats`).
+**Why**: each CLI's chat layout and locate capability are per-CLI facts gig
+already publishes, and the local floor keeps anything path-, glob- or
+shell-bearing out of a gig argv (Constitution I) while gig enforces each
+CLI's own `chat.id` grammar behind it.
+**Rejected**: hexokit-side per-CLI adapters (a drifting duplicate of gig's
+readers); widening an adapter interface (no adapters exist to widen).
+*Introduced by*: 260822-fih1-operator-request-fix-tab-name; 261207-0upn-chats-launch-from-gig
 
 ### Capability derived at window rollup, bounded resolution
 **Decision**: `conversationAvailable` derives once per identified window per

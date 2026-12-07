@@ -231,7 +231,7 @@ paths. (Locked in by `TestAgentHookCmdNeverErrorsOnMalformedInvocation`.)
 installer, and `rk doctor`): one `agentRuntime` descriptor per provider —
 claude, codex, gemini, copilot, kimi, opencode, agy — carrying only the hook
 payload shape: `provider` (the canonical wire token: the
-`@rk_pane_agent_session` prefix and the transcript registry key),
+`@rk_pane_agent_session` prefix and gig's chat-locate routing),
 `sessionIDField`, `compactSource`, `needsJSONOutput`, and
 `idleRequiresFullyIdle`. Process facts — `binary`, `comm`, `host` — are gig's
 (`internal/gigfacts`): the hook writer's ancestor walk reads them from the seed
@@ -536,10 +536,10 @@ lives in [`docs/site/agent-hooks.md`](../../site/agent-hooks.md)): (nnqu)
 - **copilot** (camelCase event names): sessionStart→stamp,
   userPromptSubmitted/preToolUse→active, permissionRequest and
   notification(permission_prompt\|elicitation_dialog)→waiting,
-  notification(agent_idle)/agentStop→idle. Identity + lifecycle **only** — no
-  transcript adapter (a session's identity does not determine a conversation
-  file), so transcript-backed actions stay gated off; see
-  [agent-send](/run-kit/agent-send.md).
+  notification(agent_idle)/agentStop→idle. Identity + lifecycle **only** —
+  gig's facts carry no `chat.locate` for copilot (a session's identity does
+  not determine a conversation file), so transcript-backed actions stay gated
+  off; see [agent-send](/run-kit/agent-send.md).
 - **kimi**: SessionStart→stamp, TurnStarted/PreToolUse→active,
   PermissionRequest→waiting, Stop→idle.
 - **opencode**: session.created→stamp, session.status busy→active,
@@ -978,7 +978,7 @@ hooks.
   no whitespace/control). Any
   violation ⇒ `("", "")` (wholly unknown, mirroring `parseAgentState` tolerance).
   A well-formed **unregistered** provider (e.g. `codex:…`) is NOT rejected —
-  presence-gating is provider-agnostic; adapters are additive.
+  presence-gating is provider-agnostic.
 - **Agent-session reconciliation shares agent-state's per-pane liveness decision.**
   `@rk_pane_agent_session` carries **no pid of its own** (the two-segment schema is fixed), so
   liveness comes from the **same pane's agent-state option** (either name —
@@ -1468,12 +1468,12 @@ hooks at a dev build that will vanish).
 **Decision**: `@rk_pane_agent_session`'s `<session-ref>` for `claude` is the session UUID
 alone, not the transcript path and not both.
 **Why**: the UUID is the official identity for the SDK read APIs, and the
-transcript path is **derivable** from the UUID (the filename IS the UUID —
-`~/.claude/projects/<cwd-slug>/<uuid>.jsonl`, findable by glob), so **Principle X**
+transcript path is **resolvable** from the UUID (gig's `chat path` maps
+`claude:<uuid>` to the conversation file), so **Principle X**
 ("hooks carry only the underivable") says carry only the UUID. A colon-free value
 also keeps the first-colon split trivial.
 **Rejected**: stamping the full path (redundant with the UUID, and path is
-derivable); stamping both (schema bloat, two sources to keep in sync).
+resolvable); stamping both (schema bloat, two sources to keep in sync).
 *Introduced by*: `260713-nh86-chat-session-identity`
 
 ### Liveness borrowed from the same pane's agent-state option (no pid on `@rk_pane_agent_session`)

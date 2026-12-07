@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-07T03:27:20Z", driver: fab-new, iterations: 1, completed_at: "2026-12-07T03:37:18Z", first_started_at: "2026-12-07T03:27:20Z", active_s: 258}
     apply: {started_at: "2026-12-07T11:02:51Z", driver: fab-fff, iterations: 6, completed_at: "2026-12-07T11:06:54Z", first_started_at: "2026-12-07T03:37:18Z", active_s: 17217}
     review: {started_at: "2026-12-07T11:06:54Z", driver: fab-fff, iterations: 6, completed_at: "2026-12-07T11:12:08Z", first_started_at: "2026-12-07T05:42:22Z", active_s: 7005}
-    hydrate: {started_at: "2026-12-07T11:12:08Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-07T11:12:08Z"}
+    hydrate: {started_at: "2026-12-07T11:12:08Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-07T11:32:44Z", first_started_at: "2026-12-07T11:12:08Z", active_s: 1236}
+    ship: {started_at: "2026-12-07T11:32:44Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-07T11:32:44Z"}
 prs: []
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 5087
-    deleted: 3176
-    net: 1911
+    added: 5489
+    deleted: 3174
+    net: 2315
     excluding:
-        added: 4221
-        deleted: 3136
-        net: 1085
+        added: 4551
+        deleted: 3134
+        net: 1417
     tests:
-        added: 2093
-        deleted: 1723
-        net: 370
-    computed_at: "2026-12-07T11:06:54Z"
-    computed_at_stage: apply
+        added: 2354
+        deleted: 1737
+        net: 617
+    computed_at: "2026-12-07T11:32:44Z"
+    computed_at_stage: hydrate
+summary: 'Chats and launch from gig: internal/transcript deleted in favor of gigfacts ChatPath/ChatLocator, capability-gated fork/closed-resume/cron-respawn (fork where can.fork), agentCanFork field, gig-required error-bearing resolvers, start_prompt-driven delivery'
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-07T11:12:08Z
+last_updated: 2026-12-07T11:32:44Z
