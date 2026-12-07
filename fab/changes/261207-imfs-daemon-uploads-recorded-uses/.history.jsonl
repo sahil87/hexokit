@@ -37,3 +37,4 @@
 {"action":"exit","driver":"fab-adopt","duration_s":84,"event":"stage-transition","stage":"hydrate","state":"done","ts":"2026-12-07T10:00:49Z"}
 {"action":"enter","driver":"fab-adopt","event":"stage-transition","stage":"ship","ts":"2026-12-07T10:00:49Z"}
 {"cmd":"git-pr","event":"command","ts":"2026-12-07T10:01:10Z"}
+{"action":"exit","driver":"git-pr","duration_s":515,"event":"stage-transition","stage":"ship","state":"done","ts":"2026-12-07T10:09:24Z"}

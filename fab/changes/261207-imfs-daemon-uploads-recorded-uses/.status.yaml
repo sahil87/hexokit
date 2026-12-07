@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,24 +33,25 @@ stage_metrics:
     apply: {started_at: "2026-12-07T09:49:48Z", driver: fab-adopt, iterations: 4, completed_at: "2026-12-07T09:53:37Z", first_started_at: "2026-12-07T09:21:08Z", active_s: 918}
     review: {started_at: "2026-12-07T09:53:37Z", driver: fab-adopt, iterations: 4, completed_at: "2026-12-07T09:59:25Z", first_started_at: "2026-12-07T09:21:08Z", active_s: 1379}
     hydrate: {started_at: "2026-12-07T09:59:25Z", driver: fab-adopt, iterations: 1, completed_at: "2026-12-07T10:00:49Z", first_started_at: "2026-12-07T09:59:25Z", active_s: 84}
-    ship: {started_at: "2026-12-07T10:00:49Z", driver: fab-adopt, iterations: 1, first_started_at: "2026-12-07T10:00:49Z"}
-prs: []
+    ship: {started_at: "2026-12-07T10:00:49Z", driver: fab-adopt, iterations: 1, completed_at: "2026-12-07T10:09:24Z", first_started_at: "2026-12-07T10:00:49Z", active_s: 515}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1326
 base_branch: main
 summary: The daemon uploads the uses the other shll tools record, on shared telemetry library v0.2.1; status, Settings and notice wording follow
 true_impact:
-    added: 0
-    deleted: 0
-    net: 0
+    added: 1120
+    deleted: 94
+    net: 1026
     excluding:
-        added: 0
-        deleted: 0
-        net: 0
+        added: 752
+        deleted: 67
+        net: 685
     tests:
-        added: 0
-        deleted: 0
-        net: 0
-    computed_at: "2026-12-07T10:00:49Z"
-    computed_at_stage: hydrate
+        added: 532
+        deleted: 9
+        net: 523
+    computed_at: "2026-12-07T10:09:24Z"
+    computed_at_stage: ship
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-07T10:00:49Z
+last_updated: 2026-12-07T10:09:24Z
