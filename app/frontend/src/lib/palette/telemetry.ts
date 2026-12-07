@@ -2,6 +2,7 @@ import { postSettings } from "@/api/client";
 import type { PaletteAction } from "@/components/command-palette";
 
 export const TELEMETRY_ENABLED_KEY = "telemetry.enabled";
+export const TELEMETRY_DETAILS_URL = "https://telemetry.hexokit.com";
 
 export function buildTelemetryActions(
   enabled: unknown,
@@ -14,6 +15,15 @@ export function buildTelemetryActions(
     label: enabled ? "Telemetry: Disable for HexoKit" : "Telemetry: Enable for HexoKit",
     onSelect: () => setEnabled(!enabled),
   }];
+}
+
+/** Keeps the telemetry facts reachable after the notice is dismissed. */
+export function buildTelemetryDetailsAction(): PaletteAction {
+  return {
+    id: "telemetry-details",
+    label: "Telemetry: Open details page",
+    onSelect: () => window.open(TELEMETRY_DETAILS_URL, "_blank", "noopener,noreferrer"),
+  };
 }
 
 

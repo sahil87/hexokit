@@ -1,14 +1,27 @@
 /**
- * Each case runs on the isolated Host page at a desktop or touch viewport.
- * The first two use the shared announcement fixture, which intercepts the
- * state socket, notice POSTs, and hosted release requests; dismissal updates
- * the mock's replay state. The third keeps the rig daemon's live state socket
- * and only presents its compiled notice as unread, so the copy under test is
- * the daemon's own. Settings reads use the rig's daemon. No host-global
- * settings are changed.
+ * Each case runs on the isolated Host page with the shared announcement
+ * fixture, which intercepts the state socket, notice POSTs, and hosted release
+ * requests; dismissal updates the mock's replay state. The desktop and touch
+ * cases run at their own viewports and use the fixture; the small-phone case
+ * sets 360×640, and the palette and shown-once cases use the default viewport.
+ * Hosted previews are disabled so the compiled notice is the only
+ * announcement surface. Settings reads and the Turn off case use the rig's
+ * daemon, which restores the initial telemetry preference even on failure. No
+ * host-global settings are changed beyond that restored preference.
  */
-import { expect, test } from "@playwright/test";
-import { mockAnnouncements, showDaemonNotices, telemetryNotice } from "./_announcements";
+import { expect, test, type Page } from "@playwright/test";
+import { mockAnnouncements, telemetryNotice } from "./_announcements";
+import { openPalette } from "./_ready";
+
+const KEY = "telemetry.enabled";
+
+async function telemetryEnabled(page: Page): Promise<boolean | undefined> {
+  const res = await page.request.get("/api/settings");
+  expect(res.ok()).toBe(true);
+  const body: { settings: Array<{ key: string; value: unknown }> } = await res.json();
+  const value = body.settings.find((entry) => entry.key === KEY)?.value;
+  return typeof value === "boolean" ? value : undefined;
+}
 
 for (const { name, width, height, touch } of [
   { name: "desktop", width: 1280, height: 800, touch: false },
@@ -18,108 +31,219 @@ for (const { name, width, height, touch } of [
     test.use({ viewport: { width, height }, isMobile: touch, hasTouch: touch });
 
     /**
-     * Proves: the notice opens with the approved copy and links. Its Settings
-     * link dismisses the reader and takes the user to the telemetry switch.
+     * Proves: the notice renders as an inline strip under the top bar with a
+     * 2 px yellow left edge, reports itself shown once, and Details expands
+     * the approved copy and links in place without opening the reader.
      *
      * Steps:
-     * 1. Load the Host page with an undismissed notice and verify the copy,
-     *    dashboard link, and shown mark.
-     * 2. Follow Settings and verify the telemetry address and visible row.
-     * 3. Check that the reader closed and reported dismissal.
+     * 1. Load the Host page with an undismissed notice and no hosted previews.
+     * 2. Check the strip sits under the top bar, carries the yellow edge, and the page does not scroll sideways.
+     * 3. Verify no What's-new reader opens and the shown mark was sent once.
+     * 4. Expand Details and verify the body facts, dashboard link, and Settings link.
      */
-    test("shows the telemetry notice and links to its setting", async ({ page }) => {
+    test("shows the telemetry notice strip under the top bar", async ({ page }) => {
       const fake = await mockAnnouncements(page, { slot: { entries: [telemetryNotice], whats_new: false } });
       await page.goto("/");
 
-      const reader = page.getByRole("dialog", { name: "What's new" });
-      await expect(reader.getByRole("heading", { name: telemetryNotice.title, exact: true })).toBeVisible();
-      await expect(reader.getByText(telemetryNotice.body, { exact: true })).toBeVisible();
-      await expect(reader.getByRole("link", { name: "Details and public numbers" })).toHaveAttribute("href", "https://telemetry.hexokit.com");
+      const strip = page.getByRole("complementary", { name: "Notice" });
+      await expect(strip).toBeVisible();
+      await expect(strip).toContainText(telemetryNotice.title);
+      await expect(page.getByRole("dialog", { name: "What's new" })).toBeHidden();
       await expect.poll(() => fake.mutations).toEqual([`${telemetryNotice.id}/shown`]);
+      expect(fake.requests()).toBe(0);
 
-      await reader.getByRole("button", { name: "Settings", exact: true }).click();
+      const layout = await page.evaluate(() => {
+        const bar = document.querySelector("header")!.getBoundingClientRect();
+        const self = document.querySelector("[data-notice-strip]")!.getBoundingClientRect();
+        const style = getComputedStyle(document.querySelector("[data-notice-strip]")!);
+        return {
+          barBottom: bar.bottom,
+          stripTop: self.top,
+          stripWidth: self.width,
+          leftWidth: style.borderLeftWidth,
+          leftColor: style.borderLeftColor,
+          bottomColor: style.borderBottomColor,
+        };
+      });
+      expect(layout.stripTop).toBeGreaterThanOrEqual(layout.barBottom - 1);
+      expect(layout.stripWidth).toBeGreaterThanOrEqual(width - 1);
+      expect(layout.leftWidth).toBe("2px");
+      expect(layout.leftColor).not.toBe(layout.bottomColor);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+      await strip.getByRole("button", { name: "Details" }).click();
+      await expect(strip.getByText("Command-line tools report once.")).toBeVisible();
+      await expect(strip.getByRole("link", { name: "Details and public numbers" }))
+        .toHaveAttribute("href", "https://telemetry.hexokit.com");
+      await expect(strip.getByRole("button", { name: "Settings", exact: true })).toBeVisible();
+      expect(fake.mutations).toEqual([`${telemetryNotice.id}/shown`]);
+    });
+
+    /**
+     * Proves: the strip's Settings link opens the telemetry switch and
+     * dismisses the notice.
+     *
+     * Steps:
+     * 1. Load the Host page with an undismissed notice and expand it.
+     * 2. Follow Settings and verify the telemetry address and visible row.
+     * 3. Check that the strip cleared and the dismissal was reported.
+     */
+    test("the notice's Settings link opens the telemetry switch and dismisses", async ({ page }) => {
+      const fake = await mockAnnouncements(page, { slot: { entries: [telemetryNotice], whats_new: false } });
+      await page.goto("/");
+      const strip = page.getByRole("complementary", { name: "Notice" });
+      await strip.getByRole("button", { name: "Details" }).click();
+      await strip.getByRole("button", { name: "Settings", exact: true }).click();
+
       await expect(page).toHaveURL((url) => url.searchParams.get("settings") === "all/telemetry.enabled");
       const settings = page.getByRole("dialog", { name: "Settings" });
       await expect(settings.getByRole("switch", { name: "telemetry.enabled", exact: true })).toBeInViewport();
-      await expect(reader).toBeHidden();
-      await expect.poll(() => fake.mutations).toEqual([`${telemetryNotice.id}/shown`, `${telemetryNotice.id}/dismiss`]);
+      await expect(strip).toBeHidden();
+      await expect.poll(() => fake.mutations)
+        .toEqual([`${telemetryNotice.id}/shown`, `${telemetryNotice.id}/dismiss`]);
     });
 
     /**
-     * Proves: the close button dismisses the notice across reloads. The notice
-     * remains available on demand in What's new without writing another mark.
+     * Proves: Got it removes the strip and the dismissal survives a reload,
+     * with no What's-new reader ever opening.
      *
      * Steps:
-     * 1. Wait for the reader to mark the notice shown and close it.
-     * 2. Confirm the dismiss mark and reload the page.
-     * 3. Verify the reader stays closed, reopen it from the menu, and check
-     *    that reading the notice from history leaves the marks alone.
+     * 1. Load the Host page with an undismissed notice.
+     * 2. Press Got it and confirm the strip clears and the dismiss mark is written.
+     * 3. Reload and verify the strip stays gone.
      */
-    test("remembers dismissal after closing the reader", async ({ page }) => {
-      const fake = await mockAnnouncements(page, {
-        slot: { entries: [telemetryNotice], whats_new: false },
-        failList: true,
-      });
+    test("Got it dismisses the strip for later loads", async ({ page }) => {
+      const fake = await mockAnnouncements(page, { slot: { entries: [telemetryNotice], whats_new: false } });
       await page.goto("/");
-      const reader = page.getByRole("dialog", { name: "What's new" });
-      const marks = [`${telemetryNotice.id}/shown`, `${telemetryNotice.id}/dismiss`];
-      await expect.poll(() => fake.mutations).toEqual(marks.slice(0, 1));
-      await reader.getByRole("button", { name: "Close announcement" }).click();
-      await expect.poll(() => fake.mutations).toEqual(marks);
+      const strip = page.getByRole("complementary", { name: "Notice" });
+      await expect.poll(() => fake.mutations).toEqual([`${telemetryNotice.id}/shown`]);
+      await strip.getByRole("button", { name: "Got it" }).click();
+      await expect(strip).toBeHidden();
+      await expect.poll(() => fake.mutations)
+        .toEqual([`${telemetryNotice.id}/shown`, `${telemetryNotice.id}/dismiss`]);
 
       await page.reload();
-      await expect(reader).toBeHidden();
-      await page.getByRole("button", { name: "More controls" }).click();
-      await page.getByRole("menuitem", { name: "What's new" }).click();
-      await expect(reader.getByRole("heading", { name: telemetryNotice.title, exact: true })).toBeVisible();
-      await reader.getByRole("button", { name: "Close announcement" }).click();
-      await expect(reader).toBeHidden();
-      expect(fake.mutations).toEqual(marks);
+      await expect(strip).toBeHidden();
+      await expect(page.getByRole("dialog", { name: "What's new" })).toBeHidden();
     });
 
     /**
-     * Proves: the notice this daemon ships states that every shll tool sends
-     * under one shared ID, when sending starts, and how to turn it off for
-     * every tool, and the Settings row it links to says the switch covers
-     * HexoKit only. Nothing overflows the viewport.
+     * Proves: Turn off for HexoKit flips the persisted preference and then
+     * dismisses the notice.
      *
      * Steps:
-     * 1. Load the Host page with the daemon's compiled notice presented as unread.
-     * 2. Check the title, the facts in the body, and the dashboard link.
-     * 3. Check that the page does not scroll sideways.
-     * 4. Follow Settings and read the telemetry row's description.
+     * 1. Read the initial telemetry preference from the rig and load the Host page with an undismissed notice.
+     * 2. Press Turn off for HexoKit.
+     * 3. Verify the preference is off, the strip cleared, and the dismissal was reported.
+     * 4. Restore the starting preference in a finally block.
      */
-    test("the daemon's notice and Settings row describe the shared telemetry", async ({ page }) => {
-      await showDaemonNotices(page);
-      await page.goto("/");
+    test("Turn off for HexoKit flips the switch and dismisses", async ({ page }) => {
+      const initial = await telemetryEnabled(page);
+      expect(typeof initial).toBe("boolean");
+      try {
+        const fake = await mockAnnouncements(page, { slot: { entries: [telemetryNotice], whats_new: false } });
+        await page.goto("/");
+        const strip = page.getByRole("complementary", { name: "Notice" });
+        await strip.getByRole("button", { name: "Turn off for HexoKit" }).click();
 
-      const reader = page.getByRole("dialog", { name: "What's new" });
-      await expect(reader.getByRole("heading", { name: "HexoKit and the other shll tools send anonymous usage pings", exact: true })).toBeVisible();
-      for (const fact of [
-        "shll, fab-kit, gig, wt, idea, tu, hop",
-        "a random ID shared by the shll tools on this machine",
-        "Command-line tools report once",
-        "HexoKit reports when a client first connects and again for each new kind of client, with the kinds connected",
-        "HexoKit starts sending 24 hours after this notice first appears",
-        "run shll telemetry disable or set DO_NOT_TRACK=1",
-        "The Settings switch stops HexoKit's pings only",
-      ]) {
-        await expect(reader.getByText(fact)).toBeVisible();
-      }
-      await expect(reader.getByRole("link", { name: "Details and public numbers" })).toHaveAttribute("href", "https://telemetry.hexokit.com");
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-
-      await reader.getByRole("button", { name: "Settings", exact: true }).click();
-      await expect(reader).toBeHidden();
-      const settings = page.getByRole("dialog", { name: "Settings" });
-      await expect(settings.getByRole("switch", { name: "telemetry.enabled", exact: true })).toBeInViewport();
-      for (const fact of [
-        "and again that day when a new kind of client connects",
-        "a random ID shared by the shll tools on this machine",
-        "Off stops HexoKit's pings only. To turn telemetry off for every shll tool, run shll telemetry disable or set DO_NOT_TRACK=1.",
-      ]) {
-        await expect(settings.getByText(fact).first()).toBeVisible();
+        await expect.poll(() => telemetryEnabled(page)).toBe(false);
+        await expect(strip).toBeHidden();
+        await expect.poll(() => fake.mutations)
+          .toEqual([`${telemetryNotice.id}/shown`, `${telemetryNotice.id}/dismiss`]);
+      } finally {
+        const restored = await page.request.post("/api/settings", { data: { [KEY]: initial } });
+        expect(restored.ok()).toBe(true);
       }
     });
   });
 }
+
+/**
+ * Proves: at a small phone viewport the expanded strip stacks its controls
+ * under a full-width title, caps the body, and leaves the stage taller than
+ * zero.
+ *
+ * Steps:
+ * 1. Load the Host page at 360×640 with an undismissed notice.
+ * 2. Expand Details and wait for the body.
+ * 3. Measure the stage height, the body height, the title width, and the control row's position.
+ * 4. Verify the stage is positive, the body is capped, the title spans the strip, and the controls sit below it.
+ */
+test("the expanded strip leaves the stage visible on a small phone", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await mockAnnouncements(page, { slot: { entries: [telemetryNotice], whats_new: false } });
+  await page.goto("/");
+  const strip = page.getByRole("complementary", { name: "Notice" });
+  await strip.getByRole("button", { name: "Details" }).click();
+  await expect(strip.getByText("Command-line tools report once.")).toBeVisible();
+
+  const metrics = await page.evaluate(() => {
+    const stripEl = document.querySelector("[data-notice-strip]")!;
+    const body = document.querySelector("[data-notice-strip-body]")!;
+    const title = document.querySelector("[data-notice-strip-title]")!;
+    const control = stripEl.querySelector("button")!;
+    return {
+      stageHeight: document.querySelector(".rk-app-stage")!.getBoundingClientRect().height,
+      stripHeight: stripEl.getBoundingClientRect().height,
+      bodyHeight: body.getBoundingClientRect().height,
+      viewport: window.innerHeight,
+      titleWidth: title.getBoundingClientRect().width,
+      titleBottom: title.getBoundingClientRect().bottom,
+      controlTop: control.getBoundingClientRect().top,
+    };
+  });
+  expect(metrics.stageHeight).toBeGreaterThan(0);
+  expect(metrics.stripHeight).toBeLessThan(metrics.viewport);
+  expect(metrics.bodyHeight).toBeLessThanOrEqual(metrics.viewport * 0.4 + 1);
+  expect(metrics.titleWidth).toBeGreaterThanOrEqual(300);
+  expect(metrics.controlTop).toBeGreaterThanOrEqual(metrics.titleBottom - 1);
+});
+
+/**
+ * Proves: each notice is reported shown once per page load, even after the
+ * strip switches to another notice and back.
+ *
+ * Steps:
+ * 1. Load with the telemetry notice and confirm its single shown mark.
+ * 2. Deliver a newer unread notice first in the slot and confirm its shown mark.
+ * 3. Dismiss the newer notice so the strip returns to the telemetry notice.
+ * 4. Verify the telemetry notice is displayed again with no repeated shown mark.
+ */
+test("reports each notice shown once per page load", async ({ page }) => {
+  const fake = await mockAnnouncements(page, { slot: { entries: [telemetryNotice], whats_new: false } });
+  await page.goto("/");
+  const strip = page.getByRole("complementary", { name: "Notice" });
+  const newer = { ...telemetryNotice, id: "newer-notice", title: "A newer notice" };
+  await expect.poll(() => fake.mutations).toEqual([`${telemetryNotice.id}/shown`]);
+
+  fake.updateSlot({ entries: [newer, telemetryNotice] });
+  await expect(strip).toContainText(newer.title);
+  await expect.poll(() => fake.mutations).toEqual([`${telemetryNotice.id}/shown`, `${newer.id}/shown`]);
+
+  fake.updateSlot({ entries: [{ ...newer, dismissed: true }, telemetryNotice] });
+  await expect(strip).toContainText(telemetryNotice.title);
+  await page.waitForTimeout(300);
+  expect(fake.mutations).toEqual([`${telemetryNotice.id}/shown`, `${newer.id}/shown`]);
+});
+
+/**
+ * Proves: the palette's notice settings action opens the telemetry switch and
+ * dismisses the notice, matching the strip's Settings link.
+ *
+ * Steps:
+ * 1. Load with an undismissed telemetry notice.
+ * 2. Choose Notice: Open settings from the palette.
+ * 3. Verify the telemetry address, the cleared strip, and the dismissal mark.
+ */
+test("the palette opens the notice's settings and dismisses", async ({ page }) => {
+  const fake = await mockAnnouncements(page, { slot: { entries: [telemetryNotice], whats_new: false } });
+  await page.goto("/");
+  const search = await openPalette(page);
+  await search.fill("Notice: Open settings");
+  await page.getByRole("option").filter({ has: page.getByText("Notice: Open settings", { exact: true }) }).click();
+
+  await expect(page).toHaveURL((url) => url.searchParams.get("settings") === "all/telemetry.enabled");
+  await expect(page.getByRole("complementary", { name: "Notice" })).toBeHidden();
+  await expect.poll(() => fake.mutations)
+    .toEqual([`${telemetryNotice.id}/shown`, `${telemetryNotice.id}/dismiss`]);
+});

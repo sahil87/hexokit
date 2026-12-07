@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Anonymous HexoKit usage telemetry through the shared shll sender. Covers client kinds including PWA, UTC-day recording and rechecks, the HexoKit and machine-wide switches, the in-app notice, shared state, and CLI status gates."
+description: "Anonymous HexoKit usage telemetry through the shared shll sender. Covers client kinds including PWA, UTC-day recording and rechecks, the HexoKit and machine-wide switches, the in-app notice strip, shared state, and CLI status gates."
 ---
 # Anonymous Usage Telemetry
 
@@ -38,6 +38,8 @@ The sender wakes on a connection signal, a one-minute tick, or the one-minute de
 ### Requirement: Notice grace period
 
 Both `rk serve` and `rk telemetry status` use the `NoticeGate` from `daemonTelemetryConfig()`. It reads the first-shown mark for `shared-telemetry-notice` from the announcement store in `<state>/announcements.json`. A missing, unreadable, malformed, or zero mark keeps the gate closed. Only the mark for this in-app notice qualifies, even if the shared state contains a mark from another tool's terminal notice.
+
+The frontend records that mark when the notice strip first displays the notice. Each page load reports `shown` at most once per notice, so the 24-hour grace period starts at the first render of the strip. [Notice strip](/run-kit/announcements.md#notice-strip)
 
 The sender copies the in-app timestamp with `shared.MarkNoticeShown(mark)` and waits until 24 hours after the in-app mark. The shared library uses its own `notice.json` under the shll telemetry state directory. If `Send` reports a missing shared mark or active shared grace period, the daemon clears its in-memory record of the copy and tries again on recheck. [Compiled notice and host marks](/run-kit/announcements.md#compiled-notices)
 

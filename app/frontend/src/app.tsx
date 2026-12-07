@@ -1,5 +1,6 @@
 import { AnnouncementsProvider, useAnnouncements } from "@/contexts/announcements-context";
 import { AnnouncementPreview, useAnnouncementPreviewPlacement } from "@/components/announcement-preview";
+import { NoticeStrip } from "@/components/notice-strip";
 import { lazy, Suspense, useEffect, useRef, useMemo, useState, useCallback, useSyncExternalStore } from "react";
 import { useNavigate, useMatches, useSearch, useLocation, useRouter, Outlet } from "@tanstack/react-router";
 import {
@@ -426,7 +427,10 @@ export function AppLayout() {
  *  `PaletteActionsProvider` they feed. */
 function AppLayoutContent() {
   const { increaseTerminalFont, decreaseTerminalFont, resetTerminalFont } = useChromeDispatch();
-  const { preview, readPreview, dismissPreview } = useAnnouncements();
+  const {
+    preview, readPreview, dismissPreview, notice, noticeExpanded, toggleNoticeDetails, dismissNotice,
+    reportNoticeShown, followNoticeLink,
+  } = useAnnouncements();
   const previewPlacement = useAnnouncementPreviewPlacement();
   useShellNotifications();
 
@@ -575,8 +579,18 @@ function AppLayoutContent() {
         )}
         {!hideTopBar && <RootTopBar />}
       </div>
+      {!popoutChromeless && notice && (
+        <NoticeStrip
+          notice={notice}
+          expanded={noticeExpanded}
+          onToggleDetails={toggleNoticeDetails}
+          onDismiss={dismissNotice}
+          onShown={reportNoticeShown}
+          onFollowLink={followNoticeLink}
+        />
+      )}
       {!popoutChromeless && preview && previewPlacement === "ticker" && (
-        <AnnouncementPreview item={preview} placement="ticker" onRead={readPreview} onDismiss={dismissPreview} />
+        <AnnouncementPreview post={preview} placement="ticker" onRead={readPreview} onDismiss={dismissPreview} />
       )}
       <div className="rk-app-stage relative flex-1 min-h-0">
         <Suspense fallback={null}>
@@ -607,7 +621,7 @@ function AppLayoutContent() {
           <SettingsDialog />
         </Suspense>
         {!popoutChromeless && preview && previewPlacement === "card" && (
-          <AnnouncementPreview item={preview} placement="card" onRead={readPreview} onDismiss={dismissPreview} />
+          <AnnouncementPreview post={preview} placement="card" onRead={readPreview} onDismiss={dismissPreview} />
         )}
       </div>
     </div>

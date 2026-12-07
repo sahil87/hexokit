@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Compiled notices, including the must-see telemetry notice, and hosted What's new posts, including the fresh-install welcome post. Covers the registry, durable marks and the welcome-pending flag, state socket and POST routes, post validation, the generated feed and archive, browser caching, automatic preview selection, and the reader's iframe contract."
+description: "Compiled notices, including the must-see telemetry notice rendered as a strip under the top bar, and hosted What's new posts, including the fresh-install welcome post. Covers the registry, durable marks and the welcome-pending flag, state socket and POST routes, post validation, the generated feed and archive, browser caching, automatic preview selection, and the reader's iframe contract."
 ---
 # Announcements
 
@@ -12,7 +12,22 @@ The registry contains one `must-see` notice, **HexoKit and the other shll tools 
 
 The copy states that HexoKit starts sending 24 hours after the first display of this notice. It gives `shll telemetry disable` and `DO_NOT_TRACK=1` as toolkit-wide opt-outs and explains that the Settings switch applies only to HexoKit. **Details and public numbers** links to the public dashboard. **Settings** opens the overlay at `telemetry.enabled` via `?settings=all/telemetry.enabled`. [Public dashboard](https://telemetry.hexokit.com) · [Telemetry notice gate](/run-kit/telemetry.md#requirement-notice-grace-period)
 
-All compiled notices appear in history, including dismissed notices. Any undismissed notice is eligible regardless of the hosted-feed setting. The newest eligible notice takes priority in automatic selection.
+The newest undismissed notice renders as an inline notice strip under the top bar. Compiled notices never appear in What's-new history and are never chosen by the automatic preview. Any undismissed notice is eligible regardless of the hosted-feed setting, and it holds every automatic post preview until it is dismissed.
+
+## Notice strip
+
+`app/frontend/src/components/notice-strip.tsx` renders the newest undismissed entry from the host `announcements` slot directly under the top bar. It is full width and inline in the layout, so it pushes the stage down rather than covering it, and it never renders in a chrome-less popout. The strip uses `bg-bg-card`, a bottom border, and a 2 px `signal-yellow` left edge (`signal-yellow` is the defined attention hue; `accent-yellow` has no theme token). It does not animate.
+
+Collapsed, the strip shows the notice `title`, **Details**, **Turn off for HexoKit** only for `shared-telemetry-notice`, and **Got it**. The title truncates to one line where there is room and wraps on phones, where the controls move to their own row.
+
+- **Details** expands the body in place as paragraphs split on `\n\n`, with the notice links beneath. The body caps at 40 vh and scrolls internally, so short viewports keep a usable stage. Details writes no mark.
+- **Got it** posts `dismiss`.
+- **Turn off for HexoKit** commits `telemetry.enabled=false` and dismisses only after the write succeeds; a failed write shows an error toast and leaves the strip up.
+- HTTPS links open in a new tab with `noopener noreferrer`. A `?` link merges its parameters into the current route and dismisses the notice.
+
+The `AnnouncementsProvider` tracks the notices already reported per page load, and the strip reports each displayed notice once, so `shown` is posted at most once per notice per page load. That mark starts the telemetry grace period. A slot update that dismisses the notice elsewhere removes the strip.
+
+The palette carries the same controls (Constitution V): **Notice: Show details** / **Notice: Hide details** and **Notice: Got it** while a notice is undismissed, **Notice: Open settings** when the notice has a `?` settings link, and always **Telemetry: Open details page** for the public dashboard. HexoKit's own switch is **Telemetry: Disable for HexoKit** / **Enable for HexoKit**.
 
 ## Host marks and delivery
 
@@ -72,25 +87,22 @@ The browser accepts `generated_at` as optional information. It drops invalid ent
 
 Ambient loading requires an enabled setting and a nonempty running minor. It allows one attempt per rolling 24 hours for each browser origin, feed base, and minor. An IndexedDB read-write transaction reserves the attempt across tabs, including viewers on plain HTTP. A best-effort localStorage token claim covers browsers where IndexedDB is unavailable. localStorage keeps the attempt state and last successful list, and storage subscriptions deliver changes within and across tabs. A pending refresh can display the last successful list. Failure silences the ambient preview and counts toward the limit. The initiating tab keeps the completed result in memory if localStorage rejects the write. Ambient loading runs when the enabled minor becomes available.
 
-The live `announcements.whats_new` setting defaults on. Settings → General → Behaviour exposes **Show what's-new banners (loaded from GitHub Pages)**. Off suppresses ambient hosted previews and requests. Help loads the feed on demand independently of the ambient cache and setting, including on development builds. A failed Help request shows **Could not load what's new** and **Open archive** with compiled notices still available. [Settings registry](/run-kit/configuration.md#settings-registry)
+The live `announcements.whats_new` setting defaults on. Settings → General → Behaviour exposes **Show what's-new banners (loaded from GitHub Pages)**. Off suppresses ambient hosted previews and requests. Help loads the feed on demand independently of the ambient cache and setting, including on development builds. A failed Help request shows **Could not load what's new** and **Open archive**. [Settings registry](/run-kit/configuration.md#settings-registry)
 
 ## Preview and reader
 
-On the first valid slot, the newest undismissed compiled notice can open the reader automatically if it is closed. A notice eligible after that slot uses the preview. `pickAnnouncement` selects the automatic preview in this order:
+`pickAnnouncement` selects the automatic preview, and an undismissed compiled notice holds it entirely, so the notice strip and the preview never compete. The order is:
 
-1. The newest undismissed compiled notice.
-2. The welcome post, when `whats_new` is on, the minor is nonempty, the slot's `welcome` is true, and the ambient feed contains `welcome`.
-3. The first release post in feed order whose minor is no newer than the running minor and newer than the highest minor among the read release IDs in `posts_read`. With no release post read, there is no lower bound.
+1. The welcome post, when `whats_new` is on, the minor is nonempty, the slot's `welcome` is true, and the ambient feed contains `welcome`.
+2. The first release post in feed order whose minor is no newer than the running minor and newer than the highest minor among the read release IDs in `posts_read`. With no release post read, there is no lower bound.
 
-With `whats_new` off or an empty minor, no hosted post is selected. Minors compare numerically by major and minor. The `welcome` read mark never counts as a release minor. Any read mark for the running minor, bare or suffixed, suppresses every automatic release post. Reading a fallback post records only its own ID, so an upgrade across several minors produces at most one automatic release card, and older unread posts stay in history. On a fresh install, closing the auto-opened telemetry notice reveals the welcome post as the card or ticker. Reading or dismissing it clears the flag, and later loads fall through to the release-post rule.
+With `whats_new` off or an empty minor, no hosted post is selected. Minors compare numerically by major and minor. The `welcome` read mark never counts as a release minor. Any read mark for the running minor, bare or suffixed, suppresses every automatic release post. Reading a fallback post records only its own ID, so an upgrade across several minors produces at most one automatic release card, and older unread posts stay in history. On a fresh install, dismissing the notice strip reveals the welcome post as the card or ticker. Reading or dismissing it clears the flag, and later loads fall through to the release-post rule.
 
-The root `AnnouncementsProvider` exposes a preview and reader on the app layout. The preview is a nonmodal 288 px desktop corner card with a version chip (the post's release minor, the notice's `MAJOR.MINOR`, or **Welcome** for the welcome post), Read and dismiss controls, two-line title and teaser, and an optional lazy thumbnail. It clears the status bar, the measured toast stack, and a compose strip docked at the stage bottom (the strip publishes `--rk-compose-strip-clearance` from `lib/compose-strip-clearance.ts`; a strip docked in a tile that ends mid-stage is ignored). On mobile or when the desktop layout contains an active native web guest, the preview is an inline ticker below the top bar with a one-line title and 36 px coarse-pointer controls. Must-see notices have a yellow edge. The preview stays hidden while the reader is open.
+The root `AnnouncementsProvider` exposes a preview and reader on the app layout. The preview is a nonmodal 288 px desktop corner card with a version chip (the post's release minor, or **Welcome** for the welcome post), Read and dismiss controls, two-line title and teaser, and an optional lazy thumbnail. It clears the status bar, the measured toast stack, and a compose strip docked at the stage bottom (the strip publishes `--rk-compose-strip-clearance` from `lib/compose-strip-clearance.ts`; a strip docked in a tile that ends mid-stage is ignored). On mobile or when the desktop layout contains an active native web guest, the preview is an inline ticker below the top bar with a one-line title and 36 px coarse-pointer controls. The preview stays hidden while the reader is open.
 
-Read or dismiss on a hosted preview records the post as read. Opening an eligible notice automatically or via Read reports `shown` after it renders, then `dismiss` when the reader closes. The preview's dismiss control sends `dismiss` directly. Slot updates clear the corresponding preview and close an automatically opened or preview-opened notice if another viewer dismisses it. Opening Help and paging through history leave marks alone.
+Read or dismiss on a hosted preview records the post as read. Slot updates that record the post as read clear the preview. Opening Help and paging through history leave marks alone.
 
-The reader uses the shared `Dialog` `wide-sheet` size, a centered panel up to 720 px or a mobile bottom sheet. It traps focus and registers modal presence so the Electron web guest yields while it is open. Help opens at the newest item once the list and host slot are available. History pages oldest to newest by numeric release and reverses feed order within each post minor. The welcome post, when the feed has it, is always included and always first, ahead of release posts and notices. It includes release posts through the running minor, or all posts for an explicit empty minor. Before the host slot arrives, a successful Help fetch shows **Waiting for the host version…**. The footer offers older and newer buttons, position pips, and a count. Escape closes the reader and the unmodified left and right arrow keys page through it.
-
-The reader renders compiled notice text inline. HTTPS notice links open in a new tab with `noopener noreferrer`. Search-parameter links close the reader and merge parameters into the current route.
+The reader uses the shared `Dialog` `wide-sheet` size, a centered panel up to 720 px or a mobile bottom sheet. It traps focus and registers modal presence so the Electron web guest yields while it is open. Help opens at the newest item once the list and host slot are available. History pages oldest to newest by numeric release and reverses feed order within each post minor. The welcome post, when the feed has it, is always included and always first, ahead of release posts. It includes release posts through the running minor, or all posts for an explicit empty minor. Before the host slot arrives, a successful Help fetch shows **Waiting for the host version…**. The footer offers older and newer buttons, position pips, and a count. Escape closes the reader and the unmodified left and right arrow keys page through it.
 
 ## Hosted page contract
 
@@ -101,6 +113,12 @@ The templates fit a 660 × 420 px viewport and remain usable at 320 px wide. `ba
 The shared script forwards unmodified Escape, Left Arrow, and Right Arrow in a framed page. The reader accepts a `postMessage` from the current iframe's window with exactly the fields `source: "hexokit-whats-new"`, `type: "key"`, and `key: "Escape" | "ArrowLeft" | "ArrowRight"`. These keys invoke the same close and paging actions as the reader controls.
 
 ## Design Decisions
+
+### Compiled notices use a separate strip
+**Decision**: An undismissed compiled notice renders as an inline strip under the top bar and holds What's-new's automatic preview until it is dismissed. The notice is compiled into the binary; the `shown`/`dismiss` marks and the telemetry gate carry it.
+**Why**: A consent-style disclosure is not release news. A strip is the familiar cookie-banner shape, it works on mobile and beside a native web guest where a corner card or overlay cannot sit, and showing one thing at a time keeps the fresh install ordered notice → welcome → newest release. Compiling it in keeps a notice about network requests from depending on a network request.
+**Rejected**: Keeping notices in the What's-new reader and corner card, which interrupts with a modal and clutters history, and a bottom strip above the bottom bar. A strip that opens the reader would reintroduce the modal.
+*Introduced by*: 261207-qak3-telemetry-notice-strip
 
 ### Newest-read-minor bound for automatic posts
 **Decision**: The automatic release post is the newest unread post newer than the newest read release post, up to the running minor.

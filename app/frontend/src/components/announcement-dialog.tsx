@@ -1,9 +1,7 @@
 import { useEffect, useRef } from "react";
-import { useNavigate } from "@tanstack/react-router";
 import { Dialog } from "@/components/dialog";
 import { AnnouncementVersionChip } from "@/components/announcement-preview";
-import { noticeLinkKind, type AnnouncementItem } from "@/lib/announcements";
-import { WHATS_NEW_BASE, whatsNewPostURL } from "@/lib/whats-new";
+import { WHATS_NEW_BASE, whatsNewPostURL, type WhatsNewPost } from "@/lib/whats-new";
 
 export function announcementThemeHash(root: HTMLElement = document.documentElement): string {
   const tokens = getComputedStyle(root);
@@ -36,7 +34,7 @@ export function announcementFrameKey(
 }
 
 type Props = {
-  item: AnnouncementItem | undefined;
+  item: WhatsNewPost | undefined;
   position: number;
   count: number;
   status: "loading" | "waiting-for-version" | "ready" | "error";
@@ -46,16 +44,12 @@ type Props = {
   onNewer: () => void;
 };
 
-const LINK = "inline-flex min-h-8 items-center rounded border border-border px-3 text-xs hover:border-accent-green";
 const PAGER_BUTTON = "h-8 min-w-8 rounded border border-border text-lg leading-none enabled:hover:border-accent-green disabled:opacity-35";
 
 export function AnnouncementDialog({
-  item, position, count, status, themeHash, onClose, onOlder, onNewer,
+  item: post, position, count, status, themeHash, onClose, onOlder, onNewer,
 }: Props) {
   const frame = useRef<HTMLIFrameElement>(null);
-  const navigate = useNavigate();
-  const notice = item?.type === "notice" ? item.notice : undefined;
-  const post = item?.type === "post" ? item.post : undefined;
 
   useEffect(() => {
     function handleMessage(event: MessageEvent) {
@@ -70,26 +64,13 @@ export function AnnouncementDialog({
     return () => window.removeEventListener("message", handleMessage);
   }, [onClose, onOlder, onNewer]);
 
-  function followSearch(href: string) {
-    const params = Object.fromEntries(new URLSearchParams(href));
-    onClose();
-    void navigate({
-      to: ".",
-      unsafeRelative: "path",
-      search: (previous: Record<string, unknown>) => ({ ...previous, ...params }),
-      hash: true,
-      resetScroll: false,
-      hashScrollIntoView: false,
-    });
-  }
-
   return (
     <Dialog
       title="What's new"
       size="wide-sheet"
       onClose={onClose}
       headerEnd={<>
-        {item && <AnnouncementVersionChip item={item} />}
+        {post && <AnnouncementVersionChip post={post} />}
         <button
           type="button"
           aria-label="Close announcement"
@@ -114,7 +95,7 @@ export function AnnouncementDialog({
           <a className="text-accent-green-ink underline" href={WHATS_NEW_BASE} target="_blank" rel="noopener noreferrer">Open archive</a>
         </p>
       )}
-      {status === "ready" && !item && <p className="px-1 py-3 text-xs">No announcements yet.</p>}
+      {status === "ready" && !post && <p className="px-1 py-3 text-xs">No announcements yet.</p>}
       {post && (
         <iframe
           key={post.id}
@@ -126,21 +107,6 @@ export function AnnouncementDialog({
           referrerPolicy="no-referrer"
           className="block h-[max(360px,calc(100dvh-7rem))] min-h-[360px] w-full rounded border border-border bg-bg-primary sm:h-[420px]"
         />
-      )}
-      {notice && (
-        <article className="rounded border border-border border-t-2 border-t-accent-yellow bg-bg-card p-4 text-sm">
-          <h3 className="mb-2 text-base font-semibold">{notice.title}</h3>
-          <p className="whitespace-pre-wrap text-text-secondary">{notice.body}</p>
-          {notice.links.length > 0 && (
-            <div className="mt-4 flex flex-wrap gap-2">
-              {notice.links.map(({ label, href }) => noticeLinkKind(href) === "external" ? (
-                <a key={href} className={LINK} href={href} target="_blank" rel="noopener noreferrer">{label}</a>
-              ) : noticeLinkKind(href) === "search" && (
-                <button key={href} type="button" className={LINK} onClick={() => followSearch(href)}>{label}</button>
-              ))}
-            </div>
-          )}
-        </article>
       )}
       {count > 0 && (
         <footer className="mt-2 flex items-center justify-between gap-2 text-text-secondary">
