@@ -41,7 +41,7 @@ func chatRig(t *testing.T, s *Server, found map[string]string) {
 		}
 		return gigfacts.ChatLocation{}, fmt.Errorf("%w: chat %s not found", gigfacts.ErrChatNotFound, ref)
 	}
-	s.SetGigFacts(func() gigfacts.Facts { return facts })
+	s.SetGigFactsSnapshot(func() gigfacts.Snapshot { return gigfacts.Snapshot{Facts: facts} })
 	s.SetChatLocator(gigfacts.NewChatLocatorResolved(func() gigfacts.Facts { return facts }, resolve))
 }
 

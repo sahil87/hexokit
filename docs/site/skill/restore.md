@@ -137,14 +137,14 @@ systemctl show hexokit -p KillMode                # want KillMode=process
 sudo mkdir -p /etc/systemd/system/hexokit.service.d && printf '[Service]\nKillMode=process\n' | sudo tee /etc/systemd/system/hexokit.service.d/killmode.conf && sudo systemctl daemon-reload
 ```
 
-Then record which conversation each pane holds, the one fact snapshots lack. The authoritative map is the pane's own agent-session identity — capture it per server and pane:
+Then record which conversation each pane holds, the one fact snapshots lack. The authoritative map is the pane's own agent-session identity, plus the session/window/pane indices that let you match each restored pane after tmux assigns new ids. Capture it per server and pane; the current option wins, and a pane from before the rename carries only the legacy option, which production still reads:
 
 ```sh
 for s in $(rk mux inventory --json | jq -r '.result.servers[].server'); do
-  tmux -L "$s" list-panes -a -F "$s #{pane_id} #{pane_current_command} #{@rk_pane_agent_session}"
+  tmux -L "$s" list-panes -a -F "$s #{session_name} #{window_index} #{pane_index} #{pane_id} #{pane_current_command} #{@rk_pane_agent_session} #{@rk_pane_chat}"
 done > ~/pane-chats-before-restart.txt
 # supplement: the CLIs' own listings (inconclusive where live is null or a CLI is unlisted)
 gig chat ls --limit 100 --json | jq -r '.result[] | "\(.chat) \(.cwd) live=\(.live)"' >> ~/pane-chats-before-restart.txt
 ```
 
-After the kill, each pane with a `<cli>:<id>` resumes in step 5 by that reference. A pane with no identity was mid-boot or idle-unprompted — treat it as no conversation; a listing marked `live: null` (or a CLI the listing skipped) is unknown liveness, not proof the chat is gone.
+Match a restored pane by its `session:window.pane` indices (the restore keeps names and indices where it can) or by its former command. After the kill, each pane with a `<cli>:<id>` in either identity column resumes in step 5 by that reference. Only a pane with BOTH option columns empty was mid-boot or idle-unprompted — treat that as no conversation. A listing marked `live: null` (or a CLI the listing skipped) is unknown liveness, not proof the chat is gone.

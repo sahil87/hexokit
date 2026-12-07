@@ -1361,14 +1361,68 @@ func TestOperatorRequestTranscriptGates(t *testing.T) {
 		sf := &mockSessionFetcher{result: operatorSessions("idle")}
 		ops := &mockTmuxOps{}
 		router, s := NewTestRouterAndServer(slog.Default(), sf, ops, "host")
-		s.SetGigFacts(func() gigfacts.Facts { return gigfacts.Facts{} })
-		s.SetGigMissing(func() bool { return true })
+		s.SetGigFactsSnapshot(func() gigfacts.Snapshot {
+			return gigfacts.Snapshot{Facts: gigfacts.Facts{}, Err: gigsettings.ErrNotInstalled}
+		})
 		rec := post(t, router, ops)
 		if rec.Code != http.StatusInternalServerError {
 			t.Fatalf("status = %d, want 500; body=%s", rec.Code, rec.Body.String())
 		}
 		if !strings.Contains(rec.Body.String(), "gig is required") {
 			t.Errorf("500 body = %s, want the install hint", rec.Body.String())
+		}
+	})
+
+	t.Run("installed but failing gig is a 500 with its error", func(t *testing.T) {
+		// R7: no usable facts ever loaded (the first refresh failed on an
+		// installed gig), so an empty capability answer must not become a
+		// capability 404. The stored failure is the response.
+		sf := &mockSessionFetcher{result: operatorSessions("idle")}
+		ops := &mockTmuxOps{}
+		router, s := NewTestRouterAndServer(slog.Default(), sf, ops, "host")
+		s.SetGigFactsSnapshot(func() gigfacts.Snapshot {
+			return gigfacts.Snapshot{Facts: gigfacts.Facts{}, Err: errors.New("gig clis --json --full: exit status 1: cannot read definitions")}
+		})
+		rec := post(t, router, ops)
+		if rec.Code != http.StatusInternalServerError {
+			t.Fatalf("status = %d, want 500; body=%s", rec.Code, rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), "cannot read definitions") {
+			t.Errorf("500 body = %s, want the facts-load failure", rec.Body.String())
+		}
+	})
+
+	t.Run("capability and load status come from one snapshot", func(t *testing.T) {
+		// The getter flips state across calls, modelling a facts publish
+		// landing mid-request: the first call reports an empty capability set
+		// with a load error, every later call would report full facts. A
+		// handler that read the capability set and the load status separately
+		// would answer the not-yet-located 404; the ONE coherent snapshot
+		// answers with the load failure instead.
+		facts, err := gigfacts.Parse(gigfactstest.ClisFullT(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sf := &mockSessionFetcher{result: operatorSessions("idle")}
+		ops := &mockTmuxOps{}
+		router, s := NewTestRouterAndServer(slog.Default(), sf, ops, "host")
+		calls := 0
+		s.SetGigFactsSnapshot(func() gigfacts.Snapshot {
+			calls++
+			if calls == 1 {
+				return gigfacts.Snapshot{Facts: gigfacts.Facts{}, Err: errors.New("facts still loading")}
+			}
+			return gigfacts.Snapshot{Facts: facts}
+		})
+		rec := post(t, router, ops)
+		if calls != 1 {
+			t.Errorf("facts snapshot read %d times, want 1 (one coherent view)", calls)
+		}
+		if rec.Code != http.StatusInternalServerError {
+			t.Fatalf("status = %d, want 500 from the first snapshot; body=%s", rec.Code, rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), "facts still loading") {
+			t.Errorf("500 body = %s, want the snapshot's load failure", rec.Body.String())
 		}
 	})
 
@@ -1380,7 +1434,7 @@ func TestOperatorRequestTranscriptGates(t *testing.T) {
 		sf := &mockSessionFetcher{result: operatorSessions("idle")}
 		ops := &mockTmuxOps{}
 		router, s := NewTestRouterAndServer(slog.Default(), sf, ops, "host")
-		s.SetGigFacts(func() gigfacts.Facts { return facts })
+		s.SetGigFactsSnapshot(func() gigfacts.Snapshot { return gigfacts.Snapshot{Facts: facts} })
 		s.SetChatLocator(gigfacts.NewChatLocatorResolved(func() gigfacts.Facts { return facts },
 			func(context.Context, string) (gigfacts.ChatLocation, error) {
 				return gigfacts.ChatLocation{}, gigsettings.ErrNotInstalled

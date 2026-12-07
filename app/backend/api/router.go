@@ -244,29 +244,19 @@ type Server struct {
 	// calls it after its model refresh, so a hand-edited CLI definition takes
 	// effect without a daemon restart; the response body is unchanged.
 	gigFactsRefresh func(context.Context) error
-	// gigFacts, when non-nil, answers the agent-CLI facts the daemon holds
-	// (the capability gates — fork, closed-resume, operator transcript
+	// gigFactsSnapshot, when non-nil, answers ONE coherent view of the
+	// agent-CLI facts the daemon holds and its facts-load status (the
+	// capability gates — fork, closed-resume, operator transcript
 	// availability — read can.fork/can.resume and chat.locate from it,
 	// server-side per Constitution X, never a gig run per request). Nil (the
-	// test router) means nothing is locatable, resumable or forkable.
-	gigFacts func() gigfacts.Facts
+	// test router) means nothing is locatable, resumable or forkable, and no
+	// facts-load failure is reported.
+	gigFactsSnapshot func() gigfacts.Snapshot
 	// chatLocator is the daemon's gig chat locator: operator transcript
 	// paths resolve through it (cached files cost nothing; an OpenCode
 	// window runs gig's export once per request). Nil (the test router)
 	// resolves nothing.
 	chatLocator *gigfacts.ChatLocator
-	// gigMissing, when non-nil, reports that the daemon found no gig on PATH
-	// (its facts store is empty for that reason). The capability gates answer
-	// "gig is required" — the install hint — instead of "this CLI cannot be
-	// located", so a cold start without gig surfaces the actionable error.
-	gigMissing func() bool
-	// closedResumeMu guards closedResumes: per-record resume state (a lock and
-	// the spawn a previous attempt completed). A resume spawns the agent
-	// before killing the placeholder, so a failed kill must not be retried
-	// into a SECOND agent on the same chat id — the state lets a retry finish
-	// cleanup and answer with the existing window.
-	closedResumeMu sync.Mutex
-	closedResumes  map[string]*closedResumeState
 	// sshUser is the username the daemon runs as (os/user.Current at startup,
 	// or SetSSHUser in tests), surfaced on GET /api/health so remote clients
 	// can derive an SSH destination (`user@location.hostname`) when the

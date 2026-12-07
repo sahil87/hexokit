@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strings"
 
 	"rk/internal/gigsettings"
 )
@@ -100,6 +101,14 @@ func ChatPath(ctx context.Context, ref string) (ChatLocation, error) {
 	// it as available and context save would resolve "" against the cwd.
 	if loc.Path == "" || loc.Chat == "" || loc.CLI == "" || loc.ID == "" {
 		return ChatLocation{}, fmt.Errorf("gig chat path %s: incomplete result (chat %q, cli %q, id %q, path %q)", ref, loc.Chat, loc.CLI, loc.ID, loc.Path)
+	}
+	// And it must name THE REQUESTED chat: a success carrying another chat's
+	// identity would let the locator publish (and later serve from its cache)
+	// the wrong transcript for this reference. Compare the whole reference and
+	// both of its halves.
+	cli, id, _ := strings.Cut(ref, ":")
+	if loc.Chat != ref || loc.CLI != cli || loc.ID != id {
+		return ChatLocation{}, fmt.Errorf("gig chat path %s: result names chat %q (cli %q, id %q)", ref, loc.Chat, loc.CLI, loc.ID)
 	}
 	return *loc, nil
 }

@@ -25,19 +25,18 @@ const cronSessionTestRef = "4fe2a1b3-1234-4abc-8def-0123456789ab"
 // cronSessionRespawnStub owns the stubbed seam state for one session-respawn
 // test.
 type cronSessionRespawnStub struct {
-	records    []snapshot.ClosedWindow
-	listErr    error
-	listServer string
-	gitRoot    string // "" ⇒ cwd is not inside a repo
-	spawnErr   error
-	spawnOpts  riff.Options
-	spawned    bool
-	stampOps   []tmux.WindowOptionOp
-	stampWinID string
-	stampErr   error
-	deletedID  string
-	deleteErr  error
-
+	records     []snapshot.ClosedWindow
+	listErr     error
+	listServer  string
+	gitRoot     string // "" ⇒ cwd is not inside a repo
+	spawnErr    error
+	spawnOpts   riff.Options
+	spawned     bool
+	stampOps    []tmux.WindowOptionOp
+	stampWinID  string
+	stampErr    error
+	deletedID   string
+	deleteErr   error
 	readiness   inject.Readiness
 	deliverErr  error
 	deliverText string
@@ -155,7 +154,7 @@ func respawnSessionTestFire(server string) cron.Fire {
 
 // TestCronRespawnSessionResumesAndDeliversPayload: the happy path — the
 // matching record gates clean, the spawn composes checkout mode at the record
-// cwd with ResumePlain (no fork), the record's options are re-stamped and the
+// cwd with ChatResume (no fork), the record's options are re-stamped and the
 // record dropped, and the ENTRY'S PAYLOAD ITSELF (never a kickoff) is
 // delivered on a ready classification. Outcome: respawned, no escalation.
 func TestCronRespawnSessionResumesAndDeliversPayload(t *testing.T) {

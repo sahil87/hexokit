@@ -2,8 +2,12 @@
 # Fixture gig for hosts without one (the e2e/demo rigs): answers --version,
 # the facts read (clis --json --full from the committed v0.5.3 fixture),
 # skills dirs, a plain who, who --resume|--fork, and chat path with shapes
-# matching the v0.5.3 definitions. Path answers are synthetic — no real chat
-# is read, and nothing prints chat content.
+# matching the v0.5.3 definitions. `chat path` mirrors gig's real resolution:
+# a chat is found only when its synthetic store file exists under
+# "$HOME/.gig-stub/chats/<cli>/<id>.jsonl", so an empty fixture home answers
+# "not found" (exit 1) exactly as gig does for an absent conversation. Set
+# GIG_STUB_SYNTHETIC_CHATS=1 to keep the old always-found behavior where a rig
+# only needs a plausible path. Nothing prints chat content.
 case "$1" in
   --version) echo 'gig version v0.5.3' ;;
   clis) cat "${0%/*}/clis-full.json" ;;
@@ -72,11 +76,29 @@ case "$1" in
             exit 2 ;;
         esac
         cli="${3%%:*}"; id="${3#*:}"
+        notfound() {
+          # gig's exit-1 class: a well-formed reference with no chat behind it.
+          # The caller passes the requested reference (a function's own $3 is
+          # its arguments, not the outer script's).
+          printf '%s\n' '{"schema":1,"error":{"code":"operational","message":"chat '"$1"' not found"}}'
+          echo "gig: chat $1 not found" >&2
+          exit 1
+        }
         case "$cli" in
           claude|codex|agy|gemini|kimi)
-            printf '%s\n' '{"schema":1,"result":{"chat":"'"$3"'","cli":"'"$cli"'","id":"'"$id"'","kind":"file","path":"'"$HOME"'/.gig-stub/chats/'"$cli"'/'"$id"'.jsonl"},"warnings":[]}' ;;
+            f="$HOME/.gig-stub/chats/$cli/$id.jsonl"
+            if [ -f "$f" ] || [ "$GIG_STUB_SYNTHETIC_CHATS" = '1' ]; then
+              printf '%s\n' '{"schema":1,"result":{"chat":"'"$3"'","cli":"'"$cli"'","id":"'"$id"'","kind":"file","path":"'"$f"'"},"warnings":[]}'
+            else
+              notfound "$3"
+            fi ;;
           opencode)
-            printf '%s\n' '{"schema":1,"result":{"chat":"'"$3"'","cli":"opencode","id":"'"$id"'","kind":"export","path":"'"$HOME"'/.gig-stub/exports/'"$id"'.jsonl"},"warnings":[]}' ;;
+            f="$HOME/.gig-stub/chats/opencode/$id.jsonl"
+            if [ -f "$f" ] || [ "$GIG_STUB_SYNTHETIC_CHATS" = '1' ]; then
+              printf '%s\n' '{"schema":1,"result":{"chat":"'"$3"'","cli":"opencode","id":"'"$id"'","kind":"export","path":"'"$HOME"'/.gig-stub/exports/'"$id"'.jsonl"},"warnings":[]}'
+            else
+              notfound "$3"
+            fi ;;
           copilot)
             # A known CLI with no chat locator: exit 1, "cannot locate".
             printf '%s\n' '{"schema":1,"error":{"code":"operational","message":"gig cannot locate copilot chats"}}'

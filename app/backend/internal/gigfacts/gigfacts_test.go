@@ -741,6 +741,78 @@ func TestStoreRefreshMissingGig(t *testing.T) {
 	if len(store.Get().CLIs) != 0 {
 		t.Error("failed refresh installed facts")
 	}
+	if !errors.Is(store.LastError(), gigsettings.ErrNotInstalled) {
+		t.Errorf("LastError = %v, want ErrNotInstalled while no facts are usable", store.LastError())
+	}
+}
+
+// TestStoreLastErrorTracksUsableFacts: with no usable facts the last load
+// failure is preserved and surfaced (R7); an installed-but-failing gig keeps
+// ITS error distinguishable from gig-missing, and a successful read clears it.
+// After a successful read a later failure does NOT override — those facts stay
+// usable, so capability answers remain trustworthy.
+func TestStoreLastErrorTracksUsableFacts(t *testing.T) {
+	isolateState(t)
+	t.Setenv("PATH", "")
+	store := NewStore()
+	if err := store.Refresh(context.Background(), nil); !errors.Is(err, gigsettings.ErrNotInstalled) {
+		t.Fatalf("missing-gig Refresh error = %v, want ErrNotInstalled", err)
+	}
+	if !errors.Is(store.LastError(), gigsettings.ErrNotInstalled) {
+		t.Fatalf("LastError = %v, want ErrNotInstalled", store.LastError())
+	}
+
+	testutil.GigOnPath(t, testutil.GigStub{CLIsFullExit: 1})
+	if err := store.Refresh(context.Background(), nil); err == nil {
+		t.Fatal("broken-gig Refresh succeeded, want an error")
+	}
+	if err := store.LastError(); err == nil || errors.Is(err, gigsettings.ErrNotInstalled) {
+		t.Errorf("LastError = %v, want the installed-but-failing gig's own error", err)
+	}
+
+	// A successful read clears it.
+	testutil.GigOnPath(t, testutil.GigStub{})
+	if err := store.Refresh(context.Background(), nil); err != nil {
+		t.Fatalf("Refresh: %v", err)
+	}
+	if err := store.LastError(); err != nil {
+		t.Errorf("LastError = %v after a successful read, want nil", err)
+	}
+	// A later failure must not override usable facts.
+	t.Setenv("PATH", "")
+	if err := store.Refresh(context.Background(), nil); err == nil {
+		t.Fatal("expected a refresh failure")
+	}
+	if err := store.LastError(); err != nil {
+		t.Errorf("LastError = %v after a later failure over usable facts, want nil", err)
+	}
+}
+
+// TestStoreSnapshotPublishesFactsAndStatusTogether: a Snapshot never pairs the
+// previous (empty) capability set with a cleared load error — facts and load
+// status are one publish under the store lock, so a consumer reading the
+// capability set and the failure together cannot see a half-applied refresh.
+func TestStoreSnapshotPublishesFactsAndStatusTogether(t *testing.T) {
+	isolateState(t)
+	t.Setenv("PATH", "")
+	store := NewStore()
+	if err := store.Refresh(context.Background(), nil); !errors.Is(err, gigsettings.ErrNotInstalled) {
+		t.Fatalf("missing-gig Refresh error = %v, want ErrNotInstalled", err)
+	}
+	snap := store.Snapshot()
+	if len(snap.Facts.CLIs) != 0 || !errors.Is(snap.Err, gigsettings.ErrNotInstalled) {
+		t.Fatalf("snapshot before any successful read = %+v, want empty facts + ErrNotInstalled", snap)
+	}
+
+	// A successful publish swaps facts and clears the failure atomically.
+	store.Set(Facts{CLIs: []CLI{{Name: "claude"}}})
+	snap = store.Snapshot()
+	if snap.Err != nil {
+		t.Errorf("snapshot error after a publish = %v, want nil", snap.Err)
+	}
+	if len(snap.Facts.CLIs) != 1 || snap.Facts.CLIs[0].Name != "claude" {
+		t.Errorf("snapshot facts after a publish = %+v, want the published claude row", snap.Facts)
+	}
 }
 
 func TestCachePathUnderStateHome(t *testing.T) {

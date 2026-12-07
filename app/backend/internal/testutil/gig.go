@@ -93,6 +93,10 @@ type GigChatPath struct {
 	Export bool
 	// CLI overrides result.cli; "" derives the ref's provider half.
 	CLI string
+	// Chat / ID override result.chat / result.id; "" derives them from the
+	// requested ref. Used to script an answer that names ANOTHER chat.
+	Chat string
+	ID   string
 	// Exit scripts a non-zero exit — 1 (not found / cannot locate) or 2
 	// (invalid ref / unknown CLI) — with Message on stderr (default wording
 	// mirrors gig's).
@@ -125,9 +129,16 @@ func (a GigChatPath) JSON(ref string) string {
 	if a.Export {
 		kind = "export"
 	}
-	id := ref[strings.IndexByte(ref, ':')+1:]
+	id := a.ID
+	if id == "" {
+		id = ref[strings.IndexByte(ref, ':')+1:]
+	}
+	chat := a.Chat
+	if chat == "" {
+		chat = ref
+	}
 	return GigResult(map[string]any{
-		"chat": ref, "cli": cli, "id": id, "path": a.Path, "kind": kind,
+		"chat": chat, "cli": cli, "id": id, "path": a.Path, "kind": kind,
 	})
 }
 

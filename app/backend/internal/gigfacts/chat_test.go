@@ -169,3 +169,85 @@ func TestChatPathRejectsIncompleteResults(t *testing.T) {
 		})
 	}
 }
+
+// TestChatPathRejectsWrongIdentity: a success naming ANOTHER chat must never
+// be published for the requested reference — the locator would cache it and
+// later serve the wrong transcript for this ref.
+func TestChatPathRejectsWrongIdentity(t *testing.T) {
+	cases := map[string]struct {
+		answer   testutil.GigChatPath
+		wantPath string
+		// wantErr true means the wrong identity must be refused.
+		wantErr bool
+	}{
+		"another chat":    {answer: testutil.GigChatPath{Chat: "codex:other", Path: "/x/other.jsonl"}, wantErr: true},
+		"another cli":     {answer: testutil.GigChatPath{CLI: "codex", Path: "/x/one.jsonl"}, wantErr: true},
+		"another id":      {answer: testutil.GigChatPath{ID: "other", Path: "/x/other.jsonl"}, wantErr: true},
+		"matching answer": {answer: testutil.GigChatPath{Path: "/x/one.jsonl"}, wantPath: "/x/one.jsonl"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, _ = testutil.GigOnPath(t, testutil.GigStub{ChatPaths: map[string]testutil.GigChatPath{claudeRef: tc.answer}})
+			loc, err := ChatPath(context.Background(), claudeRef)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("ChatPath accepted an answer for the wrong chat: %+v", loc)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("ChatPath: %v", err)
+			}
+			if loc.Path != tc.wantPath {
+				t.Errorf("path = %q, want %q", loc.Path, tc.wantPath)
+			}
+		})
+	}
+}
+
+// TestFixtureGigChatPathMirrorsRealResolution: the committed rig fixture must
+// exercise gig's real not-found class for a locator-capable reader — an empty
+// fixture home answers ErrChatNotFound, and creating the synthetic store file
+// flips it to a found location (GIG_STUB_SYNTHETIC_CHATS opts back into an
+// always-found answer for rigs that need only a plausible path).
+func TestFixtureGigChatPathMirrorsRealResolution(t *testing.T) {
+	fixtureDir, err := filepath.Abs("testdata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("GIG_STUB_SYNTHETIC_CHATS", "")
+	t.Setenv("PATH", fixtureDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	if _, err := ChatPath(context.Background(), claudeRef); !errors.Is(err, ErrChatNotFound) {
+		t.Fatalf("empty fixture home: err = %v, want ErrChatNotFound", err)
+	} else if !strings.Contains(err.Error(), claudeRef) {
+		t.Errorf("not-found error %q does not name the requested reference", err)
+	}
+
+	store := filepath.Join(home, ".gig-stub", "chats", "claude", "5d80479e-8f25-46cd-a0d4-e51435508a37.jsonl")
+	if err := os.MkdirAll(filepath.Dir(store), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(store, []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loc, err := ChatPath(context.Background(), claudeRef)
+	if err != nil {
+		t.Fatalf("recorded chat: %v", err)
+	}
+	if loc.Path != store || loc.Kind != ChatKindFile {
+		t.Errorf("location = %+v, want the recorded file %s", loc, store)
+	}
+
+	t.Setenv("GIG_STUB_SYNTHETIC_CHATS", "1")
+	other := "codex:11111111-2222-3333-4444-555555555555"
+	loc, err = ChatPath(context.Background(), other)
+	if err != nil {
+		t.Fatalf("synthetic mode: %v", err)
+	}
+	if !strings.Contains(loc.Path, "11111111-2222-3333-4444-555555555555") {
+		t.Errorf("synthetic path = %q", loc.Path)
+	}
+}

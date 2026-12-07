@@ -7,15 +7,15 @@ issues: []
 progress:
     intake: done
     apply: done
-    review: active
-    hydrate: pending
+    review: done
+    hydrate: active
     ship: pending
     review-pr: pending
 plan:
     generated: true
-    task_count: 25
-    acceptance_count: 44
-    acceptance_completed: 41
+    task_count: 31
+    acceptance_count: 48
+    acceptance_completed: 48
 confidence:
     certain: 8
     confident: 10
@@ -25,30 +25,31 @@ confidence:
     fuzzy: true
     dimensions:
         signal: 78.6
-        reversibility: 82.5
+        reversibility: 82.8
         competence: 83.3
         disambiguation: 78.9
 stage_metrics:
     intake: {started_at: "2026-12-07T03:27:20Z", driver: fab-new, iterations: 1, completed_at: "2026-12-07T03:37:18Z", first_started_at: "2026-12-07T03:27:20Z", active_s: 258}
-    apply: {started_at: "2026-12-07T06:02:08Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-07T06:36:29Z", first_started_at: "2026-12-07T03:37:18Z", active_s: 9565}
-    review: {started_at: "2026-12-07T06:36:29Z", driver: fab-fff, iterations: 2, first_started_at: "2026-12-07T05:42:22Z", active_s: 1186}
+    apply: {started_at: "2026-12-07T11:02:51Z", driver: fab-fff, iterations: 6, completed_at: "2026-12-07T11:06:54Z", first_started_at: "2026-12-07T03:37:18Z", active_s: 17217}
+    review: {started_at: "2026-12-07T11:06:54Z", driver: fab-fff, iterations: 6, completed_at: "2026-12-07T11:12:08Z", first_started_at: "2026-12-07T05:42:22Z", active_s: 7005}
+    hydrate: {started_at: "2026-12-07T11:12:08Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-07T11:12:08Z"}
 prs: []
-base_branch: 261206-2f3x-agent-cli-facts-from-gig
+base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 4647
-    deleted: 3129
-    net: 1518
+    added: 5087
+    deleted: 3176
+    net: 1911
     excluding:
-        added: 3810
-        deleted: 3091
-        net: 719
+        added: 4221
+        deleted: 3136
+        net: 1085
     tests:
-        added: 1867
-        deleted: 1717
-        net: 150
-    computed_at: "2026-12-07T06:36:29Z"
+        added: 2093
+        deleted: 1723
+        net: 370
+    computed_at: "2026-12-07T11:06:54Z"
     computed_at_stage: apply
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-07T06:47:38Z
+last_updated: 2026-12-07T11:12:08Z

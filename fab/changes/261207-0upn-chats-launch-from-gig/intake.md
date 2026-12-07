@@ -124,7 +124,7 @@ The daemon's facts store (KA) is reachable from `api.Server` through a getter wi
 | Site | Today | After |
 |---|---|---|
 | `api/fork.go:184` | `src.Provider` must be `claude` or `codex`; ref must match the Claude UUID regex | `Facts.CanFork(src.Provider)`, else 404 `cannot fork a "<cli>" chat — <cli> cannot fork chats` (still distinct from the no-agent 404); ref must pass the floor, else 404 "malformed agent session ref for this window". `Spawn` gets `Chat: provider+":"+ref, ChatMode: ChatFork`. `forkSessionUUIDRe` and `forkProviderClaude` deleted |
-| `api/closed.go:243` (Recently-closed "Resume agent") | provider must be `claude`; UUID regex; spawns in fork mode (`--resume <id> --fork-session`, "byte-for-byte the fork wiring") | `Facts.CanResume(rec.AgentProvider)`, else 404 `cannot resume a "<cli>" chat — <cli> cannot resume chats`; floor check. `ChatMode: ChatResume` for every CLI (user decision): plain resume continues the same chat id. Claude's closed-window resume changes from a fork (new id) to a plain resume; the window was closed, so no process holds the chat, and the cron respawner already resumes the same ring records this way. The `api/closed.go` comments calling this "byte-for-byte the fork wiring" are rewritten |
+| `api/closed.go:243` (Recently-closed "Resume agent") | provider must be `claude`; UUID regex; spawns in fork mode (`--resume <id> --fork-session`, "byte-for-byte the fork wiring") | `Facts.CanResume(rec.AgentProvider)`, else 404 `cannot resume a "<cli>" chat — <cli> cannot resume chats`; floor check. `ChatMode: ChatFork` when the CLI has `can.fork` (claude, codex — Claude's pre-change behavior; a fork cannot put two agents on one chat id), otherwise `ChatResume` (user decision 2026-12-07, revising the earlier plain-resume-for-all choice). Idempotence of closed-window and cron resume against duplicate agents is a separate change |
 | `cmd/rk/cron_respawn_session.go:59` | `cronSessionResumeProvider = "claude"`; `cronSessionUUIDRe` | the record's provider must have `can.resume` in the facts the daemon holds, else the existing fail-silent `respawn-failed` escalation (message names the CLI); floor check replaces `cronSessionUUIDRe`. `ChatMode: ChatResume` (plain resume, as today: the entry targets this chat id, and a fork's fresh id would orphan it) |
 | `internal/snapshot/restorable.go:59-64` (`OfferWindow.Resumable`) | `isClaudeCommand` (first word's basename is exactly `claude`) | any pane's recorded command resolves through `process` facts (`LookupComm`, the first word's basename) to a CLI with `can.resume`. `internal/snapshot` stays pure: a setter (`SetResumableCommand(func(string) bool)`) applied with the facts; unset → `false`. The snapshot keeps recording the command name and never the chat id. The JSON field and the restore report text (`was running: claude`) are unchanged |
 
@@ -252,7 +252,7 @@ gig who --resume kimi:session_<uuid> --json → command.start [kimi --auto --ses
 
 ## Open Questions
 
-None. The closed-window resume mode was asked at intake and decided (plain resume; assumption 19).
+None. The closed-window resume mode was decided by the user (assumption 19, revised 2026-12-07).
 
 ## Assumptions
 
@@ -276,6 +276,6 @@ None. The closed-window resume mode was asked at intake and decided (plain resum
 | 16 | Confident | Install-hint sentence moves into `gigfacts.InstallHint` so riff and cmd/rk share one sentence | Rule 2 spirit (one place); avoids a second copy of the hint | S:65 R:90 A:80 D:70 |
 | 17 | Confident | `ChatPath` uses `gigsettings.RefreshTimeout` (15 s) | OpenCode's export needs the 15 s hexokit used; 5 s would fail it | S:65 R:90 A:80 D:70 |
 | 18 | Confident | PR evidence: web demos (closed resume for a non-Claude CLI, codex positional task, fork gating) and a CLI transcript for `rk riff` without gig | Rule 6 and Constitution § PR Evidence | S:75 R:85 A:80 D:75 |
-| 19 | Certain | Recently-closed "Resume agent" uses plain resume (`ChatResume`) for every CLI with `can.resume`; Claude changes from fork to plain resume | Asked — user chose plain resume over fork-when-possible | S:95 R:75 A:90 D:95 |
+| 19 | Certain | Recently-closed "Resume agent" forks for CLIs with `can.fork` (claude, codex) and plain-resumes for resume-only CLIs; resume idempotence (closed-window and cron) is a separate change | Asked twice — user first chose plain resume for all; after three review cycles showed duplicate-agent safety needs its own change, user chose fork-where-possible and KB-only scope (2026-12-07) | S:95 R:80 A:90 D:95 |
 
 19 assumptions (5 certain, 14 confident, 0 tentative, 0 unresolved).
