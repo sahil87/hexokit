@@ -107,12 +107,10 @@ export type ProjectSession = {
   /** The group's agent preset (`@rk_ses_agent_preset`) on the wire key
    *  `agent_preset`; absent when unset. Read by the session flyout card. */
   agent_preset?: string;
-  /** Content-conditional operator-home marker, computed backend-side at the
-   *  FetchSessions join: true only for the `_rk-operator` session while every
-   *  window in it carries role "operator". The session and its windows STAY in
-   *  the payload (the pinned operator row's only data source — the window is
-   *  moved, not linked); user-facing session enumerations exclude hidden
-   *  sessions at render. A mixed/stray population keeps it absent. */
+  /** True for a nonempty `_rk-operator` session containing only operator or
+   *  operator-run windows, or a nonempty `_rk-conductor` session containing only
+   *  conductor windows. Session lists omit hidden sessions. The payload
+   *  includes them and their windows for direct access. */
   hidden?: boolean;
   /** Size-arbitrating clients attached to this session, derived server-side
    *  from `tmux list-clients` (control-mode/ignore-size attaches and unsized
@@ -187,10 +185,9 @@ export type WindowInfo = {
    *  only (FLAIR_STATES in themes.ts) — an ambient CSS-only overlay with no
    *  status semantics. */
   flair?: string;
-  /** Window role from the `@rk_win_role` window option: ""/absent (no role) |
-   *  "operator" (the server's operator window — the sidebar pins its row at
-   *  the top of the server's session area; server-scoped radio, enforced
-   *  backend-side so at most one window per server carries it). */
+  /** Role read from `@rk_win_role`. The sidebar pins the server's single
+   *  `operator` window. The launcher owns the `operator-run` and `conductor`
+   *  roles. Empty or absent means the window has no role. */
   role?: string;
   /** Free-text one-line status note, from the `@rk_win_note` window option —
    *  user/agent-authored annotation (the marker/flair user-preference class,

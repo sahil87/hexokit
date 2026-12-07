@@ -78,6 +78,7 @@ the daemon.
 ### Stays flat (deliberately)
 
 - **Conversation verbs**: `present`, `browse`, `notify`, `riff`.
+- **`conductor`** starts or locates the machine's Conductor in `_rk-conductor` on the daemon's tmux server.
 - **Lifecycle core**: `serve` (default), `daemon` (already a family), `url`, `status`, `doctor`, `update`.
 - **Client families**: `desktop`, `code-server`, `remote` — already families; no super-family.
 - **`mcp`** serves MCP over stdio for connectors (`ssh <box> rk mcp`). Use `rk mcp tools` to list a daemon's tools and `rk mcp call` to run one over HTTP. Both use the root `--host` flag and default to the local daemon. [MCP transports and client](mcp.md#client).

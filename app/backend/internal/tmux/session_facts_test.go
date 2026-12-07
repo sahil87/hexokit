@@ -16,6 +16,7 @@ func TestSessionRole(t *testing.T) {
 		{"_rk-iso-5", SessionRoleIso},
 		{"_rk-ctl", SessionRoleControl},
 		{"_rk-operator", SessionRoleOperator},
+		{"_rk-conductor", SessionRoleConductor},
 		{"_rk-future-thing", SessionRoleReserved},
 		{"_rk-", SessionRoleReserved},
 		{"my_rk-notes", SessionRoleUser}, // mid-name prefix is not reserved

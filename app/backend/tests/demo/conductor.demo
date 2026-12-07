@@ -1,0 +1,14 @@
+# The CLI rig provides a private TMUX_TMPDIR and a stub agent launcher.
+rk conductor
+rk daemon start
+# The receipt is available during kickoff, which can outlast the per-line demo timeout.
+(rk conductor --json > conductor-receipt.json 2> conductor-kickoff.log; echo $? > conductor-exit) & for ((i=0; i<80; i++)); do [ -s conductor-receipt.json ] || [ -s conductor-exit ] && break; sleep 0.1; done; test -s conductor-receipt.json && cat conductor-receipt.json
+rk conductor --json
+rk mux sessions --all -L rk-daemon
+window=$(sed -n 's/.*"window": "\(@[0-9][0-9]*\)".*/\1/p' conductor-receipt.json); test -n "$window" && rk tab show "$window" -L rk-daemon
+rk cron add "Check for completed plans" --in 1h --role conductor -L rk-daemon
+rk cron list -L rk-daemon
+# Close the rig-only tab after inspection so the pending kickoff can report its miss.
+tmux -L rk-daemon kill-session -t '=_rk-conductor'
+for ((i=0; i<50; i++)); do [ -s conductor-exit ] && break; sleep 0.1; done; test -s conductor-exit && cat conductor-kickoff.log && exit "$(cat conductor-exit)"
+rk daemon stop

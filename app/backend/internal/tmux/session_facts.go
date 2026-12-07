@@ -13,17 +13,19 @@ import (
 // stored in a tmux option (Constitution II/X: derivable facts are derived, an
 // option would drift from the name that actually drives behavior).
 const (
-	SessionRoleUser     = "user"
-	SessionRolePin      = "pin"
-	SessionRoleIso      = "iso"
-	SessionRoleControl  = "control"
-	SessionRoleOperator = "operator"
-	SessionRoleReserved = "reserved"
+	SessionRoleUser      = "user"
+	SessionRolePin       = "pin"
+	SessionRoleIso       = "iso"
+	SessionRoleControl   = "control"
+	SessionRoleOperator  = "operator"
+	SessionRoleConductor = "conductor"
+	SessionRoleReserved  = "reserved"
 )
 
 // ReservedSessionPrefix is run-kit's reserved session-name namespace. Every
 // infrastructure session run-kit creates is named under it (PinSessionPrefix,
-// IsoSessionPrefix, ControlAnchorSessionName, OperatorSessionName); a prefixed
+// IsoSessionPrefix, ControlAnchorSessionName, OperatorSessionName,
+// ConductorSessionName); a prefixed
 // name matching no known kind classifies SessionRoleReserved, so external consumers that filter
 // on `role != "user"` stay correct when a new reserved kind is introduced.
 const ReservedSessionPrefix = "_rk-"
@@ -52,6 +54,8 @@ func SessionRole(name string) string {
 		return SessionRoleControl
 	case name == OperatorSessionName:
 		return SessionRoleOperator
+	case name == ConductorSessionName:
+		return SessionRoleConductor
 	case strings.HasPrefix(name, ReservedSessionPrefix):
 		return SessionRoleReserved
 	}

@@ -259,6 +259,26 @@ func TestRestart_WhenNotRunning(t *testing.T) {
 	}
 }
 
+func TestTmuxDaemonAbsentDiagnostic(t *testing.T) {
+	for _, tc := range []struct {
+		diagnostic string
+		absent     bool
+	}{
+		{"no server running on /tmp/tmux-1000/scratch", true},
+		{"error connecting to /tmp/tmux-1000/scratch (No such file or directory)", true},
+		{"error connecting to /tmp/tmux-1000/scratch (Connection refused)", true},
+		{"can't find session: rk-daemon", true},
+		{"tmux shim: /missing/bin/tmux: No such file or directory", false},
+		{"No such file or directory", false},
+		{"error connecting to /tmp/tmux-1000/scratch (Permission denied)", false},
+		{"protocol version mismatch", false},
+	} {
+		if got := isTmuxDaemonAbsent(tc.diagnostic); got != tc.absent {
+			t.Errorf("isTmuxDaemonAbsent(%q) = %v, want %v", tc.diagnostic, got, tc.absent)
+		}
+	}
+}
+
 func TestStartWithBinary_InvalidPath(t *testing.T) {
 	if IsRunning() {
 		t.Skip("skipping — production daemon is running")

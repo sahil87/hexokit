@@ -43,12 +43,21 @@ func Run(ctx context.Context, args []string, opts RunOpts) error {
 // failure the error carries trimmed stderr per the same convention as Run
 // (stdout is excluded from the error text).
 func RunOutput(ctx context.Context, args []string, opts RunOpts) ([]byte, error) {
+	out, err := runOutput(ctx, args, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// runOutput retains any stdout captured before a subprocess failure.
+func runOutput(ctx context.Context, args []string, opts RunOpts) ([]byte, error) {
 	cmd := newRunCmd(ctx, args, opts)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, wrapStderr(err, stderr.String())
+		return out, wrapStderr(err, stderr.String())
 	}
 	return out, nil
 }

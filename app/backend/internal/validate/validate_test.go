@@ -539,7 +539,7 @@ func TestParseRole(t *testing.T) {
 		}
 	}
 	// Anything outside the closed set is rejected (case-sensitive, no whitespace
-	// tolerance). "operator-run" is stored-only and not user-settable.
+	// tolerance).
 	invalid := []string{string(RoleOperatorRun), "Operator", "OPERATOR", " operator ", "op", "manager", "worker", "4", "none", "true"}
 	for _, v := range invalid {
 		got, err := ParseRole(v)
@@ -550,6 +550,18 @@ func TestParseRole(t *testing.T) {
 	_, err := ParseRole("bogus")
 	if want := "Role must be one of: operator (or empty to clear)"; err == nil || err.Error() != want {
 		t.Errorf("ParseRole(bogus) error = %v, want %q", err, want)
+	}
+}
+
+func TestParseStoredRole(t *testing.T) {
+	const wantMessage = "Role must be one of: operator (or empty to clear)"
+	for _, role := range []Role{RoleOperatorRun, RoleConductor} {
+		if got, err := ParseStoredRole(role.String()); err != nil || got != role {
+			t.Errorf("ParseStoredRole(%q) = (%q, %v), want (%q, nil)", role, got, err, role)
+		}
+		if got, err := ParseRole(role.String()); got != RoleNone || err == nil || err.Error() != wantMessage {
+			t.Errorf("ParseRole(%q) = (%q, %v), want (RoleNone, %q)", role, got, err, wantMessage)
+		}
 	}
 }
 
@@ -664,7 +676,7 @@ func TestClosedSetConstantsMatchTokens(t *testing.T) {
 		}
 	}
 	check("Marker", asStrings(markerTokens))
-	check("Role", asStrings(roleTokens), string(RoleOperatorRun))
+	check("Role", asStrings(roleTokens), RoleOperatorRun.String(), RoleConductor.String())
 	check("Owner", asStrings(ownerTokens))
 	check("Flair", asStrings(flairTokens))
 }

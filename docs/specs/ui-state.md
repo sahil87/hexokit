@@ -445,7 +445,7 @@ rk tab show       [@N]                                             # dump every 
 `rk tab new`'s default session (no `--session`) is role-aware: outside tmux it
 is the target server's current session; inside tmux it is the caller's own
 session — **unless the caller sits in a run-kit infrastructure session**
-(`_rk-operator`, `_rk-ctl`, `_rk-pin-*`, reserved — the `tmux.SessionRole`
+(`_rk-operator`, `_rk-conductor`, `_rk-ctl`, `_rk-pin-*`, reserved — the `tmux.SessionRole`
 derivation behind `rk mux sessions`), which never gains a spawned window
 beside itself. The pick is then deterministic over the server's `role: user`
 sessions in `rk mux sessions` row order: (1) the sole user session; (2) else

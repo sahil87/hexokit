@@ -14,6 +14,7 @@ import (
 	"rk/internal/cron"
 	"rk/internal/prstatus"
 	"rk/internal/tmux"
+	"rk/internal/validate"
 )
 
 func TestProjectRootDerivation(t *testing.T) {
@@ -489,14 +490,10 @@ func TestResolveAgentContextPane(t *testing.T) {
 	}
 }
 
-// TestOperatorSessionHidden pins the content-conditional hidden rule: the
-// operator session is hidden only while it holds ≥1 window AND every window
-// carries role == "operator"; a mixed/stray population (any non-operator
-// window, or any other session name) yields false so no window can ever become
-// invisible.
-func TestOperatorSessionHidden(t *testing.T) {
+func TestAgentSessionHidden(t *testing.T) {
 	op := tmux.WindowInfo{WindowID: "@1", Role: "operator"}
 	plain := tmux.WindowInfo{WindowID: "@2"}
+	conductor := tmux.WindowInfo{WindowID: "@5", Role: validate.RoleConductor}
 	tests := []struct {
 		name    string
 		session string
@@ -512,18 +509,25 @@ func TestOperatorSessionHidden(t *testing.T) {
 		{"lone non-operator window is visible", tmux.OperatorSessionName, []tmux.WindowInfo{plain}, false},
 		{"empty operator session is not hidden", tmux.OperatorSessionName, nil, false},
 		{"a non-operator session is never hidden", "work", []tmux.WindowInfo{op}, false},
+		{"conductor alone is hidden", tmux.ConductorSessionName, []tmux.WindowInfo{conductor}, true},
+		{"all-conductor multi window is hidden", tmux.ConductorSessionName, []tmux.WindowInfo{conductor, {WindowID: "@6", Role: validate.RoleConductor}}, true},
+		{"conductor with plain window is visible", tmux.ConductorSessionName, []tmux.WindowInfo{conductor, plain}, false},
+		{"conductor with operator window is visible", tmux.ConductorSessionName, []tmux.WindowInfo{conductor, op}, false},
+		{"empty conductor session is visible", tmux.ConductorSessionName, nil, false},
+		{"conductor in a work session is visible", "work", []tmux.WindowInfo{conductor}, false},
+		{"conductor in the operator session is visible", tmux.OperatorSessionName, []tmux.WindowInfo{conductor}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := operatorSessionHidden(tt.session, tt.windows); got != tt.want {
-				t.Errorf("operatorSessionHidden(%q, %d windows) = %v, want %v", tt.session, len(tt.windows), got, tt.want)
+			if got := agentSessionHidden(tt.session, tt.windows); got != tt.want {
+				t.Errorf("agentSessionHidden(%q, %d windows) = %v, want %v", tt.session, len(tt.windows), got, tt.want)
 			}
 		})
 	}
 }
 
 // TestProjectSessionHiddenJSON pins the wire shape: hidden is omitempty —
-// present as true only on a hidden operator session, absent otherwise.
+// present as true on a hidden session, absent otherwise.
 func TestProjectSessionHiddenJSON(t *testing.T) {
 	hidden := ProjectSession{Name: tmux.OperatorSessionName, Hidden: true, Windows: []tmux.WindowInfo{}}
 	b, err := json.Marshal(hidden)

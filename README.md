@@ -214,6 +214,7 @@ For zsh and bash the block also keeps the tmux guard shim (`~/.local/share/rk/sh
 | `rk riff` | Create a worktree + tmux window + agent/command pane(s). |
 | `rk tutorial` | Open the guided tour — an agent-run `tutorial` tab in this session. |
 | `rk operator` | Open the operator — the server-wide orchestrator agent tab (singleton); `request <template>` hands it a templated work item; `autopilot queue|step|stop|status|rm|resume|pause` runs spawn-and-chain queues deterministically. |
+| `rk conductor` | Start or locate this machine's Conductor agent in the `_rk-conductor` session on the daemon's tmux server. |
 | `rk serve` | Start the HTTP server (foreground). |
 | `rk daemon` | Manage the background daemon (`start`, `restart`, `stop`, `status`, `autostart on\|off\|status`). |
 | `rk status` | Show a tmux session summary. |
@@ -242,7 +243,7 @@ For zsh and bash the block also keeps the tmux guard shim (`~/.local/share/rk/sh
 
 Use the global `--host <name|url>` flag to run an allowlisted command through another machine's MCP endpoint. For example, `rk mux panes -L work --json --host build-1` lists panes on the remote machine's `work` server.
 
-The `rk operator` chat uses gig's `orchestrator` role. Older gig releases that lack it use `session`.
+The `rk operator` chat and `rk conductor` both use gig's `orchestrator` role. Older gig releases that lack it use `session`.
 
 Run `rk <command> --help` for full flag details, or see the [full command reference](https://hexokit.com/docs/commands/) for every command and flag.
 

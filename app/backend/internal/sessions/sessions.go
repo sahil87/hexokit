@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -73,14 +74,10 @@ type ProjectSession struct {
 	// @rk_ses_agent_preset tmux session option (tmux.SetSessionAgentPreset).
 	AgentPreset string            `json:"agent_preset,omitempty"`
 	Windows     []tmux.WindowInfo `json:"windows"`
-	// Hidden is the content-conditional operator-home marker, computed at the
-	// FetchSessions join (post window fan-out): true only for the operator
-	// session (tmux.OperatorSessionName) while it holds ≥1 window and EVERY
-	// window carries role == "operator". The session and its windows STAY in
-	// the payload (the window is moved, not linked, so this session is the
-	// pinned operator row's only data source); user-facing session
-	// enumerations exclude hidden sessions at render. A mixed or stray
-	// population yields false, so no window can ever become invisible.
+	// Hidden is true for a nonempty _rk-operator session containing only
+	// operator or operator-run windows, or a nonempty _rk-conductor session
+	// containing only conductor windows. The payload retains these sessions
+	// for direct window access. User-facing session lists omit them.
 	Hidden bool `json:"hidden,omitempty"`
 	// Viewers lists the session's size-arbitrating attached clients, derived
 	// from `tmux list-clients` at fetch time (internal/tmux ListClients —
@@ -206,21 +203,23 @@ func foldViewers(clients []tmux.ClientInfo, resolve AttachResolver) map[string][
 	return bySession
 }
 
-// operatorSessionHidden is the pure content rule behind ProjectSession.Hidden:
-// hidden iff the session is the operator session AND it holds ≥1 window AND
-// every window carries role == "operator" or an operator-loop run window's
-// role. Pure (no I/O) so the truth table is unit-testable without a live
-// server.
-func operatorSessionHidden(name string, windows []tmux.WindowInfo) bool {
-	if name != tmux.OperatorSessionName || len(windows) == 0 {
+// agentSessionHidden implements the content rule behind ProjectSession.Hidden.
+func agentSessionHidden(name string, windows []tmux.WindowInfo) bool {
+	var roles []validate.Role
+	switch name {
+	case tmux.OperatorSessionName:
+		roles = []validate.Role{validate.RoleOperator, validate.RoleOperatorRun}
+	case tmux.ConductorSessionName:
+		roles = []validate.Role{validate.RoleConductor}
+	default:
 		return false
 	}
 	for _, w := range windows {
-		if w.Role != validate.RoleOperator && w.Role != validate.RoleOperatorRun {
+		if !slices.Contains(roles, w.Role) {
 			return false
 		}
 	}
-	return true
+	return len(windows) > 0
 }
 
 // joinWatchlist rolls the operator watchlist (keyed by pane ID) up onto each
@@ -1018,7 +1017,7 @@ func FetchLiveSessions(ctx context.Context, server string, provider ActiveWindow
 			}
 		}
 
-		result[i] = ProjectSession{Name: sd.info.Name, SessionColor: sd.info.Color, SessionID: sd.info.ID, SessionPath: sd.info.Path, Flair: sd.info.Flair, AgentPreset: sd.info.AgentPreset, Windows: sd.windows, Hidden: operatorSessionHidden(sd.info.Name, sd.windows), Viewers: viewers[sd.info.Name], OperatorLastTickAt: operatorLastTickAt, OperatorStale: operatorStale, OperatorTracked: operatorTracked}
+		result[i] = ProjectSession{Name: sd.info.Name, SessionColor: sd.info.Color, SessionID: sd.info.ID, SessionPath: sd.info.Path, Flair: sd.info.Flair, AgentPreset: sd.info.AgentPreset, Windows: sd.windows, Hidden: agentSessionHidden(sd.info.Name, sd.windows), Viewers: viewers[sd.info.Name], OperatorLastTickAt: operatorLastTickAt, OperatorStale: operatorStale, OperatorTracked: operatorTracked}
 	}
 
 	return result, nil
