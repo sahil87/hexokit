@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { useBoards } from "@/hooks/use-boards";
+import { useBoards, useBuiltinBoardSummaries } from "@/hooks/use-boards";
 import { useBoardListReorder } from "@/hooks/use-board-list-reorder";
 import { usePinActions } from "@/hooks/use-pin-actions";
 import { pinWindow } from "@/api/boards";
 import { writeLastPinnedBoard } from "@/lib/last-pinned-board";
 import { parseDragSelectionKeys } from "@/lib/selection";
 import { batchToast, executeSelectionBatch } from "@/lib/palette/selection";
+import { builtinBoard } from "@/lib/builtin-boards";
 import { useActiveBoardName } from "@/hooks/use-active-board";
 import { useToast } from "@/components/toast";
 import { PinIcon } from "@/components/pin-icon";
@@ -19,32 +20,17 @@ import { CollapsiblePanel } from "./collapsible-panel";
  *  the dedicated-MIME convention of the reorder hooks. */
 export const WINDOW_DRAG_MIME = "application/x-window-drag";
 
-/**
- * BoardsSection renders the cross-server boards list at the top of the
- * sidebar. Visibility:
- *   - Always visible (regardless of route or board count). When zero boards
- *     exist, the body shows a `Pin a tab to start a board` hint instead
- *     of board rows.
- *
- * Click a row → navigate to /board/<name>. Rows are also drag-to-pin drop
- * targets: a window-row drag (WINDOW_DRAG_MIME) hovered over a row gets a copy
- * cursor + drop-target ring. Single-window drops use usePinActions.pin; set
- * drops pin each key sequentially with one aggregate toast. Both preserve
- * last-used-board persistence and SSE reconciliation. The two drag species
- * dispatch by MIME, so the board-list reorder handlers are untouched
- * fall-through paths.
- *
- * Self-contained via hooks — no props needed; safe to render inside
- * SessionProvider since useBoards() fetches /api/boards directly (cross-server,
- * not server-scoped).
- *
- * The previous "hide entirely when zero boards exist AND not on a board route"
- * rule from 4vuv §5 was replaced when the section moved to the top of the
- * sidebar (17m3) — hide-when-empty would shift Servers into and out of the
- * top slot whenever the first/last board materialised.
- */
+function boardRowClass(active: boolean) {
+  return `w-full flex items-center justify-between gap-2 pl-5 pr-2 py-px text-left transition-colors min-h-[24px] coarse:min-h-[36px] ${
+    active
+      ? "bg-bg-chrome-raised text-text-primary font-medium"
+      : "text-text-secondary hover:text-text-primary hover:bg-bg-chrome-raised"
+  }`;
+}
+
 export function BoardsSection() {
   const { boards } = useBoards();
+  const builtins = useBuiltinBoardSummaries();
   const { addToast } = useToast();
   const { orderedBoards, getTileProps, isDragging, draggingName } = useBoardListReorder(
     boards,
@@ -64,11 +50,7 @@ export function BoardsSection() {
     <CollapsiblePanel
       title="Boards"
       storageKey="hexokit-panel-boards"
-      // Default open once boards exist so a fresh pin surfaces where it landed.
-      // useLocalStorageBoolean only consults this default when no stored key
-      // exists and resyncs on default change, so the panel opens live when the
-      // first board appears while an explicit user toggle always wins.
-      defaultOpen={boards.length > 0}
+      defaultOpen
       contentClassName=""
       headerRight={
         // The shared PinIcon visually links the window-row pin affordance to
@@ -79,12 +61,25 @@ export function BoardsSection() {
         </span>
       }
     >
-      {isHintMode ? (
-        <div className="pl-5 pr-2 py-2 text-xs text-text-secondary">
-          Pin a tab to start a board
-        </div>
-      ) : (
+      <>
         <ul className="flex flex-col">
+          {builtins.map(({ name, label, memberCount }) => {
+            const isActive = activeBoardName !== null && builtinBoard(activeBoardName)?.name === name;
+            return (
+              <li key={name}>
+                <button
+                  type="button"
+                  onClick={() => navigate({ to: "/board/$name", params: { name } })}
+                  aria-current={isActive ? "page" : undefined}
+                  aria-label={`${label}, ${memberCount} ${memberCount === 1 ? "member" : "members"}`}
+                  className={boardRowClass(isActive)}
+                >
+                  <span className="truncate text-xs">{label}</span>
+                  <span className="text-xs text-text-secondary shrink-0">{memberCount}</span>
+                </button>
+              </li>
+            );
+          })}
           {orderedBoards.map((b) => {
             const isActive = b.name === activeBoardName;
             const drag = getTileProps(b.name);
@@ -163,11 +158,7 @@ export function BoardsSection() {
                   }}
                   onClick={() => navigate({ to: "/board/$name", params: { name: b.name } })}
                   aria-current={isActive ? "page" : undefined}
-                  className={`w-full flex items-center justify-between gap-2 pl-5 pr-2 py-px text-left transition-colors min-h-[24px] coarse:min-h-[36px] ${
-                    isActive
-                      ? "bg-bg-chrome-raised text-text-primary font-medium"
-                      : "text-text-secondary hover:text-text-primary hover:bg-bg-chrome-raised"
-                  }${isDragSource ? " opacity-50" : ""}`}
+                  className={`${boardRowClass(isActive)}${isDragSource ? " opacity-50" : ""}`}
                   // Drop-target ring mirrors the session cross-move highlight
                   // in session-row.tsx (isSessionDropTarget).
                   style={
@@ -183,7 +174,12 @@ export function BoardsSection() {
             );
           })}
         </ul>
-      )}
+        {isHintMode && (
+          <div className="pl-5 pr-2 py-2 text-xs text-text-secondary">
+            Pin a tab to start a board
+          </div>
+        )}
+      </>
     </CollapsiblePanel>
   );
 }

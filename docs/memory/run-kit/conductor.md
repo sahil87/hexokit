@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Machine-wide Conductor launcher on the rk-daemon tmux server. Covers role-based lookup, the daemon precondition, socket-directory locking, verified window creation and cleanup, agent selection and kickoff, CLI receipts, and restart behavior."
+description: "Machine-wide Conductor launcher on the rk-daemon tmux server. Covers role-based lookup, the daemon precondition, socket-directory locking, verified window creation and cleanup, agent selection and kickoff, CLI receipts, the Conductors board, and restart behavior."
 ---
 # Conductor
 
@@ -59,7 +59,7 @@ Delivery failure leaves the launch successful and prints the pasteable prompt an
 
 `rk daemon stop` and a plain `rk daemon restart` leave the Conductor's sibling session alive. `rk daemon restart --full` kills the shared server and its windows. After a full restart or reboot, a caller can recreate the Conductor with `rk conductor` once the daemon is available. See [daemon lifecycle](/run-kit/daemon-lifecycle.md).
 
-`rk mux sessions --all` reports the session role `conductor`. `rk cron add ... --role conductor -L rk-daemon` can target its window. Clients can open the window directly using the receipt URL even when the session is hidden from the sidebar.
+`rk mux sessions --all` reports the session role `conductor`. `rk cron add ... --role conductor -L rk-daemon` can target its window. The dashboard’s Conductors board at `/board/conductors` includes the window by its `conductor` role, including while `_rk-conductor` is hidden from the sidebar. The receipt URL opens the window directly. See [built-in boards](/run-kit/ui/boards.md#built-in-boards).
 
 ## Known Limitation
 

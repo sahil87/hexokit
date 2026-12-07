@@ -3,6 +3,7 @@ import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 import { CommandPalette, type PaletteAction } from "./command-palette";
 import { buildNavActions } from "@/lib/palette/nav";
 import { buildUpdateActions } from "@/lib/palette/update";
+import { BUILTIN_BOARDS, boardLabel } from "@/lib/builtin-boards";
 
 /**
  * Tests for the board-related palette entries — covers conditional visibility
@@ -198,6 +199,42 @@ function buildBoardActions(opts: BuildOpts): PaletteAction[] {
 
 describe("CmdK Board Actions", () => {
   afterEach(cleanup);
+
+  it("renders the board switches in board list order after searching", () => {
+    const actions = [...BUILTIN_BOARDS, { name: "main" }].map(({ name }) => ({
+      id: `board-switch-${name}`,
+      label: `Board: Switch to ${boardLabel(name)}`,
+      onSelect: vi.fn(),
+    }));
+    render(<CommandPalette actions={actions} />);
+    openPalette();
+    const input = screen.getByPlaceholderText(/^Type a command/);
+    fireEvent.change(input, { target: { value: "Board: Switch to" } });
+    expect(screen.getAllByRole("option").map((row) => row.textContent)).toEqual([
+      "Board: Switch to Conductors", "Board: Switch to Operators", "Board: Switch to main",
+    ]);
+    fireEvent.change(input, { target: { value: "main" } });
+    expect(screen.getAllByRole("option").map((row) => row.textContent)).toEqual(["Board: Switch to main"]);
+  });
+
+  it("ranks an exact pinned-board match ahead of a longer name", () => {
+    const actions = [...BUILTIN_BOARDS, { name: "prod-legacy" }, { name: "prod" }].map(({ name }) => ({
+      id: `board-switch-${name}`,
+      label: `Board: Switch to ${boardLabel(name)}`,
+      onSelect: vi.fn(),
+    }));
+    render(<CommandPalette actions={actions} />);
+    openPalette();
+    const input = screen.getByRole("combobox", { name: "Search commands" });
+    fireEvent.change(input, { target: { value: "Board: Switch to prod" } });
+    const options = screen.getAllByRole("option");
+    expect(options.map((row) => row.textContent)).toEqual([
+      "Board: Switch to prod", "Board: Switch to prod-legacy",
+    ]);
+    expect(options[0]).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(actions.find(({ id }) => id === "board-switch-prod")?.onSelect).toHaveBeenCalledOnce();
+  });
 
   it("renders one Switch entry per board with (current) on the active one", () => {
     const actions = buildBoardActions({

@@ -15,7 +15,6 @@ import {
   useQuakeMachineState,
   useOperatorCompose,
 } from "@/lib/quake-terminal";
-import { focusComposeStrip } from "@/lib/compose-strip-events";
 
 const LAUNCHER_BASE = "flex items-center gap-1.5 px-2 rounded border text-xs shrink-0";
 const LAUNCHER_REST =
@@ -41,7 +40,7 @@ export type LauncherForm = "full" | "label" | "glyph";
  * its test harness doesn't mock. Tolerant of a missing SessionProvider: it
  * degrades to "no operator", never crashes.
  */
-export function useQuakeLauncher({ routeServer, routeWindow }: LauncherProps) {
+export function useQuakeLauncher({ routeServer }: LauncherProps) {
   const ctx = useContext(SessionContext);
   const lastViewedRef = useRef<string | null>(null);
   if (routeServer) lastViewedRef.current = routeServer;
@@ -65,30 +64,19 @@ export function useQuakeLauncher({ routeServer, routeWindow }: LauncherProps) {
   const chord = binding?.enabled
     ? formatCombo({ code: binding.code, tier: binding.tier }, host.platform)
     : undefined;
-  // On the operator window's own route the page IS the quake surface: no
-  // drawer ever opens there, so the click focuses the page's compose strip.
-  const onOperatorRoute =
-    routeServer !== null && routeServer === server && target !== undefined &&
-    routeWindow === target.window.windowId;
-
   const activate = useCallback(() => {
-    if (onOperatorRoute) {
-      focusComposeStrip();
-      return;
-    }
     // Same-value while already open: the activity bump is what the
     // outside-click settle check honours.
     setQuakeMachineState("open");
     const el = document.querySelector('[data-testid="quake-terminal-compose-input"]');
     if (el instanceof HTMLElement) el.focus();
-  }, [onOperatorRoute]);
+  }, []);
 
   return {
     agentState: target?.window.agentState,
     noOperator: target === undefined,
     hasDraft: compose.text.trim() !== "",
     chord,
-    onOperatorRoute,
     activate,
   };
 }
@@ -143,8 +131,7 @@ export function QuakeLauncherFocusCapture() {
  * not handled here, so a single Esc can never double-step; blur is not a
  * release either). It is latched (`aria-expanded`, inset well) while the
  * drawer is open, with the accent edge only while the docked compose owns
- * focus — chrome never claims focus it lacks. On the operator route it never
- * latches and focuses the page's compose strip instead.
+ * focus — chrome never claims focus it lacks.
  *
  * `data-quake-terminal` marks its click as quake-owned so it is not read as
  * an outside click that collapses the drawer, and the route terminals'
@@ -161,14 +148,14 @@ export function QuakeLauncher({
   const isMobile = useIsMobile();
   const machine = useQuakeMachineState();
   const engaged = useQuakeComposeEngaged();
-  const { agentState, noOperator, hasDraft, chord, onOperatorRoute, activate } = useQuakeLauncher({
+  const { agentState, noOperator, hasDraft, chord, activate } = useQuakeLauncher({
     routeServer,
     routeWindow,
   });
 
   if (isMobile) return null;
 
-  const latched = machine === "open" && !onOperatorRoute;
+  const latched = machine === "open";
   const tip =
     `${noOperator ? "Start the operator" : "Ask the operator"}${chord ? ` (${chord})` : ""}` +
     (hasDraft ? " · unsent draft" : "");
@@ -181,7 +168,7 @@ export function QuakeLauncher({
         data-quake-terminal=""
         data-testid={testId("quake-launcher")}
         aria-label={form === "glyph" ? "Operator" : undefined}
-        aria-expanded={onOperatorRoute ? undefined : latched}
+        aria-expanded={latched}
         onClick={activate}
         className={`${controlClass({
           variant: "icon",

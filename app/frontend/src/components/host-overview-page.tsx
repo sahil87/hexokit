@@ -13,7 +13,7 @@ import { countWaitingInSessions } from "@/lib/waiting";
 import { HostMetrics } from "@/components/host-metrics";
 import { SystemCard } from "@/components/system-card";
 import { ExternalGlyph, ShieldGlyph } from "@/components/top-bar-icons";
-import { useBoards } from "@/hooks/use-boards";
+import { useBoards, useBuiltinBoardSummaries } from "@/hooks/use-boards";
 import { useBoardListReorder } from "@/hooks/use-board-list-reorder";
 import { useServerReorder } from "@/hooks/use-server-reorder";
 import { useKeybindings } from "@/hooks/use-keybindings";
@@ -166,6 +166,7 @@ export function HostOverviewPage() {
   // (plain /api/boards fetch + the shared SSE pool) and boards aggregate
   // windows across servers, so the box-level Host is their natural home.
   const { boards, isLoading: boardsLoading } = useBoards();
+  const builtins = useBuiltinBoardSummaries();
   const ghostNameRef = useRef<string | null>(null);
   // Guards against a double-click firing two create flows for the same port.
   const openingRef = useRef(false);
@@ -369,39 +370,35 @@ export function HostOverviewPage() {
               ? "loading…"
               : `${boards.length} board${boards.length !== 1 ? "s" : ""}`}
           </div>
-          {!boardsLoading && boards.length === 0 ? (
-            <div className="text-xs text-text-secondary">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {[...builtins, ...orderedBoards].map((board) => {
+              const builtin = "memberCount" in board;
+              const drag = builtin ? undefined : getBoardTileProps(board.name);
+              const isDragSource = isBoardDragging && draggingBoardName === board.name;
+              const count = builtin ? board.memberCount : board.pinCount;
+              const noun = builtin ? "member" : "pin";
+              return (
+                <button
+                  key={board.name}
+                  {...drag}
+                  onClick={() => navigate({ to: "/board/$name", params: { name: board.name } })}
+                  className={`bg-bg-card border border-border rounded p-4 text-left hover:border-text-secondary transition-colors min-h-[60px]${isDragSource ? " opacity-50" : ""}`}
+                >
+                  <div className="text-text-primary font-medium text-sm">
+                    {builtin ? board.label : board.name}
+                  </div>
+                  <div className="text-text-secondary text-xs mt-1">
+                    {count} {noun}{count !== 1 ? "s" : ""}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+          {!boardsLoading && boards.length === 0 && (
+            <div className="mt-2 text-xs text-text-secondary">
               {paletteChord
                 ? `No boards yet — hover a sidebar tab row and click its 📌, or ${paletteChord} → Pin:`
                 : "No boards yet — hover a sidebar tab row and click its 📌"}
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {orderedBoards.map((b) => {
-                const drag = getBoardTileProps(b.name);
-                const isDragSource = isBoardDragging && draggingBoardName === b.name;
-                return (
-                  <button
-                    key={b.name}
-                    draggable={drag.draggable}
-                    onDragStart={drag.onDragStart}
-                    onDragOver={drag.onDragOver}
-                    onDragEnd={drag.onDragEnd}
-                    onDrop={drag.onDrop}
-                    onClick={() =>
-                      navigate({ to: "/board/$name", params: { name: b.name } })
-                    }
-                    className={`bg-bg-card border border-border rounded p-4 text-left hover:border-text-secondary transition-colors min-h-[60px]${isDragSource ? " opacity-50" : ""}`}
-                  >
-                    <div className="text-text-primary font-medium text-sm">
-                      {b.name}
-                    </div>
-                    <div className="text-text-secondary text-xs mt-1">
-                      {b.pinCount} pin{b.pinCount !== 1 ? "s" : ""}
-                    </div>
-                  </button>
-                );
-              })}
             </div>
           )}
         </section>

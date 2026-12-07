@@ -140,3 +140,15 @@ function getSidebarHostAvailable(): boolean {
 export function useSidebarHostAvailable(): boolean {
   return useSyncExternalStore(subscribeSidebarHost, getSidebarHostAvailable, getSidebarHostAvailable);
 }
+
+type WorkspaceColorListener = (server: string, color: string | null) => void;
+const workspaceColorListeners = new Set<WorkspaceColorListener>();
+
+export function publishWorkspaceColor(server: string, color: string | null): void {
+  for (const listener of workspaceColorListeners) listener(server, color);
+}
+
+export function subscribeWorkspaceColor(listener: WorkspaceColorListener): () => void {
+  workspaceColorListeners.add(listener);
+  return () => { workspaceColorListeners.delete(listener); };
+}

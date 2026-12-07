@@ -41,6 +41,9 @@ import {
   isQuakeTerminalRequest,
   isQuakeTerminalTarget,
   requestQuakeTerminal,
+  OPEN_OPERATORS_BOARD_LABEL,
+  openOperatorsBoard,
+  registerQuakeDrawerTarget,
   resolveQuakeServer,
   resolveFromOrigin,
   sendOperatorMessage,
@@ -314,11 +317,6 @@ export function QuakeTerminal() {
   const showPicker = routeServer === null && serverNames.length > 1;
   const server =
     pickerServer ?? pinnedServer ?? resolveQuakeServer(routeServer, serverNames, lastViewedRef.current);
-  // Mirrored for the once-registered seam listener (the desktop
-  // on-operator-route branch reads the resolved pair through refs).
-  const serverRef = useRef(server);
-  serverRef.current = server;
-  const targetRef = useRef<OperatorWindowTarget | undefined>(undefined);
 
   // A pinned/picked server is scoped to the route it was requested from — a
   // navigation retargets the quake terminal to the new route's server.
@@ -432,15 +430,8 @@ export function QuakeTerminal() {
     if (origin?.isConnected) origin.focus();
   }, [machine]);
 
-  // On-operator-route handling — one form-factor-neutral path both seam arms
-  // call when the current route IS the resolved operator window's terminal
-  // route: a terminal/absent segment focuses the page's compose strip (⌘J on
-  // the operator page puts the caret in the docked input; the strip is always
-  // mounted there); a non-terminal segment writes the route's `?tab=` search
-  // param in place (replace — a client-side search update, never a history
-  // entry). A `send` payload (the palette fallback row's query) seeds the
-  // strip's draft unsent — the user reviews and sends. Held in a ref so the
-  // once-registered seam listener below always reads current-render values.
+  // Requests on the mobile operator route keep its origin chip and history.
+  // They update the segment in place or focus the compose strip for Terminal.
   const operatorRouteRequestRef = useRef<
     (detail: QuakeTerminalRequest, srv: string, windowId: string) => void
   >(() => {});
@@ -525,22 +516,12 @@ export function QuakeTerminal() {
   // dispatch here. Mobile navigates (the arm above); desktop `toggle` steps
   // the two-state machine, and `open` always opens with the docked compose
   // focused.
-  // While the resolved operator route is already current, every desktop
-  // request takes the shared on-operator-route path — the page IS the
-  // surface, so openers focus its compose strip or switch its segment and no
-  // drawer ever opens there.
   useEffect(() => {
     function handleRequest(detail: QuakeTerminalRequest) {
       // Handled — clear the seam's buffer so a later mount cannot replay it.
       clearPendingQuakeRequest();
       if (isMobileRef.current) {
         mobileRequestRef.current(detail);
-        return;
-      }
-      if (onOperatorRouteRef.current) {
-        const srv = serverRef.current;
-        const windowId = targetRef.current?.window.windowId;
-        if (srv && windowId) operatorRouteRequestRef.current(detail, srv, windowId);
         return;
       }
       const state = machineRef.current;
@@ -700,7 +681,11 @@ export function QuakeTerminal() {
     () => (server ? findOperatorWindow(sessionsByServer.get(server) ?? []) : undefined),
     [server, sessionsByServer],
   );
-  targetRef.current = target;
+  const operatorWindowId = target?.window.windowId;
+  useEffect(() => {
+    if (isMobile || machine !== "open" || !server || !operatorWindowId) return;
+    return registerQuakeDrawerTarget({ server, windowId: operatorWindowId });
+  }, [isMobile, machine, operatorWindowId, server]);
 
   // The chat subject. On an ordinary terminal route it is the route's window;
   // on the operator window's OWN route it is the validated `?from=` origin
@@ -717,8 +702,6 @@ export function QuakeTerminal() {
   const onTerminalRoute = routeServer !== null && routeWindow !== null && server === routeServer;
   const onOperatorRoute =
     onTerminalRoute && target !== undefined && routeWindow === target.window.windowId;
-  const onOperatorRouteRef = useRef(onOperatorRoute);
-  onOperatorRouteRef.current = onOperatorRoute;
   const fromWindow = useMemo(() => {
     if (!onOperatorRoute || !server) return null;
     return resolveFromOrigin(search.from, routeWindow, sessionsByServer.get(server) ?? []);
@@ -1082,22 +1065,11 @@ export function QuakeTerminal() {
           ⌖
         </button>
         {server && target && (
-          // ⤢ open as tab — mobile's navigation arm on desktop: land on the
-          // operator window's own route (the current segment rides `?tab=`,
-          // terminal drops it), then rest the machine. Rendered only while a
-          // target resolves; an operator-less body's answer is Start operator.
           <Control
             variant="icon"
-            aria-label="Open as tab"
+            aria-label={OPEN_OPERATORS_BOARD_LABEL}
             data-testid="quake-terminal-open-as-tab"
-            onClick={() => {
-              void navigate({
-                to: "/$server/$window",
-                params: { server, window: target.window.windowId },
-                search: segment === "terminal" ? {} : { tab: segment },
-              });
-              setQuakeMachineState("rest");
-            }}
+            onClick={() => openOperatorsBoard({ server, windowId: target.window.windowId }, navigate)}
           >
             ⤢
           </Control>

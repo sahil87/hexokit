@@ -2,20 +2,11 @@ import { test, expect, type Page } from "@playwright/test";
 import { openPalette } from "./_ready";
 import { mockStateSocket, emitSessions } from "./_state-socket-mock";
 
-// The operator page — the operator window's own terminal route wearing the
-// quake surface on DESKTOP (the mobile form is mobile-cron-tabs.spec's): the
-// `terminal-activity-tabs` strip above the tty tile, `?tab=` as the page's
-// live segment state (non-terminal tabs hide-never-unmount the terminal
-// column and swap the body), and the route's compose strip FORCED on and
-// footer-docked (visible under a non-terminal tab) regardless of the
-// `hexokit-compose-strip` preference. The operator-less shapes: the drawer's
-// Start operator button (pending → the SSE-equivalent sessions event carries
-// the new operator window and the embed mounts; failures surface inline) and
-// the sidebar's placeholder row (the pinned slot's operator-less form —
-// activation opens the drawer on Terminal; a carrier swap replaces
-// it with the ordinary pinned row).
+// The desktop operator window is a terminal tab. Old Cron links open the
+// quake drawer on Cron. These tests also exercise the operator-less drawer
+// and sidebar placeholder when an operator is starting or fails to start.
 //
-// Shared setup: fully mocked (no tmux). The sessions payload rides the
+//// Shared setup: fully mocked (no tmux). The sessions payload rides the
 // state-socket mock — a work window `@1` plus, when the test wants one, an
 // operator window `@9` with `role: "operator"` in `_rk-operator` — and
 // `emitSessions` pushes a mid-test payload flip (the SSE-equivalent of the
@@ -136,63 +127,41 @@ const drawer = (page: Page) => page.getByTestId("quake-terminal");
 
 test.describe("operator page (desktop)", () => {
   /**
-   * Proves: the desktop operator route renders the segment strip above the
-   * tty tile and the route's compose strip even with the
-   * `hexokit-compose-strip` preference off — the operator page has an input by
-   * definition.
-   *
+   * Proves: the desktop operator route shows a plain terminal and honors the
+   * compose preference.
    * Steps:
-   * 1. Mock the backend with an operator window; land on its route.
-   * 2. Assert the page's segment strip is visible with Terminal
-   *    selected, the terminal frame is mounted, and the compose strip input
-   *    is visible below it.
+   * 1. Disable compose, mock an operator window and visit its route.
+   * 2. Verify the terminal is visible without the segment strip or compose input.
    */
-  test("the desktop operator route shows the strip and the forced compose strip", async ({
-    page,
-  }) => {
+  test("the desktop operator route is a plain terminal", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("hexokit-compose-strip", "false"));
     await mockBackend(page, true);
     await page.goto(OPERATOR_PATH);
 
-    const tabs = page.getByTestId("terminal-activity-tabs");
-    await expect(tabs).toBeVisible({ timeout: 10_000 });
-    await expect(tabs.getByRole("tab", { name: "Terminal" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-    await expect(page.locator(".xterm").first()).toBeVisible();
-    await expect(page.getByTestId("compose-strip-input")).toBeVisible();
+    await expect(page.locator(".xterm").first()).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId("terminal-activity-tabs")).toHaveCount(0);
+    await expect(page.getByTestId("compose-strip-input")).toHaveCount(0);
   });
 
   /**
-   * Proves: a non-terminal `?tab=` on the desktop operator route swaps the
-   * body to the cron segment while the terminal column stays mounted-but-
-   * hidden, and the footer-docked compose strip stays visible (the in-tile
-   * dock would have hidden with the terminal column).
-   *
+   * Proves: a desktop Cron deep link opens the drawer over a visible terminal
+   * and consumes the old tab parameter.
    * Steps:
-   * 1. Mock the backend with an operator window; land on the operator route
-   *    carrying `?tab=cron`.
-   * 2. Assert Cron is selected on the page's strip and its stacked body renders.
-   * 3. Assert the xterm frame is still mounted but hidden, and the compose
-   *    strip input is still visible.
+   * 1. Mock an operator window and open its route with ?tab=cron.
+   * 2. Verify the drawer selects Cron and shows its console.
+   * 3. Verify the page still shows its terminal and the URL has no tab parameter.
    */
-  test("?tab=cron swaps the body, keeps the terminal mounted-but-hidden, and keeps the compose strip visible", async ({
-    page,
-  }) => {
+  test("?tab=cron opens the desktop drawer and drops the tab parameter", async ({ page }) => {
     await mockBackend(page, true);
     await page.goto(`${OPERATOR_PATH}?tab=cron`);
 
-    const tabs = page.getByTestId("terminal-activity-tabs");
+    const tabs = drawer(page).getByTestId("terminal-activity-tabs");
     await expect(tabs.getByRole("tab", { name: "Cron", exact: true })).toHaveAttribute(
-      "aria-selected",
-      "true",
-      { timeout: 10_000 },
+      "aria-selected", "true", { timeout: 10_000 },
     );
-    await expect(page.getByTestId("cron-console")).toBeVisible({ timeout: 10_000 });
-    const xterm = page.locator(".xterm").first();
-    await expect(xterm).toHaveCount(1);
-    await expect(xterm).toBeHidden();
-    await expect(page.getByTestId("compose-strip-input")).toBeVisible();
+    await expect(drawer(page).getByTestId("cron-console")).toBeVisible();
+    await expect(page.locator(".xterm").first()).toBeVisible();
+    await expect(page).toHaveURL(OPERATOR_PATH);
   });
 
   /**

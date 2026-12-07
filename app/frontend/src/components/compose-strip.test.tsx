@@ -2916,7 +2916,7 @@ describe("ComposeStrip default-on notice", () => {
     expect(addToastMock).not.toHaveBeenCalled();
   });
 
-  it("is silent on the operator page's forced mount", () => {
+  it("is silent on the mobile operator page's forced mount", () => {
     render(<Harness forceExpanded />);
     expect(addToastMock).not.toHaveBeenCalled();
     expect(localStorage.getItem("hexokit-compose-default-notice")).toBeNull();

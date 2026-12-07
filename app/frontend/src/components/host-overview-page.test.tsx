@@ -88,6 +88,10 @@ vi.mock("@/components/host-metrics", () => ({
 let mockBoards: { name: string; pinCount: number }[] = [];
 vi.mock("@/hooks/use-boards", () => ({
   useBoards: () => ({ boards: mockBoards, isLoading: false, error: null }),
+  useBuiltinBoardSummaries: () => [
+    { name: "conductors", label: "Conductors", memberCount: 1 },
+    { name: "operators", label: "Operators", memberCount: 2 },
+  ],
 }));
 
 import { HostOverviewPage } from "./host-overview-page";
@@ -597,6 +601,18 @@ describe("HostOverviewPage — BOARDS zone", () => {
       screen.getByText("No boards yet — hover a sidebar tab row and click its 📌"),
     ).toBeInTheDocument();
     expect(screen.queryByText(/→ Pin:/)).not.toBeInTheDocument();
+  });
+
+  it("shows the role boards before pinned boards with member counts", () => {
+    mockBoards = [{ name: "main", pinCount: 3 }];
+    renderPage();
+    const zone = screen.getByRole("region", { name: "Boards" });
+    const tiles = Array.from(zone.querySelectorAll("button"));
+    expect(tiles.map((tile) => tile.textContent)).toEqual(["Conductors1 member", "Operators2 members", "main3 pins"]);
+    expect(tiles[0]).not.toHaveAttribute("draggable");
+    expect(tiles[1]).not.toHaveAttribute("draggable");
+    fireEvent.click(tiles[1]);
+    expect(navigateMock).toHaveBeenCalledWith({ to: "/board/$name", params: { name: "operators" } });
   });
 
   it("makes board tiles draggable for reorder (board-list-reorder wiring)", () => {

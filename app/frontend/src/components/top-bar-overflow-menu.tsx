@@ -240,7 +240,7 @@ export function KeyboardMenuRow() {
  *  navigation to the operator window's terminal route, owned by the
  *  layout-mounted quake terminal. On desktop it is the overflowed launcher
  *  button, so it carries the button's click semantics (open the drawer,
- *  re-focus the docked compose, or focus the operator page's strip). The
+ *  re-focus the docked compose). The
  *  trailing keycap shows the host-effective chord, omitted when unbound or
  *  disabled. */
 export function QuakeTerminalMenuRow({ routeServer, routeWindow }: LauncherProps) {

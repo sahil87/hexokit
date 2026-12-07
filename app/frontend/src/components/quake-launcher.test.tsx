@@ -203,7 +203,7 @@ describe("QuakeLauncher", () => {
     expect(screen.getAllByTestId("quake-launcher-draft")).toHaveLength(1);
   });
 
-  it("on the operator route the click focuses the page's compose strip, never opens a drawer, and never latches", () => {
+  it("opens and latches the drawer from the desktop operator route", () => {
     stubDesktop();
     render(
       <StandaloneSessionContextProvider
@@ -219,15 +219,12 @@ describe("QuakeLauncher", () => {
 
     const button = screen.getByTestId("quake-launcher");
     expect(button).toContainElement(screen.getByTestId("quake-launcher-state"));
-    expect(button).not.toHaveAttribute("aria-expanded");
+    expect(button).toHaveAttribute("aria-expanded", "false");
 
     fireEvent.click(button);
-    expect(mockFocusComposeStrip).toHaveBeenCalled();
-    expect(getQuakeMachineState()).toBe("rest");
-
-    act(() => setQuakeMachineState("open"));
-    expect(button).not.toHaveAttribute("aria-expanded");
-    expect(button.className).not.toContain("rk-latch-well");
+    expect(mockFocusComposeStrip).not.toHaveBeenCalled();
+    expect(getQuakeMachineState()).toBe("open");
+    expect(button).toHaveAttribute("aria-expanded", "true");
   });
 
   it("a non-operator window route behaves like any other route: the click opens the drawer", () => {

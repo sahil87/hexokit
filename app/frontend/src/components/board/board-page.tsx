@@ -1,6 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { clearOperatorBoardFocus, useOperatorBoardFocus } from "@/lib/operator-board-focus";
+import { isModalOpen, subscribe as subscribeOverlayPresence } from "@/lib/overlay-presence";
+import { useTheme } from "@/contexts/theme-context";
+import { useWorkspaceColors } from "@/hooks/use-workspace-colors";
+import { computeRowBorders } from "@/themes";
+import { BUILTIN_BOARDS, boardLabel, builtinBoard } from "@/lib/builtin-boards";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Link, useNavigate, useParams, useRouter } from "@tanstack/react-router";
-import { useBoardEntries, useBoards } from "@/hooks/use-boards";
+import { useBoardEntries, useBoards, useRoleBoardEntries } from "@/hooks/use-boards";
 import { useIsMobile } from "@/hooks/use-is-mobile";
 import { useSplitPane } from "@/hooks/use-split-pane";
 import { usePaneWidths, BOARD_PANE_DEFAULT_WIDTH } from "@/hooks/use-pane-widths";
@@ -92,13 +98,30 @@ function BoardPageInner() {
   if (name === null || !ValidBoardName(name)) {
     return <NotFoundPage />;
   }
-  return <BoardPageContent name={name} />;
+  const canonicalName = builtinBoard(name)?.name ?? name;
+  return <BoardPageContent key={canonicalName} name={canonicalName} />;
+}
+
+function useWorkspaceBorders() {
+  const { theme } = useTheme();
+  const colors = useWorkspaceColors();
+  return useMemo(() => {
+    const borders = computeRowBorders(theme.palette, theme.category);
+    return new Map(Object.entries(colors).map(([server, descriptor]) => [
+      server, borders.get(descriptor),
+    ]));
+  }, [colors, theme]);
 }
 
 function BoardPageContent({ name }: { name: string }) {
   const navigate = useNavigate();
   const router = useRouter();
-  const { entries, isLoading, error, refetch } = useBoardEntries(name);
+  const definition = builtinBoard(name);
+  const pinnedEntries = useBoardEntries(definition ? undefined : name);
+  const roleEntries = useRoleBoardEntries(definition?.role);
+  const workspaceBorders = useWorkspaceBorders();
+  const { entries, isLoading } = definition ? roleEntries : pinnedEntries;
+  const { error, refetch } = pinnedEntries;
   const { boards } = useBoards();
   const { unpin, reorder } = usePinActions();
   const isMobile = useIsMobile();
@@ -193,21 +216,49 @@ function BoardPageContent({ name }: { name: string }) {
   // (`docs/memory/run-kit/ui-patterns.md` § Keyboard Navigation).
   const prevFocusedIndexRef = useRef(0);
 
+  const pendingOperatorFocus = useOperatorBoardFocus();
+  const operatorHandoff = definition?.role === "operator" ? pendingOperatorFocus : null;
+  const cancelOperatorHandoff = useCallback(() => {
+    if (operatorHandoff) clearOperatorBoardFocus(operatorHandoff);
+  }, [operatorHandoff]);
+  const modalOpen = useSyncExternalStore(subscribeOverlayPresence, isModalOpen, isModalOpen);
+  useLayoutEffect(() => {
+    if (!operatorHandoff) return;
+    const { pathname } = router.history.location;
+    return router.history.subscribe(({ location }) => {
+      if (location.pathname !== pathname) clearOperatorBoardFocus(operatorHandoff);
+    });
+  }, [operatorHandoff, router.history]);
+  const [carouselIndex, setCarouselIndex] = useState(0);
+
   // Single focus authority: keeps `focusedKeyRef` synced, reconciles the index
   // to the key when the order shifts, and imperatively focuses the terminal —
   // always by KEY so a keystroke lands in the intended pane both on the
   // optimistic move (order not yet echoed) and after the authoritative order
-  // settles. Imperative focus fires ONLY on true user intent (`focusIntentRef`)
-  // — a `board-changed` SSE refetch alone (remote reorder/pin/unpin) reconciles
-  // the index but never sets the flag, so it never yanks DOM focus into a
-  // terminal even when the reconcile shifts the focused pane's index (6dh9;
-  // the index-change proxy could not tell an own-move follow from a remote
-  // reconcile — cycle-2 must-fix #1 was the coarser first cut).
+  // settles. A pane action or a drawer handoff supplies the user intent for
+  // imperative focus. A passive SSE refetch only reconciles the index.
   useEffect(() => {
     const keys = entries.map((e) => `${e.server}:${e.windowId}`);
     const sig = keys.join("|");
     const orderChanged = prevOrderSigRef.current !== sig;
     prevOrderSigRef.current = sig;
+
+    // The drawer's request remains claimable until the pane can focus xterm.
+    let handoff = null;
+    if (operatorHandoff) {
+      const target = keys.indexOf(`${operatorHandoff.server}:${operatorHandoff.windowId}`);
+      if (target !== -1) {
+        focusedKeyRef.current = keys[target];
+        if (isMobile) setCarouselIndex(target);
+        if (target !== focusedIndex) {
+          setFocusedIndex(target);
+          return;
+        }
+        handoff = operatorHandoff;
+      } else if (!isLoading) {
+        clearOperatorBoardFocus(operatorHandoff);
+      }
+    }
 
     if (orderChanged && focusedKeyRef.current !== null) {
       // Order shifted underneath (SSE echo — own or cross-client). The index
@@ -228,13 +279,13 @@ function BoardPageContent({ name }: { name: string }) {
       }
     }
 
-    // Index is authoritative for identity now: capture the focused key (always,
-    // so the ref tracks the current pane across passive refetches) and focus
-    // that pane's terminal ONLY when a user-intent flag rode into a render that
-    // changed the index. `paneRefs` is keyed to the authoritative order (see
-    // DesktopRow), so `focusedIndex` addresses the right handle.
+    // Keep the key current across passive refetches. A handoff waits for its
+    // originating overlays to close before it can claim keyboard focus.
     focusedKeyRef.current = keys[focusedIndex] ?? null;
-    if (shouldFocusPane(focusIntentRef.current, prevFocusedIndexRef.current, focusedIndex)) {
+    if (handoff && !modalOpen) {
+      const request = handoff;
+      paneRefs.current[focusedIndex]?.focus(() => clearOperatorBoardFocus(request));
+    } else if (shouldFocusPane(focusIntentRef.current, prevFocusedIndexRef.current, focusedIndex)) {
       paneRefs.current[focusedIndex]?.focus();
     }
     // Clear the intent flag whenever the settled pass runs with it set — whether
@@ -244,10 +295,9 @@ function BoardPageContent({ name }: { name: string }) {
     // must survive to this re-entered settled pass for the own-move follow.
     focusIntentRef.current = false;
     prevFocusedIndexRef.current = focusedIndex;
-  }, [entries, focusedIndex]);
+  }, [entries, focusedIndex, isLoading, isMobile, modalOpen, operatorHandoff]);
 
   // Carousel index for mobile.
-  const [carouselIndex, setCarouselIndex] = useState(0);
   useEffect(() => {
     if (carouselIndex >= entries.length && entries.length > 0) setCarouselIndex(0);
   }, [entries.length, carouselIndex]);
@@ -259,6 +309,7 @@ function BoardPageContent({ name }: { name: string }) {
   // terminal imperatively at the call site WITHOUT the flag (mirrors the
   // sidebar's same-key imperative branch in `moveRovingTo`).
   const handlePaneClick = useCallback((idx: number) => {
+    cancelOperatorHandoff();
     // Branch OUTSIDE the state updater — updaters must stay pure (StrictMode
     // double-invokes them), mirroring the sidebar's same-key imperative branch
     // in `moveRovingTo`. Same pane: no state change, so the focus effect will
@@ -270,7 +321,7 @@ function BoardPageContent({ name }: { name: string }) {
     }
     focusIntentRef.current = true;
     setFocusedIndex(idx);
-  }, [focusedIndex]);
+  }, [cancelOperatorHandoff, focusedIndex]);
 
   // Own-move intent seam. Both own-move paths — the palette Move Focused Pane
   // Left/Right and the header DnD drop (via `useBoardPaneReorder`, which takes
@@ -312,18 +363,16 @@ function BoardPageContent({ name }: { name: string }) {
   // board twin registers both the chord handler (below) and the palette
   // opener. Lifted above the handler memo for the dep (260801-mqim).
   const { openSettings } = useSettingsDialog();
+  const cyclePane = useCallback((delta: -1 | 1) => {
+    if (entries.length < 2) return;
+    cancelOperatorHandoff();
+    focusIntentRef.current = true;
+    setFocusedIndex((prev) => (prev + delta + entries.length) % entries.length);
+  }, [cancelOperatorHandoff, entries.length]);
   const boardKeyHandlers = useMemo(() => {
-    const cycle = (delta: -1 | 1) => {
-      if (entries.length === 0) return;
-      // Skip the intent set when a modulo cycle over a single pane leaves the
-      // index unchanged — no re-render would consume the flag, so it would go
-      // stale and steal focus on the next passive refetch (stale-flag rule).
-      if (entries.length >= 2) focusIntentRef.current = true;
-      setFocusedIndex((prev) => (prev + delta + entries.length) % entries.length);
-    };
     return {
-      "board-cycle-next": entries.length > 0 ? () => cycle(1) : undefined,
-      "board-cycle-prev": entries.length > 0 ? () => cycle(-1) : undefined,
+      "board-cycle-next": entries.length > 0 ? () => cyclePane(1) : undefined,
+      "board-cycle-prev": entries.length > 0 ? () => cyclePane(-1) : undefined,
       "go-back": () => router.history.back(),
       "go-forward": () => router.history.forward(),
       // The shortcuts surface is the settings dialog's Shortcuts tab now
@@ -350,7 +399,7 @@ function BoardPageContent({ name }: { name: string }) {
       "new-app-window": paletteGlobals.find((a) => a.id === "new-app-window")?.onSelect,
       "close-app-window": paletteGlobals.find((a) => a.id === "close-app-window")?.onSelect,
     };
-  }, [entries.length, router, paletteGlobals, toggleComposeStrip, composeStripEnabled, openSettings]);
+  }, [entries.length, cyclePane, router, paletteGlobals, toggleComposeStrip, composeStripEnabled, openSettings]);
   useKeybindingDispatch(boardKeyHandlers);
 
   // Drag-resize state — separate from the persisted widths; live during drag.
@@ -540,7 +589,7 @@ function BoardPageContent({ name }: { name: string }) {
       if (res.closed) pushRecentlyClosed(srv, res.closed);
       return res;
     },
-    onSettled: () => refetch(),
+    onSettled: definition ? undefined : () => refetch(),
     onError: (err) => addToast(err.message || "Failed to kill tab"),
   });
   const confirmKill = useCallback(() => {
@@ -563,9 +612,9 @@ function BoardPageContent({ name }: { name: string }) {
   // longer duplicated here). Pin/Unpin Current Tab are AppShell-only (no
   // current window exists in single-window sense on a board route).
   const boardRouteActions: PaletteAction[] = useMemo(() => {
-    const switchEntries: PaletteAction[] = boards.map((b) => ({
+    const switchEntries: PaletteAction[] = [...BUILTIN_BOARDS, ...boards].map((b) => ({
       id: `board-switch-${b.name}`,
-      label: `Board: Switch to ${b.name}${b.name === name ? " (current)" : ""}`,
+      label: `Board: Switch to ${boardLabel(b.name)}${b.name === name ? " (current)" : ""}`,
       onSelect: () => navigate({ to: "/board/$name", params: { name: b.name } }),
     }));
 
@@ -662,26 +711,18 @@ function BoardPageContent({ name }: { name: string }) {
       conditional.push({
         id: "board-cycle-next",
         label: "Board: Cycle Pane Focus →",
-        onSelect: () => {
-          // Same stale-flag guard as the keyboard cycle: a single-pane modulo
-          // cycle leaves the index unchanged, so skip the intent set.
-          if (entries.length >= 2) focusIntentRef.current = true;
-          setFocusedIndex((prev) => (prev + 1) % entries.length);
-        },
+        onSelect: () => cyclePane(1),
       });
       conditional.push({
         id: "board-cycle-prev",
         label: "Board: Cycle Pane Focus ←",
-        onSelect: () => {
-          if (entries.length >= 2) focusIntentRef.current = true;
-          setFocusedIndex((prev) => (prev - 1 + entries.length) % entries.length);
-        },
+        onSelect: () => cyclePane(-1),
       });
       // Keyboard parity for the tile-header unpin (Constitution V; 260704-9o7k).
       // Unpins the focused pane (non-destructive) via the shared `unpinFocused`
       // handler — the single unpin derivation (R6). The top-bar ✕ became a kill
       // in 260715-6jwn, but unpin still lives here + on the tile header.
-      conditional.push({
+      if (!definition) conditional.push({
         id: "board-unpin-focused",
         label: "Board: Unpin Focused Pane",
         onSelect: unpinFocused,
@@ -763,14 +804,14 @@ function BoardPageContent({ name }: { name: string }) {
           stripServer(neighbors.after),
         ).catch(() => {});
       };
-      if (focusedIndex > 0) {
+      if (!definition && focusedIndex > 0) {
         conditional.push({
           id: "board-move-pane-left",
           label: "Board: Move Focused Pane Left",
           onSelect: () => moveFocusedPane(-1),
         });
       }
-      if (focusedIndex < entries.length - 1) {
+      if (!definition && focusedIndex < entries.length - 1) {
         conditional.push({
           id: "board-move-pane-right",
           label: "Board: Move Focused Pane Right",
@@ -788,7 +829,7 @@ function BoardPageContent({ name }: { name: string }) {
       bindingByAction,
       bindingHost.platform,
     );
-  }, [boards, name, entries, focusedIndex, autofit, toggleAutofit, unpinFocused, requestKillFocused, focusedPane, reorderWithFollow, executeSplit, navigate, addToast, bindingByAction, bindingHost, createTab, openNewSheet, handleCreateSession]);
+  }, [boards, name, definition, entries, focusedIndex, cyclePane, autofit, toggleAutofit, unpinFocused, requestKillFocused, focusedPane, reorderWithFollow, executeSplit, navigate, addToast, bindingByAction, bindingHost, createTab, openNewSheet, handleCreateSession]);
   // Publish this route's (already shortcut-decorated) list into the
   // palette-actions slot — the single layout-mounted CommandPalette renders
   // `[...routeActions, ...globalActions]`; cleared on unmount so the next
@@ -895,7 +936,7 @@ function BoardPageContent({ name }: { name: string }) {
   // SplitButtons key on `focusedPane` instead). Memoized so the registration
   // effect re-runs only when a board prop changes.
   const boardTopBarBoards = useMemo(
-    () => boards.map((b) => ({ name: b.name })),
+    () => [...BUILTIN_BOARDS, ...boards].map(({ name }) => ({ name, label: boardLabel(name) })),
     [boards],
   );
   const onToggleSidebar = useCallback(
@@ -1009,6 +1050,14 @@ function BoardPageContent({ name }: { name: string }) {
   // `h-full` is load-bearing: Shell sizes to `height: 100%` (260707-4vq2), so
   // this wrapper must span AppLayout's `flex-1` content region or the whole
   // board collapses to content height.
+  const cancelKill = (
+    <button
+      onClick={() => setKillTarget(null)}
+      className={`flex-1 ${controlClass({ variant: "confirm" })}`}
+    >
+      Cancel
+    </button>
+  );
   return (
     <div className="h-full bg-bg-primary text-text-primary">
       <Shell
@@ -1077,7 +1126,9 @@ function BoardPageContent({ name }: { name: string }) {
           ) : showEmptyState ? (
             <div className="p-4 flex flex-col items-start gap-2">
               <p className="text-sm text-text-secondary">
-                {paletteChord
+                {definition ? (
+                  <>{definition.emptyBeforeCommand}<code>{definition.command}</code>{definition.emptyAfterCommand}</>
+                ) : paletteChord
                   ? `No panes pinned to this board yet — hover a sidebar tab row and click its 📌, or ${paletteChord} → Pin:`
                   : "No panes pinned to this board yet — hover a sidebar tab row and click its 📌"}
               </p>
@@ -1089,13 +1140,15 @@ function BoardPageContent({ name }: { name: string }) {
             <MobileCarousel
               entries={entries}
               carouselIndex={carouselIndex}
-              onUnpin={(e) => unpin(e.server, e.windowId, name)}
+              isolate={definition !== undefined}
+              onUnpin={definition ? undefined : (e) => unpin(e.server, e.windowId, name)}
               paneRefs={paneRefs}
               focusedIndex={focusedIndex}
               onPaneClick={handlePaneClick}
               scrollLocked={scrollLocked}
               waitingWindowIds={waitingWindowIds}
               homeSessionByKey={homeSessionByKey}
+              workspaceBorders={workspaceBorders}
             />
           ) : (
             <DesktopRow
@@ -1105,13 +1158,15 @@ function BoardPageContent({ name }: { name: string }) {
               getWidth={(id) => (getWidth(id) || BOARD_PANE_DEFAULT_WIDTH)}
               autofit={autofit}
               onResizeStart={handleResizeStart}
-              onUnpin={(e) => unpin(e.server, e.windowId, name)}
+              isolate={definition !== undefined}
+              onUnpin={definition ? undefined : (e) => unpin(e.server, e.windowId, name)}
               paneRefs={paneRefs}
               focusedIndex={focusedIndex}
               onPaneClick={handlePaneClick}
               scrollLocked={scrollLocked}
               waitingWindowIds={waitingWindowIds}
               homeSessionByKey={homeSessionByKey}
+              workspaceBorders={workspaceBorders}
             />
           )}
         </main>
@@ -1150,24 +1205,21 @@ function BoardPageContent({ name }: { name: string }) {
             )}
           </p>
           <div className="flex gap-2">
-            <button
-              onClick={killUnpinInstead}
-              className={`flex-1 ${controlClass({ variant: "confirm" })}`}
-            >
-              Unpin instead
-            </button>
+            {definition ? cancelKill : (
+              <button
+                onClick={killUnpinInstead}
+                className={`flex-1 ${controlClass({ variant: "confirm" })}`}
+              >
+                Unpin instead
+              </button>
+            )}
             <button
               onClick={confirmKill}
               className={`flex-1 ${controlClass({ variant: "confirm", danger: true })}`}
             >
               Kill
             </button>
-            <button
-              onClick={() => setKillTarget(null)}
-              className={`flex-1 ${controlClass({ variant: "confirm" })}`}
-            >
-              Cancel
-            </button>
+            {!definition && cancelKill}
           </div>
         </Dialog>
       )}
@@ -1182,6 +1234,7 @@ function DesktopRow({
   getWidth,
   autofit,
   onResizeStart,
+  isolate,
   onUnpin,
   paneRefs,
   focusedIndex,
@@ -1189,6 +1242,7 @@ function DesktopRow({
   scrollLocked,
   waitingWindowIds,
   homeSessionByKey,
+  workspaceBorders,
 }: {
   entries: ReturnType<typeof useBoardEntries>["entries"];
   board: string;
@@ -1199,7 +1253,8 @@ function DesktopRow({
    *  the pixel width is not passed while on; stored widths are left untouched. */
   autofit: boolean;
   onResizeStart: (windowId: string, clientX: number) => void;
-  onUnpin: (entry: ReturnType<typeof useBoardEntries>["entries"][number]) => void;
+  isolate: boolean;
+  onUnpin?: (entry: ReturnType<typeof useBoardEntries>["entries"][number]) => void;
   paneRefs: React.MutableRefObject<Array<BoardPaneHandle | null>>;
   focusedIndex: number;
   onPaneClick: (idx: number) => void;
@@ -1209,6 +1264,7 @@ function DesktopRow({
   /** (server:windowId) → HOME session name for the `{session} › {window}`
    *  crumb (co9z); absent key → header falls back to window-only. */
   homeSessionByKey: Map<string, string>;
+  workspaceBorders: Map<string, string | undefined>;
 }) {
   const rowRef = useRef<HTMLDivElement>(null);
 
@@ -1332,7 +1388,7 @@ function DesktopRow({
         // Authoritative index (fallback to a display-stable value if a pane
         // appears only in the override, e.g. mid-drag pin — should not happen).
         const authIdx = authIdxByKey.get(key) ?? -1;
-        const { handle, drop } = getHandleProps(entry.server, entry.windowId);
+        const drag = isolate ? undefined : getHandleProps(entry.server, entry.windowId);
         return (
           <BoardPane
             key={key}
@@ -1348,6 +1404,8 @@ function DesktopRow({
               }
             }}
             entry={entry}
+            isolate={isolate}
+            workspaceBorder={workspaceBorders.get(entry.server)}
             // Autofit ignores the stored pixel width (equal-share flex item);
             // off passes the persisted per-pane width. Not reading `getWidth`
             // while on keeps the stored widths untouched (non-destructive).
@@ -1357,14 +1415,14 @@ function DesktopRow({
             isFocused={authIdx === focusedIndex}
             dimmed={draggingKey === key}
             waiting={waitingWindowIds.has(key)}
-            homeSession={homeSessionByKey.get(key)}
+            homeSession={isolate ? entry.server : homeSessionByKey.get(key)}
             onClick={() => onPaneClick(authIdx)}
-            onUnpin={() => onUnpin(entry)}
+            onUnpin={onUnpin && (() => onUnpin(entry))}
             showResizeHandle={!autofit}
             onResizeStart={(clientX) => onResizeStart(entry.windowId, clientX)}
             scrollLocked={scrollLocked}
-            dragHandleProps={handle}
-            dropTargetProps={drop}
+            dragHandleProps={drag?.handle}
+            dropTargetProps={drag?.drop}
           />
         );
       })}
@@ -1375,6 +1433,7 @@ function DesktopRow({
 function MobileCarousel({
   entries,
   carouselIndex,
+  isolate,
   onUnpin,
   paneRefs,
   focusedIndex,
@@ -1382,10 +1441,12 @@ function MobileCarousel({
   scrollLocked,
   waitingWindowIds,
   homeSessionByKey,
+  workspaceBorders,
 }: {
   entries: ReturnType<typeof useBoardEntries>["entries"];
   carouselIndex: number;
-  onUnpin: (entry: ReturnType<typeof useBoardEntries>["entries"][number]) => void;
+  isolate: boolean;
+  onUnpin?: (entry: ReturnType<typeof useBoardEntries>["entries"][number]) => void;
   paneRefs: React.MutableRefObject<Array<BoardPaneHandle | null>>;
   focusedIndex: number;
   onPaneClick: (idx: number) => void;
@@ -1395,6 +1456,7 @@ function MobileCarousel({
   /** (server:windowId) → HOME session name for the `{session} › {window}`
    *  crumb (co9z); absent key → header falls back to window-only. */
   homeSessionByKey: Map<string, string>;
+  workspaceBorders: Map<string, string | undefined>;
 }) {
   return (
     <div className="h-full flex flex-col">
@@ -1409,6 +1471,8 @@ function MobileCarousel({
                 paneRefs.current[idx] = el;
               }}
               entry={entry}
+              isolate={isolate}
+              workspaceBorder={workspaceBorders.get(entry.server)}
               // No `width` prop — mobile carousel uses CSS (`w-full`) so the
               // pane stays reactive to viewport changes (orientation/resize)
               // and works in non-browser environments (SSR/tests). Reading
@@ -1417,9 +1481,9 @@ function MobileCarousel({
               paused={idx !== carouselIndex}
               isFocused={idx === focusedIndex}
               waiting={waitingWindowIds.has(`${entry.server}:${entry.windowId}`)}
-              homeSession={homeSessionByKey.get(`${entry.server}:${entry.windowId}`)}
+              homeSession={isolate ? entry.server : homeSessionByKey.get(`${entry.server}:${entry.windowId}`)}
               onClick={() => onPaneClick(idx)}
-              onUnpin={() => onUnpin(entry)}
+              onUnpin={onUnpin && (() => onUnpin(entry))}
               showResizeHandle={false}
               scrollLocked={scrollLocked}
             />

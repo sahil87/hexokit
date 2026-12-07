@@ -1,3 +1,5 @@
+import { BUILTIN_BOARDS } from "@/lib/builtin-boards";
+import { clearOperatorBoardFocus, requestOperatorBoardFocus } from "@/lib/operator-board-focus";
 import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ProjectSession, WindowInfo } from "@/types";
 import type { QuakeSegment } from "@/components/terminal-activity-tabs";
@@ -97,8 +99,7 @@ export type QuakeTerminalRequest = {
    *  instead of auto-sending. */
   send?: string;
   /** The body segment to select on open. Desktop applies it to the drawer's
-   *  segment state (and bypasses the already-on-operator-route hint — the
-   *  non-terminal views are not visible on the desktop route itself); mobile
+   *  segment state; mobile
    *  maps any non-terminal segment to the operator route's `?tab=` search
    *  param. Absent = no segment change. The type derives from the segment
    *  strip's SEGMENTS; router-url.ts keeps its own literal union (a
@@ -135,6 +136,54 @@ export function drainPendingQuakeRequest(): QuakeTerminalRequest | null {
   const req = pendingQuakeRequest;
   pendingQuakeRequest = null;
   return req;
+}
+
+export const OPEN_OPERATORS_BOARD_LABEL = "Open Operators board";
+
+type QuakeDrawerTarget = { server: string; windowId: string };
+let quakeDrawerTarget: QuakeDrawerTarget | null = null;
+const drawerTargetListeners = new Set<() => void>();
+
+function setQuakeDrawerTarget(target: QuakeDrawerTarget | null): void {
+  quakeDrawerTarget = target;
+  for (const listener of drawerTargetListeners) listener();
+}
+
+// The drawer owns workspace overrides that route-level consumers cannot derive.
+export function registerQuakeDrawerTarget(target: QuakeDrawerTarget): () => void {
+  setQuakeDrawerTarget(target);
+  return () => {
+    if (quakeDrawerTarget === target) setQuakeDrawerTarget(null);
+  };
+}
+
+function subscribeQuakeDrawerTarget(listener: () => void): () => void {
+  drawerTargetListeners.add(listener);
+  return () => { drawerTargetListeners.delete(listener); };
+}
+
+function getQuakeDrawerTarget() {
+  return quakeDrawerTarget;
+}
+
+export function useQuakeDrawerTarget() {
+  return useSyncExternalStore(subscribeQuakeDrawerTarget, getQuakeDrawerTarget, getQuakeDrawerTarget);
+}
+
+export type OperatorsBoardNavigate = (opts: {
+  to: "/board/$name";
+  params: { name: string };
+}) => void | Promise<void>;
+
+export function openOperatorsBoard(
+  target: QuakeDrawerTarget,
+  navigate: OperatorsBoardNavigate,
+): void {
+  const request = requestOperatorBoardFocus(target);
+  const [, operators] = BUILTIN_BOARDS;
+  void Promise.resolve(navigate({ to: "/board/$name", params: { name: operators.name } }))
+    .catch(() => clearOperatorBoardFocus(request));
+  setQuakeMachineState("rest");
 }
 
 /** Type guard for the event detail (tolerant of foreign CustomEvents). */

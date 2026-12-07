@@ -649,8 +649,8 @@ tiered; each tier reuses a shipped mechanism:
    `GET /api/operator/notes`; a worker row without an item note shows the
    window's tab note. Entry points: the
    status-bar `◷` clock chip and the palette entries `Operator: Show tasks`,
-   `Operator: Show cron list`, and `Operator: Show cron log` (mobile: the
-   `?tab=tasks|list|log` content slots on the operator route); the quake
+   `Operator: Show activity`, and `Operator: Show cron` (mobile:
+   `?tab=tasks|activity|cron` on the operator route). The quake
    terminal's title strip also carries the operator tick-age stamp after the live
    agent-state line. Neither cron segment depends on an operator window: the
    desktop drawer renders `Cron List` / `Cron Log` whenever a server
@@ -689,9 +689,15 @@ tiered; each tier reuses a shipped mechanism:
    List | Cron Log` tabs — one surface on both form factors instead of three
    renderers of the same entries, with the `◷` chip as the glance entry; the
    earlier merged Activity feed (upcoming fires + deliveries across a "now"
-   divider) split into the two tabs at the same time. The `?tab=activity`
-   deep-link token survives one release as an alias for `log`, so
-   already-sent push notifications keep landing.
+   divider) split into the two tabs at the same time.
+
+   When a workspace has an operator, a cron push notification links to `/{server}/{window}?tab=cron`.
+   The desktop terminal route opens the quake drawer on Cron for that workspace
+   and removes the parameter with a history replace. On mobile the operator
+   route selects its Cron segment and keeps `?tab=cron`. Legacy links with
+   `?tab=list` or `?tab=log` also select Cron. The current `?tab=activity`
+   token selects Activity.
+
 3. **Immersion — an operator board** (zero new machinery, optional): boards
    already render pinned windows as live terminal cards. The operator (an
    actuating agent) can pin its watched windows to a `watched` board as the
@@ -703,7 +709,7 @@ tiered; each tier reuses a shipped mechanism:
 4. **Mobile — the same four segments on the operator route; the Server page's Cron section when no operator exists.** The desktop
    tiers collapse badly on a phone (a 50px drawer panel + flyout-buried
    actions), so mobile carries the identical strip on the operator route
-   (`?tab=terminal|tasks|list|log`) when an operator window exists; a
+   (`?tab=terminal|tasks|activity|cron`) when an operator window exists. A
    server with no operator has no operator route, so its cron registry
    lives in the tmux Server page's **Cron** section (the mobile counterpart
    of the desktop WATCHED zone — the same `CronList`, always rendered on the
@@ -729,9 +735,8 @@ tiered; each tier reuses a shipped mechanism:
      name, schedule in plain words, last/next, mute with `Mute for…`
      lease presets, an edit row, delete and pin rows. No flyout cards on
      mobile.
-   - **Push is the mobile entry point**: escalations, orphans, and staleness
-     ride `rk notify`; the notification deep-links to the `Cron Log` tab
-     (`?tab=log`; `?tab=activity` resolves there for one release).
+   - **Push on mobile** opens the operator route's Cron segment with
+     `?tab=cron`. Escalations, orphans, and staleness use `rk notify`.
    - The tree's watched-row underbars remain on both form factors.
    - **Desktop has parity**: the desktop quake drawer ships the same
      four segments (tier 2) — one registry, log, watchlist, banner, and

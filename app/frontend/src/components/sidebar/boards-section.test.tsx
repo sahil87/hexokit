@@ -15,6 +15,10 @@ vi.mock("@tanstack/react-router", () => ({
 let mockBoards: { name: string; pinCount: number }[] = [];
 vi.mock("@/hooks/use-boards", () => ({
   useBoards: () => ({ boards: mockBoards, isLoading: false, error: null }),
+  useBuiltinBoardSummaries: () => [
+    { name: "conductors", label: "Conductors", memberCount: 0 },
+    { name: "operators", label: "Operators", memberCount: 3 },
+  ],
 }));
 
 // API seam: pinWindow (drag-to-pin drop) and setBoardOrder (reorder write) are
@@ -89,6 +93,19 @@ describe("BoardsSection — reorder wiring", () => {
     expect(review).toHaveAttribute("draggable", "true");
   });
 
+  it("puts role board rows first with member counts and no drag handlers", () => {
+    mockBoards = [{ name: "review", pinCount: 1 }];
+    render(<BoardsSection />);
+    const rows = screen.getAllByRole("listitem");
+    expect(rows.map((row) => row.textContent)).toEqual(["Conductors0", "Operators3", "review1"]);
+    const operators = screen.getByRole("button", { name: "Operators, 3 members" });
+    expect(operators).not.toHaveAttribute("draggable");
+    const transfer = makeDataTransfer([WINDOW_DRAG_MIME]);
+    transfer.setData("application/json", JSON.stringify({ server: "default", windowId: "@1" }));
+    fireEvent.drop(operators, { dataTransfer: transfer });
+    expect(pinWindowMock).not.toHaveBeenCalled();
+  });
+
   it("marks the active board's row with aria-current=page", () => {
     mockBoards = [
       { name: "deploys", pinCount: 2 },
@@ -116,9 +133,9 @@ describe("BoardsSection — default-open + header PinIcon", () => {
     expect(screen.getByRole("button", { expanded: true })).toBeInTheDocument();
   });
 
-  it("defaults closed when no boards exist (no stored preference)", () => {
+  it("defaults open when no pinned boards exist (no stored preference)", () => {
     render(<BoardsSection />);
-    expect(screen.getByRole("button", { expanded: false })).toBeInTheDocument();
+    expect(screen.getByRole("button", { expanded: true })).toBeInTheDocument();
   });
 
   it("respects a stored collapse preference over the board-count default", () => {

@@ -233,6 +233,21 @@ func TestBoard_Pin_windowNotFound_404(t *testing.T) {
 	}
 }
 
+func TestBoard_ReservedNameRejectsPinAndReorder(t *testing.T) {
+	router := newTestRouter(&mockSessionFetcher{}, &mockTmuxOps{})
+	for _, verb := range []string{"pin", "reorder"} {
+		t.Run(verb, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/api/boards/Operators/"+verb,
+				strings.NewReader(`{"server":"default","windowId":"@999"}`))
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "is a built-in board filled by role") {
+				t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+			}
+		})
+	}
+}
+
 func TestBoard_Pin_idempotent(t *testing.T) {
 	ops := &mockTmuxOps{
 		listSessionsResult: []tmux.SessionInfo{{Name: "dev"}},
@@ -488,7 +503,7 @@ func TestSortBoardsByStoredOrder(t *testing.T) {
 // settings.GetBoardOrder with a temp HOME).
 func TestBoards_GET_appliesStoredOrder(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	if err := settings.SetBoardOrder([]string{"reviews", "deploys"}); err != nil {
+	if err := settings.SetBoardOrder([]string{"reviews", "Operators", "deploys"}); err != nil {
 		t.Fatalf("SetBoardOrder: %v", err)
 	}
 	ops := &mockTmuxOps{
@@ -496,6 +511,8 @@ func TestBoards_GET_appliesStoredOrder(t *testing.T) {
 			{Name: "apple", PinCount: 1},
 			{Name: "deploys", PinCount: 2},
 			{Name: "reviews", PinCount: 3},
+			{Name: "Operators", PinCount: 1},
+			{Name: "conductors", PinCount: 1},
 		},
 	}
 	router := newTestRouter(&mockSessionFetcher{}, ops)

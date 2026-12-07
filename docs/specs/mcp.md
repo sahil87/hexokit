@@ -395,7 +395,11 @@ request lane (agent-messaging.md § Messaging the operator — three lanes).
 `rk board reorder <name> <@N> [--before <@N>] [--after <@N>]`** — a new flat root
 family (like `tab`, with which it shares the `@N` grammar). Over `GET /api/boards`,
 `GET /api/boards/{name}`, and `POST /api/boards/{name}/pin|unpin|reorder`; `-L` /
-`--server` fills the routes' `server` body field. `show` without a name lists boards.
+`--server` fills the routes' `server` body field. `show` without a name lists
+pinned boards in dashboard order. Conductors and Operators are derived by the
+dashboard. The `board` tool returns the daemon's built-in-board refusal for
+`pin` and `reorder` against `conductors` or `operators` in any letter case.
+`unpin` accepts a legacy pin's original name.
 
 ## Instructions and discovery
 

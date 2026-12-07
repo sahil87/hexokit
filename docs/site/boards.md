@@ -1,22 +1,27 @@
 # Boards — watch many panes at once
 
-A **board** is a named, cross-server pane dashboard. Pin any tmux window from any server into a board, and the board renders all pinned panes side-by-side in a horizontally-scrollable layout — perfect for watching three parallel agent sessions, or comparing a `just dev` server's output against the agent that's editing it.
+A **board** brings live terminal panes from multiple tmux workspaces into one view. On desktop, the panes sit side by side. On mobile, swipe between panes in a carousel.
+
+## Conductors and Operators
+
+The dashboard lists **Conductors** and **Operators** first in the sidebar and on the Host page. They update as windows gain or lose their roles. Open an empty board to see the command that starts its agent, `rk conductor` or `rk operator`.
+
+On desktop, the operator window opens as a regular terminal tab. Use the quake drawer to see Tasks, Activity, and Cron, or use **Open Operators board** in the drawer to focus that workspace's operator alongside the others. On mobile, the operator tab includes the segment strip. Cron notification links select Cron in the desktop drawer or on the mobile operator tab.
 
 ## Pinning a window
 
-Four ways to pin a window to a board:
+Use the sidebar pin popover or the command palette's `Pin: Current Tab` actions to add a window to a personal board. You can also drag a tab onto a pinned board in the sidebar. The board's pane headers let you unpin windows.
 
-1. **Sidebar pin icon** — every window row in the sidebar has a pin icon. Click it to open a popover listing existing boards (click to pin/unpin), plus a "Pin to new board…" input that creates a new board on first pin.
-2. **Command palette (`Cmd+K`)** — `Board: Pin Current Window`, `Board: Unpin Current Window`, `Board: Switch to <name>`, `Board: Leave Board View`.
-3. **Board pane header** — each pinned pane shows an unpin button in its header for one-click removal.
-4. **From the shell / an agent** — `rk board pin <name> @N` pins a window by id (needs `rk serve` up); `rk board show|unpin|reorder` cover the rest of the board surface.
+From the shell, use `rk board pin <name> @N` with the daemon running. `rk board show` lists pin-based boards. `rk board unpin` and `rk board reorder` manage their panes.
+
+The names `conductors` and `operators` are reserved in any letter case. Pinning and reordering under these names is refused. Older pins with either name are hidden from the list. To recover one, pin its window to a different board or remove it with `rk board unpin <original-name> @N`.
 
 ## Inside a board
 
 - **`Cmd+]` / `Cmd+[`** cycles pane focus to the next / previous pane (wraps).
 - **Click a pane** to focus it; keystrokes route to that pane's terminal.
 - **Drag the pane edge** to resize (desktop only; widths persist per-board in `localStorage`).
-- **On mobile**, panes render as a single-pane swipe carousel.
+- **Workspace colors** tint idle pane borders. The green focus and amber waiting indicators take precedence.
 
 ## Where pin state lives
 

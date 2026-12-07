@@ -18,6 +18,7 @@ import {
   isQuakeTerminalRequest,
   isQuakeTerminalTarget,
   operatorComposeKey,
+  openOperatorsBoard,
   QUAKE_TERMINAL_ROOT_ATTR,
   readQuakeGeometry,
   readQuakeOpacity,
@@ -38,6 +39,8 @@ import {
   writeQuakeOpacity,
 } from "./quake-terminal";
 import { act, renderHook } from "@testing-library/react";
+import { clearOperatorBoardFocus, requestOperatorBoardFocus, useOperatorBoardFocus } from "./operator-board-focus";
+import { acquire } from "./overlay-presence";
 import { getComposeDraft, hydrateComposeDrafts, setComposeText } from "./compose-draft-store";
 import { entryKey } from "@/store/window-store";
 import type { ProjectSession, WindowInfo } from "@/types";
@@ -66,6 +69,40 @@ function win(overrides: Partial<WindowInfo>): WindowInfo {
 function session(name: string, windows: WindowInfo[]): ProjectSession {
   return { name, windows };
 }
+
+it("buffers the workspace and window for the Operators board to consume once", () => {
+  const navigate = vi.fn();
+  setQuakeMachineState("open");
+  openOperatorsBoard({ server: "second", windowId: "@9" }, navigate);
+  const { result } = renderHook(useOperatorBoardFocus);
+  const request = result.current;
+  expect(request).toEqual({ server: "second", windowId: "@9" });
+  expect(navigate).toHaveBeenCalledWith({ to: "/board/$name", params: { name: "operators" } });
+  expect(getQuakeMachineState()).toBe("rest");
+  if (request) act(() => clearOperatorBoardFocus(request));
+  expect(result.current).toBeNull();
+});
+
+it("keeps the handoff while the originating overlay closes and cancels when another opens", () => {
+  const closeDrawer = acquire("modal");
+  const request = requestOperatorBoardFocus({ server: "second", windowId: "@9" });
+  const { result } = renderHook(useOperatorBoardFocus);
+  act(closeDrawer);
+  expect(result.current).toBe(request);
+
+  act(() => {
+    const closePalette = acquire("modal");
+    closePalette();
+  });
+  expect(result.current).toBeNull();
+  expect(clearOperatorBoardFocus(request)).toBe(false);
+});
+
+it.each(["pointerdown", "keydown", "focusin"])("cancels the handoff on a later %s", (type) => {
+  const request = requestOperatorBoardFocus({ server: "second", windowId: "@9" });
+  act(() => { document.body.dispatchEvent(new Event(type, { bubbles: true })); });
+  expect(clearOperatorBoardFocus(request)).toBe(false);
+});
 
 describe("resolveQuakeServer", () => {
   it("prefers the route server over every other source", () => {
@@ -373,7 +410,7 @@ describe("shared compose seam", () => {
     });
   });
 
-  it("the operator page's strip and the quake compose read one draft", () => {
+  it("the mobile operator page's strip and the quake compose read one draft", () => {
     // The route strip writes the operator window's entryKey directly; the
     // quake seam must see that text under the same (server, target) pair.
     setComposeText(entryKey("srv1", "@9"), "seeded by the strip");

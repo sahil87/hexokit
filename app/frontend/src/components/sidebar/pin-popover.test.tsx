@@ -59,6 +59,15 @@ describe("PinPopover cold start (zero boards)", () => {
     expect(pin).toHaveBeenCalledWith("srvA", "@3", "main");
   });
 
+  it.each(["operators", "CoNdUcToRs"])("refuses reserved name %s inline", (name) => {
+    renderPopover([]);
+    const input = screen.getByLabelText("Pin to new board");
+    fireEvent.change(input, { target: { value: name } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(screen.getByText(`"${name}" is a built-in board`)).toBeInTheDocument();
+    expect(pin).not.toHaveBeenCalled();
+  });
+
   it("preserves the invent-a-name path when the user types over the selection", () => {
     renderPopover([]);
     const input = screen.getByLabelText("Pin to new board") as HTMLInputElement;

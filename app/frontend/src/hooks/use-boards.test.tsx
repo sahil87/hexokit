@@ -3,7 +3,7 @@ import { renderHook, waitFor, act } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { http, HttpResponse } from "msw";
 import { server as mswServer } from "../../tests/msw/server";
-import { useBoards, useBoardEntries } from "./use-boards";
+import { useBoards, useBoardEntries, useRoleBoardEntries } from "./use-boards";
 import { SessionProvider } from "@/contexts/session-context";
 import { ChromeProvider } from "@/contexts/chrome-context";
 
@@ -208,5 +208,27 @@ describe("useBoardEntries", () => {
       dispatchBoardChanged("default");
     });
     await waitFor(() => expect(result.current.entries).toHaveLength(1));
+  });
+});
+
+describe("useRoleBoardEntries", () => {
+  it("attaches every server, waits for each first sessions snapshot and updates without a board fetch", async () => {
+    mswServer.use(http.get("/api/servers", () => HttpResponse.json([
+      { name: "alpha", sessionCount: 0 }, { name: "beta", sessionCount: 0 },
+    ])));
+    const { result } = renderHook(() => useRoleBoardEntries("operator"), { wrapper: Wrapper });
+    await waitFor(() => expect(activeServers).toEqual(new Set(["alpha", "beta"])));
+    const deliverSessions = (key: string, data: unknown) => act(() => {
+      currentWS?.deliver({ op: "event", kind: "server", key, type: "sessions", data });
+    });
+    deliverSessions("alpha", []);
+    expect(result.current.isLoading).toBe(true);
+    deliverSessions("beta", [{ name: "_rk-operator", hidden: true, windows: [
+      { windowId: "@1", index: 1, name: "operator", role: "operator" },
+    ] }]);
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.entries.map(({ server, windowId }) => [server, windowId])).toEqual([["beta", "@1"]]);
+    deliverSessions("beta", []);
+    expect(result.current.entries).toEqual([]);
   });
 });

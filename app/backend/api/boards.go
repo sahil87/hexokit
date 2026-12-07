@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 
@@ -32,6 +33,10 @@ func (s *Server) handleBoardsList(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	boards = slices.DeleteFunc(slices.Clone(boards), func(board tmux.BoardSummary) bool {
+		_, reserved := tmux.ParseReservedBoardName(board.Name)
+		return reserved
+	})
 	if boards == nil {
 		boards = []tmux.BoardSummary{}
 	}
@@ -164,10 +169,30 @@ func validatePinRequest(r *http.Request, body interface{}) (string, int) {
 	return "", 0
 }
 
+func rejectReservedBoard(w http.ResponseWriter, name string) bool {
+	reserved, ok := tmux.ParseReservedBoardName(name)
+	if ok {
+		writeBoardMutationError(w, &tmux.ReservedBoardError{Name: reserved})
+	}
+	return ok
+}
+
+func writeBoardMutationError(w http.ResponseWriter, err error) {
+	var reserved *tmux.ReservedBoardError
+	if errors.As(err, &reserved) {
+		writeError(w, http.StatusBadRequest, reserved.Error())
+		return
+	}
+	writeError(w, http.StatusInternalServerError, err.Error())
+}
+
 func (s *Server) handleBoardPin(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
 	if !tmux.ValidBoardName(name) {
 		writeError(w, http.StatusBadRequest, "invalid board name")
+		return
+	}
+	if rejectReservedBoard(w, name) {
 		return
 	}
 	var body pinRequestBody
@@ -191,7 +216,7 @@ func (s *Server) handleBoardPin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := s.tmux.PinBoard(r.Context(), body.Server, body.WindowID, name); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeBoardMutationError(w, err)
 		return
 	}
 
@@ -249,6 +274,9 @@ func (s *Server) handleBoardReorder(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid board name")
 		return
 	}
+	if rejectReservedBoard(w, name) {
+		return
+	}
 	var body reorderRequestBody
 	if msg, code := validatePinRequest(r, &body); msg != "" {
 		writeError(w, code, msg)
@@ -289,7 +317,7 @@ func (s *Server) handleBoardReorder(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeBoardMutationError(w, err)
 		return
 	}
 	s.initSSEHub()

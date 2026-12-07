@@ -2,7 +2,7 @@ import { useState, useCallback, useRef, useEffect, useMemo, useReducer, memo } f
 import { useNavigate } from "@tanstack/react-router";
 import { NewSplitButton } from "@/components/new-split-button";
 import { useTopBarMode } from "@/hooks/use-top-bar-mode";
-import { killSession as killSessionApi, killWindow as killWindowApi, renameSession, moveWindow, moveWindowsBefore, moveWindowToSession, setSessionColor as setSessionColorApi, setWindowColor as setWindowColorApi, setWindowFlair as setWindowFlairApi, setSessionFlair as setSessionFlairApi, setSessionAgentPreset as setSessionAgentPresetApi, setServerAgentPreset as setServerAgentPresetApi, setWindowAgentPreset as setWindowAgentPresetApi, getAllServerColors, setServerColor as setServerColorApi, getAllServerFlairs, setServerFlair as setServerFlairApi, setSessionOrder, setServerProtected, isExternalServer, DAEMON_SERVER, type ForkWhere, type ServerInfo } from "@/api/client";
+import { killSession as killSessionApi, killWindow as killWindowApi, renameSession, moveWindow, moveWindowsBefore, moveWindowToSession, setSessionColor as setSessionColorApi, setWindowColor as setWindowColorApi, setWindowFlair as setWindowFlairApi, setSessionFlair as setSessionFlairApi, setSessionAgentPreset as setSessionAgentPresetApi, setServerAgentPreset as setServerAgentPresetApi, setWindowAgentPreset as setWindowAgentPresetApi, getAllServerFlairs, setServerFlair as setServerFlairApi, setSessionOrder, setServerProtected, isExternalServer, DAEMON_SERVER, type ForkWhere, type ServerInfo } from "@/api/client";
 import { useSessionContext, useUpdateNotification } from "@/contexts/session-context";
 import { useFocusedPane } from "@/contexts/focused-pane-context";
 import { thinWindowFromFocusedPane } from "@/lib/focused-pane-window";
@@ -41,6 +41,7 @@ import { useSidebarSectionVisible } from "@/hooks/use-sidebar-sections";
 import { useIsMobile } from "@/hooks/use-is-mobile";
 import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { useScrollEdgeFade } from "@/hooks/use-scroll-edge-fade";
+import { saveWorkspaceColor, useWorkspaceColors } from "@/hooks/use-workspace-colors";
 import { registerServerSectionToggler, registerSidebarRowFocuser, restoreWindowFocus } from "@/lib/sidebar-events";
 import { useChromeDispatch, useChromeState } from "@/contexts/chrome-context";
 import { useActiveBoardName } from "@/hooks/use-active-board";
@@ -282,14 +283,9 @@ export function Sidebar({
 
   // Server colors from config.yaml (all servers) — color value descriptors
   // ("4" / "1+3").
-  const [serverColors, setServerColors] = useState<Record<string, string>>({});
-  useEffect(() => {
-    getAllServerColors().then(setServerColors).catch(() => {});
-  }, []);
+  const serverColors = useWorkspaceColors();
 
-  // Server flairs from config.yaml (all servers) — flair tokens from the
-  // universal set. Same mount-fetch + optimistic-map shape as serverColors
-  // (settings mutations emit no control-mode event, so no SSE derive exists).
+  // Settings mutations emit no control-mode event for flair.
   const [serverFlairs, setServerFlairs] = useState<Record<string, string>>({});
   useEffect(() => {
     getAllServerFlairs().then(setServerFlairs).catch(() => {});
@@ -1841,26 +1837,13 @@ export function Sidebar({
     handleServerAgentPresetSet(targetServer, null);
   }, [handleServerAgentPresetSet]);
 
-  // Server color write seam — the SINGLE implementation both the SERVER-panel
-  // tiles and the session-tree group headers funnel through (x4sf): optimistic
-  // `serverColors` update (the local repaint — server user-option mutations
-  // emit no control-mode event, so covered servers otherwise wait on the 12s
-  // safety poll) + POST + failure toast. Stable identity-arg callback so it
-  // rides the ServerGroup memo contract like the other row handlers.
-  const handleServerColorChange = useCallback((targetServer: string, c: string | null) => {
-    setServerColors((prev) => {
-      const next = { ...prev };
-      if (c == null) { delete next[targetServer]; } else { next[targetServer] = c; }
-      return next;
-    });
-    setServerColorApi(targetServer, c).catch((err) =>
+  const handleServerColorChange = useCallback((targetServer: string, color: string | null) => {
+    void saveWorkspaceColor(targetServer, color).catch((err) =>
       addToast(err.message || "Failed to set workspace color"),
     );
   }, [addToast]);
 
-  // Server flair write seam — mirrors handleServerColorChange (the x4sf
-  // funnel): optimistic `serverFlairs` update + POST + failure toast. Stable
-  // identity-arg callback for the ServerGroup memo contract.
+  // Stable identity-arg callback for the ServerGroup memo contract.
   const handleServerFlairChange = useCallback((targetServer: string, f: string | null) => {
     setServerFlairs((prev) => {
       const next = { ...prev };

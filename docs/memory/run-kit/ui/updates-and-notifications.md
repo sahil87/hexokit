@@ -1,5 +1,5 @@
 ---
-description: "Browser Web Push and desktop-shell notification opt-in, delivery, dedupe and deep links. Covers agent-link notices and Show navigation, the update chip, reload guard, maintenance palette and version surfaces, plus one-time announcement previews and the What's new reader."
+description: "Browser Web Push and desktop-shell notification opt-in, delivery, dedupe and deep links, including Cron segments. Covers agent-link notices and Show navigation, the update chip, reload guard, maintenance palette and version surfaces, plus one-time announcement previews and the What's new reader."
 type: memory
 ---
 # run-kit UI — Updates & Notifications
@@ -33,6 +33,10 @@ The shell status reads `Enabled on this device` or `Not enabled`. With app stora
 **Browser fail-silent / secure-context contract.** `registerServiceWorker()` is guarded by `'serviceWorker' in navigator`; permission denial, unsupported push, and insecure contexts produce no subscription. Web Push requires HTTPS or `localhost`, so raw-IP plaintext access cannot subscribe. The service worker is registered on app load from `main.tsx`. (260615-xd9r)
 
 Per-viewer localStorage keys carry the `hexokit-`/`hexokit:` prefixes; a one-shot, marker-guarded (`hexokit-storage-migrated`) copy in `lib/legacy-storage-migration.ts` (run from `main.tsx` before mount) copies each legacy `runkit-…`/`runkit:…` value to its absent hexokit counterpart and keeps the legacy keys for one release — the marker prevents resurrecting a value the app later deletes to mean "default".
+
+### Cron notification links
+
+With a resolved operator, cron pushes link to `/{server}/{N}?tab=cron`. Desktop opens the quake drawer’s Cron segment for that workspace and removes `tab` with a history replace. Mobile keeps the parameter and selects Cron on the operator page. The `list` and `log` aliases also select Cron. `activity` selects Activity. See [cron deep links](/run-kit/cron.md#notify-deep-links).
 
 ### Agent link notices
 

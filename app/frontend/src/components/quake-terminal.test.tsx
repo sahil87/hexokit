@@ -267,64 +267,28 @@ describe("QuakeTerminal", () => {
   });
 
   it.each(["toggle", "open"] as const)(
-    "focuses the page's compose strip and keeps the machine at rest for %s on the operator route",
+    "opens the desktop drawer for %s on the operator route",
     (action) => {
       mockMatches = [{ params: { server: "srv1", window: "@9" } }];
       renderQuake({ withToasts: true });
 
       act(() => requestQuakeTerminal({ action }));
 
-      expect(mockFocusComposeStrip).toHaveBeenCalled();
-      expect(getQuakeMachineState()).toBe("rest");
-      expect(screen.queryByTestId("quake-terminal")).toBeNull();
-      // The retired already-viewing toast is gone — focus IS the answer.
-      expect(screen.queryByText(/already viewing the operator/)).toBeNull();
+      expect(mockFocusComposeStrip).not.toHaveBeenCalled();
+      expect(getQuakeMachineState()).toBe("open");
+      expect(screen.getByTestId("quake-terminal")).toBeInTheDocument();
     },
   );
 
-  it("seeds the page's compose-strip draft (unsent) when a send payload arrives on the operator route", () => {
+  it("delivers an explicit request through the drawer when the operator route is already current", async () => {
     mockMatches = [{ params: { server: "srv1", window: "@9" } }];
     renderQuake({ withToasts: true });
 
     act(() => requestQuakeTerminal({ action: "open", send: "hello operator" }));
 
-    expect(mockFocusComposeStrip).toHaveBeenCalled();
-    expect(getComposeDraft(entryKey("srv1", "@9"))?.text).toBe("hello operator");
-    expect(mockSend).not.toHaveBeenCalled();
-    expect(mockOperatorRequest).not.toHaveBeenCalled();
-    expect(getQuakeMachineState()).toBe("rest");
-  });
-
-  it("gates explicit server and send details before they mutate quake terminal state", async () => {
-    mockMatches = [{ params: { server: "srv1", window: "@9" } }];
-    renderQuake({
-      servers: ["srv1", "srv2"],
-      sessionsByServer: new Map([
-        ["srv1", operatorSessions()],
-        [
-          "srv2",
-          [
-            { name: "main", windows: [win({ windowId: "@1" })] },
-            {
-              name: "_rk-operator",
-              hidden: true,
-              windows: [win({ windowId: "@7", name: "operator-b", role: "operator" })],
-            },
-          ],
-        ],
-      ]),
-    });
-
-    act(() => {
-      requestQuakeTerminal({ action: "open", server: "srv2", send: "must stay pending nowhere" });
-    });
-    act(() => setQuakeMachineState("open"));
-
-    await screen.findByTestId("quake-terminal");
-    expect(terminalMounts.at(-1)).toMatchObject({ server: "srv1", windowId: "@9" });
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(mockSend).not.toHaveBeenCalled();
-    expect(mockOperatorRequest).not.toHaveBeenCalled();
+    await waitFor(() => expect(mockSend).toHaveBeenCalled());
+    expect(mockFocusComposeStrip).not.toHaveBeenCalled();
+    expect(getQuakeMachineState()).toBe("open");
   });
 
   it.each(["toggle", "open"] as const)(
@@ -340,37 +304,16 @@ describe("QuakeTerminal", () => {
     },
   );
 
-  it("⤢ open as tab navigates to the operator route carrying the current segment and rests the machine", async () => {
+  it("opens the Operators board from the drawer's Cron segment and rests the machine", async () => {
     renderQuake();
-    act(() => {
-      requestQuakeTerminal({ action: "open", segment: "cron" });
-    });
+    act(() => requestQuakeTerminal({ action: "open", segment: "cron" }));
     await screen.findByTestId("quake-terminal");
 
-    fireEvent.click(screen.getByTestId("quake-terminal-open-as-tab"));
+    fireEvent.click(screen.getByRole("button", { name: "Open Operators board" }));
 
-    expect(mockNavigate).toHaveBeenCalledWith({
-      to: "/$server/$window",
-      params: { server: "srv1", window: "@9" },
-      search: { tab: "cron" },
-    });
+    expect(mockNavigate).toHaveBeenCalledWith({ to: "/board/$name", params: { name: "operators" } });
     expect(getQuakeMachineState()).toBe("rest");
     await waitFor(() => expect(screen.queryByTestId("quake-terminal")).toBeNull());
-  });
-
-  it("⤢ open as tab from the terminal segment navigates with empty search, and renders only while a target resolves", async () => {
-    renderQuake();
-    openDrawer();
-    await screen.findByTestId("quake-terminal");
-
-    fireEvent.click(screen.getByTestId("quake-terminal-open-as-tab"));
-
-    expect(mockNavigate).toHaveBeenCalledWith({
-      to: "/$server/$window",
-      params: { server: "srv1", window: "@9" },
-      search: {},
-    });
-    expect(getQuakeMachineState()).toBe("rest");
   });
 
   it("renders no ⤢ control in the operator-less body", () => {
@@ -1865,25 +1808,14 @@ describe("QuakeTerminal (cron segments)", () => {
     expect(screen.queryByTestId("embedded-terminal")).toBeNull();
   });
 
-  it("segment: cron on the operator route writes ?tab=cron in place and never opens the drawer", () => {
+  it("opens the drawer on Cron from the desktop operator route", () => {
     mockMatches = [{ params: { server: "srv1", window: "@9" } }];
     renderQuake({ withToasts: true });
+    act(() => requestQuakeTerminal({ action: "open", segment: "cron" }));
 
-    act(() => {
-      requestQuakeTerminal({ action: "open", segment: "cron" });
-    });
-
-    expect(getQuakeMachineState()).toBe("rest");
-    expect(screen.queryByTestId("quake-terminal")).toBeNull();
-    expect(mockNavigate).toHaveBeenCalledWith({
-      to: ".",
-      search: expect.any(Function),
-      replace: true,
-    });
-    const call = mockNavigate.mock.calls[0]?.[0] as {
-      search: (prev: Record<string, unknown>) => Record<string, unknown>;
-    };
-    expect(call.search({ from: "@1" })).toEqual({ from: "@1", tab: "cron" });
+    expect(getQuakeMachineState()).toBe("open");
+    expect(cronTab()).toHaveAttribute("aria-selected", "true");
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 
   it("Escape inside the inline entry sheet returns to the list without collapsing the drawer", () => {
@@ -2072,25 +2004,14 @@ describe("QuakeTerminal (tasks segment)", () => {
     expect(screen.queryByTestId("embedded-terminal")).toBeNull();
   });
 
-  it("segment: tasks on the operator route writes ?tab=tasks in place and never opens the drawer", () => {
+  it("opens the drawer on Tasks from the desktop operator route", () => {
     mockMatches = [{ params: { server: "srv1", window: "@9" } }];
     renderQuake({ withToasts: true });
+    act(() => requestQuakeTerminal({ action: "open", segment: "tasks" }));
 
-    act(() => {
-      requestQuakeTerminal({ action: "open", segment: "tasks" });
-    });
-
-    expect(getQuakeMachineState()).toBe("rest");
-    expect(screen.queryByTestId("quake-terminal")).toBeNull();
-    expect(mockNavigate).toHaveBeenCalledWith({
-      to: ".",
-      search: expect.any(Function),
-      replace: true,
-    });
-    const call = mockNavigate.mock.calls[0]?.[0] as {
-      search: (prev: Record<string, unknown>) => Record<string, unknown>;
-    };
-    expect(call.search({})).toEqual({ tab: "tasks" });
+    expect(getQuakeMachineState()).toBe("open");
+    expect(tasksTab()).toHaveAttribute("aria-selected", "true");
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 
   it("closing the drawer and re-opening with a plain request resets to the Operator Terminal segment", async () => {
@@ -2757,18 +2678,14 @@ describe("QuakeTerminal (activity segment)", () => {
     expect(screen.getByTestId("operator-activity")).toBeInTheDocument();
   });
 
-  it("segment: activity on the operator route writes ?tab=activity in place and never opens the drawer", () => {
+  it("opens the drawer on Activity from the desktop operator route", () => {
     mockMatches = [{ params: { server: "srv1", window: "@9" } }];
     renderQuake({ withToasts: true });
-    act(() => {
-      requestQuakeTerminal({ action: "open", segment: "activity" });
-    });
-    expect(getQuakeMachineState()).toBe("rest");
-    expect(screen.queryByTestId("quake-terminal")).toBeNull();
-    const call = mockNavigate.mock.calls[0]?.[0] as {
-      search: (prev: Record<string, unknown>) => Record<string, unknown>;
-    };
-    expect(call.search({})).toEqual({ tab: "activity" });
+    act(() => requestQuakeTerminal({ action: "open", segment: "activity" }));
+
+    expect(getQuakeMachineState()).toBe("open");
+    expect(tab("Activity")).toHaveAttribute("aria-selected", "true");
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 
   it("the staleness banner sits above Activity and not above the Cron segment", () => {

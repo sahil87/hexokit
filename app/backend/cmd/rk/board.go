@@ -87,6 +87,7 @@ var boardPinCmd = &cobra.Command{
 	Use:   "pin <name> <@N|=session:window> [--json]",
 	Short: "Pin a window to a board",
 	Long: "Pin a window to a board; the board is created implicitly on first pin.\n" +
+		"The dashboard boards conductors and operators are filled by role and reserved.\n" +
 		"The window addresses as @N or =session:window exactly as in rk tab; -L\n" +
 		"names the tmux server the window lives on (default: the caller's own\n" +
 		"server from $TMUX, else the default server). Prints 'pinned @N to <name>';\n" +

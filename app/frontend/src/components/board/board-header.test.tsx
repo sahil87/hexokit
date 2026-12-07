@@ -69,3 +69,11 @@ describe("BoardHeader dual-residence crumb (co9z)", () => {
     expect(screen.queryByText("›")).not.toBeInTheDocument();
   });
 });
+
+it("shows the workspace crumb and no pin or drag controls for a role pane", () => {
+  render(<BoardHeader entry={entry} homeSession={entry.server} />);
+  const header = screen.getByTestId("board-header");
+  expect(header).toHaveTextContent(`${entry.server}›${entry.windowName}`);
+  expect(header).not.toHaveAttribute("draggable");
+  expect(screen.queryByRole("button", { name: /unpin/i })).not.toBeInTheDocument();
+});
