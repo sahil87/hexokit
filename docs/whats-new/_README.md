@@ -50,7 +50,7 @@ What follows from that:
 - **Patch releases get no post.** A feature that ships in a patch is announced in that minor's post or a later one.
 - **Must-see compiled notices come first, but not in What's new.** An undismissed notice in `internal/announce/registry.go` shows as a strip under the top bar with its own Details, Turn off, and Got it controls. It never opens the reader or appears in Help history, and the corner card waits until it is dismissed.
 - **A post can take up to a day to appear.** Each browser checks the feed at most once every 24 hours.
-- **The public archive lists a post once its release ships.** The folder name (`3.38/`) is when the post goes live; merge it whenever it is ready.
+- **The public archive lists a post once its release ships.** The folder name (`3.38/`) is when the post goes live; merge it whenever it is ready. Every Pages build — a docs push, a manual run, or the run after a Release — publishes through the newest tag, so a post can go live while its Release workflow is still building or after it failed.
 
 ## Planning posts
 

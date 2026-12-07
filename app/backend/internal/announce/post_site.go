@@ -173,11 +173,11 @@ func buildPostSite(tree postTree, source fs.FS, directory string, upcoming bool,
 	// templates too.
 	var listed, welcome []postSource
 	for _, post := range tree.posts {
-		if post.id == WelcomePostID {
-			welcome = append(welcome, post)
+		if !upcoming && !live(post, released) {
 			continue
 		}
-		if !upcoming && !live(post, released) {
+		if post.id == WelcomePostID {
+			welcome = append(welcome, post)
 			continue
 		}
 		listed = append(listed, post)

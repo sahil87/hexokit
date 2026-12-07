@@ -7,15 +7,15 @@ issues: []
 progress:
     intake: done
     apply: done
-    review: active
-    hydrate: pending
+    review: done
+    hydrate: active
     ship: pending
     review-pr: pending
 plan:
     generated: true
     task_count: 11
     acceptance_count: 21
-    acceptance_completed: 0
+    acceptance_completed: 21
 confidence:
     certain: 9
     confident: 1
@@ -30,23 +30,24 @@ confidence:
         disambiguation: 84.5
 stage_metrics:
     intake: {started_at: "2026-12-07T03:06:56Z", driver: fab-draft, iterations: 1, completed_at: "2026-12-07T03:10:09Z", first_started_at: "2026-12-07T03:06:56Z", active_s: 72}
-    apply: {started_at: "2026-12-07T03:10:09Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-07T03:37:00Z", first_started_at: "2026-12-07T03:10:09Z", active_s: 1611}
-    review: {started_at: "2026-12-07T03:37:00Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-07T03:37:00Z"}
+    apply: {started_at: "2026-12-07T03:52:55Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-07T03:56:38Z", first_started_at: "2026-12-07T03:10:09Z", active_s: 2374}
+    review: {started_at: "2026-12-07T03:56:38Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-07T03:57:43Z", first_started_at: "2026-12-07T03:37:00Z", active_s: 480}
+    hydrate: {started_at: "2026-12-07T03:57:43Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-07T03:57:43Z"}
 prs: []
 true_impact:
-    added: 0
-    deleted: 0
-    net: 0
+    added: 631
+    deleted: 127
+    net: 504
     excluding:
-        added: 0
-        deleted: 0
-        net: 0
+        added: 212
+        deleted: 110
+        net: 102
     tests:
-        added: 0
-        deleted: 0
-        net: 0
-    computed_at: "2026-12-07T03:37:00Z"
+        added: 108
+        deleted: 33
+        net: 75
+    computed_at: "2026-12-07T03:56:38Z"
     computed_at_stage: apply
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-07T03:37:00Z
+last_updated: 2026-12-07T03:57:43Z

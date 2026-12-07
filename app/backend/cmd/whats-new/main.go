@@ -2,8 +2,10 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -13,46 +15,70 @@ import (
 	"rk/internal/announce"
 )
 
-func main() {
-	source := flag.String("source", "../../docs/whats-new", "directory containing What's new posts")
-	output := flag.String("output", "", "empty output directory")
-	releasedThrough := flag.String("released-through", "", "released version whose minor bounds a public build (required unless --upcoming)")
-	upcoming := flag.Bool("upcoming", false, "build a preview with every release post and the templates")
-	checkPost := flag.String("check-post", "", "check whether this release minor has a post folder")
-	serve := flag.Bool("serve", false, "serve the generated site on a free loopback port")
-	flag.Parse()
+// errUsage marks a usage failure the flag package has already reported; main
+// exits 2 without printing a second diagnostic.
+var errUsage = errors.New("usage")
 
-	if flag.NArg() != 0 {
-		flag.Usage()
-		os.Exit(2)
-	}
+func main() {
 	log.SetFlags(0)
+	err := run(os.Args[1:], os.Stdout)
+	switch {
+	case errors.Is(err, flag.ErrHelp):
+		return
+	case errors.Is(err, errUsage):
+		os.Exit(2)
+	case err != nil:
+		log.Fatal(err)
+	}
+}
+
+// run parses the command's flags and performs one build or check. It returns
+// errors instead of exiting so tests can drive every flag combination.
+func run(args []string, stdout io.Writer) error {
+	flags := flag.NewFlagSet("whats-new", flag.ContinueOnError)
+	source := flags.String("source", "../../docs/whats-new", "directory containing What's new posts")
+	output := flags.String("output", "", "empty output directory")
+	releasedThrough := flags.String("released-through", "", "released version whose minor bounds a public build (required unless --upcoming)")
+	upcoming := flags.Bool("upcoming", false, "build a preview with every release post and the templates")
+	checkPost := flags.String("check-post", "", "check whether this release minor has a post folder")
+	serve := flags.Bool("serve", false, "serve the generated site on a free loopback port")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return err
+		}
+		return errUsage
+	}
+	if flags.NArg() != 0 {
+		flags.Usage()
+		return errUsage
+	}
 	dir := os.DirFS(*source)
 	if *checkPost != "" {
 		present, err := announce.PostExists(dir, *checkPost)
 		if err != nil {
-			log.Fatal(err)
+			return err
 		}
 		if present {
-			fmt.Println("present")
+			fmt.Fprintln(stdout, "present")
 		} else {
-			fmt.Println("missing")
+			fmt.Fprintln(stdout, "missing")
 		}
-		return
+		return nil
 	}
 	if *output == "" {
-		log.Fatal("--output is required")
+		return errors.New("--output is required")
 	}
 	if !*upcoming && *releasedThrough == "" {
-		log.Fatal("--released-through is required unless --upcoming is set")
+		return errors.New("--released-through is required unless --upcoming is set")
 	}
 	options := announce.PostSiteOptions{Released: *releasedThrough, Upcoming: *upcoming}
 	if err := announce.WritePostSite(dir, *output, options, time.Now()); err != nil {
-		log.Fatal(err)
+		return err
 	}
 	if *serve {
-		log.Fatal(servePreview(*output))
+		return servePreview(*output)
 	}
+	return nil
 }
 
 func servePreview(directory string) error {

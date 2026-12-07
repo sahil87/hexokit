@@ -84,6 +84,7 @@ func postTags(data string) []postTag {
 
 func readPostMetadata(data string) (postMetadata, error) {
 	values := make(map[string][]string)
+	retiredStatus := false
 	inHead := false
 	for _, tag := range postTags(data) {
 		switch tag.name {
@@ -96,8 +97,17 @@ func readPostMetadata(data string) (postMetadata, error) {
 				values["title"] = append(values["title"], html.UnescapeString(tag.raw))
 			}
 		case "meta":
-			if inHead && !tag.close {
-				name := strings.ToLower(strings.TrimSpace(tag.attrs["name"]))
+			if tag.close {
+				continue
+			}
+			name := strings.ToLower(strings.TrimSpace(tag.attrs["name"]))
+			// The retired field is caught wherever the element sits, so a
+			// copied tag below the head cannot slip into a published page.
+			if name == "hexokit:status" {
+				retiredStatus = true
+				continue
+			}
+			if inHead {
 				values[name] = append(values[name], tag.attrs["content"])
 			}
 		}
@@ -121,7 +131,7 @@ func readPostMetadata(data string) (postMetadata, error) {
 		}
 	}
 	meta := postMetadata{title: field("title", 80), teaser: field("description", 160)}
-	if len(values["hexokit:status"]) > 0 {
+	if retiredStatus {
 		problems = append(problems, errors.New("hexokit:status is no longer used; a release post goes live when its minor is released"))
 	}
 	if robots := field("robots", 0); robots != "" && !strings.EqualFold(robots, "noindex") {

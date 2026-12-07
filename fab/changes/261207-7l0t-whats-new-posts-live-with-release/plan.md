@@ -73,13 +73,13 @@ Every page and template under `docs/whats-new/` SHALL drop its `hexokit:status` 
 ### Phase 1: Core Implementation
 
 - [x] T001 In `app/backend/internal/announce/posts.go`, delete `PostStatus`, `PostDraft`, `PostPublished`, `ParsePostStatus`, the `postMetadata.status` field, and the template "must keep status draft" rule; rename `PublishedPost` to `PostExists(source fs.FS, id string) (bool, error)` returning whether `{id}/index.html` exists for an exact release minor (`ParsePostID` exact-part check, `fs.Stat`, `fs.ErrNotExist` → false). <!-- R2 -->
-- [x] T002 In `app/backend/internal/announce/post_html.go`, replace the `hexokit:status` read in `readPostMetadata` with a rejection when the field is declared: `hexokit:status is no longer used; a release post goes live when its minor is released`; drop the field assignment. <!-- R2 -->
-- [x] T003 In `app/backend/internal/announce/post_site.go`, replace the `includeDrafts` boolean with a `PostSiteOptions{Released string; Upcoming bool}` parameter on `WritePostSite`/`buildPostSite`; validate a public build's released version up front (empty/unparseable → error, nothing staged); add `live(post, released)` and `minorAtOrBelow` reusing `releaseParts`; include welcome always, release posts by liveness, templates only when `Upcoming`. <!-- R1 -->
-- [x] T004 In `app/backend/cmd/whats-new/main.go`, replace `--drafts` with `--upcoming`, add `--released-through`, and replace `--check-published` with `--check-post` (prints `present`/`missing` via `announce.PostExists`); build `announce.PostSiteOptions` from the flags. <!-- R3 -->
+- [x] T002 In `app/backend/internal/announce/post_html.go`, replace the `hexokit:status` read in `readPostMetadata` with a rejection when the field is declared: `hexokit:status is no longer used; a release post goes live when its minor is released`; drop the field assignment. <!-- R2 --> <!-- rework: reject a hexokit:status meta anywhere in the entry page (head or body), not only in the head; add a test for a body-placed tag -->
+- [x] T003 In `app/backend/internal/announce/post_site.go`, replace the `includeDrafts` boolean with a `PostSiteOptions{Released string; Upcoming bool}` parameter on `WritePostSite`/`buildPostSite`; validate a public build's released version up front (empty/unparseable → error, nothing staged); add `live(post, released)` and `minorAtOrBelow` reusing `releaseParts`; include welcome always, release posts by liveness, templates only when `Upcoming`. <!-- R1 --> <!-- rework: remove the unreachable welcome branch in live() (welcome is split off before live is called) — call minorAtOrBelow directly or move the liveness check before the welcome split -->
+- [x] T004 In `app/backend/cmd/whats-new/main.go`, replace `--drafts` with `--upcoming`, add `--released-through`, and replace `--check-published` with `--check-post` (prints `present`/`missing` via `announce.PostExists`); build `announce.PostSiteOptions` from the flags. <!-- R3 --> <!-- rework: add a committed test that drives public and upcoming builds through the CLI flags (--released-through, --upcoming, --check-post), e.g. a cmd/whats-new test --> <!-- rework cycle 2: CLI usage errors must keep their pre-change behavior — unknown flag and unexpected positional argument exit 2, print the flag diagnostic once, and print usage for the positional case (flag.Usage + os.Exit(2), not log.Fatal); cover both at the executable boundary (build/run the binary in the test and assert exit code + stderr) -->
 
 ### Phase 2: Integration & Edge Cases
 
-- [x] T005 In `.github/workflows/pages.yml`, add the `workflow_run` trigger for `Release` (`types: [completed]`), keep the main-branch guard and add the success-conclusion guard for `workflow_run`, check out with `fetch-depth: 0`, and derive the newest strict `vX.Y.Z` tag before `go run ./cmd/whats-new --output ../../_site --released-through "$latest"`; fail with `no release tag found` when absent. <!-- R4 -->
+- [x] T005 In `.github/workflows/pages.yml`, add the `workflow_run` trigger for `Release` (`types: [completed]`), keep the main-branch guard and add the success-conclusion guard for `workflow_run`, check out with `fetch-depth: 0`, and derive the newest strict `vX.Y.Z` tag before `go run ./cmd/whats-new --output ../../_site --released-through "$latest"`; fail with `no release tag found` when absent. <!-- R4 --> <!-- rework: move the strict-tag selection + no-tag failure out of the inline workflow shell into a scripts/ file called by pages.yml, and add a committed test (e.g. in scripts/test-release.sh or a sibling test script run by just) covering strict vX.Y.Z selection, version sort (v3.29.10 > v3.29.1), prerelease exclusion, and the no-tag failure --> <!-- rework cycle 2: (a) test-release recipe back to a single line delegating to one script that runs both suites, keeping the tag lookup outside the reminder test's fake-git env; (b) add scripts/latest-release-tag.sh to pages.yml push paths filter (accepted scope — intake § 4) -->
 - [x] T006 In `scripts/release.sh`, switch the minor/major-bump check to `--check-post` and the warning to `warning: no what's-new post for X.Y (docs/whats-new/X.Y/). Releasing anyway.` with a missing folder reported directly and the checker-failure warning retained. In `scripts/test-release.sh`, write fixtures without a status, drop the draft/invalid-status cases, and assert the new warning strings. <!-- R5 -->
 - [x] T007 In `scripts/whats-new-preview.sh`, pass `--upcoming` instead of `--drafts`. <!-- R3 -->
 - [x] T008 Remove the `<meta name="hexokit:status" ...>` line from `docs/whats-new/3.28/index.html`, `3.29/index.html`, `3.30/index.html`, `welcome/index.html`, and every `docs/whats-new/_templates/*/index.html`. <!-- R6 -->
@@ -91,7 +91,7 @@ Every page and template under `docs/whats-new/` SHALL drop its `hexokit:status` 
 
 ### Phase 4: Polish
 
-- [x] T011 Rewrite the affected sections of `docs/whats-new/_README.md` per intake §7: remove the status row and state the field is rejected, describe `_templates/` as starting points, replace planning rule 3 and the workflow's flip step with merge-and-release, and note the archive lists a post once its release ships. <!-- R6 -->
+- [x] T011 Rewrite the affected sections of `docs/whats-new/_README.md` per intake §7: remove the status row and state the field is rejected, describe `_templates/` as starting points, replace planning rule 3 and the workflow's flip step with merge-and-release, and note the archive lists a post once its release ships. <!-- R6 --> <!-- rework (should-fix): clarify in _README.md that any Pages build (a docs push or manual run) uses the newest tag, so a post can go live while its Release workflow is still building or after it failed -->
 
 ## Execution Order
 
@@ -103,42 +103,42 @@ Every page and template under `docs/whats-new/` SHALL drop its `hexokit:status` 
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `WritePostSite` takes a `PostSiteOptions{Released, Upcoming}` and a public build lists welcome plus release posts with minor ≤ the released minor.
-- [ ] A-002 R1: Templates are copied and listed only when `Upcoming` is set.
-- [ ] A-003 R2: `PostStatus`, `PostDraft`, `PostPublished`, `ParsePostStatus`, and the `postMetadata.status` field are gone, with no remaining references.
-- [ ] A-004 R2: A post or template declaring `hexokit:status` fails validation with the no-longer-used message.
-- [ ] A-005 R3: `--released-through`, `--upcoming`, and `--check-post` exist; `--drafts` and `--check-published` are gone.
-- [ ] A-006 R4: `pages.yml` triggers on `workflow_run` for `Release`, checks out full history, derives the latest strict `vX.Y.Z` tag, and fails closed without one.
-- [ ] A-007 R5: `release.sh` warns `no what's-new post for X.Y (...)` for a missing folder and still tags and pushes.
-- [ ] A-008 R6: Every page and template under `docs/whats-new/` has no `hexokit:status` meta line.
-- [ ] A-009 R6: `_README.md` documents release-derived liveness, rejected status, starting-point templates, and the merge workflow.
+- [x] A-001 R1: `WritePostSite` takes a `PostSiteOptions{Released, Upcoming}` and a public build lists welcome plus release posts with minor ≤ the released minor.
+- [x] A-002 R1: Templates are copied and listed only when `Upcoming` is set.
+- [x] A-003 R2: `PostStatus`, `PostDraft`, `PostPublished`, `ParsePostStatus`, and the `postMetadata.status` field are gone, with no remaining references.
+- [x] A-004 R2: A post or template declaring `hexokit:status` fails validation with the no-longer-used message.
+- [x] A-005 R3: `--released-through`, `--upcoming`, and `--check-post` exist; `--drafts` and `--check-published` are gone.
+- [x] A-006 R4: `pages.yml` triggers on `workflow_run` for `Release`, checks out full history, derives the latest strict `vX.Y.Z` tag, and fails closed without one.
+- [x] A-007 R5: `release.sh` warns `no what's-new post for X.Y (...)` for a missing folder and still tags and pushes.
+- [x] A-008 R6: Every page and template under `docs/whats-new/` has no `hexokit:status` meta line.
+- [x] A-009 R6: `_README.md` documents release-derived liveness, rejected status, starting-point templates, and the merge workflow.
 
 ### Behavioral Correctness
 
-- [ ] A-010 R1: A suffixed post (`3.30-foo`) and a patch released version (`3.30.1`) follow the minor comparison.
-- [ ] A-011 R1: The welcome post is live in every mode, including a released version below all release posts.
+- [x] A-010 R1: A suffixed post (`3.30-foo`) and a patch released version (`3.30.1`) follow the minor comparison.
+- [x] A-011 R1: The welcome post is live in every mode, including a released version below all release posts.
 
 ### Removal Verification
 
-- [ ] A-012 R2: No `.html` under `docs/whats-new/` still contains `hexokit:status`.
-- [ ] A-013 R3: No script or workflow invokes `--drafts` or `--check-published`.
+- [x] A-012 R2: No `.html` under `docs/whats-new/` still contains `hexokit:status`.
+- [x] A-013 R3: No script or workflow invokes `--drafts` or `--check-published`.
 
 ### Scenario Coverage
 
-- [ ] A-014 R1: Tests cover at, below, and above the released minor, the suffixed post, the patch version, and welcome-always.
-- [ ] A-015 R3: Tests cover `PostExists` for a missing folder, a present folder, and a non-minor ID.
-- [ ] A-016 R5: `just test-release` passes with the new warnings and fixtures.
+- [x] A-014 R1: Tests cover at, below, and above the released minor, the suffixed post, the patch version, and welcome-always.
+- [x] A-015 R3: Tests cover `PostExists` for a missing folder, a present folder, and a non-minor ID.
+- [x] A-016 R5: `just test-release` passes with the new warnings and fixtures.
 
 ### Edge Cases & Error Handling
 
-- [ ] A-017 R1: A public build with an empty or unparseable released version returns an error and creates no output.
-- [ ] A-018 R5: An unavailable checker still produces the could-not-check warning.
+- [x] A-017 R1: A public build with an empty or unparseable released version returns an error and creates no output.
+- [x] A-018 R5: An unavailable checker still produces the could-not-check warning.
 
 ### Code Quality
 
-- [ ] A-019 Pattern consistency: New code follows the package's naming and error-wrapping patterns (`releaseParts`, `ParsePostID`, aggregated `errors.Join`).
-- [ ] A-020 No unnecessary duplication: Minor comparison reuses `releaseParts`; the CLI reuses `announce` rather than re-implementing checks.
-- [ ] A-021 Tests accompany every changed behavior (`*_test.go` alongside the package; `scripts/test-release.sh` for the shell path).
+- [x] A-019 Pattern consistency: New code follows the package's naming and error-wrapping patterns (`releaseParts`, `ParsePostID`, aggregated `errors.Join`).
+- [x] A-020 No unnecessary duplication: Minor comparison reuses `releaseParts`; the CLI reuses `announce` rather than re-implementing checks.
+- [x] A-021 Tests accompany every changed behavior (`*_test.go` alongside the package; `scripts/test-release.sh` for the shell path).
 
 ## Assumptions
 
@@ -154,3 +154,11 @@ Every page and template under `docs/whats-new/` SHALL drop its `hexokit:status` 
 | 8 | Certain | Preview keeps its serve behaviour; only the flag changes | Intake §6 states `just whats-new-preview` is unchanged for the user | S:85 R:90 A:95 D:90 |
 
 8 assumptions (4 certain, 4 confident, 0 tentative).
+
+## Deletion Candidates
+
+- `scripts/test-release.sh:10` (`_shared` fixture copy) and `write_post`'s HTML fixture — the release checker now uses only the existence of the minor's index file. An empty index file exercises the same reminder.
+
+## Deferred Findings
+
+- should-fix — `app/backend/cmd/whats-new/main_test.go:139` and line 154 — Give both CLI invocations an explicit timeout. The test currently bounds only the build.

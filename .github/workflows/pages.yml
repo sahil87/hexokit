@@ -9,6 +9,7 @@ on:
       - app/backend/internal/announce/**
       - app/backend/go.mod
       - app/backend/go.sum
+      - scripts/latest-release-tag.sh
       - .github/workflows/pages.yml
   workflow_run:
     workflows: [Release]
@@ -37,8 +38,7 @@ jobs:
       - name: Generate archive and feed
         working-directory: app/backend
         run: |
-          latest="$(git tag -l 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n1)" || true
-          [ -n "$latest" ] || { echo "no release tag found" >&2; exit 1; }
+          latest="$(../../scripts/latest-release-tag.sh)"
           go run ./cmd/whats-new --output ../../_site --released-through "$latest"
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4.0.0
         with:

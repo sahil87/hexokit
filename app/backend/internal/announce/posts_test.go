@@ -40,6 +40,8 @@ func TestPostValidation(t *testing.T) {
 		{"long description", "3.26/index.html", strings.ReplaceAll(goodPost, "The toolkit's monthly update.", strings.Repeat("💡", 161)), "invalid description length"},
 		{"status field rejected", "3.26/index.html", statusPost, "hexokit:status is no longer used"},
 		{"status field rejected in template", "_templates/demo/index.html", statusPost, "hexokit:status is no longer used"},
+		{"body status field rejected", "3.26/index.html", addToPost(`<meta name="hexokit:status" content="draft">`), "hexokit:status is no longer used"},
+		{"body status field rejected in template", "_templates/demo/index.html", addToPost(`<meta name="hexokit:status" content="draft">`), "hexokit:status is no longer used"},
 		{"missing robots", "3.26/index.html", strings.ReplaceAll(goodPost, "robots", "unknown"), "missing robots"},
 		{"wrong robots", "3.26/index.html", strings.ReplaceAll(goodPost, "noindex", "index"), "robots must be noindex"},
 		{"missing stylesheet", "3.26/index.html", strings.Replace(goodPost, bannerStyle, "", 1), "missing required _shared/banner.css stylesheet"},
