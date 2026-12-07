@@ -53,7 +53,7 @@ Only an official release build sends. `cmd/rk` sets `telemetry.Config.Release` f
 
 HexoKit's own switch, `telemetry.enabled`, is available in Settings under Behavior, through **Telemetry: Enable for HexoKit** and **Telemetry: Disable for HexoKit** in the palette, and through `rk telemetry enable` and `rk telemetry disable`. Switching it off changes only the setting on disk. The machine-wide switch is controlled through `shll telemetry disable` and `shll telemetry enable`. `DO_NOT_TRACK=1` also suppresses sending in processes that inherit it.
 
-1. **A saved HexoKit switch-off stops further pings.** Settings writes that include the switch and CLI switch writes acquire `settings.LockTelemetrySwitch` before saving. The lock is on the directory containing the resolved `config.yaml` target, so processes that reach the same file through different links or use different state homes share it. The directory itself is the lock target. The sender takes that lock, rereads the switch, and holds the lock through the shared send and collector response. A writer that cannot acquire the lock saves nothing and returns an error. Hand edits take effect on the sender's next read.
+1. **A saved HexoKit switch-off stops further pings.** Settings writes that include the switch and CLI switch writes acquire `settings.LockTelemetrySwitch` before saving. The lock is on the directory containing the resolved `config.yaml` target, so processes that reach the same file through different links or use different state homes share it. The directory itself is the lock target. The sender makes one non-blocking attempt at that lock, rereads the switch, and holds the lock through the shared send and collector response. The attempt runs before any deadline exists, so a descheduled sender still takes a free lock. A busy lock skips that step's send, and a later step arms a fresh debounce. A writer that cannot acquire the lock saves nothing and returns an error. Hand edits take effect on the sender's next read.
 2. **A ping only includes kinds observed while the machine-wide switch allows telemetry.** The sender snapshots the day's kinds, reads the machine-wide switch, then stats the shared config and its `telemetry.json.disabled` marker without opening them. It compares file identity, modification time, and size with the preceding step. On the first sample, on a file change, or when the switch first reads as on after being off, the sender keeps only currently connected kinds and clears its in-memory acknowledgements. It skips that step's send and arms a fresh debounce if the snapshot showed active clients and HexoKit's switch on. An off reading discards all observations. The sender checks the shared file identities again under the HexoKit switch lock immediately before calling `Send`.
 
 A shared file change can drop a kind whose client has disconnected even if the switch stayed on, so a ping can carry fewer kinds than connected that day. The daemon reads shared telemetry files only in the sender goroutine. If a read stalls, daemon startup and client connections can still proceed.
@@ -130,6 +130,16 @@ At daemon startup, `telemetry.RemoveLegacyState` resolves `<state>/telemetry.jso
 **Rejected**: A lock in the state home or a switch check without synchronization with settings writers.
 
 *Introduced by*: 261206-zxbl-telemetry-shared-sender
+
+### A zero wait makes its attempt before any clock starts
+
+**Decision**: `settings.LockTelemetrySwitch` first calls `filelock.TryExclusive`, a single non-blocking `flock`. Only a positive wait falls back to `filelock.Exclusive` under a deadline. A busy lock returns `context.DeadlineExceeded` either way.
+
+**Why**: The sender passes a zero wait. A short deadline created before the attempt can expire while the goroutine is descheduled, and `Exclusive` checks the context first, so a free lock went untried and the ping was skipped.
+
+**Rejected**: Making `Exclusive` attempt before checking its context. Its other callers rely on a canceled context taking no lock.
+
+*Introduced by*: 261207-4w54-fix-three-flaky-backend-tests
 
 ### Verify the capture against machine-wide state
 
