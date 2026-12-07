@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -2554,5 +2555,201 @@ func TestTickRateCapUsesTargetServerAndPane(t *testing.T) {
 				t.Fatalf("last line = %+v, deliveries = %+v; want %s on %q", last, del.fires, tc.wantOutcome, wantServer)
 			}
 		})
+	}
+}
+
+func setFreshRoleWindow(f *fakeTmux, server, window, pane string, epoch int64) {
+	f.sessions[server] = []tmux.SessionInfo{{Name: "agents"}}
+	f.windows[server] = map[string][]tmux.WindowInfo{"agents": {{
+		WindowID: window, Role: "conductor", Panes: []tmux.PaneInfo{{PaneID: pane}},
+	}}}
+	f.agent[server] = map[string]string{window: pane}
+	f.panes[server] = map[string]tmux.PaneFacts{pane: {AgentState: tmux.AgentStateIdle, AgentStateEpoch: epoch}}
+}
+
+func freshTickRig(t *testing.T, target string) (Deps, *fakeTmux, *fakeDeliverer) {
+	t.Helper()
+	dir := t.TempDir()
+	e := freshTestEntry(backoffBase.Unix())
+	e.Deliver = DeliverWhenIdle
+	servers := []string{"live1"}
+	if target != "live1" {
+		e.Target.Server = target
+		servers = append(servers, target)
+	}
+	if err := saveEntries(filepath.Join(dir, "live1.yaml"), []Entry{e}); err != nil {
+		t.Fatal(err)
+	}
+	f, del := newFakeTmux(), &fakeDeliverer{}
+	setFreshRoleWindow(f, target, "@3", "%4", backoffBase.Add(-2*time.Hour).Unix())
+	return Deps{
+		Dir: dir, Now: func() time.Time { return backoffBase.Add(500 * time.Millisecond) },
+		ListServers: func(context.Context) ([]string, error) { return servers, nil },
+		Tmux:        f, Deliverer: del,
+	}, f, del
+}
+
+func freshTick(t *testing.T, deps Deps) TickResult {
+	t.Helper()
+	res, err := Tick(context.Background(), deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+func TestTickFreshRestart(t *testing.T) {
+	for _, tc := range []struct {
+		name, target, output, outcome string
+	}{
+		{"local", "live1", "", "respawned (fresh: idle 2h0m0s)"},
+		{"foreign with missed kickoff", "home", "kickoff: undelivered reason=parked\n",
+			"respawned (fresh: idle 2h0m0s; kickoff undelivered: parked)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			deps, f, del := freshTickRig(t, tc.target)
+			var calls int
+			deps.RunRespawn = func(ctx context.Context, argv []string, cwd string) ([]byte, error) {
+				calls++
+				wantOrder := []string{"PaneFacts " + tc.target + " %4", "PaneFacts " + tc.target + " %4",
+					"KillWindow " + tc.target + " @3"}
+				var actions []string
+				for _, call := range f.calls {
+					if strings.HasPrefix(call, "PaneFacts ") || strings.HasPrefix(call, "KillWindow ") {
+						actions = append(actions, call)
+					}
+				}
+				if !slices.Equal(actions, wantOrder) {
+					t.Errorf("tmux actions before respawn = %v, want %v", actions, wantOrder)
+				}
+				if want := []string{"rk", "conductor", "-L", tc.target}; !slices.Equal(argv, want) {
+					t.Errorf("argv = %v, want %v", argv, want)
+				}
+				if home, err := os.UserHomeDir(); err != nil || cwd != home {
+					t.Errorf("cwd = %q, want %q (home error: %v)", cwd, home, err)
+				}
+				if _, ok := ctx.Deadline(); !ok {
+					t.Error("respawn has no deadline")
+				}
+				return []byte(tc.output), nil
+			}
+			freshTick(t, deps)
+			logPath := filepath.Join(deps.Dir, "live1.log")
+			lines := ReadLog(logPath)
+			targetServer := ""
+			if tc.target != "live1" {
+				targetServer = tc.target
+			}
+			if calls != 1 || len(del.fires) != 0 || len(lines) != 1 ||
+				lines[0].Outcome != tc.outcome || !lines[0].Pending || lines[0].Target != "%4" ||
+				lines[0].TargetServer != targetServer || lines[0].At != backoffBase.Unix() || lines[0].Reason != "schedule" {
+				t.Fatalf("first tick: respawns=%d deliveries=%+v log=%+v", calls, del.fires, lines)
+			}
+			if len(loadTickEntries(t, deps.Dir)) != 1 {
+				t.Fatal("pending restart removed the entry")
+			}
+
+			// Even if the new pane qualifies as stale, the pending receipt makes it deliver.
+			setFreshRoleWindow(f, tc.target, "@5", "%6", backoffBase.Add(-2*time.Hour).Unix())
+			freshTick(t, deps)
+			lines = ReadLog(logPath)
+			if calls != 1 || len(del.fires) != 1 || del.fires[0].PaneID != "%6" ||
+				del.fires[0].TargetServer() != tc.target || del.fires[0].Entry.Deliver != DeliverWhenIdle ||
+				len(lines) != 2 || lines[1].Outcome != "delivered" || lines[1].Pending ||
+				len(loadTickEntries(t, deps.Dir)) != 0 {
+				t.Fatalf("second tick: respawns=%d deliveries=%+v log=%+v", calls, del.fires, lines)
+			}
+		})
+	}
+}
+
+type freshRecheckTmux struct {
+	*fakeTmux
+	recheck func(tmux.PaneFacts) (tmux.PaneFacts, error)
+	reads   int
+}
+
+func (f *freshRecheckTmux) PaneFacts(ctx context.Context, pane, server string) (tmux.PaneFacts, error) {
+	pf, err := f.fakeTmux.PaneFacts(ctx, pane, server)
+	f.reads++
+	if err == nil && f.reads == 2 && f.recheck != nil {
+		return f.recheck(pf)
+	}
+	return pf, err
+}
+
+func TestTickFreshDeclined(t *testing.T) {
+	for _, tc := range []struct {
+		name, detail          string
+		recheck               func(tmux.PaneFacts) (tmux.PaneFacts, error)
+		otherPanes, killError bool
+	}{
+		{name: "state moved", detail: "pane %4 is no longer idle", recheck: func(pf tmux.PaneFacts) (tmux.PaneFacts, error) {
+			pf.AgentState = tmux.AgentStateActive
+			return pf, nil
+		}},
+		{name: "epoch moved", detail: "pane %4 idle epoch changed", recheck: func(pf tmux.PaneFacts) (tmux.PaneFacts, error) {
+			pf.AgentStateEpoch++
+			return pf, nil
+		}},
+		{name: "other panes", detail: "window @3 has other panes", otherPanes: true},
+		{name: "kill error", detail: "killing window @3: tmux failed", killError: true},
+		{name: "recheck error", detail: "rechecking pane %4: tmux failed", recheck: func(tmux.PaneFacts) (tmux.PaneFacts, error) {
+			return tmux.PaneFacts{}, errors.New("tmux failed")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			deps, f, del := freshTickRig(t, "live1")
+			deps.Tmux = &freshRecheckTmux{fakeTmux: f, recheck: tc.recheck}
+			if tc.otherPanes {
+				w := &f.windows["live1"]["agents"][0]
+				w.Panes = append(w.Panes, tmux.PaneInfo{PaneID: "%20"})
+			}
+			if tc.killError {
+				f.killErr = errors.New("tmux failed")
+			}
+			deps.RunRespawn = func(context.Context, []string, string) ([]byte, error) {
+				t.Fatal("declined restart tried to respawn")
+				return nil, nil
+			}
+			res := freshTick(t, deps)
+			if killed := slices.Contains(f.calls, "KillWindow live1 @3"); killed != tc.killError {
+				t.Errorf("attempted kill = %v, want %v", killed, tc.killError)
+			}
+			if !slices.ContainsFunc(res.Diags, func(d Diagnostic) bool {
+				return d.Reason == "fresh-declined" && d.Detail == tc.detail
+			}) {
+				t.Errorf("diagnostics = %+v, want fresh-declined with %q", res.Diags, tc.detail)
+			}
+			lines := ReadLog(filepath.Join(deps.Dir, "live1.log"))
+			if len(del.fires) != 1 || del.fires[0].PaneID != "%4" ||
+				len(lines) != 1 || lines[0].Outcome != "delivered" || lines[0].Pending {
+				t.Errorf("deliveries = %+v, log = %+v", del.fires, lines)
+			}
+		})
+	}
+}
+
+func TestTickFreshRespawnFailureLeavesOneShotPending(t *testing.T) {
+	deps, f, del := freshTickRig(t, "live1")
+	rr := &fakeRunRespawn{output: []byte("launcher down"), err: errors.New("exit status 1")}
+	deps.RunRespawn = rr.run
+	freshTick(t, deps)
+	logPath := filepath.Join(deps.Dir, "live1.log")
+	lines := ReadLog(logPath)
+	if len(rr.argvs) != 1 || len(lines) != 1 || lines[0].Outcome != "respawn-failed: exit status 1: launcher down" ||
+		!lines[0].Pending || lines[0].Target != "%4" || len(loadTickEntries(t, deps.Dir)) != 1 ||
+		!slices.Contains(f.calls, "KillWindow live1 @3") || len(del.fires) != 0 {
+		t.Fatalf("after retire: respawns=%+v log=%+v calls=%v deliveries=%+v", rr.argvs, lines, f.calls, del.fires)
+	}
+
+	delete(f.windows, "live1")
+	f.calls = nil
+	freshTick(t, deps)
+	lines = ReadLog(logPath)
+	if len(rr.argvs) != 2 || len(lines) != 2 || lines[1].Outcome != lines[0].Outcome ||
+		lines[1].Pending || lines[1].Target != "" || len(loadTickEntries(t, deps.Dir)) != 0 ||
+		slices.Contains(f.calls, "KillWindow live1 @3") || len(del.fires) != 0 {
+		t.Errorf("absent retry: respawns=%+v log=%+v calls=%v deliveries=%+v", rr.argvs, lines, f.calls, del.fires)
 	}
 }

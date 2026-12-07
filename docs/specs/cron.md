@@ -143,9 +143,17 @@ entries:
     target: { kind: role, role: conductor, server: home }
     payload: "Review the auth plan PRs."
     deliver: when-idle
-    if_absent: skip
+    if_absent: respawn
+    respawn: ["rk", "conductor", "-L", "{server}"]
+    fresh_after: 1h
     created_by: { pane: "%12", at: 1796474400 }
 ```
+
+The optional `fresh_after` is a positive Go duration. It requires a timed or
+plan-done one-shot, a role target, and `if_absent: respawn` with a nonempty
+`respawn` argv. Zero omits the field. Operator loop entries reject it. Choose
+the threshold for the target harness. `1h` matches Claude Code's prompt-cache
+lifetime.
 
 Runtime facts (`last_fired`, `next_fire`, backoff rung, orphaned-since,
 whether a one-shot has fired) are **not** stored in the file — they are
@@ -210,17 +218,14 @@ passed still loads, because that is the late fire.
   There is no lateness bound: a one-shot that came due while no tick ran fires
   on the next tick. A timer that silently never fires is worse than a late one.
 - **Spent (the one-fire rule).** The first line the tick logs for the entry
-  spends it, whatever the outcome: `delivered`, `failed: …`, `skipped-busy`,
-  `skipped-absent`, `notified-absent`, `respawn-failed: …`, `rate-capped`. The
-  tick then removes the entry under the entry-file lock. A spent entry never
-  fires again.
-- **The one exception is a respawn command.** A caller-supplied respawn argv
-  brings the target back and delivers nothing that tick, and a one-shot has no
-  later fire to carry the payload. Its `respawned` line is written with
-  `pending: true`, which does not spend the entry, so it is due again on the
-  next tick. The absent-fire rate cap bounds a loop. A session target resumed
-  without an argv is different: the resume types the payload itself, so its
-  `respawned` line is the delivery and settles the timer.
+  that carries a final outcome spends it. Outcomes include `delivered`,
+  `failed: …`, `skipped-busy`, `skipped-absent`, `notified-absent`,
+  `respawn-failed: …`, and `rate-capped`. The tick removes the spent entry
+  under the entry-file lock.
+- **Pending respawn receipts.** A successful respawn command keeps the one-shot
+  due by recording `respawned` with `pending: true`. A failed command after a
+  fresh retirement also records a pending receipt. A session resume without
+  an argv delivers the payload itself, so its `respawned` line settles the timer.
 - **A receipt is bound to its timer.** Each line the tick writes for a
   one-shot carries `at`, the entry's fire time. Only a line with the entry's
   id and that same `at` spends it. A removed entry's lines under a reused id,
@@ -308,7 +313,7 @@ lateness bound and fires the latest stale occurrence exactly once.
 
 A second entry kind fires a **daemon function instead of typing a prompt**: a
 top-level `run: operator-loop` key (a closed set of one) marks it. It has no
-target, so `payload`, `target`, `deliver`, `if_absent` and `respawn` are not
+target, so `payload`, `target`, `deliver`, `if_absent`, `respawn` and `fresh_after` are not
 used and validation rejects them; at most one loop entry exists per server file,
 `rk cron add` has no flag to create one, and `edit` (schedule, wake), `mute`,
 `pin` and `rm` work on it unchanged. An older binary reading a file with the key
@@ -461,6 +466,31 @@ never a bare `-t _rk-operator` (exact-match targets only).
 
 ## Delivery
 
+### Restart a stale target
+
+A due one-shot with `fresh_after` qualifies when its resolved pane is idle,
+has a positive state epoch at least that old, and has no pending receipt for
+the fire. Role resolution supplies the window ID and pane count. After the
+per-pane rate cap, cron checks that the pane is still idle with the same epoch
+and the gathered window has exactly one pane. Tmux checks the pane count again
+in the same command queue as the kill. Cron then runs the stored respawn argv
+with `{server}` set to the target server. A changed state or epoch, multiple
+panes, or an error rechecking or killing the window produces a
+`fresh-declined` diagnostic and passes the fire through the usual delivery
+policy in the same tick.
+
+A successful restart logs `respawned (fresh: idle <duration>)` with the idle
+duration truncated to seconds and a `kickoff undelivered` note when applicable.
+The pending receipt identifies the old pane and keeps the one-shot due.
+A later tick resolves the replacement role pane and delivers under the stored
+policy. The pending receipt prevents a second fresh restart for that fire.
+If the argv fails after the window was killed, the pending
+`respawn-failed: <detail>` receipt keeps delivery owed. The next tick uses the
+absent-target policy if the target is still gone, and a second failure there
+settles the entry.
+
+### Send the prompt
+
 A plan subscription's delivery lines have reason `event:plan-done` and carry the
 triggering ID in `event`. Its `late` is the number of seconds from the event's
 append to the logged outcome. The first final outcome spends the entry and the
@@ -491,7 +521,7 @@ receipt keeps its name visible in Cron Log.
    A one-shot's lines also carry `name` (the entry is removed after its fire,
    so the line is where its name survives), `late` (the whole seconds between
    its time and the tick that wrote the line), `at` (the fire time the line is
-   a receipt for) and, on a respawn command's line only, `pending: true`.
+   a receipt for). A pending respawn receipt carries `pending: true`.
    `missed` and `rescheduled` are schedule-history lines, not deliveries: each
    advances the anchor without being a delivery (`rescheduled` is appended by
    `rk cron edit` when the schedule or deliver policy changes). Two
@@ -730,7 +760,7 @@ tmux event — the safety-poll lesson).
 |---------|------|
 | Read | `GET /api/cron?server=<slug>` — entries + derived next-fire + orphan state, with `wakeOn.group` for subscriptions and `event` on their delivery records; watchlist rides the existing SSE state doc (`operatorTracked[]` carries each item's latest note and note count); `GET /api/operator/notes?server=<slug>&id=<item-id>` — one tracked item's full notes |
 | Mutate | `POST /api/cron/create`, `POST /api/cron/delete`, `POST /api/cron/mute` (optional `for` duration leases the mute), `POST /api/cron/edit` (partial-merge body; immutable target; returns the entry) — POST-only (Constitution IX). A `once` schedule body names its time with exactly one of `at` (unix seconds) or `in` (a Go duration, resolved on the server). Create subscriptions through the CLI or MCP. The dialog can edit their name and delivery policies. |
-| CLI | `rk cron add <prompt> --every 1h \| --idle-every 3m \| --backoff \| --cron "<expr>" \| --in 20m \| --at <RFC 3339> \| --once --wake-on plan-done --group <name> [--json] [--name N] [--deliver when-idle\|skip-if-busy] [--if-absent skip] [--respawn <arg>…] [--wake-on agent-state-change [--wake-scope server] [--wake-debounce 60s]]`, `rk cron edit <id> [<schedule flag>] [--deliver P] [--name N] [--if-absent P] [--respawn <arg>…] [--wake-on <event>\|none …]` (target and creator immutable; a schedule or deliver change logs `rescheduled`; `--wake-on` replaces the whole block, `none`/`off` clears it, and a wake-only edit logs nothing), `rk cron list [--json]`, `rk cron rm <id> [--json]`, `rk cron mute <id> [--for <dur>] [--off] [--json]` — agent-friendly: no flags beyond the schedule are required |
+| CLI | `rk cron add <prompt> --every 1h \| --idle-every 3m \| --backoff \| --cron "<expr>" \| --in 20m \| --at <RFC 3339> \| --once --wake-on plan-done --group <name> [--json] [--name N] [--deliver when-idle\|skip-if-busy] [--if-absent skip] [--respawn <arg>…] [--fresh-after <dur>] [--wake-on agent-state-change [--wake-scope server] [--wake-debounce 60s]]`, `rk cron edit <id> [<schedule flag>] [--deliver P] [--name N] [--if-absent P] [--respawn <arg>…] [--fresh-after <dur>] [--wake-on <event>\|none …]` (target and creator immutable; a schedule or deliver change logs `rescheduled`; `--wake-on` replaces the whole block, `none`/`off` clears it, and a wake-only edit logs nothing), `rk cron list [--json]`, `rk cron rm <id> [--json]`, `rk cron mute <id> [--for <dur>] [--off] [--json]` — agent-friendly: no flags beyond the schedule are required |
 
 `rk cron mute <id> --for <dur>` mutes until now+dur; expiry unmutes
 automatically with no further call — the evaluator reads an expired lease as
@@ -749,6 +779,14 @@ targets as `<kind>:<value>@<server>`. `rk cron list --json` always includes
 `target.server`. `GET /api/cron` includes `target.server` on entries and
 `targetServer` on delivery records when set. Cron List renders foreign targets
 as `role: conductor @ home`, for example.
+
+`--fresh-after <dur>` adds or replaces the idle threshold. Edit with
+`--fresh-after 0` to clear it. A non-respawn absent-target policy clears the
+threshold and argv. Threshold-only edits do not reschedule the entry. The list
+table shows `fresh(1h)` in FLAGS and list JSON includes `fresh_after` on every
+record (`""` when unset). The HTTP create and edit bodies take the duration
+string as `freshAfter`, applying the same entry rule. Edit accepts `""` or
+`"0s"` to clear it. GET includes `freshAfter` when a threshold is set.
 
 List and add receipts display `once on plan-done <group>`; list JSON includes
 `wake_on.group`. To convert a subscription to a timer, edit it with

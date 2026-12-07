@@ -526,3 +526,45 @@ func TestCronEditPlanSubscription(t *testing.T) {
 		t.Fatalf("converted entry = %+v", e)
 	}
 }
+
+func TestCronEditFreshAfter(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		args    []string
+		want    time.Duration
+		wantErr string
+	}{
+		{name: "replace", args: []string{"--fresh-after", "2h"}, want: 2 * time.Hour},
+		{name: "clear", args: []string{"--fresh-after", "0"}},
+		{name: "clear with policy", args: []string{"--if-absent", "notify"}},
+		{name: "clear takes precedence", args: []string{"--if-absent", "notify", "--fresh-after", "2h"}},
+		{name: "incompatible schedule", args: []string{"--every", "1h"}, wantErr: "fresh_after only applies to a one-shot"},
+		{name: "negative", args: []string{"--fresh-after", "-2h"}, wantErr: "fresh_after must be positive"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := stubCronDir(t)
+			stubCronTMUX(t)
+			writeCronFixture(t, dir, "work", `entries:
+  - {id: f001, schedule: {kind: once, at: 1757000001}, target: {kind: role, role: conductor}, payload: x, if_absent: respawn, respawn: [rk], fresh_after: 1h}
+`)
+			_, _, err := runCronCmd(t, append([]string{"edit", "f001"}, tc.args...)...)
+			entries := loadCronEntries(t, dir, "work")
+			if tc.wantErr != "" {
+				if err == nil || exitCode(err) != exitUsage || !strings.Contains(err.Error(), tc.wantErr) ||
+					!strings.Contains(err.Error(), "--fresh-after 0") || entries[0].FreshAfter.Duration != time.Hour {
+					t.Fatalf("entry = %+v, error = %v, want unchanged intent and %q usage", entries, err, tc.wantErr)
+				}
+			} else {
+				if err != nil || entries[0].FreshAfter.Duration != tc.want {
+					t.Fatalf("entry = %+v, error = %v, want fresh_after %s", entries, err, tc.want)
+				}
+				if entries[0].IfAbsent == cron.IfAbsentNotify && len(entries[0].Respawn) != 0 {
+					t.Errorf("respawn = %v, want cleared", entries[0].Respawn)
+				}
+			}
+			if lines := cronEditLogLines(t, dir, "work"); len(lines) != 0 {
+				t.Errorf("edit logged %+v", lines)
+			}
+		})
+	}
+}

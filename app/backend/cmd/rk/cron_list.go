@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -24,7 +25,7 @@ var cronListCmd = &cobra.Command{
 	Use:   "list [--json]",
 	Short: "List the server's cron entries (disk-derived; no tmux probes)",
 	Long: "List one row per cron entry in the resolved server's intent file: id, " +
-		"name, schedule, target, deliver policy, flags (muted/pinned), and " +
+		"name, schedule, target, deliver policy, flags (muted/pinned/fresh), and " +
 		"last-fired (the newest delivery-log line, `-` when none). Derived from " +
 		"the entry file and delivery log only — no tmux commands are issued, so " +
 		"listing never resurrects a dead server. Corrupt entries are skipped with " +
@@ -32,7 +33,7 @@ var cronListCmd = &cobra.Command{
 		"with exit 0. --json emits the same records as a JSON array inside the " +
 		"standard {\"ok\":true,\"result\":…} envelope, with the " +
 		"schedule as a structured object (kind plus its parameters) beside the " +
-		"intent fields wake_on, if_absent, respawn and target_server; schedule_summary carries " +
+		"intent fields wake_on, if_absent, respawn, fresh_after and target_server; schedule_summary carries " +
 		"the table's rendering.",
 	Example: `  rk cron list
   rk cron list -L work --json`,
@@ -70,6 +71,7 @@ type cronListRecord struct {
 	Deliver    string   `json:"deliver"`
 	IfAbsent   string   `json:"if_absent"`
 	Respawn    []string `json:"respawn"`
+	FreshAfter string   `json:"fresh_after"`
 	Pinned     bool     `json:"pinned"`
 	Muted      bool     `json:"muted"`
 	MutedUntil int64    `json:"muted_until,omitempty"`
@@ -178,6 +180,7 @@ func runCronList(cmd *cobra.Command) error {
 			Deliver:         e.Deliver,
 			IfAbsent:        e.IfAbsent,
 			Respawn:         e.Respawn,
+			FreshAfter:      cronListDur(e.FreshAfter),
 			Pinned:          e.Pinned,
 			Muted:           e.EffectivelyMuted(now),
 		}
@@ -211,26 +214,26 @@ func runCronList(cmd *cobra.Command) error {
 }
 
 // cronListFlags renders the FLAGS column ("muted(4m)" for a live lease,
-// "muted" for the indefinite flag, "pinned", comma-joined; "-" when none). The
+// "muted" for the indefinite flag, "pinned", "fresh(1h)", comma-joined; "-" when none). The
 // record's Muted is the effective state, so a live lease with no flag still
 // renders muted(<remaining>).
 func cronListFlags(r cronListRecord, now time.Time) string {
-	flags := ""
+	var flags []string
 	if r.MutedUntil > 0 && now.Unix() < r.MutedUntil {
-		flags = "muted(" + cronDurationShort(time.Duration(r.MutedUntil-now.Unix())*time.Second) + ")"
+		flags = append(flags, "muted("+cronDurationShort(time.Duration(r.MutedUntil-now.Unix())*time.Second)+")")
 	} else if r.Muted {
-		flags = "muted"
+		flags = append(flags, "muted")
 	}
 	if r.Pinned {
-		if flags != "" {
-			flags += ","
-		}
-		flags += "pinned"
+		flags = append(flags, "pinned")
 	}
-	if flags == "" {
+	if d, _ := time.ParseDuration(r.FreshAfter); d > 0 {
+		flags = append(flags, "fresh("+cronDurationShort(d)+")")
+	}
+	if len(flags) == 0 {
 		return "-"
 	}
-	return flags
+	return strings.Join(flags, ",")
 }
 
 // cronListLastFired renders the LAST-FIRED column ("-" when never fired).

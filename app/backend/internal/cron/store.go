@@ -182,6 +182,30 @@ func ValidateRespawnIntent(e Entry) error {
 	return nil
 }
 
+// FreshIntentError identifies an invalid idle threshold or its prerequisites.
+type FreshIntentError string
+
+func (e FreshIntentError) Error() string { return string(e) }
+
+// ValidateFreshIntent validates the optional idle threshold and its prerequisites.
+func ValidateFreshIntent(e Entry) error {
+	switch {
+	case e.FreshAfter.Duration == 0:
+		return nil
+	case e.Run != "":
+		return FreshIntentError(fmt.Sprintf("run %q entry must not carry fresh_after", e.Run))
+	case e.FreshAfter.Duration < 0:
+		return FreshIntentError("fresh_after must be positive")
+	case e.Schedule.Kind != ScheduleOnce:
+		return FreshIntentError(fmt.Sprintf("fresh_after only applies to a one-shot (kind once), got kind %q", e.Schedule.Kind))
+	case e.Target.Kind != TargetRole:
+		return FreshIntentError(fmt.Sprintf("fresh_after only applies to a role target, got %q", e.Target.Kind))
+	case e.IfAbsent != IfAbsentRespawn || len(e.Respawn) == 0:
+		return FreshIntentError("fresh_after needs if_absent respawn with a respawn command")
+	}
+	return nil
+}
+
 // newIDFn is the id generator seam; tests observe the taken set through it.
 var newIDFn = newID
 

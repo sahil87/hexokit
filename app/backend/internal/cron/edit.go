@@ -31,7 +31,7 @@ const (
 // line {TS: now, Entry: id, Reason: "edit", Outcome: "rescheduled"} (no
 // Target) to <slug>.log — the anchor reset point that makes every/cron count
 // from the edit and cuts a backoff streak (ScheduleHistory). Name-,
-// if_absent-, and respawn-only edits, and merges that leave schedule and
+// if_absent-, respawn-, and fresh_after-only edits, and merges that leave schedule and
 // deliver equal to the stored values, append nothing. Unknown id returns
 // (Entry{}, false, nil) with no log line.
 func Edit(dir, slug, id string, now time.Time, apply func(*Entry)) (Entry, bool, error) {
@@ -51,6 +51,10 @@ func Edit(dir, slug, id string, now time.Time, apply func(*Entry)) (Entry, bool,
 	merged, found, err := Update(dir, slug, id, func(e *Entry) {
 		stored = *e
 		apply(e)
+		if stored.IfAbsent != e.IfAbsent && e.IfAbsent != IfAbsentRespawn {
+			e.Respawn = nil
+			e.FreshAfter = Duration{}
+		}
 	})
 	if err != nil || !found {
 		return merged, found, err

@@ -1329,6 +1329,11 @@ func (f cronTargetServerTmux) PaneFacts(_ context.Context, pane, server string) 
 	return tmux.PaneFacts{AgentState: tmux.AgentStateIdle}, nil
 }
 
+func (f cronTargetServerTmux) KillWindow(context.Context, string, string) error {
+	f.t.Fatal("cron projection tried to kill a window")
+	return nil
+}
+
 func TestCronListTargetServer(t *testing.T) {
 	dir := setupCronState(t)
 	writeCronEntries(t, dir, "work", `entries:
@@ -1486,6 +1491,100 @@ func TestCronEditTargetServer(t *testing.T) {
 			entries := loadCronEntries(t, dir, "work")
 			if len(entries) != 1 || entries[0].Target.Server != tc.server {
 				t.Errorf("stored entries = %+v, want stored target server %q", entries, tc.server)
+			}
+		})
+	}
+}
+
+func TestCronCreateFreshAfter(t *testing.T) {
+	for _, tc := range []struct {
+		name, schedule, threshold, wantErr string
+	}{
+		{"valid", `{"kind":"once","in":"10m"}`, "1h", ""},
+		{"invalid duration", `{"kind":"once","in":"10m"}`, "later", "invalid freshAfter"},
+		{"negative", `{"kind":"once","in":"10m"}`, "-1h", "fresh_after must be positive"},
+		{"repeating", `{"kind":"every","interval":"1h"}`, "1h", "fresh_after only applies to a one-shot"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := setupCronState(t)
+			server, _ := newWakeSeamServer(t, &mockTmuxOps{})
+			router := server.buildRouter()
+			body := fmt.Sprintf(`{"schedule":%s,"target":{"kind":"role","role":"conductor"},"payload":"tick","ifAbsent":"respawn","respawn":["rk","conductor"],"freshAfter":%q}`, tc.schedule, tc.threshold)
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/cron/create?server=default", strings.NewReader(body)))
+			entries := loadCronEntries(t, dir, "default")
+			if tc.wantErr != "" {
+				if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), tc.wantErr) || len(entries) != 0 {
+					t.Fatalf("status = %d, body = %s, entries = %+v", rec.Code, rec.Body, entries)
+				}
+				return
+			}
+			if rec.Code != http.StatusCreated || len(entries) != 1 || entries[0].FreshAfter.Duration != time.Hour {
+				t.Fatalf("status = %d, body = %s, entries = %+v", rec.Code, rec.Body, entries)
+			}
+			var created cronEntryJSON
+			if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil || created.FreshAfter != "1h0m0s" {
+				t.Fatalf("created = %+v, decode error = %v", created, err)
+			}
+
+			rec = httptest.NewRecorder()
+			router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/cron?server=default", nil))
+			var result struct{ Entries []cronEntryJSON }
+			if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil || rec.Code != http.StatusOK ||
+				len(result.Entries) != 1 || result.Entries[0].FreshAfter != "1h0m0s" {
+				t.Fatalf("GET status = %d, body = %s, decode error = %v", rec.Code, rec.Body, err)
+			}
+		})
+	}
+}
+
+func TestCronEditFreshAfter(t *testing.T) {
+	for _, tc := range []struct {
+		name, body, wantErr string
+		want                time.Duration
+	}{
+		{name: "replace", body: `{"id":"f001","freshAfter":"2h"}`, want: 2 * time.Hour},
+		{name: "clear empty", body: `{"id":"f001","freshAfter":""}`},
+		{name: "clear zero", body: `{"id":"f001","freshAfter":"0s"}`},
+		{name: "clear with policy", body: `{"id":"f001","ifAbsent":"notify","respawn":["rk"],"freshAfter":"2h"}`},
+		{name: "parse error", body: `{"id":"f001","freshAfter":"later"}`, wantErr: "invalid freshAfter"},
+		{name: "incompatible schedule", body: `{"id":"f001","schedule":{"kind":"every","interval":"1h"}}`, wantErr: "fresh_after only applies to a one-shot"},
+		{name: "removed argv", body: `{"id":"f001","respawn":[]}`, wantErr: "fresh_after needs if_absent respawn with a respawn command"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := setupCronState(t)
+			writeCronEntries(t, dir, "default", `entries:
+  - {id: f001, schedule: {kind: once, at: 1757000001}, target: {kind: role, role: conductor}, payload: x, if_absent: respawn, respawn: [rk], fresh_after: 1h}
+`)
+			server, _ := newWakeSeamServer(t, &mockTmuxOps{})
+			rec := postCronEdit(t, server.buildRouter(), tc.body)
+			entries := loadCronEntries(t, dir, "default")
+			if len(entries) != 1 {
+				t.Fatalf("stored entries = %+v", entries)
+			}
+			if tc.wantErr != "" {
+				if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), tc.wantErr) ||
+					entries[0].FreshAfter.Duration != time.Hour {
+					t.Fatalf("status = %d, body = %s, entry = %+v", rec.Code, rec.Body, entries[0])
+				}
+			} else {
+				if rec.Code != http.StatusOK || entries[0].FreshAfter.Duration != tc.want {
+					t.Fatalf("status = %d, body = %s, entry = %+v", rec.Code, rec.Body, entries[0])
+				}
+				var projected map[string]any
+				if err := json.Unmarshal(rec.Body.Bytes(), &projected); err != nil {
+					t.Fatal(err)
+				}
+				got, present := projected["freshAfter"]
+				if present != (tc.want > 0) || present && got != tc.want.String() {
+					t.Errorf("projection = %v", projected)
+				}
+				if entries[0].IfAbsent == cron.IfAbsentNotify && len(entries[0].Respawn) != 0 {
+					t.Errorf("stored respawn = %v, want cleared", entries[0].Respawn)
+				}
+			}
+			if lines := rescheduledLines(t, dir, "default", "f001"); len(lines) != 0 {
+				t.Errorf("edit logged %+v", lines)
 			}
 		})
 	}

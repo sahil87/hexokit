@@ -3,6 +3,7 @@ package cron
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -39,6 +40,16 @@ func RespawnArgv(fire Fire) []string {
 // directory, returning combined stdout+stderr. Tests inject fakes; a nil
 // Deps.RunRespawn selects the production default.
 type RunRespawnFunc func(ctx context.Context, argv []string, dir string) ([]byte, error)
+
+func runEntryRespawn(ctx context.Context, fire Fire, runRespawn RunRespawnFunc) ([]byte, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, fmt.Errorf("resolving home dir: %w", err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, DefaultRespawnTimeout)
+	defer cancel()
+	return runRespawn(ctx, RespawnArgv(fire), home)
+}
 
 // runRespawnExec is the production RunRespawnFunc: an argv-slice
 // exec.CommandContext (never a shell string) in the daemon's own environment,
@@ -78,12 +89,19 @@ const kickoffUndeliveredMarker = "kickoff: undelivered reason="
 // the log distinguishes a fully-kicked respawn from a silent one. The outcome
 // always starts with "respawned": resolvedOutcome and countsTowardRate
 // classify respawns on that prefix.
-func respawnSuccessOutcome(output []byte) string {
+func respawnSuccessOutcome(output []byte, note string) string {
 	for line := range strings.Lines(string(output)) {
 		if rest, ok := strings.CutPrefix(line, kickoffUndeliveredMarker); ok {
-			reason, _, _ := strings.Cut(rest, " ")
-			return "respawned (kickoff undelivered: " + reason + ")"
+			reason, _, _ := strings.Cut(strings.TrimRight(rest, "\r\n"), " ")
+			if note != "" {
+				note += "; "
+			}
+			note += "kickoff undelivered: " + reason
+			break
 		}
+	}
+	if note != "" {
+		return "respawned (" + note + ")"
 	}
 	return "respawned"
 }

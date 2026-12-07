@@ -10,7 +10,7 @@ command -v rk >/dev/null 2>&1 || exit 0
 
 ## What a cron entry is
 
-An entry is **a prompt plus a schedule**, stored in the resolved server's intent file (`$XDG_STATE_HOME/hexokit/cron/<server>.yaml`). This is not a system cron: **nothing is ever executed**. At fire time rk types the prompt into the target agent's chat through the injection engine and presses Enter, exactly as if a person had typed it — to run a command, ask the agent to run it in the prompt text. A daemon ticker evaluates the entries; an occurrence the daemon was down for is logged `missed`, never fired late. There are two exceptions: a `--cron` entry with `--catch-up once` fires once late after a gap, and a timed one-shot (`--in` / `--at`) always fires late rather than never.
+An entry is **a prompt plus a schedule**, stored in the resolved server's intent file (`$XDG_STATE_HOME/hexokit/cron/<server>.yaml`). At fire time rk types the prompt into the target agent's chat through the injection engine and presses Enter, exactly as if a person had typed it — to run a command, ask the agent to run it in the prompt text. A daemon ticker evaluates the entries; an occurrence the daemon was down for is logged `missed`, never fired late. There are two exceptions: a `--cron` entry with `--catch-up once` fires once late after a gap, and a timed one-shot (`--in` / `--at`) always fires late rather than never.
 
 Reach for it for **periodic checks** ("check on PR #123 every 30 minutes"), **idle nudges** ("if the build session has been quiet for 5m, ask it for a status"), **wall-clock reminders** ("remind me at 9am"), **one-shot timers** ("wake me in 20 minutes to re-check the deploy"), **plan completions** (wake an agent once when a queue group finishes), and wake-on-state work — a backoff ladder plus `--wake-on agent-state-change` reviews when agents finish instead of polling. The operator's clock is the daemon-seeded `operator loop` entry (on a server with rk's operator state file; it mutes any older typed `operator tick` entry). It has no target or prompt — it runs a check and, only on a change, a one-shot run — and appears in `rk cron list` with target `operator loop`; tune it with `rk cron edit`/`mute`, but `rk cron add` cannot create it.
 
@@ -47,7 +47,7 @@ Use a one-shot when you want one wake-up, not a cadence; a repeating entry that 
 
 - **It fires late rather than never.** If the daemon was down, or the entry was muted, when its time passed, it fires on the first tick after that.
 - **It waits for an idle agent by default.** `--deliver` defaults to `when-idle` for a one-shot, and the hold has no time limit. Pass `--deliver immediate` to type into a busy agent, or `--deliver skip-if-busy` to drop the timer if the agent is busy at that moment.
-- **Its first logged outcome is final.** After `delivered`, `failed`, `skipped-busy`, `skipped-absent`, `notified-absent` or `rate-capped` the entry is removed and is not retried. The one exception is a `--respawn` command: it brings the target back and delivers nothing, so the entry stays and the revived agent gets the prompt on the next tick. (A session target resumed without a command gets the prompt as part of the resume, and that settles the timer.)
+- **Its first final outcome removes the entry.** A pending respawn receipt keeps the entry due for delivery to the revived agent. A session resume without an argv delivers the prompt as part of the resume and settles the timer.
 - **The delivery log is the record.** The entry no longer appears in `rk cron list`; the Cron Log line keeps its name, its outcome and how late it fired.
 - Timed one-shots accept only a time. Use the untimed form below for a plan completion.
 
@@ -64,11 +64,7 @@ finished its pipeline. PRs are ready for review and may still be open. A paused 
 skipped item keeps the group from completing. Items queued without a group produce
 no plan event.
 
-The subscription sees matching events recorded at or after creation. Its first
-logged outcome is final, including an absent target with the default `skip`.
-Use `--if-absent notify` or `respawn` if the target might disappear. An idle hold
-or successful respawn command keeps the event pending for delivery. The list and
-add receipt show `once on plan-done auth`.
+The subscription sees matching events recorded at or after creation. With the default `--if-absent skip`, an absent target settles the subscription. An idle hold or pending respawn keeps it due for delivery. The list and add receipt show `once on plan-done auth`.
 
 Cron appends a blank line and one machine-readable line to the prompt:
 
@@ -103,6 +99,16 @@ rk cron add "Review the auth plan PRs" --once --wake-on plan-done --group auth -
 - `--deliver immediate|when-idle|skip-if-busy` (default `immediate`; `when-idle` for a one-shot): `when-idle` holds the fire while the target pane's agent reads busy; `skip-if-busy` reads the state once at due time and drops a busy-pane fire (logged `skipped-busy`).
 - `--if-absent skip|notify|respawn` (default `skip`) applies when the target server is down or the target fails to resolve. Foreign-target notifications name both servers. With `respawn`, role and pane targets require `--respawn <arg>` at add time. Repeat the flag once per argv element. `{server}` resolves to the tmux server the target lives on, the entry's own unless `--target-server` names another. An absent raw pane target degrades to `notify` even with an argv. A session target with no argv resumes its closed session on a live target server and degrades to `notify` when that server is down.
 
+### Restart a stale target
+
+Use `--fresh-after <duration>` on a one-shot with a role target and `--if-absent respawn` with a command. Choose the threshold for the target harness. `1h` matches Claude Code's prompt-cache lifetime. When the one-shot is due, cron rechecks that the agent is still idle with the same epoch. If the agent is the window's only pane, cron closes the window, runs the respawn argv, and logs `respawned (fresh: idle …)` as pending. A later tick delivers to the new agent under the entry's delivery policy. If the state changed, the window has other panes, or retirement fails, the normal delivery policy applies in the same tick.
+
+```sh
+rk cron add "The auth plan finished." --once --wake-on plan-done --group auth \
+  --role conductor --target-server rk-daemon \
+  --if-absent respawn --respawn rk --respawn conductor --fresh-after 1h -L work
+```
+
 ## Managing entries
 
 ```sh
@@ -116,7 +122,7 @@ rk cron edit k7q2 --in 45m         # re-arm a one-shot (keeps its stored --deliv
 rk cron rm a3f9                    # remove by id
 ```
 
-`list` reads disk only. `list --json` emits a JSON array in the standard envelope (`{"ok":true,"result":[…]}`) with `target_server` on every record, set to `""` for local targets. Fire log lines include `target_server` for foreign targets. The delivery rate cap counts by target server and pane within each entry server's log. `rm --json` prints `{"id","removed":true}` and `mute --json` prints `{"id","muted","until"?}` inside the same envelope. `until` (RFC 3339) appears on a `--for` lease and `muted:false` on `--off`. `edit` replaces the fields you pass and rejects a bare `edit <id>`. **Target and creator are immutable**. To retarget, `rm` + `add`. Schedule and delivery policy changes log `rescheduled` and reset the schedule anchor. `--wake-on <event>` replaces the wake block and `--wake-on none` clears it. Both forms leave the schedule anchor intact.
+`list` reads disk only. `list --json` emits a JSON array in the standard envelope (`{"ok":true,"result":[…]}`) with `target_server` on every record, set to `""` for local targets. Fire log lines include `target_server` for foreign targets. The delivery rate cap counts by target server and pane within each entry server's log. `rm --json` prints `{"id","removed":true}` and `mute --json` prints `{"id","muted","until"?}` inside the same envelope. `until` (RFC 3339) appears on a `--for` lease and `muted:false` on `--off`. `edit` replaces the fields you pass and rejects a bare `edit <id>`. **Target and creator are immutable**. To retarget, `rm` + `add`. Schedule and delivery policy changes log `rescheduled` and reset the schedule anchor. `--wake-on <event>` replaces the wake block and `--wake-on none` clears it. Both forms leave the schedule anchor intact. `--fresh-after 0` clears the idle threshold. Changing `--if-absent` to `skip` or `notify` clears both the argv and the threshold.
 
 Every entry-file verb resolves one server via `-L/--server` — else your own server (from `$TMUX`), else `default`. `rk cron tick` runs one flock-guarded evaluation sweep across every live server (the debug invoker — the daemon ticks on its own, so `tick` rejects `-L`).
 
@@ -132,14 +138,8 @@ rk cron add "post a status line on where you are" --idle-every 5m --session 4fe2
 # A 9am wall-clock reminder, catching up once if the daemon was down:
 rk cron add "morning standup soon — summarize what I have open" --cron "0 9 * * *" --catch-up once --role operator
 
-# One wake-up in 20 minutes, then the entry is gone (waits for this agent to be idle):
-rk cron add "re-check the deploy with gh run list and tell me the result" --in 20m
-
 # Mute the operator loop for 2h (the lease lapses on its own):
 rk cron mute "$(rk cron list --json | jq -r '.result[] | select(.name == "operator loop") | .id')" --for 2h
-
-# Move an entry to a new cadence:
-rk cron edit a3f9 --every 2h
 ```
 
 ## Gotchas

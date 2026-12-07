@@ -41,6 +41,7 @@ type cronEntryJSON struct {
 	Deliver       string           `json:"deliver,omitempty"`
 	IfAbsent      string           `json:"ifAbsent,omitempty"`
 	Respawn       []string         `json:"respawn,omitempty"`
+	FreshAfter    string           `json:"freshAfter,omitempty"`
 	Pinned        bool             `json:"pinned,omitempty"`
 	Muted         bool             `json:"muted,omitempty"`
 	MutedUntil    int64            `json:"mutedUntil,omitempty"`
@@ -114,6 +115,7 @@ func cronEntryToJSON(server string, e cron.Entry, d cron.DerivedEntry, now time.
 		Deliver:       e.Deliver,
 		IfAbsent:      e.IfAbsent,
 		Respawn:       e.Respawn,
+		FreshAfter:    cronDur(e.FreshAfter),
 		Pinned:        e.Pinned,
 		Muted:         e.EffectivelyMuted(now),
 		LastFired:     d.LastFired,
@@ -323,16 +325,17 @@ type cronScheduleBody struct {
 
 // cronCreateBody is the POST /api/cron/create body — the `rk cron add` schema
 // fields (name, schedule kind+params, target kind+params, payload, deliver,
-// ifAbsent, respawn, pinned) in camelCase.
+// ifAbsent, respawn, freshAfter, pinned) in camelCase.
 type cronCreateBody struct {
-	Name     string           `json:"name"`
-	Schedule cronScheduleBody `json:"schedule"`
-	Target   cronTargetJSON   `json:"target"`
-	Payload  string           `json:"payload"`
-	Deliver  string           `json:"deliver"`
-	IfAbsent string           `json:"ifAbsent"`
-	Respawn  []string         `json:"respawn"`
-	Pinned   bool             `json:"pinned"`
+	Name       string           `json:"name"`
+	Schedule   cronScheduleBody `json:"schedule"`
+	Target     cronTargetJSON   `json:"target"`
+	Payload    string           `json:"payload"`
+	Deliver    string           `json:"deliver"`
+	IfAbsent   string           `json:"ifAbsent"`
+	Respawn    []string         `json:"respawn"`
+	FreshAfter string           `json:"freshAfter"`
+	Pinned     bool             `json:"pinned"`
 }
 
 // parseCronSchedule converts a body schedule into the schema shape, parsing
@@ -411,6 +414,17 @@ func isJSONNull(raw json.RawMessage) bool {
 	return bytes.Equal(bytes.TrimSpace(raw), []byte("null"))
 }
 
+func parseCronFreshAfter(raw string) (cron.Duration, error) {
+	if raw == "" {
+		return cron.Duration{}, nil
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil {
+		return cron.Duration{}, fmt.Errorf("invalid freshAfter: %w", err)
+	}
+	return cron.Duration{Duration: d}, nil
+}
+
 // handleCronCreate serves POST /api/cron/create: validate + persist via
 // cron.Add (validation failure ⇒ 400 with the underlying error text), then
 // wake the SSE hub and return the created entry (assigned id included) at 201.
@@ -426,6 +440,11 @@ func (s *Server) handleCronCreate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	freshAfter, err := parseCronFreshAfter(body.FreshAfter)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	entry := cron.Entry{
 		Name:     body.Name,
 		Schedule: sched,
@@ -436,11 +455,12 @@ func (s *Server) handleCronCreate(w http.ResponseWriter, r *http.Request) {
 			Pane:    body.Target.Pane,
 			Server:  body.Target.Server,
 		},
-		Payload:  body.Payload,
-		Deliver:  body.Deliver,
-		IfAbsent: body.IfAbsent,
-		Respawn:  body.Respawn,
-		Pinned:   body.Pinned,
+		Payload:    body.Payload,
+		Deliver:    body.Deliver,
+		IfAbsent:   body.IfAbsent,
+		Respawn:    body.Respawn,
+		FreshAfter: freshAfter,
+		Pinned:     body.Pinned,
 	}
 	// created_by.at anchors `every` schedules pre-first-delivery — always
 	// "now" (the CLI's rule); a zero value would anchor at the Unix epoch.
@@ -613,15 +633,17 @@ func (s *Server) handleCronPin(w http.ResponseWriter, r *http.Request) {
 // cronEditBody is the POST /api/cron/edit body — a partial merge
 // (Constitution IX): pointer fields carry key presence, so an absent key keeps
 // the stored value while a present key replaces it (`schedule` replaces the
-// whole schedule; `respawn: []` clears the argv). target/createdBy/muted/
+// whole schedule; `respawn: []` clears the argv; an empty or zero duration
+// clears freshAfter). target/createdBy/muted/
 // pinned are not fields here at all — they are rejected off the raw key map.
 type cronEditBody struct {
-	ID       string            `json:"id"`
-	Schedule *cronScheduleBody `json:"schedule"`
-	Deliver  *string           `json:"deliver"`
-	Name     *string           `json:"name"`
-	IfAbsent *string           `json:"ifAbsent"`
-	Respawn  *[]string         `json:"respawn"`
+	ID         string            `json:"id"`
+	Schedule   *cronScheduleBody `json:"schedule"`
+	Deliver    *string           `json:"deliver"`
+	Name       *string           `json:"name"`
+	IfAbsent   *string           `json:"ifAbsent"`
+	Respawn    *[]string         `json:"respawn"`
+	FreshAfter *string           `json:"freshAfter"`
 }
 
 // handleCronEdit serves POST /api/cron/edit ← {"id": "<4char>", ...}: merge
@@ -693,6 +715,15 @@ func (s *Server) handleCronEdit(w http.ResponseWriter, r *http.Request) {
 		}
 		sched = &parsed
 	}
+	var freshAfter cron.Duration
+	if body.FreshAfter != nil {
+		parsed, err := parseCronFreshAfter(*body.FreshAfter)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		freshAfter = parsed
+	}
 
 	server := serverFromRequest(r)
 	dir, ok := cronDirForMutation(w)
@@ -718,11 +749,12 @@ func (s *Server) handleCronEdit(w http.ResponseWriter, r *http.Request) {
 				e.Respawn = nil
 			}
 		}
-		// An argv without the respawn policy is dead weight: whatever the
-		// request carried, a merged non-respawn ifAbsent clears it (the
-		// CLI's rule, enforced post-merge so the two keys cannot drift).
+		if body.FreshAfter != nil {
+			e.FreshAfter = freshAfter
+		}
 		if e.IfAbsent != cron.IfAbsentRespawn {
 			e.Respawn = nil
+			e.FreshAfter = cron.Duration{}
 		}
 	})
 	if err != nil {

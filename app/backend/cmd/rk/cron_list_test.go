@@ -532,3 +532,24 @@ func TestCronListTargetServer(t *testing.T) {
 		t.Fatalf("list records = %+v", records)
 	}
 }
+
+func TestCronListFreshAfter(t *testing.T) {
+	dir := stubCronDir(t)
+	writeCronFixture(t, dir, "work", `entries:
+  - {id: f001, schedule: {kind: once, at: 1757000001}, target: {kind: role, role: conductor}, payload: x, if_absent: respawn, respawn: [rk], fresh_after: 1h, pinned: true, muted: true}
+  - {id: f002, schedule: {kind: once, at: 1757000001}, target: {kind: role, role: conductor}, payload: x}
+`)
+	table, _, err := runCronCmd(t, "list", "-L", "work")
+	if err != nil || !strings.Contains(table, "muted,pinned,fresh(1h)") || strings.Count(table, "fresh(") != 1 {
+		t.Fatalf("table = %q, err = %v", table, err)
+	}
+	stdout, _, err := runCronCmd(t, "list", "-L", "work", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var records []map[string]any
+	unwrapEnvelopeResult(t, stdout, &records)
+	if len(records) != 2 || records[0]["fresh_after"] != "1h0m0s" || records[1]["fresh_after"] != "" {
+		t.Errorf("records = %v, want fresh_after set then empty", records)
+	}
+}

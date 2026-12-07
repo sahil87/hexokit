@@ -52,6 +52,7 @@ var (
 	cronAddDeliver      string
 	cronAddIfAbsent     string
 	cronAddRespawn      []string
+	cronAddFreshAfter   time.Duration
 	cronAddPinned       bool
 	cronAddRole         string
 	cronAddPane         string
@@ -94,10 +95,9 @@ var cronAddCmd = &cobra.Command{
 		"plan-done means every item of the group finished its pipeline (PRs ready for review, not merged). " +
 		"A one-shot fires one time and its entry is then removed; the delivery " +
 		"log keeps the record. If no tick ran when its time passed, it fires " +
-		"late on the next tick. Its first logged outcome is final, including a " +
-		"failed send, a skip-if-busy drop and an absent target; the one " +
-		"exception is a --respawn command that succeeds, after which the " +
-		"entry stays until the revived agent has the prompt. " +
+		"late on the next tick. The first final outcome consumes it, including a " +
+		"failed send, a skip-if-busy drop and a skipped absent target. A pending " +
+		"respawn receipt keeps the one-shot due for delivery to the revived agent. " +
 		"Run inside a tmux " +
 		"pane, the creator is auto-captured from $TMUX_PANE and the target defaults " +
 		"to your window's role when it carries any @rk_win_role, else your " +
@@ -131,6 +131,7 @@ var cronAddCmd = &cobra.Command{
   rk cron add "standup in five" --at 2026-12-06T09:25:00+05:30
   rk cron add "Review the auth plan PRs" --once --wake-on plan-done --group auth --role operator
   rk cron add "Review the auth plan PRs" --in 20m --role conductor --target-server home -L work
+  rk cron add "The auth plan finished." --once --wake-on plan-done --group auth --role conductor --target-server rk-daemon --if-absent respawn --respawn rk --respawn conductor --fresh-after 1h -L work
   rk cron add "anything waiting on me? one line" --backoff --min 3m --max 24m --wake-on agent-state-change --deliver skip-if-busy --session 4fe2abc-1c3b-4f7e-9a2d-8b5c4e1f0a37 --if-absent respawn
   rk cron add "follow up" --every 2h --session 4fe2abc-1c3b-4f7e-9a2d-8b5c4e1f0a37`,
 	Args: usageArgs(cobra.ExactArgs(1)),
@@ -156,6 +157,7 @@ func init() {
 	f.StringVar(&cronAddDeliver, "deliver", "", "Delivery policy: immediate|when-idle|skip-if-busy (default immediate; when-idle for a one-shot)")
 	f.StringVar(&cronAddIfAbsent, "if-absent", cron.IfAbsentSkip, "Absent-target policy: skip|notify|respawn")
 	f.StringArrayVar(&cronAddRespawn, "respawn", nil, "With --if-absent respawn: one argv element per occurrence (repeatable). {server} is the target's tmux server, the entry's own unless --target-server names another")
+	f.DurationVar(&cronAddFreshAfter, "fresh-after", 0, "Restart the target first when it has been idle at least this long (one-shot, role target, --if-absent respawn); 1h matches Claude Code's prompt-cache lifetime")
 	f.BoolVar(&cronAddPinned, "pinned", false, "Pin the entry (exempt from orphan expiry)")
 	f.StringVar(&cronAddRole, "role", "", "Target a server role (the @rk_win_role value, e.g. operator)")
 	f.StringVar(&cronAddPane, "pane", "", "Target a pane id (%N)")
@@ -220,8 +222,8 @@ func runCronAdd(cmd *cobra.Command, payload string) error {
 	if err := cronAddValidateEnum("--if-absent", cronAddIfAbsent, cron.IfAbsentSkip, cron.IfAbsentNotify, cron.IfAbsentRespawn); err != nil {
 		return err
 	}
-	if len(cronAddRespawn) > 0 && cronAddIfAbsent != cron.IfAbsentRespawn {
-		return usageError(fmt.Errorf("--respawn only applies with --if-absent respawn"))
+	if cmd.Flags().Changed("fresh-after") && cronAddFreshAfter <= 0 {
+		return usageError(fmt.Errorf("--fresh-after must be a positive duration"))
 	}
 	wakeOn, err := cronAddWakeFromFlags(cmd, schedule)
 	if err != nil {
@@ -251,34 +253,38 @@ func runCronAdd(cmd *cobra.Command, payload string) error {
 		name = truncateRunes(payload, cronAddNameMaxRunes)
 	}
 
-	// The add-time respawn rule (cron.ValidateRespawnIntent, also enforced
-	// inside cron.Add for the API path) is classified as usage here: the
-	// caller can fix the flags.
-	if err := cron.ValidateRespawnIntent(cron.Entry{Target: target, IfAbsent: cronAddIfAbsent, Respawn: cronAddRespawn}); err != nil {
-		return usageError(fmt.Errorf("%w — pass repeatable --respawn <arg>", err))
-	}
-
-	dir, err := cronDir()
-	if err != nil {
-		return err
-	}
 	// An empty --respawn set is the unset case — the entry file omits the key.
 	respawn := cronAddRespawn
 	if len(respawn) == 0 {
 		respawn = nil
 	}
-	entry, err := cron.Add(dir, slug, cron.Entry{
-		Name:      name,
-		Schedule:  schedule,
-		Target:    target,
-		Payload:   payload,
-		Deliver:   deliver,
-		IfAbsent:  cronAddIfAbsent,
-		Respawn:   respawn,
-		Pinned:    cronAddPinned,
-		WakeOn:    wakeOn,
-		CreatedBy: createdBy,
-	})
+	intent := cron.Entry{
+		Name:       name,
+		Schedule:   schedule,
+		Target:     target,
+		Payload:    payload,
+		Deliver:    deliver,
+		IfAbsent:   cronAddIfAbsent,
+		Respawn:    respawn,
+		FreshAfter: cron.Duration{Duration: cronAddFreshAfter},
+		Pinned:     cronAddPinned,
+		WakeOn:     wakeOn,
+		CreatedBy:  createdBy,
+	}
+	if err := cron.ValidateFreshIntent(intent); err != nil {
+		return usageError(err)
+	}
+	if len(respawn) > 0 && intent.IfAbsent != cron.IfAbsentRespawn {
+		return usageError(fmt.Errorf("--respawn only applies with --if-absent respawn"))
+	}
+	if err := cron.ValidateRespawnIntent(intent); err != nil {
+		return usageError(fmt.Errorf("%w — pass repeatable --respawn <arg>", err))
+	}
+	dir, err := cronDir()
+	if err != nil {
+		return err
+	}
+	entry, err := cron.Add(dir, slug, intent)
 	if err != nil {
 		return err
 	}
