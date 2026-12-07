@@ -282,14 +282,19 @@ test.describe("chats from gig demo", () => {
         // Start waiting for the resume POST BEFORE clicking: the request runs
         // asynchronously while the reopened shell's terminal is already
         // visible, so scanning tmux right after the click can miss the spawn.
-        const resumeResponse = page.waitForResponse(
-          (r) =>
-            r.request().method() === "POST" &&
-            /\/api\/windows\/closed\/[^/]+\/resume$/.test(new URL(r.url()).pathname),
-          { timeout: 30_000 },
-        );
-        if (mobile) await resumeButton.tap();
-        else await resumeButton.click();
+        // Await the response and the gesture together: a gesture that fails
+        // (the toast expired) rejects at once instead of leaving the response
+        // wait to time out on its own.
+        const [resumeResponseValue] = await Promise.all([
+          page.waitForResponse(
+            (r) =>
+              r.request().method() === "POST" &&
+              /\/api\/windows\/closed\/[^/]+\/resume$/.test(new URL(r.url()).pathname),
+            { timeout: 30_000 },
+          ),
+          mobile ? resumeButton.tap() : resumeButton.click(),
+        ]);
+        const resumeResponse = Promise.resolve(resumeResponseValue);
 
         if (VARIANT === "before") {
           // The codex record cannot resume: the toast surfaces the refusal.
