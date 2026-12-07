@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { useReportNativeGuest } from "@/lib/native-guest-presence";
-import type { AnnouncementItem } from "@/lib/announcements";
+import type { WhatsNewPost } from "@/lib/whats-new";
 import { AnnouncementPreview, useAnnouncementPreviewPlacement } from "./announcement-preview";
 
 const viewport = vi.hoisted(() => ({ mobile: false }));
@@ -23,14 +23,14 @@ it("selects the ticker for a mobile viewport or an active native guest", () => {
 });
 
 it("shows thumbnail and teaser only in the card and leaves initial focus in place", () => {
-  const item: AnnouncementItem = { type: "post", post: { id: "3.26", title: "Version post", teaser: "Teaser", thumb: true } };
+  const post: WhatsNewPost = { id: "3.26", title: "Version post", teaser: "Teaser", thumb: true };
   const read = vi.fn();
   const dismiss = vi.fn();
-  const view = render(<><button>Terminal control</button><AnnouncementPreview item={item} placement="card" onRead={read} onDismiss={dismiss} /></>);
+  const view = render(<><button>Terminal control</button><AnnouncementPreview post={post} placement="card" onRead={read} onDismiss={dismiss} /></>);
   screen.getByRole("button", { name: "Terminal control" }).focus();
   expect(screen.getByRole("img", { name: "Version post" })).toHaveAttribute("loading", "lazy");
   expect(screen.getByText("Teaser")).toBeVisible();
-  view.rerender(<><button>Terminal control</button><AnnouncementPreview item={item} placement="ticker" onRead={read} onDismiss={dismiss} /></>);
+  view.rerender(<><button>Terminal control</button><AnnouncementPreview post={post} placement="ticker" onRead={read} onDismiss={dismiss} /></>);
   expect(screen.queryByRole("img")).toBeNull();
   expect(screen.queryByText("Teaser")).toBeNull();
   expect(screen.getByRole("button", { name: "Terminal control" })).toHaveFocus();

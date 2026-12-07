@@ -12,3 +12,21 @@ export function buildAnnouncementActions(
   if (newer) actions.push({ id: "announcement-newer", label: "Announcements: Newer post", onSelect: newer });
   return actions;
 }
+
+/** Palette parity for the notice strip's Details and Got it controls. */
+export function buildNoticeActions(
+  hasNotice: boolean,
+  expanded: boolean,
+  toggleDetails: () => void,
+  dismiss: () => void,
+): PaletteAction[] {
+  if (!hasNotice) return [];
+  return [
+    {
+      id: "notice-details",
+      label: expanded ? "Notice: Hide details" : "Notice: Show details",
+      onSelect: toggleDetails,
+    },
+    { id: "notice-dismiss", label: "Notice: Got it", onSelect: dismiss },
+  ];
+}

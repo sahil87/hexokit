@@ -1,5 +1,5 @@
 import { useAnnouncements } from "@/contexts/announcements-context";
-import { buildAnnouncementActions } from "@/lib/palette/announcements";
+import { buildAnnouncementActions, buildNoticeActions } from "@/lib/palette/announcements";
 import { useEffect, useMemo, useState } from "react";
 import { useMatches, useNavigate, useRouter } from "@tanstack/react-router";
 import { useChromeDispatch, useChromeState } from "@/contexts/chrome-context";
@@ -31,7 +31,7 @@ import { useQuakeMachineState, useQuakePinned, useQuakeTerminalContext } from "@
 import { buildUpdateActions, buildMaintenanceActions, buildCheckActions } from "@/lib/palette/update";
 import { buildVersionAction, displayVersion } from "@/lib/palette/version";
 import { buildEasterEggActions } from "@/lib/palette/easter-eggs";
-import { buildTelemetryActions, commitTelemetryPreference, onTelemetryPreferenceCommit, TELEMETRY_ENABLED_KEY } from "@/lib/palette/telemetry";
+import { buildTelemetryActions, buildTelemetryDetailsAction, commitTelemetryPreference, onTelemetryPreferenceCommit, TELEMETRY_ENABLED_KEY } from "@/lib/palette/telemetry";
 import { fire as fireScreenBreak } from "@/lib/screen-break-store";
 import { copyToClipboard } from "@/lib/clipboard";
 import { loadMachineAgentPresets } from "@/lib/agent-presets";
@@ -65,10 +65,16 @@ import { SETTINGS_PLACES, type SettingsAddressInput } from "@/lib/settings-addre
  * list, so chord and palette can never drift.
  */
 export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot): PaletteAction[] {
-  const { openHelp, preview, dismissPreview, older, newer } = useAnnouncements();
+  const { openHelp, preview, dismissPreview, older, newer, notice, noticeExpanded, toggleNoticeDetails, dismissNotice } = useAnnouncements();
   const announcementActions = useMemo(
     () => buildAnnouncementActions(openHelp, preview ? dismissPreview : undefined, older, newer),
     [openHelp, preview, dismissPreview, older, newer],
+  );
+  // The notice strip's own controls (Constitution V): listed only while a
+  // compiled notice is undismissed, and mirroring the strip's state.
+  const noticeActions = useMemo(
+    () => buildNoticeActions(Boolean(notice), noticeExpanded, toggleNoticeDetails, dismissNotice),
+    [notice, noticeExpanded, toggleNoticeDetails, dismissNotice],
   );
   const matches = useMatches();
   const router = useRouter();
@@ -784,6 +790,7 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
     }),
     [telemetryEnabled, addToast],
   );
+  const telemetryDetailsAction = useMemo(() => buildTelemetryDetailsAction(), []);
 
   // Workspace overview + fold entries — global because the GROUPS headers
   // they mirror render on every Shell route (the board included).
@@ -847,10 +854,10 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
       // formatted per platform and reflecting overrides; disabled bindings
       // (user-disabled or browser-reserved) render no hint (260730-g40a).
       withShortcutHints(
-        [...navActions, ...terminalFontActions, refreshEntry, helpEntry, shortcutsEntry, ...helpTopicActions, ...announcementActions, settingsEntry, settingsAppearanceEntry, settingsAgentsEntry, ...settingsAgentPresetEntries, ...settingsPresetEntries, settingsAllEntry, ...settingsPlaceEntries, ...panelActions, ...cronActions, ...sidebarActions, quakeTerminalEntry, quakeTerminalTasksEntry, quakeTerminalActivityEntry, quakeTerminalCronEntry, ...(operatorCheckNowEntry ? [operatorCheckNowEntry] : []), quakeTerminalResetSizeEntry, ...(quakeMachine === "open" ? [quakeTerminalPinEntry] : []), ...(quakeMachine === "open" && quakeTerminalOpenAsTabEntry ? [quakeTerminalOpenAsTabEntry] : []), ...(operatorStartEntry ? [operatorStartEntry] : []), ...hostMenuActions, ...hostCycleActions, ...appWindowActions, ...appZoomActions, ...updateActions, ...checkActions, ...maintenanceActions, ...versionActions, mcpEndpointEntry, ...openAIMCPActions, ...easterEggActions, ...telemetryActions, ...workspaceHeaderActions, createServerEntry, ...(agentLinkEntry ? [agentLinkEntry] : [])],
+        [...navActions, ...terminalFontActions, refreshEntry, helpEntry, shortcutsEntry, ...helpTopicActions, ...announcementActions, ...noticeActions, settingsEntry, settingsAppearanceEntry, settingsAgentsEntry, ...settingsAgentPresetEntries, ...settingsPresetEntries, settingsAllEntry, ...settingsPlaceEntries, ...panelActions, ...cronActions, ...sidebarActions, quakeTerminalEntry, quakeTerminalTasksEntry, quakeTerminalActivityEntry, quakeTerminalCronEntry, ...(operatorCheckNowEntry ? [operatorCheckNowEntry] : []), quakeTerminalResetSizeEntry, ...(quakeMachine === "open" ? [quakeTerminalPinEntry] : []), ...(quakeMachine === "open" && quakeTerminalOpenAsTabEntry ? [quakeTerminalOpenAsTabEntry] : []), ...(operatorStartEntry ? [operatorStartEntry] : []), ...hostMenuActions, ...hostCycleActions, ...appWindowActions, ...appZoomActions, ...updateActions, ...checkActions, ...maintenanceActions, ...versionActions, mcpEndpointEntry, ...openAIMCPActions, ...easterEggActions, ...telemetryActions, telemetryDetailsAction, ...workspaceHeaderActions, createServerEntry, ...(agentLinkEntry ? [agentLinkEntry] : [])],
         bindingByAction,
         bindingHost.platform,
       ),
-    [navActions, terminalFontActions, refreshEntry, helpEntry, shortcutsEntry, helpTopicActions, announcementActions, settingsEntry, settingsAppearanceEntry, settingsAgentsEntry, settingsAgentPresetEntries, settingsPresetEntries, settingsAllEntry, settingsPlaceEntries, panelActions, cronActions, sidebarActions, quakeTerminalEntry, quakeTerminalTasksEntry, quakeTerminalActivityEntry, quakeTerminalCronEntry, operatorCheckNowEntry, quakeTerminalResetSizeEntry, quakeMachine, quakeTerminalPinEntry, quakeTerminalOpenAsTabEntry, operatorStartEntry, hostMenuActions, hostCycleActions, appWindowActions, appZoomActions, updateActions, checkActions, maintenanceActions, versionActions, mcpEndpointEntry, openAIMCPActions, easterEggActions, telemetryActions, workspaceHeaderActions, createServerEntry, agentLinkEntry, bindingByAction, bindingHost],
+    [navActions, terminalFontActions, refreshEntry, helpEntry, shortcutsEntry, helpTopicActions, announcementActions, noticeActions, settingsEntry, settingsAppearanceEntry, settingsAgentsEntry, settingsAgentPresetEntries, settingsPresetEntries, settingsAllEntry, settingsPlaceEntries, panelActions, cronActions, sidebarActions, quakeTerminalEntry, quakeTerminalTasksEntry, quakeTerminalActivityEntry, quakeTerminalCronEntry, operatorCheckNowEntry, quakeTerminalResetSizeEntry, quakeMachine, quakeTerminalPinEntry, quakeTerminalOpenAsTabEntry, operatorStartEntry, hostMenuActions, hostCycleActions, appWindowActions, appZoomActions, updateActions, checkActions, maintenanceActions, versionActions, mcpEndpointEntry, openAIMCPActions, easterEggActions, telemetryActions, telemetryDetailsAction, workspaceHeaderActions, createServerEntry, agentLinkEntry, bindingByAction, bindingHost],
   );
 }

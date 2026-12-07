@@ -13,7 +13,7 @@
  */
 import { expect, test } from "@playwright/test";
 import {
-  laterTitle, liveStateSocketWithSlot, mockAnnouncements, newestTitle, notice, olderTitle, telemetryNotice, WELCOME_POST_ID, welcomeTitle,
+  laterTitle, liveStateSocketWithSlot, mockAnnouncements, newestTitle, notice, olderTitle, telemetryNotice, welcomeTitle,
 } from "./_announcements";
 import { openPalette, resolveWindow, seedComposeStrip } from "./_ready";
 import { TMUX_SERVER, createSession, killSession } from "./_tmux";
@@ -62,46 +62,35 @@ test("desktop card reads and pages through hosted posts", async ({ page }) => {
 });
 
 /**
- * Proves: a fresh install sees the welcome post as the corner card once the
- * telemetry notice closes, with a Welcome chip, and reading it opens the post
- * first in history and hands the card to the release post.
+ * Proves: a fresh install sees the telemetry notice as a strip with no
+ * What's-new card, and the welcome post appears as the corner card once the
+ * notice is dismissed.
  *
  * Steps:
  * 1. Load a fresh install whose only notice is the telemetry notice and whose feed has the welcome post.
- * 2. Verify the notice opens on load, then close it with Escape and confirm the shown and dismiss marks.
- * 3. Check the card shows the welcome title with a Welcome chip, then press Read.
- * 4. Verify the reader opens the welcome frame as 1 of 4 and the welcome read mark.
- * 5. Close the reader and verify the card now offers the running minor's post.
+ * 2. Verify the strip shows the notice, no reader opens, and the shown mark is written.
+ * 3. Click Got it, confirm the strip clears, and check the dismiss mark.
+ * 4. Check the card shows the welcome title with a Welcome chip.
  */
 test("fresh install shows the welcome post after the telemetry notice", async ({ page }) => {
   const fake = await mockAnnouncements(page, {
     slot: { entries: [telemetryNotice] }, welcomeInFeed: true, freshInstall: true,
   });
   await page.goto("/");
-  const dialog = page.getByRole("dialog", { name: "What's new" });
-  await expect(dialog.getByRole("heading", { name: telemetryNotice.title })).toBeVisible();
+  const strip = page.getByRole("complementary", { name: "Notice" });
+  await expect(strip).toContainText(telemetryNotice.title);
+  await expect(page.getByRole("dialog", { name: "What's new" })).toBeHidden();
+  await expect(page.getByRole("complementary", { name: "Announcement" })).toBeHidden();
   await expect.poll(() => fake.mutations).toEqual([`${telemetryNotice.id}/shown`]);
-  await page.keyboard.press("Escape");
-  await expect(dialog).toBeHidden();
+
+  await strip.getByRole("button", { name: "Got it" }).click();
+  await expect(strip).toBeHidden();
   await expect.poll(() => fake.mutations).toEqual([`${telemetryNotice.id}/shown`, `${telemetryNotice.id}/dismiss`]);
 
   const preview = page.getByRole("complementary", { name: "Announcement" });
   await expect(preview).toHaveAttribute("data-announcement-preview", "card");
   await expect(preview).toContainText(welcomeTitle);
   await expect(preview.getByText("Welcome", { exact: true })).toBeVisible();
-  await preview.getByRole("button", { name: "Read" }).click();
-
-  const iframe = dialog.locator("iframe");
-  await expect(iframe).toHaveAttribute("title", welcomeTitle);
-  await expect(iframe).toHaveAttribute("src", new RegExp(`/${WELCOME_POST_ID}/#mode=(light|dark)&bg=[0-9a-f]{6}`));
-  await expect(dialog.getByText("1 of 4")).toBeVisible();
-  await expect.poll(() => fake.mutations).toEqual([
-    `${telemetryNotice.id}/shown`, `${telemetryNotice.id}/dismiss`, `posts/${WELCOME_POST_ID}/read`,
-  ]);
-
-  await dialog.getByRole("button", { name: "Close announcement" }).click();
-  await expect(dialog).toBeHidden();
-  await expect(preview).toContainText(newestTitle);
 });
 
 /**
@@ -187,57 +176,59 @@ test("palette dismissal updates the host mark", async ({ page }) => {
 });
 
 /**
- * Proves: a must-see notice opens once during page load even with hosted
- * previews disabled, and subsequent eligible notices stay in the small form.
+ * Proves: a compiled notice renders in the inline strip even with hosted
+ * previews disabled, and a later notice replaces it in the same strip without
+ * opening the reader.
  *
  * Steps:
  * 1. Load a host with a notice and the feed setting off.
- * 2. Verify the native dialog reports shown and follow its settings link.
- * 3. Confirm the URL and dismissal mark, wait for Settings to take focus, then press Escape.
- * 4. Inject a new notice and verify it appears as a small form.
+ * 2. Verify the strip shows the notice, the reader stays closed, and the shown mark is written.
+ * 3. Follow the notice's Settings link and confirm the URL and dismissal mark.
+ * 4. Inject a later notice and verify the strip carries it with no reader.
  */
-test("must-see notice opens on load and later notices use the preview", async ({ page }) => {
+test("compiled notices use the strip and never open the reader", async ({ page }) => {
   const fake = await mockAnnouncements(page, { slot: { entries: [notice], whats_new: false } });
   await page.goto("/");
+  const strip = page.getByRole("complementary", { name: "Notice" });
   const dialog = page.getByRole("dialog", { name: "What's new" });
-  await expect(dialog.getByRole("heading", { name: notice.title })).toBeVisible();
+  await expect(strip).toContainText(notice.title);
+  await expect(dialog).toBeHidden();
   await expect.poll(() => fake.mutations).toEqual([`${notice.id}/shown`]);
   expect(fake.requests()).toBe(0);
-  await dialog.getByRole("button", { name: "Host settings" }).click();
+
+  await strip.getByRole("button", { name: "Details" }).click();
+  await strip.getByRole("button", { name: "Host settings" }).click();
   await expect(page).toHaveURL(/\?settings=general/);
-  await expect(dialog).toBeHidden();
+  await expect(strip).toBeHidden();
   await expect.poll(() => fake.mutations).toEqual([`${notice.id}/shown`, `${notice.id}/dismiss`]);
-  const settings = page.getByRole("dialog", { name: "Settings" });
-  await expect(settings).toBeVisible();
-  await expect(settings.locator(":focus")).toHaveCount(1);
   await page.keyboard.press("Escape");
   await expect(page).not.toHaveURL(/\?settings=/);
+
   fake.updateSlot({ entries: [{ ...notice, id: "another-notice", title: "A later notice" }] });
-  const preview = page.getByRole("complementary", { name: "Announcement" });
-  await expect(preview.getByText("A later notice")).toBeVisible();
+  await expect(strip).toContainText("A later notice");
   await expect(dialog).toBeHidden();
 });
 
 /**
  * Proves: a failed ambient fetch stays quiet, while Help explains the
- * failure, retains native history and offers the archive link.
+ * failure, keeps hosted history and offers the archive link.
  *
  * Steps:
- * 1. Load with a failed list and a dismissed notice in history.
- * 2. Confirm the ambient fetch occurred without a small form.
- * 3. Open What's new from Help and check the archive link and notice.
+ * 1. Load with a failed list and a dismissed notice in the slot.
+ * 2. Confirm the ambient fetch occurred without a small form or strip.
+ * 3. Open What's new from Help and check the archive link.
  */
 test("feed failure is quiet until Help opens the reader", async ({ page }) => {
   const fake = await mockAnnouncements(page, { slot: { entries: [{ ...notice, dismissed: true }] }, failList: true });
   await page.goto("/");
   await expect.poll(fake.requests).toBe(1);
   await expect(page.getByRole("complementary", { name: "Announcement" })).toBeHidden();
+  await expect(page.getByRole("complementary", { name: "Notice" })).toBeHidden();
   await page.getByRole("button", { name: "More controls" }).click();
   await page.getByRole("menuitem", { name: "What's new" }).click();
   const dialog = page.getByRole("dialog", { name: "What's new" });
   await expect(dialog.getByText("Could not load what's new")).toBeVisible();
   await expect(dialog.getByRole("link", { name: "Open archive" })).toHaveAttribute("href", "https://releases.hexokit.com/");
-  await expect(dialog.getByRole("heading", { name: notice.title })).toBeVisible();
   expect(fake.mutations).toEqual([]);
 });
 

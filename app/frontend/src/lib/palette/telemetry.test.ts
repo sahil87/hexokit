@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildTelemetryActions } from "./telemetry";
+import { buildTelemetryActions, buildTelemetryDetailsAction, TELEMETRY_DETAILS_URL } from "./telemetry";
 
 describe("buildTelemetryActions", () => {
   it.each([
@@ -16,5 +16,14 @@ describe("buildTelemetryActions", () => {
   it("waits for a boolean registry value", () => {
     expect(buildTelemetryActions(undefined, vi.fn())).toEqual([]);
     expect(buildTelemetryActions("false", vi.fn())).toEqual([]);
+  });
+
+  it("always offers the public details page", () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    const action = buildTelemetryDetailsAction();
+    expect(action.label).toBe("Telemetry: Open details page");
+    action.onSelect();
+    expect(open).toHaveBeenCalledExactlyOnceWith(TELEMETRY_DETAILS_URL, "_blank", "noopener,noreferrer");
+    open.mockRestore();
   });
 });

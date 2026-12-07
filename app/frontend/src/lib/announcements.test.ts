@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   announcementHistory, announcementKey, announcementVersion, noticeLinkKind, parseAnnouncementSlot, pickAnnouncement,
-  type AnnouncementNotice, type AnnouncementSlot,
+  searchLinkParams, type AnnouncementNotice, type AnnouncementSlot,
 } from "./announcements";
 import { WELCOME_POST_ID, type WhatsNewPost } from "./whats-new";
 
@@ -13,20 +13,18 @@ const feed = (...ids: string[]): WhatsNewPost[] => ids.map((id) => ({ id, title:
 const posts = feed("3.11", "3.10-b", "3.10", "3.9", "3.8");
 const welcomePost = feed(WELCOME_POST_ID)[0]!;
 const quiet = { ...slot, entries: [{ ...notice, dismissed: true }] };
-const pickedID = (current: AnnouncementSlot, available: WhatsNewPost[]) => {
-  const item = pickAnnouncement(current, available);
-  return item?.type === "post" ? item.post.id : item?.notice.id ?? null;
-};
+const pickedID = (current: AnnouncementSlot, available: WhatsNewPost[]) => pickAnnouncement(current, available)?.id ?? null;
 
 describe("announcements", () => {
-  it("prioritizes an unread notice over the newest post for this minor", () => {
-    expect(pickAnnouncement(slot, posts)).toEqual({ type: "notice", notice });
-    const noNotices = { ...slot, entries: [{ ...notice, dismissed: true }] };
-    expect(pickAnnouncement(noNotices, posts)).toEqual({ type: "post", post: posts[1] });
-    expect(pickAnnouncement({ ...noNotices, posts_read: ["3.10-b"] }, posts)).toBeNull();
-    expect(pickAnnouncement({ ...noNotices, whats_new: false }, posts)).toBeNull();
-    expect(pickAnnouncement({ ...noNotices, minor: "" }, posts)).toBeNull();
-    expect(pickAnnouncement({ ...noNotices, minor: "3.12" }, posts)).toEqual({ type: "post", post: posts[0] });
+  it("holds every post preview while a compiled notice is undismissed", () => {
+    expect(pickAnnouncement(slot, posts)).toBeNull();
+    expect(pickAnnouncement({ ...slot, welcome: true }, [...feed("3.10"), welcomePost])).toBeNull();
+    expect(pickAnnouncement({ ...slot, minor: "3.37", posts_read: [] }, posts)).toBeNull();
+    expect(pickAnnouncement(quiet, posts)).toEqual(posts[1]);
+    expect(pickAnnouncement({ ...quiet, posts_read: ["3.10-b"] }, posts)).toBeNull();
+    expect(pickAnnouncement({ ...quiet, whats_new: false }, posts)).toBeNull();
+    expect(pickAnnouncement({ ...quiet, minor: "" }, posts)).toBeNull();
+    expect(pickAnnouncement({ ...quiet, minor: "3.12" }, posts)).toEqual(posts[0]);
   });
 
   it("falls back to the newest unread release post newer than the newest read one", () => {
@@ -58,11 +56,9 @@ describe("announcements", () => {
     expect(pickedID({ ...quiet, minor: "3.37", posts_read: [WELCOME_POST_ID] }, feed("3.36", "3.30"))).toBe("3.36");
   });
 
-  it("ranks the welcome post after notices and before release posts", () => {
+  it("prefers the welcome post before release posts", () => {
     const withWelcome = [...feed("3.10"), welcomePost];
-    const pending = { ...slot, welcome: true };
-    expect(pickAnnouncement(pending, withWelcome)).toEqual({ type: "notice", notice });
-    expect(pickAnnouncement({ ...quiet, welcome: true }, withWelcome)).toEqual({ type: "post", post: welcomePost });
+    expect(pickAnnouncement({ ...quiet, welcome: true }, withWelcome)).toEqual(welcomePost);
     expect(pickedID({ ...quiet, welcome: false }, withWelcome)).toBe("3.10");
     expect(pickedID({ ...quiet, welcome: true }, feed("3.10"))).toBe("3.10");
     expect(pickAnnouncement({ ...quiet, welcome: true, whats_new: false }, withWelcome)).toBeNull();
@@ -72,29 +68,31 @@ describe("announcements", () => {
   });
 
   it("labels the welcome post Welcome and release posts by minor", () => {
-    expect(announcementVersion({ type: "post", post: welcomePost })).toBe("Welcome");
-    expect(announcementVersion({ type: "post", post: feed("3.37-b")[0]! })).toBe("3.37");
-    expect(announcementVersion({ type: "notice", notice })).toBe("3.8");
+    expect(announcementVersion(welcomePost)).toBe("Welcome");
+    expect(announcementVersion(feed("3.37-b")[0]!)).toBe("3.37");
   });
 
-  it("merges dismissed notices and posts in version order, through the current minor", () => {
-    const history = announcementHistory({ ...slot, entries: [{ ...notice, dismissed: true }] }, posts);
-    expect(history.map(announcementKey)).toEqual(["post:3.8", "notice:notice", "post:3.9", "post:3.10", "post:3.10-b"]);
-    expect(announcementHistory({ ...slot, minor: "" }, posts).at(-1)).toEqual({ type: "post", post: posts[0] });
+  it("merges posts in version order, through the current minor", () => {
+    const history = announcementHistory(slot, posts);
+    expect(history.map(announcementKey)).toEqual(["post:3.8", "post:3.9", "post:3.10", "post:3.10-b"]);
+    expect(announcementHistory({ ...slot, minor: "" }, posts).at(-1)).toEqual(posts[0]);
   });
 
   it("always lists the welcome post first, regardless of the running minor", () => {
-    const history = announcementHistory(
-      { ...slot, minor: "3.26", entries: [{ ...notice, since: "3.26.4", dismissed: true }] },
-      [...feed("3.27", "3.25"), welcomePost],
-    );
-    expect(history.map(announcementKey)).toEqual(["post:welcome", "post:3.25", "notice:notice"]);
+    expect(announcementHistory({ ...slot, minor: "3.26" }, [...feed("3.27", "3.25"), welcomePost]).map(announcementKey))
+      .toEqual(["post:welcome", "post:3.25"]);
     expect(announcementHistory({ ...slot, minor: "" }, [welcomePost, ...posts]).map(announcementKey)[0]).toBe("post:welcome");
+  });
+
+  it("keeps compiled notices out of history, dismissed or not", () => {
+    expect(announcementHistory(slot, posts).map(announcementKey)).not.toContain("notice:notice");
+    expect(announcementHistory({ ...slot, entries: [{ ...notice, dismissed: true }] }, posts)
+      .map(announcementKey)).not.toContain("notice:notice");
   });
 
   it("withholds hosted posts until an explicit release or development slot arrives", () => {
     expect(announcementHistory(null, posts)).toEqual([]);
-    expect(announcementHistory({ ...slot, minor: "" }, posts).at(-1)).toEqual({ type: "post", post: posts[0] });
+    expect(announcementHistory({ ...slot, minor: "" }, posts).at(-1)).toEqual(posts[0]);
   });
 
   it("accepts only the supported notice link forms and skips malformed entries", () => {
@@ -102,6 +100,7 @@ describe("announcements", () => {
     expect(noticeLinkKind("https://example.com/help")).toBe("external");
     expect(noticeLinkKind("javascript:alert(1)")).toBeNull();
     expect(noticeLinkKind("http://example.com/help")).toBeNull();
+    expect(searchLinkParams("?settings=all/telemetry.enabled")).toEqual({ settings: "all/telemetry.enabled" });
     expect(parseAnnouncementSlot({
       ...slot,
       posts_read: ["3.8", "nope"],

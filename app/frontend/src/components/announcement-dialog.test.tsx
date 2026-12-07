@@ -1,10 +1,8 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, expect, it } from "vitest";
 import { AnnouncementDialog, announcementFrameKey, announcementThemeHash } from "./announcement-dialog";
 
-const navigate = vi.hoisted(() => vi.fn());
-vi.mock("@tanstack/react-router", () => ({ useNavigate: () => navigate }));
-afterEach(() => { cleanup(); navigate.mockClear(); });
+afterEach(cleanup);
 
 it("serializes the current theme tokens as hex without hashes", () => {
   const root = document.createElement("div");
@@ -33,18 +31,11 @@ it("only accepts a supported key from the current frame", () => {
   iframe.remove();
 });
 
-it("opens HTTPS links externally and applies search-param links in place", () => {
-  const close = vi.fn();
+it("renders a hosted post in the sandboxed frame with its version chip", () => {
   render(<AnnouncementDialog
-    item={{ type: "notice", notice: {
-      id: "notice", kind: "must-see", since: "3.26.0", dismissed: false, title: "Notice", body: "Message",
-      links: [{ label: "More", href: "https://example.com/help" }, { label: "Settings", href: "?settings=general" }],
-    } }}
-    status="ready" position={1} count={1} themeHash="" onClose={close} onOlder={vi.fn()} onNewer={vi.fn()}
+    item={{ id: "3.27", title: "Release post", teaser: "", thumb: false }}
+    status="ready" position={1} count={1} themeHash="#mode=dark" onClose={() => {}} onOlder={() => {}} onNewer={() => {}}
   />);
-  expect(screen.getByRole("link", { name: "More" })).toHaveAttribute("target", "_blank");
-  expect(screen.getByRole("link", { name: "More" })).toHaveAttribute("rel", "noopener noreferrer");
-  fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-  expect(close).toHaveBeenCalledOnce();
-  expect(navigate.mock.calls[0]?.[0].search({ view: "web" })).toEqual({ settings: "general", view: "web" });
+  expect(screen.getByText("3.27")).toBeVisible();
+  expect(screen.getByTitle("Release post").getAttribute("src")).toMatch(/\/3\.27\/#mode=dark/);
 });

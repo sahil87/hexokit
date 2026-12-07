@@ -1,0 +1,53 @@
+id: qak3
+name: 261207-qak3-telemetry-notice-strip
+created: 2026-12-07T03:08:09Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: active
+    hydrate: pending
+    ship: pending
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 10
+    acceptance_count: 28
+    acceptance_completed: 0
+confidence:
+    certain: 8
+    confident: 1
+    tentative: 0
+    unresolved: 0
+    score: 4.9
+    fuzzy: true
+    dimensions:
+        signal: 78.3
+        reversibility: 87.8
+        competence: 83.3
+        disambiguation: 79.4
+stage_metrics:
+    intake: {started_at: "2026-12-07T03:08:09Z", driver: fab-draft, iterations: 1, completed_at: "2026-12-07T04:04:07Z", first_started_at: "2026-12-07T03:08:09Z", active_s: 83}
+    apply: {started_at: "2026-12-07T04:04:07Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-07T04:15:34Z", first_started_at: "2026-12-07T04:04:07Z", active_s: 687}
+    review: {started_at: "2026-12-07T04:15:34Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-07T04:15:34Z"}
+prs: []
+true_impact:
+    added: 0
+    deleted: 0
+    net: 0
+    excluding:
+        added: 0
+        deleted: 0
+        net: 0
+    tests:
+        added: 0
+        deleted: 0
+        net: 0
+    computed_at: "2026-12-07T04:15:34Z"
+    computed_at_stage: apply
+change_type_source: explicit
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-07T04:15:38Z
